@@ -217,9 +217,11 @@ Focus: 2 px `color.focus.ring`, 2 px offset, never a colour change of the label.
 Rules:
 
 1. **Primary and secondary never change position.** Position is layout;
-   emphasis is theme. A notice whose primary flips from Pause to Sim keeps all
-   three buttons in the same rects and changes only the resolved variant
-   (NTC-04, NFR-30).
+   emphasis is theme. A notice's action group keeps all three buttons in the
+   same rects through every state change and changes only the resolved variant
+   (NTC-04, NFR-30). While the ERG fault is recoverable the notice carries **no
+   action group at all** — text only, same rail height (§9.5, §9.7 of the
+   requirements).
 2. **Exactly one primary per view**, with one exception: the notice rail has
    three fixed slots (Pause, Aim, Sim) and may show one primary and one
    secondary among them; the third is tertiary (§9).
@@ -248,10 +250,11 @@ requirements).
 | App, landscape | below the value row, full width | 56 pt | 12 |
 | Laptop, live workout | top of the chart panel, above the plot | 56 px | 12 |
 
-The region exists in four states — empty, one notice, queued notice (with a
-count badge), resolved — at the same height, plus a fifth when a cluster is
-active: the **mesh status strip** below, in the same box. Empty space is the price
-of a stable graph. No toast, snackbar, sheet or dialog may carry a notice.
+The region exists in five states — empty, a **recoverable notice with no action
+group**, an actionable notice, queued notice (with a count badge), resolved — at
+the same height, plus a sixth when a cluster is active: the **mesh status strip**
+below, in the same box. Empty space is the price of a stable graph. No toast,
+snackbar, sheet or dialog may carry a notice.
 
 ### Severity levels
 
@@ -309,11 +312,14 @@ rail.
 
 - `type.notice`, two lines at 100%, wrapping at larger sizes; never scrolling,
   never truncating an action label.
-- Three action slots in fixed order: Pause, Aim, Sim. Equal width:
+- Three action slots in fixed order: Pause, Aim, Sim, present **only when the
+  notice is actionable** (the fault is not recoverable). Equal width:
   `(rail width − 2 × 12 − 2 × 8) / 3`. Height 40 pt (app) / 32 px (laptop),
-  gap 8, `radius.md`.
-- Only the resolved variant changes on a priority flip; the rects do not
-  (NFR-30).
+  gap 8, `radius.md`. Sim carries primary emphasis, Aim secondary, Pause
+  tertiary; a recoverable notice renders the text alone and reserves the same
+  height.
+- Only the resolved variant changes when the notice changes state; the rects do
+  not (NFR-30).
 
 ---
 
