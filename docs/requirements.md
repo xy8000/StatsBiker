@@ -889,6 +889,8 @@ segments:
   - { type: cooldown, duration: 360 s, target: { kind: ramp, from: 60%, to: 40% } }
 ```
 
+The block above is an illustrative shape, not literal YAML syntax.
+
 A repeat group is the only adjustable structure in v1. Templates without one
 have a fixed duration and a disabled duration control.
 
@@ -898,7 +900,7 @@ Two renders, one source:
 
 | Render | Where | Must show | Must not |
 |---|---|---|---|
-| Thumbnail | Library list | Block silhouette over time, relative height by target, repeat-group grouping | Text below 12 px, axes, legends |
+| Thumbnail | Library list | Block silhouette over time, relative height by target, repeat-group grouping, and a cadence line where the template defines cadence | Text below 12 px, axes, legends |
 | Full profile | Detail view | Time axis, power axis in W and % FTP, segment boundaries, target line or ramp, repeat brackets with count, cadence as a secondary line, segment labels | Hand-placed annotations that are not derived from the model |
 
 Both are produced by one render function `render(template, adjustments) → scene`.
