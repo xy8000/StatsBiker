@@ -206,7 +206,7 @@ builds are published [S16].
 charts, scripted analysis, and device control without a cloud account.
 
 **Where it fails:** it is desktop-local and single-user, with local files rather
-than a server; there is no multi-device story and no sync queue. Its published
+than a server; there is no multi-device support and no sync queue. Its published
 live-device support is ANT+ FE-C — BLE FTMS is not listed among its live
 features [S16], which matters for phone-only setups. The UI is functional rather
 than glanceable, and there is no API for another system to build on.

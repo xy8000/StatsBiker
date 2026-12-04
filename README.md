@@ -13,8 +13,12 @@ deliverable is the analysis that decides what gets built.
 - [`docs/market-analysis.md`](docs/market-analysis.md) — what the market does
   well, what it costs, and where it fails this product's priorities.
 - [`docs/requirements.md`](docs/requirements.md) — capabilities, features,
-  stories with acceptance criteria, non-functional targets, protocol reality
-  check, scope boundaries and open decisions.
+  non-functional targets with verification methods, protocol reality check,
+  scope boundaries and open decisions. Deliberately at capability and feature
+  level: no story layer in v1.
+- [`docs/style-guide.md`](docs/style-guide.md) — design tokens, the two
+  densities, action emphasis, the notice region, chart and metric rules, motion.
+  Binding on both clients (PLT-14).
 
 ## Shape of the product
 
