@@ -2,7 +2,7 @@
 
 **Status:** draft for review · **Date:** 4 December 2026 · **Supersedes:** nothing
 **Companion documents:** [`market-analysis.md`](market-analysis.md) · [`style-guide.md`](style-guide.md)
-**This revision (2026-12-04):** four operator corrections — **Aim removed**, so the control modes are ERG and SIM only; the mid-workout **ERG↔SIM switch** and **FTP scaling in 1 % steps** specified as v1 must-haves (§8.8, §8.9); **established implementations made mandatory** for consensus and state replication (§13); and the fixed 15 s retry cadence replaced with an **exponential backoff** (§9.4). **Two further operator decisions of the same date:** the scaling range is **settled at 50–200 % of the start FTP** (`n` −50…+100), a deliberate departure from the field's ±25 % that the operator chose knowingly (Q24 closed, §8.9, §14.2); and **scheduling is cut to a planned workouts list starting today — no calendar** — carried by WKT-20 and §8.10. The client and cluster **stack is explicitly open**: §13 states the reuse rule stack-neutrally and §15 lists the four undecided choices. The field conventions the scaling and switch rules rest on are recorded in §14. The earlier decisions — Q5, Q7, Q9, Q12, Q13, Q14 (§11) — stand.
+**This revision (2026-12-04):** four operator corrections — **Aim removed**, so the control modes are ERG and SIM only; the mid-workout **ERG↔SIM switch** and **FTP scaling in 1 % steps** specified as v1 must-haves (§8.8, §8.9); **established implementations made mandatory** for consensus and state replication (§13); and the fixed 15 s retry cadence replaced with an **exponential backoff** (§9.4). **Two further operator decisions of the same date:** the scaling range is **settled at 50–200 % of the start FTP** (`n` −50…+100), a deliberate departure from the field's ±25 % that the operator chose knowingly (Q24 closed, §8.9, §14.2); and **scheduling is cut to a planned workouts list starting today — no calendar** — carried by WKT-20 and §8.10. The field conventions the scaling and switch rules rest on are recorded in §14. **One stack decision was taken on the same date: the cluster core is Rust** — btleplug covers all five build targets and openraft, loro and automerge are native Rust, so consensus and replication cross no language boundary (§13.1, §15); the UI framework, the server language and the local store remain open, and §15 states what the decision settles and what it leaves open. The earlier decisions — Q5, Q7, Q9, Q12, Q13, Q14 (§11) — stand.
 
 This is a requirements analysis, not a design. It states what the product must
 do and how we will know it does it. Architecture and storage engine stay open
@@ -1846,13 +1846,14 @@ The figures below were read on **2026-12-04** from the crates.io and pub.dev
 registry APIs and the GitHub releases API; "last release" is the latest stable
 release on that date, and the source column names the page it came from.
 
-**The stack is not decided (§15).** The candidates below are evidence that
-maintained implementations exist in several languages, not a choice of language.
-The requirement is a maintained implementation **in whatever language the
-cluster core is written in**; if that core ends up outside the UI language, it
-sits behind the same port (PLT-18) as any other adapter, and the UI reaches it
-without importing a protocol. Nothing in this section presumes a UI framework, a
-server language or a local store.
+**The core's language is decided; the rest of the stack is not (§15).** On
+2026-12-04 the operator decided the cluster core is **Rust**: the maintained
+implementations this section depends on are native Rust, and the BLE library
+that reaches every target is too (§13.1). The requirement is a maintained
+implementation **in the core's language**; the core sits behind the same port
+(PLT-18) as any other adapter, and the UI reaches it without importing a
+protocol. Nothing in this section presumes a UI framework, a server language or
+a local store.
 
 ### 13.1 Consensus: quorum, election and fencing (CLU-06, CLU-11, §8.7.2)
 
@@ -1874,6 +1875,28 @@ lease. The mapping is direct and is why no protocol has to be invented:
 | **hashicorp/raft** | Go | MPL-2.0 | **v1.8.0, 2026-09-16** | active: repository pushed 2026-11-29; maintained by HashiCorp | github.com/hashicorp/raft |
 | **etcd-io/raft** | Go — the library, without the etcd server | Apache-2.0 | **v3.7.0, 2026-06-23** | active: repository pushed 2026-11-19 | github.com/etcd-io/raft |
 | **tikv/raft-rs** | Rust | Apache-2.0 | **v0.7.0, 2023-03-07** | repository active (pushed 2026-12-01) but **no release since 2023** — not recommended for a new build | github.com/tikv/raft-rs |
+
+**Platform coverage behind the language decision (read 2026-12-04).** The
+operator's decision of that date (§15) rests on two facts: the maintained
+consensus and CRDT cores named in this section are all Rust crates, and the BLE
+library that reaches all five build targets is Rust too. The second fact comes
+from outside §13, so it is recorded here, where the Rust candidates first appear —
+with the release whose platform list was quoted, and any newer release named
+beside it:
+
+| Library | Release checked | Platforms it reaches | Licence and note | Source |
+|---|---|---|---|---|
+| **btleplug** | **0.13.5, 2026-10-10** | its platform feature table has four columns — **Windows, macOS/iOS, Linux, Android** — that is, exactly the five build targets of NFR-18 | MIT / Apache-2.0 / BSD-3-Clause (crates.io metadata); async host-mode BLE, the adapter side of PLT-18 | crates.io/crates/btleplug · github.com/deviceplug/btleplug |
+| **Kable** | **0.45.0, 2026-09-15** (0.46.0, 2026-11-17 is newer) | Android, Apple and JS natively; its **JVM** target reaches the radio through its own **btleplug** FFI bridge (`kable-btleplug-ffi`) | Apache-2.0; a Kotlin Multiplatform client therefore reuses the Rust adapter instead of replacing it | github.com/JuulLabs/kable |
+| **flutter_blue_plus** | **2.3.15, 2026-11-05** (2.3.16, 2026-11-29 is newer, same platform list) | iOS, macOS, Android, Linux and Web; **Windows is not covered** — the README points at `flutter_blue_plus_winrt`, a separately maintained package | free for personal, non-profit and educational use; **a commercial licence is required for for-profit use** | pub.dev/packages/flutter_blue_plus |
+
+Read together, btleplug is the device-port adapter on all five targets and a
+Kotlin client reaches the same adapter through Kable, so a Rust core costs no
+target. The Flutter row is the one that leaves Windows to a third-party package
+and carries a commercial licence — a cost of the UI choice, which §15 leaves
+open, not of the core's language. Consensus and replication do not enter that
+trade at all: with a Rust core, `openraft` above and `loro`, `automerge` or
+`yrs` in §13.2 are linked into the core, not called across a boundary.
 
 ### 13.2 Local state synchronisation (CLU-08, CLU-09, §8.7.4)
 
@@ -1907,40 +1930,56 @@ packet parser.
 | **nsd** | Flutter/Dart plugin over the same platform APIs | MIT | **5.0.1, 2026-04-04** | maintained, small project: a single repository, no release cadence | pub.dev/packages/nsd · github.com/sebastianhaberey/nsd |
 | **multicast_dns** | Dart, from `flutter/core-packages` | BSD-3-Clause | **0.3.3+1, 2026-06-09** | maintained by the Flutter team, but **query only** — it cannot advertise, so it cannot implement CLU-01 alone | pub.dev/packages/multicast_dns · github.com/flutter/core-packages |
 
+**With the core in Rust (§15), discovery is the one row that does not cover all
+five targets.** `mdns-sd` 0.22.1 (2026-12-02) is the only candidate in this table
+that both advertises and queries, and it names macOS, Linux and Windows; iOS and
+Android are served by the platform's DNS-SD instead — Apple Bonjour and Android
+NSD, the APIs `bonsoir` and `nsd` already wrap in this table. So the two mobile
+targets get a per-platform discovery adapter, the same shape PLT-18 assumes for
+the radios (one port, per-platform adapters), and no mDNS packet parser is
+written for this product. That is a coverage note against CLU-01, not a
+reopening of the core's language: discovery stays inside the core on desktop, and
+on mobile it calls the OS service rather than a second BLE or consensus stack.
+
 ### 13.4 Where there is no good option yet
 
-This has to be said plainly, because it constrains where the cluster's code can
-live if the cluster core is written in a particular language:
+This has to be said plainly, because these gaps are what the core-language
+decision had to clear — and the first two still bear on a choice that remains
+open, the UI framework:
 
 - **No maintained Raft implementation exists in the Dart/Flutter package
   ecosystem.** A search of pub.dev for `raft` and `consensus` on 2026-12-04
-  returns no consensus library. That matters **only if the cluster core is
-  written in Dart**: the core may be Go or Rust whatever the UI framework is,
-  and when it is not the UI's language it sits behind the same port (PLT-18) as
-  the device adapters. A Raft implementation written in the UI language to avoid
-  that boundary is the hand-rolled protocol this section forbids.
+  returns no consensus library. That would matter **only if the cluster core
+  were written in Dart**. It is Rust (§15), so the gap does not bind: the core
+  sits behind the same port (PLT-18) as the device adapters, and a Dart/Flutter
+  UI calls it rather than reimplementing consensus. A Raft implementation
+  written in the UI language to avoid that boundary is the hand-rolled protocol
+  this section forbids.
 - **No production-ready CRDT in that same ecosystem.** `automerge` on pub.dev is
   **0.0.0, published 2026-08-18** — a placeholder, not a release. The Dart `crdt`
   package is Apache-2.0 at **5.1.3, 2024-11-02** with a single small repository
   behind it; it is not comparable to the maintained cores above and is not
   recommended for the replicated session state. The maintained options are the
-  Rust cores in §13.2, reached over FFI or through a separate cluster-core
-  process — again a constraint only if that core is Dart.
+  Rust cores in §13.2; with the core in Rust (§15) they are part of it, so no
+  CRDT crosses a language boundary at all.
 - **`multicast_dns` cannot advertise.** It is a querier only; CLU-01 needs both
   directions, so discovery uses a platform DNS-SD binding or the discovery
-  service of the cluster core, in whichever language that core is written.
+  service of the cluster core, which is now Rust (§15) — see §13.3 for the two
+  mobile targets in that row.
 - **A two-voter Raft group is not what §8.7.2 describes.** The pair rule is a
   group of one voter plus a non-voting reader; configuring a two-voter group
   would make a sleeping Mirror stop the trainer, which is the defect Q14 closed.
 
 ### 13.5 What this section does not decide
 
-Which row is chosen is a build decision, and **no stack is fixed**: the UI
-framework, the cluster-core language, the server language and the local store are
-open (§15). What is not open is the class: **a maintained Raft implementation for
-agreement, a maintained CRDT implementation for replicated state, and platform or
-maintained mDNS/DNS-SD for discovery**, pinned with its licence, in the language
-the cluster core is written, with the gap list above carried into the design
+Which row is chosen is a build decision, and **one stack choice is now settled**:
+the cluster core is Rust, decided by the operator on 2026-12-04 (§15), so the
+`openraft` row of §13.1 and the Rust cores of §13.2 are its own libraries rather
+than FFI dependencies. The UI framework, the server language and the local store
+remain open (§15). What is not open is the class: **a maintained Raft
+implementation for agreement, a maintained CRDT implementation for replicated
+state, and platform or maintained mDNS/DNS-SD for discovery**, pinned with its
+licence, in the core's language, with the gap list above carried into the design
 rather than discovered during the cluster build.
 
 ---
@@ -2009,22 +2048,38 @@ Two cautions a reader should carry:
 
 ---
 
-## 15. Stack decisions (open)
+## 15. Stack decisions (core decided, three open)
 
 The requirements are stack-neutral by construction: PLT-18 puts every radio
 behind one port, §8.1 fixes the data contract between clients rather than the
 code that implements it, NFR-18 fixes the platforms and not the UI toolkit, and
-§6 measures behaviour rather than architecture. The choices below are therefore
-**open build decisions**, listed so that nobody reads a candidate table in §13 as
-a stack choice. **No requirement in this document depends on any of them**; if a
-choice would change a requirement, the requirement is wrong, not the choice.
+§6 measures behaviour rather than architecture. **One of the four choices below
+is settled — on 2026-12-04 the operator decided the cluster core is Rust — and
+the other three remain open build decisions**, listed so that nobody reads a
+candidate table in §13 as a stack choice. **No requirement in this document
+depends on any of them**; if a choice would change a requirement, the requirement
+is wrong, not the choice.
 
-| Decision | What is open | Constraints that will decide it |
+| Decision | State | Reason / constraints |
 |---|---|---|
-| **UI framework** | One cross-platform toolkit or per-platform clients; native shell or browser (Q7 leaves this open) | BLE quality and background behaviour on iOS and Android (DEV-01…DEV-08, PLT-12), 1 Hz graph rendering on both mobile and desktop (NFR-09, NFR-10), and the five build targets of NFR-18 from one codebase where possible |
-| **Cluster-core language** | Rust, Go, or the UI language if a maintained Raft and CRDT exist there | The maintained Raft and CRDT implementations of §13.1–§13.2, and whether the core can sit behind the port (PLT-18) without duplicating session state; the Dart/Flutter gap in §13.4 is a constraint on this choice, not a premise |
-| **Server language** | Any language that ships the self-hosted stack | Docker Compose deployment and the documented backup/upgrade path (PLT-06, PLT-09), the versioned API (NFR-25), and the storage targets (NFR-15…NFR-17); the server may share the cluster core's language or not |
-| **Local store** | An embedded database, a file-based log, or the platform store, per client | Durability and crash recovery (NFR-02, NFR-24), local-first values surviving restart, update and 30 days offline (NFR-32), backup and restore with identical ride IDs (DATA-10), and the canonical append-only log (DATA-11) |
+| **UI framework** | **open** — one cross-platform toolkit or per-platform clients; native shell or browser (Q7 leaves this open) | BLE quality and background behaviour on iOS and Android (DEV-01…DEV-08, PLT-12), 1 Hz graph rendering on both mobile and desktop (NFR-09, NFR-10), and the five build targets of NFR-18 from one codebase where possible; §13.1 records what each BLE option actually covers, which is what narrows this one |
+| **Cluster-core language** | **decided 2026-12-04, operator: Rust** | btleplug covers all five target platforms — Windows, macOS, iOS, Linux, Android — and the maintained consensus and replication implementations, openraft, loro and automerge, are native Rust, so nothing sits behind a language boundary (§13.1–§13.2) |
+| **Server language** | **open** — any language that ships the self-hosted stack | Docker Compose deployment and the documented backup/upgrade path (PLT-06, PLT-09), the versioned API (NFR-25), and the storage targets (NFR-15…NFR-17); the server is expected to reuse the core crates, which narrows this choice rather than fixing it |
+| **Local store** | **open** — an embedded database, a file-based log, or the platform store, per client | Durability and crash recovery (NFR-02, NFR-24), local-first values surviving restart, update and 30 days offline (NFR-32), backup and restore with identical ride IDs (DATA-10), and the canonical append-only log (DATA-11); the core crate owns the store, so the crate or database choice is the open part |
+
+**What the Rust decision settles, and what it leaves open:**
+
+1. The core crate owns the domain model, the device port and its adapters
+   (btleplug), consensus (openraft), replication (loro/automerge) and the local
+   store. The UI is a thin shell over it.
+2. **On iOS the core must be a linked library, not a separate process** — the
+   platform does not permit spawning a helper binary. On desktop it may be
+   either; that is still open.
+3. The UI framework stays **open**, as does the local store crate/database and
+   the server language — but the server should be expected to reuse the core
+   crates, so the remaining choices are narrowed rather than free.
+4. The FFI discussion in §13 narrows to the UI↔core boundary only: consensus and
+   replication no longer cross a language boundary at all.
 
 Each decision is checked against the same rule: it must not move a number in §6,
 change a feature's behaviour in §4, or put a radio or a protocol above its port.
