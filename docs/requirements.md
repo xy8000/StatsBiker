@@ -33,7 +33,7 @@ storage, analysis, sync to Intervals.icu (and read-only Garmin import where
 access allows), and self-hosted operation.
 
 **Out of scope, permanently:** maps, routes, virtual worlds, social features.
-See §9.
+See §10.
 
 ### 1.1 How to read this document
 
@@ -59,7 +59,7 @@ marked withdrawn and its ID is not reused.
 | **Tester** | Executes the Given/When/Then criteria, including fault injection. |
 
 The product is single-user by design; multi-athlete support is an open question
-(§10, Q6), not an assumption.
+(§11, Q6), not an assumption.
 
 ---
 
@@ -100,14 +100,14 @@ Feature counts and v1 commitment:
 
 | Capability | Features | must | should | could | Stories |
 |---|---|---|---|---|---|
-| CAP-01 | 12 | 9 | 2 | 1 | 10 |
-| CAP-02 | 9 | 6 | 1 | 2 | 3 |
-| CAP-03 | 15 | 12 | 2 | 1 | 6 |
+| CAP-01 | 16 | 12 | 3 | 1 | 13 |
+| CAP-02 | 13 | 10 | 1 | 2 | 6 |
+| CAP-03 | 17 | 14 | 2 | 1 | 8 |
 | CAP-04 | 10 | 7 | 3 | 0 | 4 |
 | CAP-05 | 9 | 4 | 4 | 1 | 3 |
 | CAP-06 | 14 | 9 | 4 | 1 | 8 |
 | CAP-07 | 13 | 10 | 3 | 0 | 4 |
-| **Total** | **82** | **57** | **19** | **6** | **38** |
+| **Total** | **92** | **66** | **20** | **6** | **46** |
 
 ---
 
@@ -139,6 +139,10 @@ honestly.
 | DEV-10 | must | Keep a per-ride connection log (connect, disconnect, error codes, control timeouts, calibration results) exportable as JSON and plain text. |
 | DEV-11 | should | Remember paired devices and reconnect to them at ride start, preferring the last successful role assignment. |
 | DEV-12 | could | Support vendor-specific trainer services (Wahoo CPS, Tacx FE-C over BLE, Elite) behind the same device interface where FTMS is incomplete. |
+| ERG-01 | must | Drive every ERG target through one setpoint state machine (requested, applied, drift, retrying, warned, diverted, resolved); re-write the same target up to three times at 1, 2 and 4 s after a transient failure, never retry a permanent error, and record every attempt with time, target, acknowledgement and outcome (§9.2, §9.4). |
+| ERG-02 | must | Decide that a target was not taken over by either detection rule in §9.3 — sustained deviation beyond `max(10 W, 5% of target)` over a 5 s window after settling, or an acknowledged write that leaves measured power within 5 W of its pre-write value for 10 s — and classify the fault as transient or permanent. |
+| ERG-03 | must | Acknowledge and resolve an open setpoint notice automatically within 2 s of the connection being restored and control re-acquired, once the target has been re-applied and measured power has stayed inside the band for 5 s, without a user click, recording the acknowledgement as automatic (§9.8). |
+| ERG-04 | should | Write every setpoint write, retry, fault decision and notice transition to the per-ride connection log (DEV-10) with timestamps and error codes. |
 
 **Robustness stance:** a lost control link must never stop the recording. The
 system degrades from "control + record" to "record", says so on screen, and
@@ -165,6 +169,10 @@ the same series so they cannot disagree.
 | LIVE-07 | should | Let the athlete choose which metrics and graphs are visible per layout, persisted per client. |
 | LIVE-08 | could | Alert audibly and visually when actual power leaves the target band for more than 5 s. |
 | LIVE-09 | could | Provide a read-only live view on a second device on the same network. |
+| NTC-01 | must | Model every Race Mode notice with severity, cause, phase (warm-up or after the first interval), tone flag, primary and secondary action and lifecycle (raised, acknowledged, resolved), shared unchanged by app and laptop under the parity contract (§9.5). |
+| NTC-02 | must | Render notices in a dedicated notice rail — a reserved, fixed-height region that exists whether or not a notice is present — so the value row and the chart plot area never move, shrink or are covered (§9.6). |
+| NTC-03 | must | Sound a tone for a warm-up notice when audio is enabled, always paired with the visual notice and never as the only signal, and sound no tone once the workout has entered the first interval (§9.5). |
+| NTC-04 | must | Render notice actions in three fixed slots — Pause, Aim, Sim, in that order and at equal size — and never reorder, insert or resize them when priority changes; resolve emphasis only through the theme's primary, secondary and tertiary action tokens, so no screen hard-codes primary styling (§9.7). |
 
 ### CAP-03: Workout library and execution
 
@@ -192,6 +200,8 @@ pedal stroke, and honest about what will be ridden.
 | WKT-13 | should | Validate templates on load and report actionable errors (missing target, zero-length segment, malformed or multiple repeat groups, unreachable FTP reference) without hiding the rest of the library. |
 | WKT-14 | should | Import ZWO, ERG and MRC files into the native model, preserving repeat groups where the source expresses them. |
 | WKT-15 | could | Provide an in-app editor that writes the native format back to the folder. |
+| ACT-01 | must | Route a setpoint notice's actions from the two conditions in §9.7: offer Pause as the primary action only when the workout is still in warm-up and the fault is recoverable, otherwise offer Sim as the primary action; offer Aim Mode as the secondary action in both cases; perform the chosen action in one click without dismissing the notice. |
+| ACT-02 | must | Define the three actions without ending the ride: Pause stops the workout clock and releases the ERG target, keeping the notice until resume; Aim keeps the target as a displayed aim and stops ERG enforcement; Sim releases ERG into free/simulation (DEV-08). Each action is recorded as an intervention and recording continues. |
 
 The template model, render rules and adjustment algorithm are specified in §8.
 
@@ -513,7 +523,105 @@ including where the test must inject a fault.
 - **Then** the new target is sent once, within 1 s of the boundary, with the defined ramp, and the displayed target changes at the same moment
 - **And** when the trainer rejects a target, the error is shown, the previous target is retained, and the recording continues
 
-### 5.4 Persistence and history (CAP-04)
+### 5.4 Failure handling in Race Mode (CAP-01, CAP-02, CAP-03)
+
+#### ST-ERG-01 — A retry repairs the target silently
+*Covers: ERG-01, ERG-02, ERG-04*
+
+> As the athlete I want a transient trainer hiccup fixed without a notice or a
+> flicker on screen.
+
+- **Given** I am in Race Mode in the second interval at 220 W with the trainer connected and settled
+- **When** the client writes 220 W, the trainer returns one operation-failed response, and the retry 1 s later is applied with measured power settling inside 5% of 220 W
+- **Then** no notice is raised, the target trace and the value row do not change state, and the ride continues without a pause or gap
+- **And** the connection log records both the failed write and the successful retry with timestamps, target and error code
+
+#### ST-ERG-02 — Exhausted retries raise a warning
+*Covers: ERG-01, ERG-02, NTC-01*
+
+> As the athlete I want to be told when the trainer has stopped following the
+> workout, not to discover it from a flat power trace.
+
+- **Given** I am in Race Mode at a 220 W target, the trainer acknowledges control writes, and measured power stays at 150 W
+- **When** the 10 s accepted-write check finds no change and all three retries fail
+- **Then** a warning notice appears in the notice rail naming the cause (`no_response`), the target, the measured power and the attempt count
+- **And** it is visible within 500 ms of the final failed attempt and no later than 15 s after the first fault decision
+- **And** the workout keeps running and the ride keeps recording until I choose an action
+
+#### ST-ERG-03 — Reconnection acknowledges without a click
+*Covers: ERG-03, NTC-01*
+
+> As the athlete I want the warning to clear itself when the trainer comes back,
+> because my hands are on the bars.
+
+- **Given** a setpoint notice is open because the trainer stopped answering
+- **When** the trainer reconnects, control permission is re-acquired, the target is re-applied, and measured power stays inside the band for 5 s
+- **Then** the notice is acknowledged and resolved within 2 s without any click, the tone stops, and the log records `acknowledged_by = system`
+- **And** if I had chosen Pause, the notice clears but the workout remains paused until I resume
+- **And** if I had chosen Aim or Sim, the automatic acknowledgement does not switch the workout back to ERG
+
+#### ST-NTC-01 — Tone in the warm-up, no tone after the first interval
+*Covers: NTC-01, NTC-03, ERG-02*
+
+> As the athlete I want an audible nudge only while I am still warming up and
+> can afford to look up.
+
+- **Given** a setpoint fault exhausts its retries while the workout is still in the warm-up
+- **When** the notice is raised with audio enabled
+- **Then** a tone sounds with the visual notice, the visual notice states the same cause and actions, and muting audio leaves the visual notice unchanged
+- **And** when the same fault occurs after the first work interval has begun, the notice is identical but no tone sounds
+- **And** in both cases the notice is never conveyed by sound alone
+
+#### ST-NTC-02 — A notice never moves the numbers or the graph
+*Covers: NTC-02, LIVE-01, LIVE-02*
+
+> As the athlete I want the notice to have its own place, so the number I am
+> chasing does not jump when something goes wrong.
+
+- **Given** the workout screen is showing the value row and, on the laptop, the live chart
+- **When** a notice is raised, replaced by a second notice, and then resolved
+- **Then** the bounding boxes of the value row and the chart plot area are identical in all four states (empty rail, notice, second notice, resolved), with zero layout shift in those regions
+- **And** the notice is fully contained in the rail and overlaps neither region
+- **And** the result holds on the app in portrait and landscape and on the laptop, at default and 200% text scaling
+
+#### ST-NTC-03 — Actions keep their slots when priority flips
+*Covers: NTC-04, NTC-01, ACT-01*
+
+> As the athlete I want the buttons to stay where my thumb learned them, even
+> when the app changes its mind about which one matters.
+
+- **Given** a notice with C1 and C2 true, Pause primary, Aim secondary and Sim tertiary in slots 1, 2 and 3
+- **When** C2 flips to false and Sim becomes primary, or the next notice is raised with Sim primary
+- **Then** each of the three buttons keeps an identical rect — same position, order, width, height and label — and only the resolved theme variant token changes
+- **And** nothing outside the action group moves: the rail height, the value row and the chart plot area keep their bounding boxes
+- **And** the negative case fails: a screen that applies primary emphasis to a notice action outside the theme token is rejected by the token assertion and by review, not accepted as a visual difference
+
+#### ST-ACT-01 — Pause is primary and Aim is secondary
+*Covers: ACT-01, ACT-02, WKT-12*
+
+> As the athlete I want the safe action first and the compromise second.
+
+- **Given** a setpoint fault is raised during the warm-up and the trainer still answers control traffic (C1 and C2 true)
+- **When** I look at the notice
+- **Then** Pause is the primary action and Aim Mode is the secondary action, both reachable in one click with no confirmation dialog
+- **When** I click Pause
+- **Then** the workout clock stops, the ERG target is released, the notice stays in the rail, and the pause is recorded as an intervention
+- **And** choosing Aim instead keeps the target displayed as an aim, stops ERG enforcement and keeps recording
+
+#### ST-ACT-02 — Sim is primary when a condition is not met
+*Covers: ACT-01, ACT-02*
+
+> As the athlete I want the fallback to match whether pausing or holding a
+> target still makes sense.
+
+- **Given** a setpoint fault occurs after the first interval has begun (C1 false), or during the warm-up with a permanent error or a lost control permission (C2 false)
+- **When** the notice is raised
+- **Then** Sim is the primary action and Aim Mode is the secondary action, and Pause is not offered as the primary action
+- **When** I click Sim
+- **Then** ERG is released into free/simulation control, the target remains visible as a reference, the ride keeps recording, and the mode change is recorded as an intervention
+- **And** a permanent fault raises the notice on first observation, without the three retries
+
+### 5.5 Persistence and history (CAP-04)
 
 #### ST-DATA-01 — Power cut during a ride
 *Covers: DATA-01, DATA-02, DATA-06*
@@ -555,7 +663,7 @@ including where the test must inject a fault.
 - **Then** all 200 ride IDs and summaries are identical, and a spot-checked ride has identical samples
 - **And** the restore is refused with a clear message if the backup schema is newer than the server
 
-### 5.5 Analysis (CAP-05)
+### 5.6 Analysis (CAP-05)
 
 #### ST-ANA-01 — Power curve for a date range
 *Covers: ANA-01, ANA-02, ANA-06*
@@ -587,7 +695,7 @@ including where the test must inject a fault.
 - **Then** power, cadence and heart rate are overlaid per interval, with the delta shown numerically
 - **And** the comparison states which rides and which alignment were used
 
-### 5.6 Sync (CAP-06)
+### 5.7 Sync (CAP-06)
 
 #### ST-SYNC-01 — A finished ride uploads once, automatically
 *Covers: SYNC-01, SYNC-03, SYNC-07*
@@ -668,7 +776,7 @@ including where the test must inject a fault.
 - **When** I open its sync history
 - **Then** every attempt is listed with timestamp, destination, outcome, HTTP status and error text, and the manual repair is listed as a distinct actor
 
-### 5.7 Platform and self-hosting (CAP-07)
+### 5.8 Platform and self-hosting (CAP-07)
 
 #### ST-PLT-01 — The same ride on both clients
 *Covers: PLT-01, PLT-02, PLT-03*
@@ -748,6 +856,10 @@ phone screen on, laptop on mains power.
 | NFR-24 | Data integrity | Checksums per log segment; fsync at least every second; verify on read. | 0 undetected corruptions in fault injection | Corrupt a segment deliberately; expect detection |
 | NFR-25 | API | Versioned JSON API with stable error codes. | `/v1`, documented codes | Contract tests |
 | NFR-26 | Testability | Device layer can be driven by a simulated source implementing FTMS semantics and fault modes. | Simulator covers connect, drop, delay, malformed, permission loss | CI runs the story-level device tests against it |
+| NFR-27 | Notice layout stability | A notice occupies its own reserved rail; the value row and the chart plot area must not move, resize or be occluded when a notice appears, is replaced, changes its primary action or disappears. | 0 layout shift in the metrics and chart regions; identical bounding boxes (0 px); no overlap | Measure element boxes and diff screenshots in four rail states (empty, notice, second notice, resolved) on app portrait and landscape and on the laptop, at 100% and 200% text, plus a priority flip |
+| NFR-28 | Fault-to-notice latency | Time from the fault decision (§9.3) to a visible notice and tone onset; and from the first out-of-band evidence to the notice when retries are exhausted. | Decision to notice ≤ 500 ms p95 (1 s max); first evidence to notice ≤ 15 s p95 | Simulated trainer with scripted no-response and drift; instrument timestamps at source, decision and render |
+| NFR-29 | Notice accessibility | Every tone has an equivalent visual notice; the tone is never the only signal; the visual notice is complete with audio muted; no tone after the first interval. | 100% of notices; WCAG 2.1 AA; tone ≤ 2 s, once per notice | Manual matrix with audio on and off, screen reader and 200% scaling; verify silence after the first work interval |
+| NFR-30 | Action slot stability | Notice actions keep three fixed slots (Pause, Aim, Sim) in a fixed order and size; a priority flip changes only the theme variant resolved for emphasis. | Each button's rect identical before and after the flip (0 px); only the resolved theme token differs; no reorder, insert or resize | Measure all three rects across the four C1/C2 permutations and assert the computed token; review rejects any screen that hard-codes primary emphasis |
 
 ---
 
@@ -949,7 +1061,314 @@ diverge.
 
 ---
 
-## 9. Explicitly out of scope
+## 9. Failure handling in Race Mode: ERG setpoint and notices
+
+Race Mode is the brief's name for workout execution with ERG enforcement
+(WKT-11): the client holds the trainer lease, writes a target power, and the
+trainer is expected to hold it. This section specifies what happens when the
+trainer does not take the target over. It adds one control loop (the ERG
+setpoint), one notice model and one reserved layout region. It does not change
+the template model (§8.2), the preview-equals-execution checksum (§8.4) or the
+ride record.
+
+The design rule is one sentence: **no wrong number, no moved graph, no silent
+failure.** Detection, retry and escalation are explicit states, and every notice
+has a fixed place to live.
+
+### 9.1 Terms
+
+| Term | Meaning |
+|---|---|
+| Race Mode | Workout execution with ERG enforcement: the client holds the trainer lease and writes each target power. |
+| Aim Mode | The target power stays displayed and recorded as the aim, but ERG enforcement stops; the athlete controls resistance or gears. |
+| Sim | Free/simulation control (DEV-08): the trainer follows simulated resistance; no target is enforced. |
+| Setpoint | One target power for one segment, as written to the trainer. |
+| Settling time | 6 s after a target write is acknowledged, or the end of the defined target ramp if that is later. |
+| Disturbance | A setpoint fault that is permanent or survives the retry budget. A single failed write that a retry repairs is not a disturbance and raises no notice. |
+| Notice | The structured message about a disturbance: cause, phase, tone flag, actions and lifecycle. |
+| Notice rail | The reserved layout region that hosts notices, present whether or not a notice exists (§9.6). |
+
+### 9.2 ERG setpoint state machine
+
+The setpoint has seven states. A target is **applied** only when the write is
+acknowledged *and* measured power is inside the band after settling;
+acknowledgement alone is not application. That distinction is the whole point of
+the requirement.
+
+```
+                 target change
+                      │
+                      ▼
+ idle ──────────▶ requested ──ack + inside band after settling──▶ applied
+                      │                                            │
+        permanent     │                                  D1 or D2 │
+        error         ▼                                            ▼
+                   warned ◀──── retries exhausted ─────────── retrying
+                      │                                         │  ▲
+                      │                        retry 1, 2, 4 s  │  │ success
+                      │                                         ▼  │
+                      │                                      (retry)
+        user action   │
+                      ▼
+                  diverted (paused | aim | sim) ──resume / new segment──▶ requested
+```
+
+| State | Meaning | Entered from | Leaves to |
+|---|---|---|---|
+| `idle` | No ERG target is being enforced: before Start, in Aim or Sim, or after the ride ends. | — | `requested` on the first target or on resume |
+| `requested` | Target written; waiting for acknowledgement (at most 2 s) and then for the settling window (6 s). One command in flight only. | `idle`, `applied` (new target), `diverted` (resume) | `applied` once acknowledged and inside the band after settling; `retrying` on a transient error; `warned` on a permanent error |
+| `applied` | Acknowledged and measured power inside the band after settling. | `requested`, `retrying` | `drift` on D1 or D2; `requested` at the next target |
+| `drift` | The detection rule has fired on an applied target. No notice yet. | `applied` | `retrying` for a transient fault; `warned` for a permanent fault |
+| `retrying` | Attempt *n* of 3 in progress; the athlete sees no notice. | `drift` | `applied` on success (silent close); `warned` when the budget is exhausted |
+| `warned` | Notice raised; retries stopped; waiting for an action or restoration. | `retrying`, `requested` (permanent error) | `diverted` on an action; `resolved` on automatic acknowledgement |
+| `diverted` | Pause, Aim or Sim chosen; notice remains until resolved. | `warned` | `idle` on Aim or Sim; `requested` on resume in ERG; `resolved` at ride end |
+| `resolved` | Notice acknowledged and closed. | `warned`, `diverted` | `idle` or `requested`, according to the active mode |
+
+Transition rules:
+
+1. A new target replaces any pending target; the machine restarts at
+   `requested` and the retry count resets. Only the latest target is ever
+   applied (§7.2).
+2. Pause freezes the machine and stops the retry clock; resume re-enters
+   `requested` with the same target. Skip and step-back (WKT-12) behave like a
+   new target.
+3. A link loss suspends the machine in `drift` or `retrying` and hands recovery
+   to DEV-07. On `ready`, the retry count resets and the last target is
+   re-applied through `requested`.
+4. Ride end closes the machine. An open notice is recorded as unresolved; no
+   notice can outlive its ride.
+5. Failure handling never alters the executed plan: the segment list, targets
+   and checksum are exactly those previewed (§8.4). Pauses, mode changes and
+   skipped blocks are recorded as interventions, as WKT-12 requires.
+
+### 9.3 What counts as "not taken over"
+
+Detection uses the resolved power source (DEV-04), 1 s samples, median values to
+reject single-sample spikes, and two rules. The band is
+`B = max(10 W, 5% of target)`.
+
+| Rule | Name | Condition | Fault code |
+|---|---|---|---|
+| D1 | Steady deviation | From the end of the settling time, the median measured power over a rolling 5 s window differs from the target by more than `B`, with cadence inside the configured cadence window for at least 80% of that window. | `deviation` |
+| D2 | Accepted write, no response | For a write that changes the target by at least 15 W: 10 s after acknowledgement, the median power over the last 5 s differs from the median over the 5 s before the write by less than 5 W. The trainer said yes and did nothing. | `no_response` |
+
+D2 is evaluated first for target changes and catches the case the requirement
+names — the ERG target is accepted but resistance does not change. D1 covers a
+target that was applied and then drifted (wheel slip, heat, a trainer leaving
+ERG on its own).
+
+Neither rule fires, and no fault is recorded, when any of these hold:
+
+- cadence is below the low bound of the configured cadence window (the athlete
+  stopped or is spinning down);
+- the target is still inside its settling time;
+- the target is 0 W, the workout is paused, or the mode is Aim, Sim or
+  resistance;
+- the trainer reports calibration or an explicit device fault;
+- the resolved power source is stale (LIVE-06).
+
+A fault clears only after 5 s back inside the band (hysteresis). A cleared fault
+does not reopen a notice that was already acknowledged.
+
+Fault classification decides the path:
+
+| Fault code | Signature | Class | Retry |
+|---|---|---|---|
+| `deviation` | D1 | transient | yes |
+| `no_response` | D2 | transient | yes |
+| `write_timeout` | No response or indication within 2 s | transient | yes |
+| `operation_failed` | FTMS response `0x03` | transient | yes |
+| `link_lost` | GATT disconnect or ANT+ channel loss | transient, delegated to DEV-07 | resume after `ready` |
+| `unsupported` | FTMS response `0x01` | permanent | no |
+| `invalid_parameter` | FTMS response `0x02`, or target outside the advertised range | permanent | no |
+| `not_permitted` | FTMS response `0x04`, control permission lost | permanent until re-acquired | no blind retry; one re-request per DEV-07 |
+| `device_fault` | Trainer-reported fault or over-temperature | permanent for the session | no |
+
+### 9.4 Retry policy
+
+| Parameter | Value |
+|---|---|
+| Initial write | One per target change |
+| Response timeout | 2 s per write, as NFR-05 |
+| Retries | 3, for transient faults only |
+| Delay after failure | 1 s, 2 s, 4 s |
+| Value re-written | The identical target; no ramp restart, no smoothing reset |
+| Escalation | After the third retry fails, enter `warned` |
+| Budget | At most 15 s from the first fault decision to the notice |
+| Permanent faults | No retry; warn on first observation |
+| Reconnect | Counter resets; DEV-07 re-applies the last target |
+| Logging | Every attempt with time, target, acknowledgement or error, and outcome (ERG-04) |
+
+Retries are deliberately silent. A 1 s hiccup must not make the graph flicker or
+push a notice at an athlete mid-interval; the operator's own criteria require a
+silent success case (ST-ERG-01). Silence is bounded: three attempts, 15 s, and
+then the notice is mandatory. A retry never changes the target, never pauses the
+clock and never writes a gap.
+
+### 9.5 Notice model
+
+| Field | Content |
+|---|---|
+| `notice_id` | Stable, unique within the ride |
+| `severity` | `warning` in v1; one level, no colour-only distinction |
+| `cause` | Fault code from §9.3 |
+| `phase` | `warmup` or `after_first_interval`, evaluated when raised and frozen for the life of the notice |
+| `tone` | True iff `phase = warmup` and audio is enabled |
+| `primary_action`, `secondary_action`, `tertiary_action` | `pause` or `sim`, `aim`, and the remaining action. These set emphasis only; the three slots never move (NTC-04). |
+| `target_w`, `measured_w`, `attempts` | The numbers shown to the athlete |
+| `block_index` | Segment executing when the fault was decided |
+| `raised_at`, `acknowledged_at`, `acknowledged_by` | Ride-relative timestamps; `acknowledged_by` is `athlete` or `system` |
+| `state` | `raised`, `acknowledged`, `resolved` |
+
+Text rules: one sentence of cause, the target and measured power, the attempt
+count, and the two actions. No modal, no toast, no sheet. The notice is two
+lines at default text size and wraps inside the rail at larger sizes.
+
+Lifecycle: `raised` → `acknowledged` when the athlete activates an action or the
+system acknowledges on restoration → `resolved` when the mode change is in
+effect or the target is confirmed. Choosing an action acknowledges the notice but
+does not close it; the rail keeps showing the chosen mode until the fault clears
+or the ride ends. Automatic acknowledgement on restoration closes it directly
+(§9.8). A notice cannot be dismissed without an action, because dismissal would
+hide the fact that the target is not being followed.
+
+### 9.6 The notice rail
+
+The rail is a fixed layout slot, allocated at layout time, never created on
+demand:
+
+| Client and layout | Position | Reserved height |
+|---|---|---|
+| App, workout mode, portrait | Full-width band between the value row and the control bar | 64 pt |
+| App, workout mode, landscape | Full-width band below the value row | 56 pt |
+| Laptop, live workout layout | Full-width band at the top of the chart panel, above the plot area | 56 px |
+
+Rules:
+
+1. The slot exists when no notice is present and is not reclaimed. Empty space
+   is the price of a stable graph.
+2. Height depends only on layout and the accessibility text-size setting, never
+   on notice text, cause or action labels. A text-size change is a layout
+   change; a notice is not.
+3. Content is clipped or wrapped inside the rail. It never overlays the value
+   row or the chart.
+4. One notice is visible at a time. Further notices queue behind a count badge
+   inside the rail; they do not stack, scroll the page or open a panel.
+5. No toast, snackbar, modal or sheet may carry a §9 notice on either client.
+6. Resolution leaves the same empty slot at the same height.
+
+NFR-27 makes this testable: identical bounding boxes and zero layout shift in
+the value row and the chart plot area across the four rail states.
+
+### 9.7 Actions and the two conditions behind "Pause is primary"
+
+The brief names one condition and implies a second. Both are pinned here as
+predicates evaluated when the notice is raised.
+
+| Condition | Definition |
+|---|---|
+| **C1 — first interval not reached** | The workout clock is before the start of the first work segment: the active segment is warm-up, or no work segment has begun. A template with no warm-up makes C1 false from Start. C1 is frozen for the life of the notice. |
+| **C2 — fault recoverable** | The device is `ready`, control permission is held, and the fault class is not permanent (§9.3). The trainer still answers; the retry path can be reopened by a resume. C2 is re-evaluated on every device state change. |
+
+C1 is the operator's own condition and does double duty: it decides the tone
+(§9.5) and whether Pause may be primary. C2 is this document's reading of the
+second condition; it is flagged in Q12, not settled. C2 is re-evaluated while
+the notice is open: if it flips to false (the link drops, permission is lost),
+the notice re-routes to Sim as primary without being re-raised or re-toned.
+
+| C1 (warm-up) | C2 (recoverable) | Primary | Secondary | Tertiary |
+|---|---|---|---|---|
+| true | true | **Pause** | Aim | Sim |
+| true | false | **Sim** | Aim | Pause |
+| false | true | **Sim** | Aim | Pause |
+| false | false | **Sim** | Aim | Pause |
+
+| Action | Clock | ERG | Target display | Ride |
+|---|---|---|---|---|
+| Pause | Stops; resumes where it stopped | Released; trainer set to 0 W | Target remains, marked paused | Recording continues |
+| Aim | Continues | Enforcement off; resistance or gears left to the athlete | Target shown as the aim, delta still computed | Recording continues |
+| Sim | Continues | ERG off; free/simulation control (DEV-08) | Target shown as a reference, not enforced | Recording continues |
+
+Each action is one click, with no confirmation dialog: the athlete is mid-ride.
+Each is recorded as an intervention with timestamp and block index, and none of
+them ends the ride (ACT-02, WKT-12).
+
+**Fixed action slots.** All three actions are always present, in the same three
+slots, in the same order. Priority changes emphasis, never position.
+
+| Slot | Action | Order | Size | Emphasis |
+|---|---|---|---|---|
+| 1 | Pause | First | Equal to the other slots | Theme token: `primary`, `secondary` or `tertiary` |
+| 2 | Aim | Second | Equal | Theme token |
+| 3 | Sim | Third | Equal | Theme token |
+
+1. The slots are allocated when the layout is built, not when the priority is
+   computed. The notice re-uses the same slots for every permutation in the
+   table above.
+2. A priority change writes only the resolved theme variant for each slot. It
+   does not reorder, insert, remove or resize a button, and it never changes the
+   action group's width.
+3. No screen, component or platform style may hard-code primary emphasis.
+   Emphasis is resolved from the theme's `notice.action.primary`,
+   `notice.action.secondary` and `notice.action.tertiary` tokens; a screen that
+   styles a primary button outside the theme fails review and the UI test.
+4. Emphasis is not colour alone (NFR-23): the variant may change weight, border
+   or fill, and the label never changes.
+5. The action group sits inside the rail (§9.6). A flip changes nothing outside
+   it: the value row and the chart plot area keep their bounding boxes.
+
+### 9.8 Automatic acknowledgement on restoration
+
+Restoration is a sequence, not a single event:
+
+| Step | Condition | Budget |
+|---|---|---|
+| 1 | Device reaches `ready` | — |
+| 2 | Control permission re-acquired (DEV-07) | ≤ 10 s, per NFR-03 |
+| 3 | Last target re-applied through `requested` → `applied` | ≤ 2 s after `ready` |
+| 4 | Measured power inside the band for 5 s | 5 s |
+| 5 | Notice acknowledged and resolved, no click | ≤ 2 s after step 4 |
+
+Rules:
+
+1. Acknowledgement is automatic only when all five steps hold. A reconnected
+   trainer that still ignores the target is not "restored", and the notice stays.
+2. `acknowledged_by = system` and both timestamps are written to the ride; the
+   tone stops at acknowledgement.
+3. If the athlete chose Pause, the notice clears but the workout stays paused.
+   Automatic acknowledgement never resumes a paused workout.
+4. If the athlete chose Aim or Sim, the notice clears but the mode is not
+   switched back to ERG. Automatic acknowledgement is not an undo.
+5. If the notice was raised for a permanent fault, restoration alone does not
+   acknowledge it; the target must actually be re-applied and held.
+
+### 9.9 Worked examples
+
+| Situation | Detection and retry | Notice |
+|---|---|---|
+| Warm-up, one write timeout, retry applies at 1 s | No fault decision; logged as a failed write and a successful retry | None |
+| Second interval at 220 W, trainer acknowledges writes but power stays at 150 W | D2 at 10 s (`no_response`); three retries at 1, 2, 4 s; all unchanged | Warning, no tone, Sim primary, Aim secondary; resolves on restoration |
+| Warm-up ramp to 140 W, trainer drops the link mid-ramp | `link_lost`; DEV-07 reconnects and re-applies on `ready` | Warning with tone if still in warm-up; if re-application holds, acknowledged by system |
+
+### 9.10 Traceability
+
+| Clause | Features | NFRs |
+|---|---|---|
+| State machine and retry policy | ERG-01, ERG-04 | NFR-05, NFR-28 |
+| Detection and fault classification | ERG-02 | NFR-04, NFR-06 |
+| Notice model and tone | NTC-01, NTC-03 | NFR-23, NFR-29 |
+| Reserved notice rail | NTC-02 | NFR-27 |
+| Action routing and semantics | ACT-01, ACT-02 | NFR-21 |
+| Fixed action slots and theme-driven emphasis | NTC-04 | NFR-30 |
+| Automatic acknowledgement | ERG-03 | NFR-03, NFR-28 |
+
+Adjacent contracts: DEV-07 supplies reconnection and re-application, DEV-08 the
+mode switch, WKT-11 the ERG execution policy, WKT-12 the intervention record,
+LIVE-06 staleness and PLT-03 parity.
+
+---
+
+## 10. Explicitly out of scope
 
 | Out of scope | Why |
 |---|---|
@@ -967,7 +1386,7 @@ maps is not.
 
 ---
 
-## 10. Open questions
+## 11. Open questions
 
 These are decisions for the operator, not gaps in the analysis. Each states the
 options, the consequence and a recommendation where the research supports one.
@@ -1047,15 +1466,29 @@ decision: last client to start a workout, the app always, or an explicit
 handover. Recommendation: the client that started the current workout holds it
 until it releases or disconnects, with a visible handover control.
 
+**Q12. Confirm C2, the second condition behind "Pause is primary" — OPEN.**
+The brief names one condition — the workout has not yet reached the first
+interval (warm-up) — and says that if either of the two conditions is not met,
+Sim becomes the primary action, but it does not name the second. This document
+reads C2 as: **the ERG fault is recoverable — the trainer still answers control
+traffic, control permission is held, and the fault class is not permanent**
+(§9.7). That reading makes Pause available while pausing still means something,
+and makes Sim primary when the trainer is gone or the error is permanent.
+**Is C2 correct?** If the intended second condition is something else (for
+example, the athlete is still pedalling, or the target is inside the trainer's
+supported range), only §9.7 and ACT-01 change; the state machine, retry policy
+and notice model do not. C1 is taken verbatim from the brief and is not in
+question.
+
 ---
 
-## 11. Traceability and conventions
+## 12. Traceability and conventions
 
-- Feature IDs: `DEV`, `LIVE`, `WKT`, `DATA`, `ANA`, `SYNC`, `PLT`, two digits.
+- Feature IDs: `DEV`, `LIVE`, `WKT`, `DATA`, `ANA`, `SYNC`, `PLT`, `ERG`, `NTC`, `ACT`, two digits.
 - Story IDs: `ST-<area>-<nn>`, one per executable slice; `Covers` lists features.
 - NFR IDs: `NFR-<nn>`, stable for the life of the product.
 - A must-have feature without a covering story is a defect in this document;
   the coverage check is mechanical and runs before the PR is opened.
 - Every issue in the repository maps to one capability and embeds its feature
-  table; stories are not separate issues, because 38 story issues would
+  table; stories are not separate issues, because 46 story issues would
   duplicate this document and go stale independently of it.

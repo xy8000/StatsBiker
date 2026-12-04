@@ -28,7 +28,7 @@ intervals, the same sync state. Only the layout differs.
 ## Deliberately out of scope
 
 Maps, routes, 3D worlds, racing, social feeds. See
-[`docs/requirements.md` §9](docs/requirements.md#9-explicitly-out-of-scope).
+[`docs/requirements.md` §10](docs/requirements.md#10-explicitly-out-of-scope).
 
 ## Contributing
 
