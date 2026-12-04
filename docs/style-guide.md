@@ -433,14 +433,14 @@ range zone distributions (ANA-11). The model is **seven zones by `% FTP`**, with
 
 | Zone | Name | `% FTP` | Token | Colour | Lightness rank |
 |---|---|---|---|---|---|
-| Z1 | Active recovery | < 56 | `zone.1` | `#7A8699` | 1 (darkest) |
-| Z2 | Endurance | 56–75 | `zone.2` | `#3FA7A3` | 2 |
-| Z3 | Tempo | 76–90 | `zone.3` | `#6FBF5A` | 3 |
-| Z4 | Threshold | 91–105 | `zone.4` | `#E0B33C` | 4 |
-| Z5 | VO₂max | 106–120 | `zone.5` | `#E58A3A` | 5 |
-| Z6 | Anaerobic | 121–150 | `zone.6` | `#D9534F` | 6 |
-| Z7 | Neuromuscular | > 150 | `zone.7` | `#9B6BD6` | 7 (lightest) |
-| **SS** | **Sweet Spot** | **88–94** | `zone.ss` | `#C46FA8` | — |
+| Z1 | Active recovery | < 56 | `zone.1` | `#6E7A8A` | 1 (darkest) |
+| Z2 | Endurance | 56–75 | `zone.2` | `#5D9E99` | 2 |
+| Z3 | Tempo | 76–90 | `zone.3` | `#7BA76B` | 3 |
+| Z4 | Threshold | 91–105 | `zone.4` | `#C4A55F` | 4 |
+| Z5 | VO₂max | 106–120 | `zone.5` | `#C58A63` | 5 |
+| Z6 | Anaerobic | 121–150 | `zone.6` | `#B56764` | 6 |
+| Z7 | Neuromuscular | > 150 | `zone.7` | `#8C7BBD` | 7 (lightest) |
+| **SS** | **Sweet Spot** | **88–94** | `zone.ss` | `#B27A9E` | — |
 
 Rules:
 
@@ -485,3 +485,33 @@ Rules:
 9. **Zeros are honest.** The left axis starts at 0 W; the right axis is scaled to
    the ride's observed HR range with its floor labelled, so a heart rate is never
    implied to be at the bottom of the chart.
+
+6. **Muted, not neon.** The palette above is deliberately desaturated. No data
+   surface may use a hue more saturated than its zone token, and a fill is that
+   same token at **18–22 % opacity** over `surface` — never a brighter variant of
+   it. A chart that needs saturation to be readable has too many series.
+7. **The plan area is filled, and the fill is the zone** (LIVE-03). Below the
+   plan line the area is tinted with the zone token of the plan at that moment,
+   broken **exactly** at a zone boundary and nowhere else. It is quiet
+   background for the block structure — the two traces stay the
+   highest-contrast elements of the plot, and the fill never reads as a second
+   data series.
+
+### The power gauge (app only)
+
+The phone shows **no graph**; it shows a gauge (LIVE-01).
+
+- 240° arc, **target at twelve o'clock**, "too little" to the left, "too much" to
+  the right.
+- **Dead band** in the centre = `±max(10 W, 5 % of target)`, the same tolerance
+  as ERG-02, drawn as a calm neutral segment (`surface.raised`, 1 px
+  `color.border.strong` edges). Inside the band the needle is `color.text.primary`;
+  outside it takes the zone token of the *actual* power, muted per rule 6.
+- The needle is a 2 px line with a 6 px cap; it **eases** between samples
+  (`motion.fast`) instead of jumping, without ever lagging the number by more
+  than one sample.
+- Numbers are never removed to make the gauge pretty: target, actual and the
+  delta stay in the metric row, because the gauge shows *direction and
+  magnitude*, and the numbers show the value.
+- No tick labels on the arc; the ends are labelled `−` and `+` and the band is
+  labelled `on target` once, in `type.caption`.
