@@ -104,7 +104,7 @@ Basic Plus AED 10.99, Coach AED 29.99 [S7]. Which features each plan gates is no
 clearly documented in public — **unverified**. "Free" is therefore a moving
 target, not a stable property.
 
-**Where it fails:** world-first, UAE-hosted, closed, no self-hosting, no data
+**Where it fails:** world-first, Abu Dhabi-based, closed, no self-hosting, no data
 export path aimed at self-hosted analysis, and no device diagnostics.
 
 ### TrainingPeaks Virtual (formerly indieVelo)
@@ -258,7 +258,7 @@ product to StatsBiker's device layer.
 - *Platforms:* Web Bluetooth is unavailable on Safari and iOS; Auuki's own
   support table marks iOS as not supported [S20]. That is a hard limit for an
   app target.
-- *Graphs:* live workout view only; no post-ride analysis across rides.
+- *Graphs:* workout execution only; no cross-ride analysis workspace.
 - *Protocols:* BLE only; no ANT+ dongle path.
 - *Self-hosting:* "local" is a browser profile, not an operator-owned server.
 
