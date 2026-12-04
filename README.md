@@ -1,0 +1,36 @@
+# StatsBiker
+
+Self-hosted home-trainer application for one athlete: a robust connection to
+smart trainers and sensors, the ride as a graph over time, folder-based workouts,
+and sync to the services you already use — without maps, routes or virtual
+worlds.
+
+**Status: requirements phase.** No application code exists yet. The first
+deliverable is the analysis that decides what gets built.
+
+## Documents
+
+- [`docs/market-analysis.md`](docs/market-analysis.md) — what the market does
+  well, what it costs, and where it fails this product's priorities.
+- [`docs/requirements.md`](docs/requirements.md) — capabilities, features,
+  stories with acceptance criteria, non-functional targets, protocol reality
+  check, scope boundaries and open decisions.
+
+## Shape of the product
+
+- an **app** (iOS/Android) for workout mode next to the bike;
+- a **laptop client** (Windows/macOS/Linux) for graphs and analysis;
+- a **self-hosted server** as the single system of record.
+
+Both clients share one data set: the same ride, the same samples, the same
+intervals, the same sync state. Only the layout differs.
+
+## Deliberately out of scope
+
+Maps, routes, 3D worlds, racing, social feeds. See
+[`docs/requirements.md` §9](docs/requirements.md#9-explicitly-out-of-scope).
+
+## Contributing
+
+Everything lands through a pull request; `main` is never pushed to directly.
+Commits are signed and use conventional messages.
