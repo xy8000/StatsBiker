@@ -2,7 +2,7 @@
 
 **Status:** draft for review · **Date:** 4 December 2026 · **Supersedes:** nothing
 **Companion documents:** [`market-analysis.md`](market-analysis.md) · [`style-guide.md`](style-guide.md)
-**This revision (2026-12-04):** four operator corrections — **Aim removed**, so the control modes are ERG and SIM only; the mid-workout **ERG↔SIM switch** and **FTP scaling in 1 % steps** specified as v1 must-haves (§8.8, §8.9); **established implementations made mandatory** for consensus and state replication (§13); and the fixed 15 s retry cadence replaced with an **exponential backoff** (§9.4). **Two further operator decisions of the same date:** the scaling range is **settled at 50–200 % of the start FTP** (`n` −50…+100), a deliberate departure from the field's ±25 % that the operator chose knowingly (Q24 closed, §8.9, §14.2); and **scheduling is cut to a planned workouts list starting today — no calendar** — carried by WKT-20 and §8.10. The field conventions the scaling and switch rules rest on are recorded in §14. **One stack decision was taken on the same date: the cluster core is Rust** — btleplug covers all five build targets and openraft, loro and automerge are native Rust, so consensus and replication cross no language boundary (§13.1, §15); **and the UI is a web view over that core — no native toolkit**, decided on measured build effort (a native Slint screen needed 141 lines but 1030 crates and system development libraries, with charts built by hand). Slint is recorded as considered and rejected, not overlooked. **The shell is Tauri v2** (same date) — Dioxus was checked and not chosen (0.7, 0.8 in alpha, open blank-WebView defects), a local server plus browser was rejected because it cannot become a mobile client; the Tauri plugin gap does not bite because BLE lives in the core. The server language and the local store remain open, and §15 states what each decision settles and what it leaves open. Build order is **desktop first, mobile after** — a note, not a requirement. The earlier decisions — Q5, Q7, Q9, Q12, Q13, Q14 (§11) — stand.
+**This revision (2026-12-04):** four operator corrections — **Aim removed**, so the control modes are ERG and SIM only; the mid-workout **ERG↔SIM switch** and **FTP scaling in 1 % steps** specified as v1 must-haves (§8.8, §8.9); **established implementations made mandatory** for consensus and state replication (§13); and the fixed 15 s retry cadence replaced with an **exponential backoff** (§9.4). **Two further operator decisions of the same date:** the scaling range is **settled at 50–200 % of the start FTP** (`n` −50…+100), a deliberate departure from the field's ±25 % that the operator chose knowingly (Q24 closed, §8.9, §14.2); and **scheduling is cut to a planned workouts list starting today — no calendar** — carried by WKT-20 and §8.10. The field conventions the scaling and switch rules rest on are recorded in §14. **One stack decision was taken on the same date: the cluster core is Rust** — btleplug covers all five build targets and openraft, loro and automerge are native Rust, so consensus and replication cross no language boundary (§13.1, §15); **and the UI is a web view over that core — no native toolkit**, decided on measured build effort (a native Slint screen needed 141 lines but 1030 crates and system development libraries, with charts built by hand). Slint is recorded as considered and rejected, not overlooked. **The shell is Tauri v2** (same date) — Dioxus was checked and not chosen (0.7, 0.8 in alpha, open blank-WebView defects), a local server plus browser was rejected because it cannot become a mobile client; the Tauri plugin gap does not bite because BLE lives in the core. The server language and the local store remain open, and §15 states what each decision settles and what it leaves open. Build order is **desktop first, mobile after** — a note, not a requirement. **Later the same day the operator removed the server altogether:** every device holds a complete replica and paired devices converge directly — pairing by QR code or a rolling six-digit code, last-writer-wins per value on a hybrid logical clock, rides append-only and never merged, deletions as tombstones (PLT-06…PLT-08, CLU-20…CLU-23). That closed **Q1** (no server), **Q2** (Intervals.icu as the only sync target), **Q3** (no ZWO/ERG/MRC import in v1) and **Q4** (templates travel by replication, not by a server folder), and moved replication from `should` to `must` in CAP-08 while the live session roles stay v1.x. **Per-metric source priority** is now explicit in DEV-04: the Assioma pedals can be the power source ahead of the Kickr, two trainers may be connected at once, and the screen states which power the ERG loop regulates on. Operator hardware for v1: **Wahoo Kickr**, **Garmin heart-rate straps**, **Favero Assioma SPD-SL pedals**, all over BLE, **no ANT+ stick** (DEV-03 drops to `could`). Mobile distribution is sideload only. The earlier decisions — Q5, Q7, Q9, Q12, Q13, Q14 (§11) — stand.
 
 This is a requirements analysis, not a design. It states what the product must
 do and how we will know it does it. Architecture and storage engine stay open
@@ -15,7 +15,8 @@ as the canonical record (DATA-11); the constraints that force the rest are in
 
 ## 1. Purpose and scope
 
-StatsBiker is a self-hosted home-trainer application for one athlete. Its
+StatsBiker is a home-trainer application for one athlete, running entirely on the
+athlete's own devices. Its
 subject is the **ride as a time series**: what the trainer and sensors produced,
 second by second, and what that data means over weeks and seasons. Its second
 subject is the **connection** that produces that series — the part every
@@ -27,8 +28,9 @@ The product is delivered as two clients over one data set:
 - a **laptop client** for Windows, macOS and Linux, where the **graph and
   analysis** surfaces live, and which can also control a trainer.
 
-Each client keeps a complete **local store** and they converge through a
-**self-hosted server** when one is running (PLT-17). A ride started on the app
+Each client keeps a complete **local store**, and paired clients converge directly
+with each other over the local network — there is no server (PLT-06…PLT-08,
+CLU-20…CLU-23). A ride started on the app
 appears on the laptop with the same identity and the same samples; a workout
 inspected on the laptop can be ridden from the app.
 
@@ -118,7 +120,7 @@ this requirements set:
 | CAP-04 | Ride persistence and history | Store every ride losslessly, make it addressable forever, and expose it in history and export. | Data ownership is the reason to self-host; a ride that cannot be exported is not owned. |
 | CAP-05 | Analysis | Answer training questions across rides with reproducible computations over stored streams. | A graph over time is the core promise; a single-ride summary is not analysis. |
 | CAP-06 | Interoperability and sync | Move rides, workout structure and — opt-in — athlete values to and from external services without duplication, silent overwrite or lost work. | The athlete already lives in Intervals.icu and Garmin; sync failures erode trust faster than missing features. |
-| CAP-07 | Platform, self-hosting and operations | Run the app and laptop client over one operator-owned data set, with mode-appropriate layouts and no cloud dependency. | Workout mode and analysis mode are different physical contexts; self-hosting is non-negotiable. |
+| CAP-07 | Platform and operations | Run the app and laptop client over one operator-owned data set, with mode-appropriate layouts and no cloud dependency. | Workout mode and analysis mode are different physical contexts; no cloud dependency is non-negotiable. |
 | CAP-08 | Local multi-device cluster | Run one session across two to four devices on the same WLAN, with a negotiated session authority, a published inventory of the reachable peripherals, exactly one controller per peripheral, and the same session on every screen. | The athlete wants the phone on the bars and the laptop on the desk at the same time; two open clients with no rule for who drives is two writers and a corrupt ride. |
 
 Feature counts and v1 commitment:
@@ -165,8 +167,8 @@ honestly.
 |---|---|---|
 | DEV-01 | must | Discover and pair BLE trainers exposing FTMS (service `0x1826`), read Feature (`0x2ACC`), Indoor Bike Data (`0x2AD2`) and Control Point (`0x2AD9`), and report missing characteristics before the ride starts; a device that advertises the service without Control Point is labelled read-only, ERG and resistance controls are disabled with the reason, and recording is still allowed. |
 | DEV-02 | must | Discover and pair BLE sensors for heart rate (`0x180D`), cycling power (`0x1818`), cadence and speed, independently of the trainer. |
-| DEV-03 | should | Discover and control ANT+ FE-C trainers through an ANT+ USB stick on the laptop client, including target power and resistance pages. v1.x, low priority but kept in view: it is an adapter behind the device port (PLT-18) and no UI code depends on it (Q9). |
-| DEV-04 | must | Assign every connected device a role (control, power, cadence, heart rate, speed), resolve each metric from an explicit priority order, and show the resolved source. Changing the source priority mid-ride switches displayed and recorded power within 2 s without reconnecting, keeps the trainer in the control role, keeps both sources labelled, and is written to the ride. |
+| DEV-03 | could | Discover and control ANT+ FE-C trainers through an ANT+ USB stick on the laptop client, including target power and resistance pages. v1.x and, as of 2026-12-04, `could`: the operator has no ANT+ stick, so it is an adapter behind the device port (PLT-18) that no requirement and no UI code depends on (Q9). |
+| DEV-04 | must | Assign every connected device a role (control, power, cadence, heart rate, speed), resolve each metric from an explicit **per-metric priority** the operator sets in the app — for example power from the Assioma pedals first and the Kickr second, heart rate from strap A before strap B — and show the resolved source. **Two trainers may be connected at once**: one holds the control role, the other only measures, and the rider never has to disconnect one to use the other. Changing the source priority mid-ride switches displayed and recorded power within 2 s without reconnecting, keeps the trainer in the control role, keeps both sources labelled, and is written to the ride. Where the control source and the measurement source differ, the screen states which power the ERG loop is regulating on. |
 | DEV-05 | must | Drive every device through one explicit state machine (idle, scanning, connecting, ready, degraded, reconnecting, lost, closed) and expose the current state per device. A ride starts with no device at all if that is all that is available, and a device that appears later is added mid-ride without ending the ride. |
 | DEV-06 | must | Detect a sample gap (no data within twice the expected period), keep recording everything else, mark the gap with start, end and cause, and never block the UI. After a locked screen or a backgrounded app the gap list names exactly which samples were missed, an OS-suspended BLE stack is stated explicitly instead of showing stale values as live, and a gap is never filled by interpolation. |
 | DEV-07 | must | Reconnect automatically with backoff (1, 2, 4, 8 s, capped at 15 s), re-request FTMS control permission, re-apply the last target, record every attempt, and never create a second ride or segment. |
@@ -235,7 +237,7 @@ planned for today without a calendar.
 | WKT-11 | must | Execute the adjusted workout in ERG mode with a defined target ramp and smoothing policy, a configurable cadence window, and target changes applied once per segment, within 1 s of the boundary; when the trainer rejects a target the error is shown, the previous target is retained and recording continues. |
 | WKT-12 | must | Support pause and resume, skip to next block, and step back one block during execution, recording each intervention in the ride; pause stops the workout clock and releases the ERG target, and resume continues from the same target. |
 | WKT-13 | should | Validate templates on load and report actionable errors (missing target, zero-length segment, malformed or multiple repeat groups, unreachable FTP reference) without hiding the rest of the library. |
-| WKT-14 | should | Import ZWO, ERG and MRC files into the native model, preserving repeat groups where the source expresses them. |
+| WKT-14 | could | Import ZWO, ERG and MRC files into the native model, preserving repeat groups where the source expresses them. Deprioritised on 2026-12-04 with every non-Intervals format (Q3): the library is fed natively and from Intervals.icu. |
 | WKT-15 | could | Provide an in-app editor that writes the native format back to the folder. |
 | WKT-16 | must | Persist an FTP change the moment it is confirmed, and apply it to every `% FTP` target from the next segment boundary: the interval already running keeps the target it started with, no already-written setpoint is recomputed, and every load estimate recomputed after confirmation uses the new value. A pending edit is discarded only by an explicit cancel before confirmation, which leaves the stored value untouched; confirming writes through and survives restart (PLT-17). |
 | WKT-17 | must | Remember the control mode a workout **started** in — exactly one of **ERG or SIM** — and start the next workout in that mode, carrying it visibly on the pre-start screen with a one-tap override and recording the carried mode and its source in the ride. The value is written when the workout starts, not when it ends: a later failure, a fallback to Sim, a mid-workout switch to SIM (WKT-18) or a change of the ride's FTP scale (WKT-19) does not change what is remembered, and Start offers only those two modes. The switch is a per-ride event, not a mode-memory write (§9.1, Q13). |
@@ -328,7 +330,7 @@ switched on (SYNC-15): even then the remote copy is a proposal for the athlete t
 confirm, never a write, and the local-first rule of PLT-17 and the next-boundary
 application of WKT-16 decide what happens after confirmation.
 
-### CAP-07: Platform, self-hosting and operations
+### CAP-07: Platform and operations
 
 **Definition:** run the app and the laptop client over one operator-owned data
 set, with mode-appropriate layouts and no cloud dependency.
@@ -344,11 +346,11 @@ facts, only on presentation.
 | PLT-03 | must | Enforce a data-parity contract: same ride ID, timestamps, sample values, interval boundaries, summary metrics and sync state on both clients, within the tolerances in §6. Exactly one client holds the trainer lease: the other shows read-only live data and names the holder, and an explicit handover makes the previous holder read-only within 2 s (NFR-21). With more than two clients this is the Main/Mirrored membership (CLU-03), the election (CLU-04) and the single-writer lease (CLU-07). |
 | PLT-04 | must | Provide two layouts over the same data: workout mode (large numbers, minimal chrome, no analysis panels) and analysis mode (multi-panel graphs, tables, filters), selected by context, overridable, with the override remembered per client. |
 | PLT-05 | must | Allow a ride to start and finish with no network connection, storing locally and syncing later, with no feature other than sync blocked. |
-| PLT-06 | must | Deploy the server as a self-hosted stack (Docker Compose, persistent volume, no external service required) with documented backup and upgrade steps, working on an isolated network with no internet access. |
-| PLT-07 | should | Discover the server on the local network and pair a client with a short-lived code, without manual IP entry. |
-| PLT-08 | must | Authenticate the single operator on every client and protect the API; no anonymous write access. |
+| PLT-06 | must | Hold a **complete replica** of the athlete's store on every device — rides, settings, athlete values, templates, planned workouts — so any one device is fully usable with the others absent and no central service exists anywhere in the product. |
+| PLT-07 | must | Pair two of the operator's own devices directly, with no account and no server: a **QR code** when a camera is available, otherwise a **six-digit code that rolls** on the pairing device, entered on the other. Pairing grants trust; unpairing revokes it and stops replication. |
+| PLT-08 | must | Trust a device only after pairing: the sync channel and the local store are closed to unpaired devices, and there is no login, password or remote account to protect because there is nothing central to log in to. |
 | PLT-09 | must | Version the stored schema and migrate forward automatically, with a documented rollback and a backup taken before migration. |
-| PLT-10 | should | Expose health, version and queue-depth endpoints plus structured logs for the operator. |
+| PLT-10 | should | Expose local diagnostics — version, storage health, replication state and structured logs — readable and exportable from the app, so a failure can be investigated without a terminal. |
 | PLT-11 | must | Send no telemetry and make no third-party network call by default; every outbound destination is operator-configured. |
 | PLT-12 | must | Detect and state client capabilities (BLE available, ANT+ available, background recording allowed) rather than failing at the first device call. |
 | PLT-13 | should | Refuse incompatible client and server versions with a clear message instead of risking data corruption. |
@@ -415,13 +417,16 @@ of session authority. Ownership and control are per peripheral, so a phone can
 own the heart-rate strap and control it while the laptop leads the session and
 owns the trainer.
 
-**Priority: the cluster is a power feature, not the core path (settled
-2026-12-04).** Rider-facing priority is the single-device product: one
-client, one trainer, one strap, no server, no second screen (§1). The cluster is
-designed now and lands in v1.x, so **every CLU feature is `should`** and nothing
-in CAP-01…CAP-07 may depend on a peer device, the mesh, or the server to work.
-That is the priority the operator set: a v1 with a flawless single-device path
-and no cluster is a complete v1, and the reverse is not.
+**Priority: replication is core, the live session roles are not (revised
+2026-12-04).** The operator's answer to Q1 removed the server: each device holds a
+**complete replica** and paired devices converge directly (PLT-06…PLT-08). That
+makes **data replication `must`** — CLU-20…CLU-23 — because without it a ride
+recorded on the phone is invisible on the laptop, which is the thing the operator
+asked for. The **live session roles** — Main, Mirrored, election, lease, mesh
+peripheral sharing — stay **`should`** and land in v1.x: a single-device workout
+with correct replication is a complete v1, and a live cluster without working
+replication is not. Nothing in CAP-01…CAP-07 may depend on a peer being present at
+the same moment, and none of them may depend on a server, because there is none.
 
 | ID | Pri | Behaviour |
 |---|---|---|
@@ -438,17 +443,23 @@ and no cluster is a complete v1, and the reverse is not.
 | CLU-11 | should | Treat leadership as continuous, not a one-time decision: heartbeat the Main every 500 ms, declare it lost after three missed beats (≈1.5 s), and re-elect also when its reach degrades, a peripheral it owns loses a link-score step, a controller's link breaks, or a challenger's weight beats it by the margin after the cooldown (§8.7.1). Any member may call the election; the quorum grants one new session fence; the new Main continues the **same plan at the same elapsed position and under the same ride ID** — a mid-interval handover never restarts the workout — and the demoted device becomes Mirrored within 200 ms and may not call another election for 30 s. The election and its heartbeat are the maintained Raft implementation's (§13, PLT-20), not a custom leader-election protocol. |
 | CLU-12 | should | Announce role change, a peripheral link-score step change, quorum loss and restoration, controller change, a peripheral lost, a peripheral conflict, `no eligible Main` and a pending pairing request in the existing reserved notice rail (§9.6, style guide §9) at `info` or `warning` severity, with no action slots, and never as a modal, toast, sheet or layout change: the value row and chart plot area keep their bounding boxes (NFR-27), the status strip (style guide §9) and the role badge update immediately, and a cluster notice queues behind an open ERG setpoint notice instead of replacing it. |
 | CLU-13 | should | Join as a display-only member with no BLE and no trainer connection (a Google TV, a wall tablet): it renders the workout layout at 10-foot density, counts toward quorum, owns nothing and holds no lease, and is elected Main like any other member when its weight wins (CLU-04). |
-| CLU-14 | could | Extend one session across networks through the self-hosted server as a relay, with the same quorum and single-controller lease and a separate latency budget; ownership never leaves a device that can reach the peripheral directly, so a relay-only member can be Main but never an owner. |
+| CLU-14 | could | Extend one session across networks — **not possible without a relay, and there is no server (Q1, §15)**, so this is recorded as out of scope unless the operator later runs one; ownership never leaves a device that can reach the peripheral directly, so a relay-only member can be Main but never an owner. |
 | CLU-15 | should | Publish every peripheral a device currently holds a live link to — trainer, heart-rate strap, power meter, cadence — into the mesh inventory with the peripheral ID, protocol, owner device ID, capabilities (control or read-only) and its **peripheral link score 1–3** with the measurements behind it, refreshed at least every 1 s. A peripheral exists in the inventory only while some member physically holds it, and a disconnected peripheral leaves the inventory rather than lingering as a stale row (CLU-18). With no trainer in the inventory at Start the session is record-only — clock and recording run, no setpoint is written, the notice names the missing trainer — and a trainer that appears later is published and controlled mid-ride without restarting the ride (DEV-05). |
 | CLU-16 | should | Let any member use a peripheral it does not own: readings stream from the owner to every consumer with the owner's receipt timestamp and a `via <device>` label, and commands from the controller are routed to the owner, written by the owner and acknowledged back to the controller. A consumer that loses the owner marks that stream stale within 2 s (LIVE-06) instead of showing the last value as live, and the ride records which device each stream was proxied through. |
 | CLU-17 | should | Handle two devices claiming the same physical peripheral — both connected to the trainer, or a strap paired twice — by treating control permission as the arbiter (§7.2): on a competing connection or a control-permission loss, both claimants stop writing within 200 ms, the lease's higher fence wins, the loser disconnects its control link and becomes a reader, the inventory settles on one owner and one controller, and the conflict is written to the ride's connection log (DEV-10). |
 | CLU-18 | should | When an owner leaves — cleanly, by crash or by losing the link — its peripherals leave the inventory with it; any other member that can reach the same physical peripheral may claim ownership and re-publish it within 10 s, the controller lease is re-granted and the session continues. A peripheral no member can reach is shown as `lost`, the metrics it carried go stale (LIVE-06), recording continues, and the notice names the peripheral. |
 | CLU-19 | should | Show mesh presence and per-peripheral state before the workout starts — which devices are in the mesh and which one is Main, and for each peripheral its **link score 1–3 as three bars**, who owns it and who controls it — in the reserved status region (§9.6, style guide §9), and keep it visible during the workout as a status strip that yields to a notice without moving anything. The peripheral scores and the trainer's controller are visible before Start, not discovered mid-interval, and no device-level rating is shown anywhere. |
+| CLU-20 | must | Keep a **complete replica on every device** — rides, settings, athlete values, templates and planned workouts — so any device can be used alone with the others switched off, and no device is the master of the store. There is no server anywhere in the product (PLT-06). |
+| CLU-21 | must | **Converge on reconnection, offline changes included**: rides are append-only and never merged, a scalar value (FTP, zones, a setting) resolves **last-writer-wins** on a hybrid logical clock with a deterministic device-ID tie-break, and a deletion propagates as a tombstone so a deleted ride cannot return. Two devices that changed the same value while apart therefore produce **no conflict dialogue** — the newer change wins and the screen states that it replaced the local value; a silently discarded edit without that statement is a defect. |
+| CLU-22 | must | Replicate **only between paired devices** (PLT-07): a peer that did not complete pairing is refused before a single record moves, unpairing stops replication immediately, and an unpaired device keeps the copy it already has — removing trust is not a remote wipe. |
+| CLU-23 | should | Show replication state without blocking a ride: last successful convergence per paired device, the number of changes still to send, and a notice when a peer's newer value replaced a local one — in the reserved status region, never as a modal. |
 
-**What the cluster is not.** It is not a second system of record and not a
-peer-to-peer store: every member keeps its own local store (PLT-17), the server
-still converges the stores when the devices are apart, and the cluster adds only
-a local session transport with one authority and one controller per peripheral.
+**What the cluster is not.** It is not a second system of record: every device
+keeps its own complete local store (PLT-17, CLU-20) and convergence happens
+directly between paired devices (CLU-21) — **there is no server to converge
+anything**, which is the 2026-12-04 answer to Q1. On top of that replication the
+cluster adds a local session transport with one authority and one controller per
+peripheral.
 The operator's requirement is met literally — both devices open at once over the
 local WLAN, settings synchronised, a workout mirrored, peripherals shared rather
 than duplicated, one controller per peripheral, the session authority negotiated
@@ -518,7 +529,7 @@ device — a display-only member is sufficient unless the case names a driver.
 | NFR-22 | No cloud dependency | Product works with no internet and no third-party account. | All features except sync | Isolated-network test |
 | NFR-23 | Accessibility | Contrast, scaling, status not conveyed by colour alone. | WCAG 2.1 AA; 200% text scaling | Audit plus manual check |
 | NFR-24 | Data integrity | Checksums per log segment; fsync at least every second; verify on read. | 0 undetected corruptions in fault injection | Corrupt a segment deliberately; expect detection |
-| NFR-25 | API | Versioned JSON API with stable error codes. | `/v1`, documented codes | Contract tests |
+| NFR-25 | Peer protocol | Versioned replication protocol between paired devices; an incompatible peer is refused with a clear message instead of half-syncing. | protocol version in every handshake; `v1`; 0 partial writes on refusal | Two-device test with a deliberately mismatched peer |
 | NFR-26 | Testability | Device layer can be driven by a simulated source implementing FTMS semantics and fault modes. | Simulator covers connect, drop, delay, malformed, permission loss | CI runs the feature-level device tests against it |
 | NFR-27 | Notice layout stability | A notice occupies its own reserved rail; the value row and the chart plot area must not move, resize or be occluded when a notice appears, is replaced, changes its actionability (none ↔ two slots), changes its emphasis or disappears. | 0 layout shift in the metrics and chart regions; identical bounding boxes (0 px); no overlap | Measure element boxes and diff screenshots in five rail states (empty, recoverable notice with no actions, actionable notice, second notice queued, resolved) on app portrait and landscape and on the laptop, at 100% and 200% text |
 | NFR-28 | Fault-to-notice latency | Time from the fault decision (§9.3) to a visible notice and tone onset; and from the first out-of-band evidence to the notice when retries are exhausted. | Decision to notice ≤ 500 ms p95 (1 s max); first evidence to notice ≤ 28 s p95, ≤ 30 s max (§9.4's escalation point) | Simulated trainer with scripted no-response and drift; instrument timestamps at source, decision and render |
@@ -1584,43 +1595,37 @@ below as one line each with the decision, so the history of the argument is
 visible instead of deleted; the rest are still open, and a closed question is
 never reopened by a later reading of its paragraph — the decision line governs.
 
-**Q1. Is the server the system of record, or a peer replica?**
-Half of this is settled by PLT-17: every client keeps a complete local store and
-is useful with no server, so "clients cache and the server decides" is no longer
-an available answer. What is open is the server's role — (a) the authoritative
-replica that clients converge to; or (b) a peer that reconciles with clients on
-the same per-field rule. The CAP-07 rule is local-first with a last-writer-wins
-register per `updated_at`, the server winning an exact tie, which is (b)'s shape
-because it is the only one that holds while the server is unreachable; the open
-parts are the tie-break and whether a ride recorded on the app and never synced
-counts as *complete* to the athlete, or whether "on the server" is part of
-"saved". Recommendation: (b), with "saved" meaning locally finalised. Decision
-needed before the data model is fixed.
+**Q1. Is the server the system of record, or a peer replica? — CLOSED 2026-12-04.**
+Decision: **there is no server.** Every device holds a complete replica (PLT-06),
+paired devices converge with each other (CLU-20…CLU-23), and "saved" means
+locally finalised — a ride is complete the moment it ends, whether or not another
+device has seen it. Convergence is last-writer-wins per value on a **hybrid
+logical clock** with a deterministic device-ID tie-break, because without a server
+there is no clock authority to appeal to; rides are append-only and never merged,
+and deletions travel as tombstones. The self-hosted Docker stack, the server
+discovery and the API authentication requirement are removed with this answer
+(PLT-06…PLT-08, NFR-25).
 
-**Q2. Which sync target is first, and in which direction?**
-Intervals.icu is the only target with a documented upload API and file-hash
-de-duplication, so it should be first. Garmin's free Personal tier is pull-only
-(activities and health into our system), while pushing structured workouts
-requires the business Training API. Decide: is v1 "Intervals.icu upload plus
-Garmin import", or is Garmin read-only out of v1 entirely? Recommendation:
-Intervals.icu in v1, Garmin import in v1.x, Garmin workout push only if business
-access is obtained.
+**Q2. Which sync target is first, and in which direction? — CLOSED 2026-12-04.**
+Decision: **Intervals.icu only.** The operator will work with Intervals.icu first
+and treats every other destination as deprioritised: Garmin import, Strava upload
+and the Garmin Training API stay recorded as `could` in v1.x, not v1 work
+(SYNC-10, SYNC-11, SYNC-14). Upload of finished rides is the v1 direction;
+athlete values come back only when the operator enables it (SYNC-15).
 
-**Q3. Which template formats must be importable?**
-The native format is required. ZWO is the de-facto exchange format and Auuki
-already reads it; ERG and MRC are simple and common; Intervals.icu can supply
-workouts through its API. Decide which of ZWO, ERG, MRC and Intervals.icu
-download are v1 musts. Recommendation: native plus ZWO in v1, ERG/MRC in v1.x.
-This changes WKT-13 and WKT-14 priorities, not the model.
+**Q3. Which template formats must be importable? — CLOSED 2026-12-04.**
+Decision: **the native format plus Intervals.icu.** ZWO, ERG and MRC are
+deprioritised with every other format (Q2): they stay recorded as a `could` and
+are not v1 work, so WKT-14 drops from `should` to `could` and the library is fed
+by the native format and, when enabled, by planned workouts from Intervals.icu
+(WKT-20).
 
-**Q4. How do templates reach the laptop client?**
-Options: (a) the server's template folder is the single source and clients fetch
-and cache; (b) each client watches a local folder and syncs by file sync (Git,
-Syncthing); (c) both, with the server folder authoritative. (a) is consistent
-with Q1(a) but makes the laptop dependent on the server for the library; (b)
-works offline but creates two truths. Recommendation: (a) with an offline cache
-and an explicit "open local folder" escape hatch. This is genuinely undecidable
-from the brief because it depends on Q1.
+**Q4. How do templates reach the laptop client? — CLOSED 2026-12-04.**
+Decision: **through the replication, not through a folder that one device owns.**
+Templates and planned workouts are records in the store every device holds
+(CLU-20) and arrive by convergence (CLU-21); there is no server folder to be the
+single source, and no file-sync tool is part of the contract. A local folder may
+still be *imported* as a convenience, but it is an import, not a second truth.
 
 **Q5. What is the canonical on-disk ride format? — CLOSED 2026-12-04.** Decision: **the native append-only log is the canonical ride record and FIT is export only** — reading (a); encoded in DATA-01, DATA-05 and DATA-11, so no stored ride is ever read back from an export.
 
@@ -2048,24 +2053,24 @@ Two cautions a reader should carry:
 
 ---
 
-## 15. Stack decisions (core and UI decided, two open)
+## 15. Stack decisions (core, UI and shell decided, one open)
 
 The requirements are stack-neutral by construction: PLT-18 puts every radio
 behind one port, §8.1 fixes the data contract between clients rather than the
 code that implements it, NFR-18 fixes the platforms and not the UI toolkit, and
-§6 measures behaviour rather than architecture. **Two of the four choices below
-are settled — on 2026-12-04 the operator decided the cluster core is Rust and
-that the UI is a web view rather than a native toolkit — and the other two
-remain open build decisions**, listed so that nobody reads a candidate table in
-§13 as a stack choice. **No requirement in this document depends on any of
-them**; if a choice would change a requirement, the requirement is wrong, not
-the choice.
+§6 measures behaviour rather than architecture. **Three of the four choices below
+are settled — on 2026-12-04 the operator decided the cluster core is Rust, that
+the UI is a web view in Tauri v2 rather than a native toolkit, and that there is
+no server at all — and the local store remains an open build decision**, listed
+so that nobody reads a candidate table in §13 as a stack choice. **No requirement
+in this document depends on any of them**; if a choice would change a
+requirement, the requirement is wrong, not the choice.
 
 | Decision | State | Reason / constraints |
 |---|---|---|
 | **UI framework** | **decided 2026-12-04, operator: web view in Tauri v2 — no native toolkit** | Build effort, measured rather than assumed: a native Rust toolkit (Slint 1.19) needed **141 lines** for one workout screen but pulled **1030 crates** and requires system libraries — fontconfig and GL development headers — that a web view gets from the operating system; and the chart work (axes, zoom, selection, tooltips) would be hand-built instead of taken from a time-series library. The UI renders HTML/CSS in a web view over the Rust core, so §13.1's BLE coverage is decided by the core, not by the UI |
 | **Cluster-core language** | **decided 2026-12-04, operator: Rust** | btleplug covers all five target platforms — Windows, macOS, iOS, Linux, Android — and the maintained consensus and replication implementations, openraft, loro and automerge, are native Rust, so nothing sits behind a language boundary (§13.1–§13.2) |
-| **Server language** | **open** — any language that ships the self-hosted stack | Docker Compose deployment and the documented backup/upgrade path (PLT-06, PLT-09), the versioned API (NFR-25), and the storage targets (NFR-15…NFR-17); the server is expected to reuse the core crates, which narrows this choice rather than fixing it |
+| **Server** | **none — decided 2026-12-04 by removing one** | The operator asked whether a server is needed at all and answered it by design: every device holds a complete replica (PLT-06) and paired devices converge directly (CLU-20…CLU-23), so there is no service to write, deploy, authenticate or back up. The self-hosted Docker stack, server discovery and API authentication are removed with it (Q1) |
 | **Local store** | **open** — an embedded database, a file-based log, or the platform store, per client | Durability and crash recovery (NFR-02, NFR-24), local-first values surviving restart, update and 30 days offline (NFR-32), backup and restore with identical ride IDs (DATA-10), and the canonical append-only log (DATA-11); the core crate owns the store, so the crate or database choice is the open part |
 
 **What the Rust decision settles, and what it leaves open:**
