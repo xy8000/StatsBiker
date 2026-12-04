@@ -2,7 +2,7 @@
 
 **Status:** draft for review · **Date:** 4 December 2026 · **Supersedes:** nothing
 **Companion documents:** [`market-analysis.md`](market-analysis.md) · [`style-guide.md`](style-guide.md)
-**This revision (2026-12-04):** four operator corrections — **Aim removed**, so the control modes are ERG and SIM only; the mid-workout **ERG↔SIM switch** and **FTP scaling in 1 % steps** specified as v1 must-haves (§8.8, §8.9); **established implementations made mandatory** for consensus and state replication (§13); and the fixed 15 s retry cadence replaced with an **exponential backoff** (§9.4). The field conventions the scaling and switch rules rest on are recorded in §14. The six earlier decisions — Q5, Q7, Q9, Q12, Q13, Q14 (§11) — stand.
+**This revision (2026-12-04):** four operator corrections — **Aim removed**, so the control modes are ERG and SIM only; the mid-workout **ERG↔SIM switch** and **FTP scaling in 1 % steps** specified as v1 must-haves (§8.8, §8.9); **established implementations made mandatory** for consensus and state replication (§13); and the fixed 15 s retry cadence replaced with an **exponential backoff** (§9.4). **Two further operator decisions of the same date:** the scaling range is **settled at 50–200 % of the start FTP** (`n` −50…+100), a deliberate departure from the field's ±25 % that the operator chose knowingly (Q24 closed, §8.9, §14.2); and **scheduling is cut to a planned workouts list starting today — no calendar** — carried by WKT-20 and §8.10. The field conventions the scaling and switch rules rest on are recorded in §14. The earlier decisions — Q5, Q7, Q9, Q12, Q13, Q14 (§11) — stand.
 
 This is a requirements analysis, not a design. It states what the product must
 do and how we will know it does it. Architecture and storage engine stay open
@@ -50,8 +50,9 @@ v1.x, and every CLU feature is therefore a `should` (§4, CAP-08), so v1 ships
 whole without a second device.
 
 **In scope for v1:** device capture and control, live graphs, a folder-based
-workout library with generated previews and pre-start adjustment, durable ride
-storage, analysis, sync to Intervals.icu (rides and, opt-in, athlete values;
+workout library with generated previews, pre-start adjustment and a planned
+list starting today, durable ride storage, analysis, sync to Intervals.icu
+(rides and, opt-in, athlete values;
 and read-only Garmin import where access allows), and self-hosted operation. The
 local multi-device cluster is the first v1.x capability (§1, CAP-08), designed
 here and not part of the v1 gate.
@@ -113,7 +114,7 @@ this requirements set:
 |---|---|---|---|
 | CAP-01 | Ride capture and device connectivity | Acquire a complete, correctly timestamped record from trainers and sensors and keep it alive through disconnects, dropouts and protocol differences. | Every graph and every sync is only as good as the capture; device failure is the dominant real-world failure mode. |
 | CAP-02 | Live view and graphs | Show the ride while it happens at the density the context allows: glanceable on the app, graphical on the laptop. | The graph is the product; the live and post-ride views must share one model or they will disagree. |
-| CAP-03 | Workout library and execution | Turn a folder of templates into previewable, adjustable, executable sessions. | Trainer control is only useful if there is a workout to execute, and a preview prevents riding the wrong one. |
+| CAP-03 | Workout library and execution | Turn a folder of templates — plus a planned list that starts with today — into previewable, adjustable, executable sessions. | Trainer control is only useful if there is a workout to execute, a preview prevents riding the wrong one, and a list starting today answers what to ride next without a calendar. |
 | CAP-04 | Ride persistence and history | Store every ride losslessly, make it addressable forever, and expose it in history and export. | Data ownership is the reason to self-host; a ride that cannot be exported is not owned. |
 | CAP-05 | Analysis | Answer training questions across rides with reproducible computations over stored streams. | A graph over time is the core promise; a single-ride summary is not analysis. |
 | CAP-06 | Interoperability and sync | Move rides, workout structure and — opt-in — athlete values to and from external services without duplication, silent overwrite or lost work. | The athlete already lives in Intervals.icu and Garmin; sync failures erode trust faster than missing features. |
@@ -126,13 +127,13 @@ Feature counts and v1 commitment:
 |---|---|---|---|---|
 | CAP-01 | 16 | 12 | 3 | 1 |
 | CAP-02 | 13 (12 active) | 10 | 1 | 1 |
-| CAP-03 | 21 | 18 | 2 | 1 |
+| CAP-03 | 22 | 19 | 2 | 1 |
 | CAP-04 | 11 | 8 | 3 | 0 |
 | CAP-05 | 9 | 4 | 4 | 1 |
 | CAP-06 | 15 | 10 | 4 | 1 |
 | CAP-07 | 20 | 17 | 3 | 0 |
 | CAP-08 | 19 | 0 | 18 | 1 |
-| **Total** | **124 (123 active)** | **79** | **38** | **6** |
+| **Total** | **125 (124 active)** | **80** | **38** | **6** |
 
 Counts exclude the one withdrawn row, LIVE-09, which CLU-10 supersedes; the row
 stays in the table because a feature ID is never reused.
@@ -211,12 +212,13 @@ the same series so they cannot disagree.
 
 ### CAP-03: Workout library and execution
 
-**Definition:** turn a folder of workout templates into previewable, adjustable,
-executable sessions.
+**Definition:** turn a folder of workout templates — plus a **planned list that
+starts with today** — into previewable, adjustable, executable sessions.
 
 **Why it exists:** a smart trainer is only useful when something tells it what
 to do. The library must be inspectable at a glance, editable before the first
-pedal stroke, and honest about what will be ridden.
+pedal stroke, honest about what will be ridden, and able to answer what is
+planned for today without a calendar.
 
 | ID | Pri | Behaviour |
 |---|---|---|
@@ -238,7 +240,8 @@ pedal stroke, and honest about what will be ridden.
 | WKT-16 | must | Persist an FTP change the moment it is confirmed, and apply it to every `% FTP` target from the next segment boundary: the interval already running keeps the target it started with, no already-written setpoint is recomputed, and every load estimate recomputed after confirmation uses the new value. A pending edit is discarded only by an explicit cancel before confirmation, which leaves the stored value untouched; confirming writes through and survives restart (PLT-17). |
 | WKT-17 | must | Remember the control mode a workout **started** in — exactly one of **ERG or SIM** — and start the next workout in that mode, carrying it visibly on the pre-start screen with a one-tap override and recording the carried mode and its source in the ride. The value is written when the workout starts, not when it ends: a later failure, a fallback to Sim, a mid-workout switch to SIM (WKT-18) or a change of the ride's FTP scale (WKT-19) does not change what is remembered, and Start offers only those two modes. The switch is a per-ride event, not a mode-memory write (§9.1, Q13). |
 | WKT-18 | must | Switch the control mode during the workout, in both directions and at any point, without ending the ride: **ERG → SIM** releases the ERG setpoint in one release command and stops enforcing a target, so the rider controls resistance or gears; **SIM → ERG** takes the target the plan calls for at that moment — recomputed against the effective FTP in force (WKT-19) — and holds it from the next setpoint write, through the ordinary retry policy (§9.4) when the write is not taken. The switch interrupts neither the recording nor the interval clock: no sample is dropped and the clock neither pauses nor jumps. It is recorded as an intervention with timestamp and block index, and it does **not** rewrite the stored start mode, which stays what the workout began in (WKT-17). The screen shows the mode in effect and labels the target as enforced in ERG or as a reference in SIM (§8.8, NFR-58). |
-| WKT-19 | must | Scale the FTP the workout is ridden at, not the plan: every workout starts at `n = 0` with `effectiveFTP = baseFTP`, and each **+1 %** step adds **1 % of the start value** to the effective FTP — `effectiveFTP = baseFTP × (1 + n/100)`, additive and never compounding — within a default of **50–200 % of the start FTP** (`n` from −50 to +100, a default to be confirmed, Q24). The interval percentages, the plan, the preview and the checksum do **not** change; every `% FTP` target and ramp endpoint becomes `percentage × effectiveFTP` (absolute-watt targets are untouched); the workout screen shows the live effective FTP; in ERG the setpoint follows at the next setpoint write and never jumps to the end of a ramp, in SIM only the display changes; the ride stores the base FTP, the step count and the watts actually ridden, and a completed interval keeps the watts it was ridden at (§8.9, NFR-59). |
+| WKT-19 | must | Scale the FTP the workout is ridden at, not the plan: every workout starts at `n = 0` with `effectiveFTP = baseFTP`, and each **+1 %** step adds **1 % of the start value** to the effective FTP — `effectiveFTP = baseFTP × (1 + n/100)`, additive and never compounding — within **50–200 % of the start FTP** (`n` from −50 to +100, settled 2026-12-04, Q24 closed). The interval percentages, the plan, the preview and the checksum do **not** change; every `% FTP` target and ramp endpoint becomes `percentage × effectiveFTP` (absolute-watt targets are untouched); the workout screen shows the live effective FTP; in ERG the setpoint follows at the next setpoint write and never jumps to the end of a ramp, in SIM only the display changes; the ride stores the base FTP, the step count and the watts actually ridden, and a completed interval keeps the watts it was ridden at (§8.9, NFR-59). |
+| WKT-20 | must | Provide exactly one scheduling surface: a **planned workouts list that starts with today**. It shows every planned workout dated today or later, ordered by date, each as a preview thumbnail generated from the workout's plan model (WKT-03, WKT-05) with its duration and estimated load; one tap on an entry opens that preview with Start ready and no intermediate screen, and Start begins the workout. There is **no week view, no month view, no drag-and-drop and no periodisation** — the list is the whole of scheduling. It is filled from planned entries held in the local store — each naming a template in the folder library (WKT-01) and a date — and, when the operator enables the setting, additionally from Intervals.icu's documented planned-workout events endpoint, read-only and off by default (PLT-11, §8.10); a remote planned workout appears without an import step and is previewed from its structured `workout_doc`, and an unreachable service never hides or empties the cached list. **This list supplies the workout PLT-15 pre-selects**: the first entry dated today, or, when none is dated today, the last workout ridden (§8.6, §8.10). |
 | ACT-01 | must | Route a setpoint notice's actions only when the fault is **not recoverable** (§9.7): while it is recoverable the notice carries no action at all — the notice and the retry are the whole response — and when it stops being recoverable the **two** slots appear in place without re-raising or re-toning the notice, with **Pause** the primary action and **Sim** secondary; perform the chosen action in one click without dismissing the notice. |
 | ACT-02 | must | Define the **two** actions without ending the ride: Pause stops the workout clock and releases the ERG target, keeping the notice until resume; Sim releases ERG into free/simulation (WKT-18, DEV-08), so the target stays displayed as a reference and no setpoint is written. Each action is recorded as an intervention and recording continues. |
 
@@ -350,7 +353,7 @@ facts, only on presentation.
 | PLT-12 | must | Detect and state client capabilities (BLE available, ANT+ available, background recording allowed) rather than failing at the first device call. |
 | PLT-13 | should | Refuse incompatible client and server versions with a clear message instead of risking data corruption. |
 | PLT-14 | must | Implement both clients against the single published style guide [`style-guide.md`](style-guide.md), which fixes the design tokens (colour roles, type scale, spacing, radii, elevation, the two densities), makes action emphasis a theme concern, reserves the notice region with severity levels and the tone-paired-with-visual rule, fixes chart and metric presentation, and permits values to animate while layout may not; primary and secondary actions never change position, and a primary style hard-coded outside the theme is a review failure. |
-| PLT-15 | must | Get from a cold app start with the remembered devices present to the workout controlling the trainer in at most **three taps** on the primary path, where a tap is one discrete press on a control and a scroll, swipe, long-press, text entry or menu visit is not a tap. The last or suggested workout, the remembered devices, the athlete's FTP and the remembered control mode are pre-selected, so the path is one tap on Start when no confirmation is raised; a missing device makes the requirement 3 + 1 taps for that one device (4), stated on screen as the extra step and never a silent relaxation. The definitions and the by-hand test are §8.6, the number is NFR-31. |
+| PLT-15 | must | Get from a cold app start with the remembered devices present to the workout controlling the trainer in at most **three taps** on the primary path, where a tap is one discrete press on a control and a scroll, swipe, long-press, text entry or menu visit is not a tap. The planned list's first entry for today — or, when none is dated today, the last workout ridden (WKT-20) — the remembered devices, the athlete's FTP and the remembered control mode are pre-selected, so the path is one tap on Start when no confirmation is raised; a missing device makes the requirement 3 + 1 taps for that one device (4), stated on screen as the extra step and never a silent relaxation. The definitions and the by-hand test are §8.6, the number is NFR-31. |
 | PLT-16 | must | After a workout ends and is saved, show an explicit **Quit** action on the summary screen — a labelled control reachable without a menu and without a swipe-only gesture — in the saved-summary state, appearing only once the ride has been finalised (DATA-02). Quit is absent during the workout: leaving mid-workout is the separate guarded path, which warns, names what will happen to the ride, and keeps recording until the athlete confirms. |
 | PLT-17 | must | Keep athlete values — FTP and zones, settings, modes, templates and rides — in a local store that is readable and writable with the server stopped, surviving restart, app update, update of the server and 30 days offline, with no server required to open, edit or ride and no configured value held only in memory for the session. The local copy is authoritative for the values the client last wrote; the disagreement rule is in the paragraph below and the durability target is NFR-32. |
 | PLT-18 | must | Reach every device through **one port** and nothing else: the port declares discovery, the per-device state machine (DEV-05), read streams, control commands and calibration as its own types; all BLE and ANT+ code lives in **adapters** behind it. No module in the UI, chart, notice, workout-execution or analysis layer may import a radio stack, a platform BLE API (`CoreBluetooth`, Android Bluetooth, BlueZ/WinRT) or an ANT+ library — a boundary violation is a build failure, not a review note (NFR-56). The laptop's BLE path is a **bridge adapter** behind the same port (a local bridge service the UI talks to), which is what lets a browser UI be a full mesh member (CLU-13): swapping the bridge for a native adapter, or adding the ANT+ adapter, changes no code above the port. |
@@ -784,8 +787,11 @@ that two testers count the same thing.
 
 **Pre-selected before the first tap.** On cold start the app shows:
 
-- the last workout ridden, or the first template flagged as suggested if none
-  was ridden, already opened rather than merely listed;
+- the workout the planned list puts first (WKT-20): the **first entry dated
+  today**, or, when none is dated today, the **last workout ridden** — already
+  opened rather than merely listed; when neither exists (a fresh install with
+  nothing planned), the first template in the library is opened so the path
+  still works;
 - the remembered devices (DEV-11) connected and `ready`, not scanning;
 - the athlete's FTP and zone model from the local store (PLT-17);
 - the remembered control mode (WKT-17);
@@ -1079,7 +1085,7 @@ that 80 % resolves to.
 |---|---|
 | Step | One press of `+` or `−` adds or removes **1 % of the start FTP** — `baseFTP / 100` watts — as an absolute increment |
 | Arithmetic | `effectiveFTP = baseFTP × (1 + n/100)`, with `n` the number of 1 % steps since the workout started, 0 at Start. Steps are **additive against the start value, never compounding**: `n = 2` is 102 % of base, not 101 % × 101 % |
-| Range | `effectiveFTP` between **50 % and 200 % of the start FTP**, i.e. `n` from **−50 to +100**. This is a **default to be confirmed** (Q24), not a value the operator named. The field's precedent is narrower (±25 %, §14.1). The control and the plan builder enforce the same bounds and refuse a value outside them with the nearest valid one (the WKT-08 shape) |
+| Range | `effectiveFTP` between **50 % and 200 % of the start FTP**, i.e. `n` from **−50 to +100**. **Settled 2026-12-04 (Q24 closed):** the operator confirmed this range and chose it knowingly, wider than the field's ±25 % on both sides (§14.1, §14.2). It is **not** an athlete setting and has no per-athlete bounds. The control and the plan builder enforce the same bounds and refuse a value outside them with the nearest valid one (the WKT-08 shape) |
 | Start value | `n = 0` and `effectiveFTP = baseFTP` for every workout. It is a per-ride input, not a setting: not remembered between rides, not written to the athlete record and not carried into the next Start |
 | Targets | Every `% FTP` target and ramp endpoint is recomputed as `percentage × effectiveFTP` against the FTP the plan resolves (WKT-16). **Absolute-watt targets are not scaled** — they are absolute by definition — and the screen says so when a scaled workout contains one |
 | Display | The workout screen shows **`effectiveFTP` live** — the scaled value, labelled `FTP`, not as the stored athlete FTP — in the target cell, as a label and not a seventh metric (LIVE-01, style guide §10), updating on every step (≤ 100 ms). The stored athlete FTP and every pre-start figure (WKT-09) keep the base value |
@@ -1111,6 +1117,59 @@ object, its percentages, its checksum or the template, and it does not replace t
 plan stored with the ride. It is a per-ride FTP offset with its own trace,
 recorded so that a ride read back months later explains why the watts do not match
 the file's percentages at the athlete's current FTP.
+
+### 8.10 The planned list: what it is, and what it deliberately is not
+
+**Operator decision, 2026-12-04: no calendar.** A calendar is too much for now,
+so scheduling is exactly one surface — a **planned workouts list that starts
+with today** — and nothing more. A week view, a month view, drag-and-drop and
+periodisation are not deferred features with a place in the model; they are
+absent, and adding one later is a new decision rather than an extension of this
+one.
+
+| Item | Rule |
+|---|---|
+| Source | Planned entries in the local store, each naming a template in the library and a date; optionally enriched from Intervals.icu when the operator turns that source on (below) |
+| Window | **Today forward.** Every planned workout dated today or later appears; there is no past section and no fixed horizon — the list ends where the planned workouts end |
+| Order | Date ascending with today first; entries on the same date keep a stable order so a refresh never reshuffles them |
+| Entry | A preview thumbnail rendered from the same parsed template model the workout executes (WKT-03, WKT-05), with the workout's **duration** and estimated **load** (WKT-09) |
+| Open | **One tap** on an entry opens that preview with Start ready, with no intermediate screen; the pre-start adjustments (WKT-06, WKT-07) stay available on the preview, and Start begins the workout |
+| Pre-selection | The list is what supplies PLT-15's pre-selected workout: the **first entry dated today**, or, when none is dated today, the **last workout ridden** (§8.6) |
+| Absent, deliberately | Week view, month view, drag-and-drop, periodisation, calendar editing, recurring plans and plan generation (§10 keeps prescribing plans out of scope) |
+
+**The Intervals.icu source, verified 2026-12-04.** Intervals.icu publishes
+planned workouts as calendar events, and its public API documents a read
+endpoint for them: `GET /api/v1/athlete/{id}/events`, with `oldest` and
+`newest` required and optional `category` (use `WORKOUT`), `resolve=true` and
+`ext` (`zwo`, `mrc`, `erg`, `fit`). Each returned event carries
+`start_date_local`, `category`, `name`, `type`, `moving_time`,
+`icu_training_load` and the structured `workout_doc` (`workout_file_base64`
+when `ext` is given), so duration, load and a profile are available without a
+second call. Sources: Intervals.icu, *Downloading planned workouts from the
+API*, `forum.intervals.icu/t/downloading-planned-workouts-from-the-api/93737`
+(guide, 13 March 2025) and *API access to Intervals.icu*,
+`forum.intervals.icu/t/api-access-to-intervals-icu/609` (calendar endpoints
+announced 13 April 2020), both read **2026-12-04**; the API index is
+`intervals.icu/api-docs.html`. This is a read of planned workouts, not our
+calendar: the client issues only `GET`, and creates, updates and deletes
+nothing remotely.
+
+- **Off by default and per destination** (PLT-11): no third-party call happens
+  until the operator enables the source, and enabling it uses the same
+  credential handling as SYNC-09.
+- **Read-only and non-authoritative:** a remote entry is displayed and can be
+  started; it is never written back, and editing or deleting a remote event is
+  not a product action. A remote workout is previewed and ridden from its
+  `workout_doc` through the same plan model as a native template, so it needs no
+  file import, and the entry is cached locally so the list still renders with the
+  service unreachable. A remote entry and a local entry for the same template and
+  date are one row, not two.
+- **Failure never empties the list:** an unreachable service, a rejected
+  credential or a rate limit leaves every local planned workout visible and
+  marks the source unavailable with the reason; the list does not fall back to
+  blank and does not retry in a loop beyond the SYNC-06 backoff shape.
+- **Turning the source off** removes the remote-sourced entries and keeps every
+  local planned workout, every imported template and every ride.
 
 ---
 
@@ -1520,7 +1579,7 @@ maps is not.
 These are decisions for the operator, not gaps in the analysis. Each states the
 options, the consequence and a recommendation where the research supports one.
 
-**Answered on 2026-12-04:** Q5, Q7, Q9, Q12, Q13 and Q14 are closed. They stay
+**Answered on 2026-12-04:** Q5, Q7, Q9, Q12, Q13, Q14 and Q24 are closed. They stay
 below as one line each with the decision, so the history of the argument is
 visible instead of deleted; the rest are still open, and a closed question is
 never reopened by a later reading of its paragraph — the decision line governs.
@@ -1727,19 +1786,7 @@ link is", the bars make the risk explicit, and a rule that hides a working
 peripheral costs a training session to protect against a number the athlete can
 already see.
 
-**Q24. What are the scaling bounds, and may the athlete change them? — OPEN, default in the text.**
-WKT-19 and §8.9 take **50–200 % of the start FTP** (`n` from −50 to +100) as the
-default. The field's convention is narrower: Zwift's bias is **±25 %** around
-100 % (§14.1), and TrainerRoad publishes no bound in the article cited there. This
-range is therefore wider than precedent on both sides — it covers half the plan on
-a bad day and double it for a short block — and the operator named no bound, so it
-is marked as a default. The control and the plan builder already refuse values
-outside the range with the nearest valid value, so confirming a different range
-changes one constant and one table row, not the feature. Options: (a) keep
-50–200 %; (b) narrow it to the field's ±25 % (75–125 %); (c) make the range an
-athlete setting with its own bounds. Recommendation: (a) for v1 — a bad day is the
-case scaling exists for, and 75 % is not always enough — with (b) as the fallback
-if the wider range turns out to invite mistyped plans.
+**Q24. What are the scaling bounds, and may the athlete change them? — CLOSED 2026-12-04.** Decision: **the bounds are 50–200 % of the start FTP** — `n` from **−50 to +100**, one step = **1 % of the start FTP**, `effectiveFTP = baseFTP × (1 + n/100)` — and they are **not an athlete setting**, so option (c) is rejected. This is a **deliberate departure** from the field's ±25 % (Zwift, §14.1), and the operator **chose the wider range knowingly**: the ±25 % is the reference point for the decision, not a correction still to be applied. Encoded in WKT-19, §8.9 and NFR-59; the control and the plan builder refuse a value outside the range with the nearest valid one.
 
 ---
 
@@ -1756,7 +1803,7 @@ if the wider range turns out to invite mistyped plans.
   cites; a must-have with no measurable statement is a defect in this document,
   and the check is by review against §5.
 - Every issue in the repository maps to one capability and embeds its feature
-  table (ID, priority, behaviour). There are no per-feature issues either: 123
+  table (ID, priority, behaviour). There are no per-feature issues either: 124
   active features would duplicate this document and go stale independently of
   it.
 - **English is the product's language** (PLT-19, NFR-57): UI strings, notices,
@@ -1799,6 +1846,14 @@ The figures below were read on **2026-12-04** from the crates.io and pub.dev
 registry APIs and the GitHub releases API; "last release" is the latest stable
 release on that date, and the source column names the page it came from.
 
+**The stack is not decided (§15).** The candidates below are evidence that
+maintained implementations exist in several languages, not a choice of language.
+The requirement is a maintained implementation **in whatever language the
+cluster core is written in**; if that core ends up outside the UI language, it
+sits behind the same port (PLT-18) as any other adapter, and the UI reaches it
+without importing a protocol. Nothing in this section presumes a UI framework, a
+server language or a local store.
+
 ### 13.1 Consensus: quorum, election and fencing (CLU-06, CLU-11, §8.7.2)
 
 One **Raft group per session** carries everything that needs agreement: the
@@ -1815,8 +1870,8 @@ lease. The mapping is direct and is why no protocol has to be invented:
 
 | Candidate | Stack | Licence | Last release | Status | Source |
 |---|---|---|---|---|---|
-| **openraft** | Rust (`openraft` crate) — recommended wherever the client or cluster core is Rust | MIT OR Apache-2.0 | **0.10.2, 2026-11-30** | active: repository pushed 2026-12-04; 2.7 M crate downloads | crates.io/crates/openraft · github.com/databendlabs/openraft |
-| **hashicorp/raft** | Go — recommended if the self-hosted server is Go | MPL-2.0 | **v1.8.0, 2026-09-16** | active: repository pushed 2026-11-29; maintained by HashiCorp | github.com/hashicorp/raft |
+| **openraft** | Rust (`openraft` crate) | MIT OR Apache-2.0 | **0.10.2, 2026-11-30** | active: repository pushed 2026-12-04; 2.7 M crate downloads | crates.io/crates/openraft · github.com/databendlabs/openraft |
+| **hashicorp/raft** | Go | MPL-2.0 | **v1.8.0, 2026-09-16** | active: repository pushed 2026-11-29; maintained by HashiCorp | github.com/hashicorp/raft |
 | **etcd-io/raft** | Go — the library, without the etcd server | Apache-2.0 | **v3.7.0, 2026-06-23** | active: repository pushed 2026-11-19 | github.com/etcd-io/raft |
 | **tikv/raft-rs** | Rust | Apache-2.0 | **v0.7.0, 2023-03-07** | repository active (pushed 2026-12-01) but **no release since 2023** — not recommended for a new build | github.com/tikv/raft-rs |
 
@@ -1832,7 +1887,7 @@ carry the plan and the metrics, never the write authority.
 
 | Candidate | Stack | Licence | Last release | Status | Source |
 |---|---|---|---|---|---|
-| **Automerge** | Rust core (`automerge` crate) with JS/WASM bindings — recommended for a Rust core behind the cluster port | MIT | **0.12.0, 2026-09-16** (Rust); **automerge-js 3.5.0, 2026-09-16** | active: repository pushed 2026-12-04 | crates.io/crates/automerge · github.com/automerge/automerge |
+| **Automerge** | Rust core (`automerge` crate) with JS/WASM bindings | MIT | **0.12.0, 2026-09-16** (Rust); **automerge-js 3.5.0, 2026-09-16** | active: repository pushed 2026-12-04 | crates.io/crates/automerge · github.com/automerge/automerge |
 | **Loro** | Rust core with JS/WASM bindings | MIT | **1.20.0, 2026-12-04** | very active: releases through December 2026 | crates.io/crates/loro · github.com/loro-dev/loro |
 | **y-crdt** | Rust port of Yjs (`yrs`) | MIT | **0.28.2, 2026-11-19** | active: repository pushed 2026-11-20 | github.com/y-crdt/y-crdt |
 | **Yjs** | JavaScript/TypeScript | MIT | **13.6.33, 2026-09-23** | active: repository pushed 2026-11-23 | github.com/yjs/yjs |
@@ -1848,41 +1903,45 @@ packet parser.
 | Candidate | Stack | Licence | Last release | Status | Source |
 |---|---|---|---|---|---|
 | **mdns-sd** | Rust, querier **and** responder, macOS/Linux/Windows | Apache-2.0 | **0.22.1, 2026-12-02** | active: repository pushed 2026-12-04 | crates.io/crates/mdns-sd · github.com/keepsimple1/mdns-sd |
-| **bonsoir** | Flutter/Dart plugin wrapping **Apple Bonjour** and **Android NSD** — recommended for the app | MIT | **7.1.6, 2026-10-25** | active: repository pushed 2026-11-29 | pub.dev/packages/bonsoir · github.com/Skyost/Bonsoir |
+| **bonsoir** | Dart/Flutter plugin wrapping **Apple Bonjour** and **Android NSD** | MIT | **7.1.6, 2026-10-25** | active: repository pushed 2026-11-29 | pub.dev/packages/bonsoir · github.com/Skyost/Bonsoir |
 | **nsd** | Flutter/Dart plugin over the same platform APIs | MIT | **5.0.1, 2026-04-04** | maintained, small project: a single repository, no release cadence | pub.dev/packages/nsd · github.com/sebastianhaberey/nsd |
 | **multicast_dns** | Dart, from `flutter/core-packages` | BSD-3-Clause | **0.3.3+1, 2026-06-09** | maintained by the Flutter team, but **query only** — it cannot advertise, so it cannot implement CLU-01 alone | pub.dev/packages/multicast_dns · github.com/flutter/core-packages |
 
 ### 13.4 Where there is no good option yet
 
-This has to be said plainly, because it decides where the cluster's code lives:
+This has to be said plainly, because it constrains where the cluster's code can
+live if the cluster core is written in a particular language:
 
-- **No Raft implementation exists for Dart or Flutter.** A search of pub.dev for
-  `raft` and `consensus` on 2026-12-04 returns no consensus library. Consensus
-  therefore runs in a Rust or Go process — the cluster core, the bridge, or the
-  server — and the Flutter UI reaches it through a port, exactly as the device
-  port (PLT-18) keeps radio code out of the UI. A Raft implementation written in
-  Dart to avoid that boundary is the hand-rolled protocol this section forbids.
-- **No production-ready CRDT for Dart either.** `automerge` on pub.dev is
+- **No maintained Raft implementation exists in the Dart/Flutter package
+  ecosystem.** A search of pub.dev for `raft` and `consensus` on 2026-12-04
+  returns no consensus library. That matters **only if the cluster core is
+  written in Dart**: the core may be Go or Rust whatever the UI framework is,
+  and when it is not the UI's language it sits behind the same port (PLT-18) as
+  the device adapters. A Raft implementation written in the UI language to avoid
+  that boundary is the hand-rolled protocol this section forbids.
+- **No production-ready CRDT in that same ecosystem.** `automerge` on pub.dev is
   **0.0.0, published 2026-08-18** — a placeholder, not a release. The Dart `crdt`
   package is Apache-2.0 at **5.1.3, 2024-11-02** with a single small repository
   behind it; it is not comparable to the maintained cores above and is not
-  recommended for the replicated session state. The maintained options are Rust
-  cores reached over FFI or through the same cluster-core process.
+  recommended for the replicated session state. The maintained options are the
+  Rust cores in §13.2, reached over FFI or through a separate cluster-core
+  process — again a constraint only if that core is Dart.
 - **`multicast_dns` cannot advertise.** It is a querier only; CLU-01 needs both
-  directions, so the app uses `bonsoir`/`nsd` (platform DNS-SD) or the same
-  Rust discovery service the cluster core uses.
+  directions, so discovery uses a platform DNS-SD binding or the discovery
+  service of the cluster core, in whichever language that core is written.
 - **A two-voter Raft group is not what §8.7.2 describes.** The pair rule is a
   group of one voter plus a non-voting reader; configuring a two-voter group
   would make a sleeping Mirror stop the trainer, which is the defect Q14 closed.
 
 ### 13.5 What this section does not decide
 
-Which row is chosen is a build decision, and the stack is still open (Q7 leaves
-native shell versus browser open, and the server language is not fixed). What is
-not open is the class: **a maintained Raft implementation for agreement, a
-maintained CRDT implementation for replicated state, and platform or maintained
-mDNS/DNS-SD for discovery**, pinned with its licence, with the gap list above
-carried into the design rather than discovered during the cluster build.
+Which row is chosen is a build decision, and **no stack is fixed**: the UI
+framework, the cluster-core language, the server language and the local store are
+open (§15). What is not open is the class: **a maintained Raft implementation for
+agreement, a maintained CRDT implementation for replicated state, and platform or
+maintained mDNS/DNS-SD for discovery**, pinned with its licence, in the language
+the cluster core is written, with the gap list above carried into the design
+rather than discovered during the cluster build.
 
 ---
 
@@ -1918,7 +1977,7 @@ feature that cites it.
 | Lifetime | Current workout only | **Same**: `n` resets to 0 at every Start and is never written to the athlete record (WKT-16 and PLT-17 keep the stored FTP) |
 | What the ride keeps | Original workout plus actual effort | **Same, spelled out further**: base FTP, step count/effective FTP with timestamps, and the watts actually ridden (§8.9) |
 | ERG → SIM | Trainer released to a simulated road, manual resistance | **Same** (WKT-18, §8.8), plus the clock and the record are explicitly unaffected |
-| Range | ±25 % (Zwift) | **Different, deliberately**: **50–200 % of the start FTP** (`n` −50…+100), wider on both sides and marked as a default to be confirmed (Q24). The field's ±25 % is the reference point for that decision, not an argument that a wider range is wrong |
+| Range | ±25 % (Zwift) | **Different, deliberately**: **50–200 % of the start FTP** (`n` −50…+100), wider on both sides. Q24 is **closed 2026-12-04**: the operator confirmed the wider range **knowingly**, so the field's ±25 % is the reference point for the decision, not a bound to fall back to |
 | The number on screen | The bias/intensity percentage | **Different**: the screen shows the **effective FTP** live (the operator's correction), from which the percentage follows; the two are the same quantity expressed differently |
 
 Nothing in the departure column changes the model — the two departures are the
@@ -1947,3 +2006,25 @@ Two cautions a reader should carry:
   FTP changes, which is the same *model* as this document but not the same
   *control*; it is cited here for the model, not for a bias feature it does not
   publish.
+
+---
+
+## 15. Stack decisions (open)
+
+The requirements are stack-neutral by construction: PLT-18 puts every radio
+behind one port, §8.1 fixes the data contract between clients rather than the
+code that implements it, NFR-18 fixes the platforms and not the UI toolkit, and
+§6 measures behaviour rather than architecture. The choices below are therefore
+**open build decisions**, listed so that nobody reads a candidate table in §13 as
+a stack choice. **No requirement in this document depends on any of them**; if a
+choice would change a requirement, the requirement is wrong, not the choice.
+
+| Decision | What is open | Constraints that will decide it |
+|---|---|---|
+| **UI framework** | One cross-platform toolkit or per-platform clients; native shell or browser (Q7 leaves this open) | BLE quality and background behaviour on iOS and Android (DEV-01…DEV-08, PLT-12), 1 Hz graph rendering on both mobile and desktop (NFR-09, NFR-10), and the five build targets of NFR-18 from one codebase where possible |
+| **Cluster-core language** | Rust, Go, or the UI language if a maintained Raft and CRDT exist there | The maintained Raft and CRDT implementations of §13.1–§13.2, and whether the core can sit behind the port (PLT-18) without duplicating session state; the Dart/Flutter gap in §13.4 is a constraint on this choice, not a premise |
+| **Server language** | Any language that ships the self-hosted stack | Docker Compose deployment and the documented backup/upgrade path (PLT-06, PLT-09), the versioned API (NFR-25), and the storage targets (NFR-15…NFR-17); the server may share the cluster core's language or not |
+| **Local store** | An embedded database, a file-based log, or the platform store, per client | Durability and crash recovery (NFR-02, NFR-24), local-first values surviving restart, update and 30 days offline (NFR-32), backup and restore with identical ride IDs (DATA-10), and the canonical append-only log (DATA-11) |
+
+Each decision is checked against the same rule: it must not move a number in §6,
+change a feature's behaviour in §4, or put a radio or a protocol above its port.
