@@ -189,7 +189,7 @@ pedal stroke, and honest about what will be ridden.
 | WKT-10 | must | Update the full profile and the duration and load figures within 100 ms of any pre-start adjustment, so what is shown before Start is exactly what executes. |
 | WKT-11 | must | Execute the adjusted workout in ERG mode with a defined target ramp and smoothing policy, a configurable cadence window, and target changes applied at segment boundaries. |
 | WKT-12 | must | Support pause and resume, skip to next block, and step back one block during execution, recording each intervention in the ride. |
-| WKT-13 | should | Validate templates on load and report actionable errors (missing target, zero-length segment, malformed repeat, unreachable FTP reference) without hiding the rest of the library. |
+| WKT-13 | should | Validate templates on load and report actionable errors (missing target, zero-length segment, malformed or multiple repeat groups, unreachable FTP reference) without hiding the rest of the library. |
 | WKT-14 | should | Import ZWO, ERG and MRC files into the native model, preserving repeat groups where the source expresses them. |
 | WKT-15 | could | Provide an in-app editor that writes the native format back to the folder. |
 
@@ -891,8 +891,11 @@ segments:
 
 The block above is an illustrative shape, not literal YAML syntax.
 
-A repeat group is the only adjustable structure in v1. Templates without one
-have a fixed duration and a disabled duration control.
+A repeat group is the only adjustable structure in v1. A template may declare at
+most one adjustable repeat group: a second one is a validation error with an
+actionable message, because two independent repeat controls make the duration
+intent ambiguous. Templates without a repeat group have a fixed duration and a
+disabled duration control.
 
 ### 8.3 Preview specification
 
