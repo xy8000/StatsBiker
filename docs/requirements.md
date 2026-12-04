@@ -28,10 +28,18 @@ Each client keeps a complete **local store** and they converge through a
 with the same identity and the same samples; a workout inspected on the laptop
 can be ridden from the app.
 
+When both are switched on in the same WLAN they also join a **local cluster**
+(CAP-08): one device is negotiated as **Main** and is the only one that drives
+the trainer, the others **mirror** the same session read-only, and the cluster is
+a local transport with its own election, quorum and single-writer lease — not a
+replacement for the server, which still converges the two stores when the
+devices are apart.
+
 **In scope for v1:** device capture and control, live graphs, a folder-based
 workout library with generated previews and pre-start adjustment, durable ride
-storage, analysis, sync to Intervals.icu (and read-only Garmin import where
-access allows), and self-hosted operation.
+storage, analysis, sync to Intervals.icu (rides and, opt-in, athlete values;
+and read-only Garmin import where access allows), a local multi-device cluster
+over the home WLAN, and self-hosted operation.
 
 **Out of scope, permanently:** maps, routes, virtual worlds, social features.
 See §10.
@@ -40,7 +48,7 @@ See §10.
 
 | Layer | Meaning | Lives in |
 |---|---|---|
-| Capability | A lasting area of product responsibility, 5–7 total | §3 |
+| Capability | A lasting area of product responsibility; 8 in v1 | §3 |
 | Feature | A discrete, testable behaviour with a stable ID, a priority and its own measurable rule | §4 |
 | NFR | A measurable quality target | §6 |
 
@@ -93,21 +101,26 @@ this requirements set:
 | CAP-03 | Workout library and execution | Turn a folder of templates into previewable, adjustable, executable sessions. | Trainer control is only useful if there is a workout to execute, and a preview prevents riding the wrong one. |
 | CAP-04 | Ride persistence and history | Store every ride losslessly, make it addressable forever, and expose it in history and export. | Data ownership is the reason to self-host; a ride that cannot be exported is not owned. |
 | CAP-05 | Analysis | Answer training questions across rides with reproducible computations over stored streams. | A graph over time is the core promise; a single-ride summary is not analysis. |
-| CAP-06 | Interoperability and sync | Move rides and workout structure to and from external services without duplication, silent overwrite or lost work. | The athlete already lives in Intervals.icu and Garmin; sync failures erode trust faster than missing features. |
+| CAP-06 | Interoperability and sync | Move rides, workout structure and — opt-in — athlete values to and from external services without duplication, silent overwrite or lost work. | The athlete already lives in Intervals.icu and Garmin; sync failures erode trust faster than missing features. |
 | CAP-07 | Platform, self-hosting and operations | Run the app and laptop client over one operator-owned data set, with mode-appropriate layouts and no cloud dependency. | Workout mode and analysis mode are different physical contexts; self-hosting is non-negotiable. |
+| CAP-08 | Local multi-device cluster | Run one session across two to four devices on the same WLAN, with one negotiated Main, one writer to the trainer, and the same session on every screen. | The athlete wants the phone on the bars and the laptop on the desk at the same time; two open clients with no rule for who drives is two writers and a corrupt ride. |
 
 Feature counts and v1 commitment:
 
 | Capability | Features | must | should | could |
 |---|---|---|---|---|
 | CAP-01 | 16 | 12 | 3 | 1 |
-| CAP-02 | 13 | 10 | 1 | 2 |
+| CAP-02 | 13 (12 active) | 10 | 1 | 1 |
 | CAP-03 | 19 | 16 | 2 | 1 |
 | CAP-04 | 10 | 7 | 3 | 0 |
 | CAP-05 | 9 | 4 | 4 | 1 |
-| CAP-06 | 14 | 9 | 4 | 1 |
+| CAP-06 | 15 | 10 | 4 | 1 |
 | CAP-07 | 17 | 14 | 3 | 0 |
-| **Total** | **98** | **72** | **20** | **6** |
+| CAP-08 | 14 | 12 | 1 | 1 |
+| **Total** | **113 (112 active)** | **85** | **21** | **6** |
+
+Counts exclude the one withdrawn row, LIVE-09, which CLU-10 supersedes; the row
+stays in the table because a feature ID is never reused.
 
 Every behaviour is carried by a feature line in §4 and measured by §5: there is
 no separate criteria layer and no count of it.
@@ -171,7 +184,7 @@ the same series so they cannot disagree.
 | LIVE-06 | must | Show data freshness per source and a visible stale indicator within 2 s of a dropout, with no modal dialog and automatic clearing when samples resume. Each source also shows the age of its last sample, and a stale source never stops the other streams. |
 | LIVE-07 | should | Let the athlete choose which metrics and graphs are visible per layout, persisted per client. |
 | LIVE-08 | could | Alert audibly and visually when actual power leaves the target band for more than 5 s. |
-| LIVE-09 | could | Provide a read-only live view on a second device on the same network. |
+| LIVE-09 | withdrawn | Withdrawn — superseded by CLU-10, which makes a second device on the same network a paired, mirrored cluster member at `must` instead of a standalone read-only viewer. The ID is kept and not reused (§12). |
 | NTC-01 | must | Model every Race Mode notice with severity, cause, phase (warm-up or after the first interval), tone flag, primary and secondary action and lifecycle (raised, acknowledged, resolved), shared unchanged by app and laptop under the parity contract (§9.5). |
 | NTC-02 | must | Render notices in a dedicated notice rail — a reserved, fixed-height region that exists whether or not a notice is present — so the value row and the chart plot area never move, shrink or are covered (§9.6). |
 | NTC-03 | must | Sound a tone for a warm-up notice when audio is enabled, always paired with the visual notice and never as the only signal, and sound no tone once the workout has entered the first interval (§9.5). |
@@ -255,8 +268,9 @@ locally from data the athlete owns.
 
 ### CAP-06: Interoperability and sync
 
-**Definition:** move rides and workout structure to and from external services
-without duplication, silent overwrite or lost work.
+**Definition:** move rides and workout structure to and from external services —
+and, when the operator switches it on, athlete values — without duplication,
+silent overwrite or lost work.
 
 **Why it exists:** the athlete already uses Intervals.icu and Garmin. Sync that
 retries badly, duplicates a ride or overwrites an edit is worse than no sync,
@@ -278,10 +292,16 @@ because it destroys trust in the record.
 | SYNC-12 | should | Map fields explicitly per destination (name, description, privacy, sport type) with per-destination defaults and an opt-out per field. |
 | SYNC-13 | should | Propagate deletions as tombstones so a ride deleted locally is not re-uploaded by a later replay. |
 | SYNC-14 | could | Push structured workouts to Garmin through the Training API (business tier), only if that access is obtained and the terms accepted. |
+| SYNC-15 | must | Synchronise athlete values through Intervals.icu when the operator enables it in settings: FTP first, then zone boundaries where the service exposes them. The setting is per destination, **off by default** and stored locally (PLT-17); the direction is `off`, `intervals → local` (the default when enabled) or `two-way`. A remote value arrives as a **proposal** with its value, source and timestamp, and never overwrites the local record — which stays authoritative under PLT-17 and WKT-16, so accepting a proposal is an ordinary confirmed FTP write that applies from the next segment boundary, and declining it leaves the stored value untouched. A conflict shows both values with their timestamps and which one would win, and a locally confirmed FTP is pushed only in `two-way`. Turning the setting off stops both directions, keeps what was already imported and deletes nothing; the athlete record names the source and time of the value it holds. |
 
 **Direction of travel:** local is authoritative for rides the athlete recorded
 here. A remote edit is information, not an instruction. A remote deletion is a
 conflict, not a delete. This is the opposite of most "sync" buttons.
+
+Athlete values are the one exception this capability offers, and only when
+switched on (SYNC-15): even then the remote copy is a proposal for the athlete to
+confirm, never a write, and the local-first rule of PLT-17 and the next-boundary
+application of WKT-16 decide what happens after confirmation.
 
 ### CAP-07: Platform, self-hosting and operations
 
@@ -296,7 +316,7 @@ facts, only on presentation.
 |---|---|---|
 | PLT-01 | must | Ship an app for iOS and Android that can capture a ride, control a trainer over BLE and run the workout-mode layout. |
 | PLT-02 | must | Ship a laptop client for Windows, macOS and Linux that provides the graph and analysis layouts and can control a trainer over BLE and, where a dongle is present, ANT+. |
-| PLT-03 | must | Enforce a data-parity contract: same ride ID, timestamps, sample values, interval boundaries, summary metrics and sync state on both clients, within the tolerances in §6. Exactly one client holds the trainer lease: the other shows read-only live data and names the holder, and an explicit handover makes the previous holder read-only within 2 s (NFR-21). |
+| PLT-03 | must | Enforce a data-parity contract: same ride ID, timestamps, sample values, interval boundaries, summary metrics and sync state on both clients, within the tolerances in §6. Exactly one client holds the trainer lease: the other shows read-only live data and names the holder, and an explicit handover makes the previous holder read-only within 2 s (NFR-21). With more than two clients this is the Main/Mirrored membership (CLU-03), the election (CLU-04) and the single-writer lease (CLU-07). |
 | PLT-04 | must | Provide two layouts over the same data: workout mode (large numbers, minimal chrome, no analysis panels) and analysis mode (multi-panel graphs, tables, filters), selected by context, overridable, with the override remembered per client. |
 | PLT-05 | must | Allow a ride to start and finish with no network connection, storing locally and syncing later, with no feature other than sync blocked. |
 | PLT-06 | must | Deploy the server as a self-hosted stack (Docker Compose, persistent volume, no external service required) with documented backup and upgrade steps, working on an isolated network with no internet access. |
@@ -329,6 +349,48 @@ and motion — is [`style-guide.md`](style-guide.md), made binding by PLT-14.
 
 The layout and parity contract is specified in §8.1.
 
+### CAP-08: Local multi-device cluster
+
+**Definition:** run one training session across two to four devices on the same
+WLAN — a phone and a laptop, sometimes a TV — with one negotiated Main device,
+one writer to the trainer, and the same session on every screen.
+
+**Why it exists:** the athlete's setup is not one screen. The phone is on the
+bars and the laptop is on the desk, and both are wanted at once. Two open clients
+without a rule for who drives is two writers to one trainer, which FTMS makes
+easy to do and impossible to undo cleanly (§7.2). The cluster therefore specifies
+the three things a second screen needs: who leads, what survives a loss, and who
+may touch the trainer.
+
+| ID | Pri | Behaviour |
+|---|---|---|
+| CLU-01 | must | Discover other StatsBiker devices on the local WLAN through mDNS/DNS-SD and list each with its device ID, current role, link class (wired or Wi-Fi), trainer-driving capability and paired peripherals within 3 s of it advertising; discovery needs neither the self-hosted server nor the internet (PLT-05, PLT-06), and a device that stops advertising disappears from the list within 3 s. |
+| CLU-02 | must | Admit a device only through an explicit trust step: the admitting device shows a six-digit code valid for 120 s, the joining device presents it, both sides pin each other's public key, and five wrong attempts invalidate the code. Paired devices rejoin without a code; an unpaired device is refused with the reason, is never admitted into a running session, and a device removed from the trust list cannot rejoin without a new code, the removal taking effect on every member within 2 s. The mechanism is the same shape as the server pairing in PLT-07, applied device-to-device. |
+| CLU-03 | must | Maintain one replicated membership table with exactly one Main and zero or more Mirrored members, plus the transient `joining` and `offline` states, and converge it on every member within 1 s of a change. Every device shows its own role and the Main's device name persistently in the workout chrome — a role badge, not only a notice — and the table is the sole authority on who may write (CLU-07). |
+| CLU-04 | must | Elect the Main by a deterministic score computed identically on every member from the replicated table, compared lexicographically: eligibility, link class (wired before Wi-Fi), peripheral attachment, measured peripheral link quality, then device ID (§8.7.1). There is no ballot and no self-election; an election runs only at formation, on Main loss, on a link-class change or a peripheral-set change sustained for 15 s, and never on a latency change alone. |
+| CLU-05 | must | Exclude a device with no usable control path to any paired trainer (a TV without BLE, a tablet with Bluetooth denied) from the Main candidate set whatever its connection quality, leaving it Mirrored and labelled `not a trainer driver` in the role table. If no member can drive, the elected Main leads a **record-only** session in which no setpoint is written and the notice says so (NFR-40, §8.7.1). |
+| CLU-06 | must | Require a quorum of `floor(N/2)+1` of the devices that joined the session — 2 devices → 2, 3 → 2, 4 → 3 — before any trainer write and before any role change, with exactly one Main writing while quorum holds (§8.7.2). On quorum loss every member stops writing within 200 ms, the session and its recording continue locally on each device, the Main remains the session leader but is marked `no quorum`, and a warning notice states that the trainer is no longer controlled; when quorum returns, control resumes and the notice resolves without a click. |
+| CLU-07 | must | Grant trainer control as a single-writer lease carrying a holder device ID and a monotonically increasing fence token, TTL 3 s, renewed every 1 s against a quorum acknowledgement, with only the holder opening a control connection to the trainer and every write carrying the fence. A failed renewal or an expired lease stops writes and releases FTMS control permission; a second claimant is refused unless it presents a higher fence; two devices that both believe they hold the lease stop writing within 200 ms and the quorum-issued higher fence wins, the loser disconnecting its control link and becoming a reader (§8.7.3). |
+| CLU-08 | must | Replicate settings, athlete values, the adjusted workout plan, interval boundaries, live metrics and session state to every member, with value writes sequenced by the Main — a Mirrored edit is proposed to the Main and applied in its order, never applied locally first — live metrics at 1 Hz, and interval transitions as events. A value conflict keeps the PLT-17 rule of last writer wins per key on `updated_at` with the Main's sequence ordering an exact tie, and one cluster session keeps one ride ID on every member. |
+| CLU-09 | must | Hand a late joiner one atomic snapshot before it renders anything live — session identity and state, the adjusted plan, the current interval and repeat index, elapsed and remaining, the role and lease table, and the last 120 s of metrics at 1 Hz — showing `joining` until the snapshot is applied and then consuming increments from the snapshot's sequence number, never rendering a partially applied session (§8.7.4). |
+| CLU-10 | must | Mirror every session action on every member within 1 s: start, pause, resume, skip, target change and finish begun on any device appear on all others with the same numbers. A Mirrored device renders the workout layout read-only — control affordances disabled with the reason `controlled by <device>` — and offers one `Take over` action that requests an explicit handover (PLT-03, ≤ 2 s). It keeps a local shadow log of the replicated stream so a failover loses nothing it saw, a cluster ride finalises once under one ride ID from the Main's log, and a shadow log that disagrees is a conflict for review, not a merge (PLT-17, DATA-02). |
+| CLU-11 | must | Heartbeat the Main every 500 ms and declare it lost after three missed beats (≈1.5 s); the survivors re-elect within 1 s, and a new Main that can drive the trainer connects, requests FTMS control, re-applies the last confirmed target and holds it within 5 s p95 of detection, continuing under the same ride ID and interval index. A new Main that cannot drive keeps the session record-only until a driver-capable member joins or returns, and the athlete sees the role badge change plus a notice — never a modal, and never a new ride. |
+| CLU-12 | must | Announce role change, quorum loss and restoration, a failed election (no eligible driver), lease takeover and a pending pairing request in the existing reserved notice rail (§9.6, style guide §9) at `info` or `warning` severity, with no action slots, and never as a modal, toast, sheet or layout change: the value row and chart plot area keep their bounding boxes (NFR-27), the role badge changes immediately, and a cluster notice queues behind an open ERG setpoint notice instead of replacing it. |
+| CLU-13 | should | Join as a display-only member with no BLE and no trainer connection (a Google TV, a wall tablet): always Mirrored, never a Main candidate, rendering the workout layout at 10-foot density, counting toward quorum and holding no lease. |
+| CLU-14 | could | Extend one session across networks through the self-hosted server as a relay, with the same quorum and single-writer lease and a separate latency budget; the lease is never granted over the relay to a device that cannot reach the trainer directly. |
+
+**What the cluster is not.** It is not a second system of record and not a
+peer-to-peer store: every member keeps its own local store (PLT-17), the server
+still converges the stores when the devices are apart, and the cluster adds only
+a local session transport with one writer. The operator's requirement is met
+literally — both devices open at once over the local WLAN, settings synchronised,
+a workout mirrored, one device on the peripherals, Main negotiated among all local
+devices with the best connection deciding, three devices including a TV, and
+quorum negotiated rather than assumed.
+
+The election score, the quorum table, the lease and the late-join snapshot are
+specified in §8.7.
+
 ---
 
 ## 5. Verification at feature level
@@ -351,13 +413,16 @@ checkable, and the NFR table states how each quality target is measured.
    must-have with no measurable statement is a document defect.
 
 Where a behaviour needs more than one sentence to be executable — the cold-start
-tap count — §8.6 carries the procedure, and PLT-15 carries the requirement.
+tap count, the cluster's election, quorum and lease — §8.6 and §8.7 carry the
+procedure, and PLT-15 and CLU-04…CLU-09 carry the requirement.
 
 ## 6. Non-functional requirements
 
 Numbers are v1 targets. Each has a verification method; a target without a
 method is a wish. Measurement conditions: one trainer at 1 Hz, one HR strap,
-phone screen on, laptop on mains power.
+phone screen on, laptop on mains power. Cluster targets (NFR-34…NFR-44) add a
+second client on the same WLAN and, for the 3- and 4-device cases, a third
+device — a display-only member is sufficient unless the case names a driver.
 
 | ID | Area | Requirement | Target | Verification |
 |---|---|---|---|---|
@@ -394,6 +459,18 @@ phone screen on, laptop on mains power.
 | NFR-31 | Three-tap start | Taps from a cold start to the workout controlling the trainer on the primary path, with the trainer and sensors already paired; a tap is one discrete press, with no scroll, typing, long-press or menu traversal (§8.6). | ≤ 3 taps, and ≤ 5 s from the first usable screen to the first acknowledged target; exactly 1 extra tap per missing device | The by-hand procedure in §8.6, 10 cold starts on each path; every run passes, and any scroll, typing or menu visit fails the run even under three taps |
 | NFR-32 | Local-first values | Athlete values (FTP, zones, settings, modes, templates, rides) are stored on the client, readable and writable with the server stopped, and survive restart, app update, server update and 30 days offline. | 100% of listed values present and editable with the server down; 0 values lost across 10 restarts and 4 updates; 0 server round-trips to read them | Stop the server, cold-start each client, change FTP, a mode and a setting, restart and update both, then restore the server and diff every value; 30-day airplane-mode run with a weekly restart |
 | NFR-33 | Config write durability | Time from a confirmed FTP edit to a durable entry in the athlete record, and its effect on the running plan. | Durable ≤ 1 s; applied at the next segment boundary; the running interval's target unchanged | Edit FTP mid-interval, kill the client immediately, relaunch and read the record back; confirm the running interval kept its watts and the next boundary used the new FTP |
+| NFR-34 | Cluster election | Time from the election trigger being decided (Main loss per NFR-37, a link-class or peripheral-set change sustained 15 s, a manual request) to every member holding the new role table and the new Main holding the lease. | ≤ 1 s p95, ≤ 3 s max | 3-device rig, 20 runs each: kill the Main's process; move a device from Ethernet to Wi-Fi; connect a second peripheral so criterion 2 changes. Timestamp the trigger on each member and the lease grant on the new Main |
+| NFR-35 | Replication, live metrics | Receipt of a sample on Main to the rendered value on a Mirrored device, 1 Hz, four series. | ≤ 250 ms p95, ≤ 500 ms max | Instrument source, Main broadcast and Mirrored render over 600 samples (10 min) with 3 members |
+| NFR-36 | Replication, interval transition | Boundary on Main to the new target, interval index and remaining time on every Mirrored device. | ≤ 100 ms p95, ≤ 200 ms max | 20 boundaries with instrumented timestamps; assert no Mirrored device still shows the previous target after the Main wrote the new one |
+| NFR-37 | Main loss detection | Last heartbeat received to `Main lost` declared on a surviving member. | ≤ 1.5 s (3 × 500 ms), p95 ≤ 2 s | Cut the Main's network — not its process — at a random point; 20 runs on 3 devices |
+| NFR-38 | Failover to control | Main loss detected to the new Main's setpoint applied and acknowledged by the trainer. | ≤ 5 s p95, ≤ 10 s max; if the new Main cannot drive, record-only state visible ≤ 5 s | 20 failovers: BLE disconnect, reconnect, control permission, re-apply the last target; trainer-side acknowledgement log |
+| NFR-39 | Single writer | Intervals in which two devices hold a control connection to the trainer or issue a setpoint write. | 0, in 1,000 dual-claim trials and 20 real failovers; the losing claimant stops writing ≤ 200 ms | Trainer simulator logs every control connection and write with its device ID; force simultaneous claims, a partition with both BLE links alive, and a lease-expiry race at the TTL boundary |
+| NFR-40 | Cluster sizes | Members, quorum and writer count at 2, 3 and 4 devices with zero, one and two failures. | 2 → quorum 2, 1 writer while whole; 3 → quorum 2, 1 writer after 1 loss; 4 → quorum 3, 1 writer after 1 loss; 0 writers whenever quorum is lost; 12/12 matrix cases pass | Scripted matrix: for N in 2..4 kill 0, 1 and 2 members before Start, mid-interval and on a boundary; read the role table and the trainer log |
+| NFR-41 | "Wired beats Wi-Fi" | A link counts as `wired` only when it is Ethernet at ≥ 100 Mbit/s **and** the 10 s cluster probe to every member shows RTT p95 ≤ 2 ms with 0% loss; a wired device must beat an otherwise equal Wi-Fi device. | Wired wins 30/30 elections when criteria 2–4 tie; a shaped wired link (50 ms RTT) is demoted to `wifi` within 2 s and loses the next election | 30 forced elections with a synthetic tie; `tc netem` the wired link to 50 ms delay and 1% loss, assert the demotion and the outcome |
+| NFR-42 | Late join | Join request to the joiner rendering live state. | ≤ 2 s p95, ≤ 4 s max | 10 mid-interval joins with 3 existing members |
+| NFR-43 | Mirroring | Session action on the acting device to the same state on every Mirrored device (start, pause, resume, skip, finish). | ≤ 1 s p95 | 10 of each action, instrumented on both ends |
+| NFR-44 | Cluster notices | Quorum loss to a visible notice and changed role badge; and layout shift caused by any cluster notice. | ≤ 500 ms p95; 0 px shift in the value row and the chart plot area | Measure the badge and element boxes across empty, role change, quorum lost and quorum restored states on app portrait and landscape and on the laptop; diff screenshots as in NFR-27 |
+| NFR-45 | Value-sync safety | Silent overwrites of a locally confirmed FTP by an Intervals value; and the time for a remote value to appear as a proposal. | 0 silent overwrites in 100 injected conflicts; proposal visible ≤ 60 s after a sync cycle | Script 100 conflicts (remote newer, remote older, equal timestamps, remote deletion) and assert a confirmation is required and the local value is unchanged until it is given |
 
 ---
 
@@ -649,6 +726,123 @@ tap until the trainer acknowledges the first target: five runs, every run ≤ 3.
 Power off the HR strap and repeat: every run ≤ 4, and the screen names the
 missing sensor before Start. Any scroll, typing, menu visit or settings screen on
 the path fails the run even if the total is under three.
+
+### 8.7 Local cluster: election, quorum, lease
+
+Two devices open at once — and sometimes three — with one trainer. Three
+questions have to be answered mechanically, not socially: who leads, what
+survives a loss, and who may touch the trainer. CLU-01…CLU-14 carry the
+requirements; this subsection fixes the rules they cite.
+
+#### 8.7.1 Election: a score, not a vote
+
+Every member holds the same replicated membership table, so every member
+computes the same winner from the same inputs. No ballot is exchanged and no
+device can elect itself. Candidates are compared **lexicographically** — the
+first criterion that differs decides, and a lower criterion never overturns a
+higher one, so a fast Wi-Fi device cannot outrank a cable.
+
+| Order | Criterion | Rule | Why it is here |
+|---|---|---|---|
+| 0 | Eligibility | The candidate must hold a usable control path to at least one paired trainer: BLE available and permitted, or an ANT+ dongle present. Ineligible devices leave the candidate set and are not scored. | A device that cannot write must never win the right to write (CLU-05). |
+| 1 | Link class | `wired` beats `wifi` beats `unknown`. A link is `wired` only when it is Ethernet at ≥ 100 Mbit/s **and** the 10 s cluster probe to every other member shows RTT p95 ≤ 2 ms with 0% loss; a wired link that fails the probe is scored `wifi` for that election (NFR-41). | The operator's rule starts with the cable. A nominal cable is not a good cable. |
+| 2 | Peripheral attachment | The number of paired peripherals the device can drive **and is already connected to**; higher wins. | Reconnecting a trainer costs seconds; the device already holding it costs none. |
+| 3 | Peripheral link quality | Lower median control round-trip to the trainer over the last 10 s wins; a device with no measurement ranks last; a difference below 2 ms counts as equal. | Two devices can both be paired; the better link should drive. |
+| 4 | Deterministic tie-break | The lexicographically smaller stable device ID wins. | Reproducible on every member, independent of arrival order, restart, or which device noticed first. |
+
+Rules:
+
+1. **Hysteresis.** An incumbent Main is unseated only by a change in criterion
+   0, 1 or 2 that persists for 15 s. A criterion-3 change alone never forces an
+   election, because latency flaps and a trainer that changes hands every 40 s is
+   worse than a slightly worse link.
+2. **Formation.** At cluster formation the winner is elected and takes the lease
+   (CLU-07). A cluster of one has that device as Main.
+3. **No disagreement is observable.** The score vector travels with the
+   membership table, so two members cannot compute different winners; if they
+   ever do, the member holding the higher membership sequence is right and the
+   other re-reads the table before acting.
+4. **No eligible driver.** If the candidate set is empty, the highest-scoring
+   member leads a **record-only** session: the clock runs, samples are recorded,
+   no setpoint is written, and the notice reads `no device can drive the
+   trainer`. It stays Main so the session has one leader, but it holds no lease.
+5. **A headless driver is eligible.** Nothing in the score requires a screen, so
+   a wired mini-PC with the ANT+ dongle can be Main while every screen shows
+   `Main: <device>` in the role badge. That is Q15.
+
+#### 8.7.2 Quorum
+
+N is the number of trusted devices that joined this session. It is fixed at join
+time and changes only through a clean leave that a quorum of the current set
+accepts. Quorum is `floor(N/2) + 1` — a majority, so any two quorums share a
+member and a lease can never be granted twice (CLU-06, CLU-07).
+
+| Devices (N) | Quorum | One device drops | Two devices drop | Clean leave |
+|---|---|---|---|---|
+| 2 | 2 (2-of-2) | Quorum lost: no trainer writes, both devices keep recording, warning notice, control resumes when the link returns | — | Membership ends for the leaver; the remaining device continues as a single-device session with itself as Main, no re-election |
+| 3 | 2 | Quorum held: the remaining two keep writing, re-electing only if the lost device was Main | Quorum lost: no writes, recording continues, warning notice | Accepted at 2; the cluster continues with N = 2 and quorum 2 |
+| 4 | 3 | Quorum held: the remaining three keep writing | Quorum lost: no writes, recording continues, warning notice | Accepted at 3; the cluster continues with N = 3 and quorum 2 |
+
+Rules:
+
+1. **Quorum lost never stops the ride.** Recording, the workout clock and the
+   local store continue on every device. Only trainer writes stop, and the lease
+   is allowed to expire rather than being re-granted elsewhere (CLU-06, CLU-07).
+2. **No role change without quorum.** A Main without quorum keeps the session
+   identity but is marked `no quorum`; it can neither grant a lease nor admit a
+   device. When quorum returns, the elected Main is granted a new fence and
+   writes again without a new session, and the notice resolves on its own.
+3. **Split brain is impossible, not unlikely.** At N ≥ 2 two partitions cannot
+   both hold a majority, and a Main whose renewal fails stops writing within
+   200 ms (NFR-39). That is arithmetic, not a timeout heuristic.
+4. **Cleaning up is not a crash.** A clean leave is an explicit action, is
+   announced, and reconfigures N with the consent of a quorum of the old set. A
+   crash, a network drop or a killed process is not a leave and never shrinks N.
+5. **The 2-of-2 case belongs to the operator.** With two devices, losing either
+   one stops trainer control for the rest of the session even though both keep
+   recording. That consequence is stated here and asked as Q14 rather than
+   quietly relaxed.
+
+#### 8.7.3 The single-writer lease
+
+| Field | Value | Rule |
+|---|---|---|
+| `holder` | device ID | Exactly one non-empty holder at any time |
+| `fence` | integer, monotonic | Issued with the grant, incremented on every grant; every setpoint write carries it |
+| `issued_at`, `expires_at` | Main's monotonic clock, replicated | TTL 3 s |
+| `renewal` | every 1 s | Renewal requires a quorum acknowledgement; a renewal that cannot reach quorum is a failed renewal |
+| on expiry | — | Stop writing immediately, release FTMS control permission, keep the link read-only where the trainer allows it, raise the quorum/control notice |
+| on a competing claim | — | Both claimants stop within 200 ms; the higher quorum-issued fence wins; the loser disconnects its control link and becomes a reader |
+
+Why the lease is not advisory: FTMS grants control permission per connection and
+a second client can revoke it (§7.2). Two polite writers are still two writers.
+Only the holder opens a control connection at all, so the loser of an election
+never has one to give up.
+
+#### 8.7.4 What a late joiner receives
+
+| Item | Content | Limit |
+|---|---|---|
+| Session | Ride ID, start time, state (running, paused, finished), elapsed and remaining | — |
+| Plan | The adjusted plan object being executed, not the template file (WKT-10) | — |
+| Position | Current interval index, repeat index, boundary times, last confirmed target | — |
+| Metrics | The last 120 s at 1 Hz per replicated series | — |
+| Roles | Membership table, role per device, lease holder and fence | Render ≤ 2 s (NFR-42) |
+
+The snapshot is applied atomically. A joiner that cannot apply it discards it and
+asks again rather than showing half a session, and it shows `joining` — not
+stale numbers — until it is live (CLU-09).
+
+#### 8.7.5 Worked examples
+
+| Situation | What happens |
+|---|---|
+| Phone and laptop both on Wi-Fi; the laptop is already connected to the trainer | Laptop wins criterion 2 and is Main; the phone mirrors read-only. Tapping Start on the phone raises a handover request, never a second writer |
+| Phone on Wi-Fi, laptop on Ethernet, neither connected to the trainer | Laptop wins criterion 1 and connects; the phone shows `Main: laptop` and the role badge changes within 1 s |
+| Phone, laptop and a Google TV | The TV is ineligible (no BLE) and Mirrored; quorum is 2. Losing the TV changes nothing; losing the phone loses quorum and the laptop keeps recording without writing (CLU-06) |
+| Laptop is Main and its Wi-Fi drops for 10 s, two devices in the cluster | Quorum is lost, the laptop stops writing, the phone keeps recording, both show the warning; when the laptop returns it wins again, a new fence is issued, the target is re-applied and the notice clears without a click |
+| Three devices, Main crashes mid-interval | The other two detect the loss in ≤ 1.5 s, re-elect in ≤ 1 s, and the new Main re-applies the last confirmed target within 5 s (NFR-37, NFR-38); the ride keeps its ID |
+| The best-scoring device is a TV with Ethernet and no BLE | It is excluded at criterion 0, the best device that can drive wins, and the role table states why the TV is not Main (CLU-05) |
 
 ---
 
@@ -1065,7 +1259,10 @@ derived stream with the raw value retained (DATA-06).
 The lease model in NFR-21 is specified, but the default holder is a product
 decision: last client to start a workout, the app always, or an explicit
 handover. Recommendation: the client that started the current workout holds it
-until it releases or disconnects, with a visible handover control.
+until it releases or disconnects, with a visible handover control. CAP-08 now
+decides this automatically for devices in one cluster — the election in CLU-04
+picks the Main and the winner holds the lease — so what remains open here is
+only the manual override, which is Q16.
 
 **Q12. Confirm C2, the second condition behind "Pause is primary" — OPEN.**
 The brief names one condition — the workout has not yet reached the first
@@ -1103,13 +1300,96 @@ app restart, profile change) and whether a ride that never wrote a target counts
 as having run in a mode. WKT-17's sentence changes; the mode model and §9 do
 not.
 
+**Q14. Quorum with exactly two devices — is 2-of-2 what you want? — OPEN.**
+CLU-06 and §8.7.2 set quorum to `floor(N/2)+1`, so a two-device cluster needs
+both devices. One device dropping — Wi-Fi hiccup, phone locked and the OS
+suspending the app, a process kill — therefore stops trainer control for the rest
+of the session, though both devices keep recording. Options:
+
+- **(a) 2-of-2 as written.** The only rule under which "never two writers" is
+  arithmetic rather than a heuristic, and the simplest to test (NFR-39). The
+  cost is that a two-device ride loses ERG control on a single dropped link.
+- **(b) 1-of-2 for a two-device cluster.** Trainer control survives, but a
+  partition can leave both devices believing they are Main, and the second one to
+  connect revokes FTMS control from the first (§7.2) — visible, but not safe.
+- **(c) 1-of-2 with a bounded grace.** No new lease can be granted without
+  quorum, but the incumbent keeps its current lease until it expires (≤ 3 s) and
+  does not renew. A brief Wi-Fi blip costs nothing; a real partition stops writes
+  within the TTL. This amends CLU-06's "stop within 200 ms" to "stop at lease
+  expiry" and keeps NFR-39 at one writer.
+
+Recommendation: (a) for v1 if the second device is a stable laptop; (c) if the
+phone is the device that comes and goes, because it buys the common case without
+buying a second writer. Either answer changes only CLU-06, §8.7.2 and NFR-40;
+the lease and the election do not change.
+
+**Q15. May a device with the best connection but no screen be Main? — OPEN.**
+CLU-05 excludes only devices that cannot drive a trainer. A headless mini-PC with
+the ANT+ dongle and Ethernet would win the election and be Main, and the athlete
+would then have no screen that says who is in control. Options: (a) yes — Main is
+an authority, not a display, and every Mirrored screen names the Main in the role
+badge; (b) no — Main must have a screen, so a headless driver becomes a
+"peripheral host" holding the lease while a screened device leads the session,
+which splits one role into two and needs a second election to keep them
+together. Recommendation: (a). It is the same case as the TV in CLU-05 seen from
+the other side, and splitting Main from the lease doubles the failure modes that
+CLU-07 exists to remove.
+
+**Q16. May the operator force Main manually? — OPEN.**
+The election is automatic (CLU-04) and PLT-03 keeps an explicit handover. A
+manual override is a different thing: it outranks the score. Options: (a) a
+`Make this device Main` action that holds until the next criterion-0/1/2 change
+(link class, eligibility, peripheral set), then returns to automatic; (b) an
+override that holds until explicitly released; (c) no override at all — only a
+handover of the lease, with the election deciding again at the next change.
+Recommendation: (a), with the override shown in the role table and a visible
+`auto` restore, because an override that outlives its reason is how the worse
+device keeps driving the trainer.
+
+**Q17. How is pairing and trust established on an untrusted LAN? — OPEN.**
+CLU-02 specifies the home case: a six-digit code shown on the admitting device,
+pinned keys on both sides, 120 s validity, five attempts, and no code again after
+the first join. On a shared WLAN — a gym, a flat — that code is the only secret.
+Options: (a) the code as written; (b) the code plus a physical confirmation on
+both devices within 60 s; (c) a pre-shared cluster key the operator copies once
+into each device. Recommendation: (a) at home, (b) if riding where the WLAN is
+not the operator's; in all three the pinned key means a code is needed once per
+device, and a removed device needs a new one. Confirm which applies.
+
+**Q18. What may the Mirrored device do — display only, or may it pause? — OPEN.**
+CLU-10 makes Mirrored strictly read-only apart from `Take over`, so the phone
+cannot pause when the laptop is Main. But the phone is usually the device in the
+athlete's hand. Options: (a) display only plus `Take over`, as written; (b)
+display plus **Pause**, forwarded to the Main as a command the Main executes — one
+writer is preserved because Main still writes, and Stop and skip stay Main-only;
+(c) full control from any device, serialised through Main. Recommendation: (b):
+pause is a safety action and forwarding it costs no second writer, while stopping
+or skipping changes the ride and belongs to Main. If (b) is chosen, CLU-10's
+"read-only" becomes "read-only except Pause", Q18 disappears into the feature,
+and NFR-43 covers the forwarded command.
+
+**Q19. Does a Mirrored device keep the session alive when Main drops off the
+network? — OPEN.**
+CLU-06 and CLU-11 say yes as far as recording goes: every device keeps its own
+shadow log of the same ride ID, the session continues locally, and the survivors
+re-elect when quorum allows. At two devices quorum does not survive, so the
+Mirrored phone records but does not control, and the ride is finalised once under
+one ride ID — from the Main's log when it can be reconciled, from the surviving
+shadow log otherwise, with a disagreement treated as a conflict for review under
+PLT-17. Options: (a) as
+written; (b) the Mirrored device claims the lease immediately on Main loss, which
+is Q14's 1-of-2 by another route; (c) the Mirrored device ends its participation
+and the athlete restarts the workout there, which abandons the cluster and
+records a second ride. Recommendation: (a). It keeps one ride, one writer and an
+honest gap; (c) is the only option that loses data, and (b) is Q14.
+
 ---
 
 ## 12. Traceability and conventions
 
-- Feature IDs: `DEV`, `LIVE`, `WKT`, `DATA`, `ANA`, `SYNC`, `PLT`, `ERG`, `NTC`,
-  `ACT`, two digits. A feature is never renumbered; a withdrawn feature keeps its
-  ID and is marked withdrawn.
+- Feature IDs: `DEV`, `LIVE`, `WKT`, `DATA`, `ANA`, `SYNC`, `PLT`, `CLU`, `ERG`,
+  `NTC`, `ACT`, two digits. A feature is never renumbered; a withdrawn feature
+  keeps its ID and is marked withdrawn.
 - NFR IDs: `NFR-<nn>`, stable for the life of the product.
 - **No separate criteria layer.** No `As a … I want …` line, no
   Given/When/Then block and no scenario section exists anywhere; the feature
@@ -1118,8 +1398,9 @@ not.
   cites; a must-have with no measurable statement is a defect in this document,
   and the check is by review against §5.
 - Every issue in the repository maps to one capability and embeds its feature
-  table (ID, priority, behaviour). There are no per-feature issues either: 98 of
-  them would duplicate this document and go stale independently of it.
+  table (ID, priority, behaviour). There are no per-feature issues either: 112
+  active features would duplicate this document and go stale independently of
+  it.
 - Visual values live in [`style-guide.md`](style-guide.md). A feature or a
   section that needs a colour, size, radius, shadow or duration cites the token
   there; no hex value appears in a screen, an issue or this document.

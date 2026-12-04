@@ -256,12 +256,18 @@ graph. No toast, snackbar, sheet or dialog may carry a notice.
 
 | Severity | Icon | Left rule | Text | Tone | Used in v1 |
 |---|---|---|---|---|---|
-| `info` | circle-i | 3 pt `color.status.info` | `color.text.primary` | never | no |
+| `info` | circle-i | 3 pt `color.status.info` | `color.text.primary` | never | yes (cluster) |
 | `warning` | triangle | 3 pt `color.status.warning` | `color.text.primary` | warm-up only | yes (§9.5) |
 | `error` | octagon | 3 pt `color.status.danger` | `color.text.primary` | warm-up only | reserved |
 
 The severity is stated by the icon and the rule, not by tinting the body text;
 `text.primary` keeps the notice readable at 4.5:1 on every surface.
+
+`info` is used for cluster role and quorum state (CLU-12): a role change or a
+restored quorum is information, a lost quorum is `warning`. These notices take
+the same rail, the same height and the same two-line box, and carry **no action
+slots** — the three-slot group belongs to the ERG setpoint notice (§9.7) — so the
+rail's geometry and everything around it are unchanged when one appears.
 
 **Tone is paired with the visual, never a substitute for it.** A tone plays once
 per notice, lasts ≤ 2 s, and only while the workout is in warm-up (NTC-03). The
