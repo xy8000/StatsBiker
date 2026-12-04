@@ -23,9 +23,10 @@ The product is delivered as two clients over one data set:
 - a **laptop client** for Windows, macOS and Linux, where the **graph and
   analysis** surfaces live, and which can also control a trainer.
 
-Both talk to a **self-hosted server** that is the system of record. A ride
-started on the app appears on the laptop with the same identity and the same
-samples; a workout inspected on the laptop can be ridden from the app.
+Each client keeps a complete **local store** and they converge through a
+**self-hosted server** (PLT-17). A ride started on the app appears on the laptop
+with the same identity and the same samples; a workout inspected on the laptop
+can be ridden from the app.
 
 **In scope for v1:** device capture and control, live graphs, a folder-based
 workout library with generated previews and pre-start adjustment, durable ride
@@ -40,8 +41,7 @@ See §10.
 | Layer | Meaning | Lives in |
 |---|---|---|
 | Capability | A lasting area of product responsibility, 5–7 total | §3 |
-| Feature | A discrete, testable behaviour with a stable ID and priority | §4 |
-| Story | Deferred for v1: no story layer in this revision. Acceptance is carried by each feature's behaviour sentence plus the NFR verification method | §5 |
+| Feature | A discrete, testable behaviour with a stable ID, a priority and its own measurable rule | §4 |
 | NFR | A measurable quality target | §6 |
 
 Priorities: **must** = v1 cannot ship without it; **should** = designed for now,
@@ -70,8 +70,8 @@ this requirements set:
 
 1. **Device robustness is an opening, not a checkbox.** No competitor publishes
    reconnect behaviour or gap provenance. It therefore gets its own capability
-   (CAP-01) with more must-have features than any other, and an NFR set with
-   numbers a tester can measure.
+   (CAP-01) with twelve must-have features, and an NFR set with numbers a
+   tester can measure.
 2. **Live and post-ride graphs are usually different products.** Keeping one
    time-series model behind both is a core bet (CAP-02, CAP-05, PLT-03).
 3. **Sync is where trust dies.** Intervals.icu already de-duplicates by file
@@ -98,19 +98,19 @@ this requirements set:
 
 Feature counts and v1 commitment:
 
-| Capability | Features | must | should | could | Stories |
-|---|---|---|---|---|---|
-| CAP-01 | 16 | 12 | 3 | 1 | 0 |
-| CAP-02 | 13 | 10 | 1 | 2 | 0 |
-| CAP-03 | 19 | 16 | 2 | 1 | 0 |
-| CAP-04 | 10 | 7 | 3 | 0 | 0 |
-| CAP-05 | 9 | 4 | 4 | 1 | 0 |
-| CAP-06 | 14 | 9 | 4 | 1 | 0 |
-| CAP-07 | 17 | 14 | 3 | 0 | 0 |
-| **Total** | **98** | **72** | **20** | **6** | **0** |
+| Capability | Features | must | should | could |
+|---|---|---|---|---|
+| CAP-01 | 16 | 12 | 3 | 1 |
+| CAP-02 | 13 | 10 | 1 | 2 |
+| CAP-03 | 19 | 16 | 2 | 1 |
+| CAP-04 | 10 | 7 | 3 | 0 |
+| CAP-05 | 9 | 4 | 4 | 1 |
+| CAP-06 | 14 | 9 | 4 | 1 |
+| CAP-07 | 17 | 14 | 3 | 0 |
+| **Total** | **98** | **72** | **20** | **6** |
 
-Ninety-eight features, zero stories: the story layer is deferred deliberately
-and §5 states what carries acceptance instead.
+Every behaviour is carried by a feature line in §4 and measured by §5: there is
+no separate criteria layer and no count of it.
 
 ---
 
@@ -135,12 +135,12 @@ honestly.
 | DEV-03 | should | Discover and control ANT+ FE-C trainers through an ANT+ USB stick on the laptop client, including target power and resistance pages. |
 | DEV-04 | must | Assign every connected device a role (control, power, cadence, heart rate, speed), resolve each metric from an explicit priority order, and show the resolved source. Changing the source priority mid-ride switches displayed and recorded power within 2 s without reconnecting, keeps the trainer in the control role, keeps both sources labelled, and is written to the ride. |
 | DEV-05 | must | Drive every device through one explicit state machine (idle, scanning, connecting, ready, degraded, reconnecting, lost, closed) and expose the current state per device. A ride starts with no device at all if that is all that is available, and a device that appears later is added mid-ride without ending the ride. |
-| DEV-06 | must | Detect a sample gap (no data within twice the expected period), keep recording everything else, mark the gap with start, end and cause, and never block the UI. After a locked screen or a backgrounded app the gap list names exactly which samples were missed, and an OS-suspended BLE stack is stated explicitly instead of showing stale values as live. |
+| DEV-06 | must | Detect a sample gap (no data within twice the expected period), keep recording everything else, mark the gap with start, end and cause, and never block the UI. After a locked screen or a backgrounded app the gap list names exactly which samples were missed, an OS-suspended BLE stack is stated explicitly instead of showing stale values as live, and a gap is never filled by interpolation. |
 | DEV-07 | must | Reconnect automatically with backoff (1, 2, 4, 8 s, capped at 15 s), re-request FTMS control permission, re-apply the last target, record every attempt, and never create a second ride or segment. |
 | DEV-08 | must | Switch control mode during a ride between ERG, resistance level and free/simulation without interrupting the recording, and log the change with a timestamp as an intervention. |
 | DEV-09 | must | Run trainer calibration or spin-down where supported (FTMS opcode `0x13` or the vendor procedure), show progress and result, and store it with device identity and timestamp. ERG cannot start until calibration succeeds or the athlete explicitly skips it; a failed or timed-out procedure stores the trainer's reason and offers retry or skip. |
-| DEV-10 | must | Keep a per-ride connection log (connect, disconnect, error codes, control timeouts, calibration results) exportable as JSON and plain text. |
-| DEV-11 | should | Remember paired devices and reconnect to them at ride start, preferring the last successful role assignment. |
+| DEV-10 | must | Keep a per-ride connection log (connect, disconnect, error codes, control timeouts, calibration results) exportable as JSON and plain text. The plain-text export is readable without tooling, and neither export can omit an entry the other contains. |
+| DEV-11 | should | Remember paired devices and reconnect to them at ride start, preferring the last successful role assignment. Remembering means connected before the first tap, not merely listed: this is the precondition for the three-tap start (PLT-15, §8.6). |
 | DEV-12 | could | Support vendor-specific trainer services (Wahoo CPS, Tacx FE-C over BLE, Elite) behind the same device interface where FTMS is incomplete. |
 | ERG-01 | must | Drive every ERG target through one setpoint state machine (requested, applied, drift, retrying, warned, diverted, resolved); re-write the same target up to three times at 1, 2 and 4 s after a transient failure, never retry a permanent error, and record every attempt with time, target, acknowledgement and outcome (§9.2, §9.4), and raise no notice when a retry repairs the target, leaving the value row and the target trace unchanged. |
 | ERG-02 | must | Decide that a target was not taken over by either detection rule in §9.3 — sustained deviation beyond `max(10 W, 5% of target)` over a 5 s window after settling, or an acknowledged write that leaves measured power within 5 W of its pre-write value for 10 s — and classify the fault as transient or permanent. |
@@ -164,11 +164,11 @@ the same series so they cannot disagree.
 | ID | Pri | Behaviour |
 |---|---|---|
 | LIVE-01 | must | Provide a workout-mode screen on the app with at most six metrics (target power, actual power, cadence, heart rate, interval remaining, total time), legible at arm's length without scrolling, with the target-versus-actual delta and the repeat index in the same view. |
-| LIVE-02 | must | Provide a live multi-series graph on the laptop (power, heart rate, cadence, target power) with a rolling window of at least 10 minutes and the whole ride on demand. |
+| LIVE-02 | must | Provide a live multi-series graph on the laptop (power, heart rate, cadence, target power) with a rolling window of at least 10 minutes and the whole ride on demand. Switching between the window and the whole ride does not disturb the recording, and the newest sample is on screen within 200 ms of arrival (NFR-09). |
 | LIVE-03 | must | Show target versus actual power as two visually distinct traces plus a numeric delta, updated with every sample. |
 | LIVE-04 | must | Show interval progress: current block, elapsed and remaining, next target, and repeat index (for example 3 of 8). |
 | LIVE-05 | must | Allow the athlete to mark a lap or interval with one action, stored with a ride-relative timestamp and visible in the interval list immediately. |
-| LIVE-06 | must | Show data freshness per source and a visible stale indicator within 2 s of a dropout, with no modal dialog and automatic clearing when samples resume. |
+| LIVE-06 | must | Show data freshness per source and a visible stale indicator within 2 s of a dropout, with no modal dialog and automatic clearing when samples resume. Each source also shows the age of its last sample, and a stale source never stops the other streams. |
 | LIVE-07 | should | Let the athlete choose which metrics and graphs are visible per layout, persisted per client. |
 | LIVE-08 | could | Alert audibly and visually when actual power leaves the target band for more than 5 s. |
 | LIVE-09 | could | Provide a read-only live view on a second device on the same network. |
@@ -195,7 +195,7 @@ pedal stroke, and honest about what will be ridden.
 | WKT-05 | must | Generate every preview from the parsed template model at runtime; store no per-template images and permit no template to reference a hand-made profile image. |
 | WKT-06 | must | Allow the repeat count of a repeat group to be changed before Start in whole blocks only, through an integer control; only the repeat count changes, and work, recovery, warm-up and cool-down durations are untouched. |
 | WKT-07 | must | Allow total workout duration to be changed before Start within template-defined bounds, by selecting the whole-block repeat count that comes closest to the requested duration, displaying the requested and achieved durations with the delta, and rejecting a request below warm-up plus cool-down plus one block while showing the minimum. |
-| WKT-08 | must | Reject fractional repeat counts and out-of-range durations at the model level, returning the nearest valid value and the reason. |
+| WKT-08 | must | Reject fractional repeat counts and out-of-range durations when the plan is built, not only in the UI: the value is refused with the reason and the nearest valid values, no adjusted plan is produced, and no code path can start a workout with a non-integer repeat count or an out-of-range duration. |
 | WKT-09 | must | Recompute and display estimated duration, total work (kJ) and load after every pre-start adjustment, labelled as estimates. |
 | WKT-10 | must | Update the full profile and the duration and load figures within 100 ms of any pre-start adjustment, so what is shown before Start is exactly what executes, and the executed plan's checksum equals the previewed plan's checksum. |
 | WKT-11 | must | Execute the adjusted workout in ERG mode with a defined target ramp and smoothing policy, a configurable cadence window, and target changes applied once per segment, within 1 s of the boundary; when the trainer rejects a target the error is shown, the previous target is retained and recording continues. |
@@ -223,8 +223,8 @@ ride.
 |---|---|---|
 | DATA-01 | must | Append every sample to a durable log as it arrives, committing at least once per second, so a power cut loses at most the last uncommitted second; after a restart the ride is recovered to the last committed sample with the gap recorded, the summary is recomputed from the raw log, and no second ride is created. |
 | DATA-02 | must | Finalise a ride exactly once into an immutable summary (start, end, duration, work, averages, zones, intervals, devices, gaps) with a stable ride ID. |
-| DATA-03 | must | List history with date, duration, work and sync state, filterable by date range and template without a full reload. |
-| DATA-04 | must | Show a ride detail view with the full stream graph, interval table, device list and gap provenance. |
+| DATA-03 | must | List history with date, duration, work and sync state, filterable by date range and template without a full reload that loses the current filter. Two hundred stored rides stay responsive to filter and sort. |
+| DATA-04 | must | Show a ride detail view with the full stream graph, interval table, device list and every gap with its cause. |
 | DATA-05 | must | Export any ride as FIT (primary), TCX and CSV, reproducing stored samples without resampling; a round trip through a FIT validator matches sample count, start time, duration and average power within 0.1%, and TCX and CSV carry the same timestamps and values. |
 | DATA-06 | must | Keep raw samples separate from derived metrics so analysis can be recomputed after a formula change without touching the raw record. |
 | DATA-07 | should | Detect and merge duplicate rides (same start and device set, or same content hash) without discarding either raw log. |
@@ -264,13 +264,13 @@ because it destroys trust in the record.
 
 | ID | Pri | Behaviour |
 |---|---|---|
-| SYNC-01 | must | Upload finished rides to Intervals.icu through its documented API using the activity file endpoint and the ride's stable `external_id`. |
-| SYNC-02 | must | Persist a sync queue locally so a ride finished offline stays queued across restarts and uploads when connectivity returns. |
-| SYNC-03 | must | Make every upload idempotent: retries and duplicate triggers must not create a second remote activity, and local state records the remote ID. |
+| SYNC-01 | must | Upload finished rides to Intervals.icu through its documented API using the activity file endpoint and the ride's stable `external_id`, within 60 s of the finish when online (NFR-14). The per-ride view shows the destination, the time and the remote ID. |
+| SYNC-02 | must | Persist a sync queue locally so a ride finished offline stays queued across restarts and uploads when connectivity returns with its original timestamp, after any number of restarts and with no manual action (a manual retry stays available). |
+| SYNC-03 | must | Make every upload idempotent: retries and duplicate triggers must not create a second remote activity, and local state records the remote ID. A retry after a timed-out-but-accepted upload reports "already synced", not a new upload. |
 | SYNC-04 | must | Detect duplicates before upload (already synced, same content hash) and suppress them with a visible already-synced state. |
 | SYNC-05 | must | Apply an explicit conflict policy when the remote copy differs (edited remotely, deleted remotely, remote ID missing): never overwrite silently, and default to keeping local and flagging for review. A conflict lists the differing fields and offers keep local, keep remote metadata or detach; a remotely deleted ride stays local, is marked remote-missing and is re-uploaded only after an explicit repair that records a new remote ID. |
 | SYNC-06 | must | Retry failed syncs with backoff (1 m, 5 m, 30 m, 2 h, 6 h), honour HTTP 429 and `Retry-After`, stop retrying on permanent authentication errors, and show the remaining wait. |
-| SYNC-07 | must | Show per-ride and per-destination sync state (queued, uploading, synced, conflict, failed) plus an audit log with timestamps and error text. |
+| SYNC-07 | must | Show per-ride and per-destination sync state (queued, uploading, synced, conflict, failed) plus an audit log listing every attempt with timestamp, destination, outcome, HTTP status and error text, with a manual repair shown as a distinct actor. |
 | SYNC-08 | must | Provide a manual re-sync and repair action per ride and destination that is safe to run repeatedly. |
 | SYNC-09 | must | Store service credentials encrypted at rest, never in logs, and support rotation without losing the queue; a rejected credential is reported without printing the key, and replacing it resumes the queue without duplication. |
 | SYNC-10 | should | Import activities from Garmin Connect through the free Personal API (pull-only, JSON and FIT) and de-duplicate them against local rides. |
@@ -308,20 +308,20 @@ facts, only on presentation.
 | PLT-12 | must | Detect and state client capabilities (BLE available, ANT+ available, background recording allowed) rather than failing at the first device call. |
 | PLT-13 | should | Refuse incompatible client and server versions with a clear message instead of risking data corruption. |
 | PLT-14 | must | Implement both clients against the single published style guide [`style-guide.md`](style-guide.md), which fixes the design tokens (colour roles, type scale, spacing, radii, elevation, the two densities), makes action emphasis a theme concern, reserves the notice region with severity levels and the tone-paired-with-visual rule, fixes chart and metric presentation, and permits values to animate while layout may not; primary and secondary actions never change position, and a primary style hard-coded outside the theme is a review failure. |
-| PLT-15 | must | Start a workout from a cold start with paired devices within at most 3 taps on the primary path, where a tap is one touch with no scroll and no typing; the last or suggested workout and the remembered devices are pre-selected, and a missing required device costs exactly one extra explicit tap (N+1) that names the device and the degraded mode instead of starting silently without it. |
-| PLT-16 | must | After a workout ends and is saved, show an explicit Quit action on the summary screen, reachable without a menu and without a swipe-only gesture; Quit is not available during the workout, where closing is a separate guarded path that warns and keeps the ride recording until the athlete confirms. |
-| PLT-17 | must | Keep athlete values — FTP and zones, settings, modes, templates and rides — in a local store that is readable and writable with the server stopped, surviving restart, app update, update of the server and 30 days offline, with no server required to open, edit or ride; the local copy is authoritative for the values the client last wrote and reconciles by the rule in the paragraph below. |
+| PLT-15 | must | Get from a cold app start with the remembered devices present to the workout controlling the trainer in at most **three taps** on the primary path, where a tap is one discrete press on a control and a scroll, swipe, long-press, text entry or menu visit is not a tap. The last or suggested workout, the remembered devices, the athlete's FTP and the remembered control mode are pre-selected, so the path is one tap on Start when no confirmation is raised; a missing device makes the requirement 3 + 1 taps for that one device (4), stated on screen as the extra step and never a silent relaxation. The definitions and the by-hand test are §8.6, the number is NFR-31. |
+| PLT-16 | must | After a workout ends and is saved, show an explicit **Quit** action on the summary screen — a labelled control reachable without a menu and without a swipe-only gesture — in the saved-summary state, appearing only once the ride has been finalised (DATA-02). Quit is absent during the workout: leaving mid-workout is the separate guarded path, which warns, names what will happen to the ride, and keeps recording until the athlete confirms. |
+| PLT-17 | must | Keep athlete values — FTP and zones, settings, modes, templates and rides — in a local store that is readable and writable with the server stopped, surviving restart, app update, update of the server and 30 days offline, with no server required to open, edit or ride and no configured value held only in memory for the session. The local copy is authoritative for the values the client last wrote; the disagreement rule is in the paragraph below and the durability target is NFR-32. |
 
 **Local-first values, and who wins when the two clients disagree.** Athlete
 values — FTP and zones, settings, mode memory, templates and rides — live on the
 client that uses them and stay readable and writable with the server stopped
-(PLT-17, NFR-32). Rides are server-of-record once finalised (DATA-02) and are
-never merged: two copies of one ride ID are compared by content hash and a
-mismatch is a conflict for review. Scalar values use a last-writer-wins register
-per value keyed on `updated_at`, with the server's copy winning an exact tie; the
-screen shows the winning value and that it replaced a local one. This is not a
-CRDT and not a peer-to-peer store; choosing Q1(b) would replace this rule and
-nothing else.
+(PLT-17, NFR-32). Rides are immutable once finalised (DATA-02) and are never
+merged: the recording client's copy is authoritative, two copies of one ride ID
+are compared by content hash, and a mismatch is a conflict for review. Scalar
+values use a last-writer-wins register per value keyed on `updated_at`, with the
+server's copy winning an exact tie; the screen shows the winning value and that
+it replaced a local one. This is not a CRDT and not a peer-to-peer store; the
+open part is Q1.
 
 The visual and interaction contract — colour roles, type scale, spacing, radii,
 elevation, the two densities, action emphasis, the notice region, chart series
@@ -331,40 +331,27 @@ The layout and parity contract is specified in §8.1.
 
 ---
 
-## 5. Acceptance: capability and feature level now, stories later
+## 5. Verification at feature level
 
-This revision stops deliberately at **capability and feature level**. There is no
-story layer and no story ID anywhere in the document; the count is zero and stays
-zero until v1.x.
-
-Why: a story is a user-facing slice with executable criteria, and executable
-criteria have to name screens, buttons and sequences. Those are exactly the
-choices the architecture spike has not made yet (§11, Q1 and Q7). Written now,
-they would either presume a stack or go stale before the first line of code, and
-both cost more than they buy. Features are stable under those decisions, so the
-acceptance unit in v1 is the feature.
-
-What carries acceptance instead:
+This document stops at **capability and feature level**. There is no separate
+criteria layer: a feature states the behaviour *and* the rule that makes it
+checkable, and the NFR table states how each quality target is measured.
 
 1. **Each feature is one testable behaviour.** A `must` is accepted when its own
-   behaviour sentence holds, including the concrete numbers and edge cases it
-   names — the 2 s source switch in DEV-04, the 100 ms preview update in WKT-10,
-   the next-boundary application of an FTP change in WKT-16. No feature needs a
-   second document to be testable.
+   sentence holds, including the numbers and edge cases it names — the 2 s
+   source switch in DEV-04, the 100 ms preview update in WKT-10, the
+   next-boundary application of an FTP change in WKT-16, the 3 + 1 taps of
+   PLT-15. No feature needs a second document to be testable.
 2. **Each NFR states how it is measured.** §6 names the equipment, the fault
    injection and the pass condition, so a target is never a wish.
 3. **Failure paths are specified, not illustrated.** §9 fixes the ERG setpoint
    state machine, the two detection rules, the retry budget, the notice model,
-   the rail geometry and the action slots, which is where a story would
-   otherwise carry the real content.
+   the rail geometry and the action slots.
 4. **Traceability is by ID.** §12 defines the prefixes and the rule that a
-   must-have without a stated acceptance basis is a document defect.
+   must-have with no measurable statement is a document defect.
 
-Stories are a v1.x deliverable, derived from these features once the stack is
-chosen; they add no requirement that is not already stated here. The PR records
-the same decision so it cannot be mistaken for an omission.
-
----
+Where a behaviour needs more than one sentence to be executable — the cold-start
+tap count — §8.6 carries the procedure, and PLT-15 carries the requirement.
 
 ## 6. Non-functional requirements
 
@@ -404,8 +391,9 @@ phone screen on, laptop on mains power.
 | NFR-28 | Fault-to-notice latency | Time from the fault decision (§9.3) to a visible notice and tone onset; and from the first out-of-band evidence to the notice when retries are exhausted. | Decision to notice ≤ 500 ms p95 (1 s max); first evidence to notice ≤ 15 s p95 | Simulated trainer with scripted no-response and drift; instrument timestamps at source, decision and render |
 | NFR-29 | Notice accessibility | Every tone has an equivalent visual notice; the tone is never the only signal; the visual notice is complete with audio muted; no tone after the first interval. | 100% of notices; WCAG 2.1 AA; tone ≤ 2 s, once per notice | Manual matrix with audio on and off, screen reader and 200% scaling; verify silence after the first work interval |
 | NFR-30 | Action slot stability | Notice actions keep three fixed slots (Pause, Aim, Sim) in a fixed order and size; a priority flip changes only the theme variant resolved for emphasis. | Each button's rect identical before and after the flip (0 px); only the resolved theme token differs; no reorder, insert or resize | Measure all three rects across the four C1/C2 permutations and assert the computed token; review rejects any screen that hard-codes primary emphasis |
-| NFR-31 | Three-tap start | Taps from cold start to the trainer following the workout on the primary path, with the trainer and sensors already paired; a tap is one touch with no scroll, no typing, no long-press and no menu traversal. | ≤ 3 taps and ≤ 5 s from the workout screen being usable to the first ERG write; a missing required device costs exactly 1 extra tap | Cold-start the app 20 times with devices paired and a workout pre-selected; count touches and time launch-to-first-write. Repeat with one device powered off and assert exactly one extra tap names it |
+| NFR-31 | Three-tap start | Taps from a cold start to the workout controlling the trainer on the primary path, with the trainer and sensors already paired; a tap is one discrete press, with no scroll, typing, long-press or menu traversal (§8.6). | ≤ 3 taps, and ≤ 5 s from the first usable screen to the first acknowledged target; exactly 1 extra tap per missing device | The by-hand procedure in §8.6, 10 cold starts on each path; every run passes, and any scroll, typing or menu visit fails the run even under three taps |
 | NFR-32 | Local-first values | Athlete values (FTP, zones, settings, modes, templates, rides) are stored on the client, readable and writable with the server stopped, and survive restart, app update, server update and 30 days offline. | 100% of listed values present and editable with the server down; 0 values lost across 10 restarts and 4 updates; 0 server round-trips to read them | Stop the server, cold-start each client, change FTP, a mode and a setting, restart and update both, then restore the server and diff every value; 30-day airplane-mode run with a weekly restart |
+| NFR-33 | Config write durability | Time from a confirmed FTP edit to a durable entry in the athlete record, and its effect on the running plan. | Durable ≤ 1 s; applied at the next segment boundary; the running interval's target unchanged | Edit FTP mid-interval, kill the client immediately, relaunch and read the record back; confirm the running interval kept its watts and the next boundary used the new FTP |
 
 ---
 
@@ -617,6 +605,50 @@ diverge.
 | Same, 16 min fixed | 20 min total | Rejected; minimum 28 min | Below one block plus fixed segments |
 | Same | 3.5 repeats | Rejected; nearest 3 or 4 | No fractional blocks |
 | No repeat group | Any duration | Control disabled, reason shown | Nothing to scale |
+
+### 8.6 Cold start to control: the three-tap path
+
+PLT-15 is written to be executed by hand. This subsection fixes the words so
+that two testers count the same thing.
+
+| Term | Definition used by the test |
+|---|---|
+| Cold start | The app process is not running (force-quit or reboot). Launching from the OS home screen is the *start condition* and is not counted as a tap. |
+| Tap | One discrete press on an application control that performs an action: a button, a row, a stepper. A scroll, swipe, drag, long-press, text entry, keyboard shortcut or OS permission dialog is **not** a tap. |
+| Controlling the trainer | The client holds control permission and the trainer has acknowledged the first segment's target write. Measured power settling is not part of the count. |
+| Primary path | The remembered trainer and sensors are present, the athlete is signed in, and the library holds at least one template. |
+
+**Pre-selected before the first tap.** On cold start the app shows:
+
+- the last workout ridden, or the first template flagged as suggested if none
+  was ridden, already opened rather than merely listed;
+- the remembered devices (DEV-11) connected and `ready`, not scanning;
+- the athlete's FTP and zone model from the local store (PLT-17);
+- the remembered control mode (WKT-17);
+- if the previous ride was never finished, *Resume* and *Start fresh* with the
+  workout still pre-selected.
+
+**The counted path.**
+
+| # | Control | What it does |
+|---|---|---|
+| 1 | `Start` on the ready screen | Starts the workout; the first target is written and acknowledged. |
+| 2 | Only when a pre-ride condition needs an answer — skip calibration, start fresh after an unfinished ride, or the read-only-trainer warning | Answers it. The path needs no second tap when no condition is raised. |
+| 3 | Reserved | The ceiling exists so that one confirmation can be answered without breaking the requirement; a fourth tap is a regression. |
+
+**When a device is missing.** The requirement becomes **3 + 1 = 4 taps**, not
+"three anyway": one extra tap proceeds without the device — the screen names the
+metric that will be missing — or pairs a replacement before Start. It is stated
+on screen ("heart rate not connected — 1 more step") and is never a silent
+relaxation of the number. Two missing devices make it 3 + 2, and the ceiling
+rises by one per device the athlete actually chooses to fix on the way to Start.
+
+**The test, by hand.** Pair the trainer and the HR strap, ride one workout to the
+end, force-quit the app and let the trainer drop the link. Launch and count every
+tap until the trainer acknowledges the first target: five runs, every run ≤ 3.
+Power off the HR strap and repeat: every run ≤ 4, and the screen names the
+missing sensor before Start. Any scroll, typing, menu visit or settings screen on
+the path fails the run even if the total is under three.
 
 ---
 
@@ -955,13 +987,18 @@ maps is not.
 These are decisions for the operator, not gaps in the analysis. Each states the
 options, the consequence and a recommendation where the research supports one.
 
-**Q1. Deployment topology: server of record, or local-first peer sync?**
-Options: (a) self-hosted server is authoritative, clients cache; (b) every
-client keeps a full local store and peers reconcile. (a) is simpler and matches
-"self-hosted"; (b) survives a dead server but needs a CRDT or per-record
-versioning for rides and workouts. Recommendation: (a) for v1, with the local
-queue from SYNC-02 providing offline capture. Decision needed before the data
-model is fixed.
+**Q1. Is the server the system of record, or a peer replica?**
+Half of this is settled by PLT-17: every client keeps a complete local store and
+is useful with no server, so "clients cache and the server decides" is no longer
+an available answer. What is open is the server's role — (a) the authoritative
+replica that clients converge to; or (b) a peer that reconciles with clients on
+the same per-field rule. The CAP-07 rule is local-first with a last-writer-wins
+register per `updated_at`, the server winning an exact tie, which is (b)'s shape
+because it is the only one that holds while the server is unreachable; the open
+parts are the tie-break and whether a ride recorded on the app and never synced
+counts as *complete* to the athlete, or whether "on the server" is part of
+"saved". Recommendation: (b), with "saved" meaning locally finalised. Decision
+needed before the data model is fixed.
 
 **Q2. Which sync target is first, and in which direction?**
 Intervals.icu is the only target with a documented upload API and file-hash
@@ -1074,14 +1111,15 @@ not.
   `ACT`, two digits. A feature is never renumbered; a withdrawn feature keeps its
   ID and is marked withdrawn.
 - NFR IDs: `NFR-<nn>`, stable for the life of the product.
-- Story IDs: none. The `ST-` prefix is reserved for v1.x and unused in this
-  revision; no `Covers` line exists anywhere (§5).
+- **No separate criteria layer.** No `As a … I want …` line, no
+  Given/When/Then block and no scenario section exists anywhere; the feature
+  line carries the behaviour and its rule, and §5 says how it is verified.
 - A `must` feature is accepted on its own behaviour sentence plus the NFRs it
   cites; a must-have with no measurable statement is a defect in this document,
   and the check is by review against §5.
 - Every issue in the repository maps to one capability and embeds its feature
-  table. There is no issue per story: there are no stories, and 98 feature issues
-  would duplicate this document and go stale independently of it.
+  table (ID, priority, behaviour). There are no per-feature issues either: 98 of
+  them would duplicate this document and go stale independently of it.
 - Visual values live in [`style-guide.md`](style-guide.md). A feature or a
   section that needs a colour, size, radius, shadow or duration cites the token
   there; no hex value appears in a screen, an issue or this document.

@@ -15,7 +15,7 @@ deliverable is the analysis that decides what gets built.
 - [`docs/requirements.md`](docs/requirements.md) — capabilities, features,
   non-functional targets with verification methods, protocol reality check,
   scope boundaries and open decisions. Deliberately at capability and feature
-  level: no story layer in v1.
+  level: each feature carries its own measurable rule.
 - [`docs/style-guide.md`](docs/style-guide.md) — design tokens, the two
   densities, action emphasis, the notice region, chart and metric rules, motion.
   Binding on both clients (PLT-14).
@@ -24,9 +24,10 @@ deliverable is the analysis that decides what gets built.
 
 - an **app** (iOS/Android) for workout mode next to the bike;
 - a **laptop client** (Windows/macOS/Linux) for graphs and analysis;
-- a **self-hosted server** as the single system of record.
+- a **self-hosted server** that converges their data.
 
-Both clients share one data set: the same ride, the same samples, the same
+Each client keeps a complete local store, so both are useful with no server and
+no network. Both share one data set: the same ride, the same samples, the same
 intervals, the same sync state. Only the layout differs.
 
 ## Deliberately out of scope
