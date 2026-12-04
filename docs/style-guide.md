@@ -501,8 +501,8 @@ Rules:
 
 The phone shows **no graph**; it shows a gauge (LIVE-01).
 
-- 240° arc, **target at twelve o'clock**, "too little" to the left, "too much" to
-  the right.
+- 240° arc, **target at twelve o'clock** — the centre of the band *is* the target; **no separate mark for the target**, because a tick next to a needle that already means "here is the target" is a second symbol for the same fact.
+  "too little" to the left, "too much" to the right.
 - **Dead band** in the centre = `±max(10 W, 5 % of target)`, the same tolerance
   as ERG-02, drawn as a calm neutral segment (`surface.raised`, 1 px
   `color.border.strong` edges). Inside the band the needle is `color.text.primary`;
@@ -515,3 +515,13 @@ The phone shows **no graph**; it shows a gauge (LIVE-01).
   magnitude*, and the numbers show the value.
 - No tick labels on the arc; the ends are labelled `−` and `+` and the band is
   labelled `on target` once, in `type.caption`.
+
+8. **The distribution is one stacked bar plus a table** (WKT-23). One horizontal
+   bar, segments in Z1→Z7 order separated by 2 px `surface` gaps, a segment never
+   narrower than 2 px; directly beneath it a table of `zone · time · share`. No
+   donut, no pie, no row of separate bars: a stacked bar is comparable at a fixed
+   width and needs no angle estimation.
+9. **Sweet Spot is not a segment.** It overlaps Z3 and Z4, so it cannot be a
+   slice. It appears as one line under the table — `of which SS · 00:12:30 ·
+   18 %` — in `zone.ss` with the dashed key from rule 1. Reporting it as an
+   eighth segment would double-count the time it shares with Z3/Z4.
