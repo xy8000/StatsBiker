@@ -2,7 +2,7 @@
 
 **Status:** draft for review · **Date:** 4 December 2026 · **Supersedes:** nothing
 **Companion documents:** [`market-analysis.md`](market-analysis.md) · [`style-guide.md`](style-guide.md)
-**This revision (2026-12-04):** four operator corrections — **Aim removed**, so the control modes are ERG and SIM only; the mid-workout **ERG↔SIM switch** and **FTP scaling in 1 % steps** specified as v1 must-haves (§8.8, §8.9); **established implementations made mandatory** for consensus and state replication (§13); and the fixed 15 s retry cadence replaced with an **exponential backoff** (§9.4). **Two further operator decisions of the same date:** the scaling range is **settled at 50–200 % of the start FTP** (`n` −50…+100), a deliberate departure from the field's ±25 % that the operator chose knowingly (Q24 closed, §8.9, §14.2); and **scheduling is cut to a planned workouts list starting today — no calendar** — carried by WKT-20 and §8.10. The field conventions the scaling and switch rules rest on are recorded in §14. **One stack decision was taken on the same date: the cluster core is Rust** — btleplug covers all five build targets and openraft, loro and automerge are native Rust, so consensus and replication cross no language boundary (§13.1, §15); **and the UI is a web view over that core — no native toolkit**, decided on measured build effort (a native Slint screen needed 141 lines but 1030 crates and system development libraries, with charts built by hand). Slint is recorded as considered and rejected, not overlooked. The shell (Tauri v2, Dioxus or a local server plus browser), the server language and the local store remain open, and §15 states what each decision settles and what it leaves open. Build order is **desktop first, mobile after** — a note, not a requirement. The earlier decisions — Q5, Q7, Q9, Q12, Q13, Q14 (§11) — stand.
+**This revision (2026-12-04):** four operator corrections — **Aim removed**, so the control modes are ERG and SIM only; the mid-workout **ERG↔SIM switch** and **FTP scaling in 1 % steps** specified as v1 must-haves (§8.8, §8.9); **established implementations made mandatory** for consensus and state replication (§13); and the fixed 15 s retry cadence replaced with an **exponential backoff** (§9.4). **Two further operator decisions of the same date:** the scaling range is **settled at 50–200 % of the start FTP** (`n` −50…+100), a deliberate departure from the field's ±25 % that the operator chose knowingly (Q24 closed, §8.9, §14.2); and **scheduling is cut to a planned workouts list starting today — no calendar** — carried by WKT-20 and §8.10. The field conventions the scaling and switch rules rest on are recorded in §14. **One stack decision was taken on the same date: the cluster core is Rust** — btleplug covers all five build targets and openraft, loro and automerge are native Rust, so consensus and replication cross no language boundary (§13.1, §15); **and the UI is a web view over that core — no native toolkit**, decided on measured build effort (a native Slint screen needed 141 lines but 1030 crates and system development libraries, with charts built by hand). Slint is recorded as considered and rejected, not overlooked. **The shell is Tauri v2** (same date) — Dioxus was checked and not chosen (0.7, 0.8 in alpha, open blank-WebView defects), a local server plus browser was rejected because it cannot become a mobile client; the Tauri plugin gap does not bite because BLE lives in the core. The server language and the local store remain open, and §15 states what each decision settles and what it leaves open. Build order is **desktop first, mobile after** — a note, not a requirement. The earlier decisions — Q5, Q7, Q9, Q12, Q13, Q14 (§11) — stand.
 
 This is a requirements analysis, not a design. It states what the product must
 do and how we will know it does it. Architecture and storage engine stay open
@@ -2063,7 +2063,7 @@ the choice.
 
 | Decision | State | Reason / constraints |
 |---|---|---|
-| **UI framework** | **decided 2026-12-04, operator: web view, no native toolkit** | Build effort, measured rather than assumed: a native Rust toolkit (Slint 1.19) needed **141 lines** for one workout screen but pulled **1030 crates** and requires system libraries — fontconfig and GL development headers — that a web view gets from the operating system; and the chart work (axes, zoom, selection, tooltips) would be hand-built instead of taken from a time-series library. The UI renders HTML/CSS in a web view over the Rust core, so §13.1's BLE coverage is decided by the core, not by the UI |
+| **UI framework** | **decided 2026-12-04, operator: web view in Tauri v2 — no native toolkit** | Build effort, measured rather than assumed: a native Rust toolkit (Slint 1.19) needed **141 lines** for one workout screen but pulled **1030 crates** and requires system libraries — fontconfig and GL development headers — that a web view gets from the operating system; and the chart work (axes, zoom, selection, tooltips) would be hand-built instead of taken from a time-series library. The UI renders HTML/CSS in a web view over the Rust core, so §13.1's BLE coverage is decided by the core, not by the UI |
 | **Cluster-core language** | **decided 2026-12-04, operator: Rust** | btleplug covers all five target platforms — Windows, macOS, iOS, Linux, Android — and the maintained consensus and replication implementations, openraft, loro and automerge, are native Rust, so nothing sits behind a language boundary (§13.1–§13.2) |
 | **Server language** | **open** — any language that ships the self-hosted stack | Docker Compose deployment and the documented backup/upgrade path (PLT-06, PLT-09), the versioned API (NFR-25), and the storage targets (NFR-15…NFR-17); the server is expected to reuse the core crates, which narrows this choice rather than fixing it |
 | **Local store** | **open** — an embedded database, a file-based log, or the platform store, per client | Durability and crash recovery (NFR-02, NFR-24), local-first values surviving restart, update and 30 days offline (NFR-32), backup and restore with identical ride IDs (DATA-10), and the canonical append-only log (DATA-11); the core crate owns the store, so the crate or database choice is the open part |
@@ -2088,11 +2088,16 @@ the choice.
   Rust toolkit was **considered and rejected** — Slint 1.19 was the candidate and
   the measurement above is the reason, so this is a decision on record, not an
   option nobody looked at.
-- The **shell** remains open: **Tauri v2** (leading candidate — mainstream webview
-  shell, lowest build effort, needs Xcode and the Android toolchain for the mobile
-  targets), **Dioxus** (one language, Rust UI in the same kind of web view), or a
-  **local server plus browser** for desktop-only use. Which one is confirmed when
-  the first screen exists, not before.
+- The **shell is Tauri v2** (decided 2026-12-04, operator). It carries the web UI
+  and links the Rust core in-process; the mobile targets additionally need Xcode
+  and the Android toolchain, and its generated `gen/` projects — signing,
+  `Info.plist`, permissions — are source, not build output. **Dioxus was the
+  considered alternative and is not chosen**: it is at 0.7 with 0.8 in alpha, and
+  it has an open class of defects where a dead WebView renderer leaves a blank
+  window (Dioxus #5885) that matters exactly for a long-running workout screen.
+  A **local server plus browser** was the third option and is not chosen either:
+  it cannot be packaged as a mobile client later. The Tauri plugin gap does not
+  bite here, because **BLE lives in the Rust core, not in a plugin**.
 - **Build order — a note, not a requirement:** **desktop first**, then mobile. The
   core, the device port, capture, graphs and ERG are proven without signing,
   provisioning or an Android toolchain; mobile is the same UI in a different
