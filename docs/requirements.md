@@ -756,7 +756,8 @@ phone screen on, laptop on mains power.
 The three device paths are not interchangeable. This section states what each
 actually gives, what it costs, and what "robust" has to mean for it. The FTMS
 facts below are from the Bluetooth SIG Fitness Machine Service 1.0.1
-specification [S24].
+specification [S24]; source IDs refer to the table in
+[`market-analysis.md`](market-analysis.md#sources).
 
 ### 7.1 Comparison
 
