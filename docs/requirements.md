@@ -378,25 +378,25 @@ owns the trainer.
 
 | ID | Pri | Behaviour |
 |---|---|---|
-| CLU-01 | must | Discover other StatsBiker devices on the local WLAN through mDNS/DNS-SD and list each with its device ID, session role, connection score 1–3 and link class (wired or Wi-Fi), the peripherals it publishes and who controls each, within 3 s of it advertising; discovery needs neither the self-hosted server nor the internet (PLT-05, PLT-06), and a device that stops advertising leaves the list within 3 s. |
+| CLU-01 | must | Discover other StatsBiker devices on the local WLAN through mDNS/DNS-SD and list each with its device ID, session role, link class (wired or Wi-Fi), the peripherals it publishes with their link scores and who controls each, within 3 s of it advertising; discovery needs neither the self-hosted server nor the internet (PLT-05, PLT-06), and a device that stops advertising leaves the list within 3 s. |
 | CLU-02 | must | Admit a device only through an explicit trust step: the admitting device shows a six-digit code valid for 120 s, the joining device presents it, both sides pin each other's public key, and five wrong attempts invalidate the code. Paired devices rejoin without a code; an unpaired device is refused with the reason, is never admitted into a running session, and a device removed from the trust list cannot rejoin without a new code, the removal taking effect on every member within 2 s. The mechanism is the same shape as the server pairing in PLT-07, applied device-to-device. |
 | CLU-03 | must | Maintain one replicated membership table that states, for every member, its session role (`Main`, `Mirrored`, `joining`, `offline`) and, for every peripheral in the inventory, its owner and its controller, converging it on every member within 1 s of a change. Session role, ownership and control are separate columns and are never inferred from one another; the table is the sole authority on who may write (CLU-07); and a device may be Main while owning nothing (CLU-04). |
-| CLU-04 | must | Compute a **connection score** of 1–3 for every member every 2 s from measured inputs over a 10 s window — link type, RTT p50/p95 to every peer, packet loss, reconnects in the last 5 min and, on wireless, RSSI — with 3 = wired at RTT p95 ≤ 5 ms and 0% loss and no reconnect, or wireless at RSSI ≥ −60 dBm, RTT p95 ≤ 30 ms, loss ≤ 0.5% and no reconnect, 2 = RTT p95 ≤ 80 ms, loss ≤ 2%, at most one reconnect and RSSI ≥ −75 dBm, and 1 = anything worse or not yet measured (§8.7.1). Elect the session authority among the members scoring 2 or 3 only: highest score first, then the most peripherals published, then the lower peripheral round-trip, then the smaller device ID — no device class or screen-size preference, and ownership only breaks an equal score, so a TV wins when its score is highest. |
-| CLU-05 | must | Treat a score-1 device as **ineligible for Main but not excluded from the mesh**: it may be Mirrored, may own and publish a peripheral (a marginal link is still a link, Q23), keeps recording and keeps contributing samples, and is skipped by the election until its score returns to 2. With no eligible candidate the session continues locally on every device, the last authority keeps the clock and the recording but makes no peripheral write, and a warning notice states `no eligible Main` until a member reaches score 2, at which point the election runs without waiting for the cooldown. |
+| CLU-04 | must | Score every **peripheral's link**, not the device: a 1–3 value computed by its owner every 2 s from that link's transport (cable where the peripheral supports it), RSSI, control round-trip p50/p95 over 10 s, packet loss and reconnects in the last 5 min — 3 = cable, or wireless at RSSI ≥ −60 dBm, RTT p95 ≤ 30 ms, loss ≤ 0.5% and no reconnect; 2 = RSSI ≥ −75 dBm, RTT p95 ≤ 80 ms, loss ≤ 2% and at most one reconnect; 1 = anything worse (§8.7.1). Rank Main by an **internal election weight** built from that device's own reach (wired 6, good wireless 4, usable 2, marginal 1) plus the highest peripheral link score it owns (0–3): highest weight wins, ties go to the most peripherals published, then the lower peripheral round-trip, then the smaller device ID. The weight is never shown to the athlete. |
+| CLU-05 | must | Treat a device whose own link to the mesh is marginal — reach 1, or not yet measured — as **ineligible for Main but not excluded from the mesh**: it stays Mirrored, may own and publish peripherals, keeps recording and contributing samples, and is skipped by the election while its reach is marginal. A peripheral whose link scores 1 is still owned and controlled normally, because a marginal link is still a link (Q23). With no eligible candidate the session continues locally on every device, the last authority keeps the clock and the recording but makes no peripheral write, and a warning notice states `no eligible Main` until a member's reach returns to 2, at which point the election runs without waiting for the cooldown. |
 | CLU-06 | must | Require a quorum of `floor(N/2)+1` of the devices that joined the session — 2 devices → 2, 3 → 2, 4 → 3 — before any peripheral write, any controller grant, any election result and any role change, with exactly one controller per peripheral while quorum holds (§8.7.2). Elections and controller grants take a monotonic **fencing token** from the same quorum, so two candidate Mains cannot both be granted: only the higher fence may act. On quorum loss every controller stops writing within 200 ms, the session and its recording continue locally on each device, the Main keeps the session identity but is marked `no quorum`, and a warning notice states that the trainer is no longer controlled; when quorum returns, control resumes and the notice resolves without a click. |
 | CLU-07 | must | Grant writes **per peripheral** as a lease carrying the peripheral ID, the controller's device ID and a monotonically increasing fence token, TTL 3 s, renewed every 1 s against a quorum acknowledgement. The owner is the default controller; when the controller is not the owner, each command is routed to the owner, written by the owner and acknowledged back (§8.7.3). A failed renewal or an expired lease stops writes; a second claimant is refused unless it presents a higher fence; two devices that both believe they control one peripheral stop writing within 200 ms, the quorum-issued higher fence wins, and the loser becomes a reader. |
 | CLU-08 | must | Replicate settings, athlete values, the adjusted workout plan, interval boundaries, live metrics, session state and the **peripheral inventory with its owner and controller per peripheral**, with value writes sequenced by the Main — a Mirrored edit is proposed to the Main and applied in its order, never applied locally first — live metrics at 1 Hz, and interval transitions and inventory changes as events. A value conflict keeps the PLT-17 rule of last writer wins per key on `updated_at` with the Main's sequence ordering an exact tie, and one cluster session keeps one ride ID on every member. |
 | CLU-09 | must | Hand a late joiner one atomic snapshot before it renders anything live — session identity and state, the adjusted plan, the current interval and repeat index, elapsed and remaining, the membership table, the peripheral inventory with owner and controller, and the last 120 s of metrics at 1 Hz — showing `joining` until the snapshot is applied, then consuming increments from the snapshot's sequence number, and never rendering a partially applied session (§8.7.4). |
 | CLU-10 | must | Mirror every session action on every member within 1 s: start, pause, resume, skip, target change and finish begun on any device appear on all others with the same numbers, including the same displayed values when the source is proxied through another device. A Mirrored device renders the workout layout read-only — control affordances disabled with the reason `controlled by <device>` — and offers one `Take over` action that requests an explicit handover of session authority (PLT-03, ≤ 2 s). It keeps a local shadow log of the replicated stream so a failover loses nothing it saw, a cluster ride finalises once under one ride ID from the Main's log, and a shadow log that disagrees is a conflict for review, not a merge (PLT-17, DATA-02). |
-| CLU-11 | must | Treat leadership as continuous, not a one-time decision: heartbeat the Main every 500 ms, declare it lost after three missed beats (≈1.5 s), and re-elect also when the incumbent's connection score drops, its link to a peer or to a peripheral breaks, or a challenger beats it by a margin after the cooldown (§8.7.1). Any member may call the election; the quorum grants one new session fence; the new Main continues the **same plan at the same elapsed position and under the same ride ID** — a mid-interval handover never restarts the workout — and the demoted device becomes Mirrored within 200 ms and may not call another election for 30 s. |
-| CLU-12 | must | Announce role change, connection-score change, quorum loss and restoration, controller change, a peripheral lost, a peripheral conflict, `no eligible Main` and a pending pairing request in the existing reserved notice rail (§9.6, style guide §9) at `info` or `warning` severity, with no action slots, and never as a modal, toast, sheet or layout change: the value row and chart plot area keep their bounding boxes (NFR-27), the status strip (style guide §9) and the role badge update immediately, and a cluster notice queues behind an open ERG setpoint notice instead of replacing it. |
-| CLU-13 | should | Join as a display-only member with no BLE and no trainer connection (a Google TV, a wall tablet): it renders the workout layout at 10-foot density, counts toward quorum, owns nothing and holds no lease, and is elected Main like any other member when its score wins (CLU-04). |
+| CLU-11 | must | Treat leadership as continuous, not a one-time decision: heartbeat the Main every 500 ms, declare it lost after three missed beats (≈1.5 s), and re-elect also when its reach degrades, a peripheral it owns loses a link-score step, a controller's link breaks, or a challenger's weight beats it by the margin after the cooldown (§8.7.1). Any member may call the election; the quorum grants one new session fence; the new Main continues the **same plan at the same elapsed position and under the same ride ID** — a mid-interval handover never restarts the workout — and the demoted device becomes Mirrored within 200 ms and may not call another election for 30 s. |
+| CLU-12 | must | Announce role change, a peripheral link-score step change, quorum loss and restoration, controller change, a peripheral lost, a peripheral conflict, `no eligible Main` and a pending pairing request in the existing reserved notice rail (§9.6, style guide §9) at `info` or `warning` severity, with no action slots, and never as a modal, toast, sheet or layout change: the value row and chart plot area keep their bounding boxes (NFR-27), the status strip (style guide §9) and the role badge update immediately, and a cluster notice queues behind an open ERG setpoint notice instead of replacing it. |
+| CLU-13 | should | Join as a display-only member with no BLE and no trainer connection (a Google TV, a wall tablet): it renders the workout layout at 10-foot density, counts toward quorum, owns nothing and holds no lease, and is elected Main like any other member when its weight wins (CLU-04). |
 | CLU-14 | could | Extend one session across networks through the self-hosted server as a relay, with the same quorum and single-controller lease and a separate latency budget; ownership never leaves a device that can reach the peripheral directly, so a relay-only member can be Main but never an owner. |
-| CLU-15 | must | Publish every peripheral a device currently holds a live link to — trainer, heart-rate strap, power meter, cadence — into the mesh inventory with the peripheral ID, protocol, owner device ID, capabilities (control or read-only) and measured link quality (RSSI, median control round-trip, loss), refreshed at least every 1 s. A peripheral exists in the inventory only while some member physically holds it, and a disconnected peripheral leaves the inventory rather than lingering as a stale row (CLU-18). With no trainer in the inventory at Start the session is record-only — clock and recording run, no setpoint is written, the notice names the missing trainer — and a trainer that appears later is published and controlled mid-ride without restarting the ride (DEV-05). |
+| CLU-15 | must | Publish every peripheral a device currently holds a live link to — trainer, heart-rate strap, power meter, cadence — into the mesh inventory with the peripheral ID, protocol, owner device ID, capabilities (control or read-only) and its **peripheral link score 1–3** with the measurements behind it, refreshed at least every 1 s. A peripheral exists in the inventory only while some member physically holds it, and a disconnected peripheral leaves the inventory rather than lingering as a stale row (CLU-18). With no trainer in the inventory at Start the session is record-only — clock and recording run, no setpoint is written, the notice names the missing trainer — and a trainer that appears later is published and controlled mid-ride without restarting the ride (DEV-05). |
 | CLU-16 | must | Let any member use a peripheral it does not own: readings stream from the owner to every consumer with the owner's receipt timestamp and a `via <device>` label, and commands from the controller are routed to the owner, written by the owner and acknowledged back to the controller. A consumer that loses the owner marks that stream stale within 2 s (LIVE-06) instead of showing the last value as live, and the ride records which device each stream was proxied through. |
 | CLU-17 | must | Handle two devices claiming the same physical peripheral — both connected to the trainer, or a strap paired twice — by treating control permission as the arbiter (§7.2): on a competing connection or a control-permission loss, both claimants stop writing within 200 ms, the lease's higher fence wins, the loser disconnects its control link and becomes a reader, the inventory settles on one owner and one controller, and the conflict is written to the ride's connection log (DEV-10). |
 | CLU-18 | must | When an owner leaves — cleanly, by crash or by losing the link — its peripherals leave the inventory with it; any other member that can reach the same physical peripheral may claim ownership and re-publish it within 10 s, the controller lease is re-granted and the session continues. A peripheral no member can reach is shown as `lost`, the metrics it carried go stale (LIVE-06), recording continues, and the notice names the peripheral. |
-| CLU-19 | must | Show mesh presence and per-peripheral ownership and control before the workout starts — every device with its **connection score 1–3**, which one is Main, and for each peripheral who owns it and who controls it — in the reserved status region (§9.6, style guide §9), and keep it visible during the workout as a status strip that yields to a notice without moving anything. The score and the controller of the trainer are visible before Start, not discovered mid-interval. |
+| CLU-19 | must | Show mesh presence and per-peripheral state before the workout starts — which devices are in the mesh and which one is Main, and for each peripheral its **link score 1–3 as three bars**, who owns it and who controls it — in the reserved status region (§9.6, style guide §9), and keep it visible during the workout as a status strip that yields to a notice without moving anything. The peripheral scores and the trainer's controller are visible before Start, not discovered mid-interval, and no device-level rating is shown anywhere. |
 
 **What the cluster is not.** It is not a second system of record and not a
 peer-to-peer store: every member keeps its own local store (PLT-17), the server
@@ -408,7 +408,8 @@ than duplicated, one controller per peripheral, the session authority negotiated
 among all local devices with the best connection deciding, three devices
 including a TV, and quorum negotiated rather than assumed.
 
-The election score, the quorum table, the per-peripheral lease and the late-join
+The peripheral link score, the election weight, the quorum table, the
+per-peripheral lease and the late-join
 snapshot are specified in §8.7.
 
 ---
@@ -440,7 +441,7 @@ procedure, and PLT-15 and CLU-03…CLU-19 carry the requirement.
 
 Numbers are v1 targets. Each has a verification method; a target without a
 method is a wish. Measurement conditions: one trainer at 1 Hz, one HR strap,
-phone screen on, laptop on mains power. Cluster targets (NFR-34…NFR-54) add a
+phone screen on, laptop on mains power. Cluster targets (NFR-34…NFR-55) add a
 second client on the same WLAN and, for the 3- and 4-device cases, a third
 device — a display-only member is sufficient unless the case names a driver.
 
@@ -479,7 +480,7 @@ device — a display-only member is sufficient unless the case names a driver.
 | NFR-31 | Three-tap start | Taps from a cold start to the workout controlling the trainer on the primary path, with the trainer and sensors already paired; a tap is one discrete press, with no scroll, typing, long-press or menu traversal (§8.6). | ≤ 3 taps, and ≤ 5 s from the first usable screen to the first acknowledged target; exactly 1 extra tap per missing device | The by-hand procedure in §8.6, 10 cold starts on each path; every run passes, and any scroll, typing or menu visit fails the run even under three taps |
 | NFR-32 | Local-first values | Athlete values (FTP, zones, settings, modes, templates, rides) are stored on the client, readable and writable with the server stopped, and survive restart, app update, server update and 30 days offline. | 100% of listed values present and editable with the server down; 0 values lost across 10 restarts and 4 updates; 0 server round-trips to read them | Stop the server, cold-start each client, change FTP, a mode and a setting, restart and update both, then restore the server and diff every value; 30-day airplane-mode run with a weekly restart |
 | NFR-33 | Config write durability | Time from a confirmed FTP edit to a durable entry in the athlete record, and its effect on the running plan. | Durable ≤ 1 s; applied at the next segment boundary; the running interval's target unchanged | Edit FTP mid-interval, kill the client immediately, relaunch and read the record back; confirm the running interval kept its watts and the next boundary used the new FTP |
-| NFR-34 | Cluster election | Time from the election trigger being decided (Main loss per NFR-37, a connection-score change that survives the 15 s hysteresis, a broken peer or peripheral link, a manual request) to every member holding the new role table and the new Main holding the session fence. | ≤ 1 s p95, ≤ 3 s max | 3-device rig, 20 runs each: kill the Main; degrade its link so its score falls; break a peripheral link; call a manual election. Timestamp the trigger on each member and the fence grant on the new Main |
+| NFR-34 | Cluster election | Time from the election trigger being decided (Main loss per NFR-37, a reach or peripheral-score change that survives the 15 s hysteresis, a broken peripheral link, a manual request) to every member holding the new role table and the new Main holding the session fence. | ≤ 1 s p95, ≤ 3 s max | 3-device rig, 20 runs each: kill the Main; degrade its reach so its weight falls; drop a peripheral's link score; call a manual election. Timestamp the trigger on each member and the fence grant on the new Main |
 | NFR-35 | Replication, live metrics | Receipt of a sample on Main to the rendered value on a Mirrored device, 1 Hz, four series. | ≤ 250 ms p95, ≤ 500 ms max | Instrument source, Main broadcast and Mirrored render over 600 samples (10 min) with 3 members |
 | NFR-36 | Replication, interval transition | Boundary on Main to the new target, interval index and remaining time on every Mirrored device. | ≤ 100 ms p95, ≤ 200 ms max | 20 boundaries with instrumented timestamps; assert no Mirrored device still shows the previous target after the Main wrote the new one |
 | NFR-37 | Main loss detection | Last heartbeat received to `Main lost` declared on a surviving member. | ≤ 1.5 s (3 × 500 ms), p95 ≤ 2 s | Cut the Main's network — not its process — at a random point; 20 runs on 3 devices |
@@ -496,10 +497,11 @@ device — a display-only member is sufficient unless the case names a driver.
 | NFR-48 | One writer per peripheral | Intervals in which one peripheral receives writes from two devices, or carries two controllers. | 0, in 1,000 dual-claim trials per peripheral class and 20 owner-loss failovers | Simulator logs every write with device ID and fence; force a stale controller, a duplicate connection and an ownership transfer mid-write |
 | NFR-49 | Ownership transfer | Owner loss to the peripheral re-published by another owner, or to `lost` being visible. | ≤ 10 s p95 to re-publish; `lost` visible ≤ 2 s after the inventory update | 10 owner kills, for a phone-owned strap and a laptop-owned trainer; measure inventory convergence and the strip's content |
 | NFR-50 | Mesh status | Change of device role, peripheral owner or controller to the status strip and inventory; and layout shift caused by the strip appearing, changing content or yielding to a notice. | ≤ 1 s p95 to render; 0 px shift in the value row and chart plot area | Measure boxes across empty, strip, strip with a queued notice, notice only and resolved, on app portrait and landscape and on the laptop, at 100% and 200% text |
-| NFR-51 | Connection score | Recomputation interval, agreement between members, and time to show a score change in the mesh view. | Recomputed every 2 s from a 10 s window; every member agrees on every other member's score within 3 s of a change; rendered within 1 s of publication | Scripted link shaper on 3 devices; change delay and loss, then compare each member's score vector with the injected condition and timestamp injection, computation and render |
-| NFR-52 | Score classification | The 1/2/3 boundary under scripted conditions, and that a 1 is never elected. | 30/30 cases classified as defined: wired clean → 3; wireless −55 dBm / 15 ms / 0% → 3; wireless −70 dBm / 60 ms / 1% → 2; wireless −80 dBm / 150 ms / 5% → 1; two reconnects in 5 min → 1; 0 elections won by a score-1 device | `tc netem` plus an attenuator, one case at a time; assert the score, the eligibility and the election result over 60 s |
-| NFR-53 | Score stability | Elections caused by noise rather than by real degradation, and ping-pong between two devices. | 0 elections in a 60-minute ride with 1% loss and ±10 ms jitter; ≤ 1 election per real degradation event; 0 A→B→A reversals within 5 min | 60-minute soak with 3 devices under that profile; count elections and role changes; inject one 3 s stall and one single dropped packet and assert no change |
-| NFR-54 | Handover, one controller | Intervals with two session fences, two controllers for one peripheral, or two writers to one peripheral, during and after a re-election. | 0, across 100 forced re-elections (score drop, Main kill, simultaneous calls) | Trainer simulator plus the fence log: one fence per session at every timestamp, one controller per peripheral, and the demoted Main silent within 200 ms |
+| NFR-51 | Peripheral link score | Recomputation interval, agreement between members, and time for a score change to show next to the peripheral. | Recomputed every 2 s per peripheral from a 10 s window; every member agrees on every peripheral's score within 3 s of a change; the bars change within 1 s of publication | Scripted link shaper and attenuator on 3 devices; change delay and loss per peripheral, then compare each member's score per peripheral with the injected condition and timestamp injection, computation and render |
+| NFR-52 | Link score classification | The 1/2/3 boundary under scripted conditions, and that a score-1 peripheral stays usable. | 30/30 cases classified as defined: cable → 3; wireless −55 dBm / 15 ms / 0% → 3; wireless −70 dBm / 60 ms / 1% → 2; wireless −80 dBm / 150 ms / 5% → 1; two reconnects in 5 min → 1; a score-1 peripheral remains published, owned and controllable | `tc netem` plus an attenuator, one case at a time; assert the score, the bars, and that the peripheral is still offered for use |
+| NFR-53 | Score and role stability | Elections caused by noise rather than real degradation, ping-pong between two devices, and bar changes without a link change. | 0 elections in a 60-minute ride with 1% loss and ±10 ms jitter; ≤ 1 election per real degradation event; 0 A→B→A reversals within 5 min; 0 bar changes without a matching measured change | 60-minute soak with 3 devices under that profile; count elections, role changes and bar transitions; inject one 3 s stall and one dropped packet and assert no change |
+| NFR-54 | Handover, one controller | Intervals with two session fences, two controllers for one peripheral, or two writers to one peripheral, during and after a re-election. | 0, across 100 forced re-elections (reach drop, peripheral link drop, Main kill, simultaneous calls) | Trainer simulator plus the fence log: one fence per session at every timestamp, one controller per peripheral, and the demoted Main silent within 200 ms |
+| NFR-55 | Internal weight | Whether a device-level quality rating reaches the athlete, and whether the election weight is reproducible. | 0 device ratings, rankings or scoreboards in any client surface (screens, notices, strip, accessibility tree, logs shown to the athlete); every member computes the same weight and the same winner from the same inputs | UI assertion over the accessibility tree of every screen and the strip; then a scripted run where two members compute the weight from an identical replicated table and must agree, and a review check that the weight appears only in internal tracing |
 
 ---
 
@@ -764,60 +766,96 @@ session, what survives a loss, who holds which radio, and who may write. The
 three roles are defined in CAP-08; this subsection fixes the rules that keep them
 apart.
 
-#### 8.7.1 The connection score, and the election it drives
+#### 8.7.1 Two numbers: the peripheral link score, and the internal weight
 
-Every member computes a **connection score** for every member — its own
-included — from measurements, not from a device class. The score is a number on a
-three-step scale, published with the membership table so the athlete can see why
-a device leads.
+There are two numbers in this section, and only one of them is ever shown to the
+athlete.
 
-**Inputs**, over a 10 s sliding window, recomputed every 2 s: link type (wired
-Ethernet at ≥ 100 Mbit/s, or wireless); RTT p50 and p95 to every other member
-from the cluster probe; packet loss over the window; the number of reconnects in
-the last 5 minutes; and RSSI on wireless, where the OS exposes it.
+**The peripheral link score (1–3) describes a radio link, not a box.** It is
+computed by the peripheral's owner from that link's own measurements, over a 10 s
+window, every 2 s:
 
-| Score | Meaning | Condition, all inputs in the 10 s window |
-|---|---|---|
-| **3** | Excellent | Wired with RTT p95 ≤ 5 ms, 0% loss and no reconnect; **or** wireless with RSSI ≥ −60 dBm, RTT p95 ≤ 30 ms, loss ≤ 0.5% and no reconnect |
-| **2** | Usable | Not 3, and RTT p95 ≤ 80 ms, loss ≤ 2%, at most one reconnect, and RSSI ≥ −75 dBm when wireless |
-| **1** | Marginal | Anything else, including a link with no full window of probes yet: RTT p95 > 80 ms, loss > 2%, two or more reconnects, or RSSI < −75 dBm |
-
-The score is not a label applied by the athlete or by a device class. A wired TV
-and a phone on a weak Wi-Fi both get a number, and the number decides.
-
-**Election rules.**
-
-| Rule | What it says |
+| Input | Source |
 |---|---|
-| Eligibility | Only score 2 or 3 may be Main. A score-1 device may be Mirrored, may own and publish a peripheral, and keeps contributing (CLU-05, Q23) |
-| Ranking | Highest score wins; at equal score, the most peripherals published; then the lower peripheral round-trip; then the smaller device ID |
-| Margin | A challenger unseats an incumbent only with a **strictly higher score**, or an equal score and **strictly more** published peripherals. Equal score with equal ownership never forces a change |
-| Hysteresis | A score change counts only after it persists 15 s across at least five consecutive computations, so one dropped packet or one slow probe changes nothing (NFR-53) |
-| Cooldown | At most one election per 30 s, and a demoted device may not call one for 30 s. Waived when the incumbent becomes ineligible — score 1, silent, or gone |
-| Initiator | Any member may call an election when it observes a trigger: a score change that survives hysteresis, a broken peer or peripheral link, Main loss (NFR-37), or a manual request. The call carries the trigger and the score vector |
-| Grant | The quorum grants exactly one new **session fence**; the best-ranked candidate takes it. Two simultaneous calls resolve by the same ranking and the losing call is discarded |
-| Demotion | A Main that adopts a higher fence, or fails to renew, becomes Mirrored within 200 ms: it stops advancing the clock, disables its authority controls, and does not call another election for 30 s |
-| No candidate | If every member scores 1, the state is `no eligible Main`: the session continues locally, no peripheral write is made, and a warning notice says so. The first member back at score 2 triggers an election immediately |
+| Transport | Cable where the peripheral supports one, otherwise the radio |
+| Signal | RSSI on wireless, where the OS exposes it |
+| Latency | Control round-trip p50 and p95 to that peripheral |
+| Loss | Failed reads and writes over the window |
+| Reconnects | Count in the last 5 minutes |
+
+| Score | Condition |
+|---|---|
+| **3** | Cable, **or** wireless with RSSI ≥ −60 dBm, RTT p95 ≤ 30 ms, loss ≤ 0.5% and no reconnect in 5 min |
+| **2** | RSSI ≥ −75 dBm, RTT p95 ≤ 80 ms, loss ≤ 2%, at most one reconnect in 5 min |
+| **1** | Anything worse, including a peripheral with no full window of measurements |
+
+It is shown **per peripheral**, next to its name, as three bars — `trainer · ●●●`,
+`HR · ●` — with who controls it. That is the number the rider can act on: move
+closer, re-pair, plug the cable in. It is never aggregated into a device rating.
+
+**The election weight is internal.** It answers "which device should lead this
+session" and it is never displayed, aggregated into a score, or offered as a
+comparison:
+
+| Component | Points | Rule |
+|---|---|---|
+| Reach | 0–6 | This device's own link to the mesh: wired Ethernet at ≥ 100 Mbit/s with RTT p95 ≤ 5 ms and 0% loss = 6; wireless with RTT p95 ≤ 30 ms and loss ≤ 0.5% = 4; wireless with RTT p95 ≤ 80 ms = 2; wireless worse = 1; not yet measured = 0 |
+| Ownership | 0–3 | The highest peripheral link score among the peripherals this device owns; 0 if it owns none |
+| **Weight** | **0–9** | Reach + ownership |
+
+Rules:
+
+1. **The weight is never shown.** No screen, badge, list, notice, issue or log
+   surfaces it as a device score, and no two devices are ranked anywhere the
+   athlete can see (NFR-55). The inventory shows peripheral links and who
+   controls them; the strip shows presence and roles; that is all.
+2. **Eligibility is about reach, not ownership.** A device whose reach is 1 or 0
+   is not a candidate for Main — it would drop the session — but it stays
+   Mirrored and may own and control peripherals (CLU-05). A peripheral with a
+   link score of 1 does not make its owner ineligible; it only lowers the
+   owner's weight (Q23).
+3. **Ranking.** Highest weight wins. Ties go to the device publishing more
+   peripherals, then to the lower peripheral round-trip, then to the smaller
+   device ID, so the winner is identical on every member.
+4. **What this means for a TV, stated plainly.** A device that owns nothing has
+   weight = reach only, so it is **normally Mirrored**: a phone on good Wi-Fi
+   owning a trainer at score 3 weighs 4 + 3 = 7 against a wired TV's 6. The TV
+   becomes Main only when its reach outweighs what the others add through
+   ownership — a wired TV at 6 against a phone on weak Wi-Fi (2) owning a
+   trainer link of 1 (2 + 1 = 3). Nothing prefers a TV, a laptop or a phone; the
+   weight decides, and the TV is not the default.
+5. **Margin and hysteresis.** A challenger unseats the incumbent only with a
+   weight at least **1 point higher**, or an equal weight and strictly more
+   published peripherals, sustained for 15 s across at least five consecutive
+   computations; at most one election per 30 s, and a demoted device may not
+   call one for 30 s. The cooldown is waived when the incumbent becomes
+   ineligible or silent. One dropped packet or one RSSI sample changes nothing
+   (NFR-53).
+6. **Who initiates.** Any member may call an election on a trigger — a reach or
+   peripheral-score change that survives hysteresis, a broken peripheral link,
+   Main loss (NFR-37), or a manual request — and the call carries the trigger and
+   the weight vector.
+7. **Grant.** The quorum grants exactly one new **session fence**; the
+   best-ranked candidate takes it. Two simultaneous calls resolve by the same
+   ranking and the losing call is discarded.
+8. **Demotion.** A Main that adopts a higher fence, or fails to renew, becomes
+   Mirrored within 200 ms: it stops advancing the clock, disables its authority
+   controls, and does not call another election for 30 s.
+9. **No candidate.** If every member's reach is marginal, the state is `no
+   eligible Main`: the session continues locally, no peripheral write is made,
+   and a warning notice says so. The first member back at reach 2 triggers an
+   election immediately.
 
 Rules that follow, and that the tests check:
 
-1. **No device-class preference.** Nothing prefers a TV, a laptop or a phone. The
-   TV is a candidate like any other and wins only when its score is highest — a
-   wired TV against a phone on weak Wi-Fi, not a TV against an equal laptop
-   (where the laptop's published trainer decides).
-2. **The rider never sees a restart.** Leadership moves; the plan, the elapsed
-   position, the interval index and the ride ID do not. The new Main continues
-   the same plan at the same elapsed position (CLU-11, NFR-38).
-3. **The lease outranks the election.** During the handover the peripheral lease
-   is still the only write authority, so a demoted Main cannot write while a new
-   one is being chosen, and the fencing token makes two Mains unable to act at
-   once (CLU-06, CLU-07, NFR-54).
-4. **The loser is not a spoiler.** A demoted device does not contest the result,
-   does not reconnect to steal control permission, and cannot call an election
-   during its cooldown.
-5. **Authority is not connectivity.** Becoming Main opens no link and steals no
-   lease: the controller of each peripheral is unchanged by an election unless
-   the election was triggered by that controller's own link failing (CLU-18).
+- **The rider never sees a restart.** Leadership moves; the plan, the elapsed
+  position, the interval index and the ride ID do not (CLU-11, NFR-38).
+- **Authority is not connectivity.** An election never opens or closes a radio
+  link: ownership and controller leases stay where they were, so a handover
+  costs no BLE handshake and no re-pairing.
+- **The lease outranks the election.** During a handover the peripheral lease is
+  still the only write authority, and the session fence makes two Mains unable
+  to act at once (CLU-06, CLU-07, NFR-54).
 
 #### 8.7.2 Quorum
 
@@ -909,15 +947,15 @@ numbers — until it is live (CLU-09).
 
 | Situation | What happens |
 |---|---|
-| Wired TV, phone on weak Wi-Fi holding the trainer | The TV scores 3, the phone scores 2: the TV is Main and owns nothing, the phone stays owner and controller, and a start on the TV is routed to the phone and acknowledged in ≤ 400 ms (NFR-47). The TV won on score, not on being a TV |
-| Wired TV and wired laptop that owns the trainer | Both score 3; the laptop is ranked higher on published peripherals and leads. The TV is Mirrored |
-| Phone owns the trainer and scores 3, laptop scores 2 | The phone is Main **and** owner **and** controller — the ordinary one-device case, with the laptop mirroring |
-| Main's link degrades mid-interval from 3 to 1 | The drop persists 15 s, the incumbent becomes ineligible, no cooldown applies: the best remaining score-2 member takes a new session fence and continues the same plan at the same elapsed position; the old Main is Mirrored within 200 ms and shows the notice. Nothing restarts |
-| Main's link degrades from 3 to 2 while a challenger is at 2 | No change: equal score, equal ownership, no margin. The incumbent keeps the role and the strip shows both at 2 |
+| Wired TV (weight 6) against a phone on weak Wi-Fi owning a trainer link of 1 (2 + 1 = 3) | The TV leads, owns nothing, and routes a Start to the phone, which owns and controls the trainer and acknowledges in ≤ 400 ms (NFR-47). The TV won on weight, and the inventory still shows `trainer · ● · phone → phone` |
+| Wired TV (6) against a phone on good Wi-Fi owning a trainer at 3 (4 + 3 = 7) | The phone leads — it is also owner and controller, the ordinary one-device case — and the TV is Mirrored. A TV is never preferred by class |
+| Phone owns the trainer and the strap, both at 3, good Wi-Fi (4 + 3 = 7) | Phone is Main, owner and controller of both; the laptop mirrors and shows `trainer · ●●●`, `HR · ●●●` |
+| The trainer's link drops from 3 to 1 while the phone leads | The bars fall to one, a `peripheral link` notice is raised, and the phone's weight drops by 2. If a challenger now leads by a point after 15 s, authority moves; the trainer stays owned by the phone, so nothing re-pairs and the workout continues at the same elapsed position |
+| The leading laptop's Wi-Fi degrades so its reach falls 4 → 2 | Its weight falls below a challenger's; after the 15 s hysteresis the challenger takes a new session fence. The laptop becomes Mirrored within 200 ms, the plan and elapsed position continue, and the notice says who leads now |
+| Main crashes mid-interval | Heartbeat misses reach three at ≈1.5 s, the survivors re-elect in ≤ 1 s, and the new Main continues the same plan at the same elapsed position under the same ride ID (NFR-37, NFR-38) |
 | Two members call an election at once | The quorum grants one fence; the better-ranked call wins; the other is discarded and its caller waits for the cooldown |
-| Every member drops to score 1 | `no eligible Main`: recording continues on all devices, no peripheral writes, warning notice. The first device back at 2 is elected without waiting for the cooldown |
-| Phone and laptop both on Wi-Fi, laptop owning the trainer, both score 2 | Laptop ranks higher on published peripherals and leads; the phone mirrors read-only, and its Start tap raises a handover request |
-| Laptop owns the trainer and crashes | The trainer leaves the inventory; the phone has no BLE, so the peripheral is `lost`, HR keeps recording, the notice names the trainer, and the session continues record-only (CLU-18) |
+| Every member's reach is marginal | `no eligible Main`: recording continues on all devices, no peripheral writes, warning notice. The first device back at reach 2 is elected without waiting for the cooldown |
+| Laptop owns the trainer and crashes | The trainer leaves the inventory; if no member can reach it the peripheral is `lost`, its stream goes stale, the notice names it, and the session continues record-only (CLU-18) |
 | Two devices connect to the trainer | Control permission is the arbiter: both stop within 200 ms, one owner and one controller remain, the loser becomes a reader, and the conflict is in the connection log (CLU-17) |
 
 
@@ -1414,16 +1452,18 @@ whether the missing screen is acceptable, because the role split itself is
 already settled.
 
 **Q16. May the operator force Main manually? — OPEN.**
-The election is automatic and score-driven (CLU-04) and PLT-03 keeps an explicit
+The election is automatic and weight-driven (CLU-04) and PLT-03 keeps an explicit
 handover. A manual override is a different thing: it is the only mechanism that
-can outrank a connection score. Options: (a) a
-`Make this device Main` action that holds until the next criterion-0/1/2 change
-(link class, eligibility, peripheral set), then returns to automatic; (b) an
-override that holds until explicitly released; (c) no override at all — only a
-handover of the lease, with the election deciding again at the next change.
-Recommendation: (a), with the override shown in the role table and a visible
-`auto` restore, because an override that outlives its reason is how the worse
-device keeps driving the trainer.
+can outrank the internal weight, and because the weight is never shown, an
+override is also the only way the athlete can act on a judgement the cluster does
+not model — a device they know is about to be unplugged, say. Options: (a) a
+`Make this device Main` action that holds until the device's weight changes, its
+reach degrades or the peripheral inventory changes, then returns to automatic;
+(b) an override that holds until explicitly released; (c) no override at all —
+only a handover of the session fence, with the election deciding again at the next
+change. Recommendation: (a), with the override shown in the role table and a
+visible `auto` restore, because an override that outlives its reason is how the
+worse device keeps driving the trainer.
 
 **Q17. How is pairing and trust established on an untrusted LAN? — OPEN.**
 CLU-02 specifies the home case: a six-digit code shown on the admitting device,
@@ -1492,7 +1532,7 @@ dismissed.
 
 **Q22. May a TV-class device be Main while owning nothing — and what happens
 when its only owner drops? — OPEN.**
-The current text says yes when its score wins (CLU-04): the TV on Ethernet leads, owns nothing and
+The current text says yes when its weight wins (CLU-04): the TV on Ethernet leads, owns nothing and
 routes its commands through the laptop that owns the trainer. What is not settled
 is the consequence: when that laptop leaves, the TV can neither write nor
 reconnect, so the session continues record-only (CLU-18) while the authority sits
@@ -1506,21 +1546,20 @@ one rule and the failure is visible; revisit if a TV Main becomes common. This i
 the one place where the three roles pull against each other, and it should be
 decided rather than discovered.
 
-**Q23. May a score-1 device own a peripheral even though it cannot be Main? —
+**Q23. May a peripheral with a link score of 1 still be owned and controlled? —
 OPEN.**
-CLU-05 says yes: a marginal link is still a link, and refusing ownership does not
-create a better one — the phone next to the trainer with bad Wi-Fi is still the
-only device that can reach it. The alternative is to require score ≥ 2 for
-ownership, which either leaves the peripheral unusable or forces an ownership
-transfer to a device that may not be in range. Options: (a) yes as written, with
-the inventory marking the peripheral `marginal` and the quality visible before
-Start; (b) no — ownership requires score ≥ 2, and a marginal owner must hand the
-peripheral over or drop it; (c) yes, but the athlete must confirm before Start
-that a marginal-owned peripheral is acceptable. Recommendation: (a) with the
-badge, because the lease already separates "who writes" from "who is connected",
-and hiding a working peripheral behind a score is the kind of rule that looks
-safe and costs a training session.
-
+CLU-05 says yes: a marginal link is still a link, and the alternative is a
+peripheral that sits in front of the athlete and cannot be used. The score is
+shown next to it precisely so the rider can act — move closer, re-pair, plug the
+cable in — rather than have the cluster refuse the device on their behalf.
+Options: (a) yes as written, with the one-bar score and a `marginal` label
+visible in the inventory before Start; (b) no — a peripheral below score 2 is not
+offered for control, only recorded if another member can reach it; (c) yes, but
+the athlete must confirm before Start that a one-bar peripheral is acceptable.
+Recommendation: (a). The lease already separates "who writes" from "how good the
+link is", the bars make the risk explicit, and a rule that hides a working
+peripheral costs a training session to protect against a number the athlete can
+already see.
 ---
 
 ## 12. Traceability and conventions

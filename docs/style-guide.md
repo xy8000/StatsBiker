@@ -280,7 +280,7 @@ not when the second one starts.
 | Property | Rule |
 |---|---|
 | Region | The reserved region above — same position, same reserved height, same horizontal padding. It never adds a region or a row |
-| Content | Device count, the Main's name and each member's connection score as `3 · phone`, `2 · laptop`; then one compact line per peripheral as `trainer · laptop → laptop` (owner → controller), `HR · phone → phone`; a `lost` or `marginal` peripheral keeps its line with the `warning` icon |
+| Content | Device count and the Main's name; then one compact line per peripheral as `trainer ●●● · laptop → laptop` (link score as three bars, owner → controller), `HR ● · phone → phone`; a `lost` peripheral keeps its line with the `warning` icon. No device-level score, rating or ranking appears anywhere |
 | Typography | `type.notice`, two lines at 100%, wrapping at larger sizes |
 | Visibility | Before Start, and during the workout whenever the rail holds no notice. A notice takes precedence; the strip's controller line collapses into the role badge, which is persistent chrome and never moves |
 | Actions | None — the strip is read-only. Changes are made in the cluster screen, not by tapping the strip |
@@ -294,6 +294,10 @@ Rules:
    and at 200% the strip reflows inside the reserved height rather than growing
    it (an accessibility text-size change is a layout change; content is not).
 3. The strip never animates a layout: values may change, the box may not.
+4. The only quality number the strip shows belongs to a **peripheral link**, and
+   it is three bars, not a figure. There is no per-device quality rating, no
+   ordering of devices by quality and no leaderboard, in the strip or on any
+   other screen (NFR-55).
 
 **Tone is paired with the visual, never a substitute for it.** A tone plays once
 per notice, lasts ≤ 2 s, and only while the workout is in warm-up (NTC-03). The
