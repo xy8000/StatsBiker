@@ -249,8 +249,9 @@ requirements).
 | Laptop, live workout | top of the chart panel, above the plot | 56 px | 12 |
 
 The region exists in four states — empty, one notice, queued notice (with a
-count badge), resolved — at the same height. Empty space is the price of a stable
-graph. No toast, snackbar, sheet or dialog may carry a notice.
+count badge), resolved — at the same height, plus a fifth when a cluster is
+active: the **mesh status strip** below, in the same box. Empty space is the price
+of a stable graph. No toast, snackbar, sheet or dialog may carry a notice.
 
 ### Severity levels
 
@@ -266,8 +267,33 @@ The severity is stated by the icon and the rule, not by tinting the body text;
 `info` is used for cluster role and quorum state (CLU-12): a role change or a
 restored quorum is information, a lost quorum is `warning`. These notices take
 the same rail, the same height and the same two-line box, and carry **no action
-slots** — the three-slot group belongs to the ERG setpoint notice (§9.7) — so the
+slots** — the three-slot group belongs to the ERG setpoint notice (requirements
+§9.7) — so the
 rail's geometry and everything around it are unchanged when one appears.
+
+### The mesh status strip
+
+Mesh presence and peripheral control are a **status display**, not a notice: the
+athlete must know which device controls the trainer before the first interval,
+not when the second one starts.
+
+| Property | Rule |
+|---|---|
+| Region | The reserved region above — same position, same reserved height, same horizontal padding. It never adds a region or a row |
+| Content | Device count, the Main's name and each member's connection score as `3 · phone`, `2 · laptop`; then one compact line per peripheral as `trainer · laptop → laptop` (owner → controller), `HR · phone → phone`; a `lost` or `marginal` peripheral keeps its line with the `warning` icon |
+| Typography | `type.notice`, two lines at 100%, wrapping at larger sizes |
+| Visibility | Before Start, and during the workout whenever the rail holds no notice. A notice takes precedence; the strip's controller line collapses into the role badge, which is persistent chrome and never moves |
+| Actions | None — the strip is read-only. Changes are made in the cluster screen, not by tapping the strip |
+| Severity and tone | No severity rule, no icon except `lost`, never a tone |
+
+Rules:
+
+1. The strip and the notice rail share one box: switching between them changes
+   no bounding box inside the value row or the chart plot area (NFR-50, NFR-27).
+2. The controller of every peripheral is readable at 100% text without scrolling,
+   and at 200% the strip reflows inside the reserved height rather than growing
+   it (an accessibility text-size change is a layout change; content is not).
+3. The strip never animates a layout: values may change, the box may not.
 
 **Tone is paired with the visual, never a substitute for it.** A tone plays once
 per notice, lasts ≤ 2 s, and only while the workout is in warm-up (NTC-03). The

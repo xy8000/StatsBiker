@@ -24,8 +24,9 @@ deliverable is the analysis that decides what gets built.
 
 - an **app** (iOS/Android) for workout mode next to the bike;
 - a **laptop client** (Windows/macOS/Linux) for graphs and analysis;
-- a **local cluster** over the home WLAN, so both can be open at once: one Main
-  drives the trainer, the other mirrors the same session;
+- a **local cluster** over the home WLAN, so both can be open at once: one device
+  leads the session, each peripheral is published by the device holding its radio,
+  exactly one device controls each peripheral, and the others mirror the session;
 - a **self-hosted server** that converges their data.
 
 Each client keeps a complete local store, so both are useful with no server and
