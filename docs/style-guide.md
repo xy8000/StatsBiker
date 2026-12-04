@@ -461,3 +461,27 @@ Rules:
    opacity, the bar at 100 %, and the legend swatch; no screen mixes a hue with a
    different hue for the same zone.
 
+
+### The live plot: two axes, never three
+
+During a workout the graph carries **exactly two y-axes** (LIVE-02, LIVE-03):
+
+| Axis | Title | Carries | Gridlines |
+|---|---|---|---|
+| Left | `Power (W)` | **actual power** (`series.power`, solid) and **plan/target power** (`series.target`, dashed) | yes, horizontal only |
+| Right | `Heart rate (bpm)` | heart rate (`series.hr`, solid) | **no** — ticks and labels only |
+
+Rules:
+
+6. **Both power traces share the left axis.** That is the point: the vertical gap
+   between solid and dashed *is* the target-versus-actual delta, readable without
+   arithmetic. They are never placed on separate scales.
+7. **The right axis is heart rate and nothing else.** It gets ticks and labels,
+   never gridlines — two gridline systems produce moiré and make the power grid
+   unreadable. Its end label carries the unit (`142 bpm`).
+8. **No third axis.** Cadence is not drawn on this plot: it belongs in its own
+   small multiple or in the metric row. An axis added "for convenience" is a
+   review failure, not a feature.
+9. **Zeros are honest.** The left axis starts at 0 W; the right axis is scaled to
+   the ride's observed HR range with its floor labelled, so a heart rate is never
+   implied to be at the bottom of the chart.
