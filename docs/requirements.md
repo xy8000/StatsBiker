@@ -1066,6 +1066,22 @@ are events inside the ride, and the next Start reads the mode the previous ride
 *started* in. Because Start offers only those two modes and Aim is a view rather
 than a mode, Aim can never be stored (§11, Q13).
 
+**What that reading changed, line by line (Q13).** Aim is not written as a
+control mode anywhere in this document any more:
+
+| Line | Before | Now |
+|---|---|---|
+| WKT-17 | "the mode each workout actually ran in … Aim → next starts Sim" | the mode the workout **started** in, ERG or SIM only, written at Start |
+| §9.1, `Aim Mode` term | "The target power stays displayed … ERG enforcement stops" (a mode) | a **non-controlling view**, no setpoint written, never a start mode |
+| §9.1, mode-memory paragraph | "Ending a workout in Aim does not alter that workout" | written at Start; failure, fallback, Aim and resistance change nothing |
+| ACT-02 | "Aim keeps the target as a displayed aim" | same, plus explicitly a view with no setpoint write and not a start mode |
+| §9.7 action table | "resistance or gears left to the athlete" | "no setpoint written — a non-controlling view, not a mode" |
+| §8.6 pre-selection | "the remembered control mode (WKT-17)" | unchanged wording; the value is now one of exactly two modes |
+
+`diverted (paused | aim | sim)` in §9.2 stays: it names the three ways a notice
+can leave ERG, which is a per-ride diversion, not a mode. No other line in the
+document mentions Aim as a mode.
+
 ### 9.2 ERG setpoint state machine
 
 The setpoint has eight states. A target is **applied** only when the write is
