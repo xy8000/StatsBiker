@@ -421,3 +421,43 @@ Rules:
    number tabular; the six workout numbers unchanged in count and order.
 4. A new visual value is added here in the same PR that uses it. The style guide
    is a deliverable (PLT-14), not documentation written after the fact.
+
+---
+
+## 13. Zones and their colour
+
+Zones appear in three places and must look identical in all of them: the workout
+overview and preview profiles, the live zone indicator, and the post-ride and
+range zone distributions (ANA-11). The model is **seven zones by `% FTP`**, with
+**Sweet Spot** marked inside it.
+
+| Zone | Name | `% FTP` | Token | Colour | Lightness rank |
+|---|---|---|---|---|---|
+| Z1 | Active recovery | < 56 | `zone.1` | `#7A8699` | 1 (darkest) |
+| Z2 | Endurance | 56–75 | `zone.2` | `#3FA7A3` | 2 |
+| Z3 | Tempo | 76–90 | `zone.3` | `#6FBF5A` | 3 |
+| Z4 | Threshold | 91–105 | `zone.4` | `#E0B33C` | 4 |
+| Z5 | VO₂max | 106–120 | `zone.5` | `#E58A3A` | 5 |
+| Z6 | Anaerobic | 121–150 | `zone.6` | `#D9534F` | 6 |
+| Z7 | Neuromuscular | > 150 | `zone.7` | `#9B6BD6` | 7 (lightest) |
+| **SS** | **Sweet Spot** | **88–94** | `zone.ss` | `#C46FA8` | — |
+
+Rules:
+
+1. **Sweet Spot is a band, not a zone.** It straddles the Z3/Z4 boundary at 90 %
+   and is drawn as an overlay: a **dashed 1 px outline** plus the label `SS`, in
+   `zone.ss`, over whichever zones it crosses. It is never substituted for a zone
+   and never counted twice in a distribution.
+2. **Colour is never the only cue.** Every zone reading carries its number and
+   name (`Z4 threshold`, `SS 88–94 %`), in the legend, the tooltip and the table.
+   A chart that is understandable only by hue fails review (NFR-23).
+3. **Lightness is ordered, not decorative.** Rank 1→7 rises monotonically in
+   luminance, so the sequence survives a colour-vision deficiency and a greyscale
+   print; `zone.ss` is the only token outside the ramp and is always dashed.
+4. **Bands, not blobs.** Distribution bars are proportional segments separated by
+   a 2 px `surface` gap; a zone below 1 % is still drawn at 2 px so it is not
+   invisible, and its value is in the table.
+5. **One palette, three surfaces.** The same token drives the profile fill at 40 %
+   opacity, the bar at 100 %, and the legend swatch; no screen mixes a hue with a
+   different hue for the same zone.
+
