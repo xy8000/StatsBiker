@@ -141,7 +141,7 @@ padding 12, action gap 8, list row inset 16, chart plot inset 12.
 | `radius.pill` | 999 | toggle, status dot wrapper, count badge |
 
 Notice action buttons use `radius.md`. A pill reads as a chip, not an action;
-the three notice slots are actions and must read as actions.
+the notice's two slots are actions and must read as actions.
 
 ---
 
@@ -217,14 +217,13 @@ Focus: 2 px `color.focus.ring`, 2 px offset, never a colour change of the label.
 Rules:
 
 1. **Primary and secondary never change position.** Position is layout;
-   emphasis is theme. A notice's action group keeps all three buttons in the
+   emphasis is theme. A notice's action group keeps both buttons in the
    same rects through every state change and changes only the resolved variant
    (NTC-04, NFR-30). While the ERG fault is recoverable the notice carries **no
    action group at all** — text only, same rail height (§9.5, §9.7 of the
    requirements).
 2. **Exactly one primary per view**, with one exception: the notice rail has
-   three fixed slots (Pause, Aim, Sim) and may show one primary and one
-   secondary among them; the third is tertiary (§9).
+   two fixed slots (Pause, Sim) — one primary, one secondary (§9).
 3. A screen sets no fill, border, weight, radius or size on an action itself. It
    passes a variant name down.
 4. **A primary style hard-coded outside the theme is a review failure.** A hex
@@ -270,7 +269,7 @@ The severity is stated by the icon and the rule, not by tinting the body text;
 `info` is used for cluster role and quorum state (CLU-12): a role change or a
 restored quorum is information, a lost quorum is `warning`. These notices take
 the same rail, the same height and the same two-line box, and carry **no action
-slots** — the three-slot group belongs to the ERG setpoint notice (requirements
+slots** — the two-slot group belongs to the ERG setpoint notice (requirements
 §9.7) — so the
 rail's geometry and everything around it are unchanged when one appears.
 
@@ -312,12 +311,11 @@ rail.
 
 - `type.notice`, two lines at 100%, wrapping at larger sizes; never scrolling,
   never truncating an action label.
-- Three action slots in fixed order: Pause, Aim, Sim, present **only when the
+- Two action slots in fixed order: **Pause, Sim**, present **only when the
   notice is actionable** (the fault is not recoverable). Equal width:
-  `(rail width − 2 × 12 − 2 × 8) / 3`. Height 40 pt (app) / 32 px (laptop),
-  gap 8, `radius.md`. Sim carries primary emphasis, Aim secondary, Pause
-  tertiary; a recoverable notice renders the text alone and reserves the same
-  height.
+  `(rail width − 2 × 12 − 1 × 8) / 2`. Height 40 pt (app) / 32 px (laptop),
+  gap 8, `radius.md`. Pause carries primary emphasis, Sim secondary; a
+  recoverable notice renders the text alone and reserves the same height.
 - Only the resolved variant changes when the notice changes state; the rects do
   not (NFR-30).
 
@@ -371,7 +369,11 @@ Exactly six, in this order, and nothing else on the screen:
 
 Layout: 2 × 3 portrait, 3 × 2 landscape, gutter 8, each cell one value and one
 unit. The repeat index (`3 of 8`) sits in the interval cell as
-`type.body.small`, not as a seventh number.
+`type.body.small`, not as a seventh number. Two more labels live inside the
+cells, never as extra numbers and never as a new region: the **control-mode chip**
+(`ERG` / `SIM`, `radius.sm`, `type.body.small`) next to the target label, and the
+**effective FTP** (`FTP 275 W`) in the target cell, shown when scaling has moved
+it away from the stored athlete FTP (requirements WKT-19, §8.9).
 
 ---
 
@@ -412,7 +414,7 @@ Rules:
 1. Tokens live in one theme file per platform, generated from a single source;
    both clients resolve `action.*` and `series.*` from it.
 2. CI token lint rejects literals in screen code — hex colours, font sizes,
-   radii, shadow values — and asserts the three notice action rects across the
+   radii, shadow values — and asserts the two notice action rects across the
    four C1/C2 permutations (NFR-30).
 3. Review checklist, applied to every UI change: no hard-coded primary; no
    layout animation; no colour-only status; the rail present when empty; every

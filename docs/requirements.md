@@ -2,7 +2,7 @@
 
 **Status:** draft for review · **Date:** 4 December 2026 · **Supersedes:** nothing
 **Companion documents:** [`market-analysis.md`](market-analysis.md) · [`style-guide.md`](style-guide.md)
-**This revision (2026-12-04):** six operator decisions folded in — Q5, Q7, Q9, Q12, Q13, Q14 (§11) — with the cluster moved to `should`/v1.x, the device port and English added, and the notice model gaining its "recoverable — no action" state.
+**This revision (2026-12-04):** four operator corrections — **Aim removed**, so the control modes are ERG and SIM only; the mid-workout **ERG↔SIM switch** and **FTP scaling in 1 % steps** specified as v1 must-haves (§8.8, §8.9); **established implementations made mandatory** for consensus and state replication (§13); and the fixed 15 s retry cadence replaced with an **exponential backoff** (§9.4). The field conventions the scaling and switch rules rest on are recorded in §14. The six earlier decisions — Q5, Q7, Q9, Q12, Q13, Q14 (§11) — stand.
 
 This is a requirements analysis, not a design. It states what the product must
 do and how we will know it does it. Architecture and storage engine stay open
@@ -126,13 +126,13 @@ Feature counts and v1 commitment:
 |---|---|---|---|---|
 | CAP-01 | 16 | 12 | 3 | 1 |
 | CAP-02 | 13 (12 active) | 10 | 1 | 1 |
-| CAP-03 | 19 | 16 | 2 | 1 |
+| CAP-03 | 21 | 18 | 2 | 1 |
 | CAP-04 | 11 | 8 | 3 | 0 |
 | CAP-05 | 9 | 4 | 4 | 1 |
 | CAP-06 | 15 | 10 | 4 | 1 |
-| CAP-07 | 19 | 16 | 3 | 0 |
+| CAP-07 | 20 | 17 | 3 | 0 |
 | CAP-08 | 19 | 0 | 18 | 1 |
-| **Total** | **121 (120 active)** | **76** | **38** | **6** |
+| **Total** | **124 (123 active)** | **79** | **38** | **6** |
 
 Counts exclude the one withdrawn row, LIVE-09, which CLU-10 supersedes; the row
 stays in the table because a feature ID is never reused.
@@ -169,12 +169,12 @@ honestly.
 | DEV-05 | must | Drive every device through one explicit state machine (idle, scanning, connecting, ready, degraded, reconnecting, lost, closed) and expose the current state per device. A ride starts with no device at all if that is all that is available, and a device that appears later is added mid-ride without ending the ride. |
 | DEV-06 | must | Detect a sample gap (no data within twice the expected period), keep recording everything else, mark the gap with start, end and cause, and never block the UI. After a locked screen or a backgrounded app the gap list names exactly which samples were missed, an OS-suspended BLE stack is stated explicitly instead of showing stale values as live, and a gap is never filled by interpolation. |
 | DEV-07 | must | Reconnect automatically with backoff (1, 2, 4, 8 s, capped at 15 s), re-request FTMS control permission, re-apply the last target, record every attempt, and never create a second ride or segment. |
-| DEV-08 | must | Switch control mode during a ride between ERG, resistance level and free/simulation without interrupting the recording, and log the change with a timestamp as an intervention. |
+| DEV-08 | must | Switch control mode during a ride between **ERG and SIM**, in both directions and at any point, without interrupting the recording, and log the change with a timestamp as an intervention. The workout-level rules at the switch — what happens to the setpoint, what the rider sees, the clock and the stored start mode — are WKT-18 and §8.8. A trainer that does not expose the simulation control refuses the switch with the reason and stays in ERG. |
 | DEV-09 | must | Run trainer calibration or spin-down where supported (FTMS opcode `0x13` or the vendor procedure), show progress and result, and store it with device identity and timestamp. ERG cannot start until calibration succeeds or the athlete explicitly skips it; a failed or timed-out procedure stores the trainer's reason and offers retry or skip. |
 | DEV-10 | must | Keep a per-ride connection log (connect, disconnect, error codes, control timeouts, calibration results) exportable as JSON and plain text. The plain-text export is readable without tooling, and neither export can omit an entry the other contains. |
 | DEV-11 | should | Remember paired devices and reconnect to them at ride start, preferring the last successful role assignment. Remembering means connected before the first tap, not merely listed: this is the precondition for the three-tap start (PLT-15, §8.6). |
 | DEV-12 | could | Support vendor-specific trainer services (Wahoo CPS, Tacx FE-C over BLE, Elite) behind the same device interface where FTMS is incomplete. |
-| ERG-01 | must | Drive every ERG target through one setpoint state machine (requested, applied, drift, retrying, warned, diverted, resolved); re-write the same target up to three times at 1, 2 and 4 s after a transient failure, never retry a permanent error, and record every attempt with time, target, acknowledgement and outcome (§9.2, §9.4), and raise no notice when a retry repairs the target, leaving the value row and the target trace unchanged. |
+| ERG-01 | must | Drive every ERG target through one setpoint state machine (requested, applied, drift, retrying, warned, diverted, resolved); re-write the same target on the exponential backoff of §9.4 (0.5, 1, 2, 4 and 8 s, then a 15 s cap; six writes per target), never retry a permanent error, and record every attempt with time, target, acknowledgement and outcome (§9.2, §9.4), and raise no notice when a retry repairs the target, leaving the value row and the target trace unchanged. |
 | ERG-02 | must | Decide that a target was not taken over by either detection rule in §9.3 — sustained deviation beyond `max(10 W, 5% of target)` over a 5 s window after settling, or an acknowledged write that leaves measured power within 5 W of its pre-write value for 10 s — and classify the fault as transient or permanent. |
 | ERG-03 | must | Acknowledge and resolve an open setpoint notice automatically within 2 s of the connection being restored and control re-acquired, once the target has been re-applied and measured power has stayed inside the band for 5 s, without a user click, recording the acknowledgement as automatic (§9.8), never resuming a paused workout and never switching a diverted workout back to ERG. |
 | ERG-04 | should | Write every setpoint write, retry, fault decision and notice transition to the per-ride connection log (DEV-10) with timestamps and error codes. |
@@ -204,10 +204,10 @@ the same series so they cannot disagree.
 | LIVE-07 | should | Let the athlete choose which metrics and graphs are visible per layout, persisted per client. |
 | LIVE-08 | could | Alert audibly and visually when actual power leaves the target band for more than 5 s. |
 | LIVE-09 | withdrawn | Withdrawn — superseded by CLU-10, which makes a second device on the same network a paired, mirrored cluster member (a `should`: the cluster is v1.x, §1) instead of a standalone read-only viewer. The ID is kept and not reused (§12). |
-| NTC-01 | must | Model every Race Mode notice with severity, cause, phase (warm-up or after the first interval), tone flag, **actionability** (`recoverable — no action` or `not recoverable — Pause/Aim/Sim`), its actions in fixed slots, and lifecycle (raised, escalated, acknowledged, resolved), shared unchanged by app and laptop under the parity contract (§9.5). |
+| NTC-01 | must | Model every Race Mode notice with severity, cause, phase (warm-up or after the first interval), tone flag, **actionability** (`recoverable — no action` or `not recoverable — Pause/Sim`), its actions in fixed slots, and lifecycle (raised, escalated, acknowledged, resolved), shared unchanged by app and laptop under the parity contract (§9.5). |
 | NTC-02 | must | Render notices in a dedicated notice rail — a reserved, fixed-height region that exists whether or not a notice is present — so the value row and the chart plot area never move, shrink or are covered (§9.6). |
 | NTC-03 | must | Sound a tone for a warm-up notice when audio is enabled, always paired with the visual notice and never as the only signal, and sound no tone once the workout has entered the first interval (§9.5). |
-| NTC-04 | must | Render notice actions in three fixed slots — Pause, Aim, Sim, in that order and at equal size — whenever a notice is actionable, and render **no action group at all** while the fault is recoverable; never reorder, insert or resize a slot when actionability or emphasis changes, and keep the rail's height as the slots appear or disappear; resolve emphasis only through the theme's primary, secondary and tertiary action tokens, so no screen hard-codes primary styling; a screen that applies primary emphasis outside the theme token fails review and the UI token assertion (§9.7). |
+| NTC-04 | must | Render notice actions in **two fixed slots — Pause then Sim**, at equal size — whenever a notice is actionable, and render **no action group at all** while the fault is recoverable; never reorder, insert or resize a slot when actionability or emphasis changes, and keep the rail's height as the slots appear or disappear; resolve emphasis only through the theme's primary and secondary action tokens, so no screen hard-codes primary styling; a screen that applies primary emphasis outside the theme token fails review and the UI token assertion (§9.7). |
 
 ### CAP-03: Workout library and execution
 
@@ -236,9 +236,11 @@ pedal stroke, and honest about what will be ridden.
 | WKT-14 | should | Import ZWO, ERG and MRC files into the native model, preserving repeat groups where the source expresses them. |
 | WKT-15 | could | Provide an in-app editor that writes the native format back to the folder. |
 | WKT-16 | must | Persist an FTP change the moment it is confirmed, and apply it to every `% FTP` target from the next segment boundary: the interval already running keeps the target it started with, no already-written setpoint is recomputed, and every load estimate recomputed after confirmation uses the new value. A pending edit is discarded only by an explicit cancel before confirmation, which leaves the stored value untouched; confirming writes through and survives restart (PLT-17). |
-| WKT-17 | must | Remember the control mode a workout **started** in — exactly one of **ERG or SIM** — and start the next workout in that mode, carrying it visibly on the pre-start screen with a one-tap override and recording the carried mode and its source in the ride. The value is written when the workout starts, not when it ends: a later failure, a fallback to Sim, an Aim diversion or a resistance change does not change what is remembered, and Start offers only those two modes. Aim is a non-controlling view (target displayed, no setpoint written), never a start mode, so it is never stored (§9.1, Q13). |
-| ACT-01 | must | Route a setpoint notice's actions only when the fault is **not recoverable** (§9.7): while it is recoverable the notice carries no action at all — the notice and the retry are the whole response — and when it stops being recoverable the three slots appear in place without re-raising or re-toning the notice, with **Sim** as the primary action, Aim secondary and Pause tertiary; perform the chosen action in one click without dismissing the notice. |
-| ACT-02 | must | Define the three actions without ending the ride: Pause stops the workout clock and releases the ERG target, keeping the notice until resume; Aim keeps the target as a displayed aim and stops ERG enforcement — a non-controlling view with no setpoint write, not a start mode (WKT-17); Sim releases ERG into free/simulation (DEV-08). Each action is recorded as an intervention and recording continues. |
+| WKT-17 | must | Remember the control mode a workout **started** in — exactly one of **ERG or SIM** — and start the next workout in that mode, carrying it visibly on the pre-start screen with a one-tap override and recording the carried mode and its source in the ride. The value is written when the workout starts, not when it ends: a later failure, a fallback to Sim, a mid-workout switch to SIM (WKT-18) or a change of the ride's FTP scale (WKT-19) does not change what is remembered, and Start offers only those two modes. The switch is a per-ride event, not a mode-memory write (§9.1, Q13). |
+| WKT-18 | must | Switch the control mode during the workout, in both directions and at any point, without ending the ride: **ERG → SIM** releases the ERG setpoint in one release command and stops enforcing a target, so the rider controls resistance or gears; **SIM → ERG** takes the target the plan calls for at that moment — recomputed against the effective FTP in force (WKT-19) — and holds it from the next setpoint write, through the ordinary retry policy (§9.4) when the write is not taken. The switch interrupts neither the recording nor the interval clock: no sample is dropped and the clock neither pauses nor jumps. It is recorded as an intervention with timestamp and block index, and it does **not** rewrite the stored start mode, which stays what the workout began in (WKT-17). The screen shows the mode in effect and labels the target as enforced in ERG or as a reference in SIM (§8.8, NFR-58). |
+| WKT-19 | must | Scale the FTP the workout is ridden at, not the plan: every workout starts at `n = 0` with `effectiveFTP = baseFTP`, and each **+1 %** step adds **1 % of the start value** to the effective FTP — `effectiveFTP = baseFTP × (1 + n/100)`, additive and never compounding — within a default of **50–200 % of the start FTP** (`n` from −50 to +100, a default to be confirmed, Q24). The interval percentages, the plan, the preview and the checksum do **not** change; every `% FTP` target and ramp endpoint becomes `percentage × effectiveFTP` (absolute-watt targets are untouched); the workout screen shows the live effective FTP; in ERG the setpoint follows at the next setpoint write and never jumps to the end of a ramp, in SIM only the display changes; the ride stores the base FTP, the step count and the watts actually ridden, and a completed interval keeps the watts it was ridden at (§8.9, NFR-59). |
+| ACT-01 | must | Route a setpoint notice's actions only when the fault is **not recoverable** (§9.7): while it is recoverable the notice carries no action at all — the notice and the retry are the whole response — and when it stops being recoverable the **two** slots appear in place without re-raising or re-toning the notice, with **Pause** the primary action and **Sim** secondary; perform the chosen action in one click without dismissing the notice. |
+| ACT-02 | must | Define the **two** actions without ending the ride: Pause stops the workout clock and releases the ERG target, keeping the notice until resume; Sim releases ERG into free/simulation (WKT-18, DEV-08), so the target stays displayed as a reference and no setpoint is written. Each action is recorded as an intervention and recording continues. |
 
 The template model, render rules and adjustment algorithm are specified in §8.
 
@@ -353,6 +355,7 @@ facts, only on presentation.
 | PLT-17 | must | Keep athlete values — FTP and zones, settings, modes, templates and rides — in a local store that is readable and writable with the server stopped, surviving restart, app update, update of the server and 30 days offline, with no server required to open, edit or ride and no configured value held only in memory for the session. The local copy is authoritative for the values the client last wrote; the disagreement rule is in the paragraph below and the durability target is NFR-32. |
 | PLT-18 | must | Reach every device through **one port** and nothing else: the port declares discovery, the per-device state machine (DEV-05), read streams, control commands and calibration as its own types; all BLE and ANT+ code lives in **adapters** behind it. No module in the UI, chart, notice, workout-execution or analysis layer may import a radio stack, a platform BLE API (`CoreBluetooth`, Android Bluetooth, BlueZ/WinRT) or an ANT+ library — a boundary violation is a build failure, not a review note (NFR-56). The laptop's BLE path is a **bridge adapter** behind the same port (a local bridge service the UI talks to), which is what lets a browser UI be a full mesh member (CLU-13): swapping the bridge for a native adapter, or adding the ANT+ adapter, changes no code above the port. |
 | PLT-19 | must | Ship the product in **English**: every user-visible string, notice, error message, exported log and document is English in v1, and no screen depends on a locale-specific format for a number, date or duration. Localisation is not a v1 requirement and no string table, language switch or runtime translation layer is built; the copy is nevertheless kept in one place per client so a second language is additive (NFR-57). |
+| PLT-20 | must | Reuse an established implementation for every protocol that has one: quorum, election and fencing come from a maintained **Raft** library, replicated session state from a maintained **CRDT/state-synchronisation** library, and LAN discovery from mDNS/DNS-SD through the platform's implementation or a maintained library. No hand-written consensus, lease, log-replication, CRDT or mDNS protocol may ship: every row of §13 is either a pinned dependency with a stated licence and release, or a row that says plainly that no maintained option exists. A subsystem §13 names, implemented from scratch, is a defect and not a shortcut (NFR-60). |
 
 **Local-first values, and who wins when the two clients disagree.** Athlete
 values — FTP and zones, settings, mode memory, templates and rides — live on the
@@ -424,12 +427,12 @@ and no cluster is a complete v1, and the reverse is not.
 | CLU-03 | should | Maintain one replicated membership table that states, for every member, its session role (`Main`, `Mirrored`, `joining`, `offline`) and, for every peripheral in the inventory, its owner and its controller, converging it on every member within 1 s of a change. Session role, ownership and control are separate columns and are never inferred from one another; the table is the sole authority on who may write (CLU-07); and a device may be Main while owning nothing (CLU-04). |
 | CLU-04 | should | Score every **peripheral's link**, not the device: a 1–3 value computed by its owner every 2 s from that link's transport (cable where the peripheral supports it), RSSI, control round-trip p50/p95 over 10 s, packet loss and reconnects in the last 5 min — 3 = cable, or wireless at RSSI ≥ −60 dBm, RTT p95 ≤ 30 ms, loss ≤ 0.5% and no reconnect; 2 = RSSI ≥ −75 dBm, RTT p95 ≤ 80 ms, loss ≤ 2% and at most one reconnect; 1 = anything worse (§8.7.1). Rank Main by an **internal election weight** built from that device's own reach (wired 6, good wireless 4, usable 2, marginal 1) plus the highest peripheral link score it owns (0–3): highest weight wins, ties go to the most peripherals published, then the lower peripheral round-trip, then the smaller device ID. The weight is never shown to the athlete. |
 | CLU-05 | should | Treat a device whose own link to the mesh is marginal — reach 1, or not yet measured — as **ineligible for Main but not excluded from the mesh**: it stays Mirrored, may own and publish peripherals, keeps recording and contributing samples, and is skipped by the election while its reach is marginal. A peripheral whose link scores 1 is still owned and controlled normally, because a marginal link is still a link (Q23). With no eligible candidate the session continues locally on every device, the last authority keeps the clock and the recording but makes no peripheral write, and a warning notice states `no eligible Main` until a member's reach returns to 2, at which point the election runs without waiting for the cooldown. |
-| CLU-06 | should | Require a quorum before any peripheral write, any controller grant, any election result and any role change, with exactly one controller per peripheral while it holds (§8.7.2). From **N = 3** the quorum is a majority, `floor(N/2)+1` (3 → 2, 4 → 3). At **N = 2** the quorum is the pair **Main + Mirror**, and only the Main participates in it: the Main writes while it is alive, and a Mirror that sleeps, backgrounds, loses Wi-Fi or leaves never takes quorum away from it, so a two-device session keeps trainer control when one device naps. A Mirror is never a controller at N = 2 and cannot be granted a lease without a quorum that includes the Main, so the pair cannot produce a second writer; if the Main itself is lost at N = 2 nothing can be granted until it returns or a third device joins, and the session records without control meanwhile. Elections and controller grants take a monotonic **fencing token** from the same quorum, so two candidate Mains cannot both be granted: only the higher fence may act. On quorum loss every controller stops writing within 200 ms, the session and its recording continue locally on each device, the Main keeps the session identity but is marked `no quorum`, and a warning notice states that the trainer is no longer controlled; when quorum returns, control resumes and the notice resolves without a click. |
+| CLU-06 | should | Require a quorum before any peripheral write, any controller grant, any election result and any role change, with exactly one controller per peripheral while it holds (§8.7.2). From **N = 3** the quorum is a majority, `floor(N/2)+1` (3 → 2, 4 → 3). At **N = 2** the quorum is the pair **Main + Mirror**, and only the Main participates in it: the Main writes while it is alive, and a Mirror that sleeps, backgrounds, loses Wi-Fi or leaves never takes quorum away from it, so a two-device session keeps trainer control when one device naps. A Mirror is never a controller at N = 2 and cannot be granted a lease without a quorum that includes the Main, so the pair cannot produce a second writer; if the Main itself is lost at N = 2 nothing can be granted until it returns or a third device joins, and the session records without control meanwhile. Elections and controller grants take a monotonic **fencing token** from the same quorum, so two candidate Mains cannot both be granted: only the higher fence may act. On quorum loss every controller stops writing within 200 ms, the session and its recording continue locally on each device, the Main keeps the session identity but is marked `no quorum`, and a warning notice states that the trainer is no longer controlled; when quorum returns, control resumes and the notice resolves without a click. Quorum, election and fencing are provided by the maintained Raft implementation named in §13 (PLT-20), not by a protocol written for this product; the behaviour above is what that implementation must deliver. |
 | CLU-07 | should | Grant writes **per peripheral** as a lease carrying the peripheral ID, the controller's device ID and a monotonically increasing fence token, TTL 3 s, renewed every 1 s against a quorum acknowledgement. The owner is the default controller; when the controller is not the owner, each command is routed to the owner, written by the owner and acknowledged back (§8.7.3). A failed renewal or an expired lease stops writes; a second claimant is refused unless it presents a higher fence; two devices that both believe they control one peripheral stop writing within 200 ms, the quorum-issued higher fence wins, and the loser becomes a reader. |
-| CLU-08 | should | Replicate settings, athlete values, the adjusted workout plan, interval boundaries, live metrics, session state and the **peripheral inventory with its owner and controller per peripheral**, with value writes sequenced by the Main — a Mirrored edit is proposed to the Main and applied in its order, never applied locally first — live metrics at 1 Hz, and interval transitions and inventory changes as events. A value conflict keeps the PLT-17 rule of last writer wins per key on `updated_at` with the Main's sequence ordering an exact tie, and one cluster session keeps one ride ID on every member. |
+| CLU-08 | should | Replicate settings, athlete values, the adjusted workout plan, interval boundaries, live metrics, session state and the **peripheral inventory with its owner and controller per peripheral**, with value writes sequenced by the Main — a Mirrored edit is proposed to the Main and applied in its order, never applied locally first — live metrics at 1 Hz, and interval transitions and inventory changes as events. A value conflict keeps the PLT-17 rule of last writer wins per key on `updated_at` with the Main's sequence ordering an exact tie, and one cluster session keeps one ride ID on every member. The replicated state is carried by the maintained CRDT/state-synchronisation implementation named in §13 (PLT-20), not by a hand-written operation log or snapshot protocol. |
 | CLU-09 | should | Hand a late joiner one atomic snapshot before it renders anything live — session identity and state, the adjusted plan, the current interval and repeat index, elapsed and remaining, the membership table, the peripheral inventory with owner and controller, and the last 120 s of metrics at 1 Hz — showing `joining` until the snapshot is applied, then consuming increments from the snapshot's sequence number, and never rendering a partially applied session (§8.7.4). |
 | CLU-10 | should | Mirror every session action on every member within 1 s: start, pause, resume, skip, target change and finish begun on any device appear on all others with the same numbers, including the same displayed values when the source is proxied through another device. A Mirrored device renders the workout layout read-only — control affordances disabled with the reason `controlled by <device>` — and offers one `Take over` action that requests an explicit handover of session authority (PLT-03, ≤ 2 s). It keeps a local shadow log of the replicated stream so a failover loses nothing it saw, a cluster ride finalises once under one ride ID from the Main's log, and a shadow log that disagrees is a conflict for review, not a merge (PLT-17, DATA-02). |
-| CLU-11 | should | Treat leadership as continuous, not a one-time decision: heartbeat the Main every 500 ms, declare it lost after three missed beats (≈1.5 s), and re-elect also when its reach degrades, a peripheral it owns loses a link-score step, a controller's link breaks, or a challenger's weight beats it by the margin after the cooldown (§8.7.1). Any member may call the election; the quorum grants one new session fence; the new Main continues the **same plan at the same elapsed position and under the same ride ID** — a mid-interval handover never restarts the workout — and the demoted device becomes Mirrored within 200 ms and may not call another election for 30 s. |
+| CLU-11 | should | Treat leadership as continuous, not a one-time decision: heartbeat the Main every 500 ms, declare it lost after three missed beats (≈1.5 s), and re-elect also when its reach degrades, a peripheral it owns loses a link-score step, a controller's link breaks, or a challenger's weight beats it by the margin after the cooldown (§8.7.1). Any member may call the election; the quorum grants one new session fence; the new Main continues the **same plan at the same elapsed position and under the same ride ID** — a mid-interval handover never restarts the workout — and the demoted device becomes Mirrored within 200 ms and may not call another election for 30 s. The election and its heartbeat are the maintained Raft implementation's (§13, PLT-20), not a custom leader-election protocol. |
 | CLU-12 | should | Announce role change, a peripheral link-score step change, quorum loss and restoration, controller change, a peripheral lost, a peripheral conflict, `no eligible Main` and a pending pairing request in the existing reserved notice rail (§9.6, style guide §9) at `info` or `warning` severity, with no action slots, and never as a modal, toast, sheet or layout change: the value row and chart plot area keep their bounding boxes (NFR-27), the status strip (style guide §9) and the role badge update immediately, and a cluster notice queues behind an open ERG setpoint notice instead of replacing it. |
 | CLU-13 | should | Join as a display-only member with no BLE and no trainer connection (a Google TV, a wall tablet): it renders the workout layout at 10-foot density, counts toward quorum, owns nothing and holds no lease, and is elected Main like any other member when its weight wins (CLU-04). |
 | CLU-14 | could | Extend one session across networks through the self-hosted server as a relay, with the same quorum and single-controller lease and a separate latency budget; ownership never leaves a device that can reach the peripheral directly, so a relay-only member can be Main but never an owner. |
@@ -492,7 +495,7 @@ device — a display-only member is sufficient unless the case names a driver.
 | NFR-02 | Power-loss loss | Maximum ride data lost when power is cut. | ≤ 1 s | Pull power at a random point; count recovered samples versus a parallel reference recording |
 | NFR-03 | Reconnect | Time from a device advertising again to `ready`, with control re-acquired. | p50 ≤ 5 s, p95 ≤ 10 s | 20 forced power cycles; measure each |
 | NFR-04 | Staleness | Time from a missed sample to a visible stale indicator. | ≤ 2 s | Disconnect a sensor; measure screen change |
-| NFR-05 | Control timeout | Every control command has a bounded wait; no unbounded UI block. | 2 s timeout, ≤ 3 retries | Inject a non-responding control point |
+| NFR-05 | Control timeout | Every control command has a bounded wait; no unbounded UI block. | 2 s timeout per command; retries bounded by the §9.4 ladder (six writes per target, then the 15 s cap) | Inject a non-responding control point |
 | NFR-06 | Gap definition | A gap is declared when no sample arrives within twice the expected period; gaps are stored with cause. | 100% of gaps recorded | Fault injection: 5 s, 30 s, 5 min |
 | NFR-07 | Ride length | Continuous capture without restart. | 12 h | Soak test with synthetic source |
 | NFR-08 | Clock | Monotonic timestamps within a ride; wall-clock offset recorded at start; drift corrected. | ≤ 50 ms drift per hour | Compare against NTP-synced reference over 4 h |
@@ -514,10 +517,10 @@ device — a display-only member is sufficient unless the case names a driver.
 | NFR-24 | Data integrity | Checksums per log segment; fsync at least every second; verify on read. | 0 undetected corruptions in fault injection | Corrupt a segment deliberately; expect detection |
 | NFR-25 | API | Versioned JSON API with stable error codes. | `/v1`, documented codes | Contract tests |
 | NFR-26 | Testability | Device layer can be driven by a simulated source implementing FTMS semantics and fault modes. | Simulator covers connect, drop, delay, malformed, permission loss | CI runs the feature-level device tests against it |
-| NFR-27 | Notice layout stability | A notice occupies its own reserved rail; the value row and the chart plot area must not move, resize or be occluded when a notice appears, is replaced, changes its actionability (none ↔ three slots), changes its emphasis or disappears. | 0 layout shift in the metrics and chart regions; identical bounding boxes (0 px); no overlap | Measure element boxes and diff screenshots in five rail states (empty, recoverable notice with no actions, actionable notice, second notice queued, resolved) on app portrait and landscape and on the laptop, at 100% and 200% text |
-| NFR-28 | Fault-to-notice latency | Time from the fault decision (§9.3) to a visible notice and tone onset; and from the first out-of-band evidence to the notice when retries are exhausted. | Decision to notice ≤ 500 ms p95 (1 s max); first evidence to notice ≤ 15 s p95 | Simulated trainer with scripted no-response and drift; instrument timestamps at source, decision and render |
+| NFR-27 | Notice layout stability | A notice occupies its own reserved rail; the value row and the chart plot area must not move, resize or be occluded when a notice appears, is replaced, changes its actionability (none ↔ two slots), changes its emphasis or disappears. | 0 layout shift in the metrics and chart regions; identical bounding boxes (0 px); no overlap | Measure element boxes and diff screenshots in five rail states (empty, recoverable notice with no actions, actionable notice, second notice queued, resolved) on app portrait and landscape and on the laptop, at 100% and 200% text |
+| NFR-28 | Fault-to-notice latency | Time from the fault decision (§9.3) to a visible notice and tone onset; and from the first out-of-band evidence to the notice when retries are exhausted. | Decision to notice ≤ 500 ms p95 (1 s max); first evidence to notice ≤ 28 s p95, ≤ 30 s max (§9.4's escalation point) | Simulated trainer with scripted no-response and drift; instrument timestamps at source, decision and render |
 | NFR-29 | Notice accessibility | Every tone has an equivalent visual notice; the tone is never the only signal; the visual notice is complete with audio muted; no tone after the first interval. | 100% of notices; WCAG 2.1 AA; tone ≤ 2 s, once per notice | Manual matrix with audio on and off, screen reader and 200% scaling; verify silence after the first work interval |
-| NFR-30 | Action slot stability | Notice actions keep three fixed slots (Pause, Aim, Sim) in a fixed order and size **whenever the notice is actionable**; an actionability change (recoverable → not recoverable) only reveals the slots and resolves emphasis, it never reorders, inserts or resizes an existing slot; in the recoverable state the notice renders no action group at all (§9.7). | Slot rects identical across every actionable transition (0 px); only the resolved theme token differs; the recoverable state renders zero action controls and the rail keeps its height (0 px shift in the value row and chart, NFR-27) | Measure all three rects across the escalation and the restored/re-raised cases and assert the computed token; assert zero action controls in the recoverable state; review rejects any screen that hard-codes primary emphasis |
+| NFR-30 | Action slot stability | Notice actions keep **two fixed slots (Pause, Sim)** in a fixed order and size **whenever the notice is actionable**; an actionability change (recoverable → not recoverable) only reveals the slots and resolves emphasis, it never reorders, inserts or resizes an existing slot; in the recoverable state the notice renders no action group at all (§9.7). | Slot rects identical across every actionable transition (0 px); only the resolved theme token differs; the recoverable state renders zero action controls and the rail keeps its height (0 px shift in the value row and chart, NFR-27) | Measure both rects across the escalation and the restored/re-raised cases and assert the computed token; assert zero action controls in the recoverable state; review rejects any screen that hard-codes primary emphasis |
 | NFR-31 | Three-tap start | Taps from a cold start to the workout controlling the trainer on the primary path, with the trainer and sensors already paired; a tap is one discrete press, with no scroll, typing, long-press or menu traversal (§8.6). | ≤ 3 taps, and ≤ 5 s from the first usable screen to the first acknowledged target; exactly 1 extra tap per missing device | The by-hand procedure in §8.6, 10 cold starts on each path; every run passes, and any scroll, typing or menu visit fails the run even under three taps |
 | NFR-32 | Local-first values | Athlete values (FTP, zones, settings, modes, templates, rides) are stored on the client, readable and writable with the server stopped, and survive restart, app update, server update and 30 days offline. | 100% of listed values present and editable with the server down; 0 values lost across 10 restarts and 4 updates; 0 server round-trips to read them | Stop the server, cold-start each client, change FTP, a mode and a setting, restart and update both, then restore the server and diff every value; 30-day airplane-mode run with a weekly restart |
 | NFR-33 | Config write durability | Time from a confirmed FTP edit to a durable entry in the athlete record, and its effect on the running plan. | Durable ≤ 1 s; applied at the next segment boundary; the running interval's target unchanged | Edit FTP mid-interval, kill the client immediately, relaunch and read the record back; confirm the running interval kept its watts and the next boundary used the new FTP |
@@ -545,6 +548,9 @@ device — a display-only member is sufficient unless the case names a driver.
 | NFR-55 | Internal weight | Whether a device-level quality rating reaches the athlete, and whether the election weight is reproducible. | 0 device ratings, rankings or scoreboards in any client surface (screens, notices, strip, accessibility tree, logs shown to the athlete); every member computes the same weight and the same winner from the same inputs | UI assertion over the accessibility tree of every screen and the strip; then a scripted run where two members compute the weight from an identical replicated table and must agree, and a review check that the weight appears only in internal tracing |
 | NFR-56 | Device-port boundary | No module in the UI, chart, notice, workout-execution or analysis layer may import a radio stack, a platform Bluetooth API (`CoreBluetooth`, Android Bluetooth, BlueZ/WinRT) or an ANT+ library; every device path is an adapter behind one port (PLT-18). | 0 forbidden imports anywhere outside the adapter directories; 3 adapters — direct BLE, the laptop bridge, the fault simulator — pass the identical port-contract suite; swapping the adapter changes no file above the port | A dependency-lint rule in CI that fails the build on a forbidden import edge (and a second run proving it fails on a deliberately planted import); the port-contract suite executed once per adapter against the same fixtures |
 | NFR-57 | Language | The product's language: every user-visible string, notice, error message, exported log and document. | 100% English in v1; 0 locale-dependent string tables, language switches or runtime translation paths required; no screen renders a locale-formatted number, date or duration that changes meaning | Review of every screen's string catalogue, the notice texts and the exported connection log against a single per-client copy file; run the UI under two OS locales (en-GB and de-DE) and assert identical strings and number formats |
+| NFR-58 | Mid-workout mode switch | Whether the ERG↔SIM switch releases or takes the setpoint as defined (§8.8), and whether it disturbs the record or the clock. | ERG → SIM releases the setpoint in one command (≤ 1 s); SIM → ERG holds the current interval target (≤ 2 s p95); 0 dropped samples and 0 ms of clock discontinuity across any switch; the stored start mode is unchanged in 100% of switches | 10 switches per direction at random points — inside a ramp, inside a steady block, while paused, while a notice is open — against an uninterrupted control ride on the same plan; diff the sample log, the clock and the interval boundaries; read the mode-memory record back after the ride |
+| NFR-59 | Mid-workout scaling | The step arithmetic, the bounds, the scope and what the record keeps. | `effectiveFTP = baseFTP × (1 + n/100)`: 10 steps on a 250 W base give 275.0 W, not 276.2 W — 0 deviation from the additive formula across 100 random step counts, including mixed up/down runs; 1 % steps; 50–200 % of the start FTP accepted, 49 % and 201 % refused with the nearest valid value; interval percentages, plan, preview and checksum unchanged; `% FTP` targets and ramp endpoints recomputed, absolute-watt targets untouched; the displayed effective FTP updates ≤ 100 ms after a step; ERG setpoint follows at the next write (≤ 1 s) with no jump to a ramp's end; SIM sets no setpoint; the stored ride carries base FTP, step count and ridden watts, and a completed interval's stored targets equal the watts it was ridden at | 100 random step sequences spanning both bounds and mixed directions, on a template that mixes `% FTP` and absolute targets; recompute every target from the stored base FTP and step count and diff it against the executed trace; read the interval table and the recorded effective FTP back after the ride |
+| NFR-60 | Build-vs-reuse | Whether every subsystem §13 names is an established implementation, and whether any protocol it names was hand-written. | Every §13 row is either a dependency present in the lockfile with its licence, or marked "no maintained option"; 0 hand-written Raft, CRDT or mDNS protocol implementations in the tree | Dependency inventory generated in CI: each §13 row resolves to a locked version and a licence file, and a newer upstream release is reported without failing; an import/socket lint (the NFR-56 shape) fails the build on consensus, CRDT or mDNS protocol code outside the named dependency |
 
 ---
 
@@ -1027,6 +1033,85 @@ numbers — until it is live (CLU-09).
 | Two devices connect to the trainer | Control permission is the arbiter: both stop within 200 ms, one owner and one controller remain, the loser becomes a reader, and the conflict is in the connection log (CLU-17) |
 
 
+### 8.8 Switching control mode during the ride
+
+The mode is not fixed for the ride (WKT-18). ERG holds a power target; SIM lets
+the rider change resistance or gears. Both are legitimate mid-workout, and the
+switch is one control, available at any point — inside a ramp, inside a steady
+block, while paused, and while a notice is open.
+
+| At the switch | What the system does | What the rider sees |
+|---|---|---|
+| **ERG → SIM** | One release: the ERG target stops being enforced, no further setpoint is written, and the trainer follows simulated resistance (FTMS simulation parameters, `0x11`). The setpoint machine leaves `applied` for `idle` (§9.2). An open ERG notice stays open until it is acknowledged or resolved, because the fault it describes is still unresolved | The mode chip reads **SIM**; the target stays on screen as a **reference** line and the delta is still computed against it; the intervention appears in the interval list |
+| **SIM → ERG** | The target for the current segment — the plan's percentage applied to the effective FTP in force (WKT-19) — is written at the next write slot and held. If the write is not taken, the ordinary retry policy runs (§9.4) and a notice follows §9.7; the switch itself is never retried as a mode change | The mode chip reads **ERG**; the target trace becomes the enforced target, labelled as enforced rather than as a reference |
+
+Rules:
+
+1. **The clock does not notice.** The interval clock keeps running through the
+   switch in both directions: it is not paused, not restarted and not re-based.
+   A switch inside a ramp does not reset the ramp's elapsed position.
+2. **The record does not notice.** No sample is dropped, no gap is written and
+   the sample rate is unchanged. The switch is stored as an intervention with
+   its timestamp and block index, the same shape as a pause or a skip.
+3. **The setpoint is released, not abandoned.** ERG → SIM sends one explicit
+   release, and the machine does not keep re-writing a target the trainer is no
+   longer expected to hold. SIM → ERG re-enters `requested` with the current
+   target.
+4. **Memory is what the workout started in.** The switch changes the ride, never
+   the stored start mode (WKT-17): a workout that started in ERG and finished in
+   SIM is remembered as ERG, and the next Start pre-selects ERG.
+5. **Capability is checked, not assumed.** A trainer that does not expose the
+   simulation control refuses SIM with the reason on screen and stays in ERG,
+   and the refusal is recorded like any other control error. A read-only trainer
+   (DEV-01) cannot enter ERG at all.
+6. **Nothing else changes.** The plan, its checksum, the segment list and the
+   interval boundaries are untouched (§8.4); the switch is an intervention, not
+   an edit.
+
+### 8.9 Scaling the workout during the ride
+
+A workout is a percentage plan, and scaling changes **the FTP it is ridden at**,
+not the percentages (WKT-19). An interval programmed at 80 % FTP stays at 80 % in
+the plan, in the preview and in the interval table; what moves is the wattage
+that 80 % resolves to.
+
+| Item | Rule |
+|---|---|
+| Step | One press of `+` or `−` adds or removes **1 % of the start FTP** — `baseFTP / 100` watts — as an absolute increment |
+| Arithmetic | `effectiveFTP = baseFTP × (1 + n/100)`, with `n` the number of 1 % steps since the workout started, 0 at Start. Steps are **additive against the start value, never compounding**: `n = 2` is 102 % of base, not 101 % × 101 % |
+| Range | `effectiveFTP` between **50 % and 200 % of the start FTP**, i.e. `n` from **−50 to +100**. This is a **default to be confirmed** (Q24), not a value the operator named. The field's precedent is narrower (±25 %, §14.1). The control and the plan builder enforce the same bounds and refuse a value outside them with the nearest valid one (the WKT-08 shape) |
+| Start value | `n = 0` and `effectiveFTP = baseFTP` for every workout. It is a per-ride input, not a setting: not remembered between rides, not written to the athlete record and not carried into the next Start |
+| Targets | Every `% FTP` target and ramp endpoint is recomputed as `percentage × effectiveFTP` against the FTP the plan resolves (WKT-16). **Absolute-watt targets are not scaled** — they are absolute by definition — and the screen says so when a scaled workout contains one |
+| Display | The workout screen shows **`effectiveFTP` live** — the scaled value, labelled `FTP`, not as the stored athlete FTP — in the target cell, as a label and not a seventh metric (LIVE-01, style guide §10), updating on every step (≤ 100 ms). The stored athlete FTP and every pre-start figure (WKT-09) keep the base value |
+| ERG | The setpoint for the current target follows `effectiveFTP` at the next setpoint write, at most 1 s later (the WKT-11 cadence). Inside a ramp the ramp is re-based from its current position to the scaled endpoint; the setpoint never jumps to the end of the ramp |
+| SIM | The displayed target, the delta and the graph change; **no setpoint is written**, because SIM enforces nothing (WKT-18, §8.8) |
+| Graph and preview | The **live target trace**, the remaining-work and load estimates re-render with the scaled watts within 100 ms (the WKT-10 budget). The template profile, the thumbnail, the plan's percentages and the executed plan's checksum do **not** change |
+| Record | The ride stores `baseFTP`, the step count `n` (equivalently `effectiveFTP`) at every change with its ride-relative timestamp, and the watts actually ridden. The interval table stores the target watts each interval was executed at, so an interval that has already been completed keeps the watts it was ridden at and the ride re-reads without ambiguity months later |
+| Interaction with an FTP change | A confirmed FTP edit (WKT-16) changes `baseFTP` from the next segment boundary and `n` carries over, so the effective value is recomputed on the new base; the two never fight over one target |
+
+**Worked example.** Base FTP 250 W, and the template's work interval is programmed
+at 80 % FTP:
+
+| Steps `n` | Effective FTP | The 80 % interval requires |
+|---|---|---|
+| 0 | 250.0 W | 200.0 W |
+| 1 | 252.5 W | 202.0 W |
+| 10 | 275.0 W | 220.0 W |
+
+`250 × (1 + 10/100) = 275.0 W`, so the interval is `0.80 × 275.0 = 220.0 W`. A
+compounding reading would give `250 × 1.01¹⁰ = 276.2 W` and 220.9 W — that is not
+the model. Each press is **2.5 W, always**, because it is 1 % of the *start*
+value, and the percentage in the plan never moves.
+
+This is the field's convention, not an invention: the workout's percentages stay,
+one intensity value moves, and the change lasts only for the ride (§14.1).
+
+Scaling is not a pre-start adjustment: it does not rewrite the adjusted plan
+object, its percentages, its checksum or the template, and it does not replace the
+plan stored with the ride. It is a per-ride FTP offset with its own trace,
+recorded so that a ride read back months later explains why the watts do not match
+the file's percentages at the athlete's current FTP.
+
 ---
 
 ## 9. Failure handling in Race Mode: ERG setpoint and notices
@@ -1049,8 +1134,7 @@ has a fixed place to live.
 |---|---|
 | Race Mode | Workout execution with ERG enforcement: the client holds the trainer's controller lease and writes each target power. |
 | Control mode | What Start begins in and what ERG enforcement means: **ERG** or **SIM**. These are the only two values memory can hold (WKT-17). |
-| Aim Mode | A **non-controlling view**, not a control mode: the target power stays displayed and recorded as the aim, no setpoint is written, and ERG enforcement stops so the athlete controls resistance or gears. It is entered only from an open ERG notice, never at Start, and it is never remembered. |
-| Sim | Free/simulation control (DEV-08): the trainer follows simulated resistance; no target is enforced. |
+| Sim | Free/simulation control (DEV-08, WKT-18): the trainer follows simulated resistance and no target is enforced. It is a start mode when chosen at Start and reachable mid-workout through the switch (§8.8). |
 | Setpoint | One target power for one segment, as written to the trainer. |
 | Settling time | 6 s after a target write is acknowledged, or the end of the defined target ramp if that is later. |
 | Disturbance | A setpoint fault that is permanent or survives the retry budget. A single failed write that a retry repairs is not a disturbance and raises no notice. |
@@ -1061,26 +1145,17 @@ has a fixed place to live.
 **Mode memory (WKT-17, Q13 closed 2026-12-04) is written at Start, not at the
 end.** The remembered value is exactly one of **ERG or SIM** — what the workout
 began in. Nothing that happens after the first target write touches it: a
-failure, a retry, a fallback to Sim, an Aim diversion or a change of resistance
-are events inside the ride, and the next Start reads the mode the previous ride
-*started* in. Because Start offers only those two modes and Aim is a view rather
-than a mode, Aim can never be stored (§11, Q13).
+failure, a retry, a switch to SIM mid-workout (WKT-18) or a change of the ride's FTP
+scale (WKT-19) are events inside the ride, and the next Start reads the mode
+the previous ride *started* in. Because Start offers only those two modes and the
+mid-workout switch writes no memory, the memory can hold nothing else (§11, Q13).
 
-**What that reading changed, line by line (Q13).** Aim is not written as a
-control mode anywhere in this document any more:
-
-| Line | Before | Now |
-|---|---|---|
-| WKT-17 | "the mode each workout actually ran in … Aim → next starts Sim" | the mode the workout **started** in, ERG or SIM only, written at Start |
-| §9.1, `Aim Mode` term | "The target power stays displayed … ERG enforcement stops" (a mode) | a **non-controlling view**, no setpoint written, never a start mode |
-| §9.1, mode-memory paragraph | "Ending a workout in Aim does not alter that workout" | written at Start; failure, fallback, Aim and resistance change nothing |
-| ACT-02 | "Aim keeps the target as a displayed aim" | same, plus explicitly a view with no setpoint write and not a start mode |
-| §9.7 action table | "resistance or gears left to the athlete" | "no setpoint written — a non-controlling view, not a mode" |
-| §8.6 pre-selection | "the remembered control mode (WKT-17)" | unchanged wording; the value is now one of exactly two modes |
-
-`diverted (paused | aim | sim)` in §9.2 stays: it names the three ways a notice
-can leave ERG, which is a per-ride diversion, not a mode. No other line in the
-document mentions Aim as a mode.
+**Aim was removed on 2026-12-04.** It was never part of the operator's concept —
+a mis-transcription — so it appears in no feature, no §9 state, no action slot
+and no style-guide rule. The two control modes are ERG and SIM, and the
+actionable notice offers **Pause (primary) and Sim**, nothing else.
+`diverted (paused | sim)` in §9.2 names the two ways a notice can leave ERG: a
+per-ride diversion, not a mode.
 
 ### 9.2 ERG setpoint state machine
 
@@ -1109,19 +1184,19 @@ retry keeps running, and no action is offered at all.
                       ▼
                    resolved
 
-  warned ──user action──▶ diverted (paused | aim | sim) ──resume / new segment──▶ requested
+  warned ──user action──▶ diverted (paused | sim) ──resume / new segment──▶ requested
 ```
 
 | State | Meaning | Entered from | Leaves to |
 |---|---|---|---|
-| `idle` | No ERG target is being enforced: before Start, in Aim or Sim, or after the ride ends. | — | `requested` on the first target or on resume |
+| `idle` | No ERG target is being enforced: before Start, in SIM, or after the ride ends. | — | `requested` on the first target or on resume |
 | `requested` | Target written; waiting for acknowledgement (at most 2 s) and then for the settling window (6 s). One command in flight only. | `idle`, `applied` (new target), `diverted` (resume) | `applied` once acknowledged and inside the band after settling; `retrying` on a transient error; `warned` on a permanent error |
 | `applied` | Acknowledged and measured power inside the band after settling. | `requested`, `retrying` | `drift` on D1 or D2; `requested` at the next target |
 | `drift` | The detection rule has fired on an applied target. No notice yet. | `applied` | `retrying` for a transient fault; `warned` for a permanent fault |
 | `retrying` | Attempt *n* of 3 in progress; the athlete sees no notice. | `drift` | `applied` on success (silent close); `advisory` when the budget is exhausted and C2 still holds; `warned` when it is exhausted and C2 does not |
 | `advisory` | **Recoverable — no action.** The notice is raised, no action is offered, and the retry path stays open at a slow cadence (§9.4). | `retrying` (C2 true) | `resolved` when a retry is applied and held, or restoration completes (§9.8); `warned` when C2 turns false |
-| `warned` | **Not recoverable.** Notice raised with the three actions; retries stopped; waiting for an action or restoration. | `retrying`, `requested` (permanent error), `advisory` (escalation) | `diverted` on an action; `resolved` on automatic acknowledgement |
-| `diverted` | Pause, Aim or Sim chosen; notice remains until resolved. | `warned` | `idle` on Aim or Sim; `requested` on resume in ERG; `resolved` at ride end |
+| `warned` | **Not recoverable.** Notice raised with the two actions; retries stopped; waiting for an action or restoration. | `retrying`, `requested` (permanent error), `advisory` (escalation) | `diverted` on an action; `resolved` on automatic acknowledgement |
+| `diverted` | Pause or Sim chosen; notice remains until resolved. | `warned` | `idle` on Sim; `requested` on resume in ERG; `resolved` at ride end |
 | `resolved` | Notice acknowledged and closed. | `advisory`, `warned`, `diverted` | `idle` or `requested`, according to the active mode |
 
 Transition rules:
@@ -1138,7 +1213,7 @@ Transition rules:
 4. `advisory` and `warned` are the **same fault at two actionabilities**, not two
    faults: a notice raised in `advisory` escalates to `warned` in place when C2
    turns false — same `notice_id`, same phase, same tone decision already taken —
-   and the three slots appear without the notice being re-raised or re-toned.
+   and the two slots appear without the notice being re-raised or re-toned.
    Nothing but C2 decides which of the two a fault enters (§9.7).
 5. Ride end closes the machine. An open notice is recorded as unresolved; no
    notice can outlive its ride.
@@ -1167,8 +1242,7 @@ Neither rule fires, and no fault is recorded, when any of these hold:
 - cadence is below the low bound of the configured cadence window (the athlete
   stopped or is spinning down);
 - the target is still inside its settling time;
-- the target is 0 W, the workout is paused, or the mode is Aim, Sim or
-  resistance;
+- the target is 0 W, the workout is paused, or the mode is SIM;
 - the trainer reports calibration or an explicit device fault;
 - the resolved power source is stale (LIVE-06).
 
@@ -1195,30 +1269,32 @@ Fault classification decides the path:
 |---|---|
 | Initial write | One per target change |
 | Response timeout | 2 s per write, as NFR-05 |
-| Retries | 3, for transient faults only |
-| Delay after failure | 1 s, 2 s, 4 s |
+| Backoff | **Exponential, doubling from 0.5 s: 0.5, 1, 2, 4, 8 s**, then **15 s** for every further attempt — the cap, not a fixed cadence |
+| Attempts per target | **6 writes**: the initial write plus five retries, one in flight at a time |
+| Escalation point | After the fifth retry (write 6) fails — ≈15.5 s of backoff and ≤ 28 s wall clock from the first fault decision: C2 false → `warned` (two actions), C2 true → `advisory` (no action) with the retry continuing |
 | Value re-written | The identical target; no ramp restart, no smoothing reset |
-| Escalation after the third retry | C2 false → `warned` (three actions). C2 true → `advisory` (no action) and the retry continues |
-| Advisory cadence | While `advisory`, the target is re-written at most once every 15 s, one write in flight; a write that is applied and held closes the notice silently (ERG-01), and a re-write fails without changing the notice |
-| Budget | At most 15 s from the first fault decision to the notice |
+| Advisory cadence | While `advisory`, further retries continue at the 15 s cap, one write in flight; a write that is applied and held closes the notice silently (ERG-01), and a re-write that fails does not change the notice |
+| Budget | At most 28 s from the first fault decision to the notice: 15.5 s of backoff plus six 2 s write timeouts |
 | Permanent faults | No retry; `warned` on first observation (a permanent fault is never recoverable, §9.7) |
 | Reconnect | Counter resets; DEV-07 re-applies the last target |
 | Logging | Every attempt with time, target, acknowledgement or error, and outcome (ERG-04) |
 
 Retries are deliberately silent. A 1 s hiccup must not make the graph flicker or
 push a notice at an athlete mid-interval; the operator's own criteria require a
-silent success case (ERG-01). Silence is bounded: three attempts, 15 s, and
-then the notice is mandatory. A retry never changes the target, never pauses the
-clock and never writes a gap.
+silent success case (ERG-01). Silence is bounded: six writes, five doublings and
+28 s, and then the notice is mandatory. The ladder is why the first repair is
+cheap — a transient write timeout is usually gone at 0.5 s — while a fault that
+survives every doubling still reaches the athlete in under half a minute. A retry
+never changes the target, never pauses the clock and never writes a gap.
 
 **Why the retry outlives the notice in the recoverable case.** The operator's
 decision (Q12, 2026-12-04) is that a fault which is still recoverable gets no
 action at all — only the notice and the retry. That is only coherent if the retry
 is still running when the notice appears, so `advisory` is not a terminal state:
-the notice states the truth (target not being followed), the 15 s cadence keeps
+the notice states the truth (target not being followed), the 15 s-capped cadence keeps
 trying, and the athlete is asked to decide nothing while there is nothing to
 decide. The moment the trainer stops answering or the fault turns permanent, C2
-is false, the notice escalates in place to `warned` and the three actions appear
+is false, the notice escalates in place to `warned` and the two actions appear
 (§9.7).
 
 ### 9.5 Notice model
@@ -1230,15 +1306,15 @@ is false, the notice escalates in place to `warned` and the three actions appear
 | `cause` | Fault code from §9.3 |
 | `phase` | `warmup` or `after_first_interval`, evaluated when raised and frozen for the life of the notice |
 | `tone` | True iff `phase = warmup` and audio is enabled |
-| `actionability` | `recoverable` (**no action**) or `not_recoverable` (**three actions**), set from C2 when raised and re-evaluated on every device state change (§9.7) |
-| `primary_action`, `secondary_action`, `tertiary_action` | Only when `actionability = not_recoverable`: `sim`, `aim`, `pause` — that order is emphasis, and the three slots never move (NTC-04). When `actionability = recoverable` all three are empty and **no action group is rendered**. |
+| `actionability` | `recoverable` (**no action**) or `not_recoverable` (**two actions**), set from C2 when raised and re-evaluated on every device state change (§9.7) |
+| `primary_action`, `secondary_action` | Only when `actionability = not_recoverable`: `pause`, `sim` — that order is emphasis, and the two slots never move (NTC-04). When `actionability = recoverable` both are empty and **no action group is rendered**. |
 | `target_w`, `measured_w`, `attempts` | The numbers shown to the athlete |
 | `block_index` | Segment executing when the fault was decided |
 | `raised_at`, `escalated_at`, `acknowledged_at`, `acknowledged_by` | Ride-relative timestamps; `escalated_at` is set when a recoverable notice turns not recoverable; `acknowledged_by` is `athlete` or `system` |
 | `state` | `raised`, `escalated`, `acknowledged`, `resolved` |
 
 Text rules: one sentence of cause, the target and measured power, the attempt
-count, and — **only when the notice is actionable** — the three actions. A
+count, and — **only when the notice is actionable** — the two actions. A
 recoverable notice says what is true and that the system is still retrying; it
 names no action, because it offers none. No modal, no toast, no sheet. The
 notice is two lines at default text size and wraps inside the rail at larger
@@ -1287,39 +1363,39 @@ recoverable notice that carries no action group.
 
 ### 9.7 Actions: none while the fault is recoverable
 
-The operator settled this (Q12, 2026-12-04) and it replaces the earlier reading
-of "Pause is primary":
+The operator settled the no-action rule (Q12, 2026-12-04). The actionable state
+has two actions, and **Pause is the primary one** — it is the only action that
+stops the workout clock:
 
-> While the ERG fault is still recoverable there is **no primary action at all**
-> — only the notice and the retry. Pause, Aim and Sim appear only when the fault
-> is **not recoverable**.
+> While the ERG fault is still recoverable there is **no action at all** — only
+> the notice and the retry. **Pause (primary) and Sim** appear only when the
+> fault is **not recoverable**.
 
 Two predicates decide what the athlete is offered. C2 alone decides whether there
 are actions; C1 survives only as the tone condition.
 
 | Condition | Definition |
 |---|---|
-| **C1 — first interval not reached** | The workout clock is before the start of the first work segment: the active segment is warm-up, or no work segment has begun. A template with no warm-up makes C1 false from Start. C1 is frozen for the life of the notice. It sets `phase` and therefore the tone (§9.5); it no longer influences emphasis. |
+| **C1 — first interval not reached** | The workout clock is before the start of the first work segment: the active segment is warm-up, or no work segment has begun. A template with no warm-up makes C1 false from Start. C1 is frozen for the life of the notice. It sets `phase` and therefore the tone (§9.5); it does not influence emphasis. |
 | **C2 — fault recoverable** | The device is `ready`, control permission is held, and the fault class is not permanent (§9.3). The trainer still answers, so the retry path can be reopened. C2 is re-evaluated on every device state change. |
 
 | C2 (recoverable) | Notice state | Actions offered | Emphasis |
 |---|---|---|---|
-| true | `advisory` — **recoverable, no action** | **none** — no action group is rendered; the notice text and the 15 s retry are the whole response | — |
-| false | `warned` — **not recoverable** | Pause, Aim, Sim in the three fixed slots | **Sim primary**, Aim secondary, Pause tertiary |
+| true | `advisory` — **recoverable, no action** | **none** — no action group is rendered; the notice text and the 15 s-capped retry are the whole response | — |
+| false | `warned` — **not recoverable** | Pause, Sim in the two fixed slots | **Pause primary**, Sim secondary |
 
 Consequences, stated so they are not read as omissions:
 
-1. **Pause is never the emphasised action.** The old rule gave Pause to "warm-up
-   and recoverable"; recoverable now means no action at all, so Pause's only
-   remaining home is the tertiary slot of a non-recoverable notice. The brief's
-   own fallback — if a condition is not met, Sim becomes primary — is what the
-   actionable state encodes.
-2. **C1 no longer changes emphasis, only the tone.** A warm-up notice may still
+1. **Pause is primary because it is the only action that stops the clock.** Sim
+   hands resistance back to the rider and keeps the clock running; Pause stops
+   it and keeps the ride. Both stay on offer: the rider chooses between stopping
+   the session and finishing it in free/simulation.
+2. **C1 does not change emphasis, only the tone.** A warm-up notice may still
    sound a tone (NTC-03); that is its whole remaining effect on the notice.
 3. **Escalation is in place.** A notice raised in `advisory` that loses C2 (the
    link drops, permission is lost, the error is reclassified permanent) becomes
    actionable without being re-raised or re-toned: same `notice_id`, same phase,
-   same frozen tone decision, and the three slots appear (§9.2 rule 4).
+   same frozen tone decision, and the two slots appear (§9.2 rule 4).
 4. **The rail never grows a group it does not have to.** The recoverable notice
    renders text only, inside the same reserved height; the action group appears
    when the state changes and the value row and chart still do not move (NFR-27,
@@ -1328,22 +1404,20 @@ Consequences, stated so they are not read as omissions:
 | Action | Clock | ERG | Target display | Ride |
 |---|---|---|---|---|
 | Pause | Stops; resumes where it stopped | Released; trainer set to 0 W | Target remains, marked paused | Recording continues |
-| Aim | Continues | Enforcement off; no setpoint written — a non-controlling view, not a mode | Target shown as the aim, delta still computed | Recording continues |
-| Sim | Continues | ERG off; free/simulation control (DEV-08) | Target shown as a reference, not enforced | Recording continues |
+| Sim | Continues | ERG off; free/simulation control (DEV-08, WKT-18) — one release, no further setpoint | Target shown as a reference, not enforced | Recording continues |
 
 Each action is one click, with no confirmation dialog: the athlete is mid-ride.
-Each is recorded as an intervention with timestamp and block index, and none of
-them ends the ride (ACT-02, WKT-12).
+Each is recorded as an intervention with timestamp and block index, and neither
+ends the ride (ACT-02, WKT-12).
 
-**Fixed action slots.** Whenever a notice is actionable, all three actions are
-present, in the same three slots, in the same order. Only the emphasis changes,
+**Fixed action slots.** Whenever a notice is actionable, both actions are
+present, in the same two slots, in the same order. Only the emphasis changes,
 never the position, and a notice that is not actionable renders no slots at all.
 
 | Slot | Action | Order | Size | Emphasis (when actionable) |
 |---|---|---|---|---|
-| 1 | Pause | First | Equal to the other slots | `tertiary` |
-| 2 | Aim | Second | Equal | `secondary` |
-| 3 | Sim | Third | Equal | `primary` |
+| 1 | Pause | First | Equal to the other slot | `primary` |
+| 2 | Sim | Second | Equal | `secondary` |
 
 1. The slots are allocated when the layout is built, not when C2 is evaluated.
    The notice re-uses the same slots for every actionable state it passes
@@ -1352,9 +1426,9 @@ never the position, and a notice that is not actionable renders no slots at all.
    not reorder, insert, remove or resize a button, and it never changes the
    action group's width.
 3. No screen, component or platform style may hard-code primary emphasis.
-   Emphasis is resolved from the theme's `notice.action.primary`,
-   `notice.action.secondary` and `notice.action.tertiary` tokens; a screen that
-   styles a primary button outside the theme fails review and the UI test.
+   Emphasis is resolved from the theme's `notice.action.primary` and
+   `notice.action.secondary` tokens; a screen that styles a primary button
+   outside the theme fails review and the UI test.
 4. Emphasis is not colour alone (NFR-23): the variant may change weight, border
    or fill, and the label never changes.
 5. The action group sits inside the rail (§9.6). A state change changes nothing
@@ -1380,24 +1454,25 @@ Rules:
    tone stops at acknowledgement.
 3. If the athlete chose Pause, the notice clears but the workout stays paused.
    Automatic acknowledgement never resumes a paused workout.
-4. If the athlete chose Aim or Sim, the notice clears but the mode is not
-   switched back to ERG. Automatic acknowledgement is not an undo.
+4. If the athlete chose Sim, or switched to SIM mid-workout (WKT-18), the notice
+   clears but the mode is not switched back to ERG. Automatic acknowledgement is
+   not an undo.
 5. If the notice was raised for a permanent fault, restoration alone does not
    acknowledge it; the target must actually be re-applied and held.
 6. **A recoverable notice needs no click to clear, and no action to exist.**
    Because `advisory` offers no action, its only exits are the ones in the table:
    a retry that is applied and held (§9.4), or restoration of the sequence above.
-   A target that is applied by the 15 s retry closes the notice as a silent
+   A target that is applied by the 15 s-capped retry closes the notice as a silent
    resolution under ERG-01, and the same 5 s in-band confirmation applies.
 
 ### 9.9 Worked examples
 
 | Situation | Detection and retry | Notice |
 |---|---|---|
-| Warm-up, one write timeout, retry applies at 1 s | No fault decision; logged as a failed write and a successful retry | None |
-| Second interval at 220 W, trainer acknowledges writes but power stays at 150 W | D2 at 10 s (`no_response`); three retries at 1, 2, 4 s; all unchanged. The device is `ready` and control is held, so C2 is true | **Recoverable — no action**: warning, no tone, target and measured power stated, retry continues at 15 s. If the trainer later stops answering, C2 turns false, the same notice escalates in place and Pause/Aim/Sim appear with Sim emphasised |
+| Warm-up, one write timeout, retry applies at 0.5 s | No fault decision; logged as a failed write and a successful retry | None |
+| Second interval at 220 W, trainer acknowledges writes but power stays at 150 W | D2 at 10 s (`no_response`); six writes on the 0.5, 1, 2, 4, 8 s ladder, all unchanged. The device is `ready` and control is held, so C2 is true | **Recoverable — no action**: warning, no tone, target and measured power stated, retry continues at the 15 s cap. If the trainer later stops answering, C2 turns false, the same notice escalates in place and Pause and Sim appear with Pause emphasised |
 | Warm-up ramp to 140 W, trainer drops the link mid-ramp | `link_lost`; DEV-07 reconnects and re-applies on `ready` | Warning with tone if still in warm-up; the fault is not recoverable while the link is down, so the actions are offered, and if re-application holds the notice is acknowledged by system |
-| Trainer answers `0x01` (unsupported) for a target above its range | Permanent fault, no retry; C2 false from the first observation | Warning with the three actions, Sim primary; no blind retry, and the fault is recorded with its code |
+| Trainer answers `0x01` (unsupported) for a target above its range | Permanent fault, no retry; C2 false from the first observation | Warning with the two actions, Pause primary; no blind retry, and the fault is recorded with its code |
 
 ### 9.10 Traceability
 
@@ -1407,14 +1482,18 @@ Rules:
 | Detection and fault classification | ERG-02 | NFR-04, NFR-06 |
 | Notice model and tone | NTC-01, NTC-03 | NFR-23, NFR-29 |
 | Reserved notice rail | NTC-02 | NFR-27 |
-| Actionability (none vs three actions) and escalation | NTC-01, NTC-04, ACT-01 | NFR-27, NFR-30 |
+| Actionability (none vs two actions) and escalation | NTC-01, NTC-04, ACT-01 | NFR-27, NFR-30 |
 | Action routing and semantics | ACT-01, ACT-02 | NFR-21 |
 | Fixed action slots and theme-driven emphasis | NTC-04 | NFR-30 |
 | Automatic acknowledgement | ERG-03 | NFR-03, NFR-28 |
+| Mid-workout ERG↔SIM switch (§8.8) | WKT-18 | NFR-58 |
+| Mid-workout scaling (§8.9) | WKT-19 | NFR-59 |
+| Established implementations for consensus and replication (§13) | PLT-20 | NFR-60 |
 
-Adjacent contracts: DEV-07 supplies reconnection and re-application, DEV-08 the
-mode switch, WKT-11 the ERG execution policy, WKT-12 the intervention record,
-LIVE-06 staleness and PLT-03 parity.
+Adjacent contracts: DEV-07 supplies reconnection and re-application, DEV-08 and
+WKT-18 the mode switch (§8.8), WKT-19 the scaling (§8.9), WKT-11 the ERG
+execution policy, WKT-12 the intervention record, LIVE-06 staleness and PLT-03
+parity.
 
 ---
 
@@ -1517,9 +1596,9 @@ decides this automatically for devices in one cluster — the election in CLU-04
 picks the Main and the winner holds the lease — so what remains open here is
 only the manual override, which is Q16.
 
-**Q12. The second condition behind "Pause is primary" — CLOSED 2026-12-04.** Decision: **while the ERG fault is still recoverable there is no primary action at all — only the notice and the retry; Pause, Aim and Sim appear only when the fault is not recoverable.** The notice model therefore carries a distinct `recoverable — no action` state (`advisory`, §9.2, §9.5), and §9.7, ACT-01, NTC-01, NTC-04, NFR-27 and NFR-30 are written to it; Pause is consequently never the emphasised action.
+**Q12. The second condition behind "Pause is primary" — CLOSED 2026-12-04.** Decision: **while the ERG fault is still recoverable there is no action at all — only the notice and the retry; Pause and Sim appear only when the fault is not recoverable, with Pause primary and Sim secondary.** The notice model therefore carries a distinct `recoverable — no action` state (`advisory`, §9.2, §9.5), and §9.7, ACT-01, NTC-01, NTC-04, NFR-27 and NFR-30 are written to it; the actionable state carries two slots, **Pause primary and Sim secondary**.
 
-**Q13. Mode memory — CLOSED 2026-12-04.** Decision: **the remembered mode is exactly one of ERG or SIM, one of the two, and it is saved at Start, not at the end — the later outcome (failure, fallback to Sim) does not change what is remembered.** Aim stays a **non-controlling view** (target displayed, no setpoint writes) rather than a control mode, so the memory never stores it and the earlier "Aim → next starts Sim" rule is superseded; encoded in WKT-17 and §9.1, and the two-mode memory is what PLT-15 pre-selects.
+**Q13. Mode memory — CLOSED 2026-12-04, corrected 2026-12-04.** Decision: **the remembered mode is exactly one of ERG or SIM, and it is saved at Start, not at the end — a later failure, a fallback to Sim or a mid-workout switch to SIM does not change what is remembered**; a switch is a per-ride event and never a mode-memory write (WKT-18), so memory is what the workout started in. A third, non-controlling view does not exist: it was a mis-transcription, and the actionable notice offers **Pause (primary) and Sim**. Encoded in WKT-17, §8.8 and §9.1, and the two-mode memory is what PLT-15 pre-selects.
 
 **Q14. Quorum with exactly two devices — CLOSED 2026-12-04.** Decision: **the two-device quorum is Main + Mirror and quorum semantics start at three devices** — only the Main participates in a pair, so a Mirror that sleeps, backgrounds or leaves never costs the Main its control, while a lost Main at N = 2 records without control until it returns; from N = 3 the majority rule `floor(N/2)+1` applies (§8.7.2, CLU-06, NFR-40).
 
@@ -1648,6 +1727,20 @@ link is", the bars make the risk explicit, and a rule that hides a working
 peripheral costs a training session to protect against a number the athlete can
 already see.
 
+**Q24. What are the scaling bounds, and may the athlete change them? — OPEN, default in the text.**
+WKT-19 and §8.9 take **50–200 % of the start FTP** (`n` from −50 to +100) as the
+default. The field's convention is narrower: Zwift's bias is **±25 %** around
+100 % (§14.1), and TrainerRoad publishes no bound in the article cited there. This
+range is therefore wider than precedent on both sides — it covers half the plan on
+a bad day and double it for a short block — and the operator named no bound, so it
+is marked as a default. The control and the plan builder already refuse values
+outside the range with the nearest valid value, so confirming a different range
+changes one constant and one table row, not the feature. Options: (a) keep
+50–200 %; (b) narrow it to the field's ±25 % (75–125 %); (c) make the range an
+athlete setting with its own bounds. Recommendation: (a) for v1 — a bad day is the
+case scaling exists for, and 75 % is not always enough — with (b) as the fallback
+if the wider range turns out to invite mistyped plans.
+
 ---
 
 ## 12. Traceability and conventions
@@ -1663,7 +1756,7 @@ already see.
   cites; a must-have with no measurable statement is a defect in this document,
   and the check is by review against §5.
 - Every issue in the repository maps to one capability and embeds its feature
-  table (ID, priority, behaviour). There are no per-feature issues either: 120
+  table (ID, priority, behaviour). There are no per-feature issues either: 123
   active features would duplicate this document and go stale independently of
   it.
 - **English is the product's language** (PLT-19, NFR-57): UI strings, notices,
@@ -1672,6 +1765,185 @@ already see.
 - **Radios live behind the device port** (PLT-18, NFR-56). A section that names
   BLE, ANT+ or a Bluetooth API is naming an adapter; nothing above the port may
   import one, and a requirement that would need to is a defect in this document.
+- **A protocol with an established implementation is a dependency, not a design**
+  (§13, PLT-20): quorum, election, log replication, CRDT state and LAN discovery
+  come from the maintained libraries named there, and a hand-written one is a
+  defect measured by NFR-60.
 - Visual values live in [`style-guide.md`](style-guide.md). A feature or a
   section that needs a colour, size, radius, shadow or duration cites the token
   there; no hex value appears in a screen, an issue or this document.
+
+---
+
+## 13. Established solutions to reuse
+
+Two parts of this document describe distributed agreement: the cluster's quorum,
+election and fencing (§8.7.2, §8.7.3) and its replicated session state (§8.7.4,
+CLU-08). Both are solved problems with maintained implementations, in several
+languages, under permissive licences. **PLT-20 makes reuse a requirement:** the
+product uses those implementations instead of a protocol of its own, and a
+subsystem named here that is written from scratch is a defect, not a shortcut.
+
+The rule has three tests, and a candidate has to pass all three:
+
+1. **Maintained** — a release in the last twelve months, or a repository with
+   commits in the last month and a written reason why releases lag; a library
+   whose last release is years old is named as such and not recommended.
+2. **Licensed** — an OSI-approved licence that permits redistribution in a
+   self-hosted product, recorded next to the dependency.
+3. **Pinned** — an exact version in the lockfile, with its licence file, so an
+   audit can answer "which consensus library, which version, which licence"
+   without reading the code (NFR-60).
+
+The figures below were read on **2026-12-04** from the crates.io and pub.dev
+registry APIs and the GitHub releases API; "last release" is the latest stable
+release on that date, and the source column names the page it came from.
+
+### 13.1 Consensus: quorum, election and fencing (CLU-06, CLU-11, §8.7.2)
+
+One **Raft group per session** carries everything that needs agreement: the
+membership table, the session fence, controller grants and the per-peripheral
+lease. The mapping is direct and is why no protocol has to be invented:
+
+| Requirement today | Raft concept |
+|---|---|
+| Quorum `floor(N/2)+1` from N = 3 (CLU-06) | The group's majority; the library refuses a write without it |
+| One session fence, monotonic, never two Mains (CLU-06) | The log index of the committed leader-change entry; a stale leader's writes are rejected |
+| Per-peripheral lease with a TTL and renewal (CLU-07) | A replicated entry carrying peripheral, controller, fence and expiry, renewed by a new entry; expiry is read from the replicated clock |
+| Controller grant, ownership change, role change | Committed log entries, applied in one order on every member |
+| The N = 2 pair rule (§8.7.2) | A group with **one voter** (the Main) and the Mirror consuming the log without voting — not a two-voter group, which would need both. The pair rule and Raft agree because one voter is a quorum of one |
+
+| Candidate | Stack | Licence | Last release | Status | Source |
+|---|---|---|---|---|---|
+| **openraft** | Rust (`openraft` crate) — recommended wherever the client or cluster core is Rust | MIT OR Apache-2.0 | **0.10.2, 2026-11-30** | active: repository pushed 2026-12-04; 2.7 M crate downloads | crates.io/crates/openraft · github.com/databendlabs/openraft |
+| **hashicorp/raft** | Go — recommended if the self-hosted server is Go | MPL-2.0 | **v1.8.0, 2026-09-16** | active: repository pushed 2026-11-29; maintained by HashiCorp | github.com/hashicorp/raft |
+| **etcd-io/raft** | Go — the library, without the etcd server | Apache-2.0 | **v3.7.0, 2026-06-23** | active: repository pushed 2026-11-19 | github.com/etcd-io/raft |
+| **tikv/raft-rs** | Rust | Apache-2.0 | **v0.7.0, 2023-03-07** | repository active (pushed 2026-12-01) but **no release since 2023** — not recommended for a new build | github.com/tikv/raft-rs |
+
+### 13.2 Local state synchronisation (CLU-08, CLU-09, §8.7.4)
+
+What is replicated *without* needing agreement — settings, athlete values, the
+adjusted plan, the 1 Hz metric stream, the interval events, the late-join
+snapshot — is a CRDT problem, and it is the one place where a hand-written
+operation log hurts most: merge order, causality, idempotence and snapshot
+compaction are exactly the bugs a maintained CRDT library has already paid for.
+**Leases and role changes are not CRDTs** and stay in the Raft group; a CRDT may
+carry the plan and the metrics, never the write authority.
+
+| Candidate | Stack | Licence | Last release | Status | Source |
+|---|---|---|---|---|---|
+| **Automerge** | Rust core (`automerge` crate) with JS/WASM bindings — recommended for a Rust core behind the cluster port | MIT | **0.12.0, 2026-09-16** (Rust); **automerge-js 3.5.0, 2026-09-16** | active: repository pushed 2026-12-04 | crates.io/crates/automerge · github.com/automerge/automerge |
+| **Loro** | Rust core with JS/WASM bindings | MIT | **1.20.0, 2026-12-04** | very active: releases through December 2026 | crates.io/crates/loro · github.com/loro-dev/loro |
+| **y-crdt** | Rust port of Yjs (`yrs`) | MIT | **0.28.2, 2026-11-19** | active: repository pushed 2026-11-20 | github.com/y-crdt/y-crdt |
+| **Yjs** | JavaScript/TypeScript | MIT | **13.6.33, 2026-09-23** | active: repository pushed 2026-11-23 | github.com/yjs/yjs |
+
+### 13.3 LAN discovery (CLU-01)
+
+Discovery is mDNS/DNS-SD (RFC 6762/6763): advertising a service, resolving it,
+and noticing when it stops. It is small enough to look easy and full of edge
+cases (cache-flush bits, probing, name conflicts, IPv6), so the product uses the
+platform's implementation or a maintained library and never a hand-written
+packet parser.
+
+| Candidate | Stack | Licence | Last release | Status | Source |
+|---|---|---|---|---|---|
+| **mdns-sd** | Rust, querier **and** responder, macOS/Linux/Windows | Apache-2.0 | **0.22.1, 2026-12-02** | active: repository pushed 2026-12-04 | crates.io/crates/mdns-sd · github.com/keepsimple1/mdns-sd |
+| **bonsoir** | Flutter/Dart plugin wrapping **Apple Bonjour** and **Android NSD** — recommended for the app | MIT | **7.1.6, 2026-10-25** | active: repository pushed 2026-11-29 | pub.dev/packages/bonsoir · github.com/Skyost/Bonsoir |
+| **nsd** | Flutter/Dart plugin over the same platform APIs | MIT | **5.0.1, 2026-04-04** | maintained, small project: a single repository, no release cadence | pub.dev/packages/nsd · github.com/sebastianhaberey/nsd |
+| **multicast_dns** | Dart, from `flutter/core-packages` | BSD-3-Clause | **0.3.3+1, 2026-06-09** | maintained by the Flutter team, but **query only** — it cannot advertise, so it cannot implement CLU-01 alone | pub.dev/packages/multicast_dns · github.com/flutter/core-packages |
+
+### 13.4 Where there is no good option yet
+
+This has to be said plainly, because it decides where the cluster's code lives:
+
+- **No Raft implementation exists for Dart or Flutter.** A search of pub.dev for
+  `raft` and `consensus` on 2026-12-04 returns no consensus library. Consensus
+  therefore runs in a Rust or Go process — the cluster core, the bridge, or the
+  server — and the Flutter UI reaches it through a port, exactly as the device
+  port (PLT-18) keeps radio code out of the UI. A Raft implementation written in
+  Dart to avoid that boundary is the hand-rolled protocol this section forbids.
+- **No production-ready CRDT for Dart either.** `automerge` on pub.dev is
+  **0.0.0, published 2026-08-18** — a placeholder, not a release. The Dart `crdt`
+  package is Apache-2.0 at **5.1.3, 2024-11-02** with a single small repository
+  behind it; it is not comparable to the maintained cores above and is not
+  recommended for the replicated session state. The maintained options are Rust
+  cores reached over FFI or through the same cluster-core process.
+- **`multicast_dns` cannot advertise.** It is a querier only; CLU-01 needs both
+  directions, so the app uses `bonsoir`/`nsd` (platform DNS-SD) or the same
+  Rust discovery service the cluster core uses.
+- **A two-voter Raft group is not what §8.7.2 describes.** The pair rule is a
+  group of one voter plus a non-voting reader; configuring a two-voter group
+  would make a sleeping Mirror stop the trainer, which is the defect Q14 closed.
+
+### 13.5 What this section does not decide
+
+Which row is chosen is a build decision, and the stack is still open (Q7 leaves
+native shell versus browser open, and the server language is not fixed). What is
+not open is the class: **a maintained Raft implementation for agreement, a
+maintained CRDT implementation for replicated state, and platform or maintained
+mDNS/DNS-SD for discovery**, pinned with its licence, with the gap list above
+carried into the design rather than discovered during the cluster build.
+
+---
+
+## 14. Conventions adopted from the field
+
+Every core interaction below is one an athlete has met in other trainer software,
+so it has a convention — and this document should say "this is how the field
+behaves", not "this is what one sentence implied". The table states the
+convention, the products that establish it, and a source read on **2026-12-04**.
+Where no public source exists it says **unverified** and no requirement rests on
+it. A future correction lands here first: change the convention row, then the
+feature that cites it.
+
+### 14.1 The conventions
+
+| Interaction | Convention in the field | Established by | Source |
+|---|---|---|---|
+| Workout intensity during a ride | **The workout's intervals and percentages do not change; the watts do.** TrainerRoad: the intensity control "allows you change the IF of the workout while keeping the workout's intervals the same", the profile redraws at the new intensity, and the completed ride appears "in its original form" with the actual intensity line over it. Zwift: the bias control changes "the difficulty of every block" of the workout, temporarily, and the control is labelled as an intensity percentage | TrainerRoad, Zwift | TrainerRoad, *How to Change Workout Intensity* (updated 2026-08-13); Zwift, *Adjusting Your Workout Intensity* (updated 2026-02-23); Zwift, *How-To: Adjusting the Difficulty of a Workout* |
+| The arithmetic of the adjustment | **One intensity percentage of the base, in percentage points — additive, not compounding.** The control is a single percentage (100 % is the plan as written; 105 % is the plan × 1.05), so two increments read as 102 %, never as 101 % × 101 %. The step size is **unverified** — Zwift's article states the ±25 % range, not the increment | Zwift (percentage display), TrainerRoad (IF percentage) | same as above; the 1 % increment itself is described only in Zwift forum posts (*Modify workouts while riding*), so it is unverified |
+| Bounds of the adjustment | **±25 % around 100 %** in Zwift. Note that Zwift's own pages disagree — the older *Using Workout Mode* article still says ±10 %; the newer *Adjusting Your Workout Intensity* (2026-02-23) is the one to trust | Zwift | Zwift, *Using Workout Mode* (older text) vs *Adjusting Your Workout Intensity* (2026-02-23) |
+| Lifetime of the adjustment | **Temporary: the current workout only, never the stored FTP.** Zwift: "a temporary adjustment and applies only to the workout you're currently doing". TrainerRoad warns the control "should not be used as a substitute for changing your FTP" | Zwift, TrainerRoad | as above |
+| What the ride keeps | **The original workout plus what was actually ridden.** TrainerRoad: after the ride the workout shows "in its original form", with the green actual/intensity line showing what was done | TrainerRoad | TrainerRoad, *How to Change Workout Intensity*; *Live Workout Display Explained* |
+| ERG → SIM (slope/simulation) mid-ride | **ERG releases trainer control and the trainer switches to a simulated road; resistance becomes manual** (gears or an explicit resistance control). Zwift: without ERG the trainer "will feel like you are riding on a flat road, and you'll have the option to manually adjust your resistance", and the resistance controls exist only when ERG is off. TrainerRoad offers ERG, Resistance and Standard as switchable modes from the toolbar during a workout, the manual ones needing gear changes | Zwift, TrainerRoad | Zwift, *Using Workout Mode*; TrainerRoad, *Smart Trainer Modes Explained* |
+| SIM → ERG mid-ride | **The workout is not restarted:** the block and the clock continue and ERG takes control of the trainer again. That the resumed setpoint is the running block's target is **inferred, not stated** in either product's article — the sources establish "the workout continues", not the exact target — so it is marked **unverified** | Zwift, TrainerRoad (structure); — (target resumption) | TrainerRoad, *Smart Trainer Modes Explained*; Zwift, *Using Workout Mode* |
+| Workout preview derived from the executable model | **No public source.** No vendor documents whether its preview is rendered from the same model it executes. The observable behaviour — the profile redrawing when intensity changes (TrainerRoad) — is consistent with a derived render, but it does not prove the pipeline. **Unverified**, so WKT-05 stands on our own reasoning and the checksum test in §8.4, not on precedent | — | — |
+
+### 14.2 Where this document follows the convention, and where it departs
+
+| Point | Field | This document |
+|---|---|---|
+| What scaling moves | Percentages fixed, watts move | **Same** (WKT-19, §8.9): `effectiveFTP = baseFTP × (1 + n/100)`, percentages untouched |
+| Arithmetic | One percentage of the base, in points | **Same**: `n` steps of 1 % of the start FTP; two steps = 102 % of base, never 1.01² |
+| Lifetime | Current workout only | **Same**: `n` resets to 0 at every Start and is never written to the athlete record (WKT-16 and PLT-17 keep the stored FTP) |
+| What the ride keeps | Original workout plus actual effort | **Same, spelled out further**: base FTP, step count/effective FTP with timestamps, and the watts actually ridden (§8.9) |
+| ERG → SIM | Trainer released to a simulated road, manual resistance | **Same** (WKT-18, §8.8), plus the clock and the record are explicitly unaffected |
+| Range | ±25 % (Zwift) | **Different, deliberately**: **50–200 % of the start FTP** (`n` −50…+100), wider on both sides and marked as a default to be confirmed (Q24). The field's ±25 % is the reference point for that decision, not an argument that a wider range is wrong |
+| The number on screen | The bias/intensity percentage | **Different**: the screen shows the **effective FTP** live (the operator's correction), from which the percentage follows; the two are the same quantity expressed differently |
+
+Nothing in the departure column changes the model — the two departures are the
+bounds and the displayed number, both visible to the athlete and both decided
+above rather than inherited.
+
+### 14.3 Sources
+
+| Source | Used for | Read |
+|---|---|---|
+| TrainerRoad, *How to Change Workout Intensity*, support.trainerroad.com/hc/trainerroad-support/articles/202026740 (article updated 2026-08-13) | intensity keeps intervals, profile redraws, ride saved in original form | 2026-12-04 |
+| TrainerRoad, *Smart Trainer Modes Explained*, support.trainerroad.com/hc/trainerroad-support/articles/360024069532 | ERG / Resistance / Standard, switching mode during a workout | 2026-12-04 |
+| TrainerRoad, *Live Workout Display Explained*, support.trainerroad.com/hc/en-us/articles/201974500 | the actual-intensity line over the workout profile | 2026-12-04 |
+| Zwift, *Adjusting Your Workout Intensity*, support.zwift.com/en_us/adjusting-your-workout-intensity-B1PftWd1g (last updated 2026-02-23) | ±25 %, temporary, current workout only | 2026-12-04 |
+| Zwift, *Using Workout Mode*, support.zwift.com/hc/en-us/articles/208467596 | ERG off = flat road with manual resistance; the older ±10 % text | 2026-12-04 |
+| Zwift, *How-To: Adjusting the Difficulty of a Workout*, zwift.com/news/4966 | the difficulty control scales "every block" | 2026-12-04 |
+| Intervals.icu, *Workout Builder*, intervals.icu/features/workout-builder/ and the forum thread *How are planned workouts updated on changing FTP?*, forum.intervals.icu/t/121386 | % FTP steps, absolute watts, recomputation when the athlete FTP changes; no mid-ride bias control is documented | 2026-12-04 |
+
+Two cautions a reader should carry:
+
+- **A forum post is not a specification.** Where a support article and a forum
+  post disagree, the article governs; where only a forum post exists, the claim
+  is labelled unverified in §14.1.
+- **Intervals.icu has no documented mid-ride scaling control.** It expresses
+  steps as `% FTP` or absolute watts and recomputes the watts when the athlete's
+  FTP changes, which is the same *model* as this document but not the same
+  *control*; it is cited here for the model, not for a bias feature it does not
+  publish.
