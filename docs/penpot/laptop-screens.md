@@ -1,0 +1,135 @@
+# Laptop screens — first draft
+
+Same features as the app, different composition. The shell is §19 of the style guide:
+**1440 × 900**, navigation rail **240** wide, content area **x = 264 … 1416** (1152 wide,
+24 padding inside the 240 rail), top bar **64** high.
+
+Every number below is geometry, not taste — the app and the laptop must agree on
+tokens, states and wording, and differ only in composition.
+
+## Shell
+
+| Part | Geometry |
+|---|---|
+| Navigation rail | 240 × 900, `bg.surface`, 1 px `border.subtle` right edge, padding 12 |
+| Rail items | 216 × 40, `radius.md`, icon 20 + `body`; active = `bg.subtle` + 3 px brand bar |
+| Rail footer | device strip (Main + link score) + athlete name, above a 1 px divider |
+| Top bar | 264 … 1416, y = 24, height 64: title `title.screen` left, actions right |
+| Content | y = 104 … 876 |
+
+Section list: **Ride, Workouts, History, Devices, Settings**.
+
+Nav icons are drawn glyphs in `text.secondary` at x=16 (20 px), never grey squares; labels
+start at x=44. The nav footer is one geometry in all twelve frames: `Wahoo Kickr` 13/600
+at y=760, `Main · ●●●` 12/400 at y=782, a 1 px divider at y=812, athlete at y=828, all
+inside a 192-wide block at x=24.
+
+**Bottom rule:** every bottom-anchored bar ends at **y = 852** (24 px margin). Ride bars are
+44 high (y=808), content footers 40 high (y=812) — the bottom edge is what lines up, not the top.
+
+## L01 Workouts (library)
+
+- Filter chips 40 high at y=104: `All`, `Sweet Spot`, `Threshold`, `VO₂max`.
+- List column **640** at x=264, y=160. Row 88 high, `bg.surface`, `radius.md`,
+  inset 12: name `body` 600, meta `body.small` secondary, profile thumbnail
+  240 × 40 at the right with a y-axis.
+- Detail column **488** at x=928: preview graph 488 × 220 with axis labels, name
+  `title.section`, meta line, then `Start` (primary 488 × 40) and `Free ride`
+  (secondary 488 × 40) at the bottom of the panel.
+- The selected list row carries the same 1 px brand border and 3 px left bar as the app.
+
+## L02 Ready to ride
+
+- Left column 640: three steppers in a 2-column grid (FTP, max HR, scale) each
+  312 × 56, then the mode split control 640 × 44 (ERG / SIM).
+- Right column 488: devices table — five rows 56 high, columns
+  `Category · Device · Status`, status text plus dot, never colour alone.
+- Footer: `GO` primary 488 × 40 aligned to the right column, `Back` text action left.
+
+## L03 Ride (the core)
+
+Three parts on one baseline, all starting at y=104:
+
+| Part | x | width |
+|---|---|---|
+| Metrics column | 264 | 320 |
+| Graph | 608 | 464 |
+| Notice rail | 1096 | 320 |
+
+- Metrics: actual power (`display` 64) with target and signed delta beneath, then
+  cadence, heart rate, interval remaining, workout remaining — each a 88-high block.
+- Graph: plan power (filled, zone tint) with actual power over it, HR on the right
+  axis, one x axis, 1 px grid lines at 24 % opacity.
+- Progress bar under the graph, 464 × 12, same zone colours and whitening as the app.
+- Notice rail: always present. Empty state is a 1 px outline with no text; populated
+  state carries severity icon, two-line notice, and the two action slots
+  (Pause, Sim) at 140 × 32 each.
+- Bottom bar 264 … 1416 at y=828, 48 high: `‹ Block`, `Skip ›`, `ERG`, then `Pause`
+  as the only brand fill, right-aligned.
+
+## L04 Summary
+
+- Six stat blocks in a 3 × 2 grid (368 × 96) at the top.
+- Zone bar full width 1152 × 16, then a zone table (5 columns: zone, time, share,
+  avg W, avg HR) 12 rows at 36 high.
+- `Details ›` in the top bar opens L11.
+- Sync row and `Done` primary at the bottom right.
+
+## L05 Free ride
+
+- Same three parts as L03, except the graph is replaced by a neutral elapsed panel:
+  big elapsed time, average power, and "no plan" — no zones anywhere.
+- N.A. in the heart-rate block when no strap is paired.
+
+## L06 Setup
+
+- One column, 1152 wide, five permission rows 64 high: checkbox 24, title `body`,
+  purpose `body.small`, and a status word (`Granted`, `Denied`, `Not asked`) plus
+  `Open settings` where it is denied.
+- Right of each row a 120-wide status chip; denied rows get the danger icon.
+- `Continue` primary at the bottom right.
+
+## L07 Settings
+
+- Two columns of grouped rows: left `Athlete` (FTP, max HR steppers 312 wide),
+  right `Signals` (three toggles), then `Sync` (row → L10) and `Workouts`
+  (`Restore starter workouts`).
+- Row 56 high, label 15/600, value 13 secondary, 1 px divider between rows.
+
+## L08 Devices
+
+- Table 1152 wide: `Category · Device · Connection · Signal · Priority`.
+- Signal is three bars, never a score number.
+- Row actions on hover: `Forget`, `Set as measurement source`.
+- `Add device` primary in the top bar; scanning state shows a progress line under it.
+
+## L09 Notice dialog
+
+- Over L03: scrim 40 %, card 480 wide, centred, `bg.raised`, `radius.lg`, 1 px border.
+- Severity icon + label, title, description (max 3 lines), two actions 216 × 40 with a
+  16 gap — Pause primary, Sim secondary. No third action.
+
+## L10 Sync
+
+- Connection row with dot and `Connected · nothing synced yet`.
+- Four category rows 56 high with switches — metadata, workout download, library,
+  ride upload — all off by default.
+- `Disconnect` as a destructive button (fill danger, label `bg.canvas`).
+
+## L11 Summary details
+
+- Four tables stacked: zones, intervals, devices, gaps. 36-high rows, sticky header
+  40 high on `bg.subtle`, zebra at 40 %.
+
+## L12 History
+
+- Table of rides: date, name, duration, avg W, NP-free, TSS-free — no invented metrics.
+- Row click opens L04 for that ride; empty state is a single line of text, no illustration.
+
+## Parity rules carried over
+
+- One primary per view.
+- Severity never carried by colour alone.
+- N.A. for a missing source, in the same place the value would have been.
+- A free ride has no zones.
+- The dialog is the only floating surface.
