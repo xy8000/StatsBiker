@@ -601,6 +601,10 @@ change must be one edit in the token set, not a search across screens.
 - Height 80, radius 8, `color.bg.surface`, content inset 16.
 - Left: workout name (`type.body`, 600) and beneath it duration and zone summary
   (`type.body.small`, `text.secondary`).
-- Right: the **pre-render** — a miniature of the same time-proportional zone bar,
-  **full row width under the name**, height 24, radius 4. It replaces any icon or
-  thumbnail: a picture of the session beats a pictogram of a category.
+- Right: the **pre-render** — a **profile graph, not a bar**: the workout's power curve over
+  time, drawn as a stepped line with a light fill (`accent.brand` at 22 %, 1.5 px stroke),
+  **full row width under the name**, 326 × 72, with a **y-axis on the left** (1 px
+  `color.border.subtle`), a top tick labelled with the workout's peak in watts and a
+  bottom tick labelled `0`, both in `type.caption`. It replaces any icon or thumbnail:
+  a picture of the session beats a pictogram of a category, and the axis is what makes
+  it a graph rather than decoration.
