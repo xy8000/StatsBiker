@@ -266,11 +266,11 @@ ride.
 
 | ID | Pri | Behaviour |
 |---|---|---|
-| DATA-01 | must | Append every sample to a durable log as it arrives, committing at least once per second, so a power cut loses at most the last uncommitted second; after a restart the ride is recovered to the last committed sample with the gap recorded, the summary is recomputed from the raw log, and no second ride is created. |
+| DATA-01 | must | Append **every sample the device sends, at the device's own rate** — no averaging, no decimation, no fixed output rate — to a durable log as it arrives, committing at least once per second, so a power cut loses at most the last uncommitted second; after a restart the ride is recovered to the last committed sample with the gap recorded, the summary is recomputed from the raw log, and no second ride is created. |
 | DATA-02 | must | Finalise a ride exactly once into an immutable summary (start, end, duration, work, averages, zones, intervals, devices, gaps) with a stable ride ID. |
 | DATA-03 | must | List history with date, duration, work and sync state, filterable by date range and template without a full reload that loses the current filter. Two hundred stored rides stay responsive to filter and sort. |
 | DATA-04 | must | Show a ride detail view with the full stream graph, interval table, device list and every gap with its cause. |
-| DATA-05 | must | Export any ride as FIT (the primary export), TCX and CSV, reproducing stored samples without resampling; a round trip through a FIT validator matches sample count, start time, duration and average power within 0.1%, and TCX and CSV carry the same timestamps and values. FIT is an export only — the canonical record is the native log (DATA-11). |
+| DATA-05 | must | Export any ride as FIT (the primary export), TCX and CSV, reproducing **every stored sample without resampling**, carrying the ride's FTP as FIT `threshold_power` and its gaps as recorded events, so an external service scores the ride against the right FTP and can explain a deviation instead of hiding it; a round trip through a FIT validator matches sample count, start time, duration and average power within 0.1%, and TCX and CSV carry the same timestamps and values. FIT is an export only — the canonical record is the native log (DATA-11). |
 | DATA-06 | must | Keep raw samples separate from derived metrics so analysis can be recomputed after a formula change without touching the raw record. |
 | DATA-07 | should | Detect and merge duplicate rides (same start and device set, or same content hash) without discarding either raw log. |
 | DATA-08 | should | Allow trimming, renaming and annotating a ride as a new revision rather than mutating the raw log. |
@@ -537,7 +537,7 @@ device — a display-only member is sufficient unless the case names a driver.
 | NFR-14 | Sync latency | Ride finish to successful upload when online. | ≤ 60 s p95 | 20 rides, measured from finish event |
 | NFR-15 | Retention | Default raw retention; no automatic deletion. | Indefinite by default, ≥ 10 years capacity | Restore a 10-year synthetic store |
 | NFR-16 | Backup | RPO and restore time for a 5-year store. | RPO ≤ 24 h; restore ≤ 30 min | Timed restore drill |
-| NFR-17 | Storage | Compressed storage per ride-hour at 1 Hz with 8 channels. | ≤ 5 MB | Measure after 100 ride-hours |
+| NFR-17 | Storage | Compressed storage per ride-hour at 1 Hz with 8 channels. | **≈ 0.25 MB per ride-hour uncompressed** (3,600 s × 8 channels × 8 bytes = 230 kB), **≈ 0.7 MB/h** with indexes and metadata; 4 Hz power roughly quadruples it. A 10-year store of 750 ride-hours a year stays **under 6 GB** — so **nothing is downsampled to save space** (2026-12-04). Ceiling: ≤ 1 MB per ride-hour at 1 Hz, ≤ 5 MB absolute | Measure after 100 ride-hours; assert no sample count is reduced between the device and the log |
 | NFR-18 | Platforms | Supported clients, in the operator's priority order (2026-12-04). | **1 Linux** (Linux Mint, x86-64), **2 Android 12+**, **3 Windows 10+**, **4 Google TV** (v1.x), **5 iOS 17+** (deferred: no macOS host available to build or sign it, so it is not a v1 delivery). Linux is the first target built and tested; macOS is not a target while no Mac exists | Device matrix run per platform actually built |
 | NFR-19 | Startup | Cold start to usable workout screen; laptop to usable history. | App ≤ 2 s; laptop ≤ 5 s | Stopwatch, 10 runs |
 | NFR-20 | Security | Transport and credential protection. | TLS 1.2+; credentials encrypted at rest; never logged | Log inspection and storage inspection |
