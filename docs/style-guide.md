@@ -543,3 +543,64 @@ mark for the perfect spot — the green middle *is* the perfect spot.
 - The ends are not tick-labelled. The caption under the number reads
   `target 225 W`, and no separate `on target` label is needed once the green band
   is that wide.
+
+---
+
+## 14. Three accents, and nothing else
+
+Reviewed 2026-12-05: outside the zone palette the product has **three accents**, not a
+palette of many. Everything else is a neutral ramp.
+
+| Accent | Role | Where it may appear |
+|---|---|---|
+| **Neutral** | `color.bg.*`, `color.border.*` | every surface, divider, outline |
+| **Text** | `color.text.primary`, `color.text.secondary` | every string, every number |
+| **Accent** | `color.accent.brand` and `color.accent.on-brand` | primary action, focus ring, selection, the gauge dot |
+
+**Status colours are semantic, not decorative** (`status.success/warning/danger/info`):
+they may only appear where the meaning *is* the status — a sync state, a gauge zone, a
+notice icon — never as a styling choice. That is what keeps "three accents" true in
+practice instead of true only on an empty screen.
+
+**Zone colours are a domain palette**, not app colours: they exist to name training
+intensity (Z1–Z7, SS) and appear only on structures that describe a workout — the
+progress bar, the plan fill, the zone distribution, the list pre-render.
+
+Everything is a token. A colour that is not in §2 or §13 is a defect, and a palette
+change must be one edit in the token set, not a search across screens.
+
+## 15. The workout progress bar (LIVE-11)
+
+- Sits directly under the gauge, full content width, **height 12**, radius 4.
+- **Time-proportional**: a 20-minute block is four times as wide as a 5-minute one.
+- Segment colours are the **zone colours** of the blocks it spans; two adjacent
+  segments of the same zone are still separated by a 2 px `surface` gap, so the block
+  structure stays readable after a palette change.
+- **Completed part is whitened**: the segment's colour over a white overlay at 85 %
+  (`#FFFFFF` at 85 % opacity), which leaves the hue recognisable but clearly behind the
+  athlete. The boundary is a hard edge, not a gradient — a gradient would imply a
+  prediction the app cannot make.
+- No labels, no ticks, no scrolling. The exact times live in the `remaining` row.
+- **Free ride:** no plan, no zones — one neutral elapsed bar in `color.border.strong`.
+
+## 16. Steppers and segmented controls (PLT-24)
+
+- A numeric value that the athlete adjusts before a ride gets **two square hit areas**
+  flanking it, 44 × 44, `radius.sm`, transparent fill, `color.border.strong` outline,
+  a `−`/`+` glyph in `color.text.primary`. The value itself is `type.metric.medium`.
+- Steps: **FTP ±5 W**, **max HR ±1 bpm**, **scale ±1 %**. Typing is the fallback, never
+  the primary path.
+- A two-state setting is a **split button**: the current value is the label and the
+  other option is the visible alternative — not a switch, not a dropdown.
+- **`GO` and `Choose` look identical** (2026-12-05): same fill, same height, same radius,
+  same type. Only the label differs and only the page padding around them differs. A
+  second primary style for the same semantic is a review failure.
+
+## 17. The workout list row
+
+- Height 80, radius 8, `color.bg.surface`, content inset 16.
+- Left: workout name (`type.body`, 600) and beneath it duration and zone summary
+  (`type.body.small`, `text.secondary`).
+- Right: the **pre-render** — a miniature of the same time-proportional zone bar,
+  **full row width under the name**, height 24, radius 4. It replaces any icon or
+  thumbnail: a picture of the session beats a pictogram of a category.
