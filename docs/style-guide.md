@@ -525,3 +525,21 @@ The phone shows **no graph**; it shows a gauge (LIVE-01).
    slice. It appears as one line under the table — `of which SS · 00:12:30 ·
    18 %` — in `zone.ss` with the dashed key from rule 1. Reporting it as an
    eighth segment would double-count the time it shares with Z3/Z4.
+
+**Revised 2026-12-05 (operator): the gauge is zoned, not a needle.** Modelled on a
+Garmin watch face: the arc itself carries the meaning, so there is no needle and no
+mark for the perfect spot — the green middle *is* the perfect spot.
+
+- 240° arc, **yellow (`color.status.warning`) left and right**, one **large green
+  (`color.status.success`) segment** in the middle. Yellow means "too little" on the
+  left and "too much" on the right; the green span is the tolerance band from
+  LIVE-01 (`±max(10 W, 5 % of target)`).
+- **Scale: the arc spans ±15 % deviation**, so a ±5 % tolerance is a third of the
+  arc and reads as a band rather than a seam. Beyond ±15 % the marker pins at the
+  end; the number in the middle still carries the exact value.
+- **The current value is a dot**, 5 px in `color.accent.brand` with a 2 px
+  `color.bg.canvas` ring so it stays legible where it overlaps the arc. It moves
+  along the arc; it is not a radial needle.
+- The ends are not tick-labelled. The caption under the number reads
+  `target 225 W`, and no separate `on target` label is needed once the green band
+  is that wide.
