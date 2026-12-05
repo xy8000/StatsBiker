@@ -92,9 +92,9 @@ timers: the value must not shift sideways when 179 becomes 180.
 | `type.body.small` | 13 | 400 | 18 | 0 | secondary rows |
 | `type.label` | 12 | 600 | 16 | +2% | tab bar, chip, overline |
 | `type.table` | 13 | 400 | 18 | 0 | analysis tables, tabular |
-| `type.notice` | 14 | 500 | 20 | 0 | notice rail, two lines maximum |
+| `type.notice` | 14 | 400 | 20 | 0 | notice rail, two lines maximum |
 | `type.caption` | 11 | 400 | 14 | +1% | axis labels, legend, timestamps |
-| `type.unit` | 0.4 × metric size | 500 | 1 | 0 | W, rpm, bpm, mm:ss suffix |
+| `type.unit` | 0.4 × metric size | 400 | 1 | 0 | W, rpm, bpm, mm:ss suffix — the bundled UI font ships no 500 face, so the unit sits at 400 and is set as a trailing run on the metric's baseline, never as a separate box beside it |
 
 Rules:
 
@@ -598,13 +598,34 @@ change must be one edit in the token set, not a search across screens.
 
 ## 17. The workout list row
 
-- Height 80, radius 8, `color.bg.surface`, content inset 16.
-- Left: workout name (`type.body`, 600) and beneath it duration and zone summary
-  (`type.body.small`, `text.secondary`).
-- Right: the **pre-render** — a **profile graph, not a bar**: the workout's power curve over
-  time, drawn as a stepped line with a light fill (`accent.brand` at 22 %, 1.5 px stroke),
-  **full row width under the name**, 326 × 72, with a **y-axis on the left** (1 px
-  `color.border.subtle`), a top tick labelled with the workout's peak in watts and a
-  bottom tick labelled `0`, both in `type.caption`. It replaces any icon or thumbnail:
-  a picture of the session beats a pictogram of a category, and the axis is what makes
-  it a graph rather than decoration.
+- Height **148**, radius 8, `color.bg.surface`, content inset 16. The row is taller than
+  it looks necessary because the preview is a real graph: 16 top padding + 22 name
+  + 20 metadata + 72 preview + 16 bottom = 146, rounded to 148 for a 2 px optical bottom.
+- Top: workout name (`type.body`, 600) at y=14 and beneath it duration and zone summary
+  (`type.body.small`, `text.secondary`) at y=36.
+- Below, full row width (326 × 72) at y=56: the **pre-render** — a **profile graph, not a
+  bar**: the workout's power curve over time, drawn as a stepped area **in the zone
+  colours** (each segment tinted by its own `% FTP`, fill at 30 %, 1.5 px stroke in the
+  same colour), with a **y-axis on the left** (1 px `color.border.subtle`), a top tick
+  labelled with the workout's peak in watts and a bottom tick labelled `0`, both in
+  `type.caption`. The graph is the row's picture of the session; there is no icon and no
+  thumbnail, and colour is information here, not decoration (it is the zone palette, which
+  §14 allows on a list pre-render).
+
+## 18. Dialog
+
+The **only** surface that may cover the screen is a dialog: `color.overlay.scrim` over the
+live screen, and a card on `color.bg.raised` with `radius.lg` and a 1 px
+`color.border.subtle` outline. Nothing else floats — no toast, no snackbar, no sheet that
+slides over the metrics.
+
+- Card 358 wide (the content column), padding 16, vertically centred.
+- Order: severity icon (16, semantic colour) plus its label in `type.label` on
+  `text.primary`; a title in `type.title.section`; a description of at most three lines in
+  `type.body` on `text.secondary`; the actions.
+- Actions are **at most two**, side by side, **159 × 44** with an 8 px gap: the first is
+  primary (brand), the second secondary (transparent + `border.strong`). Never three; never
+  a text-only third action — the Android back gesture and the iOS swipe are the "not now"
+  path, and a screen that needs a third choice has the wrong two.
+- The screen behind a dialog is the real screen, dimmed — never a grey placeholder.
+- Severity is carried by the icon plus the label, never by tinting the text.
