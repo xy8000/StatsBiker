@@ -598,9 +598,9 @@ change must be one edit in the token set, not a search across screens.
 
 ## 17. The workout list row
 
-- Height **148**, radius 8, `color.bg.surface`, content inset 16. The row is taller than
+- Height **146**, radius 8, `color.bg.surface`, content inset 16. The row is taller than
   it looks necessary because the preview is a real graph: 16 top padding + 22 name
-  + 20 metadata + 72 preview + 16 bottom = 146, rounded to 148 for a 2 px optical bottom.
+  + 20 metadata + 72 preview + 16 bottom = 146 exactly, so the graph is never clipped.
 - Top: workout name (`type.body`, 600) at y=14 and beneath it duration and zone summary
   (`type.body.small`, `text.secondary`) at y=36.
 - Below, full row width (326 × 72) at y=56: the **pre-render** — a **profile graph, not a
