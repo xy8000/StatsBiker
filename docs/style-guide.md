@@ -647,11 +647,11 @@ window, one navigation rail, one content area.
   column.
 - **Top bar**: 64 high inside the content area, page title in `type.title.screen` on the
   left, screen actions on the right (buttons 40 high, `radius.md`).
-- **Live ride** is a three-part composition: the **metrics column** 320 wide on the
-  left (value row stacked, `elevation.0`), the **graph** filling the remaining 856, and
-  the **notice rail** 320 wide on the right, always present (empty state is a 1 px
-  outline, never a placeholder sentence). The progress bar sits under the graph, full
-  width of the graph column.
+- **Live ride** is a three-part composition across the 1152-wide content area, with 24
+  gutters between the parts: the **metrics column 320** on the left (value blocks stacked,
+  `elevation.0`), the **graph 464** in the middle, and the **notice rail 320** on the
+  right, always present (empty state is a 1 px outline, never a placeholder sentence).
+  The progress bar sits under the graph, full width of the graph column.
 - **Tables** (history, summary details, zones) use `type.table` 13/400 with 36-high
   rows, a sticky 40-high header on `color.bg.subtle`, zebra every other row at
   `color.bg.subtle` at 40 %, and one 1 px horizontal grid line.
