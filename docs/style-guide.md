@@ -629,3 +629,34 @@ slides over the metrics.
   path, and a screen that needs a third choice has the wrong two.
 - The screen behind a dialog is the real screen, dimmed — never a grey placeholder.
 - Severity is carried by the icon plus the label, never by tinting the text.
+
+## 19. The laptop shell
+
+The laptop shows the **same features, composed differently** — not a bigger phone. One
+window, one navigation rail, one content area.
+
+- Canvas **1440 × 900**, `color.bg.canvas`.
+- **Navigation rail**: 240 wide, full height, `color.bg.surface`, 1 px
+  `color.border.subtle` on its right edge, padding 12. Items are 40 high (`radius.md`),
+  16 inset, icon 20 + label `type.body`; the active item is `color.bg.subtle` with a
+  3 px `accent.brand` bar on the left edge. Sections: **Ride, Workouts, History,
+  Devices, Settings**. The rail's bottom holds the device strip (Main name plus link
+  score) and the athlete name.
+- **Content area**: x = 240 … 1440, padding 24, so the working column is 1176 wide.
+  Screens with a single column centre it at 640 wide; screens with a graph use the full
+  column.
+- **Top bar**: 64 high inside the content area, page title in `type.title.screen` on the
+  left, screen actions on the right (buttons 40 high, `radius.md`).
+- **Live ride** is a three-part composition: the **metrics column** 320 wide on the
+  left (value row stacked, `elevation.0`), the **graph** filling the remaining 856, and
+  the **notice rail** 320 wide on the right, always present (empty state is a 1 px
+  outline, never a placeholder sentence). The progress bar sits under the graph, full
+  width of the graph column.
+- **Tables** (history, summary details, zones) use `type.table` 13/400 with 36-high
+  rows, a sticky 40-high header on `color.bg.subtle`, zebra every other row at
+  `color.bg.subtle` at 40 %, and one 1 px horizontal grid line.
+- **Dialogs** keep §18 (scrim 40 %, card 480 wide, two actions 216 × 40, gap 16) —
+  centred, not bottom-anchored.
+- Pointer affordance is allowed where the app uses gesture: hover on rows is
+  `color.bg.subtle`, and a click target may be 36 high instead of 44 — but never
+  smaller than 32.
