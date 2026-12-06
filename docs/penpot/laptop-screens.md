@@ -73,11 +73,13 @@ exit, never a permanent menu.
   line, four upcoming rows, finished collapsed to `3 done · 42:10`.
 - Bottom bar: `Pause` is the only brand fill; `Lap` and `End` are outlines; ERG/SIM switch
   and the three device chips sit right.
-- No NP, no IF, no TSS anywhere (DATA-14) — the session strip carries **work, average
-  power, average cadence and the time remaining**. Remaining time lives here, not in the
-  topbar (2026-12-06): the header keeps one clock — elapsed — because two times of day-side
-  numbers competing for the same corner is how a screen starts lying about which one is
-  the important one.
+- No NP, no IF, no TSS anywhere (DATA-14) — the session strip carries all five session
+  facts in one row: **elapsed, work, average power, average cadence, remaining**. **No
+  clock lives in the topbar at all** (2026-12-06): the header holds identity and exit, and
+  the numbers that change every second sit together where they can be compared.
+- **The interval progress has one home too**: the queue header reads `5/7 done`, which
+  states the count and the state in the same three words. The topbar chip that used to say
+  `INTERVAL 6 / 7` is gone, because two counters for one queue is one counter too many.
 
 ## L04 Summary
 
