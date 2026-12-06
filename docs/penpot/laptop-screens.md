@@ -129,17 +129,18 @@ Three parts on one baseline, all starting at y=104:
 ## The sample ride (canonical numbers)
 
 Every screen that shows a finished ride uses this one record, so the frames cannot drift
-apart: **duration 1:04:12** (of which 50:00 recorded and 14:12 paused), **avg 214 W**,
-**max 402 W**, **work 812 kJ**, **cadence 87 rpm**, **heart rate 142 bpm**.
+apart: **duration 1:04:12** (of which 50:00 recorded and 14:12 paused), **avg 171 W**,
+**max 268 W**, **work 512 kJ**, **cadence 87 rpm**, **heart rate 142 bpm**. The numbers are
+arithmetically consistent: 171 W over 3000 s is 513 kJ, and a 90 % block on a 225 W FTP is
+203 W, which sits in **Z3** (76–90 %) and inside the **Sweet Spot band** (88–94 %).
 
-Zones over the 50:00 recorded — Z1 02:30 · 5 % · 118 W · 96 bpm; Z2 14:30 · 29 % ·
-168 W · 128 bpm; Z3 09:00 · 18 % · 202 W · 136 bpm; Z4 17:30 · 35 % · 218 W · 144 bpm;
-Z5 05:00 · 10 % · 246 W · 152 bpm; Z6 01:00 · 2 % · 285 W · 161 bpm; Z7 00:30 · 1 % ·
-402 W · 168 bpm. **Sweet Spot — a band, not a zone — 88–94 % FTP, 15:00, 30 %.**
+Zones over the 50:00 recorded — Z1 Active recovery 14:00 · 28 % · 117 W · 108 bpm;
+Z2 Endurance 06:00 · 12 % · 135 W · 128 bpm; Z3 Tempo 30:00 · 60 % · 203 W · 148 bpm;
+Z4–Z7 00:00 · 0 %. **Sweet Spot — a band, not a zone — 88–94 % FTP, 30:00, 60 %.**
 
 Seven intervals: warm-up 10 min 55 % (124 W target, 118 W avg, 87 rpm, 121 bpm) ·
-three Sweet Spot blocks 10 min 90 % (203 W target; 218 / 220 / 216 W avg; 88 / 89 / 87 rpm;
-144 / 146 / 148 bpm) · two easy blocks 3 min 60 % (135 W target; 131 / 128 W avg; 82 / 81 rpm;
+three Sweet Spot blocks 10 min 90 % (203 W target; 205 / 206 / 204 W avg; 88 / 89 / 87 rpm;
+146 / 148 / 150 bpm) · two easy blocks 3 min 60 % (135 W target; 133 / 131 W avg; 82 / 81 rpm;
 132 / 134 bpm) · cool-down 4 min 50 % (113 W target, 108 W avg, 78 rpm, 126 bpm).
 
 ## Parity rules carried over
