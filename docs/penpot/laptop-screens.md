@@ -73,8 +73,11 @@ exit, never a permanent menu.
   line, four upcoming rows, finished collapsed to `3 done · 42:10`.
 - Bottom bar: `Pause` is the only brand fill; `Lap` and `End` are outlines; ERG/SIM switch
   and the three device chips sit right.
-- No NP, no IF, no TSS anywhere (DATA-14) — the session strip is elapsed, work, average
-  power, average cadence.
+- No NP, no IF, no TSS anywhere (DATA-14) — the session strip carries **work, average
+  power, average cadence and the time remaining**. Remaining time lives here, not in the
+  topbar (2026-12-06): the header keeps one clock — elapsed — because two times of day-side
+  numbers competing for the same corner is how a screen starts lying about which one is
+  the important one.
 
 ## L04 Summary
 
