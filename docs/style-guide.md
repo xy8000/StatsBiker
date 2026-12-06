@@ -382,6 +382,26 @@ cells, never as extra numbers and never as a new region: the **control-mode chip
 **effective FTP** (`FTP 275 W`) in the target cell, shown when scaling has moved
 it away from the stored athlete FTP (requirements WKT-19, §8.9).
 
+**Corrections from the first operator review (2026-12-06)** — the frame taught us
+five things that the list above left ambiguous:
+
+- **Every value carries its unit in the same row** (`218 W`, `142 bpm`, `87 rpm`).
+  A bare `218` next to a bare `214` makes the athlete decode which is which; the
+  unit is what tells him whether he is looking at power, heart rate or cadence.
+- **Two columns need two captions.** When a block shows current and average side by
+  side, the captions `NOW` and `AVG` sit above the columns, 11/400
+  `color.text.secondary` — never a bare pair of numbers.
+- **Scope is named in the label, not inferred.** Rows read `INTERVAL LEFT` and
+  `WORKOUT LEFT`, not one `REMAINING` with two times: the athlete cannot afford to
+  work out which of the two runs out first.
+- **The interval index is labelled** — `INTERVAL 3 / 7` — so it cannot be read as a
+  page count or a section number.
+- **The mode control shows both modes.** A single `ERG` button states a mode but
+  hides the alternative and cannot be discovered; a two-segment control
+  (track `radius.full`, active segment `surface.raised`, inactive label
+  `color.text.secondary`) shows what is available and what is on. The mode appears
+  **once** on the screen: in that control, never also in the header.
+
 ---
 
 ## 11. Motion
