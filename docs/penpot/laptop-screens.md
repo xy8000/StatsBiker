@@ -48,24 +48,33 @@ inside a 192-wide block at x=24.
 
 ## L03 Ride (the core)
 
-Three parts on one baseline, all starting at y=104:
+**Full screen — the ride owns the canvas.** No nav rail on this frame: 15 % of the width
+and 0 % of the attention while the athlete is working. The rail returns on L04. Navigation
+is locked mid-ride; the exits are the topbar chevron (700 ms hold) and the OS fullscreen
+exit, never a permanent menu.
 
-| Part | x | width |
-|---|---|---|
-| Metrics column | 264 | 320 |
-| Graph | 608 | 464 |
-| Notice rail | 1096 | 320 |
+| Region | x | y | w | h |
+|---|---|---|---|---|
+| Topbar | 0 | 0 | 1440 | 56 |
+| Power | 32 | 88 | 360 | 128 |
+| Target | 32 | 232 | 360 | 68 |
+| Trio (HR · cadence · interval left) | 32 | 316 | 360 | 96 |
+| Interval queue | 32 | 436 | 360 | 376 |
+| Chart | 424 | 88 | 984 | 484 |
+| Overview strip | 424 | 596 | 984 | 64 |
+| Session strip | 424 | 684 | 984 | 104 |
+| Bottom bar | 0 | 812 | 1440 | 88 |
 
-- Metrics: actual power (`display` 64) with target and signed delta beneath, then
-  cadence, heart rate, interval remaining, workout remaining — each a 88-high block.
-- Graph: plan power (filled, zone tint) with actual power over it, HR on the right
-  axis, one x axis, 1 px grid lines at 24 % opacity.
-- Progress bar under the graph, 464 × 12, same zone colours and whitening as the app.
-- Notice rail: always present. Empty state is a 1 px outline with no text; populated
-  state carries severity icon, two-line notice, and the two action slots
-  (Pause, Sim) at 140 × 32 each.
-- Bottom bar 264 … 1416 at y=828, 48 high: `‹ Block`, `Skip ›`, `ERG`, then `Pause`
-  as the only brand fill, right-aligned.
+- Numbers: `206` at 64/700 with `W` in its own slot, `+4 W vs target` under it; target
+  32/600 with a 4 px zone chip; HR, cadence and interval-left as a 32 px trio.
+- Chart: plot 488 … 1392 (904 px), power lane 288 high (0–400 W), HR lane 112 high
+  (60–200 bpm), 64 px left gutter, no right axis, no legend — lanes are labelled in place.
+- The queue is a queue, not an archive: current block as a raised card with a 2 px progress
+  line, four upcoming rows, finished collapsed to `3 done · 42:10`.
+- Bottom bar: `Pause` is the only brand fill; `Lap` and `End` are outlines; ERG/SIM switch
+  and the three device chips sit right.
+- No NP, no IF, no TSS anywhere (DATA-14) — the session strip is elapsed, work, average
+  power, average cadence.
 
 ## L04 Summary
 
@@ -77,8 +86,9 @@ Three parts on one baseline, all starting at y=104:
 
 ## L05 Free ride
 
-- Same three parts as L03, except the graph is replaced by a neutral elapsed panel:
-  big elapsed time, average power, and "no plan" — no zones anywhere.
+- Same full-screen shell as L03, same chart, same bottom bar — no rail.
+- Target block becomes `GRADE`; the chart has no target band; the overview strip becomes
+  elevation, and the queue becomes laps plus a best-power ladder.
 - N.A. in the heart-rate block when no strap is paired.
 
 ## L06 Setup

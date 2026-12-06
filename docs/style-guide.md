@@ -654,11 +654,17 @@ window, one navigation rail, one content area.
   column.
 - **Top bar**: 64 high inside the content area, page title in `type.title.screen` on the
   left, screen actions on the right (buttons 40 high, `radius.md`).
-- **Live ride** is a three-part composition across the 1152-wide content area, with 24
-  gutters between the parts: the **metrics column 320** on the left (value blocks stacked,
-  `elevation.0`), the **graph 464** in the middle, and the **notice rail 320** on the
-  right, always present (empty state is a 1 px outline, never a placeholder sentence).
-  The progress bar sits under the graph, full width of the graph column.
+- **Live ride is full screen** (2026-12-06): the rail disappears on L03 and L05 — the
+  athlete is looking at a chart from two metres, and 216 px of navigation is 15 % of the
+  canvas that carries no information during the effort. The ride becomes a 56-high topbar
+  and a content area that spans 1440. Navigation is **locked** mid-ride: the only exits
+  are the topbar chevron (700 ms hold) and leaving OS fullscreen. The rail returns on
+  L04, and every other screen keeps it.
+  Inside the ride: a 360-wide column of numbers and the interval queue on the left, a
+  984-wide chart at 424, an overview strip, a session strip, and an 88-high bottom bar
+  (`Pause` the only brand fill). No notice rail — a mid-ride notice becomes a chip in the
+  topbar plus the toast in §18's pattern, because a permanent third column spends the
+  chart's width on something that is empty 95 % of the time.
 - **Tables** (history, summary details, zones) use `type.table` 13/400 with 36-high
   rows, a sticky 40-high header on `color.bg.subtle`, zebra every other row at
   `color.bg.subtle` at 40 %, and one 1 px horizontal grid line.
@@ -667,3 +673,40 @@ window, one navigation rail, one content area.
 - Pointer affordance is allowed where the app uses gesture: hover on rows is
   `color.bg.subtle`, and a click target may be 36 high instead of 44 — but never
   smaller than 32.
+
+## 20. The ride chart draws samples, not curves
+
+The ride chart is the one place in this product where the shape of the data *is* the
+information, so it obeys arithmetic rather than taste.
+
+- **50 minutes is 3000 samples.** Across a 904 px plot that is 3.3 s per pixel: a five
+  second sprint is 1.5 px wide. Nobody can see that, which is why every competitor
+  compresses the ride to a profile and sprints vanish everywhere.
+- **So the live chart is a 5 minute window** — 300 samples across 904 px, **3 px per
+  sample**, 15 px for a sprint. The whole workout lives in the overview strip below it,
+  read as shape, not as values.
+- **Raw means raw.** One vertex per sample, no spline, no bezier, no 3 s average on the
+  trace. A 3 s average on a 5 s surge turns 600 W into ~450 W and rounds the shoulders
+  off — two lies at once. Smoothing belongs to the readout (3 s by default, 0/1/3/5/10 s
+  selectable), never to the geometry.
+- **Compression keeps extremes.** Any view that must fit more samples than pixels draws
+  min **and** max per column. Averaging a 12 W spike with a 5 W neighbour reads 8.5 W and
+  the spike is gone across a thousand samples.
+- **A dropout is a gap.** No interpolation, no hold-last-value, no zero: the line breaks,
+  a dotted floor stub marks the span, and a chip counts the seconds.
+- **Two lanes, never two y axes on one lane.** Power in its own lane with a 64 px gutter
+  (0 → max(1.25 × interval peak, 400) rounded to 50), HR in a second lane at 60–200 bpm.
+  Twin scales imply a correlation the data does not have.
+- **The target is a band, not a hairline** — ±2.5 % filled at 10 % with a 1 px dashed
+  centreline. ERG holds ±2–3 W; a hairline invites the athlete to chase noise.
+- **Numbers do not jitter.** Tabular figures, fixed-width slots, the unit in its own
+  slot. No odometer, no colour flash per sample.
+- **Series colours are identity, zones are context.** Power `series.power`, target
+  `series.target` dashed, HR `series.hr`; zone colour appears only as a chip, a row edge
+  or the band fill — never as the colour of a trace.
+- **No legend.** Lanes are labelled in place (`POWER`, `HEART RATE`), the target band is
+  labelled once at its right end, and hover names every series and value at that x.
+
+The reasoning and its sources (TrainerRoad's smoothing applies to the number and not the
+graph, intervals.icu's "as is" view, SYSTM's band, Zwift's decorative profile) are recorded
+in `docs/penpot/laptop-ride-brief.md`.
