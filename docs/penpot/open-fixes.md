@@ -44,3 +44,10 @@ that resolves it. Screens listed by frame name.
 - Components to define and use, in this order: **Screen header**, **Stepper**,
   **List tile** (device / permission), **Segmented control**, **Menu button**,
   **Device chip**, **Chart**. Definition lives once; instances elsewhere.
+
+## Component library
+
+14. **`stepper` master height** — the master board is 190 × 76, but its `bounds` layer
+    starts at y = 68 with height 16, so the master clips the last 8 px of that line;
+    placed instances measure 190 × 96 and show it. → set one height for the master (84 to
+    fit the bounds line, or 96 to match the instances) and re-place the instances.

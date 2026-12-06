@@ -725,24 +725,76 @@ window, one navigation rail, one content area.
   `color.bg.subtle`, and a click target may be 36 high instead of 44 — but never
   smaller than 32.
 
-## 20. Components are defined once
+## 20. Component library
 
-The file carries a component library under the path `cmp`. A screen uses an **instance**;
-it never redraws the thing locally. If a screen needs a variant, the master gains the
-variant — copying the shapes into the screen is how two versions start to drift.
+The rule is one line: a pattern that exists as a component is used as an **instance**
+of it, never as a local copy. A screen that draws its own stepper, status chip or header
+is not a variation — it is a defect, filed against that screen in
+[`penpot/open-fixes.md`](penpot/open-fixes.md) and fixed by placing the instance. A
+change a screen genuinely needs is made in the master, so every screen receives it.
 
-| Component | Used on | Notes |
-|---|---|---|
-| `cmp/stepper` | `L02`, `L06`, `L07` | 190 × 96: label, `−` 44, value 86, `+` 44, bounds; overrides are label, value and unit only |
-| `cmp/list-tile` | `L08`, `L10`, mobile `08`, `10` | 358 × 72: status dot, name, meta, right-hand status; the same tile serves a device and a permission |
-| `cmp/screen-header` | `L08`, `L10`, `L12` | 1152 × 64: back chevron, 24/600 title, 13/400 subtitle on one 64 px rhythm, menu slot at the right |
-| `cmp/menu` | every laptop screen header | 40 × 40, three 3 × 3 dots |
-| `cmp/segmented` | `L03`, `L05`, mobile `04`, `07` | ERG / SIM, one geometry in two widths |
-| `cmp/device-chip` | ride bars, rail strip | dot + `Trainer · Kickr` |
+Colour, type and spacing come from §2 Colour roles, §3 Typography and §4 Spacing. A
+component adds geometry and child layers, not a value outside those sections.
 
-Colours and type are library assets (`color.*`, `status.*`, `series.*`, `zone.*`,
-`type.*`), not hex literals. A literal is only acceptable where the API cannot carry the
-binding — and then it must equal the asset exactly.
+### Where components live
+
+All sixteen masters sit in the `COMPONENTS` frame under the component path `cmp`, as
+boards named `cmp / <component>` (`cmp / stepper`, `cmp / list-tile`, …). The component
+asset in the library carries the bare name (`stepper`). The library is the single
+source: a screen references a master and never redraws it, and a change to a master is
+a change to every screen that places it. A pattern that needs a variant gets the variant
+on the master; it is never special-cased in one screen.
+
+### The sixteen components
+
+Sizes are the master's built geometry: an instance is placed, not resized.
+
+| Component | Default size | Anatomy | Use | Do not use |
+|---|---|---|---|---|
+| `stepper` | 190 × 76 master · 190 × 96 placed | label, btn-minus, glyph-minus, value-slot, btn-plus, glyph-plus, bounds | a bounded numeric setting the athlete adjusts before a ride: FTP, max heart rate, scale | a value that is only read; free text; a hand-built `−` / value / `+` row |
+| `list-tile` | 358 × 72 | bg, status-dot, name, meta, status-label | one device or one permission per row, with its state at the right | a workout row (§17); a settings row that opens a page (`pref-row`); a button |
+| `screen-header` | 1152 × 64 | back, title, subtitle, menu-slot | the top of a laptop content screen: 24/600 title, 13/400 subtitle, menu slot at the right | the ride screen, which uses the 56-high topbar (§19); a phone screen; a second mode indicator |
+| `menu` | 40 × 40 | dot-1, dot-2, dot-3 | the overflow action in a `screen-header` menu-slot | the ride screen (L03/L05); a primary or only action; a substitute for a visible control |
+| `segmented` | 176 × 40 | track, seg-active, label-erg, seg-idle, label-sim | the ERG/SIM mode switch: two options, one active | more than two options; a setting that is not a mode; a second copy on the screen |
+| `device-chip` | 96 × 20 | dot, label (role · product) | one live peripheral in a ride bar or the rail strip | a disconnected device (give it a `list-tile` with a status); a button; the device list itself |
+| `button-primary` | 200 × 40 | bg, label | the one primary action of a view | a second primary on the same view; a destructive action; an action that is not the view's primary (§8) |
+| `button-secondary` | 200 × 40 | bg, label | the alternative in a two-action group | the only action in a view; a link or tertiary action; an emphasis that moves position |
+| `chip-status` | 120 × 24 | dot, label | a compact state: Synced, Offline, Ready | colour without the word; a button or filter; the current mode |
+| `stat-cell` | 196 × 72 | label, value, unit | one summary number with its label and its unit | a value without a unit; the six live workout numbers (§10 fixes their sizes); two values in one cell |
+| `section-label` | 464 × 20 | label | the overline that names the block below it | a screen title (`type.title.screen`); a button; sentence case |
+| `interval-chip` | 124 × 24 | bg, label | the interval index and name in the ride UI | the interval countdown (that is a metric); a button or filter |
+| `pref-row` | 464 × 56 | label, chevron, divider | one settings row that opens a detail | a two-state setting (§16 split button); a destructive action; a device |
+| `zone-legend-item` | 140 × 20 | swatch, label | one zone key beside a chart or distribution | a filter or toggle; a key without the zone number and name (§13) |
+| `search-field` | 464 × 40 | bg, placeholder | filtering a list by text | a form field; a screen with no list; a command palette |
+| `empty-state` | 358 × 180 | icon, title, body | a list or panel with nothing to show, and what to do next | a notice or error (§9); a card that already has content; a one-line "no results" row |
+
+### Usage rules
+
+1. **The stepper is one component, not a hand-built ± group.** The master is 190 × 76;
+   a placed instance measures 190 × 96. Do not draw a `−` and a `+` around a text field,
+   and do not resize either form by hand: a change to the control is a change to the
+   master. The minus, value slot and plus are one group, centred in its column, and two
+   steppers in one row share a baseline (§16).
+2. **The mode switch appears exactly once per screen.** `segmented` has two options and
+   one active segment. The active mode is never repeated as a chip in the header, a badge
+   in the value row or a label in the device strip; a screen that seems to need a second
+   mode indicator has the first one in the wrong place.
+3. **A status is a dot or icon plus a word.** `chip-status`, the `status-label` in
+   `list-tile` and the `dot` in `device-chip` are always paired with their label; colour
+   alone is not a status (NFR-23). A dot without a word is a defect even when the colour
+   is correct.
+4. **Every stat carries its unit.** `stat-cell` has a `unit` layer for a reason:
+   `42.5 km`, `218 W`, `142 bpm`. A value without a unit is not a stat and belongs in
+   prose, not in a cell.
+5. **Section labels are 12/600 uppercase** (`type.label`), one line, naming the block
+   beneath them. They are not 18/600 titles; `type.title.section` is a panel heading, not
+   an overline.
+6. **Chips are not buttons.** `chip-status`, `interval-chip` and `device-chip` display
+   state; they never take a tap, a hover or a primary fill. An action is
+   `button-primary` or `button-secondary`, and a filter is neither.
+
+A new pattern that has no component is added to `COMPONENTS` first, with its row in this
+table; no screen introduces the first copy.
 
 ## 21. The ride chart draws samples, not curves
 
