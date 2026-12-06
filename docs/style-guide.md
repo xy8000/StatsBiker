@@ -695,9 +695,15 @@ window, one navigation rail, one content area.
   (`Pause` the only brand fill). No notice rail — a mid-ride notice becomes a chip in the
   topbar plus the toast in §18's pattern, because a permanent third column spends the
   chart's width on something that is empty 95 % of the time.
-- **Tables** (history, summary details, zones) use `type.table` 13/400 with 36-high
-  rows, a sticky 40-high header on `color.bg.subtle`, zebra every other row at
-  `color.bg.subtle` at 40 %, and one 1 px horizontal grid line.
+- **Tables** (history, zones) use `type.table` 13/400 with 36-high rows, a sticky
+  40-high header on `color.bg.subtle`, zebra every other row at `color.bg.subtle` at
+  40 %, and one 1 px horizontal grid line.
+- **A column is one x-range, shared by its header and its cells** (2026-12-06, operator
+  review of `L11`): numbers are right-aligned to the column's right edge and their header
+  label is right-aligned to that same edge; text is left-aligned with its header on the
+  same left edge. A header floating 40 px off its values makes the reader re-parse the
+  table for every row, which is exactly what a table exists to avoid — and if the table
+  is a list of five facts, it should have been a line of text instead.
 - **Dialogs** keep §18 (scrim 40 %, card 480 wide, two actions 216 × 40, gap 16) —
   centred, not bottom-anchored.
 - Pointer affordance is allowed where the app uses gesture: hover on rows is
