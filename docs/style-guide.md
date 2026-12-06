@@ -388,14 +388,19 @@ five things that the list above left ambiguous:
 - **Every value carries its unit in the same row** (`218 W`, `142 bpm`, `87 rpm`).
   A bare `218` next to a bare `214` makes the athlete decode which is which; the
   unit is what tells him whether he is looking at power, heart rate or cadence.
-- **Two columns need a header, not two floating labels.** When a block shows current and
-  average side by side, `NOW` and `AVG` sit above the columns as a real header — 12/600
-  `color.text.secondary`, left-aligned and right-aligned to the columns' own edges, with a
-  1 px `color.border.subtle` rule under them and 8 px of air before the first row. At
-  11/400 they disappear into the rows and no reader connects them to the numbers below.
-- **Every value in the right column shares one right edge** — including durations. A time
-  that is left-aligned under its label while the watts beside it are flush right makes the
-  column look broken, which is exactly what happened to `WORKOUT LEFT` on the first pass.
+- **Two columns need a header, but no fence.** `NOW` and `AVG` are 12/600
+  `color.text.secondary`, aligned to the columns' own edges, and they sit **as the first
+  line of the block**, 22 px above the first row. At 11/400 they vanish into the rows; with
+  a rule under them they detach from the table and read as a caption for something else —
+  both were tried and both were wrong.
+- **Different kinds of row are separated by air, not by lines.** The measured rows carry a
+  NOW and an AVG value; the two remaining-time rows carry one value each. Eight extra
+  pixels before the first time row says that, and it survives zooming and greyscale where a
+  1 px rule does not.
+- **Every value in the right column shares one right edge — and every value carries its
+  unit**, durations included (`02:41 min`, `18:19 min`). Watts, bpm and rpm each have a
+  muted unit beside them; leaving the times bare makes them look like a different kind of
+  number instead of the same table.
 - **Scope is named in the label, not inferred.** Rows read `INTERVAL LEFT` and
   `WORKOUT LEFT`, not one `REMAINING` with two times: the athlete cannot afford to
   work out which of the two runs out first.
