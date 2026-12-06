@@ -126,10 +126,24 @@ exit, never a permanent menu.
   ride upload — all off by default.
 - `Disconnect` as a destructive button (fill danger, label `bg.canvas`).
 
-## L11 Summary details
+## L11 Ride details (the graph)
 
-- Four tables stacked: zones, intervals, devices, gaps. 36-high rows, sticky header
-  40 high on `bg.subtle`, zebra at 40 %.
+The details screen is **not a list of tables** — the operator's verdict on the first
+version was "totally overblown": zones, intervals, devices and gaps stacked as five walls
+of text, on a screen whose whole job is to let him look at the ride he just did.
+
+- One chart, the same component as L03, but over the whole ride: 1152 wide, plot 1088,
+  power lane plus HR lane, min/max per column — never an average, never a spline — so a
+  sprint stays a spike at this compression.
+- Zone bands behind the power lane at 14 %, interval boundaries as 1 px dashed verticals,
+  x axis in minutes of the 50:00 recording.
+- Axis labels carry real values: 0–400 W in 50 W steps, 60–200 bpm in 20 bpm steps, and a
+  hover cursor naming power, heart rate and the interval at that second.
+- Below the chart one line of facts, not a table: `1:04:12 · 50:00 recorded · 171 W avg ·
+  268 W max · 512 kJ · SS 30:00 · 87 rpm · 142 bpm`.
+- Devices, sync and gaps collapse to a single 24-high text line under the facts
+  (`Wahoo Kickr · Assioma pedals · Garmin HRM · synced 12:04` / `no gaps`).
+- Reached from L04's `Details ›`; `‹ Back` in the topbar returns.
 
 ## L12 History
 
