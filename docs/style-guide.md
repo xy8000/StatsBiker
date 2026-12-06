@@ -386,7 +386,7 @@ it away from the stored athlete FTP (requirements WKT-19, §8.9).
 five things that the list above left ambiguous:
 
 - **Every value carries its unit in the same row** (`218 W`, `142 bpm`, `87 rpm`).
-  A bare `218` next to a bare `214` makes the athlete decode which is which; the
+  A bare `218` next to a bare `171` makes the athlete decode which is which; the
   unit is what tells him whether he is looking at power, heart rate or cadence.
 - **Two columns need a header, but no fence.** `NOW` and `AVG` are 12/600
   `color.text.secondary`, aligned to the columns' own edges, and they sit **as the first

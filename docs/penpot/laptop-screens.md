@@ -100,7 +100,7 @@ exit, never a permanent menu.
   (2026-12-06): a ride in progress shows one instrument, never a wall of traces. The
   chart belongs to the finished ride.
 - Where L03 has its chart, L05 shows the neutral elapsed panel: `12:41` at 64, `AVG POWER
-  214 W · NO PLAN` beneath it, nothing else. No zones, no target band, no overview strip.
+  171 W · NO PLAN` beneath it, nothing else. No zones, no target band, no overview strip.
 - The target block reads `GRADE +3.2 %`; the queue column is replaced by the free-ride
   stats (elapsed, resistance, power, HR).
 - The mode is a **two-segment `ERG | SIM` control** in the bottom bar with `SIM` active,
@@ -170,8 +170,9 @@ of text, on a screen whose whole job is to let him look at the ride he just did.
 ## The sample ride (canonical numbers)
 
 Every screen that shows a finished ride uses this one record, so the frames cannot drift
-apart: **duration 1:04:12** (of which 50:00 recorded and 14:12 paused), **avg 171 W**,
-**max 268 W**, **work 512 kJ**, **cadence 87 rpm**, **heart rate 142 bpm**. The numbers are
+apart: the ride of **02 Dec 2026**, **duration 1:04:12** (of which 50:00 recorded and 14:12
+paused), **avg 171 W**, **max 268 W**, **work 512 kJ**, **cadence 87 rpm**, **heart rate 142 bpm**.
+The numbers are
 arithmetically consistent: 171 W over 3000 s is 513 kJ, and a 90 % block on a 225 W FTP is
 203 W, which sits in **Z3** (76–90 %) and inside the **Sweet Spot band** (88–94 %).
 
