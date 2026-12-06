@@ -617,6 +617,16 @@ change must be one edit in the token set, not a search across screens.
   a `−`/`+` glyph in `color.text.primary`. The value itself is `type.metric.medium`.
 - Steps: **FTP ±5 W**, **max HR ±1 bpm**, **scale ±1 %**. Typing is the fallback, never
   the primary path.
+- **A stepper is one group, not three parts on a shelf** (2026-12-06, operator review of
+  `L06`): `−` 44, gap 8, value slot 86, gap 8, `+` 44 = **190 wide**, and that group is
+  **centred in its column**. Buttons touching the value, label above the group's left
+  edge, and when two steppers share a row they share one baseline — a `−` drifting to the
+  column edge and a `+` drifting to the far edge is the failure this rule exists to stop.
+- **A status column is a column.** When rows carry a state (`Granted`, `Denied`,
+  `Not asked`), the icon sits in one fixed 16-wide box and the label starts on one fixed
+  vertical line, for every row — an 8 px dot and a 16 px triangle right-aligned in
+  different ways reads as three unrelated marks. Action buttons in those rows stop before
+  the status column begins.
 - A two-state setting is a **split button**: the current value is the label and the
   other option is the visible alternative — not a switch, not a dropdown.
 - **`GO` and `Choose` look identical** (2026-12-05): same fill, same height, same radius,
