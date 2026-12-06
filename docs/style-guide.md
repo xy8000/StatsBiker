@@ -388,9 +388,14 @@ five things that the list above left ambiguous:
 - **Every value carries its unit in the same row** (`218 W`, `142 bpm`, `87 rpm`).
   A bare `218` next to a bare `214` makes the athlete decode which is which; the
   unit is what tells him whether he is looking at power, heart rate or cadence.
-- **Two columns need two captions.** When a block shows current and average side by
-  side, the captions `NOW` and `AVG` sit above the columns, 11/400
-  `color.text.secondary` — never a bare pair of numbers.
+- **Two columns need a header, not two floating labels.** When a block shows current and
+  average side by side, `NOW` and `AVG` sit above the columns as a real header — 12/600
+  `color.text.secondary`, left-aligned and right-aligned to the columns' own edges, with a
+  1 px `color.border.subtle` rule under them and 8 px of air before the first row. At
+  11/400 they disappear into the rows and no reader connects them to the numbers below.
+- **Every value in the right column shares one right edge** — including durations. A time
+  that is left-aligned under its label while the watts beside it are flush right makes the
+  column look broken, which is exactly what happened to `WORKOUT LEFT` on the first pass.
 - **Scope is named in the label, not inferred.** Rows read `INTERVAL LEFT` and
   `WORKOUT LEFT`, not one `REMAINING` with two times: the athlete cannot afford to
   work out which of the two runs out first.
