@@ -338,6 +338,11 @@ is not the only channel.
 | `series.speed` | `#CC79A7` | `#E39BC1` | 2-3 dot | 2 | speed |
 | `series.aux` | `#7A6FF0` | `#A79CFF` | 8-3 dash | 1.5 | any sixth stream |
 
+In the design file the series colours are used as literal hex values: the Penpot document
+carries no library colours, so there is nothing to bind to yet. The hex values **are** the
+tokens (§2 rule: a literal is a defect only when it is not the token's value), and binding
+the shapes becomes possible once the palette is imported as a Penpot library.
+
 Rules:
 
 1. Six series maximum per plot. A seventh becomes a small multiple, not a
