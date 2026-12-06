@@ -734,26 +734,27 @@ information, so it obeys arithmetic rather than taste.
   the spike is gone across a thousand samples.
 - **A dropout is a gap.** No interpolation, no hold-last-value, no zero: the line breaks,
   a dotted floor stub marks the span, and a chip counts the seconds.
-- **Two lanes, one axis each, on opposite sides** (2026-12-06, operator decision): power
-  owns the **left** axis (0 → max(1.25 × interval peak, 400) rounded to 50) and heart
-  rate owns the **right** axis (60–200 bpm), separated by a 1 px rule with the HR
-  baseline labelled `60` — an HR lane hung under the power zero reads as negative heart
-  rate, which is exactly the bug the operator found. Two scales on one lane imply a
-  correlation the data does not have; two lanes with one scale each do not.
+- **One plot, two axes** (2026-12-06, operator decision after two wrong turns): power and
+  heart rate are drawn **in the same rectangle** — power on the **left** axis (0 → max
+  (1.25 × interval peak, 400) rounded to 50), heart rate on the **right** axis (60–200
+  bpm) with its own 72 px gutter. The HR line overlays the power area; there is no
+  second lane under the zero line (it read as negative heart rate) and no second set of
+  gridlines (they imply a second scale the eye then has to disentangle).
 - **Every horizontal gridline carries its number** on the axis it belongs to, and every
   number sits on a gridline. A grid without labels is decoration.
-- **Zone colour belongs in the chart as background, not as the trace.** Each zone's watt
-  range gets a horizontal band at 6 % in its zone colour, under the grid and the traces,
-  with no border and no label — the left axis carries the numbers and the band tells the
-  eye which zone that height means. The trace itself keeps its series colour.
+- **Zone colour marks time, not height.** The plan is drawn as **one filled column per
+  block**, from the 0 W baseline up to that block's target, in the block's zone colour at
+  ~40 % — the shape of the workout and its intensity zones in one object, exactly as a
+  Zwift-style profile reads. Horizontal bands by watt range are wrong here: they colour
+  the axis, not the session. Blocks not yet ridden drop to ~22 %.
 - **Labels never overlap.** Interval boundaries are labelled on the x axis; where two
   labels would come within 48 px, the earlier one is dropped and the **next active**
   boundary is labelled instead, so the athlete always sees where he is going next.
-- **The target is one band, not a stepped outline.** A single ±2.5 % band at the session's
-  main target, filled at 10 % with a 1 px centreline, across the whole plot. The
-  block-by-block targets live in the interval queue where they are read as text; a band
-  that redraws the plan in the chart competes with the trace for the same pixels.
-  ERG holds ±2–3 W; a hairline invites the athlete to chase noise.
+- **The target follows the plan.** A **stepped line** at each block's target power (2 px,
+  `text.primary` at 55 %), never one flat line across the ride — a flat line silently
+  asserts that every block has the same target, which no real workout does. It sits above
+  the block fills and below the actual trace, so the athlete reads target against actual
+  at a glance.
 - **Numbers do not jitter.** Tabular figures, fixed-width slots, the unit in its own
   slot. No odometer, no colour flash per sample.
 - **Series colours are identity, zones are context.** Power `series.power`, target
