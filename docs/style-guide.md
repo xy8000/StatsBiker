@@ -731,8 +731,11 @@ information, so it obeys arithmetic rather than taste.
 - **Two lanes, never two y axes on one lane.** Power in its own lane with a 64 px gutter
   (0 → max(1.25 × interval peak, 400) rounded to 50), HR in a second lane at 60–200 bpm.
   Twin scales imply a correlation the data does not have.
-- **The target is a band, not a hairline** — ±2.5 % filled at 10 % with a 1 px dashed
-  centreline. ERG holds ±2–3 W; a hairline invites the athlete to chase noise.
+- **The target is one band, not a stepped outline.** A single ±2.5 % band at the session's
+  main target, filled at 10 % with a 1 px centreline, across the whole plot. The
+  block-by-block targets live in the interval queue where they are read as text; a band
+  that redraws the plan in the chart competes with the trace for the same pixels.
+  ERG holds ±2–3 W; a hairline invites the athlete to chase noise.
 - **Numbers do not jitter.** Tabular figures, fixed-width slots, the unit in its own
   slot. No odometer, no colour flash per sample.
 - **Series colours are identity, zones are context.** Power `series.power`, target
