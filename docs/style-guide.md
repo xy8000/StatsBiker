@@ -340,8 +340,10 @@ is not the only channel.
 
 In the design file the series colours are used as literal hex values: the Penpot document
 carries no library colours, so there is nothing to bind to yet. The hex values **are** the
-tokens (§2 rule: a literal is a defect only when it is not the token's value), and binding
-the shapes becomes possible once the palette is imported as a Penpot library.
+tokens (§2 rule: a literal is a defect only when it is not the token's value). Binding the
+shapes was **declined by the operator for v1** (2026-12-06): the import of a Penpot library
+buys nothing until the app themes, so the file stays on literal hex values that match the
+palette exactly.
 
 Rules:
 
