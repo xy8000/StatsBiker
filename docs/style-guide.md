@@ -750,6 +750,12 @@ information, so it obeys arithmetic rather than taste.
 - **Labels never overlap.** Interval boundaries are labelled on the x axis; where two
   labels would come within 48 px, the earlier one is dropped and the **next active**
   boundary is labelled instead, so the athlete always sees where he is going next.
+- **The trace never lies flat.** ERG control holds a target, it does not erase the athlete:
+  real power wobbles **±8–15 W around the target**, crossing the line back and forth,
+  rarely sitting on it, with a slow drift on top. A dead-straight or hair-thin trace means
+  the data is simulated, and a designer who draws one teaches the reviewer to distrust
+  every other number on the screen. The wobble is tightest in a Sweet Spot block and a
+  little wider at warm-up and cool-down targets.
 - **The target follows the plan.** A **stepped line** at each block's target power (2 px,
   `text.primary` at 55 %), never one flat line across the ride — a flat line silently
   asserts that every block has the same target, which no real workout does. It sits above
