@@ -255,8 +255,8 @@ planned for today without a calendar.
 | WKT-21 | must | Sound **interval signals, grouped into categories the athlete switches on or off in settings** (interval countdown, workout end, notice tones — each independent, so a quiet ride is possible). A countdown before an interval ends is **five beeps — `beep, beep, beep, beep, beeeep`**: four short beeps on one tone, then one **long** beep exactly on the boundary in its own tone that is always the same; an interval shorter than **15 s** gets **two beeps — `bip, beeeep`**, the second being that same long boundary tone. Every signal is paired with a visual change and never carries information alone (NTC-03), a switched-off category is silent, and **no tone is played for a power deviation** — that alarm was withdrawn (LIVE-08). |
 | WKT-22 | must | End a workout **without a cooldown ritual**: on the last beep the trainer **keeps the resistance the workout ended in** (no release, no freewheel command, no reset), the recording stops, the ride is finalised exactly once (DATA-02) and the summary opens. Nothing keeps collecting samples after the end, and no later trainer command changes the resistance it was left in. |
 | WKT-23 | must | Show a **post-ride summary that lists every statistic one under another** — duration, average and max power, work in kJ, cadence, heart rate, the **zone distribution as one stacked bar** — computed over the **whole ride including warm-up and cool-down**, not just the intervals (2026-12-04: this is a stats-first trainer, so the full session is what gets described) — followed by a **table of time and share per zone** — with Sweet Spot reported as an "of which" line rather than an eighth segment (ANA-11) — the **interval table** with the columns Block, duration, target W, average W, average cadence and average HR — **no deviation column** (2026-12-04: the deviation is a live signal for the gauge, not a summary statistic), devices used, gaps with their causes, and the **sync state per destination** (SYNC-07) — with an explicit **`Done`** as the one primary action and **`Quit`** as a header text action (PLT-16): quitting closes the summary and never discards a ride that is already saved or synced. The summary is complete offline; a destination that was never configured shows as *not configured*, never as an error. |
-| WKT-24 | must | **Ship a starter library** so the first run is not empty and the three-tap path works on day one: the eight workouts of §8.12, as ordinary templates in the native format — not special-cased built-ins — so they can be previewed, adjusted, copied and deleted like any other. Every one is written in `% FTP` with no absolute watts, so a 200 W default still produces a sane ride, and the library is present **before** any external service is configured (SYNC-16). |
-| WKT-25 | should | Offer **`Restore starter workouts`** in the library settings: it re-adds any of the eight that are missing, leaves edited copies and the athlete's own templates untouched, and creates no duplicate of an entry that already exists (matched by starter identity, not by name). Restoring never deletes anything and never overwrites an edit (2026-12-04). |
+| WKT-24 | must | **Ship a starter library** so the first run is not empty and the three-tap path works on day one: the four workouts of §8.12 — one per time slot (30, 60, 90, 120 minutes) — as ordinary templates in the native format — not special-cased built-ins — so they can be previewed, adjusted, copied and deleted like any other. Every one is written in `% FTP` with no absolute watts, so a 200 W default still produces a sane ride, and the library is present **before** any external service is configured (SYNC-16). |
+| WKT-25 | should | Offer **`Restore starter workouts`** in the library settings: it re-adds any of the four that are missing, leaves edited copies and the athlete's own templates untouched, and creates no duplicate of an entry that already exists (matched by starter identity, not by name). Restoring never deletes anything and never overwrites an edit (2026-12-04). |
 | WKT-26 | must | Support a **free ride** (2026-12-05): a session with no plan, started from the home screen, running in **SIM mode** with manual resistance and no target — recording works exactly as in a workout (DATA-01, DATA-02), there are no zones and therefore no zone bar (LIVE-11), there are **no laps** (the lap control disappears rather than doing nothing), **elapsed time and the SIM resistance are shown as stats** exactly as on a planned ride, the gauge renders **greyed out** — the arc loses its zone colours and the target-relative delta line disappears, because a target-relative gauge would be meaningless, but the instrument itself stays where it is so the screen does not change shape between a workout and a free ride — and **the power and heart-rate graph is drawn here too**, in place of the plan progress bar (2026-12-06, operator correction): a free ride has no plan, so the bar said nothing, while the traces say everything, and switching into a workout later starts a **new ride** rather than appending to the free ride. |
 | WKT-27 | must | **Organise the library by the time the athlete has** (2026-12-06): the library view groups sessions under four duration slots — **30, 60, 90 and 120 minutes** — in that order, each slot a heading with its own list, and **the starter library holds exactly one session per slot** (WKT-24), so the first screen answers the only question that decides a session at 19:00 on a Tuesday. A template whose own duration is not one of the four appears under the slot it is closest to, with its real duration on the row (WKT-20 keeps the row honest); nothing is hidden and no template is ever silently re-timed to fit a heading. Slots with nothing in them still appear, with a single line saying so, because a missing group reads as a bug and an empty group reads as "you have nothing for 90 minutes". |
 | WKT-28 | must | **Let the planned duration be changed in five-minute steps, and scale the workout to it** (2026-12-06): the duration block in the workout view carries `−`/`+` controls stepping the total by 5 minutes, and the plan is rebuilt on every step so the preview, the profile and the estimate are the plan that executes (WKT-10, WKT-06). Scaling order is fixed and visible to the athlete: warm-up and cool-down scale first within **0.5×…1.5×** of their base length, then the recovery blocks within **0.5×…2×**, and the work blocks take the remainder proportionally — **targets stay in `% FTP` and never scale**, only time does. Repeat counts never change (that is WKT-06's control, not this one). The control stops at warm-up + cool-down + one work block at their minimums and at the template's upper bound, shows the minimum and the maximum on the control, and when rounding makes the achieved total differ from the requested one by less than the step, the achieved duration is displayed beside the request. A session adjusted this way is still an ordinary adjusted plan: it starts, pauses and records exactly like the unadjusted one. |
@@ -1244,34 +1244,51 @@ same sentence into the app instead of failing at the first device call.
 does not reappear on every start, and a permission revoked in the OS is reported
 as a capability change rather than a silent failure.
 
-### 8.12 The starter library: eight sessions, named for what they do
+### 8.12 The starter library: four sessions, one per time slot
 
 Shipped with the app (WKT-24) so the first run is not empty. Every session is
 `% FTP`, includes its own warm-up and cool-down in the stated duration, and is an
-ordinary template that can be adjusted before Start (WKT-06…WKT-10).
+ordinary template that can be adjusted before Start (WKT-06…WKT-10, WKT-28).
+
+**The library is organised by time, not by name** (2026-12-06, WKT-27): four slots —
+30, 60, 90, 120 minutes — and exactly one session in each. The slot is a dose ceiling:
+each session is the hardest protocol whose quality repetitions still survive the minutes
+available, so the four cover four different stimuli rather than four flavours of one.
 
 **The descriptions are functional, not promotional** (2026-12-04): at most seven
 words, stating what the session does, with no evaluation and no encouragement —
 "the one that hurts" and "barely work" are exactly the kind of wording that is
 banned here.
 
-| Name | Duration | Structure | Description (functional, ≤ 7 words) |
+| Slot | Name | Structure | Description (functional, ≤ 7 words) |
 |---|---|---|---|
-| **Recovery Spin** | 30 min | 30 min at 50–55 %, 90–100 rpm | "Easy spinning to loosen the legs." |
-| **Steady Base 60** | 60 min | 8 min building 50→70 %, 44 min at 65–70 %, 8 min down | "One hour of steady endurance riding." |
-| **Sweet Spot 3 × 10** | 50 min | 10 min warm-up, 3 × 10 min at 90 % with 3 min easy, 4 min down | "Three ten-minute blocks at 90 % FTP." |
-| **Sweet Spot 2 × 20** | 65 min | 10 min warm-up, 2 × 20 min at 90 % with 5 min easy, 10 min down | "Two twenty-minute blocks at 90 % FTP." |
-| **Threshold 2 × 15** | 60 min | 10 min warm-up, 2 × 15 min at 98 % with 5 min easy, 10 min down | "Two fifteen-minute blocks at 98 % FTP." |
-| **Over-Under 3 × 9** | 60 min | 10 min warm-up, 3 × (3 × [2 min at 92 %, 1 min at 105 %], 4 min easy), 7 min down | "Alternating 92 % and 105 % blocks." |
-| **VO₂max 5 × 3** | 45 min | 10 min warm-up, 5 × 3 min at 115 % with 3 min easy, 8 min down | "Five three-minute efforts at 115 % FTP." |
-| **Microbursts 30/30** | 40 min | 10 min warm-up, 2 × (6 × [30 s at 130 %, 30 s at 50 %], 4 min easy), 6 min down | "Thirty seconds hard, thirty easy." |
+| **30** | **VO₂max 30/15** | 5 min warm-up 55→65 %, then 3 × (8 × [30 s at 125 %, 15 s at 60 %]) with 1.5 min at 55 % between sets, 4 min down at 50 % — 24 reps, 12 min at 125 % | "Short shorts that hold you near VO₂max." |
+| **60** | **Over-Under 3 × 12** | 10 min warm-up 55→70 %, then 3 × 12 min of [1 min at 105 %, 1 min at 90 %] with 4 min at 60 % between sets, 6 min down at 50 % — 18 min over, 18 min under | "One minute over, one minute under." |
+| **90** | **Sweet Spot 3 × 20** | 15 min warm-up 60→72 %, then 3 × 20 min at 90 % (88–92 %) with 5 min at 60 % between sets, 5 min down at 50 % — 60 min of sub-threshold work | "Three twenty-minute blocks at 90 % FTP." |
+| **120** | **The Long Ride** | 15 min warm-up 55→65 %, 75 min at 65 % (63–68 %), 20 min at 80 % as a race-pace finish, 10 min down at 55 % | "Two hours easy, finishing at race pace." |
 
-**Why these eight.** They cover the four things an indoor rider actually trains —
-recovery, aerobic base, sustainable power (sweet spot and threshold) and the
-ceiling (VO₂max) — at lengths that fit a weekday (30–65 min), and they are built
-from repeat groups, so WKT-06's "whole blocks only" adjustment works on them out
-of the box. Nothing needs an FTP test to be useful: at the 200 W default they are
-all rideable, which is the point of shipping them.
+**Why these four, and why only four.** The 30-minute slot carries short-short
+intervals because 15 seconds "off" does not let VO₂ kinetics fall away, so twelve minutes
+of work buys time near VO₂max that a steady effort cannot — Rønnestad's 30/15 group gained
+8.7 ± 5.0 % VO₂max over ten weeks against 2.6 ± 5.2 % for effort-matched 5-minute
+intervals (PubMed 24382021). Sixty minutes carries 36 minutes of over-under work, which
+needs a real warm-up and cool-down that a 30-minute slot does not have. Ninety minutes is
+the smallest session that holds three 20-minute sub-threshold blocks with a proper
+warm-up — the 70.3 and Olympic race-pace dose. Two hours is the only one where duration
+*is* the stimulus: 90 minutes easy plus a race-pace finish is what the polarized evidence
+actually rewards (Stöggl & Sperlich, PubMed 23264537), and compressing it would delete the
+endurance block while adding a second threshold session.
+
+One session per slot is deliberate. With no calendar and no plan builder in v1 the athlete
+picks by feel, and feel picks the familiar session rather than the one the week needs;
+variants would add choice, not stimulus. Four sessions also make each one a benchmark —
+identical duration and targets mean the fade in heart rate, cadence and RPE is the
+progression signal, which is the only one left now that the app computes no NP, IF or TSS
+(DATA-14).
+
+Every session is built from repeat groups, so WKT-06's "whole blocks only" adjustment
+works on them, and every one is rideable at the 200 W default, which is the point of
+shipping them.
 
 ---
 
