@@ -29,6 +29,11 @@ inside a 192-wide block at x=24.
 
 ## L01 Workouts (library)
 
+The column opens with `YOUR WORKOUTS` — the athlete's own templates, not bound to a time
+slot, always first — and then the four starter groups 30 / 60 / 90 / 120, one session in
+each. A row is 120 high on the laptop (108 when five sections have to fit), the whole row
+is the target, and the preview profile is the session's own shape in its zone colours.
+
 - Filter chips 40 high at y=104: `All`, `Sweet Spot`, `Threshold`, `VO₂max`.
 - List column **640** at x=264, y=160. Row 88 high, `bg.surface`, `radius.md`,
   inset 12: name `body` 600, meta `body.small` secondary, profile thumbnail
