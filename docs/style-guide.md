@@ -725,7 +725,26 @@ window, one navigation rail, one content area.
   `color.bg.subtle`, and a click target may be 36 high instead of 44 — but never
   smaller than 32.
 
-## 20. The ride chart draws samples, not curves
+## 20. Components are defined once
+
+The file carries a component library under the path `cmp`. A screen uses an **instance**;
+it never redraws the thing locally. If a screen needs a variant, the master gains the
+variant — copying the shapes into the screen is how two versions start to drift.
+
+| Component | Used on | Notes |
+|---|---|---|
+| `cmp/stepper` | `L02`, `L06`, `L07` | 190 × 96: label, `−` 44, value 86, `+` 44, bounds; overrides are label, value and unit only |
+| `cmp/list-tile` | `L08`, `L10`, mobile `08`, `10` | 358 × 72: status dot, name, meta, right-hand status; the same tile serves a device and a permission |
+| `cmp/screen-header` | `L08`, `L10`, `L12` | 1152 × 64: back chevron, 24/600 title, 13/400 subtitle on one 64 px rhythm, menu slot at the right |
+| `cmp/menu` | every laptop screen header | 40 × 40, three 3 × 3 dots |
+| `cmp/segmented` | `L03`, `L05`, mobile `04`, `07` | ERG / SIM, one geometry in two widths |
+| `cmp/device-chip` | ride bars, rail strip | dot + `Trainer · Kickr` |
+
+Colours and type are library assets (`color.*`, `status.*`, `series.*`, `zone.*`,
+`type.*`), not hex literals. A literal is only acceptable where the API cannot carry the
+binding — and then it must equal the asset exactly.
+
+## 21. The ride chart draws samples, not curves
 
 The ride chart is the one place in this product where the shape of the data *is* the
 information, so it obeys arithmetic rather than taste.
