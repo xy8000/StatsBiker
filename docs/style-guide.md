@@ -752,6 +752,12 @@ information, so it obeys arithmetic rather than taste.
   gridlines (they imply a second scale the eye then has to disentangle).
 - **Every horizontal gridline carries its number** on the axis it belongs to, and every
   number sits on a gridline. A grid without labels is decoration.
+- **Two layers, two voices.** The chart carries two kinds of information and they must
+  not look alike: the **workout** is the plan — block tints at ~34 % and a **dashed 1.5 px
+  target line at 45 %** — and the **time data** is what the athlete produced — solid 2 px
+  power and 1.5 px heart rate at full strength. Anything prescribed is quiet; anything
+  measured is loud. A white 2 px plan line at 55 % competes with the trace and the reader
+  stops knowing which line is his ride.
 - **Zone colour marks time, not height.** The plan is drawn as **one filled column per
   block**, from the 0 W baseline up to that block's target, in the block's zone colour at
   ~40 % — the shape of the workout and its intensity zones in one object, exactly as a
