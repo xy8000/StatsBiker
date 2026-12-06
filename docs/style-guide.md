@@ -768,6 +768,10 @@ information, so it obeys arithmetic rather than taste.
   ~40 % — the shape of the workout and its intensity zones in one object, exactly as a
   Zwift-style profile reads. Horizontal bands by watt range are wrong here: they colour
   the axis, not the session. Blocks not yet ridden drop to ~22 %.
+- **The chart does not repeat the live number.** A cursor may mark *now* as a bare 1 px
+  vertical line; it carries **no value pill and no dot** (2026-12-06, operator decision) —
+  the current wattage has its own 64 px slot next to the chart, and a second copy floating
+  over the trace competes with the one the athlete is actually reading.
 - **Labels never overlap.** Interval boundaries are labelled on the x axis; where two
   labels would come within 48 px, the earlier one is dropped and the **next active**
   boundary is labelled instead, so the athlete always sees where he is going next.
