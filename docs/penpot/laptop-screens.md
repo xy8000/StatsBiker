@@ -86,9 +86,15 @@ exit, never a permanent menu.
 
 ## L05 Free ride
 
-- Same full-screen shell as L03, same chart, same bottom bar — no rail.
-- Target block becomes `GRADE`; the chart has no target band; the overview strip becomes
-  elevation, and the queue becomes laps plus a best-power ladder.
+- Full-screen shell like L03 — no rail — but **no chart while the athlete is working**
+  (2026-12-06): a ride in progress shows one instrument, never a wall of traces. The
+  chart belongs to the finished ride.
+- Where L03 has its chart, L05 shows the neutral elapsed panel: `12:41` at 64, `AVG POWER
+  214 W · NO PLAN` beneath it, nothing else. No zones, no target band, no overview strip.
+- The target block reads `GRADE +3.2 %`; the queue column is replaced by the free-ride
+  stats (elapsed, resistance, power, HR).
+- The mode is a **two-segment `ERG | SIM` control** in the bottom bar with `SIM` active,
+  not a lone button; `Pause` is still the only brand fill and the ride has no lap action.
 - N.A. in the heart-rate block when no strap is paired.
 
 ## L06 Setup
@@ -141,8 +147,9 @@ of text, on a screen whose whole job is to let him look at the ride he just did.
   hover cursor naming power, heart rate and the interval at that second.
 - Below the chart one line of facts, not a table: `1:04:12 · 50:00 recorded · 171 W avg ·
   268 W max · 512 kJ · SS 30:00 · 87 rpm · 142 bpm`.
-- Devices, sync and gaps collapse to a single 24-high text line under the facts
-  (`Wahoo Kickr · Assioma pedals · Garmin HRM · synced 12:04` / `no gaps`).
+- Devices and sync collapse to a single 24-high text line under the facts
+  (`Wahoo Kickr · Assioma pedals · Garmin HRM · synced 12:04`). **No gap list** — sensor
+  gaps are recorded but never shown (2026-12-06).
 - Reached from L04's `Details ›`; `‹ Back` in the topbar returns.
 
 ## L12 History
