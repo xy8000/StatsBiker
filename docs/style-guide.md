@@ -712,9 +712,13 @@ information, so it obeys arithmetic rather than taste.
 - **50 minutes is 3000 samples.** Across a 904 px plot that is 3.3 s per pixel: a five
   second sprint is 1.5 px wide. Nobody can see that, which is why every competitor
   compresses the ride to a profile and sprints vanish everywhere.
-- **So the live chart is a 5 minute window** — 300 samples across 904 px, **3 px per
-  sample**, 15 px for a sprint. The whole workout lives in the overview strip below it,
-  read as shape, not as values.
+- **The chart shows the whole workout** (2026-12-06, operator decision): the athlete wants
+  the session's shape on screen while he rides it, not a moving slice. At 904 px over 50
+  minutes that is **3.3 s per column**, so every column is drawn as a **vertical run from
+  its minimum to its maximum sample** — the shape stays readable and a 5-second sprint
+  still reaches its real height as a one-pixel needle. Zooming to 1, 3 or 5 minutes on
+  demand (wheel, or hover) gives the per-sample view back when he wants to inspect it;
+  the default is the whole ride.
 - **Raw means raw.** One vertex per sample, no spline, no bezier, no 3 s average on the
   trace. A 3 s average on a 5 s surge turns 600 W into ~450 W and rounds the shoulders
   off — two lies at once. Smoothing belongs to the readout (3 s by default, 0/1/3/5/10 s
