@@ -709,16 +709,16 @@ window, one navigation rail, one content area.
 The ride chart is the one place in this product where the shape of the data *is* the
 information, so it obeys arithmetic rather than taste.
 
-- **50 minutes is 3000 samples.** Across a 904 px plot that is 3.3 s per pixel: a five
-  second sprint is 1.5 px wide. Nobody can see that, which is why every competitor
-  compresses the ride to a profile and sprints vanish everywhere.
-- **The chart shows the whole workout** (2026-12-06, operator decision): the athlete wants
-  the session's shape on screen while he rides it, not a moving slice. At 904 px over 50
-  minutes that is **3.3 s per column**, so every column is drawn as a **vertical run from
-  its minimum to its maximum sample** — the shape stays readable and a 5-second sprint
-  still reaches its real height as a one-pixel needle. Zooming to 1, 3 or 5 minutes on
-  demand (wheel, or hover) gives the per-sample view back when he wants to inspect it;
-  the default is the whole ride.
+- **The whole workout is on screen, always** (2026-12-06, operator decision). One chart,
+  the entire session from 0:00 to the end, from the first pedal stroke to the last —
+  never a moving window, never a zoom level to discover, never a second chart showing
+  what the first one hid. At 50 minutes the 904 px plot gives 3.3 s per column; at 190
+  minutes it gives 12.6 s per column and the layout does not change, because the width of
+  the plot is fixed by the canvas, not by the length of the ride.
+- **Each column is drawn from its minimum to its maximum sample.** That is what makes a
+  whole ride readable at once: the shape of the session stays legible and a 5-second
+  sprint still reaches its true height as a one-pixel needle, instead of being averaged
+  into a shrug.
 - **Raw means raw.** One vertex per sample, no spline, no bezier, no 3 s average on the
   trace. A 3 s average on a 5 s surge turns 600 W into ~450 W and rounds the shoulders
   off — two lies at once. Smoothing belongs to the readout (3 s by default, 0/1/3/5/10 s

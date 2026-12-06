@@ -82,7 +82,7 @@ Chart gets 984×484 (36 % of canvas); numbers 360 (25 %), interval list sharing 
 | Legend | None; hover readout (row G) lists series and values at x |
 | Dropout | Gap > 3 s breaks the polyline: 6 px blank, dotted 1 px `#6E7A8A` floor stub, amber chip "HR 0:12" counting up |
 | Overview | 40 px bars, min/max per column, zone tint 14 %, 2 px cursor, 1 px interval ticks |
-| Hover / zoom | Hover gives crosshair and readout, no click. Wheel changes window (1/3/5/10 min); double-click returns to 5 min |
+| Hover | Hover gives a crosshair and the readout at that x, no click. **No zoom and no window:** the whole ride is always on screen (operator decision, 2026-12-06) |
 
 ## 5. States
 
@@ -92,7 +92,7 @@ Chart gets 984×484 (36 % of canvas); numbers 360 (25 %), interval list sharing 
 | **Interval ending** (T−10 s) | Interval-left turns `#5B8CFF`; 2 px bar fills under it | Next-band preview fades in at the power lane's right edge | Chip above D "NEXT 4:00 @ 240 W Z5"; one beep at 3‑2‑1 |
 | **Device dropout** | `N.A.` in the value slot, same size, `#A7B1C0` — never 0, never blank | Break + dotted stub; HR lane shows "no HR" 11/16 | Amber chip counts up; ERG badge reads "free ride" if the trainer drops |
 | **N.A. HR** | `N.A.` 32/40 tabular, no unit, no dash | Lane empty, axis retained so it doesn't collapse | HR toggle in "…" |
-| **SIM free ride** | No target; GRADE replaces it; delta hidden | No target band; same 5 min window; elevation in F | SIM active; gradient ± replaces intensity ± |
+| **SIM free ride** | No target; GRADE replaces it; delta hidden | No chart during a ride at all (2026-12-06); numbers only | SIM active; gradient ± replaces intensity ± |
 | **Ended** | Duration, NP, IF, TSS, kJ | Full ride, same min/max honesty | Rail returns; Save primary |
 
 ## 6. What stays on mobile
