@@ -687,8 +687,13 @@ window, one navigation rail, one content area.
   `color.border.subtle` on its right edge, padding 12. Items are 40 high (`radius.md`),
   16 inset, icon 20 + label `type.body`; the active item is `color.bg.subtle` with a
   3 px `accent.brand` bar on the left edge. Sections: **Ride, Workouts, History,
-  Devices, Settings**. The rail's bottom holds the device strip (Main name plus link
-  score) and the athlete name.
+  Devices, Settings**. The rail's bottom holds the **device strip** and the athlete name,
+  above a 1 px divider. The strip lists every live peripheral in the order of §11's
+  table — **type first, then the product**: `Trainer · Kickr`, `Power · Assioma`,
+  `Heart rate · Garmin HRM` — each with a status dot (§9: colour plus word, never colour
+  alone). A bare product name and a row of link-score circles is the one thing it must not
+  be: the athlete cares whether his power meter is connected, not what the mesh thinks of
+  it.
 - **Content area**: x = 240 … 1440, padding 24, so the working column is 1176 wide.
   Screens with a single column centre it at 640 wide; screens with a graph use the full
   column.
