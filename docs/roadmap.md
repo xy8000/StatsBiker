@@ -1,7 +1,7 @@
 # StatsBiker release roadmap
 
 Derived from [`requirements.md`](requirements.md) and persisted in OpenProject project
-`statsbiker` (id 135). **Six releases, 139 features**, each feature in exactly one version.
+`statsbiker` (id 135). **Six releases, 149 features**, each feature in exactly one version.
 
 The product is numbered **0.x**: every release is the next minor, and **there is no 1.0** — no
 major version, no horizon marker, no release that "marks completeness". Release order follows
@@ -15,7 +15,7 @@ stories: workouts are the shipped defaults or come from Intervals.icu and Garmin
 ## Basis
 
 Every feature counted once, grouped by capability and by priority, with the release it lands in.
-**139 features: 98 High, 33 Normal, 8 Low.**
+**149 features: 102 High, 39 Normal, 8 Low.**
 
 | Capability | Features | High | Normal | Low | v0.1 | v0.2 | v0.3 | v0.4 | v0.5 | v0.6 |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -24,14 +24,15 @@ Every feature counted once, grouped by capability and by priority, with the rele
 | CAP-03 | 27 | 25 | 2 | 0 | 26 | 0 | 0 | 1 | 0 | 0 |
 | CAP-04 | 15 | 12 | 3 | 0 | 7 | 7 | 0 | 1 | 0 | 0 |
 | CAP-06 | 16 | 11 | 4 | 1 | 0 | 0 | 0 | 16 | 0 | 0 |
-| CAP-07 | 25 | 22 | 2 | 1 | 6 | 2 | 0 | 10 | 6 | 1 |
+| CAP-07 | 24 | 22 | 2 | 0 | 6 | 2 | 0 | 10 | 6 | 0 |
 | CAP-08 | 23 | 3 | 19 | 1 | 0 | 0 | 0 | 0 | 23 | 0 |
-| **Total** | **139** | **98** | **33** | **8** | **65** | **9** | **7** | **28** | **29** | **1** |
+| CAP-09 | 11 | 4 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 11 |
+| **Total** | **149** | **102** | **39** | **8** | **65** | **9** | **7** | **28** | **29** | **11** |
 
 The three withdrawn features (DEV-09 calibration, LIVE-08 deviation alarm, LIVE-09) keep their
 IDs and carry no work; they sit in v0.3 with the trainer and layout breadth they were withdrawn
 from, so that no release claims their story points. Story points are in `storyPoints` on the
-stories: **201 stories, 829 points**.
+stories: **212 stories, 876 points**.
 
 ## How the assignment was made
 
@@ -79,8 +80,10 @@ stories: **201 stories, 829 points**.
    Linux target, and the Windows target is built with the beta install work in v0.4. Neither
    milestone claims more than its AC tests: M1 requires the Linux client, M3 the Android build
    beside it.
-9. **PLT-23** (Google TV) is in **v0.6**, after the cluster: the TV is a display-only member of a
-   cluster session and has nothing to render until the cluster runs.
+9. **TV-10** (the Google TV build, formerly PLT-23) is in **v0.6**, after the cluster: the TV is a
+   display-only member of a cluster session and has nothing to render until the cluster runs. It
+   moved to **CAP-09** on 2026-12-07, because the build belongs to the TV client rather than to
+   platform and operations.
 10. **DEV-09, LIVE-08, LIVE-09** are withdrawn and sit in **v0.3** as tombstones — no work, no
     points, and no release claims them.
 
@@ -122,7 +125,7 @@ finalised once at the end. No network, no account, no second device.
 | CAP-02 | LIVE-01…LIVE-06, LIVE-10, LIVE-11, NTC-01…NTC-04, ANA-11 | 13 of 16 |
 | CAP-03 | WKT-01…WKT-13, WKT-16…WKT-24, WKT-26…WKT-28, ACT-02 | 26 of 27 |
 | CAP-04 | DATA-01, DATA-02, DATA-06, DATA-11…DATA-14 | 7 of 15 |
-| CAP-07 | PLT-02, PLT-14, PLT-16…PLT-19 | 6 of 25 |
+| CAP-07 | PLT-02, PLT-14, PLT-16…PLT-19 | 6 of 24 |
 | **Total** | | **65** |
 
 **Ships when these hold.**
@@ -171,7 +174,7 @@ finalised once at the end. No network, no account, no second device.
 - Pairing, replication between devices, client parity and the trainer lease — PLT-03,
   PLT-06…PLT-08, PLT-13, PLT-20 (v0.5).
 - The whole local cluster — CAP-08 (v0.5).
-- The Google TV build — PLT-23 (v0.6).
+- The Google TV build — TV-10, CAP-09 (v0.6).
 
 ## v0.2 — History & Export
 
@@ -186,7 +189,7 @@ analysis runs in Intervals.icu.
 | Capability | Features in this release | Features |
 |---|---|---|
 | CAP-04 | DATA-03…DATA-05, DATA-07…DATA-09, ANA-10 | 7 of 15 |
-| CAP-07 | PLT-04, ANA-12 | 2 of 25 |
+| CAP-07 | PLT-04, ANA-12 | 2 of 24 |
 | **Total** | | **9** |
 
 **Ships when these hold.**
@@ -219,7 +222,7 @@ analysis runs in Intervals.icu.
 - ANT+, vendor trainer services, multi-transport identity, the layout picker — DEV-03, DEV-12,
   DEV-13, LIVE-07 (v0.3).
 - Cluster, pairing, replication — CAP-08, PLT-03, PLT-06…PLT-08 (v0.5).
-- The TV build — PLT-23 (v0.6).
+- The TV build — TV-10, CAP-09 (v0.6).
 
 ## v0.3 — Every trainer
 
@@ -256,7 +259,7 @@ server or an account.
 - Backup and restore, schema migrations, installable Android and Windows builds — DATA-10,
   PLT-09, PLT-01, PLT-05 (v0.4).
 - The cluster and its prerequisites — CAP-08, PLT-03, PLT-06…PLT-08, PLT-13, PLT-20 (v0.5).
-- The TV build — PLT-23 (v0.6).
+- The TV build — TV-10, CAP-09 (v0.6).
 - DEV-09 (calibration), LIVE-08 (deviation alarm) and LIVE-09 are withdrawn: no work, no points.
 
 ## v0.4 — Connect
@@ -275,7 +278,7 @@ screen off, local diagnostics.
 | CAP-03 | WKT-25 | 1 of 27 |
 | CAP-04 | DATA-10 | 1 of 15 |
 | CAP-06 | SYNC-01…SYNC-16 | 16 of 16 |
-| CAP-07 | PLT-01, PLT-05, PLT-09…PLT-12, PLT-15, PLT-21, PLT-22, PLT-24 | 10 of 25 |
+| CAP-07 | PLT-01, PLT-05, PLT-09…PLT-12, PLT-15, PLT-21, PLT-22, PLT-24 | 10 of 24 |
 | **Total** | | **28** |
 
 **Ships when these hold.**
@@ -312,7 +315,7 @@ screen off, local diagnostics.
   established-implementation audit — PLT-03, PLT-06…PLT-08, PLT-20 (v0.5).
 - Client parity of a peer speaking an incompatible protocol version — PLT-13 (v0.5).
 - The whole local cluster — CAP-08 (v0.5).
-- The Google TV build — PLT-23 (v0.6).
+- The Google TV build — TV-10, CAP-09 (v0.6).
 - Pushing workouts to Garmin — not in the product: SYNC-14 is import only (reversed 2026-12-07).
 - ZWO/ERG/MRC import and the in-app workout editor — removed: WKT-14 and WKT-15 were deleted with
   their stories on 2026-12-07.
@@ -330,7 +333,7 @@ being killed mid-interval. There is no server anywhere in the product.
 
 | Capability | Features in this release | Features |
 |---|---|---|
-| CAP-07 | PLT-03, PLT-06…PLT-08, PLT-13, PLT-20 | 6 of 25 |
+| CAP-07 | PLT-03, PLT-06…PLT-08, PLT-13, PLT-20 | 6 of 24 |
 | CAP-08 | CLU-01…CLU-23 | 23 of 23 |
 | **Total** | | **29** |
 
@@ -357,38 +360,60 @@ being killed mid-interval. There is no server anywhere in the product.
 
 **Not in v0.5.**
 
-- The TV build — PLT-23 (v0.6). The TV is a display-only member of this session and is built
+- The TV build — TV-10, CAP-09 (v0.6). The TV is a display-only member of this session and is built
   after it.
 - Nothing else: the 29 features above are the whole cluster, and every one of them is in this
   release.
 
 ## v0.6 — TV client
 
-OpenProject version **144**, 2028-11-30 → 2029-02-28. **1 feature, 1 story, 5 points.**
+OpenProject version **144**, 2028-11-30 → 2029-02-28. **11 features, 12 stories, 52 points.**
 
-**Theme.** The Google TV build: the workout layout at 10-foot density with remote-control
-navigation, joining a cluster session as a display-only member — it renders the same session,
-counts toward quorum, owns no peripheral and holds no controller lease.
+**Theme.** The TV as a defined product surface, not an extra build: a read-only member of a local
+session. It joins with one `Connect`, renders the workout the laptop or phone is running at 10-foot
+density with no controls at all, reports connected / paused / Main gone without a dialog, is removed
+from another device, and reconnects on its own. The two screens are designed before they are built
+(TV-11); the Google TV build ships them (TV-10).
 
 | Capability | Features in this release | Features |
 |---|---|---|
-| CAP-07 | PLT-23 | 1 of 25 |
-| **Total** | | **1** |
+| CAP-09 | TV-01…TV-11 | 11 of 11 |
+| **Total** | | **11** |
 
-**Ships when this holds.**
+**Ships when these hold.**
 
-- **PLT-23 / CLU-13** — the TV renders the session a laptop or phone is running, at 10-foot
-  density, driven by the remote, with no BLE stack, no peripheral ownership and no lease; it
-  appears in the mesh and counts toward quorum like any other member.
+- **TV-01, TV-02** — one `Connect` finds and joins the session with no account and no keyboard
+  beyond an optional six-digit code; the idle screen says `Start workout`, names the session and
+  states what will be shown, and offers no other action.
+- **TV-03, TV-04** — power, target, heart rate, interval, zone band and workout progress are legible
+  at ten feet with no buttons, gestures or hover states; no settings, permission prompt, preference
+  or destructive action exists on the TV, so a complete workout leaves nothing user-changeable.
+- **TV-05, TV-06** — the TV joins without BLE and without a trainer as a display-only member
+  (CLU-13), owns no peripheral and holds no lease, consumes the mirrored state within 1 s, and shows
+  connected, paused and Main gone in the status area without a dialog.
+- **TV-07, TV-08** — removal in the mesh device list on a laptop or phone ends the TV session within
+  2 s with `Session ended` and a return to idle, and the TV never offers to remove itself; a 30 s
+  network drop or a Main restart is followed by an unattended reconnect to the same session.
+- **TV-09** — the device stores only the last session identifier; no ride data, metrics or settings,
+  and clearing it makes the next start a first run.
+- **TV-10** — a store-installable Google TV build renders the workout layout at ten feet, with the
+  remote reaching the single `Connect` on the idle screen and nothing on the live screen.
+- **TV-11** — two 1920×1080 Penpot frames exist before the build: an idle/connect screen with
+  exactly one focusable action and a live screen with zero interactive elements, on the existing
+  canvas, text and brand tokens and type scale, with zone colours Z1–Z7 on the progress band and
+  every text element inside its frame.
+
+**Relations.** TV-05 is blocked by CLU-13 (450), TV-03 by LIVE-01 (328) and TV-07 by CLU-02's
+removal path (439). No other dependency crosses the release, and the three edges form no cycle.
 
 **Not in v0.6.** Everything already shipped, and everything the cluster did not include. There is
-no milestone for this release: a checkpoint for a single feature is noise.
+no milestone for this release: one capability with one client is not a checkpoint.
 
 ## Milestones
 
 Checkpoints, not releases. Each closes only when the acceptance criteria it names hold; the
 release it belongs to may continue afterwards. v0.3 and v0.6 carry none: v0.3 is four hardware
-features whose acceptance is the device matrix, and v0.6 is one feature.
+features whose acceptance is the device matrix, and v0.6 is one capability with one client.
 
 | ID | Milestone | Release | Due | Parent | Features gated |
 |---|---|---|---|---|---|
