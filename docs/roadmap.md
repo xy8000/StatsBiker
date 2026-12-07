@@ -385,9 +385,11 @@ from another device, and reconnects on its own. The two screens are designed bef
 - **TV-01, TV-02** — one `Connect` finds and joins the session with no account and no keyboard
   beyond an optional six-digit code; the idle screen says `Start workout`, names the session and
   states what will be shown, and offers no other action.
-- **TV-03, TV-04** — power, target, heart rate, interval, zone band and workout progress are legible
-  at ten feet with no buttons, gestures or hover states; no settings, permission prompt, preference
-  or destructive action exists on the TV, so a complete workout leaves nothing user-changeable.
+- **TV-03, TV-04** — the full ride screen — dominant power number, two-axis ride graph (watts left,
+  heart rate right, target line, zone-tinted plan fill, both traces, legend), four-cell metric strip,
+  seven-segment progress band and source line — is legible at ten feet with no buttons, gestures or
+  hover states; no settings, permission prompt, preference or destructive action exists on the TV,
+  so a complete workout leaves nothing user-changeable.
 - **TV-05, TV-06** — the TV joins without BLE and without a trainer as a display-only member
   (CLU-13), owns no peripheral and holds no lease, consumes the mirrored state within 1 s, and shows
   connected, paused and Main gone in the status area without a dialog.
