@@ -84,6 +84,29 @@ stories: **201 stories, 829 points**.
 10. **DEV-09, LIVE-08, LIVE-09** are withdrawn and sit in **v0.3** as tombstones — no work, no
     points, and no release claims them.
 
+## Design gates
+
+Ten design features (`DSN-01`…`DSN-10`, listed in `requirements.md` §4) were added on 2026-12-07
+because the Penpot audit found surfaces with no drawn design. They are not implementation work:
+each is the design deliverable for a surface, with one story of its own and a `blocks` relation to
+every implementation feature it gates.
+
+**No implementation story starts on a surface whose design feature is not approved.** The operator
+approves each design; the design feature moves from `New` to `Specified` only on that sign-off.
+Until then every implementation feature named in its `blocks` relations stays unscheduled. The
+relation is the machine-checkable form of the gate: a work package that is blocked by an unapproved
+design feature cannot be picked up without the block being visible on the board.
+
+Most gated surfaces sit on the first two releases, so eight of the ten design features are
+versioned in v0.1 or v0.2 — DSN-01, DSN-02, DSN-03, DSN-04, DSN-05, DSN-08 and DSN-09 in v0.1,
+DSN-06 in v0.2 — with DSN-07 in v0.4 and DSN-10 in v0.5. Where a surface spans releases (pairing
+into v0.3, live states and diagnostics into v0.4, the summary detail into v0.2, settings into v0.2
+and v0.4) the design is versioned in the earlier release and its description says so. This does not
+move the implementation features: each stays in its own release.
+
+The release tables below count implementation features only. The ten design features are
+additional, and their story points are design points, not delivery points.
+
 ## v0.1 — Ride
 
 OpenProject version **138**, 2027-01-31 → 2027-05-31. **65 features, 96 stories, 338 points.**

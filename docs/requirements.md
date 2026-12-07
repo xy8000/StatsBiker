@@ -499,6 +499,42 @@ The peripheral link score, the election weight, the quorum table, the
 per-peripheral lease and the late-join
 snapshot are specified in §8.7.
 
+### Design features (2026-12-07)
+
+Design work is tracked as work in its own right, not left implicit in a frame file. A surface whose
+design is missing or partial in [`penpot/coverage-matrix.md`](penpot/coverage-matrix.md) has a
+**design feature** (`DSN-xx`) under the capability that owns the surface — not under the capability
+slice that happens to need one screen. The feature carries the design scope, the open questions the
+design must settle and an observable acceptance test, in the same shape as any other feature.
+
+**Rule.** A design feature is type Feature, status `New`, priority High when its surface sits on the
+v0.1 or v0.2 critical path and Normal otherwise. Its version is the version of the implementation
+features it unblocks; where the surface spans releases the design is versioned in the earlier one
+and says so in its description. A `blocks` relation from the design feature to every implementation
+feature it unblocks makes the gate explicit in the work-package graph: implementation cannot be
+scheduled ahead of the design it depends on.
+
+**Approval gate.** The operator approves every design before implementation starts. A design feature
+moves from `New` to `Specified` only on his sign-off; until then no implementation story on that
+surface starts. The rule is repeated in the feature description and in
+[`roadmap.md`](roadmap.md#design-gates).
+
+| Design | Capability | Version | Surface | Gates |
+|---|---|---|---|---|
+| DSN-01 | CAP-01 | v0.1 — Ride | Device pairing and roles — BLE and ANT+ discovery, one peripheral over two transports, read-only trainer, role and fallback assignment, remembered devices | 7 features: DEV-01, DEV-02, DEV-03, DEV-04, DEV-05, DEV-11, DEV-13 |
+| DSN-02 | CAP-02 | v0.1 — Ride | Live ride states — per-source freshness, stale value, sample gap, reconnecting, suspended radio | 4 features: DEV-06, DEV-07, LIVE-06, PLT-22 |
+| DSN-03 | CAP-02 | v0.1 — Ride | Notices on both clients — gauge icon and dialog, laptop rail, phase, fixed action slots, automatic acknowledgement | 6 features: NTC-01, NTC-02, NTC-03, NTC-04, ERG-01, ERG-02 |
+| DSN-04 | CAP-03 | v0.1 — Ride | Workout detail and pre-start estimates — full profile, repeat and duration edits, kJ and load, requested versus achieved | 7 features: WKT-04, WKT-06, WKT-07, WKT-09, WKT-10, WKT-20, WKT-28 |
+| DSN-05 | CAP-03 | v0.1 — Ride | Post-ride summary and ride detail — interval table, zone table on the phone, device line, athlete-value snapshot, export entry, Quit | 5 features: WKT-23, PLT-16, DATA-13, DATA-14, ANA-10 |
+| DSN-06 | CAP-04 | v0.2 — History & Export | History list and ride actions — filters, workout column, reopen, rename, merge, export, delete | 4 features: DATA-03, DATA-05, DATA-07, DATA-08 |
+| DSN-07 | CAP-06 | v0.4 — Connect | Sync surface — per-category state, conflict, retry and backoff, repair, audit log, credential, disconnect | 7 features: SYNC-02, SYNC-04, SYNC-05, SYNC-06, SYNC-07, SYNC-08, SYNC-09 |
+| DSN-08 | CAP-07 | v0.1 — Ride | Athlete and settings surfaces — athlete values, heart-rate zones, permissions, signals, retention, migration and rollback, telemetry stance, backup entry | 6 features: PLT-17, ANA-12, PLT-09, PLT-11, WKT-16, DATA-09 |
+| DSN-09 | CAP-07 | v0.1 — Ride | Diagnostics and the connection log — build, schema, capabilities, per-ride log, setpoint log, export | 4 features: PLT-10, DEV-10, ERG-04, PLT-12 |
+| DSN-10 | CAP-08 | v0.5 — Local cluster | Cluster states — membership and Main, quorum, lease, read-only mirror, Take over, failover, joining, replication strip | 8 features: CLU-03, CLU-06, CLU-07, CLU-10, CLU-11, CLU-12, CLU-18, CLU-23 |
+
+Ten design features, one story each and 58 `blocks` relations were added on 2026-12-07. No TV design
+feature is created here: TV-11 owns that surface.
+
 ---
 
 ## 5. Verification at feature level
