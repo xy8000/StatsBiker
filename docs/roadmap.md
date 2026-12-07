@@ -1,26 +1,28 @@
 # StatsBiker release roadmap
 
 Derived from [`requirements.md`](requirements.md) and persisted in OpenProject project
-`statsbiker` (id 135). Four releases, 150 features, each feature in exactly one
+`statsbiker` (id 135). Four releases, 141 features, each feature in exactly one
 version. Work package 310 (`[CAP-01] TEST — import smoke test`) is a test fixture and
-is in no release.
+is in no release. CAP-05 (Analysis) is closed: its nine analysis features were deleted
+on 2026-12-07 and the three data and configuration rules that survived moved to
+CAP-02, CAP-04 and CAP-07.
 
 ## Basis
 
 Every feature counted once, grouped by capability and by priority, with the release it
-lands in. 150 features: 102 High, 37 Normal, 11 Low.
+lands in. 141 features: 98 High, 33 Normal, 10 Low.
 
 | Capability | Features | High | Normal | Low | v0.1 | v0.2 | v0.3 | v1.0 |
 |---|---|---|---|---|---|---|---|---|
 | CAP-01 | 17 | 12 | 2 | 3 | 13 | 0 | 0 | 4 |
-| CAP-02 | 15 | 12 | 1 | 2 | 12 | 0 | 0 | 3 |
+| CAP-02 | 16 | 13 | 1 | 2 | 13 | 0 | 0 | 3 |
 | CAP-03 | 29 | 25 | 2 | 2 | 26 | 0 | 0 | 3 |
-| CAP-04 | 14 | 11 | 3 | 0 | 7 | 6 | 1 | 0 |
-| CAP-05 | 12 | 7 | 4 | 1 | 1 | 10 | 0 | 1 |
+| CAP-04 | 15 | 12 | 3 | 0 | 7 | 7 | 1 | 0 |
+| CAP-05 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
 | CAP-06 | 16 | 11 | 4 | 1 | 0 | 0 | 15 | 1 |
-| CAP-07 | 24 | 21 | 2 | 1 | 6 | 1 | 10 | 7 |
+| CAP-07 | 25 | 22 | 2 | 1 | 6 | 2 | 10 | 7 |
 | CAP-08 | 23 | 3 | 19 | 1 | 0 | 0 | 0 | 23 |
-| **Total** | **150** | **102** | **37** | **11** | **65** | **17** | **26** | **42** |
+| **Total** | **141** | **98** | **33** | **10** | **65** | **9** | **26** | **41** |
 
 The three withdrawn features (DEV-09, LIVE-08, LIVE-09) keep their IDs and are counted
 in CAP-01 and CAP-02; they carry no work and sit in v1.0 so that no shipped release
@@ -45,30 +47,27 @@ claims them.
 1. **WKT-23** (post-ride summary, High) is in **v0.1**, not v0.2. WKT-22 ends a workout by
    opening the summary and CAP-03 AC8 requires the summary's content; a ride that is
    saved but cannot be looked at does not satisfy "keep the ride". v0.2 supplies the
-   summary's detail views instead — the whole-ride graph (DATA-04), the zone detail
-   (ANA-02) and the per-interval detail (ANA-03).
-2. **ANA-11** (seven-zone model and its fixed colours, High) is in **v0.1** while the rest
-   of CAP-05 is v0.2. LIVE-03's plan fill and LIVE-11's progress bar are coloured by zone,
-   and the v0.1 summary draws the zone bar, so the model is a v0.1 dependency.
-3. **DATA-10** (backup and restore, High) is in **v0.3**, not v0.1 or v0.2. A backup of a
+   summary's detail views instead — the whole-ride graph (DATA-04), the ride detail
+   layout (PLT-04) and the lossless export (DATA-05).
+2. **DATA-10** (backup and restore, High) is in **v0.3**, not v0.1 or v0.2. A backup of a
    schema that still changes is not a backup; it ships with the migration work (PLT-09)
    that gives it a schema to trust.
-4. **PLT-03, PLT-06, PLT-07, PLT-08, PLT-20** (data parity and trainer lease, replica,
+3. **PLT-03, PLT-06, PLT-07, PLT-08, PLT-20** (data parity and trainer lease, replica,
    pairing, trust, established Raft/CRDT/mDNS implementations — all High) are in **v1.0**.
    Each is meaningful only with a second device or a cluster, and the cluster rule holds
    them back.
-5. **DEV-13** (one peripheral over several transports, High) is in **v1.0**. It needs the
+4. **DEV-13** (one peripheral over several transports, High) is in **v1.0**. It needs the
    second transport that only arrives with the ANT+ adapter (DEV-03); there is nothing to
    choose between on a BLE-only client.
-6. **PLT-15, PLT-24** (three-tap start, pre-ride check edited in place, both High) are in
+5. **PLT-15, PLT-24** (three-tap start, pre-ride check edited in place, both High) are in
    **v0.3** rather than v0.1: the ride loop does not depend on the tap budget, the beta's
    first-run path does.
-7. **SYNC-14** (Low, Garmin workout push) moves from v0.3 to **v1.0** by the Low rule.
-8. **LIVE-07, WKT-25, PLT-10** (layout metric choice, restore starter workouts, local
+6. **SYNC-14** (Low, Garmin workout push) moves from v0.3 to **v1.0** by the Low rule.
+7. **LIVE-07, WKT-25, PLT-10** (layout metric choice, restore starter workouts, local
    diagnostics — all Normal) sit later than their capability's first release. Normal does
    not move a feature, so each follows the release whose theme needs it: PLT-10 with the
    beta's operator tools, the other two with v1.0 polish.
-9. **PLT-02** names the Linux client first and Windows second; it is versioned in v0.1 with
+8. **PLT-02** names the Linux client first and Windows second; it is versioned in v0.1 with
    the Linux target, and the Windows target is built with the beta install work in v0.3.
    Neither milestone claims more than its AC tests: M1 requires the Linux client, M3 the
    Android build beside it.
@@ -85,11 +84,10 @@ store as it arrives, finalised once at the end. No network, no account, no secon
 | Capability | Features in this release | Features |
 |---|---|---|
 | CAP-01 | DEV-01, DEV-02, DEV-04…DEV-08, DEV-10, DEV-11, ERG-01…ERG-04 | 13 of 17 |
-| CAP-02 | LIVE-01…LIVE-06, LIVE-10, LIVE-11, NTC-01…NTC-04 | 12 of 15 |
+| CAP-02 | LIVE-01…LIVE-06, LIVE-10, LIVE-11, NTC-01…NTC-04, ANA-11 | 13 of 16 |
 | CAP-03 | WKT-01…WKT-13, WKT-16…WKT-24, WKT-26…WKT-28, ACT-02 | 26 of 29 |
-| CAP-04 | DATA-01, DATA-02, DATA-06, DATA-11…DATA-14 | 7 of 14 |
-| CAP-05 | ANA-11 | 1 of 12 |
-| CAP-07 | PLT-02, PLT-14, PLT-16…PLT-19 | 6 of 24 |
+| CAP-04 | DATA-01, DATA-02, DATA-06, DATA-11…DATA-14 | 7 of 15 |
+| CAP-07 | PLT-02, PLT-14, PLT-16…PLT-19 | 6 of 25 |
 | **Total** | | **65** |
 
 **Ships when these hold.**
@@ -114,8 +112,8 @@ store as it arrives, finalised once at the end. No network, no account, no secon
   derived metrics and the native log canonical; the ride's own FTP, scale, zone model and
   max HR stored inside it; full-resolution stream so an external service can compute NP,
   IF and TSS.
-- **CAP-05 AC6** — Z1–Z7 with one fixed colour each, legible by number and name, Sweet
-  Spot as an `of which` line.
+- **ANA-11 (CAP-02)** — Z1–Z7 with one fixed colour each, legible by number and name,
+  Sweet Spot as an `of which` line.
 - **CAP-07 AC4 (PLT-17 clause), AC7 (PLT-14 clause)** — values, settings, templates and
   rides readable and writable with no other device present and surviving restart; both
   clients built against the published style guide with action emphasis as a theme token.
@@ -124,9 +122,10 @@ store as it arrives, finalised once at the end. No network, no account, no secon
 
 - History list, ride detail view, FIT/TCX/CSV export, duplicate merge, ride revisions,
   retention — DATA-03…DATA-05, DATA-07…DATA-09 (v0.2).
-- Analysis beyond the summary's zone bar — ANA-01…ANA-08, ANA-10, ANA-12 (v0.2), ANA-09
-  (v1.0).
-- Analysis layout and its per-client override — PLT-04 (v0.2).
+- Analysis — not in the product: CAP-05 is closed (2026-12-07) and analysis runs in
+  Intervals.icu. ANA-10 (CAP-04) and ANA-12 (CAP-07) are v0.2 data and athlete rules;
+  ANA-11 is the v0.1 zone model above.
+- The second layout and its per-client override — PLT-04 (v0.2).
 - Intervals.icu upload, queue, conflicts, credentials, athlete-value sync, the four
   switches — CAP-06 (v0.3).
 - Backup and restore — DATA-10 (v0.3).
@@ -138,21 +137,21 @@ store as it arrives, finalised once at the end. No network, no account, no secon
   PLT-06…PLT-08 (v1.0).
 - The whole local cluster — CAP-08 (v1.0).
 
-## v0.2 — Understand
+## v0.2 — History & Export
 
-OpenProject version **139**, 2027-05-31 → 2027-09-30. **17 features.**
+OpenProject version **139**, 2027-05-31 → 2027-09-30. **9 features.**
 
-**Theme.** Everything the stored ride can be asked after it ends: a history list, the
-whole-ride graph, lossless export, and analysis over stored streams with filters that stay
-put. The computations read each ride's own FTP snapshot, so changing today's FTP never
-rewrites yesterday.
+**Theme.** Everything the stored ride can be asked after it ends: a history list with
+filters that stay put, the whole-ride graph, lossless export, and the stored-snapshot rule
+that keeps a finalised ride as it was ridden. The computations read each ride's own FTP
+snapshot, so changing today's FTP never rewrites yesterday. Analysis is not in this
+release: CAP-05 is closed and analysis runs in Intervals.icu.
 
 | Capability | Features in this release | Features |
 |---|---|---|
-| CAP-04 | DATA-03…DATA-05, DATA-07…DATA-09 | 6 of 14 |
-| CAP-05 | ANA-01…ANA-08, ANA-10, ANA-12 | 10 of 12 |
-| CAP-07 | PLT-04 | 1 of 24 |
-| **Total** | | **17** |
+| CAP-04 | DATA-03…DATA-05, DATA-07…DATA-09, ANA-10 | 7 of 15 |
+| CAP-07 | PLT-04, ANA-12 | 2 of 25 |
+| **Total** | | **9** |
 
 **Ships when these hold.**
 
@@ -166,21 +165,22 @@ rewrites yesterday.
   duration and average power within 0.1 %; a source failover is an event naming both.
 - **CAP-04 AC7 (DATA-12 clause)** — every stored record serialisable into a documented
   format. The restore half (DATA-10) is v0.3.
-- **CAP-05 AC1–AC5, AC7, AC8** — mean-maximal power curve 1 s to 60 min; time in zone from
-  both models with the model named; per-interval and per-repeat statistics with the target
-  alongside; filters stated on the chart; all figures from the ride's stored snapshot;
-  five HR bands from max HR with `estimate from age` and measured-vs-estimated recorded;
-  CTL/ATL/TSB, ride comparison and best efforts.
-- **CAP-07 AC7 (PLT-04 clause)** — workout mode and analysis mode over the same data with
-  the override remembered per client.
+- **ANA-10 (CAP-04)** — every zone figure in a finalised ride is computed from the FTP
+  snapshot stored in that ride, so changing today's FTP leaves it unchanged.
+- **ANA-12 (CAP-07)** — max HR is configured in settings and a ride records the value its
+  HR zones used.
+- **CAP-07 AC7 (PLT-04 clause)** — workout mode and the ride-detail layout over the same
+  data with the override remembered per client.
 
 **Not in v0.2.**
 
+- **Analysis — not in it.** CAP-05 is closed (2026-12-07): power curves, time in zone,
+  CTL/ATL/TSB, ride comparison, best efforts and chart export are not built; analysis
+  runs in Intervals.icu.
 - Backup and restore — DATA-10 (v0.3).
 - Intervals.icu, credentials, queue, switches — CAP-06 (v0.3).
 - Installable builds, migrations, setup screen, background recording — PLT-01, PLT-05,
   PLT-09, PLT-12, PLT-21, PLT-22 (v0.3).
-- Chart export as an image — ANA-09 (v1.0).
 - Cluster, pairing, replication — CAP-08, PLT-03, PLT-06…PLT-08 (v1.0).
 
 ## v0.3 — Connect
@@ -195,9 +195,9 @@ with a backup, the permission setup screen, recording with the screen off.
 
 | Capability | Features in this release | Features |
 |---|---|---|
-| CAP-04 | DATA-10 | 1 of 14 |
+| CAP-04 | DATA-10 | 1 of 15 |
 | CAP-06 | SYNC-01…SYNC-13, SYNC-15, SYNC-16 | 15 of 16 |
-| CAP-07 | PLT-01, PLT-05, PLT-09…PLT-12, PLT-15, PLT-21, PLT-22, PLT-24 | 10 of 24 |
+| CAP-07 | PLT-01, PLT-05, PLT-09…PLT-12, PLT-15, PLT-21, PLT-22, PLT-24 | 10 of 25 |
 | **Total** | | **26** |
 
 **Ships when these hold.**
@@ -210,7 +210,7 @@ with a backup, the permission setup screen, recording with the screen off.
   independent switches, all off at first run, each enforced in the path it names; a remote
   FTP that arrives only as a proposal.
 - **CAP-07 AC1** — Android release build captures and controls, Linux client runs the graph
-  and analysis layouts, and the phone path from cold start to controlling the trainer is at
+  and ride-detail layouts, and the phone path from cold start to controlling the trainer is at
   most three taps.
 - **CAP-07 AC2** — a ride starts, records and finishes with the network disconnected and
   only sync is affected.
@@ -240,7 +240,7 @@ with a backup, the permission setup screen, recording with the screen off.
 
 ## v1.0 — Together
 
-OpenProject version **141**, 2028-01-31 → 2028-05-31. **42 features.**
+OpenProject version **141**, 2028-01-31 → 2028-05-31. **41 features.**
 
 **Theme.** Two or more of the operator's devices working one session on the local WLAN, and
 the platform work that only a second device can justify: a complete replica on every device,
@@ -251,13 +251,12 @@ the Main being killed mid-interval. Plus the remaining polish.
 | Capability | Features in this release | Features |
 |---|---|---|
 | CAP-01 | DEV-03, DEV-09, DEV-12, DEV-13 | 4 of 17 |
-| CAP-02 | LIVE-07…LIVE-09 | 3 of 15 |
+| CAP-02 | LIVE-07…LIVE-09 | 3 of 16 |
 | CAP-03 | WKT-14, WKT-15, WKT-25 | 3 of 29 |
-| CAP-05 | ANA-09 | 1 of 12 |
 | CAP-06 | SYNC-14 | 1 of 16 |
-| CAP-07 | PLT-03, PLT-06…PLT-08, PLT-13, PLT-20, PLT-23 | 7 of 24 |
+| CAP-07 | PLT-03, PLT-06…PLT-08, PLT-13, PLT-20, PLT-23 | 7 of 25 |
 | CAP-08 | CLU-01…CLU-23 | 23 of 23 |
-| **Total** | | **42** |
+| **Total** | | **41** |
 
 **Ships when these hold.**
 
@@ -282,7 +281,7 @@ the Main being killed mid-interval. Plus the remaining polish.
 
 **Not in v1.0.**
 
-Nothing in the 150 features is left unassigned. DEV-09, LIVE-08 and LIVE-09 are withdrawn
+Nothing in the 141 features is left unassigned. DEV-09, LIVE-08 and LIVE-09 are withdrawn
 and carry no work. CLU-14 (one session across networks) is `could` and cannot be built
 without a relay, which the product does not have.
 
@@ -293,8 +292,8 @@ release it belongs to may continue afterwards.
 
 | ID | Milestone | Release | Due | Parent | Features gated | Gating criteria |
 |---|---|---|---|---|---|---|
-| 461 | M1 — Ride a workout end to end | v0.1 | 2027-05-31 | CAP-03 (304) | 65 | CAP-01 AC1–AC8; CAP-02 AC1–AC9; CAP-03 AC1–AC8; CAP-04 AC1, AC2, AC6, AC8, AC9; CAP-05 AC6; CAP-07 AC4 (PLT-17), AC7 (PLT-14) |
-| 462 | M2 — Ride history and analysis usable | v0.2 | 2027-09-30 | CAP-04 (305) | 17 | CAP-04 AC3, AC4, AC5, AC7 (DATA-12); CAP-05 AC1–AC5, AC7, AC8; CAP-07 AC7 (PLT-04) |
+| 461 | M1 — Ride a workout end to end | v0.1 | 2027-05-31 | CAP-03 (304) | 65 | CAP-01 AC1–AC8; CAP-02 AC1–AC9; CAP-03 AC1–AC8; CAP-04 AC1, AC2, AC6, AC8, AC9; ANA-11; CAP-07 AC4 (PLT-17), AC7 (PLT-14) |
+| 462 | M2 — Ride history and export usable | v0.2 | 2027-09-30 | CAP-04 (305) | 9 | CAP-04 AC3, AC4, AC5, AC7 (DATA-12); ANA-10; ANA-12; CAP-07 AC7 (PLT-04) |
 | 463 | M3 — Sync and beta ready | v0.3 | 2028-01-31 | CAP-06 (307) | 26 | CAP-06 AC1–AC9; CAP-07 AC1, AC2, AC3, AC5, AC8, AC9 (PLT-09); CAP-04 AC7 (DATA-10) |
 
 v1.0 carries no milestone: it is the cluster, and its acceptance criteria are CAP-08 AC1–AC9

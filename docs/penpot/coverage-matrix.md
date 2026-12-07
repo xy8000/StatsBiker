@@ -1,16 +1,18 @@
 # Design ↔ requirements coverage matrix
 
-Read-only reconciliation of the 24 Penpot frames on `Page 1` against the 150 features and 8
-capabilities held in OpenProject project `statsbiker` (135). Nothing in the design file was
-changed; no work package was created or edited.
+Read-only reconciliation of the 24 Penpot frames on `Page 1` against the 141 active features
+and 7 active capabilities held in OpenProject project `statsbiker` (135). Nothing in the
+design file was changed; no work package was created or edited.
 
 - **Design source:** Penpot, `Page 1`, 12 mobile frames (390×844) and 12 laptop frames (1440×900),
   plus `COMPONENTS` (24 masters) and the MARKER board. Every frame was read child by child and
   only text and named sub-boards were used as evidence.
-- **Requirement source:** OpenProject types 140 (8 capabilities, 302–309) and 136 (150 features,
-  of which the three withdrawn rows DEV-09, LIVE-08 and LIVE-09 are kept). Test work package 310
-  was ignored. All 150 feature descriptions match `docs/requirements.md` verbatim.
-- **Built:** 2026-12-07.
+- **Requirement source:** OpenProject types 140 (8 capabilities, of which CAP-05 is closed) and
+  136 (141 active features after the 2026-12-07 analysis cut; the three withdrawn rows DEV-09,
+  LIVE-08 and LIVE-09 are kept). Nine analysis features (ANA-01…ANA-09) were deleted; ANA-10,
+  ANA-11 and ANA-12 moved to CAP-04, CAP-02 and CAP-07. Test work package 310 was ignored. The
+  141 active feature descriptions match `docs/requirements.md` verbatim.
+- **Built:** 2026-12-07; CAP-05 cut applied the same day.
 
 ## How to read a status
 
@@ -20,6 +22,7 @@ changed; no work package was created or edited.
 | **partial** | The frame shows part of it; the evidence column names the missing part. |
 | **missing** | No frame shows it and no element implies it. Where the feature has no user surface at all the note says so, and such a row is not counted as a design gap in §4. |
 | **interaction only** | A runtime behaviour a static frame cannot display; the evidence column names the frame that implies it. |
+| **dropped** | The feature was deleted with the 2026-12-07 CAP-05 cut; it carries no design and no requirement. |
 
 A frame is never credited for something it could contain. Where a rule exists only as a shape
 colour, an arc or a trace (something the text cannot confirm), the row says so and does not
@@ -54,7 +57,7 @@ claim it.
 | `L11 Summary details` | L | The laptop ride detail as a graph: a 1152×520 two-axis chart with legend, one facts line (`1:04:12 · 50:00 recorded · 171 W avg · 268 W max · 512 kJ · SS 30:00 · 87 rpm · 142 bpm`) and one devices+sync line (`Wahoo Kickr · Assioma pedals · Garmin HRM · synced 12:04`). |
 | `L12 History` | L | The laptop history table: `DATE / WORKOUT / DURATION / AVG W / WORK / SYNC`, six rows, `6 rides · all synced`. No filter or sort control and no per-row action. |
 
-## 2. The matrix (150 features)
+## 2. The matrix (141 active features; 9 dropped)
 
 `WP` is the OpenProject work-package id; the feature id is the requirement key. Frames are named
 exactly as in the layer list.
@@ -85,7 +88,7 @@ exactly as in the layer list.
 
 ### CAP-02 — Live view and graphs
 
-15 features · **6 shown**, 4 partial, 4 missing, 1 interaction only.
+16 features · **7 shown**, 4 partial, 4 missing, 1 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -104,6 +107,7 @@ exactly as in the layer list.
 | `NTC-02` | 340 | A notice on the app is an icon in the gauge's free upper-right space; tapping it opens a… | `04`, `11`, `L09` | **partial** | App half is correct (gauge icon opens the dialog); the laptop shows a chip plus a toast where NTC-02 requires the reserved rail. |
 | `NTC-03` | 341 | Sound a tone for a warm-up notice when audio is enabled, always paired with the visual notice… | `09`, `L07`, `11` | **interaction only** | Tone categories are switchable in 09/L07 and 11 shows the visual notice; audio and the warm-up phase rule are not static. |
 | `NTC-04` | 342 | Render notice actions in two fixed slots | `11` | **shown** | Pause 159 and Sim 159, equal and in that order; the 'no action group while recoverable' case is not drawn. |
+| `ANA-11` | 396 | Use a seven-zone model based on % FTP in every zone view | `L04`, `05` | **shown** | Z1-Z7 with names in the L04 zone table; Sweet Spot as an 'of which' line on both summaries. |
 
 ### CAP-03 — Workout library and execution
 
@@ -143,7 +147,7 @@ exactly as in the layer list.
 
 ### CAP-04 — Ride persistence and history
 
-14 features · **1 shown**, 2 partial, 10 missing, 1 interaction only.
+15 features · **1 shown**, 3 partial, 10 missing, 1 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -161,25 +165,28 @@ exactly as in the layer list.
 | `DATA-12` | 383 | Keep every stored record serialisable into a documented, self-describing format, so a full… | — | **missing** | No full-export action. |
 | `DATA-13` | 384 | Store the athlete values a ride actually used inside that ride's own record | — | **missing** | No screen names the FTP/scale snapshot a finished ride was ridden at. |
 | `DATA-14` | 385 | Keep the ride complete enough for someone else to compute what we deliberately do not | `05`, `L04` | **partial** | The summaries correctly show no NP, IF or TSS; the stored 1 Hz stream has no visible surface. |
+| `ANA-10` | 395 | Compute every zone, load and normalised-power figure from the values stored in the ride… | `L04` | **partial** | Zones are computed for a ride; the stored-snapshot provenance is not stated on screen. |
 
 ### CAP-05 — Analysis
 
-12 features · **1 shown**, 3 partial, 8 missing, 0 interaction only.
+0 active features · **9 dropped**, 3 rows moved to CAP-02, CAP-04 and CAP-07.
+
+The capability is closed (2026-12-07). Its nine analysis features are listed here as
+`dropped` because the matrix records what the design was reconciled against; they carry no
+design gap and are excluded from every total below. ANA-10, ANA-11 and ANA-12 are counted
+under their new capabilities.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
-| `ANA-01` | 386 | Compute and chart a mean-maximal power curve for any date range, with durations from 1 s to 60… | — | **missing** | No analysis screen: the laptop has no analysis-layout frame and no power curve exists. |
-| `ANA-02` | 387 | Compute time in zone from configurable zone models (FTP-based and heart-rate-based) per ride… | `L04` | **partial** | FTP-based zone time and share for one ride (L04); no heart-rate model, no date range, no statement of which model is shown. |
-| `ANA-03` | 388 | Show per-interval statistics (duration, average and max power, NP, cadence, heart rate) for… | — | **missing** | No interval table with average/max power, cadence and heart rate, on either client. |
-| `ANA-04` | 389 | Chart fitness, fatigue and form (CTL, ATL, TSB) over a date range from stored rides. | — | **missing** | No CTL/ATL/TSB chart. |
-| `ANA-05` | 390 | Compare two or more rides aligned by elapsed time or by interval structure, stating which… | — | **missing** | No ride comparison view. |
-| `ANA-06` | 391 | Filter any analysis by date range, template and tags, and state the active filter on the chart. | — | **missing** | No filter control on 13 or L12, and no active-filter statement. |
-| `ANA-07` | 392 | Track season and career best efforts at standard durations. | — | **missing** | No season or career best list. |
-| `ANA-08` | 393 | Expose a read-only query API for stored streams and derived metrics so analysis can be… | — | **missing** | Internal query API; no surface owed. |
-| `ANA-09` | 394 | Export any chart as an image with its filter and date stamp. | — | **missing** | No chart export action. |
-| `ANA-10` | 395 | Compute every zone, load and normalised-power figure from the values stored in the ride… | `L04` | **partial** | Zones are computed for a ride; the stored-snapshot provenance is not stated on screen. |
-| `ANA-11` | 396 | Use a seven-zone model based on % FTP in every zone view | `L04`, `05` | **shown** | Z1-Z7 with names in the L04 zone table; Sweet Spot as an 'of which' line on both summaries. |
-| `ANA-12` | 397 | Derive heart-rate zones always from the athlete's maximum heart rate, never from FTP and never… | `03`, `09`, `L02`, `L06`, `L07` | **partial** | Max-HR stepper on five screens; no HR zone view, no 'estimate from age' action, no measured/estimated state. |
+| `ANA-01` | 386 | Compute and chart a mean-maximal power curve for any date range, with durations from 1 s to 60… | — | **dropped** | Dropped 2026-12-07 — CAP-05 closed; analysis runs in Intervals.icu; feature and story deleted. |
+| `ANA-02` | 387 | Compute time in zone from configurable zone models (FTP-based and heart-rate-based) per ride… | `L04` | **dropped** | Dropped 2026-12-07 — CAP-05 closed; analysis runs in Intervals.icu; feature and story deleted. |
+| `ANA-03` | 388 | Show per-interval statistics (duration, average and max power, NP, cadence, heart rate) for… | — | **dropped** | Dropped 2026-12-07 — CAP-05 closed; analysis runs in Intervals.icu; feature and story deleted. |
+| `ANA-04` | 389 | Chart fitness, fatigue and form (CTL, ATL, TSB) over a date range from stored rides. | — | **dropped** | Dropped 2026-12-07 — CAP-05 closed; analysis runs in Intervals.icu; feature and story deleted. |
+| `ANA-05` | 390 | Compare two or more rides aligned by elapsed time or by interval structure, stating which… | — | **dropped** | Dropped 2026-12-07 — CAP-05 closed; analysis runs in Intervals.icu; feature and story deleted. |
+| `ANA-06` | 391 | Filter any analysis by date range, template and tags, and state the active filter on the chart. | — | **dropped** | Dropped 2026-12-07 — CAP-05 closed; analysis runs in Intervals.icu; feature and story deleted. |
+| `ANA-07` | 392 | Track season and career best efforts at standard durations. | — | **dropped** | Dropped 2026-12-07 — CAP-05 closed; analysis runs in Intervals.icu; feature and story deleted. |
+| `ANA-08` | 393 | Expose a read-only query API for stored streams and derived metrics so analysis can be… | — | **dropped** | Dropped 2026-12-07 — CAP-05 closed; analysis runs in Intervals.icu; feature and story deleted. |
+| `ANA-09` | 394 | Export any chart as an image with its filter and date stamp. | — | **dropped** | Dropped 2026-12-07 — CAP-05 closed; analysis runs in Intervals.icu; feature and story deleted. |
 
 ### CAP-06 — Interoperability and sync
 
@@ -206,14 +213,14 @@ exactly as in the layer list.
 
 ### CAP-07 — Platform and operations
 
-24 features · **3 shown**, 8 partial, 10 missing, 3 interaction only.
+25 features · **3 shown**, 9 partial, 10 missing, 3 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
 | `PLT-01` | 414 | Ship the Android app first (priority 2, NFR-18) that can capture a ride, control a trainer… | all 12 mobile | **interaction only** | The twelve mobile frames are the Android app's layout; the platform itself is not visible. |
 | `PLT-02` | 415 | Ship the laptop client for Linux first (priority 1, NFR-18: the operator's Linux Mint machine… | all 12 laptop | **interaction only** | The twelve laptop frames are the client's layout; the OS is not visible. |
 | `PLT-03` | 416 | Enforce a data-parity contract: same ride ID, timestamps, sample values, interval boundaries,… | — | **missing** | No read-only/mirrored state, no 'controlled by <device>' marker and no handover control on any frame. |
-| `PLT-04` | 417 | Provide two layouts over the same data: workout mode (large numbers, minimal chrome, no… | `04`, `L03` | **partial** | Workout mode exists on both clients; no analysis-mode layout frame exists at all. |
+| `PLT-04` | 417 | Provide two layouts over the same data: workout mode (large numbers, minimal chrome, no… | `04`, `L03` | **partial** | Workout mode exists on both clients; no second-layout frame exists at all. |
 | `PLT-05` | 418 | Allow a ride to start and finish with no network connection, storing locally and syncing… | `13` | **partial** | 'local only' and 'not synced' rows imply offline recording; nothing states that the app works disconnected. |
 | `PLT-06` | 419 | Hold a complete replica of the athlete's store on every device | — | **missing** | No replica state surface. |
 | `PLT-07` | 420 | Pair two of the operator's own devices directly, with no account and no server: a QR code when… | — | **missing** | 10 pairs peripherals, not devices; no QR or six-digit device-pairing screen. |
@@ -234,6 +241,7 @@ exactly as in the layer list.
 | `PLT-22` | 435 | Record without a screen: an active ride keeps recording with the screen locked, the app… | `08`, `L06` | **partial** | 'Background activity — keep recording with the screen off' states the rule; no locked-screen or suspended-radio state is drawn. |
 | `PLT-23` | 436 | Ship a Google TV build (priority 4, NFR-18) that runs the workout layout at 10-foot density… | — | **missing** | No TV layout (could, v1.x). |
 | `PLT-24` | 437 | Make the pre-ride check editable in place (2026-12-05): FTP with −5 / +5 W steppers, max HR… | `03`, `L02` | **shown** | FTP, max-HR and scale steppers, ERG\|SIM mode control and devices listed by category; step sizes and write-through are not verifiable from text. |
+| `ANA-12` | 397 | Derive heart-rate zones always from the athlete's maximum heart rate, never from FTP and never… | `03`, `09`, `L02`, `L06`, `L07` | **partial** | Max-HR stepper on five screens; no HR zone view, no 'estimate from age' action, no measured/estimated state. |
 
 ### CAP-08 — Local multi-device cluster
 
@@ -267,23 +275,25 @@ exactly as in the layer list.
 
 ## 3. Per-capability summary
 
-| Capability | Features | shown | partial | missing | interaction only | shown share |
-|---|---|---|---|---|---|---|
-| CAP-01 — Ride capture and device connectivity | 17 | 1 | 8 | 7 | 1 | 6 % |
-| CAP-02 — Live view and graphs | 15 | 6 | 4 | 4 | 1 | 40 % |
-| CAP-03 — Workout library and execution | 29 | 8 | 10 | 6 | 5 | 28 % |
-| CAP-04 — Ride persistence and history | 14 | 1 | 2 | 10 | 1 | 7 % |
-| CAP-05 — Analysis | 12 | 1 | 3 | 8 | 0 | 8 % |
-| CAP-06 — Interoperability and sync | 16 | 1 | 5 | 8 | 2 | 6 % |
-| CAP-07 — Platform and operations | 24 | 3 | 8 | 10 | 3 | 12 % |
-| CAP-08 — Local multi-device cluster | 23 | 0 | 4 | 19 | 0 | 0 % |
-| **Total** | **150** | **21** | **44** | **72** | **13** | **14 %** |
+| Capability | Features | shown | partial | missing | interaction only | dropped | shown share |
+|---|---|---|---|---|---|---|---|
+| CAP-01 — Ride capture and device connectivity | 17 | 1 | 8 | 7 | 1 | 0 | 6 % |
+| CAP-02 — Live view and graphs | 16 | 7 | 4 | 4 | 1 | 0 | 44 % |
+| CAP-03 — Workout library and execution | 29 | 8 | 10 | 6 | 5 | 0 | 28 % |
+| CAP-04 — Ride persistence and history | 15 | 1 | 3 | 10 | 1 | 0 | 7 % |
+| CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 9 | — |
+| CAP-06 — Interoperability and sync | 16 | 1 | 5 | 8 | 2 | 0 | 6 % |
+| CAP-07 — Platform and operations | 25 | 3 | 9 | 10 | 3 | 0 | 12 % |
+| CAP-08 — Local multi-device cluster | 23 | 0 | 4 | 19 | 0 | 0 | 0 % |
+| **Total** | **141** | **21** | **43** | **64** | **13** | **9** | **15 %** |
 
-Three rows are withdrawn (DEV-09, LIVE-08, LIVE-09) and are counted as `missing` only because the
-status vocabulary has no fifth value; they owe no design and are excluded from §4.
+Nine CAP-05 rows are `dropped` and excluded from the active totals; ANA-10, ANA-11 and
+ANA-12 are counted under their new capabilities. Three rows are withdrawn (DEV-09, LIVE-08,
+LIVE-09) and are counted as `missing` only because the status vocabulary has no value for
+"nothing owed"; they owe no design and are excluded from §4.
 
-Of the 72 `missing` rows, 12 have no user surface at all (withdrawn, internal,
-or explicitly out of scope in v1), so 60 are design gaps on a screen that
+Of the 64 `missing` rows, 11 have no user surface at all (withdrawn, internal,
+or explicitly out of scope in v1), so 53 are design gaps on a screen that
 should exist. Every one of those is named in the matrix; §4 ranks the ten that hurt most.
 
 ### Weakest coverage
@@ -294,23 +304,22 @@ absolute number of `missing` rows:
 | Rank | Capability | Evidenced | Missing | Why it is weak |
 |---|---|---|---|---|
 | 1 | CAP-08 — Local multi-device cluster | 4/23 (17 %) | 19 | 19 of 23 features have no frame at all - the must-have replication rows (CLU-20 to CLU-22) are as absent as the v1.x roles; the only cluster-adjacent elements are a three-dot score on 10 and a SIGNAL column on L08. |
-| 2 | CAP-04 — Ride persistence and history | 3/14 (21 %) | 10 | The summary and history are drawn, but the whole data-ownership half (export, backup, retention, trim, snapshot provenance) has no control anywhere. |
-| 3 | CAP-05 — Analysis | 4/12 (33 %) | 8 | No analysis screen exists on either client: the laptop analysis layout that PLT-04 promises has no frame, so 8 of 12 features are missing and only 4 have any evidence. |
-| 4 | CAP-06 — Interoperability and sync | 6/16 (38 %) | 8 | Only the happy path is drawn: no conflict, no retry, no audit log, no credential entry, no second destination. |
-| 5 | CAP-07 — Platform and operations | 11/24 (46 %) | 10 | Platform facts are shown, platform guarantees are not: no read-only lease, no device pairing, no diagnostics, no analysis mode. |
-| 6 | CAP-01 — Ride capture and device connectivity | 9/17 (53 %) | 7 | Pairing and readiness are drawn; every failure state (gap, reconnect, read-only trainer, log) is absent. |
-| 7 | CAP-03 — Workout library and execution | 18/29 (62 %) | 6 | The library and the ride are well covered; preview, estimation, repeat editing and the interval table are not. |
-| 8 | CAP-02 — Live view and graphs | 10/15 (67 %) | 4 | The gauge, graph and notice dialog are strong; freshness, layout choice and the lap rule are not. |
+| 2 | CAP-04 — Ride persistence and history | 4/15 (27 %) | 10 | The summary and history are drawn, but the whole data-ownership half (export, backup, retention, trim, snapshot provenance) has no control anywhere. |
+| 3 | CAP-06 — Interoperability and sync | 6/16 (38 %) | 8 | Only the happy path is drawn: no conflict, no retry, no audit log, no credential entry, no second destination. |
+| 4 | CAP-07 — Platform and operations | 12/25 (48 %) | 10 | Platform facts are shown, platform guarantees are not: no read-only lease, no device pairing, no diagnostics, no second layout. |
+| 5 | CAP-01 — Ride capture and device connectivity | 9/17 (53 %) | 7 | Pairing and readiness are drawn; every failure state (gap, reconnect, read-only trainer, log) is absent. |
+| 6 | CAP-03 — Workout library and execution | 18/29 (62 %) | 6 | The library and the ride are well covered; preview, estimation, repeat editing and the interval table are not. |
+| 7 | CAP-02 — Live view and graphs | 11/16 (69 %) | 4 | The gauge, graph and notice dialog are strong; freshness, layout choice and the lap rule are not. |
 
-**Weakest three: CAP-08 (4/23), CAP-04 (3/14), CAP-05 (4/12).**
+**Weakest three: CAP-08 (4/23), CAP-04 (4/15), CAP-06 (6/16).**
 CAP-08 is weakest by volume (19 of 23 features have no frame) and is the one capability whose
-whole subject — peers, roles, quorum — is never drawn. CAP-04 and CAP-05 are the worst in kind:
-both are `must`-heavy and both are missing the screen that carries the promise (export/backup on
-CAP-04, the analysis layout on CAP-05), not merely details on a drawn screen.
+whole subject — peers, roles, quorum — is never drawn. CAP-04 is the worst in kind: it is
+`must`-heavy and missing the screens that carry the promise (export and backup), not merely
+details on a drawn screen. CAP-06 draws only the connected happy path.
 
 ### Where the design is strongest
 
-CAP-02 (10/15 evidenced) and CAP-03 (18/29): the gauge, the progress bar,
+CAP-02 (11/16 evidenced) and CAP-03 (18/29): the gauge, the progress bar,
 the notice dialog, the zone bar and the library grouping, starter set, restore and free ride are
 all rendered with real numbers. The three-tap path PLT-15 names (`Start workout` -> `Choose
 workout` -> `GO`) is drawn end to end on the phone.
@@ -329,18 +338,16 @@ trust the record).
 | 5 | `LIVE-06` — Per-source freshness and sample age | missing | Same family, different surface: neither the stat rows nor the device chips carry the age of the last sample, so 'is this number now or 40 seconds ago' is unanswerable while riding. |
 | 6 | `SYNC-05` — Conflict policy and its screen | missing | `12`/`L10` draw only 'Connected · nothing synced yet' and `13`/`L12` only synced/pending words. A remotely edited or deleted ride has no state, no field diff and no keep-local / keep-remote / detach choice, so the 'never overwrite silently' promise has no UI to keep it. |
 | 7 | `DATA-03` — History filters, and the phone's route back into a ride | partial | Neither `13` nor `L12` has a date-range or template filter, and `13` has no workout column and no row action. With 200 rides (the stated acceptance case) the list is a scroll with no way to narrow it, and a phone-only athlete cannot reopen a past ride. |
-| 8 | `ANA-01` — The mean-maximal power curve, and any analysis layout | missing | CAP-05's flagship view has no frame. `L05`/`L11` show one ride's trace; nothing shows a curve across rides, so the second product pillar (PLT-04's analysis mode) is undrawn. |
+| 8 | `WKT-13` — Validate templates on load and report actionable errors | missing | No invalid-template state: a broken file fails silently, and the unused `empty-state` master is the right place for the message. The library shows no error, no reason and no path back to a valid template. |
 | 9 | `DATA-05` — Export (FIT / TCX / CSV) | missing | No share or export control on `05`, `L04` or `L11`. The self-hosting argument in DATA-05/DATA-11 — 'a ride that cannot be exported is not owned' — has no affordance on any screen. |
 | 10 | `PLT-03` — Read-only mirror, lease and handover | missing | No frame carries a read-only marker, a 'controlled by <device>' label or a Take over control; both clients are drawn as equally writable, which is precisely the two-writer situation CAP-07/CAP-08 exist to remove. |
 
-Close behind: `WKT-13` (no invalid-template state, so a broken file fails silently, with an
-unused `empty-state` master standing in for the case), `SYNC-07`'s audit log (a failed upload
-cannot be explained), and `PLT-21` on the phone (a denied permission has no route into system
-settings, only `L06` offers it).
+Close behind: `SYNC-07`'s audit log (a failed upload cannot be explained) and `PLT-21` on
+the phone (a denied permission has no route into system settings, only `L06` offers it).
 
 ## 5. The reverse direction: design elements with no requirement behind them
 
-Each entry is a screen region, state or control that none of the 150 features describes. The
+Each entry is a screen region, state or control that none of the 141 active features describes. The
 verdict says whether I read it as an unrecorded requirement (the product needs it and the spec is
 behind) or as dead UI (the spec is right and the element should go).
 
@@ -368,7 +375,8 @@ one element the product plainly needs and the spec has no row for.
 - Evidence is limited to text (`characters`), shape names and the named sub-boards. Colour,
   arc geometry, fill and trace shape were not measured and are never used to credit a feature;
   rows where only a visual could prove the point say so.
-- Counts: 150 features (17 / 15 / 29 / 14 / 12 / 16 / 24 / 23 by capability), 24 frames.
+- Counts: 141 active features (17 / 16 / 29 / 15 / 0 / 16 / 25 / 23 by capability; nine
+  CAP-05 rows dropped), 24 frames.
 - Reproduce the requirement side with `cov_dump.py` + `cov_features.py` and the design side with
   the frame walk in this repository's audit scripts; the judgement table is `cov_map.py`.
 
