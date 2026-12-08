@@ -112,7 +112,7 @@ additional, and their story points are design points, not delivery points.
 
 ## v0.1 — Ride
 
-OpenProject version **138**, 2027-01-31 → 2027-05-31. **65 features, 96 stories, 338 points.**
+OpenProject version **138**, 2027-01-31 → 2027-05-31. **65 features, 97 stories, 343 points.**
 
 **Theme.** The smallest release in which a rider can train and keep the ride: one client (the
 Linux laptop build), one trainer over BLE, ERG and SIM, a workout chosen from the folder library
@@ -136,10 +136,12 @@ finalised once at the end. No network, no account, no second device.
   ride kept; six setpoint writes per target with the two detection rules and no notice for a
   repaired retry; ERG↔SIM in both directions with no sample dropped; automatic notice resolution
   within 2 s; connection log in JSON and text.
-- **CAP-02 AC1–AC9** — gauge with the shared tolerance band and four rows of numbers; two y-axes
+- **CAP-02 AC1–AC11** — gauge with the shared tolerance band and four rows of numbers; two y-axes
   with plan and actual on the watt axis; zone-coloured plan fill; cadence as a number; stale
   indicator within 2 s per source; time-proportional zone bar; one-action interval split; the
-  notice model with the app dialog; warm-up tone only.
+  notice model with the app dialog; the uniform 8 s cooldown that clears every notice without a
+  tap and logs `cleared automatically`; the standing state in the laptop rail and the phone
+  status row; warm-up tone only.
 - **CAP-03 AC1–AC8** — folder library, generated previews, starter sessions grouped by the four
   time slots; whole-block repeat and 5-minute duration adjustment with checksum equality between
   preview and execution; ERG execution within 1 s of a boundary with pause, skip and step-back

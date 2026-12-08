@@ -224,8 +224,8 @@ the same series so they cannot disagree.
 | LIVE-09 | withdrawn | Withdrawn — superseded by CLU-10, which makes a second device on the same network a paired, mirrored cluster member (a `should`: the cluster is v0.5, §1) instead of a standalone read-only viewer. The ID is kept and not reused (§12). |
 | LIVE-10 | must | Show **cadence as a number, never as a chart**: the current value renders in the **live stats strip above the graph** (and in the app's metric row), with the same freshness and stale rule as the other sources (LIVE-06). No cadence plot, no shared axis, no second chart below the power plot (2026-12-04). |
 | LIVE-11 | must | Show a **multi-colour progress bar** of the workout directly under the gauge (2026-12-05): **time-proportional** across the whole plan, so a 20-minute block is four times as wide as a 5-minute one, coloured in the **zone colours** of the segments it spans, with the completed part **whitened** so that "how far am I and what is still coming" is one glance — the athlete sees the next zones before arriving in them. No scrolling, no labels, no animation beyond a linear advance. **A free ride shows no zone colours**: with no plan there is no zone bar, only a neutral elapsed bar. |
-| NTC-01 | must | Model every Race Mode notice with severity, cause, phase (warm-up or after the first interval), tone flag, **actionability** (`recoverable — no action` or `not recoverable — Pause/Sim`), its actions in fixed slots, and lifecycle (raised, escalated, acknowledged, resolved), shared unchanged by app and laptop under the parity contract (§9.5). |
-| NTC-02 | must | A notice on the **app** is an icon in the gauge's free upper-right space; **tapping it opens a dialog** (2026-12-05) that shows the notice's short description and its action choices — Pause and Sim when the fault is not recoverable, nothing but the description and a dismiss while it is recoverable. The dialog is the only surface allowed to cover the screen, and closing it returns to a screen **pixel-identical** to the one behind it: the numbers, the gauge and the progress bar never move, because nothing was reserved and nothing was reflowed. On the **laptop the reserved rail stays** and no dialog is used. This replaces the earlier "no overlay, reserved rail on both clients" rule. |
+| NTC-01 | must | Model every Race Mode notice as **three parts — the announcement, its 8 s cooldown and the standing state** (2026-12-08). The **announcement** is the notice over the live screen — the gauge icon on the app, the reserved rail on the laptop — carrying severity, cause, phase (warm-up or after the first interval), tone flag, **actionability** (`recoverable — no action` or `not recoverable — Pause/Sim`), its actions in fixed slots, and lifecycle (raised, escalated, acknowledged, resolved), shared unchanged by app and laptop under the parity contract (§9.5). The **cooldown** ends every announcement **8 s after it is raised, without any tap**, on both clients, and **8 s is uniform for every severity** — no severity keeps a notice longer; the deadline is fixed at raise time and no tap, dialog or setting pauses, restarts or extends it, and the cleared notice leaves **`cleared automatically`** in the ride log while its record stays open until the condition clears. A condition that outlasts the announcement is **never kept alive as a notice**: the **standing state** carries it in the **laptop's reserved notice rail** and the **phone's status row on the live screen**, without a cooldown and without action slots, until it clears or the ride ends, and a tap on it opens a fresh announcement with its own 8 s. |
+| NTC-02 | must | A notice on the **app** is an icon in the gauge's free upper-right space; **tapping it opens a dialog** (2026-12-05) that shows the notice's short description and its action choices — Pause and Sim when the fault is not recoverable, nothing but the description and a dismiss while it is recoverable. The dialog is the only surface allowed to cover the screen, and closing it returns to a screen **pixel-identical** to the one behind it: the numbers, the gauge and the progress bar never move, because nothing was reserved and nothing was reflowed. On the **laptop the reserved rail stays** and no dialog is used. This replaces the earlier "no overlay, reserved rail on both clients" rule. **The dialog takes over the announcement and never pauses the cooldown** (2026-12-08): the 8 s deadline fixed at raise is unchanged by opening, closing or dismissing it, so the dialog closes itself when the cooldown ends and returns the pixel-identical screen, leaving `cleared automatically` in the log; a fault still present lives in the phone's status row, which opens a fresh announcement with its own 8 s (NTC-01). |
 | NTC-03 | must | Sound a tone for a warm-up notice when audio is enabled, always paired with the visual notice and never as the only signal, and sound no tone once the workout has entered the first interval (§9.5). |
 | NTC-04 | must | Render notice actions in **two fixed slots — Pause then Sim**, at equal size — whenever a notice is actionable, and render **no action group at all** while the fault is recoverable; never reorder, insert or resize a slot when actionability or emphasis changes, and keep the rail's height as the slots appear or disappear; resolve emphasis only through the theme's primary and secondary action tokens, so no screen hard-codes primary styling; a screen that applies primary emphasis outside the theme token fails review and the UI token assertion (§9.7). |
 | ANA-11 | must | **Moved from CAP-05 to CAP-02 (2026-12-07).** Use a **seven-zone model** based on `% FTP` in every zone view — **Z1** active recovery, **Z2** endurance, **Z3** tempo, **Z4** threshold, **Z5** VO₂max, **Z6** anaerobic, **Z7** neuromuscular — and mark **Sweet Spot (SS)** explicitly as a named band of **88–94 % FTP** that straddles the Z3/Z4 boundary: SS is not an eighth zone, but it is always shown and labelled wherever zones appear, because it is the band the athlete trains in. Each zone has one fixed colour from the style guide (§13) used consistently in workout overviews and zone distributions, and colour is **never the only cue** — a zone is always legible by its number and name too (NFR-23). Zone boundaries are **fixed** (2026-12-04) — not a setting, not editable — and every stored zone figure names the model and its boundaries (DATA-13). |
@@ -1168,7 +1168,7 @@ block, while paused, and while a notice is open.
 
 | At the switch | What the system does | What the rider sees |
 |---|---|---|
-| **ERG → SIM** | One release: the ERG target stops being enforced, no further setpoint is written, and the trainer follows simulated resistance (FTMS simulation parameters, `0x11`). The setpoint machine leaves `applied` for `idle` (§9.2). An open ERG notice stays open until it is acknowledged or resolved, because the fault it describes is still unresolved | The mode chip reads **SIM**; the target stays on screen as a **reference** line and the delta is still computed against it; the intervention appears in the interval list |
+| **ERG → SIM** | One release: the ERG target stops being enforced, no further setpoint is written, and the trainer follows simulated resistance (FTMS simulation parameters, `0x11`). The setpoint machine leaves `applied` for `idle` (§9.2). The ERG notice's standing state stays until it is acknowledged or resolved, because the fault it describes is still unresolved; only its 8 s announcement clears (NTC-01) | The mode chip reads **SIM**; the target stays on screen as a **reference** line and the delta is still computed against it; the intervention appears in the interval list |
 | **SIM → ERG** | The target for the current segment — the plan's percentage applied to the effective FTP in force (WKT-19) — is written at the next write slot and held. If the write is not taken, the ordinary retry policy runs (§9.4) and a notice follows §9.7; the switch itself is never retried as a mode change | The mode chip reads **ERG**; the target trace becomes the enforced target, labelled as enforced rather than as a reference |
 
 Rules:
@@ -1543,7 +1543,7 @@ cheap — a transient write timeout is usually gone at 0.5 s — while a fault t
 survives every doubling still reaches the athlete in under half a minute. A retry
 never changes the target, never pauses the clock and never writes a gap.
 
-**Why the retry outlives the notice in the recoverable case.** The operator's
+**Why the retry outlives the announcement in the recoverable case.** The operator's
 decision (Q12, 2026-12-04) is that a fault which is still recoverable gets no
 action at all — only the notice and the retry. That is only coherent if the retry
 is still running when the notice appears, so `advisory` is not a terminal state:
@@ -1568,13 +1568,15 @@ is false, the notice escalates in place to `warned` and the two actions appear
 | `block_index` | Segment executing when the fault was decided |
 | `raised_at`, `escalated_at`, `acknowledged_at`, `acknowledged_by` | Ride-relative timestamps; `escalated_at` is set when a recoverable notice turns not recoverable; `acknowledged_by` is `athlete` or `system` |
 | `state` | `raised`, `escalated`, `acknowledged`, `resolved` |
+| `expires_at` | `raised_at + 8 s` — the announcement deadline, fixed when the notice is raised; no tap, dialog or setting moves it |
+| `announcement` | `visible` or `cleared automatically`; the latter is written to the ride log when the cooldown ends the announcement, and the record itself stays open until its condition clears |
 
 Text rules: one sentence of cause, the target and measured power, the attempt
 count, and — **only when the notice is actionable** — the two actions. A
 recoverable notice says what is true and that the system is still retrying; it
-names no action, because it offers none. No modal, no toast, no sheet. The
-notice is two lines at default text size and wraps inside the rail at larger
-sizes.
+names no action, because it offers none. No toast, no sheet; the app's only
+covering surface is the notice dialog (NTC-02). The notice is two lines at
+default text size and wraps inside the notice's line at larger sizes.
 
 Lifecycle: `raised` → `escalated` when a recoverable fault stops being
 recoverable (same notice, actions appear, nothing re-toned) → `acknowledged` when
@@ -1583,10 +1585,19 @@ the athlete activates an action or the system acknowledges on restoration →
 raised as `not_recoverable` skips `escalated`. Choosing an action acknowledges
 the notice but does not close it; the rail keeps showing the chosen mode until
 the fault clears or the ride ends. Automatic acknowledgement on restoration
-closes a notice directly from either state (§9.8). A notice cannot be dismissed:
-an actionable notice because dismissal would hide that the target is not being
-followed, a recoverable one because there is nothing to dismiss and the retry
-still owns the fault.
+closes a notice directly from either state (§9.8), whether or not its announcement
+is still on screen.
+
+**The announcement is not the notice.** At `expires_at` the announcement clears
+itself — 8 s after it was raised, without a tap, on both clients, at every
+severity — and the record carries `cleared automatically` in the ride log. The
+notice itself is not dismissed with it: it still resolves when the condition
+clears (§9.8). Dismissal by cooldown hides nothing, because a fault that is still
+present is carried by the **standing state** — the laptop's reserved rail and the
+phone's status row on the live screen — which has no cooldown, no action slots and
+no tone, and is removed only when the condition clears or the ride ends. Tapping
+the standing state opens the announcement again as a new occurrence with its own
+8 s, which is how Pause and Sim return after the announcement has cleared.
 
 ### 9.6 The notice rail
 
@@ -1595,8 +1606,8 @@ demand:
 
 | Client and layout | Position | Reserved height |
 |---|---|---|
-| App, workout mode, portrait | Full-width band between the value row and the control bar | 64 pt |
-| App, workout mode, landscape | Full-width band below the value row | 56 pt |
+| App, workout mode, portrait | **Status row** — full-width band between the value row and the control bar; notices use the gauge icon and dialog (NTC-02) | 64 pt |
+| App, workout mode, landscape | **Status row** — full-width band below the value row; notices use the icon and dialog | 56 pt |
 | Laptop, live workout layout | Full-width band at the top of the chart panel, above the plot area | 56 px |
 
 Rules:
@@ -1610,12 +1621,20 @@ Rules:
    row or the chart.
 4. One notice is visible at a time. Further notices queue behind a count badge
    inside the rail; they do not stack, scroll the page or open a panel.
-5. No toast, snackbar, modal or sheet may carry a §9 notice on either client.
+5. No toast, snackbar or sheet may carry a §9 notice on either client; the app's
+   dialog is the only surface allowed to cover the screen (NTC-02).
 6. Resolution leaves the same empty slot at the same height.
 
 NFR-27 makes this testable: identical bounding boxes and zero layout shift in the
 value row and the chart plot area across the five rail states, including the
 recoverable notice that carries no action group.
+
+**Standing state, not a notice.** The slot is also where a condition stands
+after its announcement has cleared: the same record keeps a row in the reserved
+box — no cooldown, no action slots, no tone — and the row is removed only when
+the condition clears or the ride ends. On the laptop that row is the rail; on the
+app it is the status row, and tapping it opens a fresh announcement with its own
+8 s (NTC-01, NTC-02).
 
 ### 9.7 Actions: none while the fault is recoverable
 
@@ -1705,7 +1724,8 @@ Restoration is a sequence, not a single event:
 Rules:
 
 1. Acknowledgement is automatic only when all five steps hold. A reconnected
-   trainer that still ignores the target is not "restored", and the notice stays.
+   trainer that still ignores the target is not "restored", and the standing state
+   stays.
 2. `acknowledged_by = system` and both timestamps are written to the ride; the
    tone stops at acknowledgement.
 3. If the athlete chose Pause, the notice clears but the workout stays paused.
@@ -1717,7 +1737,8 @@ Rules:
    acknowledge it; the target must actually be re-applied and held.
 6. **A recoverable notice needs no click to clear, and no action to exist.**
    Because `advisory` offers no action, its only exits are the ones in the table:
-   a retry that is applied and held (§9.4), or restoration of the sequence above.
+   a retry that is applied and held (§9.4), or restoration of the sequence above —
+   plus the 8 s cooldown, which ends the announcement but not the notice (NTC-01).
    A target that is applied by the 15 s-capped retry closes the notice as a silent
    resolution under ERG-01, and the same 5 s in-band confirmation applies.
 
