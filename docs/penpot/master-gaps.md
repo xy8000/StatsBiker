@@ -355,3 +355,54 @@ the card row is identical in `L03`, `L09`, `L11`, `DSN-02` and `DSN-03`.
   (its tick labels sit right of the plot, its gutter is 0), so a chart that
   instantiated the master today would inherit a third geometry. Rebuild it from
   the card row above before the first instance.
+
+## The active nav marker — bar only
+
+Every hand rail in the file marked the current section with the bar **and** a `#212936` filled row;
+`adoption.md` §2 records `bar + #212936` for all nine laptops, and §5's diff table lists
+`active item fill #212936 → none` as one of the four normalisations. Adoption cleared the fill, which
+left all ten instances bar-only and a hidden `active-bg` slot in the master — and with it the risk that a
+later pass would switch the fill on one screen at a time. The operator has now decided once for the set.
+
+**Decision.** The active laptop navigation item is marked by the thin `#5B8CFF` `active-bar` alone.
+`active-bg` — the `#212936` row fill, 216 × 40 at 12,120, r8 — is hidden in `cmp / nav-rail` and in all
+ten instances, and stays that way. The operator chose **variant A** from `rail-variants.png`; variant B
+(bar plus filled row) is rejected, not deferred.
+
+**Why.** The bar already marks the active item; a fill under the same row adds a second, competing mark
+and reads as hover or selection rather than current location. Nine of the ten screens never had it after
+adoption, so restoring it would be a new state, not a repair. The fill carries no information the bar
+does not.
+
+**What `active-bg` is for.** Nothing by default. It is an unused slot kept in the master so the anatomy
+stays stable and a future, explicitly decided state has somewhere to live; it is not a per-screen styling
+option, and no screen uses it today.
+
+**Rule for new screens.** Never unhide `active-bg`, and never add a row fill behind a nav item, without an
+explicit operator decision recorded in this section — not per screen, not per generation of drawing. A
+fresh `cmp / nav-rail` instance must show exactly one visible `active-bar` and no fill.
+
+**State, read back 2026-12-09.** Ten instances; every `active-bg` is hidden at 12,120 (216 × 40), child
+index 1 — above `nav-edge`, below `nav-item-1…5` at indices 2–6:
+
+| frame | visible `active-bar` | `active-bg` |
+|---|---|---|
+| `L01 Workouts` | `nav-item-2` Workouts | hidden, 12,120 |
+| `L02 Ready to ride` | `nav-item-1` Ride | hidden, 12,120 |
+| `L04 Summary` | `nav-item-3` History | hidden, 12,120 |
+| `L06 Setup` | `nav-item-1` Ride | hidden, 12,120 |
+| `L07 Settings` | `nav-item-5` Settings | hidden, 12,120 |
+| `L08 Devices` | `nav-item-4` Devices | hidden, 12,120 |
+| `L10 Sync` | `nav-item-5` Settings | hidden, 12,120 |
+| `L11 Summary details` | `nav-item-3` History | hidden, 12,120 |
+| `L12 History` | `nav-item-3` History | hidden, 12,120 |
+| `DSN-01 · Devices — roles and states` | `nav-item-4` Devices | hidden, 12,120 |
+
+No defect: no instance had `active-bg` visible, and none sat anywhere but the hidden default, so no frame
+was touched.
+
+**Master (`COMPONENTS`).** The preview is bar-only. `nav-item-3` (History) carries the only visible bar at
+12,120, 3 × 40; `active-bg` stays hidden at 12,120, 216 × 40, border radius 8, fill `#212936`, child index
+1 (behind `nav-item-1…5`). It was left at the default rather than moved, so every instance keeps its
+geometry; an export of the master shows no fill. No canvas edit was required — the master was already in
+the decided state.
