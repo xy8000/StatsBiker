@@ -31,8 +31,8 @@ that needs a new value adds a semantic or component token here first, in the
 same PR, with a light and a dark value.
 
 Platform mapping: iOS point = 1 token unit, Android dp = 1 token unit, laptop
-px = 1 token unit. The three are numerically identical; the rail heights in §9
-are therefore stated in points for the app and pixels for the laptop.
+px = 1 token unit. The three are numerically identical; the reserved box heights
+in §9 are therefore stated in points for the app and pixels for the laptop.
 
 ---
 
@@ -47,7 +47,7 @@ separate set tuned so that the chart stays readable on a dim room at 6 a.m.
 | `color.bg.surface` | `#FFFFFF` | `#161B22` | cards, panels, value row |
 | `color.bg.raised` | `#FFFFFF` | `#1F2630` | popovers, sheets, laptop side panels |
 | `color.bg.subtle` | `#EEF1F5` | `#212936` | table zebra, inactive tab, pressed secondary |
-| `color.border.subtle` | `#E3E6EB` | `#2A3340` | dividers, card outline, empty rail outline |
+| `color.border.subtle` | `#E3E6EB` | `#2A3340` | dividers, card outline, empty status-row or rail outline |
 | `color.border.strong` | `#B9C0CC` | `#46536A` | input outline, secondary action border |
 | `color.text.primary` | `#12161C` | `#F2F5F9` | numbers, headings, notice body |
 | `color.text.secondary` | `#5A6472` | `#A7B1C0` | units, captions, axis labels |
@@ -59,7 +59,7 @@ separate set tuned so that the chart stays readable on a dim room at 6 a.m.
 | `color.status.warning` | `#B26B00` | `#F5A524` | notice severity, stale source, last 10 s |
 | `color.status.danger` | `#C22B2B` | `#FF6B6B` | conflict, failed sync, destructive action |
 | `color.status.info` | `#1C6FA8` | `#57B6E8` | neutral notice, help text |
-| `color.overlay.scrim` | `rgba(14,17,22,0.40)` | `rgba(0,0,0,0.60)` | sheet backdrop only |
+| `color.overlay.scrim` | `rgba(14,17,22,0.40)` | `rgba(0,0,0,0.60)` | dialog backdrop only (§18) |
 | `color.focus.ring` | `#1F5EFF` | `#5B8CFF` | 2 px ring, 2 px offset |
 
 Rules:
@@ -92,7 +92,7 @@ timers: the value must not shift sideways when 179 becomes 180.
 | `type.body.small` | 13 | 400 | 18 | 0 | secondary rows |
 | `type.label` | 12 | 600 | 16 | +2% | tab bar, chip, overline |
 | `type.table` | 13 | 400 | 18 | 0 | analysis tables, tabular |
-| `type.notice` | 14 | 400 | 20 | 0 | notice rail, two lines maximum |
+| `type.notice` | 14 | 400 | 20 | 0 | notice text in the dialog and the rail, two lines maximum |
 | `type.caption` | 11 | 400 | 14 | +1% | axis labels, legend, timestamps |
 | `type.unit` | 0.4 × metric size | 400 | 1 | 0 | W, rpm, bpm, mm:ss suffix — the bundled UI font ships no 500 face, so the unit sits at 400 and is set as a trailing run on the metric's baseline, never as a separate box beside it |
 
@@ -102,8 +102,8 @@ Rules:
 2. Metric line heights are fixed, not relative: a changing value must not
    change the height of its own line box (§11, motion rule 2).
 3. At 200% text scaling every token doubles; the layout reflows and the notice
-   wraps inside the rail. Truncation of a number or an action label is a defect
-   (NFR-23, NFR-27).
+   wraps inside its box — the dialog on the phone, the rail on the laptop.
+   Truncation of a number or an action label is a defect (NFR-23, NFR-27).
 4. No font weight below 400 and none above 700; the two extremes are reserved
    for the primary metric and the notice cause.
 
@@ -118,14 +118,14 @@ One scale, 4-unit base. Nothing is spaced by eye.
 | `space.0` | 0 | flush |
 | `space.1` | 4 | icon-to-label, chart tick gap |
 | `space.2` | 8 | metric cell gutter, action gap |
-| `space.3` | 12 | card inner padding (dense), rail padding |
+| `space.3` | 12 | card inner padding (dense), notice box padding |
 | `space.4` | 16 | screen margin portrait, card padding |
 | `space.5` | 24 | screen margin landscape/laptop, section gap |
 | `space.6` | 32 | panel gap, empty-state block |
 | `space.7` | 48 | major section break |
 | `space.8` | 64 | full-screen empty state |
 
-Fixed geometry: value-row padding 16, metric gutter 8, notice-rail horizontal
+Fixed geometry: value-row padding 16, metric gutter 8, notice box horizontal
 padding 12, action gap 8, list row inset 16, chart plot inset 12.
 
 ---
@@ -134,7 +134,7 @@ padding 12, action gap 8, list row inset 16, chart plot inset 12.
 
 | Token | Value | Use |
 |---|---|---|
-| `radius.none` | 0 | table cells, chart plot, rail |
+| `radius.none` | 0 | table cells, chart plot, status row and rail |
 | `radius.sm` | 4 | chip, badge, input |
 | `radius.md` | 8 | action button, card, alert |
 | `radius.lg` | 12 | panel, sheet top corners |
@@ -149,19 +149,21 @@ the notice's two slots are actions and must read as actions.
 
 | Token | Value | Use |
 |---|---|---|
-| `elevation.0` | none | workout mode, value row, rail, tables |
-| `elevation.1` | `0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.10)` | card, sticky header, notice rail when populated |
+| `elevation.0` | none | workout mode, value row, status row and rail, tables |
+| `elevation.1` | `0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.10)` | card, sticky header, laptop notice rail when populated |
 | `elevation.2` | `0 4px 8px -2px rgba(16,24,40,.08), 0 12px 24px -4px rgba(16,24,40,.12)` | popover, dropdown, hovered panel |
 | `elevation.3` | `0 18px 40px -8px rgba(16,24,40,.20)` | sheet, dialog |
 
 Rules:
 
-1. Workout mode is `elevation.0` everywhere except the populated notice rail
-   (`elevation.1`). Nothing floats over the numbers.
+1. Workout mode is `elevation.0` everywhere except the laptop's populated notice
+   rail (`elevation.1`) and the phone's notice dialog (`elevation.3`). Nothing
+   floats over the numbers except that dialog.
 2. Dark mode expresses elevation as a surface step plus a 1 px
    `color.border.subtle` outline, not a heavier shadow; shadows are invisible on
    `#0E1116` and only cost frames.
-3. A modal or sheet never appears in workout mode (§9.6 rule 5).
+3. A modal or sheet never appears in workout mode; the only covering surface is
+   the phone's notice dialog (§9, §18).
 
 ---
 
@@ -189,7 +191,7 @@ Rules:
 
 1. Neither density truncates: at 200% the workout value row grows and the app
    scrolls between the value row and the controls, but the six numbers and the
-   rail keep their bounding boxes relative to each other (NFR-27).
+   status row keep their bounding boxes relative to each other (NFR-27).
 2. Density never changes a value, a unit, a label or an order — only size and
    spacing. A number that is 64 pt on the app and 32 px on the laptop is the same
    number (PLT-03).
@@ -220,10 +222,11 @@ Rules:
    emphasis is theme. A notice's action group keeps both buttons in the
    same rects through every state change and changes only the resolved variant
    (NTC-04, NFR-30). While the ERG fault is recoverable the notice carries **no
-   action group at all** — text only, same rail height (§9.5, §9.7 of the
-   requirements).
-2. **Exactly one primary per view**, with one exception: the notice rail has
-   two fixed slots (Pause, Sim) — one primary, one secondary (§9).
+   action group at all** — text only, the rail at the same height (§9.5, §9.7 of
+   the requirements).
+2. **Exactly one primary per view**, with one exception: the notice has two fixed
+   slots (Pause, Sim) — one primary, one secondary — in the phone's dialog or the
+   laptop's rail (§9).
 3. A screen sets no fill, border, weight, radius or size on an action itself. It
    passes a variant name down.
 4. **A primary style hard-coded outside the theme is a review failure.** A hex
@@ -233,27 +236,51 @@ Rules:
 5. Emphasis is never colour alone: the primary adds 600 weight and a 1 px
    border against the secondary's 1 px neutral border; the label text never
    changes between states.
-6. The action group's width, the rail height and everything outside the group
+6. The action group's width, the box's height and everything outside the group
    keep their bounding boxes when emphasis flips (§9, NFR-27).
 
 ---
 
-## 9. The reserved notice region
+## 9. The notice: announcement, cooldown, standing state
+
+A notice has three parts, and they are not the same thing. The **announcement**
+is the notice over the live screen — the gauge icon and its dialog on the phone,
+the reserved rail on the laptop — carrying severity, cause, phase, tone flag and,
+when the fault is not recoverable, the two actions. The **cooldown** ends every
+announcement **8 s after it is raised**, at every severity, on both clients,
+**without a tap**: the deadline is fixed at raise time and no tap, dialog or
+setting pauses, restarts or extends it. A condition that outlasts the
+announcement is **never kept alive as a notice**: the **standing state** carries
+it in the phone's **status row** or the laptop's **reserved rail**, with no
+cooldown and no action slots, until it clears or the ride ends, and a tap on it
+opens a fresh announcement with its own 8 s. Nothing requires a tap to disappear.
 
 Geometry is fixed at layout time and never depends on content (§9.6 of the
 requirements).
 
-| Client and layout | Position | Reserved height | Horizontal padding |
-|---|---|---|---|
-| App, portrait | between the value row and the control bar | 64 pt | 12 |
-| App, landscape | below the value row, full width | 56 pt | 12 |
-| Laptop, live workout | top of the chart panel, above the plot | 56 px | 12 |
+| Client and layout | Box | Position | Reserved height | Horizontal padding |
+|---|---|---|---|---|
+| App, portrait | status row | between the value row and the control bar | 64 pt | 12 |
+| App, landscape | status row | below the value row, full width | 56 pt | 12 |
+| Laptop, live workout | reserved rail | top of the chart panel, above the plot | 56 px | 12 |
 
-The region exists in five states — empty, a **recoverable notice with no action
-group**, an actionable notice, queued notice (with a count badge), resolved — at
-the same height, plus a sixth when a cluster is active: the **mesh status strip**
-below, in the same box. Empty space is the price of a stable graph. No toast,
-snackbar, sheet or dialog may carry a notice.
+On the phone the reserved box is the **status row**: the standing state and the
+mesh strip live in it, and the announcement does not. The announcement is a
+**dialog** (§18) opened from the gauge icon: it covers the screen, **takes over
+the announcement and never pauses the cooldown**, and closes itself when the 8 s
+run out, returning a screen pixel-identical to the one behind it — nothing was
+reserved and nothing reflowed.
+The laptop has no dialog: its rail carries the announcement, the queue badge and
+the standing state, and it exists in five states — empty, a **recoverable notice
+with no action group**, an actionable notice, queued notice (with a count badge),
+resolved — always at the same height. The phone's status row has three: empty,
+standing state, and the **mesh status strip** below. Either way, empty space is
+the price of a stable graph. Nothing else may carry a notice: no toast, snackbar
+or sheet, and no surface but the phone's notice dialog may cover the screen.
+
+When the cooldown ends an announcement the ride log records
+**`cleared automatically`**, and the record itself stays open until its condition
+clears.
 
 ### Severity levels
 
@@ -267,11 +294,12 @@ The severity is stated by the icon and the rule, not by tinting the body text;
 `text.primary` keeps the notice readable at 4.5:1 on every surface.
 
 `info` is used for cluster role and quorum state (CLU-12): a role change or a
-restored quorum is information, a lost quorum is `warning`. These notices take
-the same rail, the same height and the same two-line box, and carry **no action
-slots** — the two-slot group belongs to the ERG setpoint notice (requirements
-§9.7) — so the
-rail's geometry and everything around it are unchanged when one appears.
+restored quorum is information, a lost quorum is `warning`. These notices are
+standing information, not announcements: they take the reserved box — the rail
+on the laptop, the status row on the phone — at the same height and the same
+two-line box, never a dialog, and carry **no action slots** — the two-slot group
+belongs to the ERG setpoint notice (requirements §9.7) — so the box's geometry
+and everything around it are unchanged when one appears.
 
 ### The mesh status strip
 
@@ -281,17 +309,18 @@ not when the second one starts.
 
 | Property | Rule |
 |---|---|
-| Region | The reserved region above — same position, same reserved height, same horizontal padding. It never adds a region or a row |
+| Region | The reserved box above — same position, same reserved height, same horizontal padding. It never adds a region or a row |
 | Content | Device count and the Main's name; then one compact line per peripheral as `trainer ●●● · laptop → laptop` (link score as three bars, owner → controller), `HR ● · phone → phone`; a `lost` peripheral keeps its line with the `warning` icon. No device-level score, rating or ranking appears anywhere |
 | Typography | `type.notice`, two lines at 100%, wrapping at larger sizes |
-| Visibility | Before Start, and during the workout whenever the rail holds no notice. A notice takes precedence; the strip's controller line collapses into the role badge, which is persistent chrome and never moves |
+| Visibility | Before Start, and during the workout whenever the box holds no notice or standing state. A notice takes precedence; the strip's controller line collapses into the role badge, which is persistent chrome and never moves |
 | Actions | None — the strip is read-only. Changes are made in the cluster screen, not by tapping the strip |
 | Severity and tone | No severity rule, no icon except `lost`, never a tone |
 
 Rules:
 
-1. The strip and the notice rail share one box: switching between them changes
-   no bounding box inside the value row or the chart plot area (NFR-50, NFR-27).
+1. The strip and the notice share one box on each client — the status row on the
+   phone, the rail on the laptop: switching between them changes no bounding box
+   inside the value row or the chart plot area (NFR-50, NFR-27).
 2. The controller of every peripheral is readable at 100% text without scrolling,
    and at 200% the strip reflows inside the reserved height rather than growing
    it (an accessibility text-size change is a layout change; content is not).
@@ -304,18 +333,20 @@ Rules:
 **Tone is paired with the visual, never a substitute for it.** A tone plays once
 per notice, lasts ≤ 2 s, and only while the workout is in warm-up (NTC-03). The
 visual notice is complete with audio muted and identical with audio on; no
-notice is conveyed by sound alone (NFR-29). Muting audio changes nothing in the
-rail.
+notice is conveyed by sound alone (NFR-29). Muting audio changes nothing in what
+the notice shows.
 
 ### Content and actions
 
 - `type.notice`, two lines at 100%, wrapping at larger sizes; never scrolling,
   never truncating an action label.
 - Two action slots in fixed order: **Pause, Sim**, present **only when the
-  notice is actionable** (the fault is not recoverable). Equal width:
-  `(rail width − 2 × 12 − 1 × 8) / 2`. Height 40 pt (app) / 32 px (laptop),
-  gap 8, `radius.md`. Pause carries primary emphasis, Sim secondary; a
-  recoverable notice renders the text alone and reserves the same height.
+  notice is actionable** (the fault is not recoverable). Equal width,
+  `(box width − 2 × padding − 8) / 2`: 159 × 44 with an 8 px gap in the phone
+  dialog (§18), 32 px high in the laptop rail, `radius.md`. Pause carries primary
+  emphasis, Sim secondary; when the fault is recoverable the laptop rail renders
+  text alone at the same height, and the phone's dialog renders the description
+  and a dismiss control that stands in for the back gesture, with no action group.
 - Only the resolved variant changes when the notice changes state; the rects do
   not (NFR-30).
 
@@ -454,8 +485,9 @@ Rules:
    radii, shadow values — and asserts the two notice action rects across the
    four C1/C2 permutations (NFR-30).
 3. Review checklist, applied to every UI change: no hard-coded primary; no
-   layout animation; no colour-only status; the rail present when empty; every
-   number tabular; the six workout numbers unchanged in count and order.
+   layout animation; no colour-only status; the reserved box present when empty
+   (status row on the phone, rail on the laptop); every number tabular; the six
+   workout numbers unchanged in count and order.
 4. A new visual value is added here in the same PR that uses it. The style guide
    is a deliverable (PLT-14), not documentation written after the fact.
 
@@ -676,6 +708,9 @@ slides over the metrics.
   path, and a screen that needs a third choice has the wrong two.
 - The screen behind a dialog is the real screen, dimmed — never a grey placeholder.
 - Severity is carried by the icon plus the label, never by tinting the text.
+- The phone's notice dialog (§9) is this dialog, with one rule of its own: it
+  closes itself when the notice's 8 s cooldown ends, read or not, because the
+  announcement does not wait for a tap.
 
 ## 19. The laptop shell
 
@@ -707,9 +742,10 @@ window, one navigation rail, one content area.
   L04, and every other screen keeps it.
   Inside the ride: a 360-wide column of numbers and the interval queue on the left, a
   984-wide chart at 424, an overview strip, a session strip, and an 88-high bottom bar
-  (`Pause` the only brand fill). No notice rail — a mid-ride notice becomes a chip in the
-  topbar plus the toast in §18's pattern, because a permanent third column spends the
-  chart's width on something that is empty 95 % of the time.
+  (`Pause` the only brand fill). The notice keeps its reserved 56-high rail above the
+  chart (§9) rather than becoming a third column: the band costs no plot width, and a
+  mid-ride notice is written into it and clears itself after 8 s — no topbar chip and
+  no toast.
 - **Tables** (history, zones) use `type.table` 13/400 with 36-high rows, a sticky
   40-high header on `color.bg.subtle`, zebra every other row at `color.bg.subtle` at
   40 %, and one 1 px horizontal grid line.
