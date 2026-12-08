@@ -1,0 +1,303 @@
+# Page order — one page, read top to bottom along the click path
+
+`Page 1`, 2026-12-08. 57 root boards: 55 screens and state frames were moved, 2 boards
+(`COMPONENTS`, `MARKER — MCP edits land here`) were left where they were. Nothing was
+resized, re-flowed or edited inside a frame — this was a move of root boards by page `x`/`y`
+only, every new position read back from the file before this note was written.
+
+The complaint this answers: *"Zudem sind die Screens nicht sortiert. Kannst du die neu
+Sortieren? Am besten nach Klickstrecke."* The page now reads as four bands, top to bottom:
+
+| Band | y start | y end | Frames | Width |
+|---|---|---|---|---|
+| **A — Mobile flow** (390 × 844) | 0 | 10 368 | 12 | 804 |
+| **B — Laptop flow** (1440 × 900) | 10 700 | 20 180 | 12 | 2 928 |
+| **C — DSN state frames** | 20 500 | 37 048 | 29 | 2 928 |
+| **D — TV** (1920 × 1080) | 37 400 | 38 481 | 2 | 3 888 |
+
+Width is the band's own extent, not the page's: every band starts at `x = 0`, so the left
+edge is one straight line and the page grows wider only where the frames do.
+
+## Grid
+
+- **Phones** 390 wide, two columns, `24` gutter — column 1 at `x = 0`, column 2 at `x = 414`.
+- **Laptops** 1440 wide, two columns, `48` gutter — column 1 at `x = 0`, column 2 at `x = 1488`.
+- **TV** 1920 wide, two columns, `48` gutter — column 1 at `x = 0`, column 2 at `x = 1968`.
+- `80` between rows inside a group, `160` between groups, `320` between the four bands.
+- Every group starts on a multiple of 100, so the bands have hard edges to scan against.
+- A frame wider or taller than its row expects gets a row to itself; no frame was squeezed
+  and no row was packed past two columns.
+
+## Why this order
+
+The mobile and laptop bands follow the same sequence, so a reader can compare the two
+platforms line by line: **first run → home/workouts → choose workout → pre-ride check →
+ride → summary → history → settings / pairing / sync**. `08 Setup` / `L06 Setup` open the
+band because setup is the launch gate — it shows once, before the rider can reach anything
+else. `09 Settings` / `L07 Settings` close it because settings are reached from a running
+app, not from the first run, and pairing and sync hang off that screen.
+
+`11 Notice dialog` and `L09 Notice dialog` sit in the **ride** group rather than with the
+settings screens: the dialog only exists over a ride, and its backdrop is the gauge at
+`INTERVAL 6 / 7`. That is also where the `DSN-03` notice states belong, and they follow it.
+
+The DSN band repeats the mobile band's order and puts each feature's frames beside the
+screen they describe, in the order the state is reached — never sorted by DSN number:
+
+| DSN group | Beside | Reached as |
+|---|---|---|
+| `DSN-04` workout detail | `02 Choose workout` | library tile → detail → adjust repeats → adjust duration → hands to the pre-ride check |
+| `DSN-02` connection loss | `04 Workout (gauge)` / `07 Free ride` | drop → reconnecting → gap kept → screen locked |
+| `DSN-03` notices | `11 Notice dialog` | first tone at warm-up → icon → dialog → recoverable → resolved |
+| `DSN-05` summary states | `05 Summary` | summary → blocks sheet drilled from it |
+| `DSN-01` pairing | `10 Pair device` | scan → nearby list and role → nothing found → failed → devices table → laptop add device |
+
+`DSN-01` is last in the DSN band even though pairing happens early in a rider's life, because
+the screen it belongs to — `10 Pair device` — is the last-but-one screen of the mobile band
+and the page must not jump backwards. Pairing is a settings action that the first run also
+links to; the states live with the screen, not with the calendar.
+
+**TV goes at the very bottom.** The TV never starts anything: `TV1 Connect` says *"Press
+Connect on your remote · session appears here"* and *"Managed from your laptop or phone"*.
+It is an output of a session the phone or laptop drives, so it reads after the flow that
+produces it. Putting it at the top would make the page open on a screen that cannot be the
+first thing a rider touches.
+
+## A1 · Mobile — first run — y 0 … 844
+
+Setup is the launch gate: shown once, before anything else.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `08 Setup` | 0 | 0 | 390×844 |
+
+## A2 · Mobile — home — y 1100 … 1944
+
+Home is the only screen with both ride entry points: Start workout and Free ride.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `01 Home` | 0 | 1100 | 390×844 |
+
+## A3 · Mobile — choose workout — y 2200 … 3044
+
+Reached from Home > Start workout.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `02 Choose workout` | 0 | 2200 | 390×844 |
+
+## A4 · Mobile — pre-ride check — y 3300 … 4144
+
+Reached from the picked workout; devices must read Ready before Start.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `03 Pre-ride check` | 0 | 3300 | 390×844 |
+
+## A5 · Mobile — ride — y 4400 … 6168
+
+Two ride variants from Home plus the in-ride notice overlay.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `04 Workout (gauge)` | 0 | 4400 | 390×844 |
+| 2 | `07 Free ride` | 414 | 4400 | 390×844 |
+| 3 | `11 Notice dialog` | 0 | 5324 | 390×844 |
+
+## A6 · Mobile — summary — y 6400 … 7244
+
+Shown when the ride ends, one tap before History.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `05 Summary` | 0 | 6400 | 390×844 |
+
+## A7 · Mobile — history — y 7500 … 8344
+
+Every finished ride lands here; the ring back to Home.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `13 History` | 0 | 7500 | 390×844 |
+
+## A8 · Mobile — settings, pairing, sync — y 8600 … 10 368
+
+From Settings: paired devices, then the Intervals.icu link.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `09 Settings` | 0 | 8600 | 390×844 |
+| 2 | `10 Pair device` | 414 | 8600 | 390×844 |
+| 3 | `12 Sync` | 0 | 9524 | 390×844 |
+
+## B1 · Laptop — first run — y 10 700 … 11 600
+
+Same one-time setup gate as the phone.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `L06 Setup` | 0 | 10 700 | 1440×900 |
+
+## B2 · Laptop — workouts (entry) — y 11 800 … 12 700
+
+The laptop has no Home; Workouts is the library that starts the flow.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `L01 Workouts` | 0 | 11 800 | 1440×900 |
+
+## B3 · Laptop — ready to ride — y 12 900 … 13 800
+
+Reached from the picked workout; the plan is confirmed here.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `L02 Ready to ride` | 0 | 12 900 | 1440×900 |
+
+## B4 · Laptop — ride — y 14 000 … 15 880
+
+Workout ride, free ride, and the in-ride notice state.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `L03 Ride` | 0 | 14 000 | 1440×900 |
+| 2 | `L05 Free ride` | 1488 | 14 000 | 1440×900 |
+| 3 | `L09 Notice dialog` | 0 | 14 980 | 1440×900 |
+
+## B5 · Laptop — summary — y 16 100 … 17 000
+
+Summary, then its detail breakdown in one tap.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `L04 Summary` | 0 | 16 100 | 1440×900 |
+| 2 | `L11 Summary details` | 1488 | 16 100 | 1440×900 |
+
+## B6 · Laptop — history — y 17 200 … 18 100
+
+Finished rides, newest first.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `L12 History` | 0 | 17 200 | 1440×900 |
+
+## B7 · Laptop — settings, devices, sync — y 18 300 … 20 180
+
+Devices (roles, pairing) sits beside Settings; Sync is the Intervals.icu link.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `L07 Settings` | 0 | 18 300 | 1440×900 |
+| 2 | `L08 Devices` | 1488 | 18 300 | 1440×900 |
+| 3 | `L10 Sync` | 0 | 19 280 | 1440×900 |
+
+## C1 · DSN-04 workout detail → `02 Choose workout` — y 20 500 … 24 172
+
+Library tile > detail > adjust repeats or duration > hands to the pre-ride check.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `DSN-04 · Planned — one tap to detail` | 0 | 20 500 | 390×844 |
+| 2 | `DSN-04 · Detail — phone` | 414 | 20 500 | 390×844 |
+| 3 | `DSN-04 · Detail — repeat 4` | 0 | 21 424 | 390×844 |
+| 4 | `DSN-04 · Detail — duration capped` | 414 | 21 424 | 390×844 |
+| 5 | `DSN-04 · Pre-start — plan agrees` | 0 | 22 348 | 390×844 |
+| 6 | `DSN-04 · Detail — laptop` | 0 | 23 272 | 1440×900 |
+
+## C2 · DSN-02 connection loss → `04 Workout (gauge)` / `07 Free ride` — y 24 400 … 29 052
+
+Drop > reconnect > gap kept > screen locked; the laptop mirrors the same states.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `DSN-02 · Stale — phone workout` | 0 | 24 400 | 390×844 |
+| 2 | `DSN-02 · Reconnect — phone workout` | 414 | 24 400 | 390×844 |
+| 3 | `DSN-02 · Gap token — phone stats` | 0 | 25 324 | 390×844 |
+| 4 | `DSN-02 · Stale — phone free ride` | 414 | 25 324 | 390×844 |
+| 5 | `DSN-02 · Locked — ride continues` | 0 | 26 248 | 390×844 |
+| 6 | `DSN-02 · Stale — laptop ride` | 0 | 27 172 | 1440×900 |
+| 7 | `DSN-02 · Reconnected — laptop ride` | 1488 | 27 172 | 1440×900 |
+| 8 | `DSN-02 · Stale — laptop free ride` | 0 | 28 152 | 1440×900 |
+
+## C3 · DSN-03 notices → `11 Notice dialog` — y 29 300 … 32 972
+
+Warm-up tone/icon first, then icon, dialog, recoverable, resolved, then the laptop rails.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `DSN-03 · Warm-up — tone and icon` | 0 | 29 300 | 390×844 |
+| 2 | `DSN-03 · Notice icon — phone gauge` | 414 | 29 300 | 390×844 |
+| 3 | `DSN-03 · Notice dialog — phone` | 0 | 30 224 | 390×844 |
+| 4 | `DSN-03 · Recoverable — phone` | 414 | 30 224 | 390×844 |
+| 5 | `DSN-03 · Resolved — phone` | 0 | 31 148 | 390×844 |
+| 6 | `DSN-03 · Rail — laptop ride` | 0 | 32 072 | 1440×900 |
+| 7 | `DSN-03 · Rail — three notices` | 1488 | 32 072 | 1440×900 |
+
+## C4 · DSN-05 summary states → `05 Summary` — y 33 200 … 34 044
+
+The summary itself, then the blocks sheet drilled from it.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `DSN-05 · Summary — phone` | 0 | 33 200 | 390×844 |
+| 2 | `DSN-05 · Blocks sheet — phone` | 414 | 33 200 | 390×844 |
+
+## C5 · DSN-01 pairing → `10 Pair device` — y 34 300 … 37 048
+
+Scan > nearby list and role > nothing found > failed > devices table > laptop add device.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `DSN-01 · Pair — scanning` | 0 | 34 300 | 390×844 |
+| 2 | `DSN-01 · Pair — nearby and role` | 414 | 34 300 | 390×844 |
+| 3 | `DSN-01 · Pair — nothing found` | 0 | 35 224 | 390×844 |
+| 4 | `DSN-01 · Pair — failed` | 414 | 35 224 | 390×844 |
+| 5 | `DSN-01 · Devices — roles and states` | 0 | 36 148 | 1440×900 |
+| 6 | `DSN-01 · Add device — laptop` | 1488 | 36 148 | 1440×900 |
+
+## D1 · TV — y 37 400 … 38 481
+
+Last: the TV never starts a session, it mirrors one driven from laptop or phone.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `TV1 Connect` | 0 | 37 400 | 1920×1080 |
+| 2 | `TV2 Workout` | 1968 | 37 400 | 1920×1080 |
+
+## Not in the flow
+
+| board | x | y | why it stays |
+|---|---|---|---|
+| `COMPONENTS` | −2 600 | 0 | the 24 masters; a library, not a screen |
+| `MARKER — MCP edits land here` | −2 600 | −200 | canary for edits that land at the origin |
+
+Both sit at negative `x`, left of every band, and were not touched.
+
+## The rule for the next frame
+
+**Insert beside its screen, never at the origin.** `(0, 0)` is `08 Setup` — a new frame
+dropped there lands on the first screen of the flow and hides it.
+
+1. Find the screen the frame belongs to by name (`01 Home`, `03 Pre-ride check`,
+   `DSN-02 …`) and open that group's band.
+2. If the last row of the group has a free column (phones: `x = 414` empty; laptops and TV:
+   `x = 1488` / `1968` empty), put it there at the same `y` as its row.
+3. Otherwise add a row directly under the group's last row at
+   `y = last row y + row height + 80`, and push every band below down by
+   `row height + 80`, keeping their starts on multiples of 100.
+4. Never widen a band sideways past two columns and never resize a frame to fit — a frame
+   that does not fit its column gets a row of its own.
+5. After any insert, re-run the pairwise bounding-box check over all root boards and the
+   band-containment check over the board list; an insert that overlaps a neighbour is not
+   finished.
+
+## Verification of this pass
+
+- 55 boards moved by setting page `x`/`y`; all 55 read back at the coordinates listed above.
+- Pairwise bounding-box check over all 57 root boards: **0 overlaps**.
+- Band containment check: every frame lies inside its own band's `y` range — **0 outside**.
+- `penpot.root.children.length` was read twice, 10 s apart, at 57 before the first move, and
+  is 57 after.
+- One export per band, content unchanged: `01 Home` (A), `L02 Ready to ride` (B),
+  `DSN-04 · Detail — phone` (C), `TV2 Workout` (D).
