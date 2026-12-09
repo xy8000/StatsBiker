@@ -80,16 +80,64 @@ shortened or wrapped.
   below 24 px pitch — on a 358 px phone chart the 4-minute recoveries are
   15–21 px apart, so only the repeat starts keep labels there while every
   boundary keeps its tick.
-- **The axis title sits above the plot, left-aligned to the plot's left edge.**
-  The 34 px watt gutter cannot hold `Power (W)` right-aligned to the axis
-  column, and at `0, 30` it collided with the panel caption at `24, 20`. At
-  `34, 58` (laptop) it clears the caption by 24 px and the plot top by 2 px; the
-  phones use `34, 44`, 16 px under the caption. Same placement as
-  `L11 Summary details`' `axis-power-unit` at `64, 2`.
+- **The axis title follows its own rule — see `## Axis title` below.** It is
+  measured from the top tick, not copied as a coordinate; the old `34, 58` sat
+  2 px above the plot's top line and 5 px *into* the `250` label's band, which
+  is what read as floating.
 - **A repeat bracket closes on the work blocks it claims.** Its ends are the
   first work block's left edge and the last work block's right edge, never the
   plot's: the laptop bracket ran `149 → 678` while the last work block ended at
   `584.5`, claiming 8 minutes of cool-down as a repeat.
+
+## Axis title — `axis-power-unit`
+
+One spelling on every power axis: **`Power (W)`**, layer `axis-power-unit`,
+11/400 `color.text.secondary`. `POWER` is gone — an axis names its unit, and a
+cap-only lane word is not a title. Twelve charts carry it: the five `DSN-04`
+profile charts, both `DSN-02` laptop ride frames, `L03 Ride`, `L09 Notice
+dialog`, both `DSN-03 · Rail` frames and `L11 Summary details`. `L12 History`
+holds a table, not a chart, so it has no axis title to align. `05 Summary` keeps
+`POWER` / `HEART RATE`: those name two sparkline lanes rather than one axis, and
+its 36 px gutter has no room for `Power (W)`.
+
+The placement is derived from the axis, never copied as a coordinate:
+
+- **The label sits in the tick column, its box bottom 8 px above the top tick's
+  box top** — 6 px on the 390 panel, whose header band is 24 px. Both boxes are
+  14 px tall, so an 11 → 12 px label spends ~1.5 px of the gap (1.5 px on each
+  side when the tick is centred on its grid line, downward only when it is
+  top-aligned) and a four-digit top label grows sideways, not up; 6 px still
+  leaves 4 px of air before the two can touch.
+- **Its left edge is the plot's left edge** — 34 px inside `profile-panel`,
+  64 px inside the card, whose tick column ends at 56. Right-aligning it to the
+  number column fails everywhere: the label is 47 px wide, the panel gutter is
+  30 px (17 px would hang outside the panel, 1 px outside the 390 frame
+  itself), and the narrow card gutter is 48 px on the `DSN-03` frames (1 px to
+  the border, under the 8 px padding a card asks for).
+- **The 390 panel falls back to its 16 px text column when the bracket owns
+  that row.** The bracket's left end is the first work block; a block starting
+  before 4 min puts it at x 71–86, inside a 47 px label anchored at 34, and the
+  rule would cut through `(W)`. There the label is flush with the panel's text
+  column (16 px) and the caption row moves to a 10 px top padding — 6 px to the
+  caption, 6 px to the tick, 8 px to the bracket. Never shorten the label or
+  push it into the plot to dodge the bracket.
+- **A bordered card has no header row to spare.** Its top band is 24 px and the
+  top tick label already hangs 7 px above the plot's top line, so no 14 px box
+  fits above it — `POWER` sat 2 px under the border and 1 px over `400`. Move
+  the card's content down 11 px instead, then set the label 8 px inside the
+  card's top edge and 6 px above the top tick; both units (`Power (W)` and
+  `bpm`) share that 8 px line. Grow the card by the same 11 px where its bottom
+  padding would fall under 8 px — the 680-wide `DSN-03` cards, which end in a
+  legend row, go 484 → 495.
+
+| Shell | Label left | Label top | Gap to `400`/`250` | Plot top |
+| --- | --- | --- | --- | --- |
+| panel 1440 (`profile-panel`, 736 × 460) | 34 | 45 | 8 | 74 |
+| panel 390 (`profile`, 358 × 240) | 16 | 32 | 6 | 59 |
+| card (`graph` / `chart`, 984 × 484) | 64 | 8 | 6 | 35 |
+
+Measured 2026-12-09 in `profile-panel` / `profile` / `graph` local coordinates;
+the card row is identical in `L03`, `L09`, `L11`, `DSN-02` and `DSN-03`.
 
 ## Open gaps
 
@@ -106,3 +154,16 @@ shortened or wrapped.
 - `DSN-04 · Detail — duration capped` demonstrates a duration-driven stretch
   (`3 × 17 MIN ON` under a `× 10 min work block` stepper). Its premise predates
   the derived-duration rule; the frame needs a decision, not a wording fix.
+- The 390 panel's header is over-subscribed: caption, repeat bracket and unit
+  share 24 px. The unit clears the tick by 6 px and the bracket by 8 px, but it
+  sits on the annotation's line and had to move to the text column to escape
+  the bracket's rule. Giving it its own row needs ~20 px more panel height,
+  which would move `plan-controls`, `estimate`, `footer-note` and `start` down
+  in all four phone frames.
+- `05 Summary`'s sparkline still says `POWER` / `HEART RATE` — the last cap-only
+  titles in the file. They label two lanes of one 164 px card, not an axis, and
+  a `Power (W)` label at 11 px needs 47 px of a 36 px gutter.
+- `cmp / chart-frame`'s `lane-caption` at `0, 0` does not encode either shell
+  (its tick labels sit right of the plot, its gutter is 0), so a chart that
+  instantiated the master today would inherit a third geometry. Rebuild it from
+  the card row above before the first instance.
