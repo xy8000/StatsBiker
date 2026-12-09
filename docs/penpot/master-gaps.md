@@ -63,8 +63,41 @@ The chart draws its own segment bounds as vertical rules, so a caption that says
 A legend explains an encoding; a note that restates the drawing is deleted, not
 shortened or wrapped.
 
+- **No value inside a bar.** `198 W · Z3` / `198 W` sat inside the work blocks
+  while the watt axis (0–250), the `FTP 225 W` dashes and the panel caption
+  already answered the question — and the third one ended at `x 758.5`, past the
+  736-wide panel. Seven callouts were deleted across the five `DSN-04` charts,
+  not shortened. A bar keeps its height and its zone colour; it never carries
+  its own number.
+- **The x axis marks every block boundary, not a round-number grid.** A `3 × 10`
+  profile with 4-minute recoveries starts at `0 / 10 / 20 / 24 / 34 / 38 / 48 /
+  52 / 60`, not at the `0/10/20/30/…` its caption suggests; derive the ticks
+  from the block table, never from the title. Ticks sit on a 1 px `axis-x` rule
+  at the 0 W baseline: repeat (work-block) starts 1.5 × 8 px at
+  `color.text.secondary` 100 %, other block boundaries 1 × 6 px at 70 %, plain
+  minute marks 1 × 4 px at 45 %. Labels are 11/400 `color.text.secondary`,
+  centred under their tick, with `MIN` once at the right end. A label yields
+  below 24 px pitch — on a 358 px phone chart the 4-minute recoveries are
+  15–21 px apart, so only the repeat starts keep labels there while every
+  boundary keeps its tick.
+- **The axis title sits above the plot, left-aligned to the plot's left edge.**
+  The 34 px watt gutter cannot hold `Power (W)` right-aligned to the axis
+  column, and at `0, 30` it collided with the panel caption at `24, 20`. At
+  `34, 58` (laptop) it clears the caption by 24 px and the plot top by 2 px; the
+  phones use `34, 44`, 16 px under the caption. Same placement as
+  `L11 Summary details`' `axis-power-unit` at `64, 2`.
+- **A repeat bracket closes on the work blocks it claims.** Its ends are the
+  first work block's left edge and the last work block's right edge, never the
+  plot's: the laptop bracket ran `149 → 678` while the last work block ended at
+  `584.5`, claiming 8 minutes of cool-down as a repeat.
+
 ## Open gaps
 
+- `cmp / chart-frame` (464 × 300, `plot` group empty) is the pattern the charts
+  should inherit, but the page holds no instance of it beyond its own main
+  instance: all five `DSN-04` profile charts are hand-built boards. Until a
+  screen instantiates the master, an edit there reaches no chart — the five
+  panels were fixed in place.
 - `DSN-04 · Detail — phone` has no zone legend under its profile chart while the
   laptop frame has one. Parity is unbuilt, not a layout defect.
 - The `PLAN` panel still carries a `DURATION` stepper (`dec2`/`inc2` in the phone
