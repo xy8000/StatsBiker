@@ -36,6 +36,79 @@ Rules:
 - Twelve screens carry an instance of this master; a change here reaches all of
   them, so re-read the twelve headers after any edit.
 
+## Header geometry — three shells, one rule
+
+The file has three headers and they now share one rule: a **44 × 44 control
+zone at the shell's left content edge**, a **24 × 24 glyph at `10, 10`** inside
+it, and the **title at zone start + 44 + 16**. Only the left content edge and
+the right slot differ, because those follow the shell.
+
+| | `cmp / screen-header` (laptop) | `cmp / screen-header-phone` | `cmp / ride-topbar` |
+| --- | --- | --- | --- |
+| size | 1440 × 64 | 358 × 48 | 1440 × 64 |
+| left content edge | 264 (240 rail inside the frame) | 0 | 24 |
+| control zone | `back` 44 × 44 at `264, 10` | `back` 44 × 44 at `0, 0` | `exit` 44 × 44 at `24, 10` |
+| glyph | 9 × 18 chevron at `17.5, 13` | `‹` 24 × 24 at `10, 10`, 18/600 | `×` 24 × 24 at `10, 10`, 18/600 |
+| title x | 324 | 60 | 84 |
+| title box | 700 × 32 at `324, 6`, 24/600 | 246 × 30 at `60, 9`, 24/600 | 1076 × 32 at `84, 6`, 24/600 |
+| subtitle | 700 × 20 at `324, 38`, 13/400 | 246 × 16 at `60, 30`, 13/400 | — (ride has no subtitle) |
+| right slot | `menu-slot` 40 × 40 at `1376, 12` | `action-slot` 44 × 44 at `314` | state chip, right edge 1416, `y = 20`, 24 high |
+| hides the control? | yes, six screens; title then starts at 264 | no | no |
+
+## `cmp / ride-topbar` — 1440 × 64
+
+The ride header spans the whole frame: there is no 240 rail under it, so its
+left content edge is `24`, not `264`. It carries an **exit**, not a back, and
+its right side holds **session state** (`Reconnected · target re-applied`,
+`Power stale · 18 s`, `Heart rate stale · 18 s`) — not navigation.
+
+| Zone | Box | Rule |
+| --- | --- | --- |
+| control `exit` | `24, 10`, **44 × 44** | vertical centre of a 64 band: `(64 − 44) / 2 = 10` |
+| `exit-glyph` | `10, 10` inside `exit`, **24 × 24** | 18/600, `align: center`, `verticalAlign: center`; ink sits on the box centre (46, 32) |
+| title `name` | `84, 6`, **1076 × 32** | `24 + 44 + 16 = 84`; left-aligned, 24/600 |
+| state slot | right edge **1416** (`1440 − 24`), `y = 20`, 24 high, ≤ 240 wide | per-frame chip, not a master child; `1176 + 240 = 1416`, and the title stops at `84 + 1076 = 1160`, 16 clear of it |
+
+Why it needs three zones and the screen header needs two:
+
+- **The ride header's right side is informational, not a control.** The screen
+  header reserves `menu-slot` / `action-slot` (40–44 px, tappable). The ride
+  header shows a status sentence whose width follows its text, so the slot
+  fixes its **right edge** (1416) and its **vertical centre** (y 20, 24 high)
+  and lets the width vary: 230, 200 and 180 px on the three DSN-02 frames.
+- **No interval or target zone.** `INTERVAL LEFT 8:30` and `TARGET · Z3` already
+  sit in the content column below; a second copy in the header would be the
+  duplication the operator removes on sight. What the header adds is state that
+  is true of the *session*, not of the interval.
+- **Short vs long title.** Both start at 84: `Free ride` inks 91 px wide,
+  `Sweet Spot 3 × 10` inks 181. Same left edge, different right end. Nothing is
+  centred — a centred title moves with its length, which is exactly what makes
+  two frames disagree. The 1076 px zone holds the longest planned name with
+  room to spare and keeps the state slot clear.
+
+Measured 2026-12-09, before the fix: all eight instances carried `exit` at
+`40 × 40`, `24, 12`, a 16/600 glyph in a 40 × 40 box, and `name` at `80, 6`
+in a 700 box — 16 px after the 40 box, i.e. only 32 px of ink-to-ink air, and
+the control read as a speck because a 16 px `×` inks 8 px wide. After the
+master edit the eight instances read `44 × 44` at `24, 10`, glyph `24 × 24` at
+`10, 10` (ink 9 px, on centre), title at `84`. **No instance held a title-x
+override**: every copy followed the master, so no per-instance correction was
+needed.
+
+### Rule for a new header
+
+1. Take the shell's left content edge: `0` on phone, `24` on a full-bleed
+   laptop band, `264` on a band that starts behind the 240 rail.
+2. Place one **44 × 44** control zone at `(edge, (height − 44) / 2)`.
+3. Put a **24 × 24** glyph at `10, 10` inside it, `align` and `verticalAlign`
+   both `center`; never let the glyph own the hit box.
+4. Start the title at `edge + 44 + 16`; if the shell also has a subtitle, give
+   it the same x and stack it under the title.
+5. Reserve the right slot by its **right edge** at `width − 24` and its
+   vertical centre, then size the title box to stop 16 px short of it.
+6. A header that hides its control may reclaim the zone — the title moves to
+   the edge (the six laptop screens do this). A ride header never hides `exit`.
+
 ## Zone legend — `cmp / zone-legend-item`
 
 - The master is **140 × 20**: `swatch` 8 × 8 at `0, 6` (its centre is the row's
