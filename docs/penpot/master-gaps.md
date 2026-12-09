@@ -50,9 +50,9 @@ the right slot differ, because those follow the shell.
 | control zone | `back` 44 × 44 at `264, 10` | `back` 44 × 44 at `0, 0` | `exit` 44 × 44 at `24, 10` |
 | glyph | 9 × 18 chevron at `17.5, 13` | `‹` 24 × 24 at `10, 10`, 18/600 | `×` 24 × 24 at `10, 10`, 18/600 |
 | title x | 324 | 60 | 84 |
-| title box | 700 × 32 at `324, 6`, 24/600 | 246 × 30 at `60, 9`, 24/600 | 1076 × 32 at `84, 6`, 24/600 |
+| title box | 700 × 32 at `324, 6`, 24/600 | 246 × 30 at `60, 9`, 24/600 | 958 × 32 at `84, 6`, 24/600 |
 | subtitle | 700 × 20 at `324, 38`, 13/400 | 246 × 16 at `60, 30`, 13/400 | — (ride has no subtitle) |
-| right slot | `menu-slot` 40 × 40 at `1376, 12` | `action-slot` 44 × 44 at `314` | state chip, right edge 1416, `y = 20`, 24 high |
+| right slot | `menu-slot` 40 × 40 at `1376, 12` | `action-slot` 44 × 44 at `314` | `cmp / notice-row` 358 × 44 at `1058, 10` |
 | hides the control? | yes, six screens; title then starts at 264 | no | no |
 
 ## `cmp / ride-topbar` — 1440 × 64
@@ -66,16 +66,18 @@ its right side holds **session state** (`Reconnected · target re-applied`,
 | --- | --- | --- |
 | control `exit` | `24, 10`, **44 × 44** | vertical centre of a 64 band: `(64 − 44) / 2 = 10` |
 | `exit-glyph` | `10, 10` inside `exit`, **24 × 24** | 18/600, `align: center`, `verticalAlign: center`; ink sits on the box centre (46, 32) |
-| title `name` | `84, 6`, **1076 × 32** | `24 + 44 + 16 = 84`; left-aligned, 24/600 |
-| state slot | right edge **1416** (`1440 − 24`), `y = 20`, 24 high, ≤ 240 wide | per-frame chip, not a master child; `1176 + 240 = 1416`, and the title stops at `84 + 1076 = 1160`, 16 clear of it |
+| title `name` | `84, 6`, **958 × 32** | `24 + 44 + 16 = 84`; left-aligned, 24/600; the box stops at `1042`, 16 px before the state slot |
+| state slot | right edge **1416** (`1440 − 24`), **358 × 44** at `1058, 10` | an instance of `cmp / notice-row` (below), not a master child; `1058 + 358 = 1416`, the title box stops at `1042` (16 clear), and 44 centres in the 64 band: `(64 − 44) / 2 = 10` |
 
 Why it needs three zones and the screen header needs two:
 
 - **The ride header's right side is informational, not a control.** The screen
   header reserves `menu-slot` / `action-slot` (40–44 px, tappable). The ride
-  header shows a status sentence whose width follows its text, so the slot
-  fixes its **right edge** (1416) and its **vertical centre** (y 20, 24 high)
-  and lets the width vary: 230, 200 and 180 px on the three DSN-02 frames.
+  header shows the session's standing state, so the slot fixes its **right edge**
+  (1416) and its **box** (358 × 44, `y = 10`) and lets only the two text lines
+  run: the label at 12/600 and the cause at 11/400, exactly as on the phone. The
+  three DSN-02 frames used to carry hand-coloured 24-high chips (230, 200 and
+  180 wide) with a dot and one line; they now instance the notice master.
 - **No interval or target zone.** `INTERVAL LEFT 8:30` and `TARGET · Z3` already
   sit in the content column below; a second copy in the header would be the
   duplication the operator removes on sight. What the header adds is state that
@@ -83,8 +85,8 @@ Why it needs three zones and the screen header needs two:
 - **Short vs long title.** Both start at 84: `Free ride` inks 91 px wide,
   `Sweet Spot 3 × 10` inks 181. Same left edge, different right end. Nothing is
   centred — a centred title moves with its length, which is exactly what makes
-  two frames disagree. The 1076 px zone holds the longest planned name with
-  room to spare and keeps the state slot clear.
+  two frames disagree. The 958 px zone holds the longest planned name with
+  room to spare and keeps the 358 px state slot clear.
 
 Measured 2026-12-09, before the fix: all eight instances carried `exit` at
 `40 × 40`, `24, 12`, a 16/600 glyph in a 40 × 40 box, and `name` at `80, 6`
@@ -108,6 +110,107 @@ needed.
    vertical centre, then size the title box to stop 16 px short of it.
 6. A header that hides its control may reclaim the zone — the title moves to
    the edge (the six laptop screens do this). A ride header never hides `exit`.
+
+## Notices — `cmp / notice-row` (property `Tone`)
+
+A hint is a row, and the row has a tone. The master is **358 × 44** and carries
+one dot, one label and one cause; the tone is a **variant property**, not a
+colour somebody picked.
+
+| Part | Box | Style |
+| --- | --- | --- |
+| `state-hit` | `0, 0`, **44 × 44** | empty board; the announcement's tap/ack zone, so the dot never owns the hit box |
+| `state-dot` | `8, 18`, **8 × 8** | the tone colour; its centre `(12, 22)` is the row's vertical centre |
+| `label` | `24, 5`, **334 × 16** | 12/600 `color.text.primary` |
+| `cause` | `24, 25`, **334 × 14** | 11/400 `color.text.secondary` |
+
+Label and cause start at 24, i.e. inside the 44 hit zone's right half — the dot
+is a marker, not a bullet with its own column.
+
+### The four tones
+
+| Tone | Token (library colour) | Value | The condition it means |
+| --- | --- | --- | --- |
+| `warning` | `status.warning` | `#F5A524` | stale samples, a condition on the rail that is still open |
+| `success` | `status.success` | `#3DD68C` | reconnected, gap kept |
+| `info` | `status.info` | `#A7B1C0` | locked, benign, nothing needs doing |
+| `danger` | `status.danger` | `#FF6B6B` | fault, failure, a gap in the record |
+
+`status.info` was added on 2026-12-09 with the tone pass: the palette carried
+`status.warning` / `status.success` / `status.danger` but no grey-blue, which is
+exactly why an "info" notice was hand-drawn as a grey dot in one frame and left
+amber in another. The theme token `color.status.info` (`#57B6E8`) is the
+informational *accent*; it is not a notice tone and nothing in the file used it.
+
+Tone is **dot colour only**. Label stays 12/600 and cause stays 11/400 in every
+tone, so two notices of different severity read as one anatomy. An older note in
+`design-decisions.md` says the variants also differ in icon and label weight —
+the decided system is dot-only, and the type pair is what makes the four
+indistinguishable from drift.
+
+### How the variants work
+
+One component, one property: `cmp / notice-row` is a **variant container** whose
+`Tone` property holds `warning` / `success` / `info` / `danger`, each a main
+instance inside the container with its own dot fill. An instance picks its tone
+by `switchVariant(0, '<tone>')`, or by instantiating the variant whose
+`variantProps.Tone` matches. Four separate masters (`cmp / notice-row-warning`,
+…) were the alternative and were rejected: a tone is a value of one control, and
+four master names put the tone into the library index where every new screen has
+to look it up and every rename breaks a screen.
+
+**A fifth tone later is one appended variant**, not a redraw: add a main
+instance to the container, set `Tone` to the new value, colour its dot. Every
+screen keeps its instance and can switch to it; no frame is touched and no new
+master name appears in this document.
+
+### Where the row sits
+
+| Site | Box | Note |
+| --- | --- | --- |
+| laptop ride header, state slot | 358 × 44 at `1058, 10` | right edge `1416`, centred in the 64 band |
+| phone gauge, standing row | 358 × 44 at `0, 182` | inside the 358 gauge, ends at `226`, 54 px left below |
+| laptop rail, queued item | 288 × 44 at `16, 304` / `372` | rail inner width `288`; pitch `68` keeps the 24 px gap |
+| lock screen | 358 × 44 at `16, 232` | above the "while the screen was off" card |
+
+The rail is the only narrower site. The master is one width family: a 288-wide
+instance is produced by `resize(288, 44)` **and then** resizing `label`/`cause`
+to `264 × 16` / `264 × 14` at `24` — an instance resize does not move its
+children, so a row resized without that step keeps a 334 px text box and
+overhangs the rail by 70 px. The rail row carries **no queue ordinal**: `2nd` /
+`3rd` restated the list order the column already encodes ("oldest first"), which
+is the same defect as a chart caption that restates its own drawing.
+
+Measured 2026-12-09, before the pass: the three laptop ride frames carried a
+hand-drawn `topbar-state` pill (`230 × 24` r999, `180 × 24` r999 and `200 × 24`
+r12) with a 6 px dot and one 12/600 line, its dot colour typed in per frame;
+`DSN-02 · Stale — phone free ride` and `· Gap token — phone stats` carried a
+hand-drawn `state-line` (`300 × 42` at `29, 182` and `260 × 42` at `65, 182`,
+6 px dot, 13/600 title, 11/400 sub); `· Locked — ride continues` carried a
+`recording-pill` (`140 × 24` r12) that drew the locked condition in success
+green, dot **and** text; the two phone workout frames already instanced the
+master but sat at `y 196`, 14 px below the family's `182`; both DSN-03 rail
+frames hand-built `notice-queued` (`288 × 56` r6) with an 8 px dot and a
+`2nd` / `3rd` badge. After the pass: **12 instances across 11 frames, zero
+hand-drawn notice pills**, and the only dots inside rounded boards left on the
+page are not notices (`01 Home`'s `session-footer`, `L12 History`'s sync row,
+the two `DSN-01 · Add device` tiles).
+
+### Rule for a new notice
+
+1. **Instance the master and pick a tone.** No local pill, no hand-coloured dot.
+   A notice drawn as a rounded rect with a dot of a chosen colour is the defect
+   this section exists to prevent — six `DSN-02` frames and both `DSN-03` rail
+   frames carried exactly that on 2026-12-09.
+2. **Every notice still has a lifetime.** Warning, success, info and danger all
+   drain over the same 8 s with no tap, and the log records `cleared
+   automatically`; a condition that outlasts it is the row in the standing
+   surface, not a notice that refuses to go (see `design-decisions.md`).
+3. **The tone follows the condition, not the frame's mood** — stale → warning,
+   reconnected → success, locked → info, fault → danger.
+4. A header icon that only counts open notices (`notice-hit`, `notice-icon`,
+   `count-badge`) is an **affordance, not a notice**, and keeps its own tone
+   logic: the triangle takes the worst open tone, the badge count stays neutral.
 
 ## Zone legend — `cmp / zone-legend-item`
 
@@ -213,6 +316,18 @@ Measured 2026-12-09 in `profile-panel` / `profile` / `graph` local coordinates;
 the card row is identical in `L03`, `L09`, `L11`, `DSN-02` and `DSN-03`.
 
 ## Open gaps
+
+- **`cmp / notice-card` does not exist.** The expanded notice in the laptop rail
+  (`notice-card`, 288 × 236: `severity-stripe` 3 px, `severity-icon` 16 × 16,
+  title 13/600, phase label, body, split action pair, caption) is hand-built in
+  both `DSN-03 · Rail` frames. Its stripe and icon already follow the tone
+  ladder, but the card is not an instance, so a fix there reaches two frames
+  only. It is the next master the notice system needs.
+- **`cmp / notice-badge` does not exist.** The phone header affordance
+  (`notice-hit` 44 × 44: `notice-icon` 26 × 26 triangle + `!` mark at 18/600,
+  `count-badge` 20 × 20 at `25, −4`) is hand-drawn in six frames. It is an
+  affordance, not a notice row, so it stayed out of the tone pass — the triangle
+  takes the worst open tone by hand, which is the same defect one level up.
 
 - `cmp / chart-frame` (464 × 300, `plot` group empty) is the pattern the charts
   should inherit, but the page holds no instance of it beyond its own main
