@@ -236,12 +236,15 @@ Warm-up tone/icon first, then icon, dialog, recoverable, resolved, then the lapt
 
 ## C4 · DSN-05 summary states → `05 Summary` — y 33 200 … 34 044
 
-The summary itself, then the blocks sheet drilled from it.
+The summary content lives in `05 Summary` itself; only the two drill-down sheets remain as
+DSN frames. `DSN-05 · Summary — phone` (x = 0) was merged into `05 Summary` on 2026-12-09 —
+devices chips, the `ZONES` section label and the Zones tile now sit in the screen's 640–756
+band, and its zone bar was rebuilt with seven segments — and the duplicate was deleted.
 
 | # | frame | x | y | size |
 |---|---|---|---|---|
-| 1 | `DSN-05 · Summary — phone` | 0 | 33 200 | 390×844 |
-| 2 | `DSN-05 · Blocks sheet — phone` | 414 | 33 200 | 390×844 |
+| 1 | `DSN-05 · Blocks sheet — phone` | 414 | 33 200 | 390×844 |
+| 2 | `DSN-05 · Zones — phone` | 828 | 33 200 | 390×844 |
 
 ## C5 · DSN-01 pairing → `10 Pair device` — y 34 300 … 37 048
 
