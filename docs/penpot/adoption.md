@@ -208,7 +208,7 @@ Exports inspected by eye after the last write: `L02`, `L07`, `01 Home`, `02 Choo
 
 | master | gap | consequence today |
 |---|---|---|
-| `cmp / nav-rail` | active-item background: the first build had no slot; a hidden `active-bg` was added on 2026-12-08 | closed by the operator's bar-only decision on 2026-12-09 (`master-gaps.md` §6): `active-bg` stays hidden and unused, and the bar is the only marker |
+| `cmp / nav-rail` | active-item background: the first build had no slot; a hidden `active-bg` was added on 2026-12-08 | closed by the operator's bar-only decision on 2026-12-09 (`master-gaps.md`, "The active nav marker — bar only"): `active-bg` stays hidden and unused, and the bar is the only marker |
 | `cmp / screen-header-phone` | `title` has `verticalAlign` unset while every hand copy used `center` | 0.6 px title drop on all seven |
 | `cmp / screen-header-phone` | no sub-line slot | `07 Free ride`, `08 Setup` cannot adopt it |
 | `cmp / screen-header-phone` | `action-slot` cannot receive children through the API | actions must sit at the slot's box, outside the instance |

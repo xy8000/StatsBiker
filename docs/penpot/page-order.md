@@ -49,7 +49,7 @@ screen they describe, in the order the state is reached — never sorted by DSN 
 | `DSN-04` workout detail | `02 Choose workout` | library tile → detail → adjust repeats → adjust duration → hands to the pre-ride check |
 | `DSN-02` connection loss | `04 Workout (gauge)` / `07 Free ride` | drop → reconnecting → gap kept → screen locked |
 | `DSN-03` notices | `11 Notice dialog` | first tone at warm-up → icon → dialog → recoverable → resolved |
-| `DSN-05` summary states | `05 Summary` | summary → blocks sheet drilled from it |
+| `DSN-05` summary states | `05 Summary` | summary in the screen, then the blocks and zone sheets drilled from it |
 | `DSN-01` pairing | `10 Pair device` | scan → nearby list and role → nothing found → failed → devices table → laptop add device |
 
 `DSN-01` is last in the DSN band even though pairing happens early in a rider's life, because

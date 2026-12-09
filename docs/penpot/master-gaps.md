@@ -5,37 +5,6 @@ Companion to `component-inventory.md` (where the masters sit) and `page-order.md
 (where the screens sit). This file records the geometry and content rules that a
 master encodes, so a screen can inherit them instead of re-deciding them.
 
-## `cmp / screen-header` — 1440 × 64
-
-The laptop header is a 1440 × 64 board with a 240 px rail under it, so its content
-starts at `x = 264`; the phone header (`cmp / screen-header-phone`, 358 × 48) starts
-at `0`. Both use the same anatomy and the same 44 px back zone.
-
-| Part | Laptop | Phone |
-| --- | --- | --- |
-| `back` zone | `264, 10`, **44 × 44** | `0, 0`, 44 × 44 |
-| back glyph | 9 × 18 chevron at `17.5, 13` (centred ink) | 24 × 24 `‹` at `10, 10` |
-| `title` | **`324, 6`**, 700 × 32, 24/600 | `60, 9`, 246 × 30, 24/600 |
-| `subtitle` | **`324, 38`**, 700 × 20, 13/400 | `60, 30`, 246 × 16, 13/400 |
-| action slot | `menu-slot` 40 × 40 at `1376, 12` | `action-slot` 44 × 44 at `314` |
-
-Rules:
-
-- **The title starts one 16 px gap after the back zone** — `264 + 44 + 16 = 324`. A
-  title may be any length; the chevron never shares a box with a letter. The old
-  geometry started the title at 312 (8 px clear) and eight instances had been
-  dragged to 264, i.e. exactly onto the chevron — that is the collision the
-  operator reported on `DSN-04 · Detail — laptop`.
-- **A screen that hides the back button starts its title at 264**, not at 324:
-  the reserved zone only exists when the control does. Six screens do this
-  (`L06 Setup`, `L01 Workouts`, `L07 Settings`, `L08 Devices`, `L04 Summary`,
-  `L12 History`) via a `visible = false` override on `back`.
-- **Never move `title`/`subtitle` left to "line up with the content column".**
-  They already line up at 324 with a 44 zone in front; the column offset is
-  `264`, the text offset is `264 + 44 + 16`.
-- Twelve screens carry an instance of this master; a change here reaches all of
-  them, so re-read the twelve headers after any edit.
-
 ## Header geometry — three shells, one rule
 
 The file has three headers and they now share one rule: a **44 × 44 control
@@ -55,19 +24,30 @@ the right slot differ, because those follow the shell.
 | right slot | `menu-slot` 40 × 40 at `1376, 12` | `action-slot` 44 × 44 at `314` | `cmp / notice-row` 358 × 44 at `1058, 10` |
 | hides the control? | yes, six screens; title then starts at 264 | no | no |
 
+Three things the table does not show:
+
+- **The title starts one 16 px gap after the control zone** — `264 + 44 + 16 = 324`
+  on the laptop, `0 + 44 + 16 = 60` on the phone, `24 + 44 + 16 = 84` on the ride
+  header. A title may be any length; the chevron never shares a box with a letter.
+  The old laptop geometry started the title at 312 (8 px clear) and eight instances
+  had been dragged to 264, i.e. exactly onto the chevron — that is the collision the
+  operator reported on `DSN-04 · Detail — laptop`. Never move `title`/`subtitle`
+  left to "line up with the content column": the column offset is `264`, the text
+  offset is `264 + 44 + 16`.
+- **A screen that hides its control reclaims the zone** — the title moves to the
+  edge, `264` on the laptop, not `324`: the reserved zone only exists when the
+  control does. Six screens do this (`L06 Setup`, `L01 Workouts`, `L07 Settings`,
+  `L08 Devices`, `L04 Summary`, `L12 History`) via a `visible = false` override on
+  `back`. A ride header never hides `exit`.
+- Twelve screens carry an instance of the laptop header; a change here reaches all
+  of them, so re-read the twelve headers after any edit.
+
 ## `cmp / ride-topbar` — 1440 × 64
 
 The ride header spans the whole frame: there is no 240 rail under it, so its
 left content edge is `24`, not `264`. It carries an **exit**, not a back, and
 its right side holds **session state** (`Reconnected · target re-applied`,
 `Power stale · 18 s`, `Heart rate stale · 18 s`) — not navigation.
-
-| Zone | Box | Rule |
-| --- | --- | --- |
-| control `exit` | `24, 10`, **44 × 44** | vertical centre of a 64 band: `(64 − 44) / 2 = 10` |
-| `exit-glyph` | `10, 10` inside `exit`, **24 × 24** | 18/600, `align: center`, `verticalAlign: center`; ink sits on the box centre (46, 32) |
-| title `name` | `84, 6`, **958 × 32** | `24 + 44 + 16 = 84`; left-aligned, 24/600; the box stops at `1042`, 16 px before the state slot |
-| state slot | right edge **1416** (`1440 − 24`), **358 × 44** at `1058, 10` | an instance of `cmp / notice-row` (below), not a master child; `1058 + 358 = 1416`, the title box stops at `1042` (16 clear), and 44 centres in the 64 band: `(64 − 44) / 2 = 10` |
 
 Why it needs three zones and the screen header needs two:
 
@@ -97,7 +77,7 @@ master edit the eight instances read `44 × 44` at `24, 10`, glyph `24 × 24` at
 override**: every copy followed the master, so no per-instance correction was
 needed.
 
-### Rule for a new header
+## Rule for a new header
 
 1. Take the shell's left content edge: `0` on phone, `24` on a full-bleed
    laptop band, `264` on a band that starts behind the 240 rail.
@@ -256,10 +236,7 @@ shortened or wrapped.
   below 24 px pitch — on a 358 px phone chart the 4-minute recoveries are
   15–21 px apart, so only the repeat starts keep labels there while every
   boundary keeps its tick.
-- **The axis title follows its own rule — see `## Axis title` below.** It is
-  measured from the top tick, not copied as a coordinate; the old `34, 58` sat
-  2 px above the plot's top line and 5 px *into* the `250` label's band, which
-  is what read as floating.
+- **The axis title follows its own rule — see `## Axis title` below.**
 - **A repeat bracket closes on the work blocks it claims.** Its ends are the
   first work block's left edge and the last work block's right edge, never the
   plot's: the laptop bracket ran `149 → 678` while the last work block ended at
@@ -328,12 +305,14 @@ the card row is identical in `L03`, `L09`, `L11`, `DSN-02` and `DSN-03`.
   `count-badge` 20 × 20 at `25, −4`) is hand-drawn in six frames. It is an
   affordance, not a notice row, so it stayed out of the tone pass — the triangle
   takes the worst open tone by hand, which is the same defect one level up.
-
 - `cmp / chart-frame` (464 × 300, `plot` group empty) is the pattern the charts
   should inherit, but the page holds no instance of it beyond its own main
   instance: all five `DSN-04` profile charts are hand-built boards. Until a
   screen instantiates the master, an edit there reaches no chart — the five
-  panels were fixed in place.
+  panels were fixed in place. Its `lane-caption` at `0, 0` also encodes neither
+  shell (tick labels sit right of the plot, gutter is 0), so a chart that
+  instantiated it today would inherit a third geometry: rebuild it from the card
+  row above before the first instance.
 - `DSN-04 · Detail — phone` has no zone legend under its profile chart while the
   laptop frame has one. Parity is unbuilt, not a layout defect.
 - The `PLAN` panel still carries a `DURATION` stepper (`dec2`/`inc2` in the phone
@@ -349,12 +328,7 @@ the card row is identical in `L03`, `L09`, `L11`, `DSN-02` and `DSN-03`.
   which would move `plan-controls`, `estimate`, `footer-note` and `start` down
   in all four phone frames.
 - `05 Summary`'s sparkline still says `POWER` / `HEART RATE` — the last cap-only
-  titles in the file. They label two lanes of one 164 px card, not an axis, and
-  a `Power (W)` label at 11 px needs 47 px of a 36 px gutter.
-- `cmp / chart-frame`'s `lane-caption` at `0, 0` does not encode either shell
-  (its tick labels sit right of the plot, its gutter is 0), so a chart that
-  instantiated the master today would inherit a third geometry. Rebuild it from
-  the card row above before the first instance.
+  titles in the file. See `## Axis title` for why that frame is the exception.
 
 ## The active nav marker — bar only
 
