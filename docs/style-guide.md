@@ -720,8 +720,8 @@ window, one navigation rail, one content area.
 - Canvas **1440 × 900**, `color.bg.canvas`.
 - **Navigation rail**: 240 wide, full height, `color.bg.surface`, 1 px
   `color.border.subtle` on its right edge, padding 12. Items are 40 high (`radius.md`),
-  16 inset, icon 20 + label `type.body`; the active item is `color.bg.subtle` with a
-  3 px `accent.brand` bar on the left edge. Sections: **Ride, Workouts, History,
+  16 inset, icon 20 + label `type.body`; the active item is marked by a 3 px `accent.brand`
+  bar on the left edge alone, with no row fill. Sections: **Ride, Workouts, History,
   Devices, Settings**. The rail's bottom holds the **device strip** and the athlete name,
   above a 1 px divider. The strip lists every live peripheral in the order of §11's
   table — **type first, then the product**: `Trainer · Kickr`, `Power · Assioma`,
