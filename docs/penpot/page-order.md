@@ -1,7 +1,8 @@
 # Page order — one page, read top to bottom along the click path
 
-`Page 1`, 2026-12-08. 57 root boards: 55 screens and state frames were moved, 2 boards
-(`COMPONENTS`, `MARKER — MCP edits land here`) were left where they were. Nothing was
+`Page 1`, 2026-12-08, extended 2026-12-09. 63 root boards: 60 screens and state frames were
+moved, 2 boards (`COMPONENTS`, `MARKER — MCP edits land here`) were left where they were, and
+one band (`DSN-07`, 5 frames) was added on 2026-12-09 with the TV band pushed down. Nothing was
 resized, re-flowed or edited inside a frame — this was a move of root boards by page `x`/`y`
 only, every new position read back from the file before this note was written.
 
@@ -12,8 +13,8 @@ Sortieren? Am besten nach Klickstrecke."* The page now reads as four bands, top 
 |---|---|---|---|---|
 | **A — Mobile flow** (390 × 844) | 0 | 10 368 | 12 | 804 |
 | **B — Laptop flow** (1440 × 900) | 10 700 | 20 180 | 12 | 2 928 |
-| **C — DSN state frames** | 20 500 | 37 048 | 29 | 2 928 |
-| **D — TV** (1920 × 1080) | 37 400 | 38 481 | 2 | 3 888 |
+| **C — DSN state frames** | 20 500 | 39 044 | 34 | 2 928 |
+| **D — TV** (1920 × 1080) | 39 400 | 40 481 | 2 | 3 888 |
 
 Width is the band's own extent, not the page's: every band starts at `x = 0`, so the left
 edge is one straight line and the page grows wider only where the frames do.
@@ -51,6 +52,7 @@ screen they describe, in the order the state is reached — never sorted by DSN 
 | `DSN-03` notices | `11 Notice dialog` | first tone at warm-up → icon → dialog → recoverable → resolved |
 | `DSN-05` summary states | `05 Summary` | summary in the screen, then the blocks and zone sheets drilled from it |
 | `DSN-01` pairing | `10 Pair device` | scan → nearby list and role → nothing found → failed → devices table → laptop add device |
+| `DSN-07` sync states | `12 Sync` / `L10 Sync` | queue state → conflict → failed upload → disconnect → credential rejected → audit log |
 
 `DSN-01` is last in the DSN band even though pairing happens early in a rider's life, because
 the screen it belongs to — `10 Pair device` — is the last-but-one screen of the mobile band
@@ -259,14 +261,29 @@ Scan > nearby list and role > nothing found > failed > devices table > laptop ad
 | 5 | `DSN-01 · Devices — roles and states` | 0 | 36 148 | 1440×900 |
 | 6 | `DSN-01 · Add device — laptop` | 1488 | 36 148 | 1440×900 |
 
-## D1 · TV — y 37 400 … 38 481
+## C6 · DSN-07 sync states → `12 Sync` / `L10 Sync` — y 37 200 … 39 044
+
+The sync screens carry the states in place; only the modal and the log need their own frames,
+in the order the rider meets them: conflict on the metadata row, the failed upload with its
+next attempt, disconnect with the queue it leaves behind, the rejected credential, and the log
+that records all of it.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `DSN-07 · Conflict — phone` | 0 | 37 200 | 390×844 |
+| 2 | `DSN-07 · Upload failed — retry and repair — phone` | 414 | 37 200 | 390×844 |
+| 3 | `DSN-07 · Disconnect — queue — phone` | 828 | 37 200 | 390×844 |
+| 4 | `DSN-07 · Audit log — laptop` | 1488 | 37 200 | 1440×900 |
+| 5 | `DSN-07 · Credential rejected — phone` | 0 | 38 200 | 390×844 |
+
+## D1 · TV — y 39 400 … 40 481
 
 Last: the TV never starts a session, it mirrors one driven from laptop or phone.
 
 | # | frame | x | y | size |
 |---|---|---|---|---|
-| 1 | `TV1 Connect` | 0 | 37 400 | 1920×1080 |
-| 2 | `TV2 Workout` | 1968 | 37 400 | 1920×1080 |
+| 1 | `TV1 Connect` | 0 | 39 400 | 1920×1080 |
+| 2 | `TV2 Workout` | 1968 | 39 400 | 1920×1080 |
 
 ## Not in the flow
 
@@ -304,3 +321,13 @@ dropped there lands on the first screen of the flow and hides it.
   is 57 after.
 - One export per band, content unchanged: `01 Home` (A), `L02 Ready to ride` (B),
   `DSN-04 · Detail — phone` (C), `TV2 Workout` (D).
+
+### 2026-12-09 — DSN-07 added
+
+- 5 frames appended as group C6 (row 37 200: three phones + the audit-log laptop; row 38 200:
+  the credential frame), the TV band moved from 37 400 to 39 400 and left otherwise untouched.
+- Pairwise bounding-box check over all 63 root boards: **0 overlaps** (`COMPONENTS` touches
+  `01 Home`, `02 Choose workout` and `08 Setup` at exactly `x = 0`, zero-width intersection).
+- Band containment check: every frame inside its band's `y` range — **0 outside**; page extent
+  3 888 × 40 480.
+- `penpot.root.children.length` 63 before and after the moves.

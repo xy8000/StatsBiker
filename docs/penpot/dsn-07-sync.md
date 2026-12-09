@@ -1,0 +1,83 @@
+# DSN-07 — sync surface
+
+Delivery for the design feature `DSN-07` (CAP-06, v0.4 — Connect), OpenProject WP 807.
+Basis: the WP's *What must be designed* list; the two existing screens `12 Sync` and
+`L10 Sync` were **extended, not duplicated**. Every number below was read back from the file;
+every frame was exported once after its last edit.
+
+## What the two screens carry now
+
+| | phone `12 Sync` | laptop `L10 Sync` |
+|---|---|---|
+| header | `cmp / screen-header-phone` instance, title *Intervals.icu*, action slot `⟳` = sync now | `cmp / screen-header` instance, subtitle = the aggregate state |
+| state line | `Connected · synced 4 min ago · 1 conflict` | same, as the header subtitle |
+| category toggles | 4 rows, 358×56 at y 184/240/296/352 — unchanged | 4 rows, 1152×56 at y 112/168/224/280 with dividers — unchanged |
+| queue | overline `QUEUE` at 16,472 + 4 state rows 358×44 at 490…666 | overline `QUEUE` at 264,408 + 4 rows 1152×56 at 428…652 with dividers |
+| athlete values | `cmp / segmented-3` 358×40 at 16,700 — Off / Download / Two-way | `cmp / segmented-3` 300×40 at 264,684 |
+| audit log | — (entry is the laptop link) | `Audit log ›` text link at 264,756 |
+| actions | `Disconnect · 2 rides unsynced`, 16,772 | `Sync now` 200×40 at 1216,756, `Disconnect · 2 rides unsynced` at 1216,812 |
+
+Queue rows: label 13/600 `#F2F5F9`, meta 11/400 `#A7B1C0`, state chip 120×24 right-aligned
+(x 238 on the phone, x 1032 in the laptop row).
+
+| row | state | meta |
+|---|---|---|
+| Metadata (FTP, max HR) | Conflict | `FTP 285 vs 292 W · open ›` |
+| Workout download | Queued | `3 workouts · next attempt in 2 h` |
+| Workout library | Uploading | `12 of 84 · 45 s left` |
+| Ride upload | Failed | `HTTP 429 · next attempt 15:10` |
+
+The five WP states are all visible on the screen: synced in the state line, the other four on
+the rows.
+
+## New masters
+
+- **`cmp / sync-state-chip`** — variant container, property `State` = `Synced` · `Queued` ·
+  `Uploading` · `Conflict` · `Failed`. 120×24, r999, fill `#1F2630`, dot 6×6 at 12,9, label
+  12/600 at 22 `#A7B1C0`. Dot colour: synced `#3DD68C`, queued `#A7B1C0`, uploading `#5B8CFF`,
+  conflict `#F5A524`, failed `#FF6B6B`. 9 instances (4 phone rows, 4 laptop rows, 1 canary that
+  was deleted).
+- **`cmp / segmented-3`** — 358×40, r8 `#161B22`, three 119/119/120 options, labels
+  Off / Download / Two-way, active = Two-way (brand fill, `#0B1020` label). One master for both
+  clients; the laptop instance is resized to 300 with 100 px options.
+
+## Frames (band C6, page-order.md)
+
+| frame | x, y | what it shows |
+|---|---|---|
+| `DSN-07 · Conflict — phone` | 0, 37 200 | `12 Sync` behind a scrim and a sheet: FTP 285 W on this device vs 292 W at Intervals.icu, `Keep local` / `Keep remote` / `Detach`, and the audit-log consequence in the body |
+| `DSN-07 · Upload failed — retry and repair — phone` | 414, 37 200 | HTTP 429, next attempt 15:10 (in 2 h), attempts 4 of 5, 3 rides waiting; `Retry now` / `Repair`, footnote that repair re-uploads from the local copy and resets the backoff |
+| `DSN-07 · Disconnect — queue — phone` | 828, 37 200 | what happens to the queue before the tap: 2 unsynced rides, 3 queued workouts, retry after reconnect; `Keep connected` (brand) / `Disconnect` (danger) |
+| `DSN-07 · Audit log — laptop` | 1488, 37 200 | 7 entries, time · destination · category · event · result, 412 entries over 7 days, `Export log` |
+| `DSN-07 · Credential rejected — phone` | 0, 38 200 | HTTP 401 on the saved key, key `•••• 7f2a`, state Paused, `Replace key` / `Turn sync off` |
+
+The four phone frames use the `12 Sync` clone as their backdrop, so the modal always shows the
+queue row it came from.
+
+## Decisions on the WP's open questions
+
+1. **State in the switches or in a queue section?** A separate queue section. A switch answers
+   "is this category on"; it cannot also answer "how far is it" or "what is waiting". The
+   aggregate (`1 conflict`) sits in the state line, where a rider looks first.
+2. **How is a conflict entered — ride row or sync screen?** Both, same destination: the queue
+   row's meta ends in `open ›`, and the sheet is the same component set either way. A ride row in
+   history opens the same sheet with the ride's own fields.
+3. **Repair per ride, per destination or global?** Per ride and per destination. The sheet
+   offers it for the failed row it belongs to; a global "repair" would silently re-send work the
+   rider has not looked at.
+4. **How to explain "retries in 2 h" without a modal?** In the row meta (`next attempt in 2 h`)
+   plus the chip. No modal — a backoff is a state, not an event, so it must not interrupt.
+5. **What must `Disconnect` say before it is pressed?** The queue counts and the fate of the
+   data: it stays on the device, syncs after reconnecting, nothing is deleted. The label itself
+   carries the count (`Disconnect · 2 rides unsynced`) so the sheet is never the first warning.
+
+## Gaps reported, not drawn
+
+- **`cmp / sheet`** — no master for the modal shell. The three dialogs copy the `notice-dialog`
+  numbers (358 wide, r12, `#1F2630`, 16 padding, 44-high actions) but need 2–3 actions and a
+  field list, which the fixed 2-action `cmp / notice-dialog` cannot carry. Recommend a sheet
+  master with a 1–3 action row before a fourth dialog is drawn.
+- **`cmp / toggle`** — the four category switches in both screens are still hand-drawn
+  (44×24 track + 20 knob). Every screen that shows a preference redraws them.
+- **`cmp / log-row`** — the audit-log table is text rows at fixed x offsets; a second table
+  (per-ride log, DSN-09) would duplicate the column layout.
