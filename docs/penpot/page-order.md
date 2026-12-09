@@ -1,10 +1,10 @@
 # Page order — one page, read top to bottom along the click path
 
-`Page 1`, 2026-12-08, extended 2026-12-09. 63 root boards: 60 screens and state frames were
-moved, 2 boards (`COMPONENTS`, `MARKER — MCP edits land here`) were left where they were, and
-one band (`DSN-07`, 5 frames) was added on 2026-12-09 with the TV band pushed down. Nothing was
-resized, re-flowed or edited inside a frame — this was a move of root boards by page `x`/`y`
-only, every new position read back from the file before this note was written.
+`Page 1`, extended 2026-12-10. 68 root boards: 66 screens and state frames plus the two
+non-flow boards (`COMPONENTS`, `MARKER — MCP edits land here`). The `DSN-07` band (5 frames)
+was added on 2026-12-09 and `DSN-08` (5 frames) on 2026-12-10; each addition pushed the TV
+band down. Nothing was resized, re-flowed or edited inside a frame by a move — every position
+below was read back from the file.
 
 The complaint this answers: *"Zudem sind die Screens nicht sortiert. Kannst du die neu
 Sortieren? Am besten nach Klickstrecke."* The page now reads as four bands, top to bottom:
@@ -13,8 +13,8 @@ Sortieren? Am besten nach Klickstrecke."* The page now reads as four bands, top 
 |---|---|---|---|---|
 | **A — Mobile flow** (390 × 844) | 0 | 10 368 | 12 | 804 |
 | **B — Laptop flow** (1440 × 900) | 10 700 | 20 180 | 12 | 2 928 |
-| **C — DSN state frames** | 20 500 | 39 044 | 34 | 2 928 |
-| **D — TV** (1920 × 1080) | 39 400 | 40 481 | 2 | 3 888 |
+| **C — DSN state frames** | 20 500 | 42 300 | 39 | 2 928 |
+| **D — TV** (1920 × 1080) | 42 700 | 43 780 | 2 | 3 888 |
 
 Width is the band's own extent, not the page's: every band starts at `x = 0`, so the left
 edge is one straight line and the page grows wider only where the frames do.
@@ -53,6 +53,7 @@ screen they describe, in the order the state is reached — never sorted by DSN 
 | `DSN-05` summary states | `05 Summary` | summary in the screen, then the blocks and zone sheets drilled from it |
 | `DSN-01` pairing | `10 Pair device` | scan → nearby list and role → nothing found → failed → devices table → laptop add device |
 | `DSN-07` sync states | `12 Sync` / `L10 Sync` | queue state → conflict → failed upload → disconnect → credential rejected → audit log |
+| `DSN-08` athlete and settings | `09 Settings` / `L07 Settings` | athlete values and zones → an estimate from age → permissions → data, retention, backup and rollback |
 
 `DSN-01` is last in the DSN band even though pairing happens early in a rider's life, because
 the screen it belongs to — `10 Pair device` — is the last-but-one screen of the mobile band
@@ -276,14 +277,29 @@ that records all of it.
 | 4 | `DSN-07 · Audit log — laptop` | 1488 | 37 200 | 1440×900 |
 | 5 | `DSN-07 · Credential rejected — phone` | 0 | 38 200 | 390×844 |
 
-## D1 · TV — y 39 400 … 40 481
+## C7 · DSN-08 athlete and settings → `09 Settings` / `L07 Settings` — y 39 400 … 42 300
+
+Settings carries the values and the entries; the three phone screens and two laptop screens
+hold what does not fit the list: the zones derived from max HR, the permission rows, and the
+data surface with retention, migration, rollback and the outbound stance. Both clients get the
+same two detail surfaces; the phone has the third because permissions are a full screen there.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `DSN-08 · Heart-rate zones — phone` | 0 | 39 400 | 390×844 |
+| 2 | `DSN-08 · Permissions — phone` | 414 | 39 400 | 390×844 |
+| 3 | `DSN-08 · Data & privacy — phone` | 0 | 40 400 | 390×844 |
+| 4 | `DSN-08 · Heart-rate zones — laptop` | 0 | 41 400 | 1440×900 |
+| 5 | `DSN-08 · Data & privacy — laptop` | 1488 | 41 400 | 1440×900 |
+
+## D1 · TV — y 42 700 … 43 780
 
 Last: the TV never starts a session, it mirrors one driven from laptop or phone.
 
 | # | frame | x | y | size |
 |---|---|---|---|---|
-| 1 | `TV1 Connect` | 0 | 39 400 | 1920×1080 |
-| 2 | `TV2 Workout` | 1968 | 39 400 | 1920×1080 |
+| 1 | `TV1 Connect` | 0 | 42 700 | 1920×1080 |
+| 2 | `TV2 Workout` | 1968 | 42 700 | 1920×1080 |
 
 ## Not in the flow
 
