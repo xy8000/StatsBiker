@@ -97,3 +97,8 @@ six-column table cannot hold name + three facts at 390.
 section of `09 Settings` (the three lower section gaps went 24→16 so the footer stays inside the
 frame and the version line sits at 812); `Cluster` as a `cmp / pref-row` instance at 264,603
 (1152×56) under Sync in `L07 Settings`.
+
+Re-exported all three after the text fix. The `L07` row's value box went 820 → 836 (right edge
+1136 → 1152, i.e. 1416 on the frame) so the trailing `›` lands on the same column as the sibling
+rows; at 820 the chevron sat 16 px short of the row edge. The row stays 1152 wide, the value ink
+ends at 1152 with no clipping, and nothing crosses the frame.
