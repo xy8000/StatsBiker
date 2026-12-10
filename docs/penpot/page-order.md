@@ -1,9 +1,9 @@
 # Page order — one page, read top to bottom along the click path
 
-`Page 1`, extended 2026-12-10. 68 root boards: 66 screens and state frames plus the two
+`Page 1`, extended 2026-12-10. 72 root boards: 70 screens and state frames plus the two
 non-flow boards (`COMPONENTS`, `MARKER — MCP edits land here`). The `DSN-07` band (5 frames)
-was added on 2026-12-09 and `DSN-08` (5 frames) on 2026-12-10; each addition pushed the TV
-band down. Nothing was resized, re-flowed or edited inside a frame by a move — every position
+was added on 2026-12-09, `DSN-08` (5 frames) and `DSN-09` (5 frames) on 2026-12-10; each
+addition pushed the TV band down. Nothing was resized, re-flowed or edited inside a frame by a move — every position
 below was read back from the file.
 
 The complaint this answers: *"Zudem sind die Screens nicht sortiert. Kannst du die neu
@@ -13,8 +13,8 @@ Sortieren? Am besten nach Klickstrecke."* The page now reads as four bands, top 
 |---|---|---|---|---|
 | **A — Mobile flow** (390 × 844) | 0 | 10 368 | 12 | 804 |
 | **B — Laptop flow** (1440 × 900) | 10 700 | 20 180 | 12 | 2 928 |
-| **C — DSN state frames** | 20 500 | 42 300 | 39 | 2 928 |
-| **D — TV** (1920 × 1080) | 42 700 | 43 780 | 2 | 3 888 |
+| **C — DSN state frames** | 20 500 | 45 544 | 44 | 2 928 |
+| **D — TV** (1920 × 1080) | 45 600 | 46 680 | 2 | 3 888 |
 
 Width is the band's own extent, not the page's: every band starts at `x = 0`, so the left
 edge is one straight line and the page grows wider only where the frames do.
@@ -54,6 +54,7 @@ screen they describe, in the order the state is reached — never sorted by DSN 
 | `DSN-01` pairing | `10 Pair device` | scan → nearby list and role → nothing found → failed → devices table → laptop add device |
 | `DSN-07` sync states | `12 Sync` / `L10 Sync` | queue state → conflict → failed upload → disconnect → credential rejected → audit log |
 | `DSN-08` athlete and settings | `09 Settings` / `L07 Settings` | athlete values and zones → an estimate from age → permissions → data, retention, backup and rollback |
+| `DSN-09` diagnostics and the connection log | `09 Settings` / `05 Summary` / `L04 Summary` | build and capabilities → the last ride's log → its traffic → export; no ride yet is its own state |
 
 `DSN-01` is last in the DSN band even though pairing happens early in a rider's life, because
 the screen it belongs to — `10 Pair device` — is the last-but-one screen of the mobile band
@@ -292,20 +293,35 @@ same two detail surfaces; the phone has the third because permissions are a full
 | 4 | `DSN-08 · Heart-rate zones — laptop` | 0 | 41 400 | 1440×900 |
 | 5 | `DSN-08 · Data & privacy — laptop` | 1488 | 41 400 | 1440×900 |
 
-## D1 · TV — y 42 700 … 43 780
+## C8 · DSN-09 diagnostics and the connection log — y 42 700 … 45 544
+
+Diagnostics is one screen with sections, not tabs: build and schema, storage, the capability
+matrix and the way into the logs. The connection log exists once per ride and gets one frame
+per client; the fourth state is the log before any ride. Export sits on the screen itself so
+the report is always one tap from the facts it contains.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `DSN-09 · Diagnostics — phone` | 0 | 42 700 | 390×844 |
+| 2 | `DSN-09 · Diagnostics — laptop` | 1488 | 42 700 | 1440×900 |
+| 3 | `DSN-09 · Connection log — phone` | 0 | 43 700 | 390×844 |
+| 4 | `DSN-09 · Connection log — laptop` | 1488 | 43 700 | 1440×900 |
+| 5 | `DSN-09 · No ride logged — phone` | 0 | 44 700 | 390×844 |
+
+## D1 · TV — y 45 600 … 46 680
 
 Last: the TV never starts a session, it mirrors one driven from laptop or phone.
 
 | # | frame | x | y | size |
 |---|---|---|---|---|
-| 1 | `TV1 Connect` | 0 | 42 700 | 1920×1080 |
-| 2 | `TV2 Workout` | 1968 | 42 700 | 1920×1080 |
+| 1 | `TV1 Connect` | 0 | 45 600 | 1920×1080 |
+| 2 | `TV2 Workout` | 1968 | 45 600 | 1920×1080 |
 
 ## Not in the flow
 
 | board | x | y | why it stays |
 |---|---|---|---|
-| `COMPONENTS` | −2 600 | 0 | the 24 masters; a library, not a screen |
+| `COMPONENTS` | −2 600 | 0 | the 38 masters; a library, not a screen |
 | `MARKER — MCP edits land here` | −2 600 | −200 | canary for edits that land at the origin |
 
 Both sit at negative `x`, left of every band, and were not touched.
@@ -347,3 +363,14 @@ dropped there lands on the first screen of the flow and hides it.
 - Band containment check: every frame inside its band's `y` range — **0 outside**; page extent
   3 888 × 40 480.
 - `penpot.root.children.length` 63 before and after the moves.
+
+### 2026-12-10 — DSN-08 and DSN-09 added
+
+- DSN-08 (group C7, 5 frames) added at 39 400 / 40 400 / 41 400; DSN-09 (group C8, 5 frames)
+  added at 42 700 / 43 700 / 44 700, the TV band moved from 42 700 to 45 600 and left otherwise
+  untouched.
+- Pairwise bounding-box check over all 72 root boards: **0 overlaps**.
+- Band containment check: every frame inside its band's `y` range — **0 outside**; page extent
+  3 888 × 46 680.
+- `penpot.root.children.length` 72 boards after the insert (73 with the root frame); three new
+  masters on `COMPONENTS` — `cmp / log-row`, `cmp / log-row-wide`, `cmp / cap-row-wide`.
