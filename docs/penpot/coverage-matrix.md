@@ -64,7 +64,7 @@ exactly as in the layer list.
 
 ### CAP-01 — Ride capture and device connectivity
 
-17 features · **1 shown**, 8 partial, 7 missing, 1 interaction only.
+17 17 features · **2 shown**, 8 partial, 6 missing, 1 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -77,7 +77,7 @@ exactly as in the layer list.
 | `DEV-07` | 317 | Reconnect automatically with backoff (1, 2, 4, 8 s, capped at 15 s), re-request FTMS control… | — | **missing** | No reconnecting state, attempt list or 'target re-applied' text. |
 | `DEV-08` | 318 | Switch control mode during a ride between ERG and SIM, in both directions and at any point,… | `04`, `07`, `L03`, `L05` | **shown** | ERG\|SIM switch in the ride bar on both clients with the active mode rendered. |
 | `DEV-09` | 319 | Withdrawn 2026-12-04: calibration is not part of the product | — | **missing** | Withdrawn 2026-12-04 (no calibration) — nothing owed; excluded from gap ranking. |
-| `DEV-10` | 320 | Keep a per-ride connection log (connect, disconnect, error codes, control timeouts) exportable… | — | **missing** | No connection-log view or export action. |
+| `DEV-10` | 320 | Keep a per-ride connection log (connect, disconnect, error codes, control timeouts) exportable… | `DSN-09 · Connection log — phone`, `- laptop` | **shown** | Time/source/code/message rows across two clients, `All / Connection / Setpoint` filter, and `.txt` + `.json` export in the screen's action area. |
 | `DEV-11` | 321 | Remember paired devices and reconnect to them at ride start, preferring the last successful… | `03`, `L02` | **partial** | All four devices are Ready before Start, which implies a remembered pairing; no memory, preference or 'last role' state is shown. |
 | `DEV-12` | 322 | Support vendor-specific trainer services (Wahoo CPS, Tacx FE-C over BLE, Elite) behind the… | — | **missing** | No vendor-service (Wahoo CPS / Tacx / Elite) surface; could, no UI owed in v1. |
 | `DEV-13` | 323 | Treat a peripheral that is reachable over more than one transport | `L08` | **partial** | A CONNECTION column exists but is 'BLE' on every row; no single entry listing two transports, no per-device transport pick. |
@@ -88,7 +88,7 @@ exactly as in the layer list.
 
 ### CAP-02 — Live view and graphs
 
-16 features · **7 shown**, 4 partial, 4 missing, 1 interaction only.
+16 16 features · **7 shown**, 4 partial, 4 missing, 1 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -111,19 +111,19 @@ exactly as in the layer list.
 
 ### CAP-03 — Workout library and execution
 
-29 features · **8 shown**, 10 partial, 6 missing, 5 interaction only.
+29 29 features · **11 shown**, 9 partial, 4 missing, 5 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
 | `WKT-01` | 343 | Treat a configured folder as the library: every valid template file in it appears without an… | `02`, `L01` | **shown** | Both libraries list templates with no import step; file-removal and offline-open cannot be verified statically. |
 | `WKT-02` | 344 | Define a native template format expressing ordered segments, repeat groups, target power… | `02`, `L01` | **interaction only** | The row model (name, description, meta, preview) implies a parsed template; the format itself has no surface. |
 | `WKT-03` | 345 | Render a thumbnail profile for every template in the library list, generated at load time from… | `02`, `L01` | **shown** | A thumbnail preview on every row (326x72 phone, 420x68 laptop) with axis min/max labels. |
-| `WKT-04` | 346 | Render a full-size profile in the template detail view with segment boundaries, targets and… | — | **missing** | No template detail/preview screen on either client; the library rows lead to no full-size profile. |
+| `WKT-04` | 346 | Render a full-size profile in the template detail view with segment boundaries, targets and… | `DSN-04 · Detail — phone`, `- laptop` | **shown** | Full-size profile with segment bounds, `Power (W)` axis, FTP line and the block table; the library row and the planned row open it. |
 | `WKT-05` | 347 | Generate every preview from the parsed template model at runtime; store no per-template images… | `02`, `L01` | **interaction only** | Row previews imply runtime generation from template data; the generation itself is invisible. |
 | `WKT-06` | 348 | Allow the repeat count of a repeat group to be changed before Start in whole blocks only,… | — | **missing** | No repeat-count control anywhere in the 24 frames. |
 | `WKT-07` | 349 | Allow total workout duration to be changed before Start within template-defined bounds, by… | `03` | **partial** | A DURATION stepper exists on the phone; no requested-vs-achieved display, no bounds, and L02 has no duration control at all. |
 | `WKT-08` | 350 | Reject fractional repeat counts and out-of-range durations when the plan is built, not only in… | `03`, `L02` | **interaction only** | Steppers imply out-of-range refusal; bounded steppers (150-300 W, 150-220 bpm, 90-110 %) are drawn only on L02. |
-| `WKT-09` | 351 | Recompute and display estimated duration, total work (kJ) and load after every pre-start… | — | **missing** | No kJ work or load estimate on any pre-start screen. |
+| `WKT-09` | 351 | Recompute and display estimated duration, total work (kJ) and load after every pre-start… | `DSN-04 · Detail — phone` | **shown** | `ESTIMATE · NO RIDE YET` gives `DURATION 60:00`, `WORK 512 kJ`, `LOAD 62`, recomputed on every stepper move (`requested 60:00 · built 60:00`). |
 | `WKT-10` | 352 | Update the full profile and the duration and load figures within 100 ms of any pre-start… | `03` | **interaction only** | 03 implies a live preview after an adjustment; there is no preview on 03 to compare against the executed plan. |
 | `WKT-11` | 353 | Execute the adjusted workout in ERG mode with a defined target ramp and smoothing policy, a… | `04`, `L03`, `11` | **shown** | Running ERG target in the header and on L03, segment target in the queue, and the rejected-target notice with the previous target retained (11). |
 | `WKT-12` | 354 | Support pause and resume, skip to next block, and step back one block during execution,… | `04`, `07`, `L03` | **partial** | Pause on every ride screen and Back/Next on 04; the laptop bar has no skip or step-back, and 07 has no skip. |
@@ -142,12 +142,12 @@ exactly as in the layer list.
 | `WKT-25` | 367 | Offer Restore starter workouts in the library settings: it re-adds any of the four that are… | `09`, `L07` | **shown** | 'Restore starter workouts' row in settings on both clients. |
 | `WKT-26` | 368 | Support a free ride (2026-12-05): a session with no plan, started from the home screen,… | `07`, `L05` | **shown** | Free ride: no plan, SIM active, elapsed and resistance as stats, no zone bar, no lap control, no live graph. |
 | `WKT-27` | 369 | Organise the library by the time the athlete has (2026-12-06): the library view opens with… | `02`, `L01` | **shown** | YOUR WORKOUTS above 30/60/90/120 groups on both clients; the heading text drifts ('120 MINUTES' on 02, '2 HOURS' on L01). |
-| `WKT-28` | 370 | Let the planned duration be changed in five-minute steps, and scale the workout to it… | `03` | **partial** | Five-minute DURATION stepper on the phone only; no bounds on the control, no achieved-vs-requested line, no rebuilt preview. |
+| `WKT-28` | 370 | Let the planned duration be changed in five-minute steps, and scale the workout to it… | `DSN-04 · Detail — phone` | **shown** | Five-minute `DURATION` stepper bounded `45:00–90:00`, `5-minute steps · whole work blocks only`, and the `requested · built` line shows the scaled result. |
 | `ACT-02` | 371 | Define the two actions without ending the ride: Pause stops the workout clock and releases the… | `04`, `07`, `11`, `L03` | **partial** | Pause and Sim/ERG controls exist; 'target stays displayed as a reference in SIM' is rendered nowhere. |
 
 ### CAP-04 — Ride persistence and history
 
-15 features · **1 shown**, 3 partial, 10 missing, 1 interaction only.
+15 15 features · **1 shown**, 3 partial, 10 missing, 1 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -190,7 +190,7 @@ under their new capabilities.
 
 ### CAP-06 — Interoperability and sync
 
-16 features · **1 shown**, 5 partial, 8 missing, 2 interaction only.
+16 16 features · **3 shown**, 4 partial, 7 missing, 2 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -198,9 +198,9 @@ under their new capabilities.
 | `SYNC-02` | 399 | Persist a sync queue locally so a ride finished offline stays queued across restarts and… | `13`, `L12` | **partial** | 'not synced' and 'local only' rows imply a queue; no queue surface, no remaining-count or waiting state. |
 | `SYNC-03` | 400 | Make every upload idempotent: retries and duplicate triggers must not create a second remote… | `12`, `13` | **interaction only** | 12's 'nothing synced yet' and the row states imply idempotent retry; the behaviour is not static. |
 | `SYNC-04` | 401 | Detect duplicates before upload (already synced, same content hash) and suppress them with a… | `13`, `L12` | **partial** | An already-synced state per row; no duplicate detection evidence and no suppression state. |
-| `SYNC-05` | 402 | Apply an explicit conflict policy when the remote copy differs (edited remotely, deleted… | — | **missing** | No conflict state, no differing-fields list, no keep local / keep remote metadata / detach choice. |
+| `SYNC-05` | 402 | Apply an explicit conflict policy when the remote copy differs (edited remotely, deleted… | `DSN-07 · Conflict — phone` | **shown** | `Sync conflict — FTP` with 285 vs 292 W, `Keep local` / `Keep remote` / `Detach`, and the audit-log note. |
 | `SYNC-06` | 403 | Retry failed syncs with backoff (1 m, 5 m, 30 m, 2 h, 6 h), honour HTTP 429 and Retry-After,… | — | **missing** | No retry, backoff or remaining-wait text anywhere. |
-| `SYNC-07` | 404 | Show per-ride and per-destination sync state (queued, uploading, synced, conflict, failed)… | `13`, `L12` | **partial** | One sync word per ride; no per-destination state and no audit log or attempt list. |
+| `SYNC-07` | 404 | Show per-ride and per-destination sync state (queued, uploading, synced, conflict, failed)… | `DSN-07 · Conflict — phone`, `DSN-07 · Audit log — laptop` | **shown** | `QUEUE` gives per-destination state (`Queued` next attempt 2 h, `Uploading` 45 s left, `Failed` HTTP 429 15:10, `Conflict`); the audit log is its own frame. |
 | `SYNC-08` | 405 | Provide a manual re-sync and repair action per ride and destination that is safe to run… | — | **missing** | No per-ride re-sync or repair action. |
 | `SYNC-09` | 406 | Store service credentials encrypted at rest, never in logs, and support rotation without… | `12`, `L10` | **interaction only** | 'Connected' plus Disconnect imply a stored credential; there is no credential entry, rotation or rejection state. |
 | `SYNC-10` | 407 | Import activities from Garmin Connect through the free Personal API (pull-only, JSON and FIT)… | — | **missing** | No Garmin import surface (should). |
@@ -213,7 +213,7 @@ under their new capabilities.
 
 ### CAP-07 — Platform and operations
 
-25 features · **3 shown**, 9 partial, 10 missing, 3 interaction only.
+25 25 features · **7 shown**, 6 partial, 9 missing, 3 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -226,26 +226,26 @@ under their new capabilities.
 | `PLT-07` | 420 | Pair two of the operator's own devices directly, with no account and no server: a QR code when… | — | **missing** | 10 pairs peripherals, not devices; no QR or six-digit device-pairing screen. |
 | `PLT-08` | 421 | Trust a device only after pairing: the sync channel and the local store are closed to unpaired… | — | **missing** | No trust/pairing state for devices. |
 | `PLT-09` | 422 | Version the stored schema and migrate forward automatically, with a documented rollback and a… | `09` | **partial** | 'Version 0.1.0' on 09 only; no migration, backup-before-upgrade or rollback state. |
-| `PLT-10` | 423 | Expose local diagnostics | — | **missing** | No diagnostics screen or exportable log. |
+| `PLT-10` | 423 | Expose local diagnostics | `DSN-09 · Diagnostics — phone`, `- laptop` | **shown** | Build, schema, storage, capability rows and the two log entries on one screen with `Export .txt` / `.json`. |
 | `PLT-11` | 424 | Send no telemetry and make no third-party network call by default; every outbound destination… | — | **missing** | No telemetry/privacy statement; the four switches cover Intervals categories, not outbound destinations. |
 | `PLT-12` | 425 | Detect and state client capabilities (BLE available, ANT+ available, background recording… | `08`, `L06` | **partial** | Permission purposes and denied consequences are stated; no BLE/ANT+/background capability matrix. |
 | `PLT-13` | 426 | Refuse a peer with an incompatible data or protocol version with a clear message instead of… | — | **missing** | No incompatible-peer message. |
 | `PLT-14` | 427 | Implement both clients against the single published style guide… | `11`, `L09` | **partial** | 24 shared masters exist and are used across the frames; the laptop notice is a toast and per-frame primary styling is not token-verifiable from text. |
 | `PLT-15` | 428 | Get from a cold app start with the remembered devices present to the workout controlling the… | `01`, `02`, `03` | **shown** | Start workout → Choose workout → GO exists as three taps; the chooser does not highlight today's entry. |
-| `PLT-16` | 429 | After a workout ends and is saved, show an explicit Quit action on the summary screen | `05`, `L04` | **partial** | Quit on 05 and absent on L04 (Done only); correctly absent during the ride on both. |
+| `PLT-16` | 429 | After a workout ends and is saved, show an explicit Quit action on the summary screen | `L04 Summary` | **shown** | `Quit` 120×40 outline at `880, 16912` beside `Connection log` and `Done`, matching `05 Summary`'s Quit/Done pair. |
 | `PLT-17` | 430 | Keep athlete values | `09`, `L07` | **interaction only** | Settings values persist within the frames' state; durability across restart is not static. |
 | `PLT-18` | 431 | Reach every device through one port and nothing else: the port declares discovery, the… | — | **missing** | Architectural (one device port); no surface owed. |
 | `PLT-19` | 432 | Ship the product in English: every user-visible string, notice, error message, exported log… | all 24 | **shown** | Every string in all 24 frames is English and no date, number or duration uses a locale-specific format. |
 | `PLT-20` | 433 | Reuse an established implementation for every protocol that has one: quorum, election and… | — | **missing** | Internal dependency choice (Raft/CRDT/mDNS); no surface. |
-| `PLT-21` | 434 | Run a setup screen before any operating-system permission dialog: it states what the app is… | `08`, `L06` | **partial** | Five permission rows with purpose and Granted/Denied/Not asked; L06 offers Open settings and retry, 08 offers no route into system settings. |
+| `PLT-21` | 434 | Run a setup screen before any operating-system permission dialog: it states what the app is… | `08 Setup`, `L06 Setup` | **shown** | `Open settings ›` under the `Denied` Location cause on 08 (48, 250); L06 already carried it on the denied row. |
 | `PLT-22` | 435 | Record without a screen: an active ride keeps recording with the screen locked, the app… | `08`, `L06` | **partial** | 'Background activity — keep recording with the screen off' states the rule; no locked-screen or suspended-radio state is drawn. |
 | `PLT-23` | 436 | Ship a Google TV build (priority 4, NFR-18) that runs the workout layout at 10-foot density… | — | **missing** | No TV layout (could, v1.x). |
 | `PLT-24` | 437 | Make the pre-ride check editable in place (2026-12-05): FTP with −5 / +5 W steppers, max HR… | `03`, `L02` | **shown** | FTP, max-HR and scale steppers, ERG\|SIM mode control and devices listed by category; step sizes and write-through are not verifiable from text. |
-| `ANA-12` | 397 | Derive heart-rate zones always from the athlete's maximum heart rate, never from FTP and never… | `03`, `09`, `L02`, `L06`, `L07` | **partial** | Max-HR stepper on five screens; no HR zone view, no 'estimate from age' action, no measured/estimated state. |
+| `ANA-12` | 397 | Derive heart-rate zones always from the athlete's maximum heart rate, never from FTP and never… | `DSN-08 · Heart-rate zones — phone`, `- laptop` | **shown** | Z1–Z5 from max HR only, `Estimated` with `estimated from age 34`, `Estimate from age`, `Type a measured value`, and `stored as an estimate`. |
 
 ### CAP-08 — Local multi-device cluster
 
-23 features · **0 shown**, 4 partial, 19 missing, 0 interaction only.
+23 23 features · **0 shown**, 4 partial, 19 missing, 0 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -277,24 +277,25 @@ under their new capabilities.
 
 | Capability | Features | shown | partial | missing | interaction only | dropped | shown share |
 |---|---|---|---|---|---|---|---|
-| CAP-01 — Ride capture and device connectivity | 17 | 1 | 8 | 7 | 1 | 0 | 6 % |
+| CAP-01 — Ride capture and device connectivity | 17 | 2 | 8 | 6 | 1 | 0 | 12 % |
 | CAP-02 — Live view and graphs | 16 | 7 | 4 | 4 | 1 | 0 | 44 % |
-| CAP-03 — Workout library and execution | 29 | 8 | 10 | 6 | 5 | 0 | 28 % |
+| CAP-03 — Workout library and execution | 29 | 11 | 9 | 4 | 5 | 0 | 38 % |
 | CAP-04 — Ride persistence and history | 15 | 1 | 3 | 10 | 1 | 0 | 7 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 9 | — |
-| CAP-06 — Interoperability and sync | 16 | 1 | 5 | 8 | 2 | 0 | 6 % |
-| CAP-07 — Platform and operations | 25 | 3 | 9 | 10 | 3 | 0 | 12 % |
+| CAP-06 — Interoperability and sync | 16 | 3 | 4 | 7 | 2 | 0 | 19 % |
+| CAP-07 — Platform and operations | 25 | 7 | 6 | 9 | 3 | 0 | 28 % |
 | CAP-08 — Local multi-device cluster | 23 | 0 | 4 | 19 | 0 | 0 | 0 % |
-| **Total** | **141** | **21** | **43** | **64** | **13** | **9** | **15 %** |
+| **Total** | **141** | **31** | **38** | **59** | **13** | **9** | **22 %** |
 
 Nine CAP-05 rows are `dropped` and excluded from the active totals; ANA-10, ANA-11 and
 ANA-12 are counted under their new capabilities. Three rows are withdrawn (DEV-09, LIVE-08,
 LIVE-09) and are counted as `missing` only because the status vocabulary has no value for
 "nothing owed"; they owe no design and are excluded from §4.
 
-Of the 64 `missing` rows, 11 have no user surface at all (withdrawn, internal,
-or explicitly out of scope in v1), so 53 are design gaps on a screen that
-should exist. Every one of those is named in the matrix; §4 ranks the ten that hurt most.
+Of the 59 `missing` rows, 11 have no user surface at all (withdrawn, internal,
+or explicitly out of scope in v1), so 48 are design gaps on a screen that
+should exist. Every one of those is named in the matrix; §4 ranks the ten that hurt most,
+but its status column pre-dates the 2026-12-10 closure batch (§7).
 
 ### Weakest coverage
 
@@ -380,3 +381,38 @@ one element the product plainly needs and the spec has no row for.
 - Reproduce the requirement side with `cov_dump.py` + `cov_features.py` and the design side with
   the frame walk in this repository's audit scripts; the judgement table is `cov_map.py`.
 
+## 7. Closure batch — 2026-12-10
+
+First batch after the `DSN-01…DSN-10` build. The page now holds 79 root boards, not the 24 this
+matrix was written against; the `DSN-*` frames are the surfaces the rows below cite. Two rows were
+closed by editing a screen in this batch (`PLT-16`, `PLT-21`); the other eight were already covered
+by `DSN-04`, `DSN-07`, `DSN-08` and `DSN-09` and are recorded here with the frame that carries them.
+
+| Feature | Now | Frame that covers it | Why it is closed |
+|---|---|---|---|
+| `WKT-04` | shown | `DSN-04 · Detail — phone`, `- laptop` | Full-size profile, segment bounds, `Power (W)` axis, FTP line, block table; the library and planned rows open it. |
+| `WKT-09` | shown | `DSN-04 · Detail — phone` | `ESTIMATE · NO RIDE YET`: `DURATION 60:00`, `WORK 512 kJ`, `LOAD 62`, recomputed on every adjustment. |
+| `WKT-28` | shown | `DSN-04 · Detail — phone` | Five-minute stepper bounded `45:00–90:00`, `whole work blocks only`, `requested · built` line. |
+| `SYNC-05` | shown | `DSN-07 · Conflict — phone` | 285 vs 292 W, `Keep local` / `Keep remote` / `Detach`, audit-log note. |
+| `SYNC-07` | shown | `DSN-07 · Conflict — phone`, `DSN-07 · Audit log — laptop` | `QUEUE` per destination: Queued 2 h, Uploading 45 s, Failed HTTP 429 15:10, Conflict; audit log is its own frame. |
+| `ANA-12` | shown | `DSN-08 · Heart-rate zones — phone`, `- laptop` | Zones from max HR only, `estimated from age 34`, `Estimate from age`, `Type a measured value`, stored as an estimate. |
+| `DEV-10` | shown | `DSN-09 · Connection log — phone`, `- laptop` | Time/source/code/message, `All / Connection / Setpoint`, `.txt` + `.json` export. |
+| `PLT-10` | shown | `DSN-09 · Diagnostics — phone`, `- laptop` | Build, schema, storage, capabilities, log entry and export on one screen. |
+| `PLT-16` | shown | `L04 Summary` (edited) | `Quit` 120×40 outline at `880, 16912`, left of `Connection log` and `Done`; `05 Summary` already carried Quit. |
+| `PLT-21` | shown | `08 Setup` (edited), `L06 Setup` | `Open settings ›` under the `Denied` Location cause at `48, 250`; L06 carried it on the denied row. |
+
+Built in this batch: `L04 Summary` gained one `cmp / button-secondary` instance (`action-quit`,
+resized to 120×40, label `Quit`); `08 Setup` gained one 12/600 accent text (`open-settings`), taken
+out of the frame's flex flow with `layoutChild.absolute` so it sits inside the 72-high denied row
+without re-flowing the permission list. Both were exported after the edit and read clean —
+`Quit` sits on the same 40 baseline as its two neighbours and the link clears the row's 8 px bottom
+padding. Nothing else on either frame moved; no other board was touched.
+
+Remaining open after this batch: 59 `missing` (48 of them design gaps), 38 `partial`. By block:
+CAP-01 6/8, CAP-02 4/4, CAP-03 4/9, CAP-04 10/3, CAP-06 7/4, CAP-07 9/6, CAP-08 19/4
+(missing/partial). The expensive ones are left open on purpose: `DATA-05` export, `DATA-08` trim,
+`DATA-10` backup, `SYNC-10/11` second destinations, `LIVE-07` layout picker, `PLT-07/08` device
+pairing, `CLU-01…CLU-03` peer surface, and `WKT-23`'s interval table — each needs a screen or a
+block that no master carries yet. `WKT-13` (invalid template) can use the `empty-state` master and
+is the cheapest remaining item; `cmp / device-row`, `cmp / notice-card` and `cmp / notice-badge`
+are still missing (`master-gaps.md`), so a row that drifts there has no master to catch it.
