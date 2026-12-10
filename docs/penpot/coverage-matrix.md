@@ -64,7 +64,7 @@ exactly as in the layer list.
 
 ### CAP-01 — Ride capture and device connectivity
 
-17 17 features · **2 shown**, 8 partial, 6 missing, 1 interaction only.
+17 features · **6 shown**, 7 partial, 3 missing, 1 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -72,15 +72,15 @@ exactly as in the layer list.
 | `DEV-02` | 312 | Discover and pair BLE sensors for heart rate (0x180D), cycling power (0x1818), cadence and… | `10`, `03`, `L02` | **partial** | Trainer, power and heart-rate pair rows; cadence appears only as a resolved row and there is no separate cadence or speed discovery. |
 | `DEV-03` | 313 | Discover and control ANT+ FE-C trainers through an ANT+ USB stick on the laptop client,… | — | **missing** | No ANT+ transport anywhere; L08's CONNECTION column only ever shows BLE. |
 | `DEV-04` | 314 | Assign every connected device a role (control, power, cadence, heart rate, speed), resolve… | `L08`, `10`, `03`, `L02` | **partial** | PRIORITY column, a 'Second power' row and fallback rows (L08); no mid-ride source switch, and no screen states which power the ERG loop regulates on. |
-| `DEV-05` | 315 | Drive every device through one explicit state machine (idle, scanning, connecting, ready,… | `03`, `L02`, `10` | **partial** | Only Ready, Not selected and Pair states appear; reconnecting, degraded and lost are not drawn. |
-| `DEV-06` | 316 | Detect a sample gap (no data within twice the expected period), keep recording everything… | — | **missing** | No gap, gap-list, stale or OS-suspended-radio indicator in any frame. |
-| `DEV-07` | 317 | Reconnect automatically with backoff (1, 2, 4, 8 s, capped at 15 s), re-request FTMS control… | — | **missing** | No reconnecting state, attempt list or 'target re-applied' text. |
+| `DEV-05` | 315 | Drive every device through one explicit state machine (idle, scanning, connecting, ready,… | `DSN-01 · Devices — roles and states`, `DSN-02 · Reconnect — phone workout` | **shown** | `Ready` / `Not selected` / `Degraded · still recording` / `Lost · stopped, retrying` / `READ-ONLY` as one state per device row, set before Start; the ride frames add `Reconnecting · attempt 2 of 5` and `Reconnected · gap kept`. `connecting` is only implied by `reconnecting`. |
+| `DEV-06` | 316 | Detect a sample gap (no data within twice the expected period), keep recording everything… | `DSN-02 · Stale — phone workout`, `DSN-02 · Gap token — phone stats`, `DSN-02 · Locked — ride continues` | **shown** | `Stale · 18 s` / `last sample 18 s ago` on the gauge and `POWER · STALE 18 s` in the stat row; `GAP 00:12 · 12 s missing · after it: live`; the locked frame states `No samples were invented while the radio was off.` |
+| `DEV-07` | 317 | Reconnect automatically with backoff (1, 2, 4, 8 s, capped at 15 s), re-request FTMS control… | `DSN-02 · Reconnect — phone workout`, `DSN-02 · Gap token — phone stats` | **shown** | `Reconnecting · attempt 2 of 5`, `next try in 4 s` (attempt 2 at 4 s is the 1-2-4-8 s schedule) and, after reconnection, `target re-applied · recording never stopped`. |
 | `DEV-08` | 318 | Switch control mode during a ride between ERG and SIM, in both directions and at any point,… | `04`, `07`, `L03`, `L05` | **shown** | ERG\|SIM switch in the ride bar on both clients with the active mode rendered. |
 | `DEV-09` | 319 | Withdrawn 2026-12-04: calibration is not part of the product | — | **missing** | Withdrawn 2026-12-04 (no calibration) — nothing owed; excluded from gap ranking. |
 | `DEV-10` | 320 | Keep a per-ride connection log (connect, disconnect, error codes, control timeouts) exportable… | `DSN-09 · Connection log — phone`, `- laptop` | **shown** | Time/source/code/message rows across two clients, `All / Connection / Setpoint` filter, and `.txt` + `.json` export in the screen's action area. |
 | `DEV-11` | 321 | Remember paired devices and reconnect to them at ride start, preferring the last successful… | `03`, `L02` | **partial** | All four devices are Ready before Start, which implies a remembered pairing; no memory, preference or 'last role' state is shown. |
 | `DEV-12` | 322 | Support vendor-specific trainer services (Wahoo CPS, Tacx FE-C over BLE, Elite) behind the… | — | **missing** | No vendor-service (Wahoo CPS / Tacx / Elite) surface; could, no UI owed in v1. |
-| `DEV-13` | 323 | Treat a peripheral that is reachable over more than one transport | `L08` | **partial** | A CONNECTION column exists but is 'BLE' on every row; no single entry listing two transports, no per-device transport pick. |
+| `DEV-13` | 323 | Treat a peripheral that is reachable over more than one transport | `DSN-01 · Devices — roles and states`, `L08 Devices` | **shown** | Power row carries `BLE · ANT+ · one entry, transport picked here` with `BLE` active and `ANT+ standby`, and the selected-device panel shows `Transport · BLE / ANT+`. |
 | `ERG-01` | 324 | Drive every ERG target through one setpoint state machine (requested, applied, drift,… | `11` | **partial** | The notice is the outcome of a failed setpoint; no requested/applied/drift/retrying state and no attempt count. |
 | `ERG-02` | 325 | Decide that a target was not taken over by either detection rule in §9.3 | `11` | **partial** | The body states the sustained-deviation rule ('power did not follow for 28 s'); transient/permanent classification is absent. |
 | `ERG-03` | 326 | Acknowledge and resolve an open setpoint notice automatically within 2 s of the connection… | `11` | **interaction only** | 11 implies a notice held open on a dead target; automatic resolution without a click cannot be static. |
@@ -88,7 +88,7 @@ exactly as in the layer list.
 
 ### CAP-02 — Live view and graphs
 
-16 16 features · **7 shown**, 4 partial, 4 missing, 1 interaction only.
+16 features · **8 shown**, 4 partial, 3 missing, 1 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -97,7 +97,7 @@ exactly as in the layer list.
 | `LIVE-03` | 330 | Show target versus actual power on the watt axis of the same plot | `L03` | **shown** | TARGET in the legend and a numeric '+3 W vs target' delta on the watt axis; the zone-coloured plan fill cannot be confirmed from text. |
 | `LIVE-04` | 331 | Show interval progress without a text block: the multi-colour progress bar (LIVE-11) says… | `04`, `L03` | **shown** | Progress bar under the gauge, INTERVAL 6 / 7 in the header, interval/workout-left row; L03 adds '5/7 done' and the interval queue. |
 | `LIVE-05` | 332 | Allow the athlete to mark an interval boundary with one action | `L03`, `L09` | **partial** | One 'Lap' control exists, laptop only, labelled with the term LIVE-05 forbids; no mobile control, no interval-list insertion, no average reset. |
-| `LIVE-06` | 333 | Show data freshness per source and a visible stale indicator within 2 s of a dropout, with no… | — | **missing** | No stale indicator, sample age or per-source freshness anywhere. |
+| `LIVE-06` | 333 | Show data freshness per source and a visible stale indicator within 2 s of a dropout, with no… | `DSN-02 · Stale — phone workout`, `DSN-02 · Stale — laptop ride`, `DSN-02 · Stale — phone free ride` | **shown** | Per-source age in the gauge line (`Stale · 18 s`, `last sample 18 s ago`) and in the stat label (`POWER · STALE 18 s`); the free-ride frame carries the same on heart rate only. |
 | `LIVE-07` | 334 | Let the athlete choose which metrics and graphs are visible per layout, persisted per client. | — | **missing** | No metric/layout picker; nothing chooses which numbers a layout shows. |
 | `LIVE-08` | 335 | Withdrawn 2026-12-04 | — | **missing** | Withdrawn 2026-12-04 (no deviation alarm) — nothing owed; excluded from gap ranking. |
 | `LIVE-09` | 336 | Withdrawn | — | **missing** | Withdrawn, superseded by CLU-10 — nothing owed; excluded from gap ranking. |
@@ -111,7 +111,7 @@ exactly as in the layer list.
 
 ### CAP-03 — Workout library and execution
 
-29 29 features · **11 shown**, 9 partial, 4 missing, 5 interaction only.
+29 features · **12 shown**, 8 partial, 4 missing, 5 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -137,7 +137,7 @@ exactly as in the layer list.
 | `WKT-20` | 362 | Provide exactly one scheduling surface: a planned workouts list that starts with today | `01` | **partial** | 'Planned' list with Today and Tomorrow rows and thumbnails; no Start on the entry, no preview screen behind it (WKT-04 missing). |
 | `WKT-21` | 363 | Sound interval signals, grouped into categories the athlete switches on or off in settings… | `09`, `L07` | **shown** | SIGNALS: Interval countdown, Workout end, Notice tones, each a separate toggle on both clients. |
 | `WKT-22` | 364 | End a workout without a cooldown ritual: on the last beep the trainer keeps the resistance the… | `07`, `L03`, `05` | **interaction only** | End controls and the summary imply finalise-once with the resistance retained; the trainer state is not static. |
-| `WKT-23` | 365 | Show a post-ride summary that lists every statistic one under another | `05`, `L04`, `L11` | **partial** | Stats, zone bar/table, SS of-which line, graph and sync state are there; the interval table is on neither client, the devices line exists only on L11, and the phone has no zone table. |
+| `WKT-23` | 365 | Show a post-ride summary that lists every statistic one under another | `05`, `L04`, `L11`, `DSN-05 · Blocks sheet — phone` | **shown** | `Blocks` sheet lists all six blocks with `BLOCK / DUR / TARGET / AVG W / CAD / HR`, flags `Threshold · faded from 12:40` with `AVG 185 W · −35 W`, and closes on `6 of 6 blocks`; the summary frames still carry stats, zone bar/table, graph and sync. |
 | `WKT-24` | 366 | Ship a starter library so the first run is not empty and the three-tap path works on day one:… | `02`, `L01` | **shown** | Four starter sessions, one per 30/60/90/120 slot, listed in four groups. |
 | `WKT-25` | 367 | Offer Restore starter workouts in the library settings: it re-adds any of the four that are… | `09`, `L07` | **shown** | 'Restore starter workouts' row in settings on both clients. |
 | `WKT-26` | 368 | Support a free ride (2026-12-05): a session with no plan, started from the home screen,… | `07`, `L05` | **shown** | Free ride: no plan, SIM active, elapsed and resistance as stats, no zone bar, no lap control, no live graph. |
@@ -147,7 +147,7 @@ exactly as in the layer list.
 
 ### CAP-04 — Ride persistence and history
 
-15 15 features · **1 shown**, 3 partial, 10 missing, 1 interaction only.
+15 features · **1 shown**, 3 partial, 10 missing, 1 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -190,7 +190,7 @@ under their new capabilities.
 
 ### CAP-06 — Interoperability and sync
 
-16 16 features · **3 shown**, 4 partial, 7 missing, 2 interaction only.
+16 features · **3 shown**, 4 partial, 7 missing, 2 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -213,7 +213,7 @@ under their new capabilities.
 
 ### CAP-07 — Platform and operations
 
-25 25 features · **7 shown**, 6 partial, 9 missing, 3 interaction only.
+25 features · **8 shown**, 5 partial, 9 missing, 3 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -238,14 +238,14 @@ under their new capabilities.
 | `PLT-19` | 432 | Ship the product in English: every user-visible string, notice, error message, exported log… | all 24 | **shown** | Every string in all 24 frames is English and no date, number or duration uses a locale-specific format. |
 | `PLT-20` | 433 | Reuse an established implementation for every protocol that has one: quorum, election and… | — | **missing** | Internal dependency choice (Raft/CRDT/mDNS); no surface. |
 | `PLT-21` | 434 | Run a setup screen before any operating-system permission dialog: it states what the app is… | `08 Setup`, `L06 Setup` | **shown** | `Open settings ›` under the `Denied` Location cause on 08 (48, 250); L06 already carried it on the denied row. |
-| `PLT-22` | 435 | Record without a screen: an active ride keeps recording with the screen locked, the app… | `08`, `L06` | **partial** | 'Background activity — keep recording with the screen off' states the rule; no locked-screen or suspended-radio state is drawn. |
+| `PLT-22` | 435 | Record without a screen: an active ride keeps recording with the screen locked, the app… | `DSN-02 · Locked — ride continues`, `08`, `L06` | **shown** | `While the screen was off` → `Recording continued · ride clock never stopped`, `Radio suspended · uploads paused, nothing dropped`, `1 gap in the record 23:36:48 – 23:37:00`, `Target re-applied`. |
 | `PLT-23` | 436 | Ship a Google TV build (priority 4, NFR-18) that runs the workout layout at 10-foot density… | — | **missing** | No TV layout (could, v1.x). |
 | `PLT-24` | 437 | Make the pre-ride check editable in place (2026-12-05): FTP with −5 / +5 W steppers, max HR… | `03`, `L02` | **shown** | FTP, max-HR and scale steppers, ERG\|SIM mode control and devices listed by category; step sizes and write-through are not verifiable from text. |
 | `ANA-12` | 397 | Derive heart-rate zones always from the athlete's maximum heart rate, never from FTP and never… | `DSN-08 · Heart-rate zones — phone`, `- laptop` | **shown** | Z1–Z5 from max HR only, `Estimated` with `estimated from age 34`, `Estimate from age`, `Type a measured value`, and `stored as an estimate`. |
 
 ### CAP-08 — Local multi-device cluster
 
-23 23 features · **0 shown**, 4 partial, 19 missing, 0 interaction only.
+23 features · **0 shown**, 4 partial, 19 missing, 0 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -277,25 +277,25 @@ under their new capabilities.
 
 | Capability | Features | shown | partial | missing | interaction only | dropped | shown share |
 |---|---|---|---|---|---|---|---|
-| CAP-01 — Ride capture and device connectivity | 17 | 2 | 8 | 6 | 1 | 0 | 12 % |
-| CAP-02 — Live view and graphs | 16 | 7 | 4 | 4 | 1 | 0 | 44 % |
-| CAP-03 — Workout library and execution | 29 | 11 | 9 | 4 | 5 | 0 | 38 % |
+| CAP-01 — Ride capture and device connectivity | 17 | 6 | 7 | 3 | 1 | 0 | 35 % |
+| CAP-02 — Live view and graphs | 16 | 8 | 4 | 3 | 1 | 0 | 50 % |
+| CAP-03 — Workout library and execution | 29 | 12 | 8 | 4 | 5 | 0 | 41 % |
 | CAP-04 — Ride persistence and history | 15 | 1 | 3 | 10 | 1 | 0 | 7 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 9 | — |
 | CAP-06 — Interoperability and sync | 16 | 3 | 4 | 7 | 2 | 0 | 19 % |
-| CAP-07 — Platform and operations | 25 | 7 | 6 | 9 | 3 | 0 | 28 % |
+| CAP-07 — Platform and operations | 25 | 8 | 5 | 9 | 3 | 0 | 32 % |
 | CAP-08 — Local multi-device cluster | 23 | 0 | 4 | 19 | 0 | 0 | 0 % |
-| **Total** | **141** | **31** | **38** | **59** | **13** | **9** | **22 %** |
+| **Total** | **141** | **38** | **35** | **55** | **13** | **9** | **27 %** |
 
 Nine CAP-05 rows are `dropped` and excluded from the active totals; ANA-10, ANA-11 and
 ANA-12 are counted under their new capabilities. Three rows are withdrawn (DEV-09, LIVE-08,
 LIVE-09) and are counted as `missing` only because the status vocabulary has no value for
 "nothing owed"; they owe no design and are excluded from §4.
 
-Of the 59 `missing` rows, 11 have no user surface at all (withdrawn, internal,
-or explicitly out of scope in v1), so 48 are design gaps on a screen that
+Of the 55 `missing` rows, 11 have no user surface at all (withdrawn, internal,
+or explicitly out of scope in v1), so 44 are design gaps on a screen that
 should exist. Every one of those is named in the matrix; §4 ranks the ten that hurt most,
-but its status column pre-dates the 2026-12-10 closure batch (§7).
+but its status column pre-dates the 2026-12-10 closure batches (§7, §8).
 
 ### Weakest coverage
 
@@ -307,10 +307,10 @@ absolute number of `missing` rows:
 | 1 | CAP-08 — Local multi-device cluster | 4/23 (17 %) | 19 | 19 of 23 features have no frame at all - the must-have replication rows (CLU-20 to CLU-22) are as absent as the v1.x roles; the only cluster-adjacent elements are a three-dot score on 10 and a SIGNAL column on L08. |
 | 2 | CAP-04 — Ride persistence and history | 4/15 (27 %) | 10 | The summary and history are drawn, but the whole data-ownership half (export, backup, retention, trim, snapshot provenance) has no control anywhere. |
 | 3 | CAP-06 — Interoperability and sync | 6/16 (38 %) | 8 | Only the happy path is drawn: no conflict, no retry, no audit log, no credential entry, no second destination. |
-| 4 | CAP-07 — Platform and operations | 12/25 (48 %) | 10 | Platform facts are shown, platform guarantees are not: no read-only lease, no device pairing, no diagnostics, no second layout. |
-| 5 | CAP-01 — Ride capture and device connectivity | 9/17 (53 %) | 7 | Pairing and readiness are drawn; every failure state (gap, reconnect, read-only trainer, log) is absent. |
-| 6 | CAP-03 — Workout library and execution | 18/29 (62 %) | 6 | The library and the ride are well covered; preview, estimation, repeat editing and the interval table are not. |
-| 7 | CAP-02 — Live view and graphs | 11/16 (69 %) | 4 | The gauge, graph and notice dialog are strong; freshness, layout choice and the lap rule are not. |
+| 4 | CAP-07 — Platform and operations | 13/25 (52 %) | 9 | Platform facts are shown, platform guarantees are not: no read-only lease, no device pairing, no diagnostics, no second layout. |
+| 5 | CAP-01 — Ride capture and device connectivity | 13/17 (76 %) | 3 | Pairing and readiness are drawn; every failure state (gap, reconnect, read-only trainer, log) is absent. |
+| 6 | CAP-03 — Workout library and execution | 20/29 (69 %) | 4 | The library and the ride are well covered; preview, estimation, repeat editing and the interval table are not. |
+| 7 | CAP-02 — Live view and graphs | 12/16 (75 %) | 3 | The gauge, graph and notice dialog are strong; freshness, layout choice and the lap rule are not. |
 
 **Weakest three: CAP-08 (4/23), CAP-04 (4/15), CAP-06 (6/16).**
 CAP-08 is weakest by volume (19 of 23 features have no frame) and is the one capability whose
@@ -334,9 +334,9 @@ trust the record).
 |---|---|---|---|
 | 1 | `WKT-04` — Full-size template profile in a detail view | missing | There is no preview screen on either client: `01` lists a planned session and `02`/`L01` list the library, but no row leads to a view of the session's shape. WKT-20's 'one tap opens the preview with Start ready' has nothing to open, so the athlete commits to a workout without ever seeing its profile — the one screen that prevents riding the wrong workout. |
 | 2 | `WKT-09` — Duration, work (kJ) and load after every pre-start adjustment | missing | `03` exposes a DURATION stepper but shows no kJ, no load and no 'estimate' label; `L02` has no duration control at all. The athlete can change the session and cannot see what the change costs, and the summary's 512 kJ appears only after the ride. |
-| 3 | `WKT-23` — The interval table on the post-ride summary | partial | Both summaries are drawn (`05`, `L04`) and both omit the per-block table (Block, duration, target W, avg W, avg cadence, avg HR). The summary therefore cannot answer 'which block did I fade in', which is the first question after a structured session. |
-| 4 | `DEV-06` — Gap, stale-source and suspended-radio state | missing | No frame shows a dropped sample, a stale value or a suspended BLE stack. A sensor that dies mid-ride leaves `04`/`L03` rendering the last number as if it were live — the exact failure DEV-06 and the robustness stance exist to prevent. |
-| 5 | `LIVE-06` — Per-source freshness and sample age | missing | Same family, different surface: neither the stat rows nor the device chips carry the age of the last sample, so 'is this number now or 40 seconds ago' is unanswerable while riding. |
+| 3 | `WKT-23` — The interval table on the post-ride summary | shown (DSN-05) | Both summaries are drawn (`05`, `L04`) and both omit the per-block table (Block, duration, target W, avg W, avg cadence, avg HR). The summary therefore cannot answer 'which block did I fade in', which is the first question after a structured session. |
+| 4 | `DEV-06` — Gap, stale-source and suspended-radio state | shown (DSN-02) | No frame shows a dropped sample, a stale value or a suspended BLE stack. A sensor that dies mid-ride leaves `04`/`L03` rendering the last number as if it were live — the exact failure DEV-06 and the robustness stance exist to prevent. |
+| 5 | `LIVE-06` — Per-source freshness and sample age | shown (DSN-02) | Same family, different surface: neither the stat rows nor the device chips carry the age of the last sample, so 'is this number now or 40 seconds ago' is unanswerable while riding. |
 | 6 | `SYNC-05` — Conflict policy and its screen | missing | `12`/`L10` draw only 'Connected · nothing synced yet' and `13`/`L12` only synced/pending words. A remotely edited or deleted ride has no state, no field diff and no keep-local / keep-remote / detach choice, so the 'never overwrite silently' promise has no UI to keep it. |
 | 7 | `DATA-03` — History filters, and the phone's route back into a ride | partial | Neither `13` nor `L12` has a date-range or template filter, and `13` has no workout column and no row action. With 200 rides (the stated acceptance case) the list is a scroll with no way to narrow it, and a phone-only athlete cannot reopen a past ride. |
 | 8 | `WKT-13` — Validate templates on load and report actionable errors | missing | No invalid-template state: a broken file fails silently, and the unused `empty-state` master is the right place for the message. The library shows no error, no reason and no path back to a valid template. |
@@ -416,3 +416,35 @@ pairing, `CLU-01…CLU-03` peer surface, and `WKT-23`'s interval table — each 
 block that no master carries yet. `WKT-13` (invalid template) can use the `empty-state` master and
 is the cheapest remaining item; `cmp / device-row`, `cmp / notice-card` and `cmp / notice-badge`
 are still missing (`master-gaps.md`), so a row that drifts there has no master to catch it.
+
+## 8. Closure batch two — 2026-12-10
+
+Second batch, smaller, same rule: cite the frame that already carries the behaviour, and only
+build where nothing carries it. Seven rows moved; none needed a new frame, because the
+`DSN-01`/`DSN-02`/`DSN-05` batch had already built the surfaces and only this matrix was behind.
+
+| Feature | Now | Frame that covers it | Why it is closed |
+|---|---|---|---|
+| `DEV-05` | shown | `DSN-01 · Devices — roles and states`, `DSN-02 · Reconnect — phone workout` | One state per device row before Start — `Ready`, `Degraded · still recording`, `Lost · stopped, retrying`, `READ-ONLY`, `Not selected` — plus `Reconnecting · attempt 2 of 5` in the ride. |
+| `DEV-06` | shown | `DSN-02 · Stale — phone workout`, `· Gap token`, `· Locked` | `Stale · 18 s`, `last sample 18 s ago`, `GAP 00:12 · 12 s missing · after it: live`, and `No samples were invented while the radio was off.` |
+| `DEV-07` | shown | `DSN-02 · Reconnect — phone workout` | `Reconnecting · attempt 2 of 5`, `next try in 4 s` on the 1-2-4-8 s schedule, then `target re-applied · recording never stopped`. |
+| `DEV-13` | shown | `DSN-01 · Devices — roles and states` | Power row reads `BLE · ANT+ · one entry, transport picked here` (`BLE` active, `ANT+ standby`); panel shows `Transport · BLE / ANT+`. |
+| `LIVE-06` | shown | `DSN-02 · Stale — phone workout`, `· laptop ride`, `· phone free ride` | Per-source age in the gauge line and in the stat label (`POWER · STALE 18 s`), not only in a notice. |
+| `WKT-23` | shown | `DSN-05 · Blocks sheet — phone` | All six blocks with `BLOCK / DUR / TARGET / AVG W / CAD / HR`, the faded block called out (`−35 W`), `6 of 6 blocks`. |
+| `PLT-22` | shown | `DSN-02 · Locked — ride continues` | `While the screen was off` → `Recording continued · ride clock never stopped`, `Radio suspended · uploads paused, nothing dropped`, `1 gap in the record`, `Target re-applied`. |
+
+`WKT-13` stays open deliberately. The `empty-state` master cannot carry it as drawn: its body is
+`Recorded rides will appear here.` — a history string on a workout master — and the only screen it
+could sit in, `02 Choose workout`, is the populated library that carries `WKT-01/03/24/27`, so an
+instance there would replace the library rather than show a state. The requirement also asks for a
+reason per bad file (`missing target`, `zero-length segment`), which the master has no field for.
+`WKT-13` therefore needs a library-error state frame, not an insert, and is left open. The master's
+hidden `disc-removed` ellipse (48×48 at `-1665, 1600`) was left untouched.
+
+Exports read back clean: `DSN-02 · Stale — phone free ride` renders gauge, stale line and stat labels
+without overlap; `DSN-05 · Blocks sheet — phone` renders the sheet over the scrim with all six rows
+and no clipped text. No board was edited in this batch, so nothing else could move.
+
+Remaining open after this batch: 55 `missing` (44 of them design gaps), 35 `partial`, 38 `shown`,
+13 `interaction only`. Still the expensive ones by design: `DATA-05/08/10` (export, trim, backup),
+`SYNC-10/11` second destinations, `LIVE-07` layout picker, `PLT-07/08` device pairing and `CLU-*`.
