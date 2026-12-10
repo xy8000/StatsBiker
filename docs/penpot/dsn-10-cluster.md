@@ -67,3 +67,33 @@ exports clean.
   `Quorum 2 of 3 · restored` would clip, so the restoration wording belongs in the notice.
 - **No bottom bar on the laptop cluster screen** — by design: cluster state is read-only here and
   has no action of its own; `Take over` is a ride action, not a cluster-table action.
+
+## Second half delivered 2026-12-10 — mirror, take over, failover, phone, entry rows
+
+Grid reused from the first frame: content column x 264, width 1152 (rail 240 + 24 + 24), section
+label 12/600 `#A7B1C0` at y with its 1 px rule at y+24, captions 11/600 `#6B7686` at y+36, rows at
+y+52/+56 on a 56 pitch, section gap 10. Rows are `cmp / cluster-row-wide` instances throughout.
+
+| frame | box | what it shows |
+|---|---|---|
+| `DSN-10 · Cluster — read-only — laptop` | 1488, 47 600 · 1440×900 | header subtitle `controlled by Pixel 8 · phone`, `Read-only` chip beside the quorum chip, LP-XPS 15 `Mirrored` / `read-only`, all leases owned by the phone |
+| `DSN-10 · Cluster — take over — laptop` | 2976, 47 600 · 1440×900 | controller silent 14 s (member + replication rows `stale`, TTLs down to 0.9/0.6 s), enabled `Take over` action row (`available ›`) |
+| `DSN-10 · Take over — confirm — laptop` | 4464, 47 600 · 1440×900 | scrim over the same surface, `cmp / notice-dialog` 480×214 at 480,344: `Take over control?`, who loses control, and the log line |
+| `DSN-10 · Cluster — failover — laptop` | 5952, 47 600 · 1440×900 | `info` notice `LP-XPS 15 · laptop holds control`; LP-XPS 15 promoted to Main, Pixel 8 `lost`, both live leases re-owned by the laptop, Tab S6 snapshot 0.9/1.8 MB at 50 % |
+| `DSN-10 · Cluster — phone` | 7536, 47 600 · 390×844 | failover condition on 390: notice, three sections, `cmp / cluster-row-phone` rows (name + meta + state) |
+
+**Disabled treatment** (mirror): the action row and its dot are set in `#6B7686`, the label and
+state words at 55 % opacity, no chevron; enabled actions are `#F2F5F9` label with the state word in
+`#5B8CFF` and a trailing `›`. The header menu dots drop to 35 % opacity. No text states the mode —
+the `Read-only` chip and the dimmed row carry it.
+
+**Log line the confirmation promises:** `17:42:08 · CONTROL · 0x07 · take over by LP-XPS 15 ·
+2 leases released`.
+
+**New master:** `cmp / cluster-row-phone` (358×64, dot/name/meta/state/rule) on `COMPONENTS` — the
+six-column table cannot hold name + three facts at 390.
+
+**Entry rows:** `Cluster` as a `cmp / pref-row-phone` instance at 16,368 (358×48) in the DEVICES
+section of `09 Settings` (the three lower section gaps went 24→16 so the footer stays inside the
+frame and the version line sits at 812); `Cluster` as a `cmp / pref-row` instance at 264,603
+(1152×56) under Sync in `L07 Settings`.
