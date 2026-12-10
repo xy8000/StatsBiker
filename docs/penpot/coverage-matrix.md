@@ -39,7 +39,7 @@ claim it.
 | `05 Summary` | m | Post-ride summary: six stats (duration with recorded/paused split, avg and max power, work, cadence, heart rate), a zone bar, an `of which SS` line, a 164-high power+HR graph with axis values, `Synced to Intervals.icu`, and `Quit` / `Done`. No zone table, no interval table, no device line. |
 | `07 Free ride` | m | A ride with no plan: `Free ride` / `Manual resistance`, a gauge with `196 W` and no target or delta, stats for power, heart rate (`N.A.`), cadence, `ELAPSED 12:41` and `RESISTANCE 42 %`, an `ERG\|SIM` switch with SIM active, and `End` / `Pause`. |
 | `08 Setup` | m | The first-run permission screen: five rows (Bluetooth `Granted`, Location `Denied`, Notifications / Background activity / Battery optimisation `Not asked`) each with a purpose line, `YOUR NUMBERS` with FTP and max-HR steppers, and `Back` / `Continue`. |
-| `09 Settings` | m | The settings list: `ATHLETE` (heading only, with the FTP and max-HR steppers at the bottom), `DEVICES → Paired devices 3`, `SIGNALS` with Interval countdown / Workout end / Notice tones toggles, `SYNC → Intervals.icu Connected`, `WORKOUTS → Restore starter workouts`, and `Version 0.1.0`. |
+| `09 Settings` | m | The settings list: `ATHLETE` (heading only, with the FTP and max-HR steppers at the bottom), `DEVICES → Paired devices 3` and `Cluster → Pixel 8 · phone`, `SIGNALS` with Interval countdown / Workout end / Notice tones toggles, `SYNC → Intervals.icu Connected`, `PRIVACY & DATA → Privacy & data 2 of 5 granted`, `WORKOUTS → Restore starter workouts`, and a footer `Version 0.1.0 · schema 3 · no telemetry`. |
 | `10 Pair device` | m | `Add device`: a `NEARBY` list of three tiles (Wahoo Kickr `Trainer`, Assioma pedals `Power`, Garmin HRM `Heart rate`), each with a three-dot score and a `Pair` link, the note `Only one trainer can control at a time.`, and `Back` / `Scan again`. |
 | `11 Notice dialog` | m | Frame 04 behind a dialog: severity icon, `ERG target not taken`, `The trainer accepted the target but power did not follow for 28 s.`, and two equal actions `Pause` / `Sim`. |
 | `12 Sync` | m | One destination: `Intervals.icu`, `Connected · nothing synced yet`, `SYNC PER CATEGORY` with four switches (Metadata, Workout download, Workout library, Ride upload), the offline note and a destructive `Disconnect`. |
@@ -50,12 +50,29 @@ claim it.
 | `L04 Summary` | L | The laptop summary: six 32/600 stats, a zone bar, a full zone table (`ZONE / TIME / SHARE / AVG W / AVG HR`, Z1–Z7 with names plus the `of which SS` note), `Synced to Intervals.icu`, and `Done` plus a `Details` header action. |
 | `L05 Free ride` | L | The laptop free ride: `ELAPSED 12:41` with `AVG POWER 214 W · NO PLAN`, a 2×2 stat grid (power, heart rate `N.A.`, cadence, resistance) with averages, `No target — resistance is yours.`, and `End` / `Pause` with SIM active. No gauge, no graph. |
 | `L06 Setup` | L | The laptop first-run screen: five permission rows with a 24×24 checkbox, purpose line and status (`Granted` / `Denied` / `Not asked`), `Open settings` and `!` on the denied row, `Your numbers` with two steppers, and `Continue`. |
-| `L07 Settings` | L | Two-column laptop settings: `Athlete` (FTP, max HR), `Workouts` (Restore starter workouts), `Signals` (three toggles) and a full-width `Sync → Intervals.icu Connected` row. |
+| `L07 Settings` | L | Two-column laptop settings: `Athlete` (FTP, max HR), `Workouts` (Restore starter workouts), `Signals` (three toggles), `Privacy & data 2 of 5 granted`, and full-width `Sync → Intervals.icu Connected` then `Cluster — 3 members · 2 leases · Pixel 8 controls ›` rows. |
 | `L08 Devices` | L | The laptop device table: `CATEGORY / DEVICE / CONNECTION / SIGNAL / PRIORITY`, seven rows (power, cadence, heart rate, trainer control, second power, fallback trainer, fallback power with `Not configured`), signal `Good` / `Weak`, priority `1`, and `Add device` in the header. |
 | `L09 Notice dialog` | L | The laptop ride screen with a notice: a 172×24 `ERG target not taken` chip in the top bar and a 480×64 toast (`Power did not follow the target for 28 s`, `×`). No dialog and no reserved rail; the ride bar still shows `Pause` / `Lap` / `End`. |
 | `L10 Sync` | L | The laptop sync screen: `Intervals.icu`, `Connected · nothing synced yet`, the same four category switches, the offline note and `Disconnect`. |
 | `L11 Summary details` | L | The laptop ride detail as a graph: a 1152×520 two-axis chart with legend, one facts line (`1:04:12 · 50:00 recorded · 171 W avg · 268 W max · 512 kJ · SS 30:00 · 87 rpm · 142 bpm`) and one devices+sync line (`Wahoo Kickr · Assioma pedals · Garmin HRM · synced 12:04`). |
 | `L12 History` | L | The laptop history table: `DATE / WORKOUT / DURATION / AVG W / WORK / SYNC`, six rows, `6 rides · all synced`. No filter or sort control and no per-row action. |
+
+### Frames added since the 24 (read 2026-12-10)
+
+The page now holds 79 root boards. These are the ones the cluster and platform rows cite; they
+are read, not inferred from their names.
+
+| Frame | Client | What it is about |
+|---|---|---|
+| `DSN-10 · Cluster — laptop` | L | `Cluster` settings screen: `MEMBERS` (3 rows, `ROLE` / `OWNS` / `CONTROLS` / `LINK` / `STATE`), `QUORUM` (`Quorum 2 of 3` chip and nothing else), `LEASES — one per peripheral` (3 rows with `OWNER` / `CONTROLLER` / `FENCE` / `TTL`), `REPLICATION` (3 rows with `LAST CONVERGED` / `PENDING` / `STATE`). |
+| `DSN-10 · Cluster — read-only — laptop` | L | Same table as the `Mirrored` member: subtitle `controlled by Pixel 8 · phone`, `Read-only` chip, the laptop at `Mirrored` / `read-only` with `—` in `OWNS` and `CONTROLS`, every lease owned by the phone, and a dimmed `Re-claim Power meter · 4iiii` action marked `controller only`. |
+| `DSN-10 · Cluster — take over — laptop` | L | Controller `silent 14 s`, TTLs down to `0.9 s left` / `0.6 s left`, `REPLICATION` at `stale`, and an enabled `Take over` action row (`LP-XPS 15`, `2 leases`, `available ›`). |
+| `DSN-10 · Take over — confirm — laptop` | L | Scrim plus `cmp / notice-dialog`: `Take over control?`, `Pixel 8 · phone loses control; its 2 leases are released and its ride keeps recording on the phone.`, `Take over` / `Cancel`, and `Logs 17:42:08 · CONTROL · 0x07 · take over by LP-XPS 15 · 2 leases released`. |
+| `DSN-10 · Cluster — failover — laptop` | L | `controller lost · 6 s ago`, notice `LP-XPS 15 · laptop holds control` (`took over from Pixel 8 · phone 6 s ago`), laptop promoted to `Main` / `writes`, phone `lost` / `no heartbeat` / `○○○ none`, both live leases re-owned under `fence 12`, power meter `lost` / `no samples`, tablet `snapshot 42 %`. |
+| `DSN-10 · Cluster — phone` | m | The same failover state at 390: notice, `MEMBERS` / `LEASES` / `REPLICATION` as `cmp / cluster-row-phone` rows (name + meta + state), `Quorum 2 of 3` footline. |
+| `TV1 Connect` | TV | 1920×1080 idle screen: `StatsBiker · no session`, `Start workout`, `Press Connect on your remote · session appears here`, `Last session: 2026-12-07 · 1:04:12`, `Managed from your laptop or phone`. |
+| `TV2 Workout` | TV | 1920×1080 ten-foot workout: `Sweet Spot 3×12`, `INTERVAL 4 / 7`, `203 W` / `TARGET 200 W` / `Z3`, full-width two-axis graph, `142 bpm` / `88 rpm` / `37:30` / `412 kJ`, `Live from MacBook · WLAN`. |
+| `DSN-08 · Data & privacy — phone` / `- laptop` | m / L | `ON THIS DEVICE` (rides stored, retention, schema version and migration, last backup, back up now), `OUTBOUND` (telemetry plus one switch per destination, all `Off`), `MIGRATION & ROLLBACK` (roll back to version 2, keep this backup). |
 
 ## 2. The matrix (141 active features; 9 dropped)
 
@@ -64,7 +81,7 @@ exactly as in the layer list.
 
 ### CAP-01 — Ride capture and device connectivity
 
-17 features · **6 shown**, 7 partial, 3 missing, 1 interaction only.
+17 features · **6 shown**, 6 partial, 4 missing, 1 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -219,17 +236,17 @@ under their new capabilities.
 |---|---|---|---|---|---|
 | `PLT-01` | 414 | Ship the Android app first (priority 2, NFR-18) that can capture a ride, control a trainer… | all 12 mobile | **interaction only** | The twelve mobile frames are the Android app's layout; the platform itself is not visible. |
 | `PLT-02` | 415 | Ship the laptop client for Linux first (priority 1, NFR-18: the operator's Linux Mint machine… | all 12 laptop | **interaction only** | The twelve laptop frames are the client's layout; the OS is not visible. |
-| `PLT-03` | 416 | Enforce a data-parity contract: same ride ID, timestamps, sample values, interval boundaries,… | — | **missing** | No read-only/mirrored state, no 'controlled by <device>' marker and no handover control on any frame. |
+| `PLT-03` | 416 | Enforce a data-parity contract: same ride ID, timestamps, sample values, interval boundaries,… | `DSN-10 · Cluster — read-only — laptop`, `· take over`, `· Take over — confirm` | **partial** | One holder is now drawn: subtitle `controlled by Pixel 8 · phone`, `Read-only` chip, the laptop `Mirrored` / `read-only`, every lease `CONTROLLER Pixel 8`; the handover is explicit (`Take over` → `Take over control?` → `Pixel 8 · phone loses control; its 2 leases are released`). Still absent: a **ride** screen showing read-only live data, and the parity itself (same ride ID, timestamps, samples). |
 | `PLT-04` | 417 | Provide two layouts over the same data: workout mode (large numbers, minimal chrome, no… | `04`, `L03` | **partial** | Workout mode exists on both clients; no second-layout frame exists at all. |
 | `PLT-05` | 418 | Allow a ride to start and finish with no network connection, storing locally and syncing… | `13` | **partial** | 'local only' and 'not synced' rows imply offline recording; nothing states that the app works disconnected. |
-| `PLT-06` | 419 | Hold a complete replica of the athlete's store on every device | — | **missing** | No replica state surface. |
-| `PLT-07` | 420 | Pair two of the operator's own devices directly, with no account and no server: a QR code when… | — | **missing** | 10 pairs peripherals, not devices; no QR or six-digit device-pairing screen. |
-| `PLT-08` | 421 | Trust a device only after pairing: the sync channel and the local store are closed to unpaired… | — | **missing** | No trust/pairing state for devices. |
-| `PLT-09` | 422 | Version the stored schema and migrate forward automatically, with a documented rollback and a… | `09` | **partial** | 'Version 0.1.0' on 09 only; no migration, backup-before-upgrade or rollback state. |
+| `PLT-06` | 419 | Hold a complete replica of the athlete's store on every device | `DSN-10 · Cluster — laptop`, `DSN-08 · Data & privacy — phone`, `- laptop` | **partial** | Per-device replica state exists (`LAST CONVERGED 0.2 s ago`, `PENDING 0 changes`, `current`) and both clients show the same store line (`Rides stored 47 · 1.2 GB`). Nothing states the replica is complete or that one device is usable with the others absent. |
+| `PLT-07` | 420 | Pair two of the operator's own devices directly, with no account and no server: a QR code when… | — | **missing** | Nothing on the 79 boards pairs one StatsBiker device with another: no QR, no rolling six-digit code, no unpair. `10 Pair device` and the `DSN-01 · Pair — *` frames add peripherals to one device. |
+| `PLT-08` | 421 | Trust a device only after pairing: the sync channel and the local store are closed to unpaired… | — | **missing** | No trust list and no unpaired-refusal state anywhere; the nearest text is `Paired devices 3` on `09 Settings`, which is the peripheral count. |
+| `PLT-09` | 422 | Version the stored schema and migrate forward automatically, with a documented rollback and a… | `DSN-08 · Data & privacy — laptop`, `- phone`, `09 Settings` | **shown** | `Schema` → `Version 3`, `Migrated` → `12 Dec 06:40, v2 → v3`, `MIGRATION & ROLLBACK` with `Roll back to version 2` / `restores the v2 store · 47 rides`, `Keep this backup` / `until the next migration on 12 Mar`, and the rule stated: `A backup is written before every migration` and `Rollback needs the backup written before the upgrade … never hidden`. `09 Settings` footer reads `Version 0.1.0 · schema 3`. |
 | `PLT-10` | 423 | Expose local diagnostics | `DSN-09 · Diagnostics — phone`, `- laptop` | **shown** | Build, schema, storage, capability rows and the two log entries on one screen with `Export .txt` / `.json`. |
-| `PLT-11` | 424 | Send no telemetry and make no third-party network call by default; every outbound destination… | — | **missing** | No telemetry/privacy statement; the four switches cover Intervals categories, not outbound destinations. |
+| `PLT-11` | 424 | Send no telemetry and make no third-party network call by default; every outbound destination… | `DSN-08 · Data & privacy — phone`, `- laptop`, `09 Settings` | **shown** | `OUTBOUND` lists `Telemetry` / `Off` and one switch per destination (`Intervals.icu`, `Planned workouts`, `Templates`, `Ride upload`, all `Off`) under `No third-party call happens by default. Every destination is a switch the athlete owns; with all of them off the app is complete.` The `09 Settings` footer reads `no telemetry`. |
 | `PLT-12` | 425 | Detect and state client capabilities (BLE available, ANT+ available, background recording… | `08`, `L06` | **partial** | Permission purposes and denied consequences are stated; no BLE/ANT+/background capability matrix. |
-| `PLT-13` | 426 | Refuse a peer with an incompatible data or protocol version with a clear message instead of… | — | **missing** | No incompatible-peer message. |
+| `PLT-13` | 426 | Refuse a peer with an incompatible data or protocol version with a clear message instead of… | — | **missing** | No peer-version refusal: `Schema Version 3` is drawn on `DSN-08` but no frame names an incompatible peer or promises the local store stays usable. |
 | `PLT-14` | 427 | Implement both clients against the single published style guide… | `11`, `L09` | **partial** | 24 shared masters exist and are used across the frames; the laptop notice is a toast and per-frame primary styling is not token-verifiable from text. |
 | `PLT-15` | 428 | Get from a cold app start with the remembered devices present to the workout controlling the… | `01`, `02`, `03` | **shown** | Start workout → Choose workout → GO exists as three taps; the chooser does not highlight today's entry. |
 | `PLT-16` | 429 | After a workout ends and is saved, show an explicit Quit action on the summary screen | `L04 Summary` | **shown** | `Quit` 120×40 outline at `880, 16912` beside `Connection log` and `Done`, matching `05 Summary`'s Quit/Done pair. |
@@ -239,112 +256,120 @@ under their new capabilities.
 | `PLT-20` | 433 | Reuse an established implementation for every protocol that has one: quorum, election and… | — | **missing** | Internal dependency choice (Raft/CRDT/mDNS); no surface. |
 | `PLT-21` | 434 | Run a setup screen before any operating-system permission dialog: it states what the app is… | `08 Setup`, `L06 Setup` | **shown** | `Open settings ›` under the `Denied` Location cause on 08 (48, 250); L06 already carried it on the denied row. |
 | `PLT-22` | 435 | Record without a screen: an active ride keeps recording with the screen locked, the app… | `DSN-02 · Locked — ride continues`, `08`, `L06` | **shown** | `While the screen was off` → `Recording continued · ride clock never stopped`, `Radio suspended · uploads paused, nothing dropped`, `1 gap in the record 23:36:48 – 23:37:00`, `Target re-applied`. |
-| `PLT-23` | 436 | Ship a Google TV build (priority 4, NFR-18) that runs the workout layout at 10-foot density… | — | **missing** | No TV layout (could, v1.x). |
+| `PLT-23` | 436 | Ship a Google TV build (priority 4, NFR-18) that runs the workout layout at 10-foot density… | `TV1 Connect`, `TV2 Workout` | **shown** | 1920×1080 ten-foot layouts: `TV2 Workout` runs the session (`203 W`, `TARGET 200 W`, `INTERVAL 4 / 7`, graph with W and bpm axes, `142 bpm` / `88 rpm` / `37:30` / `412 kJ`, `Live from MacBook · WLAN`); `TV1 Connect` idles on one remote action (`Press Connect on your remote · session appears here`) with `Last session: 2026-12-07 · 1:04:12` and `Managed from your laptop or phone`. Note `requirements.md` renumbered this row to `TV-10` on 2026-12-07 — see §9. |
 | `PLT-24` | 437 | Make the pre-ride check editable in place (2026-12-05): FTP with −5 / +5 W steppers, max HR… | `03`, `L02` | **shown** | FTP, max-HR and scale steppers, ERG\|SIM mode control and devices listed by category; step sizes and write-through are not verifiable from text. |
 | `ANA-12` | 397 | Derive heart-rate zones always from the athlete's maximum heart rate, never from FTP and never… | `DSN-08 · Heart-rate zones — phone`, `- laptop` | **shown** | Z1–Z5 from max HR only, `Estimated` with `estimated from age 34`, `Estimate from age`, `Type a measured value`, and `stored as an estimate`. |
 
 ### CAP-08 — Local multi-device cluster
 
-23 features · **0 shown**, 4 partial, 19 missing, 0 interaction only.
+23 features · **4 shown**, 14 partial, 5 missing, 0 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
-| `CLU-01` | 438 | Discover other StatsBiker devices on the local WLAN through mDNS/DNS-SD and list each with its… | — | **missing** | No peer/mesh list; L08 lists peripherals, never other devices. |
-| `CLU-02` | 439 | Admit a device only through an explicit trust step: the admitting device shows a six-digit… | — | **missing** | No six-digit code or pairing-admission screen. |
-| `CLU-03` | 440 | Maintain one replicated membership table that states, for every member, its session role… | — | **missing** | No membership table with role/owner/controller. |
-| `CLU-04` | 441 | Score every peripheral's link, not the device: a 1–3 value computed by its owner every 2 s… | `L08`, `10` | **partial** | A per-peripheral signal word plus bar (L08) and a three-dot score on the pairing tiles (10); no 1-3 numeral, no measurements, no refresh. |
-| `CLU-05` | 442 | Treat a device whose own link to the mesh is marginal | — | **missing** | No 'no eligible Main' or marginal-reach state. |
-| `CLU-06` | 443 | Require a quorum before any peripheral write, any controller grant, any election result and… | — | **missing** | No quorum state or 'no quorum' notice. |
-| `CLU-07` | 444 | Grant writes per peripheral as a lease carrying the peripheral ID, the controller's device ID… | — | **missing** | No lease, controller column or fencing token. |
-| `CLU-08` | 445 | Replicate settings, athlete values, the adjusted workout plan, interval boundaries, live… | — | **missing** | No replicated-plan or live-metric indicator. |
-| `CLU-09` | 446 | Hand a late joiner one atomic snapshot before it renders anything live | — | **missing** | No 'joining' state. |
-| `CLU-10` | 447 | Mirror every session action on every member within 1 s: start, pause, resume, skip, target… | — | **missing** | Every frame is writable; no read-only mirror, no 'controlled by', no Take over. |
-| `CLU-11` | 448 | Treat leadership as continuous, not a one-time decision: heartbeat the Main every 500 ms,… | — | **missing** | No Main role badge or election state. |
-| `CLU-12` | 449 | Announce role change, a peripheral link-score step change, quorum loss and restoration,… | — | **missing** | No cluster notice; there is no reserved rail on the laptop to carry one. |
-| `CLU-13` | 450 | Join as a display-only member with no BLE and no trainer connection (a Google TV, a wall… | — | **missing** | No display-only member rendering. |
-| `CLU-14` | 451 | Extend one session across networks | — | **missing** | Out of scope without a relay; nothing owed. |
-| `CLU-15` | 452 | Publish every peripheral a device currently holds a live link to | `L08` | **partial** | Peripheral inventory with connection, priority, second-power and fallback rows; no record-only session and no mid-ride add state. |
-| `CLU-16` | 453 | Let any member use a peripheral it does not own: readings stream from the owner to every… | — | **missing** | No 'via <device>' label and no proxied-stream stale state. |
-| `CLU-17` | 454 | Handle two devices claiming the same physical peripheral | `10` | **partial** | 'Only one trainer can control at a time.' states the constraint; the conflict, fence and reader-fallback states are absent. |
-| `CLU-18` | 455 | When an owner leaves | — | **missing** | No 'lost' peripheral or re-claim state. |
-| `CLU-19` | 456 | Show mesh presence and per-peripheral state before the workout starts | `10`, `L08` | **partial** | Per-peripheral link score as three dots (10) and Good/Weak plus bar (L08); no mesh presence, no Main, no pre-Start status strip. |
-| `CLU-20` | 457 | Keep a complete replica on every device | — | **missing** | No replica surface. |
-| `CLU-21` | 458 | Converge on reconnection, offline changes included: rides are append-only and never merged, a… | — | **missing** | No 'replaced the local value' statement. |
-| `CLU-22` | 459 | Replicate only between paired devices (PLT-07): a peer that did not complete pairing is… | — | **missing** | No pairing-scoped replication state. |
-| `CLU-23` | 460 | Show replication state without blocking a ride: last successful convergence per paired device,… | — | **missing** | No replication-state strip with last convergence and pending count. |
+| `CLU-01` | 438 | Discover other StatsBiker devices on the local WLAN through mDNS/DNS-SD and list each with its… | `DSN-10 · Cluster — laptop`, `- read-only — laptop` | **partial** | `MEMBERS` lists three peers with `ROLE`, `OWNS`, `CONTROLS` and `LINK` (`LP-XPS 15 · laptop` / `Main` / `owns Trainer`). No device ID, no wired-vs-Wi-Fi link class, and the score sits on the device row rather than per peripheral (CLU-04); discovery and the 3 s expiry are not drawn. |
+| `CLU-02` | 439 | Admit a device only through an explicit trust step: the admitting device shows a six-digit… | — | **missing** | No six-digit code, no 120 s window and no trust list on any of the 79 boards. `DSN-01 · Pair — *` pair peripherals to one device, never one StatsBiker device to another. |
+| `CLU-03` | 440 | Maintain one replicated membership table that states, for every member, its session role… | `DSN-10 · Cluster — laptop`, `- phone`, `09 Settings`, `L07 Settings` | **shown** | One table per client keeps the columns the row demands apart: `ROLE` (`Main`, `Mirrored`, `joining`, `lost`), `OWNS` (`owns Trainer`, `—`), `CONTROLS` (`controls Trainer`, `—`), `STATE` (`writes`, `read-only`, `snapshot 68 %`); the phone twin repeats it as name + `meta` (`Main · owns Trainer`). Both settings screens link in (`Cluster` / `Pixel 8 · phone`, `3 members · 2 leases · Pixel 8 controls ›`). |
+| `CLU-04` | 441 | Score every peripheral's link, not the device: a 1–3 value computed by its owner every 2 s… | `DSN-10 · Cluster — laptop`, `L08`, `10` | **partial** | The 1–3 value now renders as three dots plus a word (`●●● strong`, `●●○ good`, `●○○ weak`, `○○○ none`) — but on the member row, i.e. per device, which this row forbids ('not the device'). No numeral, no measurement behind it (RSSI / RTT / loss), no 2 s refresh, and `LEASES` has no score column. |
+| `CLU-05` | 442 | Treat a device whose own link to the mesh is marginal | — | **missing** | Marginal and lost links are drawn (`●○○ weak`, `lost` / `no heartbeat`) but nothing makes a marginal device ineligible for Main, and `no eligible Main` appears on no frame. |
+| `CLU-06` | 443 | Require a quorum before any peripheral write, any controller grant, any election result and… | `DSN-10 · Cluster — laptop`, `- read-only`, `- take over`, `- failover` | **partial** | `Quorum 2 of 3` in a `cmp / chip-status` beside the state on all four laptop variants. The majority rule is *not* on the frame (only in `dsn-10-cluster.md`), and there is no `no quorum` state, no blocked-write state and no N = 2 Main+Mirror rule. |
+| `CLU-07` | 444 | Grant writes per peripheral as a lease carrying the peripheral ID, the controller's device ID… | `DSN-10 · Cluster — laptop`, `- failover — laptop` | **shown** | `LEASES — one per peripheral` carries `PERIPHERAL` / `OWNER` / `CONTROLLER` / `FENCE` (`fence 41`) / `TTL` (`2.1 s left`). In the failover frame both live leases are re-granted under a new `fence 12`, so the fence behaves as a token rather than a label. |
+| `CLU-08` | 445 | Replicate settings, athlete values, the adjusted workout plan, interval boundaries, live… | `DSN-10 · Cluster — laptop`, `- read-only — laptop` | **partial** | The peripheral inventory is replicated *with owner and controller per peripheral* (`LEASES`) and changes are counted per device (`PENDING 2 changes`). Settings, athlete values, the adjusted plan, interval boundaries and live metrics are never named, and 'a Mirrored edit is proposed to the Main' has no surface. |
+| `CLU-09` | 446 | Hand a late joiner one atomic snapshot before it renders anything live | `DSN-10 · Cluster — laptop`, `- phone` | **shown** | `Tab S6 · tablet` sits at `role joining` with `STATE snapshot 68 %`, and `REPLICATION` shows `snapshot 1.2/1.8 MB` / `68 %`: a late joiner is drawn mid-snapshot, not yet `current`, before it renders anything live. |
+| `CLU-10` | 447 | Mirror every session action on every member within 1 s: start, pause, resume, skip, target… | `DSN-10 · Cluster — read-only — laptop`, `· take over`, `· Take over — confirm`, `· failover` | **partial** | The mirror is real: subtitle `controlled by Pixel 8 · phone`, a `Read-only` chip, the laptop `Mirrored` / `read-only`, every lease owned and controlled by the phone, the `Re-claim` action dimmed with `controller only`, and one `Take over` action (`available ›`) behind `Take over control?` → `Pixel 8 · phone loses control; its 2 leases are released`. Absent: the workout layout itself rendering read-only with disabled ride controls, and any session action (start, pause, skip, target) shown arriving on a member. |
+| `CLU-11` | 448 | Treat leadership as continuous, not a one-time decision: heartbeat the Main every 500 ms,… | `DSN-10 · Cluster — take over — laptop`, `- failover — laptop` | **partial** | Leadership is re-decided on the page: `silent 14 s`, TTLs down to `0.9 s left` / `0.6 s left`, `REPLICATION … stale`, then `LP-XPS 15` promoted to `Main` / `writes` while `Pixel 8` reads `lost` / `no heartbeat`, with the notice `LP-XPS 15 · laptop holds control`. Absent: any statement that the new Main continues the same plan at the same elapsed position under the same ride ID, and the demotion rule (Mirrored within 200 ms, 30 s election ban). |
+| `CLU-12` | 449 | Announce role change, a peripheral link-score step change, quorum loss and restoration,… | `DSN-10 · Cluster — failover — laptop`, `- phone` | **partial** | A role change is announced as an inline `cmp / notice-row` at the head of the content column — `LP-XPS 15 · laptop holds control`, cause `took over from Pixel 8 · phone 6 s ago` — on both clients, not as a modal or toast. Quorum loss/restoration, a link-score step change, a controller change, a lost peripheral and `no eligible Main` have no notice. |
+| `CLU-13` | 450 | Join as a display-only member with no BLE and no trainer connection (a Google TV, a wall… | `TV2 Workout`, `TV1 Connect` | **partial** | A TV renders the workout at 1920×1080 ten-foot density (`203 W`, `TARGET 200 W`, `INTERVAL 4 / 7`, graph, `142 bpm` / `88 rpm` / `37:30` / `412 kJ`) with `Live from MacBook · WLAN` and no device row or BLE surface; TV1 idles on `Press Connect on your remote` / `Managed from your laptop or phone`. But the TV appears in no `MEMBERS` table, so nothing states that it counts toward quorum, owns nothing or may be elected Main. |
+| `CLU-14` | 451 | Extend one session across networks | — | **missing** | Out of scope without a relay (Q1); nothing owed, excluded from the gap count. |
+| `CLU-15` | 452 | Publish every peripheral a device currently holds a live link to | `DSN-10 · Cluster — laptop`, `L08` | **partial** | `OWNS` publishes what each member holds (`owns Trainer`, `owns HR strap`) and `LEASES` gives peripheral, owner, controller and TTL. No protocol, no capabilities column (control vs read-only), no per-peripheral score with its measurements, no 1 s refresh, and no record-only session for a Start with no trainer. |
+| `CLU-16` | 453 | Let any member use a peripheral it does not own: readings stream from the owner to every… | `DSN-10 · Cluster — read-only — laptop` | **partial** | A member that owns nothing renders a session whose leases are all on the phone, so proxied use is implied — but never labelled: no `via <device>`, no owner receipt timestamp, and no proxied stream going stale. |
+| `CLU-17` | 454 | Handle two devices claiming the same physical peripheral | `DSN-10 · Cluster — laptop`, `10` | **partial** | One controller per peripheral is enforced in the table (a single `CONTROLLER` cell, a `fence`, a `TTL`) and `10` still says `Only one trainer can control at a time.`; no second-claimant conflict, no loser-becomes-reader state, no conflict row in the log. |
+| `CLU-18` | 455 | When an owner leaves | `DSN-10 · Cluster — failover — laptop`, `- phone` | **shown** | The owner leaves and the mesh settles: `Pixel 8` goes `lost` / `no heartbeat`, its two leases are re-owned and re-controlled by `LP-XPS 15` under a new `fence 12`, the power meter no member can reach reads `lost` / `no samples` / `re-claim`, and the phone twin repeats it. (The notice names the new controller rather than the lost peripheral.) |
+| `CLU-19` | 456 | Show mesh presence and per-peripheral state before the workout starts | `DSN-10 · Cluster — laptop`, `- read-only`, `- failover` | **partial** | Presence, role and per-peripheral owner/controller are visible before Start, reachable from Settings. But the `LINK` column is a **device-level** rating (`●●● strong` on a member row), which this row forbids ('no device-level rating is shown anywhere'), there is no per-peripheral three-bar score, and no in-ride status strip. |
+| `CLU-20` | 457 | Keep a complete replica on every device | `DSN-10 · Cluster — laptop`, `DSN-08 · Data & privacy — phone`, `- laptop` | **partial** | `REPLICATION` gives last converge and pending per device, and both clients carry the same store line (`Rides stored 47 · 1.2 GB`). Nothing states that the replica is complete or that a device works alone with the others off, and the tablet is drawn at 68 %. |
+| `CLU-21` | 458 | Converge on reconnection, offline changes included: rides are append-only and never merged, a… | — | **missing** | An offline member is counted (`PENDING 2 changes`, `offline`) but the convergence rules are drawn nowhere: no 'replaced the local value' statement, no append-only statement, no tombstone. |
+| `CLU-22` | 459 | Replicate only between paired devices (PLT-07): a peer that did not complete pairing is… | — | **missing** | Replication is scoped to no trust list on any frame; with no device pairing (PLT-07/PLT-08) there is nothing to scope it to. |
+| `CLU-23` | 460 | Show replication state without blocking a ride: last successful convergence per paired device,… | `DSN-10 · Cluster — laptop`, `- phone` | **partial** | `REPLICATION` gives `LAST CONVERGED` (`0.2 s ago`), `PENDING` (`0 changes`, `2 changes`) and `STATE` (`current`, `sending`, `stale`, `offline`) per device. The third element — a notice when a peer's newer value replaced a local one — is absent. |
 
 ## 3. Per-capability summary
 
 | Capability | Features | shown | partial | missing | interaction only | dropped | shown share |
 |---|---|---|---|---|---|---|---|
-| CAP-01 — Ride capture and device connectivity | 17 | 6 | 7 | 3 | 1 | 0 | 35 % |
+| CAP-01 — Ride capture and device connectivity | 17 | 6 | 6 | 4 | 1 | 0 | 35 % |
 | CAP-02 — Live view and graphs | 16 | 8 | 4 | 3 | 1 | 0 | 50 % |
 | CAP-03 — Workout library and execution | 29 | 12 | 8 | 4 | 5 | 0 | 41 % |
 | CAP-04 — Ride persistence and history | 15 | 1 | 3 | 10 | 1 | 0 | 7 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 9 | — |
 | CAP-06 — Interoperability and sync | 16 | 3 | 4 | 7 | 2 | 0 | 19 % |
-| CAP-07 — Platform and operations | 25 | 8 | 5 | 9 | 3 | 0 | 32 % |
-| CAP-08 — Local multi-device cluster | 23 | 0 | 4 | 19 | 0 | 0 | 0 % |
-| **Total** | **141** | **38** | **35** | **55** | **13** | **9** | **27 %** |
+| CAP-07 — Platform and operations | 25 | 11 | 6 | 5 | 3 | 0 | 44 % |
+| CAP-08 — Local multi-device cluster | 23 | 4 | 14 | 5 | 0 | 0 | 17 % |
+| **Total** | **141** | **45** | **45** | **38** | **13** | **9** | **32 %** |
 
 Nine CAP-05 rows are `dropped` and excluded from the active totals; ANA-10, ANA-11 and
 ANA-12 are counted under their new capabilities. Three rows are withdrawn (DEV-09, LIVE-08,
 LIVE-09) and are counted as `missing` only because the status vocabulary has no value for
 "nothing owed"; they owe no design and are excluded from §4.
 
-Of the 55 `missing` rows, 11 have no user surface at all (withdrawn, internal,
-or explicitly out of scope in v1), so 44 are design gaps on a screen that
-should exist. Every one of those is named in the matrix; §4 ranks the ten that hurt most,
-but its status column pre-dates the 2026-12-10 closure batches (§7, §8).
+Of the 38 `missing` rows, 11 have no user surface at all (withdrawn, internal,
+or explicitly out of scope in v1), so 27 are design gaps on a screen that should exist.
+Every one of those is named in the matrix, and §4 ranks the ten that hurt most. Counts are as
+of the 2026-12-10 cluster pass (§9); §7 and §8 are the two earlier batches of the same day.
 
 ### Weakest coverage
 
-Ranked by the share of features with any visible evidence (`shown` + `partial`) and by the
-absolute number of `missing` rows:
+Ranked by the absolute number of `missing` rows and by the share of features with any visible
+evidence (`shown` + `partial`):
 
 | Rank | Capability | Evidenced | Missing | Why it is weak |
 |---|---|---|---|---|
-| 1 | CAP-08 — Local multi-device cluster | 4/23 (17 %) | 19 | 19 of 23 features have no frame at all - the must-have replication rows (CLU-20 to CLU-22) are as absent as the v1.x roles; the only cluster-adjacent elements are a three-dot score on 10 and a SIGNAL column on L08. |
-| 2 | CAP-04 — Ride persistence and history | 4/15 (27 %) | 10 | The summary and history are drawn, but the whole data-ownership half (export, backup, retention, trim, snapshot provenance) has no control anywhere. |
-| 3 | CAP-06 — Interoperability and sync | 6/16 (38 %) | 8 | Only the happy path is drawn: no conflict, no retry, no audit log, no credential entry, no second destination. |
-| 4 | CAP-07 — Platform and operations | 13/25 (52 %) | 9 | Platform facts are shown, platform guarantees are not: no read-only lease, no device pairing, no diagnostics, no second layout. |
-| 5 | CAP-01 — Ride capture and device connectivity | 13/17 (76 %) | 3 | Pairing and readiness are drawn; every failure state (gap, reconnect, read-only trainer, log) is absent. |
-| 6 | CAP-03 — Workout library and execution | 20/29 (69 %) | 4 | The library and the ride are well covered; preview, estimation, repeat editing and the interval table are not. |
-| 7 | CAP-02 — Live view and graphs | 12/16 (75 %) | 3 | The gauge, graph and notice dialog are strong; freshness, layout choice and the lap rule are not. |
+| 1 | CAP-04 — Ride persistence and history | 4/15 (27 %) | 10 | The summary and history are drawn, but the whole data-ownership half (export, trim, duplicate merge, retention, snapshot provenance) has no control anywhere. |
+| 2 | CAP-06 — Interoperability and sync | 7/16 (44 %) | 7 | The happy path, the conflict screen and the audit log are drawn; retry backoff, per-ride repair, credential entry, a second destination and field mapping are not. |
+| 3 | CAP-07 — Platform and operations | 17/25 (68 %) | 5 | Diagnostics, privacy, migration, the TV build and the cluster screen are now drawn; what is not is device trust — `PLT-07`, `PLT-08` and `PLT-13` have no screen and `PLT-06`'s complete replica is stated nowhere. |
+| 4 | CAP-08 — Local multi-device cluster | 18/23 (78 %) | 5 | Four rows are fully closed and the tables are thorough, but 14 are `partial` by one named element each: the cluster's semantics — who may write, `no eligible Main`, convergence — are described in the frames' doc, not drawn on them. |
+| 5 | CAP-03 — Workout library and execution | 20/29 (69 %) | 4 | The library and the ride are well covered; repeat editing, template validation, import and the editor are not. |
+| 6 | CAP-01 — Ride capture and device connectivity | 12/17 (71 %) | 4 | Pairing, readiness, failure states, the read-only trainer and the log are drawn; ANT+, vendor services and a setpoint entry in the log are not. |
+| 7 | CAP-02 — Live view and graphs | 12/16 (75 %) | 3 | The gauge, graph, freshness and notice surfaces are strong; layout choice and the mobile interval-boundary rule are not. |
 
-**Weakest three: CAP-08 (4/23), CAP-04 (4/15), CAP-06 (6/16).**
-CAP-08 is weakest by volume (19 of 23 features have no frame) and is the one capability whose
-whole subject — peers, roles, quorum — is never drawn. CAP-04 is the worst in kind: it is
-`must`-heavy and missing the screens that carry the promise (export and backup), not merely
-details on a drawn screen. CAP-06 draws only the connected happy path.
+**Weakest three: CAP-04 (4/15), CAP-06 (7/16), CAP-07 (17/25).** CAP-04 is worst by volume
+(10 of 15 missing) and worst in kind: it is `must`-heavy and missing the screens that carry the
+promise (export, trim, backup). CAP-06 draws the happy path and the conflict screen but still no
+retry policy, no second destination and no credential entry. CAP-07 is third because its five
+missing rows are the device-trust set, and every CAP-08 `must` (CLU-20…CLU-23) presumes it.
+
+CAP-08 is no longer the weakest by evidence — 18 of 23 rows are evidenced — but it is the least
+*proven*: 14 of those 18 are `partial`, most by exactly one element that the row names in
+backticks. A reader should treat its 78 % as table coverage, not behaviour coverage.
 
 ### Where the design is strongest
 
-CAP-02 (11/16 evidenced) and CAP-03 (18/29): the gauge, the progress bar,
-the notice dialog, the zone bar and the library grouping, starter set, restore and free ride are
-all rendered with real numbers. The three-tap path PLT-15 names (`Start workout` -> `Choose
-workout` -> `GO`) is drawn end to end on the phone.
+`DSN-10 · Cluster — laptop` is now the densest screen in the file: three tables, four states, a
+phone twin, an entry from both settings screens. Behaviourally, CAP-02 and CAP-03 remain the
+strongest: the gauge, the progress bar, the notice dialog, the zone bar, the library grouping,
+starter set, restore and free ride are all rendered with real numbers, and the three-tap path
+PLT-15 names (`Start workout` -> `Choose workout` -> `GO`) is drawn end to end on the phone.
 
 ## 4. The ten features whose absence hurts most
 
-Ranked by user visibility × position on the critical path (start a ride, ride it, understand it,
-trust the record).
+Ranked by user visibility × position on the critical path (pair the devices, start a ride, ride
+it, understand it, trust the record). Statuses are as of the 2026-12-10 cluster pass; every row
+closed by the three 2026-12-10 batches (`§7`, `§8`, `§9`) has left this list.
 
 | # | Feature | Status today | Why it hurts |
 |---|---|---|---|
-| 1 | `WKT-04` — Full-size template profile in a detail view | missing | There is no preview screen on either client: `01` lists a planned session and `02`/`L01` list the library, but no row leads to a view of the session's shape. WKT-20's 'one tap opens the preview with Start ready' has nothing to open, so the athlete commits to a workout without ever seeing its profile — the one screen that prevents riding the wrong workout. |
-| 2 | `WKT-09` — Duration, work (kJ) and load after every pre-start adjustment | missing | `03` exposes a DURATION stepper but shows no kJ, no load and no 'estimate' label; `L02` has no duration control at all. The athlete can change the session and cannot see what the change costs, and the summary's 512 kJ appears only after the ride. |
-| 3 | `WKT-23` — The interval table on the post-ride summary | shown (DSN-05) | Both summaries are drawn (`05`, `L04`) and both omit the per-block table (Block, duration, target W, avg W, avg cadence, avg HR). The summary therefore cannot answer 'which block did I fade in', which is the first question after a structured session. |
-| 4 | `DEV-06` — Gap, stale-source and suspended-radio state | shown (DSN-02) | No frame shows a dropped sample, a stale value or a suspended BLE stack. A sensor that dies mid-ride leaves `04`/`L03` rendering the last number as if it were live — the exact failure DEV-06 and the robustness stance exist to prevent. |
-| 5 | `LIVE-06` — Per-source freshness and sample age | shown (DSN-02) | Same family, different surface: neither the stat rows nor the device chips carry the age of the last sample, so 'is this number now or 40 seconds ago' is unanswerable while riding. |
-| 6 | `SYNC-05` — Conflict policy and its screen | missing | `12`/`L10` draw only 'Connected · nothing synced yet' and `13`/`L12` only synced/pending words. A remotely edited or deleted ride has no state, no field diff and no keep-local / keep-remote / detach choice, so the 'never overwrite silently' promise has no UI to keep it. |
-| 7 | `DATA-03` — History filters, and the phone's route back into a ride | partial | Neither `13` nor `L12` has a date-range or template filter, and `13` has no workout column and no row action. With 200 rides (the stated acceptance case) the list is a scroll with no way to narrow it, and a phone-only athlete cannot reopen a past ride. |
-| 8 | `WKT-13` — Validate templates on load and report actionable errors | missing | No invalid-template state: a broken file fails silently, and the unused `empty-state` master is the right place for the message. The library shows no error, no reason and no path back to a valid template. |
-| 9 | `DATA-05` — Export (FIT / TCX / CSV) | missing | No share or export control on `05`, `L04` or `L11`. The self-hosting argument in DATA-05/DATA-11 — 'a ride that cannot be exported is not owned' — has no affordance on any screen. |
-| 10 | `PLT-03` — Read-only mirror, lease and handover | missing | No frame carries a read-only marker, a 'controlled by <device>' label or a Take over control; both clients are drawn as equally writable, which is precisely the two-writer situation CAP-07/CAP-08 exist to remove. |
+| 1 | `PLT-07` — Pair two of the operator's own devices (must) | missing | There is no way to make a cluster. The file now has six cluster frames, a membership table and a phone twin, and not one control that puts a second StatsBiker device on the WLAN: no QR, no rolling six-digit code, no unpair. Every v1 `must` in CAP-08 hangs off it — CLU-22 replicates "only between paired devices" and CLU-20 assumes a peer exists. |
+| 2 | `CLU-22` — Replicate only between paired devices (must) | missing | Replication is drawn without a trust scope: `REPLICATION` shows convergence per device and no line says which peers are eligible or what happens to an unpaired one. With PLT-07 absent the rule has nothing to be drawn against. |
+| 3 | `CLU-21` — Converge offline changes and state the replacement (must) | missing | An offline member is counted (`PENDING 2 changes`, `offline`) and the row's own test — the screen states that it replaced the local value — appears on no frame. Without it a discarded edit is indistinguishable from a converged one, which is the one failure the row exists to forbid. |
+| 4 | `PLT-08` — Trust a device only after pairing (must) | missing | Nothing closes the store or the sync channel to an unpaired device, and nothing shows a refusal. `Paired devices 3` on `09 Settings` is the peripheral count, not a trust list. |
+| 5 | `DATA-05` — Export (FIT / TCX / CSV) (must) | missing | No share or export control on `05`, `L04` or `L11`. "A ride that cannot be exported is not owned" — DATA-05 and DATA-11 — still has no affordance on any screen. |
+| 6 | `WKT-06` — Change a repeat count before Start (must) | missing | No repeat-count control on any of the 79 boards: the one edit that changes the shape of a session without changing its duration cannot be made. |
+| 7 | `CLU-02` — Six-digit admission with a 120 s window (should) | missing | The human half of PLT-07/08 — code shown, code presented, five attempts, removal taking effect — is drawn nowhere, so the trust model behind CLU-22 has no surface at either end. |
+| 8 | `LIVE-07` — Choose metrics and graphs per layout (should) | missing | No metric or layout picker: nothing chooses which numbers a layout shows, so the two layouts PLT-04 fixes are fixed for every athlete. |
+| 9 | `PLT-13` — Refuse a peer with an incompatible version (should) | missing | `Schema Version 3` is drawn; what happens to a peer that reports another version is not, and the row's whole point is refusing with a message instead of corrupting the store. |
+| 10 | `CLU-05` — A marginal device is ineligible for Main (should) | missing | The mesh can lose its only eligible Main and the page says nothing — `no eligible Main` appears on no frame; `DSN-10` draws the weak and lost links but not the rule that follows from them. |
 
-Close behind: `SYNC-07`'s audit log (a failed upload cannot be explained) and `PLT-21` on
-the phone (a denied permission has no route into system settings, only `L06` offers it).
+Close behind: `WKT-13` (invalid-template state), `DATA-07` / `DATA-08` (duplicate merge, trim and
+annotate), `ERG-04` (setpoint entries in the log) and the per-peripheral protocol and capability
+columns CLU-15 asks for. `SYNC-06` stays `missing` here but deserves a re-read: `DSN-07 · Upload
+failed` says `Repair … resets the backoff`, which implies a backoff that no frame draws.
 
 ## 5. The reverse direction: design elements with no requirement behind them
 
@@ -358,7 +383,7 @@ behind) or as dead UI (the spec is right and the element should go).
 | 2 | Notice toast and top-bar chip, `L09` (480×64 and 172×24) | NTC-02 allows exactly one surface per client and names the laptop's as 'the reserved rail', and CLU-12 forbids 'a modal, toast, sheet'. No feature describes a toast, and no frame contains a rail. | **Dead UI.** The laptop surface contradicts the requirement; the missing rail is a design gap, not an unrecorded feature. |
 | 3 | Paused-ride footer with `Resume`, `01 Home` (`37:30 · paused`) | No feature describes leaving a ride and coming back to it from Home. WKT-12's pause is in-ride, PLT-16 says leaving mid-workout is a separate guarded path, and nothing says the ride survives as a resumable tile. | **Unrecorded requirement.** This is a real state the product will have (background recording, PLT-22) and it needs a feature, not deletion. |
 | 4 | `Fallback trainer` and `Fallback power measurement — Not configured`, `L08` | DEV-04 covers two trainers connected at once and a per-metric priority; nothing describes a *designated* fallback device that is configured in advance and takes over on failure. | **Unrecorded requirement (or premature UI).** Either write the failover feature — it fits DEV-05/DEV-07 — or drop the two rows; today they promise a mechanism the spec never defines. |
-| 5 | `SIGNAL` column (`Good` / `Weak` plus bar), `L08`, and the three-dot score on `10` | Peripheral link scoring is CLU-04/CLU-19, both `should` v1.x cluster features. On a single-device v1 settings screen no feature asks for link quality, and CLU-19's '1–3 as three bars' is not what is drawn (a word plus a bar here, three dots there). | **Unrecorded requirement, prematurely rendered.** Useful even without a cluster, so record it as a v1 display rule — and then draw it one way, not two. |
+| 5 | `SIGNAL` column (`Good` / `Weak` plus bar), `L08`; the three-dot score on `10`; the `LINK` column (`●●● strong`) on `DSN-10`'s member rows | Link scoring is CLU-04/CLU-19, and both ask for a **peripheral** score: CLU-04 says "not the device" and CLU-19 says "no device-level rating is shown anywhere". Three renderings now exist and none of them scores what the requirements name — two score a device, one scores a pairing tile. | **A spec violation, not an unrecorded requirement.** `DSN-10`'s `LINK` column is the plainest case: a device rating inside the very table CLU-19 forbids it in. Pick one surface — per peripheral, three bars — and delete the other two. |
 | 6 | Tab bar (`01`, `13`) and the five-item laptop nav rail | No feature describes the navigation model. PLT-04 fixes two layouts, not the destinations, and no requirement says what the `Ride` tab shows when no ride is running. | **Unrecorded requirement.** The information architecture is real product surface and is currently specified only by the frames. |
 | 7 | `New workout` primary, `L01` header (160×40) | The only feature that could own it is WKT-15, the in-app editor, which is `could` and deprioritised. No editor screen exists in the file. | **Dead UI until WKT-15 ships.** It is the one primary action on the laptop library and it leads nowhere. |
 | 8 | `Disconnect` destructive action, `12` and `L10` (358×56 / 200×40, `#FF6B6B`) | SYNC-16 describes four switches; SYNC-09 describes credential replacement. No feature describes disconnecting a destination, what happens to the queue, or whether rides stay queued. | **Unrecorded requirement.** A destructive action with undefined consequences on the sync queue is the riskiest unrecorded element in the file. |
@@ -377,7 +402,9 @@ one element the product plainly needs and the spec has no row for.
   arc geometry, fill and trace shape were not measured and are never used to credit a feature;
   rows where only a visual could prove the point say so.
 - Counts: 141 active features (17 / 16 / 29 / 15 / 0 / 16 / 25 / 23 by capability; nine
-  CAP-05 rows dropped), 24 frames.
+  CAP-05 rows dropped). The page held 79 root boards at the 2026-12-10 cluster pass: the 24
+  frames of §1 plus the `DSN-*` and `TV*` screens, of which the ten the cluster and platform
+  rows cite are listed under §1.
 - Reproduce the requirement side with `cov_dump.py` + `cov_features.py` and the design side with
   the frame walk in this repository's audit scripts; the judgement table is `cov_map.py`.
 
@@ -448,3 +475,72 @@ and no clipped text. No board was edited in this batch, so nothing else could mo
 Remaining open after this batch: 55 `missing` (44 of them design gaps), 35 `partial`, 38 `shown`,
 13 `interaction only`. Still the expensive ones by design: `DATA-05/08/10` (export, trim, backup),
 `SYNC-10/11` second destinations, `LIVE-07` layout picker, `PLT-07/08` device pairing and `CLU-*`.
+
+## 9. Closure batch three — 2026-12-10
+
+DSN-10 was built today and this batch reconciles the two blocks it was built for: all 23 CAP-08
+rows and the CAP-07 rows that name a surface (`PLT-03`, `PLT-06`, `PLT-07`, `PLT-08`, `PLT-11`,
+`PLT-13`, `PLT-23`). `PLT-09` was closed in the same pass because `DSN-08 · Data & privacy`
+already carried it and its old evidence ("`Version 0.1.0` on 09 only") was simply wrong.
+
+Nothing was assumed from frame names. The six `DSN-10` frames, `09 Settings`, `L07 Settings`,
+`TV1 Connect`, `TV2 Workout` and both `DSN-08 · Data & privacy` frames were exported and read
+child by child; the read-only run changed no board. Eighteen rows left `missing`, `PLT-09`
+left `partial`, and four `partial` rows had their evidence rewritten to what is actually on the
+page.
+
+| Feature | Before | After | Frame that carries it | What on the frame proves it |
+|---|---|---|---|---|
+| `CLU-03` | missing | shown | `DSN-10 · Cluster — laptop`, `- phone` | `MEMBERS` with `ROLE` / `OWNS` / `CONTROLS` as separate columns; phone twin as name + `meta` |
+| `CLU-07` | missing | shown | `DSN-10 · Cluster — laptop` | `LEASES` with `PERIPHERAL` / `OWNER` / `CONTROLLER` / `FENCE 41` / `TTL 2.1 s left`, re-granted at `fence 12` |
+| `CLU-09` | missing | shown | `DSN-10 · Cluster — laptop`, `- phone` | `joining` + `snapshot 68 %` + `snapshot 1.2/1.8 MB`, not yet `current` |
+| `CLU-18` | missing | shown | `DSN-10 · Cluster — failover — laptop` | leases re-owned under a new fence, unreachable power meter `lost` / `no samples` / `re-claim` |
+| `PLT-11` | missing | shown | `DSN-08 · Data & privacy — phone`, `- laptop` | `Telemetry Off`, one switch per destination, "no third-party call … by default" |
+| `PLT-23` | missing | shown | `TV1 Connect`, `TV2 Workout` | 1920×1080 ten-foot workout layout, remote-only action, `Live from MacBook · WLAN` |
+| `PLT-09` | partial | shown | `DSN-08 · Data & privacy — laptop` | `Schema Version 3`, `Migrated v2 → v3`, `Roll back to version 2`, backup-before-migration rule |
+| `CLU-01` | missing | partial | `DSN-10 · Cluster — laptop` | members list with `OWNS` / `CONTROLS` / `LINK`; no device ID, no wired-vs-Wi-Fi class |
+| `CLU-06` | missing | partial | `DSN-10 · Cluster — laptop` (4 variants) | `Quorum 2 of 3` chip; no `no quorum` state, no majority rule on the frame |
+| `CLU-08` | missing | partial | `DSN-10 · Cluster — laptop` | replicated inventory with owner + controller, `PENDING 2 changes`; artefacts never named |
+| `CLU-10` | missing | partial | `DSN-10 · Cluster — read-only — laptop`, `· take over` | `controlled by Pixel 8 · phone`, `Read-only` chip, dimmed actions, `Take over` → confirm |
+| `CLU-11` | missing | partial | `DSN-10 · Cluster — take over`, `· failover` | `silent 14 s`, TTL `0.9 s left`, promotion to `Main`; no same-plan/same-ride-ID statement |
+| `CLU-12` | missing | partial | `DSN-10 · Cluster — failover — laptop`, `- phone` | role-change notice inline on both clients; no quorum-loss or link-step notice |
+| `CLU-13` | missing | partial | `TV2 Workout`, `TV1 Connect` | display-only TV at ten feet; the TV is in no `MEMBERS` table, so quorum/Main is unstated |
+| `CLU-16` | missing | partial | `DSN-10 · Cluster — read-only — laptop` | a member that owns nothing renders another device's session; no `via <device>` label |
+| `CLU-20` | missing | partial | `DSN-10 · Cluster — laptop`, `DSN-08 · Data & privacy` | `LAST CONVERGED` / `PENDING` / `current` per device; completeness never stated |
+| `CLU-23` | missing | partial | `DSN-10 · Cluster — laptop`, `- phone` | `LAST CONVERGED 0.2 s ago`, `PENDING 0 changes`, `STATE current/sending/stale/offline` |
+| `PLT-03` | missing | partial | `DSN-10 · Cluster — read-only — laptop`, `· take over`, `· confirm` | one named holder, read-only member, explicit handover "2 leases released"; no read-only **ride** screen |
+| `PLT-06` | missing | partial | `DSN-10 · Cluster — laptop`, `DSN-08 · Data & privacy` | per-device replica state and the same store line (`47 · 1.2 GB`) on both clients |
+
+Rewritten without a status change: `CLU-04` and `CLU-19` (the new `LINK` column scores the
+device, which CLU-04 forbids and CLU-19 bans outright), `CLU-15` (`OWNS` publishes what each
+member holds), `CLU-17` (one controller per lease with a fence).
+
+Left alone because nothing on the page shows the element the row demands: `CLU-02` (no
+six-digit code anywhere — checked the whole page for a six-digit run), `CLU-05` (no `no
+eligible Main`), `CLU-14` (out of scope without a relay), `CLU-21` (no replacement statement),
+`CLU-22` (no pairing scope), `PLT-07` (no QR or rolling code), `PLT-08` (no trust list),
+`PLT-13` (no incompatible-peer message).
+
+**Counts.** The rows stood at 38 shown, 34 partial, 56 missing (45 design gaps) and 13
+interaction only when this batch started. After: **45 shown, 45 partial, 38 missing (27 design
+gaps), 13 interaction only** — 32 % of the 141 active features now have a frame that renders
+them. One inherited arithmetic error was corrected on the way: `CAP-01`'s heading had said
+7 partial / 3 missing since an earlier batch while its own rows count 6 / 4, so the old §3
+totals were a row out. Every number above is recounted from the rows, per capability.
+
+**Discrepancies found and left for their owners** (none edited here):
+
+1. `dsn-10-cluster.md` §"Decisions" item 4 says the frame states the quorum as
+   `floor(3/2)+1 = 2`. It does not: `sec-quorum` holds one `cmp / chip-status` (`Quorum 2 of 3`)
+   and no body text. CLU-06 therefore stays `partial`.
+2. `requirements.md` moved `PLT-23` to the TV block as `TV-10` on 2026-12-07 (line 508); this
+   matrix still counts it inside CAP-07's 25. The totals above keep the matrix's 141 features —
+   the renumbering is a requirement-side bookkeeping item, not a design one.
+3. `DSN-10 · Cluster — phone` draws two `REPLICATION` rows (laptop, tablet) where the laptop
+   frames draw three (Pixel 8 `offline` is missing on the phone), and the phone `LEASES` block
+   has no `FENCE` column at all.
+4. `DSN-08 · Data & privacy` also carries the surface for `DATA-09` (retention, "Keep raw
+   forever") and `DATA-10` (backup copy, back up now, restore). CAP-04 was not touched in this
+   batch on purpose — those two rows need their own read, and both are `missing` today.
+5. `SYNC-06` says `missing`, but `DSN-07 · Upload failed` carries `Repair … resets the
+   backoff`. Worth a re-read next time CAP-06 is in scope.
