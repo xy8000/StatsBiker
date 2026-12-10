@@ -85,16 +85,15 @@ centre. Measured on a 4× export of the master:
 | Element | Box | Ink |
 | --- | --- | --- |
 | `exit-glyph` | 24 × 24 at `10, 10` inside `exit` → page y 20–44 | `×` inks y 26–33, **centre 29.5** |
-| title `name` | 958 × 32 at `84, 15` | caps ink y 22–37, **cap centre 30.0** |
+| title `name` | 958 × 32 at `84, 15` | caps ink y 22–37, **cap centre 29.5** |
 | title before the fix | at `84, 6` | caps y 13–29, **cap centre 21.0** — 8.5 px above the glyph |
 
 So the title was the wrong element: the `exit` zone (44 × 44 at `24, 10`) and
 its 24 × 24 glyph are fixed by the header rule, while the title carried the
 screen header's `y = 6` with no subtitle under it. `y = 15` puts the 24/600 cap
-centre at 30.0 against the glyph's 29.5 — **0.5 px**, inside the 1 px tolerance,
+centre at 29.5, **level with the glyph's 29.5 — 0.0 px** on the rendered export,
 and both sit on the band's optical centre (caps 22–37 in a 64 band). Nothing
-else moved; a fractional `y = 14.5` would make it 0.0 but buys a half-pixel text
-offset that blurs the raster.
+else moved; `y = 14.5` would put the caps 0.5 px high for no gain.
 
 **Why `y = 6` is right on `cmp / screen-header` and wrong here.** That header is
 a two-line block: title 32 high at `6` plus subtitle 20 high at `38` fills
@@ -120,7 +119,7 @@ needed correcting.
    both `center`; never let the glyph own the hit box.
 4. Start the title at `edge + 44 + 16`; if the shell also has a subtitle, give
    it the same x and stack it under the title. **One line → `y = 15`** (32-high
-   box, cap centre 30.0); **two lines → `y = 6`** with the subtitle at `y = 38`
+   box, cap centre 29.5); **two lines → `y = 6`** with the subtitle at `y = 38`
    (the 6–58 block is what is centred, not the title line).
 5. Reserve the right slot by its **right edge** at `width − 24` and its
    vertical centre, then size the title box to stop 16 px short of it.
@@ -339,13 +338,13 @@ The dot was drawn to the row centre on every one of these rows, which put it
 3–10 px below the name — the defect the crop shows as "the dot is aligned to the
 divider".
 
-| Site | Dot box | Label box | Dot centre vs cap centre, after |
+| Site | Dot box | Label box | Measured dot centre vs cap centre, after |
 | --- | --- | --- | --- |
-| `cmp / cluster-row-wide` (1152 × 56) | 8 × 8 at `4, 12` | 16/600 at `24, 8`, 300 × 20 | 16.0 vs 16.0, **0.0** |
-| `cmp / cap-row-wide` (560 × 56) | 8 × 8 at `0, 22` | 15/600 at `20, 0`, 340 × 56 | 26.0 vs 26.0–26.5, **≤0.5** |
-| `DSN-01 · Devices` table rows (7, hand-built) | 6 × 6 at `600, 14` | 15/600 at `180, 8`, 280 × 20 | 17.0 vs 16.5–17.0, **≤0.5** |
+| `cmp / cluster-row-wide` (1152 × 56) | 8 × 8 at `4, 12` | 16/600 at `24, 8`, 300 × 20 | dots ink at 16.0, caps 16.0 — **−0.5** |
+| `cmp / cap-row-wide` (560 × 56) | 8 × 8 at `0, 22` | 15/600 at `20, 0`, 340 × 56 | **−0.5 to −1.0** |
+| `DSN-01 · Devices` table rows (7, hand-built) | 6 × 6 at `600, 14` | 15/600 at `180, 8`, 280 × 20 | **0.0 to +0.5** |
 | `DSN-01 · Pair` tiles, 15/600 name | 6 × 6 at `16, 17` | 15/600 at `32, 12`, 220–240 × 18 | **0.0** |
-| `DSN-01 · Pair` tiles, 13/400 name | 6 × 6 at `16, 18` | 13/400 at `32, 12`, 220 × 18 | **0.5** |
+| `DSN-01 · Pair` tiles, 13/400 name | 6 × 6 at `16, 18` | 13/400 at `32, 12`, 220 × 18 | **−0.5** |
 | `DSN-01 · Add device` tiles, 15/600 name | 6 × 6 at `16, 16` | 15/600 at `32, 10`, 300 × 20 | **0.0** |
 | `DSN-01 · Add device` tiles, 15/400 name | 6 × 6 at `16, 15` | 15/400 at `32, 8`, 300 × 20 | **0.0** |
 | `L08 Devices` rail | 6 × 6 at `24, 750/772/794` | 11/400 at `38, 746/768/790`, 178 × 14 | already centred: 753 vs 753 |
