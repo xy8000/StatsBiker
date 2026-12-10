@@ -367,6 +367,11 @@ Rules:
   `dot.visible = false` (name-only rows) and the row is still a `cap-row-wide`
   instance, so it inherits the master's `22` and renders nothing — correct, and
   it must stay invisible rather than be counted as a passing row.
+- **`L08 Devices` is not a dot row.** Its device list draws signal bars where the
+  other device lists draw the dot, so the frame has no dot-plus-name rows at all
+  and none of the hand-built moves above touch it. Only its three rail dots sit
+  at `24, 750/772/794`, and those were already centred — which is why `L08`
+  appears once in the table and not in the sixteen.
 
 ## `DSN-10 · Cluster — laptop` — the quorum block
 
