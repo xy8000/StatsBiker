@@ -19,7 +19,7 @@ the right slot differ, because those follow the shell.
 | control zone | `back` 44 × 44 at `264, 10` | `back` 44 × 44 at `0, 0` | `exit` 44 × 44 at `24, 10` |
 | glyph | 9 × 18 chevron at `17.5, 13` | `‹` 24 × 24 at `10, 10`, 18/600 | `×` 24 × 24 at `10, 10`, 18/600 |
 | title x | 324 | 60 | 84 |
-| title box | 700 × 32 at `324, 6`, 24/600 | 246 × 30 at `60, 9`, 24/600 | 958 × 32 at `84, 6`, 24/600 |
+| title box | 700 × 32 at `324, 6`, 24/600 | 246 × 30 at `60, 9`, 24/600 | 958 × 32 at `84, 15`, 24/600 |
 | subtitle | 700 × 20 at `324, 38`, 13/400 | 246 × 16 at `60, 30`, 13/400 | — (ride has no subtitle) |
 | right slot | `menu-slot` 40 × 40 at `1376, 12` | `action-slot` 44 × 44 at `314` | `cmp / notice-row` 358 × 44 at `1058, 10` |
 | hides the control? | yes, six screens; title then starts at 264 | no | no |
@@ -77,6 +77,40 @@ master edit the eight instances read `44 × 44` at `24, 10`, glyph `24 × 24` at
 override**: every copy followed the master, so no per-instance correction was
 needed.
 
+### The header centre line
+
+The ride header has **one optical line**, and it is the glyph's ink, not a box
+centre. Measured on a 4× export of the master:
+
+| Element | Box | Ink |
+| --- | --- | --- |
+| `exit-glyph` | 24 × 24 at `10, 10` inside `exit` → page y 20–44 | `×` inks y 26–33, **centre 29.5** |
+| title `name` | 958 × 32 at `84, 15` | caps ink y 22–37, **cap centre 30.0** |
+| title before the fix | at `84, 6` | caps y 13–29, **cap centre 21.0** — 8.5 px above the glyph |
+
+So the title was the wrong element: the `exit` zone (44 × 44 at `24, 10`) and
+its 24 × 24 glyph are fixed by the header rule, while the title carried the
+screen header's `y = 6` with no subtitle under it. `y = 15` puts the 24/600 cap
+centre at 30.0 against the glyph's 29.5 — **0.5 px**, inside the 1 px tolerance,
+and both sit on the band's optical centre (caps 22–37 in a 64 band). Nothing
+else moved; a fractional `y = 14.5` would make it 0.0 but buys a half-pixel text
+offset that blurs the raster.
+
+**Why `y = 6` is right on `cmp / screen-header` and wrong here.** That header is
+a two-line block: title 32 high at `6` plus subtitle 20 high at `38` fills
+`6–58`, i.e. the *block* is centred in the 64 band, and its chevron is drawn as
+a 9 × 18 path at `17.5, 13` so its ink (13–31, centre 22) meets the title line
+(centre 21). Copying `y = 6` into a header without a subtitle leaves the line
+11 px above the band centre — which is exactly what the crop showed, with the
+`×` reading low against it.
+
+All eight `cmp / ride-topbar` instances were re-read after the master edit
+(`L03 Ride`, `L05 Free ride`, `L09 Notice dialog`, `DSN-02 · Stale — laptop
+ride`, `DSN-02 · Stale — laptop free ride`, `DSN-02 · Reconnected — laptop
+ride`, `DSN-03 · Rail — laptop ride`, `DSN-03 · Rail — three notices`): every
+one reports `name.parentY = 15`. **No per-instance y override exists**, so none
+needed correcting.
+
 ## Rule for a new header
 
 1. Take the shell's left content edge: `0` on phone, `24` on a full-bleed
@@ -85,7 +119,9 @@ needed.
 3. Put a **24 × 24** glyph at `10, 10` inside it, `align` and `verticalAlign`
    both `center`; never let the glyph own the hit box.
 4. Start the title at `edge + 44 + 16`; if the shell also has a subtitle, give
-   it the same x and stack it under the title.
+   it the same x and stack it under the title. **One line → `y = 15`** (32-high
+   box, cap centre 30.0); **two lines → `y = 6`** with the subtitle at `y = 38`
+   (the 6–58 block is what is centred, not the title line).
 5. Reserve the right slot by its **right edge** at `width − 24` and its
    vertical centre, then size the title box to stop 16 px short of it.
 6. A header that hides its control may reclaim the zone — the title moves to
@@ -292,8 +328,72 @@ The placement is derived from the axis, never copied as a coordinate:
 Measured 2026-12-09 in `profile-panel` / `profile` / `graph` local coordinates;
 the card row is identical in `L03`, `L09`, `L11`, `DSN-02` and `DSN-03`.
 
+## Dot beside a label — vertical centre
+
+A dot that marks a **named device** is centred on the label's **cap-height
+centre**, not on the label's box centre and never on the row's box centre.
+
+Text with `verticalAlign: center` sits low in its box: for 13–16 px labels the
+cap centre is **2 px above the box centre**, and at 24/600 it is 1.5 px above.
+The dot was drawn to the row centre on every one of these rows, which put it
+3–10 px below the name — the defect the crop shows as "the dot is aligned to the
+divider".
+
+| Site | Dot box | Label box | Dot centre vs cap centre, after |
+| --- | --- | --- | --- |
+| `cmp / cluster-row-wide` (1152 × 56) | 8 × 8 at `4, 12` | 16/600 at `24, 8`, 300 × 20 | 16.0 vs 16.0, **0.0** |
+| `cmp / cap-row-wide` (560 × 56) | 8 × 8 at `0, 22` | 15/600 at `20, 0`, 340 × 56 | 26.0 vs 26.0–26.5, **≤0.5** |
+| `DSN-01 · Devices` table rows (7, hand-built) | 6 × 6 at `600, 14` | 15/600 at `180, 8`, 280 × 20 | 17.0 vs 16.5–17.0, **≤0.5** |
+| `DSN-01 · Pair` tiles, 15/600 name | 6 × 6 at `16, 17` | 15/600 at `32, 12`, 220–240 × 18 | **0.0** |
+| `DSN-01 · Pair` tiles, 13/400 name | 6 × 6 at `16, 18` | 13/400 at `32, 12`, 220 × 18 | **0.5** |
+| `DSN-01 · Add device` tiles, 15/600 name | 6 × 6 at `16, 16` | 15/600 at `32, 10`, 300 × 20 | **0.0** |
+| `DSN-01 · Add device` tiles, 15/400 name | 6 × 6 at `16, 15` | 15/400 at `32, 8`, 300 × 20 | **0.0** |
+| `L08 Devices` rail | 6 × 6 at `24, 750/772/794` | 11/400 at `38, 746/768/790`, 178 × 14 | already centred: 753 vs 753 |
+
+Rules:
+
+- **Set the dot's `y` from the label, not from the row.** Working number: dot
+  centre = label `parentY` + label height/2 − 2 for 13–16 px labels (−1.5 at
+  24/600). Then export the frame once and read the ink; a 1 px correction is
+  normal because cap height depends on the face.
+- **The cluster and readiness rows are masters, so their fix belongs there.**
+  `cluster-row-wide` covers the nine `DSN-10` rows (3 `member-*`, 3 `lease-*`,
+  3 `replica-*`); `cap-row-wide` covers the `DSN-09` BUILD, CAPABILITIES and
+  LOGS rows. No screen change was needed for either.
+- **The `DSN-01` device rows are hand-built** — the pairing tiles, the
+  add-device tiles and the seven Devices table rows have no master between them
+  and the frame, so each dot was moved in place (7 + 5 + 4). A `cmp /
+  device-row` is still missing; see Open gaps.
+- **A hidden dot is not an aligned dot.** The BUILD rows on `DSN-09` carry
+  `dot.visible = false` (name-only rows) and the row is still a `cap-row-wide`
+  instance, so it inherits the master's `22` and renders nothing — correct, and
+  it must stay invisible rather than be counted as a passing row.
+
+## `DSN-10 · Cluster — laptop` — the quorum block
+
+The block is three items: the `QUORUM` section label, the `cmp / chip-status`
+instance reading `Quorum 2 of 3`, and the `LEASES` label below it. It carries
+**no explanatory caption**: the value and its denominator are the statement, and
+the formula is not the design's job. The removed layer was `quorum-note`,
+976 × 36 at `440, 334`, 12/400:
+
+> `Majority floor(3/2)+1 = 2, held by Main and Mirror. Renewed 0.4 s ago on
+> three 500 ms heartbeats; the joining tablet counts only after its snapshot
+> lands.`
+
+There is no phone twin — the string existed once, on this frame. The members
+and their roles stay in the `MEMBERS` table above; removing the sentence left
+the chip as the block's only content and no empty band (the next label starts
+at `y = 408`, 44 px under the chip).
+
 ## Open gaps
 
+- **`cmp / device-row` does not exist.** A dot plus a 15/600 name (and often a
+  11/400 meta line and an action) is hand-built in sixteen places: the seven
+  `DSN-01 · Devices` table rows, five pairing tiles (four in `DSN-01 · Pair —
+  nearby and role`, one in `— failed`) and the four add-device tiles. Each was
+  centred in place for this pass; the next one that drifts has no master to
+  hold it.
 - **`cmp / notice-card` does not exist.** The expanded notice in the laptop rail
   (`notice-card`, 288 × 236: `severity-stripe` 3 px, `severity-icon` 16 × 16,
   title 13/600, phase label, body, split action pair, caption) is hand-built in
