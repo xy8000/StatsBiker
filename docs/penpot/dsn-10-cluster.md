@@ -21,9 +21,9 @@ three tables. The ride-side states (read-only mirror, `Take over`, failover) are
 3. **A role never rests on hue.** Every row carries the dot, the role word (`Main`, `Mirrored`,
    `joining`, `lost`) and a state word (`writes`, `read-only`, `snapshot 68 %`, `re-claim`).
    The dot is the scan aid, not the message.
-4. **Quorum wording follows CLU-06 literally.** `Quorum 2 of 3`, with the majority stated as
-   `floor(3/2)+1 = 2`, and the joining tablet explicitly not counted until its snapshot lands —
-   otherwise a reader could believe a third live member is already voting.
+4. **Quorum wording follows CLU-06 literally.** `Quorum 2 of 3`, with the majority the requirement
+   defines as `floor(3/2)+1 = 2`. The frame carries the chip only — the arithmetic and the
+   `no quorum` state are not drawn, so **CLU-06 stays partial**, not shown.
 5. **A lost peripheral is a row state, not only a notice.** `lost` + `re-claim` in the lease
    table says what can be done where the operator is looking; the reserved-rail notice
    (CLU-12) still announces the same event — that notice lives on the ride frames, next unit.
@@ -46,7 +46,7 @@ instance clips them.
 
 | frame | size | position | what it shows |
 |---|---|---|---|
-| `DSN-10 · Cluster — laptop` | 1440×900 | 0, 47 600 | MEMBERS (3), QUORUM (`Quorum 2 of 3` + the majority rule), LEASES (trainer, HR strap, power meter `lost`), REPLICATION (Main current, Mirror sending 2, tablet joining 68 %) |
+| `DSN-10 · Cluster — laptop` | 1440×900 | 0, 47 600 | MEMBERS (3), QUORUM (`Quorum 2 of 3` chip only), LEASES (trainer, HR strap, power meter `lost`), REPLICATION (Main current, Mirror sending 2, tablet joining 68 %) |
 
 `cmp / screen-header` with title `Cluster` and subtitle hidden, `cmp / nav-rail` with the active
 marker moved to Settings by per-instance `active-bar` visibility. Band C9 starts at y 47 600;

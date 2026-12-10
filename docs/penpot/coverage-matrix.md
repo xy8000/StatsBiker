@@ -164,7 +164,7 @@ exactly as in the layer list.
 
 ### CAP-04 — Ride persistence and history
 
-15 features · **1 shown**, 3 partial, 10 missing, 1 interaction only.
+15 features · **1 shown**, 4 partial, 9 missing, 1 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -172,7 +172,7 @@ exactly as in the layer list.
 | `DATA-02` | 373 | Finalise a ride exactly once into an immutable summary (start, end, duration, work, averages,… | `05`, `L04` | **interaction only** | The two summary screens are the output of finalise-once; 'exactly once' cannot be static. |
 | `DATA-03` | 374 | List history with date, duration, work and sync state, filterable by date range and template… | `13`, `L12` | **partial** | Rows with date, duration, work (one phone row only) and sync state; no filter or sort control, no workout column on the phone, no per-row action that reopens a ride from the phone. |
 | `DATA-04` | 375 | Show a ride detail view that is a graph, not a report (2026-12-06): the whole ride's power and… | `L11` | **shown** | Whole-ride chart with W and bpm axes, one facts line, one devices+sync line; the hover cursor is interaction. |
-| `DATA-05` | 376 | Export any ride as FIT (the primary export), TCX and CSV, reproducing every stored sample… | — | **missing** | No export or share action on 05, L04 or L11. |
+| `DATA-05` | 376 | Export any ride as FIT (the primary export), TCX and CSV, reproducing every stored sample… | `L04`, `13`, `DSN-11` ×8 | **partial** | `Export` as a fourth action in `L04`'s band (664,812, 200×40); per-row `Export` in `13 History` (292,52 in each row); the choice surface states `2,997 samples · 6 laps · FTP 225 W` with FIT primary / TCX / CSV, and exporting / written / failed exist in both bands. **Missing:** the file itself (laps with target power, gap events, the source-change field), the FIT round-trip check, and any phone action on `05` itself — the bar has 26 px free, so the phone entry is the history row. |
 | `DATA-06` | 377 | Keep raw samples separate from derived metrics so analysis can be recomputed after a formula… | — | **missing** | Internal (raw vs derived); no surface. |
 | `DATA-07` | 378 | Detect and merge duplicate rides (same start and device set, or same content hash) without… | — | **missing** | No duplicate-merge prompt or already-merged state. |
 | `DATA-08` | 379 | Allow trimming, renaming and annotating a ride as a new revision rather than mutating the raw… | — | **missing** | No trim, rename or annotate action. |
@@ -297,22 +297,22 @@ under their new capabilities.
 | CAP-01 — Ride capture and device connectivity | 17 | 6 | 6 | 4 | 1 | 0 | 35 % |
 | CAP-02 — Live view and graphs | 16 | 8 | 4 | 3 | 1 | 0 | 50 % |
 | CAP-03 — Workout library and execution | 29 | 12 | 8 | 4 | 5 | 0 | 41 % |
-| CAP-04 — Ride persistence and history | 15 | 1 | 3 | 10 | 1 | 0 | 7 % |
+| CAP-04 — Ride persistence and history | 15 | 1 | 4 | 9 | 1 | 0 | 7 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 9 | — |
 | CAP-06 — Interoperability and sync | 16 | 3 | 4 | 7 | 2 | 0 | 19 % |
 | CAP-07 — Platform and operations | 25 | 11 | 6 | 5 | 3 | 0 | 44 % |
 | CAP-08 — Local multi-device cluster | 23 | 4 | 14 | 5 | 0 | 0 | 17 % |
-| **Total** | **141** | **45** | **45** | **38** | **13** | **9** | **32 %** |
+| **Total** | **141** | **45** | **46** | **37** | **13** | **9** | **32 %** |
 
 Nine CAP-05 rows are `dropped` and excluded from the active totals; ANA-10, ANA-11 and
 ANA-12 are counted under their new capabilities. Three rows are withdrawn (DEV-09, LIVE-08,
 LIVE-09) and are counted as `missing` only because the status vocabulary has no value for
 "nothing owed"; they owe no design and are excluded from §4.
 
-Of the 38 `missing` rows, 11 have no user surface at all (withdrawn, internal,
-or explicitly out of scope in v1), so 27 are design gaps on a screen that should exist.
+Of the 37 `missing` rows, 11 have no user surface at all (withdrawn, internal,
+or explicitly out of scope in v1), so 26 are design gaps on a screen that should exist.
 Every one of those is named in the matrix, and §4 ranks the ten that hurt most. Counts are as
-of the 2026-12-10 cluster pass (§9); §7 and §8 are the two earlier batches of the same day.
+of the 2026-12-10 export pass (§10); §7–§9 are the three earlier batches of the same day.
 
 ### Weakest coverage
 
@@ -321,7 +321,7 @@ evidence (`shown` + `partial`):
 
 | Rank | Capability | Evidenced | Missing | Why it is weak |
 |---|---|---|---|---|
-| 1 | CAP-04 — Ride persistence and history | 4/15 (27 %) | 10 | The summary and history are drawn, but the whole data-ownership half (export, trim, duplicate merge, retention, snapshot provenance) has no control anywhere. |
+| 1 | CAP-04 — Ride persistence and history | 5/15 (33 %) | 9 | The summary, history and export are drawn; trim, duplicate merge, retention and the snapshot provenance behind a ride's FTP still have no control anywhere. |
 | 2 | CAP-06 — Interoperability and sync | 7/16 (44 %) | 7 | The happy path, the conflict screen and the audit log are drawn; retry backoff, per-ride repair, credential entry, a second destination and field mapping are not. |
 | 3 | CAP-07 — Platform and operations | 17/25 (68 %) | 5 | Diagnostics, privacy, migration, the TV build and the cluster screen are now drawn; what is not is device trust — `PLT-07`, `PLT-08` and `PLT-13` have no screen and `PLT-06`'s complete replica is stated nowhere. |
 | 4 | CAP-08 — Local multi-device cluster | 18/23 (78 %) | 5 | Four rows are fully closed and the tables are thorough, but 14 are `partial` by one named element each: the cluster's semantics — who may write, `no eligible Main`, convergence — are described in the frames' doc, not drawn on them. |
@@ -359,7 +359,7 @@ closed by the three 2026-12-10 batches (`§7`, `§8`, `§9`) has left this list.
 | 2 | `CLU-22` — Replicate only between paired devices (must) | missing | Replication is drawn without a trust scope: `REPLICATION` shows convergence per device and no line says which peers are eligible or what happens to an unpaired one. With PLT-07 absent the rule has nothing to be drawn against. |
 | 3 | `CLU-21` — Converge offline changes and state the replacement (must) | missing | An offline member is counted (`PENDING 2 changes`, `offline`) and the row's own test — the screen states that it replaced the local value — appears on no frame. Without it a discarded edit is indistinguishable from a converged one, which is the one failure the row exists to forbid. |
 | 4 | `PLT-08` — Trust a device only after pairing (must) | missing | Nothing closes the store or the sync channel to an unpaired device, and nothing shows a refusal. `Paired devices 3` on `09 Settings` is the peripheral count, not a trust list. |
-| 5 | `DATA-05` — Export (FIT / TCX / CSV) (must) | missing | No share or export control on `05`, `L04` or `L11`. "A ride that cannot be exported is not owned" — DATA-05 and DATA-11 — still has no affordance on any screen. |
+| 5 | `DATA-05` — Export (FIT / TCX / CSV) (must) | partial (DSN-11) | The action and the three states exist on both clients, but the file's content contract is the hard part: FIT laps with target power, gap events, the source-change field and a validator round trip are not on any frame. `05` itself still has no action (its bar leaves 26 px), so the phone entry is the row action in `13`. |
 | 6 | `WKT-06` — Change a repeat count before Start (must) | missing | No repeat-count control on any of the 79 boards: the one edit that changes the shape of a session without changing its duration cannot be made. |
 | 7 | `CLU-02` — Six-digit admission with a 120 s window (should) | missing | The human half of PLT-07/08 — code shown, code presented, five attempts, removal taking effect — is drawn nowhere, so the trust model behind CLU-22 has no surface at either end. |
 | 8 | `LIVE-07` — Choose metrics and graphs per layout (should) | missing | No metric or layout picker: nothing chooses which numbers a layout shows, so the two layouts PLT-04 fixes are fixed for every athlete. |
@@ -532,7 +532,8 @@ totals were a row out. Every number above is recounted from the rows, per capabi
 
 1. `dsn-10-cluster.md` §"Decisions" item 4 says the frame states the quorum as
    `floor(3/2)+1 = 2`. It does not: `sec-quorum` holds one `cmp / chip-status` (`Quorum 2 of 3`)
-   and no body text. CLU-06 therefore stays `partial`.
+   and no body text. CLU-06 therefore stays `partial`. **Fixed in §10** — the doc now says the
+   chip is the only quorum element on the frame.
 2. `requirements.md` moved `PLT-23` to the TV block as `TV-10` on 2026-12-07 (line 508); this
    matrix still counts it inside CAP-07's 25. The totals above keep the matrix's 141 features —
    the renumbering is a requirement-side bookkeeping item, not a design one.
@@ -544,3 +545,50 @@ totals were a row out. Every number above is recounted from the rows, per capabi
    batch on purpose — those two rows need their own read, and both are `missing` today.
 5. `SYNC-06` says `missing`, but `DSN-07 · Upload failed` carries `Repair … resets the
    backoff`. Worth a re-read next time CAP-06 is in scope.
+
+## 10. DATA-05 export — 2026-12-10
+
+`DATA-05` was the last CAP-04 row with no affordance at all. It is now **partial**: the action, the
+three-format choice and the three states are drawn on both clients; what is not drawn is the file's
+content contract (FIT laps with target power, gap events, the failover source field) and the
+validator round trip, neither of which a static frame can prove.
+
+| what | frame | box |
+|---|---|---|
+| fourth action, laptop | `L04 Summary` | `cmp / button-secondary` `Export` at 664, 812 (abs 664, 16912) · 200×40 |
+| entry, phone | `13 History` | `Export` 11/600 `#5B8CFF` at 292, 52 in each of the five rows |
+| choice + 3 states, phone | `DSN-11 · Export / Exporting / Exported / Export failed — phone` | 414/828/1242/1656, 6400 · 390×844 |
+| choice + 3 states, laptop | `DSN-11 · Export / Exporting / Exported / Export failed — laptop` | 0/1488/2976/4464, 48 700 · 1440×900 |
+
+**Why the phone summary gets no fourth action.** `L04`'s band (y 812, h 40) leaves 264→880 free;
+`Export` sits at 664→864 with a 16 px gutter to `Quit` and the same 40 px baseline, and nothing in
+the row moves. `05`'s bar (390×88 at 756) uses 332 of its 358 px on slots 132 + 200, leaves **26 px**
+— less than a tap target — and the content column is flush with the bar, so a third slot would
+re-flow `Done` 200→114. The phone's entry is therefore a per-row `Export` in the ride's own list on
+`13 History`, which is also the only route that exports a ride other than the one just finished.
+
+**Surfaces.** Phone: the existing bottom sheet (45 % scrim, 390×292 card at 0,552, grabber, 18/600
+title, ✕, `FORMAT` on a `cmp / segmented-3` with FIT selected, `Export FIT` 358×48). Laptop: a
+406×274 dialog at 517,313 (bg `#1F2630`, 1 px `#2A3340`, radius 12) with the same anatomy and
+171-wide actions. The page has no popover master, and `cmp / notice-dialog` — the only dialog
+master — has a fixed head/body/two-action structure that an instance cannot host a format control
+in, so the dialog is a `dialog` board cloned per state (`missing master: export-dialog`).
+
+**The line that answers "what is in the file".** `50:00 · 2,997 samples · 6 laps · FTP 225 W ·
+HR max 185` — sample count, interval boundaries and the athlete values the ride was ridden at
+(DATA-13), one line, no paragraph. FIT is primary by segment order and by a single caption:
+`FIT · primary — laps carry target power, gaps stay events`.
+
+**States.** Exporting: 358×6 track at 62 % (fill 222), `1,842 of 2,997 samples · 62 %`, and a
+`Cancel export` action — cancellable, because the export copies an immutable ride and abandoning it
+only discards a temporary file. Written: a `#3DD68C` notice (`FIT file written` / `412 KB · 2,997
+samples`), the file name `2026-12-02_0812_sweet-spot-3x10.fit`, `Files › Downloads`, then `Share` /
+`Show in folder` and `Done`. Failed: a `#FF6B6B` notice (`Could not write the file` / `Downloads is
+full · 412 KB needed`), `Nothing was written · the ride is unchanged`, `Retry` + `Cancel`.
+
+**Counts.** After this batch: **45 shown, 46 partial, 37 missing (26 design gaps), 13 interaction
+only** — still 32 % of the 141 active features with a frame that renders them, because a `partial`
+row does not move the shown share. `DATA-05` is the only row whose status changed; `CLU-06`
+stayed `partial` and its stale doc claim was corrected.
+
+Full decisions, master gaps and the deliberately absent list: `dsn-11-export.md`.
