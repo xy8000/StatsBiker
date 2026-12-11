@@ -59,7 +59,11 @@ claim it.
 
 ### Frames added since the 24 (read 2026-12-10)
 
-The page now holds 79 root boards. These are the ones the cluster and platform rows cite; they
+The page now holds 97 root boards; it held 88 before the 2026-12-11 batch, which added the ten
+frames of band E (`y 50 000`–`y 54 444`). They are not repeated here: `dsn-06-history-actions.md`
+carries each one with its box and its decisions — the ride-actions sheet, the trim state, the
+duplicate prompt and the merged ride, retention with its confirmation, and backup & restore, the
+last two on both clients. The frames below are the ones the cluster and platform rows cite; they
 are read, not inferred from their names.
 
 | Frame | Client | What it is about |
@@ -164,7 +168,9 @@ exactly as in the layer list.
 
 ### CAP-04 — Ride persistence and history
 
-15 features · **1 shown**, 4 partial, 9 missing, 1 interaction only.
+15 features · **6 shown**, 5 partial, 3 missing, 1 interaction only. The three `missing` rows
+(`DATA-01`, `DATA-06`, `DATA-11`) are internal store behaviour with no user surface. Batch of
+2026-12-11: `dsn-06-history-actions.md` — ten frames, band E.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -174,15 +180,15 @@ exactly as in the layer list.
 | `DATA-04` | 375 | Show a ride detail view that is a graph, not a report (2026-12-06): the whole ride's power and… | `L11` | **shown** | Whole-ride chart with W and bpm axes, one facts line, one devices+sync line; the hover cursor is interaction. |
 | `DATA-05` | 376 | Export any ride as FIT (the primary export), TCX and CSV, reproducing every stored sample… | `L04`, `13`, `DSN-11` ×8 | **partial** | `Export` as a fourth action in `L04`'s band (664,812, 200×40); per-row `Export` in `13 History` (292,52 in each row); the choice surface states `2,997 samples · 6 laps · FTP 225 W` with FIT primary / TCX / CSV, and exporting / written / failed exist in both bands. **Missing:** the file itself (laps with target power, gap events, the source-change field), the FIT round-trip check, and any phone action on `05` itself — the bar has 26 px free, so the phone entry is the history row. |
 | `DATA-06` | 377 | Keep raw samples separate from derived metrics so analysis can be recomputed after a formula… | — | **missing** | Internal (raw vs derived); no surface. |
-| `DATA-07` | 378 | Detect and merge duplicate rides (same start and device set, or same content hash) without… | — | **missing** | No duplicate-merge prompt or already-merged state. |
-| `DATA-08` | 379 | Allow trimming, renaming and annotating a ride as a new revision rather than mutating the raw… | — | **missing** | No trim, rename or annotate action. |
-| `DATA-09` | 380 | Apply a retention policy (default: keep raw forever) with export-before-delete and explicit… | — | **missing** | No retention setting and no export-before-delete confirmation. |
-| `DATA-10` | 381 | Back up the ride store and restore it into a fresh instance with identical ride IDs and… | — | **missing** | No backup or restore action. |
+| `DATA-07` | 378 | Detect and merge duplicate rides (same start and device set, or same content hash) without… | `DSN-06` ×2 | **shown** | `cmp / dialog` names the evidence — `same start 08:12 · same three devices · content hash equal` — lists both sources with their sample counts and states `Merging keeps both raw logs; one ride then points at both`. The merged ride names both sources (`r-2432 recorded 08:12 · r-2431 imported 08:14`) and `both raw logs kept, nothing resampled`. Laptop only: the phone has no merge surface and states nothing about one. |
+| `DATA-08` | 379 | Allow trimming, renaming and annotating a ride as a new revision rather than mutating the raw… | `DSN-06 · Ride actions — phone`, `DSN-06 · Trim — laptop` | **partial** | The phone sheet carries `Rename…`, `Trim…`, `Annotate…`, `Delete… (export, then delete)` and the rule `add revision 2 · raw revision 1 stays readable`; trim draws two handles with the cut spans shaded and `saves revision 2, raw revision 1 stays`. **Missing:** the rename field and the annotation field — both actions open a surface that is not drawn. |
+| `DATA-09` | 380 | Apply a retention policy (default: keep raw forever) with export-before-delete and explicit… | `DSN-08 · Retention` ×2, `DSN-08 · Delete old rides` ×2 | **shown** | Three policies, `Keep raw forever` labelled `The default. Nothing is ever deleted.`, the selected policy's consequence computed (`30 rides older than 12 months · 812 MB`) and `Deleted only after an export … is written and verified — never before`. Deletion is a separate confirmation on both clients (`Exported first to rides-2026-12-12.zip — nothing is removed before that file is complete`) with an `action.destructive` slot. |
+| `DATA-10` | 381 | Back up the ride store and restore it into a fresh instance with identical ride IDs and… | `DSN-08 · Backup & restore` ×2 | **shown** | Restorable file (`schema 3`) with `Restore`; a newer-schema file is refused on its own row (`schema 4 is newer than this app's schema 3`); `Into a fresh instance, not merged into this store`, `Same ride IDs and summaries; samples spot-checked`, `The old store stays, so a wrong restore is a switch back`, `A replica is not a backup: a deletion replicates`, plus `Back up now`. |
 | `DATA-11` | 382 | Make the native append-only log the canonical ride record and every other format an export:… | — | **missing** | Internal (native log is canonical); no surface. |
-| `DATA-12` | 383 | Keep every stored record serialisable into a documented, self-describing format, so a full… | — | **missing** | No full-export action. |
-| `DATA-13` | 384 | Store the athlete values a ride actually used inside that ride's own record | — | **missing** | No screen names the FTP/scale snapshot a finished ride was ridden at. |
+| `DATA-12` | 383 | Keep every stored record serialisable into a documented, self-describing format, so a full… | `DSN-08 · Data & privacy` ×2 | **shown** | `EXPORT` block on the laptop and one caption on the phone: every stored record is serialisable into one self-describing format — rides, settings, athlete values, templates, planned workouts — `No record is locked inside the app`. No export action is drawn because building the exporter is out of v1 scope (2026-12-04); the store constraint is the requirement. |
+| `DATA-13` | 384 | Store the athlete values a ride actually used inside that ride's own record | `L11` | **shown** | `Snapshot in this ride · FTP 225 W · scale 100 % (n = 0) · effective 225 W · HR max 185 · zones FTP Z1–Z7`, a line under the facts and devices lines; the export sheet already names `FTP 225 W`. |
 | `DATA-14` | 385 | Keep the ride complete enough for someone else to compute what we deliberately do not | `05`, `L04` | **partial** | The summaries correctly show no NP, IF or TSS; the stored 1 Hz stream has no visible surface. |
-| `ANA-10` | 395 | Compute every zone, load and normalised-power figure from the values stored in the ride… | `L04` | **partial** | Zones are computed for a ride; the stored-snapshot provenance is not stated on screen. |
+| `ANA-10` | 395 | Compute every zone, load and normalised-power figure from the values stored in the ride… | `L04` | **partial** | Zones are computed for a ride; `L11` now names the snapshot and the zone model it was scored with (`zones FTP Z1–Z7`), but nothing says the figures are recomputed from that stored snapshot rather than from today's FTP. |
 
 ### CAP-05 — Analysis
 
@@ -297,22 +303,30 @@ under their new capabilities.
 | CAP-01 — Ride capture and device connectivity | 17 | 6 | 6 | 4 | 1 | 0 | 35 % |
 | CAP-02 — Live view and graphs | 16 | 9 | 3 | 3 | 1 | 0 | 56 % |
 | CAP-03 — Workout library and execution | 29 | 12 | 8 | 4 | 5 | 0 | 41 % |
-| CAP-04 — Ride persistence and history | 15 | 1 | 4 | 9 | 1 | 0 | 7 % |
+| CAP-04 — Ride persistence and history | 15 | 6 | 5 | 3 | 1 | 0 | 40 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 9 | — |
 | CAP-06 — Interoperability and sync | 16 | 3 | 4 | 7 | 2 | 0 | 19 % |
 | CAP-07 — Platform and operations | 25 | 11 | 6 | 5 | 3 | 0 | 44 % |
 | CAP-08 — Local multi-device cluster | 23 | 4 | 14 | 5 | 0 | 0 | 17 % |
-| **Total** | **141** | **46** | **45** | **37** | **13** | **9** | **33 %** |
+| **Total** | **141** | **51** | **46** | **31** | **13** | **9** | **36 %** |
 
 Nine CAP-05 rows are `dropped` and excluded from the active totals; ANA-10, ANA-11 and
 ANA-12 are counted under their new capabilities. Three rows are withdrawn (DEV-09, LIVE-08,
 LIVE-09) and are counted as `missing` only because the status vocabulary has no value for
 "nothing owed"; they owe no design and are excluded from §4.
 
-Of the 37 `missing` rows, 11 have no user surface at all (withdrawn, internal,
-or explicitly out of scope in v1), so 26 are design gaps on a screen that should exist.
+Of the 31 `missing` rows, 11 have no user surface at all (withdrawn, internal,
+or explicitly out of scope in v1), so 20 are design gaps on a screen that should exist.
 Every one of those is named in the matrix, and §4 ranks the ten that hurt most. Counts are as
-of the 2026-12-10 export pass (§10); §7–§9 are the three earlier batches of the same day.
+of the 2026-12-10 export pass (§10) with the CAP-04 batch of 2026-12-11 folded in (§12 is the
+next full recount); §7–§9 are the three earlier batches of the same day.
+
+**The ranking below is stale.** The 2026-12-11 batch moved five CAP-04 rows from `missing` to
+`shown` (duplicate merge, retention, backup, the export guarantee, the ride's snapshot) and one
+to `partial` (trim without its rename/annotate fields), so CAP-04 is no longer the weakest
+capability: 11 of its 15 rows are now evidenced and only three are `missing`, all internal.
+CAP-06 (7 missing) takes the first place; the sweep re-ranks this table and §4 with the same
+pass that writes §12.
 
 ### Weakest coverage
 
@@ -329,9 +343,9 @@ evidence (`shown` + `partial`):
 | 6 | CAP-01 — Ride capture and device connectivity | 12/17 (71 %) | 4 | Pairing, readiness, failure states, the read-only trainer and the log are drawn; ANT+, vendor services and a setpoint entry in the log are not. |
 | 7 | CAP-02 — Live view and graphs | 12/16 (75 %) | 3 | The gauge, graph, freshness and notice surfaces are strong; layout choice and the mobile interval-boundary rule are not. |
 
-**Weakest three: CAP-04 (4/15), CAP-06 (7/16), CAP-07 (17/25).** CAP-04 is worst by volume
-(10 of 15 missing) and worst in kind: it is `must`-heavy and missing the screens that carry the
-promise (export, trim, backup). CAP-06 draws the happy path and the conflict screen but still no
+**Weakest three, as of the 2026-12-10 figures — superseded by the note above: CAP-04 (4/15),
+CAP-06 (7/16), CAP-07 (17/25).** CAP-04 was worst by volume and worst in kind — `must`-heavy and
+missing the screens that carry the promise (export, trim, backup); that batch is now drawn. CAP-06 draws the happy path and the conflict screen but still no
 retry policy, no second destination and no credential entry. CAP-07 is third because its five
 missing rows are the device-trust set, and every CAP-08 `must` (CLU-20…CLU-23) presumes it.
 
@@ -366,8 +380,9 @@ closed by the three 2026-12-10 batches (`§7`, `§8`, `§9`) has left this list.
 | 9 | `PLT-13` — Refuse a peer with an incompatible version (should) | missing | `Schema Version 3` is drawn; what happens to a peer that reports another version is not, and the row's whole point is refusing with a message instead of corrupting the store. |
 | 10 | `CLU-05` — A marginal device is ineligible for Main (should) | missing | The mesh can lose its only eligible Main and the page says nothing — `no eligible Main` appears on no frame; `DSN-10` draws the weak and lost links but not the rule that follows from them. |
 
-Close behind: `WKT-13` (invalid-template state), `DATA-07` / `DATA-08` (duplicate merge, trim and
-annotate), `ERG-04` (setpoint entries in the log) and the per-peripheral protocol and capability
+Close behind: `WKT-13` (invalid-template state), `DATA-08` (the rename and annotation fields;
+`DATA-07`'s duplicate merge is drawn as of 2026-12-11), `ERG-04` (setpoint entries in the log)
+and the per-peripheral protocol and capability
 columns CLU-15 asks for. `SYNC-06` stays `missing` here but deserves a re-read: `DSN-07 · Upload
 failed` says `Repair … resets the backoff`, which implies a backoff that no frame draws.
 

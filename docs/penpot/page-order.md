@@ -1,13 +1,14 @@
 # Page order — one page, read top to bottom along the click path
 
-`Page 1`, extended 2026-12-10. 72 root boards: 70 screens and state frames plus the two
+`Page 1`, extended 2026-12-11. 97 root boards: 95 screens and state frames plus the two
 non-flow boards (`COMPONENTS`, `MARKER — MCP edits land here`). The `DSN-07` band (5 frames)
-was added on 2026-12-09, `DSN-08` (5 frames) and `DSN-09` (5 frames) on 2026-12-10; each
-addition pushed the TV band down. Nothing was resized, re-flowed or edited inside a frame by a move — every position
+was added on 2026-12-09, `DSN-08` (5 frames) and `DSN-09` (5 frames) on 2026-12-10, and the
+ten CAP-04 frames of band E on 2026-12-11 (`dsn-06-history-actions.md`); each addition pushed
+the TV band down. Nothing was resized, re-flowed or edited inside a frame by a move — every position
 below was read back from the file.
 
 The complaint this answers: *"Zudem sind die Screens nicht sortiert. Kannst du die neu
-Sortieren? Am besten nach Klickstrecke."* The page now reads as four bands, top to bottom:
+Sortieren? Am besten nach Klickstrecke."* The page now reads as five bands, top to bottom:
 
 | Band | y start | y end | Frames | Width |
 |---|---|---|---|---|
@@ -15,6 +16,11 @@ Sortieren? Am besten nach Klickstrecke."* The page now reads as four bands, top 
 | **B — Laptop flow** (1440 × 900) | 10 700 | 20 180 | 12 | 2 928 |
 | **C — DSN state frames** | 20 500 | 45 544 | 44 | 2 928 |
 | **D — TV** (1920 × 1080) | 45 600 | 46 680 | 2 | 3 888 |
+| **E — CAP-04 data surfaces** | 50 000 | 54 444 | 10 | 2 928 |
+
+`DSN-10` (6 frames at 47 600) and `DSN-11` (4 laptop frames at 48 700, 4 phone frames at
+6 400) were added after this table was last re-cut and sit between D and E; the sweep folds
+them into a band of their own.
 
 Width is the band's own extent, not the page's: every band starts at `x = 0`, so the left
 edge is one straight line and the page grows wider only where the frames do.
@@ -318,6 +324,28 @@ Last: the TV never starts a session, it mirrors one driven from laptop or phone.
 | 1 | `TV1 Connect` | 0 | 45 600 | 1920×1080 |
 | 2 | `TV2 Workout` | 1968 | 45 600 | 1920×1080 |
 
+## E · CAP-04 data surfaces — y 50 000 … 54 444
+
+Two groups, both reached from a screen that already existed: the ride's own actions hang off
+`13 History`, the data settings hang off `DSN-08 · Data & privacy`. Read left to right, the
+action first and the state it produces second.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `DSN-06 · Ride actions — phone` | 0 | 50 000 | 390×844 |
+| 2 | `DSN-06 · Trim — laptop` | 0 | 50 900 | 1440×900 |
+| 3 | `DSN-06 · Duplicate ride — laptop` | 1488 | 50 900 | 1440×900 |
+| 4 | `DSN-06 · Merged ride — laptop` | 0 | 51 800 | 1440×900 |
+| 5 | `DSN-08 · Retention — laptop` | 1488 | 51 800 | 1440×900 |
+| 6 | `DSN-08 · Backup & restore — laptop` | 0 | 52 700 | 1440×900 |
+| 7 | `DSN-08 · Delete old rides — laptop` | 1488 | 52 700 | 1440×900 |
+| 8 | `DSN-08 · Retention — phone` | 0 | 53 600 | 390×844 |
+| 9 | `DSN-08 · Backup & restore — phone` | 414 | 53 600 | 390×844 |
+| 10 | `DSN-08 · Delete old rides — phone` | 828 | 53 600 | 390×844 |
+
+The phone row holds three frames because the pair is policy → confirmation → backup: the
+retention screen and its confirmation sit together, the backup screen closes the row.
+
 ## Not in the flow
 
 | board | x | y | why it stays |
@@ -375,3 +403,20 @@ dropped there lands on the first screen of the flow and hides it.
   3 888 × 46 680.
 - `penpot.root.children.length` 72 boards after the insert (73 with the root frame); three new
   masters on `COMPONENTS` — `cmp / log-row`, `cmp / log-row-wide`, `cmp / cap-row-wide`.
+
+### 2026-12-11 — CAP-04 data surfaces (band E)
+
+- 10 frames appended as band E: row 50 000 (2 phones), 50 900 and 51 800 (2 laptops each),
+  52 700 (2 laptops), 53 600 (3 phones). Nothing below moved — nothing was there.
+- Pairwise bounding-box check over all 97 root boards: **0 overlaps**. The first pass had one:
+  `DSN-06 · Trim — laptop` (1440 wide, `x 0`) and `DSN-08 · Backup & restore — phone` (390
+  wide) were both at `y 50 900`; the two phone frames of the last row moved to `y 53 600`
+  (`x 0 / 414 / 828`) and the check came back clean.
+- A stray root text `Open settings ›` (160×16 at `0, 0`, a builder's scratch) was removed in the
+  same pass; it was the only non-board child on the page and it overlapped `08 Setup`.
+- Band containment check: all 10 new frames inside `50 000 … 54 444` — **0 outside**; page
+  extent `7 926 × 54 444` (the width is `DSN-10`'s five-column failover row, unchanged).
+- `penpot.root.children.length` 88 before the batch, 97 after (10 added, 1 junk removed).
+- One export per frame, read back after the last edit to each: all ten listed in
+  `dsn-06-history-actions.md`, plus `L11 Summary details` and both `DSN-08 · Data & privacy`
+  frames after their text edits.
