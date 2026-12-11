@@ -5,6 +5,39 @@ Companion to `component-inventory.md` (where the masters sit) and `page-order.md
 (where the screens sit). This file records the geometry and content rules that a
 master encodes, so a screen can inherit them instead of re-deciding them.
 
+## Device rows and the link score — one master, one rule
+
+**A dot-led row is a master, not a drawing.** `cmp / device-row` (512 × 60) and
+`cmp / device-row-tile` (358 × 72) carry one anatomy: dot · name · meta · trailing
+state word · hairline. A device row is built by instancing one and overriding text,
+never by placing an ellipse beside a text. DSN-01 held **sixteen hand-built dots**;
+six are now instances (four `Add device` rows, the two expanded `Pair` tiles) and every
+one of the six measures **−0.2 px** to the name's cap centre. The ten that remain are
+not device rows and keep their own placement: seven `signal-dot`s in the `Devices`
+table, where the dot annotates a `SIGNAL` cell rather than leading an identity line
+(+0.35 px), two scan-source dots (+2.65 px), and the failed-card dot (+0.65 px).
+
+**The dot sits on the cap-height centre, not on the line box.** The rule is
+`capCentre = textBounds.y + 0.55 × fontSize`, with `textBounds.y` read as Penpot
+reports it (page coordinates). For a 16 px name that is 8.8 px below the ink top, so a
+6 px dot at `py 12` centres at `y + 15` on a name at `py 8`. This is the convention
+`cmp / cluster-row-wide` (−0.2 px) and `cmp / cluster-row-phone` (+0.75 px) already
+follow; the two new masters repeat it, so no instance needs a nudge.
+
+**The link score belongs to the peripheral, never to the device** (CLU-04 "score every
+peripheral's link, not the device", CLU-19 "no device-level rating is shown anywhere",
+§8.7.1 "shown per peripheral, next to its name, as three bars"). It is three bars
+after the peripheral's own name — `Trainer · Tacx NEO 2T · ●●●`, `HR strap · Polar
+H10 · ●●○` — in `LEASES` and in the phone twin's lease rows, and nowhere else. A row
+that names a **device** carries `TRANSPORT` (`Wired` / `Wi-Fi`, CLU-01's link class),
+never a rating: a laptop can have a good Wi-Fi link and a bad link to its trainer. A
+`lost` peripheral carries no score, and the election weight is never shown at all.
+
+**Masters deliberately left alone.** `cmp / list-tile` measures **1.65 px** low on the
+same rule (dot centre 21 vs cap centre 19.35 for its 13/400 name). It is an
+84-instance master used on frames outside this pass, so correcting it is its own
+change — doing it here would have moved pixels on screens this pass did not touch.
+
 ## Header geometry — three shells, one rule
 
 The file has three headers and they now share one rule: a **44 × 44 control

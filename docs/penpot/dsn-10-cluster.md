@@ -42,6 +42,17 @@ the next build: a master's children keep the offsets they were given while the m
 at its temporary page position — move the master first, then position the children, or every
 instance clips them.
 
+**2026-12-11 — the `LINK` column was a spec violation and is gone.** CLU-04 scores a
+peripheral, not a device, and CLU-19 forbids a device-level rating anywhere; the member row's
+fifth cell read `●●● strong` / `●●○ good` / `●○○ weak` / `○○○ none`, i.e. a device rating inside
+the very table that bans it. The fifth column is now `TRANSPORT` — `Wired` for `LP-XPS 15 ·
+laptop`, `Wi-Fi` for the phone and the tablet, `—` for a `lost` member — which is CLU-01's link
+class, not a score. The score itself moved to the peripheral: `LEASES` names it after each
+peripheral's name, `Trainer · Tacx NEO 2T · ●●●` and `HR strap · Polar H10 · ●●○`, with none on
+the `lost` power meter; the phone twin's lease rows carry the same bars. 30 cells changed across
+the five laptop frames; no row moved (member rows still at y 47716 / 47772 / 47828) and no frame
+outside DSN-10 changed.
+
 ## Frame
 
 | frame | size | position | what it shows |

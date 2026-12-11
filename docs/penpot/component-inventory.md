@@ -88,6 +88,26 @@ The seven `caption / …` strips and the `Text` element were deliberately left w
 they were (see "Known, out of scope"); they are not part of the grid and are excluded
 from the overlap count.
 
+## Device rows — added 2026-12-11
+
+| Master | Size | Position | Anatomy | Instances |
+| --- | --- | --- | --- | ---: |
+| `cmp / device-row` | 512 × 60 | -2600, 2828 | `rule` (full width, 1 px, `#2A3340`, at `0, 59`), `dot` 6 × 6 at `16, 12`, `name` 16/600 `#F2F5F9` at `32, 8`, `meta` 13/400 `#A7B1C0` at `32, 30`, `state` 12/600 right-aligned in `96 × 18` at `400, 14` | 4 |
+| `cmp / device-row-tile` | 358 × 72 | -2000, 2828 | same anatomy; `name`/`meta` 214 wide, `state` at `246, 14`, `rule` at `0, 71` | 2 |
+
+Both sit in the empty band below `chart-frame`; the board grew 2796 → 2932 to hold them.
+
+The dot's centre is `y + 15` in both masters, which is the **cap-height centre** of
+the name: `ink top + 0.55 × fontSize` (16 px → 16.2). The rule in `master-gaps.md`.
+Both are true components in `penpot.library.local.components` (43 entries now).
+
+Adoption is by text override, not by variant: the master ships 16/600 name and
+13/400 meta, and each instance sets its own `characters`, `fontSize` and `fontWeight`
+to the size its screen already used (15/600 tile header, 15/400 add-device row,
+11/400 meta). The `rule` is hidden on every tile instance — DSN-01's tiles are card
+gaps, not a ruled table — and shown only where a divider is wanted; all six DSN-01
+instances hide it.
+
 ## Deletions
 
 Two masters were removed from the library and the board:
