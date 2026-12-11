@@ -44,7 +44,7 @@ Left alone, because there is no rail on them at all:
 |---|---|---|
 | `L03 Ride` | 9 — `ride-topbar`, stats, queue, graph, overview, session, `bottom-bar` | full-bleed ride, the ride owns the canvas |
 | `L05 Free ride` | 5 — `ride-topbar`, elapsed, stats, hint, `bottom-bar` | full-bleed ride |
-| `L09 Notice dialog` | 11 — ride copy + scrim + `cmp / notice-dialog` | dialog over `L03`, no rail |
+| `L09 Notice rail` | 11 — ride copy + `rail` 984×56 + `cmp / notice-row` + two slots | rail at the top of the chart panel, no dialog |
 
 ## 2 · Inventory before — phone headers
 

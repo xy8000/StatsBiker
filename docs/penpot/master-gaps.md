@@ -104,7 +104,7 @@ a 9 × 18 path at `17.5, 13` so its ink (13–31, centre 22) meets the title lin
 `×` reading low against it.
 
 All eight `cmp / ride-topbar` instances were re-read after the master edit
-(`L03 Ride`, `L05 Free ride`, `L09 Notice dialog`, `DSN-02 · Stale — laptop
+(`L03 Ride`, `L05 Free ride`, `L09 Notice rail`, `DSN-02 · Stale — laptop
 ride`, `DSN-02 · Stale — laptop free ride`, `DSN-02 · Reconnected — laptop
 ride`, `DSN-03 · Rail — laptop ride`, `DSN-03 · Rail — three notices`): every
 one reports `name.parentY = 15`. **No per-instance y override exists**, so none
@@ -283,7 +283,7 @@ One spelling on every power axis: **`Power (W)`**, layer `axis-power-unit`,
 11/400 `color.text.secondary`. `POWER` is gone — an axis names its unit, and a
 cap-only lane word is not a title. Twelve charts carry it: the five `DSN-04`
 profile charts, both `DSN-02` laptop ride frames, `L03 Ride`, `L09 Notice
-dialog`, both `DSN-03 · Rail` frames and `L11 Summary details`. `L12 History`
+rail`, both `DSN-03 · Rail` frames and `L11 Summary details`. `L12 History`
 holds a table, not a chart, so it has no axis title to align. `05 Summary` keeps
 `POWER` / `HEART RATE`: those name two sparkline lanes rather than one axis, and
 its 36 px gutter has no room for `Power (W)`.

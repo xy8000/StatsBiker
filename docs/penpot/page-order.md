@@ -38,9 +38,10 @@ band because setup is the launch gate — it shows once, before the rider can re
 else. `09 Settings` / `L07 Settings` close it because settings are reached from a running
 app, not from the first run, and pairing and sync hang off that screen.
 
-`11 Notice dialog` and `L09 Notice dialog` sit in the **ride** group rather than with the
-settings screens: the dialog only exists over a ride, and its backdrop is the gauge at
-`INTERVAL 6 / 7`. That is also where the `DSN-03` notice states belong, and they follow it.
+`11 Notice dialog` and `L09 Notice rail` sit in the **ride** group: the phone dialog only exists
+over a ride, and its backdrop is the gauge at `INTERVAL 6 / 7`; `L09` is the laptop's rail state on
+the same ride, with no backdrop at all. That is also where the `DSN-03` notice states belong, and
+they follow it.
 
 The DSN band repeats the mobile band's order and puts each feature's frames beside the
 screen they describe, in the order the state is reached — never sorted by DSN number:
@@ -167,7 +168,7 @@ Workout ride, free ride, and the in-ride notice state.
 |---|---|---|---|---|
 | 1 | `L03 Ride` | 0 | 14 000 | 1440×900 |
 | 2 | `L05 Free ride` | 1488 | 14 000 | 1440×900 |
-| 3 | `L09 Notice dialog` | 0 | 14 980 | 1440×900 |
+| 3 | `L09 Notice rail` | 0 | 14 980 | 1440×900 |
 
 ## B5 · Laptop — summary — y 16 100 … 17 000
 

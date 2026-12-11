@@ -129,11 +129,14 @@ exit, never a permanent menu.
 - Row actions on hover: `Forget`, `Set as measurement source`.
 - `Add device` primary in the top bar; scanning state shows a progress line under it.
 
-## L09 Notice dialog
+## L09 Notice rail
 
-- Over L03: scrim 40 %, card 480 wide, centred, `bg.raised`, `radius.lg`, 1 px border.
-- Severity icon + label, title, description (max 3 lines), two actions 216 × 40 with a
-  16 gap — Pause primary, Sim secondary. No third action.
+- The reserved rail over L03: a 984 × 56 band at the top of the chart panel (424, 88), `bg.raised`,
+  top corners 12, a 1 px `border.subtle` hairline at its bottom edge.
+- `cmp / notice-row` 740 wide at 12, 6: severity dot, label, one line of cause. Two slots
+  `Pause` (primary) and `Sim` (secondary) 96 × 32, centred on the row's 28 px line at 772 and 876 —
+  the rail keeps its 56 px whether the slots are there or not.
+- No dialog, no scrim: NTC-02 gives the laptop the rail and the phone the dialog.
 
 ## L10 Sync
 

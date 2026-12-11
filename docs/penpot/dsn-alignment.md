@@ -100,7 +100,8 @@ one and the same hand-copied rail — a `nav` board 240×900 at (0,0) with 15 ch
 (`nav-edge` at x=239, five 216×40 items at y=24/72/120/168/216, `rail-caption` at y=724,
 three device dot+label rows at y=746/768/790, a 1 px divider at y=812, `athlete` at y=828).
 `L01`, `L02`, `L04`, `L06`, `L07`, `L08`, `L10`, `L11`, `L12` all carry it. `L03` (ride) and
-`L09` (dialog) carry no rail at all — the ride screen is full-bleed by design.
+`L09` (rail) carry no nav rail at all — the ride screen is full-bleed by design, and its only
+reserved band is the 984×56 notice rail inside the chart panel (424,88).
 
 `DSN-04 · Detail — laptop` carried a *different* sidebar: 11 children, a logo block,
 `nav-rule`, `nav-Workouts/Ride/History/Devices/Settings` as loose texts at a 44 px pitch and a

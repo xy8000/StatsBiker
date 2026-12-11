@@ -52,7 +52,7 @@ claim it.
 | `L06 Setup` | L | The laptop first-run screen: five permission rows with a 24×24 checkbox, purpose line and status (`Granted` / `Denied` / `Not asked`), `Open settings` and `!` on the denied row, `Your numbers` with two steppers, and `Continue`. |
 | `L07 Settings` | L | Two-column laptop settings: `Athlete` (FTP, max HR), `Workouts` (Restore starter workouts), `Signals` (three toggles), `Privacy & data 2 of 5 granted`, and full-width `Sync → Intervals.icu Connected` then `Cluster — 3 members · 2 leases · Pixel 8 controls ›` rows. |
 | `L08 Devices` | L | The laptop device table: `CATEGORY / DEVICE / CONNECTION / SIGNAL / PRIORITY`, seven rows (power, cadence, heart rate, trainer control, second power, fallback trainer, fallback power with `Not configured`), signal `Good` / `Weak`, priority `1`, and `Add device` in the header. |
-| `L09 Notice dialog` | L | The laptop ride screen with a notice: a 172×24 `ERG target not taken` chip in the top bar and a 480×64 toast (`Power did not follow the target for 28 s`, `×`). No dialog and no reserved rail; the ride bar still shows `Pause` / `Lap` / `End`. |
+| `L09 Notice rail` | L | The laptop ride screen with an actionable notice in the reserved rail: a 984×56 band across the top of the chart panel (424,88) holding `cmp / notice-row` — `ERG target not taken` / `The trainer took 203 W but power did not follow for 28 s.` — and the two fixed slots `Pause` / `Sim` at 96×32. No dialog, no scrim, no top-bar chip. The plot area below is the same box as `L03`. |
 | `L10 Sync` | L | The laptop sync screen: `Intervals.icu`, `Connected · nothing synced yet`, the same four category switches, the offline note and `Disconnect`. |
 | `L11 Summary details` | L | The laptop ride detail as a graph: a 1152×520 two-axis chart with legend, one facts line (`1:04:12 · 50:00 recorded · 171 W avg · 268 W max · 512 kJ · SS 30:00 · 87 rpm · 142 bpm`) and one devices+sync line (`Wahoo Kickr · Assioma pedals · Garmin HRM · synced 12:04`). |
 | `L12 History` | L | The laptop history table: `DATE / WORKOUT / DURATION / AVG W / WORK / SYNC`, six rows, `6 rides · all synced`. No filter or sort control and no per-row action. |
@@ -120,10 +120,10 @@ exactly as in the layer list.
 | `LIVE-09` | 336 | Withdrawn | — | **missing** | Withdrawn, superseded by CLU-10 — nothing owed; excluded from gap ranking. |
 | `LIVE-10` | 337 | Show cadence as a number, never as a chart: the current value renders in the live stats strip… | `04`, `07`, `L03` | **shown** | CADENCE 87/88 rpm in the stat rows; L03 shows 88 rpm and AVG CADENCE in the session strip; no cadence chart anywhere. |
 | `LIVE-11` | 338 | Show a multi-colour progress bar of the workout directly under the gauge (2026-12-05):… | `04`, `07` | **shown** | 12 px zone bar with a whitened completed overlay on 04; 07 has no bar at all, which WKT-26 requires (CAP-02 AC6 and CAP-03 AC7 disagree with each other here). |
-| `NTC-01` | 339 | Model every Race Mode notice with severity, cause, phase (warm-up or after the first… | `11`, `L09` | **partial** | Severity icon, title, cause text and two actions; no phase field, no actionability value and no lifecycle state. |
-| `NTC-02` | 340 | A notice on the app is an icon in the gauge's free upper-right space; tapping it opens a… | `04`, `11`, `L09` | **partial** | App half is correct (gauge icon opens the dialog); the laptop shows a chip plus a toast where NTC-02 requires the reserved rail. |
+| `NTC-01` | 339 | Model every Race Mode notice with severity, cause, phase (warm-up or after the first… | `11`, `L09 Notice rail` | **partial** | Severity icon, title, cause text and two actions on the phone dialog (11); the laptop rail carries label + cause + the two slots (L09); no phase field, no actionability value and no lifecycle state drawn. |
+| `NTC-02` | 340 | A notice on the app is an icon in the gauge's free upper-right space; tapping it opens a… | `04`, `11`, `L09 Notice rail`, `DSN-03 · Rail — laptop ride` | **shown** | App: `notice-hit` 44×44 at 322,82 in the gauge's upper-right opens `cmp / notice-dialog` (11, 358×228, no rail behind it). Laptop: the reserved rail, 984×56 at 424,88 in `L09 Notice rail` and both `DSN-03 · Rail` frames, no dialog and no scrim anywhere on the laptop. The 8 s self-close and the pixel-identical return are runtime (NFR-27's measurable), not a missing element. |
 | `NTC-03` | 341 | Sound a tone for a warm-up notice when audio is enabled, always paired with the visual notice… | `09`, `L07`, `11` | **interaction only** | Tone categories are switchable in 09/L07 and 11 shows the visual notice; audio and the warm-up phase rule are not static. |
-| `NTC-04` | 342 | Render notice actions in two fixed slots | `11` | **shown** | Pause 159 and Sim 159, equal and in that order; the 'no action group while recoverable' case is not drawn. |
+| `NTC-04` | 342 | Render notice actions in two fixed slots | `11`, `L09 Notice rail`, `DSN-03 · Rail — laptop ride` | **shown** | Pause 159 and Sim 159, equal and in that order on the phone; the laptop rail carries the same two slots at 96×32 (the rail's 32 px height, style guide §9) at 772,12 and 876,12, and `DSN-03 · Rail — laptop ride` draws the recoverable case with **no action group at all** at the same 56 px rail height. |
 | `ANA-11` | 396 | Use a seven-zone model based on % FTP in every zone view | `L04`, `05` | **shown** | Z1-Z7 with names in the L04 zone table; Sweet Spot as an 'of which' line on both summaries. |
 
 ### CAP-03 — Workout library and execution
@@ -247,7 +247,7 @@ under their new capabilities.
 | `PLT-11` | 424 | Send no telemetry and make no third-party network call by default; every outbound destination… | `DSN-08 · Data & privacy — phone`, `- laptop`, `09 Settings` | **shown** | `OUTBOUND` lists `Telemetry` / `Off` and one switch per destination (`Intervals.icu`, `Planned workouts`, `Templates`, `Ride upload`, all `Off`) under `No third-party call happens by default. Every destination is a switch the athlete owns; with all of them off the app is complete.` The `09 Settings` footer reads `no telemetry`. |
 | `PLT-12` | 425 | Detect and state client capabilities (BLE available, ANT+ available, background recording… | `08`, `L06` | **partial** | Permission purposes and denied consequences are stated; no BLE/ANT+/background capability matrix. |
 | `PLT-13` | 426 | Refuse a peer with an incompatible data or protocol version with a clear message instead of… | — | **missing** | No peer-version refusal: `Schema Version 3` is drawn on `DSN-08` but no frame names an incompatible peer or promises the local store stays usable. |
-| `PLT-14` | 427 | Implement both clients against the single published style guide… | `11`, `L09` | **partial** | 24 shared masters exist and are used across the frames; the laptop notice is a toast and per-frame primary styling is not token-verifiable from text. |
+| `PLT-14` | 427 | Implement both clients against the single published style guide… | `11`, `L09 Notice rail` | **partial** | 24 shared masters exist and are used across the frames; the laptop notice now sits in the §9 rail (984×56) rather than a toast, but per-frame primary styling is not token-verifiable from text. |
 | `PLT-15` | 428 | Get from a cold app start with the remembered devices present to the workout controlling the… | `01`, `02`, `03` | **shown** | Start workout → Choose workout → GO exists as three taps; the chooser does not highlight today's entry. |
 | `PLT-16` | 429 | After a workout ends and is saved, show an explicit Quit action on the summary screen | `L04 Summary` | **shown** | `Quit` 120×40 outline at `880, 16912` beside `Connection log` and `Done`, matching `05 Summary`'s Quit/Done pair. |
 | `PLT-17` | 430 | Keep athlete values | `09`, `L07` | **interaction only** | Settings values persist within the frames' state; durability across restart is not static. |
@@ -277,7 +277,7 @@ under their new capabilities.
 | `CLU-09` | 446 | Hand a late joiner one atomic snapshot before it renders anything live | `DSN-10 · Cluster — laptop`, `- phone` | **shown** | `Tab S6 · tablet` sits at `role joining` with `STATE snapshot 68 %`, and `REPLICATION` shows `snapshot 1.2/1.8 MB` / `68 %`: a late joiner is drawn mid-snapshot, not yet `current`, before it renders anything live. |
 | `CLU-10` | 447 | Mirror every session action on every member within 1 s: start, pause, resume, skip, target… | `DSN-10 · Cluster — read-only — laptop`, `· take over`, `· Take over — confirm`, `· failover` | **partial** | The mirror is real: subtitle `controlled by Pixel 8 · phone`, a `Read-only` chip, the laptop `Mirrored` / `read-only`, every lease owned and controlled by the phone, the `Re-claim` action dimmed with `controller only`, and one `Take over` action (`available ›`) behind `Take over control?` → `Pixel 8 · phone loses control; its 2 leases are released`. Absent: the workout layout itself rendering read-only with disabled ride controls, and any session action (start, pause, skip, target) shown arriving on a member. |
 | `CLU-11` | 448 | Treat leadership as continuous, not a one-time decision: heartbeat the Main every 500 ms,… | `DSN-10 · Cluster — take over — laptop`, `- failover — laptop` | **partial** | Leadership is re-decided on the page: `silent 14 s`, TTLs down to `0.9 s left` / `0.6 s left`, `REPLICATION … stale`, then `LP-XPS 15` promoted to `Main` / `writes` while `Pixel 8` reads `lost` / `no heartbeat`, with the notice `LP-XPS 15 · laptop holds control`. Absent: any statement that the new Main continues the same plan at the same elapsed position under the same ride ID, and the demotion rule (Mirrored within 200 ms, 30 s election ban). |
-| `CLU-12` | 449 | Announce role change, a peripheral link-score step change, quorum loss and restoration,… | `DSN-10 · Cluster — failover — laptop`, `- phone` | **partial** | A role change is announced as an inline `cmp / notice-row` at the head of the content column — `LP-XPS 15 · laptop holds control`, cause `took over from Pixel 8 · phone 6 s ago` — on both clients, not as a modal or toast. Quorum loss/restoration, a link-score step change, a controller change, a lost peripheral and `no eligible Main` have no notice. |
+| `CLU-12` | 449 | Announce role change, a peripheral link-score step change, quorum loss and restoration,… | `DSN-10 · Cluster — failover — laptop`, `- phone` | **partial** | A role change is announced as an inline `cmp / notice-row` at the head of the content column — `LP-XPS 15 · laptop holds control`, cause `took over from Pixel 8 · phone 6 s ago` — on both clients, not as a modal or toast. But it is not in the reserved rail: the cluster screen is a settings layout with no chart panel, so §9.6 defines no rail for it, and the notice sits at 264,80 in the content column instead. Quorum loss/restoration, a link-score step change, the lost peripheral and `no eligible Main` have no notice. |
 | `CLU-13` | 450 | Join as a display-only member with no BLE and no trainer connection (a Google TV, a wall… | `TV2 Workout`, `TV1 Connect` | **partial** | A TV renders the workout at 1920×1080 ten-foot density (`203 W`, `TARGET 200 W`, `INTERVAL 4 / 7`, graph, `142 bpm` / `88 rpm` / `37:30` / `412 kJ`) with `Live from MacBook · WLAN` and no device row or BLE surface; TV1 idles on `Press Connect on your remote` / `Managed from your laptop or phone`. But the TV appears in no `MEMBERS` table, so nothing states that it counts toward quorum, owns nothing or may be elected Main. |
 | `CLU-14` | 451 | Extend one session across networks | — | **missing** | Out of scope without a relay (Q1); nothing owed, excluded from the gap count. |
 | `CLU-15` | 452 | Publish every peripheral a device currently holds a live link to | `DSN-10 · Cluster — laptop`, `L08` | **partial** | `OWNS` publishes what each member holds (`owns Trainer`, `owns HR strap`) and `LEASES` gives peripheral, owner, controller and TTL. No protocol, no capabilities column (control vs read-only), no per-peripheral score with its measurements, no 1 s refresh, and no record-only session for a Start with no trainer. |
@@ -295,14 +295,14 @@ under their new capabilities.
 | Capability | Features | shown | partial | missing | interaction only | dropped | shown share |
 |---|---|---|---|---|---|---|---|
 | CAP-01 — Ride capture and device connectivity | 17 | 6 | 6 | 4 | 1 | 0 | 35 % |
-| CAP-02 — Live view and graphs | 16 | 8 | 4 | 3 | 1 | 0 | 50 % |
+| CAP-02 — Live view and graphs | 16 | 9 | 3 | 3 | 1 | 0 | 56 % |
 | CAP-03 — Workout library and execution | 29 | 12 | 8 | 4 | 5 | 0 | 41 % |
 | CAP-04 — Ride persistence and history | 15 | 1 | 4 | 9 | 1 | 0 | 7 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 9 | — |
 | CAP-06 — Interoperability and sync | 16 | 3 | 4 | 7 | 2 | 0 | 19 % |
 | CAP-07 — Platform and operations | 25 | 11 | 6 | 5 | 3 | 0 | 44 % |
 | CAP-08 — Local multi-device cluster | 23 | 4 | 14 | 5 | 0 | 0 | 17 % |
-| **Total** | **141** | **45** | **46** | **37** | **13** | **9** | **32 %** |
+| **Total** | **141** | **46** | **45** | **37** | **13** | **9** | **33 %** |
 
 Nine CAP-05 rows are `dropped` and excluded from the active totals; ANA-10, ANA-11 and
 ANA-12 are counted under their new capabilities. Three rows are withdrawn (DEV-09, LIVE-08,
@@ -380,7 +380,7 @@ behind) or as dead UI (the spec is right and the element should go).
 | # | Element | Why it has no requirement | Verdict |
 |---|---|---|---|
 | 1 | `Lap` control, `L03` bar (96×48) and `L09` behind the notice | No feature describes a lap, and LIVE-05 explicitly forbids one: 'there is no separate lap concept in the app, the data or the export'. The control exists only on the laptop, is absent from `04`, and nothing in the ride or summary consumes it. | **Dead UI and a spec violation.** Delete it; if a manual split is wanted it is LIVE-05's `interval boundary`, on both clients, labelled as an interval. |
-| 2 | Notice toast and top-bar chip, `L09` (480×64 and 172×24) | NTC-02 allows exactly one surface per client and names the laptop's as 'the reserved rail', and CLU-12 forbids 'a modal, toast, sheet'. No feature describes a toast, and no frame contains a rail. | **Dead UI.** The laptop surface contradicts the requirement; the missing rail is a design gap, not an unrecorded feature. |
+| 2 | ~~Notice toast and top-bar chip, `L09` (480×64 and 172×24)~~ | **Stale as written, and the finding behind it had moved twice.** At the 2026-12-07 read `L09` did carry a toast and a chip; before this pass it carried neither — it had become a `cmp / notice-dialog` (480×228) over a full-frame scrim, i.e. a **laptop modal**, which NTC-02 line 228 forbids outright ("On the laptop the reserved rail stays and no dialog is used"). Nor was "no frame contains a rail" true: `DSN-03 · Rail` existed, but as a 320×700 right-hand side column that opened only when notices existed and narrowed the chart panel 984→680 — a layout change, which §9.6 rule 1 ("the slot exists when no notice is present and is not reclaimed") and NFR-27 (0 px movement in the chart region) forbid. | **Resolved 2026-12-11 — the element is gone, not specified.** `L09 Notice dialog` is now `L09 Notice rail`: the dialog and its scrim are deleted and the notice sits in a 984×56 reserved band at the top of the chart panel (`cmp / notice-row` + `Pause`/`Sim` at 96×32). Both `DSN-03 · Rail` frames were rebuilt the same way, so the plot box is identical to `L03` in every state. Rank 2 is kept only for traceability: this is no longer a gap. |
 | 3 | Paused-ride footer with `Resume`, `01 Home` (`37:30 · paused`) | No feature describes leaving a ride and coming back to it from Home. WKT-12's pause is in-ride, PLT-16 says leaving mid-workout is a separate guarded path, and nothing says the ride survives as a resumable tile. | **Unrecorded requirement.** This is a real state the product will have (background recording, PLT-22) and it needs a feature, not deletion. |
 | 4 | `Fallback trainer` and `Fallback power measurement — Not configured`, `L08` | DEV-04 covers two trainers connected at once and a per-metric priority; nothing describes a *designated* fallback device that is configured in advance and takes over on failure. | **Unrecorded requirement (or premature UI).** Either write the failover feature — it fits DEV-05/DEV-07 — or drop the two rows; today they promise a mechanism the spec never defines. |
 | 5 | `SIGNAL` column (`Good` / `Weak` plus bar), `L08`; the three-dot score on `10`; the `LINK` column (`●●● strong`) on `DSN-10`'s member rows | Link scoring is CLU-04/CLU-19, and both ask for a **peripheral** score: CLU-04 says "not the device" and CLU-19 says "no device-level rating is shown anywhere". Three renderings now exist and none of them scores what the requirements name — two score a device, one scores a pairing tile. | **A spec violation, not an unrecorded requirement.** `DSN-10`'s `LINK` column is the plainest case: a device rating inside the very table CLU-19 forbids it in. Pick one surface — per peripheral, three bars — and delete the other two. |
@@ -390,9 +390,10 @@ behind) or as dead UI (the spec is right and the element should go).
 | 9 | `Version 0.1.0` label, `09`; `5 sessions · 30 to 120 min` on `L01`; `6 rides · all synced` on `L12` | PLT-10 asks for version inside exportable diagnostics, not as a bare label; no feature asks for a library or history count line. | **Cosmetic, low value.** Keep the version (it is the only place a build is identifiable) and record it; the two count subtitles are decoration and are the first thing to drop when the header needs room. |
 | 10 | `COMPONENTS` masters `search-field` and `empty-state` | No frame uses either, and no feature describes library search or an empty state. The nearest requirement is WKT-13 (template errors must not hide the rest of the library), which asks for an error state, not an empty state. | **Unrecorded requirement / dead assets.** `empty-state` is the right master for WKT-13's invalid-template case and should be used there; `search-field` has no requirement behind it at all. |
 
-The three that matter: the **`Lap` control** and the **`L09` toast** are direct contradictions of
-LIVE-05 and NTC-02 and should be removed rather than specified; the **paused-ride footer** is the
-one element the product plainly needs and the spec has no row for.
+The three that matter: the **`Lap` control** was a direct contradiction of LIVE-05 and has been
+deleted; the **`L09` notice surface** was a direct contradiction of NTC-02 and is now the reserved
+rail (row 2, resolved 2026-12-11); the **paused-ride footer** is the one element the product plainly
+needs and the spec has no row for.
 
 ## 6. Method and limits
 
@@ -592,3 +593,168 @@ row does not move the shown share. `DATA-05` is the only row whose status change
 stayed `partial` and its stale doc claim was corrected.
 
 Full decisions, master gaps and the deliberately absent list: `dsn-11-export.md`.
+
+## 11. The notice surface — 2026-12-11
+
+Row 2 of §5 was the last unresolved "dead UI" finding on the file, and it had gone stale twice: the
+toast and chip it names were already gone, replaced by a 480×228 modal on the laptop, which is a
+different and worse contradiction. This section settles it against the letter of the requirement and
+records what was changed. The canvas was edited — four frames rebuilt, two more given the reserved
+band — and nothing else on the page moved.
+
+### 11.1 The clauses, verbatim
+
+**NTC-02** (`docs/requirements.md:228`):
+
+> A notice on the **app** is an icon in the gauge's free upper-right space; **tapping it opens a
+> dialog** (2026-12-05) that shows the notice's short description and its action choices — Pause and
+> Sim when the fault is not recoverable, nothing but the description and a dismiss while it is
+> recoverable. The dialog is the only surface allowed to cover the screen, and closing it returns to
+> a screen **pixel-identical** to the one behind it: the numbers, the gauge and the progress bar never
+> move, because nothing was reserved and nothing was reflowed. On the **laptop the reserved rail
+> stays** and no dialog is used. This replaces the earlier "no overlay, reserved rail on both
+> clients" rule. **The dialog takes over the announcement and never pauses the cooldown**
+> (2026-12-08): the 8 s deadline fixed at raise is unchanged by opening, closing or dismissing it, so
+> the dialog closes itself when the cooldown ends and returns the pixel-identical screen, leaving
+> `cleared automatically` in the log; a fault still present lives in the phone's status row, which
+> opens a fresh announcement with its own 8 s (NTC-01).
+
+**NTC-01** (`:227`), the surface and count halves:
+
+> The **announcement** is the notice over the live screen — the gauge icon on the app, the reserved
+> rail on the laptop — carrying severity, cause, phase (warm-up or after the first interval), tone
+> flag, **actionability** … A condition that outlasts the announcement is **never kept alive as a
+> notice**: the **standing state** carries it in the **laptop's reserved notice rail** and the
+> **phone's status row on the live screen**, without a cooldown and without action slots, until it
+> clears or the ride ends…
+
+**NTC-04** (`:230`), the lifetime of the slots:
+
+> Render notice actions in **two fixed slots — Pause then Sim**, at equal size — whenever a notice is
+> actionable, and render **no action group at all** while the fault is recoverable; never reorder,
+> insert or resize a slot when actionability or emphasis changes, and keep the rail's height as the
+> slots appear or disappear…
+
+**§9.5 text rules** (`:1576-1578`):
+
+> No toast, no sheet; the app's only covering surface is the notice dialog (NTC-02).
+
+**§9.6 The notice rail** (`:1602-1611`), the geometry table:
+
+> The rail is a fixed layout slot, allocated at layout time, never created on demand:
+>
+> | Client and layout | Position | Reserved height |
+> |---|---|---|
+> | App, workout mode, portrait | **Status row** — full-width band between the value row and the control bar; notices use the gauge icon and dialog (NTC-02) | 64 pt |
+> | App, workout mode, landscape | **Status row** — full-width band below the value row; notices use the icon and dialog | 56 pt |
+> | Laptop, live workout layout | Full-width band at the top of the chart panel, above the plot area | 56 px |
+
+Rules 1, 4 and 5 (`:1615-1625`):
+
+> 1. The slot exists when no notice is present and is not reclaimed. Empty space is the price of a
+>    stable graph.
+> …
+> 4. One notice is visible at a time. Further notices queue behind a count badge inside the rail;
+>    they do not stack, scroll the page or open a panel.
+> 5. No toast, snackbar or sheet may carry a §9 notice on either client; the app's dialog is the only
+>    surface allowed to cover the screen (NTC-02).
+
+**NFR-27** (`:638`): "No notice may reflow the ride screen: the app shows a dialog, so the screen
+behind it is identical before, during and after; the laptop keeps a reserved rail." The measurable
+is 0 px movement in the metrics and chart regions across the five rail states (empty, recoverable,
+actionable, queued, resolved).
+
+**CLU-12** (`:476`): "…in the existing reserved notice rail (§9.6, style guide §9) at `info` or
+`warning` severity, with no action slots, and never as a modal, toast, sheet or layout change".
+
+The style guide repeats the same geometry (`§9`, `:261-279`): "Laptop, live workout | reserved rail |
+top of the chart panel, above the plot | 56 px | 12 [padding]", "The laptop has no dialog", and
+"32 px high in the laptop rail" for the two actions.
+
+### 11.2 Every frame that shows a notice, as read 2026-12-11
+
+Boxes are absolute page coordinates; `inst` names the component when the surface is an instance.
+
+| Frame | Client | Surface | Box | |
+|---|---|---|---|---|
+| `04 Workout (gauge)` | m | gauge icon, upper-right | `notice-hit` 44×44 @ 322,4482 | board |
+| `11 Notice dialog` | m | dialog over a scrim | `cmp / notice-dialog` 358×228 @ 16,5612 | inst |
+| `DSN-03 · Notice dialog — phone` | m | dialog (actionable) | 358×228 @ 16,30512 | inst |
+| `DSN-03 · Recoverable — phone` | m | dialog (no action group) | 358×228 @ 430,30512 | inst |
+| `DSN-03 · Notice icon — phone gauge` | m | icon + `2 open · worst first` | 44×44 @ 736,29382 | board |
+| `DSN-03 · Warm-up — tone and icon` | m | icon + `1 open · warm-up ends in 1:00` | 44×44 @ 322,29382 | board |
+| `DSN-03 · Resolved — phone` | m | status row | 358×44 @ 16,31410 | `notice-row` success |
+| `DSN-02 · Stale — phone workout` | m | status row | 358×44 @ 16,24662 | `notice-row` warning |
+| `DSN-02 · Gap token — phone stats` | m | status row | 358×44 @ 16,25586 | `notice-row` success |
+| `DSN-02 · Reconnect — phone workout` | m | status row | 358×44 @ 430,24662 | `notice-row` warning |
+| `DSN-02 · Stale — phone free ride` | m | status row | 358×44 @ 430,25586 | `notice-row` warning |
+| `DSN-02 · Locked — ride continues` | m | status row | 358×44 @ 16,26480 | `notice-row` info |
+| `DSN-11 · Exported / Export failed — phone` | m | sheet row (export result, not §9) | 358×44 @ 1258/1672,7046 | `notice-row` |
+| `L03 Ride` | L | **reserved rail, empty** | band 984×56 @ 424,14088 | board `rail` |
+| `L09 Notice rail` | L | rail, actionable notice + slots | band 984×56; row 740×44 @ 436,15074; `Pause` 96×32 @ 1196,15080; `Sim` 96×32 @ 1300,15080 | `notice-row` warning |
+| `DSN-03 · Rail — laptop ride` | L | rail, recoverable notice, no slots | band 984×56; row 740×44 @ 436,32166 | `notice-row` warning |
+| `DSN-03 · Rail — three notices` | L | rail, one visible + `3 open` | band 984×56; row 740×44 @ 1924,32166; count 70×16 @ 2814,32180 (11/400) | `notice-row` warning |
+| `DSN-02 · Stale — laptop ride` | L | rail empty + freshness row in the 64 topbar | band 984×56 @ 424,27260; row 358×44 @ 1058,27182 | `notice-row` warning |
+| `DSN-02 · Reconnected — laptop ride` | L | rail empty + freshness row in the topbar | band 984×56 @ 1912,27260; row 358×44 @ 2546,27182 | `notice-row` success |
+| `DSN-02 · Stale — laptop free ride` | L | freshness row, no chart panel | 358×44 @ 1058,28162 | `notice-row` warning |
+| `DSN-10 · Cluster — failover — laptop` | L | inline row at the content head | 1152×44 @ 6216,47680 | `notice-row` |
+| `DSN-10 · Cluster — phone` | m | inline row | 358×44 @ 7552,47688 | `notice-row` |
+| `DSN-11 · Exported / Export failed — laptop` | L | float (export result, not §9) | 358×44 @ 3517/5005,49107 | `notice-row` |
+
+Before this pass the laptop had: a modal (`L09`, 480×228 + full-frame scrim) and a 320×700
+right-hand side column in both `DSN-03 · Rail` frames, which narrowed the chart panel 984→680.
+
+### 11.3 Verdicts
+
+| Clause | Verdict before | Evidence | After |
+|---|---|---|---|
+| NTC-02, app half — icon + dialog, dialog the only covering surface | **obeyed** | `04` icon 44×44 in the gauge's upper-right; `11` and both `DSN-03` phone frames open `cmp / notice-dialog` | untouched |
+| NTC-02, laptop half — "the reserved rail stays and no dialog is used" | **violated** | `L09 Notice dialog`: `cmp / notice-dialog` 480×228 at 480,15316 over `scrim` 1440×900, ride bar inactive behind it | **obeyed** — dialog and scrim deleted |
+| §9.6 geometry — full-width band at the top of the chart panel, 56 px | **violated** | `DSN-03 · Rail`: `notice-rail` 320×700 at 1088,32160, a right-hand column, chart narrowed to 680 wide | **obeyed** — 984×56 @ 424,88 in every laptop ride |
+| §9.6 rule 1 — the slot exists when empty and is not reclaimed | **violated** | no rail existed on `L03`; the `DSN-03` column appeared only when notices did | **obeyed** — `L03`, `DSN-02 · Stale/Reconnected — laptop ride` carry the empty band |
+| §9.6 rule 4 — one visible at a time, the rest behind a count badge | **violated** | `DSN-03 · Rail — three notices` stacked a 236-high card plus two 44-high rows | **obeyed** — one row + `3 open` |
+| §9.6 rule 5 / §9.5 — no toast, snackbar or sheet carries a §9 notice | **obeyed** (no toast existed) | no shape of 480×64 or 172×24 remains anywhere; no name matches `toast`/`snack` | still obeyed |
+| NTC-04 — two fixed slots, rail height unchanged | **partial** | slots existed only in the phone dialog | **obeyed** on the laptop: `Pause` 96×32 at 772,12 and `Sim` at 876,12 inside the 56 px band; the recoverable frame draws no action group at the same height |
+| NFR-27 — 0 px movement across the five rail states | **violated** | the side column moved the chart 984→680 | **obeyed** — the plot box is identical in `L03`, `L09` and both `DSN-03` frames (grid 488→1320, y 78→431 in-frame) |
+| CLU-12 — cluster notices in "the existing reserved notice rail" | **not designed** | `DSN-10 · Cluster — failover` puts a 1152×44 `notice-row` at 264,80, the head of a settings content column | **unchanged** — a settings screen has no chart panel, so §9.6 defines no rail there; left open |
+
+**Do the toast and the top-bar chip still exist?** No. Neither the 480×64 toast nor the 172×24
+`ERG target not taken` chip exists on any frame; the only surfaces left on the laptop are the
+reserved band and its `notice-row`. The `358×44` rows inside the 64 px topbar of the two `DSN-02
+· … — laptop ride` frames are **freshness indicators** (LIVE-06, `Power stale · 18 s`), not §9
+notices, and were left in place — recorded here as a residual inconsistency, because a notice-shaped
+row in the top bar next to an empty rail reads as the old chip.
+
+### 11.4 What was built
+
+Four frames, one geometry, all on the 1440×900 laptop ride layout (which has **no 240 nav rail** —
+it is full-bleed: stats at x 32, chart panel at 424, bottom bar at 812):
+
+- **`L03 Ride`** — the empty reserved band: a `rail` board 984×56 at the top of the chart panel
+  (424,88), fill `#1F2630` (`bg.raised`), top corners 12, hairline `#2A3340` at its bottom edge. The
+  plot area below it is the same box as before, compressed from 396 to 353 px of grid height (the
+  band costs 56 px and the axis titles move under it): ticks, grid, block fills, the plan profile and
+  both traces were scaled about the 0 W baseline, so every value still reads at the same power.
+- **`L09 Notice rail`** (was `L09 Notice dialog`) — the actionable announcement: `cmp / notice-row`
+  740×44 at 12,6 (`ERG target not taken` / `The trainer took 203 W but power did not follow for
+  28 s.`), `Pause` primary and `Sim` secondary at 96×32, both centred on the row's 28 px line. No
+  dialog, no scrim, no countdown caption — the 8 s is a runtime property.
+- **`DSN-03 · Rail — laptop ride`** — the recoverable state: the same band with the row at 740×44 and
+  **no action group**, which is the drawing NTC-04 asked for and the file did not have.
+- **`DSN-03 · Rail — three notices`** — the queued state: one row and `3 open` 11/400 at the band's
+  right edge, instead of three stacked rows.
+- **`DSN-02 · Stale — laptop ride`**, **`DSN-02 · Reconnected — laptop ride`** — the empty band only,
+  so the chart panel keeps one geometry across every laptop ride screen.
+
+The two `DSN-03 · Rail` frames and `L09` were rebuilt as clones of `L03` rather than re-laid by hand:
+the old side column had already narrowed the chart to 680 and shifted the ticks, so a clone was the
+only way to guarantee the plot box matches `L03` to the pixel. Root boards stay at **88**; the three
+names referenced by other rows (`DSN-11 · Export — phone`, `L04 Summary`, `DSN-10 · Cluster —
+laptop`) are untouched.
+
+### 11.5 Counts
+
+`NTC-02` moves **partial → shown**; `NTC-01`, `NTC-04`, `PLT-14` and `CLU-12` keep their status with
+corrected evidence. CAP-02 is now 9 shown / 3 partial / 3 missing / 1 interaction; the file is at
+**46 shown, 45 partial, 37 missing (26 design gaps), 13 interaction only — 33 %** of the 141 active
+features.
