@@ -30,7 +30,8 @@ step on the two summaries and on the ride's row in history.
    page's `cmp / notice-dialog` is the dialog *language* (bg `#1F2630`, 1 px `#2A3340`, radius 12,
    18/600 title, 2 actions), but its three-part structure is fixed (head / body / two actions) and
    a component instance cannot be restructured, so the export dialog is a `dialog` board built once
-   at 406×274 and cloned per state. Both clients therefore share one composition: title, one
+   at 406×274 and cloned per state (since 2026-12-11 an instance of `cmp / dialog` — see
+   `component-inventory.md`). Both clients therefore share one composition: title, one
    contents line, `FORMAT`, segment, caption, rule, actions.
 4. **The choice states what leaves, not why.** One line at 11–12 px:
    `50:00 · 2,997 samples · 6 laps · FTP 225 W · HR max 185` — sample count, interval boundaries,
@@ -105,10 +106,17 @@ Instanced in the new frames: `button-primary`, `button-secondary`, `segmented-3`
 (`screen-header-phone`, `screen-header`, `nav-rail`, `bottom-bar-2`, `device-chip`, `list-tile`,
 `stat-cell` internals). Instance counts per frame run 43–77 instances, zero hand-built buttons.
 
-**Missing masters (reported, not solved):** `export-dialog` (the choice dialog, used by 4 frames)
-and `bottom-sheet` (the phone sheet, used by `DSN-05` and 4 frames here). Both are containers, so
-they were built from tokens and cloned; every control inside them is an instance. A master for
-`export-dialog` would let the four laptop states share one definition instead of four clones.
+**Missing masters (reported, not solved):** `bottom-sheet` (the phone sheet, used by `DSN-05` and 4
+frames here). It is a container, so it was built from tokens and cloned; every control inside it is an
+instance.
+
+`export-dialog` **is solved** (2026-12-11): the four laptop states are now instances of `cmp / dialog`
+(406 × 274, header + body slot + three action rows, anatomy in `component-inventory.md`). The body
+content — the `FORMAT` label, the `segmented-3`, the progress block, the notice rows — stays as a
+sibling board `dialog-body` inside each frame, because a component copy refuses `appendChild`
+(`Cannot change the structure of a component copy`); that is the slot's documented mechanism, not a
+regression. All four frames were exported before and after the conversion and are **pixel-identical**
+(0 differing pixels at 1440 × 900).
 
 ## What is deliberately absent
 

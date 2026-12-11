@@ -144,7 +144,7 @@ exactly as in the layer list.
 | `WKT-10` | 352 | Update the full profile and the duration and load figures within 100 ms of any pre-start… | `03` | **interaction only** | 03 implies a live preview after an adjustment; there is no preview on 03 to compare against the executed plan. |
 | `WKT-11` | 353 | Execute the adjusted workout in ERG mode with a defined target ramp and smoothing policy, a… | `04`, `L03`, `11` | **shown** | Running ERG target in the header and on L03, segment target in the queue, and the rejected-target notice with the previous target retained (11). |
 | `WKT-12` | 354 | Support pause and resume, skip to next block, and step back one block during execution,… | `04`, `07`, `L03` | **partial** | Pause on every ride screen and Back/Next on 04; the laptop bar has no skip or step-back, and 07 has no skip. |
-| `WKT-13` | 355 | Validate templates on load and report actionable errors (missing target, zero-length segment,… | — | **missing** | No template-error or invalid-template state; the empty-state master exists but no frame uses it. |
+| `WKT-13` | 355 | Validate templates on load and report actionable errors (missing target, zero-length segment,… | — | **missing** | No frame names a rejected file or its reason. The repaired `cmp / empty-state` (2026-12-11) carries one title, one body and one optional action — it can state a single empty outcome, never a list of files each with its own reason — and the requirement forbids hiding the rest of the library, so the missing surface is a **library-error frame** (library intact, one row per rejected file), not an empty state. §12. |
 | `WKT-14` | 356 | Import ZWO, ERG and MRC files into the native model, preserving repeat groups where the source… | — | **missing** | No import action (could, deprioritised 2026-12-04). |
 | `WKT-15` | 357 | Provide an in-app editor that writes the native format back to the folder. | — | **missing** | No editor screen; L01's 'New workout' is an entry point to a screen that does not exist (see reverse list). |
 | `WKT-16` | 358 | Persist an FTP change the moment it is confirmed, and apply it to every % FTP target from the… | `03`, `09`, `L02`, `L06`, `L07` | **partial** | FTP steppers on five screens; no 200 W default label and no next-segment-boundary state. |
@@ -388,7 +388,7 @@ behind) or as dead UI (the spec is right and the element should go).
 | 7 | `New workout` primary, `L01` header (160×40) | The only feature that could own it is WKT-15, the in-app editor, which is `could` and deprioritised. No editor screen exists in the file. | **Dead UI until WKT-15 ships.** It is the one primary action on the laptop library and it leads nowhere. |
 | 8 | `Disconnect` destructive action, `12` and `L10` (358×56 / 200×40, `#FF6B6B`) | SYNC-16 describes four switches; SYNC-09 describes credential replacement. No feature describes disconnecting a destination, what happens to the queue, or whether rides stay queued. | **Unrecorded requirement.** A destructive action with undefined consequences on the sync queue is the riskiest unrecorded element in the file. |
 | 9 | `Version 0.1.0` label, `09`; `5 sessions · 30 to 120 min` on `L01`; `6 rides · all synced` on `L12` | PLT-10 asks for version inside exportable diagnostics, not as a bare label; no feature asks for a library or history count line. | **Cosmetic, low value.** Keep the version (it is the only place a build is identifiable) and record it; the two count subtitles are decoration and are the first thing to drop when the header needs room. |
-| 10 | `COMPONENTS` masters `search-field` and `empty-state` | No frame uses either, and no feature describes library search or an empty state. The nearest requirement is WKT-13 (template errors must not hide the rest of the library), which asks for an error state, not an empty state. | **Unrecorded requirement / dead assets.** `empty-state` is the right master for WKT-13's invalid-template case and should be used there; `search-field` has no requirement behind it at all. |
+| 10 | `COMPONENTS` masters `search-field` and `empty-state` | No frame uses either, and no feature describes library search or an empty state. The nearest requirement is WKT-13 (template errors must not hide the rest of the library), which asks for an error state, not an empty state. | **Unrecorded requirement / dead assets.** `empty-state` is the right master for WKT-13's invalid-template case and should be used there; `search-field` has no requirement behind it at all. *(Corrected 2026-12-11: `empty-state` is used by three frames — `DSN-01 · Pair — nothing found`, `DSN-06 · No rides match — phone`, `DSN-09 · No ride logged — phone` — and was repaired; it is still not WKT-13's answer. §12.)* |
 
 The three that matter: the **`Lap` control** was a direct contradiction of LIVE-05 and has been
 deleted; the **`L09` notice surface** was a direct contradiction of NTC-02 and is now the reserved
@@ -468,6 +468,15 @@ instance there would replace the library rather than show a state. The requireme
 reason per bad file (`missing target`, `zero-length segment`), which the master has no field for.
 `WKT-13` therefore needs a library-error state frame, not an insert, and is left open. The master's
 hidden `disc-removed` ellipse (48×48 at `-1665, 1600`) was left untouched.
+
+**Corrected 2026-12-11 (§12).** Two premises in the paragraph above were wrong and one conclusion
+survives for a new reason. The `empty-state` master is used — three frames instance it and override
+both text lines, so "no frame uses it" was stale. The master's copy was repaired (neutral
+`Nothing here yet` / `What you add appears here.`, plus an optional action slot) and its
+`disc-removed` ellipse was **deleted**, not left alone: `remove()` does delete a descendant of a
+*master*; it only hides a descendant of an *instance*. The conclusion — `WKT-13` needs a
+library-error state frame — stands, but not because the master is unusable: a per-file reason list is
+not an empty state, and the requirement says the rest of the library must stay visible.
 
 Exports read back clean: `DSN-02 · Stale — phone free ride` renders gauge, stale line and stat labels
 without overlap; `DSN-05 · Blocks sheet — phone` renders the sheet over the scrim with all six rows
@@ -576,7 +585,8 @@ title, ✕, `FORMAT` on a `cmp / segmented-3` with FIT selected, `Export FIT` 35
 406×274 dialog at 517,313 (bg `#1F2630`, 1 px `#2A3340`, radius 12) with the same anatomy and
 171-wide actions. The page has no popover master, and `cmp / notice-dialog` — the only dialog
 master — has a fixed head/body/two-action structure that an instance cannot host a format control
-in, so the dialog is a `dialog` board cloned per state (`missing master: export-dialog`).
+in, so the dialog was a `dialog` board cloned per state (`missing master: export-dialog`). **Since
+2026-12-11 that master exists** — `cmp / dialog`, §12 — and the four states are its instances.
 
 **The line that answers "what is in the file".** `50:00 · 2,997 samples · 6 laps · FTP 225 W ·
 HR max 185` — sample count, interval boundaries and the athlete values the ride was ridden at
@@ -761,3 +771,82 @@ laptop`) are untouched.
 corrected evidence. CAP-02 is now 9 shown / 3 partial / 3 missing / 1 interaction; the file is at
 **46 shown, 45 partial, 37 missing (26 design gaps), 13 interaction only — 33 %** of the 141 active
 features.
+
+## 12. The dialog master and the empty state — 2026-12-11
+
+Two library items that had been carried as *missing masters / gaps* were settled in one pass.
+`cmp / dialog` is new; `cmp / empty-state` is repaired. No screen changed a pixel (proof in §12.2),
+and one feature row — `WKT-13` — keeps its status with corrected evidence (§12.4).
+
+### 12.1 What the four clones actually were
+
+The four laptop export states each carried a cloned `dialog` board: 406 × 274 at `517, 313`, fill
+`#1F2630`, 1 px `#2A3340` inner stroke, radius 12, `clipContent` true, 24 px side padding, title at
+`24, 18`, close at `362, 18`, rule at `24, 186`, actions at `24, 202`. They differed only here:
+
+| element | `Export` | `Exporting` | `Exported` | `Export failed` |
+| --- | --- | --- | --- | --- |
+| `title` 18/600 | `Export ride` | `Exporting FIT` | `Exported` | `Export failed` |
+| `contents` 12/400 | samples · laps · FTP · HR max | same as Export | `50:00 · 6 laps · FTP 225 W · HR max 185` | `FIT · 2,997 samples · 6 laps · FTP 225 W` |
+| `FORMAT` label + `segmented-3` + caption | **visible** | hidden | hidden | hidden |
+| progress track 358×6 / fill 222×6 / line / note | — | **visible** | — | — |
+| notice (`notice-row` + `notice-bg` 358×44 at 94) | — | — | **success** `#3DD68C` | **danger** `#FF6B6B` |
+| `file-name` 13/600 / `file-where` 11/400 | — | — | `152` / `172` | — |
+| `fail-note` 11/400 `#6B7686` | — | — | — | `152` |
+| actions (171 × 48 each, at 24 and 211) | `Cancel` sec + `Export FIT` pri | `Cancel export` sec, **358 wide** | `Show in folder` sec + `Done` pri | **`Retry` pri** + `Cancel` sec |
+
+Two details made the copies dangerous: each of `Exporting`/`Exported`/`Failed` still carried the five
+hidden controls of the state it was cloned from (`fmt-label`, `fmt`, `fmt-caption`, and two 171-wide
+buttons named `act-cancel`/`act-export`), and `Exporting` ended up with **two children named
+`act-cancel`** — a hidden 171-wide one and the visible 358-wide `Cancel export`. A change to the
+dialog was a four-place edit with one state structurally unlike the rest.
+
+### 12.2 `cmp / dialog`
+
+Anatomy, body-slot mechanism, the three action rows and the per-state override table are in
+`component-inventory.md` ("`cmp / dialog` — added 2026-12-11"); the short version:
+
+- **header** `head` 358 × 24 at `24, 18` — `title` 18/600 + `close` `✕` 12/600, both overridable;
+- **body** an empty, named, transparent board `body` 358 × 136 at `24, 50`;
+- **footer** `actions` 358 × 48 at `24, 202` carrying three mutually exclusive rows
+  (secondary+primary, primary+secondary, one 358-wide) — the reversal between `Exported` and
+  `Export failed` cannot live in one fixed pair;
+- `cmp / notice-dialog` is **unchanged**: its flex column is exactly 228 tall with `clipContent`, and
+  its body is a single 15/400 text node, so it can neither host a 40 px segment nor lose its
+  countdown. It remains the phone notice dialog with 68 instances.
+
+**The measured limit.** `appendChild` into a component copy throws `Value not valid: Cannot change
+the structure of a component copy` — for the instance and for every board below it. So a nested
+component cannot be overridden into the body slot; the body content is a sibling board `dialog-body`
+(358 × 136 at `541, 363`) inside the same frame, holding the state's own instances and texts. This is
+recorded as the mechanism, not as a workaround to be re-attempted.
+
+**Parity.** All four frames were exported before and after the rewrite and compared at 1440 × 900:
+`difference().getbbox() == None` — **0 differing pixels** on each, dialog crop included. The first
+attempt differed in 509 pixels because the master and its button boards had `clipContent = false`
+while the old clones clipped the 1 px strokes' outer half; with `clipContent = true` the render is
+identical. Nothing moved on any of the four screens.
+
+### 12.3 `cmp / empty-state`
+
+Repaired rather than deprecated: three frames already instance it and override both lines, so the
+master's copy was the only thing wrong — `No workouts yet` over `Recorded rides will appear here.` is
+two different screens' copy in one master. It now reads `Nothing here yet` / `What you add appears
+here.`, and carries an optional `action` slot (358 × 18 at `0, 148`, hidden by default, `action-label`
+13/600 `#5B8CFF`). `disc-removed` — the 48 × 48 ellipse at `155, 36` — was **deleted**: `remove()`
+works on a master's descendant and only hides an instance's. Its first honest use of the slot is
+`DSN-06 · No rides match — phone`, where the block now carries `Clear filters` itself and the
+standalone 200 × 40 button below it is gone.
+
+### 12.4 `WKT-13`, judged again
+
+Still **`missing`**, and still for a real reason — but the reason changed. The repaired master can
+say *"there is nothing here"* once, with one title, one body and one action. `WKT-13` asks for
+**actionable errors per rejected file** (`missing target`, `zero-length segment`, malformed or
+multiple repeat groups, unreachable FTP reference) **without hiding the rest of the library** — that
+is a list keyed by file, drawn *beside* a populated library, not an empty state. So `WKT-13` needs a
+**library-error frame**: `02 Choose workout` (and `L01 Workouts` for the laptop) with the library
+intact plus one row per rejected file — name, the reason in the athlete's words, and what to do — for
+example `Threshold 4×8 — missing target` / `Sprint ladder — zero-length segment`. Building that frame
+is the remaining work; the master is no longer the blocker, and `empty-state` is no longer cited as
+the reason this row is open.
