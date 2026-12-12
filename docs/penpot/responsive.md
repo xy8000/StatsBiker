@@ -652,3 +652,30 @@ child never reaches 0 — the engine floors it at 0.01 px — which is why the t
 instead of 0 and their rows sit 0.01 px below the drawn y. Shrinking a frame below its content
 collapses the gap first and then lets the table overflow; that is the rule (`shrink the gap, not the
 row`) and the reason the column carries no min height.
+
+### The gap family closes — three more frames, 2026-12-12
+
+`— reconverged`, `— proposal` and `— claim conflict` carried the same header→`MEMBERS` gap of 0 as
+`— read-only` / `— take over` before their wrap. The same mechanism was applied: a `content` board at
+264, 64 · 1152 × 826 (`top-bottom` constrained), flex column, `rowGap 0`, no padding; a
+`gap / section-top` spacer as first child (`fill`, `minHeight 0`, `maxHeight 60`); each drawn section
+wrapped in a `blk-*` board whose height is its own span and whose `topMargin` is the drawn gap
+(10 between sections, 18 / 44 where the clone carried them).
+
+| Frame | `content` | Header bottom | `MEMBERS` label | Spacer | Header→`MEMBERS` | Last block bottom | Inset |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `— reconverged` | 264,64 · 1152 × 826 | 64 | 80 | 16 | **16** | 890 | 10 |
+| `— proposal` | 264,64 · 1152 × 826 | 64 | 64.01 | 0.01 | **0.01** | 890.01 | 9.99 |
+| `— claim conflict` | 264,64 · 1152 × 826 | 64 | 104 | 40 | **40** | 890 | 10 |
+
+The three differ because the spacer is the leftover, not a constant: `proposal` is full (its block
+spans add to 826 exactly, including the 290-high replica block that holds the proposal statement and
+its queue row), `reconverged` leaves 16, and `claim conflict` leaves 40 — its statement block ends at
+850 in the drawn frame, so the table sits 40 lower and every frame still lands its last element on
+890 (10 px inset). On `claim conflict` the `STORE —` line is inside `blk-quorum` (90 high, not 62),
+which is where the section already kept it; the 44 px gap that follows the quorum chip was therefore
+split as 8 before the store line and 16 after it, exactly as drawn.
+
+**Regression by numbers.** Every shape that existed reads its drawn x / width / height back exactly
+and its y shifted by the frame's spacer — 36 / 33 / 32 shapes, 0 mismatches, max Δx 0, max Δy 0;
+block boxes 0 overlaps, 0 root overlaps. No row was resized (all 56-high rows still 56).

@@ -1,19 +1,21 @@
 # DSN-12 — a library that could not load four of its files
 
-Scope: `WKT-13` (*validate templates on load and report actionable errors — missing target,
-zero-length segment, malformed or multiple repeat groups, unreachable FTP reference — without hiding
-the rest of the library*). Two frames, one per client, built 2026-12-12 on the phone library
-(`02 Choose workout`) and its laptop twin (`L01 Workouts`).
+Scope: `WKT-13` (*validate templates on load and report a failed import by its count — no per-file
+reason — without hiding the rest of the library*). Two frames, one per client, built 2026-12-12 on
+the phone library (`02 Choose workout`) and its laptop twin (`L01 Workouts`).
 
-## Why this is a block and not a dialog — **superseded 2026-12-12**
+## Why this is a dialog and not a block — final, 2026-12-12
 
-> The operator overruled this section the same day: the failed import is now a **dialog** (title,
+> The operator overruled the block below the same day: the failed import is a **dialog** (title,
 > the count, one action) and after dismissing it nothing on the library refers to it — the header
 > reads `8 templates`, not `8 templates · 4 could not load`. Both frames were rebuilt accordingly:
 > 23 inline nodes removed per client, the library lifted 352 / 420 px, a 406×194 dialog on the
-> laptop and a 358×194 one on the phone over a 0.45 scrim. The per-file reasons are no longer
-> drawn. `fixes-2026-12-12-eight.md` §4 has the boxes, the new anatomy and the open question about
-> `WKT-13`'s "actionable errors". Everything below this line describes the earlier build.
+> laptop and a 358×194 one on the phone over a 0.45 scrim. **The per-file reasons are dropped from
+> the requirement, not just from the drawing** (operator: *"Der Grund muss nicht pro Datei erfolgen.
+> Wichtig. Das gilt nur für den Import."*): `WKT-13` now asks for the count, and `Could not load 4
+> files` · `4 of 8 templates` · `OK` is the whole answer. `fixes-2026-12-12-eight.md` §4 has the
+> boxes; everything below this line describes the earlier build.
+
 
 
 The requirement forbids hiding the rest of the library, so neither a phone sheet (`DSN-05` pattern) nor

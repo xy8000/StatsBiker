@@ -432,3 +432,29 @@ nodes, 5 text-box overlaps — the sibling's five 200-wide caption boxes.
 **Open:** `Cluster — read-only` and `Cluster — take over` repeat the 1 px gap and cannot take the
 60 either — their `cluster-row-wide` already ends at `48 490`, so +60 pushes it 50 px through the
 floor. Both need the row dropped or the frame re-cut.
+
+## Share failure, and the gap family — 2026-12-12
+
+A file newly shared into the cluster cannot reach a peer, so syncing stops. The state is
+`DSN-10 · Cluster — share blocked — laptop` at `8 928, 61 424` · 1440 × 900, cloned from
+`— link step —` — the sibling that already carries the 56 px band and the full overview. No shape was
+drawn by hand and no row moved. It is a frame of its own because `Cluster — laptop` cannot take the
+band: its last row ends at 884, 16 px above the floor, so a 56 px band would push the table through it
+— the same reason each CLU-12 kind has its own frame.
+
+| Element | Value |
+| --- | --- |
+| band notice | `cmp / notice-row`, **warning** variant (`state-dot` `#F5A524`) |
+| label | `Sync stopped · 4 shared files not sent` |
+| cause (visible) | `Tab S6 · 0.3 GB free · the 1.4 GB of new files do not fit — sync cannot continue` |
+| REPLICATION section line | `REPLICATION — stopped · 4 shared files, 1.4 GB · Tab S6 has 0.3 GB free` |
+| replica rows | Pixel 8 and Tab S6 `blocked`; Tab S6 pending `snapshot stops 1.2/1.8 MB` |
+
+The reason is in both places the operator named — the app notice's cause line and the overview's
+REPLICATION line — and it is the same two numbers in both (`0.3 GB free`, `1.4 GB needed`), not two
+paraphrases. The band sits at `264,64` · 1152 × 56 with the notice at `0,6` · 1152 × 44 (the CLU-12
+anatomy), so `MEMBERS` stays at 124 and the rows keep their drawn y.
+
+**Verified by numbers.** 128 roots (+1), **0 root overlaps** (the new frame ends at x 10 368, 48 px
+clear of `— peer catching up`); label ink 190.4 px in a 1104 box, cause 349.8 in 1128, section line
+361.3 in 760; no row resized. The three frames below keep their rows too.

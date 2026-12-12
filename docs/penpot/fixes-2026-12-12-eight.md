@@ -45,10 +45,10 @@ elements only, on the family's 18/600 title, one 14/400 line and a full-width 48
 `Could not load 4 files` · `4 of 8 templates` · `OK`. The count line adds the denominator the title
 cannot carry — it is not a restatement.
 
-**Consequence to accept or reverse:** the four per-file reasons (`Segment 3 is 0:00 …`) no longer
-appear anywhere on the screen. `WKT-13` asked for actionable errors; the surface now states how many
-of how many, and the athlete fixes the file blind. If that is too thin, the dialog needs a second
-line per file and stops being a 194-high dialog.
+**Resolved 2026-12-12 — the count is the answer.** The operator dropped the per-file reasons from
+the requirement (*"Der Grund muss nicht pro Datei erfolgen. Wichtig. Das gilt nur für den Import."*),
+so the four `Segment 3 is 0:00 …` lines stay gone: `WKT-13` now reads *report a failed import by its
+count only — no per-file reason*, and the dialog is 194 high because it holds one count, not a list.
 
 ## 5 — plain language, no status codes
 
