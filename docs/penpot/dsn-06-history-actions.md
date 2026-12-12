@@ -129,6 +129,21 @@ controls rather than restoring a default.
 `No rides match`, `No ride in this range used that template.` and the `Clear filters` action shown
 on its own 358 line; not touched by this pass.
 
+### The template chip's label overflowed — fixed 2026-12-12
+
+Measured on `13 History`: `chip-hit` and `cmp / interval-chip` were `124 × 40` at `250, 72`; the
+`label` box was the full `124` wide with `align: right`, so `ALL TEMPLATES` ink ran
+`285.2 … 374.0` — its right edge **on the chip edge, 0 px of the documented 8 px inset** — and the
+`tmpl-caret` (`360, 80` · 12 × 24, 11 px) sat over the last 7.5 px of the label.
+
+The row has room: `segmented` ends at 192, the chip began at 250, so **58 px of slack** sat between
+them. The chip was widened to the same anatomy `L12 History` already uses: **8 px inset + 96 px
+label box + 8 px + 20 px caret + 8 px = 140 px**. Now: `chip-hit` / chip / `bg` `140 × 40` at
+`234, 72`; `label` `96 × 40` at chip-local `8, 0`, ink `245.6 … 334.4`; `tmpl-caret` `20 × 40` at
+`346, 72`, 13 px, ink `359.5 … 366`; right inset **8 px**. Gap to the segmented is 42 px, so the
+widen did not touch it. Text overlaps: **10 same-parent / 11 all-pairs before and after, 0 new**;
+shapes outside the frame **0**.
+
 ## Edit surfaces — rename, note, trim (`DATA-08`, 2026-12-12) — **withdrawn**
 
 **Withdrawn the same day: editing rides is out of scope.** The operator removed trim, rename and
