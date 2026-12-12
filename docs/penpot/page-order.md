@@ -18,6 +18,8 @@ Sortieren? Am besten nach Klickstrecke."* The page now reads as five bands, top 
 | **D — TV** (1920 × 1080) | 45 600 | 46 680 | 2 | 3 888 |
 | **E — CAP-04 data surfaces** | 50 000 | 54 444 | 10 | 2 928 |
 | **F — CAP-01/CAP-02 states** (laptop 1440 × 900) | 55 400 | 56 300 | 3 | 4 416 |
+| **H — DSN-10 cluster states** (laptop) | 58 400 | 60 140 | 9 | 11 856 |
+| **I — DSN-10 link and ride states** | 60 500 | 62 324 | 10 | 8 880 |
 
 `L03 Ride — 10 min` takes the free third column of the laptop ride row (`2 976, 14 000`): the
 second `LIVE-02` window state, beside `L03 Ride` and behind `L05 Free ride` (`coverage-matrix.md`
@@ -533,4 +535,62 @@ beyond what `DSN-10 · Cluster — phone` already set.
   corrected section pitch).
 - The board carries no `nav-rail` and no `back`: it is a contract sheet, not a screen — see
   `dsn-11-export.md`'s last section for why.
+
+## H · DSN-10 cluster states — y 58 400 … 60 140
+
+The row added beside band G is one laptop row of eight, out to `11 856`, and the parity sheet
+closes it a row below. The eight columns already stood at a 48 px gutter; only the parity sheet moved
+(0, 59 300 → 0, 59 380), so it no longer touches the row above.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `DSN-13 · Trusted devices — laptop` | 0 | 58 400 | 1440×900 |
+| 2 | `DSN-10 · Cluster — no quorum — laptop` | 1 488 | 58 400 | 1440×900 |
+| 3 | `DSN-10 · No eligible Main — laptop ride` | 2 976 | 58 400 | 1440×900 |
+| 4 | `DSN-10 · Cluster — reconverged — laptop` | 4 464 | 58 400 | 1440×900 |
+| 5 | `DSN-10 · Cluster — read-only ride — laptop ride` | 5 952 | 58 400 | 1440×900 |
+| 6 | `DSN-10 · Cluster — proposal — laptop` | 7 440 | 58 400 | 1440×900 |
+| 7 | `DSN-10 · Cluster — claim conflict — laptop` | 8 928 | 58 400 | 1440×900 |
+| 8 | `DSN-10 · Cluster — restored — laptop` | 10 416 | 58 400 | 1440×900 |
+| 9 | `DSN-10 · Parity — laptop` | 0 | 59 380 | 1440×760 |
+
+## I · DSN-10 link and ride states — y 60 500 … 62 324
+
+Ten frames that arrived as one ragged row at `69 200` — phones at `6 000 / 6 480 / 6 960 / 7 440`
+(90 px apart, off the 414 grid) and a 1 098 px hole before the two ride states. Re-cut as the phone
+row over the laptop row, on the page's own grid: phones at `0 / 414 / 828 / 1 242`, laptops at
+`0 / 1 488 / 2 976 / 4 464 / 5 952 / 7 440`.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `DSN-10 · Cluster — link step — phone` | 0 | 60 500 | 390×844 |
+| 2 | `DSN-10 · Cluster — controller change — phone` | 414 | 60 500 | 390×844 |
+| 3 | `DSN-10 · Cluster — peripheral lost — phone` | 828 | 60 500 | 390×844 |
+| 4 | `DSN-10 · Cluster — pairing request — phone` | 1 242 | 60 500 | 390×844 |
+| 5 | `DSN-10 · Cluster — link step — laptop` | 0 | 61 424 | 1440×900 |
+| 6 | `DSN-10 · Cluster — controller change — laptop` | 1 488 | 61 424 | 1440×900 |
+| 7 | `DSN-10 · Cluster — peripheral lost — laptop` | 2 976 | 61 424 | 1440×900 |
+| 8 | `DSN-10 · Cluster — pairing request — laptop` | 4 464 | 61 424 | 1440×900 |
+| 9 | `DSN-10 · Record only — laptop ride` | 5 952 | 61 424 | 1440×900 |
+| 10 | `DSN-10 · Cluster — peer catching up — laptop ride` | 7 440 | 61 424 | 1440×900 |
+
+### 2026-12-12 — the lower bands re-spaced
+
+`DSN-10 · Cluster — proposal / claim conflict / restored` (7 440 / 8 928 / 10 416 at `58 400`),
+`DSN-10 · Parity` (0, `59 300`) and the ten frames at `69 200` were laid edge to edge: parity touched
+the row above at 0 px, the phone block at `6 000` sat off the 414 grid 90 px apart, and a 1 098 px
+hole split the row. The gutter rule applied here is the page's own: **48 px between two 1 440-wide
+frames and between two rows of a band, 24 px between two 390-wide frames, and more than that between
+bands** (here 360 px, `60 140` → `60 500`).
+
+- 11 boards moved by setting page `x`/`y` only; read back at the coordinates above.
+- Per-band minimum gap: H **48**, I **48** (laptops) / **24** (phones); between bands 360.
+- Pairwise bounding-box check over all 127 root boards: **0 overlaps**; every box kept its `w × h`
+  (`DSN-10 · Parity — laptop` 1440 × 760, all others 1440 × 900 / 390 × 844).
+- Bands A–G untouched — no frame above `y 58 400` changed coordinate. Page extent `11 856 × 62 324`
+  (was `11 856 × 70 100`): the void under `60 140` closed.
+- `penpot.root.children.length` 127 before and after. Known, documented exceptions left alone:
+  `COMPONENTS` touches the band-A left edge at `x = 0` (zero-width), band E's rows sit flush at 0 px,
+  and the phone-over-laptop rows of G start 56 px apart.
+
 
