@@ -87,7 +87,7 @@ a master's anatomy, **local** = hand-built with no master.
 | DSN-04 · Detail — repeat 4 | header, axis | same as above | same as above |
 | DSN-04 · Detail — duration capped | header, axis | same as above | same as above |
 | DSN-04 · Planned — one tap to detail | header (incl. `TODAY` chip), axis | same as above | same as above; chip kept inside the header |
-| DSN-04 · Pre-start — plan agrees | mode switch | local `mode-seg` 160×40 (4 boards + 2 texts) | **inst `segmented`** 160×40 → 80/80 segments |
+| DSN-04 · Pre-start — plan agrees | mode switch | local `mode-seg` 160×40 (4 boards + 2 texts) | **inst `segmented`** 176×40 → 88/88 segments |
 | " | device rows 358×52, num cells 112×64, footer buttons 56 high | local | unchanged — no master variant fits |
 | DSN-02 · Locked — ride continues | clock, card, primary 342×56 | local | unchanged — lock screen, no sibling, no master |
 
