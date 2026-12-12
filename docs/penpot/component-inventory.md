@@ -1235,3 +1235,40 @@ byte-identical (`ImageChops` bbox `None`).
 (`ImageChops.difference` bbox `None`, sha256 equal, 0 differing pixels). 14 grow instances at
 `x = 10600` exported then deleted — page back to 115 roots, no `TEST ` shapes left. Exports:
 `resp2-*.png`, `regress-before-*.png`, `regress-after-*.png`.
+
+## `DSN-11` export buttons — label ink centring (2026-12-12)
+
+**Measured, 8 frames, 30 button/label pairs.** `textBounds` centre against button centre.
+
+- **Phone sheet: 6 labels `verticalAlign: null`** (top), so the ink sat **17.0 px above** the button
+  centre — `Export FIT`, `Cancel export`, `Share`, `Done`, `Retry`, `Cancel` all touched the top edge
+  of their 48-high button. This is the operator's report. **The format-list change is not the cause**:
+  `segmented-3` at sheet `16,110` · 358 × 40, the caption at `158`, the rule at `190` and the button at
+  `206` are where they were; the button is still 358 wide on a 358 inner column.
+- **Laptop: 24 labels 0.8 px high** — the 5 `cmp / dialog` action labels plus the 4 frame-level
+  `action-export` (`Export`) labels. Not a geometry edit going stale: Penpot centres the font block,
+  not the 18 px line box, so *every* `va=center` 13/600 label in the file reads `dy = -0.8`.
+
+**Fix — the label to the button, no button moved.**
+
+| Where | Old label box | New label box | Old → new dy |
+| --- | --- | --- | --- |
+| `cmp / dialog` `actions/*/btn-*` (5 labels, parent-relative) | `y 1766` · h 48 | `y 1766.8` · h 48 | −0.8 → 0.00 |
+| phone `sheet/btn-full`, `btn-1`, `btn-2` (6 labels) | `y 7158` · h 48, `va null` | `y 7158.8` · h 48, `va center` | −17.0 → 0.00 |
+| `action-export/label` (4 frames) | `y 49512` · h 40 | `y 49512.8` · h 40 | −0.8 → 0.00 |
+
+`va` null → `center` was the phone defect; the remaining 0.8 is the Penpot centring artefact, so the
+label box sits 0.8 px lower than its button (0.8 overhang at the bottom, ink 1.4 px inside the top).
+Box width and every button box are unchanged.
+
+**Master, not instance.** The 0.8 lived in `cmp / dialog`, so it was fixed once there: all 6 instances
+follow with no local override — the 4 `DSN-11` states plus `DSN-06 · Duplicate ride — laptop` and
+`DSN-08 · Delete old rides — laptop` (`51415.8`, `53215.8`, both `dy 0.00`). `cmp / button-primary`
+and `cmp / button-secondary` are **not** used by any export button; both masters carry the same −0.8
+and were left for a file-wide pass (37 instances), reported rather than changed here.
+
+**Verified.** 30/30 pairs `|dx| ≤ 0.01`, `dy = 0.00`. Before/after PNG diffs (`lbl-before-*`,
+`lbl-after-*` in `exports/`): laptop 707–851 px changed, bbox `(586…682, 532)–(1335, 839)` (dialog
+labels + the `Export` button); phone 620–894 px, bbox `(85,759)–(307,789)` (the sheet's button row
+only). Overlap pair set identical before and after: **0 added, 0 removed**. Page roots still 115;
+no frame box moved.
