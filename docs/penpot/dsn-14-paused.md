@@ -91,6 +91,16 @@ mechanism already recorded in `component-inventory.md` and used by the four `DSN
 states. This is the documented exception: **full-bleed is the frame's scrim; the dialog stays
 a 358/406 card**.
 
+## The rule — ending requires a pause
+
+**No ride screen carries a direct `End`.** `End workout` exists only inside the paused dialog, so
+ending is always two steps: `Pause` → `End workout`. On the laptop this is now true by
+construction — 19 ride frames, **0 direct `End`/`Quit` shapes**, and the only way out of a live
+ride is `Pause` (or the topbar `✕`, which is navigation, not an ending). The phone's
+`04 Workout (gauge)` already follows it; `07 Free ride` still has a bar `End` wired straight to
+`05 Summary` and is the **one remaining exception**, flagged for the phone pass rather than
+silently redefined.
+
 ## Wiring
 
 Fourteen interactions sit on the ride exits and the six paused frames' entry and exit shapes; this
@@ -116,7 +126,7 @@ round removed `L03`'s `End` link and added `L05`'s pause. The page now holds **7
 
 `Next` remains a block action, not a navigation: `04` and `L03` both read `Next`, neither
 links anywhere, and `07 Free ride` has no `Next` — a free ride has no block to advance to. Its
-`Pause` opens the free-ride paused state; its `End` goes straight to `05 Summary`.
+`Pause` opens the free-ride paused state; its `End` is the exception recorded above.
 
 ## Verification, by numbers
 
