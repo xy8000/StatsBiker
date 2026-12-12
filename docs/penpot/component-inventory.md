@@ -11,8 +11,8 @@ StatsBiker Penpot file.
 | Board origin | `-2600, 0` |
 | Board size | `2600 × 2932` (was `2600 × 2796` for the device rows, `2600 × 1400` before that) |
 | Gutter | `32 px` horizontal and vertical |
-| Masters | 44 (was 43 before `dialog`; 31 before the device rows) |
-| Board children | 53 = 44 masters + 7 `caption / …` strips + `Text` + 1 stray (`cluster-row-phone-tmp` at `-3300, 2500` outside the board; the 100×100 white `Board` at the board's right edge was deleted 2026-12-12) |
+| Masters | 46 (was 44 before `pref-row-wide` + `device-table-row`; 43 before `dialog`; 31 before the device rows) |
+| Board children | 55 = 46 masters + 7 `caption / …` strips + `Text` + 1 stray (`cluster-row-phone-tmp` at `-3300, 2500` outside the board; the 100×100 white `Board` at the board's right edge was deleted 2026-12-12) |
 
 The board is laid out as five horizontal bands, in this order:
 
@@ -57,13 +57,13 @@ not change instance counts.
 | 3 | `stepper-wide` | form controls | -2008 | 0 | 560 | 96 | 40 |
 | 4 | `button-primary` | form controls | -2008 | 128 | 200 | 40 | 18 |
 | 5 | `button-secondary` | form controls | -2008 | 200 | 200 | 40 | 21 |
-| 6 | `segmented` | form controls | -1416 | 0 | 176 | 40 | 15 |
+| 6 | `segmented` — variant container, property `Mode` | form controls | -1416 | 1430 | 376 | 100 | 19 |
 | 7 | `search-field` | form controls | -1416 | 72 | 464 | 40 | 0 |
-| 8 | `pref-row` | form controls | -1416 | 144 | 464 | 56 | 20 |
+| 8 | `pref-row` | form controls | -1416 | 144 | 464 | 56 | 10 |
 | 9 | `list-tile` | form controls | -1416 | 232 | 358 | 72 | 84 |
 | 10 | `zone-row` | form controls | -824 | 0 | 358 | 44 | 56 |
 | 11 | `section-label` | form controls | -824 | 76 | 464 | 20 | 14 |
-| 12 | `mode-switch` | form controls | -824 | 128 | 116 | 36 | 60 |
+| 12 | `mode-switch` — superseded by `segmented` `Mode` | form controls | -824 | 128 | 116 | 36 | 0 |
 | 13 | `menu` | form controls | -824 | 196 | 40 | 40 | 0 |
 | 14 | `chip-status` | chips and status | -2600 | 336 | 120 | 24 | 3 |
 | 15 | `interval-chip` | chips and status | -2372 | 336 | 124 | 24 | 0 |
@@ -84,6 +84,8 @@ not change instance counts.
 | 30 | `notice-row` | cards and dialogs | -1430 | 1564 | 358 | 44 | 10 |
 | 31 | `dialog` | cards and dialogs | -1010 | 1564 | 406 | 274 | 4 |
 | 32 | `chart-frame` | charts | -2600 | 2496 | 464 | 300 | 0 |
+| 33 | `pref-row-wide` | form controls | -1416 | 1288 | 1152 | 56 | 18 |
+| 34 | `device-table-row` | form controls | -1416 | 1368 | 808 | 56 | 9 |
 
 The seven `caption / …` strips and the `Text` element were deliberately left where
 they were (see "Known, out of scope"); they are not part of the grid and are excluded
@@ -427,3 +429,154 @@ Every other flow position on `03 Pre-ride check` is unchanged (`16/80/120/180/24
 - Overlap sweep on the ten touched/affected frames: no new pair except the `05 Summary` popover's
   two intended ones (`menu-popover` × `sync-state`, × `stat-duration`); the rest are the file's
   standing patterns (menu over header action slot, scrim over sheet, label over button).
+
+## Settings row, device table row, segmented modes — added 2026-12-12
+
+Three library entries close the gap that made every laptop settings row and every device-table row a
+local drawing: `cmp / pref-row-wide`, `cmp / device-table-row`, and the variant state on
+`cmp / segmented`. Measurements below are frame-relative unless stated otherwise; page boxes are
+`frame + offset`.
+
+### What was hand-built before the change
+
+Settings rows on the laptop (label + value/state, no table columns):
+
+| Frame | Row | Box | Children | Anatomy measured |
+| --- | --- | --- | ---: | --- |
+| `L07 Settings` | `row-restore` | `264, 325` · 560 × 56 | 1 | label 15/600, box 400 × 56 |
+| `L07 Settings` | `row-hr-zones` | `856, 240` · 560 × 56 | 3 | label 15/600 300 × 56 · value 13/400 right 200 × 56 @300 · chevron 16/400 24 × 56 @536 |
+| `L07 Settings` | `row-privacy` | `856, 296` · 560 × 56 | 3 | same as above |
+| `L07 Settings` | `row-sync` | `264, 547` · 1152 × 56 | 2 | label 15/600 300 × 56 · value 13/400 right 852 × 56 @300 |
+| `L07 Settings` | `cmp / pref-row` (Cluster) | `264, 603` · 1152 × 56 | 2 | the 464 px phone master stretched: label 13/400, value 13/600 |
+| `DSN-08 · Data & privacy — laptop` | `row-rides-stored`, `-retention`, `-schema`, `-migrated`, `-last-backup`, `-backup-copy` | `264, 120…400` · 560 × 56 each | 3 | label 15/600 320 × 56 · value 13/400 right 240 × 56 @320 · divider 560 × 1 @0, 55 |
+| `DSN-08 · Data & privacy — laptop` | `row-telemetry`, `-intervals-icu`, `-planned-workouts`, `-templates`, `-ride-upload` | `856, 120…344` · 560 × 56 each | 3 | same as above |
+| `DSN-08 · Data & privacy — laptop` | `row-roll-back-to-version-2`, `row-keep-this-backup` | `264, 558` / `264, 614` · 1152 × 56 | 3 | label 15/600 912 × 56 · value 13/400 right 240 × 56 @912 · divider 1152 × 1 @0, 55 |
+
+Rows measured and deliberately left alone, because a label/value row has no slot for them:
+
+- `L07 Settings` `sig-countdown` / `sig-end` / `sig-tones` (560 × 56) and `L10 Sync`
+  `row-metadata` / `-workout-download` / `-workout-library` / `-ride-upload` (1152 × 56) are **toggle
+  rows**: 15/600 label plus a hand-built 44 × 24 `switch` board. No toggle master exists; 7 rows.
+- `L10 Sync` `row-metadata-q` … `row-upload-q` (1152 × 56) are **queue rows**: 13/600 label, 11/400
+  meta, `cmp / sync-state-chip`. Different composition, still hand-built.
+- `L06 Setup` `perm-*` (1152 × 64, 5–6 children) are permission rows with icon, status word and an
+  action; they are not label/value rows.
+- `L08 Devices` (7 rows, 1152 × 56) is a **second device table** with its own grid
+  (`0 / 260 / 560 / 884 / 1080`, single-line cells, 52 px rows on `DSN-01 · Add device`). It does not
+  share `DSN-01`'s column grid and is not adopted here.
+- `L12 History` / `DSN-06` ride rows (8 children) are history rows.
+
+The `DSN-01 · Devices — roles and states` table (808 × 544 at `264, 192`), header 40 px, five columns:
+
+| Column | x-range | Header box | Row cell |
+| --- | --- | --- | --- |
+| `CATEGORY` | 0…180 | 180 × 40 | 180 × 56 @0, 0, 13/400 `#A7B1C0`, centred |
+| `DEVICE` | 180…460 | 280 × 40 | 15/600 `#F2F5F9` 280 × 20 @180, 8 + 11/400 sub 280 × 14 @180, 28 |
+| `CONNECTION` | 460…600 | 140 × 40 | 13/400 `#F2F5F9` 140 × 20 @460, 8 + 11/400 sub 140 × 14 @460, 28 |
+| `SIGNAL` | 600…728 | 128 × 40 | dot 6 × 6 @600, 14 + 13/400 116 × 20 @612, 8 + 11/400 sub 116 × 14 @612, 28 |
+| `PRIORITY` | 728…808 | 80 × 40 | 15/600 80 × 20 @728, 8 + 11/400 sub 80 × 14 @728, 28 |
+
+**Nine rows, not seven:** `row-power`, `-cadence`, `-hr`, `-speed`, `-control`, `-trainer2`,
+`-second`, `-fallback-trainer`, `-fallback-power` — nine at `0, 40 + 56 k`, each 808 × 56 with
+`div` 808 × 1 at `0, 55`. The brief's "seven" undercounted; all nine are instances now.
+
+### `cmp / pref-row-wide` — 1152 × 56
+
+Position `1184, 1288` on `COMPONENTS` (page `-1416, 1288`), in the free row between
+`cluster-row-wide` and the cards band.
+
+| Child | Box | Style |
+| --- | --- | --- |
+| `row` | `0, 0` · 1152 × 55 | transparent |
+| `row / label` | `0, 0` · 300 × 56 | 15/600 `#F2F5F9`, left, vertically centred |
+| `row / meta` | `0, 30` · 300 × 14 | 13/400 `#A7B1C0` — **hidden in the master**, the two-line slot |
+| `row / value` | `300, 0` · 852 × 56 | 13/400 `#A7B1C0`, right, vertically centred |
+| `row / chevron` | `1128, 0` · 24 × 56 | `›` 16/400 `#A7B1C0`, right — **hidden in the master** |
+| `divider` | `0, 55` · 1152 × 1 | `#2A3340`, hidden on rows whose frame already draws the rule |
+
+The brief specified a 16/600 label. Every one of the 18 host rows measures **15/600** (and so does
+`cmp / cap-row-wide`), so the master ships 15/600: a 16/600 master would have re-typed every adopted
+row and broken the "no row changes" rule. Recorded as a correction, not a silent choice.
+
+**18 instances, 2 frames.** `L07 Settings` (5): `row-sync`, `row-hr-zones`, `row-privacy`,
+`row-restore`, and the Cluster row that used to be a stretched `pref-row`. `DSN-08 · Data & privacy —
+laptop` (13): the eleven 560 px rows and the two 1152 px rows.
+
+Per-instance overrides are text, box and visibility only: label width 300 (560 rows: 320, DSN-08
+1152 rows: 912, `row-restore`: 400), value box resized to the row's column (240 / 200 / 852 / 828),
+`chevron` shown on `row-hr-zones`, `row-privacy` and the Cluster row, `divider` shown on the DSN-08
+rows and the Cluster row, hidden where the frame keeps a sibling rule.
+
+### `cmp / device-table-row` — 808 × 56
+
+Position `1184, 1368` on `COMPONENTS` (page `-1416, 1368`), below `pref-row-wide`.
+
+| Child | Box | Style |
+| --- | --- | --- |
+| `category` | `0, 0` · 180 × 56 | 13/400 `#A7B1C0`, left, vertically centred |
+| `device` | `180, 8` · 280 × 20 | 15/600 `#F2F5F9` |
+| `device-sub` | `180, 28` · 280 × 14 | 11/400 `#A7B1C0` |
+| `connection` | `460, 8` · 140 × 20 | 13/400 `#F2F5F9` |
+| `connection-sub` | `460, 28` · 140 × 14 | 11/400 `#A7B1C0` |
+| `signal-dot` | `600, 14` · 6 × 6 | tone colour, overridden per row |
+| `signal` | `612, 8` · 116 × 20 | 13/400 `#F2F5F9` |
+| `signal-sub` | `612, 28` · 116 × 14 | 11/400 `#A7B1C0` |
+| `priority` | `728, 8` · 80 × 20 | 15/600 `#F2F5F9` |
+| `priority-sub` | `728, 28` · 80 × 14 | 11/400 `#A7B1C0` |
+| `div` | `0, 55` · 808 × 1 | `#2A3340` |
+
+**A dedicated master, not a fourth `device-row` variant.** The measurements say the two are different
+compositions: `device-row` is 512 × 60 with a dot leading the identity line at `x = 16` and one
+96 × 18 right-aligned state word at `400, 14`; the table row is 808 wide with the dot *inside* the
+`SIGNAL` cell at `600, 14`, four two-line cells, and a `PRIORITY` column at 728 that carries its own
+sub-line. No property value makes one row serve both without moving every child, which is what a
+variant cannot do — a variant changes values, not anatomy.
+
+**9 instances, 1 frame** (`DSN-01 · Devices — roles and states`). Missing cells are hidden per
+instance (`row-cadence`/`-speed`/`-second` have no connection-sub; `-speed`/`-second` no dot;
+`-speed`/`-second`/`-control` no priority-sub), and each keeps its own dot tone (`#3DD68C` good,
+`#F5A524` degraded, `#FF6B6B` lost).
+
+### `cmp / segmented` — variant property `Mode` = `ERG` | `SIM`
+
+The container is at `1184, 1430` on `COMPONENTS` (page `-1416, 1430`, 376 × 100) and holds two
+176 × 40 masters, 24 px apart:
+
+| Variant | Active segment | Track | Inactive segment |
+| --- | --- | --- | --- |
+| `Mode = ERG` | `opt-erg` `#5B8CFF`, text `#0B1020` | `#161B22`, radius 8 | `opt-sim` no fill, text `#A7B1C0` |
+| `Mode = SIM` | `opt-sim` `#5B8CFF`, text `#0B1020` | `#161B22`, radius 8 | `opt-erg` no fill, text `#A7B1C0` |
+
+Same mechanism as `cmp / notice-row` (`Tone`): one component, one property, one main instance per
+value. A screen switches with `instance.switchVariant(0, 'SIM')` (or `'ERG'`), or by instantiating
+the variant whose `variantProps.Mode` matches — both verified. 19 instances: 16 pre-existing (unchanged
+at `ERG`) plus `07 Free ride` (`SIM`), `11 Notice dialog` and `DSN-02 · Gap token — phone stats`
+(`ERG`, replacing their `mode-switch`).
+
+`mode-switch` is now **0 instances** and is superseded; it is kept in the library until the operator
+decides whether to delete it, like `toast` and `dialog-card` before.
+
+**Open item:** both variant components report `variantError = "cmp / segmented"` even though the
+property values, the instance switch and direct instantiation all work. Reported rather than hidden.
+
+### Defects closed
+
+| Frame | Before | After |
+| --- | --- | --- |
+| `DSN-11 · Export — phone`, sheet | `segmented-3` read `Off / Download / Two-way`, `Two-way` active, caption `FIT · primary` | `FIT / TCX / CSV`, `FIT` active (`#5B8CFF` / `#0B1020`) — same three formats as the laptop dialog. Control, caption, rule and `Export FIT` are unmoved (`16, 110` · 358 × 40; segments 119/119/120) |
+| `07 Free ride` | `cmp / mode-switch` 116 × 36 at `137, 708` | `cmp / segmented` 176 × 40 at `107, 706`, `Mode = SIM`, `layoutChild.absolute` so the flex column does not reflow |
+| `11 Notice dialog`, `DSN-02 · Gap token — phone stats` | `cmp / mode-switch`, same box | `cmp / segmented`, `Mode = ERG`, same box |
+
+### Verification (2026-12-12, this pass)
+
+- 17 rows with a before/after baseline: **0 box deltas, 0 text deltas, 0 size deltas**; the 18th
+  (the Cluster row) moved from an instance to an instance at the same `264, 603` · 1152 × 56.
+- `pref-row-wide` 18 · `device-table-row` 9 · `segmented` 19 · `pref-row` 10 (2 top-level + 8 nested
+  in `detail-panel`) · `mode-switch` 0.
+- Overlaps: no new pair on the seven touched frames. The pairs that do exist are the file's standing
+  ones (header × rail, scrim × sheet, the absolute mode control sitting over the flex `spacer` as it
+  already did on `04 Workout (gauge)`) plus the pre-existing `div-sync` × Cluster row 1 px rule.
+- `COMPONENTS`: 55 children, 46 library entries; the three new entries overlap nothing.
+- Exports rendered: `L07 Settings`, `DSN-08 · Data & privacy — laptop`, `DSN-01 · Devices — roles and
+  states`, `07 Free ride`, `11 Notice dialog`, `DSN-02 · Gap token — phone stats`,
+  `DSN-11 · Export — phone`, `COMPONENTS`.

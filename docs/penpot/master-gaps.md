@@ -517,3 +517,64 @@ was touched.
 1 (behind `nav-item-1…5`). It was left at the default rather than moved, so every instance keeps its
 geometry; an export of the master shows no fill. No canvas edit was required — the master was already in
 the decided state.
+
+## Settings rows — `cmp / pref-row-wide` (added 2026-12-12)
+
+**A laptop settings row is a master, not five drawings.** `cmp / pref-row` is 464 wide — a phone
+column. On the laptop it was either stretched (the `Cluster` row, 1152 × 56, carrying the phone
+master's 13/400 label beside 15/600 neighbours) or hand-built eighteen times across two frames, so one
+change meant editing every one. `cmp / pref-row-wide` (1152 × 56) now carries the row; 18 instances
+replace the hand-built ones.
+
+**Anatomy is the measured one, not the briefed one.** The brief said 16/600 for the label; every host
+row measures 15/600, as does `cmp / cap-row-wide`. The master ships 15/600 so adoption changes no
+typography: label 15/600 `#F2F5F9` in a 300 × 56 box, value 13/400 `#A7B1C0` right-aligned in the
+remaining 852, chevron 16/400 at 1128, hairline at `0, 55`. `meta` (13/400, `0, 30`, 300 × 14) is the
+hidden two-line slot; `chevron` and `divider` are hidden unless the row needs them.
+
+**What stays hand-built, and why.** Seven toggle rows (`L07` × 3, `L10` × 4) carry a 44 × 24 `switch`
+board the row master has no slot for — that is a missing `toggle-row` master, listed as a gap, not a
+row that failed adoption. Four `L10` queue rows (13/600 label + 11/400 meta + `sync-state-chip`) are a
+different composition. `L06` permission rows and `L12`/`DSN-06` history rows are not settings rows.
+The two `pref-row` instances on `DSN-08 · Heart-rate zones — laptop` stay at 464 because their frame
+places them at `264` and `952` — a 688 pitch that does not match the 560/856 grid; resizing them to
+560 would put them off the column, which is a layout decision for that frame, not a master gap.
+
+**Rule for new screens.** A settings row is `cmp / pref-row-wide` at the column width (1152 or 560:
+resize the instance, then resize `value` to the column remainder), with text overrides only. Do not
+place a `pref-row` (464) in a laptop column, and do not draw a label beside a value again.
+
+## Device table rows — `cmp / device-table-row` (added 2026-12-12)
+
+**The `DSN-01` table row is its own master, not a fourth `device-row` variant.** `cmp / device-row`
+(512 × 60) leads with a dot at `x = 16` and ends in one right-aligned 96 × 18 state word — a list row.
+The table row is 808 wide on a five-column grid (`0 / 180 / 460 / 600 / 728`), carries the dot *inside*
+the `SIGNAL` cell at `600, 14`, and has two-line cells in four columns plus a `PRIORITY` column with its
+own sub-line. A variant changes property values, not anatomy; forcing these two into one master would
+have meant moving every child per row.
+
+**Nine rows, not seven.** `row-power`, `-cadence`, `-hr`, `-speed`, `-control`, `-trainer2`, `-second`,
+`-fallback-trainer`, `-fallback-power` — all nine are instances, each hiding the cells it does not have
+(`connection-sub`, `signal-dot`, `priority-sub`) and keeping its own dot tone.
+
+**The second device table is still hand-built.** `L08 Devices` has 7 rows of 1152 × 56 on its own grid
+(`0 / 260 / 560 / 884 / 1080`, single-line cells, no sub-lines), and `DSN-01 · Add device — laptop` has
+4 rows at 1152 × 52. They are a different column system; a `device-table-row` variant for that grid is
+the next gap, not a stretch of this master.
+
+## Mode control — `cmp / segmented` property `Mode` (added 2026-12-12)
+
+**A segmented control that can only show ERG is half a control.** `cmp / segmented` carried `opt-erg`
+and `opt-sim` shapes but no state, so every instance rendered ERG — including `07 Free ride`, where SIM
+is the correct state. It is now a variant container with one property, `Mode` = `ERG` | `SIM`, built the
+way `cmp / notice-row` carries `Tone`: two 176 × 40 masters inside one container, differing only in
+which segment holds the `#5B8CFF` fill (and which text is `#0B1020`).
+
+**How a screen switches.** `instance.switchVariant(0, 'SIM')`, or instantiate the variant whose
+`variantProps.Mode` matches. `07 Free ride` is `SIM`; `11 Notice dialog` and `DSN-02 · Gap token —
+phone stats` are `ERG`. The remaining free-ride frame, `DSN-02 · Stale — phone free ride`, still reads
+`ERG` and should be switched (`switchVariant(0, 'SIM')`) when that frame is next touched — it is a free
+ride, so SIM is right. `L05 Free ride` carries no mode control at all.
+
+**`mode-switch` is superseded.** 0 instances; kept in the library until the operator decides on
+deletion. No new screen may use it — a mode appears once per screen, as `segmented`.
