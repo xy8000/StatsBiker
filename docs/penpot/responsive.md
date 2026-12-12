@@ -499,6 +499,11 @@ call, and is the only thing that guarantees the four. No drawn pixel moved eithe
   8 px gaps grown to 39, still three equal thirds. **The floor is 390**: below it the fixed pair
   cannot hold both insets (16 + 132 + 26 + 200 + 16), so a viewport under 390 needs the R3 wrap, not
   a smaller button.
+- **Bar-3's nine instances carry two slots since 2026-12-12.** `slot-prev` is hidden on every
+  instance (the phone has no back control, `LIVE-12`) and the pair re-lays to bar-2's 132 / 200 with
+  `slot-next` `left` and `slot-primary` `leftright`, so at 1920 the primary absorbs the slack instead
+  of leaving a 114 px hole. The 114 → 561 row above describes the master, which no longer has a drawn
+  instance using all three slots.
 
 **Where Penpot cannot express the rule.**
 
