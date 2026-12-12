@@ -107,5 +107,73 @@ Status/zone values outside that ten are also heavy: `#3DD68C` 605, `#7BA76B` 479
 - **Fallback:** bind fills to library colour assets (`fillColorRefId` persists).
   Not a redesign-in-one-edit either, but it is the only reference that survives a
   re-read without re-applying.
-- **Not done in this run:** any frame conversion, any theme activation, any change
-  to a production colour asset.
+- **Not done in that run:** any frame conversion, any theme activation, any change
+  to a production colour asset. (§7 records the conversion pilot that followed.)
+
+## 6. Last `End` control: `07 Free ride` (phone)
+
+The bar (`bar-surface`, 390 × 88, two children after the edit) carried two button
+instances: `cmp / button-secondary` (`End`, 171 wide at x 16, linked to `05 Summary`)
+and `cmp / button-primary` (`Pause`, 171 wide at x 203, linked to `DSN-14 · Paused —
+phone free ride`). `End` was a full instance, not a child *inside* one, so `remove()`
+took effect — bar children **3 → 2**, no error, no surviving `End` text in the frame.
+
+- Its link went with the shape: page interactions **71 → 70**, **0 dangling**.
+- `Pause` untouched at 203/171 → `DSN-14 · Paused — phone free ride` (trailing primary
+  slot, as the primary action sits in every other bar of the family).
+- **Still open:** the same `End` is on three sibling phone free-ride frames —
+  `DSN-02 · Stale — phone free ride`, `DSN-14 · Paused — phone free ride`,
+  `DSN-14 · Resuming — phone free ride` (one `bar` each, `label` = `End`). Not removed
+  in this run.
+
+## 7. Conversion pilot on `#A7B1C0` — stopped at the pixel gate
+
+`#A7B1C0` is carried by two assets: `color.text.secondary`
+(`8adcd522-75af-8031-8009-0e3ef6a07df5`, the role) and `status.info` — the drift in §3.
+The pilot bound to the **role** asset, copying `fillColorRefFile = <this file id>`,
+`fillColorRefId = <asset id>`, `fillColor` unchanged — the exact field set an existing
+bound fill in `05 Summary` (`dot`) carries.
+
+**186 fills** were bound across the five frames (24 / 29 / 66 / 47 / 20) and every one
+read back bound in a later call; no other fill changed (40 / 36 / 74 / 86 / 29
+non-target fills unchanged in each frame). Re-export and diff
+(`ImageChops.difference().getbbox()`, full-res exports, 390 × 844 and 1440 × 900, 1 px
+= 1 CSS px):
+
+| Frame | bound | differing px | bbox | px after unbind |
+|---|---|---|---|---|
+| `04 Workout (gauge)` | 24 | **2,573** | (16, 240, 337, 664) | 2,573 |
+| `13 History` | 29 | **1,138** | (38, 781, 241, 813) | 1,138 |
+| `L03 Ride` | 66 | **1,952** | (32, 438, 1265, 861) | 1,952 |
+| `DSN-10 · Cluster — laptop` | 47 | **0** | — | 0 |
+| `05 Summary` | 20 | **1,390** | (28, 482, 366, 728) | 2,198 |
+
+**Four of five frames moved → the stop condition fired.** All 190 fills carrying the
+asset ref were unbound (186 converted + 4 that already referenced `color.text.secondary`
+on entry — 1 in `DSN-10`, 3 in `05`, indistinguishable from the converted ones) and the
+five frames re-exported.
+
+**The difference is glyph re-render, not colour.** Sampled pixels are the frame's
+background `#0E1116` before and `#A7B1C0` ink after, at the edges of glyphs; the
+tab-bar `⌂` in `13 History` redraws as a different house (open roof → closed rounded
+roof), i.e. the character re-resolved to another fallback font once its text layer was
+rewritten. Every differing shape lies inside a text bounding box. Exports are
+deterministic — two exports of `13 History` after the write differ by **0 px** — so this
+is not export noise, and **unbinding does not undo it** (same pixel counts, and `05`
+grew to 2,198 when the unbind write re-rendered more of its text).
+
+`DSN-10` is the honest counter-example: 47 bindings including its table text, 0 px. The
+mechanism is not "text always moves", it is "some glyphs get a new fallback on
+re-layout", so a pixel gate cannot be predicted per frame — only measured.
+
+**State after the stop:** `color.text.secondary` refs 95 (unchanged, pre-existing);
+page-wide library refs **236 → 232**, raw `#A7B1C0` **4,966 → 4,970** (the 4 above),
+raw fills overall 12,710, frames 134, interactions 70 / 0 dangling.
+
+**Verdict: do not run the ten-value conversion.** The value with the widest reach is
+exactly the one whose binding rewrites text, and the rewrite is not revertible through
+the plugin — a full pass would leave every text-heavy frame with substituted glyphs and
+no undo. If it is still wanted, it needs a font fix first (no text layer may rely on a
+fallback glyph) or a widened tolerance that accepts glyph shifts — and it should start
+with the shape-only values (`#161B22`, `#0E1116`, `#1F2630`, `#212936`, `#2A3340`),
+which carry no text ink.
