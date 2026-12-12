@@ -590,7 +590,19 @@ bands** (here 360 px, `60 140` → `60 500`).
 - Bands A–G untouched — no frame above `y 58 400` changed coordinate. Page extent `11 856 × 62 324`
   (was `11 856 × 70 100`): the void under `60 140` closed.
 - `penpot.root.children.length` 127 before and after. Known, documented exceptions left alone:
-  `COMPONENTS` touches the band-A left edge at `x = 0` (zero-width), band E's rows sit flush at 0 px,
+  `COMPONENTS` touches the band-A left edge at `x = 0` (zero-width, 0.00016 px in the box maths),
   and the phone-over-laptop rows of G start 56 px apart.
+
+### 2026-12-12 — band E rows re-spaced
+
+Band E's rows sat flush: `50 900 / 51 800 / 52 700 / 53 600`, 900-high frames, so three row seams
+were **0 px** — closer than the 48 px row gutter the I-band pass set. Rows 3–5 moved down by 48, 96
+and 144 px: `51 848`, `52 796`, `53 744`; rows 1–2 (`50 000`, `50 900`) did not move. Every E seam now
+reads 48 px, the phone row ends at `54 588`, and band F at `55 400` is untouched (812 px clear).
+
+- 7 frames moved by setting page `y` only; no frame resized, no child re-parented (a moved frame's
+  header still sits at frame `+16`).
+- Band E: `9` frames, min row gap `24` (phones), min stack gap `48` (was `0`). Page-wide overlaps
+  **0**; root count 127 unchanged.
 
 

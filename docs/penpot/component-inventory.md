@@ -409,9 +409,29 @@ and ⋯ side by side" is one slot plus one board, and the slot is the one that m
   added are the newly shown gear slot and glyph against `DSN-06 · Ride actions`' full-frame `scrim`,
   the same relationship `title × scrim` and `menu × scrim` already have. Every other pair is
   unchanged: **0 new overlaps on content**.
-- Still open, not in this pass: `05 Summary` and the four `DSN-11` export frames put `⋯` in the slot
-  and have no gear at all, so settings is unreachable from them too — a product call (which action
-  wins the single slot), not a geometry fix.
+- **The five stragglers are done (same pass, second half).** `05 Summary` and the four
+  `DSN-11 · Export — phone` states had `⋯` **as** the slot glyph and no gear; they now carry the same
+  pair as the other four. The `⋯` moved out of the slot into a `cmp / menu` copy at header-local
+  `314`, and the slot moved to `262` with `⚙`, exactly as on `13 History`:
+
+| Frame | title ends | `action-slot` ⚙ | `menu` ⋯ | gap | right edge |
+| --- | ---: | --- | --- | ---: | ---: |
+| `05 Summary` | 262 | `278, 6418` · 44 × 44 | `330, 6418` · 44 × 44 | 8 | 374 |
+| `DSN-11 · Export — phone` | 676 | `692, 6418` | `744, 6418` | 8 | 788 |
+| `DSN-11 · Exporting — phone` | 1090 | `1106, 6418` | `1158, 6418` | 8 | 1202 |
+| `DSN-11 · Exported — phone` | 1504 | `1520, 6418` | `1572, 6418` | 8 | 1616 |
+| `DSN-11 · Export failed — phone` | 1918 | `1934, 6418` | `1986, 6418` | 8 | 2030 |
+
+  The four menu copies landed through `layoutChild.absolute` (all five frames are flex columns; a
+  plain `menu.x = …` on the fresh instance was swallowed by the layout and read back at the header's
+  own `x` — the trap is the flex parent, not the component copy). Dots read `13.5 / 20.5 / 27.5` in
+  all five; the `05 Summary` popover is untouched at `184, 6466` and still ends on the ⋯'s right
+  edge 374. No interaction existed on the old `⋯` slot and none was added (`interactions` was `[]`
+  before and after on all five), so nothing lost a click target.
+  Overlap delta measured by hiding the menu and re-running the sweep: `screen-header-phone × menu`
+  on all five, plus `menu × scrim` on the four `DSN-11` frames — the same pair `title × scrim` and
+  `action-slot × scrim` already carry. **0 other new pairs**; the slot's 52 px move changed no pair
+  at all (only the pairs the menu itself creates, which the old slot position already had).
 
 ### `08 Setup` — stray white board deleted
 
