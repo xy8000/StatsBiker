@@ -132,7 +132,7 @@ exactly as in the layer list.
 
 ### CAP-03 — Workout library and execution
 
-27 active features · **14 shown**, 8 partial, 5 interaction only, 0 missing; the two deleted rows
+27 active features · **22 shown**, 0 partial, 5 interaction only, 0 missing; the two deleted rows
 `WKT-14`/`WKT-15` are kept below as `dropped` for traceability.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
@@ -143,20 +143,20 @@ exactly as in the layer list.
 | `WKT-04` | 346 | Render a full-size profile in the template detail view with segment boundaries, targets and… | `DSN-04 · Detail — phone`, `- laptop` | **shown** | Full-size profile with segment bounds, `Power (W)` axis, FTP line and the block table; the library row and the planned row open it. |
 | `WKT-05` | 347 | Generate every preview from the parsed template model at runtime; store no per-template images… | `02`, `L01` | **interaction only** | Row previews imply runtime generation from template data; the generation itself is invisible. |
 | `WKT-06` | 348 | Allow the repeat count of a repeat group to be changed before Start in whole blocks only,… | `DSN-04 · Detail — repeat 4`, `DSN-04 · Detail — duration capped`, `DSN-04 · Detail — laptop`, `02` | **shown** | `DSN-04 · Detail — repeat 4` carries an integer `REPEATS` control — value `4`, `−`/`+`, `× 10 min work block` — with the term stated under it (`+1 block = 10 min work + 4 min recovery`); the profile is redrawn to four blocks and the estimate rebuilt on the change (`74:00`, `598 kJ`, `load 72`, `requested 74:00 · built 74:00`, `4 blocks fit inside the 90:00 bound`). `· duration capped` is the bound case: `3 × 17 MIN ON`, `max 84:30`, `Template max 84:30 — 90:00 was refused, not stored`, `requested 90:00 · built 84:30`. `· Detail — laptop` carries the same control (`REPEATS 3`, `× 10 min block`, `rep-dec`/`rep-inc`). Warm-up and cool-down are drawn at the same length in both repeat states, and the count only ever moves in whole blocks — there is no fractional or partial-block control. Every frame exported 2026-12-12. |
-| `WKT-07` | 349 | Allow total workout duration to be changed before Start within template-defined bounds, by… | `03` | **partial** | A DURATION stepper exists on the phone; no requested-vs-achieved display, no bounds, and L02 has no duration control at all. |
+| `WKT-07` | 349 | Allow total workout duration to be changed before Start within template-defined bounds, by… | `03`, `L02` | **shown** | `03` names its bound inside the control (`DURATION · 45:00–90:00`, value `60:00`) and carries `requested 60:00 · built 60:00 · bounds 45:00–90:00` under the mode switch; `L02` now has a fourth stepper — `PLANNED DURATION`, `60 min`, bounds `45:00 – 90:00 · 5-minute steps` — with `requested 60:00 · built 60:00 · whole work blocks only` beneath it. Both exported 2026-12-12. |
 | `WKT-08` | 350 | Reject fractional repeat counts and out-of-range durations when the plan is built, not only in… | `03`, `L02` | **interaction only** | Steppers imply out-of-range refusal; bounded steppers (150-300 W, 150-220 bpm, 90-110 %) are drawn only on L02. |
 | `WKT-09` | 351 | Recompute and display estimated duration, total work (kJ) and load after every pre-start… | `DSN-04 · Detail — phone` | **shown** | `ESTIMATE · NO RIDE YET` gives `DURATION 60:00`, `WORK 512 kJ`, `LOAD 62`, recomputed on every stepper move (`requested 60:00 · built 60:00`). |
 | `WKT-10` | 352 | Update the full profile and the duration and load figures within 100 ms of any pre-start… | `03` | **interaction only** | 03 implies a live preview after an adjustment; there is no preview on 03 to compare against the executed plan. |
 | `WKT-11` | 353 | Execute the adjusted workout in ERG mode with a defined target ramp and smoothing policy, a… | `04`, `L03`, `11` | **shown** | Running ERG target in the header and on L03, segment target in the queue, and the rejected-target notice with the previous target retained (11). |
-| `WKT-12` | 354 | Support pause and resume, skip to next block, and step back one block during execution,… | `04`, `07`, `L03` | **partial** | Pause on every ride screen and Back/Next on 04; the laptop bar has no skip or step-back, and 07 has no skip. |
+| `WKT-12` | 354 | Support pause and resume, skip to next block, and step back one block during execution,… | `04`, `07`, `L03` | **shown** | `04` keeps Back / Pause / Next. `L03`'s bottom bar now reads Pause · End · Split · Previous · Skip (144×48 each, the same outline as End), so step-back and skip both exist on the laptop. `07` is a free ride with no blocks to skip — WKT-26 asks for no lap control there — so its bar carries Pause and End only. |
 | `WKT-13` | 355 | Validate templates on load and report actionable errors (missing target, zero-length segment,… | `DSN-12 · Library error — phone`, `DSN-12 · Library error — laptop` | **shown** | `DSN-12 · Library error — phone` and `- laptop` carry a `COULD NOT LOAD · 4 FILES` block at the top of a populated library: one row per rejected file with its reason in the athlete's words and its location — `threshold-2x15.yaml` / `Segment 3 is 0:00 — give it a length, or delete it.` (`line 40`), `microbursts-30-30.yaml` / `Two repeat groups — a template may declare only one.` (`line 12`), `over-under-3x12.yaml` / `Segment 3 has no target — set watts or % FTP.` (`line 26`), `sprint-ladder.yaml` / `Asks for FTP 300 W — the athlete FTP is 225 W. Change the file or the FTP.` (`line 8`) — that is all four failures of §8.2 (zero-length segment, multiple repeat groups, missing target, unreachable FTP reference). The phone's rows also say `nothing from this file was loaded`; both frames close the block with `Fix the file where it sits — the library reloads when it changes.` The library itself is unchanged and visible below (`YOUR WORKOUTS` and the `30 / 60 / 90` groups; nothing is filtered, dimmed or hidden), the phone header reads `8 templates · 4 could not load` and the laptop the same. A danger dot and a 3 px row bar carry the state, the words stay in `text.primary`. Both frames exported 2026-12-12. |
 | `WKT-14` | 356 | ~~Import ZWO, ERG and MRC files into the native model, preserving repeat groups where the source…~~ | — | **dropped** | Deleted from the requirements on 2026-12-07, with its story (`docs/requirements.md`, CAP-03 note after `WKT-13`; Q3 re-affirmed): ZWO, ERG and MRC are not importable. The library is fed by the native format and by structured-workout import from Intervals.icu and Garmin (SYNC-14, `could`). Nothing owed. |
 | `WKT-15` | 357 | ~~Provide an in-app editor that writes the native format back to the folder.~~ | — | **dropped** | Deleted from the requirements on 2026-12-07, with its story: there is no in-app editor and the library is never written from inside the app. Consequence handled on 2026-12-12: `L01`'s `New workout` primary was the entry point to that editor and is now hidden (reverse list, item 7). |
-| `WKT-16` | 358 | Persist an FTP change the moment it is confirmed, and apply it to every % FTP target from the… | `03`, `09`, `L02`, `L06`, `L07` | **partial** | FTP steppers on five screens; no 200 W default label and no next-segment-boundary state. |
-| `WKT-17` | 359 | Remember the control mode a workout started in | `03`, `L02` | **partial** | Mode control on both pre-start screens; nothing shows the remembered mode, its source, or that it was carried. |
-| `WKT-18` | 360 | Switch the control mode during the workout, in both directions and at any point, without… | `04`, `07`, `L03`, `L05` | **partial** | In-ride switch exists on both clients; the target is never labelled 'enforced in ERG' vs 'reference in SIM'. |
-| `WKT-19` | 361 | Scale the FTP the workout is ridden at, not the plan: every workout starts at n = 0 with… | `03`, `L02`, `04` | **partial** | SCALE stepper on the pre-start screens; no live effective FTP on either ride screen. |
-| `WKT-20` | 362 | Provide exactly one scheduling surface: a planned workouts list that starts with today | `01` | **partial** | 'Planned' list with Today and Tomorrow rows and thumbnails; no Start on the entry, no preview screen behind it (WKT-04 missing). |
+| `WKT-16` | 358 | Persist an FTP change the moment it is confirmed, and apply it to every % FTP target from the… | `03`, `09`, `L02`, `L06`, `L07` | **shown** | FTP steppers on five screens; the label states the default on `03`, `09` and `L07` (`FTP · DEFAULTS TO 200 W`), and the apply rule is drawn as `Applies from the next segment boundary` under the FTP row on `09` and `L07` — 09 already carried the hint, the row was behind it. |
+| `WKT-17` | 359 | Remember the control mode a workout started in | `03`, `L02` | **shown** | `03` carries `ERG remembered from 10 Dec · set in Settings · carried` under the mode switch and `L02` `Remembered: ERG · set 10 Dec in Settings · carried from the last ride`; the selected segment is ERG on both, so the mode, its source and the fact that it was carried are all stated. |
+| `WKT-18` | 360 | Switch the control mode during the workout, in both directions and at any point, without… | `04`, `07`, `L03`, `L05`, `DSN-04 · Target in SIM — laptop ride` | **shown** | `04` labels its target `TARGET · ENFORCED IN ERG` and `L03` `TARGET · Z3 · ENFORCED IN ERG`. The new `DSN-04 · Target in SIM — laptop ride` (4464, 55 400) has the mode switch on SIM and reads `TARGET · Z3 · REFERENCE IN SIM` while the interval queue keeps running — the same screen in both directions, the words swapped. |
+| `WKT-19` | 361 | Scale the FTP the workout is ridden at, not the plan: every workout starts at n = 0 with… | `03`, `L02`, `04` | **shown** | SCALE stepper on the pre-start screens; the effective value is live on both ride screens — `+15 W · effective FTP 225 W` on `04`, `+3 W · eff FTP 225 W` on `L03` — and `DSN-04 · Target in SIM` carries the same line. The plan target (`203 W`) sits beside it, so scale and effect are one glance. |
+| `WKT-20` | 362 | Provide exactly one scheduling surface: a planned workouts list that starts with today | `01`, `DSN-04 · Planned — one tap to detail` | **shown** | The Today row on `01` now carries a `Start` chip (62×24, brand fill, at 296, 1381) beside the name; the preview behind it is `DSN-04 · Planned — one tap to detail`, which ends in `Start · 18:00 plan`. Tomorrow's row carries no action — a future session is not startable now. The old note '(WKT-04 missing)' was stale: WKT-04 has been shown since the detail pair was drawn. |
 | `WKT-21` | 363 | Sound interval signals, grouped into categories the athlete switches on or off in settings… | `09`, `L07` | **shown** | SIGNALS: Interval countdown, Workout end, Notice tones, each a separate toggle on both clients. |
 | `WKT-22` | 364 | End a workout without a cooldown ritual: on the last beep the trainer keeps the resistance the… | `07`, `L03`, `05` | **interaction only** | End controls and the summary imply finalise-once with the resistance retained; the trainer state is not static. |
 | `WKT-23` | 365 | Show a post-ride summary that lists every statistic one under another | `05`, `L04`, `L11`, `DSN-05 · Blocks sheet — phone` | **shown** | `Blocks` sheet lists all six blocks with `BLOCK / DUR / TARGET / AVG W / CAD / HR`, flags `Threshold · faded from 12:40` with `AVG 185 W · −35 W`, and closes on `6 of 6 blocks`; the summary frames still carry stats, zone bar/table, graph and sync. |
@@ -165,7 +165,7 @@ exactly as in the layer list.
 | `WKT-26` | 368 | Support a free ride (2026-12-05): a session with no plan, started from the home screen,… | `07`, `L05` | **shown** | Free ride: no plan, SIM active, elapsed and resistance as stats, no zone bar, no lap control, no live graph. |
 | `WKT-27` | 369 | Organise the library by the time the athlete has (2026-12-06): the library view opens with… | `02`, `L01` | **shown** | YOUR WORKOUTS above 30/60/90/120 groups on both clients; the heading text drifts ('120 MINUTES' on 02, '2 HOURS' on L01). |
 | `WKT-28` | 370 | Let the planned duration be changed in five-minute steps, and scale the workout to it… | `DSN-04 · Detail — phone` | **shown** | Five-minute `DURATION` stepper bounded `45:00–90:00`, `5-minute steps · whole work blocks only`, and the `requested · built` line shows the scaled result. |
-| `ACT-02` | 371 | Define the two actions without ending the ride: Pause stops the workout clock and releases the… | `04`, `07`, `11`, `L03` | **partial** | Pause and Sim/ERG controls exist; 'target stays displayed as a reference in SIM' is rendered nowhere. |
+| `ACT-02` | 371 | Define the two actions without ending the ride: Pause stops the workout clock and releases the… | `04`, `07`, `11`, `L03`, `DSN-04 · Target in SIM — laptop ride` | **shown** | Pause and Sim/ERG controls exist on both clients; `DSN-04 · Target in SIM — laptop ride` renders the rule — target `203 W` under `REFERENCE IN SIM` while the queue runs — and `04`/`L03` say `ENFORCED IN ERG` in the ERG state, so the target's role is named in both modes. |
 
 ### CAP-04 — Ride persistence and history
 
@@ -214,25 +214,25 @@ under their new capabilities.
 
 ### CAP-06 — Interoperability and sync
 
-16 features · **3 shown**, 4 partial, 7 missing, 2 interaction only.
+16 features · **10 shown**, 0 partial, 5 missing, 1 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
-| `SYNC-01` | 398 | Upload finished rides to Intervals.icu through its documented API using the activity file… | `05`, `L04`, `L11` | **partial** | Destination, 'Synced' and a time (L11 'synced 12:04'); no remote ID. |
-| `SYNC-02` | 399 | Persist a sync queue locally so a ride finished offline stays queued across restarts and… | `13`, `L12` | **partial** | 'not synced' and 'local only' rows imply a queue; no queue surface, no remaining-count or waiting state. |
+| `SYNC-01` | 398 | Upload finished rides to Intervals.icu through its documented API using the activity file… | `05`, `L04`, `L11` | **shown** | Destination and state on `05`, `L04`, `L11`; `L11`'s devices line now ends `synced 12:04 · remote 8f3c2a1` — the upload ID Intervals.icu returned, kept per ride and destination. |
+| `SYNC-02` | 399 | Persist a sync queue locally so a ride finished offline stays queued across restarts and… | `12`, `L10`, `DSN-07 · Upload failed — retry and repair — phone`, `DSN-07 · Disconnect — queue — phone` | **shown** | The `QUEUE` block on `12` and `L10` is the queue surface: four rows with state chips (Conflict, Queued, Uploading, Failed), remaining counts and waits (`3 workouts · next attempt in 2 h`, `12 of 84 · 45 s left`, `HTTP 429 · next attempt 15:10`), and `Disconnect · 2 rides unsynced` names what is at stake. `DSN-07 · Disconnect — queue — phone` states `They stay on this device and sync after you connect again` with `Retry after reconnect · on`. |
 | `SYNC-03` | 400 | Make every upload idempotent: retries and duplicate triggers must not create a second remote… | `12`, `13` | **interaction only** | 12's 'nothing synced yet' and the row states imply idempotent retry; the behaviour is not static. |
-| `SYNC-04` | 401 | Detect duplicates before upload (already synced, same content hash) and suppress them with a… | `13`, `L12` | **partial** | An already-synced state per row; no duplicate detection evidence and no suppression state. |
+| `SYNC-04` | 401 | Detect duplicates before upload (already synced, same content hash) and suppress them with a… | `13`, `L12`, `DSN-07 · Audit log — laptop` | **shown** | The already-synced state per row on `13`/`L12`, plus the suppression entry in `DSN-07 · Audit log — laptop`: `09:04 · Intervals.icu · Ride upload · Skipped — already at destination, content hash equal (r-2418) · skipped`. Detection and the suppressed outcome are one line. |
 | `SYNC-05` | 402 | Apply an explicit conflict policy when the remote copy differs (edited remotely, deleted… | `DSN-07 · Conflict — phone` | **shown** | `Sync conflict — FTP` with 285 vs 292 W, `Keep local` / `Keep remote` / `Detach`, and the audit-log note. |
-| `SYNC-06` | 403 | Retry failed syncs with backoff (1 m, 5 m, 30 m, 2 h, 6 h), honour HTTP 429 and Retry-After,… | — | **missing** | No retry, backoff or remaining-wait text anywhere. |
+| `SYNC-06` | 403 | Retry failed syncs with backoff (1 m, 5 m, 30 m, 2 h, 6 h), honour HTTP 429 and Retry-After,… | `12`, `L10`, `DSN-07 · Upload failed — retry and repair — phone`, `DSN-07 · Audit log — laptop` | **shown** | `HTTP 429 · next attempt 15:10` in the queue row, `Attempts 4 of 5` and `Next attempt 15:10` in the sheet, `The next attempt is at 15:10, in 2 h` in its body, and the audit log's `HTTP 429 — backoff 2 h, attempt 4 of 5`. The wait is stated wherever the state is; the ladder's remaining steps are not itemised on screen. |
 | `SYNC-07` | 404 | Show per-ride and per-destination sync state (queued, uploading, synced, conflict, failed)… | `DSN-07 · Conflict — phone`, `DSN-07 · Audit log — laptop` | **shown** | `QUEUE` gives per-destination state (`Queued` next attempt 2 h, `Uploading` 45 s left, `Failed` HTTP 429 15:10, `Conflict`); the audit log is its own frame. |
-| `SYNC-08` | 405 | Provide a manual re-sync and repair action per ride and destination that is safe to run… | — | **missing** | No per-ride re-sync or repair action. |
-| `SYNC-09` | 406 | Store service credentials encrypted at rest, never in logs, and support rotation without… | `12`, `L10` | **interaction only** | 'Connected' plus Disconnect imply a stored credential; there is no credential entry, rotation or rejection state. |
+| `SYNC-08` | 405 | Provide a manual re-sync and repair action per ride and destination that is safe to run… | `DSN-07 · Upload failed — retry and repair — phone` | **shown** | `Retry now` and `Repair` sit side by side for the failed row, with `Repair re-uploads the ride from the local copy and resets the backoff`; the sheet belongs to one ride and one destination, so the action cannot silently re-send work the athlete has not looked at. |
+| `SYNC-09` | 406 | Store service credentials encrypted at rest, never in logs, and support rotation without… | `12`, `L10`, `DSN-07 · Credential rejected — phone`, `DSN-07 · Audit log — laptop` | **shown** | `DSN-07 · Credential rejected — phone` draws the 401 on the saved key (`•••• 7f2a`, saved 2 Dec, state Paused) with `Replace key` / `Turn sync off` and `The old key is deleted when the new one is saved. Queued rides are kept.` The audit log keeps both events (`Saved key rejected — HTTP 401`, `New API key saved`) and never the key itself. |
 | `SYNC-10` | 407 | Import activities from Garmin Connect through the free Personal API (pull-only, JSON and FIT)… | — | **missing** | No Garmin import surface (should). |
 | `SYNC-11` | 408 | Upload rides to Strava within its application rate limits and record the upload ID. | — | **missing** | No Strava destination (should). |
 | `SYNC-12` | 409 | Map fields explicitly per destination (name, description, privacy, sport type) with… | — | **missing** | No per-destination field mapping or opt-out. |
 | `SYNC-13` | 410 | Propagate deletions as tombstones so a ride deleted locally is not re-uploaded by a later… | — | **missing** | Internal tombstone propagation; no surface. |
 | `SYNC-14` | 411 | Push structured workouts to Garmin through the Training API (business tier), only if that… | — | **missing** | No Garmin workout push (could). |
-| `SYNC-15` | 412 | Synchronise athlete values through Intervals.icu when the operator enables it in settings: FTP… | `12`, `L10` | **partial** | The metadata switch exists; no proposal, conflict or direction (off / intervals->local / two-way) control. |
+| `SYNC-15` | 412 | Synchronise athlete values through Intervals.icu when the operator enables it in settings: FTP… | `12`, `L10` | **shown** | `cmp / segmented-3` under `ATHLETE VALUES` on both clients: `Off · Download · Two-way`, Two-way active; the metadata queue row carries the proposal and the conflict (`FTP 285 vs 292 W · open ›`, chip `Conflict`). Direction is a control, not a sentence. |
 | `SYNC-16` | 413 | Offer four independent on/off switches per destination, so the athlete decides what crosses… | `12`, `L10` | **shown** | Four independent switches plus the offline note, on both clients. |
 
 ### CAP-07 — Platform and operations
@@ -303,10 +303,10 @@ under their new capabilities.
 |---|---|---|---|---|---|---|---|
 | CAP-01 — Ride capture and device connectivity | 17 | 12 | 0 | 4 | 1 | 0 | 71 % |
 | CAP-02 — Live view and graphs | 16 | 11 | 1 | 3 | 1 | 0 | 69 % |
-| CAP-03 — Workout library and execution | 29 | 12 | 8 | 4 | 5 | 0 | 41 % |
+| CAP-03 — Workout library and execution | 27 | 22 | 0 | 0 | 5 | 2 | 81 % |
 | CAP-04 — Ride persistence and history | 15 | 6 | 5 | 3 | 1 | 0 | 40 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 9 | — |
-| CAP-06 — Interoperability and sync | 16 | 3 | 4 | 7 | 2 | 0 | 19 % |
+| CAP-06 — Interoperability and sync | 16 | 10 | 0 | 5 | 1 | 0 | 63 % |
 | CAP-07 — Platform and operations | 25 | 11 | 6 | 5 | 3 | 0 | 44 % |
 | CAP-08 — Local multi-device cluster | 23 | 4 | 14 | 5 | 0 | 0 | 17 % |
 | **Total** | **141** | **59** | **38** | **31** | **13** | **9** | **42 %** |
@@ -949,3 +949,60 @@ Several per-capability lines above still carry the numbers of the batch that wro
 agree with their own rows (§11.5 quotes 46 / 45 / 37 / 13, which was already stale before tonight).
 Recutting them is the `sweep` unit's job; tonight only CAP-03's line was touched, because CAP-03 is
 the block that changed.
+
+## 14. CAP-03 and CAP-06 partials closed — 2026-12-12
+
+One unit, two capabilities, twelve `partial` rows. Eight were deltas on frames that already existed;
+four were already drawn and only the row was behind. Three of the eight needed a control, the rest
+were the words the evidence cell asked for.
+
+### 14.1 CAP-03 — six captions, two controls, one new frame
+
+- **`WKT-07`** — `03`'s duration stepper now names its bound (`DURATION · 45:00–90:00`) and carries
+  `requested 60:00 · built 60:00 · bounds 45:00–90:00` under the mode switch; `L02` gained a fourth
+  stepper, `cmp / stepper` instanced at 489, 13 446 (`PLANNED DURATION`, `60 min`,
+  `45:00 – 90:00 · 5-minute steps`) with `requested 60:00 · built 60:00 · whole work blocks only`
+  beneath it. To give the phone captions room above the bar, the spacer between the device list and
+  the controls went from 16 px to 1 px — the only reflow in the batch.
+- **`WKT-12`** — `L03`'s bar now reads Pause · End · Split · Previous · Skip, the two new boards
+  cloned from `End` (144×48, same outline). `07` stays without a skip on purpose: a free ride has no
+  blocks, and `WKT-26` forbids a lap control there.
+- **`WKT-16`** — the FTP label states the default on `03`, `09` and `L07` (`FTP · DEFAULTS TO 200 W`)
+  and `L07` received the `Applies from the next segment boundary` hint that `09` already carried.
+  The row's second half was stale.
+- **`WKT-17`** — `03`: `ERG remembered from 10 Dec · set in Settings · carried`; `L02`:
+  `Remembered: ERG · set 10 Dec in Settings · carried from the last ride`.
+- **`WKT-18` / `ACT-02`** — `04` reads `TARGET · ENFORCED IN ERG`, `L03` `TARGET · Z3 · ENFORCED IN
+  ERG`, and the new `DSN-04 · Target in SIM — laptop ride` (4 464, 55 400, cloned from `L03`, mode
+  switch moved to the SIM segment) reads `TARGET · Z3 · REFERENCE IN SIM` with the queue still
+  running.
+- **`WKT-19`** — `+15 W · effective FTP 225 W` on `04`, `+3 W · eff FTP 225 W` on `L03`.
+- **`WKT-20`** — the Today row on `01` carries a `Start` chip (62×24, brand fill, 296, 1 381); the
+  preview behind it has existed since `DSN-04 · Planned — one tap to detail` was drawn, and that
+  row's "(WKT-04 missing)" was two batches stale. Tomorrow's row carries no action.
+
+### 14.2 CAP-06 — the DSN-07 batch was never folded back
+
+`SYNC-02`, `SYNC-06`, `SYNC-08`, `SYNC-09` and `SYNC-15` were marked partial or missing although the
+2026-12-11 DSN-07 batch had drawn every element the evidence cells name: the `QUEUE` block with its
+four states and waits, the `HTTP 429 — backoff 2 h, attempt 4 of 5` audit line, `Retry now` /
+`Repair` with the reset-backoff footnote, the rejected-key sheet with `Replace key` and the masked
+key, and the `Off · Download · Two-way` control under `ATHLETE VALUES`. They are `shown` now, with
+`docs/penpot/dsn-07-sync.md` as the record. Two real deltas were built:
+
+- **`SYNC-01`** — `L11`'s devices line ends `synced 12:04 · remote 8f3c2a1`, the remote ID.
+- **`SYNC-04`** — `DSN-07 · Audit log — laptop` gained an eighth row:
+  `09:04 · Intervals.icu · Ride upload · Skipped — already at destination, content hash equal
+  (r-2418) · skipped`, so detection and the suppressed state are drawn in one place.
+
+### 14.3 Counts and one defect left open
+
+CAP-03 is **22 shown / 0 partial / 5 interaction / 0 missing** of 27, CAP-06 **10 / 0 / 5 missing /
+1 interaction** of 16. From the rows: **76 shown · 26 partial · 25 missing · 12 interaction only —
+139 active**, plus the 11 `dropped`. §3's CAP-03 and CAP-06 lines were recut; its total and the other
+capability lines, §4 and §11.5 still carry the 2026-12-10 figures — the `sweep` unit owns that pass.
+
+Open, recorded rather than hidden: on `04` the phone's `cmp / mode-switch` sits at 137, 5 108 and the
+`Split` button drawn afterwards covers it, so the in-ride ERG/SIM switch is invisible on the phone
+even though it is instanced. The laptop shows it in the bottom bar. Moving the phone switch needs a
+bar slot, which is a layout decision, not a text change.
