@@ -233,12 +233,46 @@ phone`, `TV1 Connect` — all render; the conflict frame's first pass had its bl
 counts.
 
 **Open after this batch.**
-- `CLU-12`: the cluster screen still has no reserved rail, so five of the seven notice kinds
-  (restoration, link-score step, controller change, lost peripheral, pending pairing) are drawn as
-  table rows or blocks, never as `cmp / notice-row`. The conflict frame now carries the conflict
-  event as a block for the same reason.
+- `CLU-12`: **closed for the three announcements below** — the cluster screen now carries a
+  reserved 56 px band, and role change, quorum loss and restoration sit in it. Still not drawn:
+  a link-score step change, a controller change, a lost peripheral, a pending pairing request
+  (and the conflict frame still states its conflict as a `statement-block`, not a notice).
 - `CLU-19`: the in-ride strip is still absent — every ride frame in this file has a notice in the
   56 px rail, and §9.6 says the strip yields to it, so the strip itself needs a ride frame with no
   notice.
 - `CLU-23`: the replacement notice is still only the reconverged header sentence.
 - `CLU-15`: per-row capability column and the record-only session.
+
+## The 56 px notice band — `CLU-12` (2026-12-12)
+
+The cluster screen had no reserved band. The role-change notice sat at `264,80` — a floating
+`cmp / notice-row` at the head of the content column — and quorum loss was the same shape. Each
+frame now carries `notice-band` at `264,64` · 1152 × 56 (`#161B22`, 1 px `#2A3340` at `y 55`, the
+ride rail's anatomy) with the notice at band `0,6` (1152 × 44). `sec-members` stays at `124`: the
+band occupies the 60 px the notice already reserved, so **no row moves**.
+
+| Announcement | Frame | Tone (`state-dot`) | String |
+| --- | --- | --- | --- |
+| role change | `DSN-10 · Cluster — failover — laptop` | **info** `#5B8CFF` | `LP-XPS 15 · laptop holds control` / `took over from Pixel 8 · phone 6 s ago · same plan, 37:30 elapsed, ride 8f3c2a1b — never restarted` |
+| role change (phone twin) | `DSN-10 · Cluster — phone` | **info** `#5B8CFF` | `LP-XPS 15 holds control` / `took over 6 s ago from Pixel 8 · phone` |
+| quorum loss | `DSN-10 · Cluster — no quorum — laptop` | **warning** `#F5A524` | `No quorum · trainer no longer controlled` / `2 of 3 peers silent 1.4 s · writing stopped 0.14 s ago` |
+| restoration | `DSN-10 · Cluster — restored — laptop` (new) | **success** `#3DD68C` | `Quorum restored · trainer controlled again` / `Tab S6 · tablet answered 0.2 s ago · writes resumed, no click · the ride never stopped recording` |
+
+**Tone is not a variant.** The library holds **one** `notice-row` component, `Tone = warning`; the
+scene colours the notice by overriding the 8 × 8 `state-dot` fill (`#5B8CFF` info, `#F5A524`
+warning, `#3DD68C` success). The `Tone` property therefore has a single value and no
+`success`/`info`/`danger` member — the same gap `segmented` carried before its variants. Recorded,
+not hidden.
+
+**New frame `DSN-10 · Cluster — restored — laptop`** at `10416, 58400` (1440 × 900), cloned from
+`— no quorum —` so the band notch exists. Its rows are set to the post-restore state, otherwise the
+notice would contradict the table: `member-0` state `writes`, `Tab S6` role `Mirror` / state
+`current`, quorum chip `quorum 2 of 3` with a green dot and label, both leases `lease` /
+`2.9 s left`, `Power meter` still `lost`, `WRITES — resumed` with the four statement lines rewritten
+to the resumed state.
+
+**Verification by pixels** (`ImageChops`, full frame): `— failover —` bbox `(264,64)-(1416,120)`,
+**64 512** px — exactly the 1152 × 56 band; `— no quorum —` the same box and count; `— phone —`
+`(16,64)-(374,125)`, **20 322** px; `— restored —` `(264,41)-(1416,804)`, **75 850** px (header
+subtitle, band, chip, three rows, statement block). Page roots **118**, new root overlaps **0**
+(the five existing pairs are `COMPONENTS` × the five boards it overlaps, unchanged).
