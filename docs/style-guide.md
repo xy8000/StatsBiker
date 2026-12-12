@@ -795,7 +795,7 @@ Sizes are the master's built geometry: an instance is placed, not resized.
 | `device-chip` | 96 × 20 | dot, label (role · product) | one live peripheral in a ride bar or the rail strip | a disconnected device (give it a `list-tile` with a status); a button; the device list itself |
 | `button-primary` | 200 × 40 | bg, label | the one primary action of a view | a second primary on the same view; a destructive action; an action that is not the view's primary (§8) |
 | `button-secondary` | 200 × 40 | bg, label | the alternative in a two-action group | the only action in a view; a link or tertiary action; an emphasis that moves position |
-| `chip-status` | 120 × 24 | dot, label | a compact state: Synced, Offline, Ready | colour without the word; a button or filter; the current mode |
+| `chip-status` | 120 × 24 | dot, label | a compact state: Synced, Pending, Ready | colour without the word; a button or filter; the current mode |
 | `stat-cell` | 196 × 72 | label, value, unit | one summary number with its label and its unit | a value without a unit; the six live workout numbers (§10 fixes their sizes); two values in one cell |
 | `section-label` | 464 × 20 | label | the overline that names the block below it | a screen title (`type.title.screen`); a button; sentence case |
 | `interval-chip` | 124 × 24 | bg, label | the interval index and name in the ride UI | the interval countdown (that is a metric); a button or filter |

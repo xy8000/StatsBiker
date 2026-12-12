@@ -47,7 +47,7 @@ the rows.
 |---|---|---|
 | `DSN-07 · Conflict — phone` | 0, 37 200 | `12 Sync` behind a scrim and a sheet: FTP 285 W on this device vs 292 W at Intervals.icu, `Keep local` / `Keep remote` / `Detach`, and the audit-log consequence in the body |
 | `DSN-07 · Upload failed — retry and repair — phone` | 414, 37 200 | HTTP 429, next attempt 15:10 (in 2 h), attempts 4 of 5, 3 rides waiting; `Retry now` / `Repair`, footnote that repair re-uploads from the local copy and resets the backoff |
-| `DSN-07 · Disconnect — queue — phone` | 828, 37 200 | what happens to the queue before the tap: 2 unsynced rides, 3 queued workouts, retry after reconnect; `Keep connected` (brand) / `Disconnect` (danger) |
+| `DSN-07 · Disconnect — queue — phone` | 828, 37 200 | what happens to the queue before the tap: 2 rides still pending, 3 queued workouts, retry pending automatically; `Keep connected` (brand) / `Disconnect` (danger) |
 | `DSN-07 · Audit log — laptop` | 1488, 37 200 | 7 entries, time · destination · category · event · result, 412 entries over 7 days, `Export log` |
 | `DSN-07 · Credential rejected — phone` | 0, 38 200 | HTTP 401 on the saved key, key `•••• 7f2a`, state Paused, `Replace key` / `Turn sync off` |
 
@@ -68,7 +68,7 @@ queue row it came from.
 4. **How to explain "retries in 2 h" without a modal?** In the row meta (`next attempt in 2 h`)
    plus the chip. No modal — a backoff is a state, not an event, so it must not interrupt.
 5. **What must `Disconnect` say before it is pressed?** The queue counts and the fate of the
-   data: it stays on the device, syncs after reconnecting, nothing is deleted. The label itself
+   data: it stays on the device as local only, uploads when the queue runs again, nothing is deleted. The label itself
    carries the count (`Disconnect · 2 rides unsynced`) so the sheet is never the first warning.
 
 ## Gaps reported, not drawn

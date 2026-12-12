@@ -47,7 +47,7 @@ The previous pass had put the ERG/SIM control on the wrong screen (`01`, item 16
    `row-fallback-power` at y376 are present with their own dividers, below `row-second`.
 7. **L10 — too much space under the screen name.** → **done.** `L10` already ran the
    `cmp / screen-header` instance (title 24/600 at y6, subtitle 20 at y38). The body was still
-   starting at y124; the whole block (`overline-sync`, four rows, four dividers, the offline note)
+   starting at y124; the whole block (`overline-sync`, four rows, four dividers, the local-only note)
    moved up 36 px, so `SYNC PER CATEGORY` now sits at y88 — 24 px below the 64-high header.
 8. **L12 — the `Ride` column icon does not render.** → **done.** `ride-icon` (16×16, empty, only on
    `row-1`, with no column header of its own) dropped. The six named columns were re-tiled across

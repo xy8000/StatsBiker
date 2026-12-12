@@ -53,8 +53,7 @@ stories: **212 stories, 876 points**.
 1. **WKT-23** (post-ride summary, High) is in **v0.1**, not v0.2. WKT-22 ends a workout by opening
    the summary and CAP-03 AC8 requires the summary's content; a ride that is saved but cannot be
    looked at does not satisfy "keep the ride". v0.2 supplies the summary's detail views instead —
-   the whole-ride graph (DATA-04), the ride detail layout (PLT-04) and the lossless export
-   (DATA-05).
+   the whole-ride graph (DATA-04) and the lossless export (DATA-05).
 2. **DATA-10** (backup and restore, High) is in **v0.4**, not v0.1 or v0.2. A backup of a schema
    that still changes is not a backup; it ships with the migration work (PLT-09) that gives it a
    schema to trust.
@@ -164,15 +163,14 @@ finalised once at the end. No network, no account, no second device.
 - Analysis — not in the product: CAP-05 is closed (2026-12-07) and analysis runs in Intervals.icu.
   ANA-10 (CAP-04) and ANA-12 (CAP-07) are v0.2 data and athlete rules; ANA-11 is the v0.1 zone
   model above.
-- The second layout and its per-client override — PLT-04 (v0.2).
 - Every trainer and every radio — DEV-03, DEV-12, DEV-13, LIVE-07 (v0.3).
 - Intervals.icu upload, queue, conflicts, credentials, athlete-value sync, Garmin and Strava
   import, workout import, the four switches — CAP-06 (v0.4).
 - Backup and restore — DATA-10 (v0.4).
-- Installable Android and Windows builds, the offline-ride claim, schema migrations, the setup
-  screen, background recording, capability detection, the no-telemetry claim, local diagnostics,
-  three-tap start, pre-ride editing — PLT-01, PLT-05, PLT-09…PLT-12, PLT-15, PLT-21, PLT-22,
-  PLT-24 (v0.4).
+- Installable Android and Windows builds, the local-only ride and its state line, schema
+  migrations, the setup screen, background recording, capability detection, the no-telemetry
+  claim, local diagnostics, three-tap start, pre-ride editing — PLT-01, PLT-05, PLT-09…PLT-12,
+  PLT-15, PLT-21, PLT-22, PLT-24 (v0.4).
 - Pairing, replication between devices, client parity and the trainer lease — PLT-03,
   PLT-06…PLT-08, PLT-13, PLT-20 (v0.5).
 - The whole local cluster — CAP-08 (v0.5).
@@ -191,7 +189,7 @@ analysis runs in Intervals.icu.
 | Capability | Features in this release | Features |
 |---|---|---|
 | CAP-04 | DATA-03…DATA-05, DATA-07…DATA-09, ANA-10 | 7 of 15 |
-| CAP-07 | PLT-04, ANA-12 | 2 of 24 |
+| CAP-07 | ANA-12 | 1 of 23 |
 | **Total** | | **9** |
 
 **Ships when these hold.**
@@ -210,8 +208,6 @@ analysis runs in Intervals.icu.
   stored in that ride, so changing today's FTP leaves it unchanged.
 - **ANA-12 (CAP-07)** — max HR is configured in settings and a ride records the value its HR zones
   used.
-- **CAP-07 AC7 (PLT-04 clause)** — workout mode and the ride-detail layout over the same data with
-  the override remembered per client.
 
 **Not in v0.2.**
 
@@ -251,8 +247,8 @@ server or an account.
   behaviour as the BLE path, through an adapter the operator plugs in.
 - **DEV-12** — a vendor service (Wahoo CPS, Tacx) that exposes control is used where it exists,
   and the screen names which path is in force.
-- **LIVE-07** — the athlete chooses which metrics and which layout are shown, and the choice is
-  remembered per client (PLT-04).
+- **LIVE-07** — the athlete chooses which metrics are shown on the ride screen, and the choice is
+  remembered per client.
 
 **Not in v0.3.**
 
@@ -272,8 +268,8 @@ OpenProject version **140**, 2028-01-31 → 2028-05-31. **28 features, 39 storie
 persistent queue and an explicit conflict policy, Strava upload, Garmin activity import,
 structured-workout **import** from Garmin and Intervals.icu, credentials encrypted at rest,
 opt-in athlete-value sync — plus the platform work a beta needs: Android and Windows builds,
-riding offline, schema migration with a backup, the permission setup screen, recording with the
-screen off, local diagnostics.
+the local-only ride, schema migration with a backup, the permission setup screen, recording with
+the screen off, local diagnostics.
 
 | Capability | Features in this release | Features |
 |---|---|---|
@@ -285,8 +281,8 @@ screen off, local diagnostics.
 
 **Ships when these hold.**
 
-- **CAP-06 AC1–AC9** — upload under a stable `external_id` within 60 s; a queued offline ride
-  uploads with its original timestamp across restarts; idempotent retries and suppressed
+- **CAP-06 AC1–AC9** — upload under a stable `external_id` within 60 s; a ride that is still
+  `pending` uploads with its original timestamp across restarts; idempotent retries and suppressed
   duplicates; conflicts that never overwrite silently; the 1 m/5 m/30 m/2 h/6 h backoff with 429
   and `Retry-After` honoured; one sync state per ride and destination with an audit log and a
   repeatable repair; credentials encrypted and absent from logs; four independent switches, all
@@ -351,7 +347,7 @@ being killed mid-interval. There is no server anywhere in the product.
   a last-writer-wins convergence that states what it replaced; an owner that leaves releases its
   peripherals for reuse within 10 s.
 - **CLU-20, CLU-21, CLU-22 (the three replication `must`s)** — a complete replica on every device
-  with no master, offline changes converging without a conflict dialogue, deletions as tombstones,
+  with no master, pending changes converging without a conflict dialogue, deletions as tombstones,
   and replication only between paired devices.
 - **CAP-07 AC6** — both clients show the same ride ID, samples, intervals, summary and sync state,
   and exactly one holds the trainer lease with a 2 s handover.
@@ -397,7 +393,7 @@ from another device, and reconnects on its own. The two screens are designed bef
   connected, paused and Main gone in the status area without a dialog.
 - **TV-07, TV-08** — removal in the mesh device list on a laptop or phone ends the TV session within
   2 s with `Session ended` and a return to idle, and the TV never offers to remove itself; a 30 s
-  network drop or a Main restart is followed by an unattended reconnect to the same session.
+  silence from the Main or a Main restart is followed by an unattended rejoin of the same session.
 - **TV-09** — the device stores only the last session identifier; no ride data, metrics or settings,
   and clearing it makes the next start a first run.
 - **TV-10** — a store-installable Google TV build renders the workout layout at ten feet, with the
@@ -429,5 +425,5 @@ features whose acceptance is the device matrix, and v0.6 is one capability with 
 M4 is not parented to a capability: it is linked with `relates` to all 29 features of v0.5, so it
 does not appear inside any capability's child list. It closes when two devices run one session
 with mirrored state, admission is trusted, a peripheral owned by one device is usable from
-another, failover lands inside 2 s, reconnection converges offline changes, and replication runs
-only between paired devices.
+another, failover lands inside 2 s, a returning peer converges its pending changes, and replication
+runs only between paired devices.

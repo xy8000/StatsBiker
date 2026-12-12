@@ -1,7 +1,8 @@
 # Story hierarchy — StatsBiker
 
-The tracking hierarchy: **Capability → Feature → Story**. Seven capabilities own **139
-features**, and the features own **201 user stories** worth **829 story points**. A story is a
+The tracking hierarchy: **Capability → Feature → Story**. Seven capabilities own **138
+features**, and the features own **199 user stories** worth **823 story points**. PLT-04 is withdrawn
+(2026-12-12): its two stories, 3 points each, are withdrawn with it and are not in these totals. A story is a
 child of exactly one feature, describes one user-visible outcome, and names that feature in its
 `## Feature` section. Points are in `storyPoints`, the release in `version`.
 
@@ -17,9 +18,9 @@ no horizon marker.
 | CAP-03 Workout library and execution | 27 | 41 | 135 |
 | CAP-04 Ride persistence and history | 15 | 20 | 105 |
 | CAP-06 Interoperability and sync | 16 | 21 | 83 |
-| CAP-07 Platform and operations | 25 | 35 | 162 |
+| CAP-07 Platform and operations | 24 | 33 | 156 |
 | CAP-08 Local multi-device cluster | 23 | 36 | 201 |
-| **total** | **139** | **201** | **829** |
+| **total** | **138** | **199** | **823** |
 
 CAP-05 (Analysis) is closed with no feature rows; its surviving rules moved to CAP-02, CAP-04 and
 CAP-07 on 2026-12-07.
@@ -29,12 +30,12 @@ CAP-07 on 2026-12-07.
 | release | version id | features | stories | points |
 |---|---:|---:|---:|---:|
 | v0.1 — Ride | 138 | 65 | 96 | 338 |
-| v0.2 — History & Export | 139 | 9 | 13 | 57 |
+| v0.2 — History & Export | 139 | 8 | 11 | 51 |
 | v0.3 — Every trainer | 143 | 7 | 8 | 21 |
 | v0.4 — Connect | 140 | 28 | 39 | 170 |
 | v0.5 — Local cluster | 141 | 29 | 44 | 238 |
 | v0.6 — TV client | 144 | 1 | 1 | 5 |
-| **total** | | **139** | **201** | **829** |
+| **total** | | **138** | **199** | **823** |
 
 v0.3 carries two features' worth of work plus three withdrawn rows (DEV-09, LIVE-08, LIVE-09) that
 carry no story and no point; the three are counted in its feature column only.
@@ -47,16 +48,16 @@ subject:
 | stories on a feature | features |
 |---:|---:|
 | 1 | 82 |
-| 2 | 52 |
+| 2 | 51 |
 | 3 | 5 |
-| **total stories** | **201** |
+| **total stories** | **199** |
 
-201 = 82×1 + 52×2 + 5×3.
+199 = 82×1 + 51×2 + 5×3.
 
 ## Dependencies
 
 The dependency graph is built at **feature** level, not story level: a story that is re-cut or
-deleted takes its relations with it, a feature does not. 25 `blocks` edges, blocker → blocked:
+deleted takes its relations with it, a feature does not. 24 `blocks` edges, blocker → blocked:
 
 | # | blocker | blocked | why |
 |---:|---|---|---|
@@ -71,9 +72,8 @@ deleted takes its relations with it, a feature does not. 25 `blocks` edges, bloc
 | 9 | SYNC-01 (398) | SYNC-10 (407) | SYNC-10's Garmin pull reuses the HTTP client, retry policy and credential handling established by SYNC-01 |
 | 10 | SYNC-10 (407) | SYNC-14 (411) | SYNC-14 imports workouts through the same Garmin client, credential and retry policy that SYNC-10 brings in |
 | 11 | PLT-02 (415) | PLT-14 (427) | PLT-14 asserts two clients behave alike; the laptop client of PLT-02 is the reference they are held to |
-| 12 | PLT-02 (415) | PLT-04 (417) | PLT-04's two layouts render inside a client; PLT-02 builds the first one |
-| 13 | DEV-11 (321) | PLT-15 (428) | PLT-15's three-tap cold start depends on DEV-11 having remembered and reconnected the devices |
-| 14 | DATA-01 (372) | PLT-05 (418) | PLT-05 stores a network-free ride in the same append-only store that DATA-01 defines |
+| 12 | DEV-11 (321) | PLT-15 (428) | PLT-15's three-tap cold start depends on DEV-11 having remembered and reconnected the devices |
+| 13 | DATA-01 (372) | PLT-05 (418) | PLT-05 keeps the ride local only in the same append-only store that DATA-01 defines |
 | 15 | DATA-01 (372) | PLT-22 (435) | PLT-22 keeps recording with the screen locked into the same sample store that DATA-01 owns |
 | 16 | DATA-12 (383) | PLT-09 (422) | PLT-09 migrates the stored schema forward, which needs DATA-12's documented, self-describing record format |
 | 17 | CLU-01 (438) | CLU-02 (439) | CLU-02 admits a device that CLU-01 discovery has already found |
