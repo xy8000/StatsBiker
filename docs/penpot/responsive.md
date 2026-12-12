@@ -603,3 +603,52 @@ masters and both device classes. Every pair: `ImageChops.difference` **bbox `Non
 sha256 equal, 390 × 844 and 1440 × 900. Exports: `mig3-before-*.png` / `mig3-after-*.png`.
 
 **Library after the run: 52 components** (56 before the four deletions), 115 page roots unchanged.
+
+### The section gap is a maximum, not a fixed value — 2026-12-12
+
+`DSN-10 · Cluster — read-only` and `— take over` sat with a header→`MEMBERS` gap of 0 while the other
+cluster frames hold 60. The 60 could not simply be added: the last row already ends at 890 in a 900
+frame, so a fixed 60 would push the table 50 px through the floor. The gap is therefore a **maximum**:
+the content column is a flex column and one spacer between the header and the first section takes what
+is left, up to 60 — the rows keep their own heights.
+
+**Mechanism, per frame.** A board `content` at 264, 64 (1152 wide, `top-bottom` constrained so the
+frame's height reaches it), flex **column**, `rowGap 0`, no padding. Each section is wrapped in a
+`blk-*` board whose height is its drawn span; its `topMargin` is the drawn gap (10 between sections,
+4 after the failover notice). The first flow child is `gap / section-top`, `verticalSizing: fill` with
+`minHeight 0` and `maxHeight 60` — it absorbs the leftover and never adds to it.
+
+| Frame | `content` | Header bottom | `MEMBERS` label | Spacer | Header→`MEMBERS` | Last row bottom | Inset |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `— read-only` | 264,64 · 1152 × 826 | 64 | 64.01 | 0.01 | **0.01** | 890.01 | 9.99 |
+| `— take over` | 264,64 · 1152 × 826 | 64 | 64.01 | 0.01 | **0.01** | 890.01 | 9.99 |
+| `— failover` | 264,64 · 1152 × 824 | 64 | 124 | 4 | **60** | 884 | 16 |
+
+Frame-relative. `— failover`'s 60 is the notice band (56) plus the 4 px spacer that follows it, so its
+spacer budget is 4 = 60 − 56, not 60: the band is fixed, the 4 is the flexible term, and the table
+under it does not move.
+
+**Off-width proof, numbers only.** A clone of `— read-only` at 10 600, 47 600, resized after the wrap,
+read in a later call, then deleted (page back to 127 roots):
+
+| Frame height | Column | Spacer | Header→`MEMBERS` | Last row bottom | Row boxes |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 900 (drawn) | 826 | 0.01 | 0.01 | 890.01 | 10 × 1152 × 56 |
+| 940 | 866 | 40 | 40 | 930 | 10 × 1152 × 56 |
+| 1000 | 926 | 60 | 60 | 950 | 10 × 1152 × 56 |
+| 1200 | 1126 | 60 | 60 | 950 | 10 × 1152 × 56 |
+
+The gap stops at 60 — at 1200 the extra 250 px stays below the table — and every row at every height
+is still 1152 × 56, so the drawn row geometry survives the frame change.
+
+**Regression.** Every shape that existed before the wrap in the three frames reads its drawn
+x / y / width / height back within 0.03 px (169 + 169 + 165 shapes, 0 mismatches), 0 overlapping row
+boxes, and no shape outside the frame except the three pre-existing `cap-*-5` text boxes, whose
+200-wide box always overran the right edge by 48 px (unchanged).
+
+**Where Penpot cannot express the rule.** There is no `max-gap` on a layout: the cap lives on the
+spacer's `maxHeight`, so the mechanism needs a spacer child and cannot be a `rowGap` number. A fill
+child never reaches 0 — the engine floors it at 0.01 px — which is why the two tight frames read 0.01
+instead of 0 and their rows sit 0.01 px below the drawn y. Shrinking a frame below its content
+collapses the gap first and then lets the table overflow; that is the rule (`shrink the gap, not the
+row`) and the reason the column carries no min height.
