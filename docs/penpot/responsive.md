@@ -1,0 +1,247 @@
+# Responsive layout — the rule for this file
+
+Status: 2026-12-12. Written **before** any frame was drawn, then proved on one master
+(`cmp / chart-panel`) and on one state frame (`DSN-03 · Notice expanded — laptop`).
+Page `Page 1`, 115 root boards (114 before this run), 58 library entries.
+
+The 114 boards are **device classes**: 390 × 844 phones, 1440 × 900 laptops, 1920 × 1080 TVs.
+That is a fixed-canvas model, and it is the thing this document replaces. A screen is not a
+390-wide picture and a 1440-wide picture of the same thing; it is one layout whose **column
+count, wrap order and collapsed elements** change at three widths. The operator's brief:
+*"Gesamte Anwendung muss responsive sein."*
+
+## 1. Breakpoints are content widths, not devices
+
+A breakpoint is the width at which the **composition** changes, so it is measured in the
+content column, never in a device name. Three layouts exist in the file today; measuring them
+gives the three numbers.
+
+| Reference | Canvas | Margin | Content column | Composition |
+| --- | --- | --- | ---: | --- |
+| `01 Home` | 390 × 844 | 16 | **358** | one column; header 48, tab bar 56, stacked rows |
+| `L01 Workouts` | 1440 × 900 | 24 after a 240 rail | **1152** | rail 240 + one 1152 column of rows on a 56 pitch |
+| `DSN-04 · Detail — laptop` | 1440 × 900 | 24 | **1152** | two columns: chart 736 + 24 + plan 392 |
+| `L03 Ride` | 1440 × 900 | 32, no rail | **1376** | two columns: stats 360 + 32 + chart 984 |
+| `TV2 Workout` | 1920 × 1080 | 96 | **1728** | one column; four metric cells on a 432 pitch |
+
+At 1440 the file uses **three different content widths** (1152 with a rail, 1376 on the ride,
+1728 on a TV). That is not three designs — it is one rule: *margin + rail are subtracted, the
+rest is content.*
+
+### The numbers
+
+| Breakpoint | Viewport | Content at the reference | Columns | Gutter | Margin |
+| --- | --- | ---: | ---: | ---: | ---: |
+| **Compact** | `< 600` | 358 @ 390 | **4** | 16 | 16 |
+| **Medium** | `600 – 1199` | 552 @ 600 … 1152 @ 1200 | **8** | 24 | 24 |
+| **Wide** | `≥ 1200` | 1152 @ 1200 (no rail) / 1152 @ 1440 (240 rail) / 1728 @ 1920 (TV, 96 margin) | **12** | 24 | 24, 96 on TV |
+
+**Why 600.** The widest master that has to survive a narrow column is `stepper-wide` at
+**560**. With the compact 16 px margins it needs `560 + 32 = 592`, so 600 is the first round
+width where the whole compact set still fits. Below it the wide steppers must wrap.
+
+**Why 1200.** `1200 − 2 × 24 = 1152` — the exact drawn width of every wide row in the file:
+`pref-row-wide`, `cluster-row-wide`, `log-row-wide`, `toggle-row`, `permission-row`,
+`queue-row`, `statement-block`, `device-table-row-wide` (all 1152) and `before-start` (1152).
+1200 is therefore the first viewport where a two-column composition fits at its drawn width
+without a rail. The rail is not taken away below 1440 — it is *paid for* by the 240 px between
+1200 and 1440: at 1440, `1440 − 240 − 48 = 1152` again.
+
+**Why 1920 is not a fourth breakpoint.** It is the wide grid with a 96 px margin, because a
+10-foot screen is read at 3 m: the cells grow to 122 px and the type steps to 18/24/32. Same
+12 columns, same 24 gutter.
+
+### What the grid actually does
+
+The cell stays between **74 and 86 px** at all three breakpoints — 77.5 at 390, 85.5 at 900,
+74 at 1440 — while the count goes 4 → 8 → 12. **The layout scales by adding columns, not by
+stretching them.** That is the whole argument for content widths: at 390 and at 1440 the
+designer is placing the same ~75 px unit, three times as many of them. Type, row heights and
+gutters are already on that scale; only the count changes.
+
+## 2. The grid
+
+```
+compact  <600    margin 16 | 4 cols × 77.5 | gutter 16 | margin 16      (358 @ 390)
+medium   600–1199 margin 24 | 8 cols × g    | gutter 24 | margin 24      (552 @ 600 … 1152 @ 1200)
+wide     ≥1200   margin 24 | 12 cols × g    | gutter 24 | margin 24      (1152 @ 1200/1440, 1728 @ 1920)
+```
+
+Column width is always `g = (content − (n − 1) × gutter) / n`; never a typed number.
+
+| | Compact | Medium | Wide |
+| --- | ---: | ---: | ---: |
+| Columns | 4 | 8 | 12 |
+| Gutter | 16 | 24 | 24 |
+| Margin | 16 | 24 | 24 (96 TV) |
+| Column @ reference | 77.5 | 85.5 | 74 |
+| Half-span | 2 | 4 | 6 |
+| Full-span | 4 | 8 | 12 |
+
+A block occupies whole columns. The only permitted deviation is **one gutter (24 px) inside a
+span**, and only for a panel that carries a sibling data layer — see §4.
+
+## 3. The rules a component must follow
+
+**R1 — Fluid width, in the master.** The master's root must be a layout container
+(`flex`, `horizontalSizing: fill`) or a board whose children are `fill`; a master built from
+absolute children does not scale when an instance is resized (`cmp / segmented`, 176 px in
+640 px, keeps 88/88 halves). An instance is never resized to fake a breakpoint.
+
+**R2 — Min and max, named.** Every fluid master states `min = widest fixed child + 2 × inset`
+and `max = its column span`, or the cap for its class (1152 wide, 1728 TV). A master without a
+min is a master that clips at 600; a master without a max is one that runs 12 columns of text
+at 1920.
+
+**R3 — Wrap order, fixed once.** When a row cannot hold its children it wraps in this order and
+no other:
+1. a table cell → key above value (row height 56 → 96, never a squeezed single line);
+2. the metric trio → 3 up, 2 up, 1 up;
+3. the chart legend → its own row under the plot;
+4. the header title truncates (ellipsis) — a control never moves to make room for text.
+
+**R4 — Collapse order, fixed once.**
+1. the nav rail 240 → a 64 px bar-only rail (≥ 1200) → gone (medium and compact, top bar);
+2. the plan panel moves under the chart below a two-column content of 1152;
+3. the chart's right-hand legend and meta line drop before the plot shrinks below 4 columns;
+4. **the notice band never collapses** — 56 px at every width (§9.6, NFR-27).
+
+**R5 — What is never fixed, and what is never fluid.**
+
+| Never fixed (must stretch) | Never fluid (must stay a pixel value) |
+| --- | --- |
+| the screen, header, top bar and bottom bar width | type sizes (11/12/13/16/18; TV 18/24/32) |
+| the content column and every row inside it | row heights 44 / 48 / 52 / 56 / 64 / 88 |
+| the chart's plot width | the chart's plot height and its tick ladder |
+| the rail's height | the rail's width, item height 40, icon 24 |
+| the table's flexible columns | control heights (56 touch, 40 pointer) and 44 px targets |
+| the card and dialog width | radii (12 outer, 0–8 inner), the 1 px rules |
+| | the 56 px notice band, the 8 s cooldown, the ride duration |
+
+Duration is never adjustable at any width; no `Previous` at any width.
+
+## 4. Five representative masters — what moves, what stays
+
+| Master | Becomes fluid | Stays fixed | Why, measured |
+| --- | --- | --- | --- |
+| `nav-rail` 240 × 900 | **height** (fills the frame), the item column (216 → 216 at 240, 40 at 64) | width 240 / 64, item height 40, icon 24, inset 12, the 1 px `nav-edge` | The rail's width is a navigation decision, not a content one. Its **height** is the defect: drawn 900, it stops mid-window at 1080 and overflows a 760-high window. |
+| `screen-header` 1440 × 64 | **width** (the frame's full width), the `title`/`subtitle` box (700 → the span between `back` at 324 and `menu-slot` at 1376) | height 64, `back` 44 at 264, `menu-slot` 40 at right inset 24, title y 6/38 | 1440 is the canvas, not the design width. The title is the mask; the controls are the anchors. |
+| `pref-row-wide` 1152 × 56 | **width** (fills its column), the value cell (right-anchored to the row end) | height 56, label at x 24, control width | One line by definition. Below ~420 the label/control pair collides → wrap to label over control (R3.1), never shrink the 56 row. |
+| `device-table-row-wide` 1152 × 56 | the `connection` / `signal` columns absorb the width | category 260, device 300, priority 72, height 56, bar geometry | Five columns need 1152. Below 900 the signal column drops and the row stacks category / device (R3.1). |
+| `chart-panel` 736 × 460 (new) | **plot width** = panel − 46 (34 left ticks + 12 right pad) | plot height 303 (compact 151), the six-tick ladder, insets 24/34, radius 12 | The y scale is fixed by the watts axis, so height never follows width. Only x stretches — which is why one variant per breakpoint is enough. |
+
+## 5. `cmp / chart-panel` — the chart's furniture as a family
+
+Built 2026-12-12, replacing the verdict on `cmp / chart-frame` (464 × 300, 0 of 5 adopted).
+The reason is unchanged: **a component copy cannot take a child**, so an instance can never
+receive a 42–50 shape data layer. The furniture is instanced; the data is drawn beside it,
+exactly as `cmp / link-score` is instanced beside the card it cannot be a child of.
+
+**Property `BP`** — `Compact | Medium | Wide`. Container `1770 × 520` in `COMPONENTS` at
+`-2600, 4040` (new band, board grown 4100 → 4600).
+
+| Variant | Box | Plot | Ticks | Grid |
+| --- | --- | --- | --- | --- |
+| `Compact` | 358 × 240 | x 34…346 (312) × y 59…210 (151) | `tick-0 … 250` at x 0, 30 px pitch | `grid-50 … 250` at x 34, w 312 |
+| `Medium` | 552 × 460 | x 34…540 (506) × y 74…376 (302) | x 0, 61 px pitch | x 34, w 506 |
+| `Wide` | 736 × 460 | x 34…724 (690) × y 74…376 (302) | x 0, 61 px pitch | x 34, w 690 |
+
+Anatomy (16 children, identical order in every variant): `panel-label` 11/600 · `panel-meta`
+11/400 right-aligned · `axis-power-unit` 11/400 · five `grid-*` 1 px lines · six `tick-*`
+labels · `axis-x` 1 px baseline · one origin `tick-boundary`. Root fill `#161B22`, radius 12,
+`clipContent`.
+
+**Data stays outside, as siblings:** `segment` blocks, `boundary` lines, `tick-repeat` /
+`tick-minute` / block `tick-boundary`, `axis-label`, `axis-end`, `bracket`, `bracket-tick`,
+`bracket-label`, `ftp-line`, `ftp-label`, `zone-legend-item` instances.
+
+**Width per breakpoint.** Compact 358 = 4 columns exactly. Medium 552 = the medium content
+width at its lower bound (600 − 2 × 24). Wide 736 = 8 columns (760) **− one 24 px seam**, kept
+because the panel carries a sibling data layer and the seam is what keeps the plan panel at its
+drawn 392 without moving a single data coordinate. That is the one permitted deviation (§2).
+
+**Adoption verdict, per chart.**
+
+| Chart | Before | After | Verdict |
+| --- | --- | --- | --- |
+| `DSN-04 · Detail — laptop` | `profile-panel`, 68 children, furniture hand-drawn | 1 instance (Wide) + 52 siblings | **adopted** — 16 furniture shapes removed, 0 data shapes moved |
+| `DSN-04 · Detail — phone` | `profile`, 59 children | 1 instance (Compact) + 43 siblings | **adopted** |
+| `DSN-04 · Detail — repeat 4` | `profile`, 68 children | 1 instance (Compact) + 52 siblings | **adopted** |
+| `DSN-04 · Planned — one tap to detail` | `profile`, 59 children | 1 instance (Compact) + 43 siblings | **adopted** |
+| `DSN-04 · Target in SIM — laptop ride` | `graph`, 52 children | unchanged | **left as it is** — see below |
+
+The ride graph is a **different chart archetype, not a breakpoint variant**: its furniture
+includes a **72 px heart-rate gutter inside the panel** (`hrtick-60 … 200` at x 904, `axis-hr-unit`)
+and a 56 px lane-caption bar. No breakpoint variant carries a second scale, so adopting the Wide
+variant there would delete the right axis — which LIVE-02 forbids. It needs a sibling master,
+`chart-ride` (984 × 484, plot 832 × 353, two scales), recorded in the backlog; it is not a
+`BP` value because it exists at one breakpoint for a reason of chart type, not of width.
+
+`Medium` has **0 instances** in this run: no screen in the file sits in the 600–1199 band. It
+is the worst-case design for that band and is adopted by the first tablet frame.
+
+## 6. `DSN-03 · Notice expanded — laptop` — the card's home
+
+New frame at `2976, 32072` (the DSN-03 band, right of `DSN-03 · Rail — three notices`),
+1440 × 900, cloned from `L09 Notice rail` so the backdrop is the real ride furniture:
+`cmp / ride-topbar` (13 instances on the page before the clone; this frame is the 14th),
+`stat-power` 360 × 128, `stat-target` 360 × 68, `stat-trio` 360 × 96, `interval-queue` 360 × 376,
+`graph` 984 × 484 at `424, 88` with its 56 px `rail` band, `overview` 984 × 64,
+`session` 984 × 104, `bottom-bar` 1440 × 88. 9 children, 2 hidden slots
+(`action-pair`, `caption` of the card's master definition, unchanged).
+
+The `cmp / notice-card` instance (`Tone = warning`) sits **at graph-local `12, 64` — page
+`3412, 32224`** — i.e. hanging from the band's left text inset, 8 px under the 56 px band, not
+over it: §9.6 rule 1 forbids reclaiming the band's height. Box **288 × 236**, covering the
+plot's upper-left quadrant (plot starts at y 78). Its `action-pair` slot is switched on for this
+state (the NTC-04 fixed pair, Pause / Sim); `caption` stays hidden. Its copy is the band's copy
+(`ERG target not taken` / `The trainer took 203 W but power did not follow for 28 s.`) — no new
+text was written.
+
+Exported: `docs/penpot/exports/dsn-03-notice-expanded-laptop.png`.
+
+## 7. Migration backlog — hard-coded widths, ranked by instances
+
+Counted on the page on 2026-12-12 (113 content boards + `COMPONENTS`; instance roots only, so a
+nested copy is counted once). A master is on this list when its width is a **layout** dimension
+(viewport, content column, rail, panel) rather than a control size. Ranked by instances, live:
+
+| # | Master | Drawn width | Instances | Breaks at |
+| ---: | --- | ---: | ---: | --- |
+| 1 | `cluster-row-wide` | 1152 | 76 | < 1200 — clips; needs column spans |
+| 2 | `screen-header` | 1440 | 41 | < 1440 — 1440 is the canvas; must be 100 % |
+| 3 | `nav-rail` | 240 × 900 | 39 | height > 900 windows; width at < 1440 |
+| 4 | `screen-header-phone` | 358 | 34 | > 600 — 358 in a 552 column |
+| 5 | `pref-row-wide` | 1152 | 32 | < 1200 |
+| 6 | `section-label` | 464 | 21 | < 512 — wider than the 358 phone column |
+| 7 | `notice-row` | 358 | 21 | > 600 — the rail band is 984 |
+| 8 | `bottom-bar-2` | 390 | 18 | ≠ 390 — pinned to the canvas |
+| 9 | `log-row-wide` | 1152 | 13 | < 1200 |
+| 10 | `ride-topbar` | 1440 | 13 | < 1440 |
+| 11 | `cap-row-wide` | 560 | 12 | < 592 |
+| 12 | `device-table-row-wide` | 1152 | 11 | < 1200 |
+| 13 | `pref-row` | 464 | 10 | < 512 |
+| 14 | `device-table-row` | 808 | 9 | < 856 |
+| 15 | `bottom-bar-3` | 390 | 9 | ≠ 390 |
+| 16 | `toggle-row` | 1152 | 7 | < 1200 |
+| 17 | `statement-block` | 1152 | 6 | < 1200 |
+| 18 | `dialog` | 406 | 6 | > 600 — a dialog must not exceed its column |
+| 19 | `permission-row` | 1152 | 5 | < 1200 |
+| 20 | `stepper-wide` | 560 | 4 | < 592 |
+| 21 | `queue-row` | 1152 | 4 | < 1200 |
+| 22 | `detail-panel` | 320 × 900 | 2 | height > 900 |
+| 23 | `chart-frame` | 464 × 300 | 0 | superseded by `chart-panel`; do not instance |
+| 24 | `search-field` | 464 | 0 | < 512 |
+| 25 | `stat-cell` | 196 | 0 | fixed cell in a fluid trio |
+| 26 | `tab-bar` | 390 | 0 | ≠ 390 |
+| 27 | `session-strip` | 358 | 0 | > 600 |
+| 28 | `mode-switch` | 116 | 0 | superseded by `segmented` |
+
+Not on the list, deliberately: buttons (200 × 40), chips (`chip-status` 120, `device-chip` 96),
+steppers (`stepper` 190, `stepper-row` 358), `segmented` (176 / 358), `switch` (44), `menu` (40),
+`link-score`, `zone-legend-item` — these are controls whose size is intrinsic, not layout.
+
+**The 110 other boards are not migrated in this run.** This list is the operator's to order.
+Suggested first three, by damage × count: `screen-header` (41 instances, every laptop screen),
+`cluster-row-wide` (76), `pref-row-wide` (32) — all three are one master each, and all three
+break at the same threshold (< 1200).

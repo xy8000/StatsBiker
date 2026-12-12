@@ -9,10 +9,10 @@ StatsBiker Penpot file.
 | Property | Value |
 | --- | --- |
 | Board origin | `-2600, 0` |
-| Board size | `2600 × 4100` (was `2600 × 3230`; the three backlog masters added 2026-12-12 sit in a new band at `y = 3260…3972`) |
+| Board size | `2600 × 4600` (grew from `2600 × 4100` for the `chart-panel` container at `-2600, 4040`, a sixth band below the device table) |
 | Gutter | `32 px` horizontal and vertical |
-| Masters | 55 (52 before `notice-badge`, `notice-card` and `device-table-row-wide`; 51 before `statement-block`, 50 before `link-score`; 46 before `switch`, `toggle-row`, `queue-row` and `permission-row`; 44 before `pref-row-wide` + `device-table-row`; 43 before `dialog`; 31 before the device rows) |
-| Board children | 64 = 55 masters + 7 `caption / …` strips + `Text` + 1 stray (`cluster-row-phone-tmp` at `-3300, 2500` outside the board) |
+| Masters | 55 master layers, **58 library components** (55 + the three `chart-panel` variants; 52 before `notice-badge`, `notice-card` and `device-table-row-wide`; 51 before `statement-block`, 50 before `link-score`; 46 before `switch`, `toggle-row`, `queue-row` and `permission-row`; 44 before `pref-row-wide` + `device-table-row`; 43 before `dialog`; 31 before the device rows) |
+| Board children | 65 = 55 master layers + the `chart-panel` variant container + 7 `caption / …` strips + `Text` + 1 stray (`cluster-row-phone-tmp` at `-3300, 2500` outside the board) |
 
 The board is laid out as five horizontal bands, in this order:
 
@@ -42,6 +42,14 @@ column-width computation for that reason.
 
 `stepper-wide` (560 wide) now ends at `x = -1448`, comfortably inside the board's
 right edge at `x = 0`; before the re-layout it stuck out 60 px past the edge.
+
+**Both rows stretch — 1440 is the canvas, not the master's design width.** `screen-header`
+is `width: 100 %` of its frame at every breakpoint; only its `title`/`subtitle` mask is
+flexible (700 → the span between `back` at 324 and `menu-slot` at 1376). `nav-rail` keeps its
+240 px width but its **height** fills the frame — drawn 900, it currently stops mid-window at
+1080 and overflows a 760-high window. Below 1440 the rail becomes a 64 px bar-only rail and
+below 1200 it is replaced by the top bar. The rule and the numbers: `responsive.md` §3–§4,
+`NFR-63`.
 
 ## Grid
 
@@ -1007,3 +1015,70 @@ hidden slots, `ftp-line`), with the data layer drawn as sibling shapes on the fr
 `cmp / link-score` is instanced beside a card it cannot be a child of. Until that family exists,
 `cmp / chart-frame` stays at 0 instances and must not be instantiated: a chart that took it today
 would inherit the 464 × 300 box and lose its plot.
+
+**Update 2026-12-12 — the family exists.** `cmp / chart-panel` was built with one variant per
+**breakpoint** rather than per size class (358 / 552 / 736), and four of the five charts are now
+instanced on it; the ride graph keeps its own geometry (two scales, 72 px heart-rate gutter) and
+needs a separate `chart-ride` archetype. `cmp / chart-frame` therefore stays at **0 instances,
+permanently**: it is superseded, not pending. See `responsive.md` §5 for the anatomy and the
+per-chart verdict.
+
+## `cmp / chart-panel` — the chart's furniture as a family (added 2026-12-12)
+
+Container `1770 × 520` at `-2600, 4040` (a sixth band below the device table; the board grew
+`4100 → 4600`), property **`BP`** = `Compact` | `Medium` | `Wide`. Three library components —
+the library now holds **58**.
+
+| Variant | Box | Plot (x · y · w × h) | Grid | Tick pitch |
+| --- | --- | --- | --- | ---: |
+| `BP=Compact` | 358 × 240 | 34 · 59 · 312 × 151 | `grid-50…250`, x 34, w 312 | 30 |
+| `BP=Medium` | 552 × 460 | 34 · 74 · 506 × 302 | x 34, w 506 | 61 |
+| `BP=Wide` | 736 × 460 | 34 · 74 · 690 × 302 | x 34, w 690 | 61 |
+
+**Anatomy — 16 children, the same order in every variant:** `panel-label` (11/600, per-chart
+override) · `panel-meta` (11/400, right-aligned, per-chart override) · `axis-power-unit`
+(11/400) · five `grid-*` 1 px lines · six `tick-*` labels (`0…250`) · `axis-x` 1 px baseline ·
+one origin `tick-boundary`. Root fill `#161B22`, radius 12, `clipContent` true, no stroke —
+identical to the panel it replaces, so the instance sits *behind* the data at parent index 0.
+
+**Width is the only thing a variant changes.** Plot height is fixed by the watts scale, so the
+three variants share the y geometry pairwise (240/460) and differ in x. Compact is 4 columns
+exactly (358 @ 390); Medium is the medium band's lower-bound content width (600 − 2 × 24 = 552);
+Wide is 8 columns (760) minus the 24 px seam that keeps the plan panel at its drawn 392 — the
+one permitted grid deviation in `responsive.md` §2.
+
+**Adopted on 4 of the 5 `DSN-04` charts**, furniture removed and instance inserted at the
+panel's origin, 0 data shapes moved:
+
+| Frame | Panel | Instance | Siblings left (the data) |
+| --- | --- | --- | ---: |
+| `DSN-04 · Detail — laptop` | `profile-panel` 736 × 460 | `BP=Wide` | 52 |
+| `DSN-04 · Detail — phone` | `profile` 358 × 240 | `BP=Compact` | 43 |
+| `DSN-04 · Detail — repeat 4` | `profile` 358 × 240 | `BP=Compact` | 52 |
+| `DSN-04 · Planned — one tap to detail` | `profile` 358 × 240 | `BP=Compact` | 43 |
+| `DSN-04 · Target in SIM — laptop ride` | `graph` 984 × 484 | — | 52, unchanged |
+
+The fifth is left alone on purpose: the ride graph's furniture carries a **second scale**
+(`hrtick-60…200` and `axis-hr-unit` in a 72 px right gutter) and a 56 px lane-caption bar, which
+no breakpoint variant has. Instancing the Wide variant there would delete the right axis
+(LIVE-02). It needs `chart-ride` as a separate archetype. `BP=Medium` has 0 instances — no
+screen sits in the 600–1199 band yet.
+
+## Responsive — the two shell masters (added 2026-12-12)
+
+### `cmp / screen-header` — stretches
+
+1440 × 64 is the canvas, not the design width. The root fills its frame at every breakpoint
+(`width: 100 %`), `title` and `subtitle` are the only flexible children (700 × 32 / 700 × 20
+spanning from `back` at 324 to `menu-slot` at 1376, truncating with an ellipsis), and
+`back` 44 at 264, `menu-slot` 40 at right inset 24, the 64 height and the `bottom-rule` are
+anchors that never move. 41 instances today; 0 of them should carry a fixed width.
+
+### `cmp / nav-rail` — stretches
+
+Width 240 is a navigation decision and stays (64 as a bar-only rail below 1440, gone below
+1200), but **height must fill the frame**: drawn 240 × 900 it stops mid-window at 1080 and
+overflows a 900-tall window's 760 px content box. Items keep their 40 px height, 24 px icon and
+12 px inset; `nav-edge` is full height, and `nav-divider`, `athlete`, `rail-caption` and the
+three device dots are bottom-anchored at `h − 88`, `h − 72`, `h − 176` and `h − 150 / −128 / −106`,
+not at `812 / 828 / 724 / 750 / 772 / 794`. 39 instances today.
