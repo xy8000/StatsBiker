@@ -100,7 +100,7 @@ exactly as in the layer list.
 
 ### CAP-01 — Ride capture and device connectivity
 
-**15 counted features** (1 `n/a`: `ERG-04`; `DEV-09` withdrawn) · **12 shown**, 0 partial, 0 missing, 1 interaction only, 2 backlog.
+**15 counted features** (1 `n/a`: `ERG-04`; `DEV-09` withdrawn) · **13 shown**, 0 partial, 0 missing, 0 interaction only, 2 backlog.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -119,7 +119,7 @@ exactly as in the layer list.
 | `DEV-13` | 323 | Treat a peripheral that is reachable over more than one transport | `DSN-01 · Devices — roles and states`, `L08 Devices` | **shown** | Power row carries `BLE · ANT+ · one entry, transport picked here` with `BLE` active and `ANT+ standby`, and the selected-device panel shows `Transport · BLE / ANT+`. |
 | `ERG-01` | 324 | Drive every ERG target through one setpoint state machine (requested, applied, drift,… | `11`, `DSN-03 · Setpoint — laptop ride` | **shown** | `DSN-03 · Setpoint — laptop ride` runs one machine through the states with time, target, acknowledgement and outcome: `requested 213 W` -> `applied · ack 0x12 · 1.2 s` -> `drift · 38 W low · 28 s` -> `retrying · 3 of 6 · next 4 s` -> `warned · transient` -> `resolved · in band · 3.1 s`, with the schedule `0.5 · 1 · 2 · 4 · 8 s, then 15 s cap · six writes`. The rail carries the same attempt (`Retrying · write 3 of 6 · next 4 s`); `DSN-09 · Connection log` keeps the retry and timeout rows. |
 | `ERG-02` | 325 | Decide that a target was not taken over by either detection rule in §9.3 | `11`, `DSN-03 · Setpoint — laptop ride` | **shown** | `DSN-03 · Setpoint — laptop ride` names both detection rules — `Sustained: 38 W low over the 5 s window after settling` and `Permanent: ack write, power within 5 W for 10 s` — and classifies the fault `transient` in the trace (`warned · transient`) and in the rail's cause line (`... for 28 s · transient`). |
-| `ERG-03` | 326 | Acknowledge and resolve an open setpoint notice automatically within 2 s of the connection… | `11` | **interaction only** | 11 implies a notice held open on a dead target; automatic resolution without a click cannot be static. |
+| `ERG-03` | 326 | Acknowledge and resolve an open setpoint notice automatically within 2 s of the connection… | `DSN-03 · Setpoint — laptop ride` | **shown** | The rail's notice carries its own timeout on the notice dialog's caption + track pattern: `countdown` box `4020, 55499` · `120 × 26`, `Clears itself in 2 s` (11/400, ink `78.5 × 14`, right edge `4140`) over a `120 × 2` track at `4020, 55523`, fill `#F5A524`. The row is `3412, 55494` · `600 × 44`; the frame `1440 × 900`. The disappearance now reads as the 2 s running out, with no sentence and no click. Sibling overlaps 159 before and 159 after — 0 new. |
 | `ERG-04` | 327 | Write every setpoint write, retry, fault decision and notice transition to the per-ride… | — | **n/a** | **n/a (2026-12-12):** log-row content is a quality claim, not a screen — the per-ride log is drawn by `DEV-10`, and this row asks for rows inside it, not a new surface. No design is owed; counted nowhere. |
 
 ### CAP-02 — Live view and graphs
@@ -388,7 +388,7 @@ frame), so no trace, block, gridline or tick moved with the rule.
 
 | Capability | Features | shown | partial | missing | interaction only | backlog | dropped | shown share |
 |---|---|---|---|---|---|---|---|---|
-| CAP-01 — Ride capture and device connectivity | 15 | 12 | 0 | 0 | 1 | 2 | 0 | 80 % |
+| CAP-01 — Ride capture and device connectivity | 15 | 13 | 0 | 0 | 0 | 2 | 0 | 87 % |
 | CAP-02 — Live view and graphs | 13 | 12 | 0 | 0 | 1 | 0 | 0 | 92 % |
 | CAP-03 — Workout library and execution | 26 | 22 | 0 | 0 | 4 | 0 | 2 | 85 % |
 | CAP-04 — Ride persistence and history | 10 | 9 | 0 | 0 | 1 | 0 | 0 | 90 % |
@@ -396,7 +396,7 @@ frame), so no trace, block, gridline or tick moved with the rule.
 | CAP-06 — Interoperability and sync | 14 | 13 | 0 | 0 | 1 | 0 | 0 | 93 % |
 | CAP-07 — Platform and operations | 19 | 16 | 0 | 0 | 3 | 0 | 0 | 84 % |
 | CAP-08 — Local multi-device cluster | 21 | 21 | 0 | 0 | 0 | 0 | 0 | 100 % |
-| **Total** | **118** | **105** | **0** | **0** | **11** | **2** | **11** | **89 %** |
+| **Total** | **118** | **106** | **0** | **0** | **10** | **2** | **11** | **90 %** |
 
 Eleven rows are `dropped` and excluded from the counted totals: the nine CAP-05 analysis rows plus
 `WKT-14` and `WKT-15`, deleted from `docs/requirements.md` on 2026-12-07. ANA-10, ANA-11 and ANA-12
@@ -427,9 +427,9 @@ evidence (`shown` + `partial`):
 
 | Rank | Capability | Evidenced | Missing | Why it is weak |
 |---|---|---|---|---|
-| 1 | CAP-01 — Ride capture and device connectivity | 12/15 (80 %) | 0 | No `missing` row: `DEV-09` is withdrawn, `ERG-04` `n/a`, `DEV-03` and `DEV-12` backlog. The `interaction only` row is `ERG-03` (automatic resolution); pairing, readiness, every failure state, the source switch and the setpoint machine are drawn. |
-| 2 | CAP-03 — Workout library and execution | 21/26 (81 %) | 0 | No `missing` row: `WKT-28` is withdrawn. The five `interaction only` rows (format, preview generation, plan build, 100 ms update, finalise) are behaviours, not screens; `WKT-17` closed in §27. |
-| 3 | CAP-07 — Platform and operations | 16/19 (84 %) | 0 | No `missing` row; `PLT-09`, `PLT-14`, `PLT-18` and `PLT-20` are `n/a` and the second layout is withdrawn. The three `interaction only` rows are the two platform layouts and value durability. |
+| 1 | CAP-03 — Workout library and execution | 21/26 (81 %) | 0 | No `missing` row: `WKT-28` is withdrawn. The five `interaction only` rows (format, preview generation, plan build, 100 ms update, finalise) are behaviours, not screens; `WKT-17` closed in §27. |
+| 2 | CAP-07 — Platform and operations | 16/19 (84 %) | 0 | No `missing` row; `PLT-09`, `PLT-14`, `PLT-18` and `PLT-20` are `n/a` and the second layout is withdrawn. The three `interaction only` rows are the two platform layouts and value durability. |
+| 3 | CAP-01 — Ride capture and device connectivity | 13/15 (87 %) | 0 | No `missing` row: `DEV-09` is withdrawn, `ERG-04` `n/a`, `DEV-03` and `DEV-12` backlog. The setpoint notice's 2 s timeout is drawn as a countdown in the rail; pairing, readiness, every failure state, the source switch and the setpoint machine are drawn. |
 | 4 | CAP-04 — Ride persistence and history | 9/10 (90 %) | 0 | No `missing` row: `DATA-01`, `DATA-06` and `DATA-11` are `n/a` (internal store), `DATA-08` withdrawn and `DATA-12` merged into `DATA-10`. `DATA-02` is finalise-once, a runtime rule. |
 | 5 | CAP-02 — Live view and graphs | 12/13 (92 %) | 0 | No `missing` row: `LIVE-08` and `LIVE-09` are withdrawn; `NTC-03` is the tone, a runtime behaviour. |
 | 6 | CAP-06 — Interoperability and sync | 13/14 (93 %) | 0 | `SYNC-10` closed in §27 (import row drawn on both clients); `SYNC-13` is `n/a` and `SYNC-14` withdrawn; `SYNC-03` is idempotence, a runtime rule. |
@@ -2098,3 +2098,27 @@ was rewritten in that language and the state was drawn rather than described.
 0 partial / 0 missing / 11 interaction / 2 backlog (89 %)**, nine `n/a`, eleven
 dropped, ten withdrawn. Series: `104/118 (88 %) → 105/118 (89 %)`. CAP-03 recut
 `21/26 (81 %) → 22/26 (85 %)`.
+
+## 31. The setpoint notice carries its timeout (2026-12-12)
+
+`ERG-03` was `interaction only` because automatic resolution left no mark. It now
+has one: the rail's notice carries the same caption + track the notice dialog uses
+for its 8 s, set to the 2 s the setpoint takes.
+
+- `DSN-03 · Setpoint — laptop ride` (1440 × 900): the rail's `notice-row ·
+  warning` is `3412, 55494` · `600 × 44` (was 740 wide; it has no fill, so only
+  the band ended earlier). To its right, `countdown` `4020, 55499` · `120 × 26`
+  holds `countdown-caption` `Clears itself in 2 s` (11/400 `#A7B1C0`,
+  right-aligned, ink `78.5 × 14` ending at `4140`) and `countdown-track`
+  `120 × 2` at `4020, 55523`, fill `#F5A524` — the same 11/400 + 2 px anatomy as
+  `cmp / notice-dialog`'s countdown, at the 2 s value. `2 s` is the remaining
+  time; the track is the shrinking rule that empties with it.
+- The label and cause boxes stay `160` and `344` wide at `24, 5` / `24, 25`
+  (ink `156.2` and `339.1`) — the row is 140 px narrower, the text is not.
+- Sibling overlap pairs on the frame: **159 before, 159 after — 0 new.** Roots
+  **127**; `COMPONENTS` unchanged (the countdown is a rail element, not a master).
+
+**Counts.** `ERG-03` moves `interaction only → shown`: **118 counted, 106 shown /
+0 partial / 0 missing / 10 interaction / 2 backlog (90 %)**, nine `n/a`, eleven
+dropped, ten withdrawn. Series: `105/118 (89 %) → 106/118 (90 %)`. CAP-01 recut
+`12/15 (80 %) → 13/15 (87 %)`.
