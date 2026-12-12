@@ -1393,3 +1393,12 @@ centroid moved +1.0 px in the 1× raster (0.8 px vector, down into centre). `13 
 `DSN-01 · Add device — laptop` and `DSN-10 · Cluster — read-only — laptop` are byte-identical
 (`ImageChops` bbox `None`, 0 px): none contains a copy of either master. Exports:
 `docs/penpot/exports/btn-master/{before,after}-*.png`.
+
+## Stray `cluster-row-phone-tmp` — deleted 2026-12-12
+
+`358 × 64` at `−3300, 2500`, outside the `COMPONENTS` board, three children (`rule` 358 × 1 at
+`0, 63`, `dot` 6 × 6 at `0, 13`, `name` 246 × 18 at `16, 8`), one text `LP-XPS 15 · laptop`.
+Walk before deletion: 3 shapes inside it, **0** component copies, **0** library entries whose main
+instance is the board or a descendant, 1 shape carrying the name. After `remove()`: `COMPONENTS`
+60 → **59** children, library **52**, page root **128**, name hits **0**, and **0** masters outside
+the board (was 1 — the four `nav-rail` pairs are the only overlaps left).
