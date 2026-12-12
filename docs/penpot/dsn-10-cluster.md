@@ -185,3 +185,60 @@ is a defect, and the take-over frame already uses that wording for its dimmed `R
 - **`DSN-10 · Cluster — phone` still shows the failover condition while its MEMBERS table lists the
   tablet as `joining`.** Consistent within itself, but the phone twin has no no-eligible-Main state.
 
+
+## CAP-08 second half, part 2 — 2026-12-12 (`CLU-08`, `CLU-13`, `CLU-16`, `CLU-17`, `CLU-20`)
+
+Five rows closed without a new master. Two frames are clones of a sibling that already carried the
+anatomy (the no-quorum recipe: keep the tables, replace the last section with a text block) and the
+rest are string edits on rows that already existed.
+
+| frame | box | what it shows |
+|---|---|---|
+| `DSN-10 · Cluster — proposal — laptop` | 7 440, 58 400 · 1440×900 | clone of `- read-only — laptop`; subtitle `FTP edit proposed by this device · held for Pixel 8 · Main`; the REPLICATION section is `PROPOSAL — a Mirrored edit waits for the Main` with five lines — the pending change (`FTP 292 W → 295 W · proposed by LP-XPS 15 at 17:42:04 · waiting 2 s`), the rule, the reject path, the queue order (HLC stamp, not arrival) and what the proposer keeps showing. The three replica rows and their five captions are gone from this frame, not hidden. |
+| `DSN-10 · Cluster — claim conflict — laptop` | 8 928, 58 400 · 1440×900 | clone of `Cluster — laptop` with its hidden subtitle shown (`Tab S6 claimed the trainer · refused 17:38:22 · Tab S6 reads now`); Tab S6's member row is `Mirrored` / `claim refused`; `CONFLICT — two claims, one peripheral` carries the event, the fence rule, the loser's reader state, that nothing was revoked and the log row. Same REPLICATION → block replacement as the proposal frame. |
+
+**Why the blocks replace REPLICATION and not the lease table.** A proposal and a conflict are both
+events about *the store* and about *one peripheral*, and in both frames the replication column is the
+only section whose subject is the thing that changed. Removing it costs the frame nothing: `CLU-20`,
+`CLU-23` and `CLU-09` stay evidenced on the four frames that still carry the table.
+
+**The `STORE` line.** `CLU-20` needed the completeness statement and every section on the cluster
+frames is full to its 16 px bottom padding, so the line sits in the 44 px between the quorum chip and
+`LEASES` on `Cluster — laptop` and on its two clones: `STORE — complete replica on every member · 47
+rides, 1.2 GB · any one device works alone with the others off · a joiner is complete when its
+snapshot lands`. The phone twin carries the short form above its chip. This is a deliberate violation
+of the section order (a store fact inside the quorum block); the alternative was a fifth section that
+no frame has room for.
+
+**Protocol and refresh went into the section line, the capability column did not.** `CLU-15`'s
+`LEASES` line now reads `BLE trainer, ANT+ HR · republished every 1 s · one controller, every other
+member reads`, and the read-only frame adds `no local link: every stream arrives via Pixel 8`. A real
+per-row `CAPABILITY` column would have to be renamed on 18 lease cells across six frames; it is the
+row's remaining delta, together with the record-only session.
+
+**`CLU-16` is a cell, not a label.** The proxied lease keeps its OWNER cell and gains the receipt age
+in it (`Pixel 8 · 0.4 s`), and the HR strap row shows the stale case (`Pixel 8 · stale 2.4 s`) while
+its TTL still reads `2.8 s left` — the lease is alive, the stream from the owner is not.
+
+**`CLU-13` is drawn on `TV1 Connect`, not on the cluster screen.** Adding a fourth member to
+`Cluster — laptop` would have changed quorum to 3 of 4 on every cluster frame; the idle TV shows the
+roster it belongs to instead — `MEMBERS · 4 · QUORUM 3 OF 4`, three devices plus `Google TV · display
+only · no BLE, no trainer` and the caption that states quorum weight, no ownership and no eligibility.
+The TV has no session, which is exactly the state in which presence is read.
+
+**Verification.** 113 root children (COMPONENTS + 112 boards), 0 root overlaps, extent 10 368 × 59 300.
+Exports: proposal, claim conflict, `Cluster — laptop`, `Cluster — read-only — laptop`, `Cluster —
+phone`, `TV1 Connect` — all render; the conflict frame's first pass had its block on the section label
+(it was cloned from a frame whose sections sit 50 px lower) and was re-placed before the export that
+counts.
+
+**Open after this batch.**
+- `CLU-12`: the cluster screen still has no reserved rail, so five of the seven notice kinds
+  (restoration, link-score step, controller change, lost peripheral, pending pairing) are drawn as
+  table rows or blocks, never as `cmp / notice-row`. The conflict frame now carries the conflict
+  event as a block for the same reason.
+- `CLU-19`: the in-ride strip is still absent — every ride frame in this file has a notice in the
+  56 px rail, and §9.6 says the strip yields to it, so the strip itself needs a ride frame with no
+  notice.
+- `CLU-23`: the replacement notice is still only the reconverged header sentence.
+- `CLU-15`: per-row capability column and the record-only session.
