@@ -144,6 +144,13 @@ Duration is never adjustable at any width; no `Previous` at any width.
 | `device-table-row-wide` 1152 × 56 | the `connection` column absorbs the width; `signal` and `priority` stay right-anchored | category 260, device 300, priority 72, height 56, bar geometry | Five columns need 1152. Below 900 the signal column drops and the row stacks category / device (R3.1). Mechanised by constraints (§8): `connection` is the only growing cell, because it is the last left-anchored cell before the signal cluster. |
 | `chart-panel` 736 × 460 (new) | **plot width** = panel − 46 (34 left ticks + 12 right pad) | plot height 303 (compact 151), the six-tick ladder, insets 24/34, radius 12 | The y scale is fixed by the watts axis, so height never follows width. Only x stretches — which is why one variant per breakpoint is enough. |
 
+**The one master that stays fixed: `dialog` 406 × 274.** A dialog is sized by its body, not by the
+viewport — `406` is a width with a **max of 406**, so it never stretches to its column, and it shrinks
+only when the column is narrower than it (at Compact: 406 in a 358 column, so 358, inner column 310).
+Everything inside follows on the shrink and nothing follows on a grow: `head`/`body`/`rule`/`actions`
+`left+right`, `title` `left+right` with `close` right, the action pair `171 + 16 + 171` with the
+secondary absorbing the delta and the primary holding its 171. Proven at 358 (§8).
+
 ## 5. `cmp / chart-panel` — the chart's furniture as a family
 
 Built 2026-12-12, replacing the verdict on `cmp / chart-frame` (464 × 300, 0 of 5 adopted).
@@ -228,22 +235,22 @@ nested copy is counted once). A master is on this list when its width is a **lay
 | 4 | `screen-header-phone` — **migrated, §8** | 358 | 34 | > 600 — 358 in a 552 column |
 | 5 | `pref-row-wide` — **migrated, §8** | 1152 | 32 | < 1200 |
 | 6 | `section-label` — **migrated, §8** | 464 | 21 | < 512 — wider than the 358 phone column |
-| 7 | `notice-row` | 358 | 21 | > 600 — the rail band is 984 |
-| 8 | `bottom-bar-2` | 390 | 18 | ≠ 390 — pinned to the canvas |
+| 7 | `notice-row` — **migrated, §8** | 358 | 22 | > 600 — the rail band is 984 |
+| 8 | `bottom-bar-2` — **migrated, §8** (fixed 132/200) | 390 | 18 | ≠ 390 — pinned to the canvas |
 | 9 | `log-row-wide` — **migrated, §8** | 1152 | 13 | < 1200 |
-| 10 | `ride-topbar` | 1440 | 13 | < 1440 |
+| 10 | `ride-topbar` — **migrated, §8** | 1440 | 14 | < 1440 |
 | 11 | `cap-row-wide` — **migrated, §8** | 560 | 12 | < 592 |
-| 12 | `device-table-row-wide` — **migrated, §8** | 1152 | 12 | < 1200 |
-| 13 | `pref-row` | 464 | 10 | < 512 |
-| 14 | `device-table-row` | 808 | 9 | < 856 |
-| 15 | `bottom-bar-3` | 390 | 9 | ≠ 390 |
+| 12 | `device-table-row-wide` — **migrated, §8** | 1152 | 11 | < 1200 |
+| 13 | `pref-row` — **migrated, §8** (was already flex) | 464 | 10 | < 512 |
+| 14 | `device-table-row` — **migrated, §8** | 808 | 9 | < 856 |
+| 15 | `bottom-bar-3` — **migrated, §8** (even thirds) | 390 | 9 | ≠ 390 |
 | 16 | `toggle-row` — **migrated, §8** | 1152 | 7 | < 1200 |
 | 17 | `statement-block` — **migrated, §8** | 1152 | 6 | < 1200 |
-| 18 | `dialog` | 406 | 6 | > 600 — a dialog must not exceed its column |
+| 18 | `dialog` — **migrated, §8** (fixed 406, max 406) | 406 | 6 | > 600 — a dialog must not exceed its column |
 | 19 | `permission-row` — **migrated, §8** | 1152 | 5 | < 1200 |
-| 20 | `stepper-wide` | 560 | 4 | < 592 |
+| 20 | `stepper-wide` — **migrated, §8** | 560 | 4 | < 592 |
 | 21 | `queue-row` — **migrated, §8** | 1152 | 4 | < 1200 |
-| 22 | `detail-panel` | 320 × 900 | 2 | height > 900 |
+| 22 | `detail-panel` — **migrated, §8** (height only) | 320 × 900 | 2 | height > 900 |
 | 23 | `chart-frame` | 464 × 300 | 0 | superseded by `chart-panel`; do not instance |
 | 24 | `search-field` | 464 | 0 | < 512 |
 | 25 | `stat-cell` | 196 | 0 | fixed cell in a fluid trio |
@@ -256,10 +263,23 @@ steppers (`stepper` 190, `stepper-row` 358), `segmented` (176 / 358), `switch` (
 `link-score`, `zone-legend-item` — these are controls whose size is intrinsic, not layout.
 
 **The 110 other boards are not migrated in this run.** This list is the operator's to order.
-Done since: the ten row masters marked **migrated, §8** (187 → 188 instances, `cluster-row-wide`
-first by count). Suggested next, by damage × count: `ride-topbar` (13, the same header anatomy as
-`screen-header` and the next one to convert with the same constraints), `notice-row` (21, 358 in a
-984 rail band), and `bottom-bar-2`/`bottom-bar-3` (27 together, both pinned to 390).
+Done since: the ten row masters and then the eleven of §8 (188 → 129 roots in the last slice), so
+**every entry ranked 1–22 is migrated**. No master in the library still carries a layout width that
+is a number.
+
+**The six zero-instance entries (23–28) — one recommendation each, deletion left to the operator.**
+None of them can be "made current" by constraints: a constraint changes what happens on a resize, not
+whether anything uses the master. They are listed here with the evidence for each verdict rather than
+deleted or quietly constrained into looking live.
+
+| Master | Box | Evidence on the page | Recommendation |
+| --- | --- | --- | --- |
+| `mode-switch` | 116 × 36 | superseded by `segmented` (176 × 40, 19 instances) and `segmented-3`; six ride frames draw a 176 × 40 board *named* `mode-switch` by hand | **delete** — the name survives in six frames, the 116 × 36 master does not |
+| `chart-frame` | 464 × 300 | superseded by `chart-panel` (`BP` = Compact/Medium/Wide, 5 adoptions); its 42–50 shape data layer cannot live inside a copy | **delete** — superseded since §5 |
+| `search-field` | 464 × 40 | no screen on the page has a search input: zero boards named `search` anywhere, Settings has no field | **delete** unless a Settings search is planned; if it is, constrain `bg` + `placeholder` left+right first (two children, no layout) |
+| `stat-cell` | 196 × 72 | the metrics are drawn as `stats` 358 × 274 (`04 Workout`) and `stat-*` 358 × 52 rows (`05 Summary`) — a 196 cell cannot hold a trio | **delete**; a fluid trio needs a `stat-trio` master, not a cell |
+| `tab-bar` | 390 × 56 | **five** phone frames (01 Home, 13 History, DSN-06 ×3) carry a hand-built `tab-bar` 358 × 56 with four 90-wide tabs — the same anatomy at the wrong width | **keep and adopt** — the only dead master whose anatomy is still live; constrained now (`top-rule` left+right, four tabs `scale`, icons/labels centred), and at 358 the four tabs scale to 89.6, i.e. the hand-drawn 90 |
+| `session-strip` | 358 × 64 | 13 frames carry a hand-built `session` 984 × 104 — a different anatomy at a different width | **delete**, or rebuild as a `session` family (984 / 358); a 358 strip cannot serve a 984 row |
 
 ## 8. Shell and row masters — fluid by constraints, proved off-width
 
@@ -416,3 +436,111 @@ the master, and not per instance.
 re-checked after the 30 test instances were deleted. Exports:
 `docs/penpot/exports/resp-row-cluster-1152.png`, `resp-row-cluster-1920.png`,
 `resp-row-pref-1920.png`, `resp-row-section-1920.png`.
+
+### The last eleven masters — notice, bars, topbar, table, dialog, stepper, panel, phone rows
+
+Added 2026-12-12, closing the migration: after this pass **every master that has instances is
+fluid**. Eleven masters, **129 instance roots** measured on the page (the brief said 100; the count
+is higher because `pref-row-phone` 27 and `tab-bar` were not on it — see below, and `notice-row`
+has 22, `ride-topbar` 14, `device-table-row-wide` 11, not 21 / 13 / 12). None of the eleven had a
+constraint before; all were fully absolute except `pref-row` and `detail-panel`, which were already
+flex.
+
+| Master | Box | Inst. | Constraints (`left`/`top` unless stated) | Grows | `right`-anchored |
+| --- | --- | ---: | --- | --- | --- |
+| `notice-row` | 358 × 44 | 22 | `state-hit` left; `label`, `cause` **left+right** | `label`/`cause` 334 → 1896 @ 1920, flush at the right edge | — |
+| `pref-row` | 464 × 56 | 10 | **already flex**: root column `row` fill + `divider` fill; inside `row` (flex row, gap 16) `label` fill, `value` 120 fix | `label` 328 → 1784 @ 1920 | `value` 120, ends flush |
+| `pref-row-phone` | 358 × 48 | 27 | `label` left; `value` **left+right**; `chevron` right | `value` 124 → 1686 @ 1920 (28 right inset kept) | `chevron` 22 (0) |
+| `bottom-bar-2` | 390 × 88 | 18 | `bar`, `bar-edge` left+right; `slot-secondary`, `slot-primary` **right**; labels left+right | nothing — both slots stay 132 / 200 | both buttons: secondary 242 from right, primary 16 |
+| `bottom-bar-3` | 390 × 88 | 9 | `bar`, `bar-edge` left+right; `slot-prev`/`slot-primary`/`slot-next` **scale**; labels left+right | all three scale: 114 → 561 @ 1920, gaps 8 → 39 | — (symmetric, 79 either side) |
+| `ride-topbar` | 1440 × 64 | 14 | `bottom-rule` left+right; `exit` left; `name` **left+right** (240 right inset) | `name` 1116 → 1596 @ 1920, ends 240 before the right edge | — (the state slot is a frame sibling) |
+| `device-table-row` | 808 × 56 | 9 | `category`, `device`, `device-sub` left; `connection`, `connection-sub` **left+right**; `signal-dot`, `signal`, `signal-sub`, `priority`, `priority-sub` right; `div` left+right | `connection` 140 → 1252 @ 1920 | `priority` (0), `signal` (80), `signal-dot` (202) |
+| `dialog` | 406 × 274 | 6 | `head`, `body`, `rule`, `actions` left+right; `title` left+right, `close` right; `slot-hint` left; `fmt` left+right; `opt-1…3` **scale** and their `Text` left+right; the three action rows left+right; `btn-1` left+right, `btn-2` right; every `bg`/`label` inside a button left+right | nothing at 406; at the 358 shrink the column goes 358 → 310 and `btn-1` 171 → 123 | `btn-2` (16 gap kept), `close` (0) |
+| `stepper-wide` | 560 × 96 | 4 | `label`, `bounds` left+right; `btn-minus`/`glyph-minus` left; `value-slot` **left+right**; `value`/`unit` **center**; `btn-plus`/`glyph-plus` right | `value-slot` 456 → 1816 @ 1920 | `btn-plus` 44 (0) |
+| `detail-panel` | 320 × 900 | 2 | **already flex column**; `panel-edge` left + **top-bottom** | height, not width: `spacer` fill/fill, footer lands at the bottom (900 → 1200) | — |
+| `cluster-row-phone` | 358 × 64 | 8 | `rule` left+right; `dot` left; `name`, `meta` **left+right**; `state` right | `name` 246 → 1808 @ 1920 (96 right inset, so the drawn 16 px overlap under `state` is preserved) | `state` 112 (0) |
+| `tab-bar` | 390 × 56 | 0 | `top-rule` left+right; `tab-1…4` **scale**; `icon`/`label` inside **center** | tabs 98 → 480 @ 1920; at 358 the four scale to 89.6, i.e. the hand-drawn 90 | — |
+
+**The phone rows' grower is the label, not a middle cell.** `pref-row-phone` (`label` 206, `value`
+124, `chevron` 22) and `cluster-row-phone` (`name` 246, `state` 112) have no free middle cell — they
+are three-zone rows like the phone header, so the text column is the only thing that can take the
+delta and the trailing control holds the edge. `pref-row` did **not** need constraining at all: its
+root is a flex column and `row` is a flex row with a 16 gap, so the 464 was only the master's box.
+
+**Instance copies.** The same rules were applied a second time by child name to all 129 roots (700
+child assignments). This session Penpot **did** carry the master save into the copies — 125 of 129
+already read the new rule, and only four `notice-row` instances still had `left` — the opposite of
+the row-family run, where none did. The second pass stays mandatory: it is idempotent, costs one
+call, and is the only thing that guarantees the four. No drawn pixel moved either way.
+
+**Three decisions the brief left open.**
+
+- **`ride-topbar` stays pinned at the right, but the pin is not in the master.** The right cluster is
+  a *sibling* in each ride frame (`window-switch` 1200…1416, `session-role` 1216…1416), not a child,
+  so no constraint in the master can hold it. What the master can do is reserve the space: `name`
+  gets a **240 right inset** (1416 − 1200 = the 216 slot + the 24 margin), so the title mask ends at
+  the cluster's left edge at every width — 1200 at 1440, 1680 at 1920 — while `exit` stays at 24 and
+  the rule spans the frame. The 240 is a drawn number, like the header's 16, and is the one place
+  where a hidden or resized slot would leave slack.
+- **A dialog is a fixed width with a max — 406, never wider.** It is sized by its body, not by the
+  viewport: at Compact it is 406 in a 358 column (so it shrinks to the column, proven at 358), and at
+  Medium and Wide it **stays 406** and is centred. A dialog that stretches to 1152 is a sheet, and
+  `NFR-63` gives it no column span. The inner column is therefore `width − 48`, and the action pair
+  keeps its 171 + 16 + 171 at 406 while the secondary absorbs the shrink (123 at 358) and the primary
+  holds 171.
+- **`bottom-bar-2` keeps fixed 132 / 200; `bottom-bar-3` distributes evenly.** The drawn gaps decide
+  it. Bar-2 is 16 | **132** | 26 | **200** | 16 — two *different* widths, the primary 68 px wider:
+  that asymmetry is the hierarchy, so the sizes are the constants and the single 26 gap is the free
+  term. Both slots are anchored `right` (secondary 242 from the right, primary 16), which reproduces
+  the 390 drawing exactly — the secondary lands at 16 — and at 1920 keeps the pair together at the
+  right edge instead of splitting it to the two ends of a 1920 bar (the split leaves a 1556 px hole;
+  measured and rejected). Bar-3 is 16 | **114** | 8 | **114** | 8 | **114** | 16 — three *equal*
+  slots, an even distribution by construction, so all three scale together: 561 each at 1920 with the
+  8 px gaps grown to 39, still three equal thirds. **The floor is 390**: below it the fixed pair
+  cannot hold both insets (16 + 132 + 26 + 200 + 16), so a viewport under 390 needs the R3 wrap, not
+  a smaller button.
+
+**Where Penpot cannot express the rule.**
+
+- **`bottom-bar-2` has no minimum width.** A free-standing board cannot be given `min-width`; the 390
+  floor exists only in prose until the bar sits in a flex parent.
+- **`notice-row`** — both text boxes grow, so at 1920 they are 1896 wide and their ink still starts at
+  24; the slack is trailing white space inside the box, not a gap between siblings.
+- **`stepper-wide`** — `value` and `unit` are a centred pair. `center` keeps each one's offset from the
+  box centre (−18 and +40), so the pair stays a pair: 852 / 932 at 1920, centre 908, instead of
+  collapsing onto the axis.
+- **`dialog`** — the buttons' `bg` and `label` are children of `btn-*`. Constraining only the button
+  left the 171-wide background overhanging a 123-wide button by 48 px (the footer-button trap from
+  §5 of this file, again). `bg`/`label` `left+right` is what makes the shrink honest; the `opt-*`
+  `Text` had the same defect.
+- **`detail-panel`** — `panel-edge` is an *absolute* layout child; `top-bottom` is the only property
+  that makes the 1 px edge follow 900 → 1200, and the flex `spacer` (`fill`/`fill`) is the vertical
+  grower. Width is genuinely fluid already (every child fills).
+- **`tab-bar`** — `scale` on the tab boards does not scale their `icon`/`label`; those needed
+  `center` of their own, or a 480-wide tab keeps its 20 px glyph at the far left.
+
+**Off-width proof** (14 scratch instances at `x = 10600`, exported, then deleted; page back to 115
+roots). 1920 is the next page width above the drawn one; the phone rows are also read at 560:
+
+| Master | @ drawn (control) | @ 1920 / 560 | Rule held |
+| --- | --- | --- | --- |
+| `notice-row` | 358: label 334 | 1896, ends 1920 | text box = width − 24 |
+| `pref-row` | 464: label 328, value 344 | 1920: label 1784, value 1800 | flex gap 16 kept |
+| `pref-row-phone` | 358: value 206 w124 | 1920: w1686 → 1892; 560: w326 → 532 | chevron 22 at the edge, 6 gap |
+| `bottom-bar-2` | 390: sec 16, prim 174 | 1920: sec 1546, prim 1704 | gap 26, primary 16 from right |
+| `bottom-bar-3` | 390: 16 / 138 / 260 | 1920: 79 / 679 / 1280, w 561 | equal thirds, gaps 8 → 39 |
+| `ride-topbar` | 1440: title 84 w1116 | 1920: w1596 → 1680, r 240 | slot space reserved |
+| `device-table-row` | 808: conn 460 w140 | 1920: conn w1252 → 1712, dot 1712, signal 1724, priority 1840 | 6 / 12 / 8 gaps kept |
+| `dialog` | 406: actions 358 | 358: actions 310, btn-1 123, btn-2 139 | bg follows the button |
+| `stepper-wide` | 560: slot 52 w456 | 1920: w1816 → 1868, plus 1876 | pair centred (852/932) |
+| `detail-panel` | 320 × 900 | 400 × 1200: edge 1 × 1200, spacer 722, footer 1136 | footer at the bottom |
+| `cluster-row-phone` | 358: name 246 | 1920: w1808 → 1824, state 1808; 560: w448, state 448 | 16 overlap under `state` kept |
+| `tab-bar` | 390: 4 × 98 | 1920: 4 × 480, icons centred | even quarters |
+
+Exports: `resp2-*.png` in `docs/penpot/exports/` — fourteen: ten at 1920, `detail-panel` at
+400 × 1200, `dialog` at 358, and the two phone rows at 560.
+
+**Regression at the drawn width: 0 differing pixels.** Before/after exports of `13 History`,
+`11 Notice dialog`, `L03 Ride`, `L07 Settings`, `DSN-13 · Pair a device — phone` and
+`DSN-09 · Diagnostics — phone` are byte-identical — `ImageChops.difference` bbox `None`, sha256 equal
+on all six, 390 × 844 and 1440 × 900. Exports: `regress-before-*.png` / `regress-after-*.png`.

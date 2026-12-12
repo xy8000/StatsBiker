@@ -1160,3 +1160,72 @@ after the 30 scratch instances were deleted; test instances at 1152 / 1440 / 192
 every drawn gap (table in `responsive.md` §8). Exports:
 `docs/penpot/exports/resp-row-cluster-1152.png`, `resp-row-cluster-1920.png`,
 `resp-row-pref-1920.png`, `resp-row-section-1920.png`.
+
+## Bars, notice, topbar, table, dialog, stepper, panel, phone rows — the final constraint pass
+
+2026-12-12. Eleven masters, **129 instance roots**, closing the library: every master that has
+instances is now fluid, and the six with none are triaged below. Instance counts are measured, not
+carried over: `notice-row` **22** (not 21), `ride-topbar` **14** (not 13 — the §6 clone is the 14th),
+`device-table-row-wide` **11** (not 12), `pref-row-phone` **27** (it was missing from the brief's list
+and had 27 live copies), `pref-row` **10**, `bottom-bar-2` **18**, `bottom-bar-3` **9**,
+`device-table-row` **9**, `dialog` **6**, `stepper-wide` **4**, `detail-panel` **2**,
+`cluster-row-phone` **8**.
+
+| Master | Box | Inst. | Mechanism | Growing term |
+| --- | --- | ---: | --- | --- |
+| `notice-row` | 358 × 44 | 22 | constraints | `label`/`cause` left+right (334 → 1896 @ 1920); `state-hit` left |
+| `pref-row` | 464 × 56 | 10 | **flex already** (column; `row` is a flex row, gap 16) | `label` fill (328 → 1784); `value` 120 fix at the row end |
+| `pref-row-phone` | 358 × 48 | 27 | constraints | `value` left+right (124 → 1686, 28 right inset); `chevron` right |
+| `bottom-bar-2` | 390 × 88 | 18 | constraints | **nothing** — `slot-secondary` 132 and `slot-primary` 200 stay fixed, both anchored right (242 / 16) |
+| `bottom-bar-3` | 390 × 88 | 9 | constraints | all three slots `scale` (114 → 561 @ 1920, 8 gaps → 39) |
+| `ride-topbar` | 1440 × 64 | 14 | constraints | `name` left+right with a **240 right inset** (1116 → 1596 @ 1920) |
+| `device-table-row` | 808 × 56 | 9 | constraints | `connection` left+right (140 → 1252); signal cluster and `priority` right |
+| `dialog` | 406 × 274 | 6 | constraints | nothing on a grow; on the 358 shrink the column 358 → 310, `btn-1` 171 → 123 |
+| `stepper-wide` | 560 × 96 | 4 | constraints | `value-slot` left+right (456 → 1816); `value`/`unit` **center** to hold the pair |
+| `detail-panel` | 320 × 900 | 2 | **flex already** (column, `spacer` fill/fill) | height: `panel-edge` left + top-bottom, footer at the bottom |
+| `cluster-row-phone` | 358 × 64 | 8 | constraints | `name`/`meta` left+right (246 → 1808, 96 right inset); `state` right |
+
+**`ride-topbar` — the edit to the master.** `name` was `84, 15 · 958 × 32`, ending at 1042 with no
+relation to the right cluster. Its state slot is a *frame sibling* (`window-switch` 1200…1416,
+`session-role` 1216…1416), so the master cannot pin it; it reserves the space instead. `name` was
+widened to **1116** (84 + 1116 + 240 = 1440) and set `left+right`, so the title mask ends 240 before
+the right edge at every width and the slot keeps its 24 px margin. No glyph moves: the text is
+`growType: fixed`, `align: left`.
+
+**`dialog` — fixed width with a max.** 406, and never wider: a dialog is sized by its body, not by the
+viewport. It shrinks to the column when the column is narrower (358 → inner 310, proven), and stays
+406 and centred at Medium and Wide. The action pair is `171 + 16 + 171`; the secondary absorbs the
+shrink and the primary holds its 171.
+
+**`bottom-bar-2` fixed, `bottom-bar-3` even — from the drawn gaps.** Bar-2 is `16 | 132 | 26 | 200 |
+16`: two different widths (the primary 68 px wider), so the sizes are the constants and the 26 gap is
+the free term; both slots are anchored right, which reproduces the 390 drawing exactly and keeps the
+pair together at 1920 instead of splitting it to a 1556 px hole. Bar-3 is `16 | 114 | 8 | 114 | 8 |
+114 | 16`: three equal slots, an even distribution by construction, so all three scale. Bar-2's floor
+is 390 — below it the fixed pair cannot hold both insets.
+
+**Instance pass.** Rules applied a second time, by child name, to all 129 roots — 700 child
+assignments. This session Penpot carried 125 of the 129 from the master save itself (only four
+`notice-row` copies still read `left`), the opposite of the row-family run; the second pass is still
+the only guarantee, and moved nothing drawn.
+
+**Two child-level traps found by the grow test.** A `btn-*` box shrinks but its `bg`/`label` do not
+(171 overhanging 123 by 48 px at 358) — every button child is `left+right`. A `tab-*` board scales
+but its `icon`/`label` stay put — both are `center`.
+
+**Zero-instance masters — recommendation only, none deleted.**
+
+| Master | Box | Inst. | Recommendation |
+| --- | --- | ---: | --- |
+| `mode-switch` | 116 × 36 | 0 | **delete** — replaced by `segmented` (176 × 40, 19 instances); six frames still draw a 176 × 40 board called `mode-switch` |
+| `chart-frame` | 464 × 300 | 0 | **delete** — superseded by `chart-panel`; a copy cannot take the data layer |
+| `search-field` | 464 × 40 | 0 | **delete** — no screen has a search input; if Settings search is planned, constrain `bg` + `placeholder` first |
+| `stat-cell` | 196 × 72 | 0 | **delete** — metrics are `stats` 358 × 274 and `stat-*` 358 × 52 rows; a trio needs a `stat-trio` master |
+| `tab-bar` | 390 × 56 | 0 | **keep and adopt** — five phone frames hand-build the same anatomy at 358 with four 90-wide tabs; constrained now, and at 358 the four tabs scale to 89.6 |
+| `session-strip` | 358 × 64 | 0 | **delete** (or rebuild as a `session` family) — 13 frames use a 984 × 104 `session` board |
+
+**Verified.** `13 History`, `11 Notice dialog`, `L03 Ride`, `L07 Settings`,
+`DSN-13 · Pair a device — phone`, `DSN-09 · Diagnostics — phone`: byte-identical before/after
+(`ImageChops.difference` bbox `None`, sha256 equal, 0 differing pixels). 14 grow instances at
+`x = 10600` exported then deleted — page back to 115 roots, no `TEST ` shapes left. Exports:
+`resp2-*.png`, `regress-before-*.png`, `regress-after-*.png`.
