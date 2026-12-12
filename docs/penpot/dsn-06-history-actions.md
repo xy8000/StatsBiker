@@ -49,8 +49,8 @@ was missing was the surface behind each entry and one line inside the ride.
 
 | frame | size | position | what it adds |
 |---|---|---|---|
-| `DSN-06 · Ride actions — phone` | 390×844 | 0, 50 000 | sheet over `13 History`: this ride, `Rename…`, `Trim…`, `Annotate…`, `Delete…` (`export, then delete`), revision rule |
-| `DSN-06 · Trim — laptop` | 1440×900 | 0, 50 900 | `L11` + two trim handles and shaded cut spans, keep-range line, `Cancel` / `Save revision` |
+| `DSN-06 · Ride actions — phone` | 390×844 | 0, 50 000 | sheet over `13 History`: this ride, `Delete…` only since 2026-12-12 (Rename/Trim/Annotate removed; sheet 390 × 152) |
+| ~~`DSN-06 · Trim — laptop`~~ | 1440×900 | 0, 50 900 | **deleted 2026-12-12** — editing rides is out of scope |
 | `DSN-06 · Duplicate ride — laptop` | 1440×900 | 1488, 50 900 | `L12` + `cmp / dialog`: reason line, both sources, `Keep both` / `Merge into one` |
 | `DSN-06 · Merged ride — laptop` | 1440×900 | 0, 51 800 | `L11` of the merged ride: both sources named, `both raw logs kept, nothing resampled` |
 | `DSN-08 · Retention — laptop` | 1440×900 | 1488, 51 800 | three policies, consequence card, `NEVER DELETED` block, `Apply retention` |
@@ -129,11 +129,17 @@ controls rather than restoring a default.
 `No rides match`, `No ride in this range used that template.` and the `Clear filters` action shown
 on its own 358 line; not touched by this pass.
 
-## Edit surfaces — rename, note, trim (`DATA-08`, 2026-12-12)
+## Edit surfaces — rename, note, trim (`DATA-08`, 2026-12-12) — **withdrawn**
+
+**Withdrawn the same day: editing rides is out of scope.** The operator removed trim, rename and
+annotation, so all three frames below were deleted from `Page 1` (roots 118 → 115) and the history
+action sheet keeps only `Delete…`. OpenProject WP 379 and its story 565 are `Rejected`, priority
+`Low`, with the reason in the description. What follows records the deleted surfaces; none of them
+exists in the file now.
 
 Two new state frames, cloned one-to-one from the two detail surfaces so that neither base frame
 loses what it is evidence for (`05 Summary` carries the phone's export popover, `L11 Summary
-details` the export button). Page roots **117**.
+details` the export button). Page roots **117** at the time of the build.
 
 | Frame | At | Surface |
 | --- | --- | --- |
@@ -173,9 +179,8 @@ trace at `951…1252, 312…350` — the clone re-rendered those two texts, no b
 
 ## Still open
 
-- **`DATA-08` is closed by the two frames above** (rename, note and trim-as-revision, 2026-12-12).
-  The one thing it does not draw is a *diff* view of revision 2 against revision 1 — DATA-08 asks
-  for the revision, not for a compare screen.
+- **`DATA-08` is withdrawn** (2026-12-12): editing rides is out of scope, trim/rename/annotation
+  are gone and the two frames plus the trim frame were deleted. WP 379 and story 565 are `Rejected`.
 - **Merge is laptop-only.** The phone's duplicate arrives through an import and is merged on the
   laptop; the phone states nothing about it. That is a decision, not an omission — the phone's
   history row has 26 px of slack, the same reason `DATA-05` exports from the row.

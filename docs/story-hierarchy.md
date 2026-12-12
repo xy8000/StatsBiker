@@ -57,14 +57,15 @@ subject:
 ## Dependencies
 
 The dependency graph is built at **feature** level, not story level: a story that is re-cut or
-deleted takes its relations with it, a feature does not. 24 `blocks` edges, blocker → blocked:
+deleted takes its relations with it, a feature does not. 24 `blocks` edges, one now void
+(`DATA-08` withdrawn 2026-12-12), blocker → blocked:
 
 | # | blocker | blocked | why |
 |---:|---|---|---|
 | 1 | DATA-01 (372) | DATA-11 (382) | the append-only ride log must exist before DATA-11 can declare it the canonical record |
 | 2 | DATA-01 (372) | DATA-13 (384) | DATA-13 embeds the athlete snapshot inside a ride record that DATA-01 must already be writing |
 | 3 | DATA-02 (373) | DATA-05 (376) | DATA-05 exports a finished ride; only DATA-02's once-only finalisation yields the immutable summary an export copies |
-| 4 | DATA-03 (374) | DATA-08 (379) | DATA-08 edits a ride reached from the history list that DATA-03 builds |
+| 4 | ~~DATA-03 (374)~~ | ~~DATA-08 (379)~~ | **void 2026-12-12:** editing rides is out of scope; DATA-08 and its story 565 are `Rejected` |
 | 5 | DATA-01 (372) | DATA-10 (381) | DATA-10 has nothing to back up until DATA-01 writes a persistent store |
 | 6 | DATA-02 (373) | SYNC-01 (398) | SYNC-01 uploads finished rides only — the immutable summary produced by DATA-02 |
 | 7 | SYNC-09 (406) | SYNC-01 (398) | SYNC-01 authenticates with the Intervals.icu credential that SYNC-09 stores and rotates |

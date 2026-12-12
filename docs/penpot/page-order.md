@@ -340,7 +340,7 @@ action first and the state it produces second.
 | # | frame | x | y | size |
 |---|---|---|---|---|
 | 1 | `DSN-06 · Ride actions — phone` | 0 | 50 000 | 390×844 |
-| 2 | `DSN-06 · Trim — laptop` | 0 | 50 900 | 1440×900 |
+| 2 | ~~`DSN-06 · Trim — laptop`~~ | 0 | 50 900 | 1440×900 — **deleted 2026-12-12** |
 | 3 | `DSN-06 · Duplicate ride — laptop` | 1488 | 50 900 | 1440×900 |
 | 4 | `DSN-06 · Merged ride — laptop` | 0 | 51 800 | 1440×900 |
 | 5 | `DSN-08 · Retention — laptop` | 1488 | 51 800 | 1440×900 |
