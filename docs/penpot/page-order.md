@@ -1,6 +1,6 @@
 # Page order — one page, read top to bottom along the click path
 
-`Page 1`, extended 2026-12-11. 97 root boards: 95 screens and state frames plus the two
+`Page 1`, extended 2026-12-11. 100 root boards: 98 screens and state frames plus the two
 non-flow boards (`COMPONENTS`, `MARKER — MCP edits land here`). The `DSN-07` band (5 frames)
 was added on 2026-12-09, `DSN-08` (5 frames) and `DSN-09` (5 frames) on 2026-12-10, and the
 ten CAP-04 frames of band E on 2026-12-11 (`dsn-06-history-actions.md`); each addition pushed
@@ -17,10 +17,12 @@ Sortieren? Am besten nach Klickstrecke."* The page now reads as five bands, top 
 | **C — DSN state frames** | 20 500 | 45 544 | 44 | 2 928 |
 | **D — TV** (1920 × 1080) | 45 600 | 46 680 | 2 | 3 888 |
 | **E — CAP-04 data surfaces** | 50 000 | 54 444 | 10 | 2 928 |
+| **F — CAP-01/CAP-02 states** (laptop 1440 × 900) | 55 400 | 56 300 | 3 | 4 416 |
 
 `DSN-10` (6 frames at 47 600) and `DSN-11` (4 laptop frames at 48 700, 4 phone frames at
 6 400) were added after this table was last re-cut and sit between D and E; the sweep folds
-them into a band of their own.
+them into a band of their own. Band F holds the three frames of the 2026-12-11 night batch —
+one row, three laptop columns at `x 0 / 1488 / 2976`, nothing below moved.
 
 Width is the band's own extent, not the page's: every band starts at `x = 0`, so the left
 edge is one straight line and the page grows wider only where the frames do.
@@ -346,6 +348,23 @@ action first and the state it produces second.
 The phone row holds three frames because the pair is policy → confirmation → backup: the
 retention screen and its confirmation sit together, the backup screen closes the row.
 
+## F · CAP-01 and CAP-02 states — y 55 400 … 56 300
+
+Three laptop frames, one row, in the order the state is reached: the device table's fault state before
+Start, a source switch inside a ride, and the ERG setpoint machine on that same ride. None has a route of
+its own — each is a variant of `DSN-01 · Devices — roles and states` or `L03 Ride` built from the same
+masters, so the header, the nav rail, the ride bar and the device chips sit on the same pixels as the
+screen they extend.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `DSN-01 · Device fault — laptop` | 0 | 55 400 | 1440×900 |
+| 2 | `DSN-01 · Source switch — laptop ride` | 1 488 | 55 400 | 1440×900 |
+| 3 | `DSN-03 · Setpoint — laptop ride` | 2 976 | 55 400 | 1440×900 |
+
+Read left to right as one attempt: what the trainer cannot do → what the rider may change mid-ride → how
+the ERG target is driven when it is not taken.
+
 ## Not in the flow
 
 | board | x | y | why it stays |
@@ -420,3 +439,23 @@ dropped there lands on the first screen of the flow and hides it.
 - One export per frame, read back after the last edit to each: all ten listed in
   `dsn-06-history-actions.md`, plus `L11 Summary details` and both `DSN-08 · Data & privacy`
   frames after their text edits.
+
+### 2026-12-11 (night) — CAP-01 device states, CAP-02 window and split
+
+- 3 frames appended as band F, one row at `y 55 400`, three laptop columns; nothing below moved
+  (the page ended at 54 444).
+- Pairwise bounding-box check over all 100 root boards: **0 overlaps**; band containment: all three
+  inside `55 400 … 56 300`; page extent `7 926 × 56 300`.
+- Three stray 1×1 `cc-caption` texts at `(0, 0)` — debris from plugin `createText` calls that failed
+  before the shape was re-parented — were removed in the same pass. `penpot.root.children.length`
+  is 100 and every child is a board.
+- Edits to existing frames: `L03 Ride` (window switch in the ride bar's right slot, `Split` in the
+  bottom bar, the manual split row inserted in the interval list), `04 Workout (gauge)` (`Split`
+  between the stats and the bar, set `layoutChild.absolute` so the frame's flex column does not
+  reflow it), `DSN-01 · Devices — roles and states` (`ERG regulates on Kickr V5 · Assioma records
+  only` — the old line had the meter regulating, which DEV-04 forbids), `laps → intervals` in
+  all eight `DSN-11` export frames, and the three phone notice frames that now carry the
+  `NTC-01` fields.
+- Exports read back after the last edit: the three band-F frames, `L03 Ride`, `04 Workout (gauge)`,
+  `DSN-01 · Devices — roles and states`, `DSN-11 · Export — phone` and `- laptop`, `11 Notice
+  dialog` and `DSN-03 · Recoverable — phone`.
