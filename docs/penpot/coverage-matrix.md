@@ -124,7 +124,7 @@ exactly as in the layer list.
 
 ### CAP-02 — Live view and graphs
 
-**13 counted features** (`LIVE-07`, `LIVE-08`, `LIVE-09` withdrawn) · **12 shown**, 0 partial, 0 missing, 1 interaction only.
+**13 counted features** (`LIVE-07`, `LIVE-08`, `LIVE-09` withdrawn) · **13 shown**, 0 partial, 0 missing, 0 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -141,7 +141,7 @@ exactly as in the layer list.
 | `LIVE-11` | 338 | Show a multi-colour progress bar of the workout directly under the gauge (2026-12-05):… | `04`, `07` | **shown** | 12 px zone bar with a whitened completed overlay on 04; 07 has no bar at all, which WKT-26 requires (CAP-02 AC6 and CAP-03 AC7 disagree with each other here). |
 | `NTC-01` | 339 | Model every Race Mode notice with severity, cause, phase (warm-up or after the first… | `11`, `DSN-03 · Recoverable — phone`, `L09 Notice rail`, `DSN-03 · Setpoint — laptop ride` | **shown** | `DSN-03 · Setpoint — laptop ride` carries the announcement's fields in the rail: severity dot, cause (`target 213 W · ack 0x12 · 175 W for 28 s · transient · recoverable — no action`) and a right-hand block `PHASE · WARM-UP` / `LIFECYCLE · ESCALATED` / `TONE · on`, with no action slots while the fault is recoverable. The phone announcements name phase and actionability in the dialog and lifecycle in the cooldown line — `Warm-up · not recoverable — Pause/Sim …` with `Clears in 5 s · escalated · logs cleared automatically` on `11` and `DSN-03 · Notice dialog — phone`, `Warm-up · recoverable — no action …` with `Auto-resolving · clears in 5 s · raised` on `DSN-03 · Recoverable — phone`, whose dialog now carries one full-width `Dismiss` because Q12 allows no action while the fault is recoverable. Cooldown is the countdown line and its track; the standing state is the rail row without slots. |
 | `NTC-02` | 340 | A notice on the app is an icon in the gauge's free upper-right space; tapping it opens a… | `04`, `11`, `L09 Notice rail`, `DSN-03 · Rail — laptop ride` | **shown** | App: `notice-hit` 44×44 at 322,82 in the gauge's upper-right opens `cmp / notice-dialog` (11, 358×228, no rail behind it). Laptop: the reserved rail, 984×56 at 424,88 in `L09 Notice rail` and both `DSN-03 · Rail` frames, no dialog and no scrim anywhere on the laptop. The 8 s self-close and the pixel-identical return are runtime (NFR-27's measurable), not a missing element. |
-| `NTC-03` | 341 | Sound a tone for a warm-up notice when audio is enabled, always paired with the visual notice… | `09`, `L07`, `11` | **interaction only** | Tone categories are switchable in 09/L07 and 11 shows the visual notice; audio and the warm-up phase rule are not static. |
+| `NTC-03` | 341 | Sound a tone for a warm-up notice when audio is enabled, always paired with the visual notice… | `09`, `L07`, `11`, `DSN-03 · Warm-up — tone and icon` | **shown** | `DSN-03 · Warm-up — tone and icon` carries `audio-on` `330, 29434` · `18 × 18` in the gauge's top-right, under the notice badge: `speaker` 7 × 13 `#A7B1C0` at `330, 29436`, `waves` 4 × 8 (1.2 px stroke) at `339, 29437`, and the `on-dot` 5 × 5 `#3DD68C` at `343, 29445` that says enabled without relying on colour alone. The visual notice is in the same frame (`1 open · warm-up ends in 1:00` at `29600`), and the tone toggles stay in `09`/`L07`. 0 new overlaps. |
 | `NTC-04` | 342 | Render notice actions in two fixed slots | `11`, `L09 Notice rail`, `DSN-03 · Rail — laptop ride` | **shown** | Pause 159 and Sim 159, equal and in that order on the phone; the laptop rail carries the same two slots at 96×32 (the rail's 32 px height, style guide §9) at 772,12 and 876,12, and `DSN-03 · Rail — laptop ride` draws the recoverable case with **no action group at all** at the same 56 px rail height. |
 | `ANA-11` | 396 | Use a seven-zone model based on % FTP in every zone view | `L04`, `05` | **shown** | Z1-Z7 with names in the L04 zone table; Sweet Spot as an 'of which' line on both summaries. |
 
@@ -389,14 +389,14 @@ frame), so no trace, block, gridline or tick moved with the rule.
 | Capability | Features | shown | partial | missing | interaction only | backlog | dropped | shown share |
 |---|---|---|---|---|---|---|---|---|
 | CAP-01 — Ride capture and device connectivity | 15 | 13 | 0 | 0 | 0 | 2 | 0 | 87 % |
-| CAP-02 — Live view and graphs | 13 | 12 | 0 | 0 | 1 | 0 | 0 | 92 % |
+| CAP-02 — Live view and graphs | 13 | 13 | 0 | 0 | 0 | 0 | 0 | 100 % |
 | CAP-03 — Workout library and execution | 26 | 22 | 0 | 0 | 4 | 0 | 2 | 85 % |
 | CAP-04 — Ride persistence and history | 10 | 9 | 0 | 0 | 1 | 0 | 0 | 90 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 0 | 9 | — |
 | CAP-06 — Interoperability and sync | 14 | 13 | 0 | 0 | 1 | 0 | 0 | 93 % |
 | CAP-07 — Platform and operations | 19 | 16 | 0 | 0 | 3 | 0 | 0 | 84 % |
 | CAP-08 — Local multi-device cluster | 21 | 21 | 0 | 0 | 0 | 0 | 0 | 100 % |
-| **Total** | **118** | **106** | **0** | **0** | **10** | **2** | **11** | **90 %** |
+| **Total** | **118** | **107** | **0** | **0** | **9** | **2** | **11** | **91 %** |
 
 Eleven rows are `dropped` and excluded from the counted totals: the nine CAP-05 analysis rows plus
 `WKT-14` and `WKT-15`, deleted from `docs/requirements.md` on 2026-12-07. ANA-10, ANA-11 and ANA-12
@@ -431,8 +431,8 @@ evidence (`shown` + `partial`):
 | 2 | CAP-07 — Platform and operations | 16/19 (84 %) | 0 | No `missing` row; `PLT-09`, `PLT-14`, `PLT-18` and `PLT-20` are `n/a` and the second layout is withdrawn. The three `interaction only` rows are the two platform layouts and value durability. |
 | 3 | CAP-01 — Ride capture and device connectivity | 13/15 (87 %) | 0 | No `missing` row: `DEV-09` is withdrawn, `ERG-04` `n/a`, `DEV-03` and `DEV-12` backlog. The setpoint notice's 2 s timeout is drawn as a countdown in the rail; pairing, readiness, every failure state, the source switch and the setpoint machine are drawn. |
 | 4 | CAP-04 — Ride persistence and history | 9/10 (90 %) | 0 | No `missing` row: `DATA-01`, `DATA-06` and `DATA-11` are `n/a` (internal store), `DATA-08` withdrawn and `DATA-12` merged into `DATA-10`. `DATA-02` is finalise-once, a runtime rule. |
-| 5 | CAP-02 — Live view and graphs | 12/13 (92 %) | 0 | No `missing` row: `LIVE-08` and `LIVE-09` are withdrawn; `NTC-03` is the tone, a runtime behaviour. |
-| 6 | CAP-06 — Interoperability and sync | 13/14 (93 %) | 0 | `SYNC-10` closed in §27 (import row drawn on both clients); `SYNC-13` is `n/a` and `SYNC-14` withdrawn; `SYNC-03` is idempotence, a runtime rule. |
+| 5 | CAP-06 — Interoperability and sync | 13/14 (93 %) | 0 | `SYNC-10` closed in §27 (import row drawn on both clients); `SYNC-13` is `n/a` and `SYNC-14` withdrawn; `SYNC-03` is idempotence, a runtime rule. |
+| 6 | CAP-02 — Live view and graphs | 13/13 (100 %) | 0 | No `missing` row: `LIVE-08` and `LIVE-09` are withdrawn. `NTC-03`'s tone is drawn as the `audio-on` indicator paired with the warm-up notice, so the last runtime row is closed. |
 | 7 | CAP-08 — Local multi-device cluster | 21/21 (100 %) | 0 | Every remaining row is shown, including the ride that keeps running while a peer catches up (`CLU-23`); `CLU-14` is withdrawn. |
 
 The order is counted from the rows above: with no `missing` row left in any capability, the ranking is
@@ -2122,3 +2122,29 @@ for its 8 s, set to the 2 s the setpoint takes.
 0 partial / 0 missing / 10 interaction / 2 backlog (90 %)**, nine `n/a`, eleven
 dropped, ten withdrawn. Series: `105/118 (89 %) → 106/118 (90 %)`. CAP-01 recut
 `12/15 (80 %) → 13/15 (87 %)`.
+
+## 32. Audio-on is visible during the warm-up (2026-12-12)
+
+`NTC-03` sounded a tone with nothing on screen saying so. The warm-up notice now
+carries a small `audio-on` indicator, built from the parts the file already uses
+— a speaker glyph and the notice badge's 5 px status dot.
+
+- `DSN-03 · Warm-up — tone and icon` (390 × 844): `audio-on` `330, 29434` ·
+  `18 × 18`, in the gauge's top-right directly under `cmp / notice-badge`
+  (`322, 29382` · `44 × 44`) — the zone the athlete is already reading during a
+  warm-up, not a settings corner. Children: `speaker` path `330, 29436` · `7 × 13`
+  `#A7B1C0`, `waves` path `339, 29437` · `4 × 8` at 1.2 px `#A7B1C0` stroke, and
+  `on-dot` `343, 29445` · `5 × 5` `#3DD68C` — the glyph says sound, the dot says
+  enabled, so neither is the only signal.
+- The visual half is the same frame's `notice-caption` `1 open · warm-up ends in
+  1:00` (11/400, ink `136.9 × 14.24` centred at `196`); the two tone toggles stay
+  in `09`/`L07`, unchanged.
+- The glyph sits inside `gauge-graphic` (358 × 280 at `16, 29380`), which is the
+  gauge's own drawing group: the group's box is unchanged and the indicator adds
+  no sibling pair. Sibling overlap pairs on the frame: **31 before, 31 after —
+  0 new.** Roots **127**; `COMPONENTS` unchanged.
+
+**Counts.** `NTC-03` moves `interaction only → shown`: **118 counted, 107 shown /
+0 partial / 0 missing / 9 interaction / 2 backlog (91 %)**, nine `n/a`, eleven
+dropped, ten withdrawn. Series: `106/118 (90 %) → 107/118 (91 %)`. CAP-02 recut
+`12/13 (92 %) → 13/13 (100 %)`.
