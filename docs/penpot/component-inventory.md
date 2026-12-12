@@ -1402,3 +1402,28 @@ Walk before deletion: 3 shapes inside it, **0** component copies, **0** library 
 instance is the board or a descendant, 1 shape carrying the name. After `remove()`: `COMPONENTS`
 60 → **59** children, library **52**, page root **128**, name hits **0**, and **0** masters outside
 the board (was 1 — the four `nav-rail` pairs are the only overlaps left).
+
+## `mode-switch` toggles — 17 hand-drawn boards adopted on `cmp / segmented` (2026-12-12)
+
+Seventeen `mode-switch` boards (176 × 40, child of a `bottom-bar`) in seventeen laptop ride frames,
+not fourteen: each drew an 88 × 32 active board (`#2A3340`, label `ERG` / `SIM`) plus an 88 × 32
+inactive text at +4 inset. Every one is now a `cmp / segmented` instance at the **same box and the
+same parent index**; `Mode` is set per frame from the label the board drew:
+
+- `SIM` — `L05 Free ride`, `DSN-02 · Stale — laptop free ride`, `DSN-04 · Target in SIM — laptop
+  ride` (the active segment on the right in all three).
+- `ERG` — the other fourteen: `L03 Ride`, `L03 Ride — 10 min`, `L09 Notice rail`,
+  `DSN-01 · Source switch`, `DSN-02 · Stale`, `DSN-02 · Reconnected`, `DSN-03 · Rail`,
+  `DSN-03 · Rail — three notices`, `DSN-03 · Setpoint`, `DSN-03 · Notice expanded`,
+  `DSN-10 · Cluster — peer catching up`, `DSN-10 · No eligible Main`, `DSN-10 · Record only`,
+  `DSN-10 · Cluster — read-only ride` (all `— laptop ride`).
+
+Box delta `0 / 0 / 0 / 0` on 17 of 17 (largest residual 3e-5 px, the master's own offset).
+`mode-switch` shapes left on the page: **0**. Bottom-bar changed pixels, before vs after, measured
+on `L03 Ride` / `L05 Free ride` / `DSN-10 · Record only`: **7005 / 7001 / 7005**, every one inside
+`(1240, 24)–(1416, 64)` of the 1440 × 88 bar — the toggle's own box — and **0 outside**; no other
+child of any bar moved, so the overlap set is unchanged.
+
+Two frames drew the toggle **dimmed** (`segment-active` `#1B222C`, inactive label `#4A5464`):
+`DSN-10 · Record only` and `DSN-10 · Cluster — read-only ride`. `segmented` has no disabled state and
+none was invented; both now render the normal `ERG` fill. Reported, not faked.
