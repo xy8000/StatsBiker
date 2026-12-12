@@ -70,7 +70,7 @@ not change instance counts.
 | 8 | `pref-row` | form controls | -1416 | 144 | 464 | 56 | 10 |
 | 9 | `list-tile` | form controls | -1416 | 232 | 358 | 72 | 84 |
 | 10 | `zone-row` | form controls | -824 | 0 | 358 | 44 | 56 |
-| 11 | `section-label` | form controls | -824 | 76 | 464 | 20 | 14 |
+| 11 | `section-label` | form controls | -824 | 76 | 464 | 20 | 21 |
 | 12 | `mode-switch` — superseded by `segmented` `Mode` | form controls | -824 | 128 | 116 | 36 | 0 |
 | 13 | `menu` | form controls | -824 | 196 | 40 | 40 | 0 |
 | 14 | `chip-status` | chips and status | -2600 | 336 | 120 | 24 | 3 |
@@ -92,11 +92,11 @@ not change instance counts.
 | 30 | `notice-row` | cards and dialogs | -1430 | 1564 | 358 | 44 | 10 |
 | 31 | `dialog` | cards and dialogs | -1010 | 1564 | 406 | 274 | 4 |
 | 32 | `chart-frame` | charts | -2600 | 2496 | 464 | 300 | 0 |
-| 33 | `pref-row-wide` | form controls | -1416 | 1288 | 1152 | 56 | 18 |
+| 33 | `pref-row-wide` | form controls | -1416 | 1288 | 1152 | 56 | 32 |
 | 34 | `device-table-row` | form controls | -1416 | 1368 | 808 | 56 | 9 |
 | 35 | `notice-badge` — variant container, property `Tone` | cards and dialogs | -2600 | 3260 | 332 | 104 | 10 |
 | 36 | `notice-card` — variant container, property `Tone` | cards and dialogs | -2600 | 3420 | 1308 | 296 | 0 |
-| 37 | `device-table-row-wide` — variant container, property `Density` | form controls | -2600 | 3760 | 1212 | 212 | 11 |
+| 37 | `device-table-row-wide` — variant container, property `Density` | form controls | -2600 | 3760 | 1212 | 212 | 12 |
 
 The seven `caption / …` strips and the `Text` element were deliberately left where
 they were (see "Known, out of scope"); they are not part of the grid and are excluded
@@ -1110,3 +1110,53 @@ breakpoint and therefore carries `BP` — `responsive.md` §5.)
 **Verified:** header at 1200 / 1440 / 1920, rail at 240 × 1200, phone header at 560 in scratch
 frames (deleted; PNGs in `docs/penpot/exports/resp-test-*.png`), and 0 differing pixels on
 `L03 Ride`, `L09 Notice rail`, `01 Home`, `13 History`, `L06 Setup` before/after.
+
+## The row family — ten masters, fluid by constraints (2026-12-12)
+
+Same mechanism as the shells (`responsive.md` §8): no flex, one constraint per child, and the
+growing cell is the **last left-anchored cell before the trailing cluster** — Penpot has no "grow
+until the next sibling", so any earlier cell that grew would either overlap the next left cell or
+leave a gap before a right-anchored one.
+
+Instance counts here are **measured** on `Page 1` by walking `isComponentInstance()` +
+`component().name` (the table at the top of this file predates the pass for these ten):
+
+| Master | Box | Inst. | Growing cell (`left+right`) | `right`-anchored |
+| --- | --- | ---: | --- | --- |
+| `cluster-row-wide` | 1152 × 56 | 76 | `controls` 216 → 984 @ 1920 | `fence` (140 from right), `state` (4) |
+| `pref-row-wide` | 1152 × 56 | 32 | `value` 852 → 1620; `row` + `divider` also left+right | `chevron` (0) |
+| `section-label` | 464 × 20 | 21 | `label` — its only child; box = instance width | — |
+| `log-row-wide` | 1152 × 44 | 13 | `msg` 848 → 1616 | — |
+| `cap-row-wide` | 560 × 56 | 12 | `state` 184 → 1544 | `chevron` (0) |
+| `device-table-row-wide` | 1152 × 56 | 12 | `connection` 300 → 1068 | `signal` (276), `signal-label` (96), `priority` (0) |
+| `statement-block` | 1152 × 200 | 6 | `line-0 … line-5` 1128 → 1896 | — (24 px right inset kept) |
+| `queue-row` | 1152 × 56 | 4 | `label` 700 → 1468 | `cmp / sync-state-chip` (0) |
+| `toggle-row` | 1152 × 56 | 7 | `label` 1000 → 1768 | `state` (62), `switch-slot` (0) |
+| `permission-row` | 1152 × 64 | 5 | `purpose` 700 → 1468 | `status` (116), `action-slot` (328) |
+
+What is pinned in every one: the row height, the 1 px rule/divider (width stretches, y does not),
+the control sizes (`chevron` 24, `switch-slot` 44 × 24, `action-slot` 120 × 40, `signal` 16 × 20),
+the text sizes, and every drawn left inset (`name` 24, `role`/`owns`/`controls` on the 12/16 px
+column rhythm, `label` 20, `time`/`source`/`code` 96/120/88).
+
+**Two corrections to the brief, measured rather than assumed:** `cap-row-wide` is **560 × 56**, not
+1152 — all 12 instances are 560 and it never broke at 1200; `log-row-wide` is **44** high, not 56.
+
+**`section-label` has no layout of its own.** One text, no siblings, no fill, no rule. Its 21
+instances all carry a `label` box equal to the instance width except `DSN-11 · Export — phone`
+(358 instance, 464 box) and `L02 Ready to ride` (640 instance, 464 box) — proof that the 464 was
+copied from the master and re-typed per instance. With `label` `left + right` the box is the row
+width: 1152 at 1152, 1920 at 1920. The master root stays 464 because Penpot gives a free-standing
+board no `fill` sizing.
+
+**Instance copies carry their own constraints** — the master change does not reach the 188 existing
+instances (`member-0` in `DSN-10` still read eight `left` cells after the master was saved). The
+rules were therefore applied twice: once to the master, once per instance, matched by child name.
+A constraint is only evaluated on a parent resize, so nothing drawn moved.
+
+**Verified:** `DSN-10 · Cluster — laptop`, `L07 Settings`, `L08 Devices`, `L05 Free ride`,
+`DSN-09 · Diagnostics — laptop` are byte-identical before/after (bbox `None`, 1440 × 900) and again
+after the 30 scratch instances were deleted; test instances at 1152 / 1440 / 1920 per master held
+every drawn gap (table in `responsive.md` §8). Exports:
+`docs/penpot/exports/resp-row-cluster-1152.png`, `resp-row-cluster-1920.png`,
+`resp-row-pref-1920.png`, `resp-row-section-1920.png`.
