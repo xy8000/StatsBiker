@@ -1590,6 +1590,14 @@ No `+`/`-` control and no `stepper` instance remains in either frame; nothing el
 stay counted `missing`). Design gaps fall **7 → 4** (`ERG-04`, `SYNC-10`, `SYNC-11`, `SYNC-12`).
 §4 is eight rows again: `LIVE-07` and `SYNC-14` are gone and `SYNC-10` is promoted to 8.
 
+### 21.5 Verification
+
+Both frames were exported before and after and compared with `ImageChops.difference`. `03`:
+bbox `(16, 379, 374, 577)`, **12 327 px** changed, all inside the three 358 × 56 rows. `L02`: bbox
+`(489, 123, 679, 378)`, **3 233 px** changed, all inside the three 190 × 96 boxes. Zero pixels
+changed outside those boxes, and 0 new overlaps (`03` 0 → 0; `L02` 1 → 1, the header over the nav
+rail, unchanged).
+
 ### 21.6 Library defect — `notice-row` tone
 
 `cmp / notice-row` has exactly **one** component with **one** variant, `Tone = warning`. Every
