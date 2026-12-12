@@ -1,22 +1,24 @@
 # Prototype links — the clickable flow on `Page 1`
 
-2026-12-12. `Page 1`, 128 root boards (unchanged). Every link is a `click → navigate-to` interaction on
-the visible control itself — a button, a row, a tab, a nav item or the sheet's ✕ — never on the screen
-board. No shape moved, was resized or renamed: the ordered `name|x|y|w|h` hash of all 14 825 shapes is
-identical before and after.
+2026-12-12. `Page 1`, 134 root boards. Every link is a `click → navigate-to` interaction on
+the visible control itself — a button, a row, a tab, a nav item or the sheet's ✕/`Cancel` — never on
+the screen board. The wiring pass moved no shape: the ordered `name|x|y|w|h` hash of all 14 825
+shapes was identical across it. The paused and free-ride rounds came after: six frames in band J,
+and the export sheet's title box narrowed 300 → 240 to seat `Cancel`.
 
 ## Counts
 
 | | interactions |
 |---|---:|
 | before | **5** — all on `L06 Setup`'s five permission `row-hit`s → `L07 Settings` (untouched) |
-| after | **64** — 5 + 59 wired here |
+| after | **70** — 5 + 59 wired in the link pass + 6 since (07 `Pause`/`End`, the free-ride paused pair's 3, the sheet's `Cancel`) |
 | dangling (no destination, or destination not a root board) | **0** |
 
 Per frame after the pass: `01 Home` 5 · `02 Choose workout` 3 · `03 Pre-ride check` 4 ·
-`04 Workout (gauge)` 2 · `05 Summary` 4 · `09 Settings` 5 · `13 History` 4 ·
-`DSN-11 · Export — phone` 1 · `L01 Workouts` 5 · `L02 Ready to ride` 8 · `L03 Ride` 3 ·
+`04 Workout (gauge)` 2 · `05 Summary` 4 · `07 Free ride` 2 · `09 Settings` 5 · `13 History` 4 ·
+`DSN-11 · Export — phone` 2 · `L01 Workouts` 5 · `L02 Ready to ride` 8 · `L03 Ride` 3 ·
 `L04 Summary` 9 · `L06 Setup` 5 · `DSN-14 · Paused — phone` 2 · `DSN-14 · Resuming — phone` 1 ·
+`DSN-14 · Paused — phone free ride` 2 · `DSN-14 · Resuming — phone free ride` 1 ·
 `DSN-14 · Paused — laptop` 2 · `DSN-14 · Resuming — laptop` 1.
 
 ## Table — frame · target shape · action · destination
@@ -39,9 +41,14 @@ Shape paths are `parent>child` inside the frame; a bare name is a direct child.
 | `03 Pre-ride check` | `bottom-bar>slot-primary` | click → navigate-to | `04 Workout (gauge)` |
 | `04 Workout (gauge)` | `bottom-bar>slot-primary` | click → navigate-to | `DSN-14 · Paused — phone` |
 | `04 Workout (gauge)` | `gauge>cmp / notice-badge` | click → navigate-to | `11 Notice dialog` |
+| `07 Free ride` | `bar-surface>cmp / button-primary` (`Pause`) | click → navigate-to | `DSN-14 · Paused — phone free ride` |
+| `07 Free ride` | `bar-surface>cmp / button-secondary` (`End`) | click → navigate-to | `05 Summary` |
 | `DSN-14 · Paused — phone` | `cmp / dialog>actions>row-split>btn-1` | click → navigate-to | `05 Summary` |
 | `DSN-14 · Paused — phone` | `cmp / dialog>actions>row-split>btn-2` | click → navigate-to | `DSN-14 · Resuming — phone` |
 | `DSN-14 · Resuming — phone` | `cmp / dialog` | after-delay 5 000 ms → navigate-to | `04 Workout (gauge)` |
+| `DSN-14 · Paused — phone free ride` | `cmp / dialog>actions>row-split>btn-1` | click → navigate-to | `05 Summary` |
+| `DSN-14 · Paused — phone free ride` | `cmp / dialog>actions>row-split>btn-2` | click → navigate-to | `DSN-14 · Resuming — phone free ride` |
+| `DSN-14 · Resuming — phone free ride` | `cmp / dialog` | after-delay 5 000 ms → navigate-to | `07 Free ride` |
 | `05 Summary` | `cmp / screen-header-phone>action-slot` | click → navigate-to | `09 Settings` |
 | `05 Summary` | `menu-popover>item-export` | click → navigate-to | `DSN-11 · Export — phone` |
 | `05 Summary` | `bottom-bar>slot-primary` | click → navigate-to | `13 History` |
@@ -56,6 +63,7 @@ Shape paths are `parent>child` inside the frame; a bare name is a direct child.
 | `13 History` | `tab-bar>tab-workouts` | click → navigate-to | `02 Choose workout` |
 | `13 History` | `row-ride-1` | click → navigate-to | `DSN-06 · Ride actions — phone` |
 | `DSN-11 · Export — phone` | `sheet>close` | click → navigate-to | `05 Summary` |
+| `DSN-11 · Export — phone` | `sheet>cancel` | click → navigate-to | `05 Summary` |
 | `L01 Workouts` | `cmp / nav-rail>nav-item-1` | click → navigate-to | `L03 Ride` |
 | `L01 Workouts` | `cmp / nav-rail>nav-item-3` | click → navigate-to | `L12 History` |
 | `L01 Workouts` | `cmp / nav-rail>nav-item-4` | click → navigate-to | `L08 Devices` |
@@ -91,16 +99,21 @@ Shape paths are `parent>child` inside the frame; a bare name is a direct child.
   bottom bar is `Next` / `Pause`. No control on the screen ends a ride: `Pause` opens
   `DSN-14 · Paused — phone`, and the exit is that dialog's `End workout` → `05 Summary`. The
   block action is `Next` and links nowhere, because a block boundary is runtime, not a screen.
-- **`07 Free ride` keeps `Pause` / `End`.** A free ride has no block to advance to and no paused
-  frame of its own; its bar is unchanged.
-- **`05 Summary` and `13 History` ship `back` hidden** (title moves to `x 0`). Their exits are the
-  bottom bar (`Done` / `Quit`), the tab bar and the gear — no interaction is put on a hidden shape.
+- **`07 Free ride` has no `Next`.** A free ride has no block to advance to; its bar is `End` /
+  `Pause`. `Pause` opens `DSN-14 · Paused — phone free ride` — the same overlay over `07`'s frozen
+  screen, `12:41` elapsed — and `End` goes straight to `05 Summary`.
+- **`05 Summary` and `13 History` keep `back` hidden — it cannot be deleted.** Both headers are
+  `cmp / screen-header-phone` instances, and an instance's children refuse `remove()` (the call
+  reports success, the layer stays), so `visible = false` is the recorded state: title at `x 16`,
+  subtitle hidden, no interaction on a layer that cannot be tapped. Their exits are the bottom bar
+  (`Done` / `Quit`), the tab bar and the gear.
 - **`L03 Ride` has no `nav-rail`** — a ride is a mode, so only the topbar ✕ and `End` link out of it.
-- **The phone has no `L01 Home`.** The laptop's entry screen is `L01 Workouts` (its 5-item rail has no
-  Home); the flow starts there.
-- The `DSN-11 · Export — phone` sheet has a `✕` (`sheet>close`) and no `Cancel` button — its single
-  action is `Export FIT`, so `✕` is the close target. The sheet's `scrim` was left unlinked on purpose:
-  one close control, not two.
+- **The laptop's entry screen is `L01 Workouts`.** Its 5-item rail has no Home; the phone's entry
+  is `01 Home`, and nothing on the phone is named `L01 Workouts`.
+- The `DSN-11 · Export — phone` sheet's header carries `✕` (`sheet>close`) **and** `Cancel`
+  (`sheet>cancel`) on one 22-high baseline — 336 and 264, both 12/600 — and both close to
+  `05 Summary`; its single action stays `Export FIT`. The sheet's `scrim` was left unlinked on
+  purpose: the exit is the header pair, not the backdrop.
 
 ## Method note
 

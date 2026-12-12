@@ -20,7 +20,7 @@ Sortieren? Am besten nach Klickstrecke."* The page now reads as five bands, top 
 | **F — CAP-01/CAP-02 states** (laptop 1440 × 900) | 55 400 | 56 300 | 3 | 4 416 |
 | **H — DSN-10 cluster states** (laptop) | 58 400 | 60 140 | 9 | 11 856 |
 | **I — DSN-10 link and ride states** | 60 500 | 62 324 | 10 | 8 880 |
-| **J — DSN-14 paused states** | 62 700 | 64 524 | 4 | 2 928 |
+| **J — DSN-14 paused states** | 62 700 | 64 524 | 6 | 2 928 |
 
 `L03 Ride — 10 min` takes the free third column of the laptop ride row (`2 976, 14 000`): the
 second `LIVE-02` window state, beside `L03 Ride` and behind `L05 Free ride` (`coverage-matrix.md`
@@ -617,6 +617,11 @@ two-column extent; page roots **128 → 132**, page height **64 524**.
 - 4 frames added by clone-and-move; no frame above `y 62 700` moved.
 - Pairwise bounding-box check over the 132 roots: **0 overlaps**; the nearest seam is 80 px
   (phone row → laptop row), the nearest band seam 376 px.
+
+Two free-ride phones were added beside them on 2026-12-12 (`DSN-14 · Paused — phone free ride` at
+`828, 62 700` and `· Resuming — phone free ride` at `1 242, 62 700`, both 390 × 844, cloned from
+`07`): the phone row is now four across, inside the band's 2 928 laptop extent, so width and height
+do not move. Page roots **132 → 134**, pairwise overlap over the 134 roots **0**.
 
 
 

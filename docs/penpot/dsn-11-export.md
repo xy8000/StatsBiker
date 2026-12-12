@@ -71,12 +71,18 @@ Phone sheet 390×292 at 0,552 (frame 414,6400 → abs 414,6952); laptop dialog 4
 |---|---|---|
 | title 18/600 | 16,26 · 300×26 | 24,18 · 320×24 |
 | close ✕ | 336,28 · 38×22 | 362,18 · 20×24 |
+| `Cancel` (phone only) | 264,28 · 64×22 | — |
 | contents 11–12/400 | 16,58 · 358×16 | 24,50 · 358×16 |
 | `FORMAT` (`cmp / section-label`) | 16,88 · 358×20 | 24,82 · 358×20 |
 | `cmp / segmented-3` | 16,110 · 358×40 | 24,106 · 358×40 |
 | caption 11/400 | 16,158 · 358×16 | 24,154 · 358×16 |
 | rule | 16,190 · 358×1 | 24,186 · 358×1 |
 | actions | `Export FIT` 16,206 · 358×48 | `Cancel` 24,202 + `Export FIT` 211,202 · 171×48 each |
+
+`Cancel` sits beside the ✕ on the phone sheet: 264,28 · 64×22, 12/600 `#A7B1C0`, right-aligned
+on the ✕'s 22-high baseline (both boxes y 28, h 22), 8 px gutters each side. The title's box
+narrows 300 → 240 to seat the three — 16 + 240 + 8 + 64 + 8 + 38 + 16 = 390. Both `✕` and
+`Cancel` close to `05 Summary`; the laptop dialog keeps its single ✕.
 
 ## States
 

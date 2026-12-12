@@ -1,6 +1,6 @@
 # DSN-14 — the paused ride on both clients
 
-`Page 1`, 2026-12-12. Four frames, one new band. Every number below was read back from the
+`Page 1`, 2026-12-12. Six frames, one new band. Every number below was read back from the
 file; the exports carry no measurement the file does not.
 
 ## The state
@@ -23,14 +23,18 @@ exits (`✕`, `End`), because the paused dialog replaces the pause mechanism, no
 | --- | --- | ---: | ---: | --- | --- |
 | `DSN-14 · Paused — phone` | 0, 62 700 · 390 × 844 | 10 | 113 | `cmp / dialog` 16, 62 985 · 358 × 274 | 0, 62 700 · 390 × 844 |
 | `DSN-14 · Resuming — phone` | 414, 62 700 · 390 × 844 | 10 | 120 | 430, 62 985 · 358 × 274 | 414, 62 700 · 390 × 844 |
+| `DSN-14 · Paused — phone free ride` | 828, 62 700 · 390 × 844 | 9 | 89 | 844, 62 985 · 358 × 274 | 828, 62 700 · 390 × 844 |
+| `DSN-14 · Resuming — phone free ride` | 1 242, 62 700 · 390 × 844 | 9 | 96 | 1 258, 62 985 · 358 × 274 | 1 242, 62 700 · 390 × 844 |
 | `DSN-14 · Paused — laptop` | 0, 63 624 · 1440 × 900 | 12 | 193 | 517, 63 937 · 406 × 274 | 0, 63 624 · 1440 × 900 |
 | `DSN-14 · Resuming — laptop` | 1 488, 63 624 · 1440 × 900 | 12 | 200 | 2 005, 63 937 · 406 × 274 | 1 488, 63 624 · 1440 × 900 |
 
 Both cards are **exactly centred**: 195, 63 122 on the phone (frame centre 195, 63 122) and
-720, 64 074 on the laptop (frame centre 720, 64 074). The scrim is the frame's own box on
-every frame, at 60 % black, so nothing of the ride behind it is tappable. The four frames
+720, 64 074 on the laptop (frame centre 720, 64 074); the free-ride pair repeats the phone figure
+at its own origin — 1 023, 63 122 and 1 437, 63 122. The scrim is the frame's own box on
+every frame, at 60 % black, so nothing of the ride behind it is tappable. The block frames
 were cloned from `04 Workout (gauge)` and `L03 Ride`, so the frozen screen behind the scrim
-is the real screen, not a redraw.
+is the real screen, not a redraw; the free-ride pair was cloned from `07 Free ride` for the
+same reason.
 
 ## The card
 
@@ -51,6 +55,20 @@ The countdown frame swaps the pair for one full-width **disabled** slot, `Resumi
 five-segment track sits in the body with **3 of 5** lit; the paused card's `Continue` starts
 the run at 5.
 
+## The free-ride pause
+
+`07 Free ride` pauses into its own instance of the same overlay. One overlay frame carries its
+own frozen backdrop, so the two rides cannot share a frame; the recipe (scrim at the frame box,
+`cmp / dialog`, `dialog-body`) is identical. `DSN-14 · Paused — phone free ride` is a clone of
+`07`: behind the scrim the free ride reads `Free ride` / `Manual resistance`, no target and `SIM`
+active, so there is no `20 % HOLD` cell to step. The card's two context values are the free-ride
+ones — `ELAPSED 12:41` and `Free ride · manual resistance` in place of `37:30` /
+`Sweet Spot · interval 6 of 7`. `Continue` opens `DSN-14 · Resuming — phone free ride`, whose
+five-second run returns to `07`; `End workout` goes to `05 Summary`, the phone's one summary.
+
+The pair is two frames, not a variant: the backdrop is the state, and `07`'s frozen screen is what
+makes the overlay true for a free ride.
+
 ## The exception: the scrim is a frame layer, not a dialog variant
 
 `cmp / dialog` is a card by contract: 406 × 274 at Wide, 358 at Compact, and `NFR-63` caps
@@ -64,8 +82,8 @@ a 358/406 card**.
 
 ## Wiring
 
-Eight interactions were added; `04`'s `Pause` was retargeted from `05 Summary` and `L03`'s
-from no destination. The page now holds **64 interactions**, **0 dangling**.
+Thirteen interactions sit on the six paused frames' entry and exit shapes; this round added the
+free-ride path and `07`'s `End`. The page now holds **70 interactions**, **0 dangling**.
 
 | From | Trigger | To |
 | --- | --- | --- |
@@ -73,14 +91,19 @@ from no destination. The page now holds **64 interactions**, **0 dangling**.
 | `DSN-14 · Paused — phone>…>btn-1` (`End workout`) | click | `05 Summary` |
 | `DSN-14 · Paused — phone>…>btn-2` (`Continue`) | click | `DSN-14 · Resuming — phone` |
 | `DSN-14 · Resuming — phone>cmp / dialog` | after-delay 5 000 ms | `04 Workout (gauge)` |
+| `07 Free ride>bar-surface>cmp / button-primary` (`Pause`) | click | `DSN-14 · Paused — phone free ride` |
+| `07 Free ride>bar-surface>cmp / button-secondary` (`End`) | click | `05 Summary` |
+| `DSN-14 · Paused — phone free ride>…>btn-1` (`End workout`) | click | `05 Summary` |
+| `DSN-14 · Paused — phone free ride>…>btn-2` (`Continue`) | click | `DSN-14 · Resuming — phone free ride` |
+| `DSN-14 · Resuming — phone free ride>cmp / dialog` | after-delay 5 000 ms | `07 Free ride` |
 | `L03 Ride>bottom-bar>pause` | click | `DSN-14 · Paused — laptop` |
 | `DSN-14 · Paused — laptop>…>btn-1` (`End workout`) | click | `L04 Summary` |
 | `DSN-14 · Paused — laptop>…>btn-2` (`Continue`) | click | `DSN-14 · Resuming — laptop` |
 | `DSN-14 · Resuming — laptop>cmp / dialog` | after-delay 5 000 ms | `L03 Ride` |
 
 `Next` remains a block action, not a navigation: `04` and `L03` both read `Next`, neither
-links anywhere, and `07 Free ride` keeps `Pause`/`End` because a free ride has no block to
-advance to.
+links anywhere, and `07 Free ride` has no `Next` — a free ride has no block to advance to. Its
+`Pause` opens the free-ride paused state; its `End` goes straight to `05 Summary`.
 
 ## Verification, by numbers
 
@@ -94,12 +117,25 @@ advance to.
 | Card centre = frame centre | 195, 63 122 | 609, 63 122 | 720, 64 074 | 2 208, 64 074 |
 | Scrim = frame box | yes | yes | yes | yes |
 
+| Test | Free-ride paused | Free-ride resuming |
+| --- | ---: | ---: |
+| Text overlaps, visible (same parent) | 4 | 4 |
+| Base frame's own count (`07 Free ride`) | 4 | 4 |
+| **New overlaps** | **0** | **0** |
+| `dialog-body` text overlaps | 0 | 0 |
+| Shapes outside the frame | 0 | 0 |
+| Card centre = frame centre | 1 023, 63 122 | 1 437, 63 122 |
+| Scrim = frame box | yes | yes |
+
 The counts that did not move: `04` still has 75 shapes and 35 texts with its 8 pre-existing
-text-box overlaps; `L03` still has 155 shapes and 88 texts with its 6. The overlay adds the
+text-box overlaps; `07` carries 51 shapes and 28 texts with 4 (`Free ride`/`Manual resistance`,
+each value over its unit); `L03` still has 155 shapes and 88 texts with its 6. The overlay adds the
 scrim, the card and the body as siblings, and removes none of the frozen screen.
 
 ## Page
 
-New band **J — DSN-14 paused states** at `y 62 700`: phones on the first row (`x 0 / 414`),
-laptops 80 px below (`y 63 624`, `x 0 / 1 488`). It starts 376 px under band I's last bottom
-(62 324), above the 320 px band gap, on a multiple of 100. Page roots **128 → 132**.
+New band **J — DSN-14 paused states** at `y 62 700`: phones on the first row (`x 0 / 414`, plus
+the free-ride pair at `828 / 1 242`), laptops 80 px below (`y 63 624`, `x 0 / 1 488`). It starts
+376 px under band I's last bottom (62 324), above the 320 px band gap, on a multiple of 100. The
+four-across phone row stays inside the band's 2 928 laptop extent, so the page does not grow
+wider. Page roots **132 → 134**; page height stays 64 524.
