@@ -1427,3 +1427,49 @@ child of any bar moved, so the overlap set is unchanged.
 Two frames drew the toggle **dimmed** (`segment-active` `#1B222C`, inactive label `#4A5464`):
 `DSN-10 · Record only` and `DSN-10 · Cluster — read-only ride`. `segmented` has no disabled state and
 none was invented; both now render the normal `ERG` fill. Reported, not faked.
+
+## Ride furniture — five masters, 75 instances (2026-12-12)
+
+The left rail of every laptop ride frame was five hand-drawn boards, identical anatomy in fifteen
+frames. Measured first, then built by cloning the drawn shape (nothing re-typed, nothing invented).
+Band at `y 2200` on `COMPONENTS`, 32 px gutters:
+
+| Master | Box | Position | Anatomy (parent-relative) |
+| --- | --- | --- | --- |
+| `cmp / stat-power` | 360 × 128 | −1600, 2200 | `label` 160 × 16 · `value` 232 × 72 @0,24 (64/700) · `unit` 40 × 32 @109.34,56 (24/600) · `delta` 240 × 24 @0,104 |
+| `cmp / stat-target` | 360 × 68 | −1208, 2200 | `label` 200 × 16 · `value` 220 × 40 @0,20 · `zone-chip` 4 × 40 @240,20 `#7BA76B` · `zone-label` 60 × 20 @252,28 |
+| `cmp / stat-trio` | 360 × 96 | −816, 2200 | three cells at x 0 / 124 / 248: `label` 112 × 16, `value` 112 × 40 @0,18, `sub` 112 × 18 @0,60 |
+| `cmp / current` | 360 × 72 | −424, 2200 | `zone-bar` 3 × 72 · `current-name` 180 × 20 @16,8 · `current-sub` 200 × 18 @16,32 · `current-duration` 76 × 24 @268,8 · `progress-track` 328 × 2 @16,56 · `progress-fill` 49.2 × 2 @16,56 |
+| `cmp / overview` | 984 × 64 | −1600, 2360 | `block-0…6` + `ov-label-0…6` at y 12 / 36, `position` 2 × 28 @737,8 |
+
+Type sizes as drawn: 11/400 `#A7B1C0` labels, 64/700 `#F2F5F9` power value, 24/600 unit, 15/400
+delta, 15/600 value lines, 32/600 trio values, 12/600 zone and duration.
+
+**Every one carries its data as overrides.** The 15 frames were diffed field by field before
+building: 27 differences, all `characters` (e.g. `POWER · STALE 18 s`, `TARGET · Z3 · NOT
+ENFORCED`) or `fill` (three: `DSN-02 · Stale` value → `#A7B1C0` and delta → `#A7B1C0`,
+`DSN-02 · Reconnected` delta → `#A7B1C0`). **No geometry differs**: overview block widths
+`196.8 / 196.8 / 59.04 / 196.8 / 59.04 / 196.8 / 78.72` and `current` progress-fill `49.2` are the
+same in all 15, so no size override was needed and none was made. Nothing stopped: all five
+adopted.
+
+**75 instances (15 × 5), 0 hand-drawn boards left.** Every instance sits at the drawn board's own
+box and parent index: box delta `0.000 / 0.000 / 0.000 / 0.000` on 75 of 75, and every child offset
+matches the drawing to `0.000000 px`. Overrides: 24 strings on 12 frames, 3 fills, and one
+`visible` — `DSN-03 · Setpoint` drew `current` **hidden** (its `interval-queue` board is reused for
+the SETPOINT log), so that instance is `visible = false` too.
+
+**Per-frame render, before vs after (1440 × 900):** 12 frames `bbox None`, **0 changed pixels** —
+`L03 Ride — 10 min`, `L09 Notice rail`, `DSN-01 · Source switch`, `DSN-04 · Target in SIM`,
+`DSN-03 · Rail`, `DSN-03 · Rail — three notices`, `DSN-03 · Setpoint`, `DSN-03 · Notice expanded`,
+`DSN-10 · Cluster — peer catching up`, `DSN-10 · No eligible Main`, `DSN-10 · Record only`,
+`DSN-10 · Cluster — read-only ride`. Three baselines differ: `L03 Ride` 1 889 px, `DSN-02 · Stale`
+3 558, `DSN-02 · Reconnected` 3 313, all inside 11 px label rows only (`y 90…99`, `266…273`,
+`318…327`, `633…642`; no value, rule, bar or block pixel). Those three baselines render 11 px label
+ink one row low — ink rows `91…99` against `90…98` in the other twelve baselines and in **all
+fifteen** after-exports — so the delta is in the baseline PNG, not in the file. Re-exporting `L03
+Ride` reproduces the after PNG byte for byte.
+
+**Counts.** Page root **128** (no frame moved), `COMPONENTS` **64** children (59 + 5), library
+**57** entries (`cmp` path), 0 new master overlaps (the four `nav-rail` pairs remain), 0 masters
+outside the board.
