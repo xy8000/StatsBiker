@@ -351,7 +351,10 @@ left cell can grow and keep every drawn gap exactly.
 constraint lives on the copy (`member-0` in `DSN-10` still had eight `left` cells after the master
 change). So the rules were applied a second time, by child name, to the 188 instances. That is safe
 by construction: a constraint is only evaluated on a *parent resize*, so no drawn row moved — the
-five regression frames below are byte-identical.
+five regression frames below are byte-identical. One trap: a row that *contains* a component copy
+(`queue-row`'s `cmp / sync-state-chip`) needs the rule on the copy's root, not on its children —
+a walk that stops at nested component boards to protect them also skips the board itself, and the
+chip then stays `left` in all five instances while the master reads `right`.
 
 **`section-label` — the finding.** The master is one 464 × 20 text with no siblings, no fill and no
 rule, so "464 wide" was never a layout decision, only the number someone typed when the master was
