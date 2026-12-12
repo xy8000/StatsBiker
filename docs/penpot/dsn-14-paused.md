@@ -14,8 +14,19 @@ The operator's corrections of 2026-12-12 are the rule, verbatim in substance:
 3. **`End workout` ends the ride at once** — one tap, no confirmation; it lands on the summary.
 4. **The countdown cannot be cancelled** — it runs through; no tap breaks it.
 
-The phone has no back control; back is the platform gesture. The laptop keeps its existing
-exits (`✕`, `End`), because the paused dialog replaces the pause mechanism, not navigation.
+The phone has no back control; back is the platform gesture. On the laptop the ride's only
+control exits are `Pause` and the topbar `✕`: **there is no `End` in the bar**, because ending a
+ride always goes through the paused dialog's `End workout`. The dialog replaces the pause
+mechanism, not navigation.
+
+A sweep on 2026-12-12 removed the `End` board from **19 laptop ride frames** — `L03`, `L05`, the
+`— 10 min`, stale/reconnected, `DSN-03` rail/setpoint/expanded, `L09`, `DSN-04` SIM, `DSN-01`
+source switch, the four `DSN-10` ride states and the two `DSN-14` backdrops. Every one was a
+page-level child of `bottom-bar` (`component()` null), so all 19 were **deleted**, not hidden.
+The only interaction sourced on one was `L03 Ride>bottom-bar>end` → `L04 Summary`; it went with
+the shape, and **no interaction pointed at any `end`**. `L05` and its stale twin moved `Pause`
+`216 → 32` into the vacated leading slot, and `L05`'s `Pause` was wired to this dialog. Page
+interactions **71, dangling 0**; all 19 frames read **0 `end`/`quit` shapes** after the sweep.
 
 ## Frames
 
@@ -82,8 +93,9 @@ a 358/406 card**.
 
 ## Wiring
 
-Thirteen interactions sit on the six paused frames' entry and exit shapes; this round added the
-free-ride path and `07`'s `End`. The page now holds **70 interactions**, **0 dangling**.
+Fourteen interactions sit on the ride exits and the six paused frames' entry and exit shapes; this
+round removed `L03`'s `End` link and added `L05`'s pause. The page now holds **71 interactions**,
+**0 dangling**.
 
 | From | Trigger | To |
 | --- | --- | --- |
@@ -97,6 +109,7 @@ free-ride path and `07`'s `End`. The page now holds **70 interactions**, **0 dan
 | `DSN-14 · Paused — phone free ride>…>btn-2` (`Continue`) | click | `DSN-14 · Resuming — phone free ride` |
 | `DSN-14 · Resuming — phone free ride>cmp / dialog` | after-delay 5 000 ms | `07 Free ride` |
 | `L03 Ride>bottom-bar>pause` | click | `DSN-14 · Paused — laptop` |
+| `L05 Free ride>bottom-bar>pause` | click | `DSN-14 · Paused — laptop` |
 | `DSN-14 · Paused — laptop>…>btn-1` (`End workout`) | click | `L04 Summary` |
 | `DSN-14 · Paused — laptop>…>btn-2` (`Continue`) | click | `DSN-14 · Resuming — laptop` |
 | `DSN-14 · Resuming — laptop>cmp / dialog` | after-delay 5 000 ms | `L03 Ride` |
