@@ -52,7 +52,7 @@ claim it.
 | `09 Settings` | m | The settings list: `ATHLETE` (heading only, with the FTP and max-HR steppers at the bottom), `DEVICES → Paired devices 3` and `Cluster → Pixel 8 · phone`, `SIGNALS` with Interval countdown / Workout end / Notice tones toggles, `SYNC → Intervals.icu Connected`, `PRIVACY & DATA → Privacy & data 2 of 5 granted`, `WORKOUTS → Restore starter workouts`, and a footer `Version 0.1.0 · schema 3 · no telemetry`. |
 | `10 Pair device` | m | `Add device`: a `NEARBY` list of three tiles (Wahoo Kickr `Trainer`, Assioma pedals `Power`, Garmin HRM `Heart rate`), each with a three-dot score and a `Pair` link, the note `Only one trainer can control at a time.`, and `Back` / `Scan again`. |
 | `11 Notice dialog` | m | Frame 04 behind a dialog: severity icon, `ERG target not taken`, `The trainer accepted the target but power did not follow for 28 s.`, and two equal actions `Pause` / `Sim`. |
-| `12 Sync` | m | One destination: `Intervals.icu`, `Connected · nothing synced yet`, `SYNC PER CATEGORY` with four switches (Metadata, Workout download, Workout library, Ride upload), the local-only note and a destructive `Disconnect`. |
+| `12 Sync` | m | The existing `Intervals.icu` destination plus the two new entries `Strava` and `Garmin Connect` (`Not connected`), a `Field mapping` row, the four category switches, and the queue with `Strava upload` `Later · next attempt 15:10`. |
 | `13 History` | m | Five ride rows (date, `1:04:12 · 512 kJ`, `synced` / `not synced` / `local only`) under `DECEMBER 2026` and a tab bar. No filter, no workout name column, no row action. |
 | `L01 Workouts` | L | The laptop library: nav rail, `Workouts` / `5 sessions · 30 to 120 min`, `YOUR WORKOUTS` plus 30 / 60 / 90 / 2 HOURS groups, 108-high rows with a 420×68 preview, and `New workout` in the header. No primary action and no row start. |
 | `L02 Ready to ride` | L | The laptop pre-ride check: `4 sensors ready · ERG` in the header, three `cmp / stepper` instances at `489,13004` / `13100` / `13196` (FTP 225 W · max HR 185 bpm · scale 100 %) with their bounds and no Settings path, a `MODE` ERG\|SIM segmented control, a five-row category/device/status table including `Second power — Not selected`, and `Back` / `GO`. |
@@ -63,7 +63,7 @@ claim it.
 | `L07 Settings` | L | Two-column laptop settings: `Athlete` (FTP, max HR), `Workouts` (Restore starter workouts), `Signals` (three toggles), `Privacy & data 2 of 5 granted`, and full-width `Sync → Intervals.icu Connected` then `Cluster — 3 members · 2 leases · Pixel 8 controls ›` rows. |
 | `L08 Devices` | L | The laptop device table: `CATEGORY / DEVICE / CONNECTION / SIGNAL / PRIORITY`, seven rows (power, cadence, heart rate, trainer control, second power, fallback trainer, fallback power with `Not configured`), signal `Good` / `Weak`, priority `1`, and `Add device` in the header. |
 | `L09 Notice rail` | L | The laptop ride screen with an actionable notice in the reserved rail: a 984×56 band across the top of the chart panel (424,88) holding `cmp / notice-row` — `ERG target not taken` / `The trainer took 203 W but power did not follow for 28 s.` — and the two fixed slots `Pause` / `Sim` at 96×32. No dialog, no scrim, no top-bar chip. The plot area below is the same box as `L03`. |
-| `L10 Sync` | L | The laptop sync screen: `Intervals.icu`, `Connected · nothing synced yet`, the same four category switches, the local-only note and `Disconnect`. |
+| `L10 Sync` | L | The laptop sync surface: `Intervals.icu` plus `Strava` and `Garmin Connect` (`Not connected`), `Field mapping`, the four category switches and `Disconnect`. |
 | `L11 Summary details` | L | The laptop ride detail as a graph: a 1152×520 two-axis chart, one facts line (`1:04:12 · 50:00 recorded · 171 W avg · 268 W max · 512 kJ · SS 30:00 · 87 rpm · 142 bpm`), one devices line and a `snapshot` line, plus one `Export` `cmp / button-secondary` 200×40 at 1216,812 — bottom-right, the only control on the screen. |
 | `L12 History` | L | The laptop history table: `DATE / WORKOUT / DURATION / AVG W / WORK / SYNC`, six rows, `6 rides · all synced`. No filter or sort control and no per-row action. |
 
@@ -225,7 +225,7 @@ under their new capabilities.
 
 ### CAP-06 — Interoperability and sync
 
-15 features · **10 shown**, 0 partial, 4 missing, 1 interaction only.
+15 features · **11 shown**, 1 partial, 2 missing, 1 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -238,8 +238,8 @@ under their new capabilities.
 | `SYNC-07` | 404 | Show per-ride and per-destination sync state (queued, uploading, synced, conflict, failed)… | `DSN-07 · Conflict — phone`, `DSN-07 · Audit log — laptop` | **shown** | `QUEUE` gives per-destination state (`Queued` next attempt 2 h, `Uploading` 45 s left, `Failed` HTTP 429 15:10, `Conflict`); the audit log is its own frame. |
 | `SYNC-08` | 405 | Provide a manual re-sync and repair action per ride and destination that is safe to run… | `DSN-07 · Upload failed — retry and repair — phone` | **shown** | `Retry now` and `Repair` sit side by side for the failed row, with `Repair re-uploads the ride from the local copy and resets the backoff`; the sheet belongs to one ride and one destination, so the action cannot silently re-send work the athlete has not looked at. |
 | `SYNC-09` | 406 | Store service credentials encrypted at rest, never in logs, and support rotation without… | `12`, `L10`, `DSN-07 · Credential rejected — phone`, `DSN-07 · Audit log — laptop` | **shown** | `DSN-07 · Credential rejected — phone` draws the 401 on the saved key (`•••• 7f2a`, saved 2 Dec, state Paused) with `Replace key` / `Turn sync off` and `The old key is deleted when the new one is saved. Queued rides are kept.` The audit log keeps both events (`Saved key rejected — HTTP 401`, `New API key saved`) and never the key itself. |
-| `SYNC-10` | 407 | Import activities from Garmin Connect through the free Personal API (pull-only, JSON and FIT)… | — | **missing** | No Garmin import surface (should). |
-| `SYNC-11` | 408 | Upload rides to Strava within its application rate limits and record the upload ID. | — | **missing** | No Strava destination (should). |
+| `SYNC-10` | 407 | Import activities from Garmin Connect through the free Personal API (pull-only, JSON and FIT)… | `12`, `L10` | **partial** | The Garmin Connect entry is drawn on both clients (`Not connected`, `Pull-only · JSON, FIT`); no import-in-progress row. |
+| `SYNC-11` | 408 | Upload rides to Strava within its application rate limits and record the upload ID. | `12`, `L10` | **shown** | Strava destination row (`Connected`) carries its identity `upload 2847193642 · ride 8f3c2a1b`; the queue row `Strava upload` states the rate limit in one line — `Later · next attempt 15:10` — with chip `Queued`. |
 | `SYNC-12` | 409 | Map fields explicitly per destination (name, description, privacy, sport type) with… | — | **missing** | No per-destination field mapping or opt-out. |
 | `SYNC-13` | 410 | Propagate deletions as tombstones so a ride deleted locally is not re-uploaded by a later… | — | **missing** | Internal tombstone propagation; no surface. |
 | `SYNC-14` | 411 | Push structured workouts to Garmin through the Training API (business tier), only if that… | — | **withdrawn** | **Withdrawn 2026-12-12: Garmin workout push.** Never drawn; the direction was already reversed to import on 2026-12-07, and the operator withdrew the row rather than keep a second destination's push in scope. |
@@ -389,10 +389,10 @@ frame), so no trace, block, gridline or tick moved with the rule.
 | CAP-03 — Workout library and execution | 27 | 20 | 1 | 1 | 5 | 0 | 2 | 74 % |
 | CAP-04 — Ride persistence and history | 14 | 10 | 0 | 3 | 1 | 0 | 0 | 71 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 0 | 9 | — |
-| CAP-06 — Interoperability and sync | 15 | 10 | 0 | 4 | 1 | 0 | 0 | 67 % |
+| CAP-06 — Interoperability and sync | 15 | 11 | 1 | 2 | 1 | 0 | 0 | 73 % |
 | CAP-07 — Platform and operations | 23 | 17 | 1 | 2 | 3 | 0 | 0 | 74 % |
 | CAP-08 — Local multi-device cluster | 21 | 20 | 1 | 0 | 0 | 0 | 0 | 95 % |
-| **Total** | **132** | **100** | **4** | **14** | **12** | **2** | **11** | **76 %** |
+| **Total** | **132** | **101** | **5** | **12** | **12** | **2** | **11** | **77 %** |
 
 Eleven rows are `dropped` and excluded from the active totals: the nine CAP-05 analysis rows plus
 `WKT-14` and `WKT-15`, deleted from `docs/requirements.md` on 2026-12-07. ANA-10, ANA-11 and ANA-12
@@ -459,10 +459,10 @@ is withdrawn (§22) and `CLU-15`/`CLU-19` are drawn (§24); `DEV-03` moves to th
 | 1 | `DATA-03` — History filterable by date range and template (must) | shown | Closed 2026-12-12: the row is drawn on both surfaces (`13` 358 × 40 at `16,72`; `L12` 1152 × 40 at `264,64`), rows stay at `144` / `104`, and the empty result keeps its `Clear filters`. |
 | 2 | `CLU-12` — The cluster notice set (should) | shown | Seven announcements in the 56 px band: role change, quorum loss, restoration, link-score step, controller change, peripheral lost and pairing request — each a `Tone` variant of `notice-row` (no dot override), one line of copy, no explanatory sentence. The conflict frame's event remains a `statement-block`. |
 | 3 | `DATA-08` — Rename and annotate a ride (should) | withdrawn | **Withdrawn 2026-12-12: editing rides is out of scope.** Trim, rename and annotation left the product; the phone edit sheet, the laptop edit dialog and the trim frame were deleted (WP 379 and story 565 `Rejected`). |
-| 4 | `SYNC-11` — A Strava destination (should) | missing | One destination is drawn; the row asks for a second with its own rate limit and its own upload ID. |
+| 4 | `SYNC-11` — A Strava destination (should) | shown | Closed 2026-12-12: Strava destination on `12`/`L10`, upload id on the row, `Later · next attempt 15:10` in the queue. |
 | 5 | `SYNC-12` — Explicit field mapping per destination (should) | missing | No mapping table and no per-field opt-out; `SYNC-16`'s four switches are the only control over what crosses. This is the second destination's surface, kept with `SYNC-11`. |
 | 6 | `CLU-23` — Show replication state without blocking a ride (should) | partial | `REPLICATION` gives last convergence, the pending count and the state word per device, but the notice for a peer's newer value replacing a local one is still absent — the reconverged header sentence is the only trace. |
-| 7 | `SYNC-10` — Garmin Connect import (should) | missing | The sync story is one destination deep: a Garmin library import is the one missing entry point, and the other sync rows are drawn. |
+| 7 | `SYNC-10` — Garmin Connect import (should) | partial | Garmin entry drawn `Not connected` (`Pull-only · JSON, FIT`); no import-in-progress row. |
 
 Close behind: `ERG-04` (setpoint entries in the connection log) and `PLT-14` (token proof, which no
 read of the text can settle). `CLU-15` and `CLU-19` left this list in §24 — the capability mark is

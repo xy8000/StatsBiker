@@ -81,3 +81,30 @@ queue row it came from.
   (44×24 track + 20 knob). Every screen that shows a preference redraws them.
 - **`cmp / log-row`** — the audit-log table is text rows at fixed x offsets; a second table
   (per-ride log, DSN-09) would duplicate the column layout.
+
+## 2026-12-12 — destinations (SYNC-10 / SYNC-11)
+
+`12 Sync` and `L10 Sync` were extended in place; neither frame moved.
+
+| | phone `12 Sync` | laptop `L10 Sync` |
+|---|---|---|
+| frame | `0, 9524` · 390 × 1056 (was 844) | `0, 19280` · 1440 × 1116 (was 900) |
+| header | title `Sync` | title `Sync`, subtitle `1 conflict · 3 waiting` |
+| destinations | `DESTINATIONS` 16,9604; three `cmp / list-tile` 358 × 72 at 9624 / 9704 / 9784 | `DESTINATIONS` 264,19368; three `cmp / pref-row-wide` 1152 × 56 at 19392 / 19448 / 19504 |
+| categories | four `cmp / toggle-row` 358 × 56 at 9968 / 10024 / 10080 / 10136 | four 1152 × 56 at 19688 / 19744 / 19800 / 19856 |
+| queue | four 358 × 44 rows at 10226 / 10270 / 10314 / 10358 | four `cmp / queue-row` 1152 × 56 at 19952 / 20008 / 20064 / 20120 |
+
+The existing `Intervals.icu` destination stays; the two new entries are Strava and Garmin.
+
+| destination | state | identity |
+|---|---|---|
+| `Intervals.icu` | Connected | `synced 4 min ago` |
+| `Strava` | Connected | `upload 2847193642 · ride 8f3c2a1b` |
+| `Garmin Connect` | Not connected | `Pull-only · JSON, FIT` |
+
+**Rate limit is one row, not a sentence.** The Strava queue row (`Strava upload`) carries
+`Later · next attempt 15:10` under a `Queued` chip — the same label/meta/chip language as the
+three older rows.
+
+Four new `cmp / pref-row-wide` instances (three destinations plus the field-mapping entry) and
+three `cmp / list-tile` instances; no new master.
