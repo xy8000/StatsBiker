@@ -164,3 +164,16 @@ addresses the reader · **why** explains mechanism, provenance or UI behaviour �
 - `DSN-02 · Stale — laptop ride`: diff bbox (463,147)-(1400,557), 68 162 px changed.
 - `DSN-02 · Reconnected — laptop ride`: same transform applied; boxes read back.
 - `L12 History`: filter band diff (280,64)-(752,104), 17 501 px changed; nothing outside the row.
+## Operator follow-up, same day — three strings
+
+- `03 Pre-ride check` — `requested 60:00 · built 60:00` (358×13 at `16, 4013`), a **dup** of the
+  `60:00` in `DURATION · FROM THE REPEAT COUNT` 64 px above (`y 3905–3949`). The earlier pass had
+  kept it as "findings item 6"; the operator removed it. 34 → 33 text nodes.
+- `DSN-07 · Credential rejected — phone` — body **rewritten**, not removed:
+  `Intervals.icu answered HTTP 401 for the saved API key. Sync is paused for all categories until a
+  new key is saved.` → `Intervals.icu refused the saved key.` / `Sync stays paused until a new one is
+  saved.` Reason codes **why** (mechanism) and a status code the athlete cannot act on; one fact
+  line plus at most one consequence line, same 326×52 box.
+- `DSN-12 · Library error` (both clients) — the four per-file reasons left the screen with the
+  inline block; the dialog carries a count only (`4 of 8 templates`). See
+  `fixes-2026-12-12-eight.md` §4 for the open `WKT-13` question.

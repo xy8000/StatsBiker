@@ -2086,6 +2086,11 @@ was rewritten in that language and the state was drawn rather than described.
   `rep-dec` / `rep-dec-label` stay at `1.0`.
 - `DSN-04 · Detail — phone`: `inc` / `inc-label` 44 × 36 at `728, 20866`, the same
   two fills at `0.35`; `dec` / `dec-label` at `1.0`.
+- **Corrected the same afternoon — the state belongs to the bound, not to 3.** `+` is dimmed at
+  **99** and `−` at **1**; a count of 3 is nowhere near either, so `DSN-04 · Detail — phone`
+  reverted `inc` / `inc-label` from `0.35` to `1.0` and `DSN-04 · Detail — repeat 4` draws **4**
+  repeats with the `+` at `1.0`. No frame sits at 99, so no frame carries the disabled `+`; the
+  variant stays in the master. `fixes-2026-12-12-eight.md` §3.
 - No frame changes a string; the count on both screens stays 3 of the 1–99 range
   and the duration keeps following it. A 99-repeat plan was not drawn — 99 blocks
   of 10 min is a 17-hour workout and a 99-tooth comb, not a profile; the bound is
