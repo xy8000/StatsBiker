@@ -9,10 +9,10 @@ StatsBiker Penpot file.
 | Property | Value |
 | --- | --- |
 | Board origin | `-2600, 0` |
-| Board size | `2600 × 2932` (was `2600 × 2796` for the device rows, `2600 × 1400` before that) |
+| Board size | `2600 × 3230` (was `2600 × 2932`; the row masters added 2026-12-12 sit in a new band at `y = 2920…3192`) |
 | Gutter | `32 px` horizontal and vertical |
-| Masters | 46 (was 44 before `pref-row-wide` + `device-table-row`; 43 before `dialog`; 31 before the device rows) |
-| Board children | 55 = 46 masters + 7 `caption / …` strips + `Text` + 1 stray (`cluster-row-phone-tmp` at `-3300, 2500` outside the board; the 100×100 white `Board` at the board's right edge was deleted 2026-12-12) |
+| Masters | 50 (was 46 before `switch`, `toggle-row`, `queue-row` and `permission-row`; 44 before `pref-row-wide` + `device-table-row`; 43 before `dialog`; 31 before the device rows) |
+| Board children | 59 = 50 masters + 7 `caption / …` strips + `Text` + 1 stray (`cluster-row-phone-tmp` at `-3300, 2500` outside the board) |
 
 The board is laid out as five horizontal bands, in this order:
 
@@ -580,3 +580,158 @@ property values, the instance switch and direct instantiation all work. Reported
 - Exports rendered: `L07 Settings`, `DSN-08 · Data & privacy — laptop`, `DSN-01 · Devices — roles and
   states`, `07 Free ride`, `11 Notice dialog`, `DSN-02 · Gap token — phone stats`,
   `DSN-11 · Export — phone`, `COMPONENTS`.
+
+## Toggle, queue and permission rows — 2026-12-12 (second pass)
+
+Four masters close the last hand-built row families on `L07`, `L10` and `L06`. All measurements
+below are page or frame coordinates as noted; every host row was measured first.
+
+### What was hand-built before
+
+**Seven toggle rows.** `L07 Settings` `sig-countdown` / `sig-end` / `sig-tones` (560 × 56 at
+`0, 45/101/157` inside `col-signals`) and `L10 Sync` `row-metadata` / `row-workout-download` /
+`row-workout-library` / `row-ride-upload` (1152 × 56 at `264, 112/168/224/280`). Every one held
+just a label and a `switch` board:
+
+| Part | L07 ×3 (On) | L10 ×4 (Off) |
+| --- | --- | --- |
+| label | text 15/600 `#F2F5F9`, 460 × 56 at `0, 0`, left/centre | same at 1000 × 56 |
+| switch box | 44 × 24 at `516, 16`, radius 999 | 44 × 24 at `1108, 16`, radius 999 |
+| track (the box fill) | `#5B8CFF`, no stroke | `#212936`, no stroke |
+| knob | ellipse 20 × 20 at `22, 2`, `#F2F5F9` | rectangle 20 × 20 at `2, 2`, radius 999, `#A7B1C0` |
+| state word | none — state was carried by colour + knob side only | none |
+
+No state word existed in either family, so the seven rows show state only optically.
+
+**Four queue rows.** `L10 Sync` `row-metadata-q` … `row-upload-q`, 1152 × 56 at `264, 428/484/540/596`.
+Label 13/600 `#F2F5F9` at `0, 8` (700 × 16), meta 11/400 `#A7B1C0` at `0, 30` (900 × 14), and
+`cmp / sync-state-chip` 120 × 24 at `1032, 16` (the row's right edge is 1152, so the chip sits flush).
+Dividers are siblings (`div-queue`, 1152 × 1 at `y = row + 55`), not children of the row.
+
+**Five permission rows.** `L06 Setup` `setup-column` at `264, 104`, rows 1152 × 64 at
+`0, 0/72/144/216/288`. Children in z-order: `checkbox` 24 × 24 at `0, 20` (granted: fill `#3DD68C`
+plus a `✓`; denied: 1 px `#FF6B6B` inner stroke; not asked: `#46536A`), `title` 15/600 at `44, 14`
+(600 × 20), `purpose` 13/400 at `44, 36` (700 × 18; 660 on `perm-location`), `status` 196 × 24 at
+`840, 20` (`icon` 16 × 16 at `0, 4` holding a dot 8 × 8, or a 14 × 14 `#FF6B6B` triangle + `!`;
+`status-label` 12/400 at `26, 0`), optional `btn-open-settings` 120 × 40 at `704, 12`, and the
+transparent `row-hit` 1152 × 64 at `0, 0` as the last child. `704 + 120 = 824`, `840 − 824 =`
+**16 px** — the gap fixed earlier today is now encoded by the master.
+
+### `cmp / switch` — 44 × 24, variant `State` = `On` | `Off`
+
+**Variants, not two masters.** The two states differ only in values (track fill, knob fill, knob
+x): anatomy is identical, so this is exactly the case a variant exists for. One library entry named
+`switch` means a screen never looks up `switch-on`/`switch-off`, and switching state that already
+works in this file — `instance.switchVariant(0, 'On')` — is verified on nested copies (see adoption
+below). `swapComponent(master)` would also work, but it needs the caller to hold a master reference.
+
+| Part | Off | On |
+| --- | --- | --- |
+| `track` (the board itself) | 44 × 24, r999, `#212936` | 44 × 24, r999, `#5B8CFF` |
+| `knob` | ellipse 20 × 20 at `2, 2`, `#A7B1C0` | ellipse 20 × 20 at `22, 2`, `#F2F5F9` |
+
+Container at page `-1446, 3016` (104 × 176); masters at `-1416, 3046` (`Off`) and `-1416, 3138`
+(`On`). No stroke, matching the seven hand-built switches.
+
+### `cmp / toggle-row` — 1152 × 56, one master
+
+**One master, not a `State` variant.** A toggle row is label + optional meta + optional state word
++ a right-aligned switch slot; the *only* thing that changes between rows is the nested switch, and
+that is a variant component in its own right. A second row master would duplicate the row anatomy
+to change one child. The master ships with `State = Off`, and the three On rows were switched with
+`switchVariant(0, 'On')` on the nested copy — measured to work, so the row needs no variant of its
+own.
+
+| Child | Box | Style |
+| --- | --- | --- |
+| `label` | `0, 0` · 1000 × 56 | 15/600 `#F2F5F9`, left, vertically centred |
+| `meta` | `0, 30` · 700 × 14 | 13/400 `#A7B1C0` — **hidden** (two-line slot) |
+| `state` | `940, 0` · 150 × 56 | 13/600 `#A7B1C0`, right, vertically centred — **hidden** (state word; no host row ever showed one) |
+| `switch-slot` | `1108, 16` · 44 × 24 | transparent; holds a `cmp / switch` instance at `0, 0` |
+
+Position page `-1416, 2920`. **7 instances, 2 frames** — `L07 Settings` (3, switch `On`) and
+`L10 Sync` (4, switch `Off`). Per-instance overrides are text, box and visibility only: label 460
+wide on the 560 rows, `switch-slot` at `516, 16` on the same rows; `meta`/`state` stay hidden on all
+seven. No row moved: every box is identical before and after (`0/45`, `0/101`, `0/157`; `264/112`,
+`…/168`, `…/224`, `…/280`), and the label still reads the same string at the same box.
+
+### `cmp / queue-row` — 1152 × 56
+
+| Child | Box | Style |
+| --- | --- | --- |
+| `label` | `0, 8` · 700 × 16 | 13/600 `#F2F5F9`, left, vertically centred |
+| `meta` | `0, 30` · 900 × 14 | 11/400 `#A7B1C0` |
+| `cmp / sync-state-chip` | `1032, 16` · 120 × 24 | nested variant instance (`State`) |
+| `divider` | `0, 55` · 1152 × 1 | `#2A3340` — **hidden** (the frame's `div-queue` siblings carry the rule) |
+
+Position page `-2600, 3016`. **Column grid: `0 | 1032 | 1152`** — a 1032 px text column (label 700,
+meta 900, both left-aligned at 0) and a 120 px state column flush to the right edge, 16 px top pad
+on the chip (24 high in a 56 row). The divider sits at `55`, so the rule belongs to the row's own
+1 px bottom, not to the gap below it.
+
+**4 instances, 1 frame** (`L10 Sync`): `row-metadata-q` `Conflict`, `row-download-q` `Queued`,
+`row-library-q` `Uploading`, `row-upload-q` `Failed`. Each instance overrides `label`, `meta` and
+the nested chip's `State`; the chip's own label follows the variant (`Conflict`/`Queued`/…), so the
+row never types the state twice.
+
+### `cmp / permission-row` — 1152 × 64
+
+| Child | Box | Notes |
+| --- | --- | --- |
+| `checkbox` | `0, 20` · 24 × 24, r4 | board; default 1 px `#46536A` inner; granted `#3DD68C` fill; denied `#FF6B6B` |
+| `checkbox / tick` | `0, 0` · 24 × 24 | `✓` 13/600 `#0B1020`, centred — **hidden** (shown only when granted) |
+| `title` | `44, 14` · 600 × 20 | 15/600 `#F2F5F9`, left; `verticalAlign` top/centre overridden per row |
+| `purpose` | `44, 36` · 700 × 18 | 13/400 `#A7B1C0` (660 on the denied row) |
+| `action-slot` | `704, 12` · 120 × 40 | **hidden**; `bg` 1 px `#46536A` r8 + `label` `Open settings` 13/600 |
+| `status` | `840, 20` · 196 × 24 | holds the icon column and the state word |
+| `status / icon` | `0, 4` · 16 × 16 | `dot` 8 × 8 at `4, 4`; `triangle` 14 × 14 + `bang` `!` hidden unless denied |
+| `status / status-label` | `26, 0` · 160 × 24 | 12/400 `#A7B1C0`, left, centred |
+| `row-hit` | `0, 0` · **1152 × 64** | transparent board, **last child** — the whole-row hit area stays on top |
+
+Position page `-2600, 2920`. Columns: checkbox `0…24`, text `44…704`, action `704…824`, **16 px
+gap**, status `840…1036`. **5 instances, 1 frame** (`L06 Setup`): Bluetooth (granted), Location
+(denied + action), Background activity, Notifications, Battery optimisation (not asked). The
+`row-hit` box, the action box and the 16 px gap are identical on every instance.
+
+### `cmp / list-tile` — dot on the label's cap centre
+
+The master's name is `textBounds` `y = 12.203`, height 16 (the content box; 13/400). An `H` probe at
+13/400 exports a 9 px-tall cap, its cap top 3.0 px below the bounds top, so the cap centre is
+`12.203 + 3.0 + 8.4/2 = 19.35` in master coordinates. The dot was at `y = 18`, centre **21.0** —
+**1.65 px low**, the number `master-gaps.md` recorded.
+
+| | Dot box | Dot centre | Label cap centre | Delta |
+| --- | --- | --- | --- | --- |
+| Before | `16, 18` · 6 × 6 | 21.0 | 19.35 | **+1.65** |
+| After | `16, 16.35` · 6 × 6 | 19.35 | 19.35 | **0.00** |
+
+**18 instance roots, not 84.** A per-frame traversal for shapes whose `component()` is `list-tile`
+returns 18 instances (+ the master); every descendant of an instance also reports the same component,
+and the old count of 84 was that shape count, not instances. Seventeen followed the master edit with
+no override; the two `DSN-01 · Pair — nearby and role` tiles (`tile-power`, `tile-hrm`) carried a
+local dot `y` override at 18 and were set to 16.35 explicitly. Export diff of the master before/after:
+**39 changed pixels, all inside `(15…22, 16…24)`** — the dot and its antialiasing. No other box moved.
+
+### `cmp / dialog` — nested format control
+
+The `body` slot (358 × 136 at `24, 50`) now hosts a real `segmented-3` copy. The Export state's
+`fmt` (358 × 40 at body `0, 56`) was moved **out of the sibling `dialog-body` and into the master's
+`body`**, hidden in the master. `DSN-11 · Export — laptop` shows it with a `visible` override on the
+nested copy; `Exporting`, `Exported` and `Export failed` leave it hidden. The Export frame's
+1440 × 900 export is **pixel-identical** to the pre-change baseline (`ImageChops.difference(...).getbbox()
+is None`). `contents`, `fmt-label` and `fmt-caption` still live on the sibling `dialog-body`; the
+control alone is now single-source. This also settles the old "a copy cannot contain a copy" note:
+the master accepted the nested instance and every copy inherited it.
+
+### Verification (2026-12-12, second pass)
+
+- Page root: **103** boards; every frame box unchanged (`L07 0,18300`, `L10 0,19280`, `L06 0,10700`,
+  the phone frames at their previous origins).
+- `COMPONENTS`: **59** children, **50** library entries, board `2600 × 3230`.
+- Instance counts: `toggle-row` 7, `queue-row` 4, `permission-row` 5, `switch` 7 (nested), `list-tile`
+  18.
+- Rows: 0 box deltas, 0 text deltas on all 16 adopted rows; the 7 toggle labels keep 15/600 and their
+  width (460 on L07, 1000 on L10), the 4 queue labels keep 13/600 + 11/400, and the 5 permission rows
+  keep `row-hit` 1152 × 64 as the last child and the 16 px action gap.
+- Overlaps on the touched frames: only the standing pairs (`screen-header × nav-rail`, row × its 1 px
+  divider, `div-sync × Cluster row`); 0 new pairs.

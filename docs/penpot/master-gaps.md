@@ -33,10 +33,13 @@ that names a **device** carries `TRANSPORT` (`Wired` / `Wi-Fi`, CLU-01's link cl
 never a rating: a laptop can have a good Wi-Fi link and a bad link to its trainer. A
 `lost` peripheral carries no score, and the election weight is never shown at all.
 
-**Masters deliberately left alone.** `cmp / list-tile` measures **1.65 px** low on the
-same rule (dot centre 21 vs cap centre 19.35 for its 13/400 name). It is an
-84-instance master used on frames outside this pass, so correcting it is its own
-change — doing it here would have moved pixels on screens this pass did not touch.
+**The dot on a 13/400 name.** `cmp / list-tile` measured **1.65 px** low on the same rule (dot
+centre 21 vs cap centre 19.35 for its 13/400 name). The 2026-12-12 component pass corrected the
+master to `y = 16.35` (dot centre 19.35). The page has **18 instance roots**, not the 84 the earlier
+note cited: every descendant of an instance also reports the instance's component, so 84 was a shape
+count. Two `DSN-01 · Pair — nearby and role` tiles carried a local dot-`y` override and were moved
+explicitly; the other 16 followed the master. The master's export changed only inside the dot's own
+7 × 8 px box.
 
 ## Header geometry — three shells, one rule
 
@@ -532,13 +535,14 @@ typography: label 15/600 `#F2F5F9` in a 300 × 56 box, value 13/400 `#A7B1C0` ri
 remaining 852, chevron 16/400 at 1128, hairline at `0, 55`. `meta` (13/400, `0, 30`, 300 × 14) is the
 hidden two-line slot; `chevron` and `divider` are hidden unless the row needs them.
 
-**What stays hand-built, and why.** Seven toggle rows (`L07` × 3, `L10` × 4) carry a 44 × 24 `switch`
-board the row master has no slot for — that is a missing `toggle-row` master, listed as a gap, not a
-row that failed adoption. Four `L10` queue rows (13/600 label + 11/400 meta + `sync-state-chip`) are a
-different composition. `L06` permission rows and `L12`/`DSN-06` history rows are not settings rows.
-The two `pref-row` instances on `DSN-08 · Heart-rate zones — laptop` stay at 464 because their frame
-places them at `264` and `952` — a 688 pitch that does not match the 560/856 grid; resizing them to
-560 would put them off the column, which is a layout decision for that frame, not a master gap.
+**Rows that used to sit outside this master now have their own.** Seven toggle rows (`L07` × 3,
+`L10` × 4) were hand-built around a 44 × 24 `switch` board with no slot in a label/value row; they are
+now `cmp / toggle-row` (single master, nested `cmp / switch`). Four `L10` queue rows are
+`cmp / queue-row`; the five `L06` permission rows are `cmp / permission-row`. `L12`/`DSN-06` history
+rows remain a different composition. The two `pref-row` instances on `DSN-08 · Heart-rate zones —
+laptop` stay at 464 because their frame places them at `264` and `952` — a 688 pitch that does not
+match the 560/856 grid; resizing them to 560 would put them off the column, which is a layout
+decision for that frame, not a master gap.
 
 **Rule for new screens.** A settings row is `cmp / pref-row-wide` at the column width (1152 or 560:
 resize the instance, then resize `value` to the column remainder), with text overrides only. Do not
@@ -578,3 +582,53 @@ ride, so SIM is right. `L05 Free ride` carries no mode control at all.
 
 **`mode-switch` is superseded.** 0 instances; kept in the library until the operator decides on
 deletion. No new screen may use it — a mode appears once per screen, as `segmented`.
+
+## Toggle, queue and permission rows — added 2026-12-12 (second pass)
+
+**A row family is a master when its parts are always in the same places.** The seven toggle rows
+(`L07` × 3, `L10` × 4), four `L10` queue rows and five `L06` permission rows were the last hand-built
+row families on the laptop. They are now `cmp / toggle-row` (7 instances), `cmp / queue-row` (4) and
+`cmp / permission-row` (5), over `cmp / switch` (variant `State`, 7 nested instances).
+
+**`cmp / toggle-row` is one master, `cmp / switch` is a variant.** The row's only state-bearing child
+is the switch, and the switch already has `On`/`Off` as a variant. A `toggle-row` variant would
+duplicate the row anatomy to change one nested child. Instead: instantiate the row, set the label,
+and call `switchVariant(0, 'On' | 'Off')` on the nested switch copy — verified to work through the
+parent copy. The master's `state` word (13/600, right-aligned in a 150 × 56 box ending 18 px before
+the switch) is hidden because none of the seven host rows showed one; a screen that wants `On`/`Off`
+written out unhides it and types the state **once**, next to the switch that already says it.
+
+**`cmp / permission-row` keeps the hit area on top.** `row-hit` is a transparent 1152 × 64 board and
+the **last** child, so it covers the checkbox, the text and the `Open settings` button — that is the
+measured behaviour of all five host rows and the reason the master ends with it. The action column is
+`704…824`, the status column `840…1036`: the **16 px gap** is structural, not a per-row nudge. A
+permission row is granted / denied / not asked through values only: checkbox fill + stroke, `tick`
+visibility, `dot` vs `warn` visibility in `status/icon`, `status-label` text, and `action-slot`
+visibility.
+
+**What is still hand-built, and why.**
+
+- **DSN-07 phone queue rows.** `cmp / queue-row` encodes the 1152-wide laptop grid (`0 | 1032 |
+  1152`). The four DSN-07 phone frames carry 358-wide rows with the same label/meta/chip composition
+  (4 chips each, 16 total); they need a 358-wide variant of the master, not a resize — the chip column
+  and text widths are different values, and a resize alone would leave the chip at `1032`.
+- **The `08 Setup` phone permission rows.** That frame instances `cmp / list-tile` (5 tiles) for its
+  permissions, because the phone row has a dot and a right-aligned state word rather than the laptop's
+  24 px checkbox, action column and status icon. `cmp / permission-row` is the laptop composition;
+  the phone one stays on `list-tile` until it gets a `permission-row-phone`.
+- **`L08 Devices` and `DSN-01 · Add device` tables.** 7 + 4 rows at 1152 wide on their own column grid
+  (`0 / 260 / 560 / 884 / 1080`), single-line cells, 52 px rows on Add device. Still a gap.
+- **`L12 History` / `DSN-06` ride rows.** Eight children per row, a different anatomy (no chip, no
+  switch, a row-level action).
+- **`cmp / notice-card` and `cmp / notice-badge`.** Unchanged from Open gaps.
+
+**Rule for a new phone or laptop row.** Check the family first: toggle → `cmp / toggle-row` + nested
+switch; queue (laptop) → `cmp / queue-row` + chip `State`; permission (laptop) → `cmp / permission-row`
+with values only; anything 358-wide with a dot and a state word → `cmp / list-tile`. Never draw a
+44 × 24 pill with a knob, a label beside a chip, or a checkbox beside a title again.
+
+**The dialog body.** `cmp / dialog` now hosts one nested `segmented-3` in its `body` slot (hidden by
+default, shown on the `Export` state). `contents`, `fmt-label` and `fmt-caption` still live on the
+sibling `dialog-body` board, because copy content is per-state text and only the control is shared.
+The four export states stay one family: three carry the control hidden, one shows it, exports are
+pixel-identical.
