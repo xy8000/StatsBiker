@@ -317,7 +317,7 @@ under their new capabilities.
 | CAP-06 — Interoperability and sync | 16 | 10 | 0 | 5 | 1 | 0 | 63 % |
 | CAP-07 — Platform and operations | 24 | 18 | 1 | 2 | 3 | 0 | 75 % |
 | CAP-08 — Local multi-device cluster | 23 | 18 | 4 | 1 | 0 | 0 | 78 % |
-| **Total** | **138** | **99** | **8** | **19** | **12** | **11** | **72 %** |
+| **Total** | **138** | **101** | **6** | **19** | **12** | **11** | **73 %** |
 
 Eleven rows are `dropped` and excluded from the active totals: the nine CAP-05 analysis rows plus
 `WKT-14` and `WKT-15`, deleted from `docs/requirements.md` on 2026-12-07. ANA-10, ANA-11 and ANA-12
