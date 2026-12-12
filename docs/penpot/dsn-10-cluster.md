@@ -270,6 +270,31 @@ notice would contradict the table: `member-0` state `writes`, `Tab S6` role `Mir
 `2.9 s left`, `Power meter` still `lost`, `WRITES — resumed` with the four statement lines rewritten
 to the resumed state.
 
+### The four further kinds — `CLU-12` (2026-12-12)
+
+The band holds **one** notice, so each kind gets its own frame rather than a stack: eight new boards in
+a free row at `y 69 200`, one 56 px band each. Laptop: `— link step —` at `x 0`, `— controller change —`
+`1488`, `— peripheral lost —` `2976`, `— pairing request —` `4464`; phone twins at `6000 / 6480 / 6960 /
+7440`. Band `264,64` · 1152 × 56 laptop / `16,64` · 358 × 56 phone, notice at `0,6`, 44 high.
+
+| Kind | Tone | Copy (one line; `cause` hidden) |
+| --- | --- | --- |
+| link-score step (degrades) | `warning` `#F5A524` | `Trainer link stepped down · 2 bars` |
+| controller change | `info` `#5B8CFF` | `Pixel 8 now controls the trainer` (laptop) / `Trainer control moved to LP-XPS 15` (phone) |
+| peripheral lost | `warning` `#F5A524` | `Power meter lost · no samples` |
+| pairing request | `info` `#5B8CFF` | `Pairing request · Garmin Edge 530` |
+
+The band is the only element added to the content column: `members` +60, `quorum` +52, `leases` +38,
+`replication` +24; the `STORE —` line moves +44 and every section keeps its heading, rule and rows.
+Content bottoms at **900** (laptop) and **822** (phone); frames stay `1440 × 900` and `390 × 844`.
+The state under the notice is edited to agree with it: the trainer lease reads `●●○ · −71 dBm` on the
+link-step pair, and the laptop's controller-change frame moves `Trainer · CONTROLLER` from `LP-XPS 15`
+to `Pixel 8` (member `CONTROLS` follows).
+
+**Verified by numbers.** 8 notices, 0 dot overrides, dots `#F5A524` ×4 / `#5B8CFF` ×4; label widths
+1104 / 334 inside their rows; **0 new root overlaps** (the five standing `COMPONENTS` pairs are the
+only pairs on the page). Library `notice-row` instances **5 → 13**.
+
 **Verification by pixels** (`ImageChops`, full frame): `— failover —` bbox `(264,64)-(1416,120)`,
 **64 512** px — exactly the 1152 × 56 band; `— no quorum —` the same box and count; `— phone —`
 `(16,64)-(374,125)`, **20 322** px; `— restored —` `(264,41)-(1416,804)`, **75 850** px (header

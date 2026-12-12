@@ -87,7 +87,7 @@ deletions below. Thirty-three masters: the four dead ones — `mode-switch`,
 | 24 | `detail-panel` | cards and dialogs | -2600 | 1564 | 320 | 900 | 2 |
 | 25 | `notice-dialog` | cards and dialogs | -2210 | 1564 | 358 | 228 | 6 |
 | 26 | `empty-state` | cards and dialogs | -1820 | 1564 | 358 | 180 | 3 |
-| 27 | `notice-row` | cards and dialogs | -1430 | 1564 | 358 | 44 | 5 |
+| 27 | `notice-row` | cards and dialogs | -1430 | 1564 | 358 | 44 | 13 |
 | 28 | `dialog` | cards and dialogs | -1010 | 1564 | 406 | 274 | 6 |
 | 29 | `pref-row-wide` | form controls | -1416 | 1288 | 1152 | 56 | 32 |
 | 30 | `device-table-row` | form controls | -1416 | 1368 | 808 | 56 | 9 |
