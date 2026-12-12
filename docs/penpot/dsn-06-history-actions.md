@@ -99,6 +99,36 @@ retention laptop 4, delete laptop 5, backup laptop 4, retention phone 2, delete 
 backup phone 2. Everything with a master is an instance; the boards above are the only
 hand-drawn patterns, and each is named here so it can become a master.
 
+## History filter row — `DATA-03` (2026-12-12)
+
+**Measured before building.** Both history surfaces already carried the controls; what the
+laptop did not have was a row. `13 History` had `filters` at `16,72` · 358 × 40 with a
+`cmp / segmented` (176 × 40, `30 days` / `All`) and a `cmp / interval-chip` (124 × 24) inside a
+124 × 40 `chip-hit`. `L12 History` had the same three chips pinned in the 1440 header at
+`972 / 1104 / 1236, 12` — a fixed x that collides with the header title at 1200 (the title box
+is 796 wide from 324, ending 1120; the chips start at 972).
+
+| Frame | Row box | Range control | Template control | Sort | List |
+| --- | --- | --- | --- | --- | --- |
+| `13 History` | `16,72` · 358 × 40 | `cmp / segmented` 176 × 40 (`30 days` active / `All`) | `cmp / interval-chip` 124 × 24 in a 124 × 40 hit, label re-boxed `250…350` right, `▾` at `360,80` · 12 × 24 | — | rows at `144`, `month` at `120`: **unmoved** |
+| `L12 History` | `264,64` · 1152 × 40 | `cmp / segmented` 176 × 40 at row `16,0` | `cmp / interval-chip` 124 × 24 at row `208,8`, label `216…304`, `▾` at `580,72` | `cmp / interval-chip` 124 × 24 at row `356,8` (`SORT: NEWEST`) | `history-table` at `104`: **0 rows moved** |
+
+The laptop row takes the 40 px that already separated the 64-high header from the table at 104, so
+the table does not shift. Its three header chips were moved into the row; the `30 DAYS` chip was
+dropped because the range is now the segmented (one less `interval-chip` on the frame, one more
+`segmented`). A `clear-filters` 13/600 action sits at row `1032…1152,12`, **hidden** — it is shown
+only when a filter narrows the set, exactly like the empty state's own action, and it clears both
+controls rather than restoring a default.
+
+**Verification by pixels** (`ImageChops`, full-frame PNG):
+`13 History` bbox `(275,84)-(372,95)`, **458** changed px — the chip label and the caret.
+`L12 History` bbox `(280,20)-(1360,104)`, **21 865** changed px — header `972…1360, 12…52`
+(three chips out) and the row `280…745, 64…104` (segmented + two chips + caret). No other region.
+
+**Empty result.** `DSN-06 · No rides match — phone` still carries `cmp / empty-state` with
+`No rides match`, `No ride in this range used that template.` and the `Clear filters` action shown
+on its own 358 line; not touched by this pass.
+
 ## Still open
 
 - **`DATA-08` stays `partial`**: the trim revision is drawn end to end, rename and annotate have
