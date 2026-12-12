@@ -7,11 +7,11 @@ the 2026-12-12 sweep (§18) recounted the rows from the document: 139 is the fig
 can carry, because two deleted WKT rows were still inside the old sum.
 
 - **Design source:** Penpot, `Page 1`, 12 mobile frames (390×844) and 12 laptop frames (1440×900),
-  plus `COMPONENTS` (24 masters) and the MARKER board. Every frame was read child by child and
+  plus `COMPONENTS` (24 masters at the 2026-12-07 build; 52 at the 2026-12-12 sweep, §18) and the MARKER board. Every frame was read child by child and
   only text and named sub-boards were used as evidence.
 - **Requirement source:** OpenProject types 140 (8 capabilities, of which CAP-05 is closed) and
-  136 (141 active features after the 2026-12-07 analysis cut; the three withdrawn rows DEV-09,
-  LIVE-08 and LIVE-09 are kept). Nine analysis features (ANA-01…ANA-09) were deleted; ANA-10,
+  136 (139 active features after the 2026-12-07 analysis cut and the 2026-12-12 recount; the four
+  withdrawn rows DEV-09, LIVE-08, LIVE-09 and WKT-28 are kept). Nine analysis features (ANA-01…ANA-09) were deleted; ANA-10,
   ANA-11 and ANA-12 moved to CAP-04, CAP-02 and CAP-07. Test work package 310 was ignored. The
   139 active feature descriptions match `docs/requirements.md` verbatim.
 - **Built:** 2026-12-07; CAP-05 cut applied the same day.
