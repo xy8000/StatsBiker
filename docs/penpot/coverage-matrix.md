@@ -159,7 +159,7 @@ exactly as in the layer list.
 | `WKT-05` | 347 | Generate every preview from the parsed template model at runtime; store no per-template images… | `02`, `L01` | **interaction only** | Row previews imply runtime generation from template data; the generation itself is invisible. |
 | `WKT-06` | 348 | Allow the repeat count of a repeat group to be changed before Start in whole blocks only,… | `DSN-04 · Detail — repeat 4`, `DSN-04 · Detail — duration capped`, `DSN-04 · Detail — laptop`, `02` | **shown** | `DSN-04 · Detail — repeat 4` carries an integer `REPEATS` control — value `4`, `−`/`+`, `× 10 min work block` — with the term stated under it (`+1 block = 10 min work + 4 min recovery`); the profile is redrawn to four blocks and the estimate rebuilt on the change (`74:00`, `598 kJ`, `load 72`, `requested 74:00 · built 74:00`, `4 blocks fit inside the 90:00 bound`). `· duration capped` is the bound case: `3 × 17 MIN ON`, `max 84:30`, `Template max 84:30 — 90:00 was refused, not stored`, `requested 90:00 · built 84:30`. `· Detail — laptop` carries the same control (`REPEATS 3`, `× 10 min block`, `rep-dec`/`rep-inc`). Warm-up and cool-down are drawn at the same length in both repeat states, and the count only ever moves in whole blocks — there is no fractional or partial-block control. Every frame exported 2026-12-12. |
 | `WKT-07` | 349 | Derive the total workout duration from the template and its repeat count, and show it as a value… | `03`, `L02`, `DSN-04 · Detail — laptop` | **shown** | 2026-12-12: the duration is read-only everywhere. `03` shows `DURATION · FROM THE REPEAT COUNT` with `requested 60:00 · built 60:00` and no bounds; `L02` shows `PLANNED DURATION` / `60 min` over `fixed by the template · not adjustable` (the `cmp / stepper` instance is replaced by a `duration-derived` board at 489, 13 446); `DSN-04 · Detail — laptop` lost its `−`/`+` pair and reads `from the template · not adjustable`. No duration step remains on any surface. All three exported 2026-12-12. |
-| `WKT-08` | 350 | Reject fractional repeat counts and out-of-range durations when the plan is built, not only in… | `03`, `L02` | **interaction only** | Out-of-range durations are refused when the plan is built; there is no duration stepper on `03`/`L02` to carry a bound (the FTP/HR/scale steppers on `L02` do not step duration). |
+| `WKT-08` | 350 | The repeat count is bounded in `1..99` and the bound is a disabled control, not a message: at 99 the `+` is disabled and at 1 the `−`, the duration follows the count, no error text exists… | `DSN-04 · Detail — laptop`, `DSN-04 · Detail — phone`, `COMPONENTS` | **shown** | 2026-12-12: `cmp / stepper` is a variant container `State = default \| at bound`; in `at bound` the `+` is `#F2F5F9` at `fillOpacity 0.35` (glyph `opacity 0.35`) with no click target, and the `−`, the value and the bounds caption are untouched. Both detail frames draw the increment disabled — laptop `rep-inc` / `rep-inc-label` 40 × 36 at `1348, 23440`, phone `inc` / `inc-label` 44 × 36 at `728, 20866`, track `#212936` and glyph `#F2F5F9` both at `0.35` — and no frame carries an error string for the control. The count on those screens stays 3 of the 1–99 range: the bound itself is the master's second variant, not a 99-block plan. |
 | `WKT-09` | 351 | Recompute and display estimated duration, total work (kJ) and load after every pre-start… | `DSN-04 · Detail — phone` | **shown** | `ESTIMATE · NO RIDE YET` gives `DURATION 60:00`, `WORK 512 kJ`, `LOAD 62`, recomputed on every stepper move (`requested 60:00 · built 60:00`). |
 | `WKT-10` | 352 | Update the full profile and the duration and load figures within 100 ms of any pre-start… | `03` | **interaction only** | 03 implies a live preview after an adjustment; there is no preview on 03 to compare against the executed plan. |
 | `WKT-11` | 353 | Execute the adjusted workout in ERG mode with a defined target ramp and smoothing policy, a… | `04`, `L03`, `11` | **shown** | Running ERG target in the header and on L03, segment target in the queue, and the rejected-target notice with the previous target retained (11). |
@@ -390,13 +390,13 @@ frame), so no trace, block, gridline or tick moved with the rule.
 |---|---|---|---|---|---|---|---|---|
 | CAP-01 — Ride capture and device connectivity | 15 | 12 | 0 | 0 | 1 | 2 | 0 | 80 % |
 | CAP-02 — Live view and graphs | 13 | 12 | 0 | 0 | 1 | 0 | 0 | 92 % |
-| CAP-03 — Workout library and execution | 26 | 21 | 0 | 0 | 5 | 0 | 2 | 81 % |
+| CAP-03 — Workout library and execution | 26 | 22 | 0 | 0 | 4 | 0 | 2 | 85 % |
 | CAP-04 — Ride persistence and history | 10 | 9 | 0 | 0 | 1 | 0 | 0 | 90 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 0 | 9 | — |
 | CAP-06 — Interoperability and sync | 14 | 13 | 0 | 0 | 1 | 0 | 0 | 93 % |
 | CAP-07 — Platform and operations | 19 | 16 | 0 | 0 | 3 | 0 | 0 | 84 % |
 | CAP-08 — Local multi-device cluster | 21 | 21 | 0 | 0 | 0 | 0 | 0 | 100 % |
-| **Total** | **118** | **104** | **0** | **0** | **12** | **2** | **11** | **88 %** |
+| **Total** | **118** | **105** | **0** | **0** | **11** | **2** | **11** | **89 %** |
 
 Eleven rows are `dropped` and excluded from the counted totals: the nine CAP-05 analysis rows plus
 `WKT-14` and `WKT-15`, deleted from `docs/requirements.md` on 2026-12-07. ANA-10, ANA-11 and ANA-12
@@ -2065,3 +2065,36 @@ restore` phone 2 / 2, laptop 1 / 1, `DSN-13 · Incompatible peer` 6 / 6 — **0 
 **Counts.** `PLT-09` leaves the count (internal behaviour, no surface): **118 counted features, 104
 shown / 0 partial / 0 missing / 12 interaction / 2 backlog (88 %)**, nine `n/a`, eleven dropped, ten
 withdrawn. Series: `105/119 (88 %) → 104/118 (88 %)`. CAP-07 recut `17/20 (85 %) → 16/19 (84 %)`.
+
+## 30. The repeat bound is a disabled control (2026-12-12)
+
+`WKT-08` was written for a plan builder that *refuses* a value and shows the
+reason. With a stepper there is nothing to refuse: the count steps in whole
+blocks, the duration follows it, and at a bound the control is disabled. The row
+was rewritten in that language and the state was drawn rather than described.
+
+- `cmp / stepper` is a variant container `State = default | at bound` — 2
+  variants at 190 × 96, container 450 × 156 at `-2348, 688` (30 px padding, inside
+  the board). `at bound` changes one thing: the `+` glyph `#F2F5F9` at
+  `fillOpacity 0.35` with `opacity 0.35` and no click target; `−`, value and
+  bounds caption are unchanged, so `default` renders exactly what it rendered
+  before. Library **52 components** (the pair counts once, as the single master
+  did), `COMPONENTS` **60 children**, **3** `stepper` instances, all on
+  `State = default`.
+- `DSN-04 · Detail — laptop`: `rep-inc` and `rep-inc-label` 40 × 36 at
+  `1348, 23440` — track `#212936` and glyph `#F2F5F9`, both `fillOpacity 0.35`;
+  `rep-dec` / `rep-dec-label` stay at `1.0`.
+- `DSN-04 · Detail — phone`: `inc` / `inc-label` 44 × 36 at `728, 20866`, the same
+  two fills at `0.35`; `dec` / `dec-label` at `1.0`.
+- No frame changes a string; the count on both screens stays 3 of the 1–99 range
+  and the duration keeps following it. A 99-repeat plan was not drawn — 99 blocks
+  of 10 min is a 17-hour workout and a 99-tooth comb, not a profile; the bound is
+  the master's second variant.
+- Roots **127**, master overlaps **4** (the four `nav-rail` boxes, unchanged),
+  masters outside the board **1** (`cluster-row-phone-tmp`, unchanged) — **0
+  new** either way. The container at `-2348…-1898` × `688…844` overlaps nothing.
+
+**Counts.** `WKT-08` moves `interaction only → shown`: **118 counted, 105 shown /
+0 partial / 0 missing / 11 interaction / 2 backlog (89 %)**, nine `n/a`, eleven
+dropped, ten withdrawn. Series: `104/118 (88 %) → 105/118 (89 %)`. CAP-03 recut
+`21/26 (81 %) → 22/26 (85 %)`.

@@ -274,6 +274,29 @@ and differ only in width. Collapsing them into variants would be a separate piec
 work; until then all three stay next to each other in the form-controls band so the
 relationship is visible.
 
+### `stepper` is a variant container (2026-12-12)
+
+`cmp / stepper` carries the bound state as a variant, not as a second master:
+`State = default | at bound`, two variants at 190 × 96 in one container of
+450 × 156 at `-2348, 688` (30 px padding, inside `COMPONENTS`).
+
+| | `default` | `at bound` |
+|---|---|---|
+| `+` glyph `#F2F5F9` | `fillOpacity 1`, `opacity` unset | `fillOpacity 0.35`, `opacity 0.35` |
+| `+` cell (44 × 44, r 8) | no fill | no fill — the dimmed glyph is the whole state |
+| click target | one `+` | **none** — the cell is not an interaction |
+| `−`, value slot, bounds | unchanged | unchanged |
+
+The state is the same one the two detail frames draw on their hand-built repeat
+control: `DSN-04 · Detail — laptop` `rep-inc` / `rep-inc-label` (40 × 36 at
+`1348, 23440`) and `DSN-04 · Detail — phone` `inc` / `inc-label` (44 × 36 at
+`728, 20866`), track `#212936` and glyph `#F2F5F9` at `fillOpacity 0.35`,
+`rep-dec` / `dec` untouched at `1.0`. Nothing else moved: **52** library
+components (the pair counts once), **60** `COMPONENTS` children, **3** `stepper`
+instances on `State = default`, page root **127**, 0 new master overlaps (the
+four `nav-rail` pairs and the one master outside the board — `cluster-row-phone-tmp`
+— are unchanged).
+
 ## Known, out of scope
 
 - **Unresolved library entries.** `Text` and the seven `caption / …` strips carry

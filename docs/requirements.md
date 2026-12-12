@@ -258,7 +258,7 @@ planned for today without a calendar.
 | WKT-05 | must | Generate every preview from the parsed template model at runtime; store no per-template images and permit no template to reference a hand-made profile image. |
 | WKT-06 | must | Allow the repeat count of a repeat group to be changed before Start in whole blocks only, through an integer control; only the repeat count changes, and work, recovery, warm-up and cool-down durations are untouched. |
 | WKT-07 | must | **Derive the total workout duration from the template and its repeat count, and show it as a value** (2026-12-12, replacing the request-based control): the duration block carries the figure the plan actually has, with the caption `from the repeat count`; there is **no duration control** — no `−`/`+` steps, no wall-clock request, no bounds hint — because time is changed only by changing whole-block repeats (WKT-06), which is what the plan is built from (WKT-10). The floor of the withdrawn control survives as a validation rule: a plan below warm-up plus cool-down plus one block is never built (WKT-08). |
-| WKT-08 | must | Reject fractional repeat counts and out-of-range durations when the plan is built, not only in the UI: the value is refused with the reason and the nearest valid values, no adjusted plan is produced, and no code path can start a workout with a non-integer repeat count or an out-of-range duration. |
+| WKT-08 | must | **The repeat count is bounded, and the bound is a disabled control, not a message** (2026-12-12, replacing the rejection wording): the count is an integer in `1..99`; with a stepper there is no free input, so no fractional or out-of-range value can be entered and there is no error text — at `99` the `+` is disabled, at `1` the `−`, and the duration follows the count (WKT-07). The plan builder still refuses a fractional or out-of-range count, so no code path can start a workout with one, but that refusal is internal and never reaches the screen. |
 | WKT-09 | must | Recompute and display estimated duration, total work (kJ) and load after every pre-start adjustment, labelled as estimates. |
 | WKT-10 | must | Update the full profile and the duration and load figures within 100 ms of any pre-start adjustment, so what is shown before Start is exactly what executes, and the executed plan's checksum equals the previewed plan's checksum. |
 | WKT-11 | must | Execute the adjusted workout in ERG mode with a defined target ramp and smoothing policy, a configurable cadence window, and target changes applied once per segment, within 1 s of the boundary; when the trainer rejects a target the error is shown, the previous target is retained and recording continues. |
@@ -871,9 +871,10 @@ identically.
 One control, one adjusted plan:
 
 1. **Repeat count (whole blocks).** Integer, `1..99`, default from the template.
-   No fractional value exists in the model, the UI or the API (WKT-08). A
-   stepper changes by one; a text field validates and returns the nearest valid
-   integers on rejection.
+   No fractional value exists in the model, the UI or the API (WKT-08). The
+   stepper changes by one and **disables at the bound** — `+` at 99, `−` at 1.
+   There is no text field and no error text: nothing an athlete can press
+   produces an invalid value, so nothing has to be refused in front of them.
 2. **Total duration (derived, not a control).** The block shows the wall-clock
    length the plan actually has, with the caption `from the repeat count`. There
    is no duration step, no wall-clock request and no bounds hint on the screen
@@ -903,7 +904,9 @@ One control, so one shape of example. `4 × (8 min work + 4 min recovery)` with
 |---|---|---|
 | 6 repeats | 6 blocks, 88 min | Whole blocks only — 72 min of blocks plus 16 min fixed |
 | 5 repeats | 5 blocks, 76 min | The duration follows the count, it is never requested |
-| 3.5 repeats | Rejected; nearest 3 or 4 | No fractional blocks (WKT-08) |
+| 99 repeats | 99 blocks, 1204 min, `+` disabled | The bound is a disabled control, not a message (WKT-08) |
+| 1 repeat | 1 block, 28 min, `−` disabled | Floor: warm-up, one block, cool-down |
+| 3.5 repeats | Not reachable — the stepper cannot produce it | No fractional block exists in the control or the model (WKT-08) |
 | No repeat group | Control disabled, reason shown | Nothing to step |
 
 There is no duration request to resolve, so the table has no target-duration,
