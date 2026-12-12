@@ -177,3 +177,58 @@ no undo. If it is still wanted, it needs a font fix first (no text layer may rel
 fallback glyph) or a widened tolerance that accepts glyph shifts — and it should start
 with the shape-only values (`#161B22`, `#0E1116`, `#1F2630`, `#212936`, `#2A3340`),
 which carry no text ink.
+
+## 8. Restore attempt on the four moved frames — no font property differs
+
+Measured after the stop. Re-exporting the four frames gives files **byte-identical** to
+the post-pilot exports (djb2 `c46bf12a` / `10a1998e` / `ec557c5f` / `7367c8c3`), so the
+file holds exactly the state §7 measured; nothing has drifted since.
+
+| Frame | differing px | bbox (frame px) |
+|---|---|---|
+| `04 Workout (gauge)` | **2,581** | (16, 240, 337, 664) |
+| `13 History` | **1,139** | (38, 781, 241, 813) |
+| `L03 Ride` | **1,963** | (32, 438, 1265, 861) |
+| `05 Summary` | **2,205** | (28, 482, 366, 728) |
+
+Per-shape diff: the changed shapes are exactly the text inside the four containers the
+pilot wrote — the tab bar in `13 History` (⌂, ☰, ◎ and the Home/Workouts/Ride labels, not
+the active `History` label), the gauge caption/stat block in `04`, the interval table and
+cell strip in `L03`, the chart lanes/axes/zones in `05`. Within `04`, the `#F2F5F9` texts
+(`block-name` 15/600, `target-value` 32/600) are untouched while every `#A7B1C0` text
+moved, so the split follows the fill that was written, not the font.
+
+**No font property differs.** Every text shape in the four frames reports
+`fontFamily = fontId = sourcesanspro`; weights `400/600/700`, sizes 11–64,
+`letterSpacing 0`, `lineHeight 1.2` — the same values as untouched siblings
+(`13 History` `Home` 11/400 = `01 Home` `Home` 11/400; `13 History` `⌂` 17/600 =
+`DSN-06 · Ride actions — phone` `⌂` 17/600). Across all 1,461 distinct strings on the
+page, **0** disagree on family/weight/size/letter-spacing/line-height.
+
+**Restore attempt is a no-op.** Writing `fontFamily/fontId/fontVariantId/fontWeight/
+fontSize/letterSpacing/lineHeight` back onto a clone of `04` (`CADENCE`, 11/400) left the
+clone's export byte-identical (`9809b670` before and after). Because the values already
+match, a property write changes no pixels. No fill was rebound in this run.
+
+**Residual: the four frames cannot reach 0.** What still differs is glyph
+rasterisation, not a property: the ⌂ in `13` re-resolves to a different fallback
+(open arch → closed house, max channel delta 170) and the labels differ on glyph edges
+only, consistent with the text layers being re-rasterised when rewritten. The old raster
+is not addressable through the plugin API — no property carries it. Further edits were
+stopped here.
+
+## 9. Last three phone `End` bars removed
+
+`DSN-02 · Stale`, `DSN-14 · Paused` and `DSN-14 · Resuming — phone free ride` each had a
+`bar-surface` with three children: `bar-rule`, `cmp / button-secondary` (`End`) and
+`cmp / button-primary` (`Pause`). The `End` was a full page-level instance, not a child
+*inside* an instance, so `remove()` took effect on each: **bar children 3 → 2**, no
+surviving `End` text.
+
+- `Pause` untouched and still in the trailing slot: x 617 / 1031 / 1445, 171 × 56, visible.
+- Page interactions **70**, **0 dangling** (the three `End` instances carried none).
+- `Pause` still opens the dialog where it was wired: `07 Free ride` → `DSN-14 · Paused`,
+  and the dialog's `btn-2` → `DSN-14 · Resuming`. `DSN-02`'s `Pause` has no interaction —
+  pre-existing, not added here.
+- Frames 134; the four frames of §8 are byte-unchanged.
+
