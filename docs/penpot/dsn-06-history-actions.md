@@ -103,15 +103,15 @@ hand-drawn patterns, and each is named here so it can become a master.
 
 **Measured before building.** Both history surfaces already carried the controls; what the
 laptop did not have was a row. `13 History` had `filters` at `16,72` · 358 × 40 with a
-`cmp / segmented` (176 × 40, `30 days` / `All`) and a `cmp / interval-chip` (124 × 24) inside a
+`cmp / segmented` (176 × 40, `30 days` / `All`) and a `cmp / interval-chip` (124 × 40 since 2026-12-12, §29) inside a
 124 × 40 `chip-hit`. `L12 History` had the same three chips pinned in the 1440 header at
 `972 / 1104 / 1236, 12` — a fixed x that collides with the header title at 1200 (the title box
 is 796 wide from 324, ending 1120; the chips start at 972).
 
 | Frame | Row box | Range control | Template control | Sort | List |
 | --- | --- | --- | --- | --- | --- |
-| `13 History` | `16,72` · 358 × 40 | `cmp / segmented` 176 × 40 (`30 days` active / `All`) | `cmp / interval-chip` 124 × 24 in a 124 × 40 hit, label re-boxed `250…350` right, `▾` at `360,80` · 12 × 24 | — | rows at `144`, `month` at `120`: **unmoved** |
-| `L12 History` | `264,64` · 1152 × 40 | `cmp / segmented` 176 × 40 at row `16,0` | `cmp / interval-chip` 124 × 24 at row `208,8`, label `216…304`, `▾` at `580,72` | `cmp / interval-chip` 124 × 24 at row `356,8` (`SORT: NEWEST`) | `history-table` at `104`: **0 rows moved** |
+| `13 History` | `16,72` · 358 × 40 | `cmp / segmented` 176 × 40 (`30 days` active / `All`) | `cmp / interval-chip` 124 × 40 in a 124 × 40 hit, 13/600, label re-boxed `250…350` right, `▾` at `360,80` · 12 × 24 | — | rows at `144`, `month` at `120`: **unmoved** |
+| `L12 History` | `264,64` · 1152 × 40 | `cmp / segmented` 176 × 40 at row `16,0` | `cmp / interval-chip` 140 × 40 at row `208,0`, 13/600, `▾` at `580,72` | `cmp / interval-chip` 124 × 40 at row `364,0` (`SORT: NEWEST`) | `history-table` at `104`: **0 rows moved** |
 
 The laptop row takes the 40 px that already separated the 64-high header from the table at 104, so
 the table does not shift. Its three header chips were moved into the row; the `30 DAYS` chip was

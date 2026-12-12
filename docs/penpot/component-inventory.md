@@ -73,7 +73,7 @@ deletions below. Thirty-three masters: the four dead ones — `mode-switch`,
 | 10 | `section-label` | form controls | -824 | 76 | 464 | 20 | 21 |
 | 11 | `menu` | form controls | -824 | 196 | 40 | 40 | 4 |
 | 12 | `chip-status` | chips and status | -2600 | 336 | 120 | 24 | 16 |
-| 13 | `interval-chip` | chips and status | -2372 | 336 | 124 | 24 | 10 |
+| 13 | `interval-chip` | chips and status | -2372 | 336 | 124 | 40 | 10 |
 | 14 | `device-chip` | chips and status | -2144 | 336 | 96 | 20 | 15 |
 | 15 | `zone-legend-item` | chips and status | -1916 | 336 | 140 | 20 | 4 |
 | 16 | `screen-header` | navigation and bars | -2600 | 440 | 1440 | 64 | 41 |
@@ -464,9 +464,9 @@ Settings rows on the laptop (label + value/state, no table columns):
 | `L07 Settings` | `row-privacy` | `856, 296` · 560 × 56 | 3 | same as above |
 | `L07 Settings` | `row-sync` | `264, 547` · 1152 × 56 | 2 | label 15/600 300 × 56 · value 13/400 right 852 × 56 @300 |
 | `L07 Settings` | `cmp / pref-row` (Cluster) | `264, 603` · 1152 × 56 | 2 | the 464 px phone master stretched: label 13/400, value 13/600 |
-| `DSN-08 · Data & privacy — laptop` | `row-rides-stored`, `-retention`, `-schema`, `-migrated`, `-last-backup`, `-backup-copy` | `264, 120…400` · 560 × 56 each | 3 | label 15/600 320 × 56 · value 13/400 right 240 × 56 @320 · divider 560 × 1 @0, 55 |
+| `DSN-08 · Data & privacy — laptop` | `row-rides-stored`, `-retention`, `-migrated`, `-last-backup`, `-backup-copy` (`-schema` removed 2026-12-12, §29) | `264, 120…344` · 560 × 56 each | 3 | label 15/600 320 × 56 · value 13/400 right 240 × 56 @320 · divider 560 × 1 @0, 55 |
 | `DSN-08 · Data & privacy — laptop` | `row-telemetry`, `-intervals-icu`, `-planned-workouts`, `-templates`, `-ride-upload` | `856, 120…344` · 560 × 56 each | 3 | same as above |
-| `DSN-08 · Data & privacy — laptop` | `row-roll-back-to-version-2`, `row-keep-this-backup` | `264, 558` / `264, 614` · 1152 × 56 | 3 | label 15/600 912 × 56 · value 13/400 right 240 × 56 @912 · divider 1152 × 1 @0, 55 |
+| `DSN-08 · Data & privacy — laptop` | `row-roll-back-to-version-2`, `row-keep-this-backup` (**removed** with the whole `MIGRATION & ROLLBACK` block, 2026-12-12, §29) | — | — | — |
 
 Read after 2026-12-12: `row-telemetry` is gone (operator: *Nur Telemetry muss weg*), so the four
 remaining destination rows sit at `856, 120…288` instead of `120…344`. The table above is the

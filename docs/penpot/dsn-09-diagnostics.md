@@ -6,7 +6,7 @@ was added to `05 Summary` and `L04 Summary` rather than by drawing a second log.
 
 ## Decisions the WP asked for
 
-1. **Diagnostics is one screen with sections, not tabs.** Build, schema, storage, capabilities and
+1. **Diagnostics is one screen with sections, not tabs.** Build, storage, capabilities and
    the two log entries fit one scroll on both clients; tabs would hide half the facts behind a
    second tap on the one screen an operator opens *because* something is wrong. The export sits
    in the screen's own action area (phone footer bar, `EXPORT` block on the laptop), so the file
@@ -54,10 +54,10 @@ order is create → `createComponent` → move into the library board.
 
 | frame | size | position | what it shows |
 |---|---|---|---|
-| `DSN-09 · Diagnostics — phone` | 390×844 | 0, 42 700 | build, schema, storage, four capability rows, the log entry and the export bar |
-| `DSN-09 · Diagnostics — laptop` | 1440×900 | 1488, 42 700 | the same facts in two columns, a preview of the text export, `Export .txt` / `.json` |
+| `DSN-09 · Diagnostics — phone` | 390×844 | 0, 42 700 | build, storage, four capability rows, the log entry and the export bar (schema row removed 2026-12-12, §29) |
+| `DSN-09 · Diagnostics — laptop` | 1440×900 | 1488, 42 700 | the same facts in two columns, a preview of the report, one `Export` action (§29) |
 | `DSN-09 · Connection log — phone` | 390×844 | 0, 43 700 | ride line, `All / Connection / Setpoint`, nine entries ending in the disconnect, export bar |
-| `DSN-09 · Connection log — laptop` | 1440×900 | 1488, 43 700 | 13 entries in four columns, the `0x05` write rejection and the control timeout, both exports |
+| `DSN-09 · Connection log — laptop` | 1440×900 | 1488, 43 700 | 13 entries in four columns, the `0x05` write rejection and the control timeout, one `Export` (§29) |
 | `DSN-09 · No ride logged — phone` | 390×844 | 0, 44 700 | the empty log and what it will hold; **no route out since 2026-12-12** — the `Open diagnostics` button (200×40 at 16, 45 224) is `visible = false`, kept as an instance, and the diagnostics/connection-log frames are untouched |
 
 `05 Summary` gained a visible `⋯` in the header action slot (hidden placeholder until now);

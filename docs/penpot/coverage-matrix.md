@@ -1,13 +1,13 @@
 # Design ↔ requirements coverage matrix
 
-Read-only reconciliation of the 24 Penpot frames on `Page 1` against the **119 counted
-features** — 121 active feature IDs: eight `n/a` rows are counted nowhere and `DATA-12` shares
+Read-only reconciliation of the 24 Penpot frames on `Page 1` against the **118 counted
+features** — 120 active feature IDs: nine `n/a` rows are counted nowhere and `DATA-12` shares
 `DATA-10`'s row — and 7 active capabilities held in OpenProject project `statsbiker` (135).
 Nothing in the design file was changed; the work-package changes of 2026-12-12 are listed in
 §26. The base count read 141 until
 the 2026-12-12 sweep (§18) recounted the rows from the document: 139 was the figure the matrix
 could carry, because two deleted WKT rows were still inside the old sum; PLT-04's withdrawal on
-the same day (§20) took the active base to **138**, the scope cut of 2026-12-12 (§21) took it to **134**, the `DATA-08` withdrawal of the same day (§22) took it to **133**, the `n/a` reclassification plus the `DATA-12` merge (§26) took it to **126**, and §27 takes it to **119** (four earlier withdrawals moved out of the count, three storage rows to `n/a`).
+the same day (§20) took the active base to **138**, the scope cut of 2026-12-12 (§21) took it to **134**, the `DATA-08` withdrawal of the same day (§22) took it to **133**, the `n/a` reclassification plus the `DATA-12` merge (§26) took it to **126**, §27 took it to **119** (four earlier withdrawals moved out of the count, three storage rows to `n/a`), and §29 takes it to **118** (`PLT-09` to `n/a`).
 
 - **Design source:** Penpot, `Page 1`, 12 mobile frames (390×844) and 12 laptop frames (1440×900),
   plus `COMPONENTS` (24 masters at the 2026-12-07 build; 52 at the 2026-12-12 sweep, §18) and the MARKER board. Every frame was read child by child and
@@ -17,7 +17,8 @@ the same day (§20) took the active base to **138**, the scope cut of 2026-12-12
   withdrawal and the §21 scope cut; the ten `withdrawn` rows `SYNC-14`, `CLU-14`, `LIVE-07`, `PLT-24`,
   `PLT-04`, `DATA-08`, `DEV-09`, `LIVE-08`, `LIVE-09` and `WKT-28` are kept). Nine analysis features (ANA-01…ANA-09) were deleted; ANA-10,
   ANA-11 and ANA-12 moved to CAP-04, CAP-02 and CAP-07. Test work package 310 was ignored. The
-  119 counted feature descriptions match `docs/requirements.md` verbatim; eight more are `n/a` (§26, §27).
+  118 counted feature descriptions match `docs/requirements.md` verbatim; nine more are `n/a` (§26, §27,
+  §29).
 - **Built:** 2026-12-07; CAP-05 cut applied the same day.
 - **Page at the 2026-12-12 sweep (§18):** 112 content boards plus `COMPONENTS` (52 library
   entries, 61 children), extent 10 368 × 59 300, 0 root-level overlaps. §19 added one sheet:
@@ -89,10 +90,10 @@ are read, not inferred from their names.
 | `DSN-10 · Cluster — phone` | m | The same failover state at 390: notice, `MEMBERS` / `LEASES` / `REPLICATION` as `cmp / cluster-row-phone` rows (name + meta + state), `Quorum 2 of 3` footline. |
 | `TV1 Connect` | TV | 1920×1080 idle screen: `StatsBiker · no session`, `Start workout`, `Press Connect on your remote · session appears here`, `Last session: 2026-12-07 · 1:04:12`, `Managed from your laptop or phone`. |
 | `TV2 Workout` | TV | 1920×1080 ten-foot workout: `Sweet Spot 3×12`, `INTERVAL 4 / 7`, `203 W` / `TARGET 200 W` / `Z3`, full-width two-axis graph, `142 bpm` / `88 rpm` / `37:30` / `412 kJ`, `Live from MacBook · WLAN`. |
-| `DSN-08 · Data & privacy — phone` / `- laptop` | m / L | `ON THIS DEVICE` (rides stored, retention, schema version and migration, last backup, back up now), `OUTBOUND` (one switch per destination, all `Off`), `MIGRATION & ROLLBACK` (roll back to version 2, keep this backup). |
+| `DSN-08 · Data & privacy — phone` / `- laptop` | m / L | `ON THIS DEVICE` (rides stored, retention, last backup, back up now), `OUTBOUND` (one switch per destination, all `Off`), `EXPORT`. The `Schema` row and the whole `MIGRATION & ROLLBACK` block were removed on 2026-12-12 (§29), and no screen states a version any more. |
 | `DSN-10 · Parity — laptop` | L | The parity contract as a sheet (§19), 1440 × 760 at `0, 59 300`: three `cmp / statement-block` instances, `WHAT MUST AGREE` (the five classes), `WHERE IT IS CHECKED` (join, batch, a silent peer's return, export), `WHEN A MEMBER DISAGREES` (resync, never a merge), and one closing line. Header only; no rail, no rows. |
 
-## 2. The matrix (119 counted features; 8 `n/a`; 11 dropped; 10 withdrawn)
+## 2. The matrix (118 counted features; 9 `n/a`; 11 dropped; 10 withdrawn)
 
 `WP` is the OpenProject work-package id; the feature id is the requirement key. Frames are named
 exactly as in the layer list.
@@ -250,7 +251,8 @@ under their new capabilities.
 
 ### CAP-07 — Platform and operations
 
-**20 counted features** (3 `n/a`: `PLT-14`, `PLT-18`, `PLT-20`) · **17 shown**, 0 partial, 0 missing, 3 interaction only.
+**19 counted features** (4 `n/a`: `PLT-09`, `PLT-14`, `PLT-18`, `PLT-20`) · **16 shown**, 0 partial, 0 missing,
+3 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -262,11 +264,11 @@ under their new capabilities.
 | `PLT-06` | 419 | Hold a complete replica of the athlete's store on every device | `DSN-10 · Cluster — laptop`, `DSN-08 · Data & privacy — phone`, `- laptop`, `DSN-13 · Trusted devices — laptop` | **shown** | Per-device replica state exists (`LAST CONVERGED 0.2 s ago`, `PENDING 0 changes`, `current`) and both clients show the same store line (`Rides stored 47 · 1.2 GB`). The scope is now stated in the trust block: `Replication copies the whole store, not a subset — rides, settings, athlete values, templates, plans. Once converged, any one device runs alone.` The tablet's `snapshot 68 %` reads as a convergence in progress, not as a subset. |
 | `PLT-07` | 420 | Pair two of the operator's own devices directly, with no account and no server: a QR code when… | `DSN-13 · Pair a device — phone`, `DSN-13 · Enter the code — phone`, `DSN-13 · Trusted devices — laptop` | **shown** | `DSN-13 · Pair a device — phone` (0, 57 500) is the admitting side: a 168 px QR at 111,57 624 with `Scan with the other device's camera`, the rolling six-digit code `418 907` with `rolls every 30 s · valid 120 s`, and `Pairing grants trust · unpair revokes it`, under the subtitle `no account · no server`. `DSN-13 · Enter the code — phone` (414, 57 500) is the joining side: six 40×54 cells, `Ask the other device for the code it shows.`, `Five wrong attempts cancel the code.`, `Both devices pin each other's key.`, `Cancel` / `Pair`. Unpair is per row on `DSN-13 · Trusted devices — laptop` — `Unpair` on Pixel 8 and Tab S6, none on `this device`. |
 | `PLT-08` | 421 | Trust a device only after pairing: the sync channel and the local store are closed to unpaired… | `DSN-13 · Trusted devices — laptop`, `DSN-13 · Pair a device — phone` | **shown** | `DSN-13 · Trusted devices — laptop` (0, 58 400) is the trust list: `PAIRED DEVICES` with three named devices, each `paired 4 Dec · key pinned`; `REFUSED` with `ThinkPad · laptop — asked 10:41 · no code entered · Refused · not in the trust list`; then `Pairing is the only key — there is no password to lose and no account to protect.` and `The store and the sync channel are closed to an unpaired device: no rides, no settings, nothing.` The pair screen's subtitle is `no account · no server`. |
-| `PLT-09` | 422 | Version the stored schema and migrate forward automatically, with a documented rollback and a… | `DSN-08 · Data & privacy — laptop`, `- phone`, `09 Settings` | **shown** | `Schema` → `Version 3`, `Migrated` → `12 Dec 06:40, v2 → v3`, `MIGRATION & ROLLBACK` with `Roll back to version 2` / `restores the v2 store · 47 rides`, `Keep this backup` / `until the next migration on 12 Mar`, and the rule stated: `A backup is written before every migration` and `Rollback needs the backup written before the upgrade … never hidden`. `09 Settings` footer reads `Version 0.1.0 · schema 3`. |
-| `PLT-10` | 423 | Expose local diagnostics | `DSN-09 · Diagnostics — phone`, `- laptop` | **shown** | Build, schema, storage, capability rows and the two log entries on one screen with `Export .txt` / `.json`. |
+| `PLT-09` | 422 | Version the stored schema and migrate forward automatically, with a documented rollback and a… | — | **n/a** | **Internal behaviour, no surface (2026-12-12, §29).** The app migrates itself and the operator removed every trace: the `Schema` row, the `MIGRATION & ROLLBACK` block and the `schema` clause of the footer are gone from both clients, and nothing on any screen states or controls a version. The one surviving line, `Update the app to open this file`, is the restore failure state and belongs to `DATA-10`. Counted in nothing. |
+| `PLT-10` | 423 | Expose local diagnostics | `DSN-09 · Diagnostics — phone`, `- laptop` | **shown** | Build, storage, capability rows and the two log entries on one screen, with one `Export` action and no format in the label. |
 | `PLT-11` | 424 | Send no telemetry and make no third-party network call by default; every outbound destination… | `DSN-08 · Data & privacy — phone`, `- laptop` | **shown** | `OUTBOUND` lists the destinations only. Laptop: four `pref-row-wide` instances — `Intervals.icu`, `Planned workouts`, `Templates`, `Ride upload`, each value `Off`, 560 × 56 at `856, 120…288`. Phone: one `cmp / pref-row-phone` — `Intervals.icu` / `Off`, 358 × 48 at `16, 40868`. Both close on `No third-party call happens by default. Every destination is a switch the athlete owns; with all of them off the app is complete.` (phone `16, 40924` · 358 × 32; laptop `2344, 41760` · 560 × 48). The `Telemetry` row, its `Off` switch and every telemetry string were removed on 2026-12-12 (§28) — the row stays **`shown`** on the default-off statement, which is the visible half of the requirement, with all four destinations off. |
 | `PLT-12` | 425 | Detect and state client capabilities (BLE available, ANT+ available, background recording… | `08`, `L06`, `DSN-09 · Diagnostics — phone`, `- laptop` | **shown** | The `CAPABILITIES` block is the matrix, on both clients: `Bluetooth LE — Available` (phone: `Scan and connect to trainers and sensors`), `ANT+ — Not on this device` (`No ANT+ radio reported by the OS`), `Background recording — Allowed` (`Ride keeps recording with the screen off`), `Notifications — Granted`, closed by `Capabilities are what this device reports now. Setup asks for the permission; this screen states the result.` No device call fails blind: setup states the purpose and this screen the detected result. |
-| `PLT-13` | 426 | Refuse a peer with an incompatible data or protocol version with a clear message instead of… | `DSN-13 · Incompatible peer — phone`, `DSN-13 · Trusted devices — laptop` | **shown** | `DSN-13 · Incompatible peer — phone` (828, 57 500): the code screen dimmed under a 72 % scrim, `cmp / notice-dialog` reading `Cannot join — data version`, `This device runs data version 4; LP-XPS 15 reads 3 and will not merge it. Neither is changed.`, the caption `Nothing was written · your store stays usable`, and one full-width 326×44 `Close`. The same refusal exists as the `REFUSED` row on `DSN-13 · Trusted devices — laptop`. |
+| `PLT-13` | 426 | Refuse a peer with an incompatible data or protocol version with a clear message instead of… | `DSN-13 · Incompatible peer — phone`, `DSN-13 · Trusted devices — laptop` | **shown** | `DSN-13 · Incompatible peer — phone` (828, 57 500): the code screen dimmed under a 72 % scrim, `cmp / notice-dialog` reading `Cannot join — data format`, `This device and LP-XPS 15 store different data formats, so they cannot merge. Neither is changed.`, the caption `Nothing was written · your store stays usable`, and one full-width 326×44 `Close`. The same refusal exists as the `REFUSED` row on `DSN-13 · Trusted devices — laptop`. |
 | `PLT-14` | 427 | Implement both clients against the single published style guide… | `11`, `L09 Notice rail` | **n/a** | **n/a (2026-12-12):** both clients against one style guide is a quality claim, not a screen — 24 shared masters exist and are used across the frames, and token compliance is verified in CI, not by a frame. No design is owed; counted nowhere. |
 | `PLT-15` | 428 | Get from a cold app start with the remembered devices present to the workout controlling the… | `01`, `02`, `03` | **shown** | Start workout → Choose workout → GO exists as three taps; the chooser does not highlight today's entry. |
 | `PLT-16` | 429 | After a workout ends and is saved, show an explicit Quit action on the summary screen | `L04 Summary` | **shown** | `Quit` 120×40 outline at `880, 16912` beside `Connection log` and `Done`, matching `05 Summary`'s Quit/Done pair. |
@@ -392,9 +394,9 @@ frame), so no trace, block, gridline or tick moved with the rule.
 | CAP-04 — Ride persistence and history | 10 | 9 | 0 | 0 | 1 | 0 | 0 | 90 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 0 | 9 | — |
 | CAP-06 — Interoperability and sync | 14 | 13 | 0 | 0 | 1 | 0 | 0 | 93 % |
-| CAP-07 — Platform and operations | 20 | 17 | 0 | 0 | 3 | 0 | 0 | 85 % |
+| CAP-07 — Platform and operations | 19 | 16 | 0 | 0 | 3 | 0 | 0 | 84 % |
 | CAP-08 — Local multi-device cluster | 21 | 21 | 0 | 0 | 0 | 0 | 0 | 100 % |
-| **Total** | **119** | **105** | **0** | **0** | **12** | **2** | **11** | **88 %** |
+| **Total** | **118** | **104** | **0** | **0** | **12** | **2** | **11** | **88 %** |
 
 Eleven rows are `dropped` and excluded from the counted totals: the nine CAP-05 analysis rows plus
 `WKT-14` and `WKT-15`, deleted from `docs/requirements.md` on 2026-12-07. ANA-10, ANA-11 and ANA-12
@@ -403,9 +405,9 @@ are counted under their new capabilities, and `PLT-23` is the matrix's key for `
 `LIVE-08` (deviation alarm), `LIVE-09` (superseded by `CLU-10`) and `WKT-28` (duration editing), the
 scope cuts of §21 (`SYNC-14`, `CLU-14`, `LIVE-07`, `PLT-24`), `PLT-04` (§20) and `DATA-08` (§22). None
 of the ten is counted, owes design work, or appears in §4. **Two rows are `backlog`** (`DEV-03`,
-`DEV-12`): they remain inside the 119 counted features but count as neither shown nor a design gap.
-**Eight rows are `n/a`** — `ERG-04`, `SYNC-13`, `PLT-14`, `PLT-18`, `PLT-20`, `DATA-01`, `DATA-06`,
-`DATA-11` — kept as rows with their reason and counted in nothing: not in the 119, not in any status
+`DEV-12`): they remain inside the 118 counted features but count as neither shown nor a design gap.
+**Nine rows are `n/a`** — `ERG-04`, `SYNC-13`, `PLT-14`, `PLT-18`, `PLT-20`, `DATA-01`, `DATA-06`,
+`DATA-11`, `PLT-09` — kept as rows with their reason and counted in nothing: not in the 118, not in any status
 column, not in a design-gap figure and never ranked.
 
 **No row is `missing` and no row is `partial`**, so **0 is a design gap** — there is no screen the
@@ -414,7 +416,7 @@ only`), the two `should` rows that were open (`SYNC-10`, `WKT-17`) are closed in
 remaining absence is either `withdrawn`, `n/a` or `backlog`. The figures are counted from the rows
 above, not from an earlier total.
 
-The 119 counted rows cover **121 active feature IDs**: `CLU-19` shares `CLU-15`'s row and `DATA-12`
+The 118 counted rows cover **120 active feature IDs**: `CLU-19` shares `CLU-15`'s row and `DATA-12`
 shares `DATA-10`'s as aliases (§24, §26); the CAP-08 cell is counted from the rows — an older
 header read 18 shown / 4 partial where the rows carried 19 / 3.
 
@@ -427,7 +429,7 @@ evidence (`shown` + `partial`):
 |---|---|---|---|---|
 | 1 | CAP-01 — Ride capture and device connectivity | 12/15 (80 %) | 0 | No `missing` row: `DEV-09` is withdrawn, `ERG-04` `n/a`, `DEV-03` and `DEV-12` backlog. The `interaction only` row is `ERG-03` (automatic resolution); pairing, readiness, every failure state, the source switch and the setpoint machine are drawn. |
 | 2 | CAP-03 — Workout library and execution | 21/26 (81 %) | 0 | No `missing` row: `WKT-28` is withdrawn. The five `interaction only` rows (format, preview generation, plan build, 100 ms update, finalise) are behaviours, not screens; `WKT-17` closed in §27. |
-| 3 | CAP-07 — Platform and operations | 17/20 (85 %) | 0 | No `missing` row; `PLT-14`, `PLT-18` and `PLT-20` are `n/a` and the second layout is withdrawn. The three `interaction only` rows are the two platform layouts and value durability. |
+| 3 | CAP-07 — Platform and operations | 16/19 (84 %) | 0 | No `missing` row; `PLT-09`, `PLT-14`, `PLT-18` and `PLT-20` are `n/a` and the second layout is withdrawn. The three `interaction only` rows are the two platform layouts and value durability. |
 | 4 | CAP-04 — Ride persistence and history | 9/10 (90 %) | 0 | No `missing` row: `DATA-01`, `DATA-06` and `DATA-11` are `n/a` (internal store), `DATA-08` withdrawn and `DATA-12` merged into `DATA-10`. `DATA-02` is finalise-once, a runtime rule. |
 | 5 | CAP-02 — Live view and graphs | 12/13 (92 %) | 0 | No `missing` row: `LIVE-08` and `LIVE-09` are withdrawn; `NTC-03` is the tone, a runtime behaviour. |
 | 6 | CAP-06 — Interoperability and sync | 13/14 (93 %) | 0 | `SYNC-10` closed in §27 (import row drawn on both clients); `SYNC-13` is `n/a` and `SYNC-14` withdrawn; `SYNC-03` is idempotence, a runtime rule. |
@@ -503,9 +505,9 @@ needs and the spec has no row for.
 - Evidence is limited to text (`characters`), shape names and the named sub-boards. Colour,
   arc geometry, fill and trace shape were not measured and are never used to credit a feature;
   rows where only a visual could prove the point say so.
-- Counts: 119 counted features (15 / 13 / 26 / 10 / 0 / 14 / 20 / 21 by capability; eight rows are
+- Counts: 118 counted features (15 / 13 / 26 / 10 / 0 / 14 / 19 / 21 by capability; nine rows are
   `n/a` and counted nowhere — `ERG-04`, `SYNC-13`, `PLT-14`, `PLT-18`, `PLT-20`, `DATA-01`,
-  `DATA-06`, `DATA-11`; eleven rows dropped — the nine CAP-05 rows plus `WKT-14`/`WKT-15`; ten rows
+  `DATA-06`, `DATA-11`, `PLT-09`; eleven rows dropped — the nine CAP-05 rows plus `WKT-14`/`WKT-15`; ten rows
   carry `withdrawn` (§20, §21, §22, §27), two rows are `backlog`, and `CLU-19`/`DATA-12` are
   aliases).
   The page held 112 root boards at the 2026-12-12 sweep: the 24 frames of §1 plus the
@@ -528,8 +530,8 @@ by `DSN-04`, `DSN-07`, `DSN-08` and `DSN-09` and are recorded here with the fram
 | `SYNC-05` | shown | `DSN-07 · Conflict — phone` | 285 vs 292 W, `Keep local` / `Keep remote` / `Detach`, audit-log note. |
 | `SYNC-07` | shown | `DSN-07 · Conflict — phone`, `DSN-07 · Audit log — laptop` | `QUEUE` per destination: Queued 2 h, Uploading 45 s, Failed HTTP 429 15:10, Conflict; audit log is its own frame. |
 | `ANA-12` | shown | `DSN-08 · Heart-rate zones — phone`, `- laptop` | Zones from max HR only, `estimated from age 34`, `Estimate from age`, `Type a measured value`, stored as an estimate. |
-| `DEV-10` | shown | `DSN-09 · Connection log — phone`, `- laptop` | Time/source/code/message, `All / Connection / Setpoint`, `.txt` + `.json` export. |
-| `PLT-10` | shown | `DSN-09 · Diagnostics — phone`, `- laptop` | Build, schema, storage, capabilities, log entry and export on one screen. |
+| `DEV-10` | shown | `DSN-09 · Connection log — phone`, `- laptop` | Time/source/code/message, `All / Connection / Setpoint`, one `Export` (§29). |
+| `PLT-10` | shown | `DSN-09 · Diagnostics — phone`, `- laptop` | Build, storage, capabilities, log entry and one export action on one screen (§29). |
 | `PLT-16` | shown | `L04 Summary` (edited) | `Quit` 200×40 outline at `784, 16912`, left of `Connection log` (1000) and `Done` (1216); `05 Summary` already carried Quit. |
 | `PLT-21` | shown | `08 Setup` (edited), `L06 Setup` | `Open settings ›` under the `Denied` Location cause at `48, 250`; L06 carried it on the denied row. |
 
@@ -1973,3 +1975,93 @@ destination switches at `Off`; only the telemetry half is no longer visible. Had
 with the block the row would be `n/a`. **Counts unchanged: 119 counted, 105 shown / 0 partial /
 0 missing / 12 interaction / 2 backlog (88 %)**, eight `n/a`, ten `withdrawn` — no row changed
 status, so nothing is recut.
+
+## 29. Schema out of the product, one export action, one filter family (2026-12-12)
+
+Backlog items 1, 2 and 5, built in three commits on `Page 1` (**127 roots** before and after).
+
+### A. No screen states a version
+
+The sweep found **28** blocks whose text or layer name carried `schema` or `version`; **0** remain.
+
+| Frame | Layer | Box | String before | Action |
+|---|---|---|---|---|
+| `DSN-08 · Data & privacy — phone` | `cmp / pref-row-phone` (3rd) | `16, 40 620` · 358 × 48 | `Schema` / `Version 3` | row removed |
+| `DSN-08 · Data & privacy — phone` | `backup-note` | `16, 40 788` · 358 × 32 | `… Rollback restores the previous schema and its rides` | removed |
+| `DSN-08 · Data & privacy — laptop` | `row-schema` | `1 752, 41 632` · 560 × 56 | `Schema` / `Version 3` | row removed |
+| `DSN-08 · Data & privacy — laptop` | `rule-mig`, `sec-mig` | `1 752, 41 920` / `41 934` | `MIGRATION & ROLLBACK` | section heading removed |
+| `DSN-08 · Data & privacy — laptop` | `row-roll-back-to-version-2` | `1 752, 41 958` · 1152 × 56 | `Roll back to version 2` / `restores the v2 store · 47 rides` | row removed |
+| `DSN-08 · Data & privacy — laptop` | `row-keep-this-backup` | `1 752, 42 014` · 1152 × 56 | `Keep this backup` / `until the next migration on 12 Mar` | row removed |
+| `DSN-08 · Data & privacy — laptop` | `mig-note` | `1 752, 42 084` · 1152 × 32 | `Rollback needs the backup written before the upgrade …` | removed |
+| `DSN-08 · Data & privacy — laptop` | `device-note` | `1 752, 41 872` · 560 × 32 | `A backup is written before every migration …` | removed (it documented the deleted block) |
+| `DSN-09 · Diagnostics — phone` | `cmp / pref-row-phone` (3rd) | `16, 42 904` · 358 × 48 | `Schema` / `v3 · migrated 12 Dec` | row removed |
+| `DSN-09 · Diagnostics — laptop` | `cmp / screen-header/subtitle` | `1 812, 42 738` · 1036 × 20 | `Build, schema, storage and what this device can do` | `Build, storage and what this device can do` |
+| `DSN-09 · Diagnostics — laptop` | `cmp / cap-row-wide` (3rd) | `1 752, 42 960` · 560 × 56 | `Schema` / `v3 · migrated 12 Dec 06:40` | row removed |
+| `09 Settings` | `version` | `16, 9 412` · 358 × 16 | `Version 0.1.0 · schema 3` | `Version 0.1.0` |
+| `DSN-08 · Data & privacy — phone` / `- laptop` | `about` | `16, 41 132` / `1 752, 42 220` | `Version 0.1.0 · schema 3 · build 2026-12-10` | `Version 0.1.0 · build 2026-12-10` |
+| `DSN-08 · Backup & restore — phone` | `file-1-meta`, `file-2-meta` | `430, 53 730` / `53 790` | `47 rides · 1.2 GB · schema 3 · …` | `schema n` clause cut |
+| `DSN-08 · Backup & restore — laptop` | `file-2-meta` | `264, 52 934` | `48 rides · 1.3 GB · schema 4 · …` | `schema 4` cut |
+| `DSN-08 · Backup & restore — phone` | `file-2-why` | `430, 53 812` · 358 × 18 | `schema 4 is newer than this app's schema 3 — update the app first` | `Update the app to open this file` |
+| `DSN-08 · Backup & restore — laptop` | `file-2-why` | `264, 52 956` · 900 × 18 | `Refused — schema 4 is newer than this app's schema 3. Update the app first.` | `Update the app to open this file` |
+| `DSN-08 · Backup & restore — phone` / `- laptop` | `contains-2` | `430, 54 088` / `264, 53 268` | `The file names its own schema.` | removed |
+| `DSN-13 · Incompatible peer — phone` | `notice-dialog/head/notice-title` | `884, 57 824` · 302 × 24 | `Cannot join — data version` | `Cannot join — data format` |
+| `DSN-13 · Incompatible peer — phone` | `notice-dialog/notice-body` | `860, 57 860` · 326 × 80 | `This device runs data version 4; LP-XPS 15 reads 3 …` | `… store different data formats, so they cannot merge. Neither is changed.` (ink 311 × 37) |
+
+Closing the gaps: the phone's four rows below the `Schema` row move up 56 (`Last backup` `40 676`,
+`Back up now` `40 732`), `OUTBOUND` `40 844 → 40 748` keeping its 24 band, `about` `41 132 → 41 036`,
+content bottom `41 052` of the 844 frame. The laptop loses 252 px: left column `row-migrated` `41 688
+→ 41 632`, `row-last-backup → 41 688`, `row-backup-copy → 41 744`, `Back up now` `42 136 → 41 816`,
+`about` `42 220 → 41 900` — 18 children (was 25), and the section leaves 384 px of the 900 frame
+empty below `41 916`, which is the honest result of deleting a block and inventing nothing. `DSN-09`
+phone 14 → 13 children (`Storage` `42 952 → 42 904`), laptop 39 → 38 (`Storage` `43 016 → 42 960`,
+`Last write → 43 016`, `Integrity → 43 072`, `CAPABILITIES` `43 204 → 43 148`); the phone bottom bar
+stays at `43 456`.
+
+Kept on purpose: `Version 0.1.0` on `09 Settings` and both `about` lines (the app's own version, which
+the operator asked for) and `Cannot join — data format` (a refusal is a real state). The three
+`DSN-10 · Parity` sentences that say "two versions of one ride" are about copies of a record, not
+about a schema.
+
+### B. One diagnostics export
+
+| Frame | Before | After |
+|---|---|---|
+| `DSN-09 · Diagnostics — laptop` | `Export .txt` 200 × 40 at `2 344, 43 024` + `Export .json` 200 × 40 at `2 552, 43 024` | one `Export` 200 × 40 at `2 344, 43 024` |
+| `DSN-09 · Connection log — laptop` | `Export .txt` at `2 496, 44 498` + `Export .json` at `2 704, 44 498` | one `Export` at `2 704, 44 498` (right edge 2 904 kept) |
+| `DSN-09 · Diagnostics — phone` | `Export report` 200 × 56 at `174, 43 472` | `Export` |
+| `DSN-09 · Connection log — phone` | `Export log` 200 × 56 at `174, 44 472` | `Export` |
+
+The diagnostics `export-note` (`Both files carry every entry …`) is deleted and the right column
+closes 72 up (`WHAT LEAVES` `43 156 → 43 084`, `REPORT PREVIEW` `43 300 → 43 228`, preview box
+`43 348 → 43 276`, `preview-foot` `43 508 → 43 436`); `preview-foot` drops its format clause and
+reads `48 entries · 2 gaps · ride 8f3c…d21`. **0** strings on `Page 1` still name `.json`, `.txt` or
+two formats.
+
+### C. One control family on the empty state
+
+`DSN-06 · No rides match — phone`, measured before and after:
+
+| Control | Before | After |
+|---|---|---|
+| filter chip `cmp / interval-chip` | `124 × 24` at `16, 72` in a 124 × 40 hit, label 11/400, ink +4 | `124 × 40` at `16, 72`, label `124 × 40` 13/600, ink +10 |
+| segmented label (reference) | 13/600, ink +10 | unchanged — 13/600, ink +10 |
+| header action | `...` menu `40 × 40` at `316, 4`, over the header master's visible `⚙` slot `44 × 44` at `330, 18` | `...` `40 × 40` at `332, 20`, centred in the action zone; the `⚙` slot is `visible = false` |
+| `Clear filters` | `358 × 18` at `16, 292`, 13/600, ink −1 | `358 × 40` at `16, 284`, 13/600, ink +10 (card `144…324` unchanged) |
+| `CLEAR` (list header) | 68 × 16, 11/400 | 68 × 16, 13/600, ink bottom `34 433` = the month line's |
+
+Swept, not spot-fixed: the same `124 × 24` chip sat on `13 History`, `DSN-06 · Rides filtered — phone`,
+`DSN-06 · Ride actions — phone` and three times on `DSN-06 · Duplicate ride — laptop`, each with the
+same `40 × 40` menu at `316, 4` over the same gear. All nine copies are now 40 high, 13/600, ink +10,
+and the master `COMPONENTS / cmp / interval-chip` — the source of the defect, 124 × 24 with an 11/400
+label — is 124 × 40 with a 40-high, 13/600 label. **10 chip objects, 10 at 40 / 13-600 / ink +10, 0 at
+24 / 11-400.**
+
+**Verification.** Roots 127. Overlapping sibling pairs, per frame, before and after: `DSN-06 · No
+rides match` 2 / 2, `13 History` 2 / 2, `Rides filtered` 2 / 2, `Ride actions` 13 / 13, `Duplicate ride
+— laptop` 11 / 11, `DSN-08 · Data & privacy — phone` 0 / 0, `- laptop` 1 / 1, `DSN-09 · Diagnostics
+— phone` 1 / 1 (the pre-existing 4 px `sec-logs` / row touch), `- laptop` 8 / 8, `DSN-08 · Backup &
+restore` phone 2 / 2, laptop 1 / 1, `DSN-13 · Incompatible peer` 6 / 6 — **0 new**.
+
+**Counts.** `PLT-09` leaves the count (internal behaviour, no surface): **118 counted features, 104
+shown / 0 partial / 0 missing / 12 interaction / 2 backlog (88 %)**, nine `n/a`, eleven dropped, ten
+withdrawn. Series: `105/119 (88 %) → 104/118 (88 %)`. CAP-07 recut `17/20 (85 %) → 16/19 (84 %)`.

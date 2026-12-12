@@ -10,7 +10,7 @@ Screens extended in place: `09 Settings` and `L07 Settings`. Five states live in
    `PRIVACY & DATA`. There is no second settings screen for values; only the detail surfaces
    below are separate, and each is one tap from the list.
 2. **Retention is not a setting on the list.** It lives on `Data & privacy` together with
-   schema version, migration, backup and the outbound switches, because all five answer the
+   backup and the outbound switches, because all three answer the
    same question ("what do you hold, and what leaves?"). `Restore starter workouts` moved to
    that screen on the phone — the list had no room left and it is a data action; `L07` keeps
    it in its Workouts block.
@@ -53,13 +53,13 @@ Screens extended in place: `09 Settings` and `L07 Settings`. Five states live in
 
 | frame | size | position | what it shows |
 |---|---|---|---|
-| `09 Settings` | 390×844 | 0, 8600 | extended: athlete steppers moved under `ATHLETE`, boundary caption, `Heart-rate zones` entry, three `pref-row-phone` rows replacing hand-drawn ones, `PRIVACY & DATA` entry, version + schema line |
+| `09 Settings` | 390×844 | 0, 8600 | extended: athlete steppers moved under `ATHLETE`, boundary caption, `Heart-rate zones` entry, three `pref-row-phone` rows replacing hand-drawn ones, `PRIVACY & DATA` entry, version line |
 | `L07 Settings` | 1440×900 | 0, 18 300 | extended: subtitle, `Heart-rate zones` and `Privacy & data` entries under the signals block |
 | `DSN-08 · Heart-rate zones — phone` | 390×844 | 0, 39 400 | max HR with its estimate state, five band rows, two change actions, power-zone separator |
 | `DSN-08 · Permissions — phone` | 390×844 | 414, 39 400 | five permission rows, denied row with the route into system settings |
-| `DSN-08 · Data & privacy — phone` | 390×844 | 0, 40 400 | storage, retention, schema, backup, outbound, restore |
+| `DSN-08 · Data & privacy — phone` | 390×844 | 0, 40 400 | storage, retention, backup, outbound, restore (schema row removed 2026-12-12, §29) |
 | `DSN-08 · Heart-rate zones — laptop` | 1440×900 | 0, 41 400 | the same five bands as a table, the two actions side by side |
-| `DSN-08 · Data & privacy — laptop` | 1440×900 | 1488, 41 400 | two-column storage / outbound, migration and rollback, back-up action |
+| `DSN-08 · Data & privacy — laptop` | 1440×900 | 1488, 41 400 | two-column storage / outbound, export, back-up action (migration block removed 2026-12-12, §29) |
 
 TV band moved to `y 42 700`; page holds 68 root boards, 0 overlaps.
 
