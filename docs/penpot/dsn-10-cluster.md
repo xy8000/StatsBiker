@@ -241,7 +241,9 @@ counts.
   56 px rail, and §9.6 says the strip yields to it, so the strip itself needs a ride frame with no
   notice. **Closed 2026-12-12 in *The capability word and the record-only session* below**: the
   bottom-bar chips carry the per-peripheral fact during the ride.
-- `CLU-23`: the replacement notice is still only the reconverged header sentence.
+- `CLU-23`: **closed 2026-12-12** — the mid-ride peer state is drawn on
+  `DSN-10 · Cluster — peer catching up — laptop ride`, one line in the topbar status slot; see
+  *The peer catching up* below.
 - `CLU-15`: per-row capability column and the record-only session. **Both drawn 2026-12-12**, see
   *The capability word and the record-only session* below.
 
@@ -363,3 +365,50 @@ ink ends 60 px before the status dot. Record-only frame: 10 text-box overlaps �
 count — 87 text nodes against 88. `cluster-row-wide` 76 instances and `cluster-row-phone` 8,
 unchanged; exports of `Cluster — laptop`, `Cluster — phone`, `L02`, `03` and the new frame all read
 back clean.
+
+## The peer catching up — `CLU-23` (2026-12-12)
+
+`REPLICATION` said what converges; nothing said what a ride does while a peer is still behind it.
+`DSN-10 · Cluster — peer catching up — laptop ride` at `10 416, 69 200` (1440 × 900) is a clone of
+`L03 Ride` — no shape drawn by hand, no master, no row moved — plus one text in the topbar's
+state slot. Every ride frame in this file so far was a *condition* (mirror, no quorum, record only);
+this is the ordinary ride with a cluster fact on it.
+
+| Element | Value |
+|---|---|
+| topbar slot | `Main · Tab S6 · 2 pending · recording` (13/400 `#A7B1C0`, right-aligned to the 24 px inset) |
+| ride | `WHOLE RIDE · 0:00 – 50:00` / `Whole ride` in the rail, `37:30`, `512 kJ`, `Pause` `End` `Skip` enabled, `ERG` active, `TARGET · Z3 · ENFORCED IN ERG` |
+| rail | untouched: no `notice-row`, the window selector keeps its slot |
+
+**One line in the status slot, not in the rail.** §9.6 allows one notice at a time in the rail and
+the cluster screen's 56 px band is the announcement surface (`CLU-12`). A peer catching up is
+standing replication state — no tone, no cooldown, no action — so it may not evict a warning. The
+topbar's state slot already carries the role word on every cluster ride (`Main · no write`,
+`Mirrored · Pixel 8 controls`, `Record only`); the line extends that slot, so the rail stays free
+for a notice and nothing on the ride moves.
+
+**The non-blocking word is `recording`.** One word, the same word the kept freshness row uses
+(`last sample 18 s ago · recording continues`); it is a state, not a sentence, and it is the fact
+that answers *does the sync hold the ride*. `pending` is the peer vocabulary word — never
+`offline`. Measured: 194 px ink in the 200 px slot, 6 px clear of its left edge, 0 px from the right.
+
+**The tables, measured.** Laptop `REPLICATION` (rows at 48 306 / 48 362 / 48 418): `LP-XPS 15`
+`Main` `0.2 s ago` `0 changes` `current`; `Pixel 8` `Mirrored` `0.4 s ago` `2 changes` `sending`;
+`Tab S6` `joining` `—` `snapshot 1.2/1.8 MB` `68 %`. Phone twin (rows at 48 236 / 48 300):
+`LP-XPS 15` `Main · 0.1 s ago · 0 pending` `current`; `Tab S6` `joining · 0.9/1.8 MB` `50 %`.
+
+**The phone twin gained the one field it lacked.** Its `meta` read `Main · 0.1 s ago` — no pending
+count, so the phone could not answer the row's second element. It now reads
+`Main · 0.1 s ago · 0 pending` (133 px ink in 246, 97 px clear of `current`); the joining row keeps
+its megabytes because a joiner sends a snapshot rather than a change list — the same substitution
+the laptop makes with `snapshot 1.2/1.8 MB`.
+
+**Verified by numbers.** 127 roots (+1), root overlaps **0**, extent 11 856 × 70 100 unchanged,
+**0 of 126 frames moved** (every root box compared). New frame: 89 text nodes against the source's
+88 (the one added line), 0 text-box overlaps (source 0), 2 descendants outside bounds (the
+source's 2). Exports of the new frame and the phone twin read back clean.
+
+**Open.** The phone ride has no cluster frame — its 64 pt status band carries the `ERG | SIM` switch,
+so a second line there is a layout decision, not a copy edit; the phone's replication evidence stays
+its table. The twin also disagrees with itself: `MEMBERS` reads `Tab S6 · joining · snapshot 42 %`
+and `REPLICATION` `50 %` (pre-existing, untouched).

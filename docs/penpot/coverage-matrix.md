@@ -305,7 +305,7 @@ under their new capabilities.
 | `CLU-20` | 457 | Keep a complete replica on every device | `DSN-10 · Cluster — laptop`, `DSN-08 · Data & privacy — phone`, `- laptop` | **shown** | `DSN-10 · Cluster — laptop` states completeness under the quorum chip — `STORE — complete replica on every member · 47 rides, 1.2 GB · any one device works alone with the others off · a joiner is complete when its snapshot lands` — and the phone twin carries the short form (`Complete store on every member · any device works alone`) above its quorum chip. `REPLICATION` still gives last converge and pending per device, and the tablet's `68 %` is now explicitly a joiner rather than a partial store. |
 | `CLU-21` | 458 | Converge when peers return, pending changes included: rides are append-only and never merged, a… | `DSN-10 · Cluster — reconverged — laptop` | **shown** | `DSN-10 · Cluster — reconverged — laptop` (4 464, 58 400): the header reads `reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8`, so the replacement is named, not silently applied; REPLICATION has all three rows `0.2 s ago · 0 changes · current` (`sending` and `2 changes` are gone); the line under the table reads `Rides append-only, never merged · deletions are tombstones · HLC 10:42:07.318, tie-break 8f3c`. |
 | `CLU-22` | 459 | Replicate only between paired devices (PLT-07): a peer that did not complete pairing is… | `DSN-13 · Trusted devices — laptop`, `DSN-13 · Pair a device — phone` | **shown** | `DSN-13 · Trusted devices — laptop` scopes replication to the list: `Replication runs between paired devices only — a peer that did not pair is refused before a record moves.`, `The removed device keeps the copy it already holds — removing trust is not a remote wipe.`, `Unpair` per paired device and a `REFUSED` row for the peer that never paired. The pair screen adds `Only paired devices replicate — an unpaired one is refused.` |
-| `CLU-23` | 460 | Show replication state without blocking a ride: last successful convergence per paired device,… | `DSN-10 · Cluster — laptop`, `- phone` | **partial** | `REPLICATION` gives `LAST CONVERGED` (`0.2 s ago`), `PENDING` (`0 changes`, `2 changes`) and `STATE` (`current`, `sending`, `stale`, `silent`) per device. The third element — a notice when a peer's newer value replaced a local one — is absent. |
+| `CLU-23` | 460 | Show replication state without blocking a ride: last successful convergence per paired device,… | `DSN-10 · Cluster — laptop`, `- phone`, `— reconverged —`, `— peer catching up —` | **shown** | `REPLICATION` gives `LAST CONVERGED` (`0.2 s ago`, `0.4 s ago`), `PENDING` (`0 changes`, `2 changes`, `snapshot 1.2/1.8 MB`) and `STATE` (`current`, `sending`, `68 %`) per device, and the phone twin now carries the pending count too (`Main · 0.1 s ago · 0 pending`). The replacement is stated on `DSN-10 · Cluster — reconverged — laptop` (`reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8`). The ride side is `DSN-10 · Cluster — peer catching up — laptop ride` (10 416, 69 200): topbar `Main · Tab S6 · 2 pending · recording`, the rail still holding the window selector, and the clock, work and every control unchanged — one line in the existing status slot, no strip, no modal. |
 
 ### 21.7 Superseded
 
@@ -391,8 +391,8 @@ frame), so no trace, block, gridline or tick moved with the rule.
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 0 | 9 | — |
 | CAP-06 — Interoperability and sync | 15 | 12 | 1 | 1 | 1 | 0 | 0 | 80 % |
 | CAP-07 — Platform and operations | 23 | 17 | 1 | 2 | 3 | 0 | 0 | 74 % |
-| CAP-08 — Local multi-device cluster | 21 | 20 | 1 | 0 | 0 | 0 | 0 | 95 % |
-| **Total** | **132** | **102** | **5** | **11** | **12** | **2** | **11** | **77 %** |
+| CAP-08 — Local multi-device cluster | 21 | 21 | 0 | 0 | 0 | 0 | 0 | 100 % |
+| **Total** | **132** | **103** | **4** | **11** | **12** | **2** | **11** | **78 %** |
 
 Eleven rows are `dropped` and excluded from the active totals: the nine CAP-05 analysis rows plus
 `WKT-14` and `WKT-15`, deleted from `docs/requirements.md` on 2026-12-07. ANA-10, ANA-11 and ANA-12
@@ -404,10 +404,10 @@ convention; the six that carry the `withdrawn` status today are `PLT-04`, the fo
 design work and none appears in §4. **Two rows are `backlog`** (`DEV-03`, `DEV-12`): they remain
 active features inside the 133 but count as neither shown nor a design gap.
 
-Of the 14 `missing` rows, 10 have no user surface at all (internal, or explicitly out of scope in
+Of the 11 `missing` rows, 10 have no user surface at all (internal, or explicitly out of scope in
 v1: `DATA-01`, `DATA-06`, `DATA-11`, `SYNC-13`, `PLT-18`, `PLT-20`, plus the four rows withdrawn
-before today — `DEV-09`, `LIVE-08`, `LIVE-09`, `WKT-28`), so **4 are design gaps** on a screen that
-should exist: `ERG-04`, `SYNC-10`, `SYNC-11`, `SYNC-12`. The other 4 open rows are `partial`, each
+before today — `DEV-09`, `LIVE-08`, `LIVE-09`, `WKT-28`), so **1 is a design gap** on a screen that
+should exist: `ERG-04`. The other 4 open rows are `partial`, each
 naming one missing element. Every one is named in the matrix and §4 ranks the eight that hurt most.
 The figures are counted from the rows above, not from an earlier total.
 
@@ -428,7 +428,7 @@ evidence (`shown` + `partial`):
 | 4 | CAP-02 — Live view and graphs | 12/16 (75 %) | 3 | Two of the three are withdrawn (LIVE-08, LIVE-09). The real gaps are the rolling window as drawn geometry (`LIVE-02`, the only open `must` here) and the metric/layout picker (`LIVE-07`). |
 | 5 | CAP-07 — Platform and operations | 19/24 (79 %) | 2 | Both `missing` rows are architectural (one device port, one protocol implementation). The one `partial` left is token proof (`PLT-14`); the second layout is withdrawn and the local-only statement is drawn. |
 | 6 | CAP-03 — Workout library and execution | 20/27 (74 %) | 1 | The single open row is the withdrawn `WKT-28`; `WKT-17` dropped to partial when the mode-provenance line was removed with the hint sweep (§22), and the five `interaction only` rows are runtime. The library, the ride and the summary are the densest part of the file. |
-| 7 | CAP-08 — Local multi-device cluster | 21/22 (95 %) | 1 | `CLU-14` is out of scope without a relay. The one `partial` names one element: the peer-replacement notice (`CLU-23`). |
+| 7 | CAP-08 — Local multi-device cluster | 21/21 (100 %) | 0 | `CLU-14` is out of scope without a relay; every remaining row is shown, including the ride that keeps running while a peer catches up (`CLU-23`). |
 
 The former first places — CAP-04 at 5/15 and CAP-06 at 7/16 — date from the 2026-12-10 read and no
 longer hold: CAP-04's five missing screens were drawn on 2026-12-11 (§12) and CAP-06's DSN-07 set
@@ -450,9 +450,10 @@ it, understand it, trust the record). Statuses are as of §23. The critical path
 to end — `PLT-07`/`PLT-08`/`PLT-13`, `CLU-02`/`CLU-05`/`CLU-21`/`CLU-22`, `WKT-06`, `DATA-05`,
 `DATA-07` and `PLT-03` have all left this list since §15, §16 and §19 — so the ranking holds no
 open `must` row and the open `should`s behind it; `LIVE-02` left it in §23. The decisions of
-2026-12-12 took five rows off it: `PLT-04` is withdrawn (one layout, §20), `PLT-05` is drawn (the
+2026-12-12 took six rows off it: `PLT-04` is withdrawn (one layout, §20), `PLT-05` is drawn (the
 `local only` / `pending` state pair), `LIVE-07` is withdrawn with `SYNC-14` (§21), `DATA-08`
-is withdrawn (§22) and `CLU-15`/`CLU-19` are drawn (§24); `DEV-03` moves to the backlog.
+is withdrawn (§22) and `CLU-15`/`CLU-19` are drawn (§24), with `CLU-23` closed in §25; `DEV-03` moves
+to the backlog.
 
 | # | Feature | Status today | Why it hurts |
 |---|---|---|---|
@@ -461,16 +462,15 @@ is withdrawn (§22) and `CLU-15`/`CLU-19` are drawn (§24); `DEV-03` moves to th
 | 3 | `DATA-08` — Rename and annotate a ride (should) | withdrawn | **Withdrawn 2026-12-12: editing rides is out of scope.** Trim, rename and annotation left the product; the phone edit sheet, the laptop edit dialog and the trim frame were deleted (WP 379 and story 565 `Rejected`). |
 | 4 | `SYNC-11` — A Strava destination (should) | shown | Closed 2026-12-12: Strava destination on `12`/`L10`, upload id on the row, `Later · next attempt 15:10` in the queue. |
 | 5 | `SYNC-12` — Explicit field mapping per destination (should) | shown | Closed 2026-12-12: one mapping screen, four fields, one opt-out per field; Strava is the outbound destination, Garmin pull-only. |
-| 6 | `CLU-23` — Show replication state without blocking a ride (should) | partial | `REPLICATION` gives last convergence, the pending count and the state word per device, but the notice for a peer's newer value replacing a local one is still absent — the reconverged header sentence is the only trace. |
-| 7 | `SYNC-10` — Garmin Connect import (should) | partial | Garmin entry drawn `Not connected` (`Pull-only · JSON, FIT`); no import-in-progress row. |
+| 6 | `SYNC-10` — Garmin Connect import (should) | partial | Garmin entry drawn `Not connected` (`Pull-only · JSON, FIT`); no import-in-progress row. |
+| 7 | `ERG-04` — Setpoint entries in the connection log (should) | missing | No setpoint entry in any log surface: the rows carry connect, disconnect, error and control timeout, not the setpoint decision. |
 
-Close behind: `ERG-04` (setpoint entries in the connection log) and `PLT-14` (token proof, which no
-read of the text can settle). `CLU-15` and `CLU-19` left this list in §24 — the capability mark is
-drawn on both cluster clients, on both pre-ride lists and on the record-only ride. `CLU-23`'s
-peer-replacement notice is the one cluster element still owed; `DEV-03` (ANT+ FE-C) and `DEV-12`
-(vendor services) are backlog rows now, not gaps, and `SYNC-14` is withdrawn. `WKT-13`, `DATA-05`,
-`DATA-07`, `PLT-12` and `PLT-03` are off the list: they were ranked here in earlier revisions and
-are drawn.
+Close behind: `PLT-14` (token proof, which no read of the text can settle). `CLU-15` and `CLU-19`
+left this list in §24 and `CLU-23` in §25 — the cluster set now names its capability word, its
+replication facts per device and the ride that keeps running while a peer catches up. `DEV-03`
+(ANT+ FE-C) and `DEV-12` (vendor services) are backlog rows now, not gaps, and `SYNC-14` is
+withdrawn. `WKT-13`, `DATA-05`, `DATA-07`, `PLT-12` and `PLT-03` are off the list: they were ranked
+here in earlier revisions and are drawn.
 
 ## 5. The reverse direction: design elements with no requirement behind them
 
@@ -1826,3 +1826,36 @@ was added — it would have duplicated this row and taken 24 px from the value c
 interaction / 2 backlog (76 %)**. The step is +2 shown and −3 partial, not +1/−2, because the old
 CAP-08 cell read 18/4 where its own rows carried 19/3; §21's header is corrected with it. §4 loses
 `CLU-15` at rank 6 and `CLU-23` takes the place, leaving `ERG-04` and `PLT-14` close behind.
+
+## 25. The ride keeps running — `CLU-23` closed (2026-12-12)
+
+`CLU-23` was the last open cluster row, and the only one whose second half was about the ride rather
+than the table: `REPLICATION` showed convergence, pending and state, but nothing said whether an
+interrupted sync can block a ride, nor what the athlete sees while a peer is behind. Both are drawn
+now — no strip, no modal, no pixel moved.
+
+| Element | Where | Value |
+|---|---|---|
+| per-device state | `DSN-10 · Cluster — laptop` | `LP-XPS 15` `Main` `0.2 s ago` `0 changes` `current` · `Pixel 8` `Mirrored` `0.4 s ago` `2 changes` `sending` · `Tab S6` `joining` `—` `snapshot 1.2/1.8 MB` `68 %` |
+| per-device state, phone | `DSN-10 · Cluster — phone` | `LP-XPS 15` `Main · 0.1 s ago · 0 pending` `current` · `Tab S6` `joining · 0.9/1.8 MB` `50 %` |
+| replacement | `DSN-10 · Cluster — reconverged — laptop` | header `reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8` |
+| mid-ride | `DSN-10 · Cluster — peer catching up — laptop ride` (10 416, 69 200) | topbar `Main · Tab S6 · 2 pending · recording`; rail still the window selector; `37:30`, `512 kJ`, `Pause` `End` `Skip` enabled |
+
+**The line lives in the topbar's state slot, not the rail.** The rail takes one notice at a time
+(§9.6 rule 4) and the cluster screen's band is the announcement surface (`CLU-12`); a peer catching
+up is standing replication state, no tone and no cooldown, so it may not evict a warning. The slot
+already carries the role word (`Main · no write`, `Mirrored · Pixel 8 controls`, `Record only`), so
+the line extends it and nothing moves. `recording` is the one word that states the non-blocking
+rule; `pending` is the peer vocabulary word, never `offline`.
+
+**Phone twin.** Its `meta` carried no pending count, so the phone could not answer the row's second
+element; it now reads `Main · 0.1 s ago · 0 pending` (133 px ink in 246, 97 px clear of the state
+column). The joining row keeps `0.9/1.8 MB` — the snapshot substitution the laptop makes with
+`snapshot 1.2/1.8 MB`.
+
+**Verification.** 127 roots (126 + 1), root overlaps **0**, extent 11 856 × 70 100, **0 of 126
+frames moved**. New frame: 89 text nodes against the source's 88, 0 text-box overlaps, 2
+out-of-bounds descendants (the source's 2). Phone: one string changed, ink 133/246.
+
+**Counts.** `CAP-08` 21 rows: **21 shown / 0 partial / 0 missing**, 100 %. §3's total: **132 rows,
+103 shown / 4 partial / 11 missing / 12 interaction / 2 backlog (78 %)**, 11 dropped.
