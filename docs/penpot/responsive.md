@@ -2,7 +2,8 @@
 
 Status: 2026-12-12. Written **before** any frame was drawn, then proved on one master
 (`cmp / chart-panel`) and on one state frame (`DSN-03 · Notice expanded — laptop`).
-Page `Page 1`, 115 root boards (114 before this run), 58 library entries.
+Page `Page 1`, 115 root boards (114 before this run), **52** library entries (58 until four dead
+masters were deleted on 2026-12-12 — §7).
 
 The 114 boards are **device classes**: 390 × 844 phones, 1440 × 900 laptops, 1920 × 1080 TVs.
 That is a fixed-canvas model, and it is the thing this document replaces. A screen is not a
@@ -251,12 +252,8 @@ nested copy is counted once). A master is on this list when its width is a **lay
 | 20 | `stepper-wide` — **migrated, §8** | 560 | 4 | < 592 |
 | 21 | `queue-row` — **migrated, §8** | 1152 | 4 | < 1200 |
 | 22 | `detail-panel` — **migrated, §8** (height only) | 320 × 900 | 2 | height > 900 |
-| 23 | `chart-frame` | 464 × 300 | 0 | superseded by `chart-panel`; do not instance |
-| 24 | `search-field` | 464 | 0 | < 512 |
-| 25 | `stat-cell` | 196 | 0 | fixed cell in a fluid trio |
-| 26 | `tab-bar` | 390 | 0 | ≠ 390 |
-| 27 | `session-strip` | 358 | 0 | > 600 |
-| 28 | `mode-switch` | 116 | 0 | superseded by `segmented` |
+| 23 | `tab-bar` | 390 | 0 | ≠ 390 |
+| 24 | `session-strip` | 358 | 0 | > 600 |
 
 Not on the list, deliberately: buttons (200 × 40), chips (`chip-status` 120, `device-chip` 96),
 steppers (`stepper` 190, `stepper-row` 358), `segmented` (176 / 358), `switch` (44), `menu` (40),
@@ -267,19 +264,22 @@ Done since: the ten row masters and then the eleven of §8 (188 → 129 roots in
 **every entry ranked 1–22 is migrated**. No master in the library still carries a layout width that
 is a number.
 
-**The six zero-instance entries (23–28) — one recommendation each, deletion left to the operator.**
-None of them can be "made current" by constraints: a constraint changes what happens on a resize, not
-whether anything uses the master. They are listed here with the evidence for each verdict rather than
-deleted or quietly constrained into looking live.
+**The four dead masters were deleted on 2026-12-12** (operator-approved): `mode-switch` 116 × 36,
+`chart-frame` 464 × 300, `search-field` 464 × 40 and `stat-cell` 196 × 72. Each was verified by a full
+page walk before the `remove()`: **1** shape carried the reference (the master itself) and **0** copies
+existed; after the call the walk found **0** references and the library had dropped from **56 to 52**
+(`COMPONENTS` children 65 → 60, the fifth being `caption / mode-switch`, which labelled the deleted
+master; page roots unchanged at 115). `tab-bar` and `session-strip` also read 0 copies but were **not**
+approved — they stay in the library and are reported, not deleted.
 
-| Master | Box | Evidence on the page | Recommendation |
+| Master | Box | Evidence on the page | Outcome |
 | --- | --- | --- | --- |
-| `mode-switch` | 116 × 36 | superseded by `segmented` (176 × 40, 19 instances) and `segmented-3`; six ride frames draw a 176 × 40 board *named* `mode-switch` by hand | **delete** — the name survives in six frames, the 116 × 36 master does not |
-| `chart-frame` | 464 × 300 | superseded by `chart-panel` (`BP` = Compact/Medium/Wide, 5 adoptions); its 42–50 shape data layer cannot live inside a copy | **delete** — superseded since §5 |
-| `search-field` | 464 × 40 | no screen on the page has a search input: zero boards named `search` anywhere, Settings has no field | **delete** unless a Settings search is planned; if it is, constrain `bg` + `placeholder` left+right first (two children, no layout) |
-| `stat-cell` | 196 × 72 | the metrics are drawn as `stats` 358 × 274 (`04 Workout`) and `stat-*` 358 × 52 rows (`05 Summary`) — a 196 cell cannot hold a trio | **delete**; a fluid trio needs a `stat-trio` master, not a cell |
-| `tab-bar` | 390 × 56 | **five** phone frames (01 Home, 13 History, DSN-06 ×3) carry a hand-built `tab-bar` 358 × 56 with four 90-wide tabs — the same anatomy at the wrong width | **keep and adopt** — the only dead master whose anatomy is still live; constrained now (`top-rule` left+right, four tabs `scale`, icons/labels centred), and at 358 the four tabs scale to 89.6, i.e. the hand-drawn 90 |
-| `session-strip` | 358 × 64 | 13 frames carry a hand-built `session` 984 × 104 — a different anatomy at a different width | **delete**, or rebuild as a `session` family (984 / 358); a 358 strip cannot serve a 984 row |
+| `mode-switch` | 116 × 36 | superseded by `segmented` (176 × 40, 19 instances) and `segmented-3`; **14** hand-drawn 176 × 40 boards inside `bottom-bar` are *named* `mode-switch` | **deleted** — the name survives in 14 frames' boards, the 116 × 36 master does not |
+| `chart-frame` | 464 × 300 | superseded by `chart-panel` (`BP` = Compact/Medium/Wide); its 42–50 shape data layer cannot live inside a copy | **deleted** — superseded since §5 |
+| `search-field` | 464 × 40 | no screen on the page has a search input: zero boards named `search` anywhere, Settings has no field | **deleted** — nothing on the page could use it |
+| `stat-cell` | 196 × 72 | the metrics are drawn as `stats` 358 × 274 (`04 Workout`) and `stat-*` 358 × 52 rows (`05 Summary`) — a 196 cell cannot hold a trio | **deleted** — a fluid trio needs a `stat-trio` master, not a cell |
+| `tab-bar` | 390 × 56 | **five** phone frames (01 Home, 13 History, DSN-06 ×3) carry a hand-built `tab-bar` 358 × 56 with four 90-wide tabs — the same anatomy at the wrong width | **kept, reported** — constrained (`top-rule` left+right, four tabs `scale`, icons/labels centred, 89.6 at 358) but not adopted; deletion not approved |
+| `session-strip` | 358 × 64 | 13 frames carry a hand-built `session` 984 × 104 — a different anatomy at a different width | **kept, reported** — a 358 strip cannot serve a 984 row; deletion not approved |
 
 ## 8. Shell and row masters — fluid by constraints, proved off-width
 

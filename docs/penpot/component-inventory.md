@@ -11,8 +11,8 @@ StatsBiker Penpot file.
 | Board origin | `-2600, 0` |
 | Board size | `2600 × 4600` (grew from `2600 × 4100` for the `chart-panel` container at `-2600, 4040`, a sixth band below the device table) |
 | Gutter | `32 px` horizontal and vertical |
-| Masters | 55 master layers, **58 library components** (55 + the three `chart-panel` variants; 52 before `notice-badge`, `notice-card` and `device-table-row-wide`; 51 before `statement-block`, 50 before `link-score`; 46 before `switch`, `toggle-row`, `queue-row` and `permission-row`; 44 before `pref-row-wide` + `device-table-row`; 43 before `dialog`; 31 before the device rows) |
-| Board children | 65 = 55 master layers + the `chart-panel` variant container + 7 `caption / …` strips + `Text` + 1 stray (`cluster-row-phone-tmp` at `-3300, 2500` outside the board) |
+| Masters | 51 master layers, **52 library components** (51 + the three `chart-panel` variants; 56 until 2026-12-12, when `mode-switch`, `chart-frame`, `search-field` and `stat-cell` were deleted) |
+| Board children | 60 = 51 master layers + the `chart-panel` variant container + 6 `caption / …` strips + `Text` + 1 stray (`cluster-row-phone-tmp` at `-3300, 2500` outside the board) |
 
 The board is laid out as five horizontal bands, in this order:
 
@@ -54,51 +54,48 @@ below 1200 it is replaced by the top bar. The rule and the numbers: `responsive.
 ## Grid
 
 Coordinates are page-absolute (`shape.x` / `shape.y`), in px. `Instances` is the
-number of shapes on the page carrying that component reference (the master itself
-excluded, nested instances included), measured before the move; moving a master does
-not change instance counts.
+number of **instance roots** on the page (the master itself excluded; a copy nested
+inside another copy is not counted again), re-counted on 2026-12-12 after the four
+deletions below. Thirty-three masters: the four dead ones — `mode-switch`,
+`chart-frame`, `search-field`, `stat-cell` — are gone from the board and the library.
 
 | # | Master | Group | x | y | w | h | Instances |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| 1 | `stepper` | form controls | -2600 | 0 | 190 | 96 | 30 |
+| 1 | `stepper` | form controls | -2600 | 0 | 190 | 96 | 3 |
 | 2 | `stepper-row` | form controls | -2600 | 128 | 358 | 56 | 64 |
-| 3 | `stepper-wide` | form controls | -2008 | 0 | 560 | 96 | 40 |
-| 4 | `button-primary` | form controls | -2008 | 128 | 200 | 40 | 18 |
-| 5 | `button-secondary` | form controls | -2008 | 200 | 200 | 40 | 21 |
+| 3 | `stepper-wide` | form controls | -2008 | 0 | 560 | 96 | 4 |
+| 4 | `button-primary` | form controls | -2008 | 128 | 200 | 40 | 15 |
+| 5 | `button-secondary` | form controls | -2008 | 200 | 200 | 40 | 22 |
 | 6 | `segmented` — variant container, property `Mode` | form controls | -1416 | 1430 | 376 | 100 | 19 |
-| 7 | `search-field` | form controls | -1416 | 72 | 464 | 40 | 0 |
-| 8 | `pref-row` | form controls | -1416 | 144 | 464 | 56 | 10 |
-| 9 | `list-tile` | form controls | -1416 | 232 | 358 | 72 | 84 |
-| 10 | `zone-row` | form controls | -824 | 0 | 358 | 44 | 56 |
-| 11 | `section-label` | form controls | -824 | 76 | 464 | 20 | 21 |
-| 12 | `mode-switch` — superseded by `segmented` `Mode` | form controls | -824 | 128 | 116 | 36 | 0 |
-| 13 | `menu` | form controls | -824 | 196 | 40 | 40 | 0 |
-| 14 | `chip-status` | chips and status | -2600 | 336 | 120 | 24 | 3 |
-| 15 | `interval-chip` | chips and status | -2372 | 336 | 124 | 24 | 0 |
-| 16 | `device-chip` | chips and status | -2144 | 336 | 96 | 20 | 9 |
-| 17 | `zone-legend-item` | chips and status | -1916 | 336 | 140 | 20 | 0 |
-| 18 | `stat-cell` | chips and status | -1688 | 336 | 196 | 72 | 0 |
-| 19 | `screen-header` | navigation and bars | -2600 | 440 | 1440 | 64 | 120 |
-| 20 | `ride-topbar` | navigation and bars | -2600 | 536 | 1440 | 64 | 40 |
-| 21 | `nav-rail` | navigation and bars | -2600 | 632 | 240 | 900 | 320 |
-| 22 | `screen-header-phone` | navigation and bars | -2178 | 632 | 358 | 48 | 63 |
-| 23 | `bottom-bar-3` | navigation and bars | -1756 | 632 | 390 | 88 | 90 |
-| 24 | `bottom-bar-2` | navigation and bars | -1334 | 632 | 390 | 88 | 63 |
-| 25 | `tab-bar` | navigation and bars | -912 | 632 | 390 | 56 | 0 |
-| 26 | `session-strip` | navigation and bars | -490 | 632 | 358 | 64 | 0 |
-| 27 | `detail-panel` | cards and dialogs | -2600 | 1564 | 320 | 900 | 7 |
-| 28 | `notice-dialog` | cards and dialogs | -2210 | 1564 | 358 | 228 | 68 |
-| 29 | `empty-state` | cards and dialogs | -1820 | 1564 | 358 | 180 | 3 |
-| 30 | `notice-row` | cards and dialogs | -1430 | 1564 | 358 | 44 | 10 |
-| 31 | `dialog` | cards and dialogs | -1010 | 1564 | 406 | 274 | 4 |
-| 32 | `chart-frame` | charts | -2600 | 2496 | 464 | 300 | 0 |
-| 33 | `pref-row-wide` | form controls | -1416 | 1288 | 1152 | 56 | 32 |
-| 34 | `device-table-row` | form controls | -1416 | 1368 | 808 | 56 | 9 |
-| 35 | `notice-badge` — variant container, property `Tone` | cards and dialogs | -2600 | 3260 | 332 | 104 | 10 |
-| 36 | `notice-card` — variant container, property `Tone` | cards and dialogs | -2600 | 3420 | 1308 | 296 | 0 |
-| 37 | `device-table-row-wide` — variant container, property `Density` | form controls | -2600 | 3760 | 1212 | 212 | 12 |
+| 7 | `pref-row` | form controls | -1416 | 144 | 464 | 56 | 10 |
+| 8 | `list-tile` | form controls | -1416 | 232 | 358 | 72 | 18 |
+| 9 | `zone-row` | form controls | -824 | 0 | 358 | 44 | 7 |
+| 10 | `section-label` | form controls | -824 | 76 | 464 | 20 | 21 |
+| 11 | `menu` | form controls | -824 | 196 | 40 | 40 | 4 |
+| 12 | `chip-status` | chips and status | -2600 | 336 | 120 | 24 | 16 |
+| 13 | `interval-chip` | chips and status | -2372 | 336 | 124 | 24 | 10 |
+| 14 | `device-chip` | chips and status | -2144 | 336 | 96 | 20 | 15 |
+| 15 | `zone-legend-item` | chips and status | -1916 | 336 | 140 | 20 | 4 |
+| 16 | `screen-header` | navigation and bars | -2600 | 440 | 1440 | 64 | 41 |
+| 17 | `ride-topbar` | navigation and bars | -2600 | 536 | 1440 | 64 | 14 |
+| 18 | `nav-rail` | navigation and bars | -2600 | 632 | 240 | 900 | 39 |
+| 19 | `screen-header-phone` | navigation and bars | -2178 | 632 | 358 | 48 | 34 |
+| 20 | `bottom-bar-3` | navigation and bars | -1756 | 632 | 390 | 88 | 9 |
+| 21 | `bottom-bar-2` | navigation and bars | -1334 | 632 | 390 | 88 | 18 |
+| 22 | `tab-bar` | navigation and bars | -912 | 632 | 390 | 56 | 0 |
+| 23 | `session-strip` | navigation and bars | -490 | 632 | 358 | 64 | 0 |
+| 24 | `detail-panel` | cards and dialogs | -2600 | 1564 | 320 | 900 | 2 |
+| 25 | `notice-dialog` | cards and dialogs | -2210 | 1564 | 358 | 228 | 6 |
+| 26 | `empty-state` | cards and dialogs | -1820 | 1564 | 358 | 180 | 3 |
+| 27 | `notice-row` | cards and dialogs | -1430 | 1564 | 358 | 44 | 22 |
+| 28 | `dialog` | cards and dialogs | -1010 | 1564 | 406 | 274 | 6 |
+| 29 | `pref-row-wide` | form controls | -1416 | 1288 | 1152 | 56 | 32 |
+| 30 | `device-table-row` | form controls | -1416 | 1368 | 808 | 56 | 9 |
+| 31 | `notice-badge` — variant container, property `Tone` | cards and dialogs | -2600 | 3260 | 332 | 104 | 10 |
+| 32 | `notice-card` — variant container, property `Tone` | cards and dialogs | -2600 | 3420 | 1308 | 296 | 1 |
+| 33 | `device-table-row-wide` — variant container, property `Density` | form controls | -2600 | 3760 | 1212 | 212 | 11 |
 
-The seven `caption / …` strips and the `Text` element were deliberately left where
+The six remaining `caption / …` strips and the `Text` element were deliberately left where
 they were (see "Known, out of scope"); they are not part of the grid and are excluded
 from the overlap count.
 
@@ -109,7 +106,7 @@ from the overlap count.
 | `cmp / device-row` | 512 × 60 | -2600, 2828 | `rule` (full width, 1 px, `#2A3340`, at `0, 59`), `dot` 6 × 6 at `16, 12`, `name` 16/600 `#F2F5F9` at `32, 8`, `meta` 13/400 `#A7B1C0` at `32, 30`, `state` 12/600 right-aligned in `96 × 18` at `400, 14` | 4 |
 | `cmp / device-row-tile` | 358 × 72 | -2000, 2828 | same anatomy; `name`/`meta` 214 wide, `state` at `246, 14`, `rule` at `0, 71` | 2 |
 
-Both sit in the empty band below `chart-frame`; the board grew 2796 → 2932 to hold them.
+Both sit in the empty band below the charts (the `chart-frame` slot is empty since that master was deleted on 2026-12-12); the board grew 2796 → 2932 to hold them.
 
 The dot's centre is `y + 15` in both masters, which is the **cap-height centre** of
 the name: `ink top + 0.55 × fontSize` (16 px → 16.2). The rule in `master-gaps.md`.
@@ -258,8 +255,8 @@ Both had zero instances, so no screen referenced them. Library components went f
 
 Kept on purpose despite low or zero current usage, because the five DSN features still
 to build need them: `menu` (zero instances; `L12` hand-drew its three-dot menu and must
-adopt the master later), `chart-frame`, `stat-cell`, `interval-chip`,
-`zone-legend-item`, `search-field`, `session-strip`, `tab-bar`.
+adopt the master later), `interval-chip`, `zone-legend-item`, `session-strip`, `tab-bar`.
+`chart-frame`, `stat-cell`, `search-field` and `mode-switch` were deleted on 2026-12-12.
 
 ## The FTB control family
 
@@ -572,8 +569,10 @@ the variant whose `variantProps.Mode` matches — both verified. 19 instances: 1
 at `ERG`) plus `07 Free ride` (`SIM`), `11 Notice dialog` and `DSN-02 · Gap token — phone stats`
 (`ERG`, replacing their `mode-switch`).
 
-`mode-switch` is now **0 instances** and is superseded; it is kept in the library until the operator
-decides whether to delete it, like `toast` and `dialog-card` before.
+`mode-switch` was **0 instances** and superseded; the operator approved its deletion and the master
+went on 2026-12-12 with `chart-frame`, `search-field` and `stat-cell` (library 56 → 52, `COMPONENTS`
+children 65 → 60). The layer name survives only as fourteen hand-drawn 176 × 40 boards inside
+`bottom-bar`.
 
 **Open item:** both variant components report `variantError = "cmp / segmented"` even though the
 property values, the instance switch and direct instantiation all work. Reported rather than hidden.
@@ -988,7 +987,7 @@ amber `#F5A524` for the weak HR row, `#2A3340` for the absent ones), the two fal
 Cadence · Wahoo cadence, Heart rate · Garmin HRM-Dual, Trainer control · Wahoo Kickr V5). Both
 frames exported after adoption: the tables read as before, same row boxes, same column edges.
 
-### `cmp / chart-frame` — verdict: the wrong vehicle, 0 of 5 adopted
+### `cmp / chart-frame` — deleted 2026-12-12 (verdict: the wrong vehicle, 0 of 5 adopted)
 
 **Measured.** The five `DSN-04` charts are three different sizes and three different data layers:
 
@@ -1019,8 +1018,8 @@ would inherit the 464 × 300 box and lose its plot.
 **Update 2026-12-12 — the family exists.** `cmp / chart-panel` was built with one variant per
 **breakpoint** rather than per size class (358 / 552 / 736), and four of the five charts are now
 instanced on it; the ride graph keeps its own geometry (two scales, 72 px heart-rate gutter) and
-needs a separate `chart-ride` archetype. `cmp / chart-frame` therefore stays at **0 instances,
-permanently**: it is superseded, not pending. See `responsive.md` §5 for the anatomy and the
+needs a separate `chart-ride` archetype. `cmp / chart-frame` therefore stayed at **0 instances** and was deleted on 2026-12-12, together with
+`mode-switch`, `search-field` and `stat-cell`. See `responsive.md` §5 for the anatomy and the
 per-chart verdict.
 
 ## `cmp / chart-panel` — the chart's furniture as a family (added 2026-12-12)
@@ -1213,16 +1212,23 @@ the only guarantee, and moved nothing drawn.
 (171 overhanging 123 by 48 px at 358) — every button child is `left+right`. A `tab-*` board scales
 but its `icon`/`label` stay put — both are `center`.
 
-**Zero-instance masters — recommendation only, none deleted.**
+**Dead masters — four deleted 2026-12-12, two left in place.**
 
-| Master | Box | Inst. | Recommendation |
+| Master | Box | Copies | Outcome |
 | --- | --- | ---: | --- |
-| `mode-switch` | 116 × 36 | 0 | **delete** — replaced by `segmented` (176 × 40, 19 instances); six frames still draw a 176 × 40 board called `mode-switch` |
-| `chart-frame` | 464 × 300 | 0 | **delete** — superseded by `chart-panel`; a copy cannot take the data layer |
-| `search-field` | 464 × 40 | 0 | **delete** — no screen has a search input; if Settings search is planned, constrain `bg` + `placeholder` first |
-| `stat-cell` | 196 × 72 | 0 | **delete** — metrics are `stats` 358 × 274 and `stat-*` 358 × 52 rows; a trio needs a `stat-trio` master |
-| `tab-bar` | 390 × 56 | 0 | **keep and adopt** — five phone frames hand-build the same anatomy at 358 with four 90-wide tabs; constrained now, and at 358 the four tabs scale to 89.6 |
-| `session-strip` | 358 × 64 | 0 | **delete** (or rebuild as a `session` family) — 13 frames use a 984 × 104 `session` board |
+| `mode-switch` | 116 × 36 | 0 | **deleted** — replaced by `segmented` (176 × 40, 19 instances); 14 hand-drawn 176 × 40 boards named `mode-switch` stay inside `bottom-bar` |
+| `chart-frame` | 464 × 300 | 0 | **deleted** — superseded by `chart-panel`; a copy cannot take the data layer |
+| `search-field` | 464 × 40 | 0 | **deleted** — no screen has a search input; `bg` + `placeholder` were never constrained because nothing could use them |
+| `stat-cell` | 196 × 72 | 0 | **deleted** — metrics are `stats` 358 × 274 and `stat-*` 358 × 52 rows; a trio needs a `stat-trio` master |
+| `tab-bar` | 390 × 56 | 0 | **kept, reported** — five phone frames hand-build the same anatomy at 358 with four 90-wide tabs; constrained (`top-rule` left+right, four tabs `scale`, icons/labels centred, 89.6 at 358) but not adopted, and not approved for deletion |
+| `session-strip` | 358 × 64 | 0 | **kept, reported** — 13 frames use a 984 × 104 hand-built `session` board; not approved for deletion |
+
+The four deletions were checked twice before the `remove()`: a full page walk found **1** shape
+carrying each reference (the master itself) and **0** copies; after the call the walk found **0**.
+Library components 56 → 52, `COMPONENTS` children 65 → 60 (four masters + the `caption / mode-switch`
+text, which labelled the master and went with it), page roots unchanged at 115. The caption of
+`chart-frame`, `search-field` and `stat-cell` never existed. Seven frames exported before and after:
+byte-identical (`ImageChops` bbox `None`).
 
 **Verified.** `13 History`, `11 Notice dialog`, `L03 Ride`, `L07 Settings`,
 `DSN-13 · Pair a device — phone`, `DSN-09 · Diagnostics — phone`: byte-identical before/after
