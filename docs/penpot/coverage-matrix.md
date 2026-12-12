@@ -795,7 +795,7 @@ Boxes are absolute page coordinates; `inst` names the component when the surface
 | `DSN-03 · Recoverable — phone` | m | dialog (no action group) | 358×228 @ 430,30512 | inst |
 | `DSN-03 · Notice icon — phone gauge` | m | icon + `2 open · worst first` | 44×44 @ 736,29382 | board |
 | `DSN-03 · Warm-up — tone and icon` | m | icon + `1 open · warm-up ends in 1:00` | 44×44 @ 322,29382 | board |
-| `DSN-03 · Resolved — phone` | m | status row | 358×44 @ 16,31410 | `notice-row` success |
+| `DSN-03 · Resolved — phone` | m | status row | 358×44 @ 16,31446, caption `1 cleared this ride` above it at 16,31430 | `notice-row` success |
 | `DSN-02 · Stale — phone workout` | m | status row | 358×44 @ 16,24662 | `notice-row` warning |
 | `DSN-02 · Gap token — phone stats` | m | status row | 358×44 @ 16,25586 | `notice-row` success |
 | `DSN-02 · Reconnect — phone workout` | m | status row | 358×44 @ 430,24662 | `notice-row` warning |

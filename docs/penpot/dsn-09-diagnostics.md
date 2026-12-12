@@ -57,7 +57,7 @@ order is create → `createComponent` → move into the library board.
 | `DSN-09 · Diagnostics — laptop` | 1440×900 | 1488, 42 700 | the same facts in two columns, a preview of the text export, `Export .txt` / `.json` |
 | `DSN-09 · Connection log — phone` | 390×844 | 0, 43 700 | ride line, `All / Connection / Setpoint`, nine entries ending in the disconnect, export bar |
 | `DSN-09 · Connection log — laptop` | 1440×900 | 1488, 43 700 | 13 entries in four columns, the `0x05` write rejection and the control timeout, both exports |
-| `DSN-09 · No ride logged — phone` | 390×844 | 0, 44 700 | the empty log, what it will hold, the route back to diagnostics |
+| `DSN-09 · No ride logged — phone` | 390×844 | 0, 44 700 | the empty log and what it will hold; **no route out since 2026-12-12** — the `Open diagnostics` button (200×40 at 16, 45 224) is `visible = false`, kept as an instance, and the diagnostics/connection-log frames are untouched |
 
 `05 Summary` gained a visible `⋯` in the header action slot (hidden placeholder until now);
 `L04 Summary` gained the `Connection log` secondary action at 1016, 16 912. TV band moved to

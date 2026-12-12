@@ -179,6 +179,13 @@ of text, on a screen whose whole job is to let him look at the ride he just did.
 
 - Table of rides: date, name, duration, avg W, NP-free, TSS-free — no invented metrics.
 - Row click opens L04 for that ride; empty state is a single line of text, no illustration.
+- **Bands (2026-12-12).** Header bottom `17 264`, filter strip `16, 17 288` · 1152×40, table `264, 17 344`
+  · 1152×376: **24 px** under the header, **16 px** between filter strip and table (was 0 and 0). The
+  table moved down 40, so its header band starts at `17 344` and the six rows at `17 384 … 17 720`.
+- **The selected row is square.** `history-table/row-1` is the selection — 1152×56, no fill, 1 px inner
+  `#5B8CFF` stroke — and its radius was 8 on all corners; it is `0` now, like `row-2 … row-6`. Not a
+  master: the fix is local to this frame. (`DSN-06 · Duplicate ride — laptop`'s own `row-1` at
+  `1752, 51 044` still reads 8 and was not in scope.)
 
 ## The sample ride (canonical numbers)
 
