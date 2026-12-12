@@ -51,7 +51,7 @@ step on the two summaries and on the ride's row in history.
 
 | client | zone | box | occupied | free | fourth action |
 |---|---|---|---|---|---|
-| laptop `L04` | action band | 264,812 · 1152×40 | 880→1416 (536) | 264→880 (600) | `Export` at 664→864, 16 gap, same 812/40 baseline |
+| laptop `L04` | action band | 264,812 · 1152×40 | 784→1416 (632, three 200×40 at 784 / 1000 / 1216) | 264→784 (520) | none — the export entry moved to the ride detail (2026-12-12): `L11` `Export` at 1216,812 · 200×40 |
 | phone `05` | bottom bar | 0,756 · 390×88 | 16→148 + 174→374 (332) | 26 px between slots | none — third slot would re-flow `Done` 200→114 |
 
 `Quit`'s instance is 120 wide while its inherited `bg` remains 200 wide and transparent; the
@@ -93,11 +93,13 @@ Band C10 starts at y 48 700; the phone frames sit in band A at y 6400, right of 
 
 | frame | change | box |
 |---|---|---|
-| `L04 Summary` | `cmp / button-secondary` instance `action-export`, label `Export` | 664, 812 → abs 664, 16912 · 200×40 |
-| `13 History` | per-row `Export` text 11/600 `#5B8CFF`, right-aligned in each of the 5 rows; `workout` narrowed 300→270 | 292, 52 in each row (row 1 abs 292, 7696) · 66×16 |
+| `L04 Summary` | `Export` removed (2026-12-12); the band re-levels to `Quit` / `Connection log` / `Done`, all 200×40 at 784 / 1000 / 1216 | 784→1416 · 40 high on the 812 baseline |
+| `L11 Summary details` | `cmp / button-secondary` instance `action-export`, label `Export` — the single export entry (DATA-05) | 1216, 812 → abs 2704, 16912 · 200×40 |
+| `13 History` | no per-row `Export` (removed 2026-12-12); the row keeps `workout` at 300→270 and its sync column ends at 344, chevron flush at 358 | — |
 
 `05 Summary` is untouched: the measurement in decision 1 is why. `L12 History` is untouched for the
-mirror reason — the laptop summary can carry the action, so history does not need one.
+mirror reason — no list needs a per-row action when the ride detail carries the single export entry
+(2026-12-12).
 
 ## Components
 

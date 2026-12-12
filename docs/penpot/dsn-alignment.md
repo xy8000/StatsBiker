@@ -116,8 +116,8 @@ no re-flow was needed; the frame was not widened and nothing was stretched.
 ## 3. The mis-named frame (`DSN-8`, 2400 × 12800)
 
 *Name chosen: `DSN-04 · Detail — laptop`.* It is not a DSN-05 screen: its content is the
-pre-ride workout detail (template profile, repeats/duration controls, estimate, Back /
-Pre-ride check / Start workout), which is exactly what the five `DSN-04 · Detail / Planned /
+pre-ride workout detail (template profile, the repeat control and the derived duration, estimate,
+Back / Pre-ride check / Start workout), which is exactly what the five `DSN-04 · Detail / Planned /
 Pre-start` phone frames carry. DSN-05 is the post-ride summary, whose laptop counterparts are
 `L04`/`L11`; this frame has no ride-result content at all. The one-digit `DSN-8` broke the
 `DSN-nn` prefix every listing relies on.
