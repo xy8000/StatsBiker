@@ -504,6 +504,13 @@ call, and is the only thing that guarantees the four. No drawn pixel moved eithe
   `slot-next` `left` and `slot-primary` `leftright`, so at 1920 the primary absorbs the slack instead
   of leaving a 114 px hole. The 114 → 561 row above describes the master, which no longer has a drawn
   instance using all three slots.
+- **The phone bar's label is 18/600 (2026-12-12).** The two bar masters shipped `13/600` — the label of
+  a 40-high button in a 56-high slot, and the reason `Pause` read small beside a `Next` drawn at 18.
+  The bar's ramp is by control height: 40 → 13, 48 → 15 (the laptop bar's `Pause`), 56 → 18, so the
+  masters were raised to **18/600** (`slot-prev`, `slot-next`, `slot-secondary` `#F2F5F9`; `slot-primary`
+  `#0B1020`) and all 72 phone bar labels now read 18/600, one line. Widest run 46.5 px (`Finish`) in the
+  200 px primary; `Next` 35.9 px in 132. Overlaps unchanged — `04` 8, `07` 4, `DSN-02 · Stale — phone
+  workout` 7; 0 new. The laptop bar stays 15/600 at 48 and is not affected.
 
 **Where Penpot cannot express the rule.**
 
