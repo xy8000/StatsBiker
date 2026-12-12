@@ -169,7 +169,7 @@ exactly as in the layer list.
 
 ### CAP-04 — Ride persistence and history
 
-15 features · **6 shown**, 5 partial, 3 missing, 1 interaction only. The three `missing` rows
+15 features · **9 shown**, 2 partial, 3 missing, 1 interaction only. The three `missing` rows
 (`DATA-01`, `DATA-06`, `DATA-11`) are internal store behaviour with no user surface. Batch of
 2026-12-11: `dsn-06-history-actions.md` — ten frames, band E.
 
@@ -179,7 +179,7 @@ exactly as in the layer list.
 | `DATA-02` | 373 | Finalise a ride exactly once into an immutable summary (start, end, duration, work, averages,… | `05`, `L04` | **interaction only** | The two summary screens are the output of finalise-once; 'exactly once' cannot be static. |
 | `DATA-03` | 374 | List history with date, duration, work and sync state, filterable by date range and template… | `13`, `L12` | **partial** | Rows with date, duration, work (one phone row only) and sync state; no filter or sort control, no workout column on the phone, no per-row action that reopens a ride from the phone. |
 | `DATA-04` | 375 | Show a ride detail view that is a graph, not a report (2026-12-06): the whole ride's power and… | `L11` | **shown** | Whole-ride chart with W and bpm axes, one facts line, one devices+sync line; the hover cursor is interaction. |
-| `DATA-05` | 376 | Export any ride as FIT (the primary export), TCX and CSV, reproducing every stored sample… | `L11`, `05`, `DSN-11` ×8 | **partial** | `Export` 200×40 on the ride detail `L11` (1216,812); the phone entry is `05`'s header `⋯` popover (`Export ride · FIT`, 190×56 at 184,66); the choice surface states `2,997 samples · 6 intervals · FTP 225 W` with FIT primary / TCX / CSV, and exporting / written / failed exist in both bands. **Missing:** the file itself (laps with target power, gap events, the source-change field), the FIT round-trip check. |
+| `DATA-05` | 376 | Export any ride as FIT (the primary export), TCX and CSV, reproducing every stored sample… | `L11`, `05`, `DSN-11` ×8, `DSN-11 · File — laptop` | **shown** | `Export` 200×40 on the ride detail `L11` (1216,812); the phone entry is `05`'s header `⋯` popover (`Export ride · FIT`, 190×56 at 184,66); the choice surface states `2,997 samples · 6 intervals · FTP 225 W` with FIT primary / TCX / CSV, and exporting / written / failed exist in both bands. **The file itself is now drawn** on `DSN-11 · File — laptop` (5 952, 48 700), the contract sheet written from `Exported`: `2,997 samples · 1 Hz · no resampling`, `power · cadence · heart rate per source · timestamps kept`, `one resolved source per metric · both raw sources stay in the log`, the gaps as events (`2 · 23:36:48 – 23:37:00 · 41:12 – 41:19`), `09:04 · Assioma → Kickr V5 · event + developer field`, `6 · target power per block · 200 / 210 / 225 W`, `FIT threshold_power 225 W · HR max 185 · this ride's own`, and the round trip `2,997 samples · start, duration, avg power within 0.1 %` with `TCX · CSV — same timestamps and values`. |
 | `DATA-06` | 377 | Keep raw samples separate from derived metrics so analysis can be recomputed after a formula… | — | **missing** | Internal (raw vs derived); no surface. |
 | `DATA-07` | 378 | Detect and merge duplicate rides (same start and device set, or same content hash) without… | `DSN-06` ×2 | **shown** | `cmp / dialog` names the evidence — `same start 08:12 · same three devices · content hash equal` — lists both sources with their sample counts and states `Merging keeps both raw logs; one ride then points at both`. The merged ride names both sources (`r-2432 recorded 08:12 · r-2431 imported 08:14`) and `both raw logs kept, nothing resampled`. Laptop only: the phone has no merge surface and states nothing about one. |
 | `DATA-08` | 379 | Allow trimming, renaming and annotating a ride as a new revision rather than mutating the raw… | `DSN-06 · Ride actions — phone`, `DSN-06 · Trim — laptop` | **partial** | The phone sheet carries `Rename…`, `Trim…`, `Annotate…`, `Delete… (export, then delete)` and the rule `add revision 2 · raw revision 1 stays readable`; trim draws two handles with the cut spans shaded and `saves revision 2, raw revision 1 stays`. **Missing:** the rename field and the annotation field — both actions open a surface that is not drawn. |
@@ -188,8 +188,8 @@ exactly as in the layer list.
 | `DATA-11` | 382 | Make the native append-only log the canonical ride record and every other format an export:… | — | **missing** | Internal (native log is canonical); no surface. |
 | `DATA-12` | 383 | Keep every stored record serialisable into a documented, self-describing format, so a full… | `DSN-08 · Data & privacy` ×2 | **shown** | `EXPORT` block on the laptop and one caption on the phone: every stored record is serialisable into one self-describing format — rides, settings, athlete values, templates, planned workouts — `No record is locked inside the app`. No export action is drawn because building the exporter is out of v1 scope (2026-12-04); the store constraint is the requirement. |
 | `DATA-13` | 384 | Store the athlete values a ride actually used inside that ride's own record | `L11` | **shown** | `Snapshot in this ride · FTP 225 W · scale 100 % (n = 0) · effective 225 W · HR max 185 · zones FTP Z1–Z7`, a line under the facts and devices lines; the export sheet already names `FTP 225 W`. |
-| `DATA-14` | 385 | Keep the ride complete enough for someone else to compute what we deliberately do not | `05`, `L04` | **partial** | The summaries correctly show no NP, IF or TSS; the stored 1 Hz stream has no visible surface. |
-| `ANA-10` | 395 | Compute every zone, load and normalised-power figure from the values stored in the ride… | `L04` | **partial** | Zones are computed for a ride; `L11` now names the snapshot and the zone model it was scored with (`zones FTP Z1–Z7`), but nothing says the figures are recomputed from that stored snapshot rather than from today's FTP. |
+| `DATA-14` | 385 | Keep the ride complete enough for someone else to compute what we deliberately do not | `05`, `L04`, `DSN-11 · File — laptop` | **shown** | The summaries correctly show no NP, IF or TSS, and the stored stream now has a surface: `DSN-11 · File — laptop` states `2,997 samples · 1 Hz · no resampling`, `power · cadence · heart rate per source · timestamps kept`, the gaps as recorded events and the FTP/HR values in force, then closes `No NP, IF or TSS is computed here: the stream, the FTP snapshot and the gaps are all in the file, so whoever scores it can.` |
+| `ANA-10` | 395 | Compute every zone, load and normalised-power figure from the values stored in the ride… | `L04`, `L11` | **shown** | `L11` names the snapshot and the zone model it was scored with (`zones FTP Z1–Z7`) and adds the rule under it: `Zones and load are computed from this snapshot, not from today's FTP — a later FTP change cannot rewrite a finished ride.` The summary's zone table is the output of that computation; the snapshot line carries `effective 225 W · HR max 185`. |
 
 ### CAP-05 — Analysis
 
@@ -237,7 +237,7 @@ under their new capabilities.
 
 ### CAP-07 — Platform and operations
 
-25 features · **14 shown**, 6 partial, 2 missing, 3 interaction only.
+25 features · **16 shown**, 4 partial, 2 missing, 3 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -246,13 +246,13 @@ under their new capabilities.
 | `PLT-03` | 416 | Enforce a data-parity contract: same ride ID, timestamps, sample values, interval boundaries,… | `DSN-10 · Cluster — read-only — laptop`, `· take over`, `· Take over — confirm` | **partial** | One holder is now drawn: subtitle `controlled by Pixel 8 · phone`, `Read-only` chip, the laptop `Mirrored` / `read-only`, every lease `CONTROLLER Pixel 8`; the handover is explicit (`Take over` → `Take over control?` → `Pixel 8 · phone loses control; its 2 leases are released`). Still absent: a **ride** screen showing read-only live data, and the parity itself (same ride ID, timestamps, samples). |
 | `PLT-04` | 417 | Provide two layouts over the same data: workout mode (large numbers, minimal chrome, no… | `04`, `L03` | **partial** | Workout mode exists on both clients; no second-layout frame exists at all. |
 | `PLT-05` | 418 | Allow a ride to start and finish with no network connection, storing locally and syncing… | `13` | **partial** | 'local only' and 'not synced' rows imply offline recording; nothing states that the app works disconnected. |
-| `PLT-06` | 419 | Hold a complete replica of the athlete's store on every device | `DSN-10 · Cluster — laptop`, `DSN-08 · Data & privacy — phone`, `- laptop` | **partial** | Per-device replica state exists (`LAST CONVERGED 0.2 s ago`, `PENDING 0 changes`, `current`) and both clients show the same store line (`Rides stored 47 · 1.2 GB`). Nothing states the replica is complete or that one device is usable with the others absent. |
+| `PLT-06` | 419 | Hold a complete replica of the athlete's store on every device | `DSN-10 · Cluster — laptop`, `DSN-08 · Data & privacy — phone`, `- laptop`, `DSN-13 · Trusted devices — laptop` | **shown** | Per-device replica state exists (`LAST CONVERGED 0.2 s ago`, `PENDING 0 changes`, `current`) and both clients show the same store line (`Rides stored 47 · 1.2 GB`). The scope is now stated in the trust block: `Replication copies the whole store, not a subset — rides, settings, athlete values, templates, plans. Once converged, any one device runs alone.` The tablet's `snapshot 68 %` reads as a convergence in progress, not as a subset. |
 | `PLT-07` | 420 | Pair two of the operator's own devices directly, with no account and no server: a QR code when… | `DSN-13 · Pair a device — phone`, `DSN-13 · Enter the code — phone`, `DSN-13 · Trusted devices — laptop` | **shown** | `DSN-13 · Pair a device — phone` (0, 57 500) is the admitting side: a 168 px QR at 111,57 624 with `Scan with the other device's camera`, the rolling six-digit code `418 907` with `rolls every 30 s · valid 120 s`, and `Pairing grants trust · unpair revokes it`, under the subtitle `no account · no server`. `DSN-13 · Enter the code — phone` (414, 57 500) is the joining side: six 40×54 cells, `Ask the other device for the code it shows.`, `Five wrong attempts cancel the code.`, `Both devices pin each other's key.`, `Cancel` / `Pair`. Unpair is per row on `DSN-13 · Trusted devices — laptop` — `Unpair` on Pixel 8 and Tab S6, none on `this device`. |
 | `PLT-08` | 421 | Trust a device only after pairing: the sync channel and the local store are closed to unpaired… | `DSN-13 · Trusted devices — laptop`, `DSN-13 · Pair a device — phone` | **shown** | `DSN-13 · Trusted devices — laptop` (0, 58 400) is the trust list: `PAIRED DEVICES` with three named devices, each `paired 4 Dec · key pinned`; `REFUSED` with `ThinkPad · laptop — asked 10:41 · no code entered · Refused · not in the trust list`; then `Pairing is the only key — there is no password to lose and no account to protect.` and `The store and the sync channel are closed to an unpaired device: no rides, no settings, nothing.` The pair screen's subtitle is `no account · no server`. |
 | `PLT-09` | 422 | Version the stored schema and migrate forward automatically, with a documented rollback and a… | `DSN-08 · Data & privacy — laptop`, `- phone`, `09 Settings` | **shown** | `Schema` → `Version 3`, `Migrated` → `12 Dec 06:40, v2 → v3`, `MIGRATION & ROLLBACK` with `Roll back to version 2` / `restores the v2 store · 47 rides`, `Keep this backup` / `until the next migration on 12 Mar`, and the rule stated: `A backup is written before every migration` and `Rollback needs the backup written before the upgrade … never hidden`. `09 Settings` footer reads `Version 0.1.0 · schema 3`. |
 | `PLT-10` | 423 | Expose local diagnostics | `DSN-09 · Diagnostics — phone`, `- laptop` | **shown** | Build, schema, storage, capability rows and the two log entries on one screen with `Export .txt` / `.json`. |
 | `PLT-11` | 424 | Send no telemetry and make no third-party network call by default; every outbound destination… | `DSN-08 · Data & privacy — phone`, `- laptop`, `09 Settings` | **shown** | `OUTBOUND` lists `Telemetry` / `Off` and one switch per destination (`Intervals.icu`, `Planned workouts`, `Templates`, `Ride upload`, all `Off`) under `No third-party call happens by default. Every destination is a switch the athlete owns; with all of them off the app is complete.` The `09 Settings` footer reads `no telemetry`. |
-| `PLT-12` | 425 | Detect and state client capabilities (BLE available, ANT+ available, background recording… | `08`, `L06` | **partial** | Permission purposes and denied consequences are stated; no BLE/ANT+/background capability matrix. |
+| `PLT-12` | 425 | Detect and state client capabilities (BLE available, ANT+ available, background recording… | `08`, `L06`, `DSN-09 · Diagnostics — phone`, `- laptop` | **shown** | The `CAPABILITIES` block is the matrix, on both clients: `Bluetooth LE — Available` (phone: `Scan and connect to trainers and sensors`), `ANT+ — Not on this device` (`No ANT+ radio reported by the OS`), `Background recording — Allowed` (`Ride keeps recording with the screen off`), `Notifications — Granted`, closed by `Capabilities are what this device reports now. Setup asks for the permission; this screen states the result.` No device call fails blind: setup states the purpose and this screen the detected result. |
 | `PLT-13` | 426 | Refuse a peer with an incompatible data or protocol version with a clear message instead of… | `DSN-13 · Incompatible peer — phone`, `DSN-13 · Trusted devices — laptop` | **shown** | `DSN-13 · Incompatible peer — phone` (828, 57 500): the code screen dimmed under a 72 % scrim, `cmp / notice-dialog` reading `Cannot join — data version`, `This device runs data version 4; LP-XPS 15 reads 3 and will not merge it. Neither is changed.`, the caption `Nothing was written · your store stays usable`, and one full-width 326×44 `Close`. The same refusal exists as the `REFUSED` row on `DSN-13 · Trusted devices — laptop`. |
 | `PLT-14` | 427 | Implement both clients against the single published style guide… | `11`, `L09 Notice rail` | **partial** | 24 shared masters exist and are used across the frames; the laptop notice now sits in the §9 rail (984×56) rather than a toast, but per-frame primary styling is not token-verifiable from text. |
 | `PLT-15` | 428 | Get from a cold app start with the remembered devices present to the workout controlling the… | `01`, `02`, `03` | **shown** | Start workout → Choose workout → GO exists as three taps; the chooser does not highlight today's entry. |
@@ -304,12 +304,12 @@ under their new capabilities.
 | CAP-01 — Ride capture and device connectivity | 17 | 12 | 0 | 4 | 1 | 0 | 71 % |
 | CAP-02 — Live view and graphs | 16 | 11 | 1 | 3 | 1 | 0 | 69 % |
 | CAP-03 — Workout library and execution | 27 | 22 | 0 | 0 | 5 | 2 | 81 % |
-| CAP-04 — Ride persistence and history | 15 | 6 | 5 | 3 | 1 | 0 | 40 % |
+| CAP-04 — Ride persistence and history | 15 | 9 | 2 | 3 | 1 | 0 | 60 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 9 | — |
 | CAP-06 — Interoperability and sync | 16 | 10 | 0 | 5 | 1 | 0 | 63 % |
-| CAP-07 — Platform and operations | 25 | 14 | 6 | 2 | 3 | 0 | 56 % |
+| CAP-07 — Platform and operations | 25 | 16 | 4 | 2 | 3 | 0 | 64 % |
 | CAP-08 — Local multi-device cluster | 23 | 8 | 14 | 1 | 0 | 0 | 35 % |
-| **Total** | **141** | **59** | **38** | **31** | **13** | **9** | **42 %** |
+| **Total** | **141** | **64** | **33** | **31** | **13** | **9** | **45 %** |
 
 Nine CAP-05 rows are `dropped` and excluded from the active totals; ANA-10, ANA-11 and
 ANA-12 are counted under their new capabilities. Three rows are withdrawn (DEV-09, LIVE-08,
@@ -1071,3 +1071,92 @@ Left open, recorded rather than hidden:
    step and nothing else moves.
 4. **`CLU-06` stays `partial`**: the reconverged frame repeats `Quorum 2 of 3` but still draws no
    `no quorum` state and no arithmetic.
+
+## 16. The exported file and the standalone device — 2026-12-12
+
+One unit (`partials-cap04-cap07`), five rows in two capabilities, one new board and two text lines in
+existing frames. Every clause was drawn first and read back from an export; two of the five rows
+turned out to be stale rather than missing, and that is recorded as such below.
+
+### 16.1 `DSN-11 · File — laptop` — the file's content contract
+
+Board at `5 952, 48 700`, 1440 × 900, in the fifth column of the `DSN-11` laptop row (the row's fourth
+frame ends at 5 904, so 48 px stand between them). Page extent is unchanged at `7 926 × 59 300`, the
+pairwise bounding-box check over all **109** root boards returns **0 overlaps**, and no frame moved.
+
+It is a **contract sheet, not a screen**. `dsn-11-export.md` §8 says "No new screen" for export, so the
+header's `back` and `menu-slot` are hidden, the title sits at 264 (the 264-when-back-hidden rule) and
+the `nav-rail` is hidden: what is left is the app's type on a blank page, not a surface with a route.
+
+Nothing on it is hand-drawn. Nine `cmp / pref-row-wide` instances (label 15/600; value 13/400,
+left-aligned from `x = 644`, 772 wide), three `cmp / section-label` instances, three texts cloned from
+`L04`'s `ss-note` (so the type is the file's own), and the header instance's two text overrides. Only
+`y`, the two strings and the value's box were set per instance; no master was edited.
+
+| Section | Rows |
+| --- | --- |
+| `RECORD` | `SAMPLES` 2,997 · 1 Hz · no resampling · `STREAM` power, cadence, heart rate per source, timestamps kept · `SERIES` one resolved source per metric, both raw sources stay in the log · `GAPS` two, as recorded events · `SOURCE CHANGE` 09:04 · Assioma → Kickr V5 · event + developer field |
+| `LAPS AND TARGETS` | `LAPS` 6 · target power per block · 200 / 210 / 225 W · `THRESHOLD POWER` FIT `threshold_power` 225 W · HR max 185 · this ride's own |
+| `ROUND TRIP` | `VALIDATOR` 2,997 samples · start, duration, avg power within 0.1 % · `TCX · CSV` same timestamps and values as the FIT |
+
+Two captions carry the stance (`FIT is an export only …` / `No NP, IF or TSS is computed here …`) and
+the footer names the route: `Written from the ride detail · the only export entry in the app · 412 KB on
+disk, nothing else leaves.` The file name, size and sample count are the ones `DSN-11 · Exported —
+laptop` already writes (`412 KB · 2,997 samples`), so the two frames cannot drift apart.
+
+### 16.2 The three rows the sheet closes
+
+- **`DATA-05`** — the four clauses its evidence cell named as missing are now text on a frame: laps with
+  target power, the gaps as events, the source-change event plus developer field, and the validator
+  round trip. The `Missing:` sentence was deleted from the row.
+- **`DATA-14`** — the stored 1 Hz stream has a surface: the sample count and rate, the three channels
+  per source, the gap marks, the FTP and HR in force, and the sentence that says no NP, IF or TSS is
+  computed here.
+- **`ANA-10`** — not on the sheet: `L11 Summary details` gained a line under the snapshot at `264, 728`,
+  `Zones and load are computed from this snapshot, not from today's FTP — a later FTP change cannot
+  rewrite a finished ride.` A first attempt put that line on `L04` at `280, 340` and it landed on the
+  seven-segment zone bar; the export caught it, the line was removed and re-placed. That is the second
+  time this unit's own export, not the read-back, was what found the collision.
+
+### 16.3 Two rows that were stale, not missing
+
+- **`PLT-12`** — the capability matrix it asks for has been drawn since the DSN-09 batch: on `DSN-09 ·
+  Diagnostics — laptop` the `CAPABILITIES` block is four `cmp / cap-row-wide` rows at 548 / 604 / 660 /
+  716 (`Bluetooth LE — Available`, `ANT+ — Not on this device`, `Background recording — Allowed`,
+  `Notifications — Granted`), and on `- phone` the same four with sub-lines at 348 / 414 / 478 / 542 and
+  the closing note `Capabilities are what this device reports now. Setup asks for the permission; this
+  screen states the result.` The row was marked `partial` without the block being read; it is `shown`
+  now with the block as its evidence.
+- **`PLT-06`** — `DSN-13 · Trusted devices — laptop` gained a fifth statement in `WHAT TRUST MEANS` at
+  `y 622`: `Replication copies the whole store, not a subset — rides, settings, athlete values,
+  templates, plans. Once converged, any one device runs alone.` It sits on the block's 30 px pitch
+  (472 / 502 / 532 / 562 / 592 / 622); the first placement at 618 broke the pitch and was moved. Placed
+  here rather than on `DSN-10`: that frame's `REPLICATION` block ends at 874 in a 900 high board and has
+  no line's room, while the trust list is where the peer set is defined.
+
+### 16.4 Counts
+
+CAP-04 is **9 shown / 2 partial / 3 missing / 1 interaction** of 15, CAP-07 **16 shown / 4 partial / 2
+missing / 3 interaction** of 25; both recut in §2 and in §3, whose total row moved `59 / 38` → `64 / 33`
+on the same 141 base. From the rows: **88 shown · 21 partial · 18 missing · 12 interaction only — 139
+active**, plus the 11 `dropped`. §4 and §11.5 still carry the 2026-12-10 figures; the `sweep` unit owns
+that pass.
+
+### 16.5 Open, recorded rather than hidden
+
+1. **`PLT-05`** (offline ride) is untouched. The queue states what waits; nothing states that a ride
+   starts, records and finishes with the network off. It needs its own state pair (laptop rail notice +
+   phone status row) and a decision about where an offline indicator sits on a ride screen — a layout
+   decision, not a text change.
+2. **`PLT-03`** still lacks the read-only **ride** screen; the handover is drawn, the parity contract is
+   not. **`PLT-04`** still has no second layout. **`PLT-14`** is not token-verifiable from text.
+3. **`DATA-03`** (filter/sort, workout column, row reopens the ride) and **`DATA-08`** (the rename and
+   annotation fields) stay `partial`; both are surfaces of their own, not lines.
+4. **`PLT-06`'s sentence is laptop-only.** The phone has no trust-list frame (`15.4.1`), so the phone
+   states the replica through `DSN-10 · Cluster — phone`'s `REPLICATION` rows alone.
+5. **`DSN-10 · Cluster — laptop`'s header has no subtitle, by design.** Its `subtitle` is
+   `visible = false` and its text was the builder's placeholder `Subtitle`; the text was replaced with
+   `3 members · one Main · quorum 2 of 3` and left hidden, because the four state variants each announce
+   their own state and the steady state has nothing to announce. If the sweep wants a subtitle there, the
+   string is now a truthful one.
+

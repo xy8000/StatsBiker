@@ -178,3 +178,36 @@ has no ride-detail screen, so `05 Summary` **is** the detail and is the screen t
 Overlaps: per laptop frame 2 → 1 intersecting sibling pairs; the remaining pair is
 `screen-header` ∩ `nav-rail` (240×64 at 0,0), which every laptop frame has. All eight export again
 with 0 new overlaps and the inventory diff above shows only the intended moves.
+
+## The file's contents — one contract sheet, 2026-12-12
+
+`DATA-05`'s evidence cell kept naming the same four holes — laps with target power, the gaps as
+events, the source-change field, the FIT round trip — and no surface carried them, because the
+four state frames stop at `Exported`. A fifth board answers it without becoming a screen:
+`DSN-11 · File — laptop` at `5 952, 48 700`, 1440 × 900.
+
+**Why it has no chrome.** §8 above says export adds no screen, so this board is a sheet, not a
+route: `back` and `menu-slot` hidden, title at **264** (the header's 264-when-back-hidden rule),
+`nav-rail` hidden. It reads as the app's type on a blank page and cannot be mistaken for a
+destination. Nothing navigates to it; it exists where `DSN-11 · Exported — laptop`'s
+`Show in folder` would have put the athlete.
+
+**Nothing is hand-drawn.** Nine `cmp / pref-row-wide` instances (label 15/600; value 13/400,
+left-aligned from 644, 772 wide), three `cmp / section-label` instances, three texts cloned from
+`L04`'s `ss-note`, and the header's own title/subtitle overrides. No master was edited, so the
+sheet costs two masters' worth of instances and no new anatomy.
+
+| Section (y) | Rows | Values |
+| --- | --- | --- |
+| `RECORD` 96 | `SAMPLES` 120 · `STREAM` 176 · `SERIES` 232 · `GAPS` 288 · `SOURCE CHANGE` 344 | 2,997 at 1 Hz, no resampling · three channels per source, timestamps kept · one resolved source per metric, both raw sources in the log · two gaps as events · 09:04 Assioma → Kickr V5, event + developer field |
+| `LAPS AND TARGETS` 432 | `LAPS` 456 · `THRESHOLD POWER` 512 | 6 blocks with target power 200 / 210 / 225 W · FIT `threshold_power` 225 W, HR max 185, this ride's own |
+| `ROUND TRIP` 600 | `VALIDATOR` 624 · `TCX · CSV` 680 | 2,997 samples, start / duration / avg power within 0.1 % · same timestamps and values |
+
+Captions at 752 and 776 (`FIT is an export only …`, `No NP, IF or TSS is computed here …`), footer
+at 856: `Written from the ride detail · the only export entry in the app · 412 KB on disk, nothing
+else leaves.` The name, size and sample count are `DSN-11 · Exported — laptop`'s own
+(`2026-12-02_0812_sweet-spot-3x10.fit`, `412 KB · 2,997 samples`), so the two cannot drift.
+
+Page root 108 → **109**, 0 overlaps, extent unchanged at `7 926 × 59 300`. Export read back after
+the last edit; the first version had three sections at 96 / 376 / 544 and no `SERIES` row — the
+sections were re-cut for the fifth row and the whole board re-exported.

@@ -494,3 +494,23 @@ left at `0, 57 500` by the run that died at 03:31; it stays where it was and gre
   `DSN-10 · Cluster — laptop`: subtitle, the tablet's role and state in both tables, the replication
   rows, the HR strap's `●○○`, one caption line).
 - Exports read back after the last edit: all six frames.
+
+### 2026-12-12 — the export file sheet (`DSN-11 · File — laptop`)
+
+One board, `5 952, 48 700`, 1440 × 900, in the **fifth column of the `DSN-11` laptop row** at
+`48 700` (that row already holds four 1440 frames at `0 / 1 488 / 2 976 / 4 464` and ends at
+`5 904`, so 48 px stand between it and this one). It is the row's only free space: a new row would
+have to open at `49 680` and collide with band E at `50 000`.
+
+That breaks the two-column rule for bands, deliberately and in the same way `DSN-10`'s failover row
+already does (six frames in a row, out to `7 926`): 1 440-wide frames do not fit two to a band, and
+nothing below moved. The page extent is unchanged — `7 926 × 59 300` — so the board adds no width
+beyond what `DSN-10 · Cluster — phone` already set.
+
+- `penpot.root.children.length` **109**, all boards, no stray shape.
+- Pairwise bounding-box check over all 109 root boards: **0 overlaps**.
+- Export read back after the last edit (the board was re-cut once, for the fifth row and the
+  corrected section pitch).
+- The board carries no `nav-rail` and no `back`: it is a contract sheet, not a screen — see
+  `dsn-11-export.md`'s last section for why.
+
