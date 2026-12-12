@@ -232,3 +232,30 @@ surviving `End` text.
   pre-existing, not added here.
 - Frames 134; the four frames of §8 are byte-unchanged.
 
+## 10. Rebuild test on `⌂` — the baseline raster exists in no live layer
+
+**`04 Workout (gauge)` carries no `⌂`.** 39 text shapes: **24 damaged** (`#A7B1C0`, 11–26 px /
+400–600: `INTERVAL 6 / 7`, `TARGET · ENFORCED IN ERG`, `W` 26/400, `+15 W · effective FTP 225 W`,
+`1`, `NOW`, `AVG`, `POWER`, `HEART RATE`, `CADENCE`, `INTERVAL LEFT`, `WORKOUT LEFT`,
+`W`/`bpm`/`rpm`/`min` 13/400, `214`, `138`, `88` 24/600, `SIM`) and 15 untouched (`#F2F5F9`).
+Same-string twins exist in untouched frames (`POWER` and `CADENCE` 11/400 in `07 Free ride`), but
+none of them is a `⌂`.
+
+The only 17/600 `#A7B1C0` `⌂` sits in `13 History` `tab-home > icon` at (41.8, 780), 20 × 20; three
+untouched frames carry the same shape (`DSN-06 · Ride actions — phone`, `… · No rides match`,
+`… · Rides filtered`). The rebuild was run there, one string only: cloned `DSN-06 · Ride actions —
+phone`'s `icon`, appended it to `13`'s `tab-home`, set xy to (41.8, 8280), hid the original.
+
+- Export 390 × 844: **0 px** against the pre-edit export (same md5 `a6c38d1e…`), **1,139 px,
+  bbox (38, 781, 241, 813)** against the baseline — unchanged.
+- The twin's live raster is **pixel-identical to the damaged glyph** (20 × 20 icon export, diff
+  `None`): both draw the closed house. The baseline's open arch exists only in that PNG.
+- Restored (clone `remove()`d, `visible = true`); export md5 identical to pre-edit — no residue.
+
+**Verdict: a rebuild cannot restore these frames.** The open-arch raster is a fallback the renderer
+resolved when the baseline was taken and no longer resolves — U+2302 is absent from Source Sans Pro,
+so every layer that draws `⌂` today, rewritten or not, gets the same closed house. Copying a twin
+inherits exactly the pixels it was meant to replace. Residual stands: **04 2,581 · 13 1,139 ·
+L03 1,963 · 05 2,205**. Closing it needs a glyph-edge tolerance, or `⌂` drawn as a path instead of
+a text character — not a layer edit.
+
