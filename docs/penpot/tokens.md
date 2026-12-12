@@ -259,3 +259,29 @@ inherits exactly the pixels it was meant to replace. Residual stands: **04 2,581
 L03 1,963 · 05 2,205**. Closing it needs a glyph-edge tolerance, or `⌂` drawn as a path instead of
 a text character — not a layer edit.
 
+
+## 11. Damage vs. artifact — measured against untouched frames (environment unchanged, 0 px)
+
+Same-frame diffs, current export vs the oldest PNG of that frame found anywhere on disk
+(`ImageChops`, 1 px = 1 CSS px; `docs/penpot/exports` holds no `01 Home`/`09 Settings` PNG):
+
+| Frame | oldest PNG | age | differing px | bbox |
+|---|---|---|---|---|
+| `01 Home` (untouched) | `cache/images/img_37d9…` @09:16 | 13.5 h | **0** | — |
+| `09 Settings` (untouched) | `img_55d5…` @03:25 | 19.5 h | 862 | (107, 814, 283, 825) — footer copy, `Version 0.1.0 · schema 3 · no telemetry` → `Version 0.1.0` |
+| `12 Sync` (nearest to the non-existent `DSN-07 · Sync — phone`) | `img_f210…` @17:59 | 5 h | 225 | (32, 276, 306, 301) — Garmin `Not connected` → `Connected` |
+| `04 Workout` | none exists | — | — | — |
+| `13 History` | `exports/data03-before-13-history.png` | 8 h | 4,905 | (38, 22, 374, 813) — includes later content edits |
+| `L03 Ride` | `exports/regress-before-l03-ride.png` | 8.5 h | 28,391 | (32, 90, 1416, 881) — includes later content edits |
+| `05 Summary` | `exports/data08-source-05-summary.png` | 8 h | 3,097 | (28, 31, 366, 807) — includes later content edits |
+
+Against the 22:40 baseline (taken minutes before the writes, no content edited in between)
+the four disputed frames are **04 2,581 · 13 1,139 · L03 1,963 · 05 2,205**, all inside text boxes.
+
+**Verdict: damage, not environment.** The renderer is bit-stable — `01 Home` is pixel-identical
+to its 13.5-hour-old export across many runs, and the two other untouched frames' deltas are
+copy edits at the exact strings changed, not glyph drift. The four frames changed at the moment
+of the write and stay changed. It is still not a property change: all five live `⌂` layers draw
+the same closed house (the four 17/600 ones byte-identical, md5 `83c2aad0f9`, 0 px apart), so the
+current rendering is internally consistent — the open-arch raster exists only in the pre-pilot
+PNG and no live layer reproduces it, which is why no edit or twin restores it.
