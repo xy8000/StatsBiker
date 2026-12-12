@@ -367,13 +367,51 @@ local override, so the fix is one master edit, not nine:
 | `DSN-09 · Connection log — phone` | 358 × 40 at `16, 120` | `8/0/0/8` · `0/0/0/0` · `0/8/8/0` |
 | `DSN-09 · Connection log — laptop` | 358 × 40 at `264, 104` | `8/0/0/8` · `0/0/0/0` · `0/8/8/0` |
 
-### `menu` (40 × 40) — dots horizontal
+### `menu` (44 × 44) — dots horizontal
 
-`dot-1/2/3` sit at `(11.5, 18.5) (18.5, 18.5) (25.5, 18.5)`, 3 × 3, `radius 1.5`, `#A7B1C0` —
-centred on the 40 px box, so the glyph reads as `⋯` whichever corner the menu is anchored to.
+`dot-1/2/3` sit at `(13.5, 20.5) (20.5, 20.5) (27.5, 20.5)`, 3 × 3, `radius 1.5`, `#A7B1C0` —
+centred on the 44 px box, so the glyph reads as `⋯` whichever corner the menu is anchored to.
+The master was 40 × 40 with the dots at `11.5 / 18.5 / 25.5`; it is **44 × 44** since 2026-12-12 so
+the ⋯ carries the same hit area as the header's `action-slot` — the dots moved `+2 x / +2 y` and
+still centre on the box (`22, 22`).
 The four screens the earlier run called "hand copies" (`13 History`, `DSN-06 · Ride actions`,
-`· No rides match`, `· Rides filtered`) are actually `menu` **instances** at `316, 4`, 40 × 40;
-they followed the master with no local override and no per-frame edit.
+`· No rides match`, `· Rides filtered`) are `menu` **copies** of `cmp / menu`; after the master
+resize they read back at 44 × 44 with the dots at the master's offsets and no local override
+except `x` (see the next section).
+
+### `cmp / screen-header-phone` — two actions in the right zone
+
+The header carries **one** `action-slot` and no second slot: the ⋯ is not a header child but a
+`cmp / menu` copy pinned at frame level over the header's right zone (a copy refuses structural
+edits — `appendChild` answers *Cannot change the structure of a component copy*). So "settings
+and ⋯ side by side" is one slot plus one board, and the slot is the one that moves:
+
+| Box | `13 History`, `Rides filtered`, `Ride actions` (page) | `No rides match` (frame at `828`) |
+| --- | --- | --- |
+| header | `16, 7516` · 358 × 48 | `844, 34316` · 358 × 48 |
+| title | `16 … 262` (246 wide) | `844 … 1090` |
+| `action-slot` ⚙ | **`278, 7518` · 44 × 44** (was `330, 7518`, hidden) | **`1106, 34318`** (was `1158`, hidden) |
+| `menu` ⋯ | **`330, 7518` · 44 × 44** (was `332, 7520` · 40 × 40) | **`1158, 34318`** |
+
+- 8 px between the two boxes (`322 → 330`), right edge **374** = frame width − 16, title stops 16 px
+  before the gear (`262 → 278`).
+- The gear sits at header-local `262` — an `x` override on the copy — because the master keeps its
+  single slot at `314` for the 31 phone frames whose only action **is** the slot glyph
+  (`⚙` / `⋯` / `⟳`). Giving the master a second slot would hand those 31 frames a phantom 44 × 44
+  target. **Frames inheriting the master change: 0**; the four are pinned locally and are the only
+  copies with a `menu` (page-wide scan: 4 of 4).
+- Rejected: making the ⋯ the slot and moving the gear out. The ⋯ must stay a `cmp / menu` because
+  `05 Summary` and the four `DSN-11` export frames already render `⋯` **as** the slot glyph, and a
+  second mechanism for one control is the duplication this file exists to prevent.
+- Read back on all four: `action-slot` 44 × 44 shown with `⚙` shown, `menu` 44 × 44 shown with the
+  three dots at `13.5 / 20.5 / 27.5`, gap 8, right edge 374, title→gear 16. Pairwise box check per
+  frame, ancestor pairs excluded: **32 / 188 / 14 / 22** pairs (was 32 / 186 / 14 / 22) — the two
+  added are the newly shown gear slot and glyph against `DSN-06 · Ride actions`' full-frame `scrim`,
+  the same relationship `title × scrim` and `menu × scrim` already have. Every other pair is
+  unchanged: **0 new overlaps on content**.
+- Still open, not in this pass: `05 Summary` and the four `DSN-11` export frames put `⋯` in the slot
+  and have no gear at all, so settings is unreachable from them too — a product call (which action
+  wins the single slot), not a geometry fix.
 
 ### `08 Setup` — stray white board deleted
 
