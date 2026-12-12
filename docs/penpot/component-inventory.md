@@ -221,6 +221,14 @@ The first use of the slot is `DSN-06`: the standalone `cmp / button-secondary` `
 (200 × 40 at `95, 348`) was removed and the action now lives inside the block at `16, 292` as
 `Clear filters` on the empty state's own 358-wide line, so the block carries its own exit.
 
+**Names (2026-12-12).** All three are component instances, but only two were named after the
+master: `DSN-01 · Pair — nothing found` carried its instance as plain `empty-state` (same board
+`f998ce36…`, 358 × 180 at page `16, 35 328` — local `16, 104` in its frame, identical child set).
+It was renamed to `cmp / empty-state` with no geometry change; the frame re-exports at
+390 × 844, 34,694 bytes. Consequence for audits: matching instances **by name** finds two of
+three, and `shape.isComponentInstance` / `shape.component` are methods, not properties — call
+`shape.isComponentInstance()` and compare `shape.component().id` with the library component id.
+
 **Verdict:** repaired, not deprecated. The verdict on `WKT-13` is in
 `coverage-matrix.md` §12 — the repaired master still does not carry it.
 

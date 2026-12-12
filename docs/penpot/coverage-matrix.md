@@ -873,6 +873,38 @@ the reason this row is open.
 **Settled on 2026-12-12 — §13.3.** The frame now exists on both clients; the master was never the
 question.
 
+### 12.5 `cmp / empty-state` re-verified — 2026-12-12
+
+The last unit of the design shift read the master and all its uses again, because the repair above
+was never re-checked after the frames that instance it were extended. The master is unchanged and
+correct: four children, `title` 15/600 `Nothing here yet`, `body` 13/400 `What you add appears
+here.`, `icon` 24 × 24 at `167, 48`, `action` 358 × 18 at `0, 148` hidden — and **no `disc-removed`**,
+so the deletion survived the save.
+
+Three instances, each overriding both lines and leaving the icon and the slot alone:
+
+| Frame | Instance name before | `action` | Strings |
+| --- | --- | --- | --- |
+| `DSN-06 · No rides match — phone` | `cmp / empty-state` | shown | `No rides match` / `No ride in this range used that template.` / `Clear filters` |
+| `DSN-09 · No ride logged — phone` | `cmp / empty-state` | hidden | `No ride logged yet` / `This device has not finished a ride.` |
+| `DSN-01 · Pair — nothing found` | `empty-state` | hidden | `No devices found` / `Nothing answered on BLE in 12 s. ANT+ stays on the laptop.` |
+
+One defect, naming only: the `DSN-01` instance was the one board in the file named without the
+`cmp / ` prefix, so every name-based count of the master's uses returned **two** and the inventory's
+"three frames instance it" looked wrong on re-reading. It was renamed `cmp / empty-state`; its box is
+unchanged (358 × 180 at page `16, 35 328`) and the frame re-exports at 390 × 844, 34,694 bytes.
+`DSN-09` also carries `empty-note` — an 11/400 text, 358 × 54 at `16, 45 152`, fine print under the
+block that starts `The log starts with the first ride on this device.` — not an instance of this
+master, and `DSN-06`'s root `clear` at `1118, 34 420` is the header's `CLEAR` filter reset, not a
+second action. Both were checked because their names look related.
+
+No row moves: `WKT-13` is `shown` on the `DSN-12` pair (§13.3) and was never carried by this master.
+Two API traps were confirmed while checking, and both had already produced a wrong answer here:
+`shape.isComponentInstance` is a **method** (`!!shape.isComponentInstance` is always true — every
+shape then "is" an instance) and `shape.component` is a **method** too (`shape.component.name` reads
+the function's own name, `bound `). Count component uses with `shape.isComponentInstance()` and
+compare `shape.component().id` to the library id, never by shape name.
+
 ## 13. `WKT-06` and `WKT-13` closed, `WKT-14`/`WKT-15` dropped — 2026-12-12
 
 One unit over CAP-03, and two of its four rows turned out not to be builds at all.
