@@ -1,0 +1,105 @@
+# DSN-14 — the paused ride on both clients
+
+`Page 1`, 2026-12-12. Four frames, one new band. Every number below was read back from the
+file; the exports carry no measurement the file does not.
+
+## The state
+
+The operator's corrections of 2026-12-12 are the rule, verbatim in substance:
+
+1. **Pause is hard 20 % of the current target, with no floor** — 203 W becomes 41 W; a 60 W
+   target becomes 12 W, warm-up included. The trainer is never released to 0 W.
+2. **Resuming restores the full target immediately** — no ramp, no intermediate setpoint. The
+   5 s countdown is the athlete's settling time, not a ramp.
+3. **`End workout` ends the ride at once** — one tap, no confirmation; it lands on the summary.
+4. **The countdown cannot be cancelled** — it runs through; no tap breaks it.
+
+The phone has no back control; back is the platform gesture. The laptop keeps its existing
+exits (`✕`, `End`), because the paused dialog replaces the pause mechanism, not navigation.
+
+## Frames
+
+| Frame | Box | Children | Shapes | Card | Scrim |
+| --- | --- | ---: | ---: | --- | --- |
+| `DSN-14 · Paused — phone` | 0, 62 700 · 390 × 844 | 10 | 113 | `cmp / dialog` 16, 62 985 · 358 × 274 | 0, 62 700 · 390 × 844 |
+| `DSN-14 · Resuming — phone` | 414, 62 700 · 390 × 844 | 10 | 120 | 430, 62 985 · 358 × 274 | 414, 62 700 · 390 × 844 |
+| `DSN-14 · Paused — laptop` | 0, 63 624 · 1440 × 900 | 12 | 193 | 517, 63 937 · 406 × 274 | 0, 63 624 · 1440 × 900 |
+| `DSN-14 · Resuming — laptop` | 1 488, 63 624 · 1440 × 900 | 12 | 200 | 2 005, 63 937 · 406 × 274 | 1 488, 63 624 · 1440 × 900 |
+
+Both cards are **exactly centred**: 195, 63 122 on the phone (frame centre 195, 63 122) and
+720, 64 074 on the laptop (frame centre 720, 64 074). The scrim is the frame's own box on
+every frame, at 60 % black, so nothing of the ride behind it is tappable. The four frames
+were cloned from `04 Workout (gauge)` and `L03 Ride`, so the frozen screen behind the scrim
+is the real screen, not a redraw.
+
+## The card
+
+`Paused` (18/600), then `ELAPSED` (12/600) over `37:30` (44/600), then one context line
+`Sweet Spot · interval 6 of 7` (13/400) — the interval name is the only context line. The
+20 % state is carried by the frozen screen behind the scrim: `04`'s header reads
+`TARGET · 20 % HOLD` / `41 W` (203 × 0.20 = 40.6 → 41 W), and `L03`'s target cell reads
+`TARGET · Z3 · 20 % HOLD` / `41 W`. In the resuming frame the same two places read
+`TARGET · ENFORCED IN ERG` / `203 W`, because the full target is already restored.
+
+Actions are the dialog's own two slots: `End workout` secondary with the **warning** token
+(`#F5A524` outline and label, not danger red) and `Continue` primary (`#5B8CFF`). Both ends
+are one tap; `End workout` has no confirmation step. The close `✕` is hidden — there is no
+third choice.
+
+The countdown frame swaps the pair for one full-width **disabled** slot, `Resuming in 3`
+(`#6B7686` on `#212936`, 1 px `#2A3340`), so no tap is offered during the lead-in. A
+five-segment track sits in the body with **3 of 5** lit; the paused card's `Continue` starts
+the run at 5.
+
+## The exception: the scrim is a frame layer, not a dialog variant
+
+`cmp / dialog` is a card by contract: 406 × 274 at Wide, 358 at Compact, and `NFR-63` caps
+it at 406 so it can never become a full-bleed surface. A component copy also refuses
+`appendChild`, so a variant could not carry the state content anyway. The overlay is
+therefore the frame's own `scrim` rectangle at the frame box, with the unmodified `dialog`
+instance on top and a sibling `dialog-body` board at the slot's box — the body-slot
+mechanism already recorded in `component-inventory.md` and used by the four `DSN-11` export
+states. This is the documented exception: **full-bleed is the frame's scrim; the dialog stays
+a 358/406 card**.
+
+## Wiring
+
+Eight interactions were added; `04`'s `Pause` was retargeted from `05 Summary` and `L03`'s
+from no destination. The page now holds **64 interactions**, **0 dangling**.
+
+| From | Trigger | To |
+| --- | --- | --- |
+| `04 Workout (gauge)>bottom-bar>slot-primary` (`Pause`) | click | `DSN-14 · Paused — phone` |
+| `DSN-14 · Paused — phone>…>btn-1` (`End workout`) | click | `05 Summary` |
+| `DSN-14 · Paused — phone>…>btn-2` (`Continue`) | click | `DSN-14 · Resuming — phone` |
+| `DSN-14 · Resuming — phone>cmp / dialog` | after-delay 5 000 ms | `04 Workout (gauge)` |
+| `L03 Ride>bottom-bar>pause` | click | `DSN-14 · Paused — laptop` |
+| `DSN-14 · Paused — laptop>…>btn-1` (`End workout`) | click | `L04 Summary` |
+| `DSN-14 · Paused — laptop>…>btn-2` (`Continue`) | click | `DSN-14 · Resuming — laptop` |
+| `DSN-14 · Resuming — laptop>cmp / dialog` | after-delay 5 000 ms | `L03 Ride` |
+
+`Next` remains a block action, not a navigation: `04` and `L03` both read `Next`, neither
+links anywhere, and `07 Free ride` keeps `Pause`/`End` because a free ride has no block to
+advance to.
+
+## Verification, by numbers
+
+| Test | Phone paused | Phone resuming | Laptop paused | Laptop resuming |
+| --- | ---: | ---: | ---: | ---: |
+| Text overlaps, visible (same parent) | 8 | 8 | 6 | 6 |
+| Base frame's own count | 8 (`04`) | 8 (`04`) | 6 (`L03`) | 6 (`L03`) |
+| **New overlaps** | **0** | **0** | **0** | **0** |
+| `dialog-body` text overlaps | 0 | 0 | 0 | 0 |
+| Shapes outside the frame | 0 | 0 | 0 | 0 |
+| Card centre = frame centre | 195, 63 122 | 609, 63 122 | 720, 64 074 | 2 208, 64 074 |
+| Scrim = frame box | yes | yes | yes | yes |
+
+The counts that did not move: `04` still has 75 shapes and 35 texts with its 8 pre-existing
+text-box overlaps; `L03` still has 155 shapes and 88 texts with its 6. The overlay adds the
+scrim, the card and the body as siblings, and removes none of the frozen screen.
+
+## Page
+
+New band **J — DSN-14 paused states** at `y 62 700`: phones on the first row (`x 0 / 414`),
+laptops 80 px below (`y 63 624`, `x 0 / 1 488`). It starts 376 px under band I's last bottom
+(62 324), above the 320 px band gap, on a multiple of 100. Page roots **128 → 132**.

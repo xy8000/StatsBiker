@@ -10,13 +10,14 @@ identical before and after.
 | | interactions |
 |---|---:|
 | before | **5** — all on `L06 Setup`'s five permission `row-hit`s → `L07 Settings` (untouched) |
-| after | **57** — 5 + 52 wired here |
+| after | **64** — 5 + 59 wired here |
 | dangling (no destination, or destination not a root board) | **0** |
 
 Per frame after the pass: `01 Home` 5 · `02 Choose workout` 3 · `03 Pre-ride check` 4 ·
 `04 Workout (gauge)` 2 · `05 Summary` 4 · `09 Settings` 5 · `13 History` 4 ·
-`DSN-11 · Export — phone` 1 · `L01 Workouts` 5 · `L02 Ready to ride` 8 · `L03 Ride` 2 ·
-`L04 Summary` 9 · `L06 Setup` 5.
+`DSN-11 · Export — phone` 1 · `L01 Workouts` 5 · `L02 Ready to ride` 8 · `L03 Ride` 3 ·
+`L04 Summary` 9 · `L06 Setup` 5 · `DSN-14 · Paused — phone` 2 · `DSN-14 · Resuming — phone` 1 ·
+`DSN-14 · Paused — laptop` 2 · `DSN-14 · Resuming — laptop` 1.
 
 ## Table — frame · target shape · action · destination
 
@@ -36,8 +37,11 @@ Shape paths are `parent>child` inside the frame; a bare name is a direct child.
 | `03 Pre-ride check` | `cmp / screen-header-phone>action-slot` | click → navigate-to | `09 Settings` |
 | `03 Pre-ride check` | `bottom-bar>slot-secondary` | click → navigate-to | `02 Choose workout` |
 | `03 Pre-ride check` | `bottom-bar>slot-primary` | click → navigate-to | `04 Workout (gauge)` |
-| `04 Workout (gauge)` | `bottom-bar>slot-primary` | click → navigate-to | `05 Summary` |
+| `04 Workout (gauge)` | `bottom-bar>slot-primary` | click → navigate-to | `DSN-14 · Paused — phone` |
 | `04 Workout (gauge)` | `gauge>cmp / notice-badge` | click → navigate-to | `11 Notice dialog` |
+| `DSN-14 · Paused — phone` | `cmp / dialog>actions>row-split>btn-1` | click → navigate-to | `05 Summary` |
+| `DSN-14 · Paused — phone` | `cmp / dialog>actions>row-split>btn-2` | click → navigate-to | `DSN-14 · Resuming — phone` |
+| `DSN-14 · Resuming — phone` | `cmp / dialog` | after-delay 5 000 ms → navigate-to | `04 Workout (gauge)` |
 | `05 Summary` | `cmp / screen-header-phone>action-slot` | click → navigate-to | `09 Settings` |
 | `05 Summary` | `menu-popover>item-export` | click → navigate-to | `DSN-11 · Export — phone` |
 | `05 Summary` | `bottom-bar>slot-primary` | click → navigate-to | `13 History` |
@@ -66,7 +70,11 @@ Shape paths are `parent>child` inside the frame; a bare name is a direct child.
 | `L02 Ready to ride` | `cmp / nav-rail>nav-item-4` | click → navigate-to | `L08 Devices` |
 | `L02 Ready to ride` | `cmp / nav-rail>nav-item-5` | click → navigate-to | `L07 Settings` |
 | `L03 Ride` | `cmp / ride-topbar>exit` | click → navigate-to | `L02 Ready to ride` |
+| `L03 Ride` | `bottom-bar>pause` | click → navigate-to | `DSN-14 · Paused — laptop` |
 | `L03 Ride` | `bottom-bar>end` | click → navigate-to | `L04 Summary` |
+| `DSN-14 · Paused — laptop` | `cmp / dialog>actions>row-split>btn-1` | click → navigate-to | `L04 Summary` |
+| `DSN-14 · Paused — laptop` | `cmp / dialog>actions>row-split>btn-2` | click → navigate-to | `DSN-14 · Resuming — laptop` |
+| `DSN-14 · Resuming — laptop` | `cmp / dialog` | after-delay 5 000 ms → navigate-to | `L03 Ride` |
 | `L04 Summary` | `action-details` | click → navigate-to | `L11 Summary details` |
 | `L04 Summary` | `action-done` | click → navigate-to | `L12 History` |
 | `L04 Summary` | `action-quit` | click → navigate-to | `L01 Workouts` |
@@ -80,9 +88,11 @@ Shape paths are `parent>child` inside the frame; a bare name is a direct child.
 ## Where the controls are not there
 
 - **`04 Workout (gauge)` has no back and no End.** Its `header` is block name / target only, and the
-  bottom bar is `Skip` / `Pause`. The ride-exit tap is therefore `slot-primary` (`Pause`) → `05 Summary`;
-  it is the only control on the screen that can end a ride, and it carries the wrong word for it. An
-  `End` control is a screen change, not a link, and was not added.
+  bottom bar is `Next` / `Pause`. No control on the screen ends a ride: `Pause` opens
+  `DSN-14 · Paused — phone`, and the exit is that dialog's `End workout` → `05 Summary`. The
+  block action is `Next` and links nowhere, because a block boundary is runtime, not a screen.
+- **`07 Free ride` keeps `Pause` / `End`.** A free ride has no block to advance to and no paused
+  frame of its own; its bar is unchanged.
 - **`05 Summary` and `13 History` ship `back` hidden** (title moves to `x 0`). Their exits are the
   bottom bar (`Done` / `Quit`), the tab bar and the gear — no interaction is put on a hidden shape.
 - **`L03 Ride` has no `nav-rail`** — a ride is a mode, so only the topbar ✕ and `End` link out of it.

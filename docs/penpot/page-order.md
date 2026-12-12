@@ -20,6 +20,7 @@ Sortieren? Am besten nach Klickstrecke."* The page now reads as five bands, top 
 | **F — CAP-01/CAP-02 states** (laptop 1440 × 900) | 55 400 | 56 300 | 3 | 4 416 |
 | **H — DSN-10 cluster states** (laptop) | 58 400 | 60 140 | 9 | 11 856 |
 | **I — DSN-10 link and ride states** | 60 500 | 62 324 | 10 | 8 880 |
+| **J — DSN-14 paused states** | 62 700 | 64 524 | 4 | 2 928 |
 
 `L03 Ride — 10 min` takes the free third column of the laptop ride row (`2 976, 14 000`): the
 second `LIVE-02` window state, beside `L03 Ride` and behind `L05 Free ride` (`coverage-matrix.md`
@@ -604,5 +605,18 @@ reads 48 px, the phone row ends at `54 588`, and band F at `55 400` is untouched
   header still sits at frame `+16`).
 - Band E: `9` frames, min row gap `24` (phones), min stack gap `48` (was `0`). Page-wide overlaps
   **0**; root count 127 unchanged.
+
+### 2026-12-12 — band J, the paused ride
+
+Four frames under `DSN-14`: phones at `0 / 414, 62 700` (390 × 844), laptops at `0 / 1 488,
+63 624` (1440 × 900). The phone row sits 80 px under the 844-high row above, the laptop row
+80 px under the phone row, and the band starts 376 px under band I's last bottom (`62 324`) —
+above the 320 px band gap and on a multiple of 100. The band's own width is 2 928, the laptop
+two-column extent; page roots **128 → 132**, page height **64 524**.
+
+- 4 frames added by clone-and-move; no frame above `y 62 700` moved.
+- Pairwise bounding-box check over the 132 roots: **0 overlaps**; the nearest seam is 80 px
+  (phone row → laptop row), the nearest band seam 376 px.
+
 
 
