@@ -84,9 +84,23 @@ span**, and only for a panel that carries a sibling data layer — see §4.
 ## 3. The rules a component must follow
 
 **R1 — Fluid width, in the master.** The master's root must be a layout container
-(`flex`, `horizontalSizing: fill`) or a board whose children are `fill`; a master built from
-absolute children does not scale when an instance is resized (`cmp / segmented`, 176 px in
-640 px, keeps 88/88 halves). An instance is never resized to fake a breakpoint.
+(`flex`, `horizontalSizing: fill`) or a board whose children carry `constraints`.
+A master built from absolute children **and** no constraints does not scale when an instance is
+resized (`cmp / segmented`, 176 px in 640 px, keeps 88/88 halves). An instance is never resized
+to fake a breakpoint, but an instance *is* resized to test the master (§8).
+
+The two mechanisms are not interchangeable, and the choice is made per master:
+
+- **flex** when the children are a sequence whose spacing must be computed — a row of cells, a
+  column of items. It re-lays out, so it also overrides per-instance geometry.
+- **constraints** when each child is anchored to an edge and the frame's size is the only
+  unknown — a header's three zones, a rail's top and bottom clusters. It keeps every instance's
+  own offsets (including overrides such as a hidden `back` that pulled the title from 324 to
+  264) and answers only the resize.
+
+A master that must do both gets flex for the flow and constraints for the anchors; a master
+that would need a wrapper board to hold a stack (`title` + `subtitle`) stays on constraints,
+because rebuilding the stack changes 41 instance structures to buy nothing.
 
 **R2 — Min and max, named.** Every fluid master states `min = widest fixed child + 2 × inset`
 and `max = its column span`, or the cap for its class (1152 wide, 1728 TV). A master without a
@@ -124,8 +138,8 @@ Duration is never adjustable at any width; no `Previous` at any width.
 
 | Master | Becomes fluid | Stays fixed | Why, measured |
 | --- | --- | --- | --- |
-| `nav-rail` 240 × 900 | **height** (fills the frame), the item column (216 → 216 at 240, 40 at 64) | width 240 / 64, item height 40, icon 24, inset 12, the 1 px `nav-edge` | The rail's width is a navigation decision, not a content one. Its **height** is the defect: drawn 900, it stops mid-window at 1080 and overflows a 760-high window. |
-| `screen-header` 1440 × 64 | **width** (the frame's full width), the `title`/`subtitle` box (700 → the span between `back` at 324 and `menu-slot` at 1376) | height 64, `back` 44 at 264, `menu-slot` 40 at right inset 24, title y 6/38 | 1440 is the canvas, not the design width. The title is the mask; the controls are the anchors. |
+| `nav-rail` 240 × 900 | **height** (fills the frame), the item column (216 → 216 at 240, 40 at 64) | width 240 / 64, item height 40, icon 24, inset 12, the 1 px `nav-edge` | The rail's width is a navigation decision, not a content one. Its **height** is the defect: drawn 900, it stops mid-window at 1080 and overflows a 760-high window. Mechanised by constraints (§8): `nav-edge` right + scale, the device cluster bottom. |
+| `screen-header` 1440 × 64 | **width** (the frame's full width), the `title`/`subtitle` box (1036 at 1440 → the span between `back` at 324 and 16 px before `menu-slot` at 1376) | height 64, `back` 44 at 264, `menu-slot` 40 at right inset 24, title y 6/38 | 1440 is the canvas, not the design width. The title is the mask; the controls are the anchors. Mechanised by constraints (§8). |
 | `pref-row-wide` 1152 × 56 | **width** (fills its column), the value cell (right-anchored to the row end) | height 56, label at x 24, control width | One line by definition. Below ~420 the label/control pair collides → wrap to label over control (R3.1), never shrink the 56 row. |
 | `device-table-row-wide` 1152 × 56 | the `connection` / `signal` columns absorb the width | category 260, device 300, priority 72, height 56, bar geometry | Five columns need 1152. Below 900 the signal column drops and the row stacks category / device (R3.1). |
 | `chart-panel` 736 × 460 (new) | **plot width** = panel − 46 (34 left ticks + 12 right pad) | plot height 303 (compact 151), the six-tick ladder, insets 24/34, radius 12 | The y scale is fixed by the watts axis, so height never follows width. Only x stretches — which is why one variant per breakpoint is enough. |
@@ -209,9 +223,9 @@ nested copy is counted once). A master is on this list when its width is a **lay
 | # | Master | Drawn width | Instances | Breaks at |
 | ---: | --- | ---: | ---: | --- |
 | 1 | `cluster-row-wide` | 1152 | 76 | < 1200 — clips; needs column spans |
-| 2 | `screen-header` | 1440 | 41 | < 1440 — 1440 is the canvas; must be 100 % |
-| 3 | `nav-rail` | 240 × 900 | 39 | height > 900 windows; width at < 1440 |
-| 4 | `screen-header-phone` | 358 | 34 | > 600 — 358 in a 552 column |
+| 2 | `screen-header` — **migrated, §8** | 1440 | 41 | < 1440 — 1440 is the canvas; must be 100 % |
+| 3 | `nav-rail` — **migrated, §8** | 240 × 900 | 39 | height > 900 windows; width at < 1440 |
+| 4 | `screen-header-phone` — **migrated, §8** | 358 | 34 | > 600 — 358 in a 552 column |
 | 5 | `pref-row-wide` | 1152 | 32 | < 1200 |
 | 6 | `section-label` | 464 | 21 | < 512 — wider than the 358 phone column |
 | 7 | `notice-row` | 358 | 21 | > 600 — the rail band is 984 |
@@ -242,6 +256,65 @@ steppers (`stepper` 190, `stepper-row` 358), `segmented` (176 / 358), `switch` (
 `link-score`, `zone-legend-item` — these are controls whose size is intrinsic, not layout.
 
 **The 110 other boards are not migrated in this run.** This list is the operator's to order.
-Suggested first three, by damage × count: `screen-header` (41 instances, every laptop screen),
-`cluster-row-wide` (76), `pref-row-wide` (32) — all three are one master each, and all three
-break at the same threshold (< 1200).
+Suggested next three, by damage × count: `cluster-row-wide` (76), `pref-row-wide` (32), and
+`ride-topbar` (13, the same header anatomy as `screen-header` and the next one to convert with
+the same constraints).
+
+## 8. The three shell masters — fluid by constraints, proved off-width
+
+Migrated 2026-12-12. These three sit on almost every frame (41 + 39 + 34 instances), so a fixed
+box on any of them mislays a whole screen. All three were **fully absolute** before this run:
+no child in any of the three had a flex parent, a `layoutChild`, or a constraint.
+
+**Mechanism: Penpot constraints**, set per child through the plugin API
+(`constraintsHorizontal`, `constraintsVertical`, plus `fixedWhenScrolling = true`). Not flex —
+and the reason is measured, not stylistic:
+
+- The header's instances are already **individually re-laid out**: where `back` is hidden the
+  title sits at 264 instead of 324 (`L06`, `L01`, `L07`), and 10 of the 31 phone headers put it
+  at 0 for the same reason. A flex row would re-apply the master's 324 gutter and re-insert the
+  hidden 44 px control; constraints answer only the resize and leave each instance's own offsets
+  alone.
+- `title` + `subtitle` are a stack. A flex row needs them wrapped in a new board, which changes
+  the structure of all 41 instances to buy a reflow nobody asked for.
+- The rail's two clusters (items on top, device strip at the bottom) are an anchor problem, not
+  a flow problem: no spacer child, no gap arithmetic, just bottom-anchored text.
+
+| Master | Mechanism | What stretches | What is pinned | Where Penpot cannot express it |
+| --- | --- | --- | --- | --- |
+| `screen-header` 1440 × 64 | constraints: `title`/`subtitle` **left + right**, `menu-slot` **right**, `back` **left**, `bottom-rule` **left + right** | `title`/`subtitle` box — 1036 at 1440, 796 at 1200, 1516 at 1920; the 1 px `bottom-rule` spans the full width | `back` 44 × 44 at 264, 10; `menu-slot` 40 × 40 at 24 from the right edge; 64 height; `title` y 6, `subtitle` y 38 | **No "grow until the next sibling".** Without a flex parent, `left + right` preserves a *number*, so the master's title width carries the gap: 1036 = 1360 − 324, i.e. 16 px before the slot. The 16 is a drawn number, not an outcome, and a hidden `back` does not pull the title left (that stays a per-instance override at 264). |
+| `nav-rail` 240 × 900 | constraints: `nav-edge` **right + scale**, nav items + `active-bg` **left + top**, `nav-divider` **left + right + bottom**, `rail-caption`, `athlete`, dots, device labels **left + bottom** | height — `nav-edge` 900 → 1200; the whole bottom cluster translates by the delta (caption 724 → 1024, divider 812 → 1112, athlete 828 → 1128) | width 240; item 216 × 40 at 12 inset on a 48 pitch; icon 24; 1 px rule | **No min-width on a free-standing board.** 240 as a *minimum* exists only inside a flex parent (`layoutChild.minWidth = 240`). On its own the rail is 240 because the master is 240; the shell that places it must set `minWidth` if it ever puts the rail in a flex row. "Stops scrolling" is a static-design statement: the rail is a fixed column with its edge line full height, not a scroll container. |
+| `screen-header-phone` 358 × 48 | constraints: `back` **left**, `title`/`subtitle` **left + right**, `action-slot` **right** | `title` 246 → 448 at 560, always 8 px before the slot (right offset 52 = 8 + 44) | `back` 44 at 0, 0; `action-slot` 44 at right inset 0; 48 height; title 44-high row | Nothing missing: the phone header is the one of the three that is a pure three-zone row, and `left + right` on the title is exactly the rule. |
+
+**Variant decision: none.** No `BP` property, no per-breakpoint copies. The drawn geometry of
+these three does not differ between Compact, Medium and Wide — what differs is **who owns the
+width**: at Compact the phone header is the shell and spans the 390 − 2 × 16 column; at Wide the
+rail is a 240 column and the header spans the frame with its 264 left inset (240 rail + 24).
+That is a property of the frame, not of the master, so one constraint-driven master serves every
+width. `chart-panel` carries `BP` because its *plot* geometry genuinely differs (312 / 506 / 690
+wide, 151 / 302 tall); these three would be three identical masters behind three names.
+
+**Off-width proof** (scratch frames on the page at `x = 10600`, deleted after the exports were
+taken; PNGs kept):
+
+| Test | Box | `back` | `title` | state slot | rule / edge |
+| --- | --- | --- | --- | --- | --- |
+| header @ 1200 | 1200 × 64 | 264, 44 | 324, w 796 → ends 1120 | 1136 → 24 from right | rule w 1200 |
+| header @ 1920 | 1920 × 64 | 264, 44 | 324, w 1516 → ends 1840 | 1856 → 24 from right | rule w 1920 |
+| header @ 1440 (control) | 1440 × 64 | 264, 44 | 324, w 1036 → ends 1360 | 1376 → 24 from right | rule w 1440 |
+| rail @ 1200 | 240 × 1200 | — | items 24 / 72 / 120 / 168 / 216 unchanged | caption 1024, divider 1112, athlete 1128 | edge 1 × 1200 |
+| phone header @ 560 | 560 × 48 | 0, 44 | 60, w 448 → ends 508 | 516 → 0 from right | — |
+
+Every child held its rule: the title grows into the freed column (796 / 1036 / 1516, always
+16 px before the slot), the state slot stays 24 px from the right edge (phone: flush, as drawn),
+`back` never moves off 264 (phone: 0), and the rail's bottom cluster follows the new height
+instead of stranding at 900. Exports: `docs/penpot/exports/resp-test-header-1200.png`,
+`resp-test-header-1920.png`, `resp-test-rail-1200.png`, `resp-test-phone-560.png`.
+
+**Regression at the drawn width: 0 differing pixels.** Before/after exports of `L03 Ride`,
+`L09 Notice rail`, `01 Home`, `13 History` and `L06 Setup` (the frame that carries both the header
+and the rail) are byte-identical — `ImageChops.difference` bbox `None` on all five, 1440 × 900 and
+390 × 844. This includes the master change `title`/`subtitle` 700 → 1036: the text is
+`growType: fixed`, `align: left`, so a wider box moves no glyph, and the existing instances keep
+their own 700-wide copies (Penpot did not propagate the width to the 41 copies — checked on
+`L06`, `L01`, `L07`), which render identically either way.

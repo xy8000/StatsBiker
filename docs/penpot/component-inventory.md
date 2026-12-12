@@ -45,10 +45,10 @@ right edge at `x = 0`; before the re-layout it stuck out 60 px past the edge.
 
 **Both rows stretch — 1440 is the canvas, not the master's design width.** `screen-header`
 is `width: 100 %` of its frame at every breakpoint; only its `title`/`subtitle` mask is
-flexible (700 → the span between `back` at 324 and `menu-slot` at 1376). `nav-rail` keeps its
-240 px width but its **height** fills the frame — drawn 900, it currently stops mid-window at
-1080 and overflows a 760-high window. Below 1440 the rail becomes a 64 px bar-only rail and
-below 1200 it is replaced by the top bar. The rule and the numbers: `responsive.md` §3–§4,
+flexible (1036 at 1440, i.e. from `back` at 324 to 16 px before `menu-slot` at 1376; 796 at
+1200, 1516 at 1920). `nav-rail` keeps its 240 px width but its **height** fills the frame —
+drawn 900, it currently stops mid-window at 1080 and overflows a 760-high window. Below 1440 the rail becomes a 64 px bar-only rail and
+below 1200 it is replaced by the top bar. The rule and the numbers: `responsive.md` §3–§4 and §8,
 `NFR-63`.
 
 ## Grid
@@ -1064,21 +1064,49 @@ no breakpoint variant has. Instancing the Wide variant there would delete the ri
 (LIVE-02). It needs `chart-ride` as a separate archetype. `BP=Medium` has 0 instances — no
 screen sits in the 600–1199 band yet.
 
-## Responsive — the two shell masters (added 2026-12-12)
+## Responsive — the three shell masters (constraints, 2026-12-12)
+
+The three masters that sit on nearly every frame are now **fluid by Penpot constraints**
+(`constraintsHorizontal` / `constraintsVertical`, `fixedWhenScrolling`), not flex. All three were
+fully absolute before: no flex parent, no `layoutChild`, no constraint on any child. Mechanism,
+proof and the off-width numbers: `responsive.md` §8; this entry records the master state.
 
 ### `cmp / screen-header` — stretches
 
 1440 × 64 is the canvas, not the design width. The root fills its frame at every breakpoint
-(`width: 100 %`), `title` and `subtitle` are the only flexible children (700 × 32 / 700 × 20
-spanning from `back` at 324 to `menu-slot` at 1376, truncating with an ellipsis), and
-`back` 44 at 264, `menu-slot` 40 at right inset 24, the 64 height and the `bottom-rule` are
-anchors that never move. 41 instances today; 0 of them should carry a fixed width.
+(`width: 100 %`), `title` and `subtitle` are the only flexible children — **1036 × 32 / 1036 × 20
+at 1440** (`align: left`, `growType: fixed`), i.e. from `back` at 324 to 16 px before
+`menu-slot` at 1376, `left + right` so the box grows to 796 at 1200 and 1516 at 1920 and always
+ends 16 px before the slot. `back` 44 at 264 (`left`), `menu-slot` 40 at right inset 24
+(`right`), the 64 height and the `bottom-rule` (`left + right`, 1 × 64 at y 63) are anchors that
+never move. 41 instances today; 0 of them carry a fixed width at the frame level, and the
+instances keep their own copies of the title box (700, or 264 offset where `back` is hidden).
 
-### `cmp / nav-rail` — stretches
+### `cmp / nav-rail` — stretches in height only
 
 Width 240 is a navigation decision and stays (64 as a bar-only rail below 1440, gone below
 1200), but **height must fill the frame**: drawn 240 × 900 it stops mid-window at 1080 and
-overflows a 900-tall window's 760 px content box. Items keep their 40 px height, 24 px icon and
-12 px inset; `nav-edge` is full height, and `nav-divider`, `athlete`, `rail-caption` and the
-three device dots are bottom-anchored at `h − 88`, `h − 72`, `h − 176` and `h − 150 / −128 / −106`,
-not at `812 / 828 / 724 / 750 / 772 / 794`. 39 instances today.
+overflows a 900-tall window's 760 px content box. The rail is fluid vertically only:
+`nav-edge` 1 px is `right + scale` (h = frame height), the five items and `active-bg` are
+`left + top` (216 × 40 at 12 inset, 48 pitch, unchanged), and `nav-divider` (`left + right`),
+`athlete`, `rail-caption` and the three device dots/labels are `bottom`-anchored — at h 1200 they
+sit at 1112 / 1128 / 1024 / 1050 / 1072 / 1094, i.e. the drawn offsets +300, not at
+`812 / 828 / 724 / 750 / 772 / 794`. 39 instances today. Penpot has no min-width on a
+free-standing board: inside a flex row the 240 is `layoutChild.minWidth = 240`.
+
+### `cmp / screen-header-phone` — stretches
+
+358 × 48 is the compact column, not the design width. `title` 246 × 30 (`left + right`, right
+offset 52 = 8 px gap + 44 slot) grows to 448 at 560 and to the full column minus 8 at any width;
+`back` 44 at 0, 0 and `action-slot` 44 at right inset 0 (`right`) are anchors; `subtitle`
+246 × 16 at 60, 30 follows the title. 34 instances today, 10 of which hide `back` and put the
+title at 0 — an instance override that constraints preserve.
+
+**No `BP` variants.** The drawn geometry of all three is the same at Compact, Medium and Wide;
+what changes is the width of the frame that holds them, not the master's composition — so one
+master each. (Contrast `chart-panel`, whose plot is genuinely 312 / 506 / 690 wide per
+breakpoint and therefore carries `BP` — `responsive.md` §5.)
+
+**Verified:** header at 1200 / 1440 / 1920, rail at 240 × 1200, phone header at 560 in scratch
+frames (deleted; PNGs in `docs/penpot/exports/resp-test-*.png`), and 0 differing pixels on
+`L03 Ride`, `L09 Notice rail`, `01 Home`, `13 History`, `L06 Setup` before/after.
