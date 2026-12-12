@@ -225,7 +225,7 @@ under their new capabilities.
 
 ### CAP-06 — Interoperability and sync
 
-15 features · **11 shown**, 1 partial, 2 missing, 1 interaction only.
+15 features · **12 shown**, 1 partial, 1 missing, 1 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -240,7 +240,7 @@ under their new capabilities.
 | `SYNC-09` | 406 | Store service credentials encrypted at rest, never in logs, and support rotation without… | `12`, `L10`, `DSN-07 · Credential rejected — phone`, `DSN-07 · Audit log — laptop` | **shown** | `DSN-07 · Credential rejected — phone` draws the 401 on the saved key (`•••• 7f2a`, saved 2 Dec, state Paused) with `Replace key` / `Turn sync off` and `The old key is deleted when the new one is saved. Queued rides are kept.` The audit log keeps both events (`Saved key rejected — HTTP 401`, `New API key saved`) and never the key itself. |
 | `SYNC-10` | 407 | Import activities from Garmin Connect through the free Personal API (pull-only, JSON and FIT)… | `12`, `L10` | **partial** | The Garmin Connect entry is drawn on both clients (`Not connected`, `Pull-only · JSON, FIT`); no import-in-progress row. |
 | `SYNC-11` | 408 | Upload rides to Strava within its application rate limits and record the upload ID. | `12`, `L10` | **shown** | Strava destination row (`Connected`) carries its identity `upload 2847193642 · ride 8f3c2a1b`; the queue row `Strava upload` states the rate limit in one line — `Later · next attempt 15:10` — with chip `Queued`. |
-| `SYNC-12` | 409 | Map fields explicitly per destination (name, description, privacy, sport type) with… | — | **missing** | No per-destination field mapping or opt-out. |
+| `SYNC-12` | 409 | Map fields explicitly per destination (name, description, privacy, sport type) with… | `12`, `L10`, `DSN-07 · Field mapping — Strava — phone` | **shown** | Entry row `Field mapping · Strava · 3 of 4` on both clients; the mapping screen lists four fields with their source (`Name → Ride title`, `Description → Ride notes`, `Privacy → Private`, `Sport type → Ride`) and one switch each — Description off, the other three on. |
 | `SYNC-13` | 410 | Propagate deletions as tombstones so a ride deleted locally is not re-uploaded by a later… | — | **missing** | Internal tombstone propagation; no surface. |
 | `SYNC-14` | 411 | Push structured workouts to Garmin through the Training API (business tier), only if that… | — | **withdrawn** | **Withdrawn 2026-12-12: Garmin workout push.** Never drawn; the direction was already reversed to import on 2026-12-07, and the operator withdrew the row rather than keep a second destination's push in scope. |
 | `SYNC-15` | 412 | Synchronise athlete values through Intervals.icu when the operator enables it in settings: FTP… | `12`, `L10` | **shown** | `cmp / segmented-3` under `ATHLETE VALUES` on both clients: `Off · Download · Two-way`, Two-way active; the metadata queue row carries the proposal and the conflict (`FTP 285 vs 292 W · open ›`, chip `Conflict`). Direction is a control, not a sentence. |
@@ -389,10 +389,10 @@ frame), so no trace, block, gridline or tick moved with the rule.
 | CAP-03 — Workout library and execution | 27 | 20 | 1 | 1 | 5 | 0 | 2 | 74 % |
 | CAP-04 — Ride persistence and history | 14 | 10 | 0 | 3 | 1 | 0 | 0 | 71 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 0 | 9 | — |
-| CAP-06 — Interoperability and sync | 15 | 11 | 1 | 2 | 1 | 0 | 0 | 73 % |
+| CAP-06 — Interoperability and sync | 15 | 12 | 1 | 1 | 1 | 0 | 0 | 80 % |
 | CAP-07 — Platform and operations | 23 | 17 | 1 | 2 | 3 | 0 | 0 | 74 % |
 | CAP-08 — Local multi-device cluster | 21 | 20 | 1 | 0 | 0 | 0 | 0 | 95 % |
-| **Total** | **132** | **101** | **5** | **12** | **12** | **2** | **11** | **77 %** |
+| **Total** | **132** | **102** | **5** | **11** | **12** | **2** | **11** | **77 %** |
 
 Eleven rows are `dropped` and excluded from the active totals: the nine CAP-05 analysis rows plus
 `WKT-14` and `WKT-15`, deleted from `docs/requirements.md` on 2026-12-07. ANA-10, ANA-11 and ANA-12
@@ -460,7 +460,7 @@ is withdrawn (§22) and `CLU-15`/`CLU-19` are drawn (§24); `DEV-03` moves to th
 | 2 | `CLU-12` — The cluster notice set (should) | shown | Seven announcements in the 56 px band: role change, quorum loss, restoration, link-score step, controller change, peripheral lost and pairing request — each a `Tone` variant of `notice-row` (no dot override), one line of copy, no explanatory sentence. The conflict frame's event remains a `statement-block`. |
 | 3 | `DATA-08` — Rename and annotate a ride (should) | withdrawn | **Withdrawn 2026-12-12: editing rides is out of scope.** Trim, rename and annotation left the product; the phone edit sheet, the laptop edit dialog and the trim frame were deleted (WP 379 and story 565 `Rejected`). |
 | 4 | `SYNC-11` — A Strava destination (should) | shown | Closed 2026-12-12: Strava destination on `12`/`L10`, upload id on the row, `Later · next attempt 15:10` in the queue. |
-| 5 | `SYNC-12` — Explicit field mapping per destination (should) | missing | No mapping table and no per-field opt-out; `SYNC-16`'s four switches are the only control over what crosses. This is the second destination's surface, kept with `SYNC-11`. |
+| 5 | `SYNC-12` — Explicit field mapping per destination (should) | shown | Closed 2026-12-12: one mapping screen, four fields, one opt-out per field; Strava is the outbound destination, Garmin pull-only. |
 | 6 | `CLU-23` — Show replication state without blocking a ride (should) | partial | `REPLICATION` gives last convergence, the pending count and the state word per device, but the notice for a peer's newer value replacing a local one is still absent — the reconverged header sentence is the only trace. |
 | 7 | `SYNC-10` — Garmin Connect import (should) | partial | Garmin entry drawn `Not connected` (`Pull-only · JSON, FIT`); no import-in-progress row. |
 

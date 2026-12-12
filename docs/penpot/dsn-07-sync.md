@@ -108,3 +108,23 @@ three older rows.
 
 Four new `cmp / pref-row-wide` instances (three destinations plus the field-mapping entry) and
 three `cmp / list-tile` instances; no new master.
+
+### Field mapping — `DSN-07 · Field mapping — Strava — phone`
+
+`414, 9524` · 390 × 340. Header `Field mapping`, overline `STRAVA · FIELDS SENT` at 430,9604,
+four `cmp / toggle-row` 358 × 56 at 430,9624 / 9680 / 9736 / 9792.
+
+| field | source written | opt-out |
+|---|---|---|
+| Name | `Ride title` | On |
+| Description | `Ride notes` | **Off** |
+| Privacy | `Private` | On |
+| Sport type | `Ride` | On |
+
+Only Strava is mapped: it is the outbound destination, the one place where the athlete chooses
+what is sent. Garmin is pull-only — its fields arrive from Garmin, so there is no pre-import
+field to opt out of.
+
+The entry row is `Field mapping · Strava · 3 of 4` — 358 × 56 at 16,9880 on the phone and
+1152 × 56 at 264,19592 on the laptop. Counts: 17 text nodes, 0 text overlaps; the frame sits
+24 px right of `12 Sync` and adds no root overlap (5 before, 5 after).
