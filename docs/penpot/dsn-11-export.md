@@ -1,24 +1,27 @@
 # DSN-11 — exporting a finished ride
 
-Started 2026-12-10 from the CAP-04 backlog (`DATA-05`). One surface per client: `Export` as a fourth
-action on `L04 Summary`, a per-row `Export` in `13 History`, one three-format choice surface and the
-three states (exporting / written / failed) in bands A and B. No screen of its own — export is a
-step on the two summaries and on the ride's row in history.
+Started 2026-12-10 from the CAP-04 backlog (`DATA-05`); re-staged onto the ride detail 2026-12-12.
+One surface per client: `Export` 200×40 on `L11 Summary details` (the laptop ride detail), one
+three-format choice surface and the three states (exporting / written / failed) in bands A and B.
+No screen of its own — export is a step on the ride the athlete is already looking at. The phone
+reaches it from `05 Summary`'s `⋯` menu: that client has no separate detail screen and no room for
+a fourth action.
 
 ## Decisions the WP asked for
 
-1. **The laptop action zone carries a fourth action; the phone one does not, so the phone entry
-   lives on `13 History`.** Measured, not guessed:
-   - `L04 Summary`, action band y 812, height 40 (bottom 852): `Quit` 880→1000, `Connection log`
-     1016→1216, `Done` 1216→1416. Content column 264→1416. Free band 264→864 = **600 px**. A
-     200×40 `cmp / button-secondary` at 664→864 keeps the 16 px gutter to `Quit` and the 40 px
-     baseline; nothing in the row moves.
-   - `05 Summary`, bottom bar 390×88 at y 756: slots 16→148 (132) and 174→374 (200). Used 332 of
-     358, **26 px free** — less than one 44 px tap target — and the content column is flush with
-     the bar (the `Zones` tile ends at 756), so there is no vertical slack either. The header's
-     `action-slot` (44×44 at 314) is already the `⋯` menu. A fourth action would mean either a
-     third 114-wide slot (re-flowing `Done` 200→114) or a new content row; neither is allowed, so
-     the phone's entry is a per-row `Export` in the ride's own list on `13 History`, one per ride.
+1. **`Export` sits on the ride detail, not in the summary's action band.** Measured, not guessed:
+   - The band on `L04 Summary` (y 812, h 40) carried a fourth action on 2026-12-10 (`Export`
+     664→864). That is withdrawn: `L04` reports a finished ride and its band is three actions again
+     — `Quit` 784→984, `Connection log` 1000→1200, `Done` 1216→1416, 16 px gutters — and
+     `action-export` is gone from the frame.
+   - `L11 Summary details` carries one `Export` `cmp / button-secondary` instance, 200×40 at
+     1216,812 (abs 2704,16912), label `Export`, bottom-right of the content column and 48 px above
+     the board's bottom edge. `L11` has no action row, so this button is the only control under the
+     graph; it is not part of a band.
+   - `05 Summary`'s bottom bar (390×88 at y 756) still holds `Quit` 16→148 and `Done` 174→374 —
+     26 px free, less than one 44 px tap target. The phone entry is the header `⋯` (44×44 at
+     330,18): `menu-popover` 190×56 at 184,66, right-aligned under it, with one 174×40 row,
+     `Export ride · FIT`. No fourth action, no third slot, `Done` does not re-flow.
 2. **Three formats, FIT primary, on one `cmp / segmented-3`.** The segment control is the page's
    existing three-way choice master (358×40, 119/119/120): `FIT` selected (`#5B8CFF` on
    `#0B1020`), `TCX` and `CSV` inactive. `FIT · primary — laps carry target power, gaps stay
@@ -44,19 +47,20 @@ step on the two summaries and on the ride's row in history.
    `Downloads is full · 412 KB needed`, `Retry` primary, `Cancel` secondary, and a `#6B7686`
    reassurance line (`Nothing was written · the ride is unchanged`) — no diagnostic dump.
 8. **No new screen.** Export belongs to a ride the athlete is already looking at; the states are
-   the same two summaries with a surface over them, so they sit in band A and band B beside the
-   screens they belong to.
+   `L11` (laptop) and `05` (phone) with a surface over them, so they sit in band A and band B beside
+   the screens they belong to.
 
 ## Action zones measured
 
-| client | zone | box | occupied | free | fourth action |
+| client | zone | box | occupied | free | entry |
 |---|---|---|---|---|---|
-| laptop `L04` | action band | 264,812 · 1152×40 | 784→1416 (632, three 200×40 at 784 / 1000 / 1216) | 264→784 (520) | none — the export entry moved to the ride detail (2026-12-12): `L11` `Export` at 1216,812 · 200×40 |
-| phone `05` | bottom bar | 0,756 · 390×88 | 16→148 + 174→374 (332) | 26 px between slots | none — third slot would re-flow `Done` 200→114 |
+| laptop `L11` | content, bottom-right | 1216,812 · 200×40 | 1216→1416 (200) | 264→1216 left of it, 48 below it | `Export` alone; the detail has no action row |
+| laptop `L04` | action band | 264,812 · 1152×40 | 784→1416 (632, three 200×40 at 784 / 1000 / 1216) | 264→784 (520) | none — the export entry moved to the ride detail (2026-12-12) |
+| phone `05` | header `⋯` | 330,18 · 44×44 | popover 184,66 · 190×56 | bar 16→148 + 174→374, 26 px free | one 174×40 row, `Export ride · FIT` |
 
-`Quit`'s instance is 120 wide while its inherited `bg` remains 200 wide and transparent; the
-measured row is unchanged. `Connection log` and `Done` meet at 1216 with no gutter — pre-existing,
-left alone because closing it would move `Done`.
+`L04`'s three actions are 200 wide each at 784 · 1000 · 1216 — 16 px apart, the same rhythm as
+`L11`'s content column. The inherited-`bg` artefact noted in the 2026-12-10 pass (a 120-wide `Quit`
+over a 200-wide `bg`) went with the fourth action.
 
 ## The choice surface
 
@@ -78,14 +82,14 @@ Phone sheet 390×292 at 0,552 (frame 414,6400 → abs 414,6952); laptop dialog 4
 
 | frame | box | what it shows |
 |---|---|---|
-| `DSN-11 · Export — phone` | 414, 6400 · 390×844 | scrim 45 % over `05 Summary`; sheet: `Export ride`, contents line, `FORMAT` FIT/TCX/CSV with FIT selected, `Export FIT` |
+| `DSN-11 · Export — phone` | 414, 6400 · 390×844 | scrim 45 % over `05 Summary`; sheet: `Export ride`, contents line, `FORMAT` (segment still reads `Off / Download / Two-way` — see open items), `Export FIT` |
 | `DSN-11 · Exporting — phone` | 828, 6400 · 390×844 | `Exporting FIT`, 358×6 track at 62 % (fill 222), `1,842 of 2,997 samples · 62 %`, `One resolved series per metric · gaps kept as events`, `Cancel export` |
 | `DSN-11 · Exported — phone` | 1242, 6400 · 390×844 | `#3DD68C` notice `FIT file written` / `412 KB · 2,997 samples`, file name, `Files › Downloads`, `Share` + `Done` |
 | `DSN-11 · Export failed — phone` | 1656, 6400 · 390×844 | `#FF6B6B` notice `Could not write the file` / `Downloads is full · 412 KB needed`, `Nothing was written · the ride is unchanged`, `Retry` + `Cancel` |
-| `DSN-11 · Export — laptop` | 0, 48 700 · 1440×900 | 62 % scrim over `L04`; 406×274 dialog at 517,313 — same anatomy, 171-wide actions |
-| `DSN-11 · Exporting — laptop` | 1488, 48 700 · 1440×900 | progress at 62 %, `Cancel export` 358×48 |
-| `DSN-11 · Exported — laptop` | 2976, 48 700 · 1440×900 | success notice, file name, `Files › Downloads`, `Show in folder` + `Done` |
-| `DSN-11 · Export failed — laptop` | 4464, 48 700 · 1440×900 | danger notice, reason line, `Retry` + `Cancel` |
+| `DSN-11 · Export — laptop` | 0, 48 700 · 1440×900 | 62 % scrim over `L11`; 406×274 dialog at 517,313 — same anatomy, 171-wide actions |
+| `DSN-11 · Exporting — laptop` | 1488, 48 700 · 1440×900 | over `L11`; progress at 62 %, `Cancel export` 358×48 |
+| `DSN-11 · Exported — laptop` | 2976, 48 700 · 1440×900 | over `L11`; success notice, file name, `Files › Downloads`, `Show in folder` + `Done` |
+| `DSN-11 · Export failed — laptop` | 4464, 48 700 · 1440×900 | over `L11`; danger notice, reason line, `Retry` + `Cancel` |
 
 Band C10 starts at y 48 700; the phone frames sit in band A at y 6400, right of `05 Summary`.
 
@@ -95,18 +99,18 @@ Band C10 starts at y 48 700; the phone frames sit in band A at y 6400, right of 
 |---|---|---|
 | `L04 Summary` | `Export` removed (2026-12-12); the band re-levels to `Quit` / `Connection log` / `Done`, all 200×40 at 784 / 1000 / 1216 | 784→1416 · 40 high on the 812 baseline |
 | `L11 Summary details` | `cmp / button-secondary` instance `action-export`, label `Export` — the single export entry (DATA-05) | 1216, 812 → abs 2704, 16912 · 200×40 |
+| `05 Summary` | header `menu-popover` with one `Export ride · FIT` row (`item-export` 174×40 at 8,8) — the phone's entry | 184, 66 → abs 184, 6466 · 190×56 |
 | `13 History` | no per-row `Export` (removed 2026-12-12); the row keeps `workout` at 300→270 and its sync column ends at 344, chevron flush at 358 | — |
 
-`05 Summary` is untouched: the measurement in decision 1 is why. `L12 History` is untouched for the
-mirror reason — no list needs a per-row action when the ride detail carries the single export entry
-(2026-12-12).
+`05 Summary` keeps its two-slot bar (`Quit` / `Done`) — the phone entry is the `⋯` popover, not a
+fourth action, which is the measurement in decision 1. `L12 History` is untouched.
 
 ## Components
 
 Instanced in the new frames: `button-primary`, `button-secondary`, `segmented-3`, `section-label`,
-`notice-row` (success and danger tones), plus the full `05`/`L04` anatomy that the frames clone
+`notice-row` (success and danger tones), plus the full `05`/`L11` anatomy that the frames clone
 (`screen-header-phone`, `screen-header`, `nav-rail`, `bottom-bar-2`, `device-chip`, `list-tile`,
-`stat-cell` internals). Instance counts per frame run 43–77 instances, zero hand-built buttons.
+`chart` and the `action-export` button on the detail).
 
 **Missing masters (reported, not solved):** `bottom-sheet` (the phone sheet, used by `DSN-05` and 4
 frames here). It is a container, so it was built from tokens and cloned; every control inside it is an
@@ -127,19 +131,50 @@ regression. All four frames were exported before and after the conversion and ar
 - **No "Open in Intervals.icu".** Export is local; upload is `SYNC-01` and has its own surface.
 - **No third destination or cloud provider.** `DATA-12` full-store export is a different feature.
 - **No overwrite/confirm state.** An export never mutates the ride, so there is nothing to confirm.
-- **No export action on `L11 Summary details` / `05`.** Data detail is read-only; the ride's actions
-  are on the summary and in history.
+- **No export action on `L04` or in either summary's action band.** The ride detail is where a ride
+  is read, so the action lives there; `L04`'s band stays `Quit` · `Connection log` · `Done`.
 - **No format explanation paragraph.** One caption line under the segment; the formats are known
   names and the requirement is the primary one, not a comparison table.
 
 ## Open items (reported, not silently changed)
 
-- The phone summary still has no in-place export; a phone athlete reaches export through
-  `13 History` → row `Export`. If a fourth action must live on `05`, the only free geometry is to
-  replace `bottom-bar-2` with `bottom-bar-3` (114/114/114), which re-flows `Done` and was ruled out.
-- `13 History` rows are hand-built boards, not `cmp / list-tile` instances; the five `Export`
-  labels are local text in those boards, so a future row master has to absorb them.
-- The laptop action row's `Connection log`→`Done` 0 px gutter is untouched; it is visible now that
-  a fourth button draws the eye along the row.
+- **Phone in-place export is resolved** (2026-12-12): `05` carries `menu-popover` 190×56 at 184,66
+  under the header `⋯`, one `Export ride · FIT` row. The two-slot bar is untouched; a fourth action
+  would still need `bottom-bar-3` (114/114/114), which re-flows `Done` and stays ruled out.
+- **The phone sheet's `FORMAT` segment does not match its caption.** In all four phone states the
+  `segmented-3` reads `Off / Download / Two-way` with `Two-way` active, while the caption under it
+  says `FIT · primary` and the action says `Export FIT` — the control was cloned from the sync
+  sheet's mode segment. The laptop dialog correctly reads `FIT / TCX / CSV`. Not changed in this
+  pass (the states were re-staged, the sheet was not rebuilt); it needs the same `segmented-3`
+  content as the laptop dialog.
+- `13 History` rows are hand-built boards, not `cmp / list-tile` instances, and the per-row `Export`
+  text that sat in them (2026-12-10) is gone with the move to the detail; a future row master only
+  has to absorb the row anatomy.
+- The laptop action row is now three 200-wide actions 16 px apart (784 · 1000 · 1216); the earlier
+  0 px `Connection log`→`Done` join disappeared when the fourth action was withdrawn.
 - `Files › Downloads` is a static destination; on iOS the share sheet decides, so the written state
   says the place generically.
+
+## Re-staged onto the detail, 2026-12-12
+
+The eight states were first cloned from the two summaries, so the four laptop frames still carried
+`L04`'s six stat tiles, zone table and four-button band. Each laptop frame was rebuilt as: delete
+every child except `scrim`, `cmp / dialog`, `dialog-body`; then clone the seven children of `L11`
+back in at their own boxes, backdrop first.
+
+| frame | removed (stale) | added |
+|---|---|---|
+| all four `… — laptop` | `stat-1…6`, `zone-bar`, `zone-table` (43 children), `ss-note`, `sync-state`, `action-details` (the header `Details` link), `cmp / button-secondary` (`Connection log`), `action-quit`, `action-export` at 664,812, `action-done` — 15 children, i.e. all of `L04` | `chart` 264,104 · 1152×520 · `facts` 264,648 · `devices` 264,680 · `snapshot` 264,704 · `action-export` 1216,812 · 200×40 |
+
+The header title follows the master (`Ride complete` → `Ride details`); the subtitle is unchanged.
+Dialog boxes, copy and the `cmp / dialog` instance were not touched: 517,313 · 406×274 and
+`dialog-body` 541,363 · 358×136 are identical in all four states, before and after.
+
+The four phone states needed no re-stage: node by node (depth 4, index-aware) their backdrop already
+equals `05 Summary` with zero size or text differences — the sheet and its scrim are the only extra
+children, and the header popover is the only missing one (correct, the sheet is open). That client
+has no ride-detail screen, so `05 Summary` **is** the detail and is the screen the states sit on.
+
+Overlaps: per laptop frame 2 → 1 intersecting sibling pairs; the remaining pair is
+`screen-header` ∩ `nav-rail` (240×64 at 0,0), which every laptop frame has. All eight export again
+with 0 new overlaps and the inventory diff above shows only the intended moves.

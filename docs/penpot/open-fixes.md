@@ -138,6 +138,22 @@ The previous pass had put the ERG/SIM control on the wrong screen (`01`, item 16
     with its caption at (1200,776); instances on `04` and `07` only. `cmp / segmented` (176×40,
     brand-filled active half) is untouched and still serves `03` and `L02`, whose 358- and 640-wide
     rows need the wide, 44-high variant — the two are different compositions, not one master resized.
+21. **`mode-switch` retired from the ride-state frames (2026-12-12).** → **done for the eight DSN
+    frames; `07` still carries one.** `04 Workout (gauge)` moved to `cmp / segmented` (176×40 at
+    107,706), and eight state frames were still on the old 116×36 control at 137,708: `DSN-02 ·
+    Stale — phone free ride`, `DSN-02 · Stale — phone workout`, `DSN-02 · Reconnect — phone workout`,
+    `DSN-03 · Notice icon — phone gauge`, `DSN-03 · Notice dialog — phone`, `DSN-03 · Recoverable —
+    phone`, `DSN-03 · Resolved — phone`, `DSN-03 · Warm-up — tone and icon` (the brief said six;
+    there were eight — three DSN-02 and five DSN-03). Every one held ERG/SIM at 116×36, 54×28
+    segments, so all eight were replaced in place by a `cmp / segmented` instance at **107,706,
+    176×40** — same vertical centre (726), same 195 px centre line — and no frame's other children
+    moved. Two of them (`DSN-03 · Notice dialog`, `DSN-03 · Recoverable`) hold the control inside
+    their `background-04` board, not as a direct child; the swap was made in that parent.
+    The master itself is unchanged and still has one instance, on `07 Free ride` (137,708), which is
+    the remaining inconsistency: `04` and `07` are the same ride screen in two modes and now show
+    different controls. `segmented` has no ERG/SIM variants either, so all eight frames render ERG
+    active; the free-ride frame (`07`'s state, `DSN-02 · Stale — phone free ride`) is the one whose
+    content implies SIM — both need a two-value variant set before that can be shown per frame.
 
 ## Cross-cutting
 
@@ -145,7 +161,7 @@ The previous pass had put the ERG/SIM control on the wrong screen (`01`, item 16
   **List tile** (device / permission), **Segmented control**, **Menu button**,
   **Device chip**, **Chart**. → **left open as a block.** Screen header, stepper and (since item 20)
   the ride mode switch are now the single definition on the screens that use them (`L02`, `L06`,
-  `L07`, `L08`, `L10`, `L11`, `L12`; mode switch on `04` and `07`); `list-tile`, `segmented`,
+  `L07`, `L08`, `L10`, `L11`, `L12`; mode switch on `07` only since item 21); `list-tile`, `segmented`,
   `menu`, `device-chip` and `chart` still have hand-built copies on the frames listed in
   `structure-matrix.md`. Converting them is a per-family pass, one brief per family, and none of it
   is a deletion.

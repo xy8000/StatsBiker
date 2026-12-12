@@ -54,7 +54,7 @@ claim it.
 | `L08 Devices` | L | The laptop device table: `CATEGORY / DEVICE / CONNECTION / SIGNAL / PRIORITY`, seven rows (power, cadence, heart rate, trainer control, second power, fallback trainer, fallback power with `Not configured`), signal `Good` / `Weak`, priority `1`, and `Add device` in the header. |
 | `L09 Notice rail` | L | The laptop ride screen with an actionable notice in the reserved rail: a 984×56 band across the top of the chart panel (424,88) holding `cmp / notice-row` — `ERG target not taken` / `The trainer took 203 W but power did not follow for 28 s.` — and the two fixed slots `Pause` / `Sim` at 96×32. No dialog, no scrim, no top-bar chip. The plot area below is the same box as `L03`. |
 | `L10 Sync` | L | The laptop sync screen: `Intervals.icu`, `Connected · nothing synced yet`, the same four category switches, the offline note and `Disconnect`. |
-| `L11 Summary details` | L | The laptop ride detail as a graph: a 1152×520 two-axis chart with legend, one facts line (`1:04:12 · 50:00 recorded · 171 W avg · 268 W max · 512 kJ · SS 30:00 · 87 rpm · 142 bpm`) and one devices+sync line (`Wahoo Kickr · Assioma pedals · Garmin HRM · synced 12:04`). |
+| `L11 Summary details` | L | The laptop ride detail as a graph: a 1152×520 two-axis chart, one facts line (`1:04:12 · 50:00 recorded · 171 W avg · 268 W max · 512 kJ · SS 30:00 · 87 rpm · 142 bpm`), one devices line and a `snapshot` line, plus one `Export` `cmp / button-secondary` 200×40 at 1216,812 — bottom-right, the only control on the screen. |
 | `L12 History` | L | The laptop history table: `DATE / WORKOUT / DURATION / AVG W / WORK / SYNC`, six rows, `6 rides · all synced`. No filter or sort control and no per-row action. |
 
 ### Frames added since the 24 (read 2026-12-10)
@@ -179,7 +179,7 @@ exactly as in the layer list.
 | `DATA-02` | 373 | Finalise a ride exactly once into an immutable summary (start, end, duration, work, averages,… | `05`, `L04` | **interaction only** | The two summary screens are the output of finalise-once; 'exactly once' cannot be static. |
 | `DATA-03` | 374 | List history with date, duration, work and sync state, filterable by date range and template… | `13`, `L12` | **partial** | Rows with date, duration, work (one phone row only) and sync state; no filter or sort control, no workout column on the phone, no per-row action that reopens a ride from the phone. |
 | `DATA-04` | 375 | Show a ride detail view that is a graph, not a report (2026-12-06): the whole ride's power and… | `L11` | **shown** | Whole-ride chart with W and bpm axes, one facts line, one devices+sync line; the hover cursor is interaction. |
-| `DATA-05` | 376 | Export any ride as FIT (the primary export), TCX and CSV, reproducing every stored sample… | `L04`, `13`, `DSN-11` ×8 | **partial** | `Export` as a fourth action in `L04`'s band (664,812, 200×40); per-row `Export` in `13 History` (292,52 in each row); the choice surface states `2,997 samples · 6 laps · FTP 225 W` with FIT primary / TCX / CSV, and exporting / written / failed exist in both bands. **Missing:** the file itself (laps with target power, gap events, the source-change field), the FIT round-trip check, and any phone action on `05` itself — the bar has 26 px free, so the phone entry is the history row. |
+| `DATA-05` | 376 | Export any ride as FIT (the primary export), TCX and CSV, reproducing every stored sample… | `L11`, `05`, `DSN-11` ×8 | **partial** | `Export` 200×40 on the ride detail `L11` (1216,812); the phone entry is `05`'s header `⋯` popover (`Export ride · FIT`, 190×56 at 184,66); the choice surface states `2,997 samples · 6 intervals · FTP 225 W` with FIT primary / TCX / CSV, and exporting / written / failed exist in both bands. **Missing:** the file itself (laps with target power, gap events, the source-change field), the FIT round-trip check. |
 | `DATA-06` | 377 | Keep raw samples separate from derived metrics so analysis can be recomputed after a formula… | — | **missing** | Internal (raw vs derived); no surface. |
 | `DATA-07` | 378 | Detect and merge duplicate rides (same start and device set, or same content hash) without… | `DSN-06` ×2 | **shown** | `cmp / dialog` names the evidence — `same start 08:12 · same three devices · content hash equal` — lists both sources with their sample counts and states `Merging keeps both raw logs; one ride then points at both`. The merged ride names both sources (`r-2432 recorded 08:12 · r-2431 imported 08:14`) and `both raw logs kept, nothing resampled`. Laptop only: the phone has no merge surface and states nothing about one. |
 | `DATA-08` | 379 | Allow trimming, renaming and annotating a ride as a new revision rather than mutating the raw… | `DSN-06 · Ride actions — phone`, `DSN-06 · Trim — laptop` | **partial** | The phone sheet carries `Rename…`, `Trim…`, `Annotate…`, `Delete… (export, then delete)` and the rule `add revision 2 · raw revision 1 stays readable`; trim draws two handles with the cut spans shaded and `saves revision 2, raw revision 1 stays`. **Missing:** the rename field and the annotation field — both actions open a surface that is not drawn. |
@@ -376,7 +376,7 @@ closed by the three 2026-12-10 batches (`§7`, `§8`, `§9`) has left this list.
 | 2 | `CLU-22` — Replicate only between paired devices (must) | missing | Replication is drawn without a trust scope: `REPLICATION` shows convergence per device and no line says which peers are eligible or what happens to an unpaired one. With PLT-07 absent the rule has nothing to be drawn against. |
 | 3 | `CLU-21` — Converge offline changes and state the replacement (must) | missing | An offline member is counted (`PENDING 2 changes`, `offline`) and the row's own test — the screen states that it replaced the local value — appears on no frame. Without it a discarded edit is indistinguishable from a converged one, which is the one failure the row exists to forbid. |
 | 4 | `PLT-08` — Trust a device only after pairing (must) | missing | Nothing closes the store or the sync channel to an unpaired device, and nothing shows a refusal. `Paired devices 3` on `09 Settings` is the peripheral count, not a trust list. |
-| 5 | `DATA-05` — Export (FIT / TCX / CSV) (must) | partial (DSN-11) | The action and the three states exist on both clients, but the file's content contract is the hard part: FIT laps with target power, gap events, the source-change field and a validator round trip are not on any frame. `05` itself still has no action (its bar leaves 26 px), so the phone entry is the row action in `13`. |
+| 5 | `DATA-05` — Export (FIT / TCX / CSV) (must) | partial (DSN-11) | The action and the three states exist on both clients, but the file's content contract is the hard part: FIT laps with target power, gap events, the source-change field and a validator round trip are not on any frame. `05` itself carries the action behind its header `⋯` (`Export ride · FIT`), and the ride's row in `13` mirrors it for rides not just finished. |
 | 6 | `WKT-06` — Change a repeat count before Start (must) | missing | No repeat-count control on any of the 79 boards: the one edit that changes the shape of a session without changing its duration cannot be made. |
 | 7 | `CLU-02` — Six-digit admission with a 120 s window (should) | missing | The human half of PLT-07/08 — code shown, code presented, five attempts, removal taking effect — is drawn nowhere, so the trust model behind CLU-22 has no surface at either end. |
 | 8 | `LIVE-07` — Choose metrics and graphs per layout (should) | missing | No metric or layout picker: nothing chooses which numbers a layout shows, so the two layouts PLT-04 fixes are fixed for every athlete. |
@@ -444,11 +444,12 @@ by `DSN-04`, `DSN-07`, `DSN-08` and `DSN-09` and are recorded here with the fram
 | `ANA-12` | shown | `DSN-08 · Heart-rate zones — phone`, `- laptop` | Zones from max HR only, `estimated from age 34`, `Estimate from age`, `Type a measured value`, stored as an estimate. |
 | `DEV-10` | shown | `DSN-09 · Connection log — phone`, `- laptop` | Time/source/code/message, `All / Connection / Setpoint`, `.txt` + `.json` export. |
 | `PLT-10` | shown | `DSN-09 · Diagnostics — phone`, `- laptop` | Build, schema, storage, capabilities, log entry and export on one screen. |
-| `PLT-16` | shown | `L04 Summary` (edited) | `Quit` 120×40 outline at `880, 16912`, left of `Connection log` and `Done`; `05 Summary` already carried Quit. |
+| `PLT-16` | shown | `L04 Summary` (edited) | `Quit` 200×40 outline at `784, 16912`, left of `Connection log` (1000) and `Done` (1216); `05 Summary` already carried Quit. |
 | `PLT-21` | shown | `08 Setup` (edited), `L06 Setup` | `Open settings ›` under the `Denied` Location cause at `48, 250`; L06 carried it on the denied row. |
 
 Built in this batch: `L04 Summary` gained one `cmp / button-secondary` instance (`action-quit`,
-resized to 120×40, label `Quit`); `08 Setup` gained one 12/600 accent text (`open-settings`), taken
+`200×40` since the 2026-12-12 withdrawal of the fourth action, label `Quit`); `08 Setup` gained one
+12/600 accent text (`open-settings`), taken
 out of the frame's flex flow with `layoutChild.absolute` so it sits inside the 72-high denied row
 without re-flowing the permission list. Both were exported after the edit and read clean —
 `Quit` sits on the same 40 baseline as its two neighbours and the link clears the row's 8 px bottom
@@ -586,17 +587,18 @@ validator round trip, neither of which a static frame can prove.
 
 | what | frame | box |
 |---|---|---|
-| fourth action, laptop | `L04 Summary` | `cmp / button-secondary` `Export` at 664, 812 (abs 664, 16912) · 200×40 |
-| entry, phone | `13 History` | `Export` 11/600 `#5B8CFF` at 292, 52 in each of the five rows |
+| action, laptop | `L11 Summary details` | `cmp / button-secondary` `Export` at 1216, 812 (abs 2704, 16912) · 200×40 |
+| entry, phone | `05 Summary` | header `menu-popover` 190×56 at 184, 66 (abs 184, 6466); one `Export ride · FIT` row, 174×40 at 8, 8 |
 | choice + 3 states, phone | `DSN-11 · Export / Exporting / Exported / Export failed — phone` | 414/828/1242/1656, 6400 · 390×844 |
 | choice + 3 states, laptop | `DSN-11 · Export / Exporting / Exported / Export failed — laptop` | 0/1488/2976/4464, 48 700 · 1440×900 |
 
-**Why the phone summary gets no fourth action.** `L04`'s band (y 812, h 40) leaves 264→880 free;
-`Export` sits at 664→864 with a 16 px gutter to `Quit` and the same 40 px baseline, and nothing in
-the row moves. `05`'s bar (390×88 at 756) uses 332 of its 358 px on slots 132 + 200, leaves **26 px**
-— less than a tap target — and the content column is flush with the bar, so a third slot would
-re-flow `Done` 200→114. The phone's entry is therefore a per-row `Export` in the ride's own list on
-`13 History`, which is also the only route that exports a ride other than the one just finished.
+**Why the action is on the detail.** `L04`'s band (y 812, h 40) is `Quit` 784 · `Connection log`
+1000 · `Done` 1216, 200 each; a fourth action there was tried on 2026-12-10 and withdrawn on
+2026-12-12 — the summary reports a ride, the detail is where it is read. `L11` has no action row, so
+`Export` sits alone at 1216→1416, the content column's right edge, 48 px above the board floor.
+`05`'s bar (390×88 at 756) uses 332 of its 358 px on slots 132 + 200, leaving **26 px** — less than a
+tap target — so the phone entry is the header `⋯` popover, right-aligned at 184→374, and the bar
+keeps its two slots.
 
 **Surfaces.** Phone: the existing bottom sheet (45 % scrim, 390×292 card at 0,552, grabber, 18/600
 title, ✕, `FORMAT` on a `cmp / segmented-3` with FIT selected, `Export FIT` 358×48). Laptop: a
