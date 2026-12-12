@@ -1272,3 +1272,25 @@ and were left for a file-wide pass (37 instances), reported rather than changed 
 labels + the `Export` button); phone 620–894 px, bbox `(85,759)–(307,789)` (the sheet's button row
 only). Overlap pair set identical before and after: **0 added, 0 removed**. Page roots still 115;
 no frame box moved.
+
+### Button masters — the same 0.8 (follow-up, 2026-12-12)
+
+**Measured.** `cmp / button-primary` label box `-2008, 128` · 200 × 40 and
+`cmp / button-secondary` `-2008, 200` · 200 × 40, both `va center`, ink centre `dy −0.797`
+(`dx −0.008` / `0`). 41 copies in frames across 26 frames (37 excluding the 4 `DSN-11`
+`action-export` copies fixed in the run above), plus 3 copies inside `COMPONENTS`.
+
+**Fix.** Master label box `y += 0.8`, height unchanged: primary `128 → 128.8`, secondary
+`200 → 200.8`; ink `dy −0.797 → +0.003`. Master changes reached 17 copies; **13 copies carried
+local label overrides** (resized boards: `action-slot` 120 × 40, phone 358 × 48, `action-quit`)
+and each got the same +0.8 on its own label box, old → new `y` ending at button `y + 0.8`.
+No button box moved: 44/44 copies and both masters identical, all 115 frame boxes identical.
+
+**Verified.** 12 copies sampled across phone and laptop: `dx −0.008…0`, `dy +0.003` (30/30
+−0.797 copies now 0.00 ±0.01). Seven long-button copies 56 high were `+0.20` before and after
+(ink-bounds effect, not this defect) and were left alone. `L04 Summary` before/after: 660 px
+changed, bbox `(872, 825)–(1143, 839)` — the `Quit` and `Connection log` label inks only,
+centroid moved +1.0 px in the 1× raster (0.8 px vector, down into centre). `13 History`,
+`DSN-01 · Add device — laptop` and `DSN-10 · Cluster — read-only — laptop` are byte-identical
+(`ImageChops` bbox `None`, 0 px): none contains a copy of either master. Exports:
+`docs/penpot/exports/btn-master/{before,after}-*.png`.
