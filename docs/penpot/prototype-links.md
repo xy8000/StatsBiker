@@ -1,0 +1,100 @@
+# Prototype links — the clickable flow on `Page 1`
+
+2026-12-12. `Page 1`, 128 root boards (unchanged). Every link is a `click → navigate-to` interaction on
+the visible control itself — a button, a row, a tab, a nav item or the sheet's ✕ — never on the screen
+board. No shape moved, was resized or renamed: the ordered `name|x|y|w|h` hash of all 14 825 shapes is
+identical before and after.
+
+## Counts
+
+| | interactions |
+|---|---:|
+| before | **5** — all on `L06 Setup`'s five permission `row-hit`s → `L07 Settings` (untouched) |
+| after | **57** — 5 + 52 wired here |
+| dangling (no destination, or destination not a root board) | **0** |
+
+Per frame after the pass: `01 Home` 5 · `02 Choose workout` 3 · `03 Pre-ride check` 4 ·
+`04 Workout (gauge)` 2 · `05 Summary` 4 · `09 Settings` 5 · `13 History` 4 ·
+`DSN-11 · Export — phone` 1 · `L01 Workouts` 5 · `L02 Ready to ride` 8 · `L03 Ride` 2 ·
+`L04 Summary` 9 · `L06 Setup` 5.
+
+## Table — frame · target shape · action · destination
+
+Shape paths are `parent>child` inside the frame; a bare name is a direct child.
+
+| frame | target shape | action | destination |
+| --- | --- | --- | --- |
+| `01 Home` | `cmp / screen-header-phone>action-slot` | click → navigate-to | `09 Settings` |
+| `01 Home` | `button-primary / Start workout` | click → navigate-to | `02 Choose workout` |
+| `01 Home` | `button-secondary / Free ride` | click → navigate-to | `07 Free ride` |
+| `01 Home` | `tab-bar>tab-workouts` | click → navigate-to | `02 Choose workout` |
+| `01 Home` | `tab-bar>tab-history` | click → navigate-to | `13 History` |
+| `02 Choose workout` | `cmp / screen-header-phone>back` | click → navigate-to | `01 Home` |
+| `02 Choose workout` | `cmp / screen-header-phone>action-slot` | click → navigate-to | `09 Settings` |
+| `02 Choose workout` | `row-own-sweet-spot-3x10` | click → navigate-to | `03 Pre-ride check` |
+| `03 Pre-ride check` | `cmp / screen-header-phone>back` | click → navigate-to | `02 Choose workout` |
+| `03 Pre-ride check` | `cmp / screen-header-phone>action-slot` | click → navigate-to | `09 Settings` |
+| `03 Pre-ride check` | `bottom-bar>slot-secondary` | click → navigate-to | `02 Choose workout` |
+| `03 Pre-ride check` | `bottom-bar>slot-primary` | click → navigate-to | `04 Workout (gauge)` |
+| `04 Workout (gauge)` | `bottom-bar>slot-primary` | click → navigate-to | `05 Summary` |
+| `04 Workout (gauge)` | `gauge>cmp / notice-badge` | click → navigate-to | `11 Notice dialog` |
+| `05 Summary` | `cmp / screen-header-phone>action-slot` | click → navigate-to | `09 Settings` |
+| `05 Summary` | `menu-popover>item-export` | click → navigate-to | `DSN-11 · Export — phone` |
+| `05 Summary` | `bottom-bar>slot-primary` | click → navigate-to | `13 History` |
+| `05 Summary` | `bottom-bar>slot-secondary` | click → navigate-to | `01 Home` |
+| `09 Settings` | `cmp / screen-header-phone>back` | click → navigate-to | `01 Home` |
+| `09 Settings` | `hr-zones-row` | click → navigate-to | `DSN-08 · Heart-rate zones — phone` |
+| `09 Settings` | `paired-devices-row` | click → navigate-to | `10 Pair device` |
+| `09 Settings` | `intervals-row` | click → navigate-to | `12 Sync` |
+| `09 Settings` | `privacy-data-row` | click → navigate-to | `DSN-08 · Data & privacy — phone` |
+| `13 History` | `cmp / screen-header-phone>action-slot` | click → navigate-to | `09 Settings` |
+| `13 History` | `tab-bar>tab-home` | click → navigate-to | `01 Home` |
+| `13 History` | `tab-bar>tab-workouts` | click → navigate-to | `02 Choose workout` |
+| `13 History` | `row-ride-1` | click → navigate-to | `DSN-06 · Ride actions — phone` |
+| `DSN-11 · Export — phone` | `sheet>close` | click → navigate-to | `05 Summary` |
+| `L01 Workouts` | `cmp / nav-rail>nav-item-1` | click → navigate-to | `L03 Ride` |
+| `L01 Workouts` | `cmp / nav-rail>nav-item-3` | click → navigate-to | `L12 History` |
+| `L01 Workouts` | `cmp / nav-rail>nav-item-4` | click → navigate-to | `L08 Devices` |
+| `L01 Workouts` | `cmp / nav-rail>nav-item-5` | click → navigate-to | `L07 Settings` |
+| `L01 Workouts` | `row-own-sweet-spot-3x10` | click → navigate-to | `L02 Ready to ride` |
+| `L02 Ready to ride` | `cmp / screen-header>back` | click → navigate-to | `L01 Workouts` |
+| `L02 Ready to ride` | `action-back` | click → navigate-to | `L01 Workouts` |
+| `L02 Ready to ride` | `action-go` | click → navigate-to | `L03 Ride` |
+| `L02 Ready to ride` | `cmp / nav-rail>nav-item-1` | click → navigate-to | `L03 Ride` |
+| `L02 Ready to ride` | `cmp / nav-rail>nav-item-2` | click → navigate-to | `L01 Workouts` |
+| `L02 Ready to ride` | `cmp / nav-rail>nav-item-3` | click → navigate-to | `L12 History` |
+| `L02 Ready to ride` | `cmp / nav-rail>nav-item-4` | click → navigate-to | `L08 Devices` |
+| `L02 Ready to ride` | `cmp / nav-rail>nav-item-5` | click → navigate-to | `L07 Settings` |
+| `L03 Ride` | `cmp / ride-topbar>exit` | click → navigate-to | `L02 Ready to ride` |
+| `L03 Ride` | `bottom-bar>end` | click → navigate-to | `L04 Summary` |
+| `L04 Summary` | `action-details` | click → navigate-to | `L11 Summary details` |
+| `L04 Summary` | `action-done` | click → navigate-to | `L12 History` |
+| `L04 Summary` | `action-quit` | click → navigate-to | `L01 Workouts` |
+| `L04 Summary` | `cmp / button-secondary` | click → navigate-to | `DSN-09 · Connection log — laptop` |
+| `L04 Summary` | `cmp / nav-rail>nav-item-1` | click → navigate-to | `L03 Ride` |
+| `L04 Summary` | `cmp / nav-rail>nav-item-2` | click → navigate-to | `L01 Workouts` |
+| `L04 Summary` | `cmp / nav-rail>nav-item-3` | click → navigate-to | `L12 History` |
+| `L04 Summary` | `cmp / nav-rail>nav-item-4` | click → navigate-to | `L08 Devices` |
+| `L04 Summary` | `cmp / nav-rail>nav-item-5` | click → navigate-to | `L07 Settings` |
+
+## Where the controls are not there
+
+- **`04 Workout (gauge)` has no back and no End.** Its `header` is block name / target only, and the
+  bottom bar is `Skip` / `Pause`. The ride-exit tap is therefore `slot-primary` (`Pause`) → `05 Summary`;
+  it is the only control on the screen that can end a ride, and it carries the wrong word for it. An
+  `End` control is a screen change, not a link, and was not added.
+- **`05 Summary` and `13 History` ship `back` hidden** (title moves to `x 0`). Their exits are the
+  bottom bar (`Done` / `Quit`), the tab bar and the gear — no interaction is put on a hidden shape.
+- **`L03 Ride` has no `nav-rail`** — a ride is a mode, so only the topbar ✕ and `End` link out of it.
+- **The phone has no `L01 Home`.** The laptop's entry screen is `L01 Workouts` (its 5-item rail has no
+  Home); the flow starts there.
+- The `DSN-11 · Export — phone` sheet has a `✕` (`sheet>close`) and no `Cancel` button — its single
+  action is `Export FIT`, so `✕` is the close target. The sheet's `scrim` was left unlinked on purpose:
+  one close control, not two.
+
+## Method note
+
+`Shape.interactions` is read-only and `shape.addInteraction(interaction)` drops the destination; the
+working call in Penpot 2.18.7 is **positional**: `shape.addInteraction('click', {type:'navigate-to',
+destination: board, preserveScrollPosition: false})` (arity 3). Reading back `shape.interactions[0].
+action.destination.id` is the check that the link is real, not just a trigger.
