@@ -34,8 +34,9 @@ was added to `05 Summary` and `L04 Summary` rather than by drawing a second log.
 7. **The setpoint log is a filter, not a second screen.** ERG-04 writes every setpoint write,
    retry, fault decision and notice transition into DEV-10's per-ride log, so `Setpoint` is one
    of the three filter segments on the same surface — two screens over one record would drift.
-8. **Nothing is uploaded.** `WHAT LEAVES` states it in the interface: no telemetry, the report is
-   written where the operator chooses, and the JSON keeps the payload the screen does not show.
+8. **Nothing is uploaded.** `WHAT LEAVES` states it in the interface: the report is written where
+   the operator chooses and nothing is uploaded, and the JSON keeps the payload the screen does not
+   show.
 
 ## Masters added
 

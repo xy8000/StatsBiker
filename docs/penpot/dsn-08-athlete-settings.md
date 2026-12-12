@@ -35,9 +35,11 @@ Screens extended in place: `09 Settings` and `L07 Settings`. Five states live in
    `Migrated — 12 Dec 06:40, v2 → v3`, `Roll back to version 2 — restores the v2 store · 47
    rides`, and the rule that without the pre-migration backup the action is disabled and says
    why, never hidden.
-8. **The telemetry stance is a section, not fine print**: `OUTBOUND` lists Telemetry and every
-   Intervals.icu switch as `Off`, with the sentence that no third-party call happens by
-   default and all-off is a complete app.
+8. **Outbound is a section of destinations, not fine print**: `OUTBOUND` lists the four destination
+   switches (`Intervals.icu`, `Planned workouts`, `Templates`, `Ride upload`, each `Off`; the phone
+   shows `Intervals.icu`), with the sentence that no third-party call happens by default and all-off
+   is a complete app. There is no telemetry row and no telemetry copy: the app is local and has no
+   outbound destination (2026-12-12).
 
 ## Masters added
 

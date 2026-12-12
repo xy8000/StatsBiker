@@ -468,6 +468,10 @@ Settings rows on the laptop (label + value/state, no table columns):
 | `DSN-08 · Data & privacy — laptop` | `row-telemetry`, `-intervals-icu`, `-planned-workouts`, `-templates`, `-ride-upload` | `856, 120…344` · 560 × 56 each | 3 | same as above |
 | `DSN-08 · Data & privacy — laptop` | `row-roll-back-to-version-2`, `row-keep-this-backup` | `264, 558` / `264, 614` · 1152 × 56 | 3 | label 15/600 912 × 56 · value 13/400 right 240 × 56 @912 · divider 1152 × 1 @0, 55 |
 
+Read after 2026-12-12: `row-telemetry` is gone (operator: *Nur Telemetry muss weg*), so the four
+remaining destination rows sit at `856, 120…288` instead of `120…344`. The table above is the
+measurement taken before that change and is kept as such.
+
 Rows measured and deliberately left alone, because a label/value row has no slot for them:
 
 - `L07 Settings` `sig-countdown` / `sig-end` / `sig-tones` (560 × 56) and `L10 Sync`

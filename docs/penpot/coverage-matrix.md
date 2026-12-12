@@ -52,7 +52,7 @@ claim it.
 | `05 Summary` | m | Post-ride summary: six stats (duration with recorded/paused split, avg and max power, work, cadence, heart rate), a zone bar, an `of which SS` line, a 164-high power+HR graph with axis values, `Synced to Intervals.icu`, and `Quit` / `Done`. No zone table, no interval table, no device line. |
 | `07 Free ride` | m | A ride with no plan: `Free ride` / `Manual resistance`, a gauge with `196 W` and no target or delta, stats for power, heart rate (`N.A.`), cadence, `ELAPSED 12:41` and `RESISTANCE 42 %`, an `ERG\|SIM` switch with SIM active, and `End` / `Pause`. |
 | `08 Setup` | m | The first-run permission screen: five rows (Bluetooth `Granted`, Location `Denied`, Notifications / Background activity / Battery optimisation `Not asked`) each with a purpose line, `YOUR NUMBERS` with FTP and max-HR steppers, and `Back` / `Continue`. |
-| `09 Settings` | m | The settings list: `ATHLETE` (heading only, with the FTP and max-HR steppers at the bottom), `DEVICES → Paired devices 3` and `Cluster → Pixel 8 · phone`, `SIGNALS` with Interval countdown / Workout end / Notice tones toggles, `SYNC → Intervals.icu Connected`, `PRIVACY & DATA → Privacy & data 2 of 5 granted`, `WORKOUTS → Restore starter workouts`, and a footer `Version 0.1.0 · schema 3 · no telemetry`. |
+| `09 Settings` | m | The settings list: `ATHLETE` (heading only, with the FTP and max-HR steppers at the bottom), `DEVICES → Paired devices 3` and `Cluster → Pixel 8 · phone`, `SIGNALS` with Interval countdown / Workout end / Notice tones toggles, `SYNC → Intervals.icu Connected`, `PRIVACY & DATA → Privacy & data 2 of 5 granted`, `WORKOUTS → Restore starter workouts`, and a footer `Version 0.1.0 · schema 3`. |
 | `10 Pair device` | m | `Add device`: a `NEARBY` list of three tiles (Wahoo Kickr `Trainer`, Assioma pedals `Power`, Garmin HRM `Heart rate`), each with a three-dot score and a `Pair` link, the note `Only one trainer can control at a time.`, and `Back` / `Scan again`. |
 | `11 Notice dialog` | m | Frame 04 behind a dialog: severity icon, `ERG target not taken`, `The trainer accepted the target but power did not follow for 28 s.`, and two equal actions `Pause` / `Sim`. |
 | `12 Sync` | m | The existing `Intervals.icu` destination plus the two new entries `Strava` and `Garmin Connect` (`Not connected`), a `Field mapping` row, the four category switches, and the queue: `Strava upload` `Later · next attempt 15:10` and `Garmin Connect` `importing 12 of 40 · cancel?` (`Importing`, §27). |
@@ -89,7 +89,7 @@ are read, not inferred from their names.
 | `DSN-10 · Cluster — phone` | m | The same failover state at 390: notice, `MEMBERS` / `LEASES` / `REPLICATION` as `cmp / cluster-row-phone` rows (name + meta + state), `Quorum 2 of 3` footline. |
 | `TV1 Connect` | TV | 1920×1080 idle screen: `StatsBiker · no session`, `Start workout`, `Press Connect on your remote · session appears here`, `Last session: 2026-12-07 · 1:04:12`, `Managed from your laptop or phone`. |
 | `TV2 Workout` | TV | 1920×1080 ten-foot workout: `Sweet Spot 3×12`, `INTERVAL 4 / 7`, `203 W` / `TARGET 200 W` / `Z3`, full-width two-axis graph, `142 bpm` / `88 rpm` / `37:30` / `412 kJ`, `Live from MacBook · WLAN`. |
-| `DSN-08 · Data & privacy — phone` / `- laptop` | m / L | `ON THIS DEVICE` (rides stored, retention, schema version and migration, last backup, back up now), `OUTBOUND` (telemetry plus one switch per destination, all `Off`), `MIGRATION & ROLLBACK` (roll back to version 2, keep this backup). |
+| `DSN-08 · Data & privacy — phone` / `- laptop` | m / L | `ON THIS DEVICE` (rides stored, retention, schema version and migration, last backup, back up now), `OUTBOUND` (one switch per destination, all `Off`), `MIGRATION & ROLLBACK` (roll back to version 2, keep this backup). |
 | `DSN-10 · Parity — laptop` | L | The parity contract as a sheet (§19), 1440 × 760 at `0, 59 300`: three `cmp / statement-block` instances, `WHAT MUST AGREE` (the five classes), `WHERE IT IS CHECKED` (join, batch, a silent peer's return, export), `WHEN A MEMBER DISAGREES` (resync, never a merge), and one closing line. Header only; no rail, no rows. |
 
 ## 2. The matrix (119 counted features; 8 `n/a`; 11 dropped; 10 withdrawn)
@@ -264,7 +264,7 @@ under their new capabilities.
 | `PLT-08` | 421 | Trust a device only after pairing: the sync channel and the local store are closed to unpaired… | `DSN-13 · Trusted devices — laptop`, `DSN-13 · Pair a device — phone` | **shown** | `DSN-13 · Trusted devices — laptop` (0, 58 400) is the trust list: `PAIRED DEVICES` with three named devices, each `paired 4 Dec · key pinned`; `REFUSED` with `ThinkPad · laptop — asked 10:41 · no code entered · Refused · not in the trust list`; then `Pairing is the only key — there is no password to lose and no account to protect.` and `The store and the sync channel are closed to an unpaired device: no rides, no settings, nothing.` The pair screen's subtitle is `no account · no server`. |
 | `PLT-09` | 422 | Version the stored schema and migrate forward automatically, with a documented rollback and a… | `DSN-08 · Data & privacy — laptop`, `- phone`, `09 Settings` | **shown** | `Schema` → `Version 3`, `Migrated` → `12 Dec 06:40, v2 → v3`, `MIGRATION & ROLLBACK` with `Roll back to version 2` / `restores the v2 store · 47 rides`, `Keep this backup` / `until the next migration on 12 Mar`, and the rule stated: `A backup is written before every migration` and `Rollback needs the backup written before the upgrade … never hidden`. `09 Settings` footer reads `Version 0.1.0 · schema 3`. |
 | `PLT-10` | 423 | Expose local diagnostics | `DSN-09 · Diagnostics — phone`, `- laptop` | **shown** | Build, schema, storage, capability rows and the two log entries on one screen with `Export .txt` / `.json`. |
-| `PLT-11` | 424 | Send no telemetry and make no third-party network call by default; every outbound destination… | `DSN-08 · Data & privacy — phone`, `- laptop`, `09 Settings` | **shown** | `OUTBOUND` lists `Telemetry` / `Off` and one switch per destination (`Intervals.icu`, `Planned workouts`, `Templates`, `Ride upload`, all `Off`) under `No third-party call happens by default. Every destination is a switch the athlete owns; with all of them off the app is complete.` The `09 Settings` footer reads `no telemetry`. |
+| `PLT-11` | 424 | Send no telemetry and make no third-party network call by default; every outbound destination… | `DSN-08 · Data & privacy — phone`, `- laptop` | **shown** | `OUTBOUND` lists the destinations only. Laptop: four `pref-row-wide` instances — `Intervals.icu`, `Planned workouts`, `Templates`, `Ride upload`, each value `Off`, 560 × 56 at `856, 120…288`. Phone: one `cmp / pref-row-phone` — `Intervals.icu` / `Off`, 358 × 48 at `16, 40868`. Both close on `No third-party call happens by default. Every destination is a switch the athlete owns; with all of them off the app is complete.` (phone `16, 40924` · 358 × 32; laptop `2344, 41760` · 560 × 48). The `Telemetry` row, its `Off` switch and every telemetry string were removed on 2026-12-12 (§28) — the row stays **`shown`** on the default-off statement, which is the visible half of the requirement, with all four destinations off. |
 | `PLT-12` | 425 | Detect and state client capabilities (BLE available, ANT+ available, background recording… | `08`, `L06`, `DSN-09 · Diagnostics — phone`, `- laptop` | **shown** | The `CAPABILITIES` block is the matrix, on both clients: `Bluetooth LE — Available` (phone: `Scan and connect to trainers and sensors`), `ANT+ — Not on this device` (`No ANT+ radio reported by the OS`), `Background recording — Allowed` (`Ride keeps recording with the screen off`), `Notifications — Granted`, closed by `Capabilities are what this device reports now. Setup asks for the permission; this screen states the result.` No device call fails blind: setup states the purpose and this screen the detected result. |
 | `PLT-13` | 426 | Refuse a peer with an incompatible data or protocol version with a clear message instead of… | `DSN-13 · Incompatible peer — phone`, `DSN-13 · Trusted devices — laptop` | **shown** | `DSN-13 · Incompatible peer — phone` (828, 57 500): the code screen dimmed under a 72 % scrim, `cmp / notice-dialog` reading `Cannot join — data version`, `This device runs data version 4; LP-XPS 15 reads 3 and will not merge it. Neither is changed.`, the caption `Nothing was written · your store stays usable`, and one full-width 326×44 `Close`. The same refusal exists as the `REFUSED` row on `DSN-13 · Trusted devices — laptop`. |
 | `PLT-14` | 427 | Implement both clients against the single published style guide… | `11`, `L09 Notice rail` | **n/a** | **n/a (2026-12-12):** both clients against one style guide is a quality claim, not a screen — 24 shared masters exist and are used across the frames, and token compliance is verified in CI, not by a frame. No design is owed; counted nowhere. |
@@ -1934,3 +1934,42 @@ they described is the fill. The ride's recorded mode and source are the ride rec
 `103/126 (82 %) → 105/119 (88 %)`. The denominator moved because seven rows left the count — four
 withdrawn, three `n/a` — and the numerator moved by two closes (`SYNC-10` drawn, `WKT-17` re-judged).
 **0 design gaps**, and §4 has no open row.
+
+## 28. Outbound telemetry removed, diagnostics kept (2026-12-12)
+
+Two operator decisions taken in the same minute: *"Nur Telemetry muss weg"* — the app is local and
+has no outbound destination, so the telemetry block goes entirely — and **diagnostics stays**:
+`DSN-09 · Diagnostics` and `DSN-09 · Connection log` (phone and laptop) are not deleted; the only
+thing already gone there is the `Open diagnostics` entry on the empty state.
+
+| Frame | Layer | String | Box | Action |
+|---|---|---|---|---|
+| `DSN-08 · Data & privacy — phone` | `cmp / pref-row-phone` (7th) | `Telemetry` / `Off` | `16, 40 868` · 358 × 48 | row and switch removed |
+| `DSN-08 · Data & privacy — laptop` | `row-telemetry` — instance of `pref-row-wide` | `Telemetry` / `Off` | `2 344, 41 520` · 560 × 56 | row and switch removed |
+| `09 Settings` | `version` | `Version 0.1.0 · schema 3 · no telemetry` → `Version 0.1.0 · schema 3` | `16, 9 412` · 358 × 16 | telemetry clause cut |
+| `DSN-09 · Diagnostics — laptop` | `leaves-note` | `No telemetry. The report is written …` → `The report is written …` | `2 344, 43 200` · 560 × 54 | telemetry sentence cut |
+
+Both telemetry layers were direct children of their frame, not descendants of a component instance,
+so both were removed outright. Nothing sits at `visible = false`, no master was edited and no layer
+was hidden in place of a deletion.
+
+**The gap.** Phone: the seven layers under the row moved up 56 — `Intervals.icu` row `524 → 468`,
+`out-note` `580 → 524`, `sec-wk` `636 → 580`, the restore row `660 → 604`, `wk-note` `716 → 660`,
+`about` `788 → 732`, `export-guarantee` `744 → 688`; every gap keeps its 8 / 24 / 12 value
+(overlaps 0). Laptop: the right column moved up 56 — `out-note` `416 → 360`,
+`export-guarantee` `512 → 456`, `export-label` `488 → 432`, four destination rows `176 → 120` …
+`344 → 288`, so the 16 / 24 / 8 gaps under the block are unchanged; the left column (device rows,
+`MIGRATION & ROLLBACK`, `about`) did not move.
+
+**Per frame, read back.** `DSN-08 · Data & privacy — phone`: 17 → **16** children, **0** overlaps,
+0 shapes outside the frame, content bottom 41 204 → 41 148. `DSN-08 · Data & privacy — laptop`:
+26 → **25** children, **1** overlap — the standing `cmp / screen-header` × `cmp / nav-rail`,
+240 × 64, the same pair as before the edit — 0 outside. Page: **127 roots**, and 0 text strings and
+0 layer names containing "telemetry" anywhere on `Page 1`.
+
+**`PLT-11` stays `shown`.** The screen still carries `No third-party call happens by default. Every
+destination is a switch the athlete owns; with all of them off the app is complete.` with all four
+destination switches at `Off`; only the telemetry half is no longer visible. Had that sentence gone
+with the block the row would be `n/a`. **Counts unchanged: 119 counted, 105 shown / 0 partial /
+0 missing / 12 interaction / 2 backlog (88 %)**, eight `n/a`, ten `withdrawn` — no row changed
+status, so nothing is recut.

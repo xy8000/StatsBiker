@@ -24,11 +24,20 @@ Schema ist."*
 Covered by item 2 — the section goes, the failure line stays. Report what remains on the screen
 afterwards; if it leaves a hole, the neighbouring rows close it.
 
-## 4. `Outbound telemetry` — delete the whole block
-Operator: *"Das kannst du komplett streichen. Ist ja nur eine lokale app."* Remove the row, its
+## 4. ~~`Outbound telemetry` — delete the whole block~~ — **done 2026-12-12**
+~~Operator: *"Das kannst du komplett streichen. Ist ja nur eine lokale app."* Remove the row, its
 switch and any copy that implies outbound traffic. `PLT-11` stays `shown` through the remaining
 statement (no third-party call by default) — or becomes `n/a` if nothing visual is left; decide from
-what the screen still shows.
+what the screen still shows.~~
+Built: the `Telemetry` row and its switch are gone from `DSN-08 · Data & privacy` on both clients,
+and the two telemetry strings are gone from `09 Settings` and `DSN-09 · Diagnostics — laptop`.
+`PLT-11` stays **`shown`** on the surviving `No third-party call happens by default.` line
+(coverage matrix §28).
+
+**Standing decision, same minute — Diagnostics stays.** *"Nur Telemetry muss weg"* is about outbound
+telemetry only. `DSN-09 · Diagnostics` (phone, laptop) and `DSN-09 · Connection log` (phone, laptop)
+are **not** deleted; the only thing that had already gone is the `Open diagnostics` entry on the
+empty state. Do not re-open either decision.
 
 ## 5. Diagnostics export: one action, one format
 `Export to .json` / `.txt` becomes **`Export`**. There will not be two formats — it will most likely
