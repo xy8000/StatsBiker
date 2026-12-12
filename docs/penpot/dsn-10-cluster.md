@@ -147,6 +147,33 @@ wording.
 +46 and the two collided in ink; the instance is now 20/600 at +23 and 12/400 at +50. No other
 DSN-10 frame changed and no row moved.
 
+## Two states the rows named as absent — 2026-12-12 (`CLU-06`, `CLU-10`)
+
+Both new boards are clones of a sibling that already carried the anatomy — no shape was drawn by hand,
+and no new master was needed. `DSN-10 · Cluster — no quorum — laptop` comes from the failover frame
+(it already has a notice at 264,80 and its tables tell a loss story); `DSN-10 · Cluster — read-only
+ride — laptop ride` comes from `DSN-10 · No eligible Main — laptop ride` (the ride layout that already
+has the reserved rail).
+
+| frame | box | what it shows |
+|---|---|---|
+| `DSN-10 · Cluster — no quorum — laptop` | 1 488, 58 400 · 1440×900 | header `no quorum · 1 of 3 members reachable`; `warning` notice `No quorum · trainer no longer controlled` / `2 of 3 peers silent 1.4 s · writing stopped 0.14 s ago`; MEMBERS: Main `no quorum` with peer IDs, both peers `lost`; chip `no quorum 1 of 3` in `#FF6B6B`; leases `halted` / `0.0 s left`; `WRITES — blocked` with the majority rule, the N = 2 rule, the stop and the recovery |
+| `DSN-10 · Cluster — read-only ride — laptop ride` | 5 952, 58 400 · 1440×900 | topbar `Mirrored · Pixel 8 controls`; rail `Controlled by Pixel 8 · phone` / `pause, skip and target arrive within 1 s · last: skip to interval 6, 0.4 s ago` + `2 queued`; `Pause · controller only`, `End`, `Skip` and the ERG \| SIM switch dimmed; interval list `Split · from Pixel 8` |
+
+**Why the replica table had to go on the `no quorum` frame.** The failover layout is full to its 16 px
+bottom padding, so the four lines CLU-06 needs had nowhere to land. Replication is the one section whose
+subject is stopped by a quorum loss — nothing converges with one member reachable — so its 224 px became
+`WRITES — blocked`, and the CLU-23/CLU-20 evidence stays on the frames that still have peers. The
+section label was renamed rather than duplicated: `sec-replica` is `WRITES — blocked` and the five
+caption texts and three rows are gone.
+
+**Why the mirror is a ride, not a table.** CLU-10 asks for the workout layout itself rendered read-only.
+The settings-sheet mirror (`- read-only — laptop`) states who controls the lease but never shows the
+ride; the ride clone shows the same lease facts from the athlete's side — the controls that would write
+are inert, the target is `NOT ENFORCED`, and the last mirrored action is named in the rail and in the
+interval list. `Pause · controller only` is the only label that grew: a disabled button with no reason
+is a defect, and the take-over frame already uses that wording for its dimmed `Re-claim`.
+
 ## Open, after this batch
 
 - **`CLU-05`'s peripheral-with-a-link-score-of-1 clause is not on the ride frame.** It is a lease

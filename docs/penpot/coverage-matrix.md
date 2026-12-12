@@ -269,25 +269,25 @@ under their new capabilities.
 
 ### CAP-08 — Local multi-device cluster
 
-23 features · **8 shown**, 14 partial, 1 missing, 0 interaction only.
+23 features · **13 shown**, 9 partial, 1 missing, 0 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
-| `CLU-01` | 438 | Discover other StatsBiker devices on the local WLAN through mDNS/DNS-SD and list each with its… | `DSN-10 · Cluster — laptop`, `- read-only — laptop` | **partial** | `MEMBERS` lists three peers with `ROLE`, `OWNS`, `CONTROLS` and `TRANSPORT` (`Wired` / `Wi-Fi`, the wired-vs-Wi-Fi link class this row asks for); each peripheral's score is published per peripheral in `LEASES` (CLU-04). No device ID, and discovery with its 3 s expiry is not drawn. |
+| `CLU-01` | 438 | Discover other StatsBiker devices on the local WLAN through mDNS/DNS-SD and list each with its… | `DSN-10 · Cluster — laptop`, `- phone`, `- no quorum — laptop` | **shown** | Each member row carries its peer ID (`LP-XPS 15 · laptop · id 8f3c`, `Pixel 8 · phone · id a41f`, `Tab S6 · tablet · id b07d`, repeated on the phone twin), the header states the discovery path and its expiry (`on WLAN via mDNS · no server, no internet · a peer leaves the list 3 s after it stops advertising`), and role, link class (`TRANSPORT` `Wired` / `Wi-Fi`) and per-peripheral owner/controller stay separate columns. The peer list is drawn with no server surface anywhere in the flow. |
 | `CLU-02` | 439 | Admit a device only through an explicit trust step: the admitting device shows a six-digit… | `DSN-13 · Pair a device — phone`, `DSN-13 · Enter the code — phone`, `DSN-13 · Trusted devices — laptop` | **shown** | `DSN-13 · Pair a device — phone` shows the code on the admitting device (`418 907`, `valid 120 s`); `DSN-13 · Enter the code — phone` presents it on the joining device with `Five wrong attempts cancel the code.` and `Both devices pin each other's key.`; `DSN-13 · Trusted devices — laptop` gives the reason per refusal (`no code entered`, `not in the trust list`), `key pinned` per paired device, and `Unpairing stops replication at once, reaches every member within 2 s, and needs a new code to rejoin.` The 2 s propagation and the fifth attempt are the events behind those sentences. |
 | `CLU-03` | 440 | Maintain one replicated membership table that states, for every member, its session role… | `DSN-10 · Cluster — laptop`, `- phone`, `09 Settings`, `L07 Settings` | **shown** | One table per client keeps the columns the row demands apart: `ROLE` (`Main`, `Mirrored`, `joining`, `lost`), `OWNS` (`owns Trainer`, `—`), `CONTROLS` (`controls Trainer`, `—`), `STATE` (`writes`, `read-only`, `snapshot 68 %`); the phone twin repeats it as name + `meta` (`Main · owns Trainer`). Both settings screens link in (`Cluster` / `Pixel 8 · phone`, `3 members · 2 leases · Pixel 8 controls ›`). |
-| `CLU-04` | 441 | Score every peripheral's link, not the device: a 1–3 value computed by its owner every 2 s… | `DSN-10 · Cluster — laptop`, `- read-only`, `- take over`, `- failover`, `- phone`, `L08` | **partial** | The score sits where this row puts it — next to the **peripheral's own name** in `LEASES` (`Trainer · Tacx NEO 2T · ●●●`, `HR strap · Polar H10 · ●●○`), repeated on the phone twin, with no score for the `lost` power meter. No member row rates a device any more: the `MEMBERS` 5th column is `TRANSPORT` (`Wired` / `Wi-Fi`), a link class, not a score. Still absent: the measurements behind the score (RSSI / RTT / loss / reconnects), a visible 2 s step change, and the election weight — the weight's absence is correct, it is never shown (§8.7.1). |
+| `CLU-04` | 441 | Score every peripheral's link, not the device: a 1–3 value computed by its owner every 2 s… | `DSN-10 · Cluster — laptop`, `- read-only`, `- take over`, `- failover`, `- reconverged`, `- phone`, `L08` | **shown** | The score sits next to the peripheral's own name (`Trainer · Tacx NEO 2T · ●●● · −52 dBm`, `HR strap · Polar H10 · ●●○ · −66 dBm`, nothing on the `lost` power meter) and the section line states what it is computed from and how often: `LEASES — one per peripheral · score every 2 s from RSSI, RTT p95, loss, reconnects`. A step change is drawn on the reconverged frame, where the same row reads `●●○ → ●○○`. No member row rates a device any more (the 5th column is `TRANSPORT`), and the election weight is absent by design (§8.7.1). |
 | `CLU-05` | 442 | Treat a device whose own link to the mesh is marginal | `DSN-10 · No eligible Main — laptop ride`, `DSN-10 · Cluster — reconverged — laptop` | **shown** | `DSN-10 · No eligible Main — laptop ride` (2 976, 58 400) carries the `warning` standing state in the reserved rail: `No eligible Main` / `All links at reach 1 — Mirrored, recording, still owning their peripherals.`, with the topbar slot `Main · no write` and the target label `TARGET · Z3 · NOT ENFORCED` while the ride keeps counting (37:30, 512 kJ) — the last authority keeps the clock and the recording and writes nothing. The peripheral clause is drawn on `DSN-10 · Cluster — reconverged — laptop`: `HR strap · Polar H10 · ●○○` holds an ordinary `lease · Pixel 8 · 2.8 s left` row beside a `●●●` trainer, so a marginal peripheral link is still owned and controlled. |
-| `CLU-06` | 443 | Require a quorum before any peripheral write, any controller grant, any election result and… | `DSN-10 · Cluster — laptop`, `- read-only`, `- take over`, `- failover` | **partial** | `Quorum 2 of 3` in a `cmp / chip-status` beside the state on all four laptop variants. The majority rule is *not* on the frame (only in `dsn-10-cluster.md`), and there is no `no quorum` state, no blocked-write state and no N = 2 Main+Mirror rule. |
+| `CLU-06` | 443 | Require a quorum before any peripheral write, any controller grant, any election result and… | `DSN-10 · Cluster — laptop`, `- read-only — laptop`, `- take over — laptop`, `- failover`, `- no quorum — laptop` | **shown** | `DSN-10 · Cluster — no quorum — laptop` (1 488, 58 400) draws the state: a `no quorum 1 of 3` chip in danger tone, `no quorum` in the Main's `STATE` cell, a `warning` notice `No quorum · trainer no longer controlled`, halted leases (`halted`, `0.0 s left`), and a `WRITES — blocked` block carrying rule and event — `Quorum is 2 of 3 — floor(N/2)+1 · at two devices it is Main + Mirror, and only the Main holds it`, `No peripheral write, no lease grant, no election and no role change without a quorum`, `Every controller stopped writing 0.14 s after the loss · the trainer is nobody's to control`, `Each device records on with the same plan and ride ID · control resumes when quorum returns, no click`. |
 | `CLU-07` | 444 | Grant writes per peripheral as a lease carrying the peripheral ID, the controller's device ID… | `DSN-10 · Cluster — laptop`, `- failover — laptop` | **shown** | `LEASES — one per peripheral` carries `PERIPHERAL` / `OWNER` / `CONTROLLER` / `FENCE` (`fence 41`) / `TTL` (`2.1 s left`). In the failover frame both live leases are re-granted under a new `fence 12`, so the fence behaves as a token rather than a label. |
-| `CLU-08` | 445 | Replicate settings, athlete values, the adjusted workout plan, interval boundaries, live… | `DSN-10 · Cluster — laptop`, `- read-only — laptop` | **partial** | The peripheral inventory is replicated *with owner and controller per peripheral* (`LEASES`) and changes are counted per device (`PENDING 2 changes`). Settings, athlete values, the adjusted plan, interval boundaries and live metrics are never named, and 'a Mirrored edit is proposed to the Main' has no surface. |
+| `CLU-08` | 445 | Replicate settings, athlete values, the adjusted workout plan, interval boundaries, live… | `DSN-10 · Cluster — laptop`, `- read-only — laptop` | **partial** | The peripheral inventory is replicated *with owner and controller per peripheral* (`LEASES`), changes are counted per device (`PENDING 2 changes`), and the section line now names the rest — `REPLICATION — settings, athlete values, plan, intervals, live metrics`. Still absent: the surface on which a Mirrored member's edit is proposed to the Main. |
 | `CLU-09` | 446 | Hand a late joiner one atomic snapshot before it renders anything live | `DSN-10 · Cluster — laptop`, `- phone` | **shown** | `Tab S6 · tablet` sits at `role joining` with `STATE snapshot 68 %`, and `REPLICATION` shows `snapshot 1.2/1.8 MB` / `68 %`: a late joiner is drawn mid-snapshot, not yet `current`, before it renders anything live. |
-| `CLU-10` | 447 | Mirror every session action on every member within 1 s: start, pause, resume, skip, target… | `DSN-10 · Cluster — read-only — laptop`, `· take over`, `· Take over — confirm`, `· failover` | **partial** | The mirror is real: subtitle `controlled by Pixel 8 · phone`, a `Read-only` chip, the laptop `Mirrored` / `read-only`, every lease owned and controlled by the phone, the `Re-claim` action dimmed with `controller only`, and one `Take over` action (`available ›`) behind `Take over control?` → `Pixel 8 · phone loses control; its 2 leases are released`. Absent: the workout layout itself rendering read-only with disabled ride controls, and any session action (start, pause, skip, target) shown arriving on a member. |
-| `CLU-11` | 448 | Treat leadership as continuous, not a one-time decision: heartbeat the Main every 500 ms,… | `DSN-10 · Cluster — take over — laptop`, `- failover — laptop` | **partial** | Leadership is re-decided on the page: `silent 14 s`, TTLs down to `0.9 s left` / `0.6 s left`, `REPLICATION … stale`, then `LP-XPS 15` promoted to `Main` / `writes` while `Pixel 8` reads `lost` / `no heartbeat`, with the notice `LP-XPS 15 · laptop holds control`. Absent: any statement that the new Main continues the same plan at the same elapsed position under the same ride ID, and the demotion rule (Mirrored within 200 ms, 30 s election ban). |
-| `CLU-12` | 449 | Announce role change, a peripheral link-score step change, quorum loss and restoration,… | `DSN-10 · Cluster — failover — laptop`, `- phone` | **partial** | A role change is announced as an inline `cmp / notice-row` at the head of the content column — `LP-XPS 15 · laptop holds control`, cause `took over from Pixel 8 · phone 6 s ago` — on both clients, not as a modal or toast. But it is not in the reserved rail: the cluster screen is a settings layout with no chart panel, so §9.6 defines no rail for it, and the notice sits at 264,80 in the content column instead. Quorum loss/restoration, a link-score step change, the lost peripheral and `no eligible Main` have no notice. |
+| `CLU-10` | 447 | Mirror every session action on every member within 1 s: start, pause, resume, skip, target… | `DSN-10 · Cluster — read-only — laptop`, `· take over`, `· Take over — confirm`, `· failover`, `· read-only ride — laptop ride` | **shown** | `DSN-10 · Cluster — read-only ride — laptop ride` (5 952, 58 400) renders the workout layout itself as the mirror: topbar `Mirrored · Pixel 8 controls`, rail notice `Controlled by Pixel 8 · phone` / `pause, skip and target arrive within 1 s · last: skip to interval 6, 0.4 s ago` with a `2 queued` badge, `TARGET · Z3 · NOT ENFORCED`, and the three ride controls plus the ERG/SIM switch dimmed (`Pause · controller only`, `End`, `Skip` in `#6b7686` on `#1b222c`). The mirrored action is visible in the interval list as `Split · from Pixel 8`. |
+| `CLU-11` | 448 | Treat leadership as continuous, not a one-time decision: heartbeat the Main every 500 ms,… | `DSN-10 · Cluster — take over — laptop`, `- failover — laptop` | **shown** | `DSN-10 · Cluster — failover — laptop` states the loss rule (`MEMBERS · heartbeat 500 ms · lost after 3 missed beats`) and the demotion (`Pixel 8 demoted to Mirrored in 0.18 s · no election for 30 s`); the notice names cause and continuity — `took over from Pixel 8 · phone 6 s ago · same plan, 37:30 elapsed, ride 8f3c2a1b — never restarted` — and both live leases are re-granted under the new `fence 12`. |
+| `CLU-12` | 449 | Announce role change, a peripheral link-score step change, quorum loss and restoration,… | `DSN-10 · Cluster — failover — laptop`, `- phone` | **partial** | A role change is announced as an inline `cmp / notice-row` at the head of the content column — `LP-XPS 15 · laptop holds control`, cause `took over from Pixel 8 · phone 6 s ago · same plan, 37:30 elapsed, ride 8f3c2a1b — never restarted` — on both clients, not as a modal or toast. Quorum loss now has its notice too (`No quorum · trainer no longer controlled` on `DSN-10 · Cluster — no quorum — laptop`) and the ride's rail shows the queue (`2 queued` on `DSN-10 · Cluster — read-only ride — laptop ride`). Still absent: quorum restoration, a link-score step change, a controller change, the lost peripheral, a peripheral conflict and a pending pairing request as notices — and none of them sit in the reserved rail, because the cluster screen is a settings layout with no chart panel (§9.6 defines no rail for it), so the notices sit at 264,80 in the content column. |
 | `CLU-13` | 450 | Join as a display-only member with no BLE and no trainer connection (a Google TV, a wall… | `TV2 Workout`, `TV1 Connect` | **partial** | A TV renders the workout at 1920×1080 ten-foot density (`203 W`, `TARGET 200 W`, `INTERVAL 4 / 7`, graph, `142 bpm` / `88 rpm` / `37:30` / `412 kJ`) with `Live from MacBook · WLAN` and no device row or BLE surface; TV1 idles on `Press Connect on your remote` / `Managed from your laptop or phone`. But the TV appears in no `MEMBERS` table, so nothing states that it counts toward quorum, owns nothing or may be elected Main. |
 | `CLU-14` | 451 | Extend one session across networks | — | **missing** | Out of scope without a relay (Q1); nothing owed, excluded from the gap count. |
-| `CLU-15` | 452 | Publish every peripheral a device currently holds a live link to | `DSN-10 · Cluster — laptop`, `L08` | **partial** | `OWNS` publishes what each member holds (`owns Trainer`, `owns HR strap`) and `LEASES` gives peripheral, owner, controller and TTL, with the peripheral's link score next to its name (`Trainer · Tacx NEO 2T · ●●●`). No protocol, no capabilities column (control vs read-only), no measurement behind the score, no 1 s refresh, and no record-only session for a Start with no trainer. |
+| `CLU-15` | 452 | Publish every peripheral a device currently holds a live link to | `DSN-10 · Cluster — laptop`, `L08` | **partial** | `OWNS` publishes what each member holds (`owns Trainer`, `owns HR strap`) and `LEASES` gives peripheral, owner, controller and TTL, with the peripheral's link score next to its name (`Trainer · Tacx NEO 2T · ●●●`). No protocol, no capabilities column (control vs read-only), no 1 s refresh, and no record-only session for a Start with no trainer. The measurement behind the score is now named per section line and as `−52 dBm` / `−66 dBm` beside two of the three peripherals. |
 | `CLU-16` | 453 | Let any member use a peripheral it does not own: readings stream from the owner to every… | `DSN-10 · Cluster — read-only — laptop` | **partial** | A member that owns nothing renders a session whose leases are all on the phone, so proxied use is implied — but never labelled: no `via <device>`, no owner receipt timestamp, and no proxied stream going stale. |
 | `CLU-17` | 454 | Handle two devices claiming the same physical peripheral | `DSN-10 · Cluster — laptop`, `10` | **partial** | One controller per peripheral is enforced in the table (a single `CONTROLLER` cell, a `fence`, a `TTL`) and `10` still says `Only one trainer can control at a time.`; no second-claimant conflict, no loser-becomes-reader state, no conflict row in the log. |
 | `CLU-18` | 455 | When an owner leaves | `DSN-10 · Cluster — failover — laptop`, `- phone` | **shown** | The owner leaves and the mesh settles: `Pixel 8` goes `lost` / `no heartbeat`, its two leases are re-owned and re-controlled by `LP-XPS 15` under a new `fence 12`, the power meter no member can reach reads `lost` / `no samples` / `re-claim`, and the phone twin repeats it. (The notice names the new controller rather than the lost peripheral.) |
@@ -308,8 +308,8 @@ under their new capabilities.
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 9 | — |
 | CAP-06 — Interoperability and sync | 16 | 10 | 0 | 5 | 1 | 0 | 63 % |
 | CAP-07 — Platform and operations | 25 | 16 | 4 | 2 | 3 | 0 | 64 % |
-| CAP-08 — Local multi-device cluster | 23 | 8 | 14 | 1 | 0 | 0 | 35 % |
-| **Total** | **141** | **64** | **33** | **31** | **13** | **9** | **45 %** |
+| CAP-08 — Local multi-device cluster | 23 | 13 | 9 | 1 | 0 | 0 | 57 % |
+| **Total** | **141** | **69** | **28** | **31** | **13** | **9** | **49 %** |
 
 Nine CAP-05 rows are `dropped` and excluded from the active totals; ANA-10, ANA-11 and
 ANA-12 are counted under their new capabilities. Three rows are withdrawn (DEV-09, LIVE-08,
@@ -1148,15 +1148,93 @@ that pass.
    starts, records and finishes with the network off. It needs its own state pair (laptop rail notice +
    phone status row) and a decision about where an offline indicator sits on a ride screen — a layout
    decision, not a text change.
-2. **`PLT-03`** still lacks the read-only **ride** screen; the handover is drawn, the parity contract is
-   not. **`PLT-04`** still has no second layout. **`PLT-14`** is not token-verifiable from text.
+2. **`PLT-03`** — the read-only **ride** screen it owed exists since §17.2 (`DSN-10 · Cluster —
+   read-only ride — laptop ride`); the parity contract is still not drawn. **`PLT-04`** still has no
+   second layout. **`PLT-14`** is not token-verifiable from text.
 3. **`DATA-03`** (filter/sort, workout column, row reopens the ride) and **`DATA-08`** (the rename and
    annotation fields) stay `partial`; both are surfaces of their own, not lines.
 4. **`PLT-06`'s sentence is laptop-only.** The phone has no trust-list frame (`15.4.1`), so the phone
    states the replica through `DSN-10 · Cluster — phone`'s `REPLICATION` rows alone.
-5. **`DSN-10 · Cluster — laptop`'s header has no subtitle, by design.** Its `subtitle` is
-   `visible = false` and its text was the builder's placeholder `Subtitle`; the text was replaced with
-   `3 members · one Main · quorum 2 of 3` and left hidden, because the four state variants each announce
-   their own state and the steady state has nothing to announce. If the sweep wants a subtitle there, the
-   string is now a truthful one.
+5. **`DSN-10 · Cluster — laptop`'s header subtitle** was `visible = false` with the builder's
+   placeholder `Subtitle`; the text was replaced with `3 members · one Main · quorum 2 of 3` and left
+   hidden, because the four state variants each announce their own state. **Now shown** (§17.3): it
+   carries `CLU-01`'s discovery sentence instead, since the row's last gap *was* that sentence.
+
+## 17. CAP-08 partials, first half — 2026-12-12
+
+The unit was the first half of CAP-08's fourteen `partial` rows. Three of them named exactly one missing
+element in the evidence cell, two named a missing state; all five are closed here, and two more (the
+notice set and the replicated-field list) moved without closing. Nothing was hand-drawn: both new states
+are clones of frames that already carried the anatomy, and every new line is a text on an existing
+column.
+
+### 17.1 One new settings state — `no quorum`
+
+`DSN-10 · Cluster — no quorum — laptop` (1 488, 58 400, cloned from the failover frame) is the state
+`CLU-06` named as absent. Cloning the failover frame rather than the steady one is deliberate: it already
+carries a `cmp / notice-row` at 264,80 and its three tables already tell a loss story, so the state
+needed no layout invention — the replica table (label, rule, five caption texts, three rows) was the only
+thing removed, and its 224 px are the `WRITES — blocked` block.
+
+What it says: chip `no quorum 1 of 3` in danger (`#FF6B6B`), the Main's `STATE` reads `no quorum`, both
+peers read `lost`, leases are `halted` / `0.0 s left`, the notice is `warning` (`No quorum · trainer no
+longer controlled`), and four lines carry the arithmetic, the scope, the event and the recovery:
+`Quorum is 2 of 3 — floor(N/2)+1 · at two devices it is Main + Mirror, and only the Main holds it` /
+`No peripheral write, no lease grant, no election and no role change without a quorum` /
+`Every controller stopped writing 0.14 s after the loss · the trainer is nobody's to control` /
+`Each device records on with the same plan and ride ID · control resumes when quorum returns, no click`.
+
+The frame has no `REPLICATION` table on purpose: nothing converges without quorum, and the `CLU-23`
+evidence lives on the frames that still have peers to converge with.
+
+### 17.2 One new ride state — the mirror renders the workout
+
+`DSN-10 · Cluster — read-only ride — laptop ride` (5 952, 58 400) is cloned from `DSN-10 · No eligible
+Main — laptop ride`, i.e. the ride layout that already has the reserved rail. `CLU-10`'s two absences are
+answered by one screen: the layout itself renders with the controls inert (`Pause · controller only`,
+`End` and `Skip` in `#6b7686` on `#1b222c`, ERG | SIM dimmed) and a session action is shown arriving —
+the rail reads `Controlled by Pixel 8 · phone` / `pause, skip and target arrive within 1 s · last: skip
+to interval 6, 0.4 s ago`, with a `2 queued` badge beside it, and the interval list carries `Split · from
+Pixel 8`. The topbar slot reads `Mirrored · Pixel 8 controls`.
+
+### 17.3 Three rows closed by lines and cells
+
+- **`CLU-01`** — peer IDs inside the `DEVICE` cell (`· id 8f3c`, `a41f`, `b07d`) on the laptop and the
+  phone twin, plus a header subtitle that states the discovery path, its independence from the server and
+  its expiry: `on WLAN via mDNS · no server, no internet · a peer leaves the list 3 s after it stops
+  advertising`. This subtitle had been left hidden on purpose (§16.5.5) and is now shown, because the
+  row's remaining gap *was* the discovery sentence.
+- **`CLU-04`** — the `LEASES` section line states the inputs and the cadence (`score every 2 s from RSSI,
+  RTT p95, loss, reconnects`) and the score's anchor is the RSSI beside it (`●●● · −52 dBm`, `●●○ · −66
+  dBm`, nothing on the lost meter). The 2 s step change is the reconverged frame's `●●○ → ●○○`.
+- **`CLU-11`** — the failover header carries the loss rule (`heartbeat 500 ms · lost after 3 missed
+  beats`) and the demotion (`Pixel 8 demoted to Mirrored in 0.18 s · no election for 30 s`); the notice
+  cause carries the continuity (`same plan, 37:30 elapsed, ride 8f3c2a1b — never restarted`).
+
+### 17.4 Counts
+
+CAP-08 is **13 shown / 9 partial / 1 missing / 0 interaction** of 23 — recut in §2 and §3, whose total
+row moved `64 / 33` → `69 / 28` on the same 141 base (49 %). From the rows: **93 shown · 16 partial · 18
+missing · 12 interaction only — 139 active**, plus the 11 `dropped`. The page holds **110 content boards
+plus `COMPONENTS`** = 111 root children, extent 10 526 × 59 300, 0 overlaps, every touched frame exported
+and read back.
+
+### 17.5 Open, recorded rather than hidden
+
+1. **`CLU-12` is still partial, and its real gap is the rail.** Quorum loss now has a notice and the
+   ride's rail shows the queue badge, but `DSN-10`'s settings layout has no chart panel, so §9.6 defines
+   no rail for it and every cluster notice sits in the content column at 264,80 — the compromise §15
+   already recorded. Restoration, a link-score step change, a controller change, a lost peripheral, a
+   peripheral conflict and a pending pairing request still have no notice. Closing it needs either a rail
+   on a settings surface or a ride-side twin of the cluster notice — a layout decision.
+2. **`CLU-08` needs a proposal surface.** The replicated field classes are now named on the `REPLICATION`
+   line; a Mirrored member's edit *proposed to the Main* still has nowhere to happen.
+3. **The `no quorum` state has no phone twin**, and its replica table was removed rather than emptied —
+   per-peer `offline` rows during a quorum loss would be a new section, not a text edit.
+4. **`PLT-03`** — the read-only ride screen it owed now exists (§17.2); the parity contract (same ride
+   ID, timestamps, sample values, interval boundaries, summary metrics and sync state within the §6
+   tolerances) is still not drawn.
+5. **§4 is stale again.** Its ranking and its "ten features whose absence hurts most" still list
+   `CLU-22`, `CLU-21` and `PLT-07/08/13` as missing; all have been `shown` since §15. The `sweep` owns
+   that pass, together with §4's and §11.5's figures.
 

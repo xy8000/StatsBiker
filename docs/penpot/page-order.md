@@ -495,6 +495,22 @@ left at `0, 57 500` by the run that died at 03:31; it stays where it was and gre
   rows, the HR strap's `●○○`, one caption line).
 - Exports read back after the last edit: all six frames.
 
+### 2026-12-12 — two more cluster states in band G
+
+`DSN-10 · Cluster — no quorum — laptop` at `1 488, 58 400` and `DSN-10 · Cluster — read-only ride —
+laptop ride` at `5 952, 58 400` take the two columns that band G left free (frames 4–6 skip `1 488`) and
+the last free column of the laptop row. Both are clones moved as a board (`+1 488 / +10 800` and
+`+2 976 / 0`); every child kept its page-absolute coordinates, which is what made the move a one-line
+change instead of a re-lay.
+
+- Band G laptop row now reads `0 · Trusted devices`, `1 488 · no quorum`, `2 976 · No eligible Main`,
+  `4 464 · reconverged`, `5 952 · read-only ride`; the phone row at `7 536` is untouched and no 1440
+  column ends beyond `7 392`.
+- Page: **111 root children — `COMPONENTS` + 110 boards**; 0 overlaps; extent `10 526 × 59 300`.
+  `DSN-10` is now ten boards: six at `47 600` and four at `58 400`.
+- Exports read back after the last edit: `no quorum`, `read-only ride`, `Cluster — laptop`,
+  `Cluster — failover`, `Cluster — reconverged`, `Cluster — phone`.
+
 ### 2026-12-12 — the export file sheet (`DSN-11 · File — laptop`)
 
 One board, `5 952, 48 700`, 1440 × 900, in the **fifth column of the `DSN-11` laptop row** at
