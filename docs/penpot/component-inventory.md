@@ -11,8 +11,8 @@ StatsBiker Penpot file.
 | Board origin | `-2600, 0` |
 | Board size | `2600 × 3230` (was `2600 × 2932`; the row masters added 2026-12-12 sit in a new band at `y = 2920…3192`) |
 | Gutter | `32 px` horizontal and vertical |
-| Masters | 50 (was 46 before `switch`, `toggle-row`, `queue-row` and `permission-row`; 44 before `pref-row-wide` + `device-table-row`; 43 before `dialog`; 31 before the device rows) |
-| Board children | 59 = 50 masters + 7 `caption / …` strips + `Text` + 1 stray (`cluster-row-phone-tmp` at `-3300, 2500` outside the board) |
+| Masters | 51 (was 50 before `link-score`; 46 before `switch`, `toggle-row`, `queue-row` and `permission-row`; 44 before `pref-row-wide` + `device-table-row`; 43 before `dialog`; 31 before the device rows) |
+| Board children | 60 = 51 masters + 7 `caption / …` strips + `Text` + 1 stray (`cluster-row-phone-tmp` at `-3300, 2500` outside the board) |
 
 The board is laid out as five horizontal bands, in this order:
 
@@ -735,3 +735,43 @@ the master accepted the nested instance and every copy inherited it.
   keep `row-hit` 1152 × 64 as the last child and the 16 px action gap.
 - Overlaps on the touched frames: only the standing pairs (`screen-header × nav-rail`, row × its 1 px
   divider, `div-sync × Cluster row`); 0 new pairs.
+
+## `cmp / link-score` — the peripheral link score as three bars (added 2026-12-12)
+
+`CLU-04` and §8.7.1 put the score on the **peripheral's link, next to its name, as three bars**.
+Until this pass the file rendered it as text glyphs in four places (`10 Pair device` ×3,
+`DSN-10 · LEASES`, `L08` `SIGNAL`); a text glyph is neither a shape nor an instance, so none of them
+could follow the rule. One master now carries it.
+
+| Property | Value |
+| --- | --- |
+| Container | `cmp / link-score`, 76 × 148 at page `-500, 1400` (COMPONENTS), right of `cmp / device-table-row`, clear of every other child |
+| Variant property | `Score` = `3` \| `2` \| `1`; 3 variant components, `variantError` `null` on all three |
+| Head | 16 × 8: `bar-1/2/3`, 4 × 8, radius 1, pitch 6 |
+| `Score = 3` | `#3DD68C` on all three bars |
+| `Score = 2` | `#F5A524` on two, `#2A3340` on the third |
+| `Score = 1` | `#FF6B6B` on one, `#2A3340` on the other two |
+
+`#2A3340` is the file's existing track grey; the three tones are the notice tones already in use.
+Instantiate by `variantProps.Score`, or `switchVariant(0, '3' | '2' | '1')` on an instance — both
+verified. Place it 5 px after the peripheral text's `textBounds` right edge, bars 8 px tall with
+their top at the text line's `y + 36` in a 72-high tile (centred on the 11 px meta line).
+
+Three instances on `10 Pair device` (`Score = 3`, the value the old text carried):
+`score-kickr` at `505, 8748`, `score-pedals` at `501, 8836`, `score-strap` at `518, 8924`. They sit
+on the card as absolute siblings because `tile-*` are `cmp / list-tile` copies and a copy cannot take
+a child — see `master-gaps.md` § *Prototype limits*.
+
+Still text glyphs, and next: `DSN-10 · Cluster — laptop` / `- read-only` / `- phone` (the `LEASES`
+score) and `L08 Devices` (`SIGNAL`). Both should become this instance when those frames are touched.
+
+## Correction — the `segmented` head that never took the fix
+
+The 2026-12-12 section above says both `cmp / segmented` heads were re-written and read back at
+`8/0/0/8` · `0/8/8/0`. Measured again at the start of the closure pass: the head at page
+`-1416, 1430` (`Mode = SIM`) still read `8/0/8/0` · `0/8/0/8`; only the `-1216` head (ERG) was
+correct. `07 Free ride` — the only `SIM` instance — therefore still rendered the diagonal, and it was
+inheriting, not overriding. The `-1416` head was re-written in the closure pass and read back at
+`8/0/0/8` · `0/8/8/0`; all 22 `cmp / segmented` shapes on the page (1 container, 2 heads, 19
+instances) now agree. A master edit is not proven by the master alone: read the one instance whose
+variant you changed.

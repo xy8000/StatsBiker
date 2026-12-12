@@ -632,3 +632,24 @@ default, shown on the `Export` state). `contents`, `fmt-label` and `fmt-caption`
 sibling `dialog-body` board, because copy content is per-state text and only the control is shared.
 The four export states stay one family: three carry the control hidden, one shows it, exports are
 pixel-identical.
+
+## Prototype limits — what the file cannot express (2026-12-12)
+
+**Interactions can be attached, but they cannot toggle a state.** `shape.addInteraction('click',
+{type:'navigate-to', destination})` works from the plugin and reads back on `shape.interactions`, so
+a whole-row tap target is real: the five `L06 Setup` `row-hit` boards (1152 × 64, transparent, last
+child of each permission row) now carry click → `navigate-to` `L07 Settings`. What is **not**
+expressible is the second half of the permission-row rule, *otherwise toggles*. `Action` is
+`navigate-to | open-overlay | toggle-overlay | close-overlay | previous-screen | open-url` — there is
+no action that flips a checkbox, a variant or a fill. A toggle would have to live as a variant
+instance inside the row, and a copy of `cmp / permission-row` cannot take a child
+(`appendChild` → "Cannot change the structure of a component copy"). Until Penpot grows a
+state-swap action, a tap on a Granted or Not-asked row opens Settings — which is what that row's own
+`Open settings` button says — and the toggle stays a click-through, not a working control.
+
+**A copy cannot grow a child, so a per-row mark lives on the card.** The link score
+(`cmp / link-score`, see `component-inventory.md`) is instanced on `10 Pair device` as an absolute
+sibling of each `list-tile` copy, not as its child, for the same reason. This is the one standing
+overlap the score adds: three 16 × 8 marks on the 358 × 72 cards they annotate. Do not "fix" it by
+adding a score slot to `cmp / list-tile` — 109 copies of that master are workout rows, permission
+rows and export rows that score nothing.
