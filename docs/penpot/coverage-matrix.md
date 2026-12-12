@@ -280,7 +280,7 @@ under their new capabilities.
 
 ### CAP-08 — Local multi-device cluster
 
-22 features · **18 shown**, 4 partial, 0 missing, 0 interaction only.
+21 features · **20 shown**, 1 partial, 0 missing, 0 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -298,11 +298,10 @@ under their new capabilities.
 | `CLU-12` | 449 | Announce role change, a peripheral link-score step change, quorum loss and restoration,… | `DSN-10 · Cluster — failover — laptop`, `- phone`, `— no quorum — laptop`, `— restored — laptop`, `— link step —`, `— controller change —`, `— peripheral lost —`, `— pairing request —` (laptop and phone) | **shown** | Every kind sits in a reserved **56 px band** (`notice-band` at `264,64` laptop, `16,64` phone; notice at `0,6`, 44 high). Role change (`info` `#5B8CFF`) on `— failover —` and its phone twin, quorum loss (`warning` `#F5A524`) on `— no quorum —`, restoration (`success` `#3DD68C`) on `— restored —` (`10416, 58400`). Four further kinds are drawn on new frames at `y 69 200` — link-score step (`warning`, `0` laptop / `6000` phone), controller change (`info`, `1488` / `6480`), peripheral lost (`warning`, `2976` / `6960`), pairing request (`info`, `4464` / `7440`) — each one line of copy with `cause` hidden. Tone is now a real variant: four `Tone` members, 13 instances, **0 dot overrides**; the band is the only new element (members +60, quorum +52, leases +38, replica +24; content bottom 900). The conflict frame's event is still a `statement-block`. |
 | `CLU-13` | 450 | Join as a display-only member with no BLE and no trainer connection (a Google TV, a wall… | `TV2 Workout`, `TV1 Connect` | **shown** | `TV1 Connect` (0, 45 600) now carries the roster the TV appears in: `MEMBERS · 4 · QUORUM 3 OF 4` with `LP-XPS 15 · Main · owns Trainer`, `Pixel 8 · Mirrored · owns HR strap`, `Tab S6 · Mirrored` and `Google TV · display only · no BLE, no trainer`, plus the caption `A display-only member counts toward quorum, owns nothing and cannot be elected Main · it renders what the Main sends.` `TV2 Workout` keeps the ten-foot workout itself (`203 W`, `TARGET 200 W`, `INTERVAL 4 / 7`, graph, `142 bpm` / `88 rpm` / `37:30` / `412 kJ`, `Live from MacBook · WLAN`) with no device row, so the TV neither owns nor controls anything. |
 | `CLU-14` | 451 | Extend one session across networks | — | **withdrawn** | **Withdrawn 2026-12-12: session across networks — never a topic.** There is no relay and no server (Q1), so the row described a case the product never had; nothing owed. |
-| `CLU-15` | 452 | Publish every peripheral a device currently holds a live link to | `DSN-10 · Cluster — laptop`, `L08` | **partial** | `OWNS` publishes what each member holds (`owns Trainer`, `owns HR strap`) and `LEASES` gives peripheral, owner, controller and TTL, with the peripheral's link score and level next to its name (`Trainer · Tacx NEO 2T · ●●● · −52 dBm`, `HR strap · Polar H10 · ●●○ · −66 dBm`). The section line now names the protocol and the refresh — `LEASES — one per peripheral · BLE trainer, ANT+ HR · republished every 1 s · one controller, every other member reads` — and the read-only frame adds `no local link: every stream arrives via Pixel 8`. Still missing: a per-row capability column (control vs read-only) and a record-only session for a Start with no trainer. |
+| `CLU-15` (alias `CLU-19`) | 452 | Publish every peripheral a device holds a live link to, with its capability (`control` / `read`), before the ride and during it | `DSN-10 · Cluster — laptop`, `- phone`, `- read-only`, `- take over`, `- failover`, `L02`, `03`, `DSN-10 · Record only — laptop ride` | **shown** | `OWNS` publishes what each member holds (`owns Trainer`, `owns HR strap`) and `LEASES` gives peripheral, owner, controller and TTL with the peripheral's score next to its name; every controller cell now ends in the capability — `LP-XPS 15 · control` on the trainer, `Pixel 8 · read` on the HR strap, `—` on the lost meter — on all 13 laptop cluster boards, and the phone twin repeats it inside the lease line (`lease · LP-XPS 15 · control · −52 dBm`, `· read ·`). The same two words answer the pre-ride list on both clients (`Wahoo Kickr · control`, `Assioma pedals · read`, `Garmin HRM · read` on `L02` and `03`). A Start with no trainer is drawn as `DSN-10 · Record only — laptop ride` (8 928, 69 200): topbar `Record only`, `warning` rail `No trainer · record only` / `clock and recording run · no setpoint written · a trainer that joins is controlled, no restart`, `TARGET · Z3 · NOT ENFORCED`, ERG\|SIM dimmed, and the ride's device chips reading `Power · Assioma · read` / `Heart rate · HRM · read` while the clock (37:30) and work (512 kJ) keep counting. No device-level rating is added: the mark is per peripheral, and `MEMBERS` stays device-level. |
 | `CLU-16` | 453 | Let any member use a peripheral it does not own: readings stream from the owner to every… | `DSN-10 · Cluster — read-only — laptop` | **shown** | `DSN-10 · Cluster — read-only — laptop`: the read path is stated in the section line (`LEASES — one per peripheral · BLE trainer, ANT+ HR · 1 s · no local link: every stream arrives via Pixel 8`) and each proxied lease carries its owner and the owner's receipt age in the `OWNER` cell — `Pixel 8 · 0.4 s` for the trainer, `Pixel 8 · stale 2.4 s` for the HR strap — so a proxied stream that has gone stale is visible on the row while the lease itself still reads `2.8 s left`. |
 | `CLU-17` | 454 | Handle two devices claiming the same physical peripheral | `DSN-10 · Cluster — laptop`, `10` | **shown** | `DSN-10 · Cluster — claim conflict — laptop` (8 928, 58 400) draws the second claimant: the header reads `Tab S6 claimed the trainer · refused 17:38:22 · Tab S6 reads now`, its member row is `Mirrored` / `claim refused`, and a `CONFLICT — two claims, one peripheral` block carries the event (`17:38:22 · Tab S6 asked for the trainer while LP-XPS 15 held fence 41 · the claim was refused`), the rule (`One controller per peripheral — the valid fence wins, the later claimant becomes a reader`), the loser's new state (`Tab S6 now reads power and cadence from LP-XPS 15 · it may claim again when the fence expires in 2.1 s`), that nothing was revoked, and the log row (`17:38:22 LEASE · trainer · claim refused (Tab S6) · fence 41 renewed by LP-XPS 15`). `10 Pair device` still states `Only one trainer can control at a time.` |
 | `CLU-18` | 455 | When an owner leaves | `DSN-10 · Cluster — failover — laptop`, `- phone` | **shown** | The owner leaves and the mesh settles: `Pixel 8` goes `lost` / `no heartbeat`, its two leases are re-owned and re-controlled by `LP-XPS 15` under a new `fence 12`, the power meter no member can reach reads `lost` / `no samples` / `re-claim`, and the phone twin repeats it. (The notice names the new controller rather than the lost peripheral.) |
-| `CLU-19` | 456 | Show mesh presence and per-peripheral state before the workout starts | `DSN-10 · Cluster — laptop`, `- read-only`, `- take over`, `- failover`, `- phone` | **partial** | Presence, role and per-peripheral owner/controller are visible before Start, reachable from Settings, and the link score is drawn as three bars **next to each peripheral's name** on both clients (`●●●` trainer, `●●○` HR strap, none on the `lost` power meter). No device-level rating is left on any DSN-10 frame — the member row carries `TRANSPORT` instead. Still absent: the in-ride status strip (§9.6) that keeps the same facts visible during the workout, yielding to a notice without moving anything. |
 | `CLU-20` | 457 | Keep a complete replica on every device | `DSN-10 · Cluster — laptop`, `DSN-08 · Data & privacy — phone`, `- laptop` | **shown** | `DSN-10 · Cluster — laptop` states completeness under the quorum chip — `STORE — complete replica on every member · 47 rides, 1.2 GB · any one device works alone with the others off · a joiner is complete when its snapshot lands` — and the phone twin carries the short form (`Complete store on every member · any device works alone`) above its quorum chip. `REPLICATION` still gives last converge and pending per device, and the tablet's `68 %` is now explicitly a joiner rather than a partial store. |
 | `CLU-21` | 458 | Converge when peers return, pending changes included: rides are append-only and never merged, a… | `DSN-10 · Cluster — reconverged — laptop` | **shown** | `DSN-10 · Cluster — reconverged — laptop` (4 464, 58 400): the header reads `reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8`, so the replacement is named, not silently applied; REPLICATION has all three rows `0.2 s ago · 0 changes · current` (`sending` and `2 changes` are gone); the line under the table reads `Rides append-only, never merged · deletions are tombstones · HLC 10:42:07.318, tie-break 8f3c`. |
 | `CLU-22` | 459 | Replicate only between paired devices (PLT-07): a peer that did not complete pairing is… | `DSN-13 · Trusted devices — laptop`, `DSN-13 · Pair a device — phone` | **shown** | `DSN-13 · Trusted devices — laptop` scopes replication to the list: `Replication runs between paired devices only — a peer that did not pair is refused before a record moves.`, `The removed device keeps the copy it already holds — removing trust is not a remote wipe.`, `Unpair` per paired device and a `REFUSED` row for the peer that never paired. The pair screen adds `Only paired devices replicate — an unpaired one is refused.` |
@@ -392,8 +391,8 @@ frame), so no trace, block, gridline or tick moved with the rule.
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 0 | 9 | — |
 | CAP-06 — Interoperability and sync | 15 | 10 | 0 | 4 | 1 | 0 | 0 | 67 % |
 | CAP-07 — Platform and operations | 23 | 17 | 1 | 2 | 3 | 0 | 0 | 74 % |
-| CAP-08 — Local multi-device cluster | 22 | 18 | 4 | 0 | 0 | 0 | 0 | 82 % |
-| **Total** | **133** | **98** | **7** | **14** | **12** | **2** | **11** | **74 %** |
+| CAP-08 — Local multi-device cluster | 21 | 20 | 1 | 0 | 0 | 0 | 0 | 95 % |
+| **Total** | **132** | **100** | **4** | **14** | **12** | **2** | **11** | **76 %** |
 
 Eleven rows are `dropped` and excluded from the active totals: the nine CAP-05 analysis rows plus
 `WKT-14` and `WKT-15`, deleted from `docs/requirements.md` on 2026-12-07. ANA-10, ANA-11 and ANA-12
@@ -408,9 +407,13 @@ active features inside the 133 but count as neither shown nor a design gap.
 Of the 14 `missing` rows, 10 have no user surface at all (internal, or explicitly out of scope in
 v1: `DATA-01`, `DATA-06`, `DATA-11`, `SYNC-13`, `PLT-18`, `PLT-20`, plus the four rows withdrawn
 before today — `DEV-09`, `LIVE-08`, `LIVE-09`, `WKT-28`), so **4 are design gaps** on a screen that
-should exist: `ERG-04`, `SYNC-10`, `SYNC-11`, `SYNC-12`. The other 6 open rows are `partial`, each
+should exist: `ERG-04`, `SYNC-10`, `SYNC-11`, `SYNC-12`. The other 4 open rows are `partial`, each
 naming one missing element. Every one is named in the matrix and §4 ranks the eight that hurt most.
 The figures are counted from the rows above, not from an earlier total.
+
+The 132 rows cover **133 active feature IDs**: `CLU-19` shares `CLU-15`'s row as an alias (§24), and
+the CAP-08 cell is counted from the rows rather than from its old header — it read 18 shown / 4
+partial where the rows carried 19 / 3.
 
 ### Weakest coverage
 
@@ -425,7 +428,7 @@ evidence (`shown` + `partial`):
 | 4 | CAP-02 — Live view and graphs | 12/16 (75 %) | 3 | Two of the three are withdrawn (LIVE-08, LIVE-09). The real gaps are the rolling window as drawn geometry (`LIVE-02`, the only open `must` here) and the metric/layout picker (`LIVE-07`). |
 | 5 | CAP-07 — Platform and operations | 19/24 (79 %) | 2 | Both `missing` rows are architectural (one device port, one protocol implementation). The one `partial` left is token proof (`PLT-14`); the second layout is withdrawn and the local-only statement is drawn. |
 | 6 | CAP-03 — Workout library and execution | 20/27 (74 %) | 1 | The single open row is the withdrawn `WKT-28`; `WKT-17` dropped to partial when the mode-provenance line was removed with the hint sweep (§22), and the five `interaction only` rows are runtime. The library, the ride and the summary are the densest part of the file. |
-| 7 | CAP-08 — Local multi-device cluster | 22/23 (96 %) | 1 | `CLU-14` is out of scope without a relay. The three `partial`s name one element each: the per-row capability column and record-only session (`CLU-15`), the in-ride strip (`CLU-19`), the peer-replacement notice (`CLU-23`). |
+| 7 | CAP-08 — Local multi-device cluster | 21/22 (95 %) | 1 | `CLU-14` is out of scope without a relay. The one `partial` names one element: the peer-replacement notice (`CLU-23`). |
 
 The former first places — CAP-04 at 5/15 and CAP-06 at 7/16 — date from the 2026-12-10 read and no
 longer hold: CAP-04's five missing screens were drawn on 2026-12-11 (§12) and CAP-06's DSN-07 set
@@ -446,10 +449,10 @@ Ranked by user visibility × position on the critical path (pair the devices, st
 it, understand it, trust the record). Statuses are as of §23. The critical path itself is drawn end
 to end — `PLT-07`/`PLT-08`/`PLT-13`, `CLU-02`/`CLU-05`/`CLU-21`/`CLU-22`, `WKT-06`, `DATA-05`,
 `DATA-07` and `PLT-03` have all left this list since §15, §16 and §19 — so the ranking holds no
-open `must` row and the five `should`s behind it; `LIVE-02` left it in §23. The decisions of
-2026-12-12 took four rows off it: `PLT-04` is withdrawn (one layout, §20), `PLT-05` is drawn (the
-`local only` / `pending` state pair), `LIVE-07` is withdrawn with `SYNC-14` (§21), and `DATA-08`
-is withdrawn (§22); `DEV-03` moves to the backlog.
+open `must` row and the open `should`s behind it; `LIVE-02` left it in §23. The decisions of
+2026-12-12 took five rows off it: `PLT-04` is withdrawn (one layout, §20), `PLT-05` is drawn (the
+`local only` / `pending` state pair), `LIVE-07` is withdrawn with `SYNC-14` (§21), `DATA-08`
+is withdrawn (§22) and `CLU-15`/`CLU-19` are drawn (§24); `DEV-03` moves to the backlog.
 
 | # | Feature | Status today | Why it hurts |
 |---|---|---|---|
@@ -458,14 +461,16 @@ is withdrawn (§22); `DEV-03` moves to the backlog.
 | 3 | `DATA-08` — Rename and annotate a ride (should) | withdrawn | **Withdrawn 2026-12-12: editing rides is out of scope.** Trim, rename and annotation left the product; the phone edit sheet, the laptop edit dialog and the trim frame were deleted (WP 379 and story 565 `Rejected`). |
 | 4 | `SYNC-11` — A Strava destination (should) | missing | One destination is drawn; the row asks for a second with its own rate limit and its own upload ID. |
 | 5 | `SYNC-12` — Explicit field mapping per destination (should) | missing | No mapping table and no per-field opt-out; `SYNC-16`'s four switches are the only control over what crosses. This is the second destination's surface, kept with `SYNC-11`. |
-| 6 | `CLU-15` — Publish every peripheral a device holds a live link to (should) | partial | `OWNS` and `LEASES` publish what each member holds, but neither says per row whether that link can **control** the peripheral or only read it, and a ride started with no trainer still has no record-only session. |
+| 6 | `CLU-23` — Show replication state without blocking a ride (should) | partial | `REPLICATION` gives last convergence, the pending count and the state word per device, but the notice for a peer's newer value replacing a local one is still absent — the reconverged header sentence is the only trace. |
 | 7 | `SYNC-10` — Garmin Connect import (should) | missing | The sync story is one destination deep: a Garmin library import is the one missing entry point, and the other sync rows are drawn. |
 
-Close behind: `ERG-04` (setpoint entries in the connection log), `CLU-19` (the in-ride strip),
-`CLU-23` (the peer-replacement notice) and `PLT-14` (token proof, which no read of the text can
-settle). `DEV-03` (ANT+ FE-C) and `DEV-12` (vendor services) are backlog rows now, not gaps, and
-`SYNC-14` is withdrawn. `WKT-13`, `DATA-05`, `DATA-07`, `PLT-12` and `PLT-03` are off the list:
-they were ranked here in earlier revisions and are drawn.
+Close behind: `ERG-04` (setpoint entries in the connection log) and `PLT-14` (token proof, which no
+read of the text can settle). `CLU-15` and `CLU-19` left this list in §24 — the capability mark is
+drawn on both cluster clients, on both pre-ride lists and on the record-only ride. `CLU-23`'s
+peer-replacement notice is the one cluster element still owed; `DEV-03` (ANT+ FE-C) and `DEV-12`
+(vendor services) are backlog rows now, not gaps, and `SYNC-14` is withdrawn. `WKT-13`, `DATA-05`,
+`DATA-07`, `PLT-12` and `PLT-03` are off the list: they were ranked here in earlier revisions and
+are drawn.
 
 ## 5. The reverse direction: design elements with no requirement behind them
 
@@ -1739,3 +1744,85 @@ the graph's data layer and its band text changed, in place, with 0 new shapes:
 
 `CAP-02` 12 shown / 0 partial / 2 missing / 1 interaction only; the §18 table's total moves
 97 → 98 shown and 11 → 10 partial. §4 loses its first row and now holds the seven it names.
+
+## 24. One question, one word — `CLU-15` + `CLU-19` merged (2026-12-12)
+
+Both rows asked the same thing about a different moment: whether a device can **control** a
+peripheral or only **read** it, before the ride (`CLU-15`'s capability per peripheral, `CLU-19`'s
+pre-start state) and during it (`CLU-19`'s strip, `CLU-15`'s record-only session). Drawn as two
+rows it would have cost two masters and two wordings for one fact, so the rows are one: `CLU-15`
+carries `CLU-19` as an alias, and the capability is a single word in cells that already exist.
+
+### 24.1 The mark is a word, and it is measured
+
+A glyph (`⚙`, `▸`, a padlock) has no meaning at 11–13 px without a legend, and this file already
+refuses hue-only and dot-only semantics (a role never rests on hue, a dot is a scan aid). The two
+words survive at both sizes — ink measured on a rendered probe in Source Sans Pro: `read` **21 px**
+at 11/600 and **21 px** at 12/400, `control` **34 px** at 11/600 and **36 px** at 12/400. No master
+was added: the mark is a suffix on a cell that already answers *who controls it*, so it repeats in
+three places without a library entry (the rule that would have made a master: three repetitions of
+a new geometry, not three repetitions of a word).
+
+### 24.2 Where it is drawn
+
+| Surface | Cell | Before | After | Ink in cell |
+|---|---|---|---|---|
+| `DSN-10 · Cluster — laptop` (and 12 siblings) | `CONTROLLER` | `LP-XPS 15` | `LP-XPS 15 · control` | 100 in 216 |
+| same | `CONTROLLER` | `Pixel 8` | `Pixel 8 · read` | 66 in 216 |
+| same, lost meter | `CONTROLLER` | `—` | `—` (no link, no capability) | 9 |
+| `DSN-10 · Cluster — phone` (and 4 siblings) | lease `meta` | `lease · LP-XPS 15 · −52 dBm` | `lease · LP-XPS 15 · control · −52 dBm` | 178 in 246 |
+| same | lease `meta` | `lease · LP-XPS 15 · −66 dBm` | `lease · LP-XPS 15 · read · −66 dBm` | 165 in 246 |
+| `L02 Ready to ride` | `DEVICE` | `Wahoo Kickr` | `Wahoo Kickr · control` | 115 in 176 |
+| `L02 Ready to ride` | `DEVICE` | `Assioma pedals` | `Assioma pedals · read` | 117 in 176 |
+| `03 Pre-ride check` | device sub-line | `Garmin HRM` | `Garmin HRM · read` | 99 in 270 |
+
+**44 cells, 0 rows moved.** The `MEMBERS` table is deliberately untouched: `OWNS` / `CONTROLS`
+are per **device** (`owns Trainer`), and a capability mark there would be the device-level rating
+`CLU-19` bans. The mark is per peripheral, in the table that is per peripheral.
+
+**`read` keeps the device name.** `Pixel 8 · read` says which member reads the strap and that the
+link cannot write; the section line already states the rule (`one controller, every other member
+reads`), so the cell needs no caption change and no column was renamed — the delta the row carried
+was 18 lease cells across six frames at the time it was written; there are 26 now.
+
+### 24.3 The record-only session
+
+`DSN-10 · Record only — laptop ride` at `8 928, 69 200`, 1440 × 900 — a clone of
+`DSN-10 · No eligible Main — laptop ride`, the ride frame that already carries `NOT ENFORCED` and a
+`warning` rail, so no shape was drawn by hand. It is a **frame**, not a state variant, because the
+file draws every other ride condition as a frame (`— read-only ride —`, `— no quorum —`,
+`— restored —`); a variant would have needed a second master and would still have had to swap the
+chips row.
+
+| Element | Value | Why |
+|---|---|---|
+| topbar right slot | `Record only` | the session mode, where the mirror frame puts `Mirrored · Pixel 8 controls` |
+| rail (`notice-row · warning`) | `No trainer · record only` / `clock and recording run · no setpoint written · a trainer that joins is controlled, no restart` | `CLU-15` requires the notice to name the missing trainer; the cause line carries the three facts the requirement states |
+| target | `TARGET · Z3 · NOT ENFORCED` | the third label, already used on two ride frames — the plan is shown, nothing is written |
+| ERG / SIM switch | dimmed `#1b222c` / `#4a5464` | there is no trainer to take either mode |
+| device chips | `Power · Assioma · read`, `Heart rate · HRM · read` (trainer chip removed) | the ride's own per-peripheral row; a peripheral with no link leaves the inventory rather than lingering |
+| clock / work | `37:30`, `512 kJ`, `INTERVAL LEFT 8:30` unchanged | recording runs — the session is a ride, not a blocked start |
+
+The chips are the during-ride surface: they sit in the bottom bar beside the controls, they do not
+move when the rail notice appears, and they carry the same word as the tables. No second 24 px strip
+was added — it would have duplicated this row and taken 24 px from the value column.
+
+### 24.4 Verification
+
+- Page **125 roots** (124 + 1), root overlaps **5** — the five standing `COMPONENTS` pairs, **0 new**;
+  extent 11 856 × 70 100.
+- Laptop `CONTROLLER` ink 100 / 66 / 9 px in a 216 px cell (116 / 150 / 207 clear); the 16 px gutter
+  to `FENCE` is empty on all three rows. Phone `meta` ink 178 / 165 in 246, ending 52 / 65 px before
+  the state column. `L02` device ink 117 / 117 / 99 / 115 in 176, 60 px clear of the status dot;
+  `03` the same four strings in 270.
+- Record-only frame: text-box overlaps **10**, the source frame's count; 87 text nodes against 88
+  (the trainer chip removed); nothing outside the chips row, the rail and the switch changed colour.
+- No new master; `cluster-row-wide` 76 instances and `cluster-row-phone` 8, unchanged.
+
+### 24.5 Counts
+
+`CAP-08` 21 rows (23 − `CLU-14` − the merge): **20 shown / 1 partial / 0 missing**, 95 %.
+§3's total moves 133 → **132 rows** for 133 IDs, **100 shown / 4 partial / 14 missing / 12
+interaction / 2 backlog (76 %)**. The step is +2 shown and −3 partial, not +1/−2, because the old
+CAP-08 cell read 18/4 where its own rows carried 19/3; §21's header is corrected with it. §4 loses
+`CLU-15` at rank 6 and `CLU-23` takes the place, leaving `ERG-04` and `PLT-14` close behind.

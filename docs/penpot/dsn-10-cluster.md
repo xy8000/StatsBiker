@@ -239,9 +239,11 @@ counts.
   (and the conflict frame still states its conflict as a `statement-block`, not a notice).
 - `CLU-19`: the in-ride strip is still absent — every ride frame in this file has a notice in the
   56 px rail, and §9.6 says the strip yields to it, so the strip itself needs a ride frame with no
-  notice.
+  notice. **Closed 2026-12-12 in *The capability word and the record-only session* below**: the
+  bottom-bar chips carry the per-peripheral fact during the ride.
 - `CLU-23`: the replacement notice is still only the reconverged header sentence.
-- `CLU-15`: per-row capability column and the record-only session.
+- `CLU-15`: per-row capability column and the record-only session. **Both drawn 2026-12-12**, see
+  *The capability word and the record-only session* below.
 
 ## The 56 px notice band — `CLU-12` (2026-12-12)
 
@@ -300,3 +302,64 @@ only pairs on the page). Library `notice-row` instances **5 → 13**.
 `(16,64)-(374,125)`, **20 322** px; `— restored —` `(264,41)-(1416,804)`, **75 850** px (header
 subtitle, band, chip, three rows, statement block). Page roots **118**, new root overlaps **0**
 (the five existing pairs are `COMPONENTS` × the five boards it overlaps, unchanged).
+
+## The capability word and the record-only session — `CLU-15` + `CLU-19` (2026-12-12)
+
+`OWNS` said what a member holds and `LEASES` said who owns and who controls, but neither said
+whether that link can **write**. `CLU-19` asked the same question for the moment before Start, and
+`CLU-15` for a ride with no trainer. Both are one fact with two tenses, so the matrix rows are one
+(`CLU-15`, alias `CLU-19`) and the drawing is one word.
+
+**The word is `control` / `read`, appended to the controller cell.** Not a glyph: at 11–13 px a
+gear, an arrow or a padlock needs a legend, and this file already refused hue-only and dot-only
+semantics. The two words were measured on a rendered probe in the regular and caption cuts —
+`read` 21 px at 11/600 and at 12/400, `control` 34 / 36 px — so both sit inside every cell that
+carries them with room to spare.
+
+| Surface | Cell | Rendering | Ink in cell |
+|---|---|---|---|
+| laptop `LEASES` ×13 boards | `CONTROLLER` | `LP-XPS 15 · control`, `Pixel 8 · read`, `—` | 100 / 66 / 9 in 216 |
+| phone `LEASES` ×5 boards | lease `meta` | `lease · LP-XPS 15 · control · −52 dBm` | 178 / 165 in 246 |
+| `L02 Ready to ride` | `DEVICE` | `Wahoo Kickr · control`, `Assioma pedals · read` | 115 / 117 in 176 |
+| `03 Pre-ride check` | device sub-line | `Wahoo Kickr · control`, `Garmin HRM · read` | 115 / 99 in 270 |
+
+**44 cells, 0 rows moved, no new column and no new master.** The cell already answers *who controls
+it*; for a read-only peripheral the honest answer is a member that reads, so the name stays and the
+capability follows it. Renaming 26 `CONTROLLER` cells to a `CAPABILITY` column would have re-typed
+the same data and lost the controller; the section line already states the rule (`one controller,
+every other member reads`), so the cells can carry the exception. `MEMBERS` is untouched by design —
+`owns Trainer` is per device, and a mark there would be the device-level rating `CLU-19` bans.
+
+**`DSN-10 · Record only — laptop ride`** at `8 928, 69 200` (1440 × 900), cloned from
+`DSN-10 · No eligible Main — laptop ride` — the ride frame that already has `NOT ENFORCED` and a
+`warning` rail, so no shape was drawn by hand and no master was needed.
+
+| Element | Value |
+|---|---|
+| topbar right slot | `Record only` |
+| rail notice | `No trainer · record only` / `clock and recording run · no setpoint written · a trainer that joins is controlled, no restart` |
+| target | `TARGET · Z3 · NOT ENFORCED` (unchanged from the clone) |
+| switch | ERG / SIM dimmed `#1b222c` / `#4a5464` |
+| chips | `Power · Assioma · read`, `Heart rate · HRM · read` — the trainer chip removed |
+| clock | `37:30`, `512 kJ`, `INTERVAL LEFT 8:30` unchanged |
+
+**Why a frame and not a variant.** Every other ride condition in this file is a frame
+(`— read-only ride —`, `— no quorum —`, `— restored —`), and the state differs in the chips row, the
+rail, the switch tone and the topbar slot — four edits a variant cannot reach. Cloning the
+no-eligible-Main frame kept the rail at `3400, 58488` and every stat box where they were.
+
+**The chips are the during-ride surface.** `CLU-19` asks the facts to stay visible during the
+workout. The ride already has a per-peripheral row — the bottom-bar chips with their state dots — so
+the capability word goes there rather than into a second 24 px strip that would duplicate it and take
+height from the value column. The chips do not move when the rail notice appears, which is the
+"yields to a notice without moving anything" clause. On the three-chip ride frames the word does not
+fit: `device-chips` is 304 px wide with 16 px to the mode switch, and `Trainer · Kickr · control`
+adds 60 px — those frames keep their chips unmarked and the state is drawn once, on the record-only
+frame where nothing can be written.
+
+**Verified by numbers.** 125 roots (124 + 1); root overlaps 5 (the standing `COMPONENTS` pairs),
+**0 new**; extent 11 856 × 70 100. Cell ink as tabled, 16 px gutter to `FENCE` empty; `L02` device
+ink ends 60 px before the status dot. Record-only frame: 10 text-box overlaps — the source frame's
+count — 87 text nodes against 88. `cluster-row-wide` 76 instances and `cluster-row-phone` 8,
+unchanged; exports of `Cluster — laptop`, `Cluster — phone`, `L02`, `03` and the new frame all read
+back clean.
