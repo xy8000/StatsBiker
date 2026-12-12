@@ -45,11 +45,20 @@ is the target, and the preview profile is the session's own shape in its zone co
 
 ## L02 Ready to ride
 
-- Left column 640: one stepper row per value (FTP, max HR, scale), each 640 × 96 —
-  `−` 44 × 44 at x264, value slot 86 × 44 centred at 541, `+` 44 × 44 at x860 — then
-  the mode split control 640 × 44 (ERG / SIM) and the read-only planned-duration block.
+- Left column 640: `setup-column`, a flex column 640 × 484 at (264, 13004), six children,
+  cross-axis `fill` so every row is 640 wide at x264. Gaps are layout-held (row gap 0 plus
+  per-child top margin), top to bottom: three stepper rows 640 × 96 at y 0 / 96 / 192
+  (gap 0 — the row already ends 12 px under its range line), `MODE` section label 640 × 20
+  at 292 (gap 4, i.e. 16 px of ink), the ERG/SIM split control 640 × 44 at 320 (gap 8),
+  the read-only planned-duration block 640 × 96 at 388 (gap 24, was 78). Inside a row:
+  `−` 44 × 44 at x264, value slot 86 × 44 at 541, `+` 44 × 44 at x860.
 - Right column 488: devices table — five rows 56 high, columns
-  `Category · Device · Status`, status text plus dot, never colour alone.
+  `Category · Device · Status`, status text plus dot, never colour alone; the `STATUS`
+  header sits at x1300, flush with its values (was 1284).
+- Rail: no device strip on this frame. The table plus `4 sensors ready · ERG` state the
+  devices once, so the `DEVICES` caption and its three rows are hidden on the `nav-rail`
+  instance (they stay in the master for the frames that have no table); the divider and
+  the `Xy8000` footer stay at 812 / 828.
 - Footer: `GO` primary 488 × 40 aligned to the right column, `Back` text action left.
 
 ## L03 Ride (the core)
