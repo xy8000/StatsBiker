@@ -544,3 +544,62 @@ Exports: `resp2-*.png` in `docs/penpot/exports/` — fourteen: ten at 1920, `det
 `11 Notice dialog`, `L03 Ride`, `L07 Settings`, `DSN-13 · Pair a device — phone` and
 `DSN-09 · Diagnostics — phone` are byte-identical — `ImageChops.difference` bbox `None`, sha256 equal
 on all six, 390 × 844 and 1440 × 900. Exports: `regress-before-*.png` / `regress-after-*.png`.
+
+### The nine, re-verified against the page — 2026-12-12
+
+Counted again after the four deletions, with a full-depth walk (`instance.children` recursed to the
+leaf, a nested copy's own root included and its inside left to its own component). The **brief said
+nine masters / 92 instances / 393 boxes**; the page reads **nine masters / 94 instance roots / 745
+rule-carrying child boxes**. The two extra roots are the `DSN-03 · Notice expanded — laptop` clone
+(§6), which added the 22nd `notice-row` and the 14th `ride-topbar`; the brief's 21 and 13 are the
+pre-clone numbers. 393 could not be reproduced on the page — 383 is the count at first level, 745 at
+full depth — so the measured pair is recorded here rather than the brief's figure.
+
+| Master | Roots | Boxes | Rules (left/top unless stated) | Grows | Trailing cell |
+| --- | ---: | ---: | --- | --- | --- |
+| `notice-row` | 22 | 88 | `state-hit`, `state-dot` left; `label`, `cause` **left+right** | `label`/`cause` 334 → 1896 | flush, 0 |
+| `bottom-bar-2` | 18 | 108 | `bar`, `bar-edge` left+right; `slot-secondary`, `slot-primary` **right**; slot labels left+right | `bar` 390 → 1920 | `slot-primary`, 16 |
+| `ride-topbar` | 14 | 56 | `bottom-rule` left+right; `exit`, `exit-glyph` left; `name` **left+right** | `name` 1116 → 1596 | `name`, 240 |
+| `pref-row` | 6 (10 with the four in `detail-panel`) | 24 | `row`, `divider` left+right; flex row inside: `label` fill, `value` 120 fix | `label` 328 → 1784 | `value`, 0 |
+| `device-table-row` | 9 | 99 | `category`, `device`, `device-sub` left; `connection`, `connection-sub` **left+right**; `signal-dot`, `signal`, `signal-sub`, `priority`, `priority-sub` **right**; `div` left+right | `connection` 140 → 1252 | `priority`, 0 |
+| `bottom-bar-3` | 9 | 72 | `bar`, `bar-edge` left+right; `slot-prev`/`slot-primary`/`slot-next` **scale**; labels left+right | all three 114 → 561 | `slot-next`, 79 |
+| `dialog` | 6 | 192 | `head`, `body`, `rule`, `actions` left+right; `title` left+right, `close` right; `slot-hint` left; `fmt` left+right; `opt-1…3` **scale**, their `Text` left+right; the three action rows left+right; `btn-1`/`btn-full` left+right, `btn-2` right; every `bg`/`label` left+right | `head` 358 → 1872 | `btn-2`, 24 |
+| `stepper-wide` | 4 | 36 | `label`, `bounds` left+right; `btn-minus`/`glyph-minus` left; `value-slot` **left+right**; `value`/`unit` **center**; `btn-plus`/`glyph-plus` right | `value-slot` 456 → 1816 | `btn-plus`, 0 |
+| `detail-panel` | 2 | 70 | flex column; `panel-edge` left + **top-bottom**; `spacer` fill/fill | height 900 → 1200 | footer, 24 from the bottom |
+
+**Instance pass: 0 changes needed.** The walk compared every one of the 745 boxes against its
+master's rule *before* assigning: **745 of 745 already matched**, 0 mismatches, 0 writes. Penpot
+carried this set in full — the opposite of the row-family run (§8, 0 of 188) and cleaner than the
+last pass (125 of 129). A re-assignment pass still ran in the same call and is a no-op by
+construction.
+
+**Off-width, numbers only** (18 scratch instances at `x = 10600`, drawn width and 1920, child boxes
+read with `resize()`, then removed — page back to 115 roots, 90 top-level instance roots of the nine
+re-counted, no copy left at `x ≥ 10000`):
+
+| Master | Drawn | @1920: grower | @1920: trailing cell from the right edge |
+| --- | --- | --- | --- |
+| `notice-row` | 358: `label` 334 | `label` **1896** | `label` **0** |
+| `bottom-bar-2` | 390: `bar` 390 | `bar` **1920** (slots fixed 132/200) | `slot-primary` **16** |
+| `ride-topbar` | 1440: `name` 1116 | `name` **1596** | `name` **240** |
+| `pref-row` | 464: `label` 328 | `label` **1784** | `value` **0** (120 wide) |
+| `device-table-row` | 808: `connection` 140 | `connection` **1252** | `priority` **0** |
+| `bottom-bar-3` | 390: slots 114 | `slot-primary` **561** | `slot-next` **79** |
+| `dialog` | 406: `head` 358 | `head` **1872** | `btn-2` **24** |
+| `stepper-wide` | 560: `value-slot` 456 | `value-slot` **1816** | `btn-plus` **0** |
+| `detail-panel` | 320 × 900 | 400 × 1200: `spacer` **722** | `panel-footer` **24** from the bottom |
+
+`dialog`'s 1920 row is a probe of the anchors, not a permitted width — `NFR-63` caps it at 406 (§4);
+the 358 row is the only width it takes below the cap: `head` and `actions` 310,
+`btn-1` 123 with its `bg` 123 (no overhang), `btn-2` 171 at 24 from the right. `detail-panel` is
+height-fluid only — 1920 is not a width it may take, so its proof is 400 × 1200: `panel-edge` 1 ×
+1200, `spacer` 722, footer 24 above the bottom.
+
+**Regression across the deletions and the pass: 0 differing pixels.** Seven frames exported before
+and after — `DSN-11 · Export failed — phone`, `DSN-11 · Export failed — laptop`,
+`DSN-01 · Devices — roles and states`, `DSN-02 · Stale — phone workout`,
+`DSN-03 · Rail — three notices`, `DSN-08 · Heart-rate zones — laptop`, `L06 Setup` — cover all nine
+masters and both device classes. Every pair: `ImageChops.difference` **bbox `None`, 0 changed pixels**,
+sha256 equal, 390 × 844 and 1440 × 900. Exports: `mig3-before-*.png` / `mig3-after-*.png`.
+
+**Library after the run: 52 components** (56 before the four deletions), 115 page roots unchanged.
