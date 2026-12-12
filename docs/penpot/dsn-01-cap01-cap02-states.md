@@ -36,11 +36,13 @@ a second visual language.
    → resolved`. The backoff (`0.5 · 1 · 2 · 4 · 8 s, then 15 s cap · six writes`) and both
    detection rules of `ERG-02` sit under it, and the classification (`transient`) is written
    in both the trace and the rail's cause line.
-6. **`LIVE-02`'s window control lives in the ride bar, not in the notice rail.** The rail is
-   the notice band and stays empty when nothing is wrong; the ride bar's right state slot
-   (which ends at 1416) is the ride-level control area, so `10 min | Whole ride` sits there.
-   The window's *geometry* is not drawn yet — the axis is still the whole ride in every
-   position, and the row stays `partial` for that reason alone.
+6. **`LIVE-02`'s window control lives with the chart, not in the topbar.** A
+   `10 min | Whole ride` control in the bar was rejected: the control changes the plot, so it
+   sits on the plot's own band — `graph/rail` (984 × 48), the switch at `1176, 14096` and the
+   span line at `488, 14098`, where the notice rail can stay empty when nothing is wrong. The
+   window's geometry is drawn as of 2026-12-12: `L03 Ride` states `WHOLE RIDE · 0:00 – 50:00`,
+   `L03 Ride — 10 min` states `10 MIN · 27:30 – 37:30` over the same traces re-scoped 5×
+   (`live-02-window.md`, `coverage-matrix.md` §23).
 7. **`LIVE-05` is one action called `Split`, and the word `lap` leaves the exports.** The
    phone gets it between the stats and the bar, the laptop in the bottom bar; the laptop
    interval list shows the inserted row immediately (`6 · Split · manual · 206 W · 4:12`).
@@ -78,6 +80,5 @@ the body, lifecycle in the cooldown line, one `Dismiss` on the recoverable case)
 
 ## Still open
 
-- `LIVE-02`'s 10-minute window geometry.
 - `DEV-03` (ANT+), `DEV-12` (vendor services), `ERG-04` (a setpoint row in the connection log)
   and `LIVE-07` (metric/layout picker) are still `missing`.

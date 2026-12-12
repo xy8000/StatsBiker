@@ -1,6 +1,6 @@
 # Page order — one page, read top to bottom along the click path
 
-`Page 1`, extended 2026-12-12. 102 root boards: 100 screens and state frames plus the two
+`Page 1`, extended 2026-12-12. 116 root boards: 114 screens and state frames plus the two
 non-flow boards (`COMPONENTS`, `MARKER — MCP edits land here`). The `DSN-07` band (5 frames)
 was added on 2026-12-09, `DSN-08` (5 frames) and `DSN-09` (5 frames) on 2026-12-10, and the
 ten CAP-04 frames of band E on 2026-12-11 (`dsn-06-history-actions.md`); each addition pushed
@@ -13,11 +13,15 @@ Sortieren? Am besten nach Klickstrecke."* The page now reads as five bands, top 
 | Band | y start | y end | Frames | Width |
 |---|---|---|---|---|
 | **A — Mobile flow** (390 × 844) | 0 | 10 368 | 12 | 804 |
-| **B — Laptop flow** (1440 × 900) | 10 700 | 20 180 | 12 | 2 928 |
+| **B — Laptop flow** (1440 × 900) | 10 700 | 20 180 | 13 | 4 416 |
 | **C — DSN state frames** | 20 500 | 45 544 | 46 | 2 928 |
 | **D — TV** (1920 × 1080) | 45 600 | 46 680 | 2 | 3 888 |
 | **E — CAP-04 data surfaces** | 50 000 | 54 444 | 10 | 2 928 |
 | **F — CAP-01/CAP-02 states** (laptop 1440 × 900) | 55 400 | 56 300 | 3 | 4 416 |
+
+`L03 Ride — 10 min` takes the free third column of the laptop ride row (`2 976, 14 000`): the
+second `LIVE-02` window state, beside `L03 Ride` and behind `L05 Free ride` (`coverage-matrix.md`
+§23, `live-02-window.md`). Nothing else in band B moved.
 
 `DSN-10` (6 frames at 47 600) and `DSN-11` (4 laptop frames at 48 700, 4 phone frames at
 6 400) were added after this table was last re-cut and sit between D and E; the sweep folds

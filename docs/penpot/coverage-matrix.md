@@ -120,12 +120,12 @@ exactly as in the layer list.
 
 ### CAP-02 — Live view and graphs
 
-15 features · **11 shown**, 1 partial, 2 missing, 1 interaction only.
+15 features · **12 shown**, 0 partial, 2 missing, 1 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
 | `LIVE-01` | 328 | Provide a workout-mode screen built around a zoned gauge | `04` | **shown** | Gauge 218 W with +15 W delta, TARGET 203 W in the header, power/HR/cadence as NOW\|AVG, interval and workout remaining, notice icon in the gauge's top-right. |
-| `LIVE-02` | 329 | Provide a live graph during the workout with exactly two y-axes: the left axis is watts and… | `L03` | **partial** | Two-axis graph with W ticks left, bpm ticks right and a 0-50:00 x-axis; a window control now sits in the ride bar (`10 min` | `Whole ride`, whole ride active). Still missing: the rolling 10-minute window as drawn geometry — every position of the control shows the whole-ride axis, so `newest sample within 200 ms` and the switch itself are runtime claims, not elements. |
+| `LIVE-02` | 329 | Provide a live graph during the workout with exactly two y-axes: the left axis is watts and… | `L03`, `L03 Ride — 10 min` | **shown** | Both window states are drawn, and each axis states its span. `L03` — `WHOLE RIDE · 0:00 – 50:00`, x labels every 10:00, whole-ride segment active. `L03 Ride — 10 min` — `10 MIN · 27:30 – 37:30`, six labels every 2:00 (166.4 px, 83.2 px/min), `10 min` segment active, the same traces re-scoped 5× and clipped at 27:30, plan and zone fills re-clipped at both ends. Two axes untouched: W `0…400` left, bpm `60…200` right, 0 new overlaps. |
 | `LIVE-03` | 330 | Show target versus actual power on the watt axis of the same plot | `L03` | **shown** | TARGET in the legend and a numeric '+3 W vs target' delta on the watt axis; the zone-coloured plan fill cannot be confirmed from text. |
 | `LIVE-04` | 331 | Show interval progress without a text block: the multi-colour progress bar (LIVE-11) says… | `04`, `L03` | **shown** | Progress bar under the gauge, INTERVAL 6 / 7 in the header, interval/workout-left row; L03 adds '5/7 done' and the interval queue. |
 | `LIVE-05` | 332 | Allow the athlete to mark an interval boundary with one action | `L03`, `04`, `L09` | **shown** | One action on both clients and no `lap` vocabulary left: `04 Workout (gauge)` carries a `Split` button between the stats and the bar, `L03 Ride` a `Split` button in the bottom bar, and the laptop interval list shows the inserted row (`6 · Split · manual · 206 W · 4:12`) above the cool-down. The eight `DSN-11` export frames were resaid from `laps` to `intervals` in the same pass (`6 intervals`, `intervals carry target power`). The average reset is runtime, not a second element. |
@@ -443,23 +443,23 @@ PLT-15 names (`Start workout` -> `Choose workout` -> `GO`) is drawn end to end o
 ## 4. The seven features whose absence hurts most
 
 Ranked by user visibility × position on the critical path (pair the devices, start a ride, ride
-it, understand it, trust the record). Statuses are as of §22. The critical path itself is drawn end
+it, understand it, trust the record). Statuses are as of §23. The critical path itself is drawn end
 to end — `PLT-07`/`PLT-08`/`PLT-13`, `CLU-02`/`CLU-05`/`CLU-21`/`CLU-22`, `WKT-06`, `DATA-05`,
-`DATA-07` and `PLT-03` have all left this list since §15, §16 and §19 — so the ranking holds one
-open `must` row and the five `should`s behind it. The decisions of 2026-12-12 took four rows off
-it: `PLT-04` is withdrawn (one layout, §20), `PLT-05` is drawn (the `local only` / `pending` state
-pair), `LIVE-07` is withdrawn with `SYNC-14` (§21), and `DATA-08` is withdrawn (§22); `DEV-03` moves to the backlog.
+`DATA-07` and `PLT-03` have all left this list since §15, §16 and §19 — so the ranking holds no
+open `must` row and the five `should`s behind it; `LIVE-02` left it in §23. The decisions of
+2026-12-12 took four rows off it: `PLT-04` is withdrawn (one layout, §20), `PLT-05` is drawn (the
+`local only` / `pending` state pair), `LIVE-07` is withdrawn with `SYNC-14` (§21), and `DATA-08`
+is withdrawn (§22); `DEV-03` moves to the backlog.
 
 | # | Feature | Status today | Why it hurts |
 |---|---|---|---|
-| 1 | `LIVE-02` — Two-axis live graph with a rolling 10-minute window (must) | partial | The graph, its two axes and a window control exist; no position of the control shows a windowed axis, so the one analytic view of a live ride is a sentence rather than a drawing. |
-| 2 | `DATA-03` — History filterable by date range and template (must) | shown | Closed 2026-12-12: the row is drawn on both surfaces (`13` 358 × 40 at `16,72`; `L12` 1152 × 40 at `264,64`), rows stay at `144` / `104`, and the empty result keeps its `Clear filters`. |
-| 3 | `CLU-12` — The cluster notice set (should) | partial | The 56 px band exists now and carries role change, quorum loss and restoration, but a link-score step change, a controller change, a lost peripheral and a pending pairing request are still undrawn — and the library's `notice-row` has one `Tone` value, so tone is an override (§21.6). |
-| 4 | `DATA-08` — Rename and annotate a ride (should) | withdrawn | **Withdrawn 2026-12-12: editing rides is out of scope.** Trim, rename and annotation left the product; the phone edit sheet, the laptop edit dialog and the trim frame were deleted (WP 379 and story 565 `Rejected`). |
-| 5 | `SYNC-11` — A Strava destination (should) | missing | One destination is drawn; the row asks for a second with its own rate limit and its own upload ID. |
-| 6 | `SYNC-12` — Explicit field mapping per destination (should) | missing | No mapping table and no per-field opt-out; `SYNC-16`'s four switches are the only control over what crosses. This is the second destination's surface, kept with `SYNC-11`. |
-| 7 | `CLU-15` — Publish every peripheral a device holds a live link to (should) | partial | `OWNS` and `LEASES` publish what each member holds, but neither says per row whether that link can **control** the peripheral or only read it, and a ride started with no trainer still has no record-only session. |
-| 8 | `SYNC-10` — Garmin Connect import (should) | missing | The sync story is one destination deep: a Garmin library import is the one missing entry point, and the other sync rows are drawn. |
+| 1 | `DATA-03` — History filterable by date range and template (must) | shown | Closed 2026-12-12: the row is drawn on both surfaces (`13` 358 × 40 at `16,72`; `L12` 1152 × 40 at `264,64`), rows stay at `144` / `104`, and the empty result keeps its `Clear filters`. |
+| 2 | `CLU-12` — The cluster notice set (should) | partial | The 56 px band exists now and carries role change, quorum loss and restoration, but a link-score step change, a controller change, a lost peripheral and a pending pairing request are still undrawn — and the library's `notice-row` has one `Tone` value, so tone is an override (§21.6). |
+| 3 | `DATA-08` — Rename and annotate a ride (should) | withdrawn | **Withdrawn 2026-12-12: editing rides is out of scope.** Trim, rename and annotation left the product; the phone edit sheet, the laptop edit dialog and the trim frame were deleted (WP 379 and story 565 `Rejected`). |
+| 4 | `SYNC-11` — A Strava destination (should) | missing | One destination is drawn; the row asks for a second with its own rate limit and its own upload ID. |
+| 5 | `SYNC-12` — Explicit field mapping per destination (should) | missing | No mapping table and no per-field opt-out; `SYNC-16`'s four switches are the only control over what crosses. This is the second destination's surface, kept with `SYNC-11`. |
+| 6 | `CLU-15` — Publish every peripheral a device holds a live link to (should) | partial | `OWNS` and `LEASES` publish what each member holds, but neither says per row whether that link can **control** the peripheral or only read it, and a ride started with no trainer still has no record-only session. |
+| 7 | `SYNC-10` — Garmin Connect import (should) | missing | The sync story is one destination deep: a Garmin library import is the one missing entry point, and the other sync rows are drawn. |
 
 Close behind: `ERG-04` (setpoint entries in the connection log), `CLU-19` (the in-ride strip),
 `CLU-23` (the peer-replacement notice) and `PLT-14` (token proof, which no read of the text can
@@ -1360,14 +1360,14 @@ recut since. Counting the rows in §2 — the only place a status actually lives
 | | shown | partial | missing | interaction only | dropped | active |
 |---|---:|---:|---:|---:|---:|---:|
 | CAP-01 | 12 | 0 | 4 | 1 | 0 | 17 |
-| CAP-02 | 11 | 1 | 3 | 1 | 0 | 16 |
+| CAP-02 | 12 | 0 | 3 | 1 | 0 | 16 |
 | CAP-03 | 21 | 0 | 1 | 5 | 2 | 27 |
 | CAP-04 | 9 | 2 | 3 | 1 | 0 | 15 |
 | CAP-05 | 0 | 0 | 0 | 0 | 9 | 0 |
 | CAP-06 | 10 | 0 | 5 | 1 | 0 | 16 |
 | CAP-07 | 16 | 4 | 2 | 3 | 0 | 25 |
 | CAP-08 | 18 | 4 | 1 | 0 | 0 | 23 |
-| **Total** | **97** | **11** | **19** | **12** | **11** | **139** |
+| **Total** | **98** | **10** | **19** | **12** | **11** | **139** |
 
 The 141 came from a per-capability sum that still contained `WKT-14` and `WKT-15`, deleted from
 `docs/requirements.md` on 2026-12-07. **139 is the base**: 138 requirement rows plus `PLT-23`, which
@@ -1678,3 +1678,64 @@ other tone (`success` `#3DD68C`, `info` `#5B8CFF`) is an instance override of th
 `state-dot`, so the matrix's claim is confirmed: the tone is not in the library. Reported as a
 library defect; not fixed here, because adding the missing variants is a library-wide change
 rather than a small one.
+
+## 23. `LIVE-02` — the rolling window drawn, 2026-12-12
+
+The last open `must` in CAP-02. Two states now exist, and each one's axis states its span; the
+window control stays with the chart (`graph/rail`), not in the topbar.
+
+### 23.1 What was measured first
+
+`04 Workout (gauge)` has **no plot** — 0 boards named `graph`/`chart`, 0 `tick-*`, 0 `xlabel-*`,
+0 window control in its 73 nodes. The phone shows the zoned gauge and no graph (`style-guide.md`
+§10; §8.1, one layout per client), so a windowed phone axis would have to invent traces. The
+phone is recorded as **not applicable**, not as a drawn delta; `LIVE-02` is a laptop row.
+
+`L03 Ride`: `graph` 984 × 484 at `424, 14088`, plot x `488…1320` (832) by y `14166…14519` (353),
+power ticks `0…400` at x 424 (56 wide, 44.14 pitch), HR ticks `60…200` in the 72 px gutter at
+x 1328, six x labels at y 14531 (`0:00 … 50:00`), `window-switch` 216 × 32 at `1176, 14096`
+(`10 min` / `Whole ride`, pill 100 × 28 on the right segment), `window-span` at `488, 14098`.
+Ink in `trace-power` ends at x 1111.5 with `cursor` at 1112 — **now = 37:30** (`ELAPSED 37:30`).
+
+### 23.2 The three numbers
+
+1. Window 10:00 = 600 s, anchored at the newest sample: `27:30 – 37:30`.
+2. Six x labels every 2:00 = 166.4 px (83.2 px/min) in the existing boxes: `27:30`, `29:30`,
+   `31:30`, `33:30`, `35:30`, `37:30`.
+3. Left edge **clipped**: samples before 27:30 are dropped and the first drawn column sits on the
+   left edge at its own value. Growing from empty would contradict "newest sample on screen
+   within 200 ms".
+
+### 23.3 What was drawn
+
+New frame `L03 Ride — 10 min` at `2976, 14000`, a clone of `L03` (1440 × 900, 146 nodes). Only
+the graph's data layer and its band text changed, in place, with 0 new shapes:
+
+- 6 `xlabel-*` strings retimed, boxes at the same x (472 / 638 / 805 / 971.2 / 1137.6 / 1304).
+- `window-span` → `10 MIN · 27:30 – 37:30`; the 100 × 28 pill moved to the `10 min` segment
+  (`1180, 14098`), `10 min` at `#f2f5f9`, `Whole ride` at `#a7b1c0`.
+- `trace-power` (627 envelope columns) rebuilt from its own 167 columns in the window, each drawn
+  as a 1 px vertical at `x' = 488 + (x − 27:30) × 5` — nearest-neighbour, no interpolated values;
+  `trace-hr` re-scoped the same way (167 points); `plan-profile` clipped at both ends (34 dash
+  segments kept, 95 dropped, 2 cut at the edges).
+- 3 zone fills re-clipped (`457.6 / 249.6 / 124.8` wide, same colours), 2 block rules moved
+  (33:00 → 3921.6, 36:00 → 4171.2), 4 fills and 4 rules that fall outside the window removed,
+  `cursor` to the right edge.
+
+### 23.4 Verification
+
+- Page 116 roots; all 115 pre-existing roots identical in x, y, w, h and node count — **0 frames
+  moved**, `L03` unchanged at 52 graph children.
+- Axis changed, by numbers: x scale 16.64 → 83.2 px/min (5×); label sets `0:00…50:00` vs
+  `27:30…37:30`; y tick sets identical (`0…400` / `60…200`), so exactly two y-axes remain.
+- Graph diff `L03` vs `10 min`: **103 825 px changed of 476 256 (21.8 %)**, bbox `(52,10)-(964,453)`;
+  inside the plot alone **99 443 of 294 528 (33.8 %)**; rail band 3 673, x-label band 692.
+- Overlaps: 25 pairs on the whole-ride graph, 11 on the windowed one, **0 new** (every new pair
+  is one the whole-ride graph already had). No data shape leaves the plot box.
+- Exports: `docs/penpot/exports/live02-whole-ride-graph.png`, `live02-10min-graph.png`; the
+  measured sheet is `docs/penpot/live-02-window.md`.
+
+### 23.5 Counts
+
+`CAP-02` 12 shown / 0 partial / 2 missing / 1 interaction only; the §18 table's total moves
+97 → 98 shown and 11 → 10 partial. §4 loses its first row and now holds the seven it names.
