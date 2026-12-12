@@ -16,7 +16,8 @@ can carry, because two deleted WKT rows were still inside the old sum.
   139 active feature descriptions match `docs/requirements.md` verbatim.
 - **Built:** 2026-12-07; CAP-05 cut applied the same day.
 - **Page at the 2026-12-12 sweep (§18):** 112 content boards plus `COMPONENTS` (52 library
-  entries, 61 children), extent 10 368 × 59 300, 0 root-level overlaps. §2 and §3 are maintained
+  entries, 61 children), extent 10 368 × 59 300, 0 root-level overlaps. §19 added one sheet:
+  **113 boards, extent 10 368 × 60 060.** §2 and §3 are maintained
   per batch; the frame list in §1 and the element list in §5 are the 2026-12-07 read.
 
 ## How to read a status
@@ -64,7 +65,7 @@ claim it.
 
 ### Frames added since the 24 (read 2026-12-10)
 
-The page now holds 97 root boards; it held 88 before the 2026-12-11 batch, which added the ten
+The page now holds 113 root boards (§19); it held 88 before the 2026-12-11 batch, which added the ten
 frames of band E (`y 50 000`–`y 54 444`). They are not repeated here: `dsn-06-history-actions.md`
 carries each one with its box and its decisions — the ride-actions sheet, the trim state, the
 duplicate prompt and the merged ride, retention with its confirmation, and backup & restore, the
@@ -82,6 +83,7 @@ are read, not inferred from their names.
 | `TV1 Connect` | TV | 1920×1080 idle screen: `StatsBiker · no session`, `Start workout`, `Press Connect on your remote · session appears here`, `Last session: 2026-12-07 · 1:04:12`, `Managed from your laptop or phone`. |
 | `TV2 Workout` | TV | 1920×1080 ten-foot workout: `Sweet Spot 3×12`, `INTERVAL 4 / 7`, `203 W` / `TARGET 200 W` / `Z3`, full-width two-axis graph, `142 bpm` / `88 rpm` / `37:30` / `412 kJ`, `Live from MacBook · WLAN`. |
 | `DSN-08 · Data & privacy — phone` / `- laptop` | m / L | `ON THIS DEVICE` (rides stored, retention, schema version and migration, last backup, back up now), `OUTBOUND` (telemetry plus one switch per destination, all `Off`), `MIGRATION & ROLLBACK` (roll back to version 2, keep this backup). |
+| `DSN-10 · Parity — laptop` | L | The parity contract as a sheet (§19), 1440 × 760 at `0, 59 300`: three `cmp / statement-block` instances, `WHAT MUST AGREE` (the five classes), `WHERE IT IS CHECKED` (join, batch, reconnection, export), `WHEN A MEMBER DISAGREES` (resync, never a merge), and one closing line. Header only; no rail, no rows. |
 
 ## 2. The matrix (139 active features; 11 dropped)
 
@@ -242,13 +244,13 @@ under their new capabilities.
 
 ### CAP-07 — Platform and operations
 
-25 features · **16 shown**, 4 partial, 2 missing, 3 interaction only.
+25 features · **17 shown**, 3 partial, 2 missing, 3 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
 | `PLT-01` | 414 | Ship the Android app first (priority 2, NFR-18) that can capture a ride, control a trainer… | all 12 mobile | **interaction only** | The twelve mobile frames are the Android app's layout; the platform itself is not visible. |
 | `PLT-02` | 415 | Ship the laptop client for Linux first (priority 1, NFR-18: the operator's Linux Mint machine… | all 12 laptop | **interaction only** | The twelve laptop frames are the client's layout; the OS is not visible. |
-| `PLT-03` | 416 | Enforce a data-parity contract: same ride ID, timestamps, sample values, interval boundaries,… | `DSN-10 · Cluster — read-only — laptop`, `· take over`, `· Take over — confirm` | **partial** | One holder is now drawn: subtitle `controlled by Pixel 8 · phone`, `Read-only` chip, the laptop `Mirrored` / `read-only`, every lease `CONTROLLER Pixel 8`; the handover is explicit (`Take over` → `Take over control?` → `Pixel 8 · phone loses control; its 2 leases are released`). Still absent: a **ride** screen showing read-only live data, and the parity itself (same ride ID, timestamps, samples). |
+| `PLT-03` | 416 | Enforce a data-parity contract: same ride ID, timestamps, sample values, interval boundaries,… | `DSN-10 · Parity — laptop`, `DSN-10 · Cluster — read-only ride — laptop ride`, `· read-only — laptop`, `· take over`, `· Take over — confirm` | **shown** | The contract is drawn as a sheet — `DSN-10 · Parity — laptop` (0, 59 300 · 1440 × 760), three `cmp / statement-block` instances: `WHAT MUST AGREE` carries the five classes with their evidence (`Ride ID — 8f3c2a1b on the laptop, on Pixel 8 and in the export`, the stamp `(10:42:07.318)`, `a proxied stream carries the owner's value`, `a split made on any member lands at the same elapsed time on all three`, `computed once on the Main, then copied as fields`); `WHERE IT IS CHECKED` names the four points (on join — the snapshot record hash, on every batch — the HLC stamp, after a reconnection — log replayed and both sides recomputed, on export — the FIT carries the record); `WHEN A MEMBER DISAGREES` states the repair (`resync from the Main, not a merge`). The read-only ride carries the tie-in under its summary — `Ride 8f3c2a1b · these five numbers, the 1 s samples and every interval boundary are the Main's record — identical on all 3 members` — beneath a mirrored `206 W` that is the Main's field, not a second computation. The holder states are as read in §15.2/§17.2: `controlled by Pixel 8 · phone`, `Read-only`, `Mirrored` / `read-only`, every lease `CONTROLLER Pixel 8`, and a handover that releases `2 leases`. |
 | `PLT-04` | 417 | Provide two layouts over the same data: workout mode (large numbers, minimal chrome, no… | `04`, `L03` | **partial** | Workout mode exists on both clients; no second-layout frame exists at all. |
 | `PLT-05` | 418 | Allow a ride to start and finish with no network connection, storing locally and syncing… | `13` | **partial** | 'local only' and 'not synced' rows imply offline recording; nothing states that the app works disconnected. |
 | `PLT-06` | 419 | Hold a complete replica of the athlete's store on every device | `DSN-10 · Cluster — laptop`, `DSN-08 · Data & privacy — phone`, `- laptop`, `DSN-13 · Trusted devices — laptop` | **shown** | Per-device replica state exists (`LAST CONVERGED 0.2 s ago`, `PENDING 0 changes`, `current`) and both clients show the same store line (`Rides stored 47 · 1.2 GB`). The scope is now stated in the trust block: `Replication copies the whole store, not a subset — rides, settings, athlete values, templates, plans. Once converged, any one device runs alone.` The tablet's `snapshot 68 %` reads as a convergence in progress, not as a subset. |
@@ -312,9 +314,9 @@ under their new capabilities.
 | CAP-04 — Ride persistence and history | 15 | 9 | 2 | 3 | 1 | 0 | 60 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 9 | — |
 | CAP-06 — Interoperability and sync | 16 | 10 | 0 | 5 | 1 | 0 | 63 % |
-| CAP-07 — Platform and operations | 25 | 16 | 4 | 2 | 3 | 0 | 64 % |
+| CAP-07 — Platform and operations | 25 | 17 | 3 | 2 | 3 | 0 | 68 % |
 | CAP-08 — Local multi-device cluster | 23 | 18 | 4 | 1 | 0 | 0 | 78 % |
-| **Total** | **139** | **97** | **11** | **19** | **12** | **11** | **70 %** |
+| **Total** | **139** | **98** | **10** | **19** | **12** | **11** | **71 %** |
 
 Eleven rows are `dropped` and excluded from the active totals: the nine CAP-05 analysis rows plus
 `WKT-14` and `WKT-15`, deleted from `docs/requirements.md` on 2026-12-07. ANA-10, ANA-11 and ANA-12
@@ -326,10 +328,10 @@ and are excluded from §4.
 Of the 19 `missing` rows, 12 have no user surface at all (withdrawn, internal, or explicitly out of
 scope in v1: `DEV-12`, `DATA-01`, `DATA-06`, `DATA-11`, `SYNC-13`, `PLT-18`, `PLT-20`, `CLU-14`, and
 the four withdrawn rows), so **7 are design gaps** on a screen that should exist: `DEV-03`,
-`ERG-04`, `LIVE-07`, `SYNC-10`, `SYNC-11`, `SYNC-12`, `SYNC-14`. The other 11 open rows are
+`ERG-04`, `LIVE-07`, `SYNC-10`, `SYNC-11`, `SYNC-12`, `SYNC-14`. The other 10 open rows are
 `partial`, each naming one missing element. Every one is named in the matrix and §4 ranks the ten
-that hurt most. The figures are the 2026-12-12 sweep's (§18) and are counted from the rows above,
-not from an earlier total.
+that hurt most. The figures are §19's and are counted from the rows above, not from an earlier
+total.
 
 ### Weakest coverage
 
@@ -342,7 +344,7 @@ evidence (`shown` + `partial`):
 | 2 | CAP-01 — Ride capture and device connectivity | 12/17 (71 %) | 4 | Pairing, readiness, every failure state, the mid-ride source switch and the setpoint machine are drawn; ANT+ FE-C, vendor services, a setpoint row in the connection log and the withdrawn DEV-09 are not. |
 | 3 | CAP-04 — Ride persistence and history | 11/15 (73 %) | 3 | The three `missing` rows are internal store behaviour; what is actually open is the history filter/sort and the phone row action (`DATA-03`) and the rename/annotate fields (`DATA-08`). |
 | 4 | CAP-02 — Live view and graphs | 12/16 (75 %) | 3 | Two of the three are withdrawn (LIVE-08, LIVE-09). The real gaps are the rolling window as drawn geometry (`LIVE-02`, the only open `must` here) and the metric/layout picker (`LIVE-07`). |
-| 5 | CAP-07 — Platform and operations | 20/25 (80 %) | 2 | Both `missing` rows are architectural (one device port, one protocol implementation). The four `partial`s are the parity contract, the second layout, the offline statement and token proof. |
+| 5 | CAP-07 — Platform and operations | 21/25 (84 %) | 2 | Both `missing` rows are architectural (one device port, one protocol implementation). The three `partial`s are the second layout, the offline statement and token proof. |
 | 6 | CAP-03 — Workout library and execution | 21/27 (78 %) | 1 | The single open row is the withdrawn `WKT-28`; the five `interaction only` rows are runtime. The library, the ride and the summary are the densest part of the file. |
 | 7 | CAP-08 — Local multi-device cluster | 22/23 (96 %) | 1 | `CLU-14` is out of scope without a relay. The four `partial`s name one element each: the notice set (`CLU-12`), the per-row capability column and record-only session (`CLU-15`), the in-ride strip (`CLU-19`), the peer-replacement notice (`CLU-23`). |
 
@@ -362,30 +364,29 @@ PLT-15 names (`Start workout` -> `Choose workout` -> `GO`) is drawn end to end o
 ## 4. The ten features whose absence hurts most
 
 Ranked by user visibility × position on the critical path (pair the devices, start a ride, ride
-it, understand it, trust the record). Statuses are as of the 2026-12-12 sweep (§18). The critical
-path itself is now drawn end to end — `PLT-07`/`PLT-08`/`PLT-13`, `CLU-02`/`CLU-05`/`CLU-21`/`CLU-22`,
-`WKT-06`, `DATA-05` and `DATA-07` have all left this list since §15 and §16 — so the ranking now
-holds five open `must` rows and the `should`s behind them.
+it, understand it, trust the record). Statuses are as of §19. The critical path itself is drawn end
+to end — `PLT-07`/`PLT-08`/`PLT-13`, `CLU-02`/`CLU-05`/`CLU-21`/`CLU-22`, `WKT-06`, `DATA-05`,
+`DATA-07` and `PLT-03` have all left this list since §15, §16 and §19 — so the ranking now holds
+four open `must` rows and the `should`s behind them.
 
 | # | Feature | Status today | Why it hurts |
 |---|---|---|---|
 | 1 | `PLT-04` — Two layouts over the same data (must) | partial | Workout mode is drawn on both clients; the analysis layout has no frame at all, so the ride screen the athlete sees is the only layout the product has. It is also the precondition for `LIVE-07`: a second layout with no picker is a second layout nobody can configure. |
 | 2 | `LIVE-02` — Two-axis live graph with a rolling 10-minute window (must) | partial | The graph, its two axes and a window control exist; no position of the control shows a windowed axis, so the one analytic view of a live ride is a sentence rather than a drawing. |
 | 3 | `DATA-03` — History filterable by date range and template (must) | partial | Rows carry date, duration, work and sync state, but there is no filter, no sort, no workout column on the phone and no row action that reopens a ride there: the history is a list, not a query. |
-| 4 | `PLT-03` — The data-parity contract (must) | partial | The mirror now renders a read-only ride (§17.2), but nothing on it states that ride ID, timestamps, sample values, interval boundaries and summary metrics agree across clients. |
-| 5 | `PLT-05` — A ride that starts and finishes offline (must) | partial | `local only` and `not synced` imply offline recording; no screen says the app works with no network at all. |
-| 6 | `CLU-12` — The cluster notice set (should) | partial | Quorum loss and the ride queue have notices; quorum restoration, a link-score step change, a controller change, a lost peripheral, a conflict and a pending pairing request do not — and the cluster settings layout has no rail to put them in. |
-| 7 | `DATA-08` — Rename and annotate a ride (should) | partial | The sheet lists both actions and the trim handles are drawn; the surface each action opens is not. |
-| 8 | `LIVE-07` — Choose metrics and graphs per layout (should) | missing | No picker anywhere: what a layout shows is fixed for every athlete, and `PLT-04`'s second layout would arrive with no configuration story. |
-| 9 | `SYNC-11` — A Strava destination (should) | missing | One destination is drawn; the row asks for a second with its own rate limit and its own upload ID. |
-| 10 | `SYNC-12` — Explicit field mapping per destination (should) | missing | No mapping table and no per-field opt-out; `SYNC-16`'s four switches are the only control over what crosses. |
+| 4 | `PLT-05` — A ride that starts and finishes offline (must) | partial | `local only` and `not synced` imply offline recording; no screen says the app works with no network at all. |
+| 5 | `CLU-12` — The cluster notice set (should) | partial | Quorum loss and the ride queue have notices; quorum restoration, a link-score step change, a controller change, a lost peripheral, a conflict and a pending pairing request do not — and the cluster settings layout has no rail to put them in. |
+| 6 | `DATA-08` — Rename and annotate a ride (should) | partial | The sheet lists both actions and the trim handles are drawn; the surface each action opens is not. |
+| 7 | `LIVE-07` — Choose metrics and graphs per layout (should) | missing | No picker anywhere: what a layout shows is fixed for every athlete, and `PLT-04`'s second layout would arrive with no configuration story. |
+| 8 | `SYNC-11` — A Strava destination (should) | missing | One destination is drawn; the row asks for a second with its own rate limit and its own upload ID. |
+| 9 | `SYNC-12` — Explicit field mapping per destination (should) | missing | No mapping table and no per-field opt-out; `SYNC-16`'s four switches are the only control over what crosses. |
+| 10 | `CLU-15` — Publish every peripheral a device holds a live link to (should) | partial | `OWNS` and `LEASES` publish what each member holds, but neither says per row whether that link can **control** the peripheral or only read it, and a ride started with no trainer still has no record-only session. |
 
-Close behind: `SYNC-10` (Garmin import), `ERG-04` (setpoint entries in the connection log),
-`CLU-15` (the per-row capability column and the record-only session), `CLU-19` (the in-ride strip),
-`CLU-23` (the peer-replacement notice), `PLT-14` (token proof, which no read of the text can settle)
-and the two `could` rows `DEV-03` (ANT+ FE-C) and `SYNC-14` (Garmin workout import). `WKT-13`,
-`DATA-05`, `DATA-07` and `PLT-12` are off the list: they were ranked here in earlier revisions and
-are drawn.
+Close behind: `SYNC-10` (Garmin import), `ERG-04` (setpoint entries in the connection log), `CLU-19`
+(the in-ride strip), `CLU-23` (the peer-replacement notice), `PLT-14` (token proof, which no read of
+the text can settle) and the two `could` rows `DEV-03` (ANT+ FE-C) and `SYNC-14` (Garmin workout
+push). `WKT-13`, `DATA-05`, `DATA-07`, `PLT-12` and `PLT-03` are off the list: they were ranked here
+in earlier revisions and are drawn.
 
 ## 5. The reverse direction: design elements with no requirement behind them
 
@@ -1180,7 +1181,7 @@ that pass.
    phone status row) and a decision about where an offline indicator sits on a ride screen — a layout
    decision, not a text change.
 2. **`PLT-03`** — the read-only **ride** screen it owed exists since §17.2 (`DSN-10 · Cluster —
-   read-only ride — laptop ride`); the parity contract is still not drawn. **`PLT-04`** still has no
+   read-only ride — laptop ride`) and the parity contract itself was drawn in §19. **`PLT-04`** still has no
    second layout. **`PLT-14`** is not token-verifiable from text.
 3. **`DATA-03`** (filter/sort, workout column, row reopens the ride) and **`DATA-08`** (the rename and
    annotation fields) stay `partial`; both are surfaces of their own, not lines.
@@ -1262,9 +1263,10 @@ and read back.
    line; a Mirrored member's edit *proposed to the Main* still has nowhere to happen.
 3. **The `no quorum` state has no phone twin**, and its replica table was removed rather than emptied —
    per-peer `offline` rows during a quorum loss would be a new section, not a text edit.
-4. **`PLT-03`** — the read-only ride screen it owed now exists (§17.2); the parity contract (same ride
+4. **`PLT-03`** — the read-only ride screen it owed exists (§17.2) and the parity contract (same ride
    ID, timestamps, sample values, interval boundaries, summary metrics and sync state within the §6
-   tolerances) is still not drawn.
+   tolerances) was drawn in §19.
+
 ## 18. Sweep and closing summary — 2026-12-12
 
 The last unit of the overnight batch. It changes no frame's layout; it recounts the document from
@@ -1359,7 +1361,68 @@ query rather than a list, the parity contract stated on a read-only ride, and th
 destinations. Five `must` rows and five `should`s name the work (§4); each carries the element it
 needs in its evidence cell.
 
+§19 then drew the parity contract: the live figures are **98 shown / 10 partial / 19 missing / 12
+interaction (71 %)**, four `must` rows remain, and the numbers above stay as the sweep's snapshot.
+
 What is deliberately not solved here: `CLU-12`'s rail is a layout decision (a settings surface has
 no chart panel), `PLT-14` cannot be settled by reading text, `DATA-08`'s rename and annotate surfaces
 are two new dialogs, and `SYNC-14`/`DEV-03` are `could` rows that v1 does not require.
+
+## 19. The parity contract — 2026-12-12
+
+`PLT-03` was the last open `must` on the trust path: `DSN-10 · Cluster — read-only ride — laptop ride`
+had rendered a read-only live ride since §17.2, but nothing stated that the two clients hold **one
+record**. The unit adds one contract sheet, one line on the ride screen, and no new master.
+
+### 19.1 `DSN-10 · Parity — laptop` (0, 59 300 · 1440 × 760)
+
+A sheet, not a screen. It was cloned from `DSN-10 · Cluster — read-only — laptop` for its fill and
+header, keeps `cmp / screen-header` (title `Parity`, subtitle `one record, five classes — written once
+by the Main, read by every member`), hides `cmp / nav-rail`, and the other 37 children were removed —
+no settings row survives. Three `cmp / statement-block` instances carry the contract, each resized to
+its line count (`50 + 26 k` over six slots, `line-5` hidden everywhere):
+
+| Block at | Label | Lines |
+| --- | --- | --- |
+| 264, 88 · h 180 | `WHAT MUST AGREE` | 5 — ride ID, timestamps, sample values, interval boundaries, summary metrics |
+| 264, 300 · h 180 | `WHERE IT IS CHECKED` | 5 — on join, on every batch, after a reconnection, on the ride screen, on export |
+| 264, 512 · h 154 | `WHEN A MEMBER DISAGREES` | 4 — stale rendering, last complete record, resync not merge, one record |
+
+The copy names values, not concepts: `8f3c2a1b` is the ride the cluster frames ride, `10:42:07.318`
+the stamp the reconverged frame quotes, `206 W` the field the mirrored ride shows. Ink widths run
+513–691 px of 1128 and every line reads back single-height (16 px), so nothing wraps. A `parity-caption`
+text at 264, 686 closes the sheet: *parity is a property of the record, not of the screen*.
+
+**Placement.** The `y 58 400` row has no free column (seven 1440-wide boards, `x 0…10 368`), and the
+`y 47 600` row is full too — `DSN-10 · Take over — confirm — laptop` sits at `4 464, 47 600` and was
+only found by the overlap test, not by the name filter. The sheet therefore opens a new row at
+`y 59 300`; the page extent grows to **10 368 × 60 060**.
+
+### 19.2 One line on the read-only ride
+
+`DSN-10 · Cluster — read-only ride — laptop ride` gains `parity-line` at 424, 792 (984 × 14, 11/400
+`#A7B1C0`): `Ride 8f3c2a1b · these five numbers, the 1 s samples and every interval boundary are the
+Main's record — identical on all 3 members`. It sits in the 24 px gap between the `session` band (ends
+788) and the bottom bar's top rule (812) — under the five summary cells it is about, so the claim is
+attached to the numbers, not to a caption block. Nothing else moved; the export reads back unchanged
+outside that band.
+
+### 19.3 Counts
+
+- `PLT-03` `partial` → `shown`. CAP-07 16/4/2/3 → **17/3/2/3 of 25** (68 % shown, 84 % evidenced).
+- Rows: 97 shown / 11 partial → **98 / 10**; total **98 / 10 / 19 / 12 = 139 (71 %)**. §3, §4 and the
+  weakest-coverage table are recut from the rows; §18.2 and §18.5 keep 97/11 as the sweep's snapshot.
+- Page: **114 root children = COMPONENTS + 113 boards**; extent 10 368 × 60 060; 0 overlaps with any
+  board; no stray origin shape. `cmp / statement-block` now carries six instances (three cluster
+  blocks + three here); no master was added and nothing was hand-drawn twice.
+
+### 19.4 Open
+
+- The sheet has no entry row. Like `DSN-11 · File — laptop` it is reached from the family it explains,
+  not from Settings; a `Parity` row on the cluster screen has no slot left (the `Re-claim` action row
+  occupies 834).
+- `PLT-04` (second layout), `PLT-05` (offline ride), `PLT-14` (token check) and `DATA-03` (history as a
+  query) stay `partial`; `PLT-03` leaves §4 and `CLU-15` enters at rank 10.
+- §1's 24-frame list and §5's element list are still the 2026-12-07 read (stated there); the parity
+  sheet is the one frame added to §1's table.
 

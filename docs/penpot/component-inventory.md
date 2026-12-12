@@ -799,7 +799,7 @@ extending the pile.
 | Slots | six line slots; `line-4` and `line-5` hidden in the master |
 | Board fill | none (`fills = []`), no stroke, no layout system |
 
-**Instances (3).** Every string is an override; the label box stays 400 wide and grows with its text
+**Instances (6).** Every string is an override; the label box stays 400 wide and grows with its text
 (the conflict label reads 203 px of ink in it).
 
 | Frame | Block at | Label | Lines shown |
@@ -807,6 +807,12 @@ extending the pile.
 | `DSN-10 · Cluster — no quorum — laptop` | 264, 660 | `WRITES — blocked` | 4 (`line-5` and `line-4` hidden) |
 | `DSN-10 · Cluster — proposal — laptop` | 264, 600 | `PROPOSAL — a Mirrored edit waits for the Main` | 5 (`line-5` hidden) |
 | `DSN-10 · Cluster — claim conflict — laptop` | 264, 650 | `CONFLICT — two claims, one peripheral` | 5 (`line-5` hidden) |
+| `DSN-10 · Parity — laptop` | 264, 88 | `WHAT MUST AGREE` | 5 (`line-5` hidden, block 180 high) |
+| `DSN-10 · Parity — laptop` | 264, 300 | `WHERE IT IS CHECKED` | 5 (`line-5` hidden, 180) |
+| `DSN-10 · Parity — laptop` | 264, 512 | `WHEN A MEMBER DISAGREES` | 4 (`line-4`/`line-5` hidden, 154) |
+
+The last three were added by the parity unit (§19 of the matrix); resizing the instance to its line
+count is an allowed geometry override and keeps the block's rule tight under the last line.
 
 **The conversion kept the objects' text.** Each frame's own `sec-replica`, `rule-sec-replica` and
 `blocked-line-*` / `prop-line-*` / `conf-line-*` were read for their `characters` first, the instance
