@@ -50,3 +50,10 @@ format clause in `preview-foot` are gone (§29B).
 - `NFR`/requirement rows that name schema versions or telemetry switches.
 - The `SYNC-10` Garmin import failure state (item 2's dialog line belongs there).
 - `PLT-11` evidence in the coverage matrix after the telemetry block is gone.
+## 6. Eight operator findings on existing frames — **done 2026-12-12**
+Remove the `requested 60:00 · built 60:00` caption on `03`; move `Planned duration` into the
+stepper value column on `L02`; `DSN-04` `+` back to `default` (bound is 99/1); `DSN-12` inline
+errors → dialog, library cleared; `DSN-07` 401 sentence in plain language; `DSN-10` header→`MEMBERS`
+to the 60 px band rhythm; `DSN-03 · Setpoint` notice bar uncut (rail 48 → 56); `DSN-04 · Target in
+SIM` window control out of the notice band. Boxes, old → new strings and the per-frame counts:
+`fixes-2026-12-12-eight.md`.

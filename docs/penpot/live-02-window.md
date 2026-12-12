@@ -67,3 +67,18 @@ stays the `Whole ride` state.
   `(52,10)-(964,453)`; inside the plot 99 443 of 294 528 (33.8 %).
 - Overlaps 25 → 11 pairs, **0 new**; 0 data shapes outside the plot box.
 - PNGs: `exports/live02-whole-ride-graph.png`, `exports/live02-10min-graph.png`.
+## The switch is not a child of the rail (2026-12-12)
+
+Drawn as `rail`'s last child, the control shares the 984 × 56 notice band: on the seven ride frames
+that show a notice (`DSN-03 · Setpoint`, both `Rail`, `DSN-02 · Stale`, `DSN-10 · No eligible Main`,
+…) there is **no `window-switch` at all** — the band hands its width to `notice-row`. Where both are
+drawn (`L03 Ride`) the row is 740 wide and ends at `1176`, the control's own left edge: **0 px**.
+
+Rule: `window-switch` is the **last child of `graph`**, painted above `rail`, box unchanged
+(`216 × 32` at `5640, 55 496` in `DSN-04 · Target in SIM`, right edge `5856`, 16 px inside the
+rail's `5872`). Its `#212936` pill is opaque, so a notice behind it cannot read through it. A
+`notice-row` inside the rail therefore ends **232 px** (216 + 16) before the rail's right edge.
+
+The rail itself is **984 × 56**, never 48: the Setpoint copy was 48 high and cut the third line of
+its right-hand stack by 8 px (`TONE · on` ended at `55 544`, rail bottom `55 536`). The stack also
+needs a 12 px right inset — `x 4152` for a 220-wide box — or it runs into the clip line.

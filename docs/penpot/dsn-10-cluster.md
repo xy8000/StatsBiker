@@ -412,3 +412,23 @@ source's 2). Exports of the new frame and the phone twin read back clean.
 so a second line there is a layout decision, not a copy edit; the phone's replication evidence stays
 its table. The twin also disagrees with itself: `MEMBERS` reads `Tab S6 · joining · snapshot 42 %`
 and `REPLICATION` `50 %` (pre-existing, untouched).
+## The band rhythm after the header is 60 px (2026-12-12)
+
+Six sibling laptop frames (`failover`, `no quorum`, `restored`, `pairing request`, `peripheral lost`,
+`controller change`) put the first section label **61 px below the header's `bottom-rule`**
+(`61 487 → 61 548`) — 60 px after the header's last pixel. `DSN-10 · Cluster — laptop` had 1 px
+(`47 663 → 47 664`), so `MEMBERS` sat on the rule.
+
+That frame could not simply take the 60: its content was 810 px against the 776 px left under the
+header, 50 px more than every sibling. The surplus was the `STORE — complete replica on every
+member · 47 rides, 1.2 GB · …` line in the quorum gap (20 px line + 8 + 16 = 44) plus 6 px of
+loose gaps. It is removed — a mechanism sentence (`why`), and its place between `QUORUM` and
+`LEASES` had no reading.
+
+After the shift every band offset equals `failover`: members `47 724`, quorum `47 954`, leases
+`48 026`, replication `48 260`, last row `48 484` (16 px above the floor). 36 nodes moved, 93 text
+nodes, 5 text-box overlaps — the sibling's five 200-wide caption boxes.
+
+**Open:** `Cluster — read-only` and `Cluster — take over` repeat the 1 px gap and cannot take the
+60 either — their `cluster-row-wide` already ends at `48 490`, so +60 pushes it 50 px through the
+floor. Both need the row dropped or the frame re-cut.
