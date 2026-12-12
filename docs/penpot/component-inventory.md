@@ -1,6 +1,6 @@
 # Penpot component inventory — `COMPONENTS` board
 
-Status: current as of 2026-12-11 (page `Page 1`, whose root frame is `Root Frame`).
+Status: current as of 2026-12-12 (page `Page 1`, whose root frame is `Root Frame`).
 Source of truth: the `COMPONENTS` board and `penpot.library.local.components` in the
 StatsBiker Penpot file.
 
@@ -12,7 +12,7 @@ StatsBiker Penpot file.
 | Board size | `2600 × 2932` (was `2600 × 2796` for the device rows, `2600 × 1400` before that) |
 | Gutter | `32 px` horizontal and vertical |
 | Masters | 44 (was 43 before `dialog`; 31 before the device rows) |
-| Board children | 54 = 44 masters + 7 `caption / …` strips + `Text` + 2 strays (`Board` 100×100 at the board's right edge, `cluster-row-phone-tmp` at `-3300, 2500` outside the board) |
+| Board children | 53 = 44 masters + 7 `caption / …` strips + `Text` + 1 stray (`cluster-row-phone-tmp` at `-3300, 2500` outside the board; the 100×100 white `Board` at the board's right edge was deleted 2026-12-12) |
 
 The board is laid out as five horizontal bands, in this order:
 
@@ -310,5 +310,120 @@ relationship is visible.
   `title`/`body` overrides, and `DSN-06` shows the `action` slot. `DSN-06`'s standalone
   `Clear filters` button is gone; the frame is 1 child shorter than before.
 - Observations left untouched: `segmented-3` is the only library component without the `cmp` path;
-  the board still holds two strays (`Board` 100 × 100, `cluster-row-phone-tmp` at `-3300, 2500`,
-  outside the board).
+  the board still held two strays (`Board` 100 × 100, `cluster-row-phone-tmp` at `-3300, 2500`,
+  outside the board). **Update 2026-12-12:** the `Board` stray is deleted; `segmented-3` is still
+  the only component without the `cmp` path (see the section below).
+
+## 2026-12-12 — `segmented`, `menu`, and the phone pass
+
+**The 2026-12-12 master edits had to be re-applied.** The earlier run reported `segmented`,
+`segmented-3` and `menu` as fixed, but every option child read `8/8/8/8` and the three dots still
+sat vertically at `(18,12)(18,19)(18,26)` — the save did not survive the plugin drop. Both masters
+were re-written and read back in the same call.
+
+### `segmented` (176 × 40) and `segmented-3` (358 × 40) — square shared edge
+
+The track keeps `radius 8`; the segments carry the rounding on their **outer** edges only, so two
+neighbours meet on a straight seam instead of two pills touching:
+
+| Master | Option | Radii TL / TR / BR / BL |
+| --- | --- | --- |
+| `segmented` | `opt-erg` | 8 / 0 / 0 / 8 |
+| `segmented` | `opt-sim` | 0 / 8 / 8 / 0 |
+| `segmented-3` | `opt-1` | 8 / 0 / 0 / 8 |
+| `segmented-3` | `opt-2` | 0 / 0 / 0 / 0 |
+| `segmented-3` | `opt-3` | 0 / 8 / 8 / 0 |
+
+**Propagation (measured after the master edit).** Nine instances read back the new values with no
+local override, so the fix is one master edit, not nine:
+
+| Frame | Instance | Options |
+| --- | --- | --- |
+| `03 Pre-ride check` | 358 × 44 at `16, 665` | `8/0/0/8` · `0/8/8/0` |
+| `L02 Ready to ride` (read-only) | 640 × 44 at `264, 424` | `8/0/0/8` · `0/8/8/0` |
+| `13 History` | 176 × 40 inside `filters` | `8/0/0/8` · `0/8/8/0` |
+| `DSN-06 · Ride actions — phone` | 176 × 40 inside `filters` | `8/0/0/8` · `0/8/8/0` |
+| `DSN-06 · No rides match — phone` | 176 × 40 inside `filters` | `8/0/0/8` · `0/8/8/0` |
+| `DSN-06 · Rides filtered — phone` | 176 × 40 inside `filters` | `8/0/0/8` · `0/8/8/0` |
+| `DSN-04 · Pre-start — plan agrees` | 160 × 40 at `16, 616` | `8/0/0/8` · `0/8/8/0` |
+| `DSN-09 · Connection log — phone` | 358 × 40 at `16, 120` | `8/0/0/8` · `0/0/0/0` · `0/8/8/0` |
+| `DSN-09 · Connection log — laptop` | 358 × 40 at `264, 104` | `8/0/0/8` · `0/0/0/0` · `0/8/8/0` |
+
+### `menu` (40 × 40) — dots horizontal
+
+`dot-1/2/3` sit at `(11.5, 18.5) (18.5, 18.5) (25.5, 18.5)`, 3 × 3, `radius 1.5`, `#A7B1C0` —
+centred on the 40 px box, so the glyph reads as `⋯` whichever corner the menu is anchored to.
+The four screens the earlier run called "hand copies" (`13 History`, `DSN-06 · Ride actions`,
+`· No rides match`, `· Rides filtered`) are actually `menu` **instances** at `316, 4`, 40 × 40;
+they followed the master with no local override and no per-frame edit.
+
+### `08 Setup` — stray white board deleted
+
+`COMPONENTS` sat at `-2600…0`, `clipContent = false`, and held a 100 × 100 `#FFFFFF` board named
+`Board` at parent `2600, 0` — page box `(0, 0)–(100, 100)`, i.e. over the top-left corner of
+`08 Setup`. It carried two component **copies** (`cmp / device-row`, `cmp / notice-row`), no
+master, so deleting it orphaned nothing. Board children 54 → 53. `08 Setup`'s 390 × 844 export is
+**pixel-identical before and after** (`ImageChops.difference(...).getbbox() is None`) — the export
+renders the frame's own subtree, so the square never appeared in it; it only dirtied the page view.
+
+### `01 Home` — footer glyph and settings icon
+
+| Element | Before | After |
+| --- | --- | --- |
+| footer `tab-home` glyph `⌂` | 17/600 in a 20 × 20 box, ink **10 × 9** | 28/600 in the same 20 × 20 box, ink **14 × 16** |
+| siblings for comparison | `☰` 15 × 15, `◎` 14 × 16, history drawn 19 × 18 | unchanged |
+| `icon-settings` | 24 × 24 at `10, 10`, `radius 4`, `clipContent` true, glyph 24 × 24 | **44 × 44 at `0, 0`**, `radius 0`, glyph 44 × 44, still 18/600 |
+
+The gear now renders **16 × 15** ink at `(344, 31)–(359, 45)` and is pixel-identical to the
+`cmp / screen-header-phone` action icon beneath it: exporting the frame with the instance's
+`action-slot` hidden and shown gives byte-identical PNGs, so the settings glyph no longer clips and
+no longer widens the mark (it measured 22 × 15 clipped before).
+
+### `05 Summary` — `⋯` popover
+
+Right-aligned under the header action (the `⋯` occupies `330…374`). Boxes are page-absolute:
+
+| Layer | Box | Notes |
+| --- | --- | --- |
+| `menu-popover` | `184, 66` · **190 × 56** (right edge **374**) | `#161B22`, `radius 8`, 1 px `#2A3340`, `layoutChild.absolute` |
+| `item-export` | `192, 74` · **174 × 40** | transparent, `radius 6` |
+| `item-label` | `204, 74` · 150 × 40 | `Export ride · FIT`, 13/600 `#F2F5F9`, left/centre |
+
+One item only. `05 Summary` is a flex column with every other child `absolute`; the popover is
+absolute too, so the frame does not reflow. It deliberately overlays the right 18 px of
+`sync-state` and `stat-duration` — that is what a menu does.
+
+### Export move — one entry point, the detail view
+
+`export-0…4` (11/600 `#5B8CFF`, 66 × 16 at `292, 52`) were removed from **ten** rows:
+`13 History` (`row-ride-1…5`) and `DSN-06 · Ride actions — phone` (`row-ride-1…5`). Per-row export
+is gone from both screens; the ride's export now lives behind the `⋯` on the detail surface
+(`DSN-11`), per the operator's decision. Row geometry is untouched — the rows keep their 72 px
+height and the label's 66 px slot is simply empty.
+
+### Duration is not adjustable
+
+The duration follows the repeat count, so every `DURATION ±` control contradicts the rule:
+
+| Where | What was removed | What filled it |
+| --- | --- | --- |
+| `DSN-04 · Detail — duration capped` (frame at `414, 21424`) | the whole state frame — 8 children, 0 interactions, 0 flows, not referenced | — (page root 104 → 103 boards) |
+| `DSN-04 · Detail — phone` → `plan-controls` | `dec2`, `dec2-label`, `inc2`, `inc2-label` (44 × 36 at `238`/`298`, y 114) | the card keeps its 182 px height; `duration-value` stays at `16, 116` but is muted to `#A7B1C0`, `duration-unit` becomes `min`, `ctl-note` becomes `follows the repeat count` |
+| `03 Pre-ride check` | the 4th `cmp / stepper-row` instance (358 × 56 at `16, 593`, "DURATION · 45:00–90:00") | a static `duration-derived` board in the **same flow slot** (358 × 56 at `16, 593`): label `DURATION · FROM THE REPEAT COUNT`, value `60:00` at 32/600 in `#A7B1C0`, unit `min` — no buttons |
+
+Every other flow position on `03 Pre-ride check` is unchanged (`16/80/120/180/240/300/360`, steppers
+`377/449/521`, mode switch `665`, captions `713/727`), so the layout still reads row-for-row.
+
+## Verification (2026-12-12)
+
+- Page root: **103** boards (104 − the deleted `duration capped` state). The ordered
+  `name|x|y|w|h` hash of all 103 equals the opening inventory's hash with that one line removed —
+  **no frame moved, resized or was renamed**.
+- Root-level overlaps: **0** among the 103 boards.
+- `COMPONENTS`: 53 children, 44 masters; the only stray left is `cluster-row-phone-tmp`.
+- Exports (390 × 844, or 1440 × 900 for laptop): `05 Summary`, `03 Pre-ride check`, `13 History`,
+  `DSN-06 · Ride actions — phone`, `DSN-04 · Detail — phone`, `DSN-09 · Connection log — phone`,
+  `01 Home`, `08 Setup` — all render; `08 Setup` before/after is pixel-identical.
+- Overlap sweep on the ten touched/affected frames: no new pair except the `05 Summary` popover's
+  two intended ones (`menu-popover` × `sync-state`, × `stat-duration`); the rest are the file's
+  standing patterns (menu over header action slot, scrim over sheet, label over button).
