@@ -129,11 +129,53 @@ controls rather than restoring a default.
 `No rides match`, `No ride in this range used that template.` and the `Clear filters` action shown
 on its own 358 line; not touched by this pass.
 
+## Edit surfaces — rename, note, trim (`DATA-08`, 2026-12-12)
+
+Two new state frames, cloned one-to-one from the two detail surfaces so that neither base frame
+loses what it is evidence for (`05 Summary` carries the phone's export popover, `L11 Summary
+details` the export button). Page roots **117**.
+
+| Frame | At | Surface |
+| --- | --- | --- |
+| `DSN-06 · Edit ride — laptop` | `2976, 50900` · 1440 × 900 | `cmp / dialog` 406 × 274 at `517,313` + a `dialog-body` sibling 358 × 136 at `541,363` |
+| `DSN-06 · Edit ride — phone` | `2976, 53600` · 390 × 844 | `edit-scrim` 390 × 844 (`#000000` 45 %) + `edit-sheet` 390 × 340 at `0,504` |
+
+**The dialog's `body` slot cannot host a text field.** `instance.appendChild` into a copy throws
+`Cannot change the structure of a component copy`, and the master's only nested control is the
+hidden `fmt` (a `segmented-3`), so a field would have to be added to the master — which would put
+a rename field inside all six dialogs. The fields are therefore drawn in the documented sibling
+`dialog-body` at the slot's box, exactly as the four `DSN-11` states draw theirs.
+
+| Part | Box (parent-relative) | Content |
+| --- | --- | --- |
+| `dialog-body / field-name` | `0,0` · 358 × 36 | `NAME` 11/600 `#6B7686`, value `Sweet Spot 3 × 10` 15/600 |
+| `dialog-body / field-note` | `0,42` · 358 × 44 | `NOTE`, placeholder `Add a note — saved with the revision` 13/400 `#6B7686` |
+| `dialog-body / trim-row` | `0,92` · 358 × 24 | `TRIM` · `full ride · 1:04:12` · `Trim  ›` (13/600 `#5B8CFF`) |
+| `dialog-body / revision-note` | `0,122` · 358 × 14 | `Saves revision 2 · raw revision 1 stays readable` |
+| dialog actions | `row-split` | `Cancel` / `Save revision` |
+
+Phone sheet, local boxes: `grabber` 36 × 4 at `177,10`, `title` `Edit ride` 18/600 at `16,24`,
+`close` at `344,28`, `rule` at `16,56`, `field-name` 358 × 44 at `16,68`, `field-note` 358 × 52 at
+`16,120`, `trim-row` 358 × 28 at `16,180`, `revision-note` at `16,216`, `btn-cancel` and
+`btn-save` 171 × 40 at `16,282` / `203,282`. The two buttons are hand-drawn boards (bg + label) —
+the library's 200-wide button masters cannot shrink to 171 without their `bg` overhanging.
+
+**What the trim action promises, in one line:** trimming writes `revision 2` and leaves `raw
+revision 1` readable — the ride log is never mutated in place. Rename and note carry the same rule,
+which is why the sheet states it once, under the fields, rather than three times.
+
+**Verification by pixels** (`ImageChops`, full frame): phone bbox `(0,0)-(390,844)`,
+**305 121** changed px — the scrim covers the frame, the sheet `0,504…844` is the drawn object.
+Laptop bbox `(265,312)-(1253,668)`, **112 882** changed px, of which **110 003** are inside the
+dialog box `517…923 × 313…587`; 2 837 are the facts line at `265…718, 653…667` and 42 the chart
+trace at `951…1252, 312…350` — the clone re-rendered those two texts, no box moved (facts still
+`264,648`, chart still `264,104`). New root overlaps: **0**.
+
 ## Still open
 
-- **`DATA-08` stays `partial`**: the trim revision is drawn end to end, rename and annotate have
-  their rows and their rule but no field (a one-line name field, a note field). One screen,
-  one commit, next time CAP-04 is in scope.
+- **`DATA-08` is closed by the two frames above** (rename, note and trim-as-revision, 2026-12-12).
+  The one thing it does not draw is a *diff* view of revision 2 against revision 1 — DATA-08 asks
+  for the revision, not for a compare screen.
 - **Merge is laptop-only.** The phone's duplicate arrives through an import and is merged on the
   laptop; the phone states nothing about it. That is a decision, not an omission — the phone's
   history row has 26 px of slack, the same reason `DATA-05` exports from the row.
