@@ -464,3 +464,33 @@ dropped there lands on the first screen of the flow and hides it.
 - Exports read back after the last edit: the three band-F frames, `L03 Ride`, `04 Workout (gauge)`,
   `DSN-01 · Devices — roles and states`, `DSN-11 · Export — phone` and `- laptop`, `11 Notice
   dialog` and `DSN-03 · Recoverable — phone`.
+
+## G · DSN-13 pairing and cluster semantics — y 57 500 … 59 300
+
+The band below `F` was empty from 56 300 down; six frames take it in two rows — three phone columns
+at `57 500` and three laptop columns at `58 400`. `DSN-13 · Pair a device — phone` was the shell
+left at `0, 57 500` by the run that died at 03:31; it stays where it was and grew its card in place.
+
+| # | frame | x | y | size |
+|---|---|---|---|---|
+| 1 | `DSN-13 · Pair a device — phone` | 0 | 57 500 | 390×844 |
+| 2 | `DSN-13 · Enter the code — phone` | 414 | 57 500 | 390×844 |
+| 3 | `DSN-13 · Incompatible peer — phone` | 828 | 57 500 | 390×844 |
+| 4 | `DSN-13 · Trusted devices — laptop` | 0 | 58 400 | 1440×900 |
+| 5 | `DSN-10 · No eligible Main — laptop ride` | 2 976 | 58 400 | 1440×900 |
+| 6 | `DSN-10 · Cluster — reconverged — laptop` | 4 464 | 58 400 | 1440×900 |
+
+- Frames 4–6 leave the 1 488 column of their row empty on purpose: `Trusted devices` and the ride
+  are 1 440 wide, and a fourth 1 440 column would end at 7 344 with the pasted clones' shadows
+  crossing the right frame's left edge. Empty columns cost nothing; overlaps cost an export.
+- Pairwise bounding-box check over all 107 content boards: **0 overlaps**; every frame inside
+  `57 500 … 59 300`; page extent `7 926 × 59 300`.
+- `penpot.root.children.length` is 108, of which one is `COMPONENTS` and 107 are frames; no stray
+  `(0, 0)` shape was left behind (two `createText` calls failed mid-build: one shape was re-parented
+  into its frame, one was removed).
+- Edits to existing frames: `DSN-13 · Pair a device — phone` (card 358×272 → 352, title 24 → 20,
+  subtitle shown at 12/400, five card texts, `WHAT PAIRING DOES`), `DSN-10 · Cluster — phone`
+  (header 20/600 + 12/400), `DSN-10 · Cluster — reconverged — laptop` (cloned from
+  `DSN-10 · Cluster — laptop`: subtitle, the tablet's role and state in both tables, the replication
+  rows, the HR strap's `●○○`, one caption line).
+- Exports read back after the last edit: all six frames.

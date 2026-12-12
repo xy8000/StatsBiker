@@ -113,3 +113,48 @@ Re-exported all three after the text fix. The `L07` row's value box went 820 →
 1136 → 1152, i.e. 1416 on the frame) so the trailing `›` lands on the same column as the sibling
 rows; at 820 the chevron sat 16 px short of the row edge. The row stays 1152 wide, the value ink
 ends at 1152 with no clipping, and nothing crosses the frame.
+
+## Two semantics frames — 2026-12-12 (`CLU-05`, `CLU-21`)
+
+The cluster tables described who may write, `no eligible Main` and convergence only in this doc.
+Both are drawn now, one per requirement, and neither invents a control: the condition is shown, the
+remedy belongs to the election.
+
+| frame | box | what it shows |
+|---|---|---|
+| `DSN-10 · No eligible Main — laptop ride` | 2976, 58 400 · 1440×900 | `warning` standing state in the reserved rail at 3 400, 58 488: `No eligible Main` / `All links at reach 1 — Mirrored, recording, still owning their peripherals.`; topbar right slot `Main · no write`; target label `TARGET · Z3 · NOT ENFORCED` |
+| `DSN-10 · Cluster — reconverged — laptop` | 4 464, 58 400 · 1440×900 | header `reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8`; REPLICATION all three rows `0.2 s ago · 0 changes · current`; one line under the table: `Rides append-only, never merged · deletions are tombstones · HLC 10:42:07.318, tie-break 8f3c` |
+
+**Why the notice is on the ride and the statements are on the table.** CLU-05's last clause is a
+warning notice, and §9 allows a notice on exactly one laptop surface — the 56 px reserved rail above
+the chart. The eligibility facts behind it (marginal ⇒ `Mirrored`, keeps owning and publishing,
+election skipped) are not notices; they ride in the same rail's two lines because a table cannot be
+opened mid-effort without leaving the ride. The frame therefore states the whole rule in the one
+place the operator is looking.
+
+**`NOT ENFORCED` is the third target label.** `ENFORCED IN ERG` and `REFERENCE IN SIM` describe the
+two modes; when the last authority keeps the clock but writes no peripheral, neither is true — the
+mode is still ERG and the target is still the plan, and nothing is being sent. The label says which
+of the three applies instead of leaving ERG selected with a stale promise in it.
+
+**Convergence is stated, not implied by zeros.** `0 changes` on three rows only says nothing is
+pending; CLU-21 asks for the replacement to be named, so the subtitle names the value, both numbers
+and the device, and the line under the table names the mechanism (append-only, tombstone, HLC and
+tie-break). A silently discarded edit without that statement is a defect by the requirement's own
+wording.
+
+**Header fix carried here.** `DSN-10 · Cluster — phone` had a 24 px title over a 13 px subtitle at
++46 and the two collided in ink; the instance is now 20/600 at +23 and 12/400 at +50. No other
+DSN-10 frame changed and no row moved.
+
+## Open, after this batch
+
+- **`CLU-05`'s peripheral-with-a-link-score-of-1 clause is not on the ride frame.** It is a lease
+  fact and lives in the LEASES table, whose rows carry the score after the peripheral's name; the
+  ride shows only that no write leaves the device. A cluster-table companion state would show
+  `Trainer · Tacx NEO 2T · ●○○` with an ordinary lease row.
+- **The election's re-run at reach 2 is motion, not a state.** `without waiting for the cooldown`
+  cannot be a static frame; the rail's wording stops at `No eligible Main`.
+- **`DSN-10 · Cluster — phone` still shows the failover condition while its MEMBERS table lists the
+  tablet as `joining`.** Consistent within itself, but the phone twin has no no-eligible-Main state.
+

@@ -237,7 +237,7 @@ under their new capabilities.
 
 ### CAP-07 — Platform and operations
 
-25 features · **8 shown**, 5 partial, 9 missing, 3 interaction only.
+25 features · **14 shown**, 6 partial, 2 missing, 3 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -247,13 +247,13 @@ under their new capabilities.
 | `PLT-04` | 417 | Provide two layouts over the same data: workout mode (large numbers, minimal chrome, no… | `04`, `L03` | **partial** | Workout mode exists on both clients; no second-layout frame exists at all. |
 | `PLT-05` | 418 | Allow a ride to start and finish with no network connection, storing locally and syncing… | `13` | **partial** | 'local only' and 'not synced' rows imply offline recording; nothing states that the app works disconnected. |
 | `PLT-06` | 419 | Hold a complete replica of the athlete's store on every device | `DSN-10 · Cluster — laptop`, `DSN-08 · Data & privacy — phone`, `- laptop` | **partial** | Per-device replica state exists (`LAST CONVERGED 0.2 s ago`, `PENDING 0 changes`, `current`) and both clients show the same store line (`Rides stored 47 · 1.2 GB`). Nothing states the replica is complete or that one device is usable with the others absent. |
-| `PLT-07` | 420 | Pair two of the operator's own devices directly, with no account and no server: a QR code when… | — | **missing** | Nothing on the 79 boards pairs one StatsBiker device with another: no QR, no rolling six-digit code, no unpair. `10 Pair device` and the `DSN-01 · Pair — *` frames add peripherals to one device. |
-| `PLT-08` | 421 | Trust a device only after pairing: the sync channel and the local store are closed to unpaired… | — | **missing** | No trust list and no unpaired-refusal state anywhere; the nearest text is `Paired devices 3` on `09 Settings`, which is the peripheral count. |
+| `PLT-07` | 420 | Pair two of the operator's own devices directly, with no account and no server: a QR code when… | `DSN-13 · Pair a device — phone`, `DSN-13 · Enter the code — phone`, `DSN-13 · Trusted devices — laptop` | **shown** | `DSN-13 · Pair a device — phone` (0, 57 500) is the admitting side: a 168 px QR at 111,57 624 with `Scan with the other device's camera`, the rolling six-digit code `418 907` with `rolls every 30 s · valid 120 s`, and `Pairing grants trust · unpair revokes it`, under the subtitle `no account · no server`. `DSN-13 · Enter the code — phone` (414, 57 500) is the joining side: six 40×54 cells, `Ask the other device for the code it shows.`, `Five wrong attempts cancel the code.`, `Both devices pin each other's key.`, `Cancel` / `Pair`. Unpair is per row on `DSN-13 · Trusted devices — laptop` — `Unpair` on Pixel 8 and Tab S6, none on `this device`. |
+| `PLT-08` | 421 | Trust a device only after pairing: the sync channel and the local store are closed to unpaired… | `DSN-13 · Trusted devices — laptop`, `DSN-13 · Pair a device — phone` | **shown** | `DSN-13 · Trusted devices — laptop` (0, 58 400) is the trust list: `PAIRED DEVICES` with three named devices, each `paired 4 Dec · key pinned`; `REFUSED` with `ThinkPad · laptop — asked 10:41 · no code entered · Refused · not in the trust list`; then `Pairing is the only key — there is no password to lose and no account to protect.` and `The store and the sync channel are closed to an unpaired device: no rides, no settings, nothing.` The pair screen's subtitle is `no account · no server`. |
 | `PLT-09` | 422 | Version the stored schema and migrate forward automatically, with a documented rollback and a… | `DSN-08 · Data & privacy — laptop`, `- phone`, `09 Settings` | **shown** | `Schema` → `Version 3`, `Migrated` → `12 Dec 06:40, v2 → v3`, `MIGRATION & ROLLBACK` with `Roll back to version 2` / `restores the v2 store · 47 rides`, `Keep this backup` / `until the next migration on 12 Mar`, and the rule stated: `A backup is written before every migration` and `Rollback needs the backup written before the upgrade … never hidden`. `09 Settings` footer reads `Version 0.1.0 · schema 3`. |
 | `PLT-10` | 423 | Expose local diagnostics | `DSN-09 · Diagnostics — phone`, `- laptop` | **shown** | Build, schema, storage, capability rows and the two log entries on one screen with `Export .txt` / `.json`. |
 | `PLT-11` | 424 | Send no telemetry and make no third-party network call by default; every outbound destination… | `DSN-08 · Data & privacy — phone`, `- laptop`, `09 Settings` | **shown** | `OUTBOUND` lists `Telemetry` / `Off` and one switch per destination (`Intervals.icu`, `Planned workouts`, `Templates`, `Ride upload`, all `Off`) under `No third-party call happens by default. Every destination is a switch the athlete owns; with all of them off the app is complete.` The `09 Settings` footer reads `no telemetry`. |
 | `PLT-12` | 425 | Detect and state client capabilities (BLE available, ANT+ available, background recording… | `08`, `L06` | **partial** | Permission purposes and denied consequences are stated; no BLE/ANT+/background capability matrix. |
-| `PLT-13` | 426 | Refuse a peer with an incompatible data or protocol version with a clear message instead of… | — | **missing** | No peer-version refusal: `Schema Version 3` is drawn on `DSN-08` but no frame names an incompatible peer or promises the local store stays usable. |
+| `PLT-13` | 426 | Refuse a peer with an incompatible data or protocol version with a clear message instead of… | `DSN-13 · Incompatible peer — phone`, `DSN-13 · Trusted devices — laptop` | **shown** | `DSN-13 · Incompatible peer — phone` (828, 57 500): the code screen dimmed under a 72 % scrim, `cmp / notice-dialog` reading `Cannot join — data version`, `This device runs data version 4; LP-XPS 15 reads 3 and will not merge it. Neither is changed.`, the caption `Nothing was written · your store stays usable`, and one full-width 326×44 `Close`. The same refusal exists as the `REFUSED` row on `DSN-13 · Trusted devices — laptop`. |
 | `PLT-14` | 427 | Implement both clients against the single published style guide… | `11`, `L09 Notice rail` | **partial** | 24 shared masters exist and are used across the frames; the laptop notice now sits in the §9 rail (984×56) rather than a toast, but per-frame primary styling is not token-verifiable from text. |
 | `PLT-15` | 428 | Get from a cold app start with the remembered devices present to the workout controlling the… | `01`, `02`, `03` | **shown** | Start workout → Choose workout → GO exists as three taps; the chooser does not highlight today's entry. |
 | `PLT-16` | 429 | After a workout ends and is saved, show an explicit Quit action on the summary screen | `L04 Summary` | **shown** | `Quit` 120×40 outline at `880, 16912` beside `Connection log` and `Done`, matching `05 Summary`'s Quit/Done pair. |
@@ -269,15 +269,15 @@ under their new capabilities.
 
 ### CAP-08 — Local multi-device cluster
 
-23 features · **4 shown**, 14 partial, 5 missing, 0 interaction only.
+23 features · **8 shown**, 14 partial, 1 missing, 0 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
 | `CLU-01` | 438 | Discover other StatsBiker devices on the local WLAN through mDNS/DNS-SD and list each with its… | `DSN-10 · Cluster — laptop`, `- read-only — laptop` | **partial** | `MEMBERS` lists three peers with `ROLE`, `OWNS`, `CONTROLS` and `TRANSPORT` (`Wired` / `Wi-Fi`, the wired-vs-Wi-Fi link class this row asks for); each peripheral's score is published per peripheral in `LEASES` (CLU-04). No device ID, and discovery with its 3 s expiry is not drawn. |
-| `CLU-02` | 439 | Admit a device only through an explicit trust step: the admitting device shows a six-digit… | — | **missing** | No six-digit code, no 120 s window and no trust list on any of the 79 boards. `DSN-01 · Pair — *` pair peripherals to one device, never one StatsBiker device to another. |
+| `CLU-02` | 439 | Admit a device only through an explicit trust step: the admitting device shows a six-digit… | `DSN-13 · Pair a device — phone`, `DSN-13 · Enter the code — phone`, `DSN-13 · Trusted devices — laptop` | **shown** | `DSN-13 · Pair a device — phone` shows the code on the admitting device (`418 907`, `valid 120 s`); `DSN-13 · Enter the code — phone` presents it on the joining device with `Five wrong attempts cancel the code.` and `Both devices pin each other's key.`; `DSN-13 · Trusted devices — laptop` gives the reason per refusal (`no code entered`, `not in the trust list`), `key pinned` per paired device, and `Unpairing stops replication at once, reaches every member within 2 s, and needs a new code to rejoin.` The 2 s propagation and the fifth attempt are the events behind those sentences. |
 | `CLU-03` | 440 | Maintain one replicated membership table that states, for every member, its session role… | `DSN-10 · Cluster — laptop`, `- phone`, `09 Settings`, `L07 Settings` | **shown** | One table per client keeps the columns the row demands apart: `ROLE` (`Main`, `Mirrored`, `joining`, `lost`), `OWNS` (`owns Trainer`, `—`), `CONTROLS` (`controls Trainer`, `—`), `STATE` (`writes`, `read-only`, `snapshot 68 %`); the phone twin repeats it as name + `meta` (`Main · owns Trainer`). Both settings screens link in (`Cluster` / `Pixel 8 · phone`, `3 members · 2 leases · Pixel 8 controls ›`). |
 | `CLU-04` | 441 | Score every peripheral's link, not the device: a 1–3 value computed by its owner every 2 s… | `DSN-10 · Cluster — laptop`, `- read-only`, `- take over`, `- failover`, `- phone`, `L08` | **partial** | The score sits where this row puts it — next to the **peripheral's own name** in `LEASES` (`Trainer · Tacx NEO 2T · ●●●`, `HR strap · Polar H10 · ●●○`), repeated on the phone twin, with no score for the `lost` power meter. No member row rates a device any more: the `MEMBERS` 5th column is `TRANSPORT` (`Wired` / `Wi-Fi`), a link class, not a score. Still absent: the measurements behind the score (RSSI / RTT / loss / reconnects), a visible 2 s step change, and the election weight — the weight's absence is correct, it is never shown (§8.7.1). |
-| `CLU-05` | 442 | Treat a device whose own link to the mesh is marginal | — | **missing** | Marginal and lost links are drawn (`lost` / `no heartbeat`, `TRANSPORT —`) but nothing makes a marginal device ineligible for Main, and `no eligible Main` appears on no frame. |
+| `CLU-05` | 442 | Treat a device whose own link to the mesh is marginal | `DSN-10 · No eligible Main — laptop ride`, `DSN-10 · Cluster — reconverged — laptop` | **shown** | `DSN-10 · No eligible Main — laptop ride` (2 976, 58 400) carries the `warning` standing state in the reserved rail: `No eligible Main` / `All links at reach 1 — Mirrored, recording, still owning their peripherals.`, with the topbar slot `Main · no write` and the target label `TARGET · Z3 · NOT ENFORCED` while the ride keeps counting (37:30, 512 kJ) — the last authority keeps the clock and the recording and writes nothing. The peripheral clause is drawn on `DSN-10 · Cluster — reconverged — laptop`: `HR strap · Polar H10 · ●○○` holds an ordinary `lease · Pixel 8 · 2.8 s left` row beside a `●●●` trainer, so a marginal peripheral link is still owned and controlled. |
 | `CLU-06` | 443 | Require a quorum before any peripheral write, any controller grant, any election result and… | `DSN-10 · Cluster — laptop`, `- read-only`, `- take over`, `- failover` | **partial** | `Quorum 2 of 3` in a `cmp / chip-status` beside the state on all four laptop variants. The majority rule is *not* on the frame (only in `dsn-10-cluster.md`), and there is no `no quorum` state, no blocked-write state and no N = 2 Main+Mirror rule. |
 | `CLU-07` | 444 | Grant writes per peripheral as a lease carrying the peripheral ID, the controller's device ID… | `DSN-10 · Cluster — laptop`, `- failover — laptop` | **shown** | `LEASES — one per peripheral` carries `PERIPHERAL` / `OWNER` / `CONTROLLER` / `FENCE` (`fence 41`) / `TTL` (`2.1 s left`). In the failover frame both live leases are re-granted under a new `fence 12`, so the fence behaves as a token rather than a label. |
 | `CLU-08` | 445 | Replicate settings, athlete values, the adjusted workout plan, interval boundaries, live… | `DSN-10 · Cluster — laptop`, `- read-only — laptop` | **partial** | The peripheral inventory is replicated *with owner and controller per peripheral* (`LEASES`) and changes are counted per device (`PENDING 2 changes`). Settings, athlete values, the adjusted plan, interval boundaries and live metrics are never named, and 'a Mirrored edit is proposed to the Main' has no surface. |
@@ -293,8 +293,8 @@ under their new capabilities.
 | `CLU-18` | 455 | When an owner leaves | `DSN-10 · Cluster — failover — laptop`, `- phone` | **shown** | The owner leaves and the mesh settles: `Pixel 8` goes `lost` / `no heartbeat`, its two leases are re-owned and re-controlled by `LP-XPS 15` under a new `fence 12`, the power meter no member can reach reads `lost` / `no samples` / `re-claim`, and the phone twin repeats it. (The notice names the new controller rather than the lost peripheral.) |
 | `CLU-19` | 456 | Show mesh presence and per-peripheral state before the workout starts | `DSN-10 · Cluster — laptop`, `- read-only`, `- take over`, `- failover`, `- phone` | **partial** | Presence, role and per-peripheral owner/controller are visible before Start, reachable from Settings, and the link score is drawn as three bars **next to each peripheral's name** on both clients (`●●●` trainer, `●●○` HR strap, none on the `lost` power meter). No device-level rating is left on any DSN-10 frame — the member row carries `TRANSPORT` instead. Still absent: the in-ride status strip (§9.6) that keeps the same facts visible during the workout, yielding to a notice without moving anything. |
 | `CLU-20` | 457 | Keep a complete replica on every device | `DSN-10 · Cluster — laptop`, `DSN-08 · Data & privacy — phone`, `- laptop` | **partial** | `REPLICATION` gives last converge and pending per device, and both clients carry the same store line (`Rides stored 47 · 1.2 GB`). Nothing states that the replica is complete or that a device works alone with the others off, and the tablet is drawn at 68 %. |
-| `CLU-21` | 458 | Converge on reconnection, offline changes included: rides are append-only and never merged, a… | — | **missing** | An offline member is counted (`PENDING 2 changes`, `offline`) but the convergence rules are drawn nowhere: no 'replaced the local value' statement, no append-only statement, no tombstone. |
-| `CLU-22` | 459 | Replicate only between paired devices (PLT-07): a peer that did not complete pairing is… | — | **missing** | Replication is scoped to no trust list on any frame; with no device pairing (PLT-07/PLT-08) there is nothing to scope it to. |
+| `CLU-21` | 458 | Converge on reconnection, offline changes included: rides are append-only and never merged, a… | `DSN-10 · Cluster — reconverged — laptop` | **shown** | `DSN-10 · Cluster — reconverged — laptop` (4 464, 58 400): the header reads `reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8`, so the replacement is named, not silently applied; REPLICATION has all three rows `0.2 s ago · 0 changes · current` (`sending` and `2 changes` are gone); the line under the table reads `Rides append-only, never merged · deletions are tombstones · HLC 10:42:07.318, tie-break 8f3c`. |
+| `CLU-22` | 459 | Replicate only between paired devices (PLT-07): a peer that did not complete pairing is… | `DSN-13 · Trusted devices — laptop`, `DSN-13 · Pair a device — phone` | **shown** | `DSN-13 · Trusted devices — laptop` scopes replication to the list: `Replication runs between paired devices only — a peer that did not pair is refused before a record moves.`, `The removed device keeps the copy it already holds — removing trust is not a remote wipe.`, `Unpair` per paired device and a `REFUSED` row for the peer that never paired. The pair screen adds `Only paired devices replicate — an unpaired one is refused.` |
 | `CLU-23` | 460 | Show replication state without blocking a ride: last successful convergence per paired device,… | `DSN-10 · Cluster — laptop`, `- phone` | **partial** | `REPLICATION` gives `LAST CONVERGED` (`0.2 s ago`), `PENDING` (`0 changes`, `2 changes`) and `STATE` (`current`, `sending`, `stale`, `offline`) per device. The third element — a notice when a peer's newer value replaced a local one — is absent. |
 
 ## 3. Per-capability summary
@@ -307,8 +307,8 @@ under their new capabilities.
 | CAP-04 — Ride persistence and history | 15 | 6 | 5 | 3 | 1 | 0 | 40 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 9 | — |
 | CAP-06 — Interoperability and sync | 16 | 10 | 0 | 5 | 1 | 0 | 63 % |
-| CAP-07 — Platform and operations | 25 | 11 | 6 | 5 | 3 | 0 | 44 % |
-| CAP-08 — Local multi-device cluster | 23 | 4 | 14 | 5 | 0 | 0 | 17 % |
+| CAP-07 — Platform and operations | 25 | 14 | 6 | 2 | 3 | 0 | 56 % |
+| CAP-08 — Local multi-device cluster | 23 | 8 | 14 | 1 | 0 | 0 | 35 % |
 | **Total** | **141** | **59** | **38** | **31** | **13** | **9** | **42 %** |
 
 Nine CAP-05 rows are `dropped` and excluded from the active totals; ANA-10, ANA-11 and
@@ -1009,3 +1009,65 @@ Open, recorded rather than hidden: on `04` the phone's `cmp / mode-switch` sits 
 `Split` button drawn afterwards covers it, so the in-ride ERG/SIM switch is invisible on the phone
 even though it is instanced. The laptop shows it in the bottom bar. Moving the phone switch needs a
 bar slot, which is a layout decision, not a text change.
+
+## 15. Device trust and cluster semantics — 2026-12-12
+
+One unit, seven `missing` rows in two capabilities, six frames. `PLT-07`, `PLT-08`, `PLT-13` and
+`CLU-02` were the reason CAP-07 read 44 % and CAP-08 17 %; `CLU-05`, `CLU-21` and `CLU-22` were the
+three `must`-adjacent rows those capabilities hung on. Nothing was marked `shown` on the strength of
+a doc: every clause the evidence cells name is text or a control in a frame, exported and read back.
+
+### 15.1 Pairing and trust — four new frames (`DSN-13`)
+
+`DSN-13 · Pair a device — phone` existed as a shell (header, a QR built from 79 block shapes, and no
+text at all) from the run that died at 03:31; it now carries the card and the sentences. The other
+three are new. `docs/penpot/dsn-13-pairing.md` is the record.
+
+- **`PLT-07`** — QR plus the rolling six-digit code `418 907` on the admitting device, six cells and
+  `Pair` on the joining device, `Unpair` per row on the trust list. The 79-block QR is a stand-in for
+  the code image, not a scannable symbol; that is a drawing, not a behaviour.
+- **`PLT-08`** — `PAIRED DEVICES` / `REFUSED` / `WHAT TRUST MEANS`; the frame says the store and the
+  sync channel are closed to an unpaired device and that there is no password to lose.
+- **`PLT-13`** — the refusal is the phone's dialog over the code screen: `Cannot join — data version`,
+  `This device runs data version 4; LP-XPS 15 reads 3 and will not merge it. Neither is changed.`
+- **`CLU-02`** — the code, the 120 s window, `Five wrong attempts cancel the code.`, `Both devices pin
+  each other's key.`, the reason per refusal and the 2 s removal sentence.
+- **`CLU-22`** — the trust scope is the list itself: `Replication runs between paired devices only …`
+  and `The removed device keeps the copy it already holds — removing trust is not a remote wipe.`
+
+### 15.2 Cluster semantics — two new frames (`DSN-10`)
+
+- **`CLU-05`** — `DSN-10 · No eligible Main — laptop ride`: the `warning` standing state in the
+  reserved rail (`No eligible Main` / `All links at reach 1 — Mirrored, recording, still owning their
+  peripherals.`), `Main · no write` in the topbar, `TARGET · Z3 · NOT ENFORCED` and the ride still
+  counting. The peripheral clause rides on the reconverged table: `HR strap · Polar H10 · ●○○` holds
+  an ordinary lease.
+- **`CLU-21`** — `DSN-10 · Cluster — reconverged — laptop`: the replacement is named in the header
+  (`FTP 292 W replaced 285 W from Pixel 8`), all three replication rows are `0 changes · current`, and
+  the line under the table names append-only, tombstones, the HLC stamp and the tie-break.
+
+### 15.3 Counts
+
+CAP-07 is **14 shown / 6 partial / 2 missing / 3 interaction** of 25, CAP-08 **8 / 14 / 1 / 0** of 23 —
+both recut here, in §2's section lines and in §3. From the rows: **83 shown · 26 partial · 18 missing
+· 12 interaction only — 139 active**, plus the 11 `dropped`. §3's total row, §4 and §11.5 still carry
+the 2026-12-10 figures and the heading's 141 is the OpenProject count, not the row count; the `sweep`
+unit owns that pass.
+
+### 15.4 Defect fixed and defects left open
+
+Fixed: `DSN-10 · Cluster — phone`'s header was a 24 px title over a 13 px subtitle at +46 and the two
+collided in ink; the instance is 20/600 at +23 and 12/400 at +50.
+
+Left open, recorded rather than hidden:
+
+1. **`DSN-13 · Trusted devices` has no entry point.** `09 Settings` and `L07 Settings` carry a
+   `Cluster` row but no `Trusted devices` row, so the trust list is drawn and unreachable — the same
+   gap `DSN-10` records for its own screen.
+2. **`CLU-05`'s no-eligible-Main state has no phone twin.** `DSN-10 · Cluster — phone` shows the
+   failover condition only; the phone's rail has no `No eligible Main` variant.
+3. **`Q17` (pairing on an untrusted LAN) is open** in the requirements, so the frames draw option (a)
+   only — the code, no physical confirmation. If the operator chooses (b) the joining screen gains a
+   step and nothing else moves.
+4. **`CLU-06` stays `partial`**: the reconverged frame repeats `Quorum 2 of 3` but still draws no
+   `no quorum` state and no arithmetic.
