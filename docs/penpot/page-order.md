@@ -1,6 +1,6 @@
 # Page order — one page, read top to bottom along the click path
 
-`Page 1`, extended 2026-12-11. 100 root boards: 98 screens and state frames plus the two
+`Page 1`, extended 2026-12-12. 102 root boards: 100 screens and state frames plus the two
 non-flow boards (`COMPONENTS`, `MARKER — MCP edits land here`). The `DSN-07` band (5 frames)
 was added on 2026-12-09, `DSN-08` (5 frames) and `DSN-09` (5 frames) on 2026-12-10, and the
 ten CAP-04 frames of band E on 2026-12-11 (`dsn-06-history-actions.md`); each addition pushed
@@ -14,7 +14,7 @@ Sortieren? Am besten nach Klickstrecke."* The page now reads as five bands, top 
 |---|---|---|---|---|
 | **A — Mobile flow** (390 × 844) | 0 | 10 368 | 12 | 804 |
 | **B — Laptop flow** (1440 × 900) | 10 700 | 20 180 | 12 | 2 928 |
-| **C — DSN state frames** | 20 500 | 45 544 | 44 | 2 928 |
+| **C — DSN state frames** | 20 500 | 45 544 | 46 | 2 928 |
 | **D — TV** (1920 × 1080) | 45 600 | 46 680 | 2 | 3 888 |
 | **E — CAP-04 data surfaces** | 50 000 | 54 444 | 10 | 2 928 |
 | **F — CAP-01/CAP-02 states** (laptop 1440 × 900) | 55 400 | 56 300 | 3 | 4 416 |
@@ -23,6 +23,11 @@ Sortieren? Am besten nach Klickstrecke."* The page now reads as five bands, top 
 6 400) were added after this table was last re-cut and sit between D and E; the sweep folds
 them into a band of their own. Band F holds the three frames of the 2026-12-11 night batch —
 one row, three laptop columns at `x 0 / 1488 / 2976`, nothing below moved.
+
+The two `DSN-12 · Library error` frames of 2026-12-12 take the free columns that were already
+beside the `DSN-04` detail rows: phone at `414, 22 348` (next to `DSN-04 · Pre-start — plan
+agrees`) and laptop at `1 488, 23 272` (next to `DSN-04 · Detail — laptop`). Both fill a gap
+the grid already had, so nothing on the page moved and band C grew from 44 to 46 frames.
 
 Width is the band's own extent, not the page's: every band starts at `x = 0`, so the left
 edge is one straight line and the page grows wider only where the frames do.

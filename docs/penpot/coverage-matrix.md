@@ -132,7 +132,8 @@ exactly as in the layer list.
 
 ### CAP-03 — Workout library and execution
 
-29 features · **12 shown**, 8 partial, 4 missing, 5 interaction only.
+27 active features · **14 shown**, 8 partial, 5 interaction only, 0 missing; the two deleted rows
+`WKT-14`/`WKT-15` are kept below as `dropped` for traceability.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -141,16 +142,16 @@ exactly as in the layer list.
 | `WKT-03` | 345 | Render a thumbnail profile for every template in the library list, generated at load time from… | `02`, `L01` | **shown** | A thumbnail preview on every row (326x72 phone, 420x68 laptop) with axis min/max labels. |
 | `WKT-04` | 346 | Render a full-size profile in the template detail view with segment boundaries, targets and… | `DSN-04 · Detail — phone`, `- laptop` | **shown** | Full-size profile with segment bounds, `Power (W)` axis, FTP line and the block table; the library row and the planned row open it. |
 | `WKT-05` | 347 | Generate every preview from the parsed template model at runtime; store no per-template images… | `02`, `L01` | **interaction only** | Row previews imply runtime generation from template data; the generation itself is invisible. |
-| `WKT-06` | 348 | Allow the repeat count of a repeat group to be changed before Start in whole blocks only,… | — | **missing** | No repeat-count control anywhere in the 24 frames. |
+| `WKT-06` | 348 | Allow the repeat count of a repeat group to be changed before Start in whole blocks only,… | `DSN-04 · Detail — repeat 4`, `DSN-04 · Detail — duration capped`, `DSN-04 · Detail — laptop`, `02` | **shown** | `DSN-04 · Detail — repeat 4` carries an integer `REPEATS` control — value `4`, `−`/`+`, `× 10 min work block` — with the term stated under it (`+1 block = 10 min work + 4 min recovery`); the profile is redrawn to four blocks and the estimate rebuilt on the change (`74:00`, `598 kJ`, `load 72`, `requested 74:00 · built 74:00`, `4 blocks fit inside the 90:00 bound`). `· duration capped` is the bound case: `3 × 17 MIN ON`, `max 84:30`, `Template max 84:30 — 90:00 was refused, not stored`, `requested 90:00 · built 84:30`. `· Detail — laptop` carries the same control (`REPEATS 3`, `× 10 min block`, `rep-dec`/`rep-inc`). Warm-up and cool-down are drawn at the same length in both repeat states, and the count only ever moves in whole blocks — there is no fractional or partial-block control. Every frame exported 2026-12-12. |
 | `WKT-07` | 349 | Allow total workout duration to be changed before Start within template-defined bounds, by… | `03` | **partial** | A DURATION stepper exists on the phone; no requested-vs-achieved display, no bounds, and L02 has no duration control at all. |
 | `WKT-08` | 350 | Reject fractional repeat counts and out-of-range durations when the plan is built, not only in… | `03`, `L02` | **interaction only** | Steppers imply out-of-range refusal; bounded steppers (150-300 W, 150-220 bpm, 90-110 %) are drawn only on L02. |
 | `WKT-09` | 351 | Recompute and display estimated duration, total work (kJ) and load after every pre-start… | `DSN-04 · Detail — phone` | **shown** | `ESTIMATE · NO RIDE YET` gives `DURATION 60:00`, `WORK 512 kJ`, `LOAD 62`, recomputed on every stepper move (`requested 60:00 · built 60:00`). |
 | `WKT-10` | 352 | Update the full profile and the duration and load figures within 100 ms of any pre-start… | `03` | **interaction only** | 03 implies a live preview after an adjustment; there is no preview on 03 to compare against the executed plan. |
 | `WKT-11` | 353 | Execute the adjusted workout in ERG mode with a defined target ramp and smoothing policy, a… | `04`, `L03`, `11` | **shown** | Running ERG target in the header and on L03, segment target in the queue, and the rejected-target notice with the previous target retained (11). |
 | `WKT-12` | 354 | Support pause and resume, skip to next block, and step back one block during execution,… | `04`, `07`, `L03` | **partial** | Pause on every ride screen and Back/Next on 04; the laptop bar has no skip or step-back, and 07 has no skip. |
-| `WKT-13` | 355 | Validate templates on load and report actionable errors (missing target, zero-length segment,… | — | **missing** | No frame names a rejected file or its reason. The repaired `cmp / empty-state` (2026-12-11) carries one title, one body and one optional action — it can state a single empty outcome, never a list of files each with its own reason — and the requirement forbids hiding the rest of the library, so the missing surface is a **library-error frame** (library intact, one row per rejected file), not an empty state. §12. |
-| `WKT-14` | 356 | Import ZWO, ERG and MRC files into the native model, preserving repeat groups where the source… | — | **missing** | No import action (could, deprioritised 2026-12-04). |
-| `WKT-15` | 357 | Provide an in-app editor that writes the native format back to the folder. | — | **missing** | No editor screen; L01's 'New workout' is an entry point to a screen that does not exist (see reverse list). |
+| `WKT-13` | 355 | Validate templates on load and report actionable errors (missing target, zero-length segment,… | `DSN-12 · Library error — phone`, `DSN-12 · Library error — laptop` | **shown** | `DSN-12 · Library error — phone` and `- laptop` carry a `COULD NOT LOAD · 4 FILES` block at the top of a populated library: one row per rejected file with its reason in the athlete's words and its location — `threshold-2x15.yaml` / `Segment 3 is 0:00 — give it a length, or delete it.` (`line 40`), `microbursts-30-30.yaml` / `Two repeat groups — a template may declare only one.` (`line 12`), `over-under-3x12.yaml` / `Segment 3 has no target — set watts or % FTP.` (`line 26`), `sprint-ladder.yaml` / `Asks for FTP 300 W — the athlete FTP is 225 W. Change the file or the FTP.` (`line 8`) — that is all four failures of §8.2 (zero-length segment, multiple repeat groups, missing target, unreachable FTP reference). The phone's rows also say `nothing from this file was loaded`; both frames close the block with `Fix the file where it sits — the library reloads when it changes.` The library itself is unchanged and visible below (`YOUR WORKOUTS` and the `30 / 60 / 90` groups; nothing is filtered, dimmed or hidden), the phone header reads `8 templates · 4 could not load` and the laptop the same. A danger dot and a 3 px row bar carry the state, the words stay in `text.primary`. Both frames exported 2026-12-12. |
+| `WKT-14` | 356 | ~~Import ZWO, ERG and MRC files into the native model, preserving repeat groups where the source…~~ | — | **dropped** | Deleted from the requirements on 2026-12-07, with its story (`docs/requirements.md`, CAP-03 note after `WKT-13`; Q3 re-affirmed): ZWO, ERG and MRC are not importable. The library is fed by the native format and by structured-workout import from Intervals.icu and Garmin (SYNC-14, `could`). Nothing owed. |
+| `WKT-15` | 357 | ~~Provide an in-app editor that writes the native format back to the folder.~~ | — | **dropped** | Deleted from the requirements on 2026-12-07, with its story: there is no in-app editor and the library is never written from inside the app. Consequence handled on 2026-12-12: `L01`'s `New workout` primary was the entry point to that editor and is now hidden (reverse list, item 7). |
 | `WKT-16` | 358 | Persist an FTP change the moment it is confirmed, and apply it to every % FTP target from the… | `03`, `09`, `L02`, `L06`, `L07` | **partial** | FTP steppers on five screens; no 200 W default label and no next-segment-boundary state. |
 | `WKT-17` | 359 | Remember the control mode a workout started in | `03`, `L02` | **partial** | Mode control on both pre-start screens; nothing shows the remembered mode, its source, or that it was carried. |
 | `WKT-18` | 360 | Switch the control mode during the workout, in both directions and at any point, without… | `04`, `07`, `L03`, `L05` | **partial** | In-ride switch exists on both clients; the target is never labelled 'enforced in ERG' vs 'reference in SIM'. |
@@ -402,7 +403,7 @@ behind) or as dead UI (the spec is right and the element should go).
 | 4 | `Fallback trainer` and `Fallback power measurement — Not configured`, `L08` | DEV-04 covers two trainers connected at once and a per-metric priority; nothing describes a *designated* fallback device that is configured in advance and takes over on failure. | **Unrecorded requirement (or premature UI).** Either write the failover feature — it fits DEV-05/DEV-07 — or drop the two rows; today they promise a mechanism the spec never defines. |
 | 5 | ~~The `LINK` column (`●●● strong`) on `DSN-10`'s member rows~~. Still standing: the `SIGNAL` column (`Good` / `Weak` plus dot), `L08`; the three-dot score on `10` | Link scoring is CLU-04/CLU-19, and both ask for a **peripheral** score: CLU-04 says "not the device" and CLU-19 says "no device-level rating is shown anywhere" (§8.7.1 fixes the rendering as three bars next to the peripheral's name). | **Partly resolved 2026-12-11.** `DSN-10` no longer rates a device: the member row's fifth column is `TRANSPORT` (`Wired` / `Wi-Fi`, CLU-01's link class) and the score moved to `LEASES`, next to each peripheral's name (`Trainer · Tacx NEO 2T · ●●●`, `HR strap · Polar H10 · ●●○`, none on the lost meter), on both clients. Two older renderings remain: `L08`'s `SIGNAL` column scores the right thing (a peripheral) but as a word plus a dot rather than three bars, and `10` still scores a pairing tile — fold both into the three-bar rendering when `L08` is next touched. |
 | 6 | Tab bar (`01`, `13`) and the five-item laptop nav rail | No feature describes the navigation model. PLT-04 fixes two layouts, not the destinations, and no requirement says what the `Ride` tab shows when no ride is running. | **Unrecorded requirement.** The information architecture is real product surface and is currently specified only by the frames. |
-| 7 | `New workout` primary, `L01` header (160×40) | The only feature that could own it is WKT-15, the in-app editor, which is `could` and deprioritised. No editor screen exists in the file. | **Dead UI until WKT-15 ships.** It is the one primary action on the laptop library and it leads nowhere. |
+| 7 | ~~`New workout` primary, `L01` header (160×40)~~ | The only feature that could own it was WKT-15, the in-app editor — deleted from the requirements on 2026-12-07, so no feature owns it at all. | **Resolved 2026-12-12 — hidden, not specified.** `action-new` is `visible = false` on `L01`: the laptop library's one primary action led to a screen the spec no longer has. If SYNC-14's structured-workout import ships, that slot is where an `Import` action belongs; nothing else is promised there. |
 | 8 | `Disconnect` destructive action, `12` and `L10` (358×56 / 200×40, `#FF6B6B`) | SYNC-16 describes four switches; SYNC-09 describes credential replacement. No feature describes disconnecting a destination, what happens to the queue, or whether rides stay queued. | **Unrecorded requirement.** A destructive action with undefined consequences on the sync queue is the riskiest unrecorded element in the file. |
 | 9 | `Version 0.1.0` label, `09`; `5 sessions · 30 to 120 min` on `L01`; `6 rides · all synced` on `L12` | PLT-10 asks for version inside exportable diagnostics, not as a bare label; no feature asks for a library or history count line. | **Cosmetic, low value.** Keep the version (it is the only place a build is identifiable) and record it; the two count subtitles are decoration and are the first thing to drop when the header needs room. |
 | 10 | `COMPONENTS` masters `search-field` and `empty-state` | No frame uses either, and no feature describes library search or an empty state. The nearest requirement is WKT-13 (template errors must not hide the rest of the library), which asks for an error state, not an empty state. | **Unrecorded requirement / dead assets.** `empty-state` is the right master for WKT-13's invalid-template case and should be used there; `search-field` has no requirement behind it at all. *(Corrected 2026-12-11: `empty-state` is used by three frames — `DSN-01 · Pair — nothing found`, `DSN-06 · No rides match — phone`, `DSN-09 · No ride logged — phone` — and was repaired; it is still not WKT-13's answer. §12.)* |
@@ -867,3 +868,84 @@ intact plus one row per rejected file — name, the reason in the athlete's word
 example `Threshold 4×8 — missing target` / `Sprint ladder — zero-length segment`. Building that frame
 is the remaining work; the master is no longer the blocker, and `empty-state` is no longer cited as
 the reason this row is open.
+
+**Settled on 2026-12-12 — §13.3.** The frame now exists on both clients; the master was never the
+question.
+
+## 13. `WKT-06` and `WKT-13` closed, `WKT-14`/`WKT-15` dropped — 2026-12-12
+
+One unit over CAP-03, and two of its four rows turned out not to be builds at all.
+
+### 13.1 The unit's premise was stale for two rows
+
+`WKT-14` (import ZWO / ERG / MRC) and `WKT-15` (an in-app editor that writes the native format back)
+were **deleted from `docs/requirements.md` on 2026-12-07**, with their stories — CAP-03's note after
+`WKT-13` and Q3, re-affirmed, both say so in as many words. The matrix still carried them as
+`missing` design gaps, so the overnight brief asked for two frames the spec forbids. Nothing was
+built for them. Both rows are now `dropped`, struck through, with the requirement quoted, and
+CAP-03's count falls from 29 to **27 active features**. This is the failure mode the "read the row's
+evidence before building" rule exists for: the evidence column was right, the *status* was two days
+stale.
+
+### 13.2 `WKT-06` was already drawn — only the row was behind
+
+No frame was built for it. `DSN-04 · Detail — repeat 4` (phone) carries the integer control —
+`REPEATS`, value `4`, `−`/`+`, `× 10 min work block`, and the term spelled out underneath
+(`+1 block = 10 min work + 4 min recovery`) — with the profile redrawn to four blocks and the
+estimate rebuilt (`74:00`, `598 kJ`, `load 72`, `requested 74:00 · built 74:00`, `4 blocks fit inside
+the 90:00 bound`). `DSN-04 · Detail — duration capped` is the bound case (`max 84:30`,
+`Template max 84:30 — 90:00 was refused, not stored`), and `DSN-04 · Detail — laptop` carries the
+same control as `REPEATS 3` with `rep-dec`/`rep-inc`. All three were exported again tonight and read
+clean; the row moved to **shown** with those frames cited.
+
+### 13.3 `WKT-13` — the library-error frames
+
+Two new frames, built the same way: a `COULD NOT LOAD · 4 FILES` block above an untouched, fully
+visible library, one row per rejected file, each row carrying the file name, the reason in the
+athlete's words, its line and — on the phone — `nothing from this file was loaded`.
+
+| Frame | Position | Size | Content |
+|---|---|---|---|
+| `DSN-12 · Library error — phone` | `414, 22 348` | 390 × 844 | header `Workouts` / `8 templates · 4 could not load`; four 80-high rows; `Fix the file where it sits — the library reloads when it changes.`; `YOUR WORKOUTS` + the 30-minute group below (the list runs off the frame edge, nothing filtered) |
+| `DSN-12 · Library error — laptop` | `1 488, 23 272` | 1440 × 900 | nav rail with `Workouts` active, four 64-high rows, the same fix line, `YOUR WORKOUTS` + three groups |
+
+The four reasons are the four failures of §8.2: zero-length segment (`threshold-2x15.yaml`,
+`Segment 3 is 0:00 — give it a length, or delete it.`), two repeat groups
+(`microbursts-30-30.yaml`, `Two repeat groups — a template may declare only one.`), a missing target
+(`over-under-3x12.yaml`, `Segment 3 has no target — set watts or % FTP.`) and an unreachable FTP
+reference (`sprint-ladder.yaml`, `Asks for FTP 300 W — the athlete FTP is 225 W. Change the file or
+the FTP.`).
+
+Two rules shaped the drawing. **Semantic colour never travels as text tint alone**, so the state is a
+6 px danger dot beside the section label and a 3 px `#FF6B6B` bar down each row; every word stays in
+`text.primary` / `text.secondary`. **The library is never hidden**, so this is a block at the top of
+the library rather than a sheet or a dialog — the rejected files are the news, the rest of the list
+is still the screen.
+
+Both frames were exported after their last edit and read clean, no overlap with any other board
+(102 root boards, 0 overlaps). The `.yaml` names are illustrative: §8.2 fixes the template *model*
+and says nothing about an extension, and the folder is the athlete's.
+
+### 13.4 Two defects found while reading the library
+
+1. **The laptop nav rail showed `History` active on every screen.** `cmp / nav-rail` hard-codes the
+   `active-bg` bar at the History slot (local `y 120`) and **no** frame overrode it — ten rail
+   instances, all wrong, including `L01 Workouts`, `L07 Settings` and `L08 Devices`. Fixed tonight on
+   `L01` and in the new frame (bar at local `y 72`, the Workouts slot, both exported). The other nine
+   laptop frames still carry it. The durable fix is a rail master with **no** active bar plus one
+   per-frame bar, which is a sweep-sized change: recorded here, not silently half-done.
+2. **`L01`'s `New workout` primary led nowhere.** WKT-15 was deleted on 2026-12-07, so the button's
+   destination no longer exists in the spec. `action-new` is now `visible = false` on `L01`. If
+   SYNC-14's structured-workout import ships, that slot is where `Import` belongs.
+
+### 13.5 Counts
+
+Counted from the rows themselves, not from the per-capability lines:
+**61 shown · 38 partial · 27 missing · 13 interaction only — 139 active features**, plus 11 `dropped`
+rows kept for traceability (2 in CAP-03, 9 in CAP-05). CAP-03 is now 14 shown / 8 partial / 5
+interaction / 0 missing.
+
+Several per-capability lines above still carry the numbers of the batch that wrote them and no longer
+agree with their own rows (§11.5 quotes 46 / 45 / 37 / 13, which was already stale before tonight).
+Recutting them is the `sweep` unit's job; tonight only CAP-03's line was touched, because CAP-03 is
+the block that changed.
