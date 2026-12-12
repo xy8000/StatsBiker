@@ -100,7 +100,17 @@ The existing `Intervals.icu` destination stays; the two new entries are Strava a
 |---|---|---|
 | `Intervals.icu` | Connected | `synced 4 min ago` |
 | `Strava` | Connected | `upload 2847193642 · ride 8f3c2a1b` |
-| `Garmin Connect` | Not connected | `Pull-only · JSON, FIT` |
+| `Garmin Connect` | Connected | `Pull-only · JSON, FIT` |
+
+**One state, one truth (12-12).** Garmin read `Not connected` while its queue row said
+`importing 12 of 40` — a destination that is importing is connected. Both `dest-garmin` tiles now
+say `Connected` with Strava's treatment (phone dot `#3DD68C`, chip label `12/600` `#A7B1C0`;
+laptop value `13/400` `#A7B1C0`), and the `Pull-only · JSON, FIT` meta stays. Neither tile moved:
+phone 358 × 72 at 16,9784 (label box 246,9798 · 96 × 44), laptop 1152 × 56 at 264,19504 (value
+box 564,19504 · 828 × 56). The import queue rows are untouched. Export diff, one edit each:
+`12 Sync` 212 px in 32,276→306,301, `L10 Sync` 147 px in 1313,246→1341,256 — both inside the
+Garmin tile, so 43/71 text nodes and 1/8 text overlaps are unchanged, roots 127 with 0 root
+overlaps either side.
 
 **Rate limit is one row, not a sentence.** The Strava queue row (`Strava upload`) carries
 `Later · next attempt 15:10` under a `Queued` chip — the same label/meta/chip language as the
