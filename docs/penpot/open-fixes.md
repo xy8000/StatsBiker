@@ -39,8 +39,8 @@ The previous pass had put the ERG/SIM control on the wrong screen (`01`, item 16
    wide right-aligned at 296 and `unit` 32 wide right-aligned at 424, so the number and its unit end
    8 px left of the `+`. `L06` had the same defect — two 190-wide controls floating in a 1152 row at
    x=193 and x=769, i.e. 193 vs 177 inside their halves — so both are now 560×96 at (0,429) and
-   (592,429), one per half-column. The master stays the compact 190 variant for `L02`'s three-in-a-
-   column stack; the wide rows are instance overrides on those four control places only.
+   (592,429), one per half-column. The master stays the compact 190 variant; every screen stepper is
+   an instance override — `L02`'s three rows are 640 × 96 since 2026-12-12, the four wide rows 560 × 96.
 5. **L06 — `Continue` sits too high.** → **done (already in place, no edit).** `btn-continue` is
    200×40 at (1216,820), bottom edge 860.
 6. **L08 — fallback rows.** → **done (already in the file).** `row-fallback-trainer` at y320 and

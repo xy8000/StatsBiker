@@ -45,8 +45,9 @@ is the target, and the preview profile is the session's own shape in its zone co
 
 ## L02 Ready to ride
 
-- Left column 640: three steppers in a 2-column grid (FTP, max HR, scale) each
-  312 × 56, then the mode split control 640 × 44 (ERG / SIM).
+- Left column 640: one stepper row per value (FTP, max HR, scale), each 640 × 96 —
+  `−` 44 × 44 at x264, value slot 86 × 44 centred at 541, `+` 44 × 44 at x860 — then
+  the mode split control 640 × 44 (ERG / SIM) and the read-only planned-duration block.
 - Right column 488: devices table — five rows 56 high, columns
   `Category · Device · Status`, status text plus dot, never colour alone.
 - Footer: `GO` primary 488 × 40 aligned to the right column, `Back` text action left.
