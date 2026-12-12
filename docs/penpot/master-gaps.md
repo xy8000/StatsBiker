@@ -426,6 +426,21 @@ and their roles stay in the `MEMBERS` table above; removing the sentence left
 the chip as the block's only content and no empty band (the next label starts
 at `y = 408`, 44 px under the chip).
 
+## Covered in this pass (2026-12-12)
+
+| Master | Property | Instances | Covered |
+| --- | --- | ---: | --- |
+| `cmp / notice-badge` | `Tone` × 4 | 10 | every phone notice affordance on the page; no `notice-hit` board left |
+| `cmp / device-table-row-wide` | `Density` × 2 | 11 | `L08 Devices` (7 × 56) and `DSN-01 · Add device` (4 × 52) |
+| `cmp / notice-card` | `Tone` × 4 | 0 | the expanded-notice definition; **no home yet** — see Open gaps |
+| `cmp / chart-frame` | — | 0 | nothing; it is the wrong vehicle (see Open gaps) |
+
+Still hand-built in these families after the pass, each in one frame: `L09`'s
+`action-pause`/`action-sim` pair inside the rail band, `DSN-03 · Setpoint`'s
+`rail-phase`/`rail-lifecycle`/`rail-tone` lines (the last ends flush on the band's
+bottom edge), `DSN-03 · Rail — three notices`'s `rail-count` text, and the five
+`DSN-04` charts' entire data layers.
+
 ## Open gaps
 
 - **`cmp / device-row` does not exist.** A dot plus a 15/600 name (and often a
@@ -434,25 +449,32 @@ at `y = 408`, 44 px under the chip).
   nearby and role`, one in `— failed`) and the four add-device tiles. Each was
   centred in place for this pass; the next one that drifts has no master to
   hold it.
-- **`cmp / notice-card` does not exist.** The expanded notice in the laptop rail
-  (`notice-card`, 288 × 236: `severity-stripe` 3 px, `severity-icon` 16 × 16,
-  title 13/600, phase label, body, split action pair, caption) is hand-built in
-  both `DSN-03 · Rail` frames. Its stripe and icon already follow the tone
-  ladder, but the card is not an instance, so a fix there reaches two frames
-  only. It is the next master the notice system needs.
-- **`cmp / notice-badge` does not exist.** The phone header affordance
-  (`notice-hit` 44 × 44: `notice-icon` 26 × 26 triangle + `!` mark at 18/600,
-  `count-badge` 20 × 20 at `25, −4`) is hand-drawn in six frames. It is an
-  affordance, not a notice row, so it stayed out of the tone pass — the triangle
-  takes the worst open tone by hand, which is the same defect one level up.
-- `cmp / chart-frame` (464 × 300, `plot` group empty) is the pattern the charts
-  should inherit, but the page holds no instance of it beyond its own main
-  instance: all five `DSN-04` profile charts are hand-built boards. Until a
-  screen instantiates the master, an edit there reaches no chart — the five
-  panels were fixed in place. Its `lane-caption` at `0, 0` also encodes neither
-  shell (tick labels sit right of the plot, gutter is 0), so a chart that
-  instantiated it today would inherit a third geometry: rebuild it from the card
-  row above before the first instance.
+- **`cmp / notice-card` exists, and what it replaced does not.** The 288 × 236 expanded card
+  (`severity-stripe` 3 px, `severity-icon` 16 × 16, title 13/600, phase label, body, split action
+  pair, caption) is now one master with a `Tone` property — but it has **0 instances**, because the
+  shape it describes is gone: the 236-high card was the old right-hand `notice-rail` column, retired
+  by the §9.6 pass, and every laptop rail is now a 984 × 56 band. The card cannot sit in a 56 px
+  reserved slot, so it is a *planned* master waiting for one of two homes (a `DSN-03 · Notice
+  expanded — laptop` frame, or the `Setpoint` band whose three meta lines already overflow). Until
+  then the phase label, tone flag and action pair are still drawn per frame in `L09` and
+  `DSN-03 · Setpoint`, one frame each. Anatomy and the two boxes: `component-inventory.md`.
+- **`cmp / notice-badge` exists and is adopted in all ten frames that drew it.** Ten hand copies,
+  not six; two of them carried count badges with the tone already disagreeing with their own
+  triangle, and one carried a third, hand-drawn "cleared" state. One master, property `Tone`
+  (warning | success | info | danger), with `count-badge`, `count-badge-label`, `cleared-token` and
+  `cleared-num` as hidden slots. Zero hand-drawn `notice-hit` boards remain on the page.
+- `cmp / chart-frame` (464 × 300, `plot` group empty) is **the wrong vehicle for the five `DSN-04`
+  charts and stays at 0 instances.** Measured: the charts are 984 × 484, 736 × 460 and 358 × 240,
+  with 52 / 68 / 59 / 68 / 59 children — 42–50 rectangles and paths of data per chart, which a
+  component copy cannot receive and a 464 × 300 box cannot hold. All five stay as they are. The
+  replacement is a `chart-panel` family (one variant per size class, furniture only, data drawn as
+  siblings), not this master; do not instantiate `chart-frame` in the meantime.
+- **The `L08` and `DSN-01 · Add device` tables are no longer hand-built.** `cmp /
+  device-table-row-wide` (1152 wide, grid `0 / 260 / 560 / 884 / 1080`) with `Density` =
+  `Regular` (56, signal bars) | `Compact` (52, signal word, heavier priority, own divider) now
+  carries all 7 `L08` rows and all 4 `Add device` rows at their original boxes. A second variant was
+  used rather than a resize because resizing an instance leaves every 56-high cell box in a 52-high
+  row.
 - `DSN-04 · Detail — phone` has no zone legend under its profile chart while the
   laptop frame has one. Parity is unbuilt, not a layout defect.
 - The `PLAN` panel still carries a `DURATION` stepper (`dec2`/`inc2` in the phone
@@ -616,11 +638,15 @@ visibility.
   permissions, because the phone row has a dot and a right-aligned state word rather than the laptop's
   24 px checkbox, action column and status icon. `cmp / permission-row` is the laptop composition;
   the phone one stays on `list-tile` until it gets a `permission-row-phone`.
-- **`L08 Devices` and `DSN-01 · Add device` tables.** 7 + 4 rows at 1152 wide on their own column grid
-  (`0 / 260 / 560 / 884 / 1080`), single-line cells, 52 px rows on Add device. Still a gap.
+- **`L08 Devices` and `DSN-01 · Add device` tables — closed.** 7 + 4 rows at 1152 wide on the
+  `0 / 260 / 560 / 884 / 1080` grid are now instances of `cmp / device-table-row-wide`
+  (`Density = Regular` at 56, `Density = Compact` at 52), at their original boxes.
 - **`L12 History` / `DSN-06` ride rows.** Eight children per row, a different anatomy (no chip, no
   switch, a row-level action).
-- **`cmp / notice-card` and `cmp / notice-badge`.** Unchanged from Open gaps.
+- **`cmp / notice-badge` — closed** (ten instances, four hidden slots). **`cmp / notice-card` — the
+  master exists but has no home**: the 236-high card cannot live in the 56 px rail band. What is
+  still hand-built, one frame each: `L09`'s `action-pause`/`action-sim` pair and
+  `DSN-03 · Setpoint`'s `rail-phase`/`rail-lifecycle`/`rail-tone` lines.
 
 **Rule for a new phone or laptop row.** Check the family first: toggle → `cmp / toggle-row` + nested
 switch; queue (laptop) → `cmp / queue-row` + chip `State`; permission (laptop) → `cmp / permission-row`

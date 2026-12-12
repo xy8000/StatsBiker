@@ -9,10 +9,10 @@ StatsBiker Penpot file.
 | Property | Value |
 | --- | --- |
 | Board origin | `-2600, 0` |
-| Board size | `2600 × 3230` (was `2600 × 2932`; the row masters added 2026-12-12 sit in a new band at `y = 2920…3192`) |
+| Board size | `2600 × 4100` (was `2600 × 3230`; the three backlog masters added 2026-12-12 sit in a new band at `y = 3260…3972`) |
 | Gutter | `32 px` horizontal and vertical |
-| Masters | 52 (was 51 before `statement-block`, 50 before `link-score`; 46 before `switch`, `toggle-row`, `queue-row` and `permission-row`; 44 before `pref-row-wide` + `device-table-row`; 43 before `dialog`; 31 before the device rows) |
-| Board children | 61 = 52 masters + 7 `caption / …` strips + `Text` + 1 stray (`cluster-row-phone-tmp` at `-3300, 2500` outside the board) |
+| Masters | 55 (52 before `notice-badge`, `notice-card` and `device-table-row-wide`; 51 before `statement-block`, 50 before `link-score`; 46 before `switch`, `toggle-row`, `queue-row` and `permission-row`; 44 before `pref-row-wide` + `device-table-row`; 43 before `dialog`; 31 before the device rows) |
+| Board children | 64 = 55 masters + 7 `caption / …` strips + `Text` + 1 stray (`cluster-row-phone-tmp` at `-3300, 2500` outside the board) |
 
 The board is laid out as five horizontal bands, in this order:
 
@@ -86,6 +86,9 @@ not change instance counts.
 | 32 | `chart-frame` | charts | -2600 | 2496 | 464 | 300 | 0 |
 | 33 | `pref-row-wide` | form controls | -1416 | 1288 | 1152 | 56 | 18 |
 | 34 | `device-table-row` | form controls | -1416 | 1368 | 808 | 56 | 9 |
+| 35 | `notice-badge` — variant container, property `Tone` | cards and dialogs | -2600 | 3260 | 332 | 104 | 10 |
+| 36 | `notice-card` — variant container, property `Tone` | cards and dialogs | -2600 | 3420 | 1308 | 296 | 0 |
+| 37 | `device-table-row-wide` — variant container, property `Density` | form controls | -2600 | 3760 | 1212 | 212 | 11 |
 
 The seven `caption / …` strips and the `Text` element were deliberately left where
 they were (see "Known, out of scope"); they are not part of the grid and are excluded
@@ -834,3 +837,173 @@ The path was corrected to `cmp` afterwards (`comp.path = 'cmp'` works), and the 
 `cmp / statement-block` explicitly. Two library entries still have no path at all: `switch` and
 `segmented-3`.
 
+## The notice and device-table backlog — three masters (2026-12-12)
+
+The rule in force: anything drawn by hand more than twice is a component, checked against this
+inventory before the first shape. These three close that backlog for the notice affordance and the
+wide device table. Boxes are page-absolute unless marked "parent-relative".
+
+### `cmp / notice-badge` — the phone header affordance
+
+**Measured before building.** Ten `notice-hit` boards, not six: `04 Workout (gauge)`, the
+`background-04` backdrop inside `11 Notice dialog`, `DSN-02 · Stale — phone workout`,
+`DSN-02 · Gap token — phone stats`, `DSN-02 · Reconnect — phone workout`,
+`DSN-03 · Notice icon — phone gauge`, the `background-04` backdrop inside
+`DSN-03 · Notice dialog — phone`, `DSN-03 · Recoverable — phone`, `DSN-03 · Resolved — phone`,
+`DSN-03 · Warm-up — tone and icon`. All ten were 44 × 44 at parent `306, 2` inside the frame's
+`gauge` board. Nine drew the triangle `#F5A524` (warning); `DSN-03 · Warm-up` drew `#A7B1C0` (info)
+by hand. Two carried a count badge (`DSN-03 · Notice icon` → `2`, label tinted `#F5A524`;
+`DSN-03 · Warm-up` → `1`, label `#F2F5F9` — the tone already disagreed with its own triangle).
+`DSN-03 · Resolved` carried a third, hand-drawn state: `cleared-token` 22 × 22 radius 11 + `cleared-num`
+`1`, with the icon hidden.
+
+**Container.** `332 × 104` at `-2600, 3260`; property `Tone` = `warning` | `success` | `info` |
+`danger`; four variant components, `variantError` `null`.
+
+| Child | Box (parent-relative) | Notes |
+| --- | --- | --- |
+| `notice-icon` | `9, 9` · 26 × 26 | transparent board |
+| `notice-icon / triangle` | `0, 0` · 23 × 21 | path, fill = the tone |
+| `notice-icon / mark` | `-2, 0` · 26 × 26 | `!` 18/600 `#0E1116`, centred on the triangle's centroid |
+| `count-badge` | `25, -4` · 20 × 20 | radius 10, `#1F2630`; **hidden by default** |
+| `count-badge-label` | `25, -4` · 20 × 20 | 12/600, centred, fill = the tone; **hidden by default** |
+| `cleared-token` | `9, 9` · 22 × 22 | radius 11, `#1F2630`; **hidden by default** |
+| `cleared-num` | `9, 9` · 22 × 22 | `1` 11/600 `#A7B1C0`, centred; **hidden by default** |
+
+**Tone mechanism.** One variant property, four master copies; the variant itself carries the hex on
+`triangle` and `count-badge-label`. A frame sets the tone by instantiating the matching variant
+(`components.variants.variantComponents().find(v => v.variantProps.Tone === 'info').instance()`) or,
+on an existing copy, `switchVariant(0, 'info')`. Nothing else about the badge changes with tone — the
+`!` stays `#0E1116`, the badge surface stays `#1F2630`.
+
+**Adoption (10 copies, 0 hand-drawn left).**
+
+| Frame | Instance box (page) | Tone | Overrides |
+| --- | --- | --- | --- |
+| `04 Workout (gauge)` | 322, 4482 | warning | none |
+| `11 Notice dialog` (`background-04`) | 322, 5406 | warning | none |
+| `DSN-02 · Stale — phone workout` | 322, 24482 | warning | whole copy hidden (as before) |
+| `DSN-02 · Gap token — phone stats` | 322, 25406 | warning | whole copy hidden (as before) |
+| `DSN-02 · Reconnect — phone workout` | 736, 24482 | warning | whole copy hidden (as before) |
+| `DSN-03 · Notice icon — phone gauge` | 736, 29382 | warning | `count-badge` + label shown, `2` |
+| `DSN-03 · Notice dialog — phone` (`background-04`) | 322, 30306 | warning | none |
+| `DSN-03 · Recoverable — phone` | 736, 30306 | warning | none |
+| `DSN-03 · Resolved — phone` | 322, 31230 | warning | `notice-icon` hidden; `cleared-token` + `cleared-num` shown |
+| `DSN-03 · Warm-up — tone and icon` | 322, 29382 | info | `count-badge` + label shown, `1` |
+
+Every box is identical to the drawing it replaced (`306, 2` in `gauge`), verified by export of
+`DSN-03 · Notice icon — phone gauge` and `DSN-03 · Warm-up — tone and icon`. The four hidden slots
+mean a new frame never draws a count pill or a cleared token by hand.
+
+### `cmp / notice-card` — the expanded notice (built, **not adopted**)
+
+**Measured before building: the card does not exist.** A full recursive sweep of all 114 page boards
+for a 288 × 236 shape, and for any layer named `notice-card`, `severity-stripe`, `severity-icon` or
+`phase`, returned **zero hits**. The expanded card was the right-hand `notice-rail` column
+(320 × 700 at `1088, 32160`) of the old `DSN-03 · Rail` layout, and it was **retired deliberately**:
+the 2026-12-12 §9.6 pass recorded `DSN-03 · Rail — three notices` "stacked a 236-high card plus two
+44-high rows" as a **violation** of rule 4 (one notice visible at a time, the rest behind a count)
+and replaced it with one row + `3 open` (`coverage-matrix.md` §11.3). The rail is now a full-width
+984 × 56 band at the top of the chart panel in every laptop ride.
+
+**What the rails carry today** (measured, parent-relative inside `graph`):
+
+| Frame | Band content |
+| --- | --- |
+| `DSN-03 · Rail — laptop ride` | `rail` 984 × 56 at `0, 0`, `rail-rule` 984 × 1 at `0, 55`, `cmp / notice-row` 740 × 44 at `12, 6` (warning) |
+| `DSN-03 · Rail — three notices` | same + `rail-count` text `3 open`, 70 × 16 at `902, 20` |
+| `L09 Notice rail` | same + hand-drawn `action-pause` 96 × 32 at `772, 12` and `action-sim` 96 × 32 at `876, 12` |
+| `DSN-03 · Setpoint — laptop ride` | same + hand-drawn `rail-phase`/`rail-lifecycle`/`rail-tone`, 220 wide at `764, 10 / 28 / 44` — the last one ends flush on the band's bottom edge |
+
+**The master exists so the expanded state has one definition**, `288 × 236`, property `Tone`
+(warning | success | info | danger), fill `#1F2630`, radius 12, `clipContent` true:
+
+| Child | Box (parent-relative) | Notes |
+| --- | --- | --- |
+| `severity-stripe` | `0, 0` · 3 × 236 | fill = the tone, square corners inside the card radius |
+| `severity-icon` | `16, 20` · 16 × 16 | path, fill = the tone |
+| `title` | `40, 18` · 232 × 20 | 13/600, fill = the tone — the icon and stripe already carry the state, so the tint is never the only signal |
+| `phase` | `16, 46` · 256 × 14 | 11/600 `#A7B1C0`, e.g. `PHASE · WARM-UP` |
+| `body` | `16, 68` · 256 × 74 | 12/400 `#A7B1C0`, line-height 1.5 |
+| `action-pair` | `16, 156` · 256 × 32 | **hidden slot**; `action-pause` 124 × 32 primary (`Pause`) + `action-sim` 124 × 32 secondary at `132, 0` (`Sim`) — the NTC-04 fixed pair |
+| `caption` | `16, 200` · 256 × 14 | **hidden slot**; 11/400 `#A7B1C0`, e.g. `cleared automatically in 8 s` |
+
+**Why it is not adopted, and what would adopt it.** A 236-high card cannot sit in a 56 px reserved
+band, and §9.6 rule 1 forbids reclaiming the band's height; placing it over the plot would change
+what the two rail frames render, which this pass forbids. It is therefore a **planned** master
+(0 instances) with two named homes: a new `DSN-03 · Notice expanded — laptop` frame that opens the
+card from the band as a popover, or the `Setpoint` frame, whose three hand-drawn meta lines overflow
+the band by exactly the amount the card's `phase`/`body`/`caption` slots are sized for. Until one of
+those is decided, the roll-up defect stays where it was: phase, tone flag and the action pair are
+drawn per frame (`L09`, `Setpoint`), and a change to them reaches one frame each.
+
+### `cmp / device-table-row-wide` — the wide device table
+
+**Measured before building.** `L08 Devices` draws 7 rows of **1152 × 56** at page `1752, 18444 …
+18780` on pitch 56, dividers between them (`div-*` 1152 × 1), inside `table`:
+columns `category` `0 / 260`, `device` `260 / 300`, `connection` `560 / 300`, signal bars 16 × 20 at
+`860, 18` with `signal-label` `884 / 172`, `priority` `1080 / 72`. `DSN-01 · Add device — laptop`
+draws 4 rows of **1152 × 52** at `1752, 36292 … 36448` on pitch 52 inside `table-backdrop`, same
+column origins, but the signal cell is a single word (`Good` / `Degraded` / `Lost`) at `860 / 220`,
+`priority` is 15/600 rather than 13/400, and each row carries its own `div` at `0, 51`.
+The existing `cmp / device-table-row` is **808 wide with five columns including a `SIGNAL` column at
+its own scale** — neither table's geometry, so it could not host either.
+
+**Container.** `1212 × 212` at `-2600, 3760`; property `Density` = `Regular` (1152 × 56) |
+`Compact` (1152 × 52); two variant components.
+
+| Child | Box (parent-relative) | Regular | Compact |
+| --- | --- | --- | --- |
+| `category` | `0, 0` · 260 × h | 13/400 `#A7B1C0`, vertically centred | same, h = 52 |
+| `device` | `260, 0` · 300 × h | 15/600 `#F2F5F9` | same, h = 52 |
+| `connection` | `560, 0` · 300 × h | 13/400 `#A7B1C0` | same, h = 52 |
+| `conn-dot` | `560, 24` · 8 × 8 | hidden — shown for a status-dot row, text moves to `576` | same |
+| `signal` | `860, 18` · 16 × 20 | three bars 4 wide, 12/16/20 tall, pitch 6 | **hidden** |
+| `signal-word` | `860, 0` · 220 × h | hidden | shown, 13/400 `#F2F5F9` |
+| `signal-label` | `884, 0` · 172 × h | 13/400 `#A7B1C0` | **hidden** |
+| `priority` | `1080, 0` · 72 × h | 13/400 `#A7B1C0` | 15/600 `#F2F5F9` |
+| `div` | `0, h-1` · 1152 × 1 | hidden | shown, `#2A3340` |
+
+**Why a second variant and not a resize.** A row's cells are 56-high text boxes with
+`verticalAlign: center`; resizing an instance to 52 does not resize its children, so every cell would
+keep a 56-high box in a 52-high row and the text would sit 2 px low — the exact defect the "resizing
+an instance does not resize its children" rule records. The compact table also renders its signal as
+a word rather than a bar trio, and its `priority` is a heavier weight; that is a different cell, not
+a shorter one. One grid, two densities, geometry preserved: `Density` is the property.
+
+**Adoption (7 + 4 rows, 0 hand-drawn left).** `L08 Devices` `table`, `Density = Regular`, at
+`1752, 18444 / 18500 / 18556 / 18612 / 18668 / 18724 / 18780` (Power measurement, Cadence,
+Heart rate, Trainer control, Second power, Trainer, Power), bars set per row (green `#3DD68C`,
+amber `#F5A524` for the weak HR row, `#2A3340` for the absent ones), the two fallback rows showing
+`conn-dot` with `Not configured` at `576`. `DSN-01 · Add device — laptop` `table-backdrop`,
+`Density = Compact`, at `1752, 36292 / 36344 / 36396 / 36448` (Power · Assioma Duo,
+Cadence · Wahoo cadence, Heart rate · Garmin HRM-Dual, Trainer control · Wahoo Kickr V5). Both
+frames exported after adoption: the tables read as before, same row boxes, same column edges.
+
+### `cmp / chart-frame` — verdict: the wrong vehicle, 0 of 5 adopted
+
+**Measured.** The five `DSN-04` charts are three different sizes and three different data layers:
+
+| Frame | Chart board | Box | Plot area | Axis furniture | Children |
+| --- | --- | --- | --- | --- | --- |
+| `DSN-04 · Target in SIM — laptop ride` | `graph` | 984 × 484 at `424, 88` | x `64…896` (832), y `78…431` (353) | power ticks `0…56` left, `hrtick-*` `904…976` right (72 gutter), `xlabel-*` at y `443` | 52 |
+| `DSN-04 · Detail — laptop` | `profile-panel` | 736 × 460 at `264, 104` | x `34…722` (688), y `74…378` | power ticks `0…30`, x labels at y `384`, FTP line + label | 68 |
+| `DSN-04 · Detail — phone` | `profile` | 358 × 240 at `16, 84` | x `34…344` (310), y `56…212` | power ticks `0…30`, x labels at y `218` | 59 |
+| `DSN-04 · Detail — repeat 4` | `profile` | 358 × 240 at `16, 84` | as above (4 repeats, 74 min) | as above | 68 |
+| `DSN-04 · Planned — one tap to detail` | `profile` | 358 × 240 at `16, 84` | as above | as above | 59 |
+
+`cmp / chart-frame` is **464 × 300** with an empty `plot` group, a `lane-caption` at `0, 0`, tick
+labels right of the plot and a 0 px gutter — a third geometry that matches none of the five, and its
+`464 × 300` matches no chart on the page. All five charts must be converted **completely** or not at
+all: a component copy cannot take a child, and each chart's data layer is 42–50 rectangles and paths
+(segments, boundaries, block fills, traces, cursor) plus 16–25 texts whose count differs per frame —
+`Detail — laptop` has 42 rectangles, `repeat 4` has 50. An instance cannot carry that; it would
+render the master's fixed furniture with no plot and demand 40+ shapes floated over it as siblings.
+
+**Verdict: 0 adopted, all five stay as they are.** The master is the wrong vehicle. What the file
+actually needs is a `chart-panel` **family** — one variant per size class (984 × 484, 736 × 460,
+358 × 240) carrying only the furniture (`panel-label`, `panel-meta`, axis titles, the tick ladder as
+hidden slots, `ftp-line`), with the data layer drawn as sibling shapes on the frame, exactly the way
+`cmp / link-score` is instanced beside a card it cannot be a child of. Until that family exists,
+`cmp / chart-frame` stays at 0 instances and must not be instantiated: a chart that took it today
+would inherit the 464 × 300 box and lose its plot.
