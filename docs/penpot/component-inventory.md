@@ -11,8 +11,8 @@ StatsBiker Penpot file.
 | Board origin | `-2600, 0` |
 | Board size | `2600 × 3230` (was `2600 × 2932`; the row masters added 2026-12-12 sit in a new band at `y = 2920…3192`) |
 | Gutter | `32 px` horizontal and vertical |
-| Masters | 51 (was 50 before `link-score`; 46 before `switch`, `toggle-row`, `queue-row` and `permission-row`; 44 before `pref-row-wide` + `device-table-row`; 43 before `dialog`; 31 before the device rows) |
-| Board children | 60 = 51 masters + 7 `caption / …` strips + `Text` + 1 stray (`cluster-row-phone-tmp` at `-3300, 2500` outside the board) |
+| Masters | 52 (was 51 before `statement-block`, 50 before `link-score`; 46 before `switch`, `toggle-row`, `queue-row` and `permission-row`; 44 before `pref-row-wide` + `device-table-row`; 43 before `dialog`; 31 before the device rows) |
+| Board children | 61 = 52 masters + 7 `caption / …` strips + `Text` + 1 stray (`cluster-row-phone-tmp` at `-3300, 2500` outside the board) |
 
 The board is laid out as five horizontal bands, in this order:
 
@@ -775,3 +775,48 @@ inheriting, not overriding. The `-1416` head was re-written in the closure pass 
 `8/0/0/8` · `0/8/8/0`; all 22 `cmp / segmented` shapes on the page (1 container, 2 heads, 19
 instances) now agree. A master edit is not proven by the master alone: read the one instance whose
 variant you changed.
+
+## `cmp / statement-block` — three hand-drawn blocks promoted (2026-12-12)
+
+**Why it exists.** The CAP-08 batch left the same anatomy hand-drawn in three places: a section label,
+a 1152 px rule and four or five statement lines at a fixed pitch. Three frames is past the
+"third hand-drawing becomes a component" line, so the blocks were converted in one pass rather than
+extending the pile.
+
+| Property | Value |
+| --- | --- |
+| Master | `statement-block` (library path `cmp`), 1152 × 200 |
+| Position | `-1342, 3016` on `COMPONENTS` (page `-1342, 3016`), right of `queue-row`, below `device-row-tile` |
+| Anatomy | `label` 400 × 20 at `0, 0` (12/600 `#A7B1C0`) · `rule` 1152 × 1 at `0, 24` (`#2A3340`) · `line-0…5` 1128 × 20 at `0, 50 + 26 k` (13/400 `#A7B1C0`) |
+| Slots | six line slots; `line-4` and `line-5` hidden in the master |
+| Board fill | none (`fills = []`), no stroke, no layout system |
+
+**Instances (3).** Every string is an override; the label box stays 400 wide and grows with its text
+(the conflict label reads 203 px of ink in it).
+
+| Frame | Block at | Label | Lines shown |
+| --- | --- | --- | --- |
+| `DSN-10 · Cluster — no quorum — laptop` | 264, 660 | `WRITES — blocked` | 4 (`line-5` and `line-4` hidden) |
+| `DSN-10 · Cluster — proposal — laptop` | 264, 600 | `PROPOSAL — a Mirrored edit waits for the Main` | 5 (`line-5` hidden) |
+| `DSN-10 · Cluster — claim conflict — laptop` | 264, 650 | `CONFLICT — two claims, one peripheral` | 5 (`line-5` hidden) |
+
+**The conversion kept the objects' text.** Each frame's own `sec-replica`, `rule-sec-replica` and
+`blocked-line-*` / `prop-line-*` / `conf-line-*` were read for their `characters` first, the instance
+took those strings, and only then were the originals removed (they were plain shapes, not component
+descendants, so `remove()` applied). Read-back ink widths equal the originals to the pixel
+(496 / 461 / 465 / 556 on the no-quorum frame, 366 / 503 / 487 / 457 / 361 on the proposal,
+490 / 481 / 561 / 457 / 461 on the conflict) — which is the check that nothing reflowed inside the
+1128-wide boxes.
+
+**One deliberate normalisation.** The no-quorum block had grown on its own 28 px pitch with 16-high
+line boxes; the other two used 26 px and 20-high. A master carries one pitch, so the four no-quorum
+lines moved 6, 4, 2 and 0 px down and the block now ends at 804 of 900 on both 4-line and 5-line
+instances. Everything else is where it was.
+
+**Caveat recorded while building.** `createComponent([board])` returns an entry whose `name` cannot be
+set afterwards in this build — assigning `comp.name = 'cmp / statement-block'` read back as
+`statement-block`, and the `cmp /` prefix was instead taken as a *path*, leaving `path = 'cmp / cmp'`.
+The path was corrected to `cmp` afterwards (`comp.path = 'cmp'` works), and the instances were named
+`cmp / statement-block` explicitly. Two library entries still have no path at all: `switch` and
+`segmented-3`.
+

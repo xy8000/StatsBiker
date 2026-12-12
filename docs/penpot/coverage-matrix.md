@@ -1,8 +1,10 @@
 # Design ↔ requirements coverage matrix
 
-Read-only reconciliation of the 24 Penpot frames on `Page 1` against the 141 active features
+Read-only reconciliation of the 24 Penpot frames on `Page 1` against the 139 active features
 and 7 active capabilities held in OpenProject project `statsbiker` (135). Nothing in the
-design file was changed; no work package was created or edited.
+design file was changed; no work package was created or edited. The base count read 141 until
+the 2026-12-12 sweep (§18) recounted the rows from the document: 139 is the figure the matrix
+can carry, because two deleted WKT rows were still inside the old sum.
 
 - **Design source:** Penpot, `Page 1`, 12 mobile frames (390×844) and 12 laptop frames (1440×900),
   plus `COMPONENTS` (24 masters) and the MARKER board. Every frame was read child by child and
@@ -11,8 +13,11 @@ design file was changed; no work package was created or edited.
   136 (141 active features after the 2026-12-07 analysis cut; the three withdrawn rows DEV-09,
   LIVE-08 and LIVE-09 are kept). Nine analysis features (ANA-01…ANA-09) were deleted; ANA-10,
   ANA-11 and ANA-12 moved to CAP-04, CAP-02 and CAP-07. Test work package 310 was ignored. The
-  141 active feature descriptions match `docs/requirements.md` verbatim.
+  139 active feature descriptions match `docs/requirements.md` verbatim.
 - **Built:** 2026-12-07; CAP-05 cut applied the same day.
+- **Page at the 2026-12-12 sweep (§18):** 112 content boards plus `COMPONENTS` (52 library
+  entries, 61 children), extent 10 368 × 59 300, 0 root-level overlaps. §2 and §3 are maintained
+  per batch; the frame list in §1 and the element list in §5 are the 2026-12-07 read.
 
 ## How to read a status
 
@@ -78,7 +83,7 @@ are read, not inferred from their names.
 | `TV2 Workout` | TV | 1920×1080 ten-foot workout: `Sweet Spot 3×12`, `INTERVAL 4 / 7`, `203 W` / `TARGET 200 W` / `Z3`, full-width two-axis graph, `142 bpm` / `88 rpm` / `37:30` / `412 kJ`, `Live from MacBook · WLAN`. |
 | `DSN-08 · Data & privacy — phone` / `- laptop` | m / L | `ON THIS DEVICE` (rides stored, retention, schema version and migration, last backup, back up now), `OUTBOUND` (telemetry plus one switch per destination, all `Off`), `MIGRATION & ROLLBACK` (roll back to version 2, keep this backup). |
 
-## 2. The matrix (141 active features; 9 dropped)
+## 2. The matrix (139 active features; 11 dropped)
 
 `WP` is the OpenProject work-package id; the feature id is the requirement key. Frames are named
 exactly as in the layer list.
@@ -132,8 +137,8 @@ exactly as in the layer list.
 
 ### CAP-03 — Workout library and execution
 
-27 active features · **22 shown**, 0 partial, 5 interaction only, 0 missing; the two deleted rows
-`WKT-14`/`WKT-15` are kept below as `dropped` for traceability.
+27 active features · **21 shown**, 0 partial, 1 missing, 5 interaction only; the two dropped rows
+`WKT-14`/`WKT-15` (deleted 2026-12-07) and the withdrawn `WKT-28` are kept below for traceability.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -164,7 +169,7 @@ exactly as in the layer list.
 | `WKT-25` | 367 | Offer Restore starter workouts in the library settings: it re-adds any of the four that are… | `09`, `L07` | **shown** | 'Restore starter workouts' row in settings on both clients. |
 | `WKT-26` | 368 | Support a free ride (2026-12-05): a session with no plan, started from the home screen,… | `07`, `L05` | **shown** | Free ride: no plan, SIM active, elapsed and resistance as stats, no zone bar, no lap control, no live graph. |
 | `WKT-27` | 369 | Organise the library by the time the athlete has (2026-12-06): the library view opens with… | `02`, `L01` | **shown** | YOUR WORKOUTS above 30/60/90/120 groups on both clients; the heading text drifts ('120 MINUTES' on 02, '2 HOURS' on L01). |
-| `WKT-28` | 370 | ~~Let the planned duration be changed in five-minute steps, and scale the workout to it~~ | — | **dropped** | Withdrawn 2026-12-12 with the duration control itself: the five-minute stepper, its scaling order and its `45:00–90:00` bound are gone from `03`, `L02` and `DSN-04 · Detail — laptop`, and the requirement is marked `withdrawn` in `docs/requirements.md`. |
+| `WKT-28` | 370 | ~~Let the planned duration be changed in five-minute steps, and scale the workout to it~~ | — | **missing** | Withdrawn 2026-12-12 with the duration control itself: the five-minute stepper, its scaling order and its `45:00–90:00` bound are gone from `03`, `L02` and `DSN-04 · Detail — laptop`, and the requirement is marked `withdrawn` in `docs/requirements.md`. Nothing owed — counted `missing` for the same reason as `DEV-09`. |
 | `ACT-02` | 371 | Define the two actions without ending the ride: Pause stops the workout clock and releases the… | `04`, `07`, `11`, `L03`, `DSN-04 · Target in SIM — laptop ride` | **shown** | Pause and Sim/ERG controls exist on both clients; `DSN-04 · Target in SIM — laptop ride` renders the rule — target `203 W` under `REFERENCE IN SIM` while the queue runs — and `04`/`L03` say `ENFORCED IN ERG` in the ERG state, so the target's role is named in both modes. |
 
 ### CAP-04 — Ride persistence and history
@@ -269,7 +274,7 @@ under their new capabilities.
 
 ### CAP-08 — Local multi-device cluster
 
-23 features · **13 shown**, 9 partial, 1 missing, 0 interaction only.
+23 features · **18 shown**, 4 partial, 1 missing, 0 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -303,33 +308,28 @@ under their new capabilities.
 |---|---|---|---|---|---|---|---|
 | CAP-01 — Ride capture and device connectivity | 17 | 12 | 0 | 4 | 1 | 0 | 71 % |
 | CAP-02 — Live view and graphs | 16 | 11 | 1 | 3 | 1 | 0 | 69 % |
-| CAP-03 — Workout library and execution | 27 | 22 | 0 | 0 | 5 | 2 | 81 % |
+| CAP-03 — Workout library and execution | 27 | 21 | 0 | 1 | 5 | 2 | 78 % |
 | CAP-04 — Ride persistence and history | 15 | 9 | 2 | 3 | 1 | 0 | 60 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 9 | — |
 | CAP-06 — Interoperability and sync | 16 | 10 | 0 | 5 | 1 | 0 | 63 % |
 | CAP-07 — Platform and operations | 25 | 16 | 4 | 2 | 3 | 0 | 64 % |
 | CAP-08 — Local multi-device cluster | 23 | 18 | 4 | 1 | 0 | 0 | 78 % |
-| **Total** | **141** | **74** | **23** | **31** | **13** | **9** | **52 %** |
+| **Total** | **139** | **97** | **11** | **19** | **12** | **11** | **70 %** |
 
-Nine CAP-05 rows are `dropped` and excluded from the active totals; ANA-10, ANA-11 and
-ANA-12 are counted under their new capabilities. Three rows are withdrawn (DEV-09, LIVE-08,
-LIVE-09) and are counted as `missing` only because the status vocabulary has no value for
-"nothing owed"; they owe no design and are excluded from §4.
+Eleven rows are `dropped` and excluded from the active totals: the nine CAP-05 analysis rows plus
+`WKT-14` and `WKT-15`, deleted from `docs/requirements.md` on 2026-12-07. ANA-10, ANA-11 and ANA-12
+are counted under their new capabilities, and `PLT-23` is the matrix's key for `TV-10` (renumbered
+2026-12-07, §9). Four rows are withdrawn (DEV-09, LIVE-08, LIVE-09, WKT-28) and are counted as
+`missing` only because the status vocabulary has no value for "nothing owed"; they owe no design
+and are excluded from §4.
 
-Of the 31 `missing` rows, 11 have no user surface at all (withdrawn, internal,
-or explicitly out of scope in v1), so 20 are design gaps on a screen that should exist.
-Every one of those is named in the matrix, and §4 ranks the ten that hurt most. Counts are as
-of the 2026-12-10 export pass (§10) with the CAP-04 batch of 2026-12-11 folded in (§12 is the
-next full recount); §7–§9 are the three earlier batches of the same day.
-
-**The ranking below is stale.** The 2026-12-11 batch moved five CAP-04 rows from `missing` to
-`shown` (duplicate merge, retention, backup, the export guarantee, the ride's snapshot) and one
-to `partial` (trim without its rename/annotate fields), so CAP-04 is no longer the weakest
-capability: 11 of its 15 rows are now evidenced and only three are `missing`, all internal.
-CAP-06 (7 missing) takes the first place; the sweep re-ranks this table and §4 with the same
-pass that writes §12. The overnight batch of the same night then took six CAP-01 rows (DEV-01,
-DEV-02, DEV-04, DEV-11, ERG-01, ERG-02), LIVE-05 and NTC-01 from `partial` to `shown`: CAP-01 is 12/17
-with no partial left, CAP-02 is 11/16 with only the window geometry and the layout picker open.
+Of the 19 `missing` rows, 12 have no user surface at all (withdrawn, internal, or explicitly out of
+scope in v1: `DEV-12`, `DATA-01`, `DATA-06`, `DATA-11`, `SYNC-13`, `PLT-18`, `PLT-20`, `CLU-14`, and
+the four withdrawn rows), so **7 are design gaps** on a screen that should exist: `DEV-03`,
+`ERG-04`, `LIVE-07`, `SYNC-10`, `SYNC-11`, `SYNC-12`, `SYNC-14`. The other 11 open rows are
+`partial`, each naming one missing element. Every one is named in the matrix and §4 ranks the ten
+that hurt most. The figures are the 2026-12-12 sweep's (§18) and are counted from the rows above,
+not from an earlier total.
 
 ### Weakest coverage
 
@@ -338,23 +338,18 @@ evidence (`shown` + `partial`):
 
 | Rank | Capability | Evidenced | Missing | Why it is weak |
 |---|---|---|---|---|
-| 1 | CAP-04 — Ride persistence and history | 5/15 (33 %) | 9 | The summary, history and export are drawn; trim, duplicate merge, retention and the snapshot provenance behind a ride's FTP still have no control anywhere. |
-| 2 | CAP-06 — Interoperability and sync | 7/16 (44 %) | 7 | The happy path, the conflict screen and the audit log are drawn; retry backoff, per-ride repair, credential entry, a second destination and field mapping are not. |
-| 3 | CAP-07 — Platform and operations | 17/25 (68 %) | 5 | Diagnostics, privacy, migration, the TV build and the cluster screen are now drawn; what is not is device trust — `PLT-07`, `PLT-08` and `PLT-13` have no screen and `PLT-06`'s complete replica is stated nowhere. |
-| 4 | CAP-08 — Local multi-device cluster | 18/23 (78 %) | 5 | Four rows are fully closed and the tables are thorough, but 14 are `partial` by one named element each: the cluster's semantics — who may write, `no eligible Main`, convergence — are described in the frames' doc, not drawn on them. |
-| 5 | CAP-03 — Workout library and execution | 20/29 (69 %) | 4 | The library and the ride are well covered; repeat editing, template validation, import and the editor are not. |
-| 6 | CAP-01 — Ride capture and device connectivity | 12/17 (71 %) | 4 | Pairing, readiness, the failure states, the read-only trainer with its characteristic report, the mid-ride source switch and the setpoint machine are drawn; ANT+, vendor services and a setpoint entry in the connection log are not. |
-| 7 | CAP-02 — Live view and graphs | 13/16 (81 %) | 3 | The gauge, graph, freshness and notice surfaces are strong and the interval boundary is now one `Split` action on both clients; the 10-minute window geometry and the metric/layout picker are not. |
+| 1 | CAP-06 — Interoperability and sync | 10/16 (63 %) | 5 | The happy path, the queue, retry backoff, the conflict screen, the audit log and credential replacement are drawn; Garmin import, a Strava destination, per-field mapping, tombstone propagation and Garmin workout push are not — the whole second half of the sync story is one destination deep. |
+| 2 | CAP-01 — Ride capture and device connectivity | 12/17 (71 %) | 4 | Pairing, readiness, every failure state, the mid-ride source switch and the setpoint machine are drawn; ANT+ FE-C, vendor services, a setpoint row in the connection log and the withdrawn DEV-09 are not. |
+| 3 | CAP-04 — Ride persistence and history | 11/15 (73 %) | 3 | The three `missing` rows are internal store behaviour; what is actually open is the history filter/sort and the phone row action (`DATA-03`) and the rename/annotate fields (`DATA-08`). |
+| 4 | CAP-02 — Live view and graphs | 12/16 (75 %) | 3 | Two of the three are withdrawn (LIVE-08, LIVE-09). The real gaps are the rolling window as drawn geometry (`LIVE-02`, the only open `must` here) and the metric/layout picker (`LIVE-07`). |
+| 5 | CAP-07 — Platform and operations | 20/25 (80 %) | 2 | Both `missing` rows are architectural (one device port, one protocol implementation). The four `partial`s are the parity contract, the second layout, the offline statement and token proof. |
+| 6 | CAP-03 — Workout library and execution | 21/27 (78 %) | 1 | The single open row is the withdrawn `WKT-28`; the five `interaction only` rows are runtime. The library, the ride and the summary are the densest part of the file. |
+| 7 | CAP-08 — Local multi-device cluster | 22/23 (96 %) | 1 | `CLU-14` is out of scope without a relay. The four `partial`s name one element each: the notice set (`CLU-12`), the per-row capability column and record-only session (`CLU-15`), the in-ride strip (`CLU-19`), the peer-replacement notice (`CLU-23`). |
 
-**Weakest three, as of the 2026-12-10 figures — superseded by the note above: CAP-04 (4/15),
-CAP-06 (7/16), CAP-07 (17/25).** CAP-04 was worst by volume and worst in kind — `must`-heavy and
-missing the screens that carry the promise (export, trim, backup); that batch is now drawn. CAP-06 draws the happy path and the conflict screen but still no
-retry policy, no second destination and no credential entry. CAP-07 is third because its five
-missing rows are the device-trust set, and every CAP-08 `must` (CLU-20…CLU-23) presumes it.
-
-CAP-08 is no longer the weakest by evidence — 18 of 23 rows are evidenced — but it is the least
-*proven*: 14 of those 18 are `partial`, most by exactly one element that the row names in
-backticks. A reader should treat its 78 % as table coverage, not behaviour coverage.
+The former first places — CAP-04 at 5/15 and CAP-06 at 7/16 — date from the 2026-12-10 read and no
+longer hold: CAP-04's five missing screens were drawn on 2026-12-11 (§12) and CAP-06's DSN-07 set
+was folded back on 2026-12-12 (§14.2). CAP-06 keeps the first place on volume, not on severity: its
+five open rows are all `should`/`could`.
 
 ### Where the design is strongest
 
@@ -367,31 +362,34 @@ PLT-15 names (`Start workout` -> `Choose workout` -> `GO`) is drawn end to end o
 ## 4. The ten features whose absence hurts most
 
 Ranked by user visibility × position on the critical path (pair the devices, start a ride, ride
-it, understand it, trust the record). Statuses are as of the 2026-12-10 cluster pass; every row
-closed by the three 2026-12-10 batches (`§7`, `§8`, `§9`) has left this list.
+it, understand it, trust the record). Statuses are as of the 2026-12-12 sweep (§18). The critical
+path itself is now drawn end to end — `PLT-07`/`PLT-08`/`PLT-13`, `CLU-02`/`CLU-05`/`CLU-21`/`CLU-22`,
+`WKT-06`, `DATA-05` and `DATA-07` have all left this list since §15 and §16 — so the ranking now
+holds five open `must` rows and the `should`s behind them.
 
 | # | Feature | Status today | Why it hurts |
 |---|---|---|---|
-| 1 | `PLT-07` — Pair two of the operator's own devices (must) | missing | There is no way to make a cluster. The file now has six cluster frames, a membership table and a phone twin, and not one control that puts a second StatsBiker device on the WLAN: no QR, no rolling six-digit code, no unpair. Every v1 `must` in CAP-08 hangs off it — CLU-22 replicates "only between paired devices" and CLU-20 assumes a peer exists. |
-| 2 | `CLU-22` — Replicate only between paired devices (must) | missing | Replication is drawn without a trust scope: `REPLICATION` shows convergence per device and no line says which peers are eligible or what happens to an unpaired one. With PLT-07 absent the rule has nothing to be drawn against. |
-| 3 | `CLU-21` — Converge offline changes and state the replacement (must) | missing | An offline member is counted (`PENDING 2 changes`, `offline`) and the row's own test — the screen states that it replaced the local value — appears on no frame. Without it a discarded edit is indistinguishable from a converged one, which is the one failure the row exists to forbid. |
-| 4 | `PLT-08` — Trust a device only after pairing (must) | missing | Nothing closes the store or the sync channel to an unpaired device, and nothing shows a refusal. `Paired devices 3` on `09 Settings` is the peripheral count, not a trust list. |
-| 5 | `DATA-05` — Export (FIT / TCX / CSV) (must) | partial (DSN-11) | The action and the three states exist on both clients, but the file's content contract is the hard part: FIT laps with target power, gap events, the source-change field and a validator round trip are not on any frame. `05` itself carries the action behind its header `⋯` (`Export ride · FIT`), and the ride's row in `13` mirrors it for rides not just finished. |
-| 6 | `WKT-06` — Change a repeat count before Start (must) | missing | No repeat-count control on any of the 79 boards: the one edit that changes the shape of a session without changing its duration cannot be made. |
-| 7 | `CLU-02` — Six-digit admission with a 120 s window (should) | missing | The human half of PLT-07/08 — code shown, code presented, five attempts, removal taking effect — is drawn nowhere, so the trust model behind CLU-22 has no surface at either end. |
-| 8 | `LIVE-07` — Choose metrics and graphs per layout (should) | missing | No metric or layout picker: nothing chooses which numbers a layout shows, so the two layouts PLT-04 fixes are fixed for every athlete. |
-| 9 | `PLT-13` — Refuse a peer with an incompatible version (should) | missing | `Schema Version 3` is drawn; what happens to a peer that reports another version is not, and the row's whole point is refusing with a message instead of corrupting the store. |
-| 10 | `CLU-05` — A marginal device is ineligible for Main (should) | missing | The mesh can lose its only eligible Main and the page says nothing — `no eligible Main` appears on no frame; `DSN-10` draws the weak and lost links but not the rule that follows from them. |
+| 1 | `PLT-04` — Two layouts over the same data (must) | partial | Workout mode is drawn on both clients; the analysis layout has no frame at all, so the ride screen the athlete sees is the only layout the product has. It is also the precondition for `LIVE-07`: a second layout with no picker is a second layout nobody can configure. |
+| 2 | `LIVE-02` — Two-axis live graph with a rolling 10-minute window (must) | partial | The graph, its two axes and a window control exist; no position of the control shows a windowed axis, so the one analytic view of a live ride is a sentence rather than a drawing. |
+| 3 | `DATA-03` — History filterable by date range and template (must) | partial | Rows carry date, duration, work and sync state, but there is no filter, no sort, no workout column on the phone and no row action that reopens a ride there: the history is a list, not a query. |
+| 4 | `PLT-03` — The data-parity contract (must) | partial | The mirror now renders a read-only ride (§17.2), but nothing on it states that ride ID, timestamps, sample values, interval boundaries and summary metrics agree across clients. |
+| 5 | `PLT-05` — A ride that starts and finishes offline (must) | partial | `local only` and `not synced` imply offline recording; no screen says the app works with no network at all. |
+| 6 | `CLU-12` — The cluster notice set (should) | partial | Quorum loss and the ride queue have notices; quorum restoration, a link-score step change, a controller change, a lost peripheral, a conflict and a pending pairing request do not — and the cluster settings layout has no rail to put them in. |
+| 7 | `DATA-08` — Rename and annotate a ride (should) | partial | The sheet lists both actions and the trim handles are drawn; the surface each action opens is not. |
+| 8 | `LIVE-07` — Choose metrics and graphs per layout (should) | missing | No picker anywhere: what a layout shows is fixed for every athlete, and `PLT-04`'s second layout would arrive with no configuration story. |
+| 9 | `SYNC-11` — A Strava destination (should) | missing | One destination is drawn; the row asks for a second with its own rate limit and its own upload ID. |
+| 10 | `SYNC-12` — Explicit field mapping per destination (should) | missing | No mapping table and no per-field opt-out; `SYNC-16`'s four switches are the only control over what crosses. |
 
-Close behind: `WKT-13` (invalid-template state), `DATA-08` (the rename and annotation fields;
-`DATA-07`'s duplicate merge is drawn as of 2026-12-11), `ERG-04` (setpoint entries in the log)
-and the per-peripheral protocol and capability
-columns CLU-15 asks for. `SYNC-06` stays `missing` here but deserves a re-read: `DSN-07 · Upload
-failed` says `Repair … resets the backoff`, which implies a backoff that no frame draws.
+Close behind: `SYNC-10` (Garmin import), `ERG-04` (setpoint entries in the connection log),
+`CLU-15` (the per-row capability column and the record-only session), `CLU-19` (the in-ride strip),
+`CLU-23` (the peer-replacement notice), `PLT-14` (token proof, which no read of the text can settle)
+and the two `could` rows `DEV-03` (ANT+ FE-C) and `SYNC-14` (Garmin workout import). `WKT-13`,
+`DATA-05`, `DATA-07` and `PLT-12` are off the list: they were ranked here in earlier revisions and
+are drawn.
 
 ## 5. The reverse direction: design elements with no requirement behind them
 
-Each entry is a screen region, state or control that none of the 141 active features describes. The
+Each entry is a screen region, state or control that none of the 139 active features describes. The
 verdict says whether I read it as an unrecorded requirement (the product needs it and the spec is
 behind) or as dead UI (the spec is right and the element should go).
 
@@ -420,10 +418,10 @@ needs and the spec has no row for.
 - Evidence is limited to text (`characters`), shape names and the named sub-boards. Colour,
   arc geometry, fill and trace shape were not measured and are never used to credit a feature;
   rows where only a visual could prove the point say so.
-- Counts: 141 active features (17 / 16 / 29 / 15 / 0 / 16 / 25 / 23 by capability; nine
-  CAP-05 rows dropped). The page held 79 root boards at the 2026-12-10 cluster pass: the 24
-  frames of §1 plus the `DSN-*` and `TV*` screens, of which the ten the cluster and platform
-  rows cite are listed under §1.
+- Counts: 139 active features (17 / 16 / 27 / 15 / 0 / 16 / 25 / 23 by capability; eleven rows
+  dropped — the nine CAP-05 rows plus `WKT-14`/`WKT-15`, and four withdrawn rows counted as
+  `missing`). The page held 112 root boards at the 2026-12-12 sweep: the 24 frames of §1 plus the
+  `DSN-*` and `TV*` screens, of which the ten the cluster and platform rows cite are listed under §1.
 - Reproduce the requirement side with `cov_dump.py` + `cov_features.py` and the design side with
   the frame walk in this repository's audit scripts; the judgement table is `cov_map.py`.
 
@@ -438,7 +436,7 @@ by `DSN-04`, `DSN-07`, `DSN-08` and `DSN-09` and are recorded here with the fram
 |---|---|---|---|
 | `WKT-04` | shown | `DSN-04 · Detail — phone`, `- laptop` | Full-size profile, segment bounds, `Power (W)` axis, FTP line, block table; the library and planned rows open it. |
 | `WKT-09` | shown | `DSN-04 · Detail — phone` | `ESTIMATE · NO RIDE YET`: `DURATION 60:00`, `WORK 512 kJ`, `LOAD 62`, recomputed on every adjustment. |
-| `WKT-28` | dropped | — | Withdrawn 2026-12-12 with the duration control: no five-minute stepper, no scaling order, no bound on any surface. |
+| `WKT-28` | missing | — | Withdrawn 2026-12-12 with the duration control: no five-minute stepper, no scaling order, no bound on any surface. |
 | `SYNC-05` | shown | `DSN-07 · Conflict — phone` | 285 vs 292 W, `Keep local` / `Keep remote` / `Detach`, audit-log note. |
 | `SYNC-07` | shown | `DSN-07 · Conflict — phone`, `DSN-07 · Audit log — laptop` | `QUEUE` per destination: Queued 2 h, Uploading 45 s, Failed HTTP 429 15:10, Conflict; audit log is its own frame. |
 | `ANA-12` | shown | `DSN-08 · Heart-rate zones — phone`, `- laptop` | Zones from max HR only, `estimated from age 34`, `Estimate from age`, `Type a measured value`, stored as an estimate. |
@@ -787,10 +785,11 @@ laptop`) are untouched.
 
 ### 11.5 Counts
 
-`NTC-02` moves **partial → shown**; `NTC-01`, `NTC-04`, `PLT-14` and `CLU-12` keep their status with
-corrected evidence. CAP-02 is now 9 shown / 3 partial / 3 missing / 1 interaction; the file is at
-**46 shown, 45 partial, 37 missing (26 design gaps), 13 interaction only — 33 %** of the 141 active
-features.
+`NTC-02` moves **partial → shown**; `NTC-01`, `NTC-04` and `PLT-14` keep their status with corrected
+evidence. The figure this section carried (**46 shown, 45 partial, 37 missing, 13 interaction only —
+33 %** of 141) was a 2026-12-11 snapshot and is superseded by §18: counted from the rows, the matrix
+is **97 shown · 11 partial · 19 missing · 12 interaction only — 139 active (70 %)**, plus 11
+`dropped`. CAP-02 stands at 11 shown / 1 partial / 3 missing / 1 interaction of 16.
 
 ## 12. The dialog master and the empty state — 2026-12-11
 
@@ -1050,9 +1049,9 @@ three are new. `docs/penpot/dsn-13-pairing.md` is the record.
 
 CAP-07 is **14 shown / 6 partial / 2 missing / 3 interaction** of 25, CAP-08 **8 / 14 / 1 / 0** of 23 —
 both recut here, in §2's section lines and in §3. From the rows: **83 shown · 26 partial · 18 missing
-· 12 interaction only — 139 active**, plus the 11 `dropped`. §3's total row, §4 and §11.5 still carry
-the 2026-12-10 figures and the heading's 141 is the OpenProject count, not the row count; the `sweep`
-unit owns that pass.
+· 12 interaction only — 139 active**, plus the 11 `dropped`. §3's total row, §4 and §11.5 still carried
+the 2026-12-10 figures when this section was written, and the heading's 141 was the OpenProject count,
+not the row count; the `sweep` unit (§18) has since recut all three to the 139-row base.
 
 ### 15.4 Defect fixed and defects left open
 
@@ -1234,7 +1233,101 @@ and read back.
 4. **`PLT-03`** — the read-only ride screen it owed now exists (§17.2); the parity contract (same ride
    ID, timestamps, sample values, interval boundaries, summary metrics and sync state within the §6
    tolerances) is still not drawn.
-5. **§4 is stale again.** Its ranking and its "ten features whose absence hurts most" still list
-   `CLU-22`, `CLU-21` and `PLT-07/08/13` as missing; all have been `shown` since §15. The `sweep` owns
-   that pass, together with §4's and §11.5's figures.
+## 18. Sweep and closing summary — 2026-12-12
+
+The last unit of the overnight batch. It changes no frame's layout; it recounts the document from
+its own rows, fixes the figures and verdicts that had drifted, promotes the one repetition the batch
+left hand-drawn, and states where the design stands.
+
+### 18.1 The count had drifted — 141 was arithmetic, not rows
+
+§3's total row read `141 · 74 · 23 · 31 · 13 · 9` and every capability header above it had been
+recut since. Counting the rows in §2 — the only place a status actually lives — gives:
+
+| | shown | partial | missing | interaction only | dropped | active |
+|---|---:|---:|---:|---:|---:|---:|
+| CAP-01 | 12 | 0 | 4 | 1 | 0 | 17 |
+| CAP-02 | 11 | 1 | 3 | 1 | 0 | 16 |
+| CAP-03 | 21 | 0 | 1 | 5 | 2 | 27 |
+| CAP-04 | 9 | 2 | 3 | 1 | 0 | 15 |
+| CAP-05 | 0 | 0 | 0 | 0 | 9 | 0 |
+| CAP-06 | 10 | 0 | 5 | 1 | 0 | 16 |
+| CAP-07 | 16 | 4 | 2 | 3 | 0 | 25 |
+| CAP-08 | 18 | 4 | 1 | 0 | 0 | 23 |
+| **Total** | **97** | **11** | **19** | **12** | **11** | **139** |
+
+The 141 came from a per-capability sum that still contained `WKT-14` and `WKT-15`, deleted from
+`docs/requirements.md` on 2026-12-07. **139 is the base**: 138 requirement rows plus `PLT-23`, which
+is the matrix's key for `TV-10` (renumbered 2026-12-07, §9). Checked the other way: every one of the
+138 requirement rows has a matrix row, and the matrix's extra rows are the nine dropped `ANA-01…09`,
+the two dropped `WKT` rows and that `PLT-23` alias.
+
+Three figures were wrong for that reason and are corrected here: §3's total row (`141 / 74 / 23 /
+31 / 13 / 9`, 52 %) is now `139 / 97 / 11 / 19 / 12 / 11`, **70 %**; §2's CAP-08 header still read
+`13 shown, 9 partial` from before the two CAP-08 halves and now reads `18 / 4 / 1 / 0`; and §2's
+CAP-03 header read `22 shown, 0 missing`, which no row supported — it is `21 shown, 1 missing`.
+
+**`WKT-28` changed vocabulary, not status.** It was the only withdrawn row marked `dropped`, while
+`DEV-09`, `LIVE-08` and `LIVE-09` are marked `missing` for the reason stated in §3 ("the vocabulary
+has no value for nothing owed"). One convention, four rows: `WKT-28` is now `missing` with the same
+note, which is what makes CAP-03's 27 add up.
+
+### 18.2 §4 was a list of closed rows
+
+The ten "features whose absence hurts most" were, by the sweep, nine `shown` rows and one `partial`
+(`DATA-05`): `PLT-07`, `PLT-08`, `PLT-13`, `CLU-02`, `CLU-05`, `CLU-21`, `CLU-22`, `WKT-06` and
+`DATA-07` have all been drawn since §15 and §16. §4 is rewritten from the open set: five unmet
+`must`s (`PLT-04` second layout, `LIVE-02` window geometry, `DATA-03` history query, `PLT-03` parity
+contract, `PLT-05` offline ride) and five `should`s (`CLU-12`, `DATA-08`, `LIVE-07`, `SYNC-11`,
+`SYNC-12`). The weakest-coverage table is re-ranked the same way — CAP-06 first on volume (5 missing,
+all `should`/`could`), CAP-08 last (1 missing, out of scope) — and the two 2026-12-10 first places
+(CAP-04 at 5/15, CAP-06 at 7/16) are marked as superseded rather than deleted.
+
+Of the 19 `missing` rows, 12 owe no surface (four withdrawn, six internal, one architectural, one
+out of scope): **7 are design gaps** on a screen that should exist. With the 11 `partial`s that is
+18 open rows in total, and every one names its missing element in its own evidence cell.
+
+### 18.3 One master promoted — `cmp / statement-block`
+
+The batch left three frames carrying the same anatomy drawn by hand: a section label, a 1152 px rule
+and four or five statement lines. Per the operator's rule that a third hand-drawing becomes a
+component, `cmp / statement-block` now exists — 1152 × 200 at page `-1342, 3016` inside `COMPONENTS`,
+six 1128-wide line slots at a 26 px pitch (lines 5 and 6 hidden in the master), a 400-wide label slot
+and the rule, all 13/400 `#A7B1C0` on 12/600 for the label, over the frame's own `#2A3340` rule.
+
+| Frame | Block at | Label | Lines |
+|---|---|---|---|
+| `DSN-10 · Cluster — no quorum — laptop` | 264, 660 | `WRITES — blocked` | 4 |
+| `DSN-10 · Cluster — proposal — laptop` | 264, 600 | `PROPOSAL — a Mirrored edit waits for the Main` | 5 |
+| `DSN-10 · Cluster — claim conflict — laptop` | 264, 650 | `CONFLICT — two claims, one peripheral` | 5 |
+
+Each frame's own label, rule and lines were removed after the instance took their `characters`, so
+every string is the original object's text, not a retyped one; the ink widths read back identical
+(496/461/465/556 px on the no-quorum frame, 366…503 on the proposal, 490…561 on the conflict).
+One deliberate normalisation: the no-quorum block had its own 28 px pitch and 16-high line boxes,
+the other two 26 px and 20-high. The master carries one pitch, so those four lines moved 6, 4, 2 and
+0 px down; the last line still ends at 804 of 900. Exported and read back on all three frames.
+
+### 18.4 The page, read once more
+
+- 113 root children = `COMPONENTS` + **112 content boards**; **52 library entries**; `COMPONENTS`
+  has 61 children. Extent 10 368 × 59 300. **0 root-level overlaps.**
+- `cmp / statement-block`: 3 instances, all three in the frames above, none nested. No stray 1×1
+  shape at the origin.
+- Every frame touched by the batch was exported at least once and read back; the exports in §17 and
+  this section are the only evidence used for a pixel claim.
+
+### 18.5 Where it stands
+
+139 active rows: **97 shown, 11 partial, 19 missing, 12 interaction only**. The critical path the
+product is judged on — pair two devices, start a ride, ride it, understand it, trust the record — is
+drawn end to end on both clients, including the cluster's failure states. What is left is not a hole
+in the flow but a second pass over its depth: the analysis layout and its window, the history as a
+query rather than a list, the parity contract stated on a read-only ride, and the tail of sync
+destinations. Five `must` rows and five `should`s name the work (§4); each carries the element it
+needs in its evidence cell.
+
+What is deliberately not solved here: `CLU-12`'s rail is a layout decision (a settings surface has
+no chart panel), `PLT-14` cannot be settled by reading text, `DATA-08`'s rename and annotate surfaces
+are two new dialogs, and `SYNC-14`/`DEV-03` are `could` rows that v1 does not require.
 
