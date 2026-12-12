@@ -87,7 +87,7 @@ deletions below. Thirty-three masters: the four dead ones — `mode-switch`,
 | 24 | `detail-panel` | cards and dialogs | -2600 | 1564 | 320 | 900 | 2 |
 | 25 | `notice-dialog` | cards and dialogs | -2210 | 1564 | 358 | 228 | 6 |
 | 26 | `empty-state` | cards and dialogs | -1820 | 1564 | 358 | 180 | 3 |
-| 27 | `notice-row` | cards and dialogs | -1430 | 1564 | 358 | 44 | 22 |
+| 27 | `notice-row` | cards and dialogs | -1430 | 1564 | 358 | 44 | 5 |
 | 28 | `dialog` | cards and dialogs | -1010 | 1564 | 406 | 274 | 6 |
 | 29 | `pref-row-wide` | form controls | -1416 | 1288 | 1152 | 56 | 32 |
 | 30 | `device-table-row` | form controls | -1416 | 1368 | 808 | 56 | 9 |
@@ -576,6 +576,20 @@ children 65 → 60). The layer name survives only as fourteen hand-drawn 176 × 
 
 **Open item:** both variant components report `variantError = "cmp / segmented"` even though the
 property values, the instance switch and direct instantiation all work. Reported rather than hidden.
+
+### `cmp / notice-row` — four tones (2026-12-12)
+
+The container at `-1460, 1534` (418 × 404) holds four 358 × 44 masters 100 px apart; property `Tone` =
+`warning` | `success` | `info` | `danger`, `variantError` null on all four. Same anatomy in each:
+`state-hit` 44 × 44 carrying an 8 × 8 `state-dot` at `8, 18`, `label` 13/600 at `24, 5`, `cause`
+11/400 at `24, 25`. Only the dot fill differs — `#F5A524`, `#3DD68C`, `#5B8CFF`, `#FF6B6B`.
+
+**Five instances, zero dot overrides** (five before): `DSN-01 · Source switch — laptop ride` (info),
+`DSN-10 · Cluster — failover — laptop` (info), `— no quorum —` (warning), `— restored —` (success),
+`— phone` (info). `switchVariant(0, tone)` reached every copy even while it still carried the
+hand-added dot, and dropped the override in the same call; no text override was lost. Four of the
+five dots are the exact hex they rendered before; `DSN-01` was hand-set `#57B6E8` and is now the
+`info` hex `#5B8CFF` (the brief's `#A7B1C0` would have repainted all three info dots instead).
 
 ### Defects closed
 

@@ -258,11 +258,10 @@ band occupies the 60 px the notice already reserved, so **no row moves**.
 | quorum loss | `DSN-10 · Cluster — no quorum — laptop` | **warning** `#F5A524` | `No quorum · trainer no longer controlled` / `2 of 3 peers silent 1.4 s · writing stopped 0.14 s ago` |
 | restoration | `DSN-10 · Cluster — restored — laptop` (new) | **success** `#3DD68C` | `Quorum restored · trainer controlled again` / `Tab S6 · tablet answered 0.2 s ago · writes resumed, no click · the ride never stopped recording` |
 
-**Tone is not a variant.** The library holds **one** `notice-row` component, `Tone = warning`; the
-scene colours the notice by overriding the 8 × 8 `state-dot` fill (`#5B8CFF` info, `#F5A524`
-warning, `#3DD68C` success). The `Tone` property therefore has a single value and no
-`success`/`info`/`danger` member — the same gap `segmented` carried before its variants. Recorded,
-not hidden.
+**Tone is a variant since 2026-12-12.** The library's `notice-row` now holds four `Tone` members —
+`warning` `#F5A524`, `success` `#3DD68C`, `info` `#5B8CFF`, `danger` `#FF6B6B` — each carrying the
+8 × 8 `state-dot` in its own master. All five copies were re-pointed with `switchVariant(0, tone)`;
+the five hand-coloured dots they carried are gone and every copy inherits the dot from its variant.
 
 **New frame `DSN-10 · Cluster — restored — laptop`** at `10416, 58400` (1440 × 900), cloned from
 `— no quorum —` so the band notch exists. Its rows are set to the post-restore state, otherwise the

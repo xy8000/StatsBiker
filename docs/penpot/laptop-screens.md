@@ -185,7 +185,7 @@ of text, on a screen whose whole job is to let him look at the ride he just did.
 - **The selected row is square.** `history-table/row-1` is the selection — 1152×56, no fill, 1 px inner
   `#5B8CFF` stroke — and its radius was 8 on all corners; it is `0` now, like `row-2 … row-6`. Not a
   master: the fix is local to this frame. (`DSN-06 · Duplicate ride — laptop`'s own `row-1` at
-  `1752, 51 044` still reads 8 and was not in scope.)
+  `1752, 51 044` was 8 and is `0` since 2026-12-12: the selection defect existed on both frames.)
 
 ## The sample ride (canonical numbers)
 
