@@ -142,10 +142,10 @@ finalised once at the end. No network, no account, no second device.
   tap and logs `cleared automatically`; the standing state in the laptop rail and the phone
   status row; warm-up tone only.
 - **CAP-03 AC1–AC8** — folder library, generated previews, starter sessions grouped by the four
-  time slots; whole-block repeat and 5-minute duration adjustment with checksum equality between
-  preview and execution; ERG execution within 1 s of a boundary with pause, skip and step-back
-  recorded; FTP persisted and applied from the next boundary; planned-today list; free ride;
-  workout end, summary and interval signals.
+  time slots; whole-block repeat with the duration derived from it, and checksum equality between
+  preview and execution; ERG execution within 1 s of a boundary with pause and `Next` recorded;
+  FTP persisted and applied from the next boundary; planned-today list; free ride; workout end,
+  summary and interval signals.
 - **CAP-04 AC1, AC2, AC6, AC8, AC9** — at most 1 s lost on power cut with the ride recovered and
   no second ride; one immutable summary per ride; raw samples separate from derived metrics and
   the native log canonical; the ride's own FTP, scale, zone model and max HR stored inside it;
