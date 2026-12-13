@@ -1,26 +1,36 @@
 # Story hierarchy — StatsBiker
 
-The tracking hierarchy: **Capability → Feature → Story**. Seven capabilities own **138
-features**, and the features own **200 user stories** worth **826 story points**. PLT-04 is withdrawn
+The tracking hierarchy: **Capability → Feature → Story**. Eight capabilities own **151
+features**, and the features own **217 user stories** worth **899 story points**. PLT-04 is withdrawn
 (2026-12-12): its two stories, 3 points each, are withdrawn with it and are not in these totals. A story is a
 child of exactly one feature, describes one user-visible outcome, and names that feature in its
 `## Feature` section. Points are in `storyPoints`, the release in `version`.
 
+Every count in this file — the header, the two tables below and the read-back at the end — is a
+block-by-block sum of **one** listing of project 135
+(`filters=[{"status":{"operator":"*","values":[""]}}]`, 400 rows) read **2026-12-13T21:45:52+01:00**,
+and counts `New` rows only: a `Rejected` row is in no total. Features are counted as `New` feature
+rows, stories and points as `New` story rows, wherever they hang — five of them still hang under a
+withdrawn feature (#681 under DEV-09, #643 under LIVE-08, #646 under LIVE-09, #781 under PLT-24,
+#742 under CLU-14) and are counted because the tracker keeps them `New`.
+
 The product is numbered **0.x**: six minor releases and **no 1.0** — there is no major version and
-no horizon marker.
+no horizon marker. The tracker's seventh version row, `Backlog` (145), holds the three rows that
+are committed to no release (DEV-03, DEV-12, TV-10).
 
 ## Counts per capability
 
 | capability | features | stories | points |
 |---|---:|---:|---:|
-| CAP-01 Ride capture and device connectivity | 17 | 20 | 64 |
-| CAP-02 Live view and graphs | 16 | 28 | 79 |
-| CAP-03 Workout library and execution | 27 | 41 | 135 |
+| CAP-01 Ride capture and device connectivity | 17 | 21 | 69 |
+| CAP-02 Live view and graphs | 16 | 29 | 87 |
+| CAP-03 Workout library and execution | 28 | 42 | 135 |
 | CAP-04 Ride persistence and history | 15 | 20 | 105 |
-| CAP-06 Interoperability and sync | 16 | 21 | 83 |
-| CAP-07 Platform and operations | 24 | 34 | 159 |
-| CAP-08 Local multi-device cluster | 23 | 36 | 201 |
-| **total** | **138** | **200** | **826** |
+| CAP-06 Interoperability and sync | 17 | 22 | 88 |
+| CAP-07 Platform and operations | 24 | 34 | 157 |
+| CAP-08 Local multi-device cluster | 23 | 37 | 206 |
+| CAP-09 TV client | 11 | 12 | 52 |
+| **total** | **151** | **217** | **899** |
 
 CAP-05 (Analysis) is closed with no feature rows; its surviving rules moved to CAP-02, CAP-04 and
 CAP-07 on 2026-12-07.
@@ -29,36 +39,47 @@ CAP-07 on 2026-12-07.
 
 | release | version id | features | stories | points |
 |---|---:|---:|---:|---:|
-| v0.1 — Ride | 138 | 65 | 96 | 338 |
+| v0.1 — Ride | 138 | 72 | 103 | 364 |
 | v0.2 — History & Export | 139 | 8 | 11 | 51 |
-| v0.3 — Every trainer | 143 | 7 | 8 | 21 |
+| v0.3 — Every trainer | 143 | 1 | 6 | 16 |
 | v0.4 — Connect | 140 | 28 | 40 | 173 |
-| v0.5 — Local cluster | 141 | 29 | 44 | 238 |
-| v0.6 — TV client | 144 | 1 | 1 | 5 |
-| **total** | | **138** | **200** | **826** |
+| v0.5 — Local cluster | 141 | 29 | 45 | 243 |
+| v0.6 — TV client | 144 | 10 | 11 | 47 |
+| `Backlog` — no release | 145 | 3 | 1 | 5 |
+| **total** | | **151** | **217** | **899** |
 
-v0.3 carries two features' worth of work plus three withdrawn rows (DEV-09, LIVE-08, LIVE-09) that
-carry no story and no point; the three are counted in its feature column only.
+v0.3 holds five feature rows: DEV-13 (live) and four withdrawn ones (DEV-09, LIVE-07, LIVE-08,
+LIVE-09). None of the four is in a feature column, and only LIVE-07's two stories were withdrawn
+with it — DEV-09, LIVE-08 and LIVE-09 still carry one `New` story each, one point each, which is
+why v0.3's story column stands at 6 against a single live feature. Two of those six (#547, #713)
+are stories of `Backlog` features whose own version still reads v0.3, so the feature and story
+columns of a release need not match.
 
 ## Stories per feature
 
-Every feature carries a contiguous slice S1…Sn, and no feature carries two stories of the same
-subject:
+Every live feature but one carries a contiguous slice S1…Sn — #835 LIVE-12 carries none yet — and
+no feature carries two stories of the same subject. A withdrawn S1 leaves its siblings' numbers
+where they are (PLT-24 keeps only S2):
 
-| stories on a feature | features |
-|---:|---:|
-| 1 | 81 |
-| 2 | 52 |
-| 3 | 5 |
-| **total stories** | **200** |
+| stories on a feature | features | stories |
+|---:|---:|---:|
+| 4 | 1 | 4 |
+| 3 | 4 | 12 |
+| 2 | 51 | 102 |
+| 1 | 94 | 94 |
+| 0 | 1 | 0 |
+| **total** | **151** | **212** |
 
-200 = 81×1 + 52×2 + 5×3.
+The 212 sit under the 151 live features (4 + 12 + 102 + 94); the five `New` stories under
+withdrawn features add 5 and make the listing's `New` count **217**.
 
 ## Dependencies
 
 The dependency graph is built at **feature** level, not story level: a story that is re-cut or
-deleted takes its relations with it, a feature does not. 24 `blocks` edges, one now void
-(`DATA-08` withdrawn 2026-12-12), blocker → blocked:
+deleted takes its relations with it, a feature does not. The listing carries **86 `blocks` edges**:
+**58** from the ten `DSN-xx` design features to the features each gates, and **28** between
+features, three of them now void (`DATA-08`, `PLT-04` and `SYNC-14`, all withdrawn 2026-12-12). The
+28, blocker → blocked:
 
 | # | blocker | blocked | why |
 |---:|---|---|---|
@@ -71,10 +92,11 @@ deleted takes its relations with it, a feature does not. 24 `blocks` edges, one 
 | 7 | SYNC-09 (406) | SYNC-01 (398) | SYNC-01 authenticates with the Intervals.icu credential that SYNC-09 stores and rotates |
 | 8 | SYNC-01 (398) | SYNC-07 (404) | SYNC-07 reports per-ride sync state; there is no state to report until SYNC-01 uploads |
 | 9 | SYNC-01 (398) | SYNC-10 (407) | SYNC-10's Garmin pull reuses the HTTP client, retry policy and credential handling established by SYNC-01 |
-| 10 | SYNC-10 (407) | SYNC-14 (411) | SYNC-14 imports workouts through the same Garmin client, credential and retry policy that SYNC-10 brings in |
-| 11 | PLT-02 (415) | PLT-14 (427) | PLT-14 asserts two clients behave alike; the laptop client of PLT-02 is the reference they are held to |
-| 12 | DEV-11 (321) | PLT-15 (428) | PLT-15's three-tap cold start depends on DEV-11 having remembered and reconnected the devices |
-| 13 | DATA-01 (372) | PLT-05 (418) | PLT-05 keeps the ride local only in the same append-only store that DATA-01 defines |
+| 10 | SYNC-10 (407) | ~~SYNC-14 (411)~~ | **void 2026-12-12:** SYNC-14 is withdrawn; only its push direction was cut, and the import it carried is now SYNC-16's `template/library download` switch — the edge still points at the withdrawn row |
+| 11 | ~~PLT-02 (415)~~ | ~~PLT-04 (417)~~ | **void 2026-12-12:** PLT-04's second analysis layout was the laptop client PLT-02 ships; PLT-04 is withdrawn and no second layout is built |
+| 12 | PLT-02 (415) | PLT-14 (427) | PLT-14 asserts two clients behave alike; the laptop client of PLT-02 is the reference they are held to |
+| 13 | DEV-11 (321) | PLT-15 (428) | PLT-15's three-tap cold start depends on DEV-11 having remembered and reconnected the devices |
+| 14 | DATA-01 (372) | PLT-05 (418) | PLT-05 keeps the ride local only in the same append-only store that DATA-01 defines |
 | 15 | DATA-01 (372) | PLT-22 (435) | PLT-22 keeps recording with the screen locked into the same sample store that DATA-01 owns |
 | 16 | DATA-12 (383) | PLT-09 (422) | PLT-09 migrates the stored schema forward, which needs DATA-12's documented, self-describing record format |
 | 17 | CLU-01 (438) | CLU-02 (439) | CLU-02 admits a device that CLU-01 discovery has already found |
@@ -86,14 +108,19 @@ deleted takes its relations with it, a feature does not. 24 `blocks` edges, one 
 | 23 | PLT-07 (420) | CLU-20 (457) | CLU-20 replicates a complete store between paired devices; pairing from PLT-07 is the precondition |
 | 24 | DATA-13 (384) | CLU-21 (458) | CLU-21 converges replicas of rides, and convergence needs the self-contained ride record of DATA-13 |
 | 25 | CLU-08 (445) | CLU-11 (448) | a new Main must already hold the replicated session state of CLU-08 before CLU-11 hands it leadership |
+| 26 | LIVE-01 (328) | TV-03 (792) | TV-03 renders the laptop ride screen LIVE-01 defines, enlarged for the room — the screen must exist before it can be blown up |
+| 27 | CLU-02 (439) | TV-07 (796) | TV-07's removal path is CLU-02's trust list seen from the TV: there is no device list to remove the TV from until CLU-02 admits devices with a code |
+| 28 | CLU-13 (450) | TV-05 (794) | TV-05 is the TV-side face of CLU-13's display-only member; the membership rule must exist before the TV can join as one |
 
 The analysis edges of the old graph (ANA-01, ANA-02, ANA-03, ANA-04, ANA-08, ANA-09) went with the
 CAP-05 cut on 2026-12-07; seven `blocks` relations were deleted with those features. The graph has
-no cycle, checked by search before and after the rewrites.
+no cycle: a depth-first search over all 86 edges in that listing found none.
 
 ## Milestones
 
-Each milestone gates one release and is linked with `relates` to every feature of that release:
+Each milestone gates one release and is linked with `relates` to that release's features — all but
+the ten `DSN-xx` design features and the two rows added last (LIVE-12 #835 in v0.1, SYNC-17 #837 in
+v0.4), none of which carries a milestone link:
 
 | milestone | subject | version gated | due | features linked |
 |---|---|---|---|---:|
@@ -119,11 +146,16 @@ v0.3 and v0.6 carry no milestone.
 
 ## Verification (read back from the server)
 
-- **139 features, 201 stories, 829 points**; every feature and every story carries a version, and
-  every story's version equals its feature's: 0 unversioned, 0 mismatched, 0 without a feature
-  parent.
-- Releases: v0.1 65/96/338, v0.2 9/13/57, v0.3 7/8/21, v0.4 28/39/170, v0.5 29/44/238, v0.6 1/1/5.
-- **156 relations**: 131 `relates` (65 + 9 + 28 + 29 milestone links) and 25 `blocks`.
-- M4 (788) is dated 2028-11-30 and links exactly the 29 features of v0.5.
+- Listing of **2026-12-13T21:45:52+01:00**: 400 rows — 161 feature rows (151 `New`, 10 `Rejected`),
+  225 story rows (217 `New`, 8 `Rejected`), 9 capability rows (8 `New`, CAP-05 `Closed`), 4
+  milestones and 1 task. The counts above are that listing's `New` rows.
+- Every feature and every story carries a version; every story's version equals its feature's
+  except #547 and #713, whose features sit in `Backlog` while the stories still read v0.3; 0 rows
+  without a feature parent.
+- **218 relations**: 132 `relates` — the 131 milestone links (65 + 9 + 28 + 29) plus one
+  task-to-story link (#834 → #833) — and 86 `blocks` (58 from the ten `DSN-xx` rows, 28 between
+  features).
+- Each of M1…M4 links every row of its release except the `DSN-xx` rows and the two features added
+  last; M4 (788) is dated 2028-11-30 and links 29 of v0.5's 30 rows.
 - Deleted and re-GET as 404: WKT-14 (356), WKT-15 (357), stories 715 and 716, relations 512 and
   513, and the empty version 142.
