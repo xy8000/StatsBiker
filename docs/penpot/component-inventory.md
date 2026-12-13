@@ -221,7 +221,7 @@ on `cmp / notice-dialog`'s `notice-body` in the same session). On a master, dele
 
 | Frame | title | body | action |
 | --- | --- | --- | --- |
-| `DSN-01 · Pair — nothing found` | `No devices found` | `Nothing answered on BLE in 12 s. ANT+ stays on the laptop.` | hidden (the bottom bar carries `Back` / `Scan again`) |
+| `DSN-01 · Pair — nothing found` | `No devices found` | **hidden** since 2026-12-13 — the line was `Nothing answered on BLE in 12 s. ANT+ stays on the laptop.`, deleted by the operator: nothing on an empty state explains the transport | hidden (the bottom bar carries `Back` / `Scan again`) |
 | `DSN-06 · No rides match — phone` | `No rides match` | `No ride in this range used that template.` | shown — `Clear filters` |
 | `DSN-09 · No ride logged — phone` | `No ride logged yet` | `This device has not finished a ride.` | hidden (a 200 × 40 secondary sits below the block) |
 
@@ -247,10 +247,10 @@ canvas the frame read as "three yellow dots, no description".
 
 Fix: `body` re-added to the master (`0, 124` · 358 × 16, 13/400 `#A7B1C0`, centred, default
 `What you add appears here.`) and it reached all three instances in one save; the three overrides
-are `Nothing answered on BLE in 12 s. ANT+ stays on the laptop.` (DSN-01),
-`No ride in this range used that template.` (DSN-06), `This device has not finished a ride.`
-(DSN-09). On `DSN-01` the whole `checklist` board is gone and `note` moved `496 → 300` into the
-cleared band.
+are `Nothing answered on BLE in 12 s. ANT+ stays on the laptop.` (DSN-01 — hidden again on
+2026-12-13, see the table above), `No ride in this range used that template.` (DSN-06),
+`This device has not finished a ride.` (DSN-09). On `DSN-01` the whole `checklist` board is gone and
+`note` moved `496 → 300` into the cleared band.
 
 Numbers on `DSN-01`: 5 children (`header`, `label-scan`, `note`, `bottom-bar`, `cmp / empty-state`),
 **0** `#F5A524` fills, **0** sibling overlaps, body ink 318 px wide on one line (no wrap), title and
@@ -258,6 +258,12 @@ line both centred inside the 358 block. `action` stays hidden by the recorded de
 `slot-primary` "Scan again" is the one action and navigates to `DSN-01 · Pair — scanning`
 (destination id resolves). `DSN-06` keeps two pre-existing sibling overlaps (`menu` over the header
 slot, `clear` over `month`) — untouched, **0 new**.
+
+**2026-12-13 — the body is hidden, `note` moved to the bottom.** With `body.hidden = true` the block
+reads icon + `No devices found` only; the frame's `note` (`A found device disappears after 60 s unless
+its role is set.`) moved `16, 36 688 → 16, 44 096`, the lowest content line, 48 px above the action
+bar. A fixed 844 frame has no space beneath `Scan again`, so "below the scan action" is realised as
+the line immediately above the bar; `docs/penpot/dsn-01-pair-copy.md` records the wording.
 
 **Verdict:** repaired, not deprecated. The verdict on `WKT-13` is in
 `coverage-matrix.md` §12 — the repaired master still does not carry it.

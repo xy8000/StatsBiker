@@ -978,7 +978,7 @@ Three instances, each overriding both lines and leaving the icon and the slot al
 | --- | --- | --- | --- |
 | `DSN-06 · No rides match — phone` | `cmp / empty-state` | shown | `No rides match` / `No ride in this range used that template.` / `Clear filters` |
 | `DSN-09 · No ride logged — phone` | `cmp / empty-state` | hidden | `No ride logged yet` / `This device has not finished a ride.` |
-| `DSN-01 · Pair — nothing found` | `empty-state` | hidden | `No devices found` / `Nothing answered on BLE in 12 s. ANT+ stays on the laptop.` |
+| `DSN-01 · Pair — nothing found` | `cmp / empty-state` | hidden | `No devices found` / *(body hidden 2026-12-13 — the transport hint is gone)* |
 
 One defect, naming only: the `DSN-01` instance was the one board in the file named without the
 `cmp / ` prefix, so every name-based count of the master's uses returned **two** and the inventory's
