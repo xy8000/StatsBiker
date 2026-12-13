@@ -56,8 +56,9 @@ below 1200 it is replaced by the top bar. The rule and the numbers: `responsive.
 Coordinates are page-absolute (`shape.x` / `shape.y`), in px. `Instances` is the
 number of **instance roots** on the page (the master itself excluded; a copy nested
 inside another copy is not counted again), re-counted on 2026-12-12 after the four
-deletions below. Thirty-three masters: the four dead ones — `mode-switch`,
-`chart-frame`, `search-field`, `stat-cell` — are gone from the board and the library.
+deletions below. Thirty-six masters: the four dead ones — `mode-switch`,
+`chart-frame`, `search-field`, `stat-cell` — are gone from the board and the library, and the
+`dialog` family adds three (34–36 above) at the 2026-12-13 rebuild.
 
 | # | Master | Group | x | y | w | h | Instances |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -88,12 +89,15 @@ deletions below. Thirty-three masters: the four dead ones — `mode-switch`,
 | 25 | `notice-dialog` | cards and dialogs | -2210 | 1564 | 358 | 228 | 6 |
 | 26 | `empty-state` | cards and dialogs | -1820 | 1564 | 358 | 180 | 3 |
 | 27 | `notice-row` | cards and dialogs | -1430 | 1564 | 358 | 44 | 13 |
-| 28 | `dialog` | cards and dialogs | -1010 | 1564 | 406 | 274 | 6 |
+| 28 | `dialog` | cards and dialogs | 3996 | 1990 | 406 | 190 | 1 |
 | 29 | `pref-row-wide` | form controls | -1416 | 1288 | 1152 | 56 | 32 |
 | 30 | `device-table-row` | form controls | -1416 | 1368 | 808 | 56 | 9 |
 | 31 | `notice-badge` — variant container, property `Tone` | cards and dialogs | -2600 | 3260 | 332 | 104 | 10 |
 | 32 | `notice-card` — variant container, property `Tone` | cards and dialogs | -2600 | 3420 | 1308 | 296 | 1 |
 | 33 | `device-table-row-wide` — variant container, property `Density` | form controls | -2600 | 3760 | 1212 | 212 | 11 |
+| 34 | `dialog — warning` | cards and dialogs | 3996 | 2232 | 406 | 190 | 1 |
+| 35 | `dialog — danger` | cards and dialogs | 3996 | 2474 | 406 | 190 | 3 |
+| 36 | `dialog — form` | cards and dialogs | 3996 | 1656 | 406 | 274 | 11 |
 
 The six remaining `caption / …` strips and the `Text` element were deliberately left where
 they were (see "Known, out of scope"); they are not part of the grid and are excluded
@@ -119,18 +123,45 @@ to the size its screen already used (15/600 tile header, 15/400 add-device row,
 gaps, not a ruled table — and shown only where a divider is wanted; all six DSN-01
 instances hide it.
 
-## `cmp / dialog` — added 2026-12-11
+## `cmp / dialog` — rebuilt 2026-12-13
 
-**Why it exists.** The four laptop export states (`DSN-11 · Export`, `· Exporting`, `· Exported`,
-`· Export failed`) each carried a **cloned** `dialog` board, 406 × 274 at `517, 313`, because the
-only dialog master in the file could not host a format control. Four copies, one of which
-(`Exported`) had a different action pair from the other three, made any dialog change a four-place
-edit. `cmp / dialog` replaces all four; the states are now instances.
+Three masters, one anatomy. `cmp / dialog` (accent), `cmp / dialog — warning` (`#F5A524`),
+`cmp / dialog — danger` (`#FF6B6B`) are separate master boards because this build's component proxy
+has no `addVariantProperty`; they differ in exactly two fills, the 1 px `rule` and the `btn-2`
+`bg`. 406 × 190, fill `#1F2630`, 1 px inner stroke `#2A3340`, radius 12, `clipContent` true, 13
+shapes per instance.
 
-**Grid.** `406 × 274` at `-1010, 1564` (cards-and-dialogs band, 32 px right of `notice-row`),
-fill `#1F2630`, 1 px inner stroke `#2A3340`, radius 12, `clipContent` true. 4 instances.
+| Child | Box (parent-relative) | Notes |
+| --- | --- | --- |
+| `head` | `24, 18` · 358 × 24 | transparent board |
+| `head / title` | `0, 0` · 320 × 24 | 18/600 `#F2F5F9`, left, centred vertically; override per instance |
+| `body` | `24, 50` · 358 × 40 | transparent board, no slot hint |
+| `body / line` | `0, 0` · 358 × 40 | 15/400 `#A7B1C0`, one line of consequence; override per instance |
+| `rule` | `24, 96` · 358 × 1 | `#2A3340` (base) / `#F5A524` / `#FF6B6B` |
+| `actions` | `24, 112` · 358 × 48 | transparent board holding **one** row |
+| `actions / row-split` | `0, 0` · 358 × 48 | `btn-1` secondary 171 × 48 at 0, `btn-2` primary 171 × 48 at 187 |
 
-**Anatomy.**
+Each button is `bg` (rectangle, radius 8, tone fill for primary / `#46536A` 1 px stroke for
+secondary) plus a `label` 13/600, `#0B1020` on primary and `#F2F5F9` on secondary, centred, box
+`y = 0.8` (the usual `va = center` correction). Plain shapes, not `cmp / button-*` instances — a
+nested instance inside a master is what this library avoids.
+
+**No `close` in the head.** The old master carried `✕` beside `Cancel`, two exits with one meaning;
+it is gone, so `Cancel` is the only exit and every dialog's `btn-1` is `close-overlay`.
+
+**Adoption.** Four frames: `dialog / Merge ride — laptop` (base), `dialog / Restore — laptop`
+(warning), `dialog / Forget device — laptop` and `DSN-08 · Delete old rides — laptop` (danger). All
+at 406 × 190 `517, 355`, box-identical, `dx 0 · dy 0`; each instance carries `title`, `line`,
+two labels and two interactions. The seven phone dialogs are `cmp / notice-dialog` (358 × 164) and
+are unchanged — see `dialogs.md`.
+
+### `cmp / dialog — form` — the pre-rebuild anatomy, kept
+
+The 406 × 274 master with three action rows and the `fmt` slot was **renamed, not deleted**. Eleven
+instances still need it and would have reflowed against a 190-high master: `DSN-11 · Export`,
+`· Exporting`, `· Exported`, `· Export failed` (a format control visible inside `body`, plus
+`row-single` and `row-split-rev` in use), `DSN-06 · Duplicate ride`, and the six `DSN-14`
+`Paused`/`Resuming` cards at 358 × 274. Its anatomy is the block below, unchanged since 2026-12-11:
 
 | Child | Box (parent-relative) | Notes |
 | --- | --- | --- |

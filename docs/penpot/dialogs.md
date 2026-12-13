@@ -103,11 +103,12 @@ that resolves to a live board (`docs/penpot/prototype-links.md` keeps the full t
 
 ## Open
 
-- The laptop confirm still shows its `✕` in the head (`cmp / dialog` master) beside a `Cancel`
-  button — two exits, same meaning. The master is used by the pause dialog too, so removing it is a
-  master decision, not a local one.
-- `#FF6B6B` on the confirm and `#46536A` on the cancel border are instance overrides of the
-  `notice-dialog` / `dialog` action slots, not tokens: neither master carries a danger variant.
+- ~~The laptop confirm shows its `✕` beside `Cancel`~~ — **closed 2026-12-13**: the rebuilt
+  `cmp / dialog` has no `close` child, so one exit per dialog, the `Cancel` button.
+- The tone lives on the master now (see *The master rebuilt*). `#FF6B6B` / `#F5A524` are still hex on
+  the variant masters, not tokens: this plugin build's `applyToken` records nothing on a freshly
+  created shape (applied, `shape.tokens` stays `{}`), so the three new masters are the only
+  fill-bearing shapes on the page that a theme switch will not repaint.
 
 ## The sheets — six surfaces, 20 controls, 2026-12-13
 
@@ -215,20 +216,68 @@ the copy, so the segmented groups stay frame-level siblings above the instance �
 header master has for actions. The two variants differ in width only; the height is an instance
 override, so a new sheet is a resize and three text overrides, not a redraw.
 
-## Leftovers — cleared 2026-12-13
+## The master rebuilt — 2026-12-13
 
-The 14 hidden duplicates inside the `cmp / dialog` / `cmp / notice-card` instances are the card's
-alternate layouts: `fmt` (format options), `row-split-rev`, `row-single`. Across the page 39 copies
-were still present (14 / 14 / 11) — all hidden, all renamed `void-*`. The `✕` (`card>head>close`)
-beside `Cancel` was hidden and renamed `void-close` on `dialog / Restore`, `dialog / Merge ride` and
-`dialog / Forget device`; `Cancel` (`row-split>btn-1`) is `close-overlay` on all three, so nothing is
-lost.
+**What was surplus.** `cmp / dialog` carried five children the dialogs never show: `head / close`
+(the second exit), `body / slot-hint` (a placeholder string), `body / fmt` (the FIT/TCX/CSV
+segmented control) and two alternate action rows, `actions / row-split-rev` and
+`actions / row-single`. Ten of its twelve instances hid three or four of them as `void-*` copies —
+14 `void-fmt`, 14 `void-row-split-rev`, 11 `void-row-single` page-wide, `void-close` on the three
+`dialog / …` laptop frames.
 
-Not done, and why: `remove()` on an instance descendant is a silent no-op (re-verified — the shape is
-still in `children`), and this plugin build's component proxy exposes no variant API, so
-`State = default | compact` needs either a second master board (a duplicated master — forbidden) or a
-manual variant in the Assets panel. The masters still carry all three layouts; the instances hide
-them. Rebuild `cmp / dialog` once from a compact board to make the surplus disappear for good.
+**Why a rebuild and not a delete.** `remove()` on an instance descendant is still a no-op in this
+build, and the component proxy still has no `addVariantProperty`; the surplus could only go by
+replacing the master. Three masters now, one anatomy:
 
-Page after the pass: 489 interactions (439 navigate · 29 open-overlay · 21 close-overlay), 0
-navigate-to without a live destination, 164 roots / 152 boards, 0 overlaps.
+| master | tone | instances |
+| --- | --- | --- |
+| `cmp / dialog` | accent `#5B8CFF`, rule `#2A3340` | 1 — `dialog / Merge ride — laptop` |
+| `cmp / dialog — warning` | `#F5A524` on the rule and the confirm | 1 — `dialog / Restore — laptop` |
+| `cmp / dialog — danger` | `#FF6B6B` on the rule and the confirm | 3 — `Forget device`, `Delete 30 rides` (laptop), `DSN-08` laptop |
+
+406 × 190 at `517, 355`, fill `#1F2630`, 1 px inner `#2A3340`, radius 12, clip on. Anatomy, and
+nothing else: `head / title` (18/600, 320 × 24 at `0, 0`), `body / line` (15/400 secondary,
+358 × 40 at `0, 0`), `rule` (358 × 1 at `24, 96`), `actions / row-split` (`btn-1` 171 × 48 outlined
+`Cancel` at `0, 0`, `btn-2` 171 × 48 filled at `187, 0`). 13 shapes per instance, no hidden child.
+
+**The old anatomy is not deleted, it is a second master.** `cmp / dialog — form` is the previous
+406 × 274 three-row master, unchanged and still bound to its eleven instances — `DSN-11 · Export`
+×4, `DSN-06 · Duplicate ride`, `DSN-14 · Paused`/`Resuming` ×6. `DSN-11` needs `fmt` **visible**
+and `row-split-rev` / `row-single` as live alternatives, and the pause cards are 358 × 274; a
+190-high master would have reflowed all eleven. Its remaining `void-*` copies are its own business
+and are counted below, not as dialog leftovers.
+
+| frame | master | box before → after | `void-*` before → after | links |
+| --- | --- | --- | --- | --- |
+| `dialog / Merge ride — laptop` | `cmp / dialog` | 406 × 190 @ 517, 355 → identical | 4 → **0** | `btn-1` close-overlay · `btn-2` → DSN-06 Merged ride |
+| `dialog / Restore — laptop` | `cmp / dialog — warning` | identical | 4 → **0** | `btn-1` close-overlay · `btn-2` → DSN-08 Data & privacy |
+| `dialog / Forget device — laptop` | `cmp / dialog — danger` | identical | 4 → **0** | `btn-1` close-overlay · `btn-2` → L08 Devices |
+| `DSN-08 · Delete old rides — laptop` | `cmp / dialog — danger` | identical | 3 → **0** | `btn-1` close-overlay *(was navigate-to Retention)* · `btn-2` → DSN-08 Data & privacy |
+
+The seven `dialog / … — phone` frames are **not** on this master: they instantiate
+`cmp / notice-dialog` at 358 × 164 (padding 16, action row 44, no rule) and already carried **0**
+`void-*`. One master cannot serve both breakpoints without moving every child — 358/24+358 inner
+against 406/24+358, 44 against 48 — so the phone cards stay where they are; the two masters are the
+two breakpoints of the same pattern, not two drawings of it.
+
+Rewired by the swap: 8 links across the four frames (2 each). `DSN-08` laptop's `Cancel` used to
+navigate to `DSN-08 · Retention`; it is now `close-overlay` like every other `Cancel`, so the page
+reads 437 navigate-to · 29 open-overlay · 22 close-overlay instead of 438 / 29 / 21.
+
+| test | before | after |
+| --- | --- | --- |
+| interactions on `Page 1` | 488 — 438 nav · 29 open · 21 close | **488** — 437 · 29 · 22 |
+| dangling destinations | 0 | **0** |
+| `void-*` inside the 12 dialog frames | 15 | **0** |
+| `void-*` on the page | 73 | **58** |
+| instance box vs card box | — | **identical on 4 of 4** (`dx 0 · dy 0`) |
+| shapes per dialog instance | 19 | **13** |
+| pairwise overlap over 164 roots | 0 | **0** |
+| boards / roots | 152 / 164 | **152 / 164** |
+
+Exported `dialog / Restore — laptop` after the swap: title, one line, warning rule, outlined
+`Cancel`, filled confirm, no `✕`.
+
+Open: the tone fills on the three masters are hex, not token-bound — `applyToken` on a shape created
+in this session leaves `shape.tokens = {}` (tried five times, all four sets), so a theme switch will
+not repaint them. Everything else on the page is still bound.
