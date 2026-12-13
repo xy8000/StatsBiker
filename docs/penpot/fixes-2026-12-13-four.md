@@ -44,7 +44,7 @@ the "larger between groups" step.
 Groups no longer force a shared start `y`: with one phone frame against 21 laptop frames a joint
 start left an 8 500 px hole in the phone column, which is the inconsistency being fixed. Headings
 stay in the phone column (`h-TV` at x 438) and each column now flows on its own.
-159 roots got a new `y` (3 kept their place: `h-Home` 36, `01 Home` 92, one more). Page extent per
+159 roots got a new `y` (3 kept their place: `h-Home` 36, `L01 Workouts` 36, `01 Home` 92). Page extent per
 column: phone 92…81 472 → 92…67 012, laptop 36…81 900 → 36…72 188.
 
 ## 4 · `01 Home` — header title
