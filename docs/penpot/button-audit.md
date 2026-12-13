@@ -1,0 +1,334 @@
+# Button audit — Page 1 (V01)
+
+Read-only pass over `Page 1` in three-column layout: 134 boards walked in blocks of ≤10 frames,
+146 page roots total. Every button-like shape was read for name, text, box and interactions.
+`COMPONENTS` (the master sheet, 126 shapes) is excluded from the counts — masters are library
+parts, not destinations.
+
+## Answer
+
+**No.** 72 of 1,385 buttons lead somewhere — 5.2 %. The prototype is wired only on the core
+happy path (01 Home → 02 → 03 → 04 → 05, plus L01/L02/L04/L06). Every DSN state screen, every
+laptop nav rail outside those few frames, and every ride-state Pause is a dead end.
+
+## Counts
+
+| Bucket | Shapes |
+|---|---|
+| Buttons audited (133 boards, COMPONENTS excluded) | 1,385 |
+| **Linked** (own or child carries a navigate-to) | **72** (5.2 %) |
+| **Dead** — tappable, no interaction, target frame exists | **689** |
+| **By design** — hidden layer, segmented control, status chip, scrim, static list row, current tab | **485** |
+| **No destination exists** — in-screen action, no frame built | **88** |
+| Counted separately — 31 duplicate copies stacked on a dead control, 20 compound controls (stepper/value-slot containers) | 51 |
+| Interactions on the page | 89, all `navigate-to` |
+| **Dangling** (destination frame missing) | **0** |
+
+### Dead by control family
+
+| Family | Count |
+|---|---|
+| `nav-item-*` / `nav-*` rail items | 216 |
+| rows that read as controls (`row-*`, `pref-row`, `cluster-row`, `device-row`, `device-table-row`) | 237 |
+| `back` / `back-hit` | 62 |
+| buttons (`slot-*`, `button-*`, `btn-*`, `action-*`) | 115 |
+| header slots (`action-slot`, `menu-slot`) | 31 |
+| `tab-*` (non-current tabs) | 11 |
+| other (pause, notice action pairs) | 17 |
+
+## Per frame
+
+| Frame | Buttons | Linked | Dead | By design | No destination |
+|---|---|---|---|---|---|
+| 04 Workout (gauge) | 6 | 3 | 2 | 1 | 0 |
+| 01 Home | 11 | 5 | 4 | 2 | 0 |
+| 02 Choose workout | 7 | 3 | 4 | 0 | 0 |
+| 03 Pre-ride check | 5 | 4 | 0 | 1 | 0 |
+| 05 Summary | 9 | 4 | 0 | 5 | 0 |
+| DSN-11 · Export — phone | 10 | 0 | 4 | 6 | 0 |
+| DSN-11 · Export failed — phone | 11 | 0 | 5 | 6 | 0 |
+| DSN-11 · Exported — phone | 11 | 0 | 4 | 6 | 1 |
+| DSN-11 · Exporting — phone | 9 | 0 | 3 | 5 | 1 |
+| 07 Free ride | 2 | 1 | 0 | 1 | 0 |
+| DSN-02 · Stale — phone free ride | 4 | 0 | 1 | 3 | 0 |
+| 08 Setup | 9 | 0 | 7 | 1 | 1 |
+| 09 Settings | 19 | 5 | 8 | 6 | 0 |
+| 10 Pair device | 4 | 0 | 3 | 0 | 1 |
+| 11 Notice dialog | 8 | 0 | 4 | 3 | 1 |
+| 12 Sync | 22 | 0 | 8 | 13 | 1 |
+| L05 Free ride | 2 | 1 | 0 | 1 | 0 |
+| DSN-02 · Stale — laptop free ride | 4 | 0 | 1 | 3 | 0 |
+| L06 Setup | 23 | 6 | 10 | 6 | 1 |
+| L01 Workouts | 13 | 5 | 5 | 3 | 0 |
+| L07 Settings | 27 | 0 | 19 | 8 | 0 |
+| L08 Devices | 15 | 0 | 12 | 2 | 1 |
+| L02 Ready to ride | 16 | 8 | 6 | 2 | 0 |
+| L03 Ride | 5 | 2 | 0 | 3 | 0 |
+| DSN-10 · Cluster — peer catching up — laptop ride | 4 | 0 | 1 | 3 | 0 |
+| L03 Ride — 10 min | 4 | 0 | 1 | 3 | 0 |
+| DSN-04 · Target in SIM — laptop ride | 4 | 0 | 1 | 3 | 0 |
+| DSN-01 · Source switch — laptop ride | 5 | 0 | 1 | 4 | 0 |
+| DSN-03 · Rail — three notices | 5 | 0 | 1 | 4 | 0 |
+| DSN-03 · Rail — laptop ride | 5 | 0 | 1 | 4 | 0 |
+| DSN-03 · Setpoint — laptop ride | 5 | 0 | 1 | 4 | 0 |
+| L09 Notice rail | 7 | 0 | 2 | 4 | 1 |
+| DSN-03 · Notice expanded — laptop | 10 | 0 | 4 | 4 | 2 |
+| L04 Summary | 11 | 9 | 0 | 2 | 0 |
+| DSN-11 · Export — laptop | 17 | 0 | 13 | 3 | 1 |
+| DSN-11 · Export failed — laptop | 18 | 0 | 13 | 4 | 1 |
+| DSN-11 · Exported — laptop | 18 | 0 | 10 | 4 | 4 |
+| DSN-11 · Exporting — laptop | 17 | 0 | 11 | 3 | 3 |
+| L10 Sync | 34 | 0 | 19 | 14 | 1 |
+| L11 Summary details | 8 | 0 | 6 | 1 | 1 |
+| DSN-06 · Merged ride — laptop | 7 | 0 | 6 | 1 | 0 |
+| L12 History | 16 | 0 | 11 | 5 | 0 |
+| DSN-06 · Duplicate ride — laptop | 25 | 0 | 14 | 7 | 4 |
+| 13 History | 15 | 4 | 5 | 6 | 0 |
+| DSN-06 · Ride actions — phone | 16 | 0 | 10 | 6 | 0 |
+| DSN-06 · No rides match — phone | 11 | 0 | 4 | 6 | 1 |
+| DSN-06 · Rides filtered — phone | 13 | 0 | 7 | 6 | 0 |
+| TV1 Connect | 0 | 0 | 0 | 0 | 0 |
+| TV2 Workout | 0 | 0 | 0 | 0 | 0 |
+| DSN-01 · Pair — scanning | 2 | 0 | 1 | 0 | 1 |
+| DSN-01 · Pair — nearby and role | 5 | 0 | 4 | 0 | 1 |
+| DSN-01 · Devices — roles and states | 28 | 0 | 23 | 2 | 3 |
+| DSN-01 · Device fault — laptop | 28 | 0 | 23 | 2 | 3 |
+| DSN-01 · Pair — nothing found | 3 | 0 | 1 | 1 | 1 |
+| DSN-01 · Pair — failed | 2 | 0 | 1 | 0 | 1 |
+| DSN-01 · Add device — laptop | 21 | 0 | 16 | 3 | 2 |
+| DSN-02 · Stale — phone workout | 6 | 0 | 2 | 4 | 0 |
+| DSN-02 · Gap token — phone stats | 7 | 0 | 2 | 5 | 0 |
+| DSN-02 · Reconnect — phone workout | 6 | 0 | 2 | 4 | 0 |
+| DSN-02 · Stale — laptop ride | 5 | 0 | 1 | 4 | 0 |
+| DSN-02 · Reconnected — laptop ride | 5 | 0 | 1 | 4 | 0 |
+| DSN-02 · Locked — ride continues | 7 | 0 | 4 | 2 | 1 |
+| DSN-03 · Notice icon — phone gauge | 4 | 0 | 2 | 2 | 0 |
+| DSN-03 · Notice dialog — phone | 8 | 0 | 4 | 3 | 1 |
+| DSN-03 · Recoverable — phone | 8 | 0 | 3 | 4 | 1 |
+| DSN-03 · Resolved — phone | 6 | 0 | 2 | 4 | 0 |
+| DSN-03 · Warm-up — tone and icon | 4 | 0 | 2 | 2 | 0 |
+| DSN-04 · Detail — laptop | 13 | 0 | 8 | 5 | 0 |
+| DSN-04 · Detail — phone | 1 | 0 | 0 | 1 | 0 |
+| DSN-04 · Detail — repeat 4 | 1 | 0 | 0 | 1 | 0 |
+| DSN-04 · Planned — one tap to detail | 1 | 0 | 0 | 1 | 0 |
+| DSN-04 · Pre-start — plan agrees | 1 | 0 | 0 | 1 | 0 |
+| DSN-05 · Blocks sheet — phone | 1 | 0 | 0 | 1 | 0 |
+| DSN-05 · Zones — phone | 11 | 0 | 4 | 7 | 0 |
+| DSN-07 · Conflict — phone | 23 | 0 | 7 | 13 | 3 |
+| DSN-07 · Upload failed — retry and repair — phone | 22 | 0 | 6 | 13 | 3 |
+| DSN-07 · Disconnect — queue — phone | 22 | 0 | 6 | 13 | 3 |
+| DSN-07 · Credential rejected — phone | 22 | 0 | 6 | 13 | 3 |
+| DSN-07 · Audit log — laptop | 8 | 0 | 6 | 1 | 1 |
+| DSN-08 · Heart-rate zones — phone | 11 | 0 | 5 | 6 | 0 |
+| DSN-08 · Permissions — phone | 9 | 0 | 2 | 5 | 2 |
+| DSN-08 · Data & privacy — phone | 8 | 0 | 7 | 0 | 1 |
+| DSN-08 · Heart-rate zones — laptop | 11 | 0 | 10 | 1 | 0 |
+| DSN-08 · Data & privacy — laptop | 26 | 0 | 24 | 1 | 1 |
+| DSN-09 · Diagnostics — phone | 12 | 0 | 6 | 4 | 2 |
+| DSN-09 · No ride logged — phone | 4 | 0 | 2 | 2 | 0 |
+| DSN-09 · Connection log — phone | 14 | 0 | 2 | 10 | 2 |
+| DSN-09 · Diagnostics — laptop | 19 | 0 | 6 | 12 | 1 |
+| DSN-09 · Connection log — laptop | 22 | 0 | 6 | 15 | 1 |
+| DSN-10 · Cluster — laptop | 8 | 0 | 6 | 2 | 0 |
+| DSN-10 · Cluster — pairing request — laptop | 10 | 0 | 6 | 4 | 0 |
+| DSN-10 · Cluster — peripheral lost — laptop | 10 | 0 | 6 | 4 | 0 |
+| DSN-10 · Cluster — controller change — laptop | 10 | 0 | 6 | 4 | 0 |
+| DSN-10 · Cluster — link step — laptop | 10 | 0 | 6 | 4 | 0 |
+| DSN-10 · Cluster — read-only — laptop | 10 | 0 | 7 | 3 | 0 |
+| DSN-10 · Parity — laptop | 7 | 0 | 6 | 1 | 0 |
+| DSN-10 · Cluster — take over — laptop | 10 | 0 | 7 | 3 | 0 |
+| DSN-10 · Take over — confirm — laptop | 13 | 0 | 10 | 3 | 0 |
+| DSN-10 · Cluster — failover — laptop | 10 | 0 | 6 | 4 | 0 |
+| DSN-10 · Cluster — no quorum — laptop | 10 | 0 | 6 | 4 | 0 |
+| DSN-10 · Cluster — restored — laptop | 10 | 0 | 6 | 4 | 0 |
+| DSN-10 · Cluster — phone | 13 | 0 | 10 | 3 | 0 |
+| DSN-10 · Cluster — pairing request — phone | 13 | 0 | 10 | 3 | 0 |
+| DSN-10 · Cluster — peripheral lost — phone | 13 | 0 | 10 | 3 | 0 |
+| DSN-10 · Cluster — controller change — phone | 13 | 0 | 10 | 3 | 0 |
+| DSN-10 · Cluster — link step — phone | 13 | 0 | 10 | 3 | 0 |
+| DSN-08 · Retention — laptop | 8 | 0 | 6 | 1 | 1 |
+| DSN-08 · Delete old rides — laptop | 17 | 0 | 12 | 3 | 2 |
+| DSN-08 · Backup & restore — laptop | 9 | 0 | 6 | 1 | 2 |
+| DSN-08 · Retention — phone | 3 | 0 | 2 | 0 | 1 |
+| DSN-08 · Delete old rides — phone | 6 | 0 | 4 | 0 | 2 |
+| DSN-08 · Backup & restore — phone | 4 | 0 | 2 | 1 | 1 |
+| DSN-12 · Library error — laptop | 11 | 0 | 9 | 2 | 0 |
+| DSN-12 · Library error — phone | 8 | 0 | 8 | 0 | 0 |
+| DSN-13 · Pair a device — phone | 3 | 0 | 1 | 2 | 0 |
+| DSN-13 · Enter the code — phone | 4 | 0 | 3 | 1 | 0 |
+| DSN-13 · Trusted devices — laptop | 17 | 0 | 16 | 1 | 0 |
+| DSN-13 · Incompatible peer — phone | 7 | 0 | 3 | 2 | 2 |
+| DSN-10 · No eligible Main — laptop ride | 5 | 0 | 1 | 4 | 0 |
+| DSN-10 · Record only — laptop ride | 5 | 0 | 1 | 4 | 0 |
+| DSN-10 · Cluster — read-only ride — laptop ride | 5 | 0 | 1 | 4 | 0 |
+| DSN-10 · Cluster — reconverged — laptop | 8 | 0 | 6 | 2 | 0 |
+| DSN-11 · File — laptop | 25 | 0 | 23 | 2 | 0 |
+| DSN-10 · Cluster — proposal — laptop | 10 | 0 | 7 | 3 | 0 |
+| DSN-10 · Cluster — claim conflict — laptop | 8 | 0 | 6 | 2 | 0 |
+| DSN-07 · Field mapping — Strava — phone | 10 | 0 | 1 | 9 | 0 |
+| DSN-10 · Cluster — share blocked — laptop | 10 | 0 | 6 | 4 | 0 |
+| DSN-14 · Paused — phone | 12 | 3 | 5 | 3 | 1 |
+| DSN-14 · Resuming — phone | 13 | 1 | 6 | 3 | 3 |
+| DSN-14 · Paused — laptop | 13 | 3 | 4 | 5 | 1 |
+| DSN-14 · Resuming — laptop | 14 | 1 | 5 | 5 | 3 |
+| DSN-14 · Paused — phone free ride | 11 | 3 | 4 | 3 | 1 |
+| DSN-14 · Resuming — phone free ride | 12 | 1 | 5 | 3 | 3 |
+
+## Dead — full inventory
+
+Format: `layer (WxH@x,y "text")`. A layer repeats when the frame carries the control more than
+once; `×n` marks n stacked copies on the same box.
+
+- **01 Home** — tab-ride (90x56@195,864 "Ride"); action-start (62x24@296,373 "Start"); row-sweetspot (358x146@16,360 "Sweet Spot 3 × 10"); row-vo2max (358x146@16,522 "Sweet Spot 3 × 10")
+- **02 Choose workout** — row-long-ride (358x146@16,1912 "The Long Ride"); row-over-under (358x146@16,1508 "Over-Under 3 × 12"); row-sweet-spot (358x146@16,1710 "Sweet Spot 3 × 20"); row-vo2max-30-15 (358x146@16,1306 "VO2max 30/15")
+- **04 Workout (gauge)** — slot-secondary (132x56@16,2632 "Next ×2")
+- **08 Setup** — btn-minus (44x44@16,3356 "−"); btn-minus (44x44@16,3428 "−"); btn-plus (44x44@330,3356 "+"); btn-plus (44x44@330,3428 "+"); slot-secondary (132x56@16,3500 "Back")
+- **09 Settings** — action-slot (44x44@330,34694 "⚙"); btn-minus (44x44@16,34800 "−"); btn-minus (44x44@16,34856 "−"); btn-plus (44x44@330,34800 "+"); btn-plus (44x44@330,34856 "+"); cmp / pref-row-phone (358x48@16,35044 "Cluster")
+- **10 Pair device** — back (44x44@16,40800 "‹"); action-slot (44x44@330,40802 "⚙"); slot-secondary (132x56@16,41556 "Back")
+- **11 Notice dialog** — action-primary (159x44@32,14462 "Pause"); actions (326x44@32,14462 "Pause"); slot-next (132x56@16,14816 "Next"); slot-primary (200x56@174,14816 "Pause")
+- **12 Sync** — back (44x44@16,60520 "‹"); action-slot (44x44@330,60522 "⟳"); row (358x55@16,60860 "Field mapping"); row-download-state (358x44@16,61250 "Workout download"); row-import-state (358x44@16,61382 "Garmin Connect"); row-library-state (358x44@16,61294 "Workout library"); row-metadata-state (358x44@16,61206 "Metadata (FTP, max HR)"); row-upload-state (358x44@16,61338 "Strava upload")
+- **13 History** — tab-ride (90x56@195,31944 "Ride"); row-ride-2 (358x72@16,31396 "4 Dec · 18:40"); row-ride-3 (358x72@16,31476 "3 Dec · 07:05"); row-ride-4 (358x72@16,31556 "1 Dec · 19:20"); row-ride-5 (358x72@16,31636 "28 Nov · 09:15")
+- **DSN-01 · Add device — laptop** — back (44x44@702,40738); nav-devices (216x40@450,40896 "◈"); nav-history (216x40@450,40848 "◷"); nav-ride (216x40@450,40752 "▮"); nav-settings (216x40@450,40944 "⚙"); nav-workouts (216x40@450,40800 "≡"); btn-cancel (160x40@902,41420 "Cancel"); cmp / device-table-row-wide (1152x52@702,40872 "Power"); cmp / device-table-row-wide (1152x52@702,40924 "Cadence"); cmp / device-table-row-wide (1152x52@702,40976 "Heart rate"); cmp / device-table-row-wide (1152x52@702,41028 "Trainer control"); device-row (512x48@902,40952 "Wahoo Kickr V5"); device-row (512x48@902,41236 "Tacx Flux S"); device-row (512x60@902,41100 "Assioma Duo"); device-row (512x60@902,41168 "Garmin HRM-Dual")
+- **DSN-01 · Device fault — laptop** — back (44x44@702,41686); nav-item-1 (216x40@450,41700 "▮"); nav-item-2 (216x40@450,41748 "≡"); nav-item-3 (216x40@450,41796 "◷"); nav-item-4 (216x40@450,41844 "◈"); nav-item-5 (216x40@450,41892 "⚙"); pref-row-1 (272x56@1558,41874 "Transport"); pref-row-2 (272x56@1558,41938 "Role"); pref-row-3 (272x56@1558,42002 "Last sample"); pref-row-4 (272x56@1558,42066 "Battery"); row (272x55@1558,41874 "Transport"); row (272x55@1558,41938 "Role"); row (272x55@1558,42002 "Last sample"); row (272x55@1558,42066 "Battery"); row-cadence (808x56@702,41964 "Cadence"); row-control (808x56@702,42132 "Trainer control"); row-fallback-power (808x56@702,42356 "Fallback power"); row-fallback-trainer (808x56@702,42300 "Fallback trainer"); row-hr (808x56@702,42020 "Heart rate"); row-power (808x56@702,41908 "Power"); row-second (808x56@702,42244 "Second power"); row-speed (808x56@702,42076 "Speed"); row-trainer2 (808x56@702,42188 "Trainer 2")
+- **DSN-01 · Devices — roles and states** — back (44x44@702,42634); nav-item-1 (216x40@450,42648 "▮"); nav-item-2 (216x40@450,42696 "≡"); nav-item-3 (216x40@450,42744 "◷"); nav-item-4 (216x40@450,42792 "◈"); nav-item-5 (216x40@450,42840 "⚙"); pref-row-1 (272x56@1558,42822 "Transport"); pref-row-2 (272x56@1558,42886 "Role"); pref-row-3 (272x56@1558,42950 "Last sample"); pref-row-4 (272x56@1558,43014 "Battery"); row (272x55@1558,42822 "Transport"); row (272x55@1558,42886 "Role"); row (272x55@1558,42950 "Last sample"); row (272x55@1558,43014 "Battery"); row-cadence (808x56@702,42912 "Cadence"); row-control (808x56@702,43080 "Trainer control"); row-fallback-power (808x56@702,43304 "Fallback power"); row-fallback-trainer (808x56@702,43248 "Fallback trainer"); row-hr (808x56@702,42968 "Heart rate"); row-power (808x56@702,42856 "Power"); row-second (808x56@702,43192 "Second power"); row-speed (808x56@702,43024 "Speed"); row-trainer2 (808x56@702,43136 "Trainer 2")
+- **DSN-01 · Pair — failed** — slot-secondary (132x56@16,42424 "Back")
+- **DSN-01 · Pair — nearby and role** — slot-primary (200x56@174,43292 "Pair 1 device"); slot-secondary (132x56@16,43292 "Back"); device-row (358x48@16,42624 "Wahoo Kickr V5"); device-row (358x48@16,43032 "Tacx Flux S")
+- **DSN-01 · Pair — nothing found** — slot-secondary (132x56@16,44160 "Back")
+- **DSN-01 · Pair — scanning** — slot-secondary (132x56@16,45028 "Back")
+- **DSN-01 · Source switch — laptop ride** — pause (168x48@470,13084 "Pause")
+- **DSN-02 · Gap token — phone stats** — slot-next (132x56@16,4368 "Next"); slot-primary (200x56@174,4368 "Pause")
+- **DSN-02 · Locked — ride continues** — row-0 (302x48@44,15272 "Recording continued"); row-1 (302x48@44,15324 "Radio suspended"); row-2 (302x48@44,15376 "1 gap in the record"); row-3 (302x48@44,15428 "Target re-applied")
+- **DSN-02 · Reconnect — phone workout** — slot-next (132x56@16,5236 "Next"); slot-primary (200x56@174,5236 "Pause")
+- **DSN-02 · Reconnected — laptop ride** — pause (168x48@470,14032 "Pause")
+- **DSN-02 · Stale — laptop free ride** — pause (168x48@470,14980 "Pause")
+- **DSN-02 · Stale — laptop ride** — pause (168x48@470,15928 "Pause")
+- **DSN-02 · Stale — phone free ride** — cmp / button-primary (171x56@203,16552 "Pause")
+- **DSN-02 · Stale — phone workout** — slot-next (132x56@16,6104 "Next"); slot-primary (200x56@174,6104 "Pause")
+- **DSN-03 · Notice dialog — phone** — action-primary (159x44@32,17066 "Pause"); actions (326x44@32,17066 "Pause"); slot-next (132x56@16,17420 "Next"); slot-primary (200x56@174,17420 "Pause")
+- **DSN-03 · Notice expanded — laptop** — action-pair (256x32@890,16352 "Pause"); action-pause (124x32@890,16352 "Pause"); action-pause (96x32@1634,16144 "Pause"); pause (168x48@470,16876 "Pause")
+- **DSN-03 · Notice icon — phone gauge** — slot-next (132x56@16,18288 "Next"); slot-primary (200x56@174,18288 "Pause")
+- **DSN-03 · Rail — laptop ride** — pause (168x48@470,17824 "Pause")
+- **DSN-03 · Rail — three notices** — pause (168x48@470,18772 "Pause")
+- **DSN-03 · Recoverable — phone** — actions (326x44@32,18802 "Pause"); slot-next (132x56@16,19156 "Next"); slot-primary (200x56@174,19156 "Pause")
+- **DSN-03 · Resolved — phone** — slot-next (132x56@16,20024 "Next"); slot-primary (200x56@174,20024 "Pause")
+- **DSN-03 · Setpoint — laptop ride** — pause (168x48@470,19720 "Pause")
+- **DSN-03 · Warm-up — tone and icon** — slot-next (132x56@16,20892 "Next"); slot-primary (200x56@174,20892 "Pause")
+- **DSN-04 · Detail — laptop** — back (44x44@702,946); nav-item-1 (216x40@450,960 "▮"); nav-item-2 (216x40@450,1008 "≡"); nav-item-3 (216x40@450,1056 "◷"); nav-item-4 (216x40@450,1104 "◈"); nav-item-5 (216x40@450,1152 "⚙"); cmp / button-primary (200x40@1654,1756 "Start workout")
+- **DSN-04 · Target in SIM — laptop ride** — pause (168x48@470,2716 "Pause")
+- **DSN-05 · Zones — phone** — back (44x44@16,10556 "‹"); action-slot (44x44@330,10558 "⚙"); slot-primary (200x56@174,11312 "Done"); slot-secondary (132x56@16,11312 "Back")
+- **DSN-06 · Duplicate ride — laptop** — nav-item-1 (216x40@450,31140 "▮"); nav-item-2 (216x40@450,31188 "≡"); nav-item-3 (216x40@450,31236 "◷"); nav-item-4 (216x40@450,31284 "◈"); nav-item-5 (216x40@450,31332 "⚙"); btn-1 (171x48@979,31631 "Primary"); btn-2 (171x48@1166,31631 "Cancel"); btn-full (358x48@979,31631 "Cancel"); row-1 (1152x56@702,31260 "02 Dec 2026"); row-2 (1152x56@702,31316 "29 Nov 2026"); row-3 (1152x56@702,31372 "26 Nov 2026"); row-4 (1152x56@702,31428 "23 Nov 2026"); row-5 (1152x56@702,31484 "19 Nov 2026"); row-6 (1152x56@702,31540 "16 Nov 2026")
+- **DSN-06 · Merged ride — laptop** — back (44x44@702,32074); nav-item-1 (216x40@450,32088 "▮"); nav-item-2 (216x40@450,32136 "≡"); nav-item-3 (216x40@450,32184 "◷"); nav-item-4 (216x40@450,32232 "◈"); nav-item-5 (216x40@450,32280 "⚙")
+- **DSN-06 · No rides match — phone** — tab-history (90x56@285,32812 "History"); tab-home (90x56@16,32812 "Home"); tab-workouts (90x56@106,32812 "Workouts"); action-slot (44x44@278,32058 "⚙")
+- **DSN-06 · Ride actions — phone** — tab-history (90x56@285,33680 "History"); tab-home (90x56@16,33680 "Home"); tab-workouts (90x56@106,33680 "Workouts"); action-slot (44x44@278,32926 "⚙"); cmp / pref-row-phone (358x48@16,33688 "Delete…"); row-ride-1 (358x72@16,33052 "2 Dec · 08:12"); row-ride-2 (358x72@16,33132 "4 Dec · 18:40"); row-ride-3 (358x72@16,33212 "3 Dec · 07:05"); row-ride-4 (358x72@16,33292 "1 Dec · 19:20"); row-ride-5 (358x72@16,33372 "28 Nov · 09:15")
+- **DSN-06 · Rides filtered — phone** — tab-history (90x56@285,34548 "History"); tab-home (90x56@16,34548 "Home"); tab-workouts (90x56@106,34548 "Workouts"); action-slot (44x44@278,33794 "⚙"); row-ride-1 (358x72@16,33920 "2 Dec · 08:12"); row-ride-2 (358x72@16,34000 "4 Dec · 18:40"); row-ride-3 (358x72@16,34080 "3 Dec · 07:05")
+
+- **DSN-07 · Audit log — laptop** — back (44x44@702,60458); nav-item-1 (216x40@450,60472 "▮"); nav-item-2 (216x40@450,60520 "≡"); nav-item-3 (216x40@450,60568 "◷"); nav-item-4 (216x40@450,60616 "◈"); nav-item-5 (216x40@450,60664 "⚙")
+- **DSN-07 · Conflict — phone** — back (44x44@16,61644 "‹"); action-slot (44x44@330,61646 "⟳"); action-detach (326x30@32,62131 "Detach — keep the ride local, stop s"); row-download-state (358x44@16,62162 "Workout download"); row-library-state (358x44@16,62206 "Workout library"); row-metadata-state (358x44@16,62118 "Metadata (FTP, max HR)"); row-upload-state (358x44@16,62250 "Ride upload")
+- **DSN-07 · Credential rejected — phone** — back (44x44@16,62512 "‹"); action-slot (44x44@330,62514 "⟳"); row-download-state (358x44@16,63030 "Workout download"); row-library-state (358x44@16,63074 "Workout library"); row-metadata-state (358x44@16,62986 "Metadata (FTP, max HR)"); row-upload-state (358x44@16,63118 "Ride upload")
+- **DSN-07 · Disconnect — queue — phone** — back (44x44@16,63380 "‹"); action-slot (44x44@330,63382 "⟳"); row-download-state (358x44@16,63898 "Workout download"); row-library-state (358x44@16,63942 "Workout library"); row-metadata-state (358x44@16,63854 "Metadata (FTP, max HR)"); row-upload-state (358x44@16,63986 "Ride upload")
+- **DSN-07 · Field mapping — Strava — phone** — back (44x44@16,64248 "‹")
+- **DSN-07 · Upload failed — retry and repair — phone** — back (44x44@16,64612 "‹"); action-slot (44x44@330,64614 "⟳"); row-download-state (358x44@16,65130 "Workout download"); row-library-state (358x44@16,65174 "Workout library"); row-metadata-state (358x44@16,65086 "Metadata (FTP, max HR)"); row-upload-state (358x44@16,65218 "Ride upload")
+- **DSN-08 · Backup & restore — laptop** — back (44x44@702,34630); nav-item-1 (216x40@450,34644 "▮"); nav-item-2 (216x40@450,34692 "≡"); nav-item-3 (216x40@450,34740 "◷"); nav-item-4 (216x40@450,34788 "◈"); nav-item-5 (216x40@450,34836 "⚙")
+- **DSN-08 · Backup & restore — phone** — back (44x44@16,35560 "‹"); action-slot (44x44@330,35562 "⚙")
+- **DSN-08 · Data & privacy — laptop** — back (44x44@702,35578); nav-item-1 (216x40@450,35592 "▮"); nav-item-2 (216x40@450,35640 "≡"); nav-item-3 (216x40@450,35688 "◷"); nav-item-4 (216x40@450,35736 "◈"); nav-item-5 (216x40@450,35784 "⚙"); row (560x56@1294,35688 "Intervals.icu ×2"); row (560x56@1294,35744 "Planned workouts ×2"); row (560x56@1294,35800 "Templates ×2"); row (560x56@1294,35856 "Ride upload ×2"); row (560x56@702,35688 "Rides stored ×2"); row (560x56@702,35744 "Retention ×2"); row (560x56@702,35800 "Migrated ×2"); row (560x56@702,35856 "Last backup ×2"); row (560x56@702,35912 "Backup copy ×2")
+- **DSN-08 · Data & privacy — phone** — back (44x44@16,36428 "‹"); action-slot (44x44@330,36430 "⚙"); cmp / pref-row-phone (358x48@16,36520 "Rides stored"); cmp / pref-row-phone (358x48@16,36576 "Retention"); cmp / pref-row-phone (358x48@16,36632 "Last backup"); cmp / pref-row-phone (358x48@16,36784 "Intervals.icu"); cmp / pref-row-phone (358x48@16,36920 "Restore starter workouts")
+- **DSN-08 · Delete old rides — laptop** — back (44x44@702,36526); nav-item-1 (216x40@450,36540 "▮"); nav-item-2 (216x40@450,36588 "≡"); nav-item-3 (216x40@450,36636 "◷"); nav-item-4 (216x40@450,36684 "◈"); nav-item-5 (216x40@450,36732 "⚙"); actions (358x48@979,37031 "Cancel ×3"); btn-1 (171x48@979,37031 "Cancel ×2"); btn-2 (171x48@1166,37031 "Cancel")
+- **DSN-08 · Delete old rides — phone** — back (44x44@16,37296 "‹"); action-slot (44x44@330,37298 "⚙"); action-primary (159x44@32,37756 "Cancel"); actions (326x44@32,37756 "Cancel")
+- **DSN-08 · Heart-rate zones — laptop** — back (44x44@702,37474); nav-item-1 (216x40@450,37488 "▮"); nav-item-2 (216x40@450,37536 "≡"); nav-item-3 (216x40@450,37584 "◷"); nav-item-4 (216x40@450,37632 "◈"); nav-item-5 (216x40@450,37680 "⚙"); cmp / pref-row (464x56@1390,38100 "Type a measured value"); cmp / pref-row (464x56@702,38100 "Estimate from age"); row (464x55@1390,38100 "Type a measured value"); row (464x55@702,38100 "Estimate from age")
+- **DSN-08 · Heart-rate zones — phone** — back (44x44@16,38164 "‹"); action-slot (44x44@330,38166 "⚙"); cmp / pref-row-phone (358x48@16,38692 "Estimate from age"); cmp / pref-row-phone (358x48@16,38748 "Type a measured value"); cmp / pref-row-phone (358x48@16,38888 "Power zones")
+- **DSN-08 · Permissions — phone** — back (44x44@16,39032 "‹"); action-slot (44x44@330,39034 "⚙")
+- **DSN-08 · Retention — laptop** — back (44x44@702,38422); nav-item-1 (216x40@450,38436 "▮"); nav-item-2 (216x40@450,38484 "≡"); nav-item-3 (216x40@450,38532 "◷"); nav-item-4 (216x40@450,38580 "◈"); nav-item-5 (216x40@450,38628 "⚙")
+- **DSN-08 · Retention — phone** — back (44x44@16,39900 "‹"); action-slot (44x44@330,39902 "⚙")
+- **DSN-09 · Connection log — laptop** — back (44x44@702,70142); nav-item-1 (216x40@450,70156 "▮"); nav-item-2 (216x40@450,70204 "≡"); nav-item-3 (216x40@450,70252 "◷"); nav-item-4 (216x40@450,70300 "◈"); nav-item-5 (216x40@450,70348 "⚙")
+- **DSN-09 · Connection log — phone** — back (44x44@16,70204 "‹"); action-slot (44x44@330,70206 "⚙")
+- **DSN-09 · Diagnostics — laptop** — back (44x44@702,71090); nav-item-1 (216x40@450,71104 "▮"); nav-item-2 (216x40@450,71152 "≡"); nav-item-3 (216x40@450,71200 "◷"); nav-item-4 (216x40@450,71248 "◈"); nav-item-5 (216x40@450,71296 "⚙")
+- **DSN-09 · Diagnostics — phone** — back (44x44@16,71072 "‹"); action-slot (44x44@330,71074 "⚙"); cmp / pref-row-phone (358x48@16,71164 "Version"); cmp / pref-row-phone (358x48@16,71212 "Build"); cmp / pref-row-phone (358x48@16,71260 "Storage"); cmp / pref-row-phone (358x48@16,71668 "Connection log")
+- **DSN-09 · No ride logged — phone** — back (44x44@16,71940 "‹"); action-slot (44x44@330,71942 "⚙")
+- **DSN-10 · Cluster — claim conflict — laptop** — back (44x44@702,43582); nav-item-1 (216x40@450,43596 "▮"); nav-item-2 (216x40@450,43644 "≡"); nav-item-3 (216x40@450,43692 "◷"); nav-item-4 (216x40@450,43740 "◈"); nav-item-5 (216x40@450,43788 "⚙")
+- **DSN-10 · Cluster — controller change — laptop** — back (44x44@702,44530); nav-item-1 (216x40@450,44544 "▮"); nav-item-2 (216x40@450,44592 "≡"); nav-item-3 (216x40@450,44640 "◷"); nav-item-4 (216x40@450,44688 "◈"); nav-item-5 (216x40@450,44736 "⚙")
+- **DSN-10 · Cluster — controller change — phone** — back (44x44@16,45140 "‹"); action-slot (44x44@330,45142 "⚙"); cmp / cluster-row-phone (358x64@16,45296 "LP-XPS 15 · laptop · id 8f3c"); cmp / cluster-row-phone (358x64@16,45360 "Pixel 8 · phone · id a41f"); cmp / cluster-row-phone (358x64@16,45424 "Tab S6 · tablet · id b07d"); cmp / cluster-row-phone (358x64@16,45528 "Trainer · Tacx NEO 2T · ●●●"); cmp / cluster-row-phone (358x64@16,45592 "HR strap · Polar H10 · ●●○"); cmp / cluster-row-phone (358x64@16,45656 "Power meter · 4iiii"); cmp / cluster-row-phone (358x64@16,45760 "LP-XPS 15"); cmp / cluster-row-phone (358x64@16,45824 "Tab S6")
+- **DSN-10 · Cluster — failover — laptop** — back (44x44@702,45478); nav-item-1 (216x40@450,45492 "▮"); nav-item-2 (216x40@450,45540 "≡"); nav-item-3 (216x40@450,45588 "◷"); nav-item-4 (216x40@450,45636 "◈"); nav-item-5 (216x40@450,45684 "⚙")
+- **DSN-10 · Cluster — laptop** — back (44x44@702,46426); nav-item-1 (216x40@450,46440 "▮"); nav-item-2 (216x40@450,46488 "≡"); nav-item-3 (216x40@450,46536 "◷"); nav-item-4 (216x40@450,46584 "◈"); nav-item-5 (216x40@450,46632 "⚙")
+- **DSN-10 · Cluster — link step — laptop** — back (44x44@702,47374); nav-item-1 (216x40@450,47388 "▮"); nav-item-2 (216x40@450,47436 "≡"); nav-item-3 (216x40@450,47484 "◷"); nav-item-4 (216x40@450,47532 "◈"); nav-item-5 (216x40@450,47580 "⚙")
+- **DSN-10 · Cluster — link step — phone** — back (44x44@16,46008 "‹"); action-slot (44x44@330,46010 "⚙"); cmp / cluster-row-phone (358x64@16,46164 "LP-XPS 15 · laptop · id 8f3c"); cmp / cluster-row-phone (358x64@16,46228 "Pixel 8 · phone · id a41f"); cmp / cluster-row-phone (358x64@16,46292 "Tab S6 · tablet · id b07d"); cmp / cluster-row-phone (358x64@16,46396 "Trainer · Tacx NEO 2T · ●●○"); cmp / cluster-row-phone (358x64@16,46460 "HR strap · Polar H10 · ●●○"); cmp / cluster-row-phone (358x64@16,46524 "Power meter · 4iiii"); cmp / cluster-row-phone (358x64@16,46628 "LP-XPS 15"); cmp / cluster-row-phone (358x64@16,46692 "Tab S6")
+- **DSN-10 · Cluster — no quorum — laptop** — back (44x44@702,48322); nav-item-1 (216x40@450,48336 "▮"); nav-item-2 (216x40@450,48384 "≡"); nav-item-3 (216x40@450,48432 "◷"); nav-item-4 (216x40@450,48480 "◈"); nav-item-5 (216x40@450,48528 "⚙")
+- **DSN-10 · Cluster — pairing request — laptop** — back (44x44@702,49270); nav-item-1 (216x40@450,49284 "▮"); nav-item-2 (216x40@450,49332 "≡"); nav-item-3 (216x40@450,49380 "◷"); nav-item-4 (216x40@450,49428 "◈"); nav-item-5 (216x40@450,49476 "⚙")
+- **DSN-10 · Cluster — pairing request — phone** — back (44x44@16,46876 "‹"); action-slot (44x44@330,46878 "⚙"); cmp / cluster-row-phone (358x64@16,47032 "LP-XPS 15 · laptop · id 8f3c"); cmp / cluster-row-phone (358x64@16,47096 "Pixel 8 · phone · id a41f"); cmp / cluster-row-phone (358x64@16,47160 "Tab S6 · tablet · id b07d"); cmp / cluster-row-phone (358x64@16,47264 "Trainer · Tacx NEO 2T · ●●●"); cmp / cluster-row-phone (358x64@16,47328 "HR strap · Polar H10 · ●●○"); cmp / cluster-row-phone (358x64@16,47392 "Power meter · 4iiii"); cmp / cluster-row-phone (358x64@16,47496 "LP-XPS 15"); cmp / cluster-row-phone (358x64@16,47560 "Tab S6")
+- **DSN-10 · Cluster — peer catching up — laptop ride** — pause (168x48@470,20668 "Pause")
+- **DSN-10 · Cluster — peripheral lost — laptop** — back (44x44@702,50218); nav-item-1 (216x40@450,50232 "▮"); nav-item-2 (216x40@450,50280 "≡"); nav-item-3 (216x40@450,50328 "◷"); nav-item-4 (216x40@450,50376 "◈"); nav-item-5 (216x40@450,50424 "⚙")
+- **DSN-10 · Cluster — peripheral lost — phone** — back (44x44@16,47744 "‹"); action-slot (44x44@330,47746 "⚙"); cmp / cluster-row-phone (358x64@16,47900 "LP-XPS 15 · laptop · id 8f3c"); cmp / cluster-row-phone (358x64@16,47964 "Pixel 8 · phone · id a41f"); cmp / cluster-row-phone (358x64@16,48028 "Tab S6 · tablet · id b07d"); cmp / cluster-row-phone (358x64@16,48132 "Trainer · Tacx NEO 2T · ●●●"); cmp / cluster-row-phone (358x64@16,48196 "HR strap · Polar H10 · ●●○"); cmp / cluster-row-phone (358x64@16,48260 "Power meter · 4iiii"); cmp / cluster-row-phone (358x64@16,48364 "LP-XPS 15"); cmp / cluster-row-phone (358x64@16,48428 "Tab S6")
+- **DSN-10 · Cluster — phone** — back (44x44@16,48612 "‹"); action-slot (44x44@330,48614 "⚙"); cmp / cluster-row-phone (358x64@16,48768 "LP-XPS 15 · laptop · id 8f3c"); cmp / cluster-row-phone (358x64@16,48832 "Pixel 8 · phone · id a41f"); cmp / cluster-row-phone (358x64@16,48896 "Tab S6 · tablet · id b07d"); cmp / cluster-row-phone (358x64@16,49000 "Trainer · Tacx NEO 2T · ●●●"); cmp / cluster-row-phone (358x64@16,49064 "HR strap · Polar H10 · ●●○"); cmp / cluster-row-phone (358x64@16,49128 "Power meter · 4iiii"); cmp / cluster-row-phone (358x64@16,49232 "LP-XPS 15"); cmp / cluster-row-phone (358x64@16,49296 "Tab S6")
+- **DSN-10 · Cluster — proposal — laptop** — back (44x44@702,51166); nav-item-1 (216x40@450,51180 "▮"); nav-item-2 (216x40@450,51228 "≡"); nav-item-3 (216x40@450,51276 "◷"); nav-item-4 (216x40@450,51324 "◈"); nav-item-5 (216x40@450,51372 "⚙"); cmp / cluster-row-wide (1152x56@702,51990 "Re-claim Power meter · 4iiii")
+- **DSN-10 · Cluster — read-only ride — laptop ride** — pause (168x48@470,21616 "Pause · controller only")
+- **DSN-10 · Cluster — read-only — laptop** — back (44x44@702,52114); nav-item-1 (216x40@450,52128 "▮"); nav-item-2 (216x40@450,52176 "≡"); nav-item-3 (216x40@450,52224 "◷"); nav-item-4 (216x40@450,52272 "◈"); nav-item-5 (216x40@450,52320 "⚙"); cmp / cluster-row-wide (1152x56@702,52938 "Re-claim Power meter · 4iiii")
+- **DSN-10 · Cluster — reconverged — laptop** — back (44x44@702,53062); nav-item-1 (216x40@450,53076 "▮"); nav-item-2 (216x40@450,53124 "≡"); nav-item-3 (216x40@450,53172 "◷"); nav-item-4 (216x40@450,53220 "◈"); nav-item-5 (216x40@450,53268 "⚙")
+- **DSN-10 · Cluster — restored — laptop** — back (44x44@702,54010); nav-item-1 (216x40@450,54024 "▮"); nav-item-2 (216x40@450,54072 "≡"); nav-item-3 (216x40@450,54120 "◷"); nav-item-4 (216x40@450,54168 "◈"); nav-item-5 (216x40@450,54216 "⚙")
+- **DSN-10 · Cluster — share blocked — laptop** — back (44x44@702,54958); nav-item-1 (216x40@450,54972 "▮"); nav-item-2 (216x40@450,55020 "≡"); nav-item-3 (216x40@450,55068 "◷"); nav-item-4 (216x40@450,55116 "◈"); nav-item-5 (216x40@450,55164 "⚙")
+
+- **DSN-10 · Cluster — take over — laptop** — back (44x44@702,55906); nav-item-1 (216x40@450,55920 "▮"); nav-item-2 (216x40@450,55968 "≡"); nav-item-3 (216x40@450,56016 "◷"); nav-item-4 (216x40@450,56064 "◈"); nav-item-5 (216x40@450,56112 "⚙"); cmp / cluster-row-wide (1152x56@702,56730 "Take over")
+- **DSN-10 · No eligible Main — laptop ride** — pause (168x48@470,22564 "Pause")
+- **DSN-10 · Parity — laptop** — back (44x44@702,56854); nav-item-1 (216x40@450,56868 "▮"); nav-item-2 (216x40@450,56916 "≡"); nav-item-3 (216x40@450,56964 "◷"); nav-item-4 (216x40@450,57012 "◈"); nav-item-5 (216x40@450,57060 "⚙")
+- **DSN-10 · Record only — laptop ride** — pause (168x48@470,23512 "Pause")
+- **DSN-10 · Take over — confirm — laptop** — back (44x44@702,57662); nav-item-1 (216x40@450,57676 "▮"); nav-item-2 (216x40@450,57724 "≡"); nav-item-3 (216x40@450,57772 "◷"); nav-item-4 (216x40@450,57820 "◈"); nav-item-5 (216x40@450,57868 "⚙"); action-primary (220x44@934,58126 "Take over"); action-secondary (220x44@1162,58126 "Cancel"); actions (448x44@934,58126 "Take over"); cmp / cluster-row-wide (1152x56@702,58486 "Take over")
+- **DSN-11 · Export failed — laptop** — back (44x44@702,65450); nav-item-1 (216x40@450,65464 "▮"); nav-item-2 (216x40@450,65512 "≡"); nav-item-3 (216x40@450,65560 "◷"); nav-item-4 (216x40@450,65608 "◈"); nav-item-5 (216x40@450,65656 "⚙"); actions (358x48@979,65955 "Cancel ×3"); btn-1 (171x48@979,65955 "Cancel ×2"); btn-2 (171x48@1166,65955 "Cancel ×2")
+- **DSN-11 · Export failed — phone** — action-slot (44x44@278,65514 "⚙"); btn-1 (171x48@16,66254 "Retry"); btn-2 (171x48@203,66254 "Cancel"); slot-primary (200x56@174,66268 "Done"); slot-secondary (132x56@16,66268 "Quit")
+- **DSN-11 · Export — laptop** — back (44x44@702,66398); nav-item-1 (216x40@450,66412 "▮"); nav-item-2 (216x40@450,66460 "≡"); nav-item-3 (216x40@450,66508 "◷"); nav-item-4 (216x40@450,66556 "◈"); nav-item-5 (216x40@450,66604 "⚙"); actions (358x48@979,66903 "Cancel ×3"); btn-1 (171x48@979,66903 "Cancel ×2"); btn-2 (171x48@1166,66903 "Cancel ×2")
+- **DSN-11 · Export — phone** — action-slot (44x44@278,66382 "⚙"); btn-full (358x48@16,67122 "Export FIT"); slot-primary (200x56@174,67136 "Done"); slot-secondary (132x56@16,67136 "Quit")
+- **DSN-11 · Exported — laptop** — back (44x44@702,67346); nav-item-1 (216x40@450,67360 "▮"); nav-item-2 (216x40@450,67408 "≡"); nav-item-3 (216x40@450,67456 "◷"); nav-item-4 (216x40@450,67504 "◈"); nav-item-5 (216x40@450,67552 "⚙"); btn-1 (171x48@979,67851 "Primary"); btn-2 (171x48@1166,67851 "Cancel ×2"); btn-full (358x48@979,67851 "Cancel")
+- **DSN-11 · Exported — phone** — action-slot (44x44@278,67250 "⚙"); btn-2 (171x48@203,67990 "Done"); slot-primary (200x56@174,68004 "Done"); slot-secondary (132x56@16,68004 "Quit")
+- **DSN-11 · Exporting — laptop** — back (44x44@702,68294); nav-item-1 (216x40@450,68308 "▮"); nav-item-2 (216x40@450,68356 "≡"); nav-item-3 (216x40@450,68404 "◷"); nav-item-4 (216x40@450,68452 "◈"); nav-item-5 (216x40@450,68500 "⚙"); actions (358x48@979,68799 "Cancel"); btn-1 (171x48@979,68799 "Cancel ×2"); btn-2 (171x48@1166,68799 "Cancel ×2")
+- **DSN-11 · Exporting — phone** — action-slot (44x44@278,68118 "⚙"); slot-primary (200x56@174,68872 "Done"); slot-secondary (132x56@16,68872 "Quit")
+- **DSN-11 · File — laptop** — nav-item-1 (216x40@450,69256 "▮"); nav-item-2 (216x40@450,69304 "≡"); nav-item-3 (216x40@450,69352 "◷"); nav-item-4 (216x40@450,69400 "◈"); nav-item-5 (216x40@450,69448 "⚙"); cmp / pref-row-wide (1152x56@702,69352 "SAMPLES"); cmp / pref-row-wide (1152x56@702,69408 "STREAM"); cmp / pref-row-wide (1152x56@702,69464 "SERIES"); cmp / pref-row-wide (1152x56@702,69520 "GAPS"); cmp / pref-row-wide (1152x56@702,69576 "SOURCE CHANGE"); cmp / pref-row-wide (1152x56@702,69688 "LAPS"); cmp / pref-row-wide (1152x56@702,69744 "THRESHOLD POWER"); cmp / pref-row-wide (1152x56@702,69856 "VALIDATOR"); cmp / pref-row-wide (1152x56@702,69912 "TCX · CSV"); row (1152x55@702,69352 "SAMPLES"); row (1152x55@702,69408 "STREAM"); row (1152x55@702,69464 "SERIES"); row (1152x55@702,69520 "GAPS"); row (1152x55@702,69576 "SOURCE CHANGE"); row (1152x55@702,69688 "LAPS"); row (1152x55@702,69744 "THRESHOLD POWER"); row (1152x55@702,69856 "VALIDATOR"); row (1152x55@702,69912 "TCX · CSV")
+- **DSN-12 · Library error — laptop** — nav-item-1 (216x40@450,2856 "▮"); nav-item-2 (216x40@450,2904 "≡"); nav-item-3 (216x40@450,2952 "◷"); nav-item-4 (216x40@450,3000 "◈"); nav-item-5 (216x40@450,3048 "⚙"); action (358x48@979,3307 "OK"); row-30 (1152x108@702,3104 "VO2max 30/15"); row-60 (1152x108@702,3256 "Over-Under 3 × 12"); row-own (1152x108@702,2952 "Sweet Spot 3 × 10")
+- **DSN-12 · Library error — phone** — back (44x44@16,11424 "‹"); action-slot (44x44@330,11426 "⚙"); action (326x44@32,11816 "OK"); row-long-ride (358x146@16,12336 "The Long Ride"); row-over-under (358x146@16,11932 "Over-Under 3 × 12"); row-own (358x146@16,11528 "Sweet Spot 3 × 10"); row-sweet-spot (358x146@16,12134 "Sweet Spot 3 × 20"); row-vo2max-30-15 (358x146@16,11730 "VO2max 30/15")
+- **DSN-13 · Enter the code — phone** — back (44x44@16,49480 "‹"); slot-primary (200x56@174,50236 "Pair"); slot-secondary (132x56@16,50236 "Cancel")
+- **DSN-13 · Incompatible peer — phone** — back (44x44@16,50348 "‹"); slot-primary (200x56@174,51104 "Pair"); slot-secondary (132x56@16,51104 "Cancel")
+- **DSN-13 · Pair a device — phone** — back (44x44@16,51216 "‹")
+- **DSN-13 · Trusted devices — laptop** — back (44x44@702,58610); nav-item-1 (216x40@450,58624 "▮"); nav-item-2 (216x40@450,58672 "≡"); nav-item-3 (216x40@450,58720 "◷"); nav-item-4 (216x40@450,58768 "◈"); nav-item-5 (216x40@450,58816 "⚙"); cmp / pref-row-wide (1152x56@702,58712 "LP-XPS 15 · laptop"); cmp / pref-row-wide (1152x56@702,58768 "Pixel 8 · phone"); cmp / pref-row-wide (1152x56@702,58824 "Tab S6 · tablet"); cmp / pref-row-wide (1152x56@702,58944 "ThinkPad · laptop"); cmp / pref-row-wide (1152x56@702,59270 "Pair another device"); row (1152x55@702,58712 "LP-XPS 15 · laptop"); row (1152x55@702,58768 "Pixel 8 · phone"); row (1152x55@702,58824 "Tab S6 · tablet"); row (1152x55@702,58944 "ThinkPad · laptop"); row (1152x55@702,59270 "Pair another device")
+- **DSN-14 · Paused — laptop** — btn-1 (171x48@979,24143 "Primary"); btn-2 (171x48@1166,24143 "Cancel"); btn-full (358x48@979,24143 "Cancel"); pause (168x48@470,24460 "Pause")
+- **DSN-14 · Paused — phone** — btn-1 (123x48@40,21475 "Primary"); btn-2 (171x48@179,21475 "Cancel"); btn-full (310x48@40,21475 "Cancel"); slot-primary (200x56@174,21760 "Pause"); slot-secondary (132x56@16,21760 "Next")
+- **DSN-14 · Paused — phone free ride** — btn-1 (123x48@40,22343 "Primary"); btn-2 (171x48@179,22343 "Cancel"); btn-full (310x48@40,22343 "Cancel"); cmp / button-primary (171x56@203,22628 "Pause")
+- **DSN-14 · Resuming — laptop** — btn-1 (171x48@979,25091 "Primary"); btn-2 (171x48@1166,25091 "Cancel"); btn-full (358x48@979,25091 "Resuming in 3 ×2"); pause (168x48@470,25408 "Pause")
+- **DSN-14 · Resuming — phone** — btn-1 (123x48@40,23211 "Primary"); btn-2 (171x48@179,23211 "Cancel"); btn-full (310x48@40,23211 "Resuming in 3 ×2"); slot-primary (200x56@174,23496 "Pause"); slot-secondary (132x56@16,23496 "Next")
+- **DSN-14 · Resuming — phone free ride** — btn-1 (123x48@40,24079 "Primary"); btn-2 (171x48@179,24079 "Cancel"); btn-full (310x48@40,24079 "Resuming in 3 ×2"); cmp / button-primary (171x56@203,24364 "Pause")
+- **L01 Workouts** — nav-item-2 (216x40@450,108 "≡"); row-long-ride (1152x108@702,776 "The Long Ride"); row-over-under (1152x108@702,472 "Over-Under 3 × 12"); row-sweet-spot (1152x108@702,624 "Sweet Spot 3 × 20"); row-vo2max-30-15 (1152x108@702,320 "VO2max 30/15")
+- **L03 Ride — 10 min** — pause (168x48@470,27304 "Pause")
+- **L06 Setup** — nav-item-1 (216x40@450,4752 "▮"); nav-item-2 (216x40@450,4800 "≡"); nav-item-3 (216x40@450,4848 "◷"); nav-item-4 (216x40@450,4896 "◈"); nav-item-5 (216x40@450,4944 "⚙"); action-slot (120x40@1406,4916 "Open settings")
+- **L07 Settings** — nav-item-1 (216x40@450,39384 "▮"); nav-item-2 (216x40@450,39432 "≡"); nav-item-3 (216x40@450,39480 "◷"); nav-item-4 (216x40@450,39528 "◈"); nav-item-5 (216x40@450,39576 "⚙"); cmp / pref-row (1152x56@702,39963 "Cluster"); row (1152x55@702,39963 "Cluster"); row (1152x56@702,39907 "Intervals.icu ×2"); row (560x56@1294,39704 "Heart-rate zones ×2"); row (560x56@1294,39760 "Privacy & data ×2"); row (560x56@702,39789 "Restore starter workouts ×2")
+- **L08 Devices** — nav-item-1 (216x40@450,59572 "▮"); nav-item-2 (216x40@450,59620 "≡"); nav-item-3 (216x40@450,59668 "◷"); nav-item-4 (216x40@450,59716 "◈"); nav-item-5 (216x40@450,59764 "⚙"); cmp / device-table-row-wide (1152x56@702,59692 "Power measurement"); cmp / device-table-row-wide (1152x56@702,59748 "Cadence"); cmp / device-table-row-wide (1152x56@702,59804 "Heart rate"); cmp / device-table-row-wide (1152x56@702,59860 "Trainer control"); cmp / device-table-row-wide (1152x56@702,59916 "Second power"); cmp / device-table-row-wide (1152x56@702,59972 "Trainer"); cmp / device-table-row-wide (1152x56@702,60028 "Power")
+- **L09 Notice rail** — action-pause (96x32@1634,28468 "Pause"); pause (168x48@470,29200 "Pause")
+- **L10 Sync** — back (44x44@702,61406); nav-item-1 (216x40@450,61420 "▮"); nav-item-2 (216x40@450,61468 "≡"); nav-item-3 (216x40@450,61516 "◷"); nav-item-4 (216x40@450,61564 "◈"); nav-item-5 (216x40@450,61612 "⚙"); row (1152x55@702,61508 "Intervals.icu"); row (1152x55@702,61564 "Strava"); row (1152x55@702,61620 "Garmin Connect"); row (1152x55@702,61708 "Field mapping"); row-download-q (1152x56@702,62124 "Workout download"); row-import-q (1152x56@702,62292 "Garmin Connect"); row-library-q (1152x56@702,62180 "Workout library"); row-metadata (1152x56@702,61804 "Metadata (FTP, max HR)"); row-metadata-q (1152x56@702,62068 "Metadata (FTP, max HR)"); row-ride-upload (1152x56@702,61972 "Ride upload"); row-upload-q (1152x56@702,62236 "Strava upload"); row-workout-download (1152x56@702,61860 "Workout download"); row-workout-library (1152x56@702,61916 "Workout library")
+- **L11 Summary details** — back (44x44@702,30226); nav-item-1 (216x40@450,30240 "▮"); nav-item-2 (216x40@450,30288 "≡"); nav-item-3 (216x40@450,30336 "◷"); nav-item-4 (216x40@450,30384 "◈"); nav-item-5 (216x40@450,30432 "⚙")
+- **L12 History** — nav-item-1 (216x40@450,33036 "▮"); nav-item-2 (216x40@450,33084 "≡"); nav-item-3 (216x40@450,33132 "◷"); nav-item-4 (216x40@450,33180 "◈"); nav-item-5 (216x40@450,33228 "⚙"); row-1 (1152x56@702,33196 "02 Dec 2026"); row-2 (1152x56@702,33252 "29 Nov 2026"); row-3 (1152x56@702,33308 "26 Nov 2026"); row-4 (1152x56@702,33364 "23 Nov 2026"); row-5 (1152x56@702,33420 "19 Nov 2026"); row-6 (1152x56@702,33476 "16 Nov 2026")
+
+## Dangling interactions
+
+89 interactions on the page, all `navigate-to`; every `action.destination.id` resolves to a live
+board on `Page 1`. **0 dangling.**
+
+## What the numbers say
+
+1. **The laptop nav rail is dead almost everywhere.** 216 dead `nav-item-*` across 43 laptop
+   screens; only L01, L02, L04 and L06 have any rail item wired (5–9 links each). A reviewer
+   clicking a rail item on any DSN laptop screen lands nowhere.
+2. **`back` is a decoration on 62 screens.** Every DSN-0x/1x screen has a 44×44 chevron at the
+   header's left edge with no interaction; the phone chevrons are visible, the laptop ones render
+   as an icon-only box.
+3. **Every ride-state Pause is dead.** 17 `pause` / `slot-primary "Pause"` / `cmp / button-primary
+   "Pause"` across DSN-02/03/10 and the ride frames; only 04 Workout and the DSN-14 pair carry a
+   link to a paused screen.
+4. **The DSN-11 export flow is wired from the outside only.** `05 Summary → item-export → DSN-11
+   Export — phone` exists, and `close`/`cancel` return to 05 — but inside the phone frames
+   `Export FIT`, `Retry`, `Cancel`, `Share`, `Done`, `Quit` (12 dead controls) and the whole
+   laptop variant (13–23 dead per frame) lead nowhere.
+5. **Stacked duplicate button groups on the laptop DSN-11/06/14 frames.** `actions`, `row-split`,
+   `row-split-rev`, `btn-1`, `btn-2`, `btn-full` sit on the same box (e.g. 979,65955) — up to
+   three copies of one Cancel, all unlinked. 31 duplicate copies counted separately above.
+6. **Rows that read as controls — 237 dead.** Training rows on Home/Choose workout (only
+   `row-own-sweet-spot-3x10` is linked), history rows, device rows, settings rows. `DSN-04 ·
+   Planned — one tap to detail` promises exactly this and the rows are unwired.
+7. **88 buttons have nowhere to go** (by design of the prototype, not a wiring bug): `Share`,
+   `Show in folder`, `Export log`, `Apply retention`, `Back up now`, `Restore`, `Keep local`,
+   `Keep remote`, `Repair`, `Detach`, `Turn sync off`, `Replace key`, `Pair as control`,
+   `Clear filter`. In-screen actions with no outcome frame.
+
