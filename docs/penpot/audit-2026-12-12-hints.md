@@ -76,6 +76,11 @@ addresses the reader · **why** explains mechanism, provenance or UI behaviour �
 - `Close the app that still holds it — a paired trainer is hidden.` — reader
 - `Move within two metres; a strap under a jersey drops first.` — reader
 
+*Resolved 2026-12-13: all three sentences removed; their three bullet ellipses (`step-dot-0/1/2`,
+6 × 6 `#F5A524`) were left behind and became the frame's only visible content below the empty
+state. The `checklist` board is gone and the empty state carries one line again —
+see `component-inventory.md`.*
+
 ### DSN-01 · Pair — failed
 - `Keeps watts and cadence; ERG stays off and resistance stays yours.` — why
 

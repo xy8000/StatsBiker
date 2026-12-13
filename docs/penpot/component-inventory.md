@@ -237,6 +237,28 @@ It was renamed to `cmp / empty-state` with no geometry change; the frame re-expo
 three, and `shape.isComponentInstance` / `shape.component` are methods, not properties — call
 `shape.isComponentInstance()` and compare `shape.component().id` with the library component id.
 
+**Body line and leftover bullets (2026-12-13).** The master had lost its `body` child — it carried
+`title`, `icon`, `action` only — so all three instances showed a title with no second line.
+`DSN-01 · Pair — nothing found` also carried a `checklist` board at local `16, 300`: the caption
+`BEFORE YOU SCAN AGAIN` plus `step-dot-0/1/2`, three 6 × 6 ellipses `#F5A524` at `y` 34 / 82 / 130
+with **no rows**. Those are the bullets of the three "reader" hints listed in
+`audit-2026-12-12-hints.md` — the sentences were deleted, the bullets were left behind, and on
+canvas the frame read as "three yellow dots, no description".
+
+Fix: `body` re-added to the master (`0, 124` · 358 × 16, 13/400 `#A7B1C0`, centred, default
+`What you add appears here.`) and it reached all three instances in one save; the three overrides
+are `Nothing answered on BLE in 12 s. ANT+ stays on the laptop.` (DSN-01),
+`No ride in this range used that template.` (DSN-06), `This device has not finished a ride.`
+(DSN-09). On `DSN-01` the whole `checklist` board is gone and `note` moved `496 → 300` into the
+cleared band.
+
+Numbers on `DSN-01`: 5 children (`header`, `label-scan`, `note`, `bottom-bar`, `cmp / empty-state`),
+**0** `#F5A524` fills, **0** sibling overlaps, body ink 318 px wide on one line (no wrap), title and
+line both centred inside the 358 block. `action` stays hidden by the recorded decision: the bar's
+`slot-primary` "Scan again" is the one action and navigates to `DSN-01 · Pair — scanning`
+(destination id resolves). `DSN-06` keeps two pre-existing sibling overlaps (`menu` over the header
+slot, `clear` over `month`) — untouched, **0 new**.
+
 **Verdict:** repaired, not deprecated. The verdict on `WKT-13` is in
 `coverage-matrix.md` §12 — the repaired master still does not carry it.
 
