@@ -3,6 +3,12 @@
 Measured 2026-12-12 against **V01** (`00e9f26f-4723-80b4-8009-1257d78cb557`), page
 `Page 1`, 134 frames. Exploration only: no frame was converted.
 
+> **Corrected 2026-12-13 — see §12.** The conclusion below ("a token is not a live
+> reference") holds only for editing a token *value*. A **theme switch does repaint
+> every token-bound fill**, and binding a fill with `applyToken` changes no pixel.
+> The 13-role conversion was carried out afterwards; `themes.md` holds the palettes,
+> the contrast numbers and the switch procedure.
+
 ## 1. What the plugin build exposes
 
 | Path | Type | Read |
@@ -50,7 +56,8 @@ empty in that sequence (the set had been toggled in between).
 
 **A token edit does not rewrite already-applied fills in this session.** A redesign
 is one token change plus a re-apply pass over the shapes, not one change today.
-(Possibly a reopen/render resolves it; not observed here.)
+(**Wrong as a general statement — corrected in §12:** the re-apply is not needed
+when you switch *theme* rather than edit a value; the switch rewrites the fills.)
 
 Cleanup verified: scratch board gone, sets back to `core/zone/theme.dark/theme.light`,
 colours back to 24, frames 134.
@@ -101,9 +108,11 @@ Status/zone values outside that ten are also heavy: `#3DD68C` 605, `#7BA76B` 479
 - **Supported:** create/apply design tokens (`color`, `spacing`, `fontSizes`,
   `borderRadius`), token→shape binding by name, per-fill library-colour references.
 - **Not available:** `penpot.file.tokens` (no file-level token handle); no live
-  re-resolution of fills after a token value edit in-session.
+  re-resolution of fills after a token *value* edit in-session. (A **theme switch**
+  does re-resolve them — §12.)
 - **Blocked:** no theme is active, so `resolvedValue` is `null` for every token;
-  activate `Dark` before relying on theme switching.
+  activate `Dark` before relying on theme switching. (Both themes were activated on
+  2026-12-13; `Dark` and `Light` each carry `zone + core + theme.<mode>`.)
 - **Fallback:** bind fills to library colour assets (`fillColorRefId` persists).
   Not a redesign-in-one-edit either, but it is the only reference that survives a
   re-read without re-applying.
@@ -170,7 +179,8 @@ re-layout", so a pixel gate cannot be predicted per frame — only measured.
 page-wide library refs **236 → 232**, raw `#A7B1C0` **4,966 → 4,970** (the 4 above),
 raw fills overall 12,710, frames 134, interactions 70 / 0 dangling.
 
-**Verdict: do not run the ten-value conversion.** The value with the widest reach is
+**Verdict: do not run the ten-value conversion** *(scope: this `fillColorRefId` route —
+superseded, see §12: the token route was run and is pixel-neutral)*. The value with the widest reach is
 exactly the one whose binding rewrites text, and the rewrite is not revertible through
 the plugin — a full pass would leave every text-heavy frame with substituted glyphs and
 no undo. If it is still wanted, it needs a font fix first (no text layer may rely on a
@@ -285,3 +295,32 @@ of the write and stay changed. It is still not a property change: all five live 
 the same closed house (the four 17/600 ones byte-identical, md5 `83c2aad0f9`, 0 px apart), so the
 current rendering is internally consistent — the open-arch raster exists only in the pre-pilot
 PNG and no live layer reproduces it, which is why no edit or twin restores it.
+
+## 12. Correction (2026-12-13) — a theme switch *is* a live reference
+
+The §2/§5 conclusion is right about one thing and wrong about another:
+
+- **Right:** editing a token **value** inside the active set does not rewrite fills
+  that were already applied. That is a value write, and no re-resolution happens.
+- **Wrong:** "tokens are not a live reference in this build". Switching the **theme**
+  rewrites the painted fill of every token-bound shape to the same-named token of the
+  newly active set — deterministically, and the new hex is on the canvas at the next
+  read. Measured on `color.text.secondary`: `#A7B1C0` under `Dark`, `#5A6472` under
+  `Light`, back and forth without drift.
+- **Also wrong:** that binding damages text. `applyToken(tok, ['fill'])` on 512 fills
+  of `01 Home` — 16 text layers among them — left the export byte-identical
+  (`ImageChops` bbox `None`, 0 differing pixels). The glyph substitution in §7 came
+  from writing `fillColorRefId` on the fill, a different write path; a token bind
+  does not touch the text layer's font resolution.
+
+Consequence: **convert in `Dark`** (dark values = shipped values, so the bind is
+invisible), then `Light` is one theme switch, not a second set of frames. The
+conversion ran that way over 164 roots in 17 blocks: 7,829 fills written, 0 dangling,
+0 shapes moved, `01 Home` pixel-identical. Palettes, contrast numbers and the switch
+procedure are in `themes.md`.
+
+Two open ends from this run: the tab was suspended while the light-mode exports were
+being taken (§3 evidence missing), and the `zone` family was only partly bound (232 of
+1,467 fills) because `applyToken` rejected some shapes with `Value not valid: Field 0
+is invalid: Empty field` — the values are identical in both themes, so nothing renders
+differently.
