@@ -16,12 +16,19 @@ Three shapes in the document produce feature rows:
 * one ``#### DSN-xx · <title>`` block per design feature, holding the scope, the
   questions the design must settle and the acceptance test.
 
+A capability carries only what the document gives it: its name and Definition from
+the ``### CAP-xx:`` heading, its status from the ``(closed)`` marker on its row in
+the §3 capability map, and no version — the document versions features, not
+containers, so a capability row carries the file's ``–`` sentinel for "no release"
+just like a withdrawn feature.
+
     python3 scripts/export-openproject.py
 
 Exit codes: 0 on success, 1 when the document does not parse as expected (a
-capability without a Definition, a feature row outside a capability, a design
-feature without a block or without an acceptance test, or a block with no table
-row).
+capability without a Definition or missing from the §3 capability map, a map name
+that disagrees with its heading, a closed capability that still carries feature
+rows, a feature row outside a capability, a design feature without a block or
+without an acceptance test, or a block with no table row).
 """
 from __future__ import annotations
 
@@ -40,6 +47,9 @@ FEAT_RE = re.compile(r"^\| ([A-Z]{2,4}-\d{2}) \| (must|should|could|withdrawn) \
 # | DSN-01 | CAP-01 | v0.1 — Ride | 7 features: DEV-01, … |
 DESIGN_ROW_RE = re.compile(r"^\| (DSN-\d{2}) \| (CAP-\d{2}) \| (.+?) \| (.+) \|$")
 DESIGN_HEAD_RE = re.compile(r"^#### (DSN-\d{2}) · (.+)$")
+# | CAP-05 | Analysis (closed) | Closed 2026-12-07: … | Kept as the record … |
+# Four cells, so the six-column feature-count table does not match.
+CAP_MAP_RE = re.compile(r"^\| (CAP-\d{2}) \| ([^|]+?) \| ([^|]+) \| ([^|]+) \|$")
 HEADING_RE = re.compile(r"^#{1,4} ")
 PRIORITY = {"must": "High", "should": "Normal", "could": "Low", "withdrawn": "Low"}
 
@@ -48,6 +58,21 @@ PRIORITY = {"must": "High", "should": "Normal", "could": "Low", "withdrawn": "Lo
 # priority is the instance default rather than an invented High — a hard-coded High
 # also ranked the closed, feature-less CAP-05 as urgent.
 CAP_PRIORITY = "Normal"
+
+# Status and version are not capability attributes either, and the document says so
+# in two different places. A retired capability is marked in the §3 map —
+# ``| CAP-05 | Analysis (closed) | … |`` — and its block opens "**Closed 2026-12-07.**";
+# every other capability is live. So the status is derived from that marker rather
+# than asserted as New: the tracker records CAP-05 as Closed, and a consumer of this
+# file must not read it as live scope.
+# No capability has a release: the document versions features (must → v1,
+# should|could → v1.x), and a container's scope spans releases — CAP-08 holds three
+# must and nineteen should rows, CAP-09 lands in v0.6. Deriving a release from the
+# children would invent a second rule the document does not state, so a capability
+# row carries the file's own "no release" sentinel, the same '–' a withdrawn feature
+# carries. That is what the tracker holds on a capability row: no version at all.
+CAP_CLOSED = " (closed)"
+CAP_MILESTONE = "–"
 
 # A design feature's priority is the document's rule: High while its surface sits on
 # the v0.1/v0.2 critical path, Normal otherwise. The version column decides it.
@@ -103,6 +128,7 @@ def main() -> int:
     source = DOC.read_text(encoding="utf-8")
     caps: dict[str, str] = {}
     defs: dict[str, str] = {}
+    cap_map: dict[str, tuple[str, bool]] = {}
     features: list[dict[str, str]] = []
     design_rows: list[dict[str, str]] = []
     current: str | None = None
@@ -113,6 +139,12 @@ def main() -> int:
             cap_id = m.group(1)
             current = cap_id
             caps[cap_id] = m.group(2).strip()
+            continue
+        m = CAP_MAP_RE.match(line)
+        if m:
+            name = m.group(2).strip()
+            retired = name.endswith(CAP_CLOSED)
+            cap_map[m.group(1)] = (name[: -len(CAP_CLOSED)].strip() if retired else name, retired)
             continue
         m = FEAT_RE.match(line)
         if m:
@@ -135,6 +167,24 @@ def main() -> int:
         defs[cap] = " ".join(match.group(1).split()) if match else ""
         if not defs[cap]:
             print(f"{cap} has no Definition paragraph", file=sys.stderr)
+            return 1
+
+    # The §3 map and the headings must agree, or the marker (and with it the status)
+    # is read off the wrong row; a closed capability may not carry feature rows.
+    closed: set[str] = set()
+    for cap, heading in caps.items():
+        if cap not in cap_map:
+            print(f"{cap} is missing from the §3 capability map", file=sys.stderr)
+            return 1
+        map_name, is_closed = cap_map[cap]
+        if map_name != heading:
+            print(f"{cap} is '{heading}' in its heading but '{map_name}' in the map", file=sys.stderr)
+            return 1
+        if is_closed:
+            closed.add(cap)
+    for cap in sorted(closed):
+        if any(feature["cap"] == cap for feature in features):
+            print(f"{cap} is marked closed in the §3 map but has feature rows", file=sys.stderr)
             return 1
 
     blocks = design_blocks(source)
@@ -169,8 +219,8 @@ def main() -> int:
                 "Parent": "",
                 "Description": defs[cap],
                 "Priority": CAP_PRIORITY,
-                "Status": "New",
-                "Milestone": "v1",
+                "Status": "Closed" if cap in closed else "New",
+                "Milestone": CAP_MILESTONE,
                 "Labels": cap.lower(),
                 "References": cap,
             }
