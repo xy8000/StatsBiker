@@ -11,6 +11,10 @@ parts, not destinations.
 happy path (01 Home → 02 → 03 → 04 → 05, plus L01/L02/L04/L06). Every DSN state screen, every
 laptop nav rail outside those few frames, and every ride-state Pause is a dead end.
 
+*2026-12-13: the largest single gap of this audit — the `menu-slot` family, 47 rows here and 60 when
+re-measured — is closed; every visible slot opens the overflow menu. See §Fix next item 1 and
+`menu-overlay.md`. The counts below are the audit's original state and were not recomputed.*
+
 ## Counts
 
 | Bucket | Shapes |
@@ -651,6 +655,12 @@ wiring. 488 interactions sit on 475 controls; 13 hang on hit areas that are not 
 ### Fix next, ascending cost
 
 1. **47 `menu-slot`** — one overlay for the whole file, the largest single gap left.
+   → **done 2026-12-13.** Re-measured before the work at **60** controls, not 47: 51 laptop
+   `cmp / screen-header>menu-slot` + `DSN-12 · Library error — laptop`'s own `header>menu-slot` + 9
+   phone `menu` boards, 4 of them `visible = false`. One overlay surface staged at both widths
+   (`menu / Overflow — phone` / `— laptop`), 56 visible slots → `open-overlay` on their device's board,
+   3 rows → their screens, scrim → `close-overlay`. **Dead `menu-slot`: 0.** See `menu-overlay.md`.
+   The four hidden slots stay unwired by design and are not counted as dead.
 2. **39 Pause controls** → `DSN-14 · Paused / Resuming`; every target exists.
 3. **26 `⚙` header slots** → `L07 Settings` / `09 Settings`.
 4. **≈55 dialog and sheet exits** (Cancel 21, Next 12, Primary 10, Done 6, Export/Export FIT 4,

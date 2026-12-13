@@ -20,8 +20,10 @@ a fourth action.
      graph; it is not part of a band.
    - `05 Summary`'s bottom bar (390×88 at y 756) still holds `Quit` 16→148 and `Done` 174→374 —
      26 px free, less than one 44 px tap target. The phone entry is the header `⋯` (44×44 at
-     330,18): `menu-popover` 190×56 at 184,66, right-aligned under it, with one 174×40 row,
-     `Export ride · FIT`. No fourth action, no third slot, `Done` does not re-flow.
+     330,18): it opens the overflow menu — `menu / Overflow — phone`, card 190×136 at 184,66,
+     right-aligned under the slot — whose first row is `Export ride · FIT` (174×40 at 8,8). The
+     hand-built `menu-popover` (190×56 at 184,66) was that row's predecessor and was retired on
+     2026-12-13 (`menu-overlay.md`). No fourth action, no third slot, `Done` does not re-flow.
 2. **Three formats, FIT primary, on one `cmp / segmented-3`.** The segment control is the page's
    existing three-way choice master (358×40, 119/119/120): `FIT` selected (`#5B8CFF` on
    `#0B1020`), `TCX` and `CSV` inactive. `FIT · primary — laps carry target power, gaps stay
@@ -105,10 +107,10 @@ Band C10 starts at y 48 700; the phone frames sit in band A at y 6400, right of 
 |---|---|---|
 | `L04 Summary` | `Export` removed (2026-12-12); the band re-levels to `Quit` / `Connection log` / `Done`, all 200×40 at 784 / 1000 / 1216 | 784→1416 · 40 high on the 812 baseline |
 | `L11 Summary details` | `cmp / button-secondary` instance `action-export`, label `Export` — the single export entry (DATA-05) | 1216, 812 → abs 2704, 16912 · 200×40 |
-| `05 Summary` | header `menu-popover` with one `Export ride · FIT` row (`item-export` 174×40 at 8,8) — the phone's entry | 184, 66 → abs 184, 6466 · 190×56 |
+| `05 Summary` | header `⋯` → `open-overlay` on `menu / Overflow — phone`; its `Export ride · FIT` row (`item-export` 174×40 at 8,8) is the phone's entry. The hand-built `menu-popover` 190×56 at 184,66 was retired 2026-12-13 | card 184, 66 → abs 184, 6466 · 190×136 |
 | `13 History` | no per-row `Export` (removed 2026-12-12); the row keeps `workout` at 300→270 and its sync column ends at 344, chevron flush at 358 | — |
 
-`05 Summary` keeps its two-slot bar (`Quit` / `Done`) — the phone entry is the `⋯` popover, not a
+`05 Summary` keeps its two-slot bar (`Quit` / `Done`) — the phone entry is the `⋯` menu, not a
 fourth action, which is the measurement in decision 1. `L12 History` is untouched.
 
 ## Components
@@ -144,9 +146,11 @@ regression. All four frames were exported before and after the conversion and ar
 
 ## Open items (reported, not silently changed)
 
-- **Phone in-place export is resolved** (2026-12-12): `05` carries `menu-popover` 190×56 at 184,66
-  under the header `⋯`, one `Export ride · FIT` row. The two-slot bar is untouched; a fourth action
-  would still need `bottom-bar-3` (114/114/114), which re-flows `Done` and stays ruled out.
+- **Phone in-place export is resolved** (2026-12-13): the header `⋯` opens the overflow menu
+  (`menu / Overflow — phone`), whose first row is `Export ride · FIT`. That surface replaced the
+  190×56 `menu-popover` board on 2026-12-13 — the board is deleted, not hidden. The two-slot bar is
+  untouched; a fourth action would still need `bottom-bar-3` (114/114/114), which re-flows `Done` and
+  stays ruled out.
 - **The phone sheet's `FORMAT` segment does not match its caption.** In all four phone states the
   `segmented-3` reads `Off / Download / Two-way` with `Two-way` active, while the caption under it
   says `FIT · primary` and the action says `Export FIT` — the control was cloned from the sync

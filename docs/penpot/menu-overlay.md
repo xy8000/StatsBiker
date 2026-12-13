@@ -4,11 +4,13 @@
 51 laptop `menu-slot` in `cmp / screen-header` plus `DSN-12`'s `header>menu-slot`, 9 phone `menu`
 boards) with no destination, because no menu surface existed. This pass builds one.
 
-**State of the pass: partial.** The two overlay boards and their 8 internal links are on the canvas
-and were read back before the transport dropped. Wiring the 60 slots did **not** run: the plugin tab
-unbound mid-pass (`No Penpot sessions are connected` on two calls after `the plugin connection
-closed`), so the operator has to reconnect — *File → MCP server → Connect* in the Penpot tab (and
-click into the window if it slept). Resume with **§Resume**.
+**State of the pass: complete** (re-read 2026-12-13 21:58). The pass ran in two parts: the two overlay
+boards and their 8 internal links went on the canvas in the first run, which then lost the plugin tab
+(`No Penpot sessions are connected`; `hermes mcp test penpot` stayed green — the tab, not the server).
+The resumed run wired the 56 visible slots, retired the duplicate popover and verified the counts.
+**56 of 56 visible slots carry `open-overlay` with their own device's board; 0 dead; 0 dangling;
+0 overlaps; 506 interactions** (`408 navigate-to · 85 open-overlay · 13 close-overlay`).
+See **§Resume** for what the resumed run actually did.
 
 ## The surface
 
@@ -71,8 +73,15 @@ Three rows, identical in meaning on both clients, all leading to frames that exi
 | | interactions |
 |---|---:|
 | before the pass (measured 2026-12-13) | **443** — 403 navigate-to · 29 open-overlay · 11 close-overlay, on 106 frames |
-| after the two boards (this state) | **451** — 409 · 31 · 13 |
-| after wiring the 56 visible slots (target) | **507** — 409 · 85 · 13 |
+| after the two boards (first run) | **451** — 409 · 31 · 13 |
+| after the 56 visible slots | **507** — 409 · 85 · 13 |
+| after retiring `05 Summary`'s `menu-popover` | **506** — 408 · 85 · 13 |
+| dangling / dead `menu-slot` (re-read) | **0 / 0** |
+
+The last row is one navigate-to below the slot target, and it is the popover's own
+`menu-popover>item-export` link leaving with the board it sat on. That row was the hand-built predecessor
+of the overlay's `Export ride · FIT` row, so the destination is still reachable — from the row that
+replaces it. 56 slots × 1 `open-overlay` is exactly the 85 − 29 = 56 growth.
 
 The 60 slots are 56 visible + 4 hidden. A hidden layer cannot be a click target, so the four
 `visible = false` slots (`L06 Setup`, `L02 Ready to ride`, `DSN-11 · File — laptop`,
@@ -80,23 +89,27 @@ The 60 slots are 56 visible + 4 hidden. A hidden layer cannot be a click target,
 
 ## Resume
 
-1. Reconnect the tab, then read `penpot.root.children.length` (**expect 167** — 165 + the two new
-   boards) and the two overlay boards by name before any write.
-2. Re-collect every shape named `menu-slot` or `menu` outside `COMPONENTS` and the two overlays.
-   **Skip any that already carries an `open-overlay`** — the dropped call may have applied some of
-   its first 20.
-3. Wire each visible slot to the overlay of its own device width (`root.width < 600` → phone):
+**Done 2026-12-13 21:54–21:58** — the record of what the resumed run found and did.
 
-```js
-e.shape.addInteraction('click', { type: 'open-overlay', destination: dest, preserveScrollPosition: false });
-// read back: e.shape.interactions[0].action.type === 'open-overlay' && ...destination.id === dest.id
-```
+1. Read back before writing: `penpot.root.children.length` = **167**, both boards present at their
+   recorded boxes, `scrim` carrying `close-overlay`, the 3 rows carrying `navigate-to`.
+   Interactions re-measured **451 · 409 / 31 / 13**, i.e. the in-flight batch of 20 from the dropped
+   run had applied **nothing** (every `menu-slot`/`menu` read `interactions: []`).
+2. Wired 56 visible slots to their device's overlay, one `addInteraction('click', {type:
+   'open-overlay', destination, preserveScrollPosition: false})` each. Device is the width of the
+   slot's root frame (`< 600` → phone). **Trap hit and repaired:** the first batch walked `COMPONENTS`
+   as a frame and wired the `menu-slot` inside the `cmp / screen-header` master — removed with
+   `interaction.remove()` and re-verified (`COMPONENTS` subtree: 0 interactions). An interaction on the
+   master would have put a laptop-overlay link on every instance.
+3. Deleted `05 Summary`'s `menu-popover` (board 190 × 56 at `184, 24846`, one `item-export` child):
+   `05 Summary` children 19 → 18, 0 `menu-popover` left in the file.
+4. Verified: **506** interactions, **0 dangling** (every `navigate-to`/`open-overlay` destination is a
+   shape still in the tree), 56 visible slots each with exactly 1 `open-overlay` naming its device,
+   4 hidden slots with none, 0 rectangle overlaps between the two overlay boards and the other 165
+   roots, `COMPONENTS` subtree clean.
+5. Docs: this file, `prototype-links.md` (counts + per-frame re-read + the menu rows), `button-audit.md`
+   (the `menu-slot` family leaves `no destination`: 47 → 0).
 
-4. Delete `05 Summary`'s `menu-popover` (frame child, not a component copy — `remove()` works) after
-   its `menu` slot is wired: it is the second hand-made version of this surface, and it ships
-   permanently visible over the summary, which is the state the overlay replaces.
-5. Verify: every `menu-slot`/`menu` control carries `open-overlay` with the right destination; count
-   `N interactions · 0 dangling`; assert the two new boards overlap no other root (they sit 48 below
-   the last board in their column: phone column bottom was 67 012, laptop column 72 188).
-6. Update `prototype-links.md` (counts + the new table rows), `button-audit.md` (the `menu-slot`
-   family drops out of `no destination`: 47 → 0), and `open-fixes.md` item 9 if the slots move.
+**Not verifiable from inside the plugin:** the row taps navigate away and the scrim closes, but a
+runtime click on a row inside an overlay cannot be triggered through MCP; the links are proven by
+read-back, not by a click. `Escape` stays product behaviour — see §Close behaviour.

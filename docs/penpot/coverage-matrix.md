@@ -677,7 +677,7 @@ validator round trip, neither of which a static frame can prove.
 | what | frame | box |
 |---|---|---|
 | action, laptop | `L11 Summary details` | `cmp / button-secondary` `Export` at 1216, 812 (abs 2704, 16912) · 200×40 |
-| entry, phone | `05 Summary` | header `menu-popover` 190×56 at 184, 66 (abs 184, 6466); one `Export ride · FIT` row, 174×40 at 8, 8 |
+| entry, phone | `05 Summary` | header `⋯` → `open-overlay` on `menu / Overflow — phone` (card 190×136 at 184, 66); its `Export ride · FIT` row 174×40 at 8, 8. The 190×56 `menu-popover` board was retired 2026-12-13 |
 | choice + 3 states, phone | `DSN-11 · Export / Exporting / Exported / Export failed — phone` | 414/828/1242/1656, 6400 · 390×844 |
 | choice + 3 states, laptop | `DSN-11 · Export / Exporting / Exported / Export failed — laptop` | 0/1488/2976/4464, 48 700 · 1440×900 |
 
