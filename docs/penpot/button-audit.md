@@ -610,3 +610,51 @@ variant by hand in the Assets panel.
 | frames resized | — | **0** |
 | rows moved | — | **0** (`row-long-ride` 358×146@16,1912 unchanged) |
 | shapes removed | — | chevron/hit children only (23 in the frame pass, 22 in the deeper sweep); no board, text or rule deleted |
+
+## Re-measure — 2026-12-13, V01.1, read-only
+
+163 boards walked (COMPONENTS and Foundations excluded), every button-like shape read for name, text
+and own/child interaction. Same families and same bucket rules as the first pass; `void-*`, static
+rows without a chevron, status chips, current tab, OS/status actions and compound steppers are
+`by design`; a dead control whose target frame exists nowhere on the page is `no destination`.
+
+| Bucket | first pass | re-measure | Δ |
+|---|---|---|---|
+| Buttons | 1,385 | **1,354** | −31 |
+| Linked | 72 (5.2 %) | **475 (35.1 %)** | +403 |
+| Dead | 689 | **205** | −484 |
+| By design | 485 | **571** | +86 |
+| No destination | 88 | **103** | +15 |
+| Interactions on page | 89 | **488 · 0 dangling** | +399 |
+
+Basis: the page carried 133 boards at the first pass and carries 163 now (10 dialogs, 6 sheets, the
+DSN-14 pair and the DSN-10 states were built since), so the total moved with the file, not only with
+wiring. 488 interactions sit on 475 controls; 13 hang on hit areas that are not separate controls.
+
+### Dead — 205, by family
+
+| Family | Dead | Where |
+|---|---|---|
+| buttons | 108 | Cancel 21, Pause 16, Next 12, Primary 10, Done 6, Back 5, Quit 4, … (dialog/sheet cards, DSN-11 export states, DSN-14) |
+| header slots | 31 | 26 `⚙` (mostly DSN-11), 5 `⟳` (12 Sync) |
+| pause | 19 | DSN-02 stale, DSN-10 cluster, ride footers |
+| tabs | 16 | tab-ride 5, tab-home 4, tab-history 4, tab-workouts 3 |
+| rows with chevron | 14 | DSN-08 Data & privacy, DSN-09 Diagnostics, DSN-10, L10 Sync |
+| rail items | 10 | the 2 DSN laptop frames without a wired rail |
+| chip-hit (filter) | 4 | 13 History, DSN-06 |
+| back | 3 | DSN-04 Detail |
+
+`No destination` 103: 47 `menu-slot` (no menu overlay exists), 40 diagnostic/value rows with
+`Storage / Build / Version / ANT+ / BLE / Notifications / earlier logs`, 8 delivery rows
+(`Intervals.icu`, `Garmin Connect`, `Strava`), 3 retention/restore rows, 5 header/OS slots.
+
+### Fix next, ascending cost
+
+1. **47 `menu-slot`** — one overlay for the whole file, the largest single gap left.
+2. **39 Pause controls** → `DSN-14 · Paused / Resuming`; every target exists.
+3. **26 `⚙` header slots** → `L07 Settings` / `09 Settings`.
+4. **≈55 dialog and sheet exits** (Cancel 21, Next 12, Primary 10, Done 6, Export/Export FIT 4,
+   Retry 2) — close-overlay or advance, no new surface.
+5. **16 tabs + 10 rail items** — existing frames, two laptop rails only.
+
+No canvas change in this pass; reads and `storage` only.
