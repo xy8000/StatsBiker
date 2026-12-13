@@ -78,8 +78,10 @@ must read as a canvas). `color.text.disabled` `#9AA3B0` on white is 2.55 — WCA
 
 **Shipped state: `Dark`.** A file saved with `Light` active opens light — the theme
 is document state, not a viewer preference. (The conversion was run in `Dark`, then
-switched to `Light` for the exports; the closing `Dark` toggle was issued but the
-plugin tab suspended before it could be read back — see §7.)
+switched to `Light` for the exports; the closing `Dark` toggle was issued on
+2026-12-12 while the tab suspended. On 2026-12-13 the theme list read back `Dark`
+active and `theme.dark` the only active colour set — the toggle had landed — and
+`01 Home` exported `#0E1116`. See §7 and §8.)
 
 ## 4. Conversion record
 
@@ -160,17 +162,23 @@ palette also paints gauge arcs and rails through strokes: `04 Workout (gauge)`
 rendered `#3DD68C` / `#F5A524` (= 2.1:1 on white) before that pass and `#1A7B4E` /
 `#9C5E00` after. 14 palette strokes on multi-stroke shapes stay raw.
 
-## 7. Open end — tab suspended on the closing switch
+## 7. The closing switch — resolved, then suspended again
 
-The tab stopped answering (`no heartbeat`, 176 s → 187 s) right after the `Dark`
-toggle was issued, while the browser was re-painting 12,599 fills + 487 strokes; the
-toggle call itself timed out at 120 s. Both the light exports and every read-back
-before that point are real. What is **not** confirmed: that the file is saved with
-`Dark` active. On the next connection, read it and, if `Light` is still active, call
-`tokens.themes.find(t => t.name === 'Dark').toggleActive()` — idempotent, and it
-restores the shipped rendering. No other write is pending.
+The 2026-12-12 tab stop came right after the `Dark` toggle was issued, while the
+browser was re-painting 12,599 fills + 487 strokes; the toggle call itself timed out
+at 120 s. Both the light exports and every read-back before that point are real.
+**Resolved on 2026-12-13**: the theme list reads `Dark` active (only `theme.dark` of
+the two colour sets live) and `01 Home` exports `#0E1116` — the toggle had landed
+and the file was saved dark.
 
-## 8. Button-label contrast in Light
+A second suspend hit on 2026-12-13, on the `Light` toggle that was meant to re-read
+the light side of §8: the call timed out at 120 s, the next call answered
+`no heartbeat for 127 s`. The toggle may or may not have applied. **Read the theme
+list on the next connection; if `Light` is active, toggle `Dark` and re-export
+`01 Home` for `#0E1116`.** No canvas write is pending — the label sweep is read-only
+and changed nothing.
+
+## 8. Button-label contrast in Light and Dark
 
 The operator switched the file to `Light` on 2026-12-13 and reported labels that
 do not read on the light canvas. Swept every button-like label (`button-*`,
@@ -199,9 +207,17 @@ No fill had failed to switch: every brand pill read `#1F5EFF` and every surface
 `#FFFFFF` before the fix. 0 shapes moved (bounds hash identical on all 12
 touched roots), 12,600 token-bound fills, **0 dangling token names**.
 
-**Dark could not be verified.** The `Dark` toggle timed out at 120 s (12,600
-fills repainting) and the tab answered `no heartbeat for 125 s` on the next read
-— the same suspension as §7. The toggle was issued, so the file is either in
-`Dark` or still in `Light`; which one is unconfirmed, and the Dark sweep still
-has to be run. The Light numbers above are read-backs taken before the toggle.
+**Dark: 525 pairs, 524 at or above 4.5:1.** Same single exception —
+`COMPONENTS · slot-hint` "Body slot · 358 × 13" (`text.disabled` `#6B7686` on
+`bg.raised` `#1F2630`, **3.31**) — disabled placeholder, exempt. Worst real
+label pair **5.99** (`on-brand` `#0B1020` on `accent.brand` `#5B8CFF`); all
+**182** `on-brand` labels sit on brand at exactly 5.99. Zero real defects, so
+the Dark pass rewrote nothing: 0 shapes moved, all 164 roots unchanged, 0
+dangling token names.
+
+Theme at the start of that run: `Dark` active, `Light` inactive; `01 Home`
+exported `#0E1116` at (0,0), (389,0) and (5,838) — dark. So the Light sweep
+(524/525, worst 5.12) and the Dark sweep (524/525, worst 5.99) both clear 4.5:1
+on every live label. The closing theme state was then hit by the suspend in §7
+and has to be read back on the next connection.
 
