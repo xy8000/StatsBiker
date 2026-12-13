@@ -21,7 +21,7 @@ laptop nav rail outside those few frames, and every ride-state Pause is a dead e
 | **By design** — hidden layer, segmented control, status chip, scrim, static list row, current tab | **485** |
 | **No destination exists** — in-screen action, no frame built | **88** |
 | Counted separately — 31 duplicate copies stacked on a dead control, 20 compound controls (stepper/value-slot containers) | 51 |
-| Interactions on the page | 89 recorded at audit; **70** on re-read 2026-12-13; **88** after the clearing pass, all `navigate-to` |
+| Interactions on the page | 89 recorded at audit; **70** on re-read 2026-12-13; **88** after the clearing pass; **127** after the dialog pass (101 navigate-to · 16 open-overlay · 10 close-overlay) |
 | **Dangling** (destination frame missing) | **0** |
 
 ### Dead by control family
@@ -475,3 +475,35 @@ The two deletions left their 4-child rail at 3 children with the remaining posit
 
 Remaining in the 42-family for the next runs: the 24 dialogs, 20 sheets and the two `Continue setup`
 screens, all of which need a surface that does not exist yet.
+
+## The 24 dialogs — built and wired, 2026-12-13
+
+Ten dialog surfaces, 23 controls wired, 1 (`Keep connected`) left on its existing link.
+`docs/penpot/dialogs.md` holds the anatomy and the per-surface table.
+
+Live read before the pass: 88 interactions · 0 dangling · 144 boards. After: **127 interactions
+(101 navigate-to · 16 open-overlay · 10 close-overlay) · 0 dangling · 144 boards**, 10 of them new.
+
+| Dialog | Controls wired | Confirm → |
+|---|---|---|
+| `dialog / Detach — phone` | 6 — `12 Sync`, DSN-07 Conflict ×2, Upload failed, Disconnect queue, Credential rejected | `DSN-07 · Disconnect — queue — phone` |
+| `dialog / Keep local — phone` | 1 — DSN-07 Conflict `Keep local` | `12 Sync` |
+| `dialog / Keep remote — phone` | 1 — DSN-07 Conflict `Keep remote` | `12 Sync` |
+| `dialog / Replace key — phone` | 1 — DSN-07 Credential rejected | `12 Sync` |
+| `dialog / Turn sync off — phone` | 1 — DSN-07 Credential rejected | `12 Sync` |
+| `dialog / Repair — phone` | 1 — DSN-07 Upload failed | `12 Sync` |
+| `dialog / Disconnect sync — phone` | 1 — DSN-07 Disconnect queue | `12 Sync` |
+| `dialog / Restore — laptop` | 1 — DSN-08 Backup & restore | `DSN-08 · Data & privacy — laptop` |
+| `dialog / Merge ride — laptop` | 1 — DSN-06 Duplicate ride `Merge into one` | `DSN-06 · Merged ride — laptop` |
+| `dialog / Forget device — laptop` | 2 — DSN-01 Devices, DSN-01 Device fault | `L08 Devices` |
+| `DSN-08 · Delete old rides — phone/laptop` (existing) | 4 — 2 `Apply retention` navigate in, 2 confirms | `DSN-08 · Data & privacy — phone/laptop` |
+
+Three departures from the audit's 24, each recorded in `dialogs.md`: the three `End workout` buttons
+stay navigations (`design-decisions.md`: one tap, no confirmation); the two `Export, then delete`
+slots fold into the confirm's one line, because deletion never runs before the export; DSN-07's
+`action-detach` and `Repair` were missing from the 24 and are wired here.
+
+Verification: card centre vs frame centre `dx 0 · dy 0` on 10 of 10, scrim covers the frame box on 10
+of 10, pairwise bounding-box check over 144 boards **0 overlaps**, every wired control read back with
+exactly **one** interaction whose destination resolves.
+
