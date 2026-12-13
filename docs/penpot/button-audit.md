@@ -21,7 +21,7 @@ laptop nav rail outside those few frames, and every ride-state Pause is a dead e
 | **By design** — hidden layer, segmented control, status chip, scrim, static list row, current tab | **485** |
 | **No destination exists** — in-screen action, no frame built | **88** |
 | Counted separately — 31 duplicate copies stacked on a dead control, 20 compound controls (stepper/value-slot containers) | 51 |
-| Interactions on the page | 89 recorded at audit; **70** on re-read 2026-12-13; **88** after the clearing pass; **127** after the dialog pass (101 navigate-to · 16 open-overlay · 10 close-overlay) |
+| Interactions on the page | 89 recorded at audit; **70** on re-read 2026-12-13; **88** after the clearing pass; **127** after the dialog pass; **165** after the sheet pass (115 navigate-to · 29 open-overlay · 21 close-overlay) |
 | **Dangling** (destination frame missing) | **0** |
 
 ### Dead by control family
@@ -473,8 +473,8 @@ The two deletions left their 4-child rail at 3 children with the remaining posit
 | Shapes moved or resized | — | **0** |
 | New overlaps | — | **0** — no geometry changed; the only deletions sit in non-flex parents |
 
-Remaining in the 42-family for the next runs: the 24 dialogs, 20 sheets and the two `Continue setup`
-screens, all of which need a surface that does not exist yet.
+The 24 dialogs were built in the dialog pass; the 20 sheet-bucket controls and the two
+`Continue setup` screens in the sheet pass (below).
 
 ## The 24 dialogs — built and wired, 2026-12-13
 
@@ -507,3 +507,26 @@ Verification: card centre vs frame centre `dx 0 · dy 0` on 10 of 10, scrim cove
 of 10, pairwise bounding-box check over 144 boards **0 overlaps**, every wired control read back with
 exactly **one** interaction whose destination resolves.
 
+
+## The sheet bucket and `Continue setup` — built and wired, 2026-12-13
+
+20 controls in the audit's sheet bucket: 18 were still dead and are now wired; `Repair` and
+`Replace key` were already live on their dialogs from the dialog pass. Six distinct sheets (Export
+phone/laptop, Add device laptop, Pair as control phone/laptop, Change role laptop) and the two
+missing `Continue setup` screens. `docs/penpot/dialogs.md` holds the geometry and the per-surface
+table.
+
+| action | controls | wired to |
+|---|---|---|
+| export | 9 | 4 diagnostics/connection-log → 2 new sheets; `L11` → `DSN-11 · Export — laptop`; 4 `DSN-11` states → `Exporting` / choice |
+| add device | 3 | `sheet / Add device — laptop` |
+| pair as control | 3 | phone sheet ×2, laptop sheet ×1 |
+| pair as power only | 1 | `sheet / Pair as control — phone` |
+| change role | 2 | `sheet / Change role — laptop` |
+| repair, replace key | 2 | existing `dialog / Repair` and `dialog / Replace key` (unchanged) |
+| continue setup | 2 | `08 Setup · Continue — phone` · `L06 Setup · Continue — laptop` |
+
+Live read after: **165 interactions** (115 navigate-to · 29 open-overlay · 21 close-overlay) · **0
+dangling** · 152 boards / 164 roots (8 new) · **0 overlapping boards** · every wired control one
+interaction. Each sheet's `✕`/`Cancel` is `close-overlay`; each confirm lands on the state that
+shows the result.

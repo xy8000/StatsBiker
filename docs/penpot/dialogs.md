@@ -108,3 +108,58 @@ that resolves to a live board (`docs/penpot/prototype-links.md` keeps the full t
   master decision, not a local one.
 - `#FF6B6B` on the confirm and `#46536A` on the cancel border are instance overrides of the
   `notice-dialog` / `dialog` action slots, not tokens: neither master carries a danger variant.
+
+## The sheets — six surfaces, 20 controls, 2026-12-13
+
+The audit's sheet bucket held 20 controls across seven actions; `Repair` and `Replace key` had already
+become confirm dialogs in the pass above, so this run builds **six new sheets** and wires **18** dead
+controls; the two earlier links were re-read, not replaced. Phone sheets are the `DSN-11 · Export —
+phone` composition (390-wide card from the bottom, grabber, title, `✕` + `Cancel`, rule, full-width
+action, home indicator); a bottom sheet is the wrong surface on the laptop, so those four are the
+406-wide centred card the dialogs use.
+
+| sheet | x, y | sources | confirm → |
+|---|---|---|---|
+| `sheet / Export — phone` | 0, 78 892 | DSN-09 Diagnostics · Connection log | `DSN-11 · Exporting — phone` |
+| `sheet / Export — laptop` | 438, 77 208 | DSN-09 Diagnostics · Connection log | `DSN-11 · Exporting — laptop` |
+| `sheet / Add device — laptop` | 438, 78 156 | L08 Devices · DSN-01 Devices · Device fault | `L08 Devices` |
+| `sheet / Pair as control — phone` | 0, 79 760 | Pair — nearby and role · Incompatible peer · Pair — failed (`Pair as power only`) | `DSN-01 · Pair — scanning` |
+| `sheet / Pair as control — laptop` | 438, 79 104 | DSN-01 Add device · `Pair as control` | `L08 Devices` |
+| `sheet / Change role — laptop` | 438, 80 052 | DSN-01 Devices · Device fault | `DSN-01 · Devices — roles and states` |
+
+`Add device` and `Pair as control` are the two that collect input: `ROLE` (`Control` / `Power` /
+`Second`) and `TRANSPORT` (`BLE` / `ANT+`). The two export sheets take `TXT` / `CSV` / `JSON` with one
+caption; the log copy is `42 entries · 12:40–13:02`. Each sheet closes with `close-overlay`, so it
+returns to whichever screen opened it. The five export entries inside the flow do not open a sheet —
+`L11` goes to `DSN-11 · Export — laptop`, the four laptop states step to `Exporting` (and back to the
+choice from `Exporting`).
+
+## `Continue setup` — the missing step
+
+`08 Setup` and `L06 Setup` both stopped at `Continue` with nothing after it. One screen per column:
+`08 Setup · Continue — phone` (0, 80 628) and `L06 Setup · Continue — laptop` (438, 81 000). Minimal
+content — `Step 2 of 4 · permissions`, `Bluetooth · Granted`, `Trainer · Kickr · Paired`,
+`Location · Not asked`, one `Continue` action (→ `01 Home` / `L01 Workouts`). The laptop frame is
+`L06` with its header and rail kept and the rest removed; the rail's active bar moves from History to
+Ride.
+
+## Verification, after the sheet pass
+
+| test | before | after |
+|---|---|---|
+| interactions on `Page 1` | 127 | **165** — 115 navigate-to · 29 open-overlay · 21 close-overlay |
+| dangling destinations | 0 | **0** |
+| boards / roots | 144 / 156 | **152 / 164** |
+| new boards | — | 8 — 6 sheets + 2 setup screens |
+| scrim covers the frame | — | 6 of 6 (390 × 844 / 1440 × 900 at 0, 0, 0.6) |
+| card centre vs frame centre | — | `dx 0 · dy 0` on the four laptop cards; phone sheets bottom-flush (`dx 0`, bottom 0) |
+| pairwise overlap over 152 boards | 0 | **0** |
+| controls with more than one interaction | 0 | **0** |
+
+New frames sit in their device column with the gutter rule: phone `x 0`, 24 between boards; laptop
+`x 438`, 48 between boards.
+
+Open: the six cards and their segmented controls are hand-built boards in the file's tokens, matching
+the dialog cards built in the previous pass, not `cmp / dialog` / `segmented-3` instances; the cloned
+backdrops carried two stale `btn-forget` links (Add device, Change role), removed before the totals
+were taken.
