@@ -509,7 +509,7 @@ needs and the spec has no row for.
 - Evidence is limited to text (`characters`), shape names and the named sub-boards. Colour,
   arc geometry, fill and trace shape were not measured and are never used to credit a feature;
   rows where only a visual could prove the point say so.
-- Counts: 118 counted features (15 / 13 / 26 / 10 / 0 / 14 / 19 / 21 by capability; nine rows are
+- Counts: 120 counted features (15 / 14 / 26 / 10 / 0 / 15 / 19 / 21 by capability; nine rows are
   `n/a` and counted nowhere — `ERG-04`, `SYNC-13`, `PLT-14`, `PLT-18`, `PLT-20`, `DATA-01`,
   `DATA-06`, `DATA-11`, `PLT-09`; eleven rows dropped — the nine CAP-05 rows plus `WKT-14`/`WKT-15`; ten rows
   carry `withdrawn` (§20, §21, §22, §27), two rows are `backlog`, and `CLU-19`/`DATA-12` are
