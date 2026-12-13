@@ -214,3 +214,21 @@ Open: the master holds the chrome only. A sheet that needs a form field set cann
 the copy, so the segmented groups stay frame-level siblings above the instance — the same limit the
 header master has for actions. The two variants differ in width only; the height is an instance
 override, so a new sheet is a resize and three text overrides, not a redraw.
+
+## Leftovers — cleared 2026-12-13
+
+The 14 hidden duplicates inside the `cmp / dialog` / `cmp / notice-card` instances are the card's
+alternate layouts: `fmt` (format options), `row-split-rev`, `row-single`. Across the page 39 copies
+were still present (14 / 14 / 11) — all hidden, all renamed `void-*`. The `✕` (`card>head>close`)
+beside `Cancel` was hidden and renamed `void-close` on `dialog / Restore`, `dialog / Merge ride` and
+`dialog / Forget device`; `Cancel` (`row-split>btn-1`) is `close-overlay` on all three, so nothing is
+lost.
+
+Not done, and why: `remove()` on an instance descendant is a silent no-op (re-verified — the shape is
+still in `children`), and this plugin build's component proxy exposes no variant API, so
+`State = default | compact` needs either a second master board (a duplicated master — forbidden) or a
+manual variant in the Assets panel. The masters still carry all three layouts; the instances hide
+them. Rebuild `cmp / dialog` once from a compact board to make the surplus disappear for good.
+
+Page after the pass: 489 interactions (439 navigate · 29 open-overlay · 21 close-overlay), 0
+navigate-to without a live destination, 164 roots / 152 boards, 0 overlaps.

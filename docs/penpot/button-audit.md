@@ -530,3 +530,83 @@ Live read after: **165 interactions** (115 navigate-to · 29 open-overlay · 21 
 dangling** · 152 boards / 164 roots (8 new) · **0 overlapping boards** · every wired control one
 interaction. Each sheet's `✕`/`Cancel` is `close-overlay`; each confirm lands on the state that
 shows the result.
+
+## Wiring pass — 2026-12-13 (rail, back, rows, leftovers)
+
+Live read before: **165 interactions** (115 navigate · 29 open-overlay · 21 close-overlay) · 0 dangling ·
+164 roots / 152 boards · 0 overlapping boards. After: **489 interactions** (439 · 29 · 21) · **0
+navigate-to without a destination** (the 21 close-overlay legitimately carry none) · same 164 roots /
+152 boards · **0 overlaps** · no frame resized (only `COMPONENTS` is non-device size) · no row moved.
+
+### Rail — 47 laptop frames · 235 links (+221)
+
+The audit counted **43** laptop screens with a rail; four frames were added after it (3 sheets +
+`L06 Setup · Continue — laptop`), so every rail on the page is now wired. Mapping is the label on the
+item: `nav-item-1 Ride → L03 Ride`, `2 → L01 Workouts`, `3 → L12 History`, `4 → L08 Devices`,
+`5 → L07 Settings`. The operator's list says "Home" for slot 1; the item is labelled `Ride`, and its
+five pre-existing links (L01/L02/L04) already pointed at `L03 Ride`, so the label wins — Home is
+`L01 Workouts` through slot 2. Ten of the 47 sit behind a scrim in an overlay frame (4 DSN-11 export
+states, DSN-06 Duplicate ride, DSN-10 Take over confirm, DSN-08 Delete old rides, 3 sheets); they are
+wired as copies, reachable once the overlay closes. Per-frame link delta is +5 on 44 frames, +4 on
+`L01 Workouts` (slot 2 was the only dead one), 0 on `L02`/`L04` (already complete).
+
+### Back — 75 controls wired
+
+78 visible `back`/`back-hit` on the page: 75 now navigate, 3 are the glyph inside an already-wired
+`back-hit` and correctly carry no link of their own. 20 more are hidden by design (phone summary and
+history headers hide the chevron; the exit hangs on the tab or gear) and are not wired. Rules used:
+state frame → its base screen (`DSN-10` cluster states → `DSN-10 · Cluster — laptop`, DSN-02/03 ride
+states → `L03 Ride`/`04 Workout`), overlay/sheet → its caller (`sheet / Export — phone` → `05
+Summary`, laptop → `L04 Summary`, the device sheets → `L08 Devices`), and the three `DSN-01 · Pair`
+screens' bottom-bar `Back` → `10 Pair device`.
+
+### Rows — 26 wired · 131 plain · 17 duplicates hidden
+
+148 hand-built row shapes at frame level, plus 22 chevron rows nested inside boards found in the
+follow-up sweep (170), and 102 master-instance rows (`pref-row*`, `device-table-row*`,
+`cluster-row*`).
+
+Wired (26 + 3 instance rows): `01 Home` ×2, `02 Choose workout` ×4, `L01 Workouts` ×4 → `DSN-04 ·
+Detail — phone` / `— laptop`; `13 History` ×4 and `DSN-06 · Rides filtered` ×3 → `DSN-06 · Ride
+actions — phone`; `L12 History` ×6 → `L11 Summary details`; `L07 Settings` `row-hr-zones`,
+`row-privacy`, `row-sync` → their screens; instance rows `L07` Cluster → `DSN-10 · Cluster — laptop`,
+`DSN-13` Pair another device → `sheet / Add device — laptop`, `DSN-08 HR` Power zones → `DSN-05 ·
+Zones — phone`.
+
+Plain (131): the sync status/queue rows (12 Sync, L10 Sync, DSN-07 ×4), device capability rows
+(DSN-01 Devices/Device fault, the Add device and Change role sheets), `DSN-02 · Locked` ×4, `DSN-04 ·
+Pre-start` sensors ×4, every `DSN-08 · Data & privacy` value row, the DSN-06 lists behind its sheet,
+DSN-12 library-error placeholders, setup permission rows. Chevron (`›`) and hit children removed;
+label, value and rules untouched. Sample proving the box did not move: `02 Choose workout /
+row-long-ride` = **358×146 @ 16,1912** before and after.
+
+Duplicates (17): `row` hand copies sitting exactly on a `cmp / pref-row*` instance — `DSN-11 · File`
+×9, `DSN-13 · Trusted devices` ×5, `DSN-08 HR — laptop` ×2, `L07 Settings` ×1 — hidden and renamed
+`void-row`. The 102 instance rows keep their master-owned chevron; 3 of them are wired, the rest have
+no destination.
+
+### Leftovers — 39 surplus children, 3 ✕
+
+`fmt`, `row-split-rev`, `row-single` are hidden variants of the dialog card: 39 copies (14 / 14 / 11)
+found on the page and renamed `void-*` so no audit counts them again. The `✕` (`card>head>close`)
+beside `Cancel` was hidden and renamed `void-close` on the three laptop dialog cards (`Restore`,
+`Merge ride`, `Forget device`); `Cancel` is `close-overlay` on all three, so the exit stays.
+
+What was **not** possible: a real deletion. `remove()` on an instance descendant reports success and
+the shape survives (re-verified on `row-single`: still in `children`, count unchanged), and this
+plugin build's component proxy exposes no variant API (`Object.getOwnPropertyNames` → `constructor`
+only), so `State = default | compact` cannot be created without a second master board — which would
+be a duplicate master. Clean route: rebuild `cmp / dialog` once from a compact board, or add the
+variant by hand in the Assets panel.
+
+### Verification
+
+| test | before | after |
+|---|---|---|
+| interactions | 165 (115 nav · 29 open · 21 close) | **489** (439 · 29 · 21) |
+| navigate-to with no live destination | 0 | **0** |
+| roots / boards | 164 / 152 | **164 / 152** |
+| overlapping boards | 0 | **0** |
+| frames resized | — | **0** |
+| rows moved | — | **0** (`row-long-ride` 358×146@16,1912 unchanged) |
+| shapes removed | — | chevron/hit children only (23 in the frame pass, 22 in the deeper sweep); no board, text or rule deleted |
