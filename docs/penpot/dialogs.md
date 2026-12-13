@@ -159,7 +159,58 @@ Ride.
 New frames sit in their device column with the gutter rule: phone `x 0`, 24 between boards; laptop
 `x 438`, 48 between boards.
 
-Open: the six cards and their segmented controls are hand-built boards in the file's tokens, matching
-the dialog cards built in the previous pass, not `cmp / dialog` / `segmented-3` instances; the cloned
-backdrops carried two stale `btn-forget` links (Add device, Change role), removed before the totals
-were taken.
+The cloned backdrops carried two stale `btn-forget` links (Add device, Change role), removed before
+the totals were taken.
+
+## `cmp / sheet` — the master, and six adoptions, 2026-12-13
+
+Operator: *"Bitte erstelle einen Master."* The six sheets were hand-built cards; `cmp / sheet` now
+carries the anatomy all six share and every sheet is one of its instances.
+
+**The scrim is not in the master.** It is a full-bleed layer over the frame and the API refuses to
+nest one in a copy; it stays the frame's second-to-last child on all six.
+
+The master is a variant group (`Breakpoint`), two 390/406 variants, built in the file's own tokens:
+
+| slot | phone (390) | laptop (406) |
+|---|---|---|
+| card | 390 wide, `#161B22`, square, bottom-flush | 406 wide, `#1F2630`, radius 12, centred |
+| grip | `grabber` 36 × 4 + `home-indicator` 36 × 4 | — |
+| title | 20/600 `#F2F5F9` at 16, 26 | 18/600 at 24, 18 |
+| close / cancel | `✕` 336, 28 · `Cancel` 264, 28 | `✕` 362, 18 |
+| line | one line, 13/400 `#A7B1C0` at 16, 58 | 13/400 at 24, 50 |
+| rule | 358 × 1 `#2A3340` | 358 × 1 |
+| action row | one `btn-action` 358 × 48, `#5B8CFF` | `btn-cancel` 171 × 48 outlined + `btn-primary` 171 × 48 |
+
+**Adoption** is one instance per sheet at the old card's box, the card removed in the same step. What
+is not shared anatomy — the section labels, the `segmented` groups and the captions — could not go
+*inside* the copy (`Cannot change the structure of a component copy`), so those children were lifted
+out of the card into the frame at their exact coordinates, above the instance. The bottom-anchored
+children (`rule`, action row, `home-indicator`) are pinned per instance to their old coordinates,
+because the cards are 272 / 380 tall on the phone and 276 / 324 on the laptop. Data as overrides:
+`title`, `line`, the action label, and the one interaction each on `close`, `cancel`/`btn-cancel` and
+the primary.
+
+| sheet | instance box | lifted into the frame | overrides |
+|---|---|---|---|
+| `sheet / Export — phone` | 390 × 272 at 0, 79 464 | `FORMAT`, `segmented`, caption | `Export log` · `Diagnostics · 42 entries · 12:40–13:02 · app 1.4.2` · `Export log` |
+| `sheet / Export — laptop` | 406 × 276 at 955, 77 520 | `FORMAT`, `segmented`, caption | same three |
+| `sheet / Add device — laptop` | 406 × 324 at 955, 78 444 | `ROLE`, `segmented` ×2, `TRANSPORT` | `Add device` · `Wahoo Kickr V5 · found · BLE and ANT+` · `Pair device` |
+| `sheet / Pair as control — phone` | 390 × 380 at 0, 80 224 | `ROLE ON THIS DEVICE`, `segmented` ×2, `TRANSPORT`, caption | `Pair as control` · `Wahoo Kickr V5 · BLE and ANT+` · `Pair as control` |
+| `sheet / Pair as control — laptop` | 406 × 276 at 955, 79 416 | `ROLE`, `segmented`, caption | `Pair as control` · `Wahoo Kickr V5 · role Control` · `Pair as control` |
+| `sheet / Change role — laptop` | 406 × 276 at 955, 80 364 | `ROLE`, `segmented`, caption | `Change role` · `Assioma Duo · currently Power` · `Save role` |
+
+| test | before | after |
+|---|---|---|
+| instances of `cmp / sheet` | — | **6 of 6**; 0 hand-built cards left |
+| instance box vs old card box | — | **identical on 6 of 6** (`dx 0 · dy 0`) |
+| card child at the old coordinate | — | **39 of 39** (`title`, `line`, `rule`, action row, grip) |
+| interactions on `Page 1` | 165 | **165** — 115 navigate-to · 29 open-overlay · 21 close-overlay |
+| dangling destinations | 0 | **0** |
+| boards / roots | 152 / 164 | **152 / 164** |
+| pairwise overlap over 152 boards | 0 | **0** |
+
+Open: the master holds the chrome only. A sheet that needs a form field set cannot carry it inside
+the copy, so the segmented groups stay frame-level siblings above the instance — the same limit the
+header master has for actions. The two variants differ in width only; the height is an instance
+override, so a new sheet is a resize and three text overrides, not a redraw.

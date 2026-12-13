@@ -1495,3 +1495,21 @@ Ride` reproduces the after PNG byte for byte.
 **Counts.** Page root **128** (no frame moved), `COMPONENTS` **64** children (59 + 5), library
 **57** entries (`cmp` path), 0 new master overlaps (the four `nav-rail` pairs remain), 0 masters
 outside the board.
+
+## `cmp / sheet` — added 2026-12-13
+
+Variant group (`Breakpoint`: `phone` 390 wide, `laptop` 406 wide), main instances at the foot of
+`COMPONENTS` (`2426, 4790` and `2880, 4790`, container `2396, 4760` 920 × 440 — the board grew
+4600 → 5250 to hold them). Path `cmp`; the library shows two `cmp / sheet` entries, one per
+breakpoint.
+
+Children, both variants: `title`, `close`, `line` (one line), `rule`, action row; phone adds
+`grabber`, `cancel`, `btn-action`, `home-indicator`; laptop's action row is `btn-cancel` +
+`btn-primary`. No scrim — a full-bleed layer cannot be nested in a copy, so it stays frame-level.
+
+Six instances, 0 hand-built cards left, boxes and child coordinates identical to the cards they
+replaced. Detail and per-sheet overrides: `dialogs.md`, "`cmp / sheet` — the master".
+
+**Counts after the adoption.** Page root **164**, boards **152**, `COMPONENTS` **65** children,
+library **58** entries (the variant group counts once), interactions **165** (115 navigate-to ·
+29 open-overlay · 21 close-overlay), 0 dangling, 0 root-board overlaps.
