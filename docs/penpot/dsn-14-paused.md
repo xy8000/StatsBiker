@@ -14,6 +14,13 @@ The operator's corrections of 2026-12-12 are the rule, verbatim in substance:
 3. **`End workout` ends the ride at once** — one tap, no confirmation; it lands on the summary.
 4. **The countdown cannot be cancelled** — it runs through; no tap breaks it.
 
+**The countdown is before the clock (LIVE-12, 2026-12-13).** `Continue` restores the target at
+once; the 5 s that follow are settling time *outside* the workout. `ELAPSED` therefore holds the
+paused figure — `37:30`, `12:41` on the free ride — for the whole 5 000 ms, the ride screen
+returns at that same figure and ticks only after it, and no frame may show a clock advancing
+during the run. None of the six frames changes: the frozen screen behind the scrim is what the
+lead-in actually shows.
+
 The phone has no back control; back is the platform gesture. On the laptop the ride's only
 control exits are `Pause` and the topbar `✕`: **there is no `End` in the bar**, because ending a
 ride always goes through the paused dialog's `End workout`. The dialog replaces the pause
