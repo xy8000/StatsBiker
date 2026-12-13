@@ -1,8 +1,11 @@
 # StatsBiker — style guide
 
-**Status:** binding for both clients · **Date:** 4 December 2026
+**Status:** binding for both clients · **Date:** 4 December 2026, measured in the
+file 13 December 2026
 **Companion documents:** [`requirements.md`](requirements.md) (PLT-14 makes this
-file a requirement; NTC-02/NTC-04 and NFR-27/NFR-30/NFR-23 test it)
+file a requirement; NTC-02/NTC-04 and NFR-27/NFR-30/NFR-23 test it),
+[`penpot/foundations.md`](penpot/foundations.md) (the same scale read off
+`V01.1`, with per-value counts and the drift list)
 
 This is a token specification, not a mood board. Every value below is a token a
 screen may reference; the values in a screen's own stylesheet are limited to
@@ -72,6 +75,14 @@ Rules:
    a label, a weight or a pattern (§9, §10); a test that renders the screen in
    greyscale must still be understandable.
 
+**Measured in V01.1 (2026-12-13).** 13,864 fills carry a token, 18 are raw:
+`#F5A524` ×13 and `#FF6B6B` ×1 (group fills, where a token writes nothing),
+`#1B222C` ×2 (read-only surfaces, no role), `#4DA3D9` ×1, and `#6B7688` ×1 — a
+typo of `text.disabled` `#6B7686`. Strokes outside the palette: `#4DA3D9` ×34
+(power trace), `#F07A2E` ×33 (HR trace), `#000000` ×3. The scrim ships as the
+colour `#000000` plus `opacity.scrim` 0.6 dark / 0.55 light, not as the
+`rgba(…)` above. Per-token fill counts: `docs/penpot/foundations.md`.
+
 ---
 
 ## 3. Typography
@@ -107,6 +118,23 @@ Rules:
 4. No font weight below 400 and none above 700; the two extremes are reserved
    for the primary metric and the notice cause.
 
+**Measured in V01.1 (2026-12-13).** 28 size/weight pairs across 8,089 text
+layers. In use, with uses: `11/400` 1,922 · `13/400` 1,173 · `12/600` 830 ·
+`12/400` 513 · `11/600` 429 · `15/600` 414 · `24/600` 331 · `13/600` 312 ·
+`15/400` 311 · `18/400` 257 · `18/600` 255 · `16/600` 127 · `32/600` 109 ·
+`26/400` 101 · `64/700` 37 · `16/400` 33 · `24/400` 32 · `17/600` 14 ·
+`20/600` 10 · `22/600` 8 · `44/600` 6 · `10/400` 3 · `10/600` 2 · `14/400` 2 ·
+`28/600` 1 · `40/600` 1 · `34/600` 1 · mixed 1.
+
+Drift against the table above: only 11, 12, 13, 14, 15, 18, 24, 32, 44 and 64
+are tokens — **301 uses sit at 10, 16, 17, 20, 22, 26, 28, 34 and 40 px**, and
+16 px alone carries 160. Two layers are at 10 px, below the 11 floor (rule 1).
+Line height is 1.2 on 6,008 layers (74 %), 1.25 on 1,750; the per-token values
+in this table (1.06–1.25, e.g. 68 for the 64 px metric) appear nowhere.
+Tracking is 0 on 8,007 layers; 82 carry 0.4–1.4 (one 6). Family is
+`sourcesanspro` on all 8,037 Latin layers, not the stack above. Full sample
+board: `Foundations` on `COMPONENTS`.
+
 ---
 
 ## 4. Spacing
@@ -128,6 +156,16 @@ One scale, 4-unit base. Nothing is spaced by eye.
 Fixed geometry: value-row padding 16, metric gutter 8, notice box horizontal
 padding 12, action gap 8, list row inset 16, chart plot inset 12.
 
+**Measured in V01.1 (2026-12-13).** 1,586 gap / padding / margin values over 163
+screen roots, by step: `0` 823 · `2` 12 · `4` 10 · `8` 290 · `10` 9 · `12` 28 ·
+`16` 164 · `20` 3 · `24` 81 · `28` 4 · `32` 22 · `40` 25 · `48` 15 · `56` 18 ·
+`64` 4 · 17 further values 17–80 (78 uses, chart and tick geometry).
+
+All nine tokens are in use, and `8` — not `4` — is the workhorse (290). Two
+values in real use are not tokens: **`40` (25) and `56` (18)**, both control
+pitches used as gaps. `2` (12), `10` (9), `20` (3) and `28` (4) sit under the
+ramp.
+
 ---
 
 ## 5. Radii
@@ -142,6 +180,17 @@ padding 12, action gap 8, list row inset 16, chart plot inset 12.
 
 Notice action buttons use `radius.md`. A pill reads as a chip, not an action;
 the notice's two slots are actions and must read as actions.
+
+**Measured in V01.1 (2026-12-13).** 6,457 shapes carry a radius, in 15 values:
+`0` 4,987 · `8` 734 · `1.5` 168 · `1` 115 · `12` 107 · `2` 98 · `999` 94 ·
+`4` 68 · `6` 38 · `3` 17 · `10` 17 · `20` 6 · `16` 4 · `11` 3 · `9` 1.
+
+**467 uses are off the five tokens.** 1.5 and 2 are the chart's own furniture
+(dots, marks, chips, active bars) and are the case for a sixth step; 6, 10, 16
+and 20 are cards, code cells and phone sheets; 1 is ticks and QR digits. `3` and
+`11` are the focus ring's `control + 3` (`focus.md`), not a card radius — a
+0-radius row takes 3, an 8-radius control takes 11. `9` appears once
+(`gap-token`, `DSN-02`).
 
 ---
 
@@ -164,6 +213,15 @@ Rules:
    `#0E1116` and only cost frames.
 3. A modal or sheet never appears in workout mode; the only covering surface is
    the phone's notice dialog (§9, §18).
+
+**Measured in V01.1 (2026-12-13).** **0 shadows in 164 roots** — `elevation.1`,
+`.2` and `.3` are declared here and implemented nowhere. Rule 2 is what the file
+actually does, everywhere: one background step plus a 1 px border. Stroke widths
+are literals, there is no `borderWidth` token: `1` on 283 shapes (border.subtle
+134, border.strong 112, brand 11, danger 12, warning 7, success 4, black 3),
+`1.5` on 84 icon and chart strokes, `2` on 43 (focus ring 5, trace-power 34,
+code-cell 3, trace-hr 1), `1.2` on 1 (`waves`), `10` on 40 (notice-badge dot
+rings).
 
 ---
 
