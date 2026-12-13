@@ -1,8 +1,8 @@
 # Moving the capabilities and features into OpenProject
 
 `work-packages.csv` in this folder is a complete, generated extract of the
-requirements document: **9 capabilities and 160 feature rows** (150 capability-table
-rows — 140 active, 10 withdrawn — plus the ten design features), one row each.
+requirements document: **9 capabilities and 161 feature rows** (151 capability-table
+rows — 141 active, 10 withdrawn — plus the ten design features), one row each.
 
 It is generated from `docs/requirements.md` — when the document changes, the CSV
 is regenerated with `python3 scripts/export-openproject.py`, never hand-edited. It
@@ -31,17 +31,17 @@ $C "https://$H/api/v3/statuses"     # ~35 ms on every call
 shred -u /tmp/op.netrc
 ```
 
-Read on **2026-12-13T21:34:48+01:00**, listed with the all-status filter from the
+Read on **2026-12-13T21:44:16+01:00**, listed with the all-status filter from the
 audit rule below:
 
 | work packages | `New` | `Rejected` | `Closed` |
 |---|---|---|---|
-| **398** | 379 | 18 | 1 |
+| **400** | 381 | 18 | 1 |
 
-By type: **9 `Capability`**, **160 `Feature`**, **224 `User story`**, **4 `Milestone`**
+By type: **9 `Capability`**, **161 `Feature`**, **225 `User story`**, **4 `Milestone`**
 (M1–M4) and 1 `Task`. The hierarchy is **Capability → Feature → User story**; the nine
 capabilities are #302–#309 plus #789 (CAP-01 … CAP-09) and their direct children run
-18, 19, 30, 17, **0**, 18, 26, 24, 11 in that order — CAP-05 has none because it is
+18, 19, 30, 17, **0**, 19, 26, 24, 11 in that order — CAP-05 has none because it is
 closed (#306, status `Closed`).
 
 These numbers are a snapshot: statuses move as the board is worked. Any count quoted
@@ -53,10 +53,10 @@ makes that date part of the report.
 The CSV was never the upload. The project was filled through the REST API
 (`POST /api/v3/projects/135/work_packages`), and the result says so:
 
-- every one of the 384 feature and story rows carries a **`[CAP-0N] ` subject prefix**
+- every one of the 386 feature and story rows carries a **`[CAP-0N] ` subject prefix**
   (`[CAP-03] WKT-28 — …`) that the CSV's `Subject` column never has — the CSV writes
   the bare `ID — title` and keeps the parent in its own column;
-- **224 of the 398 rows are user stories**, and the CSV holds no stories at all.
+- **225 of the 400 rows are user stories**, and the CSV holds no stories at all.
 
 What a create needs on this instance: `_links.type` (`Capability` 140, `Feature` 136
 and `User story` 138 are all enabled for project 135), `_links.status` (`New` is 133
@@ -100,10 +100,10 @@ On this instance both `Rejected` (status 146) and `Closed` (144) carry
 
 ```
 GET /api/v3/projects/135/work_packages?pageSize=500
-  → 379 rows, and `total` says 379 too — every one of them New
+  → 381 rows, and `total` says 381 too — every one of them New
 ```
 
-So a bare listing sees 379 of 398 and reports the smaller number as the project's
+So a bare listing sees 381 of 400 and reports the smaller number as the project's
 size: the closed 19 are not merely off the page, they are outside `total`. That is what
 makes the mistake so convincing — the listing looks complete and self-consistent.
 Every audit must list with the wildcard status filter:
@@ -114,7 +114,7 @@ $C --get "https://$H/api/v3/projects/135/work_packages" \
    --data-urlencode 'filters=[{"status":{"operator":"*","values":[""]}}]'
 ```
 
-and report the result as **"398 rows = N `New` + M `Rejected` + K `Closed`"** together
+and report the result as **"400 rows = N `New` + M `Rejected` + K `Closed`"** together
 with the date it was read. Those five numbers — total, the three status counts, the
 date — are the header of an audit; a count without them is not comparable with the next
 one.

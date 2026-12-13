@@ -1,7 +1,7 @@
 # StatsBiker release roadmap
 
 Derived from [`requirements.md`](requirements.md) and persisted in OpenProject project
-`statsbiker` (id 135). **Six releases, 149 features**, each feature in exactly one version.
+`statsbiker` (id 135). **Six releases, 150 features**, each feature in exactly one version.
 
 The product is numbered **0.x**: every release is the next minor, and **there is no 1.0** — no
 major version, no horizon marker, no release that "marks completeness". Release order follows
@@ -15,7 +15,7 @@ stories: workouts are the shipped defaults or come from Intervals.icu and Garmin
 ## Basis
 
 Every feature counted once, grouped by capability and by priority, with the release it lands in.
-**149 features: 102 High, 39 Normal, 8 Low.**
+**150 features: 102 High, 39 Normal, 9 Low.**
 
 | Capability | Features | High | Normal | Low | v0.1 | v0.2 | v0.3 | v0.4 | v0.5 | v0.6 |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -23,11 +23,11 @@ Every feature counted once, grouped by capability and by priority, with the rele
 | CAP-02 | 16 | 13 | 1 | 2 | 13 | 0 | 3 | 0 | 0 | 0 |
 | CAP-03 | 27 | 25 | 2 | 0 | 26 | 0 | 0 | 1 | 0 | 0 |
 | CAP-04 | 15 | 12 | 3 | 0 | 7 | 7 | 0 | 1 | 0 | 0 |
-| CAP-06 | 16 | 11 | 4 | 1 | 0 | 0 | 0 | 16 | 0 | 0 |
+| CAP-06 | 17 | 11 | 4 | 2 | 0 | 0 | 0 | 17 | 0 | 0 |
 | CAP-07 | 24 | 22 | 2 | 0 | 6 | 2 | 0 | 10 | 6 | 0 |
 | CAP-08 | 23 | 3 | 19 | 1 | 0 | 0 | 0 | 0 | 23 | 0 |
 | CAP-09 | 11 | 4 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 11 |
-| **Total** | **149** | **102** | **39** | **8** | **65** | **9** | **7** | **28** | **29** | **11** |
+| **Total** | **150** | **102** | **39** | **9** | **65** | **9** | **7** | **29** | **29** | **11** |
 
 The three withdrawn features (DEV-09 calibration, LIVE-08 deviation alarm, LIVE-09) keep their
 IDs and carry no work; they sit in v0.3 with the trainer and layout breadth they were withdrawn
@@ -67,10 +67,10 @@ stories: **212 stories, 876 points**.
 5. **PLT-15, PLT-24** (three-tap start, pre-ride check edited in place, both High) are in
    **v0.4** rather than v0.1: the ride loop does not depend on the tap budget, the beta's
    first-run path does.
-6. **SYNC-14** is in **v0.4 Connect** as an **import** (`could`): structured workouts come in from
-   Garmin and Intervals.icu. The push direction was withdrawn on 2026-12-07 — there is no workout
-   editor and no ZWO/ERG/MRC import, so the library is fed by the shipped defaults and by these
-   two services.
+6. **SYNC-17** is in **v0.4 Connect** as an **import** (`could`): structured workouts come in from
+   Garmin and Intervals.icu. The push direction was withdrawn on 2026-12-07 and its row followed on
+   2026-12-12 (SYNC-14) — there is no workout editor and no ZWO/ERG/MRC import, so the library is fed
+   by the shipped defaults and by these two services.
 7. **LIVE-07** (metric and layout picker, Normal) is in **v0.3** with the trainer breadth, not
    later: it is the layout half of "every trainer and every layout". **WKT-25** (restore starter
    workouts) is in **v0.4** with the library work, **PLT-10** (local diagnostics) with the beta's
@@ -262,7 +262,7 @@ server or an account.
 
 ## v0.4 — Connect
 
-OpenProject version **140**, 2028-01-31 → 2028-05-31. **28 features, 39 stories, 170 points.**
+OpenProject version **140**, 2028-01-31 → 2028-05-31. **29 features, 40 stories, 173 points.**
 
 **Theme.** The ride leaves the machine and workouts come back in. Intervals.icu upload with a
 persistent queue and an explicit conflict policy, Strava upload, Garmin activity import,
@@ -275,9 +275,9 @@ the screen off, local diagnostics.
 |---|---|---|
 | CAP-03 | WKT-25 | 1 of 27 |
 | CAP-04 | DATA-10 | 1 of 15 |
-| CAP-06 | SYNC-01…SYNC-16 | 16 of 16 |
+| CAP-06 | SYNC-01…SYNC-17 | 17 of 17 |
 | CAP-07 | PLT-01, PLT-05, PLT-09…PLT-12, PLT-15, PLT-21, PLT-22, PLT-24 | 10 of 24 |
-| **Total** | | **28** |
+| **Total** | | **29** |
 
 **Ships when these hold.**
 
@@ -288,9 +288,9 @@ the screen off, local diagnostics.
   repeatable repair; credentials encrypted and absent from logs; four independent switches, all
   off at first run, each enforced in the path it names; a remote FTP that arrives only as a
   proposal.
-- **SYNC-14** — a structured workout held at Garmin or Intervals.icu is imported into the native
-  model, matched by source workout id, updated in place on re-import, and refused with a reason
-  when the native model cannot express it.
+- **SYNC-17** — a structured workout held at Garmin or Intervals.icu is imported into the native
+  model, matched by source workout id, updated in place on re-import, and refused when the native
+  model cannot express it — a refused workout is counted, not explained one by one (WKT-13).
 - **CAP-07 AC1** — Android release build captures and controls, Linux client runs the graph and
   ride-detail layouts, and the phone path from cold start to controlling the trainer is at most
   three taps.
@@ -314,7 +314,8 @@ the screen off, local diagnostics.
 - Client parity of a peer speaking an incompatible protocol version — PLT-13 (v0.5).
 - The whole local cluster — CAP-08 (v0.5).
 - The Google TV build — TV-10, CAP-09 (v0.6).
-- Pushing workouts to Garmin — not in the product: SYNC-14 is import only (reversed 2026-12-07).
+- Pushing workouts to Garmin — not in the product: the workout row is import only (SYNC-17, reversed
+  2026-12-07), and the push row it replaced is withdrawn (SYNC-14).
 - ZWO/ERG/MRC import and the in-app workout editor — removed: WKT-14 and WKT-15 were deleted with
   their stories on 2026-12-07.
 - iOS: not a target (no macOS host). A ride spanning two networks: CLU-14, `could`, needs a relay.
