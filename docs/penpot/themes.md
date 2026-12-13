@@ -76,8 +76,10 @@ must read as a canvas). `color.text.disabled` `#9AA3B0` on white is 2.55 — WCA
 - Nothing is duplicated per mode: 152 boards serve both themes, so a copy change
   lands in both. The cost is that a layout fix must be checked in both.
 
-**Shipped state: `Dark` active.** A file saved with `Light` active opens light —
-the theme is document state, not a viewer preference.
+**Shipped state: `Dark`.** A file saved with `Light` active opens light — the theme
+is document state, not a viewer preference. (The conversion was run in `Dark`, then
+switched to `Light` for the exports; the closing `Dark` toggle was issued but the
+plugin tab suspended before it could be read back — see §7.)
 
 ## 4. Conversion record
 
@@ -131,3 +133,39 @@ from the `fillColorRefId` path, not from `applyToken`.
 | 3 | gradient / image fills | no `fillColor` to key on |
 | 14 | group fills under an already-bound child path | group fill is not painted; the child carries the tone |
 | 12 | `#FFFFFF` 4, `#1B222C` 2, `#4DA3D9` 1, `#F5A524`/`#FF6B6B` leftovers | single decorative fills |
+
+## 6. Light evidence
+
+Five core screens exported with `Light` active (`docs/penpot/exports/`):
+
+| File | Screen | Size |
+|---|---|---|
+| `light-01-home.png` | `01 Home` | 390 × 844 |
+| `light-04-workout-gauge.png` | `04 Workout (gauge)` | 390 × 844 |
+| `light-05-summary.png` | `05 Summary` | 390 × 844 |
+| `light-13-history.png` | `13 History` | 390 × 844 |
+| `light-l03-ride.png` | `L03 Ride` | 1440 × 900 |
+| `dark-01-home.png` | `01 Home`, before the pass (reference) | 390 × 844 |
+
+The pixels are the proof that the switch repaints, not arithmetic on the tokens:
+`light-01-home.png` carries `#F7F8FA` 180,038 px, `#FFFFFF` 99,405, `#1F5EFF`
+20,727, `#12161C` 576 (body ink) and `#5A6472` 214 (secondary ink) — the exact light
+token values, where the same file was `#0E1116` / `#161B22` / `#5B8CFF` / `#F2F5F9` /
+`#A7B1C0` under `Dark`. Measured on screen: primary ink 17.08 on canvas and 18.15 on
+surface, secondary ink 5.65 / 6.00, success 5.27, warning 5.23, brand 5.12 — all
+≥ 4.5:1.
+
+Strokes were converted too (487 shapes carry `tokens.strokeColor`), because the
+palette also paints gauge arcs and rails through strokes: `04 Workout (gauge)`
+rendered `#3DD68C` / `#F5A524` (= 2.1:1 on white) before that pass and `#1A7B4E` /
+`#9C5E00` after. 14 palette strokes on multi-stroke shapes stay raw.
+
+## 7. Open end — tab suspended on the closing switch
+
+The tab stopped answering (`no heartbeat`, 176 s → 187 s) right after the `Dark`
+toggle was issued, while the browser was re-painting 12,599 fills + 487 strokes; the
+toggle call itself timed out at 120 s. Both the light exports and every read-back
+before that point are real. What is **not** confirmed: that the file is saved with
+`Dark` active. On the next connection, read it and, if `Light` is still active, call
+`tokens.themes.find(t => t.name === 'Dark').toggleActive()` — idempotent, and it
+restores the shipped rendering. No other write is pending.
