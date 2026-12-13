@@ -1,53 +1,58 @@
-# Page order — one page, read top to bottom along the click path
+# Page order — three columns, one flow read top to bottom
 
-`Page 1`, extended 2026-12-12. 116 root boards: 114 screens and state frames plus the two
-non-flow boards (`COMPONENTS`, `MARKER — MCP edits land here`). The `DSN-07` band (5 frames)
-was added on 2026-12-09, `DSN-08` (5 frames) and `DSN-09` (5 frames) on 2026-12-10, and the
-ten CAP-04 frames of band E on 2026-12-11 (`dsn-06-history-actions.md`); each addition pushed
-the TV band down. Nothing was resized, re-flowed or edited inside a frame by a move — every position
-below was read back from the file.
+`Page 1`, re-laid 2026-12-13. 146 root boards: 66 phone (390 × 844), 65 laptop (1440 × 900), the
+two TV frames (1920 × 1080), `COMPONENTS`, and 12 group headings (`h-<group>`, 32 high).
 
-The complaint this answers: *"Zudem sind die Screens nicht sortiert. Kannst du die neu
-Sortieren? Am besten nach Klickstrecke."* The page now reads as five bands, top to bottom:
+| column | x | width | gap |
+|---|---|---|---|
+| **Phone** | 0 | 390 | 24 between frames |
+| **Laptop** | 438 | 1440 (TV 1920) | 48 between frames |
+| **COMPONENTS** | 2 406 | 2 600 | 48 right of the widest laptop row (the TV) |
 
-| Band | y start | y end | Frames | Width |
-|---|---|---|---|---|
-| **A — Mobile flow** (390 × 844) | 0 | 10 368 | 12 | 804 |
-| **B — Laptop flow** (1440 × 900) | 10 700 | 20 180 | 13 | 4 416 |
-| **C — DSN state frames** | 20 500 | 45 544 | 46 | 2 928 |
-| **D — TV** (1920 × 1080) | 45 600 | 46 680 | 2 | 3 888 |
-| **E — CAP-04 data surfaces** | 50 000 | 54 444 | 10 | 2 928 |
-| **F — CAP-01/CAP-02 states** (laptop 1440 × 900) | 55 400 | 56 300 | 3 | 4 416 |
-| **H — DSN-10 cluster states** (laptop) | 58 400 | 60 140 | 9 | 11 856 |
-| **I — DSN-10 link and ride states** | 60 500 | 62 324 | 10 | 8 880 |
-| **J — DSN-14 paused states** | 62 700 | 64 524 | 6 | 2 928 |
+Every frame sits in exactly one column, so the page is no longer a set of bands: a group is a heading
+plus the phone stack and the laptop stack that hang under it, and both stacks start at the same `y`.
 
-`L03 Ride — 10 min` takes the free third column of the laptop ride row (`2 976, 14 000`): the
-second `LIVE-02` window state, beside `L03 Ride` and behind `L05 Free ride` (`coverage-matrix.md`
-§23, `live-02-window.md`). Nothing else in band B moved.
+| group | heading y | phone | phone y | laptop | laptop y |
+|---|---|---|---|---|---|
+| **Home** | 36 | 1 | 92–936 | 1 | 36–936 |
+| **Workout** | 936 | 13 | 992–12 252 | 5 | 936–5 628 |
+| **Ride** | 12 252 | 14 | 12 308–24 436 | 18 | 12 252–29 268 |
+| **Summary** | 29 268 | 1 | 29 324–30 168 | 2 | 29 268–31 116 |
+| **History** | 31 116 | 4 | 31 172–34 620 | 3 | 31 116–33 912 |
+| **Settings** | 34 620 | 7 | 34 676–40 728 | 6 | 34 620–40 260 |
+| **Cluster** | 40 728 | 13 | 40 784–52 044 | 21 | 40 728–60 448 |
+| **Sync** | 60 448 | 6 | 60 504–65 440 | 2 | 60 448–62 568 |
+| **Export** | 65 440 | 4 | 65 496–68 944 | 5 | 65 440–70 132 |
+| **Diagnostics** | 70 132 | 3 | 70 188–72 768 | 2 | 70 132–71 980 |
+| **TV** | 72 028 | — | — | 2 | 72 108–74 316 |
+| **Components** | 36 | — | — | — | 92–4 692 |
 
-`DSN-10` (6 frames at 47 600) and `DSN-11` (4 laptop frames at 48 700, 4 phone frames at
-6 400) were added after this table was last re-cut and sit between D and E; the sweep folds
-them into a band of their own. Band F holds the three frames of the 2026-12-11 night batch —
-one row, three laptop columns at `x 0 / 1488 / 2976`, nothing below moved.
+The two TV frames keep their own small group at the bottom of the laptop column, under their own
+heading, and were not deleted: the TV never starts a session, it mirrors one driven from the laptop
+or phone.
 
-The two `DSN-12 · Library error` frames of 2026-12-12 take the free columns that were already
-beside the `DSN-04` detail rows: phone at `414, 22 348` (next to `DSN-04 · Pre-start — plan
-agrees`) and laptop at `1 488, 23 272` (next to `DSN-04 · Detail — laptop`). Both fill a gap
-the grid already had, so nothing on the page moved and band C grew from 44 to 46 frames.
+## Verification of this pass
 
-Width is the band's own extent, not the page's: every band starts at `x = 0`, so the left
-edge is one straight line and the page grows wider only where the frames do.
+- **134 frames moved by setting page `x`/`y` only**, in 15 blocks of 8–9, each block read back
+  before the next was sent (the interrupted pass had left no frame in its target column — every one
+  of the 134 had a new coordinate).
+- Pairwise bounding-box check over all **146** roots: **0 overlaps**. Nearest seam is one 0 px edge
+  (Workout phone stack → the `Ride` heading at `12 252`), where the phone column is the taller of the
+  two; every other group boundary clears its neighbour.
+- Every box kept its `w × h`: the size multiset is unchanged — 64 × `390×844`, 1 × `390×1100`,
+  1 × `390×340`, 63 × `1440×900`, 1 × `1440×1172`, 1 × `1440×760`, 2 × `1920×1080`,
+  1 × `2600×4600`, plus the 12 new `32`-high heading texts. No frame was resized.
+- Children untouched: on 10 sampled frames (`01 Home`, `L03 Ride`, `05 Summary`, `L12 History`,
+  `09 Settings`, `DSN-10 · Cluster — laptop`, `L10 Sync`, `DSN-11 · File — laptop`,
+  `DSN-09 · Diagnostics — phone`, `TV2 Workout`) the direct child counts match the pre-move counts
+  and the first child still sits at its old local offset (`16,16`, `0,0`, TV `96,72`).
+- **70 interactions · 0 dangling** (61 in the phone half, 9 in the laptop half), every destination
+  id resolved against the 146 roots.
+- New extent **5 006 × 74 316** (was `11 856 × 64 524`): 6 848 px narrower, because the old band
+  layout spread rows sideways; 9 792 px taller.
 
-## Grid
+## History — the band layout this replaced
 
-- **Phones** 390 wide, two columns, `24` gutter — column 1 at `x = 0`, column 2 at `x = 414`.
-- **Laptops** 1440 wide, two columns, `48` gutter — column 1 at `x = 0`, column 2 at `x = 1488`.
-- **TV** 1920 wide, two columns, `48` gutter — column 1 at `x = 0`, column 2 at `x = 1968`.
-- `80` between rows inside a group, `160` between groups, `320` between the four bands.
-- Every group starts on a multiple of 100, so the bands have hard edges to scan against.
-- A frame wider or taller than its row expects gets a row to itself; no frame was squeezed
-  and no row was packed past two columns.
 
 ## Why this order
 
