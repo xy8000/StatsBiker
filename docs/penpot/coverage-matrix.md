@@ -1,23 +1,26 @@
 # Design ↔ requirements coverage matrix
 
-Read-only reconciliation of the 24 Penpot frames on `Page 1` against the **120 counted
-features** — 122 active feature IDs: nine `n/a` rows are counted nowhere and `DATA-12` shares
-`DATA-10`'s row — and 7 active capabilities held in OpenProject project `statsbiker` (135).
+Read-only reconciliation of the 26 named Penpot frames on `Page 1` against the **130 counted
+features** — 132 active feature IDs: nine `n/a` rows are counted nowhere and `DATA-12` shares
+`DATA-10`'s row — and 8 active capabilities held in OpenProject project `statsbiker` (135).
 Nothing in the design file was changed; the work-package changes of 2026-12-12 are listed in
 §26. The base count read 141 until
 the 2026-12-12 sweep (§18) recounted the rows from the document: 139 was the figure the matrix
 could carry, because two deleted WKT rows were still inside the old sum; PLT-04's withdrawal on
-the same day (§20) took the active base to **138**, the scope cut of 2026-12-12 (§21) took it to **134**, the `DATA-08` withdrawal of the same day (§22) took it to **133**, the `n/a` reclassification plus the `DATA-12` merge (§26) took it to **126**, §27 took it to **119** (four earlier withdrawals moved out of the count, three storage rows to `n/a`), and §29 takes it to **118** (`PLT-09` to `n/a`).
+the same day (§20) took the active base to **138**, the scope cut of 2026-12-12 (§21) took it to **134**, the `DATA-08` withdrawal of the same day (§22) took it to **133**, the `n/a` reclassification plus the `DATA-12` merge (§26) took it to **126**, §27 took it to **119** (four earlier withdrawals moved out of the count, three storage rows to `n/a`), and §29 takes it to **118** (`PLT-09` to `n/a`), the SYNC-17 recount of 2026-12-13 takes it to
+**120**, and §33 brings CAP-09's eleven TV rows in — `TV-10` leaving CAP-07 for its own capability
+— to **130**.
 
-- **Design source:** Penpot, `Page 1`, 12 mobile frames (390×844) and 12 laptop frames (1440×900),
-  plus `COMPONENTS` (24 masters at the 2026-12-07 build; 52 at the 2026-12-12 sweep, §18) and the MARKER board. Every frame was read child by child and
+- **Design source:** Penpot, `Page 1`, 12 mobile frames (390×844), 12 laptop frames (1440×900) and
+  the two TV frames (1920×1080), plus `COMPONENTS` (24 masters at the 2026-12-07 build; 52 at the
+  2026-12-12 sweep, §18) and the MARKER board. Every frame was read child by child and
   only text and named sub-boards were used as evidence.
 - **Requirement source:** OpenProject types 140 (8 capabilities, of which CAP-05 is closed) and
   136 (133 active feature IDs after the 2026-12-07 analysis cut, the 2026-12-12 recount, PLT-04's
   withdrawal and the §21 scope cut; the ten `withdrawn` rows `SYNC-14`, `CLU-14`, `LIVE-07`, `PLT-24`,
   `PLT-04`, `DATA-08`, `DEV-09`, `LIVE-08`, `LIVE-09` and `WKT-28` are kept). Nine analysis features (ANA-01…ANA-09) were deleted; ANA-10,
   ANA-11 and ANA-12 moved to CAP-04, CAP-02 and CAP-07. Test work package 310 was ignored. The
-  120 counted feature descriptions match `docs/requirements.md` verbatim; nine more are `n/a` (§26, §27,
+  130 counted feature descriptions match `docs/requirements.md` verbatim; nine more are `n/a` (§26, §27,
   §29).
 - **Built:** 2026-12-07; CAP-05 cut applied the same day.
 - **Page at the 2026-12-12 sweep (§18):** 112 content boards plus `COMPONENTS` (52 library
@@ -43,6 +46,14 @@ colour, an arc or a trace (something the text cannot confirm), the row says so a
 claim it.
 
 ## 1. The 24 frames, one line each
+
+With `TV1 Connect` and `TV2 Workout` (1920 × 1080) the matrix names **26 frames**. The two TV frames
+are not repeated here: they were built after the 24 and are described in the added-frames table
+below with the later boards, and each of them is read element by element in §2's CAP-09 section.
+The page as read 2026-12-13: **167 root children — 155 boards and 12 section headings at the page
+root** (`h-Home` … `h-TV`, `h-Components`) — extent 6 234 × 73 136, `TV1 Connect` at `438, 62 396`
+and `TV2 Workout` at `438, 63 524`
+(the 112-board / 10 368 × 60 060 figure of §18 is the 2026-12-12 measurement, not this one).
 
 | Frame | Client | What it is about |
 |---|---|---|
@@ -88,12 +99,12 @@ are read, not inferred from their names.
 | `DSN-10 · Take over — confirm — laptop` | L | Scrim plus `cmp / notice-dialog`: `Take over control?`, `Pixel 8 · phone loses control; its 2 leases are released and its ride keeps recording on the phone.`, `Take over` / `Cancel`, and `Logs 17:42:08 · CONTROL · 0x07 · take over by LP-XPS 15 · 2 leases released`. |
 | `DSN-10 · Cluster — failover — laptop` | L | `controller lost · 6 s ago`, notice `LP-XPS 15 · laptop holds control` (`took over from Pixel 8 · phone 6 s ago`), laptop promoted to `Main` / `writes`, phone `lost` / `no heartbeat` / `○○○ none`, both live leases re-owned under `fence 12`, power meter `lost` / `no samples`, tablet `snapshot 42 %`. |
 | `DSN-10 · Cluster — phone` | m | The same failover state at 390: notice, `MEMBERS` / `LEASES` / `REPLICATION` as `cmp / cluster-row-phone` rows (name + meta + state), `Quorum 2 of 3` footline. |
-| `TV1 Connect` | TV | 1920×1080 idle screen: `StatsBiker · no session`, `Start workout`, `Press Connect on your remote · session appears here`, `Last session: 2026-12-07 · 1:04:12`, `Managed from your laptop or phone`. |
-| `TV2 Workout` | TV | 1920×1080 ten-foot workout: `Sweet Spot 3×12`, `INTERVAL 4 / 7`, `203 W` / `TARGET 200 W` / `Z3`, full-width two-axis graph, `142 bpm` / `88 rpm` / `37:30` / `412 kJ`, `Live from MacBook · WLAN`. |
+| `TV1 Connect` | TV | 1920×1080 idle screen at `438, 62 396`: `StatsBiker · no session` over one focusable action `Start workout` (its `focus-ring`, 468 × 124 at 726, 478, 2 px `#5B8CFF`), `Last session: 2026-12-07 · 1:04:12`, `Managed from your laptop or phone`, and the roster `MEMBERS · 4 · QUORUM 3 OF 4` with `Google TV · display only · no BLE, no trainer` in it. The `Press Connect on your remote · session appears here` line the earlier reads relied on is gone (§33). |
+| `TV2 Workout` | TV | 1920×1080 ten-foot workout at `438, 63 524`: `Sweet Spot 3×12`, `INTERVAL 4 / 7`, `203 W` / `TARGET 200 W` / `Z3`, full-width two-axis graph, `142 bpm` / `88 rpm` / `37:30` / `412 kJ`, `Live from MacBook · WLAN`. |
 | `DSN-08 · Data & privacy — phone` / `- laptop` | m / L | `ON THIS DEVICE` (rides stored, retention, last backup, back up now), `OUTBOUND` (one switch per destination, all `Off`), `EXPORT`. The `Schema` row and the whole `MIGRATION & ROLLBACK` block were removed on 2026-12-12 (§29), and no screen states a version any more. |
 | `DSN-10 · Parity — laptop` | L | The parity contract as a sheet (§19), 1440 × 760 at `0, 59 300`: three `cmp / statement-block` instances, `WHAT MUST AGREE` (the five classes), `WHERE IT IS CHECKED` (join, batch, a silent peer's return, export), `WHEN A MEMBER DISAGREES` (resync, never a merge), and one closing line. Header only; no rail, no rows. |
 
-## 2. The matrix (120 counted features; 9 `n/a`; 11 dropped; 10 withdrawn)
+## 2. The matrix (130 counted features; 9 `n/a`; 11 dropped; 10 withdrawn)
 
 `WP` is the OpenProject work-package id; the feature id is the requirement key. Frames are named
 exactly as in the layer list.
@@ -253,7 +264,7 @@ under their new capabilities.
 
 ### CAP-07 — Platform and operations
 
-**19 counted features** (4 `n/a`: `PLT-09`, `PLT-14`, `PLT-18`, `PLT-20`) · **16 shown**, 0 partial, 0 missing,
+**18 counted features** (4 `n/a`: `PLT-09`, `PLT-14`, `PLT-18`, `PLT-20`) · **15 shown**, 0 partial, 0 missing,
 3 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
@@ -276,11 +287,10 @@ under their new capabilities.
 | `PLT-16` | 429 | After a workout ends and is saved, show an explicit Quit action on the summary screen | `L04 Summary` | **shown** | `Quit` 120×40 outline at `880, 16912` beside `Connection log` and `Done`, matching `05 Summary`'s Quit/Done pair. |
 | `PLT-17` | 430 | Keep athlete values | `09`, `L07` | **interaction only** | Settings values persist within the frames' state; durability across restart is not static. |
 | `PLT-18` | 431 | Reach every device through one port and nothing else: the port declares discovery, the… | — | **n/a** | **n/a (2026-12-12):** architectural (one device port); no user surface and none owed. Counted nowhere. |
-| `PLT-19` | 432 | Ship the product in English: every user-visible string, notice, error message, exported log… | all 24 | **shown** | Every string in all 24 frames is English and no date, number or duration uses a locale-specific format. |
+| `PLT-19` | 432 | Ship the product in English: every user-visible string, notice, error message, exported log… | all 26 | **shown** | Every string in all 26 frames is English and no date, number or duration uses a locale-specific format. |
 | `PLT-20` | 433 | Reuse an established implementation for every protocol that has one: quorum, election and… | — | **n/a** | **n/a (2026-12-12):** internal dependency choice (Raft/CRDT/mDNS); no surface and none owed. Counted nowhere. |
 | `PLT-21` | 434 | Run a setup screen before any operating-system permission dialog: it states what the app is… | `08 Setup`, `L06 Setup` | **shown** | `Open settings ›` under the `Denied` Location cause on 08 (48, 250); L06 already carried it on the denied row. |
 | `PLT-22` | 435 | Record without a screen: an active ride keeps recording with the screen locked, the app… | `DSN-02 · Locked — ride continues`, `08`, `L06` | **shown** | `While the screen was off` → `Recording continued · ride clock never stopped`, `Radio suspended · uploads paused, nothing dropped`, `1 gap in the record 23:36:48 – 23:37:00`, `Target re-applied`. |
-| `PLT-23` | 436 | Ship a Google TV build (priority 4, NFR-18) that runs the workout layout at 10-foot density… | `TV1 Connect`, `TV2 Workout` | **shown** | 1920×1080 ten-foot layouts: `TV2 Workout` runs the session (`203 W`, `TARGET 200 W`, `INTERVAL 4 / 7`, graph with W and bpm axes, `142 bpm` / `88 rpm` / `37:30` / `412 kJ`, `Live from MacBook · WLAN`); `TV1 Connect` idles on one remote action (`Press Connect on your remote · session appears here`) with `Last session: 2026-12-07 · 1:04:12` and `Managed from your laptop or phone`. Note `requirements.md` renumbered this row to `TV-10` on 2026-12-07 — see §9. |
 | `PLT-24` | 437 | Make the pre-ride check editable in place (2026-12-05): FTP with −5 / +5 W steppers, max HR… | `03`, `L02` | **withdrawn** | **Withdrawn 2026-12-12 for the phone mechanism only.** `03 Pre-ride check` keeps FTP, max HR and scale read-only — no `−`/`+`, no path to Settings; `L02 Ready to ride` carries the three steppers again (restored the same day) and they write the stored settings: one stored value behind both, and neither screen links into Settings (`PLT-15`, §22.2). |
 | `ANA-12` | 397 | Moved from CAP-05 to CAP-07 (2026-12-07). Derive heart-rate zones always from the athlete's… | `DSN-08 · Heart-rate zones — phone`, `- laptop` | **shown** | Z1–Z5 from max HR only, `Estimated` with `estimated from age 34`, `Estimate from age`, `Type a measured value`, and `stored as an estimate`. |
 
@@ -302,7 +312,7 @@ under their new capabilities.
 | `CLU-10` | 447 | Mirror every session action on every member within 1 s: start, pause, resume, Next, target… | `DSN-10 · Cluster — read-only — laptop`, `· take over`, `· Take over — confirm`, `· failover`, `· read-only ride — laptop ride` | **shown** | `DSN-10 · Cluster — read-only ride — laptop ride` (5 952, 58 400) renders the workout layout itself as the mirror: topbar `Mirrored · Pixel 8 controls`, rail notice `Controlled by Pixel 8 · phone` / `pause, skip and target arrive within 1 s · last: skip to interval 6, 0.4 s ago` with a `2 queued` badge, `TARGET · Z3 · NOT ENFORCED`, and the three ride controls plus the ERG/SIM switch dimmed (`Pause · controller only`, `End`, `Skip` in `#6b7686` on `#1b222c`). The mirrored action is visible in the interval list as `Split · from Pixel 8`. |
 | `CLU-11` | 448 | Treat leadership as continuous, not a one-time decision: heartbeat the Main every 500 ms,… | `DSN-10 · Cluster — take over — laptop`, `- failover — laptop` | **shown** | `DSN-10 · Cluster — failover — laptop` states the loss rule (`MEMBERS · heartbeat 500 ms · lost after 3 missed beats`) and the demotion (`Pixel 8 demoted to Mirrored in 0.18 s · no election for 30 s`); the notice names cause and continuity — `took over from Pixel 8 · phone 6 s ago · same plan, 37:30 elapsed, ride 8f3c2a1b — never restarted` — and both live leases are re-granted under the new `fence 12`. |
 | `CLU-12` | 449 | Announce role change, a peripheral link-score step change, quorum loss and restoration,… | `DSN-10 · Cluster — failover — laptop`, `- phone`, `— no quorum — laptop`, `— restored — laptop`, `— link step —`, `— controller change —`, `— peripheral lost —`, `— pairing request —` (laptop and phone) | **shown** | Every kind sits in a reserved **56 px band** (`notice-band` at `264,64` laptop, `16,64` phone; notice at `0,6`, 44 high). Role change (`info` `#5B8CFF`) on `— failover —` and its phone twin, quorum loss (`warning` `#F5A524`) on `— no quorum —`, restoration (`success` `#3DD68C`) on `— restored —` (`10416, 58400`). Four further kinds are drawn on new frames at `y 69 200` — link-score step (`warning`, `0` laptop / `6000` phone), controller change (`info`, `1488` / `6480`), peripheral lost (`warning`, `2976` / `6960`), pairing request (`info`, `4464` / `7440`) — each one line of copy with `cause` hidden. Tone is now a real variant: four `Tone` members, 13 instances, **0 dot overrides**; the band is the only new element (members +60, quorum +52, leases +38, replica +24; content bottom 900). The conflict frame's event is still a `statement-block`. |
-| `CLU-13` | 450 | Join as a display-only member with no BLE and no trainer connection (a Google TV, a wall… | `TV2 Workout`, `TV1 Connect` | **shown** | `TV1 Connect` (0, 45 600) now carries the roster the TV appears in: `MEMBERS · 4 · QUORUM 3 OF 4` with `LP-XPS 15 · Main · owns Trainer`, `Pixel 8 · Mirrored · owns HR strap`, `Tab S6 · Mirrored` and `Google TV · display only · no BLE, no trainer`, plus the caption `A display-only member counts toward quorum, owns nothing and cannot be elected Main · it renders what the Main sends.` `TV2 Workout` keeps the ten-foot workout itself (`203 W`, `TARGET 200 W`, `INTERVAL 4 / 7`, graph, `142 bpm` / `88 rpm` / `37:30` / `412 kJ`, `Live from MacBook · WLAN`) with no device row, so the TV neither owns nor controls anything. |
+| `CLU-13` | 450 | Join as a display-only member with no BLE and no trainer connection (a Google TV, a wall… | `TV2 Workout`, `TV1 Connect` | **shown** | `TV1 Connect` (`438, 62 396`) now carries the roster the TV appears in: `MEMBERS · 4 · QUORUM 3 OF 4` with `LP-XPS 15 · Main · owns Trainer`, `Pixel 8 · Mirrored · owns HR strap`, `Tab S6 · Mirrored` and `Google TV · display only · no BLE, no trainer`; the caption that explained quorum weight, ownership and eligibility is gone from the frame (§33), and the row's two facts sit in the TV's own roster line. `TV2 Workout` keeps the ten-foot workout itself (`203 W`, `TARGET 200 W`, `INTERVAL 4 / 7`, graph, `142 bpm` / `88 rpm` / `37:30` / `412 kJ`, `Live from MacBook · WLAN`) with no device row, so the TV neither owns nor controls anything. |
 | `CLU-14` | 451 | Extend one session across networks | — | **withdrawn** | **Withdrawn 2026-12-12: session across networks — never a topic.** There is no relay and no server (Q1), so the row described a case the product never had; nothing owed. |
 | `CLU-15` (alias `CLU-19`) | 452 | Publish every peripheral a device holds a live link to, with its capability (`control` / `read`), before the ride and during it | `DSN-10 · Cluster — laptop`, `- phone`, `- read-only`, `- take over`, `- failover`, `L02`, `03`, `DSN-10 · Record only — laptop ride` | **shown** | `OWNS` publishes what each member holds (`owns Trainer`, `owns HR strap`) and `LEASES` gives peripheral, owner, controller and TTL with the peripheral's score next to its name; every controller cell now ends in the capability — `LP-XPS 15 · control` on the trainer, `Pixel 8 · read` on the HR strap, `—` on the lost meter — on all 13 laptop cluster boards, and the phone twin repeats it inside the lease line (`lease · LP-XPS 15 · control · −52 dBm`, `· read ·`). The same two words answer the pre-ride list on both clients (`Wahoo Kickr · control`, `Assioma pedals · read`, `Garmin HRM · read` on `L02` and `03`). A Start with no trainer is drawn as `DSN-10 · Record only — laptop ride` (8 928, 69 200): topbar `Record only`, `warning` rail `No trainer · record only` / `clock and recording run · no setpoint written · a trainer that joins is controlled, no restart`, `TARGET · Z3 · NOT ENFORCED`, ERG\|SIM dimmed, and the ride's device chips reading `Power · Assioma · read` / `Heart rate · HRM · read` while the clock (37:30) and work (512 kJ) keep counting. No device-level rating is added: the mark is per peripheral, and `MEMBERS` stays device-level. |
 | `CLU-16` | 453 | Let any member use a peripheral it does not own: readings stream from the owner to every… | `DSN-10 · Cluster — read-only — laptop` | **shown** | `DSN-10 · Cluster — read-only — laptop`: the read path is stated in the section line (`LEASES — one per peripheral · BLE trainer, ANT+ HR · 1 s · no local link: every stream arrives via Pixel 8`) and each proxied lease carries its owner and the owner's receipt age in the `OWNER` cell — `Pixel 8 · 0.4 s` for the trainer, `Pixel 8 · stale 2.4 s` for the HR strap — so a proxied stream that has gone stale is visible on the row while the lease itself still reads `2.8 s left`. |
@@ -312,6 +322,30 @@ under their new capabilities.
 | `CLU-21` | 458 | Converge when peers return, pending changes included: rides are append-only and never merged, a… | `DSN-10 · Cluster — reconverged — laptop` | **shown** | `DSN-10 · Cluster — reconverged — laptop` (4 464, 58 400): the header reads `reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8`, so the replacement is named, not silently applied; REPLICATION has all three rows `0.2 s ago · 0 changes · current` (`sending` and `2 changes` are gone); the line under the table reads `Rides append-only, never merged · deletions are tombstones · HLC 10:42:07.318, tie-break 8f3c`. |
 | `CLU-22` | 459 | Replicate only between paired devices (PLT-07): a peer that did not complete pairing is… | `DSN-13 · Trusted devices — laptop`, `DSN-13 · Pair a device — phone` | **shown** | `DSN-13 · Trusted devices — laptop` scopes replication to the list: `Replication runs between paired devices only — a peer that did not pair is refused before a record moves.`, `The removed device keeps the copy it already holds — removing trust is not a remote wipe.`, `Unpair` per paired device and a `REFUSED` row for the peer that never paired. The pair screen adds `Only paired devices replicate — an unpaired one is refused.` |
 | `CLU-23` | 460 | Show replication state without blocking a ride: last successful convergence per paired device,… | `DSN-10 · Cluster — laptop`, `- phone`, `— reconverged —`, `— peer catching up —` | **shown** | `REPLICATION` gives `LAST CONVERGED` (`0.2 s ago`, `0.4 s ago`), `PENDING` (`0 changes`, `2 changes`, `snapshot 1.2/1.8 MB`) and `STATE` (`current`, `sending`, `68 %`) per device, and the phone twin now carries the pending count too (`Main · 0.1 s ago · 0 pending`). The replacement is stated on `DSN-10 · Cluster — reconverged — laptop` (`reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8`). The ride side is `DSN-10 · Cluster — peer catching up — laptop ride` (10 416, 69 200): topbar `Main · Tab S6 · 2 pending · recording`, the rail still holding the window selector, and the clock, work and every control unchanged — one line in the existing status slot, no strip, no modal. |
+
+### CAP-09 — TV client
+
+**11 counted features** · **3 shown**, 3 partial, 0 missing, 4 interaction only, 1 backlog.
+
+Two 1920 × 1080 frames carry the whole client — `TV1 Connect` (10 children: nine text layers and one
+focus ring) and `TV2 Workout` (26 children, 94 shapes), both read child by child on 2026-12-13 — and
+neither carries a component instance (§33). `TV-10` was CAP-07's `PLT-23` until 2026-12-07 (§9) and
+moved here with the capability; its status follows the tracker, where the build has sat in
+`Backlog` (145) as `could` since 2026-12-12.
+
+| Feature | WP | Subject | Frames | Status | Evidence / what is missing |
+|---|---|---|---|---|---|
+| `TV-01` | 790 | Open the app on the TV and tap one `Connect`; the app finds the session advertised on the local… | `TV1 Connect`, `TV2 Workout` | **interaction only** | The idle frame is the state before the action — `StatsBiker · no session` above one focusable action, `Start workout`, ringed by `focus-ring` (468 × 124 at 726, 478, 2 px `#5B8CFF`) — and `TV2 Workout` is the joined session. Discovery, join and the optional admission code are runtime: no frame names an advertised session or draws a code field, and the prompt on the page is `Start workout`, not a `Connect` control — the `Press Connect on your remote · session appears here` line was removed with the 2026-12-12 hint sweep (`audit-2026-12-12-hints.md`, §33). |
+| `TV-02` | 791 | Before a session is joined the TV carries `Start workout` as its only prompt, the name of the… | `TV1 Connect` | **partial** | Half the row is drawn: `Start workout` is the only prompt and nothing else on the frame is focusable. Missing: the idle screen's second half — the name of the session found on the network and the line stating what will be shown. The frame's status line reads `StatsBiker · no session`, so the only idle state on the page is the empty one, and the line that could have carried the promise was removed on 2026-12-12. |
+| `TV-03` | 792 | Render the live workout as the laptop ride screen at TV scale | `TV2 Workout` | **shown** | `TV2 Workout` is the ride at ten feet: `SESSION` / `Sweet Spot 3×12`, `INTERVAL 4 / 7` with `08:30 left`, the dominant `203 W` beside `TARGET 200 W` and `Z3`, a 1728 × 520 two-axis graph (watts 0…400 on the left, 60…200 bpm and the `bpm` unit on the right, the target line with its `TARGET 200 W` label, per-block plan fill, both traces, the `POWER` / `TARGET` / `HEART RATE` legend), a four-cell strip (`HEART RATE 142 bpm`, `CADENCE 88 rpm`, `ELAPSED 37:30`, `WORK 412 kJ`), the seven-segment band `band-s1`…`band-s7` in zone colours and the source line `Live from MacBook · WLAN` — with 0 interactions and no button anywhere on the frame. Deviation from the row's strip: the fourth cell is `WORK`, and the interval's remaining time sits in the header (`08:30 left`). |
+| `TV-04` | 793 | The TV never writes: no settings, no permission prompts, no local preferences, no destructive… | `TV1 Connect`, `TV2 Workout` | **interaction only** | Neither frame carries a settings row, a permission prompt, a preference or a destructive action: `TV1 Connect` holds exactly one focusable action (`Start workout` under its focus ring) and `TV2 Workout` holds none, and both frames carry 0 interactions. That a completed workout leaves nothing user-changeable on the device is runtime, not a screen. |
+| `TV-05` | 794 | Join the session as a display-only member without BLE and without a trainer, consuming the… | `TV1 Connect`, `TV2 Workout` | **shown** | `TV1 Connect` names the TV in the mesh it belongs to: `MEMBERS · 4 · QUORUM 3 OF 4`, then `LP-XPS 15 · Main · owns Trainer`, `Pixel 8 · Mirrored · owns HR strap`, `Tab S6 · Mirrored` and `Google TV · display only · no BLE, no trainer`. `TV2 Workout` renders the mirrored session with no device row and no lease, so nothing on either frame gives the TV a peripheral or a control. |
+| `TV-06` | 795 | Show the connection state — connected, session paused, main device gone — in the TV's status area without dialogs. | `TV1 Connect`, `TV2 Workout` | **partial** | The status area exists and two of its readings are drawn, both without a dialog: `StatsBiker · no session` on `TV1 Connect` and `Live from MacBook · WLAN` on `TV2 Workout`, the line that names the Main feeding the session. Missing: `session paused` and `main device gone` — neither state has a frame, so two of the three readings the row requires are undrawn. |
+| `TV-07` | 796 | When the TV is removed from the mesh device list on a laptop or phone, the TV ends the session… | `TV1 Connect`, `TV2 Workout` | **partial** | The self-removal half is answered by the frames: `TV1 Connect` has one focusable action (`Start workout`) and `TV2 Workout` none, and neither carries an interaction, so the TV offers no way to remove itself. Missing: `Session ended` — no frame carries the string, and the idle state a removal returns to is only implied by `TV1 Connect`; the 2 s clearing on another device is runtime. |
+| `TV-08` | 797 | After the Main goes `silent` or restarts the TV rejoins the same session without anyone touching it. | `TV1 Connect`, `TV2 Workout` | **interaction only** | A rejoin is a sequence, not a surface: the two frames that imply it are `TV1 Connect`'s idle state — `StatsBiker · no session` beside `Last session: 2026-12-07 · 1:04:12` — and `TV2 Workout`'s source line, which names the Main rather than a reconnect. No frame draws the silence or the restart, and the states the TV passes through are the pair TV-06 still owes. |
+| `TV-09` | 798 | The TV stores nothing about rides | `TV1 Connect` | **interaction only** | Storage is not a surface; its only visible trace is `TV1 Connect`'s `Last session: 2026-12-07 · 1:04:12`, the identifier the row allows. The line also prints the ride's duration, which is more than an identifier — either the line narrows to the identifier or the row says what it may print (§33). Nothing else about the TV's storage is on either frame. |
+| `TV-10` | 436 | Ship the **Google TV** build (priority 4, NFR-18) that runs the workout layout at 10-foot density… | `TV1 Connect`, `TV2 Workout` | **backlog** | Backlog (2026-12-12): the store-installable Google TV build sits in the tracker's `Backlog` (145) as `could`; the two frames are `TV-11`'s deliverable, not a store build, and no store surface, remote-navigation model or focus order beyond the single idle action is drawn. Counted neither shown nor a design gap. |
+| `TV-11` | 800 | Produce two 1920×1080 frames in the Penpot file before any TV screen is built: an idle/connect… | `TV1 Connect`, `TV2 Workout` | **shown** | Both frames are the deliverable and both are drawn at 1920 × 1080: `TV1 Connect` (`438, 62 396`) is the idle/connect screen with exactly one focusable action — `focus-ring`, 468 × 124 at 726, 478, 2 px `#5B8CFF`, around `Start workout` — and `TV2 Workout` (`438, 63 524`) is the live frame with 0 interactions and no control of any kind. The live frame carries the two labelled axes (0…400 W left, 60…200 bpm right plus the `bpm` unit), the target line and its label, the per-block plan fill, both traces, the `POWER` / `TARGET` / `HEART RATE` legend, the seven-segment band in zone colours (`#5D9E99`, `#7BA76B`, `#6E7A8A`, no white overlay) and the source line, and every text box sits inside its 1920 × 1080 box. Deviation: neither frame uses a component instance (§33). |
 
 ### 21.7 Superseded
 
@@ -398,29 +432,33 @@ frame), so no trace, block, gridline or tick moved with the rule.
 | CAP-04 — Ride persistence and history | 10 | 9 | 0 | 0 | 1 | 0 | 0 | 90 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 0 | 9 | — |
 | CAP-06 — Interoperability and sync | 15 | 13 | 0 | 0 | 2 | 0 | 0 | 87 % |
-| CAP-07 — Platform and operations | 19 | 16 | 0 | 0 | 3 | 0 | 0 | 84 % |
+| CAP-07 — Platform and operations | 18 | 15 | 0 | 0 | 3 | 0 | 0 | 83 % |
 | CAP-08 — Local multi-device cluster | 21 | 21 | 0 | 0 | 0 | 0 | 0 | 100 % |
-| **Total** | **120** | **108** | **0** | **0** | **10** | **2** | **11** | **90 %** |
+| CAP-09 — TV client | 11 | 3 | 3 | 0 | 4 | 1 | 0 | 55 % |
+| **Total** | **130** | **110** | **3** | **0** | **14** | **3** | **11** | **87 %** |
 
 Eleven rows are `dropped` and excluded from the counted totals: the nine CAP-05 analysis rows plus
 `WKT-14` and `WKT-15`, deleted from `docs/requirements.md` on 2026-12-07. ANA-10, ANA-11 and ANA-12
-are counted under their new capabilities, and `PLT-23` is the matrix's key for `TV-10` (renumbered
-2026-12-07, §9). **Ten rows are `withdrawn`** — the four early ones `DEV-09` (calibration),
+are counted under their new capabilities, and `TV-10` is CAP-09's row — it was CAP-07's `PLT-23`
+until 2026-12-07 (§9). **Ten rows are `withdrawn`** — the four early ones `DEV-09` (calibration),
 `LIVE-08` (deviation alarm), `LIVE-09` (superseded by `CLU-10`) and `WKT-28` (duration editing), the
 scope cuts of §21 (`SYNC-14`, `CLU-14`, `LIVE-07`, `PLT-24`), `PLT-04` (§20) and `DATA-08` (§22). None
-of the ten is counted, owes design work, or appears in §4. **Two rows are `backlog`** (`DEV-03`,
-`DEV-12`): they remain inside the 120 counted features but count as neither shown nor a design gap.
+of the ten is counted, owes design work, or appears in §4. **Three rows are `backlog`** (`DEV-03`,
+`DEV-12`, `TV-10`): they remain inside the 130 counted features but count as neither shown nor a
+design gap.
 **Nine rows are `n/a`** — `ERG-04`, `SYNC-13`, `PLT-14`, `PLT-18`, `PLT-20`, `DATA-01`, `DATA-06`,
-`DATA-11`, `PLT-09` — kept as rows with their reason and counted in nothing: not in the 120, not in any status
+`DATA-11`, `PLT-09` — kept as rows with their reason and counted in nothing: not in the 130, not in any status
 column, not in a design-gap figure and never ranked.
 
-**No row is `missing` and no row is `partial`**, so **0 is a design gap** — there is no screen the
-product owes and the design lacks. The `must` rows are drawn or are runtime behaviour (`interaction
-only`), the two `should` rows that were open (`SYNC-10`, `WKT-17`) are closed in §27, and every
+**No row is `missing`**; **three rows are `partial`** (`TV-02`, `TV-06`, `TV-07` — the idle screen that
+names the found session, and the two connection readings `session paused` and `main device gone`), so
+the design gap is **0 missing and 3 partial** — those three are the only place where the product owes a
+state and the design has none. Every `must` row is drawn or is runtime behaviour (`interaction only`),
+the two `should` rows that were open (`SYNC-10`, `WKT-17`) are closed in §27, and every other
 remaining absence is either `withdrawn`, `n/a` or `backlog`. The figures are counted from the rows
 above, not from an earlier total.
 
-The 120 counted rows cover **122 active feature IDs**: `CLU-19` shares `CLU-15`'s row and `DATA-12`
+The 130 counted rows cover **132 active feature IDs**: `CLU-19` shares `CLU-15`'s row and `DATA-12`
 shares `DATA-10`'s as aliases (§24, §26); the CAP-08 cell is counted from the rows — an older
 header read 18 shown / 4 partial where the rows carried 19 / 3.
 
@@ -431,16 +469,19 @@ evidence (`shown` + `partial`):
 
 | Rank | Capability | Evidenced | Missing | Why it is weak |
 |---|---|---|---|---|
-| 1 | CAP-07 — Platform and operations | 16/19 (84 %) | 0 | No `missing` row; `PLT-09`, `PLT-14`, `PLT-18` and `PLT-20` are `n/a` and the second layout is withdrawn. The three `interaction only` rows are the two platform layouts and value durability. |
-| 2 | CAP-03 — Workout library and execution | 22/26 (85 %) | 0 | No `missing` row: `WKT-28` is withdrawn. The four `interaction only` rows (format, preview generation, plan build, finalise) are behaviours, not screens; `WKT-17` closed in §27. |
-| 3 | CAP-01 — Ride capture and device connectivity | 13/15 (87 %) | 0 | No `missing` row: `DEV-09` is withdrawn, `ERG-04` `n/a`, `DEV-03` and `DEV-12` backlog. The setpoint notice's 2 s timeout is drawn as a countdown in the rail; pairing, readiness, every failure state, the source switch and the setpoint machine are drawn. |
-| 4 | CAP-06 — Interoperability and sync | 13/15 (87 %) | 0 | `SYNC-10` closed in §27 (import row drawn on both clients); `SYNC-13` is `n/a` and `SYNC-14` withdrawn; `SYNC-03` is idempotence and `SYNC-17` is the import behind SYNC-16's `template/library download` switch — both runtime rules. |
-| 5 | CAP-04 — Ride persistence and history | 9/10 (90 %) | 0 | No `missing` row: `DATA-01`, `DATA-06` and `DATA-11` are `n/a` (internal store), `DATA-08` withdrawn and `DATA-12` merged into `DATA-10`. `DATA-02` is finalise-once, a runtime rule. |
-| 6 | CAP-02 — Live view and graphs | 14/14 (100 %) | 0 | No `missing` row: `LIVE-08` and `LIVE-09` are withdrawn. `NTC-03`'s tone is drawn as the `audio-on` indicator paired with the warm-up notice, so the last runtime row is closed. |
-| 7 | CAP-08 — Local multi-device cluster | 21/21 (100 %) | 0 | Every remaining row is shown, including the ride that keeps running while a peer catches up (`CLU-23`); `CLU-14` is withdrawn. |
+| 1 | CAP-09 — TV client | 6/11 (55 %) | 0 | The only capability with `partial` rows: TV-06's `session paused` and `main device gone` readings and TV-02's found-session idle state are undrawn, and `Session ended` (TV-07) is not drawn either. Four rows are runtime (`interaction only`) and one is `backlog` (`TV-10`); no row is `missing`. |
+| 2 | CAP-07 — Platform and operations | 15/18 (83 %) | 0 | No `missing` row; `PLT-09`, `PLT-14`, `PLT-18` and `PLT-20` are `n/a` and the second layout is withdrawn. The three `interaction only` rows are the two platform layouts and value durability; `TV-10` left the capability for CAP-09 on 2026-12-13 (§33). |
+| 3 | CAP-03 — Workout library and execution | 22/26 (85 %) | 0 | No `missing` row: `WKT-28` is withdrawn. The four `interaction only` rows (format, preview generation, plan build, finalise) are behaviours, not screens; `WKT-17` closed in §27. |
+| 4 | CAP-01 — Ride capture and device connectivity | 13/15 (87 %) | 0 | No `missing` row: `DEV-09` is withdrawn, `ERG-04` `n/a`, `DEV-03` and `DEV-12` backlog. The setpoint notice's 2 s timeout is drawn as a countdown in the rail; pairing, readiness, every failure state, the source switch and the setpoint machine are drawn. |
+| 5 | CAP-06 — Interoperability and sync | 13/15 (87 %) | 0 | `SYNC-10` closed in §27 (import row drawn on both clients); `SYNC-13` is `n/a` and `SYNC-14` withdrawn; `SYNC-03` is idempotence and `SYNC-17` is the import behind SYNC-16's `template/library download` switch — both runtime rules. |
+| 6 | CAP-04 — Ride persistence and history | 9/10 (90 %) | 0 | No `missing` row: `DATA-01`, `DATA-06` and `DATA-11` are `n/a` (internal store), `DATA-08` withdrawn and `DATA-12` merged into `DATA-10`. `DATA-02` is finalise-once, a runtime rule. |
+| 7 | CAP-02 — Live view and graphs | 14/14 (100 %) | 0 | No `missing` row: `LIVE-08` and `LIVE-09` are withdrawn. `NTC-03`'s tone is drawn as the `audio-on` indicator paired with the warm-up notice, so the last runtime row is closed. |
+| 8 | CAP-08 — Local multi-device cluster | 21/21 (100 %) | 0 | Every remaining row is shown, including the ride that keeps running while a peer catches up (`CLU-23`); `CLU-14` is withdrawn. |
 
 The order is counted from the rows above: with no `missing` row left in any capability, the ranking is
-the evidenced share alone, lowest first. **0 rows are a design gap.** The 2026-12-10 first places
+the evidenced share alone, lowest first. **0 rows are `missing`; three are `partial`, all of them in
+CAP-09.** The capability still enters the ranking first, because it is the only one whose design owes
+states it does not draw. The 2026-12-10 first places
 (CAP-04 at 5/15, CAP-06 at 7/16) no longer hold; CAP-04's missing screens were drawn in §12 and
 CAP-06's DSN-07 set in §14.2.
 
@@ -480,7 +521,7 @@ here in earlier revisions and are drawn.
 
 ## 5. The reverse direction: design elements with no requirement behind them
 
-Each entry is a screen region, state or control that none of the 120 counted features describes. The
+Each entry is a screen region, state or control that none of the 130 counted features describes. The
 verdict says whether I read it as an unrecorded requirement (the product needs it and the spec is
 behind) or as dead UI (the spec is right and the element should go).
 
@@ -509,10 +550,11 @@ needs and the spec has no row for.
 - Evidence is limited to text (`characters`), shape names and the named sub-boards. Colour,
   arc geometry, fill and trace shape were not measured and are never used to credit a feature;
   rows where only a visual could prove the point say so.
-- Counts: 120 counted features (15 / 14 / 26 / 10 / 0 / 15 / 19 / 21 by capability; nine rows are
+- Counts: 130 counted features (15 / 14 / 26 / 10 / 0 / 15 / 18 / 21 / 11 by capability; nine rows are
   `n/a` and counted nowhere — `ERG-04`, `SYNC-13`, `PLT-14`, `PLT-18`, `PLT-20`, `DATA-01`,
   `DATA-06`, `DATA-11`, `PLT-09`; eleven rows dropped — the nine CAP-05 rows plus `WKT-14`/`WKT-15`; ten rows
-  carry `withdrawn` (§20, §21, §22, §27), two rows are `backlog`, and `CLU-19`/`DATA-12` are
+  carry `withdrawn` (§20, §21, §22, §27), three rows are `backlog` (§33 adds `TV-10`), and
+  `CLU-19`/`DATA-12` are
   aliases).
   The page held 112 root boards at the 2026-12-12 sweep: the 24 frames of §1 plus the
   `DSN-*` and `TV*` screens, of which the ten the cluster and platform rows cite are listed under §1.
@@ -660,7 +702,9 @@ totals were a row out. Every number above is recounted from the rows, per capabi
    chip is the only quorum element on the frame.
 2. `requirements.md` moved `PLT-23` to the TV block as `TV-10` on 2026-12-07 (line 508); this
    matrix still counts it inside CAP-07's 25. The totals above keep the matrix's 141 features —
-   the renumbering is a requirement-side bookkeeping item, not a design one.
+   the renumbering is a requirement-side bookkeeping item, not a design one. **Carried out
+   2026-12-13:** the row is `TV-10` in CAP-09, CAP-07 counts 18, and the matrix's key `PLT-23` is
+   gone (§33).
 3. `DSN-10 · Cluster — phone` draws two `REPLICATION` rows (laptop, tablet) where the laptop
    frames draw three (Pixel 8 `silent` is missing on the phone), and the phone `LEASES` block
    has no `FENCE` column at all.
@@ -2180,3 +2224,86 @@ carries a small `audio-on` indicator, built from the parts the file already uses
 0 partial / 0 missing / 9 interaction / 2 backlog (91 %)**, nine `n/a`, eleven
 dropped, ten withdrawn. Series: `106/118 (90 %) → 107/118 (91 %)`. CAP-02 recut
 `12/13 (92 %) → 13/13 (100 %)`.
+
+## 33. CAP-09 enters the matrix — the TV client's eleven rows (2026-12-13)
+
+This file had no CAP-09 section: `TV-01`…`TV-09` and the design row `TV-11` had no row anywhere, and
+the TV build sat in CAP-07 under its old key `PLT-23`, so every figure in it counted seven
+capabilities and one of the TV client's eleven features. The capability was defined on 2026-12-07
+(commit `0d01fba`) and has been missing from the matrix since. This batch adds it and re-derives every
+number from one listing.
+
+**The listing.** Project 135, all statuses,
+`GET /api/v3/projects/135/work_packages?pageSize=500&filters=[{"status":{"operator":"*","values":[""]}}]`,
+read **2026-12-13T22:28:17+01:00**: **402 rows** — 380 `New`, 21 `Rejected`, 1 `Closed`; by type 227
+user stories, 161 features, 9 capabilities (CAP-05 closed), 4 milestones, 1 task. CAP-09 holds
+**eleven features** — `TV-01`…`TV-09` and `TV-11` (WP 790–798, 800) in `v0.6 — TV client`, priority
+`Normal` = `should`, and `TV-10` = WP 436 in `Backlog`, priority `Low` = `could`, where it has sat
+since 2026-12-12 — and **twelve `New` stories**: one under each feature, two under `TV-11` (#830
+`TV-11 S1`, #831 `TV-11 S2`), and `TV-10`'s own story (#778) in `Backlog` with its feature. The card
+that found the gap read 11 `New` stories at 22:11:58+01:00; #830 and #831 both exist since 2026-12-07,
+so that figure counted ten of the eleven `v0.6` stories and missed one.
+
+**The frames.** Both TV frames were re-read live on 2026-12-13 rather than from an export or a
+previous note: `TV1 Connect` is 1920 × 1080 at `438, 62 396` with **10 children** — nine text layers
+and one `focus-ring` (468 × 124 at 726, 478, 2 px `#5B8CFF`) — and `TV2 Workout` is 1920 × 1080 at
+`438, 63 524` with **26 children and 94 shapes**. Neither frame holds a single interaction, and
+**neither holds a component instance**: the two TV screens are hand-built. The file's own rule is
+that a new screen is an assembly of existing masters, so that is recorded here as a defect of the two
+frames, not repaired in this pass.
+
+**The statuses, feature by feature.** `TV-01`, `TV-04`, `TV-08` and `TV-09` are `interaction only`:
+the idle state and the mirrored session are drawn (`Start workout` under its focus ring,
+`StatsBiker · no session`, `Last session: 2026-12-07 · 1:04:12`, `Live from MacBook · WLAN`), but the
+join, the non-writing rule, the rejoin after a silent Main and the storage rule are runtime.
+`TV-03`, `TV-05` and `TV-11` are `shown`: the ten-foot workout (two labelled axes, target line, plan
+fill, both traces, legend, four-cell strip, seven-segment band, source line), the TV's own roster line
+`Google TV · display only · no BLE, no trainer`, and the two frames that are `TV-11`'s whole
+deliverable. `TV-10` is `backlog`. `TV-02`, `TV-06` and `TV-07` are **`partial`**, and they are the
+first `partial` rows this file has carried since §18:
+
+- `TV-02` — `Start workout` is the only prompt, but the idle frame's status line reads
+  `StatsBiker · no session`: the found session's name and the line stating what will be shown are not
+  drawn anywhere.
+- `TV-06` — the status area exists and two readings are drawn without a dialog (`StatsBiker · no
+  session`, `Live from MacBook · WLAN`); `session paused` and `main device gone` are not.
+- `TV-07` — no self-removal control exists on either frame (one focusable action, zero interactions),
+  but `Session ended` is not drawn, and the idle state a removal returns to is only implied.
+
+**`TV-11` is `shown`, not `n/a`.** Its two frames are the deliverable and both are drawn: one focusable
+action on the idle frame, zero controls and zero interactions on the live one, two labelled axes, the
+target line, the plan fill, the legend, the seven-segment band in zone colours (`#5D9E99`, `#7BA76B`,
+`#6E7A8A`, no white overlay) and the source line — every text box inside its 1920 × 1080 box. They are
+read as `TV-11`'s own surface, not as `TV-01`/`TV-02`'s, because `TV-11` names the frames themselves and
+`TV-01`/`TV-02` are the behaviours those frames show.
+
+**Stale citations this batch corrected.** The live `TV1 Connect` no longer carries
+`Press Connect on your remote · session appears here` — it was removed with the 2026-12-12 hint sweep
+(`audit-2026-12-12-hints.md` lists it as a reader line) — so the old `PLT-23` evidence, §1's one-line
+row and `CLU-13`'s "caption that states quorum weight" were rewritten to what the frame carries today.
+`PLT-19`'s frame scope follows from 24 to 26: both TV frames are English, ticks and units included.
+
+**The numbers.** **130 counted features, 132 active feature IDs, 110 shown / 3 partial / 0 missing /
+14 interaction only / 3 backlog, 87 %** (`110 + 3` of `130`), 11 dropped, 10 withdrawn, 9 `n/a`, and
+**8 active capabilities**. Series: `120 → 130` (CAP-07 gives up `TV-10`: 19 → 18 counted, 16 → 15 shown,
+84 % → 83 %; CAP-09 enters with 11 counted, 3 shown + 3 partial, 55 %). Header: seven → eight active
+capabilities. §1: 24 → 26 frames, with the two TV frames left in the added-frames table where they are
+already described. §6's `Counts:` line follows the same rows — `15 / 14 / 26 / 10 / 0 / 15 / 18 / 21 /
+11`, three `backlog` — after its own pass had recut it to 120 minutes earlier. The weakest-coverage
+table ranks eight capabilities and CAP-09 takes rank 1 at
+6/11 (55 %) — the only capability whose design owes states it does not draw.
+
+**Verification.** `verify_matrix.py` (the equivalent parse written for this batch, t_94b7d48a
+workspace) re-parses §2's 160 rows, recomputes every per-capability heading, the §2 heading, §3's nine
+rows and its total, the three row-class sentences (`n/a`, `backlog`, `withdrawn`), the
+weakest-coverage table and every WP id against the listing: **`FAILURES: 0`, 160 (feature, WP) pairs
+checked**. Before the edit the same script reported 120 / 122, seven ranked capabilities and three
+failures — `PLT-23`'s own row among them, because WP 436 is `TV-10` in `Backlog`: the row was both
+mis-keyed and `shown`.
+
+**Open, recorded rather than hidden.** `TV-02`'s found-session idle state, `TV-06`'s `session paused`
+and `main device gone`, and `TV-07`'s `Session ended` are undrawn (three `partial` rows); `TV-09`'s
+`Last session: 2026-12-07 · 1:04:12` prints a ride duration where the row allows only the session
+identifier; both TV frames are hand-built with no component instance; and the page root carries twelve
+section headings (`h-Home` … `h-TV`, `h-Components`) beside its 155 boards, so a frame count has to
+exclude them.
