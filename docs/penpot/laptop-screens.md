@@ -45,12 +45,12 @@ is the target, and the preview profile is the session's own shape in its zone co
 
 ## L02 Ready to ride
 
-- Left column 640: `setup-column`, a flex column 640 × 484 at (264, 13004), six children,
+- Left column 640: `setup-column`, a flex column 640 × 452 at (264, 13004), six children,
   cross-axis `fill` so every row is 640 wide at x264. Gaps are layout-held (row gap 0 plus
   per-child top margin), top to bottom: three stepper rows 640 × 96 at y 0 / 96 / 192
   (gap 0 — the row already ends 12 px under its range line), `MODE` section label 640 × 20
   at 292 (gap 4, i.e. 16 px of ink), the ERG/SIM split control 640 × 44 at 320 (gap 8),
-  the read-only planned-duration block 640 × 96 at 388 (gap 24, was 78). Inside a row:
+  the read-only planned-duration block 640 × 60 at 388 (gap 24, was 78). Inside a row:
   `−` 44 × 44 at x264, value slot 86 × 44 at 541, `+` 44 × 44 at x860.
 - Right column 488: devices table — five rows 56 high, columns
   `Category · Device · Status`, status text plus dot, never colour alone; the `STATUS`
