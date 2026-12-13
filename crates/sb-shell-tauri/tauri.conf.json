@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "identifier": "de.lpeters3.statsbiker",
   "build": {
-    "frontendDist": "../ui/dist"
+    "frontendDist": "../../ui/dist"
   },
   "app": {
     "windows": [
