@@ -1,11 +1,12 @@
 # Prototype links — the clickable flow on `Page 1`
 
-2026-12-13 21:58. `Page 1`, 167 root boards, 17 905 shapes. Every link is a click interaction —
+2026-12-13 22:12. `Page 1`, 167 root boards, 17 905 shapes. Every link is a click interaction —
 `navigate-to`, `open-overlay` or `close-overlay` — on the visible control itself: a button, a row, a
 tab, a nav item or the sheet's ✕/`Cancel`. Never on the screen board. The 2026-12-13 overflow-menu
 pass (see `menu-overlay.md`) wired 56 `menu-slot`/`menu` controls to two new overlay boards and
-retired `05 Summary`'s hand-built `menu-popover`: **443 → 506** interactions. The per-frame list below
-is a fresh re-read taken at the end of that pass, not an edit of the previous one.
+retired `05 Summary`'s hand-built `menu-popover`: **443 → 506** interactions. The pause pass that
+followed wired **29 dead `Pause` controls** to `DSN-14 · Paused`: **506 → 535**. The per-frame list
+below is a fresh re-read taken at the end of that pass, not an edit of the previous one.
 
 ## Counts
 
@@ -19,8 +20,9 @@ is a fresh re-read taken at the end of that pass, not an edit of the previous on
 | after the two overflow boards | **451** — 409 · 31 · 13 |
 | after the 56 visible menu slots | **507** — 409 · 85 · 13 |
 | after retiring `05 Summary`'s `menu-popover` (final re-read 21:58) | **506** — 408 navigate-to · 85 open-overlay · 13 close-overlay |
+| after the 29 `Pause` controls (re-read 22:10) | **535** — 437 navigate-to · 85 open-overlay · 13 close-overlay |
 | dangling (no destination, or destination not in the tree) | **0** |
-| frames carrying at least one link | **112 of 167** |
+| frames carrying at least one link | **136 of 167** |
 
 A `close-overlay` carries no destination by design: it dismisses the dialog it sits in. Only
 `navigate-to` and `open-overlay` are checked against the root boards.
@@ -41,12 +43,20 @@ numbers above are measurements of what is on the canvas now.
 
 ## Per frame (measured, not maintained by hand)
 
+Fresh re-read at the end of the 2026-12-13 pause pass: **136 frames carry at least one link, 535 links in
+total**. Each number is that frame's own interaction count.
+
 `04 Workout (gauge)` 3 · `01 Home` 7 · `02 Choose workout` 6 · `03 Pre-ride check` 3 ·
 `05 Summary` 4 · `DSN-11 · Export — phone` 3 · `DSN-11 · Export failed — phone` 1 ·
 `DSN-11 · Exported — phone` 1 · `DSN-11 · Exporting — phone` 2 · `07 Free ride` 1 ·
-`08 Setup` 1 · `09 Settings` 4 · `10 Pair device` 1 · `12 Sync` 1 · `L05 Free ride` 1 ·
-`L06 Setup` 11 · `L01 Workouts` 11 · `L07 Settings` 10 · `L08 Devices` 7 ·
-`L02 Ready to ride` 8 · `L03 Ride` 2 · `L04 Summary` 10 · `DSN-11 · Export — laptop` 8 ·
+`DSN-02 · Stale — phone free ride` 1 · `08 Setup` 1 · `09 Settings` 4 · `10 Pair device` 1 ·
+`11 Notice dialog` 2 · `12 Sync` 1 · `L05 Free ride` 1 · `DSN-02 · Stale — laptop free ride` 1 ·
+`L06 Setup` 11 · `L01 Workouts` 11 · `L07 Settings` 10 · `L08 Devices` 7 · `L02 Ready to ride` 8 ·
+`L03 Ride` 2 · `DSN-10 · Cluster — peer catching up — laptop ride` 1 · `L03 Ride — 10 min` 1 ·
+`DSN-04 · Target in SIM — laptop ride` 1 · `DSN-01 · Source switch — laptop ride` 1 ·
+`DSN-03 · Rail — three notices` 1 · `DSN-03 · Rail — laptop ride` 1 ·
+`DSN-03 · Setpoint — laptop ride` 1 · `L09 Notice rail` 2 ·
+`DSN-03 · Notice expanded — laptop` 2 · `L04 Summary` 10 · `DSN-11 · Export — laptop` 8 ·
 `DSN-11 · Export failed — laptop` 8 · `DSN-11 · Exported — laptop` 9 ·
 `DSN-11 · Exporting — laptop` 9 · `L10 Sync` 8 · `L11 Summary details` 8 ·
 `DSN-06 · Merged ride — laptop` 7 · `L12 History` 12 · `DSN-06 · Duplicate ride — laptop` 8 ·
@@ -55,8 +65,13 @@ numbers above are measurements of what is on the canvas now.
 `DSN-01 · Pair — nearby and role` 1 · `DSN-01 · Devices — roles and states` 10 ·
 `DSN-01 · Device fault — laptop` 10 · `DSN-01 · Pair — nothing found` 2 ·
 `DSN-01 · Pair — failed` 2 · `DSN-01 · Add device — laptop` 3 ·
-`DSN-02 · Locked — ride continues` 1 · `DSN-03 · Recoverable — phone` 1 ·
-`DSN-04 · Detail — laptop` 2 · `DSN-04 · Detail — phone` 1 · `DSN-04 · Detail — repeat 4` 1 ·
+`DSN-02 · Stale — phone workout` 1 · `DSN-02 · Gap token — phone stats` 1 ·
+`DSN-02 · Reconnect — phone workout` 1 · `DSN-02 · Stale — laptop ride` 1 ·
+`DSN-02 · Reconnected — laptop ride` 1 · `DSN-02 · Locked — ride continues` 1 ·
+`DSN-03 · Notice icon — phone gauge` 1 · `DSN-03 · Notice dialog — phone` 2 ·
+`DSN-03 · Recoverable — phone` 2 · `DSN-03 · Resolved — phone` 1 ·
+`DSN-03 · Warm-up — tone and icon` 1 · `DSN-04 · Detail — laptop` 2 ·
+`DSN-04 · Detail — phone` 1 · `DSN-04 · Detail — repeat 4` 1 ·
 `DSN-04 · Planned — one tap to detail` 1 · `DSN-04 · Pre-start — plan agrees` 1 ·
 `DSN-07 · Conflict — phone` 4 · `DSN-07 · Upload failed — retry and repair — phone` 3 ·
 `DSN-07 · Disconnect — queue — phone` 3 · `DSN-07 · Credential rejected — phone` 3 ·
@@ -74,13 +89,14 @@ numbers above are measurements of what is on the canvas now.
 `DSN-08 · Delete old rides — laptop` 9 · `DSN-08 · Backup & restore — laptop` 8 ·
 `DSN-08 · Retention — phone` 1 · `DSN-08 · Delete old rides — phone` 2 ·
 `DSN-12 · Library error — laptop` 1 · `DSN-13 · Trusted devices — laptop` 8 ·
-`DSN-13 · Incompatible peer — phone` 1 · `DSN-10 · Cluster — reconverged — laptop` 7 ·
-`DSN-11 · File — laptop` 5 · `DSN-10 · Cluster — proposal — laptop` 7 ·
-`DSN-10 · Cluster — claim conflict — laptop` 7 · `DSN-10 · Cluster — share blocked — laptop` 7 ·
-`DSN-14 · Paused — phone` 2 · `DSN-14 · Resuming — phone` 1 · `DSN-14 · Paused — laptop` 2 ·
-`DSN-14 · Resuming — laptop` 1 · `DSN-14 · Paused — phone free ride` 2 ·
-`DSN-14 · Resuming — phone free ride` 1 · `dialog / Detach — phone` 2 ·
-`dialog / Replace key — phone` 2 · `dialog / Repair — phone` 2 ·
+`DSN-13 · Incompatible peer — phone` 1 · `DSN-10 · No eligible Main — laptop ride` 1 ·
+`DSN-10 · Record only — laptop ride` 1 · `DSN-10 · Cluster — read-only ride — laptop ride` 1 ·
+`DSN-10 · Cluster — reconverged — laptop` 7 · `DSN-11 · File — laptop` 5 ·
+`DSN-10 · Cluster — proposal — laptop` 7 · `DSN-10 · Cluster — claim conflict — laptop` 7 ·
+`DSN-10 · Cluster — share blocked — laptop` 7 · `DSN-14 · Paused — phone` 2 ·
+`DSN-14 · Resuming — phone` 1 · `DSN-14 · Paused — laptop` 2 · `DSN-14 · Resuming — laptop` 1 ·
+`DSN-14 · Paused — phone free ride` 2 · `DSN-14 · Resuming — phone free ride` 1 ·
+`dialog / Detach — phone` 2 · `dialog / Replace key — phone` 2 · `dialog / Repair — phone` 2 ·
 `dialog / Keep local — phone` 2 · `dialog / Keep remote — phone` 2 ·
 `dialog / Disconnect sync — phone` 2 · `dialog / Turn sync off — phone` 2 ·
 `dialog / Restore — laptop` 2 · `dialog / Merge ride — laptop` 2 ·
@@ -90,8 +106,9 @@ numbers above are measurements of what is on the canvas now.
 `08 Setup · Continue — phone` 1 · `L06 Setup · Continue — laptop` 6 ·
 `menu / Overflow — phone` 4 · `menu / Overflow — laptop` 4.
 
-Each `menu-slot`/`menu` frame is one link richer than its pre-pass count, and the two overlay boards
-carry 4 each (1 scrim + 3 rows). The four hidden slots carry none.
+Every frame listed under `DSN-02`/`DSN-03`/`DSN-10` above owns its link because it carries a `Pause`
+control; `L09 Notice rail` and `DSN-03 · Notice expanded — laptop` carry two (the rail pair and the bar).
+The four hidden menu slots and the six `DSN-14` backdrops still carry none — see below.
 
 ## Table — the links written in the passes
 
@@ -195,6 +212,34 @@ bottom-bar link, repeated per frame and listed by count above.
 | `menu / Overflow — laptop` | `menu-card>item-sync` | click → navigate-to | `L10 Sync` |
 | `menu / Overflow — laptop` | `menu-card>item-diagnostics` | click → navigate-to | `DSN-09 · Diagnostics — laptop` |
 | 56 frames | their own `menu-slot` / `menu` (the slot inside `cmp / screen-header`, or the phone `menu` board) | click → open-overlay | `menu / Overflow — phone` (390-wide frames) / `menu / Overflow — laptop` (1440-wide) |
+| 29 controls in 25 frames | the `Pause` hit shape (see the list under this table) | click → navigate-to | `DSN-14 · Paused — phone` (11) / `DSN-14 · Paused — phone free ride` (1) / `DSN-14 · Paused — laptop` (17) |
+
+The 29 pause rows, by frame and control path — `11 Notice dialog` and `DSN-03 · Notice dialog — phone`
+carry two each (the backdrop's bar slot and the notice dialog's own `Pause` action), `L09 Notice rail`
+and `DSN-03 · Notice expanded — laptop` two each (the rail's `action-pause` and the bar's `pause`):
+
+- **phone → `DSN-14 · Paused — phone`** (11): `11 Notice dialog` `background-04>bottom-bar>slot-primary` ·
+  `11 Notice dialog` `cmp / notice-dialog>actions>action-primary` · `DSN-02 · Stale — phone workout`
+  `bottom-bar>slot-primary` · `DSN-02 · Gap token — phone stats` `bottom-bar>slot-primary` ·
+  `DSN-02 · Reconnect — phone workout` `bottom-bar>slot-primary` · `DSN-03 · Notice icon — phone gauge`
+  `bottom-bar>slot-primary` · `DSN-03 · Notice dialog — phone` `background-04>bottom-bar>slot-primary` ·
+  `DSN-03 · Notice dialog — phone` `cmp / notice-dialog>actions>action-primary` · `DSN-03 · Recoverable —
+  phone` `background-04>bottom-bar>slot-primary` · `DSN-03 · Resolved — phone` `bottom-bar>slot-primary` ·
+  `DSN-03 · Warm-up — tone and icon` `bottom-bar>slot-primary`
+- **phone free ride → `DSN-14 · Paused — phone free ride`** (1): `DSN-02 · Stale — phone free ride`
+  `bar-surface>cmp / button-primary`
+- **laptop → `DSN-14 · Paused — laptop`** (17): `DSN-01 · Source switch — laptop ride` ·
+  `DSN-02 · Stale — laptop free ride` · `DSN-02 · Stale — laptop ride` · `DSN-02 · Reconnected — laptop
+  ride` (each `bottom-bar>pause`) · `DSN-03 · Rail — three notices` · `DSN-03 · Rail — laptop ride` ·
+  `DSN-03 · Setpoint — laptop ride` (each `bottom-bar>pause`) · `DSN-03 · Notice expanded — laptop`
+  `ride-body>chart-column>graph>rail>action-pause` + `bottom-bar>pause` · `DSN-04 · Target in SIM —
+  laptop ride` `bottom-bar>pause` · `L03 Ride — 10 min` `bottom-bar>pause` · `L09 Notice rail`
+  `graph>rail>action-pause` + `bottom-bar>pause` · `DSN-10 · Cluster — peer catching up — laptop ride` ·
+  `DSN-10 · No eligible Main — laptop ride` · `DSN-10 · Record only — laptop ride` · `DSN-10 · Cluster —
+  read-only ride — laptop ride` (each `bottom-bar>pause`)
+
+`DSN-10 · Cluster — read-only ride — laptop ride`'s control is labelled `Pause · controller only` and is
+wired to the same paused state: the label is the cluster's state, not a different destination.
 
 The 56 slot rows are one link each, written per frame: 51 laptop `cmp / screen-header>menu-slot`
 (plus `DSN-12 · Library error — laptop`'s `header>menu-slot`) → the laptop board, and 9 phone `menu`
@@ -258,6 +303,15 @@ The number to trust is the re-read of *that* pass: **488 · 0 dangling** — and
 - **`04 Workout (gauge)` carries `bottom-bar>slot-primary` twice** — two boards with the same name at
   the same box, both wired to `DSN-14 · Paused — phone`. Harmless to the count but it is one control
   drawn twice; recorded, not deleted.
+- **Twelve `Pause` shapes stay unwired after the 2026-12-13 pause pass, every one of them by
+  construction.** Five are children of masters under `COMPONENTS` (one `cmp / notice-dialog>actions>`
+  `action-primary`, four `cmp / notice-card>…>action-pause`): an interaction written there lands on
+  *every* instance with one fixed destination, which is how the menu pass put a laptop-overlay link on
+  all 56 slots in its first batch. Six are the `Pause` controls of the `DSN-14` backdrops (`bottom-bar`
+  on the four phone/laptop frames, `bar-surface` on the two free-ride frames) — each frame's `scrim` is
+  a full-frame sibling drawn above the bar, so nothing behind it is tappable. One is
+  `DSN-03 · Recoverable — phone`'s `cmp / notice-dialog>actions>action-primary`, which is `visible =
+  false` (a hidden layer cannot be clicked). None of the twelve is a reachable control.
 
 ## Method note
 

@@ -319,9 +319,14 @@ once; `×n` marks n stacked copies on the same box.
 2. **`back` is a decoration on 62 screens.** Every DSN-0x/1x screen has a 44×44 chevron at the
    header's left edge with no interaction; the phone chevrons are visible, the laptop ones render
    as an icon-only box.
-3. **Every ride-state Pause is dead.** 17 `pause` / `slot-primary "Pause"` / `cmp / button-primary
-   "Pause"` across DSN-02/03/10 and the ride frames; only 04 Workout and the DSN-14 pair carry a
-   link to a paused screen.
+3. **Every ride-state Pause was dead — resolved 2026-12-13 22:10.** This audit counted 17
+   `pause` / `slot-primary "Pause"` / `cmp / button-primary "Pause"` across DSN-02/03/10 and the ride
+   frames, with only 04 Workout and the DSN-14 pair linked. The count was low: a full re-read found
+   **41** `Pause` hits with no interaction (it also covers the notice dialogs' `Pause` action, the
+   rail's `action-pause` pair, and the six `DSN-14` backdrops' own bars). **29 of the reachable ones are
+   now wired** to `DSN-14 · Paused — phone` (11), `… — phone free ride` (1) and `… — laptop` (17) in 25
+   frames; the other 12 cannot be clicked (5 masters under `COMPONENTS`, 6 behind a full-frame scrim,
+   1 `visible = false`). Page links 506 → 535, 0 dangling. See `dsn-14-paused.md`, "The sweep".
 4. **The DSN-11 export flow is wired from the outside only.** `05 Summary → item-export → DSN-11
    Export — phone` exists, and `close`/`cancel` return to 05 — but inside the phone frames
    `Export FIT`, `Retry`, `Cancel`, `Share`, `Done`, `Quit` (12 dead controls) and the whole

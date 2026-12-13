@@ -104,8 +104,9 @@ silently redefined.
 ## Wiring
 
 Fourteen interactions sit on the ride exits and the six paused frames' entry and exit shapes; this
-round removed `L03`'s `End` link and added `L05`'s pause. The page now holds **71 interactions**,
-**0 dangling**.
+round removed `L03`'s `End` link and added `L05`'s pause. The page now holds **535 interactions**,
+**0 dangling** (2026-12-13 22:10, after the pause sweep below; this table's own fourteen are the
+`DSN-14`-local ones).
 
 | From | Trigger | To |
 | --- | --- | --- |
@@ -123,6 +124,34 @@ round removed `L03`'s `End` link and added `L05`'s pause. The page now holds **7
 | `DSN-14 · Paused — laptop>…>btn-1` (`End workout`) | click | `L04 Summary` |
 | `DSN-14 · Paused — laptop>…>btn-2` (`Continue`) | click | `DSN-14 · Resuming — laptop` |
 | `DSN-14 · Resuming — laptop>cmp / dialog` | after-delay 5 000 ms | `L03 Ride` |
+
+## The sweep — every reachable `Pause` now opens this state
+
+2026-12-13 22:10. Before the sweep the file carried **41 `Pause` shapes with no interaction**: the
+`bottom-bar>slot-primary`, `bottom-bar>pause`, `bar-surface>cmp / button-primary` and
+`…>action-pause` / `…>action-primary` hits whose label reads `Pause`. That is more than the
+`17` this file's earlier audit counted and more than the 39 the card that ordered the sweep named —
+the count of record is the measurement, and the measurement is 41. **29 of them were reachable and are
+now wired**, in 25 frames; **0 remain reachable**, **0 dangling** (page 506 → 535 links).
+
+The destination is decided by the frame, not by the control:
+
+- a 390-wide frame → `DSN-14 · Paused — phone`
+- a frame whose name carries `free ride` on the phone → `DSN-14 · Paused — phone free ride`
+- a 1440-wide frame → `DSN-14 · Paused — laptop` — including `L05 Free ride`'s laptop twin of `07`,
+  because the file has one free-ride overlay pair and it is phone-shaped.
+
+| Destination | Links | Frames |
+| --- | ---: | --- |
+| `DSN-14 · Paused — phone` | 11 | `11 Notice dialog` (bar slot + dialog `Pause`), `DSN-02 · Stale — phone workout`, `DSN-02 · Gap token — phone stats`, `DSN-02 · Reconnect — phone workout`, `DSN-03 · Notice icon — phone gauge`, `DSN-03 · Notice dialog — phone` (bar slot + dialog `Pause`), `DSN-03 · Recoverable — phone` (bar slot), `DSN-03 · Resolved — phone`, `DSN-03 · Warm-up — tone and icon` |
+| `DSN-14 · Paused — phone free ride` | 1 | `DSN-02 · Stale — phone free ride` |
+| `DSN-14 · Paused — laptop` | 17 | `DSN-01 · Source switch — laptop ride`, `DSN-02 · Stale — laptop free ride`, `DSN-02 · Stale — laptop ride`, `DSN-02 · Reconnected — laptop ride`, `DSN-03 · Rail — three notices`, `DSN-03 · Rail — laptop ride`, `DSN-03 · Setpoint — laptop ride`, `DSN-03 · Notice expanded — laptop` (rail + bar), `DSN-04 · Target in SIM — laptop ride`, `L03 Ride — 10 min`, `L09 Notice rail` (rail + bar), `DSN-10 · Cluster — peer catching up — laptop ride`, `DSN-10 · No eligible Main — laptop ride`, `DSN-10 · Record only — laptop ride`, `DSN-10 · Cluster — read-only ride — laptop ride` |
+
+The twelve that stay unwired, all by construction: **5** master children under `COMPONENTS` (an
+interaction there is inherited by every instance with one fixed destination), **6** `Pause` controls of
+these six backdrops (each frame's `scrim` is a full-frame sibling drawn above the bar — the control is
+behind glass), **1** hidden (`DSN-03 · Recoverable — phone`'s dialog `Pause`, `visible = false`). None
+of the twelve can be clicked. Per-frame paths: `prototype-links.md`.
 
 `Next` remains a block action, not a navigation: `04` and `L03` both read `Next`, neither
 links anywhere, and `07 Free ride` has no `Next` — a free ride has no block to advance to. Its
