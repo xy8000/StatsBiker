@@ -5,10 +5,23 @@ The CSV is a derived artefact: capabilities become parent work packages, feature
 become children. Regenerate after any change to the requirements document —
 never edit the CSV by hand.
 
+Three shapes in the document produce feature rows:
+
+* a MoSCoW row in a capability table — ``| TV-01 | should | ... |`` — the parent
+  is the enclosing ``### CAP-xx:`` heading;
+* the design-feature table under ``### Design features`` — ``| DSN-01 | CAP-01 |
+  v0.1 — Ride | 7 features: ... |`` — which carries the parent and the version,
+  because a design feature is owned by the capability of the surface it designs
+  and is versioned with the features it unblocks;
+* one ``#### DSN-xx · <title>`` block per design feature, holding the scope, the
+  questions the design must settle and the acceptance test.
+
     python3 scripts/export-openproject.py
 
 Exit codes: 0 on success, 1 when the document does not parse as expected (a
-capability without a Definition, or a feature row outside a capability).
+capability without a Definition, a feature row outside a capability, a design
+feature without a block or without an acceptance test, or a block with no table
+row).
 """
 from __future__ import annotations
 
@@ -22,7 +35,12 @@ DOC = ROOT / "docs" / "requirements.md"
 OUT = ROOT / "docs" / "openproject" / "work-packages.csv"
 
 CAP_RE = re.compile(r"^### (CAP-\d{2}): (.+)$")
-FEAT_RE = re.compile(r"^\| ([A-Z]{3,4}-\d{2}) \| (must|should|could|withdrawn) \| (.+) \|$")
+# Two-letter prefixes are real: CAP-09 carries TV-01…TV-11.
+FEAT_RE = re.compile(r"^\| ([A-Z]{2,4}-\d{2}) \| (must|should|could|withdrawn) \| (.+) \|$")
+# | DSN-01 | CAP-01 | v0.1 — Ride | 7 features: DEV-01, … |
+DESIGN_ROW_RE = re.compile(r"^\| (DSN-\d{2}) \| (CAP-\d{2}) \| (.+?) \| (.+) \|$")
+DESIGN_HEAD_RE = re.compile(r"^#### (DSN-\d{2}) · (.+)$")
+HEADING_RE = re.compile(r"^#{1,4} ")
 PRIORITY = {"must": "High", "should": "Normal", "could": "Low", "withdrawn": "Low"}
 
 # Priority is a feature attribute: requirements.md carries a MoSCoW marker on every
@@ -30,6 +48,10 @@ PRIORITY = {"must": "High", "should": "Normal", "could": "Low", "withdrawn": "Lo
 # priority is the instance default rather than an invented High — a hard-coded High
 # also ranked the closed, feature-less CAP-05 as urgent.
 CAP_PRIORITY = "Normal"
+
+# A design feature's priority is the document's rule: High while its surface sits on
+# the v0.1/v0.2 critical path, Normal otherwise. The version column decides it.
+DESIGN_CRITICAL = ("v0.1", "v0.2")
 
 
 def short(text: str, limit: int = 95) -> str:
@@ -41,11 +63,48 @@ def short(text: str, limit: int = 95) -> str:
     return head[:limit].rsplit(" ", 1)[0] + "…"
 
 
+def design_blocks(source: str) -> dict[str, str]:
+    """Body of every ``#### DSN-xx · <title>`` block, keyed by id."""
+    blocks: dict[str, str] = {}
+    current: str | None = None
+    buffer: list[str] = []
+
+    def flush() -> None:
+        if current is not None:
+            blocks[current] = "\n".join(buffer).strip()
+
+    for line in source.splitlines():
+        m = DESIGN_HEAD_RE.match(line)
+        if m:
+            flush()
+            current, buffer = m.group(1), []
+            continue
+        if current is None:
+            continue
+        if HEADING_RE.match(line) or line.strip() == "---":
+            flush()
+            current, buffer = None, []
+            continue
+        buffer.append(line)
+    flush()
+    return blocks
+
+
+def design_titles(source: str) -> dict[str, str]:
+    titles: dict[str, str] = {}
+    for line in source.splitlines():
+        m = DESIGN_HEAD_RE.match(line)
+        if m:
+            titles[m.group(1)] = m.group(2).strip()
+    return titles
+
+
 def main() -> int:
     source = DOC.read_text(encoding="utf-8")
     caps: dict[str, str] = {}
     defs: dict[str, str] = {}
     features: list[dict[str, str]] = []
+    design_rows: list[dict[str, str]] = []
     current: str | None = None
 
     for line in source.splitlines():
@@ -63,6 +122,12 @@ def main() -> int:
             features.append(
                 {"cap": current, "id": m.group(1), "pri": m.group(2), "text": m.group(3)}
             )
+            continue
+        m = DESIGN_ROW_RE.match(line)
+        if m:
+            design_rows.append(
+                {"id": m.group(1), "cap": m.group(2), "version": m.group(3), "gates": m.group(4)}
+            )
 
     for cap in caps:
         start = source.find(f"### {cap}:")
@@ -71,6 +136,28 @@ def main() -> int:
         if not defs[cap]:
             print(f"{cap} has no Definition paragraph", file=sys.stderr)
             return 1
+
+    blocks = design_blocks(source)
+    titles = design_titles(source)
+    errors = 0
+    for row in design_rows:
+        if row["id"] not in titles:
+            print(f"{row['id']} has no '#### {row['id']} · <title>' block", file=sys.stderr)
+            errors += 1
+            continue
+        body = blocks.get(row["id"], "")
+        if "**Acceptance.**" not in body:
+            print(f"{row['id']} block has no '**Acceptance.**' paragraph", file=sys.stderr)
+            errors += 1
+        if row["cap"] not in caps:
+            print(f"{row['id']} names unknown capability {row['cap']}", file=sys.stderr)
+            errors += 1
+    for identified in titles:
+        if identified not in {row["id"] for row in design_rows}:
+            print(f"block {identified} has no row in the design table", file=sys.stderr)
+            errors += 1
+    if errors:
+        return 1
 
     rows: list[dict[str, str]] = []
     for cap, name in sorted(caps.items()):
@@ -89,14 +176,14 @@ def main() -> int:
             }
         )
 
+    def refs_of(text: str) -> set[str]:
+        return set(re.findall(r"NFR-\d{2}|§[0-9]+(?:\.[0-9]+)*|DATA-\d{2}", text))
+
+    def gated_by(cell: str) -> set[str]:
+        """The feature ids a design feature blocks, e.g. '7 features: DEV-01, DEV-02'."""
+        return set(re.findall(r"[A-Z]{2,4}-\d{2}", cell))
+
     for feature in features:
-        refs = sorted(
-            set(
-                re.findall(
-                    r"NFR-\d{2}|§[0-9]+(?:\.[0-9]+)*|DATA-\d{2}", feature["text"]
-                )
-            )
-        )
         withdrawn = feature["pri"] == "withdrawn"
         rows.append(
             {
@@ -109,7 +196,25 @@ def main() -> int:
                 "Status": "Rejected" if withdrawn else "New",
                 "Milestone": "–" if withdrawn else ("v1" if feature["pri"] == "must" else "v1.x"),
                 "Labels": f"{feature['cap'].lower()}, {feature['pri']}",
-                "References": ", ".join(refs),
+                "References": ", ".join(sorted(refs_of(feature["text"]))),
+            }
+        )
+
+    for design in design_rows:
+        body = blocks[design["id"]]
+        version = design["version"].strip()
+        rows.append(
+            {
+                "Type": "Feature",
+                "ID": design["id"],
+                "Subject": f"{design['id']} — {titles[design['id']]}",
+                "Parent": design["cap"],
+                "Description": body,
+                "Priority": "High" if version.startswith(DESIGN_CRITICAL) else "Normal",
+                "Status": "New",
+                "Milestone": version,
+                "Labels": f"{design['cap'].lower()}, design",
+                "References": ", ".join(sorted(refs_of(body) | gated_by(design["gates"]))),
             }
         )
 
@@ -119,7 +224,10 @@ def main() -> int:
         writer.writeheader()
         writer.writerows(rows)
 
-    print(f"{len(caps)} capabilities, {len(features)} features -> {OUT.relative_to(ROOT)}")
+    print(
+        f"{len(caps)} capabilities, {len(features)} features + {len(design_rows)} design features"
+        f" = {len(features) + len(design_rows)} feature rows -> {OUT.relative_to(ROOT)}"
+    )
     return 0
 
 

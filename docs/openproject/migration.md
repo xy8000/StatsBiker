@@ -1,8 +1,9 @@
 # Moving the capabilities and features into OpenProject
 
 `work-packages.csv` in this folder is a complete, generated extract of the
-requirements document: **8 capabilities and 145 features** (142 active, 3
-withdrawn), one row each, ready for OpenProject's work-package CSV import.
+requirements document: **9 capabilities and 160 feature rows** (150 capability-table
+rows — 140 active, 10 withdrawn — plus the ten design features), one row each,
+ready for OpenProject's work-package CSV import.
 
 It is generated from `docs/requirements.md` — when the document changes, the CSV
 is regenerated, never hand-edited.
@@ -15,7 +16,7 @@ so the import is a mechanical step once the instance exists. Two ways to finish:
 1. **You import it yourself** — OpenProject → *Project settings → Work packages →
    Import*, upload the CSV, map the columns once, done.
 2. **I push it over the API** — needs the instance URL and an API token with write
-   access to the target project. Then the same 153 rows are created through
+   access to the target project. Then the same 169 rows are created through
    `/api/v3/work_packages`, and the parent links are set in a second pass.
 
 ## Column mapping
@@ -27,11 +28,11 @@ so the import is a mechanical step once the instance exists. Two ways to finish:
 | `Subject` | Subject | Always `ID — short title`. Never renamed without keeping the ID. |
 | `Parent` | Parent | The capability ID. Import capabilities **first**, or the parent lookup fails. |
 | `Description` | Description | Markdown, with the full feature text as it stands in the requirements document. |
-| `Priority` | Priority | `must → High`, `should → Normal`, `could → Low`, `withdrawn → Low`. The document states priority per **feature**; a capability row carries `Normal`, the instance default, because a container's urgency is the sum of its features and the document makes no claim at that level. Receiving instance must have these three priorities (the defaults do). |
-| `Status` | Status | `New`, or `Rejected` for the three withdrawn features — the ID is kept so nothing is silently reused. |
-| `Milestone` | Version / Milestone | `v1` for must, `v1.x` for should and could, `–` for withdrawn. |
-| `Labels` | Labels | `cap-0N` plus the priority, so a capability's children can be filtered in one click. |
-| `References` | — (custom field, optional) | NFR and section references (`NFR-27`, `§8.11`, `DATA-13`). Where a custom field is not wanted, they are already inside the description. |
+| `Priority` | Priority | `must → High`, `should → Normal`, `could → Low`, `withdrawn → Low`. The document states priority per **feature**; a capability row carries `Normal`, the instance default, because a container's urgency is the sum of its features and the document makes no claim at that level. A design feature takes the document's own rule: `High` while its surface sits on the v0.1/v0.2 critical path, `Normal` otherwise, which is read off the version it is versioned in. Receiving instance must have these three priorities (the defaults do). |
+| `Status` | Status | `New`, or `Rejected` for the ten withdrawn features — the ID is kept so nothing is silently reused. |
+| `Milestone` | Version / Milestone | `v1` for must, `v1.x` for should and could, `–` for withdrawn. A design feature carries the version it is versioned in (`v0.1 — Ride`, `v0.2 — History & Export`, …), because the document versions it with the implementation features it unblocks. |
+| `Labels` | Labels | `cap-0N` plus the priority, so a capability's children can be filtered in one click; a design feature is labelled `cap-0N, design`. |
+| `References` | — (custom field, optional) | NFR and section references (`NFR-27`, `§8.11`, `DATA-13`). A design feature lists the features it gates — the `blocks` relation of §4 — in the same column. Where a custom field is not wanted, they are already inside the description. |
 
 ## What deliberately does **not** move
 
