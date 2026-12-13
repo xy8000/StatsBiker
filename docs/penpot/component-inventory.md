@@ -1098,13 +1098,15 @@ and replaced it with one row + `3 open` (`coverage-matrix.md` §11.3). The rail 
 | `action-pair` | `16, 156` · 256 × 32 | **hidden slot**; `action-pause` 124 × 32 primary (`Pause`) + `action-sim` 124 × 32 secondary at `132, 0` (`Sim`) — the NTC-04 fixed pair |
 | `caption` | `16, 200` · 256 × 14 | **hidden slot**; 11/400 `#A7B1C0`, e.g. `cleared automatically in 8 s` |
 
-**Why it is not adopted, and what would adopt it.** A 236-high card cannot sit in a 56 px reserved
+**Why it is not adopted, and why it stays that way.** A 236-high card cannot sit in a 48 px reserved
 band, and §9.6 rule 1 forbids reclaiming the band's height; placing it over the plot would change
-what the two rail frames render, which this pass forbids. It is therefore a **planned** master
-(0 instances) with two named homes: a new `DSN-03 · Notice expanded — laptop` frame that opens the
-card from the band as a popover, or the `Setpoint` frame, whose three hand-drawn meta lines overflow
-the band by exactly the amount the card's `phase`/`body`/`caption` slots are sized for. Until one of
-those is decided, the roll-up defect stays where it was: phase, tone flag and the action pair are
+what the rail frames render, which the §9.6 pass forbade. It is therefore a **planned** master
+(0 instances) that had one named home, the `DSN-03 · Notice expanded — laptop` frame, which opened it
+from the band as a popover — **withdrawn 2026-12-13**: the operator removed the popover because the
+reserved row already states the notice, and NTC-02 forbids a dialog on the laptop. That frame now
+carries the card's copy in the row (label `ERG target not taken` / cause `The trainer took 203 W but
+power did not follow for 28 s.`) and no popover, so the master is back at **0 instances** as the
+anatomy record only. The roll-up defect stays where it was: phase, tone flag and the action pair are
 drawn per frame (`L09`, `Setpoint`), and a change to them reaches one frame each.
 
 ### `cmp / device-table-row-wide` — the wide device table

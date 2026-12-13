@@ -202,25 +202,26 @@ variant there would delete the right axis — which LIVE-02 forbids. It needs a 
 `Medium` has **0 instances** in this run: no screen in the file sits in the 600–1199 band. It
 is the worst-case design for that band and is adopted by the first tablet frame.
 
-## 6. `DSN-03 · Notice expanded — laptop` — the card's home
+## 6. `DSN-03 · Notice expanded — laptop` — the row carries the expansion, no popover
 
-New frame at `2976, 32072` (the DSN-03 band, right of `DSN-03 · Rail — three notices`),
-1440 × 900, cloned from `L09 Notice rail` so the backdrop is the real ride furniture:
-`cmp / ride-topbar` (13 instances on the page before the clone; this frame is the 14th),
+Frame at `438, 9612`, 1440 × 900, the full-screen ride shell: `cmp / ride-topbar` 1440 × 64,
 `stat-power` 360 × 128, `stat-target` 360 × 68, `stat-trio` 360 × 96, `interval-queue` 360 × 376,
-`graph` 984 × 484 at `424, 88` with its 56 px `rail` band, `overview` 984 × 64,
-`session` 984 × 104, `bottom-bar` 1440 × 88. 9 children, 2 hidden slots
-(`action-pair`, `caption` of the card's master definition, unchanged).
+`graph` 984 × 484 at `424, 88` with its 48 px `rail` band, `overview` 984 × 64, `session` 984 × 104,
+`bottom-bar` 1440 × 88.
 
-The `cmp / notice-card` instance (`Tone = warning`) sits **at graph-local `12, 64` — page
-`3412, 32224`** — i.e. hanging from the band's left text inset, 8 px under the 56 px band, not
-over it: §9.6 rule 1 forbids reclaiming the band's height. Box **288 × 236**, covering the
-plot's upper-left quadrant (plot starts at y 78). Its `action-pair` slot is switched on for this
-state (the NTC-04 fixed pair, Pause / Sim); `caption` stays hidden. Its copy is the band's copy
-(`ERG target not taken` / `The trainer took 203 W but power did not follow for 28 s.`) — no new
-text was written.
+Since 2026-12-13 the frame is a **flow column**, not a fixed canvas: `ride-body` (fill) holds two
+flow columns — `stats-column` 360 wide at x 32 and `chart-column` 984 wide at x 424 — and the bar is
+the column's third child. Stats, plot, overview, session and bar keep their boxes to the pixel at
+1440 × 900; at a grown height the extra space goes into `spacer-chart` (24 at 900, 124 at 1000) and
+the bar follows the frame's bottom edge.
 
-Exported: `docs/penpot/exports/dsn-03-notice-expanded-laptop.png`.
+**The expanded notice is the band's row, not a popover.** The operator removed the `cmp / notice-card`
+popover (288 × 236 at graph-local `12, 64`) on 2026-12-13 — the reserved row already states the
+notice, so NTC-02's "no dialog on the laptop" now holds without an exception. The row carries the
+card's copy verbatim (label `ERG target not taken`, cause `The trainer took 203 W but power did not
+follow for 28 s.`) plus its `Pause` slot at 96 × 32. The master stays in the library at 0 instances;
+the popover home recorded in `component-inventory.md` is withdrawn. Details and the removed layers:
+`fixes-2026-12-13-notice-expanded.md`.
 
 ## 7. Migration backlog — hard-coded widths, ranked by instances
 

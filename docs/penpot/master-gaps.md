@@ -454,9 +454,11 @@ bottom edge), `DSN-03 · Rail — three notices`'s `rail-count` text, and the fi
   pair, caption) is now one master with a `Tone` property — but it has **0 instances**, because the
   shape it describes is gone: the 236-high card was the old right-hand `notice-rail` column, retired
   by the §9.6 pass, and every laptop rail is now a 984 × 56 band. The card cannot sit in a 56 px
-  reserved slot, so it is a *planned* master waiting for one of two homes (a `DSN-03 · Notice
-  expanded — laptop` frame, or the `Setpoint` band whose three meta lines already overflow). Until
-  then the phase label, tone flag and action pair are still drawn per frame in `L09` and
+  reserved slot, so it was a *planned* master waiting for a home. **2026-12-13: the popover home is
+  withdrawn** — the operator removed the `cmp / notice-card` instance from `DSN-03 · Notice
+  expanded — laptop` because the reserved row already states the notice (NTC-02 forbids a laptop
+  dialog); that frame now carries the card's copy in its row. The master stays at 0 instances as the
+  anatomy record. The phase label, tone flag and action pair are still drawn per frame in `L09` and
   `DSN-03 · Setpoint`, one frame each. Anatomy and the two boxes: `component-inventory.md`.
 - **`cmp / notice-badge` exists and is adopted in all ten frames that drew it.** Ten hand copies,
   not six; two of them carried count badges with the tone already disagreeing with their own
