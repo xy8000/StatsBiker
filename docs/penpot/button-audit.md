@@ -332,3 +332,56 @@ board on `Page 1`. **0 dangling.**
    `Keep remote`, `Repair`, `Detach`, `Turn sync off`, `Replace key`, `Pair as control`,
    `Clear filter`. In-screen actions with no outcome frame.
 
+
+## The 88 with no destination — named, by action
+
+Read-only re-read of the 53 frames that carry a non-zero count, ≤10 frames per call, `Page 1` only.
+Every row below is a live shape on the canvas; box is page `WxH@x,y`. The per-frame totals equal the
+`No destination` column above (88 of 88). 33 actions.
+
+| Action | n | Controls (layer “text” · frame · box) | Needs |
+|---|---|---|---|
+| close / cancel (+ stacked copies) | 9 | btn-2 “Done” · 11 Exported·lt · 171x48@1166,67851; btn-full “Cancel” · 11 Exported·lt · 358x48@979,67851; btn-1 “Primary” · 11 Exporting·lt · 171x48@979,68799; btn-1 “Primary” · 06 Duplicate ride·lt · 171x48@979,31631; btn-2 “Cancel” · 06 Duplicate ride·lt · 171x48@1166,31631; action-primary “Close” · 13 Incompatible peer·ph · 326x44@32,50784; btn-full “Cancel” · 14 Paused·ph · 310x48@40,21475; btn-full “Cancel” · 14 Paused·lt · 358x48@979,24143; btn-full “Cancel” · 14 Paused·fr · 310x48@40,22343 | nothing — should not exist ×8 · nothing — dismisses the dialog |
+| export | 9 | action-export “Export” · 11 Export·lt · 200x40@1654,67200; action-export “Export” · 11 Export failed·lt · 200x40@1654,66252; action-export “Export” · 11 Exported·lt · 200x40@1654,68148; action-export “Export” · 11 Exporting·lt · 200x40@1654,69096; action-export “Export” · L11 Summary details · 200x40@1654,31028; slot-primary “Export” · 09 Diagnostics·ph · 200x56@174,71828; slot-primary “Export” · 09 Connection log·ph · 200x56@174,70960; cmp / button-primary “Export” · 09 Diagnostics·lt · 200x40@1294,71404; cmp / button-primary “Export” · 09 Connection log·lt · 200x40@1654,70930 | sheet — format + progress ×9 |
+| end workout | 6 | btn-1 “End workout” · 14 Resuming·ph · 123x48@40,23211; btn-full “Resuming in 3” · 14 Resuming·ph · 310x48@40,23211; btn-1 “End workout” · 14 Resuming·lt · 171x48@979,25091; btn-full “Resuming in 3” · 14 Resuming·lt · 358x48@979,25091; btn-1 “End workout” · 14 Resuming·fr · 123x48@40,24079; btn-full “Resuming in 3” · 14 Resuming·fr · 310x48@40,24079 | dialog — confirm ×3 · nothing — countdown is not a control ×3 |
+| ERG/SIM mode | 5 | action-secondary “Sim” · 11 Notice dialog · 159x44@199,14462; action-sim “Sim” · L09 Notice rail · 96x32@1738,28468; action-sim “Sim” · 03 Notice expanded·lt · 124x32@1022,16352; action-sim “Sim” · 03 Notice expanded·lt · 96x32@1738,16144; action-secondary “Sim” · 03 Notice dialog·ph · 159x44@199,17066 | nothing — segmented control exists ×5 |
+| detach / disconnect | 5 | action-disconnect “Disconnect · 2 rides unsynced” · 12 Sync · 358x56@16,61532; action-disconnect “Disconnect · 2 rides unsynced” · 07 Conflict·ph · 358x56@16,62400; action-disconnect “Disconnect · 2 rides unsynced” · 07 Upload failed — retry and repair·ph · 358x56@16,65368; action-disconnect “Disconnect · 2 rides unsynced” · 07 Disconnect — queue·ph · 358x56@16,64136; action-disconnect “Disconnect · 2 rides unsynced” · 07 Credential rejected·ph · 358x56@16,63268 | dialog — confirm ×5 |
+| apply retention | 4 | cmp / button-primary “Apply retention” · 08 Retention·lt · 200x40@1654,39224; cmp / button-primary “Apply retention” · 08 Delete old rides·lt · 200x40@1654,37328; cmp / button-primary “Apply retention” · 08 Retention·ph · 358x48@16,40352; cmp / button-primary “Apply retention” · 08 Delete old rides·ph · 358x48@16,37748 | dialog — counts + confirm ×4 |
+| back up now | 4 | cmp / pref-row-phone “Back up now” · 08 Data & privacy·ph · 358x48@16,36688; cmp / button-secondary “Back up now” · 08 Data & privacy·lt · 200x40@702,35984; cmp / button-primary “Back up now” · 08 Backup & restore·lt · 200x40@1654,35432; cmp / button-primary “Back up now” · 08 Backup & restore·ph · 358x48@16,36280 | nothing — status row updates ×4 |
+| add device / pair | 3 | btn-add-device “Add device” · L08 Devices · 160x40@1638,59560; btn-add-device “Add device” · 01 Devices — roles and states · 160x40@1638,42636; btn-add-device “Add device” · 01 Device fault·lt · 160x40@1638,41688 | sheet — role + transport ×3 |
+| change role | 3 | btn-change-role “Change role” · 01 Devices — roles and states · 132x40@1558,43460; btn-change-role “Change role” · 01 Device fault·lt · 132x40@1558,42512; role-second “2nd power” · 01 Add device·lt · 96x26@1246,41024 | sheet — role picker ×2 · nothing — segmented control exists |
+| continue paused ride | 3 | btn-2 “Continue” · 14 Resuming·ph · 171x48@179,23211; btn-2 “Continue” · 14 Resuming·lt · 171x48@1166,25091; btn-2 “Continue” · 14 Resuming·fr · 171x48@179,24079 | nothing — skips the countdown ×3 |
+| pair as control | 3 | btn-pair-control “Pair as control” · 01 Pair — nearby and role · 326x40@32,42810; btn-pair “Pair as control” · 01 Add device·lt · 200x40@1214,41420; slot-primary “Pair” · 13 Incompatible peer·ph · 200x56@174,51104 | sheet — role + transport ×3 |
+| scan again / stop scan | 3 | slot-primary “Scan again” · 10 Pair device · 200x56@174,41556; slot-primary “Stop scan” · 01 Pair — scanning · 200x56@174,45028; slot-primary “Scan again” · 01 Pair — nothing found · 200x56@174,44160 | nothing — rescan ×3 |
+| share | 3 | btn-1 “Share” · 11 Exported·ph · 171x48@16,67990; slot-secondary “Share” · 09 Diagnostics·ph · 132x56@16,71828; slot-secondary “Share” · 09 Connection log·ph · 132x56@16,70960 | nothing — OS share sheet ×3 |
+| cancel export | 2 | btn-full “Cancel export” · 11 Exporting·ph · 358x48@16,68858; btn-full “Cancel export” · 11 Exporting·lt · 358x48@979,68799 | nothing — state change ×2 |
+| check permissions | 2 | cmp / pref-row-phone “Open system settings” · 08 Permissions·ph · 358x48@16,39480; cmp / pref-row-phone “Check again” · 08 Permissions·ph · 358x48@16,39732 | nothing — OS settings · nothing — re-polls the OS |
+| continue setup | 2 | slot-primary “Continue” · 08 Setup · 200x56@174,3500; btn-continue “Continue” · L06 Setup · 200x40@1654,5548 | screen — next step missing ×2 |
+| export, then delete | 2 | btn-2 “Export, then delete” · 08 Delete old rides·lt · 171x48@1166,37031; action-secondary “Export, then delete” · 08 Delete old rides·ph · 159x44@199,37756 | dialog — confirm ×2 |
+| forget device | 2 | btn-forget “Forget” · 01 Devices — roles and states · 132x40@1698,43460; btn-forget “Forget” · 01 Device fault·lt · 132x40@1698,42512 | dialog — confirm ×2 |
+| keep connected / disconnect | 2 | action-primary “Keep connected” · 07 Disconnect — queue·ph · 159x44@32,63842; action-secondary “Disconnect” · 07 Disconnect — queue·ph · 159x44@199,63842 | dialog — confirm ×2 |
+| keep local / keep remote | 2 | action-primary “Keep local” · 07 Conflict·ph · 159x44@32,62079; action-secondary “Keep remote” · 07 Conflict·ph · 159x44@199,62079 | dialog — confirm ×2 |
+| merge / keep both | 2 | btn-1 “Keep both” · 06 Duplicate ride·lt · 171x48@979,31631; btn-2 “Merge into one” · 06 Duplicate ride·lt · 171x48@1166,31631 | dialog — resolve duplicate ×2 |
+| back to ride / resume | 1 | button-primary “Back to ride” · DSN-02 · Locked — ride continues · 342x56@24,15612 | nothing — dismisses the sheet |
+| clear filter | 1 | action “Clear filters” · 06 No rides match·ph · 358x40@16,32324 | nothing — in-place |
+| dismiss notice | 1 | action-secondary “Dismiss” · 03 Recoverable·ph · 326x44@32,18802 | nothing — in-place |
+| export log | 1 | export-log “Export log” · 07 Audit log·lt · 200x40@1654,61220 | nothing — OS save/share |
+| pair as power only | 1 | option-power-only “Pair as power only ›” · 01 Pair — failed · 358x96@16,42004 | sheet — role + transport |
+| repair | 1 | action-secondary “Repair” · 07 Upload failed — retry and repair·ph · 159x44@199,65074 | sheet — what it repairs |
+| replace key | 1 | action-primary “Replace key” · 07 Credential rejected·ph · 159x44@32,62974 | sheet — re-authorise |
+| restore | 1 | cmp / button-secondary “Restore” · 08 Backup & restore·lt · 132x40@1722,34758 | dialog — pick file + confirm |
+| retry now | 1 | action-primary “Retry now” · 07 Upload failed — retry and repair·ph · 159x44@32,65074 | nothing — re-runs the upload |
+| show in folder | 1 | btn-1 “Show in folder” · 11 Exported·lt · 171x48@979,67851 | nothing — OS file manager |
+| sync now | 1 | sync-now “Sync now” · L10 Sync · 200x40@1654,62456 | nothing — in-place |
+| turn sync off | 1 | action-secondary “Turn sync off” · 07 Credential rejected·ph · 159x44@199,62974 | dialog — confirm |
+
+**By surface:** sheet 20 · dialog 24 · screen 2 · nothing 42.
+
+Seven of the 88 are stacked leftovers (`btn-full "Cancel"`, `btn-1 "Primary"`, a second `btn-2 "Cancel"`) on
+DSN-11 / DSN-06 / DSN-14 — they should not exist, not be given a destination. Three are the
+`Resuming in 3` countdown, which is a label, not a control. Five are the ERG/SIM `Sim` button duplicating
+the segmented control already on the same frame. That leaves 73 distinct actions with no outcome frame.
+
+Two need a screen that is missing altogether — the step after `08 Setup` / `L06 Setup`. Twenty need a sheet
+(export format + progress, pair role + transport, re-authorise, repair), 24 a confirm dialog (retention,
+detach, keep local/remote, forget, end workout), and 42 are OS-level or in-place actions that need no frame.
