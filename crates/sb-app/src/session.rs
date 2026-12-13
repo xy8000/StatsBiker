@@ -1,0 +1,182 @@
+//! The ride session: one ride, one trainer, one log.
+//!
+//! This is the W1 vertical slice, and it is deliberately the whole shape of
+//! the product compressed into four calls: pair (in `pairing`), start, target,
+//! pump. W2's live view, W3's plans and W4's export add *callers* of this
+//! object and *readers* of its log; none of them needs a new port.
+
+use std::time::Duration;
+
+use sb_domain::{
+    Millis, Pause, PauseEvent, RideId, RideLog, Sample, SetpointMachine, SetpointState, Target,
+    Watt,
+};
+use sb_ports::{ClockPort, RideLogPort, TrainerPort};
+
+use crate::error::AppError;
+
+/// How long `pump` waits for one sample before returning "nothing arrived".
+/// Zero, because the caller already owns its cadence (a 1 Hz tick in the
+/// shell); blocking here would make the use case a scheduler.
+pub const DEFAULT_POLL_WAIT: Duration = Duration::ZERO;
+
+pub struct RideSession<'a> {
+    trainer: &'a mut dyn TrainerPort,
+    log: &'a mut dyn RideLogPort,
+    clock: &'a dyn ClockPort,
+    ride: RideLog,
+    setpoint: SetpointMachine,
+    pause: Pause,
+    started_at_mono: u64,
+    /// Set while paused: the ride clock stands still (LIVE-12). Holds the ride
+    /// time it stopped at and the monotonic reading it stopped at, so resume
+    /// can give the athlete back exactly the time that was left.
+    frozen_at: Option<(Millis, u64)>,
+}
+
+impl<'a> RideSession<'a> {
+    /// Open a ride. The id is minted by the caller from a device id and the
+    /// clock port, because minting one is not a domain concern.
+    pub fn open(
+        trainer: &'a mut dyn TrainerPort,
+        log: &'a mut dyn RideLogPort,
+        clock: &'a dyn ClockPort,
+        ride: RideId,
+    ) -> Self {
+        Self {
+            trainer,
+            log,
+            clock,
+            ride: RideLog::open(ride),
+            setpoint: SetpointMachine::new(),
+            pause: Pause::new(),
+            started_at_mono: clock.monotonic_millis(),
+            frozen_at: None,
+        }
+    }
+
+    pub fn ride(&self) -> &RideId {
+        self.ride.ride()
+    }
+
+    /// Ride-relative time, frozen while paused (LIVE-12: pause freezes every
+    /// remaining time). Uses only the monotonic clock, so an NTP step mid-ride
+    /// cannot reorder samples.
+    pub fn ride_time(&self) -> Millis {
+        if let Some((frozen, _)) = self.frozen_at {
+            return frozen;
+        }
+        let elapsed = self
+            .clock
+            .monotonic_millis()
+            .saturating_sub(self.started_at_mono);
+        Millis::from_millis(elapsed as i64)
+    }
+
+    pub fn setpoint(&self) -> &SetpointMachine {
+        &self.setpoint
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.pause.is_paused()
+    }
+
+    pub fn samples(&self) -> &[Sample] {
+        self.ride.samples()
+    }
+
+    /// Resolve a plan target against the effective FTP and write it (WKT-19).
+    pub fn apply_target(
+        &mut self,
+        target: Target,
+        effective_ftp: Watt,
+    ) -> Result<SetpointState, AppError> {
+        let watts = target.resolve(effective_ftp)?;
+        self.write_target(watts)
+    }
+
+    /// Write an absolute target. The state machine decides what a refusal
+    /// means; the port only reports it.
+    pub fn write_target(&mut self, watts: Watt) -> Result<SetpointState, AppError> {
+        self.setpoint.command(watts)?;
+        // An acknowledged write is not an application (§9.2); `settled_in_band`
+        // is fed by the detection loop once the settling window has passed.
+        self.trainer.set_target(watts)?;
+        self.setpoint.acknowledged();
+        Ok(self.setpoint.state())
+    }
+
+    /// Pause: step the target to 20 %, freeze the clock, suppress prompts.
+    /// Returns the value actually written, which is what the UI shows.
+    pub fn pause(&mut self) -> Result<Watt, AppError> {
+        let current = self
+            .setpoint
+            .target()
+            .ok_or(sb_domain::DomainError::NoActiveTarget)?;
+        let paused = self.pause.on_pause(current);
+        let frozen = self.ride_time();
+        self.frozen_at = Some((frozen, self.clock.monotonic_millis()));
+        self.setpoint.pause();
+        self.trainer.set_target(paused.applied)?;
+        Ok(paused.applied)
+    }
+
+    /// Resume: restore the full target immediately, start the 5 s lead-in.
+    ///
+    /// The paused interval is removed from the ride clock, so `remaining` on
+    /// the screen shows the same number before and after the pause.
+    pub fn resume(&mut self) -> Result<sb_domain::Resume, AppError> {
+        let now = self.clock.monotonic_millis();
+        let resume = self.pause.on_resume(self.ride_time())?;
+        if let Some((_, frozen_mono)) = self.frozen_at.take() {
+            self.started_at_mono = self.started_at_mono.saturating_add(now - frozen_mono);
+        }
+        self.setpoint.resume()?;
+        self.trainer.set_target(resume.target)?;
+        Ok(resume)
+    }
+
+    /// Advance the lead-in; returns the event so the shell can re-enable tones.
+    pub fn tick(&mut self) -> Option<PauseEvent> {
+        self.pause.tick(self.ride_time())
+    }
+
+    /// Drain up to `max` readings and commit them as **one** durable batch.
+    ///
+    /// This is the unit-of-work boundary in practice: the caller ticks at 1 Hz
+    /// and every tick that produced samples is exactly one transaction, so
+    /// NFR-02's "at most one second lost" holds by construction.
+    pub fn pump(&mut self, max: usize) -> Result<usize, AppError> {
+        let mut batch = Vec::new();
+        for _ in 0..max {
+            let Some(tick) = self.trainer.poll_sample(DEFAULT_POLL_WAIT)? else {
+                break;
+            };
+            let seq = self.ride.last_seq() + batch.len() as u64 + 1;
+            batch.push(Sample {
+                seq,
+                at: tick.at,
+                source: tick.source,
+                power: tick.power,
+                cadence_rpm: tick.cadence_rpm,
+                heart_rate_bpm: tick.heart_rate_bpm,
+            });
+        }
+        if batch.is_empty() {
+            return Ok(0);
+        }
+        self.log.append(self.ride.ride(), &batch)?;
+        for sample in &batch {
+            self.ride.append(sample.clone())?;
+        }
+        Ok(batch.len())
+    }
+
+    /// End the ride: finalise once, close the setpoint machine, leave the
+    /// trainer at the resistance it ended in (WKT-22 — no release, no cooldown).
+    pub fn finish(&mut self) -> Result<sb_ports::Finalised, AppError> {
+        self.setpoint.close();
+        self.ride.finalise()?;
+        Ok(self.log.finalise(self.ride.ride())?)
+    }
+}

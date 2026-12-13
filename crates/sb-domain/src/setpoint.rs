@@ -1,0 +1,323 @@
+//! The ERG setpoint state machine (§9.2, ERG-01…ERG-03).
+//!
+//! Eight states, one target in flight, a bounded silent retry ladder. The
+//! machine decides *when* a write is due and *what* the athlete is told; it
+//! never performs the write — that is the trainer port, driven by the use case.
+//! Keeping it here is what lets the ladder and the notice transitions be tested
+//! with no trainer and no timer.
+
+use std::time::Duration;
+
+use crate::error::DomainError;
+use crate::workout::Watt;
+
+/// §9.2. `advisory` and `warned` are the same fault at two actionabilities.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SetpointState {
+    Idle,
+    Requested,
+    Applied,
+    Drift,
+    Retrying,
+    Advisory,
+    Warned,
+    Diverted,
+    Resolved,
+}
+
+/// The two withdrawals a fault offers (§9.7). Neither ends the ride.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Diverted {
+    Paused,
+    Sim,
+}
+
+/// §9.3 fault codes, with the class that decides whether a retry is allowed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Fault {
+    Deviation,
+    NoResponse,
+    WriteTimeout,
+    OperationFailed,
+    LinkLost,
+    Unsupported,
+    InvalidParameter,
+    NotPermitted,
+    DeviceFault,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FaultClass {
+    Transient,
+    Permanent,
+}
+
+impl Fault {
+    /// §9.3 table. The class is a property of the fault, not of the moment.
+    pub fn class(self) -> FaultClass {
+        match self {
+            Fault::Deviation
+            | Fault::NoResponse
+            | Fault::WriteTimeout
+            | Fault::OperationFailed
+            | Fault::LinkLost => FaultClass::Transient,
+            Fault::Unsupported
+            | Fault::InvalidParameter
+            | Fault::NotPermitted
+            | Fault::DeviceFault => FaultClass::Permanent,
+        }
+    }
+}
+
+/// §9.4: six writes per target — the initial write plus five retries — doubling
+/// from 0.5 s and capped at 15 s.
+pub const MAX_WRITES_PER_TARGET: u8 = 6;
+pub const INITIAL_BACKOFF: Duration = Duration::from_millis(500);
+pub const BACKOFF_CAP: Duration = Duration::from_secs(15);
+
+/// Delay before retry number `retry` (1-based). 1 → 0.5 s … 5 → 8 s, 6+ → 15 s.
+pub fn retry_delay(retry: u8) -> Duration {
+    if retry == 0 {
+        return Duration::ZERO;
+    }
+    let doublings = u32::from(retry.min(MAX_WRITES_PER_TARGET - 1) - 1);
+    let delay = INITIAL_BACKOFF.saturating_mul(1u32 << doublings.min(4));
+    delay.min(BACKOFF_CAP)
+}
+
+#[derive(Debug, Clone)]
+pub struct SetpointMachine {
+    state: SetpointState,
+    target: Option<Watt>,
+    /// Writes issued for the current target, initial write included.
+    writes: u8,
+    diverted: Option<Diverted>,
+}
+
+impl Default for SetpointMachine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl SetpointMachine {
+    pub fn new() -> Self {
+        Self {
+            state: SetpointState::Idle,
+            target: None,
+            writes: 0,
+            diverted: None,
+        }
+    }
+
+    pub fn state(&self) -> SetpointState {
+        self.state
+    }
+
+    pub fn target(&self) -> Option<Watt> {
+        self.target
+    }
+
+    pub fn writes(&self) -> u8 {
+        self.writes
+    }
+
+    pub fn diverted(&self) -> Option<Diverted> {
+        self.diverted
+    }
+
+    /// A target change replaces any pending target and resets the ladder
+    /// (§9.2 transition rule 1).
+    pub fn command(&mut self, target: Watt) -> Result<(), DomainError> {
+        if self.diverted == Some(Diverted::Paused) {
+            return Err(DomainError::RidePaused);
+        }
+        self.target = Some(target);
+        self.writes = 1;
+        self.diverted = None;
+        self.state = SetpointState::Requested;
+        Ok(())
+    }
+
+    /// Acknowledgement alone is not application: `Applied` needs the band too.
+    pub fn acknowledged(&mut self) {
+        // One write in flight; nothing to change until the settling window ends.
+    }
+
+    /// The settling window has ended with measured power inside the band.
+    pub fn settled_in_band(&mut self) {
+        if matches!(
+            self.state,
+            SetpointState::Requested | SetpointState::Retrying
+        ) {
+            self.state = SetpointState::Applied;
+            self.writes = 0;
+        }
+    }
+
+    /// §9.3 fault decision on an applied target.
+    ///
+    /// `recoverable` is C2 (§9.7): a transient fault that survives the ladder
+    /// is `advisory` while the retry can still help and `warned` when it cannot.
+    pub fn fault(&mut self, fault: Fault, recoverable: bool) {
+        match fault.class() {
+            FaultClass::Permanent => {
+                self.state = SetpointState::Warned;
+            }
+            FaultClass::Transient => {
+                if self.state == SetpointState::Applied {
+                    self.state = SetpointState::Drift;
+                }
+                self.retry(recoverable);
+            }
+        }
+    }
+
+    /// A retry write is due. Returns the delay to wait before issuing it, or
+    /// `None` once the ladder is exhausted and state is `advisory`/`warned`.
+    pub fn retry(&mut self, recoverable: bool) -> Option<Duration> {
+        if self.writes >= MAX_WRITES_PER_TARGET {
+            self.state = if recoverable {
+                SetpointState::Advisory
+            } else {
+                SetpointState::Warned
+            };
+            return None;
+        }
+        self.writes += 1;
+        self.state = SetpointState::Retrying;
+        // `writes` counts the initial write, so the first retry is writes == 2.
+        Some(retry_delay(self.writes - 1))
+    }
+
+    /// A retry that was applied and held closes the notice silently (ERG-01).
+    pub fn retry_succeeded(&mut self) {
+        if matches!(
+            self.state,
+            SetpointState::Retrying | SetpointState::Advisory | SetpointState::Warned
+        ) {
+            self.state = SetpointState::Applied;
+            self.writes = 0;
+            self.diverted = None;
+        }
+    }
+
+    /// Pause freezes the machine and stops the retry clock (§9.2 rule 2).
+    pub fn pause(&mut self) {
+        if self.target.is_some() {
+            self.diverted = Some(Diverted::Paused);
+            self.state = SetpointState::Diverted;
+        }
+    }
+
+    /// Resume re-enters `requested` with the restored target.
+    pub fn resume(&mut self) -> Result<Watt, DomainError> {
+        let target = self.target.ok_or(DomainError::NoActiveTarget)?;
+        self.diverted = None;
+        self.writes = 1;
+        self.state = SetpointState::Requested;
+        Ok(target)
+    }
+
+    /// `Sim` releases the setpoint; the machine goes idle and the target is a
+    /// displayed reference only (WKT-18).
+    pub fn release_to_sim(&mut self) {
+        self.diverted = Some(Diverted::Sim);
+        self.state = SetpointState::Idle;
+    }
+
+    pub fn resolve(&mut self) {
+        if matches!(
+            self.state,
+            SetpointState::Advisory | SetpointState::Warned | SetpointState::Diverted
+        ) {
+            self.state = SetpointState::Resolved;
+            self.diverted = None;
+        }
+    }
+
+    /// Ride end closes the machine; no notice outlives its ride (§9.2 rule 5).
+    pub fn close(&mut self) {
+        self.state = SetpointState::Idle;
+        self.target = None;
+        self.writes = 0;
+        self.diverted = None;
+    }
+
+    pub fn is_enforcing(&self) -> bool {
+        matches!(
+            self.state,
+            SetpointState::Requested
+                | SetpointState::Applied
+                | SetpointState::Drift
+                | SetpointState::Retrying
+                | SetpointState::Advisory
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn watts(v: u16) -> Watt {
+        Watt::new(v).unwrap()
+    }
+
+    #[test]
+    fn a_target_is_applied_only_after_ack_and_band() {
+        let mut m = SetpointMachine::new();
+        m.command(watts(200)).unwrap();
+        assert_eq!(m.state(), SetpointState::Requested);
+        m.acknowledged();
+        assert_eq!(
+            m.state(),
+            SetpointState::Requested,
+            "ack alone is not application"
+        );
+        m.settled_in_band();
+        assert_eq!(m.state(), SetpointState::Applied);
+    }
+
+    #[test]
+    fn the_ladder_is_six_writes_then_advisory() {
+        let mut m = SetpointMachine::new();
+        m.command(watts(200)).unwrap();
+        m.settled_in_band();
+        m.fault(Fault::WriteTimeout, true);
+        let mut delays = Vec::new();
+        while let Some(d) = m.retry(true) {
+            delays.push(d.as_millis());
+        }
+        assert_eq!(delays, vec![500, 1_000, 2_000, 4_000, 8_000]);
+        assert_eq!(m.state(), SetpointState::Advisory);
+        assert_eq!(m.writes(), MAX_WRITES_PER_TARGET);
+    }
+
+    #[test]
+    fn a_permanent_fault_warns_on_first_observation() {
+        let mut m = SetpointMachine::new();
+        m.command(watts(200)).unwrap();
+        m.fault(Fault::Unsupported, true);
+        assert_eq!(
+            m.state(),
+            SetpointState::Warned,
+            "recoverability cannot rescue a permanent fault"
+        );
+    }
+
+    #[test]
+    fn pause_diverts_and_resume_restores_the_same_target() {
+        let mut m = SetpointMachine::new();
+        m.command(watts(200)).unwrap();
+        m.settled_in_band();
+        m.pause();
+        assert_eq!(m.state(), SetpointState::Diverted);
+        assert!(
+            m.command(watts(220)).is_err(),
+            "no target change while paused"
+        );
+        assert_eq!(m.resume().unwrap(), watts(200));
+        assert_eq!(m.state(), SetpointState::Requested);
+    }
+}

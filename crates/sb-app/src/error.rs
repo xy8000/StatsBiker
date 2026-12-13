@@ -1,0 +1,30 @@
+//! Errors the use cases return. One enum for the whole application layer:
+//! the shell maps it to an IPC error, a test matches on it, and no adapter
+//! error shape escapes unexamined.
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum AppError {
+    #[error(transparent)]
+    Port(#[from] sb_ports::PortError),
+
+    #[error(transparent)]
+    Domain(#[from] sb_domain::DomainError),
+
+    /// Discovery found nothing. Not an error the athlete sees as a failure:
+    /// a ride may start with no device at all (DEV-05).
+    #[error("no trainer answered discovery within {0} ms")]
+    NoTrainer(u64),
+}
+
+impl AppError {
+    /// Whether the shell should offer a retry. Mirrors the port's own rule so
+    /// the UI never has to understand `PortError`.
+    pub fn is_retryable(&self) -> bool {
+        match self {
+            AppError::Port(e) => !e.is_permanent(),
+            AppError::NoTrainer(_) => true,
+            AppError::Domain(_) => false,
+        }
+    }
+}

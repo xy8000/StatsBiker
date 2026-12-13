@@ -1,0 +1,32 @@
+//! Domain errors. One enum per crate, `#[non_exhaustive]` so an adapter cannot
+//! match on variants that only exist in a later release.
+
+/// A rule of the model was violated. Every variant is a programming error at
+/// the call site, never a condition the athlete caused.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum DomainError {
+    #[error("ride id is empty")]
+    EmptyRideId,
+
+    #[error("sample sequence {got} does not follow {expected}")]
+    NonMonotonicSequence { expected: u64, got: u64 },
+
+    #[error("sample time {got} ms precedes {previous} ms")]
+    TimeWentBackwards { previous: i64, got: i64 },
+
+    #[error("a ride cannot be appended to after it was finalised")]
+    RideAlreadyFinalised,
+
+    #[error("target {0} W is outside 0..=2500 W")]
+    TargetOutOfRange(u16),
+
+    #[error("no setpoint target is being enforced")]
+    NoActiveTarget,
+
+    #[error("the ride is paused; the target may only change through resume")]
+    RidePaused,
+
+    #[error("percent target must be 0..=250 % of FTP")]
+    PercentOutOfRange(u16),
+}

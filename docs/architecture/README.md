@@ -1,0 +1,219 @@
+# StatsBiker — architecture baseline
+
+**Status:** baseline for v0.1 (W1–W4) · **Date:** 2026-12-13 · **Branch:** `arch/baseline`
+**Source of truth for behaviour:** [`../requirements.md`](../requirements.md) (revision 2026-12-04 and later passes). This document never restates a requirement; it says where the requirement lives and how the structure is kept.
+
+**What is decided, and by whom.** The operator has settled four things and this document does not reopen them: the **stack** (Rust core, Tauri v2 shell, web UI — §15), the **hexagon** (PLT-18, NFR-56, and the operator's "not documented and hoped for — enforced"), **one port for all devices** (PLT-18, Q7 closed), and the **append-only native log** as the canonical record (DATA-11). ADR-0001…ADR-0004 record those four. ADR-0005 and ADR-0006 record the two consequences this baseline had to choose: synchronous ports, and the pause rule as a domain policy.
+
+---
+
+## 1. Workspace layout
+
+Ten crates in one Cargo workspace plus one web-asset package. The arrow is the dependency direction and it only ever points inwards.
+
+```
+L4  sb-shell-tauri ──── composition root, commands, SystemClock
+      │
+      ├── sb-ipc (serde) ────────────┐
+      ├── sb-adapter-ble (btleplug) ─┤
+      ├── sb-adapter-store (serde) ──┤
+      ├── sb-adapter-sync ───────────┤
+      ├── sb-adapter-export ─────────┤
+      │                              │
+L2    ├── sb-app ────── use cases ───┤
+      │     │                        │
+L1    │     ├── sb-ports ────────────┤
+      │     │      │                 │
+L0    │     │      └── sb-domain ◀───┘  (every edge above ends here)
+      │     └── sb-domain
+      └── sb-testkit  (dev-dependency only, never in a binary)
+
+ui/  ── web assets, no Cargo manifest, speaks only sb-ipc DTOs
+```
+
+| Crate | Layer | Responsibility | Allowed internal deps | Third-party deps (pinned) | Baseline |
+|---|---|---|---|---|---|
+| `sb-domain` | 0 | Ride time series, `Watt`/`Target`, device vocabulary (`DeviceState`, `Metric`), ERG setpoint machine (§9.2), pause rule (LIVE-12). Pure functions and state; no I/O, no clock, no runtime, no serde. | **none** | `thiserror` | complete for W1 |
+| `sb-ports` | 1 | The traits an adapter implements and a use case calls: `TrainerPort`, `RideLogPort`, `ClockPort`, `PortError`. Ports speak domain types only. | `sb-domain` | `thiserror` | complete for W1 |
+| `sb-app` | 2 | Use cases: `pair()` (PLT-15), `RideSession` (open, target, pause, resume, pump, finish). Owns the unit-of-work decisions. | `sb-domain`, `sb-ports` | `thiserror` | complete for W1 |
+| `sb-testkit` | 2 | `FakeTrainer`, `InMemoryLog`, `ManualClock`. A dev-dependency **only**; never in a product binary. | `sb-domain`, `sb-ports` | — | complete for W1 |
+| `sb-ipc` | 3 | The serialisable command/event surface for the web UI. The only crate where a ride becomes JSON. | `sb-domain`, `sb-app` | `serde` | complete for W1 read path |
+| `sb-adapter-ble` | 3 | `btleplug`/FTMS behind `TrainerPort`. Worker thread owns the runtime; the FTMS parser. Also `NoRadio` for builds without a radio. | `sb-domain`, `sb-ports` | `thiserror`, `btleplug`, `tokio`, `tokio-stream` | scan/connect/control/target/notify implemented; needs a device for W1 acceptance |
+| `sb-adapter-store` | 3 | Append-only ride log: one file per ride, one line per sample, one `sync_data` per batch. Owns the on-disk format. | `sb-domain`, `sb-ports` | `thiserror`, `serde`, `serde_json` | complete for W1 (file log) |
+| `sb-adapter-sync` | 3 | Destination policy: stable `external_id`, retry ladder (SYNC-06), permanent-vs-retryable outcomes. | `sb-domain`, `sb-ports` | — | policy only; transport lands W5 |
+| `sb-adapter-export` | 3 | CSV today; FIT/TCX in W4. Reads committed samples, writes bytes, nothing reads back. | `sb-domain`, `sb-ports` | — | CSV implemented; FIT/TCX return `Unavailable` |
+| `sb-shell-tauri` | 4 | Composition root (`wire()`), Tauri commands, `SystemClock` (the runtime adapter for time). The **only** crate that may name `tauri`, and the only place that chooses an adapter. | `sb-domain`, `sb-ports`, `sb-app`, `sb-ipc`, `sb-adapter-store`, `sb-adapter-ble` | `tauri` | composition tested; window behind `--features shell` |
+| `ui/` | — | Web assets (TypeScript/HTML) served by Tauri. **Not a crate**: it has no Cargo manifest and no vocabulary from the core except `sb-ipc` DTOs over Tauri commands. | — | npm toolchain | placeholder |
+
+Two crates named by the requirement set are declared ahead of their wave and stay out of the graph until then: **`sb-adapter-bridge`** (PLT-18's laptop bridge, W2) and **`sb-adapter-sim`** (NFR-26 fault simulator, W2). Adding either is a two-line change to the table and its dependency set in `scripts/arch-rules.py` — the checker fails until the table is updated, which is the intended friction.
+
+**Adding a crate** is a checklist, not a judgement call:
+
+1. pick the layer it belongs to — an adapter if it touches a device, a file, the network or a clock;
+2. add it to the `TABLE` in `scripts/arch-rules.py` with its `internal` and `external` allowlists;
+3. add a row to the table above in the same commit;
+4. `scripts/check-architecture.sh` must pass, or the commit is not ready.
+
+---
+
+## 2. Rules
+
+### 2.1 What the domain may not do
+
+| Forbidden in `sb-domain` | Why | Caught by |
+|---|---|---|
+| any dependency beyond `thiserror` | a domain crate that pulls a runtime pulls its callers' architecture with it | R3 (exact allowlist) |
+| `serde` / `Serialize` / `Deserialize` | wire and storage shapes are adapter-local; a serde derive in the domain is how a storage schema becomes a domain type (ADR-0004) | R3 + R5 |
+| `async`, `tokio`, `futures` | the domain is a state machine, not a task (ADR-0005) | R5 |
+| `std::fs`, `std::net`, `std::env`, `std::process` | no I/O; anything that needs the world outside is a port call made by a use case | R5 |
+| `SystemTime`, `Instant`, `chrono` | no clock reads; ride-relative time is derived by the use case from `ClockPort` | R5 |
+| `btleplug`, `tauri` | PLT-18: no radio, no UI type below the edge | R5 + R6 |
+
+The same table applies to `sb-ports` except that a port may take `&mut self` and return `Result` — it still may not open a file, spawn a task or derive `Serialize`.
+
+### 2.2 How ports are expressed
+
+* **A port is a trait plus the domain types it speaks.** `TrainerPort::set_target(&mut self, target: Watt) -> Result<Ack, PortError>` — no `btleplug::Characteristic`, no `String` path, no `serde_json::Value` in a signature.
+* **Every port method is synchronous** (ADR-0005). An adapter that needs an executor owns one privately (see `sb-adapter-ble`: one worker thread + one current-thread runtime). The consequence is that the domain and the use cases need no runtime at all, and their tests need no `#[tokio::test]`.
+* **One error type crosses the boundary:** `PortError`, with `is_permanent()` as the retry decision (ERG-01). An adapter's native error is mapped at the edge and never surfaces.
+* **Streaming is pull, not callback:** `poll_sample(wait) -> Result<Option<SampleTick>, PortError>`, where `Ok(None)` means "nothing arrived" and the gap decision belongs to DEV-06, not to the adapter.
+* **`sb-ipc` is not a port.** It is the UI's serialised view and it may depend on `sb-app`; a port may not depend on it.
+
+### 2.3 Transaction and unit-of-work boundaries
+
+* **One call to `RideLogPort::append` is one transaction.** It takes a batch, appends in order, and returns only after `sync_data`. There is no `begin`/`commit` pair for a caller to leave open, so a device call can never sit inside a transaction.
+* **The use case decides the batch size.** `RideSession::pump(max)` drains the trainer into a batch and commits it once. The shell ticks at 1 Hz, so one tick is one transaction — that is how NFR-02's "at most one second lost" is a structural property rather than a hope.
+* **Finalising is a separate, idempotent transaction** (`finalise`): a second call returns the same summary and the log refuses further appends (DATA-02).
+* **Reads have no transaction.** `read(ride)` returns committed samples only; a partially written line is a corrupt-line error, not a half-visible ride.
+
+### 2.4 Where the pause rule lives
+
+LIVE-12 / WKT-12 / ACT-02 are three requirements describing one policy, so the policy exists once, in `sb-domain/src/pause.rs`:
+
+| Rule | Expressed as |
+|---|---|
+| step the target to 20 % of the current target, hard, no floor | `stepped_down(Watt) -> Watt` — truncating, so the paused value is never above 20 %; a 60 W target becomes 12 W; a 5 W target becomes 1 W |
+| pause freezes the workout clock and remaining time | `RideSession::ride_time()` returns the frozen value and `resume()` shifts the monotonic origin by the paused interval |
+| prompts suppressed while paused | `Pause::suppresses_prompts()` — true while paused **and** through the lead-in |
+| resume restores the full target immediately, no ramp | `Pause::on_resume` returns the value to write; the use case writes it in one command |
+| 5 s lead-in that no tap cancels | `RESUME_LEAD_IN`, exposed as `Resume { lead_in_ends }` and ended only by `tick()` |
+
+Nothing in the UI computes 20 % or 5 s. The shell forwards `pause()`/`resume()` and renders what the domain returns, which is what keeps LIVE-12's numbers from drifting between the phone and the laptop (PLT-03).
+
+### 2.5 Errors, panics, logging
+
+* `DomainError` for a violated invariant (a programming error at the call site); `PortError` for the world; `AppError` composes both and answers `is_retryable()` for the UI.
+* A port never panics on a device condition; it returns `Unsupported`/`Rejected`/`Disconnected`. Panics are reserved for "this cannot happen" in the composition root.
+* No crate logs except at the edges; the connection log (DEV-10) is a domain record written through a port, not a `println!`.
+
+### 2.6 Where the async runtime lives
+
+Only inside `sb-adapter-ble` (and, later, the bridge and sync adapters). `tokio` is an **optional** dependency gated by the `ble` feature, so a default `cargo test --workspace` builds no runtime and needs no radio. This is the single largest simplification in the baseline: it removes async colouring from the domain, the ports, the use cases and every test double.
+
+---
+
+## 3. Enforcement
+
+`scripts/check-architecture.sh` runs `cargo metadata --format-version 1 --no-deps` and hands the result to `scripts/arch-rules.py`. No network, no build, ~0.1 s.
+
+| Rule | Fails when | Catches in practice |
+|---|---|---|
+| **R1** exact allowlist | a crate depends on a workspace crate that is not in its `internal` set | `sb-app` importing `sb-adapter-store` |
+| **R2** layer order | an inner crate depends on an outer one (or a peer) | `sb-domain` → `sb-ports`, `sb-ipc` → shell |
+| **R3** dependency set | a third-party dependency is not in the crate's `external` set | **`sb-domain`'s set growing beyond `{thiserror}`** — the allowlist test the brief asks for |
+| **R4** dev edges | a dev-dependency points anywhere but `sb-testkit` | an adapter sneaking into a use-case test |
+| **R5** source tokens | a banned token appears in code (doc comments excluded) | `serde` in the domain, `async` in a port, `std::fs` in `sb-app` |
+| **R6** NFR-56 | any crate outside `sb-adapter-*` names a radio stack, as a normal **or dev** edge | `btleplug` imported above the port |
+| **R7** completeness | a workspace member is missing from the table | a new crate that bypasses the layer design |
+
+Exit code 0 prints `PASS — N crates, M dependency edges, 7 rules`; anything else prints one line per violation with the rule, the edge and the reason the rule exists.
+
+**The checker is itself tested** — NFR-56 asks for a run that proves the gate bites:
+
+```console
+$ scripts/check-architecture.sh --self-test
+  caught: inner depends on outer (R2)
+  caught: sb-domain gains serde (R3)
+  caught: sb-app depends on an adapter (R1)
+  caught: radio named above the port (R5)
+architecture self-test: 4/4 planted violations caught
+```
+
+and CI repeats the demonstration on the **real tree**: it appends `serde` to `sb-domain`, runs the gate and fails the job if the gate *passes*.
+
+**CI job:** [`.github/workflows/architecture.yml`](../../.github/workflows/architecture.yml) — `architecture` (gate + self-test + planted violation), `test` (`fmt`, `clippy -D warnings`, `cargo test --workspace`), `ble-adapter` (`cargo check -p sb-adapter-ble --features ble` with `libdbus-1-dev`), `shell` (`cargo check -p sb-shell-tauri --features shell` with `webkit2gtk`). The last two exist to prove that system libraries are a runner problem and never a design one.
+
+**What the gate does not catch** — say it plainly:
+
+* a port whose *behaviour* leaks a technology (a `String` that is really a file path, a `u64` that is really a socket timeout) — allowed by the type system, caught by review;
+* a domain function that is pure but wrong (that is what `sb-domain`'s unit tests are for);
+* a new module placed in the wrong crate when both crates are already allowed to hold it — the layer rule bounds the damage, it does not name the file.
+
+---
+
+## 4. First slice (W1): pair, one setpoint, append samples
+
+Proven on real code, not sketched:
+
+```
+pair(&mut dyn TrainerPort, 4 s)
+  └─ scan → prefer controllable → connect → request_control        DEV-01, DEV-05, PLT-15
+
+RideSession::open(trainer, log, clock, RideId)
+  ├─ apply_target(PercentFtp(88), 200 W) → 176 W → TrainerPort::set_target   WKT-19
+  ├─ pump(64)  → drain poll_sample → one RideLogPort::append (one fsync)     DATA-01, NFR-02
+  ├─ pause()   → 40 W, clock frozen                        LIVE-12
+  └─ resume()  → 200 W at once, 5 s lead-in               LIVE-12
+```
+
+| Piece | Where |
+|---|---|
+| the traits | `sb-ports/src/{trainer,ride_log,clock}.rs` |
+| the use cases | `sb-app/src/{pairing,session}.rs` |
+| the doubles | `sb-testkit/src/lib.rs` (`FakeTrainer`, `InMemoryLog`, `ManualClock`) |
+| the tests | `sb-app/tests/slice.rs` — 9 tests, no device, no runtime, no sleep |
+| the real store | `sb-adapter-store` + `tests/file_log.rs` — reopen, recover, finalise |
+| the real radio | `sb-adapter-ble` — FTMS parser unit-tested; transport type-checked against `btleplug` 0.13 |
+
+What the tests assert, in requirement terms: a controllable trainer pairs and reaches `Ready`; a read-only trainer pairs with `control == false` and still records (DEV-01); nothing found is `NoTrainer`, not a panic; a 88 % target resolves to 176 W of 200 W and is written once (WKT-19); five samples produce **one** durable append (NFR-02); pause writes 40 W for a 200 W target and freezes the clock, resume writes 200 W and the clock continues (LIVE-12); a timeout is retryable and a permanent rejection is not (ERG-01); finishing twice returns the same summary and refuses further samples (DATA-02).
+
+Deliberately not in the slice: the settling window and the D1/D2 detection rules (§9.3 — they need the detection loop of W2), notices, the workout plan model, history and export. Their homes are already fixed by the table: §9.3's rules belong in `sb-domain` next to `SetpointMachine`; notices in `sb-domain` + `sb-ipc`; the plan in `sb-domain`.
+
+---
+
+## 5. Where each wave lands
+
+| Wave | Scope | Crates touched | New crate |
+|---|---|---|---|
+| W1 | dev/pairing, setpoint, ride storage | domain, ports, app, adapter-ble, adapter-store, shell | — |
+| W2 | live view, ride execution, pause dialog, fault simulator | domain (detection, notices), app, ipc, shell, `ui/` | `sb-adapter-sim` |
+| W3 | library and planning | domain (plan, templates), app, adapter-store (templates) | — |
+| W4 | summary and export | domain (summary), adapter-export (FIT/TCX) | — |
+| W5 | sync | adapter-sync (transport), app | — |
+| W6 | cluster | domain (session roles), adapters (`openraft`, `loro`), new `sb-cluster` crate at L3 | `sb-cluster` |
+| W7 | TV | `ui/` only, no core change (CAP-09: no protocol logic, no local state) | — |
+
+The cluster is the only wave that adds a layer-3 crate with a runtime; it arrives behind ports exactly as the radio did, which is why W6 does not move anything in `sb-app`.
+
+---
+
+## 6. Decisions on record
+
+| ADR | Decision | Primary references |
+|---|---|---|
+| [0001](adr/0001-stack-rust-core-tauri-webui.md) | Rust core, Tauri v2 shell, web UI; Slint and Dioxus considered and rejected | §15, §13.1 |
+| [0002](adr/0002-hexagonal-and-enforced.md) | Hexagonal architecture, enforced by a CI dependency gate | PLT-18, NFR-56 |
+| [0003](adr/0003-one-device-port.md) | One port for every device; radios only in adapters | PLT-18, Q7, NFR-56 |
+| [0004](adr/0004-append-only-native-log.md) | Append-only native log is canonical; every other format is an export | DATA-01, DATA-11, DATA-12 |
+| [0005](adr/0005-synchronous-ports.md) | Ports are synchronous; the async runtime is an adapter detail | derived from 0002, 0003 |
+| [0006](adr/0006-pause-rule-in-domain.md) | The 20 %/5 s pause rule is domain policy, not UI logic | LIVE-12, WKT-12, ACT-02 |
+
+---
+
+## 7. Known limits of this baseline
+
+* **One device for the BLE adapter.** `sb-adapter-ble` is type-checked against `btleplug` 0.13 and its FTMS parser is unit-tested, but scan/connect/set-target have not run against a trainer. That is W1 acceptance, not an architecture gap; the port contract does not change if the transport turns out to need a fix.
+* **The laptop bridge does not exist yet** (W2). It is an adapter behind the same port by design (PLT-18), and `sb-shell-tauri`'s `select_trainer()` is the one line that will choose it.
+* **The store is a file log**, chosen to meet DATA-01 and NFR-02 with the smallest thing that works. §15 leaves the engine open; `RideLogPort` is the seam, and `sb-adapter-store` is the only crate that would change.
+* **`ui/` is a placeholder.** The web UI has no architecture of its own yet beyond "it speaks `sb-ipc` over Tauri commands and never sees a domain type".
+* **The cluster (W6) is unrepresented** beyond the row above; it is designed at its wave, from openraft and a CRDT crate, never from a hand-written protocol (PLT-20, §13).

@@ -1,0 +1,18 @@
+[package]
+name = "sb-domain"
+description = "StatsBiker domain model: rides, plans, setpoint and pause rules. No I/O, no runtime."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+doctest = true
+
+# The dependency set of this crate is an allowlist, not a starting point.
+# docs/architecture/README.md §2 + scripts/check-architecture.sh enforce it.
+[dependencies]
+thiserror = { workspace = true }
+
+[dev-dependencies]
