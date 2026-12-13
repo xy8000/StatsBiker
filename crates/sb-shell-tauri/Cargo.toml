@@ -22,7 +22,7 @@ sb-app = { workspace = true }
 sb-ipc = { workspace = true }
 sb-adapter-store = { workspace = true }
 sb-adapter-ble = { workspace = true }
-tauri = { workspace = true, optional = true }
+tauri = { workspace = true, optional = true, features = ["wry", "x11", "dbus"] }
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
