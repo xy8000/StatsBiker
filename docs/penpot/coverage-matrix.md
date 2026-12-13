@@ -1089,10 +1089,10 @@ were the words the evidence cell asked for.
   `−`/`+` pair and its `45:00–90:00 · 5-min steps` caption. To give the phone captions room above the
   bar, the spacer between the device list and the controls went from 16 px to 1 px — the only reflow
   in the batch.
-- **`WKT-12`** — 2026-12-12, forward only: `L03`'s bar reads Pause · End · Skip — `Previous` and the
-  stray `Split` placeholder are deleted, and `Skip` sits in the gapless slot at 400,20 with its label
+- **`WKT-12`** — 2026-12-12, forward only: `L03`'s bar reads Pause · End · Next — `Previous` and the
+  stray `Split` placeholder are deleted, and `Next` sits in the gapless slot at 400,20 with its label
   re-boxed to 144 wide so its ink centres (472.0 on a 472.0 button centre). `04`'s three-slot bar became
-  the two-slot `bottom-bar-2` (`Skip` 132 · `Pause` 200), and the rejected `10 min | Whole ride` window
+  the two-slot `bottom-bar-2` (`Next` 132 · `Pause` 200), and the rejected `10 min | Whole ride` window
   control left `L03`'s topbar. `07` stays without a skip on purpose: a free ride has no blocks, and
   `WKT-26` forbids a lap control there.
 - **`LIVE-12` — the phone back control is gone (2026-12-12, late).** Eight ride frames still drew

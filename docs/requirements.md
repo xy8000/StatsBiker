@@ -3,7 +3,7 @@
 **Status:** draft for review · **Date:** 4 December 2026 · **Supersedes:** nothing
 **Companion documents:** [`market-analysis.md`](market-analysis.md) · [`style-guide.md`](style-guide.md) · [`roadmap.md`](roadmap.md)
 **Release numbering (2026-12-07):** the product ships as **0.x minors only** — v0.1 Ride, v0.2 History & Export, v0.3 Every trainer, v0.4 Connect, v0.5 Local cluster, v0.6 TV client. There is **no 1.0**: no major release, no horizon marker and no 1.0 milestone. Where this document says "v1" it names the product's first complete scope, not a version number; a later release is written as v0.4, v0.5 or v0.6.
-**This revision (2026-12-12):** three capability changes taken from the laptop review, applied to the requirements, the frames and the work packages together. **The ride runs forward only** — `Skip` to the next block exists, a step back does not (WKT-12), so the ride bars carry one block action. **The planned duration is not adjustable** — the five-minute stepper and its scaling order are withdrawn (WKT-28) and the duration block shows the figure derived from the repeat count (WKT-07, §8.4, §8.5), because time is changed only by changing whole-block repeats (WKT-06). **Export lives in the ride detail only** — the summary carries no export action and the history list carries no per-row export (DATA-04, DATA-05, DATA-09, DSN-05, DSN-06).
+**This revision (2026-12-12):** three capability changes taken from the laptop review, applied to the requirements, the frames and the work packages together. **The ride runs forward only** — `Next` advances to the next block, a step back does not exist (WKT-12), so the ride bars carry one block action. **The planned duration is not adjustable** — the five-minute stepper and its scaling order are withdrawn (WKT-28) and the duration block shows the figure derived from the repeat count (WKT-07, §8.4, §8.5), because time is changed only by changing whole-block repeats (WKT-06). **Export lives in the ride detail only** — the summary carries no export action and the history list carries no per-row export (DATA-04, DATA-05, DATA-09, DSN-05, DSN-06).
 
 **This revision (2026-12-12, second pass):** two operator decisions of the same day, applied to the requirements and to the copy on every screen. **There is no "offline".** The product is peer-to-peer and has no server to be online to, so the vocabulary is one word and one icon: a ride is **`local only`** while it exists on this device alone and **`pending`** while its changes have not reached the peers; a peer that has not reported is **`silent`** or **`lost`**. No requirement, screen or work package says offline, online, "no connection" or "reconnect to the server" any more — a ride never needs a connection, and nothing is stated as a mode the athlete enters or leaves. **PLT-04 is withdrawn:** there is one layout, the workout layout; a second analysis view does not exist and will not be built.
 **This revision (2026-12-12, third pass):** the operator's scope cut and the read-only pre-ride rule. **Four rows are withdrawn** — `SYNC-14` (Garmin workout push), `CLU-14` (a session across networks, never a topic), `LIVE-07` (the metric picker) and `PLT-24` (editable pre-ride fields). **The pre-ride fields are not adjustable:** on `03` and `L02`, FTP, max HR and scale are read-only values with a visible path to Settings, and no `+`/`-` control or stepper exists there (PLT-15; PLT-24 withdrawn). **Two `could` rows move to the backlog** — `DEV-03` (ANT+) and `DEV-12` (vendor services) — with no v1 commitment and no design owed. `SYNC-11` (Strava) and `SYNC-12` (field mapping) stay.
@@ -846,8 +846,9 @@ segments:
 The block above is an illustrative shape, not literal YAML syntax.
 
 A repeat group is the only adjustable structure in v1. A template may declare at
-most one adjustable repeat group: a second one is a validation error with an
-actionable message, because two independent repeat controls make the duration
+most one adjustable repeat group: a second one is a validation error — the file
+fails to load and is counted by the import dialog, which names no reason
+(WKT-13) — because two independent repeat controls make the duration
 ambiguous. Templates without a repeat group have a fixed duration, and the plan
 has no adjustable structure at all — the duration is shown as a value, never as
 a control (WKT-07, WKT-28 withdrawn).
@@ -1484,8 +1485,8 @@ Transition rules:
    `requested` and the retry count resets. Only the latest target is ever
    applied (§7.2).
 2. Pause freezes the machine and stops the retry clock; resume re-enters
-   `requested` with the same target. Skip and step-back (WKT-12) behave like a
-   new target.
+   `requested` with the same target. `Next` (WKT-12) behaves like a new
+   target.
 3. A link loss suspends the machine in `drift`, `retrying` or `advisory` and
    hands recovery to DEV-07. On `ready`, the retry count resets and the last
    target is re-applied through `requested`.
@@ -1498,7 +1499,7 @@ Transition rules:
    notice can outlive its ride.
 6. Failure handling never alters the executed plan: the segment list, targets
    and checksum are exactly those previewed (§8.4). Pauses, mode changes and
-   skipped blocks are recorded as interventions, as WKT-12 requires.
+   advancing with `Next` are recorded as interventions, as WKT-12 requires.
 
 ### 9.3 What counts as "not taken over"
 
@@ -1701,7 +1702,7 @@ Consequences, stated so they are not read as omissions:
 
 | Action | Clock | ERG | Target display | Ride |
 |---|---|---|---|---|
-| Pause | Stops; resumes where it stopped | Released; trainer set to 0 W | Target remains, marked paused | Recording continues |
+| Pause | Stops; resumes where it stopped | Steps the ERG target down to 20 % of the current watts; resume restores the full target (LIVE-12) | Target remains, marked paused | Recording continues |
 | Sim | Continues | ERG off; free/simulation control (DEV-08, WKT-18) — one release, no further setpoint | Target shown as a reference, not enforced | Recording continues |
 
 Each action is one click, with no confirmation dialog: the athlete is mid-ride.
