@@ -11,8 +11,8 @@ StatsBiker Penpot file.
 | Board origin | `-2600, 0` |
 | Board size | `2600 × 4600` (grew from `2600 × 4100` for the `chart-panel` container at `-2600, 4040`, a sixth band below the device table) |
 | Gutter | `32 px` horizontal and vertical |
-| Masters | 51 master layers, **52 library components** (51 + the three `chart-panel` variants; 56 until 2026-12-12, when `mode-switch`, `chart-frame`, `search-field` and `stat-cell` were deleted) |
-| Board children | 60 = 51 master layers + the `chart-panel` variant container + 6 `caption / …` strips + `Text` + 1 stray (`cluster-row-phone-tmp` at `-3300, 2500` outside the board) |
+| Masters | 62 master layers, **62 library components** (one per layer, re-counted 2026-12-13; was 51 / 52 before the `dialog` rebuild and `focus-ring`) |
+| Board children | 70 = 62 master layers + 7 `caption / …` strips + `Text`, re-counted 2026-12-13 (the `cluster-row-phone-tmp` stray sits at `-3300, 2500`, outside the board) |
 
 The board is laid out as five horizontal bands, in this order:
 
@@ -98,8 +98,13 @@ deletions below. Thirty-six masters: the four dead ones — `mode-switch`,
 | 34 | `dialog — warning` | cards and dialogs | 3996 | 2232 | 406 | 190 | 1 |
 | 35 | `dialog — danger` | cards and dialogs | 3996 | 2474 | 406 | 190 | 3 |
 | 36 | `dialog — form` | cards and dialogs | 3996 | 1656 | 406 | 274 | 11 |
+| 37 | `focus-ring` | overlays | 2294 | 3308 | 206 | 46 | 5 |
 
-The six remaining `caption / …` strips and the `Text` element were deliberately left where
+Row 37 is the focus state — the single master for keyboard focus, an overlay instance on
+`L01` / `L02` / `L07` / `L10` / `L12`. Rule, placement arithmetic and the per-screen tab order:
+`focus.md`.
+
+The seven remaining `caption / …` strips and the `Text` element were deliberately left where
 they were (see "Known, out of scope"); they are not part of the grid and are excluded
 from the overlap count.
 
