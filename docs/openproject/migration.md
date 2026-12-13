@@ -27,7 +27,7 @@ so the import is a mechanical step once the instance exists. Two ways to finish:
 | `Subject` | Subject | Always `ID — short title`. Never renamed without keeping the ID. |
 | `Parent` | Parent | The capability ID. Import capabilities **first**, or the parent lookup fails. |
 | `Description` | Description | Markdown, with the full feature text as it stands in the requirements document. |
-| `Priority` | Priority | `must → High`, `should → Normal`, `could → Low`, `withdrawn → Low`. Receiving instance must have these three priorities (the defaults do). |
+| `Priority` | Priority | `must → High`, `should → Normal`, `could → Low`, `withdrawn → Low`. The document states priority per **feature**; a capability row carries `Normal`, the instance default, because a container's urgency is the sum of its features and the document makes no claim at that level. Receiving instance must have these three priorities (the defaults do). |
 | `Status` | Status | `New`, or `Rejected` for the three withdrawn features — the ID is kept so nothing is silently reused. |
 | `Milestone` | Version / Milestone | `v1` for must, `v1.x` for should and could, `–` for withdrawn. |
 | `Labels` | Labels | `cap-0N` plus the priority, so a capability's children can be filtered in one click. |

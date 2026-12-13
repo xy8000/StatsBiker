@@ -25,6 +25,12 @@ CAP_RE = re.compile(r"^### (CAP-\d{2}): (.+)$")
 FEAT_RE = re.compile(r"^\| ([A-Z]{3,4}-\d{2}) \| (must|should|could|withdrawn) \| (.+) \|$")
 PRIORITY = {"must": "High", "should": "Normal", "could": "Low", "withdrawn": "Low"}
 
+# Priority is a feature attribute: requirements.md carries a MoSCoW marker on every
+# feature row and none at capability level. A capability is a container, so its own
+# priority is the instance default rather than an invented High — a hard-coded High
+# also ranked the closed, feature-less CAP-05 as urgent.
+CAP_PRIORITY = "Normal"
+
 
 def short(text: str, limit: int = 95) -> str:
     """First clause of a feature description, for the Subject line."""
@@ -75,7 +81,7 @@ def main() -> int:
                 "Subject": f"{cap} — {name}",
                 "Parent": "",
                 "Description": defs[cap],
-                "Priority": "High",
+                "Priority": CAP_PRIORITY,
                 "Status": "New",
                 "Milestone": "v1",
                 "Labels": cap.lower(),
