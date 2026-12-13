@@ -147,8 +147,10 @@ see `component-inventory.md`.*
 ## Kept as borderline (flagged to the operator)
 - `Three ten-minute blocks at 90 % FTP.` and the five sibling workout blurbs — content of the
   workout entry, not chrome; would need a product decision, not a copy fix.
-- `Set in Settings ›` (L02), `ERG remembered from 10 Dec · set in Settings · carried`,
-  `requested 60:00 · built 60:00 · whole work blocks only` — owned by findings item 6.
+- `ERG remembered from 10 Dec · set in Settings · carried`,
+  `requested 60:00 · built 60:00 · whole work blocks only` — owned by findings item 6. (`Set in
+  Settings ›` on `L02` is gone: the three links were deleted with §22.2's fourth pass on 2026-12-12,
+  and a 2026-12-13 read of the frame finds only the nav rail's own `Settings` label.)
 - `Nothing was written · the ride is unchanged`, `Nothing was written · your store stays usable` — result state.
 - `Deleted only after the export is written and verified — never before.` and the retention/backup
   promises — conditions the screen cannot show.
