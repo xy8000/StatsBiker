@@ -278,3 +278,54 @@ token names, 164 roots. File left on **`Dark`** (export pixel `#0E1116` at
 (0,0)); the `Light` toggle and the return were each followed by a 60 s wait and
 a fresh read.
 
+## 10. Token-data repair (2026-12-13, file `V01.1`)
+
+**Zone bands.** `theme.dark` `zone.z3` had drifted to `#0000FF`; restored to the
+§9 value `#7BA76B`. The light ramp was still the old too-light set (2.2–2.9 on
+canvas); all eight light values replaced with §9's darker table. 479 `zone.z3`
+fills repainted `#0000FF` → `#7BA76B` in Dark and #537348 in Light.
+
+| Band | Dark | Light |
+|---|---|---|
+| `zone.z1` | `#6E7A8A` | `#707D8D` |
+| `zone.z2` | `#5D9E99` | `#487C78` |
+| `zone.z3` | `#7BA76B` | `#537348` |
+| `zone.z4` | `#C4A55F` | `#705D33` |
+| `zone.z5` | `#C58A63` | `#704D36` |
+| `zone.z6` | `#B56764` | `#6B3B39` |
+| `zone.z7` | `#8C7BBD` | `#3F3758` |
+| `zone.zss` | `#B27A9E` | `#3E2836` |
+
+Light contrast now 3.70 (`z1` on `bg.subtle`, worst) to 13.45 (`zss` on white);
+every band ≥3:1 on all three light surfaces. Dark unchanged at 3.35 worst.
+
+**Series tokens.** `series.power`, `series.hr`, `series.target` created in both
+theme sets (dark = the raw painted hexes; light = same hue, lightened to the
+darkest-hue floor that still clears 3:1 on white). 58 painted strokes bound
+(`strokeColor`): 29 power + 29 HR, including the one HR path that was bound to
+`color.status.danger`. The 10 group-level strokes that duplicated those paths
+carried no paint and `applyToken` records nothing on a group, so they were
+cleared — 0 raw series strokes remain.
+
+| Series | Dark | Light | Light on white | on canvas |
+|---|---|---|---|---|
+| `series.power` | `#4DA3D9` | `#4B93C2` | 3.36 | 3.16 |
+| `series.hr` | `#F07A2E` | `#D4732E` | 3.34 | 3.14 |
+| `series.target` | `#A7B1C0` | `#78879D` | 3.65 | 3.44 |
+
+**Gauge ink.** `04 Workout (gauge)`: 39 texts swept. 11 value inks
+(`value-watt` 64, `target-value` 32, 6 × `current` / 3 × `average` 24) already
+`text.primary`; 14 unit/label inks (`unit-watt` 26, 8 × `unit`, `target-label`,
+`label` ×4, `caption-*`) already `text.secondary`. **0 changed** — the board was
+already conformant. (Eight comparable deviations remain in the DSN-02/03 gauge
+copies, outside this board's scope.)
+
+**Scrims.** All 47 `scrim` shapes bound to `scrim` fill + `opacity.scrim`
+(0.6 dark / 0.55 light); the two outliers (0.65 on `bg.canvas`, 1.0 on
+`on-brand`) rebound to `scrim`. Distribution after: **47 × 0.6 in Dark,
+47 × 0.55 in Light** — no raw scatter left. Binding opacity and fill in one
+call flattens the opacity token, so each block applied the opacity token alone.
+
+Closing: `Dark` active, `theme.dark`/`theme.light` both 30 tokens (17 roles +
+8 zones + 3 series + scrim + opacity.scrim), 0 dangling names, 165 roots.
+
