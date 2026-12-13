@@ -1,6 +1,6 @@
 # One palette, two themes
 
-File **V01** (`00e9f26f-4723-80b4-8009-1257d78cb557`), page `Page 1`, `Root Frame`,
+File **V01.1** (`00e9f26f-4723-80b4-8009-1257d78cb557`), page `Page 1`, `Root Frame`,
 164 roots (152 boards + 12 loose text). Measured 2026-12-13.
 
 The design ships **dark**. Light is the same frames under a second theme — no
@@ -62,8 +62,9 @@ must read as a canvas). `color.text.disabled` `#9AA3B0` on white is 2.55 — WCA
 
 ## 3. How the implementation switches
 
-- Sets: `theme.dark` (17 colour tokens), `theme.light` (the same 17), plus the
-  shared `core` (25: type, space, radius) and `zone` (8 chart band colours).
+- Sets: `theme.dark` (25 colour tokens: the 17 roles + 8 zone bands), `theme.light`
+  (the same 25), plus the shared `core` (25: type, space, radius) and the legacy
+  shared `zone` (8 chart band colours, kept but no longer bound).
 - Themes: `Dark` and `Light`, both in group `Colour scheme`. A theme is a preset
   of active sets; only one theme per group can be active.
 - A shape carries the **token name**, not a hex: `shape.tokens = {fill:
@@ -126,15 +127,13 @@ after its 512 fills were bound — `ImageChops` bbox `None`, 0 differing pixels,
 text layers included. The glyph re-rasterisation recorded in `tokens.md` §7 came
 from the `fillColorRefId` path, not from `applyToken`.
 
-## 5. What stays raw (1,301 of 13,900 fills, 9.4 %)
+## 5. What stays raw (19 of 13,883 fills, 0.14 %)
 
 | Fills | What | Why |
 |---|---|---|
-| 1,225 | zone bands `#7BA76B` `#5D9E99` `#6E7A8A` `#B56764` `#C4A55F` `#C58A63` `#8C7BBD` `#B27A9E` | chart bands, not the 13 roles; the `zone` set already holds these values and is shared by both themes, so binding changes nothing. 232 of them are bound, 1,225 are not — partially applied, no visual difference. |
-| 45 | `#000000` scrims at 0.6 opacity | overlay, dims either canvas correctly |
-| 3 | gradient / image fills | no `fillColor` to key on |
-| 14 | group fills under an already-bound child path | group fill is not painted; the child carries the tone |
-| 12 | `#FFFFFF` 4, `#1B222C` 2, `#4DA3D9` 1, `#F5A524`/`#FF6B6B` leftovers | single decorative fills |
+| 2 | gradient fills — `fade-bottom` (`02 Choose workout`, `DSN-12 · Library error — phone`) | a colour token writes `fillColor`; binding one replaces the gradient with a flat fill, so both stay raw by rule |
+| 14 | group fills — `triangle` inside the `cmp / notice-badge` copies (13 `status.warning`, 1 `status.danger`) | the group fill is never painted and `applyToken` records nothing on it; the child `svg-path` already carries `color.status.warning` / `color.status.danger` |
+| 3 | singles — `legend-swatch-power` (`TV2 Workout`, `#4DA3D9`), `pause` + `next-block` (`DSN-10 · Cluster — read-only ride — laptop ride`, `#1B222C`) | no role in either theme set: one data-series colour, two read-only disabled surfaces |
 
 ## 6. Light evidence
 
@@ -220,4 +219,62 @@ exported `#0E1116` at (0,0), (389,0) and (5,838) — dark. So the Light sweep
 (524/525, worst 5.12) and the Dark sweep (524/525, worst 5.99) both clear 4.5:1
 on every live label. The closing theme state was then hit by the suspend in §7
 and has to be read back on the next connection.
+
+## 9. Zone bands and scrims bound (2026-12-13, file `V01.1`)
+
+The last raw fills went in two families: 8 zone roles, one scrim role, and 71
+palette leftovers.
+
+**Zone roles** — `zone.z1`…`zone.z7` and `zone.zss` now exist in **both**
+`theme.dark` and `theme.light` (16 tokens). The old shared `zone` set is not
+theme-switched, so a fill bound there kept its dark hex in Light (green at 2.61
+on white); that is why the roles moved into the theme sets.
+
+| Band | Dark | Light |
+|---|---|---|
+| `zone.z1` | `#6E7A8A` | `#707D8D` |
+| `zone.z2` | `#5D9E99` | `#487C78` |
+| `zone.z3` | `#7BA76B` | `#537348` |
+| `zone.z4` | `#C4A55F` | `#705D33` |
+| `zone.z5` | `#C58A63` | `#704D36` |
+| `zone.z6` | `#B56764` | `#6B3B39` |
+| `zone.z7` | `#8C7BBD` | `#3F3758` |
+| `zone.zss` | `#B27A9E` | `#3E2836` |
+
+Dark keeps the shipped hexes (worst 3.35 on `bg.subtle`); Light darkens each
+step, keeping hue, so every band clears **3:1 against all three light surfaces**
+(worst 3.70, `z1` on `bg.subtle`) — the four old light values ran 2.22–2.90 on
+canvas and failed.
+
+Binding: 1,235 raw band fills in 6 blocks of ≤10 roots (793 / 160 / 123 / 74 /
+70 / 15), 0 errors, 0 moved shapes; plus **231** fills still on the legacy
+`zone.1`…`zone.6` names migrated to `zone.z*` (`L01 Workouts` 224, `11 Notice
+dialog` 7) so they repaint too — **1,467** fills now carry `zone.z*`.
+
+**Scrim** — colour `scrim` `#000000` in both sets, plus opacity
+`opacity.scrim` (0.6 dark / 0.55 light) applied to `shape.opacity` with the
+fill's own opacity set to 1, so one token carries both themes. 45 scrims bound.
+Seven sheet/dialog scrims that shipped at 0.45 (blocks sheet, delete-old-rides,
+duplicate ride, library error) keep that raw opacity as the deliberate lighter
+overlay; four at 0.62 normalised to 0.6.
+
+**Leftovers** — 71 palette fills, of which 52 took their existing role
+(warning 17, text.primary 14, on-brand 8, bg.raised 7, text.secondary 7, danger
+7, border.subtle 2, brand 2, three `#FFFFFF` start-labels); the remaining 19
+are the §5 residue.
+
+**Verification** — `04 Workout (gauge)` exported in both themes
+(`exports/dark-04-workout-gauge-bands.png`, `exports/light-04-workout-gauge-bands.png`):
+band `zone.z3`
+`#7BA76B` (Dark) → `#537348` (Light); the `ss-mark` strips `color.status.info`
+`#57B6E8` → `#1C6FA8`. Worst band against a surface: **3.35 dark / 3.70
+light**; against canvas 4.34 / 3.95. Adjacent bands run 1.09–1.42 dark and
+1.13–1.34 light — hue separates them, and an ordered 7-step scale cannot also
+hold 3:1 between consecutive steps (that needs an 81:1 luminance ramp), so the
+3:1 floor is held against the surface each band is drawn on.
+
+Closing state: **13,864 fills** carry `tokens.fill`, **19 raw**, 0 dangling
+token names, 164 roots. File left on **`Dark`** (export pixel `#0E1116` at
+(0,0)); the `Light` toggle and the return were each followed by a 60 s wait and
+a fresh read.
 
