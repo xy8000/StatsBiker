@@ -21,7 +21,7 @@ laptop nav rail outside those few frames, and every ride-state Pause is a dead e
 | **By design** — hidden layer, segmented control, status chip, scrim, static list row, current tab | **485** |
 | **No destination exists** — in-screen action, no frame built | **88** |
 | Counted separately — 31 duplicate copies stacked on a dead control, 20 compound controls (stepper/value-slot containers) | 51 |
-| Interactions on the page | 89, all `navigate-to` |
+| Interactions on the page | 89 recorded at audit; **70** on re-read 2026-12-13; **88** after the clearing pass, all `navigate-to` |
 | **Dangling** (destination frame missing) | **0** |
 
 ### Dead by control family
@@ -303,8 +303,9 @@ once; `×n` marks n stacked copies on the same box.
 
 ## Dangling interactions
 
-89 interactions on the page, all `navigate-to`; every `action.destination.id` resolves to a live
-board on `Page 1`. **0 dangling.**
+89 interactions as recorded at audit time; the live re-read on 2026-12-13 was **70 before** and
+**88 after** the clearing pass; every `action.destination.id` resolves to a live board on `Page 1`.
+**0 dangling.**
 
 ## What the numbers say
 
@@ -385,3 +386,92 @@ the segmented control already on the same frame. That leaves 73 distinct actions
 Two need a screen that is missing altogether — the step after `08 Setup` / `L06 Setup`. Twenty need a sheet
 (export format + progress, pair role + transport, re-authorise, repair), 24 a confirm dialog (retention,
 detach, keep local/remote, forget, end workout), and 42 are OS-level or in-place actions that need no frame.
+
+## Cleared without a new surface — 42 of 42, 2026-12-13
+
+Live re-read before the edit: 70 interactions, 0 dangling, 146 page roots. After: **88 interactions,
+0 dangling**, same 146 roots, same 134 content boards. 18 wired · 16 duplicate/countdown controls
+neutralised · 8 intentionally unlinked = **42**.
+
+### Wired — 18 click → navigate-to
+
+| Frame | Control | Destination |
+|---|---|---|
+| DSN-11 · Exported — laptop | `cmp / dialog>actions>row-split>btn-2` “Done” | 05 Summary |
+| DSN-13 · Incompatible peer — phone | `cmp / notice-dialog>actions>action-primary` “Close” | 10 Pair device |
+| DSN-03 · Recoverable — phone | `cmp / notice-dialog>actions>action-secondary` “Dismiss” | DSN-03 · Resolved — phone |
+| DSN-11 · Exporting — phone | `sheet>btn-full` “Cancel export” | DSN-11 · Export — phone |
+| DSN-11 · Exporting — laptop | `cmp / dialog>actions>row-single>btn-full` “Cancel export” | DSN-11 · Export — laptop |
+| DSN-07 · Upload failed — retry and repair — phone | `sheet>action-primary` “Retry now” | 12 Sync |
+| L10 Sync | `sync-now` “Sync now” | 12 Sync |
+| DSN-07 · Credential rejected — phone | `sheet>action-secondary` “Turn sync off” | DSN-07 · Disconnect — queue — phone |
+| DSN-07 · Disconnect — queue — phone | `sheet>action-primary` “Keep connected” | 12 Sync |
+| DSN-01 · Devices — roles and states | `cmp / detail-panel>panel-footer>btn-forget` “Forget” | L08 Devices |
+| DSN-01 · Device fault — laptop | `cmp / detail-panel>panel-footer>btn-forget` “Forget” | L08 Devices |
+| DSN-07 · Conflict — phone | `sheet>action-primary` “Keep local” | 12 Sync |
+| DSN-02 · Locked — ride continues | `button-primary` “Back to ride” | DSN-02 · Stale — phone workout |
+| 10 Pair device | `bottom-bar>slot-primary` “Scan again” | DSN-01 · Pair — scanning |
+| DSN-01 · Pair — scanning | `bottom-bar>slot-primary` “Stop scan” | DSN-01 · Pair — nothing found |
+| DSN-01 · Pair — nothing found | `bottom-bar>slot-primary` “Scan again” | DSN-01 · Pair — scanning |
+| DSN-06 · No rides match — phone | `cmp / empty-state>action` “Clear filters” | 13 History |
+| DSN-01 · Pair — failed | `option-power-only` “Pair as power only ›” | 10 Pair device |
+
+`Continue` needed no new link: the visible one on `DSN-14 · Paused` already goes to the Resuming
+frame, and the Resuming pair is hidden behind the countdown slot.
+
+### Duplicate and countdown controls — 16 neutralised
+
+Measured limitation: the stacked rows sit inside `cmp / dialog` (and the notice actions inside
+`cmp / notice-dialog` / `cmp / notice-card`) **component instances**. `remove()` on an instance
+descendant reports success and the shape survives (verified: `actions` stayed at 3 children and
+`btn-full` was still there). So only the two page-level copies could be truly deleted; the other 14
+are **hidden and renamed `void-*`**, which removes them from the control set for the next audit.
+
+| Frame | Layer “text” · box | Result |
+|---|---|---|
+| DSN-11 · Exported — laptop | `row-split-rev>btn-2` “Cancel” · 171x48@1166,67851 | hidden, renamed `void-btn-2` |
+| DSN-11 · Exported — laptop | `row-single>btn-full` “Cancel” · 358x48@979,67851 | hidden, renamed `void-btn-full` |
+| DSN-11 · Exporting — laptop | `row-split-rev>btn-1` “Primary” · 171x48@979,68799 | hidden, renamed `void-btn-1` |
+| DSN-06 · Duplicate ride — laptop | `row-split-rev>btn-1` “Primary” · 171x48@979,31631 | hidden, renamed `void-btn-1` |
+| DSN-06 · Duplicate ride — laptop | `row-split-rev>btn-2` “Cancel” · 171x48@1166,31631 | hidden, renamed `void-btn-2` |
+| DSN-14 · Paused — phone | `row-single>btn-full` “Cancel” · 310x48@40,21475 | hidden, renamed `void-btn-full` |
+| DSN-14 · Paused — laptop | `row-single>btn-full` “Cancel” · 358x48@979,24143 | hidden, renamed `void-btn-full` |
+| DSN-14 · Paused — phone free ride | `row-single>btn-full` “Cancel” · 310x48@40,22343 | hidden, renamed `void-btn-full` |
+| L09 Notice rail | `graph>rail>action-sim` “Sim” · 96x32@1738,28468 | **deleted** |
+| DSN-03 · Notice expanded — laptop | `graph>rail>action-sim` “Sim” · 96x32@1738,16144 | **deleted** |
+| 11 Notice dialog | `cmp / notice-dialog>actions>action-secondary` “Sim” · 159x44@199,14462 | hidden, renamed `void-sim` |
+| DSN-03 · Notice expanded — laptop | `cmp / notice-card>action-pair>action-sim` “Sim” · 124x32@1022,16352 | hidden, renamed `void-sim` |
+| DSN-03 · Notice dialog — phone | `cmp / notice-dialog>actions>action-secondary` “Sim” · 159x44@199,17066 | hidden, renamed `void-sim` |
+| DSN-14 · Resuming — phone | `row-single>btn-full` “Resuming in 3” · 310x48@40,23211 | hidden, renamed `void-countdown` |
+| DSN-14 · Resuming — laptop | `row-single>btn-full` “Resuming in 3” · 358x48@979,25091 | hidden, renamed `void-countdown` |
+| DSN-14 · Resuming — phone free ride | `row-single>btn-full` “Resuming in 3” · 310x48@40,24079 | hidden, renamed `void-countdown` |
+
+The two deletions left their 4-child rail at 3 children with the remaining positions untouched
+(rail is not a flex parent); no shape on the page was moved or resized.
+
+### Intentionally unlinked — 8, do not count again
+
+| Frame | Control | Why |
+|---|---|---|
+| DSN-11 · Exported — phone | `btn-1` “Share” · 171x48@16,67990 | OS share sheet |
+| DSN-09 · Diagnostics — phone | `slot-secondary` “Share” · 132x56@16,71828 | OS share sheet |
+| DSN-09 · Connection log — phone | `slot-secondary` “Share” · 132x56@16,70960 | OS share sheet |
+| DSN-11 · Exported — laptop | `btn-1` “Show in folder” · 171x48@979,67851 | OS file manager |
+| DSN-08 · Data & privacy — phone | `pref-row-phone` “Back up now” · 358x48@16,36688 | status row updates in place |
+| DSN-08 · Data & privacy — laptop | `button-secondary` “Back up now” · 200x40@702,35984 | status row updates in place |
+| DSN-08 · Backup & restore — laptop | `button-primary` “Back up now” · 200x40@1654,35432 | status row updates in place |
+| DSN-08 · Backup & restore — phone | `button-primary` “Back up now” · 358x48@16,36280 | status row updates in place |
+
+### Verification
+
+| Test | Before | After |
+|---|---|---|
+| Interactions on `Page 1` | 70 | **88** (70 + 18, no link replaced) |
+| Dangling destinations | 0 | **0** |
+| Page roots / content boards | 146 / 134 | **146 / 134** |
+| Shapes deleted / hidden | — | 2 / 14 |
+| Shapes moved or resized | — | **0** |
+| New overlaps | — | **0** — no geometry changed; the only deletions sit in non-flex parents |
+
+Remaining in the 42-family for the next runs: the 24 dialogs, 20 sheets and the two `Continue setup`
+screens, all of which need a surface that does not exist yet.
