@@ -1,14 +1,14 @@
 # Story hierarchy — StatsBiker
 
 The tracking hierarchy: **Capability → Feature → Story**. Eight capabilities own **151
-features**, and the features own **217 user stories** worth **899 story points**. PLT-04 is withdrawn
+features**, and the features own **219 user stories** worth **907 story points**. PLT-04 is withdrawn
 (2026-12-12): its two stories, 3 points each, are withdrawn with it and are not in these totals. A story is a
 child of exactly one feature, describes one user-visible outcome, and names that feature in its
 `## Feature` section. Points are in `storyPoints`, the release in `version`.
 
 Every count in this file — the header, the two tables below and the read-back at the end — is a
 block-by-block sum of **one** listing of project 135
-(`filters=[{"status":{"operator":"*","values":[""]}}]`, 400 rows) read **2026-12-13T22:18:51+01:00**,
+(`filters=[{"status":{"operator":"*","values":[""]}}]`, 402 rows) read **2026-12-13T22:22:32+01:00**,
 and counts `New` rows only: a `Rejected` row is in no total. Features are counted as `New` feature
 rows, stories and points as `New` story rows, wherever they hang — five of them still hang under a
 withdrawn feature (#681 under DEV-09, #643 under LIVE-08, #646 under LIVE-09, #781 under PLT-24,
@@ -23,14 +23,14 @@ are committed to no release (DEV-03, DEV-12, TV-10).
 | capability | features | stories | points |
 |---|---:|---:|---:|
 | CAP-01 Ride capture and device connectivity | 17 | 21 | 69 |
-| CAP-02 Live view and graphs | 16 | 29 | 87 |
+| CAP-02 Live view and graphs | 16 | 31 | 95 |
 | CAP-03 Workout library and execution | 28 | 42 | 135 |
 | CAP-04 Ride persistence and history | 15 | 20 | 105 |
 | CAP-06 Interoperability and sync | 17 | 22 | 88 |
 | CAP-07 Platform and operations | 24 | 34 | 157 |
 | CAP-08 Local multi-device cluster | 23 | 37 | 206 |
 | CAP-09 TV client | 11 | 12 | 52 |
-| **total** | **151** | **217** | **899** |
+| **total** | **151** | **219** | **907** |
 
 CAP-05 (Analysis) is closed with no feature rows; its surviving rules moved to CAP-02, CAP-04 and
 CAP-07 on 2026-12-07.
@@ -39,14 +39,14 @@ CAP-07 on 2026-12-07.
 
 | release | version id | features | stories | points |
 |---|---:|---:|---:|---:|
-| v0.1 — Ride | 138 | 72 | 103 | 364 |
+| v0.1 — Ride | 138 | 72 | 105 | 372 |
 | v0.2 — History & Export | 139 | 8 | 11 | 51 |
 | v0.3 — Every trainer | 143 | 1 | 4 | 6 |
 | v0.4 — Connect | 140 | 28 | 40 | 173 |
 | v0.5 — Local cluster | 141 | 29 | 45 | 243 |
 | v0.6 — TV client | 144 | 10 | 11 | 47 |
 | `Backlog` — no release | 145 | 3 | 3 | 15 |
-| **total** | | **151** | **217** | **899** |
+| **total** | | **151** | **219** | **907** |
 
 v0.3 holds five feature rows: DEV-13 (live) and four withdrawn ones (DEV-09, LIVE-07, LIVE-08,
 LIVE-09). None of the four is in a feature column, and only LIVE-07's two stories were withdrawn
@@ -62,21 +62,21 @@ slice per feature, and every story's version equals its feature's.
 
 ## Stories per feature
 
-Every live feature but one carries a contiguous slice S1…Sn — #835 LIVE-12 carries none yet — and
-no feature carries two stories of the same subject. A withdrawn S1 leaves its siblings' numbers
-where they are (PLT-24 keeps only S2):
+Every live feature carries a contiguous slice S1…Sn, and no feature carries two stories of the same
+subject. LIVE-12 (#835) was the last one without a slice: on 2026-12-13 its two halves were cut as
+S1 (#838, the paused state) and S2 (#839, the resume and its 5 s lead-in), so the `0` bucket is
+empty. A withdrawn S1 leaves its siblings' numbers where they are (PLT-24 keeps only S2):
 
 | stories on a feature | features | stories |
 |---:|---:|---:|
 | 4 | 1 | 4 |
 | 3 | 4 | 12 |
-| 2 | 51 | 102 |
+| 2 | 52 | 104 |
 | 1 | 94 | 94 |
-| 0 | 1 | 0 |
-| **total** | **151** | **212** |
+| **total** | **151** | **214** |
 
-The 212 sit under the 151 live features (4 + 12 + 102 + 94); the five `New` stories under
-withdrawn features add 5 and make the listing's `New` count **217**.
+The 214 sit under the 151 live features (4 + 12 + 104 + 94); the five `New` stories under
+withdrawn features add 5 and make the listing's `New` count **219**.
 
 ## Dependencies
 
@@ -160,10 +160,19 @@ v0.3 and v0.6 carry no milestone, and their features carry no milestone link eit
 
 ## Verification (read back from the server)
 
-- Listing of **2026-12-13T22:18:51+01:00**: 400 rows — 161 feature rows (151 `New`, 10 `Rejected`),
-  225 story rows (217 `New`, 8 `Rejected`), 9 capability rows (8 `New`, CAP-05 `Closed`), 4
+- Listing of **2026-12-13T22:22:32+01:00**: 402 rows — 161 feature rows (151 `New`, 10 `Rejected`),
+  227 story rows (219 `New`, 8 `Rejected`), 9 capability rows (8 `New`, CAP-05 `Closed`), 4
   milestones and 1 task. The counts above are that listing's `New` rows.
-- Every feature and every story carries a version, and all **225** story rows carry the same version
+- LIVE-12 (#835) carries **two** `New` stories and no longer sits in the `0` bucket: #838 (5 points,
+  the paused state) and #839 (3 points, the resume and its 5 s lead-in), both parented to #835, both
+  `High` in v0.1, both naming the feature in their `## Feature` block. No field of #835 itself was
+  written — subject, description, priority, version, parent and status are unchanged — but its
+  `lockVersion` went 2 → 3 in journal 1698 at 2026-12-13T21:22:25Z, OpenProject's automatic ancestor
+  update (`_Updated automatically by changing values within child work package #838_`), which set the
+  scheduling mode from Manual to Automatic. That is the state of every other feature with children:
+  160 of the 161 feature rows are on automatic scheduling and the one Manual row is #411 SYNC-14, the
+  only feature left with no child.
+- Every feature and every story carries a version, and all **227** story rows carry the same version
   as their feature: the #547/#713 pair read v0.3 against two `Backlog` features until both moved at
   2026-12-13T20:49Z (journals 1670/1671); 0 rows without a feature parent.
 - **230 relations**: 144 `relates` — the 143 milestone links (73 + 10 + 30 + 30) plus one
