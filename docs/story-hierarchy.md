@@ -1,7 +1,7 @@
 # Story hierarchy — StatsBiker
 
 The tracking hierarchy: **Capability → Feature → Story**. Seven capabilities own **138
-features**, and the features own **199 user stories** worth **823 story points**. PLT-04 is withdrawn
+features**, and the features own **200 user stories** worth **826 story points**. PLT-04 is withdrawn
 (2026-12-12): its two stories, 3 points each, are withdrawn with it and are not in these totals. A story is a
 child of exactly one feature, describes one user-visible outcome, and names that feature in its
 `## Feature` section. Points are in `storyPoints`, the release in `version`.
@@ -18,9 +18,9 @@ no horizon marker.
 | CAP-03 Workout library and execution | 27 | 41 | 135 |
 | CAP-04 Ride persistence and history | 15 | 20 | 105 |
 | CAP-06 Interoperability and sync | 16 | 21 | 83 |
-| CAP-07 Platform and operations | 24 | 33 | 156 |
+| CAP-07 Platform and operations | 24 | 34 | 159 |
 | CAP-08 Local multi-device cluster | 23 | 36 | 201 |
-| **total** | **138** | **199** | **823** |
+| **total** | **138** | **200** | **826** |
 
 CAP-05 (Analysis) is closed with no feature rows; its surviving rules moved to CAP-02, CAP-04 and
 CAP-07 on 2026-12-07.
@@ -32,10 +32,10 @@ CAP-07 on 2026-12-07.
 | v0.1 — Ride | 138 | 65 | 96 | 338 |
 | v0.2 — History & Export | 139 | 8 | 11 | 51 |
 | v0.3 — Every trainer | 143 | 7 | 8 | 21 |
-| v0.4 — Connect | 140 | 28 | 39 | 170 |
+| v0.4 — Connect | 140 | 28 | 40 | 173 |
 | v0.5 — Local cluster | 141 | 29 | 44 | 238 |
 | v0.6 — TV client | 144 | 1 | 1 | 5 |
-| **total** | | **138** | **199** | **823** |
+| **total** | | **138** | **200** | **826** |
 
 v0.3 carries two features' worth of work plus three withdrawn rows (DEV-09, LIVE-08, LIVE-09) that
 carry no story and no point; the three are counted in its feature column only.
@@ -47,12 +47,12 @@ subject:
 
 | stories on a feature | features |
 |---:|---:|
-| 1 | 82 |
-| 2 | 51 |
+| 1 | 81 |
+| 2 | 52 |
 | 3 | 5 |
-| **total stories** | **199** |
+| **total stories** | **200** |
 
-199 = 82×1 + 51×2 + 5×3.
+200 = 81×1 + 52×2 + 5×3.
 
 ## Dependencies
 
