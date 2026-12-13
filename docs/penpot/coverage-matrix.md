@@ -1,7 +1,7 @@
 # Design ↔ requirements coverage matrix
 
-Read-only reconciliation of the 24 Penpot frames on `Page 1` against the **118 counted
-features** — 120 active feature IDs: nine `n/a` rows are counted nowhere and `DATA-12` shares
+Read-only reconciliation of the 24 Penpot frames on `Page 1` against the **120 counted
+features** — 122 active feature IDs: nine `n/a` rows are counted nowhere and `DATA-12` shares
 `DATA-10`'s row — and 7 active capabilities held in OpenProject project `statsbiker` (135).
 Nothing in the design file was changed; the work-package changes of 2026-12-12 are listed in
 §26. The base count read 141 until
@@ -17,7 +17,7 @@ the same day (§20) took the active base to **138**, the scope cut of 2026-12-12
   withdrawal and the §21 scope cut; the ten `withdrawn` rows `SYNC-14`, `CLU-14`, `LIVE-07`, `PLT-24`,
   `PLT-04`, `DATA-08`, `DEV-09`, `LIVE-08`, `LIVE-09` and `WKT-28` are kept). Nine analysis features (ANA-01…ANA-09) were deleted; ANA-10,
   ANA-11 and ANA-12 moved to CAP-04, CAP-02 and CAP-07. Test work package 310 was ignored. The
-  118 counted feature descriptions match `docs/requirements.md` verbatim; nine more are `n/a` (§26, §27,
+  120 counted feature descriptions match `docs/requirements.md` verbatim; nine more are `n/a` (§26, §27,
   §29).
 - **Built:** 2026-12-07; CAP-05 cut applied the same day.
 - **Page at the 2026-12-12 sweep (§18):** 112 content boards plus `COMPONENTS` (52 library
@@ -93,7 +93,7 @@ are read, not inferred from their names.
 | `DSN-08 · Data & privacy — phone` / `- laptop` | m / L | `ON THIS DEVICE` (rides stored, retention, last backup, back up now), `OUTBOUND` (one switch per destination, all `Off`), `EXPORT`. The `Schema` row and the whole `MIGRATION & ROLLBACK` block were removed on 2026-12-12 (§29), and no screen states a version any more. |
 | `DSN-10 · Parity — laptop` | L | The parity contract as a sheet (§19), 1440 × 760 at `0, 59 300`: three `cmp / statement-block` instances, `WHAT MUST AGREE` (the five classes), `WHERE IT IS CHECKED` (join, batch, a silent peer's return, export), `WHEN A MEMBER DISAGREES` (resync, never a merge), and one closing line. Header only; no rail, no rows. |
 
-## 2. The matrix (118 counted features; 9 `n/a`; 11 dropped; 10 withdrawn)
+## 2. The matrix (120 counted features; 9 `n/a`; 11 dropped; 10 withdrawn)
 
 `WP` is the OpenProject work-package id; the feature id is the requirement key. Frames are named
 exactly as in the layer list.
@@ -148,7 +148,7 @@ exactly as in the layer list.
 
 ### CAP-03 — Workout library and execution
 
-**26 counted features** · **21 shown**, 0 partial, 0 missing, 5 interaction only; the two dropped rows
+**26 counted features** · **22 shown**, 0 partial, 0 missing, 4 interaction only; the two dropped rows
 `WKT-14`/`WKT-15` (deleted 2026-12-07) and the withdrawn `WKT-28` are kept below for traceability.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
@@ -166,7 +166,7 @@ exactly as in the layer list.
 | `WKT-11` | 353 | Execute the adjusted workout in ERG mode with a defined target ramp and smoothing policy, a… | `04`, `L03`, `11` | **shown** | Running ERG target in the header and on L03, segment target in the queue, and the rejected-target notice with the previous target retained (11). |
 | `WKT-12` | 354 | Support pause and resume, advance to the next block, and no step back during execution,… | `04`, `07`, `L03`, `DSN-14 · Paused — phone`, `· Resuming — phone`, `· Paused — phone free ride`, `· Resuming — phone free ride`, `· Paused — laptop`, `· Resuming — laptop` | **shown** | 2026-12-12: forward only. `L03`'s bar reads Pause · End · **Next** (144 × 48 each, the same outline as End) — `Previous` is deleted and `Next` sits in the gapless slot after `End` at 400,20. `04` reads **Next** / Pause in the two-slot `bottom-bar-2`, and its Pause opens the paused state rather than ending the ride; `07` is a free ride with no blocks to skip, so its bar carries Pause and End only — Pause opens the free-ride paused state (`12:41`) and End goes to `05 Summary`. Pause's target rule and the paused dialog are `LIVE-12`. 2026-12-12 (late): the phone bar has **no back control** — `slot-prev` (`Back`, 114 × 56 at `16, y`) is hidden on all nine `bottom-bar-3` instances, which cannot be deleted as instance children; the pair re-lays to `bottom-bar-2`'s 132 / 200 (16 · 174). Both labels are **18/600** — the two bar masters ship 18/600 and every phone bar label follows (72 of them); 13/600 was the 40-high `button-primary` label in a 56-high slot, not a bar standard. |
 | `WKT-13` | 355 | Validate templates on load and report a failed import by its count only — no per-file reason | `DSN-12 · Library error — phone`, `DSN-12 · Library error — laptop` | **shown** | Both frames carry a modal dialog over a `#000000` 0.45 scrim — 406×194 on the laptop, 358×194 on the phone — with exactly three elements: the title `Could not load 4 files`, the count line `4 of 8 templates` and the `OK` action. There is no per-file reason, file name, line or fix line anywhere on either screen: the operator dropped that requirement on 2026-12-12 (*"Der Grund muss nicht pro Datei erfolgen. Wichtig. Das gilt nur für den Import."*). The header behind the dialog reads `8 templates` with no error count, and the library under the scrim is unchanged and visible — `YOUR WORKOUTS` with the 30 / 60 / 90 / 120 groups, nothing filtered, dimmed or hidden. Both frames exported 2026-12-12. |
-| `WKT-14` | 356 | ~~Import ZWO, ERG and MRC files into the native model, preserving repeat groups where the source…~~ | — | **dropped** | Deleted from the requirements on 2026-12-07, with its story (`docs/requirements.md`, CAP-03 note after `WKT-13`; Q3 re-affirmed): ZWO, ERG and MRC are not importable. The library is fed by the native format and by structured-workout import from Intervals.icu and Garmin (SYNC-14, `could`). Nothing owed. |
+| `WKT-14` | 356 | ~~Import ZWO, ERG and MRC files into the native model, preserving repeat groups where the source…~~ | — | **dropped** | Deleted from the requirements on 2026-12-07, with its story (`docs/requirements.md`, CAP-03 note after `WKT-13`; Q3 re-affirmed): ZWO, ERG and MRC are not importable. The library is fed by the native format and by structured-workout import from Intervals.icu and Garmin (SYNC-17, `could`). Nothing owed. |
 | `WKT-15` | 357 | ~~Provide an in-app editor that writes the native format back to the folder.~~ | — | **dropped** | Deleted from the requirements on 2026-12-07, with its story: there is no in-app editor and the library is never written from inside the app. Consequence handled on 2026-12-12: `L01`'s `New workout` primary was the entry point to that editor and is now hidden (reverse list, item 7). |
 | `WKT-16` | 358 | Persist an FTP change the moment it is confirmed, and apply it to every % FTP target from the… | `03`, `09`, `L02`, `L06`, `L07` | **shown** | FTP is editable on `08`, `09`, `L02`, `L06` and `L07` (steppers) and read-only only on the phone check `03`, with no path to Settings on either check; the label states the default on `03` and `L07` (`FTP · DEFAULTS TO 200 W`), and the apply rule is drawn as `Applies from the next segment boundary` under the FTP row on `09` and `L07`. |
 | `WKT-17` | 359 | Remember the control mode a workout started in | `03`, `L02` | **shown** | 2026-12-12: the carried mode is the control's own selected state, not a sentence. `03` `cmp / segmented` 358 × 44 at `16, 665` carries `ERG` filled `#5b8cff` and `SIM` unfilled; `L02` `opt-erg` 320 × 44 at `264, 13 326` filled and `opt-sim` not. The filled segment is the mode the next workout starts in, the other segment is the one-tap override, and Start offers exactly those two values. The provenance lines removed in the hint sweep only narrated it; the state they described is the segment fill. The ride's recorded mode and its source are the ride record, not a second element. |
@@ -229,7 +229,7 @@ under their new capabilities.
 
 ### CAP-06 — Interoperability and sync
 
-**14 counted features** (1 `n/a`: `SYNC-13`) · **13 shown**, 0 partial, 0 missing, 1 interaction only.
+**15 counted features** (1 `n/a`: `SYNC-13`) · **13 shown**, 0 partial, 0 missing, 2 interaction only.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -249,6 +249,7 @@ under their new capabilities.
 | `SYNC-14` | 411 | Push structured workouts to Garmin through the Training API (business tier), only if that… | — | **withdrawn** | **Withdrawn 2026-12-12: Garmin workout push.** Never drawn; the direction was already reversed to import on 2026-12-07, and the operator withdrew the row rather than keep a second destination's push in scope. |
 | `SYNC-15` | 412 | Synchronise athlete values through Intervals.icu when the operator enables it in settings: FTP… | `12`, `L10` | **shown** | `cmp / segmented-3` under `ATHLETE VALUES` on both clients: `Off · Download · Two-way`, Two-way active; the metadata queue row carries the proposal and the conflict (`FTP 285 vs 292 W · open ›`, chip `Conflict`). Direction is a control, not a sentence. |
 | `SYNC-16` | 413 | Offer four independent on/off switches per destination, so the athlete decides what crosses… | `12`, `L10` | **shown** | Four independent switches plus the local-only note, on both clients. |
+| `SYNC-17` | 837 | Import structured workouts from Garmin and Intervals.icu into the library, converted once into the native model and matched by source workout id. | `12`, `L10`, `02`, `L01` | **interaction only** | A pull, not a surface: it runs behind SYNC-16's `template/library download` switch on `12`/`L10` and fills the library `02`/`L01` lists, with no manual step in its requirement. The hidden `action-new` on `L01` is the slot a manual `Import` action would occupy if one were specified (§13.4); nothing else is promised there. |
 
 ### CAP-07 — Platform and operations
 
@@ -396,10 +397,10 @@ frame), so no trace, block, gridline or tick moved with the rule.
 | CAP-03 — Workout library and execution | 26 | 22 | 0 | 0 | 4 | 0 | 2 | 85 % |
 | CAP-04 — Ride persistence and history | 10 | 9 | 0 | 0 | 1 | 0 | 0 | 90 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 0 | 9 | — |
-| CAP-06 — Interoperability and sync | 14 | 13 | 0 | 0 | 1 | 0 | 0 | 93 % |
+| CAP-06 — Interoperability and sync | 15 | 13 | 0 | 0 | 2 | 0 | 0 | 87 % |
 | CAP-07 — Platform and operations | 19 | 16 | 0 | 0 | 3 | 0 | 0 | 84 % |
 | CAP-08 — Local multi-device cluster | 21 | 21 | 0 | 0 | 0 | 0 | 0 | 100 % |
-| **Total** | **119** | **108** | **0** | **0** | **9** | **2** | **11** | **91 %** |
+| **Total** | **120** | **108** | **0** | **0** | **10** | **2** | **11** | **90 %** |
 
 Eleven rows are `dropped` and excluded from the counted totals: the nine CAP-05 analysis rows plus
 `WKT-14` and `WKT-15`, deleted from `docs/requirements.md` on 2026-12-07. ANA-10, ANA-11 and ANA-12
@@ -408,9 +409,9 @@ are counted under their new capabilities, and `PLT-23` is the matrix's key for `
 `LIVE-08` (deviation alarm), `LIVE-09` (superseded by `CLU-10`) and `WKT-28` (duration editing), the
 scope cuts of §21 (`SYNC-14`, `CLU-14`, `LIVE-07`, `PLT-24`), `PLT-04` (§20) and `DATA-08` (§22). None
 of the ten is counted, owes design work, or appears in §4. **Two rows are `backlog`** (`DEV-03`,
-`DEV-12`): they remain inside the 118 counted features but count as neither shown nor a design gap.
+`DEV-12`): they remain inside the 120 counted features but count as neither shown nor a design gap.
 **Nine rows are `n/a`** — `ERG-04`, `SYNC-13`, `PLT-14`, `PLT-18`, `PLT-20`, `DATA-01`, `DATA-06`,
-`DATA-11`, `PLT-09` — kept as rows with their reason and counted in nothing: not in the 118, not in any status
+`DATA-11`, `PLT-09` — kept as rows with their reason and counted in nothing: not in the 120, not in any status
 column, not in a design-gap figure and never ranked.
 
 **No row is `missing` and no row is `partial`**, so **0 is a design gap** — there is no screen the
@@ -419,7 +420,7 @@ only`), the two `should` rows that were open (`SYNC-10`, `WKT-17`) are closed in
 remaining absence is either `withdrawn`, `n/a` or `backlog`. The figures are counted from the rows
 above, not from an earlier total.
 
-The 118 counted rows cover **120 active feature IDs**: `CLU-19` shares `CLU-15`'s row and `DATA-12`
+The 120 counted rows cover **122 active feature IDs**: `CLU-19` shares `CLU-15`'s row and `DATA-12`
 shares `DATA-10`'s as aliases (§24, §26); the CAP-08 cell is counted from the rows — an older
 header read 18 shown / 4 partial where the rows carried 19 / 3.
 
@@ -430,11 +431,11 @@ evidence (`shown` + `partial`):
 
 | Rank | Capability | Evidenced | Missing | Why it is weak |
 |---|---|---|---|---|
-| 1 | CAP-03 — Workout library and execution | 21/26 (81 %) | 0 | No `missing` row: `WKT-28` is withdrawn. The five `interaction only` rows (format, preview generation, plan build, 100 ms update, finalise) are behaviours, not screens; `WKT-17` closed in §27. |
-| 2 | CAP-07 — Platform and operations | 16/19 (84 %) | 0 | No `missing` row; `PLT-09`, `PLT-14`, `PLT-18` and `PLT-20` are `n/a` and the second layout is withdrawn. The three `interaction only` rows are the two platform layouts and value durability. |
+| 1 | CAP-07 — Platform and operations | 16/19 (84 %) | 0 | No `missing` row; `PLT-09`, `PLT-14`, `PLT-18` and `PLT-20` are `n/a` and the second layout is withdrawn. The three `interaction only` rows are the two platform layouts and value durability. |
+| 2 | CAP-03 — Workout library and execution | 22/26 (85 %) | 0 | No `missing` row: `WKT-28` is withdrawn. The four `interaction only` rows (format, preview generation, plan build, finalise) are behaviours, not screens; `WKT-17` closed in §27. |
 | 3 | CAP-01 — Ride capture and device connectivity | 13/15 (87 %) | 0 | No `missing` row: `DEV-09` is withdrawn, `ERG-04` `n/a`, `DEV-03` and `DEV-12` backlog. The setpoint notice's 2 s timeout is drawn as a countdown in the rail; pairing, readiness, every failure state, the source switch and the setpoint machine are drawn. |
-| 4 | CAP-04 — Ride persistence and history | 9/10 (90 %) | 0 | No `missing` row: `DATA-01`, `DATA-06` and `DATA-11` are `n/a` (internal store), `DATA-08` withdrawn and `DATA-12` merged into `DATA-10`. `DATA-02` is finalise-once, a runtime rule. |
-| 5 | CAP-06 — Interoperability and sync | 13/14 (93 %) | 0 | `SYNC-10` closed in §27 (import row drawn on both clients); `SYNC-13` is `n/a` and `SYNC-14` withdrawn; `SYNC-03` is idempotence, a runtime rule. |
+| 4 | CAP-06 — Interoperability and sync | 13/15 (87 %) | 0 | `SYNC-10` closed in §27 (import row drawn on both clients); `SYNC-13` is `n/a` and `SYNC-14` withdrawn; `SYNC-03` is idempotence and `SYNC-17` is the import behind SYNC-16's `template/library download` switch — both runtime rules. |
+| 5 | CAP-04 — Ride persistence and history | 9/10 (90 %) | 0 | No `missing` row: `DATA-01`, `DATA-06` and `DATA-11` are `n/a` (internal store), `DATA-08` withdrawn and `DATA-12` merged into `DATA-10`. `DATA-02` is finalise-once, a runtime rule. |
 | 6 | CAP-02 — Live view and graphs | 14/14 (100 %) | 0 | No `missing` row: `LIVE-08` and `LIVE-09` are withdrawn. `NTC-03`'s tone is drawn as the `audio-on` indicator paired with the warm-up notice, so the last runtime row is closed. |
 | 7 | CAP-08 — Local multi-device cluster | 21/21 (100 %) | 0 | Every remaining row is shown, including the ride that keeps running while a peer catches up (`CLU-23`); `CLU-14` is withdrawn. |
 
@@ -479,7 +480,7 @@ here in earlier revisions and are drawn.
 
 ## 5. The reverse direction: design elements with no requirement behind them
 
-Each entry is a screen region, state or control that none of the 119 counted features describes. The
+Each entry is a screen region, state or control that none of the 120 counted features describes. The
 verdict says whether I read it as an unrecorded requirement (the product needs it and the spec is
 behind) or as dead UI (the spec is right and the element should go).
 
@@ -491,7 +492,7 @@ behind) or as dead UI (the spec is right and the element should go).
 | 4 | `Fallback trainer` and `Fallback power measurement — Not configured`, `L08` | DEV-04 covers two trainers connected at once and a per-metric priority; nothing describes a *designated* fallback device that is configured in advance and takes over on failure. | **Unrecorded requirement (or premature UI).** Either write the failover feature — it fits DEV-05/DEV-07 — or drop the two rows; today they promise a mechanism the spec never defines. |
 | 5 | ~~The `LINK` column (`●●● strong`) on `DSN-10`'s member rows~~. Still standing: the `SIGNAL` column (`Good` / `Weak` plus dot), `L08`; the three-dot score on `10` | Link scoring is CLU-04/CLU-19, and both ask for a **peripheral** score: CLU-04 says "not the device" and CLU-19 says "no device-level rating is shown anywhere" (§8.7.1 fixes the rendering as three bars next to the peripheral's name). | **Partly resolved 2026-12-11.** `DSN-10` no longer rates a device: the member row's fifth column is `TRANSPORT` (`Wired` / `Wi-Fi`, CLU-01's link class) and the score moved to `LEASES`, next to each peripheral's name (`Trainer · Tacx NEO 2T · ●●●`, `HR strap · Polar H10 · ●●○`, none on the lost meter), on both clients. Two older renderings remain: `L08`'s `SIGNAL` column scores the right thing (a peripheral) but as a word plus a dot rather than three bars, and `10` still scores a pairing tile — fold both into the three-bar rendering when `L08` is next touched. |
 | 6 | Tab bar (`01`, `13`) and the five-item laptop nav rail | No feature describes the navigation model. With `PLT-04` withdrawn the destinations have no requirement at all, and nothing says what the `Ride` tab shows when no ride is running. | **Unrecorded requirement.** The information architecture is real product surface and is currently specified only by the frames. |
-| 7 | ~~`New workout` primary, `L01` header (160×40)~~ | The only feature that could own it was WKT-15, the in-app editor — deleted from the requirements on 2026-12-07, so no feature owns it at all. | **Resolved 2026-12-12 — hidden, not specified.** `action-new` is `visible = false` on `L01`: the laptop library's one primary action led to a screen the spec no longer has. If SYNC-14's structured-workout import ships, that slot is where an `Import` action belongs; nothing else is promised there. |
+| 7 | ~~`New workout` primary, `L01` header (160×40)~~ | The only feature that could own it was WKT-15, the in-app editor — deleted from the requirements on 2026-12-07, so no feature owns it at all. | **Resolved 2026-12-12 — hidden, not specified.** `action-new` is `visible = false` on `L01`: the laptop library's one primary action led to a screen the spec no longer has. SYNC-17's structured-workout import (v0.4, `could`) is the one feature that could own it now, but its requirement names no manual step — the import runs behind SYNC-16's `template/library download` switch — so the slot stays hidden; an `Import` action would belong there only if one is specified. |
 | 8 | `Disconnect` destructive action, `12` and `L10` (358×56 / 200×40, `#FF6B6B`) | SYNC-16 describes four switches; SYNC-09 describes credential replacement. No feature describes disconnecting a destination, what happens to the queue, or whether rides stay queued. | **Unrecorded requirement.** A destructive action with undefined consequences on the sync queue is the riskiest unrecorded element in the file. |
 | 9 | `Version 0.1.0` label, `09`; `5 sessions · 30 to 120 min` on `L01`; `6 rides · all synced` on `L12` | PLT-10 asks for version inside exportable diagnostics, not as a bare label; no feature asks for a library or history count line. | **Cosmetic, low value.** Keep the version (it is the only place a build is identifiable) and record it; the two count subtitles are decoration and are the first thing to drop when the header needs room. |
 | 10 | `COMPONENTS` masters `search-field` and `empty-state` | No frame uses either, and no feature describes library search or an empty state. The nearest requirement is WKT-13 (template errors must not hide the rest of the library), which asks for an error state, not an empty state. | **Unrecorded requirement / dead assets.** `empty-state` is the right master for WKT-13's invalid-template case and should be used there; `search-field` has no requirement behind it at all. *(Corrected 2026-12-11: `empty-state` is used by three frames — `DSN-01 · Pair — nothing found`, `DSN-06 · No rides match — phone`, `DSN-09 · No ride logged — phone` — and was repaired; it is still not WKT-13's answer. §12.)* |
@@ -1061,8 +1062,9 @@ and says nothing about an extension, and the folder is the athlete's.
    laptop frames still carry it. The durable fix is a rail master with **no** active bar plus one
    per-frame bar, which is a sweep-sized change: recorded here, not silently half-done.
 2. **`L01`'s `New workout` primary led nowhere.** WKT-15 was deleted on 2026-12-07, so the button's
-   destination no longer exists in the spec. `action-new` is now `visible = false` on `L01`. If
-   SYNC-14's structured-workout import ships, that slot is where `Import` belongs.
+   destination no longer exists in the spec. `action-new` is now `visible = false` on `L01`. SYNC-17's
+   structured-workout import is the one feature that could own it, but it names no manual step (the
+   import runs behind SYNC-16's `template/library download` switch), so the slot stays hidden.
 
 ### 13.5 Counts
 
@@ -1470,7 +1472,8 @@ interaction (71 %)**, four `must` rows remain, and the numbers above stay as the
 
 What is deliberately not solved here: `CLU-12`'s rail is a layout decision (a settings surface has
 no chart panel), `PLT-14` cannot be settled by reading text, `DATA-08`'s rename and annotate surfaces
-are two new dialogs, and `SYNC-14`/`DEV-03` are `could` rows that v1 does not require.
+are two new dialogs, and `SYNC-17`/`DEV-03` are `could` rows — whether v0.4 needs the import is Q2's
+answer, not a coverage note.
 
 ## 19. The parity contract — 2026-12-12
 

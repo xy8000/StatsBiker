@@ -8,7 +8,7 @@ child of exactly one feature, describes one user-visible outcome, and names that
 
 Every count in this file — the header, the two tables below and the read-back at the end — is a
 block-by-block sum of **one** listing of project 135
-(`filters=[{"status":{"operator":"*","values":[""]}}]`, 400 rows) read **2026-12-13T21:45:52+01:00**,
+(`filters=[{"status":{"operator":"*","values":[""]}}]`, 400 rows) read **2026-12-13T22:11:58+01:00**,
 and counts `New` rows only: a `Rejected` row is in no total. Features are counted as `New` feature
 rows, stories and points as `New` story rows, wherever they hang — five of them still hang under a
 withdrawn feature (#681 under DEV-09, #643 under LIVE-08, #646 under LIVE-09, #781 under PLT-24,
@@ -41,19 +41,19 @@ CAP-07 on 2026-12-07.
 |---|---:|---:|---:|---:|
 | v0.1 — Ride | 138 | 72 | 103 | 364 |
 | v0.2 — History & Export | 139 | 8 | 11 | 51 |
-| v0.3 — Every trainer | 143 | 1 | 6 | 16 |
+| v0.3 — Every trainer | 143 | 1 | 4 | 6 |
 | v0.4 — Connect | 140 | 28 | 40 | 173 |
 | v0.5 — Local cluster | 141 | 29 | 45 | 243 |
 | v0.6 — TV client | 144 | 10 | 11 | 47 |
-| `Backlog` — no release | 145 | 3 | 1 | 5 |
+| `Backlog` — no release | 145 | 3 | 3 | 15 |
 | **total** | | **151** | **217** | **899** |
 
 v0.3 holds five feature rows: DEV-13 (live) and four withdrawn ones (DEV-09, LIVE-07, LIVE-08,
 LIVE-09). None of the four is in a feature column, and only LIVE-07's two stories were withdrawn
-with it — DEV-09, LIVE-08 and LIVE-09 still carry one `New` story each, one point each, which is
-why v0.3's story column stands at 6 against a single live feature. Two of those six (#547, #713)
-are stories of `Backlog` features whose own version still reads v0.3, so the feature and story
-columns of a release need not match.
+with it — DEV-09, LIVE-08 and LIVE-09 still carry one `New` story each, one point each. v0.3's
+story column stands at 4: those three plus DEV-13's three-point S1. The two stories of the
+`Backlog` features DEV-03 and DEV-12 (#547, #713) moved to the `Backlog` version on 2026-12-13 and
+are counted there, so a release's feature and story columns need not match.
 
 ## Stories per feature
 
@@ -92,7 +92,7 @@ features, three of them now void (`DATA-08`, `PLT-04` and `SYNC-14`, all withdra
 | 7 | SYNC-09 (406) | SYNC-01 (398) | SYNC-01 authenticates with the Intervals.icu credential that SYNC-09 stores and rotates |
 | 8 | SYNC-01 (398) | SYNC-07 (404) | SYNC-07 reports per-ride sync state; there is no state to report until SYNC-01 uploads |
 | 9 | SYNC-01 (398) | SYNC-10 (407) | SYNC-10's Garmin pull reuses the HTTP client, retry policy and credential handling established by SYNC-01 |
-| 10 | SYNC-10 (407) | ~~SYNC-14 (411)~~ | **void 2026-12-12:** SYNC-14 is withdrawn; only its push direction was cut, and the import it carried is now SYNC-16's `template/library download` switch — the edge still points at the withdrawn row |
+| 10 | SYNC-10 (407) | ~~SYNC-14 (411)~~ | **void 2026-12-12, not re-pointed:** SYNC-14 is `Rejected`. The import it carried is SYNC-17 (837) now, but that row names no Garmin client, credential or retry policy of SYNC-10's — it runs behind SYNC-16's `template/library download` switch — so the old justification is not re-argued, and relation 381 still points at the withdrawn row |
 | 11 | ~~PLT-02 (415)~~ | ~~PLT-04 (417)~~ | **void 2026-12-12:** PLT-04's second analysis layout was the laptop client PLT-02 ships; PLT-04 is withdrawn and no second layout is built |
 | 12 | PLT-02 (415) | PLT-14 (427) | PLT-14 asserts two clients behave alike; the laptop client of PLT-02 is the reference they are held to |
 | 13 | DEV-11 (321) | PLT-15 (428) | PLT-15's three-tap cold start depends on DEV-11 having remembered and reconnected the devices |
@@ -146,12 +146,12 @@ v0.3 and v0.6 carry no milestone.
 
 ## Verification (read back from the server)
 
-- Listing of **2026-12-13T21:45:52+01:00**: 400 rows — 161 feature rows (151 `New`, 10 `Rejected`),
+- Listing of **2026-12-13T22:11:58+01:00**: 400 rows — 161 feature rows (151 `New`, 10 `Rejected`),
   225 story rows (217 `New`, 8 `Rejected`), 9 capability rows (8 `New`, CAP-05 `Closed`), 4
   milestones and 1 task. The counts above are that listing's `New` rows.
 - Every feature and every story carries a version; every story's version equals its feature's
-  except #547 and #713, whose features sit in `Backlog` while the stories still read v0.3; 0 rows
-  without a feature parent.
+  (the #547/#713 exception closed on 2026-12-13 when their stories joined DEV-03/DEV-12 in
+  `Backlog`); 0 rows without a feature parent.
 - **218 relations**: 132 `relates` — the 131 milestone links (65 + 9 + 28 + 29) plus one
   task-to-story link (#834 → #833) — and 86 `blocks` (58 from the ten `DSN-xx` rows, 28 between
   features).

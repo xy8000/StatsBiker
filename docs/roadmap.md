@@ -1,7 +1,8 @@
 # StatsBiker release roadmap
 
 Derived from [`requirements.md`](requirements.md) and persisted in OpenProject project
-`statsbiker` (id 135). **Six releases, 150 features**, each feature in exactly one version.
+`statsbiker` (id 135). **Six releases and 151 feature rows — 148 in a release, three in
+`Backlog`** — each feature in exactly one version.
 
 The product is numbered **0.x**: every release is the next minor, and **there is no 1.0** — no
 major version, no horizon marker, no release that "marks completeness". Release order follows
@@ -15,24 +16,29 @@ stories: workouts are the shipped defaults or come from Intervals.icu and Garmin
 ## Basis
 
 Every feature counted once, grouped by capability and by priority, with the release it lands in.
-**150 features: 102 High, 39 Normal, 9 Low.**
+**151 rows: 96 High (`must`), 41 Normal (`should`) and 14 Low — the 4 `could` rows and the 10
+withdrawn ones.** A withdrawn row is counted where it was withdrawn, as a tombstone, never as work;
+the three rows the tracker defers to `Backlog` (145) are counted in that column and in no release.
 
-| Capability | Features | High | Normal | Low | v0.1 | v0.2 | v0.3 | v0.4 | v0.5 | v0.6 |
-|---|---|---|---|---|---|---|---|---|---|---|
-| CAP-01 | 17 | 12 | 2 | 3 | 13 | 0 | 4 | 0 | 0 | 0 |
-| CAP-02 | 16 | 13 | 1 | 2 | 13 | 0 | 3 | 0 | 0 | 0 |
-| CAP-03 | 27 | 25 | 2 | 0 | 26 | 0 | 0 | 1 | 0 | 0 |
-| CAP-04 | 15 | 12 | 3 | 0 | 7 | 7 | 0 | 1 | 0 | 0 |
-| CAP-06 | 17 | 11 | 4 | 2 | 0 | 0 | 0 | 17 | 0 | 0 |
-| CAP-07 | 24 | 22 | 2 | 0 | 6 | 2 | 0 | 10 | 6 | 0 |
-| CAP-08 | 23 | 3 | 19 | 1 | 0 | 0 | 0 | 0 | 23 | 0 |
-| CAP-09 | 11 | 4 | 6 | 1 | 0 | 0 | 0 | 0 | 0 | 11 |
-| **Total** | **150** | **102** | **39** | **9** | **65** | **9** | **7** | **29** | **29** | **11** |
+| Capability | Features | High | Normal | Low | v0.1 | v0.2 | v0.3 | v0.4 | v0.5 | v0.6 | `Backlog` |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| CAP-01 | 17 | 12 | 2 | 3 | 13 | 0 | 2 | 0 | 0 | 0 | 2 |
+| CAP-02 | 17 | 14 | 0 | 3 | 14 | 0 | 3 | 0 | 0 | 0 | 0 |
+| CAP-03 | 27 | 24 | 2 | 1 | 26 | 0 | 0 | 1 | 0 | 0 | 0 |
+| CAP-04 | 15 | 12 | 2 | 1 | 7 | 7 | 0 | 1 | 0 | 0 | 0 |
+| CAP-06 | 17 | 11 | 4 | 2 | 0 | 0 | 0 | 17 | 0 | 0 | 0 |
+| CAP-07 | 24 | 20 | 2 | 2 | 6 | 2 | 0 | 10 | 6 | 0 | 0 |
+| CAP-08 | 23 | 3 | 19 | 1 | 0 | 0 | 0 | 0 | 23 | 0 | 0 |
+| CAP-09 | 11 | 0 | 10 | 1 | 0 | 0 | 0 | 0 | 0 | 10 | 1 |
+| **Total** | **151** | **96** | **41** | **14** | **66** | **9** | **5** | **29** | **29** | **10** | **3** |
 
-The three withdrawn features (DEV-09 calibration, LIVE-08 deviation alarm, LIVE-09) keep their
-IDs and carry no work; they sit in v0.3 with the trainer and layout breadth they were withdrawn
-from, so that no release claims their story points. Story points are in `storyPoints` on the
-stories: **212 stories, 876 points**.
+The ten withdrawn features keep their IDs and carry no work, each in the release it was withdrawn
+from: DEV-09 (calibration), LIVE-08 (deviation alarm), LIVE-09 and LIVE-07 (metric picker) in v0.3,
+SYNC-14 (Garmin workout push) and PLT-24 (editable pre-ride fields) in v0.4, CLU-14 (session across
+networks) in v0.5, DATA-08 (ride editing) and PLT-04 (the second layout) in v0.2, WKT-28 (duration
+control) in v0.1. No release claims their story points. Story points are in `storyPoints` on the
+stories: **217 stories, 899 points** — 214 stories and 884 points in the six releases, 3 stories and
+15 points in `Backlog`.
 
 ## How the assignment was made
 
@@ -64,24 +70,25 @@ stories: **212 stories, 876 points**.
 4. **DEV-13** (one peripheral over several transports, High) is in **v0.3**. It needs the second
    transport that only arrives with the ANT+ adapter (DEV-03); there is nothing to choose between
    on a BLE-only client.
-5. **PLT-15, PLT-24** (three-tap start, pre-ride check edited in place, both High) are in
-   **v0.4** rather than v0.1: the ride loop does not depend on the tap budget, the beta's
-   first-run path does.
+5. **PLT-15** (three-tap start, High) is in **v0.4** rather than v0.1: the ride loop does not
+   depend on the tap budget, the beta's first-run path does. **PLT-24** (editable pre-ride fields)
+   also stayed in v0.4, as a withdrawn row — no work, no points.
 6. **SYNC-17** is in **v0.4 Connect** as an **import** (`could`): structured workouts come in from
    Garmin and Intervals.icu. The push direction was withdrawn on 2026-12-07 and its row followed on
    2026-12-12 (SYNC-14) — there is no workout editor and no ZWO/ERG/MRC import, so the library is fed
    by the shipped defaults and by these two services.
-7. **LIVE-07** (metric and layout picker, Normal) is in **v0.3** with the trainer breadth, not
-   later: it is the layout half of "every trainer and every layout". **WKT-25** (restore starter
-   workouts) is in **v0.4** with the library work, **PLT-10** (local diagnostics) with the beta's
-   operator tools.
+7. **LIVE-07** (metric and layout picker, Normal) sat in **v0.3** with the trainer breadth until it
+   was withdrawn on 2026-12-12: it was the layout half of "every trainer and every layout", not a
+   later release's work. **WKT-25** (restore starter workouts) is in **v0.4** with the library work,
+   **PLT-10** (local diagnostics) with the beta's operator tools.
 8. **PLT-02** names the Linux client first and Windows second; it is versioned in v0.1 with the
    Linux target, and the Windows target is built with the beta install work in v0.4. Neither
    milestone claims more than its AC tests: M1 requires the Linux client, M3 the Android build
    beside it.
-9. **TV-10** (the Google TV build, formerly PLT-23) is in **v0.6**, after the cluster: the TV is a
-   display-only member of a cluster session and has nothing to render until the cluster runs. It
-   moved to **CAP-09** on 2026-12-07, because the build belongs to the TV client rather than to
+9. **TV-10** (the Google TV build, formerly PLT-23) left **v0.6** for `Backlog` on 2026-12-12: the
+   TV is a display-only member of a cluster session and has nothing to render until the cluster
+   runs; the nine client behaviours stay in v0.6 and only the store build waits. It moved to
+   **CAP-09** on 2026-12-07, because the build belongs to the TV client rather than to
    platform and operations.
 10. **DEV-09, LIVE-08, LIVE-09** are withdrawn and sit in **v0.3** as tombstones — no work, no
     points, and no release claims them.
@@ -111,7 +118,7 @@ additional, and their story points are design points, not delivery points.
 
 ## v0.1 — Ride
 
-OpenProject version **138**, 2027-01-31 → 2027-05-31. **65 features, 97 stories, 343 points.**
+OpenProject version **138**, 2027-01-31 → 2027-05-31. **66 features, 103 stories, 364 points.**
 
 **Theme.** The smallest release in which a rider can train and keep the ride: one client (the
 Linux laptop build), one trainer over BLE, ERG and SIM, a workout chosen from the folder library
@@ -121,11 +128,11 @@ finalised once at the end. No network, no account, no second device.
 | Capability | Features in this release | Features |
 |---|---|---|
 | CAP-01 | DEV-01, DEV-02, DEV-04…DEV-08, DEV-10, DEV-11, ERG-01…ERG-04 | 13 of 17 |
-| CAP-02 | LIVE-01…LIVE-06, LIVE-10, LIVE-11, NTC-01…NTC-04, ANA-11 | 13 of 16 |
+| CAP-02 | LIVE-01…LIVE-06, LIVE-10…LIVE-12, NTC-01…NTC-04, ANA-11 | 14 of 17 |
 | CAP-03 | WKT-01…WKT-13, WKT-16…WKT-24, WKT-26…WKT-28, ACT-02 | 26 of 27 |
 | CAP-04 | DATA-01, DATA-02, DATA-06, DATA-11…DATA-14 | 7 of 15 |
 | CAP-07 | PLT-02, PLT-14, PLT-16…PLT-19 | 6 of 24 |
-| **Total** | | **65** |
+| **Total** | | **66** |
 
 **Ships when these hold.**
 
@@ -163,7 +170,8 @@ finalised once at the end. No network, no account, no second device.
 - Analysis — not in the product: CAP-05 is closed (2026-12-07) and analysis runs in Intervals.icu.
   ANA-10 (CAP-04) and ANA-12 (CAP-07) are v0.2 data and athlete rules; ANA-11 is the v0.1 zone
   model above.
-- Every trainer and every radio — DEV-03, DEV-12, DEV-13, LIVE-07 (v0.3).
+- Every trainer and every radio — DEV-13 (v0.3); DEV-03 and DEV-12 are `Backlog` rows, and
+  LIVE-07 is withdrawn.
 - Intervals.icu upload, queue, conflicts, credentials, athlete-value sync, Garmin and Strava
   import, workout import, the four switches — CAP-06 (v0.4).
 - Backup and restore — DATA-10 (v0.4).
@@ -174,11 +182,11 @@ finalised once at the end. No network, no account, no second device.
 - Pairing, replication between devices, client parity and the trainer lease — PLT-03,
   PLT-06…PLT-08, PLT-13, PLT-20 (v0.5).
 - The whole local cluster — CAP-08 (v0.5).
-- The Google TV build — TV-10, CAP-09 (v0.6).
+- The TV client — CAP-09 (v0.6); the store build TV-10 sits in `Backlog`, not in v0.6.
 
 ## v0.2 — History & Export
 
-OpenProject version **139**, 2027-05-31 → 2027-09-30. **9 features, 13 stories, 57 points.**
+OpenProject version **139**, 2027-05-31 → 2027-09-30. **9 features, 11 stories, 51 points.**
 
 **Theme.** Everything the stored ride can be asked after it ends: a history list with filters that
 stay put, the whole-ride graph, lossless export, and the stored-snapshot rule that keeps a
@@ -189,7 +197,7 @@ analysis runs in Intervals.icu.
 | Capability | Features in this release | Features |
 |---|---|---|
 | CAP-04 | DATA-03…DATA-05, DATA-07…DATA-09, ANA-10 | 7 of 15 |
-| CAP-07 | ANA-12 | 1 of 23 |
+| CAP-07 | ANA-12, PLT-04 (withdrawn) | 2 of 24 |
 | **Total** | | **9** |
 
 **Ships when these hold.**
@@ -217,38 +225,37 @@ analysis runs in Intervals.icu.
 - Intervals.icu, credentials, queue, switches — CAP-06 (v0.4).
 - Installable builds, migrations, setup screen, background recording — PLT-01, PLT-05, PLT-09,
   PLT-12, PLT-21, PLT-22 (v0.4).
-- ANT+, vendor trainer services, multi-transport identity, the layout picker — DEV-03, DEV-12,
-  DEV-13, LIVE-07 (v0.3).
+- ANT+, vendor trainer services, multi-transport identity, the layout picker — DEV-13 (v0.3);
+  DEV-03 and DEV-12 sit in `Backlog` and LIVE-07 is withdrawn.
 - Cluster, pairing, replication — CAP-08, PLT-03, PLT-06…PLT-08 (v0.5).
-- The TV build — TV-10, CAP-09 (v0.6).
+- The TV client — CAP-09 (v0.6); the store build TV-10 sits in `Backlog`, not in v0.6.
 
 ## v0.3 — Every trainer
 
-OpenProject version **143**, 2027-09-30 → 2028-01-31. **7 features (4 live, 3 withdrawn),
-8 stories, 21 points.**
+OpenProject version **143**, 2027-09-30 → 2028-01-31. **5 features (1 live, 4 withdrawn),
+4 stories, 6 points.**
 
-**Theme.** Connectivity and layout breadth before anything that needs a second device: every
-trainer the rider actually owns, every radio it speaks, every layout the screen can show. ANT+
-FE-C beside BLE, vendor trainer services (Wahoo, Tacx), one peripheral reachable over two
-transports treated as one entry, and the metric and layout picker. Nothing here needs a peer, a
-server or an account.
+**Theme.** The second transport, and nothing else: one peripheral reachable over BLE and ANT+ that
+the operator assigns to one device instead of choosing between two. The trainer and radio breadth
+this release was named for — ANT+ FE-C (DEV-03) and the vendor trainer services (DEV-12) — moved to
+`Backlog` on 2026-12-12, and the metric and layout picker (LIVE-07) was withdrawn the same day, so
+DEV-13 is the only live feature here. Nothing in it needs a peer, a server or an account.
 
 | Capability | Features in this release | Features |
 |---|---|---|
-| CAP-01 | DEV-03, DEV-12, DEV-13 (+ DEV-09, withdrawn) | 4 of 17 |
-| CAP-02 | LIVE-07 (+ LIVE-08, LIVE-09, withdrawn) | 3 of 16 |
-| **Total** | | **7** |
+| CAP-01 | DEV-13 (+ DEV-09, withdrawn; DEV-03 and DEV-12 are in `Backlog`) | 2 of 17 |
+| CAP-02 | LIVE-07, LIVE-08, LIVE-09 (all withdrawn) | 3 of 17 |
+| **Total** | | **5** |
 
 **Ships when these hold.**
 
 - **CAP-01 AC9** — a peripheral reachable over BLE and ANT+ is one entry the operator assigns to
   one device, not two devices to choose between.
-- **DEV-03** — an ANT+ FE-C trainer is discovered and controlled with the same ERG and SIM
-  behaviour as the BLE path, through an adapter the operator plugs in.
-- **DEV-12** — a vendor service (Wahoo CPS, Tacx) that exposes control is used where it exists,
-  and the screen names which path is in force.
-- **LIVE-07** — the athlete chooses which metrics are shown on the ride screen, and the choice is
-  remembered per client.
+
+**Not shipped from this release.** DEV-03 (ANT+ FE-C) and DEV-12 (vendor trainer services) sit in
+`Backlog` (2026-12-12) and LIVE-07 (metric and layout picker) is withdrawn (2026-12-12), so DEV-13
+is the release's only live feature — and the ANT+ half of its own acceptance still depends on the
+adapter DEV-03 describes.
 
 **Not in v0.3.**
 
@@ -257,7 +264,7 @@ server or an account.
 - Backup and restore, schema migrations, installable Android and Windows builds — DATA-10,
   PLT-09, PLT-01, PLT-05 (v0.4).
 - The cluster and its prerequisites — CAP-08, PLT-03, PLT-06…PLT-08, PLT-13, PLT-20 (v0.5).
-- The TV build — TV-10, CAP-09 (v0.6).
+- The TV client — CAP-09 (v0.6); the store build TV-10 sits in `Backlog`, not in v0.6.
 - DEV-09 (calibration), LIVE-08 (deviation alarm) and LIVE-09 are withdrawn: no work, no points.
 
 ## v0.4 — Connect
@@ -313,16 +320,17 @@ the screen off, local diagnostics.
   established-implementation audit — PLT-03, PLT-06…PLT-08, PLT-20 (v0.5).
 - Client parity of a peer speaking an incompatible protocol version — PLT-13 (v0.5).
 - The whole local cluster — CAP-08 (v0.5).
-- The Google TV build — TV-10, CAP-09 (v0.6).
+- The TV client — CAP-09 (v0.6); the store build TV-10 sits in `Backlog`, not in v0.6.
 - Pushing workouts to Garmin — not in the product: the workout row is import only (SYNC-17, reversed
   2026-12-07), and the push row it replaced is withdrawn (SYNC-14).
 - ZWO/ERG/MRC import and the in-app workout editor — removed: WKT-14 and WKT-15 were deleted with
   their stories on 2026-12-07.
-- iOS: not a target (no macOS host). A ride spanning two networks: CLU-14, `could`, needs a relay.
+- iOS: not a target (no macOS host). A ride spanning two networks: CLU-14, withdrawn 2026-12-12 —
+  it needs a relay.
 
 ## v0.5 — Local cluster
 
-OpenProject version **141**, 2028-05-31 → 2028-11-30. **29 features, 44 stories, 238 points.**
+OpenProject version **141**, 2028-05-31 → 2028-11-30. **29 features, 45 stories, 243 points.**
 
 **Theme.** Two or more of the operator's devices working one session on the local WLAN, and the
 platform work that only a second device can justify: a complete replica on every device,
@@ -333,7 +341,7 @@ being killed mid-interval. There is no server anywhere in the product.
 | Capability | Features in this release | Features |
 |---|---|---|
 | CAP-07 | PLT-03, PLT-06…PLT-08, PLT-13, PLT-20 | 6 of 24 |
-| CAP-08 | CLU-01…CLU-23 | 23 of 23 |
+| CAP-08 | CLU-01…CLU-23 (CLU-14 withdrawn) | 23 of 23 |
 | **Total** | | **29** |
 
 **Ships when these hold.**
@@ -359,25 +367,26 @@ being killed mid-interval. There is no server anywhere in the product.
 
 **Not in v0.5.**
 
-- The TV build — TV-10, CAP-09 (v0.6). The TV is a display-only member of this session and is built
-  after it.
+- The TV client — CAP-09 (v0.6); the store build TV-10 sits in `Backlog`, not in v0.6. The TV is a
+  display-only member of this session and is built after it.
 - Nothing else: the 29 features above are the whole cluster, and every one of them is in this
   release.
 
 ## v0.6 — TV client
 
-OpenProject version **144**, 2028-11-30 → 2029-02-28. **11 features, 12 stories, 52 points.**
+OpenProject version **144**, 2028-11-30 → 2029-02-28. **10 features, 11 stories, 47 points.**
 
 **Theme.** The TV as a defined product surface, not an extra build: a read-only member of a local
 session. It joins with one `Connect`, renders the workout the laptop or phone is running at 10-foot
 density with no controls at all, reports connected / paused / Main gone without a dialog, is removed
 from another device, and reconnects on its own. The two screens are designed before they are built
-(TV-11); the Google TV build ships them (TV-10).
+(TV-11); the store build that would ship them (TV-10) is deferred to `Backlog` (2026-12-12), so no
+store build is part of this release.
 
 | Capability | Features in this release | Features |
 |---|---|---|
-| CAP-09 | TV-01…TV-11 | 11 of 11 |
-| **Total** | | **11** |
+| CAP-09 | TV-01…TV-09, TV-11 (TV-10 is in `Backlog`) | 10 of 11 |
+| **Total** | | **10** |
 
 **Ships when these hold.**
 
@@ -397,8 +406,6 @@ from another device, and reconnects on its own. The two screens are designed bef
   silence from the Main or a Main restart is followed by an unattended rejoin of the same session.
 - **TV-09** — the device stores only the last session identifier; no ride data, metrics or settings,
   and clearing it makes the next start a first run.
-- **TV-10** — a store-installable Google TV build renders the workout layout at ten feet, with the
-  remote reaching the single `Connect` on the idle screen and nothing on the live screen.
 - **TV-11** — two 1920×1080 Penpot frames exist before the build: an idle/connect screen with
   exactly one focusable action and a live screen with zero interactive elements, on the existing
   canvas, text and brand tokens and type scale, with zone colours Z1–Z7 on the progress band and
@@ -407,14 +414,29 @@ from another device, and reconnects on its own. The two screens are designed bef
 **Relations.** TV-05 is blocked by CLU-13 (450), TV-03 by LIVE-01 (328) and TV-07 by CLU-02's
 removal path (439). No other dependency crosses the release, and the three edges form no cycle.
 
-**Not in v0.6.** Everything already shipped, and everything the cluster did not include. There is
-no milestone for this release: one capability with one client is not a checkpoint.
+**Not in v0.6.** The store build TV-10, which sits in `Backlog` (2026-12-12) — the screens it would
+ship are TV-11's two frames. Everything else already shipped, and everything the cluster did not
+include. There is no milestone for this release: one capability with one client is not a checkpoint.
+
+## `Backlog` — no release
+
+OpenProject version **145**. **3 features, 3 stories, 15 points**, all `could`, one five-point story
+each — DEV-03 S1, DEV-12 S1 and TV-10 S1.
+
+- **DEV-03** (ANT+ FE-C) and **DEV-12** (vendor trainer services) left v0.3 on 2026-12-12: neither
+  is committed to v1, and neither owes a design.
+- **TV-10** (the store-installable Google TV build) left v0.6 on 2026-12-12: the nine client
+  behaviours are v0.6, the store listing is not. Its design (TV-11) stays in v0.6.
+
+A `Backlog` row is `could` in the requirements document (§1.1: `could` is the word for backlog), so
+nothing in a release depends on it. `SYNC-17` is the fourth `could` row and the only one outside this
+version — Q2 lands the workout import in v0.4 with the rest of the sync work.
 
 ## Milestones
 
 Checkpoints, not releases. Each closes only when the acceptance criteria it names hold; the
-release it belongs to may continue afterwards. v0.3 and v0.6 carry none: v0.3 is four hardware
-features whose acceptance is the device matrix, and v0.6 is one capability with one client.
+release it belongs to may continue afterwards. v0.3 and v0.6 carry none: v0.3 is one hardware
+feature (DEV-13) whose acceptance is the device matrix, and v0.6 is one capability with one client.
 
 | ID | Milestone | Release | Due | Parent | Features gated |
 |---|---|---|---|---|---|
