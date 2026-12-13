@@ -51,9 +51,14 @@ CAP-07 on 2026-12-07.
 v0.3 holds five feature rows: DEV-13 (live) and four withdrawn ones (DEV-09, LIVE-07, LIVE-08,
 LIVE-09). None of the four is in a feature column, and only LIVE-07's two stories were withdrawn
 with it — DEV-09, LIVE-08 and LIVE-09 still carry one `New` story each, one point each. v0.3's
-story column stands at 4: those three plus DEV-13's three-point S1. The two stories of the
-`Backlog` features DEV-03 and DEV-12 (#547, #713) moved to the `Backlog` version on 2026-12-13 and
-are counted there, so a release's feature and story columns need not match.
+story column stands at 4: those three plus DEV-13's three-point S1, which is why a release's story
+column can outnumber its live feature column.
+
+The two stories of the `Backlog` features DEV-03 and DEV-12 (#547, #713) followed their features on
+2026-12-13 (journals 1670/1671, v0.3 → `Backlog`) and read `Backlog` themselves: both features are
+`could` rows with no v1 commitment (§3 of `docs/requirements.md`), so a story does not stay in a
+release its feature has left. `Backlog` therefore carries all three of its stories, one five-point
+slice per feature, and every story's version equals its feature's.
 
 ## Stories per feature
 
@@ -158,9 +163,9 @@ v0.3 and v0.6 carry no milestone, and their features carry no milestone link eit
 - Listing of **2026-12-13T22:18:51+01:00**: 400 rows — 161 feature rows (151 `New`, 10 `Rejected`),
   225 story rows (217 `New`, 8 `Rejected`), 9 capability rows (8 `New`, CAP-05 `Closed`), 4
   milestones and 1 task. The counts above are that listing's `New` rows.
-- Every feature and every story carries a version; every story's version equals its feature's
-  (the #547/#713 exception closed on 2026-12-13 when their stories joined DEV-03/DEV-12 in
-  `Backlog`); 0 rows without a feature parent.
+- Every feature and every story carries a version, and all **225** story rows carry the same version
+  as their feature: the #547/#713 pair read v0.3 against two `Backlog` features until both moved at
+  2026-12-13T20:49Z (journals 1670/1671); 0 rows without a feature parent.
 - **230 relations**: 144 `relates` — the 143 milestone links (73 + 10 + 30 + 30) plus one
   task-to-story link (#834 → #833) — and 86 `blocks` (58 from the ten `DSN-xx` rows, 28 between
   features).
