@@ -1,18 +1,19 @@
 # Story hierarchy — StatsBiker
 
 The tracking hierarchy: **Capability → Feature → Story**. Eight capabilities own **151
-features**, and the features own **219 user stories** worth **907 story points**. PLT-04 is withdrawn
+features**, and the features own **216 user stories** worth **904 story points**. PLT-04 is withdrawn
 (2026-12-12): its two stories, 3 points each, are withdrawn with it and are not in these totals. A story is a
 child of exactly one feature, describes one user-visible outcome, and names that feature in its
 `## Feature` section. Points are in `storyPoints`, the release in `version`.
 
 Every count in this file — the header, the two tables below and the read-back at the end — is a
 block-by-block sum of **one** listing of project 135
-(`filters=[{"status":{"operator":"*","values":[""]}}]`, 402 rows) read **2026-12-13T22:22:32+01:00**,
+(`filters=[{"status":{"operator":"*","values":[""]}}]`, 402 rows) read **2026-12-13T22:24:30+01:00**,
 and counts `New` rows only: a `Rejected` row is in no total. Features are counted as `New` feature
-rows, stories and points as `New` story rows, wherever they hang — five of them still hang under a
-withdrawn feature (#681 under DEV-09, #643 under LIVE-08, #646 under LIVE-09, #781 under PLT-24,
-#742 under CLU-14) and are counted because the tracker keeps them `New`.
+rows, stories and points as `New` story rows, wherever they hang — two of them still hang under a
+withdrawn feature (#781 under PLT-24, #742 under CLU-14) and are counted because the tracker keeps
+them `New`. Three more hung there until 2026-12-13 — #681 under DEV-09, #643 under LIVE-08, #646 under
+LIVE-09 — and were withdrawn with their features; they are in no total now.
 
 The product is numbered **0.x**: six minor releases and **no 1.0** — there is no major version and
 no horizon marker. The tracker's seventh version row, `Backlog` (145), holds the three rows that
@@ -22,15 +23,15 @@ are committed to no release (DEV-03, DEV-12, TV-10).
 
 | capability | features | stories | points |
 |---|---:|---:|---:|
-| CAP-01 Ride capture and device connectivity | 17 | 21 | 69 |
-| CAP-02 Live view and graphs | 16 | 31 | 95 |
+| CAP-01 Ride capture and device connectivity | 17 | 20 | 68 |
+| CAP-02 Live view and graphs | 16 | 29 | 93 |
 | CAP-03 Workout library and execution | 28 | 42 | 135 |
 | CAP-04 Ride persistence and history | 15 | 20 | 105 |
 | CAP-06 Interoperability and sync | 17 | 22 | 88 |
 | CAP-07 Platform and operations | 24 | 34 | 157 |
 | CAP-08 Local multi-device cluster | 23 | 37 | 206 |
 | CAP-09 TV client | 11 | 12 | 52 |
-| **total** | **151** | **219** | **907** |
+| **total** | **151** | **216** | **904** |
 
 CAP-05 (Analysis) is closed with no feature rows; its surviving rules moved to CAP-02, CAP-04 and
 CAP-07 on 2026-12-07.
@@ -41,18 +42,18 @@ CAP-07 on 2026-12-07.
 |---|---:|---:|---:|---:|
 | v0.1 — Ride | 138 | 72 | 105 | 372 |
 | v0.2 — History & Export | 139 | 8 | 11 | 51 |
-| v0.3 — Every trainer | 143 | 1 | 4 | 6 |
+| v0.3 — Every trainer | 143 | 1 | 1 | 3 |
 | v0.4 — Connect | 140 | 28 | 40 | 173 |
 | v0.5 — Local cluster | 141 | 29 | 45 | 243 |
 | v0.6 — TV client | 144 | 10 | 11 | 47 |
 | `Backlog` — no release | 145 | 3 | 3 | 15 |
-| **total** | | **151** | **219** | **907** |
+| **total** | | **151** | **216** | **904** |
 
 v0.3 holds five feature rows: DEV-13 (live) and four withdrawn ones (DEV-09, LIVE-07, LIVE-08,
-LIVE-09). None of the four is in a feature column, and only LIVE-07's two stories were withdrawn
-with it — DEV-09, LIVE-08 and LIVE-09 still carry one `New` story each, one point each. v0.3's
-story column stands at 4: those three plus DEV-13's three-point S1, which is why a release's story
-column can outnumber its live feature column.
+LIVE-09). None of the four is in a feature column, and their stories were withdrawn with them —
+LIVE-07's two on 2026-12-12, and the single story of DEV-09, LIVE-08 and LIVE-09 on 2026-12-13 — so
+v0.3's story and point columns carry DEV-13's three-point S1 alone: **1 story, 3 points**. Here the
+story column equals the live feature column, as it does in `Backlog` (3 / 3) and in no release.
 
 The two stories of the `Backlog` features DEV-03 and DEV-12 (#547, #713) followed their features on
 2026-12-13 (journals 1670/1671, v0.3 → `Backlog`) and read `Backlog` themselves: both features are
@@ -75,8 +76,8 @@ empty. A withdrawn S1 leaves its siblings' numbers where they are (PLT-24 keeps 
 | 1 | 94 | 94 |
 | **total** | **151** | **214** |
 
-The 214 sit under the 151 live features (4 + 12 + 104 + 94); the five `New` stories under
-withdrawn features add 5 and make the listing's `New` count **219**.
+The 214 sit under the 151 live features (4 + 12 + 104 + 94); the two `New` stories under
+withdrawn features (#781, #742) add 2 and make the listing's `New` count **216**.
 
 ## Dependencies
 
@@ -160,9 +161,14 @@ v0.3 and v0.6 carry no milestone, and their features carry no milestone link eit
 
 ## Verification (read back from the server)
 
-- Listing of **2026-12-13T22:22:32+01:00**: 402 rows — 161 feature rows (151 `New`, 10 `Rejected`),
-  227 story rows (219 `New`, 8 `Rejected`), 9 capability rows (8 `New`, CAP-05 `Closed`), 4
+- Listing of **2026-12-13T22:24:30+01:00**: 402 rows — 161 feature rows (151 `New`, 10 `Rejected`),
+  227 story rows (216 `New`, 11 `Rejected`), 9 capability rows (8 `New`, CAP-05 `Closed`), 4
   milestones and 1 task. The counts above are that listing's `New` rows.
+- **#681 (DEV-09 S1), #643 (LIVE-08 S1) and #646 (LIVE-09 S1)** were withdrawn on 2026-12-13: each
+  now reads `Rejected`, carries the `Withdrawn …` marker in its subject and a `## Decision` section
+  quoting its parent's withdrawal row; the `storyPoints` field was left at its 1 point, the way
+  LIVE-07's, PLT-24's and CLU-14's withdrawn stories keep theirs, and no total counts it. Their
+  parent rows were not written — the three features still read `Rejected`, v0.3, `Low`.
 - LIVE-12 (#835) carries **two** `New` stories and no longer sits in the `0` bucket: #838 (5 points,
   the paused state) and #839 (3 points, the resume and its 5 s lead-in), both parented to #835, both
   `High` in v0.1, both naming the feature in their `## Feature` block. No field of #835 itself was

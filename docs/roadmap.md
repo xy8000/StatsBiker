@@ -37,7 +37,7 @@ from: DEV-09 (calibration), LIVE-08 (deviation alarm), LIVE-09 and LIVE-07 (metr
 SYNC-14 (Garmin workout push) and PLT-24 (editable pre-ride fields) in v0.4, CLU-14 (session across
 networks) in v0.5, DATA-08 (ride editing) and PLT-04 (the second layout) in v0.2, WKT-28 (duration
 control) in v0.1. No release claims their story points. Story points are in `storyPoints` on the
-stories: **217 stories, 899 points** — 214 stories and 884 points in the six releases, 3 stories and
+stories: **216 stories, 904 points** — 213 stories and 889 points in the six releases, 3 stories and
 15 points in `Backlog`.
 
 ## How the assignment was made
@@ -118,7 +118,7 @@ additional, and their story points are design points, not delivery points.
 
 ## v0.1 — Ride
 
-OpenProject version **138**, 2027-01-31 → 2027-05-31. **66 features, 103 stories, 364 points.**
+OpenProject version **138**, 2027-01-31 → 2027-05-31. **66 features, 105 stories, 372 points.**
 
 **Theme.** The smallest release in which a rider can train and keep the ride: one client (the
 Linux laptop build), one trainer over BLE, ERG and SIM, a workout chosen from the folder library
@@ -233,7 +233,7 @@ analysis runs in Intervals.icu.
 ## v0.3 — Every trainer
 
 OpenProject version **143**, 2027-09-30 → 2028-01-31. **5 features (1 live, 4 withdrawn),
-4 stories, 6 points.**
+1 story, 3 points.**
 
 **Theme.** The second transport, and nothing else: one peripheral reachable over BLE and ANT+ that
 the operator assigns to one device instead of choosing between two. The trainer and radio breadth
