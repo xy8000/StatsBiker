@@ -59,7 +59,7 @@ claim it.
 | `12 Sync` | m | The existing `Intervals.icu` destination plus the two new entries `Strava` and `Garmin Connect` (`Not connected`), a `Field mapping` row, the four category switches, and the queue: `Strava upload` `Later · next attempt 15:10` and `Garmin Connect` `importing 12 of 40 · cancel?` (`Importing`, §27). |
 | `13 History` | m | Five ride rows (date, `1:04:12 · 512 kJ`, `synced` / `not synced` / `local only`) under `DECEMBER 2026` and a tab bar. No filter, no workout name column, no row action. |
 | `L01 Workouts` | L | The laptop library: nav rail, `Workouts` / `5 sessions · 30 to 120 min`, `YOUR WORKOUTS` plus 30 / 60 / 90 / 2 HOURS groups, 108-high rows with a 420×68 preview, and `New workout` in the header. No primary action and no row start. |
-| `L02 Ready to ride` | L | The laptop pre-ride check: `4 sensors ready · ERG` in the header, three `cmp / stepper` instances at `489,13004` / `13100` / `13196` (FTP 225 W · max HR 185 bpm · scale 100 %) with their bounds and no Settings path, a `MODE` ERG\|SIM segmented control, a five-row category/device/status table including `Second power — Not selected`, and `Back` / `GO`. |
+| `L02 Ready to ride` | L | The laptop pre-ride check: `4 sensors ready · ERG` in the header, three `cmp / stepper` instances at `264,13004` / `13100` / `13196`, 640 × 96 each (FTP 225 W · max HR 185 bpm · scale 100 %) with their bounds and no Settings path, a `MODE` ERG\|SIM segmented control, a five-row category/device/status table including `Second power — Not selected`, and `Back` / `GO`. |
 | `L03 Ride` | L | The laptop live ride: power `206 W` with `+3 W vs target`, `TARGET 203 W · Z3`, HR / cadence / interval-left trio, an `INTERVALS 5/7 done` queue, a 984×484 two-axis graph with a POWER/TARGET/HEART RATE legend, a block overview strip, a five-cell session strip, and a bar with `Pause` / `Lap` / `End`, device chips and `ERG\|SIM`. |
 | `L04 Summary` | L | The laptop summary: six 32/600 stats, a zone bar, a full zone table (`ZONE / TIME / SHARE / AVG W / AVG HR`, Z1–Z7 with names plus the `of which SS` note), `Synced to Intervals.icu`, and `Done` plus a `Details` header action. |
 | `L05 Free ride` | L | The laptop free ride: `ELAPSED 12:41` with `AVG POWER 214 W · NO PLAN`, a 2×2 stat grid (power, heart rate `N.A.`, cadence, resistance) with averages, `No target — resistance is yours.`, and `End` / `Pause` with SIM active. No gauge, no graph. |
@@ -345,7 +345,7 @@ One stored value, two presentations. Neither screen carries a Settings link or a
 | Frame | Box | Presentation | Value · bounds |
 |---|---|---|---|
 | `03 Pre-ride check` | `0, 3300`, 390 × 844 | read-only, `16, 3677` / `3749` / `3821`, 358 × 56 each | `225 W` · `185 bpm` · `100 %` |
-| `L02 Ready to ride` | `0, 12900`, 1440 × 900 | three `cmp / stepper` at `489, 13004` / `13100` / `13196`, 190 × 96 each | `225 W` — `150 – 300 W`; `185 bpm` — `150 – 220 bpm`; `100 %` — `50 – 200 %` |
+| `L02 Ready to ride` | `0, 12900`, 1440 × 900 | three `cmp / stepper` at `264, 13004` / `13100` / `13196`, 640 × 96 each, stacked in the flex column `setup-column` (`−` 44 × 44 at 264, value slot 86 × 44 at 541, `+` 44 × 44 at 860) | `225 W` — `150 – 300 W`; `185 bpm` — `150 – 220 bpm`; `100 %` — `50 – 200 %` |
 
 The `L02` steppers are real component instances (`isComponentInstance()` true) and write to the
 stored settings. Removed copy: three `Settings ›` links on `03`, three `Set in Settings ›` links on
@@ -376,7 +376,9 @@ frame), so no trace, block, gridline or tick moved with the rule.
 ### 22.4 Verification
 
 - Page: 115 roots (three frames gone); `0` root-level overlaps added.
-- `L02`: three instances read back at `489,13004` / `13100` / `13196`, 190 × 96; values and units
+- `L02`: the 16:17 read-back was `489,13004` / `13100` / `13196`, 190 × 96 — that is the
+  pre-re-layout geometry; at 16:51, 34 minutes later, `526c429` moved the rows onto the 640 column,
+  so a read on 2026-12-13 gives `264,13004` / `13100` / `13196`, 640 × 96 each; values and units
   `225 W`, `185 bpm`, `100 %`; bounds as above; 0 text overlaps in the frame.
 - `03`: three read-only rows unchanged; text-overlap count unchanged at 2 (title/subtitle and the
   duration label/value, both pre-existing).
@@ -1680,7 +1682,8 @@ hints).
 The three `03` rows are the same read-only rows in both passes; on `L02` no read-only box and no
 Settings link remains. The `L02` boxes are the `cmp / stepper` instance whose geometry §22.2 records
 — that instance was re-laid out to the 640 px setup column later on 2026-12-12 (`laptop-screens.md`,
-`L02`), so §22.2's 190 × 96 box is the earlier geometry, not today's.
+`L02`), so the `190 × 96` in §22.2's 16:17 read-back is the earlier geometry, not today's; the live
+box is `640 × 96` at `264,13004`.
 
 ### 21.4 Counts
 
