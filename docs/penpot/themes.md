@@ -169,3 +169,39 @@ before that point are real. What is **not** confirmed: that the file is saved wi
 `Dark` active. On the next connection, read it and, if `Light` is still active, call
 `tokens.themes.find(t => t.name === 'Dark').toggleActive()` — idempotent, and it
 restores the shipped rendering. No other write is pending.
+
+## 8. Button-label contrast in Light
+
+The operator switched the file to `Light` on 2026-12-13 and reported labels that
+do not read on the light canvas. Swept every button-like label (`button-*`,
+`btn-*`, `slot-*`, `action-*`, `segmented-*`, `chip`), 10 roots per call: label
+fill, the opaque fill actually painted behind it (z-order **and** bounds
+overlap — a covering sibling, not the nearest ancestor), WCAG ratio. Hidden
+`void-*` variant boards are excluded, otherwise their stacked rows read as
+false failures (a `Cancel` label "on brand" at 3.55 was a hidden copy under a
+visible row).
+
+**525 label/background pairs.** Light: **524 at or above 4.5:1**; the one
+exception is `COMPONENTS · slot-hint` "Body slot · 358 × 13"
+(`text.disabled` `#9AA3B0` on `#FFFFFF`, **2.55**) — a disabled placeholder in
+the catalogue, WCAG 1.4.3 exempt, left as is. Worst real label pair: **5.12**
+(`on-brand` on `accent.brand`).
+
+Three causes, 14 label inks rewritten (all `applyToken(..., ['fill'])`):
+
+| Cause | Where | Was | Now |
+|---|---|---|---|
+| override pointing at the wrong token | `segmented-3` in `DSN-09 · Connection log` phone + laptop: active `All` had the *inactive* role (**1.17**), inactive `Setpoint` had `on-brand` on white (**1.00**) | `text.secondary` / `on-brand` swapped | `on-brand` / `text.secondary` |
+| label bound to a background role | 9 × `Disconnect · 2…` (`12 Sync`, `L10 Sync`, DSN-07 ×4), `Pair as control` (`DSN-01`, `Add device`, `sheet / Pair as control`) — ink was `bg.canvas` `#F7F8FA` on brand, 4.82 | `color.bg.canvas` | `color.accent.on-brand` (5.12) |
+| label never bound | `action-go-label` "GO · 60:00", `DSN-04 · Pre-start` — raw `#FFFFFF` | raw hex | `color.accent.on-brand` |
+
+No fill had failed to switch: every brand pill read `#1F5EFF` and every surface
+`#FFFFFF` before the fix. 0 shapes moved (bounds hash identical on all 12
+touched roots), 12,600 token-bound fills, **0 dangling token names**.
+
+**Dark could not be verified.** The `Dark` toggle timed out at 120 s (12,600
+fills repainting) and the tab answered `no heartbeat for 125 s` on the next read
+— the same suspension as §7. The toggle was issued, so the file is either in
+`Dark` or still in `Light`; which one is unconfirmed, and the Dark sweep still
+has to be run. The Light numbers above are read-backs taken before the toggle.
+
