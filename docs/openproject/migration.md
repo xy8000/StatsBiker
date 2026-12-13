@@ -93,6 +93,36 @@ three carry the **date-less** marker form: `Withdrawn — superseded by CLU-10` 
 only asks for the word `Withdrawn` reports one row (#565), while a strict
 `Withdrawn <date>:` check reports those three as well.
 
+## Priority and version on stories — and on `Rejected` rows
+
+The document states priority **per feature**, so a story has no priority claim of its own: it
+carries its feature's priority and version, with the MoSCoW mapping above applied at the
+feature. That inheritance is defined **across a live edge only**, because on a `Rejected` row
+the two fields mean something else:
+
+- `Low` on a `Rejected` feature is the **withdrawal encoding** (`withdrawn → Low`), not a rank.
+  The document's own tables give a withdrawn row no MoSCoW cell at all, so nothing may read that
+  `Low` as "least urgent" and no story below it is lowered to agree with it.
+- A rejected story **keeps the priority it carried when it was cut**. Read 2026-12-13T21:49+01:00
+  the project holds nine story rows under a `Rejected` feature: eight are `Rejected` themselves,
+  and seven of those carry exactly their feature's pre-withdrawal priority — PLT-04 `must` → High
+  (#638, #642), LIVE-07 `should` → Normal (#639, #641), PLT-24 `must` → High (#780), WKT-28
+  `must` → High (#782, #783); the eighth, **#565 `DATA-08 S1`**, was created already rejected and
+  carries `Low`. Points follow the same line: the rejected rows keep the cut scope's points
+  (#638 3, #639 3, #641 2, #642 3, #780 5, #565 5), while #782/#783 carry none because they were
+  created already rejected — an incomplete record, not a zero estimate.
+- **A live story under a `Rejected` feature is an exception that carries its reason on the row.**
+  #781 `PLT-24 S2` stays `New`, High, v0.4 under the withdrawn PLT-24 because PLT-24's own row
+  keeps the rule the story delivers ("Devices stay listed by category with their state and name,
+  which the check keeps"); its `## Decision 2026-12-13` says so, and its priority is not inherited
+  from the `Low` below it for the reason above.
+
+**Audit consequence.** The invariant *"every story's priority and version equal its feature's"* is
+checked over live edges: `version` everywhere, `priority` only where the feature is not `Rejected`.
+On the 2026-12-13 read, every story whose feature is live agrees on **both** fields — 0 mismatched
+priorities and 0 mismatched versions — and the only story rows that differ from their feature's
+priority are those nine, all of them under a `Rejected` feature.
+
 ## Audit rule: list with an all-status filter
 
 On this instance both `Rejected` (status 146) and `Closed` (144) carry
@@ -143,7 +173,7 @@ Two further traps in the same audit:
 | `Subject` | Subject | Always `ID — short title`. Never renamed without keeping the ID. The tracker prefixes `[CAP-0N] `; the CSV does not. |
 | `Parent` | Parent | The capability ID. A parent lookup fails unless the capability row exists first. |
 | `Description` | Description | Markdown, with the full feature text as it stands in the requirements document. |
-| `Priority` | Priority | `must → High`, `should → Normal`, `could → Low`, `withdrawn → Low`. The document states priority per **feature**; a capability row carries `Normal`, the instance default, because a container's urgency is the sum of its features and the document makes no claim at that level. A design feature takes the document's own rule: `High` while its surface sits on the v0.1/v0.2 critical path, `Normal` otherwise, which is read off the version it is versioned in. Receiving instance must have these three priorities (the defaults do). |
+| `Priority` | Priority | `must → High`, `should → Normal`, `could → Low`, `withdrawn → Low`. The document states priority per **feature**; a capability row carries `Normal`, the instance default, because a container's urgency is the sum of its features and the document makes no claim at that level. A design feature takes the document's own rule: `High` while its surface sits on the v0.1/v0.2 critical path, `Normal` otherwise, which is read off the version it is versioned in. A **story** carries its feature's priority, and on a `Rejected` row the field is not a rank — see *Priority and version on stories — and on `Rejected` rows* above. Receiving instance must have these three priorities (the defaults do). |
 | `Status` | Status | `New`, or `Rejected` for the ten withdrawn features — the ID is kept so nothing is silently reused, and the subject carries the `Withdrawn …` marker (see the convention above). A capability carries `Closed` when its row in the §3 capability map is marked `(closed)` — `CAP-05` today, closed 2026-12-07 — and `New` otherwise: the map marker is the document's own statement that the capability is retired, so the mirror follows the document instead of asserting a status for the container. The exporter derives that cell from the marker rather than hard-coding a value, so the CSV and the tracker agree on CAP-05: a retired capability's status **is** mirrored, not waived as a container field. |
 | `Milestone` | Version / Milestone | `v1` for must, `v1.x` for should and could, `–` for withdrawn. A design feature carries the version it is versioned in (`v0.1 — Ride`, `v0.2 — History & Export`, …), because the document versions it with the implementation features it unblocks. **`Backlog` is not one of these values:** the column carries a version, not a decision, so a backlog row (`DEV-03`, `DEV-12`, `TV-10`) is written `v1.x` here and marked `**Backlog (<date>):**` in its own text instead — the `Backlog` version exists in OpenProject only, and the marker is what makes the deferral visible in the mirror. A **capability** row carries `–` too, but for the opposite reason to a withdrawal: the document versions features, not containers — CAP-08 holds both `must` and `should` rows, CAP-09 lands in `v0.6` — so no single release is asserted for a capability, and the tracker holds none (a capability row is a container, its children carry the releases). |
 | `Labels` | Labels | `cap-0N` plus the priority, so a capability's children can be filtered in one click; a design feature is labelled `cap-0N, design`. |
