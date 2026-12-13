@@ -216,6 +216,14 @@ the copy, so the segmented groups stay frame-level siblings above the instance �
 header master has for actions. The two variants differ in width only; the height is an instance
 override, so a new sheet is a resize and three text overrides, not a redraw.
 
+**Restored 2026-12-13 (dialog-and-sheet pass).** Re-reading the six sheets for the dead-exit sweep
+found the links and part of the overrides gone: every `✕` / `cancel` / `btn-cancel` / primary carried
+no interaction, three titles read `Add device` and all four laptop action labels read `Pair device` —
+the re-instantiation that dropped the links took the text with them. Both are back: **16 links**
+(12 `close-overlay`, 4 `navigate-to` — Export → `DSN-11 · Exporting — laptop`, Add device and Pair as
+control → `L08 Devices`, Change role → `DSN-01 · Devices — roles and states`) and the overrides the
+table above lists. Read back in a later call; `prototype-links.md` keeps the rows.
+
 ## The master rebuilt — 2026-12-13
 
 **What was surplus.** `cmp / dialog` carried five children the dialogs never show: `head / close`
