@@ -5,8 +5,9 @@
 tab, a nav item or the sheet's ✕/`Cancel`. Never on the screen board. The 2026-12-13 overflow-menu
 pass (see `menu-overlay.md`) wired 56 `menu-slot`/`menu` controls to two new overlay boards and
 retired `05 Summary`'s hand-built `menu-popover`: **443 → 506** interactions. The pause pass that
-followed wired **29 dead `Pause` controls** to `DSN-14 · Paused`: **506 → 535**. The per-frame list
-below is a fresh re-read taken at the end of that pass, not an edit of the previous one.
+followed wired **29 dead `Pause` controls** to `DSN-14 · Paused`: **506 → 535**. The rail-and-tabs
+pass that followed wired **15 rail items and 11 tabs**: **535 → 561**. The per-frame list below is a
+fresh re-read taken at the end of that pass, not an edit of the previous one.
 
 ## Counts
 
@@ -21,6 +22,7 @@ below is a fresh re-read taken at the end of that pass, not an edit of the previ
 | after the 56 visible menu slots | **507** — 409 · 85 · 13 |
 | after retiring `05 Summary`'s `menu-popover` (final re-read 21:58) | **506** — 408 navigate-to · 85 open-overlay · 13 close-overlay |
 | after the 29 `Pause` controls (re-read 22:10) | **535** — 437 navigate-to · 85 open-overlay · 13 close-overlay |
+| after the 15 rail items and 11 tabs (re-read) | **561** — 463 navigate-to · 85 open-overlay · 13 close-overlay |
 | dangling (no destination, or destination not in the tree) | **0** |
 | frames carrying at least one link | **136 of 167** |
 
@@ -43,10 +45,10 @@ numbers above are measurements of what is on the canvas now.
 
 ## Per frame (measured, not maintained by hand)
 
-Fresh re-read at the end of the 2026-12-13 pause pass: **136 frames carry at least one link, 535 links in
-total**. Each number is that frame's own interaction count.
+Fresh re-read at the end of the 2026-12-13 rail-and-tabs pass: **136 frames carry at least one link,
+561 links in total**. Each number is that frame's own interaction count.
 
-`04 Workout (gauge)` 3 · `01 Home` 7 · `02 Choose workout` 6 · `03 Pre-ride check` 3 ·
+`04 Workout (gauge)` 3 · `01 Home` 8 · `02 Choose workout` 6 · `03 Pre-ride check` 3 ·
 `05 Summary` 4 · `DSN-11 · Export — phone` 3 · `DSN-11 · Export failed — phone` 1 ·
 `DSN-11 · Exported — phone` 1 · `DSN-11 · Exporting — phone` 2 · `07 Free ride` 1 ·
 `DSN-02 · Stale — phone free ride` 1 · `08 Setup` 1 · `09 Settings` 4 · `10 Pair device` 1 ·
@@ -60,17 +62,17 @@ total**. Each number is that frame's own interaction count.
 `DSN-11 · Export failed — laptop` 8 · `DSN-11 · Exported — laptop` 9 ·
 `DSN-11 · Exporting — laptop` 9 · `L10 Sync` 8 · `L11 Summary details` 8 ·
 `DSN-06 · Merged ride — laptop` 7 · `L12 History` 12 · `DSN-06 · Duplicate ride — laptop` 8 ·
-`13 History` 9 · `DSN-06 · Ride actions — phone` 1 · `DSN-06 · No rides match — phone` 2 ·
-`DSN-06 · Rides filtered — phone` 4 · `DSN-01 · Pair — scanning` 2 ·
+`13 History` 10 · `DSN-06 · Ride actions — phone` 4 · `DSN-06 · No rides match — phone` 5 ·
+`DSN-06 · Rides filtered — phone` 7 · `DSN-01 · Pair — scanning` 2 ·
 `DSN-01 · Pair — nearby and role` 1 · `DSN-01 · Devices — roles and states` 10 ·
 `DSN-01 · Device fault — laptop` 10 · `DSN-01 · Pair — nothing found` 2 ·
-`DSN-01 · Pair — failed` 2 · `DSN-01 · Add device — laptop` 3 ·
+`DSN-01 · Pair — failed` 2 · `DSN-01 · Add device — laptop` 8 ·
 `DSN-02 · Stale — phone workout` 1 · `DSN-02 · Gap token — phone stats` 1 ·
 `DSN-02 · Reconnect — phone workout` 1 · `DSN-02 · Stale — laptop ride` 1 ·
 `DSN-02 · Reconnected — laptop ride` 1 · `DSN-02 · Locked — ride continues` 1 ·
 `DSN-03 · Notice icon — phone gauge` 1 · `DSN-03 · Notice dialog — phone` 2 ·
 `DSN-03 · Recoverable — phone` 2 · `DSN-03 · Resolved — phone` 1 ·
-`DSN-03 · Warm-up — tone and icon` 1 · `DSN-04 · Detail — laptop` 2 ·
+`DSN-03 · Warm-up — tone and icon` 1 · `DSN-04 · Detail — laptop` 7 ·
 `DSN-04 · Detail — phone` 1 · `DSN-04 · Detail — repeat 4` 1 ·
 `DSN-04 · Planned — one tap to detail` 1 · `DSN-04 · Pre-start — plan agrees` 1 ·
 `DSN-07 · Conflict — phone` 4 · `DSN-07 · Upload failed — retry and repair — phone` 3 ·
@@ -101,7 +103,7 @@ total**. Each number is that frame's own interaction count.
 `dialog / Disconnect sync — phone` 2 · `dialog / Turn sync off — phone` 2 ·
 `dialog / Restore — laptop` 2 · `dialog / Merge ride — laptop` 2 ·
 `dialog / Forget device — laptop` 2 · `sheet / Export — phone` 1 · `sheet / Export — laptop` 7 ·
-`sheet / Add device — laptop` 7 · `sheet / Pair as control — laptop` 2 ·
+`sheet / Add device — laptop` 7 · `sheet / Pair as control — laptop` 7 ·
 `sheet / Change role — laptop` 7 · `sheet / Pair as control — phone` 1 ·
 `08 Setup · Continue — phone` 1 · `L06 Setup · Continue — laptop` 6 ·
 `menu / Overflow — phone` 4 · `menu / Overflow — laptop` 4.
@@ -213,6 +215,8 @@ bottom-bar link, repeated per frame and listed by count above.
 | `menu / Overflow — laptop` | `menu-card>item-diagnostics` | click → navigate-to | `DSN-09 · Diagnostics — laptop` |
 | 56 frames | their own `menu-slot` / `menu` (the slot inside `cmp / screen-header`, or the phone `menu` board) | click → open-overlay | `menu / Overflow — phone` (390-wide frames) / `menu / Overflow — laptop` (1440-wide) |
 | 29 controls in 25 frames | the `Pause` hit shape (see the list under this table) | click → navigate-to | `DSN-14 · Paused — phone` (11) / `DSN-14 · Paused — phone free ride` (1) / `DSN-14 · Paused — laptop` (17) |
+| 11 tabs in 5 frames | `tab-bar>tab-home` · `tab-workouts` · `tab-ride` · `tab-history` — the frame's own current tab carries none (see below) | click → navigate-to | `01 Home` · `02 Choose workout` · `04 Workout (gauge)` · `13 History` |
+| 15 rail items in 3 frames | `nav-ride` / `nav-workouts` / `nav-history` / `nav-devices` / `nav-settings` on `DSN-01 · Add device — laptop` and `sheet / Pair as control — laptop`; `nav-item-1…5` on `DSN-04 · Detail — laptop` | click → navigate-to | `L03 Ride` · `L01 Workouts` · `L12 History` · `L08 Devices` · `L07 Settings` |
 
 The 29 pause rows, by frame and control path — `11 Notice dialog` and `DSN-03 · Notice dialog — phone`
 carry two each (the backdrop's bar slot and the notice dialog's own `Pause` action), `L09 Notice rail`
@@ -246,6 +250,40 @@ The 56 slot rows are one link each, written per frame: 51 laptop `cmp / screen-h
 boards → the phone board. Four slots stay unwired because they are `visible = false`; a hidden layer
 cannot be clicked. See `menu-overlay.md` for the anatomy and the reason the surface is shared.
 
+## Rail and tabs — 2026-12-13
+
+The card counted 10 rail items and 16 tabs; the measurement is the count of record and it found **20
+dead rail items in 4 frames and 16 dead tabs in 5**. 15 rail items and 11 tabs were wired; the 15 shapes
+that stayed dead are all dead by construction:
+
+| remaining dead | shapes | why |
+|---|---:|---|
+| `DSN-12 · Library error — laptop` rail | 5 | its `scrim` (1440 × 900 at the frame origin) is drawn above the rail — the card records these as staying unwired |
+| the frame's own tab | 5 | `01 Home`'s `tab-home`, `13 History`'s and the three `DSN-06` frames' `tab-history` carry the active colour `#5b8cff`; a tab does not link to itself |
+| `COMPONENTS` master children | 5 | `cmp / nav-rail>nav-item-1…5`; an interaction written there would land on all 44 rail instances with one fixed destination |
+
+Rail mapping, by label: `nav-ride` / `nav-item-1` → `L03 Ride` · `nav-workouts` / `nav-item-2` →
+`L01 Workouts` · `nav-history` / `nav-item-3` → `L12 History` · `nav-devices` / `nav-item-4` →
+`L08 Devices` · `nav-settings` / `nav-item-5` → `L07 Settings`. The three frames wired here carry
+hand-built `nav` boards rather than `cmp / nav-rail` instances; the earlier rail pass skipped them, and
+two of the three (`DSN-01 · Add device — laptop`, `sheet / Pair as control — laptop`) sit behind a
+full-frame `scrim` like the ten overlay frames that pass already wired as copies.
+
+Tabs, one destination per label: `tab-home` → `01 Home` · `tab-workouts` → `02 Choose workout` ·
+`tab-ride` → `04 Workout (gauge)` · `tab-history` → `13 History`. 11 rows: `01 Home` 1, `13 History` 1,
+the three `DSN-06` phone frames 3 each.
+
+**`tab-ride` is the only assumption in this pass.** `coverage-matrix.md` §6 records that the navigation
+model is unrecorded and that nothing says what the `Ride` tab shows when no ride is running. It follows
+the rail's precedent — `nav-item-1`, labelled `Ride`, → `L03 Ride`, the laptop's live ride — so the phone
+tab lands on the phone's live-ride screen `04 Workout (gauge)`, not on `03 Pre-ride check`. If the
+operator wants the entry screen instead, it is 6 links (`tab-ride` in `01 Home`, `13 History` and the
+three `DSN-06` frames) to change.
+
+Verification: 535 → **561** (463 navigate · 85 open · 13 close) · **0 dangling** · no shape carries more
+than one interaction · 136 of 167 frames carry a link (unchanged: the five frames already had links) ·
+interactions only, so roots 167 / 17 905 shapes are unchanged and no box moved.
+
 ## The 489 baseline — not reproducible
 
 The 2026-12-13 reconciliation started from a recorded baseline of **489** = 439 navigate · 29 open ·
@@ -259,7 +297,8 @@ The missing one is not on the canvas, and the record explains why it cannot be f
   `bar-surface>cmp / button-secondary` and `L03 Ride`'s `bottom-bar>end`. `bar-surface` holds only
   `bar-rule` and one `cmp / button-primary`; `bottom-bar` holds `top-border`, `pause`, `device-chips`,
   `cmp / segmented`, `next-block`. Both rows were removed from this file.
-- Every frame that carries a rail is 5/5 wired except two, and neither is a flow control: see below.
+- Every frame that carries a rail is 5/5 wired except `DSN-12 · Library error — laptop`, which is
+  behind a full-frame scrim: see below.
 - Every visible `back` / `back-hit` on a wired frame resolves; no tab or bottom-bar slot is unlinked.
 
 So 489 counted at least one link to a control that is not on the page. A baseline built from the old
@@ -290,12 +329,12 @@ The number to trust is the re-read of *that* pass: **488 · 0 dangling** — and
 - **`L03 Ride` has no `nav-rail`** — a ride is a mode, so only the topbar ✕ and `Pause` link out of it.
 - **The laptop's entry screen is `L01 Workouts`.** Its 5-item rail has no Home; the phone's entry
   is `01 Home`, and nothing on the phone is named `L01 Workouts`.
-- **Two laptop rails are 0 of 5, and neither is a dead flow control.** `DSN-12 · Library error — laptop`
+- **One laptop rail is still 0 of 5, and it is not a dead flow control.** `DSN-12 · Library error — laptop`
   paints a `scrim` and a `dialog` over the whole screen: the rail is behind a modal, so it must not
   navigate, and it does not — the correct state, not a gap (the 2026-12-12 audit's "every rail is
-  wired" was wrong). `DSN-04 · Detail — laptop` is a static spec board: its rail is a hand-built
-  `nav` board, not a `cmp / nav-rail` instance, and the whole board carries one link. Both are
-  recorded, neither was wired on 2026-12-13.
+  wired" was wrong). `DSN-04 · Detail — laptop`'s hand-built `nav` board was 0 of 5 until the
+  rail-and-tabs pass and is wired now, as are `DSN-01 · Add device — laptop` and `sheet / Pair as
+  control — laptop` — three hand-built rails the earlier passes had skipped (see the section above).
 - The `DSN-11 · Export — phone` sheet's header carries `✕` (`sheet>close`) **and** `Cancel`
   (`sheet>cancel`) on one 22-high baseline — 336 and 264, both 12/600 — and both close to
   `05 Summary`; its single action stays `Export FIT`. The sheet's `scrim` was left unlinked on

@@ -647,11 +647,15 @@ wiring. 488 interactions sit on 475 controls; 13 hang on hit areas that are not 
 | buttons | 108 | Cancel 21, Pause 16, Next 12, Primary 10, Done 6, Back 5, Quit 4, … (dialog/sheet cards, DSN-11 export states, DSN-14) |
 | header slots | 31 | 26 `⚙` (mostly DSN-11), 5 `⟳` (12 Sync) |
 | pause | 19 | DSN-02 stale, DSN-10 cluster, ride footers |
-| tabs | 16 | tab-ride 5, tab-home 4, tab-history 4, tab-workouts 3 |
+| tabs | 16 → **5** | dead then: tab-ride 5, tab-home 4, tab-history 4, tab-workouts 3. The rail-and-tabs pass wired 11; the 5 left are a frame's own current tab |
 | rows with chevron | 14 | DSN-08 Data & privacy, DSN-09 Diagnostics, DSN-10, L10 Sync |
-| rail items | 10 | the 2 DSN laptop frames without a wired rail |
+| rail items | 10 → **5** | the 2 DSN laptop frames without a wired rail. The pass re-measured 20 in 4 frames and wired 15; the 5 left sit behind `DSN-12`'s scrim |
 | chip-hit (filter) | 4 | 13 History, DSN-06 |
 | back | 3 | DSN-04 Detail |
+
+The two arrows are later recuts and they are the only rows of this snapshot that were re-measured: the
+`205` total and the other rows are the 2026-12-13 re-measure's numbers, taken before the menu, pause and
+rail passes. Current dead rail/tab stand at **5 + 5** (see `prototype-links.md` §"Rail and tabs").
 
 `No destination` 103: 47 `menu-slot` (no menu overlay exists), 40 diagnostic/value rows with
 `Storage / Build / Version / ANT+ / BLE / Notifications / earlier logs`, 8 delivery rows
@@ -671,5 +675,11 @@ wiring. 488 interactions sit on 475 controls; 13 hang on hit areas that are not 
 4. **≈55 dialog and sheet exits** (Cancel 21, Next 12, Primary 10, Done 6, Export/Export FIT 4,
    Retry 2) — close-overlay or advance, no new surface.
 5. **16 tabs + 10 rail items** — existing frames, two laptop rails only.
+   → **done 2026-12-13.** Re-measured before the work at **16 tabs in 5 frames and 20 rail items in 4
+   frames**, not 10: `DSN-01 · Add device — laptop`, `DSN-04 · Detail — laptop` and
+   `sheet / Pair as control — laptop` carry hand-built `nav` boards the earlier passes had skipped.
+   11 tabs and 15 rail items wired, **535 → 561** interactions, 0 dangling; the 15 left are 5 `DSN-12`
+   rail items behind the modal, 5 current tabs and 5 `COMPONENTS` master children. See
+   `prototype-links.md` §"Rail and tabs".
 
 No canvas change in this pass; reads and `storage` only.
