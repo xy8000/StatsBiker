@@ -2286,6 +2286,7 @@ dependencies = [
  "sb-ipc",
  "sb-ports",
  "tauri",
+ "tauri-build",
 ]
 
 [[package]]

@@ -23,3 +23,6 @@ sb-ipc = { workspace = true }
 sb-adapter-store = { workspace = true }
 sb-adapter-ble = { workspace = true }
 tauri = { workspace = true, optional = true }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }

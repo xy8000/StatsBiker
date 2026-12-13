@@ -1,0 +1,26 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "StatsBiker",
+  "version": "0.1.0",
+  "identifier": "de.lpeters3.statsbiker",
+  "build": {
+    "frontendDist": "../ui/dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "StatsBiker",
+        "width": 1440,
+        "height": 900,
+        "minWidth": 320,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": false
+  }
+}

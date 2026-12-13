@@ -109,7 +109,7 @@ TABLE: dict[str, dict] = {
             "sb-domain", "sb-ports", "sb-app", "sb-ipc",
             "sb-adapter-store", "sb-adapter-ble",
         },
-        "external": {"tauri"},
+        "external": {"tauri", "tauri-build"},
         "banned": ["btleplug"],
         "why": "the composition root: the one place allowed to name tauri and to pick an adapter (ADR-0001)",
     },
