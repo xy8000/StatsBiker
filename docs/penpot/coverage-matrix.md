@@ -280,7 +280,7 @@ under their new capabilities.
 | `PLT-21` | 434 | Run a setup screen before any operating-system permission dialog: it states what the app is… | `08 Setup`, `L06 Setup` | **shown** | `Open settings ›` under the `Denied` Location cause on 08 (48, 250); L06 already carried it on the denied row. |
 | `PLT-22` | 435 | Record without a screen: an active ride keeps recording with the screen locked, the app… | `DSN-02 · Locked — ride continues`, `08`, `L06` | **shown** | `While the screen was off` → `Recording continued · ride clock never stopped`, `Radio suspended · uploads paused, nothing dropped`, `1 gap in the record 23:36:48 – 23:37:00`, `Target re-applied`. |
 | `PLT-23` | 436 | Ship a Google TV build (priority 4, NFR-18) that runs the workout layout at 10-foot density… | `TV1 Connect`, `TV2 Workout` | **shown** | 1920×1080 ten-foot layouts: `TV2 Workout` runs the session (`203 W`, `TARGET 200 W`, `INTERVAL 4 / 7`, graph with W and bpm axes, `142 bpm` / `88 rpm` / `37:30` / `412 kJ`, `Live from MacBook · WLAN`); `TV1 Connect` idles on one remote action (`Press Connect on your remote · session appears here`) with `Last session: 2026-12-07 · 1:04:12` and `Managed from your laptop or phone`. Note `requirements.md` renumbered this row to `TV-10` on 2026-12-07 — see §9. |
-| `PLT-24` | 437 | Make the pre-ride check editable in place (2026-12-05): FTP with −5 / +5 W steppers, max HR… | `03`, `L02` | **withdrawn** | **Withdrawn 2026-12-12: the pre-ride fields are not adjustable.** FTP, max HR and scale are read-only values at the check, each with a visible path to Settings — the rule now lives in PLT-15. The three steppers are gone from `03` and `L02` (§21.3). |
+| `PLT-24` | 437 | Make the pre-ride check editable in place (2026-12-05): FTP with −5 / +5 W steppers, max HR… | `03`, `L02` | **withdrawn** | **Withdrawn 2026-12-12 for the phone mechanism only.** `03 Pre-ride check` keeps FTP, max HR and scale read-only — no `−`/`+`, no path to Settings; `L02 Ready to ride` carries the three steppers again (restored the same day) and they write the stored settings: one stored value behind both, and neither screen links into Settings (`PLT-15`, §22.2). |
 | `ANA-12` | 397 | Derive heart-rate zones always from the athlete's maximum heart rate, never from FTP and never… | `DSN-08 · Heart-rate zones — phone`, `- laptop` | **shown** | Z1–Z5 from max HR only, `Estimated` with `estimated from age 34`, `Estimate from age`, `Type a measured value`, and `stored as an estimate`. |
 
 ### CAP-08 — Local multi-device cluster
@@ -1636,7 +1636,8 @@ on the sync screens — and nothing else in the frame moved. No other frame was 
 
 Operator decisions applied to the matrix, `requirements.md`, the canvas and the work packages in one
 pass: six rows re-cut, two moved to the backlog, and the pre-ride values made non-editable on both
-clients.
+clients — a half the fourth pass withdrew the same day (the phone `03` stays read-only, the laptop
+`L02` returns to three steppers that write the stored settings; §22.2).
 
 ### 21.1 Withdrawals
 
@@ -1645,7 +1646,7 @@ clients.
 | `SYNC-14` | missing | Garmin workout push — never drawn; the direction was already reversed to import, and the second destination's push is not in scope. |
 | `CLU-14` | missing | Session across networks — never a topic; no relay and no server (Q1). |
 | `LIVE-07` | missing | Metric picker — one ride layout with fixed metrics; nothing to choose. |
-| `PLT-24` | shown | The pre-ride fields are not adjustable; the read-only rule is `PLT-15`. |
+| `PLT-24` | shown | The phone mechanism was withdrawn: `03` keeps the three values read-only with no `−`/`+`. `L02` was restored to three steppers the same day — one stored value behind both, no Settings path on either screen (`PLT-15`, §22.2). |
 
 All four keep their rows and history in §2 and `requirements.md` with the status `withdrawn`, and
 are excluded from every total and from §4.
@@ -1655,22 +1656,31 @@ are excluded from every total and from §4.
 `DEV-03` (ANT+) and `DEV-12` (vendor services) move from `missing` to `backlog`: still active
 features inside the 134, counted as neither `shown` nor a design gap. §3 carries the new column.
 
-### 21.3 The read-only pre-ride rule
+### 21.3 The pre-ride rule — third pass, superseded
 
-`03 Pre-ride check` and `L02 Ready to ride` show **FTP 225 W**, **max HR 185 bpm** and **scale
-100 %** as read-only values at the three former stepper boxes, each with a visible path to Settings
-(`Settings ›` on the phone, `Set in Settings ›` on the laptop). The boxes:
+The third pass made both pre-ride screens read-only and gave each value its own Settings path
+(`Settings ›` on the phone, `Set in Settings ›` on the laptop). **That reading was withdrawn the
+same day.** The fourth pass of 2026-12-12 (`requirements.md`, `PLT-15` and `PLT-24`) keeps the
+phone check `03` read-only with no `−`/`+`, makes the laptop check `L02` adjustable by three
+`stepper` instances that write the stored settings, and gives neither screen a Settings link or a
+hint at the values: one stored value behind both. The canvas followed in the same pass — §22.2
+records the three `L02` steppers restored as real component instances and the copy deleted (three
+`Settings ›` links on `03`, three `Set in Settings ›` links on `L02`, and the two "remembered"
+hints).
 
-| Frame | Box | Value | Path |
-|---|---|---|---|
-| `03` | 358 × 56 at `16,3677` | `225 W` | `Settings ›` |
-| `03` | 358 × 56 at `16,3749` | `185 bpm` | `Settings ›` |
-| `03` | 358 × 56 at `16,3821` | `100 %` | `Settings ›` |
-| `L02` | 190 × 96 at `489,13004` | `225 W` | `Set in Settings ›` |
-| `L02` | 190 × 96 at `489,13100` | `185 bpm` | `Set in Settings ›` |
-| `L02` | 190 × 96 at `489,13196` | `100 %` | `Set in Settings ›` |
+| Frame | Box | Value | Third pass | Live rule (fourth pass) |
+|---|---|---|---|---|
+| `03` | 358 × 56 at `16,3677` | `225 W` | read-only, `Settings ›` | read-only, no path |
+| `03` | 358 × 56 at `16,3749` | `185 bpm` | read-only, `Settings ›` | read-only, no path |
+| `03` | 358 × 56 at `16,3821` | `100 %` | read-only, `Settings ›` | read-only, no path |
+| `L02` | `cmp / stepper` | `225 W` · `150 – 300 W` | read-only, `Set in Settings ›` | stepper, writes the stored value, no path |
+| `L02` | `cmp / stepper` | `185 bpm` · `150 – 220 bpm` | read-only, `Set in Settings ›` | stepper, writes the stored value, no path |
+| `L02` | `cmp / stepper` | `100 %` · `50 – 200 %` | read-only, `Set in Settings ›` | stepper, writes the stored value, no path |
 
-No `+`/`-` control and no `stepper` instance remains in either frame; nothing else moved.
+The three `03` rows are the same read-only rows in both passes; on `L02` no read-only box and no
+Settings link remains. The `L02` boxes are the `cmp / stepper` instance whose geometry §22.2 records
+— that instance was re-laid out to the 640 px setup column later on 2026-12-12 (`laptop-screens.md`,
+`L02`), so §22.2's 190 × 96 box is the earlier geometry, not today's.
 
 ### 21.4 Counts
 
