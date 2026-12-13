@@ -440,12 +440,17 @@ feature (DEV-13) whose acceptance is the device matrix, and v0.6 is one capabili
 
 | ID | Milestone | Release | Due | Parent | Features gated |
 |---|---|---|---|---|---|
-| 461 | M1 — Ride a workout end to end | v0.1 | 2027-05-31 | CAP-03 (304) | 65 |
-| 462 | M2 — Ride history and export usable | v0.2 | 2027-09-30 | CAP-04 (305) | 9 |
-| 463 | M3 — Sync and beta ready | v0.4 | 2028-05-31 | CAP-06 (307) | 28 |
-| 788 | M4 — Local cluster usable | v0.5 | 2028-11-30 | none — linked to every v0.5 feature | 29 |
+| 461 | M1 — Ride a workout end to end | v0.1 | 2027-05-31 | CAP-03 (304) | 73 |
+| 462 | M2 — Ride history and export usable | v0.2 | 2027-09-30 | CAP-04 (305) | 10 |
+| 463 | M3 — Sync and beta ready | v0.4 | 2028-05-31 | CAP-06 (307) | 30 |
+| 788 | M4 — Local cluster usable | v0.5 | 2028-11-30 | none — linked to every v0.5 feature | 30 |
 
-M4 is not parented to a capability: it is linked with `relates` to all 29 features of v0.5, so it
+The gated column counts every feature row of the release, `Rejected` ones included, since the link
+describes what the checkpoint gates rather than the row's status; the ten `DSN-xx` design features
+and the two features added last (LIVE-12, SYNC-17) were linked on 2026-12-13, so each milestone now
+covers its whole release (read back 2026-12-13T22:18:51+01:00).
+
+M4 is not parented to a capability: it is linked with `relates` to all 30 feature rows of v0.5, so it
 does not appear inside any capability's child list. It closes when two devices run one session
 with mirrored state, admission is trusted, a peripheral owned by one device is usable from
 another, failover lands inside 2 s, a returning peer converges its pending changes, and replication

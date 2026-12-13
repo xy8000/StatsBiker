@@ -8,7 +8,7 @@ child of exactly one feature, describes one user-visible outcome, and names that
 
 Every count in this file — the header, the two tables below and the read-back at the end — is a
 block-by-block sum of **one** listing of project 135
-(`filters=[{"status":{"operator":"*","values":[""]}}]`, 400 rows) read **2026-12-13T22:11:58+01:00**,
+(`filters=[{"status":{"operator":"*","values":[""]}}]`, 400 rows) read **2026-12-13T22:18:51+01:00**,
 and counts `New` rows only: a `Rejected` row is in no total. Features are counted as `New` feature
 rows, stories and points as `New` story rows, wherever they hang — five of them still hang under a
 withdrawn feature (#681 under DEV-09, #643 under LIVE-08, #646 under LIVE-09, #781 under PLT-24,
@@ -118,18 +118,27 @@ no cycle: a depth-first search over all 86 edges in that listing found none.
 
 ## Milestones
 
-Each milestone gates one release and is linked with `relates` to that release's features — all but
-the ten `DSN-xx` design features and the two rows added last (LIVE-12 #835 in v0.1, SYNC-17 #837 in
-v0.4), none of which carries a milestone link:
+Each milestone gates one release and is linked with `relates` to **every feature row of that
+release**, design features included. The ten `DSN-xx` rows and the two features added last —
+LIVE-12 (#835) in v0.1, SYNC-17 (#837) in v0.4 — were the only exceptions until 2026-12-13 22:18,
+when those 12 missing links were written (relations 665–676); the table below is that read-back.
 
 | milestone | subject | version gated | due | features linked |
 |---|---|---|---|---:|
-| 461 | M1 — Ride a workout end to end | v0.1 — Ride (138) | 2027-05-31 | 65 |
-| 462 | M2 — Ride history and export usable | v0.2 — History & Export (139) | 2027-09-30 | 9 |
-| 463 | M3 — Sync and beta ready | v0.4 — Connect (140) | 2028-05-31 | 28 |
-| 788 | M4 — Local cluster usable | v0.5 — Local cluster (141) | 2028-11-30 | 29 |
+| 461 | M1 — Ride a workout end to end | v0.1 — Ride (138) | 2027-05-31 | 73 |
+| 462 | M2 — Ride history and export usable | v0.2 — History & Export (139) | 2027-09-30 | 10 |
+| 463 | M3 — Sync and beta ready | v0.4 — Connect (140) | 2028-05-31 | 30 |
+| 788 | M4 — Local cluster usable | v0.5 — Local cluster (141) | 2028-11-30 | 30 |
 
-v0.3 and v0.6 carry no milestone.
+The four numbers are the feature rows of each version, `Rejected` ones included: v0.1 holds 73 (72
+`New` + WKT-28), v0.2 10 (8 + DATA-08, PLT-04), v0.4 30 (28 + SYNC-14, PLT-24) and v0.5 30 (29 +
+CLU-14). Every one of those rows, withdrawn or not, is linked to its release's milestone — the
+links describe what the checkpoint gates, they are not a statement about the row's status. A
+release-wide gate that skipped its design rows would not gate the release: DSN-01…DSN-05, 08 and 09
+each `blocks` the implementation features they unblock, so their absence from M1 left v0.1's design
+work outside every checkpoint.
+
+v0.3 and v0.6 carry no milestone, and their features carry no milestone link either.
 
 ## What was removed
 
@@ -146,16 +155,19 @@ v0.3 and v0.6 carry no milestone.
 
 ## Verification (read back from the server)
 
-- Listing of **2026-12-13T22:11:58+01:00**: 400 rows — 161 feature rows (151 `New`, 10 `Rejected`),
+- Listing of **2026-12-13T22:18:51+01:00**: 400 rows — 161 feature rows (151 `New`, 10 `Rejected`),
   225 story rows (217 `New`, 8 `Rejected`), 9 capability rows (8 `New`, CAP-05 `Closed`), 4
   milestones and 1 task. The counts above are that listing's `New` rows.
 - Every feature and every story carries a version; every story's version equals its feature's
   (the #547/#713 exception closed on 2026-12-13 when their stories joined DEV-03/DEV-12 in
   `Backlog`); 0 rows without a feature parent.
-- **218 relations**: 132 `relates` — the 131 milestone links (65 + 9 + 28 + 29) plus one
+- **230 relations**: 144 `relates` — the 143 milestone links (73 + 10 + 30 + 30) plus one
   task-to-story link (#834 → #833) — and 86 `blocks` (58 from the ten `DSN-xx` rows, 28 between
   features).
-- Each of M1…M4 links every row of its release except the `DSN-xx` rows and the two features added
-  last; M4 (788) is dated 2028-11-30 and links 29 of v0.5's 30 rows.
+- Each of M1…M4 links **every** feature row of its release: 73 of v0.1's 73, 10 of v0.2's 10, 30 of
+  v0.4's 30, 30 of v0.5's 30, and no milestone links a row from another version. The 12 links
+  written on 2026-12-13 (relations 665–676: the ten `DSN-xx` rows, LIVE-12 #835, SYNC-17 #837) left
+  the linked rows' `lockVersion` unchanged — a relation is not a work-package update. M4 (788) is
+  dated 2028-11-30.
 - Deleted and re-GET as 404: WKT-14 (356), WKT-15 (357), stories 715 and 716, relations 512 and
   513, and the empty version 142.
