@@ -156,6 +156,12 @@ position changes), filed as a follow-up.
 
 ## Open, reported not fixed
 
+**Items 1–4 were closed the same day** in `fixes-2026-12-14-row-geometry.md` (boxes, sizes and
+alignment only: `L07` 200 @300, `DSN-08` 240 @320, `DSN-13` 720 on the two link rows, `DSN-11`
+772 @380 left, and one divider rule with two sibling exceptions). Item 1's own count was one too
+high — `row-sync` is 1152 wide, so `300 + 852` fits it exactly and only 12 rows lost their value.
+Item 5 was closed by `18cdfd0` (the pair sat side by side, not stacked).
+
 1. **Values are invisible on `L07`'s four column rows and on all nine `DSN-08` rows** — row copies
    are the wide master's 1152 geometry inside 560 columns (see above). Needs the rows re-cut to
    560 (label 320 / value 240 @320).

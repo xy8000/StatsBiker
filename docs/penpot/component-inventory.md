@@ -657,7 +657,7 @@ Position `1184, 1288` on `COMPONENTS` (page `-1416, 1288`), in the free row betw
 | `row / meta` | `0, 30` · 300 × 14 | 13/400 `#A7B1C0` — **hidden in the master**, the two-line slot |
 | `row / value` | `300, 0` · 852 × 56 | 13/400 `#A7B1C0`, right, vertically centred |
 | `row / chevron` | `1128, 0` · 24 × 56 | `›` 16/400 `#A7B1C0`, right — **hidden in the master** |
-| `divider` | `0, 55` · 1152 × 1 | `#2A3340`, hidden on rows whose frame already draws the rule |
+| `divider` | `0, 55` · 1152 × 1 | `#2A3340`, hidden on rows whose frame already draws the rule; in a copy it is `absolute` at `+55` so a flex host cannot re-place it under the row (2026-12-14) |
 
 The brief specified a 16/600 label. Every one of the 18 host rows measures **15/600** (and so does
 `cmp / cap-row-wide`), so the master ships 15/600: a 16/600 master would have re-typed every adopted
@@ -667,10 +667,16 @@ row and broken the "no row changes" rule. Recorded as a correction, not a silent
 `row-restore`, and the Cluster row that used to be a stretched `pref-row`. `DSN-08 · Data & privacy —
 laptop` (13): the eleven 560 px rows and the two 1152 px rows.
 
-Per-instance overrides are text, box and visibility only: label width 300 (560 rows: 320, DSN-08
-1152 rows: 912, `row-restore`: 400), value box resized to the row's column (240 / 200 / 852 / 828),
-`chevron` shown on `row-hr-zones`, `row-privacy` and the Cluster row, `divider` shown on the DSN-08
-rows and the Cluster row, hidden where the frame keeps a sibling rule.
+Per-instance overrides are text, box and visibility only. Measured on all 32 rows 2026-12-14
+(`fixes-2026-12-14-row-geometry.md`), which is the state the file carries today: label width **300**
+(`DSN-08`'s rows: **320**); value box resized to the row's column — **200 @300** on `L07`'s three
+560 rows, **240 @320** on `DSN-08`'s nine, **720 @300** on the two `DSN-13` rows that carry `Unpair`,
+**772 @380 left-aligned** on `DSN-11`'s nine, `852` on the 1152 rows; `chevron` at the row's right
+edge − 24 (`536` / `1128`, `996` inside the text column on the two link rows) and **hidden on every
+row** since the 2026-12-13 audit, although an earlier state of this table had it shown on
+`row-hr-zones`, `row-privacy` and the Cluster row; `divider` at `+55`, width = the row's width,
+shown on 30 of the 32 rows and hidden only where the frame keeps a sibling rule in its place
+(`L07` `row-restore` ← `div-workouts` at `381`, `row-sync` ← `div-sync` at `603`).
 
 ### `cmp / device-table-row` — 808 × 56
 
