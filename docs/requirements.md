@@ -3,6 +3,8 @@
 **Status:** draft for review · **Date:** 4 December 2026 · **Supersedes:** nothing
 **Companion documents:** [`market-analysis.md`](market-analysis.md) · [`style-guide.md`](style-guide.md) · [`roadmap.md`](roadmap.md)
 **Release numbering (2026-12-07):** the product ships as **0.x minors only** — v0.1 Ride, v0.2 History & Export, v0.3 Every trainer, v0.4 Connect, v0.5 Local cluster, v0.6 TV client. There is **no 1.0**: no major release, no horizon marker and no 1.0 milestone. Where this document says "v1" it names the product's first complete scope, not a version number; a later release is written as v0.4, v0.5 or v0.6.
+**This revision (2026-12-14, third pass):** **an athlete can never split a block, and `LIVE-05` is withdrawn.** The only block action during a ride is **`Next`** — skip the current block (WKT-12, unchanged); the athlete may also set more repeats before Start (WKT-06), and nothing else changes the plan mid-ride. A scaling change is not a block split (WKT-29). The manual-interval-boundary row `LIVE-05` is marked `withdrawn` and carries no design and no requirement; there is no manual split and no separate `lap` concept in the app, the data or the export. The ID is kept and not reused. The document now carries **152 feature rows, 141 active** (162 with the ten design features).
+
 **This revision (2026-12-14, second pass):** **the scale is adjustable at any time, including during a ride.** The scale stepper sets the scale for **every future target value**: it can be changed while the ride runs — mid-block and at a block boundary — and **every `% FTP` target, the block currently running included, is always `FTP × current scale`** (`percentage × effectiveFTP`, WKT-19, NFR-59, §8.9). The **in-ride control** gets its own requirement row **`WKT-29`** — CAP-03, `must`, v1: a bounded `−` / value / `+` stepper on both ride screens, the label `SCALE` with the value as an integer percentage (`100 %` = base FTP) and the recomputed target beside it; on the phone in the band above the bottom bar (`16, 690`) with the ERG↔SIM switch moved into the header, on the laptop in the header via `ride-topbar` (`1226, 4`); normal, at max (`200 %`, `+` dimmed), at min (`50 %`, `−` dimmed), paused (reachable but inert under the DSN-14 sheet), after a block boundary (target follows the new scale and the new block), hidden on free rides. **The gauge and the graph are unchanged** — same form and geometry, only the target values they draw follow the scale. The stored start scale `n₀` and the per-ride steps `d` are unchanged from the first pass: the in-ride stepper changes `d` only and never writes `n₀` back. The document now carries **152 feature rows, 142 active** (162 with the ten design features); CAP-03 carries 28 rows.
 
 **This revision (2026-12-14):** **the pre-ride scale is the scale the ride starts from.** The stored scale that the pre-ride check shows and the laptop `L02` steppers write is the ride's **start scale `n₀`** — default **100 %** (`n₀ = 0`), bounded 50–200 %, kept in the local store (PLT-15, PLT-17, WKT-19). **Every workout starts at `n = n₀`**, with `n = n₀ + d`: `n₀` is the stored start scale and `d` the steps the ride itself takes, which are per-ride and **never written back** to the stored scale. WKT-19, §8.9 and NFR-59 carry the rule; PLT-15, §8.6 and §14.2 are amended in the same pass, and "the 100 % scale" is no longer stated as a fixed value.
@@ -149,7 +151,7 @@ Feature counts and v1 commitment:
 | Capability | Features | must | should | could | withdrawn |
 |---|---|---|---|---|---|
 | CAP-01 | 17 | 12 | 2 | 2 | 1 |
-| CAP-02 | 17 | 14 | 0 | 0 | 3 |
+| CAP-02 | 17 | 13 | 0 | 0 | 4 |
 | CAP-03 | 28 | 25 | 2 | 0 | 1 |
 | CAP-04 | 15 | 12 | 2 | 0 | 1 |
 | CAP-05 | 0 | 0 | 0 | 0 | 0 |
@@ -157,13 +159,14 @@ Feature counts and v1 commitment:
 | CAP-07 | 24 | 20 | 2 | 0 | 2 |
 | CAP-08 | 23 | 3 | 19 | 0 | 1 |
 | CAP-09 | 11 | 0 | 10 | 1 | 0 |
-| **Total** | **152** | **97** | **41** | **4** | **10** |
+| **Total** | **152** | **96** | **41** | **4** | **11** |
 
-Counts exclude the **ten withdrawn rows** — DEV-09 (calibration), LIVE-08 (deviation alarm),
+Counts exclude the **eleven withdrawn rows** — DEV-09 (calibration), LIVE-08 (deviation alarm),
 LIVE-09 (standalone viewer, superseded by CLU-10), WKT-28 (duration control), PLT-04 (the second
 layout, withdrawn 2026-12-12), DATA-08 (editing a ride, withdrawn 2026-12-12), and the four of the
 same day's third pass: SYNC-14 (Garmin workout push), CLU-14 (session across networks), LIVE-07
-(metric picker) and PLT-24 (editable pre-ride fields). So **152 rows carry 142 active features**; the
+(metric picker) and PLT-24 (editable pre-ride fields) — and LIVE-05 (manual split, withdrawn
+2026-12-14: an athlete can never split a block). So **152 rows carry 141 active features**; the
 rows stay in the tables because a feature ID is never reused. The earlier total read 151 (147 active)
 because it still counted the two WKT rows deleted on 2026-12-07 and did not carry WKT-28's
 withdrawal. CAP-05 is closed and carries no rows.
@@ -171,7 +174,7 @@ The ten design features (`DSN-01…DSN-10`) are counted in none of these columns
 marker, their priority follows the version rule in §4, and they are feature rows of the export
 nonetheless: 152 + 10 = the 162 the generator emits.
 The three backlog rows (DEV-03, DEV-12, TV-10) keep their `could` priority and remain inside the
-142; all three sit in OpenProject's `Backlog` version rather than a release. `SYNC-17` is the
+141; all three sit in OpenProject's `Backlog` version rather than a release. `SYNC-17` is the
 fourth `could` row and the only one outside that version: Q2 lands the import in v0.4 with the rest
 of the sync work.
 
@@ -241,7 +244,7 @@ the same series so they cannot disagree.
 | LIVE-02 | must | Provide a live graph during the workout with **exactly two y-axes**: the **left axis is watts** and carries both **actual power (solid)** and **plan/target power (dashed)**, the **right axis is heart rate in bpm**, also plotted on the same canvas. Rolling window of at least 10 minutes, axis titles `Power (W)` and `Heart rate (bpm)`, gridlines following the left axis; no third axis is introduced — cadence is not drawn on this plot (§10 of the style guide). The window switches to the whole ride on demand without disturbing the recording, and the newest sample is on screen within 200 ms of arrival (NFR-09). |
 | LIVE-03 | must | Show target versus actual power **on the watt axis of the same plot** — actual solid, plan dashed (never reversed, so the pair survives greyscale) — plus a numeric delta, updated with every sample; the plan trace is the workout's target curve for the whole visible window, not a single point. **The plan is drawn as a filled area**: the region below the plan line is tinted in the **zone colour of the plan at that moment** (style guide §13), muted rather than saturated, so the block structure and its intensity zones are readable at a glance without competing with the two traces. Fill changes at a zone boundary and nowhere else. |
 | LIVE-04 | must | Show interval progress **without a text block**: the multi-colour progress bar (LIVE-11) says where the athlete is and what is still coming, the `remaining` row (LIVE-01) carries the exact interval and workout times, and the header carries the current block's name and the repeat index. |
-| LIVE-05 | must | Allow the athlete to mark an **interval boundary** with one action — a manual split inside the plan — stored with a ride-relative timestamp, shown in the interval list immediately, and **it resets the interval averages** of LIVE-01. The unit is always the **interval**: there is no separate "lap" concept in the app, the data or the export (2026-12-05, replacing the earlier wording). |
+| LIVE-05 | withdrawn | **Withdrawn 2026-12-14: an athlete can never split a block.** The only block action on a ride screen is **`Next`** — skip the current block (WKT-12); the athlete may also set more repeats before Start (WKT-06), and a scaling change is not a block split (WKT-29). There is no manual split and no separate "lap" concept in the app, the data or the export. The ID is kept and not reused. |
 | LIVE-06 | must | Show data freshness per source and a visible stale indicator within 2 s of a dropout, with no modal dialog and automatic clearing when samples resume. Each source also shows the age of its last sample, and a stale source never stops the other streams. |
 | LIVE-07 | withdrawn | **Withdrawn 2026-12-12: the metric picker.** There is one ride layout with fixed metrics; the athlete does not choose which numbers it shows and nothing is owed. The ID is kept and not reused. |
 | LIVE-08 | withdrawn | **Withdrawn 2026-12-04.** No audible or visual alarm when power leaves the target band: the athlete sees the deviation on screen and does not want to be told. Interval countdown signals are WKT-21. |
@@ -2184,7 +2187,7 @@ already see.
   cites; a must-have with no measurable statement is a defect in this document,
   and the check is by review against §5.
 - Every issue in the repository maps to one capability and embeds its feature
-  table (ID, priority, behaviour). There are no per-feature issues either: 142
+  table (ID, priority, behaviour). There are no per-feature issues either: 141
   active features would duplicate this document and go stale independently of
   it.
 - **English is the product's language** (PLT-19, NFR-57): UI strings, notices,

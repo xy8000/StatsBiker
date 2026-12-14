@@ -16,27 +16,28 @@ stories: workouts are the shipped defaults or come from Intervals.icu and Garmin
 ## Basis
 
 Every feature counted once, grouped by capability and by priority, with the release it lands in.
-**152 rows: 97 High (`must`), 41 Normal (`should`) and 14 Low — the 4 `could` rows and the 10
+**152 rows: 96 High (`must`), 41 Normal (`should`) and 15 Low — the 4 `could` rows and the 11
 withdrawn ones.** A withdrawn row is counted where it was withdrawn, as a tombstone, never as work;
 the three rows the tracker defers to `Backlog` (145) are counted in that column and in no release.
 
 | Capability | Features | High | Normal | Low | v0.1 | v0.2 | v0.3 | v0.4 | v0.5 | v0.6 | `Backlog` |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | CAP-01 | 17 | 12 | 2 | 3 | 13 | 0 | 2 | 0 | 0 | 0 | 2 |
-| CAP-02 | 17 | 14 | 0 | 3 | 14 | 0 | 3 | 0 | 0 | 0 | 0 |
+| CAP-02 | 17 | 13 | 0 | 4 | 13 | 0 | 3 | 0 | 0 | 0 | 0 |
 | CAP-03 | 28 | 25 | 2 | 1 | 27 | 0 | 0 | 1 | 0 | 0 | 0 |
 | CAP-04 | 15 | 12 | 2 | 1 | 7 | 7 | 0 | 1 | 0 | 0 | 0 |
 | CAP-06 | 17 | 11 | 4 | 2 | 0 | 0 | 0 | 17 | 0 | 0 | 0 |
 | CAP-07 | 24 | 20 | 2 | 2 | 6 | 2 | 0 | 10 | 6 | 0 | 0 |
 | CAP-08 | 23 | 3 | 19 | 1 | 0 | 0 | 0 | 0 | 23 | 0 | 0 |
 | CAP-09 | 11 | 0 | 10 | 1 | 0 | 0 | 0 | 0 | 0 | 10 | 1 |
-| **Total** | **152** | **97** | **41** | **14** | **67** | **9** | **5** | **29** | **29** | **10** | **3** |
+| **Total** | **152** | **96** | **41** | **15** | **66** | **9** | **5** | **29** | **29** | **10** | **3** |
 
-The ten withdrawn features keep their IDs and carry no work, each in the release it was withdrawn
+The eleven withdrawn features keep their IDs and carry no work, each in the release it was withdrawn
 from: DEV-09 (calibration), LIVE-08 (deviation alarm), LIVE-09 and LIVE-07 (metric picker) in v0.3,
 SYNC-14 (Garmin workout push) and PLT-24 (editable pre-ride fields) in v0.4, CLU-14 (session across
 networks) in v0.5, DATA-08 (ride editing) and PLT-04 (the second layout) in v0.2, WKT-28 (duration
-control) in v0.1. No release claims their story points. Story points are in `storyPoints` on the
+control) and LIVE-05 (manual split, withdrawn 2026-12-14: an athlete can never split a block) in
+v0.1. No release claims their story points. Story points are in `storyPoints` on the
 stories: **217 stories, 907 points** — 214 stories and 892 points in the six releases, 3 stories and
 15 points in `Backlog`.
 
@@ -118,7 +119,7 @@ additional, and their story points are design points, not delivery points.
 
 ## v0.1 — Ride
 
-OpenProject version **138**, 2027-01-31 → 2027-05-31. **67 features, 106 stories, 375 points.**
+OpenProject version **138**, 2027-01-31 → 2027-05-31. **66 features, 106 stories, 375 points.**
 
 **Theme.** The smallest release in which a rider can train and keep the ride: one client (the
 Linux laptop build), one trainer over BLE, ERG and SIM, a workout chosen from the folder library
@@ -128,11 +129,11 @@ finalised once at the end. No network, no account, no second device.
 | Capability | Features in this release | Features |
 |---|---|---|
 | CAP-01 | DEV-01, DEV-02, DEV-04…DEV-08, DEV-10, DEV-11, ERG-01…ERG-04 | 13 of 17 |
-| CAP-02 | LIVE-01…LIVE-06, LIVE-10…LIVE-12, NTC-01…NTC-04, ANA-11 | 14 of 17 |
+| CAP-02 | LIVE-01…LIVE-06, LIVE-10…LIVE-12, NTC-01…NTC-04, ANA-11 | 13 of 17 |
 | CAP-03 | WKT-01…WKT-13, WKT-16…WKT-24, WKT-26…WKT-29, ACT-02 | 27 of 28 |
 | CAP-04 | DATA-01, DATA-02, DATA-06, DATA-11…DATA-14 | 7 of 15 |
 | CAP-07 | PLT-02, PLT-14, PLT-16…PLT-19 | 6 of 24 |
-| **Total** | | **67** |
+| **Total** | | **66** |
 
 **Ships when these hold.**
 
@@ -144,7 +145,7 @@ finalised once at the end. No network, no account, no second device.
   within 2 s; connection log in JSON and text.
 - **CAP-02 AC1–AC11** — gauge with the shared tolerance band and four rows of numbers; two y-axes
   with plan and actual on the watt axis; zone-coloured plan fill; cadence as a number; stale
-  indicator within 2 s per source; time-proportional zone bar; one-action interval split; the
+  indicator within 2 s per source; time-proportional zone bar; the
   notice model with the app dialog; the uniform 8 s cooldown that clears every notice without a
   tap and logs `cleared automatically`; the standing state in the laptop rail and the phone
   status row; warm-up tone only.

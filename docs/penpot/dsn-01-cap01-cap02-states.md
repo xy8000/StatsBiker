@@ -43,14 +43,16 @@ a second visual language.
    window's geometry is drawn as of 2026-12-12: `L03 Ride` states `WHOLE RIDE · 0:00 – 50:00`,
    `L03 Ride — 10 min` states `10 MIN · 27:30 – 37:30` over the same traces re-scoped 5×
    (`live-02-window.md`, `coverage-matrix.md` §23).
-7. **`LIVE-05` is one action called `Split`, and the word `lap` leaves the exports.** The
-   phone gets it between the stats and the bar, the laptop in the bottom bar; the laptop
-   interval list shows the inserted row immediately (`6 · Split · manual · 206 W · 4:12`).
-   The eight `DSN-11` frames said `6 laps` and `laps carry target power` — the unit LIVE-05
-   forbids — and were resaid to `intervals` in the same pass.
+7. **`LIVE-05` was one action called `Split`, and the word `lap` leaves the exports.** The
+   phone was to get it between the stats and the bar, the laptop in the bottom bar; the laptop
+   interval list shows the inserted row (`6 · Split · manual · 206 W · 4:12`).
+   The eight `DSN-11` frames said `6 laps` and `laps carry target power` — which `LIVE-05`
+   forbade — and were resaid to `intervals` in the same pass.
    **Corrected 2026-12-14 (`t_6a7b62ad`):** no `Split` control exists in the file on either
-   client; the interval row is still drawn, the action surface is missing — see the correction
-   below.
+   client (see the correction below), and the operator **withdrew `LIVE-05` entirely** the same
+   day: an athlete can never split a block; `WKT-12` stands (`Next` is the only block action,
+   more repeats before Start are `WKT-06`, a scale change is not a block split, `WKT-29`). The
+   `laps → intervals` restatement stands.
 8. **A notice states its fields where the client already reads the notice.** `NTC-01` asks for
    phase, actionability and lifecycle on every announcement. The laptop's reserved rail gets a
    right-hand block (`PHASE · WARM-UP`, `LIFECYCLE · ESCALATED`, `TONE · on`) beside the label
@@ -74,8 +76,10 @@ draws only `bottom-bar-2` (`Next` 132 at 16 · `Pause` 200 at 174); `L03 Ride`'s
 168×48 at `32,20` and `Next` 144×48 at `400,20`; `L09 Notice rail`'s bar carries `Pause` only.
 What survives from item 7 is the *output*: the interval-list row `6 · Split · manual · 206 W ·
 4:12` on eight laptop frames (plus `Split · from Pixel 8` on the read-only ride), and the
-`laps → intervals` restatement of the eight `DSN-11` frames. `coverage-matrix.md` `LIVE-05` is
-`partial` (output drawn, action missing) and its `WKT-12` conflict is awaiting the operator.
+`laps → intervals` restatement of the eight `DSN-11` frames. **The operator withdrew `LIVE-05`
+on 2026-12-14:** an athlete can never split a block, `WKT-12` stands (`Next` only), and the
+split rows, the parity sentence and the `Foundations` copy are removed from the file in
+`t_fc55c07f` (`coverage-matrix.md` §35).
 
 ## Frames
 
@@ -91,7 +95,8 @@ eight `DSN-11` frames (`laps → intervals`), and the three phone notice frames 
 `DSN-03 · Notice dialog — phone`, `DSN-03 · Recoverable — phone` — phase and actionability in
 the body, lifecycle in the cooldown line, one `Dismiss` on the recoverable case).
 **2026-12-14 (`t_6a7b62ad`):** the `Split` entries in this list are wrong — no `Split` control
-is in the file on `L03` or `04` (see the correction above); only the split row on `L03` remains.
+is in the file on `L03` or `04` (see the correction above); the split row remains drawn on the
+laptop frames as a leftover of the withdrawn `LIVE-05` and is removed in `t_fc55c07f`.
 
 ## Still open
 
