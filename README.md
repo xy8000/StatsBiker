@@ -1,12 +1,14 @@
 # StatsBiker
 
-Self-hosted home-trainer application for one athlete: a robust connection to
-smart trainers and sensors, the ride as a graph over time, folder-based workouts,
-and sync to the services you already use — without maps, routes or virtual
-worlds.
+Home-trainer application for one athlete, running entirely on the athlete's own
+devices: a robust connection to smart trainers and sensors, the ride as a graph
+over time, folder-based workouts, and sync to Intervals.icu — without maps,
+routes or virtual worlds.
 
-**Status: requirements phase.** No application code exists yet. The first
-deliverable is the analysis that decides what gets built.
+**Status: architecture baseline.** The requirements analysis is in
+[`docs/requirements.md`](docs/requirements.md); the Rust workspace, the hexagonal
+crate graph and the Tauri web-UI shell are the baseline in
+[`docs/architecture/README.md`](docs/architecture/README.md).
 
 ## Documents
 
@@ -16,23 +18,33 @@ deliverable is the analysis that decides what gets built.
   non-functional targets with verification methods, protocol reality check,
   scope boundaries and open decisions. Deliberately at capability and feature
   level: each feature carries its own measurable rule.
+- [`docs/roadmap.md`](docs/roadmap.md) — the 0.x release sequence and the
+  features in each release.
 - [`docs/style-guide.md`](docs/style-guide.md) — design tokens, the two
   densities, action emphasis, the notice region, chart and metric rules, motion.
   Binding on both clients (PLT-14).
+- [`docs/architecture/README.md`](docs/architecture/README.md) — workspace
+  layout, the enforced hexagonal boundary and the architecture decision records.
 
 ## Shape of the product
 
-- an **app** (iOS/Android) for workout mode next to the bike;
-- a **laptop client** (Windows/macOS/Linux) for graphs and analysis;
-- a **local cluster** over the home WLAN, so both can be open at once (v1.x — the
-  single-device product is complete without it): one device
-  leads the session, each peripheral is published by the device holding its radio,
-  exactly one device controls each peripheral, and the others mirror the session;
-- a **self-hosted server** that converges their data.
+- an **app** for **Android** (iOS is deferred) for workout mode next to the bike;
+- a **laptop client** for **Linux first**, then **Windows** (macOS is not a
+  target) for graphs and analysis;
+- a **local cluster** over the home WLAN (v0.5 — the single-device product is
+  complete without it): one device leads the session as the Main, each peripheral
+  is published by the device holding its radio, exactly one device controls each
+  peripheral (NFR-21), and the others mirror the session.
 
-Each client keeps a complete local store, so both are useful with no server and
-no network. Both share one data set: the same ride, the same samples, the same
-intervals, the same sync state. Only the layout differs.
+Every device keeps a complete replica of the athlete's store (PLT-06) — the same
+ride, the same samples, the same intervals, the same sync state; only the layout
+differs. The local cluster over the home WLAN is how the devices stay in sync:
+paired devices converge directly with each other (CAP-08, CLU-20…CLU-23), with
+no central server and no cloud (NFR-22). Rides are append-only and never merged,
+scalar values resolve last-writer-wins on a hybrid logical clock, deletions
+travel as tombstones, and the versioned peer protocol refuses an incompatible
+peer instead of half-syncing (NFR-25). One device alone — no peer, no internet —
+is complete and usable (PLT-05, PLT-17).
 
 ## Deliberately out of scope
 
