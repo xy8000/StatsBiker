@@ -167,7 +167,20 @@ position changes), filed as a follow-up.
 4. **Row anatomy differs between restored and untouched rows** — the 15 restored rows show their
    `divider` at `+55`, the rows on `L07` / `L10` / `DSN-08` keep it hidden. One of the two is
    wrong; which one is a house-style call.
-5. **Two more of the audit's 17 hidden rows are outside this card.**
-   `DSN-08 · Heart-rate zones — laptop` has `Estimate from age` / `220 − age` and `Type a measured
-   value` / `185 bpm` behind a hidden `void-row` — **and both rows sit at `y 31 248`**, on top of
-   each other. Filed separately.
+5. ~~**Two more of the audit's 17 hidden rows are outside this card.**~~ **Closed 2026-12-14
+   (t_ac48499c).** `DSN-08 · Heart-rate zones — laptop`'s two `CHANGE MAX HR` actions sat behind
+   their hidden `void-row` copy boards; both boards are visible now and the rows paint
+   `Estimate from age` / `220 − age` and `Type a measured value` / `185 bpm`.
+   The card read *"both rows sit at `y 31 248`"* as a stack, but the pair measures `x 702–1166` and
+   `x 1390–1854` — **same `y`, different `x`, 224 px gutter, no overlap**: they sit side by side,
+   which is what `dsn-08-athlete-settings.md` records (*"the two actions side by side"*) and what
+   the export shows. No `y` was changed, because there was nothing to separate.
+   One side effect, the master's own: the unhide re-laid both `divider`s from the row top (`+0`)
+   to `+55`, the same re-lay the 15 restored rows showed.
+   Exports `exports/hr-rows-laptop-before.png` / `-after.png` — changed bbox `264,636 – 1416,692`
+   (the row band), 3 507 px; control `01 Home` 0 differing px. Roots 167 and 17 906 shapes before
+   and after.
+   **Still open, filed separately:** both rows are the phone-sized 464 `cmp / pref-row`, the only
+   screen use of that master, so each row draws its own 464 `divider` and the pair leaves a 224 px
+   break in the hairline — where every other laptop row is a 1152 `cmp / pref-row-wide` with one
+   full-width rule at `+55`.
