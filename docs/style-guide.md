@@ -1,0 +1,964 @@
+# StatsBiker — style guide
+
+**Status:** binding for both clients · **Date:** 4 December 2026, measured in the
+file 13 December 2026
+**Companion documents:** [`requirements.md`](requirements.md) (PLT-14 makes this
+file a requirement; NTC-02/NTC-04 and NFR-27/NFR-30/NFR-23 test it),
+[`penpot/foundations.md`](penpot/foundations.md) (the same scale read off
+`V01.1`, with per-value counts and the drift list)
+
+This is a token specification, not a mood board. Every value below is a token a
+screen may reference; the values in a screen's own stylesheet are limited to
+`space.*`, `radius.*`, `elevation.*`, `type.*`, `color.*`, `action.*`,
+`density.*` and `motion.*`. A literal hex, point size, radius or shadow written
+into a screen file is a lint failure (§12).
+
+Why it exists: the app and the laptop client share one data set but not one
+form factor. Tokens keep the facts identical and let the two densities differ
+without either client inventing a second visual language.
+
+---
+
+## 1. Token model
+
+Three tiers, one direction of dependency:
+
+| Tier | Example | Who uses it |
+|---|---|---|
+| Primitive | `gray.900 = #12161C` | never referenced by a screen |
+| Semantic | `color.text.primary = gray.900` | screens, components |
+| Component | `action.primary.fill = color.accent.brand` | one component only |
+
+Semantic tokens carry the role; component tokens carry the decision. A screen
+that needs a new value adds a semantic or component token here first, in the
+same PR, with a light and a dark value.
+
+Platform mapping: iOS point = 1 token unit, Android dp = 1 token unit, laptop
+px = 1 token unit. The three are numerically identical; the reserved box heights
+in §9 are therefore stated in points for the app and pixels for the laptop.
+
+---
+
+## 2. Colour roles
+
+Every role has a light and a dark value. Dark is not an inversion; it is a
+separate set tuned so that the chart stays readable on a dim room at 6 a.m.
+
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `color.bg.canvas` | `#F7F8FA` | `#0E1116` | window and screen background |
+| `color.bg.surface` | `#FFFFFF` | `#161B22` | cards, panels, value row |
+| `color.bg.raised` | `#FFFFFF` | `#1F2630` | popovers, sheets, laptop side panels |
+| `color.bg.subtle` | `#EEF1F5` | `#212936` | table zebra, inactive tab, pressed secondary |
+| `color.border.subtle` | `#E3E6EB` | `#2A3340` | dividers, card outline, empty status-row or rail outline |
+| `color.border.strong` | `#B9C0CC` | `#46536A` | input outline, secondary action border |
+| `color.text.primary` | `#12161C` | `#F2F5F9` | numbers, headings, notice body |
+| `color.text.secondary` | `#5A6472` | `#A7B1C0` | units, captions, axis labels |
+| `color.text.disabled` | `#9AA3B0` | `#6B7686` | disabled control label |
+| `color.text.inverse` | `#FFFFFF` | `#0E1116` | label on a filled action |
+| `color.accent.brand` | `#1F5EFF` | `#5B8CFF` | primary fill, focus ring, selected state |
+| `color.accent.on-brand` | `#FFFFFF` | `#0B1020` | label on the primary fill |
+| `color.status.success` | `#1E8E5A` | `#3DD68C` | synced, calibration passed |
+| `color.status.warning` | `#B26B00` | `#F5A524` | notice severity, stale source, last 10 s |
+| `color.status.danger` | `#C22B2B` | `#FF6B6B` | conflict, failed sync, destructive action |
+| `color.status.info` | `#1C6FA8` | `#57B6E8` | neutral notice, help text |
+| `color.overlay.scrim` | `rgba(14,17,22,0.40)` | `rgba(0,0,0,0.60)` | dialog backdrop only (§18) |
+| `color.focus.ring` | `#1F5EFF` | `#5B8CFF` | 2 px ring, 2 px offset |
+
+Rules:
+
+1. Text on a surface is `text.primary` or `text.secondary`; no other text
+   colour exists outside a status fill, where the label is `text.inverse`.
+2. Contrast: text ≥ 4.5:1, graphical objects and UI boundaries ≥ 3:1, measured
+   against the surface the element actually sits on (NFR-23, WCAG 2.1 AA).
+3. Hue never carries meaning alone. Every status colour is paired with an icon,
+   a label, a weight or a pattern (§9, §10); a test that renders the screen in
+   greyscale must still be understandable.
+
+**Measured in V01.1 (2026-12-13).** 13,864 fills carry a token, 18 are raw:
+`#F5A524` ×13 and `#FF6B6B` ×1 (group fills, where a token writes nothing),
+`#1B222C` ×2 (read-only surfaces, no role), `#4DA3D9` ×1, and `#6B7688` ×1 — a
+typo of `text.disabled` `#6B7686`. Strokes outside the palette: `#4DA3D9` ×34
+(power trace), `#F07A2E` ×33 (HR trace), `#000000` ×3. The scrim ships as the
+colour `#000000` plus `opacity.scrim` 0.6 dark / 0.55 light, not as the
+`rgba(…)` above. Per-token fill counts: `docs/penpot/foundations.md`.
+
+---
+
+## 3. Typography
+
+Family: the platform UI stack (`-apple-system`/`Segoe UI Variable`/`Inter`),
+with `font-feature-settings: "tnum" 1` on every number that can change while
+the athlete watches it. Proportional digits are forbidden in metrics, tables and
+timers: the value must not shift sideways when 179 becomes 180.
+
+| Token | Size | Weight | Line height | Tracking | Use |
+|---|---|---|---|---|---|
+| `type.display.metric` | 64 | 700 | 68 (1.06) | −1% | actual power, workout mode |
+| `type.metric.large` | 44 | 600 | 48 (1.09) | −0.5% | the other five workout numbers |
+| `type.metric.medium` | 32 | 600 | 36 | 0 | summary tiles, history cards |
+| `type.title.screen` | 24 | 600 | 30 | 0 | screen title |
+| `type.title.section` | 18 | 600 | 24 | 0 | panel heading |
+| `type.body` | 15 | 400 | 22 | 0 | prose, form labels |
+| `type.body.small` | 13 | 400 | 18 | 0 | secondary rows |
+| `type.label` | 12 | 600 | 16 | +2% | tab bar, chip, overline |
+| `type.table` | 13 | 400 | 18 | 0 | analysis tables, tabular |
+| `type.notice` | 14 | 400 | 20 | 0 | notice text in the dialog and the rail, two lines maximum |
+| `type.caption` | 11 | 400 | 14 | +1% | axis labels, legend, timestamps |
+| `type.unit` | 0.4 × metric size | 400 | 1 | 0 | W, rpm, bpm, mm:ss suffix — the bundled UI font ships no 500 face, so the unit sits at 400 and is set as a trailing run on the metric's baseline, never as a separate box beside it |
+
+Rules:
+
+1. 11 is the floor. Nothing in either client renders below `type.caption`.
+2. Metric line heights are fixed, not relative: a changing value must not
+   change the height of its own line box (§11, motion rule 2).
+3. At 200% text scaling every token doubles; the layout reflows and the notice
+   wraps inside its box — the dialog on the phone, the rail on the laptop.
+   Truncation of a number or an action label is a defect (NFR-23, NFR-27).
+4. No font weight below 400 and none above 700; the two extremes are reserved
+   for the primary metric and the notice cause.
+
+**Measured in V01.1 (2026-12-13).** 28 size/weight pairs across 8,089 text
+layers. In use, with uses: `11/400` 1,922 · `13/400` 1,173 · `12/600` 830 ·
+`12/400` 513 · `11/600` 429 · `15/600` 414 · `24/600` 331 · `13/600` 312 ·
+`15/400` 311 · `18/400` 257 · `18/600` 255 · `16/600` 127 · `32/600` 109 ·
+`26/400` 101 · `64/700` 37 · `16/400` 33 · `24/400` 32 · `17/600` 14 ·
+`20/600` 10 · `22/600` 8 · `44/600` 6 · `10/400` 3 · `10/600` 2 · `14/400` 2 ·
+`28/600` 1 · `40/600` 1 · `34/600` 1 · mixed 1.
+
+Drift against the table above: only 11, 12, 13, 14, 15, 18, 24, 32, 44 and 64
+are tokens — **301 uses sit at 10, 16, 17, 20, 22, 26, 28, 34 and 40 px**, and
+16 px alone carries 160. Two layers are at 10 px, below the 11 floor (rule 1).
+Line height is 1.2 on 6,008 layers (74 %), 1.25 on 1,750; the per-token values
+in this table (1.06–1.25, e.g. 68 for the 64 px metric) appear nowhere.
+Tracking is 0 on 8,007 layers; 82 carry 0.4–1.4 (one 6). Family is
+`sourcesanspro` on all 8,037 Latin layers, not the stack above. Full sample
+board: `Foundations` on `COMPONENTS`.
+
+---
+
+## 4. Spacing
+
+One scale, 4-unit base. Nothing is spaced by eye.
+
+| Token | Value | Typical use |
+|---|---|---|
+| `space.0` | 0 | flush |
+| `space.1` | 4 | icon-to-label, chart tick gap |
+| `space.2` | 8 | metric cell gutter, action gap |
+| `space.3` | 12 | card inner padding (dense), notice box padding |
+| `space.4` | 16 | screen margin portrait, card padding |
+| `space.5` | 24 | screen margin landscape/laptop, section gap |
+| `space.6` | 32 | panel gap, empty-state block |
+| `space.7` | 48 | major section break |
+| `space.8` | 64 | full-screen empty state |
+
+Fixed geometry: value-row padding 16, metric gutter 8, notice box horizontal
+padding 12, action gap 8, list row inset 16, chart plot inset 12.
+
+**Measured in V01.1 (2026-12-13).** 1,586 gap / padding / margin values over 163
+screen roots, by step: `0` 823 · `2` 12 · `4` 10 · `8` 290 · `10` 9 · `12` 28 ·
+`16` 164 · `20` 3 · `24` 81 · `28` 4 · `32` 22 · `40` 25 · `48` 15 · `56` 18 ·
+`64` 4 · 17 further values 17–80 (78 uses, chart and tick geometry).
+
+All nine tokens are in use, and `8` — not `4` — is the workhorse (290). Two
+values in real use are not tokens: **`40` (25) and `56` (18)**, both control
+pitches used as gaps. `2` (12), `10` (9), `20` (3) and `28` (4) sit under the
+ramp.
+
+---
+
+## 5. Radii
+
+| Token | Value | Use |
+|---|---|---|
+| `radius.none` | 0 | table cells, chart plot, status row and rail |
+| `radius.sm` | 4 | chip, badge, input |
+| `radius.md` | 8 | action button, card, alert |
+| `radius.lg` | 12 | panel, sheet top corners |
+| `radius.pill` | 999 | toggle, status dot wrapper, count badge |
+
+Notice action buttons use `radius.md`. A pill reads as a chip, not an action;
+the notice's two slots are actions and must read as actions.
+
+**Measured in V01.1 (2026-12-13).** 6,457 shapes carry a radius, in 15 values:
+`0` 4,987 · `8` 734 · `1.5` 168 · `1` 115 · `12` 107 · `2` 98 · `999` 94 ·
+`4` 68 · `6` 38 · `3` 17 · `10` 17 · `20` 6 · `16` 4 · `11` 3 · `9` 1.
+
+**467 uses are off the five tokens.** 1.5 and 2 are the chart's own furniture
+(dots, marks, chips, active bars) and are the case for a sixth step; 6, 10, 16
+and 20 are cards, code cells and phone sheets; 1 is ticks and QR digits. `3` and
+`11` are the focus ring's `control + 3` (`focus.md`), not a card radius — a
+0-radius row takes 3, an 8-radius control takes 11. `9` appears once
+(`gap-token`, `DSN-02`).
+
+---
+
+## 6. Elevation
+
+| Token | Value | Use |
+|---|---|---|
+| `elevation.0` | none | workout mode, value row, status row and rail, tables |
+| `elevation.1` | `0 1px 2px rgba(16,24,40,.06), 0 1px 3px rgba(16,24,40,.10)` | card, sticky header, laptop notice rail when populated |
+| `elevation.2` | `0 4px 8px -2px rgba(16,24,40,.08), 0 12px 24px -4px rgba(16,24,40,.12)` | popover, dropdown, hovered panel |
+| `elevation.3` | `0 18px 40px -8px rgba(16,24,40,.20)` | sheet, dialog |
+
+Rules:
+
+1. Workout mode is `elevation.0` everywhere except the laptop's populated notice
+   rail (`elevation.1`) and the phone's notice dialog (`elevation.3`). Nothing
+   floats over the numbers except that dialog.
+2. Dark mode expresses elevation as a surface step plus a 1 px
+   `color.border.subtle` outline, not a heavier shadow; shadows are invisible on
+   `#0E1116` and only cost frames.
+3. A modal or sheet never appears in workout mode; the only covering surface is
+   the phone's notice dialog (§9, §18).
+
+**Measured in V01.1 (2026-12-13).** **0 shadows in 164 roots** — `elevation.1`,
+`.2` and `.3` are declared here and implemented nowhere. Rule 2 is what the file
+actually does, everywhere: one background step plus a 1 px border. Stroke widths
+are literals, there is no `borderWidth` token: `1` on 283 shapes (border.subtle
+134, border.strong 112, brand 11, danger 12, warning 7, success 4, black 3),
+`1.5` on 84 icon and chart strokes, `2` on 43 (focus ring 5, trace-power 34,
+code-cell 3, trace-hr 1), `1.2` on 1 (`waves`), `10` on 40 (notice-badge dot
+rings).
+
+---
+
+## 7. The two densities
+
+Density is a token set, not a font-size hack. Both densities render the same
+facts; only the geometry differs.
+
+| Token | `density.workout` (app) | `density.analysis` (laptop) |
+|---|---|---|
+| Base spacing multiplier | 1.0 | 0.75 |
+| Minimum touch/click target | 56 × 56 | 32 × 32 (pointer) |
+| Standard control height | 56 | 32 |
+| Value-row height (portrait) | 220 | — |
+| Metric block | 120 × 96 | 64 × 48 |
+| Table row height | 48 | 36 |
+| Chart plot inset | — (no chart) | 12 top / 16 right / 8 bottom / 12 left |
+| Panel gap | 16 | 16 |
+| Visible series at once | 1 (target trace only, 96 pt tall) | 6 |
+| Notice lines at 100% text | 2 | 2 |
+| Default text scale | 100% | 100% |
+| Maximum supported text scale | 200% | 200% |
+
+Rules:
+
+1. Neither density truncates: at 200% the workout value row grows and the app
+   scrolls between the value row and the controls, but the six numbers and the
+   status row keep their bounding boxes relative to each other (NFR-27).
+2. Density never changes a value, a unit, a label or an order — only size and
+   spacing. A number that is 64 pt on the app and 32 px on the laptop is the same
+   number (PLT-03).
+3. Workout mode shows no table, no filter, no legend, no chart chrome. Analysis
+   mode shows no large single-value layout.
+
+---
+
+## 8. Action emphasis is a theme concern
+
+Emphasis is resolved from a theme token; a screen names the variant and nothing
+else. This is the rule NTC-04 and NFR-30 test.
+
+| Component token | Fill | Border | Label | Weight |
+|---|---|---|---|---|
+| `action.primary` | `color.accent.brand` | 1 px `color.accent.brand` | `color.accent.on-brand` | 600 |
+| `action.secondary` | transparent | 1 px `color.border.strong` | `color.text.primary` | 600 |
+| `action.tertiary` | transparent | none | `color.text.secondary` | 500 |
+| `action.destructive` | `color.status.danger` | 1 px `color.status.danger` | `#FFFFFF` | 600 |
+| `action.disabled` | `color.bg.subtle` | 1 px `color.border.subtle` | `color.text.disabled` | 600 |
+
+Pressed: primary fill darkens 8%, secondary fill becomes `color.bg.subtle`.
+Focus: 2 px `color.focus.ring`, 2 px offset, never a colour change of the label.
+
+Rules:
+
+1. **Primary and secondary never change position.** Position is layout;
+   emphasis is theme. A notice's action group keeps both buttons in the
+   same rects through every state change and changes only the resolved variant
+   (NTC-04, NFR-30). While the ERG fault is recoverable the notice carries **no
+   action group at all** — text only, the rail at the same height (§9.5, §9.7 of
+   the requirements).
+2. **Exactly one primary per view**, with one exception: the notice has two fixed
+   slots (Pause, Sim) — one primary, one secondary — in the phone's dialog or the
+   laptop's rail (§9).
+3. A screen sets no fill, border, weight, radius or size on an action itself. It
+   passes a variant name down.
+4. **A primary style hard-coded outside the theme is a review failure.** A hex
+   fill, a literal font weight, an inline radius or a platform button style that
+   bypasses `action.*` fails the token assertion in CI and is rejected in
+   review, not accepted as a visual difference.
+5. Emphasis is never colour alone: the primary adds 600 weight and a 1 px
+   border against the secondary's 1 px neutral border; the label text never
+   changes between states.
+6. The action group's width, the box's height and everything outside the group
+   keep their bounding boxes when emphasis flips (§9, NFR-27).
+
+---
+
+## 9. The notice: announcement, cooldown, standing state
+
+A notice has three parts, and they are not the same thing. The **announcement**
+is the notice over the live screen — the gauge icon and its dialog on the phone,
+the reserved rail on the laptop — carrying severity, cause, phase, tone flag and,
+when the fault is not recoverable, the two actions. The **cooldown** ends every
+announcement **8 s after it is raised**, at every severity, on both clients,
+**without a tap**: the deadline is fixed at raise time and no tap, dialog or
+setting pauses, restarts or extends it. A condition that outlasts the
+announcement is **never kept alive as a notice**: the **standing state** carries
+it in the phone's **status row** or the laptop's **reserved rail**, with no
+cooldown and no action slots, until it clears or the ride ends, and a tap on it
+opens a fresh announcement with its own 8 s. Nothing requires a tap to disappear.
+
+Geometry is fixed at layout time and never depends on content (§9.6 of the
+requirements).
+
+| Client and layout | Box | Position | Reserved height | Horizontal padding |
+|---|---|---|---|---|
+| App, portrait | status row | between the value row and the control bar | 64 pt | 12 |
+| App, landscape | status row | below the value row, full width | 56 pt | 12 |
+| Laptop, live workout | reserved rail | top of the chart panel, above the plot | 56 px | 12 |
+
+On the phone the reserved box is the **status row**: the standing state and the
+mesh strip live in it, and the announcement does not. The announcement is a
+**dialog** (§18) opened from the gauge icon: it covers the screen, **takes over
+the announcement and never pauses the cooldown**, and closes itself when the 8 s
+run out, returning a screen pixel-identical to the one behind it — nothing was
+reserved and nothing reflowed.
+The laptop has no dialog: its rail carries the announcement, the queue badge and
+the standing state, and it exists in five states — empty, a **recoverable notice
+with no action group**, an actionable notice, queued notice (with a count badge),
+resolved — always at the same height. The phone's status row has three: empty,
+standing state, and the **mesh status strip** below. Either way, empty space is
+the price of a stable graph. Nothing else may carry a notice: no toast, snackbar
+or sheet, and no surface but the phone's notice dialog may cover the screen.
+
+When the cooldown ends an announcement the ride log records
+**`cleared automatically`**, and the record itself stays open until its condition
+clears.
+
+### Severity levels
+
+| Severity | Icon | Left rule | Text | Tone | Used in v1 |
+|---|---|---|---|---|---|
+| `info` | circle-i | 3 pt `color.status.info` | `color.text.primary` | never | yes (cluster) |
+| `warning` | triangle | 3 pt `color.status.warning` | `color.text.primary` | warm-up only | yes (§9.5) |
+| `error` | octagon | 3 pt `color.status.danger` | `color.text.primary` | warm-up only | reserved |
+
+The severity is stated by the icon and the rule, not by tinting the body text;
+`text.primary` keeps the notice readable at 4.5:1 on every surface.
+
+`info` is used for cluster role and quorum state (CLU-12): a role change or a
+restored quorum is information, a lost quorum is `warning`. These notices are
+standing information, not announcements: they take the reserved box — the rail
+on the laptop, the status row on the phone — at the same height and the same
+two-line box, never a dialog, and carry **no action slots** — the two-slot group
+belongs to the ERG setpoint notice (requirements §9.7) — so the box's geometry
+and everything around it are unchanged when one appears.
+
+### The mesh status strip
+
+Mesh presence and peripheral control are a **status display**, not a notice: the
+athlete must know which device controls the trainer before the first interval,
+not when the second one starts.
+
+| Property | Rule |
+|---|---|
+| Region | The reserved box above — same position, same reserved height, same horizontal padding. It never adds a region or a row |
+| Content | Device count and the Main's name; then one compact line per peripheral as `trainer ●●● · laptop → laptop` (link score as three bars, owner → controller), `HR ● · phone → phone`; a `lost` peripheral keeps its line with the `warning` icon. No device-level score, rating or ranking appears anywhere |
+| Typography | `type.notice`, two lines at 100%, wrapping at larger sizes |
+| Visibility | Before Start, and during the workout whenever the box holds no notice or standing state. A notice takes precedence; the strip's controller line collapses into the role badge, which is persistent chrome and never moves |
+| Actions | None — the strip is read-only. Changes are made in the cluster screen, not by tapping the strip |
+| Severity and tone | No severity rule, no icon except `lost`, never a tone |
+
+Rules:
+
+1. The strip and the notice share one box on each client — the status row on the
+   phone, the rail on the laptop: switching between them changes no bounding box
+   inside the value row or the chart plot area (NFR-50, NFR-27).
+2. The controller of every peripheral is readable at 100% text without scrolling,
+   and at 200% the strip reflows inside the reserved height rather than growing
+   it (an accessibility text-size change is a layout change; content is not).
+3. The strip never animates a layout: values may change, the box may not.
+4. The only quality number the strip shows belongs to a **peripheral link**, and
+   it is three bars, not a figure. There is no per-device quality rating, no
+   ordering of devices by quality and no leaderboard, in the strip or on any
+   other screen (NFR-55).
+
+**Tone is paired with the visual, never a substitute for it.** A tone plays once
+per notice, lasts ≤ 2 s, and only while the workout is in warm-up (NTC-03). The
+visual notice is complete with audio muted and identical with audio on; no
+notice is conveyed by sound alone (NFR-29). Muting audio changes nothing in what
+the notice shows.
+
+### Content and actions
+
+- `type.notice`, two lines at 100%, wrapping at larger sizes; never scrolling,
+  never truncating an action label.
+- Two action slots in fixed order: **Pause, Sim**, present **only when the
+  notice is actionable** (the fault is not recoverable). Equal width,
+  `(box width − 2 × padding − 8) / 2`: 159 × 44 with an 8 px gap in the phone
+  dialog (§18), 32 px high in the laptop rail, `radius.md`. Pause carries primary
+  emphasis, Sim secondary; when the fault is recoverable the laptop rail renders
+  text alone at the same height, and the phone's dialog renders the description
+  and a dismiss control that stands in for the back gesture, with no action group.
+- Only the resolved variant changes when the notice changes state; the rects do
+  not (NFR-30).
+
+---
+
+## 10. Charts and metrics
+
+### Series palette
+
+Colour-blind-safe (Okabe–Ito), assigned in fixed order, never recycled within
+one chart, and always paired with a dash pattern and a direct end label so hue
+is not the only channel.
+
+| Token | Light | Dark | Dash | Width | Series |
+|---|---|---|---|---|---|
+| `series.power` | `#0072B2` | `#4DA3D9` | solid | 2 | actual power |
+| `series.hr` | `#D55E00` | `#F07A2E` | solid | 2 | heart rate |
+| `series.cadence` | `#009E73` | `#38C79A` | solid | 2 | cadence |
+| `series.target` | `#56B4E9` | `#8CD0F5` | 6-4 dash | 2 | target power |
+| `series.speed` | `#CC79A7` | `#E39BC1` | 2-3 dot | 2 | speed |
+| `series.aux` | `#7A6FF0` | `#A79CFF` | 8-3 dash | 1.5 | any sixth stream |
+
+In the design file the series colours are used as literal hex values: the Penpot document
+carries no library colours, so there is nothing to bind to yet. The hex values **are** the
+tokens (§2 rule: a literal is a defect only when it is not the token's value). Binding the
+shapes was **declined by the operator for v1** (2026-12-06): the import of a Penpot library
+buys nothing until the app themes, so the file stays on literal hex values that match the
+palette exactly.
+
+Rules:
+
+1. Six series maximum per plot. A seventh becomes a small multiple, not a
+   seventh colour.
+2. Target is always the dashed trace and actual the solid trace; the pair is
+   never reversed, so the two are distinguishable in greyscale and in any
+   colour-vision simulation.
+3. Grid `color.data.grid` = `#E8EBF0` / `#232A35`, 1 px, horizontal only; axis
+   line `color.border.strong`; ticks and labels `type.caption` in
+   `color.text.secondary`.
+4. Units belong in the axis title (`Power (W)`), not on every tick.
+5. No 3D, no gradients in a data fill, no drop shadows on a trace, no animation
+   of a trace as it appends — samples appear at their timestamp (§11).
+6. A stale source is marked on the trace end with a hollow dot and the source
+   label, not by fading the whole series.
+
+### Workout mode: six numbers
+
+Exactly six, in this order, and nothing else on the screen:
+
+| Slot | Value | Size | Notes |
+|---|---|---|---|
+| 1 | actual power (W) | `type.display.metric` | signed delta to target below it, `type.body.small` |
+| 2 | target power (W) | `type.metric.large` | prefixed `Target`, unit in `type.unit` |
+| 3 | cadence (rpm) | `type.metric.large` | integer |
+| 4 | heart rate (bpm) | `type.metric.large` | `—` when no strap, never 0 |
+| 5 | interval remaining (mm:ss) | `type.metric.large` | seconds only under 60 s; last 10 s adds weight 700 and a progress ring, never colour alone |
+| 6 | total time (mm:ss) | `type.metric.large` | elapsed, monotonic |
+
+Layout: 2 × 3 portrait, 3 × 2 landscape, gutter 8, each cell one value and one
+unit. The repeat index (`3 of 8`) sits in the interval cell as
+`type.body.small`, not as a seventh number. Two more labels live inside the
+cells, never as extra numbers and never as a new region: the **control-mode chip**
+(`ERG` / `SIM`, `radius.sm`, `type.body.small`) next to the target label, and the
+**effective FTP** (`FTP 275 W`) in the target cell, shown when scaling has moved
+it away from the stored athlete FTP (requirements WKT-19, §8.9).
+
+**Corrections from the first operator review (2026-12-06)** — the frame taught us
+five things that the list above left ambiguous:
+
+- **Every value carries its unit in the same row** (`218 W`, `142 bpm`, `87 rpm`).
+  A bare `218` next to a bare `171` makes the athlete decode which is which; the
+  unit is what tells him whether he is looking at power, heart rate or cadence.
+- **Two columns need a header, but no fence.** `NOW` and `AVG` are 12/600
+  `color.text.secondary`, aligned to the columns' own edges, and they sit **as the first
+  line of the block**, 22 px above the first row. At 11/400 they vanish into the rows; with
+  a rule under them they detach from the table and read as a caption for something else —
+  both were tried and both were wrong.
+- **Different kinds of row are separated by air, not by lines.** The measured rows carry a
+  NOW and an AVG value; the two remaining-time rows carry one value each. Eight extra
+  pixels before the first time row says that, and it survives zooming and greyscale where a
+  1 px rule does not.
+- **Every value in the right column shares one right edge — and every value carries its
+  unit**, durations included (`02:41 min`, `18:19 min`). Watts, bpm and rpm each have a
+  muted unit beside them; leaving the times bare makes them look like a different kind of
+  number instead of the same table.
+- **Scope is named in the label, not inferred.** Rows read `INTERVAL LEFT` and
+  `WORKOUT LEFT`, not one `REMAINING` with two times: the athlete cannot afford to
+  work out which of the two runs out first.
+- **The interval index is labelled** — `INTERVAL 3 / 7` — so it cannot be read as a
+  page count or a section number.
+- **The mode control shows both modes.** A single `ERG` button states a mode but
+  hides the alternative and cannot be discovered; a two-segment control
+  (track `radius.full`, active segment `surface.raised`, inactive label
+  `color.text.secondary`) shows what is available and what is on. The mode appears
+  **once** on the screen: in that control, never also in the header.
+
+---
+
+## 11. Motion
+
+| Token | Value |
+|---|---|
+| `motion.instant` | 0 ms |
+| `motion.fast` | 120 ms |
+| `motion.base` | 180 ms |
+| `motion.slow` | 240 ms |
+| `easing.standard` | `cubic-bezier(0.2, 0, 0, 1)` |
+| `easing.decelerate` | `cubic-bezier(0, 0, 0.2, 1)` |
+| `easing.accelerate` | `cubic-bezier(0.4, 0, 1, 1)` |
+
+Rules:
+
+1. **Values may animate.** A number may roll (`motion.fast`), a progress arc may
+   fill (`motion.slow`), a bar may grow. The final value is set before the
+   animation starts; motion is presentation of a state that is already true.
+2. **Layout may not animate.** No height, width, position, reflow, rail-growth or
+   value-row slide animation, ever. A layout change is `motion.instant`. In
+   workout mode this is absolute: the six numbers never move because something
+   else changed.
+3. Nothing on the critical path waits for motion. A target change, a pause, a
+   mode change and a notice render in the next frame; any transition is
+   decoration on top.
+4. Reduced motion: when the OS asks for it, every duration becomes
+   `motion.instant` except a `motion.fast` opacity fade; no information is
+   carried by movement alone.
+5. Metric values update on sample arrival (NFR-09), unanimated, so a number is
+   never mid-tween when the athlete reads it against the target.
+
+---
+
+## 12. Enforcement
+
+1. Tokens live in one theme file per platform, generated from a single source;
+   both clients resolve `action.*` and `series.*` from it.
+2. CI token lint rejects literals in screen code — hex colours, font sizes,
+   radii, shadow values — and asserts the two notice action rects across the
+   four C1/C2 permutations (NFR-30).
+3. Review checklist, applied to every UI change: no hard-coded primary; no
+   layout animation; no colour-only status; the reserved box present when empty
+   (status row on the phone, rail on the laptop); every number tabular; the six
+   workout numbers unchanged in count and order.
+4. A new visual value is added here in the same PR that uses it. The style guide
+   is a deliverable (PLT-14), not documentation written after the fact.
+
+---
+
+## 13. Zones and their colour
+
+Zones appear in three places and must look identical in all of them: the workout
+overview and preview profiles, the live zone indicator, and the post-ride and
+range zone distributions (ANA-11). The model is **seven zones by `% FTP`**, with
+**Sweet Spot** marked inside it.
+
+| Zone | Name | `% FTP` | Token | Colour | Lightness rank |
+|---|---|---|---|---|---|
+| Z1 | Active recovery | < 56 | `zone.1` | `#6E7A8A` | 1 (darkest) |
+| Z2 | Endurance | 56–75 | `zone.2` | `#5D9E99` | 2 |
+| Z3 | Tempo | 76–90 | `zone.3` | `#7BA76B` | 3 |
+| Z4 | Threshold | 91–105 | `zone.4` | `#C4A55F` | 4 |
+| Z5 | VO₂max | 106–120 | `zone.5` | `#C58A63` | 5 |
+| Z6 | Anaerobic | 121–150 | `zone.6` | `#B56764` | 6 |
+| Z7 | Neuromuscular | > 150 | `zone.7` | `#8C7BBD` | 7 (lightest) |
+| **SS** | **Sweet Spot** | **88–94** | `zone.ss` | `#B27A9E` | — |
+
+Rules:
+
+1. **Sweet Spot is a band, not a zone.** It straddles the Z3/Z4 boundary at 90 %
+   and is drawn as an overlay: a **dashed 1 px outline** plus the label `SS`, in
+   `zone.ss`, over whichever zones it crosses. It is never substituted for a zone
+   and never counted twice in a distribution.
+2. **Colour is never the only cue.** Every zone reading carries its number and
+   name (`Z4 threshold`, `SS 88–94 %`), in the legend, the tooltip and the table.
+   A chart that is understandable only by hue fails review (NFR-23).
+3. **Lightness is ordered, not decorative.** Rank 1→7 rises monotonically in
+   luminance, so the sequence survives a colour-vision deficiency and a greyscale
+   print; `zone.ss` is the only token outside the ramp and is always dashed.
+4. **Bands, not blobs.** Distribution bars are proportional segments separated by
+   a 2 px `surface` gap; a zone below 1 % is still drawn at 2 px so it is not
+   invisible, and its value is in the table.
+5. **One palette, three surfaces.** The same token drives the profile fill at 40 %
+   opacity, the bar at 100 %, and the legend swatch; no screen mixes a hue with a
+   different hue for the same zone.
+
+
+### The live plot: two axes, never three
+
+During a workout the graph carries **exactly two y-axes** (LIVE-02, LIVE-03):
+
+| Axis | Title | Carries | Gridlines |
+|---|---|---|---|
+| Left | `Power (W)` | **actual power** (`series.power`, solid) and **plan/target power** (`series.target`, dashed) | yes, horizontal only |
+| Right | `Heart rate (bpm)` | heart rate (`series.hr`, solid) | **no** — ticks and labels only |
+
+Rules:
+
+6. **Both power traces share the left axis.** That is the point: the vertical gap
+   between solid and dashed *is* the target-versus-actual delta, readable without
+   arithmetic. They are never placed on separate scales.
+7. **The right axis is heart rate and nothing else.** It gets ticks and labels,
+   never gridlines — two gridline systems produce moiré and make the power grid
+   unreadable. Its end label carries the unit (`142 bpm`).
+8. **No third axis.** Cadence is not drawn on this plot: it belongs in its own
+   small multiple or in the metric row. An axis added "for convenience" is a
+   review failure, not a feature.
+9. **Zeros are honest.** The left axis starts at 0 W; the right axis is scaled to
+   the ride's observed HR range with its floor labelled, so a heart rate is never
+   implied to be at the bottom of the chart.
+
+6. **Muted, not neon.** The palette above is deliberately desaturated. No data
+   surface may use a hue more saturated than its zone token, and a fill is that
+   same token at **18–22 % opacity** over `surface` — never a brighter variant of
+   it. A chart that needs saturation to be readable has too many series.
+7. **The plan area is filled, and the fill is the zone** (LIVE-03). Below the
+   plan line the area is tinted with the zone token of the plan at that moment,
+   broken **exactly** at a zone boundary and nowhere else. It is quiet
+   background for the block structure — the two traces stay the
+   highest-contrast elements of the plot, and the fill never reads as a second
+   data series.
+
+### The power gauge (app only)
+
+The phone shows **no graph**; it shows a gauge (LIVE-01).
+
+- 240° arc, **target at twelve o'clock** — the centre of the band *is* the target; **no separate mark for the target**, because a tick next to a needle that already means "here is the target" is a second symbol for the same fact.
+  "too little" to the left, "too much" to the right.
+- **Dead band** in the centre = `±max(10 W, 5 % of target)`, the same tolerance
+  as ERG-02, drawn as a calm neutral segment (`surface.raised`, 1 px
+  `color.border.strong` edges). Inside the band the needle is `color.text.primary`;
+  outside it takes the zone token of the *actual* power, muted per rule 6.
+- The needle is a 2 px line with a 6 px cap; it **eases** between samples
+  (`motion.fast`) instead of jumping, without ever lagging the number by more
+  than one sample.
+- Numbers are never removed to make the gauge pretty: target, actual and the
+  delta stay in the metric row, because the gauge shows *direction and
+  magnitude*, and the numbers show the value.
+- No tick labels on the arc; the ends are labelled `−` and `+` and the band is
+  labelled `on target` once, in `type.caption`.
+
+8. **The distribution is one stacked bar plus a table** (WKT-23). One horizontal
+   bar, segments in Z1→Z7 order separated by 2 px `surface` gaps, a segment never
+   narrower than 2 px; directly beneath it a table of `zone · time · share`. No
+   donut, no pie, no row of separate bars: a stacked bar is comparable at a fixed
+   width and needs no angle estimation.
+9. **Sweet Spot is not a segment.** It overlaps Z3 and Z4, so it cannot be a
+   slice. It appears as one line under the table — `of which SS · 00:12:30 ·
+   18 %` — in `zone.ss` with the dashed key from rule 1. Reporting it as an
+   eighth segment would double-count the time it shares with Z3/Z4.
+
+**Revised 2026-12-05 (operator): the gauge is zoned, not a needle.** Modelled on a
+Garmin watch face: the arc itself carries the meaning, so there is no needle and no
+mark for the perfect spot — the green middle *is* the perfect spot.
+
+- 240° arc, **yellow (`color.status.warning`) left and right**, one **large green
+  (`color.status.success`) segment** in the middle. Yellow means "too little" on the
+  left and "too much" on the right; the green span is the tolerance band from
+  LIVE-01 (`±max(10 W, 5 % of target)`).
+- **Scale: the arc spans ±15 % deviation**, so a ±5 % tolerance is a third of the
+  arc and reads as a band rather than a seam. Beyond ±15 % the marker pins at the
+  end; the number in the middle still carries the exact value.
+- **The current value is a dot**, 5 px in `color.accent.brand` with a 2 px
+  `color.bg.canvas` ring so it stays legible where it overlaps the arc. It moves
+  along the arc; it is not a radial needle.
+- The ends are not tick-labelled. The caption under the number reads
+  `target 225 W`, and no separate `on target` label is needed once the green band
+  is that wide.
+
+---
+
+## 14. Three accents, and nothing else
+
+Reviewed 2026-12-05: outside the zone palette the product has **three accents**, not a
+palette of many. Everything else is a neutral ramp.
+
+| Accent | Role | Where it may appear |
+|---|---|---|
+| **Neutral** | `color.bg.*`, `color.border.*` | every surface, divider, outline |
+| **Text** | `color.text.primary`, `color.text.secondary` | every string, every number |
+| **Accent** | `color.accent.brand` and `color.accent.on-brand` | primary action, focus ring, selection, the gauge dot |
+
+**Status colours are semantic, not decorative** (`status.success/warning/danger/info`):
+they may only appear where the meaning *is* the status — a sync state, a gauge zone, a
+notice icon — never as a styling choice. That is what keeps "three accents" true in
+practice instead of true only on an empty screen.
+
+**Zone colours are a domain palette**, not app colours: they exist to name training
+intensity (Z1–Z7, SS) and appear only on structures that describe a workout — the
+progress bar, the plan fill, the zone distribution, the list pre-render.
+
+Everything is a token. A colour that is not in §2 or §13 is a defect, and a palette
+change must be one edit in the token set, not a search across screens.
+
+## 15. The workout progress bar (LIVE-11)
+
+- Sits directly under the gauge, full content width, **height 12**, radius 4.
+- **Time-proportional**: a 20-minute block is four times as wide as a 5-minute one.
+- Segment colours are the **zone colours** of the blocks it spans; two adjacent
+  segments of the same zone are still separated by a 2 px `surface` gap, so the block
+  structure stays readable after a palette change.
+- **Completed part is whitened**: the segment's colour over a white overlay at 85 %
+  (`#FFFFFF` at 85 % opacity), which leaves the hue recognisable but clearly behind the
+  athlete. The boundary is a hard edge, not a gradient — a gradient would imply a
+  prediction the app cannot make.
+- No labels, no ticks, no scrolling. The exact times live in the `remaining` row.
+- **Free ride:** no plan, no zones — one neutral elapsed bar in `color.border.strong`.
+
+## 16. Steppers and segmented controls (PLT-24)
+
+- A numeric value that the athlete adjusts before a ride gets **two square hit areas**
+  flanking it, 44 × 44, `radius.sm`, transparent fill, `color.border.strong` outline,
+  a `−`/`+` glyph in `color.text.primary`. The value itself is `type.metric.medium`.
+- Steps: **FTP ±5 W**, **max HR ±1 bpm**, **scale ±1 %**. Typing is the fallback, never
+  the primary path.
+- **A stepper is one group, not three parts on a shelf** (2026-12-06, operator review of
+  `L06`): `−` 44, gap 8, value slot 86, gap 8, `+` 44 = **190 wide**, and that group is
+  **centred in its column**. Buttons touching the value, label above the group's left
+  edge, and when two steppers share a row they share one baseline — a `−` drifting to the
+  column edge and a `+` drifting to the far edge is the failure this rule exists to stop.
+- **A status column is a column.** When rows carry a state (`Granted`, `Denied`,
+  `Not asked`), the icon sits in one fixed 16-wide box and the label starts on one fixed
+  vertical line, for every row — an 8 px dot and a 16 px triangle right-aligned in
+  different ways reads as three unrelated marks. Action buttons in those rows stop before
+  the status column begins.
+- A two-state setting is a **split button**: the current value is the label and the
+  other option is the visible alternative — not a switch, not a dropdown.
+- **`GO` and `Choose` look identical** (2026-12-05): same fill, same height, same radius,
+  same type. Only the label differs and only the page padding around them differs. A
+  second primary style for the same semantic is a review failure.
+
+## 17. The workout list row
+
+- Height **146**, radius 8, `color.bg.surface`, content inset 16. The row is taller than
+  it looks necessary because the preview is a real graph: 16 top padding + 22 name
+  + 20 metadata + 72 preview + 16 bottom = 146 exactly, so the graph is never clipped.
+- Top: workout name (`type.body`, 600) at y=14 and beneath it duration and zone summary
+  (`type.body.small`, `text.secondary`) at y=36.
+- Below, full row width (326 × 72) at y=56: the **pre-render** — a **profile graph, not a
+  bar**: the workout's power curve over time, drawn as a stepped area **in the zone
+  colours** (each segment tinted by its own `% FTP`, fill at 30 %, 1.5 px stroke in the
+  same colour), with a **y-axis on the left** (1 px `color.border.subtle`), a top tick
+  labelled with the workout's peak in watts and a bottom tick labelled `0`, both in
+  `type.caption`. The graph is the row's picture of the session; there is no icon and no
+  thumbnail, and colour is information here, not decoration (it is the zone palette, which
+  §14 allows on a list pre-render).
+
+## 18. Dialog
+
+The **only** surface that may cover the screen is a dialog: `color.overlay.scrim` over the
+live screen, and a card on `color.bg.raised` with `radius.lg` and a 1 px
+`color.border.subtle` outline. Nothing else floats — no toast, no snackbar, no sheet that
+slides over the metrics.
+
+- Card 358 wide (the content column), padding 16, vertically centred.
+- Order: severity icon (16, semantic colour) plus its label in `type.label` on
+  `text.primary`; a title in `type.title.section`; a description of at most three lines in
+  `type.body` on `text.secondary`; the actions.
+- Actions are **at most two**, side by side, **159 × 44** with an 8 px gap: the first is
+  primary (brand), the second secondary (transparent + `border.strong`). Never three; never
+  a text-only third action — the Android back gesture and the iOS swipe are the "not now"
+  path, and a screen that needs a third choice has the wrong two.
+- The screen behind a dialog is the real screen, dimmed — never a grey placeholder.
+- Severity is carried by the icon plus the label, never by tinting the text.
+- The phone's notice dialog (§9) is this dialog, with one rule of its own: it
+  closes itself when the notice's 8 s cooldown ends, read or not, because the
+  announcement does not wait for a tap.
+
+## 19. The laptop shell
+
+The laptop shows the **same features, composed differently** — not a bigger phone. One
+window, one navigation rail, one content area.
+
+- Canvas **1440 × 900**, `color.bg.canvas`.
+- **Navigation rail**: 240 wide, full height, `color.bg.surface`, 1 px
+  `color.border.subtle` on its right edge, padding 12. Items are 40 high (`radius.md`),
+  16 inset, icon 20 + label `type.body`; the active item is marked by a 3 px `accent.brand`
+  bar on the left edge alone, with no row fill. Sections: **Ride, Workouts, History,
+  Devices, Settings**. The rail's bottom holds the **device strip** and the athlete name,
+  above a 1 px divider. The strip lists every live peripheral in the order of §11's
+  table — **type first, then the product**: `Trainer · Kickr`, `Power · Assioma`,
+  `Heart rate · Garmin HRM` — each with a status dot (§9: colour plus word, never colour
+  alone). A bare product name and a row of link-score circles is the one thing it must not
+  be: the athlete cares whether his power meter is connected, not what the mesh thinks of
+  it.
+- **Content area**: x = 240 … 1440, padding 24, so the working column is 1176 wide.
+  Screens with a single column centre it at 640 wide; screens with a graph use the full
+  column.
+- **Top bar**: 64 high inside the content area, page title in `type.title.screen` on the
+  left, screen actions on the right (buttons 40 high, `radius.md`).
+- **Live ride is full screen** (2026-12-06): the rail disappears on L03 and L05 — the
+  athlete is looking at a chart from two metres, and 216 px of navigation is 15 % of the
+  canvas that carries no information during the effort. The ride becomes a 56-high topbar
+  and a content area that spans 1440. Navigation is **locked** mid-ride: the only exits
+  are the topbar chevron (700 ms hold) and leaving OS fullscreen. The rail returns on
+  L04, and every other screen keeps it.
+  Inside the ride: a 360-wide column of numbers and the interval queue on the left, a
+  984-wide chart at 424, an overview strip, a session strip, and an 88-high bottom bar
+  (`Pause` the only brand fill). The notice keeps its reserved 56-high rail above the
+  chart (§9) rather than becoming a third column: the band costs no plot width, and a
+  mid-ride notice is written into it and clears itself after 8 s — no topbar chip and
+  no toast.
+- **Tables** (history, zones) use `type.table` 13/400 with 36-high rows, a sticky
+  40-high header on `color.bg.subtle`, zebra every other row at `color.bg.subtle` at
+  40 %, and one 1 px horizontal grid line.
+- **A column is one x-range, shared by its header and its cells** (2026-12-06, operator
+  review of `L11`): numbers are right-aligned to the column's right edge and their header
+  label is right-aligned to that same edge; text is left-aligned with its header on the
+  same left edge. A header floating 40 px off its values makes the reader re-parse the
+  table for every row, which is exactly what a table exists to avoid — and if the table
+  is a list of five facts, it should have been a line of text instead.
+- **Dialogs** keep §18 (scrim 40 %, card 480 wide, two actions 216 × 40, gap 16) —
+  centred, not bottom-anchored.
+- Pointer affordance is allowed where the app uses gesture: hover on rows is
+  `color.bg.subtle`, and a click target may be 36 high instead of 44 — but never
+  smaller than 32.
+
+## 20. Component library
+
+The rule is one line: a pattern that exists as a component is used as an **instance**
+of it, never as a local copy. A screen that draws its own stepper, status chip or header
+is not a variation — it is a defect, filed against that screen in
+[`penpot/open-fixes.md`](penpot/open-fixes.md) and fixed by placing the instance. A
+change a screen genuinely needs is made in the master, so every screen receives it.
+
+Colour, type and spacing come from §2 Colour roles, §3 Typography and §4 Spacing. A
+component adds geometry and child layers, not a value outside those sections.
+
+### Where components live
+
+All sixteen masters sit in the `COMPONENTS` frame under the component path `cmp`, as
+boards named `cmp / <component>` (`cmp / stepper`, `cmp / list-tile`, …). The component
+asset in the library carries the bare name (`stepper`). The library is the single
+source: a screen references a master and never redraws it, and a change to a master is
+a change to every screen that places it. A pattern that needs a variant gets the variant
+on the master; it is never special-cased in one screen.
+
+### The sixteen components
+
+Sizes are the master's built geometry: an instance is placed, not resized.
+
+| Component | Default size | Anatomy | Use | Do not use |
+|---|---|---|---|---|
+| `stepper` | 190 × 76 master · 190 × 96 placed | label, btn-minus, glyph-minus, value-slot, btn-plus, glyph-plus, bounds | a bounded numeric setting the athlete adjusts before a ride: FTP, max heart rate, scale | a value that is only read; free text; a hand-built `−` / value / `+` row |
+| `list-tile` | 358 × 72 | bg, status-dot, name, meta, status-label | one device or one permission per row, with its state at the right | a workout row (§17); a settings row that opens a page (`pref-row`); a button |
+| `screen-header` | 1152 × 64 | back, title, subtitle, menu-slot | the top of a laptop content screen: 24/600 title, 13/400 subtitle, menu slot at the right | the ride screen, which uses the 56-high topbar (§19); a phone screen; a second mode indicator |
+| `menu` | 40 × 40 | dot-1, dot-2, dot-3 | the overflow action in a `screen-header` menu-slot | the ride screen (L03/L05); a primary or only action; a substitute for a visible control |
+| `segmented` | 176 × 40 | track, seg-active, label-erg, seg-idle, label-sim | the ERG/SIM mode switch: two options, one active | more than two options; a setting that is not a mode; a second copy on the screen |
+| `device-chip` | 96 × 20 | dot, label (role · product) | one live peripheral in a ride bar or the rail strip | a disconnected device (give it a `list-tile` with a status); a button; the device list itself |
+| `button-primary` | 200 × 40 | bg, label | the one primary action of a view | a second primary on the same view; a destructive action; an action that is not the view's primary (§8) |
+| `button-secondary` | 200 × 40 | bg, label | the alternative in a two-action group | the only action in a view; a link or tertiary action; an emphasis that moves position |
+| `chip-status` | 120 × 24 | dot, label | a compact state: Synced, Pending, Ready | colour without the word; a button or filter; the current mode |
+| `stat-cell` | 196 × 72 | label, value, unit | one summary number with its label and its unit | a value without a unit; the six live workout numbers (§10 fixes their sizes); two values in one cell |
+| `section-label` | 464 × 20 | label | the overline that names the block below it | a screen title (`type.title.screen`); a button; sentence case |
+| `interval-chip` | 124 × 24 | bg, label | the interval index and name in the ride UI | the interval countdown (that is a metric); a button or filter |
+| `pref-row` | 464 × 56 | label, chevron, divider | one settings row that opens a detail | a two-state setting (§16 split button); a destructive action; a device |
+| `zone-legend-item` | 140 × 20 | swatch, label | one zone key beside a chart or distribution | a filter or toggle; a key without the zone number and name (§13) |
+| `search-field` | 464 × 40 | bg, placeholder | filtering a list by text | a form field; a screen with no list; a command palette |
+| `empty-state` | 358 × 180 | icon, title, body | a list or panel with nothing to show, and what to do next | a notice or error (§9); a card that already has content; a one-line "no results" row |
+
+### Usage rules
+
+1. **The stepper is one component, not a hand-built ± group.** The master is 190 × 76;
+   a placed instance measures 190 × 96. Do not draw a `−` and a `+` around a text field,
+   and do not resize either form by hand: a change to the control is a change to the
+   master. The minus, value slot and plus are one group, centred in its column, and two
+   steppers in one row share a baseline (§16).
+2. **The mode switch appears exactly once per screen.** `segmented` has two options and
+   one active segment. The active mode is never repeated as a chip in the header, a badge
+   in the value row or a label in the device strip; a screen that seems to need a second
+   mode indicator has the first one in the wrong place.
+3. **A status is a dot or icon plus a word.** `chip-status`, the `status-label` in
+   `list-tile` and the `dot` in `device-chip` are always paired with their label; colour
+   alone is not a status (NFR-23). A dot without a word is a defect even when the colour
+   is correct.
+4. **Every stat carries its unit.** `stat-cell` has a `unit` layer for a reason:
+   `42.5 km`, `218 W`, `142 bpm`. A value without a unit is not a stat and belongs in
+   prose, not in a cell.
+5. **Section labels are 12/600 uppercase** (`type.label`), one line, naming the block
+   beneath them. They are not 18/600 titles; `type.title.section` is a panel heading, not
+   an overline.
+6. **Chips are not buttons.** `chip-status`, `interval-chip` and `device-chip` display
+   state; they never take a tap, a hover or a primary fill. An action is
+   `button-primary` or `button-secondary`, and a filter is neither.
+
+A new pattern that has no component is added to `COMPONENTS` first, with its row in this
+table; no screen introduces the first copy.
+
+## 21. The ride chart draws samples, not curves
+
+The ride chart is the one place in this product where the shape of the data *is* the
+information, so it obeys arithmetic rather than taste.
+
+- **The whole workout is on screen, always** (2026-12-06, operator decision). One chart,
+  the entire session from 0:00 to the end, from the first pedal stroke to the last —
+  never a moving window, never a zoom level to discover, never a second chart showing
+  what the first one hid. At 50 minutes the 904 px plot gives 3.3 s per column; at 190
+  minutes it gives 12.6 s per column and the layout does not change, because the width of
+  the plot is fixed by the canvas, not by the length of the ride.
+- **Each column is drawn from its minimum to its maximum sample.** That is what makes a
+  whole ride readable at once: the shape of the session stays legible and a 5-second
+  sprint still reaches its true height as a one-pixel needle, instead of being averaged
+  into a shrug.
+- **Raw means raw.** One vertex per sample, no spline, no bezier, no 3 s average on the
+  trace. A 3 s average on a 5 s surge turns 600 W into ~450 W and rounds the shoulders
+  off — two lies at once. Smoothing belongs to the readout (3 s by default, 0/1/3/5/10 s
+  selectable), never to the geometry.
+- **Compression keeps extremes.** Any view that must fit more samples than pixels draws
+  min **and** max per column. Averaging a 12 W spike with a 5 W neighbour reads 8.5 W and
+  the spike is gone across a thousand samples.
+- **A dropout is a gap.** No interpolation, no hold-last-value, no zero: the line breaks,
+  a dotted floor stub marks the span, and a chip counts the seconds.
+- **One plot, two axes** (2026-12-06, operator decision after two wrong turns): power and
+  heart rate are drawn **in the same rectangle** — power on the **left** axis (0 → max
+  (1.25 × interval peak, 400) rounded to 50), heart rate on the **right** axis (60–200
+  bpm) with its own 72 px gutter. The HR line overlays the power area; there is no
+  second lane under the zero line (it read as negative heart rate) and no second set of
+  gridlines (they imply a second scale the eye then has to disentangle).
+- **Every horizontal gridline carries its number** on the axis it belongs to, and every
+  number sits on a gridline. A grid without labels is decoration.
+- **Two layers, two voices.** The chart carries two kinds of information and they must
+  not look alike: the **workout** is the plan — block tints at ~34 % and a **dashed 1.5 px
+  target line at 45 %** — and the **time data** is what the athlete produced — solid 2 px
+  power and 1.5 px heart rate at full strength. Anything prescribed is quiet; anything
+  measured is loud. A white 2 px plan line at 55 % competes with the trace and the reader
+  stops knowing which line is his ride.
+- **Zone colour marks time, not height.** The plan is drawn as **one filled column per
+  block**, from the 0 W baseline up to that block's target, in the block's zone colour at
+  ~40 % — the shape of the workout and its intensity zones in one object, exactly as a
+  Zwift-style profile reads. Horizontal bands by watt range are wrong here: they colour
+  the axis, not the session. Blocks not yet ridden drop to ~22 %.
+- **The chart does not repeat the live number.** A cursor may mark *now* as a bare 1 px
+  vertical line; it carries **no value pill and no dot** (2026-12-06, operator decision) —
+  the current wattage has its own 64 px slot next to the chart, and a second copy floating
+  over the trace competes with the one the athlete is actually reading.
+- **Labels never overlap.** Interval boundaries are labelled on the x axis; where two
+  labels would come within 48 px, the earlier one is dropped and the **next active**
+  boundary is labelled instead, so the athlete always sees where he is going next.
+- **The trace never lies flat.** ERG control holds a target, it does not erase the athlete:
+  real power wobbles **±8–15 W around the target**, crossing the line back and forth,
+  rarely sitting on it, with a slow drift on top. A dead-straight or hair-thin trace means
+  the data is simulated, and a designer who draws one teaches the reviewer to distrust
+  every other number on the screen. The wobble is tightest in a Sweet Spot block and a
+  little wider at warm-up and cool-down targets.
+- **The target follows the plan.** A **stepped line** at each block's target power (2 px,
+  `text.primary` at 55 %), never one flat line across the ride — a flat line silently
+  asserts that every block has the same target, which no real workout does. It sits above
+  the block fills and below the actual trace, so the athlete reads target against actual
+  at a glance.
+- **Numbers do not jitter.** Tabular figures, fixed-width slots, the unit in its own
+  slot. No odometer, no colour flash per sample.
+- **Series colours are identity, zones are context.** Power `series.power`, target
+  `series.target` dashed, HR `series.hr`; zone colour appears only as a chip, a row edge
+  or the band fill — never as the colour of a trace.
+- **No legend.** Lanes are labelled in place (`POWER`, `HEART RATE`), the target band is
+  labelled once at its right end, and hover names every series and value at that x.
+
+The reasoning and its sources (TrainerRoad's smoothing applies to the number and not the
+graph, intervals.icu's "as is" view, SYSTM's band, Zwift's decorative profile) are recorded
+in `docs/penpot/laptop-ride-brief.md`.

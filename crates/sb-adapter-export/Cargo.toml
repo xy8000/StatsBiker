@@ -1,0 +1,12 @@
+[package]
+name = "sb-adapter-export"
+description = "Ride export: CSV today, FIT and TCX with W4. One resolved series per metric leaves the app."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sb-domain = { workspace = true }
+sb-ports = { workspace = true }

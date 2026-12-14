@@ -1,0 +1,25 @@
+screen,file,width,height,bytes,corner_px
+01 Home,01-home.png,390,844,31380,#F7F8FA
+02 Choose workout,02-choose-workout.png,390,844,44998,#F7F8FA
+03 Pre-ride check,03-pre-ride-check.png,390,844,42152,#F7F8FA
+04 Workout (gauge),04-workout-gauge.png,390,844,40473,#F7F8FA
+05 Summary,05-summary.png,390,844,46359,#F7F8FA
+07 Free ride,07-free-ride.png,390,844,28007,#F7F8FA
+08 Setup,08-setup.png,390,844,41858,#F7F8FA
+09 Settings,09-settings.png,390,844,43251,#F7F8FA
+10 Pair device,10-pair-device.png,390,844,18311,#F7F8FA
+11 Notice dialog,11-notice-dialog.png,390,844,45075,#6F7071
+12 Sync,12-sync.png,390,1100,68372,#F7F8FA
+13 History,13-history.png,390,844,38643,#F7F8FA
+L01 Workouts,l01-workouts.png,1440,900,71743,#FFFFFF
+L02 Ready to ride,l02-ready-to-ride.png,1440,900,66595,#FFFFFF
+L03 Ride,l03-ride.png,1440,900,106201,#FFFFFF
+L04 Summary,l04-summary.png,1440,900,78567,#FFFFFF
+L05 Free ride,l05-free-ride.png,1440,900,41132,#FFFFFF
+L06 Setup,l06-setup.png,1440,900,69673,#FFFFFF
+L07 Settings,l07-settings.png,1440,900,52545,#FFFFFF
+L08 Devices,l08-devices.png,1440,900,58555,#FFFFFF
+L09 Notice rail,l09-notice-rail.png,1440,900,102576,#FFFFFF
+L10 Sync,l10-sync.png,1440,1172,93081,#FFFFFF
+L11 Summary details,l11-summary-details.png,1440,900,100852,#FFFFFF
+L12 History,l12-history.png,1440,900,71060,#FFFFFF

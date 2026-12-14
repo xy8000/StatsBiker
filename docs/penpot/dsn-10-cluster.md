@@ -1,0 +1,468 @@
+# DSN-10 — cluster states
+
+Started 2026-12-10 from WP 810 (`[CAP-08] DSN-10 — Design: cluster states (quorum, lease,
+read-only, failover)`). First half delivered: the surface that carries cluster state and its
+three tables. The ride-side states (read-only mirror, `Take over`, failover) are the next unit.
+
+## Decisions the WP asked for
+
+1. **Cluster state lives on one laptop screen and in the ride's own top bar — not a strip and
+   not a sheet.** A strip cannot hold four facts per member (role, owner, controller, state) at
+   1440 without truncating the names, and a sheet hides the very table you compare across
+   members. The screen is reached from Settings; the ride adds nothing (CLU-12, NFR-27: no
+   layout change from a notice). The role word the WP asks for ("how a member that is also the
+   Main shows its own role without adding chrome") belongs to the ride's existing top bar, which
+   already has a name slot and an action slot — that is the next frame, not new chrome.
+2. **One row geometry for members, leases and replication.** The three tables are the same
+   thing — five facts about one entity in a fixed grid — so they share `cmp / cluster-row-wide`
+   and differ only in the section caption that names the columns. Three near-identical masters
+   would drift apart on the first correction; one master keeps the columns aligned down the page
+   so a name in MEMBERS sits directly above the same device in REPLICATION.
+3. **A role never rests on hue.** Every row carries the dot, the role word (`Main`, `Mirrored`,
+   `joining`, `lost`) and a state word (`writes`, `read-only`, `snapshot 68 %`, `re-claim`).
+   The dot is the scan aid, not the message.
+4. **Quorum wording follows CLU-06 literally.** `Quorum 2 of 3`, with the majority the requirement
+   defines as `floor(3/2)+1 = 2`. The frame carries the chip only — the arithmetic and the
+   `no quorum` state are not drawn, so **CLU-06 stays partial**, not shown.
+5. **A lost peripheral is a row state, not only a notice.** `lost` + `re-claim` in the lease
+   table says what can be done where the operator is looking; the reserved-rail notice
+   (CLU-12) still announces the same event — that notice lives on the ride frames, next unit.
+6. **Replication is a table, not a bar.** Per device: last successful convergence, the number of
+   changes still to send, and the state word. A progress bar would hide the pending count that
+   CLU-23 asks for.
+
+## Master added
+
+| master | size | children | used by |
+|---|---|---|---|
+| `cmp / cluster-row-wide` | 1152×56 | rule, dot, name, role, owns, controls, fence, state | 3 member rows, 3 lease rows, 3 replication rows on `DSN-10 · Cluster — laptop` |
+
+Declared on the page, made a component, then moved onto `COMPONENTS` at (−1416, 1200). Note for
+the next build: a master's children keep the offsets they were given while the master still sat
+at its temporary page position — move the master first, then position the children, or every
+instance clips them.
+
+**2026-12-11 — the `LINK` column was a spec violation and is gone.** CLU-04 scores a
+peripheral, not a device, and CLU-19 forbids a device-level rating anywhere; the member row's
+fifth cell read `●●● strong` / `●●○ good` / `●○○ weak` / `○○○ none`, i.e. a device rating inside
+the very table that bans it. The fifth column is now `TRANSPORT` — `Wired` for `LP-XPS 15 ·
+laptop`, `Wi-Fi` for the phone and the tablet, `—` for a `lost` member — which is CLU-01's link
+class, not a score. The score itself moved to the peripheral: `LEASES` names it after each
+peripheral's name, `Trainer · Tacx NEO 2T · ●●●` and `HR strap · Polar H10 · ●●○`, with none on
+the `lost` power meter; the phone twin's lease rows carry the same bars. 30 cells changed across
+the five laptop frames; no row moved (member rows still at y 47716 / 47772 / 47828) and no frame
+outside DSN-10 changed.
+
+## Frame
+
+| frame | size | position | what it shows |
+|---|---|---|---|
+| `DSN-10 · Cluster — laptop` | 1440×900 | 0, 47 600 | MEMBERS (3), QUORUM (`Quorum 2 of 3` chip only), LEASES (trainer, HR strap, power meter `lost`), REPLICATION (Main current, Mirror sending 2, tablet joining 68 %) |
+
+`cmp / screen-header` with title `Cluster` and subtitle hidden, `cmp / nav-rail` with the active
+marker moved to Settings by per-instance `active-bar` visibility. Band C9 starts at y 47 600;
+the TV band stays at 45 600 and needed no move. Page holds 74 root boards, 0 overlaps, the frame
+exports clean.
+
+## Open items (reported, not silently changed)
+
+- **The ride-side states are not drawn yet**: the read-only mirror with `controlled by <device>`,
+  its disabled control affordances, `Take over` and its confirmation, the failover frame (role
+  change notice, new Main, replication catching up) and the phone twin of this table.
+- **No entry point yet.** `09 Settings` and `L07 Settings` need a `Cluster` row into this screen;
+  it belongs in the same pass as the mirror frames.
+- **The rail's active row is an instance override.** The master still ships `active-bar` on
+  History; every screen that is not History moves it per instance. A `cmp / nav-rail` variant per
+  section would be the fix, and is not in this master.
+- **`cmp / chip-status` is sized by its text** (120 for three characters). `Quorum 2 of 3` fits;
+  `Quorum 2 of 3 · restored` would clip, so the restoration wording belongs in the notice.
+- **No bottom bar on the laptop cluster screen** — by design: cluster state is read-only here and
+  has no action of its own; `Take over` is a ride action, not a cluster-table action.
+
+## Second half delivered 2026-12-10 — mirror, take over, failover, phone, entry rows
+
+Grid reused from the first frame: content column x 264, width 1152 (rail 240 + 24 + 24), section
+label 12/600 `#A7B1C0` at y with its 1 px rule at y+24, captions 11/600 `#6B7686` at y+36, rows at
+y+52/+56 on a 56 pitch, section gap 10. Rows are `cmp / cluster-row-wide` instances throughout.
+
+| frame | box | what it shows |
+|---|---|---|
+| `DSN-10 · Cluster — read-only — laptop` | 1488, 47 600 · 1440×900 | header subtitle `controlled by Pixel 8 · phone`, `Read-only` chip beside the quorum chip, LP-XPS 15 `Mirrored` / `read-only`, all leases owned by the phone |
+| `DSN-10 · Cluster — take over — laptop` | 2976, 47 600 · 1440×900 | controller silent 14 s (member + replication rows `stale`, TTLs down to 0.9/0.6 s), enabled `Take over` action row (`available ›`) |
+| `DSN-10 · Take over — confirm — laptop` | 4464, 47 600 · 1440×900 | scrim over the same surface, `cmp / notice-dialog` 480×214 at 480,344: `Take over control?`, who loses control, and the log line |
+| `DSN-10 · Cluster — failover — laptop` | 5952, 47 600 · 1440×900 | `info` notice `LP-XPS 15 · laptop holds control`; LP-XPS 15 promoted to Main, Pixel 8 `lost`, both live leases re-owned by the laptop, Tab S6 snapshot 0.9/1.8 MB at 50 % |
+| `DSN-10 · Cluster — phone` | 7536, 47 600 · 390×844 | failover condition on 390: notice, three sections, `cmp / cluster-row-phone` rows (name + meta + state) |
+
+**Disabled treatment** (mirror): the action row and its dot are set in `#6B7686`, the label and
+state words at 55 % opacity, no chevron; enabled actions are `#F2F5F9` label with the state word in
+`#5B8CFF` and a trailing `›`. The header menu dots drop to 35 % opacity. No text states the mode —
+the `Read-only` chip and the dimmed row carry it.
+
+**Log line the confirmation promises:** `17:42:08 · CONTROL · 0x07 · take over by LP-XPS 15 ·
+2 leases released`.
+
+**New master:** `cmp / cluster-row-phone` (358×64, dot/name/meta/state/rule) on `COMPONENTS` — the
+six-column table cannot hold name + three facts at 390.
+
+**Entry rows:** `Cluster` as a `cmp / pref-row-phone` instance at 16,368 (358×48) in the DEVICES
+section of `09 Settings` (the three lower section gaps went 24→16 so the footer stays inside the
+frame and the version line sits at 812); `Cluster` as a `cmp / pref-row` instance at 264,603
+(1152×56) under Sync in `L07 Settings`.
+
+Re-exported all three after the text fix. The `L07` row's value box went 820 → 836 (right edge
+1136 → 1152, i.e. 1416 on the frame) so the trailing `›` lands on the same column as the sibling
+rows; at 820 the chevron sat 16 px short of the row edge. The row stays 1152 wide, the value ink
+ends at 1152 with no clipping, and nothing crosses the frame.
+
+## Two semantics frames — 2026-12-12 (`CLU-05`, `CLU-21`)
+
+The cluster tables described who may write, `no eligible Main` and convergence only in this doc.
+Both are drawn now, one per requirement, and neither invents a control: the condition is shown, the
+remedy belongs to the election.
+
+| frame | box | what it shows |
+|---|---|---|
+| `DSN-10 · No eligible Main — laptop ride` | 2976, 58 400 · 1440×900 | `warning` standing state in the reserved rail at 3 400, 58 488: `No eligible Main` / `All links at reach 1 — Mirrored, recording, still owning their peripherals.`; topbar right slot `Main · no write`; target label `TARGET · Z3 · NOT ENFORCED` |
+| `DSN-10 · Cluster — reconverged — laptop` | 4 464, 58 400 · 1440×900 | header `reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8`; REPLICATION all three rows `0.2 s ago · 0 changes · current`; one line under the table: `Rides append-only, never merged · deletions are tombstones · HLC 10:42:07.318, tie-break 8f3c` |
+
+**Why the notice is on the ride and the statements are on the table.** CLU-05's last clause is a
+warning notice, and §9 allows a notice on exactly one laptop surface — the 56 px reserved rail above
+the chart. The eligibility facts behind it (marginal ⇒ `Mirrored`, keeps owning and publishing,
+election skipped) are not notices; they ride in the same rail's two lines because a table cannot be
+opened mid-effort without leaving the ride. The frame therefore states the whole rule in the one
+place the operator is looking.
+
+**`NOT ENFORCED` is the third target label.** `ENFORCED IN ERG` and `REFERENCE IN SIM` describe the
+two modes; when the last authority keeps the clock but writes no peripheral, neither is true — the
+mode is still ERG and the target is still the plan, and nothing is being sent. The label says which
+of the three applies instead of leaving ERG selected with a stale promise in it.
+
+**Convergence is stated, not implied by zeros.** `0 changes` on three rows only says nothing is
+pending; CLU-21 asks for the replacement to be named, so the subtitle names the value, both numbers
+and the device, and the line under the table names the mechanism (append-only, tombstone, HLC and
+tie-break). A silently discarded edit without that statement is a defect by the requirement's own
+wording.
+
+**Header fix carried here.** `DSN-10 · Cluster — phone` had a 24 px title over a 13 px subtitle at
++46 and the two collided in ink; the instance is now 20/600 at +23 and 12/400 at +50. No other
+DSN-10 frame changed and no row moved.
+
+**2026-12-14:** both were re-applied and the subtitle was given a box. The pair ends at `+64` and the
+12/400 subtitle of CLU-01's discovery sentence — `on WLAN via mDNS · no server, no internet · a peer
+leaves the list 3 s after it stops advertising`, 97 chars — wraps to **two** lines (28 px) in the
+246 box, so the header is now **358×80** (`16…96`), the subtitle sits at `+50` and shows, the
+`notice-band` moved `64 → 96`, and the thirteen siblings below it moved `+12` (`MEMBERS` 160, last
+row `712…776`, `store-line` `818…834`, 10 px to the floor). This frame is the one that moved;
+`fixes-2026-12-14-header-sizes.md` has the per-child table and the before/after exports.
+
+## Two states the rows named as absent — 2026-12-12 (`CLU-06`, `CLU-10`)
+
+Both new boards are clones of a sibling that already carried the anatomy — no shape was drawn by hand,
+and no new master was needed. `DSN-10 · Cluster — no quorum — laptop` comes from the failover frame
+(it already has a notice at 264,80 and its tables tell a loss story); `DSN-10 · Cluster — read-only
+ride — laptop ride` comes from `DSN-10 · No eligible Main — laptop ride` (the ride layout that already
+has the reserved rail).
+
+| frame | box | what it shows |
+|---|---|---|
+| `DSN-10 · Cluster — no quorum — laptop` | 1 488, 58 400 · 1440×900 | header `no quorum · 1 of 3 members reachable`; `warning` notice `No quorum · trainer no longer controlled` / `2 of 3 peers silent 1.4 s · writing stopped 0.14 s ago`; MEMBERS: Main `no quorum` with peer IDs, both peers `lost`; chip `no quorum 1 of 3` in `#FF6B6B`; leases `halted` / `0.0 s left`; `WRITES — blocked` with the majority rule, the N = 2 rule, the stop and the recovery |
+| `DSN-10 · Cluster — read-only ride — laptop ride` | 5 952, 58 400 · 1440×900 | topbar `Mirrored · Pixel 8 controls`; rail `Controlled by Pixel 8 · phone` / `pause, skip and target arrive within 1 s · last: skip to interval 6, 0.4 s ago` + `2 queued`; `Pause · controller only` and `Next` (no `End` — removed from all 19 laptop ride bars on 2026-12-12, `dsn-14-paused.md`) and the ERG \| SIM switch dimmed; interval list `Split · from Pixel 8` |
+
+**Why the replica table had to go on the `no quorum` frame.** The failover layout is full to its 16 px
+bottom padding, so the four lines CLU-06 needs had nowhere to land. Replication is the one section whose
+subject is stopped by a quorum loss — nothing converges with one member reachable — so its 224 px became
+`WRITES — blocked`, and the CLU-23/CLU-20 evidence stays on the frames that still have peers. The
+section label was renamed rather than duplicated: `sec-replica` is `WRITES — blocked` and the five
+caption texts and three rows are gone.
+
+**Why the mirror is a ride, not a table.** CLU-10 asks for the workout layout itself rendered read-only.
+The settings-sheet mirror (`- read-only — laptop`) states who controls the lease but never shows the
+ride; the ride clone shows the same lease facts from the athlete's side — the controls that would write
+are inert, the target is `NOT ENFORCED`, and the last mirrored action is named in the rail and in the
+interval list. `Pause · controller only` is the only label that grew: a disabled button with no reason
+is a defect, and the take-over frame already uses that wording for its dimmed `Re-claim`.
+
+## Open, after this batch
+
+- **`CLU-05`'s peripheral-with-a-link-score-of-1 clause is not on the ride frame.** It is a lease
+  fact and lives in the LEASES table, whose rows carry the score after the peripheral's name; the
+  ride shows only that no write leaves the device. A cluster-table companion state would show
+  `Trainer · Tacx NEO 2T · ●○○` with an ordinary lease row.
+- **The election's re-run at reach 2 is motion, not a state.** `without waiting for the cooldown`
+  cannot be a static frame; the rail's wording stops at `No eligible Main`.
+- **`DSN-10 · Cluster — phone` still shows the failover condition while its MEMBERS table lists the
+  tablet as `joining`.** Consistent within itself, but the phone twin has no no-eligible-Main state.
+
+
+## CAP-08 second half, part 2 — 2026-12-12 (`CLU-08`, `CLU-13`, `CLU-16`, `CLU-17`, `CLU-20`)
+
+Five rows closed without a new master. Two frames are clones of a sibling that already carried the
+anatomy (the no-quorum recipe: keep the tables, replace the last section with a text block) and the
+rest are string edits on rows that already existed.
+
+| frame | box | what it shows |
+|---|---|---|
+| `DSN-10 · Cluster — proposal — laptop` | 7 440, 58 400 · 1440×900 | clone of `- read-only — laptop`; subtitle `FTP edit proposed by this device · held for Pixel 8 · Main`; the REPLICATION section is `PROPOSAL — a Mirrored edit waits for the Main` with five lines — the pending change (`FTP 292 W → 295 W · proposed by LP-XPS 15 at 17:42:04 · waiting 2 s`), the rule, the reject path, the queue order (HLC stamp, not arrival) and what the proposer keeps showing. The three replica rows and their five captions are gone from this frame, not hidden. |
+| `DSN-10 · Cluster — claim conflict — laptop` | 8 928, 58 400 · 1440×900 | clone of `Cluster — laptop` with its hidden subtitle shown (`Tab S6 claimed the trainer · refused 17:38:22 · Tab S6 reads now`); Tab S6's member row is `Mirrored` / `claim refused`; `CONFLICT — two claims, one peripheral` carries the event, the fence rule, the loser's reader state, that nothing was revoked and the log row. Same REPLICATION → block replacement as the proposal frame. |
+
+**Why the blocks replace REPLICATION and not the lease table.** A proposal and a conflict are both
+events about *the store* and about *one peripheral*, and in both frames the replication column is the
+only section whose subject is the thing that changed. Removing it costs the frame nothing: `CLU-20`,
+`CLU-23` and `CLU-09` stay evidenced on the four frames that still carry the table.
+
+**The `STORE` line.** `CLU-20` needed the completeness statement and every section on the cluster
+frames is full to its 16 px bottom padding, so the line sits in the 44 px between the quorum chip and
+`LEASES` on `Cluster — laptop` and on its two clones: `STORE — complete replica on every member · 47
+rides, 1.2 GB · any one device works alone with the others off · a joiner is complete when its
+snapshot lands`. The phone twin carries the short form above its chip. This is a deliberate violation
+of the section order (a store fact inside the quorum block); the alternative was a fifth section that
+no frame has room for.
+
+**Protocol and refresh went into the section line, the capability column did not.** `CLU-15`'s
+`LEASES` line now reads `BLE trainer, ANT+ HR · republished every 1 s · one controller, every other
+member reads`, and the read-only frame adds `no local link: every stream arrives via Pixel 8`. A real
+per-row `CAPABILITY` column would have to be renamed on 18 lease cells across six frames; it is the
+row's remaining delta, together with the record-only session.
+
+**`CLU-16` is a cell, not a label.** The proxied lease keeps its OWNER cell and gains the receipt age
+in it (`Pixel 8 · 0.4 s`), and the HR strap row shows the stale case (`Pixel 8 · stale 2.4 s`) while
+its TTL still reads `2.8 s left` — the lease is alive, the stream from the owner is not.
+
+**`CLU-13` is drawn on `TV1 Connect`, not on the cluster screen.** Adding a fourth member to
+`Cluster — laptop` would have changed quorum to 3 of 4 on every cluster frame; the idle TV shows the
+roster it belongs to instead — `MEMBERS · 4 · QUORUM 3 OF 4`, three devices plus `Google TV · display
+only · no BLE, no trainer` and the caption that states quorum weight, no ownership and no eligibility.
+The TV has no session, which is exactly the state in which presence is read.
+
+**Verification.** 113 root children (COMPONENTS + 112 boards), 0 root overlaps, extent 10 368 × 59 300.
+Exports: proposal, claim conflict, `Cluster — laptop`, `Cluster — read-only — laptop`, `Cluster —
+phone`, `TV1 Connect` — all render; the conflict frame's first pass had its block on the section label
+(it was cloned from a frame whose sections sit 50 px lower) and was re-placed before the export that
+counts.
+
+**Open after this batch.**
+- `CLU-12`: **closed for the three announcements below** — the cluster screen now carries a
+  reserved 56 px band, and role change, quorum loss and restoration sit in it. Still not drawn:
+  a link-score step change, a controller change, a lost peripheral, a pending pairing request
+  (and the conflict frame still states its conflict as a `statement-block`, not a notice).
+- `CLU-19`: the in-ride strip is still absent — every ride frame in this file has a notice in the
+  56 px rail, and §9.6 says the strip yields to it, so the strip itself needs a ride frame with no
+  notice. **Closed 2026-12-12 in *The capability word and the record-only session* below**: the
+  bottom-bar chips carry the per-peripheral fact during the ride.
+- `CLU-23`: **closed 2026-12-12** — the mid-ride peer state is drawn on
+  `DSN-10 · Cluster — peer catching up — laptop ride`, one line in the topbar status slot; see
+  *The peer catching up* below.
+- `CLU-15`: per-row capability column and the record-only session. **Both drawn 2026-12-12**, see
+  *The capability word and the record-only session* below.
+
+## The 56 px notice band — `CLU-12` (2026-12-12)
+
+The cluster screen had no reserved band. The role-change notice sat at `264,80` — a floating
+`cmp / notice-row` at the head of the content column — and quorum loss was the same shape. Each
+frame now carries `notice-band` at `264,64` · 1152 × 56 (`#161B22`, 1 px `#2A3340` at `y 55`, the
+ride rail's anatomy) with the notice at band `0,6` (1152 × 44). `sec-members` stays at `124`: the
+band occupies the 60 px the notice already reserved, so **no row moves**.
+
+| Announcement | Frame | Tone (`state-dot`) | String |
+| --- | --- | --- | --- |
+| role change | `DSN-10 · Cluster — failover — laptop` | **info** `#5B8CFF` | `LP-XPS 15 · laptop holds control` / `took over from Pixel 8 · phone 6 s ago · same plan, 37:30 elapsed, ride 8f3c2a1b — never restarted` |
+| role change (phone twin) | `DSN-10 · Cluster — phone` | **info** `#5B8CFF` | `LP-XPS 15 holds control` / `took over 6 s ago from Pixel 8 · phone` |
+| quorum loss | `DSN-10 · Cluster — no quorum — laptop` | **warning** `#F5A524` | `No quorum · trainer no longer controlled` / `2 of 3 peers silent 1.4 s · writing stopped 0.14 s ago` |
+| restoration | `DSN-10 · Cluster — restored — laptop` (new) | **success** `#3DD68C` | `Quorum restored · trainer controlled again` / `Tab S6 · tablet answered 0.2 s ago · writes resumed, no click · the ride never stopped recording` |
+
+**Tone is a variant since 2026-12-12.** The library's `notice-row` now holds four `Tone` members —
+`warning` `#F5A524`, `success` `#3DD68C`, `info` `#5B8CFF`, `danger` `#FF6B6B` — each carrying the
+8 × 8 `state-dot` in its own master. All five copies were re-pointed with `switchVariant(0, tone)`;
+the five hand-coloured dots they carried are gone and every copy inherits the dot from its variant.
+
+**New frame `DSN-10 · Cluster — restored — laptop`** at `10416, 58400` (1440 × 900), cloned from
+`— no quorum —` so the band notch exists. Its rows are set to the post-restore state, otherwise the
+notice would contradict the table: `member-0` state `writes`, `Tab S6` role `Mirror` / state
+`current`, quorum chip `quorum 2 of 3` with a green dot and label, both leases `lease` /
+`2.9 s left`, `Power meter` still `lost`, `WRITES — resumed` with the four statement lines rewritten
+to the resumed state.
+
+### The four further kinds — `CLU-12` (2026-12-12)
+
+The band holds **one** notice, so each kind gets its own frame rather than a stack: eight new boards in
+a free row at `y 69 200`, one 56 px band each. Laptop: `— link step —` at `x 0`, `— controller change —`
+`1488`, `— peripheral lost —` `2976`, `— pairing request —` `4464`; phone twins at `6000 / 6480 / 6960 /
+7440`. Band `264,64` · 1152 × 56 laptop / `16,64` · 358 × 56 phone, notice at `0,6`, 44 high.
+
+| Kind | Tone | Copy (one line; `cause` hidden) |
+| --- | --- | --- |
+| link-score step (degrades) | `warning` `#F5A524` | `Trainer link stepped down · 2 bars` |
+| controller change | `info` `#5B8CFF` | `Pixel 8 now controls the trainer` (laptop) / `Trainer control moved to LP-XPS 15` (phone) |
+| peripheral lost | `warning` `#F5A524` | `Power meter lost · no samples` |
+| pairing request | `info` `#5B8CFF` | `Pairing request · Garmin Edge 530` |
+
+The band is the only element added to the content column: `members` +60, `quorum` +52, `leases` +38,
+`replication` +24; the `STORE —` line moves +44 and every section keeps its heading, rule and rows.
+Content bottoms at **900** (laptop) and **822** (phone); frames stay `1440 × 900` and `390 × 844`.
+The state under the notice is edited to agree with it: the trainer lease reads `●●○ · −71 dBm` on the
+link-step pair, and the laptop's controller-change frame moves `Trainer · CONTROLLER` from `LP-XPS 15`
+to `Pixel 8` (member `CONTROLS` follows).
+
+**Verified by numbers.** 8 notices, 0 dot overrides, dots `#F5A524` ×4 / `#5B8CFF` ×4; label widths
+1104 / 334 inside their rows; **0 new root overlaps** (the five standing `COMPONENTS` pairs are the
+only pairs on the page). Library `notice-row` instances **5 → 13**.
+
+**Verification by pixels** (`ImageChops`, full frame): `— failover —` bbox `(264,64)-(1416,120)`,
+**64 512** px — exactly the 1152 × 56 band; `— no quorum —` the same box and count; `— phone —`
+`(16,64)-(374,125)`, **20 322** px; `— restored —` `(264,41)-(1416,804)`, **75 850** px (header
+subtitle, band, chip, three rows, statement block). Page roots **118**, new root overlaps **0**
+(the five existing pairs are `COMPONENTS` × the five boards it overlaps, unchanged).
+
+## The capability word and the record-only session — `CLU-15` + `CLU-19` (2026-12-12)
+
+`OWNS` said what a member holds and `LEASES` said who owns and who controls, but neither said
+whether that link can **write**. `CLU-19` asked the same question for the moment before Start, and
+`CLU-15` for a ride with no trainer. Both are one fact with two tenses, so the matrix rows are one
+(`CLU-15`, alias `CLU-19`) and the drawing is one word.
+
+**The word is `control` / `read`, appended to the controller cell.** Not a glyph: at 11–13 px a
+gear, an arrow or a padlock needs a legend, and this file already refused hue-only and dot-only
+semantics. The two words were measured on a rendered probe in the regular and caption cuts —
+`read` 21 px at 11/600 and at 12/400, `control` 34 / 36 px — so both sit inside every cell that
+carries them with room to spare.
+
+| Surface | Cell | Rendering | Ink in cell |
+|---|---|---|---|
+| laptop `LEASES` ×13 boards | `CONTROLLER` | `LP-XPS 15 · control`, `Pixel 8 · read`, `—` | 100 / 66 / 9 in 216 |
+| phone `LEASES` ×5 boards | lease `meta` | `lease · LP-XPS 15 · control · −52 dBm` | 178 / 165 in 246 |
+| `L02 Ready to ride` | `DEVICE` | `Wahoo Kickr · control`, `Assioma pedals · read` | 115 / 117 in 176 |
+| `03 Pre-ride check` | device sub-line | `Wahoo Kickr · control`, `Garmin HRM · read` | 115 / 99 in 270 |
+
+**44 cells, 0 rows moved, no new column and no new master.** The cell already answers *who controls
+it*; for a read-only peripheral the honest answer is a member that reads, so the name stays and the
+capability follows it. Renaming 26 `CONTROLLER` cells to a `CAPABILITY` column would have re-typed
+the same data and lost the controller; the section line already states the rule (`one controller,
+every other member reads`), so the cells can carry the exception. `MEMBERS` is untouched by design —
+`owns Trainer` is per device, and a mark there would be the device-level rating `CLU-19` bans.
+
+**`DSN-10 · Record only — laptop ride`** at `8 928, 69 200` (1440 × 900), cloned from
+`DSN-10 · No eligible Main — laptop ride` — the ride frame that already has `NOT ENFORCED` and a
+`warning` rail, so no shape was drawn by hand and no master was needed.
+
+| Element | Value |
+|---|---|
+| topbar right slot | `Record only` |
+| rail notice | `No trainer · record only` / `clock and recording run · no setpoint written · a trainer that joins is controlled, no restart` |
+| target | `TARGET · Z3 · NOT ENFORCED` (unchanged from the clone) |
+| switch | ERG / SIM dimmed `#1b222c` / `#4a5464` |
+| chips | `Power · Assioma · read`, `Heart rate · HRM · read` — the trainer chip removed |
+| clock | `37:30`, `512 kJ`, `INTERVAL LEFT 8:30` unchanged |
+
+**Why a frame and not a variant.** Every other ride condition in this file is a frame
+(`— read-only ride —`, `— no quorum —`, `— restored —`), and the state differs in the chips row, the
+rail, the switch tone and the topbar slot — four edits a variant cannot reach. Cloning the
+no-eligible-Main frame kept the rail at `3400, 58488` and every stat box where they were.
+
+**The chips are the during-ride surface.** `CLU-19` asks the facts to stay visible during the
+workout. The ride already has a per-peripheral row — the bottom-bar chips with their state dots — so
+the capability word goes there rather than into a second 24 px strip that would duplicate it and take
+height from the value column. The chips do not move when the rail notice appears, which is the
+"yields to a notice without moving anything" clause. On the three-chip ride frames the word does not
+fit: `device-chips` is 304 px wide with 16 px to the mode switch, and `Trainer · Kickr · control`
+adds 60 px — those frames keep their chips unmarked and the state is drawn once, on the record-only
+frame where nothing can be written.
+
+**Verified by numbers.** 125 roots (124 + 1); root overlaps 5 (the standing `COMPONENTS` pairs),
+**0 new**; extent 11 856 × 70 100. Cell ink as tabled, 16 px gutter to `FENCE` empty; `L02` device
+ink ends 60 px before the status dot. Record-only frame: 10 text-box overlaps — the source frame's
+count — 87 text nodes against 88. `cluster-row-wide` 76 instances and `cluster-row-phone` 8,
+unchanged; exports of `Cluster — laptop`, `Cluster — phone`, `L02`, `03` and the new frame all read
+back clean.
+
+## The peer catching up — `CLU-23` (2026-12-12)
+
+`REPLICATION` said what converges; nothing said what a ride does while a peer is still behind it.
+`DSN-10 · Cluster — peer catching up — laptop ride` at `10 416, 69 200` (1440 × 900) is a clone of
+`L03 Ride` — no shape drawn by hand, no master, no row moved — plus one text in the topbar's
+state slot. Every ride frame in this file so far was a *condition* (mirror, no quorum, record only);
+this is the ordinary ride with a cluster fact on it.
+
+| Element | Value |
+|---|---|
+| topbar slot | `Main · Tab S6 · 2 pending · recording` (13/400 `#A7B1C0`, right-aligned to the 24 px inset) |
+| ride | `WHOLE RIDE · 0:00 – 50:00` / `Whole ride` in the rail, `37:30`, `512 kJ`, `Pause` `Next` enabled (no `End` — removed from all 19 laptop ride bars on 2026-12-12, `dsn-14-paused.md`), `ERG` active, `TARGET · Z3 · ENFORCED IN ERG` |
+| rail | untouched: no `notice-row`, the window selector keeps its slot |
+
+**One line in the status slot, not in the rail.** §9.6 allows one notice at a time in the rail and
+the cluster screen's 56 px band is the announcement surface (`CLU-12`). A peer catching up is
+standing replication state — no tone, no cooldown, no action — so it may not evict a warning. The
+topbar's state slot already carries the role word on every cluster ride (`Main · no write`,
+`Mirrored · Pixel 8 controls`, `Record only`); the line extends that slot, so the rail stays free
+for a notice and nothing on the ride moves.
+
+**The non-blocking word is `recording`.** One word, the same word the kept freshness row uses
+(`last sample 18 s ago · recording continues`); it is a state, not a sentence, and it is the fact
+that answers *does the sync hold the ride*. `pending` is the peer vocabulary word — never
+`offline`. Measured: 194 px ink in the 200 px slot, 6 px clear of its left edge, 0 px from the right.
+
+**The tables, measured.** Laptop `REPLICATION` (rows at 48 306 / 48 362 / 48 418): `LP-XPS 15`
+`Main` `0.2 s ago` `0 changes` `current`; `Pixel 8` `Mirrored` `0.4 s ago` `2 changes` `sending`;
+`Tab S6` `joining` `—` `snapshot 1.2/1.8 MB` `68 %`. Phone twin (rows at 48 236 / 48 300):
+`LP-XPS 15` `Main · 0.1 s ago · 0 pending` `current`; `Tab S6` `joining · 0.9/1.8 MB` `50 %`.
+
+**The phone twin gained the one field it lacked.** Its `meta` read `Main · 0.1 s ago` — no pending
+count, so the phone could not answer the row's second element. It now reads
+`Main · 0.1 s ago · 0 pending` (133 px ink in 246, 97 px clear of `current`); the joining row keeps
+its megabytes because a joiner sends a snapshot rather than a change list — the same substitution
+the laptop makes with `snapshot 1.2/1.8 MB`.
+
+**Verified by numbers.** 127 roots (+1), root overlaps **0**, extent 11 856 × 70 100 unchanged,
+**0 of 126 frames moved** (every root box compared). New frame: 89 text nodes against the source's
+88 (the one added line), 0 text-box overlaps (source 0), 2 descendants outside bounds (the
+source's 2). Exports of the new frame and the phone twin read back clean.
+
+**Open.** The phone ride has no cluster frame — its 64 pt status band carries the `ERG | SIM` switch,
+so a second line there is a layout decision, not a copy edit; the phone's replication evidence stays
+its table. The twin also disagrees with itself: `MEMBERS` reads `Tab S6 · joining · snapshot 42 %`
+and `REPLICATION` `50 %` (pre-existing, untouched).
+## The band rhythm after the header is 60 px (2026-12-12)
+
+Six sibling laptop frames (`failover`, `no quorum`, `restored`, `pairing request`, `peripheral lost`,
+`controller change`) put the first section label **61 px below the header's `bottom-rule`**
+(`61 487 → 61 548`) — 60 px after the header's last pixel. `DSN-10 · Cluster — laptop` had 1 px
+(`47 663 → 47 664`), so `MEMBERS` sat on the rule.
+
+That frame could not simply take the 60: its content was 810 px against the 776 px left under the
+header, 50 px more than every sibling. The surplus was the `STORE — complete replica on every
+member · 47 rides, 1.2 GB · …` line in the quorum gap (20 px line + 8 + 16 = 44) plus 6 px of
+loose gaps. It is removed — a mechanism sentence (`why`), and its place between `QUORUM` and
+`LEASES` had no reading.
+
+After the shift every band offset equals `failover`: members `47 724`, quorum `47 954`, leases
+`48 026`, replication `48 260`, last row `48 484` (16 px above the floor). 36 nodes moved, 93 text
+nodes, 5 text-box overlaps — the sibling's five 200-wide caption boxes.
+
+**Open:** `Cluster — read-only` and `Cluster — take over` repeat the 1 px gap and cannot take the
+60 either — their `cluster-row-wide` already ends at `48 490`, so +60 pushes it 50 px through the
+floor. Both need the row dropped or the frame re-cut.
+
+## Share failure, and the gap family — 2026-12-12
+
+A file newly shared into the cluster cannot reach a peer, so syncing stops. The state is
+`DSN-10 · Cluster — share blocked — laptop` at `8 928, 61 424` · 1440 × 900, cloned from
+`— link step —` — the sibling that already carries the 56 px band and the full overview. No shape was
+drawn by hand and no row moved. It is a frame of its own because `Cluster — laptop` cannot take the
+band: its last row ends at 884, 16 px above the floor, so a 56 px band would push the table through it
+— the same reason each CLU-12 kind has its own frame.
+
+| Element | Value |
+| --- | --- |
+| band notice | `cmp / notice-row`, **warning** variant (`state-dot` `#F5A524`) |
+| label | `Sync stopped · 4 shared files not sent` |
+| cause (visible) | `Tab S6 · 0.3 GB free · the 1.4 GB of new files do not fit — sync cannot continue` |
+| REPLICATION section line | `REPLICATION — stopped · 4 shared files, 1.4 GB · Tab S6 has 0.3 GB free` |
+| replica rows | Pixel 8 and Tab S6 `blocked`; Tab S6 pending `snapshot stops 1.2/1.8 MB` |
+
+The reason is in both places the operator named — the app notice's cause line and the overview's
+REPLICATION line — and it is the same two numbers in both (`0.3 GB free`, `1.4 GB needed`), not two
+paraphrases. The band sits at `264,64` · 1152 × 56 with the notice at `0,6` · 1152 × 44 (the CLU-12
+anatomy), so `MEMBERS` stays at 124 and the rows keep their drawn y.
+
+**Verified by numbers.** 128 roots (+1), **0 root overlaps** (the new frame ends at x 10 368, 48 px
+clear of `— peer catching up`); label ink 190.4 px in a 1104 box, cause 349.8 in 1128, section line
+361.3 in 760; no row resized. The three frames below keep their rows too.

@@ -1,0 +1,18 @@
+[package]
+name = "sb-app"
+description = "StatsBiker use cases: pairing, ride session, setpoint driving, sample pumping."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The application layer orchestrates ports. It names no adapter, holds no
+# runtime and serialises nothing; it is where a transaction begins and ends.
+[dependencies]
+sb-domain = { workspace = true }
+sb-ports = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+sb-testkit = { workspace = true }

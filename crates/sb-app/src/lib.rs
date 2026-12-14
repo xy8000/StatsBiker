@@ -1,0 +1,28 @@
+//! StatsBiker use cases.
+//!
+//! This crate is the only place that knows *both* a port and a piece of the
+//! model. It is allowed to be imperative — it is the script of a ride — but it
+//! owns no technology: no `tokio`, no `btleplug`, no `serde`, no file path.
+//!
+//! The first vertical slice of W1 lives in [`RideSession`]:
+//!
+//! ```text
+//! pair()  ──scan/connect/request control──▶ TrainerPort
+//! start() ──open the log──────────────────▶ RideLogPort
+//! target()──resolve %FTP, write target────▶ TrainerPort  (SetpointMachine state)
+//! pump()  ──drain samples, one append─────▶ RideLogPort  (one transaction per tick)
+//! pause() ──20 % rule, freeze clock───────▶ TrainerPort + domain Pause
+//! ```
+//!
+//! Nothing above can be done without a device, and nothing here can be done
+//! without a fake device — which is the proof that the port is real.
+
+#![forbid(unsafe_code)]
+
+pub mod error;
+pub mod pairing;
+pub mod session;
+
+pub use error::AppError;
+pub use pairing::{Paired, pair};
+pub use session::RideSession;

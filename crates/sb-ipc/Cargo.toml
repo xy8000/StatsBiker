@@ -1,0 +1,15 @@
+[package]
+name = "sb-ipc"
+description = "The serialisable command/event surface between the web UI and the shell. The only place a ride becomes JSON."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Depends on the application layer for reads, never on an adapter: a DTO cannot
+# smuggle a device handle or a file path across the boundary.
+[dependencies]
+sb-domain = { workspace = true }
+sb-app = { workspace = true }
+serde = { workspace = true }

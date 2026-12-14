@@ -1,0 +1,28 @@
+//! StatsBiker ports — the hexagon's edge.
+//!
+//! A port is a trait plus the domain types it speaks. It is owned by the
+//! inside: the use case decides what it needs, the adapter conforms. Three
+//! rules hold for every file here, and `scripts/check-architecture.sh` checks
+//! the first two mechanically:
+//!
+//! 1. ports speak **domain types** (`Watt`, `Sample`, `RideId`); an adapter's
+//!    wire type never appears in a signature;
+//! 2. no `serde`, no async, no I/O — a port that could be implemented by a
+//!    Vec is a port that can be tested without a device;
+//! 3. every method returns `Result<_, PortError>` or a plain value; a port
+//!    never panics on a device condition and never logs.
+//!
+//! The **unit-of-work boundary** is the `append` call on [`RideLogPort`]: one
+//! call is one durable transaction (see the trait's own documentation).
+
+#![forbid(unsafe_code)]
+
+pub mod clock;
+pub mod error;
+pub mod ride_log;
+pub mod trainer;
+
+pub use clock::ClockPort;
+pub use error::PortError;
+pub use ride_log::{Committed, Finalised, RideLogPort};
+pub use trainer::{Ack, Capabilities, DiscoveredTrainer, SampleTick, TrainerPort};
