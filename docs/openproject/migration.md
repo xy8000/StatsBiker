@@ -181,11 +181,17 @@ Two further traps in the same audit:
 
 ## What deliberately does **not** move
 
-- **The 64 NFRs (`NFR-01` … `NFR-64`) and the open questions.** They are
-  cross-cutting, not work packages: an NFR belongs to no single capability, and a
-  question is not work. They stay in `docs/requirements.md` §6 and §11, and features
-  reference them in the `References` column. Importing 64 NFRs as work packages would
-  create a backlog nobody can close.
+- **The 64 NFRs (`NFR-01` … `NFR-64`) and the open questions**, with one exception
+  that is a `Task` and not a feature row. They are cross-cutting, not feature work
+  packages: an NFR belongs to no single capability, and a question is not work. They
+  stay in `docs/requirements.md` §6 and §11, and features reference them in the
+  `References` column. **`NFR-64` (test automation) is tracked as `Task` #842**, parent
+  `CAP-07 — Platform and operations`, version `v0.1 — Ride`, priority `High` — it is an
+  actionable merge gate that blocks every release, not a reference value, so the
+  tracker carries it; it stays in §6 as an NFR and has no `work-packages.csv` row
+  (filed 2026-12-15; the `Task` type is the only non-feature container the hierarchy
+  uses). Importing the remaining 63 NFRs as work packages would create a backlog
+  nobody can close.
 - **The verification detail.** §5 and each NFR's test column stay in the document;
   the work package describes what must be true, the document keeps how it is
   proven.
