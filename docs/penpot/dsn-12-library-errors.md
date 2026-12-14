@@ -14,9 +14,13 @@ the phone library (`02 Choose workout`) and its laptop twin (`L01 Workouts`).
 > the requirement, not just from the drawing** (operator: *"Der Grund muss nicht pro Datei erfolgen.
 > Wichtig. Das gilt nur für den Import."*): `WKT-13` now asks for the count, and `Could not load 4
 > files` · `4 of 8 templates` · `OK` is the whole answer. `fixes-2026-12-12-eight.md` §4 has the
-> boxes; everything below this line describes the earlier build.
+> boxes. **`§Frames` and `§Rules` below record the shipped dialog; `§Anatomy` and `§The four
+> reasons` are kept as the removed build, each marked as such** — nothing there is on the canvas.
 
-
+> **Earlier rationale — overturned 2026-12-12, kept as the record.** The two paragraphs below argued
+> for the block and ruled the dialog out; the operator overruled both the same day. A dialog over a
+> 0.45 scrim does not hide the list, and the requirement forbids hiding the library, not the dialog.
+> The per-file list the second paragraph describes is no longer part of `WKT-13`.
 
 The requirement forbids hiding the rest of the library, so neither a phone sheet (`DSN-05` pattern) nor
 the laptop `cmp / dialog` is allowed: both cover the list the athlete needs to keep using. The
@@ -35,9 +39,18 @@ a list keyed by file with a reason per file.
 | `DSN-12 · Library error — laptop` | 1 488, 23 272 · 1440×900 | nav rail with **Workouts** active; same header line and the same dialog (406×194); `YOUR WORKOUTS` + the 30 and 60-minute groups |
 
 Both sit in band C on columns the grid already had free beside the `DSN-04` detail rows, so no board
-moved (`page-order.md`).
+moved (`page-order.md`). Those boxes are the **build-day** positions; re-measured on the canvas
+2026-12-14 (`V01.1`, `Page 1`) the phone frame sits at `0, 11 504` (390×844) and the laptop at
+`438, 2 928` (1440×900) — the 2026-12-13 re-layout moved them, not a copy change.
 
 ## Anatomy
+
+> **Earlier build — removed from the canvas 2026-12-12. Do not read this as current.** The table and
+> the laptop row below are the inline block that was deleted from both clients (23 nodes each: dot,
+> label, rule, four `bg/bar/name/reason/loc` rows). Re-read on the canvas 2026-12-14: neither frame
+> carries the label, a file name, a reason, a location or a fix line, so not one measurement below can
+> be taken off a frame today. The shipped answer is the dialog — `§Frames` above and
+> `fixes-2026-12-12-eight.md` §4.
 
 Phone, 16 px inset, 358-wide rows, radius 8, fill `#161b22`:
 
@@ -59,6 +72,12 @@ reason at `288, y+34` (13/400, 860 wide), location right-aligned in its own box 
 
 ## The four reasons
 
+> **Dropped requirement, not current copy.** These four sentences were the block's per-file reasons.
+> The operator dropped the per-file reason on 2026-12-12 (*"Der Grund muss nicht pro Datei erfolgen.
+> Wichtig. Das gilt nur für den Import."*) and `WKT-13` now asks for the count alone
+> (`docs/requirements.md:278`), so no file name, reason, location or fix line appears on either
+> frame. The table is kept as the record of the requirement that was withdrawn, not as copy to apply.
+
 | file | row text | §8.2 failure |
 |---|---|---|
 | `threshold-2x15.yaml` | `Segment 3 is 0:00 — give it a length, or delete it.` | zero-length segment |
@@ -66,8 +85,8 @@ reason at `288, y+34` (13/400, 860 wide), location right-aligned in its own box 
 | `over-under-3x12.yaml` | `Segment 3 has no target — set watts or % FTP.` | missing target |
 | `sprint-ladder.yaml` | `Asks for FTP 300 W — the athlete FTP is 225 W. Change the file or the FTP.` | unreachable FTP reference |
 
-Each row names the file, the line it fails on and what to do; the phone adds
-`nothing from this file was loaded`, and both clients close the block with
+Each row named the file, the line it failed on and what to do; the phone added
+`nothing from this file was loaded`, and both clients closed the block with
 `Fix the file where it sits — the library reloads when it changes.`
 
 The `.yaml` extensions are illustrative: `docs/requirements.md` §8.2 fixes the template *model* and
@@ -75,9 +94,10 @@ says nothing about a file extension, and the folder belongs to the athlete.
 
 ## Rules applied
 
-- **Semantic colour is never text tint.** The state is a 6 px danger dot beside the label and a 3 px
-  bar down each row; all words stay in `text.primary` / `text.secondary`, so the screen survives
-  greyscale.
+- **Semantic colour is never text tint.** The earlier block carried the state as a 6 px danger dot
+  beside the label and a 3 px bar down each row, with every word in `text.primary` /
+  `text.secondary`, so it survived greyscale. The shipped dialog keeps the rule the other way round —
+  it has no colour-coded text at all: title, count and action in the ordinary inks.
 - **The library is never hidden.** The dialog sits over a 0.45 scrim; nothing is filtered, reordered
   or trimmed — `YOUR WORKOUTS` and all four groups stay in the list underneath.
 - **Counts agree across clients.** Both headers read `8 templates` — with no error count up there, per

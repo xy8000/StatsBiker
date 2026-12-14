@@ -1071,14 +1071,31 @@ clean; the row moved to **shown** with those frames cited.
 
 ### 13.3 `WKT-13` — the library-error frames
 
-Two new frames, built the same way: a `COULD NOT LOAD · 4 FILES` block above an untouched, fully
-visible library, one row per rejected file, each row carrying the file name, the reason in the
-athlete's words, its line and — on the phone — `nothing from this file was loaded`.
+**Shipped: a dialog, not a block.** The `WKT-13` row in §2 is the answer — `Could not load 4 files`
+over `4 of 8 templates` and one `OK`, with no per-file reason anywhere on either screen, the operator
+having dropped that requirement on 2026-12-12 (`docs/requirements.md:278`). What follows is the build
+record of the earlier pass that the dialog replaced.
+
+> **The earlier build, superseded the same day.** Two new frames, a `COULD NOT LOAD · 4 FILES` block
+> above an untouched, fully visible library, one row per rejected file, each row carrying the file
+> name, the reason in the athlete's words, its line and — on the phone — `nothing from this file was
+> loaded`. None of it survived: 23 inline nodes per client were removed and replaced by the dialog
+> (`fixes-2026-12-12-eight.md` §4). Re-read on the canvas 2026-12-14 the frames carry no `COULD NOT
+> LOAD` label, no file name, no reason, no location and no fix line.
 
 | Frame | Position | Size | Content |
 |---|---|---|---|
-| `DSN-12 · Library error — phone` | `414, 22 348` | 390 × 844 | header `Workouts` / `8 templates` — no error count in it; the content below is the earlier block build (four 80-high rows, `Fix the file where it sits — the library reloads when it changes.`, `YOUR WORKOUTS` + the 30-minute group, the list running off the frame edge), rebuilt the same day as the dialog — see the `WKT-13` row |
-| `DSN-12 · Library error — laptop` | `1 488, 23 272` | 1440 × 900 | nav rail with `Workouts` active, four 64-high rows, the same fix line, `YOUR WORKOUTS` + three groups |
+| `DSN-12 · Library error — phone` | `414, 22 348` | 390 × 844 | header `Workouts` / `8 templates` — no error count in it; the 358×194 dialog (`Could not load 4 files` / `4 of 8 templates` / `OK`) over a 0.45 scrim, `YOUR WORKOUTS` + the 30-minute group running off the frame edge. The earlier block build (four 80-high rows, `Fix the file where it sits — the library reloads when it changes.`) was replaced the same day and is recorded, not drawn — see the `WKT-13` row |
+| `DSN-12 · Library error — laptop` | `1 488, 23 272` | 1440 × 900 | nav rail with `Workouts` active; the 406×194 dialog over the same scrim, `YOUR WORKOUTS` + the 30 and 60-minute groups. The earlier four 64-high rows and their fix line are gone |
+
+Those are the build-day boxes. Re-measured on the canvas 2026-12-14: the phone frame sits at
+`0, 11 504` and the laptop at `438, 2 928`, both at their built size (390 × 844 / 1440 × 900) — the
+2026-12-13 re-layout moved them; no copy pass resized them.
+
+> **Dropped requirement, not current copy.** The four sentences below were the block's per-file
+> reasons. The operator dropped the per-file reason on 2026-12-12, so neither frame carries a file
+> name, a reason, a line or a fix line; the table is the record of the requirement that was
+> withdrawn, not copy to apply.
 
 The four reasons are the four failures of §8.2: zero-length segment (`threshold-2x15.yaml`,
 `Segment 3 is 0:00 — give it a length, or delete it.`), two repeat groups
@@ -1087,15 +1104,21 @@ The four reasons are the four failures of §8.2: zero-length segment (`threshold
 reference (`sprint-ladder.yaml`, `Asks for FTP 300 W — the athlete FTP is 225 W. Change the file or
 the FTP.`).
 
-Two rules shaped the drawing. **Semantic colour never travels as text tint alone**, so the state is a
-6 px danger dot beside the section label and a 3 px `#FF6B6B` bar down each row; every word stays in
-`text.primary` / `text.secondary`. **The library is never hidden**, so this is a block at the top of
-the library rather than a sheet or a dialog — the rejected files are the news, the rest of the list
-is still the screen.
+Two rules shaped the earlier drawing. **Semantic colour never travels as text tint alone** — the
+block carried a 6 px danger dot beside the section label and a 3 px `#FF6B6B` bar down each row, with
+every word in `text.primary` / `text.secondary`; the dialog keeps the rule by carrying no
+colour-coded text at all. **The library is never hidden** still holds, but **the conclusion the first
+pass drew from it was overturned the same day**: *"a block at the top of the library rather than a
+sheet or a dialog"* is not the rule. The shipped dialog sits over a 0.45 scrim and, underneath it,
+`YOUR WORKOUTS` and all four groups stay in the list — nothing filtered, reordered or trimmed. The
+risk the rule names is hiding the library, and a dialog over a scrim does not hide it.
 
-Both frames were exported after their last edit and read clean, no overlap with any other board
-(102 root boards, 0 overlaps). The `.yaml` names are illustrative: §8.2 fixes the template *model*
-and says nothing about an extension, and the folder is the athlete's.
+Both frames were exported after their last edit and read clean, no overlap with any other board —
+**102 root boards at that 2026-12-12 pass, 0 overlaps**. That count is history, not the page: since
+the 2026-12-13 re-layout the page holds **167 roots — 155 boards and 12 section headings**, 0
+overlapping board pairs when re-measured pairwise on the canvas 2026-12-14. The `.yaml` names are
+illustrative: §8.2 fixes the template *model* and says nothing about an extension, and the folder is
+the athlete's.
 
 ### 13.4 Two defects found while reading the library
 
