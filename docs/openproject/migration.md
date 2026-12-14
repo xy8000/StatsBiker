@@ -181,10 +181,10 @@ Two further traps in the same audit:
 
 ## What deliberately does **not** move
 
-- **The 63 NFRs (`NFR-01` … `NFR-63`) and the open questions.** They are
+- **The 64 NFRs (`NFR-01` … `NFR-64`) and the open questions.** They are
   cross-cutting, not work packages: an NFR belongs to no single capability, and a
   question is not work. They stay in `docs/requirements.md` §6 and §11, and features
-  reference them in the `References` column. Importing 63 NFRs as work packages would
+  reference them in the `References` column. Importing 64 NFRs as work packages would
   create a backlog nobody can close.
 - **The verification detail.** §5 and each NFR's test column stay in the document;
   the work package describes what must be true, the document keeps how it is
