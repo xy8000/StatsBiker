@@ -48,6 +48,9 @@ a second visual language.
    interval list shows the inserted row immediately (`6 · Split · manual · 206 W · 4:12`).
    The eight `DSN-11` frames said `6 laps` and `laps carry target power` — the unit LIVE-05
    forbids — and were resaid to `intervals` in the same pass.
+   **Corrected 2026-12-14 (`t_6a7b62ad`):** no `Split` control exists in the file on either
+   client; the interval row is still drawn, the action surface is missing — see the correction
+   below.
 8. **A notice states its fields where the client already reads the notice.** `NTC-01` asks for
    phase, actionability and lifecycle on every announcement. The laptop's reserved rail gets a
    right-hand block (`PHASE · WARM-UP`, `LIFECYCLE · ESCALATED`, `TONE · on`) beside the label
@@ -64,6 +67,16 @@ That contradicts `DEV-04`'s Power-Match exclusion on the one line meant to state
 Both the screen and its new variant now read `ERG regulates on Kickr V5 · Assioma records
 only`; the power priority stays what it is — a display and record order.
 
+**Corrected 2026-12-14 (`t_6a7b62ad`) — the `Split` controls described above are not in the
+file.** A child-by-child read of all 167 roots finds **0 `Split` controls**: no control shape
+named `split*`, no `Split` button text, no interaction mentioning a split. `04 Workout (gauge)`
+draws only `bottom-bar-2` (`Next` 132 at 16 · `Pause` 200 at 174); `L03 Ride`'s bar is `Pause`
+168×48 at `32,20` and `Next` 144×48 at `400,20`; `L09 Notice rail`'s bar carries `Pause` only.
+What survives from item 7 is the *output*: the interval-list row `6 · Split · manual · 206 W ·
+4:12` on eight laptop frames (plus `Split · from Pixel 8` on the read-only ride), and the
+`laps → intervals` restatement of the eight `DSN-11` frames. `coverage-matrix.md` `LIVE-05` is
+`partial` (output drawn, action missing) and its `WKT-12` conflict is awaiting the operator.
+
 ## Frames
 
 | # | frame | what it adds |
@@ -77,6 +90,8 @@ Edited in place: `L03 Ride` (window switch, `Split`, the split row), `04 Workout
 eight `DSN-11` frames (`laps → intervals`), and the three phone notice frames (`11`,
 `DSN-03 · Notice dialog — phone`, `DSN-03 · Recoverable — phone` — phase and actionability in
 the body, lifecycle in the cooldown line, one `Dismiss` on the recoverable case).
+**2026-12-14 (`t_6a7b62ad`):** the `Split` entries in this list are wrong — no `Split` control
+is in the file on `L03` or `04` (see the correction above); only the split row on `L03` remains.
 
 ## Still open
 

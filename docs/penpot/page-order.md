@@ -473,6 +473,11 @@ dropped there lands on the first screen of the flow and hides it.
   only` — the old line had the meter regulating, which DEV-04 forbids), `laps → intervals` in
   all eight `DSN-11` export frames, and the three phone notice frames that now carry the
   `NTC-01` fields.
+- **Corrected 2026-12-14 (`t_6a7b62ad`):** the two `Split` edits recorded above are not in the
+  file — a child-by-child read of all 167 roots finds 0 `Split` controls on `L03` and `04` (`04`'s
+  bar is `bottom-bar-2`, `Next` 132 · `Pause` 200; `L03`'s is `Pause` 168×48 at `32,20` + `Next`
+  144×48 at `400,20`); only `L03`'s interval-list row `Split · manual` remains, and
+  `coverage-matrix.md` `LIVE-05` is `partial`.
 - Exports read back after the last edit: the three band-F frames, `L03 Ride`, `04 Workout (gauge)`,
   `DSN-01 · Devices — roles and states`, `DSN-11 · Export — phone` and `- laptop`, `11 Notice
   dialog` and `DSN-03 · Recoverable — phone`.

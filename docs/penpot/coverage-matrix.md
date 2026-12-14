@@ -135,7 +135,9 @@ exactly as in the layer list.
 
 ### CAP-02 — Live view and graphs
 
-**14 counted features** (`LIVE-07`, `LIVE-08`, `LIVE-09` withdrawn) · **14 shown**, 0 partial, 0 missing, 0 interaction only.
+**14 counted features** (`LIVE-07`, `LIVE-08`, `LIVE-09` withdrawn) · **13 shown**, 1 partial, 0 missing, 0 interaction only.
+
+**2026-12-14 (`t_6a7b62ad`):** `LIVE-05` was corrected from `shown` to `partial` — the interval-list row is drawn, the manual-split action has no control anywhere in the file (see the row).
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -143,7 +145,7 @@ exactly as in the layer list.
 | `LIVE-02` | 329 | Provide a live graph during the workout with exactly two y-axes: the left axis is watts and… | `L03`, `L03 Ride — 10 min` | **shown** | Both window states are drawn, and each axis states its span. `L03` — `WHOLE RIDE · 0:00 – 50:00`, x labels every 10:00, whole-ride segment active. `L03 Ride — 10 min` — `10 MIN · 27:30 – 37:30`, six labels every 2:00 (166.4 px, 83.2 px/min), `10 min` segment active, the same traces re-scoped 5× and clipped at 27:30, plan and zone fills re-clipped at both ends. Two axes untouched: W `0…400` left, bpm `60…200` right, 0 new overlaps. |
 | `LIVE-03` | 330 | Show target versus actual power on the watt axis of the same plot | `L03` | **shown** | TARGET in the legend and a numeric '+3 W vs target' delta on the watt axis; the zone-coloured plan fill cannot be confirmed from text. |
 | `LIVE-04` | 331 | Show interval progress without a text block: the multi-colour progress bar (LIVE-11) says… | `04`, `L03` | **shown** | Progress bar under the gauge, INTERVAL 6 / 7 in the header, interval/workout-left row; L03 adds '5/7 done' and the interval queue. |
-| `LIVE-05` | 332 | Allow the athlete to mark an interval boundary with one action | `L03`, `04`, `L09` | **shown** | One action on both clients and no `lap` vocabulary left: `04 Workout (gauge)` carries a `Split` button between the stats and the bar, `L03 Ride` a `Split` button in the bottom bar, and the laptop interval list shows the inserted row (`6 · Split · manual · 206 W · 4:12`) above the cool-down. The eight `DSN-11` export frames were resaid from `laps` to `intervals` in the same pass (`6 intervals`, `intervals carry target power`). The average reset is runtime, not a second element. |
+| `LIVE-05` | 332 | Allow the athlete to mark an interval boundary with one action | `L03` | **partial** | **2026-12-14 (`t_6a7b62ad`), corrected from `shown` to `partial` — the output is drawn, the action is not.** A child-by-child read of all 167 roots on 2026-12-14 finds **0 `Split` controls** in the file: no control shape named `split*`, no text button reading `Split`, and no interaction mentioning a split (596 interactions, 0 hits). `04 Workout (gauge)` draws only the two-slot `bottom-bar-2` (`Next` 132 at 16 · `Pause` 200 at 174) with nothing between the stats and the bar; `L03 Ride`'s bar is `Pause` 168×48 at `32,20` and `Next` 144×48 at `400,20`; `L09 Notice rail`'s bar carries `Pause` only, no block action. What *is* shown is the result: the interval queue carries the inserted row `6 · Split · manual · 206 W · 4:12` (`split-mark` 2×18, `split-num` 6, `split-name`, `split-target` `206 W`, `split-duration` `4:12`) on eight laptop frames — `L03 Ride`, `L03 Ride — 10 min`, `DSN-04 · Target in SIM — laptop ride`, `DSN-10 · No eligible Main — laptop ride`, `DSN-10 · Record only — laptop ride`, `DSN-10 · Cluster — peer catching up — laptop ride`, `DSN-14 · Paused — laptop`, `DSN-14 · Resuming — laptop` — and `Split · from Pixel 8` on `DSN-10 · Cluster — read-only ride — laptop ride` (9 laptop frames in all); `DSN-10 · Parity — laptop` states that a split made on any member lands at the same elapsed time on all three. Remaining `Split` strings are those data rows plus four `Foundations` style-guide lines (`bars, split-marks, ticks, QR digits`; `code cells, count badges, split buttons`; and two line-height `split` notes). **Missing:** any surface that performs the manual split — the interval row is the result of an action no control in the file performs. **Conflict:** `WKT-12` (`must`) says the ride screen offers one block action, `Next`, forward only; `LIVE-05` (`must`) requires a one-action manual split. Both can stand only if the split action has a surface somewhere (none today) or `LIVE-05` is revised — operator decision pending (`kanban` `t_6a7b62ad`). Historical, still true: the eight `DSN-11` export frames were resaid from `laps` to `intervals` (`6 intervals`, `intervals carry target power`) and the average reset is runtime, not a second element. |
 | `LIVE-06` | 333 | Show data freshness per source and a visible stale indicator within 2 s of a dropout, with no… | `DSN-02 · Stale — phone workout`, `DSN-02 · Stale — laptop ride`, `DSN-02 · Stale — phone free ride` | **shown** | Per-source age in the gauge line (`Stale · 18 s`, `last sample 18 s ago`) and in the stat label (`POWER · STALE 18 s`); the free-ride frame carries the same on heart rate only. |
 | `LIVE-07` | 334 | Let the athlete choose which metrics and graphs are visible on the ride screen, persisted per client. | — | **withdrawn** | **Withdrawn 2026-12-12: the metric picker.** There is one ride layout with fixed metrics; nothing chooses which numbers it shows and nothing is owed. The row stays for the record, uncounted and unranked. |
 | `LIVE-08` | 335 | Withdrawn 2026-12-04: no deviation alarm | — | **withdrawn** | **Withdrawn 2026-12-04 (no deviation alarm).** Nothing owes a design; kept for the record, uncounted and unranked (§27). |
@@ -427,7 +429,7 @@ frame), so no trace, block, gridline or tick moved with the rule.
 | Capability | Features | shown | partial | missing | interaction only | backlog | dropped | shown share |
 |---|---|---|---|---|---|---|---|---|
 | CAP-01 — Ride capture and device connectivity | 15 | 13 | 0 | 0 | 0 | 2 | 0 | 87 % |
-| CAP-02 — Live view and graphs | 14 | 14 | 0 | 0 | 0 | 0 | 0 | 100 % |
+| CAP-02 — Live view and graphs | 14 | 13 | 1 | 0 | 0 | 0 | 0 | 93 % |
 | CAP-03 — Workout library and execution | 26 | 22 | 0 | 0 | 4 | 0 | 2 | 85 % |
 | CAP-04 — Ride persistence and history | 10 | 9 | 0 | 0 | 1 | 0 | 0 | 90 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 0 | 9 | — |
@@ -435,7 +437,7 @@ frame), so no trace, block, gridline or tick moved with the rule.
 | CAP-07 — Platform and operations | 18 | 15 | 0 | 0 | 3 | 0 | 0 | 83 % |
 | CAP-08 — Local multi-device cluster | 21 | 21 | 0 | 0 | 0 | 0 | 0 | 100 % |
 | CAP-09 — TV client | 11 | 3 | 3 | 0 | 4 | 1 | 0 | 55 % |
-| **Total** | **130** | **110** | **3** | **0** | **14** | **3** | **11** | **87 %** |
+| **Total** | **130** | **109** | **4** | **0** | **14** | **3** | **11** | **84 %** |
 
 Eleven rows are `dropped` and excluded from the counted totals: the nine CAP-05 analysis rows plus
 `WKT-14` and `WKT-15`, deleted from `docs/requirements.md` on 2026-12-07. ANA-10, ANA-11 and ANA-12
@@ -450,13 +452,14 @@ design gap.
 `DATA-11`, `PLT-09` — kept as rows with their reason and counted in nothing: not in the 130, not in any status
 column, not in a design-gap figure and never ranked.
 
-**No row is `missing`**; **three rows are `partial`** (`TV-02`, `TV-06`, `TV-07` — the idle screen that
-names the found session, and the two connection readings `session paused` and `main device gone`), so
-the design gap is **0 missing and 3 partial** — those three are the only place where the product owes a
-state and the design has none. Every `must` row is drawn or is runtime behaviour (`interaction only`),
-the two `should` rows that were open (`SYNC-10`, `WKT-17`) are closed in §27, and every other
-remaining absence is either `withdrawn`, `n/a` or `backlog`. The figures are counted from the rows
-above, not from an earlier total.
+**No row is `missing`**; **four rows are `partial`** (`TV-02`, `TV-06`, `TV-07` — the idle screen that
+names the found session, and the two connection readings `session paused` and `main device gone` —
+and `LIVE-05`, corrected on 2026-12-14: its interval-list output is drawn, the manual-split control
+is not), so the design gap is **0 missing and 4 partial** — those four are the places where the
+product owes a state or a control and the design has none. Every other `must` row is drawn or is
+runtime behaviour (`interaction only`), the two `should` rows that were open (`SYNC-10`, `WKT-17`)
+are closed in §27, and every other remaining absence is either `withdrawn`, `n/a` or `backlog`. The
+figures are counted from the rows above, not from an earlier total.
 
 The 130 counted rows cover **132 active feature IDs**: `CLU-19` shares `CLU-15`'s row and `DATA-12`
 shares `DATA-10`'s as aliases (§24, §26); the CAP-08 cell is counted from the rows — an older
@@ -469,19 +472,19 @@ evidence (`shown` + `partial`):
 
 | Rank | Capability | Evidenced | Missing | Why it is weak |
 |---|---|---|---|---|
-| 1 | CAP-09 — TV client | 6/11 (55 %) | 0 | The only capability with `partial` rows: TV-06's `session paused` and `main device gone` readings and TV-02's found-session idle state are undrawn, and `Session ended` (TV-07) is not drawn either. Four rows are runtime (`interaction only`) and one is `backlog` (`TV-10`); no row is `missing`. |
+| 1 | CAP-09 — TV client | 6/11 (55 %) | 0 | Three of the four `partial` rows are here: TV-06's `session paused` and `main device gone` readings and TV-02's found-session idle state are undrawn, and `Session ended` (TV-07) is not drawn either. Four rows are runtime (`interaction only`) and one is `backlog` (`TV-10`); no row is `missing`. |
 | 2 | CAP-07 — Platform and operations | 15/18 (83 %) | 0 | No `missing` row; `PLT-09`, `PLT-14`, `PLT-18` and `PLT-20` are `n/a` and the second layout is withdrawn. The three `interaction only` rows are the two platform layouts and value durability; `TV-10` left the capability for CAP-09 on 2026-12-13 (§33). |
 | 3 | CAP-03 — Workout library and execution | 22/26 (85 %) | 0 | No `missing` row: `WKT-28` is withdrawn. The four `interaction only` rows (format, preview generation, plan build, finalise) are behaviours, not screens; `WKT-17` closed in §27. |
 | 4 | CAP-01 — Ride capture and device connectivity | 13/15 (87 %) | 0 | No `missing` row: `DEV-09` is withdrawn, `ERG-04` `n/a`, `DEV-03` and `DEV-12` backlog. The setpoint notice's 2 s timeout is drawn as a countdown in the rail; pairing, readiness, every failure state, the source switch and the setpoint machine are drawn. |
 | 5 | CAP-06 — Interoperability and sync | 13/15 (87 %) | 0 | `SYNC-10` closed in §27 (import row drawn on both clients); `SYNC-13` is `n/a` and `SYNC-14` withdrawn; `SYNC-03` is idempotence and `SYNC-17` is the import behind SYNC-16's `template/library download` switch — both runtime rules. |
 | 6 | CAP-04 — Ride persistence and history | 9/10 (90 %) | 0 | No `missing` row: `DATA-01`, `DATA-06` and `DATA-11` are `n/a` (internal store), `DATA-08` withdrawn and `DATA-12` merged into `DATA-10`. `DATA-02` is finalise-once, a runtime rule. |
-| 7 | CAP-02 — Live view and graphs | 14/14 (100 %) | 0 | No `missing` row: `LIVE-08` and `LIVE-09` are withdrawn. `NTC-03`'s tone is drawn as the `audio-on` indicator paired with the warm-up notice, so the last runtime row is closed. |
+| 7 | CAP-02 — Live view and graphs | 14/14 (100 %) | 0 | No `missing` row: `LIVE-08` and `LIVE-09` are withdrawn. `LIVE-05` is `partial` (2026-12-14): the interval-list row is drawn, the manual-split action has no control; the conflict with `WKT-12` is with the operator. `NTC-03`'s tone is drawn as the `audio-on` indicator paired with the warm-up notice. |
 | 8 | CAP-08 — Local multi-device cluster | 21/21 (100 %) | 0 | Every remaining row is shown, including the ride that keeps running while a peer catches up (`CLU-23`); `CLU-14` is withdrawn. |
 
 The order is counted from the rows above: with no `missing` row left in any capability, the ranking is
-the evidenced share alone, lowest first. **0 rows are `missing`; three are `partial`, all of them in
-CAP-09.** The capability still enters the ranking first, because it is the only one whose design owes
-states it does not draw. The 2026-12-10 first places
+the evidenced share alone, lowest first. **0 rows are `missing`; four are `partial` — three in CAP-09
+and `LIVE-05` in CAP-02.** CAP-09 still enters the ranking first, because its design owes states it
+does not draw and its evidenced share is the lowest. The 2026-12-10 first places
 (CAP-04 at 5/15, CAP-06 at 7/16) no longer hold; CAP-04's missing screens were drawn in §12 and
 CAP-06's DSN-07 set in §14.2.
 
@@ -1216,6 +1219,12 @@ over `04`'s ERG/SIM switch — does not exist in the current file: a sweep of al
 `Split` controls (the only `Split` text left is the interval-list row `Split · manual` / `Split ·
 from Pixel 8` and the `Foundations` copy), and `04`'s switch is the `cmp / segmented` instance at
 `107, 706` 176 × 40, clear of the bar at `756`.
+
+**2026-12-14 (`t_6a7b62ad`).** The same sweep showed that the `LIVE-05` evidence cell stood on a
+control that is not in the file: `04` carries `bottom-bar-2` (`Next` 132 · `Pause` 200) and `L03`
+`Pause` 168×48 + `Next` 144×48, with 0 `Split` controls and 0 split interactions in all 167 roots.
+The row is corrected to `partial` (output drawn, action missing); the `LIVE-05` (`must`, manual
+split) vs `WKT-12` (`must`, one block action) conflict awaits the operator.
 
 ## 15. Device trust and cluster semantics — 2026-12-12
 
