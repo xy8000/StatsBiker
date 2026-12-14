@@ -166,7 +166,7 @@ has the reserved rail).
 | frame | box | what it shows |
 |---|---|---|
 | `DSN-10 · Cluster — no quorum — laptop` | 1 488, 58 400 · 1440×900 | header `no quorum · 1 of 3 members reachable`; `warning` notice `No quorum · trainer no longer controlled` / `2 of 3 peers silent 1.4 s · writing stopped 0.14 s ago`; MEMBERS: Main `no quorum` with peer IDs, both peers `lost`; chip `no quorum 1 of 3` in `#FF6B6B`; leases `halted` / `0.0 s left`; `WRITES — blocked` with the majority rule, the N = 2 rule, the stop and the recovery |
-| `DSN-10 · Cluster — read-only ride — laptop ride` | 5 952, 58 400 · 1440×900 | topbar `Mirrored · Pixel 8 controls`; rail `Controlled by Pixel 8 · phone` / `pause, skip and target arrive within 1 s · last: skip to interval 6, 0.4 s ago` + `2 queued`; `Pause · controller only`, `End`, `Skip` and the ERG \| SIM switch dimmed; interval list `Split · from Pixel 8` |
+| `DSN-10 · Cluster — read-only ride — laptop ride` | 5 952, 58 400 · 1440×900 | topbar `Mirrored · Pixel 8 controls`; rail `Controlled by Pixel 8 · phone` / `pause, skip and target arrive within 1 s · last: skip to interval 6, 0.4 s ago` + `2 queued`; `Pause · controller only` and `Next` (no `End` — removed from all 19 laptop ride bars on 2026-12-12, `dsn-14-paused.md`) and the ERG \| SIM switch dimmed; interval list `Split · from Pixel 8` |
 
 **Why the replica table had to go on the `no quorum` frame.** The failover layout is full to its 16 px
 bottom padding, so the four lines CLU-06 needs had nowhere to land. Replication is the one section whose
@@ -385,7 +385,7 @@ this is the ordinary ride with a cluster fact on it.
 | Element | Value |
 |---|---|
 | topbar slot | `Main · Tab S6 · 2 pending · recording` (13/400 `#A7B1C0`, right-aligned to the 24 px inset) |
-| ride | `WHOLE RIDE · 0:00 – 50:00` / `Whole ride` in the rail, `37:30`, `512 kJ`, `Pause` `End` `Skip` enabled, `ERG` active, `TARGET · Z3 · ENFORCED IN ERG` |
+| ride | `WHOLE RIDE · 0:00 – 50:00` / `Whole ride` in the rail, `37:30`, `512 kJ`, `Pause` `Next` enabled (no `End` — removed from all 19 laptop ride bars on 2026-12-12, `dsn-14-paused.md`), `ERG` active, `TARGET · Z3 · ENFORCED IN ERG` |
 | rail | untouched: no `notice-row`, the window selector keeps its slot |
 
 **One line in the status slot, not in the rail.** §9.6 allows one notice at a time in the rail and
