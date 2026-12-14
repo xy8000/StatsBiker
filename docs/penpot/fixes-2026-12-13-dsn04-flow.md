@@ -173,6 +173,14 @@ data layer, progress track under its fill, the rail under the screen header) —
    The rows no longer carry a right-anchored status cluster — since 2026-12-14 they are 48-high
    `device-row-tile` instances (dot in the left gutter, `state` right-aligned at 246…342), so the
    adaptation noted here for the strip is the only part left.
+   **Fixed 2026-12-14** (`fixes-2026-12-14-dsn04-prestart-below358.md`): the strip is a flex row of
+   three equal `fill` columns (`columnGap 10`, `rightPadding 2` → 112 per cell at 390, delta 0;
+   88.67 at a 288 card), `plan-card`'s five inner children are `leftright`/`right` so the card keeps
+   its 20/16 insets at any width, and `action-go` is `leftright` — at 288 it had overlapped `Back`
+   by 58 px. At 320 × 927 the `numbers` and `plan-card` blocks measure 0 shapes / 0 inks outside
+   their card. Two overhangs remain in the masters adopted by `t_55d0c002` (the four tile instances
+   keep 358 in a 288 card and clip their `state` word; the header's `title-block` override pins 246
+   at a 288 instance) — filed as their own card, master-level, delta 0 at 358.
 7. **The phone family's chart x-labels do not rescale below 358.** In the chart's data layer the rects
    scale (`segment` 11.5 → 8.9 at 320 ✓) but text boxes do not: `axis-end` (“60 MIN”) keeps its drawn
    x, so its ink ends at 310.5 in a 242-wide plot — 56.5 px outside the 288-wide card. Pre-existing
