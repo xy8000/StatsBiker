@@ -329,3 +329,31 @@ call flattens the opacity token, so each block applied the opacity token alone.
 Closing: `Dark` active, `theme.dark`/`theme.light` both 30 tokens (17 roles +
 8 zones + 3 series + scrim + opacity.scrim), 0 dangling names, 165 roots.
 
+## 11. Light export set — 24 representative screens (2026-12-14)
+
+The screen set of `structure-matrix.md` (12 phone, 12 laptop) exported **once**
+with `Light` active: `docs/penpot/exports/light/` — 24 PNGs plus
+`manifest.csv` (`screen, file, width, height, bytes, corner_px`).
+
+**24 / 24 non-empty · 1,401,459 bytes = 1.34 MiB.** Corner pixels are the theme
+proof, not a flag: 11 phone frames read `#F7F8FA` (`bg.canvas`), all 12 laptop
+frames `#FFFFFF` (`bg.surface`), and `11 Notice dialog` `#6F7071` — its corner is
+the scrim over the frozen 04 backdrop. Board sizes as built, not as specced:
+`12 Sync` is 390 × 1100 and `L10 Sync` 1440 × 1172, the rest 390 × 844 /
+1440 × 900.
+
+**Closing switch.** One `Light` toggle, one `Dark` toggle, no toggle back to
+re-verify. `01 Home` re-exported after the return:
+`exports/dark-01-home-after-light-pass.png` reads `#0E1116` at (1,1),
+(388,842) and (195,1) — 390 × 844, `Xy8000` with the gear, back chevron hidden.
+Dark is the state the file is left in.
+
+**Finding, not fixed here.** Two of the exported screens render component
+placeholder copy: `L07 Settings` (10 texts) and `L10 Sync` (8) paint `Label` /
+`Value` where the record names real rows. The same placeholders render in
+`DSN-08 · Data & privacy — laptop` (18), `DSN-13 · Trusted devices — laptop`
+(10) and `DSN-11 · File — laptop` (18) — 64 texts in 5 frames, plus 2 in
+`COMPONENTS`. Same class as the header placeholder sweep of §7 in
+`fixes-2026-12-13-header-copy.md`; filed as its own card rather than folded into
+the export pass.
+
