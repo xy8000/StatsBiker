@@ -31,8 +31,8 @@ a list keyed by file with a reason per file.
 
 | frame | box | shows |
 |---|---|---|
-| `DSN-12 · Library error — phone` | 414, 22 348 · 390×844 | `Workouts` / `8 templates · 4 could not load`; `COULD NOT LOAD · 4 FILES` block with four 80-high rows; fix line; `YOUR WORKOUTS`, one own template, then the 30-minute group running off the frame edge |
-| `DSN-12 · Library error — laptop` | 1 488, 23 272 · 1440×900 | nav rail with **Workouts** active; same header line; four 64-high rows; fix line; `YOUR WORKOUTS` + the 30 and 60-minute groups |
+| `DSN-12 · Library error — phone` | 414, 22 348 · 390×844 | `Workouts` / `8 templates`; the 358×194 dialog (`Could not load 4 files` / `4 of 8 templates` / `OK`) — the earlier build's `COULD NOT LOAD · 4 FILES` block with four 80-high rows and its fix line are gone; `YOUR WORKOUTS`, one own template, then the 30-minute group running off the frame edge |
+| `DSN-12 · Library error — laptop` | 1 488, 23 272 · 1440×900 | nav rail with **Workouts** active; same header line and the same dialog (406×194); `YOUR WORKOUTS` + the 30 and 60-minute groups |
 
 Both sit in band C on columns the grid already had free beside the `DSN-04` detail rows, so no board
 moved (`page-order.md`).
@@ -78,21 +78,29 @@ says nothing about a file extension, and the folder belongs to the athlete.
 - **Semantic colour is never text tint.** The state is a 6 px danger dot beside the label and a 3 px
   bar down each row; all words stay in `text.primary` / `text.secondary`, so the screen survives
   greyscale.
-- **The library is never hidden.** No scrim, no dialog, no filtering of the valid rows.
-- **Counts agree across clients.** Both headers read `8 templates · 4 could not load`; the four
-  rejected rows are the same four files on both.
+- **The library is never hidden.** The dialog sits over a 0.45 scrim; nothing is filtered, reordered
+  or trimmed — `YOUR WORKOUTS` and all four groups stay in the list underneath.
+- **Counts agree across clients.** Both headers read `8 templates` — with no error count up there, per
+  the 2026-12-12 overrule above. The count is the dialog's: `Could not load 4 files` over
+  `4 of 8 templates`, the same four rejected files on both clients.
 
 ## Verified
 
 Each frame was exported after its last edit and read clean: no clipped text, no overlap with another
-board, 102 root boards with 0 overlapping pairs. The phone header needed one adjustment — the
-`subtitle` node of `cmp / screen-header-phone` is hidden by default and the title is 30 high, so the
-frame sets the title to 15/18 px and the subtitle to 11/13 px at `y 5`/`y 27`, the same pair
-`DSN-04 · Detail — phone` uses.
+board, 102 root boards at the time of that pass (167 now) with 0 overlapping pairs. The phone header
+needed one adjustment — the `subtitle` node of `cmp / screen-header-phone` is hidden by default and
+the title is 30 high, so the frame sets the title to 15/18 px and the subtitle to 11/13 px at `y 5`/
+`y 27`, the same pair `DSN-04 · Detail — phone` uses.
 
 **2026-12-14:** those sizes were re-applied after the copy regression reset them to the master's
 24/600 + 13/400. Measured now: `title-block` `60,0` 246×48, `title` 15/600 `y 5` h 18, `subtitle`
 11/400 `y 27` h 13, header still 358×48 — `fixes-2026-12-14-header-sizes.md`.
+
+**2026-12-14, copy:** both headers were re-read on the canvas and already read the decided string —
+`Workouts` over `8 templates` on both clients, no error count in the header, geometry untouched
+(`t_9cd87488`). The two lines that still carried the earlier build's `8 templates · 4 could not load`
+were this file's §Frames and §Rules; they now read `8 templates`, the dialog carrying the count.
+Both frames exported: `exports/dsn-12-copy-phone.png`, `exports/dsn-12-copy-laptop.png`.
 
 ## Found on the way, fixed in the same pass
 

@@ -1077,7 +1077,7 @@ athlete's words, its line and — on the phone — `nothing from this file was l
 
 | Frame | Position | Size | Content |
 |---|---|---|---|
-| `DSN-12 · Library error — phone` | `414, 22 348` | 390 × 844 | header `Workouts` / `8 templates · 4 could not load`; four 80-high rows; `Fix the file where it sits — the library reloads when it changes.`; `YOUR WORKOUTS` + the 30-minute group below (the list runs off the frame edge, nothing filtered) |
+| `DSN-12 · Library error — phone` | `414, 22 348` | 390 × 844 | header `Workouts` / `8 templates` — no error count in it; the content below is the earlier block build (four 80-high rows, `Fix the file where it sits — the library reloads when it changes.`, `YOUR WORKOUTS` + the 30-minute group, the list running off the frame edge), rebuilt the same day as the dialog — see the `WKT-13` row |
 | `DSN-12 · Library error — laptop` | `1 488, 23 272` | 1440 × 900 | nav rail with `Workouts` active, four 64-high rows, the same fix line, `YOUR WORKOUTS` + three groups |
 
 The four reasons are the four failures of §8.2: zero-length segment (`threshold-2x15.yaml`,

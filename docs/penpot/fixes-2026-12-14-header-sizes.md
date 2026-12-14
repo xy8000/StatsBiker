@@ -115,9 +115,11 @@ the rule that the block spans the header and that `title`/`subtitle` offsets are
   renders. 51 laptop headers keep the master's 24/600 + 13/400.
 - **Header heights by signature** (measured after the write): `48` ×35 phone (single-line, unchanged),
   `48` ×1 (`DSN-12`, 15/18 + 11/13), `72` ×3 (`DSN-13`), `80` ×1 (`DSN-10`); laptop `64` ×51.
-- **Open, not this card:** both `DSN-12` headers read the title `Workouts` and the subtitle
-  `8 templates`, while `dsn-12-library-errors.md:83` records *"Both headers read `8 templates · 4
-  could not load`"*. That is copy, not geometry, and it is filed as its own card.
+- **Resolved in `t_9cd87488`:** both `DSN-12` headers read the title `Workouts` and the subtitle
+  `8 templates` — which is what the operator decided on 2026-12-12 (the count lives in the dialog,
+  `4 of 8 templates`). The *"Both headers read `8 templates · 4 could not load`"* line was the
+  record's, not the canvas's: `dsn-12-library-errors.md` §Frames and §Rules now say `8 templates`. The
+  canvas was not touched, so no geometry moved.
 - **Open, recorded before:** `DSN-04 · Detail — phone`'s header is still hand-built (15/600 + 11/400 at
   `4`/`26`) instead of an instance of `cmp / screen-header-phone`; it is the frame the `dsn-12` record
   compares against, and adopting it would decide whether the phone header's one-line default is 24/600
