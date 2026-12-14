@@ -24,10 +24,16 @@ row cards) were drawn by hand while masters existed. This pass swaps in `cmp / s
   spanning the header (`60, 0` 246 × 48) — `fixes-2026-12-14-header-sizes.md` §1 writes that pair on
   `DSN-12`, and `dsn-12-library-errors.md:89` records it as "the same pair `DSN-04 · Detail — phone`
   uses". The master's own defaults (`24/600` at `0`, `13/400` at `21`, block 246 × 30 at `60, 9`) are the
-  **one-line** header and stay untouched for the 35 single-line frames; this frame overrides the three
-  boxes on the instance. The drawn frame already carried 15/600 + 11/400, so the adoption does not
+  **one-line** header and stay untouched for the 35 single-line frames; this frame overrides the two
+  text boxes on the instance. The drawn frame already carried 15/600 + 11/400, so the adoption does not
   change a letter — it moves the two lines to the 60 px text edge and onto the block that spans the
   header.
+- **The block is not pinned (corrected 2026-12-14 by `t_051e3169`).** The override writes the two
+  **text** boxes (title 246 × 18 at `0, 5`, subtitle 246 × 13 at `0, 27`) and their anchors
+  `leftright`; `title-block` keeps its master `layoutChild.horizontalSizing = fill` (`leftMargin 16`)
+  instead of a `fix` 246. At 358 the flex row computes 246 anyway (358 − 44 − 16 − 8 − 44), so the base
+  is unchanged; at a 288 instance the block becomes 176 and the two lines span it
+  (`fixes-2026-12-14-dsn04-prestart-320-masters.md`).
 - Copy kept verbatim: `Ready to ride` / `PRE-RIDE CHECK · 4 SENSORS READY`; title ink 85.19 wide,
   subtitle ink 168.93 wide in its 246 box.
 - The `‹` back link moved with the hit area: `navigate-to · 03 Pre-ride check` now sits on
