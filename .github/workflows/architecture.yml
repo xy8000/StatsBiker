@@ -45,8 +45,24 @@ jobs:
           cp /tmp/sb-domain-Cargo.toml crates/sb-domain/Cargo.toml
           echo "gate correctly rejected the planted dependency"
 
+      # NFR-64: a test-only dependency on the domain is a rules-table change,
+      # never a drive-by. Plant one without the entry and the gate must fail (R4).
+      - name: Prove the gate bites (planted test-only dependency)
+        run: |
+          cp crates/sb-domain/Cargo.toml /tmp/sb-domain-Cargo.toml
+          sed -i '/^\[dev-dependencies\]/a serde = { workspace = true }' crates/sb-domain/Cargo.toml
+          if scripts/check-architecture.sh; then
+            echo "::error::the gate passed a test-only dependency in sb-domain without a rules-table entry"
+            cp /tmp/sb-domain-Cargo.toml crates/sb-domain/Cargo.toml
+            exit 1
+          fi
+          cp /tmp/sb-domain-Cargo.toml crates/sb-domain/Cargo.toml
+          echo "gate correctly rejected the planted test-only dependency"
+
   # Everything the domain claims to be must be true without a radio, a webview
-  # or a network: the workspace's default features are all off.
+  # or a network: the workspace's default features are all off. This job is also
+  # the merge gate of the test-automation requirement (NFR-64): fmt, clippy and
+  # the workspace tests run on every PR and a failing test blocks the merge.
   test:
     name: workspace tests
     runs-on: ubuntu-latest

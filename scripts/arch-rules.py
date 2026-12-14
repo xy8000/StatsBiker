@@ -11,7 +11,12 @@ one in the graph:
   R1  exact allowlist   — every internal edge must be listed for that crate
   R2  layer order       — an inner crate may never depend on an outer one
   R3  dependency set    — every third-party dependency must be listed too
-  R4  dev edges         — dev-dependencies may only point at sb-testkit
+  R4  dev edges         — dev-dependencies may only point at sb-testkit, and a
+                          third-party dev-dependency only when the crate's
+                          `dev_external` entry in this table lists it (NFR-64:
+                          a test-only dependency is a rules-table change, never
+                          a drive-by — the domain's allowlist is not widened by
+                          a test)
   R5  source tokens     — no serde/async/fs/radio in the crates that forbid it
   R6  NFR-56            — only sb-adapter-* may name a radio stack
   R7  completeness      — every workspace member must appear in the table
@@ -42,6 +47,7 @@ TABLE: dict[str, dict] = {
             "std::fs", "std::net", "std::env", "std::process", "std::thread",
             "SystemTime", "Instant", "chrono", "btleplug", "tauri",
         ],
+        "dev_external": set(),
         "why": "the domain is pure: no I/O, no clock, no runtime, no serialiser (ADR-0002, ADR-0004, ADR-0005)",
     },
     "sb-ports": {
@@ -52,6 +58,7 @@ TABLE: dict[str, dict] = {
             "serde", "Serialize", "Deserialize", "async", "tokio", "futures",
             "std::fs", "std::net", "std::env", "std::process", "btleplug", "tauri",
         ],
+        "dev_external": set(),
         "why": "a port is a trait over domain types: synchronous, serialiser-free, implementable by a Vec (ADR-0005)",
     },
     "sb-app": {
@@ -59,6 +66,7 @@ TABLE: dict[str, dict] = {
         "internal": {"sb-domain", "sb-ports"},
         "external": {"thiserror"},
         "banned": ["serde", "async", "tokio", "btleplug", "tauri", "reqwest", "rusqlite"],
+        "dev_external": set(),
         "why": "use cases orchestrate ports and name no technology",
     },
     "sb-testkit": {
@@ -66,6 +74,7 @@ TABLE: dict[str, dict] = {
         "internal": {"sb-domain", "sb-ports"},
         "external": set(),
         "banned": ["serde", "btleplug", "tauri", "reqwest"],
+        "dev_external": set(),
         "why": "doubles implement ports and nothing else; dev-dependency only",
     },
     "sb-ipc": {
@@ -73,6 +82,7 @@ TABLE: dict[str, dict] = {
         "internal": {"sb-domain", "sb-app"},
         "external": {"serde"},
         "banned": ["btleplug", "tauri", "reqwest", "rusqlite", "std::fs"],
+        "dev_external": set(),
         "why": "the UI contract is the only place a ride becomes JSON; it may not reach an adapter",
     },
     "sb-adapter-ble": {
@@ -80,6 +90,7 @@ TABLE: dict[str, dict] = {
         "internal": {"sb-domain", "sb-ports"},
         "external": {"thiserror", "btleplug", "tokio", "tokio-stream"},
         "banned": ["tauri", "serde"],
+        "dev_external": set(),
         "why": "the radio adapter: btleplug and its runtime stop here (PLT-18, NFR-56)",
     },
     "sb-adapter-store": {
@@ -87,6 +98,7 @@ TABLE: dict[str, dict] = {
         "internal": {"sb-domain", "sb-ports"},
         "external": {"thiserror", "serde", "serde_json"},
         "banned": ["btleplug", "tauri", "reqwest"],
+        "dev_external": set(),
         "why": "the store owns the on-disk format; serde lives here and only here",
     },
     "sb-adapter-sync": {
@@ -94,14 +106,16 @@ TABLE: dict[str, dict] = {
         "internal": {"sb-domain", "sb-ports"},
         "external": set(),
         "banned": ["btleplug", "tauri", "serde"],
-        "why": "destination policy (ids, retry ladder) without a transport yet (W5)",
+        "dev_external": set(),
+        "why": "destination policy (ids, retry ladder) without a transport yet (v0.4)",
     },
     "sb-adapter-export": {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},
         "external": set(),
         "banned": ["btleplug", "tauri", "reqwest"],
-        "why": "exports are derived and read-only; no store, no network (W4)",
+        "dev_external": set(),
+        "why": "exports are derived and read-only; no store, no network (v0.2)",
     },
     "sb-shell-tauri": {
         "layer": 4,
@@ -111,6 +125,7 @@ TABLE: dict[str, dict] = {
         },
         "external": {"tauri", "tauri-build"},
         "banned": ["btleplug"],
+        "dev_external": set(),
         "why": "the composition root: the one place allowed to name tauri and to pick an adapter (ADR-0001)",
     },
 }
@@ -119,8 +134,12 @@ TABLE: dict[str, dict] = {
 RADIO_CRATE_PREFIX = "sb-adapter-"
 RADIO_NAMES = {"btleplug", "bluez-async", "bluez", "corebluetooth", "btle", "ant-plus"}
 
-# Externals a dev-dependency may add beyond the crate's own allowlist.
-DEV_EXTERNAL_ALLOW = {"thiserror", "serde", "serde_json", "tempfile"}
+# Test-only third-party dependencies live in each crate's `dev_external` set in
+# TABLE. There is no global allowance: a test-only dependency — in the domain
+# above all — is a rules-table change in the same commit (NFR-64). Every crate's
+# set is empty today; a future test dependency (e.g. proptest for sb-domain) is
+# added here, with its reason in `why`, and in the crate table of
+# docs/architecture/README.md, or R4 fails the build.
 
 
 def _fmt(names) -> str:
@@ -201,12 +220,23 @@ def check_graph(ws: Workspace) -> None:
                         f"{crate}: names the radio stack '{name}'; only sb-adapter-* may (PLT-18, NFR-56)",
                     )
 
-        # R4: dev edges are test-only and may only reach the testkit.
+        # R4: dev edges are test-only. Internally they may only reach the
+        # testkit; a third-party dev-dependency must be listed in this crate's
+        # `dev_external` entry in the rules table (NFR-64). It never widens the
+        # normal dependency set, which R3 checks separately.
+        dev_external = rule_entry.get("dev_external", set())
         for name, _ in ws.deps(crate, kind="dev"):
-            if name in member_names and name != "sb-testkit":
-                ws.fail("R4", f"{crate} dev-depends on {name}; dev edges may only point at sb-testkit")
-            if name not in member_names and name not in DEV_EXTERNAL_ALLOW | allowed_external:
-                ws.fail("R4", f"{crate}: dev-dependency '{name}' is not allowed")
+            if name in member_names:
+                if name != "sb-testkit":
+                    ws.fail("R4", f"{crate} dev-depends on {name}; dev edges may only point at sb-testkit")
+            elif name not in dev_external:
+                ws.fail(
+                    "R4",
+                    f"{crate}: dev-dependency '{name}' is not in its dev_external allowlist "
+                    f"(allowed: {_fmt(dev_external) or 'none'}) — add an entry to the rules "
+                    "table in scripts/arch-rules.py and the crate table in "
+                    "docs/architecture/README.md in the same commit, with the reason (NFR-64)",
+                )
 
         # R6 for the reverse hole: a radio crate may not be a dev edge elsewhere.
         for name, _ in ws.deps(crate, kind="dev"):
@@ -328,6 +358,12 @@ def self_test() -> int:
     ws = _synthetic({"sb-app": []})
     check_sources(ws)
     cases.append(("radio named above the port", ws, "R5"))
+
+    # 5. a test-only dependency added to sb-domain without a rules-table entry:
+    #    the domain's allowlist is not widened by a test (NFR-64).
+    ws = _synthetic({"sb-domain": [("proptest", "dev")], "sb-ports": []})
+    check_graph(ws)
+    cases.append(("sb-domain gains a test-only dependency", ws, "R4"))
 
     failed = 0
     for name, ws, rule in cases:

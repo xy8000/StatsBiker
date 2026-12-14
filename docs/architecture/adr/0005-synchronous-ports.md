@@ -17,7 +17,8 @@
 
 * One blocking boundary instead of async everywhere: the shell may call a use case from a command thread and the UI never sees a task.
 * `sb-adapter-ble`'s carrier has a fixed cost (~150 lines) and a hard rule: no `await` above it, no future in a signature.
-* A very chatty adapter would pay a channel hop per call. BLE is 1 Hz sample delivery and 2 s write timeouts, so the hop is irrelevant; the cluster (W6) will need a streaming port, which will be a *new* port, not an async one.
+* A very chatty adapter would pay a channel hop per call. BLE is 1 Hz sample delivery and 2 s write timeouts, so the hop is irrelevant; the cluster (v0.5) needs a streaming shape, which is a *new* port — `DiscoveryPort`, `TrustPort`, `ReplicationPort`, `SessionAgreementPort`, `SessionStatePort` — and pull-shaped like `TrainerPort`, not an async one.
+* A test of the domain or of a use case needs no `#[tokio::test]` and no runtime; the contract suite runs the same way against every adapter (NFR-56, NFR-64).
 
 ## References
 

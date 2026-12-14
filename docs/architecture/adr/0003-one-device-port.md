@@ -8,8 +8,8 @@ PLT-18 requires that every device is reached through **one port and nothing else
 
 ## Decision
 
-1. `sb-ports::TrainerPort` is the only way to reach a trainer: discovery, per-device state (DEV-05), target writes, release, sample pulls, disconnect.
-2. Implementations live in `sb-adapter-*` and nowhere else. `sb-adapter-ble` is the direct BLE implementation; `NoRadio` is the same port in a build without a radio; the bridge and the fault simulator arrive as sibling adapters in W2.
+1. `sb-ports::TrainerPort` is the only way to reach a device — trainer or sensor: discovery, per-device state (DEV-05), target writes, release, sample pulls, disconnect, and the link-quality readings the cluster scores (CLU-04). A sensor connects with `control == false`; control is a capability, not a second port. (Amended 2026-12-15: the original consequence proposed a separate sensor port; PLT-18 says one port, so the trait covers every device kind.)
+2. Implementations live in `sb-adapter-*` and nowhere else. `sb-adapter-ble` is the direct BLE implementation; `NoRadio` is the same port in a build without a radio; `sb-adapter-sim` is the fault simulator (NFR-26). `sb-adapter-bridge` is a declared slot for a browser-hosted client (PLT-18); on the Linux-first Tauri path the core is in-process, so `sb-adapter-ble` is the laptop's device path.
 3. The port speaks **domain types** (`Watt`, `DeviceId`, `DeviceState`), never a transport type. A characteristic UUID, a GATT error or a `CoreBluetooth` handle cannot cross the boundary, so no code above the port can depend on one.
 4. Rule **R6** fails the build if any crate outside `sb-adapter-*` names `btleplug` or another radio library — as a normal dependency or a dev-dependency. `NFR-56`'s "0 forbidden imports anywhere outside the adapter directories" is that rule.
 
@@ -17,7 +17,7 @@ PLT-18 requires that every device is reached through **one port and nothing else
 
 * Adding ANT+ (DEV-03) or a vendor path (DEV-12) is a new adapter crate; no screen, no use case and no chart changes. This is the *stated reason* the requirements keep those rows `could`.
 * The port is the seam for the fault simulator, so NFR-26's injection happens at the same contract every real adapter signs.
-* Sensors (DEV-02, heart rate and power) will need their own port beside `TrainerPort`; the rule that survives is "one port per device *kind*, all radio above none".
+* `sb-testkit` runs the identical port-contract suite against every adapter, including the simulator (NFR-56, NFR-64).
 
 ## References
 

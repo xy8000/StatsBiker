@@ -4,7 +4,9 @@
 # Fails CI, not review, when:
 #   * an inner crate depends on an outer one (R1/R2),
 #   * sb-domain's (or any crate's) dependency set grows past its allowlist (R3),
-#   * a dev-dependency reaches past sb-testkit (R4),
+#   * a dev-dependency reaches past sb-testkit or the crate's dev_external
+#     allowlist in the rules table (R4 — a test-only dependency is a table
+#     change, never a drive-by; the domain's allowlist is not widened by a test),
 #   * serde/async/fs/a clock appears where it is forbidden (R5),
 #   * a radio stack is named outside sb-adapter-* (R6),
 #   * a workspace member is missing from the table (R7).
