@@ -589,10 +589,13 @@ DSN-12 library-error placeholders, setup permission rows. Chevron (`›`) and hi
 label, value and rules untouched. Sample proving the box did not move: `02 Choose workout /
 row-long-ride` = **358×146 @ 16,1912** before and after.
 
-Duplicates (17): `row` hand copies sitting exactly on a `cmp / pref-row*` instance — `DSN-11 · File`
-×9, `DSN-13 · Trusted devices` ×5, `DSN-08 HR — laptop` ×2, `L07 Settings` ×1 — hidden and renamed
-`void-row`. The 102 instance rows keep their master-owned chevron; 3 of them are wired, the rest have
-no destination.
+Duplicates (17 → **15** since 2026-12-14): `row` hand copies sitting exactly on a `cmp / pref-row*`
+instance — `DSN-11 · File` ×9, `DSN-13 · Trusted devices` ×5, ~~`DSN-08 HR — laptop` ×2~~,
+`L07 Settings` ×1 — hidden and renamed `void-row`. The `DSN-08 HR` pair went with the two 464
+`cmp / pref-row` copies it belonged to, which were replaced by two 1152 `cmp / pref-row-wide` copies
+(`fixes-2026-12-14-hr-row-geometry.md`); their content board carries the master's own name `row`, so
+the remaining 15 are the last of this class. The instance rows keep their master-owned chevron; 3 of
+them are wired, the rest have no destination.
 
 ### Leftovers — 39 surplus children, 3 ✕
 

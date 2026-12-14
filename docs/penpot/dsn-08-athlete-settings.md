@@ -58,7 +58,7 @@ Screens extended in place: `09 Settings` and `L07 Settings`. Five states live in
 | `DSN-08 · Heart-rate zones — phone` | 390×844 | 0, 39 400 | max HR with its estimate state, five band rows, two change actions, power-zone separator |
 | `DSN-08 · Permissions — phone` | 390×844 | 414, 39 400 | five permission rows, denied row with the route into system settings |
 | `DSN-08 · Data & privacy — phone` | 390×844 | 0, 40 400 | storage, retention, backup, outbound, restore (schema row removed 2026-12-12, §29) |
-| `DSN-08 · Heart-rate zones — laptop` | 1440×900 | 0, 41 400 | the same five bands as a table, the two actions side by side |
+| `DSN-08 · Heart-rate zones — laptop` | 1440×900 | 0, 41 400 | the same five bands as a table, the two actions as **two stacked 1152 rows** (`cmp / pref-row-wide`, `y 636` / `692`; 464-wide pair replaced 2026-12-14) |
 | `DSN-08 · Data & privacy — laptop` | 1440×900 | 1488, 41 400 | two-column storage / outbound, export, back-up action (migration block removed 2026-12-12, §29) |
 
 TV band moved to `y 42 700`; page holds 68 root boards, 0 overlaps.
@@ -69,9 +69,14 @@ TV band moved to `y 42 700`; page holds 68 root boards, 0 overlaps.
   are still hand-drawn 44×24 pills. They render consistently, so they were left alone rather
   than replaced with a new master whose knob geometry would then differ from every existing
   switch. A toggle master should be built once and adopted on both clients in one pass.
-- **`cmp / pref-row` is 464 wide** and its children are absolute, so it cannot be resized to
-  the 560 laptop column or the 1152 full width; the laptop rows in `L07` and the data frame
-  are therefore hand-drawn at those widths.
+- **`cmp / pref-row` is 464 wide** — the phone-sized row (`label` 13/400 + `value` 13/600). The old
+  reading, *"its children are absolute, so it cannot be resized"*, is wrong: it is a flex row and 21
+  copies are resized on it (20 × 272 on `DSN-01` / the `sheet / … — laptop` frames, 1 × 358). What
+  the laptop lacked was a **wide master**; that is `cmp / pref-row-wide` (1152 × 56, `label` 15/600 +
+  `value` 13/400). Since 2026-12-14 it carries the HR frame's two change actions too, so the 464
+  master has **no native-width screen use left** — only resized copies
+  (`fixes-2026-12-14-hr-row-geometry.md`). Whether a 272 variant should replace the resized copies is
+  a library decision, not redrawn here.
 - §16 of the style guide calls a two-state setting a split button; WKT-21 asks for switches
   the athlete turns on and off. The screens follow WKT-21. This conflict is recorded for the
   operator, not silently resolved.

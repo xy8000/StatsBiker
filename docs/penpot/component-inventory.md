@@ -663,9 +663,13 @@ The brief specified a 16/600 label. Every one of the 18 host rows measures **15/
 `cmp / cap-row-wide`), so the master ships 15/600: a 16/600 master would have re-typed every adopted
 row and broken the "no row changes" rule. Recorded as a correction, not a silent choice.
 
-**18 instances, 2 frames.** `L07 Settings` (5): `row-sync`, `row-hr-zones`, `row-privacy`,
+**20 instances, 3 frames** (`18`, `2` when the master was adopted — the HR pair below was added
+2026-12-14). `L07 Settings` (5): `row-sync`, `row-hr-zones`, `row-privacy`,
 `row-restore`, and the Cluster row that used to be a stretched `pref-row`. `DSN-08 · Data & privacy —
 laptop` (13): the eleven 560 px rows and the two 1152 px rows.
+`DSN-08 · Heart-rate zones — laptop` (2): `Estimate from age` / `220 − age` at `y 636` and
+`Type a measured value` / `185 bpm` at `y 692` — the pair that was the 464 `pref-row`'s last
+native-width use.
 
 Per-instance overrides are text, box and visibility only. Measured on all 32 rows 2026-12-14
 (`fixes-2026-12-14-row-geometry.md`), which is the state the file carries today: label width **300**
@@ -677,6 +681,14 @@ row** since the 2026-12-13 audit, although an earlier state of this table had it
 `row-hr-zones`, `row-privacy` and the Cluster row; `divider` at `+55`, width = the row's width,
 shown on 30 of the 32 rows and hidden only where the frame keeps a sibling rule in its place
 (`L07` `row-restore` ← `div-workouts` at `381`, `row-sync` ← `div-sync` at `603`).
+
+**The two HR rows carry no geometry override at all** — `label` 300 × 56, `value` 852 × 56 at `+300`
+right, `meta` / `chevron` hidden, `divider` 1152 × 1 at `+55` visible: the master's own anatomy, with
+the strings as the only override (`fixes-2026-12-14-hr-row-geometry.md`). Re-measured page-wide the
+same day, over copy roots and including the masters' own copies on `COMPONENTS`: `pref-row-wide`
+**35** copies (23 × 1152, 12 × 560), `pref-row` **22** (1 × 464 — the master itself — 20 × 272, 1 ×
+358), `pref-row-phone` 26; across the 57 `pref-row` / `pref-row-wide` copies **every divider sits at
+`+55`, 55 are visible and the 2 `L07` sibling exceptions are hidden, 0 doubles**.
 
 ### `cmp / device-table-row` — 808 × 56
 

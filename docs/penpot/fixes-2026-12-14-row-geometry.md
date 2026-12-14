@@ -138,5 +138,8 @@ frame draws that same line as a sibling. Applied to all 32 rows:
    the 2026-12-13 button audit. This pass only moved it to the row's right edge − 24 (`536` / `1128`,
    `996` on the two link rows), it did not unhide it. Rendering a `›` is a visibility decision for the
    operator, not a geometry fix.
-4. `DSN-08 · Heart-rate zones — laptop`'s two rows at one `y` behind hidden boards — separate card
-   (`t_ac48499c`), not touched here.
+4. ~~`DSN-08 · Heart-rate zones — laptop`'s two rows at one `y` behind hidden boards — separate card
+   (`t_ac48499c`), not touched here.~~ Both halves are closed: the unhide by `18cdfd0`
+   (`t_ac48499c`) and the 464 → 1152 row replacement by `fixes-2026-12-14-hr-row-geometry.md`
+   (`t_0e12a35f`), which also re-measured the divider rule of the section above page-wide (57 copies,
+   55 visible, the 2 sibling exceptions, 0 doubles).

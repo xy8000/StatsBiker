@@ -170,9 +170,17 @@ Item 5 was closed by `18cdfd0` (the pair sat side by side, not stacked).
    · key pinned` runs under `Unpair` at x 1316–1416. Visible now that the row has copy.
 3. **`DSN-11` values are right-aligned at 1854** (852 box); `dsn-11-export.md` documents
    *"value 13/400, left-aligned from 644, 772 wide"*.
-4. **Row anatomy differs between restored and untouched rows** — the 15 restored rows show their
+4. ~~**Row anatomy differs between restored and untouched rows** — the 15 restored rows show their
    `divider` at `+55`, the rows on `L07` / `L10` / `DSN-08` keep it hidden. One of the two is
-   wrong; which one is a house-style call.
+   wrong; which one is a house-style call.~~
+   **Closed 2026-12-14 — the house-style call is the record's own rule.**
+   `fixes-2026-12-14-row-geometry.md` switched `L07`'s `row-hr-zones` / `row-privacy` on and
+   normalised every divider to `+55`; `fixes-2026-12-14-hr-row-geometry.md` re-measured the whole
+   family afterwards: of **57 `pref-row` / `pref-row-wide` copies, 57 carry a `divider`, every one at
+   `+55`, 55 visible and 2 hidden** — both on `L07`, where the frame draws that line itself
+   (`row-restore` → `div-workouts`, `row-sync` → `div-sync`) — and **0 copies paint a divider on top of
+   a frame rule**. The rule is *the row owns its bottom rule, hidden only where the frame draws the
+   same line as a sibling*, so no further shape was switched.
 5. ~~**Two more of the audit's 17 hidden rows are outside this card.**~~ **Closed 2026-12-14
    (t_ac48499c).** `DSN-08 · Heart-rate zones — laptop`'s two `CHANGE MAX HR` actions sat behind
    their hidden `void-row` copy boards; both boards are visible now and the rows paint
@@ -186,7 +194,13 @@ Item 5 was closed by `18cdfd0` (the pair sat side by side, not stacked).
    Exports `exports/hr-rows-laptop-before.png` / `-after.png` — changed bbox `264,636 – 1416,692`
    (the row band), 3 507 px; control `01 Home` 0 differing px. Roots 167 and 17 906 shapes before
    and after.
-   **Still open, filed separately:** both rows are the phone-sized 464 `cmp / pref-row`, the only
+   ~~**Still open, filed separately:** both rows are the phone-sized 464 `cmp / pref-row`, the only
    screen use of that master, so each row draws its own 464 `divider` and the pair leaves a 224 px
    break in the hairline — where every other laptop row is a 1152 `cmp / pref-row-wide` with one
-   full-width rule at `+55`.
+   full-width rule at `+55`.~~
+   **Closed 2026-12-14 (`t_0e12a35f`, `fixes-2026-12-14-hr-row-geometry.md`).** Both 464 copies were
+   replaced by two 1152 `cmp / pref-row-wide` copies at frame `264,636` and `264,692`, carrying the
+   same two strings and the family's ramp (`label` 15/600, `value` 13/400 right); `change-note`,
+   `rule-power`, `sec-power`, `power-line` and `power-note` moved `+56` and the frame stays
+   1440 × 900. One full-width hairline per row, no break. 17 906 → 17 914 shapes (−10 deleted,
+   +18 added); `button-audit.md`'s duplicate count 17 → 15.
