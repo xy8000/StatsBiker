@@ -90,6 +90,10 @@ board, 102 root boards with 0 overlapping pairs. The phone header needed one adj
 frame sets the title to 15/18 px and the subtitle to 11/13 px at `y 5`/`y 27`, the same pair
 `DSN-04 · Detail — phone` uses.
 
+**2026-12-14:** those sizes were re-applied after the copy regression reset them to the master's
+24/600 + 13/400. Measured now: `title-block` `60,0` 246×48, `title` 15/600 `y 5` h 18, `subtitle`
+11/400 `y 27` h 13, header still 358×48 — `fixes-2026-12-14-header-sizes.md`.
+
 ## Found on the way, fixed in the same pass
 
 | frame | change |

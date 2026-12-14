@@ -147,6 +147,14 @@ wording.
 +46 and the two collided in ink; the instance is now 20/600 at +23 and 12/400 at +50. No other
 DSN-10 frame changed and no row moved.
 
+**2026-12-14:** both were re-applied and the subtitle was given a box. The pair ends at `+64` and the
+12/400 subtitle of CLU-01's discovery sentence — `on WLAN via mDNS · no server, no internet · a peer
+leaves the list 3 s after it stops advertising`, 97 chars — wraps to **two** lines (28 px) in the
+246 box, so the header is now **358×80** (`16…96`), the subtitle sits at `+50` and shows, the
+`notice-band` moved `64 → 96`, and the thirteen siblings below it moved `+12` (`MEMBERS` 160, last
+row `712…776`, `store-line` `818…834`, 10 px to the floor). This frame is the one that moved;
+`fixes-2026-12-14-header-sizes.md` has the per-child table and the before/after exports.
+
 ## Two states the rows named as absent — 2026-12-12 (`CLU-06`, `CLU-10`)
 
 Both new boards are clones of a sibling that already carried the anatomy — no shape was drawn by hand,

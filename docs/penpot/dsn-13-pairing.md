@@ -52,6 +52,12 @@ All four export clean at 1080 px wide (phone) and 1440 (laptop); no frame overla
 so `Cluster` and `controller lost · 6 s ago` collided in ink. The instance is now 20/600 at 47 623
 and 12/400 at 47 650 — the pair `DSN-13 · Pair a device` was built with. No other frame changed.
 
+**2026-12-14:** the pair was re-applied after the copy regression (it had fallen back to the
+master's 24/600 + 13/400 at `0`). Because `20/600 at +23` and `12/400 at +50` end at `+64`, the
+48-high header cannot hold them: all three `DSN-13` phone frames now carry a **358×72** header with
+`title-block` `60,0` 298×72 — which also restores this frame's own 16 px gutter to `pair-card` at
+`104`. `fixes-2026-12-14-header-sizes.md`.
+
 ## What the frames deliberately do not show
 
 - **No `5 wrong attempts` counter state** — the rule is a caption on the joining screen. CLU-02's

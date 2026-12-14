@@ -1246,6 +1246,15 @@ ends 16 px before the slot. `back` 44 at 264 (`left`), `menu-slot` 40 at right i
 never move. 41 instances today; 0 of them carry a fixed width at the frame level, and the
 instances keep their own copies of the title box (700, or 264 offset where `back` is hidden).
 
+**`title-block` is a wrapper — never restructure it.** `title` and `subtitle` are children of a
+`title-block` board (`324,6` 1036×52, flex column), not of this master. Moving either text layer out
+of the block is a structural edit, and Penpot rebuilds a master's children in **all 51 instances**,
+dropping their text, visibility *and* per-frame type-size overrides together — the 2026-12-13 loss
+(`fixes-2026-12-13-header-copy.md`) and the reason the phone sizes had to be restored twice
+(`fixes-2026-12-14-header-sizes.md`). Edit `characters`, `visible` and the text boxes **inside** the
+block per instance; leave the composition of the master alone. A rebuild needs all 51 overrides
+re-applied in the same run, verified instance by instance.
+
 ### `cmp / nav-rail` — stretches in height only
 
 Width 240 is a navigation decision and stays (64 as a bar-only rail below 1440, gone below
@@ -1265,6 +1274,21 @@ offset 52 = 8 px gap + 44 slot) grows to 448 at 560 and to the full column minus
 `back` 44 at 0, 0 and `action-slot` 44 at right inset 0 (`right`) are anchors; `subtitle`
 246 × 16 at 60, 30 follows the title. 34 instances today, 10 of which hide `back` and put the
 title at 0 — an instance override that constraints preserve.
+
+**`title-block` is a wrapper — never restructure it.** The 358×48 master keeps `title` + `subtitle`
+inside a `title-block` (`60,9` 246×30, `verticalSizing: fill`), and the block is the reason a
+master edit costs every phone frame its text, its hidden `back-block` and its type size at once: the
+2026-12-13 loss and the 2026-12-14 restore of five size pairs (`fixes-2026-12-14-header-sizes.md`)
+are the same event twice. Rules that follow from it:
+
+- The block is the *stack*, and an instance may size it to the header: resized to the header's height
+  it sits at `y 0` exactly (a shorter block is re-centred by the row's `alignItems: center` — 30 in a
+  72-high header lands at `21`), so `title.y`/`subtitle.y` inside it are **header offsets**.
+- A two-line phone header is taller than 48: `DSN-12` 15/18 + 11/13 fits 48, the `20/600 + 12/400`
+  pair ends at `+64` and needs **72**, `DSN-10`'s two-line 12/400 subtitle needs **80**. Per-frame
+  header heights are overrides — do not "normalise" them to 48.
+- Never move `title` or `subtitle` out of the block to "simplify" the master: that rebuilds all 40
+  phone instances and drops every override with them.
 
 **No `BP` variants.** The drawn geometry of all three is the same at Compact, Medium and Wide;
 what changes is the width of the frame that holds them, not the master's composition — so one
