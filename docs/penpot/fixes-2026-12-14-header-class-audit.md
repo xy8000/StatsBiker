@@ -80,11 +80,14 @@ Per-frame copy and boxes, kept verbatim: `Detail` subtitle `122 × 14` → 246 �
 `repeat 4` `178 × 13` → 246 × 13 (`TEMPLATE · ADJUSTED 3 → 4 REPEATS`); `Planned` `155 × 14` → 246 × 13.
 The three `title` boxes were all `114 × 18`; they widen to the master's 246, ink unmoved.
 
-**`Planned`'s chip.** `phase-chip` (74 × 22 at `284, 6`, `#212936`, r6) cannot live inside a copy, so
-it was **re-parented to the frame** at the same parent-relative point (`284, 6`), `layoutChild.absolute
-= true` (or the 16 px column would have re-flowed it), and inserted at index **1** — above the header
+**`Planned`'s chip.** `phase-chip` (74 × 22 at `284, 6` header-local, `#212936`, r6) cannot live inside a copy, so
+it was **re-parented to the frame** at `284, 6` with `layoutChild.absolute = true` (or the 16 px column would have re-flowed it), and inserted at index **1** — above the header
 instance (index 0), below `phase-label` (index 2), which is where it painted before. Box, fill and
-radius read back unchanged; the label never moved (`300, 22`).
+radius read back unchanged; the label never moved (`300, 22`). **Corrected 2026-12-14 by `t_a8d34c33`:**
+header-local `284, 6` is frame-local `300, 22`, so that write left the chip 16 px up/left of its label
+and `left`-anchored while the label was `right`-anchored; the chip was moved to frame-local `300, 22`
+with `constraintsHorizontal = right` so both coincide at 390 and follow the header's right edge at
+320 (`fixes-2026-12-14-dsn04-phone-header-siblings.md` §2).
 
 ### One-line pair — `DSN-01 ×4`, `sheet / Pair as control` (5)
 
