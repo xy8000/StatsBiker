@@ -81,7 +81,12 @@ them and moved `next-block` `584 → 400`: the bar is now `top-border` · `pause
    never split a block; `WKT-12` stands (`Next` only, more repeats `WKT-06`, a scale change `WKT-29`
    is not a block split). The matrix row is `withdrawn`; the split rows and copy still drawn then
    were removed in `t_fc55c07f`.
-3. **Rail cause line on the read-only ride.** `pause, skip and target arrive within 1 s · last: skip
-   to interval 6, 0.4 s ago` still names the mirrored block action `skip` in lower-case prose. Left
-   as drawn: it is a log sentence, not a control label, and `Next` has no verb form. Filed as a
-   follow-up for the wording.
+3. **Rail cause line on the read-only ride — closed 2026-12-15 (`t_4f9d2049`).** `pause, skip and
+   target arrive within 1 s · last: skip to interval 6, 0.4 s ago` named the mirrored block action
+   `skip` in lower-case prose. Left as drawn by this pass: it is a log sentence, not a control label,
+   and `Next` has no verb form. **Closed 2026-12-15 (`t_4f9d2049`):** the operator chose
+   `pause, Next and target arrive within 1 s · last: Next → interval 6, 0.4 s ago` (no quotes);
+   written on the `cause` text only — box 700×14 at `24,25`, 11/400 `#a7b1c0`
+   (`color.text.secondary`) untouched, ink 330.63 wide. Page sweep after the write: the only `skip`
+   left is `DSN-07 · Audit log — laptop` (SYNC-04 upload log). Export
+   `exports/cause-next-dsn10-read-only-ride-laptop-after.png`; the three quotes read the new wording.
