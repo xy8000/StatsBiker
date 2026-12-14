@@ -1,14 +1,15 @@
 # Prototype links — the clickable flow on `Page 1`
 
-2026-12-13 22:12. `Page 1`, 167 root boards, 17 905 shapes. Every link is a click interaction —
-`navigate-to`, `open-overlay` or `close-overlay` — on the visible control itself: a button, a row, a
-tab, a nav item or the sheet's ✕/`Cancel`. Never on the screen board. The 2026-12-13 overflow-menu
-pass (see `menu-overlay.md`) wired 56 `menu-slot`/`menu` controls to two new overlay boards and
-retired `05 Summary`'s hand-built `menu-popover`: **443 → 506** interactions. The pause pass that
-followed wired **29 dead `Pause` controls** to `DSN-14 · Paused`: **506 → 535**. The rail-and-tabs
-pass that followed wired **15 rail items and 11 tabs**: **535 → 561**, and the dialog-and-sheet pass
-wired **35 exits** (Cancel / ✕ / primary / Done / Retry / Export): **561 → 596**. The per-frame list
-below is a fresh re-read taken at the end of that last pass, not an edit of the previous one.
+2026-12-13 22:12, updated 2026-12-14. `Page 1`, 167 root boards, 17 905 shapes. Every link is a click
+interaction — `navigate-to`, `open-overlay` or `close-overlay` — on the visible control itself: a
+button, a row, a tab, a nav item or the sheet's ✕/`Cancel`. Never on the screen board. The
+2026-12-13 overflow-menu pass (see `menu-overlay.md`) wired 56 `menu-slot`/`menu` controls to two new
+overlay boards and retired `05 Summary`'s hand-built `menu-popover`: **443 → 506** interactions. The
+pause pass that followed wired **29 dead `Pause` controls** to `DSN-14 · Paused`: **506 → 535**. The
+rail-and-tabs pass that followed wired **15 rail items and 11 tabs**: **535 → 561**, and the
+dialog-and-sheet pass wired **35 exits** (Cancel / ✕ / primary / Done / Retry / Export): **561 →
+596**. On 2026-12-14 the **30 missing documented links** were restored: **596 → 626**. The per-frame
+list below is the 2026-12-14 re-read, not an edit of the previous one.
 
 ## Counts
 
@@ -25,94 +26,100 @@ below is a fresh re-read taken at the end of that last pass, not an edit of the 
 | after the 29 `Pause` controls (re-read 22:10) | **535** — 437 navigate-to · 85 open-overlay · 13 close-overlay |
 | after the 15 rail items and 11 tabs (re-read) | **561** — 463 navigate-to · 85 open-overlay · 13 close-overlay |
 | after the 35 dialog and sheet exits (re-read) | **596** — 477 navigate-to · 85 open-overlay · 34 close-overlay |
+| after restoring the 30 missing documented links (re-read 2026-12-14) | **626** — 507 navigate-to · 85 open-overlay · 34 close-overlay |
 | dangling (no destination, or destination not in the tree) | **0** |
-| frames carrying at least one link | **137 of 167** |
+| frames carrying at least one link | **151 of 167** |
 
 A `close-overlay` carries no destination by design: it dismisses the dialog it sits in. Only
 `navigate-to` and `open-overlay` are checked against the root boards.
 
-**The 488 record does not reproduce and this pass did not cause it.** At its start the file measured
-443 — 35 navigate-to and 10 close-overlay fewer than the row above, with the open-overlay count
-unchanged at 29. Fourteen frames that the record lists with one link each now carry none
-(`DSN-05 · Zones — phone`, `DSN-08 · Permissions / Data & privacy / Backup & restore — phone`,
-`DSN-09 · No ride logged — phone`, `DSN-10 · Cluster — phone` and its four phone variants,
-`DSN-12 · Library error — phone`, `DSN-13 · Pair a device / Enter the code — phone`,
-`DSN-07 · Field mapping — Strava — phone`), and the sheets lost links (`sheet / Export — phone`
-4 → 1, `sheet / Add device — laptop` 9 → 7, `sheet / Pair as control — laptop` 4 → 2,
-`sheet / Change role — laptop` 9 → 7). All those frames still exist, so this is links leaving the
-canvas after the record was written, not frames leaving the file. The likely mechanism is a pass that
-rebuilt a component instance: interactions live on the instance's children and do not survive a
-re-instantiation. It is filed as its own card — this pass neither caused nor repaired it, and the
-numbers above are measurements of what is on the canvas now.
+**The 488 record did not reproduce at the start of the overflow-menu pass — cause found, gap closed
+2026-12-14.** At 21:54 on 2026-12-13 the file measured 443 — 35 navigate-to and 10 close-overlay
+fewer than the record, open-overlay unchanged at 29. The cause is `t_b78b5855` (masters → flow):
+moving each master's children into group blocks rebuilt those children inside every instance and
+dropped the interactions that sat on them (no master carries an interaction itself). Fourteen phone
+frames lost their only link, the `cmp / sheet` instances lost their exits and confirms, and sixteen
+more frames lost one link each. The dialog-and-sheet pass re-established 15 of the 45 (the ten sheet
+close-overlay exits and five sheet confirm navigations) while adding its own 35 links; the remaining
+**30 navigate-to links** were put back on 2026-12-14 (see *Restored — 2026-12-14* below). The 488
+documented set is now complete — all 488 documented links are present — and the page reads **626** =
+488 + 138 post-record links from the overflow-menu, pause, rail/tabs and dialog passes. Every one of
+the 30 targets existed; no row pointed at a missing shape. **0 dangling.**
 
 ## Per frame (measured, not maintained by hand)
 
-Fresh re-read at the end of the 2026-12-13 dialog-and-sheet pass: **137 frames carry at least one
-link, 596 links in total**. Each number is that frame's own interaction count.
+Fresh re-read 2026-12-14 after the link restoration: **151 frames carry at least one link, 626
+links in total**. Each number is that frame's own interaction count.
 
-`04 Workout (gauge)` 3 · `01 Home` 8 · `02 Choose workout` 6 · `03 Pre-ride check` 3 ·
+`01 Home` 8 · `02 Choose workout` 7 · `03 Pre-ride check` 4 · `04 Workout (gauge)` 3 ·
 `05 Summary` 4 · `07 Free ride` 1 · `08 Setup` 1 · `08 Setup · Continue — phone` 1 ·
-`09 Settings` 4 · `10 Pair device` 1 · `11 Notice dialog` 2 · `12 Sync` 1 · `13 History` 10 ·
-`L01 Workouts` 11 · `L02 Ready to ride` 8 · `L03 Ride` 2 · `L03 Ride — 10 min` 1 ·
-`L04 Summary` 10 · `L05 Free ride` 1 · `L06 Setup` 11 · `L06 Setup · Continue — laptop` 6 ·
-`L07 Settings` 10 · `L08 Devices` 7 · `L09 Notice rail` 2 · `L10 Sync` 8 ·
-`L11 Summary details` 8 · `L12 History` 12 · `DSN-01 · Pair — scanning` 2 ·
-`DSN-01 · Pair — nearby and role` 1 · `DSN-01 · Devices — roles and states` 10 ·
-`DSN-01 · Device fault — laptop` 10 · `DSN-01 · Pair — nothing found` 2 ·
-`DSN-01 · Pair — failed` 2 · `DSN-01 · Add device — laptop` 8 ·
-`DSN-01 · Source switch — laptop ride` 1 · `DSN-02 · Stale — phone workout` 1 ·
-`DSN-02 · Gap token — phone stats` 1 · `DSN-02 · Reconnect — phone workout` 1 ·
-`DSN-02 · Stale — phone free ride` 1 · `DSN-02 · Stale — laptop ride` 1 ·
-`DSN-02 · Stale — laptop free ride` 1 · `DSN-02 · Reconnected — laptop ride` 1 ·
-`DSN-02 · Locked — ride continues` 1 · `DSN-03 · Notice icon — phone gauge` 1 ·
-`DSN-03 · Notice dialog — phone` 2 · `DSN-03 · Recoverable — phone` 2 ·
-`DSN-03 · Resolved — phone` 1 · `DSN-03 · Warm-up — tone and icon` 1 ·
-`DSN-03 · Rail — three notices` 1 · `DSN-03 · Rail — laptop ride` 1 ·
-`DSN-03 · Setpoint — laptop ride` 1 · `DSN-03 · Notice expanded — laptop` 2 ·
-`DSN-04 · Detail — laptop` 7 · `DSN-04 · Detail — phone` 1 · `DSN-04 · Detail — repeat 4` 1 ·
+`09 Settings` 5 · `10 Pair device` 2 · `11 Notice dialog` 2 · `12 Sync` 2 · `13 History` 10 ·
+`DSN-01 · Add device — laptop` 8 · `DSN-01 · Device fault — laptop` 10 ·
+`DSN-01 · Devices — roles and states` 10 · `DSN-01 · Pair — failed` 2 ·
+`DSN-01 · Pair — nearby and role` 1 · `DSN-01 · Pair — nothing found` 2 ·
+`DSN-01 · Pair — scanning` 2 · `DSN-01 · Source switch — laptop ride` 1 ·
+`DSN-02 · Gap token — phone stats` 1 · `DSN-02 · Locked — ride continues` 1 ·
+`DSN-02 · Reconnect — phone workout` 1 · `DSN-02 · Reconnected — laptop ride` 1 ·
+`DSN-02 · Stale — laptop free ride` 1 · `DSN-02 · Stale — laptop ride` 1 ·
+`DSN-02 · Stale — phone free ride` 1 · `DSN-02 · Stale — phone workout` 1 ·
+`DSN-03 · Notice dialog — phone` 2 · `DSN-03 · Notice expanded — laptop` 2 ·
+`DSN-03 · Notice icon — phone gauge` 1 · `DSN-03 · Rail — laptop ride` 1 ·
+`DSN-03 · Rail — three notices` 1 · `DSN-03 · Recoverable — phone` 2 ·
+`DSN-03 · Resolved — phone` 1 · `DSN-03 · Setpoint — laptop ride` 1 ·
+`DSN-03 · Warm-up — tone and icon` 1 · `DSN-04 · Detail — laptop` 7 ·
+`DSN-04 · Detail — phone` 1 · `DSN-04 · Detail — repeat 4` 1 ·
 `DSN-04 · Planned — one tap to detail` 1 · `DSN-04 · Pre-start — plan agrees` 1 ·
 `DSN-04 · Target in SIM — laptop ride` 1 · `DSN-05 · Blocks sheet — phone` 2 ·
-`DSN-06 · Merged ride — laptop` 7 · `DSN-06 · Duplicate ride — laptop` 8 ·
-`DSN-06 · Ride actions — phone` 4 · `DSN-06 · No rides match — phone` 5 ·
-`DSN-06 · Rides filtered — phone` 7 · `DSN-07 · Conflict — phone` 4 ·
-`DSN-07 · Upload failed — retry and repair — phone` 3 ·
-`DSN-07 · Disconnect — queue — phone` 3 · `DSN-07 · Credential rejected — phone` 3 ·
-`DSN-07 · Audit log — laptop` 7 · `DSN-08 · Heart-rate zones — phone` 1 ·
-`DSN-08 · Heart-rate zones — laptop` 7 · `DSN-08 · Data & privacy — laptop` 7 ·
-`DSN-08 · Retention — laptop` 8 · `DSN-08 · Delete old rides — laptop` 9 ·
-`DSN-08 · Backup & restore — laptop` 8 · `DSN-08 · Retention — phone` 1 ·
-`DSN-08 · Delete old rides — phone` 2 · `DSN-09 · Diagnostics — phone` 1 ·
-`DSN-09 · Connection log — phone` 1 · `DSN-09 · Diagnostics — laptop` 8 ·
-`DSN-09 · Connection log — laptop` 8 · `DSN-10 · Cluster — laptop` 7 ·
+`DSN-05 · Zones — phone` 1 · `DSN-06 · Duplicate ride — laptop` 8 ·
+`DSN-06 · Merged ride — laptop` 7 · `DSN-06 · No rides match — phone` 5 ·
+`DSN-06 · Ride actions — phone` 4 · `DSN-06 · Rides filtered — phone` 7 ·
+`DSN-07 · Audit log — laptop` 7 · `DSN-07 · Conflict — phone` 5 ·
+`DSN-07 · Credential rejected — phone` 4 · `DSN-07 · Disconnect — queue — phone` 4 ·
+`DSN-07 · Field mapping — Strava — phone` 1 ·
+`DSN-07 · Upload failed — retry and repair — phone` 4 · `DSN-08 · Backup & restore — laptop` 8 ·
+`DSN-08 · Backup & restore — phone` 1 · `DSN-08 · Data & privacy — laptop` 7 ·
+`DSN-08 · Data & privacy — phone` 1 · `DSN-08 · Delete old rides — laptop` 9 ·
+`DSN-08 · Delete old rides — phone` 3 · `DSN-08 · Heart-rate zones — laptop` 7 ·
+`DSN-08 · Heart-rate zones — phone` 2 · `DSN-08 · Permissions — phone` 1 ·
+`DSN-08 · Retention — laptop` 8 · `DSN-08 · Retention — phone` 2 ·
+`DSN-09 · Connection log — laptop` 8 · `DSN-09 · Connection log — phone` 2 ·
+`DSN-09 · Diagnostics — laptop` 8 · `DSN-09 · Diagnostics — phone` 2 ·
+`DSN-09 · No ride logged — phone` 1 · `DSN-10 · Cluster — claim conflict — laptop` 7 ·
+`DSN-10 · Cluster — controller change — laptop` 7 ·
+`DSN-10 · Cluster — controller change — phone` 1 · `DSN-10 · Cluster — failover — laptop` 7 ·
+`DSN-10 · Cluster — laptop` 7 · `DSN-10 · Cluster — link step — laptop` 7 ·
+`DSN-10 · Cluster — link step — phone` 1 · `DSN-10 · Cluster — no quorum — laptop` 7 ·
 `DSN-10 · Cluster — pairing request — laptop` 7 ·
-`DSN-10 · Cluster — peripheral lost — laptop` 7 ·
-`DSN-10 · Cluster — controller change — laptop` 7 · `DSN-10 · Cluster — link step — laptop` 7 ·
-`DSN-10 · Cluster — read-only — laptop` 7 · `DSN-10 · Parity — laptop` 7 ·
-`DSN-10 · Cluster — take over — laptop` 7 · `DSN-10 · Take over — confirm — laptop` 9 ·
-`DSN-10 · Cluster — failover — laptop` 7 · `DSN-10 · Cluster — no quorum — laptop` 7 ·
-`DSN-10 · Cluster — restored — laptop` 7 · `DSN-10 · Cluster — reconverged — laptop` 7 ·
-`DSN-10 · Cluster — proposal — laptop` 7 · `DSN-10 · Cluster — claim conflict — laptop` 7 ·
-`DSN-10 · Cluster — share blocked — laptop` 7 ·
+`DSN-10 · Cluster — pairing request — phone` 1 ·
 `DSN-10 · Cluster — peer catching up — laptop ride` 1 ·
-`DSN-10 · No eligible Main — laptop ride` 1 · `DSN-10 · Record only — laptop ride` 1 ·
-`DSN-10 · Cluster — read-only ride — laptop ride` 1 · `DSN-11 · Export — phone` 4 ·
-`DSN-11 · Export failed — phone` 4 · `DSN-11 · Exported — phone` 3 ·
-`DSN-11 · Exporting — phone` 3 · `DSN-11 · Export — laptop` 11 ·
-`DSN-11 · Export failed — laptop` 11 · `DSN-11 · Exported — laptop` 10 ·
-`DSN-11 · Exporting — laptop` 10 · `DSN-11 · File — laptop` 5 ·
-`DSN-12 · Library error — laptop` 1 · `DSN-13 · Trusted devices — laptop` 8 ·
-`DSN-13 · Incompatible peer — phone` 1 · `DSN-14 · Paused — phone` 2 ·
-`DSN-14 · Resuming — phone` 1 · `DSN-14 · Paused — laptop` 2 · `DSN-14 · Resuming — laptop` 1 ·
-`DSN-14 · Paused — phone free ride` 2 · `DSN-14 · Resuming — phone free ride` 1 ·
-`dialog / Detach — phone` 2 · `dialog / Replace key — phone` 2 · `dialog / Repair — phone` 2 ·
-`dialog / Keep local — phone` 2 · `dialog / Keep remote — phone` 2 ·
-`dialog / Disconnect sync — phone` 2 · `dialog / Turn sync off — phone` 2 ·
-`dialog / Restore — laptop` 2 · `dialog / Merge ride — laptop` 2 ·
-`dialog / Forget device — laptop` 2 · `sheet / Export — phone` 3 ·
-`sheet / Export — laptop` 10 · `sheet / Add device — laptop` 10 ·
-`sheet / Pair as control — laptop` 10 · `sheet / Change role — laptop` 10 ·
-`sheet / Pair as control — phone` 3 · `menu / Overflow — phone` 4 ·
-`menu / Overflow — laptop` 4.
+`DSN-10 · Cluster — peripheral lost — laptop` 7 ·
+`DSN-10 · Cluster — peripheral lost — phone` 1 · `DSN-10 · Cluster — phone` 1 ·
+`DSN-10 · Cluster — proposal — laptop` 7 · `DSN-10 · Cluster — read-only ride — laptop ride` 1 ·
+`DSN-10 · Cluster — read-only — laptop` 7 · `DSN-10 · Cluster — reconverged — laptop` 7 ·
+`DSN-10 · Cluster — restored — laptop` 7 · `DSN-10 · Cluster — share blocked — laptop` 7 ·
+`DSN-10 · Cluster — take over — laptop` 7 · `DSN-10 · No eligible Main — laptop ride` 1 ·
+`DSN-10 · Parity — laptop` 7 · `DSN-10 · Record only — laptop ride` 1 ·
+`DSN-10 · Take over — confirm — laptop` 9 · `DSN-11 · Export failed — laptop` 11 ·
+`DSN-11 · Export failed — phone` 4 · `DSN-11 · Export — laptop` 11 ·
+`DSN-11 · Export — phone` 4 · `DSN-11 · Exported — laptop` 10 · `DSN-11 · Exported — phone` 3 ·
+`DSN-11 · Exporting — laptop` 10 · `DSN-11 · Exporting — phone` 3 · `DSN-11 · File — laptop` 5 ·
+`DSN-12 · Library error — laptop` 1 · `DSN-12 · Library error — phone` 1 ·
+`DSN-13 · Enter the code — phone` 1 · `DSN-13 · Incompatible peer — phone` 2 ·
+`DSN-13 · Pair a device — phone` 1 · `DSN-13 · Trusted devices — laptop` 8 ·
+`DSN-14 · Paused — laptop` 2 · `DSN-14 · Paused — phone` 2 ·
+`DSN-14 · Paused — phone free ride` 2 · `DSN-14 · Resuming — laptop` 1 ·
+`DSN-14 · Resuming — phone` 1 · `DSN-14 · Resuming — phone free ride` 1 · `L01 Workouts` 11 ·
+`L02 Ready to ride` 8 · `L03 Ride` 2 · `L03 Ride — 10 min` 1 · `L04 Summary` 10 ·
+`L05 Free ride` 1 · `L06 Setup` 11 · `L06 Setup · Continue — laptop` 6 · `L07 Settings` 10 ·
+`L08 Devices` 7 · `L09 Notice rail` 2 · `L10 Sync` 8 · `L11 Summary details` 8 ·
+`L12 History` 12 · `dialog / Detach — phone` 2 · `dialog / Disconnect sync — phone` 2 ·
+`dialog / Forget device — laptop` 2 · `dialog / Keep local — phone` 2 ·
+`dialog / Keep remote — phone` 2 · `dialog / Merge ride — laptop` 2 ·
+`dialog / Repair — phone` 2 · `dialog / Replace key — phone` 2 · `dialog / Restore — laptop` 2 ·
+`dialog / Turn sync off — phone` 2 · `menu / Overflow — laptop` 4 ·
+`menu / Overflow — phone` 4 · `sheet / Add device — laptop` 10 ·
+`sheet / Change role — laptop` 10 · `sheet / Export — laptop` 10 · `sheet / Export — phone` 4 ·
+`sheet / Pair as control — laptop` 10 · `sheet / Pair as control — phone` 3.
 
 Every frame listed under `DSN-02`/`DSN-03`/`DSN-10` above owns its link because it carries a `Pause`
 control; `L09 Notice rail` and `DSN-03 · Notice expanded — laptop` carry two (the rail pair and the bar).
@@ -121,7 +128,7 @@ The four hidden menu slots and the six `DSN-14` backdrops still carry none — s
 ## Table — the links written in the passes
 
 Shape paths are `parent>child` inside the frame; a bare name is a direct child. This table records the
-rows a pass wrote deliberately, not all 506 links: the rest are a control's own back / rail / tab /
+rows a pass wrote deliberately, not all 626 links: the rest are a control's own back / rail / tab /
 bottom-bar link, repeated per frame and listed by count above.
 
 | frame | target shape | action | destination |
@@ -131,28 +138,28 @@ bottom-bar link, repeated per frame and listed by count above.
 | `01 Home` | `button-secondary / Free ride` | click → navigate-to | `07 Free ride` |
 | `01 Home` | `tab-bar>tab-workouts` | click → navigate-to | `02 Choose workout` |
 | `01 Home` | `tab-bar>tab-history` | click → navigate-to | `13 History` |
-| `02 Choose workout` | `cmp / screen-header-phone>back` | click → navigate-to | `01 Home` |
+| `02 Choose workout` | `cmp / screen-header-phone>back-block` | click → navigate-to | `01 Home` |
 | `02 Choose workout` | `cmp / screen-header-phone>action-slot` | click → navigate-to | `09 Settings` |
 | `02 Choose workout` | `row-own-sweet-spot-3x10` | click → navigate-to | `03 Pre-ride check` |
-| `03 Pre-ride check` | `cmp / screen-header-phone>back` | click → navigate-to | `02 Choose workout` |
+| `03 Pre-ride check` | `cmp / screen-header-phone>back-block` | click → navigate-to | `02 Choose workout` |
 | `03 Pre-ride check` | `cmp / screen-header-phone>action-slot` | click → navigate-to | `09 Settings` |
 | `03 Pre-ride check` | `bottom-bar>slot-secondary` | click → navigate-to | `02 Choose workout` |
 | `03 Pre-ride check` | `bottom-bar>slot-primary` | click → navigate-to | `04 Workout (gauge)` |
 | `04 Workout (gauge)` | `bottom-bar>slot-primary` (`Pause`) | click → navigate-to | `DSN-14 · Paused — phone` |
 | `04 Workout (gauge)` | `gauge>cmp / notice-badge` | click → navigate-to | `11 Notice dialog` |
 | `07 Free ride` | `bar-surface>cmp / button-primary` (`Pause`) | click → navigate-to | `DSN-14 · Paused — phone free ride` |
-| `DSN-14 · Paused — phone` | `cmp / dialog>actions>row-split>btn-1` | click → navigate-to | `05 Summary` |
-| `DSN-14 · Paused — phone` | `cmp / dialog>actions>row-split>btn-2` | click → navigate-to | `DSN-14 · Resuming — phone` |
-| `DSN-14 · Resuming — phone` | `cmp / dialog` | after-delay 5 000 ms → navigate-to | `04 Workout (gauge)` |
-| `DSN-14 · Paused — phone free ride` | `cmp / dialog>actions>row-split>btn-1` | click → navigate-to | `05 Summary` |
-| `DSN-14 · Paused — phone free ride` | `cmp / dialog>actions>row-split>btn-2` | click → navigate-to | `DSN-14 · Resuming — phone free ride` |
-| `DSN-14 · Resuming — phone free ride` | `cmp / dialog` | after-delay 5 000 ms → navigate-to | `07 Free ride` |
+| `DSN-14 · Paused — phone` | `cmp / dialog — form>actions>row-split>btn-1` | click → navigate-to | `05 Summary` |
+| `DSN-14 · Paused — phone` | `cmp / dialog — form>actions>row-split>btn-2` | click → navigate-to | `DSN-14 · Resuming — phone` |
+| `DSN-14 · Resuming — phone` | `cmp / dialog — form` | after-delay 5 000 ms → navigate-to | `04 Workout (gauge)` |
+| `DSN-14 · Paused — phone free ride` | `cmp / dialog — form>actions>row-split>btn-1` | click → navigate-to | `05 Summary` |
+| `DSN-14 · Paused — phone free ride` | `cmp / dialog — form>actions>row-split>btn-2` | click → navigate-to | `DSN-14 · Resuming — phone free ride` |
+| `DSN-14 · Resuming — phone free ride` | `cmp / dialog — form` | after-delay 5 000 ms → navigate-to | `07 Free ride` |
 | `05 Summary` | `cmp / screen-header-phone>action-slot` | click → navigate-to | `09 Settings` |
 | `05 Summary` | `menu` | click → open-overlay | `menu / Overflow — phone` |
 | `05 Summary` | ~~`menu-popover>item-export`~~ | retired 2026-12-13 | the board is deleted; the destination is the overlay's `item-export` row |
 | `05 Summary` | `bottom-bar>slot-primary` | click → navigate-to | `13 History` |
 | `05 Summary` | `bottom-bar>slot-secondary` | click → navigate-to | `01 Home` |
-| `09 Settings` | `cmp / screen-header-phone>back` | click → navigate-to | `01 Home` |
+| `09 Settings` | `cmp / screen-header-phone>back-block` | click → navigate-to | `01 Home` |
 | `09 Settings` | `hr-zones-row` | click → navigate-to | `DSN-08 · Heart-rate zones — phone` |
 | `09 Settings` | `paired-devices-row` | click → navigate-to | `10 Pair device` |
 | `09 Settings` | `intervals-row` | click → navigate-to | `12 Sync` |
@@ -178,9 +185,9 @@ bottom-bar link, repeated per frame and listed by count above.
 | `L02 Ready to ride` | `cmp / nav-rail>nav-item-5` | click → navigate-to | `L07 Settings` |
 | `L03 Ride` | `cmp / ride-topbar>exit` | click → navigate-to | `L02 Ready to ride` |
 | `L03 Ride` | `bottom-bar>pause` | click → navigate-to | `DSN-14 · Paused — laptop` |
-| `DSN-14 · Paused — laptop` | `cmp / dialog>actions>row-split>btn-1` | click → navigate-to | `L04 Summary` |
-| `DSN-14 · Paused — laptop` | `cmp / dialog>actions>row-split>btn-2` | click → navigate-to | `DSN-14 · Resuming — laptop` |
-| `DSN-14 · Resuming — laptop` | `cmp / dialog` | after-delay 5 000 ms → navigate-to | `L03 Ride` |
+| `DSN-14 · Paused — laptop` | `cmp / dialog — form>actions>row-split>btn-1` | click → navigate-to | `L04 Summary` |
+| `DSN-14 · Paused — laptop` | `cmp / dialog — form>actions>row-split>btn-2` | click → navigate-to | `DSN-14 · Resuming — laptop` |
+| `DSN-14 · Resuming — laptop` | `cmp / dialog — form` | after-delay 5 000 ms → navigate-to | `L03 Ride` |
 | `L04 Summary` | `action-details` | click → navigate-to | `L11 Summary details` |
 | `L04 Summary` | `action-done` | click → navigate-to | `L12 History` |
 | `L04 Summary` | `action-quit` | click → navigate-to | `L01 Workouts` |
@@ -347,6 +354,66 @@ more than one interaction · 137 of 167 frames carry a link (the `DSN-05 · Bloc
 its first two) · interactions only plus seven text overrides, roots 167 / 17 905 shapes unchanged, no
 box moved.
 
+## Restored — 2026-12-14 (30 links)
+
+The 488 record (commit `1df7239`, per-frame counts plus the tables above) was reconciled against the
+live page frame by frame. The drift was `t_b78b5855`'s master → flow conversion: moving each master's
+children into group blocks rebuilt those children inside every instance, and the interactions that
+lived on an instance child were dropped (no master carries an interaction itself). At 443 this left
+35 navigate-to and 10 close-overlay links gone, open-overlay intact. The dialog-and-sheet pass put
+back 15 of them (the ten `cmp / sheet` close-overlay exits and five sheet confirm navigations); the
+remaining **30 navigate-to** links are re-attached here on 2026-12-14.
+
+The phone header's hit target is now `cmp / screen-header-phone>back-block` (44 × 48 in the master;
+`back` inside it holds the glyph) — the 2026-12-13 rows naming `…>back` are stale and corrected in
+the table above. `DSN-07` state frames keep the header inside their `background` board, and
+`DSN-12 · Library error — phone` names its instance `header`. Every destination is a live root
+board; no documented row pointed at a shape that no longer exists. Destinations follow the
+port-pass rules — caller / base screen, the laptop twin where one exists, and the recorded sheet rule
+(`sheet / Export — phone` → `05 Summary`, matching its `— laptop` twin → `L04 Summary`):
+
+| frame | target shape | action | destination |
+| --- | --- | --- | --- |
+| `02 Choose workout` | `cmp / screen-header-phone>back-block` | click → navigate-to | `01 Home` |
+| `03 Pre-ride check` | `cmp / screen-header-phone>back-block` | click → navigate-to | `02 Choose workout` |
+| `09 Settings` | `cmp / screen-header-phone>back-block` | click → navigate-to | `01 Home` |
+| `10 Pair device` | `cmp / screen-header-phone>back-block` | click → navigate-to | `09 Settings` |
+| `12 Sync` | `cmp / screen-header-phone>back-block` | click → navigate-to | `09 Settings` |
+| `DSN-05 · Zones — phone` | `cmp / screen-header-phone>back-block` | click → navigate-to | `05 Summary` |
+| `DSN-07 · Conflict — phone` | `background>cmp / screen-header-phone>back-block` | click → navigate-to | `12 Sync` |
+| `DSN-07 · Credential rejected — phone` | `background>cmp / screen-header-phone>back-block` | click → navigate-to | `12 Sync` |
+| `DSN-07 · Disconnect — queue — phone` | `background>cmp / screen-header-phone>back-block` | click → navigate-to | `12 Sync` |
+| `DSN-07 · Field mapping — Strava — phone` | `cmp / screen-header-phone>back-block` | click → navigate-to | `12 Sync` |
+| `DSN-07 · Upload failed — retry and repair — phone` | `background>cmp / screen-header-phone>back-block` | click → navigate-to | `12 Sync` |
+| `DSN-08 · Backup & restore — phone` | `cmp / screen-header-phone>back-block` | click → navigate-to | `DSN-08 · Data & privacy — phone` |
+| `DSN-08 · Data & privacy — phone` | `cmp / screen-header-phone>back-block` | click → navigate-to | `09 Settings` |
+| `DSN-08 · Delete old rides — phone` | `cmp / screen-header-phone>back-block` | click → navigate-to | `DSN-08 · Data & privacy — phone` |
+| `DSN-08 · Heart-rate zones — phone` | `cmp / screen-header-phone>back-block` | click → navigate-to | `09 Settings` |
+| `DSN-08 · Permissions — phone` | `cmp / screen-header-phone>back-block` | click → navigate-to | `09 Settings` |
+| `DSN-08 · Retention — phone` | `cmp / screen-header-phone>back-block` | click → navigate-to | `DSN-08 · Data & privacy — phone` |
+| `DSN-09 · Connection log — phone` | `cmp / screen-header-phone>back-block` | click → navigate-to | `DSN-09 · Diagnostics — phone` |
+| `DSN-09 · Diagnostics — phone` | `cmp / screen-header-phone>back-block` | click → navigate-to | `09 Settings` |
+| `DSN-09 · No ride logged — phone` | `cmp / screen-header-phone>back-block` | click → navigate-to | `DSN-09 · Connection log — phone` |
+| `DSN-10 · Cluster — controller change — phone` | `cmp / screen-header-phone>back-block` | click → navigate-to | `DSN-10 · Cluster — phone` |
+| `DSN-10 · Cluster — link step — phone` | `cmp / screen-header-phone>back-block` | click → navigate-to | `DSN-10 · Cluster — phone` |
+| `DSN-10 · Cluster — pairing request — phone` | `cmp / screen-header-phone>back-block` | click → navigate-to | `DSN-10 · Cluster — phone` |
+| `DSN-10 · Cluster — peripheral lost — phone` | `cmp / screen-header-phone>back-block` | click → navigate-to | `DSN-10 · Cluster — phone` |
+| `DSN-10 · Cluster — phone` | `cmp / screen-header-phone>back-block` | click → navigate-to | `09 Settings` |
+| `DSN-12 · Library error — phone` | `header>back-block` | click → navigate-to | `02 Choose workout` |
+| `DSN-13 · Enter the code — phone` | `cmp / screen-header-phone>back-block` | click → navigate-to | `10 Pair device` |
+| `DSN-13 · Incompatible peer — phone` | `cmp / notice-dialog>actions>action-primary` (`Close`) | click → navigate-to | `10 Pair device` |
+| `DSN-13 · Pair a device — phone` | `cmp / screen-header-phone>back-block` | click → navigate-to | `10 Pair device` |
+| `sheet / Export — phone` | `cmp / screen-header-phone>back-block` | click → navigate-to | `05 Summary` |
+
+Verification, re-read in a call after the writes: 167 roots, **626 interactions = 507 navigate-to ·
+85 open-overlay · 34 close-overlay**, **0 dangling**, every destination id resolving against the 167
+roots, **151 of 167 frames carry a link** (the 14 empty phone frames gained their first). The 488
+documented set is complete — 488 of 488 — and 626 = 488 + the 138 post-record links from the
+overflow-menu, pause, rail/tabs and dialog passes. Only interactions were written; no shape moved,
+resized or renamed. The five visible `back-block`s that still carry no link were already unwired in
+the 488 record: the four `DSN-01 · Pair … — phone` frames and `sheet / Pair as control — phone`,
+whose recorded exits are their bottom-bar buttons.
+
 ## The 489 baseline — not reproducible
 
 The 2026-12-13 reconciliation started from a recorded baseline of **489** = 439 navigate · 29 open ·
@@ -368,7 +435,7 @@ So 489 counted at least one link to a control that is not on the page. A baselin
 rows would have wanted **490** (467 + 21 + the two `End` rows); the restorable set is **488**. The 489
 sits between the two and matches neither, which is the evidence that it was a count, not a measurement.
 The number to trust is the re-read of *that* pass: **488 · 0 dangling** — and the file has moved since
-(the per-frame list above is tonight's re-read: 506).
+(the per-frame list above is the 2026-12-14 re-read: 626).
 
 ## Where the controls are not there
 
