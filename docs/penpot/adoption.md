@@ -128,15 +128,24 @@ build step is needed for any future screen whose header carries an action.
 | frame | what the master cannot hold | why not forced |
 |---|---|---|
 | `04 Workout (gauge)` | a ride header: block name, `INTERVAL 6 / 7`, `TARGET`, `203 W` | the master is a screen header — title, back, one 44 × 44 action slot. Adopting it would delete the interval and target |
-| `07 Free ride` | `Free ride` at 0,2 **plus** `Manual resistance` at 0,32 | two-line header; the master has no sub-line slot, and dropping the sub-line loses content |
-| `08 Setup` | `Set up StatsBiker` **plus** `Permissions and your numbers — once.` | same two-line problem, full 358 width |
+| `07 Free ride` | `Free ride` at 0,2 **plus** `Manual resistance` at 0,32 | a **ride** header (the ride owns the screen; no back, no 60 px text edge). The master *does* carry the sub-line slot — `subtitle`, hidden at `0, 21` — but a ride header is a different composition, so it stays drawn (2026-12-14) |
 | `11 Notice dialog` | nothing — it has no header at all | backdrop (`background-04`) + scrim + `cmp / notice-dialog`; a header would sit under the scrim |
 | `10 Pair device` | — | already a `cmp / screen-header-phone` instance (adopted 2026-12-08); left untouched |
 
-`07` and `08` are the case for a `sub` slot on `cmp / screen-header-phone` (a hidden text at
-60,30 for the back variants / 0,30 for the root variants). Until the master has one, those two
-headers stay hand-built, and the gap is recorded rather than papered over with an extra text
-shape sitting beside an instance.
+The twelve other ride headers (`DSN-02 · Stale — phone free ride / phone workout`, `DSN-02 · Gap token —
+phone stats`, `DSN-02 · Reconnect — phone workout`, `DSN-03 · Notice icon / Resolved / Warm-up`,
+`DSN-14 · Paused / Resuming — phone` and `· Paused / Resuming — phone free ride`) are the same case as
+`04` and `07` and stay hand-drawn.
+
+**The sub-line slot exists and the record was wrong about it (corrected 2026-12-14).**
+`cmp / screen-header-phone` carries a hidden `subtitle` — 246 × 16 at `0, 21`, `13/400` — and
+`DSN-12 · Library error — phone`, the three `DSN-13` frames and `DSN-10 · Cluster — phone` already show
+and resize it. A **screen** header with a sub-line is therefore the master plus the documented two-line
+override — `15/600` in an 18-high box at `+5` over `11/400` in a 13-high box at `+27`, with the
+`title-block` resized to span the header (`60, 0` 246 × H) — and not a reason to hand-build the header.
+`08 Setup` adopted on that basis the same day (it had lost its second line and was a one-line header),
+and `08 Setup · Continue — phone` adopted as its two-line twin.
+See `fixes-2026-12-14-header-class-audit.md` for the 23 boards, their classes and the per-frame delta.
 
 ## 5 · Verification
 
@@ -210,7 +219,7 @@ Exports inspected by eye after the last write: `L02`, `L07`, `01 Home`, `02 Choo
 |---|---|---|
 | `cmp / nav-rail` | active-item background: the first build had no slot; a hidden `active-bg` was added on 2026-12-08 | closed by the operator's bar-only decision on 2026-12-09 (`master-gaps.md`, "The active nav marker — bar only"): `active-bg` stays hidden and unused, and the bar is the only marker |
 | `cmp / screen-header-phone` | `title` has `verticalAlign` unset while every hand copy used `center` | 0.6 px title drop on all seven |
-| `cmp / screen-header-phone` | no sub-line slot | `07 Free ride`, `08 Setup` cannot adopt it |
+| `cmp / screen-header-phone` | ~~no sub-line slot~~ → **closed 2026-12-14**: the master carries a hidden `subtitle` (246 × 16 at `0, 21`, `13/400`) and three frames already show it | a two-line screen header is the master plus the documented override (`15/600` at `+5`, `11/400` at `+27`, `title-block` spanning); only a *ride* header stays drawn |
 | `cmp / screen-header-phone` | `action-slot` cannot receive children through the API | actions must sit at the slot's box, outside the instance |
 | `cmp / nav-rail` | two naming generations still exist in the file (`nav-item-N` vs `nav-ride…`) | only in `DSN-02` / `DSN-03` laptop frames, which are outside this pass |
 
@@ -231,9 +240,14 @@ Exports inspected by eye after the last write: `L02`, `L07`, `01 Home`, `02 Choo
    (`Cannot change the structure of a component copy`): clone the action, place it at
    header + 314,2, `layoutChild.absolute = true` on a flex frame, one z-index above the
    header.
-5. **Only a screen header uses the header master.** A ride header (block name, interval,
-   target) and a two-line header with a sub-line are different compositions; draw them, do
-   not bend the master — and say so in the doc that lists the exceptions.
+5. **Only a screen header uses the header master — and a sub-line is not a reason to draw one.** A
+   ride header (block name, interval, target; or `Free ride` + `Manual resistance`) is a different
+   composition: draw it, do not bend the master, and say so in the doc that lists the exceptions. A
+   **screen** header with a sub-line is *not* an exception — the master carries a hidden `subtitle`,
+   so show it and apply the documented pair: `15/600` in an 18-high box at `+5` over `11/400` in a
+   13-high box at `+27`, with the `title-block` resized to span the header (`60, 0` 246 × H). The
+   `20/600` + `12/400` pair belongs only to the frames that already record it (`DSN-13`, `DSN-10`),
+   and those headers are 72 / 80 high, not 48.
 6. **Verify by export, not by eye.** Export the frame and each child before and after, hash
    the PNG bytes, and demand equality everywhere except the part you meant to change. A diff
    outside the active item is a regression, not a win.
