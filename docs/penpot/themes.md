@@ -357,3 +357,10 @@ placeholder copy: `L07 Settings` (10 texts) and `L10 Sync` (8) paint `Label` /
 `fixes-2026-12-13-header-copy.md`; filed as its own card rather than folded into
 the export pass.
 
+**Closed 2026-12-14** (`fixes-2026-12-14-row-copy.md`): 62 of the 64 texts
+restored (31 rows, every string quoted by a document or by the same row on the
+other client), 15 row content boards unhidden — 30 of the 64 were not painting
+at all, their `void-row` having been switched off by the 2026-12-13 button audit.
+The 2 left are the master's own pair (kept as the sentinel) and `row-migrated`,
+which no document still defines. Roots 167 and 17 905 shapes before and after;
+`01 Home` re-exports with 0 differing pixels against this section's own file.
