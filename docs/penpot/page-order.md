@@ -477,8 +477,9 @@ dropped there lands on the first screen of the flow and hides it.
   file — a child-by-child read of all 167 roots finds 0 `Split` controls on `L03` and `04` (`04`'s
   bar is `bottom-bar-2`, `Next` 132 · `Pause` 200; `L03`'s is `Pause` 168×48 at `32,20` + `Next`
   144×48 at `400,20`). The operator withdrew `LIVE-05` the same day (no block split; `Next` only,
-  `WKT-12`); the split leftovers still drawn (the interval-list rows on nine laptop frames, the
-  parity sentence and the `Foundations` copy) are removed in `t_fc55c07f`.
+  `WKT-12`); the split leftovers (the interval-list rows on ten laptop frames including `DSN-15 ·
+  Scale at min — laptop`, the parity sentence and the `Foundations` copy) were removed in
+  `t_fc55c07f` (170 roots, 626 interactions, 0 `Split` text strings, 0 `split-*` shapes).
 - Exports read back after the last edit: the three band-F frames, `L03 Ride`, `04 Workout (gauge)`,
   `DSN-01 · Devices — roles and states`, `DSN-11 · Export — phone` and `- laptop`, `11 Notice
   dialog` and `DSN-03 · Recoverable — phone`.

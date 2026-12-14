@@ -166,7 +166,7 @@ has the reserved rail).
 | frame | box | what it shows |
 |---|---|---|
 | `DSN-10 · Cluster — no quorum — laptop` | 1 488, 58 400 · 1440×900 | header `no quorum · 1 of 3 members reachable`; `warning` notice `No quorum · trainer no longer controlled` / `2 of 3 peers silent 1.4 s · writing stopped 0.14 s ago`; MEMBERS: Main `no quorum` with peer IDs, both peers `lost`; chip `no quorum 1 of 3` in `#FF6B6B`; leases `halted` / `0.0 s left`; `WRITES — blocked` with the majority rule, the N = 2 rule, the stop and the recovery |
-| `DSN-10 · Cluster — read-only ride — laptop ride` | 5 952, 58 400 · 1440×900 | topbar `Mirrored · Pixel 8 controls`; rail `Controlled by Pixel 8 · phone` / `pause, skip and target arrive within 1 s · last: skip to interval 6, 0.4 s ago` + `2 queued`; `Pause · controller only` and `Next` (no `End` — removed from all 19 laptop ride bars on 2026-12-12, `dsn-14-paused.md`) and the ERG \| SIM switch dimmed; interval list `Split · from Pixel 8` |
+| `DSN-10 · Cluster — read-only ride — laptop ride` | 5 952, 58 400 · 1440×900 | topbar `Mirrored · Pixel 8 controls`; rail `Controlled by Pixel 8 · phone` / `pause, Next and target arrive within 1 s · last: Next → interval 6, 0.4 s ago` + `2 queued`; `Pause · controller only` and `Next` (no `End` — removed from all 19 laptop ride bars on 2026-12-12, `dsn-14-paused.md`) and the ERG \| SIM switch dimmed; interval list `INTERVALS` `5/7 done` · `SWEET SPOT` 203 W · 90 % FTP `10:00` · `7 Cool-down` 113 W `4:00` (the withdrawn `Split · from Pixel 8` row removed 2026-12-14, `t_fc55c07f`) |
 
 **Why the replica table had to go on the `no quorum` frame.** The failover layout is full to its 16 px
 bottom padding, so the four lines CLU-06 needs had nowhere to land. Replication is the one section whose

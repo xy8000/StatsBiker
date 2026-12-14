@@ -74,12 +74,12 @@ file.** A child-by-child read of all 167 roots finds **0 `Split` controls**: no 
 named `split*`, no `Split` button text, no interaction mentioning a split. `04 Workout (gauge)`
 draws only `bottom-bar-2` (`Next` 132 at 16 · `Pause` 200 at 174); `L03 Ride`'s bar is `Pause`
 168×48 at `32,20` and `Next` 144×48 at `400,20`; `L09 Notice rail`'s bar carries `Pause` only.
-What survives from item 7 is the *output*: the interval-list row `6 · Split · manual · 206 W ·
-4:12` on eight laptop frames (plus `Split · from Pixel 8` on the read-only ride), and the
-`laps → intervals` restatement of the eight `DSN-11` frames. **The operator withdrew `LIVE-05`
-on 2026-12-14:** an athlete can never split a block, `WKT-12` stands (`Next` only), and the
-split rows, the parity sentence and the `Foundations` copy are removed from the file in
-`t_fc55c07f` (`coverage-matrix.md` §35).
+The *output* that had survived from item 7 — the interval-list row `6 · Split · manual · 206 W ·
+4:12` on nine laptop frames (plus `Split · from Pixel 8` on the read-only ride), the split clause
+of the parity sentence and the `Foundations` copy — was removed from the file on 2026-12-14 in
+`t_fc55c07f` (`coverage-matrix.md` §35); the `laps → intervals` restatement of the eight `DSN-11`
+frames stands. **The operator withdrew `LIVE-05` on 2026-12-14:** an athlete can never split a
+block, `WKT-12` stands (`Next` only).
 
 ## Frames
 
@@ -95,8 +95,8 @@ eight `DSN-11` frames (`laps → intervals`), and the three phone notice frames 
 `DSN-03 · Notice dialog — phone`, `DSN-03 · Recoverable — phone` — phase and actionability in
 the body, lifecycle in the cooldown line, one `Dismiss` on the recoverable case).
 **2026-12-14 (`t_6a7b62ad`):** the `Split` entries in this list are wrong — no `Split` control
-is in the file on `L03` or `04` (see the correction above); the split row remains drawn on the
-laptop frames as a leftover of the withdrawn `LIVE-05` and is removed in `t_fc55c07f`.
+is in the file on `L03` or `04` (see the correction above); the split row was drawn on the
+laptop frames as a leftover of the withdrawn `LIVE-05` and was removed in `t_fc55c07f`.
 
 ## Still open
 

@@ -79,8 +79,8 @@ them and moved `next-block` `584 → 400`: the bar is now `top-border` · `pause
    decision — filed as a follow-up rather than rewritten here.
    **Closed 2026-12-14 (`t_6a7b62ad`):** the operator withdrew `LIVE-05` entirely — an athlete can
    never split a block; `WKT-12` stands (`Next` only, more repeats `WKT-06`, a scale change `WKT-29`
-   is not a block split). The matrix row is `withdrawn`; the split rows and copy still drawn are
-   removed in `t_fc55c07f`.
+   is not a block split). The matrix row is `withdrawn`; the split rows and copy still drawn then
+   were removed in `t_fc55c07f`.
 3. **Rail cause line on the read-only ride.** `pause, skip and target arrive within 1 s · last: skip
    to interval 6, 0.4 s ago` still names the mirrored block action `skip` in lower-case prose. Left
    as drawn: it is a log sentence, not a control label, and `Next` has no verb form. Filed as a
