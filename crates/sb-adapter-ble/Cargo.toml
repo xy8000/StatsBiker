@@ -1,0 +1,25 @@
+[package]
+name = "sb-adapter-ble"
+description = "BTLE/FTMS adapter behind the one device port. The only crate that may name a radio stack."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# Off by default so `cargo test --workspace` needs no radio, no D-Bus and no
+# system Bluetooth headers. CI builds it with `--features ble` (PLT-18).
+ble = ["dep:btleplug", "dep:tokio", "dep:tokio-stream"]
+
+[dependencies]
+sb-domain = { workspace = true }
+sb-ports = { workspace = true }
+thiserror = { workspace = true }
+btleplug = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+tokio-stream = { version = "0.1", optional = true, features = ["time"] }
+
+[dev-dependencies]
+sb-testkit = { workspace = true }

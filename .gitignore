@@ -22,3 +22,7 @@ coverage/
 # Runtime data (never commit a ride store)
 data/
 *.log
+
+# The shell needs a frontend dist to compile before the UI exists (placeholder only)
+!ui/dist/
+!ui/dist/index.html

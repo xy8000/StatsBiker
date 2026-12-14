@@ -1,0 +1,20 @@
+[package]
+name = "sb-adapter-store"
+description = "Append-only ride log on disk: one file per ride, one line per sample, one fsync per batch."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Serde lives here and nowhere above (ADR-0004). The store engine is the open
+# stack decision (§15): a file log today, the same trait if it becomes SQLite.
+[dependencies]
+sb-domain = { workspace = true }
+sb-ports = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+sb-testkit = { workspace = true }

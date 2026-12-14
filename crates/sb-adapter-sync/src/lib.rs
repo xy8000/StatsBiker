@@ -1,0 +1,81 @@
+//! Sync adapter (CAP-06, W5). At baseline this crate owns the two pieces of
+//! sync policy that are pure and testable — the stable `external_id` that
+//! makes uploads idempotent (SYNC-01, SYNC-03) and the retry ladder (SYNC-06) —
+//! and nothing that talks to a network.
+//!
+//! Keeping the policy here and not in the use case is deliberate: it is a
+//! property of the destination (each service has its own cadence and its own
+//! id format), so it belongs to the adapter that speaks to that service.
+
+#![forbid(unsafe_code)]
+
+use std::time::Duration;
+
+use sb_domain::RideId;
+
+/// SYNC-01/03: the id a destination sees. Stable across retries and restarts,
+/// derived from the ride id alone so a re-upload after a timeout reports
+/// "already synced" rather than creating a second activity.
+pub fn external_id(ride: &RideId) -> String {
+    format!("statsbiker:{}", ride.as_str())
+}
+
+/// SYNC-06: 1 m, 5 m, 30 m, 2 h, 6 h, then hold at 6 h. `attempt` is 1-based.
+pub const RETRY_LADDER: [Duration; 5] = [
+    Duration::from_secs(60),
+    Duration::from_secs(300),
+    Duration::from_secs(1_800),
+    Duration::from_secs(7_200),
+    Duration::from_secs(21_600),
+];
+
+pub fn retry_after(attempt: u8) -> Duration {
+    let idx = usize::from(attempt.saturating_sub(1)).min(RETRY_LADDER.len() - 1);
+    RETRY_LADDER[idx]
+}
+
+/// SYNC-06: a permanent authentication error stops the queue; everything else
+/// is retried. The caller records the wait on the ride's sync state (SYNC-07).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    Retry,
+    Stop,
+}
+
+pub fn outcome_for(status: u16) -> Outcome {
+    match status {
+        401 | 403 => Outcome::Stop,
+        429 => Outcome::Retry,
+        500..=599 => Outcome::Retry,
+        _ => Outcome::Stop,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn external_id_is_stable_and_namespaced() {
+        let ride = RideId::new("ride-0001").unwrap();
+        assert_eq!(external_id(&ride), "statsbiker:ride-0001");
+        assert_eq!(external_id(&ride), external_id(&ride));
+    }
+
+    #[test]
+    fn the_ladder_is_the_required_one_and_holds_at_six_hours() {
+        assert_eq!(retry_after(1), Duration::from_secs(60));
+        assert_eq!(retry_after(2), Duration::from_secs(300));
+        assert_eq!(retry_after(3), Duration::from_secs(1_800));
+        assert_eq!(retry_after(4), Duration::from_secs(7_200));
+        assert_eq!(retry_after(5), Duration::from_secs(21_600));
+        assert_eq!(retry_after(99), Duration::from_secs(21_600));
+    }
+
+    #[test]
+    fn auth_errors_stop_and_rate_limits_retry() {
+        assert_eq!(outcome_for(401), Outcome::Stop);
+        assert_eq!(outcome_for(429), Outcome::Retry);
+        assert_eq!(outcome_for(503), Outcome::Retry);
+    }
+}

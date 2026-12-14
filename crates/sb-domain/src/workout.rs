@@ -1,0 +1,107 @@
+//! Targets and the watt unit. A target is either absolute watts or a
+//! percentage of FTP (WKT-02); resolution against an effective FTP is a pure
+//! function so the same rule serves preview (WKT-10) and execution (WKT-19).
+
+use crate::error::DomainError;
+
+/// A power value in whole watts. The trainer's own resolution is the floor;
+/// the domain never invents fractions of a watt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Watt(u16);
+
+impl Watt {
+    pub const MAX: u16 = 2500;
+
+    pub const ZERO: Watt = Watt(0);
+
+    pub fn new(value: u16) -> Result<Self, DomainError> {
+        if value > Self::MAX {
+            return Err(DomainError::TargetOutOfRange(value));
+        }
+        Ok(Self(value))
+    }
+
+    /// For constants the compiler can range-check by eye (tests, zero).
+    pub const fn saturating(value: u16) -> Self {
+        if value > Self::MAX {
+            Self(Self::MAX)
+        } else {
+            Self(value)
+        }
+    }
+
+    pub fn value(self) -> u16 {
+        self.0
+    }
+}
+
+impl std::fmt::Display for Watt {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} W", self.0)
+    }
+}
+
+/// What a workout segment asks for, before the athlete's FTP is applied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Target {
+    Absolute(Watt),
+    PercentFtp(u16),
+}
+
+impl Target {
+    /// WKT-19: `percentage × effectiveFTP`, rounded half-up, absolute targets
+    /// untouched. `ftp` is the effective FTP in force, never the stored base.
+    pub fn resolve(self, ftp: Watt) -> Result<Watt, DomainError> {
+        match self {
+            Target::Absolute(w) => Ok(w),
+            Target::PercentFtp(pct) => {
+                if pct > 250 {
+                    return Err(DomainError::PercentOutOfRange(pct));
+                }
+                let watts = (u32::from(ftp.value()) * u32::from(pct) + 50) / 100;
+                Watt::new(u16::try_from(watts).unwrap_or(u16::MAX))
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn percent_resolves_against_effective_ftp() {
+        let ftp = Watt::new(200).unwrap();
+        assert_eq!(Target::PercentFtp(88).resolve(ftp).unwrap().value(), 176);
+        assert_eq!(Target::PercentFtp(100).resolve(ftp).unwrap().value(), 200);
+        // A 1 % scale step on 200 W is 2 W, additive (WKT-19).
+        assert_eq!(
+            Target::PercentFtp(100)
+                .resolve(Watt::new(202).unwrap())
+                .unwrap()
+                .value(),
+            202
+        );
+    }
+
+    #[test]
+    fn absolute_targets_are_not_scaled() {
+        let w = Watt::new(180).unwrap();
+        assert_eq!(
+            Target::Absolute(w)
+                .resolve(Watt::new(400).unwrap())
+                .unwrap(),
+            w
+        );
+    }
+
+    #[test]
+    fn out_of_range_is_refused() {
+        assert!(Watt::new(2501).is_err());
+        assert!(
+            Target::PercentFtp(300)
+                .resolve(Watt::new(200).unwrap())
+                .is_err()
+        );
+    }
+}

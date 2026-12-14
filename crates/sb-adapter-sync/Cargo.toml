@@ -1,0 +1,11 @@
+[package]
+name = "sb-adapter-sync"
+description = "Sync adapter policy: stable external ids, the retry ladder, and a transport hook. No transport at baseline."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+sb-domain = { workspace = true }

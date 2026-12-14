@@ -1,0 +1,65 @@
+//! The one error type crossing a port. It says what happened to the athlete's
+//! ride, not what the transport did: `Disconnected` is a fact about the link,
+//! never a `DBusError` or an `IOError` number.
+//!
+//! `Display` is the message the connection log records (DEV-10) and the notice
+//! quotes; it is written in English (PLT-19).
+
+use std::fmt;
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[non_exhaustive]
+pub enum PortError {
+    /// The adapter cannot do this on this build/target (no radio, no bridge).
+    #[error("unavailable: {0}")]
+    Unavailable(&'static str),
+
+    /// The device is not there any more.
+    #[error("device {0} not found")]
+    NotFound(String),
+
+    /// A write or a read exceeded its budget (2 s per write, §9.4).
+    #[error("timed out after {0} ms")]
+    Timeout(u64),
+
+    /// The device said no. `code` is the device's own code, kept verbatim for
+    /// the connection log; `permanent` decides retry (ERG-01).
+    #[error("rejected by device (code {code})")]
+    Rejected { code: u8, permanent: bool },
+
+    /// The link dropped. Recovery is DEV-07's job, not the use case's.
+    #[error("disconnected: {0}")]
+    Disconnected(String),
+
+    /// The peripheral does not expose what was asked for (DEV-01: read-only).
+    #[error("unsupported: {0}")]
+    Unsupported(&'static str),
+}
+
+impl PortError {
+    /// ERG-01: never retry a permanent error.
+    pub fn is_permanent(&self) -> bool {
+        match self {
+            PortError::Rejected { permanent, .. } => *permanent,
+            PortError::Unsupported(_) | PortError::Unavailable(_) | PortError::NotFound(_) => true,
+            _ => false,
+        }
+    }
+}
+
+/// Human-readable cause for the ride log and the notice text.
+impl fmt::Display for RetryAdvice {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RetryAdvice::RetryAfter(ms) => write!(f, "retry after {ms} ms"),
+            RetryAdvice::DoNotRetry => f.write_str("do not retry"),
+        }
+    }
+}
+
+/// What a caller may do about a `PortError`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RetryAdvice {
+    RetryAfter(u64),
+    DoNotRetry,
+}

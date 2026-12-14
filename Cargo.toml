@@ -1,0 +1,28 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "MIT OR Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+# --- inner crates -----------------------------------------------------------
+sb-domain = { path = "crates/sb-domain" }
+sb-ports = { path = "crates/sb-ports" }
+sb-app = { path = "crates/sb-app" }
+sb-testkit = { path = "crates/sb-testkit" }
+sb-adapter-ble = { path = "crates/sb-adapter-ble" }
+sb-adapter-store = { path = "crates/sb-adapter-store" }
+sb-ipc = { path = "crates/sb-ipc" }
+
+# --- third party (pinned in Cargo.lock) -------------------------------------
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+btleplug = "0.13"
+tokio = { version = "1", features = ["rt-multi-thread", "time", "macros"] }
+tauri = { version = "2", default-features = false }
