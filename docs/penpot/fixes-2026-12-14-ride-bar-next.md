@@ -66,11 +66,12 @@ them and moved `next-block` `584 → 400`: the bar is now `top-border` · `pause
 
 ## 5 · Open, recorded rather than hidden
 
-1. **Weight split in the slot.** `DSN-04`'s `Next` is 15/600 (the 48-high ramp, `fixes-2026-12-13-four.md`
-   §1), while the other eight laptop ride bars — `L03 Ride`, `L03 Ride — 10 min`, the four `DSN-10`
-   ride frames and `DSN-14 · Paused` / `· Resuming` — draw the same `next-block/label` at **15/400**
-   next to a 15/600 `Pause`. Not changed here (the card's settled scope was the label); filed as a
-   follow-up.
+1. **Weight split in the slot — closed 2026-12-14 (`t_e7ed43d7`).** `DSN-04`'s `Next` was 15/600
+   (the 48-high ramp, `fixes-2026-12-13-four.md` §1), while the other eight laptop ride bars —
+   `L03 Ride`, `L03 Ride — 10 min`, the four `DSN-10` ride frames and `DSN-14 · Paused` /
+   `· Resuming` — drew the same `next-block/label` at **15/400** next to a 15/600 `Pause`. The file
+   sweep found no 15/400 48-high secondary button, so 15/600 is the ramp: all eight were raised to
+   15/600 (`fixes-2026-12-14-ride-bar-weight.md`).
 2. **`LIVE-05` evidence cell.** `coverage-matrix.md` LIVE-05 still says `04` and `L03 Ride` carry a
    `Split` button and cites the interval-list row as its evidence. No frame carries a `Split` control
    (sweep above), so the row's `shown` status rests on a control that does not exist; the conflict
