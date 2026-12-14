@@ -37,9 +37,10 @@ from: DEV-09 (calibration), LIVE-08 (deviation alarm), LIVE-09 and LIVE-07 (metr
 SYNC-14 (Garmin workout push) and PLT-24 (editable pre-ride fields) in v0.4, CLU-14 (session across
 networks) in v0.5, DATA-08 (ride editing) and PLT-04 (the second layout) in v0.2, WKT-28 (duration
 control) and LIVE-05 (manual split, withdrawn 2026-12-14: an athlete can never split a block) in
-v0.1. No release claims their story points. Story points are in `storyPoints` on the
-stories: **217 stories, 907 points** — 214 stories and 892 points in the six releases, 3 stories and
-15 points in `Backlog`.
+v0.1. No release claims their story points; LIVE-05's two stories (#595, #611, 3 points each) were
+rejected with the feature on 2026-12-14 and are in no total. Story points are in `storyPoints` on
+the stories: **215 stories, 901 points** — 212 stories and 886 points in the six releases, 3
+stories and 15 points in `Backlog`.
 
 ## How the assignment was made
 
@@ -119,7 +120,7 @@ additional, and their story points are design points, not delivery points.
 
 ## v0.1 — Ride
 
-OpenProject version **138**, 2027-01-31 → 2027-05-31. **66 features, 106 stories, 375 points.**
+OpenProject version **138**, 2027-01-31 → 2027-05-31. **66 features, 104 stories, 369 points.**
 
 **Theme.** The smallest release in which a rider can train and keep the ride: one client (the
 Linux laptop build), one trainer over BLE, ERG and SIM, a workout chosen from the folder library
