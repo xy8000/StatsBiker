@@ -55,23 +55,27 @@ When both are switched on in the same WLAN they may also join a **local cluster*
 peripheral is published by the device that physically holds its radio link, and
 exactly one device controls each peripheral. The others **mirror** the same
 session read-only. The cluster is a local transport with its own election,
-quorum and per-peripheral write lease — not a replacement for the server, which
-still converges the two stores when the devices are apart.
+quorum and per-peripheral write lease; it does not carry the store's
+replication — every device already holds a complete replica (CLU-20), and
+paired devices converge directly whenever they are switched on together
+(CLU-21).
 
 **Local-first, and the cluster is a power feature (settled 2026-12-04).** The
-product must be complete and useful on **one device with no server**: capture,
-workout execution, storage, history and export are local (PLT-17,
-NFR-32), and the server is optional at runtime — it converges two stores and
-receives sync, and nothing else needs it. A relay is optional too (CLU-14). The
+product must be complete and useful on **one device alone**: capture,
+workout execution, storage, history and export are local (PLT-17, NFR-32),
+and each device keeps a complete replica of the store, converging with paired
+devices directly whenever they are reachable (PLT-06, CLU-20…CLU-23); nothing
+else needs to exist. The
 local cluster is an **advanced capability, not the core path**: it lands in
-v0.5, and every CLU feature is therefore a `should` (§4, CAP-08), so v1 ships
-whole without a second device.
+v0.5, and the live-session CLU features are therefore `should` (§4, CAP-08),
+while replication is `must` (CLU-20…CLU-23), so v1 ships whole without a second
+device.
 
 **In scope for v1:** device capture and control, live graphs, a folder-based
 workout library with generated previews, pre-start adjustment and a planned
 list starting today, durable ride storage, export, sync to Intervals.icu
 (rides and, opt-in, athlete values;
-and read-only Garmin import where access allows), and self-hosted operation. The
+and read-only Garmin import where access allows). The
 local multi-device cluster is the last 0.x capability (§1, CAP-08), designed
 here and not part of the v1 gate.
 
@@ -202,9 +206,9 @@ dropouts and protocol differences.
 
 **Why it exists:** the time series is the product, and the connection is where
 it is lost. The protocol reality (§7) makes this harder than it looks: FTMS
-carries no absolute timestamp and the server is forbidden from buffering data
-across a link loss, so the client is the only place a gap can be recorded
-honestly.
+carries no absolute timestamp, and its specification forbids the GATT server —
+the trainer — from buffering data across a link loss [S24], so the client is
+the only place a gap can be recorded honestly.
 
 | ID | Pri | Behaviour |
 |---|---|---|
@@ -420,16 +424,17 @@ facts, only on presentation.
 | PLT-24 | withdrawn | **Withdrawn 2026-12-12: the phone pre-ride fields are not adjustable.** FTP, max HR and scale stay read-only on `03`; the laptop check `L02` is adjustable again by three steppers that write the stored settings (PLT-15). Neither screen carries a Settings link or a hint, and no `−`/`+` control remains on `03`. Devices stay listed by category with their state and name, which the check keeps. |
 | ANA-12 | must | **Moved from CAP-05 to CAP-07 (2026-12-07).** Derive **heart-rate zones always from the athlete's maximum heart rate**, never from FTP and never from a ride: **five zones** at **50–60 / 60–70 / 70–80 / 80–90 / 90–100 % of max HR**. Max HR is an athlete value maintained exactly like FTP — entered by hand, shown with its source, edited in settings, captured on the setup screen (PLT-21), and carried by the metadata sync switch (SYNC-16). There is **no default** (2026-12-04): the value is typed in, or derived from the age with a dedicated `estimate from age` action (`220 − age`), whose result is labelled an **estimate** with its typical deviation (about ±10–12 bpm) and a hint that a measured value differs — it is stored as an estimate, not as a measurement, and a ride records which one was in force. Power zones and HR zones never share a palette meaning: a chart states which model it is showing, and a ride stores the max HR its HR zones were computed with (DATA-13). |
 
-**Local-first values, and who wins when the two clients disagree.** Athlete
-values — FTP and zones, settings, mode memory, templates and rides — live on the
-client that uses them and stay readable and writable with the server stopped
-(PLT-17, NFR-32). Rides are immutable once finalised (DATA-02) and are never
-merged: the recording client's copy is authoritative, two copies of one ride ID
-are compared by content hash, and a mismatch is a conflict for review. Scalar
-values use a last-writer-wins register per value keyed on `updated_at`, with the
-server's copy winning an exact tie; the screen shows the winning value and that
-it replaced a local one. This is not a CRDT and not a peer-to-peer store; the
-open part is Q1.
+**Local-first values, and who wins when devices disagree.** Athlete values — FTP
+and zones, settings, mode memory, templates and rides — live on every device's
+complete replica and stay readable and writable with no other device present
+(PLT-17, CLU-20, NFR-32). Rides are immutable once finalised (DATA-02) and are
+never merged: the recording client's copy is authoritative, two copies of one
+ride ID are compared by content hash, and a mismatch is a conflict for review.
+Scalar values converge last-writer-wins per value on a hybrid logical clock
+with a deterministic device-ID tie-break (CLU-21) — no conflict dialogue — and
+the screen states that the winning value replaced a local one (CLU-23). Inside
+a live cluster session the Main sequences the writes, and its sequence orders an
+exact tie (CLU-08).
 
 **One port, and no radio in the UI (Q7, settled 2026-12-04).** Device access is
 the only place where a radio exists, and it sits behind a port (PLT-18, NFR-56):
@@ -859,7 +864,8 @@ channel that reports control-permission loss.
 **Costs and traps:**
 
 - **No timestamps.** The specification is explicit that the service provides no
-  date-time information, and that a server must not store data across a link
+  date-time information, and that a server — FTMS's own term for the GATT server
+  on the trainer, not a StatsBiker server — must not store data across a link
   loss [S24]. The client is the only place a gap can be recorded. This is why
   DEV-06 exists and why the gap record is a first-class part of the ride.
 - **Control is a lease, not a property.** Control permission is granted per
@@ -958,8 +964,9 @@ structure, summary metrics, gap list, device set and sync state.
 input method, and which client currently holds trainer control.
 
 **Parity is enforced, not hoped for:** both clients read the same canonical
-record from the server, or from the local queue before sync. A client may cache
-but may not invent a summary. NFR-12 makes divergence a test failure.
+record from their complete local replica (CLU-20), converged directly between
+paired devices (CLU-21). A client may cache but may not invent a summary. NFR-12
+makes divergence a test failure.
 
 **Presentation is tokenised, not improvised:** both clients render from the
 tokens in [`style-guide.md`](style-guide.md) — colour roles, type scale, spacing,
@@ -2362,8 +2369,9 @@ open, the UI framework:
 Which row is chosen is a build decision, and **one stack choice is now settled**:
 the cluster core is Rust, decided by the operator on 2026-12-04 (§15), so the
 `openraft` row of §13.1 and the Rust cores of §13.2 are its own libraries rather
-than FFI dependencies. The UI framework, the server language and the local store
-remain open (§15). What is not open is the class: **a maintained Raft
+than FFI dependencies. The local store remains open (§15); the UI framework and
+the shell are settled and there is no server language to choose. What is not
+open is the class: **a maintained Raft
 implementation for agreement, a maintained CRDT implementation for replicated
 state, and platform or maintained mDNS/DNS-SD for discovery**, pinned with its
 licence, in the core's language, with the gap list above carried into the design
@@ -2468,9 +2476,8 @@ requirement, the requirement is wrong, not the choice.
 2. **On iOS the core must be a linked library, not a separate process** — the
    platform does not permit spawning a helper binary. On desktop it may be
    either; that is still open.
-3. The **local store** crate/database and the **server language** stay open — but
-   the server should be expected to reuse the core crates, so those choices are
-   narrowed rather than free. The UI toolkit is no longer among them (§15, above).
+3. The **local store** crate/database stays open; there is no server language to
+   choose (Q1). The UI toolkit is no longer among the open choices (§15, above).
 4. The FFI discussion in §13 narrows to the UI↔core boundary only: consensus and
    replication no longer cross a language boundary at all.
 
