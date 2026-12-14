@@ -159,10 +159,20 @@ data layer, progress track under its fill, the rail under the screen header) —
 5. **`Pre-start`'s header, device rows and numbers are hand-built**, while `cmp / screen-header-phone`
    and `cmp / device-row-tile` exist. Adoption is a separate pass (it rewrites the drawn boxes) —
    flagged, not done. → card `t_55d0c002`.
+   **Adopted 2026-12-14** (`fixes-2026-12-14-dsn04-prestart-adoption.md`): the header is the
+   `screen-header-phone` instance at `16,16` 358 × **48** (two-line override 15/18 + 11/13 in a
+   `title-block` that spans the header) and the four rows are `device-row-tile` instances 358 × 48
+   inside their unchanged 52-high cards; **0 hand-built copies of either master left**. The column below
+   the header moves up 4 px (`plan-card 84 → 80`, `devices 216`, `numbers 490`), the bottom zone stays.
+   The numbers strip has **no master** (`stat-trio` is 360 × 96, a different control) and stays with
+   `t_3201ef16`.
 6. **Below 358 the `Pre-start` frame is only partly adaptive.** Device rows adapt (status cluster
    right-anchored), but the numbers strip keeps 3 × 112 + 2 × 10 = 356 (cell 3 ends 68 px outside a
    288-wide card) and `plan-card`'s internals keep their widths (`plan-rule` 342, `plan-edit` ink 338).
    The estimate-strip recipe from t_dafafe52 (equal `fill` columns) is the known fix. → card `t_3201ef16`.
+   The rows no longer carry a right-anchored status cluster — since 2026-12-14 they are 48-high
+   `device-row-tile` instances (dot in the left gutter, `state` right-aligned at 246…342), so the
+   adaptation noted here for the strip is the only part left.
 7. **The phone family's chart x-labels do not rescale below 358.** In the chart's data layer the rects
    scale (`segment` 11.5 → 8.9 at 320 ✓) but text boxes do not: `axis-end` (“60 MIN”) keeps its drawn
    x, so its ink ends at 310.5 in a 242-wide plot — 56.5 px outside the 288-wide card. Pre-existing
