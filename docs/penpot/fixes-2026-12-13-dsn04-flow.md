@@ -185,6 +185,13 @@ data layer, progress track under its fill, the rail under the screen header) —
    scale (`segment` 11.5 → 8.9 at 320 ✓) but text boxes do not: `axis-end` (“60 MIN”) keeps its drawn
    x, so its ink ends at 310.5 in a 242-wide plot — 56.5 px outside the 288-wide card. Pre-existing
    from t_dafafe52, measured on a fresh clone, **not** touched here. → card `t_476972bb`.
+   **Not reproducible 2026-12-14** (`fixes-2026-12-14-dsn04-chart-xlabels.md`): all three phone cards
+   carry `scale` on every axis text and the labels do follow the plot — at 320 `axis-end` reads
+   194.3 · 46.5 with its ink ending **13.7 px inside** the 288 card (at 288: 168.6 · 40.4, 13.4 px
+   inside). `310.5` is the drawn, unscaled box edge (`250.5 + 60`), i.e. the base copy read as if it
+   were the clone's; `0` text inks and `0` painted shapes outside the card at 320 and 288, 0 new
+   overlaps, no canvas change, 167 roots / 596 interactions. The card `t_476972bb` is closed by
+   measurement, not by an edit.
 
 ## Verification
 
