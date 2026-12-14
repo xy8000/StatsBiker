@@ -101,10 +101,14 @@ impl Pause {
     }
 
     /// Resuming a ride that is not paused is refused: the caller has a bug.
-    pub fn on_resume(&mut self, now: Millis) -> Result<Resume, DomainError> {
+    ///
+    /// `mono_now` is the monotonic clock reading at `Continue`, never ride
+    /// time: the lead-in is not workout time (LIVE-12, 2026-12-13), so ride
+    /// time stays frozen while it runs.
+    pub fn on_resume(&mut self, mono_now: Millis) -> Result<Resume, DomainError> {
         let p = self.paused.ok_or(DomainError::NoActiveTarget)?;
         self.paused = None;
-        let lead_in_ends = now.saturating_add(RESUME_LEAD_IN.as_millis() as i64);
+        let lead_in_ends = mono_now.saturating_add(RESUME_LEAD_IN.as_millis() as i64);
         self.lead_in_ends = Some(lead_in_ends);
         Ok(Resume {
             target: p.resume_target,
@@ -112,10 +116,11 @@ impl Pause {
         })
     }
 
-    /// Advance the lead-in. Idempotent once complete.
-    pub fn tick(&mut self, now: Millis) -> Option<PauseEvent> {
+    /// Advance the lead-in against the monotonic clock reading, never ride
+    /// time. Idempotent once complete.
+    pub fn tick(&mut self, mono_now: Millis) -> Option<PauseEvent> {
         match self.lead_in_ends {
-            Some(end) if now >= end => {
+            Some(end) if mono_now >= end => {
                 self.lead_in_ends = None;
                 Some(PauseEvent::LeadInComplete)
             }
