@@ -1,7 +1,7 @@
 # Design ↔ requirements coverage matrix
 
-Read-only reconciliation of the 26 named Penpot frames on `Page 1` against the **130 counted
-features** — 132 active feature IDs: nine `n/a` rows are counted nowhere and `DATA-12` shares
+Read-only reconciliation of the 26 named Penpot frames on `Page 1` against the **131 counted
+features** — 133 active feature IDs: nine `n/a` rows are counted nowhere and `DATA-12` shares
 `DATA-10`'s row — and 8 active capabilities held in OpenProject project `statsbiker` (135).
 Nothing in the design file was changed; the work-package changes of 2026-12-12 are listed in
 §26. The base count read 141 until
@@ -9,7 +9,7 @@ the 2026-12-12 sweep (§18) recounted the rows from the document: 139 was the fi
 could carry, because two deleted WKT rows were still inside the old sum; PLT-04's withdrawal on
 the same day (§20) took the active base to **138**, the scope cut of 2026-12-12 (§21) took it to **134**, the `DATA-08` withdrawal of the same day (§22) took it to **133**, the `n/a` reclassification plus the `DATA-12` merge (§26) took it to **126**, §27 took it to **119** (four earlier withdrawals moved out of the count, three storage rows to `n/a`), and §29 takes it to **118** (`PLT-09` to `n/a`), the SYNC-17 recount of 2026-12-13 takes it to
 **120**, and §33 brings CAP-09's eleven TV rows in — `TV-10` leaving CAP-07 for its own capability
-— to **130**.
+— to **130**, and §34 adds the in-ride scale control row **`WKT-29`** to **131**.
 
 - **Design source:** Penpot, `Page 1`, 12 mobile frames (390×844), 12 laptop frames (1440×900) and
   the two TV frames (1920×1080), plus `COMPONENTS` (24 masters at the 2026-12-07 build; 52 at the
@@ -20,7 +20,7 @@ the same day (§20) took the active base to **138**, the scope cut of 2026-12-12
   withdrawal and the §21 scope cut; the ten `withdrawn` rows `SYNC-14`, `CLU-14`, `LIVE-07`, `PLT-24`,
   `PLT-04`, `DATA-08`, `DEV-09`, `LIVE-08`, `LIVE-09` and `WKT-28` are kept). Nine analysis features (ANA-01…ANA-09) were deleted; ANA-10,
   ANA-11 and ANA-12 moved to CAP-04, CAP-02 and CAP-07. Test work package 310 was ignored. The
-  130 counted feature descriptions match `docs/requirements.md` verbatim; nine more are `n/a` (§26, §27,
+  131 counted feature descriptions match `docs/requirements.md` verbatim; nine more are `n/a` (§26, §27,
   §29).
 - **Built:** 2026-12-07; CAP-05 cut applied the same day.
 - **Page at the 2026-12-12 sweep (§18):** 112 content boards plus `COMPONENTS` (52 library
@@ -50,8 +50,9 @@ claim it.
 With `TV1 Connect` and `TV2 Workout` (1920 × 1080) the matrix names **26 frames**. The two TV frames
 are not repeated here: they were built after the 24 and are described in the added-frames table
 below with the later boards, and each of them is read element by element in §2's CAP-09 section.
-The page as read 2026-12-13: **167 root children — 155 boards and 12 section headings at the page
-root** (`h-Home` … `h-TV`, `h-Components`) — extent 6 234 × 73 136, `TV1 Connect` at `438, 62 396`
+The page as read 2026-12-14: **170 root children — 158 boards and 12 section headings at the page
+root** (`h-Home` … `h-TV`, `h-Components`; the three `DSN-15` state frames of §34 are the last
+addition) — extent 6 234 × 73 136, `TV1 Connect` at `438, 62 396`
 and `TV2 Workout` at `438, 63 524`
 (the 112-board / 10 368 × 60 060 figure of §18 is the 2026-12-12 measurement, not this one).
 
@@ -104,7 +105,7 @@ are read, not inferred from their names.
 | `DSN-08 · Data & privacy — phone` / `- laptop` | m / L | `ON THIS DEVICE` (rides stored, retention, last backup, back up now), `OUTBOUND` (one switch per destination, all `Off`), `EXPORT`. The `Schema` row and the whole `MIGRATION & ROLLBACK` block were removed on 2026-12-12 (§29), and no screen states a version any more. |
 | `DSN-10 · Parity — laptop` | L | The parity contract as a sheet (§19), 1440 × 760 at `0, 59 300`: three `cmp / statement-block` instances, `WHAT MUST AGREE` (the five classes), `WHERE IT IS CHECKED` (join, batch, a silent peer's return, export), `WHEN A MEMBER DISAGREES` (resync, never a merge), and one closing line. Header only; no rail, no rows. |
 
-## 2. The matrix (130 counted features; 9 `n/a`; 11 dropped; 10 withdrawn)
+## 2. The matrix (131 counted features; 9 `n/a`; 11 dropped; 10 withdrawn)
 
 `WP` is the OpenProject work-package id; the feature id is the requirement key. Frames are named
 exactly as in the layer list.
@@ -161,7 +162,7 @@ exactly as in the layer list.
 
 ### CAP-03 — Workout library and execution
 
-**26 counted features** · **22 shown**, 0 partial, 0 missing, 4 interaction only; the two dropped rows
+**27 counted features** · **23 shown**, 0 partial, 0 missing, 4 interaction only; the two dropped rows
 `WKT-14`/`WKT-15` (deleted 2026-12-07) and the withdrawn `WKT-28` are kept below for traceability.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
@@ -184,7 +185,7 @@ exactly as in the layer list.
 | `WKT-16` | 358 | Persist an FTP change the moment it is confirmed, and apply it to every % FTP target from the… | `03`, `09`, `L02`, `L06`, `L07` | **shown** | FTP is editable on `08`, `09`, `L02`, `L06` and `L07` (steppers) and read-only only on the phone check `03`, with no path to Settings on either check; the label states the default on `03` and `L07` (`FTP · DEFAULTS TO 200 W`), and the apply rule is drawn as `Applies from the next segment boundary` under the FTP row on `09` and `L07`. |
 | `WKT-17` | 359 | Remember the control mode a workout started in | `03`, `L02` | **shown** | 2026-12-12: the carried mode is the control's own selected state, not a sentence. `03` `cmp / segmented` 358 × 44 at `16, 665` carries `ERG` filled `#5b8cff` and `SIM` unfilled; `L02` `opt-erg` 320 × 44 at `264, 13 326` filled and `opt-sim` not. The filled segment is the mode the next workout starts in, the other segment is the one-tap override, and Start offers exactly those two values. The provenance lines removed in the hint sweep only narrated it; the state they described is the segment fill. The ride's recorded mode and its source are the ride record, not a second element. |
 | `WKT-18` | 360 | Switch the control mode during the workout, in both directions and at any point, without… | `04`, `07`, `L03`, `L05`, `DSN-04 · Target in SIM — laptop ride` | **shown** | `04` labels its target `TARGET · ENFORCED IN ERG` and `L03` `TARGET · Z3 · ENFORCED IN ERG`. The new `DSN-04 · Target in SIM — laptop ride` (4464, 55 400) has the mode switch on SIM and reads `TARGET · Z3 · REFERENCE IN SIM` while the interval queue keeps running — the same screen in both directions, the words swapped. |
-| `WKT-19` | 361 | Scale the FTP the workout is ridden at, not the plan: every workout starts at n = 0 with… | `03`, `L02`, `04` | **shown** | SCALE is a stepper on `L02` and read-only `100 %` on `03` (PLT-15); the effective value is live on both ride screens — `+15 W · effective FTP 225 W` on `04`, `+3 W · eff FTP 225 W` on `L03` — and `DSN-04 · Target in SIM` carries the same line. The plan target (`203 W`) sits beside it, so scale and effect are one glance. |
+| `WKT-19` | 361 | Scale the FTP the workout is ridden at, not the plan: every workout starts at n = n₀… | `03`, `L02`, `04`, `L03`, `DSN-15 · Scale at max — phone`, `DSN-15 · Scale after block boundary — phone`, `DSN-15 · Scale at min — laptop` | **shown** | 2026-12-14: the stored pre-ride scale is the ride's start (`n = n₀ + d`, the `L02` stepper writes `n₀`, `03` is read-only, and the ride's own steps `d` are never written back). The in-ride control is `WKT-29`: `04` shows `SCALE − 100 % +` at `16, 690` with the target `203 W` at `218, 690`; `L03` shows it in the header at `1226, 4`; both screens carry `effective FTP` (`+15 W · effective FTP 225 W` on `04`, `+3 W · effective FTP 225 W` on `L03` after the `cmp / stat-power` master was raised; `DSN-04 · Target in SIM` carries the same line) — the old `eff FTP` wording is gone. The state frames prove the rule: `DSN-15 · Scale at max — phone` reads `200 %`, target `405 W` (90 % × 450 W), delta `−187 W · effective FTP 450 W`; `DSN-15 · Scale at min — laptop` reads `50 %`, target `101 W`, delta `+105 W · effective FTP 112.5 W`; `DSN-15 · Scale after block boundary — phone` reads `80 %`, `Cool-down` / `INTERVAL 7 / 7`, target `90 W` (50 % × 180 W) and delta `+128 W · effective FTP 180 W` — the target follows both the new scale and the new block. Gauge untouched (`16, 80 · 358 × 280`, 19 shapes) and graph untouched (`424, 88 · 984 × 484`, 59 shapes). |
 | `WKT-20` | 362 | Provide exactly one scheduling surface: a planned workouts list that starts with today | `01`, `DSN-04 · Planned — one tap to detail` | **shown** | The Today row on `01` now carries a `Start` chip (62×24, brand fill, at 296, 1381) beside the name; the preview behind it is `DSN-04 · Planned — one tap to detail`, which ends in `Start · 18:00 plan`. Tomorrow's row carries no action — a future session is not startable now. The old note '(WKT-04 missing)' was stale: WKT-04 has been shown since the detail pair was drawn. |
 | `WKT-21` | 363 | Sound interval signals, grouped into categories the athlete switches on or off in settings… | `09`, `L07` | **shown** | SIGNALS: Interval countdown, Workout end, Notice tones, each a separate toggle on both clients. |
 | `WKT-22` | 364 | End a workout without a cooldown ritual: on the last beep the trainer keeps the resistance the… | `07`, `L03`, `05` | **interaction only** | End controls and the summary imply finalise-once with the resistance retained; the trainer state is not static. |
@@ -194,6 +195,7 @@ exactly as in the layer list.
 | `WKT-26` | 368 | Support a free ride (2026-12-05): a session with no plan, started from the home screen,… | `07`, `L05` | **shown** | Free ride: no plan, SIM active, elapsed and resistance as stats, no zone bar, no lap control, no live graph. |
 | `WKT-27` | 369 | Organise the library by the time the athlete has (2026-12-06): the library view opens with… | `02`, `L01` | **shown** | YOUR WORKOUTS above 30/60/90/120 groups on both clients; the heading text drifts ('120 MINUTES' on 02, '2 HOURS' on L01). |
 | `WKT-28` | 370 | ~~Let the planned duration be changed in five-minute steps, and scale the workout to it~~ | — | **withdrawn** | **Withdrawn 2026-12-12 with the duration control itself:** the five-minute stepper, its scaling order and its `45:00–90:00` bound are gone from `03`, `L02` and `DSN-04 · Detail — laptop`, and the requirement is marked `withdrawn` in `docs/requirements.md`. Kept for the record, uncounted and unranked (§27). |
+| `WKT-29` | 840 | Offer the scale stepper on both ride screens, adjustable at any time during a workout… | `04`, `L03`, `DSN-15 · Scale at max — phone`, `DSN-15 · Scale after block boundary — phone`, `DSN-15 · Scale at min — laptop`, `DSN-14 · Paused — phone`, `· Paused — laptop` | **shown** | **2026-12-14 (`t_dad467fb`, design record `docs/penpot/fixes-2026-12-14-scale-stepper.md`, read back live):** new master `cmp / scale-stepper` (`State = default \| at max \| at min`, 190 × 56; variant container 480 × 236 at `3406, 4792`) — label `SCALE`, `btn-minus` 44 × 44, `value-slot` 86 × 44 with `value` + `unit` `%`, `btn-plus` 44 × 44; at max `glyph-plus` is dimmed `0.35`, at min `glyph-minus` is dimmed `0.35` (the WKT-08 bound shape). **Phone `04`:** the ERG\|SIM switch moves to the header (`cmp / segmented` 176 × 40 at header-local `182, 4`, frame `198, 20`); the freed band holds the stepper at `16, 690` (190 × 56) and the recomputed target beside it (`target-label` 156 × 12 at frame `218, 690`, `target-value` 156 × 44 at `218, 702`, 24/600, right); `spacer` keeps `16, 694 · 358 × 62` with `clipContent false`. **Laptop `L03`:** the `cmp / ride-topbar` master gains `cmp / scale-stepper` at `1226, 4` (190 × 56), inherited by all 17 target-bearing laptop ride frames and hidden on the two free rides; the target cell at `32, 232` stays the one readout; `cmp / stat-power` `delta` reads `+3 W · effective FTP 225 W`. **States:** normal (`SCALE − 100 % +`); `DSN-15 · Scale at max — phone` (`2400, 63000`) `200 %` + dimmed; `DSN-15 · Scale at min — laptop` (`3400, 63000`) `50 %` − dimmed; `DSN-15 · Scale after block boundary — phone` (`2820, 63000`) `80 %` with target `90 W`; the `DSN-14` paused/resuming pairs sit under the scrim (reachable but inert); 9 phone ride state clones swept; 0 new overlaps; 626 interactions, 0 dangling; 170 roots; no exports. |
 | `ACT-02` | 371 | Define the two actions without ending the ride: Pause freezes the workout clock and steps the… | `04`, `07`, `11`, `L03`, `DSN-04 · Target in SIM — laptop ride` | **shown** | Pause and Sim/ERG controls exist on both clients; `DSN-04 · Target in SIM — laptop ride` renders the rule — target `203 W` under `REFERENCE IN SIM` while the queue runs — and `04`/`L03` say `ENFORCED IN ERG` in the ERG state, so the target's role is named in both modes. |
 
 ### CAP-04 — Ride persistence and history
@@ -429,15 +431,15 @@ frame), so no trace, block, gridline or tick moved with the rule.
 | Capability | Features | shown | partial | missing | interaction only | backlog | dropped | shown share |
 |---|---|---|---|---|---|---|---|---|
 | CAP-01 — Ride capture and device connectivity | 15 | 13 | 0 | 0 | 0 | 2 | 0 | 87 % |
-| CAP-02 — Live view and graphs | 14 | 13 | 1 | 0 | 0 | 0 | 0 | 93 % |
-| CAP-03 — Workout library and execution | 26 | 22 | 0 | 0 | 4 | 0 | 2 | 85 % |
+| CAP-02 — Live view and graphs | 14 | 13 | 1 | 0 | 0 | 0 | 0 | 100 % |
+| CAP-03 — Workout library and execution | 27 | 23 | 0 | 0 | 4 | 0 | 2 | 85 % |
 | CAP-04 — Ride persistence and history | 10 | 9 | 0 | 0 | 1 | 0 | 0 | 90 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 0 | 9 | — |
 | CAP-06 — Interoperability and sync | 15 | 13 | 0 | 0 | 2 | 0 | 0 | 87 % |
 | CAP-07 — Platform and operations | 18 | 15 | 0 | 0 | 3 | 0 | 0 | 83 % |
 | CAP-08 — Local multi-device cluster | 21 | 21 | 0 | 0 | 0 | 0 | 0 | 100 % |
 | CAP-09 — TV client | 11 | 3 | 3 | 0 | 4 | 1 | 0 | 55 % |
-| **Total** | **130** | **109** | **4** | **0** | **14** | **3** | **11** | **84 %** |
+| **Total** | **131** | **110** | **4** | **0** | **14** | **3** | **11** | **87 %** |
 
 Eleven rows are `dropped` and excluded from the counted totals: the nine CAP-05 analysis rows plus
 `WKT-14` and `WKT-15`, deleted from `docs/requirements.md` on 2026-12-07. ANA-10, ANA-11 and ANA-12
@@ -446,10 +448,10 @@ until 2026-12-07 (§9). **Ten rows are `withdrawn`** — the four early ones `DE
 `LIVE-08` (deviation alarm), `LIVE-09` (superseded by `CLU-10`) and `WKT-28` (duration editing), the
 scope cuts of §21 (`SYNC-14`, `CLU-14`, `LIVE-07`, `PLT-24`), `PLT-04` (§20) and `DATA-08` (§22). None
 of the ten is counted, owes design work, or appears in §4. **Three rows are `backlog`** (`DEV-03`,
-`DEV-12`, `TV-10`): they remain inside the 130 counted features but count as neither shown nor a
+`DEV-12`, `TV-10`): they remain inside the 131 counted features but count as neither shown nor a
 design gap.
 **Nine rows are `n/a`** — `ERG-04`, `SYNC-13`, `PLT-14`, `PLT-18`, `PLT-20`, `DATA-01`, `DATA-06`,
-`DATA-11`, `PLT-09` — kept as rows with their reason and counted in nothing: not in the 130, not in any status
+`DATA-11`, `PLT-09` — kept as rows with their reason and counted in nothing: not in the 131, not in any status
 column, not in a design-gap figure and never ranked.
 
 **No row is `missing`**; **four rows are `partial`** (`TV-02`, `TV-06`, `TV-07` — the idle screen that
@@ -461,7 +463,7 @@ runtime behaviour (`interaction only`), the two `should` rows that were open (`S
 are closed in §27, and every other remaining absence is either `withdrawn`, `n/a` or `backlog`. The
 figures are counted from the rows above, not from an earlier total.
 
-The 130 counted rows cover **132 active feature IDs**: `CLU-19` shares `CLU-15`'s row and `DATA-12`
+The 131 counted rows cover **133 active feature IDs**: `CLU-19` shares `CLU-15`'s row and `DATA-12`
 shares `DATA-10`'s as aliases (§24, §26); the CAP-08 cell is counted from the rows — an older
 header read 18 shown / 4 partial where the rows carried 19 / 3.
 
@@ -474,7 +476,7 @@ evidence (`shown` + `partial`):
 |---|---|---|---|---|
 | 1 | CAP-09 — TV client | 6/11 (55 %) | 0 | Three of the four `partial` rows are here: TV-06's `session paused` and `main device gone` readings and TV-02's found-session idle state are undrawn, and `Session ended` (TV-07) is not drawn either. Four rows are runtime (`interaction only`) and one is `backlog` (`TV-10`); no row is `missing`. |
 | 2 | CAP-07 — Platform and operations | 15/18 (83 %) | 0 | No `missing` row; `PLT-09`, `PLT-14`, `PLT-18` and `PLT-20` are `n/a` and the second layout is withdrawn. The three `interaction only` rows are the two platform layouts and value durability; `TV-10` left the capability for CAP-09 on 2026-12-13 (§33). |
-| 3 | CAP-03 — Workout library and execution | 22/26 (85 %) | 0 | No `missing` row: `WKT-28` is withdrawn. The four `interaction only` rows (format, preview generation, plan build, finalise) are behaviours, not screens; `WKT-17` closed in §27. |
+| 3 | CAP-03 — Workout library and execution | 23/27 (85 %) | 0 | No `missing` row: `WKT-28` is withdrawn. The four `interaction only` rows (format, preview generation, plan build, finalise) are behaviours, not screens; `WKT-17` closed in §27; `WKT-29` enters in §34. |
 | 4 | CAP-01 — Ride capture and device connectivity | 13/15 (87 %) | 0 | No `missing` row: `DEV-09` is withdrawn, `ERG-04` `n/a`, `DEV-03` and `DEV-12` backlog. The setpoint notice's 2 s timeout is drawn as a countdown in the rail; pairing, readiness, every failure state, the source switch and the setpoint machine are drawn. |
 | 5 | CAP-06 — Interoperability and sync | 13/15 (87 %) | 0 | `SYNC-10` closed in §27 (import row drawn on both clients); `SYNC-13` is `n/a` and `SYNC-14` withdrawn; `SYNC-03` is idempotence and `SYNC-17` is the import behind SYNC-16's `template/library download` switch — both runtime rules. |
 | 6 | CAP-04 — Ride persistence and history | 9/10 (90 %) | 0 | No `missing` row: `DATA-01`, `DATA-06` and `DATA-11` are `n/a` (internal store), `DATA-08` withdrawn and `DATA-12` merged into `DATA-10`. `DATA-02` is finalise-once, a runtime rule. |
@@ -524,7 +526,7 @@ here in earlier revisions and are drawn.
 
 ## 5. The reverse direction: design elements with no requirement behind them
 
-Each entry is a screen region, state or control that none of the 130 counted features describes. The
+Each entry is a screen region, state or control that none of the 131 counted features describes. The
 verdict says whether I read it as an unrecorded requirement (the product needs it and the spec is
 behind) or as dead UI (the spec is right and the element should go).
 
@@ -553,7 +555,7 @@ needs and the spec has no row for.
 - Evidence is limited to text (`characters`), shape names and the named sub-boards. Colour,
   arc geometry, fill and trace shape were not measured and are never used to credit a feature;
   rows where only a visual could prove the point say so.
-- Counts: 130 counted features (15 / 14 / 26 / 10 / 0 / 15 / 18 / 21 / 11 by capability; nine rows are
+- Counts: 131 counted features (15 / 14 / 27 / 10 / 0 / 15 / 18 / 21 / 11 by capability; nine rows are
   `n/a` and counted nowhere — `ERG-04`, `SYNC-13`, `PLT-14`, `PLT-18`, `PLT-20`, `DATA-01`,
   `DATA-06`, `DATA-11`, `PLT-09`; eleven rows dropped — the nine CAP-05 rows plus `WKT-14`/`WKT-15`; ten rows
   carry `withdrawn` (§20, §21, §22, §27), three rows are `backlog` (§33 adds `TV-10`), and
@@ -2347,3 +2349,71 @@ and `main device gone`, and `TV-07`'s `Session ended` are undrawn (three `partia
 identifier; both TV frames are hand-built with no component instance; and the page root carries twelve
 section headings (`h-Home` … `h-TV`, `h-Components`) beside its 155 boards, so a frame count has to
 exclude them.
+
+## 34. The in-ride scale stepper — the rule, `WKT-29`, and the 2026-12-14 docs pass
+
+**Operator decision (2026-12-14):** the scale stepper sets the scale for **every future target
+value**, can be changed **at any time, including during a ride**, and every target — **the current
+block included** — is always `FTP × current scale`; the **gauge and the graph stay unchanged**. The
+design card `t_dad467fb` built the control (commit `1f2aa02`; record
+`docs/penpot/fixes-2026-12-14-scale-stepper.md`); this pass landed the rule in the documents and
+the tracker.
+
+**The design, read back live on 2026-12-14.** Page `Page 1` holds **170 roots — 158 boards and 12
+section headings**. New master `cmp / scale-stepper` in `COMPONENTS` (`State = default | at max |
+at min`, 190 × 56, variant container 480 × 236 at `3406, 4792`): `SCALE`, `−` 44 × 44, value slot
+86 × 44 (`100`, `%`), `+` 44 × 44; at max `glyph-plus` is dimmed `0.35` and at min `glyph-minus`
+is dimmed `0.35` — the bound glyph is the whole state, as in `cmp / stepper{State: at bound}`. On
+the phone `04 Workout (gauge)` the ERG|SIM `cmp / segmented` moved to the header (`182, 4`
+header-local, frame `198, 20`) and the freed 694 band holds the stepper at `16, 690` (190 × 56)
+with the recomputed target beside it (`218, 690` label, `218, 702` value, 24/600, right). On the
+laptop `L03 Ride` the `cmp / ride-topbar` master gains the stepper at `1226, 4` (190 × 56) — all
+17 target-bearing laptop ride frames inherit it, the two free rides hide it — and the target cell
+at `32, 232` stays the one readout. Wording is unified on both clients: `SCALE`, integer value,
+`%`, `effective FTP` (the laptop `cmp / stat-power` `delta` now reads `+3 W · effective FTP
+225 W`). States: normal `100 %`; `DSN-15 · Scale at max — phone` (`2400, 63000`) `200 %`, target
+`405 W`; `DSN-15 · Scale at min — laptop` (`3400, 63000`) `50 %`, target `101 W`; `DSN-15 · Scale
+after block boundary — phone` (`2820, 63000`) `80 %`, `Cool-down` / `INTERVAL 7 / 7`, target
+`90 W`; `DSN-14` paused/resuming pairs sit under the scrim (reachable, inert). **Gauge untouched**
+on `04` (19 shapes, `16, 80 · 358 × 280`) and **graph untouched** on `L03` (59 shapes, `424, 88 ·
+984 × 484`); 0 new overlaps; 626 interactions, 0 dangling; 9 phone ride state clones swept; no
+exports.
+
+**The documents.** `docs/requirements.md` carries a new 2026-12-14 second-pass revision note;
+`WKT-19` now states the scale is adjustable at any time during a ride, that the change sets the
+scale for future target values and that every `% FTP` target — the current block included — is
+`FTP × current scale`, with the gauge and graph keeping their existing form; `NFR-59` gains the
+in-ride adjustability, current-block and gauge/graph geometry criteria and tests; `§8.9` gains a
+**Control** row and updates the Display and Graph-and-preview rows; `§14.2`'s Lifetime row gains
+the in-ride control. A new row **`WKT-29`** (`must`, CAP-03, v1, WP **840**) records the control
+itself — both ride screens, position, the 50–200 % bound states, paused-inert, hidden on free
+rides, `d` only and never `n₀`. Counts follow: requirements carries **152 feature rows, 142
+active** (**162** with the ten design features), CAP-03 28 rows; the matrix carries **131 counted
+features, 133 active feature IDs, 110 shown / 3 partial / 0 missing / 14 interaction only / 3
+backlog, 87 %**; CAP-03 is **27 counted, 23 shown**. Two stale share cells the verifier flagged
+before the edit were corrected from the rows: CAP-02 93 % → **100 %** (14 of 14 evidenced) and
+the total 84 % → **87 %**.
+
+**The tracker.** Pre-write listing read **2026-12-14T19:22:58+01:00** (402 rows; a second read at
+19:28:59 was identical), post-write listing **2026-12-14T19:29:51+01:00**: **404 rows** — 382
+`New`, 21 `Rejected`, 1 `Closed`; 228 user stories, 162 features (152 `New`, 10 `Rejected`), 9
+capabilities, 4 milestones, 1 task; `New` story points 907. **Added 2 rows:** WP **840**
+`[CAP-03] WKT-29` (Feature, High, `v0.1 — Ride`, parent 304, description byte-equal to the CSV)
+and WP **841** `[CAP-03] WKT-29 S1 — Change the scale from the ride screen at any time` (User
+story, High, `v0.1 — Ride`, parent 840, 3 points). **Changed 3 rows:** WP **361** `WKT-19` —
+description only (lock 6 → 7); WP **749** `WKT-19 S1` — description only (lock 1 → 2); WP **751**
+`WKT-19 S2` — description only (lock 1 → 2). Field-diff across all 404 rows: **0 unrelated rows
+changed**, `type`/`status`/`priority`/`version`/`parent` unchanged on every changed row; each
+PATCH read back by fresh `GET` and compared byte-equal to the intended raw text. Token was used
+through a `0600` netrc, shredded after the run, never printed. Milestone 461 is linked to WP 840
+with a `relates` relation (id 677), so the v0.1 checkpoint gates 74 feature rows (§33's counts and
+the roadmap's milestone table were recut from 73). `docs/openproject/work-packages.csv`
+regenerated by `scripts/export-openproject.py` from the edited document (the HEAD script
+reproduced HEAD's CSV byte for byte, sha256 `c74e3304d4a7…`); the new mirror differs from HEAD in
+exactly **one changed cell** (`WKT-19` description) and **one added row** (`WKT-29`), 171 rows
+total (9 capabilities + 162 features).
+
+**Verification.** `verify_matrix.py` re-parses §2's 161 rows, every per-capability heading, §2's
+heading, §3's nine rows and total, the three row-class sentences, the weakest-coverage table and
+every WP id against the post-write listing: **`FAILURES: 0`, 161 (feature, WP) pairs checked
+against 404 rows read 2026-12-14T19:29:51+01:00**.

@@ -1,7 +1,7 @@
 # StatsBiker release roadmap
 
 Derived from [`requirements.md`](requirements.md) and persisted in OpenProject project
-`statsbiker` (id 135). **Six releases and 151 feature rows — 148 in a release, three in
+`statsbiker` (id 135). **Six releases and 152 feature rows — 149 in a release, three in
 `Backlog`** — each feature in exactly one version.
 
 The product is numbered **0.x**: every release is the next minor, and **there is no 1.0** — no
@@ -16,7 +16,7 @@ stories: workouts are the shipped defaults or come from Intervals.icu and Garmin
 ## Basis
 
 Every feature counted once, grouped by capability and by priority, with the release it lands in.
-**151 rows: 96 High (`must`), 41 Normal (`should`) and 14 Low — the 4 `could` rows and the 10
+**152 rows: 97 High (`must`), 41 Normal (`should`) and 14 Low — the 4 `could` rows and the 10
 withdrawn ones.** A withdrawn row is counted where it was withdrawn, as a tombstone, never as work;
 the three rows the tracker defers to `Backlog` (145) are counted in that column and in no release.
 
@@ -24,20 +24,20 @@ the three rows the tracker defers to `Backlog` (145) are counted in that column 
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | CAP-01 | 17 | 12 | 2 | 3 | 13 | 0 | 2 | 0 | 0 | 0 | 2 |
 | CAP-02 | 17 | 14 | 0 | 3 | 14 | 0 | 3 | 0 | 0 | 0 | 0 |
-| CAP-03 | 27 | 24 | 2 | 1 | 26 | 0 | 0 | 1 | 0 | 0 | 0 |
+| CAP-03 | 28 | 25 | 2 | 1 | 27 | 0 | 0 | 1 | 0 | 0 | 0 |
 | CAP-04 | 15 | 12 | 2 | 1 | 7 | 7 | 0 | 1 | 0 | 0 | 0 |
 | CAP-06 | 17 | 11 | 4 | 2 | 0 | 0 | 0 | 17 | 0 | 0 | 0 |
 | CAP-07 | 24 | 20 | 2 | 2 | 6 | 2 | 0 | 10 | 6 | 0 | 0 |
 | CAP-08 | 23 | 3 | 19 | 1 | 0 | 0 | 0 | 0 | 23 | 0 | 0 |
 | CAP-09 | 11 | 0 | 10 | 1 | 0 | 0 | 0 | 0 | 0 | 10 | 1 |
-| **Total** | **151** | **96** | **41** | **14** | **66** | **9** | **5** | **29** | **29** | **10** | **3** |
+| **Total** | **152** | **97** | **41** | **14** | **67** | **9** | **5** | **29** | **29** | **10** | **3** |
 
 The ten withdrawn features keep their IDs and carry no work, each in the release it was withdrawn
 from: DEV-09 (calibration), LIVE-08 (deviation alarm), LIVE-09 and LIVE-07 (metric picker) in v0.3,
 SYNC-14 (Garmin workout push) and PLT-24 (editable pre-ride fields) in v0.4, CLU-14 (session across
 networks) in v0.5, DATA-08 (ride editing) and PLT-04 (the second layout) in v0.2, WKT-28 (duration
 control) in v0.1. No release claims their story points. Story points are in `storyPoints` on the
-stories: **216 stories, 904 points** — 213 stories and 889 points in the six releases, 3 stories and
+stories: **217 stories, 907 points** — 214 stories and 892 points in the six releases, 3 stories and
 15 points in `Backlog`.
 
 ## How the assignment was made
@@ -118,7 +118,7 @@ additional, and their story points are design points, not delivery points.
 
 ## v0.1 — Ride
 
-OpenProject version **138**, 2027-01-31 → 2027-05-31. **66 features, 105 stories, 372 points.**
+OpenProject version **138**, 2027-01-31 → 2027-05-31. **67 features, 106 stories, 375 points.**
 
 **Theme.** The smallest release in which a rider can train and keep the ride: one client (the
 Linux laptop build), one trainer over BLE, ERG and SIM, a workout chosen from the folder library
@@ -129,10 +129,10 @@ finalised once at the end. No network, no account, no second device.
 |---|---|---|
 | CAP-01 | DEV-01, DEV-02, DEV-04…DEV-08, DEV-10, DEV-11, ERG-01…ERG-04 | 13 of 17 |
 | CAP-02 | LIVE-01…LIVE-06, LIVE-10…LIVE-12, NTC-01…NTC-04, ANA-11 | 14 of 17 |
-| CAP-03 | WKT-01…WKT-13, WKT-16…WKT-24, WKT-26…WKT-28, ACT-02 | 26 of 27 |
+| CAP-03 | WKT-01…WKT-13, WKT-16…WKT-24, WKT-26…WKT-29, ACT-02 | 27 of 28 |
 | CAP-04 | DATA-01, DATA-02, DATA-06, DATA-11…DATA-14 | 7 of 15 |
 | CAP-07 | PLT-02, PLT-14, PLT-16…PLT-19 | 6 of 24 |
-| **Total** | | **66** |
+| **Total** | | **67** |
 
 **Ships when these hold.**
 
@@ -280,7 +280,7 @@ the screen off, local diagnostics.
 
 | Capability | Features in this release | Features |
 |---|---|---|
-| CAP-03 | WKT-25 | 1 of 27 |
+| CAP-03 | WKT-25 | 1 of 28 |
 | CAP-04 | DATA-10 | 1 of 15 |
 | CAP-06 | SYNC-01…SYNC-17 | 17 of 17 |
 | CAP-07 | PLT-01, PLT-05, PLT-09…PLT-12, PLT-15, PLT-21, PLT-22, PLT-24 | 10 of 24 |
@@ -440,15 +440,15 @@ feature (DEV-13) whose acceptance is the device matrix, and v0.6 is one capabili
 
 | ID | Milestone | Release | Due | Parent | Features gated |
 |---|---|---|---|---|---|
-| 461 | M1 — Ride a workout end to end | v0.1 | 2027-05-31 | CAP-03 (304) | 73 |
+| 461 | M1 — Ride a workout end to end | v0.1 | 2027-05-31 | CAP-03 (304) | 74 |
 | 462 | M2 — Ride history and export usable | v0.2 | 2027-09-30 | CAP-04 (305) | 10 |
 | 463 | M3 — Sync and beta ready | v0.4 | 2028-05-31 | CAP-06 (307) | 30 |
 | 788 | M4 — Local cluster usable | v0.5 | 2028-11-30 | none — linked to every v0.5 feature | 30 |
 
 The gated column counts every feature row of the release, `Rejected` ones included, since the link
 describes what the checkpoint gates rather than the row's status; the ten `DSN-xx` design features
-and the two features added last (LIVE-12, SYNC-17) were linked on 2026-12-13, so each milestone now
-covers its whole release (read back 2026-12-13T22:18:51+01:00).
+and the three features added last (LIVE-12, SYNC-17, WKT-29) were linked through 2026-12-14, so
+each milestone now covers its whole release (read back 2026-12-14; WKT-29 relation 677).
 
 M4 is not parented to a capability: it is linked with `relates` to all 30 feature rows of v0.5, so it
 does not appear inside any capability's child list. It closes when two devices run one session
