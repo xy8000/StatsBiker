@@ -1421,7 +1421,10 @@ shrink and the primary holds its 171.
 the free term; both slots are anchored right, which reproduces the 390 drawing exactly and keeps the
 pair together at 1920 instead of splitting it to a 1556 px hole. Bar-3 is `16 | 114 | 8 | 114 | 8 |
 114 | 16`: three equal slots, an even distribution by construction, so all three scale. Bar-2's floor
-is 390 — below it the fixed pair cannot hold both insets.
+is 390 — below it the fixed pair cannot hold both insets. **Count 2026-12-15 (`t_7c2f5439`):**
+`bottom-bar-2` is **24 instance roots on frames** (+1 `COMPONENTS` sample = 25) after the duplicate
+copy on `04` and on both `DSN-15` phone clones was deleted; the **18** in the 2026-12-12 tables
+above is that day's reading, not the current count.
 
 **Instance pass.** Rules applied a second time, by child name, to all 129 roots — 700 child
 assignments. This session Penpot carried 125 of the 129 from the master save itself (only four
