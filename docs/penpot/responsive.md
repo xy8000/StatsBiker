@@ -769,3 +769,85 @@ Scratch instances and frame clones created at `x 7000–8800`, measured, deleted
 **170 roots**, **0 `TMP-`**, **625 interactions** (506 navigate-to / 85 open-overlay / 34
 close-overlay), **0 dangling**; no exports. Full record:
 `fixes-2026-12-15-bottom-bar-2-below-390.md`.
+
+### `11 Notice dialog` — frame-level constraints, 320 and 480 measured — 2026-12-15
+
+Card `t_7f2cbb89`. File `V01.1`, page `Page 1`; root `11 Notice dialog` at `0, 14236`, **390 × 844**,
+`frame.flex` **still `null`** (3 direct children constraint-driven; 105 nodes incl. frame: **5
+component-instance roots** — `cmp / segmented`, `cmp / notice-badge`, `cmp / scale-stepper`,
+`bottom-bar-3`, `cmp / notice-dialog` — and 100 hand-built nodes). Page **170 roots**, **625
+interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**; no export.
+
+**Mechanism.** The frame stays layout-less; its three direct children are constrained:
+`background-04` and `scrim` `leftright` + `topbottom`, the dialog instance `leftright` + `top`.
+`background-04` (the screen-04 backdrop) was already a flex column (gap 16, padding 16) whose
+`header` / `gauge` / `progress-bar` were `layoutChild.horizontalSizing = fill`; `stats` and `spacer`
+were `fix` and are now **`fill`** (their drawn boxes stay 358 at 390). `bottom-bar` is the column's
+absolute child (`layoutChild.absolute = true`, y 756) and follows through its constraints
+`leftright` + `bottom`; inside the `bottom-bar-3` instance the `bar` surface is `leftright` +
+`topbottom` (`bar-edge` was already `leftright`), so the bar and its hairline follow 320/480 while
+the two visible `fill` slots (primary/next, 8 px gap) shrink evenly. The dialog instance stays a
+flex column; its `head` / `notice-body` / `actions` / `countdown-caption` / `countdown-track` were
+already fill and shrank 326 → 256 / 416 with the instance; the track's `fill` rectangle was
+`left` → `leftright`.
+
+Per-child constraints written (**45 constraint writes + 2 layoutChild fills**, property writes only,
+no resize, no master edit):
+
+| block | children and constraints |
+|---|---|
+| `11 Notice dialog` (direct) | `background-04` `leftright`/`topbottom`; `scrim` `leftright`/`topbottom`; `cmp / notice-dialog` `leftright`/`top` |
+| `background-04` (flex column) | `header`, `gauge`, `progress-bar` unchanged `fill`; `stats`, `spacer` `layoutChild.horizontalSizing` `fix` → `fill`; `bottom-bar` `leftright`/`bottom` (absolute child); `bar` inside the bar instance `leftright`/`topbottom` |
+| `header` | `header` `leftright`; `block-name`, `block-sub` stay `left`; `cmp / segmented` `right` (keeps 16 px right inset) |
+| `gauge` | `gauge-graphic` **`center`** (the 358 × 280 arc group stays a true circle, no horizontal squash); `value-watt`, `unit-watt`, `delta-to-target` `leftright` (centred text keeps centre); `cmp / notice-badge` `right` (8 px inset) |
+| `progress-bar` | 7 `seg` rectangles **`scale`**; `ss-overlay` `leftright`; 4 `ss-mark` rectangles **`scale`** (marks stay on their segments) |
+| `stats` | 11 right-column children **`right`** (`caption-avg`, `average` ×3, right `unit` ×3, time `current` ×2, time `unit` ×2); 5 `label` rows `leftright`; left column `left` (`caption-now`, `current` ×3, left `unit` ×3) |
+| `spacer` | `target-label`, `target-value` `leftright` (right-aligned, keep 16 px right inset); `cmp / scale-stepper` stays `left` |
+| `cmp / notice-dialog` (instance) | `cmp / notice-dialog` `leftright`/`top`; `countdown-track/fill` `leftright`; flex children already `fill` (incl. `action-primary`, 326 → 256 / 416) |
+
+**390 read-back.** Baseline snapshot of all 105 nodes before the write, diffed in a later call after
+the clones were deleted: **0 geometry diffs, 0 ink diffs** (every `px/py/w/h` and `textBounds`
+identical); only the 45 constraint values and the two `layoutChild` fills differ. Frame stays
+`390 × 844` at `0, 14236`, `flex = null`.
+
+**Off-canvas clones — `320 × 844` and `480 × 844`, measured in calls separate from the write and
+from clone creation, then deleted:**
+
+| block | 390 (drawn) | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| frame | 390 × 844 | 320 × 844 | 480 × 844 |
+| `background-04` / `scrim` | 390 × 844 | 320 × 844 | 480 × 844 |
+| `header` (frame-local) | `16, 16` 358 × 48 | `16, 16` **288** × 48 | `16, 16` **448** × 48 |
+| `cmp / segmented` (header-local → frame) | 182 → 198…374 | 112 → **128…304** | 272 → **288…464** |
+| `gauge` | `16, 80` 358 × 280 | `16, 80` **288** × 280 | `16, 80` **448** × 280 |
+| `gauge-graphic` (gauge-local x, w) | 0, 358 | **−35, 358** (arcs 44…244, centred) | **45, 358** (arcs 124…324, centred) |
+| `value-watt` ink (frame-local, centre) | 144.33…245.67 (195) | 109.33…210.67 (**160**) | 189.33…290.67 (**240**) |
+| `cmp / notice-badge` (gauge-local) | 306…350 | **236…280** (8 px inset) | **396…440** (8 px inset) |
+| `progress-bar` (frame-local) | `16, 376` 358 × 12 | `16, 376` **288** × 12 | `16, 376` **448** × 12 |
+| `seg` widths (7) | 69 / 69 / 21 / 69 / 21 / 69 / 28 | **55.51 / 55.51 / 16.89 / 55.51 / 16.89 / 55.51 / 22.53** (ends 288) | **86.35 / 86.35 / 26.28 / 86.35 / 26.28 / 86.35 / 35.04** (ends 448) |
+| `ss-overlay` / `ss-mark` (4) | 358; marks 0 / 71 / 165 / 259, 69 wide | 288; marks **0 / 57.12 / 132.74 / 208.36**, 55.51 wide (on their segs) | 448; marks **0 / 88.85 / 206.48 / 324.11**, 86.35 wide (on their segs) |
+| `stats` | `16, 404` 358 × 274 | `16, 404` **288** × 274 | `16, 404` **448** × 274 |
+| right column ink (frame-local, avg / caption) | 269.09…306 / 315.66…336 | **199.09…236 / 245.66…266** (−70) | **359.09…396 / 405.66…426** (+90) |
+| `label` box (frame-local) | 16…336 (320 wide) | **16…266** (250 wide) | **16…426** (410 wide) |
+| left column ink (`current 218` / `unit W`) | 16…52.91 / 58.90…69.11 | unchanged | unchanged |
+| `spacer` | `16, 694` 358 × 62 | `16, 694` **288** × 62; target ink ends **304** (16 inset) | `16, 694` **448** × 62; target ink ends **464** (16 inset) |
+| `bottom-bar` (frame-local) | `0, 756` 390 × 88 | `0, 756` **320** × 88; `bar`/`bar-edge` **320**; primary **24…160**, next **168…304** (136 each) | `0, 756` **480** × 88; `bar`/`bar-edge` **480**; primary **24…240**, next **248…464** (216 each) |
+| `cmp / notice-dialog` | `16, 288` 358 × 228 | `16, 288` **288** × 228; inner **256** | `16, 288` **448** × 228; inner **416** |
+| dialog `notice-body` ink | 321.81 wide, 2 lines (37.42 high) | **257.43 wide, 3 lines (55.42 high)** — 1.43 px metric overshoot past its 256 box, 14.57 px inside the dialog edge | 412.49 wide, 1 line (37.42 high) |
+| dialog `action-primary` / track fill | 326 | **256** / **256** | **416** / **416** |
+
+**Height proof (extra clone `320 × 927`, measured, deleted):** `background-04` and `scrim` **320 × 927**;
+`bottom-bar` moves to **`0, 839` 320 × 88** (floor 927, flush as drawn); `bar` / `bar-edge` 320;
+dialog stays `16, 288` 288 × 228; header/gauge/progress/stats/spacer keep their y. The vertical anchors work.
+
+**Audit.** 0 painted-shape overlaps new at 320 or 480 (58 visible painted pairs at 390 / 320 / 480);
+0 shapes or inks outside the frame; text-ink-outside-parent count unchanged (6 pre-existing at 390,
+same paths at 320/480); **one new ink-vs-control contact at 320**: `block-name` ink ends at frame x
+**128.99**, `cmp / segmented` starts at frame x **128** (header-local 112) → **0.99 × 16.02 px**
+overlap into the segmented control at its left edge. Header content needs 112.99 + 176 = **288.99**
+in the 288 px column, so the zero-gap floor is frame width **321** (at 480 the gap is **159.01**;
+at 390, 69.01). Type and control sizes are fixed (R5), so no retitle/resize was made; 320 is 0.99 px
+below the header's zero-gap fit.
+
+**Cleanup.** Clones `TMP-11-320`, `TMP-11-480`, `TMP-11-320x927` removed; page back to **170 roots**,
+**0 `TMP-`**, **625 interactions**, **0 dangling**; no export files written to `docs/penpot/exports`.
