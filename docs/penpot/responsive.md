@@ -5635,3 +5635,168 @@ the 40-high box (inside). `zones-note` 2-line ink at 320 is 284.9 × 27.24 in it
 roots**, **0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**; source re-read in a
 later call: 91 / 55 / 107 / 62 nodes, 0 geometry / 0 ink diffs, all four frames `flex = null`,
 direct children 24 / 24 / 24 / 22; no export files written to `docs/penpot/exports`.
+
+### DSN-08 · Permissions — phone · Retention (laptop + phone) — frame-level constraints, 1280/1024 and 320/480 measured — 2026-12-15
+
+Card `t_ea7ed1a2`. File `V01.1`, page `Page 1`; roots `DSN-08 · Permissions — phone` (`0, 33716`,
+390 × 844, 51 nodes, 11 direct, 8 instance roots), `DSN-08 · Retention — laptop` (`438, 31560`,
+1440 × 900, 76 nodes, 22 direct, 4 instance roots), `DSN-08 · Retention — phone` (`0, 34584`,
+390 × 844, 37 nodes, 22 direct, 2 instance roots); all three were read `frame.flex = null` with every
+direct child `left`/`top` (none already responsive, none skipped). Page **170 roots**, **625
+interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**; no export; no
+master edited; **0 new boards, 0 reparents, 0 `layoutChild` writes**.
+
+**Mechanism — Permissions — phone (16 constraint writes on 16 nodes).** All 11 direct children take
+`leftright`/`top`: `cmp / screen-header-phone`, `sec-granted`, 5 × `cmp / perm-row`, `sec-attn`,
+2 × `cmp / pref-row-phone`, `attn-note`. Nested: the `state` text in each of the 5 `perm-row`
+instances takes `right`/`top` (box 250 → **180 → 340** row-local, 108 wide, ink flush to
+`frame − 16`). Already responsive in the instances and left as drawn: header-phone `title-block`
+`fill/fix` + `title` `leftright`/`top`, pref-row-phone `value` `leftright`/`top` (box 124 → **54 →
+214**), `chevron` `right`/`top` (22 at `row − 22`). `check-box`, `check-glyph`, `label` (200),
+`purpose` (220) stay `left`/`top`.
+
+`Permissions — phone` (390 drawn / 320 / 480):
+
+| measure | 390 × 844 (drawn) | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| `cmp / screen-header-phone` | `16, 16` 358 × 48 | **288 × 48** | **448 × 48** |
+| header `title-block` box w | 246 | **176** | **336** |
+| `sec-granted` / `sec-attn` | `16, y` 358 × 16 | **288 × 16** | **448 × 16** |
+| 5 × `cmp / perm-row` | `16, y` 358 × 64 | **288 × 64** | **448 × 64** |
+| row `state` box (w 108) | x 250 row-local | **180** | **340** |
+| row `state` ink right end | 374 = frame − 16 | **304 = frame − 16** | **464 = frame − 16** |
+| row `label` / `purpose` box (fixed) | 200 / 220 | unchanged | unchanged |
+| row `purpose` ink max end → `state` ink start | 248.26 → 332.26 | **248.26 → 262.26** (gap 14.0) | — |
+| 2 × `cmp / pref-row-phone` | `16, y` 358 × 48 | **288 × 48** | **448 × 48** |
+| pref-row `label` (fixed) / `value` box | 206 / 124 | **206 / 54** | **206 / 214** |
+| pref-row `value` ink (row 1 / row 2) | 40.22 / 74.03 × 16.84 | **40.22 / 45.04 × 32.84** (row 2 = 2 lines) | 40.22 / 74.03 × 16.84 |
+| pref-row 2 `value` ink right end (box 276) | 345.97 (box 346) | **278.62** (+2.62 past box) | **436** (box 436) |
+| pref-row 2 `value` ink → `chevron` ink | 369.66 | **299.66** (gap 21.04) | 459.66 |
+| `attn-note` box / ink | 358 × 48 / 352.37 × 27.24 (2 lines) | **288 × 48 / 280.27 × 27.24** (2 lines) | **448 × 48 / 418.54 × 27.24** (2 lines) |
+
+**Mechanism — Retention — laptop (18 constraint writes on 18 nodes).** Frame stays layout-less:
+header + `bottom-rule` `leftright`/`top`; `cmp / nav-rail` + `nav-edge` `left`/`topbottom`;
+`opt-cap-0..2`, `div-0..2`, `never-list`, `never-note` `leftright`/`top`; `consequence` `leftright`/
+`top` (+ its 4 children `consequence-head/-count/-rule/-kept` `leftright`/`top`);
+`cmp / button-primary` **`right`/`top`** (`1216 → 1056 → 800`, ends at `frame − 24`). Fixed
+`left`/`top` and unchanged: `cmp / section-label` (464 box, ink 84.4), `radio-0..2` + `radio-dot`,
+`opt-label-0..2` (700 box ends 996 < 1024), `schedule` (700 box ends 964), `never-label` (600 box
+ends 864).
+
+`Retention — laptop` (1440 drawn / 1280 / 1024):
+
+| measure | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| `cmp / screen-header` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280 × 64 / 1280 × 1** | **1024 × 64 / 1024 × 1** |
+| header `title-block` w / `menu-slot` x | 1036 / 1376 | **876 / 1216** | **620 / 960** |
+| `cmp / nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| `opt-cap-0..2` box w (ink max 308.85) | 800 at x 296 (ends 1096, inset 344) | **640** (inset 344) | **384** (inset 344) |
+| `div-0..2` | 264, y 1152 × 1 | **992 × 1** | **736 × 1** |
+| `consequence` | 264, 320 1152 × 128 | **992 × 128** | **736 × 128** |
+| its head/count / rule/kept box w | 1000 / 1100 | **840 / 940** | **584 / 684** |
+| `cmp / button-primary` | `1216, 812` 200 × 40 | **`1056`** | **`800`** |
+| `never-list` / `never-note` box w (ink 485.44 / 413.46) | 1100 | **940** | **684** |
+
+**Mechanism — Retention — phone (24 constraint writes on 24 nodes).** 18 direct children take
+`leftright`/`top`: `cmp / screen-header-phone`, `sec-keep`, `opt-label-0..2`, `opt-cap-0..2`,
+`div-0..2`, `consequence`, `schedule`, `cmp / button-primary`, `rule-never`, `never-label`,
+`never-list`, `never-note`. Nested: the 4 `consequence` children and `cmp / button-primary/bg` +
+`label` take `leftright`/`top` (6). `radio-0..2` + `radio-dot` stay drawn `left`/`top`.
+
+`Retention — phone` (390 drawn / 320 / 480):
+
+| measure | 390 × 844 (drawn) | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| `cmp / screen-header-phone` | `16, 16` 358 × 48 | **288 × 48** | **448 × 48** |
+| header `title-block` w | 246 | **176** | **336** |
+| `sec-keep` | `16, 84` 358 × 16 | **288 × 16** | **448 × 16** |
+| `opt-label-*` / `opt-cap-*` box w | 320 at x 44 | **250** | **410** |
+| `opt-label` ink max / `opt-cap` ink max | 105.59 / 165.75 | fits 250 | fits 410 |
+| `div-0..2` / `rule-never` | `16, y` 358 × 1 | **288 × 1** | **448 × 1** |
+| `consequence` | `16, 308` 358 × 104 | **288 × 104** | **448 × 104** |
+| its 4 children box w (ink max 235.4) | 326 | **256** | **416** |
+| `schedule` box / ink | 358 × 32 / 267.36 × 14.24 (1 line) | **288 × 32** / 267.36 (1 line) | **448 × 32** |
+| `cmp / button-primary` + `bg` / `label` w | `16, 468` 358 × 48 | **288 × 48** | **448 × 48** |
+| `never-label` | `16, 564` 358 × 16 | **288 × 16** | **448 × 16** |
+| `never-list` box / ink | 358 × 40 / 338.63 × 32.84 (2 lines) | **288 × 40** / **287.36 × 32.84** (2 lines) | **448 × 40** / **437.28 × 16.84** (1 line) |
+| `never-note` box / ink | 358 × 32 / 229.17 × 14.24 (1 line) | **288 × 32** | **448 × 32** |
+
+**Drawn-size read-back.** Baseline snapshot before the first write (51 / 76 / 37 nodes, box +
+`textBounds` ink + text + visibility + constraints); diffed by id in later calls after the writes and
+again after clone cleanup: **0 geometry diffs, 0 ink diffs, 0 text / visibility / type diffs** on all
+three frames; changed pre-existing nodes: Permissions — phone **16** (11 direct + 5 nested `state`),
+Retention — laptop **18** (constraints incl. 2 header/rail nested), Retention — phone **24** (18
+direct + 4 `consequence` children + `bg`/`label`). Frame boxes/positions and `flex = null` unchanged;
+direct children 11 / 22 / 22; direct-child constraint histograms Permissions — phone 11 `leftright/top`;
+Retention — laptop 10 `leftright/top` / 1 `left/topbottom` / 10 `left/top` / 1 `right/top`;
+Retention — phone 18 `leftright/top` / 4 `left/top`. Node counts 51 / 76 / 37 before and after (no
+boards added or reparented).
+
+**Off-canvas clones — 320 × 844 / 480 × 844 (phone), 1280 × 900 / 1024 × 900 (laptop), created
+after the writes at x 20000…26000, y 90000, measured in calls separate from creation and from the
+write, then deleted** (`TMP-PRM-P-320/480`, `TMP-RET-L-1280/1024`, `TMP-RET-P-320/480`):
+
+| frame | nodes | visible box outside frame | ink outside frame | ink outside parent | ink pairs | wraps (changed) |
+|---|---|---|---|---|---|---|
+| Permissions — phone @320 | 51 | 0 | 0 | 1 | 0 | 1 (`pref-row-phone` value 1 → 2 lines) |
+| Permissions — phone @480 | 51 | 0 | 0 | 1 | 0 | 0 (`attn-note` 2 lines at both; ink width 352.37 → 418.54) |
+| Retention — laptop @1280 | 76 | 0 | 0 | 0 | 0 | 0 |
+| Retention — laptop @1024 | 76 | 0 | 0 | 0 | 0 | 0 |
+| Retention — phone @320 | 37 | 0 | 0 | 1 | 0 | 0 (`never-list` stays 2 lines; ink 338.63 → 287.36) |
+| Retention — phone @480 | 37 | 0 | 0 | 1 | 0 | 1 (`never-list` 2 → 1 line; ink 437.28 × 16.84) |
+
+Box-out-of-parent counts are unchanged from the drawn frame: 1 on both phone frames (`title` ink
+32.06 high in the 30-high `title-block`, master-drawn header-phone) and 0 on the laptop frame. The
+phone `.state` ink at 320 sits 14.0 px clear of the `purpose` ink (262.26 vs 248.26) with 0 ink
+pairs; at 480 the gap widens. No visible box lands outside any frame at any measured width.
+
+**Findings (left open, not created here).**
+
+- **`Permissions — phone` `pref-row-phone` value wraps at 320:** `3 of 5 granted` ink 74.03 × 16.84 →
+  **45.04 × 32.84** (2 lines) in the 54-wide value box, ink right edge 278.62 = **2.62 px past** the
+  54 box (276), **21.04 px clear** of the chevron ink (299.66); 0 ink pairs. Row 1 (`Battery`,
+  40.22 × 16.84) stays one line. Same class as the L07 / Data & privacy / Heart-rate zones phone
+  value wraps.
+- **`Permissions — phone` `perm-row` `purpose` and `state` boxes overlap at 320:** `purpose` box
+  48..268, `state` box 196..304 (72 px transparent-text box overlap); inks keep a 14.0 px gap and
+  0 ink pairs (`state` ink right-aligned flush to frame − 16).
+- **`Retention — phone` `never-list` sits 0.64 px under its box at 320:** ink 287.36 × 32.84 in the
+  288-wide box (2 lines, 0 ink outside frame, 0 pairs); at 480 it unwraps to 437.28 × 16.84 (1 line).
+- **`Retention — laptop` `opt-cap-*` boxes keep a 344 px right inset:** drawn 800 at x 296 ends 1096;
+  `leftright` gives 640 / 384 at 1280 / 1024 with inset 344; max ink 308.85 fits 384 (slack 75.15).
+- **Pre-existing overshoots, identical at drawn size:** header-phone `title` ink 32.06 in its 30-high
+  `title-block` on both phone frames (`title` box 176 wide at 320; ink 125.18 / 101.47 fits).
+- **Pre-shell chrome unchanged:** `Retention — laptop` carries `cmp / nav-rail` + `cmp / screen-header`
+  (not `cmp / laptop-shell`); both phone frames carry `cmp / screen-header-phone`; no `bottom-bar`.
+- **Masters untouched.** `cmp / screen-header`, `cmp / nav-rail`, `cmp / section-label`,
+  `cmp / button-primary`, `cmp / screen-header-phone`, `cmp / perm-row`, `cmp / pref-row-phone` carry
+  no edit; all `state` / `bg` / `label` / `bottom-rule` / `nav-edge` constraint writes are per-instance
+  copies (verified on clones, not only on the source).
+
+**Traps this pass measured.**
+
+- **Constraint writes on instance-internal children stick per copy without touching the master:**
+  `perm-row/state` → `right`/`top` on 5 instances and `button-primary/bg` + `label` → `leftright`/`top`
+  on the phone/retention copies (plus `screen-header/bottom-rule`, `nav-rail/nav-edge`) all read back
+  in a later call and behave on clones; masters stay editable for other frames.
+- **`perm-row` `state` is `align: right`**, so a `right` anchor keeps the 108-wide box 108 wide and
+  the ink flush at `frame − 16` at both 320 and 480; leaving it `left` pushes the box to x 250 in a
+  288-wide row (ink ends 358, 38 px past the frame).
+- **`pref-row-phone` nested `value`/`chevron` already carry `leftright`/`right`** on the instances
+  (drawn), so only the row itself needs `leftright`; the 320 value box is 54 wide and the long value
+  wraps (finding above), while the `chevron` box keeps its 22 width at `row − 22`.
+- **`attn-note` changes line breaks without changing line count** (ink width 352.37 / 280.27 /
+  418.54 at 390 / 320 / 480, height 27.24 = 2 lines, 48-high box); a `wrap` counter that only checks
+  ink height would call 480 unchanged while the break moved.
+- **Retention laptop reuses the Delete old rides rules verbatim** (`opt-cap-*` and `never-*`
+  `leftright` with the drawn 344 px right inset on caps; `button-primary` `right` → `1056` / `800`;
+  `consequence` + 4 children `leftright`); the phone reuses the DSN-08 phone rules minus the dialog
+  (`never-list` at 320 lands 0.64 px inside its box, no shrink rule needed).
+- **Cloned-frame node counts exclude the frame itself** if the walker starts at `f.children`; add 1
+  when comparing against the baseline snapshot that includes the frame (50/75/36 → 51/76/37 here).
+
+**Cleanup.** Clones `TMP-PRM-P-320`, `TMP-PRM-P-480`, `TMP-RET-L-1280`, `TMP-RET-L-1024`,
+`TMP-RET-P-320`, `TMP-RET-P-480` removed; page back to **170 roots**, **0 `TMP-`**, **625
+interactions** (506 / 85 / 34), **0 dangling**; source re-read in a later call: 51 / 76 / 37 nodes,
+0 geometry / 0 ink / 0 text-visibility diffs, all three `flex = null`, direct children 11 / 22 / 22;
+no export files written to `docs/penpot/exports`.
