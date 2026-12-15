@@ -5164,3 +5164,217 @@ the `read-only ride` pass, the constraint writes on the texts did **not** trigge
 `TMP-PA-1024`, `TMP-TO-1280`, `TMP-TO-1024` removed; page back to **170 roots**, **0 `TMP-`**,
 **625 interactions** (506 / 85 / 34), **0 dangling**; no export files written to
 `docs/penpot/exports`.
+
+### DSN-08 · Backup & restore (laptop + phone) · Data & privacy (laptop + phone) — frame-level constraints, 1280/1024 and 320/480 measured — 2026-12-15
+
+Card `t_f78a351c`. File `V01.1`, page `Page 1`. Four root boards, `frame.flex` **still `null`**:
+`DSN-08 · Backup & restore — laptop` (`438, 27768`, 1440 × 900, 72 nodes incl. frame, 21 direct
+children), `DSN-08 · Backup & restore — phone` (`0, 30244`, 390 × 844, 32, 20), `DSN-08 · Data &
+privacy — laptop` (`438, 28716`, 1440 × 900, 139 → **142** nodes after the column wrapper, 18 → **4**
+direct children), `DSN-08 · Data & privacy — phone` (`0, 31112`, 390 × 844, 41, 14). Page **170
+roots**, **625 interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**,
+**0 `TMP-`**; no export; no master edited.
+
+**Mechanism.** 106 constraint property writes on 106 nodes (23 / 22 / 47 / 14 — 105 pre-existing
+plus the new wrapper) and **20 `layoutChild` sizing writes** on `Data & privacy — laptop` only (2
+columns `fill`/`fix`, 9 × `label-block` `fill` + `maxWidth 320`, 9 × `value-block` `fill` +
+`maxWidth 240`); **3 new boards** (`privacy-columns`, `col-device`, `col-out`), **15 reparents**; no
+`resize`, no layout mode on any frame, no master edit. Three bodies stay hand-built absolute and
+take constraints alone — chrome, `leftright` on every full-width line/text (the drawn box shrinks
+with the frame by the same delta, and every laptop text stays one line), `right` with the drawn
+24 px (laptop) / 16 px (phone) inset on trailing controls, `nav-rail` + `nav-edge` `topbottom`,
+and `bottom` on the phone `cmp / button-primary` (60 px inset, proven on a 390 × 1200 clone).
+`Data & privacy — laptop` is a 560 + 32 + 560 two-column body like L07: the pair sits in one
+transparent flex row (`privacy-columns`, `264, 96`, 1152 × 394, `fills = []`, `strokes = []`,
+`clipContent = false`, `columnGap 32`, padding 0, `alignItems start`) whose columns are
+`horizontalSizing fill` / `verticalSizing fix`; the columns stay layout-less and their children
+follow by `leftright`; each of the nine `pref-row-wide` instances gets the capped-fill pair so the
+two text columns shrink together instead of the value column collapsing (see trap).
+
+**Per-child constraints written:**
+
+| frame | children and constraints |
+|---|---|
+| `Backup & restore — laptop` (23) | `cmp / screen-header` `leftright`/`top`; its `bottom-rule` `leftright`/`top`; `cmp / nav-rail` `left`/`topbottom`; its `nav-edge` `left`/`topbottom`; 16 `leftright`/`top`: `sec-restore`, `file-1`, `file-1-meta`, `div-1`, `file-2`, `file-2-meta`, `file-2-why`, `div-2`, `sec-how`, `how-1`, `how-2`, `how-3`, `replica-note`, `auto-note`, `sec-contains`, `contains-1`; 3 `right`/`top`: `cmp / button-secondary`, `file-2-flag`, `cmp / button-primary` |
+| `Backup & restore — phone` (22) | `cmp / screen-header-phone` `leftright`/`top`; 17 `leftright`/`top`: `sec-restore`, `file-1`, `file-1-meta`, `div-1`, `file-2`, `file-2-meta`, `file-2-why`, `div-2`, `sec-how`, `how-1`, `how-2`, `how-3`, `replica-note`, `div-3`, `sec-contains`, `contains-1`, `cmp / button-primary` (also `bottom`); 2 `right`/`top`: `restore-hit`, `file-2-flag`; inside `cmp / button-primary`: `bg`, `label` `leftright`/`top` |
+| `Data & privacy — laptop` (47) | chrome 4: `cmp / screen-header` `leftright`/`top`, its `bottom-rule` `leftright`/`top`, `cmp / nav-rail` `left`/`topbottom`, its `nav-edge` `left`/`topbottom`; `about` `leftright`/`top`; new `privacy-columns` `leftright`/`top`; `col-device` 6: `sec-device`, 5 rows `leftright`/`top` (`cmp / button-secondary` stays `left`/`top`, 200 × 40); `col-out` 8: `sec-out`, 4 rows, `out-note`, `export-label`, `export-guarantee` `leftright`/`top`; inside each of the 9 rows: `label` `leftright`/`top`, `value` `leftright`/`top`, `divider` `leftright`/`top` (27) |
+| `Data & privacy — phone` (14) | all 14 direct children `leftright`/`top`: `cmp / screen-header-phone`, `sec-device`, 6 × `cmp / pref-row-phone`, `sec-out`, `out-note`, `sec-wk`, `wk-note`, `about`, `export-guarantee` |
+
+**Drawn-size read-back.** Baseline snapshot of all four subtrees before the first write (284
+nodes, stored in the plugin `storage` under `t_f78a351c_base`), keyed by id and diffed in later
+calls after the writes, after the reparent fix and again after the clones were deleted: **0
+geometry diffs** (every `x/y/w/h` identical), **0 ink diffs** (every `textBounds` identical), **0
+text / fill / stroke / visibility / opacity diffs**, **0 missing**, **3 added** (`privacy-columns`
+1152 × 394 at `264, 96`, `col-device` 560 × 360, `col-out` 560 × 394). 105 pre-existing nodes
+carry the new constraint values and 20 nodes the new `layoutChild` sizings; frames stay at their
+drawn boxes, `flex = null`. Drawn-size audit (baseline): `Backup & restore — laptop` 65 visible
+nodes — 1 box outside frame (`cmp / button-secondary/label`, pre-existing), 0 ink outside, 0 ink
+pairs; the other three frames 0 / 0 / 0.
+
+**Off-canvas clones — 9 created / 9 deleted** (BRL & DPL at 1280 / 1024, BRP & DPP at 320 / 480,
+plus one taller `TMP-BRP-390H`), measured in calls separate from the write and from clone
+creation, then deleted (`TMP-DPL-1280/1024` were re-made after the row fix, see trap).
+
+`Backup & restore — laptop` (1440 × 900 drawn / 1280 / 1024):
+
+| measure | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| `cmp / screen-header` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280 × 64 / 1280 × 1** | **1024 × 64 / 1024 × 1** |
+| header `title-block` w / `menu-slot` x | 1036 / 1376 | **876 / 1216** | **620 / 960** |
+| `cmp / nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| `sec-restore` / `sec-how` / `sec-contains` box | 800 × 16 | **640 × 16** | **384 × 16** |
+| `file-1` / `file-2` box (ink 131.34 × 20.04) | 700 × 20 | **540** | **284** |
+| `file-1-meta` box (ink 270.87) / `file-2-meta` (187.51) | 760 × 18 | **600** | **344** |
+| `file-2-why` box (ink 144.56) | 900 × 18 | **740** | **484** |
+| `cmp / button-secondary` x | 1284 (right inset 24) | **1124** | **868** |
+| `div-1` / `div-2` | 264, 1152 × 1 | **264, 992 × 1** | **264, 736 × 1** |
+| `file-2-flag` box x / ink right edge | 1180 / 1416 | **1020 / 1256** | **764 / 1000** |
+| `how-1…3`, `replica-note`, `auto-note`, `contains-1` box | 1100 × 20 | **940** | **684** |
+| their ink (w × h) | 378.25 / 489.36 / 412.71 / 373.18 / 390.36 / 589.27 × 16.84 / 14.24 | unchanged | unchanged (1 line) |
+| `cmp / button-primary` x | 1216 (right inset 24) | **1056** | **800** |
+
+0 ink pairs, 0 ink outside frame, 0 visible box outside frame beyond the pre-existing 200-wide
+`button-secondary/label`. Every content text stays one line at both widths (widest ink 589.27 in
+684 px at 1024).
+
+`Backup & restore — phone` (390 drawn / 320 / 480):
+
+| measure | 390 × 844 | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| `cmp / screen-header-phone` | `16, 16` 358 × 48 | `16, 16` **288 × 48** | `16, 16` **448 × 48** |
+| header `title-block` w / `action-slot` x (frame) | 246 / 330 | **176 / 260** | **336 / 420** |
+| `sec-restore` / `div-1…3` / `sec-how` / `sec-contains` | `16, y` 358 | **288** | **448** |
+| `file-1` / `file-1-meta` / `file-2` / `file-2-meta` box | 280 | **210** | **370** |
+| `restore-hit` x (88 × 44, right inset 16) | 286 | **216** | **376** |
+| `file-2-flag` box x / ink right edge | 296 / 374 | **226 / 304** | **386 / 464** |
+| `file-2-why` / `how-1…3` / `replica-note` / `contains-1` box | 358 | **288** | **448** |
+| `how-1` ink | 258.28 × 16.84 | 258.28 × 16.84 | 258.28 × 16.84 |
+| `how-2` ink | 290.77 × 16.84 | **242.33 × 32.84** (2 lines) | 290.77 × 16.84 |
+| `how-3` ink | 297.4 × 16.84 | **267.95 × 32.84** (2 lines) | 297.4 × 16.84 |
+| `contains-1` ink | 333.08 × 32.84 | 255.88 × 32.84 | **379.1 × 16.84** (1 line) |
+| `cmp / button-primary` box | `16, 736` 358 × 48 | **288 × 48** | **448 × 48** |
+
+0 ink pairs and 0 ink outside frame at 480; at 320 two ink pairs from the wrapped `how-2` /
+`how-3` (see findings). **Height proof** (`TMP-BRP-390H`, 390 × 1200): `cmp / button-primary`
+moves 736 → **1092** (358 × 48, bottom inset **60** kept); `bg` / `label` follow; everything
+above (`sec-restore` 84, `how-1` 292, `div-3` 404, `contains-1` 444) keeps its y.
+
+`Data & privacy — laptop` (1440 × 900 drawn / 1280 / 1024):
+
+| measure | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| `cmp / screen-header` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280 × 64 / 1280 × 1** | **1024 × 64 / 1024 × 1** |
+| header `title-block` w / `menu-slot` x | 1036 / 1376 | **876 / 1216** | **620 / 960** |
+| `cmp / nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| `privacy-columns` (new) | `264, 96` 1152 × 394 | **992 × 394** | **736 × 394** |
+| `col-device` / `col-out` (x frame) | 264 / 856, 560 × 360 / 560 × 394 | **480 × 360 / 480 × 394 (776)** | **352 × 360 / 352 × 394 (648)** |
+| 9 rows + `sec-device` / `sec-out` | 560 × 56 / 560 × 18 | **480 × 56 / 480 × 18** | **352 × 56 / 352 × 18** |
+| row `label-block` / `label` box | 320 | **240** | **176** |
+| row `value-block` / `value` box | 240 at 320 | **240 at 240** | **176 at 176** |
+| row `value` ink right edge (left / right col) | 824 / 1416 | **744 / 1256** | **616 / 1000** |
+| row `divider` | 560 × 1 | **480 × 1** | **352 × 1** |
+| `cmp / button-secondary` | `264, 416` 200 × 40 | unchanged | unchanged |
+| `out-note` box / ink | 560 × 48 / 527.87 × 27.24 | **480 × 48** / 480.92 × 27.24 | **352 × 48** / 328.37 × 27.24 |
+| `export-label` x / box | 848 / 560 × 16 | **768** / 480 × 16 | **640** / 352 × 16 |
+| `export-guarantee` box / ink | 560 × 34 / 539.19 × 27.24 | **480 × 34** / 447.52 × 27.24 | **352 × 34** / **339.51 × 40.24** (3 lines) |
+| `about` box / ink | 264, 500 900 × 16 / 141.63 × 14.24 | **740 × 16** | **484 × 16** |
+
+0 ink pairs, 0 ink outside frame, 0 visible box outside frame at 1280 and 1024; labels stay one
+line (max ink 117.58 in 176 px at 1024); all nine values stay one line at both widths. `col-out`
+keeps the 32 px gap (`264 + 480 + 32 = 776`, `264 + 352 + 32 = 648`) and the right column ends at
+`frame − 24` (1256 / 1000).
+
+`Data & privacy — phone` (390 drawn / 320 / 480):
+
+| measure | 390 × 844 | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| `cmp / screen-header-phone` | `16, 16` 358 × 48 | **288 × 48** | **448 × 48** |
+| header `title-block` w / `action-slot` x (frame) | 246 / 330 | **176 / 260** | **336 / 420** |
+| `sec-device` / `sec-out` / `sec-wk`, `out-note`, `wk-note`, `about`, `export-guarantee` | `16, y` 358 | **288** | **448** |
+| 6 × `cmp / pref-row-phone` | `16, y` 358 × 48 | **288 × 48** | **448 × 48** |
+| row `label` box | 206 | 206 (unchanged) | 206 (unchanged) |
+| row `value` box x / w | 206 / 124 | **206 / 54** | **206 / 214** |
+| row `chevron` box x (frame) | 352 | **282** | **442** |
+| `out-note` ink | 355.04 × 27.24 | 278.97 × 27.24 | 442.32 × 27.24 |
+| `export-guarantee` ink | 343.59 × 27.24 | 257.91 × 27.24 | **368.75 × 14.24** (1 line) |
+
+0 ink pairs, 0 ink outside frame, 0 visible box outside frame at 320 and 480. Row values wrap at 320
+(see findings).
+
+**Nodes that follow** (visible, box-compared at both widths): `Backup & restore — laptop` 31 of
+65 (the 8 header nodes, the 3 `button-secondary` and 3 `button-primary` nodes, and all 17 content
+nodes; the 34 unchanged are the fixed 240-wide rail subtree, `back` / `chevron` and hidden
+`subtitle`); `Backup & restore — phone` 26 of 29 (the 3 unchanged are `back-block` / `back` /
+`back-glyph`); `Data & privacy — laptop` 80 of 117 (8 header nodes, wrapper 1 + columns 2 +
+`about` 1 + `sec-device` / `sec-out` / `out-note` / `export-label` / `export-guarantee` 5 + 63
+row-internal nodes; the 37 unchanged are the 32-node nav-rail subtree, header `back` / `chevron`
+and `cmp / button-secondary` with `bg` / `label`); `Data & privacy — phone` 29 of 38 (the 9
+unchanged are `back-block` / `back` / `back-glyph` and the 6 fixed 206-wide row labels).
+
+**Findings — left open, not created here.**
+
+- **`Backup & restore — phone` `how-2` / `how-3` wrap at 320:** 2 ink pairs at 320 (`how-1 ×
+  how-2` 203.52 px², `how-2 × how-3` 2142.16 px²), 0 at 390 / 480. `how-2` ink 242.33 × 32.84 (2
+  lines, top 309.78 = 6.22 px above its 316 box, bottom 342.62); `how-3` ink 267.95 × 32.84 (top
+  333.78, bottom 366.62). One line needs ink 297.4 → box 297.4 → **frame 345.4**; 320 is the copy
+  floor. Shorter copy or a wrap rule is a design decision.
+- **`Data & privacy — laptop` `export-guarantee` wraps to 3 lines at 1024:** ink 339.51 × 40.24
+  in its 34-high box (ink 455.28 … 495.52 — 5.52 px below the box, 4.48 px above `about` at 500),
+  2 lines at 1440 / 1280 (ink height 27.24), 0 ink collision at any width.
+- **`Data & privacy — phone` `pref-row-phone` values wrap at 320:** 4 of 6 — `Rides stored`
+  40.15 × 32.84, `Retention` 52.94 × 32.84, `Value` 38.51 × 32.84 (2 lines), `Templates` 51.99 ×
+  48.84 (3 lines) — in the 54-wide `value` box; `Last backup` (34.42) and `Ride upload` (16.22)
+  stay one line. Ink right overshoot **2.62 px** past the 54 box (the recorded L07 note); 0 ink
+  pairs (chevron ink starts 299.66 vs deepest value ink right 278.62); `Templates` ink bottom
+  556.62 = 0.62 px past its 48-high row, next `wk-note` at 564. 0 at 480 (all six one line).
+- **`Backup & restore — laptop` `cmp / button-secondary` label: off-centre and 44 px past the
+  frame, pre-existing at drawn size.** The instance is 132 × 40 at `1284, 138` but its `label`
+  still carries the master's 200-wide box (`1284 … 1484`, 44 px past the 1440 frame; same 44 px at
+  1280 / 1024): ink `1362.58 … 1405.42` is centred 34 px right of the button centre (`1350`),
+  10.58 px from the button's right edge and 78.58 from its left. Box and ink stay as drawn; ink
+  stays inside the frame at all widths.
+- **`Data & privacy — laptop` `export-label` / `export-guarantee` sit 8 px left of the column
+  grid** (drawn x 848 vs column 856; 768 vs 776 at 1280, 640 vs 648 at 1024) — the `leftright`
+  constraint keeps the drawn offset.
+- **Pre-existing glyph overshoots, identical at 1440:** header-phone `title` ink 32.06 high in
+  its 30-high `title-block` (1.13 px, both phone frames); rail icons ink 26.86–30.58 in 24-high
+  boxes (rail fixed, unchanged).
+- **All four frames still carry the pre-shell chrome** (`cmp / nav-rail` + `cmp / screen-header`
+  on both laptop frames, not `cmp / laptop-shell`): the 4 chrome writes reproduce the shell
+  numbers at 1280 / 1024 (header 1280 / 1024, `title-block` 876 / 620, `menu-slot` 1216 / 960,
+  rail 240 × 900, `nav-edge` 900 high). `about` on `Data & privacy — laptop` stays a frame-level
+  line (900 → 740 → 484) below both columns.
+- **Masters untouched.** `cmp / screen-header`, `cmp / nav-rail`, `cmp / screen-header-phone`,
+  `cmp / pref-row-wide`, `cmp / pref-row-phone`, `cmp / button-primary`, `cmp / button-secondary`
+  carry no edit; the shell overrides (`bottom-rule`, `nav-edge`) are per-frame instance writes,
+  as recorded for L06 / the DSN-10 cards.
+
+**Traps this pass measured.**
+
+- **`setParentXY` is parent-relative, `.x` is page-absolute.** Reparenting the 15 column children
+  and then passing the frame-relative offset (`oldX − 264, oldY − 96` to a shape whose `.x` read
+  `702, 28812`) threw every child to page `1140, 57528` (438 / 28 716 off). Corrected in the next
+  call from the id-keyed baseline (`setParentXY(c, base.x − col.x, base.y − col.y)`), then delta 0.
+  Compute the offset from the new parent's `.x` / `.y` or from the snapshot — never from the
+  frame's own numbers.
+- **`divider` and `value` are absolute children of flex parents — `layoutChild.horizontalSizing =
+  'fill'` on `divider` reads back `fill` and does nothing.** The divider stayed 560 wide (80 px
+  past the 480-wide row at 1280, 208 px past at 1024, 4 boxes outside the frame in the right
+  column); the fix is the constraint `leftright`. `value` inside `value-block` behaves the same
+  way (constraint `leftright` worked; its `layoutChild` read `hs=fix`, `abs=true`).
+- **One capped fill is not enough in a 320 / 240 row.** With only `value-block` `fill` + `maxWidth
+  240`, a 1024 column (352) leaves the fixed 320 `label-block` and a **32-wide** value cell: five
+  values wrapped 3–4 lines (ink heights 48.84 / 64.84, ink 4.62 px past the 56-high row, 1 ink pair
+  `row-rides-stored × row-retention` 17.96 px²). Giving `label-block` the same capped fill (`fill`
+  + `maxWidth 320`) restores the drawn 320 / 240 at the base size and splits **240 / 240 at 1280,
+  176 / 176 at 1024** — all nine values one line. One constraint was also written on the `label`
+  text (`leftright`) so its 320 box follows the shrinking block instead of overhanging it.
+- **Re-clone after a layout change.** The first `TMP-DPL-1280/1024` pair was made before the row
+  fix; an existing clone keeps the pre-edit layout, so both were deleted and re-created after the
+  change and measured again in a later call.
+
+**Cleanup.** Clones `TMP-BRL-1280`, `TMP-BRL-1024`, `TMP-BRP-320`, `TMP-BRP-480`,
+`TMP-BRP-390H`, `TMP-DPL-1280`, `TMP-DPL-1024`, `TMP-DPP-320`, `TMP-DPP-480` removed; page back to
+**170 roots**, **0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**; source re-read
+in a later call: 287 nodes (284 + 3 boards), 0 geometry / 0 ink diffs; no export files written to
+`docs/penpot/exports`.
