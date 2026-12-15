@@ -3588,3 +3588,104 @@ removed; page back to **170 roots**, **0 `TMP-`**, **625 interactions** (506 / 8
 dangling**; source re-read in a later call: L02 135 nodes, L05 58 nodes, L10 181 nodes — 0
 geometry diffs at 1440 against the pre-write snapshots; no export files written to
 `docs/penpot/exports`.
+
+### `L05 Free ride` below 640 — bottom-bar device group yields, topbar title stays one line — 2026-12-15
+
+Card `t_e682b209`, follow-up to `t_8c76b6c4` (the 592 instrument column now shrinks below 640).
+File `V01.1`, page `Page 1` (`Root Frame`); root `L05 Free ride` at `438, 20988`, **1440 × 900**,
+`frame.flex` **still `null`**, 3 direct children. L05 **60 nodes** (58 before + 2 new transparent
+boards: `ride-bar-right`, `device-chips`), 3 component-instance roots unchanged; page **170
+roots**, **0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**; L05's one interaction
+(`Pause` → `DSN-14 · Paused — laptop`) is still on `bottom-bar/pause`; no export; **no master
+edited**. `cmp / ride-topbar` master still reads flex padding 24/240, `name-block` minWidth `null`
+and `scale-stepper` `absolute = true`; the topbar write is an instance override on L05 only. The
+bottom bar is hand-built; `cmp / segmented` is only reparented as a `fix` 176 × 40 flex child (no
+internal or size edit).
+
+**a · Topbar — the title's fill gets a single-line floor.** One write on the L05 topbar instance:
+`name-block.layoutChild.minWidth = 204` (`fill` unchanged). The flex row hands it
+`W − 324` (24 left + 44 exit + 16 leftMargin + 240 right reserve), so 1440 / 1280 / 1024 / 600 stay
+1116 / 956 / 700 / 276 as drawn. At 480 the free width is 156 and at 400 it is 76; `minWidth` clamps
+the block to **204** (`84 … 288`) instead of wrapping the copy. `Sweet Spot · 40 min` stays
+**one line at every width** (ink 202.71 × 32.06; at 480 it was 133.25 × 61.06, at 400 69.46 ×
+90.06). The box overflows the flex content into the 240 right reserve, still 192 px inside the frame
+at 480 and 112 px at 400; on L05 that reserve holds only the hidden `scale-stepper` (`visible =
+false`), so there is 0 visible overlap and 0 visible ink outside the frame. The hidden stepper keeps
+its `right` constraint (x 1066 / 810 at 1280 / 1024, unchanged; 386 / 266 / 186 at 600 / 480 / 400,
+its 190-wide box overlapping the expanded name box at 480 / 400 but hidden). Floor: the title box
+needs `84 + 204 = 288`; below 288 it wraps (Penpot has no ellipsis/line-clamp). Copy unchanged.
+
+**b · Bottom-bar — the right cluster is a flex row; the device group yields and clips.** Two new
+transparent boards inside `bottom-bar`:
+
+- `ride-bar-right` at bar-local **`200, 0`**, width **`W − 224`** (right inset 24), height 88,
+  `leftright` / `top`; flex **row**, `justifyContent: end`, `alignItems: center`, gap 0, padding 0.
+- `device-chips` beneath it, flex child `fill` / `fix` with **`maxWidth 320`**, `minWidth 0`,
+  `clipContent: true`, bar-local y 28, 320 × 32 on the drawn frame. The six device items move
+  inside it as `left` / `top` children at device-chips-local **`0, 13` / `12, 8` / `98, 13` /
+  `110, 8` / `209, 13` / `221, 8`** (dots / labels, 304 px of content + 16 px transparent right
+  slack inside the 320 cap). `cmp / segmented` moves into `ride-bar-right` as `fix` 176 × 40.
+  `pause` stays direct child of `bottom-bar` (`left`, `32, 20` 168 × 48); `top-border` unchanged.
+
+`ride-bar-right`'s `justifyContent: end` anchors `segmented` at the 24 px right inset and puts all
+spare width before it. Above the cap (W ≥ 720) `device-chips` holds 320 and the six items read their
+drawn x; below 720 it gets exactly **`W − 400`** (the gap between `pause`'s right edge at 200 and
+`segmented`'s left edge at `W − 200`) and `clipContent` trims the device group from the right. Pause
+never moves; neither box crosses `pause` or `segmented`.
+
+| measure | 1440 (drawn) | 1280 × 900 | 1024 × 900 | 600 × 900 | 480 × 900 | 400 × 900 | 390 × 900 |
+|---|---|---|---|---|---|---|---|
+| frame | 1440 × 900 | 1280 × 900 | 1024 × 900 | 600 × 900 | 480 × 900 | 400 × 900 | 390 × 900 |
+| `name-block` / `name` box w | 1116 | **956** | **700** | **276** | **204** | **204** | **204** |
+| `name` ink w × h | 202.71 × 32.06 | unchanged | unchanged | **202.71 × 32.06** | **202.71 × 32.06** | **202.71 × 32.06** | **202.71 × 32.06** |
+| hidden `scale-stepper` x (topbar-local) | 1226 | **1066** | **810** | **386** | **266** | **186** | **176** |
+| `stat-elapsed` / `stat-grid` x, w | 424, 592 | **344, 592** | **216, 592** | **24, 552** | **24, 432** | **24, 352** | **24, 342** |
+| cell-hr x / cell w | 728, 288 | **648, 288** | **520, 288** | **307.46, 268.54** | **245.84, 210.16** | **204.76, 171.24** | **199.62, 166.38** |
+| `bottom-bar` (frame x, y, w) | 0, 812, 1440 | 0, 812, **1280** | 0, 812, **1024** | 0, 812, **600** | 0, 812, **480** | 0, 812, **400** | 0, 812, **390** |
+| `pause` (bar-local) | 32, 20 168 × 48 | unchanged | unchanged | unchanged | unchanged | unchanged | unchanged |
+| `ride-bar-right` (bar-local) w | 200, 0 1216 × 88 | 200, 0 **1056** | 200, 0 **800** | 200, 0 **376** | 200, 0 **256** | 200, 0 **176** | 200, 0 **166** |
+| `device-chips` (bar-local) x, y, w, h | 920, 28, 320, 32 | **760**, 28, 320, 32 | **504**, 28, 320, 32 | **200**, 28, **200**, 32 | **200**, 28, **80**, 32 | **199.99**, 28, **0.01**, 32 | **189.99**, 28, **0.01**, 32 |
+| device items (all six) visible | all 3 chips | **all 3** | **all 3** | **2 full (`device-0`, `device-1`)** | **1 partial (`device-0`)** | **0** | **0** |
+| device dot/label x (bar-local) | 920 / 932 / 1018 / 1030 / 1129 / 1141 | **760 / 772 / 858 / 870 / 969 / 981** | **504 / 516 / 602 / 614 / 713 / 725** | **212 / 310** (chip 2 clipped at 400) | **212** visible (68.00 of 68.77 ink; clipped at 280) | — | — |
+| `cmp / segmented` (bar-local) | 1240, 24 176 × 40 | **1080**, 24 | **824**, 24 | **400**, 24 | **280**, 24 | **200**, 24 | **190**, 24 |
+
+**600 / 480 measurements.** At **600**: `device-chips` 200 wide → chips 0 (82) + 16 gap + chip 1
+(95) = 193 fit and show fully; chip 2 (`device-2` at x 421 / dot 409) lies past the 400 right edge
+and is **fully clipped**; visible text ink overlaps **0**; box / ink outside the frame **0**.
+At **480**: `device-chips` 80 wide → the first chip needs 82, so `device-0` is cut by 2 px on its
+box and **0.77 px** on its ink (visible ink 68.00 of 68.77 at x 212, ending at 280); `device-1`
+and `device-2` are fully clipped; visible ink overlaps **0**; frame/box overflow **0**. Full first
+chip needs `W − 400 ≥ 82` → frame **482**; two full chips need 193 → frame **593**; all three need
+304 → frame **704** (320 cap with the 16 px slack needs frame ≥ 720). At **400** `device-chips` is
+0.01 (flex floor) — all three labels clipped away, `pause` ends 200 and `segmented` starts 200
+(0 gap, 0 overlap). At **390** `segmented` starts 190 and overlaps the pause box by 10 px — the
+pre-existing right-anchor floor below 400, not changed here. The clipped labels keep their raw
+boxes inside `device-chips`' subtree (out of the wrapper; clipped by its `clipContent`); visible
+ink and visible text-overlap counts exclude them.
+
+**1280 / 1024 regression against the recorded values.** Every value recorded for L05 in the
+2026-12-15 L05 section is unchanged: topbar 1280 / 1024 wide, `bottom-rule` 1280 / 1024, `name-block`
+/ `name` 956 / 700, `name` ink `84–286.71`, `exit` `24, 10` 44 × 44, hidden `scale-stepper`
+`1066 / 810, 4` 190 × 56; `ride-column` 1440/1280/1024, blocks at 424 / 344 / 216 with 592, cells
+288 and cell-hr x 648 / 520; `bottom-bar` `0, 812` 1280 / 1024 × 88, `pause` `32, 20` 168 × 48,
+device dots/labels 760 / 772 / 858 / 870 / 969 / 981 and 504 / 516 / 602 / 614 / 713 / 725,
+`segmented` 1080 / 824 at y 24.
+
+**1440 read-back.** Baseline snapshot of the 58 pre-existing nodes (frame + 57 descendants; box +
+`textBounds`) taken before the first write, diffed in a later call by shape id: **0 geometry
+diffs, 0 ink diffs** (the 58 ids all still exist; 0 missing). Two new transparent boards only:
+`ride-bar-right` at bar-local `200, 0` 1216 × 88 (`fills = []`, `strokes = []`, `clipContent =
+false`, flex row, `justifyContent: end`, `alignItems: center`, gap 0, padding 0) and `device-chips`
+at bar-local `920, 28` 320 × 32 (`fills = []`, `strokes = []`, `clipContent: true`, layout child
+`fill` / `fix`, `maxWidth 320`, `minWidth 0`); 7 reparents (6 device items into `device-chips`,
+`cmp / segmented` into `ride-bar-right`); 0 resizes. Frame stays `1440 × 900` at `438, 20988`,
+`flex = null`, 3 direct children; `top-border` and `pause` keep their boxes; device items keep
+their exact x/y at 1440.
+
+**Off-canvas clones** (`TMP-L05-1280`, `1024`, `600`, `480`, `400`, `390`, created after the writes
+at x 6000 / 7600 / 9200 / 10800 / 12400 / 14000, y 20988, measured in later calls, then deleted):
+60 nodes each; box outside frame (visible) **0** at every width; visible text-ink overlaps **0** at
+every width; visible ink outside frame **0** at every width. 1440 source re-read after cleanup:
+frame at `438, 20988`, 60 nodes, `flex = null`, 3 direct children; page **170 roots**, **0
+`TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**. No export files written to
+`docs/penpot/exports`.
