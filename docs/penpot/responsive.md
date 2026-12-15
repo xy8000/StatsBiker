@@ -2908,3 +2908,222 @@ rail **56**. The other 158 descendants keep their drawn y; the frame has no bott
 a later call: 181 nodes incl. frame, 0 geometry / 0 ink diffs, frame `1440 × 1172` at `438, 54268`,
 `flex = null`, 33 direct children, 18 instance roots; L10 carries its 8 interactions (7
 navigate-to, 1 open-overlay); no export files written to `docs/penpot/exports`.
+
+### `L11 Summary details` — frame-level constraints + a chart plot box and six x-label slots, 1280 and 1024 measured — 2026-12-15
+
+Card `t_327cb770`. File `V01.1`, page `Page 1`; root `L11 Summary details` at `438, 23880`,
+**1440 × 900**, `frame.flex` **still `null`** (all 8 direct children constraint- or flex-driven).
+114 nodes incl. frame (107 before this pass + **7 new transparent boards**; 47 text layers, 6
+hidden, 1 hidden text), **3 component-instance roots** (`cmp / screen-header`, `cmp / nav-rail`,
+`action-export` = `cmp / button-secondary`). Page **170 roots**, **625 interactions** (506
+navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**; `L11` itself carries 8 (7
+navigate-to, 1 open-overlay); no export; no master edited.
+
+**Mechanism.** The frame stays layout-less; **constraints** carry the shell, the chart column, the
+body lines and the export action, with one transparent **`plot`** box and six transparent
+**`xlabel-slot-*`** boxes inside the hand-built `chart` — the documented "a chart that must shrink:
+the plot box, not a scale on the card". The screen is 8 hand-built absolute children on the
+`264 = 240 rail + 24` column (header 64, `chart` 1152 × 520 at y 104, `facts`/`devices`/two
+`snapshot` lines at y 648 / 680 / 704 / 728, `action-export` on the y 812 baseline), and the chart
+is a 50-shape board with a 1032 × 432 plot, a 64 px left power gutter (`tick-*` at x 0) and a 56 px
+right HR gutter (`hrtick-*`, `axis-hr-unit`). A frame flex column would stack and reflow all 8
+drawn children, so constraints leave every 1440 box untouched; a bare `scale` on the chart would
+have scaled both tick gutters and the axis labels with the plot, so the data lives in a wrapper
+whose width is constrained, not scaled, and the x-axis time marks ride in scaled slots:
+
+- **direct frame children (8 nodes, 9 writes)** — `cmp / screen-header`, `chart`, `facts`,
+  `devices`, both `snapshot` texts `leftright`; `action-export` `right` (inset 24) **and** `bottom`
+  (inset 48); `cmp / nav-rail` `topbottom` (vertical only, 240 fixed, bottom inset 0).
+- **shell instances (2 writes)** — `cmp / screen-header/bottom-rule` `leftright`;
+  `cmp / nav-rail/nav-edge` `topbottom`. Both masters are flex-built, so their own layout absorbs the
+  resize: header `title-block` / `title` 1036 → **876 → 620** (back 44 + 16 margins + menu-slot 40
+  inside the 264/24 padding), `menu-slot` 1376 → **1216 → 960**; rail `spacer` 468 → **668** and
+  `rail-foot` y 724 → **924** at height 1100.
+- **chart — new transparent `plot` board** at chart-local `64, 35`, **1032 × 458**, `leftright`
+  (insets 64 / 56), `fills = []`, `strokes = []`, `clipContent = false`, inserted at chart index 0;
+  width 1032 → **872 → 616**. Height 458 = the 432 px plot (`grid-400` at y 0 … `grid-0` at y 432,
+  traces 432 high) plus the 26 px x-label row (slots at plot-local y 444).
+- **plot interior (25 reparents, 25 writes)** — the 9 `grid-*` `leftright` (width = plot width,
+  1032 → **872 → 616**); the 16 data shapes `scale` horizontal / `top` vertical: 7
+  `block-fill-*`, 6 `block-line-*`, `plan-profile`, `trace-power`, `trace-hr`. Bars and boundaries
+  keep their height; x and width follow the plot by width / 1032 (0.8450 at 1280, 0.5969 at 1024),
+  so block widths still encode time.
+- **x-label slots — 6 new transparent boards inside `plot`** at plot-local x
+  `-50 / 156 / 363 / 569.2 / 775.6 / 982`, y 444, **100 × 14**, `fills = []`, `strokes = []`,
+  `clipContent = false`, constraint `scale`; each holds one existing `xlabel-0:00 … 50:00` moved in
+  at slot-local `26, 0` (box **48 × 14**, constraint `center`, 6 writes on the labels). Slot widths 100 → **84.5 → 59.69**;
+  centres frame x 328 / 534 / 741 / 947.2 / 1153.6 / 1360 → **328 / 502.06 / 676.97 / 851.2 /
+  1025.6 / 1200 → 328 / 450.96 / 574.52 / 697.6 / 820.8 / 944**. Slot width 100 is chosen so the
+  48-wide label still fits at 1024 (59.69) and slot-5's right edge stays inside the chart at 1440
+  (1410 ≤ 1416; half-width 50 < the 56 px right gutter).
+- **chart furniture left in `chart` (9 writes)** — `hrtick-60 … 200` (8) and `axis-hr-unit`
+  `right` (inset 0): boxes chart-local x 1104 / 1042 → **944 / 882 → 688 / 626**, ink flush at the
+  content edge 1416 → **1256 → 1000**, keeping the drawn **8 px gap** to the plot right edge
+  1096 / 936 / 680. `tick-0 … 400` and `axis-power-unit` stay `left` at frame x 264 / 328.
+- **body and action (no interior write)** — `facts`, `devices` and both `snapshot` lines follow
+  `leftright` (1152 → **992 → 736**), all left-aligned one-liners (widest ink 613.52 fits 736 with
+  122.48 slack); `action-export` keeps its 200 × 40 box and moves by `right` (1216 → **1056 →
+  800**) + `bottom` (inset 48: y 812 at 900, y 1012 at 1100); its `bg` and `label` follow the
+  instance.
+
+Total: **51 constraint property writes on 50 pre-existing nodes** (48 horizontal + 3 vertical) +
+**7 new transparent boards** with their own constraints (`plot` `leftright`, 6 `xlabel-slot-*`
+`scale`) + **31 reparents** (25 shapes into `plot`, 6 labels into their slots); no drawn node
+resized and no master edited.
+
+**Columns.** Rail 240 fixed; content `x 264 … frame − 24`: **1152 at 1440, 992 at 1280, 736 at
+1024**. Plot `x 64 … chart − 56`: **1032 / 872 / 616**, with the 56 px HR gutter (`hrtick` right
+inset 0, 8 px gap to the plot).
+
+| block | 1440 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| frame | 1440 × 900 | 1280 × 900 | 1024 × 900 |
+| `cmp / screen-header` | `0, 0` 1440 × 64 | `0, 0` **1280** × 64 | `0, 0` **1024** × 64 |
+| `bottom-rule` (header-local) | `0, 63` 1440 × 1 | **1280 × 1** | **1024 × 1** |
+| `title-block` / `title` box w | 1036 (at x 324) | **876** | **620** |
+| `title` ink / hidden `subtitle` | 120.54 × 32.06 / box 1036 (hidden) | unchanged / hidden box 1036 | unchanged / hidden box 1036 |
+| `back` + `chevron` (header-local) | `264, 10` 44 × 44 | unchanged | unchanged |
+| `menu-slot` (header-local) | `1376, 12` 40 × 40 | **1216**, 12 | **960**, 12 |
+| `cmp / nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| `chart` | `264, 104` 1152 × 520 | **992** × 520 | **736** × 520 |
+| `plot` (chart-local) | `64, 35` 1032 × 458 | **872** × 458 | **616** × 458 |
+| `grid-0…400` (plot-local) | `0, y` 1032 × 1 | **872 × 1** | **616 × 1** |
+| `block-fill-1` / `block-fill-7` w | 206 / 83 | **174.06 / 70.13** | **122.96 / 49.54** |
+| `block-fill-7` x (plot-local) | 949 | **801.87** | **566.46** |
+| `block-line-1` x / w (plot-local) | 206 / 1 | **174.06 / 0.84** | **122.96 / 0.6** |
+| `plan-profile` (plot-local) | `0, 212.76` 1030.92 × 92.88 | **871.09** × 92.88 | **615.36** × 92.88 |
+| `trace-power` / `trace-hr` | 1032 × 432 | **872 × 432** | **616 × 432** |
+| `xlabel-slot-0` / `slot-5` (plot-local) | `-50` / `982`, 444, 100 × 14 | **`-42.25` / `829.75`** 84.5 × 14 | **`-29.84` / `586.15`** 59.69 × 14 |
+| `xlabel-0…5` slot centre (frame x) | 328 · 534 · 741 · 947.2 · 1153.6 · 1360 | **328 · 502.06 · 676.97 · 851.2 · 1025.6 · 1200** | **328 · 450.96 · 574.52 · 697.6 · 820.8 · 944** |
+| `xlabel-0…5` box | 48 × 14 | 48 × 14 | 48 × 14 |
+| `xlabel-0…5` ink x starts | 318.44 · 521.71 · 728.71 · 934.91 · 1141.31 · 1347.71 | **318.44 · 489.77 · 664.68 · 838.91 · 1013.31 · 1187.71** | **318.44 · 438.67 · 562.23 · 685.31 · 808.51 · 931.71** |
+| `tick-0…400` / `axis-power-unit` | `0, y` 56 × 14 / `64, 8` 120 × 14 | unchanged | unchanged |
+| `hrtick-60…200` / `axis-hr-unit` (chart-local) | `1104, y` 48 × 14 / `1042, 8` 110 × 14 | **`944` / `882`** | **`688` / `626`** |
+| `hrtick` + `axis-hr-unit` ink right edge | 1416 | **1256** | **1000** |
+| `facts` | `264, 648` 1152 × 24 | **992** × 24 | **736** × 24 |
+| `devices` | `264, 680` 1152 × 20 | **992** × 20 | **736** × 20 |
+| `snapshot` #1 / #2 | `264, 704` / `264, 728` 1152 × 18 | **992 × 18** | **736 × 18** |
+| `snapshot` #2 ink (widest) | 613.52 × 15.54 | one line | one line (**122.48** slack) |
+| `action-export` | `1216, 812` 200 × 40 | **1056**, 812 | **800**, 812 |
+| `action-export/label` ink x | 1297.38 | **1137.38** | **881.38** |
+
+At every width: content right edge `frame − 24` (1416 / 1256 / 1000), plot right edge chart-local
+`chart − 56`, HR ink flush with the content edge, x-label ink centres on the scaled time marks
+(328 / 534 … → 328 / 1200 → 328 / 944), and the smallest x-label ink gap at 1024 is **98.50 px**
+(above the 48 px chart-law floor).
+
+**1440 read-back.** Baseline snapshot of all 107 nodes incl. frame (box + `textBounds` ink) taken
+before the first write; diffed in later calls after the plot box, after the slots, after the clones
+were created and again after they were deleted: **107 / 107 matched, 0 geometry diffs, 0 ink diffs**
+(±0.02 px), the only diffs are the **51 constraint values on 50 nodes** listed above. Frame stays
+`1440 × 900` at `438, 23880`, `flex = null`, 8 direct children. **7 new nodes**, all transparent
+boards (`fills = []`, `strokes = []`, `clipContent = false`): `plot` at chart-local `64, 35`
+1032 × 458; `xlabel-slot-0…5` at plot-local `-50 / 156 / 363 / 569.2 / 775.6 / 982, 444`,
+100 × 14. **31 reparents** (no resize). No drawn node resized; no master edited; 0 interactions
+added.
+
+**Nodes that follow — 62 of the 113 descendants at both 1280 and 1024, the same set at both widths
+(0 symmetric difference, path-compared at ±0.02 px against fresh resized clones)**: header 8
+(`screen-header`, `bottom-rule`, `title-block`, `title`, `menu-slot` + its 3 `dot`); chart column 47
+(`chart`, `plot`, 7 `block-fill-*`, 9 `grid-*`, 6 `block-line-*`, `plan-profile`, 6
+`xlabel-slot-*`, 5 `xlabel-10:00…50:00`, `trace-power`, `trace-hr`, 8 `hrtick-*`, `axis-hr-unit`);
+body 7 (`facts`, `devices`, 2 `snapshot`, `action-export` + `bg` + `label`). Of the 113
+descendants, **51 keep their drawn box at both widths**: the fixed 240 rail subtree (37), hidden
+header `subtitle` (1 — box unchanged at 1036, see findings), hidden `back` + `chevron` (2),
+`tick-0…400` (9), `axis-power-unit` (1) and `xlabel-0:00` (1 — box x 304 at every width; its slot
+centre is the fixed plot left edge 328). Visible text ink moves only where its anchor is centred or
+right-aligned: `action-export/label`, the five x-labels `10:00…50:00`, 8 `hrtick-*` and
+`axis-hr-unit`; left-aligned ink keeps its x, and **0 text ink sizes change at either width (no
+wrap)**.
+
+**Off-canvas clones — `1280 × 900`, `1024 × 900` and a height proof `1440 × 1100`, created after the
+final write, measured in calls separate from creation and from the write, then deleted**
+(`TMP-L11-1280` at `6000, 23880`, `TMP-L11-1024` at `7600, 23880`, `TMP-L11-1100H` at
+`9000, 23880`):
+
+| measure | 1440 × 900 (source) | 1280 × 900 | 1024 × 900 | 1440 × 1100 |
+|---|---|---|---|---|
+| nodes measured | 114 | 114 | 114 | 114 |
+| box outside frame (visible) | 0 | **0** | **0** | **0** |
+| box outside frame (incl. hidden) | 0 | **1** | **1** | **0** |
+| box outside parent (visible) | 3 | **3** | **3** | **3** |
+| box outside parent (incl. hidden) | 3 | **4** | **4** | **3** |
+| text ink outside frame | 0 | **0** | **0** | **0** |
+| text ink outside parent (visible) | 9 | **9** | **9** | **9** |
+| text ink overlaps (pairwise, visible) | 0 | **0** | **0** | **0** |
+| text ink sizes changed (wrap) | — | **0** | **0** | **0** |
+| `cmp / screen-header` | `0, 0` 1440 × 64 | **1280 × 64** | **1024 × 64** | 1440 × 64 |
+| `title-block` w / `menu-slot` x | 1036 / 1376 | **876 / 1216** | **620 / 960** | 1036 / 1376 |
+| `chart` / `plot` width | 1152 / 1032 | **992 / 872** | **736 / 616** | 1152 / 1032 |
+| `block-fill-1` / `block-fill-7` w | 206 / 83 | **174.06 / 70.13** | **122.96 / 49.54** | 206 / 83 |
+| `trace-power` / `trace-hr` | 1032 × 432 | **872 × 432** | **616 × 432** | 1032 × 432 |
+| `xlabel-slot-0` / `slot-5` centre | 328 / 1360 | **328 / 1200** | **328 / 944** | 328 / 1360 |
+| x-label ink gap (min) | 181.62 | **149.65** | **98.50** | 181.62 |
+| `hrtick-60` x / ink right edge | 1368 / 1416 | **1208 / 1256** | **952 / 1000** | 1368 / 1416 |
+| `facts` / `devices` width | 1152 | **992** | **736** | 1152 |
+| `action-export` | `1216, 812` | **`1056`**, 812 | **`800`**, 812 | `1216`, **`1012`** |
+| `cmp / nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged | **240 × 1100 / 1 × 1100** |
+| rail `spacer` h / `rail-foot` y | 468 / 724 | unchanged | unchanged | **668 / 924** (+12 children +200) |
+
+The 3 visible box-out-of-parent nodes at every width are `xlabel-slot-0` and `xlabel-slot-5` —
+transparent wrappers overhanging the plot horizontally by 50 / 42.25 / 29.84 px while staying inside
+the chart (slot-0 left edge frame x 278 / 285.75 / 298.15 ≥ 264; slot-5 right edge 1410 / 1242.25 /
+973.84 ≤ 1416 / 1256 / 1000) — and the pre-existing `action-export/label` (40-high box at y 0.8
+inside the 40-high button, master-drawn). The fourth, hidden out-of-parent box at 1280 / 1024 is
+the hidden `subtitle` (1036-wide box inside the 876 / 620 `title-block`; at 1280 it also leaves the
+frame box). The 9 ink-out-of-parent nodes are identical at every width: the three `rail-device-1…3`
+(ink 14.25 high in 14-high boxes) and the six `xlabel-*` (ink 14.24 high in the 14-high label box,
+0.22 px glyph overshoot, clip-free slots).
+
+**Height proof.** At `1440 × 1100` **19 descendants (20 incl. frame)** follow: the rail subtree 16
+(`nav-rail` 240 × 1100, `nav-edge` 1 × 1100, `spacer` 468 → **668**, `rail-foot` y 724 → **924**
+plus its 12 children y +200), `action-export` y 812 → **1012** + `bg` + `label` (ink y 824.32 →
+1024.32). The bottom inset holds at **48** (`1100 − 1052`). The other 94 descendants keep their
+drawn y; header, chart and body lines stay top-anchored, and there is no bottom bar or scrim.
+
+**Findings (pre-existing or left open, not fixed here — 1440 boxes and copy are frozen):**
+
+- **Hidden header `subtitle` cannot follow.** `cmp / screen-header/title-block/subtitle` is
+  `visible = false` and its box stays 1036 wide when `title-block` shrinks to 876 / 620 (Penpot
+  skips a hidden child in the flex column). At 1280 it also sticks out of the frame by 80 px; it
+  renders nothing (visible/painted overflow 0) and was left as drawn. Same class as L04's note.
+- **The six x-labels ride in scaled slots, not bare `scale`.** Bare `scale` on a label box would
+  shrink the drawn 48 × 14 box to 40.5 at 1280 and 28.65 at 1024 (4.07 px over the widest 24.58
+  ink) and drag its centre off the time mark. Each label sits centred in a 100 × 14 transparent
+  slot whose constraint is `scale`, so the slot centre scales with the plot (328 / 502.06 … /
+  1200 at 1280; 328 / 450.96 … / 944 at 1024) while the label box stays 48 wide and one line. The
+  slot is 100 wide because it must still hold the 48-wide label at 1024 (59.69 scaled) and half its
+  width (50) must fit the 56 px right gutter at 1440 so slot-5 ends inside the chart (1410 ≤
+  1416); slot-0 overhangs the plot left by 50 px (chart-local x 14 at 1440), transparent and
+  clip-free.
+- **The `plot` box is 458 high, the data area 432.** The wrapper had to contain the bottom
+  gridline `grid-0` at plot-local y 432 and the x-label row at y 444…458; grids, fills, plan and
+  traces keep their drawn heights and y, only width follows the plot. Chart height (520) and the
+  body lines below (y 648 … 728) stay fixed.
+- **One plot, two axes kept.** The left power gutter (64 px, `tick-*` and `axis-power-unit` fixed
+  `left`) and the right HR gutter (56 px, `hrtick-*` and `axis-hr-unit` `right`, inset 0) are both
+  constant, so the 8 px plot → HR gap and the flush content-edge ink hold at every width; HR still
+  shares the power plot rectangle, no second grid or lane was introduced.
+- **`action-export` bottom inset is 48, not the phone 16.** The drawn button sits at y 812, height
+  40 in a 900-high frame (`900 − 852 = 48`); it is the only bottom-anchored element and there is no
+  bottom bar on this screen. It keeps 200 × 40 and shifts by `right` inset 24 (x 1216 / 1056 / 800).
+- **The chart is still hand-built, not a `chart-frame` instance.** `chart` is a frame-local board
+  with 50 hand-placed shapes (7 fills, 9 grids, 6 boundaries, plan, 2 traces, 29 axis/label
+  texts), as §7 records for every chart on the page; `plot` and the slots are frame-local wrappers,
+  not master adoption.
+- **Masters untouched.** `screen-header/bottom-rule` still reads `left` and `nav-rail/nav-edge`
+  still reads `top` on the masters and their other copies; the shell overrides are L11-only (as on
+  L04 / L10), and `button-secondary` needs no interior change — its 200 × 40 box only shifts.
+- **Pre-existing out-of-parent boxes are unchanged at every width**: `action-export/label` (+0.8 y
+  compensation) and the three rail device texts (ink 14.25 in 14-high boxes); the six x-label ink
+  boxes overshoot their 14-high box by 0.22 px (glyph overshoot, clip-free slots).
+- **No rows, dialog, notice rail, segmented control or bottom bar on this frame** — the §7/§8
+  masters present here are the shell (`screen-header`, `nav-rail`) and `button-secondary`; there is
+  no dialog/bottom-bar/row instance to exercise.
+
+**Cleanup.** Clones `TMP-L11-1280`, `TMP-L11-1024`, `TMP-L11-1100H` removed; page back to
+**170 roots**, **0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**; source re-read in
+a later call: 114 nodes incl. frame (107 pre-existing + `plot` + 6 slots), 0 geometry / 0 ink diffs,
+frame `1440 × 900` at `438, 23880`, `flex = null`, 8 direct children, 3 instance roots; L11 carries
+its 8 interactions (7 navigate-to, 1 open-overlay); no export files written to
+`docs/penpot/exports`.
