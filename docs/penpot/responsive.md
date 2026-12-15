@@ -6322,3 +6322,221 @@ involving the source-panel texts** against chart/overview/session ink at either 
 **625 interactions** (506 / 85 / 34), **0 dangling**; source re-read in a later call: 61 / 27 /
 48 / 187 descendants, 0 geometry / 0 ink / 0 text-visibility diffs, direct children 7 / 5 / 9 / 25,
 all four `flex = null`; no export files written to `docs/penpot/exports`.
+
+### DSN-07 · Audit log — laptop · Conflict / Credential rejected / Disconnect — queue (phone) — frame-level constraints + background and sheet-card bodies, 1280/1024 and 320/480 measured — 2026-12-15
+
+Card `t_ddd3cf51`. File `V01.1`, page `Page 1`; roots `DSN-07 · Audit log — laptop` (`438, 53320`,
+1440 × 900, **109 nodes** incl. frame = 108 pre-existing + 1 new `audit-table`, 6 direct, 2 shell
+instance roots `cmp / screen-header` + `cmp / nav-rail`), `DSN-07 · Conflict — phone` (`0, 48116`,
+390 × 844, 99 nodes = 98 + new `card-actions`, 3 direct), `DSN-07 · Credential rejected — phone`
+(`0, 48984`, 390 × 844, 101 nodes = 100 + `card-actions`, 3 direct), `DSN-07 · Disconnect — queue —
+phone` (`0, 49852`, 390 × 844, 101 nodes = 100 + `card-actions`, 3 direct); all four `frame.flex =
+null`. Direct-child histograms: Audit log 2 `leftright/top` / 1 `left/topbottom` / 1 `left/top` / 1
+`right/top` / 1 `right/bottom`; the three phones 3 `leftright/topbottom` (`background`, `sheet-shell`,
+`sheet-slot`). Page **170 roots**, **625 interactions** (506 navigate-to / 85 open-overlay / 34
+close-overlay), **0 dangling**; no export; no master edited. Per-frame interactions unchanged: 7 / 5 /
+4 / 4.
+
+**Mechanism — Audit log — laptop (121 constraint property writes on 61 nodes + 54 reparents into 1
+new transparent board).** The table is a hand-built absolute body (5 header cells, 8 rows × 5 cells,
+9 rules) whose columns partition the 1152 content width (120 + 8 + 170 + 8 + 210 + 8 + 470 + 38 + 120),
+so the conversion is L12's scaled-column pattern inside a new wrapper:
+
+- **`audit-table`** — new transparent board at `264, 115`, **1152 × 426** (`fills = []`, `strokes =
+  []`, `clipContent = false`), constraint `leftright`/`top` (insets 264 / 24); the 54 table children
+  (`head-1…5`, `rule-head`, `time-/dest-/cat-/event-/res-1…8`, `rule-1…8`) moved into it by id with
+  their page boxes kept (local offset = page box − board box). Header and rows share the one 1152
+  container so every column edge stays aligned at both widths (factor × 0.8611 at 1280, × 0.6389 at
+  1024).
+- **frame direct (7 nodes, 13 writes)** — `cmp / screen-header` + nested `bottom-rule`
+  `leftright`/`top`; `cmp / nav-rail` `left`/`topbottom` + nested `nav-edge` `topbottom`;
+  `overline-log` stays `left`/`top` (600 box ends 864 < 1024); `count` `right`/`top` (right inset 24,
+  right-aligned ink ends at `frame − 24`); `export-log` `right`/`bottom` (insets 24 / 88).
+- **inside `audit-table` (54 nodes, 108 writes)** — `rule-head`, `rule-1…8` `leftright`/`top` (inset
+  0); the 45 column texts (`head-1…5` + 8 rows × 5) `scale`/`top`.
+
+`Audit log — laptop` (1440 drawn / 1280 / 1024):
+
+| measure | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| `cmp / screen-header` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280 × 64 / 1280 × 1** | **1024 × 64 / 1024 × 1** |
+| header `title-block` w / `menu-slot` x | 1036 / 1376 | **876 / 1216** | **620 / 960** |
+| `cmp / nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| `overline-log` x, w / ink | 264, 600 / 55.55 × 16.02 | unchanged (ends 864) | unchanged (ends 864) |
+| `count` x, w / ink right end | 984, 432 / 1416 | **824, 432 / 1256** | **568, 432 / 1000** |
+| `export-log` | `1216, 772` 200 × 40 | **`1056`, 772** | **`800`, 772** |
+| `audit-table` | `264, 115` 1152 × 426 | **992 × 426** | **736 × 426** |
+| `rule-head` / `rule-1…8` | 1152 × 1 | **992 × 1** | **736 × 1** |
+| `time` column x, w | 264, 120 | 264, **103.33** | 264, **76.67** |
+| `dest` column x, w | 392, 170 | **374.22, 146.39** | **345.78, 108.61** |
+| `cat` column x, w | 570, 210 | **527.5, 180.83** | **459.5, 134.17** |
+| `event` column x, w | 788, 470 | **715.22, 404.72** | **598.78, 300.28** |
+| `res` column x, w | 1296, 120 | **1152.67, 103.33** | **923.33, 76.67** |
+| widest ink per column (time / dest / cat / event / res) | 29.05 / 69.39 / 95.79 / 333.82 / 43.15 | fits (`event` 333.82 in 404.72) | fits `event-8` wraps (below) |
+| `event-8` ink | 333.82 × 16.84 (1 line) | unchanged 1 line | **291.89 × 32.84 (2 lines)**, y 483.78…516.62 |
+
+**Mechanism — the three phone frames (Conflict 104 constraint property writes on 52 nodes;
+Credential rejected and Disconnect 108 each on 54 nodes; + 2 `layoutChild` writes and 2 reparents per
+frame, 1 new `card-actions` board per frame).** The shell card had already made `sheet-shell` and
+`sheet-slot` fluid; two pieces were open and are converted here — the `background` screen and the
+hand-built sheet-card body:
+
+- **`background` (40 nodes, 80 writes per frame; identical subtree on all three)** — `background`
+  `leftright`/`topbottom`; its 15 direct children (all `x 16`, 358 wide) `leftright`/`top` with the
+  same 16 px inset, `action-disconnect` `leftright`/`bottom` (bottom inset 16). Nested: `status-text`
+  `leftright`/`top`; the 4 `sync-*` rows' `label` `leftright`/`top` (right inset 98) and `toggle-hit`
+  `right`/`top`; the 4 queue rows' `label` / `meta` `leftright`/`top` (right inset 128) and
+  `cmp / sync-state-chip` `right`/`top`; `action-disconnect/label` `leftright`/`topbottom`; the 3
+  `seg-athlete/opt-*/Text` `leftright`/`top` (the `opt-*` copies keep their `fill`).
+- **sheet card** — Conflict: `title`, `body`, `rule` `leftright`/`top`; `cap-local` / `val-local`
+  `left`/`top`; `cap-remote` / `val-remote` `right`/`top` (inset 16); `action-detach` + its `label`
+  `leftright`/`top`; the two buttons wrapped in a new transparent **`card-actions`** flex row (`16,
+  172`, 326 × 44, `fills = []`, `clipContent = false`, `dir row`, `columnGap 8`, padding 0,
+  `leftright`/`top`), both buttons `fill`/`fix`, both `label`s `leftright`/`top` (24 writes on 12
+  nodes + 2 `layoutChild`). Credential rejected / Disconnect: `title`, `body`, `rule-top`,
+  `rule-bottom`, `footnote` `leftright`/`top`; `row-label-1…3` `left`/`top`; `row-value-1…3`
+  `right`/`top` (inset 16); the same `card-actions` wrapper at `16, 214` (28 writes on 14 nodes + 2
+  `layoutChild`).
+
+Phone `background` + shell (identical numbers on all three frames; 390 drawn / 320 / 480):
+
+| measure | 390 × 844 (drawn) | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| frame / `background` / `sheet-shell` / `sheet-slot` | 390 × 844 | **320 × 844** | **480 × 844** |
+| `cmp / screen-header-phone` | `16, 16` 358 × 48 | **288 × 48** | **448 × 48** |
+| header `title-block` w / `action-slot` x | 246 / 330 | **176 / 260** | **336 / 420** |
+| `status` / `status-text` box w / ink | `16, 80` 358 × 56 / 342 / 218.8 × 16.84 | **288 × 56 / 272** | **448 × 56 / 432** |
+| `over-sync`, `overline-queue`, `overline-athlete` box w | 358 | **288** | **448** |
+| `sync-*` rows (4) | `16, 184…352` 358 × 56 | **288 × 56** | **448 × 56** |
+| sync `label` box w / `toggle-hit` x | 260 / 330 | **190 / 260** | **350 / 420** |
+| queue rows (4) | `16, 490…622` 358 × 44 | **288 × 44** | **448 × 44** |
+| queue `label` / `meta` box w / chip x | 230 / 254 | **160 / 184** | **320 / 344** |
+| `action-disconnect` / `label` | `16, 772` 358 × 56 / 358 | **288 × 56 / 288** (ink 189.06 centred at 65.47) | **448 × 56 / 448** (ink at 145.47) |
+| `seg-athlete` / `opt-1…3` w | 358 × 40 / 119.33 | **288 × 40 / 96** | **448 × 40 / 149.33** |
+| `opt-*/Text` box w | 119 / 119.5 / 120 | **95.67 / 96 / 96.67** (ink centred) | **148.99 / 149 / 150** |
+
+Sheet cards (`sheet-slot`, flex-centred card `min(frameW − 32, 406)`, height fixed by the card):
+
+| measure | 390 × 844 (drawn) | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| Conflict card (`16, 279` 358 × 286) | `16, 279` 358 × 286 | **`16, 279` 288 × 286** | **`37, 279` 406 × 286** |
+| Conflict `title` / `body` / `rule` box w | 326 | **256** | **374** |
+| Conflict `body` ink | 327.35 × 34.83 (2 lines) | **247.85 × 52.83 (3 lines)**, y 322.8…375.63 | **359.26 × 34.83 (2 lines)** |
+| Conflict `cap-local` / `val-local` x | 32 | 32 | **53** |
+| Conflict `cap-remote` / `val-remote` x (box 155) | 203 | **133** | **272** |
+| Conflict `card-actions` / buttons w | `32, 451` 326 × 44 / 159 + 8 + 159 | **256 × 44 / 124 + 8 + 124** | **374 × 44 / 183 + 8 + 183** |
+| Conflict `action-detach` box w / label ink | 326 / 224.7 × 15.54 | **256 / 224.7** | **374 / 224.7** |
+| CRE / DIS card (`16, 264` 358 × 316) | `16, 264` 358 × 316 | **`16, 264` 288 × 316** | **`37, 264` 406 × 316** |
+| CRE / DIS `title`, `body`, `rule-top`, `rule-bottom`, `footnote` box w | 326 | **256** | **374** |
+| row `label` x, w / `value` x, w (inset 16) | 32, 200 / 168, 190 | 32, 200 / **98**, 190 | 53, 200 / **237**, 190 |
+| CRE `body` / `footnote` ink | 233.5 × 34.8 / 318.8 × 31.5 | **233.55 × 34.83** / **249.68 × 31.54 (2 lines)** | **233.55 × 34.83** / **362.91 × 15.54 (1 line)** |
+| DIS `body` / `footnote` ink | 318.29 × 52.83 / 282.4 × 15.5 | **250.75 × 52.83 (3 lines)** / **247.08 × 31.54 (2 lines)** | **358.06 × 34.83 (2 lines)** / **282.44 × 15.54 (1 line)** |
+| CRE / DIS `card-actions` / buttons w | `32, 478` 326 × 44 / 159 + 8 + 159 | **256 × 44 / 124 + 8 + 124** | **374 × 44 / 183 + 8 + 183** |
+
+**Drawn-size read-back.** Baseline snapshot before the first write (boxes + `textBounds` ink + text +
+visibility + constraints + `layoutChild`, 108 / 98 / 100 / 100 nodes incl. frame), diffed by id in a
+later call after the writes and again after clone cleanup: **0 geometry diffs, 0 ink diffs, 0 text /
+visibility / type diffs** on all four. Audit log was snapshotted once more after the wrapper was built
+and the table top nudged from 116 to 115 (child local y +1, page boxes kept: `head-1` 115.999,
+`res-8` 492.003, `rule-8` 539.999 — ≤ 0.004 px) — that 109-node snapshot then diffed 0. Pre-existing
+nodes changed: 61 / 52 / 54 / 54 (121 / 104 / 108 / 108 constraint properties). Node counts 109 / 99
+/ 101 / 101 after (108 / 98 / 100 / 100 before; 4 new transparent boards: `audit-table`, 3 ×
+`card-actions`; 54 + 6 reparents, no board removed, no drawn node resized). Direct children 6 / 3 / 3
+/ 3; all four `flex = null`.
+
+**Off-canvas clones — `1280 × 900` / `1024 × 900` (laptop), `320 × 844` / `480 × 844` (phone),
+created after the final writes at x 20000…34000, y 90000, measured in calls separate from creation
+and from the write, then deleted** (`TMP-AL-1280/1024`, `TMP-CONF-320/480`, `TMP-CRE-320/480`,
+`TMP-DIS-320/480`):
+
+| frame | nodes | visible box outside frame | hidden box outside | ink outside frame | box out of parent (visible) | ink out of parent | ink pairs | wraps |
+|---|---|---|---|---|---|---|---|---|
+| Audit log — laptop @1280 | 109 | 0 | 1 | 0 | 1 | 3 | 0 | 0 |
+| Audit log — laptop @1024 | 109 | 0 | 1 | 0 | 1 | 3 | 0 | 1 (`event-8` 16.84 → 32.84) |
+| Conflict — phone @320 | 99 | 0 | 1 | 0 | 1 | 1 | 5 | 1 (`body` 34.83 → 52.83) |
+| Conflict — phone @480 | 99 | 0 | 0 | 0 | 1 | 1 | 3 | 0 (`body` 2 lines, ink w 359.26) |
+| Credential rejected — phone @320 | 101 | 0 | 1 | 0 | 1 | 1 | 7 | 0 |
+| Credential rejected — phone @480 | 101 | 0 | 0 | 0 | 1 | 1 | 7 | 0 |
+| Disconnect — queue — phone @320 | 101 | 0 | 1 | 0 | 1 | 1 | 7 | 0 (3 lines → 3 lines, ink w 250.75) |
+| Disconnect — queue — phone @480 | 101 | 0 | 0 | 0 | 1 | 1 | 5 | 0 (3 lines → 2 lines) |
+
+- **Box out of parent (visible) 1 on every clone is pre-existing:** Audit log `export-log/label` box
+  `773, 40` in the 40-high button at `772` (label y 773, drawn too); phones `seg-athlete/opt-3/Text`
+  box 0.66–1 px wider than its `opt` (drawn 120 in 119.33).
+- **Ink out of parent 3 on Audit log** = pre-existing `rail-device-1…3` (ink 14.25 in 14-high boxes);
+  **1 on the phones** = pre-existing `cmp / screen-header-phone` `title` ink 32.06 in its 30-high
+  `title-block` (same count at drawn size).
+- **Hidden box outside 1 at 320 (all three phones):** the hidden nested `sheet` of `sheet-shell`
+  (`visible = false`, hidden-not-removed per the shell card) keeps its 390-wide phone body, so its
+  hidden `btn-action/label` box (16, 358) overhangs a 320 shell by 54 px; paints nothing. 0 at 480.
+- **Ink pairs are all `background × sheet`** — background text under the 40 % scrim and the opaque
+  card: Conflict 5 @320 / 3 @480 (drawn 3), Credential rejected 7 / 7 (drawn 7), Disconnect 7 / 5
+  (drawn 7), 0 within the background or within the card, 0 on Audit log.
+- **Followed nodes:** Audit log 67 of 108 descendants at both widths (the 41 unchanged are the rail
+  subtree and the left-anchored overline). Phones: Conflict 84 of 98 @320 (86 @480), Credential
+  rejected / Disconnect 86 of 100 (89 @480) on mapped paths, plus the 7 / 6 unmapped paths (`card-
+  actions` + its buttons/labels and the re-indexed `action-detach` / `footnote`) that all move —
+  every wrapper-subtree node shrinks with its card.
+
+**Findings (left open, not created here).**
+
+- **`event-8` wraps to two lines at 1024 on Audit log.** The `event` column is scaled
+  proportionally 470 → 404.72 → 300.28 (× 0.6389) while its widest ink (`Skipped — already at
+  destination, content hash equal (r-2418)`) is 333.82, so at 1024 it goes 1 → 2 lines: ink 291.89 ×
+  32.84 at y 483.78…516.62 in its fixed 16-high box (8.2 px above / 8.6 px below its own box, 23.4 px
+  above `rule-8` at 540, no ink pairs). All other 44 column texts stay one line at both widths
+  (widest inks time 29.05 / dest 69.39 / cat 95.79 / res 43.15; header labels max 64.3). Rebalancing
+  the column shares or a wider breakpoint rule is a composition decision, not a constraint.
+- **Audit log table columns scale rather than keeping fixed trailing cells** — same class as L12:
+  column boxes and drawn 8 / 38 px gaps shrink with the factor (time 76.67 at 1024, dest 108.61, cat
+  134.17, event 300.28, res 76.67; header and rows stay aligned because they share the one container).
+  Widths below 1024 were not measured; 736 is the tested floor.
+- **Phone card bodies wrap more at 320** — Conflict `body` 2 → 3 lines (ink 52.83 in its fixed
+  52-high box; ends 375.63, 8.67 px above `cap-local` ink at 384.3), Disconnect `body` stays 3 lines
+  (250.75 × 52.83) and its `footnote` goes 1 → 2 lines (247.08 × 31.54 in the 34-high box, ends
+  562.66 < card bottom 579.98), Credential rejected `body` / `footnote` stay 2 lines (249.68 × 31.54).
+  No ink pair inside the card at either width; the card heights (286 / 316) absorb the wraps.
+- **Pre-existing 1 px / sub-pixel overhangs, identical at drawn size:** `export-log/label` box y 773
+  in the 772 button; `seg-athlete/opt-3/Text` box 0.67 px wider than the opt (120 in 119.33, 96.66 in
+  96 after resize); header-phone `title` ink 32.06 in the 30-high block; `rail-device-1…3` ink 14.25
+  in 14-high boxes.
+- **`background` was `left` with all 15 children `left` on the three phones** (the shell card left it
+  open: 37 / 37 / 38 / 38 visible nodes outside a 320 clone). Converted here; the background content
+  is per-frame (no master edited), so the sibling `DSN-07 · Upload failed — retry and repair —
+  phone` (not on this card) still carries `background` `left` with every child `left` and its card
+  body absolute.
+- **Masters untouched.** `cmp / screen-header`, `cmp / nav-rail`, `cmp / screen-header-phone`,
+  `cmp / sync-state-chip`, the `seg-athlete` `opt-*` copies and `cmp / sheet-shell` carry no edit;
+  `bottom-rule`, `nav-edge`, `toggle-hit`, chip, toggle and card constraints are per-frame / per-copy
+  overrides (read back on the clones). No `cmp / device-row`-style structural write was needed; the
+  two card buttons are hand-built boards (no component) and each kept its interaction through the
+  reparent (4-5 interactions per phone frame, 7 on Audit log, page 625).
+
+**Traps this pass measured.**
+
+- **`setParentXY` is not on this build's shape proxy** (`b.setParentXY is not a function`): the
+  working route is the `parentX` / `parentY` setters on the new board and on every reparented child
+  (`b.appendChild(c); c.parentX = rel; c.parentY = rel`).
+- **`Array.from(parent.children).indexOf(shape)` is −1 on proxies**, so a baseline path built with it
+  reads `/root/-1:name` and every later path lookup misses (`followed` read 0 for all 109 nodes). Build
+  paths with a counter, or diff by id (id diff stays valid when a wrapper re-parents children).
+- **A wrapper's own top edge can create ink-out-of-parent.** `head-1…5` ink is 14.68 high in a 14-high
+  box at y 116; a table board at y 116 flagged 5 ink-out-of-parent by 0.44 px. Board top lowered to
+  115 (height 426) with every child's local y raised by 1 — page boxes unchanged.
+- **`addFlexLayout()` reverses two children:** the row read `[action-secondary, action-primary]` and
+  `action-primary` rendered at x 199. `insertChild(0, primary)` + `insertChild(1, secondary)` gives
+  the right order, and the positions only read correctly in the next call (same call still showed
+  primary 199, next call 32 / 199). `resize()` on a flex child resets `horizontalSizing` to `fix`, so
+  set `fill` after the wrapper's `resize`.
+- **One undeclared assignment aborts the whole call in strict mode** (`derived = null` → `derived is
+  not defined`): the `card-actions` wrapper was left with flex set, children reversed and `fix` sizing
+  — continue from a fresh read, never re-run the batch blind.
+- **A 1-px pre-existing label overhang is not yours to fix:** `export-log/label` (y 773, 40 high) in
+  the 40-high button at 772 flagged `box out of parent 1` at drawn size too.
+
+**Cleanup.** Clones `TMP-AL-1280`, `TMP-AL-1024`, `TMP-CONF-320`, `TMP-CONF-480`, `TMP-CRE-320`,
+`TMP-CRE-480`, `TMP-DIS-320`, `TMP-DIS-480` removed; page back to **170 roots**, **0 `TMP-`**,
+**625 interactions** (506 / 85 / 34), **0 dangling**; source re-read in a later call: 109 / 99 / 101 /
+101 nodes, 0 geometry / 0 ink / 0 text-visibility diffs, frames unchanged (`1440 × 900` at `438,
+53320`; `390 × 844` at `0, 48116 / 48984 / 49852`), direct children 6 / 3 / 3 / 3; no export files
+written to `docs/penpot/exports`.
