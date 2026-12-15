@@ -6699,3 +6699,255 @@ creation and from the write, then deleted** (`TMP-FMS-320/480`, `TMP-UF-320/480`
 later call: 39 / 100 nodes, 0 geometry / 0 ink / 0 text-visibility diffs, frames unchanged (`390 ×
 340` at `0, 50720`; `390 × 844` at `0, 51084`), direct children 6 / 3; no export files written to
 `docs/penpot/exports`.
+
+### DSN-06 · Duplicate ride (laptop) · Merged ride (laptop) · No rides match (phone) · Ride actions (phone) — frame-level + nested constraints, 1280/1024 and 320/480 measured — 2026-12-15
+
+Card `t_aebfe7ad`. File `V01.1`, page `Page 1`; the four DSN-06 frames, **all four read `flex = null`
+with every direct child `left`/`top` when opened**, so none was skipped. Page **170 roots**,
+**0 `TMP-`**, **625 interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay),
+**0 dangling**; no export; no master edited. Every write was read back in a later call; every frame
+was measured on off-canvas clones created after the final writes, and the clones were deleted before
+the closing read-back.
+
+**Mechanism.**
+
+- **Laptops (`Duplicate ride`, `Merged ride`)** stay layout-less, on constraints. Shell:
+  `cmp / screen-header` `leftright` + its `bottom-rule` `leftright` (instance override);
+  `cmp / nav-rail` and `nav-edge` `topbottom` (240 fixed, bottom inset 0); the content column
+  `leftright` at the 264/24 insets. `Duplicate ride` adds `filters` **`right`** (inset 80, so the row
+  keeps its right edge on the header `title-block`'s right edge: 1360 / 1200 / 944), the hand-built
+  `history-table` with **`scale`** columns (the L12 rule) and one small transparent
+  **`sync-dot-slot`** (16 × 6, `scale`) per row so the 6 × 6 dot stays round and proportionally
+  placed; `scrim` `leftright` + `topbottom`; `cmp / dialog — form` and the frame-level `dialog-body`
+  both **`center` / `top`** — the 406-wide card re-centres (`(W − 406) / 2` = 517 / 437 / 309) and
+  the 358 body keeps the same centre and the 24 px card inset (541 / 461 / 333). `Merged ride` adds
+  the **`plot` box** (`64, 35`, 1032 × 458, `leftright` insets 64 / 56), 25 shapes reparented into it
+  (9 `grid-*` `leftright`, 16 data shapes `scale`), 6 transparent **`xlabel-slot-*`** (100 × 14,
+  `scale`) each holding one x-label (`center`, slot-local `26, 0`), `hrtick-60…200` and `axis-hr-unit`
+  `right` (inset 0), and `leftright` on `facts`/`devices`/`snapshot`/`sources` — the L11 chart anatomy
+  with the same numbers.
+- **Phones (`No rides match`, `Ride actions`)** sit on the 16 px column: `cmp / screen-header-phone`,
+  `filters`, `month`, rows, dividers `leftright`; `menu` `right` (inset 16); `tab-bar` `leftright` +
+  `bottom` (16 px inset, proven on the 927-high clones), `bar-rule` `leftright`, the four tabs
+  `scale`, each tab's `icon` `center` and `label` `leftright` (the 13 History rules). **`filters` is
+  a flex row** — `columnGap 58`, `justifyContent space-between`, `alignItems start`, `cmp / segmented`
+  `layoutChild` `fill` + `maxWidth 176`, `chip-hit` `fix` + constraint `right`, both option `Text`
+  children `leftright` — the rule 13 History already recorded for these three DSN-06 phone frames.
+  `No rides match`: `clear` `right` (inset 32); `cmp / empty-state` `leftright` with `title`, `body`,
+  `action`, `action-label` `leftright` and the `icon` group `center` (per-copy overrides). `Ride
+  actions`: `scrim` `leftright` + `topbottom`; the hand-built `sheet` `leftright` + `bottom`
+  (0 inset, 152 high); inside it `grabber` `center` / `top`, `title`/`sub`/`rule`/
+  `cmp / pref-row-phone` `leftright` / `top`, `close` `right` / `top` (inset 16), `home-indicator`
+  `center` / `bottom` (inset 12); each of the 5 rows `leftright` with `sync-dot` `right` (inset 108)
+  and `sync-state` `right` (inset 14, 88 × 16 box kept) as on 13 History.
+
+**Writes.**
+
+| frame | writes | nodes | new boards | reparents |
+|---|---|---|---|---|
+| `DSN-06 · Duplicate ride — laptop` | **136 constraint property writes on 69 nodes** (63 pre-existing + 6 new slots) | 168 incl. frame (162 + 6) | 6 × `sync-dot-slot` | 6 (`sync-dot` into slot) |
+| `DSN-06 · Merged ride — laptop` | **96 constraint property writes on 49 nodes** (42 pre-existing + 7 new boards) | 111 incl. frame (104 + 7) | `plot` + 6 × `xlabel-slot-*` | 31 (25 into `plot`, 6 labels into slots) |
+| `DSN-06 · No rides match — phone` | **54 constraint property writes on 27 nodes** + `filters` flex row (1 flex config + 6 `layoutChild`/`chip-hit` writes) | 55 incl. frame | 0 | 0 |
+| `DSN-06 · Ride actions — phone` | **96 constraint property writes on 48 nodes** + `filters` flex row (1 flex config + 6 `layoutChild`/`chip-hit` writes) | 91 incl. frame | 0 | 0 |
+
+No drawn node resized; no master edited; 0 interactions added. Instance roots: Duplicate ride 3
+(`cmp / screen-header`, `cmp / nav-rail`, `cmp / dialog — form`), Merged ride 2 (header, rail),
+No rides match 3 (header-phone, menu, empty-state), Ride actions 2 (header-phone, menu).
+
+**`DSN-06 · Duplicate ride — laptop`** — `438, 24876` **1440 × 900**, `flex = null`, 7 direct
+children (direct histogram: `leftright/top` 2, `right/top` 1, `left/topbottom` 1,
+`leftright/topbottom` 1, `center/top` 2).
+
+| block | 1440 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| frame | 1440 × 900 | 1280 × 900 | 1024 × 900 |
+| `cmp / screen-header` | `0, 0` 1440 × 64 | `0, 0` **1280** × 64 | `0, 0` **1024** × 64 |
+| `bottom-rule` (instance override) | `0, 63` 1440 × 1 | **1280 × 1** | **1024 × 1** |
+| `title-block` w (at x 280) / `menu-slot` x | 1080 / 1376 | **920 / 1216** | **664 / 960** |
+| `filters` x / w / right edge (inset 80) | 972 / 388 / 1360 | **812 / 388 / 1200** | **556 / 388 / 944** |
+| `cmp / nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| `history-table` | `264, 104` 1152 × 376 | **992** × 376 | **736** × 376 |
+| `table-header` / `row-1…6` / `div-0…4` | 1152 × 40 / 1152 × 56 / 1152 × 1 | **992** | **736** |
+| `col-date` / `cell-0` | `264` w 160 | `264` w **137.78** | `264` w **102.22** |
+| `col-workout` / `cell-1` | `424` w 360 | `401.78` w **310** | `366.22` w **230** |
+| `col-dur` / `cell-2` | `784` w 160 | `711.78` w **137.78** | `596.22` w **102.22** |
+| `col-avgw` / `cell-3` | `944` w 140 | `849.56` w **120.56** | `698.44` w **89.44** |
+| `col-work` / `cell-work` | `1084` w 140 | `970.11` w **120.56** | `787.89` w **89.44** |
+| `col-sync` / `cell-sync` | `1240` w 176 | `1104.44` w **151.56** | `887.56` w **112.44** |
+| `sync-dot-slot` (row-local 960, 25) | `1224` w 16 | **`1090.67` w 13.78** | **`877.33` w 10.22** |
+| `sync-dot` | `1224, 169` 6 × 6 | `1090.67, 169` **6 × 6** | `877.33, 169` **6 × 6** |
+| `scrim` | `0, 0` 1440 × 900 | **1280 × 900** | **1024 × 900** |
+| `cmp / dialog — form` (`center`/`top`) | `517, 313` 406 × 274 | **`437`**, 313 406 × 274 | **`309`**, 313 406 × 274 |
+| `dialog-body` (`center`/`top`) | `541, 363` 358 × 136 | **`461`**, 363 | **`333`**, 363 |
+
+At every width the table ends at `frame − 24` (1416 / 1256 / 1000) and header and row column edges
+coincide (`264 / 366.22 / 596.22 / 698.44 / 787.89 / 887.56` at 1024 — `col-sync` = `cell-sync`, the
+dot sits 10 → 7.78 → 4.23 px left of the text). Ink at 1024: date 64.33 in 102.22, workout 112.99 in
+230, dur 38.74 in 102.22, sync 39.42 in 112.44 (header `SYNC` 27.18) — 0 wraps.
+
+**`DSN-06 · Merged ride — laptop`** — `438, 25824` **1440 × 900**, `flex = null`, 7 direct children
+(6 `leftright/top` + rail `left/topbottom`).
+
+| block | 1440 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| `cmp / screen-header` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280** | **1024** |
+| `title-block` w (at x 324) / `menu-slot` x | 1036 / 1376 | **876 / 1216** | **620 / 960** |
+| `chart` | `264, 104` 1152 × 520 | **992** × 520 | **736** × 520 |
+| `plot` (chart-local 64, 35) | 1032 × 458 | **872** × 458 | **616** × 458 |
+| `grid-0…400` (plot-local) | `0, y` 1032 × 1 | **872 × 1** | **616 × 1** |
+| `block-fill-1` / `block-fill-7` w | 206 / 83 | **174.06 / 70.13** | **122.96 / 49.54** |
+| `block-fill-7` x (plot-local) | 949 | **801.87** | **566.46** |
+| `trace-power` / `trace-hr` | 1032 × 432 | **872 × 432** | **616 × 432** |
+| `plan-profile` | `0, 212.76` 1030.92 × 92.88 | **871.09** | **615.36** |
+| `xlabel-slot-0` / `slot-5` (plot-local) | `-50` / `982`, 444, 100 × 14 | **`-42.25` / `829.75`** 84.5 × 14 | **`-29.84` / `586.16`** 59.69 × 14 |
+| `xlabel-0…5` slot centres (frame x) | 328 · 534 · 741 · 947.2 · 1153.6 · 1360 | **328 · 502.06 · 676.97 · 851.2 · 1025.6 · 1200** | **328 · 450.96 · 574.52 · 697.6 · 820.8 · 944** |
+| `hrtick-60…200` / `axis-hr-unit` x (frame) | 1368 / 1306 | **1208 / 1146** | **952 / 890** |
+| `hrtick` + `axis-hr-unit` ink right edge | 1416 | **1256** | **1000** |
+| `facts` / `devices` / `snapshot` / `sources` box w | 1152 | **992** | **736** |
+| body inks (facts / devices / snapshot / sources) | 455.86 / 359.34 / 501.88 / 594.54 | unchanged | unchanged (one line, 141.46 slack on `sources`) |
+
+Plot right edge stays `chart − 56`, HR ink flush with the content edge, x-label centres on the scaled
+time marks (`328 → 944` at 1024); min x-label ink gap 98.50 px at 1024 (chart-law floor 48).
+
+**`DSN-06 · No rides match — phone`** — `0, 26644` **390 × 844**, `flex = null`, 7 direct children
+(4 `leftright/top`, 2 `right/top` [`menu`, `clear`], 1 `leftright/bottom` [`tab-bar`]). 35 rel-box
+nodes follow at 320, 30 at 480, 35 at the 927 height proof.
+
+| block | 390 (drawn) | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| `cmp / screen-header-phone` / `title-block` / `action-slot` x | 358 / 290 / 314 | **288 / 220 / 244** (frame 260) | **448 / 380 / 404** (frame 420) |
+| `menu` | `330, 18` 44 × 44 | **260**, 18 | **420**, 18 |
+| `filters` | `16, 72` 358 × 40 | **288** × 40 | **448** × 40 |
+| `cmp / segmented` (filters-local, options) | 0, 176; 88 / 88 | **0, 106; 53 / 53** | **0, 176; 88 / 88** |
+| `30 days` / `All` ink x (frame) | 38.93–81.07 · 140.85–155.15 | **21.43–63.57 · 88.35–102.65** (5.43 slack) | **38.93–81.07 · 140.85–155.15** |
+| `chip-hit` (filters-local → frame) | 234–358 | **148–288** (frame 164–304) | **324–448** (frame 340–464) |
+| gap segmented → chip | 58 | 58 | **148** |
+| `month` / `clear` box w, `clear` ink right | 358 / 68, 358 | **288 / 68, 288** | **448 / 68, 448** |
+| `cmp / empty-state` / `title` / `body` / `action` / `action-label` w | 358 each | **288** each | **448** each |
+| `empty-state/icon` x (24 × 24, `center`) | 183 | **148** | **228** |
+| `body` ink | 217.6 × 16.84 | unchanged, one line | unchanged |
+| `tab-bar` | `16, 772` 358 × 56 | **288** × 56 | **448** × 56 |
+| 4 tabs (frame x, w) | 16 / 105.5 / 195 / 284.5, 89.5 | **16 / 88 / 160 / 232, 72** | **16 / 128 / 240 / 352, 112** |
+| tab `icon` x (tab-local) / centre = tab centre | 34.75 / 0.00 | **26 / 0.00** | **46 / 0.00** |
+| tab `label` box w / ink centre − tab centre | 71.6 / 0.00 | **54.1 / +0.05** | **94.1 / +0.05** |
+
+Height proof `320 × 927`: `tab-bar` `16, 855` 288 × 56 → bottom inset 16; header, filters, month,
+`menu` keep their y.
+
+**`DSN-06 · Ride actions — phone`** — `0, 27512` **390 × 844**, `flex = null`, 16 direct children
+(12 `leftright/top`, `menu` `right/top`, `tab-bar` + `sheet` `leftright/bottom`, `scrim`
+`leftright/topbottom`). 58 rel-box nodes follow at 320 and 927H, 53 at 480.
+
+| block | 390 (drawn) | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| header / `filters` / `month` w | 358 | **288** | **448** |
+| `segmented` / options; `chip-hit` frame x | 176; 88 / 88; 250 | **106; 53 / 53; 180** | **176; 88 / 88; 340** |
+| `menu` x | 330 | **260** | **420** |
+| `row-ride-1…5` box w / y | 358 / 144 … 464 | **288**, same y | **448**, same y |
+| row `sync-dot` x (frame) | 258 | **188** | **348** |
+| row `sync-state` box x / ink right (frame) | 272 / 304.09 (row 3: 322) | **202 / 234.09 (252)** | **362 / 394.09 (412)** |
+| row left ink max right (`duration`) | 128.33 | unchanged (never meets dot at 188) | unchanged |
+| `divider-1…4` w | 358 | **288** | **448** |
+| `scrim` | 390 × 844 | **320 × 844** | **480 × 844** |
+| `sheet` | `0, 692` 390 × 152 | **320** × 152 | **480** × 152 |
+| `grabber` / `home-indicator` x (centred) | 177 | **142** | **222** |
+| `title` / `sub` / `rule` / `cmp / pref-row-phone` w | 300 / 358 / 358 / 358 | **230 / 288 / 288 / 288** | **390 / 448 / 448 / 448** |
+| `close` x (w 38) | 336 | **266** | **426** |
+| pref-row `label` / `value` box w / `chevron` x (frame) | 206 / 124 / 352 | **206 / 54 / 282** | **206 / 214 / 442** |
+| pref-row `value` ink | 105.72 × 16.84 (1 line) | **50.96 × 48.84 (3 lines)** | 105.72 × 16.84 (1 line) |
+| `tab-bar` | `16, 772` 358 × 56 | **288** × 56 | **448** × 56 |
+| tabs w / icon x / label w | 89.5 / 34.75 / 71.6 | **72 / 26 / 54.1** | **112 / 46 / 94.1** |
+
+Height proof `320 × 927`: `tab-bar` `16, 855`, `sheet` `0, 775` 320 × 152 (bottom-anchored, sheet
+covers the tab bar as at 844), `home-indicator` `142, 911`, `close`/`grabber` keep their sheet-local y,
+rows and header keep their y.
+
+**Off-canvas clones** — `TMP-D6D-1280/1024/1100H`, `TMP-D6M-1280/1024/1100H`,
+`TMP-D6N-320/480/927H`, `TMP-D6R-320/480/927H`, created after the final writes at x 6000…9200,
+y 90000…93000, measured in calls separate from creation and from the write, then deleted:
+
+| clone | nodes | box out frame vis/all | box out parent vis/all | ink out frame | ink out parent | ink pairs | wraps |
+|---|---|---|---|---|---|---|---|
+| Duplicate ride @1280 | 167 | 0 / 0 | 6 / 6 | 0 | 5 | 10 (occluded) | 0 |
+| Duplicate ride @1024 | 167 | 0 / 0 | 6 / 6 | 0 | 5 | 12 (occluded) | 0 |
+| Duplicate ride @1440×1100 | 167 | 0 / 0 | 6 / 6 | 0 | 5 | 6 | 0 |
+| Merged ride @1280 | 110 | 0 / 1 | 2 / 3 | 0 | 9 | 0 | 0 |
+| Merged ride @1024 | 110 | 0 / 1 | 2 / 3 | 0 | 9 | 0 | 0 |
+| Merged ride @1440×1100 | 110 | 0 / 0 | 2 / 2 | 0 | 9 | 0 | 0 |
+| No rides match @320 | 54 | 0 / 0 | 0 / 1 | 0 | 4 | 4 | 0 |
+| No rides match @480 | 54 | 0 / 0 | 0 / 1 | 0 | 4 | 4 | 0 |
+| No rides match @320×927 | 54 | 0 / 0 | 0 / 1 | 0 | 4 | 4 | 0 |
+| Ride actions @320 | 90 | 0 / 0 | 0 / 1 | 0 | 5 | 7 | 1 (`value` 1 → 3 lines) |
+| Ride actions @480 | 90 | 0 / 0 | 0 / 1 | 0 | 4 | 7 | 0 |
+| Ride actions @320×927 | 90 | 0 / 0 | 0 / 1 | 0 | 5 | 7 | 1 |
+
+- **Duplicate ride box-out-of-parent 6 (visible)** is the dialog master's own drawing: the five
+  button `label` boxes (y 0.8 offset, 48 in a 48-high button, also inside hidden `void-*` rows) and
+  `body/void-fmt/opt-3/Text` (120 in a 119.33 option, hidden) — the same 6 at 1440, boxes unchanged.
+  **Ink-out-of-parent 5** = the three `rail-device-*` texts (ink 14.25 in 14-high boxes) + dialog
+  `head/title` (24.04 in 24) + `dialog-body/reason` (14.24 in 14), all pre-existing and unchanged.
+- **Merged ride**: vis-out-of-parent 2 = `xlabel-slot-0` and `xlabel-slot-5` overhanging the plot
+  horizontally (transparent, inside the chart — slot-0 frame x 278 / 285.75 / 298.16 at 1440 / 1280 /
+  1024; slot-5 right edge 1410 / 1242.25 / 973.85 ≤ content edge 1416 / 1256 / 1000), as on L11; the
+  third (hidden) is the hidden header `subtitle`.
+  Box out of frame (hidden) 1 at 1280/1024 = the same hidden `subtitle` (1036-wide box inside the
+  876/620 `title-block`; paints nothing). Ink-out-of-parent 9 = 3 rail texts + the 6 x-labels
+  (14.24 ink in the 14-high box, 0.22 overshoot, clip-free slots) — identical at every width.
+- **Phones**: the 1 hidden box out of parent on all six phone clones and both sources is the hidden
+  header `subtitle` (290 wide, 16 high at parent y 46 in the 30-high `title-block`, 7 px overhang).
+  Ink-out-of-parent 4 on No rides match = header `title` ink 32.06 in the 30-high block + 3 tab
+  glyph inks (20.72 in 20); Ride actions 4 at 480, 5 at 320/927H (the wrapped pref-row `value`).
+- **`Duplicate ride` ink pairs** at 1280/1024 are all `history-table` cell ink × `dialog` /
+  `dialog-body` text — the opaque `scrim` + dialog cover them. The 1440 source has 6 same-class pairs
+  inside the dialog (hidden `void-fmt` option Texts × `dialog-body` lines, hidden `void-row-*`
+  button labels × the visible labels).
+- **`sync-dot-slot`** exists only because `scale` directly on the 6 × 6 ellipse would leave it
+  6 × 3.83 at 1024. With the aligned header column (`col-sync` = `cell-sync`) the dot rides on the
+  wrapper's scaled left edge (`960 × factor`), so the dot→text gap shrinks 10 → 7.78 → 4.23 px and
+  the dot stays 6 × 6 at every width.
+- **Dialogs**: `cmp / dialog — form` is a library instance (its `head`/`body`/`rule`/`actions` are
+  flex children; body slot hidden) and stays 406 × 274; the frame-level `dialog-body` (358 × 136) is
+  drawn over the hidden body slot and only needs the same `center`/`top`, so `461 = 437 + 24` and
+  `333 = 309 + 24` hold the card inset at both widths.
+
+**Findings (left open, not created here).**
+
+- **`Ride actions` `pref-row-phone` value wraps 1 → 3 lines at 320**: ink 105.72 × 16.84 →
+  **50.96 × 48.84** in the 54-wide box (124 → 54 → 214), 0.84 px over the 48-high row, 0 ink pairs;
+  back to 1 line at 480. Same class as Data & privacy (4 of 6), Heart-rate zones, Permissions (3 of
+  5) — the `pref-row-phone` rule (`label` 206 `left`, `value` `leftright` 28 inset, `chevron` `right`).
+- **Hidden header `subtitle` cannot follow** on the phones (stays 290 wide, overhangs the 220-wide
+  `title-block` at 320) nor on Merged ride (stays 1036, overhangs the frame at 1280/1024) — hidden,
+  paints nothing; same class as L04 / L11.
+- **Duplicate ride hidden `back` + `chevron` stay at x 264** (flex child chain of the header, as on
+  L01 / L06 / L07 / L08 / L12).
+- **`tab-bar` glyph ink over its own label ink** (3 pairs, identical at every width — pre-existing
+  glyph metric, same as the 13 History clone triple); on `Ride actions` the opaque `sheet` covers the
+  tab bar, so the 3 tab × sheet ink pairs and the drawn tab-bar/tab-bar pairs are not visible (the
+  clones show 7 pairs vs 9 at the source, none new).
+- **`Merged ride` `chart` is hand-built** (50 hand-placed shapes on the frame, not a `chart-panel`
+  or `chart-frame` instance), as §7 records for every chart; `plot` and the six slots are frame-local
+  transparent wrappers, not master adoption.
+- **Masters untouched.** `cmp / screen-header`, `cmp / screen-header-phone`, `cmp / nav-rail`,
+  `cmp / dialog — form`, `cmp / empty-state`, `cmp / pref-row-phone`, `cmp / segmented`, `cmp / menu`,
+  `cmp / interval-chip` read back pristine (`bottom-rule`/`nav-edge`/`title` there stay `left`/
+  `leftright` as before); all writes on instance children are per-copy overrides.
+
+**Drawn-size read-back.** Baseline snapshot of all four frames before the first write (162 / 104 /
+55 / 91 nodes by id: box + `textBounds` ink + characters + visibility + constraints), diffed in later
+calls after the writes and again after clone cleanup: **0 ink diffs, 0 text/visibility diffs** on all
+four frames; the only geometry diffs are the **37 reparented nodes** (6 `sync-dot` at row-local `0, 0` in
+their slots; 25 plot shapes and 6 x-labels by the plot/slot offsets) whose frame-absolute boxes are
+unchanged — `row-1/sync-dot-slot/sync-dot` at `1662, 25045` 6 × 6 (`438+264+960`,
+`24876+104+40+25`), `chart/plot/block-fill-1` `766, 26268.64`, `trace-power` `766, 25963`
+1032 × 432, `plan-profile` `766, 26175.76`, `grid-0` `766, 26395`, `xlabel-0:00` `742, 26407`,
+`xlabel-50:00` `1774, 26407`. Constraint values changed on 63 / 42 / 28 / 49 pre-existing nodes;
+frames unchanged (`1440 × 900` at `438, 24876` and `438, 25824`; `390 × 844` at `0, 26644` and
+`0, 27512`), `flex = null`, direct children 7 / 7 / 7 / 16; no drawn node resized, 0 interactions
+added, 0 dangling.
+
+**Cleanup.** Clones `TMP-D6D-1280`, `TMP-D6D-1024`, `TMP-D6D-1100H`, `TMP-D6M-1280`, `TMP-D6M-1024`,
+`TMP-D6M-1100H`, `TMP-D6N-320`, `TMP-D6N-480`, `TMP-D6N-927H`, `TMP-D6R-320`, `TMP-D6R-480`,
+`TMP-D6R-927H` removed; page back to **170 roots**, **0 `TMP-`**, **625 interactions** (506 / 85 /
+34), **0 dangling**; source re-read in a later call: 168 / 111 / 55 / 91 nodes incl. frame, 0 ink /
+0 text-visibility diffs, frames unchanged; no export files written to `docs/penpot/exports`.
