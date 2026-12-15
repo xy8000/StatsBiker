@@ -1248,3 +1248,146 @@ its own shell card.
 `TMP-L01-COUNT` used for the moved-node count) removed; page back to **170 roots**, **0 `TMP-`**,
 **625 interactions** (506 / 85 / 34), **0 dangling**; no export files written to
 `docs/penpot/exports`.
+
+### `L02 Ready to ride` — frame-level constraints, 1280 and 1024 measured — 2026-12-15
+
+Card `t_109af88e`. File `V01.1`, page `Page 1`; root `L02 Ready to ride` at `438, 3876`, **1440 × 900**,
+`frame.flex` **still `null`** (all 7 direct children constraint- or flex-driven). 129 nodes incl.
+frame (128 descendants, 61 text layers, 6 hidden), **10 component-instance roots**
+(`cmp / screen-header`, `cmp / nav-rail`, 3 × `cmp / stepper`, `cmp / section-label`,
+`cmp / segmented`, `action-back`, `action-go`, `focus-ring · action-go`). Page **170 roots**,
+**625 interactions**, **0 dangling**; no export; no master edited.
+
+**Mechanism.** The frame stays layout-less; **26 constraint property writes on 26 nodes plus one
+layout sizing write** (`duration-derived.layoutChild.horizontalSizing = fill`; it was the only `fix`
+child of the flex `setup-column`). The body is two hand-built absolute columns — `setup-column`
+640 at 264, `devices` 488 at 928 — whose drawn 1440 geometry is the spec, and a frame flex column
+would stack them and reflow the 7 direct children. Constraints leave every 1440 box untouched:
+
+- **direct (6)** — `cmp / screen-header` `leftright`; `cmp / nav-rail` `topbottom`; `setup-column`
+  `leftright` (right inset **536** = 24 gap + 488 devices + 24); `devices`, `action-go`,
+  `focus-ring · action-go` `right` (right insets 24 / 24 / 21); `action-back` keeps `left`.
+- **shell instances (2)** — `cmp / screen-header/bottom-rule` `leftright`;
+  `cmp / nav-rail/nav-edge` `topbottom`.
+- **setup body (18 + 1)** — per each of the three `cmp / stepper` instances `label` and `bounds`
+  `leftright`, `value-slot` `center`, `btn-plus` and `glyph-plus` `right` (`btn-minus` /
+  `glyph-minus` stay `left`) = 15; `duration-derived` `label` `leftright`, `value` and `unit`
+  `center` = 3; plus its `horizontalSizing = fill`.
+- **untouched** — `devices` keeps its fixed 488 × 321 table and moves as a whole; header `back`
+  left; rail items left/top; `focus-ring`'s `ring` and all value-slot internals.
+
+**Columns.** Rail 240 fixed; gap 24; `devices` fixed 488 right-anchored at 24 inset;
+`setup-column` absorbs the whole delta: **640 → 480 → 224** at 1440 / 1280 / 1024. At 1024 its
+controls hold at − 0…44, value-slot 69…155, + 180…224 (gaps 25 / 25); widest ink in the column is
+`PLANNED DURATION` 95.57, labels max 78.61, bounds max 66.03. Control floor
+`44 + 86 + 44 = 174` at zero gaps → frame floor **974** = `264 + 174 + 24 + 488 + 24`; 1024 leaves
+50 px slack and is the narrowest tested. `segmented` options go 320 → 240 → 112 each (Text ink
+22.94 / 20.42 centred).
+
+| block | 1440 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| frame | 1440 × 900 | 1280 × 900 | 1024 × 900 |
+| `cmp / screen-header` | `0, 0` 1440 × 64 | `0, 0` **1280** × 64 | `0, 0` **1024** × 64 |
+| `bottom-rule` (header-local) | `0, 63` 1440 × 1 | `0, 63` **1280 × 1** | `0, 63` **1024 × 1** |
+| `title-block` (header-local) | `324, 6` 1092 × 52 | `324, 6` **932** × 52 | `324, 6` **676** × 52 |
+| `title` / `subtitle` box w | 1092 / 1092 | **932 / 932** | **676 / 676** |
+| `title` ink / `subtitle` ink (frame x) | `324–460.30` / `324–438.47` | unchanged | unchanged |
+| `back` (header-local) | `264, 10` 44 × 44 | unchanged | unchanged |
+| `menu-slot` (hidden, header-local) | `1376, 12` 40 × 40 | **1376** (not moved — see below) | **1376** |
+| `cmp / nav-rail` | `0, 0` 240 × 900 | 240 × 900 unchanged | 240 × 900 unchanged |
+| `setup-column` | `264, 104` 640 × 452 | `264, 104` **480** × 452 | `264, 104` **224** × 452 |
+| 3 × `cmp / stepper` | 640 × 96 | **480** × 96 | **224** × 96 |
+| stepper `label` / `bounds` box w | 640 / 640 | **480 / 480** | **224 / 224** |
+| stepper `btn-minus` / `glyph-minus` | `0, 20` 44 × 44 | unchanged | unchanged |
+| stepper `value-slot` | `277, 20` 86 × 44 | `197, 20` 86 × 44 | `69, 20` 86 × 44 |
+| stepper `btn-plus` / `glyph-plus` | `596, 20` 44 × 44 | `436, 20` 44 × 44 | `180, 20` 44 × 44 |
+| `cmp / section-label` + `label` | 640 × 20 | **480** × 20 | **224** × 20 |
+| `cmp / segmented` | 640 × 44 | **480** × 44 | **224** × 44 |
+| `opt-erg` / `opt-sim` | 320 / 320 | 240 / 240 | 112 / 112 |
+| `duration-derived` | `0, 388` 640 × 60 | **480** × 60 | **224** × 60 |
+| dd `label` / `value` / `unit` | 640 / `277` 54 / `335` 28 | 480 / `197` 54 / `255` 28 | 224 / `69` 54 / `127` 28 |
+| `devices` | `928, 104` 488 × 321 | `768, 104` 488 × 321 | `512, 104` 488 × 321 |
+| `devices` internals (`head-status` etc.) | `372…488` columns | unchanged (parent-local) | unchanged (parent-local) |
+| `action-back` | `264, 820` 120 × 40 | unchanged | unchanged |
+| `action-go` | `1216, 820` 200 × 40 | `1056, 820` 200 × 40 | `800, 820` 200 × 40 |
+| `focus-ring · action-go` | `1213, 817` 206 × 46 | `1053, 817` 206 × 46 | `797, 817` 206 × 46 |
+
+Gaps and insets hold at every width: setup → devices **24** (`744→768`, `488→512`), devices right
+inset **24** (`1256`, `1000`), `action-go` right inset **24**, focus ring wraps it by 3 px each side
+(right inset 21), `title-block` ends 24 before the right edge.
+
+**1440 read-back.** Baseline snapshot of all 129 nodes (box + `textBounds` ink) taken before the
+write, diffed in later calls after the write and again after the clones were deleted: **0 geometry
+diffs, 0 ink diffs**, 26 constraint changes + the one layout sizing as the only diffs. Frame stays
+`1440 × 900` at `438, 3876`, `flex = null`, 7 direct children.
+
+**Nodes that follow — 38 inside the frame** (same set at 1280 and 1024, path-compared at ±0.02 px
+against fresh resized clones; 129 nodes incl. frame): header 5 (header w, `bottom-rule` w,
+`title-block` w, `title` w, `subtitle` w); `setup-column` w = 1; 3 steppers × 6 (instance w, `label`
+w, `value-slot` x, `btn-plus` x, `glyph-plus` x, `bounds` w) = 18; `section-label` + `label` = 2;
+`segmented` + `opt-erg` + its `Text` + `opt-sim` + its `Text` = 5; `duration-derived` + `label` +
+`value` + `unit` = 4; `devices` x = 1; `action-go` x + `focus-ring` x = 2. Everything else (rail,
+`back`, devices internals, stepper `btn-minus`/`glyph-minus`, value-slot internals, hidden
+`menu-slot`) keeps its drawn box.
+
+**Child that cannot follow — hidden `menu-slot`.** It stays at header-local `1376, 12` (with its
+three `dot` rectangles) at 1280 and 1024: the header master is a flex row and Penpot skips a
+`visible = false` child when laying the row out, so the shrink does not move it and its box lands
+outside the resized header (1376 > 1280 / 1024). It renders nothing (`menu-slot.visible = false`),
+so the visible/painted overflow is 0; it was left as drawn because moving it would change a 1440
+box, and a constraint on the hidden child would not be evaluated while flex skips it. If the menu
+slot is ever shown on this frame the row has to carry it visibly.
+
+**Off-canvas clones — `1280 × 900`, `1024 × 900` and a height proof `1440 × 1200`, created after the
+write, measured in a call separate from creation and from the write, then deleted** (`TMP-L02-1280`
+at `6000, 36`, `TMP-L02-1024` at `7600, 36`, `TMP-L02-1200H` at `9000, 36`):
+
+| measure | 1440 × 900 (source) | 1280 × 900 | 1024 × 900 | 1440 × 1200 |
+|---|---|---|---|---|
+| nodes measured | 129 | 129 | 129 | 129 |
+| box outside frame (visible) | 0 | **0** | **0** | **0** |
+| hidden subtree outside header | 0 | `menu-slot` + 3 dots at 1376 | `menu-slot` + 3 dots at 1376 | 0 |
+| box outside parent (visible) | 3 | 3 | 3 | 3 |
+| text ink outside frame | 0 | **0** | **0** | **0** |
+| `cmp / nav-rail` instance | 240 × 900 | 240 × 900 | 240 × 900 | **240 × 1200** |
+| `nav-edge` | `239, 0` 1 × 900 | 1 × 900 | 1 × 900 | **1 × 1200** |
+| rail `spacer` | `12, 256` 216 × 468 | 216 × 468 | 216 × 468 | **216 × 768** |
+| rail `rail-foot` | `12, 724` 216 × 122 | `12, 724` | `12, 724` | **`12, 1024`** (bottom inset 54) |
+
+The 3 parent overhangs are **pre-existing and identical at 1440**: the 44-high `value` and `unit`
+text boxes in `duration-derived` start at y 20 inside a 60-high block (4 px box overhang; ink is
+16-ish), and `action-go/label` sits at y `0.8` in a 40-high button (the documented centring
+compensation). They do not change at any width.
+
+**Height proof.** At 1440 × 1200 the rail instance is `topbottom` and its own flex column absorbs
+the height: box 240 × 1200, `nav-edge` 1 × 1200, `spacer` 468 → 768, `rail-foot` y 724 → 1024
+(bottom inset 54); header 64 high, content column keeps x 264 / 1152 wide and the drawn y's
+(104 … 556, footer 820). 4 nodes inside the frame move (rail, `nav-edge`, `spacer`, `rail-foot`).
+
+**Shell masters — same record-vs-canvas discrepancy as L01.** §8 records `cmp / screen-header` and
+`cmp / nav-rail` as constraint-driven; on the page both are flex-built. `bottom-rule` and `nav-edge`
+still carry `left` / `top` in the masters and all copies, so the header rule clips and the rail edge
+strands on resize; fixed on the L02 instance only (2 of the 26 writes; masters re-read `left` /
+`top` after the pass). The other laptop frames still need the shell-family card that fixes the
+masters and re-passes the copies.
+
+**Findings (pre-existing, not created by this pass, not fixed here — 1440 boxes are frozen):**
+
+- **`setup-column` floor.** At 1024 it is 224 wide with 25 / 25 px between − / slot / +; below 1024
+  it keeps shrinking until the 174 control floor (frame 974). No wrap/stack rule is stored below
+  that; `PLANNED DURATION` ink 95.57 is still 128 px inside the 224 box.
+- **`devices` is a fixed 488 × 321 hand-built table** (columns at 0 / 176 / 372, `head-status`
+  372…488) and moves as a whole without shrinking. Making it fluid is a table-master/card of its
+  own (`device-table-row-wide` is 1152 and does not describe this 488 table), not a frame constraint.
+- **`cmp / stepper` instances are 640 × 96 here** (the master stays 640). Their internals now adapt
+  through constraints on the three copies — no master edit. Other frames with `cmp / stepper`
+  (`L06`, `L07`) still read `left` on those children and need the same 5 writes per instance when
+  they are converted.
+- **Value/unit box overhang and +0.8 label** listed under the overflow table are unchanged from
+  1440; `value-slot` internals (`value` 0…54, `unit` 58…86) stay drawn inside the 86-wide slot at
+  every width because the slot is centred, not resized.
+
+**Cleanup.** Clones `TMP-L02-1280`, `TMP-L02-1024`, `TMP-L02-1200H` removed; page back to
+**170 roots**, **0 `TMP-`**, **625 interactions** (591 destination refs, 0 missing/dangling);
+source re-read in a later call: 129 nodes, 0 geometry / 0 ink diffs; no export files written to
+`docs/penpot/exports`.
