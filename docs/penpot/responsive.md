@@ -306,7 +306,21 @@ and the reason is measured, not stylistic:
 | --- | --- | --- | --- | --- |
 | `screen-header` 1440 × 64 | constraints: `title`/`subtitle` **left + right**, `menu-slot` **right**, `back` **left**, `bottom-rule` **left + right** | `title`/`subtitle` box — 1036 at 1440, 796 at 1200, 1516 at 1920; the 1 px `bottom-rule` spans the full width | `back` 44 × 44 at 264, 10; `menu-slot` 40 × 40 at 24 from the right edge; 64 height; `title` y 6, `subtitle` y 38 | **No "grow until the next sibling".** Without a flex parent, `left + right` preserves a *number*, so the master's title width carries the gap: 1036 = 1360 − 324, i.e. 16 px before the slot. The 16 is a drawn number, not an outcome, and a hidden `back` does not pull the title left (that stays a per-instance override at 264). |
 | `nav-rail` 240 × 900 | constraints: `nav-edge` **right + scale**, nav items + `active-bg` **left + top**, `nav-divider` **left + right + bottom**, `rail-caption`, `athlete`, dots, device labels **left + bottom** | height — `nav-edge` 900 → 1200; the whole bottom cluster translates by the delta (caption 724 → 1024, divider 812 → 1112, athlete 828 → 1128) | width 240; item 216 × 40 at 12 inset on a 48 pitch; icon 24; 1 px rule | **No min-width on a free-standing board.** 240 as a *minimum* exists only inside a flex parent (`layoutChild.minWidth = 240`). On its own the rail is 240 because the master is 240; the shell that places it must set `minWidth` if it ever puts the rail in a flex row. "Stops scrolling" is a static-design statement: the rail is a fixed column with its edge line full height, not a scroll container. |
-| `screen-header-phone` 358 × 48 | **flex row** (master): `title-block` `fill` + `leftMargin 16`, `back-block` / `action-slot` `fix` + `leftMargin 0 / 8`; the master's own `title`/`subtitle` carry constraints **left + right** (edited 2026-12-15, `t_a170dc5b`; the four DSN-04 frames' explicit override now agrees with it) | `title-block` 246 → 448 at 560 | `back` 44 at 0, 0; `action-slot` 44 at right inset 0; 48 height; `title-block` 30 high in the one-line default, title 44-high row | **Constraints cannot size a flex child — the block is what the row sizes.** A two-line header leaves `title-block` at `fill` (never pins it to `fix`); the master's `left` → `leftright` propagated at 390 to the 12 wider-block copies (11 with a 290 block: `title`/`subtitle` 246 → 290; `DSN-07`'s 298 block: 246 → 298), each block `fill`; the six two-line frames were converted to `fill` on 2026-12-15 (`t_0f3da8d8`, `fixes-2026-12-15-phone-frame-constraints.md`) — `DSN-13` ×3 298, `08 Setup · Continue` 290, `DSN-12` and `DSN-10` 246 at 358 — so **all 52 copies now carry `fill`** (0 `fix` blocks left). Resizing a header instance to 288 gives those blocks 220 (290-wide) / 228 (`DSN-07` and `DSN-13` ×3) / 176 (`DSN-12`, `DSN-10`) and the text follows; the earlier `fix`-block read is in `fixes-2026-12-15-phone-header-master-constraints.md`. `DSN-10`'s 97-char subtitle wraps to 3 lines in its 176 block and clips 5.57 px against the 80 header — an open decision recorded in the frame-constraints file §5. At 358 the row computes 246 (358 − 44 − 16 − 8 − 44) and at 288 the DSN-04 block is 60…236 (176) with the slot at 244…288; measured in `t_051e3169` (`fixes-2026-12-14-dsn04-prestart-320-masters.md`). The frame's header instance must itself be `fill` in the frame column — three DSN-04 frames still had it `fix` and kept a 358-wide header at 320 until `t_a8d34c33` (`fixes-2026-12-14-dsn04-phone-header-siblings.md`). The Compact wrap of a long subtitle is **accepted, not clipped**: at 320 `repeat 4`'s `TEMPLATE · ADJUSTED 3 → 4 REPEATS` inks 176.44 against the 176 block and breaks to two lines inside the 48 header, rendered ink 3 px above the floor (`t_946064f1`, same file §5); the type stays at the 11/400 floor (R5) and copy is not shortened by width. |
+| `screen-header-phone` 358 × 48 | **flex row** (master): `title-block` `fill` + `leftMargin 16`, `back-block` / `action-slot` `fix` + `leftMargin 0 / 8`; the master's own `title`/`subtitle` carry constraints **left + right** (edited 2026-12-15, `t_a170dc5b`; the four DSN-04 frames' explicit override now agrees with it) | `title-block` 246 → 448 at 560 | `back` 44 at 0, 0; `action-slot` 44 at right inset 0; 48 height; `title-block` 30 high in the one-line default, title 44-high row | **Constraints cannot size a flex child — the block is what the row sizes.** A two-line header leaves `title-block` at `fill` (never pins it to `fix`); the master's `left` → `leftright` propagated at 390 to the 12 wider-block copies (11 with a 290 block: `title`/`subtitle` 246 → 290; `DSN-07`'s 298 block: 246 → 298), each block `fill`; the six two-line frames were converted to `fill` on 2026-12-15 (`t_0f3da8d8`, `fixes-2026-12-15-phone-frame-constraints.md`) — `DSN-13` ×3 298, `08 Setup · Continue` 290, `DSN-12` and `DSN-10` 246 at 358 — so **all 52 copies now carry `fill`** (0 `fix` blocks left). Resizing a header instance to 288 gives those blocks 220 (290-wide) / 228 (`DSN-07` and `DSN-13` ×3) / 176 (`DSN-12`, `DSN-10`) and the text follows; the earlier `fix`-block read is in `fixes-2026-12-15-phone-header-master-constraints.md`. `DSN-10`'s subtitle was shortened on 2026-12-15 (`t_47a4b460`) to fit this block: the 97-char CLU-01 string wrapped to 3 lines and clipped 5.57 px, so the copy is now `on WLAN via mDNS · no server, no internet` — 2 lines at 176 (ink 65.03–94.57, 1.43 px inside the 96 floor) and 1 line at 390 (210.57 wide, 72.03–87.57); see `fixes-2026-12-15-dsn10-phone-subtitle.md`. At 358 the row computes 246 (358 − 44 − 16 − 8 − 44) and at 288 the DSN-04 block is 60…236 (176) with the slot at 244…288; measured in `t_051e3169` (`fixes-2026-12-14-dsn04-prestart-320-masters.md`). The frame's header instance must itself be `fill` in the frame column — three DSN-04 frames still had it `fix` and kept a 358-wide header at 320 until `t_a8d34c33` (`fixes-2026-12-14-dsn04-phone-header-siblings.md`). The Compact wrap of a long subtitle is **accepted, not clipped**: at 320 `repeat 4`'s `TEMPLATE · ADJUSTED 3 → 4 REPEATS` inks 176.44 against the 176 block and breaks to two lines inside the 48 header, rendered ink 3 px above the floor (`t_946064f1`, same file §5); the type stays at the 11/400 floor (R5) and copy is never reworded per breakpoint — a string that would clip at the tail width is shortened once, globally (DSN-10 below). |
+
+**A subtitle that does not fit the tail width is shortened once, not per breakpoint (2026-12-15).**
+At 320 the phone header is 288 wide and its `title-block` 176 (`288 − 44 back − 16 − 8 − 44 slot`).
+`DSN-10 · Cluster — phone`'s 97-char CLU-01 subtitle wrapped there to **3 lines**: ink
+`76–246.63 × 58.03–101.57` against the 80 header floor `96` (+5.57 px clipped by
+`cmp / screen-header-phone`'s `clipContent`) and 6.32 px into the title ink band
+(`37.65–64.35`). Penpot has no ellipsis or line-clamp on a text layer and R5 fixes type at
+12/400, so the operator chose to shorten the copy itself (option A2) to
+`on WLAN via mDNS · no server, no internet`: **2 lines at 176** (ink `65.03–94.57`, 1.43 px
+inside the 96 floor, 0.68 px clear of the title ink) and **1 line at 390** (210.57 wide, ink
+`72.03–87.57`, centred in its 28 px box at +50). The header box stays 80 at both widths — no
+height change — and the string is the same at every width: copy is shortened *once*, never
+reworded per breakpoint. Rule and measurements: `fixes-2026-12-15-dsn10-phone-subtitle.md`
+(`t_47a4b460`).
 
 **Variant decision: none.** No `BP` property, no per-breakpoint copies. The drawn geometry of
 these three does not differ between Compact, Medium and Wide — what differs is **who owns the
@@ -452,7 +466,7 @@ flex.
 | `notice-row` | 358 × 44 | 22 | `state-hit` left; `label`, `cause` **left+right** | `label`/`cause` 334 → 1896 @ 1920, flush at the right edge | — |
 | `pref-row` | 464 × 56 | 10 | **already flex**: root column `row` fill + `divider` fill; inside `row` (flex row, gap 16) `label` fill, `value` 120 fix | `label` 328 → 1784 @ 1920 | `value` 120, ends flush |
 | `pref-row-phone` | 358 × 48 | 27 | `label` left; `value` **left+right**; `chevron` right | `value` 124 → 1686 @ 1920 (28 right inset kept) | `chevron` 22 (0) |
-| `bottom-bar-2` | 390 × 88 | 18 | `bar`, `bar-edge` left+right; `slot-secondary`, `slot-primary` **right**; labels left+right | nothing — both slots stay 132 / 200 | both buttons: secondary 242 from right, primary 16 |
+| `bottom-bar-2` | 390 × 88 | 18 | **flex row** (`justifyContent: end`, padding 16/16): `slot-secondary` **fill** + `maxWidth 132`, `slot-primary` **fix** 200 + `leftMargin 26`; labels left+right inside their slots | nothing at ≥ 390 — pair stays 132 / 26 / 200 anchored right; **below 390 the secondary shrinks** (62 @ 320, primary holds 200) | both buttons: secondary 242 from right, primary 16 |
 | `bottom-bar-3` | 390 × 88 | 9 | `bar`, `bar-edge` left+right; `slot-prev`/`slot-primary`/`slot-next` **scale**; labels left+right | all three scale: 114 → 561 @ 1920, gaps 8 → 39 | — (symmetric, 79 either side) |
 | `ride-topbar` | 1440 × 64 | 14 | `bottom-rule` left+right; `exit` left; `name` **left+right** (240 right inset) | `name` 1116 → 1596 @ 1920, ends 240 before the right edge | — (the state slot is a frame sibling) |
 | `device-table-row` | 808 × 56 | 9 | `category`, `device`, `device-sub` left; `connection`, `connection-sub` **left+right**; `signal-dot`, `signal`, `signal-sub`, `priority`, `priority-sub` right; `div` left+right | `connection` 140 → 1252 @ 1920 | `priority` (0), `signal` (80), `signal-dot` (202) |
@@ -489,17 +503,21 @@ call, and is the only thing that guarantees the four. No drawn pixel moved eithe
   `NFR-63` gives it no column span. The inner column is therefore `width − 48`, and the action pair
   keeps its 171 + 16 + 171 at 406 while the secondary absorbs the shrink (123 at 358) and the primary
   holds 171.
-- **`bottom-bar-2` keeps fixed 132 / 200; `bottom-bar-3` distributes evenly.** The drawn gaps decide
-  it. Bar-2 is 16 | **132** | 26 | **200** | 16 — two *different* widths, the primary 68 px wider:
-  that asymmetry is the hierarchy, so the sizes are the constants and the single 26 gap is the free
-  term. Both slots are anchored `right` (secondary 242 from the right, primary 16), which reproduces
-  the 390 drawing exactly — the secondary lands at 16 — and at 1920 keeps the pair together at the
-  right edge instead of splitting it to the two ends of a 1920 bar (the split leaves a 1556 px hole;
-  measured and rejected). Bar-3 is 16 | **114** | 8 | **114** | 8 | **114** | 16 — three *equal*
-  slots, an even distribution by construction, so all three scale together: 561 each at 1920 with the
-  8 px gaps grown to 39, still three equal thirds. **The floor is 390**: below it the fixed pair
-  cannot hold both insets (16 + 132 + 26 + 200 + 16), so a viewport under 390 needs the R3 wrap, not
-  a smaller button.
+- **`bottom-bar-2` keeps the primary at 200 and the secondary capped at 132; `bottom-bar-3`
+  distributes evenly.** The drawn gaps decide it. Bar-2 is 16 | **132** | 26 | **200** | 16 — two
+  *different* widths, the primary 68 px wider: that asymmetry is the hierarchy, so the sizes are
+  the constants and the single 26 gap is the free term. The master is a flex row
+  (`justifyContent: end`, padding 16/16): `slot-secondary` is `fill` with `maxWidth 132`,
+  `slot-primary` is `fix` 200 with `leftMargin 26`. That reproduces the 390 drawing exactly — the
+  secondary lands at 16 — and at 1920 keeps the pair together at the right edge (secondary 1546,
+  primary 1704, 16 from the right) instead of splitting it to the two ends of a 1920 bar (the split
+  leaves a 1556 px hole; measured and rejected). Bar-3 is 16 | **114** | 8 | **114** | 8 | **114** |
+  16 — three *equal* slots, an even distribution by construction, so all three scale together: 561
+  each at 1920 with the 8 px gaps grown to 39, still three equal thirds. **Below 390 the secondary
+  absorbs the deficit, not the primary**: insets 16 and gap 26 stay, the secondary shrinks 132 → 62
+  at 320 while the primary holds 200 (**16 | 62 | 26 | 200 | 16**). **The floor is 320**; below it
+  the secondary's widest label (`Cancel`, 51.74 px at 18/600) no longer fits and only the wrap would
+  serve — not implemented, see the 2026-12-15 section at the end of this file.
 - **Bar-3's nine instances carry two slots since 2026-12-12.** `slot-prev` is hidden on every
   instance (the phone has no back control, `LIVE-12`) and the pair re-lays to bar-2's 132 / 200 with
   `slot-next` `left` and `slot-primary` `leftright`, so at 1920 the primary absorbs the slack instead
@@ -515,8 +533,11 @@ call, and is the only thing that guarantees the four. No drawn pixel moved eithe
 
 **Where Penpot cannot express the rule.**
 
-- **`bottom-bar-2` has no minimum width.** A free-standing board cannot be given `min-width`; the 390
-  floor exists only in prose until the bar sits in a flex parent.
+- **`bottom-bar-2` has no width-conditional wrap or `min-width`.** A free-standing board cannot be
+  given `min-width` and Penpot has no breakpoint inside a master; the 320 floor is a consequence of
+  the secondary's `fill` + `maxWidth 132` (`maxWidth` caps the growth above 390, not the shrink at
+  the bottom). The absolute label-fit limit is 309.74 px (0 padding), so below 320 the secondary
+  label overflows until the wrap — not modelled — takes over.
 - **`notice-row`** — both text boxes grow, so at 1920 they are 1896 wide and their ink still starts at
   24; the slack is trailing white space inside the box, not a gap between siblings.
 - **`stepper-wide`** — `value` and `unit` are a centred pair. `center` keeps each one's offset from the
@@ -692,3 +713,59 @@ split as 8 before the store line and 16 after it, exactly as drawn.
 **Regression by numbers.** Every shape that existed reads its drawn x / width / height back exactly
 and its y shifted by the frame's spacer — 36 / 33 / 32 shapes, 0 mismatches, max Δx 0, max Δy 0;
 block boxes 0 overlaps, 0 root overlaps. No row was resized (all 56-high rows still 56).
+
+### `bottom-bar-2` below 390 — primary fixed 200, secondary shrinks to 62 @ 320 — 2026-12-15
+
+Card `t_54cda024`, follow-up to `t_0f3da8d8`. Master `cmp / bottom-bar-2` (`8adcd522…`, 390 × 88),
+read at 390 / 600 / 320 / 1920 on fresh instances and on 320 × 927 clones of
+`DSN-13 · Enter the code — phone` and `DSN-13 · Incompatible peer — phone`. Two things were wrong
+with the rule as recorded:
+
+1. **The master was a flex row with `slot-primary` as the `fill` child and `justifyContent: start`.**
+   At 320 the primary shrank 200 → 130 (16 | 132 | 26 | 130 | 16), making the primary 2 px narrower
+   than the secondary and reversing the hierarchy; at 1920 it grew to 1730 while the secondary
+   stayed at 16, so the pair split to the two ends instead of holding the drawn right-anchored
+   132 / 200 pair in the §9 row above.
+2. §9 said "the floor is 390 … needs the R3 wrap". R3 has no bottom-bar rule, and a wrap is not
+   expressible here: two 56-high rows with an 8 px gap and the 16 px insets need a ≥ 152-high bar
+   against the fixed 88 (R5), and Penpot has no width-conditional layout.
+
+**Decision — the secondary absorbs the below-390 shrink, the primary never shrinks.** The 200 px
+primary is the hierarchy constant (68 px wider than the 132 secondary; its widest label
+`Pair 1 device` inks 97.28 px, 51.36 px slack each side). The secondary's widest label is `Cancel`,
+51.74 px at 18/600. Master edit (property writes only; `bar`/`bar-edge`, label boxes and typography
+untouched):
+
+- `flex.justifyContent` `start` → `end` (padding 16/16, `alignItems: end`, `wrap: nowrap` kept);
+- `slot-secondary.layoutChild`: `horizontalSizing` `fix` → `fill`, `maxWidth` 132;
+- `slot-primary.layoutChild`: `horizontalSizing` `fill` → `fix` (200 and `leftMargin` 26 kept).
+
+Read-back of fresh instances in a later call:
+
+| width | secondary | gap | primary | right inset | note |
+|---:|---|---:|---|---:|---|
+| 390 (drawn) | 132 at 16 | 26 | 200 at 174 | 16 | **delta 0** on all 25 roots (24 on frames + 1 `COMPONENTS` sample): 0 geometry diffs, 0 ink diffs |
+| 600 | 132 at 226 | 26 | 200 at 384 | 16 | pair right-anchored, pair width 358 |
+| 1920 | 132 at 1546 | 26 | 200 at 1704 | 16 | restores the documented row above (before: primary 1730, split left) |
+| 320 | 62 at 16 | 26 | 200 at 104 | 16 | **16 | 62 | 26 | 200 | 16**; `Cancel` 51.74 (5.13 each side), primary unchanged |
+
+Both `DSN-13` frames cloned at 320 × 927: bar `0, 839` · 320 × 88; `slot-secondary` 16…78 (`Cancel`,
+ink 51.74, 5.13 slack each side), `slot-primary` 104…304 (`Pair`, ink 30.8, 84.6 slack each side),
+0 overlaps, 0 overhang. At 320 the secondary's ink padding is 5.13 px; the absolute label-fit limit
+with zero padding is 16 + 51.74 + 26 + 200 + 16 = **309.74**, so **320 is the floor** (narrowest
+phone class). Below 320 no rule is stored: the wrap is the fallback and is not implemented (needs a
+≥ 152-high bar, R5 fixes 88).
+
+**Why not the R3 wrap:** stacked 56-high rows + 8 gap + 16 padding need 152 > 88; full-width rows
+would drop the fixed 132 / 200 slots (the hierarchy constant); either raises the bar over the frame
+content on all 24 instances. **Why not permit the shrinking primary** (the previous behaviour): it
+took the primary 70 px below 390 (130 at 320, 2 px narrower than the secondary) and stretched it to
+1730 at 1920.
+
+**Verification.** Baseline snapshot of all 25 instance subtrees taken before the master edit and
+diffed in a later call: **0 geometry diffs, 0 ink diffs at 390**; only the three intended layout
+changes per copy (`slot-secondary` hs/maxWidth, `slot-primary` hs, flex justifyContent) differ.
+Scratch instances and frame clones created at `x 7000–8800`, measured, deleted: page back to
+**170 roots**, **0 `TMP-`**, **625 interactions** (506 navigate-to / 85 open-overlay / 34
+close-overlay), **0 dangling**; no exports. Full record:
+`fixes-2026-12-15-bottom-bar-2-below-390.md`.

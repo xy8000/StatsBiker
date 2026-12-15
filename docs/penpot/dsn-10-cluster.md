@@ -155,6 +155,19 @@ leaves the list 3 s after it stops advertising`, 97 chars — wraps to **two** l
 row `712…776`, `store-line` `818…834`, 10 px to the floor). This frame is the one that moved;
 `fixes-2026-12-14-header-sizes.md` has the per-child table and the before/after exports.
 
+**2026-12-15 — subtitle shortened for Compact (`t_47a4b460`).** At 320 the frame's header is 288
+wide and its `title-block` 176 (`288 − 44 back − 16 − 8 − 44 slot`). The 97-char CLU-01 subtitle
+wrapped there to **3 lines** — ink frame-local `(76, 58.03)` 170.63 × 43.54,
+bottom **101.57** against the 80 header floor 96 (+5.57 px clipped by the header's `clipContent`)
+and 6.32 px into the title ink band. With type fixed at 12/400 (R5), the 80 header kept and no
+ellipsis/line-clamp in Penpot, the operator chose option A2: the subtitle is now
+`on WLAN via mDNS · no server, no internet` (41 chars). At 390 it is **1 line** — ink
+`76–286.57 × 72.03–87.57` (210.57 wide, centred in the 28 px box at +50, 7.68 px below the title
+ink). On a fresh 320 × 927 clone it is **2 lines** — ink `(76, 65.03)` 170.63 × 29.54, bottom
+**94.57**, **1.43 px inside** the 96 floor, 0.68 px below the title ink. The header stays 358 × 80
+at 390 and 288 × 80 at 320; no other layer moved. Rule recorded in `responsive.md` §8
+(`fixes-2026-12-15-dsn10-phone-subtitle.md`).
+
 ## Two states the rows named as absent — 2026-12-12 (`CLU-06`, `CLU-10`)
 
 Both new boards are clones of a sibling that already carried the anatomy — no shape was drawn by hand,

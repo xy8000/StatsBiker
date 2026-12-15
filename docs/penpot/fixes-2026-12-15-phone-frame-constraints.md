@@ -117,7 +117,7 @@ edge where the slot is hidden).
 - **Links**: each frame carries 0 interactions (before and after; on the clones too). Page
   625 interactions / 0 dangling, unchanged.
 
-## 5 · Open — `DSN-10` subtitle needs 3 lines at 176 and clips 5.57 px
+## 5 · `DSN-10` subtitle needed 3 lines at 176 and clipped 5.57 px — resolved 2026-12-15
 
 At 320 the header gives `title-block` 176 px (`288 − 44 back − 16 − 8 − 44 slot`). The 97-char
 subtitle `on WLAN via mDNS · no server, no internet · a peer leaves the list 3 s after it
@@ -132,6 +132,12 @@ box is preserved, and Penpot has no ellipsis/line-clamp on a text layer. Options
 operator: shorten the copy (the 4-line clamp is ~120 chars; dropping `no server, ` or the
 trailing sentence gets 2 lines at 176), give `DSN-10` a taller header at Compact, or accept
 the 3-line cut. **Follow-up card filed**; everything else on the frame passes.
+
+**Resolved 2026-12-15 (`t_47a4b460`):** the operator chose option **A2** — shorten the copy to
+`on WLAN via mDNS · no server, no internet`, no header-height change. Measured back: 1 line at 390
+(ink `72.03–87.57`, 210.57 wide) and 2 lines at 176 on a 320 × 927 clone (ink `65.03–94.57`,
+1.43 px inside the 96 floor, 0.68 px below the title ink). Rule and full numbers:
+`fixes-2026-12-15-dsn10-phone-subtitle.md`; rule in `responsive.md` §8.
 
 **Also measured, not changed**: `cmp / bottom-bar-2`'s `slot-primary` is the flex `fill` term,
 so at 320 it reads 130 wide (16 | 132 | 26 | 130 | 16) instead of 200 — `responsive.md` §9
