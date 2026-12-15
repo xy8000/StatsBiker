@@ -8880,3 +8880,129 @@ both frames; the only changed fields are the constraints (`scrim` `left/top → 
 **Cleanup.** All 6 clones removed; page back to **170 roots**, **0 `TMP-`**, **19,064 shapes**, **625
 interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**; interactions
 kept on both sources (4 each, listed above); no export files written to `docs/penpot/exports`.
+
+### DSN-12 · Library error — laptop — frame-level + nested constraints, 1280/1024 and 1100 height measured — 2026-12-15
+
+Card `t_dd03d0d5`. File `V01.1`, page `Page 1`. One root board, `DSN-12 · Library error — laptop`
+(`438, 2928`, **1440 × 900**, **277 nodes** incl frame, **13 direct children**)
+opened `frame.flex = null` with every direct child `left`/`top` — **not already responsive**, not
+skipped. Page **170 roots**, **0 `TMP-`**, **625 interactions** (506 navigate-to / 85 open-overlay /
+34 close-overlay), **0 dangling**; no export; no master edited.
+
+The frame carries 13 direct children and 1 interaction: `menu-slot` `open-overlay` →
+`menu / Overflow — laptop`.
+
+**Mechanism.** The frame stays layout-less and takes constraints alone. The body is the library
+screen over a full-bleed scrim with a centred dialog: rail 240 fixed, content column
+`x 264 … frame − 24` (1152 → **992 → 736**), dialog fixed `406 × 194` centred on both axes.
+
+- **Direct frame children (13 nodes, 26 writes)** — 10 `leftright`/`top`: `header`, `lib-label`,
+  `lib-rule`, `row-own`, `heading-30`, `rule-30`, `row-30`, `heading-60`, `rule-60`, `row-60`;
+  `nav-rail` `left`/`topbottom`; `scrim` `leftright`/`topbottom`; `dialog` `center`/`center`.
+  Direct histogram: `leftright/top` 10, `left/topbottom` 1, `leftright/topbottom` 1,
+  `center/center` 1.
+- **Shell instance overrides (2 nodes)** — `header` is a `cmp / screen-header` instance (its own
+  flex row absorbs the width: `title-block` 1080 → **920 → 664** at `leftMargin 16`, `menu-slot`
+  x 1376 → **1216 → 960** at the 24 px right inset, `title`/`subtitle` inks 98.79 / 63.89 wide and
+  unchanged) and its `bottom-rule` takes `leftright`/`top` (master still `left`/`top`).
+  `nav-rail` is a `cmp / nav-rail` instance (its own flex column absorbs height: box 240 × 900 →
+  240 × 1100, `spacer` 468 → 668, `rail-foot` y 724 → **924**, bottom inset 54) and its `nav-edge`
+  takes `left`/`topbottom` (1 × 900 → **1 × 1100** on the height proof).
+- **Rows (3 rows × 4 children)** — each row `leftright`/`top`; inside each row `name` / `desc` /
+  `meta` `leftright`/`top` with the drawn right inset `468` (24 gap + 420 preview + 24 right inset
+  baked in: 660 → **500 → 244** box, left 24), `preview` `right`/`top` (keeps its drawn 420 × 68,
+  right inset 24: frame x 972 → **812 → 556**, row-local 708 → **548 → 292**). The text → preview
+  gap stays 24 at every width (708 − 684, 548 − 524, 292 − 268). The preview internals (16 / 102 /
+  82 nodes on `row-own` / `row-30` / `row-60`) stay `left`/`top` inside the fixed 420 × 68 box —
+  nothing stretched or scaled.
+- **Dialog** — fixed 406 × 194 centred: x 517 → **437 → 309** at 1280 / 1024, y 353 at 900 height
+  (**453** at 1100 height); its internals (`title` / `count` / `rule` / `action` at 24, 18 / 52 /
+  106 / 122, width 358) stay left as drawn because the card never resizes.
+- **`header/back`, `nav-rail/active-bg`, header `subtitle`** stay hidden exactly as drawn;
+  `nav-rail/nav-item-*`, `nav-rail/spacer`, `nav-rail/rail-foot` are flex-driven and need no
+  constraint write.
+
+**Writes.** **54 constraint property writes on 27 nodes** (13 direct × 2 + 14 nested × 2: `header/
+bottom-rule`, `nav-rail/nav-edge`, 3 × (`name`, `desc`, `meta`, `preview`)) — **29 changed values**
+(15 direct + 14 nested), 25 no-ops on values already set (the `top` halves of the /top nodes and the
+`left` of `nav-edge`). 0 reparents, 0 new boards, 0 resizes, 0 layoutChild writes; node count stays
+**277** (13 direct).
+
+| measure | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| frame | 1440 × 900 | 1280 × 900 | 1024 × 900 |
+| `header` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280 × 64 / 1280 × 1** | **1024 × 64 / 1024 × 1** |
+| header `title-block` x, w | 280, 1080 | 280, **920** | 280, **664** |
+| header `title` / `subtitle` ink | 280, 6.07 · 98.79 × 32.06 / 280, 39.78 · 63.89 × 16.84 | unchanged (1 line) | unchanged (1 line) |
+| header `menu-slot` x (40 × 40) | 1376 | **1216** | **960** |
+| `nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| `lib-label` / `lib-rule` box (x,w) | 264, 1152 | 264, **992** | 264, **736** |
+| `heading-30` / `rule-30` box (x,w) | 264, 1152 | 264, **992** | 264, **736** |
+| `heading-60` / `rule-60` box (x,w) | 264, 1152 | 264, **992** | 264, **736** |
+| 3 rows `row-own` / `row-30` / `row-60` | 264, y 120 / 272 / 424, 1152 × 108 | 264, same y, **992 × 108** | 264, same y, **736 × 108** |
+| row `name` / `desc` / `meta` box (x,w) | 288, 660 | 288, **500** | 288, **244** |
+| row `preview` box (frame x, y) | 972, y+20, 420 × 68 | **812**, same y | **556**, same y |
+| preview right inset in row | 24 | **24** | **24** |
+| `scrim` | 1440 × 900 | **1280 × 900** | **1024 × 900** |
+| `dialog` box (x, y) | 517, 353, 406 × 194 | **437**, 353 | **309**, 353 |
+| dialog `title`/`count`/`rule`/`action` x (358 wide) | 541 | **461** | **333** |
+
+Row inks stay one line at every width, box widths 660 → 500 → 244: names max **137.88**
+(`Over-Under 3 × 12`), desc max **219.5** (`Short shorts that hold you near VO2max.`), meta max
+**73.71** (`60 min · Z3–Z4`) — ink heights 24.04 / 16.84 / 16.02 unchanged; at 1024 the desc box
+runs 288…532 and its ink ends 507.5 (**24.5 px slack**), the name ink 425.88 and the meta ink 361.71.
+Heading / label inks stay at x 264 (`lib-label` 82.18, `heading-30` 55.79, `heading-60` 55.79 wide).
+
+**Height proof (`TMP-12L-1100H`, 1440 × 1100).** `nav-rail` 240 × **1100**, `nav-edge` 1 × **1100**,
+`spacer` 216 × **668** at y 256, `rail-foot` y 724 → **924** (bottom inset 54 unchanged); `scrim`
+1440 × **1100**; `dialog` y 353 → **453** and its four children y 371/405/459/475 → **471 / 505 /
+559 / 575**; all content columns keep the drawn 1152 width and y's.
+
+**Off-canvas clones — 3 created / 3 deleted** (`TMP-12L-1280` at 6000, 2928, `TMP-12L-1024` at 7600,
+2928, `TMP-12L-1100H` at 9200, 2928; created after the final write, measured in a call separate from
+creation and from the write, then deleted):
+
+| clone | nodes | box out frame vis / all | box out parent vis / all (children) | ink out frame | ink out parent | ink pairs | wraps / ink-width changes |
+|---|---|---|---|---|---|---|---|
+| `TMP-12L-1280` | 277 | 0 / 0 | 0 / 0 | 0 | 3 (drawn) | 0 | 0 / 3 (clone metric) |
+| `TMP-12L-1024` | 277 | 0 / 0 | 0 / 0 | 0 | 3 (drawn) | 0 | 0 / 3 (clone metric) |
+| `TMP-12L-1100H` | 277 | 0 / 0 | 0 / 0 | 0 | 3 (drawn) | 0 | 0 / 3 (clone metric) |
+
+- **0 visible boxes out of frame / out of a child parent** at every clone (the raw parent check's
+  one hit is the clone root itself against the page's `Root Frame` board, not a child).
+- **3 ink-out-of-parent hits are drawn-state** on all four reads (source + clones):
+  `/nav-rail/rail-foot/device-row-1…3/rail-device-1…3` — 14.25-high ink inside the 14-high
+  `device-row` box (`Trainer · Kickr`, ink 63.04 × 14.25 in a 178 × 14 box); identical on the 1440
+  source, 0 new.
+- **The 3 ink-width diffs are a clone glyph metric**: the nav-rail item glyphs `▮` / `◷` / `◈`
+  (24 × 24 text boxes at `nav-item-1` / `-3` / `-4`) read 15.08 / 15.08 / 16.88 × 26.86 inside every
+  clone (source 18 / 12.96 / 19.96 × 30.58) — the same values on the pure-height `1100H` clone, so
+  it is the clone renderer, not a reflow; source re-read untouched at 30.58 high.
+- **0 ink pairs, 0 wraps** at every clone and the source; every visible text keeps its drawn ink box
+  except the three clone glyph metrics.
+
+**Drawn-size read-back.** Baseline snapshot of all 277 nodes incl frame before the first write
+(stored in plugin `storage` under `t_dd03d0d5_base`), diffed by id after the writes and again after
+clone cleanup: **0 geometry / 0 ink / 0 text / 0 fill / 0 visibility diffs, 0 added, 0 missing** on
+both; 27 nodes carry changed constraint values; frame stays at `438, 2928`, **1440 × 900**,
+`flex = null`, 13 direct children.
+
+**Findings — left open, not created here.**
+
+- **`rail-device-1…3` ink overhangs its 14-high parent by 0.25 px** (glyph ink 14.25 in the
+  `device-row` box; pre-existing, identical at 1440 and all clones).
+- **Nav-rail glyph icons are a clone-metric family** — the `▮` / `◷` / `◈` ink boxes change only in
+  the clones (incl. the pure height clone), boxes stay 24 × 24, source unchanged; same class as the
+  L09 / DSN-14 `glyph-minus` clone metric.
+- **Dialog internals and row previews stay left as drawn** — the dialog card never resizes
+  (fixed 406 × 194, centred), the preview boxes never resize (fixed 420 × 68, right-anchored);
+  their children are layout-less inside them and move with the card/box.
+- **Masters untouched** (`cmp / screen-header`, `cmp / nav-rail` read back: `bottom-rule` and
+  `nav-edge` still `left`/`top` in the masters); the two shell overrides and all row constraints are
+  per-copy writes on this frame.
+
+**Cleanup.** All 3 clones (`TMP-12L-1280`, `TMP-12L-1024`, `TMP-12L-1100H`) removed; page back to
+**170 roots**, **0 `TMP-`**, **19,065 shapes**, **625 interactions** (506 / 85 / 34), **0 dangling**;
+source re-read in a later call: 277 nodes, 0 geometry / 0 ink / 0 text / 0 fill / 0 visibility diffs,
+`flex = null`, 13 direct children; interaction kept (`menu-slot` → `menu / Overflow — laptop`); no
+export files written to `docs/penpot/exports`.
