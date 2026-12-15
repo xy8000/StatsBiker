@@ -957,7 +957,8 @@ twelve on the 16 px column (`x 16`, `w 358`, right inset 16 kept): `cmp / screen
 `filters`, `month`, `row-ride-1…5`, `divider-1…4`, plus `tab-bar`, which adds `bottom` (16 px
 inset at the floor, proven on a 927-high clone). `menu` (44 × 44 at `330, 18`) and `tmpl-caret`
 (20 × 40 on the chip's right padding) are `right`. Nested blocks follow the same way, with **one deliberate
-exception — the `filters` row became a flex row** (§ below). **47 constraint property writes on 46
+exception — the `filters` row became a flex row** (§ below). (`tmpl-caret` was later reparented into
+`chip-hit` by the visible-defect fix below; the frame has **14** direct children since.) **47 constraint property writes on 46
 nodes** (46 horizontal + `tab-bar` `constraintsVertical = bottom`), plus the `filters` flex row
 (`columnGap 42`, `justifyContent space-between`, `alignItems start`) with the segmented instance
 `layoutChild.horizontalSizing = fill`, `maxWidth = 176`. No `resize`, no `layoutChild` on the frame
@@ -967,7 +968,7 @@ itself, no master edit. Masters read back after the pass, untouched: `segmented`
 
 | block | children and constraints |
 |---|---|
-| `13 History` (direct, 15) | `cmp / screen-header-phone`, `filters`, `month`, `row-ride-1…5`, `divider-1…4` `leftright`; `menu` `right`; `tmpl-caret` `right`; `tab-bar` `leftright` + `bottom` |
+| `13 History` (direct, 15 at this pass; **14** since the caret fix) | `cmp / screen-header-phone`, `filters`, `month`, `row-ride-1…5`, `divider-1…4` `leftright`; `menu` `right`; `tmpl-caret` `right` (since reparented into `chip-hit`); `tab-bar` `leftright` + `bottom` |
 | `row-ride-1…5` (358 × 72) | `when`, `duration`, `workout` stay `left`; `sync-dot` `right` (108 px right inset); `sync-state` `right` (14 px right inset, 88 × 16 box kept); `chevron` `right` (0 inset, flush to the row edge) |
 | `tab-bar` (358 × 56) | `bar-rule` `leftright`; `tab-home`, `tab-workouts`, `tab-ride`, `tab-history` **`scale`** |
 | each tab (89.5 × 56) | `icon` **`center`** (20 × 20 box kept); `label` `leftright` (right inset 17.9 kept); `tab-history/icon` `ring`, `hand-h`, `hand-v` stay `left` (inside the fixed 20 × 20 icon box) |
@@ -1000,7 +1001,10 @@ are centred on tab-local x 35.8 in an 89.5-wide tab (tab centre 44.75), i.e. **8
 tab centre** — a pre-existing defect of the hand-built `tab-bar` (see the finding below).
 `icon` `center` + `label` `leftright` keeps that offset **constant** (tab centre − 8.95 at 320 and
 480) instead of scaling it, and the label box never overhangs the tab (`54.1` in a 72-wide tab,
-`94.1` in a 112-wide tab; `Workouts` ink 43.94 fits with 5.08 px slack at 320).
+`94.1` in a 112-wide tab; `Workouts` ink 43.94 fits with 5.08 px slack at 320). **Superseded
+2026-12-15:** the tab boxes were re-centred (icon tab-local x **34.75**, label tab-local x **8.95**)
+so the same constraints now hold the content on the tab centre — **0.00** at 320 / 390 / 480 (see
+the visible-defect fix below).
 
 **390 read-back.** Baseline snapshot of all 84 nodes (box + `textBounds` ink) taken before the
 write, diffed in a later call after it: **0 geometry diffs, 0 ink diffs**, 0 other diffs. Frame
@@ -1032,15 +1036,21 @@ clone triple could be compared with itself):
 | `month` ink | 16–91.34 | unchanged | unchanged |
 | row `sync-dot` (row-local → frame) | 242 → 258–266 | **172** → **188–196** | **332** → **348–356** |
 | row `sync-state` box (row-local → frame) | 256 → 272–360, ink 272–322 max | **186** → **202–290**, ink **202–252** max | **346** → **362–450**, ink **362–412** max |
-| row `chevron` box / ink (row-local → frame) | 340 → 356–374 / 356–360.34 | **270** → **286–304** / **302–306.34** | **430** → **446–464** / **462–466.34** |
+| row `chevron` box / ink (row-local → frame) | 340 → 356–374 / 356–360.34 | **270** → **286–304** / **286–290.34** | **430** → **446–464** / **446–450.34** |
 | row left cluster (`when`, `duration`, `workout`; max ink right, frame) | 30 + 66.96 / 98.33 / 81.79 | unchanged (never meets `sync-dot`: 128.33 vs 188) | unchanged |
 | `tab-bar` | `16, 772` 358 × 56 | `16, 772` **288** × 56 | `16, 772` **448** × 56 |
 | `bar-rule` (frame x) | 16–374, y 772 | **16–304** | **16–464** |
 | 4 tabs (frame x, w) | 16–105.5 / 105.5–195 / 195–284.5 / 284.5–374, 89.5 | **16–88 / 88–160 / 160–232 / 232–304**, **72** | **16–128 / 128–240 / 240–352 / 352–464**, **112** |
-| tab `icon` box (tab-local → frame) | 25.8 → 41.8–61.8 | **17.05** → 33.05–53.05 | **37.05** → 53.05–73.05 |
-| tab `label` box (tab-local, w) | 0, **71.6** | 0, **54.1** | 0, **94.1** |
-| tab label inks (frame x, Home / Workouts / Ride / History) | 37.65–65.35 · 119.03–162.97 · 220.18–240.82 · 303.4–336.6 | **29.15–56.85 · 93.03–136.97 · 176.68–197.32 · 242.4–275.6** | **49.15–76.85 · 153.03–196.97 · 276.68–297.32 · 382.4–415.6** |
-| content centre − tab centre | −8.95 | **−8.95** | **−8.95** |
+| tab `icon` box (tab-local → frame) | 34.75 → 50.75–70.75 | **26** → **42–62** | **46** → **62–82** |
+| tab `label` box (tab-local, w) | 8.95, **71.6** | 8.95, **54.1** | 8.95, **94.1** |
+| tab label inks (frame x, Home / Workouts / Ride / History) | 46.6–74.3 · 127.98–171.92 · 229.13–249.77 · 312.35–345.55 | **38.1–65.8 · 101.98–145.92 · 185.63–206.27 · 251.35–284.55** | **58.1–85.8 · 161.98–205.92 · 285.63–306.27 · 391.35–424.55** |
+| content centre − tab centre | 0.00 | **0.00** | **0.00** |
+
+*Updated 2026-12-15 after the visible-defect fix below: the tab rows and the row-chevron clone inks
+in this table are post-fix values. Before the fix the icon box was `25.8 → 41.8–61.8` (`17.05` /
+`37.05` on the clones), the label box started at `0`, the label inks and the content centre sat
+8.95 px left, and the chevron clone inks were mis-stated by +16. Box centres are exactly the tab
+centre; the label ink centre sits 0.05 (clones) / 0.30 (390) px left of it — glyph metric.*
 
 All inks defined in the table are inside their own boxes and inside the frame at the three widths
 (the only overhangs are the metric overshoots listed under *Findings*). Row boxes at the three
@@ -1071,33 +1081,125 @@ The source frame at 390 reads 6 ink-over-painted (the sixth is `tab-bar/tab-home
 top 772.38 over `bar-rule` at y 772–773, 0.62 px — the taller source glyph raster the clone does
 not reproduce). No overlap pair is added or lost by the resize, and no ink leaves the frame.
 
-**Findings (pre-existing, not created by this pass, not fixed here — 390 boxes are frozen):**
+**Findings (state after the 2026-12-15 visible-defect fix, card `t_3c67eafc` — see the subsection
+below for the measurements):**
 
-- **`menu` is drawn on top of the header's `action-slot`.** Both are visible at 390: `action-icon`
-  `⚙` ink `340.79–363.21 × 29.65–50.75`, `menu` dots `343.5–360.5 × 38.5–41.5` — the three dots
-  sit on the gear (3 ink-over-painted pairs, identical at 320 and 480 because both are anchored to
-  the 16 px right inset). Which of the two is the slot belongs to the operator.
-- **Tab contents sit 8.95 px left of their tab centre** at 390 (see above). The same hand-built
-  `tab-bar` (`bar-rule` + 4 × 89.5-wide tabs, icon box at 25.8, label box 71.6 at 0) is on five
-  frames — `13 History`, `01 Home`, `DSN-06 · Ride actions — phone`, `DSN-06 · No rides match —
-  phone`, `DSN-06 · Rides filtered — phone` — 20 tabs. This pass keeps the offset constant; a fix
-  moves drawn boxes at 390 and needs its own card.
-- **`tmpl-caret` is a frame-level text laid over the chip's right padding** (ink `361.19–366.03`,
-  chip ends 374 → 7.97 px inset), not a child of the chip. It is `right` so it stays on that
-  inset at every width; recorded so a later audit does not read it as a stray shape.
-- **`chevron` ink runs 2.34 px past the row box** (`›` ink 356–360.34 in a 340–358 box, 20.72 high
-  in a 20-high box) — pre-existing metric overshoot, identical at 320 (302–306.34) and 480
-  (462–466.34), still inside the frame.
+- **`menu` was drawn on top of the header's `action-slot` — fixed.** Both were visible at 390:
+  `action-icon` `⚙` ink `340.79–363.21 × 29.65–50.75`, `menu` dots `343.5–360.5 × 38.5–41.5` — the
+  three dots sat on the gear (3 ink-over-painted pairs, identical at 320 and 480 because both are
+  anchored to the 16 px right inset). Following the recorded precedent (coverage-matrix §C: the `⚙`
+  slot hidden, the `...` menu in the action zone), `action-icon.visible = false` on all nine frames
+  that carry a direct `menu`; the menu box stays 44 × 44 at `330, 18`.
+- **Tab contents sat 8.95 px left of their tab centre — fixed** at 390 (and at 320/480). The same
+  hand-built `tab-bar` (`bar-rule` + 4 × 89.5-wide tabs) is on five frames — `13 History`,
+  `01 Home`, `DSN-06 · Ride actions — phone`, `DSN-06 · No rides match — phone`, `DSN-06 · Rides
+  filtered — phone` — 20 tabs: icon box `25.8 → 34.75`, label box `0 → 8.95` (w 71.6 kept, 8.95 insets
+  both sides), content centre = tab centre (44.75) on all 20.
+- **`tmpl-caret` sat at frame level over the chip's right padding — fixed.** Reparented into
+  `chip-hit` at parent `(112, 0)`, `verticalAlign = center`, constraint `right`; box
+  `346–366 × 25848–25888`, ink `361.19–366.03 × 25857.16–25879.24` (ink centre 25868.2 vs chip
+  centre 25868, +0.2 — the `va = center` font-block quirk), right inset 8. `13 History` direct
+  children 15 → 14.
+- **`chevron` ink runs 2.34 px past the row box — cancelled (doc error, no shape edit).** Row
+  `16–374`; chevron box `356–374`, ink `356–360.34 × 25949.04–25969.76` = **13.66 px inside** the
+  row. The earlier bullet mixed the frame-absolute ink (`360.34`) with the row-local box right
+  (`358`) and stated the clone inks +16 too high: they read **286–290.34** (320) and **446–450.34**
+  (480). The only overhang is the glyph metric (20.72 ink in a 20-high box, 0.96 above top), same
+  class as the 35 pre-existing text-ink overshoots.
 - **`cmp / segmented/opt-sim` carries `constraintsHorizontal = null`** while `opt-erg` reads
   `left` — pre-existing asymmetry; both are flex `fill` children so the value is unused.
-- **`13 History` `filters` row cannot hold both controls at 320** without one of them yielding
-  (see *Why the `filters` row is a flex row*). The same row on the three `DSN-06` phone frames is
-  `176 + 124 = 300` in 288 and still constraint-less; those frames need the same flex rule when
-  they are converted.
+- **`13 History` `filters` at 320 — both controls fit.** `filters` 288 = segmented 106 (53 / 53,
+  `30 days` ink `21.43–63.57`, 5.43 px slack each side) + gap 42 + chip 140 (`164–304`); no control
+  deleted. Copy options if more room is wanted are listed in the fix subsection below. The same row
+  on the three `DSN-06` phone frames is `176 + 124 = 300` in 288 and still constraint-less; those
+  frames need the same flex rule when they are converted.
 
 **Cleanup.** Clones `TMP-13H-TEST`, `TMP-13H-390`, `TMP-13H-320`, `TMP-13H-480`, `TMP-13H-927`
 removed; page back to **170 roots**, **0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0
 dangling**; no export files written to `docs/penpot/exports`.
+
+### `13 History` — visible-defect fixes: menu overlap, tab centring, caret, chevron, filters at 320 — 2026-12-15
+
+Card `t_3c67eafc`. File `V01.1`, page `Page 1`; root `13 History` at `0, 25776`, **390 × 844**,
+`frame.flex` **still `null`**. Page **170 roots**, **0 `TMP-`**, **625 interactions** (506
+navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**; no export; no master edited.
+Every write was read back in a later call, and items 2–5 were re-measured on fresh
+`TMP-13H-320` / `TMP-13H-480` clones created after the fixes and then removed.
+
+**1 · `menu` over the header `action-slot` — fixed on the family (9 frames).** Before: `menu`
+44 × 44 at frame `330, 18` (dots `343.5–360.5 × 38.5–41.5`), header `action-slot` 44 × 44 at the
+same box with `action-icon` (`⚙`) `visible = true`, ink `340.79–363.21 × 29.65–50.75` → 3
+text-ink-over-painted pairs (`action-icon` × `menu/dot-1…3`). After: `action-icon.visible = false`
+on all nine frames that carry a direct `menu` — `13 History`, `05 Summary`, `DSN-11 · Export /
+Export failed / Exported / Exporting — phone`, `DSN-06 · Ride actions / No rides match / Rides
+filtered — phone`. `menu` box unchanged (`330, 18`, 44 × 44) and its 1 interaction each kept;
+read-back: **0 of 9** gear icons visible, the three `action-icon × dot` pairs **3 → 0**, no pair
+added. Recorded precedent: coverage-matrix §C (the `⚙` slot is hidden, the `...` menu sits in the
+action zone). The other phone-header instances are untouched (`01 Home` keeps its visible ⚙,
+`12 Sync` its ⟳).
+
+**2 · tab contents centred — fixed on the family (5 frames, 20 tabs).** Before: every tab is
+89.5 wide at frame x `16 / 105.5 / 195 / 284.5`, icon box tab-local **25.8** (20 × 20), label box
+tab-local **0** (71.6 wide) → content centre local 35.8 vs tab centre 44.75 = **−8.95**. After:
+icon box tab-local **34.75** (`50.75–70.75` frame on `tab-home`), label box **8.95**
+(`24.95–96.55`, 71.6 wide, 8.95 insets both sides) on all 20 tabs of `13 History`, `01 Home`,
+`DSN-06 · Ride actions / No rides match / Rides filtered — phone`. 390 read-back: icon centre =
+label-box centre = tab centre **44.75** (Δ 0.00 on all 20; label ink centre sits 0.30 px left of
+the box centre — glyph metric). Clones of 13 History: 320 tab 72 → icon local 26 / centre 36,
+label 8.95 / w 54.1 / centre 36 = tab centre; 480 tab 112 → icon local 46 / centre 56, label 8.95 /
+w 94.1 / centre 56 = tab centre; label inks stay inside the tab at both widths (Workouts ink 43.94
+in a 54.1 box → 5.08 px slack). Constraints untouched on the four not-yet-converted frames (still
+`left`); 13 History's `scale` / `center` / `leftright` constraints now hold the centring at every
+width.
+
+**3 · `tmpl-caret` moved into the chip — fixed.** Before: frame-level text at frame `346, 25848`,
+20 × 40, `align right`, `verticalAlign null`, constraint `right`; ink `361.19–366.03 ×
+25845.16–25867.24` (ink centre y 25856.2 vs chip centre 25868 = **−11.8**; 2.84 px above the chip
+top 25848). After: `chip-hit.appendChild(caret)`, parent-relative **`(112, 0)`**,
+`verticalAlign = center`, constraint `right`; box and x unchanged (`346–366 × 25848–25888`), ink
+`361.19–366.03 × 25857.16–25879.24`, ink centre 25868.2 vs chip centre 25868 (**+0.2**, same as
+`L12 History`'s twin), right inset **8**; chip box 140 × 40 unchanged. `13 History` direct children
+**15 → 14**. Clones: 320 caret box `276–296` ink `291.19–296.03` (centre 92.2 vs chip centre 92),
+480 box `436–456` ink `451.19–456.03`; the caret follows `chip-hit` (the chip is a `fix` child of
+the flex `filters` row).
+
+**4 · row `chevron` — cancelled, no shape edit.** Row is `16–374` (row-local `0–358`); chevron box
+is frame `356–374` (row-local `340–358`), ink `356–360.34 × 25949.04–25969.76` = row-local
+`340–344.34`, **13.66 px inside the row** and 13.96 px inside the box's right edge; rows
+`row-ride-2…5` read the same at y `26029.04 / 26109.04 / 26189.04 / 26269.04`. Re-measured before
+and after the fix: unchanged; clones 320 box `286–304` ink `286–290.34` (13.66 inside), 480 box
+`446–464` ink `446–450.34` (13.66 inside). The old "2.34 px past the row box" compared the
+frame-absolute ink right (360.34) with the row-local box right (358); the earlier clone inks were
+16 px too high. The only overhang is the glyph metric (20.72 ink in a 20-high box, 0.96 above the top, 0.24
+inside the bottom), the same class as the 35 pre-existing text-ink overshoots — not a row overflow.
+
+**5 · `filters` at 320 — both controls fit; copy options reported, nothing changed.** Fresh clone
+`TMP-13H-320`: `filters` 288 at `16–304`; `cmp / segmented` **106** at `16–122` (`opt-erg` /
+`opt-sim` 53 + 53), `30 days` ink `21.43–63.57` (**5.43 px slack each side**), `All` ink
+`87.85–102.15`; gap **42**; `chip-hit` / `cmp / interval-chip` **140** at `164–304`, label ink
+`189.58–278.42`, caret ink `291.19–296.03`; 106 + 42 + 140 = 288. The flex row already makes the
+segmented absorb the deficit (`fill` + `maxWidth 176`: 176 at 390 / 480, 106 at 320), so no control
+yielded and none was deleted. If more width is wanted it is a copy decision, not a layout one —
+options, no edit made: (a) keep 53 / 53 per option at 320; (b) shorten the segment copy (`30 d` /
+`All`), freeing ~10 px; (c) wrap the row onto two lines (segmented above chip), costing 40 px of
+vertical space; (d) icon-only segmented, dropping the copy (not recommended — loses the range
+word). 480 read-back: segmented 176 (88 / 88), gap 132, chip `324–464`, caret box `436–456`.
+
+**Read-back and overlap audit.** All inks stay inside their own containers and the frame at 390,
+320 and 480 (0 ink or painted shape outside the frame). Geometric overlap pairs (`inkVsInk` /
+`paintedVsPainted` / `text ink over a painted shape`) on the 10 frames touched by items 1–2, before
+vs after: `13 History` **3 / 35 / 74 → 3 / 35 / 69** — **0 new**; removed are `action-icon` × the
+three menu dots, `action-icon` × frame, `tab-home/icon/glyph` × `bar-rule` (glyph raster now the
+25.36 ink height the clones always showed), and the two old `/13 History/tmpl-caret` pairs, which
+reappear as the same two geometric pairs under `/13 History/filters/chip-hit/tmpl-caret`. Every
+other touched frame: **0 new**. One exception is geometric only: `DSN-06 · Ride actions — phone`
+shows one extra ink pair `tab-ride/icon/glyph` × `sheet/…/value` — that frame paints a full-frame `scrim`
+(index 14) and an opaque `sheet` (index 15, `0–390 × 28204–28356`) over the `tab-bar` (index 13),
+so the tab bar is occluded and the pair is not visible. 13 History visible-walk layers 81 → 80 (the
+hidden `action-icon`), visible text layers 39 → 38, painted shapes 26 unchanged. **0 new visible
+overlaps · 625 interactions · 170 roots · no export.**
+
+**Cleanup.** `TMP-13H-320` and `TMP-13H-480` removed; page back to **170 roots**, **0 `TMP-`**.
 
 ### `L01 Workouts` — frame-level constraints, 1280 and 1024 measured — 2026-12-15
 
