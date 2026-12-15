@@ -3127,3 +3127,205 @@ a later call: 114 nodes incl. frame (107 pre-existing + `plot` + 6 slots), 0 geo
 frame `1440 × 900` at `438, 23880`, `flex = null`, 8 direct children, 3 instance roots; L11 carries
 its 8 interactions (7 navigate-to, 1 open-overlay); no export files written to
 `docs/penpot/exports`.
+
+### `L12 History` — frame-level constraints + scaled table columns and six `sync-cell` wrappers, 1280 and 1024 measured — 2026-12-15
+
+Card `t_9a0ea81b`. File `V01.1`, page `Page 1`; root `L12 History` at `438, 26772`,
+**1440 × 900**, `frame.flex` **still `null`** (all 5 direct children constraint-driven; the
+focus-ring keeps its drawn `left/top`). 138 nodes incl. frame (132 before this pass + **6 new
+transparent boards**; 71 text layers, 7 hidden), **6 component-instance roots** (`cmp / screen-header`,
+`cmp / nav-rail`, 2 × `cmp / interval-chip`, `cmp / segmented`, `focus-ring · interval-chip`). Page
+**170 roots**, **625 interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay),
+**0 dangling**; the `L12` subtree carries 12 interactions (11 navigate-to, 1 open-overlay); no
+export; no master edited.
+
+**Mechanism.** The frame stays layout-less and **constraints** carry the shell, the filter bar, the
+hand-built table and all six columns. The body is a hand-built absolute table (`history-table` at
+`264, 144`, 1152 wide = rail 240 + 24 left, 24 right; `table-header`, 6 rows and 5 dividers are
+absolute children of a layout-less board), so a frame flex column would stack and reflow the 5
+drawn children — constraints leave every 1440 box untouched. The table columns use horizontal
+**`scale`**: header and each row are the same 1152-wide container and resize by the same ratio
+(992 / 1152 = 0.8611 at 1280, 736 / 1152 = 0.6389 at 1024), so every column edge — left- and
+right-aligned — stays aligned between header and rows and all drawn gaps scale together. A bare
+`scale` would also squash the 6 × 6 `sync-dot` horizontally (to 3.83 px at 1024), so each row's
+sync pair is wrapped in a transparent **`sync-cell`** board at row-local `974, 0`, 150 × 56,
+`scale` horizontal / `top` vertical: the wrapper scales, the dot inside stays 6 × 6 (`left`) and
+`cell-sync` inside takes `leftright` (insets 14 / 0), so its box shrinks honestly and its one-line
+ink (39.42 px) still fits 81.83 px.
+
+- **direct frame children (4 writes, 5 nodes)** — `cmp / screen-header`, `filters` and
+  `history-table` `leftright`; `cmp / nav-rail` `topbottom` (vertical only, 240 fixed, bottom inset
+  0). `focus-ring · interval-chip` stays default `left/top` (`469, 85`, 146 × 46): the segmented
+  control and chips in `filters` are left-anchored, so the ring keeps its 3 px offset over the first
+  `interval-chip` at every width.
+- **shell instances (2 writes)** — `cmp / screen-header/bottom-rule` `leftright`;
+  `cmp / nav-rail/nav-edge` `topbottom`. Both masters are flex-built, so their own layout absorbs
+  the resize: header `title-block` / `title` / visible `subtitle` 1080 → **920 → 664** (at x 280),
+  `menu-slot` 1376 → **1216 → 960**; rail `spacer` 468 → **668** and `rail-foot` y 724 → **924** at
+  height 1100.
+- **filters (1 write on the child)** — `filters` `leftright` (insets 264 / 24; width 1152 →
+  **992 → 736**); its four left controls (`cmp / segmented` at 280, both `cmp / interval-chip`,
+  `tmpl-caret`) keep their drawn boxes (left-anchored, end at frame x 752); hidden `clear-filters`
+  gets `right` (right inset 0) and **does follow** despite being hidden: box x 1296 → **1136 →
+  880** (ends at frame − 24 = 1256 / 1000).
+- **history-table (12 writes on its children)** — `table-header`, all 6 rows (`row-1 … row-6`) and
+  all 5 dividers (`div-0 … div-4`) `leftright` (insets 0 / 0); table width 1152 → **992 → 736**,
+  rows stay 56 high, dividers 1 high.
+- **header and row columns (36 writes)** — each row's `cell-0`, `cell-1`, `cell-2`, `cell-3`,
+  `cell-work` and `chevron`, and the header's `col-date`, `col-workout`, `col-dur`, `col-avgw`,
+  `col-work`, `col-sync`, get horizontal `scale`. Column widths 160 / 360 / 160 / 140 / 124 / 150
+  → **137.78 / 310 / 137.78 / 120.56 / 106.78 / 129.17 → 102.22 / 230 / 102.22 / 89.44 / 79.22 /
+  95.83**. The chevron's 20 × 20 box scales to 17.22 / 12.78 wide (ink 4.34, one line); its drawn
+  6 px right inset becomes 5.17 / 3.83 px as the row scales.
+- **row sync wrappers (6 new boards, 6 reparents × 2 members, 6 writes)** — transparent
+  `sync-cell` at each `row-N` local `974, 0`, 150 × 56 (`fills = []`, `strokes = []`,
+  `clipContent = false`), constraint `scale` horizontal / `top`; each row's `cell-sync` moved to
+  wrapper-local `14, 0` (136 × 56, constraint `leftright` / `top`), `sync-dot` moved to `0, 25`
+  (6 × 6, constraint `left` / `top`). Wrapper width 150 → **129.17 → 95.83**; `cell-sync` box
+  136 → **115.17 → 81.83**; dot stays **6 × 6** at wrapper left (frame x 1238 → **1102.72 →
+  886.28**), aligned with header `col-sync`.
+
+Total: **67 constraint property writes on 67 pre-existing nodes** (4 frame + 2 shell + 1
+clear-filters + 12 table children + 6 header columns + 36 row cells + 6 reparented `cell-sync`
+overrides; the 6 wrappers carry their own `scale` / `top` on creation) + **6 new transparent
+boards** + **12 reparents** (`cell-sync` and `sync-dot` per row); no drawn node resized and no
+master edited.
+
+**Columns.** Rail 240 fixed; content `x 264 … frame − 24`: **1152 at 1440, 992 at 1280, 736 at
+1024**. Table columns are proportional to the 1152 table (× 1 / 0.8611 / 0.6389), header and rows
+share the same boxes:
+
+| block | 1440 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| frame | 1440 × 900 | 1280 × 900 | 1024 × 900 |
+| `cmp / screen-header` | `0, 0` 1440 × 64 | `0, 0` **1280** × 64 | `0, 0` **1024** × 64 |
+| `bottom-rule` (header-local) | `264, 63` 1440 × 1 | **1280 × 1** | **1024 × 1** |
+| `title-block` / `title` / `subtitle` box w | 1080 (at x 280) | **920** | **664** |
+| `title` / visible `subtitle` ink | 75.22 × 32.06 / 98.18 × 16.84 | unchanged | unchanged |
+| hidden `back` + `chevron` | `264, 10` | unchanged | unchanged |
+| `menu-slot` | `1376, 12` 40 × 40 | **1216**, 12 | **960**, 12 |
+| `cmp / nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| `filters` | `264, 88` 1152 × 40 | **992** × 40 | **736** × 40 |
+| `segmented` / chips / `tmpl-caret` | `280 / 472 / 628 / 584` | unchanged | unchanged |
+| hidden `clear-filters` | `1296, 100` 120 × 16 | **`1136`**, 100 | **`880`**, 100 |
+| `focus-ring · interval-chip` / `ring` | `469, 85` 146 × 46 | unchanged | unchanged |
+| `history-table` | `264, 144` 1152 × 376 | **992** × 376 | **736** × 376 |
+| `table-header` | `264, 144` 1152 × 40 | **992** × 40 | **736** × 40 |
+| `col-date` / row `cell-0` | `264` w 160 | `264` w **137.78** | `264` w **102.22** |
+| `col-workout` / `cell-1` | `424` w 360 | `401.78` w **310** | `366.22` w **230** |
+| `col-dur` / `cell-2` | `784` w 160 | `711.78` w **137.78** | `596.22` w **102.22** |
+| `col-avgw` / `cell-3` | `944` w 140 | `849.56` w **120.56** | `698.44` w **89.44** |
+| `col-work` / `cell-work` | `1084` w 124 | `970.11` w **106.78** | `787.89` w **79.22** |
+| `col-sync` / row `sync-cell` | `1238` w 150 | `1102.72` w **129.17** | `886.28` w **95.83** |
+| row `cell-sync` (wrapper-local 14) | `1252` w 136 | `1116.72` w **115.17** | `900.28` w **81.83** |
+| row `sync-dot` | `1238, 209` 6 × 6 | `1102.72`, 209 **6 × 6** | `886.28`, 209 **6 × 6** |
+| row `chevron` | `1390, 202` 20 × 20 | `1233.61`, w **17.22** | `983.39`, w **12.78** (ends **996.17**) |
+| `row-1` / `row-6` | `264, 184` / `264, 464` 1152 × 56 | **992 × 56** | **736 × 56** |
+| `div-0 … div-4` | 1152 × 1 | **992 × 1** | **736 × 1** |
+
+At every width the table ends at `frame − 24` (1416 / 1256 / 1000), header and row column edges
+coincide (`264 / 366.22 / 596.22 / 698.44 / 787.89 / 886.28` at 1024), the dot's left edge equals
+`col-sync`'s left edge, and every text stays on one line: at 1024 the widest ink per column is
+65.45 (date in 102.22), 114.90 (workout in 230), 55.38 (duration in 102.22), 32.20 (AVG W in 89.44),
+34.66 (work in 79.22), 39.42 (sync in 81.83); header labels max 54.52 (DURATION in 102.22).
+
+**1440 read-back.** Baseline snapshot of all 132 nodes incl. frame (box + `textBounds` ink) taken
+before the first write; diffed in later calls after the constraints pass, after the wrappers were
+built, after the clones were created and again after they were deleted: **132 / 132 matched,
+0 geometry diffs, 0 ink diffs** (±0.02 px); the only diffs are the **67 constraint values on the 67
+nodes** listed above. Frame stays `1440 × 900` at `438, 26772`, `flex = null`, 5 direct children.
+**6 new nodes**, all transparent boards (`sync-cell`, 150 × 56, `fills = []`, `strokes = []`,
+`clipContent = false`) at each row's `974, 0`; **12 reparents** (no resize). No drawn node resized;
+no master edited; 0 interactions added.
+
+**Nodes that follow — 84 of the 137 descendants, at both 1280 and 1024.** The followed set is:
+header shell 9 (`screen-header`, `bottom-rule`, `title-block`, `title`, visible `subtitle`,
+`menu-slot`, 3 `dot`); filters 2 (`filters`, hidden `clear-filters`); history table 73 (table 1,
+`table-header` + 6 header columns 7, 6 rows 6, 5 dividers 5, per row 9: 5 scaled cells, `chevron`,
+`sync-cell`, `cell-sync`, `sync-dot` → 54). The other **53 keep their drawn box at both widths**:
+the fixed 240 rail subtree 37 (height unchanged at 900), the 12 left-anchored filter controls (2
+`interval-chip` + `bg` + `label` each, `segmented` + 2 `opt-*` + their 2 `Text`, `tmpl-caret`),
+hidden header `back` + `chevron` 2, and the focus ring board + `ring` 2. Visible text ink moves
+only where its anchor is right-aligned or the column box moves; left-aligned ink keeps its x and
+**0 text ink sizes change at either width (no wrap)**.
+
+**Off-canvas clones — `1280 × 900`, `1024 × 900` and a height proof `1440 × 1100`, created after
+the final write, measured in separate calls from creation and from the write, then deleted**
+(`TMP-L12-1280` at `6000, 26772`, `TMP-L12-1024` at `7600, 26772`, `TMP-L12-1100H` at
+`9000, 26772`):
+
+| measure | 1440 × 900 (source) | 1280 × 900 | 1024 × 900 | 1440 × 1100 |
+|---|---|---|---|---|
+| nodes measured | 138 | 138 | 138 | 138 |
+| box outside frame (visible) | 0 | **0** | **0** | **0** |
+| box outside frame (incl. hidden) | 0 | **0** | **0** | **0** |
+| box outside parent (visible) | 0 | **0** | **0** | **0** |
+| box outside parent (incl. hidden) | 0 | **0** | **0** | **0** |
+| text ink outside frame | 0 | **0** | **0** | **0** |
+| text ink outside parent (visible) | 3 | **3** | **3** | **3** |
+| text ink overlaps (pairwise, visible) | 0 | **0** | **0** | **0** |
+| text ink sizes changed (wrap) | — | **0** | **0** | **0** |
+| descendants that move | — | **84** | **84** | **16** |
+| `cmp / screen-header` | `0, 0` 1440 × 64 | **1280 × 64** | **1024 × 64** | 1440 × 64 |
+| `title-block` w / `menu-slot` x | 1080 / 1376 | **920 / 1216** | **664 / 960** | 1080 / 1376 |
+| `filters` / hidden `clear-filters` x | 1152 / 1296 | **992 / 1136** | **736 / 880** | 1152 / 1296 |
+| `history-table` w | 1152 | **992** | **736** | 1152 |
+| columns w (6) | 160/360/160/140/124/150 | **137.78/310/137.78/120.56/106.78/129.17** | **102.22/230/102.22/89.44/79.22/95.83** | 160/360/160/140/124/150 |
+| `sync-dot` | 6 × 6 | **6 × 6** | **6 × 6** | 6 × 6 |
+| `chevron` w / right inset | 20 / 6 | **17.22 / 5.17** | **12.78 / 3.83** | 20 / 6 |
+| `cmp / nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged | **240 × 1100 / 1 × 1100** |
+| rail `spacer` h / `rail-foot` y | 468 / 724 | unchanged | unchanged | **668 / 924** (+12 children +200) |
+
+The 3 ink-out-of-parent nodes at every width (including the 1440 × 1100 control) are the
+pre-existing `rail-device-1…3` texts (ink 14.25 high in 14-high boxes). No box leaves its parent,
+visible or hidden.
+
+**Height proof.** At `1440 × 1100` **16 descendants (17 incl. frame)** follow: the rail subtree 16
+(`nav-rail` 240 × 1100, `nav-edge` 1 × 1100, `spacer` 468 → **668**, `rail-foot` y 724 → **924**
+plus its 12 children y +200). Header, filters, focus ring and the table stay top-anchored and keep
+their drawn y / height; there is no bottom bar or scrim on this screen.
+
+**Findings (pre-existing or left open, not fixed here — 1440 boxes and copy are frozen):**
+
+- **Proportional scale, not a flex column.** The table is a hand-built absolute board; a flex row
+  would have meant adding flex to 7 existing boards and capping six columns per row. Horizontal
+  `scale` on the 6 columns of header and rows leaves every 1440 box untouched and keeps the header
+  and row columns aligned at both widths because both containers are 1152 wide and scale by the
+  same ratio. What scale does not do: it shrinks column boxes and drawn gaps proportionally
+  (chevron right inset 6 → 5.17 / 3.83 px; column boxes at 1024 are 102.22 / 230 / 102.22 / 89.44 /
+  79.22 / 95.83) rather than keeping fixed trailing cells — all ink fits with wide slack and stays
+  one line. The smaller widths below 1024 were not measured; the 736 table is the tested floor.
+- **The `sync-cell` wrapper is what keeps the dot round.** With `scale` directly on `sync-dot`
+  the 6 × 6 ellipse would become 3.83 × 6 at 1024 (header and rows stay aligned but the status dot
+  distorts). Wrapping `sync-dot` and `cell-sync` in the 150 × 56 transparent `sync-cell` board
+  (scale) and left-anchoring the dot inside keeps it **6 × 6** at every width while `cell-sync`
+  takes `leftright` inside the scaled wrapper (box 136 → 115.17 → 81.83, ink 39.42).
+- **Hidden `back` and `chevron` stay at the drawn x 264.** They are an absolute flex child chain of
+  the header and unchanged at all widths, same as on L01 / L06 / L07 / L08. Hidden
+  `filters/clear-filters` is different: constraint `right` did move it to the right edge at 1280 /
+  1024 (box ends at content edge 1256 / 1000) because constraints are evaluated on a hidden
+  non-flex child.
+- **Visible `subtitle` follows here.** Unlike the hidden subtitle on L08 / L11, `L12`'s
+  `6 rides · all synced` subtitle is visible and its box follows the flex `title-block` width
+  (1080 → 920 → 664); ink 98.18 × 16.84 unchanged, one line.
+- **Focus ring is a sibling of `filters`, not a child.** `focus-ring · interval-chip` sits at
+  frame `469, 85` (146 × 46) — 3 px outside the first `interval-chip` at frame `472, 88` — and
+  stays there because the segmented control and chips are left-anchored; it keeps the offset at
+  every width. No `layoutChild`/constraint change was needed; it is an instance of
+  `focus-ring`.
+- **No table/row masters, dialog, bottom bar or notice rail on this frame.** The §7/§8 masters
+  present are `screen-header`, `nav-rail`, `interval-chip` (×2), `segmented` and `focus-ring`;
+  `history-table`, its header, 6 rows and 5 dividers are hand-built absolute boards (not
+  `device-table-row-wide` or any row master), and no dialog/bottom bar/stepper/notice row exists
+  here to exercise.
+- **Masters untouched.** `screen-header/bottom-rule` and `nav-rail/nav-edge` still read `left` /
+  `top` on the masters and their other copies; the two shell overrides are L12-only. The
+  `interval-chip`, `segmented` and `focus-ring` instances needed no interior change — their boxes
+  stay left-anchored and do not resize; the focus ring keeps its drawn offset.
+
+**Cleanup.** Clones `TMP-L12-1280`, `TMP-L12-1024`, `TMP-L12-1100H` removed; page back to
+**170 roots**, **0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**; source re-read
+in a later call: 138 nodes incl. frame (132 pre-existing + 6 `sync-cell` wrappers), 0 geometry /
+0 ink diffs, frame `1440 × 900` at `438, 26772`, `flex = null`, 5 direct children, 6 instance
+roots; L12 carries its 12 interactions (11 navigate-to, 1 open-overlay); no export files written to
+`docs/penpot/exports`.
