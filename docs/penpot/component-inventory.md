@@ -1645,6 +1645,9 @@ breakpoint.
 Children, both variants: `title`, `close`, `line` (one line), `rule`, action row; phone adds
 `grabber`, `cancel`, `btn-action`, `home-indicator`; laptop's action row is `btn-cancel` +
 `btn-primary`. No scrim — a full-bleed layer cannot be nested in a copy, so it stays frame-level.
+**2026-12-15 — superseded by `cmp / sheet-shell`:** the six cards are now nested `sheet` instances
+inside the shell component and the scrim is `sheet-shell/scrim` (`leftright` + `topbottom`); the
+`cmp / sheet` masters themselves are unchanged (see the `cmp / sheet-shell` section below).
 
 Six instances, 0 hand-built cards left, boxes and child coordinates identical to the cards they
 replaced. Detail and per-sheet overrides: `dialogs.md`, "`cmp / sheet` — the master".
@@ -1769,3 +1772,63 @@ rail 240 × 900 unchanged, header 1280 / 1024 × 64 with `bottom-rule` 1280 / 10
 240 × 1200, `nav-edge` 1 × 1200, `spacer` 768, `rail-foot` y 1024, content 1152 × 1126. Open items
 (body rows still 1152 wide, menu-dot opacity 0.35 vs 1.0 across the six) and the API traps are in
 `responsive.md`.
+
+## `cmp / sheet-shell` — added 2026-12-15
+
+The **overlay sheet shell**: the frame anatomy shared by the six `sheet / …` frames and the four
+`DSN-07` phone sheet states (background content + `scrim` + `sheet`). Library entry `sheet-shell`,
+path `cmp`, id `0f2eba59-225c-804c-8009-1a00d5b91667`. Master board `cmp / sheet-shell` at
+`COMPONENTS`-local `1560, 5420` (page `3966, 5512`), **390 × 844** base. Board read back live
+2026-12-15: **2600 × 6500 at page `2406, 92`** (unchanged), `COMPONENTS` **74** children (73 + 1),
+library **66** components (65 → 66), 0 bounding-box overlaps with the 73 other children or any page
+root.
+
+| child | type | box at 390 × 844 | constraints |
+| --- | --- | --- | --- |
+| `scrim` | rectangle | `0, 0` 390 × 844 | `leftright` + `topbottom`; fill `#000000` op 1, shape opacity 0.6, no stroke |
+| `sheet` | nested instance of `cmp / sheet`, variant `Breakpoint: phone` | `0, 464` 390 × 380 | **`leftright` + `bottom`** — width fills, bottom edge pinned, height fixed |
+
+Board: `fills = []`, `clipContent = true`, **no layout** (layered: the scrim covers the frame and
+the sheet sits on its edge). The shell master carries **0 prototype links**; the per-frame links sit
+on each shell instance's nested sheet children. The nested `sheet` is switched per frame with
+`sheet.switchVariant(0, 'laptop')` (variant group `Breakpoint`; the library list shows only the
+phone main variant) and resized (`406 × 276` / `406 × 324`, `center` + `center` on the laptop four).
+
+**Adoption — 10 of 10 frames carry one `sheet-shell` instance filling the frame
+(`leftright` + `topbottom`); the old `scrim` rectangle and the old `cmp / sheet` instance are gone.**
+Frame roots keep their ids, page positions and incoming links.
+
+| frame | root box | nested sheet | nested box | nested constraints | lifted / slot |
+| --- | --- | --- | --- | --- | --- |
+| `sheet / Export — phone` | `0, 64432` 390 × 844 | `sheet` phone | `0, 572` 390 × 272 | `leftright` + `bottom` | lifted `section-format`, `segmented`, `fmt-caption` `leftright` + `bottom` |
+| `sheet / Pair as control — phone` | `0, 65300` 390 × 844 | `sheet` phone | `0, 464` 390 × 380 | `leftright` + `bottom` | lifted 5 children `leftright` + `bottom` |
+| `sheet / Export — laptop` | `438, 67496` 1440 × 900 | `sheet` laptop | `517, 312` 406 × 276 | `center` + `center` | lifted 3 children `center` + `center` |
+| `sheet / Add device — laptop` | `438, 68444` 1440 × 900 | `sheet` laptop | `517, 288` 406 × 324 | `center` + `center` | lifted 4 children `center` + `center` |
+| `sheet / Pair as control — laptop` | `438, 69392` 1440 × 900 | `sheet` laptop | `517, 312` 406 × 276 | `center` + `center` | lifted 3 children `center` + `center` |
+| `sheet / Change role — laptop` | `438, 70340` 1440 × 900 | `sheet` laptop | `517, 312` 406 × 276 | `center` + `center` | lifted 3 children `center` + `center` |
+| `DSN-07 · Conflict — phone` | `0, 48116` 390 × 844 | hidden | — | — | `sheet-slot` flex, card `16, 279` 358 × 286 |
+| `DSN-07 · Upload failed — retry and repair — phone` | `0, 51084` 390 × 844 | hidden | — | — | `sheet-slot` flex, card `16, 264` 358 × 316 |
+| `DSN-07 · Disconnect — queue — phone` | `0, 49852` 390 × 844 | hidden | — | — | `sheet-slot` flex, card `16, 264` 358 × 316 |
+| `DSN-07 · Credential rejected — phone` | `0, 48984` 390 × 844 | hidden | — | — | `sheet-slot` flex, card `16, 264` 358 × 316 |
+
+Per-frame overrides on the nested sheet: `head/title`, `line`, `btn-action/label` (phone) /
+`actions/btn-primary/label` (laptop); links phone `head/cancel`, `head/close` close-overlay +
+`btn-action` navigate-to, laptop `head/close`, `actions/btn-cancel` close-overlay +
+`actions/btn-primary` navigate-to. **The four DSN-07 frames** keep their hand-built `sheet` card
+(two anatomies, no library component: a copy refuses structural children): the card moved into a
+frame-level **`sheet-slot`** flex board (`0, 0` 390 × 844, `fills = []`, `clipContent = false`, flex
+column centred, padding 16, `leftright` + `topbottom`; card `horizontalSizing fill`, `maxWidth 406`,
+`verticalSizing fix`) — the dialog-shell rule `min(frameW − 32, 406)` — and the shell instance's
+nested `sheet` is hidden (`visible = false`, not removed). Direct children: `background`,
+`sheet-shell`, `sheet-slot`.
+
+**Proof.** Drawn-size delta: six `sheet /` frames 0 geometry / ink / text / fill / visibility /
+interaction diffs (one 0.01 px re-flow of `Export — laptop` `sheet/spacer`); four DSN-07 frames 0
+text / fill / visibility / interaction diffs, card y 279 / 263.999 / 264 / 263.998 and text ink
+within 0.031 px. Clones at 320 / 480 (phone + DSN-07) and 1280 / 1024 (laptop) — 20, deleted:
+scrim fills; phone sheets fill width and stay bottom-pinned (chrome 288 / 448, grabber centred);
+laptop sheets stay 406 and re-centre (`437` / `309`) with the lifted block 24 px inside; DSN-07
+cards 288 at 320 and 406 at 480 (centred at 37). Page **170 roots**, **625 interactions**
+(506 / 85 / 34), **0 dangling**, **0 `TMP-`**, no export; **no existing master edited**. Open items
+and API traps (`switchVariant(pos, value)`, same-call constraint drop on a new shell instance,
+`indexOf` → −1, copy refuses hidden→removed) are in `responsive.md`.

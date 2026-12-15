@@ -3978,3 +3978,175 @@ inset 10), its `gap / section-top` 0 → **60** (max 60) and the blocks keep 220
   the other 48 copies stays open as recorded above.
 - The shell master sits on `COMPONENTS` at local `60, 5420`; `COMPONENTS` was grown to 2600 × 6500
   (was 5250 high) and 0 bounding-box overlaps with the 72 other children and with page roots.
+
+### Sheet shell — one fluid shell for the ten sheet frames — 2026-12-15
+
+Card `t_86a1ed02`. File `V01.1`, page `Page 1`. **Before:** ten root boards whose anatomy is
+*background content + `scrim` + `sheet`*, both layers absolute at `left` / `top` so a resize moved
+neither. Six of them are the `sheet / …` frames: the phone two (`sheet / Export — phone`,
+`sheet / Pair as control — phone`) carry a full-bleed bottom-flush `cmp / sheet` (phone variant,
+`#161B22`, 390 wide, 272 / 380 high) and the laptop four (`sheet / Export — laptop`,
+`sheet / Add device — laptop`, `sheet / Pair as control — laptop`, `sheet / Change role — laptop`)
+carry the laptop variant (406 wide, radius 12, `#1F2630`, centred at `517`, 276 / 324 high); on all
+six the section labels, `segmented` groups and captions had already been lifted out of the copy and
+sit as frame children above it. The other four are the DSN-07 phone states (`DSN-07 · Conflict —
+phone`, `DSN-07 · Upload failed — retry and repair — phone`, `DSN-07 · Disconnect — queue — phone`,
+`DSN-07 · Credential rejected — phone`) with `background` + `scrim` + a hand-built `sheet` card
+(358 wide at 16, radius 12, `#1F2630`, vertically centred: 286 high on Conflict, 316 on the other
+three).
+
+**After:** one component **`cmp / sheet-shell`** (path `cmp`, id
+`0f2eba59-225c-804c-8009-1a00d5b91667`, master board `cmp / sheet-shell` id
+`0f2eba59-225c-804c-8009-1a00d507aa20`) at `COMPONENTS`-local `1560, 5420` (page `3966, 5512`),
+**390 × 844** base, `fills = []`, `clipContent = true`, **no layout**; `COMPONENTS` stays
+**2600 × 6500** with **74** children (73 → 74), library **66** components (65 → 66), 0 bounding-box
+overlaps with the 73 other children or with any page root. All ten frames carry one `sheet-shell`
+instance filling the frame (`leftright` + `topbottom`). Page **170 roots**, **625 interactions**
+(506 navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**, **0 `TMP-`**; no export;
+**no existing master edited** (only the two `cmp / sheet` variant instances are used, not changed).
+
+**The shell master.**
+
+| child | type | box at 390 × 844 | constraints | on resize |
+| --- | --- | --- | --- | --- |
+| `scrim` | rectangle | `0, 0` 390 × 844 | `leftright` + `topbottom` | fills the frame at every size |
+| `sheet` | nested instance of `cmp / sheet` (variant `Breakpoint: phone`) | `0, 464` 390 × 380 | `leftright` + `bottom` | **width fills, bottom edge pinned**, height fixed |
+
+`scrim` paints `#000000` fill op 1 at shape opacity 0.6, no stroke. The shell master carries **0
+prototype links** (the links sit on each shell instance's nested sheet children).
+
+**Per frame, the nested `sheet` is configured on the instance** — the same surface that was already
+there, now inside the shell:
+
+| frame | nested variant | nested box | nested constraints | shell instance |
+| --- | --- | --- | --- | --- |
+| `sheet / Export — phone` | phone | `0, 572` 390 × 272 | `leftright` + `bottom` | `0, 0` 390 × 844 |
+| `sheet / Pair as control — phone` | phone | `0, 464` 390 × 380 | `leftright` + `bottom` | `0, 0` 390 × 844 |
+| `sheet / Export — laptop` | laptop | `517, 312` 406 × 276 | `center` + `center` | `0, 0` 1440 × 900 |
+| `sheet / Add device — laptop` | laptop | `517, 288` 406 × 324 | `center` + `center` | `0, 0` 1440 × 900 |
+| `sheet / Pair as control — laptop` | laptop | `517, 312` 406 × 276 | `center` + `center` | `0, 0` 1440 × 900 |
+| `sheet / Change role — laptop` | laptop | `517, 312` 406 × 276 | `center` + `center` | `0, 0` 1440 × 900 |
+
+The laptop four switch the nested instance with `sheet.switchVariant(0, 'laptop')` (the component is
+a variant group `Breakpoint`; the library list exposes only the main variant). Per-frame overrides
+carried over from the old instance by name-path: `head/title`, `line`, `btn-action/label` (phone) /
+`actions/btn-primary/label` (laptop); links: phone `head/cancel` + `head/close` close-overlay and
+`btn-action` navigate-to (`DSN-11 · Exporting — phone`, `DSN-01 · Pair — scanning`); laptop
+`head/close` + `actions/btn-cancel` close-overlay and `actions/btn-primary` navigate-to
+(`DSN-11 · Exporting — laptop`, `L08 Devices` ×2, `DSN-01 · Devices — roles and states`). Removing
+the old `cmp / sheet` instance dropped its links; they were re-added from the pre-migration snapshot
+and the page total stayed **625** with per-frame counts unchanged (4 / 3 / 10 / 10 / 10 / 10).
+
+**The lifted content follows the sheet.** The section labels, `segmented` groups and captions above
+the instance got the constraint pair that matches the nested sheet: phone frames `leftright` +
+`bottom` (16 px gutters, glued to the sheet's top because the sheet is bottom-pinned at a fixed
+height), laptop frames `center` + `center` (a 358-wide block centred on the same axis as the
+406-wide sheet, so it keeps its 24 px inset from the sheet's left edge at every width).
+
+**The four DSN-07 frames — shell for the scrim, the frame's own card in a flex slot.** Their `sheet`
+is a hand-built card in two distinct anatomies (Conflict: `cap-local` / `val-local` / `cap-remote` /
+`val-remote` columns + rule + two actions + `action-detach`; the other three: `rule-top`, three
+`row-label-n` / `row-value-n` rows, `rule-bottom`, two actions, `footnote`) and is not a library
+component. A component copy refuses structural children, so the card cannot be nested in
+`sheet-shell`; it stays the frame's own. Per DSN-07 frame: direct children `background`,
+`sheet-shell` (`0, 0` 390 × 844, `leftright` + `topbottom`; its nested `sheet` is **hidden**
+(`visible = false`, not removed — a copy refuses structural edits)), and **`sheet-slot`** — a
+frame-level flex board (`0, 0` 390 × 844, `fills = []`, `clipContent = false`, flex column,
+`alignItems center`, `justifyContent center`, padding 16, `leftright` + `topbottom`) that holds the
+card as a flex child (`horizontalSizing fill`, `maxWidth 406`, `verticalSizing fix`). That is the
+dialog-shell card rule exactly: `w = min(frameW − 32, 406)` centred on both axes. Drawn boxes are
+unchanged: card `16, 279` 358 × 286 (Conflict) and `16, 264` 358 × 316 (the three others).
+
+**Drawn-size delta.** A snapshot of all ten subtrees immediately before the migration (1,293 nodes:
+82 / 162 / 247 / 125 / 247 / 89 on the six sheets, 84 / 85 / 86 / 86 on the four DSN-07 frames) was
+path-diffed after migration (old `scrim` + `cmp / sheet` mapped onto `sheet-shell/scrim` and
+`sheet-shell/sheet`, `sheet-slot` flattened to its card):
+
+- six `sheet / …` frames: **0 geometry, ink, text, fill, stroke, visibility or interaction diffs**
+  (one subpixel re-flow: `Export — laptop` `sheet/spacer` y 66 → 65.99 from the 276.0000093 sheet
+  height);
+- four `DSN-07` frames: **0 text / fill / stroke / visibility / interaction diffs**, card box y
+  279 / 263.999 / 264 / 263.998 against drawn 279 / 264, text ink boxes within **0.031 px** (the
+  flex slot centres against the frame's 843.999958 height).
+
+**Off-canvas clones — 20 in total (phone 320/480, laptop 1280/1024), measured in a separate call
+then deleted.**
+
+| measure (phone `sheet / …`) | 390 × 844 (drawn) | 320 × 844 | 480 × 844 |
+| --- | --- | --- | --- |
+| frame / `sheet-shell` / `scrim` | 390 × 844 | **320 × 844** | **480 × 844** |
+| nested `sheet` | `0, 464` / `0, 572`, 390 wide | `0, 464` / `0, 572`, **320 wide** | `0, 464` / `0, 572`, **480 wide** |
+| sheet chrome (`head`, `line`, `spacer`, `rule`, `btn-action`) | 358 at 16 | **288** | **448** |
+| `grabber` / `home-indicator` | 177 (centred) | **142 (centred)** | **222 (centred)** |
+| lifted content | 16, 358 wide | **16, 288 wide** | **16, 448 wide** |
+
+The bottom edge stays pinned (`y 464` / `572`, sheet bottom = 844), the 16 px insets hold at 320,
+and the phone variant's grabber / home-indicator stay centred through the sheet's own flex column
+(`alignItems center` — no master edit needed).
+
+| measure (laptop `sheet / …`) | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+| --- | --- | --- | --- |
+| frame / `sheet-shell` / `scrim` | 1440 × 900 | **1280 × 900** | **1024 × 900** |
+| nested `sheet` | `517, 312` / `288`, 406 wide | **`437, 312` / `288`, 406** | **`309, 312` / `288`, 406** |
+| sheet inner (`head` … `actions`) | 358 at 24 | unchanged | unchanged |
+| lifted content | `541, 396` 358 wide | **`461, 396` 358** | **`333, 396` 358** |
+
+`center` + `center` re-centres the 406-wide sheet on both axes at any width (`(W − 406) / 2`), the
+sheet keeps 406 (the dialog cap) and the lifted block stays exactly 24 px inside its left edge
+(461 = 437 + 24; 333 = 309 + 24). Vertically centred sheets keep y 312 / 288.
+
+| measure (DSN-07 cards) | 390 × 844 (drawn) | 320 × 844 | 480 × 844 |
+| --- | --- | --- | --- |
+| frame / `sheet-slot` / `scrim` | 390 × 844 | **320 × 844** | **480 × 844** |
+| `sheet` card | `16, 279` 358 × 286 · `16, 264` 358 × 316 | **`16, 279` 288 × 286 · `16, 264` 288 × 316** | **`37, 279` 406 × 286 · `37, 264` 406 × 316** |
+| nested shell `sheet` | hidden | hidden | hidden |
+
+At 320 the card shrinks to the 16 px gutters (288); at 480 it caps at 406 and re-centres
+(`(480 − 406) / 2 = 37`). Heights and vertical centring unchanged.
+
+**Findings — left open, not created here.**
+
+- **The shell is fluid; the frames' backgrounds are not.** Visible nodes outside the frame on the
+  clones: laptop at 1280 / 1024 — Export 23 / 26, Add device 6 / 10, Pair as control 5 / 26, Change
+  role 21 / 25 (their `cmp / screen-header` / `cmp / nav-rail` / `nav` instances still at drawn
+  1440 / 240, `readiness-strip` / `table` 808, `detail-panel` 320 at 1096, `table-backdrop` 1152,
+  body rows 1152); phone at 320 — Export 27, Pair as control 27 (`cmp / screen-header-phone` and
+  the pref / perm / tile blocks 358 wide at 16, `cmp / bottom-bar-2` 390 wide); DSN-07 at 320 —
+  37 / 37 / 38 / 38 (`background` board is 390 wide). 0 outside at 480 on both phones. "Shell
+  fluid" is not "frame responsive".
+- **DSN-07 card bodies stay absolute.** Card children (`title`, `body`, rows, labels) keep their
+  drawn 326-wide boxes at x 16: at 320 the card is 288 wide and that content is 38 px wider than
+  its card; at 480 the card is 406 wide with the content still 326. Same class as the `sheet /`
+  lifted content (`segmented` cells keep their 119/119/120 at 448). Both belong to the card/body
+  work, not to the shell.
+- **DSN-07 cards are hand-built and not nested.** Two anatomies, no library component, a component
+  copy refuses structural children, and the variant-group API (`addVariantProperty`) is absent —
+  so they stay frame-level inside `sheet-slot` and the shell instance's nested `sheet` is hidden on
+  those four. Promoting them to a master (or merging the two anatomies) is an operator decision.
+- **No export files written** to `docs/penpot/exports`.
+
+**Traps this pass measured (Penpot API).**
+
+- **`switchVariant(pos: number, value: string)` is positional** — `sheet.switchVariant(0, 'laptop')`
+  with the property's index and the value string. `switchVariant({Breakpoint: 'laptop'})` throws
+  `Value not valid: [object Object]. Code: :pos`; `switchVariant('Breakpoint', 'laptop')` throws
+  `Value not valid: Breakpoint. Code: :pos`. It keeps the instance name (`sheet`). The library's
+  `components` list exposes only the main variant (`variantProps {Breakpoint: 'phone'}`); the
+  laptop variant's component id (`…16de2aabe00b`) is only reachable via the instance.
+- **A constraint write on a shell instance in the same call that created it is dropped** — the
+  newly created instance read back `left` / `top` after `leftright` / `topbottom` was assigned; the
+  same write in the next call stuck. Constraint writes on the nested `sheet` and on plain frame
+  children did stick in the same call.
+- **`Array.from(parent.children).indexOf(shape)` is −1**: `insertChild(indexOf(oldSheet), slot)`
+  lands the slot at index 0 (the DSN-07 z-order came out `sheet-slot, background, sheet-shell` and
+  had to be re-ordered with `insertChild(0/1/2, …)`). Keep an `Array.from` snapshot taken *before*
+  the siblings are removed and always re-read the order.
+- **Insert the shell instance at the old `scrim` index, then remove the old `scrim` and the old
+  `cmp / sheet` instance** — the shell must sit under the lifted content and above the background.
+- **The nested sheet inherits the shell resize through its master constraints** (`leftright` +
+  `bottom`): after the shell instance was resized to 1440 × 900 the phone-variant sheet had
+  stretched to 1440 wide at y 520. Order that works: `switchVariant(0, 'laptop')`, `resize(406, h)`,
+  `setParentXY(517, y)`, then the constraint override `center` + `center`.
+- **Bulk frame-level writes that throw leave the earlier frames applied** — the first laptop batch
+  died in `switchVariant` with the shell instance already inserted and the old `scrim` / `cmp / sheet`
+  still present; re-read the frame before resuming instead of re-running the loop.
