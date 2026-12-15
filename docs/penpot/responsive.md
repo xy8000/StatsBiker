@@ -4848,3 +4848,124 @@ delta in the pass.
 `TMP-RO-1024`, `TMP-RR-1280`, `TMP-RR-1024` removed; page back to **170 roots**, **0 `TMP-`**,
 **625 interactions** (506 / 85 / 34), **0 dangling**; no export files written to
 `docs/penpot/exports`.
+
+### DSN-10 · Cluster — reconverged / restored / share blocked / take over — frame-level constraints, 1280/1024 measured — 2026-12-15
+
+Card `t_3eb047d2`. File `V01.1`, page `Page 1`. Four root boards, `frame.flex` **still `null`**:
+`DSN-10 · Cluster — reconverged — laptop` (`438, 45828`, 1440 × 900, 166 nodes, 2 direct children),
+`DSN-10 · Cluster — restored — laptop` (`438, 46776`, 1440 × 900, 141, 29),
+`DSN-10 · Cluster — share blocked — laptop` (`438, 47724`, 1440 × 900, 168, 4),
+`DSN-10 · Cluster — take over — laptop` (`438, 48672`, 1440 × 900, 177, 2). Page **170 roots**,
+**625 interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**, **0
+`TMP-`**, no export; no master edited.
+
+**Mechanism.** 66 constraint property writes (19 / 21 / 7 / 19) — property writes only: no
+`resize`, no layout mode, no `layoutChild` change, no master edit. `reconverged` and `take over`
+already carried `cmp / laptop-shell` (chrome fluid) plus a `content` board at `264, 64` 1152 × 826
+with `leftright`/`topbottom`, and that content is a flex column whose `gap / section-top` and four
+`blk-*` blocks are `fill`/`fix` (the earlier shell/gap cards) — their **block internals** were still
+`left`/`top` and 1152 wide, so they were not skipped: the 19 writes per frame are the rules, the
+trailing captions, the row instances, `conv-1` on `reconverged` and the extra `cmp / cluster-row-wide`
+row on `take over`. `restored` still carries the pre-shell `cmp / nav-rail` + `cmp / screen-header`
+chrome and its blocks are hand-built direct children of the frame (no `content`, no `cluster-block`
+instance): 7 chrome/band writes plus the 14 block writes. `share blocked` carries the old chrome and a
+`cluster-block` instance (`264, 124` 1152 × 774, already `leftright`/`top`, no internal write): the same
+7 writes as `pairing request` / `peripheral lost`.
+
+**Per-child constraints written:**
+
+| frame | children and constraints |
+|---|---|
+| `reconverged — laptop` (19) | `blk-members`: `rule-sec-members` `leftright`/`top`; `cap-members-4`, `-5` `right`/`top`; `member-0..2` `leftright`/`top`. `blk-quorum`: `rule-sec-quorum` `leftright`/`top`. `blk-leases`: `rule-sec-leases` `leftright`/`top`; `cap-leases-4`, `-5` `right`/`top`; `lease-0..2` `leftright`/`top`. `blk-replica`: `rule-sec-replica` `leftright`/`top`; `cap-replica-5` `right`/`top`; `replica-0..2`, `conv-1` `leftright`/`top` |
+| `restored — laptop` (21) | `cmp / nav-rail` `left`/`topbottom`; its `nav-edge` `left`/`topbottom`; `cmp / screen-header` `leftright`/`top`; its `bottom-rule` `leftright`/`top`; `notice-band`, `band-rule`, `cmp / notice-row` `leftright`/`top`; `rule-sec-members`, `rule-sec-quorum`, `rule-sec-leases` `leftright`/`top`; `cap-members-4`, `-5`, `cap-leases-4`, `-5` `right`/`top`; `member-0..2`, `lease-0..2` `leftright`/`top`; `cmp / statement-block` `leftright`/`top` (its `rule`, `line-0..5` already `leftright`; `label` stays `left`). The 400-wide `sec-members` / `sec-quorum` / `sec-leases` keep `left`/`top` |
+| `share blocked — laptop` (7) | `cmp / nav-rail` `left`/`topbottom`; its `nav-edge` `left`/`topbottom`; `cmp / screen-header` `leftright`/`top`; its `bottom-rule` `leftright`/`top`; `notice-band`, `band-rule`, `cmp / notice-row` `leftright`/`top`; `cluster-block` stays `leftright`/`top` |
+| `take over — laptop` (19) | same `blk-members` / `blk-quorum` / `blk-leases` 13 writes as `reconverged`; `blk-replica`: `rule-sec-replica` `leftright`/`top`; `cap-replica-5` `right`/`top`; `replica-0..2` and the extra `cmp / cluster-row-wide` row `leftright`/`top` |
+
+**Drawn-size read-back.** Baseline snapshot of all four subtrees before the first write (166 / 141 /
+168 / 177 nodes, stored in the plugin `storage` under `t_3eb047d2_base`), diffed in later calls after
+the writes and again after the clones were deleted: **0 geometry diffs** (every `x/y/w/h` identical),
+**0 ink diffs** (every `textBounds` identical), **0 text / fill / stroke / visibility diffs**, **0
+missing**, **0 added**; only the 66 constraint values differ (19 / 21 / 7 / 19). Frames stay at their
+drawn boxes and `flex = null`.
+
+**Off-canvas clones — 8 created / 8 deleted** (`TMP-RC/RS/SB/TO-1280/1024` at page x 6000 / 7600),
+measured in calls separate from the write and from clone creation, then deleted.
+
+| block | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| `reconverged` shell / header / `bottom-rule` | 1440 × 900 / 1440 × 64 / 1440 × 1 | **1280** × 900 / **1280 × 64 / 1280 × 1** | **1024** × 900 / **1024 × 64 / 1024 × 1** |
+| `reconverged` header `title-block` w / `menu-slot` x | 1036 / 1376 | **876 / 1216** | **620 / 960** |
+| `reconverged` shell `nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| `reconverged` `content` | `264, 64` 1152 × 826 | `264, 64` **992 × 826** | `264, 64` **736 × 826** |
+| `reconverged` `blk-*` (y 80 / 318 / 424 / 666) | `x 264` 1152 | **992** | **736** |
+| `reconverged` rules / rows (`member/lease/replica-*`) | 1152 × 1 / 1152 × 56 | **992 × 1 / 992 × 56** | **736 × 1 / 736 × 56** |
+| `reconverged` caps `-4` / `-5` box x (ink x) | 1172 / 1288 (1172 / 1288) | **1012 / 1128** (1012 / 1128) | **756 / 872** (756 / 872) |
+| `reconverged` `fence` / `state` cell x | 1172 / 1288 | **1012 / 1128** | **756 / 872** |
+| `reconverged` `controls` cell x / w | 940 / 216 | 940 / **56** | **740 / 200** (clamped) |
+| `reconverged` `conv-1` box / ink | x 288, 1128 × 16 / 509.69 × 16.84 | **968 × 16** / 509.69 × 16.84 | **712 × 16** / 509.69 × 16.84 |
+| `take over` shell / header / `bottom-rule` | 1440 × 900 / 1440 × 64 / 1440 × 1 | **1280** × 900 / **1280 / 1280** | **1024** × 900 / **1024 / 1024** |
+| `take over` header `title-block` w / `menu-slot` x | 1036 / 1376 | **876 / 1216** | **620 / 960** |
+| `take over` `content` | `264, 64` 1152 × 826 | `264, 64` **992 × 826** | `264, 64` **736 × 826** |
+| `take over` `blk-*` (y 64.01 / 294.01 / 366.01 / 600.01) | `x 264` 1152 | **992** | **736** |
+| `take over` rules / rows (incl. extra `cluster-row-wide`) | 1152 × 1 / 1152 × 56 | **992 / 992 × 56** | **736 / 736 × 56** |
+| `take over` caps `-4` / `-5`, `fence` / `state` x | 1172 / 1288, 1172 / 1288 | **1012 / 1128** | **756 / 872** |
+| `take over` `controls` cell x / w | 940 / 216 | 940 / **56** | **740 / 200** (clamped) |
+| `restored` header / `bottom-rule` / notice band | 1440 × 64 / 1440 × 1 / 1152 × 56 | **1280 / 1280 / 992** | **1024 / 1024 / 736** |
+| `restored` header `title-block` w / `menu-slot` x | 1036 / 1376 | **876 / 1216** | **620 / 960** |
+| `restored` `nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| `restored` `rule-sec-members/quorum/leases` | x 264, 1152 × 1 | **264, 992 × 1** | **264, 736 × 1** |
+| `restored` caps `-4` / `-5` box x (ink x) | 1172 / 1288 | **1012 / 1128** | **756 / 872** |
+| `restored` rows `member/lease-*` + cells | x 264 1152 × 56; cells 940/216, 1172/1288 | **992 × 56**; 940/56, **1012 / 1128** | **736 × 56**; 740/200, **756 / 872** |
+| `restored` `cmp / statement-block` / `rule` / `line-0` | 1152 / 1152 / 1128 | **992 / 992 / 968** | **736 / 736 / 712** |
+| `restored` `sec-members` / `sec-quorum` / `sec-leases` box | 400 at 264 | unchanged | unchanged |
+| `share blocked` header / `bottom-rule` / `nav-rail` | 1440 × 64 / 1440 × 1 / 240 × 900 | **1280 / 1280** / unchanged | **1024 / 1024** / unchanged |
+| `share blocked` header `title-block` / `menu-slot` | 1036 / 1376 | **876 / 1216** | **620 / 960** |
+| `share blocked` `notice-band` / `band-rule` / `notice-row` | 1152 × 56 / 1152 × 1 / 1152 × 44 | **992** | **736** |
+| `share blocked` `cluster-block` | `264, 124` 1152 × 774 | **992 × 774** | **736 × 774** |
+| `share blocked` rules / rows (`member/lease/replica-*`) | 1152 × 1 / 1152 × 56 | **992 / 992 × 56** | **736 / 736 × 56** |
+| `share blocked` caps / cells (`fence` / `state` / `controls`) | 1172 / 1288; 940 / 216 | **1012 / 1128**; 940 / **56** | **756 / 872**; **740 / 200** |
+| `share blocked` `store-line` box / ink | 1152 × 20 / 838.8 × 16.84 | **992 × 20** / 838.8 × 16.84 | **736 × 20** / **707.85 × 32.84** (2 lines) |
+| `share blocked` `sec-replica` box | 760 at 264 | 760 at 264 | 760 at 264 (24 px wider than block) |
+
+0 visible box or ink outside the frame at 1280 / 1024 on all four; **0 ink-ink collisions at 1280**
+on all four (0 at 1440 as well). Text ink outside frame: **0** at all 8 clones. The `conv-1` and
+statement lines stay one line at 712 (ink heights 16.84 / 16.84).
+
+**Findings — left open, not created here.**
+
+- **`cmp / cluster-row-wide` collapses at 736 on all four frames** (the recorded master defect):
+  **13 ink pairs on `reconverged`** (9 rows), **12 on `take over`** (10 rows), **7 on `restored`**
+  (6 rows), **13 on `share blocked`** (9 rows) — `owns × fence` (fence lands at frame x 756 over
+  `owns` 712–928) and `controls × state` (`controls` clamped to a 200-wide box at 740–940); 0 at
+  1280. A row below 1152 needs a column-span/drop rule, a design decision not a constraint tweak.
+- **`share blocked` `store-line` wraps at 1024** alongside the row collapse: box 736, ink
+  707.85 × 32.84 (2 lines), ink top **409.78 = 6.22 px above its box (416)**, overlaps its
+  `cmp / chip-status` `label` above by **2.03 px** (`label × store-line` 147.19 px²) — same as
+  controller change / link step. 0 at 1280.
+- **Trailing caption boxes overhang the frame (box, not ink).** At both widths the `cap-*-5` boxes
+  (x 1128, w 200) are 48 px past the frame; at 1024 the `cap-*-3` boxes (x 940, w 200) are 116 px
+  past: `reconverged` 3 at 1280 / 6 at 1024, `take over` 3 / 6, `restored` 2 / 4, `share blocked`
+  3 / 6. Ink stays inside in every case (ink-outside-frame 0).
+- **`sec-replica` keeps its 760-wide box on `share blocked`** — 24 px wider than the 736 block at
+  1024 (ink 361.28 inside); same class as the `cluster-block` master.
+- **400-wide section labels stay `left`** (`sec-members` / `sec-quorum` / `sec-leases` on
+  `restored`, and on the hand-built blocks of `reconverged` / `take over`): `leftright` on a 400
+  box collapses it (recorded `no quorum` trap); ink stays inside at all widths.
+- **`reconverged` / `take over` chrome and content shell were already fluid** (`cmp / laptop-shell`
+  + `leftright`/`topbottom` content, flex column with `fill` blocks) — the open work was the block
+  internals, not the shell. `restored` and `share blocked` still carry the pre-shell `cmp / nav-rail`
+  + `cmp / screen-header` chrome (the 7 writes reproduce the shell numbers at 1280 / 1024:
+  header 1280/1024, `title-block` 876/620, `menu-slot` 1216/960, rail 240 × 900, `nav-edge` 900 high).
+
+**Traps this pass measured.** A naive path split on `/` breaks names that contain ` / `
+(`cmp / nav-rail`, `cmp / screen-header`, `cmp / notice-row`, `cmp / cluster-row-wide`): the lookup
+returned null and **6 / 5 / 1 writes were silently skipped** until the miss list caught them — the
+first call reported `ok` counts only; always report the miss list and re-apply by name arrays. The
+`close-overlay` actions carry **no destination** by design, so a dangling check must only flag a
+missing destination on `navigate-to` / `open-overlay` (the naive check read 34 "dangling" while the
+page was healthy; all 625 actions resolve: 506 + 85 destinations present, 34 close-overlay).
+
+**Cleanup.** Clones `TMP-RC-1280`, `TMP-RC-1024`, `TMP-RS-1280`, `TMP-RS-1024`, `TMP-SB-1280`,
+`TMP-SB-1024`, `TMP-TO-1280`, `TMP-TO-1024` removed; page back to **170 roots**, **0 `TMP-`**,
+**625 interactions** (506 / 85 / 34), **0 dangling**; no export files written to
+`docs/penpot/exports`.
