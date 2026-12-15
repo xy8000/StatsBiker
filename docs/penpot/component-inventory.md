@@ -1712,3 +1712,60 @@ flex child resets `horizontalSizing` to `fix` — set `fill` + `maxWidth 406` af
 `swapComponent` renames the child to the master's path name; restore `name = 'card'`. Fills
 overrides on a nested card child need the full `Fill` object and take effect when written in a
 later call than the instance creation.
+
+## `cmp / laptop-shell` — added 2026-12-15
+
+The **laptop chrome shell**: the frame composition shared by the six `DSN-10 · Cluster — … — laptop`
+frames (top-level children `cmp / nav-rail`, `cmp / screen-header`, `content`). Library entry
+`laptop-shell`, path `cmp`, id `0f2eba59-225c-804c-8009-19fc21e78278`. Master board
+`cmp / laptop-shell` at `COMPONENTS`-local `60, 5420` (page `2466, 5512`), **1440 × 900** base
+board; board read back live 2026-12-15: **2600 × 6500 at page `2406, 92`** (grown from 5250 high),
+`COMPONENTS` **73** children (72 + 1), library **65** components (64 → 65).
+
+| child | type | box at 1440 × 900 | layout / constraints |
+| --- | --- | --- | --- |
+| `nav-rail` | nested instance of `cmp / nav-rail` | `0, 0` 240 × 900 | **`left`** + **`topbottom`** — width fixed 240, height fills |
+| `screen-header` | nested instance of `cmp / screen-header` | `0, 0` 1440 × 64 | **`leftright`** + `top` — width fills, height fixed 64 |
+
+Board: `fills = []`, `clipContent = true`, **no layout** (absolute children; the composition is
+layered — the header spans the frame over the rail's top-left corner, so a flex row would move
+`back` from 264 to 24). Instance overrides carried by the master's nested instances: `nav-edge`
+vertical `topbottom`, `bottom-rule` horizontal `leftright`, `nav-item-5/active-bar` visible +
+`nav-item-3/active-bar` hidden (Settings active; the rail master ships History), `title` =
+`Cluster`, `subtitle` hidden, `menu-slot/dot` opacity 1. The shell master carries **0 prototype
+links** (the seven links live on the six instances' nested children — see below).
+
+**`content` is not a child of the master.** A component copy refuses structural children
+(`appendChild` on an instance or on an instance's child board throws `Cannot change the structure
+of a component copy`), and the six bodies differ (96–127 nodes each), so the per-frame `content`
+stays the frame's own board at the shell's slot: `264, 64`, `leftright` + `topbottom` (right inset
+24, bottom inset 10 / 12) — 1152 @ 1440, 992 @ 1280, 736 @ 1024. The shell is the chrome; the
+content slot rule is one constraint pair on each of the six frames, not a master child.
+
+**Adoption — 6 of 6, each frame carries one instance as its first child.**
+
+| frame | root box | children after (order) | content | subtitle |
+| --- | --- | --- | --- | --- |
+| `DSN-10 · Cluster — read-only — laptop` | `438, 44880` 1440 × 900 | `cmp / laptop-shell`, `content` | 1152 × 826 | `controlled by Pixel 8 · phone` |
+| `DSN-10 · Cluster — take over — laptop` | `438, 48672` 1440 × 900 | `cmp / laptop-shell`, `content` | 1152 × 826 | hidden |
+| `DSN-10 · Cluster — failover — laptop` | `438, 38244` 1440 × 900 | `cmp / laptop-shell`, `content` | 1152 × 824 | hidden |
+| `DSN-10 · Cluster — reconverged — laptop` | `438, 45828` 1440 × 900 | `cmp / laptop-shell`, `content` | 1152 × 826 | `reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8` |
+| `DSN-10 · Cluster — proposal — laptop` | `438, 43932` 1440 × 900 | `cmp / laptop-shell`, `content` | 1152 × 826 | `FTP edit proposed by this device · held for Pixel 8 · Main` |
+| `DSN-10 · Cluster — claim conflict — laptop` | `438, 36348` 1440 × 900 | `cmp / laptop-shell`, `content` | 1152 × 826 | `Tab S6 claimed the trainer · refused 17:38:22 · Tab S6 reads now` |
+
+Each shell instance is `0, 0` 1440 × 900, `leftright` + `topbottom`; its nested `screen-header`
+carries the frame's subtitle text/visibility and (on `read-only`, `take over`, `proposal`) the
+`menu-slot/dot` opacity 0.35 the frames drew. The old `cmp / nav-rail` and `cmp / screen-header`
+instances are gone; `content` blocks are `fill` on all six (4 were `fix` on `read-only` /
+`take over`). **7 links per frame** on the instance's nested children: nav items → `L03 Ride`,
+`L01 Workouts`, `L12 History`, `L08 Devices`, `L07 Settings`; `back` → `DSN-10 · Cluster —
+laptop`; `menu-slot` → open-overlay `menu / Overflow — laptop`. Page **170 roots**, **625
+interactions** (506 / 85 / 34), **0 dangling**, no export; **no existing master edited**.
+
+**Proof.** Drawn-size delta 0 on all six (991 nodes snapshotted and path-diffed: 0 geometry, 0 ink,
+0 text/fill/visibility/interaction diffs). Clones at `1280 × 900` and `1024 × 900` (12, deleted):
+rail 240 × 900 unchanged, header 1280 / 1024 × 64 with `bottom-rule` 1280 / 1024 × 1, `title-block`
+876 / 620, `menu-slot` 1216 / 960, content 992 / 736 wide. Height clone `1440 × 1200`: rail
+240 × 1200, `nav-edge` 1 × 1200, `spacer` 768, `rail-foot` y 1024, content 1152 × 1126. Open items
+(body rows still 1152 wide, menu-dot opacity 0.35 vs 1.0 across the six) and the API traps are in
+`responsive.md`.

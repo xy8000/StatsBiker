@@ -3838,3 +3838,143 @@ boxes; no export files written to `docs/penpot/exports`.
   `verticalSizing fix`; width is never overridden — it comes from the shell's flex rule.
 - `dialog — form` and the other sheet frames using it are untouched; no existing master was edited
   (the shell only nests `notice-dialog` / `dialog` / `dialog — warning` / `dialog — danger`).
+
+### Laptop shell — one fluid shell for the six DSN-10 laptop frames — 2026-12-15
+
+Card `t_0a00a50d`. File `V01.1`, page `Page 1`. **Before:** six root boards, 1440 × 900,
+`frame.flex = null`, each with exactly three absolute direct children — `cmp / nav-rail` (0,0
+240 × 900, `left` / `top`), `cmp / screen-header` (0,0 1440 × 64, `left` / `top`) and `content`
+(264,64 1152 × 826 — `failover` 1152 × 824 — `left` / `topbottom`). Resizing left the header 1440
+wide, the rail 900 high and the content 1152 wide; the six were the only laptop frames that still
+needed the shell-family card (`L01`…`L10`, `DSN-09` carry their two shell-instance writes already).
+
+**After:** one component **`cmp / laptop-shell`** (path `cmp`, id `0f2eba59-225c-804c-8009-19fc21e78278`,
+master **1440 × 900** at `COMPONENTS`-local `60, 5420` = page `2466, 5512`; `COMPONENTS` grown
+5250 → 6500 high, 72 → **73** children, library 64 → **65** components), and **each of the six
+frames carries one `cmp / laptop-shell` instance as its first child** plus its own `content` board
+above it. Direct children are now `cmp / laptop-shell` + `content`. Page **170 roots**, **625
+interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**, **0 `TMP-`**;
+no export; **no existing master was edited** (no change to `cmp / nav-rail`, `cmp / screen-header`
+or their 40 + 48 other copies).
+
+**The shell master — two nested instances, no flex on the root.** `fills = []`, `clipContent = true`,
+no layout: the composition is layered (the header spans the full frame *over* the rail's top-left
+corner — its `back` sits at 264 = 240 rail + 24, its `bottom-rule` crosses the rail), so the three
+slices of the frame are constraints, not a flex row.
+
+| child | nested component | box at 1440 × 900 | constraints | on resize |
+| --- | --- | --- | --- | --- |
+| `nav-rail` | `cmp / nav-rail` | `0, 0` 240 × 900 | `left` + `topbottom` — **fixed 240 wide**, height fills | 240 × 1200 at a 1200-high frame; its own flex column absorbs the height (`spacer` 468 → 768, `rail-foot` y 724 → 1024) |
+| `screen-header` | `cmp / screen-header` | `0, 0` 1440 × 64 | **`leftright`** + `top` — width fills, height 64 | 1280 / 1024 wide; its flex row shrinks `title-block` (1036 → 876 → 620) and keeps `menu-slot` 24 from the right edge |
+
+Inside the master's nested header and rail, four instance overrides make the chrome follow:
+`nav-edge` vertical **`topbottom`** (the hairline spans 1200 at a 1200-high frame), `bottom-rule`
+horizontal **`leftright`** (spans the resized header), `nav-item-5/active-bar` visible +
+`nav-item-3/active-bar` hidden (these screens light **Settings**, the master ships History),
+`title` = `Cluster`, `subtitle` hidden. The two hairline constraints are on the nested instance
+*children*, so the fix reaches every shell instance without touching the two masters.
+
+**`content` is the frame's own board, not a child of the master.** A component copy refuses
+structural children — probed: `appendChild` on an instance **and** on an instance's child board both
+throw `Cannot change the structure of a component copy` — so a per-frame body cannot live in the
+shell master. The shell owns the chrome (the two nested instances); each frame's `content` stays its
+own child at the shell's slot: **`264, 64`, `leftright` + `topbottom`** (right inset 24, bottom inset
+10 — `failover` 12) → 1152 @ 1440, 992 @ 1280, 736 @ 1024, and it grows with the frame height. This
+is the documented split (master = what every instance shares, per-frame part above the instance).
+
+**Why the root is not the instance.** In the dialog shell the varying part (`card`) was itself a
+library component that could be nested and `swapComponent`-ed, so the dialog roots became shell
+instances. Here the varying part is a hand-built 96–127-node body; making six single-use content
+components would break the library's sharing convention (every component currently has ≥ 2
+instances). The frame root stays the frame board; the shell instance covers its chrome.
+
+**Per-frame adoption — 6 of 6, roots keep their ids and links.** Each frame: `comp.instance()` →
+`appendChild` → `setParentXY(0, 0)` → `insertChild(0)` (under `content`), `name = 'cmp / laptop-shell'`,
+`leftright` / `topbottom`, `title = 'Cluster'`, `subtitle` from the drawn frame, old `cmp / nav-rail`
+and `cmp / screen-header` instances removed, `content` `left` → `leftright` (vertical `topbottom`
+already there), and the `content` blocks `fix` → **`fill`** on `read-only` and `take over` (4 each;
+the other four already filled — that inconsistency is gone).
+
+| frame | page | content | subtitle | menu-dot opacity |
+| --- | --- | --- | --- | --- |
+| `— read-only — laptop` | `438, 44880` | `264, 64` 1152 × 826 | `controlled by Pixel 8 · phone` | 0.35 |
+| `— take over — laptop` | `438, 48672` | 1152 × 826 | hidden | 0.35 |
+| `— failover — laptop` | `438, 38244` | 1152 × 824 | hidden | 1.0 |
+| `— reconverged — laptop` | `438, 45828` | 1152 × 826 | `reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8` | 1.0 |
+| `— proposal — laptop` | `438, 43932` | 1152 × 826 | `FTP edit proposed by this device · held for Pixel 8 · Main` | 0.35 |
+| `— claim conflict — laptop` | `438, 36348` | 1152 × 826 | `Tab S6 claimed the trainer · refused 17:38:22 · Tab S6 reads now` | 1.0 |
+
+`content` blocks are unchanged in height (220 / 62 / 224 / 290; `quorum` 90 and `replica` 200 on
+`claim conflict`; `failover` adds the 56 notice band + 4 gap, 224 replica). **7 prototype links per
+frame** live on the shell instance's nested children — `nav-item-1…5` → `L03 Ride` / `L01 Workouts` /
+`L12 History` / `L08 Devices` / `L07 Settings`, `back` → `DSN-10 · Cluster — laptop`, `menu-slot` →
+open-overlay `menu / Overflow — laptop` — and the master carries **0** links (see traps).
+
+**Drawn-size delta: 0 on all six.** Snapshot of all six subtrees immediately before the migration
+(991 nodes: 176 / 176 / 173 / 165 / 156 / 145), diffed by path after migration and again after
+cleanup (old chrome paths mapped to the shell's nested paths): **0 geometry diffs** (px/py/w/h within
+0.02), **0 ink diffs** (`textBounds`), **0 text / fill / visibility / interaction diffs**. Only
+differences: the shell instance node itself (+1 node per frame: two instances replaced by one
+instance containing the two) and `menu-slot/dot` opacity `null → 1` on `failover` / `reconverged` /
+`claim conflict` (same painted value).
+
+**Off-canvas clones — 12 (`1280 × 900` and `1024 × 900` per frame), measured in a separate call
+then deleted.** All six read identically (`failover` content height 824):
+
+| measure | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+| --- | --- | --- | --- |
+| frame / `cmp / laptop-shell` | 1440 × 900 | **1280 × 900** | **1024 × 900** |
+| `nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| `screen-header` | `0, 0` 1440 × 64 | **1280 × 64** | **1024 × 64** |
+| `bottom-rule` | `0, 63` 1440 × 1 | **1280 × 1** | **1024 × 1** |
+| `back` | `264, 10` 44 × 44 | unchanged | unchanged |
+| `title-block` / `title` / `subtitle` box | `324, 6` 1036 × 52 | **876** | **620** |
+| `menu-slot` | `1376, 12` 40 × 40 | **1216** | **960** |
+| `content` | `264, 64` 1152 × 826 | `264, 64` **992 × 826** | `264, 64` **736 × 826** |
+| `content` blocks (all `fill`) | 1152 | **992** | **736** |
+
+The header keeps its 264 left inset and its 24 right inset, the rail keeps 240, the content keeps
+its 24 right inset (`264 … frame − 24`) and its 10 / 12 bottom inset.
+
+**Height proof** (`read-only` clone at `1440 × 1200`, measured, deleted): `nav-rail` **240 × 1200**,
+`nav-edge` **1 × 1200**, `spacer` 468 → **768**, `rail-foot` y 724 → **1024** (bottom 1146, inset 54);
+`screen-header` stays 64 high with `title-block` 1036; `content` `264, 64` **1152 × 1126** (bottom
+inset 10), its `gap / section-top` 0 → **60** (max 60) and the blocks keep 220 / 62 / 224 / 290.
+
+**Findings — left open, not created here.**
+
+- **The shell is fluid; the frame bodies are not yet.** `content` and its `blk-*` blocks follow, but
+  the blocks' children stay absolute at the drawn 1152 (rows `cluster-row-wide` instances, rules,
+  `cap-*` captions, `failover`'s `notice-band` 1152). Visible nodes outside the frame at 1024 / 1280:
+  read-only 63 / 40, take over 62 / 39, failover 63 / 42, reconverged 58 / 37, proposal 52 / 36,
+  claim conflict 48 / 34. Those are the queued body cards (`t_34e2707d` cap block, the DSN-10
+  responsive cards) — "shell fluid" is not "frame responsive".
+- **Menu-dot opacity disagrees across the six.** `read-only` / `take over` / `proposal` draw the three
+  `menu-slot/dot` rectangles at **0.35**, `failover` / `reconverged` / `claim conflict` at **1.0**;
+  the `cmp / screen-header` master and its other 40 copies are 1.0. Delta 0 was kept (the 0.35 is a
+  per-instance override on those three shell instances); the master shell ships 1.0. Operator
+  decision: unify to the master default (1.0) or to 0.35.
+- **Hidden `subtitle` on `take over` / `failover`** keeps its drawn 1036-wide box at 1280 / 1024 (the
+  header flex row skips hidden children), i.e. it lands outside the resized header — renders
+  nothing; the documented hidden-child trap, unchanged.
+
+**Traps this pass measured (Penpot API).**
+
+- **A component copy refuses structural children** — `appendChild` on an instance and on an
+  instance's child board both throw `Value not valid: Cannot change the structure of a component
+  copy`. That is why per-frame content cannot be a slice of the shell master.
+- **Interactions on a master's nested children are copied into instances at instantiation, and
+  survive their removal from the master.** The master was built with the 7 links (so each
+  `comp.instance()` came with 5 nav + `back` + `menu-slot` wired), then the 7 were removed from the
+  master: the six frames kept 7 each (42) and the page total returned to **625** (506 / 85 / 34),
+  with the master at 0 so the `COMPONENTS` board carries no links.
+- **A master opacity write reaches the instances one call later, and an instance write in the same
+  call as a master write is dropped.** `menu-slot/dot` set to 0.35 on the master read back `null` on
+  the existing instance in the same call, `0.35` in the next call; the per-frame 0.35 overrides had
+  to be written in a separate call (the same-call write read back 1).
+- **Constraint overrides live on the nested instance, not the master.** `nav-edge` `topbottom` and
+  `bottom-rule` `leftright` are set on the shell master's nested instances; `cmp / nav-rail` and
+  `cmp / screen-header` masters still carry `top` / `left` on those two shapes — the family fix for
+  the other 48 copies stays open as recorded above.
+- The shell master sits on `COMPONENTS` at local `60, 5420`; `COMPONENTS` was grown to 2600 × 6500
+  (was 5250 high) and 0 bounding-box overlaps with the 72 other children and with page roots.
