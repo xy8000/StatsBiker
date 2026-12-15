@@ -7093,3 +7093,261 @@ changed constraint values (41 writes). Frame stays `390.00001 × 843.99996` at `
 **0 `TMP-`**, **625 interactions** (506 / 85 / 34; all 34 close-overlay actions carry no destination),
 **0 dangling**; source re-read in a later call: 70 nodes incl. frame, 0 geometry / 0 ink / 0
 text-visibility diffs, frame unchanged; no export files written to `docs/penpot/exports`.
+
+### DSN-09 · Connection log (laptop + phone) · Diagnostics (laptop + phone) — frame-level + nested constraints, 1280/1024 and 320/480 measured — 2026-12-15
+
+Card `t_5617a9a8`. File `V01.1`, page `Page 1`. Four root boards, all `frame.flex = null` with every
+direct child `left`/`top` at first read (none already responsive, none skipped): `DSN-09 · Connection
+log — laptop` (`438, 60324`, 1440 × 900, 144 nodes incl. frame, 24 direct), `DSN-09 · Connection log —
+phone` (`0, 55680`, 390 × 844, 81, 15), `DSN-09 · Diagnostics — laptop` (`438, 61272`, 1440 × 900,
+140 → **143** nodes after the column wrapper, 36 → **3** direct), `DSN-09 · Diagnostics — phone`
+(`0, 56548`, 390 × 844, 60, 13). Page **170 roots**, **625 interactions** (506 navigate-to / 85
+open-overlay / 34 close-overlay), **0 dangling**, **0 `TMP-`**; no export; no master edited.
+
+**Mechanism.** **148 constraint property writes on 144 nodes** (20 / 48 / 60 / 20 — laptop Connection
+log / phone Connection log / laptop Diagnostics / phone Diagnostics) plus **3 new boards**
+(`diag-columns`, `col-left`, `col-right`), **34 reparents**, **4 `layoutChild` sizing writes** (2
+nodes) and **1 flex config** on the wrapper — `Diagnostics — laptop` only; no `resize`, no layout
+mode on any frame, no master edit. The four frames stay layout-less and take constraints alone:
+chrome (`cmp / screen-header` `leftright`/`top` + `bottom-rule` `leftright`/`top`, `cmp / nav-rail`
+`left`/`topbottom` + `nav-edge` `left`/`topbottom`), `leftright` on every column-spanning child and
+rule, `right` with the drawn 24 px laptop / 16 px phone inset on trailing controls, `bottom` on the
+phone `cmp / bottom-bar-2` with `bar` `leftright`/`topbottom` (inset 16 inside the 88-high bar kept),
+and the `Diagnostics — laptop` two-column body wrapped in one transparent flex row like DSN-08 `Data
+& privacy — laptop`.
+
+**Per-child constraints written:**
+
+| frame | children and constraints |
+|---|---|
+| `Connection log — laptop` (20 nodes) | direct (18): `cmp / screen-header` `leftright`/`top`; `cmp / nav-rail` `left`/`topbottom`; `h-entry`, `rule-head`, 13 × `cmp / log-row-wide` `leftright`/`top`; `cmp / button-primary` `right`/`top`. Nested (2): `screen-header/bottom-rule` `leftright`/`top`; `nav-rail/nav-edge` `left`/`topbottom`. Fixed and unchanged: `segmented-3`, `count`, `h-time`, `h-src`, `h-code`, `earlier` (`left`/`top`; boxes end ≤ 980 < 1024) |
+| `Connection log — phone` (48 writes on 46 nodes) | direct (15): `cmp / screen-header-phone`, `ride-line`, `ride-meta`, `segmented-3`, 9 × `cmp / log-row`, `earlier` `leftright`/`top`; `cmp / bottom-bar-2` `leftright`/`bottom`. Nested (31): each `segmented-3` option `Text` `leftright`/`top` (3); each `log-row`: `rule`, `msg`, `code` `leftright`/`top` (27); `bottom-bar-2/bar` `leftright`/`topbottom` (1 node, 2 writes) |
+| `Diagnostics — laptop` (60 nodes) | direct (3): `cmp / screen-header` `leftright`/`top`, `cmp / nav-rail` `left`/`topbottom`, new `diag-columns` `leftright`/`top`. Nested: `screen-header/bottom-rule` `leftright`/`top`; `nav-rail/nav-edge` `left`/`topbottom`; `col-left` 14 children `leftright`/`top` (`sec-build`, `rule-build`, 5 × `cap-row-wide`, `sec-caps`, `rule-caps`, 4 × `cap-row-wide`, `cap-note`); `col-right` 19 children `leftright`/`top` (`sec-logs`, `rule-logs`, 2 × `cap-row-wide`, `sec-export`, `rule-export`, `sec-leaves`, `rule-leaves`, `leaves-note`, `sec-preview`, `rule-preview`, `preview-box`, `preview-0…5`, `preview-foot`; `cmp / button-primary` stays `left`/`top`, 200 × 40); 11 × `cap-row-wide` internals: `label` `leftright`/`top` (right inset 200) + `state` `right`/`top` (22) — per-copy overrides, master `state` remains `leftright` |
+| `Diagnostics — phone` (18 nodes) | direct (13): `cmp / screen-header-phone`, `sec-build`, 3 × `cmp / pref-row-phone`, `sec-caps`, 4 × `cmp / perm-row`, `sec-logs`, `cmp / pref-row-phone` `leftright`/`top`; `cmp / bottom-bar-2` `leftright`/`bottom`. Nested (5): `perm-row/state` `right`/`top` on each of the 4 copies; `bottom-bar-2/bar` `leftright`/`topbottom`. Already responsive and left as drawn: `pref-row-phone` `value` `leftright`/`top`, `chevron` `right`/`top` |
+
+**`Diagnostics — laptop` two-column wrapper.** `diag-columns` (`264, 104`, 1152 × 672, `fills = []`,
+`strokes = []`, `clipContent = false`, flex `row`, `columnGap 32`, `rowGap 0`, padding 0,
+`alignItems start`, `justifyContent start`) holds `col-left` (560 × 656) and `col-right` (560 × 672;
+both `fills = []`, `clipContent = false`, `layoutChild.horizontalSizing = fill`,
+`verticalSizing = fix`). 14 left-column children moved into `col-left`, 20 right-column children into
+`col-right` (original order kept; `preview-box` before `preview-0…5`; 34 reparents, boxes unchanged).
+Both columns fill equally: `(1152 − 32) / 2 = 560` at 1440, **480** at 1280, **352** at 1024; the
+right column ends at `frame − 24` (1256 / 1000). Each of the 11 `cap-row-wide` instances gets `label`
+`leftright` (right inset 200 → 340 / 260 / **132**) and `state` `right` (184 wide at row width − 16 −
+184: drawn 360 → **280** at 1280 → **152** at 1024 row-local); at 560 this reproduces the drawn
+340 / 184 boxes exactly, and at 352 it splits the row into two non-overlapping text zones.
+
+**Drawn-size read-back.** Baseline snapshot of all four subtrees before the first write (425 nodes:
+144 / 81 / 140 / 60 incl. frame, stored in the plugin `storage` under `t_5617a9a8_base`), diffed by id
+in later calls after the writes and again after the clones were deleted: **0 geometry diffs** on all
+four (every `x/y/w/h` identical); **0 ink diffs** on `Connection log — laptop`, `Connection log —
+phone`, `Diagnostics — phone`; `Diagnostics — laptop` **1 ink-bounds delta**: `cap-note` ink
+`453.74 × 18.68` → `452.51 × 16.41` after the reparent (box unchanged `264, 724`, 560 × 36; text
+characters, visibility and font unchanged — see finding); **0 text / visibility diffs**; **0
+missing**; **3 added** boards (`diag-columns` 1152 × 672 at `264, 104`, `col-left` 560 × 656,
+`col-right` 560 × 672). Frames stay at their drawn boxes, `flex = null`; direct children 24 / 15 /
+3 / 13; constraint histograms: Connection log laptop 16 direct `leftright`/`top` + 1 `left`/
+`topbottom` + 1 `right`/`top` + 6 `left`/`top`; phone 14 `leftright`/`top` + 1 `leftright`/`bottom`;
+Diagnostics laptop 1 `leftright`/`top` + 1 `left`/`topbottom` + 1 `leftright`/`top` (wrapper);
+Diagnostics phone 12 `leftright`/`top` + 1 `leftright`/`bottom`.
+
+`Connection log — laptop` (1440 × 900 drawn / 1280 / 1024):
+
+| measure | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| `cmp / screen-header` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280 × 64 / 1280 × 1** | **1024 × 64 / 1024 × 1** |
+| header `title-block` w / `menu-slot` x | 1036 / 1376 | **876 / 1216** | **620 / 960** |
+| `cmp / nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| `segmented-3` (fixed) | `264, 104` 358 × 40 | unchanged | unchanged |
+| `count` box x / ink right edge | 640, 340 / 980 | unchanged | unchanged |
+| `h-entry` box w at x 568 (right inset 272) / ink | 600 / 33.87 × 16.02 | **440** / unchanged | **184** / unchanged |
+| `rule-head` | `264, 178` 1152 × 1 | **992 × 1** | **736 × 1** |
+| 13 × `cmp / log-row-wide` | `264, y` 1152 × 44 | **992 × 44** | **736 × 44** |
+| row `msg` box x / w (right inset 0) | 568 / 848 | **568 / 688** | **568 / 432** |
+| 13 row `msg` inks (max = row 11) | 332.92 × 16.84 | unchanged (1 line) | unchanged (1 line; 99.08 slack) |
+| row `rule` | 1152 × 1 | **992 × 1** | **736 × 1** |
+| `earlier` box | `264, 772` 600 × 16 | unchanged | unchanged |
+| `cmp / button-primary` x (200 × 40, right inset 24) / label ink | 1216 / 37.24 × 17.36 | **1056** / unchanged | **800** / unchanged |
+
+0 visible box outside frame, 0 ink outside frame, 0 ink pairs at 1280 and 1024. Every row message stays
+one line (widest ink 332.92 in 432 at 1024).
+
+`Connection log — phone` (390 × 844 drawn / 320 / 480):
+
+| measure | 390 × 844 (drawn) | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| `cmp / screen-header-phone` | `16, 16` 358 × 48 | **288 × 48** | **448 × 48** |
+| header `title-block` w / `action-slot` x (frame) | 246 / 330 | **176 / 260** | **336 / 420** |
+| `ride-line` / `ride-meta` box (ink 213.17 / 130.59) | 358 | **288** | **448** |
+| `segmented-3` | `16, 120` 358 × 40 | **288 × 40** | **448 × 40** |
+| 3 options box (frame x, w) | 16 / 135.33 / 254.67, 119.33 | **16 / 112 / 208, 96** | **16 / 165.33 / 314.67, 149.33** |
+| option `Text` box (w; inks 13.2 / 59.32 / 44.3) | 119 / 119 / 120 | **95.67 / 95.67 / 96.67** | **149 / 149 / 150** |
+| option inks (frame x) | 68.9 · 165.17 · 292.52 | **56.9 · 129.84 · 233.85** | **83.9 · 210.17 · 367.52** |
+| 9 × `cmp / log-row` | `16, y` 358 × 56 (y 172…620) | **288 × 56**, same y | **448 × 56**, same y |
+| row `rule` | 358 × 1 at y 55 local | **288 × 1** | **448 × 1** |
+| row `code` box frame x / w (ink right flush) | 190 / 184 → 374 | **190 / 114 → 304** | **190 / 274 → 464** |
+| row `msg` box (ink max 223.11 × 16.84) | 358 × 32 | **288 × 32** (1 line) | **448 × 32** |
+| `earlier` box; ink x | 358; 117.72 (centred) | **288**; **82.72** | **448**; **162.72** |
+| `cmp / bottom-bar-2` / `bar` | `0, 756` 390 × 88 | **320 × 88**, y 756 | **480 × 88**, y 756 |
+| `slot-secondary` frame x / w | 16 / 132 | **16 / 62** | **106 / 132** |
+| secondary label ink x (44.92 wide) | 59.54 | **24.54** | **149.54** |
+| `slot-primary` frame x / w | 174 / 200 | **104 / 200** | **264 / 200** |
+| primary label ink x (51.56 wide) | 247.72 | **178.22** | **338.22** |
+
+0 box / 0 ink outside frame, 0 visible ink pairs, **0 wraps** at 320 and 480. **Height proof**
+(`TMP-CLP-320H`, 320 × 927): `cmp / bottom-bar-2` / `bar` move 756 → **839** (320 × 88, ends 927 =
+frame bottom), slots y 756 → **855** (16 inset), labels follow; everything above (header 16,
+`segmented-3` 120, rows 172…620, `earlier` 684) keeps its y.
+
+`Diagnostics — phone` (390 × 844 drawn / 320 / 480):
+
+| measure | 390 × 844 (drawn) | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| `cmp / screen-header-phone` | `16, 16` 358 × 48 | **288 × 48** | **448 × 48** |
+| `sec-build` / `sec-caps` / `sec-logs` | `16, y` 358 × 16 | **288 × 16** | **448 × 16** |
+| 4 × `cmp / pref-row-phone` | `16, y` 358 × 48 | **288 × 48** | **448 × 48** |
+| pref-row `label` box (fixed) | 206 | 206 | 206 |
+| rows 1–3 `value` box x / w (right inset 32) | 110 / 232 | **110 / 162** | **110 / 322** |
+| rows 1–3 value ink right edge | 342 (e.g. `0.1.0` x 316.17) | **272** | **432** |
+| row `Connection log` `value` box x / w (right inset 54) | 96 / 224 | **96 / 154** | **96 / 314** |
+| row `Connection log` value ink x / right edge | 216.13 / 320 | **146.13 / 250** | **306.13 / 410** |
+| row `Connection log` `chevron` box x / ink x | 352 / 369.66 | **282 / 299.66** | **442 / 459.66** |
+| 4 × `cmp / perm-row` | `16, y` 358 × 64 | **288 × 64** | **448 × 64** |
+| `perm-row/state` box x (108 wide, right anchored) | 266 (ends 374 = frame − 16) | **196 (ends 304)** | **356 (ends 464)** |
+| state ink right edges | 374 | **304** | **464** |
+| `cmp / bottom-bar-2` / slots | `0, 756` 390 × 88; 16/132, 174/200 | **320 × 88; 16/62, 104/200** | **480 × 88; 106/132, 264/200** |
+
+0 box / 0 ink outside frame, 0 visible ink pairs, **0 wraps** at 320 and 480: all pref values stay one
+line (max ink 105.66 in the 162-wide box at 320; `Connection log` value ink 103.87 in 154).
+
+`Diagnostics — laptop` (1440 × 900 drawn / 1280 / 1024):
+
+| measure | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| `cmp / screen-header` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280 × 64 / 1280 × 1** | **1024 × 64 / 1024 × 1** |
+| header `title-block` w / `menu-slot` x | 1036 / 1376 | **876 / 1216** | **620 / 960** |
+| `cmp / nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| `diag-columns` (new) | `264, 104` 1152 × 672 | **992 × 672** | **736 × 672** |
+| `col-left` (x / w) / `col-right` (x / w) | 264 / 560 · 856 / 560 | **264 / 480 · 776 / 480** | **264 / 352 · 648 / 352** |
+| `sec-build` / `rule-build` / `sec-caps` / `rule-caps` box w | 560 (560 × 20 / 1) | **480** | **352** |
+| 11 × `cap-row-wide` box | `y …` 560 × 56 | **480 × 56** | **352 × 56** |
+| row `label` box (right inset 200) | 340 (x 20 row-local) | **260** | **132** |
+| left rows `state` box frame x (184 wide) | 624 (ends 808 = row − 16) | **544 (ends 728)** | **416 (ends 600)** |
+| left row 6 state ink (`0 corrupt records · 18 rides`, 143.44) | 664.56 → 808 | **584.56 → 728** | **456.56 → 600** |
+| right rows `state` box frame x / ink right edge | 1216 / 1400 (`48 entries · Tue 9 Dec` 113.48) | **1056 / 1240** | **800 / 984** |
+| right rows `chevron` box x / ink x (3.52 wide) | 1392 / 1412.48 → 1416 | **1232 / 1252.48 → 1256** | **976 / 996.48 → 1000** |
+| state ink end → chevron ink start | 12.48 | 12.48 | 12.48 |
+| wrapped row labels @1024 | — | — | `Background recording` ink 81.13 × 38.05; `Connection log — last ride` 115.44 × 38.05 (2 lines in 56-high rows) |
+| `cap-note` box / ink | 560 × 36 / 452.51 × 16.41 | **480 × 36** / same (1 line) | **352 × 36** / **349.28 × 28.12** (2 lines, y 723.28…751.40) |
+| `leaves-note` box / ink | 560 × 54 / 558.51 × 27.24 (2 lines) | **480 × 54** / **477.35 × 27.24** (2 lines) | **352 × 54** / **341.60 × 27.24** (2 lines) |
+| `cmp / button-primary` (fixed 200 × 40) frame x | 856 | **776** | **648** |
+| `preview-box` | `856, 576` 560 × 200 | **776, 576 480 × 200** | **648, 576 352 × 200** |
+| `preview-0…5` / `preview-foot` box x / w | 872 / 528 | **792 / 448** | **664 / 320** |
+| max preview ink (`preview-4` 303.52 × 14.24) | 303.52 (fits 528) | unchanged (fits 448) | unchanged (fits 320, 16.48 slack) |
+| `preview-foot` ink | 155.43 × 14.24 | unchanged | unchanged |
+
+0 visible box outside frame, 0 ink outside frame, 0 visible ink pairs at 1280 and 1024. All 11 rows
+keep one-line labels at 1280 (max ink 167.87 in 260); at 1024 two labels wrap to 2 lines
+(`Background recording`, `Connection log — last ride`) with ink 38.05 high inside their 56-high rows
+and clear of the state ink (left row gaps 416 − 365.13 = 50.87; right row state ink starts 870.52 vs
+label ink ends 783.44). `cap-note` at 1024 wraps to 2 lines and stays inside its 36-high box and the
+left column; `leaves-note` stays 2 lines at every width (line breaks shift: 558.51 → 477.35 →
+341.60) and stays inside its 54-high box; preview lines stay one line (max ink 303.52 in 320).
+
+**Off-canvas clones — 9 created / 9 deleted** (`TMP-CLP-320/480/320H`, `TMP-DGP-320/480`, `TMP-CLL-
+1280/1024`, `TMP-DGL-1280/1024`), created after the final writes at x 6000…10800, y 100000, measured
+in calls separate from creation and from the writes, then deleted:
+
+| clone | nodes (desc.) | box out frame vis | box out parent vis / all | ink out frame | ink out parent vis | ink pairs vis | wraps (real) | ink-changed |
+|---|---|---|---|---|---|---|---|---|
+| Connection log phone @320 | 80 | 0 | 1 / 2 | 0 | 1 | 0 | 0 | 0 |
+| Connection log phone @480 | 80 | 0 | 1 / 2 | 0 | 1 | 0 | 0 | 0 |
+| Connection log phone @320×927 | 80 | 0 | 1 / 2 | 0 | 1 | 0 | 0 | 0 |
+| Diagnostics phone @320 | 59 | 0 | 0 / 1 | 0 | 1 | 0 | 0 | 0 |
+| Diagnostics phone @480 | 59 | 0 | 0 / 1 | 0 | 1 | 0 | 0 | 0 |
+| Connection log laptop @1280 | 143 | 0 | 2 / 3 | 0 | 3 | 0 | 0 | 0 |
+| Connection log laptop @1024 | 143 | 0 | 2 / 3 | 0 | 3 | 0 | 0 | 0 |
+| Diagnostics laptop @1280 | 142 | 0 | 1 / 1 | 0 | 3 | 0 | 0 | 1 (`leaves-note` line break) |
+| Diagnostics laptop @1024 | 142 | 0 | 1 / 1 | 0 | 3 | 0 | 2 labels + `cap-note` | 1 (`leaves-note`) |
+
+- **Box out of parent (visible) 1** on both phone frames at every width = the pre-existing
+  `segmented-3/opt-3/Text` box 0.67 px wider than its option at drawn size (96.67 in 96 at 320, 150
+  in 149.33 at 480); the hidden header `subtitle` adds the second (all) on Connection log phone.
+  Laptop frames: 2 pre-existing on Connection log (`opt-3/Text` 0.67; `button-primary/label` 0.8
+  high in the 40-high button) and 1 pre-existing on Diagnostics (`button-primary/label` 0.8) — the
+  hidden `screen-header/subtitle` box stays 1036 wide inside the shortened `title-block` (160 / 416
+  overhang at 1280 / 1024; hidden, paints nothing; the 3rd all-only on Connection log laptop).
+- **Ink out of parent (3)** on both laptop frames at every width = pre-existing nav-rail device texts
+  ink 14.25 high in their 14-high boxes (`rail-device-1…3`); phone ink-out 1 = header `title` ink
+  32.06 in its 30-high `title-block` (master-drawn header-phone, identical at drawn / 320 / 480).
+- **Ink pairs visible 0** at every measured width; hidden pair 1 on both phone frames (`title` ink ×
+  hidden `subtitle` ink, the latter paints nothing), 0 on both laptop frames.
+- **Wraps 0 real** on phone frames; on laptop clones the only height deltas besides the two 1024 row
+  labels and `cap-note` are the 3 nav-rail icon glyph rasters (ink height 30.58 → 26.86 on clones —
+  pre-existing glyph-metric class, same as the DSN-06 tab glyph raster); `leaves-note` changes line
+  breaks without changing line count (ink height stays 27.24).
+
+**Findings (left open, not created here).**
+
+- **`Diagnostics — laptop` `cap-note` ink re-measured on reparent:** box unchanged (`264, 724`, 560 ×
+  36, `fontSize 11`, `lineHeight 1.2`, same characters), ink `453.74 × 18.68` at `y 722.06` before →
+  `452.51 × 16.41` at `y 721.99` after the move into `col-left`; no other node changed, 0 ink pairs,
+  text still one line at 1440 / 1280 (at 1024 two lines, 349.28 × 28.12).
+- **`Diagnostics — laptop` two labels wrap at 1024** (`Background recording`, `Connection log — last
+  ride`): ink 81.13 / 115.44 × 38.05 in their 132-wide boxes and 56-high rows, 2 lines; 0 ink pairs,
+  0 outside frame. At 1280 (260 box) all 11 labels stay one line. A 1024 viewport is the 352-column
+  floor for the two-column body; below 352 a label would take a third line.
+- **`Diagnostics — laptop` `cap-note` wraps to 2 lines at 1024** (ink 349.28 × 28.12 in 352 × 36,
+  y 723.28…751.40) — stays inside its box and column.
+- **`Diagnostics — laptop` `leaves-note` line breaks move at 1280 / 1024** with line count fixed at 2
+  (ink widths 558.51 → 477.35 → 341.60, height 27.24, box 560 → 480 → 352 × 54).
+- **Pre-existing `segmented-3` option Text box 0.67 px overhang** (drawn 120 in 119.33; 96.67 in 96
+  at 320 and 150 in 149.33 at 480) and **`button-primary/label` 0.8 px below its 40-high button**
+  (laptop frames, all widths) — both unchanged by the constraints.
+- **Hidden `screen-header/subtitle` stays 1036 wide on Connection log laptop clones** (inside
+  `title-block` 876 / 620) — hidden, paints nothing, same class as the phone header hidden subtitle
+  (7 px vertical overhang inside the 30-high `title-block`).
+- **`nav-rail` icon glyph raster ink heights 30.58 → 26.86 on clones** (3 icons: `nav-item-1/3/4`),
+  identical on all four laptop clones; not a wrap and no layout change.
+- **Pre-existing glyph overshoots:** nav-rail device texts 14.25 in 14-high boxes (3 per laptop
+  frame); header-phone `title` ink 32.06 in 30 (both phone frames).
+- **All four frames still carry the pre-shell chrome** (`cmp / nav-rail` + `cmp / screen-header` on
+  both laptop frames, not `cmp / laptop-shell`; `cmp / screen-header-phone` + `cmp / bottom-bar-2` on
+  both phone frames, no `bottom-bar` on laptop frames). The chrome writes reproduce the shell numbers
+  at 1280 / 1024 (header 1280 / 1024, `title-block` 876 / 620, `menu-slot` 1216 / 960, rail 240 × 900,
+  `nav-edge` 900 high) and at 320 / 480 (phone header 288 / 448, `title-block` 176 / 336, action-slot
+  260 / 420).
+- **Masters untouched.** `cmp / screen-header`, `cmp / nav-rail`, `cmp / screen-header-phone`,
+  `cmp / segmented-3`, `cmp / bottom-bar-2`, `cmp / log-row`, `cmp / log-row-wide`, `cmp / cap-row-wide`,
+  `cmp / perm-row`, `cmp / pref-row-phone`, `cmp / button-primary` read back with their original
+  master constraints (`cap-row-wide` `label`/`state` `left`/`leftright`; `log-row` `rule`/`code`/`msg`
+  `left`; `segmented-3` option `left`; `bottom-bar-2/bar` `left`; `perm-row/state` `left`;
+  `screen-header/bottom-rule` `left`; `nav-rail/nav-edge` `left`); every write is a per-instance copy
+  override (verified on the clones).
+
+**Traps this pass measured.**
+
+- **Path-keyed baseline diffing must not split on `/`:** shape names contain ` / ` (`cmp / log-row`),
+  so `path.split('/')` makes every baseline key mismatch (143 "diffs" on an untouched frame in the
+  first diff); split on the index terminator `/(?<=\])\//` and compare by id first.
+- **Hidden children of a flex header do not follow the fill:** the hidden `subtitle` on Connection log
+  laptop keeps its 1036-wide box when `title-block` shrinks to 876 / 620 (Diagnostics's visible
+  subtitle follows via its layout fill); it paints nothing — listed as a finding, not patched.
+- **A flex column child lands at `y −0.006` / `−0.0116`** after `addFlexLayout` + `appendChild` on the
+  wrapper; compute the reparent offset from the new parent's page `x`/`y` (`oldPage − col.x/y`), not
+  from a rounded frame offset, and the absolute drawn boxes stay exact (0 geometry diffs).
+- **`cap-row-wide` `state` cannot stay `leftright` in a 352-wide column:** left offset 360 minus right
+  inset 16 yields a negative width; overriding the copy's `state` to `right` and `label` to
+  `leftright` (right inset 200) reproduces 340 / 184 at 560 exactly and gives 260 / 184 at 480 and
+  132 / 184 at 1024 with `label` ink clear of `state` ink at every width.
+- **`bar` inside the `bottom-bar-2` instance needed the override:** the flex row (`slot-secondary`
+  `fill` + `maxWidth 132`, `slot-primary` `fix` 200 + `leftMargin 26`) already handled 320 / 480, but
+  the absolute `bar` read `null`/`top`; `leftright`/`topbottom` keeps it 320 / 480 wide and 88 high
+  (and 839 high at a 927-tall clone).
+
+**Cleanup.** Clones `TMP-CLP-320`, `TMP-CLP-480`, `TMP-CLP-320H`, `TMP-DGP-320`, `TMP-DGP-480`,
+`TMP-CLL-1280`, `TMP-CLL-1024`, `TMP-DGL-1280`, `TMP-DGL-1024` removed; page back to **170 roots**,
+**0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**; source re-read in a later call:
+144 / 81 / 143 / 60 nodes incl. frame, 0 geometry / 0 text-visibility diffs, 1 ink-bounds delta
+(`Diagnostics — laptop` `cap-note`), all four frames `flex = null`, direct children 24 / 15 / 3 / 13;
+no export files written to `docs/penpot/exports`.
