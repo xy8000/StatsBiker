@@ -4249,3 +4249,140 @@ cell x at both widths). The whole shrink is absorbed by `controls`, the row mast
 - **`shape.component` / `component.mainInstance` are proxy objects on this file** — `.name` reads
   back the literal `bound ` for every component and `.id` is `undefined`; identify masters from
   `penpot.library.local.components` (`name`, `path`, `id`) and their children by name/geometry.
+
+### DSN-10 · Cluster — claim conflict / controller change / failover — frame-level constraints, 1280 and 1024 measured — 2026-12-15
+
+Card `t_495ba4d2`. File `V01.1`, page `Page 1`. Four root boards, `frame.flex` **still `null`**:
+`claim conflict — laptop` (`438, 36348`, 1440 × 900, 146 nodes), `controller change — laptop`
+(`438, 37296`, 1440 × 900, 168), `controller change — phone` (`0, 39920`, 390 × 844, 73),
+`failover — laptop` (`438, 38244`, 1440 × 900, 174). Instance roots 11 / 14 / 11 / 14; painted
+shapes / text layers 32/76, 41/95, 22/33, 41/94. Page **170 roots**, **625 interactions** (506
+navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**, **0 `TMP-`**; no export; no master
+edited.
+
+**Mechanism.** 61 constraint property writes (17 / 7 / 16 / 21) — property writes only: no
+`resize`, no layout mode, no `layoutChild` change, no master edit. `claim conflict` and `failover`
+already carry `cmp / laptop-shell` (chrome fluid) plus a flex-column `content` whose `blk-*` blocks
+were `fill`; the blocks themselves were hand-built boards (no flex) with absolute children, so the
+writes are the rules, the row boxes, the trailing captions and the statement wrapper inside each
+block. `controller change — laptop` is one of the five cluster frames that still carry the old
+`cmp / nav-rail` + `cmp / screen-header` chrome (the laptop-shell card migrated the other six):
+7 writes make that chrome + band fluid, and its `cluster-block` board (named `cluster-block` here,
+the `cmp / cluster-block` instance at 264, 124, already `leftright`/`top`) needs no internal write —
+its flex column fills and its absolute captions already carry the master's `left`/`right`.
+`controller change — phone` is all 14 direct children + the band rule/row; the header and the
+`cluster-row-phone` instances are flex/constrained already.
+
+**Per-child constraints written:**
+
+| block | children and constraints |
+|---|---|
+| claim conflict `blk-members` | `rule-sec-members` `leftright`; `cap-members-4`, `-5` `right`; `member-0..2` `leftright`/`top` |
+| claim conflict `blk-quorum` | `rule-sec-quorum`, `store-line` `leftright`/`top` |
+| claim conflict `blk-leases` | `sec-leases`, `rule-sec-leases` `leftright`; `cap-leases-4`, `-5` `right`; `lease-0..2` `leftright`/`top` |
+| claim conflict `blk-replica` | `cap-replica-5` `right`; `cmp / statement-block` `leftright`/`top` |
+| controller change laptop | `cmp / nav-rail` `left`/`topbottom`; its `nav-edge` `left`/`topbottom`; `cmp / screen-header` `leftright`/`top`; its `bottom-rule` `leftright`/`top`; `notice-band` `leftright`/`top`; its `band-rule` `leftright`/`top`; its `cmp / notice-row` `leftright`/`top` |
+| controller change phone | `cmp / screen-header-phone`, `notice-band`, `sec-members`, `sec-leases`, `sec-replica`, 8 × `cmp / cluster-row-phone`, `store-line` all `leftright`/`top`; inside `notice-band`: `band-rule`, `cmp / notice-row` `leftright`/`top` |
+| failover `blk-notice` | `notice-band` `leftright`/`top`; its `band-rule`, `cmp / notice-row` `leftright`/`top` |
+| failover `blk-members` | `rule-sec-members` `leftright`; `cap-members-4`, `-5` `right`; `member-0..2` `leftright`/`top` |
+| failover `blk-quorum` | `rule-sec-quorum` `leftright`/`top` |
+| failover `blk-leases` | `rule-sec-leases` `leftright`; `cap-leases-4`, `-5` `right`; `lease-0..2` `leftright`/`top` |
+| failover `blk-replica` | `rule-sec-replica` `leftright`; `cap-replica-5` `right`; `replica-0..2` `leftright`/`top` |
+
+**Drawn-size read-back.** Baseline snapshot of all four subtrees before the write (146 / 168 / 73 /
+174 nodes), diffed in later calls after the write and again after the clones were deleted:
+**0 geometry diffs, 0 ink diffs** (every `x/y/w/h` and `textBounds` identical), **0 text / fill /
+visibility diffs**; only the 61 constraint values differ. Frames stay at their drawn boxes and
+`flex = null`.
+
+**Off-canvas clones — 8 (laptop 3 × 1280/1024, phone 320/480), measured in calls separate from the
+write and from clone creation, then deleted** (`TMP-CCL-*`, `TMP-CNL-*`, `TMP-FOL-*` at 6000 / 7600,
+`TMP-CNP-*` at 6000 / 6600):
+
+| block | 1440 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| claim conflict `content` | `264, 64` 1152 × 826 | `264, 64` **992 × 826** | `264, 64` **736 × 826** |
+| claim conflict `blk-*` (4 blocks) | `x 264` 1152 | **992** | **736** |
+| claim conflict `member-*` / `lease-*` rows + rules | 1152 × 56 / 1152 × 1 | **992 × 56 / 992 × 1** | **736 × 56 / 736 × 1** |
+| claim conflict `store-line` / `sec-leases` box | 1152 × 20 | **992 × 20** | **736 × 20** |
+| claim conflict `statement-block` / its rule / `line-0` | 1152 / 1152 / 1128 | **992 / 992 / 968** | **736 / 736 / 712** |
+| claim conflict `fence` / `state` cell x | 1172 / 1288 | **1012 / 1128** | **756 / 872** |
+| claim conflict cap-4 / cap-5 ink x | 1172 / 1288 | **1012 / 1128** | **756 / 872** |
+| controller change shell / `nav-rail` / `nav-edge` | 1440 × 900 / 240 × 900 / 1 × 900 | **1280** × 900 / unchanged | **1024** × 900 / unchanged |
+| controller change `screen-header` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280 × 64 / 1280 × 1** | **1024 × 64 / 1024 × 1** |
+| controller change `title-block` / `menu-slot` x | 1036 / 1376 | **876 / 1216** | **620 / 960** |
+| controller change `cluster-block` | `264, 124` 1152 × 774 | **992 × 774** | **736 × 774** |
+| controller change `notice-band` / `band-rule` / `notice-row` | 1152 × 56 / 1152 × 1 / 1152 × 44 | **992** | **736** |
+| controller change band `text-block` (x 288) | 1128 | **968** | **712** |
+| failover `content` | `264, 64` 1152 × 824 | **992 × 824** | **736 × 824** |
+| failover `blk-notice` / `notice-band` / `notice-row` | 1152 × 56 / 1152 × 56 / 1152 × 44 | **992** | **736** |
+| failover `blk-*` (m 220 / q 62 / l 224 / r 224) | `x 264` 1152 | **992** | **736** |
+| failover `member-*` / `lease-*` / `replica-*` rows + rules | 1152 × 56 / 1152 × 1 | **992 × 56 / 992 × 1** | **736 × 56 / 736 × 1** |
+
+Rows and rules fill in every block, the trailing 104 / 124 cells slide in on their `right`
+constraints (`fence` 1172 → 1012 → 756, `state` 1288 → 1128 → 872, frame-relative), the captions stay
+glued to them (cap-4 / cap-5 ink x = cell x at both widths), and `controls` is the only `leftright`
+cell of `cluster-row-wide` (216 drawn, right inset 260): **216 → 56 at 992** and **200 at 736**
+(clamped, text right-aligned inside, ink 854.54…940) exactly as recorded for `cmp / cluster-block`.
+All 3 laptop frames at 1280 show **0 ink-ink collisions** (same painted-shape overlap pairs as the
+drawn base); 0 visible box or ink outside the frame in any clone. Text-ink-outside-frame: **0** at
+all 8 clones.
+
+**Controller change — phone (390 drawn / 320 / 480):**
+
+| measure | 390 × 844 | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| `cmp / screen-header-phone` | `16, 16` 358 × 48 | `16, 16` **288 × 48** | `16, 16` **448 × 48** |
+| header `title-block` (x 76) / `action-slot` x | 246 / 330 | **176 / 260** | **336 / 420** |
+| `notice-band` / `band-rule` / `notice-row` | `16, 64` 358 × 56 / 358 × 1 / 358 × 44 | **288** | **448** |
+| band `text-block` (x 40) | 334 | **264** | **424** |
+| `sec-members` / `sec-leases` / `sec-replica` | `16, y` 358 × 16 | **288 × 16** | **448 × 16** |
+| 8 × `cmp / cluster-row-phone` / its `rule` | `16, y` 358 × 64 / 358 × 1 | **288 × 64 / 288 × 1** | **448 × 64 / 448 × 1** |
+| row `name` / `meta` box (x 32) | 246 | **176** | **336** |
+| row `state` box x / ink right | 262 / 374 | **192 / 304** | **352 / 464** |
+| `cmp / chip-status` | `16, 776` 120 × 24 | unchanged | unchanged |
+| `store-line` box / ink right | 358 / 282.88 | **288** / 282.88 | **448** / 282.88 |
+
+0 visible box or ink outside the frame at 320 / 480. `cmp / cluster-row-phone` interns (`rule`
+`leftright`, `name`/`meta` `leftright`, `state` `right`) already handled the row resize; no write
+inside the rows.
+
+**Findings — left open, not created here.**
+
+- **`cmp / cluster-row-wide` collapses at 736 on all three laptop frames** (the defect recorded for
+  the 5 cluster-block frames): `owns` × `fence` ink collisions and `controls` × `state` ink
+  collisions — **8 ink pairs on claim conflict** (6 rows: 4 owns×fence, 4 controls×state), **14 on
+  controller change and 14 on failover** (9 rows each: 3 members, 3 leases, 3 replicas); `fence`
+  lands at frame x
+  756 over `owns` (x 712–928) and `controls` is clamped to a 200-wide box at x 740–940. Below 1152
+  the row needs a column-span/drop rule, a design decision not a constraint tweak.
+- **`store-line` wraps at 736 in claim conflict and controller change.** The 20-high `fill` text
+  renders 2 lines at 707.85 × 32.84 ink — ink top **6.22 px above its box** (claim conflict box y 412,
+  ink 405.78; controller change box y 416, ink 409.78). On controller change it overlaps its
+  `cmp / chip-status` label above by **2.03 px** (`label/store-line` 147.19 px²); claim conflict
+  keeps a 5.97 px gap. At 992 it stays one line (838.8 ink in a 992 box). Same class as the row wrap
+  defect — the block/master needs either a wider `store-line` cap or a wrap rule.
+- **Trailing caption boxes overhang the frame (box, not ink).** `cap-*-5` boxes (x 1128, w 200) are
+  48 px past the frame at both 1280 and 1024 (2 in claim conflict, 3 in controller change, 3 in
+  failover); at 1024 `cap-*-3` boxes (x 940, w 200) are 116 px past it (4 more: claim conflict 4
+  boxes total, controller change 6, failover 6). Ink stays inside in every case (ink-outside-frame
+  0; cap-3 ink ends 991.84 at 1024 against a 1024 frame).
+- **`sec-members` keeps its 760-wide box on failover** — 24 px wider than the 736 block at 1024
+  (box ends at the 1024 frame edge; ink 282.59 inside); same class as the `sec-replica` box on the
+  cluster-block master.
+- **Phone `cluster-row-phone` text boxes wrap inside the 64-high row.** Two name×meta ink pairs
+  overlap at 390 already (rows 3 and 4, 199.55 and 184.50 px², name ink height 25.48 in an 18 box,
+  meta 20.38 in a 16 box); at 320 the same two pairs grow to **2642.65 and 2511.58 px²** (name
+  40.76 high, meta 31.96 high — both 2 lines; ink stays inside the row and 1.43 px above its rule).
+  At 480 the numbers equal 390. The row master's fixed 18/16 text boxes and 64 row height cannot
+  hold the wrapped strings at 320; a wrap/row-height rule is the fix, not a constraint.
+- **Controller change laptop still carries the pre-shell chrome** (`cmp / nav-rail` +
+  `cmp / screen-header`, not `cmp / laptop-shell`); the 7 direct/instance writes reproduce the
+  shell-driven numbers exactly at 1280 / 1024 (header 1280/1024, `title-block` 876/620, `menu-slot`
+  1216/960, rail `nav-edge` 900 high). The other four cluster frames (`pairing request`,
+  `peripheral lost`, `link step`, `share blocked`) still carry the same old chrome and are untouched
+  by this card.
+
+**Cleanup.** Clones `TMP-CCL-1280`, `TMP-CCL-1024`, `TMP-CNL-1280`, `TMP-CNL-1024`, `TMP-FOL-1280`,
+`TMP-FOL-1024`, `TMP-CNP-320`, `TMP-CNP-480` removed; page back to **170 roots**, **0 `TMP-`**,
+**625 interactions** (506 / 85 / 34), **0 dangling**; no export files written to `docs/penpot/exports`.
