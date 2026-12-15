@@ -6540,3 +6540,162 @@ and from the write, then deleted** (`TMP-AL-1280/1024`, `TMP-CONF-320/480`, `TMP
 101 nodes, 0 geometry / 0 ink / 0 text-visibility diffs, frames unchanged (`1440 × 900` at `438,
 53320`; `390 × 844` at `0, 48116 / 48984 / 49852`), direct children 6 / 3 / 3 / 3; no export files
 written to `docs/penpot/exports`.
+
+### DSN-07 · Field mapping — Strava — phone · Upload failed — retry and repair — phone — frame-level + nested constraints, 320 and 480 measured — 2026-12-15
+
+Card `t_7822eb6c`. File `V01.1`, page `Page 1`; roots `DSN-07 · Field mapping — Strava — phone`
+(`0, 50720`, 390 × 340, 39 nodes, 6 direct, `frame.flex = null`), `DSN-07 · Upload failed — retry
+and repair — phone` (`0, 51084`, 390 × 844, **100 nodes** = 99 pre-existing + 1 new `card-actions`,
+3 direct, `frame.flex = null`). Page **170 roots**, **625 interactions** (506 navigate-to /
+85 open-overlay / 34 close-overlay), **0 dangling**; no export; no master edited; **1 new board,
+2 reparents, 2 `layoutChild` writes**. Neither frame was already responsive: Field mapping's 6 direct
+children were all `left`/`top`; Upload failed still had `background` `left`/`top` with every one of
+its 15 children `left` and the hand-built sheet card absolute (the shell card had already made only
+`sheet-shell` / `sheet-slot` `leftright` + `topbottom`).
+
+**Mechanism — Field mapping — Strava — phone (14 constraint pairs on 14 nodes / 28 property
+writes).** All 6 direct children take `leftright`/`top`: `cmp / screen-header-phone`, `overline-sent`,
+`field-name`, `field-description`, `field-privacy`, `field-sport-type` (all drawn `16, y` 358 wide,
+16 px insets kept). The four field rows are `cmp / toggle-row` **instances** whose children carry
+per-copy constraints: the 140-wide `label` takes `left`/`top` (overriding the master's `leftright`,
+which would squeeze it to 70 at 320 where `Description` inks 74.3) and the right-aligned `state` takes
+`leftright`/`top` (overriding the master's `right`; drawn box `150, 0` 160 × 56 → 90 at 320, 250 at
+480, right inset 48 kept, widest state ink 58.93 fits). `switch-slot` stays `right`/`top` (44 × 24),
+hidden `meta` stays `left`/`top`. The row keeps its gaps (label 140 | 10 | state | 4 | switch 44) and
+nothing wraps.
+
+`Field mapping — Strava — phone` (390 drawn / 320 / 480):
+
+| measure | 390 × 340 (drawn) | 320 × 340 | 480 × 340 |
+|---|---|---|---|
+| frame / `cmp / screen-header-phone` | 390 × 340 / `16, 16` 358 × 48 | **320 × 340 / 288 × 48** | **480 × 340 / 448 × 48** |
+| header `title-block` w / `title` ink | 298 / 76, 50744.07 147.66 × 32.06 | **228** / 76, 24.07 147.66 × 32.06 | **388** / unchanged |
+| `overline-sent` box | `16, 80` 358 × 16 | **288 × 16** | **448 × 16** |
+| 4 `field-*` rows | `16, 100…268` 358 × 56 | **288 × 56** | **448 × 56** |
+| row `label` box (fixed) / ink `Description` | `0, 8` 140 × 40 / 74.3 × 20.04 | `0, 8` 140 × 40 / 74.3 × 20.05 | unchanged |
+| row `state` box (row-local x, w; right inset 48) | `150`, 160 | **`150`, 90** | **`150`, 250** |
+| row `state` ink right end (frame) | 326 = 390 − 64 | **256 = 320 − 64** | **416 = 480 − 64** |
+| row `switch-slot` (row-local → frame) | `314`, 44 → 330–374 | **`244`, 44 → 260–304** | **`404`, 44 → 420–464** |
+| `Description` ink end → `state` ink start | 90.3 → 267.07 | **90.3 → 197.07** (gap 106.77) | 90.3 → 357.07 |
+
+**Mechanism — Upload failed — retry and repair — phone (49 constraint pairs on 49 pre-existing nodes
+/ 98 property writes + 2 `layoutChild` writes, 2 reparents, 1 new `card-actions` board).** Same card
+anatomy as the three DSN-07 phones in `t_ddd3cf51` minus the footnote.
+
+- **frame direct** — `background` `leftright`/`topbottom`; `sheet-shell` and `sheet-slot` were already
+  `leftright`/`topbottom` from the shell card (direct histogram now 3 × `leftright/topbottom`).
+- **`background` subtree (40 nodes, 80 property writes)** — `background` `leftright`/`topbottom`; its
+  15 direct children (all `x 16`, 358 wide) `leftright`/`top` with the same 16 px inset,
+  `action-disconnect` `leftright`/`bottom` (bottom inset 16). Nested: `status-text` `leftright`/`top`
+  (box 342 → 272 → 432); the 4 `sync-*` rows' `label` `leftright`/`top` (right inset 98) and
+  `toggle-hit` `right`/`top` (44 × 44); the 4 queue rows' `label` / `meta` `leftright`/`top` (right
+  inset 128) and `cmp / sync-state-chip` `right`/`top` (120 × 24); `action-disconnect/label`
+  `leftright`/`topbottom`; the 3 `seg-athlete/opt-*/Text` `leftright`/`top` (the `opt-*` copies keep
+  their `fill`).
+- **sheet card (9 pre-existing nodes, 18 property writes + 1 new board)** — `title`, `body`,
+  `rule-top`, `rule-bottom` `leftright`/`top`; `row-value-1…3` `right`/`top` (inset 16);
+  `row-label-1…3` stay `left`/`top`; the two buttons wrapped in a new transparent **`card-actions`**
+  flex row (`16, 214`, 326 × 44, `fills = []`, `strokes = []`, `clipContent = false`, `dir row`,
+  `columnGap 8`, padding 0, `alignItems start`, `justifyContent start`, `leftright`/`top`), both
+  buttons `fill`/`fix`, both `label`s `leftright`/`top` (2 reparents).
+
+Upload failed — phone `background` + shell (390 drawn / 320 / 480):
+
+| measure | 390 × 844 (drawn) | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| frame / `background` / `sheet-shell` / `sheet-slot` | 390 × 844 | **320 × 844** | **480 × 844** |
+| `cmp / screen-header-phone` | `16, 16` 358 × 48 | **288 × 48** | **448 × 48** |
+| `status` / `status-text` box w / ink | `16, 80` 358 × 56 / 342 / 218.8 × 16.84 | **288 × 56 / 272** | **448 × 56 / 432** |
+| `over-sync`, `overline-queue`, `overline-athlete` box w | 358 | **288** | **448** |
+| `sync-*` rows (4) | `16, 184…352` 358 × 56 | **288 × 56** | **448 × 56** |
+| sync `label` box w / `toggle-hit` frame x | 260 / 330–374 | **190 / 260–304** | **350 / 420–464** |
+| queue rows (4) | `16, 490…622` 358 × 44 | **288 × 44** | **448 × 44** |
+| queue `label` / `meta` box w / chip frame x | 230 / 254–374 | **160 / 184–304** | **320 / 344–464** |
+| `action-disconnect` / `label` | `16, 772` 358 × 56 / 358 | **288 × 56 / 288** (ink 65.47–254.53 centred) | **448 × 56 / 448** (ink 145.47–334.53) |
+| `seg-athlete` / `opt-1…3` w | 358 × 40 / 119.33 | **288 × 40 / 96** | **448 × 40 / 149.33** |
+| `opt-*/Text` boxes | 119 / 119 / 120 | **95.67 / 95.67 / 96.67** | **149 / 149 / 150** |
+
+Sheet card (`sheet-slot` flex-centred card `min(frameW − 32, 406)`, height fixed by the card):
+
+| measure | 390 × 844 (drawn) | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| card (`sheet`) | `16, 263.999` 358 × 316 | **`16, 263.97` 288 × 316** | **`37, 263.97` 406 × 316** |
+| `title`, `body`, `rule-top`, `rule-bottom` box w | 326 | **256** | **374** |
+| `body` ink | 320.61 × 34.83 (2 lines) | **248.94 × 52.83 (3 lines)**, y 307.78…360.61 | **368.44 × 34.83 (2 lines)** |
+| row `label` x, w / `value` x, w (inset 16) | 32, 200 / 168, 190 | 32, 200 / **98**, 190 | 53, 200 / **237**, 190 |
+| `card-actions` / buttons w | `32, 478` 326 × 44 / 159 + 8 + 159 | **256 × 44 / 124 + 8 + 124** | **374 × 44 / 183 + 8 + 183** |
+| button `label` box w / ink | 159 / 56.86 and 36.46 centred | **124** / centred | **183** / centred |
+
+**Drawn-size read-back.** Baseline snapshot before the first write (39 / 99 nodes: page box +
+`textBounds` ink + characters + visibility + constraints, stored by id under `t_7822eb6c_base`),
+diffed by id in a later call after the writes and again after clone cleanup: **0 geometry diffs,
+0 ink diffs, 0 text / visibility diffs** on both frames; 14 / 49 constraint pairs differ; Field
+mapping stays 39 nodes, Upload failed 100 nodes (1 new `card-actions`, 0 missing). Frames unchanged
+(`0, 50720` 390 × 340; `0, 51084` 390 × 844), direct children 6 / 3, both `flex = null`; direct
+histograms 6 `leftright/top` and 3 `leftright/topbottom`.
+
+**Off-canvas clones — `320 × 340`, `480 × 340` (Field mapping), `320 × 844`, `480 × 844` (Upload
+failed), created after the final writes at x 20000…21500, y 90000, measured in calls separate from
+creation and from the write, then deleted** (`TMP-FMS-320/480`, `TMP-UF-320/480`):
+
+| frame | nodes | visible box outside frame | hidden box outside | ink outside frame | box out of parent (visible) | ink out of parent | ink pairs | wraps |
+|---|---|---|---|---|---|---|---|---|
+| Field mapping — Strava @320 | 39 | 0 | 2 | 0 | 0 | 1 | 0 | 0 |
+| Field mapping — Strava @480 | 39 | 0 | 0 | 0 | 0 | 1 | 0 | 0 |
+| Upload failed — retry and repair @320 | 100 | 0 | 1 | 0 | 1 | 1 | 4 | 1 (`body` 2 → 3 lines) |
+| Upload failed — retry and repair @480 | 100 | 0 | 0 | 0 | 1 | 1 | 3 | 0 (`body` stays 2 lines, ink w 320.61 → 368.44) |
+
+- **Box out of parent (visible) 1 on Upload failed** is pre-existing: `seg-athlete/opt-3/Text`
+  96.67 in 96 (480: 150 in 149.33; drawn 120 in 119.33). Field mapping has 0.
+- **Ink out of parent 1 on every clone** is pre-existing `cmp / screen-header-phone` `title` ink
+  32.06 in its 30-high `title-block` (same count at drawn size).
+- **Hidden box out of frame — Field mapping @320: 2** = the hidden `action-slot` + `action-icon`
+  of the header copy (`left` constraint keeps x 330, 44 wide, past 320; inside at 480; paints
+  nothing). **Upload failed @320: 1** = the hidden nested `sheet` of `sheet-shell` (hidden-not-removed
+  from the shell card, keeps its 390-wide body; paints nothing). 0 at 480.
+- **Ink pairs — Upload failed 4 @320 / 3 @480 are all `background × sheet`** (background text under
+  the 40 % scrim and opaque card), 0 within `background` and 0 within the card; Field mapping 0.
+- **Followed nodes:** Field mapping 26 of 39 at both widths (the 13 unchanged: header back-block /
+  back / glyph, hidden action-slot / action-icon, 4 fixed 140-wide labels, 4 hidden 1 × 1 metas).
+  Upload failed 87 of 100 @320 and 90 of 100 @480 (all wrapper-subtree nodes shrink with the card).
+
+**Findings (left open, not created here).**
+
+- **`Upload failed` `body` wraps to 3 lines at 320:** ink 320.61 × 34.83 → **248.94 × 52.83** in its
+  fixed 52-high box (inside card, 0 ink pairs; card height 316 absorbs it); at 480 it returns to 2
+  lines (368.44 × 34.83). Same class as the Conflict body wrap in `t_ddd3cf51`.
+- **Field mapping `cmp / toggle-row` copies override the master:** `label` `left` and `state`
+  `leftright` are per-copy overrides on these four rows (the laptop master stays `label` `leftright`,
+  `state` `right` — read back untouched). A 140-wide label left is what keeps `Description` (74.3)
+  and `Sport type` (67.83) un-wrapped at 320.
+- **Hidden header `action-slot` sits outside a 320 Field mapping frame** (x 330, 44 wide, hidden —
+  the same hidden slot the master carries; paints nothing).
+- **Pre-existing overhangs unchanged:** `seg-athlete/opt-3/Text` 0.67 px wider than its opt
+  (1 px at 480); header-phone `title` ink 32.06 in the 30-high block; hidden nested `sheet` of
+  `sheet-shell` overhangs a 320 frame by 54 px (paints nothing).
+- **Masters untouched.** `cmp / screen-header-phone`, `cmp / toggle-row`, `cmp / sync-state-chip`,
+  `seg-athlete` `opt-*` copies, `cmp / sheet-shell` and the hidden nested `cmp / sheet` carry no edit;
+  all constraint writes are per-frame / per-copy overrides (read back on the clones). No component
+  instance was detyped; the two card buttons are hand-built boards and kept their interactions
+  through the reparent (page 625, 0 dangling).
+
+**Traps this pass measured.**
+
+- **`flex.justifyItems = null` throws `Value not valid. Code: :justifyItems` and aborts the rest of
+  the call** — earlier statements in the same call had already applied (`card-actions` existed and
+  the buttons sat at the card origin because the script had addressed `card.appendChild` instead of
+  `wrapper.appendChild`). Re-read the card before continuing; the wrapper's flex config (row,
+  gap 8, padding 0) was already in place, and only the child reparent + `layoutChild` sizing were
+  missing.
+- **`addFlexLayout()` on an empty board keeps its size and flex defaults** (`alignItems start`,
+  `justifyContent start`, `justifyItems null`), and `layoutChild.horizontalSizing = 'fill'` sticks
+  when no `resize()` follows on the child (buttons read 159 + 8 + 159 → 124 + 8 + 124 / 183 + 8 + 183).
+- **A phone copy of a laptop-width master keeps its own boxes:** the `toggle-row` master is 1152
+  wide with a 1000-wide label, the frame copies 358 with a 140-wide label — constraint writes on the
+  copy's children are overrides and do not move the master.
+
+**Cleanup.** Clones `TMP-FMS-320`, `TMP-FMS-480`, `TMP-UF-320`, `TMP-UF-480` removed; page back to
+**170 roots**, **0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**; source re-read in a
+later call: 39 / 100 nodes, 0 geometry / 0 ink / 0 text-visibility diffs, frames unchanged (`390 ×
+340` at `0, 50720`; `390 × 844` at `0, 51084`), direct children 6 / 3; no export files written to
+`docs/penpot/exports`.
