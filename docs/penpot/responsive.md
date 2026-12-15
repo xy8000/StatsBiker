@@ -2270,3 +2270,190 @@ keep their drawn y and width (142 unchanged).
 a later call: 159 nodes incl. frame, 0 geometry / 0 ink diffs, frame `1440 × 900` at `438, 32508`,
 `flex = null`, 9 direct children; L07 carries its 10 interactions; no export files written to
 `docs/penpot/exports`.
+
+### `L08 Devices` — frame-level constraints + flex table columns, 1280 and 1024 measured — 2026-12-15
+
+Card `t_10c7f183`. File `V01.1`, page `Page 1`; root `L08 Devices` at `438, 52324`, **1440 × 900**,
+`frame.flex` **still `null`** (all 4 direct children constraint- or flex-driven). 163 nodes incl.
+frame (unchanged count, **no new node**; 65 text layers, 26 hidden), **9 component-instance roots**
+(`cmp / screen-header`, `cmp / nav-rail`, 7 × `device-table-row-wide`). Page **170 roots**, **625
+interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**; `L08` itself
+carries 7 (5 navigate-to, 2 open-overlay); no export; no master edited.
+
+**Mechanism.** The frame stays layout-less. **Constraints** carry the shell, the table frame, the
+seven row boxes and every rule; **capped fill columns** in a flex row carry the five table columns.
+The body is a hand-built absolute table (`table` at `264, 104`, 1152 wide = rail 240 + 24 on the
+left, 24 on the right; rows and dividers are absolute children of a layout-less board), so a frame
+flex column would stack and reflow the 4 drawn children — constraints leave every 1440 box
+untouched:
+
+- **direct frame children (4 constraint writes)** — `cmp / screen-header` `leftright`;
+  `cmp / nav-rail` `topbottom`; `table` `leftright`; `btn-add-device` `right` (right inset **80** =
+  16 px before the header's `menu-slot`, which follows the header's 24 px right padding: button
+  `1200 → 1040 → 784`, slot `1376 → 1216 → 960`).
+- **shell instances (2 writes)** — `cmp / screen-header/bottom-rule` `leftright`;
+  `cmp / nav-rail/nav-edge` `topbottom`. Both masters are flex-built, so their own layout absorbs
+  the resize: header `title-block` / `title` 1080 → **920 → 664**, `menu-slot` 1376 → **1216 → 960**;
+  rail `spacer` 468 → 768 at height 1200.
+- **table (15 constraint writes)** — `table-header`, `div-header`, all 7
+  `cmp / device-table-row-wide` rows and the 6 row dividers (`div-cadence`, `div-hr`, `div-control`,
+  `div-second`, `div-row-fallback-trainer`, `div-row-fallback-power`) `leftright`. Table width
+  1152 → **992 → 736**, content `x 264 … frame − 24` (§2 medium 8 columns).
+- **table-header (existing board, 5 `layoutChild` writes; no new node)** — converted from absolute
+  to a flex **row** (padding 0, gaps 0, `alignItems start`, order restored to
+  `h-category`, `h-device`, `h-connection`, `h-signal`, `h-priority`). `h-category` and `h-device`
+  are `fill` with `maxWidth 260` / `300`, `h-connection` is `fill`; `h-signal` stays `fix 220` and
+  `h-priority` `fix 72`. At 1152 the caps redistribute to exactly **260 / 300 / 300 / 220 / 72**
+  (delta 0); at 992 the three text columns are **233.33** each; at 736 they are **148** each.
+- **7 row instances (14 `layoutChild` writes + 7 hidden-`div` constraint writes)** — each row is a
+  flex row in the live master (`category` 260 fix, `device` 300 fix, `connection` fill,
+  `signal-cell` 220 fix, `priority` 72 fix; `div` and `conn-dot` absolute). The copies got the same
+  caps as the header: `category` **`fill` + `maxWidth 260`**, `device` **`fill` + `maxWidth 300`**;
+  `connection` was already `fill`. Each row's hidden `div` got `leftright` (master already
+  `left+right`; the copy read `left`). Row cells at 1152: **260 / 300 / 300 / 220 / 72**; at 992:
+  **233.33 × 3 / 220 / 72**; at 736: **148 × 3 / 220 / 72**. `signal-cell` keeps its fixed 220 with
+  the bars and label at drawn offsets; `priority` keeps its fixed 72.
+- **Why not the §8 single grower.** §8 records `device-table-row-wide` as constraint-migrated with
+  `connection` `left+right` and the trailing cells `right`. The live master is a **flex row** (its
+  children carry `layoutChild`), and the 7 copies carry local overrides. With one growing
+  `connection` cell the fixed sum 260 + 300 + 220 + 72 = **852** floors the table at 852 →
+  **frame 1140**; at 1024 (table 736) `connection` would be −116 and the trailing cells would
+  overlap the device column or cross the frame. Capping `category` and `device` at their drawn
+  widths reproduces the drawn row exactly at 1152 (cap redistribution gives 260 / 300 / 300), keeps
+  §8's wide behaviour above 1152 (caps hold 260 / 300 and `connection` alone absorbs — 780 at
+  table 1632), and below 1072 table width shrinks the three text columns together so all five
+  columns still fit the 736 table at 1024.
+
+Total: **28 constraint property writes on 28 nodes** (4 frame + 2 shell + 15 table children + 7
+hidden row `div` copy overrides) and **19 `layoutChild` writes** (5 header cells + 14 on the 7 row
+instances, including 16 `maxWidth` caps); one existing board (`table-header`) gained a flex layout;
+no new node, no drawn node resized and no master edited.
+
+**Columns.** Rail 240 fixed; content `x 264 … frame − 24`: **1152 at 1440, 992 at 1280, 736 at
+1024**. The table columns are 260 / 300 / 300 / 220 / 72 at 1440; 233.33 × 3 / 220 / 72 at 1280;
+148 × 3 / 220 / 72 at 1024 — header and rows share the same rule, so every column edge lines up at
+every width.
+
+| block | 1440 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| frame | 1440 × 900 | 1280 × 900 | 1024 × 900 |
+| `cmp / screen-header` | `0, 0` 1440 × 64 | `0, 0` **1280** × 64 | `0, 0` **1024** × 64 |
+| `bottom-rule` (header-local) | `0, 63` 1440 × 1 | `0, 63` **1280 × 1** | `0, 63` **1024 × 1** |
+| `title-block` / `title` box w | 1080 (at x 280) | **920** | **664** |
+| `title` ink | 78.33 × 32.06 | unchanged | unchanged |
+| hidden `subtitle` box w | 1036 | unchanged | **1036** (ends 1316) |
+| `back` (hidden) + `chevron` | `264, 10` | unchanged | unchanged |
+| `menu-slot` | `1376, 12` 40 × 40 | **1216**, 12 | **960**, 12 |
+| `cmp / nav-rail` | `0, 0` 240 × 900 | unchanged | unchanged |
+| `nav-edge` (rail-local) | `239, 0` 1 × 900 | 1 × 900 | 1 × 900 |
+| `table` | `264, 104` 1152 × 432 | `264, 104` **992** × 432 | `264, 104` **736** × 432 |
+| `table-header` | `0, 0` 1152 × 40 | **992** × 40 | **736** × 40 |
+| header cells w | 260 / 300 / 300 / 220 / 72 | **233.33 × 3** / 220 / 72 | **148 × 3** / 220 / 72 |
+| header cell ink w (5) | 54.74 / 37.12 / 69.40 / 38.04 / 48.69 | unchanged | unchanged |
+| 7 rows `cmp / device-table-row-wide` | `0, 40…376` 1152 × 56 | **992 × 56** | **736 × 56** |
+| row `category` | `0, 0` 260 × 56 | **0, 0 233.33** × 56 | **0, 0 148** × 56 |
+| row `device` | `260, 0` 300 × 56 | **233.33** × 233.33 | **148** × 148 |
+| row `connection` | `560, 0` 300 × 56 | **466.67** × 233.33 | **296** × 148 |
+| row `signal-cell` | `860, 0` 220 × 52 | **700**, 0 | **444**, 0 |
+| row `priority` | `1080, 0` 72 × 56 | **920**, 0 | **664**, 0 |
+| `div-header` + 6 `div-*` | 1152 × 1 | **992 × 1** | **736 × 1** |
+| `btn-add-device` | `1200, 12` 160 × 40 | **1040**, 12 | **784**, 12 |
+| `btn-add-device/label` ink | 69.94 × 20.04 | unchanged | unchanged |
+
+At every width `btn-add-device` ends 16 px before `menu-slot` (button right edge 1360 / 1200 / 944;
+`menu-slot` left 1376 / 1216 / 960), the rows end at `frame − 24` and the columns line up with the
+header cells; the 6 row dividers and `div-header` span the table exactly.
+
+**1440 read-back.** Baseline snapshot of all 163 nodes (frame + 162 descendants; box + `textBounds`
+ink) taken before the first write, diffed in later calls after the structural change, after the
+clones were created and again after they were deleted: **0 geometry diffs, 0 ink diffs**. Frame
+stays `1440 × 900` at `438, 52324`, `flex = null`, **4 direct children** (unchanged). No new node;
+`table-header` keeps its 5 children and gains a flex row; 28 constraint property diffs on 28 nodes
+are the only property changes on pre-existing nodes (21 constraint writes + 7 hidden row `div`
+overrides). 9 instance roots, 0 interactions added.
+
+**Nodes that follow — 115 of the 162 descendants** (plus the frame itself) move at both 1280 and
+1024, the same set at both widths (0 symmetric difference, path-compared at ±0.02 px against fresh
+resized clones): header shell 8 (`screen-header`, `bottom-rule`, `title-block`, `title`,
+`menu-slot`, 3 `dot`); button 2 (`btn-add-device`, `label`); table 1; table-header + its 5 cells 6;
+divider lines 7 (`div-header` + the 6 `div-*`); rows 91 (7 row instances + per row 12 descendants:
+hidden `div`, `category`, `device`, `connection`, `signal-cell`, hidden `signal-word`, `signal` +
+3 bars, `signal-label`, `priority`). The other **47** keep their drawn box: the **37-node nav-rail
+subtree** (240 fixed, items top-anchored), hidden header `back` + `chevron` + `subtitle`, and 7
+hidden row `conn-dot` (absolute fix at row-local x 560).
+
+**Off-canvas clones — `1280 × 900`, `1024 × 900` and a height proof `1440 × 1200`, created after
+the write, measured in calls separate from creation and from the write, then deleted**
+(`TMP-L08-1280` at `6000, 52324`, `TMP-L08-1024` at `7600, 52324`, `TMP-L08-1200H` at
+`9000, 52324`):
+
+| measure | 1440 × 900 (source) | 1280 × 900 | 1024 × 900 | 1440 × 1200 |
+|---|---|---|---|---|
+| nodes measured | 163 | 163 | 163 | 163 |
+| box outside frame (visible) | 0 | **0** | **0** | **0** |
+| box outside parent (visible) | 7 | **7** | **7** | **7** |
+| box outside parent (incl. hidden) | 14 | **15** | **15** | **14** |
+| text ink outside frame | 0 | **0** | **0** | **0** |
+| ink outside parent | 3 | **3** | **3** | **3** |
+| text ink overlaps (pairwise) | 0 | **0** | **0** | **0** |
+| `table` w | 1152 | **992** | **736** | 1152 |
+| columns w | 260/300/300/220/72 | **233.33×3**/220/72 | **148×3**/220/72 | 260/300/300/220/72 |
+| row `device` cell ink (widest row) | 190.81 × 20.04 | 190.81 × 20.04 | **101.02 × 38.04** (2 lines) | 190.81 × 20.04 |
+| `btn-add-device` x | 1200 | **1040** | **784** | 1200 |
+| `cmp / nav-rail` | 240 × 900 | 240 × 900 | 240 × 900 | **240 × 1200** |
+
+The 7 visible box out-of-parent nodes are **pre-existing and identical at 1440**: `signal-label`
+is a 56-high text box inside the 52-high `signal-cell` (master-drawn, seven rows). The 14
+out-of-parent boxes including hidden are those seven plus the seven hidden `signal-word` (220 × 56
+in 220 × 52). At 1280/1024 one hidden box adds: `cmp / screen-header/title-block/subtitle` (1036
+wide in the 920 / 664 `title-block`). The 3 ink out-of-parent are pre-existing glyph overshoots in
+the rail: `rail-device-1…3` (ink 14.25 high in 14-high boxes). **Height proof:** at 1440 × 1200 the
+rail is `topbottom` and its flex column absorbs the height — **17 nodes incl. frame** follow:
+`nav-rail` 240 × 1200, `nav-edge` 1 × 1200, `spacer` 468 → 768, `rail-foot` y 724 → 1024 and its 12
+children y +300; the header stays 64 high, table and both columns keep drawn y / width / height
+(146 unchanged).
+
+**Findings (pre-existing, not created by this pass, not fixed here — 1440 boxes and copy are
+frozen):**
+
+- **`device-table-row-wide` is recorded as constraints, but the live master is flex.** §8 records
+  `connection` `left+right`, `signal*` / `priority` `right`. The live master is a flex **row**:
+  `category` 260 `fix`, `device` 300 `fix`, `connection` `fill`, `signal-cell` 220 `fix`,
+  `priority` 72 `fix`, with `div` and `conn-dot` absolute `fix`; the copies carry local
+  overrides. A plain resize left `category` / `device` at their drawn widths, which clips once the
+  row is narrower than 500 and pushes the trailing cells out below 852 (frame floor 1140). Repaired
+  **on L08 only** (the 7 copies: `category` `fill` + `maxWidth 260`, `device` `fill` +
+  `maxWidth 300`, hidden `div` `leftright`); master and other copies untouched — the other rows on
+  other frames still need the family card.
+- **`Fallback power measurement` is the copy floor of the table at 1024.** At the 148-wide DEVICE
+  column the widest device string (ink 190.81 wide at 15/600, one line at 1440/1280) wraps to two
+  lines — ink **101.02 × 38.04** in the 56-high row (vertically centred, inside the row, 0 ink
+  overlaps). The other six device strings fit on one line (max 100.98). Single-line floor for that
+  cell: column 190.81 → since below table 1072 all three text columns share the width equally,
+  table 3 × 190.81 + 292 = **864.43** → **frame 1152.43** (at 1280 the columns are 233.33, slack
+  42.52). Each row keeps its fixed 56 height and 20.04 line height.
+- **Hidden `subtitle` cannot follow.** `cmp / screen-header/title-block/subtitle` is
+  `visible = false` in a flex column; Penpot skips a hidden flex child, so it keeps its drawn 1036
+  box at 1280/1024 (box unchanged; at 1024 it ends at 1316, 292 px past the frame edge). It renders
+  nothing (hidden, `title-block` `clipContent = false`, header and frame `clipContent = true`);
+  visible overflow 0. Same class as L06's hidden `menu-slot` and L07's hidden `subtitle`.
+- **Hidden `back` / `chevron` stay at the drawn x 264** (left-anchored, header flex child `fix`),
+  unchanged at all widths as on L01 / L06 / L07.
+- **`signal-cell` keeps its drawn internal layout.** `signal-word` is hidden (220 × 56 in the
+  220 × 52 cell) and `signal-label` is a 56-high text box in the 52-high cell at every width
+  (master-drawn, present at 1440 too); ink fits inside the cell and row, box-out-of-parent count 7
+  at all widths. The hidden `conn-dot` stays at row-local x 560 (inside the 736 row at 1024).
+- **Shell masters untouched.** `cmp / screen-header/bottom-rule` and `cmp / nav-rail/nav-edge` still
+  read `left` / `top` in the masters and other copies; the two writes are instance overrides on L08
+  only. Re-read after the pass: **45 of 51** header instances still carry `left` on `bottom-rule`,
+  **42 of 48** rail instances still `top` on `nav-edge` (each one fewer than before this card,
+  i.e. L08 itself). Those frames still clip the header rule and strand the rail edge on resize
+  until the shell-family card lands.
+- **No bottom bar on this screen**; the only vertical constraint is the rail (`topbottom` + its
+  `nav-edge`), so a taller frame moves only the rail subtree.
+
+**Cleanup.** Clones `TMP-L08-1280`, `TMP-L08-1024`, `TMP-L08-1200H` removed; page back to
+**170 roots**, **0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**; source re-read in
+a later call: 163 nodes incl. frame, 0 geometry / 0 ink diffs, frame `1440 × 900` at `438, 52324`,
+`flex = null`, 4 direct children, 9 instance roots; L08 carries its 7 interactions; no export files
+written to `docs/penpot/exports`.
