@@ -9006,3 +9006,120 @@ both; 27 nodes carry changed constraint values; frame stays at `438, 2928`, **14
 source re-read in a later call: 277 nodes, 0 geometry / 0 ink / 0 text / 0 fill / 0 visibility diffs,
 `flex = null`, 13 direct children; interaction kept (`menu-slot` → `menu / Overflow — laptop`); no
 export files written to `docs/penpot/exports`.
+
+### DSN-13 · Trusted devices — laptop — frame-level + nested constraints, 1280/1024 and 1100 height measured — 2026-12-15
+
+Card `t_0bdf1372`. File `V01.1`, page `Page 1`. One root board, `DSN-13 · Trusted devices — laptop`
+(`438, 51376`, 1440 × 900, `flex = null`, **111 nodes incl. frame / 110 descendants**, **21 direct
+children**, 0 interactions on the frame). Page **170 roots**, **625 interactions** (506 navigate-to /
+85 open-overlay / 34 close-overlay), **19,065 shapes**, **0 dangling**; 0 `TMP-` left, no export, no
+master edit.
+
+**Mechanism.** The frame stays layout-less and takes constraints alone: rail 240 fixed, content
+column `x 264 … frame − 24` (1152 → **992 → 736**), header instance full width, two trailing `Unpair`
+labels right-anchored at the drawn 24 px inset. The 5 `pref-row-wide` flex rows get capped `fill`
+`value-block`s (`fill` alone on the 3 full rows, `fill` + `maxWidth 720` + `rightMargin 132` on the
+two `Unpair` rows so the 32 gap + 100 label slot keeps its drawn 132 px) and `leftright` on the
+absolute `value` / `divider`.
+
+- **Direct frame children (21 nodes, 42 writes)** — 18 `leftright`/`top`: `cmp / screen-header`, the 3
+  `cmp / section-label`, the 3 `section-rule`, the 5 `cmp / pref-row-wide`, the 6 `trust-line` texts
+  (`trust-line-0` … `trust-line-4` incl. the second `trust-line-4` at y 622); `cmp / nav-rail`
+  `left`/`topbottom`; `unpair-Pixel`, `unpair-Tab` `right`/`top`. Direct histogram: `leftright/top`
+  18, `left`/`topbottom` 1, `right`/`top` 2.
+- **Shell instance overrides (2 nodes)** — `header` (`cmp / screen-header`) is a flex row that absorbs
+  width (`title-block` 1036 → **876 → 620**, `menu-slot` x 1376 → **1216 → 960**, `title` /
+  `subtitle` inks 160.56 × 32.06 / 273.69 × 16.84 unchanged) and its `bottom-rule` takes
+  `leftright`/`top`. `nav-rail` is a flex column that absorbs height (240 × 900 → 240 × **1100** on
+  the height proof, `spacer` 468 → **668** at y 256, `rail-foot` y 724 → **924**, bottom inset 54) and
+  its `nav-edge` takes `left`/`topbottom` (1 × 900 → **1 × 1100**).
+- **Rows (5 rows × 2 nested nodes = 10 constraint writes + 9 `layoutChild` writes on 5
+  `value-block`s)** — each row `leftright`/`top` (`void-row` stays `fill`, `label-block` 300 `fix`);
+  `value-block` `horizontalSizing` `fix` → **`fill`** on all 5, `maxWidth` **720** and `rightMargin`
+  **132** on the two `Unpair` rows (`y 168`, `y 224`), and the absolute `value` text + `divider` go
+  `left`/`top` → **`leftright`/`top`**. Widths: `value-block` **852 → 692 → 436** on the 3 full rows
+  and **720 → 560 → 304** on the 2 `Unpair` rows. `value` inks keep their drawn right inset:
+  24 on full rows, **156** on `Unpair` rows (= 132 reserve + 24 block inset), leaving the same
+  **95.13 px** ink gap to `unpair-Pixel` / `unpair-Tab` (ink right inset 24, 36.87 wide) at every
+  width. `divider` 1152 × 1 → **992 / 736 × 1**.
+- **`trust-line`s** — boxes 1152 → **992 → 736** wide (5 × 20 high, the y-622 one 18 high); ink x 264,
+  widths 565.98 / 512.43 / 549.98 / 489.85 / 429.98 / 769.73 × 16.84.
+
+**Writes.** **66 constraint property writes on 33 nodes** (21 direct × 2 + 14 nested × 2: `header/
+bottom-rule`, `nav-rail/nav-edge`, 5 × (`value`, `divider`)) — **33 changed values** (21 direct + 2
+shell + 10 row), 33 no-ops; plus **9 `layoutChild` sizing writes on 5 `value-block` nodes** (5
+`horizontalSizing` `fill`, 2 `maxWidth` 720, 2 `rightMargin` 132). 0 reparents, 0 new boards, 0
+resizes; node count stays **111** (21 direct). Distinct nodes touched: **38**.
+
+| measure | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| frame | 1440 × 900 | 1280 × 900 | 1024 × 900 |
+| `screen-header` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280 × 64 / 1280 × 1** | **1024 × 64 / 1024 × 1** |
+| header `title-block` (x, w) | 324, 1036 | 324, **876** | 324, **620** |
+| header `menu-slot` x (40 × 40) | 1376 | **1216** | **960** |
+| `nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| 3 `section-label` box (x, y, w) | 264, 80 / 312 / 432, 1152 | 264, same y, **992** | 264, same y, **736** |
+| 3 `section-rule` box (x, y, w) | 264, 104 / 336 / 456, 1152 | 264, same y, **992** | 264, same y, **736** |
+| 5 `cmp / pref-row-wide` (x, y, w) | 264, 112 / 168 / 224 / 344 / 670, 1152 × 56 | 264, same y, **992 × 56** | 264, same y, **736 × 56** |
+| 3 full-row `value-block` (row-local x, w) | 300, 852 | 300, **692** | 300, **436** |
+| 2 `Unpair`-row `value-block` (row-local x, w) | 300, 720 | 300, **560** | 300, **304** |
+| `value` ink right inset (row right − ink) | 24 / 156 | **24 / 156** | **24 / 156** |
+| `value` ink gap to `Unpair` ink | — / 95.13 | 95.13 | 95.13 |
+| `unpair-Pixel` / `unpair-Tab` box (x, 100 × 56) | 1316 | **1156** | **900** |
+| `unpair` ink right inset | 24 | 24 | 24 |
+| row `divider` (x, row+55, w × 1) | 264, 1152 | 264, **992** | 264, **736** |
+| 6 `trust-line` boxes (x, w, h) | 264, 1152 × 20 / 18 | 264, **992** | 264, **736** |
+
+**Height proof (`TMP-13L-1100H`, 1440 × 1100).** `nav-rail` 240 × **1100**, `nav-edge` 1 × **1100**,
+`spacer` 216 × **668** at y 256, `rail-foot` y 724 → **924** (bottom inset 54 unchanged); header and
+all content keep the drawn 1440 widths and y's.
+
+**Off-canvas clones — 3 created / 3 deleted** (`TMP-13L-1280` at 6000, 51376, `TMP-13L-1024` at
+7600, 51376, `TMP-13L-1100H` at 9200, 51376; created after the final write, measured in calls
+separate from creation and from the write, then deleted):
+
+| clone | nodes (incl. frame) | box out frame vis / all | box out parent vis / all (children) | ink out frame | ink out parent | ink pairs | wraps / ink-width changes |
+|---|---|---|---|---|---|---|---|
+| `TMP-13L-1280` | 111 | 0 / 0 | 10 / 10 (pre-existing) | 0 | 0 | 0 | 0 real / 3 glyph metrics |
+| `TMP-13L-1024` | 111 | 0 / 0 | 10 / 10 (pre-existing) | 0 | 0 | 0 | 1 real / 3 glyph metrics |
+| `TMP-13L-1100H` | 111 | 0 / 0 | 10 / 10 (pre-existing) | 0 | 0 | 0 | 0 real / 3 glyph metrics |
+
+- **Box out of parent 10 at every clone is drawn-state**: on all 5 rows `label-block` / `value-block`
+  (56 high) sit inside the 55-high `void-row`; identical 10 hits on the 1440 source.
+- **0 ink out of frame, 0 ink out of parent, 0 visible ink pairs** at every clone and the source.
+- **1 real wrap at 1024**: the y-622 `trust-line-4` (“Replication copies the whole store …”) wraps to
+  two lines, ink 769.73 × 16.84 → **735.93 × 32.84** in the 736 × 18 box (ink extends 14.84 below its
+  box, frame-relative y 622.78 … 655.62; next row starts 670, 14.38 gap; 0 ink pairs, 0 ink outside
+  the frame). Copy is not reworded per breakpoint.
+- **3 glyph-metric diffs are the clone renderer**: nav-rail glyphs `▮` / `◷` / `◈` at `nav-item-1/3/4`
+  read 15.08 / 15.08 / 16.88 × 26.86 in every clone (incl. pure-height) vs 18 / 12.96 / 19.96 × 30.58
+  on the source; boxes stay 24 × 24. Same class as DSN-12 / L09 / DSN-14.
+
+**Drawn-size read-back.** Baseline snapshot of all 111 nodes incl. frame before the first write
+(stored in plugin `storage` under `t_0bdf1372_base`), diffed by id after the writes, after the
+`rightMargin` correction and again after clone cleanup: **0 geometry / 0 ink / 0 text / 0 fill /
+0 visibility diffs, 0 added, 0 missing** on all three; 33 nodes carry changed constraint values and
+5 `value-block`s carry the new `layoutChild` sizings; frame stays at `438, 51376`, **1440 × 900**,
+`flex = null`, 21 direct children.
+
+**Findings — left open, not created here.**
+
+- **`trust-line-4` (y 622, box 1152 × 18) wraps to 2 lines at 1024** — ink 735.93 × 32.84 in the
+  736 × 18 box (769.73 × 16.84 at 1440 / 1280); the drawn box is 18 high while its five siblings are
+  20 high. Ink stays 14.38 px above the next row, 0 ink pairs, 0 ink outside frame. Shortening the
+  copy globally is an operator decision.
+- **10 visible box-overhang hits are pre-existing**: `label-block` and `value-block` are 56 high
+  inside the 55-high `void-row` on all 5 rows (drawn state, identical at 1440 and every clone).
+- **`rail-device-1…3` ink overhangs its 14-high parent by 0.25 px** (glyph ink 14.25; pre-existing,
+  identical at 1440 and all clones; inside the 0.51 px tolerance used for the clone checks).
+- **Nav-rail glyph icons `▮` / `◷` / `◈` are a clone-metric family** (ink boxes shrink only in clones
+  incl. the pure height clone; boxes stay 24 × 24; source unchanged).
+- **`value` / `unpair` inks are right-aligned inside fixed-width boxes** — the `value` block and the
+  two frame-level `Unpair` labels never resize; their children move with them.
+- **Masters untouched** — only per-copy constraint and `layoutChild` overrides on this frame; no
+  component master was edited (no master lookup shape at root, no library component write).
+
+**Cleanup.** All 3 clones (`TMP-13L-1280`, `TMP-13L-1024`, `TMP-13L-1100H`) removed; page back to
+**170 roots**, **0 `TMP-`**, **19,065 shapes**, **625 interactions** (506 / 85 / 34), **0 dangling**;
+source re-read in a later call: 111 nodes, 0 geometry / 0 ink / 0 text / 0 fill / 0 visibility diffs,
+`flex = null`, 21 direct children; no export files written to `docs/penpot/exports`.
