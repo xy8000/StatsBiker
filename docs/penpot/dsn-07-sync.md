@@ -166,12 +166,23 @@ canvas.
   `QUEUE` at 702,54916; five flex `row-*-q` boards 1152 × 56 at frame-relative y 672 / 728 / 784
   / 840 / 896 (page y 54940 / 54996 / 55052 / 55108 / 55164). Labels 13/600 `#F2F5F9`, metas
   11/400 `#A7B1C0`, chip `cmp / sync-state-chip` 120 × 24 at row-relative x 238 (phone) and 1032
-  (laptop). Every meta string is present on both frames except the phone metadata row below.
-- **Open difference — phone metadata row has no meta.** `row-metadata-state` on `12 Sync` has
-  two children only (`label` + `cmp / sync-state-chip`): there is no `meta` text node, hidden or
-  otherwise, so the row shows `Metadata (FTP, max HR)` + `Conflict` with no second line.
-  `row-metadata-q` on `L10 Sync` carries `FTP 285 vs 292 W · 1 field differs · open ›` (702,
-  54970 · 900 × 14). No copy is invented for the phone; the difference is recorded as found.
+  (laptop). Every meta string is present on both frames.
+- **Phone metadata row meta — added 2026-12-15 (was missing).** `row-metadata-state` on `12 Sync`
+  had two children only (`label` + `cmp / sync-state-chip`); no `meta` text node existed, so the
+  row showed `Metadata (FTP, max HR)` + `Conflict` with no second line while `row-metadata-q` on
+  `L10 Sync` carried `FTP 285 vs 292 W · 1 field differs · open ›` (702, 54970 · 900 × 14). The
+  missing node was cloned from the sibling `meta` in `row-download-state` and written with the
+  laptop copy: `meta`, text `FTP 285 vs 292 W · 1 field differs · open ›`, 11/400
+  `sourcesanspro` `#A7B1C0` (token `color.text.secondary`), lineHeight 1.2, align left,
+  verticalAlign center, growType fixed, 230 × 14 at row-relative 0, 20. Read back on the canvas:
+  children `label` / `meta` / `cmp / sync-state-chip`; ink `textBounds` 179.81 × 14.24 at page
+  16, 47713.78 — one line inside the 230 box (laptop ink 179.81 too), 3.74 px below the label
+  ink bottom (47712.88) and 58 px left of the chip box (page x 254–374), so no overlap. Other
+  four rows, both chips and the frame box (390.000009 × 1100) unchanged.
+- **Not the same row on the DSN-07 phone backdrops.** The `background` board of the four DSN-07
+  phone dialogs holds an older four-row clone of the sync screen (844 high, `Ride upload` /
+  `HTTP 429 · next attempt 15:10`), so its `row-metadata-state` also has no meta. It is a frozen
+  backdrop behind a scrim and a pre-five-row copy, not `12 Sync`; left as found.
 - **`Importing` is not a drawn chip.** The chip block at `2998, 1992` holds five 120 × 24 chips
   (Synced `#3DD68C`, Queued `#A7B1C0`, Uploading `#5B8CFF`, Conflict `#F5A524`, Failed
   `#FF6B6B`); both `Importing` instances are the Uploading chip with the label overridden and
