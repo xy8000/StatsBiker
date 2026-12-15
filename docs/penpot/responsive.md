@@ -8373,3 +8373,236 @@ text-fill-stroke-visibility-opacity diffs**, frames `flex = null` at their drawn
 children 3 / 9 / 9 / 9; the 5 interactions (2 × `slot-primary`/`action-primary` → `DSN-14 ·
 Paused — phone`, 3 × `pause` → `DSN-14 · Paused — laptop`) kept; no export files written to
 `docs/penpot/exports`.
+
+### DSN-05 · Blocks sheet — phone · Zones — phone — frame-level + nested constraints + table column container and mini-plot box, 320/480 and height-proof measured — 2026-12-15
+
+Card `t_68e93f80`. File `V01.1`, page `Page 1`; roots `DSN-05 · Blocks sheet — phone` (`0, 9768`,
+**390 × 844**, **98 nodes incl. frame** = 96 pre-existing + 2 new transparent boards; 2 direct
+children), `DSN-05 · Zones — phone` (`0, 10636`, **390 × 844**, **73 nodes incl. frame**, 10 direct
+children); both `flex = null` and **neither already responsive** (every direct child `left`/`top`
+when opened; nothing skipped). Page **170 roots**, **0 `TMP-`**, **625 interactions** (506
+navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**; no export; no master edited. Every
+write read back in a later call; the clones were created after the final writes, measured in calls
+separate from creation and from the write, and deleted before the closing read-back.
+
+**Mechanism — Blocks sheet — phone (hand-built sheet over a ghost backdrop, 96 pre-existing nodes,
+54 text layers, 0 hidden).** Not a `cmp / sheet-shell` frame (no component; `sheet` is a hand-built
+390 × 600 board). Frame stays layout-less:
+
+- **frame direct (2 nodes, 4 writes)** — `backdrop` `leftright` + `topbottom`; `sheet` `leftright` +
+  `bottom` (full-width sheet pinned to the frame bottom, height 600 fixed).
+- **backdrop (6 nodes, 7 writes)** — `scrim` `leftright` + `topbottom`; the five ghost placeholder
+  rectangles (`ghost-header`, `ghost-grid`, `ghost-bar`, `ghost-graph`, `ghost-zones`) `leftright`/`top`
+  with their drawn insets kept (the 300-wide `ghost-header` keeps its 74 right inset → 230 / 410; the
+  four 358-wide ghosts → **288 / 448**). Decorative only, under the 0.6 scrim.
+- **sheet chrome (8 nodes, 8 writes)** — `grabber` and `home-indicator` **`center`** (36 wide,
+  x 177 → **142 / 222**); `close` **`right`** (right inset 16; box 336 → **266 / 426**); `subtitle`,
+  `footnote`, `close-btn`, `close-btn-label`, `block4-card` **`leftright`/`top`** (16 px insets).
+  `title` stays drawn `left` (220 box ends 236 inside the 304 content edge at 320; ink 50.96).
+- **table — new transparent `blocks-table` board** at sheet-local `16, 76`, **358 × 288**
+  (`fills = []`, `strokes = []`, `clipContent = false`, `leftright`/`top`): the 51 table children
+  (`th-BLOCK…th-HR`, `thead-rule`, 6 rows × (`row-name-*`, `row-dur-*`, `row-tgt-*`, `row-avg-*`,
+  `row-cad-*`, `row-hr-*`, `row-rule-*`), `row-sub`, `fade-rail`) were reparented with page boxes kept
+  (local = old sheet-local − `16, 76`). Inside: `thead-rule` + `row-rule-0…5` **`leftright`** (7
+  writes) and the 43 cells (`th-*`, `row-name-*`, the 5 value columns, `row-sub`) **`scale`** (43
+  writes) — the L12/Audit-log table-column rule: header and rows share the one 358 container, so
+  every column edge stays aligned at both widths (factor × 0.8045 at 320, × 1.2514 at 480; numeric
+  cells are right-aligned in their boxes and stay right-aligned: `th-DUR` ink ends 188 = box right,
+  HR ink ends 374 = box right, after scaling 304 / 464).
+- **`fade-rail` left as a sheet child** (`left`/`top`, sheet-local 13, 240 = frame 13, 484, fixed
+  3 × 28): the 3-px marker sits 3 px left of the 16 px content inset; inside `blocks-table` (x 16) its
+  box overhangs the wrapper by 3 px (visible), back in `sheet` it is inside the parent at every
+  width.
+- **`block4-card` (358 × 132, `leftright`/`top`, 12 px insets)** — `headline`, `mini-target`,
+  `mini-base`, `card-facts` **`leftright`/`top`**; `mini-end` **`right`** (right inset 12;
+  312 → 242 / 402); `kicker`, `target-legend`, `mini-start` keep drawn `left` (boxes end 252 / 132 /
+  88 at 320, all inside the card's 264 content width). New transparent **`mini-plot`** board at
+  card-local `12, 64`, **334 × 34** (`leftright`/`top`; the plot rectangle, same 12 px insets as
+  `mini-target` / `mini-base`), the 20 `mini-bar-*` moved in (card-local x − 12, y − 64) and each
+  **`scale`/`top`**: bar heights stay drawn (34 → 28), bar widths and the 16.7 pitch scale with the
+  plot (w 11 → **8.69 / 13.96**; pitch 16.7 → **13.19 / 20.9**; `mini-bar-0` x 28, `mini-bar-19`
+  x 345.3 → **278.8 / 430.8**, right edge 287.49 in the 292 plot edge at 320).
+
+**Writes · Blocks sheet.** **98 constraint property writes on 94 nodes** — 96 on 92 pre-existing
+nodes (94 changed values on 91 nodes: **91 horizontal + 3 vertical** on `backdrop` / `sheet` /
+`scrim`; plus 2 no-op `left`/`top` re-writes on `fade-rail`) + 2 horizontal on the 2 new boards;
+**72 reparents** (51 into `blocks-table`, 20 into `mini-plot`, 1 `fade-rail` back to `sheet`). 0
+nodes resized, frame `flex = null`, no master edit.
+
+| measure (Blocks sheet) | 390 × 844 (drawn) | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| frame / `backdrop` / `scrim` | 390 × 844 | **320 × 844** | **480 × 844** |
+| `sheet` | `0, 244` 390 × 600 | **`0, 244`, 320 × 600** | **`0, 244`, 480 × 600** |
+| `ghost-header` box w (16, right 74) | 300 | **230** | **410** |
+| `ghost-grid` / `-bar` / `-graph` / `-zones` box w | 358 at x 16 | **288** | **448** |
+| `grabber` x / `home-indicator` x | 177 | **142** | **222** |
+| `title` box | `16, 272` 220 × 24 | unchanged 220 | unchanged 220 |
+| `subtitle` box w | `16, 296` 320 × 16 | **250 × 16** | **410 × 16** |
+| `close` box x (38 wide, right inset 16) | 336 | **266** | **426** |
+| `blocks-table` | `16, 320` 358 × 288 | **288 × 288** | **448 × 288** |
+| `thead-rule` / `row-rule-0…5` | 358 × 1 | **288 × 1** | **448 × 1** |
+| `th-BLOCK` box (x, w) | 16, 120 | 16, **96.54** | 16, **150.17** |
+| `th-DUR` / `th-TARGET` / `th-AVGW` / `th-CAD` / `th-HR` (x, w) | 140/48 · 192/56 · 252/52 · 308/34 · 346/28 | **115.75/38.61 · 157.59/45.05 · 205.85/41.83 · 250.91/27.35 · 281.47/22.53** (ends 304) | **171.17/60.07 · 236.25/70.08 · 311.33/65.07 · 381.41/42.55 · 428.96/35.04** (ends 464) |
+| widest ink per col in 320 box (slack) | — | BLOCK 32.05/96.54 · DUR 20.66/38.61 (17.95) · TARGET 37.11/45.05 (**7.94**) · AVG 29.7/41.83 (12.13) · CAD 19.34/27.35 (8.01) · HR 16.39/22.53 (**6.14**) | boxes grow, inks unchanged |
+| row name box (16, w) / max ink | 130 / 55.41 | **104.58** / unchanged | **162.68** |
+| `row-sub` box | `16, 500` 140 × 14 | **112.63 × 14** | **175.2 × 14** |
+| `row-rule` / `fade-rail` | 358 × 1 / `13, 484` 3 × 28 | 288 × 1 / **unchanged 13, 484, 3 × 28** | 448 × 1 / same |
+| `block4-card` | `16, 616` 358 × 132 | **288 × 132** | **448 × 132** |
+| `headline` box | `28, 640` 320 × 20 | **250 × 20** (ink 152.99) | **410 × 20** |
+| `mini-target` / `mini-base` / `card-facts` box w | 334 at x 28 | **264** | **424** |
+| `mini-plot` | `28, 680` 334 × 34 | **264 × 34** | **424 × 34** |
+| `mini-bar-0` / `mini-bar-19` box (x, w) | 28, 11 / 345.3, 11 | **28, 8.69 / 278.8, 8.69** (h 34 / 28 kept) | **28, 13.96 / 430.8, 13.96** |
+| `mini-end` box x (50 wide, right inset 12) | 312 | **242** | **402** |
+| `footnote` / `close-btn` / `close-btn-label` box w | 358 at x 16 | **288** | **448** |
+
+Height proof `TMP-D5B-390H` (390 × 1200): `sheet` **`0, 600`** 390 × 600 (bottom pinned at 1200;
+`backdrop` / `scrim` 390 × 1200, ghosts keep y); sheet content follows the top: `grabber` y 616,
+`blocks-table` `16, 676`, `block4-card` y 972, `footnote` y 1112, `close-btn` y 1128, label y 1144,
+`home-indicator` y 1184…1188 (12 px inside the sheet bottom, as drawn).
+
+**Mechanism — Zones — phone (73 nodes, 28 text layers, 2 own-hidden header children).**
+
+- **direct (10 nodes, 11 writes)** — `cmp / screen-header-phone`, `zones-total`, 7 × `cmp /
+  zone-row` (`16, 96…408`, 358 × 44) **`leftright`/`top`**; `cmp / bottom-bar-2` (`0, 756`, 390 × 88)
+  **`leftright` + `bottom`**. Header instance: `title-block` is already `fill`/`fix` in the flex
+  header row (`back-block` 44 + 16 + `title-block` + 8 + `action-slot` 44), so 246 → **176 / 336**
+  without a nested write; `back-block`'s own `navigate-to → 05 Summary` kept.
+- **bottom bar (1 nested node, 2 writes)** — `bar` (the absolute 390 × 88 surface inside the
+  instance) overridden **`leftright` + `topbottom`**; `bar-edge` is already `leftright`; the flex row
+  (`justifyContent: end`, padding 16; `slot-secondary` fill max 132, 26 gap, `slot-primary` fix 200)
+  follows the instance width by itself: 320 → secondary **62 at 16**, primary 200 at 104…304; 480 →
+  secondary 132 at 106, primary 200 at 264…464; labels already `leftright`, `Back` ink 37.86 centred.
+- **row copies (7 × 6 nodes, 42 per-copy writes; master untouched)** — each `cmp / zone-row`'s
+  children as overrides: `chip` stays drawn **`left`/`top`** (4 × 14 at row x 0); `name`, `share-bg`,
+  `share`, `time`, `pct` **`scale`/`top`**; `divider` **`leftright`** (358 → 288 / 448 × 1). The four
+  measured tracks scale together like the table rule (factor × 0.8045 / × 1.2514): `name` box
+  130 → 104.58 / 162.68 (x 12 → 9.65 / 15.02 row-local); `share-bg` 96 → 77.23 / 120.13 at x 148 →
+  119.06 / 185.21; the `share` fill scales with its bg (Z1 10 → 8.04 / 12.51; Z4 12 → 9.65 / 15.02;
+  Z7 4 → 3.22 / 5.01); `time` box 56 → 45.05 / 70.08; `pct` box 52 → 41.83 / 65.07, right edge at
+  the row right (358 → **288 / 448**); the `pct` ink stays right-aligned flush to the row right edge
+  (frame 304 / 464; drawn 374). No pure `right` on `pct`: the scaled 41.83 box holds its 26.92 ink,
+  and scaling keeps the bar readable (a `leftright` bar would shrink 96 → 26 at 320).
+
+**Writes · Zones.** **55 constraint property writes on 53 nodes** (53 horizontal + 2 vertical:
+`cmp / bottom-bar-2`, `bar`); 0 new boards, 0 reparents, no `resize`, frame `flex = null`, no master
+edit (all 7 rows are per-copy overrides).
+
+| measure (Zones) | 390 × 844 (drawn) | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| frame | 390 × 844 | **320 × 844** | **480 × 844** |
+| `cmp / screen-header-phone` | `16, 16` 358 × 48 | **288 × 48** | **448 × 48** |
+| header `title-block` box w (frame x 76) | 246 | **176** | **336** |
+| `zones-total` box (ink 66.04) | `16, 72` 358 × 16 | **288 × 16** | **448 × 16** |
+| 7 × `cmp / zone-row` | `16, 96…408` 358 × 44 | **288 × 44** (y kept) | **448 × 44** (y kept) |
+| row `chip` frame box | `16, y+15` 4 × 14 | **unchanged 4 × 14 at 16** | unchanged |
+| row `name` box (row-local x, w) | 12, 130 | **9.65, 104.58** | **15.02, 162.68** |
+| row `share-bg` box (row-local x, w) | 148, 96 | **119.06, 77.23** | **185.21, 120.13** |
+| row `share` w (Z1 / Z4 / Z7) | 10 / 12 / 4 | **8.04 / 9.65 / 3.22** | **12.51 / 15.02 / 5.01** |
+| row `time` box (row-local x, w) | 246, 56 | **197.9, 45.05** | **307.84, 70.08** |
+| row `pct` box (row-local x, w) / ink right | 306, 52 / 374 | **246.17, 41.83 / 304** | **382.93, 65.07 / 464** |
+| row `divider` | 358 × 1 | **288 × 1** | **448 × 1** |
+| `cmp / bottom-bar-2` / `bar` / `bar-edge` | `0, 756` 390 × 88 / 390 × 88 / 390 × 1 | **320 × 88 at y 756 / 320 × 1** | **480 × 88 at y 756 / 480 × 1** |
+| `slot-secondary` / `slot-primary` | `16, 772` 132 × 56 / `174, 772` 200 × 56 | **`16, 772` 62 × 56 / `104, 772` 200 × 56** | **`106, 772` 132 × 56 / `264, 772` 200 × 56** |
+
+Height proof `TMP-D5Z-320H` (320 × 927): `cmp / bottom-bar-2` / `bar` **`0, 839`** 320 × 88 (839 + 88
+= 927), `bar-edge` `0, 839` 320 × 1, `slot-secondary` `16, 855` 62 × 56, `slot-primary` `104, 855`
+200 × 56 (bottom inset 16 to 927); header `16, 16`, `zones-total` `16, 72`, rows `16, 96…408` keep
+their y.
+
+**Row ink checks at 320 (no wrap, no pair):** widest `name` ink `Z7 Neuromuscular` 100.19 in 104.58
+(4.39 slack, 1 line; ink ends 125.84, **9.22 px** to `share-bg` box 135.06); `time` ink 29.05
+right-aligned (ends 258.95, **17.61 px** after bg end 212.29); `pct` ink max 26.92 right-aligned
+(ends 304, **18.13 px** after time ink end 258.95). At 480: name ink ends 131.21 → bg 201.21 (70.0);
+bg ends 321.34 → time ink 364.87 (43.53); time ends 393.92 → pct ink 437.08 (43.16). **0 ink pairs,
+0 wraps, 0 ink-width changes** at both widths.
+
+**Drawn-size read-back.** Baseline snapshot of both subtrees before the first write (96 + 73 = 169
+descendant nodes: box, `textBounds` ink, characters, visibility, constraints, fills/strokes/opacity),
+diffed by id in later calls after the writes and again after clone cleanup: Blocks **0 geometry / 0
+text / 0 visibility / 0 fill-stroke-opacity diffs, 0 missing**; **91 pre-existing nodes** carry
+changed constraint values; +2 transparent boards (`blocks-table`, `mini-plot`); 1 ink diff
+(`card-facts`, see findings). Zones: **0 geometry / 0 ink / 0 text / 0 visibility / 0
+fill-stroke-opacity diffs, 0 missing**, 53 nodes with changed constraints. Frames stay at
+`390.00001 × 843.99996` at `0, 9768` / `0, 10636`, `flex = null`, direct children 2 / 10 (direct
+histograms: Blocks 1 `leftright/topbottom`, 1 `leftright/bottom`; Zones 9 `leftright/top`, 1
+`leftright/bottom`).
+
+**Off-canvas clones — 320 × 844 / 480 × 844, plus 390 × 1200 (Blocks) and 320 × 927 (Zones),
+created after the final writes at x 6000 / 6600 / 7200 with the source y, measured in calls separate
+from creation and from the write, then deleted** (`TMP-D5B-320/480/390H`, `TMP-D5Z-320/480/320H`):
+
+| clone | nodes | box out frame vis / all | box out parent vis / all | ink out frame | ink out parent | ink pairs | wraps / ink-width changes |
+|---|---|---|---|---|---|---|---|
+| Blocks @320 | 99 | 0 / 0 | 0 / 0 | 0 | 0 | 1 | 0 / 0 |
+| Blocks @480 | 99 | 0 / 0 | 0 / 0 | 0 | 0 | 1 | 0 / 0 |
+| Blocks @390×1200 | 99 | 0 / 0 | 0 / 0 | 0 | 0 | 1 | 0 / 0 |
+| Zones @320 | 74 | 0 / 0 | 0 / 1 | 0 | 1 | 0 | 0 / 0 |
+| Zones @480 | 74 | 0 / 0 | 0 / 1 | 0 | 1 | 0 | 0 / 0 |
+| Zones @320×927 | 74 | 0 / 0 | 0 / 1 | 0 | 1 | 0 | 0 / 0 |
+
+- **Blocks**: the single ink pair is the pre-existing `mini-start × card-facts` contact (below);
+  `boxOutParent` 0 at every width (the `fade-rail` marker was returned to `sheet` for this reason —
+  inside `blocks-table` it read box-out-of-parent 3 px). Every text keeps its drawn ink width and
+  line count at 320 / 480 / 390H; only `scale` boxes move/shrink.
+- **Zones**: box-out-of-parent (all) 1 and ink-out-of-parent 1 are both pre-existing and identical
+  at drawn size — hidden header `subtitle` (16-high box at title-block-local y 21 in the 30-high
+  block, overhang 7 px, paints nothing) and `title` ink 32.06 in the 30-high `title-block`; visible
+  box-out-of-parent 0, ink-out-of-frame 0, 0 pairs at every width.
+
+**Findings (left open, not created here).**
+
+- **Blocks sheet `card-facts` ink metric re-measured after its constraint write** — the layer `AVG
+  185 W · −35 W · HR 152 bpm · CAD 79` (the only U+2212 in the frame) read ink `28, 10495.06`,
+  182.33 × 18.68 before the write and `28, 10491.97`, 182.33 × **22.55** after it: width unchanged,
+  height +3.87, ink top 3.09 px higher, box unchanged (`28, 728` 334 × 16, `verticalAlign: center`,
+  `growType: fixed`, 1 line). Same class as the L09 `scale-stepper/glyph-minus` / Setpoint `delta`
+  clone metric (`−` fallback metrics), not a reflow or wrap; recorded because the ink box grew. Side
+  effect in the overlap count: `mini-start × card-facts` = **78.21 px²** (17.38 × 4.5, both layers
+  inside the card, ink-only contact as drawn) where the baseline ink gives 24.51 px² (17.38 × 1.41);
+  no other pair at any width.
+- **Blocks sheet is flush with the frame bottom as drawn** (`sheet` at `0, 244`, 600 high → bottom
+  844; no 16 px inset between sheet and display edge, home indicator 12 px inside the sheet). The
+  390 × 1200 proof moves the sheet to y 600 and keeps the 600 height and the 12 px home-indicator
+  inset; no `bottom` inset added because the drawn phone sheet has none.
+- **Blocks table columns scale proportionally** (same class as L12 / Audit log): cell boxes shrink
+  × 0.8045 at 320 while fonts stay fixed — tightest slacks `th-TARGET` 37.11 in 45.05 (7.94),
+  `th-HR` 16.39 in 22.53 (6.14); no wrap at 320/480; the box-scaling wrap floor for `th-TARGET` is
+  about frame width **270** (`56·f ≥ 37.11`), 320 is the tested floor.
+- **Blocks cell-box overlaps are pre-existing** (`row-name-*` box 130 wide ends 146 over `row-dur-*`
+  box at 140; `row-sub` 140 box overlaps `row-dur-3` box by 16 px): transparent text boxes with no
+  ink contact (name ink max ends 71.41 vs dur ink starts 163.42; after scaling 4.83 / 12.85 px box
+  overlap at 320, ink gap ≥ 36 px). Kept as drawn; 0 ink pairs from them.
+- **Blocks `title` box stays drawn `left` 220 wide** while `close` is right-anchored (box 266 at
+  320, 30 px gap to title box 236; ink 50.96 fits); `subtitle`, `footnote`, `close-btn-label` and
+  `card-facts` are the `leftright` text boxes, `kicker` / `target-legend` / `mini-start` stay drawn
+  `left` (ink max 106.35 / 59.78 / 17.38, boxes end well inside 264).
+- **Blocks ghost backdrop is decorative**: the five ghost rectangles narrow with the sheet
+  (`leftright`, `ghost-header` 230 at 320) under the 0.6 scrim; they do not mirror the Zones screen
+  (they are placeholders, not an instance of it).
+- **Zones row `name` scale slack 4.39 px at 320** (`Z7 Neuromuscular` ink 100.19 in the 104.58 box;
+  box-scaling wrap floor about frame width **308**). Rows stay 1 line at 320/480; `pct`/`time`
+  boxes keep drawn ink (right-aligned, ends flush at the row right edge 304 / 464).
+- **Zones bottom bar is flush at the frame bottom as drawn** (`0, 756` 390 × 88, bottom 844; no
+  16 px phone inset, same finding class as `Notice dialog — phone`). 320 × 927 proof: bar y 839,
+  slots y 855…911 (16 px above the bottom edge), bar-edge y 839.
+- **Zones `share` fills scale with the row** (0.8045 / 1.2514): the smallest bar (Z7 2 %, drawn
+  4 px) reads 3.22 px at 320 and stays ≥ 1 px; `share-bg` 96 → 77.23 / 120.13; below 320 not
+  measured.
+- **Pre-existing overshoots identical at every width**: header `title` ink 32.06 in its 30-high
+  `title-block`; hidden header `subtitle` box overhang 7 px; Blocks `growType fixed` text boxes vs
+  ink overshoots of the 10–15 px captions (`kicker` ink 14.68 in 14, `target-legend` / `mini-start`
+  / `mini-end` 12.94 in 12, `headline` 20.04 in 20, `close` 20.38 in 20) — all inside their parent
+  board (ink-out-of-parent 0).
+- **Masters untouched.** `cmp / zone-row` (7 children all `left`/`top`), `cmp / bottom-bar-2`
+  (`bar`, `slot-secondary`, `slot-primary` `left`/`top`), `cmp / screen-header-phone` (`back-block`,
+  `title-block`, `action-slot` `left`/`top`) read back pristine; the zone-row constraints are
+  per-copy overrides on the 7 instances of this frame. No frame carries a flex layout; the 2 new
+  boards are transparent (`fills = []`, `strokes = []`, `clipContent = false`).
+
+**Cleanup.** All 6 clones (`TMP-D5B-320`, `TMP-D5B-480`, `TMP-D5B-390H`, `TMP-D5Z-320`,
+`TMP-D5Z-480`, `TMP-D5Z-320H`) removed; page back to **170 roots**, **0 `TMP-`**, **19,040 shapes**
+(19,038 + the 2 new transparent boards), **625 interactions** (506 navigate-to / 85 open-overlay /
+34 close-overlay), **0 dangling**; source re-read in later calls: 98 / 73 descendants, 0 geometry /
+0 text-fill-visibility-opacity diffs (Blocks 1 ink metric diff `card-facts`), frames unchanged,
+direct children 2 / 10; interactions kept (Blocks `close` and `close-btn` 2 × close-overlay, Zones
+`back-block` navigate-to → `05 Summary`); no export files written to `docs/penpot/exports`.
