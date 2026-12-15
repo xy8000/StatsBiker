@@ -2681,3 +2681,230 @@ constraint is `bottom-bar` `bottom`.
 a later call: 179 nodes incl. frame, 0 geometry / 0 ink diffs, frame `1440 × 900` at `438, 21936`,
 `flex = null`, 9 direct children, 8 instance roots; L09 carries its 2 navigate-to interactions; no
 export files written to `docs/penpot/exports`.
+
+### `L10 Sync` — frame-level constraints + capped fill text in queue rows, 1280 and 1024 measured — 2026-12-15
+
+Card `t_f4b68c00`. File `V01.1`, page `Page 1`; root `L10 Sync` at `438, 54268`, **1440 × 1172**,
+`frame.flex` **still `null`** (all 33 direct children constraint- or flex-driven). 181 nodes incl.
+frame (unchanged count, **no new node**; 71 text layers, 26 hidden, 16 hidden texts), **18
+component-instance roots** (`cmp / screen-header`, `cmp / nav-rail`, 4 × `toggle-row` (`row-metadata`,
+`row-workout-download`, `row-workout-library`, `row-ride-upload`), 5 × `queue-row`
+(`row-metadata-q`, `row-download-q`, `row-library-q`, `row-upload-q`, `row-import-q`),
+`segmented-3` (`seg-athlete`), `button-secondary` (`sync-now`), 4 × `pref-row-wide`
+(`dest-intervals`, `dest-strava`, `dest-garmin`, `field-map`), `focus-ring` (`focus-ring ·
+field-map`)). Page **170 roots**, **625 interactions** (506 navigate-to / 85 open-overlay / 34
+close-overlay), **0 dangling**; `L10` itself carries 8 (7 navigate-to, 1 open-overlay); no export; no
+master edited.
+
+**Mechanism.** The frame stays layout-less. **Constraints** carry the shell and every row, rule and
+overlay root; the row families already carry live flex layouts (`screen-header`, `nav-rail`,
+`queue-row`, `pref-row-wide`, `focus-ring`) or migrated constraint children (`toggle-row`), so **no
+transparent wrapper board is needed**. The body is a hand-built absolute page of 33 direct children
+(header at 0, 0, rail 240 × 1116, content column `x 264 … frame − 24`, 1172 high with the actions
+docked at the bottom), so a frame flex column would stack and reflow all 33 drawn children —
+constraints leave every 1440 box untouched. Nothing is split into new boards: the page stays 181
+nodes.
+
+- **direct frame children (32 nodes, 34 constraint writes)** — 28 `leftright`: `cmp / screen-header`,
+  the five overlines (`overline-sync`, `overline-queue`, `overline-athlete`, `overline-fields`,
+  `overline-category`), the four `toggle-row` rows (`row-metadata`, `row-workout-download`,
+  `row-workout-library`, `row-ride-upload`), the four toggle dividers (`div-metadata`,
+  `div-workout-download`, `div-workout-library`, `div-ride-upload`), the five `queue-row` rows, the
+  four `div-queue` dividers, the four `pref-row-wide` rows (`dest-intervals`, `dest-strava`,
+  `dest-garmin`, `field-map`) and `focus-ring · field-map`; `action-disconnect` and `sync-now`
+  `right` (right inset 24) **and `bottom`** (insets 16 and 72); `audit-link` `bottom` (inset 92);
+  `cmp / nav-rail` `topbottom` (vertical only, 240 fixed, bottom inset 56 kept). `seg-athlete` keeps
+  `left`/`top` (fixed 300 × 40 control, ends at frame x 564 even at 1024).
+- **shell instances (2 writes)** — `cmp / screen-header/bottom-rule` `leftright`;
+  `cmp / nav-rail/nav-edge` `topbottom`. Both masters are flex-built, so their own layout absorbs the
+  resize: header `title-block` / `title` 1036 → **876 → 620** (back 44 + 16 margins + menu-slot 40
+  inside the 264/24 padding), `menu-slot` 1376 → **1216 → 960**; rail `spacer` 684 → **812** and
+  `rail-foot` y 940 → **1068** at height 1300.
+- **toggle-row ×4 (no interior write)** — the live copies already carry the §8 rule (`label`
+  `leftright`, `meta` `left`, `state`/`switch-slot` `right`), so the row root's `leftright` is
+  enough: label 1000 → **840 → 584** (ink `Metadata …` 153.44 fits), switch-slot 1108 → **948 →
+  692** (flush to column right), hidden `state` 940 → **780 → 524**, hidden `meta` stays left 700
+  (inside the 736 row at 1024).
+- **queue-row ×5 (7 constraint writes + 20 `layoutChild` writes on 10 nodes: 10 fill + 10 caps)** —
+  `row` is a flex
+  row: `text-block` `fill`, `cmp / sync-state-chip` `fix` + `leftMargin 132`, `divider` absolute.
+  Each hidden `divider` gets `leftright` (5 writes, 1152 → 992 → 736); the chip root gets `right`
+  on the two copies that still read `left` (`row-download-q`, `row-upload-q`, 2 writes) — matching
+  §8's "chip right" and the other three. The two text children of `text-block` are flex `fix`
+  children of a flex **column**, so they do not follow a shrinking column by themselves (at 1024
+  `text-block` is 484 while label keeps 700 and meta keeps 900, overflowing their parent box). Each
+  label gets `horizontalSizing = fill` + `maxWidth 700` and each meta `fill` + `maxWidth 900` (10
+  `fill`, 10 caps): at 1440 the caps reproduce the drawn **700 / 900** exactly (delta 0), at 1280
+  the column is 740 so label stays capped at 700 and meta is **740**, at 1024 both are **484**.
+  `text-block` 900 → **740 → 484**, chip x 1032 → **872 → 616** (flush right), left-aligned ink
+  unchanged at x 264.
+- **pref-row-wide ×4 (12 writes)** — the live master is the flex column L07 found: `row` is already
+  `fill` in the column, but each copy's `value-block` is `fix` 852 inside the flex `row` (so the row
+  would overflow once narrower than 1152). Each `value-block` gets `horizontalSizing = fill`
+  (852 → **692 → 436** = row − 300 label-block), the absolute `value` text gets `leftright`
+  (width 852 → **692 → 436**, right-aligned ink ends flush at the content edge 1416 → **1256 →
+  1000**), and the absolute `divider` gets `leftright` (1152 → **992 → 736**). `label-block` stays
+  fixed 300; hidden `chevron` stays at its drawn absolute offset (see findings).
+- **focus-ring · field-map (1 write on the root)** — `leftright` at x 261 with insets 261 / 21
+  (1158 → **998 → 742**); its `ring` is already `fill`/`fill` in the ring master's flex row, so the
+  3 px halo stays around `field-map` (264 … 1256 / 1000).
+- **segmented / buttons (no interior write)** — `seg-athlete` keeps its 300 box (flex row of three
+  `fill` options); `sync-now` and `action-disconnect` keep 200 × 40 with their fixed 200-wide
+  labels (ink 53.50 / 151.24) — only the roots move with the right edge.
+
+Total: **51 constraint property writes on 49 pre-existing nodes** (46 horizontal + 5 vertical) and
+**24 `layoutChild` writes on 14 pre-existing nodes** (14 `horizontalSizing = fill` + 10 `maxWidth`
+caps) = **75 property changes on 63 distinct nodes**; no new node, no drawn node resized and no
+master edited.
+
+**Columns.** Rail 240 fixed; content `x 264 … frame − 24`: **1152 at 1440, 992 at 1280, 736 at
+1024**. Queue rows keep a 132 px gap between the text block and the right-flush chip; the pref rows
+keep a fixed 300 label block and a value cell that ends flush with the content edge.
+
+| block | 1440 (drawn) | 1280 × 1172 | 1024 × 1172 |
+|---|---|---|---|
+| frame | 1440 × 1172 | 1280 × 1172 | 1024 × 1172 |
+| `cmp / screen-header` | `0, 0` 1440 × 64 | `0, 0` **1280** × 64 | `0, 0` **1024** × 64 |
+| `bottom-rule` (header-local) | `0, 63` 1440 × 1 | **1280 × 1** | **1024 × 1** |
+| `title-block` / `title` box w | 1036 (at x 324) | **876** | **620** |
+| `title` / `subtitle` ink | 49.46 × 32.06 / 107.35 × 16.84 | unchanged | unchanged |
+| `back` + `chevron` (header-local x) | 264 | unchanged | unchanged |
+| `menu-slot` (header-local) | `1376, 12` 40 × 40 | **`1216`**, 12 | **`960`**, 12 |
+| `cmp / nav-rail` / `nav-edge` | 240 × 1116 / 1 × 1116 | unchanged | unchanged |
+| `overline-*` box w (5) | 1152 | **992** | **736** |
+| `toggle-row` rows ×4 | `264, y` 1152 × 56 | **992** × 56 | **736** × 56 |
+| toggle `label` box w | 1000 | **840** | **584** |
+| toggle `switch-slot` (row-local x) | 1108 | **948** | **692** |
+| toggle hidden `state` (row-local x) | 940 | **780** | **524** |
+| `div-metadata` … `div-ride-upload` (4) | 1152 × 1 | **992 × 1** | **736 × 1** |
+| `action-disconnect` | `1216, 1116` 200 × 40 | **`1056`**, 1116 | **`800`**, 1116 |
+| `action-disconnect/label` ink x | 1240.38 | **1080.38** | **824.38** |
+| `audit-link` | `264, 1060` 240 × 20 | unchanged | unchanged |
+| `sync-now` | `1216, 1060` 200 × 40 | **`1056`**, 1060 | **`800`**, 1060 |
+| `sync-now/label` ink x | 1289.25 | **1129.25** | **873.25** |
+| `queue-row` rows ×5 | `264, 672/728/784/840/896` 1152 × 56 | **992** × 56 | **736** × 56 |
+| queue `text-block` (row-local) | `0, 8` 900 × 40 | **740** × 40 | **484** × 40 |
+| queue `label` / `meta` box w | 700 / 900 | **700 / 740** | **484 / 484** |
+| queue label ink / meta ink | 132.98 × 17.36 / 179.81 × 14.24 at x 264 | unchanged | unchanged |
+| queue chip (row-local x) | 1032 | **872** | **616** |
+| queue chip label ink x | 1318 | **1158** | **902** |
+| queue `divider` (5 hidden, row-local) | 1152 × 1 | **992 × 1** | **736 × 1** |
+| `div-queue` (4 frame dividers) | 1152 × 1 | **992 × 1** | **736 × 1** |
+| `dest-*` / `field-map` rows ×4 | `264, y` 1152 × 56 | **992** × 56 | **736** × 56 |
+| pref `row` / `label-block` | 1152 / 300 | **992** / 300 | **736** / 300 |
+| pref `value-block` (row-local) | `300, 0` 852 × 56 | **692** × 56 | **436** × 56 |
+| pref `value` box w | 852 | **692** | **436** |
+| pref `value` ink right edge | 1416 | **1256** | **1000** |
+| pref `value` ink x (dest "Connected") | 1357.03 | **1196.03** | **941.03** |
+| pref `value` ink x (field-map) | 1343.90 | **1182.90** | **927.90** |
+| pref `divider` | 1152 × 1 | **992 × 1** | **736 × 1** |
+| `focus-ring · field-map` / `ring` | `261, 309` 1158 × 62 | **998 × 62** | **742 × 62** |
+| `seg-athlete` | `264, 988` 300 × 40 | unchanged | unchanged |
+
+**1440 read-back.** Baseline snapshot of all 181 nodes incl. frame (box + `textBounds` ink) taken
+before the first write, diffed in later calls after the constraint pass and again after the clones
+were deleted: **0 geometry diffs, 0 ink diffs** across every `px/py/w/h` and `textBounds`; the only
+diffs are the **75 property values on 63 nodes** listed above. Frame stays `1440 × 1172` at
+`438, 54268`, `flex = null`, 33 direct children. No new node; no drawn node resized; no master
+edited; 0 interactions added.
+
+**Nodes that follow — 108 of the 180 descendants at 1280 and 113 at 1024 (path-compared at ±0.02 px
+against fresh resized clones; the 1024 set is the 1280 set plus the five queue-row labels, which are
+capped at 700 at 1280 and shrink to 484 at 1024)**: header 9 (`screen-header`, `bottom-rule`,
+`title-block`, `title`, `subtitle`, `menu-slot` + its 3 dots); 5 overlines; 4 toggle rows × 6
+(`row`, `label`, hidden `state`, `switch-slot`, `switch`, `knob`); 8 frame-level dividers (4 toggle
+plus 4 `div-queue`); `action-disconnect` + its label box 2; 5 queue rows × 7 (`row`, `text-block`, `meta`,
+chip + dot + chip label, hidden `divider`; × 8 at 1024 with `label`); 4 pref rows × 5 (`row`,
+`value-block`, `value`, `divider`); `sync-now` + `bg` + `label` 3; `focus-ring` + `ring` 2. Of the
+180 descendants, **72 keep their drawn box at 1280 and 67 at 1024**: the fixed 240 rail subtree
+(37), `seg-athlete` + its 6 children (7), the four pref `label-block`s + labels + hidden `meta` +
+hidden `chevron` (16), header `back` + `chevron` (2), `audit-link` (1), the four hidden toggle
+`meta`s (4), and the five queue labels at 1280 (5; they follow at 1024). Visible text ink moves only
+where its anchor is centred or right-aligned — **11 visible texts** (action-disconnect label, 5
+chip labels, `sync-now` label, 4 pref values); left-aligned ink stays at its x, and **0 text ink
+sizes change at either width (no wrap)**.
+
+**Off-canvas clones — `1280 × 1172`, `1024 × 1172` and a height proof `1440 × 1300`, created after
+the final write, measured in calls separate from creation and from the write, then deleted**
+(`TMP-L10-1280` at `2500, 54268`, `TMP-L10-1024` at `3900, 54268`, `TMP-L10-1300H` at `5300,
+54268`):
+
+| measure | 1440 × 1172 (source) | 1280 × 1172 | 1024 × 1172 | 1440 × 1300 |
+|---|---|---|---|---|
+| nodes measured | 181 | 181 | 181 | 181 |
+| box outside frame (visible) | 0 | **0** | **0** | **0** |
+| box outside parent (visible) | 9 | **9** | **9** | **9** |
+| box outside parent (incl. hidden) | 13 | **13** | **13** | **13** |
+| text ink outside frame (visible) | 0 | **0** | **0** | **0** |
+| text ink outside parent (visible) | 8 | **8** | **8** | **8** |
+| text ink overlaps (pairwise, visible) | 0 | **0** | **0** | **0** |
+| text ink sizes changed (wrap) | — | **0** | **0** | **0** |
+| `cmp / screen-header` | 0, 0 1440 × 64 | **1280 × 64** | **1024 × 64** | 1440 × 64 |
+| `title-block` w / `menu-slot` x | 1036 / 1376 | **876 / 1216** | **620 / 960** | 1036 / 1376 |
+| toggle `label` w / `switch-slot` x | 1000 / 1108 | **840 / 948** | **584 / 692** | 1000 / 1108 |
+| `queue-row` w / `text-block` w | 1152 / 900 | **992 / 740** | **736 / 484** | 1152 / 900 |
+| queue label / meta box w | 700 / 900 | **700 / 740** | **484 / 484** | 700 / 900 |
+| queue chip x (row-local) | 1032 | **872** | **616** | 1032 |
+| pref `value-block` w / value ink end | 852 / 1416 | **692 / 1256** | **436 / 1000** | 852 / 1416 |
+| `focus-ring · field-map` | 261, 309 1158 × 62 | **998 × 62** | **742 × 62** | 1158 × 62 |
+| `action-disconnect` | 1216, 1116 | **1056**, 1116 | **800**, 1116 | 1216, **1244** |
+| `sync-now` / `audit-link` y | 1060 / 1060 | 1060 / 1060 | 1060 / 1060 | **1188 / 1188** |
+| `cmp / nav-rail` / `nav-edge` | 240 × 1116 / 1 × 1116 | unchanged | unchanged | **240 × 1244 / 1 × 1244** |
+| rail `spacer` h / `rail-foot` y | 684 / 940 | unchanged | unchanged | **812 / 1068** (+128 on its 12 children) |
+| `seg-athlete` | 264, 988 300 × 40 | unchanged | unchanged | unchanged |
+
+The 9 visible box out-of-parent nodes, the 13 incl. hidden and the 8 visible ink out-of-parent
+nodes are **pre-existing and identical at every width**: `sync-now/label` is a 40-high box at
+y 0.8 inside the 40-high button (master-drawn), the four pref `label-block`s and `value-block`s are
+56 high in the 55-high `row` (master-drawn), the three rail device texts ink 14.25 high in 14-high
+boxes and the five queue-row labels ink 0.48 px above the 40-high `text-block` (glyph overshoot,
+`clipContent = false`). The four hidden pref `chevron`s are the extra 4 hidden out-of-parent boxes
+and are also **outside the frame already at 1440** (`value-block`-local x 1128 → frame x 1692,
+hidden, drawn there before this pass) — identical at all widths. No new overflow, no new ink
+collision, no text wrap.
+
+**Height proof.** At `1440 × 1300` **22 descendants (23 incl. frame)** follow: the rail subtree 16
+(`nav-rail` 240 × 1244, `nav-edge` 1 × 1244, `spacer` 684 → **812**, `rail-foot` y 940 → **1068**
+plus its 12 children y +128), `action-disconnect` y 1116 → **1244** + its label (ink y 1127.79 →
+1255.78), `sync-now` y 1060 → **1188** + `bg` + `label`, `audit-link` y 1060 → **1188** (ink
+1189.52). The bottom insets hold: action-disconnect **16**, sync-now **72**, audit-link **92**,
+rail **56**. The other 158 descendants keep their drawn y; the frame has no bottom bar or scrim.
+
+**Findings (pre-existing or left open, not fixed here — 1440 boxes and copy are frozen):**
+
+- **Queue-row copy is duplicated across all five rows.** Every `queue-row` carries the same label
+  `Metadata (FTP, max HR)` and meta `FTP 285 vs 292 W · 1 field differs · open ›`; only the chip
+  labels differ (`Conflict`, `Queued`, `Uploading`, `Queued`, `Importing`). The coverage matrix
+  describes per-destination queue rows (`Strava upload`, `Garmin Connect` …). Not changed here —
+  copy at 1440 is frozen; recorded as a content defect, not a layout one.
+- **Hidden pref `chevron`s cannot follow.** Absolute at `value-block`-local x 1128 (24 × 56), they
+  stay at frame x 1692 as `value-block` shrinks to 692 / 436 — already outside the 1440 frame before
+  the pass, hidden at all widths (box outside frame incl. hidden = 4 everywhere). Same class as the
+  §8 `pref-row-wide` note (chevron hidden, right inset 0).
+- **Capped fill on the queue-row texts is a local override.** `label` (`maxWidth 700`) and `meta`
+  (`maxWidth 900`) sit in a flex **column** whose `fix` widths §8 never gave a cap; the 10 copies
+  here got `horizontalSizing = fill` + cap. The queue-row master and its other copies still carry
+  the uncapped 700/900 and would overflow a 484-wide `text-block` on any other frame until the
+  family card lands.
+- **Queue-row second and fourth copies carried chip `left`.** `row-download-q` and
+  `row-upload-q` read `chip` `left` while the other three and §8 read `right`; the two overrides
+  are fixed here (right inset 0, inside the flex row the `leftMargin 132` was already doing the
+  work).
+- **`sync-now` sits at y 1060 and `action-disconnect` at 1116 with 16 px to the frame bottom**;
+  their bottom anchors (72 / 92 / 16 insets) are instance-level frame overrides. `sync-now` and
+  `audit-link` share the 1060 row (button 40 high, link box 20 high) and move together at +128 on
+  the taller clone.
+- **Masters untouched.** `screen-header`, `nav-rail`, `toggle-row`, `queue-row`, `pref-row-wide`,
+  `segmented-3`, `button-secondary`, `focus-ring` masters still carry their original constraints on
+  the children touched here; the 75 writes are instance/frame overrides on L10 only. Other frames
+  using these instances still need the same overrides until the family card lands.
+- **No dialog, no bottom bar, no notice rail on this page** — the §7/§8 masters present here are
+  the shell, the rows (`toggle-row`, `queue-row`, `pref-row-wide`), `segmented-3`,
+  `button-secondary` and `focus-ring`; there is no `dialog`/`notice-dialog`/`bottom-bar` instance to
+  exercise.
+
+**Cleanup.** Clones `TMP-L10-1280`, `TMP-L10-1024`, `TMP-L10-1300H` removed; page back to
+**170 roots**, **0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**; source re-read in
+a later call: 181 nodes incl. frame, 0 geometry / 0 ink diffs, frame `1440 × 1172` at `438, 54268`,
+`flex = null`, 33 direct children, 18 instance roots; L10 carries its 8 interactions (7
+navigate-to, 1 open-overlay); no export files written to `docs/penpot/exports`.
