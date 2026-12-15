@@ -1478,9 +1478,11 @@ masters and re-passes the copies.
 - **`setup-column` floor.** At 1024 it is 224 wide with 25 / 25 px between − / slot / +; below 1024
   it keeps shrinking until the 174 control floor (frame 974). No wrap/stack rule is stored below
   that; `PLANNED DURATION` ink 95.57 is still 128 px inside the 224 box.
-- **`devices` is a fixed 488 × 321 hand-built table** (columns at 0 / 176 / 372, `head-status`
-  372…488) and moves as a whole without shrinking. Making it fluid is a table-master/card of its
-  own (`device-table-row-wide` is 1152 and does not describe this 488 table), not a frame constraint.
+- **`devices` was a fixed 488 × 321 hand-built table — fixed** (card `t_8c76b6c4`, see the
+  defect-fix subsection at the end). It now sits in a flex `setup-row` with `setup-column` and
+  shrinks 488 → 484 → 356 at 1280 / 1024; its columns scale proportionally and the dots stay
+  8 × 8 round in 16-wide slot wrappers. Measurements and the ~964 single-line floor are recorded
+  in the subsection.
 - **`cmp / stepper` instances are 640 × 96 here** (the master stays 640). Their internals now adapt
   through constraints on the three copies — no master edit. Other frames with `cmp / stepper`
   (`L06`, `L07`) still read `left` on those children and need the same 5 writes per instance when
@@ -1970,10 +1972,11 @@ the whole instrument column (26 nodes) keep their drawn y and width (41 unchange
 
 **Findings (pre-existing, not created by this pass, not fixed here — 1440 boxes are frozen):**
 
-- **The instrument column is a fixed 592-wide board.** It does not shrink; constraints cannot
-  centre a fixed width, which is what the `ride-column` flex wrapper is for. Floor: equal
-  24 px margins need frame **640** (`592 + 2 × 24`); below 592 the column would clip. No
-  shrink, reflow or 1-up stat rule is stored below that.
+- **The instrument column was a fixed 592-wide board — fixed** (card `t_8c76b6c4`, see the
+  defect-fix subsection at the end). The three blocks are now `fill` + `maxWidth 592` in the
+  flex `ride-column` with 24 px horizontal padding; they still read 592 at 1440 / 1280 / 1024 /
+  640 and shrink together below 640 (552 at 600, 432 at 480). The text-driven single-line floor
+  is frame **387.6**; below that no 1-up stat rule is stored.
 - **Value ink is taller than its box, as drawn at 1440.** `stat-elapsed/value` is 64/700 in a
   420 × 72 box at y 144; its ink is **88.1** high (135.95 … 224.05). It stays inside
   `stat-elapsed` (120 … 272) and 8.36 px clear of `sub` ink (232.41), and does not change at
@@ -2974,11 +2977,10 @@ rail **56**. The other 158 descendants keep their drawn y; the frame has no bott
 
 **Findings (pre-existing or left open, not fixed here — 1440 boxes and copy are frozen):**
 
-- **Queue-row copy is duplicated across all five rows.** Every `queue-row` carries the same label
-  `Metadata (FTP, max HR)` and meta `FTP 285 vs 292 W · 1 field differs · open ›`; only the chip
-  labels differ (`Conflict`, `Queued`, `Uploading`, `Queued`, `Importing`). The coverage matrix
-  describes per-destination queue rows (`Strava upload`, `Garmin Connect` …). Not changed here —
-  copy at 1440 is frozen; recorded as a content defect, not a layout one.
+- **Queue-row copy was duplicated across all five rows — fixed** (card `t_8c76b6c4`, see the
+  defect-fix subsection at the end). Each row now carries its own label and meta, using the
+  wording already drawn on `12 Sync` and recorded in `dsn-07-sync.md` / `coverage-matrix.md`;
+  only text overrides were written, geometry unchanged.
 - **Hidden pref `chevron`s cannot follow.** Absolute at `value-block`-local x 1128 (24 × 56), they
   stay at frame x 1692 as `value-block` shrinks to 692 / 436 — already outside the 1440 frame before
   the pass, hidden at all widths (box outside frame incl. hidden = 4 everywhere). Same class as the
@@ -3430,4 +3432,115 @@ their drawn y / height; there is no bottom bar or scrim on this screen.
 in a later call: 138 nodes incl. frame (132 pre-existing + 6 `sync-cell` wrappers), 0 geometry /
 0 ink diffs, frame `1440 × 900` at `438, 26772`, `flex = null`, 5 direct children, 6 instance
 roots; L12 carries its 12 interactions (11 navigate-to, 1 open-overlay); no export files written to
+`docs/penpot/exports`.
+
+### Defect fixes — L10 queue copy, L02 devices table, L05 instrument column — 2026-12-15
+
+Card `t_8c76b6c4`. File `V01.1`, page `Page 1`; page **170 roots**, **0 `TMP-`**, **625
+interactions**, **0 dangling**; no export; no master edited. Every write was read back in a later
+call, and the off-width proofs were measured on fresh clones created after the writes and then
+removed. 1440 read-back against pre-write snapshots matched by shape id: **L02** 129 → 135 nodes,
+**0 geometry / 0 ink diffs**; **L05** 58 nodes, **0 geometry / 0 ink diffs**; **L10** 181 nodes,
+**0 geometry diffs**, 8 text diffs and the 8 ink diffs they cause (four rows' label and meta).
+Frames unmoved: `L02` at `438, 3876`, `L05` at `438, 20988`, `L10` at `438, 54268`.
+
+**a · `L10 Sync` — the five queue rows get their own copy.** Before, every `queue-row` carried the
+same label `Metadata (FTP, max HR)` and the same meta `FTP 285 vs 292 W · 1 field differs · open ›`;
+only the chip labels differed (`Conflict`, `Queued`, `Uploading`, `Queued`, `Importing`). The copy
+written is the wording already drawn on the phone `12 Sync` rows (`row-download-state`,
+`row-library-state`, `row-upload-state`, `row-import-state`, re-read before the write) and recorded
+in `dsn-07-sync.md` / `coverage-matrix.md`. Eight text overrides on the four rows' `text-block`
+children (`label` and `meta`); no node, box or size changed, chips untouched, `row-metadata-q`
+kept as drawn.
+
+| row (frame y at 1440) | chip | label | meta | label ink | meta ink |
+|---|---|---|---|---|---|
+| `row-metadata-q` (672) | Conflict | `Metadata (FTP, max HR)` | `FTP 285 vs 292 W · 1 field differs · open ›` | 132.98 | 179.81 |
+| `row-download-q` (728) | Queued | `Workout download` | `3 workouts · next attempt in 2 h` | 106.58 | 144.38 |
+| `row-library-q` (784) | Uploading | `Workout library` | `12 of 84 · 45 s left` | 87.55 | 77.78 |
+| `row-upload-q` (840) | Queued | `Strava upload` | `Later · next attempt 15:10` | 77.88 | 117.39 |
+| `row-import-q` (896) | Importing | `Garmin Connect` | `importing 12 of 40 · cancel?` | 90.55 | 124.78 |
+
+On a `TMP-L10-1024` clone the `text-block` is 484 wide and every label and meta stays one line
+(label ink height 17.36, meta 14.24; widest meta ink **144.38** in 484, widest label **132.98**).
+No meaning was changed: the chip labels were already the five states. Doc drift noticed but not
+edited here: `dsn-07-sync.md`'s queue table still describes the older four-row set with
+`Ride upload · Failed · HTTP 429 · next attempt 15:10`, while the live `12 Sync` and `L10 Sync`
+carry the five rows above (`coverage-matrix.md` records the Strava / Garmin rows).
+
+**b · `L02 Ready to ride` — `devices` is now fluid.** Before: `devices` was `right`-anchored at a
+fixed **488 × 321** and moved as a whole (at 1280 it sat at frame x 768, at 1024 at 512), while
+`setup-column` absorbed the whole delta (640 → 480 → 224). After: one new transparent
+`setup-row` board (`264, 104`, **1152 × 452**, flex **row**, `columnGap 24`, `alignItems start`,
+`leftright` on the frame, `fills = []`, `strokes = []`, `clipContent = false`) wraps
+`setup-column` and `devices` as two `fill` children capped at their drawn widths (`maxWidth 640` /
+`488`). Caps reproduce 640 / 488 at 1440; below 1440 the two columns split the content delta
+**equally**. `devices` follows internally through `constraintsHorizontal = scale` on its 18 texts
+and on five new transparent `16 × 56` `row-N-dot-slot` boards (`left`/`top` on the 8 × 8 dot
+inside, so the dots stay round 8 × 8 as on L12's `sync-cell`), and `leftright` on its 6 dividers.
+
+| measure | 1440 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| frame | 1440 × 900 | 1280 × 900 | 1024 × 900 |
+| `setup-row` | `264, 104` 1152 × 452 | `264, 104` **992** × 452 | `264, 104` **736** × 452 |
+| `setup-column` | `264, 104` 640 × 452 | `264, 104` **484** × 452 | `264, 104` **356** × 452 |
+| `devices` | `928, 104` 488 × 321 | `772, 104` **484** × 321 | `644, 104` **356** × 321 |
+| gap `setup-column` → `devices` / `devices` right inset | 24 / 24 | **24 / 24** | **24 / 24** |
+| devices columns cat / device / status (x, box w) | `0`, 170 · `176`, 176 · `372`, 116 | `0`, **168.61** · `174.56`, **174.56** · `368.95`, **115.05** | `0`, **124.02** · `128.39`, **128.39** · `271.38`, **84.62** |
+| dividers (6) | 488 wide | **484** | **356** |
+| dot slots / dots | `356`, 16 wide · 8 × 8 | `353.08`, **15.87** · **8 × 8** | `259.7`, **11.67** · **8 × 8** |
+| widest ink vs box (cat / device / status) | 112.76 / 170 · 117.5 / 176 · 67.96 / 116 | 112.76 / 168.61 · 117.5 / 174.56 · 67.96 / 115.05 | 112.76 / 124.02 · 117.5 / 128.39 · 67.96 / 84.62 |
+| 3 × `cmp / stepper` / `cmp / segmented` / `duration-derived` w | 640 | **484** | **356** |
+| stepper `value-slot` x / `btn-plus` x | 277 / 596 | **199 / 440** | **135 / 312** |
+| segmented options | 320 / 320 | **242 / 242** | **178 / 178** |
+
+Header cell edges equal the row status edges at every width (`head-status` x 372 / 368.95 /
+271.38 = `row-N-status` x) because both read `scale` on the same board. On both clones: **0 text
+wraps** in `devices` (all ink heights 16.02 / 16.83), **0 text-ink overlaps** across the frame,
+and box-out-of-parent count unchanged at the pre-existing 3 (`duration-derived` `value`/`unit`,
+`action-go/label`). Floor: below 1440 the columns split equally, so `devices` = `(frame − 312) / 2`
+and the `device` column ink 117.5 needs `devices` ≥ 325.8 → frame **~964** for single-line rows
+(1024 leaves 30 px slack; `setup-column`'s control floor 174 → frame 660). No stack/1-up rule is
+stored below that and nothing narrower than 1024 was measured. Writes: 34 property changes on 32
+nodes (1 `setup-row` constraint + 4 `layoutChild` sizings + 18 text `scale` + 6 divider
+`leftright` + 5 slot `scale`); 6 new nodes (`setup-row` + 5 dot slots), 7 reparents
+(`setup-column`, `devices`, 5 dots), L02 direct frame children 7 → 6, nodes 129 → 135.
+
+**c · `L05 Free ride` — the 592 instrument column now shrinks.** Before: the three blocks
+`stat-elapsed` (592 × 152), `stat-grid` (592 × 220) and `sim-hint` (592 × 44) were `fix` children
+of the flex `ride-column` (`column` / `rowGap 28` / `alignItems center`) and kept 592 at every
+frame width. After: each block is `horizontalSizing = fill` + `maxWidth 592`, and `ride-column`
+gets `horizontalPadding 24`. At 1440 / 1280 / 1024 the blocks still read 592 centred (x 424 / 344 /
+216) and at 640 the inner width is exactly 592 with 24 px margins; below 640 the blocks shrink
+together and hold the 24 px margins (24…W−24). Inside: `stat-elapsed/value` and `sub` `leftright`;
+the four stat cells `scale` (position and width, so the 16 px gap scales with them), each cell's
+`label` `leftright` and `avg` `right` (16 inset); `value`, `unit`, elapsed `label` keep their drawn
+left offsets. 21 property writes on 18 nodes (1 `horizontalPadding` + 6 on the 3 blocks + 2 on
+`stat-elapsed` children + 4 cells + 4 labels + 4 avgs); no new node, 58 nodes unchanged.
+
+| measure | 1440 | 1280 | 1024 | 640 | 600 | 480 | 400 | 390 |
+|---|---|---|---|---|---|---|---|---|
+| blocks x, w | 424, 592 | 344, 592 | 216, 592 | 24, 592 | **24, 552** | **24, 432** | **24, 352** | **24, 342** |
+| stat cell w / gap | 288 / 16 | 288 / 16 | 288 / 16 | 288 / 16 | **268.54 / 14.92** | **210.16 / 11.68** | **171.24 / 9.52** | **166.38 / 9.24** |
+| `stat-elapsed/value` box w | 420 | 420 | 420 | 420 | **380** | **260** | **180** | **170** |
+| `stat-elapsed/sub` box w | 592 | 592 | 592 | 592 | 552 | 432 | 352 | 342 |
+| cell `label` box w (widest ink 57.22) | 180 | 180 | 180 | 180 | 160.54 | 102.16 | 63.24 | 58.38 |
+| min value → `avg` ink gap across the 4 cells | 152.69 | 152.69 | 152.69 | 152.69 | **132.23** | **74.85** | **35.93** | **31.07** |
+
+The instrument subtree has **0 ink overlaps** and **0 ink outside a parent box** at every tested
+width, and every text keeps its drawn ink height (labels 14.25, values 42.74, units/avgs 16.83,
+elapsed 88.1 / 19.43) — no wrap down to frame 390. Floor: the widest cell label `RESISTANCE` ink
+57.22 meets the `label` box `288r − 108` at `r = 0.57368`, i.e. frame **387.6** (`592r + 48`);
+at 390 the slack is 1.16 px, at 400 it is 6.02 px. Below that the label wraps; no 1-up stat rule is
+stored. **Outside the column, narrow-frame limits are unchanged and open:** the topbar (only
+sized ≥ 1024 in the responsive pass) wraps its `name` to 2 lines at 480 / 400 and the bottom-bar
+device group, anchored `right`, runs into `pause/label` at 600 (`device-0`) and 480 / 400
+(`device-1` / `device-2`) — pre-existing right-anchor behaviour, not created by this card; the
+subtree proof at 600 / 480 / 400 / 390 is on the instrument column.
+
+**Cleanup.** Clones `TMP-L02-1280`, `TMP-L02-1024`, `TMP-L05-1280`, `TMP-L05-1024`,
+`TMP-L05-640`, `TMP-L05-600`, `TMP-L05-480`, `TMP-L05-400`, `TMP-L05-390`, `TMP-L10-1024`
+removed; page back to **170 roots**, **0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0
+dangling**; source re-read in a later call: L02 135 nodes, L05 58 nodes, L10 181 nodes — 0
+geometry diffs at 1440 against the pre-write snapshots; no export files written to
 `docs/penpot/exports`.
