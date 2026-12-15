@@ -4386,3 +4386,118 @@ inside the rows.
 **Cleanup.** Clones `TMP-CCL-1280`, `TMP-CCL-1024`, `TMP-CNL-1280`, `TMP-CNL-1024`, `TMP-FOL-1280`,
 `TMP-FOL-1024`, `TMP-CNP-320`, `TMP-CNP-480` removed; page back to **170 roots**, **0 `TMP-`**,
 **625 interactions** (506 / 85 / 34), **0 dangling**; no export files written to `docs/penpot/exports`.
+
+### DSN-10 · Cluster — cluster / link step laptop + phone / no quorum — frame-level constraints, 1280/1024 and 320/480 measured — 2026-12-15
+
+Card `t_327c49f9`. File `V01.1`, page `Page 1`. Four root boards, `frame.flex` **still `null`**:
+`DSN-10 · Cluster — laptop` (`438, 39192`, 1440 × 900, 158 nodes, 37 direct children), `link step
+— laptop` (`438, 40140`, 1440 × 900, 168, 4), `link step — phone` (`0, 40788`, 390 × 844, 73, 15),
+`no quorum — laptop` (`438, 41088`, 1440 × 900, 141, 29). Page **170 roots**, **625 interactions**
+(506 navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**, **0 `TMP-`**; no export;
+no master edited.
+
+**Mechanism.** 67 constraint property writes (23 / 7 / 16 / 21) — property writes only: no resize,
+no layout mode, no `layoutChild` change, no master edit. All four frames are hand-built absolute
+boards (`flex = null`); the rows they hold are `cmp / cluster-row-wide` / `cluster-row-phone`
+instances whose internals (`rule` / `controls` `leftright`, `fence` / `state` `right`, phone
+`name` / `meta` `leftright`, `state` `right`) were already set by the masters. `link step —
+laptop` already carried the `cluster-block` instance (`264, 124`, `leftright` / `top`) and needs
+only its chrome and notice band; `Cluster — laptop` and `no quorum — laptop` still carry the
+pre-shell `cmp / nav-rail` + `cmp / screen-header` chrome (like controller change and the three
+other cluster frames), which 4 writes make fluid per frame. On `link step — phone` every direct
+child except the 120-wide `cmp / chip-status` takes `leftright` / `top`.
+
+**Per-child constraints written:**
+
+| frame | children and constraints |
+|---|---|
+| `Cluster — laptop` (23) | `cmp / nav-rail` `left`/`topbottom`; its `nav-edge` `left`/`topbottom`; `cmp / screen-header` `leftright`/`top`; its `bottom-rule` `leftright`/`top`; `rule-sec-members`, `rule-sec-quorum`, `rule-sec-leases`, `rule-sec-replica` `leftright`/`top`; `sec-leases` `leftright`/`top`; `cap-members-4`, `-5`, `cap-leases-4`, `-5`, `cap-replica-5` `right`/`top`; 9 rows `member-0..2`, `lease-0..2`, `replica-0..2` `leftright`/`top` |
+| `link step — laptop` (7) | `cmp / nav-rail` `left`/`topbottom`; its `nav-edge` `left`/`topbottom`; `cmp / screen-header` `leftright`/`top`; its `bottom-rule` `leftright`/`top`; `notice-band` `leftright`/`top`; its `band-rule`, `cmp / notice-row` `leftright`/`top`; `cluster-block` stays `leftright`/`top` |
+| `link step — phone` (16) | `cmp / screen-header-phone`, `notice-band`, `sec-members`, `sec-leases`, `sec-replica`, 8 × `cmp / cluster-row-phone`, `store-line` `leftright`/`top`; inside `notice-band`: `band-rule`, `cmp / notice-row` `leftright`/`top`; `cmp / chip-status` kept `left`/`top` (120 × 24) |
+| `no quorum — laptop` (21) | `cmp / nav-rail` `left`/`topbottom`; its `nav-edge` `left`/`topbottom`; `cmp / screen-header` `leftright`/`top`; its `bottom-rule` `leftright`/`top`; `notice-band` `leftright`/`top`; its `band-rule`, `cmp / notice-row` `leftright`/`top`; `rule-sec-members`, `rule-sec-quorum`, `rule-sec-leases` `leftright`/`top`; `cap-members-4`, `-5`, `cap-leases-4`, `-5` `right`/`top`; 6 rows `member-0..2`, `lease-0..2` `leftright`/`top`; `cmp / statement-block` `leftright`/`top` (its `rule` and `line-0..5` already `leftright`; `label` stays `left`); `sec-leases` kept `left`/`top` |
+
+**Drawn-size read-back.** Baseline snapshot of all four subtrees before the write (158 / 168 / 73 /
+141 nodes, stored in the plugin `storage`), path-diffed in later calls after the write and again
+after the clones were deleted: **0 geometry, 0 ink, 0 text / fill / visibility / layoutChild diffs**;
+only the 67 constraint values differ (23 / 7 / 16 / 21). Frames stay at their drawn boxes and
+`flex = null`.
+
+**Off-canvas clones — 10 created / 10 deleted** (8 first pass: A/B/D at 1280 & 1024, C at 320 & 480;
+then 2 fresh `no quorum` clones after the `sec-leases` revert, see trap), measured in calls separate
+from the write and from clone creation, then deleted.
+
+| measure | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| A `rule-sec-*` / 9 rows | x 264, 1152 | **264, 992** | **264, 736** |
+| A trailing caps `-4` / `-5` box x (and ink x) | 1172 / 1288 | **1012 / 1128** | **756 / 872** |
+| A `sec-leases` box / ink right | 1152 / — | **992** / 866.94 | **736** / 866.94 |
+| A/B/D `cmp / nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| A/B/D `cmp / screen-header` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280 × 64 / 1280 × 1** | **1024 × 64 / 1024 × 1** |
+| A/B/D header `title-block` w / `menu-slot` x | 1036 / 1376 | **876 / 1216** | **620 / 960** |
+| B `cluster-block` | `264, 124` 1152 × 774 | **992 × 774** | **736 × 774** |
+| B `notice-band` / `band-rule` / `notice-row` | 1152 × 56 / 1152 × 1 / 1152 × 44 | **992** | **736** |
+| D `notice-band` / `band-rule` / `notice-row` | 1152 × 56 / 1152 × 1 / 1152 × 44 | **992** | **736** |
+| D `rule-sec-*` / 6 rows | x 264, 1152 | **264, 992** | **264, 736** |
+| D trailing caps `-4` / `-5` box x (ink x) | 1172 / 1288 | **1012 / 1128** | **756 / 872** |
+| D `sec-leases` box / x | 400 at 264 | **400 at 264** (unchanged) | **400 at 264** (unchanged) |
+| D `cmp / statement-block` / `rule` / `line-0` | 1152 / 1152 / 1128 | **992 / 992 / 968** | **736 / 736 / 712** |
+| A/B chip `cmp / chip-status` | 120 × 24 | unchanged | unchanged |
+| D chip `cmp / chip-status` | 168 × 24 | unchanged | unchanged |
+
+**`link step — phone` (390 drawn / 320 / 480):**
+
+| measure | 390 × 844 | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| `cmp / screen-header-phone` | `16, 16` 358 × 48 | `16, 16` **288 × 48** | `16, 16` **448 × 48** |
+| header `title-block` w / `action-slot` x | 246 / 330 | **176 / 260** | **336 / 420** |
+| `notice-band` / `band-rule` / `notice-row` | `16, 64` 358 × 56 / 358 × 1 / 358 × 44 | **288** | **448** |
+| notice `text-block` (x 40) | 334 | **264** | **424** |
+| `sec-members` / `sec-leases` / `sec-replica` | `16, y` 358 × 16 | **288 × 16** | **448 × 16** |
+| 8 × `cmp / cluster-row-phone` / its `rule` | `16, y` 358 × 64 / 358 × 1 | **288 × 64 / 288 × 1** | **448 × 64 / 448 × 1** |
+| row `name` / `meta` box (x 32) | 246 | **176** | **336** |
+| row `state` box x / ink right | 262 / 374 | **192 / 304** | **352 / 464** |
+| `cmp / chip-status` | `16, 776` 120 × 24 | unchanged | unchanged |
+| `store-line` box / ink right | 358 / 282.88 | **288** / 282.88 | **448** / 282.88 |
+
+0 visible box or ink outside the frame in any clone; text ink outside frame **0** at all 8 (plus the
+2 re-run) clones. A/B/D show **0 ink-ink collisions at 1280**. Rows fill in every block, the
+trailing 104 / 124 cells slide in on their `right` constraints, captions stay glued to them
+(cap-4/5 ink x = cell x at both widths).
+
+**Findings — left open, not created here.**
+
+- **`cmp / cluster-row-wide` collapses at 736 on the two hand-built laptop frames**: **13 ink pairs
+  on `Cluster — laptop`** at 1024 (`owns × fence` and `controls × state`, 9 rows, same master
+  collapse recorded for `cluster-block`) and **7 ink pairs on `no quorum — laptop`** (`owns × fence`
+  403.39 / 150.26 / 150.26 / 149.17 px², `controls × state` 912.96 / 690.44 / 690.44 px², 6 rows).
+  Both are 0 at 1280. Below 1152 the row needs a column-span/drop rule — a design decision.
+- **`store-line` wraps at 736 on `link step — laptop`** — same as controller change: 2 lines, and it
+  overlaps its `cmp / chip-status` label by **2.03 px** (`label×store-line` 147.19 px²); the clone
+  reports 14 ink pairs at 1024 (rows + that pair) and 0 at 1280.
+- **Trailing caption boxes overhang the frame (box, not ink).** `Cluster — laptop` at 1280: 3
+  `-5` boxes (x 1128, w 200) 48 px past the right edge; at 1024: 6 boxes (3 × `-3` at x 940, 116 px
+  past; 3 × `-5` at x 872, 48 px past). `no quorum — laptop`: 2 `-5` boxes at 1280; 4 boxes at 1024
+  (2 × `-3`, 2 × `-5`). Ink stays inside in every case (max ink right 1004.14 at 1024 on both).
+- **`sec-replica` keeps its 760-wide box on `Cluster — laptop`** — 24 px wider than the 736 block at
+  1024 (box ends at the frame edge; ink 347.59 inside), same class as the block master.
+- **Phone `cluster-row-phone` name × meta wraps inside the 64-high row** on `link step — phone`:
+  2 ink pairs = **2642.65 / 2511.58 px² at 320** and **199.55 / 184.50 px² at 480** (identical to
+  controller change — the row master's fixed 18/16 boxes), ink stays inside the row.
+- **All three laptop frames here still carry the pre-shell chrome** (`cmp / nav-rail` +
+  `cmp / screen-header`, not `cmp / laptop-shell`): the 7 chrome/band writes reproduce the shell
+  numbers at 1280 / 1024 (header 1280/1024, `title-block` 876/620, `menu-slot` 1216/960, rail
+  240 × 900, `nav-edge` 900 high). `link step`, `no quorum` and `Cluster` join the old-chrome
+  group (`pairing request`, `peripheral lost`, `share blocked`) that the shell card did not migrate.
+
+**Trap this pass measured.** **`leftright` on a 400-wide text box shrinks the box, not the column.**
+Written on `sec-leases` of `no quorum — laptop` (400 box at x 264, ink 148.49 wide) the clone read
+**240 wide at 1280** and **16 wide at x 248 at 1024** (ink right 412.49 → 264) — the text box
+collapses instead of filling. Reverted to `left`/`top` and re-measured on fresh clones: box
+**400 at 264 at both widths**, single line (ink height **16.02**), ink right 412.49. `leftright` is
+only correct for the 1152-wide `sec-leases` (frame A: 1152 → **992 → 736**, ink 866.94 inside);
+failover left its `sec-leases` alone for the same reason.
+
+**Cleanup.** Clones `TMP-CA-1280`, `TMP-CA-1024`, `TMP-CB-1280`, `TMP-CB-1024`, `TMP-CC-320`,
+`TMP-CC-480`, `TMP-CD-1280` (×2), `TMP-CD-1024` (×2) removed; page back to **170 roots**,
+**0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**; no export files written to
+`docs/penpot/exports`.
