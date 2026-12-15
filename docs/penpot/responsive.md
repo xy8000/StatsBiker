@@ -8802,3 +8802,81 @@ open-overlay / 34 close-overlay), **0 dangling**; source re-read in later calls:
 geometry / 0 ink / 0 text-fill-stroke-visibility-opacity diffs, frames unchanged, direct children
 12; interactions kept (Paused 2: `btn-1` → `L04 Summary`, `btn-2` → `DSN-14 · Resuming — laptop`;
 Resuming 1: `cmp / dialog — form` → `L03 Ride`); no export files written to `docs/penpot/exports`.
+
+### menu / Overflow — phone · Overflow — laptop — frame-level constraints (scrim full-bleed, card right-anchored), 320/480 and 1280/1024 measured — 2026-12-15
+
+Card `t_95857408`. File `V01.1`, page `Page 1`. Both root frames opened `flex = null` with every direct
+child `left`/`top` — **neither already responsive**, nothing skipped. Page **170 roots**, **0 `TMP-`**,
+**625 interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**; no export;
+no master edited; no node added or resized. Every write read back in a later call; the clones were
+created after the final write, measured in calls separate from creation and from the write, and deleted
+before the closing read-back.
+
+| frame | root x,y | drawn | nodes | direct | interactions |
+|---|---|---|---|---|---|
+| `menu / Overflow — phone` | `0, 67060` | 390 × 844 | 9 | 2 | 4 (`scrim` close-overlay; `item-export` → `DSN-11 · Export — phone`, `item-sync` → `12 Sync`, `item-diagnostics` → `DSN-09 · Diagnostics — phone`) |
+| `menu / Overflow — laptop` | `438, 72236` | 1440 × 900 | 9 | 2 | 4 (`scrim` close-overlay; `item-export` → `DSN-11 · Export — laptop`, `item-sync` → `L10 Sync`, `item-diagnostics` → `DSN-09 · Diagnostics — laptop`) |
+
+**Mechanism.** The overlay is two shapes: a full-bleed `scrim` (rectangle `#000000`, opacity 0.6) and
+the 190 × 136 `menu-card` board (`#161b22`, r8), right-aligned under the device's `⋯` slot — drawn at
+`184, 66` on the 390-wide phone (16 px right inset) and at `1226, 60` on the 1440-wide laptop (24 px
+right inset). Constraints only, frame stays layout-less:
+
+- **direct (2 nodes, 4 writes per frame)** — `scrim` **`leftright` + `topbottom`** (full-bleed surface,
+  covers any width and height); `menu-card` **`right` + `top`** (right inset kept: phone 16 → x 114 at
+  320 and 274 at 480; laptop 24 → x 1066 at 1280 and 810 at 1024; the card keeps its drawn 190 × 136
+  box — the card is anchored under the right-edge slot, it does not stretch).
+- **card internals — left as drawn** (`item-export` / `item-sync` / `item-diagnostics` 174 × 40 at
+  `8, 8 / 48 / 88`, their `item-label` 150 × 40 at `12, 0`, all `left`/`top`): the card never resizes,
+  so its rows and labels move with the card and need no constraint change. Label ink is one line at
+  every width: `Export ride · FIT` 88.35 × 17.36, `Sync` 26.79 × 17.36, `Diagnostics` 64.73 × 17.36
+  (ink offset `0, 11.52` in the 40-high label box, `va: center`), 0 wraps, 0 ink-width changes.
+
+**Writes (each frame).** **4 constraint property writes on 2 nodes** — 3 changed values (`scrim`
+`left→leftright` + `top→topbottom`, `menu-card` `left→right`) + 1 no-op (`menu-card` `top` re-write);
+**0 reparents, 0 new boards, 0 resizes**, 54 nested nodes across both frames untouched, `flex = null`.
+
+| measure | phone 390 × 844 (drawn) | 320 × 844 | 480 × 844 | 390 × 1200 (H proof) |
+|---|---|---|---|---|
+| frame / `scrim` | 390 × 844 | **320 × 844** | **480 × 844** | **390 × 1200** |
+| `menu-card` box | `184, 66` 190 × 136 | **`114, 66`** 190 × 136 | **`274, 66`** 190 × 136 | **`184, 66`** 190 × 136 |
+| right inset (W − cardX − 190) | 16 | **16** | **16** | **16** |
+| `item-export` / `-sync` / `-diagnostics` x | 192 / y 74 · 114 · 154 | **122** / y 74 · 114 · 154 | **282** / y 74 · 114 · 154 | **192** / y 74 · 114 · 154 |
+
+| measure | laptop 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 | 1440 × 1100 (H proof) |
+|---|---|---|---|---|
+| frame / `scrim` | 1440 × 900 | **1280 × 900** | **1024 × 900** | **1440 × 1100** |
+| `menu-card` box | `1226, 60` 190 × 136 | **`1066, 60`** 190 × 136 | **`810, 60`** 190 × 136 | **`1226, 60.01`** 190 × 136 |
+| right inset (W − cardX − 190) | 24 | **24** | **24** | **24** |
+| `item-export` / `-sync` / `-diagnostics` x | 1234 / y 68 · 108 · 148 | **1074** / same y | **818** / same y | **1234** / y 68.01 · 108.01 · 148.01 |
+
+**Off-canvas clones — 320 × 844 / 480 × 844 / 390 × 1200 and 1280 × 900 / 1024 × 900 / 1440 × 1100,
+created after the final writes at x 6000 / 7600 / 9200 and 12000 / 13600 / 15200 with the source y,
+measured in a call separate from creation and from the write, then deleted**
+(`TMP-MENU-P-320/480/390H`, `TMP-MENU-L-1280/1024/1440H`):
+
+| clone | nodes | box out frame vis / all | box out parent vis / all | ink out frame | ink pairs | wraps / ink-width changes |
+|---|---|---|---|---|---|---|
+| phone @320 | 9 | 0 / 0 | 0 / 0 | 0 | 0 | 0 / 0 |
+| phone @480 | 9 | 0 / 0 | 0 / 0 | 0 | 0 | 0 / 0 |
+| phone @390×1200 | 9 | 0 / 0 | 0 / 0 | 0 | 0 | 0 / 0 |
+| laptop @1280 | 9 | 0 / 0 | 0 / 0 | 0 | 0 | 0 / 0 |
+| laptop @1024 | 9 | 0 / 0 | 0 / 0 | 0 | 0 | 0 / 0 |
+| laptop @1440×1100 | 9 | 0 / 0 | 0 / 0 | 0 | 0 | 0 / 0 |
+
+- **0 ink pairs** at every width: the three labels sit in 40-high rows 40 px apart (ink 17.36 high),
+  no overlap of text with text; both shapes are full-bleed scrim + card, no cross pair.
+- **`menu-card` y reads 60.01 (rows 68.01 / 108.01 / 148.01) in the 1440 × 1100 height proof only** —
+  0.01 px resize rounding on the vertical axis of the clone; exact 60 on 1280 × 1024 and on both
+  sources. `top` constraint kept the drawn y at every height (scrim grew 900 → 1100).
+
+**Drawn-size read-back.** Baseline snapshot of both 9-node subtrees before the first write (stored in
+the plugin `storage` under `t_95857408_base`), diffed by id in a later call after clone cleanup:
+**0 geometry / 0 ink / 0 text / 0 visibility / 0 fill-stroke-opacity diffs, 0 added, 0 missing** on
+both frames; the only changed fields are the constraints (`scrim` `left/top → leftright/topbottom`,
+`menu-card` `left/top → right/top`). Frames stay at `390 × 844` at `0, 67060` and `1440 × 900` at
+`438, 72236`, `flex = null`, direct children 2.
+
+**Cleanup.** All 6 clones removed; page back to **170 roots**, **0 `TMP-`**, **19,064 shapes**, **625
+interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**; interactions
+kept on both sources (4 each, listed above); no export files written to `docs/penpot/exports`.
