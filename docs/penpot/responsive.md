@@ -8078,3 +8078,298 @@ frame resize; the plain text layers are read directly.
 navigate-to / 85 open-overlay / 34 close-overlay), 0 dangling; sibling `DSN-02 · Stale — laptop
 ride` unchanged (`axis-power-unit` still graph-local 40, 66); re-read in a later call; no master
 edit, no new node, no export.
+
+### DSN-03 · Notice dialog — phone · Rail — laptop ride · Rail — three notices · Setpoint — laptop ride — frame-level + nested constraints, 320/480 and 1280/1024 measured — 2026-12-15
+
+Card `t_30ef20ef`. File `V01.1`, page `Page 1`. Four root boards, all `frame.flex = null` with every
+direct child `left`/`top` when opened — none already responsive, none skipped. Page **170 roots**,
+**0 `TMP-`**, **625 interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay), **0
+dangling**; page shapes 19,002 → **19,038** (**36 new transparent boards**: 12 per laptop ride
+frame — `plot` 1, `xlabel-slot-*` 6, `session-cell-*` 5); no export; no master edited. Total
+**330 constraint property writes on 323 nodes** (294 on 287 pre-existing nodes + 36 on the 36 new
+boards) plus **2 `layoutChild.horizontalSizing` fills** on the phone.
+
+| frame | root x,y | drawn | nodes | direct | interactions |
+|---|---|---|---|---|---|
+| `DSN-03 · Notice dialog — phone` | `0, 16840` | 390 × 844 | 105 → 105 | 3 | 2 (`slot-primary`, `action-primary` → `DSN-14 · Paused — phone`) |
+| `DSN-03 · Rail — laptop ride` | `438, 10560` | 1440 × 900 | 165 → **177** | 9 | 1 (`pause` → `DSN-14 · Paused — laptop`) |
+| `DSN-03 · Rail — three notices` | `438, 11508` | 1440 × 900 | 166 → **178** | 9 | 1 (`pause` → `DSN-14 · Paused — laptop`) |
+| `DSN-03 · Setpoint — laptop ride` | `438, 12456` | 1440 × 900 | 190 → **202** | 9 | 1 (`pause` → `DSN-14 · Paused — laptop`) |
+
+**a · `DSN-03 · Notice dialog — phone` (390 × 844).** Constraints only. The frame stays
+layout-less; its three direct children are constrained: `background-04` and `scrim` `leftright` +
+`topbottom`, the dialog instance `leftright` + `top`. `background-04` is already a flex column
+(gap 16, padding 16) whose `header` / `gauge` / `progress-bar` are `layoutChild.horizontalSizing =
+fill`; `stats` and `spacer` were `fix` and are now **`fill`** (drawn boxes stay 358 at 390).
+`bottom-bar` is the column's absolute child (`layoutChild.absolute = true`, y 756) and follows
+through its constraints `leftright` + `bottom`; inside the `bottom-bar-3` instance the `bar` surface
+is `leftright` + `topbottom` (`bar-edge` was already `leftright`), so the bar and its hairline
+follow 320/480 while the two visible `fill` slots (primary/next, 8 px gap) shrink evenly. The dialog
+instance stays a flex column; its `head` / `notice-body` / `actions` / `countdown-caption` /
+`countdown-track` were already fill and shrank 326 → 256 / 416 with the instance; the track's `fill`
+rectangle was `left` → `leftright`.
+
+Per-child constraints written:
+
+| block | children and constraints |
+|---|---|
+| `DSN-03 · Notice dialog — phone` (direct) | `background-04` `leftright`/`topbottom`; `scrim` `leftright`/`topbottom`; `cmp / notice-dialog` `leftright`/`top` |
+| `background-04` (flex column) | `header`, `gauge`, `progress-bar` unchanged `fill`; `stats`, `spacer` `layoutChild.horizontalSizing` `fix` → `fill`; `bottom-bar` `leftright`/`bottom` (absolute child); `bar` inside `bottom-bar-3` `leftright`/`topbottom` |
+| `header` | `block-name`, `block-sub` stay `left`; `cmp / segmented` `right` (0 right inset) |
+| `gauge` | `gauge-graphic` **`center`** (the 358 × 280 arc group stays a true circle, no horizontal squash); `value-watt`, `unit-watt`, `delta-to-target` `leftright` (centred text keeps centre); `cmp / notice-badge` `right` (8 px inset) |
+| `progress-bar` | 7 `seg` rectangles **`scale`**; `ss-overlay` `leftright`; 4 `ss-mark` rectangles **`scale`** (marks stay on their segments) |
+| `stats` | 11 right-column children **`right`** (`caption-avg`, `average` ×3, right `unit` ×4, right `current` ×2 — x ≥ 150); 5 `label` rows `leftright`; left column `left` (`caption-now`, `current` ×3, left `unit` ×3) |
+| `spacer` | `target-label`, `target-value` `leftright` (right-aligned, keep 16 px right inset); `cmp / scale-stepper` stays `left` |
+| `cmp / notice-dialog` (instance) | `leftright`/`top`; `countdown-track/fill` `leftright`; flex children already `fill` (incl. `action-primary`, 326 → 256 / 416) |
+
+**Writes a.** **46 constraint property writes on 42 pre-existing nodes** (4 nodes carry both
+properties: `background-04`, `scrim`, `bottom-bar`, `bar`) **+ 2 `layoutChild` fills** (`stats`,
+`spacer`); 0 new nodes, 0 reparents, no resize, no master edit.
+
+**390 read-back.** Baseline snapshot of all 105 nodes before the write, diffed in a later call after
+the clones were deleted: **0 geometry diffs, 0 ink diffs, 0 text / fill / stroke / visibility /
+opacity diffs**; only the 42 nodes' constraint values and the two `layoutChild` fills differ. Frame
+stays `390 × 844` at `0, 16840`, `flex = null`, 3 direct children (`leftright/topbottom` 2,
+`leftright/top` 1).
+
+**Off-canvas clones — 320 × 844, 480 × 844 and height proof 390 × 1200, measured in calls separate
+from the write and from creation, then deleted:**
+
+| block | 390 × 844 (drawn) | 320 × 844 | 480 × 844 | 390 × 1200 |
+|---|---|---|---|---|
+| frame | 390 × 844 | 320 × 844 | 480 × 844 | 390 × 1200 |
+| `background-04` / `scrim` | 390 × 844 | 320 × 844 | 480 × 844 | 390 × 1200 |
+| `header` | `16, 16` 358 × 48 | `16, 16` **288** × 48 | `16, 16` **448** × 48 | `16, 16` 358 × 48 |
+| `cmp / segmented` frame x (header-local) | `198` (182) | **`128`** (112) | **`288`** (272) | `198` (182) |
+| `gauge` | `16, 80` 358 × 280 | `16, 80` **288** × 280 | `16, 80` **448** × 280 | `16, 80` 358 × 280 |
+| `gauge-graphic` gauge-local x, w | `0`, 358 | **`−35`**, 358 (arcs frame 59.99…260.01) | **`45`**, 358 (arcs 139.99…340.01) | `0`, 358 |
+| `value-watt` ink x / centre | 144.33…245.67 (195) | 108.83…210.17 (**160**) | 189.33…290.67 (**240**) | 144.33…245.67 (195) |
+| `cmp / notice-badge` gauge-local x, w | 306, 44 | **236**, 44 (8 inset) | **396**, 44 (8 inset) | 306, 44 |
+| `progress-bar` | `16, 376` 358 × 12 | `16, 376` **288** × 12 | `16, 376` **448** × 12 | `16, 376` 358 × 12 |
+| `seg` widths (7) | 69 / 69 / 21 / 69 / 21 / 69 / 28 | **55.51 / 55.51 / 16.89 / 55.51 / 16.89 / 55.51 / 22.53** (ends 288) | **86.35 / 86.35 / 26.28 / 86.35 / 26.28 / 86.35 / 35.04** (ends 448) | drawn |
+| `ss-overlay` / `ss-mark` (4) | 358; marks 0 / 71 / 165 / 259, 69 wide | 288; marks **0 / 57.12 / 132.74 / 208.36**, 55.51 wide | 448; marks **0 / 88.85 / 206.48 / 324.11**, 86.35 wide | drawn |
+| `stats` | `16, 404` 358 × 274 | `16, 404` **288** × 274 | `16, 404` **448** × 274 | `16, 404` 358 × 274 |
+| right-column ink (frame): avg caption / right `unit` x | 315.66…335.99 / 312 | **245.66…265.99 / 242** (−70) | **405.66…426 / 402** (+90) | drawn |
+| `label` box w (5 rows) | 320 | **250** | **410** | 320 |
+| left column ink: `current 218` / `unit W` | 16…52.91 / 58.90…69.11 | unchanged | unchanged | unchanged |
+| `spacer` | `16, 694` 358 × 62 | `16, 694` **288** × 62 | `16, 694` **448** × 62 | `16, 694` 358 × 62 |
+| `target-value` ink x / right edge (16 inset) | 312.98 / 374 | **242.98 / 304** | **402.98 / 464** | 312.98 / 374 |
+| `bottom-bar` | `0, 756` 390 × 88 | `0, 756` **320** × 88 | `0, 756` **480** × 88 | `0, **1112**` 390 × 88 |
+| `bar` / `bar-edge` w | 390 / 390 | **320 / 320** | **480 / 480** | 390 / 390 |
+| `slot-primary` / `slot-next` x…edge | 24…195 / 203…374 (171 each) | **24…160 / 168…304** (136 each) | **24…240 / 248…464** (216 each) | 24…195 / 203…374 |
+| `cmp / notice-dialog` | `16, 288` 358 × 228 | `16, 288` **288** × 228 | `16, 288` **448** × 228 | `16, 288` 358 × 228 |
+| dialog inner (`head` / `actions` / body box) | 326 | **256** | **416** | 326 |
+| dialog `notice-body` ink (2 lines at drawn) | 316.55 × 37.42 | **257.43 × 55.42, 3 lines** (1.43 px metric overshoot past its 256 box, 14.57 inside dialog edge) | 400.69 × 37.42, 2 lines | 316.55 × 37.42 |
+| dialog `action-primary` / `countdown-track/fill` w | 326 / 326 | **256 / 256** | **416 / 416** | 326 / 326 |
+
+| clone | nodes | box out frame vis / all | box out parent vis / all | ink out frame | ink pairs vis | wraps |
+|---|---|---|---|---|---|---|
+| source 390 | 105 | 0 / 0 | 3 / 5 | 0 | 3 | 0 |
+| `TMP-DSN03-DLG-320` | 105 | 1 / 4 | 4 / 7 | 0 | 3 | body 2 → 3 lines |
+| `TMP-DSN03-DLG-480` | 105 | 0 / 0 | 3 / 5 | 0 | 3 | 0 |
+| `TMP-DSN03-DLG-390H` | 105 | 0 / 0 | 3 / 5 | 0 | 3 | 0 |
+
+- **Box out of frame at 320 = the transparent `gauge-graphic` group only** (358-wide box centred at
+  gauge-local −35, overhanging the gauge/frame 35/19 px); the painted arcs stay inside the frame
+  (59.99…260.01). The 4 in `all` are the group, its hidden `base-background`, and the hidden
+  `void-sim` + `void-sim/label` (invisible Sim slot, which overhangs the 256-wide actions at 320);
+  `gauge-graphic` is a group, not a painted surface.
+- **Box out of parent (3 at 390/480/390H, +1 at 320)**: pre-existing at every width —
+  `notice-badge/notice-icon/mark` text **L1.50** (the `!` glyph box at −1.5), `spacer/target-label`
+  text **T4.00** and `spacer/cmp / scale-stepper` board **T4.00** (both at y −4 in the 62-high
+  spacer) — plus the centred `gauge-graphic` group **L35/R35** at 320.
+- **3 visible ink pairs at every width, all pre-existing at 390**: `gauge/value-watt × unit-watt`
+  20.42 × 17.08 = 348.8 px² and `gauge/unit-watt × delta-to-target` 20.42 × 6.95 = 141.9 px²
+  (type overshoot in the 68/20/16-high boxes), and `stats/label × notice-dialog/countdown-caption`
+  40.73 × 13.24 = 539.3 px² (a background label showing through under the dialog overlay) — the
+  same at 320, 480 and 390 × 1200. **0 ink out of frame; 0 new ink pairs.**
+- `scale-stepper/glyph-minus` `−` reads 30.58 high in the clones instead of 36.90 (same 5.80 width,
+  centred) — the known fallback-glyph metric (L09), not a wrap.
+- **Height proof 390 × 1200:** only `bottom-bar` (y 756 → **1112**), `bar` and `bar-edge` move down
+  (390 × 88); header/gauge/progress/stats/spacer/dialog keep their drawn y; `background-04` and
+  `scrim` are 390 × 1200. The bar stays flush as drawn (no 16 px inset on this screen; the phone
+  inset rule belongs to the bar-2 screens).
+
+**b · `DSN-03 · Rail — laptop ride` · c · `DSN-03 · Rail — three notices` · d · `DSN-03 · Setpoint — laptop ride` (1440 × 900).** All three share the ride shell of `L03 Ride` / `L09 Notice
+rail` / DSN-02's ride frames: a fixed 360 stats column at x 32, a right column `x 424 … frame − 32`
+(984 → **824 → 568**), a 1440 × 64 topbar, a 1440 × 88 bottom bar, and a notice rail inside the
+graph band (variant rows below). Constraints carry the shell and the column widths; transparent
+wrapper boards carry the three parts a constraint cannot express (plot box, x-label slots, session
+cells):
+
+- **direct (5 nodes, 6 writes each)** — `cmp / ride-topbar`, `graph`, `cmp / overview`, `session`
+  `leftright`/`top`; `bottom-bar` `leftright`/`bottom`. `cmp / stat-power`, `stat-target`,
+  `stat-trio`, `interval-queue` stay `left`/`top` (fixed 360 column, never resizes). Direct
+  histogram all three: `leftright/top` 4, `left/top` 4, `leftright/bottom` 1.
+- **ride-topbar instance (3 each)** — `bottom-rule` `leftright`/`top`; `name-block/name`
+  `leftright`/`top` (1116 → **956 → 700**); `cmp / scale-stepper` `right`/`top` (24 inset)
+  1226 → **1066 → 810**; `exit` stays `24, 10` 44 × 44.
+- **bottom-bar (3 each)** — `top-border` `leftright`/`top`; `device-chips` `right`/`top` (inset
+  216) 920 → **760 → 504** (304 × 32, its 6 children ride along); `cmp / segmented` `right`/`top`
+  (24 inset) 1240 → **1080 → 824**; `pause` stays `32, 20` 168 × 48.
+- **graph `leftright`/`top`** — new transparent **`plot`** board at `fills = []`, `strokes = []`,
+  `clipContent = false`, inserted at graph index 0, `leftright`/`top` with right inset **88**
+  (984 → **824 → 568** graph; plot 832 → **672 → 416**): all three at graph-local **`64, 78`,
+  832 × 379** (covers the data region y 78…431 and the x-label row to y 457). Inside: 9 `grid-*`
+  `leftright`/`top`; the 17 data shapes `scale`/`top` (`block-fill-1…7`, `block-line-1…6`,
+  `plan-profile`, `cursor`, `trace-power`, `trace-hr`). Six new transparent **`xlabel-slot-0…5`**
+  inside `plot` at plot-local x `−83 / 83 / 250 / 416.2 / 582.6 / 749`, y **365**, 166 × 14,
+  `scale`/`top`, each holding its `xlabel-*` at slot-local `67, 0` (32 × 14 box kept,
+  `center`/`top`). Outside the plot: `tick-0…400` and `axis-power-unit` stay `left`/`top`; the 8
+  `hrtick-60…200` and `axis-hr-unit` `right`/`top` (inset 8) 904 → **744 → 488**; `rail` and
+  `rail/rail-rule` `leftright`/`top`.
+- **overview instance (15 each)** — `block-0…6`, `ov-label-0…6`, `position` `scale`/`top`.
+- **session — 5 new transparent `session-cell-0…4` boards each** at session-local x
+  `0 / 197 / 394 / 591 / 788`, y 0, **196 × 64**, `scale`/`top`; inside each the `-label` and
+  `-value` `leftright`/`top` (196 → **164.13 → 113.14**) and the `-unit` (cells 1–4) `left`/`top`
+  — the L09 wrapper rule, so the unit keeps its drawn offset after the value ink (drawn offsets
+  42 / 43 / 29 / 61; cell-4 unit ink gap after the value **2.89 px** at every width).
+
+**Rail variant rows (the only per-frame difference).**
+
+| variant | element | 1440 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|---|
+| b `Rail — laptop ride` · c `Rail — three notices` | `rail` / `rail-rule` (graph-local 0) | 984 × 48 / 984 × 1 | **824 × 48 / 824 × 1** | **568 × 48 / 568 × 1** |
+| b · c | `notice-row · warning` frame x, w (left 12, right inset 232) | `436`, 740 × 44 | `436`, **580 × 44** | `436`, **324 × 44** |
+| b · c | its `text-block` (row-local 24, 5) | 716 × 34 | **556 × 34** | **300 × 34** |
+| b · c | `label` / `cause` ink (one line) | 54.43 × 16.02 / 91.85 × 14.24 | unchanged | unchanged (fits 300) |
+| c only | `rail-count` frame x, 70 × 16 (`right`, inset 12) | `1326` | **`1166`** | **`910`** |
+| c only | `rail-count` ink x / width | 1364.79 / 31.21 × 14.24 | **1204.79** | **948.79** |
+| c only | gap `notice-row` right edge → `rail-count` x | 150 (1176 → 1326) | 150 | 150 |
+| d `Setpoint — laptop ride` | `rail` / `rail-rule` | 984 × 56 / 984 × 1 | **824 × 56** | **568 × 56** |
+| d | `notice-row · warning` frame x, w (left 12, right inset 372) | `436`, 600 × 44 | `436`, **440 × 44** | `436`, **184 × 44** |
+| d | its `text-block` | 576 × 34 | **416 × 34** | **160 × 34** (label/cause one line) |
+| d | `countdown` frame x, 120 × 26 (`right`, inset 244) | `1044` | **`884`** | **`628`** (caption/track/fill drawn) |
+| d | `rail-phase` / `rail-lifecycle` / `rail-tone` frame x, 220 wide (`right`, inset 12) | `1176` | **`1016`** | **`760`** |
+| d | those inks (one line) | 86.32 / 111.35 / 44.99 wide | unchanged | unchanged |
+| d | gaps: row right → countdown x · countdown right → phase x | 8 (1036 → 1044) · 12 (1164 → 1176) | 8 · 12 | 8 · 12 |
+
+**Writes b / c / d.** b: **93 constraint property writes — 81 on 80 pre-existing nodes** (80
+horizontal + 1 vertical: `bottom-bar`) **+ 12 on 12 new transparent boards** (each 1 horizontal;
+vertical stays default `top`); 12 new nodes, **46 reparents** (26 shapes into `plot`, 6 `xlabel-*`
+into slots, 14 texts into the 5 cells). c: **94 = 82 on 81 pre-existing nodes** (81 horizontal + 1
+vertical) **+ 12 new**; 12 new nodes, 46 reparents. d: **97 = 85 on 84 pre-existing nodes** (84
+horizontal + 1 vertical) **+ 12 new**; 12 new nodes, 46 reparents. No resize, no frame flex layout,
+no master edit.
+
+| block | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| frame | 1440 × 900 | 1280 × 900 | 1024 × 900 |
+| `cmp / ride-topbar` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280 × 64 / 1280 × 1** | **1024 × 64 / 1024 × 1** |
+| `name-block` / `name` box w | 1116 / 1116 | **956 / 956** | **700 / 700** |
+| `name` ink | `84, 15.07` 202.71 × 32.06 | unchanged | unchanged |
+| `cmp / scale-stepper` (topbar-local) | `1226, 4` 190 × 56 | **1066**, 4 | **810**, 4 |
+| `cmp / stat-*` + `interval-queue` | `32, 88 / 232 / 316 / 436` 360 wide | unchanged | unchanged |
+| `graph` | `424, 88` 984 × 484 | `424, 88` **824** × 484 | `424, 88` **568** × 484 |
+| `plot` (graph-local) | `64, 78` 832 × 379 | **672 × 379** | **416 × 379** |
+| `grid-0…400` (plot-local) | `0, y` 832 × 1 | **672 × 1** | **416 × 1** |
+| `block-fill-1` / `block-fill-7` | 166 / 67 wide (h 98.84 / 139.44) | **134.08 / 54.12** | **83 / 33.5** |
+| `block-line-1…6` w | 1 | **0.81** | **0.5** |
+| `plan-profile` | `0, 173.85` 832 × 90.9 | **672 × 90.9** | **416 × 90.9** |
+| `trace-power` / `trace-hr` | 832 × 353 | **672 × 353** | **416 × 353** |
+| `xlabel-slot-0` / `-5` (plot-local), w | `−83` / `749`, 166 × 14 | **`−67.04` / `604.96`**, 134.08 | **`−41.5` / `374.5`**, 83 |
+| `xlabel-0…5` ink x starts | 478.44 · 641.71 · 808.71 · 974.91 · 1141.31 · 1307.71 | 478.44 · 609.79 · 744.67 · 878.91 · 1013.31 · 1147.71 | 478.44 · 558.71 · 642.21 · 725.31 · 808.51 · 891.71 |
+| `tick-0…400` / `axis-power-unit` | `0, y` 56 × 14 / `64, 58` 60 × 14 | unchanged | unchanged |
+| `hrtick-60…200` / `axis-hr-unit` | `904, y` 72 × 14 | **744** | **488** |
+| `rail` / `rail-rule` | 984 / 984 | **824 / 824** | **568 / 568** |
+| `cmp / overview` | `424, 596` 984 × 64 | `424, 596` **824** × 64 | `424, 596` **568** × 64 |
+| `block-0` / `block-2` / `block-6` | 196.8 / 59.04 / 78.72 | **164.8 / 49.44 / 65.92** | **113.6 / 34.08 / 45.44** |
+| `ov-label-6` x (frame) / `position` x (local), w | `1329.28` / `1161`, 2 | **`1182.08` / `1041.16`, 1.67** | **`946.56` / `849.42`, 1.15** |
+| `session` | `424, 684` 984 × 104 | **824** × 104 | **568** × 104 |
+| `session-cell-0…4` (session-local x), w | `0 / 197 / 394 / 591 / 788`, 196 | **`0 / 164.97 / 329.93 / 494.9 / 659.87`, 164.13** | **`0 / 113.72 / 227.43 / 341.15 / 454.86`, 113.14** |
+| `session-cell-4` frame x, w | `1212`, 196 | **`1083.87`, 164.13** | **`878.86`, 113.14** |
+| `cell-4-value` ink x / `cell-4-unit` ink x | 1212 / 1273 | **1083.87 / 1144.87** | **878.86 / 939.86** |
+| `bottom-bar` / `top-border` | `0, 812` 1440 × 88 / 1440 × 1 | **1280** × 88 / **1280 × 1** | **1024** × 88 / **1024 × 1** |
+| `pause` (bottom-bar-local) | `32, 20` 168 × 48 | unchanged | unchanged |
+| `device-chips` (bottom-bar-local), 304 × 32 | `920` | **`760`** (inset 216) | **`504`** |
+| `cmp / segmented` (bottom-bar-local) | `1240, 24` 176 × 40 | **1080**, 24 | **824**, 24 |
+
+At every width: graph / overview / session right edge = `frame − 32` (1408 / 1248 / 992); hrtick
+and `axis-hr-unit` right inset 8 (plot right 1368 / 1208 / 952 → hrtick x 904 / 744 / 488);
+`segmented` right inset 24; `device-chips` right inset 216 with the drawn **16 px** gap to
+`segmented` (chips right 1224 / 1064 / 808 → segmented 1240 / 1080 / 824); widest gap between
+x-label inks **58.52 px** at 1024 (chart law 48); session labels (max ink 64.39) and values (max
+58.11) fit the 113.14-wide cell at 1024.
+
+**Drawn-size read-back.** Baseline snapshot of all four subtrees before the first write (105 / 165 /
+166 / 190 = 626 nodes incl. frames, stored in the plugin `storage` under `t_30ef20ef_base`), diffed
+by id after the writes, after the clones were deleted and in a later call: **0 geometry diffs, 0 ink
+diffs, 0 text / fill / stroke / visibility / opacity diffs, 0 missing** on all four; only constraint
+values and the 2 layoutChild fills differ; **36 added nodes**, all transparent boards. Frames stay
+at their drawn boxes, `flex = null`; direct children 3 / 9 / 9 / 9.
+
+**b / c / d · Clones (6 created / 6 deleted: `TMP-DSN03-RAIL-1280`, `TMP-DSN03-RAIL-1024` at
+6000 / 7600, y 10560; `TMP-DSN03-THREE-1280`, `TMP-DSN03-THREE-1024` at 6000 / 7600, y 11508;
+`TMP-DSN03-SET-1280`, `TMP-DSN03-SET-1024` at 6000 / 7600, y 12456):**
+
+| clone | nodes | box out frame vis / all | box out parent vis / all | ink out frame | ink pairs vis | wraps |
+|---|---|---|---|---|---|---|
+| `TMP-DSN03-RAIL-1280` | 177 | 0 / 0 | 4 / 4 | 0 | 1 | 0 |
+| `TMP-DSN03-RAIL-1024` | 177 | 0 / 0 | 5 / 5 | 0 | 1 | 0 |
+| `TMP-DSN03-THREE-1280` | 178 | 0 / 0 | 4 / 4 | 0 | 1 | 0 |
+| `TMP-DSN03-THREE-1024` | 178 | 0 / 0 | 5 / 5 | 0 | 1 | 0 |
+| `TMP-DSN03-SET-1280` | 202 | 0 / 0 | 2 / 3 | 0 | 2 | 0 |
+| `TMP-DSN03-SET-1024` | 202 | 0 / 0 | 3 / 4 | 0 | 2 | 0 |
+
+- **Box out of parent** — b · c: pre-existing `interval-queue/cmp / current/main-row/name-block/
+  current-sub` text (18-high box at y 24 in the 40-high `name-block`, **B2.00**), the two
+  **transparent** `xlabel-slot-0` / `-5` overhanging the plot by 83 → **67.04 → 41.5** at 1280 /
+  1024 (slot-5 right edge frame 1403 / 1227.04 / 945.5 stays inside `graph` 1408 / 1248 / 992),
+  and `rail/notice-row · warning` board **B2.00** (44-high row at y 6 in the 48-high rail,
+  pre-existing). At 1024 the 5th is box-only: `session/session-cell-4/cell-4-unit` overhangs its
+  113.14 wrapper by **7.86 px**, ink ends inside (same as L09). d: visible only the two transparent
+  slots (2 / 3); its hidden `cmp / current` subtree adds the pre-existing `current-sub` B2 to
+  `all` (3 / 4).
+- **0 visible ink pairs new; 0 wraps; 0 ink width changes on real text** at 1280 and 1024: every
+  text keeps its drawn ink width and height; traces and `plan-profile` scale horizontally only
+  (heights 353 / 90.9 unchanged), block fills scale x/w only. The one pair in b · c is pre-existing
+  `graph/hrtick-200 × axis-hr-unit` **16.39 × 1.24 = 20.3 px²** (identical at 1440). d has the same
+  pair plus pre-existing `cmp / stat-power/value × delta` (drawn 0.17 px high = 15.5 px² at 1440);
+  at the clones the `−` in `−38 W vs target` reads 30.75 high instead of 25.49 → 4.55 px = 414.2
+  px², the same clone fallback-glyph metric (`scale-stepper/glyph-minus` `−` 36.90 → 30.58 high,
+  same 5.80 width, every laptop clone) — not a reflow or a new pair; the `stat-power` column is
+  fixed 360 at x 32 and did not resize.
+
+**Findings — left open, not fixed here (drawn boxes frozen).**
+
+- **`Notice dialog — phone`: 3 visible ink pairs at 390, identical at 320/480/390 × 1200** —
+  `gauge/value-watt × unit-watt` 348.8 px², `gauge/unit-watt × delta-to-target` 141.9 px² (type
+  overshoot inside their boxes), `stats/label × notice-dialog/countdown-caption` 539.3 px² (screen
+  label dimmed behind the dialog overlay). Pre-existing, no new pair.
+- **`Notice dialog — phone` at 320: `block-name` ink ends 128.99, `cmp / segmented` starts at frame
+  x 128** → **0.99 × 16.02 px** contact. Header content needs 112.99 + 176 = **288.99** in the 288
+  column; zero-gap floor frame width **321** (at 480 gap 159.01; at 390, 69.01). Same family
+  finding as `11 Notice dialog`; type and control sizes fixed, left as drawn.
+- **`Notice dialog — phone` body reflows 2 → 3 lines at 320** (ink 257.43 × 55.42 in its 256-wide
+  box, 1.43 px metric overshoot, ends 14.57 px inside the dialog edge; 2 lines at 390 and 480);
+  dialog height 228 holds it, 0 other wraps.
+- **`Notice dialog — phone` `gauge-graphic`** is a 358-wide circle group kept true by `center`;
+  at 320 its **box** is centred at gauge-local −35 (overhangs gauge/frame), painted arcs stay
+  59.99…260.01 inside the frame — box only, no visible overflow.
+- **`Notice dialog — phone` bottom bar stays flush at y 756** as drawn (inset 0; this screen's bar
+  carries no 16 px phone inset); the 390 × 1200 proof moves it to y 1112 and keeps the drawn
+  relationship (bar 390 × 88 at the bottom edge).
+- **`Setpoint — laptop ride` rail:** `countdown` is a fixed 120 × 26 board `right` (inset 244) and
+  keeps its caption/track/fill drawn offsets (no internal write); the row/text-block narrows to
+  160 at 1024 and still holds `cause` ink 91.85 one line; gaps 8 (row → countdown) and 12
+  (countdown → phase cluster) hold at every width.
+- **Hidden children left as drawn**: `Notice dialog — phone` 9 (`base-background`, `count-badge`,
+  `count-badge-label`, `cleared-token`, `cleared-num`, `slot-prev`, `slot-prev-label`, `void-sim`,
+  `void-sim/label`), `Setpoint` 5 (`cmp / current`, `row-0-num`, `row-0-name`, `row-0-target`,
+  `row-0-duration`); visibility unchanged. Laptop frames b · c have 0 hidden.
+- **Masters untouched** (`cmp / ride-topbar`, `cmp / notice-row`, `cmp / overview`, `cmp /
+  segmented`, `cmp / stat-*`, `cmp / current`, `cmp / scale-stepper`, `cmp / notice-dialog`, `cmp /
+  notice-badge`, `bottom-bar-3`); all writes are frame or per-copy overrides.
+- **No frame carries a flex layout** (`flex = null` on all four); the only new flex container is
+  the pre-existing `background-04` flex column on the phone. All 36 new boards are transparent
+  (`fills = []`, `strokes = []`, `clipContent = false`).
+
+**Cleanup.** All 9 clones (`TMP-DSN03-DLG-320`, `TMP-DSN03-DLG-480`, `TMP-DSN03-DLG-390H`,
+`TMP-DSN03-RAIL-1280`, `TMP-DSN03-RAIL-1024`, `TMP-DSN03-THREE-1280`, `TMP-DSN03-THREE-1024`,
+`TMP-DSN03-SET-1280`, `TMP-DSN03-SET-1024`) removed; page back to **170 roots**, **0 `TMP-`**,
+**19,038 shapes**, **625 interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay), **0
+dangling**; source re-read in later calls: 105 / 177 / 178 / 202 nodes, **0 geometry / 0 ink / 0
+text-fill-stroke-visibility-opacity diffs**, frames `flex = null` at their drawn boxes, direct
+children 3 / 9 / 9 / 9; the 5 interactions (2 × `slot-primary`/`action-primary` → `DSN-14 ·
+Paused — phone`, 3 × `pause` → `DSN-14 · Paused — laptop`) kept; no export files written to
+`docs/penpot/exports`.
