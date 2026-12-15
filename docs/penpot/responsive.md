@@ -5378,3 +5378,260 @@ unchanged are `back-block` / `back` / `back-glyph` and the 6 fixed 206-wide row 
 **170 roots**, **0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**; source re-read
 in a later call: 287 nodes (284 + 3 boards), 0 geometry / 0 ink diffs; no export files written to
 `docs/penpot/exports`.
+
+### DSN-08 · Delete old rides (laptop + phone) · Heart-rate zones (laptop + phone) — frame-level constraints, 1280/1024 and 320/480 measured — 2026-12-15
+
+Card `t_fd1c098b`. File `V01.1`, page `Page 1`; roots `DSN-08 · Delete old rides — laptop`
+(`438, 29664`, 1440 × 900, 91 nodes, 24 direct, 5 instance roots), `DSN-08 · Delete old rides —
+phone` (`0, 31980`, 390 × 844, 55 nodes, 24 direct, 3 instance roots), `DSN-08 · Heart-rate zones
+— laptop` (`438, 30612`, 1440 × 900, 107 nodes = 105 + 2 new boards, 24 direct, 4 instance
+roots), `DSN-08 · Heart-rate zones — phone` (`0, 32848`, 390 × 844, 62 nodes, 22 direct, 10
+instance roots); all four `frame.flex = null`. Page **170 roots**, **625 interactions** (506
+navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**; no export; no master edited.
+
+**Mechanism — Delete old rides — laptop (20 constraint writes on 20 nodes).** Frame stays
+layout-less. Direct children: `cmp / screen-header` `leftright`/`top` (+ `bottom-rule`
+`leftright`/`top`), `cmp / nav-rail` `left`/`topbottom` (+ `nav-edge` `left`/`topbottom`),
+`opt-cap-0..2` `leftright`/`top` (box 800 → **640 → 384**, drawn right inset 344 kept; max ink
+308.85 fits 384), `div-0..2`, `consequence` (+ its 4 children `consequence-head/-count/-rule/-kept`
+`leftright`), `never-list`, `never-note` `leftright`/`top`; `cmp / button-primary` `right`/`top`
+(`1216 → 1056 → 800`, ends at `frame − 24`); `scrim` `leftright`/`topbottom`; `card`
+(`cmp / dialog` instance, 406 × 190) **`center`/`center`** (`517 → 437 → 309` at y 355, the
+dialog-shell rule `(W − 406) / 2`). Fixed `left`/`top` and unchanged: `cmp / section-label`
+(464 box, ink 84.4), radios + `radio-dot`, `opt-label-0..2` (700 box ends 996 < 1024),
+`schedule` (700 box ends 964), `never-label`, button internals (200 wide). No `layoutChild`
+write, no new board.
+
+`Delete old rides — laptop` (1440 drawn / 1280 / 1024):
+
+| measure | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| `cmp / screen-header` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280 × 64 / 1280 × 1** | **1024 × 64 / 1024 × 1** |
+| header `title-block` w / `menu-slot` x | 1036 / 1376 | **876 / 1216** | **620 / 960** |
+| `cmp / nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| `opt-cap-0..2` box w (ink max 308.85) | 800 at x 296 | **640** | **384** |
+| `div-0..2` | 264, y 1152 × 1 | **992 × 1** | **736 × 1** |
+| `consequence` | 264, 320 1152 × 128 | **992 × 128** | **736 × 128** |
+| its head/count / rule/kept box w | 1000 / 1100 | **840 / 940** | **584 / 684** |
+| `cmp / button-primary` | `1216, 812` 200 × 40 | **`1056`** | **`800`** |
+| `never-list` / `never-note` box w | 1100 | **940** | **684** |
+| `scrim` | 1440 × 900 | **1280 × 900** | **1024 × 900** |
+| `card` | `517, 355` 406 × 190 | **`437`, 355** 406 × 190 | **`309`, 355** 406 × 190 |
+
+`Delete old rides — phone` (390 drawn / 320 / 480): **27 constraint writes + 1 `layoutChild`
+fill** = 28 changed nodes. Direct 20: `cmp / screen-header-phone`, `sec-keep`, `opt-label-0..2`,
+`opt-cap-0..2`, `div-0..2`, `consequence`, `schedule`, `cmp / button-primary`,
+`rule-never`, `never-label`, `never-list`, `never-note`, `cmp / notice-dialog` `leftright`/`top`;
+`scrim` `leftright`/`topbottom`. Nested: the 4 `consequence` children `leftright`/`top`;
+`cmp / button-primary/bg` + `label` `leftright`/`top`; `cmp / notice-dialog/notice-body`
+`layoutChild.horizontalSizing` **`fix` → `fill`** (instance local override was `fix/fix`; vertical
+stays `fix`, 40 high); hidden `countdown-track/fill` `leftright`/`top`. Radios + `radio-dot` keep
+drawn `left`/`top`. The dialog instance stays `leftright`/`top` (11 Notice dialog rule), inner
+256 / 416 at the 16 px inset.
+
+`Delete old rides — phone` (390 drawn / 320 / 480):
+
+| measure | 390 × 844 (drawn) | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| `cmp / screen-header-phone` | `16, 16` 358 × 48 | **288 × 48** | **448 × 48** |
+| `opt-label-*` / `opt-cap-*` box w | 320 at x 44 | **250** | **410** |
+| `div-*` / `sec-keep` / `schedule` / `never-*` | `16, y` 358 | **288** | **448** |
+| `consequence` | `16, 308` 358 × 104 | **288 × 104** | **448 × 104** |
+| its 4 children box w (ink max 235.4) | 326 at x 16 | **256** | **416** |
+| `cmp / button-primary` + `bg` / `label` w | `16, 468` 358 × 48 | **288 × 48** | **448 × 48** |
+| `scrim` | 390 × 844 | **320 × 844** | **480 × 844** |
+| `cmp / notice-dialog` | `16, 340` 358 × 164 | **288 × 164** | **448 × 164** |
+| dialog `head` / `actions` w / `notice-title` w | 326 / 326 / 302 | **256 / 256 / 232** | **416 / 416 / 392** |
+| `notice-body` box / ink | 326 × 40 / 285.12 × 19.42 | **256 × 40** / **240.03 × 37.42** (2 lines) | **416 × 40** / 285.12 × 19.42 |
+| `action-primary` / `action-secondary` label w | 159 / 159 | **124 / 124** | **204 / 204** |
+| action label inks (in 124 at 320) | 94.82 / 43.12 | fits | fits |
+| `never-list` ink | 338.63 × 32.84 (2 lines) | **287.36 × 32.84** (2 lines) | **437.28 × 16.84** (1 line) |
+| hidden `countdown-track/fill` box | 326 × 2 | **326 × 2** (hidden, 38 px past 320 frame) | 326 × 2 |
+
+**Mechanism — Heart-rate zones — laptop (41 constraint writes on 41 nodes + 4 `layoutChild`
+writes + 2 new boards + 20 reparents).** Constraints: header + `bottom-rule` `leftright`/`top`;
+`cmp / nav-rail` + `nav-edge` `left`/`topbottom`; `sec-zones-r` (716 → **556 → 300**, ink 110.17),
+`rule-zones`, `div-Z1..5`, `zones-note`, `rule-change`, `change-note`, `rule-power` `leftright`/`top`;
+both `cmp / pref-row-wide` instances `leftright`/`top` with `row/value-block`
+`layoutChild.horizontalSizing` `fix` → **`fill`** (852 → **692 → 436**), absolute `value` and
+`divider` `leftright`/`top`.
+
+The hand-built table (18 text cells, direct frame children spanning `264 … 1416`) got a new
+transparent board **`zones-table`** at `264, 284` 1152 × 252 (`fills = []`, `strokes = []`,
+`clipContent = false`, `leftright`/`top`); the 3 header labels and 15 row cells (5 ×
+`z`/`pct`/`bpm`) were reparented into it (**18 reparents**, boxes preserved) and all 18 take
+horizontal **`scale`** (table-column rule: header and rows share the 1152 container). Columns
+400 / 200 / 152 → **344.44 / 172.22 / 130.89** @1280 and **255.56 / 127.78 / 97.11** @1024, the
+`bpm` column ending flush at `frame − 24`; max ink per column 13.46 / 51.85 / 46.23 and headers
+26.25 / 47.89 / 21.26 stay one line in 97.11 at 1024.
+
+The power pair (`power-line` at 264, `power-note` at 856, each 560 wide) got a new transparent board
+**`power-cols`** at `264, 836` 1152 × 18 (`fills = []`, `strokes = []`, `clipContent = false`,
+`leftright`/`top`, flex **row**, `columnGap 32`, padding 0, `alignItems start`); both texts moved in
+(**2 reparents**) with `layoutChild` `fill`/`fix` + **`maxWidth 560`**: **560 / 560** at 1440 →
+**480 / 480** at 1280 (x 0 / 512) → **352 / 352** at 1024 (x 0 / 384); inks 183.96 / 293.88 fit
+352. Fixed `left`/`top`: `over-maxhr`, `maxhr-big`, `maxhr-source` (560 box ends 824 < 1024),
+`maxhr-note`, `sec-zones`, `sec-change`, `sec-power`.
+
+`Heart-rate zones — laptop` (1440 drawn / 1280 / 1024):
+
+| measure | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| `cmp / screen-header` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280 × 64 / 1280 × 1** | **1024 × 64 / 1024 × 1** |
+| `title-block` w / `menu-slot` x | 1036 / 1376 | **876 / 1216** | **620 / 960** |
+| `cmp / nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| `sec-zones-r` w | 716 at x 700 | **556** | **300** |
+| `rule-zones` / `div-Z1..5` / `rule-change` / `rule-power` | 1152 × 1 | **992 × 1** | **736 × 1** |
+| `zones-note` / `change-note` w | 1152 | **992** | **736** |
+| `zones-table` | `264, 284` 1152 × 252 | **992 × 252** | **736 × 252** |
+| table columns `h1` / `h2` / `h3` box (x, w) | 264 / 700 / 1264, w 400 / 200 / 152 | **264 / 639.44 / 1125.11, w 344.44 / 172.22 / 130.89** | **264 / 542.55 / 902.89, w 255.56 / 127.78 / 97.11** |
+| row `z` / `pct` / `bpm` boxes (x, w) | 264 / 700 / 1264, w 400 / 200 / 152 | **same as header** | **same as header** |
+| `cmp / pref-row-wide` row w | 1152 | **992** | **736** |
+| row `value-block` w | 852 at 300 | **692** | **436** |
+| row `value` box w / ink | 852 / 48.26 × 22.09 | **692**, right-aligned at row end 1256 | **436**, ink ends ≈1000 |
+| `power-cols` | `264, 836` 1152 × 18 | **992 × 18** | **736 × 18** |
+| `power-line` / `power-note` box (x, w) | 264, 560 / 856, 560 | **264, 480 / 776, 480** | **264, 352 / 648, 352** |
+
+**Mechanism — Heart-rate zones — phone (36 constraint writes on 36 nodes).** Direct 21: header
+`leftright`/`top`; `cmp / chip-status` `right`/`top` (16 right inset); `maxhr-source`,
+`maxhr-note`, `sec-zones`, `zones-note`, `rule-maxhr`, `sec-change`, `est-note`, `rule-power`
+`leftright`/`top`; 5 × `cmp / hr-zone-row` and 3 × `cmp / pref-row-phone` `leftright`/`top`;
+header `col-1`, `col-2` **`scale`**, `col-3` **`right`** (right inset 32). Nested in each of the 5
+rows: `name` + `range` **`scale`**, `pct` **`right`** (row end inset 0), `chip` fixed `left`
+4 px. `maxhr-value` fixed `left`/`top` (200 × 40). The hybrid keeps `col-2` on the row `range`
+column (`146.05` vs `146.32` at 320; `219.08` vs `218.73` at 480) and preserves the drawn 16 px
+offset of `col-3` left of `pct` (`204 / 220` at 320, `364 / 380` at 480; `274 / 290` at 390);
+`pct` stays 84 wide, right aligned, ink ending flush at the row right edge (304 / 464).
+
+`Heart-rate zones — phone` (390 drawn / 320 / 480):
+
+| measure | 390 × 844 (drawn) | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| `cmp / screen-header-phone` | `16, 16` 358 × 48 | **288 × 48** | **448 × 48** |
+| `maxhr-value` | `16, 84` 200 × 40 | unchanged | unchanged |
+| `cmp / chip-status` x (16 right inset) | 254 | **184** | **344** |
+| `maxhr-source` box / ink | 300 / 217.02 × 15.54 | **230** / 217.02 × 15.54 | **390** / 217.02 × 15.54 |
+| `maxhr-note`, `sec-zones`, `zones-note`, `sec-change`, `est-note` box w | 358 | **288** | **448** |
+| `rule-maxhr` / `rule-power` | 358 × 1 | **288 × 1** | **448 × 1** |
+| `col-1` box (x, w) | 16, 120 | **13.13, 98.46** | **19.69, 147.69** |
+| `col-2` box (x, w) | 178, 88 | **146.05, 72.21** | **219.08, 108.31** |
+| `col-3` box (x, w) | 274, 84 | **204, 84** | **364, 84** |
+| 5 × `cmp / hr-zone-row` | `16, y` 358 × 44 | **288 × 44** | **448 × 44** |
+| row `name` box (x, w) | 28, 150 | **25.65, 120.67** | **31.02, 187.71** |
+| row `range` box (x, w) | 178, 104 | **146.32, 83.66** | **218.73, 130.15** |
+| row `pct` box (x, w) / ink right end | 290, 84 / 374 | **220, 84** / **304** | **380, 84** / **464** |
+| row ink gap range → pct | — | **8.35** (229.32 → 237.67) | — |
+| 3 × `cmp / pref-row-phone` | `16, y` 358 × 48 | **288 × 48** | **448 × 48** |
+| row `label` / `value` / `chevron` box | 206 / 124 at 206 / 22 at 336 | **206 / 54 at 206 / 22 at 266** | **206 / 214 at 206 / 22 at 426** |
+| `zones-note` ink | 305.7 × 14.24 (1 line) | **284.9 × 27.24** (2 lines) | 305.7 × 14.24 (1 line) |
+| `est-note` ink | 354.29 × 27.24 (2 lines) | **273.67 × 27.24** (2 lines) | **380.03 × 14.24** (1 line) |
+
+**Drawn-size read-back.** Baseline snapshot before the first write (91 / 55 / 105 / 62 nodes, box +
+`textBounds` ink + text + visibility + constraints + layoutChild); diffed by id in later calls after
+the writes, after the wrappers and again after clone cleanup: **0 geometry diffs, 0 ink diffs, 0
+text / visibility / type diffs** on all four frames. Changed pre-existing nodes: Delete old rides —
+laptop **20** (constraints), phone **28** (27 constraints + 1 `layoutChild`), Heart-rate zones —
+laptop **43** (39 constraints + 4 `layoutChild`: 2 `value-block` fill, `power-line` / `power-note`
+fill + maxWidth 560), phone **36** (constraints); Heart-rate zones — laptop adds **2 transparent
+boards** and **20 reparents** whose absolute boxes are unchanged (relative `px/py` change only on
+those 20 nodes). Frame boxes/positions and `flex = null` unchanged; direct children 24 / 24 / 24 /
+22. New wrappers: `zones-table` `264, 284` 1152 × 252 with 18 children; `power-cols` `264, 836`
+1152 × 18 flex row `columnGap 32`, children at `0, 0` 560 × 18 and `592, 0` 560 × 18.
+
+**Off-canvas clones — 1280 × 900 / 1024 × 900 (laptop), 320 × 844 / 480 × 844 (phone), created
+after the writes at x 20000…23200, y 90000, measured in calls separate from creation and from the
+write, then deleted** (`TMP-DOL-L-1280/1024`, `TMP-DOL-P-320/480`, `TMP-HRZ-L-1280/1024`,
+`TMP-HRZ-P-320/480`):
+
+| frame | nodes | visible box outside frame | ink outside frame | ink outside parent | ink pairs | wraps (changed) |
+|---|---|---|---|---|---|---|
+| Delete old rides — laptop @1280 | 91 | 0 | 0 | 0 | 3 | 0 |
+| Delete old rides — laptop @1024 | 91 | 0 | 0 | 0 | 3 | 0 |
+| Delete old rides — phone @320 | 55 | 0 | 0 | 0 | 5 | 1 (`notice-body` 1 → 2 lines) |
+| Delete old rides — phone @480 | 55 | 0 | 0 | 0 | 5 | 0 (never-list 2 → 1) |
+| Heart-rate zones — laptop @1280 | 107 | 0 | 0 | 0 | 0 | 0 |
+| Heart-rate zones — laptop @1024 | 107 | 0 | 0 | 0 | 0 | 0 |
+| Heart-rate zones — phone @320 | 62 | 0 | 0 | 0 | 0 | 3 (`zones-note` 1 → 2 lines; value wraps) |
+| Heart-rate zones — phone @480 | 62 | 0 | 0 | 0 | 0 | 0 (est-note 2 → 1) |
+
+Box-out-of-parent counts are unchanged from the drawn frame: Delete old rides — laptop 3 (button
+labels 0.8 px below their 200/171-wide button boxes), phone 1 (button label 0.8 px), Heart-rate
+zones — laptop 4 (`pref-row-wide` `label-block` / `value-block` 56 high in the 55-high `row`,
+master-drawn as on L07), phone 0. The phone `notice-body` 2-line ink at 320 is 240.03 × 37.42 in
+the 40-high box (inside). `zones-note` 2-line ink at 320 is 284.9 × 27.24 in its 32-high box
+(inside); `est-note` 2 lines at 390/320 (354.29 / 273.67 wide, 27.24 high) in 32 high, 1 line at 480.
+
+**Findings (left open, not created here).**
+
+- **`Heart-rate zones — phone` `pref-row-phone` value wraps at 320:** `Z1–Z7 · FTP` ink 41.37 ×
+  32.84 (2 lines) in the 54-wide `value` box at row-local x 206; ink right edge 278.62 = **2.62 px
+  past** the 54 box (276), 20.96 px clear of chevron ink (299.66); 0 ink pairs. The other two
+  values stay one line (`220 − age` 48.26, `185 bpm` 47.18 in 54). At 480 all three one line
+  (`value` box 214). Same class as the L07 / Data & privacy phone value wraps.
+- **`Delete old rides — laptop` modal-over-scrim ink pairs:** the centred `card` moves left as it
+  re-centres (`517 → 437 → 309`), so `consequence-count` × `card/title` overlaps behind the scrim
+  (35.86 × 15.44 = **553.68 px²** @1280; 121.46 × 15.44 = **1875.34 px²** @1024) in addition to the
+  two drawn-size pairs (`consequence-rule` × `title` 266; `consequence-kept` × `line` 1344.54 →
+  2483.74 / 2809.98). Both Delete old rides — phone clones keep the drawn 5 pairs unchanged at
+  320 and 480; Heart-rate zones has 0 pairs at every width. All under the 0.6 scrim; not layout
+  defects (same rule as DSN-10 Take over — confirm).
+- **`Delete old rides — phone` hidden `countdown-track` keeps its slot:** `countdown-caption` and
+  `countdown-track` are hidden (`visible = false`); the hidden flex child keeps the master's 326
+  width while the dialog inner is 256 at 320, so its `fill` (written `leftright`, 326 × 2) ends at
+  frame x 358 — **38 px past the 320 frame**. 0 painted pixels; hidden-not-removed, the recorded
+  hidden-child trap.
+- **`Heart-rate zones — phone` header/row alignment and box overlap:** drawn `col-3` (274) sits
+  16 px left of the row `pct` column (frame 290); the hybrid `scale`/`right` preserves that 16 px
+  offset at 320 and 480 (`col-3` box 204/364 vs `pct` 220/380), `col-2` stays on `range`
+  (≤ 0.35 px drift from the frame/row scale difference). At 320 the scaled `range` box ends 229.98
+  and the 84-wide `pct` box starts 220 → **9.98 px box overlap** (transparent text boxes only);
+  the inks keep an **8.35 px gap** (range ink ends 229.32, pct ink starts 237.67) and 0 ink pairs.
+- **`Delete old rides — laptop` `opt-cap-*` boxes keep a 344 px right inset:** the drawn 800-wide
+  caption boxes end at 1096 (not at the 1416 column edge); `leftright` preserves the inset, giving
+  640 / 384 wide boxes at 1280 / 1024. Max ink 308.85 fits 384 (slack 75.15); no wrap, no box
+  outside frame.
+- **`Heart-rate zones — laptop` table and power pair needed wrappers, not frame-origin scale:**
+  `scale` directly on the 18 frame-level table cells would scale x from frame x 0 (`264 → 187.7`
+  at 1024, under the 240 rail); `zones-table` (1152 wide at 264) makes the factor content-relative.
+  `power-note` right-anchored at 856 would start at 440 at 1024 while `power-line` ink ends 447.96
+  (collision); the flex pair splits 352 / 352 with a 32 gap instead.
+- **Pre-existing overshoots, identical at drawn size:** `maxhr-value` phone ink 42.74 high in its
+  40-high box (118.83 wide); header-phone `title` ink 32.06 in 30-high `title-block`; rail device
+  texts ink 14.25 in 14-high boxes.
+- **All four frames still carry pre-shell chrome** (`cmp / nav-rail` + `cmp / screen-header` on
+  both laptop frames, not `cmp / laptop-shell`). `card` is the `cmp / dialog` instance inside
+  `Delete old rides — laptop`, not a shell instance; the notice dialog on the phone is the
+  `cmp / notice-dialog` instance as drawn.
+- **Masters untouched.** `cmp / screen-header`, `cmp / nav-rail`, `cmp / section-label`,
+  `cmp / button-primary`, `cmp / dialog`, `cmp / screen-header-phone`, `cmp / notice-dialog`,
+  `cmp / chip-status`, `cmp / hr-zone-row`, `cmp / pref-row-wide`, `cmp / pref-row-phone` carry
+  no edit; `bottom-rule` / `nav-edge` overrides are per-frame as on L06/L07/DSN-10.
+
+**Traps this pass measured.**
+
+- **Reparent into a new wrapper: take coordinates from the id-keyed baseline, not from the frame
+  or the new parent's live `.x`.** `setParentXY(node, base.px − wrapperLocalX, base.py − …)` for
+  the 18 table cells (`264, 284`) and 2 power texts (`264, 836`) read back at delta 0 (0 abs
+  geometry/ink diffs on all 18 + 2); the wrapper's own `appendChild` → `setParentXY` → `resize` →
+  `fills = []` / `strokes = []` / `clipContent = false` order created no white patch.
+- **`penpot.createBoard()` starts white-filled; clearing `fills`/`strokes` is mandatory**, and the
+  18 cells must keep `clipContent = false` on the transparent wrapper (they span rows at y 0–252).
+- **The `pref-row-wide` divider in this frame is a flex child (`flow fill/fix`), unlike L07's
+  absolute divider** — both take `leftright`/`top` and follow the 736/436/692 widths; the absolute
+  `value` needs `leftright` itself, its `layoutChild.horizontalSizing = 'fill'` on `value-block`
+  does not cascade into it.
+- **`notice-dialog/notice-body` carried a local `fix/fix` override** in this phone instance (the
+  notice dialog frames had `fill/fill`); without the `horizontalSizing = 'fill'` write the 326 box
+  stays 326 inside the 256 dialog at 320. Vertical `fix` keeps the 40-high box and the 2-line
+  37.42 ink fits.
+- **Pure `scale` on the phone `hr-zone-row` `pct` wraps the bpm text at 320** (box 84 → 67.58,
+  ink 72.79) — `right` keeps 84 wide and right-aligned flush to the row edge; `range` + `name`
+  scale, `col-2` `scale` matches `range`, `col-3` `right` keeps the drawn 16 px offset.
+- **Cloned-frame path diff is not usable after reparenting** — reparented nodes change path; diff by
+  shape id for the 20 moved cells and compare `px/py` separately (rel changed only on the 20).
+
+**Cleanup.** Clones `TMP-DOL-L-1280`, `TMP-DOL-L-1024`, `TMP-DOL-P-320`, `TMP-DOL-P-480`,
+`TMP-HRZ-L-1280`, `TMP-HRZ-L-1024`, `TMP-HRZ-P-320`, `TMP-HRZ-P-480` removed; page back to **170
+roots**, **0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**; source re-read in a
+later call: 91 / 55 / 107 / 62 nodes, 0 geometry / 0 ink diffs, all four frames `flex = null`,
+direct children 24 / 24 / 24 / 22; no export files written to `docs/penpot/exports`.
