@@ -7635,3 +7635,116 @@ children); no export files written to `docs/penpot/exports`.
   at the plot origin); the fix is `slot.appendChild(label)` and re-write the label's `center`
   constraint **after** the reparent (a constraint set on the label before the move read back `left`
   after `appendChild` into the slot).
+
+### DSN-11 · File — laptop — frame-level + nested constraints, 1280 and 1024 measured — 2026-12-15
+
+Card `t_27336f8e`. File `V01.1`, page `Page 1`. One root board, `frame.flex = null` with every
+direct child `left`/`top` when opened — not already responsive, not skipped: `DSN-11 · File —
+laptop` (`438, 59328`, 1440 × 900, **139 nodes** incl. frame, 17 direct children, 5 interactions
+in the hidden `cmp / nav-rail`). Page **170 roots**, **0 `TMP-`**, **625 interactions**
+(506 navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**; no export; no master edited.
+
+**Mechanism.** The frame stays layout-less and takes constraints alone; the body is a single
+content column (`x 264 … frame − 24`, 1152 → **992 → 736**) of pref rows, section labels and notes:
+
+- **Direct frame children (17, 16 nodes written)** — 13 `leftright`/`top`: `cmp / screen-header`,
+  9 × `cmp / pref-row-wide`, 3 × `ss-note`; `cmp / nav-rail` `left`/`topbottom` (hidden, 240 fixed);
+  the three `cmp / section-label` instances stay `left`/`top` (464-wide box at `x 264`, not
+  column-spanning; see findings). Direct histogram: `leftright/top` 13, `left/topbottom` 1,
+  `left/top` 3.
+- **Shell instance overrides (2)** — `cmp / screen-header/bottom-rule` `leftright`/`top`;
+  `cmp / nav-rail/nav-edge` `left`/`topbottom`. The header master is a flex row (`dir row`, left
+  padding 264, right 24), so its own layout absorbs the resize: `title-block` 1136 → **976 → 720**
+  (`fill`, leftMargin 16), `title` ink 120.54 × 32.06 stays one line. The hidden `menu-slot` and
+  `subtitle` do not follow (see findings).
+- **`pref-row-wide` ×9 (same write set on all nine rows)** — root `leftright`/`top`; inside each
+  row the flex column's `void-row` is already `fill` and the row's `label-block` stays `fix` 300
+  with its drawn 80 px leftMargin; the `value-block` gets `layoutChild.horizontalSizing` **`fix` →
+  `fill`** (772 → **612 → 356** = row − 380, the 300 label block + 80 gap kept); the absolute
+  `value` text (right-aligned) gets `leftright`/`top` (772 → **612 → 356**, its ink keeps its
+  right edge at `frame − 24`: 1416 → **1256 → 1000**); the absolute `divider` gets `leftright`/`top`
+  (1152 → **992 → 736**). `label-block` (300) keeps its drawn box; the hidden `chevron` stays at its
+  drawn absolute offset (already outside the frame at 1440).
+- **`ss-note` ×3** — `leftright`/`top`: 1152 × 18 / 18 / 16 → **992** → **736**; inks 570.03 /
+  647.93 / 444.84 × 16.83 / 16.83 / 14.25 stay one line (736 box gives ≥ 88 px slack at 1024).
+- **`section-label` ×3** — unchanged `left`/`top`: 464 × 20 at `x 264` (ends 728 < frame 1024; the
+  master's `label` is already `leftright`, ink 42.91 / 99.84 / 65.17). A `leftright` write on the
+  464 box would keep insets 264 / 712 and shrink it to **48 px at 1024**, wrapping
+  `LAPS AND TARGETS`.
+
+**Writes.** **68 constraint property writes on 34 pre-existing nodes** (34 horizontal + 34
+vertical: header, `bottom-rule`, `nav-rail`, `nav-edge`, 9 row roots, 9 `value`, 9 `divider`,
+3 `ss-note`) + **9 `layoutChild` writes** on 9 nodes (`value-block` `fix` → `fill`). No new node,
+no reparent, no `resize`, no drawn node moved; node count stays **139** (17 direct).
+
+**Drawn-size read-back.** Baseline snapshot of all 139 nodes incl. frame before the first write
+(stored in plugin `storage` under `t_27336f8e_base`), diffed by id after the writes and again after
+the clones were deleted: **0 geometry diffs, 0 ink diffs, 0 text / fill / stroke / visibility /
+opacity diffs, 0 missing**; 34 constraint-changed nodes; frame stays at `438, 59328`, **1440 ×
+900**, `flex = null`, 17 direct children.
+
+| measure | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| frame | 1440 × 900 | 1280 × 900 | 1024 × 900 |
+| `cmp / screen-header` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280 × 64 / 1280 × 1** | **1024 × 64 / 1024 × 1** |
+| header `title-block` x, w | 280, 1136 | 280, **976** | 280, **720** |
+| header `title` ink | 120.54 × 32.06 | unchanged (1 line) | unchanged (1 line) |
+| hidden header `menu-slot` x (40 × 40) / 3 dots x | 1376 / 1395 | **1376 / 1395** (out of frame, hidden) | **1376 / 1394** (out of frame, hidden) |
+| hidden header `subtitle` box (x, w) | 280, 1036 (ends 1316) | 280, 1036 (out of frame, hidden) | 280, 1036 (out of frame, hidden) |
+| `cmp / nav-rail` / `nav-edge` (hidden) | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| 9 × `cmp / pref-row-wide` (x, w) | `264`, 1152 × 56 | `264`, **992 × 56** | `264`, **736 × 56** |
+| row `label-block` / `value-block` x (row-local), w | 0 / 380, 300 / 772 | 0 / 380, 300 / **612** | 0 / 380, 300 / **356** |
+| row `value` box w / ink right edge (frame) | 772 / 1416 | **612** / **1256** | **356** / **1000** |
+| longest `value` ink (`one resolved source per metric, both raw sources in the log`) | 318.07 | 318.07 (1 line) | 318.07 (1 line, 37.93 slack) |
+| row `divider` | 1152 × 1 | **992 × 1** | **736 × 1** |
+| 3 × `cmp / section-label` box (x, w) | `264`, 464 × 20 | unchanged (`264`, 464) | unchanged (`264`, 464) |
+| `ss-note` box w | 1152 (h 18 / 18 / 16) | **992** | **736** |
+| `ss-note` ink (w × h) | 570.03 / 647.93 / 444.84 × 16.83 / 16.83 / 14.25 | unchanged (1 line) | unchanged (1 line) |
+
+At every width the content right edge is `frame − 24` (1416 / 1256 / 1000) and the rows' dividers
+and value inks end on it; the 300 label column and 80 px gap are unchanged, every value stays one
+line and right-flush.
+
+**Off-canvas clones — 2 created / 2 deleted** (`TMP-FILE-1280`, `TMP-FILE-1024`, created after the
+final write at x 6000 / 7600, y 59328, measured in a call separate from creation and from the
+writes, then deleted):
+
+| clone | nodes | box out frame vis / all | ink out frame | ink pairs vis | wraps | ink diffs |
+|---|---|---|---|---|---|---|
+| `TMP-FILE-1280` | 139 | 0 / 14 | 0 | 0 | 0 | 0 |
+| `TMP-FILE-1024` | 139 | 0 / 14 | 0 | 0 | 0 | 0 |
+
+- **0 visible boxes out of the frame** at both widths. All 14 non-effective boxes are hidden: the
+  header `subtitle` (1036 wide, ends 1316), hidden `menu-slot` at x 1376 plus its 3 `dot` children
+  (3 × 3 at x 1395 / 1394, inside the hidden parent), and the 9 hidden row `chevron`s at row-local
+  x 1772 (24 × 56, already outside the 1440 frame at drawn size).
+- **0 ink diffs, 0 wraps, 0 visible ink pairs**: every visible text keeps its drawn ink box at both
+  widths (all 9 values, 3 notes, 3 section labels, header title); the widest row ink is 318.07 in
+  the 356-wide value block at 1024.
+
+**Findings — left open, not created here.**
+
+- **Hidden children do not follow the resize** (same note as the §8 re-read): on this frame the
+  header `subtitle` box keeps width 1036 and the header `menu-slot` (with its 3 dots) keeps x 1376,
+  so at 1280 / 1024 they sit outside the frame; both the slot and the subtitle are hidden and paint
+  nothing. The 9 row `chevron`s are hidden and sit at row-local x 1772 — already outside the frame
+  at 1440. None is visible.
+- **`cmp / nav-rail` is hidden on this frame** (pre-existing: the sheet is drawn with the header
+  only, rail box left at 0…240). Its `left`/`topbottom` and `nav-edge` writes were applied per the
+  shell rule; as a hidden child it stays at 240 × 900 on a resize.
+- **3 × `cmp / section-label` stay a fixed 464-wide box** at `x 264` — not column-spanning and
+  narrower than the content column; ends 728 at 1024 with the longest ink 99.84. Widening them to
+  the column would be a layout change (and `leftright` on the drawn insets would shrink them to
+  48 px at 1024), so they were left `left`/`top`.
+- **Pre-existing geometry unchanged:** `label-block` / `value-block` are 56 high inside the
+  55-high `void-row` (same family as L07's noted 56-in-55), header `title` ink 32.06 in its 32-high
+  box, and `subtitle` / `menu-slot` hidden boxes carried at their drawn coordinates.
+- **Masters untouched** (`cmp / screen-header`, `cmp / nav-rail`, `cmp / pref-row-wide`,
+  `cmp / section-label`); the shell `bottom-rule` / `nav-edge` overrides and all row constraints are
+  per-frame or per-copy writes.
+
+**Cleanup.** Clones `TMP-FILE-1280`, `TMP-FILE-1024` removed; page back to **170 roots**, **0
+`TMP-`**, **625 interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay), **0
+dangling**; source re-read in a later call: 139 nodes incl. frame, 0 geometry / 0 ink / 0
+text-visibility diffs, `flex = null`, 17 direct children; no export files written to
+`docs/penpot/exports`.
