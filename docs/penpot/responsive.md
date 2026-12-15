@@ -7460,3 +7460,178 @@ cleanup: **0 geometry / 0 ink / 0 text-visibility diffs**, 0 added nodes; frame 
 **625 interactions** (506 / 85 / 34), **0 dangling**; source re-read in a later call: 23 nodes incl.
 frame, 0 geometry / 0 ink / 0 text-visibility diffs, frame unchanged; no export files written to
 `docs/penpot/exports`.
+
+### DSN-11 · Export failed / Export / Exported / Exporting — laptop — frame-level + nested constraints + chart plot box, 1280 and 1024 measured — 2026-12-15
+
+Card `t_ed3f7384`. File `V01.1`, page `Page 1`. Four root boards, all `frame.flex = null` with every
+direct child `left`/`top` when opened — none already responsive, none skipped:
+`DSN-11 · Export failed — laptop` (`438, 55536`, 1440 × 900, **150 → 157** nodes incl. frame, 10 direct,
+11 interactions), `DSN-11 · Export — laptop` (`438, 56484`, 1440 × 900, **145 → 152**, 10, 11),
+`DSN-11 · Exported — laptop` (`438, 57432`, 1440 × 900, **151 → 158**, 10, 10),
+`DSN-11 · Exporting — laptop` (`438, 58380`, 1440 × 900, **146 → 153**, 10, 10). Page **170 roots**,
+**0 `TMP-`**, **625 interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay),
+**0 dangling**; no export; no master edited.
+
+**Mechanism.** The four frames stay layout-less and take constraints alone; the body is the ride-details
+shell (same 264 px content column and chart as `L11 Summary details`) with a modal overlay:
+
+- **Direct frame children (10 each)** — `cmp / screen-header`, `chart`, `facts`, `devices`, `snapshot`
+  `leftright`/`top`; `cmp / nav-rail` `left`/`topbottom` (240 fixed, bottom inset 0);
+  `action-export` `right`/`bottom` (insets 24 / 48); `scrim` `leftright`/`topbottom` (full-bleed surface);
+  `cmp / dialog — form` and the frame-level `dialog-body` both **`center`/`top`** — the 406-wide card
+  re-centres (`(W − 406) / 2` = 517 / 437 / 309) and the 358 body keeps the same centre and its 24 px
+  card inset (541 / 461 / 333), exactly as on `DSN-06 · Duplicate ride — laptop`. Direct histogram:
+  `leftright/top` 5, `left`/`topbottom` 1, `right`/`bottom` 1, `leftright`/`topbottom` 1, `center/top` 2.
+- **Shell instance overrides (2)** — `cmp / screen-header/bottom-rule` `leftright`/`top`;
+  `cmp / nav-rail/nav-edge` `left`/`topbottom`. Both masters are flex-built, so the header's own
+  layout absorbs the resize (`title-block` 1036 → 876 → 620, `menu-slot` 1376 → 1216 → 960; `title`
+  ink 120.54 × 32.06 stays one line).
+- **Dialog** — the `cmp / dialog — form` master is already a flex column (`head` / `body` / `rule` /
+  `actions` all `fill`, `head/title` has its own `leftright` + `close` `right`, action rows already
+  `leftright`/`right`), so no dialog-internal write was needed; its 406 × 274 box stays fixed and only
+  moves with `center`. The visible body text lives in the frame-level `dialog-body` (358 × 136, the
+  card's body slot stays hidden) whose children stay 358 wide and therefore need no change.
+- **Chart (L11 / DSN-06 `Merged ride` anatomy, identical numbers)** — one transparent **`plot`** board
+  inside each `chart` at chart-local `64, 35`, **1032 × 458** (`fills = []`, `strokes = []`,
+  `clipContent = false`), `leftright`/`top`, inserted at chart index 0: width `1032 → 872 → 616`.
+  **25 shapes reparented into `plot`** (order kept): 9 `grid-*` `leftright`/`top`; 7 `block-fill-*`,
+  6 `block-line-*`, `plan-profile`, `trace-power`, `trace-hr` `scale`/`top` (heights stay 432 / 126.36 /
+  219.24 / 145.8 / 92.88; x and widths scale by plot width / 1032, so block widths still encode time).
+  **6 transparent `xlabel-slot-*`** boards inside `plot` at plot-local x `-50 / 156 / 363 / 569.2 /
+  775.6 / 982`, y 444, 100 × 14, `scale`/`top`, each holding one existing `xlabel-0:00 … 50:00` moved
+  in at slot-local `26, 0` (48 × 14 box, `center`/`top`). `hrtick-60 … 200` (8) and `axis-hr-unit`
+  stay in `chart` with `right`/`top` (inset 0). `tick-0 … 400` and `axis-power-unit` stay `left`.
+- `facts`, `devices`, `snapshot` follow `leftright` (1152 → 992 → 736); all left-aligned one-liners
+  (inks 455.86 / 444.86 / 501.88 → ≥ 234 px slack at 1024). `action-export` keeps its 200 × 40 box and
+  moves by `right` (1216 → 1056 → 800) + `bottom` (y 812, inset 48).
+
+**Writes** (identical per frame):
+
+| frame | writes | nodes incl. frame | new boards | reparents |
+|---|---|---|---|---|
+| `DSN-11 · Export failed — laptop` | **54 constraint property writes on 52 pre-existing nodes** (50 horizontal + 4 vertical) + 7 new transparent boards | 157 (150 + 7) | `plot` + 6 × `xlabel-slot-*` | 31 (25 into `plot`, 6 labels into slots) |
+| `DSN-11 · Export — laptop` | same | 152 (145 + 7) | same | same |
+| `DSN-11 · Exported — laptop` | same | 158 (151 + 7) | same | same |
+| `DSN-11 · Exporting — laptop` | same | 153 (146 + 7) | same | same |
+
+The 54 writes on 52 pre-existing nodes = 14 on the 12 direct/shell nodes (10 horizontal + 4 vertical:
+`nav-rail`, `nav-edge`, `action-export`, `scrim`) + 40 on the chart's pre-existing nodes (25 moved
+shapes, 6 labels `center`, 9 furniture `right`). The 7 new boards carry their own constraints (`plot`
+`leftright`, 6 slots `scale`). No drawn node resized; no master edited; 0 interactions added. Instance
+roots per frame: 4 (`cmp / screen-header`, `cmp / nav-rail`, `cmp / dialog — form`, and `action-export`
+= `cmp / button-secondary`).
+
+**Drawn-size read-back.** Baseline snapshot of all **592** pre-existing nodes incl. frames before the
+first write (stored in plugin `storage` under `t_ed3f7384_base`), diffed by id in later calls after the
+writes and again after the clones were deleted: **0 geometry diffs, 0 ink diffs, 0 text/visibility
+diffs, 0 missing** on all four frames; **7 added nodes** per frame (all transparent boards: `plot` at
+chart-local `64, 35` 1032 × 458; six `xlabel-slot-*` at plot-local `-50 / 156 / 363 / 569.2 / 775.6 /
+982`, 444, 100 × 14); **52 constraint-changed nodes** per frame. Frames stay at `438,
+55536 / 56484 / 57432 / 58380`, **1440 × 900**, `flex = null`, 10 direct children.
+
+**Shared layout numbers — identical on all four frames** (measured on the off-canvas clones; every
+value below was read from each of the 8 clones and matched for all frames):
+
+| measure | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| frame | 1440 × 900 | 1280 × 900 | 1024 × 900 |
+| `cmp / screen-header` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280 × 64 / 1280 × 1** | **1024 × 64 / 1024 × 1** |
+| header `title-block` x, w | 324, 1036 | 324, **876** | 324, **620** |
+| header `title` ink | 120.54 × 32.06 | unchanged (1 line) | unchanged (1 line) |
+| header `menu-slot` x (40 × 40) | 1376 | **1216** | **960** |
+| hidden header `subtitle` box w | 1036 | 1036 (see findings) | 1036 (see findings) |
+| `cmp / nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| `chart` | `264, 104` 1152 × 520 | **992** × 520 | **736** × 520 |
+| `plot` (chart-local 64, 35) | 1032 × 458 | **872** × 458 | **616** × 458 |
+| `grid-0 … grid-400` (plot-local) | 0, y, 1032 × 1 | **872 × 1** | **616 × 1** |
+| `block-fill-1` / `block-fill-7` w | 206 / 83 | **174.06 / 70.13** | **122.96 / 49.54** |
+| `block-fill-7` x (plot-local) | 949 | **801.87** | **566.46** |
+| `plan-profile` (plot-local) | `0, 212.76` 1030.92 × 92.88 | **871.09** × 92.88 | **615.36** × 92.88 |
+| `trace-power` / `trace-hr` | 1032 × 432 | **872 × 432** | **616 × 432** |
+| `xlabel-slot-0` / `slot-5` (plot-local) | `-50` / `982`, 444, 100 × 14 | **`-42.25` / `829.75`** 84.5 × 14 | **`-29.84` / `586.16`** 59.69 × 14 |
+| `xlabel-0:00` / `xlabel-50:00` label box (slot-local) | 26, 0, 48 × 14 | 18.25, 0, 48 × 14 | 5.84, 0, 48 × 14 |
+| `xlabel-0:00` / `xlabel-50:00` ink x (frame) | 318.44 / 1347.71 | **318.44 / 1187.71** | **318.44 / 931.71** |
+| `hrtick-60 … 200` x (chart-local, 48 × 14) | 1104 | **944** | **688** |
+| `axis-hr-unit` x (chart-local, 110 × 14) | 1042 | **882** | **626** |
+| `hrtick` / `axis-hr-unit` box right edge (frame) | 1416 | **1256** | **1000** |
+| `facts` / `devices` / `snapshot` box w | 1152 / 1152 / 1152 | **992** | **736** |
+| body ink widths (facts / devices / snapshot) | 455.86 / 444.86 / 501.88 | unchanged (1 line) | unchanged (1 line, 234.12 slack) |
+| `action-export` x, y (200 × 40) | 1216, 812 | **1056**, 812 | **800**, 812 |
+| `scrim` | `0, 0` 1440 × 900 | **1280 × 900** | **1024 × 900** |
+| `cmp / dialog — form` | `517, 313` 406 × 274 | **`437`**, 313 | **`309`**, 313 |
+| `dialog-body` | `541, 363` 358 × 136 | **`461`**, 363 | **`333`**, 363 |
+| dialog `head` title / close (dialog-local) | `24, 18` 320 × 24 / 338, 0 20 × 24 | unchanged | unchanged |
+| dialog `body` / `actions` (dialog-local) | 24, 50 358 × 136 / 24, 202 358 × 48 | unchanged | unchanged |
+
+At every width the content right edge is `frame − 24` (1416 / 1256 / 1000), the plot right edge is
+`chart − 56` (chart-local 1096 / 936 / 680), the HR furniture box ends on the content edge, and the
+dialog re-centres with its 358 body keeping the 24 px card inset (x = 541 / 461 / 333).
+
+**Off-canvas clones — 8 created / 8 deleted** (`TMP-EF-1280`, `TMP-EF-1024`, `TMP-EX-1280`,
+`TMP-EX-1024`, `TMP-ED-1280`, `TMP-ED-1024`, `TMP-EG-1280`, `TMP-EG-1024`, created after the final
+write at x 6000 / 7600, y = the source frame's y, measured in a call separate from creation and from
+the writes, then deleted):
+
+| clone | nodes | box out frame vis / all | ink out frame | ink pairs vis / all | wraps |
+|---|---|---|---|---|---|
+| Export failed @1280 / @1024 | 157 | 0 / 1 | 0 | 0 / 4 | 0 |
+| Export @1280 / @1024 | 152 | 0 / 1 | 0 | 0 / 3 | 0 |
+| Exported @1280 / @1024 | 158 | 0 / 1 | 0 | 0 / 4 | 0 |
+| Exporting @1280 / @1024 | 153 | 0 / 1 | 0 | 0 / 4 | 0 |
+
+- **Box out of frame (all) 1** on every clone: the hidden header `subtitle` box (1036 wide at x 324 →
+  ends 1360 > 1280 / 1024). Hidden, paints nothing; at 1440 the same box ends at 1360 inside the frame.
+  It is the one known non-visible overflow; 0 visible boxes outside the frame.
+- **Visible box out of parent is unchanged from the 1440 source** (same list at source and clone):
+  transparent `xlabel-slot-0` / `-5` overhang `plot` by 50 px by design (they centre the 48-wide labels
+  on the plot's left edge and its scaled right end); button `label` boxes sit 0.8 px below their
+  40/48-high buttons (`action-export`, `btn-1`, `btn-2`, `btn-full`); on `Export — laptop` `opt-3`'s
+  `Text` is 120 wide in a 119.33 option board; on `Exported — laptop` `file-where` sits 2 px below the
+  136-high `dialog-body`. All pre-existing at the drawn size; the slot overhang is the documented chart
+  mechanism.
+- **Ink pairs all 4** (3 on `Export — laptop`), every pair has a hidden member (`slot-hint` × `contents`,
+  hidden `Text` × `cause`, 2 × hidden void-row `label` × visible dialog `label`) and the same pairs
+  exist on the 1440 source; **0 visible pairs**.
+- **Wraps 0** at both widths: every visible text keeps its box and ink size (all text ink signatures
+  identical to the 1440 baseline except the three nav-rail icon glyphs in the next bullet). Longest
+  visible text ink is `snapshot` 501.88 in the 736-wide box; dialog title 320-wide box unchanged.
+- **Clone-only icon glyph delta:** the three nav-rail icons `▮`, `◷`, `◈` re-measure differently in the
+  clone (`18 / 12.96 / 19.96 × 30.58` at source → `15.08 / 15.08 / 16.88 × 26.86`), boxes stay
+  24 × 24 at `26, 32 / 128 / 176`. No box moves and the source frames still read the baseline ink
+  (0 ink diffs after cleanup); a clone glyph-measurement artifact, not a layout change.
+
+**Cleanup.** All 8 `TMP-` clones removed; page back to **170 roots**, **0 `TMP-`**, **625 interactions**
+(506 / 85 / 34), **0 dangling**; source frames re-read in a later call: 157 / 152 / 158 / 153 nodes
+incl. frame, 7 added boards each, **0 geometry / 0 ink / 0 text-visibility diffs** against the
+pre-write baseline on all four, frames unchanged at their drawn boxes (`flex = null`, 10 direct
+children); no export files written to `docs/penpot/exports`.
+
+**Findings (left open, not created here).**
+
+- **Hidden header `subtitle` box keeps its 1036 width at every width** (it is inside the flex header's
+  `title-block`; its box did not follow `leftright`) — hidden, paints nothing; at 1280 / 1024 it extends
+  to frame x 1360 and therefore counts as a hidden box out of frame. Same as `L11 Summary details`.
+- **`dialog-body` is a frame-level sibling, not a child of the dialog** — both use `center`/`top`
+  (the `top` vertical keeps y 313 / 363 on the fixed 900-high laptop frames; the dialog does not
+  recenter vertically). Same rule and open limitation as `DSN-06 · Duplicate ride — laptop`; a future
+  height-fluid dialog needs a different anchor.
+- **`dialog-body`'s own children remain absolute `left`/`top`** because its 358 × 136 box never resizes
+  (it sits inside the fixed 406 dialog); their current widths are future work if the dialog cap changes.
+- **Pre-existing overflows unchanged:** button `label` boxes 0.8 px below their buttons (all four
+  frames), `opt-3/Text` 120 in 119.33 (`Export — laptop`), `file-where` 2 px below `dialog-body`
+  (`Exported — laptop`).
+- **Clone-only nav-rail icon glyph ink delta** (`▮`, `◷`, `◈` boxes 24 × 24, ink re-measured in the
+  clone; source unaffected).
+- **Masters untouched** (`screen-header`, `nav-rail`, `dialog`, `button-secondary`; the two shell
+  hairline overrides and all chart/body constraints are per-frame or per-copy).
+
+**Traps this pass measured.**
+
+- **`chart.insertChild(0, plot)` after setting the new board's constraints resets them to `left`**:
+  the `leftright` write made before `insertChild` read back `left` in the next call; the same write
+  after `insertChild` stuck. Order that works: append → `resize` / `fills = []` / `clipContent` →
+  `insertChild(0)` → constraints.
+- **An x-label appended to `plot` instead of its slot lands at plot-local `26, 0`** (all six overlap
+  at the plot origin); the fix is `slot.appendChild(label)` and re-write the label's `center`
+  constraint **after** the reparent (a constraint set on the label before the move read back `left`
+  after `appendChild` into the slot).
