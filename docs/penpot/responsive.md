@@ -6951,3 +6951,145 @@ added, 0 dangling.
 `TMP-D6R-927H` removed; page back to **170 roots**, **0 `TMP-`**, **625 interactions** (506 / 85 /
 34), **0 dangling**; source re-read in a later call: 168 / 111 / 55 / 91 nodes incl. frame, 0 ink /
 0 text-visibility diffs, frames unchanged; no export files written to `docs/penpot/exports`.
+
+### DSN-06 · Rides filtered — phone — frame-level + nested constraints, 320 and 480 measured — 2026-12-15
+
+Card `t_3e406248`. File `V01.1`, page `Page 1`; root `DSN-06 · Rides filtered — phone` at `0, 28380`,
+**390 × 844**, `flex = null`, 12 direct children (all `left`/`top` when opened, so not skipped). Page
+**170 roots**, **0 `TMP-`**, **625 interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay),
+**0 dangling**; no export; no master edited. Every write read back in a later call; the frame was
+measured on off-canvas clones created after the final writes and the clones were deleted before the
+closing read-back. 70 nodes incl. frame (69 descendants; 66 visible, 3 own-hidden: `back-block`,
+`subtitle`, `action-icon`), 29 visible text layers, 37 visible painted shapes, **4 component-instance
+roots** (`cmp / screen-header-phone`, `menu`, `cmp / segmented`, `cmp / interval-chip`; 2 of them direct
+frame children).
+
+**Mechanism.**
+
+- The frame stays layout-less; 12 direct children: `cmp / screen-header-phone`, `filters`, `month`,
+  `row-ride-1…3`, `divider-1…3` **`leftright`/`top`** (16 px insets, right inset 16 kept); `menu`
+  **`right`** (inset 16); `clear` **`right`** (inset 32); `tab-bar` **`leftright` + `bottom`** (16 px
+  inset, proven at 927H). Direct histogram `leftright/top` 9, `right/top` 2, `leftright/bottom` 1.
+- **Rows (`row-ride-1…3`, 358 × 72):** `when`, `duration` stay `left`; `workout` **`leftright`** (box
+  drawn 300 wide, right inset 44 — see the finding below; 230 at 320, 390 at 480, ink 30–110.56
+  unchanged); `sync-dot` **`right`** (inset 108), `sync-state` **`right`** (inset 14, 88 × 16 box
+  kept), `chevron` **`right`** (inset 0, flush to the row edge) — the 13 History rule.
+- **`tab-bar` (358 × 56):** `bar-rule` **`leftright`**; `tab-home`, `tab-workouts`, `tab-ride`,
+  `tab-history` **`scale`**; each tab's `icon` **`center`** (20 × 20 box kept) and `label`
+  **`leftright`** (right inset 8.95 kept); `tab-history/icon` children (`ring`, `hand-h`, `hand-v`)
+  stay `left`. The tab boxes were already re-centred (icon local `34.75`, label local `8.95`), so the
+  same constraints hold the content on the tab centre.
+- **`filters` is a flex row** — `columnGap 58`, `justifyContent space-between`, `alignItems start`,
+  paddings 0; `cmp / segmented` `layoutChild.horizontalSizing = fill`, `verticalSizing = fix`,
+  **`maxWidth 176`**; `chip-hit` `fix`/`fix` + constraint **`right`**; both option `Text` children
+  **`leftright`** (per-copy overrides on the `segmented` instance, as on 13 History and No rides
+  match). At 390 the row is 176 + 58 + 124 (`chip-hit` 124 wide, not 140) = 358. The elastic
+  control absorbs the below-390 deficit: 176 at 390 and 480, **106** at 320 (`53` per option — `30
+  days` ink 42.14 leaves 5.43 px slack each side); `space-between` puts the free width at 480 into
+  the gap (58 → 148) so the chip stays on the 16 px inset.
+- **Header instance** `leftright`; its `title-block` is already `fill`/`fix` and `title`/`subtitle`
+  already `leftright`/`top`, `action-slot` `fix` — no nested write, `title-block` is 290 → 220 → 380
+  by itself (`action-icon` hidden, `subtitle` hidden).
+
+**Writes.** **41 constraint property writes on 40 nodes** (12 direct: 11 horizontal + `tab-bar`
+`constraintsVertical = bottom` = 13 writes; 12 row-child writes on 12 nodes: 9 `right` + 3 `workout`
+`leftright`; 13 `tab-bar`-nested writes on 13 nodes; `chip-hit` `right`; 2 option `Text` `leftright`),
+plus the `filters` flex row (1 flex config, child order restored after `addFlexLayout`, 5
+`layoutChild` writes). 0 new boards, 0 reparents, no `resize`, no master edit. Nodes 70 incl. frame
+(69 descendants, unchanged before/after). Masters read back after the pass, untouched:
+`screen-header-phone` (`title-block`/`action-slot`/`back-block` `left`/`top`, `title`/`subtitle`
+`leftright`), `menu` dots `left`/`top`, `segmented` options `left`/`null` with `Text` children `null`,
+`interval-chip` `bg`/`label` `left`/`top`. All writes on instance children (`segmented` option
+`Text`s) are per-copy overrides.
+
+| block | 390 (drawn) | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| frame | 390 × 844 | 320 × 844 | 480 × 844 |
+| `cmp / screen-header-phone` | `16, 16` 358 × 48 | `16, 16` **288** × 48 | `16, 16` **448** × 48 |
+| `title-block` (header-local) | `16, 9` 290 × 30 | `16, 9` **220** × 30 | `16, 9` **380** × 30 |
+| `action-slot` (header-local → frame) | 314 → 330–374 | **244** → 260–304 | **404** → 420–464 |
+| `menu` | `330, 18` 44 × 44 | **260, 18** | **420, 18** |
+| `filters` | `16, 72` 358 × 40 | **288** × 40 | **448** × 40 |
+| `cmp / segmented` (filters-local → frame, w; options) | 0 → 16–192, 176; 88 / 88 | **0 → 16–122, 106; 53 / 53** | **0 → 16–192, 176; 88 / 88** |
+| option `Text` box (filters-local → frame) | 0 → 16–104 · 104 → 104–192, 88 each | **0 → 16–69 · 53 → 69–122, 53 each** | **0 → 16–104 · 104 → 104–192, 88 each** |
+| seg inks (frame x) `30 days` · `All` | 38.93–81.07 · 140.85–155.15 | **21.43–63.57 · 88.35–102.65** (5.43 slack) | 38.93–81.07 · 140.85–155.15 |
+| `chip-hit` (filters-local → frame, w) | 234 → 250–374, 124 | **164 → 180–304**, 124 | **324 → 340–464**, 124 |
+| chip `label` ink (frame x) | 276.21–347.79 | **206.21–277.79** | **366.21–437.79** |
+| gap segmented → chip | 58 | 58 | **148** |
+| `month` / box w, ink | 358, 16–161.66 | **288**, unchanged | **448**, unchanged |
+| `clear` box (frame x) / ink x | 290–358 / 321.97–358 | **220–288 / 251.97–288** | **380–448 / 411.97–448** |
+| `row-ride-1…3` box (frame y) | `16, 144 / 224 / 304` 358 × 72 | **288**, same y | **448**, same y |
+| row `sync-dot` (frame x) | `258, y` 8 × 8 | **188**, same y | **348**, same y |
+| row `sync-state` box (frame x, w) / ink right | 272, 88 / 304.09 (row 3: 322) | **202, 88 / 234.09 (row 3: 252)** | **362, 88 / 394.09 (row 3: 412)** |
+| row `chevron` box / ink (frame x) | 356–374 / 356–360.34 | **286–304 / 286–290.34** | **446–464 / 446–450.34** |
+| row `workout` box (frame x, w) / ink | 30, 300 / 30–110.56 | **30, 230** / unchanged | **30, 390** / unchanged |
+| row left ink max right (`duration`) | 128.33 | unchanged (never meets dot) | unchanged |
+| `divider-1…3` | `16, 220 / 300 / 380` 358 × 1 | **288** | **448** |
+| `tab-bar` | `16, 772` 358 × 56 | **288** × 56 | **448** × 56 |
+| `bar-rule` (frame x) | 16–374, y 772 | **16–304** | **16–464** |
+| 4 tabs (frame x, w) | 16 / 105.5 / 195 / 284.5, 89.5 | **16 / 88 / 160 / 232, 72** | **16 / 128 / 240 / 352, 112** |
+| tab `icon` box (tab-local → frame) | 34.75 → 50.75–70.75 | **26 → 42–62** | **46 → 62–82** |
+| tab `label` box (tab-local, w) | 8.95, 71.6 | 8.95, **54.1** | 8.95, **94.1** |
+| tab label inks (frame x, Home / Workouts / Ride / History) | 46.6–74.3 · 127.98–171.92 · 229.13–249.77 · 312.35–345.55 | **38.1–65.8 · 101.98–145.92 · 185.63–206.27 · 251.35–284.55** | **58.1–85.8 · 161.98–205.92 · 285.63–306.27 · 391.35–424.55** |
+| icon centre − tab centre / label ink centre − tab centre | 0.00 / −0.30 | **0.00 / −0.05** | **0.00 / −0.05** |
+
+Height proof `320 × 927`: `tab-bar` **`16, 855`** 288 × 56 (855 + 56 = 911 → **bottom inset 16**),
+`bar-rule` 288 at y 855, tabs/labels follow (label inks y 884.28), header `16, 16`, filters `16, 72`,
+month `16, 120`, rows `16, 144 / 224 / 304`, dividers `220 / 300 / 380`, `menu` `260, 18`, `clear`
+`220, 117` keep their y.
+
+**Off-canvas clones** — `TMP-D6F-320`, `TMP-D6F-480`, `TMP-D6F-927H`, created after the final writes at
+x 6000 / 6600 / 7200, y 28380, measured in calls separate from creation and from the write, then
+deleted:
+
+| clone | nodes | box out frame vis/all | box out parent vis/all | ink out frame | ink out parent | ink pairs | wraps |
+|---|---|---|---|---|---|---|---|
+| Rides filtered @320 | 70 | 0 / 0 | 0 / 1 | 0 | 4 | 4 | 0 |
+| Rides filtered @480 | 70 | 0 / 0 | 0 / 1 | 0 | 4 | 4 | 0 |
+| Rides filtered @320×927 | 70 | 0 / 0 | 0 / 1 | 0 | 4 | 4 | 0 |
+
+- **Painted shapes outside the frame: 0** at every width (`37` visible painted shapes, `29` visible
+  text layers, identical on source and clones).
+- **Box out of parent (hidden) 1** on source and all clones = hidden header `subtitle` (box 16 high at
+  title-block-local y 21 in the 30-high block → 7 px vertical overhang; its width follows `290 → 220 →
+  380` because `subtitle` is already `leftright`; paints nothing).
+- **Ink out of parent 4** = header `title` ink 32.06 in the 30-high `title-block` + the 3 tab glyph
+  inks (`25.36` / `28.88` in 20-high boxes), identical four paths at 390 / 320 / 480 / 927H.
+- **Ink pairs 4** at every width: the 3 tab glyph inks over their own label inks (glyph metric,
+  pre-existing) + hidden `back-block/back/back-glyph` ink × `title` ink (`back-block` hidden, paints
+  nothing). No visible pair is added or lost by the resize; no ink leaves the frame.
+- **Wraps 0.** The only height delta against the source is `tab-home/icon/glyph` (25.36 → 34.84 on
+  all three clones — the clone rasterises `⌂` taller; the 13 History note reports the same raster
+  class); every real text keeps its line count and height.
+
+**390 read-back.** Baseline snapshot of the 69 descendant nodes (box + `textBounds` ink + characters +
+visibility + constraints) taken before the first write, diffed in later calls after the writes and
+again after clone cleanup: **0 geometry diffs, 0 ink diffs, 0 text/visibility diffs**; 40 nodes carry
+changed constraint values (41 writes). Frame stays `390.00001 × 843.99996` at `0, 28380`, `flex = null`,
+12 direct children; `filters` reads `row`, `columnGap 58`, `space-between`, `start`, children
+`cmp / segmented` `0, 0` 176 × 40 (`fill`, `maxWidth 176`) and `chip-hit` `234, 0` 124 × 40 (`fix`,
+`right`); the two option `Text`s read 88 × 40 at `0, 0` and `leftright`.
+
+**Findings (left open, not created here).**
+
+- **`workout` box is drawn 300 wide on this frame (right inset 44) vs 270 (inset 74) on 13 History and
+  Ride actions.** At 320 the 358-row becomes 288 and a `left`-anchored 300 box would overhang the row
+  and the frame by 26 px (14 + 300 = 314 > 288; box only, ink 30–110.56 stays inside). Set
+  **`leftright`** on the three `workout` texts: 230 at 320 / 390 at 480, ink unchanged, box-overhang
+  gone. The siblings keep `left` because their 270-wide box fits (14 + 270 = 284 ≤ 288); their
+  constraint rule is not changed here.
+- **Hidden header `subtitle` box overhangs `title-block` vertically by 7 px** (title-block-local y 21,
+  16 high, in a 30-high block) at every width; width follows 290 → 220 → 380 (`leftright`), hidden,
+  paints nothing — same class as the other phone headers.
+- **`tab-bar` glyph ink over its own label ink** (3 pairs, identical at every width — pre-existing
+  glyph metric, as on 13 History / No rides match); `back-glyph` ink overlaps `title` ink but its
+  parent `back-block` is hidden.
+- **Pre-existing text-ink overshoots unchanged**: header `title` 32.06 in 30, 3 tab glyph inks in
+  20-high boxes.
+- **Masters untouched** (`screen-header-phone`, `menu`, `segmented`, `interval-chip` read back
+  pristine; the `segmented` option `Text` `leftright` writes are per-copy overrides).
+
+**Cleanup.** Clones `TMP-D6F-320`, `TMP-D6F-480`, `TMP-D6F-927H` removed; page back to **170 roots**,
+**0 `TMP-`**, **625 interactions** (506 / 85 / 34; all 34 close-overlay actions carry no destination),
+**0 dangling**; source re-read in a later call: 70 nodes incl. frame, 0 geometry / 0 ink / 0
+text-visibility diffs, frame unchanged; no export files written to `docs/penpot/exports`.
