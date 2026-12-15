@@ -6067,3 +6067,258 @@ leaves any frame at any measured width.
 **0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**; source re-read in a later
 call: 156 / 225 / 220 / 33 nodes, 0 geometry / 0 ink / 0 text-visibility diffs, all four
 `flex = null`, direct children 5 / 22 / 7 / 7; no export files written to `docs/penpot/exports`.
+
+### DSN-01 · Pair — nearby and role · Pair — nothing found · Pair — scanning (phone) · Source switch — laptop ride — frame-level constraints, 320/480 and 1280/1024 measured — 2026-12-15
+
+Card `t_7c577052`. File `V01.1`, page `Page 1`; roots `DSN-01 · Pair — nearby and role` at
+`0, 37316`, `DSN-01 · Pair — nothing found` at `0, 38184`, `DSN-01 · Pair — scanning` at
+`0, 39052` (all **390 × 844**), `DSN-01 · Source switch — laptop ride` at `438, 5820`,
+**1440 × 900**. All four `frame.flex = null`, constraint-driven; **0 ink pairs** on the three phone
+frames at 320 and 480, **0** new pairs on the ride; 0 visible box and 0 text ink outside any frame
+at every measured width. Nodes including frame: **62 / 28 / 49 / 188** after the pass (descendants
+60 / 27 / 48 / 180 before → 61 / 27 / 48 / 187 after; new: `role-options` wrapper, `plot`, six
+`xlabel-slot-*`). **192 constraint property writes on 172 nodes** (164 pre-existing + 8 new: 29 /
+11 / 24 / 108 nodes per frame; see per frame below). Page **170 roots**, **625 interactions** (506 navigate-to / 85
+open-overlay / 34 close-overlay), **0 dangling**; no export; no master edited.
+
+**Mechanism — Pair — nearby and role (31 writes on 29 nodes: 28 pre-existing + new `role-options`).**
+Direct (7): `cmp / screen-header-phone`, `label-nearby`, `tile-kickr-expanded`, `tile-tacx-readonly`,
+`tile-power`, `tile-hrm` `leftright`/`top`; `bottom-bar` `leftright`/`bottom`. Nested: `bottom-bar`
+→ `bar` `leftright`/`topbottom`; `tile-kickr-expanded` → `device-row` `leftright`, `transport-note`
+`right` (inset 16), `btn-pair-control` + its `label` `leftright`, three role chips wrapped in new
+transparent `role-options` (`fills = []`, `strokes = []`, `clipContent = false`, `16, 132` local,
+**298 × 28**, `leftright` right inset 44) whose `role-control` / `role-power` / `role-second` boards
+and their `label` texts are `scale` (drawn 96 / 78 / 108); `tile-tacx-readonly` → `device-row`
+`leftright`, `reason` `leftright`, `pair` `right` (inset 16), and its `device-row/meta` overridden
+from the inherited `leftright` to **`left`** (drawn 214 box kept — see finding); `tile-power` /
+`tile-hrm` → `bg` `leftright`, `name` `leftright`, `status-label` `right` (16 inset, box 84 kept);
+`meta` stays `left`, `status-dot` `left`. The drawn `chip-status`-style `role-options` wrapper was
+the only structural add: three chips 96 + 8 + 78 + 8 + 108 = 298 exceed the 256 px column at 320, so
+`scale` on the chips directly (without the wrapper) would have pulled the left edge from 16 to 12.87;
+the wrapper keeps x 16 and scales the group inside it (298 → 228 → 388).
+
+`Pair — nearby and role` (390 drawn / 320 / 480):
+
+| measure | 390 × 844 (drawn) | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| 6 column children + `bottom-bar` | `16, y` 358 / `0, 756` 390 | **288 / 320** | **448 / 480** |
+| header `title-block` w / `action-slot` x | 246 / 330 | **176 / 260** | **336 / 420** |
+| `tile-kickr-expanded` / `device-row` | 358 / 358 | **288 / 288** | **448 / 448** |
+| `transport-note` box x, w / ink right | 184, 174 / 358 | **114, 174 / 288** | **274, 174 / 448** |
+| `role-options` wrapper x, w (right inset 44) | 32, 298 | **32, 228** | **32, 388** |
+| chips `role-control` / `role-power` / `role-second` w | 96 / 78 / 108 | **73.45 / 59.68 / 82.63** | **124.99 / 101.56 / 140.62** |
+| role label ink h (3) / longest ink | 14.69 / 57.16 | 14.69 / 57.16 (in 82.63) | 14.69 / 57.16 (in 140.62) |
+| `btn-pair-control` / `label` box w | 326 | **256** | **416** |
+| `tile-tacx-readonly` / `device-row` | 358 × 108 / 358 | **288 × 108 / 288** | **448 × 108 / 448** |
+| tacx `meta` box w / ink | 214 / 145.17 × 14.25 (1 line) | **214** / 145.17 × 14.25 | **214** / 145.17 × 14.25 |
+| tacx `reason` box w / ink h | 326 / 29.25 (2 lines) | **256** / 29.25 (2 lines) | **416** / 14.25 (1 line) |
+| tacx `pair` box x (right inset 16) | 256 | **186** | **346** |
+| `tile-power` / `tile-hrm` `bg` | 358 × 72 | **288 × 72** | **448 × 72** |
+| tile `name` box w | 220 | **150** | **310** |
+| tile `status-label` box x / ink right | 274 / 358 | **204 / 288** | **364 / 448** |
+| `bottom-bar` / `slot-secondary` x, w | 390 × 88 / 16, 132 | **320 × 88 / 16, 62** | **480 × 88 / 106, 132** |
+| `slot-primary` x, w | 174, 200 | **104, 200** | **264, 200** |
+
+**Mechanism — Pair — nothing found (13 writes on 11 nodes).** Direct (5):
+`cmp / screen-header-phone`, `label-scan`, `note`, `cmp / empty-state` `leftright`/`top`;
+`bottom-bar` `leftright`/`bottom`. Nested: `bottom-bar` → `bar` `leftright`/`topbottom`;
+`cmp / empty-state` → `title` `leftright`, `action` + hidden `body` `leftright`, `icon` **`center`**
+(24 × 24 centred: 148 at 320, 228 at 480), hidden `action/action-label` `leftright` (so its 358 box
+stops overhanging a 320 frame).
+
+`Pair — nothing found` (390 drawn / 320 / 480):
+
+| measure | 390 × 844 (drawn) | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| `cmp / empty-state` / `title` box w | 358 / 358 | **288 / 288** | **448 / 448** |
+| `title` ink x, w | 139.86, 110.28 | **104.86**, 110.28 | **184.36**, 110.28 |
+| `icon` box x | 183 | **148** | **228** |
+| `note` box w / ink | 358 / 339.06 × 16.84 | **288** / 284.45 × 34.84 (2 lines) | **448** / 303.96 × 16.84 |
+| `bottom-bar` / `slot-secondary` x, w | 390 × 88 / 16, 132 | **320 × 88 / 16, 62** | **480 × 88 / 106, 132** |
+| `slot-primary` x, w | 174, 200 | **104, 200** | **264, 200** |
+
+**Mechanism — Pair — scanning (26 writes on 24 nodes).** Direct (9): `cmp / screen-header-phone`,
+`label-searching`, `scan-sources`, `label-nearby`, `tip-card`, `tile-wahoo`, `tile-assioma`,
+`tile-garmin` `leftright`/`top`; `bottom-bar` `leftright`/`bottom`. Nested: `bottom-bar` → `bar`
+`leftright`/`topbottom`; `scan-sources` → `val-ble`, `val-ant` `leftright` (right inset 16, ink stays
+right-aligned), `track-ble` `leftright`, `fill-ble` stays `left` (see finding); `tip-card` →
+`caption`, `body` `leftright`; the three tiles → `bg` `leftright`, `name` `leftright`,
+`status-label` `right`; `meta` / `status-dot` stay `left`; `dot-ble` / `dot-ant` / `src-*` stay
+`left`.
+
+`Pair — scanning` (390 drawn / 320 / 480):
+
+| measure | 390 × 844 (drawn) | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| `scan-sources` / `tip-card` / tiles w | 358 / 358 / 358 × 72 | **288** | **448** |
+| `val-ble` / `val-ant` box x, w | 136, 222 | **136, 152** | **136, 312** |
+| `val-ble` ink right | 358 | **288** | **447.96** |
+| `val-ant` ink right | 358 | **288** | **446.99** |
+| `track-ble` / `fill-ble` x, w | 32, 326 / 32, 200 | **32, 256 / 32, 200** | **32, 416 / 32, 200** |
+| `tip-card` `caption` / `body` box w | 326 | **256** | **416** |
+| tile `name` box w / `status-label` box x | 220 / 274 | **150 / 204** | **310 / 364** |
+| tile `status-label` ink right | 358 | **288** | **448** |
+| `bottom-bar` / slots | 390 × 88; 132 / 200 | **320 × 88; 62 / 200** | **480 × 88; 132 / 200** |
+
+**Mechanism — Source switch — laptop ride (122 writes on 108 nodes: 101 pre-existing + 7 new;
+26 reparents into `plot` + 6 into slots).** The frame stays layout-less; the fixed 360 stats column
+(`cmp / stat-power`, `stat-target`, `stat-trio`, `interval-queue`, `erg-source-note`) stays
+`left`/`top`; the ride shell, the 984 chart column, the source panel and the bottom bar move.
+
+- **direct (5 nodes, 6 writes)** — `cmp / ride-topbar`, `graph`, `cmp / overview`, `session`
+  `leftright`/`top`; `bottom-bar` `leftright`/`bottom`. `source-panel` + its 14 floating `src-*`
+  siblings `right`/`top` (insets from the right edge: panel **32**, `src-caption` / `src-title` /
+  `src-r1sub` / `src-r2sub` / `src-note` / `src-erg` / `src-written` / `src-btnlabel` and both rules
+  **56**, `src-r1` / `src-r2` **116**, `src-bar` **377**).
+- **ride-topbar instance (3)** — `bottom-rule` `leftright`; `name-block/name` `leftright`;
+  `cmp / scale-stepper` `right` (inset 24, drawn x 1226). The topbar flex row absorbs the delta:
+  name-block 1116 → 956 → 700, stepper x 1226 → 1066 → 810, `exit` stays `24, 10`.
+- **bottom-bar (3)** — `top-border` `leftright`; `device-chips` `right` (inset 216);
+  `cmp / segmented` `right` (inset 24); `pause` stays `32, 20`; bar y 812 at every width.
+- **graph (rail 4 + hrtick 9 + plot 102)** — `rail`, `rail/rail-rule`, `rail/cmp / notice-row`
+  `leftright` (row right inset 232 → 740 → 580 → 324), row `label` / `cause` `leftright`;
+  `hrtick-60…200` + `axis-hr-unit` `right` (inset 8); `tick-0…400` + `axis-power-unit` stay
+  `left`. New transparent `plot` board at graph-local `64, 78`, **832 × 379**, `fills = []`,
+  `strokes = []`, `clipContent = false`, inserted at graph index 0, `leftright` right inset 88
+  (832 → 672 → 416); into it 26 shapes reparented in original z-order — 9 `grid-*` `leftright`,
+  17 data shapes `scale` (`block-fill-1…7`, `block-line-1…6`, `plan-profile`, `cursor`,
+  `trace-power`, `trace-hr`) — and 6 new transparent `xlabel-slot-*` boards (166 × 14, plot-local
+  x `-83 / 83 / 250 / 416.2 / 582.6 / 749`, y 365, `scale`/`top`) each holding its `xlabel-*` at
+  slot-local `67, 0`, 32 × 14, `center`/`top`.
+- **overview instance (15)** — `block-0…6`, `ov-label-0…6`, `position` `scale`/`top`.
+- **session (14)** — 5 `-label`, 5 `-value`, 4 `-unit` texts `scale`/`top`.
+- **source panel (15 overrides, per frame)** — the `src-*` nodes are frame children, not children
+  of `source-panel`, so the empty panel board alone would not carry them; the panel + all 14
+  `src-*` siblings got `right`/`top`.
+
+`Source switch — laptop ride` (1440 drawn / 1280 / 1024):
+
+| measure | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| `cmp / ride-topbar` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280 × 64 / 1280 × 1** | **1024 × 64 / 1024 × 1** |
+| `name-block` / `name` box w | 1116 | **956** | **700** |
+| `cmp / scale-stepper` x (inset 24) | 1226 | **1066** | **810** |
+| `graph` | `424, 88` 984 × 484 | **824** | **568** |
+| `plot` (graph-local 64, 78) | 832 × 379 | **672 × 379** | **416 × 379** |
+| `grid-0…400` (plot-local) | 832 × 1 | **672 × 1** | **416 × 1** |
+| `block-fill-1` / `-3` / `-7` w | 166 / 50 / 67 | **134.08 / 40.38 / 54.12** | **83 / 25 / 33.5** |
+| `block-line-1…6` / `cursor` w | 1 | **0.81** | **0.5** |
+| `plan-profile` / `trace-power` / `trace-hr` | 832 × 90.9 / 832 × 353 | **672** × same | **416** × same |
+| `xlabel-slot-0` / `-5` plot-local x, w | -83 / 749, 166 | **-67.04 / 604.96, 134.08** | **-41.5 / 374.5, 83** |
+| `xlabel-0` / `xlabel-5` ink x (frame) | 478.44 / 1307.71 | 478.44 / **1147.72** | 478.44 / **891.71** |
+| `hrtick-60…200` + `axis-hr-unit` x | 904 | **1168** | **912** |
+| `rail` / `rail-rule` / `notice-row` | 984 / 984 / 740 | **824 / 824 / 580** | **568 / 568 / 324** |
+| `notice-row` `label` / `cause` box w | 716 | **556** | **300** |
+| `cmp / overview` / `block-0` / `block-2` | 984 / 196.8 / 59.04 | **824 / 164.8 / 49.44** | **568 / 113.6 / 34.08** |
+| `ov-label-6` / `position` x (frame) | 1329.28 / 1161 | **1182.08 / 1041.16** | **946.56 / 849.42** |
+| `session` / cell box w | 984 / 196 | **824 / 164.13** | **568 / 113.14** |
+| `cell-4-unit` (session-local x) | 849 | **710.95** | **490.07** |
+| `bottom-bar` / `top-border` / y | 1440 × 88 / 1440 × 1 / 812 | **1280 / 1280 / 812** | **1024 / 1024 / 812** |
+| `device-chips` / `cmp / segmented` x | 920 / 1240 | **760 / 1080** | **504 / 824** |
+| `source-panel` box x (right edge = W − 32) | 1048 (1408) | **888 (1248)** | **632 (992)** |
+| `src-caption` / `src-r1` / `src-bar` x | 1084 / 1084 / 1060 | **924 / 924 / 900** | **668 / 668 / 644** |
+| `src-rule1` / `src-btn` / `src-btnlabel` x | 1072 / 1272 / 1272 | **912 / 1112 / 1112** | **656 / 856 / 856** |
+
+**Drawn-size read-back.** Baseline snapshot before the first write (descendant boxes +
+`textBounds` ink + text + visibility + type, by id for the three phone frames and the ride);
+diffed in fresh calls after the writes, after the two late constraint overrides (`meta` `left`,
+`action-label` `leftright`), and again after deleting the clones: **0 geometry diffs, 0 ink diffs,
+0 text / visibility / type diffs** on all four frames. Frames unchanged (`390 × 844` at `0, 37316 /
+38184 / 39052`; `1440 × 900` at `438, 5820`), all four `flex = null`; direct children 7 / 5 / 9 /
+25; direct-child histograms: nearby 6 `leftright/top` + 1 `leftright/bottom`; nothing found 4 + 1;
+scanning 8 + 1; ride 4 `leftright/top` / 5 `left/top` / 1 `leftright/bottom` / 15 `right/top`.
+Pre-existing nodes changed (constraints): 28 / 11 / 24 / 101; node counts 62 / 28 / 49 / 188 incl.
+frame after the pass (61 / 28 / 49 / 181 before; no board removed, 8 new: 1 wrapper + 7 ride).
+
+**Off-canvas clones — `320 × 844` / `480 × 844` (phone), `1280 × 900` / `1024 × 900` (laptop),
+created after the final writes at x 20000…34000, y 90000, measured in a call separate from creation
+and from the writes, then deleted** (`TMP-NAR-320/480`, `TMP-NF-320/480`, `TMP-SCAN-320/480`,
+`TMP-SRC-1280/1024`):
+
+| frame | nodes | visible box outside frame | ink outside frame | ink pairs | wraps (changed) |
+|---|---|---|---|---|---|
+| Pair — nearby and role @320 | 61 | 0 | 0 | 0 | 0 |
+| Pair — nearby and role @480 | 61 | 0 | 0 | 0 | 1 (`reason` 29.25 → 14.25) |
+| Pair — nothing found @320 | 27 | 0 | 0 | 0 | 1 (`note` 16.84 → 34.84) |
+| Pair — nothing found @480 | 27 | 0 | 0 | 0 | 0 |
+| Pair — scanning @320 | 48 | 0 | 0 | 0 | 0 |
+| Pair — scanning @480 | 48 | 0 | 0 | 0 | 0 |
+| Source switch — laptop ride @1280 | 187 | 0 | 0 | 5 | 0 |
+| Source switch — laptop ride @1024 | 187 | 0 | 0 | 5 | 0 |
+
+Box-out-of-parent (visible): drawn control 0 (nearby) / 0 / 0 / 3 (ride: pre-existing
+`current-sub` 18-high box at y 24 in its 40-high `name-block`, `notice-row` 44 high at y 6 in the
+48-high `rail`); at the clones: nearby 0, nothing found 0, scanning 0, ride **4** (the two
+pre-existing + transparent `xlabel-slot-0` / `-5` overhanging `plot` by 67.04 / 41.5 px, inside
+`graph`, paint nothing, `plot.clipContent = false`). Ink-out-of-parent (visible): 1 on each phone
+clone = the pre-existing `screen-header-phone` `title` ink 32.06 in its 30-high `title-block`
+(−0.93, unchanged from drawn); 9 on the ride at both widths = pre-existing
+`cmp / scale-stepper/label` (−1), `current-sub` (+2.23), `notice-row/label` (−0.21) + 6
+`xlabel-*` ink 14.24 in their 14-high slots (0.22 px above/below, glyphs render on one line).
+Followed nodes (relative box changed at the clone vs drawn): nearby 38 of 61, nothing found 24 of
+27, scanning 34 of 48, ride 89 of 187 at both widths. Ink pairs on the ride at both widths:
+`hrtick-200 × axis-hr-unit` 20.36 px² (pre-existing at 1440) + `cell-1…4-unit × value` — 59.92 /
+45.82 / 25.83 / 118.26 px² at 1280, **213.24 / 171.83 / 152.77 / 354.57 px² at 1024**; **0 pairs
+involving the source-panel texts** against chart/overview/session ink at either width.
+
+**Findings (left open, not created here).**
+
+- **`fill-ble` in `Pair — scanning` keeps its drawn 200 px at both widths.** Drawn 200 / 326 =
+  61 % of `track-ble`; at 320 it is 200 / 256 = 78 %, at 480 200 / 416 = 48 %. `scale` would have
+  moved its left inset from 16 to 12.87 (track is `leftright`, inset 16), so a proportional fill
+  needs a wrapper or a nested track; 4 px bar, no ink, left fixed.
+- **`role-options` chips stretch/shrink with the wrapper.** Drawn 96 / 78 / 108 at gap 8; 320 →
+  73.45 / 59.68 / 82.63 (gap 6.12); 480 → 124.99 / 101.56 / 140.62 (gap 10.4). Ink stays 14.69
+  high and centred in its chip (`2nd power` 57.16 in 82.63 at 320, 140.62 at 480); no ink pairs.
+- **`tile-tacx-readonly/device-row/meta` had `leftright` in the baseline and wrapped at 320.** Its
+  214 box shrank to 144 against the 145.17 ink `Trainer · FTMS, no Control Point` (1.17 px short),
+  ink 14.25 → 28.25 high and **216.88 px² ink pair with `reason`** (first clone run, fixed).
+  Overridden to `left`: the drawn 214 box (ends 262 < 288) keeps the line at both widths; box-only
+  overlap with `state` at 320 (70 px) with **42.4 px ink gap**. Same class as DSN-12's `meta`
+  `left`.
+- **Ride session cells scale their units into the value ink** (the recorded `L03 Ride` / DSN-10
+  finding): 4 pairs at both widths (areas above); a value/unit regroup inside the cell would be a
+  layout change, not a constraint. `hrtick-200 × axis-hr-unit` 20.36 px² is pre-existing at 1440
+  (ink overlap 1.24 px vertically).
+- **`Pair — nothing found` `note` wraps to 2 lines at 320** (ink 284.45 × 34.84 in its 32-high box;
+  ends 741.32, 14.68 px above the bar top 756 — no pair). `Pair — nearby and role` tacx `reason`
+  wraps 2 lines at 320 and 1 at 480; at 320 its ink ends 597.7 against `pair` ink start 599.99
+  (2.29 px gap).
+- **Pre-existing overshoots, identical at drawn size:** header-phone `title` ink 32.06 in its
+  30-high `title-block` (nearby / nothing found / scanning, ink-out-of-parent 1 at all widths);
+  hidden `subtitle`; ride `cmp / scale-stepper/label` ink −1, `current-sub` box/ink past its
+  40-high `name-block` (+2), `notice-row` 44 high at y 6 in the 48-high `rail` (2 px box overhang),
+  `xlabel-slot-0/5` transparent overhang of `plot`.
+- **Ride bottom-bar/source panel are per-frame overrides only.** Masters untouched
+  (`cmp / ride-topbar`, `cmp / overview`, `cmp / detail-panel`, `cmp / notice-row`, `cmp /
+  screen-header-phone`, `cmp / bottom-bar-2`, `cmp / empty-state`); other ride frames still need
+  the same topbar/overview/session overrides until the shell family card.
+- **Ride has no nav rail** — full-screen ride, the height proof is the bottom bar's `bottom`
+  constraint only; bar y 812 at 900 high.
+
+**Traps this pass measured.**
+
+- **A pre-existing `leftright` on a text box can be the defect at 320.** `tile-tacx-readonly`'s
+  `meta` was already `leftright` in the baseline (not written by this pass); the first clone run
+  showed its wrap and the 216.88 px² `reason × meta` pair. Read the baseline constraints, not only
+  the children the pass names; the fix is an override (`left`, drawn box kept) and a re-clone.
+- **Wrap a chip row before scaling it.** `scale` on the three drawer role chips without a wrapper
+  moves the group's left edge from 16 to 12.87 at 320 (scale is measured from the parent's left
+  edge); a transparent wrapper at the drawn x (`16, 132`, 298 × 28) carries the `leftright` edge
+  and the chips `scale` inside it — drawn boxes delta 0, chips 73/60/83 at 320.
+- **Reparenting into a new `plot`/slot board keeps page boxes exact when the offset is subtracted
+  from `parentX/parentY`** (26 + 6 shapes, 0 geometry / 0 ink diffs at 1440); the `plot` constraint
+  written after `graph.insertChild(0, plot)` **stuck** (read back `leftright` on both clones:
+  plot 832 → 672 → 416), matching the DSN-10 reorder trap's fix order.
+- **`src-*` are frame children, not children of `source-panel`.** The empty `source-panel` board
+  (360 × 360) sits behind 14 floating texts/rules; anchoring only the board would leave the panel
+  content at its drawn x while the board moves — all 15 got `right`/`top`.
+- **Hidden-parent boxes still count in a naive out-of-frame sweep.** `cmp / empty-state/action` is
+  hidden; its `action-label` stayed 358 wide at a 320 clone until given `leftright` — no ink moves,
+  but the transparent box no longer overhangs the frame.
+
+**Cleanup.** Clones `TMP-NAR-320`, `TMP-NAR-480`, `TMP-NF-320`, `TMP-NF-480`, `TMP-SCAN-320`,
+`TMP-SCAN-480`, `TMP-SRC-1280`, `TMP-SRC-1024` removed; page back to **170 roots**, **0 `TMP-`**,
+**625 interactions** (506 / 85 / 34), **0 dangling**; source re-read in a later call: 61 / 27 /
+48 / 187 descendants, 0 geometry / 0 ink / 0 text-visibility diffs, direct children 7 / 5 / 9 / 25,
+all four `flex = null`; no export files written to `docs/penpot/exports`.
