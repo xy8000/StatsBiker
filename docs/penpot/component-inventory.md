@@ -1652,3 +1652,63 @@ replaced. Detail and per-sheet overrides: `dialogs.md`, "`cmp / sheet` — the m
 **Counts after the adoption.** Page root **164**, boards **152**, `COMPONENTS` **65** children,
 library **58** entries (the variant group counts once), interactions **165** (115 navigate-to ·
 29 open-overlay · 21 close-overlay), 0 dangling, 0 root-board overlaps.
+
+## `cmp / dialog-shell` — added 2026-12-15
+
+The first **shell** component: the overlay frame anatomy shared by the ten `dialog / …` root frames.
+Library entry `dialog-shell`, path `cmp`, id `0f2eba59-225c-804c-8009-19f8dec4b689`. Master board
+`cmp / dialog-shell` at `COMPONENTS`-local `1800, 3240` (page `4206, 3332`), 390 × 844 base. Board
+read back live 2026-12-15: **2600 × 5250 at page `2406, 92`**, `COMPONENTS` **72** children, library
+**64** components (the header numbers above predate the 2026-12-13/14/15 additions).
+
+| child | type | box at 390 × 844 | layout / constraints |
+| --- | --- | --- | --- |
+| `scrim` | rectangle | `0, 0` 390 × 844 | absolute layout child (`layoutChild.absolute = true`), `leftright` + `topbottom`; fill `#000000` op 1, shape opacity 0.6, no stroke |
+| `card` | nested instance of `cmp / notice-dialog` | `16, 340` 358 × 164 | flex child, `horizontalSizing fill`, `maxWidth 406`, `verticalSizing fix` |
+
+Board: `fills = []`, `clipContent = true`, **flex column**, `alignItems center`,
+`justifyContent center`, padding 16 on all four sides, gaps 0. The nested card carries the phone
+configuration as the master default — `countdown-caption` / `countdown-track` hidden,
+`notice-body` fill/fill taking the 40 px remainder — so the assets preview is the drawn 358 × 164
+phone dialog.
+
+**Why a shell component with a nested card instance, and not plain constraints.** The rule is
+`cardW = min(frameW − 32, 406)`, `cardX = (frameW − cardW) / 2`, `cardY = (frameH − cardH) / 2`; a
+Penpot constraint cannot cap a width, `layoutChild.maxWidth` can. The scrim fills on `leftright` +
+`topbottom` as an absolute layout child (proven 320/480/1280/1024 and two taller clones). The
+nested instance is the only way an instance can host a different card master per frame:
+`swapComponent(LibraryComponent)` on the `card` child swaps `notice-dialog` ↔ `dialog` /
+`dialog — warning` / `dialog — danger` on that frame's own shell instance.
+
+**Adoption — 10 of 10 dialog roots, 0 hand-built scrim+card pairs left.**
+
+| frame | root box | card master | card box |
+| --- | --- | --- | --- |
+| `dialog / Keep remote — phone` | `0, 61828` 390 × 844 | `notice-dialog` | `16, 340` 358 × 164 |
+| `dialog / Keep local — phone` | `0, 60960` 390 × 844 | `notice-dialog` | `16, 340` 358 × 164 |
+| `dialog / Turn sync off — phone` | `0, 63564` 390 × 844 | `notice-dialog` | `16, 340` 358 × 164 |
+| `dialog / Replace key — phone` | `0, 59224` 390 × 844 | `notice-dialog` | `16, 340` 358 × 164 |
+| `dialog / Disconnect sync — phone` | `0, 62696` 390 × 844 | `notice-dialog` | `16, 340` 358 × 164 |
+| `dialog / Detach — phone` | `0, 58356` 390 × 844 | `notice-dialog` | `16, 340` 358 × 164 |
+| `dialog / Repair — phone` | `0, 60092` 390 × 844 | `notice-dialog` | `16, 340` 358 × 164 |
+| `dialog / Merge ride — laptop` | `438, 65600` 1440 × 900 | `dialog` | `517, 355` 406 × 190 |
+| `dialog / Restore — laptop` | `438, 64652` 1440 × 900 | `dialog — warning` | `517, 355` 406 × 190 |
+| `dialog / Forget device — laptop` | `438, 66548` 1440 × 900 | `dialog — danger` | `517, 355` 406 × 190 |
+
+Each root **is** the `dialog-shell` instance (same name, box and page position as before; the old root
+boards are gone). Card overrides per frame are only text, the `#FF6B6B` primary fill (six of seven
+phone cards; `Repair` keeps the accent), `head/severity-icon` hidden on the phone, and the card
+height (`164` / `190`, `verticalSizing fix`). The 20 outgoing links (each dialog's confirm +
+`Cancel`) were re-applied and verified by id; **the 16 incoming `open-overlay` links** from the
+source frames (`12 Sync`, the four `DSN-07` phone states, `DSN-08 · Backup & restore — laptop`,
+`DSN-06 · Duplicate ride — laptop`, `DSN-01 · Devices — roles and states`, `DSN-01 · Device fault —
+laptop`) were re-wired to the new instances after the old boards' removal dropped them — see
+`responsive.md` for the full table and the rule (replacing a board changes its shape id and takes
+every incoming interaction with it). No other master was edited; `cmp / dialog — form` and its
+frames are untouched.
+
+**Constraints on the shell.** `card` width is never overridden; only its height is. `resize()` on a
+flex child resets `horizontalSizing` to `fix` — set `fill` + `maxWidth 406` after the last resize.
+`swapComponent` renames the child to the master's path name; restore `name = 'card'`. Fills
+overrides on a nested card child need the full `Fill` object and take effect when written in a
+later call than the instance creation.

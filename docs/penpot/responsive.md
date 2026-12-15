@@ -3689,3 +3689,152 @@ every width; visible ink outside frame **0** at every width. 1440 source re-read
 frame at `438, 20988`, 60 nodes, `flex = null`, 3 direct children; page **170 roots**, **0
 `TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**. No export files written to
 `docs/penpot/exports`.
+
+### Dialog shell — one fluid shell for the ten `dialog / …` frames — 2026-12-15
+
+Card `t_6f104ce6`. File `V01.1`, page `Page 1`. **Before:** ten root boards `dialog / …` (7 phone
+390 × 844, 3 laptop 1440 × 900), `frame.flex = null`, each with exactly two absolute direct
+children — `scrim` (rectangle, `left` / `top`, frame-sized, `#000000` shape opacity 0.6) and `card`
+(`cmp / notice-dialog` 358 × 164 at `16, 340` on the phone; `cmp / dialog` / `dialog — warning` /
+`dialog — danger` 406 × 190 at `517, 355` on the laptop). Resizing a frame moved neither layer. All
+ten live in the phone column (`x 0`, y 58 356…63 564) and the laptop column (`x 438`, y 64 652…66 548).
+
+**After:** one shell component, `cmp / dialog-shell`, at `COMPONENTS`-local `1800, 3240` (page
+`4206, 3332`, 390 × 844 base), and **all ten roots are instances of it** (`isComponentInstance` true,
+`component = dialog-shell`) with the same boxes and positions. Page **170 roots**, `COMPONENTS`
+**72** children (71 + 1), library **64** components (63 → 64), **625 interactions** (506
+navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**, **0 `TMP-`**; no export.
+
+**The shell master** — `dialog-shell` (path `cmp`, id `0f2eba59-225c-804c-8009-19f8dec4b689`), board
+390 × 844, `fills = []`, `clipContent = true`, **flex column**, `alignItems center`,
+`justifyContent center`, padding 16 on all four sides, gaps 0. 0 bounding-box overlaps with the 71
+other `COMPONENTS` children.
+
+| child | type | box at 390 × 844 | layout / constraints |
+| --- | --- | --- | --- |
+| `scrim` | rectangle | `0, 0` 390 × 844 | **absolute** layout child (`layoutChild.absolute = true`), `leftright` + `topbottom`, fill `#000000` op 1, shape opacity 0.6, no stroke |
+| `card` | instance of `cmp / notice-dialog` | `16, 340` 358 × 164 | flex child, `horizontalSizing fill`, **`maxWidth 406`**, `verticalSizing fix` |
+
+The master's nested card ships the phone configuration: `countdown-caption` and `countdown-track`
+hidden, `notice-body` `fill`/`fill` so it takes the column's 40 px remainder — the master preview is
+the drawn 358 × 164 phone card. The three laptop frames `swapComponent` the nested card to `dialog`
+/ `dialog — warning` / `dialog — danger` on their own instance and resize it to 406 × 190; the other
+nine keep the master's `notice-dialog`.
+
+**Why flex and not constraints on the card.** `max 406` needs `maxWidth`; a constraint cannot cap a
+width. Flex column + `alignItems center` + `justifyContent center` + padding 16 encodes the rule for
+every instance: `cardW = min(frameW − 32, 406)`, `cardX = (frameW − cardW) / 2`,
+`cardY = (frameH − cardH) / 2`. The scrim stays on constraints as an absolute layout child and
+follows every resize (proven on all 20 clones below).
+
+**Per-frame adoption, card master and carried overrides.**
+
+| frame | root box | card master | card box | overrides on the card | links |
+| --- | --- | --- | --- | --- | --- |
+| `dialog / Keep remote — phone` | `0, 61828` 390 × 844 | `notice-dialog` | `16, 340` 358 × 164 | title, body, 2 labels, primary `#FF6B6B` | nav → `12 Sync`, cancel close-overlay |
+| `dialog / Keep local — phone` | `0, 60960` 390 × 844 | `notice-dialog` | `16, 340` 358 × 164 | title, body, 2 labels, primary `#FF6B6B` | nav → `12 Sync`, cancel close-overlay |
+| `dialog / Turn sync off — phone` | `0, 63564` 390 × 844 | `notice-dialog` | `16, 340` 358 × 164 | title, body, 2 labels, primary `#FF6B6B` | nav → `12 Sync`, cancel close-overlay |
+| `dialog / Replace key — phone` | `0, 59224` 390 × 844 | `notice-dialog` | `16, 340` 358 × 164 | title, body, 2 labels, primary `#FF6B6B` | nav → `12 Sync`, cancel close-overlay |
+| `dialog / Disconnect sync — phone` | `0, 62696` 390 × 844 | `notice-dialog` | `16, 340` 358 × 164 | title, body, 2 labels, primary `#FF6B6B` | nav → `12 Sync`, cancel close-overlay |
+| `dialog / Detach — phone` | `0, 58356` 390 × 844 | `notice-dialog` | `16, 340` 358 × 164 | title, body, 2 labels, primary `#FF6B6B` | nav → `DSN-07 · Disconnect — queue — phone`, cancel close-overlay |
+| `dialog / Repair — phone` | `0, 60092` 390 × 844 | `notice-dialog` | `16, 340` 358 × 164 | title, body, 2 labels (primary keeps the accent `#5B8CFF`) | nav → `12 Sync`, cancel close-overlay |
+| `dialog / Merge ride — laptop` | `438, 65600` 1440 × 900 | `dialog` | `517, 355` 406 × 190 | title, line, btn-2 label | btn-1 close-overlay, btn-2 → `DSN-06 · Merged ride — laptop` |
+| `dialog / Restore — laptop` | `438, 64652` 1440 × 900 | `dialog — warning` | `517, 355` 406 × 190 | title, line, btn-2 label | btn-1 close-overlay, btn-2 → `DSN-08 · Data & privacy — laptop` |
+| `dialog / Forget device — laptop` | `438, 66548` 1440 × 900 | `dialog — danger` | `517, 355` 406 × 190 | title, line, btn-2 label | btn-1 close-overlay, btn-2 → `L08 Devices` |
+
+All seven phone cards also hide `head/severity-icon` (master shows it) and hide the two countdown
+children; the card's body takes the remaining height (40). 20 outgoing links (10 navigate-to + 10
+close-overlay), each control exactly one.
+
+**Drawn-size delta: 0 visible diffs on all ten.** A snapshot of all ten card subtrees (every node's
+`parentX/parentY/w/h`, `textBounds`, `characters`, `fontSize/fontWeight`, fills, strokes, `visible`,
+interactions) was taken immediately before the migration and diffed by path in later calls after
+migration and after cleanup: **0 visible geometry diffs, 0 ink diffs, 0 text/fill/interaction diffs**.
+The only difference anywhere is on the hidden `countdown-caption` / `countdown-track`
+(`visible = false`): they keep the master's flex slot (`py 186 / 210`) instead of the pre-hide
+position they held in the old copies (`160 / 184`); both are invisible, 0 painted pixels.
+
+**16 incoming open-overlay links were dropped by removing the old dialog boards — restored.** The ten
+dialog boards are the *destinations* of 16 `open-overlay` links on other frames. Deleting an old
+dialog board made Penpot silently drop every interaction pointing at it (page went 625 → 609: −16
+open-overlay, 0 dangling), which the first post-migration count exposed (`609 = 506 / 69 / 34`). The
+16 source controls were re-read against `dialogs.md` / `button-audit.md` and re-wired to the new
+shell instances (`click → open-overlay`, `position: center`, same convention as `btn-add-device`):
+
+| source control | → dialog |
+| --- | --- |
+| `12 Sync/action-disconnect`; `DSN-07 · Conflict/background>action-disconnect`; `DSN-07 · Conflict/sheet>action-detach`; `DSN-07 · Upload failed…/background>action-disconnect`; `DSN-07 · Disconnect — queue…/background>action-disconnect`; `DSN-07 · Credential rejected…/background>action-disconnect` | `dialog / Detach — phone` (6) |
+| `DSN-07 · Conflict/sheet>action-primary` (`Keep local`) | `dialog / Keep local — phone` |
+| `DSN-07 · Conflict/sheet>action-secondary` (`Keep remote`) | `dialog / Keep remote — phone` |
+| `DSN-07 · Credential rejected/sheet>action-primary` (`Replace key`) | `dialog / Replace key — phone` |
+| `DSN-07 · Credential rejected/sheet>action-secondary` (`Turn sync off`) | `dialog / Turn sync off — phone` |
+| `DSN-07 · Upload failed…/sheet>action-secondary` (`Repair`) | `dialog / Repair — phone` |
+| `DSN-07 · Disconnect — queue…/sheet>action-secondary` (`Disconnect`) | `dialog / Disconnect sync — phone` |
+| `DSN-08 · Backup & restore — laptop/cmp / button-secondary` (`Restore`) | `dialog / Restore — laptop` |
+| `DSN-06 · Duplicate ride — laptop/cmp / dialog — form>actions>row-split>btn-2` (`Merge into one`) | `dialog / Merge ride — laptop` |
+| `DSN-01 · Devices — roles and states` and `DSN-01 · Device fault — laptop` → `cmp / detail-panel>panel-footer>btn-forget` | `dialog / Forget device — laptop` (2) |
+
+Read back: **625** interactions (506 / 85 / 34), 0 dangling, every one of the 16 controls carries
+exactly one link whose destination id resolves to the new shell instance. Incoming per dialog:
+Detach 6, Forget device 2, the other eight 1 each — matches the `dialogs.md` source table.
+**Rule for any future board swap: replacing a board changes its shape id and silently drops every
+incoming interaction — re-wire the sources before the old board is removed.**
+
+**Off-canvas clones — phone: `320 × 844` and `480 × 844`; laptop: `1280 × 900` and `1024 × 900`.**
+All 20 were cloned from the migrated frames (`f.clone()`), positioned at `x ≥ 9000, y ≥ 80000`,
+resized, measured in separate calls, and deleted. All seven phone frames measure identically, all
+three laptop frames identically; 0 ink outside the card and 0 ink outside the frame on all 20.
+
+| measure (phone, 7 frames) | 390 × 844 (drawn) | 320 × 844 | 480 × 844 |
+| --- | --- | --- | --- |
+| frame / `scrim` | 390 × 844 | **320 × 844** | **480 × 844** |
+| `card` | `16, 340` 358 × 164 | `16, 340` **288 × 164** | `37, 340` **406 × 164** |
+| card inner box (`head` / `notice-body` / `actions`) | 326 | **256** | **374** |
+| `action-primary` / `action-secondary` | 159 / 159 at 0 / 167 | **124 / 124 at 0 / 132** | **183 / 183 at 0 / 191** |
+| widest title ink (in 256 / 374 box) | 109.94…193.30 | **193.30** (`Disconnect Intervals.icu?`) | unchanged |
+| widest body ink (in 40-high box) | 197.79…281.94 | **245.93**, 2 lines (37.42 high) | unchanged |
+| widest primary label ink (in 124 box) | 71.30…87.94 | **87.94** | unchanged |
+
+At 320 the card hits the 16 px inset floor (`390 − 32 = 358 > 320 − 32 = 288`); at 480 it hits the
+cap (`min(448, 406) = 406`, centred at `(480 − 406) / 2 = 37`). The body ink stays within its
+40 px box at 320 (2 lines, 37.42 high) for all seven copies.
+
+| measure (laptop, 3 frames) | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+| --- | --- | --- | --- |
+| frame / `scrim` | 1440 × 900 | **1280 × 900** | **1024 × 900** |
+| `card` | `517, 355` 406 × 190 | `437, 355` **406 × 190** | `309, 355` **406 × 190** |
+| `head` / `body` / `rule` / `actions` | 358 at x 24 | unchanged | unchanged |
+| `btn-1` / `btn-2` | 171 / 171 at 0 / 187 | unchanged | unchanged |
+
+The dialogs never grow past 406; at 1280/1024 they stay 406 wide and re-centre (`(W − 406) / 2`), y
+355 unchanged (vertical centre of 900).
+
+**Height proof** (two more clones, measured then deleted): `390 × 927` → scrim 390 × 927, card
+`16, 381.5` 358 × 164 (centre 463.5 = 927 / 2); `1440 × 1200` → scrim 1440 × 1200, card `517, 505`
+406 × 190 (centre 600 = 1200 / 2). The card stays vertically centred and the scrim fills the taller
+frame.
+
+**Cleanup.** 22 clones (`TMP-P0-320` … `TMP-P9-480`, 20 width clones + `TMP-P0-H`, `TMP-L1-H`)
+removed; page back to **170 roots**, **0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0
+dangling**; the ten dialog roots re-read after cleanup as `dialog-shell` instances with their drawn
+boxes; no export files written to `docs/penpot/exports`.
+
+**Traps this pass measured (Penpot API).**
+
+- **`resize()` on a flex child resets `layoutChild.horizontalSizing` to `fix`.** Set `fill` +
+  `maxWidth 406` *after* the final `card.resize(...)`; doing it before leaves the card at 358 wide at
+  a 320 frame (measured: `px −19`, centred overflow) and the `fill` read-back looks right until the
+  resize.
+- **`swapComponent()` renames the nested instance to the master's path name** (`cmp / dialog`,
+  `cmp / notice-dialog`); set `name = 'card'` back, or any later `find(c => c.name === 'card')` fails.
+- **A `fills` override on a nested card child needs the full `Fill` object** (`fillColor`,
+  `fillOpacity`, `fillColorGradient`, `fillColorRefFile`, `fillColorRefId`, `fillImage`) — the short
+  `{fillColor, fillOpacity}` object reports success and is discarded — **and a write issued in the
+  same call that created the shell instance was dropped on save**: the five `#FF6B6B` phone cards
+  needed the override re-applied in a later call, then read back.
+- **Hidden children keep the master's flex slot** on instances (`countdown-caption` / `-track` at
+  `py 186 / 210`); do not compare their box against the pre-hide drawing.
+- The nested card's height is a per-instance override (`164` phone / `190` laptop) with
+  `verticalSizing fix`; width is never overridden — it comes from the shell's flex rule.
+- `dialog — form` and the other sheet frames using it are untouched; no existing master was edited
+  (the shell only nests `notice-dialog` / `dialog` / `dialog — warning` / `dialog — danger`).
