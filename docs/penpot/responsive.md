@@ -1740,3 +1740,164 @@ y +300; the header stays 64 high, every content node keeps its drawn y (104 … 
 **170 roots**, **0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**; source re-read in
 a later call: 138 nodes incl. frame, 0 geometry / 0 ink diffs; no export files written to
 `docs/penpot/exports`.
+
+### `L05 Free ride` — frame-level constraints + a flex-centred 592 column, 1280 and 1024 measured — 2026-12-15
+
+Card `t_cd5c97cf`. File `V01.1`, page `Page 1`; root `L05 Free ride` at `438, 20988`, **1440 × 900**,
+`frame.flex` **still `null`** (all 3 direct children constraint- or flex-driven). 58 nodes incl.
+frame (57 before this pass + 1 new transparent board; 31 text layers, 9 hidden), **3
+component-instance roots** (`cmp / ride-topbar` with its nested hidden `cmp / scale-stepper`,
+`cmp / segmented`). Page **170 roots**, **625 interactions** (506 navigate-to / 85 open-overlay / 34
+close-overlay), **0 dangling**; `L05` itself carries 1 (`Pause` click → `DSN-14 · Paused —
+laptop`); no export; no master edited.
+
+**Mechanism.** The frame stays layout-less. **Constraints** carry the shell and the width of the
+frame (15 property writes on 14 nodes: 13 pre-existing + the new wrapper; `bottom-bar` carries
+horizontal + vertical), and **one transparent flex column** carries the centring of the 592-wide
+instrument column. The body is hand-built absolute on a single 592-wide column at x **424** =
+`(1440 − 592) / 2` — equal 424 margins — so a frame flex column would stack the shell and
+reflow every drawn child, and constraints cannot centre a fixed-width block:
+
+- `leftright` on `stat-elapsed` / `stat-grid` / `sim-hint` would shrink the panel itself
+  **592 → 432 → 176** at 1280 / 1024 (cells 288 → 204.8 → 85.6; the `avg` box 76 → 22.6 against
+  ink 59.92) and wrap every label.
+- `scale` would shrink the panel proportionally (factor 0.711 at 1024): cells 204.8, `avg` box
+  54.04 < ink **59.92** (`avg 88 rpm`) → wraps.
+- `left` or `right` keeps width 592 but breaks the symmetry: `left` leaves 424 / 264 at 1280 and
+  424 / 8 at 1024; `right` mirrors it.
+
+So new transparent `ride-column` (`0, 120`, **1440 × 472**, `fills = []`, `strokes = []`,
+`clipContent = false`) spans the frame width with `leftright`; inside it a **flex column**
+(`rowGap 28`, `alignItems center`, padding 0) holds the three drawn blocks at their fixed
+592 × 152 / 592 × 220 / 592 × 44 boxes. `(W − 592) / 2` puts them at x **424 / 344 / 216**;
+their y stays drawn (`120 / 300 / 548`). Every drawn 1440 box is untouched, and the panel never
+scales, so no text box changes size or wraps.
+
+- **direct (3 nodes, 4 writes)** — `cmp / ride-topbar` `leftright`; `ride-column` `leftright`;
+  `bottom-bar` `leftright` + `bottom`.
+- **ride-topbar instance (3)** — `bottom-rule` `leftright`; `name-block/name` `leftright`;
+  `cmp / scale-stepper` `right` (**24** right inset). The topbar is a flex row (padding 24 / 240)
+  with `name-block` fill and the stepper in the row, so its flex absorbs the width:
+  `name-block`/`name` 1116 → **956 → 700**, `name` ink unchanged at `84–286.71`, hidden
+  `scale-stepper` x 1226 → **1066 → 810** with its 8 children; `exit` stays `24, 10`.
+- **bottom-bar (8 nodes)** — `top-border` `leftright`; `pause` stays `left` (`32, 20` 168 × 48);
+  the six device status items `right` with insets **514 / 438 / 416 / 327 / 305 / 216**
+  (`device-dot-0` … `device-2`); `cmp / segmented` `right` (**24**). The device group moves as a
+  block: dots/labels x 920 / 932 / 1018 / 1030 / 1129 / 1141 → **760 / 772 / 858 / 870 / 969 /
+  981** → **504 / 516 / 602 / 614 / 713 / 725**; `segmented` x 1240 → **1080 → 824**
+  (176 × 40, its two 88-wide options move with the box, unchanged internally).
+
+**Columns.** Rail-less full-screen ride: the only column is the centred 592 instrument —
+margins **424 / 344 / 216** at 1440 / 1280 / 1024. Topbar and bottom bar run `0 … frame − 0`;
+`name-block` and the two bars keep the 24 px right inset.
+
+| block | 1440 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| frame | 1440 × 900 | 1280 × 900 | 1024 × 900 |
+| `cmp / ride-topbar` | `0, 0` 1440 × 64 | `0, 0` **1280** × 64 | `0, 0` **1024** × 64 |
+| `bottom-rule` (topbar-local) | `0, 63` 1440 × 1 | `0, 63` **1280 × 1** | `0, 63` **1024 × 1** |
+| `name-block` / `name` box w | 1116 / 1116 | **956 / 956** | **700 / 700** |
+| `name` ink (frame x) | `84–286.71` (w 202.71) | unchanged | unchanged |
+| `exit` / `exit-glyph` ink | `24, 10` 44 × 44 / `41.39` | unchanged | unchanged |
+| `scale-stepper` (hidden, topbar-local) | `1226, 4` 190 × 56 | **1066**, 4 | **810**, 4 |
+| `ride-column` (new) | `0, 120` 1440 × 472 | `0, 120` **1280** × 472 | `0, 120` **1024** × 472 |
+| `stat-elapsed` | `424, 120` 592 × 152 | `344, 120` 592 × 152 | `216, 120` 592 × 152 |
+| `stat-elapsed` `label` / `value` / `sub` box | 180 × 16 / 420 × 72 / 592 × 24 | unchanged | unchanged |
+| `value` ink (`12:41`) | `424` w 154.31, h 88.1 | `344` | `216` |
+| `sub` ink | `424` w 181.16, h 19.43 | `344` | `216` |
+| `stat-grid` | `424, 300` 592 × 220 | `344, 300` 592 × 220 | `216, 300` 592 × 220 |
+| `cell-power` / `cell-hr` / `cell-cadence` / `cell-resistance` | 288 × 100 at 424 / 728 / 424 / 728 | **344 / 648 / 344 / 648** | **216 / 520 / 216 / 520** |
+| cell `avg` box (all four) | `196, 34` 76 × 20 | box unchanged, x + parent | box unchanged, x + parent |
+| `avg` ink max (`avg 88 rpm`) | 59.92 wide, h 16.83 (one line) | one line | one line (16.08 slack) |
+| cell `label` / `value` ink max | 57.22 / 56.42 | unchanged | unchanged |
+| `sim-hint` / `top-rule` | `424, 548` 592 × 44 / 592 × 1 | `344, 548` | `216, 548` |
+| `bottom-bar` | `0, 812` 1440 × 88 | `0, 812` **1280** × 88 | `0, 812` **1024** × 88 |
+| `top-border` (bottom-bar-local) | 1440 × 1 | **1280 × 1** | **1024 × 1** |
+| `pause` / label | `32, 20` 168 × 48 | unchanged | unchanged |
+| device group dots/labels x | 920 / 932 / 1018 / 1030 / 1129 / 1141 | **760 / 772 / 858 / 870 / 969 / 981** | **504 / 516 / 602 / 614 / 713 / 725** |
+| `cmp / segmented` | `1240, 24` 176 × 40 | **1080**, 24 | **824**, 24 |
+
+At every width: `segmented` right edge `frame − 24` (1416 / 1256 / 1000), 16 px to `device-2`
+(1224 / 1064 / 808), 12 px dot→label pairs, `pause` ends at 200 — the bottom bar has **no box
+collisions at 1024** (pause→devices 304, devices→segmented 16). Panel side margins are equal at
+every width; the drawn content heights (152 / 220 / 44) and the 28 px gaps stay pixel-exact.
+
+**1440 read-back.** Baseline snapshot of all 57 nodes (frame + 56 descendants; box +
+`textBounds` ink) taken before the first write, diffed in later calls after the transform, after
+the clones were created and again after they were deleted: **0 geometry diffs, 0 ink diffs**; the
+13 constraint changes (14 writes on pre-existing nodes) are the only diffs. Frame stays
+`1440 × 900` at `438, 20988`, `flex = null`, **3 direct children** (was 5; the three content
+blocks now live in `ride-column`). One new node: `ride-column` `0, 120` 1440 × 472
+(`fills = []`, `strokes = []`, `clipContent = false`, flex column, `rowGap 28`,
+`alignItems center`, padding 0; children at x 424, y 0 / 180 / 428).
+
+**Nodes that follow — 52 of the 56 pre-existing descendants** (same set at 1280 and 1024,
+path-compared at ±0.02 px against fresh resized clones): **topbar 13** (`ride-topbar` w,
+`bottom-rule` w, `name-block` / `name` w, hidden `scale-stepper` x and its 8 children);
+**centred column 26** (`stat-elapsed` + 3 texts, `stat-grid` + 4 cells + 15 texts, `sim-hint` +
+`top-rule` — all move x by **−80** at 1280 / **−208** at 1024 with y, w and h unchanged);
+**bottom-bar 13** (`bottom-bar` w, `top-border` w, 6 device items x, `segmented` x, `opt-erg` /
+Text, `opt-sim` / Text). The other **4** keep their drawn box by design: `exit` + `exit-glyph`
+(left inset 24) and `pause` + its `label` (left inset 32). **No child fails to follow** — see
+the hidden `scale-stepper` note below.
+
+**Off-canvas clones — `1280 × 900`, `1024 × 900` and a height proof `1440 × 1200`, created after
+the write, measured in a call separate from creation and from the write, then deleted**
+(`TMP-L05-1280` at `6000, 20988`, `TMP-L05-1024` at `7600, 20988`, `TMP-L05-1200H` at
+`9000, 20988`):
+
+| measure | 1440 × 900 (source) | 1280 × 900 | 1024 × 900 | 1440 × 1200 |
+|---|---|---|---|---|
+| nodes measured | 58 | 58 | 58 | 58 |
+| box outside frame (visible) | 0 | **0** | **0** | **0** |
+| box outside parent (visible) | 0 | **0** | **0** | **0** |
+| text ink outside frame | 0 | **0** | **0** | **0** |
+| ink outside parent | 0 | **0** | **0** | **0** |
+| `stat-elapsed` x | 424 | **344** | **216** | 424 |
+| `stat-grid` / `cell-hr` x | 424 / 728 | **344 / 648** | **216 / 520** | 424 / 728 |
+| `cmp / scale-stepper` (hidden) x | 1226 | **1066** | **810** | 1226 |
+| `bottom-bar` y | 812 | 812 | 812 | **1112** |
+
+There are **0** parent overhangs at every width including 1440 — every text box in this frame
+fits its parent as drawn (`exit-glyph` 24 in 24, `pause/label` 168 × 48 in 168 × 48, cell
+labels/values/units inside their 288 × 100 cells, `sub` 592 in 592). **Height proof:** at
+1440 × 1200 only the bottom-bar subtree follows (**15 descendants** + the frame's own height =
+16 nodes vs baseline): `bottom-bar` y 812 → 1112, `top-border`, `pause` + `label`, the 6 device
+items and `segmented` + 2 options + 2 texts all y +300; the header (15 nodes), `ride-column` and
+the whole instrument column (26 nodes) keep their drawn y and width (41 unchanged).
+
+**Findings (pre-existing, not created by this pass, not fixed here — 1440 boxes are frozen):**
+
+- **The instrument column is a fixed 592-wide board.** It does not shrink; constraints cannot
+  centre a fixed width, which is what the `ride-column` flex wrapper is for. Floor: equal
+  24 px margins need frame **640** (`592 + 2 × 24`); below 592 the column would clip. No
+  shrink, reflow or 1-up stat rule is stored below that.
+- **Value ink is taller than its box, as drawn at 1440.** `stat-elapsed/value` is 64/700 in a
+  420 × 72 box at y 144; its ink is **88.1** high (135.95 … 224.05). It stays inside
+  `stat-elapsed` (120 … 272) and 8.36 px clear of `sub` ink (232.41), and does not change at
+  any width; it is a pre-existing box/ink mismatch, not a wrap.
+- **Device labels are a tight copy floor.** `device-0/1/2` boxes are 70 / 83 / 83 wide with
+  ink 68.77 / 81.69 / 81.59 (1.23–1.41 slack) at 12/400; the boxes do not shrink, so a longer
+  device name wraps at every width. No constraint rule stored for that.
+- **Hidden `cmp / scale-stepper` follows (unlike L02's hidden `menu-slot`).** The `ride-topbar`
+  master keeps the hidden child's slot in its flex row, so `right` moves it 1226 → 1066 → 810
+  together with its 8 children and `name-block` keeps 1116 → 956 → 700; it renders nothing
+  (`visible = false`), contributes no visible or ink overflow, and would already sit at the
+  24 px right inset if it were shown on this frame.
+- **No nav rail on this screen** — the ride is full-screen, so nothing is `topbottom`; the only
+  vertical constraint is `bottom-bar` `bottom`. The instrument column is top-anchored at y 120.
+- **Shell masters untouched.** `cmp / ride-topbar` copies elsewhere still read `left` on
+  `bottom-rule` and `scale-stepper` (re-read after the pass: `DSN-02 · Stale — laptop free
+  ride`, `DSN-15 · Scale at min — laptop`, `DSN-10 · Cluster — peer catching up — laptop ride`,
+  `L03 Ride — 10 min`, `DSN-04 · Target in SIM — laptop ride`; `L03 Ride` carries its own
+  overrides from `t_23bbd31d`). The 3 topbar writes are instance overrides on L05 only;
+  `cmp / segmented` needs no internal change — its fixed 176 × 40 box only shifts by `right`.
+  The other ride frames still need the shell-family card.
+- **`sim-hint` carries only a 1 px `top-rule`** (592 × 1 at y 0 in a 592 × 44 board); it moves
+  with the column and contains no copy to wrap.
+
+**Cleanup.** Clones `TMP-L05-1280`, `TMP-L05-1024`, `TMP-L05-1200H` removed; page back to
+**170 roots**, **0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**; source
+re-read in a later call: 58 nodes incl. frame, 0 geometry / 0 ink diffs, frame `flex = null`,
+3 direct children; L05 carries its 1 interaction (`Pause` click → `DSN-14 · Paused — laptop`);
+no export files written to `docs/penpot/exports`.
