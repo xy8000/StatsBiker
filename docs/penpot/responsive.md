@@ -141,8 +141,8 @@ Duration is never adjustable at any width; no `Previous` at any width.
 | --- | --- | --- | --- |
 | `nav-rail` 240 × 900 | **height** (fills the frame), the item column (216 → 216 at 240, 40 at 64) | width 240 / 64, item height 40, icon 24, inset 12, the 1 px `nav-edge` | The rail's width is a navigation decision, not a content one. Its **height** is the defect: drawn 900, it stops mid-window at 1080 and overflows a 760-high window. Mechanised by constraints (§8): `nav-edge` right + scale, the device cluster bottom. |
 | `screen-header` 1440 × 64 | **width** (the frame's full width), the `title`/`subtitle` box (1036 at 1440 → the span between `back` at 324 and 16 px before `menu-slot` at 1376) | height 64, `back` 44 at 264, `menu-slot` 40 at right inset 24, title y 6/38 | 1440 is the canvas, not the design width. The title is the mask; the controls are the anchors. Mechanised by constraints (§8). |
-| `pref-row-wide` 1152 × 56 | **width** (fills its column), the value cell (right-anchored to the row end) | height 56, label at x 24, control width | One line by definition. Below ~420 the label/control pair collides → wrap to label over control (R3.1), never shrink the 56 row. Mechanised by constraints (§8): `row` + `divider` left+right, `value` left+right, `chevron` right. |
-| `device-table-row-wide` 1152 × 56 | the `connection` column absorbs the width; `signal` and `priority` stay right-anchored | category 260, device 300, priority 72, height 56, bar geometry | Five columns need 1152. Below 900 the signal column drops and the row stacks category / device (R3.1). Mechanised by constraints (§8): `connection` is the only growing cell, because it is the last left-anchored cell before the signal cluster. |
+| `pref-row-wide` 1152 × 56 | **width** (fills its column), the value cell (right-anchored to the row end) | height 56, label at x 24, control width | One line by definition. Below ~420 the label/control pair collides → wrap to label over control (R3.1), never shrink the 56 row. Mechanised by **flex** (§8, corrected 2026-12-15): flex column of `row` (flex row, `fill`) + `divider` (`fill`); inside `row`, `label-block` 300 `fix` and `value-block` (852 `fix` on the master, `fill` on screen copies), with `value` and hidden `chevron` absolute inside `value-block`. |
+| `device-table-row-wide` 1152 × 56 | the `connection` column absorbs the width; `signal` and `priority` stay right-anchored | category 260, device 300, priority 72, height 56, bar geometry | Five columns need 1152. Below 900 the signal column drops and the row stacks category / device (R3.1). Mechanised by **flex** (§8, corrected 2026-12-15): both `Density` variant rows are flex rows; `connection` 300 is the single `fill` cell, `category` 260 / `device` 300 / `signal-cell` 220 / `priority` 72 are `fix`. |
 | `chart-panel` 736 × 460 (new) | **plot width** = panel − 46 (34 left ticks + 12 right pad) | plot height 303 (compact 151), the six-tick ladder, insets 24/34, radius 12 | The y scale is fixed by the watts axis, so height never follows width. Only x stretches — which is why one variant per breakpoint is enough. |
 
 **The one master that stays fixed: `dialog` 406 × 274.** A dialog is sized by its body, not by the
@@ -369,14 +369,35 @@ has no "grow until the next sibling": a cell that grows while a *following* cell
 overlaps it, and a cell that grows while a following cell is `right` leaves a gap. Only the last
 left cell can grow and keep every drawn gap exactly.
 
+**Correction 2026-12-15 — two of the ten read flex, not constraints.** Re-read in `V01.1`
+(`COMPONENTS`) after the operator reported the docs were behind the canvas. The constraint-only
+description below still applies to the other eight; these two are flex:
+
+- **`cmp / pref-row-wide`** (1152 × 56, page `3590, 1380`) is a **flex column** (`dir: column`,
+  gap 0, no padding). Direct children: `row` (board, **flex row**, `layoutChild` `fill`/`fix`,
+  1152 × 55) and `divider` (1152 × 1, `fill`/`fix`, at y 55). Inside `row`: `label-block`
+  (board, 300 × 56, `fix`; children `label` 300 × 56 and hidden `meta` 300 × 14) and
+  `value-block` (board, 852 × 56, `fix` **on the master**; children `value` 852 × 56 and hidden
+  `chevron` 24 × 56, both `absolute`). Screen copies carry `value-block` `fill` on some rows and
+  `fix` on others; every child's constraint still reads `left`/`top` and is unused under flex.
+- **`cmp / device-table-row-wide`** (variant container 1212 × 212, page `2406, 3852`) is **not
+  itself flex** (`flex: null`): it holds two variant boards, both named
+  `cmp / device-table-row-wide` — `Regular` 1152 × 56 at y +30 and `Compact` 1152 × 52 at y +130
+  — and **both rows are flex rows**. Each row's children: `category` 260 `fix`, `device` 300
+  `fix`, `connection` 300 **`fill`** (the single growing cell), `signal-cell` 220 `fix` (wrapper
+  holding `signal` + `signal-label`, or `signal-word` on Compact), `priority` 72 `fix`, `div`
+  1152 × 1 `absolute`, hidden `conn-dot` 8 × 8 `absolute`. `Regular` shows `signal` +
+  `signal-label` (hides `signal-word` and `div`); `Compact` shows `signal-word` and `div` (hides
+  `signal`, `signal-label`, `conn-dot` is hidden on both).
+
 | Master | Box | Inst. | Constraints (`left` unless stated) | Grows | `right`-anchored |
 | --- | --- | ---: | --- | --- | --- |
 | `cluster-row-wide` | 1152 × 56 | 76 | `rule`, `dot`, `name`, `role`, `owns` left; `controls` **left+right**; `fence`, `state` right | `controls` 216 → 984 @ 1920 | `fence` (140 from right), `state` (4) |
-| `pref-row-wide` | 1152 × 56 | 32 | `row` left+right + `divider` left+right; inside `row`: `label`, `meta` left; `value` **left+right**; `chevron` right | `value` 852 → 1620 @ 1920 (text right-aligned, ends flush) | `chevron` (0) |
+| `pref-row-wide` | 1152 × 56 | 32 | **flex column** (corrected 2026-12-15): direct children `row` (**flex row**, `fill`) + `divider` (`fill`); inside `row`: `label-block` (300, `fix`; `label` + hidden `meta`) and `value-block` (852, `fix` on the master / `fill` on screen copies; absolute `value` + hidden absolute `chevron` 24) | column width carries `row` and `divider`; `value-block` fills `row` on screen copies | — (`chevron` hidden, absolute 24 at the end) |
 | `section-label` | 464 × 20 | 21 | `label` **left+right** — no width of its own | the only child: box = instance width | — |
 | `log-row-wide` | 1152 × 44 | 13 | `rule`, `time` (96), `source` (120), `code` (88) left; `msg` **left+right** | `msg` 848 → 1616 @ 1920 | — |
 | `cap-row-wide` | 560 × 56 | 12 | `rule`, `dot`, `label` (340) left; `state` **left+right**; `chevron` right | `state` 184 → 1544 @ 1920 | `chevron` (0) |
-| `device-table-row-wide` | 1152 × 56 | 12 | `category` (260), `device` (300) left; `connection` **left+right**; `signal-label`, `signal`, `signal-word`, `priority` right; `conn-dot` left; `div` left+right | `connection` 300 → 1068 @ 1920 | `signal` (276), `signal-label` (96), `priority` (0) |
+| `device-table-row-wide` | container 1212 × 212 (`Regular` 1152 × 56, `Compact` 1152 × 52) | 12 | **flex rows** (corrected 2026-12-15): both variant boards are flex rows; `category` 260, `device` 300, `signal-cell` 220, `priority` 72 `fix`; `connection` 300 **`fill`**; `div` 1152 × 1 `absolute`; hidden `conn-dot` `absolute` | `connection` 300 → 1068 @ 1920 | trailing cluster held by the flex row (`signal-cell` 220, `priority` 72) |
 | `statement-block` | 1152 × 200 | 6 | `label` (400) left; `rule` left+right; `line-0 … line-5` **left+right** | the six line slots 1128 → 1896 @ 1920 | — (24 px right inset kept) |
 | `queue-row` | 1152 × 56 | 4 | `label` **left+right**; `meta` left; chip right; `divider` left+right | `label` 700 → 1468 @ 1920 | `cmp / sync-state-chip` (0) |
 | `toggle-row` | 1152 × 56 | 7 | `label` **left+right**; `meta` left; `state`, `switch-slot` right | `label` 1000 → 1768 @ 1920 | `state` (62), `switch-slot` (0) |
@@ -408,8 +429,10 @@ must be as wide as its row. That is the compromise; the label text is 12/600, `g
   ink (`controls Trainer`) still starts at 676: the gap that opens is *inside* its box, before
   `fence` at 1676. A flex row would spread the slack across `owns`/`controls`; that is the one thing
   constraints cannot do, and flex is barred here because the instances carry per-screen layout.
-- **`pref-row-wide`** — `value`'s right inset is a drawn 0, so a visible `chevron` (24 wide, hidden
-  in the master) overlaps the value's last 24 px at every width, exactly as it does today at 1152.
+- **`pref-row-wide`** — under the live flex column/row (2026-12-15) `value` and `chevron` are
+  `absolute` inside `value-block` and `chevron` is hidden in the master, so a visible `chevron`
+  (24 wide) overlaps the value's last 24 px at the drawn width unless the instance sets its box;
+  `value-block` is `fix` in the master and `fill` on the screen copies.
 - **`cap-row-wide`** — the drawn `state`/`chevron` pair already overlaps by 8 px in the 560 master
   (state ends 544, chevron starts 536); anchoring both holds that 8 px at any width.
 - **`permission-row`** — `purpose` grows to 1468 at 1920 and its box passes *under* `action-slot`
@@ -444,6 +467,27 @@ The columns did **not** keep their proportions — the trailing cells held the r
 single growing cell absorbed the whole delta. That is the intended behaviour for a data row (a
 `state` column that scaled would drift away from the edge); it is why the grower is chosen once, in
 the master, and not per instance.
+
+**Superseded rows in the table above (2026-12-15).** The `pref-row-wide` and
+`device-table-row-wide` lines are the 2026-12-12 constraint measurements; both masters now read
+flex (correction above), so those off-width numbers describe the former constraint mechanism.
+The other eight rows stand.
+
+### Two general notes from the V01.1 re-read — 2026-12-15
+
+- **Hidden children (`visible = false`) cannot follow a resize.** Penpot skips a hidden child in
+  layout and constraint evaluation, so `subtitle`, `menu-slot`, `back` and `chevron` keep their
+  drawn box when the parent shrinks: on a resized frame a hidden child keeps its 1440-width
+  coordinates (e.g. `cmp / screen-header/title-block/subtitle` held its 1036 box at 1024 and ended
+  292 px past the frame; L02's hidden `menu-slot` stayed at header-local 1376 in a 1024 header).
+  It paints nothing while hidden, and a constraint set on a hidden child is not evaluated. Any
+  frame that shows one of them must carry it visibly (or inside a visible wrapper) — do not rely
+  on the resize to place it.
+- **`cmp / segmented/opt-sim` carries `constraintsHorizontal = null`.** In the flex variant of
+  `cmp / segmented` (page `3790, 1522`) `opt-sim`, `opt-erg` and their two `Text` layers read
+  `null`; the other variant (page `3590, 1522`) reads `left` on both options. Both options are
+  flex `fill` children, so the value is unused — a pre-existing asymmetry, not a defect to
+  normalise.
 
 **Regression at the drawn width: 0 differing pixels.** Before/after exports of
 `DSN-10 · Cluster — laptop`, `L07 Settings`, `L08 Devices`, `L05 Free ride` and

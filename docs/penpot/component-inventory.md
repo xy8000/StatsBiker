@@ -650,14 +650,24 @@ The `DSN-01 · Devices — roles and states` table (808 × 544 at `264, 192`), h
 Position `1184, 1288` on `COMPONENTS` (page `-1416, 1288`), in the free row between
 `cluster-row-wide` and the cards band.
 
+**Live mechanism (re-read 2026-12-15): flex column, not constraints.** The root reads
+`flex.dir = column` (gap 0, no padding). Direct children are `row` (board, **flex row**,
+`layoutChild` `fill`/`fix`, 1152 × 55) and `divider` (1152 × 1, `fill`/`fix`, at y 55). Inside
+`row`, `label-block` (300, `fix`) and `value-block` (852, `fix` on the master — screen copies carry
+`fill` on some rows and `fix` on others) wrap the label/value pairs; `value` and `chevron` are
+`absolute` inside `value-block`. The children's `constraintsHorizontal` still read `left` and are
+unused under flex.
+
 | Child | Box | Style |
 | --- | --- | --- |
-| `row` | `0, 0` · 1152 × 55 | transparent |
-| `row / label` | `0, 0` · 300 × 56 | 15/600 `#F2F5F9`, left, vertically centred |
-| `row / meta` | `0, 30` · 300 × 14 | 13/400 `#A7B1C0` — **hidden in the master**, the two-line slot |
-| `row / value` | `300, 0` · 852 × 56 | 13/400 `#A7B1C0`, right, vertically centred |
-| `row / chevron` | `1128, 0` · 24 × 56 | `›` 16/400 `#A7B1C0`, right — **hidden in the master** |
-| `divider` | `0, 55` · 1152 × 1 | `#2A3340`, hidden on rows whose frame already draws the rule; in a copy it is `absolute` at `+55` so a flex host cannot re-place it under the row (2026-12-14) |
+| `row` | `0, 0` · 1152 × 55 | transparent board, **flex row**, `layoutChild fill` / `fix` |
+| `row / label-block` | `0, 0` · 300 × 56 | transparent board, `layoutChild fix` / `fix` |
+| `row / label-block / label` | `0, 0` · 300 × 56 | 15/600 `#F2F5F9`, left, vertically centred |
+| `row / label-block / meta` | `0, 30` · 300 × 14 | 13/400 `#A7B1C0` — **hidden in the master**, the two-line slot |
+| `row / value-block` | `300, 0` · 852 × 56 | transparent board, **flex row**, `layoutChild fix` / `fix` on the master (`fill` on screen copies) |
+| `row / value-block / value` | `0, 0` · 852 × 56 | 13/400 `#A7B1C0`, right, vertically centred; `layoutChild absolute` |
+| `row / value-block / chevron` | `828, 0` · 24 × 56 | `›` 16/400 `#A7B1C0`, right — **hidden in the master**; `layoutChild absolute` |
+| `divider` | `0, 55` · 1152 × 1 | `#2A3340`, `layoutChild fill` / `fix`, hidden on rows whose frame already draws the rule; in a copy it is `absolute` at `+55` so a flex host cannot re-place it under the row (2026-12-14) |
 
 The brief specified a 16/600 label. Every one of the 18 host rows measures **15/600** (and so does
 `cmp / cap-row-wide`), so the master ships 15/600: a 16/600 master would have re-typed every adopted
@@ -1140,19 +1150,26 @@ The existing `cmp / device-table-row` is **808 wide with five columns including 
 its own scale** — neither table's geometry, so it could not host either.
 
 **Container.** `1212 × 212` at `-2600, 3760`; property `Density` = `Regular` (1152 × 56) |
-`Compact` (1152 × 52); two variant components.
+`Compact` (1152 × 52); two variant components. **Live mechanism (re-read 2026-12-15): the variant
+rows are flex rows, not constraints.** The container itself reads `flex: null`; its two variant
+boards (both named `cmp / device-table-row-wide`) each read `flex.dir = row`. `connection` 300 is
+the single `fill` cell; `category` 260, `device` 300, `signal-cell` 220 and `priority` 72 are
+`fix`; `div` is `absolute` and hidden on Regular; `conn-dot` is hidden `absolute` on both. The
+signal layers live inside a `signal-cell` board, not directly in the row. Children's
+`constraintsHorizontal` still read `left` (or `null` on `conn-dot`) and are unused under flex.
 
 | Child | Box (parent-relative) | Regular | Compact |
 | --- | --- | --- | --- |
 | `category` | `0, 0` · 260 × h | 13/400 `#A7B1C0`, vertically centred | same, h = 52 |
 | `device` | `260, 0` · 300 × h | 15/600 `#F2F5F9` | same, h = 52 |
-| `connection` | `560, 0` · 300 × h | 13/400 `#A7B1C0` | same, h = 52 |
+| `connection` | `560, 0` · 300 × h | 13/400 `#A7B1C0`; `layoutChild fill` | same, h = 52 |
 | `conn-dot` | `560, 24` · 8 × 8 | hidden — shown for a status-dot row, text moves to `576` | same |
-| `signal` | `860, 18` · 16 × 20 | three bars 4 wide, 12/16/20 tall, pitch 6 | **hidden** |
-| `signal-word` | `860, 0` · 220 × h | hidden | shown, 13/400 `#F2F5F9` |
-| `signal-label` | `884, 0` · 172 × h | 13/400 `#A7B1C0` | **hidden** |
+| `signal-cell` | `860, 0` · 220 × h | board, `fix`; holds the three signal layers below | same, h = 52 |
+| `signal-cell / signal` | `0, 18` · 16 × 20 | three bars 4 wide, 12/16/20 tall, pitch 6 | **hidden** |
+| `signal-cell / signal-word` | `0, 0` · 220 × h | hidden | shown, 13/400 `#F2F5F9` |
+| `signal-cell / signal-label` | `24, 0` · 172 × h | 13/400 `#A7B1C0` | **hidden** |
 | `priority` | `1080, 0` · 72 × h | 13/400 `#A7B1C0` | 15/600 `#F2F5F9` |
-| `div` | `0, h-1` · 1152 × 1 | hidden | shown, `#2A3340` |
+| `div` | `0, h-1` · 1152 × 1 | hidden, `layoutChild absolute` | shown, `#2A3340`, `absolute` |
 
 **Why a second variant and not a resize.** A row's cells are 56-high text boxes with
 `verticalAlign: center`; resizing an instance to 52 does not resize its children, so every cell would
@@ -1334,7 +1351,14 @@ breakpoint and therefore carries `BP` — `responsive.md` §5.)
 frames (deleted; PNGs in `docs/penpot/exports/resp-test-*.png`), and 0 differing pixels on
 `L03 Ride`, `L09 Notice rail`, `01 Home`, `13 History`, `L06 Setup` before/after.
 
-## The row family — ten masters, fluid by constraints (2026-12-12)
+## The row family — ten masters, fluid by constraints (2026-12-12; two corrected to flex 2026-12-15)
+
+**Correction 2026-12-15.** Re-read in `V01.1` (`COMPONENTS`): `cmp / pref-row-wide` and
+`cmp / device-table-row-wide` read **flex**, not constraints — the other eight rows in the table
+below still read constraints as described. `pref-row-wide` is a flex column (`row` flex row +
+`divider`, with `label-block`/`value-block` wrappers); each `device-table-row-wide` `Density`
+variant row is a flex row with `connection` 300 `fill` and a `signal-cell` wrapper. Exact children
+and boxes: the two anatomy sections above (`cmp / pref-row-wide`, `cmp / device-table-row-wide`).
 
 Same mechanism as the shells (`responsive.md` §8): no flex, one constraint per child, and the
 growing cell is the **last left-anchored cell before the trailing cluster** — Penpot has no "grow
@@ -1347,11 +1371,11 @@ Instance counts here are **measured** on `Page 1` by walking `isComponentInstanc
 | Master | Box | Inst. | Growing cell (`left+right`) | `right`-anchored |
 | --- | --- | ---: | --- | --- |
 | `cluster-row-wide` | 1152 × 56 | 76 | `controls` 216 → 984 @ 1920 | `fence` (140 from right), `state` (4) |
-| `pref-row-wide` | 1152 × 56 | 32 | `value` 852 → 1620; `row` + `divider` also left+right | `chevron` (0) |
+| `pref-row-wide` | 1152 × 56 | 32 | **flex** (2026-12-15): flex column, `row` + `divider` `fill`; inside `row` `value-block` `fill` on screen copies | — (`chevron` hidden, absolute) |
 | `section-label` | 464 × 20 | 21 | `label` — its only child; box = instance width | — |
 | `log-row-wide` | 1152 × 44 | 13 | `msg` 848 → 1616 | — |
 | `cap-row-wide` | 560 × 56 | 12 | `state` 184 → 1544 | `chevron` (0) |
-| `device-table-row-wide` | 1152 × 56 | 12 | `connection` 300 → 1068 | `signal` (276), `signal-label` (96), `priority` (0) |
+| `device-table-row-wide` | container 1212 × 212 (`Regular` 1152 × 56, `Compact` 1152 × 52) | 12 | **flex** (2026-12-15): each `Density` variant row is a flex row; `connection` 300 `fill` → 1068 @ 1920 | trailing cluster held by the flex row (`signal-cell` 220, `priority` 72) |
 | `statement-block` | 1152 × 200 | 6 | `line-0 … line-5` 1128 → 1896 | — (24 px right inset kept) |
 | `queue-row` | 1152 × 56 | 4 | `label` 700 → 1468 | `cmp / sync-state-chip` (0) |
 | `toggle-row` | 1152 × 56 | 7 | `label` 1000 → 1768 | `state` (62), `switch-slot` (0) |
