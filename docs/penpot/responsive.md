@@ -1564,3 +1564,179 @@ widths (83 > 32 at 1024).
 **170 roots**, **0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**; source re-read
 in a later call: 173 nodes, 0 geometry / 0 ink diffs; no export files written to
 `docs/penpot/exports`.
+
+### `L04 Summary` — frame-level constraints + two flex stat rows, 1280 and 1024 measured — 2026-12-15
+
+Card `t_07d53dc0`. File `V01.1`, page `Page 1`; root `L04 Summary` at `438, 22932`, **1440 × 900**,
+`frame.flex` **still `null`** (all 12 direct children constraint- or flex-driven). 138 nodes incl.
+frame (133 descendants before this pass + 4 new transparent boards; 75 text layers, 7 hidden),
+**3 component-instance roots** (`cmp / screen-header`, `cmp / nav-rail`, `cmp / button-secondary`).
+Page **170 roots**, **625 interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay),
+**0 dangling**; `L04` itself carries 10 (9 navigate-to + 1 open-overlay); no export; no master edited.
+
+**Mechanism.** The frame stays layout-less; **constraints** carry the screen, with **two flex rows**
+for the 3-up stat grid (the one place a constraint cannot distribute three cards) — **78 constraint
+property writes on 78 nodes** (72 pre-existing + `nav-rail`/`nav-edge` vertical = 74 pre-existing,
+plus all 4 new boards), **12 `layoutChild` sizings** on the six stat cards (`fill` / `fix`), **4 new
+transparent boards** and **46 reparents** (no resize, no frame layout mode, no master edit). The body
+is hand-built absolute on the `264 = 240 rail + 24` column (stat rows at y 104/216, zone bar 336,
+zone table 376, note 672, status 700, actions on the y 812 baseline), so a frame flex column would
+stack and reflow all 16 drawn children — constraints leave every 1440 box untouched:
+
+- **direct (9 pre-existing + 2 new rows, 10 ch writes + 1 cv)** — `cmp / screen-header` `leftright`;
+  `cmp / nav-rail` `topbottom` (vertical only); new `stats-row-1`, `stats-row-2` `leftright`; `zone-bar`,
+  `zone-table`, `ss-note` `leftright`; `action-done` `right` (inset **24**), `action-details` `right`
+  (**80**), `cmp / button-secondary` `right` (**240**), `action-quit` `right` (**456**). `sync-state`
+  stays `left/top`.
+- **shell instances (2)** — `cmp / screen-header/bottom-rule` `leftright`;
+  `cmp / nav-rail/nav-edge` `topbottom`. The header and rail are flex-built masters, so their own
+  layout absorbs the width/height change (as on L01–L03): `title-block` 1080 → 920 → 664,
+  `menu-slot` x 1376 → 1216 → 960 (24 inset), rail `spacer` 468 → 768 at height 1200.
+- **stat grid (12 + 6 sizings, 20 nodes follow)** — new transparent `stats-row-1` (`264, 104`,
+  1152 × 96) and `stats-row-2` (`264, 216`, 1152 × 96), flex **row**, `columnGap 24`, padding 0,
+  `alignItems start`; cards `stat-1…3` / `stat-4…6` become their children at `horizontalSizing fill`
+  / `verticalSizing fix` (equal split, 3 × 368 + 2 × 24 = 1152; the §2 4-column card: 4 × 74 + 3 × 24).
+  Each card's `caption` and `value` are `leftright` (insets 16 / 16: 336 → 282.67 → 197.33).
+- **zone bar (1 + 3)** — `zone-bar` `leftright`; `seg-z1…z3` **scale** (horizontal, `cv top`), so the
+  three zone widths stay proportional to time: 321 / 138 / 689 → 276.42 / 118.83 / 593.31 →
+  205.08 / 88.17 / 440.19.
+- **zone table (48 pre-existing + 2 new inner boards, 51 nodes follow)** — `zone-table` and
+  `zone-table-header` `leftright` (header fill runs the full 1152 → 992 → 736); seven `div-*`
+  `leftright` (1152 → 992 → 736 × 1). New transparent `zt-head-inner` (`280, 376`, 1120 × 40) in the
+  header and `zt-body-inner` (`280, 376`, 1120 × 292) in the table, both `leftright` with **16 px**
+  insets (so the table's left/right padding stays 16 instead of scaling to 10.22); the five
+  `col-*` labels moved into `zt-head-inner` (x 380 → 0/380/580/760/960) and the 35 `cell-*` texts into
+  `zt-body-inner` (same x offsets, y unchanged), all `scale` (box x and w follow, type stays 13 px).
+- **note (1)** — `ss-note` `leftright` (right inset 456: 720 → 560 → 304; ink 211.96).
+
+**Columns.** Rail 240 fixed; content `x 264 … frame − 24`: **1152 at 1440, 992 at 1280, 736 at 1024**
+(§2 medium 8 columns). Header `title-block` ends at 1360 / 1200 / 944 and `action-details` is pinned
+by its 80 px right inset to exactly that edge (120 wide, 40 gap to `menu-slot`); the three actions keep
+200 × 40 on gaps of **16** at every width (`quit` 784 / 624 / 368, `log` 1000 / 840 / 584, `done`
+1216 / 1056 / 800; last right edge 1416 / 1256 / 1000 = 24 inset).
+
+| block | 1440 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| frame | 1440 × 900 | 1280 × 900 | 1024 × 900 |
+| `cmp / screen-header` | `0, 0` 1440 × 64 | `0, 0` **1280** × 64 | `0, 0` **1024** × 64 |
+| `bottom-rule` (header-local) | `0, 63` 1440 × 1 | `0, 63` **1280 × 1** | `0, 63` **1024 × 1** |
+| `title-block` / `title` box w | `280, 6` 1080 × 52 | `280, 6` **920** | `280, 6` **664** |
+| `title` ink (frame x) | `280–427.57` (w 147.57) | unchanged | unchanged |
+| `back` (hidden, header-local) | `264, 10` 44 × 44 | unchanged | unchanged |
+| `menu-slot` (header-local) | `1376, 12` 40 × 40 | **1216**, 12 | **960**, 12 |
+| `cmp / nav-rail` | `0, 0` 240 × 900 | 240 × 900 unchanged | 240 × 900 unchanged |
+| `nav-edge` (rail-local) | `239, 0` 1 × 900 | 1 × 900 | 1 × 900 |
+| `stats-row-1` / `stats-row-2` | `264, 104` / `264, 216` 1152 × 96 | **992** × 96 | **736** × 96 |
+| `stat-1…6` box | 368 × 96 at x 264 / 656 / 1048 | **314.67** at 264 / 602.67 / 941.33 | **229.33** at 264 / 517.33 / 770.67 |
+| card-local `stat-2` / `stat-3` x | 392 / 784 | **338.67 / 677.33** | **253.33 / 506.67** |
+| `caption` / `value` box | `16, 16` / `16, 40` 336 wide | 282.67 | 197.33 |
+| `caption` ink max (`stat-1`) | 193.48 (h 16.02, one line) | one line | one line (**3.85** slack) |
+| `value` ink max (`stat-6`) | 118.83 (h 42.74) | unchanged | unchanged |
+| `zone-bar` | `264, 336` 1152 × 16 | `264, 336` **992** × 16 | `264, 336` **736** × 16 |
+| `seg-z1` / `seg-z2` / `seg-z3` w | 321 / 138 / 689 | **276.42 / 118.83 / 593.31** | **205.08 / 88.17 / 440.19** |
+| seg x (bar-local) | 0 / 323 / 463 | 0 / 278.14 / 398.69 | 0 / 206.36 / 295.81 |
+| seg gaps | 2 / 2 | **1.72 / 1.72** | **1.28 / 1.28** |
+| `zone-table` | `264, 376` 1152 × 292 | **992** × 292 | **736** × 292 |
+| `zone-table-header` / `div-*` w | 1152 | **992** | **736** |
+| `zt-head-inner` / `zt-body-inner` | `280, 376` 1120 × 40 / 1120 × 292 | **960** | **704** |
+| `col-zone … col-avghr` x (frame) | 280 / 660 / 860 / 1040 / 1240 | 280 / 605.71 / 777.14 / 931.43 / 1102.86 | 280 / 518.86 / 644.57 / 757.71 / 883.43 |
+| column widths | 380 / 200 / 180 / 200 / 160 | 325.71 / 171.43 / 154.29 / 171.43 / 137.14 | 238.86 / 125.71 / 113.14 / 125.71 / 100.57 |
+| `cell-6-0` / `cell-6-4` ink | 100.19 / 10.40 (h 16.84) | one line | one line (238.86 / 100.57 box) |
+| `cell-*` row y | 416 … 632 (36 pitch) | unchanged | unchanged |
+| `ss-note` | `264, 672` 720 × 18 | **560** × 18 | **304** × 18 |
+| `ss-note` ink | 211.96 (h 16.83) | one line | one line |
+| `sync-state` (+ dot, `sync-label`) | `264, 700` 360 × 20 | unchanged | unchanged |
+| `action-details` | `1240, 10` 120 × 44 | **1080**, 10 | **824**, 10 |
+| `action-quit` | `784, 812` 200 × 40 | **624**, 812 | **368**, 812 |
+| `cmp / button-secondary` | `1000, 812` 200 × 40 | **840**, 812 | **584**, 812 |
+| `action-done` | `1216, 812` 200 × 40 | **1056**, 812 | **800**, 812 |
+
+At every width: content right edge `frame − 24` (1416 / 1256 / 1000), table padding **16** both ends
+(`zt-head-inner` 280 … 1400 at 1440 in a 264 … 1416 table; 280 … 1240 in 264 … 1256 at 1280;
+280 … 984 in 264 … 1000 at 1024), header `title-block` right = `action-details` right, action gaps 16.
+
+**1440 read-back.** Baseline snapshot of all 133 descendants (box + `textBounds` ink) taken before
+the first write, diffed in later calls after the transform, after the clones were created and again
+after they were deleted: **0 geometry diffs, 0 ink diffs** (box, `textBounds`; 74 constraint changes
+are the only diffs). Frame stays `1440 × 900` at `438, 22932`, `flex = null`, **12 direct children**
+(was 16; six stat cards now live in the two row boards). Four new nodes: `stats-row-1` `264, 104`
+1152 × 96, `stats-row-2` `264, 216` 1152 × 96, `zt-head-inner` table-local `16, 0` 1120 × 40,
+`zt-body-inner` `16, 0` 1120 × 292 — each `fills = []`, `strokes = []`, `clipContent = false`. The
+two rows are the only flex containers added to the body (`dir row`, `columnGap 24`, padding 0).
+
+**Nodes that follow — 94 of the 137 descendants** (90 pre-existing + the 4 new boards; same set at
+1280 and 1024, path-compared at ±0.02 px against fresh resized clones): **header 8**
+(`screen-header`, `bottom-rule`, `title-block`, `title`, `menu-slot` and its 3 `dot`); **stats 20**
+(2 row boards, 6 cards, 12 caption/value texts); **zone-bar 4** (bar + 3 segments); **zone-table 51**
+(table, header, `zt-head-inner`, 5 column labels, 7 dividers, `zt-body-inner`, 35 cells); **ss-note
+1**; **actions 10** (`action-details` + `label-details`, `action-done` + `label`,
+`cmp / button-secondary` + `bg` + `label`, `action-quit` + `bg` + `label`). All y values and heights
+stay drawn at both widths. The other **43** keep their drawn box: the **37-node nav-rail subtree**
+(240 × 900 fixed, items top-anchored), hidden header `back` + `chevron`, hidden `subtitle`,
+`sync-state` + `dot` + `sync-label`.
+
+**Off-canvas clones — `1280 × 900`, `1024 × 900` and a height proof `1440 × 1200`, created after
+the write, measured in calls separate from creation and from the write, then deleted**
+(`TMP-L04-1280` at `6000, 22932`, `TMP-L04-1024` at `7600, 22932`, `TMP-L04-1200H` at `9000,
+22932`):
+
+| measure | 1440 × 900 (source) | 1280 × 900 | 1024 × 900 | 1440 × 1200 |
+|---|---|---|---|---|
+| nodes measured | 137 | 137 | 137 | 137 |
+| box outside frame (visible) | 0 | **0** | **0** | **0** |
+| box outside parent (visible) | 2 | 2 | 2 | 2 |
+| text ink outside frame | 0 | **0** | **0** | **0** |
+| ink outside parent | 3 | 3 | 3 | 3 |
+| `cmp / screen-header` / `title-block` w | 1440 / 1080 | **1280 / 920** | **1024 / 664** | 1440 / 1080 |
+| `stat-1` w | 368 | **314.67** | **229.33** | 368 |
+| `zone-table` / `col-zone` w | 1152 / 380 | **992 / 325.71** | **736 / 238.86** | 1152 / 380 |
+| `cmp / nav-rail` | 240 × 900 | 240 × 900 | 240 × 900 | **240 × 1200** |
+
+The 2 box out-of-parent nodes are **pre-existing and identical at 1440**: `cmp / button-secondary/label`
+and `action-quit/label` sit at y 0.8 inside their 40-high button (the documented `verticalAlign =
+center` +0.8 compensation). The 3 ink out-of-parent are pre-existing glyph overshoots in the rail:
+`rail-device-1…3` (ink 14.25 high in 14-high boxes). **Height proof:** at 1440 × 1200 the rail
+instance is `topbottom` and its own flex column absorbs the height — **16 nodes** follow: `nav-rail`
+240 × 1200, `nav-edge` 1 × 1200, `spacer` 468 → 768, `rail-foot` y 724 → 1024 and its 12 children
+y +300; the header stays 64 high, every content node keeps its drawn y (104 … 852) and width 1152.
+
+**Findings (pre-existing, not created by this pass, not fixed here — 1440 boxes are frozen):**
+
+- **Hidden `subtitle` cannot follow.** `cmp / screen-header/title-block/subtitle` is `visible = false`
+  and its box stays at 1036 wide when `title-block` shrinks to 920 / 664 (Penpot skips a hidden child
+  in a flex column, same class as L02's hidden `menu-slot`). It renders nothing (visible/painted
+  overflow 0) and was left as drawn because moving it would change a 1440 box; if the subtitle is
+  ever shown on this frame the title-block has to carry it visibly.
+- **Stat caption copy floor.** The widest caption (`DURATION · 50:00 REC · 14:12 PAUSED`, ink 193.48)
+  leaves **3.85 px** slack in the 197.33 box at 1024; the box hits the ink at frame **1012.44**
+  (`3 × (193.48 + 32) + 48 + 264 + 24`), below which the fixed 16-high caption wraps. 1024 is the
+  narrowest tested and keeps one line (ink h 16.02 at all widths); values (ink max 118.83) have 78 px
+  slack. No wrap rule is stored below that.
+- **Zone-bar segment gaps shrink with the bar** (2 → 1.72 → 1.28 px), because the three fills scale
+  with the bar (their widths encode the time shares 321 / 138 / 689). A fixed 2 px gap would need
+  three weight-carrying slots — flex in Penpot splits `fill` children equally, so it cannot express
+  this ratio; `scale` on the segments is the mechanism that keeps the proportions exact.
+- **Table columns scale, type does not.** Cells and column labels take `scale` (x and w follow the
+  704 / 960 px inner width), the 13 px type stays; the widest cell ink (100.19) still has 138 px
+  slack at 1024 and the narrowest column (100.57) holds its 37.93-wide header.
+- **`zt-body-inner` z-order.** The 35 cells were moved into the new `zt-body-inner` board, which is
+  appended **last** in `zone-table`, so cell boxes now sit above the seven 1 px `div-*` rules instead
+  of below them. The cells are transparent text and their ink is clear of the rules at every width
+  (row 0 ink 425.78–442.62 against `div-0` at 451), so nothing paints differently; the header fill
+  stays the first child.
+- **`sync-state` is not elastic.** It is a 360 × 20 status line (`sync-label` ink 117.05 in a 300
+  box at x 14) and keeps `left/top`: at 1024 it ends at 624, 376 px inside the frame. `ss-note` is
+  `leftright` instead (right inset 456) and its ink 211.96 fits the 304 box down to frame 932;
+  below that it would wrap — a copy floor, not a broken constraint.
+- **Shell masters untouched.** `cmp / screen-header/bottom-rule` still reads `left` and
+  `cmp / nav-rail/nav-edge` still `top` on the masters and their other copies; the two writes are
+  instance overrides on L04 only (re-read after the pass). The other eleven laptop frames still clip
+  the header rule and strand the rail edge on resize until the shell-family card lands.
+  `cmp / button-secondary` needs no internal change — its 200 × 40 box only shifts by `right`.
+- **No nav-rail height coupling beyond the rail itself.** The frame has no bottom bar; the actions sit
+  on the drawn y 812 baseline and stay `top`-anchored, so a taller frame moves only the rail subtree.
+
+**Cleanup.** Clones `TMP-L04-1280`, `TMP-L04-1024`, `TMP-L04-1200H` removed; page back to
+**170 roots**, **0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**; source re-read in
+a later call: 138 nodes incl. frame, 0 geometry / 0 ink diffs; no export files written to
+`docs/penpot/exports`.
