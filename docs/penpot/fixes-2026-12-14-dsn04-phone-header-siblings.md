@@ -116,6 +116,13 @@ frame to 320 leaves the 358-wide header instance (and every other block) overhan
 recipe from §1 would not change that. Same class as the frame-level responsive gap, not the DSN-04
 phone column. Recorded, no canvas change; filed as a follow-up.
 
+**Resolved 2026-12-15** (`t_0f3da8d8`, `fixes-2026-12-15-phone-frame-constraints.md`): the six
+frames are constraint-driven (`frame.flex` still null), the header instance is `leftright`, every
+`title-block` is `fill`/`fill`, and the 320 × 927 clones read the header at **288** with 0 new
+overhang or overlaps (one open `DSN-10` Compact subtitle wrap, §5 there). At pass start `DSN-12`
+and `DSN-13` ×3 had lost the spanning `title-block` box back to the master's 30-high fixed box;
+the pass restored the documented 246 × 48 / 298 × 72 boxes and the clipped subtitles.
+
 **Master `cmp / screen-header-phone` not edited:** box `2828, 724 · 358 × 48`, `title-block` `fill`,
 `title`/`subtitle` `constraintsHorizontal = left` unchanged. A master edit would reach all its
 instances and widen the `DSN-13` boxes `246 → 298` (their block is 298 because `action-slot` is

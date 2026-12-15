@@ -1297,10 +1297,13 @@ frames + 1 sample inside `COMPONENTS`): 48 inherited `left` before this edit and
 title block at 16 — instance overrides that constraints preserve. A wider instance block is
 followed by the text: 11 copies with a 290-wide block read `title`/`subtitle` **290** (were 246)
 and `DSN-07 · Field mapping — Strava — phone`'s 298-wide block reads **298** (was 246); resizing
-a header instance to 288 gives those blocks 220 / 228 and the text follows. A `fix` block does
-not shrink: `DSN-13` ×3, `DSN-12`, `DSN-10` stay 246 and `08 Setup · Continue` stays 290, their
-text boxes unchanged and overhanging a 288 row. Details and the 12-frame list:
-`fixes-2026-12-15-phone-header-master-constraints.md`.
+a header instance to 288 gives those blocks 220 / 228 and the text follows. The six two-line
+frames (`DSN-13` ×3, `DSN-12`, `DSN-10`, `08 Setup · Continue`) were set to `fill` on
+2026-12-15 (`t_0f3da8d8`): `DSN-13` 298 wide at 358 (was 246 in the master edit pass),
+`08 Setup · Continue` 290, `DSN-12` / `DSN-10` 246; at 288 they read 228 / 220 / 176 / 176 and
+the text follows. **All 52 copies now carry `fill`** (0 `fix` blocks). Details and the 12-frame
+list: `fixes-2026-12-15-phone-header-master-constraints.md`; frame-level conversion and the
+`DSN-10` Compact wrap: `fixes-2026-12-15-phone-frame-constraints.md`.
 
 **`title-block` is a wrapper — never restructure it.** The 358×48 master keeps `title` + `subtitle`
 inside a `title-block` (`60,9` 246×30, `verticalSizing: fill`), and the block is the reason a
@@ -1314,7 +1317,8 @@ are the same event twice. Rules that follow from it:
 - `title`/`subtitle` `leftright` belongs on the master, not per instance: the master edit
   propagated at 390 to the 12 wider-block copies (text box 246 → block width 290 / 298), and a
   future two-line frame needs `title-block` `fill` (plus the header instance `fill` in a column)
-  without rewriting the two text constraints. A `fix` block keeps its text width and overhangs.
+  without rewriting the two text constraints. A `fix` block keeps its text width and overhangs;
+  no phone-header copy carries one since 2026-12-15 (all 52 `fill`).
 - A two-line phone header is taller than 48: `DSN-12` 15/18 + 11/13 fits 48, the `20/600 + 12/400`
   pair ends at `+64` and needs **72**, `DSN-10`'s two-line 12/400 subtitle needs **80**. Per-frame
   header heights are overrides — do not "normalise" them to 48.
