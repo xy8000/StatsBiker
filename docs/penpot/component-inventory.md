@@ -1287,11 +1287,20 @@ free-standing board: inside a flex row the 240 is `layoutChild.minWidth = 240`.
 
 ### `cmp / screen-header-phone` — stretches
 
-358 × 48 is the compact column, not the design width. `title` 246 × 30 (`left + right`, right
-offset 52 = 8 px gap + 44 slot) grows to 448 at 560 and to the full column minus 8 at any width;
-`back` 44 at 0, 0 and `action-slot` 44 at right inset 0 (`right`) are anchors; `subtitle`
-246 × 16 at 60, 30 follows the title. 34 instances today, 10 of which hide `back` and put the
-title at 0 — an instance override that constraints preserve.
+358 × 48 is the compact column, not the design width. The master carries
+`constraintsHorizontal = leftright` on `title` and `subtitle` (since 2026-12-15, `t_a170dc5b`);
+`title-block` stays the `fill` child (`leftMargin 16`). The master's `title` is `246 × 30` at
+`0, 0` and `subtitle` is `246 × 16` at `0, 21` (hidden in the master); `back` 44 at 0, 0 and
+`action-slot` 44 at right inset 0 (`right`) are anchors. **52 copies today** (51 on screen
+frames + 1 sample inside `COMPONENTS`): 48 inherited `left` before this edit and now read
+`leftright`, 4 carried the explicit override and stayed delta 0; 12 hide `back` and put the
+title block at 16 — instance overrides that constraints preserve. A wider instance block is
+followed by the text: 11 copies with a 290-wide block read `title`/`subtitle` **290** (were 246)
+and `DSN-07 · Field mapping — Strava — phone`'s 298-wide block reads **298** (was 246); resizing
+a header instance to 288 gives those blocks 220 / 228 and the text follows. A `fix` block does
+not shrink: `DSN-13` ×3, `DSN-12`, `DSN-10` stay 246 and `08 Setup · Continue` stays 290, their
+text boxes unchanged and overhanging a 288 row. Details and the 12-frame list:
+`fixes-2026-12-15-phone-header-master-constraints.md`.
 
 **`title-block` is a wrapper — never restructure it.** The 358×48 master keeps `title` + `subtitle`
 inside a `title-block` (`60,9` 246×30, `verticalSizing: fill`), and the block is the reason a
@@ -1302,11 +1311,15 @@ are the same event twice. Rules that follow from it:
 - The block is the *stack*, and an instance may size it to the header: resized to the header's height
   it sits at `y 0` exactly (a shorter block is re-centred by the row's `alignItems: center` — 30 in a
   72-high header lands at `21`), so `title.y`/`subtitle.y` inside it are **header offsets**.
+- `title`/`subtitle` `leftright` belongs on the master, not per instance: the master edit
+  propagated at 390 to the 12 wider-block copies (text box 246 → block width 290 / 298), and a
+  future two-line frame needs `title-block` `fill` (plus the header instance `fill` in a column)
+  without rewriting the two text constraints. A `fix` block keeps its text width and overhangs.
 - A two-line phone header is taller than 48: `DSN-12` 15/18 + 11/13 fits 48, the `20/600 + 12/400`
   pair ends at `+64` and needs **72**, `DSN-10`'s two-line 12/400 subtitle needs **80**. Per-frame
   header heights are overrides — do not "normalise" them to 48.
-- Never move `title` or `subtitle` out of the block to "simplify" the master: that rebuilds all 40
-  phone instances and drops every override with them.
+- Never move `title` or `subtitle` out of the block to "simplify" the master: that rebuilds all 52
+  phone copies and drops every override with them.
 
 **No `BP` variants.** The drawn geometry of all three is the same at Compact, Medium and Wide;
 what changes is the width of the frame that holds them, not the master's composition — so one
