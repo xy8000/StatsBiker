@@ -9472,3 +9472,68 @@ interactions** (506 / 85 / 34), **0 dangling**; source re-read in a later call: 
 geometry / 0 ink / 0 text / 0 visibility diffs, frame 1440 × 900, `flex = null`, 9 direct children;
 frame's 1 interaction (`pause` navigate-to) intact; no export files written to
 `docs/penpot/exports`.
+
+### `L06 Setup · Continue — laptop` — frame-level constraints, 1280 and 1024 measured — 2026-12-15
+
+Card `t_f7b9a2b0`. File `V01.1`, page `Page 1`; root `L06 Setup · Continue — laptop` at `438, 71288`, **1440 × 900**, `frame.flex` **still `null`** (all 7 direct children constraint-driven). 64 nodes incl. frame (63 descendants; 25 text layers, 7 hidden), **2 component-instance roots** (`cmp / screen-header`, `cmp / nav-rail`; `btn-continue` is a hand-built board with one `label` child). Page **170 roots**, **625 interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**; the frame's own subtree carries 6 (5 nav items + `btn-continue`, all navigate-to); no export; no master edited.
+
+**Mechanism.** The frame stays layout-less; **15 constraint property writes on 15 nodes** (no reparent, no new board, no resize, no frame flex). The body is hand-built absolute on the `264 = 240 rail + 24` column (`step` at `264, 104`, the three rows at y 136 / 208 / 280, `btn-continue` on the y 820 baseline), so a frame flex column would stack and reflow the 7 drawn children — constraints leave every 1440 box untouched:
+
+- **direct (7 nodes, 7 writes)** — `cmp / screen-header` `leftright`; `cmp / nav-rail` `topbottom`; `step`, `row-bluetooth`, `row-trainer`, `row-location` `leftright`; `btn-continue` `right` (inset **24**).
+- **shell instances (2)** — `cmp / screen-header/bottom-rule` `leftright`; `cmp / nav-rail/nav-edge` `topbottom`. Both masters are flex-built, so their own layout absorbs the resize: header `title-block` / `title` / `subtitle` 1136 → **976 → 720**; rail `spacer` 468 → 768 at height 1200.
+- **rows (6)** — each row's `name` `leftright` (left inset 32, right inset 168: box 952 → **792 → 536**), `status` `right` (box 140 stays, right inset **20**; ink right edge `frame − 44` = 1396 / **1236 / 980**), `dot` stays `left`.
+- **`btn-continue` (0)** — its 200 × 40 box only shifts by `right` (1216 → **1056 → 800**); `label` keeps its drawn `0, 0.8` 200 × 40 box.
+
+**Columns.** Rail 240 fixed; content `x 264 … frame − 24`: **1152 at 1440, 992 at 1280, 736 at 1024** (§2 medium 8 columns). `btn-continue` right edge `frame − 24` at every width; each row's `status` box keeps its drawn 20 px right inset.
+
+| block | 1440 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| frame | 1440 × 900 | 1280 × 900 | 1024 × 900 |
+| `cmp / screen-header` | `0, 0` 1440 × 64 | `0, 0` **1280** × 64 | `0, 0` **1024** × 64 |
+| `bottom-rule` (header-local) | `0, 63` 1440 × 1 | `0, 63` **1280 × 1** | `0, 63` **1024 × 1** |
+| `title-block` / `title` / `subtitle` box w | 1136 (at x 280) | **976** | **720** |
+| `title` / `subtitle` ink w | 176.81 / 212.81 | unchanged | unchanged |
+| `back` (hidden) + `chevron`, `menu-slot` (hidden) + 3 `dot` | `264, 10` / `1376, 12` | unchanged | unchanged |
+| `cmp / nav-rail` | `0, 0` 240 × 900 | unchanged | unchanged |
+| `nav-edge` (rail-local) | `239, 0` 1 × 900 | 1 × 900 | 1 × 900 |
+| `step` | `264, 104` 1152 × 20 | `264, 104` **992** × 20 | `264, 104` **736** × 20 |
+| `row-bluetooth` / `row-trainer` / `row-location` | `264, 136` / `264, 208` / `264, 280` 1152 × 64 | **992** × 64 | **736** × 64 |
+| row `dot` | `16, 29` 6 × 6 | unchanged | unchanged |
+| row `name` box | `32, 23` 952 × 18 | **792** × 18 | **536** × 18 |
+| row `name` ink (max) | 89.55 | unchanged | unchanged |
+| row `status` box | `992, 25` 140 × 16 | **832**, 25 | **576**, 25 |
+| row `status` ink right edge (frame) | 1396 | **1236** | **980** |
+| `btn-continue` | `1216, 820` 200 × 40 | **1056**, 820 | **800**, 820 |
+
+**1440 read-back.** Baseline snapshot of all 64 nodes (frame + 63 descendants; box + `textBounds` ink) taken before the first write, diffed in later calls after the transform, after the clones were created and again after they were deleted: **0 geometry diffs, 0 ink diffs, 0 text diffs, 0 visibility diffs**; the 15 constraint changes are the only diffs on pre-existing nodes. Frame stays `1440 × 900` at `438, 71288`, `flex = null`, **7 direct children** (histogram: `leftright/top` 5, `left/topbottom` 1, `right/top` 1). No new node, no reparent, no master edited.
+
+**Off-canvas clones — `1280 × 900`, `1024 × 900` and a height proof `1440 × 1200`, created after the write, measured in calls separate from creation and from the write, then deleted** (`TMP-L06C-1280` at `6000, 71288`, `TMP-L06C-1024` at `7600, 71288`, `TMP-L06C-1200H` at `9000, 71288`):
+
+| measure | 1440 × 900 (source) | 1280 × 900 | 1024 × 900 | 1440 × 1200 |
+|---|---|---|---|---|
+| descendants measured | 63 | 63 | 63 | 63 |
+| box outside frame (visible) | 0 | **0** | **0** | **0** |
+| box outside parent (visible) | 1 | **1** | **1** | **1** |
+| text ink outside frame | 0 | **0** | **0** | **0** |
+| ink outside parent | 3 | **3** | **3** | **3** |
+| ink pairs | 0 | **0** | **0** | **0** |
+| `cmp / screen-header` / `title-block` w | 1440 / 1136 | **1280 / 976** | **1024 / 720** | 1440 / 1136 |
+| `step` / rows w | 1152 | **992** | **736** | 1152 |
+| row `name` / `status` w | 952 / 140 | **792 / 140** | **536 / 140** | 952 / 140 |
+| `btn-continue` x | 1216 | **1056** | **800** | 1216 |
+| `cmp / nav-rail` | 240 × 900 | 240 × 900 | 240 × 900 | **240 × 1200** |
+
+- **The 1 box out-of-parent node is pre-existing and identical at 1440**: `btn-continue/label` sits at y 0.8 inside its 40-high button (the documented `verticalAlign = center` +0.8 compensation). **The 3 ink out-of-parent are pre-existing glyph overshoots in the rail**: `rail-device-1…3` (ink 14.25 high in 14-high boxes, 0.25 px). **0 ink out of frame** on all four.
+- **0 wraps, 0 ink pairs.** Every text ink width and height reads identical on all three clones except three nav-rail icon glyphs whose ink rasterises differently on a clone (`nav-item-1` `▮` 18 × 30.58 → 15.08 × 26.86, `nav-item-3` `◷` 12.96 × 30.58 → 15.08 × 26.86, `nav-item-4` `◈` 19.96 × 30.58 → 16.88 × 26.86) — the same numbers on all three clone widths including 1440 × 1200, so it is clone glyph rasterisation, not a resize effect; the rail does not resize horizontally and the source frame reads 0 ink diffs.
+- **Height proof:** at 1440 × 1200 the rail is `topbottom` and its flex column absorbs the height — **16 nodes** follow: `nav-rail` 240 × 1200, `nav-edge` 1 × 1200, `spacer` 468 → 768, `rail-foot` y 724 → 1024 and its 12 children y +300; the header stays 64 high and every content node keeps its drawn y (104 … 280, button 820) and width 1152.
+
+**Findings (pre-existing, not created by this pass, not fixed here — 1440 boxes and copy are frozen):**
+
+- **Hidden `menu-slot` cannot follow.** `cmp / screen-header/menu-slot` is `visible = false`; the header is a flex row and Penpot skips a hidden flex child, so the slot stays at `1376, 12` (its 3 `dot` at frame x 1394.5) at 1280 and 1024 — beyond the frame edge at 1024. It renders nothing (header and frame `clipContent = true`), visible overflow 0. Same class as `L06 Setup`'s and `L02`'s hidden `menu-slot`; would need the header's own layout to carry it if it were ever shown on this frame.
+- **Row `name` box ends 8 px before `status`** at every width (824 vs 832 at 1280; 568 vs 576 at 1024) — box-only, the inks end far earlier (name ink ≤ 89.55, right-aligned status ink 40.51 / 32.13 / 50.23 wide).
+- **Nav icon glyphs are taller than their boxes** (pre-existing, identical at 1440): `nav-item-1…4` icons ink 26.86–30.58 high in 24-high boxes, `nav-item-5` 21.09, plus the rail-device overshoot above. All inside the rail/frame; not a resize effect.
+- **Shell masters untouched.** `cmp / screen-header/bottom-rule` still reads `left` and `cmp / nav-rail/nav-edge` still `top` on the masters and their other copies; the two writes are instance overrides on this frame only. Header and rail needed no internal change — their flex already absorbs the resize.
+- **No bottom bar on this screen.** `btn-continue` sits on the drawn y 820 baseline and stays `top`-anchored (right inset 24); the only vertical constraint is the rail, so a taller frame moves only the rail subtree.
+
+**Cleanup.** Clones `TMP-L06C-1280`, `TMP-L06C-1024`, `TMP-L06C-1200H` removed; page back to **170 roots**, **0 `TMP-`**, **19,088 shapes**, **625 interactions** (506 / 85 / 34), **0 dangling**; source re-read in a later call: 64 nodes incl. frame, 0 geometry / 0 ink / 0 text / 0 visibility diffs, frame 1440 × 900, `flex = null`, 7 direct children; the frame's 6 interactions (5 nav items + `btn-continue`, all navigate-to) intact; no export files written to `docs/penpot/exports`.
+
