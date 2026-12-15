@@ -851,3 +851,93 @@ below the header's zero-gap fit.
 
 **Cleanup.** Clones `TMP-11-320`, `TMP-11-480`, `TMP-11-320x927` removed; page back to **170 roots**,
 **0 `TMP-`**, **625 interactions**, **0 dangling**; no export files written to `docs/penpot/exports`.
+
+### `12 Sync` — frame-level constraints, 320 and 480 measured — 2026-12-15
+
+Card `t_92d0f61a`. File `V01.1`, page `Page 1`; root `12 Sync` at `0, 46992`, **390 × 1100**,
+`frame.flex` **still `null`** (all 21 direct children constraint-driven). 96 nodes incl. frame:
+**11 component-instance roots** (`cmp / screen-header-phone`, `cmp / sync-state-chip` ×5,
+`segmented-3`, `cmp / list-tile` ×3, `cmp / pref-row`) and 54 nodes inside component instances;
+41 hand-built nodes. Page **170 roots**, **625 interactions** (506 navigate-to / 85 open-overlay /
+34 close-overlay), **0 dangling**; no export.
+
+**Mechanism.** The frame stays layout-less; all 21 direct children sit on the 16 px column
+(`x 16`, `w 358`) and are now `leftright` (right inset 16 kept); `action-disconnect` adds
+`bottom` (16 px inset at the 1100 floor, proven on a taller clone). Nested blocks are constrained
+where they are not already flex — `pref-row` (`field-map`) and `screen-header-phone` were already
+flex rows/columns and needed no child writes. 53 constraint property writes on 52 nodes (property
+writes only: no `resize`, no `layoutChild` change, no master edit). Masters read back untouched
+after the pass: `list-tile` children `left/top`, `segmented-3` options `left` with their `Text`
+children `left`.
+
+Per-child constraints written:
+
+| block | children and constraints |
+|---|---|
+| `12 Sync` (direct, 21) | `cmp / screen-header-phone`, `over-sync`, `sync-metadata`, `sync-download`, `sync-library`, `sync-upload`, `action-disconnect`, `overline-queue`, `row-metadata-state`, `row-download-state`, `row-library-state`, `row-import-state`, `row-upload-state`, `overline-athlete`, `seg-athlete`, `overline-fields`, `overline-category`, `dest-intervals`, `dest-strava`, `dest-garmin`, `field-map` all `leftright`; `action-disconnect` also `bottom` |
+| toggle rows (`sync-metadata` / `-download` / `-library` / `-upload`, 358 × 56) | `label` `leftright`; `toggle-hit` `right` (44 × 44 kept, 16 px frame inset); `switch`/`knob` inside unchanged |
+| `action-disconnect` | `label` `leftright` (centre keeps centre) |
+| state rows (`row-metadata-state` / `-download-` / `-library-` / `-import-` / `-upload-state`, 358 × 44) | `label` `leftright`; `meta` stays `left`; `cmp / sync-state-chip` `right` (120 × 24 kept, flush to the row end) |
+| destination tiles (`dest-intervals` / `dest-strava` / `dest-garmin`, `list-tile` 358 × 72) | `bg` `leftright`; `name` `leftright`; `meta` stays `left`; `status-label` `right` (32 px right inset kept); `status-dot` stays `left` |
+| `seg-athlete` (`segmented-3` instance, flex row) | `opt-1` / `opt-2` / `opt-3` stay `fill` flex children; each option's `Text` `leftright` (so the centred label follows its shrinking segment) |
+| `field-map` (`pref-row` instance, flex column) | already flex: `row`/`divider` `fill` + `leftright`, `label` `fill`, `value` `fix` 120 + `leftright` — unchanged |
+| `cmp / screen-header-phone` (flex row) | instance `leftright`; `title-block` already `fill`/`fix`, `title`/`subtitle` already `leftright` — unchanged |
+
+**Why `meta` stays `left`** (state rows and tiles): the 320 row frees 160 px (row) / 120 px (tile)
+between the left edge and the right-anchored chip/status. The longest state meta inks **144.38**
+(still fits 160), but the longest tile meta (`upload 2847193642 · ride 8f3c2a1b`) inks **158.53**
+and would wrap in the 120 px tile slot; queue-row precedent (`label` `leftright`, `meta` `left`,
+`chip` `right`) is followed for both.
+
+**390 read-back.** Baseline snapshot of all 96 nodes before the write, diffed in fresh calls after
+the write and again after deleting the clones: **0 geometry diffs, 0 ink diffs** (every `px/py/w/h`
+and `textBounds` identical), 0 other diffs; only the 53 constraint property values differ. Frame
+stays `390 × 1100` at `0, 46992`, `flex = null`.
+
+**Off-canvas clones — `320 × 1100` and `480 × 1100`, measured in calls separate from the write and
+from clone creation, then deleted** (`TMP-SYNC-320` at `7000, 46992`, `TMP-SYNC-480` at
+`7600, 46992`):
+
+| block | 390 (drawn) | 320 × 1100 | 480 × 1100 |
+|---|---|---|---|
+| frame | 390 × 1100 | 320 × 1100 | 480 × 1100 |
+| 21 direct children (all) | `16, y` **358** wide | `16, y` **288** wide | `16, y` **448** wide |
+| `cmp / screen-header-phone` | `16, 16` 358 × 48 | `16, 16` **288** × 48 | `16, 16` **448** × 48 |
+| `title-block` (header-local, w) | 60, 9 · 246 | 60, 9 · **176** | 60, 9 · **336** |
+| `title` ink (frame x) | 76–204.10 (128.10) | unchanged | unchanged |
+| `action-slot` (header-local → frame) | 314 → 330–374 | **244** → 260–304 | **404** → 420–464 |
+| toggle-row `label` box w | 260 | **190** | **350** |
+| toggle-row `toggle-hit` (frame x) | 330–374 | **260–304** | **420–464** |
+| state-row `label` box w | 230 | **160** | **320** |
+| state-row `label` ink right (max) | 16 + 106.58…132.98 | same (148.98 max; chip box starts 184) | same |
+| state-row `meta` box w | 230 (`left`) | 230 (`left`; ink ends 16 + 144.38 = **160.38**, chip ink starts **206**) | 230 (`left`) |
+| state-row `chip` (frame x) | 254–374 | **184–304** (ink starts 206) | **344–464** (ink starts 366) |
+| `action-disconnect` box | `16, 1028` 358 × 56 | **288** × 56; ink 65.47–254.53 (centred) | **448** × 56; ink 145.47–334.53 |
+| tile `bg` | 358 × 72 | **288** × 72 | **448** × 72 |
+| tile `name` box (tile-local x, w) | 32, **190** | 32, **120** (ink 48–136.31 max) | 32, **280** |
+| tile `meta` box (tile-local x, w) | 32, **190** (`left`) | 32, 190 (`left`; Strava ink ends **206.53**, status ink starts **216.39** → 9.86 gap) | 32, 190 (`left`) |
+| tile `status-label` box (tile-local → frame) | 230–326 → 246–342 | **160–256** → **176–272** | **320–416** → **336–432** |
+| tile `status-label` ink right edge (frame) | 342 | **272** (= 320 − 48) | **432** (= 480 − 48) |
+| `seg-athlete` | 16, 956 · 358 × 40; opts 119.33 ×3 | **288** × 40; opts **96 / 96 / 96** | **448** × 40; opts **149.33 ×3** |
+| `seg` `Text` boxes (at 320 / 480) | 119 / 119 / 120 | **95.67 / 95.67 / 96.67** | **149 / 149 / 150** |
+| `seg` inks (frame x, 3) | 67.65–83.35 · 168.61–221.05 · 291.34–338 | **55.65–71.35 · 133.28–185.72 · 232.67–279.33** | **82.15–97.85 · 213.11–265.55 · 366.34–413** |
+| `field-map` row / label / value / divider | 358; 222; `238, 19.5` 120; 358 | **288; 152; `168, 19.5` 120; 288** | **448; 312; `328, 19.5` 120; 448** |
+| `field-map` value ink right edge (frame) | 374 | **304** (= 320 − 16) | **464** (= 480 − 16) |
+
+Segment boxes at 320: 16–112 / 112–208 / 208–304 (centres 64 / 160 / 256; inks centred 63.5 / 159.5 / 256).
+
+**Height proof (extra clone `320 × 1200`, measured, deleted):** `action-disconnect` moves to
+`16, 1128` **288 × 56** (bottom inset **16**; floor 1200); header, overline, tiles and `seg-athlete`
+keep their y (`16 / 80 / 180 / 956`). The bottom anchor works and no direct child carries a stale
+top offset.
+
+**Audit.** 16 painted shapes and 41 text layers at all three widths. Painted-shape overlap pairs
+identical at 390 / 320 / 480 (3 pre-existing `bg × status-dot` pairs inside the three tiles, 36 px²
+each); **0 ink-vs-ink overlaps** at any width; ink-over-painted list identical at all widths (texts
+over their tile `bg`, 9 pairs); 0 shapes or inks outside the frame; text-ink-outside-parent count
+unchanged (**2 pre-existing**: `title` ink top 24.07 against its `title-block` top 25, 0.93 px glyph
+overshoot, and hidden `subtitle`, same at all widths).
+
+**Cleanup.** Clones `TMP-SYNC-320`, `TMP-SYNC-480`, `TMP-SYNC-320x1200` removed; page back to
+**170 roots**, **0 `TMP-`**, **625 interactions**, **0 dangling**; no export files written to
+`docs/penpot/exports`.
