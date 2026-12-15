@@ -7351,3 +7351,112 @@ in calls separate from creation and from the writes, then deleted:
 144 / 81 / 143 / 60 nodes incl. frame, 0 geometry / 0 text-visibility diffs, 1 ink-bounds delta
 (`Diagnostics — laptop` `cap-note`), all four frames `flex = null`, direct children 24 / 15 / 3 / 13;
 no export files written to `docs/penpot/exports`.
+
+### DSN-09 · No ride logged — phone — frame-level + nested constraints, 320 and 480 measured — 2026-12-15
+
+Card `t_c20b3856`. File `V01.1`, page `Page 1`; root `DSN-09 · No ride logged — phone` at `0, 57416`,
+**390 × 844**, `flex = null`, 4 direct children (all `left`/`top` when opened, so not skipped). Page
+**170 roots**, **0 `TMP-`**, **625 interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay),
+**0 dangling**; no export; no master edited. 23 nodes incl. frame (22 descendants; 5 visible text
+layers, 2 visible painted shapes, 5 own-hidden: header `subtitle`, `action-icon`, icon
+`base-background`, empty-state `action`, `cmp / button-secondary`), **3 component-instance roots**
+(`cmp / screen-header-phone`, `cmp / empty-state`, `cmp / button-secondary`), all 3 direct frame
+children; 1 interaction (`back-block` navigate-to Connection log — phone) kept.
+
+**Mechanism.**
+
+- The frame stays layout-less; 3 of 4 direct children set **`leftright`/`top`** (16 px insets kept):
+  `cmp / screen-header-phone`, `sec-log`, `cmp / empty-state`. The hidden `cmp / button-secondary`
+  (200 × 40 at `16, 524`) stays **`left`/`top`** — fixed width, 16 + 200 = 216 ≤ 288 at 320, no
+  overhang. Direct histogram: `leftright/top` 3, `left/top` 1.
+- **Header instance** `leftright`; `title-block` is already `fill`/`fix` and `title`/`subtitle`
+  already `leftright`/`top`, `action-slot` `fix` — no nested write: `title-block` 246 → 176 → 336,
+  `action-slot` 330 → 260 → 420 by itself. Header `title` ink 155.7 stays one line (20.3 px slack at
+  176).
+- **`cmp / empty-state`** `leftright`; nested per-copy overrides (the DSN-01 `Pair — nothing found` /
+  DSN-06 `No rides match` rule): `title`, `body`, `action` and `action/action-label` **`leftright`**,
+  `icon` group **`center`** (24 × 24 centred: 183 → 148 → 228; group children `svg-circle`,
+  `svg-path` keep their offsets, `base-background` hidden). `action` is hidden itself, `action-label`
+  sits inside it — its 358-wide box becomes 288 / 448, so it cannot overhang a 320 frame.
+- The frame has **no bottom-anchored child** (no tab bar, no bottom bar, no scrim): content ends at
+  local y 564 (hidden button bottom), 280 px of empty frame below; no height proof needed.
+
+**Writes.** **8 constraint property writes on 8 nodes** — 3 direct (`leftright` on header, `sec-log`,
+`empty-state`) + 5 nested (`title`, `body`, `action`, `action-label` `leftright`; `icon` `center`).
+0 new boards, 0 reparents, no `resize`, no master edit; frame stays `390 × 844` at `0, 57416`,
+`flex = null`. Baseline snapshot of the 22 descendants taken before the first write, diffed in later
+calls: **0 geometry diffs, 0 ink diffs, 0 text/visibility diffs**.
+
+| block | 390 (drawn) | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| frame | 390 × 844 | 320 × 844 | 480 × 844 |
+| `cmp / screen-header-phone` | `16, 16` 358 × 48 | `16, 16` **288** × 48 | `16, 16` **448** × 48 |
+| `title-block` (frame x, w) | 76, 246 | **76, 176** | **76, 336** |
+| `action-slot` / `back-block` (frame x) | 330 / 16 | **260 / 16** | **420 / 16** |
+| header `title` ink | 76, 24.07 155.7 × 32.06 | unchanged (1 line) | unchanged |
+| `sec-log` box (frame x, y, w) | `16, 84` 358 × 16 | **288** × 16 | **448** × 16 |
+| `sec-log` ink (`RIDE LOG`) | 16, 83.79 48.25 × 16.02 | unchanged | unchanged |
+| `cmp / empty-state` | `16, 240` 358 × 180 | **288** × 180 | **448** × 180 |
+| empty `title` box w / ink x, w | 358 / 136.67, 116.66 × 20.04 | **288** / **101.17**, 116.66 × 20.05 | **448** / **181.67**, 116.66 × 20.05 |
+| `icon` box (frame x, y) | 183, 288 24 × 24 | **148, 288** | **228, 288** |
+| `icon` centre − frame centre | 0.00 | **0.00** | **0.00** |
+| empty `body` box w / ink x, w | 358 / 102.05, 185.9 × 16.84 | **288** / **66.55**, 185.9 × 16.84 | **448** / **147.05**, 185.9 × 16.84 |
+| empty `action` (hidden) box w | 358 | **288** | **448** |
+| `action-label` (hidden under `action`) box w / ink x | 358 / 165.61 | **288** / **130.11** | **448** / **210.61** |
+| `cmp / button-secondary` (hidden) | `16, 524` 200 × 40 | unchanged | unchanged |
+| `button-secondary/bg` · `label` | 200 × 40 · 200 × 40 at y 0.8 | unchanged | unchanged |
+
+**Off-canvas clones — 2 created / 2 deleted** (`TMP-NRL-320`, `TMP-NRL-480`, created after the writes
+at x 6000 / 6600, y 100000, measured in a call separate from creation and from the writes, then
+deleted):
+
+| clone | nodes (desc.) | box out frame vis / all | box out parent vis / all | ink out frame | ink pairs vis / all | wraps | ink changed |
+|---|---|---|---|---|---|---|---|
+| No ride logged @320 | 22 | 0 / 0 | 0 / 2 | 0 | 0 / 1 | 0 | 0 (title ink h 20.04 → 20.05) |
+| No ride logged @480 | 22 | 0 / 0 | 0 / 2 | 0 | 0 / 1 | 0 | 0 (same) |
+
+- **Box out of parent (all) 2** on both clones, identical to the drawn frame: hidden header
+  `subtitle` (16 high at title-block-local y 21 in the 30-high block → 7 px vertical overhang; its
+  width follows `246 → 176 → 336`) and the hidden `button-secondary/label` (0.8 px below its 40-high
+  button). Both hidden, paint nothing; 0 visible.
+- **Ink pairs 1**, the hidden pair `title` ink × hidden `subtitle` ink; 0 visible pairs.
+- **Wraps 0** at both widths: every visible text keeps its line count and ink height (`title`
+  32.06, `sec-log` 16.02, empty `title` 20.05, `body` 16.84, hidden `action-label` 17.36); the only
+  delta is the empty `title` ink bounds re-measuring 20.04 → 20.05 (+0.01 px) on both clones.
+- **Icon and both centred texts stay on the frame axis:** ink centre 195.0 at 390, 159.5 at 320
+  (116.66/185.9 odd widths), 240.0 at 480; `icon` centre 195 / 160 / 240 exactly.
+
+**390 read-back.** Baseline snapshot diffed in a later call after the writes and again after clone
+cleanup: **0 geometry / 0 ink / 0 text-visibility diffs**, 0 added nodes; frame `390 × 844` at
+`0, 57416`, `flex = null`, 4 direct children; empty-state instance reads `title` / `body` / `action`
+/ `icon` per-copy constraints (`leftright` / `leftright` / `leftright` / `center`), header and
+`sec-log` `leftright`.
+
+**Findings (left open, not created here).**
+
+- **Hidden header `subtitle` box overhangs `title-block` vertically by 7 px** (local y 21, 16 high, in
+  a 30-high block) at every width; its width follows `leftright` 246 → 176 → 336, hidden, paints
+  nothing — same class as the other phone headers.
+- **Header `title` ink 32.06 in the 30-high `title-block`** — pre-existing glyph overshoot, identical
+  at 390 / 320 / 480.
+- **Hidden `cmp / button-secondary` `label` box sits 0.8 below its 40-high button** — pre-existing
+  (same family as the other `button-secondary` copies), hidden.
+- **Empty `title` ink height 20.04 → 20.05 (+0.01 px)** on both clones; no layout or line change.
+- **The frame keeps the pre-shell phone chrome** (`cmp / screen-header-phone`, no `bottom-bar-2`) —
+  unchanged by this pass.
+- **Masters untouched** (`screen-header-phone` `title`/`subtitle` `leftright`, rest `left`/`top`;
+  `empty-state` all children `left`/`top`; `button-secondary` `bg`/`label` `left`/`top`); all 5
+  empty-state writes are per-copy overrides.
+
+**Trap this pass measured.**
+
+- **`action-label` is a child of the hidden `action` board, not of `cmp / empty-state`:** a lookup on
+  `empty-state.children` threw `missing action-label` after the first six writes had already applied
+  (the plugin does not roll back a batch that throws part-way). Re-read the frame and wrote the last
+  two (`action-label`, `icon`) against `action.children`; baseline diff confirmed 0 geometry/ink
+  drift from the half-applied batch.
+
+**Cleanup.** Clones `TMP-NRL-320`, `TMP-NRL-480` removed; page back to **170 roots**, **0 `TMP-`**,
+**625 interactions** (506 / 85 / 34), **0 dangling**; source re-read in a later call: 23 nodes incl.
+frame, 0 geometry / 0 ink / 0 text-visibility diffs, frame unchanged; no export files written to
+`docs/penpot/exports`.
