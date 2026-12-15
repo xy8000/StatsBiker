@@ -1391,3 +1391,176 @@ masters and re-passes the copies.
 **170 roots**, **0 `TMP-`**, **625 interactions** (591 destination refs, 0 missing/dangling);
 source re-read in a later call: 129 nodes, 0 geometry / 0 ink diffs; no export files written to
 `docs/penpot/exports`.
+
+### `L03 Ride` — frame-level constraints, 1280 and 1024 measured — 2026-12-15
+
+Card `t_23bbd31d`. File `V01.1`, page `Page 1`; root `L03 Ride` at `438, 19092`, **1440 × 900**,
+`frame.flex` **still `null`** (all 9 direct children constraint- or flex-driven). 173 nodes incl
+frame (166 before this pass + 7 new transparent boards; 88 text layers, 0 hidden), **7
+component-instance roots** (`cmp / ride-topbar`, `cmp / stat-power`, `cmp / stat-target`, `cmp /
+stat-trio`, `interval-queue/cmp / current`, `cmp / overview`, `bottom-bar/cmp / segmented`). Page
+**170 roots**, **625 interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay), **0
+dangling**; no export; no master edited.
+
+**Mechanism.** The frame stays layout-less; **97 constraint property writes on 90 nodes** (83 of
+the 166 existing + all 7 new boards) plus **7 new transparent boards** and **38 reparents** (no
+resize, no frame layout mode, no master edit). The body is hand-built absolute: a fixed 360 stats
+column at x 32, a chart column `x 424 … frame − 32`, a 1440 × 64 topbar and a 1440 × 88 bottom
+bar. A frame flex column would stack the 9 children and reflow every drawn box, so **constraints**
+are the mechanism that leaves every 1440 geometry untouched:
+
+- **direct (5 nodes, 6 writes)** — `cmp / ride-topbar`, `graph`, `cmp / overview`, `session`,
+  `bottom-bar` `leftright`; `bottom-bar` `bottom` (vertical). `cmp / stat-power`,
+  `stat-target`, `stat-trio`, `interval-queue` stay `left/top` (fixed 360 column).
+- **ride-topbar instance (3)** — `bottom-rule` `leftright`; `cmp / scale-stepper` `right` (right
+  inset 24); `name-block/name` `leftright`. The topbar is a flex row (padding 24 / 240) with
+  `name-block` fill and the stepper `layoutChild.absolute`, so the flex absorbs the delta: name
+  1116 → 956 → 700, stepper x 1226 → 1066 → 810 (24 inset), gap name-block → stepper **26** at
+  every width.
+- **bottom-bar (3)** — `top-border` `leftright`; `device-chips` `right` (inset 216); `cmp /
+  segmented` `right` (inset 24); `pause` and `next-block` stay left.
+- **graph (43 existing + `plot`)** — `rail` and `rail/rail-rule` `leftright`; `window-switch`
+  already carried `right` (inset 16) in the baseline. New transparent `plot` board (no fill, no
+  stroke, `clipContent = false`) at graph-local `64, 78`, **832 × 379**, `leftright` right inset
+  **88** (= 8 + 72 HR gutter + 8) → **832 → 672 → 416**. Inside it: 9 `grid-*` `leftright`
+  (width = plot width) and 17 data shapes `scale` (`block-fill-1…7`, `block-line-1…6`,
+  `plan-profile`, `cursor`, `trace-power`, `trace-hr`). The 6 `xlabel-*` sit in transparent
+  166-wide `xlabel-slot-*` boards (`scale`), each label `center` with its fixed 32-wide box
+  (see the wrap finding below). `tick-0…400` and `axis-power-unit` stay `left`;
+  `hrtick-60…200` and `axis-hr-unit` `right` (inset 8).
+- **overview instance (15)** — `block-0…6`, `ov-label-0…6`, `position` `scale`.
+- **session (14)** — all 14 text cells `scale`.
+
+**Columns.** Stats column 360 at x 32 fixed; chart column `x 424 … frame − 32`: **984 → 824 →
+568**; plot region 64 → 832 / 672 / 416 wide (ratio 0.8077 / 0.5); HR gutter stays 72 wide with
+an 8 px right inset and an 8 px gap to the plot (plot right 896 / 736 / 480 → hrtick x 904 / 744 /
+488). Topbar bar and bottom bar run `0 … frame − 0`.
+
+| block | 1440 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| frame | 1440 × 900 | 1280 × 900 | 1024 × 900 |
+| `cmp / ride-topbar` | `0, 0` 1440 × 64 | `0, 0` **1280** × 64 | `0, 0` **1024** × 64 |
+| `bottom-rule` (topbar-local) | `0, 63` 1440 × 1 | `0, 63` **1280 × 1** | `0, 63` **1024 × 1** |
+| `name-block` / `name` box w | 1116 / 1116 | **956 / 956** | **700 / 700** |
+| `name` ink (frame x) | `522–724.71` | unchanged | unchanged |
+| `exit` (topbar-local) | `24, 10` 44 × 44 | unchanged | unchanged |
+| `cmp / scale-stepper` (topbar-local) | `1226, 4` 190 × 56 | **1066**, 4 | **810**, 4 |
+| `cmp / stat-*` + `interval-queue` | `32, 88/232/316/436` 360 wide | unchanged | unchanged |
+| `graph` | `424, 88` 984 × 484 | `424, 88` **824** × 484 | `424, 88` **568** × 484 |
+| `plot` (graph-local) | `64, 78` 832 × 379 | `64, 78` **672** × 379 | `64, 78` **416** × 379 |
+| `grid-0…400` (plot-local) | `0, y` 832 × 1 | **672** × 1 | **416** × 1 |
+| `block-fill-1` / `block-fill-7` | 166 / 67 wide | **134.1 / 54.1** | **83 / 33.5** |
+| `block-line-1…6` / `cursor` w | 1 | **0.8** | **0.5** |
+| `plan-profile` (plot-local) | `0, 173.9` 832 × 90.9 | **672** × 90.9 | **416** × 90.9 |
+| `trace-power` / `trace-hr` | `0, 0` 832 × 353 | **672** × 353 | **416** × 353 |
+| `xlabel-slot-0` / `slot-5` (plot-local) | `-83, 365` / `749, 365` 166 × 14 | **`-67` / `605`** 134.1 × 14 | **`-41.5` / `374.5`** 83 × 14 |
+| `xlabel-0…5` ink (frame x) | starts 478.4 · 641.7 · 808.7 · 974.9 · 1141.3 · 1307.7 (w 19.12 / 24.58 each) | starts 478.4 · 609.8 · 744.7 · 878.9 · 1013.3 · 1147.7 | starts 478.4 · 558.7 · 642.2 · 725.3 · 808.5 · 891.7 |
+| `tick-0…400` | `0, y` 56 × 14 | unchanged | unchanged |
+| `hrtick-60…200`, `axis-hr-unit` | `904, y` 72 × 14 | **744** | **488** |
+| `axis-power-unit` | `64, 58` 60 × 14 | unchanged | unchanged |
+| `rail` / `rail-rule` (graph-local) | 984 / 984 | **824 / 824** | **568 / 568** |
+| `window-switch` / `window-span` | `752` / `64` 216 · 320 wide | **592** / `64` | **336** / `64` |
+| `cmp / overview` | `424, 596` 984 × 64 | **824** × 64 | **568** × 64 |
+| `block-0` / `block-2` (overview-local) | 196.8 / 59 wide | **164.8 / 49.4** | **113.6 / 34.1** |
+| `ov-label-6` / `position` x | `905.3` (78.7) / `737` (2) | **`758.1`** (65.9) / **`617.2`** (1.7) | **`522.6`** (45.4) / **`425.4`** (1.2) |
+| `session` | `424, 684` 984 × 104 | **824** × 104 | **568** × 104 |
+| `cell-0…4-label` / `-value` box | 196 wide, x 0/197/394/591/788 | **164.1**, x 0/165/329.6/494.9/659.9 | **113.1**, x 0/113.7/227.5/341.1/454.9 |
+| `cell-4-unit` | `849` 60 wide | **`711`** 50.2 | **`490.1`** 34.6 |
+| `bottom-bar` | `0, 812` 1440 × 88 | `0, 812` **1280** × 88 | `0, 812` **1024** × 88 |
+| `top-border` (bottom-bar-local) | 1440 × 1 | **1280 × 1** | **1024 × 1** |
+| `pause` / `next-block` | `32, 20` 168 / `400, 20` 144 | unchanged | unchanged |
+| `device-chips` / `segmented` | `920` 304 / `1240` 176 | **`760`** / **`1080`** | **`504`** / **`824`** |
+
+At every width: graph right inset **32** (`1248`, `992`), overview and session share it; hrtick
+right inset **8**; `scale-stepper` and `segmented` right inset **24**; `device-chips` right inset
+**216** = 24 + 176 + 16; `pause`/`next-block` stay at 32/400; `xlabel` ink gaps at 1024 are 61.2 /
+58.9 / 58.5 / 58.6 / 58.6 px, all above the chart law's 48 px rule; `session` values (max ink
+58.11) and labels (max ink 64.39) fit the 113.1-wide cell at 1024.
+
+**Trace geometry scales horizontally only — proved on the 1024 clone.** `plan-profile` content
+bbox x `8088 … 8504` = **416** wide (clone plot x 8088) and y `19431.85 … 19522.75` = **90.9**
+(same height as 1440); `trace-power` and `trace-hr` x **416** wide, y `19258 … 19611` = **353**
+unchanged. Block fills scale x/w only (`block-fill-1` 166 → 83 × 98.8 high unchanged).
+
+**1440 read-back.** Baseline snapshot of all 166 pre-existing nodes (box + `textBounds` ink) taken
+before the first write, diffed in later calls after the constraint pass, after the xlabel-slot fix
+and again after the clones were deleted: **0 geometry diffs, 0 ink diffs**. Frame stays
+`1440 × 900` at `438, 19092`, `flex = null`, 9 direct children. Seven new nodes: `plot` at graph
+`64, 78` 832 × 379 and six `xlabel-slot-0…5` at plot-local `-83 / 83 / 250 / 416.2 / 582.6 /
+749, 365`, 166 × 14, each with `fills = []`, `strokes = []`, `clipContent = false`.
+
+**Nodes that follow — 105 of the 166 pre-existing nodes inside the frame** (same set at 1280 and
+1024, path-compared at ±0.02 px against fresh resized clones): **topbar 13** (`ride-topbar`, its
+`bottom-rule`, `name-block`, `name`, `scale-stepper` and its 8 children move with the stepper);
+**graph 47** (`graph` w; 31 inside/around plot: 9 grid, 7 fills, 6 block-lines, `plan-profile`, 5
+`xlabel-1…5`, `cursor`, `trace-power`, `trace-hr`; 9 hrtick/`axis-hr-unit` x; 6 rail group:
+`rail`, `rail-rule`, `window-switch`, its `b` and 2 labels); **overview 16** (instance + 15
+children); **session 15** (session + 14 cells); **bottom-bar 14** (`bottom-bar`, `top-border`,
+`device-chips` + 6 children, `segmented` + `opt-erg` + `opt-sim` + their two `Text`). The other
+**61** keep their drawn box: the fixed 360 stats column and its children, `exit`/`exit-glyph`,
+`pause`/`next-block` and their labels, `tick-0…400`, `axis-power-unit`, `xlabel-0` (centered on
+the plot's left edge, box x stays -16), `window-span`, and the fixed controls inside statuses.
+
+**Off-canvas clones — `1280 × 900`, `1024 × 900` and a height proof `1440 × 1200`, created after
+the final write, measured in calls separate from creation and from the write, then deleted**
+(`TMP-L03-1280` at `6000, 19092`, `TMP-L03-1024` at `7600, 19092`, `TMP-L03-1200H` at `9000,
+19092`):
+
+| measure | 1440 × 900 (source) | 1280 × 900 | 1024 × 900 | 1440 × 1200 |
+|---|---|---|---|---|
+| nodes measured | 173 | 173 | 173 | 173 |
+| box outside frame (visible) | 0 | **0** | **0** | **0** |
+| box outside parent (visible) | 3 | 3 | 3 | 3 |
+| text ink outside frame | 0 | **0** | **0** | **0** |
+| `bottom-bar` y | 812 | 812 | 812 | **1112** (bottom inset 0) |
+| `graph` / plot width | 984 / 832 | **824 / 672** | **568 / 416** | 984 / 832 |
+
+The 3 parent overhangs are identical at 1440 and every clone: (1) **pre-existing**
+`interval-queue/cmp / current/main-row/name-block/current-sub` — a 18-high box at y 24 inside a
+40-high `name-block` (+2 px, unchanged from 1440); (2, 3) the two **transparent** `xlabel-slot-0`
+and `xlabel-slot-5` boards, whose 166-wide boxes are centered on the plot's left/right tick and
+overhang the plot box by 83 px at 1440 (67 at 1280, 41.5 at 1024). Both slots stay inside
+`graph` at every width (slot 5 right edge: `1403` / `1227.1` / `945.5` against graph right
+`1408` / `1248` / `992`) and paint nothing; `plot.clipContent = false` keeps the end labels
+visible. **Height proof:** at 1440 × 1200 only the bar subtree follows (**18 nodes**): bottom-bar
+y 812 → 1112, every other box (including the stats column, graph and session) keeps its drawn
+y.
+
+**Iteration finding — `xlabel` under `scale` wraps at 1024, fixed with `xlabel-slot` boards.** The
+first pass gave the six `xlabel-*` `constraintsHorizontal = 'scale'` inside `plot`. At 1280 that
+reads one line (box 25.85 ≥ ink 24.58), but at 1024 the 32-wide box scales to 16 while the 11 px
+text stays 24.58 wide, so the label wrapped to **two lines** (`textBounds` height 14.24 → 27.24).
+The six labels were reparented into transparent `xlabel-slot-*` boards (166 wide at 1440, centered
+on each tick: x `-83 / 83 / 250 / 416.2 / 582.6 / 749`), the slots got `scale` and each label
+`center` with its 32-wide box kept. At 1024 the slot is 83 wide, the label box stays 32, ink is one
+line (height 14.24 at every width) and its centre lands on the scaled tick (ink starts listed in
+the table). The 166-wide slot is what keeps the label box inside its parent at all measured
+widths (83 > 32 at 1024).
+
+**Findings (pre-existing, not created by this pass, not fixed here — 1440 boxes are frozen):**
+
+- **Box-only collisions at 1024, ink clears.** (a) Bottom bar: `next-block` box 400…544 and
+  `device-chips` box 504…808 overlap by **40 px**; `Next` ink is 457.06…486.94 and the first
+  device dot sits at 504 — **17.1 px ink gap**. (b) Graph rail: `window-span` box 64…384 and
+  `window-switch` box 336…552 overlap by **48 px**; `window-span` ink is 64…182.89 and the switch
+  starts at 336 — **153.1 px ink gap**. Both are fixed-width boxes that cannot shrink without
+  changing their 1440 geometry; ink never overlaps.
+- **No nav rail on this screen** — the ride is full-screen, so the frame carries no
+  `cmp / nav-rail` and the height proof is the bottom bar's `bottom` constraint only.
+- **`plot` z-order.** The 32 shapes inside `plot` were appended in their original graph order and
+  `plot` inserted at graph index 0, so fills stay under grid, block-lines/profiles stay under
+  the data traces, and `rail` stays on top. The graph siblings left outside (`tick-*`,
+  `hrtick-*`, `axis-*`, `rail`) do not overlap the plot data region (ticks x < 64, hrtick x ≥
+  904, `axis-power-unit` y 58 < plot y 78). `grid-*` had to move into `plot` so their width
+  follows the plot; after the move they read 832 / 672 / 416 wide.
+- **Masters untouched.** `cmp / ride-topbar` (flex row, padding 24 / 240) and `cmp / overview`
+  masters still carry `left` on `bottom-rule`, `scale-stepper` and every overview child; the 3
+  topbar writes and 15 overview writes are instance overrides on L03 only. Other frames using
+  these instances (`ride-topbar` 14 instances, `overview`) need the same overrides until the
+  family card fixes the masters.
+- **`window-switch` already `right`** in the baseline — not counted among the 97 writes.
+
+**Cleanup.** Clones `TMP-L03-1280`, `TMP-L03-1024`, `TMP-L03-1200H` removed; page back to
+**170 roots**, **0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**; source re-read
+in a later call: 173 nodes, 0 geometry / 0 ink diffs; no export files written to
+`docs/penpot/exports`.
