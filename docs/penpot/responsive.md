@@ -1901,3 +1901,174 @@ the whole instrument column (26 nodes) keep their drawn y and width (41 unchange
 re-read in a later call: 58 nodes incl. frame, 0 geometry / 0 ink diffs, frame `flex = null`,
 3 direct children; L05 carries its 1 interaction (`Pause` click → `DSN-14 · Paused — laptop`);
 no export files written to `docs/penpot/exports`.
+
+### `L06 Setup` — frame-level constraints + a flex stepper row, 1280 and 1024 measured — 2026-12-15
+
+Card `t_45702c35`. File `V01.1`, page `Page 1`; root `L06 Setup` at `438, 4824`, **1440 × 900**,
+`frame.flex` **still `null`** (all 4 direct children constraint-driven). 153 nodes incl. frame
+(152 before this pass + 1 new transparent board; 61 text layers, 25 hidden), **11 component-instance
+roots** (`cmp / screen-header`, `cmp / nav-rail`, 5 × `permission-row`, `section-label` as
+`section-numbers`, 2 × `stepper-wide`, `button-primary` as `btn-continue`). Page **170 roots**,
+**625 interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**; `L06`
+itself carries 11 (5 nav items, 5 `row-hit`, `btn-continue`); no export; no master edited.
+
+**Mechanism.** The frame stays layout-less. **Constraints** carry the shell and the 264-column body
+(15 property writes on 15 nodes: 14 pre-existing + the new `stepper-row`), and **one transparent
+flex row** splits the two `stepper-wide` controls equally. The body is hand-built absolute
+(`setup-column` at `264, 104`, 1152 wide = rail 240 + 24 on the left, 24 on the right), so a frame
+flex column would stack and reflow the 4 drawn children — constraints leave every 1440 box
+untouched:
+
+- **direct (4 nodes, 4 writes)** — `cmp / screen-header` `leftright`; `cmp / nav-rail`
+  `topbottom`; `setup-column` `leftright`; `btn-continue` `right` (inset **24**).
+- **shell instances (2)** — `cmp / screen-header/bottom-rule` `leftright`;
+  `cmp / nav-rail/nav-edge` `topbottom`. Both masters are flex-built, so their own layout absorbs
+  the resize (as on L01–L04): header `title-block` / `title` / `subtitle` 1136 → **976 → 720**;
+  rail `spacer` 468 → 768 at height 1200.
+- **setup-column (8 pre-existing + 1 new row, 9 writes)** — the 5 `perm-*` rows (`permission-row`,
+  master already constraint-driven per §8), `div-setup`, `section-numbers`, `rule-numbers` and
+  new `stepper-row` all `leftright`. The row instances follow the resize through their own
+  constraints (`purpose` leftright; `status` / `action-slot` right; `row-hit` leftright).
+- **stepper row (1 new board, 2 `layoutChild` sizings)** — the two steppers are drawn
+  560 + 32 + 560 = 1152, so neither `leftright` (each would become full width) nor `scale`
+  (357.8 at 1024, and the 32 gap shrinks to 20.4) reproduces the pair. New transparent
+  `stepper-row` (`0, 429`, 1152 × 96, `fills = []`, `strokes = []`, `clipContent = false`) is a
+  flex **row** (`columnGap 32`, padding 0, `alignItems start`) with both steppers
+  `horizontalSizing fill` / `verticalSizing fix`: **560 / 480 / 352** each, gap **32** at every
+  width (`2 × 560 + 32 = 1152`). Inside each stepper the master's constraints (`label`,
+  `value-slot`, `bounds` leftright; `btn-plus`, `glyph-plus` right; `value`, `unit` center) carry
+  the shrink: `value-slot` 456 → **376 → 248** (52 left inset, 52 right), `btn-plus` /
+  `glyph-plus` 516 → **436 → 308**, `value` 172 → **132 → 68**, `unit` 252 → **212 → 148**
+  (4 px gap kept).
+
+**Columns.** Rail 240 fixed; content `x 264 … frame − 24`: **1152 at 1440, 992 at 1280, 736 at
+1024** (§2 medium 8 columns). `btn-continue` is pinned by its 24 px right inset; the stepper pair
+runs the full 1152 / 992 / 736 with the 32 gap unchanged.
+
+| block | 1440 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| frame | 1440 × 900 | 1280 × 900 | 1024 × 900 |
+| `cmp / screen-header` | `0, 0` 1440 × 64 | `0, 0` **1280** × 64 | `0, 0` **1024** × 64 |
+| `bottom-rule` (header-local) | `0, 63` 1440 × 1 | `0, 63` **1280 × 1** | `0, 63` **1024 × 1** |
+| `title-block` / `title` / `subtitle` box w | 1136 (at x 280) | **976** | **720** |
+| `title` / `subtitle` ink | 176.81 / 212.81 (w) | unchanged | unchanged |
+| `back` (hidden) + `chevron`, `menu-slot` (hidden) + 3 `dot` | `264, 10` / `1376, 12` | unchanged | unchanged |
+| `cmp / nav-rail` | `0, 0` 240 × 900 | unchanged | unchanged |
+| `nav-edge` (rail-local) | `239, 0` 1 × 900 | 1 × 900 | 1 × 900 |
+| `setup-column` | `264, 104` 1152 × 525 | `264, 104` **992** × 525 | `264, 104` **736** × 525 |
+| `perm-*` rows (5) | `0, 0…288` 1152 × 64 | **992** × 64 | **736** × 64 |
+| row `checkbox` / `title` box | `0, 20` 24 × 24 / `44, 14` 600 × 20 | unchanged | unchanged |
+| row `purpose` box (`perm-location`) | `44, 36` 660 × 18 | **500** × 18 | **244** × 18 |
+| row `purpose` box (other 4; bluetooth hidden) | `44, 36` 700 × 18 | **540** × 18 | **284** × 18 |
+| row `status` board | `840, 20` 196 × 24 | **680**, 20 | **424**, 20 |
+| row `action-slot` | `704, 12` 120 × 40 | **544**, 12 | **288**, 12 |
+| row `row-hit` | `0, 0` 1152 × 64 | **992 × 64** | **736 × 64** |
+| `div-setup` | `0, 360` 1152 × 1 | **992 × 1** | **736 × 1** |
+| `section-numbers` / `label` | `0, 384` 1152 × 20 | **992** | **736** |
+| `rule-numbers` | `0, 416` 1152 × 1 | **992 × 1** | **736 × 1** |
+| `stepper-row` (new) | `0, 429` 1152 × 96 | **992** × 96 | **736** × 96 |
+| `cmp / stepper-wide` (FTP) | `0, 429` 560 × 96 | **0, 429** 480 × 96 | **0, 429** 352 × 96 |
+| `cmp / stepper-wide` (MAX HR) | `592, 429` 560 × 96 | **512** × 480 | **384** × 352 |
+| stepper `label` / `bounds` box w | 560 | **480** | **352** |
+| stepper `value-slot` | `52, 20` 456 × 44 | **376** × 44 | **248** × 44 |
+| stepper `value` / `unit` box x | 172 / 252 | **132 / 212** | **68 / 148** |
+| stepper `btn-minus` / `glyph-minus` | `0, 20` 44 × 44 | unchanged | unchanged |
+| stepper `btn-plus` / `glyph-plus` | `516, 20` 44 × 44 | **436**, 20 | **308**, 20 |
+| `btn-continue` | `1216, 820` 200 × 40 | **1056**, 820 | **800**, 820 |
+
+At every width: `btn-continue` right edge `frame − 24` (1416 / 1256 / 1000); steppers fill the
+column with a 32 px gap; the rows keep their drawn insets (`status` 116 from the right edge,
+`action-slot` 328) so the status column and action slot stay right-aligned under each other.
+
+**1440 read-back.** Baseline snapshot of all 152 nodes (frame + 151 descendants; box +
+`textBounds` ink) taken before the first write, diffed in later calls after the transform, after
+the clones were created and again after they were deleted: **0 geometry diffs, 0 ink diffs**; the
+14 constraint changes are the only diffs on pre-existing nodes. Frame stays `1440 × 900` at
+`438, 4824`, `flex = null`, **4 direct children** (unchanged). One new node: `stepper-row`
+`0, 429` 1152 × 96 (`fills = []`, `strokes = []`, `clipContent = false`, flex row,
+`columnGap 32`, padding 0, `alignItems start`; children at x 0 / 592, y 0, 560 × 96). Two reparents
+(the two steppers into the new row); no master edited, no resize of any drawn node.
+
+**Nodes that follow — 92 of the 152 descendants** (91 pre-existing + the new row; same set at 1280
+and 1024, path-compared at ±0.02 px against fresh resized clones): **header 5** (`screen-header`,
+`bottom-rule`, `title-block`, `title`, `subtitle`); **setup-column 1**; **rows 60** (5 row
+instances, 5 `purpose`, 5 × (`status`, `status-label`, `icon`, `dot`, `triangle`, `bang`,
+`action-slot`, `bg`, `label`), 5 `row-hit` — including the hidden parts, constraints apply to
+hidden children of a non-flex parent); **rules/labels 4** (`div-setup`, `section-numbers` +
+`label`, `rule-numbers`); **steppers 19** (`stepper-row`, FTP stepper + 7 children, MAX HR stepper
++ 9 children that move at the first stepper's pattern, `btn-minus` / `glyph-minus` of the left
+stepper stay at x 0); **continue 3** (`btn-continue`, `bg`, `label`). All y values and heights
+stay drawn at both widths. The other **60** keep their drawn box: the **37-node nav-rail subtree**
+(240 × 900 fixed, items top-anchored), hidden header `back` + `chevron` and hidden `menu-slot` +
+3 `dot`, 5 × `checkbox` + `tick`, 5 × row `title`, stepper `btn-minus` + `glyph-minus` of the
+first stepper. **No visible child fails to follow** — see the hidden `menu-slot` note below.
+
+**Off-canvas clones — `1280 × 900`, `1024 × 900` and a height proof `1440 × 1200`, created after
+the write, measured in calls separate from creation and from the write, then deleted**
+(`TMP-L06-1280` at `6000, 4824`, `TMP-L06-1024` at `7600, 4824`, `TMP-L06-1200H` at `9000, 4824`):
+
+| measure | 1440 × 900 (source) | 1280 × 900 | 1024 × 900 | 1440 × 1200 |
+|---|---|---|---|---|
+| nodes measured | 153 | 153 | 153 | 153 |
+| box outside frame (visible) | 0 | **0** | **0** | **0** |
+| box outside parent (visible) | 2 | **2** | **2** | **2** |
+| text ink outside frame | 0 | **0** | **0** | **0** |
+| ink outside parent | 3 | **3** | **3** | **3** |
+| `cmp / screen-header` / `title-block` w | 1440 / 1136 | **1280 / 976** | **1024 / 720** | 1440 / 1136 |
+| `setup-column` w | 1152 | **992** | **736** | 1152 |
+| `perm-location` `purpose` box w / ink lines | 660 / 1 | **500 / 1** | **244 / 2** | 660 / 1 |
+| `cmp / stepper-wide` w | 560 | **480** | **352** | 560 |
+| `stepper-row` / `stepper-2` x (frame) | 264 / 856 | 264 / **776** | 264 / **648** | 264 / 856 |
+| `btn-continue` x | 1216 | **1056** | **800** | 1216 |
+| `cmp / nav-rail` | 240 × 900 | 240 × 900 | 240 × 900 | **240 × 1200** |
+
+The 2 visible box out-of-parent nodes are **pre-existing and identical at 1440**:
+`action-slot/label` (perm-location) and `btn-continue/label` sit at y 0.8 inside their 40-high
+button (the documented `verticalAlign = center` +0.8 compensation). The 3 ink out-of-parent are
+pre-existing glyph overshoots in the rail: `rail-device-1…3` (ink 14.25 high in 14-high boxes).
+**Height proof:** at 1440 × 1200 the rail is `topbottom` and its flex column absorbs the height —
+**16 nodes** follow: `nav-rail` 240 × 1200, `nav-edge` 1 × 1200, `spacer` 468 → 768, `rail-foot`
+y 724 → 1024 and its 12 children y +300; the header stays 64 high, every content node keeps its
+drawn y (104 … 525, button 820) and width 1152.
+
+**Findings (pre-existing, not created by this pass, not fixed here — 1440 boxes and copy are
+frozen):**
+
+- **`perm-location/purpose` is the copy floor of this screen.** Its ink is 283.31 wide (12/400) in
+  a box constrained right-inset 448 (44 + 448): the box is 660 / 500 / **244** at
+  1440 / 1280 / 1024, so at 1024 it **wraps to two lines** — ink 234.93 × **32.84** over an 18-high
+  box, row-local y 28.78 … 61.62 (still inside the 64-high row and its `clipContent`, 2.38 px
+  clear of the row bottom) — and overlaps the row `title` ink band (13.98 … 34.02) by **5.24 px**
+  (x 44 … 100.15). It is the only ink-overlap in the frame at any width. One line needs
+  `283.31 + 492` = 775.31 of row → **frame 1064** (at which the ink ends 0.69 px before the
+  `action-slot` button). The other four purposes fit: ink 133.41 / 184.88 / 210.51 (and hidden
+  207.07) in the 284-wide box at 1024, slack ≥ 73.49. The master's documented `purpose` under
+  `action-slot` (§8) is what puts a 283-wide string against a 244-wide slot; no wrap rule stored.
+- **Hidden `menu-slot` cannot follow.** `cmp / screen-header/menu-slot` is `visible = false`; the
+  header is a flex row and Penpot skips a hidden flex child, so the slot stays at `1376, 12` (its
+  3 `dot` at frame x 1394.5) at 1280 and 1024 — beyond the frame edge from 1024 down. It renders
+  nothing (its own `visible = false`, header and frame `clipContent = true`), visible overflow
+  0. Same class as L02's hidden `menu-slot`, unlike L05's hidden `scale-stepper` (which kept its
+  row slot). Would need the header's own layout to carry it if it were ever shown on this frame.
+- **Row `title` keeps its drawn 600 box.** `title` is `left` (box 44 … 644) in the 736-wide row at
+  1024, so its box passes 196 px under the `status` board box (424 … 620); the ink is ≤ 134.20
+  wide (ends 178.2) and `status-label` ink starts at 450 — 271.8 px clear, nothing visible
+  overlaps. At 1280 (`status` 680) the boxes are clear too. Master-drawn width, not changed.
+- **Nav icon glyphs are taller than their boxes** (pre-existing, identical at 1440): `nav-item-1…4`
+  icons ink 26.86–30.58 high in 24-high boxes, the five status `bang` glyphs 14.68 in 13, plus the
+  rail `rail-device` overshoot above. All inside the rail/frame; not a resize effect.
+- **Shell masters untouched.** `cmp / screen-header/bottom-rule` still reads `left` and
+  `cmp / nav-rail/nav-edge` still `top` on the masters and their other copies; the two writes are
+  instance overrides on L06 only (re-read after the pass: **47** page roots still carry a `left`
+  header `bottom-rule`, **44** a `left` rail `nav-edge`). Those frames still clip the header rule
+  and strand the rail edge on resize until the shell-family card lands.
+  `cmp / stepper-wide`, `permission-row`, `section-label` and `button-primary` needed no internal
+  change — their masters' constraints already carry the resize.
+- **No bottom bar on this screen.** `btn-continue` sits on the drawn y 820 baseline and stays
+  `top`-anchored (right inset 24); the only vertical constraint is the rail, so a taller frame
+  moves only the rail subtree.
+
+**Cleanup.** Clones `TMP-L06-1280`, `TMP-L06-1024`, `TMP-L06-1200H` removed; page back to
+**170 roots**, **0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**; source re-read
+in a later call: 153 nodes incl. frame, 0 geometry / 0 ink diffs, frame `flex = null`, 4 direct
+children; L06 carries its 11 interactions; no export files written to `docs/penpot/exports`.
