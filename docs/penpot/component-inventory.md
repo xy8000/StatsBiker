@@ -1832,3 +1832,65 @@ cards 288 at 320 and 406 at 480 (centred at 37). Page **170 roots**, **625 inter
 (506 / 85 / 34), **0 dangling**, **0 `TMP-`**, no export; **no existing master edited**. Open items
 and API traps (`switchVariant(pos, value)`, same-call constraint drop on a new shell instance,
 `indexOf` → −1, copy refuses hidden→removed) are in `responsive.md`.
+
+## `cmp / cluster-block` — added 2026-12-15
+
+The **cluster block**: the body shared by five DSN-10 laptop frames, hand-built identical in all
+five (36 children: `sec-members`, `rule-sec-members`, `cap-members-0..5`, `member-0..2`,
+`sec-quorum`, `rule-sec-quorum`, `cmp / chip-status`, `store-line`, `sec-leases`,
+`rule-sec-leases`, `cap-leases-0..5`, `lease-0..2`, `sec-replica`, `rule-sec-replica`,
+`cap-replica-0..3,5`, `replica-0..2`). Library entry `cluster-block`, path `cmp`, id
+`0f2eba59-225c-804c-8009-1a0352dfb4b1`. Master board `cmp / cluster-block` at `COMPONENTS`-local
+`60, 6420` (page `2466, 6512`), **1152 × 774** base. Board read back live 2026-12-15: **2600 ×
+7400 at page `2406, 92`** (grown from 6500), `COMPONENTS` **75** children (74 + 1), library **67**
+components (66 → 67), 0 bounding-box overlaps with the other 74 children or any page root.
+
+Board: `fills = []`, `clipContent = false`, flex **column**, gap 0. 19 flow children + 17 absolute
+caption texts (`layoutChild.absolute = true` at the drawn grid):
+
+| child | type | local box at 1152 × 774 | layoutChild |
+| --- | --- | --- | --- |
+| `sec-members` | text | `0, 0` 400 × 20 | fix, `topMargin` 0 |
+| `rule-sec-members` | rectangle | `0, 24` 1152 × 1 | **fill**, `topMargin` 4 |
+| `member-0` / `-1` / `-2` | nested instance of `cmp / cluster-row-wide` | `0, 52` / `108` / `164`, 1152 × 56 | **fill**, `topMargin` 27 / 0 / 0 |
+| `sec-quorum` | text | `0, 230` 400 × 20 | fix, `topMargin` 10 |
+| `rule-sec-quorum` | rectangle | `0, 254` 1152 × 1 | **fill**, `topMargin` 4 |
+| `cmp / chip-status` | nested instance | `0, 268` 120 × 24 | fix, `topMargin` 13 |
+| `store-line` | text | `0, 292` 1152 × 20 | **fill**, `topMargin` 0 |
+| `sec-leases` | text | `0, 322` 1152 × 20 | **fill**, `topMargin` 10 |
+| `rule-sec-leases` | rectangle | `0, 346` 1152 × 1 | **fill**, `topMargin` 4 |
+| `lease-0` / `-1` / `-2` | nested instance of `cmp / cluster-row-wide` | `0, 378` / `434` / `490`, 1152 × 56 | **fill**, `topMargin` 31 / 0 / 0 |
+| `sec-replica` | text | `0, 550` 760 × 20 | fix, `topMargin` 4 |
+| `rule-sec-replica` | rectangle | `0, 574` 1152 × 1 | **fill**, `topMargin` 4 |
+| `replica-0` / `-1` / `-2` | nested instance of `cmp / cluster-row-wide` | `0, 606` / `662` / `718`, 1152 × 56 | **fill**, `topMargin` 31 / 0 / 0 |
+
+Captions (absolute, y 36 / 360 / 588): x **24 / 336 / 448 / 676 / 908 / 1024** for members and
+leases, x 24 / 336 / 448 / 676 / 1024 for replica (no `cap-replica-4`). Columns 0–3 `left`;
+trailing `cap-members-4/-5`, `cap-leases-4/-5`, `cap-replica-5` `right` — box insets 44 / −72
+reproduce the row cells: at width W the caption sits at `W − 244` / `W − 128` = the `fence` / `state`
+cell x. The nine rows are pristine `cmp / cluster-row-wide` instances (`rule` + `dot` + `name`,
+`role`, `owns`, `controls`, `fence`, `state`) with per-row text overwritten from the drawn frame
+and **5 dot fill overrides** (`member-1` `#a7b1c0`, `member-2` `#f5a524`, `lease-2` `#ff6b6b`,
+`replica-1` `#a7b1c0`, `replica-2` `#f5a524`; the other four stay the row master's `#3dd68c`).
+**No existing master edited.**
+
+**Adoption — 5 of 5 frames carry one `cluster-block` instance at `264, 124`, 1152 × 774,
+`leftright` + `top` (right inset 24).** Frame roots keep their ids, positions and links; children
+after: `cmp / nav-rail`, `cmp / screen-header`, `cluster-block`, `notice-band`; the 36 old
+hand-built children are removed.
+
+| frame | root box | per-frame text overrides |
+| --- | --- | --- |
+| `DSN-10 · Cluster — controller change — laptop` | `438, 37296` 1440 × 900 | `member-0/controls` = `—`, `member-1/controls` = `controls Trainer`, `lease-0/controls` = `Pixel 8 · control` |
+| `DSN-10 · Cluster — link step — laptop` | `438, 40140` 1440 × 900 | `lease-0/name` = `Trainer · Tacx NEO 2T · ●●○ · −71 dBm` |
+| `DSN-10 · Cluster — pairing request — laptop` | `438, 42036` 1440 × 900 | none (donor) |
+| `DSN-10 · Cluster — peripheral lost — laptop` | `438, 42984` 1440 × 900 | none |
+| `DSN-10 · Cluster — share blocked — laptop` | `438, 47724` 1440 × 900 | `sec-replica`, `lease-0/name` = `Trainer · Tacx NEO 2T · ●●○ · −71 dBm`, `replica-1/state` = `blocked`, `replica-2/controls` = `snapshot stops 1.2/1.8 MB`, `replica-2/state` = `blocked` |
+
+**Proof.** Drawn-size delta against a pre-edit snapshot of the five subtrees (167 nodes each):
+**0 geometry, ink, text, fill, visibility or interaction diffs** (max box / ink delta **0.002 px**,
+164 unique paths + the 3 `screen-header/menu-slot/dot` compared by index). Page **170 roots**,
+**625 interactions** (506 / 85 / 34), **0 dangling**, **0 `TMP-`**, no export. Clones at
+`1280 × 900` / `1024 × 900` (10, deleted) measure the block at 992 / 736 wide with rules and rows
+filling and captions tracking; the row master breaks below 1152 — numbers, findings and the
+rebuild traps are in `responsive.md`.

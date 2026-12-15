@@ -4150,3 +4150,102 @@ At 320 the card shrinks to the 16 px gutters (288); at 480 it caps at 406 and re
 - **Bulk frame-level writes that throw leave the earlier frames applied** — the first laptop batch
   died in `switchVariant` with the shell instance already inserted and the old `scrim` / `cmp / sheet`
   still present; re-read the frame before resuming instead of re-running the loop.
+
+## Cluster block: `cmp / cluster-block` for the five DSN-10 cluster frames (2026-12-15)
+
+Five DSN-10 laptop frames (`DSN-10 · Cluster — pairing request / peripheral lost / controller
+change / link step / share blocked — laptop`, root boxes `438, 42036` / `42984` / `37296` / `40140`
+/ `47724`, 1440 × 900) carried the same hand-built 36-child body (`sec-members`, `rule-sec-members`,
+`cap-members-0..5`, `member-0..2`, `sec-quorum`, `rule-sec-quorum`, `cmp / chip-status`,
+`store-line`, `sec-leases`, `rule-sec-leases`, `cap-leases-0..5`, `lease-0..2`, `sec-replica`,
+`rule-sec-replica`, `cap-replica-0..3,5`, `replica-0..2`). Built once as `cmp / cluster-block` on
+`COMPONENTS` (local `60, 6420`, page `2466, 6512`, 1152 × 774; board grown 2600 × 6500 → 2600 ×
+7400, children 74 → 75, library 66 → 67, 0 overlaps) and instantiated on all five at `264, 124`
+1152 × 774, `leftright` + `top` (right inset 24); the 36 old children removed on each frame.
+
+**Block structure.** Flex column, gap 0, `fills = []`, `clipContent = false`. 19 flow children:
+section labels `sec-members` / `sec-quorum` / `sec-replica` (`fix`), `store-line` and `sec-leases`
+(`fill`), four 1 px rules and the nine row boards (`fill`), the nested `cmp / chip-status` instance
+(`fix`); the gap to each child is its `topMargin` (4 / 10 / 13 / 27 / 31 — the zero where the
+previous child is a row). The **9 rows** are clean `cmp / cluster-row-wide` instances (nested
+master untouched) with the row text overwritten from the drawn frame, and 5 dot fill overrides
+(`member-1`, `replica-1` `#a7b1c0`; `member-2`, `replica-2` `#f5a524`; `lease-2` `#ff6b6b`; the
+other four keep the master's `#3dd68c`). 17 **captions** are absolute on the drawn grid (y 36 / 360 /
+588, x 24 / 336 / 448 / 676 / 908 / 1024): columns 0–3 `left`, the trailing `cap-members-4/-5`,
+`cap-leases-4/-5`, `cap-replica-5` `right` — box insets 44 / −72 so that at width W the caption ink
+sits at `W − 244` / `W − 128`, the `fence` / `state` cell x.
+
+**Per-frame overrides — the block is identical on the five except these 8 text values**
+(from the pre-edit snapshot, re-applied after the master rows were rebuilt):
+`controller change` — `member-0/controls` `—`, `member-1/controls` `controls Trainer`,
+`lease-0/controls` `Pixel 8 · control`; `link step` — `lease-0/name` `Trainer · Tacx NEO 2T · ●●○ ·
+−71 dBm`; `share blocked` — `sec-replica`, the same `lease-0/name`, `replica-1/state` `blocked`,
+`replica-2/controls` `snapshot stops 1.2/1.8 MB`, `replica-2/state` `blocked`. `pairing request`
+and `peripheral lost` carry none.
+
+**Drawn-size delta.** Pre-edit snapshot of the five subtrees (167 nodes each, stored in the plugin
+`storage`) path-diffed after adoption: **0 geometry, ink, text, fill, visibility or interaction
+diffs** on all five — max box / ink delta **0.002 px**, 164 unique paths plus the three
+`screen-header/menu-slot/dot` compared by index. Page **170 roots**, **625 interactions**
+(506 / 85 / 34), **0 dangling**, **0 `TMP-`**, no export. The final text overrides and the 5 dot
+fills were re-read in a later call (a write read back in the same call is not a proof).
+
+**Off-canvas clones — 10 (5 frames × 1280 / 1024), measured in a later call, then deleted.**
+
+| measure | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+| --- | --- | --- | --- |
+| frame / `cluster-block` | 1440, block `264, 124` 1152 × 774 | **1280, block `264, 124` 992 × 774** | **1024, block `264, 124` 736 × 774** |
+| rows `member-0..replica-2` / 4 rules | 1152 × 56 / 1152 × 1 | **992 × 56 / 992 × 1** | **736 × 56 / 736 × 1** |
+| `name` / `role` / `owns` cell (frame x) | 288 / 600 / 712 (w 300 / 104 / 216) | same | same |
+| `controls` cell | x 940, w 216 | x 940, **w 56** | **x 740, w 200** (clamped) |
+| `fence` / `state` cell | x 1172 / 1288, w 104 / 124 | **1012 / 1128** | **756 / 872** |
+| caption ink `cap-members-0/3/4/5` | 288 / 940 / 1172 / 1288 | 288 / 940 / **1012 / 1128** | 288 / 940 / **756 / 872** |
+
+The block is fluid from 1152 to **992**: the rows and rules fill, the trailing `fence` / `state`
+cells slide in on their `right` constraints, and the captions stay glued to them (caption ink =
+cell x at both widths). The whole shrink is absorbed by `controls`, the row master's only
+`leftright` cell (drawn 216, right inset 260): 216 → **56** at 992.
+
+**Findings — left open, not created here.**
+
+- **`cmp / cluster-row-wide` holds 1152 → 992 only by wrapping, and breaks at 736.** At 992 four
+  `controls` cells wrap — `member-0`, `lease-0`, `lease-1` to 2 lines (ink height 32.84), `replica-2`
+  to 3 lines on the four other frames (48.84, ink 5.22 px above its row top) and to 4 lines on
+  `share blocked` (64.84, ink **13.22 px above the row top**, crossing the separator rule above; no
+  ink-ink collision). At 736 the row master collapses: `fence` (right, inset 140) lands at frame x
+  756 on top of `owns` (x 712–928) — ink collisions `owns × fence` 2.9–25.96 px on 5 rows — and
+  `controls` is clamped to a 200-wide box at x 740–940 with its text right-aligned inside, so
+  `controls × state` ink collides 10.4–43.1 px on **all 9 rows**. A row that must go below 1152
+  needs a column-span/drop rule (dropping two columns or wrapping to a second line); that is a
+  design decision, not
+  a constraint tweak, and is not built here.
+- **Trailing caption boxes overhang the frame (box, not ink).** At 992 three text boxes are 48 px
+  past the frame edge (`cap-members-5`, `cap-leases-5`, `cap-replica-5`: x 1128, w 200 → 1328); at
+  736 six are past it (`cap-members-3`, `cap-leases-3`, `cap-replica-3` by 116 px, the `-5` three by
+  48 px). The captions are left-aligned, so all ink stays 19.86–134.47 px inside the frame; only
+  the invisible box runs past. Same class as the earlier row/header boxes and belongs to the row
+  width work.
+- **`sec-replica` keeps a 760-wide box.** At 736 its box is 24 px wider than the block; its ink
+  (347.59 drawn, 361.28 on `share blocked`) stays inside.
+- **The frames' chrome is still not responsive at 1280 / 1024** — pre-existing: `cmp / screen-header`
+  (8 nodes, 1440 box incl. `bottom-rule` and `menu-slot`) and `notice-band` (6 nodes) sit outside
+  the frame on every clone. Belongs to the shell/body cards, not to this block.
+
+**Traps this pass measured (Penpot API).**
+
+- **Never resize a master board to preview breakpoints.** A pre-flight `1152 → 992 → 736 → 1152`
+  resize of `cmp / cluster-block` left the 9 nested row copies with their `controls` text flipped
+  (`flipX`/`flipY` toggled, width 216.0012) and ink right-aligned (`textBounds.x` 1508.5 instead of
+  1378); clearing the flags did not restore it. Repair: rebuild each nested row from the pristine
+  `cmp / cluster-row-wide` (`rcomp.instance()`, append, `layoutChild` fill/fix + `topMargin`, set
+  cell text, `insertChild`, remove old). It took one row per call under the 120 s budget for 8
+  rows; the batch timed out and still landed completely — re-read before redoing.
+- **Replacing rows inside the master drops the per-frame text overrides on those rows.**
+  Re-apply them from the pre-edit snapshot by relative path (`member-0/controls`, …); do not retype
+  the strings (the `−`, `●○` glyphs are easy to mistype).
+- **A `fills` override on a rebuilt nested cell needs the full Fill object in a later call** — the
+  same call that creates the instance discards it; the remaining 4 rows read back as the master
+  green (`#3dd68c`) until re-applied.
+- **`shape.component` / `component.mainInstance` are proxy objects on this file** — `.name` reads
+  back the literal `bound ` for every component and `.id` is `undefined`; identify masters from
+  `penpot.library.local.components` (`name`, `path`, `id`) and their children by name/geometry.
