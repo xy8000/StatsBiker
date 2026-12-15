@@ -4969,3 +4969,198 @@ page was healthy; all 625 actions resolve: 506 + 85 destinations present, 34 clo
 `TMP-SB-1024`, `TMP-TO-1280`, `TMP-TO-1024` removed; page back to **170 roots**, **0 `TMP-`**,
 **625 interactions** (506 / 85 / 34), **0 dangling**; no export files written to
 `docs/penpot/exports`.
+
+### DSN-10 · No eligible Main / Record only (laptop ride) · Parity / Take over — confirm (laptop) — frame-level constraints, 1280/1024 measured — 2026-12-15
+
+Card `t_25fcf926`. File `V01.1`, page `Page 1`. Four root boards, `frame.flex` **still `null`**:
+`DSN-10 · No eligible Main — laptop ride` (`438, 15300`, 1440 × 900, 167 → **174** nodes after the
+plot wrapper, 10 direct children), `DSN-10 · Record only — laptop ride` (`438, 16248`, 1440 × 900,
+165 → **172**, 10), `DSN-10 · Parity — laptop` (`438, 49620`, 1440 × 760, 77, 6), `DSN-10 · Take
+over — confirm — laptop` (`438, 50428`, 1440 × 900, 188, 41). Page **170 roots**, **625
+interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**, **0 `TMP-`**,
+no export; no master edited.
+
+**Mechanism.** 442 constraint property writes on 221 nodes (188 / 188 / 16 / 50) — property writes
+only: no `resize`, no layout mode, no `layoutChild` change, no master edit — plus the L03 plot
+wrapper on the two ride frames: **7 new boards** each (`plot` + six `xlabel-slot-*`), **32
+reparents** each, drawn delta 0. Both ride frames are the full-screen ride shell (no nav rail) and
+take the recorded L03 recipe: direct children + topbar/bottom-bar overrides, `overview` and
+`session` cells `scale`, and the `graph` plot rebuilt as a transparent **`plot`** board (832 × 379
+at graph-local `64, 78`, `leftright` right inset 88) holding the 9 grid lines (`leftright`), 17 data
+shapes (`scale`) and six `xlabel-slot-*` boards (`scale`, 166 × 14, each holding its `xlabel`
+`center`/`top` at a fixed 32 box). Both carry the **visible `notice-row · warning`** row inside the
+graph `rail`, so row, `label` and `cause` take `leftright` (12 / 232 on the row, 24 / 16 inside).
+`Parity` is the pre-shell `cmp / nav-rail` (hidden) + `cmp / screen-header` chrome and three
+`cmp / statement-block` instances whose `rule` / `line-0…5` were already `leftright`: 8 nodes /
+16 property writes. `Take over — confirm` is the pre-shell chrome + a hand-built cluster body
+(4 rules, 5 trailing caps, 10 `cluster-row-wide` rows) with the `scrim` + a 480-wide
+`cmp / notice-dialog` overlay on top: 25 nodes / 50 property writes.
+
+**Per-child constraints written:**
+
+| frame | children and constraints |
+|---|---|
+| `No eligible Main — laptop ride` (94 nodes / 188 writes) | direct: `cmp / ride-topbar`, `graph`, `cmp / overview`, `session` `leftright`/`top`; `bottom-bar` `leftright`/`bottom`; `session-role` `right`/`top` (right inset 24); `cmp / stat-power`, `stat-target`, `stat-trio`, `interval-queue` stay `left`/`top` (fixed 360 column). Inside `cmp / ride-topbar`: `bottom-rule` `leftright`, `name-block/name` `leftright`, `cmp / scale-stepper` `right` (inset 24). Inside `bottom-bar`: `top-border` `leftright`, `device-chips` `right` (inset 216), `cmp / segmented` `right` (inset 24); `pause`, `next-block` stay `left`. Inside `graph`: `rail`, `rail/rail-rule`, `rail/notice-row · warning` `leftright` (row left 12, right inset 232); inside the row `label` and `cause` `leftright` (24 / 16); `hrtick-60…200` + `axis-hr-unit` `right` (inset 8); `tick-0…400`, `axis-power-unit` stay `left`. New `plot` `leftright`/`top`; its 9 `grid-*` `leftright`/`top`; 17 data shapes `scale`/`top` (`block-fill-1…7`, `block-line-1…6`, `plan-profile`, `cursor`, `trace-power`, `trace-hr`); 6 `xlabel-slot-*` `scale`/`top` at plot-local x `-83 / 83 / 250 / 416.2 / 582.6 / 749`, y 365, each `xlabel-*` `center`/`top` at `67, 0` 32 × 14. Inside `cmp / overview` (instance): 15 children `scale`/`top`. Inside `session`: 14 children `scale`/`top` |
+| `Record only — laptop ride` (94 / 188) | identical 94 nodes as `No eligible Main` (same geometry; copies differ only in the notice copy, the `session-role` copy and the 2-device `device-chips`) |
+| `Parity — laptop` (8 / 16) | `cmp / nav-rail` `left`/`topbottom`; its `nav-edge` `left`/`topbottom`; `cmp / screen-header` `leftright`/`top`; its `bottom-rule` `leftright`/`top`; `parity · what must agree`, `parity · where it is checked`, `parity · when a member disagrees` `leftright`/`top` (their `rule` / `line-0…5` already `leftright`; `label` stays `left`); `parity-caption` `leftright`/`top`. `cmp / nav-rail` is hidden (`visible = false`) on this frame and stays hidden |
+| `Take over — confirm — laptop` (25 / 50) | `cmp / nav-rail` `left`/`topbottom`; its `nav-edge` `left`/`topbottom`; `cmp / screen-header` `leftright`/`top`; its `bottom-rule` `leftright`/`top`; `rule-sec-members`, `-quorum`, `-leases`, `-replica` `leftright`/`top`; `cap-members-4`, `-5`, `cap-leases-4`, `-5`, `cap-replica-5` `right`/`top`; `member-0..2`, `lease-0..2`, `replica-0..2` and the extra `cmp / cluster-row-wide` row (at `264, 834`) `leftright`/`top`; `scrim` `leftright`/`topbottom`; `cmp / notice-dialog` `center`/`center` (480 × 214). The 400-wide `sec-members` / `sec-quorum` / `sec-leases` / `sec-replica` texts, the 12 `cap-*-0..3` boxes and the two `cmp / chip-status` stay `left`/`top` |
+
+**Drawn-size read-back.** Baseline snapshot of all four subtrees before the first write (597 nodes
+incl. the 4 roots: 167 / 165 / 77 / 188, stored in the plugin `storage` under `t_25fcf926_base`),
+diffed by id in a later call: **0 geometry diffs** (absolute page `x/y` and `w/h` identical for every
+baseline node), **0 ink diffs** (every `textBounds` identical — no text re-measured in this pass),
+**0 text / fill / stroke / visibility diffs**, **0 missing**; only the constraint values differ; **7
+added nodes** per ride frame (`plot` + six `xlabel-slot-*`). Frames stay at their drawn boxes and
+`flex = null`. Re-read in a fresh call after the clones were deleted: boxes, `flex = null`, node
+counts (174 / 172 / 77 / 188) and constraint state unchanged.
+
+**Off-canvas clones — 8 created / 8 deleted** (`TMP-NE/RO/PA/TO-1280/1024` at page x 6000 / 7600),
+measured in calls separate from the write and from clone creation, then deleted.
+
+**`No eligible Main` and `Record only` — laptop ride (1440 drawn / 1280 / 1024):** both read
+identically in geometry; copies differ in the notice copy, the `session-role` copy and the
+`device-chips` content (3 devices / 2 read-only devices, same 304 × 32 box at 920).
+
+| measure | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| `cmp / ride-topbar` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280 × 64 / 1280 × 1** | **1024 × 64 / 1024 × 1** |
+| `name-block` / `name` box w | 1116 | **956** | **700** |
+| `cmp / scale-stepper` x / `session-role` x (inset 24) | 1226 / 1216 | **1066 / 1056** | **810 / 800** |
+| `session-role` ink x / w (frame) | NE 1176.61 / 79.39; RO 1191.69 / 64.31 | NE 1176.61 / 79.39; RO 1191.69 / 64.31 | NE **920.61** / 79.39; RO **935.69** / 64.31 |
+| `cmp / stat-*` + `interval-queue` | `32, 88/232/316/436` 360 wide | unchanged | unchanged |
+| `graph` | `424, 88` 984 × 484 | `424, 88` **824** × 484 | `424, 88` **568** × 484 |
+| `plot` (graph-local 64, 78) | 832 × 379 | **672 × 379** | **416 × 379** |
+| `grid-0…400` (plot-local) | `0, y` 832 × 1 | **672 × 1** | **416 × 1** |
+| `block-fill-1` / `-3` / `-7` w | 166 / 50 / 67 | **134.08 / 40.38 / 54.12** | **83 / 25 / 33.5** |
+| `block-line-1…6` / `cursor` w | 1 | **0.81** | **0.5** |
+| `plan-profile` | 832 × 90.9 (py 173.85) | **672 × 90.9** | **416 × 90.9** |
+| `trace-power` / `trace-hr` | 832 | **672** | **416** |
+| `xlabel-slot-0` / `-5` (plot-local x) | `-83` / `749` 166 × 14 | **`-67.04` / `604.96`** 134.08 × 14 | **`-41.5` / `374.5`** 83 × 14 |
+| `xlabel-0…5` ink x (frame) | 478.44 · 641.71 · 808.71 · 974.91 · 1141.31 · 1307.71 | 478.44 · **609.79 · 744.67 · 878.91 · 1013.31 · 1147.71** | 478.44 · **558.71 · 642.21 · 725.31 · 808.51 · 891.71** |
+| `tick-0…400` / `axis-power-unit` x (frame) | 424 / 488 | unchanged | unchanged |
+| `hrtick-60…200` / `axis-hr-unit` x (frame) | 1328 | **1168** | **912** |
+| `rail` / `rail-rule` | 984 / 984 | **824 / 824** | **568 / 568** |
+| `notice-row · warning` (rail-local 12, 6) | 740 × 44 | **580 × 44** | **324 × 44** |
+| `label` / `cause` box (row-local 24) | 700 / 700 | **540 / 540** | **284 / 284** |
+| `cause` ink (frame) | NE 322.97 × 14.24; RO 403.33 × 14.24 | NE 322.97 × 14.24; RO 403.33 × 14.24 | NE **268.06 × 27.24** (2 lines); RO **272.69 × 27.24** (2 lines) |
+| `cmp / overview` | `424, 596` 984 × 64 | **824** × 64 | **568** × 64 |
+| `block-0` / `block-2` (overview-local) | 196.8 / 59.04 | **164.8 / 49.44** | **113.6 / 34.08** |
+| `ov-label-6` / `position` x (frame) | 1329.28 / 1161 | **1182.08 / 1041.16** | **946.56 / 849.42** |
+| `session` | `424, 684` 984 × 104 | **824** × 104 | **568** × 104 |
+| `cell-0…4-label` / `-value` box w | 196 | **164.13** | **113.14** |
+| `cell-4-unit` x (session-local) | 849 | **710.95** | **490.07** |
+| `bottom-bar` / `top-border` | `0, 812` 1440 × 88 / 1440 × 1 | **1280** × 88 / 1280 × 1 | **1024** × 88 / 1024 × 1 |
+| `pause` / `next-block` x | 32 / 400 | unchanged | unchanged |
+| `device-chips` / `cmp / segmented` x | 920 / 1240 | **760 / 1080** | **504 / 824** |
+
+0 visible box or ink outside the frame at 1280 and 1024 (174 / 172 nodes); `xlabel` ink height stays
+**14.24** (one line) at both widths; graph right inset 32, `hrtick` right inset 8,
+`scale-stepper` / `segmented` right inset 24, `device-chips` right inset 216 — identical to the
+recorded `L03 Ride` table and to `peer catching up` / `read-only ride`.
+
+**`Parity — laptop` (1440 × 760 drawn / 1280 × 760 / 1024 × 760):**
+
+| measure | 1440 × 760 (drawn) | 1280 × 760 | 1024 × 760 |
+|---|---|---|---|
+| `cmp / nav-rail` / `nav-edge` (hidden) | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| `cmp / screen-header` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280 × 64 / 1280 × 1** | **1024 × 64 / 1024 × 1** |
+| header `title-block` w / `menu-slot` x | 1036 / 1376 | **876 / 1216** | **620 / 960** |
+| header `title` / `subtitle` ink | 61.59 × 32.06 / 401.46 × 16.84 at x 324 | unchanged | unchanged |
+| 3 × `cmp / statement-block` box | `264, 88 / 300 / 512`, 1152 × 180 / 180 / 154 | `264, …` **992** × same | `264, …` **736** × same |
+| block `rule` / `line-0…5` box w | 1152 / 1128 | **992 / 968** | **736 / 712** |
+| block `label` box | 400 at 264 | 400 (left, unchanged) | 400 (unchanged) |
+| every visible `line-*` ink height | 16.84 (1 line) | **16.84** | **16.84** (widest ink 706.2 in 712) |
+| `parity-caption` box / ink | 1152 × 20 / 800.38 × 16.84 | **992 × 20** / 800.38 × 16.84 | **736 × 20** / **691.41 × 32.84** (2 lines) |
+
+0 ink pairs, 0 ink outside the frame, 0 box overhang at 1280 and 1024.
+
+**`Take over — confirm — laptop` (1440 × 900 drawn / 1280 / 1024):**
+
+| measure | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| `cmp / nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| `cmp / screen-header` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280 × 64 / 1280 × 1** | **1024 × 64 / 1024 × 1** |
+| header `title-block` w / `menu-slot` x | 1036 / 1376 | **876 / 1216** | **620 / 960** |
+| `rule-sec-members/quorum/leases/replica` | x 264, 1152 × 1 | **264, 992 × 1** | **264, 736 × 1** |
+| caps `-4` / `-5` box x | 1172 / 1288 | **1012 / 1128** | **756 / 872** |
+| caps `-3` box x | 940 | 940 (unchanged) | 940 (unchanged, 116 px past frame) |
+| 10 rows (`member/lease/replica-0..2` + `cmp / cluster-row-wide`) | x 264, 1152 × 56 | **264, 992 × 56** | **264, 736 × 56** |
+| row cells `fence` / `state` box x; `controls` box x / w | 1172 / 1288; 940 / 216 | **1012 / 1128**; 940 / **56** | **756 / 872**; **740 / 200** (clamped) |
+| `sec-members` / `sec-quorum` / `sec-leases` / `sec-replica` box | 400 at 264 | unchanged | unchanged |
+| 2 × `cmp / chip-status` | `264, 332` 120 × 24 / `392, 332` 112 × 24 | unchanged | unchanged |
+| `scrim` | 1440 × 900 | **1280 × 900** | **1024 × 900** |
+| `cmp / notice-dialog` (480 × 214, flex column) | `480, 344` | **`400, 344`** | **`272, 344`** |
+| dialog `head` / `notice-body` / `actions` / `countdown-caption` w | 448 / 448 / 448 / 448 | unchanged | unchanged |
+
+0 text ink outside the frame at 1280 and 1024.
+
+**Findings — left open, not created here.**
+
+- **`cmp / cluster-row-wide` collapses at 736 on `take over — confirm`**: **12 ink pairs at 1024**
+  (4 `owns × fence` — member-1 388.03, lease-2 149.18, replica-0 45.07, `cluster-row-wide` 149.18;
+  8 `controls × state` — member-1 818.14, member-2 166.61, lease-0 163.08, lease-1 163.08,
+  replica-0 431.10, replica-1 176.54, replica-2 398.10, `cluster-row-wide` 440.39 px²), **0 at
+  1280** — the recorded master collapse (`fence` lands at 756 over `owns` x 712–928, `controls`
+  clamps to a 200 box at 740–940); needs a column-span/drop rule.
+- **Dialog-over-scrim ink pairs (modal over dimmed content, not layout defects).** The
+  `notice-dialog` is 480 wide and fixed, centred over a still-populated body: **3 pairs at 1440**
+  (`cap-leases-1` × `notice-body` 373.31, `cap-leases-2` × `notice-body` 526.72, `lease-1/role` ×
+  `action-primary/label` 427.89), **4 at 1280** (`cap-leases-1` 373.31, `cap-leases-2` 526.72,
+  `lease-0/name` × `notice-body` 415.36, `lease-1/owns` × `action-secondary/label` 246.54), **9 at
+  1024** (`sec-leases` × severity `mark` 45.44 and × `notice-title` 1609.85, `cap-leases-0/1/2` ×
+  `notice-body` 880.07 / 373.31 / 272.02, `lease-0/name` 1170.56, `lease-1/name` ×
+  `action-primary/label` 1239.27, `lease-1/role` × `action-secondary/label` 364.78, `lease-2/name`
+  × `countdown-caption` 223.09). All behind the 0.6 scrim; the count moves because the centred
+  dialog sits at a different place over the body. Nothing inside the dialog collides.
+- **Trailing caption boxes overhang the frame (box, not ink), pre-existing at drawn size.**
+  `cap-members-5`, `cap-leases-5`, `cap-replica-5` (x 1288, w 200) are **48 px past the 1440
+  frame**; same 3 at 1280; at 1024 the three `-3` boxes (x 940, 200) are 116 px past plus the
+  three `-5` (x 872) 48 px past = 6. Ink stays inside (text ink outside frame 0) at all widths.
+- **`parity-caption` wraps at 1024**: box 1152 → 992 → 736; ink 800.38 × 16.84 → unchanged at 1280
+  → **691.41 × 32.84 (2 lines)** at 1024; ink bottom 718.62 stays inside the 760 frame, 0 ink
+  collision. The three statement blocks stay one line per line (ink height 16.84; widest ink 706.2
+  in a 712 box, 5.8 px spare).
+- **Ride `notice-row · warning` cause wraps at 1024 on both ride frames** (same as `read-only
+  ride`): row 740 → 580 → 324, `label`/`cause` boxes 700 → 540 → 284. At 1024 NE cause ink
+  268.06 × 27.24 (2 lines) and RO 272.69 × 27.24, colliding with the `label` ink by **208.42 px²**
+  (NE) / **300.11 px²** (RO) and ending **1.52 px** below the 44-high row; one line at 1280
+  (322.97 / 403.33 × 14.24). Needs a wrap rule / shorter copy — design decision, not a constraint.
+- **Ride frames, new under `scale` on the session cells: 4 ink pairs `cell-N-unit × cell-N-value`**
+  — 118.31 / 25.75 / 45.78 / 59.91 px² at 1280 and **354.61 / 152.82 / 171.83 / 213.24 px² at
+  1024** (the unit scales with its cell while the value ink stays fixed-size) — same as `L03 Ride`,
+  `peer catching up` and `read-only ride`; a fix is a value/unit regroup inside the cell, not a
+  constraint.
+- **Ride frames, pre-existing at 1440 and unchanged at both widths:** `No eligible Main` **3 ink
+  pairs at 1440** — visible `cmp / scale-stepper` under `session-role` (`value-slot/unit` 38.78,
+  `glyph-plus` 68.60 px²) and `hrtick-200 × axis-hr-unit` 20.32 px²; `Record only` **2** (same
+  `glyph-plus` 68.60 and `hrtick-200` 20.32 — its shorter `session-role` copy "Record only" clears
+  the `unit` ink at 1440 / 1280 / 1024). Both slots stay visible; the overlaps are drawn, not
+  introduced.
+- **Ride bottom bar box-only collision at 1024 (ink clears):** `next-block` 400…544 vs
+  `device-chips` 504…808 (40 × 32) — same as `L03 Ride` / `read-only ride`; 0 at 1280. No nav rail
+  on the ride screens (`bottom-bar` carries `bottom` only).
+- **`Parity`, `Take over — confirm` and both ride topbars still carry pre-shell chrome**
+  (`cmp / nav-rail` + `cmp / screen-header`, not `cmp / laptop-shell`); `Parity` keeps its
+  `nav-rail` hidden (`visible = false`). The 16 writes reproduce the shell numbers at 1280 / 1024
+  (header 1280 / 1024, `title-block` 876 / 620, `menu-slot` 1216 / 960, rail 240 × 900, `nav-edge`
+  900 high).
+- **400-wide text boxes stay `left`** (`sec-*` on `take over — confirm`, `label` in the parity
+  statement blocks): a `leftright` on a 400-wide box collapses its width at smaller frames (recorded
+  `no quorum` trap); ink stays inside at all widths.
+
+**Traps this pass used / measured.** The `plot` board's constraint was written **after**
+`graph.insertChild(0, plot)` (recorded trap: a write before the reorder is lost) and read back as
+`leftright`/`top`; clones read plot **832 → 672 → 416**, `block-fill-1` 166 → 134.08 → 83 and
+`xlabel-0` ink x 478.44 → 558.71 at 1024. `plot.appendChild(shape)` kept the page position of all 26
+moved shapes and the six `xlabel-*` (plot-local grids `0, y`, fills `0 / 166 / 333 …`, slots at
+`-83 / 83 / 250 / 416.2 / 582.6 / 749`, y 365; every new board `fills = []`, `strokes = []`,
+`clipContent = false`). `center`/`center` on the 480-wide `cmp / notice-dialog` snaps x to the frame
+centre (`(W − 480) / 2` → 400 at 1280, 272 at 1024) and leaves y at **344** at both widths — the
+drawn +1 px centre offset is preserved (`(900 − 214) / 2 = 343` would have nudged it 1 px). Unlike
+the `read-only ride` pass, the constraint writes on the texts did **not** trigger a re-measure: the
+597-node baseline diff read 0 ink diffs.
+
+**Cleanup.** Clones `TMP-NE-1280`, `TMP-NE-1024`, `TMP-RO-1280`, `TMP-RO-1024`, `TMP-PA-1280`,
+`TMP-PA-1024`, `TMP-TO-1280`, `TMP-TO-1024` removed; page back to **170 roots**, **0 `TMP-`**,
+**625 interactions** (506 / 85 / 34), **0 dangling**; no export files written to
+`docs/penpot/exports`.
