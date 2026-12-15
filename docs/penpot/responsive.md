@@ -8030,3 +8030,51 @@ read-only L03 probe clone removed; page back to **170 roots**, **0 `TMP-`**, **6
 calls: 34 / 66 / 181 / 177 nodes, 0 geometry / 0 ink / 0 text-fill-stroke-visibility-opacity diffs,
 frames `flex = null`; the 4 interactions (`button-primary` → `DSN-02 · Stale — phone workout`, 3 ×
 `pause` → `DSN-14 · Paused — laptop`) kept; no export files written to `docs/penpot/exports`.
+
+### Defect fix — DSN-02 · Reconnected — laptop ride: `axis-power-unit` to the plot-left edge (frame-local 488, 154) — 2026-12-15
+
+Follow-up to `t_22abf429` (card `t_35cd8d28`). Frame `DSN-02 · Reconnected — laptop ride` (root
+`438, 6768`, 1440 × 900, file V01.1, page `Page 1`), 181 nodes, `flex = null` unchanged.
+
+**Write (1 node, no new shape).** `graph/axis-power-unit` (`Power (W)`, text, box 60 × 14, fill
+`#a7b1c0`, constraints `left` / `top` unchanged) moved with `setParentXY` from graph-local
+`-1448, 66` to **graph-local `64, 66`** = frame-local `488, 154` (page `926, 6922`), keeping its
+60 × 14 box. Still a direct child of `graph` (index 19, above the transparent `plot` board at
+graph-local 64, 51 — not reparented into it). Ink 46.63 × 14.24 at frame-local `488, 153.78` (was
+`-1024, 153.78`): at 1440 the frame had 1 visible box and 1 ink outside it, both this layer; now 0.
+
+**Family context (left as drawn, not in this card).** 31 `axis-power-unit` layers in the page: 16
+ride graphs carry it at graph-local `64, 58` (L03, L09, DSN-01 / 03 / 04 / 10 / 14 / 15), 6 chart
+layers at `chart`-local `64, 8` (120 × 14 box; L11, DSN-06, DSN-11 ×4), 7 inside `cmp /
+chart-panel` (3 masters + 4 DSN-04 copies, at 34, 45 or 16, 32), the sibling `DSN-02 · Stale —
+laptop ride` at `40, 66` (frame-local 464, 154 — ink page 902, 8818), and this frame now at
+`64, 66`. The sibling's `40, 66` and the 58 vs 66 `y` split across the ride family are recorded,
+not touched.
+
+**Read-back at 1440.** Baseline snapshot of the 181-node subtree before the write, diffed after:
+**0 geometry / 0 ink / 0 text · fill · stroke · visibility · opacity diffs** on the other 180 nodes,
+0 missing, 0 added; the only change is `axis-power-unit.x` −586 → 926 (`y` 6922, box 60 × 14),
+frame stays `438, 6768` 1440 × 900, 181 nodes, `flex = null`. Its box bottom 80 clears the top
+`tick-400` box (graph-local y 87) by 7 px and the tick column (x 0…56) is left of it; **0 ink pairs**
+for the label against any of the 86 text layers at every width.
+
+**Off-canvas clones, pre-fix and post-fix — 1280 × 900 and 1024 × 900** (`TMP-DSN02B-1280`,
+`TMP-DSN02B-1024` before the write, `TMP-DSN02A-1280`, `TMP-DSN02A-1024` after; at `6000 / 6768` and
+`7600 / 6768`, measured in the call that created them, deleted): frame-relative pre- vs post-fix
+diff = **0 geometry / 0 ink / 0 prop diffs on the other 180 nodes** at both widths.
+
+| width | label box frame-local | label ink frame-local | visible box out of frame | ink out of frame | ink pairs | other nodes geometry diffs |
+|---|---|---|---|---|---|---|
+| 1440 | 488, 154 (60 × 14) | 488, 153.78 (46.63 × 14.24) | 0 (was 1) | 0 (was 1) | 0 | 0 |
+| 1280 | 488.00, 154 (60 × 14) | 488.00, 153.78 | 0 (was 1) | 0 (was 1) | 0 | 0 |
+| 1024 | 488.00, 154 (60 × 14) | 488.00, 153.78 | 0 (was 1) | 0 (was 1) | 0 | 0 |
+
+The `left` constraint holds the label at frame-local 488 = graph-local 64 at every width. Ink in the
+clones is offset-corrected (drawn box + drawn ink offset) because `textBounds` of text inside
+component instances (`cmp / overview`, `session` cells) still reports drawn coordinates after a
+frame resize; the plain text layers are read directly.
+
+**Page state after cleanup.** 170 roots, 0 `TMP-`, 19,002 shapes, 625 interactions (506
+navigate-to / 85 open-overlay / 34 close-overlay), 0 dangling; sibling `DSN-02 · Stale — laptop
+ride` unchanged (`axis-power-unit` still graph-local 40, 66); re-read in a later call; no master
+edit, no new node, no export.
