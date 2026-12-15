@@ -1098,3 +1098,153 @@ not reproduce). No overlap pair is added or lost by the resize, and no ink leave
 **Cleanup.** Clones `TMP-13H-TEST`, `TMP-13H-390`, `TMP-13H-320`, `TMP-13H-480`, `TMP-13H-927`
 removed; page back to **170 roots**, **0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0
 dangling**; no export files written to `docs/penpot/exports`.
+
+### `L01 Workouts` — frame-level constraints, 1280 and 1024 measured — 2026-12-15
+
+Card `t_61b74ed4`. File `V01.1`, page `Page 1`; root `L01 Workouts` at `438, 36`, **1440 × 900**,
+`frame.flex` **still `null`** (all 19 direct children constraint- or flex-driven). 312 nodes incl.
+frame (303 visible, 9 hidden): 38 text layers, 247 painted leaves, **3 component-instance roots**
+(`cmp / screen-header`, `cmp / nav-rail`, `focus-ring · nav-item-2`). Page **170 roots**, **625
+interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**; no export; no
+master edited.
+
+**Mechanism.** The frame stays layout-less; **40 constraint property writes on 40 nodes** (property
+writes only — no resize, no layout mode, no `layoutChild` change, no master edit). The body is
+hand-built absolute rows and section headings on the `264 = 240 rail + 24` column, so **constraints**
+are the mechanism that leaves every drawn 1440 box untouched: 16 direct children `leftright`
+(`cmp / screen-header`, the five headings, the five rules, the five rows), `action-new` `right`,
+`cmp / nav-rail` `topbottom`; inside each of the five rows `name`/`desc`/`meta` `leftright` and
+`preview` `right`; plus two instance-level fixes inside the shell instances
+(`cmp / screen-header/bottom-rule` `leftright`, `cmp / nav-rail/nav-edge` `topbottom` — see *Shell
+masters* below). `focus-ring · nav-item-2` (`9, 69` · 222 × 46, over the fixed-width rail) keeps
+`left/top`.
+
+**Why not a flex column like the nine fluid phone frames.** Those nine were built as flow columns;
+`L01 Workouts` is a set of absolutely placed sections (10 headings/rules and 5 hand-built rows at
+y `104/116/132 … 712/724/740`) whose drawn geometry is the spec (delta 0 demanded). A frame flex
+column would re-flow all 19 children and need a gap/spacer mechanism per section, whereas the
+constraints answer only the resize and leave 1440 untouched. The one elastic element is the row text
+box, which absorbs the column width while the hand-built preview is right-anchored — the same split
+as `cluster-row-wide` (`controls` grows, `fence`/`state` right).
+
+**Columns.** Rail 240 fixed; content `x 264 … frame − 24`: 1152 at 1440, 992 at 1280, 736 at 1024.
+In a row the text box is `leftright` with the `24 gap + 420 preview + 24 right inset = 468` right
+inset baked in (660 → 500 → 244), and `preview` keeps its drawn 420 × 68 (`right`, right inset 24:
+row-local x 708 → 548 → 292). The gap text → preview is **24 at every width** (`708 − 684`,
+`548 − 524`, `292 − 268`). The preview's 16–102 rectangles (8–51 segments plus `seg-top-*`, sum of
+widths 840 = body + 1.5 px cap pair) are all `left` and stay untouched inside the fixed 420 × 68
+box — nothing was stretched or scaled.
+
+| block | 1440 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| frame | 1440 × 900 | 1280 × 900 | 1024 × 900 |
+| `cmp / screen-header` | `0, 0` 1440 × 64 | `0, 0` **1280** × 64 | `0, 0` **1024** × 64 |
+| `bottom-rule` (header-local) | `0, 63` 1440 × 1 | `0, 63` **1280 × 1** | `0, 63` **1024 × 1** |
+| `title-block` (header-local) | `280, 6` 1080 × 52 | `280, 6` **920** × 52 | `280, 6` **664** × 52 |
+| `title` / `subtitle` box w | 1080 / 1080 | **920 / 920** | **664 / 664** |
+| `title` ink (frame x) | `280–378.79` | unchanged | unchanged |
+| `subtitle` ink (frame x) | `280–415.66` | unchanged | unchanged |
+| `back` (hidden, header-local) | `264, 10` 44 × 44 | unchanged | unchanged |
+| `menu-slot` (header-local → frame) | `1376` → 1376–1416 | **1216** → 1216–1256 | **960** → 960–1000 |
+| `cmp / nav-rail` | `0, 0` 240 × 900 | 240 × 900 unchanged | 240 × 900 unchanged |
+| five headings + five rules (frame) | `264, y` 1152 | `264, y` **992** | `264, y` **736** |
+| heading / rule y | 104/116 · 256/268 · 408/420 · 560/572 · 712/724 | unchanged | unchanged |
+| five rows | `264, y` 1152 × 108 | `264, y` **992** × 108 | `264, y` **736** × 108 |
+| row y | 132 / 284 / 436 / 588 / 740 | unchanged | unchanged |
+| row `name` / `desc` / `meta` box | `24, y` 660 | `24, y` **500** | `24, y` **244** |
+| row text ink left / max right | 24 / name 161.88 · desc **244.28** · meta 97.71 | 24 / same | 24 / same (**23.72** slack in the 244 box) |
+| row `preview` (row-local) | `708, 20` 420 × 68 | `548, 20` 420 × 68 | `292, 20` 420 × 68 |
+| preview right inset in row | 24 (ends 1128) | 24 (ends 968) | 24 (ends 712) |
+| `action-new` (hidden) | `1200, 12` 160 × 40 | **1040**, 12 | **784**, 12 |
+| `focus-ring · nav-item-2` | `9, 69` 222 × 46 | unchanged | unchanged |
+
+`action-new` keeps a 16 px gap before `menu-slot` at every width (1200→1216, 944→960) and the same
+80 px right inset; both are also 16 gap from the header's 24 px inset (1376 / 1216 / 960 slot x).
+Row text max ink widths: name 137.88, desc 220.28 (`Sweet Spot 3 × 20`), meta 79.86 — all on one line
+(ink heights 24.04 / 16.84 / 16.02, identical at all three widths). `desc` ink at 1024: x 24 …
+244.28 in a 244-wide box starting at 24 (box right 268).
+
+**1440 read-back.** Baseline snapshot of all 312 nodes (box + `textBounds` ink) taken before the
+write, diffed in later calls after the write and again after the clones were deleted: **0 geometry
+diffs, 0 ink diffs**, 40 constraint changes (the only diffs). Frame stays `1440 × 900` at `438, 36`,
+`flex = null`, 19 direct children.
+
+**Nodes that follow — 42 inside the frame** (path-compared against a fresh 1024 clone, 312 nodes,
+same traversal): `cmp / screen-header` (w), its `bottom-rule` (w), `title-block` (w), `title` and
+`subtitle` (w), `menu-slot` (x) = 6; 5 headings + 5 rules (w) = 10; 5 rows (w) = 5; per row
+`name`/`desc`/`meta` (w) + `preview` (x) = 20; `action-new` (x) = 1. Everything else (rail, focus
+ring, preview internals, row y positions, header y's) keeps its drawn box.
+
+**Off-canvas clones — `1280 × 900`, `1024 × 900` and a height proof `1440 × 1200`, created after the
+write, measured in a call separate from creation and from the write, then deleted** (`TMP-L01-1280`
+at `6000, 36`, `TMP-L01-1024` at `7600, 36`, `TMP-L01-1200H` at `9000, 36`; the first pair was
+re-created once after the two shell-instance fixes so all clone numbers above are from the final
+state):
+
+| measure | 1440 × 900 (source) | 1280 × 900 | 1024 × 900 | 1440 × 1200 |
+|---|---|---|---|---|
+| nodes measured | 312 | 312 | 312 | 312 |
+| box outside frame / outside parent | 0 / 0 | **0 / 0** | **0 / 0** | **0 / 0** |
+| text ink outside frame | 0 | **0** | **0** | **0** |
+| `cmp / nav-rail` instance | 240 × 900 | 240 × 900 | 240 × 900 | **240 × 1200** |
+| `nav-edge` | `239, 0` 1 × 900 | 1 × 900 | 1 × 900 | **1 × 1200** |
+| rail `spacer` | `12, 256` 216 × 468 | 216 × 468 | 216 × 468 | **216 × 768** |
+| `rail-foot` | `12, 724` 216 × 122 | `12, 724` | `12, 724` | **`12, 1024`** (bottom 1146 = 1200 − 54) |
+
+**Height proof.** At 1440 × 1200 the rail instance is `topbottom` and its own flex column absorbs the
+height: box 240 × 1200, `nav-edge` 1 × 1200, `spacer` 468 → 768, `rail-foot` y 724 → 1024 (bottom
+inset 54); the header stays 64 high, the content column keeps x 264 / 1152 wide and the drawn y's
+(104 … 848), `focus-ring · nav-item-2` stays at 9, 69 because the rail items are top-anchored.
+
+**Shell masters — record-vs-canvas discrepancy and two instance fixes.** §8 records
+`cmp / screen-header` as constraint-driven (`title`/`subtitle` leftright, `back` left, `menu-slot`
+right, `bottom-rule` leftright) and `cmp / nav-rail` as `nav-edge` right+scale with bottom-anchored
+footer. On the page today both masters are **flex-built**, not constraint-driven:
+
+- `cmp / screen-header` is a **flex row** (`dir row`, `alignItems center`, padding left 264 / right 24;
+  `bottom-rule` `layoutChild.absolute = true`, `back` fix, `title-block` **fill** + `leftMargin 16`
+  — itself a flex column with `title`/`subtitle` fill — and `menu-slot` fix + `leftMargin 16`).
+  The instance resizes correctly (title-block 1080 → 920 → 664, menu-slot at the 24 right inset) —
+  **except `bottom-rule`**: it stayed 1440 × 1 after resizing the header to 1280 / 1024 and was
+  clipped by the header's `clipContent` at both widths. In the **master and all instances** it
+  carries `constraintsHorizontal = left` (absolute fix), so the header's own flex layout never
+  resizes it. The L01 instance now sets it `leftright` (1 of the 40 writes) and it reads
+  1280 × 1 / 1024 × 1 in the clones.
+- `cmp / nav-rail` is a **flex column** (padding 24 / 12 / 54 / 12; 5 items fill, `spacer` fill/fill,
+  `rail-foot` fix; `nav-edge` `layoutChild.absolute = true`). Resizing the rail to 240 × 1200 grew
+  the spacer and moved the footer (468 → 768, 724 → 1024) — **except `nav-edge`**, which stayed
+  1 × 900 and left the bottom 300 px of the rail without its hairline; it too carries `left/top` in
+  the master and instances. The L01 instance sets `constraintsVertical = topbottom` (the other
+  shell write) and reads 1 × 1200.
+- §8's `title`/`subtitle` row also predates the header restructure: the master now wraps both in
+  `title-block` (`324, 6` 1036 × 52 at the master, `280, 6` 1080 × 52 on L01 where hidden `back` is
+  out of the row — 28 px overlap with `back`'s 264–308 box, unchanged from 1440), and `title`/
+  `subtitle` have no constraints of their own (`null/null`, flex `fill` children). The record needs
+  reconciling with the header work (`fixes-2026-12-14-header-sizes.md`).
+
+**Not fixed here — the master family fix is the operator's.** `cmp / screen-header/bottom-rule` and
+`cmp / nav-rail/nav-edge` still carry `left`/`top` on the masters and their 41 / 39 other copies, so
+the other eleven laptop frames will clip the header rule and strand the rail edge on resize until
+the shell family gets the same two writes (or the masters are fixed and the copies re-passed). That
+was deliberately not done on this card: a master edit reaches every laptop screen and belongs in
+its own shell card.
+
+**Findings (pre-existing, not created by this pass, not fixed here — 1440 boxes are frozen):**
+
+- **Row copy floor.** The widest desc (`Sweet Spot 3 × 20`, ink 220.28) leaves **23.72 px** slack at
+  1024 (244 box). Zero-gap row width = `24 + 220.28 + 24 gap + 420 preview + 24` = **712.28**, i.e.
+  frame width **1000.28** (`264 + 712.28 + 24`); below that the desc wraps in a fixed 18-high box
+  inside the fixed 108-high row. 1024 is the narrowest tested and stays on one line; no wrap rule
+  (R3) is stored.
+- **`name` ink is 24.04 high in a 24-high box** (glyph metric overshoot, pre-existing, identical at
+  1440 / 1280 / 1024), and its ink top starts at 11.18 (0.82 above the box y 12).
+- **The preview furniture is fixed 420 × 68** — right-anchored, not scaled; bars encode time inside
+  it and a preview that must shrink with the column needs the plot-box treatment of §5/§8 (its own
+  card), not a constraint on the row.
+- **`focus-ring · nav-item-2` is a frame-level 222 × 46 instance** over the fixed-width rail; it
+  holds at every width because the rail keeps 240, and is left `left/top` (not part of the column).
+
+**Cleanup.** Clones `TMP-L01-1280`, `TMP-L01-1024`, `TMP-L01-1200H` (and the temporary
+`TMP-L01-COUNT` used for the moved-node count) removed; page back to **170 roots**, **0 `TMP-`**,
+**625 interactions** (506 / 85 / 34), **0 dangling**; no export files written to
+`docs/penpot/exports`.
