@@ -1399,7 +1399,7 @@ and had 27 live copies), `pref-row` **10**, `bottom-bar-2` **18**, `bottom-bar-3
 | `notice-row` | 358 × 44 | 22 | constraints | `label`/`cause` left+right (334 → 1896 @ 1920); `state-hit` left |
 | `pref-row` | 464 × 56 | 10 | **flex already** (column; `row` is a flex row, gap 16) | `label` fill (328 → 1784); `value` 120 fix at the row end |
 | `pref-row-phone` | 358 × 48 | 27 | constraints | `value` left+right (124 → 1686, 28 right inset); `chevron` right |
-| `bottom-bar-2` | 390 × 88 | 18 | constraints | **nothing** — `slot-secondary` 132 and `slot-primary` 200 stay fixed, both anchored right (242 / 16) |
+| `bottom-bar-2` | 390 × 88 | 18 | **flex row**: `slot-secondary` `fill` + `maxWidth 132`, `slot-primary` `fix` 200 + `leftMargin 26`, `justifyContent: end` | nothing at ≥ 390 — pair 132 / 26 / 200 anchored right (16 inset); **below 390 the secondary absorbs the shrink** (62 @ 320), primary holds 200 |
 | `bottom-bar-3` | 390 × 88 | 9 | constraints | all three slots `scale` (114 → 561 @ 1920, 8 gaps → 39) |
 | `ride-topbar` | 1440 × 64 | 14 | constraints | `name` left+right with a **240 right inset** (1116 → 1596 @ 1920) |
 | `device-table-row` | 808 × 56 | 9 | constraints | `connection` left+right (140 → 1252); signal cluster and `priority` right |
@@ -1420,15 +1420,24 @@ viewport. It shrinks to the column when the column is narrower (358 → inner 31
 406 and centred at Medium and Wide. The action pair is `171 + 16 + 171`; the secondary absorbs the
 shrink and the primary holds its 171.
 
-**`bottom-bar-2` fixed, `bottom-bar-3` even — from the drawn gaps.** Bar-2 is `16 | 132 | 26 | 200 |
-16`: two different widths (the primary 68 px wider), so the sizes are the constants and the 26 gap is
-the free term; both slots are anchored right, which reproduces the 390 drawing exactly and keeps the
-pair together at 1920 instead of splitting it to a 1556 px hole. Bar-3 is `16 | 114 | 8 | 114 | 8 |
-114 | 16`: three equal slots, an even distribution by construction, so all three scale. Bar-2's floor
-is 390 — below it the fixed pair cannot hold both insets. **Count 2026-12-15 (`t_7c2f5439`):**
-`bottom-bar-2` is **24 instance roots on frames** (+1 `COMPONENTS` sample = 25) after the duplicate
-copy on `04` and on both `DSN-15` phone clones was deleted; the **18** in the 2026-12-12 tables
-above is that day's reading, not the current count.
+**`bottom-bar-2` primary fixed, secondary capped/shrinking; `bottom-bar-3` even — from the drawn
+gaps.** Bar-2 is `16 | 132 | 26 | 200 | 16`: two different widths (the primary 68 px wider), so the
+sizes are the constants and the 26 gap is the free term; both slots are anchored right, which
+reproduces the 390 drawing exactly and keeps the pair together at 1920 instead of splitting it to a
+1556 px hole. Bar-3 is `16 | 114 | 8 | 114 | 8 | 114 | 16`: three equal slots, an even distribution
+by construction, so all three scale. **2026-12-15 (`t_54cda024`):** the master is a flex row
+(`justifyContent: end`, padding 16/16), `slot-secondary` `fill` + `maxWidth 132`, `slot-primary`
+`fix` 200 + `leftMargin 26` — the earlier "constraints, both anchored right" reading was not what
+the file carried; at 1920 the fill primary had stretched to 1730 instead of the documented 200. The
+floor is **320**, not 390: below 390 the 26 gap and 16 insets stay, the secondary shrinks 132 → 62
+at 320 while the primary holds 200 (`16 | 62 | 26 | 200 | 16`); at 320 `Cancel` (51.74 px at
+18/600) keeps 5.13 px ink slack each side. Below 320 the error-case label overflows (absolute
+label-fit limit 309.74) and the R3 wrap would be needed — not implemented, because two 56-high rows
+need a ≥ 152-high bar against the fixed 88 (R5). Full measurements:
+`responsive.md` §9 (2026-12-15 section) and `fixes-2026-12-15-bottom-bar-2-below-390.md`. **Count
+2026-12-15 (`t_7c2f5439`):** `bottom-bar-2` is **24 instance roots on frames** (+1 `COMPONENTS`
+sample = 25) after the duplicate copy on `04` and on both `DSN-15` phone clones was deleted; the
+**18** in the 2026-12-12 tables above is that day's reading, not the current count.
 
 **Instance pass.** Rules applied a second time, by child name, to all 129 roots — 700 child
 assignments. This session Penpot carried 125 of the 129 from the master save itself (only four

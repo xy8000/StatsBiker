@@ -139,10 +139,11 @@ the 3-line cut. **Follow-up card filed**; everything else on the frame passes.
 1.43 px inside the 96 floor, 0.68 px below the title ink). Rule and full numbers:
 `fixes-2026-12-15-dsn10-phone-subtitle.md`; rule in `responsive.md` §8.
 
-**Also measured, not changed**: `cmp / bottom-bar-2`'s `slot-primary` is the flex `fill` term,
-so at 320 it reads 130 wide (16 | 132 | 26 | 130 | 16) instead of 200 — `responsive.md` §9
-documents a 390 floor and an R3 wrap below it that the master does not implement. Labels fit
-and 0 overlap/overhang; the master rule is a separate decision.
+**Also measured and closed 2026-12-15 (`t_54cda024`)**: `cmp / bottom-bar-2`'s `slot-primary` was
+the flex `fill` term, so at 320 it read 130 wide (16 | 132 | 26 | 130 | 16) instead of 200. The
+master now keeps `slot-primary` `fix` 200 and lets `slot-secondary` (`fill`, `maxWidth 132`) absorb
+the below-390 shrink — 16 | 62 | 26 | 200 | 16 at 320, floor 320 — with the 390 read delta 0; see
+`fixes-2026-12-15-bottom-bar-2-below-390.md`.
 
 ## Verification
 
