@@ -5800,3 +5800,270 @@ pairs; at 480 the gap widens. No visible box lands outside any frame at any meas
 interactions** (506 / 85 / 34), **0 dangling**; source re-read in a later call: 51 / 76 / 37 nodes,
 0 geometry / 0 ink / 0 text-visibility diffs, all three `flex = null`, direct children 11 / 22 / 22;
 no export files written to `docs/penpot/exports`.
+
+### DSN-01 · Add device (laptop) · Device fault (laptop) · Devices — roles and states (laptop) · Pair — failed (phone) — frame-level constraints, 1280/1024 and 320/480 measured — 2026-12-15
+
+Card `t_c7c15944`. File `V01.1`, page `Page 1`; roots `DSN-01 · Add device — laptop` (`438, 33504`,
+1440 × 900, 156 nodes incl. frame, 5 direct, **9 instance roots** — `cmp / screen-header`, 4 ×
+`cmp / device-table-row-wide`, 4 × `cmp / device-row` inside the hand-built dialog), `DSN-01 ·
+Device fault — laptop` (`438, 34452`, 1440 × 900, 225 nodes, 22 direct, **3 instance roots**:
+header, `cmp / nav-rail`, `cmp / detail-panel`), `DSN-01 · Devices — roles and states` (`438,
+35400`, 1440 × 900, 220 nodes, 7 direct, **12 instance roots**: header, nav-rail, detail-panel + 9 ×
+`cmp / device-table-row` copies renamed `row-power … row-fallback-power`), `DSN-01 · Pair — failed`
+(`0, 36448`, 390 × 844, 33 nodes, 7 direct, **2 instance roots**: `cmp / screen-header-phone`,
+`cmp / bottom-bar-2` named `bottom-bar`); all four `frame.flex = null`. Page **170 roots**, **625
+interactions** (506 navigate-to / 85 open-overlay / 34 close-overlay), **0 dangling**; no export;
+no master edited.
+
+**Mechanism — Add device — laptop (23 constraint property writes on 22 nodes + 14 `layoutChild`
+writes on 14 nodes).** Frame stays layout-less. Direct (5): `cmp / screen-header` `leftright`/`top`
+(+ `bottom-rule` `leftright`/`top`); hand-built `nav` `left`/`topbottom` (+ `nav-edge`
+`left`/`topbottom`; the 9 bottom-cluster children `nav-footer-div`, `athlete`, `rail-caption`,
+`rail-dot-1…3`, `rail-device-1…3` `left`/`bottom`, top items stay `left`/`top`); `table-backdrop`
+`leftright`/`top`; `scrim` `leftright`/`topbottom`; `dialog-add-device` (hand-built 560 × 644, not a
+shell instance) **`center`/`top`** (`440 → 360 → 232`, the rule `(W − 560) / 2`, drawn y 120 kept).
+Nested: `row-head` (`leftright`/`top`) converted from a layout-less board into a **flex row**
+(padding 0, gaps 0, `alignItems start`, order `h0…h4, div` restored) — `h0` `fill` + `maxWidth
+260`, `h1` `fill` + `maxWidth 300`, `h2` `fill`, `h3` `fix` 220, `h4` `fix` 72, hidden `div`
+`layoutChild.absolute` + `leftright`/`top` at `0, 39`; the 4 `cmp / device-table-row-wide` copies
+`leftright`/`top` and, as on L08, `category` `fill` + `maxWidth 260`, `device` `fill` + `maxWidth
+300` (`connection` already `fill`, `signal-cell` 220 / `priority` 72 fixed, hidden `conn-dot`
+absolute). `cmp / device-row` tiles and the dialog body need no child write (560 stays its drawn
+width).
+
+`Add device — laptop` (1440 drawn / 1280 / 1024):
+
+| measure | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| `cmp / screen-header` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280 × 64 / 1280 × 1** | **1024 × 64 / 1024 × 1** |
+| header `title-block` w / `menu-slot` x | 1036 / 1376 | **876 / 1216** | **620 / 960** |
+| `nav` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| `table-backdrop` | `264, 104` 1152 × 248 | **992 × 248** | **736 × 248** |
+| `row-head` + `div` | 1152 × 40 + 1152 × 1 | **992 × 40 + 992 × 1** | **736 × 40 + 736 × 1** |
+| header cells w (`h0` / `h1` / `h2` / `h3` / `h4`) | 260 / 300 / 300 / 220 / 72 | **233.33 × 3** / 220 / 72 | **148 × 3** / 220 / 72 |
+| 4 × `cmp / device-table-row-wide` (y 40 / 92 / 144 / 196) | 1152 × 52 | **992 × 52** | **736 × 52** |
+| row cells x (category / device / connection / signal / priority) | 0 / 260 / 560 / 860 / 1080 | **0 / 233.33 / 466.67 / 700 / 920** | **0 / 148 / 296 / 444 / 664** |
+| row cell ink max per column | 80.01 / 115.42 / 28.90 / 29.32 / 7.69 | fits 233.33 | fits **148** (slack ≥ 16.6) |
+| `scrim` | 1440 × 900 | **1280 × 900** | **1024 × 900** |
+| `dialog-add-device` | `440, 120` 560 × 644 | **`360`**, 120 | **`232`**, 120 |
+| dialog `note` ink (512 box) | 278.16 × 14.25 | unchanged | unchanged |
+| dialog `btn-cancel` / `btn-pair` x | 464 / 776 | **384 / 696** | **256 / 568** |
+
+**Mechanism — Device fault — laptop (133 constraint property writes on 132 nodes).** Direct (22):
+`cmp / screen-header` + `bottom-rule` `leftright`/`top`; `readiness-strip` `leftright`/`top` with
+its right block `right`/`top` — `divider`, `right-1`, `right-2`, `badge-ready` (`caption`,
+`decision`, `fallback` stay `left`/`top`); `state-legend` `leftright`/`top` (items stay `left`);
+`table` `leftright`/`top`; `btn-add-device` `right`/`top` (inset 80, as on L08: `1200 → 1040 →
+784`, 16 px before the header `menu-slot`); `cmp / nav-rail` + `nav-edge` `left`/`topbottom`;
+`cmp / detail-panel` `right`/`topbottom` (`1096 → 936 → 680`, 320 kept, ends `frame − 24`);
+the 15 frame-level characteristic texts `cc-caption`, `cc-name-0…3`, `cc-val-0…3`, `cc-rule`,
+`cc-erg-caption`, `cc-erg-state`, `cc-erg-body`, `cc-rec-caption`, `cc-rec-state` `right`/`top`
+(right inset 48 for the 272-wide block, 130 for the 190-wide names — they keep the panel's 24 px
+inner inset). Nested (table, 105 nodes): the 5 `table-header-*` `scale`/`top`; `div-header`
+`leftright`/`top`; all 9 rows `row-power … row-fallback-power` `leftright`/`top`; in each row
+`category`, `device`, `device-sub`, `connection`, `connection-sub`, `signal-dot`, `signal`,
+`signal-sub`, `priority`, `priority-sub` `scale`/`top` and `div` `leftright`/`top`.
+
+**Mechanism — Devices — roles and states (119 constraint property writes on 118 nodes).** Direct
+(7): `cmp / screen-header` + `bottom-rule` `leftright`/`top`; `readiness-strip` `leftright`/`top`
+with `divider`, `right-1`, `right-2`, `badge-ready` `right`/`top`; `state-legend` `leftright`/`top`;
+`table` `leftright`/`top`; `btn-add-device` `right`/`top`; `cmp / nav-rail` + `nav-edge`
+`left`/`topbottom`; `cmp / detail-panel` `right`/`topbottom`. Nested (table, 111 nodes): the 5
+`table-header-*` `scale`/`top`, `div-header` `leftright`/`top`, the 9 row copies `leftright`/`top`,
+and in every copy the 10 cells `scale`/`top` (`connection` / `connection-sub` had been `leftright`
+and `signal-dot` / `signal` / `signal-sub` / `priority` / `priority-sub` `right` — overwritten to
+`scale`), `div` already `leftright`/`top`. The rows are copies of `cmp / device-table-row` (a
+layout-less 808 × 56 master, 11 children); the child writes stick per copy (read back on the
+clones) without touching the master.
+
+`Device fault — laptop` and `Devices — roles and states` (1440 drawn / 1280 / 1024) — the two
+frames share the shell, strip, legend, table and panel numbers (DFT rows are hand-built, DRS rows
+are the 9 copies):
+
+| measure | 1440 × 900 (drawn) | 1280 × 900 | 1024 × 900 |
+|---|---|---|---|
+| `cmp / screen-header` / `bottom-rule` | 1440 × 64 / 1440 × 1 | **1280 × 64 / 1280 × 1** | **1024 × 64 / 1024 × 1** |
+| header `title-block` w / `menu-slot` x | 1036 / 1376 | **876 / 1216** | **620 / 960** |
+| `subtitle` ink (16.84 high, 1 line) | 292.77 | unchanged | unchanged (ends 616.77) |
+| `cmp / nav-rail` / `nav-edge` | 240 × 900 / 1 × 900 | unchanged | unchanged |
+| `btn-add-device` | `1200, 12` 160 × 40 | **`1040`**, 12 | **`784`**, 12 |
+| `readiness-strip` | `264, 88` 808 × 88 | **648 × 88** | **392 × 88** |
+| strip `divider` x / `right-1`, `right-2` x / `badge-ready` x | 736 / 760 / 952 | **576 / 600 / 792** | **320 / 344 / 536** |
+| strip `decision` box / ink | 432 / 373.46 × 24.05 | 432 (ends 720) | 432 (ends 720) |
+| `state-legend` | `264, 752` 808 × 40 | **648 × 40** | **392 × 40** |
+| `table` | `264, 192` 808 × 544 | **648 × 544** | **392 × 544** |
+| header columns w (5) | 180 / 280 / 140 / 128 / 80 | **144.36 / 224.55 / 112.28 / 102.65 / 64.16** | **87.33 / 135.84 / 67.92 / 62.10 / 38.81** |
+| header columns x (5) | 264 / 444 / 724 / 864 / 992 | **264 / 408.36 / 632.91 / 745.19 / 847.84** | **264 / 351.33 / 487.17 / 555.09 / 617.19** |
+| 9 rows (y 232 … 680, pitch 56) | 808 × 56 | **648 × 56** | **392 × 56** |
+| `signal-dot` | 6 × 6 | **4.81 × 6** | **2.91 × 6** |
+| `cmp / detail-panel` / `panel-edge` | `1096, 88` 320 × 812 / 1 × 812 | **`936`**, 88 | **`680`**, 88 |
+| `panel-footer` | `1120, 836` 272 × 40 | **`960`**, 836 | **`704`**, 836 |
+| `cc-caption`, `cc-name-0…3` x / w (DFT only) | 1120 / 190 | **960 / 190** | **704 / 190** |
+| `cc-val-0…3` x / w (DFT only) | 1300 / 92 | **1140 / 92** | **884 / 92** |
+| `cc-val` ink right end / `cc-rule` span | 1392 / 1120…1392 | **1232 / 960…1232** | **976 / 704…976** |
+
+**Mechanism — Pair — failed (phone) (17 constraint property writes on 15 nodes).** Direct (7): the
+six column children `cmp / screen-header-phone`, `label-pairing`, `failed-card`,
+`label-options`, `option-power-only`, `note` `leftright`/`top`; `bottom-bar` `leftright`/`bottom`
+(flush bottom as drawn — 756…844). Nested: `failed-card` → `badge-failed` `right`/`top` (inset
+16), `headline`, `reason`, `div`, `kept` `leftright`/`top`, `status-dot` / `name` / `meta` stay
+`left`/`top`; `option-power-only` → `title` `leftright`/`top`, `chevron` `right`/`top` (inset 16);
+`bottom-bar` → `bar` `leftright`/`topbottom` (its constraint read `null`/`top` before; `bar-edge`
+and both slot labels already `leftright`/`top`). `bottom-bar` is the `cmp / bottom-bar-2` copy
+(flex row, `justifyContent end`, padding 16): `slot-secondary` `fill` + `maxWidth 132`,
+`slot-primary` `fix` 200 with `leftMargin 26` — the secondary absorbs the deficit (62 @ 320),
+capped at 132 above 390.
+
+`Pair — failed` (390 drawn / 320 / 480):
+
+| measure | 390 × 844 (drawn) | 320 × 844 | 480 × 844 |
+|---|---|---|---|
+| 6 column children | `16, y` 358 | **288** | **448** |
+| `cmp / screen-header-phone` | `16, 16` 358 × 48 | **288 × 48** | **448 × 48** |
+| header `title-block` w / `action-slot` x | 246 / 330 | **176 / 260** | **336 / 420** |
+| `title` ink | 111.89 × 32.06 (30-high block) | unchanged | unchanged |
+| `failed-card` | `16, 104` 358 × 208 | **288 × 208** | **448 × 208** |
+| `badge-failed` frame x | 278 (80 × 20) | **208** | **368** |
+| `headline` / `reason` / `kept` box w | 326 | **256** | **416** |
+| `reason` ink | 323.88 × 35.83 (2 lines) | **249.02 × 54.84** (3 lines) | **411.65 × 35.84** (2 lines) |
+| `kept` ink (1 line) | 255.13 × 15.54 | 255.13 × 15.55 (0.87 slack) | 255.13 |
+| `option-power-only` | `16, 352` 358 × 96 | **288 × 96** | **448 × 96** |
+| option `title` box w / `chevron` x | 300 / 330 | **230 / 260** | **390 / 420** |
+| `note` ink | 339.06 × 16.84 (1 line) | **268.68 × 34.84** (2 lines) | 339.06 × 16.84 |
+| `bottom-bar` / `bar` / `bar-edge` | `0, 756` 390 × 88 | **320 × 88** | **480 × 88** |
+| `slot-secondary` x, w | 16, 132 | **16, 62** | **106, 132** |
+| `slot-primary` x, w | 174, 200 | **104, 200** | **264, 200** |
+| slot label box w (secondary / primary) | 132 / 200 | **62 / 200** | **132 / 200** |
+
+**Drawn-size read-back.** Baseline snapshot before the first write (156 / 225 / 220 / 33 nodes,
+box + `textBounds` ink + text + visibility + constraints + `layoutChild`); diffed by id in later
+calls after the writes and again after clone cleanup: **0 geometry diffs, 0 ink diffs, 0 text /
+visibility / type diffs** on all four frames. Changed pre-existing nodes: Add device — laptop **22**
+(23 constraint properties) + **14 `layoutChild`** nodes (6 `row-head` children + 4 rows ×
+`category` / `device`), Device fault **132** (133 properties), Devices — roles and states **118**
+(119), Pair — failed **15** (17). Frame boxes/positions and `flex = null` unchanged; direct
+children 5 / 22 / 7 / 7; direct-child constraint histograms: Add device 2 `leftright/top` / 1
+`left/topbottom` / 1 `leftright/topbottom` / 1 `center/top`; Device fault 4 `leftright/top` / 16
+`right/top` / 1 `left/topbottom` / 1 `right/topbottom`; Devices 4 `leftright/top` / 1 `right/top` /
+1 `left/topbottom` / 1 `right/topbottom`; Pair — failed 6 `leftright/top` / 1 `leftright/bottom`.
+Node counts 156 / 225 / 220 / 33 before and after (no board added, removed or reparented).
+
+**Off-canvas clones — `1280 × 900` / `1024 × 900` (laptop), `320 × 844` / `480 × 844` (phone),
+created after the writes at x 20000…30800, y 90000, measured in calls separate from creation and
+from the write, then deleted** (`TMP-ADD-1280/1024`, `TMP-DFT-1280/1024`, `TMP-DRS-1280/1024`,
+`TMP-PRF-320/480`):
+
+| frame | nodes | visible box outside frame | ink outside frame | ink outside parent | ink pairs | wraps (changed) |
+|---|---|---|---|---|---|---|
+| Add device — laptop @1280 | 156 | 0 | 0 | 0 | 3 | 0 |
+| Add device — laptop @1024 | 156 | 0 | 0 | 0 | 7 | 0 |
+| Device fault — laptop @1280 | 225 | 0 | 0 | 0 | 3 | 1 |
+| Device fault — laptop @1024 | 225 | 0 | 0 | 3 | 6 | 16 |
+| Devices — roles and states @1280 | 220 | 0 | 0 | 0 | 3 | 2 |
+| Devices — roles and states @1024 | 220 | 0 | 0 | 3 | 10 | 22 |
+| Pair — failed @320 | 33 | 0 | 0 | 1 | 0 | 2 |
+| Pair — failed @480 | 33 | 0 | 0 | 1 | 0 | 0 (reason 2 lines, ink width 411.65; note 1 line) |
+
+Box-out-of-parent (visible) counts: drawn control 0 / 3 / 3 / 0 (Add device / Device fault /
+Devices / Pair — failed; hidden out-of-parent 2 / 0 / 0 / 1); clones: Add device 0 at both widths,
+Device fault **3 → 8**, Devices **3 → 7**, Pair — failed 0 at both (the 1 ink-out-of-parent on PRF
+is the pre-existing header-phone `title` 32.06 in its 30-high `title-block`). Followed nodes
+(relative box changed at the clone): Add device 44 of 155 at both widths, Device fault 134 of 224,
+Devices 129 of 219, Pair — failed 23 of 32 @320 / 22 of 32 @480. No visible box and no text ink
+leaves any frame at any measured width.
+
+**Findings (left open, not created here).**
+
+- **Both laptop tables scale proportionally and the sub-text wraps below 1440.** The hand-built
+  `table` (DFT) and the layout-less `cmp / device-table-row` copies (DRS) take horizontal `scale`
+  on every column (× 0.802 at 1280, × 0.485 at 1024) because the 5 columns 180 / 280 / 140 / 128 /
+  80 partition the 808 exactly. Wraps (ink height changed): Device fault **1** @1280 (`priority-sub`
+  `fallback: Kickr` 64.54 × 14.25 → **41.21 × 28.25** in the 64.16 box — 0.38 px over its drawn
+  ink), **16** @1024; Devices **2** @1280 (the same + `signal-sub` `power + cadence only` 99.50 →
+  **79.59 × 27.24** in 93.03), **22** @1024. At 1024 the headers `CONNECTION` and `PRIORITY` wrap
+  to 2 lines (ink 66.25 / 35.29 × 28.25, inside their 40-high boxes). Sub-cells: DFT's hand-built
+  texts grow their boxes — `priority-sub` in `row-trainer2` box 38.81 × **42** (3 lines, 14 px
+  past the 56-high row); DRS's copy texts keep the master's 14-high box and centre the ink —
+  `signal-sub` in `row-trainer2` ink 40.55 × 40.24 at y 539.28 → 11.52 px past the row bottom.
+  2-line sub inks stay inside the 56-high row (ends 568.25 / 567.52) and no wrapped cell touches
+  the next row's ink (0 cross-row ink pairs). The 16 / 22 wrapped cells per frame are the price of
+  the 392 column; the one-line floor at 1440 is category 84.39, device 131.92, connection-sub
+  101.89, signal-sub 99.50, priority-sub 64.54 (+ headers 58.65 / 40.38 / 74.57 / 41.19 / 52.75) —
+  key-above-value stacking (R3.1, row 56 → 96) or dropping the signal column below 900 is a
+  composition decision, not a constraint.
+- **The 6 × 6 status dot squashes with its column.** `signal-dot` → **4.81 × 6** @1280, **2.91 ×
+  6** @1024 on both laptop tables. DRS's rows are `cmp / device-table-row` copies and refuse a
+  wrapper (`appendChild` → `Cannot change the structure of a component copy`), and the master is
+  layout-less; a round dot needs the master rebuilt with a dot slot (component card). The
+  hand-built Device fault rows deliberately keep `scale` too, so the two sibling tables do not
+  disagree.
+- **`readiness-strip` left and right blocks collide below 1440 (DFT and DRS).** Drawn: `decision`
+  ink 373.46 (frame x 288 → 661.46) and `fallback` 357.70 on the left, right block `divider` 736 /
+  `right-1`, `right-2` 760 / `badge-ready` 952; the content needs ≈ 742 in the drawn 808, and the
+  strip is **648** at 1280 and **392** at 1024. With the right block `right`-anchored it moves
+  160 / 416 px left: @1280 ink pairs `decision × right-1` (61.1 × 8.0 = 490 px²), `decision ×
+  right-2` (61.1 × 8.3 = 505), `fallback × right-2` (45.3 × 3.0 = 137); @1024 five pairs (`caption
+  × right-1` 208, `decision × right-1` 1219, `decision × right-2` 1114, `decision × badge label`
+  511, `fallback × right-2` 407) plus the table pair `priority-sub × priority` (12.0 × 6.1 = 74 px²,
+  from the 3-line `priority-sub` in `row-trainer2`); `decision` ink ends 5.46 px past the 392 strip
+  (661.46 vs 656) and the `decision` / `fallback` boxes 64 px outside it (288 + 432 = 720). Shrinking the left text boxes would wrap
+  the 22-high `decision` box instead of reflowing the strip; below 1440 the strip needs a taller
+  two-line composition (a composition decision, not a constraint).
+- **`state-legend` overhangs its 392 strip at 1024.** Legend items keep their drawn x (span 0…560
+  strip-local, 648 strip still holds them at 1280); at 1024 `st-lost` (frame 592…732) and
+  `st-readonly-badge` (748…824) hang 76 / 168 px past the 392 strip (ends 656) and `st-lost` ink
+  41.69 px too. The overhang sits in the detail panel's spacer band (y 752…792, no panel ink there
+  → 0 ink pairs; painted behind the panel).
+- **`dialog-add-device` (Add device — laptop) covers the table at both widths** (table 992 / 736;
+  dialog 360…920 / 232…792). Text ink pairs at drawn size: 5 (`device` cell behind the dialog ×
+  `title`, `caption-nearby`, `lbl-t`, `lbl-r`, `meta`); at 1280 **3** (`device × caption-nearby /
+  lbl-r / meta`), at 1024 **7** (`category × title / caption-nearby / lbl-t / meta`, `signal-word
+  × scan-note`, `device × lbl-r / meta`) — the modal-over-table class, all under the 0.6 scrim and
+  the opaque dialog.
+- **`cc-*` texts stay `top`-anchored (DFT).** The 15 characteristic texts follow the panel
+  horizontally (`right`, insets 48 / 130) but keep their drawn y (494…744); on a taller frame the
+  panel's flex column moves `panel-footer` down and leaves that block at its drawn y. Height was
+  not measured on this card (widths only).
+- **Pre-existing overshoots, identical at drawn size:** header-phone `title` ink 32.06 in its
+  30-high `title-block` (PRF, ink-out-of-parent 1 at all widths); hidden `subtitle` 176 / 336 in
+  the phone `title-block` (hidden out-of-parent 1); hidden `rule` 512 wide in two `device-row`
+  tiles (Add device, hidden out-of-parent 2); `badge-ready` `label` box 104 in the 96 badge
+  (DFT/DRS); `btn-change-role` / `btn-forget` labels 0.8 px below their 40-high buttons; rail
+  device texts 14.25 high in 14-high boxes.
+- **Pre-shell chrome unchanged:** Add device carries the hand-built `nav` + `cmp / screen-header`;
+  Device fault and Devices carry `cmp / nav-rail` + `cmp / screen-header` (not
+  `cmp / laptop-shell`); Pair — failed carries `cmp / screen-header-phone` + `cmp / bottom-bar-2`.
+  No `bottom-bar` on the three laptop frames.
+- **Masters untouched.** `cmp / screen-header`, `cmp / nav-rail`, `cmp / detail-panel`,
+  `cmp / device-table-row-wide`, `cmp / device-row`, `cmp / device-table-row`,
+  `cmp / screen-header-phone`, `cmp / bottom-bar-2` carry no edit; `bottom-rule` / `nav-edge` /
+  row-cell / `bar` constraints are per-copy overrides (read back on the clones).
+
+**Traps this pass measured.**
+
+- **`cmp / device-table-row` copies take per-copy constraint writes but refuse structure.** The
+  10 cell writes per copy stuck and behaved on the clones (scale/top + `div` `leftright`); a
+  wrapper around `signal-dot` is impossible on them (`Value not valid: Cannot change the structure
+  of a component copy`, `:appendChild`). The throwing batch had already written the earlier rows
+  (row-power) — re-read the table before resuming instead of re-running blindly.
+- **A throw after `penpot.createBoard()` leaves a root-level board.** The same failed pass left a
+  100 × 100 `Board` at the page root (roots read 171); it was deleted before cloning, and the
+  cleanup check counted 170 again.
+- **`row-head` flex conversion on a layout-less board reproduces the drawn boxes exactly.**
+  `addFlexLayout()` reversed the child order; restored with `insertChild(i, …)`; the absolute
+  `div` needed `layoutChild.absolute = true` + `setParentXY(0, 39)` (and `resize(1152, 1)` guard)
+  to stay a 1152 × 1 rule — all 6 children read delta 0 after the conversion.
+- **Copy rows and hand-built rows wrap differently.** DRS's `device-table-row` copies keep the
+  master's fixed-height sub-text boxes and centre 2–3-line ink (spills equally above and below);
+  DFT's hand-built texts grow their box downwards. Both were measured separately — do not quote
+  one frame's wrap geometry for the other.
+- **`bottom-bar` (PRF) needed only `bar`.** The `cmp / bottom-bar-2` copy already carries the flex
+  row (`slot-secondary` `fill` + `maxWidth 132`, `slot-primary` `fix` 200, `leftMargin 26`); the
+  absolute `bar` had `null`/`top` and gained `leftright`/`topbottom`, `bar-edge` and both labels
+  were already `leftright`.
+
+**Cleanup.** Clones `TMP-ADD-1280`, `TMP-ADD-1024`, `TMP-DFT-1280`, `TMP-DFT-1024`,
+`TMP-DRS-1280`, `TMP-DRS-1024`, `TMP-PRF-320`, `TMP-PRF-480` removed; page back to **170 roots**,
+**0 `TMP-`**, **625 interactions** (506 / 85 / 34), **0 dangling**; source re-read in a later
+call: 156 / 225 / 220 / 33 nodes, 0 geometry / 0 ink / 0 text-visibility diffs, all four
+`flex = null`, direct children 5 / 22 / 7 / 7; no export files written to `docs/penpot/exports`.
