@@ -13,10 +13,12 @@
 use ts_rs::{Config, TS};
 
 use crate::{
-    BlockDto, CapabilitiesDto, DeviceLineDto, ErrorDto, HomeDto, IntervalAvgDto, LibrarySlotDto,
-    LiveReadoutDto, NoticeDto, OverviewBlockDto, PairedDto, PlanDto, PlannedEntryDto, PreRideDto,
-    ProfileBlockDto, ProfileRepeatDto, RepeatControlDto, RideStateDto, SampleDto, SessionStateDto,
-    SignalDto, TargetDto, TargetValueDto, WorkoutLibraryDto, WorkoutProfileDto, WorkoutSummaryDto,
+    BlockDto, CapabilitiesDto, DeviceLineDto, ErrorDto, GraphPointDto, HomeDto, IntervalAvgDto,
+    LibrarySlotDto, LiveReadoutDto, NoticeDto, OverviewBlockDto, PairedDto, PlanDto,
+    PlannedEntryDto, PreRideDto, ProfileBlockDto, ProfileRepeatDto, RepeatControlDto, RideGraphDto,
+    RideStateDto, SampleDto, SessionStateDto, SignalDto, SummaryDto, SummaryIntervalDto,
+    SweetSpotDto, SyncStateDto, TargetDto, TargetValueDto, WorkoutLibraryDto, WorkoutProfileDto,
+    WorkoutSummaryDto, ZoneShareDto,
 };
 
 /// Header of the generated file. No timestamp: the output is deterministic so
@@ -59,6 +61,13 @@ pub fn typescript() -> String {
         SignalDto::decl(&cfg),
         LiveReadoutDto::decl(&cfg),
         SessionStateDto::decl(&cfg),
+        ZoneShareDto::decl(&cfg),
+        SweetSpotDto::decl(&cfg),
+        SummaryIntervalDto::decl(&cfg),
+        GraphPointDto::decl(&cfg),
+        RideGraphDto::decl(&cfg),
+        SyncStateDto::decl(&cfg),
+        SummaryDto::decl(&cfg),
     ];
     let mut out = String::from(HEADER);
     out.push('\n');

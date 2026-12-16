@@ -242,3 +242,141 @@ writtenTargetW: number | null, setpoint: string, enforcing: boolean, samples: nu
  * before GO. The read model arrives with BE-04.
  */
 live: LiveReadoutDto | null, };
+
+export type ZoneShareDto = { 
+/**
+ * The zone word `z1` … `z7` (ANA-11).
+ */
+zone: string, 
+/**
+ * The zone name of style guide §13 (`Active recovery` … `Neuromuscular`).
+ */
+name: string, 
+/**
+ * The whole ride's time in this zone, seconds (warm-up and cool-down included).
+ */
+seconds: number, 
+/**
+ * Share of the ride's zoned time, per-mille 0 … 1000.
+ */
+sharePermille: number, };
+
+export type SweetSpotDto = { 
+/**
+ * The ride's time in the 88–94 % FTP band, seconds.
+ */
+seconds: number, 
+/**
+ * Share of the ride's zoned time, per-mille 0 … 1000.
+ */
+sharePermille: number, };
+
+export type SummaryIntervalDto = { index: number, label: string, durationS: number, 
+/**
+ * The block's target as ridden, watts; a ramp's target is the mean of its endpoints.
+ */
+targetW: number, 
+/**
+ * The interval's average power; `null` with no power source (`N.A.`).
+ */
+avgPowerW: number | null, 
+/**
+ * The interval's average cadence; `null` with no cadence source (`N.A.`).
+ */
+avgCadenceRpm: number | null, 
+/**
+ * The interval's average heart rate; `null` with no heart-rate source (`N.A.`).
+ */
+avgHeartRateBpm: number | null, };
+
+export type GraphPointDto = { tMs: number, powerW: number | null, heartRateBpm: number | null, };
+
+export type RideGraphDto = { points: Array<GraphPointDto>, 
+/**
+ * The lowest power the ride observed; `null` with no power source.
+ */
+minPowerW: number | null, 
+/**
+ * The highest power the ride observed; `null` with no power source.
+ */
+maxPowerW: number | null, 
+/**
+ * The lowest heart rate the ride observed; `null` with no heart-rate source.
+ */
+minHeartRateBpm: number | null, 
+/**
+ * The highest heart rate the ride observed; `null` with no heart-rate source.
+ */
+maxHeartRateBpm: number | null, };
+
+export type SyncStateDto = { 
+/**
+ * The sync destination the row names (SYNC-07).
+ */
+destination: string, 
+/**
+ * `notConfigured` is the only v0.1 state.
+ */
+state: string, };
+
+export type SummaryDto = { rideId: string, 
+/**
+ * Wall-clock start of the ride, epoch milliseconds.
+ */
+startedAtEpochMs: number, 
+/**
+ * Wall-clock end of the ride, epoch milliseconds.
+ */
+endedAtEpochMs: number, 
+/**
+ * The ride's duration as the summary prints it (end − start, BE-05).
+ */
+durationMs: number, 
+/**
+ * The ride is finalised (DATA-02): `Done` and `Quit` render only then (PLT-16).
+ */
+finalised: boolean, 
+/**
+ * Average power over the whole ride; `null` with no power source (`N.A.`).
+ */
+avgPowerW: number | null, 
+/**
+ * Maximum power of the ride; `null` with no power source (`N.A.`).
+ */
+maxPowerW: number | null, 
+/**
+ * Work over the whole ride, kJ; `null` with no power source (`N.A.`).
+ */
+workKj: number | null, 
+/**
+ * Average cadence over the whole ride; `null` with no cadence source (`N.A.`).
+ */
+avgCadenceRpm: number | null, 
+/**
+ * Average heart rate over the whole ride; `null` with no heart-rate source (`N.A.`).
+ */
+avgHeartRateBpm: number | null, 
+/**
+ * The seven zones `z1` … `z7` in order (ANA-11); a zone with no time is still listed.
+ */
+zones: Array<ZoneShareDto>, 
+/**
+ * The Sweet Spot band (88–94 % FTP); `null` when the ride has no power data to zone.
+ */
+sweetSpot: SweetSpotDto | null, 
+/**
+ * The interval table in plan order (WKT-23); empty on a free ride.
+ */
+intervals: Array<SummaryIntervalDto>, 
+/**
+ * The ride's power and heart-rate graph (WKT-23, Q25 = a).
+ */
+graph: RideGraphDto, 
+/**
+ * The devices the ride used (WKT-23), one line each.
+ */
+devices: Array<DeviceLineDto>, 
+/**
+ * The sync state per destination (WKT-23, SYNC-07); `notConfigured` in v0.1.
+ */
+sync: Array<SyncStateDto>, };

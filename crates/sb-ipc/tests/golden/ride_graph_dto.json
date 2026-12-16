@@ -1,0 +1,28 @@
+{
+  "points": [
+    {
+      "tMs": 0,
+      "powerW": 148,
+      "heartRateBpm": 96
+    },
+    {
+      "tMs": 300000,
+      "powerW": 181,
+      "heartRateBpm": 132
+    },
+    {
+      "tMs": 600000,
+      "powerW": 412,
+      "heartRateBpm": 168
+    },
+    {
+      "tMs": 1200000,
+      "powerW": 109,
+      "heartRateBpm": 121
+    }
+  ],
+  "minPowerW": 109,
+  "maxPowerW": 412,
+  "minHeartRateBpm": 96,
+  "maxHeartRateBpm": 168
+}
