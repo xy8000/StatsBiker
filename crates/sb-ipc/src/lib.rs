@@ -585,6 +585,155 @@ pub struct SessionStateDto {
     pub live: Option<LiveReadoutDto>,
 }
 
+// --- Post-ride summary: stats, zones, intervals, graph, devices, sync (RC-03) --
+
+/// One zone of the ride's zone distribution (WKT-23, ANA-11): the whole
+/// ride's time in one of the seven fixed zones, with the share the stacked
+/// bar and the `zone · time · share` table print.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ZoneShareDto {
+    /// The zone word `z1` … `z7` (ANA-11).
+    pub zone: &'static str,
+    /// The zone name of style guide §13 (`Active recovery` … `Neuromuscular`).
+    pub name: String,
+    /// The whole ride's time in this zone, seconds (warm-up and cool-down included).
+    pub seconds: u32,
+    /// Share of the ride's zoned time, per-mille 0 … 1000.
+    pub share_permille: u32,
+}
+
+/// The Sweet Spot "of which" line (WKT-23, ANA-11): the 88–94 % FTP band
+/// inside Z3/Z4, reported under the zone table and never as an eighth
+/// segment.
+///
+/// `null` when the ride has no power data to zone (the same absence that
+/// leaves the power stats `null`); `{ seconds: 0, sharePermille: 0 }` when
+/// the ride was zoned and never entered the band.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SweetSpotDto {
+    /// The ride's time in the 88–94 % FTP band, seconds.
+    pub seconds: u32,
+    /// Share of the ride's zoned time, per-mille 0 … 1000.
+    pub share_permille: u32,
+}
+
+/// One row of the summary's interval table (WKT-23): Block, duration,
+/// target W, average W, average cadence and average HR — no deviation
+/// column (the deviation is a live gauge signal, never a summary statistic).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SummaryIntervalDto {
+    pub index: usize,
+    pub label: String,
+    pub duration_s: u32,
+    /// The block's target as ridden, watts; a ramp's target is the mean of its endpoints.
+    pub target_w: u16,
+    /// The interval's average power; `null` with no power source (`N.A.`).
+    pub avg_power_w: Option<u16>,
+    /// The interval's average cadence; `null` with no cadence source (`N.A.`).
+    pub avg_cadence_rpm: Option<u8>,
+    /// The interval's average heart rate; `null` with no heart-rate source (`N.A.`).
+    pub avg_heart_rate_bpm: Option<u8>,
+}
+
+/// One point of the summary's ride graph (WKT-23, Q25 = a). `tMs` is
+/// ride-relative milliseconds, as the samples were recorded; the core has
+/// already decimated the series to ≤ 1200 min/max points.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct GraphPointDto {
+    pub t_ms: i64,
+    pub power_w: Option<u16>,
+    pub heart_rate_bpm: Option<u8>,
+}
+
+/// The ride's power and heart-rate traces at min/max compression and the
+/// axis ranges the graph prints (WKT-23, UI-16): two channels and no third —
+/// cadence is a number, never a trace (LIVE-10).
+///
+/// A channel the ride had no source for is `null` throughout (points and
+/// min/max alike): the screen draws the other trace only and never axes over
+/// a fabricated zero. `minPowerW` is the observed minimum, not a forced 0 —
+/// the power axis itself starts at 0 W (UI-16).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct RideGraphDto {
+    pub points: Vec<GraphPointDto>,
+    /// The lowest power the ride observed; `null` with no power source.
+    pub min_power_w: Option<u16>,
+    /// The highest power the ride observed; `null` with no power source.
+    pub max_power_w: Option<u16>,
+    /// The lowest heart rate the ride observed; `null` with no heart-rate source.
+    pub min_heart_rate_bpm: Option<u8>,
+    /// The highest heart rate the ride observed; `null` with no heart-rate source.
+    pub max_heart_rate_bpm: Option<u8>,
+}
+
+/// One destination's sync state on the summary (WKT-23, SYNC-07): `state` is
+/// `notConfigured` in v0.1 — a destination that was never configured shows as
+/// not configured, never as an error.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SyncStateDto {
+    /// The sync destination the row names (SYNC-07).
+    pub destination: String,
+    /// `notConfigured` is the only v0.1 state.
+    pub state: &'static str,
+}
+
+/// The post-ride summary (WKT-23, PLT-16, Q25 = a): every figure the 05
+/// Summary screen prints, computed from the stored ride by BE-05.
+///
+/// Every statistic whose source was absent is `null` — `N.A.` on screen,
+/// never a zero (WKT-23). Zones are classified against the ride's own FTP
+/// snapshot and scale (DATA-13), over the whole ride including warm-up and
+/// cool-down. The summary carries no load figure (Q18 = a), no NP/IF/TSS
+/// (DATA-14) and no gap list (WKT-23).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SummaryDto {
+    pub ride_id: String,
+    /// Wall-clock start of the ride, epoch milliseconds.
+    pub started_at_epoch_ms: i64,
+    /// Wall-clock end of the ride, epoch milliseconds.
+    pub ended_at_epoch_ms: i64,
+    /// The ride's duration as the summary prints it (end − start, BE-05).
+    pub duration_ms: i64,
+    /// The ride is finalised (DATA-02): `Done` and `Quit` render only then (PLT-16).
+    pub finalised: bool,
+    /// Average power over the whole ride; `null` with no power source (`N.A.`).
+    pub avg_power_w: Option<u16>,
+    /// Maximum power of the ride; `null` with no power source (`N.A.`).
+    pub max_power_w: Option<u16>,
+    /// Work over the whole ride, kJ; `null` with no power source (`N.A.`).
+    pub work_kj: Option<u32>,
+    /// Average cadence over the whole ride; `null` with no cadence source (`N.A.`).
+    pub avg_cadence_rpm: Option<u8>,
+    /// Average heart rate over the whole ride; `null` with no heart-rate source (`N.A.`).
+    pub avg_heart_rate_bpm: Option<u8>,
+    /// The seven zones `z1` … `z7` in order (ANA-11); a zone with no time is still listed.
+    pub zones: Vec<ZoneShareDto>,
+    /// The Sweet Spot band (88–94 % FTP); `null` when the ride has no power data to zone.
+    pub sweet_spot: Option<SweetSpotDto>,
+    /// The interval table in plan order (WKT-23); empty on a free ride.
+    pub intervals: Vec<SummaryIntervalDto>,
+    /// The ride's power and heart-rate graph (WKT-23, Q25 = a).
+    pub graph: RideGraphDto,
+    /// The devices the ride used (WKT-23), one line each.
+    pub devices: Vec<DeviceLineDto>,
+    /// The sync state per destination (WKT-23, SYNC-07); `notConfigured` in v0.1.
+    pub sync: Vec<SyncStateDto>,
+}
+
 impl From<&RepeatControl> for RepeatControlDto {
     fn from(control: &RepeatControl) -> Self {
         Self {

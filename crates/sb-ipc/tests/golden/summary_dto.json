@@ -1,0 +1,147 @@
+{
+  "rideId": "ride-7f3a",
+  "startedAtEpochMs": 1797444000000,
+  "endedAtEpochMs": 1797445200000,
+  "durationMs": 1200000,
+  "finalised": true,
+  "avgPowerW": 196,
+  "maxPowerW": 412,
+  "workKj": 235,
+  "avgCadenceRpm": 88,
+  "avgHeartRateBpm": 142,
+  "zones": [
+    {
+      "zone": "z1",
+      "name": "Active recovery",
+      "seconds": 60,
+      "sharePermille": 50
+    },
+    {
+      "zone": "z2",
+      "name": "Endurance",
+      "seconds": 300,
+      "sharePermille": 250
+    },
+    {
+      "zone": "z3",
+      "name": "Tempo",
+      "seconds": 540,
+      "sharePermille": 450
+    },
+    {
+      "zone": "z4",
+      "name": "Threshold",
+      "seconds": 240,
+      "sharePermille": 200
+    },
+    {
+      "zone": "z5",
+      "name": "VO₂max",
+      "seconds": 60,
+      "sharePermille": 50
+    },
+    {
+      "zone": "z6",
+      "name": "Anaerobic",
+      "seconds": 0,
+      "sharePermille": 0
+    },
+    {
+      "zone": "z7",
+      "name": "Neuromuscular",
+      "seconds": 0,
+      "sharePermille": 0
+    }
+  ],
+  "sweetSpot": {
+    "seconds": 480,
+    "sharePermille": 400
+  },
+  "intervals": [
+    {
+      "index": 0,
+      "label": "Warm-up",
+      "durationS": 300,
+      "targetW": 150,
+      "avgPowerW": 152,
+      "avgCadenceRpm": 85,
+      "avgHeartRateBpm": 118
+    },
+    {
+      "index": 1,
+      "label": "Sweet Spot 1",
+      "durationS": 600,
+      "targetW": 180,
+      "avgPowerW": 181,
+      "avgCadenceRpm": 89,
+      "avgHeartRateBpm": 148
+    },
+    {
+      "index": 2,
+      "label": "Cool-down",
+      "durationS": 300,
+      "targetW": 110,
+      "avgPowerW": 109,
+      "avgCadenceRpm": 82,
+      "avgHeartRateBpm": 121
+    }
+  ],
+  "graph": {
+    "points": [
+      {
+        "tMs": 0,
+        "powerW": 148,
+        "heartRateBpm": 96
+      },
+      {
+        "tMs": 300000,
+        "powerW": 181,
+        "heartRateBpm": 132
+      },
+      {
+        "tMs": 600000,
+        "powerW": 412,
+        "heartRateBpm": 168
+      },
+      {
+        "tMs": 1200000,
+        "powerW": 109,
+        "heartRateBpm": 121
+      }
+    ],
+    "minPowerW": 109,
+    "maxPowerW": 412,
+    "minHeartRateBpm": 96,
+    "maxHeartRateBpm": 168
+  },
+  "devices": [
+    {
+      "id": "ble:aa:bb:cc:dd:ee:ff",
+      "name": "Wahoo Kickr",
+      "role": "control",
+      "state": "ready",
+      "control": true,
+      "power": true,
+      "cadence": true,
+      "heartRate": false,
+      "ready": true
+    },
+    {
+      "id": "ble:11:22:33:44:55:66",
+      "name": "Polar H10",
+      "role": "heartRate",
+      "state": "ready",
+      "control": false,
+      "power": false,
+      "cadence": false,
+      "heartRate": true,
+      "ready": true
+    }
+  ],
+  "sync": [
+    {
+      "destination": "Intervals.icu",
+      "state": "notConfigured"
+    }
+  ]
+}

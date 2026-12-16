@@ -45,6 +45,13 @@ fn every_dto_is_present() {
         "SignalDto",
         "LiveReadoutDto",
         "SessionStateDto",
+        "ZoneShareDto",
+        "SweetSpotDto",
+        "SummaryIntervalDto",
+        "GraphPointDto",
+        "RideGraphDto",
+        "SyncStateDto",
+        "SummaryDto",
     ] {
         assert!(
             COMMITTED.contains(&format!("export type {name} = ")),
