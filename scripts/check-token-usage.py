@@ -10,7 +10,11 @@ This gate checks the union:
      it may not redefine a generated token);
   2. every name follows the naming rule (dots -> dashes, no prefix) and starts
      with one of the token families the style guide defines;
-  3. every `var(--name)` reference under ui/src resolves in the union;
+  3. every `var(--name)` reference under ui/src resolves in the union, or in
+     the layout custom properties defined in ui/src/theme/base.css (the NFR-63
+     grid primitive; layout properties, not design tokens, so the naming and
+     family rules do not apply to them - their literals are still banned by
+     rule 5);
   4. the 23 style-guide names missing from the Penpot catalog (plus the three
      easing curves of §11) are present in the union;
   5. hand-written UI code (everything outside the two theme files) carries no
@@ -38,6 +42,7 @@ UI_SRC = ROOT / "ui" / "src"
 THEME_DIR = UI_SRC / "theme"
 GENERATED = THEME_DIR / "tokens.generated.css"
 SEMANTIC = THEME_DIR / "semantic.css"
+BASE = THEME_DIR / "base.css"
 STYLE_GUIDE = ROOT / "docs" / "style-guide.md"
 EXPORTER = ROOT / "scripts" / "export-tokens.py"
 
@@ -154,6 +159,12 @@ def check_tree(ui_src: Path, semantic_names_required: list[str]) -> tuple[list[s
         )
 
     union = gen_set | sem_set
+    # Layout custom properties (the NFR-63 grid) are defined next to the
+    # breakpoints that change them, in base.css. They resolve references under
+    # ui/src but are not part of the design-token naming rules, and rule 5 still
+    # bans literals in that file.
+    base_defs = set(parse_definitions(BASE)) if BASE.is_file() else set()
+    resolvable = union | base_defs
 
     # 2. naming rule and family
     for label, names in (("tokens.generated.css", gen_set), ("semantic.css", sem_set)):
@@ -173,7 +184,7 @@ def check_tree(ui_src: Path, semantic_names_required: list[str]) -> tuple[list[s
                 continue
             for name in REF_RE.findall(line):
                 refs += 1
-                if name not in union:
+                if name not in resolvable:
                     rel = path.relative_to(ui_src)
                     errors.append(f"{rel}:{number}: {name} is not in the code token set")
 
@@ -210,6 +221,7 @@ def self_test() -> int:
             + "  --motion-base: 180ms;\n}\n"
         )
         (theme / "semantic.css").write_text(base_semantic, encoding="utf-8")
+        (theme / "base.css").write_text(":root { --grid-columns: 4; }\n", encoding="utf-8")
         cases: list[tuple[str, Callable[[], list[str]]]] = []
 
         def unknown_ref() -> list[str]:
@@ -239,11 +251,28 @@ def self_test() -> int:
             (theme / "semantic.css").write_text(base_semantic, encoding="utf-8")
             return errs
 
+        def layout_var_typo() -> list[str]:
+            (tmp / "component.css").write_text(
+                ".sb-grid { gap: var(--grid-colums); }\n", encoding="utf-8"
+            )
+            errs, _ = check_tree(tmp, REQUIRED_SEMANTIC)
+            (tmp / "component.css").unlink()
+            return errs
+
+        def layout_var_ok() -> list[str]:
+            (tmp / "component.css").write_text(
+                ".sb-grid { gap: var(--grid-columns); }\n", encoding="utf-8"
+            )
+            errs, _ = check_tree(tmp, REQUIRED_SEMANTIC)
+            (tmp / "component.css").unlink()
+            return errs
+
         cases = [
             ("unknown var() reference", unknown_ref),
             ("semantic redefines generated token", redefinition),
             ("literal hex in component CSS", literal_hex),
             ("required semantic token missing", missing_semantic),
+            ("misspelt base.css layout var()", layout_var_typo),
         ]
         caught = 0
         for label, probe in cases:
@@ -253,8 +282,13 @@ def self_test() -> int:
                 print(f"  caught: {label}")
             else:
                 print(f"  MISSED: {label}", file=sys.stderr)
+        ok = layout_var_ok()
+        if ok:
+            print("  accepted: base.css layout var() reference")
+        else:
+            print("  MISSED: base.css layout var() reference", file=sys.stderr)
         print(f"token lint self-test: {caught}/{len(cases)} planted violations caught")
-        return 0 if caught == len(cases) else 1
+        return 0 if caught == len(cases) and ok else 1
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
