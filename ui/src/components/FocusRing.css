@@ -1,0 +1,46 @@
+/* cmp / focus-ring -> FocusRing
+ *
+ * docs/penpot/focus.md R1–R4: the ring is 2 px in color.focus.ring (the
+ * resolution of --color-focus-ring), sits 2 px outside the control's box and
+ * never resizes, moves or re-fills the control. Those two numbers and the
+ * declaration are the same pair as :focus-visible in theme/base.css — the
+ * geometry is fixed by the design file, and the token lint exempts an
+ * outline declaration that carries var(--color-focus-ring).
+ *
+ * R4 (radius = the control's own radius + the offset arithmetic) falls out of
+ * CSS: outline follows border-radius, so the `radius` attribute simply names
+ * the target's radius token. The ring is an overlay: absolute, never a click
+ * target, hidden until `visible` is set (R3).
+ */
+
+.sb-focus-ring {
+  position: absolute;
+  pointer-events: none;
+  border-radius: var(--radius-md);
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
+
+.sb-focus-ring:not([visible]) {
+  display: none;
+}
+
+.sb-focus-ring[radius="none"] {
+  border-radius: var(--radius-none);
+}
+
+.sb-focus-ring[radius="sm"] {
+  border-radius: var(--radius-sm);
+}
+
+.sb-focus-ring[radius="md"] {
+  border-radius: var(--radius-md);
+}
+
+.sb-focus-ring[radius="lg"] {
+  border-radius: var(--radius-lg);
+}
+
+.sb-focus-ring[radius="pill"] {
+  border-radius: var(--radius-pill);
+}

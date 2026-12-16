@@ -1,0 +1,29 @@
+/* Shared geometry of the chrome slot controls — the back chevron and the
+ * header action of cmp / screen-header and cmp / screen-header-phone.
+ *
+ * The control is a native <button type="button"> (base.css resets its fill,
+ * border and font); the focus ring is the global :focus-visible rule. Size
+ * follows NFR-63: --density-target-min is 44 px in analysis density and
+ * 56 px in workout density, so the touch target is never under 44 px.
+ * Colour is color.text.secondary — chrome, not a value (style-guide §2).
+ */
+
+.sb-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  inline-size: var(--density-target-min);
+  block-size: var(--density-target-min);
+  padding: 0;
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--easing-standard);
+}
+
+.sb-icon-button__glyph {
+  font-size: var(--type-title-section);
+  font-weight: 600;
+  line-height: 1;
+}

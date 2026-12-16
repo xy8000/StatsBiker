@@ -1,16 +1,22 @@
-// ButtonPrimary DOM tests (UI-03): render, click, disabled state, keyboard
-// activation, attribute reflection, and the CSS token contract (every value a
-// token; emphasis only through --action-primary-*).
+// ButtonPrimary DOM tests (UI-03, shared box from UI-04): render, click,
+// disabled state, keyboard activation, attribute reflection, and the CSS token
+// contract (every value a token; emphasis only through --action-primary-*;
+// the shared box in lib/button.css).
 
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import {
+  colourLiterals,
+  readCss,
+  stripComments,
+  unresolvedVars
+} from "../../tests/css-contract";
 import { buttonPrimaryFixture } from "../../tests/fixtures/button-primary";
 import { t } from "../copy/strings";
 import { ButtonPrimary } from "./ButtonPrimary";
 
-// Vitest rewrites import.meta.url inside src; the test runs from ui/.
-const cssSource = readFileSync(resolve(process.cwd(), "src/components/ButtonPrimary.css"), "utf8");
+const variantCss = stripComments(readCss("src/components/ButtonPrimary.css"));
+const baseCss = stripComments(readCss("src/lib/button.css"));
+const allCss = `${variantCss}\n${baseCss}`;
 
 const flush = async (): Promise<void> => {
   await Promise.resolve();
@@ -46,6 +52,7 @@ describe("ButtonPrimary rendering", () => {
     await flush();
 
     expect(el.classList.contains("sb-button-primary")).toBe(true);
+    expect(el.classList.contains("sb-button")).toBe(true);
     expect(el.getAttribute("role")).toBe("button");
     expect(el.getAttribute("tabindex")).toBe("0");
     expect(el.getAttribute("aria-disabled")).toBeNull();
@@ -201,11 +208,9 @@ describe("ButtonPrimary keyboard activation", () => {
 });
 
 describe("ButtonPrimary stylesheet", () => {
-  const clean = cssSource.replace(/\/\*[\s\S]*?\*\//g, "");
-
   it("resolves only tokens (no literal colour, size or duration)", () => {
-    expect(clean).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
-    expect(clean).not.toMatch(/\b\d+(?:\.\d+)?(?:px|rem|em|ms)\b/);
+    expect(colourLiterals(allCss)).toEqual([]);
+    expect(allCss).not.toMatch(/\b\d+(?:\.\d+)?(?:px|rem|em|ms)\b/);
   });
 
   it("takes action emphasis only from --action-primary-* and --action-disabled-*", () => {
@@ -217,12 +222,17 @@ describe("ButtonPrimary stylesheet", () => {
       "--action-disabled-fill",
       "--action-disabled-border",
       "--action-disabled-label",
-      "--density-control-height",
-      "--density-target-min"
+      "--action-disabled-weight"
     ]) {
-      expect(clean).toContain(`var(${token})`);
+      expect(variantCss).toContain(`var(${token})`);
     }
-    expect(clean).not.toContain("--color-accent");
-    expect(clean).not.toContain("--action-secondary");
+    expect(variantCss).not.toContain("--color-accent");
+    expect(variantCss).not.toContain("--action-secondary");
+  });
+
+  it("takes the shared box from the density tokens of lib/button.css", () => {
+    expect(baseCss).toContain("var(--density-control-height)");
+    expect(baseCss).toContain("var(--density-target-min)");
+    expect(unresolvedVars(allCss)).toEqual([]);
   });
 });
