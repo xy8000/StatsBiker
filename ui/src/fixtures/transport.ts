@@ -19,26 +19,35 @@ import homeStateFixture from "../../tests/fixtures/home-state.json";
 import pairedFixture from "../../tests/fixtures/paired.json";
 import preRideCheckFixture from "../../tests/fixtures/pre-ride-check.json";
 import sessionStateFixture from "../../tests/fixtures/session-state.json";
+import sessionStateNoticeFixture from "../../tests/fixtures/session-state-notice.json";
 import setRepeatsFixture from "../../tests/fixtures/set-repeats.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import type { ErrorDto, Transport } from "../ipc";
 
 /** The fixture sets a `?fixture=` value may name. */
-export const FIXTURE_SETS = ["default"] as const;
+export const FIXTURE_SETS = ["default", "notice"] as const;
 
 export type FixtureSetName = (typeof FIXTURE_SETS)[number];
 
+const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
+  capabilities: capabilitiesFixture,
+  home_state: homeStateFixture,
+  pair_trainer: pairedFixture,
+  session_state: sessionStateFixture,
+  workout_library: workoutLibraryFixture,
+  choose_workout: chooseWorkoutFixture,
+  set_repeats: setRepeatsFixture,
+  pre_ride_check: preRideCheckFixture
+};
+
 const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
-  default: {
-    capabilities: capabilitiesFixture,
-    home_state: homeStateFixture,
-    pair_trainer: pairedFixture,
-    session_state: sessionStateFixture,
-    workout_library: workoutLibraryFixture,
-    choose_workout: chooseWorkoutFixture,
-    set_repeats: setRepeatsFixture,
-    pre_ride_check: preRideCheckFixture
-  }
+  default: DEFAULT_TABLE,
+  // The notice set (UI-14, NTC-01..NTC-04): the same ride with one actionable
+  // warning notice raised at the fixture's elapsed time and standing — the 04
+  // Workout notice dialog open with the full 8 s on its caption and the
+  // standing status row in the gauge's free lower band behind it. Used by the
+  // notice box-stability measurement (NFR-27) and the PW-01 harness.
+  notice: { ...DEFAULT_TABLE, session_state: sessionStateNoticeFixture }
 };
 
 export function isFixtureSetName(value: string): value is FixtureSetName {

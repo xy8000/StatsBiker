@@ -476,11 +476,15 @@ npm run build && npx vite preview --port 4173 # the built dist, same query
 | Parameter | Values | Meaning |
 |---|---|---|
 | `route` | `home`, `choose`, `preRide`, `workout`, `summary` | start route (default `home`) |
-| `fixture` | a set name from `FIXTURE_SETS` (`default`) | answer ipc from the fixtures for this mount |
+| `fixture` | a set name from `FIXTURE_SETS` (`default`, `notice`) | answer ipc from the fixtures for this mount |
 
 An unknown route or fixture shows the error state with the diagnostic in its
 body. `parseHarness(search)` reads the query; the shell's `route` and
-`fixture` attributes are the seam tests use.
+`fixture` attributes are the seam tests use. `notice` (UI-14) answers the same
+ride with one actionable, standing warning notice raised at the fixture's
+`elapsedMs` (`session-state-notice.json`): `?route=workout&fixture=notice`
+shows the notice dialog open with its 8 s caption and the standing row behind
+it.
 
 ### The error state
 
@@ -935,3 +939,102 @@ cases, `src/ride/RideHeader.test.ts` (title block, subtitle override, no
 target block), `tests/workout-screen-css.test.ts` and the six-width
 390 × 844 measurement above (no Playwright spec added — PW-01's harness branch
 is not merged, as for UI-10/UI-11/UI-12).
+
+## 04 Workout — notices: standing row, dialog and 8 s cooldown (UI-14)
+
+The notice surfaces of 04 Workout (plan §3 order 18; NTC-01, NTC-02, NTC-04,
+NFR-27, NFR-30, DSN-03) and three contract components landed here — **`Notice`**
+(`cmp / notice-row`, `src/components/Notice.ts` + `.css`), **`NoticeDialog`**
+(`cmp / notice-dialog`) and **`DialogShell`** (`cmp / dialog-shell`), all three
+baseline entries removed.
+
+| Surface | Source | Rule |
+|---|---|---|
+| gauge badge (`NoticeBadge`, UI-12) | `live.notices` | unchanged: up while a notice stands or is open, tone of the primary notice, count pill when more than one. Tapping it opens the running announcement again, or — once the announcement has cleared — asks for a fresh occurrence (one `sb-action { name: "reopen", noticeId }`) |
+| standing status row (`<sb-notice>`) | `live.notices`, `standing === true`, open | the `Notice` row inside the **gauge's free lower band** (`fixes-2026-12-13-anchor.md`: 44 high at gauge-local 228, 8 px above the 280 px gauge box → `position: absolute; inset-block-end: 8px; inset-inline: 0`), absolutely placed, so a standing state never moves the gauge, the progress bar or the value rows. Attached only while it stands (gone when the record resolves); no cooldown, **no action slots**; a tap re-emits `sb-action { name: "reopen", noticeId }` |
+| announcement dialog (`NoticeDialog` in `DialogShell`) | `live.notices`, `clearsAtMs`, `elapsedMs`, `actionability` | the shell is the fixed scrim + centred card (`min(frameW − 32, 406)`); a fresh occurrence (`noticeOccurrenceKey = id@raisedAtMs`) opens it by itself, the rider's scrim tap (`dismiss`, style-guide §18 "not now") closes it for that occurrence only, a tapped action slot (`pause` / `sim`) takes effect at once and steps the dialog aside. **Two fixed slots Pause then Sim, equal size**, while `actionability == "actionable"`; **no action group at all** while `"recoverable"` (the group is detached → zero buttons in the card) |
+| 8 s cooldown | `clearsAtMs − elapsedMs` | recomputed from every 100 ms poll — the caption prints the whole seconds left rounded up (`Clears itself in 8 s · logs cleared automatically`) and the 2 px track fills `remaining / (clearsAtMs − raisedAtMs)`. Nothing the dialog does restarts, extends or freezes it (no dialog-owned timer at all); at `elapsedMs === clearsAtMs` the announcement is no longer live and the dialog closes by itself with no user action. While the DSN-14 pause card is up the dialog steps behind it and returns on resume if the 8 s still run |
+
+**Components.** `Notice` (`cmp / notice-row`, 358 × 44, `Tone = danger | info |
+success | warning`): one native `<button type="button">` row — 8 × 8 tone dot
+at 8, 18, `label` 12/600 at 24, 5, `cause` 11/400 at 24, 25, `radius.none`
+(style-guide §5); props `tone`, `label`, `cause`, `action`; one bubbling
+`sb-action { name }` per tap. `NoticeDialog` (`cmp / notice-dialog`, 358 × 228,
+column 24 + 66 + 44 + 12 + 2 + 4 × 12 + 2 × 16): head = 16 × 16 tone triangle
+with the 12/600 `!` in `bg.canvas` + title 18/600; body 15/400 on
+`text.secondary`; the two 44-high slots from a 2-column grid 8 px apart,
+`radius.md`, emphasis only from `--action-primary-*` / `--action-secondary-*`
+(NTC-04 — no hard-coded primary style); caption 11/400 over the 2 px track in
+the tone colour; `role="dialog" aria-modal="true" aria-labelledby` the title;
+props `tone`, `title`, `body`, `actionability`, `pause-name`, `sim-name`,
+`countdown-ms` (null hides caption + track), `cooldown-ms`. `DialogShell`
+(`cmp / dialog-shell`, 390 × 844): `position: fixed; inset: 0` host that paints
+`--color-overlay-scrim` and centres a `cardSlot` capped at 406 px; a tap on the
+scrim (never inside the card) emits `sb-action { name: dismissName }` (default
+`dismiss`).
+
+**Helpers exported from `Workout.ts`** (tested in `Workout.test.ts`):
+`activeAnnouncement`, `standingNotice`, `noticeRemainingMs`,
+`noticeCooldownMs`, `noticeCountdownSeconds`, `noticeOccurrenceKey`,
+`NOTICE_COOLDOWN_MS` (plus `WORKOUT_ACTIONS.reopen/sim/dismiss`).
+
+**Fixture set.** `FIXTURE_SETS` gained `notice` — `session-state-notice.json`
+(the same ride with one actionable, standing warning notice raised at
+`elapsedMs`, clearing 8 s later) — for the visual check and the PW-01 notice
+box-stability helper: `?route=workout&fixture=notice`.
+
+**Recorded conflicts (PR body).**
+
+- **Recoverable dialog's exit.** NTC-02 says the recoverable dialog shows
+  "nothing but the description and a dismiss", style-guide §9 and the
+  `DSN-03 · Recoverable — phone` frame draw a `Dismiss` control, and Q12
+  forbids any action while the fault is recoverable. Card UI-14 is explicit —
+  "two fixed slots Pause then Sim when `actionability == "actionable"` and
+  **no action group at all** when recoverable", acceptance "recoverable
+  renders zero action controls" — so the recoverable card renders no button
+  at all and closes itself at `clearsAtMs` (or on a scrim tap). The DSN-03
+  recoverable card is 358 × 228 at the master's fixed height; this card
+  shrinks by the 56 px the detached action group occupied (content-driven
+  height).
+- **Caption copy.** The DSN-03 frames' phase/lifecycle captions (`Warm-up ·
+  not recoverable — Pause/Sim`, `Clears in 5 s · escalated · logs cleared
+  automatically`, `Auto-resolving · clears in 5 s · raised`) are not drawn:
+  UI-14's card fixes the caption to `Clears itself in 8 s · logs cleared
+  automatically`. `NoticeDto.phase`, `.tone` and `.state` stay unrendered here;
+  the tone flag is UI-17's.
+- **`DSN-03 · Resolved — phone` success row** (`1 cleared this ride`): a
+  resolved record is neither standing nor announced, so the phone shows no row
+  and no dialog for it (the badge's cleared token from UI-12 is the surface's
+  only resolved state). Not in UI-14's scope.
+- **`Notice` label step.** The contract record says `text-block/label` 12/600
+  (`component-inventory.md` measured 13/600 on the 2026-12-12 variant
+  masters). The contract wins: `--type-label` at 600.
+- **Playwright.** PW-01's harness branch is not merged on this branch; the
+  NFR-27 box-stability check is the DOM snapshot test (`gauge`/`gauge-region`/
+  `progress bar`/`stats` `outerHTML` + class lists + no inline style, open vs
+  closed) plus a real-browser measurement at 390 × 844 (see below).
+
+Tests: `src/components/Notice.test.ts`, `NoticeDialog.test.ts`,
+`DialogShell.test.ts` (DOM + stylesheet contract), the UI-14 groups in
+`src/screens/Workout.test.ts` (dialog open with copy and 8 s, the two slots in
+order and equal size, slot tap emits and steps aside, recoverable = zero action
+controls, the countdown closing at `clearsAtMs` with no tap, dismiss + badge
+reopen without restarting the clock, fresh vs dismissed occurrence, the
+standing row with no action slots, row removed on resolve, `reopen` + fresh
+occurrence, badge reopen request, the box-identical open/closed snapshot, the
+pause-card priority, and the helper maths), `tests/notice-components-css.test.ts`,
+`tests/workout-screen-css.test.ts` and the notice fixture set in
+`src/fixtures/transport.test.ts`.
+
+Real-browser measurement (390 × 844, `?route=workout&fixture=notice`, headless
+Chromium via `vite preview`): `scrollWidth 390 = clientWidth`, `scrollHeight
+844 = clientHeight`; dialog card 358 × 208 at (16, 318) — centred
+(y 318 … 526, centre 422); slots Pause 158 × 44 at (33, 427) and Sim 158 × 44
+at (199, 427) (8 px apart); caption `Clears itself in 8 s · logs cleared
+automatically`, track fill 100 %. Opening/closing by a real scrim click left
+gauge-region (16, 88, 358, 280), gauge, progress bar (16, 384, 358, 12), stats
+(16, 412, 358, 263.92), all five value rows, the control band and the action
+bar pixel-identical — only `shellHidden` changed. The standing row rendered at
+(16, 312, 358, 48) in the gauge's lower band (a wrapped cause grows the row
+upward inside the free band, still clear of the gauge's ink at gauge-local
+218).

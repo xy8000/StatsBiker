@@ -366,3 +366,25 @@
   border-color: var(--color-status-warning);
   color: var(--color-status-warning);
 }
+
+/* ---- the notice surfaces: standing row and announcement dialog (UI-14) --- */
+
+/* The phone standing status row (NTC-01): the 44-high `Notice` row sits in
+ * the gauge's free lower band — fixes-2026-12-13-anchor.md: gauge-local y 228
+ * in the 280-high gauge box, i.e. 8 px above its bottom edge, x 0..358. It is
+ * absolutely placed inside the gauge region, so a standing state never moves
+ * the gauge, the progress bar or the value rows (NFR-27). */
+.sb-screen-workout__notice-row {
+  position: absolute;
+  inset-block-end: 8px;
+  inset-inline: 0;
+}
+
+/* The notice dialog (NTC-02): `NoticeDialog` inside `DialogShell` — the shell
+ * draws the fixed scrim and centres the card, so opening or closing it takes
+ * no space from the screen behind it (NFR-27). Above the DSN-14 pause scrim
+ * should both ever be in the DOM; the screen hides the notice dialog while the
+ * pause card is up. */
+.sb-screen-workout .sb-screen-workout__notice-shell {
+  z-index: 2;
+}

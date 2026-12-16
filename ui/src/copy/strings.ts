@@ -28,6 +28,7 @@ export const strings = {
     quit: "Quit",
     save: "Save",
     pause: "Pause",
+    sim: "Sim",
     next: "Next"
   },
   components: {
@@ -192,6 +193,26 @@ export const strings = {
       label: "Notices",
       mark: "!",
       clearedCount: "1"
+    },
+    // cmp / notice-row — the standing notice row of the phone status row and
+    // the laptop rail (NTC-01, UI-14): the master's sample label and cause
+    // (`Stale · 18 s` / `last sample 18 s ago`).
+    notice: {
+      label: "Stale · 18 s",
+      cause: "last sample 18 s ago"
+    },
+    // cmp / notice-dialog — the phone notice dialog (NTC-01, NTC-02, NTC-04,
+    // UI-14): the master's sample title, body, severity mark, the two fixed
+    // slot labels (Pause, Sim) and the cooldown caption's two halves — the
+    // number between them is the seconds left from clearsAtMs − elapsedMs.
+    noticeDialog: {
+      title: "ERG target not taken",
+      body: "The trainer accepted the target but power did not follow for 28 s.",
+      mark: "!",
+      pause: "Pause",
+      sim: "Sim",
+      clearsIn: "Clears itself in",
+      clearsSuffix: "s · logs cleared automatically"
     },
     // cmp / stat-power — the master's sample copy (label, value, unit, delta).
     statPower: {

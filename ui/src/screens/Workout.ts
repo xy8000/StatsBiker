@@ -59,6 +59,27 @@
 // step_scale, finish_ride and the mid-workout mode switch) arrives with
 // BE-06/UI-22, and the guarded mid-workout exit with UI-22.
 //
+// The notice surfaces (UI-14; NTC-01, NTC-02, NTC-04, NFR-27, NFR-30, DSN-03):
+//   - the announcement shows in the `<sb-notice-dialog>` inside the
+//     `<sb-dialog-shell>` (the scrim and the centred card) — a fixed overlay,
+//     so the gauge, the progress bar and the value rows behind it never move
+//     (NFR-27). A fresh occurrence (new `raisedAtMs`) opens it by itself; the
+//     two fixed slots Pause then Sim render while `actionability ==
+//     "actionable"` and no action group at all while recoverable (NTC-04);
+//   - the 8 s cooldown is `clearsAtMs − elapsedMs`, recomputed from every
+//     poll: nothing the dialog does restarts, extends or freezes it, and at
+//     the deadline the announcement is no longer live so the dialog closes
+//     itself with no tap (NTC-01, NTC-02);
+//   - the standing state — a condition that outlasts its announcement — is
+//     the `<sb-notice>` row inside the gauge's free lower band
+//     (fixes-2026-12-13-anchor.md: gauge-local 228, 8 px above the gauge's
+//     bottom edge): no cooldown of its own, no action slots, and a tap asks
+//     for a fresh announcement occurrence (one `sb-action { name: "reopen",
+//     noticeId }` re-emit); its scrim tap (`dismiss`) closes the dialog for
+//     that occurrence only, and the badge reopens a running announcement.
+//     No ipc.ts wrapper is added: the reopen command wiring arrives with
+//     BE-06/UI-22.
+//
 // Recorded conflicts / gaps (PR body):
 //   - Card UI-13 puts the `SegmentedControl` "in the bottom control zone
 //     (DSN-04: 176 x 40, 10 px above the action row)". That is the pre-
@@ -91,7 +112,10 @@
 import "./Workout.css";
 import { BottomBarTwoAction } from "../components/BottomBarTwoAction";
 import { DialogForm } from "../components/DialogForm";
+import { DialogShell } from "../components/DialogShell";
+import { Notice } from "../components/Notice";
 import { NoticeBadge, type NoticeTone } from "../components/NoticeBadge";
+import { NoticeDialog } from "../components/NoticeDialog";
 import { ScaleStepper } from "../components/ScaleStepper";
 import {
   SegmentedControl,
@@ -111,9 +135,12 @@ import { RideHeader } from "../ride/RideHeader";
 import { ZoneProgressBar } from "../ride/ZoneProgressBar";
 import type { ScreenContext } from "./screen";
 
-/** The sb-action names the workout screen emits or forwards (UI-13). */
+/** The sb-action names the workout screen emits or forwards (UI-13, UI-14). */
 export const WORKOUT_ACTIONS = {
   notice: "notice",
+  reopen: "reopen",
+  sim: "sim",
+  dismiss: "dismiss",
   next: "next",
   pause: "pause",
   resume: "resume",
@@ -172,6 +199,96 @@ export function noticeSummary(
 /** A free ride: no plan, no target, no zones (WKT-26). */
 export function isFreeRide(dto: SessionStateDto | null): boolean {
   return dto?.live?.freeRide === true;
+}
+
+// ---- notices: the standing row and the 8 s announcement (UI-14) -----------
+
+/** The uniform 8 s announcement window (NTC-01) — fallback when a record's span is unusable. */
+export const NOTICE_COOLDOWN_MS = 8000;
+
+/** A notice record is open until it resolves (§9.5 lifecycle: raised → resolved). */
+function isOpenNotice(notice: NoticeDto): boolean {
+  return notice.state !== RESOLVED_STATE;
+}
+
+/**
+ * The milliseconds still left on a notice's 8 s announcement at `elapsedMs`
+ * (NTC-01). `clearsAtMs` is fixed when the notice is raised and both figures
+ * are ride-relative, so this is `clearsAtMs − elapsedMs`: opening, reading or
+ * dismissing the dialog never restarts, extends or freezes it, and 0 means the
+ * announcement has ended (`cleared automatically`).
+ */
+export function noticeRemainingMs(
+  notice: Pick<NoticeDto, "clearsAtMs"> | null | undefined,
+  elapsedMs: number | null | undefined
+): number {
+  if (notice === null || notice === undefined) return 0;
+  const clears = notice.clearsAtMs;
+  const elapsed = typeof elapsedMs === "number" && Number.isFinite(elapsedMs) ? elapsedMs : 0;
+  if (!Number.isFinite(clears)) return 0;
+  const left = clears - elapsed;
+  return left > 0 ? left : 0;
+}
+
+/**
+ * The whole cooldown window of one occurrence (`clearsAtMs − raisedAtMs`) —
+ * the denominator of the dialog's track. Falls back to the uniform 8 s when a
+ * record carries no usable span.
+ */
+export function noticeCooldownMs(
+  notice: Pick<NoticeDto, "clearsAtMs" | "raisedAtMs"> | null | undefined
+): number {
+  if (notice === null || notice === undefined) return NOTICE_COOLDOWN_MS;
+  const span = notice.clearsAtMs - notice.raisedAtMs;
+  return Number.isFinite(span) && span > 0 ? span : NOTICE_COOLDOWN_MS;
+}
+
+/** The whole seconds the caption prints: what is left, rounded up (0 at the deadline). */
+export function noticeCountdownSeconds(remainingMs: number | null | undefined): number {
+  if (typeof remainingMs !== "number" || !Number.isFinite(remainingMs) || remainingMs <= 0) return 0;
+  return Math.ceil(remainingMs / 1000);
+}
+
+/**
+ * The announcement running on the live screen: an open notice whose cooldown
+ * has not ended, newest occurrence first (a re-raised notice carries a new
+ * `raisedAtMs` and replaces the older announcement). null once every
+ * announcement has cleared or resolved — the point where the dialog closes by
+ * itself (NTC-02).
+ */
+export function activeAnnouncement(
+  notices: ReadonlyArray<NoticeDto> | null | undefined,
+  elapsedMs: number | null | undefined
+): NoticeDto | null {
+  const live = (Array.isArray(notices) ? notices : []).filter(
+    (notice) => isOpenNotice(notice) && noticeRemainingMs(notice, elapsedMs) > 0
+  );
+  if (live.length === 0) return null;
+  return live.reduce((best, notice) => (notice.raisedAtMs > best.raisedAtMs ? notice : best));
+}
+
+/**
+ * The standing state (NTC-01): a condition that outlasts its announcement,
+ * read from the same record — no cooldown of its own, no action slots, gone
+ * only when the condition clears or the ride ends. Shown in the phone's
+ * status row (the `Notice` row inside the gauge's free lower band).
+ */
+export function standingNotice(
+  notices: ReadonlyArray<NoticeDto> | null | undefined
+): NoticeDto | null {
+  const standing = (Array.isArray(notices) ? notices : []).filter(
+    (notice) => notice.standing === true && isOpenNotice(notice)
+  );
+  return standing[0] ?? null;
+}
+
+/**
+ * The identity of one occurrence: the same record re-raised is a new
+ * occurrence with its own 8 s (`raisedAtMs` moves), so the screen re-announces
+ * it and a dismissal of the old occurrence no longer applies.
+ */
+export function noticeOccurrenceKey(notice: NoticeDto): string {
+  return `${notice.id}@${notice.raisedAtMs}`;
 }
 
 /**
@@ -343,6 +460,7 @@ interface WorkoutParts {
   gaugeRegion: HTMLDivElement;
   gauge: Gauge;
   badge: NoticeBadge;
+  noticeRow: Notice;
   bar: ZoneProgressBar;
   stats: HTMLElement;
   power: MetricRowParts;
@@ -362,6 +480,8 @@ interface WorkoutParts {
   pauseContext: HTMLParagraphElement;
   leadIn: HTMLDivElement;
   leadInSegments: HTMLSpanElement[];
+  noticeShell: DialogShell;
+  noticeDialog: NoticeDialog;
 }
 
 function makeFigure(className: string): FigureParts {
@@ -423,6 +543,11 @@ export class ScreenWorkout extends SbElement {
   #layoutKey = "";
   #coreMode: ControlMode | null = null;
   #modeOverride: ControlMode | null = null;
+  // The notice announcement on screen (UI-14): the occurrence key the last
+  // render saw, and the occurrence the rider dismissed (scrim tap or an action
+  // slot) — the same occurrence never reopens by itself, a fresh one does.
+  #noticeKey = "";
+  #noticeDismissedKey = "";
 
   constructor() {
     super();
@@ -493,6 +618,57 @@ export class ScreenWorkout extends SbElement {
       parts.badge.applyProps({
         tone: notice.tone,
         count: notice.count > 1 ? notice.count : null
+      });
+    }
+
+    // The standing status row (NTC-01, UI-14): the `Notice` row for a
+    // condition that outlasts its announcement — no action slots, reopens the
+    // announcement on tap. It sits in the gauge's free lower band
+    // (fixes-2026-12-13-anchor: gauge-local 228, 8 px above the clip edge),
+    // absolutely placed, so a standing state never moves the gauge, the
+    // progress bar or the value rows (NFR-27). Attached only while it stands.
+    const standing = standingNotice(live?.notices);
+    if (standing === null) {
+      parts.noticeRow.remove();
+    } else {
+      parts.noticeRow.applyProps({
+        tone: noticeTone(standing.severity),
+        label: standing.title ?? "",
+        cause: standing.body ?? "",
+        action: WORKOUT_ACTIONS.reopen
+      });
+      if (parts.noticeRow.parentElement !== parts.gaugeRegion) {
+        parts.gaugeRegion.append(parts.noticeRow);
+      }
+    }
+
+    // The 8 s announcement on the dialog (NTC-02, NTC-04, UI-14). A fresh
+    // occurrence opens it by itself; the rider's dismissal holds for that
+    // occurrence only; the countdown is always clearsAtMs − elapsedMs, so
+    // nothing the dialog does pauses or extends the cooldown, and at the
+    // deadline the announcement is gone and the dialog closes with no tap.
+    const announcement = activeAnnouncement(live?.notices, dto?.elapsedMs);
+    const occurrenceKey = announcement === null ? "" : noticeOccurrenceKey(announcement);
+    if (occurrenceKey !== this.#noticeKey) {
+      this.#noticeKey = occurrenceKey;
+      this.#noticeDismissedKey = "";
+    }
+    const pauseOverlay = paused || resuming;
+    const showNotice =
+      announcement !== null &&
+      this.#noticeDismissedKey !== occurrenceKey &&
+      !pauseOverlay;
+    parts.noticeShell.hidden = !showNotice;
+    if (showNotice && announcement !== null) {
+      parts.noticeDialog.applyProps({
+        tone: noticeTone(announcement.severity),
+        title: announcement.title ?? "",
+        body: announcement.body ?? "",
+        actionability: announcement.actionability === "recoverable" ? "recoverable" : "actionable",
+        pauseName: WORKOUT_ACTIONS.pause,
+        simName: WORKOUT_ACTIONS.sim,
+        countdownMs: noticeRemainingMs(announcement, dto?.elapsedMs),
+        cooldownMs: noticeCooldownMs(announcement)
       });
     }
 
@@ -662,7 +838,9 @@ export class ScreenWorkout extends SbElement {
     if (!freeRide) children.push(parts.bar);
     children.push(parts.stats);
     if (!freeRide) children.push(parts.band);
-    children.push(parts.actions, parts.scrim);
+    // The notice shell sits before the DSN-14 scrim, so the pause scrim stays
+    // the screen's last layer; both are fixed overlays (z-index in Workout.css).
+    children.push(parts.actions, parts.noticeShell, parts.scrim);
     this.replaceChildren(...children);
   }
 
@@ -841,6 +1019,24 @@ export class ScreenWorkout extends SbElement {
     dialog.bodySlot.append(pauseBlock);
     scrim.append(dialog);
 
+    // The phone standing status row (UI-14): the Notice row that replaces the
+    // notice strip for a condition outlasting its announcement. Not attached
+    // until a standing notice exists (render attaches it inside the gauge's
+    // free lower band).
+    const noticeRow = document.createElement("sb-notice") as Notice;
+    noticeRow.classList.add("sb-screen-workout__notice-row");
+
+    // The notice dialog (UI-14, NTC-02): `NoticeDialog` inside `DialogShell` —
+    // the shell is the scrim and the centred card. Hidden until an
+    // announcement is running; a fixed overlay, so it never reflows the screen
+    // behind it (NFR-27).
+    const noticeShell = document.createElement("sb-dialog-shell") as DialogShell;
+    noticeShell.classList.add("sb-screen-workout__notice-shell");
+    noticeShell.hidden = true;
+
+    const noticeDialog = document.createElement("sb-notice-dialog") as NoticeDialog;
+    noticeShell.cardSlot.append(noticeDialog);
+
     this.#parts = {
       top,
       header,
@@ -848,6 +1044,7 @@ export class ScreenWorkout extends SbElement {
       gaugeRegion,
       gauge,
       badge,
+      noticeRow,
       bar,
       stats,
       power,
@@ -866,7 +1063,9 @@ export class ScreenWorkout extends SbElement {
       pauseValue,
       pauseContext: pauseLine,
       leadIn,
-      leadInSegments
+      leadInSegments,
+      noticeShell,
+      noticeDialog
     };
     return this.#parts;
   }
@@ -899,12 +1098,65 @@ export class ScreenWorkout extends SbElement {
         });
         break;
       }
+      case WORKOUT_ACTIONS.notice:
+        // The gauge badge (NTC-02): opens the running announcement again
+        // while its 8 s last; once the announcement has cleared the only way
+        // back to Pause/Sim is a fresh occurrence, so the tap asks for one
+        // (same request as the standing row).
+        if (this.currentAnnouncement() !== null) {
+          this.#noticeDismissedKey = "";
+          this.requestRender();
+        } else {
+          this.reopenStandingNotice();
+        }
+        break;
+      case WORKOUT_ACTIONS.reopen:
+        // The standing status row (NTC-01): reopen the announcement as a new
+        // occurrence with its own 8 s. The screen re-emits the request with
+        // the notice record it belongs to.
+        this.reopenStandingNotice();
+        break;
+      case WORKOUT_ACTIONS.dismiss:
+        // The scrim tap of the notice dialog (style-guide §18 "not now"):
+        // closes the dialog for this occurrence only — the cooldown runs on.
+        this.#noticeDismissedKey = this.#noticeKey;
+        this.requestRender();
+        break;
+      case WORKOUT_ACTIONS.pause:
+      case WORKOUT_ACTIONS.sim: {
+        const parts = this.#parts;
+        const target = event.target as Node | null;
+        // An action tapped inside the dialog takes effect at once and the
+        // dialog steps aside for that occurrence (NTC-02); the action itself
+        // bubbles on to the shell with its own detail.
+        if (parts !== null && target !== null && parts.noticeShell.contains(target)) {
+          this.#noticeDismissedKey = this.#noticeKey;
+          this.requestRender();
+        }
+        break;
+      }
       default:
-        // pause / resume / next / scaleDown / scaleUp bubble from the
-        // components with their own detail; the shell (UI-22) forwards them.
+        // next / resume / scaleDown / scaleUp bubble from the components with
+        // their own detail; the shell (UI-22) forwards them.
         break;
     }
   };
+
+  /** The announcement currently running according to the last rendered DTO. */
+  private currentAnnouncement(): NoticeDto | null {
+    const dto = this.#dto;
+    return activeAnnouncement(dto?.live?.notices, dto?.elapsedMs);
+  }
+
+  /** Ask the core for a fresh occurrence of the standing notice (NTC-01). */
+  private reopenStandingNotice(): void {
+    const dto = this.#dto;
+    const standing = standingNotice(dto?.live?.notices);
+    if (standing === null) return;
+    this.#noticeDismissedKey = "";
+    this.emit("sb-action", { name: WORKOUT_ACTIONS.reopen, noticeId: standing.id });
+    this.requestRender();
+  }
 }
 
 if (!customElements.get("sb-screen-workout")) {

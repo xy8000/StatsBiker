@@ -1,0 +1,88 @@
+/* cmp / notice-row -> Notice
+ *
+ * Variant family Tone = danger | info | success | warning, 358 x 44 (the
+ * contract: the laptop reserved-rail row and the phone notice strip).
+ * Anatomy (component-inventory 2026-12-12): the 44 x 44 hit box carries the
+ * 8 x 8 tone dot at 8, 18; the label (12/600) sits at 24, 5 and the cause
+ * (11/400) at 24, 25. The tone colour is the dot only — the text stays
+ * text.primary / text.secondary (style-guide §9).
+ *
+ * Geometry literals (44, 8, 24, 18) are the master's drawn boxes with no token
+ * step (FocusRing / NoticeBadge precedent). radius.none: the status row and
+ * the rail never round (style-guide §5). Fluid width: the row fills whatever
+ * column it is placed in (358 at 390, 740 in the laptop rail).
+ */
+
+.sb-notice {
+  display: block;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.sb-notice [hidden] {
+  display: none;
+}
+
+.sb-notice__button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding: 0;
+  text-align: start;
+  cursor: pointer;
+  border-radius: var(--radius-none);
+}
+
+/* 8 x 8 tone dot at 8, 18 of the 44 px row (its centre is the row's middle). */
+.sb-notice__dot {
+  position: absolute;
+  inset-block-start: 18px;
+  inset-inline-start: 8px;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: var(--radius-full);
+  background-color: var(--color-status-warning);
+}
+
+.sb-notice[data-tone="danger"] .sb-notice__dot {
+  background-color: var(--color-status-danger);
+}
+
+.sb-notice[data-tone="success"] .sb-notice__dot {
+  background-color: var(--color-status-success);
+}
+
+.sb-notice[data-tone="info"] .sb-notice__dot {
+  background-color: var(--color-accent-brand);
+}
+
+/* The text block starts at 24 of the row (the master's label/cause x); its
+ * 16 + 4 + 14 = 34 px sits centred in the 44 px row (label y 5, cause y 25). */
+.sb-notice__text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-inline-start: 24px;
+  min-inline-size: 0;
+}
+
+.sb-notice__label {
+  /* type.label 12/600/16 (the contract's text-block/label step). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-notice__cause {
+  /* type.caption 11/400/14. */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}

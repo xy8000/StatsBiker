@@ -98,6 +98,19 @@ describe("04 Workout screen stylesheet", () => {
     expect(css).toContain("--color-text-secondary");
   });
 
+  it(`${WORKOUT} places the standing notice row inside the gauge's free lower band and the dialog above the scrim (UI-14)`, () => {
+    const css = stripComments(readCss(WORKOUT));
+    // fixes-2026-12-13-anchor.md: 228 in the 280-high gauge == 8 px above its
+    // bottom edge, absolutely placed so nothing reflows (NFR-27).
+    expect(css).toContain(".sb-screen-workout__notice-row");
+    expect(css).toContain("position: absolute");
+    expect(css).toContain("inset-block-end: 8px");
+    expect(css).toContain("inset-inline: 0");
+    // The notice dialog shell is a fixed overlay above the pause scrim.
+    expect(css).toContain(".sb-screen-workout .sb-screen-workout__notice-shell");
+    expect(css).toContain("z-index: 2");
+  });
+
   it("the screen stylesheet carries no transition or animation on the body", () => {
     const css = stripComments(readCss(WORKOUT));
     expect(css).not.toMatch(/\btransition\s*:/);

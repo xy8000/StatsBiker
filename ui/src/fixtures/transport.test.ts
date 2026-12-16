@@ -29,8 +29,9 @@ afterEach(() => {
 
 describe("fixture transport", () => {
   it("names the available fixture sets", () => {
-    expect(FIXTURE_SETS).toEqual(["default"]);
+    expect(FIXTURE_SETS).toEqual(["default", "notice"]);
     expect(isFixtureSetName("default")).toBe(true);
+    expect(isFixtureSetName("notice")).toBe(true);
     expect(isFixtureSetName("nope")).toBe(false);
   });
 
@@ -115,6 +116,27 @@ describe("fixture transport", () => {
     expect(preRide.devices.every((device) => device.ready)).toBe(true);
     expect(preRide.missingMetrics).toEqual([]);
     expect(preRide.ftpIsDefault).toBe(false);
+  });
+
+  it("adds the notice fixture set (UI-14): one open, standing warning notice at elapsedMs", async () => {
+    const base = createFixtureTransport("default");
+    const notice = createFixtureTransport("notice");
+
+    const plain = (await base("session_state")) as SessionStateDto;
+    expect(plain.live?.notices).toEqual([]);
+
+    const withNotice = (await notice("session_state")) as SessionStateDto;
+    expect(withNotice.live?.notices).toHaveLength(1);
+    const raised = withNotice.live?.notices[0];
+    expect(raised?.severity).toBe("warning");
+    expect(raised?.actionability).toBe("actionable");
+    expect(raised?.actions).toEqual(["pause", "sim"]);
+    expect(raised?.standing).toBe(true);
+    expect(raised?.state).toBe("raised");
+    expect(raised?.raisedAtMs).toBe(withNotice.elapsedMs);
+    expect(raised?.clearsAtMs).toBe(withNotice.elapsedMs + 8000);
+    // The rest of the set is the same ride.
+    expect(withNotice.live?.powerW).toBe(218);
   });
 
   it("rejects a command without a fixture as a non-retryable ErrorDto", async () => {
