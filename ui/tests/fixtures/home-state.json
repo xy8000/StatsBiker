@@ -1,0 +1,104 @@
+{
+  "preselectedId": "starter-sweet-spot-3x10",
+  "plannedToday": [
+    {
+      "workoutId": "starter-sweet-spot-3x10",
+      "name": "Sweet Spot 3 × 10",
+      "date": "2026-12-16",
+      "durationS": 3000,
+      "blockCount": 7,
+      "profile": {
+        "blocks": [
+          {
+            "index": 0,
+            "label": "Warm-up",
+            "kind": "warmup",
+            "durationS": 600,
+            "heightPermille": 660,
+            "cadenceRpm": null
+          },
+          {
+            "index": 1,
+            "label": "10 min at 90 %",
+            "kind": "work",
+            "durationS": 600,
+            "heightPermille": 900,
+            "cadenceRpm": null
+          },
+          {
+            "index": 2,
+            "label": "2 min at 60 %",
+            "kind": "recovery",
+            "durationS": 120,
+            "heightPermille": 600,
+            "cadenceRpm": null
+          },
+          {
+            "index": 3,
+            "label": "10 min at 90 %",
+            "kind": "work",
+            "durationS": 600,
+            "heightPermille": 900,
+            "cadenceRpm": null
+          },
+          {
+            "index": 4,
+            "label": "2 min at 60 %",
+            "kind": "recovery",
+            "durationS": 120,
+            "heightPermille": 600,
+            "cadenceRpm": null
+          },
+          {
+            "index": 5,
+            "label": "10 min at 90 %",
+            "kind": "work",
+            "durationS": 600,
+            "heightPermille": 900,
+            "cadenceRpm": null
+          },
+          {
+            "index": 6,
+            "label": "Cool-down",
+            "kind": "cooldown",
+            "durationS": 360,
+            "heightPermille": 500,
+            "cadenceRpm": null
+          }
+        ],
+        "repeat": {
+          "firstIndex": 1,
+          "blockCount": 5,
+          "times": 3
+        }
+      }
+    }
+  ],
+  "devices": [
+    {
+      "id": "ble:aa:bb:cc:dd:ee:ff",
+      "name": "Wahoo Kickr",
+      "role": "control",
+      "state": "ready",
+      "control": true,
+      "power": true,
+      "cadence": true,
+      "heartRate": false,
+      "ready": true
+    },
+    {
+      "id": "ble:11:22:33:44:55:66",
+      "name": "Garmin HRM",
+      "role": "heartRate",
+      "state": "ready",
+      "control": false,
+      "power": false,
+      "cadence": false,
+      "heartRate": true,
+      "ready": true
+    }
+  ],
+  "unfinishedRideId": null,
+  "canFreeRide": true,
+  "ftpIsDefault": false
+}

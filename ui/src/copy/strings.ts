@@ -105,7 +105,54 @@ export const strings = {
     home: {
       title: "Home",
       startWorkout: "Start workout",
-      freeRide: "Free ride"
+      freeRide: "Free ride",
+      // The header's trailing glyph slot: a non-functional placeholder in
+      // v0.1 (there is no settings screen), so it carries an accessible name
+      // and nothing else.
+      settings: "Settings",
+      // The planned-today block (WKT-20): its overline, the day word of the
+      // meta line and the marker on the entry the chooser pre-selects (§8.6).
+      plannedLabel: "Planned",
+      today: "Today",
+      preselected: "Preselected",
+      // The remembered-devices status line (DEV-11): one label per DEV-04
+      // role and per DEV-05 state word, so the DTO's protocol words are not
+      // printed raw.
+      devicesLabel: "Devices",
+      deviceRole: {
+        control: "Trainer",
+        power: "Power",
+        cadence: "Cadence",
+        heartRate: "Heart rate",
+        speed: "Speed"
+      },
+      deviceState: {
+        idle: "Idle",
+        scanning: "Scanning",
+        connecting: "Connecting",
+        ready: "Ready",
+        degraded: "Degraded",
+        reconnecting: "Reconnecting",
+        lost: "Lost",
+        closed: "Closed"
+      },
+      // §8.6 "3 + 1": a missing device is named, never silently dropped. The
+      // heart-rate sentence is the one §8.6 quotes verbatim; the other three
+      // follow the same wording.
+      missing: {
+        control: "Trainer not connected — 1 more step",
+        power: "Power not connected — 1 more step",
+        cadence: "Cadence not connected — 1 more step",
+        heartRate: "Heart rate not connected — 1 more step"
+      },
+      // The unfinished-ride banner (DATA-01): shown only when a previous ride
+      // was never finished; the workout stays pre-selected (§8.6).
+      unfinished: {
+        title: "Unfinished ride",
+        body: "Your last ride was not finished.",
+        resume: "Resume",
+        startFresh: "Start fresh"
+      }
     },
     chooseWorkout: {
       title: "Choose workout",

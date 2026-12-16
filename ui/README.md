@@ -400,7 +400,7 @@ shell reads is the dev harness below.
 
 | Route | Screen module | Screen element | Back | Placeholder until |
 |---|---|---|---|---|
-| `home` | `src/screens/Home.ts` | `<sb-screen-home>` | — (root) | UI-07 (`01 Home`) |
+| `home` | `src/screens/Home.ts` | `<sb-screen-home>` | — (root) | **UI-07 (`01 Home`) — landed** |
 | `choose` | `src/screens/ChooseWorkout.ts` | `<sb-screen-choose-workout>` | `home` | UI-09 (`02 Choose workout`) |
 | `preRide` | `src/screens/PreRideCheck.ts` | `<sb-screen-pre-ride-check>` | `choose` | UI-10 (`03 Pre-ride check`) |
 | `workout` | `src/screens/Workout.ts` | `<sb-screen-workout>` | `preRide` | UI-11…UI-14 (`04 Workout`) |
@@ -496,3 +496,40 @@ failed `session_state` poll.
 `app.error.{title, body, retry}` for the error state and the screen titles
 `screens.home.title`, `screens.workout.title`, `screens.summary.title`
 (`Ride complete`), `screens.chooseWorkout.choose` used by the placeholders.
+
+## 01 Home (UI-07)
+
+`src/screens/Home.ts` + `Home.css` replace the `home` placeholder with the
+compact/medium `01 Home` screen (`<sb-screen-home>`, PLT-15, NFR-31, WKT-20,
+WKT-26, DEV-11, DATA-01). The module still exports `mount(root, ctx)`,
+`update(dto)` and `unmount()`; it fetches its one read on mount through the
+`homeState()` wrapper (`ipc.ts`, command `home_state`, `HomeDto` of RC-01) and
+hands a delivered `HomeDto` to the element through `update()`. A failed read
+renders the contract `EmptyState` with the app error copy and a `Retry`
+action that re-runs the read; a late answer after `unmount()` is ignored.
+
+What it renders, in order:
+
+| Block | Spec | Action (`sb-action` detail) |
+|---|---|---|
+| `ScreenHeaderPhone` | title `Home` + the settings glyph in the trailing slot (non-functional in v0.1 — no settings screen) | `{ name: "settings" }`, no route |
+| `ButtonPrimary` | `Start workout` — tap 1 of the three-tap path | `{ name: "startWorkout", route: "choose" }` |
+| `ButtonSecondary` | `Free ride` (rendered only when `canFreeRide` is true) | `{ name: "freeRide", route: "workout", freeRide: true }` |
+| `SectionLabel` + `ListTile` | `PLANNED`: the first `plannedToday` entry, name + `Today · mm:ss`, marked `Preselected` when its `workoutId` is `preselectedId`; the block is rendered only when something is planned today | `{ name: "openPlanned", route: "choose", workoutId }` |
+| `SectionLabel` + `ListTile` rows + the §8.6 line | `DEVICES`: one inert `ListTile` per remembered device (name · role · state word) and, for every metric no `ready` line supplies (control, power, cadence, heartRate — RC-02's `missing_metrics` rule and order), `<metric> not connected — 1 more step` | none |
+| banner | the unfinished-ride banner (`DATA-01`): two `ButtonSecondary` actions, rendered only when `unfinishedRideId` is set | `Resume` → `{ name: "resume", route: "workout", rideId }`; `Start fresh` → `{ name: "startFresh", route: "choose" }` |
+
+The screen emits route-carrying `sb-action`s from the `<sb-screen-home>` host,
+so the shell's routing convention navigates it with no screen-specific shell
+code; a screen that is mounted standalone only emits. `HomeDto.ftpIsDefault`
+is not drawn on 01 Home (no `% FTP` target is shown here; UI-08/UI-10 carry the
+default-FTP label) and `PlannedEntryDto.profile` waits for the UI-08 renderer.
+
+The default fixture set gains `ui/tests/fixtures/home-state.json` (trainer +
+HR strap ready, one planned entry dated today, no unfinished ride), which the
+`default` fixture transport answers for `home_state`. `ui/src/screens/
+Home.test.ts` covers the read, the three entry actions, the preselect marker,
+the §8.6 wording, the unfinished banner, the settings slot and the error /
+retry path; `ui/tests/home-css.test.ts` holds `Home.css` to the stylesheet
+contract (no colour literal, every `var()` resolves, no width media query, no
+fixed page width, token font sizes and an explicit `[hidden]` rule).

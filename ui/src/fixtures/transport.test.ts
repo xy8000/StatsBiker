@@ -11,7 +11,7 @@ import {
   createFixtureTransport,
   isFixtureSetName
 } from "./transport";
-import { capabilities, setTransport, type CapabilitiesDto, type PairedDto, type SessionStateDto } from "../ipc";
+import { capabilities, setTransport, type CapabilitiesDto, type HomeDto, type PairedDto, type SessionStateDto } from "../ipc";
 
 /** The Tauri command names ipc.ts wraps: every `invoke<Dto>("command"` call. */
 function wrappedCommands(): string[] {
@@ -36,7 +36,7 @@ describe("fixture transport", () => {
 
   it("answers every wrapper in ipc.ts from the JSON fixtures", async () => {
     const commands = wrappedCommands();
-    expect(commands).toEqual(["capabilities", "pair_trainer", "session_state"]);
+    expect(commands).toEqual(["capabilities", "home_state", "pair_trainer", "session_state"]);
 
     const transport = createFixtureTransport("default");
     for (const command of commands) {
@@ -52,6 +52,11 @@ describe("fixture transport", () => {
     expect(caps.platform).toBe("linux");
     expect(typeof caps.ble).toBe("boolean");
 
+    const home = (await transport("home_state")) as HomeDto;
+    expect(home.preselectedId).toBe(home.plannedToday[0]?.workoutId);
+    expect(home.devices.length).toBeGreaterThan(0);
+    expect(home.devices.every((device) => device.ready)).toBe(true);
+
     const paired = (await transport("pair_trainer", { timeoutMs: 1500 })) as PairedDto;
     expect(paired.deviceId).not.toBe("");
     expect(paired.control).toBe(true);
@@ -64,8 +69,8 @@ describe("fixture transport", () => {
 
   it("rejects a command without a fixture as a non-retryable ErrorDto", async () => {
     const transport = createFixtureTransport("default");
-    await expect(transport("home_state")).rejects.toEqual({
-      message: "no fixture for command: home_state",
+    await expect(transport("ride_summary")).rejects.toEqual({
+      message: "no fixture for command: ride_summary",
       retryable: false
     });
   });

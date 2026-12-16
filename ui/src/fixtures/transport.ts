@@ -14,6 +14,7 @@
 // the next poll.
 
 import capabilitiesFixture from "../../tests/fixtures/capabilities.json";
+import homeStateFixture from "../../tests/fixtures/home-state.json";
 import pairedFixture from "../../tests/fixtures/paired.json";
 import sessionStateFixture from "../../tests/fixtures/session-state.json";
 import type { ErrorDto, Transport } from "../ipc";
@@ -26,6 +27,7 @@ export type FixtureSetName = (typeof FIXTURE_SETS)[number];
 const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   default: {
     capabilities: capabilitiesFixture,
+    home_state: homeStateFixture,
     pair_trainer: pairedFixture,
     session_state: sessionStateFixture
   }

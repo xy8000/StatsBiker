@@ -11,14 +11,18 @@
 import type {
   CapabilitiesDto,
   ErrorDto,
+  HomeDto,
   PairedDto,
   SessionStateDto
 } from "./ipc.generated";
 
 export type {
   CapabilitiesDto,
+  DeviceLineDto,
   ErrorDto,
+  HomeDto,
   PairedDto,
+  PlannedEntryDto,
   SessionStateDto
 } from "./ipc.generated";
 
@@ -80,6 +84,14 @@ function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> 
 }
 
 export const capabilities = () => invoke<CapabilitiesDto>("capabilities");
+
+/**
+ * The home read (UI-07): preselected workout, planned entries dated today,
+ * remembered device lines, the unfinished-ride marker and the free-ride
+ * switch. The screen fetches it once on mount and on re-entry (plan §2.4);
+ * the command arrives with the shell surface of BE-06.
+ */
+export const homeState = () => invoke<HomeDto>("home_state");
 
 export const pairTrainer = (timeoutMs: number) =>
   invoke<PairedDto>("pair_trainer", { timeoutMs });

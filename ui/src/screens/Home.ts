@@ -1,13 +1,466 @@
-// Route `home` placeholder (UI-06) — `01 Home` arrives in UI-07.
-import { createPlaceholderScreen } from "./placeholder";
+// <sb-screen-home> — 01 Home (plan §3 order 11, UI-07).
+//
+// What the screen renders (from the one HomeDto read of RC-01):
+//   - the contract ScreenHeaderPhone with the title and the settings glyph in
+//     its trailing slot — a non-functional placeholder in v0.1 (there is no
+//     settings screen), so a tap emits `sb-action { name: "settings" }` and
+//     nothing listens;
+//   - `Start workout` (ButtonPrimary, tap 1) and `Free ride` (ButtonSecondary,
+//     only when the DTO offers it) — each emits one `sb-action` whose detail
+//     carries the route: `choose` for Start workout, `workout` with
+//     `freeRide: true` for Free ride (PLT-15, WKT-26, NFR-31);
+//   - the planned-today entry (WKT-20) when `plannedToday` is non-empty: the
+//     first entry as a ListTile whose action opens the chooser (route
+//     `choose`), marked `Preselected` when it is the DTO's `preselectedId`
+//     (§8.6: the chooser opens with it highlighted);
+//   - the remembered-devices status line (DEV-11): one ListTile per device
+//     line (name, role, state) plus, for every metric no ready line supplies,
+//     the §8.6 "not connected — 1 more step" sentence — the same rule RC-02's
+//     `missing_metrics` applies on the pre-ride check (control, power, cadence,
+//     heartRate, in that order);
+//   - the unfinished-ride banner (DATA-01) only when `unfinishedRideId` is
+//     set: `Resume` (route `workout`, the ride id in the detail) and
+//     `Start fresh` (route `choose`, the workout stays pre-selected, §8.6).
+//
+// State lives in the module: `mount(root, ctx)` creates the `<sb-screen-home>`
+// element, fills it from `homeState()` and keeps the one read per mount;
+// `update(dto)` accepts a HomeDto the shell or a test delivers; `unmount()`
+// drops the element and ignores a late answer. The screen never computes a
+// domain figure (ADR-0006) — it formats the DTO and composes contract
+// components only.
 
-const screen = createPlaceholderScreen({
-  surface: "home",
-  titleKey: "screens.home.title",
-  actionKey: "screens.home.startWorkout",
-  actionName: "startWorkout",
-  nextRoute: "choose",
-  back: false
-});
+import "./Home.css";
+import { ButtonPrimary } from "../components/ButtonPrimary";
+import { ButtonSecondary } from "../components/ButtonSecondary";
+import { EmptyState } from "../components/EmptyState";
+import { ListTile } from "../components/ListTile";
+import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
+import { SectionLabel } from "../components/SectionLabel";
+import { t, type StringKey } from "../copy/strings";
+import {
+  homeState,
+  toErrorDto,
+  type DeviceLineDto,
+  type ErrorDto,
+  type HomeDto
+} from "../ipc";
+import { SbElement } from "../lib/element";
+import { formatDuration } from "../lib/format";
+import type { ScreenContext } from "./screen";
 
-export const { mount, update, unmount } = screen;
+/** The sb-action names the home screen handles (and the shell may observe). */
+export const HOME_ACTIONS = {
+  start: "startWorkout",
+  freeRide: "freeRide",
+  openPlanned: "openPlanned",
+  resume: "resume",
+  startFresh: "startFresh",
+  retry: "retry"
+} as const;
+
+const SETTINGS_ACTION = "settings";
+
+/** The metrics a ready device line supplies, in the fixed §8.6 order. */
+export type RequiredMetric = "control" | "power" | "cadence" | "heartRate";
+
+const REQUIRED_METRICS: readonly {
+  readonly metric: RequiredMetric;
+  readonly supplies: (line: DeviceLineDto) => boolean;
+  readonly key: StringKey;
+}[] = [
+  { metric: "control", supplies: (line) => line.control, key: "screens.home.missing.control" },
+  { metric: "power", supplies: (line) => line.power, key: "screens.home.missing.power" },
+  { metric: "cadence", supplies: (line) => line.cadence, key: "screens.home.missing.cadence" },
+  {
+    metric: "heartRate",
+    supplies: (line) => line.heartRate,
+    key: "screens.home.missing.heartRate"
+  }
+];
+
+const ROLE_KEYS: Readonly<Record<string, StringKey>> = {
+  control: "screens.home.deviceRole.control",
+  power: "screens.home.deviceRole.power",
+  cadence: "screens.home.deviceRole.cadence",
+  heartRate: "screens.home.deviceRole.heartRate",
+  speed: "screens.home.deviceRole.speed"
+};
+
+const STATE_KEYS: Readonly<Record<string, StringKey>> = {
+  idle: "screens.home.deviceState.idle",
+  scanning: "screens.home.deviceState.scanning",
+  connecting: "screens.home.deviceState.connecting",
+  ready: "screens.home.deviceState.ready",
+  degraded: "screens.home.deviceState.degraded",
+  reconnecting: "screens.home.deviceState.reconnecting",
+  lost: "screens.home.deviceState.lost",
+  closed: "screens.home.deviceState.closed"
+};
+
+/**
+ * The metrics no ready device line supplies (§8.6 "3 + 1"), mirroring
+ * RC-02's `missing_metrics`: only a `ready` line counts as supplying a
+ * capability, and the order is control, power, cadence, heartRate.
+ */
+export function missingMetrics(devices: readonly DeviceLineDto[]): RequiredMetric[] {
+  const supplied = (supplies: (line: DeviceLineDto) => boolean): boolean =>
+    devices.some((line) => line.ready && supplies(line));
+  return REQUIRED_METRICS.filter((entry) => !supplied(entry.supplies)).map(
+    (entry) => entry.metric
+  );
+}
+
+/** The catalogue label of a DEV-04 role word; an unknown word prints as-is. */
+export function deviceRoleLabel(role: string): string {
+  const key = ROLE_KEYS[role];
+  return key === undefined ? role : t(key);
+}
+
+/** The catalogue label of a DEV-05 state word; an unknown word prints as-is. */
+export function deviceStateLabel(state: string): string {
+  const key = STATE_KEYS[state];
+  return key === undefined ? state : t(key);
+}
+
+interface HomeParts {
+  header: ScreenHeaderPhone;
+  body: HTMLDivElement;
+  actions: HTMLDivElement;
+  start: ButtonPrimary;
+  freeRide: ButtonSecondary;
+  planned: HTMLElement;
+  plannedTile: ListTile;
+  devices: HTMLElement;
+  deviceList: HTMLUListElement;
+  missing: HTMLDivElement;
+  unfinished: HTMLElement;
+  resume: ButtonSecondary;
+  startFresh: ButtonSecondary;
+  errorView: EmptyState;
+}
+
+export class ScreenHome extends SbElement {
+  #dto: HomeDto | null = null;
+  #error: ErrorDto | null = null;
+  #parts: HomeParts | null = null;
+
+  /** Called when the error state's Retry action is pressed (set by mount). */
+  retry: (() => void) | null = null;
+
+  constructor() {
+    super();
+    this.addEventListener("sb-action", this.onAction);
+  }
+
+  /** The HomeDto the screen renders, or null while the read is in flight. */
+  get dto(): HomeDto | null {
+    return this.#dto;
+  }
+
+  set dto(value: HomeDto | null) {
+    this.#dto = value;
+    if (value !== null) this.#error = null;
+    this.requestRender();
+  }
+
+  /** The failed home read, or null. */
+  get error(): ErrorDto | null {
+    return this.#error;
+  }
+
+  set error(value: ErrorDto | null) {
+    this.#error = value;
+    this.requestRender();
+  }
+
+  protected render(): void {
+    this.classList.add("sb-screen-home");
+    const parts = this.ensureParts();
+
+    if (this.#error !== null) {
+      parts.body.hidden = true;
+      parts.errorView.hidden = false;
+      parts.errorView.applyProps({
+        title: t("app.error.title"),
+        body: `${t("app.error.body")} (${this.#error.message})`,
+        actionLabel: t("app.error.retry"),
+        actionName: HOME_ACTIONS.retry
+      });
+      return;
+    }
+
+    parts.errorView.hidden = true;
+    const dto = this.#dto;
+    if (dto === null) {
+      parts.body.hidden = true;
+      return;
+    }
+    parts.body.hidden = false;
+    this.renderDto(parts, dto);
+  }
+
+  private renderDto(parts: HomeParts, dto: HomeDto): void {
+    // Free ride is offered only when the DTO says so (WKT-26).
+    if (dto.canFreeRide) {
+      if (!parts.actions.contains(parts.freeRide)) parts.actions.append(parts.freeRide);
+    } else {
+      parts.freeRide.remove();
+    }
+
+    // The planned-today entry (WKT-20): the first entry, marked when it is the
+    // DTO's preselectedId (§8.6).
+    const entry = dto.plannedToday[0] ?? null;
+    if (entry !== null) {
+      const preselected = dto.preselectedId !== null && entry.workoutId === dto.preselectedId;
+      parts.plannedTile.applyProps({
+        title: entry.name,
+        meta: `${t("screens.home.today")} · ${formatDuration(entry.durationS * 1000)}`,
+        status: preselected ? t("screens.home.preselected") : ""
+      });
+    }
+
+    parts.deviceList.replaceChildren(
+      ...dto.devices.map((device) => this.createDeviceLine(device))
+    );
+
+    const missing = missingMetrics(dto.devices);
+    parts.missing.replaceChildren(...missing.map((metric) => this.createMissingLine(metric)));
+
+    // Fixed block order; an optional block is attached only when its data is
+    // present, so a hidden stale entry never lingers in the DOM.
+    const blocks: HTMLElement[] = [parts.actions];
+    if (entry !== null) blocks.push(parts.planned);
+    blocks.push(parts.devices);
+    if (dto.unfinishedRideId !== null) blocks.push(parts.unfinished);
+    parts.body.replaceChildren(...blocks);
+  }
+
+  private createDeviceLine(device: DeviceLineDto): HTMLLIElement {
+    const item = document.createElement("li");
+    item.className = "sb-screen-home__device";
+    item.setAttribute("data-role", device.role);
+    item.setAttribute("data-state", device.state);
+    item.setAttribute("data-ready", device.ready ? "true" : "false");
+
+    const tile = document.createElement("sb-list-tile") as ListTile;
+    tile.applyProps({
+      title: device.name,
+      meta: deviceRoleLabel(device.role),
+      status: deviceStateLabel(device.state)
+    });
+    item.append(tile);
+    return item;
+  }
+
+  private createMissingLine(metric: RequiredMetric): HTMLParagraphElement {
+    const entry = REQUIRED_METRICS.find((candidate) => candidate.metric === metric);
+    const line = document.createElement("p");
+    line.className = "sb-screen-home__missing-line";
+    line.setAttribute("data-metric", metric);
+
+    const dot = document.createElement("span");
+    dot.className = "sb-screen-home__missing-dot";
+    dot.setAttribute("aria-hidden", "true");
+
+    const text = document.createElement("span");
+    text.className = "sb-screen-home__missing-text";
+    text.textContent = entry === undefined ? metric : t(entry.key);
+
+    line.append(dot, text);
+    return line;
+  }
+
+  private ensureParts(): HomeParts {
+    if (this.#parts !== null) return this.#parts;
+
+    const header = document.createElement("sb-screen-header-phone") as ScreenHeaderPhone;
+    header.classList.add("sb-screen-home__header");
+    header.applyProps({
+      title: t("screens.home.title"),
+      back: false,
+      actionLabel: t("screens.home.settings"),
+      actionName: SETTINGS_ACTION
+    });
+
+    const body = document.createElement("div");
+    body.className = "sb-screen-home__body";
+
+    const actions = document.createElement("div");
+    actions.className = "sb-screen-home__actions";
+
+    const start = document.createElement("sb-button-primary") as ButtonPrimary;
+    start.applyProps({ label: t("screens.home.startWorkout"), action: HOME_ACTIONS.start });
+
+    const freeRide = document.createElement("sb-button-secondary") as ButtonSecondary;
+    freeRide.applyProps({ label: t("screens.home.freeRide"), action: HOME_ACTIONS.freeRide });
+
+    actions.append(start, freeRide);
+
+    const planned = document.createElement("section");
+    planned.className = "sb-screen-home__planned";
+
+    const plannedLabel = document.createElement("sb-section-label") as SectionLabel;
+    plannedLabel.applyProps({ label: t("screens.home.plannedLabel") });
+
+    const plannedTile = document.createElement("sb-list-tile") as ListTile;
+    plannedTile.action = HOME_ACTIONS.openPlanned;
+
+    planned.append(plannedLabel, plannedTile);
+
+    const devices = document.createElement("section");
+    devices.className = "sb-screen-home__devices";
+
+    const devicesLabel = document.createElement("sb-section-label") as SectionLabel;
+    devicesLabel.applyProps({ label: t("screens.home.devicesLabel") });
+
+    const deviceList = document.createElement("ul");
+    deviceList.className = "sb-screen-home__device-list";
+
+    const missing = document.createElement("div");
+    missing.className = "sb-screen-home__missing";
+
+    devices.append(devicesLabel, deviceList, missing);
+
+    const unfinished = document.createElement("section");
+    unfinished.className = "sb-screen-home__unfinished";
+
+    const unfinishedTitle = document.createElement("p");
+    unfinishedTitle.className = "sb-screen-home__unfinished-title";
+    unfinishedTitle.textContent = t("screens.home.unfinished.title");
+
+    const unfinishedBody = document.createElement("p");
+    unfinishedBody.className = "sb-screen-home__unfinished-body";
+    unfinishedBody.textContent = t("screens.home.unfinished.body");
+
+    const unfinishedActions = document.createElement("div");
+    unfinishedActions.className = "sb-screen-home__unfinished-actions";
+
+    const resume = document.createElement("sb-button-secondary") as ButtonSecondary;
+    resume.applyProps({ label: t("screens.home.unfinished.resume"), action: HOME_ACTIONS.resume });
+
+    const startFresh = document.createElement("sb-button-secondary") as ButtonSecondary;
+    startFresh.applyProps({
+      label: t("screens.home.unfinished.startFresh"),
+      action: HOME_ACTIONS.startFresh
+    });
+
+    unfinishedActions.append(resume, startFresh);
+    unfinished.append(unfinishedTitle, unfinishedBody, unfinishedActions);
+
+    body.append(actions);
+
+    const errorView = document.createElement("sb-empty-state") as EmptyState;
+    errorView.classList.add("sb-screen-home__error");
+    errorView.hidden = true;
+
+    this.replaceChildren(header, body, errorView);
+    this.#parts = {
+      header,
+      body,
+      actions,
+      start,
+      freeRide,
+      planned,
+      plannedTile,
+      devices,
+      deviceList,
+      missing,
+      unfinished,
+      resume,
+      startFresh,
+      errorView
+    };
+    return this.#parts;
+  }
+
+  private readonly onAction = (event: Event): void => {
+    // Our own re-emit (the route-carrying sb-action) bubbles back to the
+    // host; ignore it so the screen never answers itself.
+    if (event.target === this) return;
+    const detail = (event as CustomEvent<unknown>).detail;
+    if (typeof detail !== "object" || detail === null) return;
+    const name = (detail as { name?: unknown }).name;
+
+    switch (name) {
+      case HOME_ACTIONS.start:
+        this.emit("sb-action", { name: HOME_ACTIONS.start, route: "choose" });
+        break;
+      case HOME_ACTIONS.freeRide:
+        this.emit("sb-action", {
+          name: HOME_ACTIONS.freeRide,
+          route: "workout",
+          freeRide: true
+        });
+        break;
+      case HOME_ACTIONS.openPlanned: {
+        const entry = this.#dto?.plannedToday[0] ?? null;
+        this.emit("sb-action", {
+          name: HOME_ACTIONS.openPlanned,
+          route: "choose",
+          workoutId: entry?.workoutId ?? null
+        });
+        break;
+      }
+      case HOME_ACTIONS.resume:
+        this.emit("sb-action", {
+          name: HOME_ACTIONS.resume,
+          route: "workout",
+          rideId: this.#dto?.unfinishedRideId ?? null
+        });
+        break;
+      case HOME_ACTIONS.startFresh:
+        this.emit("sb-action", { name: HOME_ACTIONS.startFresh, route: "choose" });
+        break;
+      case HOME_ACTIONS.retry:
+        this.retry?.();
+        break;
+      default:
+        // The settings glyph and anything else is not wired in v0.1.
+        break;
+    }
+  };
+}
+
+if (!customElements.get("sb-screen-home")) {
+  customElements.define("sb-screen-home", ScreenHome);
+}
+
+// ---- screen module (the shell's screen registry entry) ---------------------
+
+let active: ScreenHome | null = null;
+
+function load(screen: ScreenHome): void {
+  homeState().then(
+    (dto) => {
+      if (active === screen) screen.dto = dto;
+    },
+    (error: unknown) => {
+      if (active === screen) screen.error = toErrorDto(error);
+    }
+  );
+}
+
+/** Render the home screen into the shell's screen host and fetch its read. */
+export function mount(root: HTMLElement, ctx: ScreenContext): void {
+  const screen = document.createElement("sb-screen-home") as ScreenHome;
+  screen.className = "sb-screen sb-screen-home";
+  screen.setAttribute("data-route", ctx.route);
+  screen.retry = () => load(screen);
+  active = screen;
+  root.replaceChildren(screen);
+  load(screen);
+}
+
+/** Accept a HomeDto the shell or a test delivers (the read is the screen's own). */
+export function update(dto: unknown): void {
+  if (active === null) return;
+  if (typeof dto === "object" && dto !== null) active.dto = dto as HomeDto;
+}
+
+/** Remove everything mount created; a late answer is ignored. */
+export function unmount(): void {
+  if (active === null) return;
+  active.retry = null;
+  active.remove();
+  active = null;
+}
