@@ -1,21 +1,20 @@
-/* <sb-ride-header> — the ride header of 04 Workout (UI-12; LIVE-01, LIVE-04).
+/* <sb-ride-header> — the ride header of 04 Workout (UI-12 + UI-13; LIVE-01,
+ * LIVE-04, WKT-29).
  *
- * The master's `header` box 358 x 48 (frame 16, 16): the block name 15/600 at
- * 0, 0 over the drawn `INTERVAL n / m` 12/600 at 0, 26 on the left, and the
- * target block on the right — label 11/400 over the 32/600 value `203 W`,
- * right-aligned to the content edge. No back control, no action slot, no
- * separate target mark (LIVE-01).
+ * The master's `header` box 358 x 48 (frame 16, 16; block-name 170 x 20 at
+ * 0, 0 over block-sub 170 x 14 at 0, 26 — fixes-2026-12-14-scale-stepper §3,
+ * which narrowed the title block to 170 for the mode switch at header-local
+ * 182, 4). No back control, no action slot, no target block (the target moved
+ * to the band beside the ScaleStepper, 24/600 — WKT-29).
  *
- * Fluid width (NFR-63): the title block fills and wraps; the target block
- * keeps its 160 px box and shrinks the title first. [hidden] is honoured
- * explicitly for an empty name, interval, label or target.
+ * Fluid width (NFR-63): the title block fills and wraps. [hidden] is honoured
+ * explicitly for an empty name or sub line.
  */
 
 .sb-ride-header {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
+  flex: 1 1 auto;
+  flex-direction: column;
   inline-size: 100%;
   min-inline-size: 0;
   min-block-size: 48px; /* the master's header box */
@@ -27,9 +26,11 @@
 
 .sb-ride-header__title {
   display: flex;
-  flex: 1 1 auto;
   flex-direction: column;
   min-inline-size: 0;
+  /* The master's 170 px title block beside the 176 px mode switch (358 - 8
+   * gap - 176): the title wraps before it ever reaches the switch. */
+  max-inline-size: 174px;
 }
 
 .sb-ride-header__name {
@@ -49,34 +50,4 @@
   letter-spacing: 0.02em;
   color: var(--color-text-secondary);
   overflow-wrap: anywhere;
-}
-
-.sb-ride-header__target {
-  display: flex;
-  flex: 0 1 auto;
-  flex-direction: column;
-  align-items: flex-end;
-  max-inline-size: 160px;
-  min-inline-size: 0;
-  text-align: end;
-}
-
-.sb-ride-header__target-label {
-  /* type.caption 11/400/12 (style-guide §3). */
-  font-size: var(--type-caption);
-  font-weight: 400;
-  line-height: 1.0909;
-  letter-spacing: 0.01em;
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
-}
-
-.sb-ride-header__target-value {
-  /* type.metric.medium 32/600/32 in the master's 160 x 32 box. */
-  font-size: var(--type-metric-medium);
-  font-weight: 600;
-  line-height: 1;
-  color: var(--color-text-primary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }

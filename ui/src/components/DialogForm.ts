@@ -26,6 +26,8 @@
 //   close-name       sb-action name of the close control (default `close`).
 //   primary-label    label of the primary action; "" hides it.
 //   primary-name     sb-action name of the primary action (default `primary`).
+//   primary-disabled the primary action renders disabled and emits nothing
+//                    (the DSN-14 `Resuming in 3` slot, UI-13).
 //   secondary-label  label of the secondary action; default the catalogue
 //                    sample `Cancel`; "" hides it (row-single).
 //   secondary-name   sb-action name of the secondary action (default `secondary`).
@@ -33,6 +35,11 @@
 // The action buttons are contract components that emit their own bubbling
 // `sb-action { name }`; the close control is a native <button> and this
 // component emits `sb-action { name: closeName }` for it.
+//
+// The master's body slot (`bodySlot`) is the region under the text body line
+// the calling screen fills with its own board — the DSN-14 paused card's
+// frozen ELAPSED figure and lead-in track (UI-13); it is not part of the
+// string props and render() never clears it.
 
 import "./DialogForm.css";
 import "./ButtonPrimary";
@@ -54,6 +61,7 @@ interface DialogFormParts {
   close: HTMLButtonElement;
   closeGlyph: HTMLSpanElement;
   body: HTMLParagraphElement;
+  slot: HTMLDivElement;
   actions: HTMLDivElement;
   secondary: ButtonSecondary;
   primary: ButtonPrimary;
@@ -68,10 +76,11 @@ export class DialogForm extends SbElement {
     "close-name",
     "primary-label",
     "primary-name",
+    "primary-disabled",
     "secondary-label",
     "secondary-name"
   ];
-  static override booleanAttributes = ["closable"];
+  static override booleanAttributes = ["closable", "primary-disabled"];
 
   #title = t("components.dialogForm.title");
   #body = t("components.dialogForm.body");
@@ -80,6 +89,7 @@ export class DialogForm extends SbElement {
   #closeName = "";
   #primaryLabel = t("components.dialogForm.primary");
   #primaryName = "";
+  #primaryDisabled = false;
   #secondaryLabel = t("components.dialogForm.secondary");
   #secondaryName = "";
   #titleId = `sb-dialog-form-title-${++titleSequence}`;
@@ -176,6 +186,29 @@ export class DialogForm extends SbElement {
     this.requestRender();
   }
 
+  /** The primary action rendered disabled (the DSN-14 `Resuming in 3` slot). */
+  get primaryDisabled(): boolean {
+    return this.#primaryDisabled;
+  }
+
+  set primaryDisabled(value: boolean) {
+    const next = Boolean(value);
+    if (next === this.#primaryDisabled) return;
+    this.#primaryDisabled = next;
+    this.reflectBoolean("primary-disabled", next);
+    this.requestRender();
+  }
+
+  /**
+   * The master's body slot: a region under the text body line the calling
+   * screen fills with its own board (DSN-14's frozen ELAPSED figure and
+   * lead-in track; the body-slot mechanism of component-inventory). render()
+   * never clears it.
+   */
+  get bodySlot(): HTMLDivElement {
+    return this.ensureParts().slot;
+  }
+
   get secondaryLabel(): string {
     return this.#secondaryLabel;
   }
@@ -227,7 +260,11 @@ export class DialogForm extends SbElement {
     const hasPrimary = this.#primaryLabel !== "";
     const hasSecondary = this.hasSecondary;
     parts.primary.hidden = !hasPrimary;
-    parts.primary.applyProps({ label: this.#primaryLabel, action: this.primaryName });
+    parts.primary.applyProps({
+      label: this.#primaryLabel,
+      action: this.primaryName,
+      disabled: this.#primaryDisabled
+    });
     parts.secondary.hidden = !hasSecondary;
     parts.secondary.applyProps({ label: this.#secondaryLabel, action: this.secondaryName });
     parts.actions.hidden = !hasPrimary && !hasSecondary;
@@ -255,6 +292,9 @@ export class DialogForm extends SbElement {
     const body = document.createElement("p");
     body.className = "sb-dialog-form__body";
 
+    const slot = document.createElement("div");
+    slot.className = "sb-dialog-form__slot";
+
     const actions = document.createElement("div");
     actions.className = "sb-dialog-form__actions";
 
@@ -265,8 +305,8 @@ export class DialogForm extends SbElement {
 
     actions.append(secondary, primary);
 
-    this.replaceChildren(head, body, actions);
-    this.#parts = { head, title, close, closeGlyph, body, actions, secondary, primary };
+    this.replaceChildren(head, body, slot, actions);
+    this.#parts = { head, title, close, closeGlyph, body, slot, actions, secondary, primary };
     return this.#parts;
   }
 

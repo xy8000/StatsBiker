@@ -52,13 +52,44 @@ describe("04 Workout screen stylesheet", () => {
   it(`${WORKOUT} lays out the master's column and four-row stats body`, () => {
     const css = stripComments(readCss(WORKOUT));
     expect(css).toContain("flex-direction: column");
-    expect(css).toContain("gap: var(--space-4)");
     expect(css).toContain("padding-inline: var(--grid-margin)");
     expect(css).toContain("min-block-size: 100dvh");
     expect(css).toContain("font-size: var(--type-title-screen)");
     expect(css).toContain("font-variant-numeric: tabular-nums");
     // The eight extra pixels before the first time row (style-guide §10).
     expect(css).toContain('[data-metric="intervalLeft"]');
+  });
+
+  it(`${WORKOUT} lays out the UI-13 control zone: band, target readout and action bar`, () => {
+    const css = stripComments(readCss(WORKOUT));
+    // The top row carries the header and the 176 x 40 mode switch (WKT-29).
+    expect(css).toContain(".sb-screen-workout__top");
+    expect(css).toContain(".sb-screen-workout__mode");
+    // The control band pins above the bar with the flex auto margin.
+    expect(css).toContain(".sb-screen-workout__band");
+    expect(css).toContain("margin-block-start: auto");
+    expect(css).toContain(".sb-screen-workout__target-label");
+    expect(css).toContain(".sb-screen-workout__target-value");
+    // The bar is full-bleed (the screen inset is cancelled) and the free ride
+    // lets the bar itself take the auto margin.
+    expect(css).toContain(".sb-screen-workout__actions");
+    expect(css).toContain("margin-inline: calc(var(--grid-margin) * -1)");
+    expect(css).toContain('[data-ride="free"]');
+  });
+
+  it(`${WORKOUT} draws the DSN-14 pause overlay: scrim, frozen figure, lead-in, warning End`, () => {
+    const css = stripComments(readCss(WORKOUT));
+    expect(css).toContain(".sb-screen-workout__scrim");
+    expect(css).toContain("position: fixed");
+    expect(css).toContain("background-color: var(--color-overlay-scrim)");
+    expect(css).toContain(".sb-screen-workout__paused-value");
+    expect(css).toContain("font-size: var(--type-metric-large)");
+    expect(css).toContain(".sb-screen-workout__lead-in-segment");
+    expect(css).toContain("grid-template-columns: repeat(5, minmax(0, 1fr))");
+    expect(css).toContain('[data-lit="true"]');
+    // DSN-14: `End workout` uses the warning token, not danger red.
+    expect(css).toContain("border-color: var(--color-status-warning)");
+    expect(css).not.toContain("--color-status-danger");
   });
 
   it(`${WORKOUT} dims only the stale source's current value (LIVE-06)`, () => {
@@ -92,7 +123,11 @@ describe("ride header stylesheet", () => {
     for (const match of css.matchAll(/font-size\s*:\s*([^;]+)/g)) {
       expect(match[1], "font-size").toContain("var(--type-");
     }
-    expect(css).toContain("font-size: var(--type-metric-medium)");
-    expect(css).toContain("font-size: var(--type-caption)");
+    expect(css).toContain("font-size: var(--type-body)");
+    expect(css).toContain("font-size: var(--type-label)");
+    // The target block moved to the band in UI-13: the header is the title
+    // block only (no metric/caption step left in this stylesheet).
+    expect(css).not.toContain("--type-metric-medium");
+    expect(css).not.toContain("--type-caption");
   });
 });

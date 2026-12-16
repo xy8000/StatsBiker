@@ -403,7 +403,7 @@ shell reads is the dev harness below.
 | `home` | `src/screens/Home.ts` | `<sb-screen-home>` | — (root) | **UI-07 (`01 Home`) — landed** |
 | `choose` | `src/screens/ChooseWorkout.ts` | `<sb-screen-choose-workout>` | `home` | UI-09 (`02 Choose workout`) |
 | `preRide` | `src/screens/PreRideCheck.ts` | `<sb-screen-pre-ride-check>` | `choose` | **UI-10 (`03 Pre-ride check`) — landed** |
-| `workout` | `src/screens/Workout.ts` | `<sb-screen-workout>` | `preRide` | **UI-12 (`04 Workout` gauge screen) — landed**; controls UI-13, notices UI-14 |
+| `workout` | `src/screens/Workout.ts` | `<sb-screen-workout>` | `preRide` | **UI-12 + UI-13 (`04 Workout` gauge screen and control zone) — landed**; notices UI-14 |
 | `summary` | `src/screens/Summary.ts` | `<sb-screen-summary>` | `home` | UI-15/UI-16 (`05 Summary`) |
 
 `ROUTE_TABLE` holds the flow order with each route's back edge; `SCREENS`
@@ -771,11 +771,14 @@ for both) and two `formatDeltaWatts` cases in `src/lib/format.test.ts`.
 
 `src/screens/Workout.ts` + `Workout.css` implement `<sb-screen-workout>` — the
 compact/medium composition of the master `04 Workout (gauge)` (390 × 844, flex
-column, gap 16, padding 16) — and `src/ride/RideHeader.ts` + `RideHeader.css`
+column, padding 16) — and `src/ride/RideHeader.ts` + `RideHeader.css`
 implement `<sb-ride-header>` (non-contract ride composite, Q17 = a: the frames
-draw a ride header, not the contract `ScreenHeaderPhone`). The screen mounts
-no controls: the scale stepper, the ERG|SIM switch, the action bar, the paused
-/ resuming states and the free-ride variant are card UI-13; the notice dialog,
+draw a ride header, not the contract `ScreenHeaderPhone`). UI-12 landed the
+header, the gauge, the progress bar and the stats body; **UI-13 (the section
+below) added the control zone, the paused / resuming states and the free-ride
+variant**, so the UI-12 table's header target row was superseded: the target
+moved to the band beside the `ScaleStepper` and the ERG|SIM switch into the
+header (WKT-29, `fixes-2026-12-14-scale-stepper.md`). The notice dialog,
 standing row and cooldown are UI-14.
 
 What the screen renders, from the `SessionStateDto` the shell polls every
@@ -814,11 +817,11 @@ same `LiveReadoutDto` / `live.overview`. `src/main.ts` imports all six and
   still never computes it (UI-11). Follow-up card `t_eb98a601` tracks BE-04;
   `liveToleranceW(live)` reads a numeric `toleranceW` on the DTO the day it
   lands and wins over the stand-in, and the helper is deleted then.
-- **Header target vs the 2026-12-14 scale-stepper pass.** Card UI-12 puts the
+- **Header target vs the 2026-12-14 scale-stepper pass.** Card UI-12 put the
   target in the ride header at 32/600 (`LIVE-01`); the newer master moves the
   target readout into the spacer band beside the `ScaleStepper` (24/600) and
-  the ERG|SIM switch into the header. The card is followed; UI-13 owns the
-  band and the switch.
+  the ERG|SIM switch into the header. UI-13 resolved it: the header carries
+  the title block and the switch, the target lives in the band (see below).
 - **Header name.** LIVE-04 puts the current block's name in the header; the
   `04` export itself draws the workout name, while the `DSN-15` state frames
   draw the block label. The screen uses the block label, falling back to the
@@ -845,3 +848,90 @@ this width; the helpers; the module lifecycle), the six component tests
 `OverviewStrip` — DOM + stylesheet contract each), `src/ride/RideHeader.test.ts`,
 `ui/tests/workout-screen-css.test.ts`, and the new `formatMetricValue`,
 `formatAge`, `formatZoneLabel` cases in `src/lib/format.test.ts`.
+
+## 04 Workout — control zone, paused/resuming and free ride (UI-13)
+
+`src/screens/Workout.ts` + `Workout.css` gained the control zone of the same
+screen (plan §3 order 17; LIVE-12, WKT-12, WKT-18, WKT-26, WKT-29, NFR-30,
+NFR-63) and the contract component **`ScaleStepper`** (`cmp / scale-stepper`,
+`src/components/ScaleStepper.ts` + `.css`, baseline entry removed) landed here.
+
+| Block | Source | Rule |
+|---|---|---|
+| top row | `enforcing` | the ride header (`<sb-ride-header>`: block name + `INTERVAL n / m`, or `Free ride` / `Manual resistance` on a free ride) beside the ERG↔SIM `SegmentedControl` (176 × 40 at header-local 182, 4 — WKT-29 / `fixes-2026-12-14-scale-stepper.md`). Mode = `erg` while the core enforces the target, `sim` when it does not; a press sets an optimistic override and re-emits `sb-action { name: "mode", mode, controlMode }` with **no route**; the override clears when the core reports the other mode on a later poll |
+| control band | `scalePercent`, `canScaleUp`, `canScaleDown`, `targetW`, `writtenTargetW`, `enforcing`, `paused` | the `ScaleStepper` (`SCALE − 100 % +`) with the target readout beside it — `TARGET · ENFORCED IN ERG` / `TARGET · NOT ENFORCED` over `203 W` 24/600; while paused `TARGET · 20 % HOLD` over `writtenTargetW` (DSN-14). Detached on a free ride (WKT-29: no plan, no target, no scale) |
+| action bar | — | `<sb-bottom-bar-two-action>`: `Next` (secondary 132) \| `Pause` (primary 200) at the bottom edge (frame 0, 756 · 390 × 88). Forward only — **no `Previous` anywhere** (WKT-12, NFR-30). A free ride hides `Next` and carries `Pause` only (the `07` frame) |
+| paused (DSN-14) | `paused`, `elapsedMs`, `blockIndex`, `blockCount`, `plan.blocks` | a `DialogForm` over a full-frame scrim: title `Paused`, the frozen `ELAPSED` 44/600 figure from `elapsedMs` (the core freezes the clock; the screen owns no timer), the one 13/400 context line (`<block> · interval n of m`; `Free ride · Manual resistance` on a free ride), `End workout` (secondary, warning tone) and `Continue` (primary). Close hidden; `End workout` emits one routed `sb-action { name: "end", route: "summary" }` — one tap, no confirmation |
+| resuming (DSN-14) | `inLeadIn`, `live.leadInRemainingMs` | the same frozen card with the five-segment lead-in track (`n` of 5 lit, `Resuming in 5 … 1`) and ONE full-width disabled primary slot `Resuming in n` — no secondary, no close, **no cancel control**; the elapsed figure stays frozen for the whole lead-in (LIVE-12) |
+| free ride (WKT-26) | `live.freeRide`, `elapsedMs`, `live.resistanceLevel` | greyed gauge, no progress bar (detached), no control band, no overview; the two remaining-time rows become `ELAPSED` and `RESISTANCE` (manual SIM resistance, `N.A.` when null); header `Free ride` / `Manual resistance`; switch shows SIM; bar `Pause` only |
+
+**`ScaleStepper`** (`cmp / scale-stepper`, 190 × 56, `State = default | at min
+| at max`): label, `− | value % | +` group, no bounds line (the ride band has no
+second line of air). Props `label`, `value`, `unit`, `min`/`max` (50…200),
+`step`, `can-decrease` / `can-increase` (tri-state: the ride passes the DTO's
+`canScaleDown` / `canScaleUp`, absent the bound derives from value vs
+min/max), `decrease-name` / `increase-name`; one bubbling `sb-action
+{ name, delta }` per press, a native disabled button at a bound with no error
+text (WKT-08/WKT-29). The value resolves from `--type-metric-medium` (32/600,
+style guide §16 binding — the master draws 24/600, the same call `Stepper`
+makes and records); the bound glyph dims to `--color-text-disabled`.
+
+**`DialogForm` additions (UI-13)**: a `bodySlot` getter — the master's body
+slot, a region under the text body line the calling screen fills with its own
+board (DSN-14's frozen figure, context line and lead-in track; `render()`
+never clears it) — and a `primary-disabled` boolean attribute (the resuming
+card's `Resuming in 3` slot). The paused card recolours the dialog's
+`sb-button-secondary` slot to `--color-status-warning` from `Workout.css`
+(DSN-14: the warning token, not danger red), so `ButtonSecondary` keeps its
+contract emphasis everywhere else.
+
+**Recorded conflicts (PR body).**
+
+- **Switch position and target readout.** Card UI-13 puts the
+  `SegmentedControl` "in the bottom control zone (DSN-04: 176 × 40, 10 px
+  above the action row)". That is the pre-2026-12-14 `04` frame: the 78 px
+  band above the bar cannot hold both the 56 px stepper and the 40 px switch.
+  WKT-29 (the binding requirement, revised 2026-12-14) and
+  `fixes-2026-12-14-scale-stepper.md` move the switch into the header and the
+  target into the band beside the stepper; the master is followed, and
+  UI-12's header target block left `RideHeader` (its props are removed).
+- **Action bar component.** Card UI-13 names `BottomBarThreeAction` with a
+  `Back`/exit-guard slot. LIVE-12 says the phone carries no back control (back
+  is the platform gesture), WKT-12 allows one block action and the 2026-12-15
+  `04` master carries one `bottom-bar-2` (`Next` | `Pause`); the bar is the
+  two-slot master and the guarded mid-workout exit is UI-22's `DialogDanger`.
+- **Free-ride progress bar.** LIVE-11 asks for a neutral elapsed bar, WKT-26
+  and the `07` frame draw none; UI-13's card says "no zone bar", so
+  `<sb-zone-progress-bar>` is detached on a free ride. The component still
+  renders the neutral form for a screen that wants it.
+- **Segmented height.** The `04` master draws the switch 176 × 40; the
+  `SegmentedControl` follows the workout-density control height (56 px, NFR-63
+  44 px floor; the 40 px analysis track uses the hit-target pseudo-element).
+  The ride screen keeps the component's 56 px in the 56 px top row and fits
+  the 390 × 844 frame without a scrollbar (measured: header 16…72, gauge
+  88…368, bar 384…396, stats 412…676, band 677…745, bar 755…844).
+- **Live commands.** Pause, Continue, Next, the scale steps and the mode
+  change emit `sb-action` with their detail; the BE-06 command wrappers
+  (`pause`, `resume`, `next_block`, `step_scale`, `finish_ride`) and the
+  mid-workout switch arrive with UI-22, so no `ipc.ts` wrapper or fixture is
+  added here.
+
+**Helpers exported from `Workout.ts`** (tested in `Workout.test.ts`):
+`isFreeRide`, `headerBlockName`, `headerTargetLabel`, `targetReadoutW`,
+`modeOf`, `gaugeToleranceW`, `liveToleranceW`, `metricLabel`, `pauseContext`,
+`resumeSeconds`, `leadInLit`, `noticeTone`, `isActiveNotice`, `noticeSummary`,
+`WORKOUT_ACTIONS` and `LEAD_IN_SEGMENTS`.
+
+Tests: `src/screens/Workout.test.ts` (the UI-13 groups: the header switch and
+its route-free emit, the target readout and stepper bounds from
+`canScaleUp`/`canScaleDown`, scale step emits and bound silence, `Next` +
+`Pause` with no `Previous` in the DOM anywhere, the paused card's frozen
+elapsedMs under fake timers, `End workout` one-action routed emit, `Continue`,
+the resuming countdown with its disabled slot and no cancel control, the
+frozen clock through 5 → 1 s, the free-ride variant's detached bar/band and
+`ELAPSED`/`RESISTANCE` rows), `src/components/ScaleStepper.test.ts` (DOM +
+stylesheet contract), the new `DialogForm` body-slot and `primary-disabled`
+cases, `src/ride/RideHeader.test.ts` (title block, subtitle override, no
+target block), `tests/workout-screen-css.test.ts` and the six-width
+390 × 844 measurement above (no Playwright spec added — PW-01's harness branch
+is not merged, as for UI-10/UI-11/UI-12).

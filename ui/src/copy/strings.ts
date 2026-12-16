@@ -132,6 +132,18 @@ export const strings = {
       primary: "Primary",
       secondary: "Cancel"
     },
+    // cmp / scale-stepper — the in-ride scale control of WKT-29 (UI-13): the
+    // master's sample label `SCALE`, the unit `%` and the two glyphs. The
+    // value is a number from the DTO, so the catalogue holds no numeric copy;
+    // `decrease`/`increase` are the accessible-name verbs of the − / + controls.
+    scaleStepper: {
+      label: "SCALE",
+      unit: "%",
+      glyphMinus: "−",
+      glyphPlus: "+",
+      decrease: "Decrease",
+      increase: "Increase"
+    },
     // cmp / segmented — the ERG/SIM mode switch: the two option samples
     // (opt-erg/Text, opt-sim/Text) and the accessible name of the group (the
     // master has no text layer of its own beyond the labels).
@@ -376,8 +388,23 @@ export const strings = {
     // `paused` and `endWorkout` stay for the UI-13 controls card.
     workout: {
       title: "Workout",
+      // The DSN-14 paused / resuming card: its title, the frozen figure's
+      // caption, the action pair (`Continue` is common.continue), the 20 % hold
+      // target word and the lead-in countdown prefix (`Resuming in 3`).
       paused: "Paused",
       endWorkout: "End workout",
+      elapsed: "ELAPSED",
+      twentyPercentHold: "20 % HOLD",
+      resumingIn: "Resuming in",
+      // The paused card's single context line (`Sweet Spot · interval 6 of
+      // 7`): the interval word and the `of` between the two block numbers.
+      intervalOf: "interval",
+      of: "of",
+      // The WKT-26 free-ride variant: the header name when the DTO carries
+      // none, the manual-resistance sub line and the paused card's context
+      // (`Free ride · manual resistance`).
+      freeRide: "Free ride",
+      manualResistance: "Manual resistance",
       captions: {
         now: "NOW",
         avg: "AVG"
@@ -387,7 +414,11 @@ export const strings = {
         heartRate: "HEART RATE",
         cadence: "CADENCE",
         intervalLeft: "INTERVAL LEFT",
-        workoutLeft: "WORKOUT LEFT"
+        workoutLeft: "WORKOUT LEFT",
+        // The free-ride variant's two single-value rows replace the two
+        // remaining-time rows (WKT-26: no plan, no interval; the manual SIM
+        // resistance is shown as a stat).
+        resistance: "RESISTANCE"
       },
       // The LIVE-06 stale marker of a source: label · STALE <age>
       // (DSN-02 `POWER · STALE 18 s`).
@@ -396,7 +427,8 @@ export const strings = {
         power: "W",
         heartRate: "bpm",
         cadence: "rpm",
-        time: "min"
+        time: "min",
+        resistance: "%"
       },
       // The ride header's target words (LIVE-01 header rule; the WKT-29
       // enforcement state rides on `enforcing`).

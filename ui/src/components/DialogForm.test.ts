@@ -15,6 +15,7 @@ import {
 import { dialogFormFixture } from "../../tests/fixtures/dialog-form";
 import { t } from "../copy/strings";
 import { DialogForm } from "./DialogForm";
+import type { ButtonPrimary } from "./ButtonPrimary";
 
 const css = stripComments(readCss("src/components/DialogForm.css"));
 const flush = async (turns = 5): Promise<void> => {
@@ -58,6 +59,7 @@ describe("DialogForm rendering", () => {
     expect([...el.children].map((child) => child.className)).toEqual([
       "sb-dialog-form__head",
       "sb-dialog-form__body",
+      "sb-dialog-form__slot",
       "sb-dialog-form__actions"
     ]);
     expect(el.getAttribute("role")).toBe("dialog");
@@ -158,6 +160,63 @@ describe("DialogForm actions", () => {
     click(el.querySelector("sb-button-secondary"));
 
     expect(events).toEqual([{ name: "save" }, { name: "cancel" }]);
+  });
+
+  it("renders the primary action disabled and silent when primary-disabled is set (DSN-14)", async () => {
+    const el = create({
+      title: "Paused",
+      body: "",
+      closable: false,
+      secondaryLabel: "",
+      primaryLabel: "Resuming in 3",
+      primaryName: "resume",
+      primaryDisabled: true
+    });
+    await flush();
+    const events = listen(el);
+
+    const primary = el.querySelector<ButtonPrimary>("sb-button-primary");
+    expect(primary?.disabled).toBe(true);
+    expect(primary?.getAttribute("aria-disabled")).toBe("true");
+    expect(el.querySelector<HTMLElement>("sb-button-secondary")?.hidden).toBe(true);
+    expect(el.hasAttribute("primary-disabled")).toBe(true);
+
+    click(primary);
+    expect(events).toEqual([]);
+
+    el.primaryDisabled = false;
+    await flush();
+    expect(el.querySelector<ButtonPrimary>("sb-button-primary")?.disabled).toBe(false);
+    expect(el.hasAttribute("primary-disabled")).toBe(false);
+    click(el.querySelector("sb-button-primary"));
+    expect(events).toEqual([{ name: "resume" }]);
+  });
+});
+
+describe("DialogForm body slot", () => {
+  it("keeps the calling screen's board across renders", async () => {
+    const el = create({
+      title: "Paused",
+      body: "",
+      closable: false,
+      primaryLabel: "Continue",
+      primaryName: "resume"
+    });
+    await flush();
+
+    const slot = el.bodySlot;
+    expect(slot.className).toBe("sb-dialog-form__slot");
+    const board = document.createElement("p");
+    board.className = "test-board";
+    board.textContent = "37:30";
+    slot.append(board);
+
+    // A later prop change re-renders the card but never clears the slot.
+    el.title = "Paused";
+    el.primaryLabel = "End workout";
+    await flush();
+    expect(el.querySelector(".sb-dialog-form__slot .test-board")?.textContent).toBe("37:30");
+    expect(el.bodySlot).toBe(slot);
   });
 });
 

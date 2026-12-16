@@ -1,10 +1,23 @@
-/* <sb-screen-workout> — 04 Workout, the gauge screen (plan §3 order 16, UI-12).
+/* <sb-screen-workout> — 04 Workout, the gauge screen and its control zone
+ * (plan §3 orders 16–17, UI-12 + UI-13; WKT-29, LIVE-12, NFR-63).
  *
  * The compact/medium composition of the master `04 Workout (gauge)` (390 x
- * 844, flex column, gap 16, padding 16): the ride header 48 high at 16, 16;
- * the gauge 358 x 280 at 16, 80 with the notice badge in its free upper-right
- * space (gauge-local 306, 2 — 44 x 44, 8 px inset from the right); the zone
- * progress bar 358 x 12 at 16, 376; the stats block 358 x 274 at 16, 404.
+ * 844) in its 2026-12-14 form (fixes-2026-12-14-scale-stepper §3): the top
+ * row 48 high at 16, 16 (ride header + the 176 x 40 mode switch at
+ * header-local 182, 4); the gauge 358 x 280 at 16, 80 with the notice badge in
+ * its free upper-right space (gauge-local 306, 2 — 44 x 44, 8 px inset from
+ * the right); the zone progress bar 358 x 12 at 16, 376; the stats block
+ * 358 x 274 at 16, 404; the control band (`spacer` 358 x 62 at 16, 694): the
+ * ScaleStepper 190 x 56 at 16, 690 with the target readout 156 wide at
+ * 218, 690; the action bar 390 x 88 at the bottom edge (0, 756).
+ *
+ * Vertical rhythm as the master's band arithmetic (frame y): header 16…64,
+ * gauge 80…360, bar 376…388, stats 404…678, band controls 702…746 (12 px air
+ * below the stats), bar top 756 (10 px air). The band's top margin is the
+ * flex `auto` margin, so on the 844 frame it lands at exactly that air and on
+ * a taller viewport the control band and the action bar stay pinned to the
+ * bottom edge. On a free ride the band (and the progress bar) are detached;
+ * the action bar then takes the auto margin itself.
  *
  * Stats block geometry measured from the master export (dark-04-workout-
  * gauge-bands.png): the NOW / AVG captions 12/600 at 404; then per row a
@@ -21,22 +34,29 @@
  * three 48-high value rows plus two time rows do not fit the 274-high stats
  * block; the master's 24/600 keeps the frame's box (PR body).
  *
+ * The DSN-14 paused / resuming card: `Paused` 18/600 (DialogForm title), the
+ * frozen `ELAPSED` caption 12/600 over the 44/600 figure and the one 13/400
+ * context line in the card's body slot, the five-segment lead-in track under
+ * them, and the warning-toned `End workout` secondary slot (color.status.
+ * warning, not danger red — DSN-14) beside the `Continue` primary.
+ *
  * Layout only: every colour, type step, radius and spacing resolves from the
- * token layer; the gauge, the progress bar, the notice badge and the ride
- * header are components. Fluid width (NFR-63) — the inset is the base theme's
- * grid margin, never a typed page width, and the breakpoints live only in
- * theme/base.css. [hidden] is honoured explicitly for the badge and for a
- * cleared unit.
+ * token layer; the gauge, the progress bar, the notice badge, the ride header,
+ * the ScaleStepper, the segmented switch, the action bar and the dialog are
+ * components. Fluid width (NFR-63) — the inset is the base theme's grid
+ * margin, never a typed page width, and the breakpoints live only in
+ * theme/base.css. [hidden] is honoured explicitly for the overlay, a cleared
+ * unit and the resuming card's hidden regions.
  */
 
 .sb-screen-workout {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
   inline-size: 100%;
   min-inline-size: 0;
   min-block-size: 100dvh;
-  padding-block: var(--space-4);
+  padding-block-start: var(--space-4);
+  padding-block-end: 0;
   padding-inline: var(--grid-margin);
   color: var(--color-text-primary);
 }
@@ -45,11 +65,28 @@
   display: none;
 }
 
+/* ---- the top row: ride header + ERG|SIM switch (WKT-29) ------------------ */
+
+.sb-screen-workout__top {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  min-block-size: 48px; /* the master's header box */
+}
+
+.sb-screen-workout__mode {
+  flex: 0 0 auto;
+}
+
+/* ---- the gauge with the notice badge ------------------------------------- */
+
 /* The gauge box is the master's 358 x 280; the badge sits in its free
  * upper-right space (gauge-local 306, 2 -> 2 px top, 8 px right inset) and is
  * absolutely placed so its presence never moves the gauge (NFR-27). */
 .sb-screen-workout__gauge-region {
   position: relative;
+  margin-block-start: var(--space-4);
   min-inline-size: 0;
 }
 
@@ -59,12 +96,17 @@
   inset-inline-end: 8px;
 }
 
+.sb-screen-workout__bar {
+  margin-block-start: var(--space-4);
+}
+
 /* ---- the four-row / ten-number body (LIVE-01) --------------------------- */
 
 .sb-screen-workout__stats {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  margin-block-start: var(--space-4);
   /* The master's rows are 320 wide in the 358 block (responsive.md: the
    * 5 label rows are 320 / 250 / 410 at 358 / 288 / 448 -> 38 px inset). */
   padding-inline-end: 38px;
@@ -172,4 +214,155 @@
  * `STALE <age>` marker; the other rows keep their live styling. */
 .sb-screen-workout__row[data-stale="true"] .sb-screen-workout__current .sb-screen-workout__value {
   color: var(--color-text-secondary);
+}
+
+/* ---- the control band: ScaleStepper + target readout (WKT-29) ----------- */
+
+.sb-screen-workout__band {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  /* The auto margin pins the band above the action bar; the padding gives the
+   * band its air below the stats block (the master's 12 px on the 844 frame:
+   * the 8 px here plus the auto margin's 2 px at the 390 x 844 viewport). */
+  margin-block-start: auto;
+  padding-block-start: var(--space-2);
+  min-block-size: 56px; /* the master's ScaleStepper box */
+  min-inline-size: 0;
+}
+
+.sb-screen-workout__scale {
+  flex: 0 0 auto;
+}
+
+.sb-screen-workout__target {
+  display: flex;
+  flex: 0 1 156px;
+  flex-direction: column;
+  align-items: flex-end;
+  max-inline-size: 156px;
+  min-inline-size: 0;
+  text-align: end;
+}
+
+.sb-screen-workout__target-label {
+  margin: 0;
+  /* type.caption 11/400/12 (style-guide §3), right-aligned in the 156 px
+   * target box; no extra tracking so the full label fits on one line as the
+   * master draws it (24 characters at 11/400 fill the 156 px box). */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.0909;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-workout__target-value {
+  margin: 0;
+  /* 24/600 at the band's right edge (fixes-2026-12-14-scale-stepper §3: the
+   * target-value 156 x 44 box, 24/600, right-aligned). */
+  font-size: var(--type-title-screen);
+  font-weight: 600;
+  line-height: 1.1667;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ---- the action bar ------------------------------------------------------ */
+
+/* 10 px of air between the band's controls and the bar (DSN-04). The bar is
+ * full-bleed: the screen's grid inset is cancelled and the bar's own box
+ * carries the 16 px slot inset (the two-slot master sets inline-size 100 %,
+ * so the width returns to auto and the bar stretches across the screen). */
+.sb-screen-workout .sb-screen-workout__actions {
+  inline-size: auto;
+  align-self: stretch;
+  margin-block-start: 10px;
+  margin-inline: calc(var(--grid-margin) * -1);
+  flex: 0 0 auto;
+}
+
+/* Free ride: no control band — the bar itself takes the auto margin so it
+ * stays at the bottom edge (WKT-26, the 07 frame). */
+.sb-screen-workout[data-ride="free"] .sb-screen-workout__actions {
+  margin-block-start: auto;
+}
+/* ---- the DSN-14 paused / resuming overlay -------------------------------- */
+
+.sb-screen-workout__scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-block: var(--space-4);
+  padding-inline: var(--grid-margin);
+  background-color: var(--color-overlay-scrim);
+}
+
+.sb-screen-workout__paused {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sb-screen-workout__paused-caption {
+  margin: 0;
+  /* type.label 12/600 (DSN-14 `ELAPSED`). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.1667;
+  letter-spacing: 0.02em;
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-workout__paused-value {
+  margin: 0;
+  /* type.metric.large 44/600/44 (DSN-14: `37:30` at 44/600). */
+  font-size: var(--type-metric-large);
+  font-weight: 600;
+  line-height: 1;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-screen-workout__paused-context {
+  margin: 0;
+  /* 13/400 context line (DSN-14 `Sweet Spot · interval 6 of 7`). */
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.3846;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The resuming card's five-segment lead-in track (DSN-14: 3 of 5 lit). */
+.sb-screen-workout__lead-in {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-1);
+  margin-block-start: var(--space-2);
+}
+
+.sb-screen-workout__lead-in-segment {
+  block-size: 4px;
+  border-radius: var(--radius-full);
+  background-color: var(--color-bg-subtle);
+}
+
+.sb-screen-workout__lead-in-segment[data-lit="true"] {
+  background-color: var(--color-accent-brand);
+}
+
+/* DSN-14: `End workout` is the dialog's secondary slot with the WARNING token
+ * (outline and label), not danger red — ending is not destructive to the data.
+ * The secondary slot sits inside the DialogForm's light DOM, so the screen
+ * recolours it from here instead of adding a variant to the contract button. */
+.sb-screen-workout__scrim sb-button-secondary {
+  border-color: var(--color-status-warning);
+  color: var(--color-status-warning);
 }

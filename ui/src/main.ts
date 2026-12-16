@@ -34,6 +34,9 @@ import "./components/StatTarget";
 import "./components/StatTrio";
 import "./components/CurrentBlock";
 import "./components/OverviewStrip";
+// The in-ride scale control (UI-13, WKT-29): the last contract master the 04
+// Workout control zone mounts.
+import "./components/ScaleStepper";
 // Ride composites (Q17 = a): non-contract modules under src/ride/ that the
 // frames draw; importing the renderer here keeps its CSS in the production
 // build and registers <sb-workout-profile> for the screen cards (UI-09 uses

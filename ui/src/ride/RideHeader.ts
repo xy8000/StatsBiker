@@ -1,39 +1,38 @@
-// <sb-ride-header> — the ride header of 04 Workout (plan §3 order 16, UI-12;
-// LIVE-01 header rule, LIVE-04 "the screen header carries the current block's
-// name and the repeat index"). A non-contract ride composite (Q17 = a): the
-// frames draw a ride header that is not the contract ScreenHeaderPhone —
-// `04 Workout (gauge)`'s `header` 358 x 48 (header-class-audit 2026-12-14,
-// row 1) — so it lives under ui/src/ride/.
+// <sb-ride-header> — the ride header of 04 Workout (plan §3 order 16/17,
+// UI-12 + UI-13; LIVE-01 header rule, LIVE-04 "the screen header carries the
+// current block's name and the repeat index", WKT-29). A non-contract ride
+// composite (Q17 = a): the frames draw a ride header that is not the contract
+// ScreenHeaderPhone — `04 Workout (gauge)`'s `header` 358 x 48 (header-class-
+// audit 2026-12-14, row 1) — so it lives under ui/src/ride/.
 //
-// Anatomy (04 Workout (gauge), header at frame 16, 16):
-//   - `block-name` 220 x 20 at 0, 0 — 15/600 in color.text.primary, rendered
+// Anatomy (fixes-2026-12-14-scale-stepper §3, the newest 04 header):
+//   - `block-name` 170 x 20 at 0, 0 — 15/600 in color.text.primary, rendered
 //     as the screen's h1 (the ride owns the screen; there is no screen title);
-//   - `block-sub` 220 x 14 at 0, 26 — 12/600 in color.text.secondary, the
+//   - `block-sub` 170 x 14 at 0, 26 — 12/600 in color.text.secondary, the
 //     drawn `INTERVAL 6 / 7` (LIVE-04: the interval index is labelled so it
-//     cannot be read as a page count);
-//   - the target block at the right edge: `target-label` 160 x 12 at 198, 0 —
-//     11/400 in color.text.secondary (`TARGET · ENFORCED IN ERG`) — over
-//     `target-value` 160 x 32 at 198, 12 — 32/600 in color.text.primary
-//     (`203 W`), the target in watts of LIVE-01 "the target in watts stands in
-//     the screen header, never repeated in the list". No separate target mark.
+//     cannot be read as a page count), or a subtitle supplied by the screen
+//     (the free ride's `Manual resistance`, WKT-26);
+//   - the header's right-hand space carries the ERG|SIM mode switch
+//     (`cmp / segmented` 176 x 40 at header-local 182, 4) — the screen
+//     composes the switch beside this header, not inside it.
 //
-// Recorded conflict (PR body): the newer 2026-12-14 scale-stepper pass moves
-// the target readout into the spacer band beside the ScaleStepper (24/600)
-// and puts the ERG|SIM switch into the header. Card UI-12 names the target in
-// the header at 32/600, so this header implements that; UI-13's control card
-// owns the band and the mode switch.
+// Recorded change against UI-12 (PR body): UI-12's card put the target block in
+// this header at 32/600 (LIVE-01). The 2026-12-14 scale-stepper pass and
+// WKT-29 moved the target readout into the band beside the ScaleStepper
+// (24/600, at 218, 690) and the mode switch into the header, because the
+// 78 px band above the bar cannot carry both the 56 px stepper and the 40 px
+// switch; UI-13 implements that master and the target block left RideHeader.
 //
 // Props (`""` / null hides the region; the numbers come from the DTO):
 //   block-name    [block-name]   the current block's name
 //   block-index   the 1-based interval number
 //   block-count   the plan's block count
-//   target-label  [target-label] the enforcement words (`TARGET · ENFORCED IN ERG`)
-//   target-w      [target-value] the target in watts, printed `203 W`
+//   subtitle      [block-sub]    overrides the computed interval line (free
+//                                ride: `Manual resistance`); "" falls back
 
 import "./RideHeader.css";
 import { t } from "../copy/strings";
 import { SbElement } from "../lib/element";
-import { formatWatts } from "../lib/format";
 
 function toNumberOrNull(input: number | string | null | undefined): number | null {
   if (input === null || input === undefined) return null;
@@ -47,24 +46,15 @@ function toNumberOrNull(input: number | string | null | undefined): number | nul
 interface RideHeaderParts {
   name: HTMLHeadingElement;
   interval: HTMLParagraphElement;
-  targetLabel: HTMLParagraphElement;
-  targetValue: HTMLParagraphElement;
 }
 
 export class RideHeader extends SbElement {
-  static observedAttributes = [
-    "block-name",
-    "block-index",
-    "block-count",
-    "target-label",
-    "target-w"
-  ];
+  static observedAttributes = ["block-name", "block-index", "block-count", "subtitle"];
 
   #blockName = "";
   #blockIndex: number | null = null;
   #blockCount: number | null = null;
-  #targetLabel = "";
-  #targetW: number | null = null;
+  #subtitle = "";
   #parts: RideHeaderParts | null = null;
 
   get blockName(): string {
@@ -105,32 +95,19 @@ export class RideHeader extends SbElement {
     this.requestRender();
   }
 
-  get targetLabel(): string {
-    return this.#targetLabel;
+  get subtitle(): string {
+    return this.#subtitle;
   }
 
-  set targetLabel(value: string) {
+  set subtitle(value: string) {
     const next = value ?? "";
-    if (next === this.#targetLabel) return;
-    this.#targetLabel = next;
-    this.reflectString("target-label", next);
+    if (next === this.#subtitle) return;
+    this.#subtitle = next;
+    this.reflectString("subtitle", next);
     this.requestRender();
   }
 
-  get targetW(): number | null {
-    return this.#targetW;
-  }
-
-  set targetW(input: number | string | null) {
-    const next = toNumberOrNull(input);
-    if (next === this.#targetW) return;
-    this.#targetW = next;
-    if (next === null) this.removeAttribute("target-w");
-    else this.reflectString("target-w", String(next));
-    this.requestRender();
-  }
-
-  /** The interval line actually rendered, or `""` when the index is unknown. */
+  /** The computed interval line, or `""` when the index is unknown. */
   get intervalText(): string {
     const index = this.#blockIndex;
     const count = this.#blockCount;
@@ -138,9 +115,9 @@ export class RideHeader extends SbElement {
     return `${t("components.rideHeader.interval")} ${Math.round(index)} / ${Math.round(count)}`;
   }
 
-  /** The target value actually rendered, or `""` without a target (free ride). */
-  get targetText(): string {
-    return this.#targetW === null ? "" : formatWatts(this.#targetW);
+  /** The sub line actually rendered: the subtitle prop, else the interval line. */
+  get subText(): string {
+    return this.#subtitle !== "" ? this.#subtitle : this.intervalText;
   }
 
   protected render(): void {
@@ -150,16 +127,9 @@ export class RideHeader extends SbElement {
     parts.name.hidden = this.#blockName === "";
     parts.name.textContent = this.#blockName;
 
-    const interval = this.intervalText;
-    parts.interval.hidden = interval === "";
-    parts.interval.textContent = interval;
-
-    parts.targetLabel.hidden = this.#targetLabel === "";
-    parts.targetLabel.textContent = this.#targetLabel;
-
-    const target = this.targetText;
-    parts.targetValue.hidden = target === "";
-    parts.targetValue.textContent = target;
+    const sub = this.subText;
+    parts.interval.hidden = sub === "";
+    parts.interval.textContent = sub;
   }
 
   private ensureParts(): RideHeaderParts {
@@ -175,20 +145,9 @@ export class RideHeader extends SbElement {
     interval.className = "sb-ride-header__interval";
 
     title.append(name, interval);
+    this.replaceChildren(title);
 
-    const target = document.createElement("div");
-    target.className = "sb-ride-header__target";
-
-    const targetLabel = document.createElement("p");
-    targetLabel.className = "sb-ride-header__target-label";
-
-    const targetValue = document.createElement("p");
-    targetValue.className = "sb-ride-header__target-value";
-
-    target.append(targetLabel, targetValue);
-    this.replaceChildren(title, target);
-
-    this.#parts = { name, interval, targetLabel, targetValue };
+    this.#parts = { name, interval };
     return this.#parts;
   }
 }

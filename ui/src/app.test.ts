@@ -102,8 +102,17 @@ describe("app shell routes", () => {
     await flush();
 
     expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
-    // 04 Workout (UI-12) mounts no controls yet — the action bar is card
-    // UI-13 — so the walk leaves the route through the shell's navigation.
+    // 04 Workout's UI-13 controls are on screen, but none of them carries a
+    // route: Pause/Next only emit their action names (the live commands and
+    // the guarded exit arrive with UI-22) and End workout lives in the paused
+    // dialog, which the fixture session never enters. The walk therefore
+    // leaves the route through the shell's navigation.
+    const bar = shell.querySelector("sb-screen-workout sb-bottom-bar-two-action");
+    if (bar === null) throw new Error("04 Workout action bar missing");
+    expect([...bar.querySelectorAll(".sb-bottom-bar__slot")].map((slot) => slot.textContent)).toEqual([
+      "Next",
+      "Pause"
+    ]);
     shell.navigate("summary");
     await flush();
 
