@@ -2590,6 +2590,7 @@ name = "sb-shell-laptop"
 version = "0.1.0"
 dependencies = [
  "sb-adapter-ble",
+ "sb-adapter-sim",
  "sb-adapter-store",
  "sb-app",
  "sb-domain",

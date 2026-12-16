@@ -12,8 +12,13 @@ default = []
 # The webview shell itself. Off by default so the workspace builds on a machine
 # with no webkit2gtk; CI builds it on the desktop job (ADR-0001).
 shell = ["dep:tauri"]
-# Direct BLE, carried into the shell from the adapter.
-ble = ["sb-adapter-ble/ble"]
+# Deterministic simulator behind TrainerPort (NFR-26, Q9 = a) instead of a
+# radio: the e2e and fault tests run against it. Pulls in neither `btleplug`
+# nor `sb-adapter-ble`, and is mutually exclusive with `ble`.
+sim = ["dep:sb-adapter-sim"]
+# Direct BLE, carried into the shell from the adapter. Opt-in, so the default
+# build and the `sim` build never compile the radio stack (PLT-18, NFR-56).
+ble = ["dep:sb-adapter-ble", "sb-adapter-ble/ble"]
 
 [dependencies]
 sb-domain = { workspace = true }
@@ -21,7 +26,8 @@ sb-ports = { workspace = true }
 sb-app = { workspace = true }
 sb-ipc = { workspace = true }
 sb-adapter-store = { workspace = true }
-sb-adapter-ble = { workspace = true }
+sb-adapter-ble = { workspace = true, optional = true }
+sb-adapter-sim = { workspace = true, optional = true }
 tauri = { workspace = true, optional = true, features = ["wry", "x11", "dbus"] }
 
 [build-dependencies]

@@ -16,6 +16,7 @@ sb-ports = { path = "crates/sb-ports" }
 sb-app = { path = "crates/sb-app" }
 sb-testkit = { path = "crates/sb-testkit" }
 sb-adapter-ble = { path = "crates/sb-adapter-ble" }
+sb-adapter-sim = { path = "crates/sb-adapter-sim" }
 sb-adapter-store = { path = "crates/sb-adapter-store" }
 sb-ipc = { path = "crates/sb-ipc" }
 
