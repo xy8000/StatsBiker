@@ -1,0 +1,27 @@
+name: licences
+
+# NFR-60 / PLT-20, Q12 = a: repository licence files present and a dependency
+# licence inventory (each §13 candidate printed with licence and lockfile pin).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: licences-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  licences:
+    name: licence files and dependency inventory
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: python3 scripts/check-licences.py

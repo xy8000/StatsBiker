@@ -9,10 +9,10 @@
 
 ## 1. Workspace layout
 
-Ten crates in one Cargo workspace plus one web-asset package. The arrow is the dependency direction and it only ever points inwards.
+There are ten crates in one Cargo workspace — nine libraries under `crates/` and the laptop shell under `apps/laptop/src-tauri` — plus one web-asset package. The arrow is the dependency direction and it only ever points inwards.
 
 ```
-L4  sb-shell-tauri ──── composition root, commands, SystemClock
+L4  sb-shell-laptop ── apps/laptop/src-tauri ── composition root, commands, SystemClock
       │
       ├── sb-ipc (serde) ────────────┐
       ├── sb-adapter-ble (btleplug) ─┤
@@ -42,16 +42,16 @@ ui/  ── web assets, no Cargo manifest, speaks only sb-ipc DTOs
 | `sb-adapter-store` | 3 | Append-only ride log: one file per ride, one line per sample, one `sync_data` per batch. Owns the on-disk format. | `sb-domain`, `sb-ports` | `thiserror`, `serde`, `serde_json` | complete for W1 (file log) |
 | `sb-adapter-sync` | 3 | Destination policy: stable `external_id`, retry ladder (SYNC-06), permanent-vs-retryable outcomes. | `sb-domain`, `sb-ports` | — | policy only; transport lands W5 |
 | `sb-adapter-export` | 3 | CSV today; FIT/TCX in W4. Reads committed samples, writes bytes, nothing reads back. | `sb-domain`, `sb-ports` | — | CSV implemented; FIT/TCX return `Unavailable` |
-| `sb-shell-tauri` | 4 | Composition root (`wire()`), Tauri commands, `SystemClock` (the runtime adapter for time). The **only** crate that may name `tauri`, and the only place that chooses an adapter. | `sb-domain`, `sb-ports`, `sb-app`, `sb-ipc`, `sb-adapter-store`, `sb-adapter-ble` | `tauri`, `tauri-build` (build script only) | composition tested; window behind `--features shell` |
+| `sb-shell-laptop` | 4 | Laptop composition root (`wire()`), Tauri commands, `SystemClock` (the runtime adapter for time). Lives at `apps/laptop/src-tauri`; the **only** crate that may name `tauri`, and the only place that chooses an adapter. | `sb-domain`, `sb-ports`, `sb-app`, `sb-ipc`, `sb-adapter-store`, `sb-adapter-ble` | `tauri`, `tauri-build` (build script only) | composition tested; window behind `--features shell` |
 | `ui/` | — | Web assets (TypeScript/HTML) served by Tauri. **Not a crate**: it has no Cargo manifest and no vocabulary from the core except `sb-ipc` DTOs over Tauri commands. | — | npm toolchain | placeholder |
 
-Two crates named by the requirement set are declared ahead of their wave and stay out of the graph until then: **`sb-adapter-bridge`** (PLT-18's laptop bridge, W2) and **`sb-adapter-sim`** (NFR-26 fault simulator, W2). Adding either is a two-line change to the table and its dependency set in `scripts/arch-rules.py` — the checker fails until the table is updated, which is the intended friction.
+Two crates named by the requirement set are declared ahead of their wave and stay out of the graph until then: **`sb-adapter-bridge`** (PLT-18's laptop bridge, W2) and **`sb-adapter-sim`** (NFR-26 fault simulator, W2). Adding either is a two-line change to the table and its dependency set in `scripts/arch-rules.py` — the checker fails until the table is updated, which is the intended friction. The phone (`apps/phone/src-tauri`, `sb-shell-phone`) and TV (`apps/tv/src-tauri`, `sb-shell-tv`, v0.6) shells follow the same rule (Q2 = b): their directories are reserved under `apps/` and their rows enter this table when the crates enter the tree. **`sb-cluster`** (W6) and the optional `apps/node` binary (reserved for v0.5, Q11 = b) are also not in the graph yet.
 
 **Adding a crate** is a checklist, not a judgement call:
 
 1. pick the layer it belongs to — an adapter if it touches a device, a file, the network or a clock;
 2. add it to the `TABLE` in `scripts/arch-rules.py` with its `internal` and `external` allowlists;
-3. add a row to the table above in the same commit;
+3. add a row to the table above in the same commit (CI checks the table against `TABLE`, Q14 = b);
 4. `scripts/check-architecture.sh` must pass, or the commit is not ready.
 
 ---
@@ -141,7 +141,7 @@ architecture self-test: 4/4 planted violations caught
 
 and CI repeats the demonstration on the **real tree**: it appends `serde` to `sb-domain`, runs the gate and fails the job if the gate *passes*.
 
-**CI job:** [`.github/workflows/architecture.yml`](../../.github/workflows/architecture.yml) — `architecture` (gate + self-test + planted violation), `test` (`fmt`, `clippy -D warnings`, `cargo test --workspace`), `ble-adapter` (`cargo check -p sb-adapter-ble --features ble` with `libdbus-1-dev`), `shell` (`cargo check -p sb-shell-tauri --features shell` with `webkit2gtk`). The last two exist to prove that system libraries are a runner problem and never a design one.
+**CI jobs:** [`.github/workflows/architecture.yml`](../../.github/workflows/architecture.yml) — `architecture` (gate + self-test + planted `serde` R3 violation + planted dev-dependency R4 violation), `test` (`fmt`, `clippy -D warnings`, `cargo test --workspace`), `ble-adapter` (`cargo check -p sb-adapter-ble --features ble` with `libdbus-1-dev`), `shell` (matrix over `apps/*/src-tauri`: `cargo check -p sb-shell-laptop --features shell` with `webkit2gtk`). The last two exist to prove that system libraries are a runner problem and never a design one. [`.github/workflows/platforms.yml`](../../.github/workflows/platforms.yml) checks Linux, Windows and Android on every PR (Q10 = b); [`.github/workflows/licences.yml`](../../.github/workflows/licences.yml) checks the repository licence files and prints the dependency licence inventory (NFR-60, Q12 = a).
 
 **What the gate does not catch** — say it plainly:
 
@@ -213,7 +213,7 @@ The cluster is the only wave that adds a layer-3 crate with a runtime; it arrive
 ## 7. Known limits of this baseline
 
 * **One device for the BLE adapter.** `sb-adapter-ble` is type-checked against `btleplug` 0.13 and its FTMS parser is unit-tested, but scan/connect/set-target have not run against a trainer. That is W1 acceptance, not an architecture gap; the port contract does not change if the transport turns out to need a fix.
-* **The laptop bridge does not exist yet** (W2). It is an adapter behind the same port by design (PLT-18), and `sb-shell-tauri`'s `select_trainer()` is the one line that will choose it.
+* **The laptop bridge does not exist yet** (W2). It is an adapter behind the same port by design (PLT-18), and `sb-shell-laptop`'s `select_trainer()` is the one line that will choose it.
 * **The store is a file log**, chosen to meet DATA-01 and NFR-02 with the smallest thing that works. §15 leaves the engine open; `RideLogPort` is the seam, and `sb-adapter-store` is the only crate that would change.
 * **`ui/` is a placeholder.** The web UI has no architecture of its own yet beyond "it speaks `sb-ipc` over Tauri commands and never sees a domain type".
 * **The cluster (W6) is unrepresented** beyond the row above; it is designed at its wave, from openraft and a CRDT crate, never from a hand-written protocol (PLT-20, §13).

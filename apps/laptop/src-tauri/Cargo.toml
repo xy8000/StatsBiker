@@ -1,0 +1,28 @@
+[package]
+name = "sb-shell-laptop"
+description = "Tauri v2 laptop shell: composition root, commands and the time adapter. The only crate that may name tauri."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+# The webview shell itself. Off by default so the workspace builds on a machine
+# with no webkit2gtk; CI builds it on the desktop job (ADR-0001).
+shell = ["dep:tauri"]
+# Direct BLE, carried into the shell from the adapter.
+ble = ["sb-adapter-ble/ble"]
+
+[dependencies]
+sb-domain = { workspace = true }
+sb-ports = { workspace = true }
+sb-app = { workspace = true }
+sb-ipc = { workspace = true }
+sb-adapter-store = { workspace = true }
+sb-adapter-ble = { workspace = true }
+tauri = { workspace = true, optional = true, features = ["wry", "x11", "dbus"] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }

@@ -1,6 +1,6 @@
 # StatsBiker — monorepo project structure
 
-**Status:** proposal for the operator · **Date:** 2026-12-16 · **Branch:** `docs/project-structure` (stacked on `docs/requirements-server-wording`)
+**Status:** adopted 2026-12-16 (operator answers in the companion) · **Date:** 2026-12-16 · **Branch:** `docs/project-structure` (stacked on `docs/requirements-server-wording`)
 **Companion:** [`project-structure-questions.md`](project-structure-questions.md) — the decisions this proposal cannot make for the operator.
 **Scope:** the layout of the one repository before implementation starts. No code changes, no Penpot writes, no exports.
 **Inputs read:** `docs/requirements.md` (revision 2026-12-15), `docs/architecture/README.md` and ADR-0001…ADR-0006, `docs/design-system/component-contract.md` + `.json`, `docs/design-system/tokens.json`, `docs/penpot/responsive.md` §1–§4, `docs/penpot/tokens.md` §13, `docs/style-guide.md`, `README.md`, and the trees of `origin/main` and this branch.
