@@ -1066,6 +1066,126 @@ fixed here so the `browser` job is green:
 
 `npm run e2e` (14 tests) is green locally against the built `dist/`.
 
+## 05 Summary — stats, zone distribution, interval table (UI-15)
+
+The first new screen since the shell (plan §3 order 19; WKT-23, PLT-16, ANA-11,
+DATA-02) replaces the last placeholder module (`screens/placeholder.ts` + `.css`
+are deleted; `app-shell-css.test.ts` keeps only `src/app.css`). Two contract
+components landed here — **`ZoneRow`** (`cmp / zone-row`,
+`src/components/ZoneRow.ts` + `.css`) and **`ZoneLegendItem`**
+(`cmp / zone-legend-item`) — both baseline entries removed.
+
+| Block | Source | Rule |
+|---|---|---|
+| header (`ScreenHeaderPhone`) | `finalised` | `Ride complete`, no back; the `Quit` **text action** in the trailing slot (the word is the glyph, `action-label`/`action-name` = `quit`) only once the ride is `finalised` (PLT-16, DATA-02) |
+| six statistics (`__stats` > `__stat`, `data-stat`) | `durationMs`, `avgPowerW`, `maxPowerW`, `workKj`, `avgCadenceRpm`, `avgHeartRateBpm` | one under another in WKT-23 order — duration, average power, max power, work kJ, cadence, heart rate; a `null` source renders `N.A.` (never 0) and the row never collapses; 24/600 values under 11/400 overlines (52 px pitch, measured from the light 05 master) |
+| zone distribution | `zones` (Z1 → Z7) | the **static** `<sb-zone-progress-bar static>`: one segment per zone in the DTO's order (a zero-time zone stays drawn), 2 px gaps, every segment floored at 2 px (style-guide §13 rule 4), **no completed overlay**; then the `ZoneLegendItem` key of the bar (one item per zone, `Z1 Active recovery` …), one `ZoneRow` per zone (`zone · time · share` on `bg.subtle` with the 4 × 14 zone chip and a share track), then the Sweet Spot line |
+| Sweet Spot "of which" line (`__sweet-spot`, `data-band="ss"`) | `sweetSpot` | under the zone table, `of which SS · 20:30 · 41 %` (`mm:ss` + whole percent from `sharePermille`) in `--zone-ss` with the dashed key — **never an eighth segment**; not attached when `sweetSpot` is `null` |
+| interval table (`__interval-table`) | `intervals` | six columns — Block, duration, target W, average W, average cadence, average HR — and **no deviation column**; the block is detached when `intervals` is empty (free ride) |
+| footer | `finalised` | `Done` (`ButtonPrimary`) as the one primary action, full column width; the button is **attached only when finalised** (not merely hidden) |
+| actions | `sb-action` | `done` and `quit` both emit `{ name, route: "home" }` and discard nothing (the ride is already saved, WKT-23); both are ignored while `finalised` is false |
+
+**Components.** `ZoneRow` (`cmp / zone-row`, 358 × 44): the 4 × 14 zone chip at
+the row's left edge, `name` 13/400 in `text.primary`, a 96 px share track
+(96 at the 358 master, `minmax(0, 96px)` fluid) whose fill is `share-permille`
+(0 … 1000 → 0 … 100 %), `time` 13/400 in `text.secondary`, `pct` 13/600 in
+`text.primary` right-aligned, on `color.bg.subtle` with a 1 px
+`color.border.subtle` divider; props `zone` (`data-zone`, seven explicit colour
+rules for chip + fill, neutral fallback), `name`, `time`, `pct`,
+`share-permille`. `ZoneLegendItem` (`cmp / zone-legend-item`, 140 × 20): an
+8 × 8 swatch (master 0, 6) + `label` 11/400 (`--type-caption`) in
+`text.secondary`, one item per zone, the 140 + 8 px pitch laid out by the
+screen (wraps into rows on the phone); an emptied label hides swatch and label
+together. `ZoneProgressBar` gained the `static` mode: a geometry branch that
+keeps every input zone (zero duration included), sets every `completedPermille`
+to 0 and never draws the completed sheet; `data-state="static"`; the stylesheet
+floors `.sb-zone-progress-bar[static] .sb-zone-progress-bar__segment` at
+`min-inline-size: 2px`.
+
+**Strings.** `components.zoneRow.{name,time,pct}` (the master samples),
+`components.zoneLegendItem.label` (`Z1 Active recovery` — the master's `Z1
+Recovery` is a placeholder, master-gaps "Zone legend"), and the
+`screens.summary` group: `zonesLabel`, `intervalsLabel`, `stat.*` (the six
+overlines), `sweetSpot`, `column.*` (the phone table's DSN-05 Blocks-sheet
+headers `Block / Dur / Target / Avg W / Cad / HR`) and `columnName.*` (the full
+WKT-23 names, each header's `aria-label`). Labels are uppercased by CSS, so the
+DOM text stays sentence case (SectionLabel convention).
+
+**Fixture.** `ui/tests/fixtures/summary.json` answers the new `ride_summary`
+wrapper (`ipc.ts`; the command name BE-06 fixes, RC-03's `SummaryDto`): the
+same ride the other fixtures describe — `Sweet Spot 3 × 10`, 50:00, FTP 225,
+7 intervals (targets 149 / 203 / 135 / 203 / 135 / 203 / 113 W), stats 171 W /
+207 W / 512 kJ / 87 rpm / 142 bpm, seven zones summing 3000 s and 1000 ‰ (z1
+360 s, z2 840, z3 1620, z4 120, z5 48, z6 9, z7 3 → z6/z7 exercise the 2 px
+floor), Sweet Spot 1230 s / 410 ‰, an 11-point graph, the two devices and the
+`notConfigured` sync row. `transport.test.ts` expects `ride_summary` in the
+wrapped-command list and uses `finish_ride` as its unfixtured example.
+`ui/src/lib/format.ts` gained `formatCadence`, `formatHeartRate` and
+`formatSharePercent` (per-mille → whole percent).
+
+**Recorded conflicts / decisions (PR body).**
+
+- **Quit's place.** `structure-matrix.md`'s 05 row draws the header's
+  `Details ›` text action and a 56 px footer bar with `Quit` 132 outline +
+  `Done` 210 primary — a snapshot from before PLT-16/WKT-23 were applied. The
+  card (and WKT-23) put **`Quit` in the header** as the text action and `Done`
+  as the one primary: the header carries `Quit`, the footer only `Done`, and
+  with the secondary slot gone the primary takes the full column width (P1,
+  358 × 56) like `GO` and `Continue` on the other single-action footers. The
+  master's `Details ›` action (the drill-down to L11) is not part of v0.1's
+  phone summary and is not drawn.
+- **The 05 frame has no zone table and no interval table** (coverage matrix:
+  "No zone table, no interval table, no device line"). Card UI-15 and WKT-23
+  require both, so the screen composes them from the two design sources that
+  do draw them: the **DSN-05 Zones — phone** frame for the `ZoneRow` stack
+  (358 × 44 rows at pitch 44) and the **DSN-05 Blocks sheet — phone** for the
+  interval table (headers BLOCK / DUR / TARGET / AVG W / CAD / HR, bare
+  numeric cells, divider rules). The phone headers are the sheet's short
+  labels; the full WKT-23 column names ride on each `<th>` as its
+  `aria-label`. Column shares (`35 / 13 / 17 / 15 / 10 / 10 %`) were fitted to
+  the measured text widths at 13/400 and 11/600 so all six headers and all
+  seven rows stay on one line at 390 px (auto layout broke "150 W" and
+  "AVG W" mid-word).
+- **Legend key on the phone.** `ZoneLegendItem` is the DSN-04 laptop chart
+  key; card UI-15 names it as the summary's key. It sits directly under the
+  stacked bar (2 per row at 390, 7 on one row from 1200 up), so the bar's
+  colours are readable without colour alone (ANA-11 rule 2).
+- **Stat overlines.** The master reads `DURATION · 50:00 REC · 14:12 PAUSED`;
+  RC-03's `SummaryDto` carries only `durationMs` (no recorded/paused split),
+  so the row prints the duration alone (`50:00` / `h:mm:ss`).
+- **No export, no load, no NP/IF/TSS, no gap list** — DATA-05 is v0.2 (Q18 = a,
+  DATA-14, WKT-23); a DOM test sweeps the rendered text for them.
+- **`Done` before finalise.** Both actions are gated twice: not rendered and
+  not routed while `finalised` is false (PLT-16 "appearing only once the ride
+  has been finalised").
+
+**Tests.** `src/components/ZoneRow.test.ts` and `ZoneLegendItem.test.ts` (DOM
++ stylesheet contract), the `UI-15` groups in `src/ride/ZoneProgressBar.test.ts`
+(static geometry, zero-time zones kept, no completed overlay, `data-state`),
+`src/screens/Summary.test.ts` (the read, the six stats in order, `N.A.` for
+every null, the seven bar segments Z1 → Z7 without overlays, the legend key,
+the zone rows, the SS line under the table and never a segment, no SS line
+when `null`, the six named columns with no deviation column, interval rows and
+`N.A.` cells, no interval block on an empty list, Quit/Done only when
+finalised and both routing home, the stray action ignored before finalise, no
+export action, the helpers, error/retry, late answer after unmount, `update()`),
+`tests/summary-screen-css.test.ts`, the format additions in
+`src/lib/format.test.ts`, and `e2e/summary.spec.ts` (PW-01).
+
+**Real-browser measurement** (390 × 844, `?route=summary&fixture=default`,
+headless Chromium via `vite preview`; the horizontal layout viewport is 375
+because of the scrollbar): `scrollWidth 375 ≤ innerWidth 390`, no clipped text
+box anywhere, `scrollHeight 1528` (the screen scrolls; the footer sits at the
+end of the flow). Header 72 high (title 24/600 + the 56 px `Quit` hit target at
+x 303 … 359); stats 343 × 310 at y 88 (six rows, 52 px pitch); bar 343 × 12 at
+y 454; legend 343 × 112 (4 rows of 2); zone rows 343 × 44 flush; Sweet Spot
+line 343 × 18 at y 922; interval table 343 wide, header 31 high, rows 35 high
+(one line each, nothing wrapped); the z6 and z7 bar segments sit on the 2 px
+floor; `Done` 343 × 56. `e2e/summary.spec.ts` measures the bar's seven
+segments, the 2 px gaps and widths at 390 and 1200, the SS line below the zone
+table, the six table columns, the 44 px `Quit` target and that a tap on `Done`
+lands on Home.
+
 ## Browser harness — `e2e/` (PW-01)
 
 The Playwright harness (Q24 = Playwright mandatory, Chromium only) runs over

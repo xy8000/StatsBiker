@@ -63,7 +63,7 @@ export const ROUTE_TABLE: readonly {
 
 export const ROUTES: readonly RouteName[] = ROUTE_TABLE.map((spec) => spec.name);
 
-/** The screen registry — one screen module per route (placeholders until UI-07…UI-16). */
+/** The screen registry — one screen module per route (UI-07 … UI-16). */
 export const SCREENS: Record<RouteName, Screen> = {
   home: Home,
   choose: ChooseWorkout,

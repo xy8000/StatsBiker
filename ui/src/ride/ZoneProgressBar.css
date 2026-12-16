@@ -79,6 +79,14 @@
   background-color: var(--color-border-subtle);
 }
 
+/* Static mode (UI-15, WKT-23): the whole-ride zone distribution of 05 Summary
+ * — one segment per zone in Z1 → Z7 order, the base rule's 2 px gap between
+ * them, and every segment floored at 2 px so a zone below 1 % stays visible
+ * (style-guide §13 rule 4) instead of collapsing to nothing. */
+.sb-zone-progress-bar[static] .sb-zone-progress-bar__segment {
+  min-inline-size: 2px;
+}
+
 .sb-zone-progress-bar__elapsed {
   display: block;
   block-size: 100%;

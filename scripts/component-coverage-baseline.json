@@ -37,8 +37,6 @@
     "Switch": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "SyncStateChip": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "TabBar": "contract component; UI module lands with its screen card (project-structure section 3.2)",
-    "ToggleRow": "contract component; UI module lands with its screen card (project-structure section 3.2)",
-    "ZoneLegendItem": "contract component; UI module lands with its screen card (project-structure section 3.2)",
-    "ZoneRow": "contract component; UI module lands with its screen card (project-structure section 3.2)"
+    "ToggleRow": "contract component; UI module lands with its screen card (project-structure section 3.2)"
   }
 }

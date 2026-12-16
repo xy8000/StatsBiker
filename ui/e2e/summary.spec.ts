@@ -1,0 +1,208 @@
+// UI-15 — 05 Summary (stats, zone distribution, interval table) in the real
+// layout engine (PW-01, Q24 = Playwright mandatory; WKT-23, ANA-11, PLT-16,
+// NFR-63).
+//
+// Runs over the BUILT ui/dist through `?route=summary&fixture=default`:
+//   - the six statistics render one under another in WKT-23 order with the
+//     fixture's figures;
+//   - the zone distribution bar draws SEVEN segments in Z1 → Z7 order with
+//     2 px gaps and no segment narrower than 2 px (style-guide §13 rule 4),
+//     the widest segment the biggest zone, and the Sweet Spot "of which" line
+//     sits below the zone table, never as an eighth segment;
+//   - the interval table carries exactly the six named columns and a row per
+//     interval;
+//   - Quit is a reachable header text action and Done the one primary, and a
+//     tap on Done closes the summary onto Home (PLT-16, WKT-23).
+//
+// The six-width NFR-63 layout gate for this route runs in e2e/smoke.spec.ts;
+// this spec adds the measurements the DOM runner cannot make. The harness
+// sits outside ui/src, so the token lint does not scan it — it still carries
+// no colour literal and no custom-property reference.
+
+import { expect, test, type Page } from "@playwright/test";
+
+const SCREEN = "sb-app-shell .sb-app-shell__screen > sb-screen-summary";
+const PHONE = { width: 390, height: 900 };
+const WIDE = { width: 1200, height: 900 };
+
+interface SegmentBox {
+  zone: string;
+  x: number;
+  width: number;
+}
+
+async function openSummary(page: Page, viewport = PHONE): Promise<void> {
+  await page.setViewportSize(viewport);
+  await page.goto("/?route=summary&fixture=default");
+  await page.locator(SCREEN).waitFor({ state: "visible" });
+  await expect(page.locator(".sb-screen-summary__stat-value").first()).toHaveText("50:00");
+}
+
+async function segmentBoxes(page: Page): Promise<SegmentBox[]> {
+  return page.locator("sb-zone-progress-bar .sb-zone-progress-bar__segment").evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const rect = node.getBoundingClientRect();
+      return { zone: node.getAttribute("data-zone") ?? "", x: rect.x, width: rect.width };
+    })
+  );
+}
+
+test("the six statistics render one under another in WKT-23 order", async ({ page }) => {
+  await openSummary(page);
+
+  await expect(page.locator("sb-screen-header-phone h1")).toHaveText("Ride complete");
+  const rows = page.locator("sb-screen-summary .sb-screen-summary__stat");
+  await expect(rows).toHaveCount(6);
+  await expect(
+    page.locator("sb-screen-summary .sb-screen-summary__stat-label")
+  ).toHaveText(["Duration", "Avg power", "Max power", "Work", "Cadence", "Heart rate"]);
+  await expect(page.locator("sb-screen-summary .sb-screen-summary__stat-value")).toHaveText([
+    "50:00",
+    "171 W",
+    "207 W",
+    "512 kJ",
+    "87 rpm",
+    "142 bpm"
+  ]);
+
+  // One under another: each row's top sits below the previous row's bottom.
+  const tops = await rows.evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const rect = node.getBoundingClientRect();
+      return { top: rect.top, bottom: rect.bottom };
+    })
+  );
+  for (let i = 1; i < tops.length; i += 1) {
+    expect(tops[i]?.top ?? 0).toBeGreaterThanOrEqual((tops[i - 1]?.bottom ?? 0) - 1);
+  }
+});
+
+test("the zone bar draws seven segments with 2 px gaps and none under 2 px", async ({ page }) => {
+  for (const viewport of [PHONE, WIDE]) {
+    await openSummary(page, viewport);
+
+    const boxes = await segmentBoxes(page);
+    expect(boxes.map((box) => box.zone)).toEqual(["z1", "z2", "z3", "z4", "z5", "z6", "z7"]);
+
+    for (const box of boxes) {
+      expect(box.width, `${box.zone} width`).toBeGreaterThanOrEqual(2 - 0.05);
+    }
+    for (let i = 1; i < boxes.length; i += 1) {
+      const previous = boxes[i - 1];
+      const current = boxes[i];
+      if (previous === undefined || current === undefined) continue;
+      const gap = current.x - (previous.x + previous.width);
+      expect(Math.abs(gap - 2), `gap before ${current.zone}`).toBeLessThanOrEqual(0.1);
+    }
+
+    // Time-proportional: the 27-minute Tempo zone is the widest segment.
+    const widths = new Map(boxes.map((box) => [box.zone, box.width]));
+    expect(widths.get("z3") ?? 0).toBe(Math.max(...boxes.map((box) => box.width)));
+    expect(widths.get("z1") ?? 0).toBeGreaterThan(10);
+
+    if (viewport === PHONE) {
+      // At 390 px the 9 s and 3 s zones would be ~1.0 px and ~0.4 px wide; the
+      // 2 px floor holds them visible (style-guide §13 rule 4).
+      expect(widths.get("z6") ?? 9).toBeLessThanOrEqual(2.05);
+      expect(widths.get("z7") ?? 9).toBeLessThanOrEqual(2.05);
+    }
+  }
+});
+
+test("the zone table lists all seven zones and the SS line sits under it, not in the bar", async ({
+  page
+}) => {
+  await openSummary(page);
+
+  const rows = page.locator("sb-screen-summary sb-zone-row");
+  await expect(rows).toHaveCount(7);
+  await expect(page.locator("sb-screen-summary sb-zone-row .sb-zone-row__name")).toHaveText([
+    "Z1 Active recovery",
+    "Z2 Endurance",
+    "Z3 Tempo",
+    "Z4 Threshold",
+    "Z5 VO₂max",
+    "Z6 Anaerobic",
+    "Z7 Neuromuscular"
+  ]);
+  await expect(page.locator("sb-screen-summary sb-zone-row .sb-zone-row__time")).toHaveText([
+    "06:00",
+    "14:00",
+    "27:00",
+    "02:00",
+    "00:48",
+    "00:09",
+    "00:03"
+  ]);
+  await expect(page.locator("sb-screen-summary sb-zone-legend-item")).toHaveCount(7);
+
+  // Still seven bar segments — the Sweet Spot band is never an eighth one.
+  await expect(page.locator("sb-zone-progress-bar .sb-zone-progress-bar__segment")).toHaveCount(7);
+
+  const line = page.locator(".sb-screen-summary__sweet-spot");
+  await expect(line).toHaveText("of which SS · 20:30 · 41 %");
+  const tableBox = await page
+    .locator(".sb-screen-summary__zone-table")
+    .first()
+    .boundingBox();
+  const lineBox = await line.boundingBox();
+  if (tableBox === null || lineBox === null) throw new Error("a summary box is missing");
+  expect(lineBox.y).toBeGreaterThanOrEqual(tableBox.y + tableBox.height - 0.5);
+});
+
+test("the interval table has exactly the six named columns and no deviation column", async ({
+  page
+}) => {
+  await openSummary(page);
+
+  const headers = page.locator("sb-screen-summary .sb-screen-summary__interval-table thead th");
+  await expect(headers).toHaveCount(6);
+  await expect(headers).toHaveText(["Block", "Dur", "Target", "Avg W", "Cad", "HR"]);
+  // The full WKT-23 column names are the headers' accessible names.
+  const names = await headers.evaluateAll((nodes) =>
+    nodes.map((node) => node.getAttribute("aria-label") ?? "")
+  );
+  expect(names).toEqual(["Block", "Duration", "Target W", "Avg W", "Avg cadence", "Avg HR"]);
+
+  const rows = page.locator("sb-screen-summary .sb-screen-summary__interval-row");
+  await expect(rows).toHaveCount(7);
+  await expect(rows.first().locator("th, td")).toHaveCount(6);
+  await expect(rows.first().locator("th, td")).toHaveText([
+    "Warm-up",
+    "10:00",
+    "149",
+    "150",
+    "84",
+    "128"
+  ]);
+
+  const tableText = (await page.locator(".sb-screen-summary__interval-table").textContent()) ?? "";
+  expect(tableText.toLowerCase()).not.toContain("deviation");
+  // No export action anywhere on 05 (DATA-05 is v0.2).
+  const screenText = (await page.locator(SCREEN).textContent()) ?? "";
+  expect(screenText.toLowerCase()).not.toContain("export");
+});
+
+test("Quit is a header text action, Done the one primary, and Done closes onto Home", async ({
+  page
+}) => {
+  await openSummary(page);
+
+  const quit = page.getByRole("button", { name: "Quit" });
+  await expect(quit).toBeVisible();
+  const quitBox = await quit.boundingBox();
+  if (quitBox === null) throw new Error("Quit has no box");
+  // NFR-63: the header text action is at least a 44 px touch target.
+  expect(quitBox.height).toBeGreaterThanOrEqual(44);
+  expect(quitBox.width).toBeGreaterThanOrEqual(44);
+
+  // One primary on the screen: Done.
+  await expect(page.locator("sb-screen-summary sb-button-primary")).toHaveCount(1);
+  await expect(page.locator("sb-screen-summary sb-button-secondary")).toHaveCount(0);
+  const done = page.getByRole("button", { name: "Done" });
+  await expect(done).toBeVisible();
+
+  await done.click();
+  await expect(page.locator("sb-app-shell .sb-app-shell__screen > sb-screen-home")).toBeVisible();
+  await expect(page.locator("sb-screen-summary")).toHaveCount(0);
+});

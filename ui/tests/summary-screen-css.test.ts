@@ -1,0 +1,119 @@
+// Stylesheet contract for the summary screen (UI-15): Summary.css picks up
+// the shared rules (no colour literal, every var(--…) resolves in the code
+// token set, no width media query, no fixed page width, font sizes from the
+// type tokens only) and the class-level layout assertions of the card: the
+// zone distribution bar's 2 px gap and 2 px floor per segment (style-guide
+// §13 rule 4), the SS "of which" line drawn in zone.ss with its dashed key,
+// the table header rule and the one full-width primary in the footer.
+//
+// Tests under ui/tests/ live outside src/, so the token lint does not scan
+// this file (fixtures rule of the plan §2.4).
+
+import { describe, expect, it } from "vitest";
+import { colourLiterals, readCss, stripComments, unresolvedVars, varRefs } from "./css-contract";
+
+const SUMMARY_CSS = "src/screens/Summary.css";
+const BAR_CSS = "src/ride/ZoneProgressBar.css";
+
+function declarations(css: string, property: string): string[] {
+  const pattern = new RegExp(`(?:^|[;{\\s])${property}\\s*:\\s*([^;{}]+)`, "gi");
+  return [...css.matchAll(pattern)].map((match) => (match[1] ?? "").trim());
+}
+
+describe("summary screen stylesheet", () => {
+  it(`${SUMMARY_CSS} carries no colour literal and every var() resolves`, () => {
+    const css = stripComments(readCss(SUMMARY_CSS));
+    expect(colourLiterals(css)).toEqual([]);
+    expect(unresolvedVars(css)).toEqual([]);
+  });
+
+  it(`${SUMMARY_CSS} has no width media query and no fixed page width`, () => {
+    const css = stripComments(readCss(SUMMARY_CSS));
+    expect(css).not.toMatch(/@media/);
+    expect(css).not.toMatch(/(?:^|[;{\s])(?:width|min-width|max-width)\s*:/);
+  });
+
+  it(`${SUMMARY_CSS} has no font-size literal`, () => {
+    const css = stripComments(readCss(SUMMARY_CSS));
+    for (const match of css.matchAll(/font-size\s*:\s*([^;]+)/g)) {
+      expect(match[1], "font-size").toContain("var(--type-");
+    }
+  });
+
+  it(`${SUMMARY_CSS} honours [hidden] explicitly and pins the footer on a short viewport`, () => {
+    const css = stripComments(readCss(SUMMARY_CSS));
+    expect(css).toContain(".sb-screen-summary [hidden]");
+    expect(css).toMatch(/display\s*:\s*none/);
+    expect(css).toContain("min-block-size: 100dvh");
+    expect(css).toContain("flex-direction: column");
+    expect(css).toContain("flex: 1 1 auto");
+  });
+
+  it(`${SUMMARY_CSS} lays the six statistics one under another (WKT-23)`, () => {
+    const css = stripComments(readCss(SUMMARY_CSS));
+    expect(css).toContain(".sb-screen-summary__stats {");
+    expect(css).toContain(".sb-screen-summary__stat {");
+    expect(css).toMatch(/\.sb-screen-summary__stat\s*\{[^}]*flex-direction:\s*column/);
+    expect(css).toContain(".sb-screen-summary__stat-label {");
+    expect(css).toContain(".sb-screen-summary__stat-value {");
+    expect(css).toMatch(
+      /\.sb-screen-summary__stat-value\s*\{[^}]*font-size:\s*var\(--type-title-screen\)/
+    );
+    expect(css).toMatch(/\.sb-screen-summary__stat-value\s*\{[^}]*font-weight:\s*600/);
+  });
+
+  it(`${SUMMARY_CSS} stacks the zone rows flush and wraps the legend key on the phone pitch`, () => {
+    const css = stripComments(readCss(SUMMARY_CSS));
+    expect(css).toMatch(/\.sb-screen-summary__zone-table\s*\{[^}]*flex-direction:\s*column/);
+    expect(css).toMatch(/\.sb-screen-summary__legend\s*\{[^}]*flex-wrap:\s*wrap/);
+    expect(css).toMatch(/\.sb-screen-summary__legend\s*\{[^}]*gap:\s*var\(--space-2\)/);
+  });
+
+  it(`${SUMMARY_CSS} draws the Sweet Spot line in zone.ss with the dashed key`, () => {
+    const css = stripComments(readCss(SUMMARY_CSS));
+    expect(varRefs(css)).toContain("--zone-ss");
+    expect(css).toMatch(
+      /\.sb-screen-summary__sweet-spot\s*\{[^}]*color:\s*var\(--zone-ss\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__sweet-spot-key\s*\{[^}]*border:\s*1px dashed var\(--zone-ss\)/
+    );
+  });
+
+  it(`${SUMMARY_CSS} gives the interval table six right-aligned numeric columns`, () => {
+    const css = stripComments(readCss(SUMMARY_CSS));
+    expect(css).toContain(".sb-screen-summary__interval-table thead th");
+    expect(css).toContain(
+      '.sb-screen-summary__interval-table thead th[data-column]:not([data-column="block"])'
+    );
+    expect(css).toContain("border-block-end: 1px solid var(--color-border-subtle)");
+    expect(css).toMatch(
+      /\.sb-screen-summary__interval-table tbody td\s*\{[^}]*text-align:\s*end/
+    );
+  });
+
+  it(`${SUMMARY_CSS} stretches the one primary Done to the content column`, () => {
+    const css = stripComments(readCss(SUMMARY_CSS));
+    expect(css).toContain(".sb-screen-summary__footer > sb-button-primary");
+    expect(css).toContain("inline-size: 100%");
+  });
+});
+
+describe("zone distribution bar — static mode class contract (UI-15)", () => {
+  const css = stripComments(readCss(BAR_CSS));
+
+  it("keeps the 2 px gap between the seven segments (style-guide §13 rule 4)", () => {
+    expect(declarations(css, "gap")).toContain("2px");
+  });
+
+  it("floors every segment at 2 px in static mode so a small zone stays visible", () => {
+    expect(css).toMatch(
+      /\.sb-zone-progress-bar\[static\]\s+\.sb-zone-progress-bar__segment\s*\{\s*min-inline-size:\s*2px;/
+    );
+  });
+
+  it("draws the bar 12 px high in radius.sm (style-guide §15)", () => {
+    expect(declarations(css, "block-size")).toContain("12px");
+    expect(css).toMatch(/border-radius:\s*var\(--radius-sm\)/);
+  });
+});

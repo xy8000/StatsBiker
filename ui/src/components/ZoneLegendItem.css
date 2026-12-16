@@ -1,0 +1,80 @@
+/* cmp / zone-legend-item -> ZoneLegendItem
+ *
+ * Master 140 x 20 (component-contract.json; master-gaps "Zone legend"):
+ * swatch 8 x 8 at 0, 6 (its centre on the row's vertical centre at 10) and the
+ * label 124 wide at 16, 0, 11/400 in color.text.secondary. Items of one key
+ * sit on the same y with an 8 px pitch gap (140 + 8 = 148) — the calling
+ * screen lays the row out; the item keeps its 140 intrinsic width and never
+ * grows past its column.
+ *
+ * The seven zone colours are one explicit rule per zone word — the token lint
+ * reads var() textually.
+ *
+ * [hidden] is honoured explicitly for a cleared label (a swatch alone names
+ * nothing and is hidden with it).
+ */
+
+.sb-zone-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  inline-size: 140px;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 20px;
+  color: var(--color-text-secondary);
+}
+
+.sb-zone-legend-item [hidden] {
+  display: none;
+}
+
+/* 8 x 8 swatch (master 0, 6; the row's vertical centre is 10). */
+.sb-zone-legend-item__swatch {
+  flex: 0 0 auto;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: var(--radius-sm);
+  /* Fallback for an unknown zone word: the swatch never turns invisible. */
+  background-color: var(--color-border-strong);
+}
+
+.sb-zone-legend-item__label {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  /* type.caption 11/400/14 (style-guide §3). */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The seven zone colours (ANA-11, style-guide §13). */
+.sb-zone-legend-item[data-zone="z1"] .sb-zone-legend-item__swatch {
+  background-color: var(--zone-z1);
+}
+
+.sb-zone-legend-item[data-zone="z2"] .sb-zone-legend-item__swatch {
+  background-color: var(--zone-z2);
+}
+
+.sb-zone-legend-item[data-zone="z3"] .sb-zone-legend-item__swatch {
+  background-color: var(--zone-z3);
+}
+
+.sb-zone-legend-item[data-zone="z4"] .sb-zone-legend-item__swatch {
+  background-color: var(--zone-z4);
+}
+
+.sb-zone-legend-item[data-zone="z5"] .sb-zone-legend-item__swatch {
+  background-color: var(--zone-z5);
+}
+
+.sb-zone-legend-item[data-zone="z6"] .sb-zone-legend-item__swatch {
+  background-color: var(--zone-z6);
+}
+
+.sb-zone-legend-item[data-zone="z7"] .sb-zone-legend-item__swatch {
+  background-color: var(--zone-z7);
+}

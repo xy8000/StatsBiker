@@ -11,7 +11,7 @@ import {
   createFixtureTransport,
   isFixtureSetName
 } from "./transport";
-import { capabilities, setTransport, type CapabilitiesDto, type HomeDto, type PairedDto, type PreRideDto, type SessionStateDto, type WorkoutLibraryDto } from "../ipc";
+import { capabilities, setTransport, type CapabilitiesDto, type HomeDto, type PairedDto, type PreRideDto, type SessionStateDto, type SummaryDto, type WorkoutLibraryDto } from "../ipc";
 
 /** The Tauri command names ipc.ts wraps: every `invoke<Dto>("command"` call. */
 function wrappedCommands(): string[] {
@@ -45,7 +45,8 @@ describe("fixture transport", () => {
       "workout_library",
       "choose_workout",
       "set_repeats",
-      "pre_ride_check"
+      "pre_ride_check",
+      "ride_summary"
     ]);
 
     const transport = createFixtureTransport("default");
@@ -116,6 +117,32 @@ describe("fixture transport", () => {
     expect(preRide.devices.every((device) => device.ready)).toBe(true);
     expect(preRide.missingMetrics).toEqual([]);
     expect(preRide.ftpIsDefault).toBe(false);
+
+    // The summary set (UI-15): a finalised ride with the six stats, the seven
+    // zones in Z1 → Z7 order, the Sweet Spot band, the interval table, the
+    // graph, the devices and the not-configured sync row.
+    const summary = (await transport("ride_summary")) as SummaryDto;
+    expect(summary.rideId).toBe(session.rideId);
+    expect(summary.finalised).toBe(true);
+    expect(summary.durationMs).toBe(3000000);
+    expect(summary.avgPowerW).toBe(171);
+    expect(summary.zones.map((zone) => zone.zone)).toEqual([
+      "z1",
+      "z2",
+      "z3",
+      "z4",
+      "z5",
+      "z6",
+      "z7"
+    ]);
+    expect(summary.zones.reduce((sum, zone) => sum + zone.seconds, 0)).toBe(3000);
+    expect(summary.zones.reduce((sum, zone) => sum + zone.sharePermille, 0)).toBe(1000);
+    expect(summary.sweetSpot?.seconds).toBe(1230);
+    expect(summary.intervals).toHaveLength(preRide.plan.blocks.length);
+    expect(summary.intervals.map((interval) => interval.targetW)).toEqual([149, 203, 135, 203, 135, 203, 113]);
+    expect(summary.graph.points.length).toBeGreaterThan(0);
+    expect(summary.devices).toHaveLength(preRide.devices.length);
+    expect(summary.sync).toEqual([{ destination: "Intervals.icu", state: "notConfigured" }]);
   });
 
   it("adds the notice fixture set (UI-14): one open, standing warning notice at elapsedMs", async () => {
@@ -141,8 +168,8 @@ describe("fixture transport", () => {
 
   it("rejects a command without a fixture as a non-retryable ErrorDto", async () => {
     const transport = createFixtureTransport("default");
-    await expect(transport("ride_summary")).rejects.toEqual({
-      message: "no fixture for command: ride_summary",
+    await expect(transport("finish_ride")).rejects.toEqual({
+      message: "no fixture for command: finish_ride",
       retryable: false
     });
   });
