@@ -29,9 +29,11 @@ afterEach(() => {
 
 describe("fixture transport", () => {
   it("names the available fixture sets", () => {
-    expect(FIXTURE_SETS).toEqual(["default", "notice"]);
+    expect(FIXTURE_SETS).toEqual(["default", "notice", "paused", "resuming"]);
     expect(isFixtureSetName("default")).toBe(true);
     expect(isFixtureSetName("notice")).toBe(true);
+    expect(isFixtureSetName("paused")).toBe(true);
+    expect(isFixtureSetName("resuming")).toBe(true);
     expect(isFixtureSetName("nope")).toBe(false);
   });
 
@@ -137,6 +139,32 @@ describe("fixture transport", () => {
     expect(raised?.clearsAtMs).toBe(withNotice.elapsedMs + 8000);
     // The rest of the set is the same ride.
     expect(withNotice.live?.powerW).toBe(218);
+  });
+
+  it("adds the DSN-14 paused and resuming fixture sets (UI-13)", async () => {
+    const base = createFixtureTransport("default");
+    const paused = createFixtureTransport("paused");
+    const resuming = createFixtureTransport("resuming");
+
+    const plain = (await base("session_state")) as SessionStateDto;
+    expect(plain.paused).toBe(false);
+    expect(plain.inLeadIn).toBe(false);
+    expect(plain.writtenTargetW).toBe(203);
+
+    const frozen = (await paused("session_state")) as SessionStateDto;
+    expect(frozen.paused).toBe(true);
+    expect(frozen.inLeadIn).toBe(false);
+    expect(frozen.elapsedMs).toBe(2_250_000);
+    expect(frozen.writtenTargetW).toBe(41);
+    // The rest of the set is the same ride.
+    expect(frozen.live?.powerW).toBe(218);
+
+    const leadIn = (await resuming("session_state")) as SessionStateDto;
+    expect(leadIn.paused).toBe(false);
+    expect(leadIn.inLeadIn).toBe(true);
+    expect(leadIn.elapsedMs).toBe(2_250_000);
+    expect(leadIn.writtenTargetW).toBe(203);
+    expect(leadIn.live?.leadInRemainingMs).toBe(3000);
   });
 
   it("rejects a command without a fixture as a non-retryable ErrorDto", async () => {

@@ -20,12 +20,14 @@ import pairedFixture from "../../tests/fixtures/paired.json";
 import preRideCheckFixture from "../../tests/fixtures/pre-ride-check.json";
 import sessionStateFixture from "../../tests/fixtures/session-state.json";
 import sessionStateNoticeFixture from "../../tests/fixtures/session-state-notice.json";
+import sessionStatePausedFixture from "../../tests/fixtures/session-state-paused.json";
+import sessionStateResumingFixture from "../../tests/fixtures/session-state-resuming.json";
 import setRepeatsFixture from "../../tests/fixtures/set-repeats.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import type { ErrorDto, Transport } from "../ipc";
 
 /** The fixture sets a `?fixture=` value may name. */
-export const FIXTURE_SETS = ["default", "notice"] as const;
+export const FIXTURE_SETS = ["default", "notice", "paused", "resuming"] as const;
 
 export type FixtureSetName = (typeof FIXTURE_SETS)[number];
 
@@ -47,7 +49,14 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   // Workout notice dialog open with the full 8 s on its caption and the
   // standing status row in the gauge's free lower band behind it. Used by the
   // notice box-stability measurement (NFR-27) and the PW-01 harness.
-  notice: { ...DEFAULT_TABLE, session_state: sessionStateNoticeFixture }
+  notice: { ...DEFAULT_TABLE, session_state: sessionStateNoticeFixture },
+  // The DSN-14 paused card (UI-13): the same frozen ride at 37:30 with
+  // `paused` set and the 20 % written target (41 W). The PW-01 six-width gate
+  // measures the paused overlay from this set (ui/e2e/workout-paused.spec.ts).
+  paused: { ...DEFAULT_TABLE, session_state: sessionStatePausedFixture },
+  // The DSN-14 resuming card (`inLeadIn`): the frozen figure, the 5 s lead-in
+  // at 3 s remaining (3 of 5 segments lit) and the full target restored.
+  resuming: { ...DEFAULT_TABLE, session_state: sessionStateResumingFixture }
 };
 
 export function isFixtureSetName(value: string): value is FixtureSetName {
