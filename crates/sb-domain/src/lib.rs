@@ -17,15 +17,26 @@
 pub mod device;
 pub mod error;
 pub mod pause;
+pub mod plan;
 pub mod ride;
+pub mod scale;
 pub mod setpoint;
+pub mod starter;
 pub mod workout;
 
 pub use device::{DeviceId, DeviceState, Metric, SourceId};
 pub use error::DomainError;
 pub use pause::{PAUSE_STEP_DOWN_PERCENT, Pause, PauseEvent, RESUME_LEAD_IN, Resume};
+pub use plan::{
+    Block, MAX_REPEATS, MIN_REPEATS, Plan, RepeatGroup, Segment, SegmentKind, TargetSpec,
+    TemplatePart, WorkoutId, WorkoutTemplate, build_plan, resolve_block,
+};
 pub use ride::{Committed, Millis, RideId, RideLog, Sample};
+pub use scale::{
+    FtpScale, ResolvedTarget, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, ScaleStep, clamp_scale_n,
+};
 pub use setpoint::{Fault, FaultClass, SetpointMachine, SetpointState};
+pub use starter::starter_templates;
 pub use workout::{Target, Watt};
 
 #[cfg(test)]

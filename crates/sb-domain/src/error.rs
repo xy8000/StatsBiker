@@ -29,4 +29,25 @@ pub enum DomainError {
 
     #[error("percent target must be 0..=250 % of FTP")]
     PercentOutOfRange(u16),
+
+    #[error("workout id is empty")]
+    EmptyWorkoutId,
+
+    #[error("repeat count {0} is outside 1..=99")]
+    RepeatCountOutOfRange(u16),
+
+    #[error("this template has no repeat group")]
+    NoRepeatGroup,
+
+    #[error("a template may declare at most one repeat group")]
+    MultipleRepeatGroups,
+
+    #[error("the template has no segments")]
+    EmptyTemplate,
+
+    #[error("a segment duration must be greater than zero")]
+    ZeroDuration,
+
+    #[error("invalid template: {0}")]
+    InvalidTemplate(&'static str),
 }

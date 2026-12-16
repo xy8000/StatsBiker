@@ -16,3 +16,6 @@ serde = { workspace = true }
 # Generates ui/src/ipc.generated.ts from these DTOs (Q5 = b). Derive only: the
 # export runs from tests/ts_export.rs, so no bindings are written at build time.
 ts-rs = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

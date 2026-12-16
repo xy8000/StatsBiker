@@ -1,0 +1,524 @@
+//! Three-tap use cases at the application layer (PLT-15, NFR-31, WKT-19,
+//! LIVE-12): list the library, choose/plan, start, pause/resume and the scale
+//! stepper — all behind the ports through `sb-testkit` doubles.
+
+use sb_app::{
+    AppError, PreRideView, SessionSettings, SessionSnapshot, SessionState, WorkoutFlow,
+    WorkoutLibrary, nearest_slot,
+};
+use sb_domain::{
+    DomainError, PauseEvent, RepeatGroup, Segment, SegmentKind, Target, TargetSpec, TemplatePart,
+    Watt, WorkoutId, WorkoutTemplate, build_plan,
+};
+use sb_ports::{Capabilities, PortError};
+use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
+
+fn watts(v: u16) -> Watt {
+    Watt::new(v).unwrap()
+}
+
+fn trainer() -> FakeTrainer {
+    FakeTrainer::new(Capabilities {
+        control: true,
+        power: true,
+        ..Default::default()
+    })
+}
+
+fn segment(kind: SegmentKind, label: &str, duration_s: u32, percent: u16) -> Segment {
+    Segment {
+        kind,
+        label: label.to_owned(),
+        duration_s,
+        target: TargetSpec::Power(Target::PercentFtp(percent)),
+        cadence_rpm: None,
+    }
+}
+
+/// One work block at 100 % FTP, 10 min: easy arithmetic for pause/scale tests.
+fn simple_template() -> WorkoutTemplate {
+    WorkoutTemplate::new(
+        WorkoutId::new("test-steady").unwrap(),
+        "Test Steady",
+        "One ten-minute block at 100 % FTP.",
+        false,
+        None,
+        vec![TemplatePart::Segment(segment(
+            SegmentKind::Work,
+            "10 min at 100 %",
+            600,
+            100,
+        ))],
+    )
+    .unwrap()
+}
+
+/// Warm-up 5 min at 50 %, three blocks of 2 min at 80 % with 1 min between,
+/// cool-down 5 min at 50 %: a small adjustable custom workout.
+fn interval_template() -> WorkoutTemplate {
+    WorkoutTemplate::new(
+        WorkoutId::new("test-intervals").unwrap(),
+        "Test Intervals",
+        "Three two-minute blocks at 80 %.",
+        false,
+        None,
+        vec![
+            TemplatePart::Segment(segment(SegmentKind::Warmup, "Warm-up", 300, 50)),
+            TemplatePart::Repeat(RepeatGroup {
+                label: "Set".into(),
+                repeats: 3,
+                block: vec![segment(SegmentKind::Work, "Work", 120, 80)],
+                between: Some(segment(SegmentKind::Recovery, "Between", 60, 50)),
+            }),
+            TemplatePart::Segment(segment(SegmentKind::Cooldown, "Cool-down", 300, 50)),
+        ],
+    )
+    .unwrap()
+}
+
+fn library_with(template: WorkoutTemplate) -> WorkoutLibrary {
+    WorkoutLibrary::new([template]).unwrap()
+}
+
+fn flow<'a>(
+    trainer: &'a mut FakeTrainer,
+    log: &'a mut InMemoryLog,
+    clock: &'a ManualClock,
+    library: WorkoutLibrary,
+    settings: SessionSettings,
+) -> WorkoutFlow<'a> {
+    WorkoutFlow::new(trainer, log, clock, library, settings)
+}
+
+#[test]
+fn library_lists_four_starter_slots_in_order() {
+    let library = WorkoutLibrary::starter();
+    let listing = library.list();
+
+    assert!(listing.your_workouts.is_empty());
+    assert_eq!(
+        listing
+            .slots
+            .iter()
+            .map(|slot| slot.slot_minutes)
+            .collect::<Vec<_>>(),
+        vec![30, 60, 90, 120],
+        "WKT-27: the four slots in order"
+    );
+    for (slot, (name, duration)) in listing.slots.iter().zip(
+        [
+            "VO₂max 30/15",
+            "Over-Under 3 × 12",
+            "Sweet Spot 3 × 20",
+            "The Long Ride",
+        ]
+        .into_iter()
+        .zip([1800_u32, 3600, 5400, 7200]),
+    ) {
+        assert_eq!(
+            slot.workouts.len(),
+            1,
+            "{} holds one starter",
+            slot.slot_minutes
+        );
+        let row = &slot.workouts[0];
+        assert_eq!(row.name, name);
+        assert_eq!(row.duration_s, duration);
+        assert!(row.starter);
+        assert_eq!(row.slot_minutes, Some(slot.slot_minutes));
+    }
+
+    // The 30/15 session has 3 adjustable sets; the Long Ride has no repeat group.
+    let vo2 = &listing.slots[0].workouts[0];
+    assert_eq!(vo2.repeat.unwrap().count, 3);
+    assert_eq!(vo2.repeat.unwrap().min, 1);
+    assert_eq!(vo2.repeat.unwrap().max, 99);
+    assert!(listing.slots[3].workouts[0].repeat.is_none());
+}
+
+#[test]
+fn user_workouts_sit_above_the_slots_and_empty_slots_stay_visible() {
+    let library = WorkoutLibrary::new([simple_template()]).unwrap();
+    let listing = library.list();
+    assert_eq!(listing.your_workouts.len(), 1);
+    assert_eq!(listing.your_workouts[0].id.as_str(), "test-steady");
+    assert_eq!(listing.slots.len(), 4);
+    assert!(listing.slots.iter().all(|slot| slot.workouts.is_empty()));
+
+    let with_user = WorkoutLibrary::starter()
+        .with_template(simple_template())
+        .unwrap();
+    let listing = with_user.list();
+    assert_eq!(listing.your_workouts.len(), 1);
+    assert_eq!(listing.your_workouts[0].duration_s, 600);
+    assert_eq!(
+        listing
+            .slots
+            .iter()
+            .map(|slot| slot.workouts.len())
+            .collect::<Vec<_>>(),
+        vec![1, 1, 1, 1]
+    );
+
+    // Closest-slot fallback for a starter whose duration is not a slot; ties
+    // go to the shorter slot and the row keeps its real duration.
+    assert_eq!(nearest_slot(40 * 60), 30);
+    assert_eq!(nearest_slot(45 * 60), 30);
+    assert_eq!(nearest_slot(50 * 60), 60);
+    assert_eq!(nearest_slot(2 * 3600), 120);
+}
+
+#[test]
+fn three_tap_moves_idle_to_selected_to_running_and_writes_the_first_target() {
+    let mut trainer = trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(1_766_000_000_000);
+    let mut flow = flow(
+        &mut trainer,
+        &mut log,
+        &clock,
+        WorkoutLibrary::starter(),
+        SessionSettings::default(),
+    );
+
+    assert_eq!(flow.state(), SessionState::Idle);
+    assert_eq!(flow.snapshot().state.as_str(), "idle");
+    assert_eq!(
+        flow.preselect_id().unwrap().as_str(),
+        "starter-vo2max-30-15",
+        "PLT-15 fallback: the first template is highlighted"
+    );
+
+    // An unknown id is refused without leaving Idle.
+    assert_eq!(
+        flow.choose("does-not-exist").unwrap_err(),
+        AppError::WorkoutNotFound("does-not-exist".into())
+    );
+    assert_eq!(flow.state(), SessionState::Idle);
+
+    // Tap 2: choose the 90-minute Sweet Spot session.
+    let view: PreRideView = flow.choose("starter-sweet-spot-3x20").unwrap();
+    assert_eq!(flow.state(), SessionState::Selected);
+    assert_eq!(view.plan.total_duration_s, 5_400);
+    assert_eq!(view.plan.blocks.len(), 7);
+    assert_eq!(view.plan.repeat_count, Some(3));
+    assert_eq!(view.repeat.unwrap().count, 3);
+    assert_eq!(view.ftp, watts(200));
+    assert_eq!(view.start_scale_percent, 100);
+    assert_eq!(view.effective_ftp, watts(200));
+    assert_eq!(view.scale_min_percent, 50);
+    assert_eq!(view.scale_max_percent, 200);
+    // Warm-up ramp 60→72 % of 200 W averages 132 W over 900 s; three 20-min
+    // blocks at 180 W; two 5-min gaps at 120 W; 5 min down at 100 W = 869 kJ.
+    assert_eq!(view.total_work_kj, 869);
+    assert_eq!(view.plan.blocks[0].label, "Warm-up");
+    assert_eq!(view.plan.blocks[1].label, "20 min at 90 %");
+    assert_eq!(view.plan.blocks[1].duration_s, 1_200);
+
+    // Tap 3: GO enters Running and writes the first block target.
+    let snapshot: SessionSnapshot = flow.go().unwrap();
+    assert_eq!(snapshot.state, SessionState::Running);
+    assert_eq!(snapshot.state.as_str(), "running");
+    assert_eq!(snapshot.ride_id.unwrap().as_str(), "ride-1766000000000");
+    assert_eq!(snapshot.target_w, Some(watts(120)), "60 % of 200 W");
+    assert_eq!(snapshot.written_target_w, Some(watts(120)));
+    assert_eq!(snapshot.block_index, Some(0));
+    assert_eq!(snapshot.block_count, 7);
+    assert_eq!(snapshot.effective_ftp, watts(200));
+    assert!(snapshot.enforcing);
+
+    // The state machine refuses going backwards or restarting mid-ride.
+    assert_eq!(
+        flow.choose("starter-the-long-ride").unwrap_err(),
+        AppError::WrongSessionState {
+            state: "running",
+            action: "choose a workout"
+        }
+    );
+    assert_eq!(
+        flow.go().unwrap_err(),
+        AppError::WrongSessionState {
+            state: "running",
+            action: "start the workout"
+        }
+    );
+    drop(flow);
+    assert_eq!(trainer.writes, vec![watts(120)]);
+}
+
+#[test]
+fn a_refused_first_target_keeps_the_selection_and_can_be_retried() {
+    let mut trainer = trainer();
+    trainer.fail_next = Some(PortError::Timeout(2_000));
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(0);
+    let mut flow = flow(
+        &mut trainer,
+        &mut log,
+        &clock,
+        WorkoutLibrary::new([interval_template()]).unwrap(),
+        SessionSettings::default(),
+    );
+    flow.choose("test-intervals").unwrap();
+
+    let error = flow.go().unwrap_err();
+    assert!(error.is_retryable(), "a timeout is transient (ERG-01)");
+    assert_eq!(flow.state(), SessionState::Selected);
+    assert_eq!(flow.snapshot().state, SessionState::Selected);
+
+    // The ports came back with the selection: GO works on the retry.
+    let snapshot = flow.go().unwrap();
+    assert_eq!(snapshot.state, SessionState::Running);
+    drop(flow);
+    assert_eq!(trainer.writes, vec![watts(100)]);
+}
+
+#[test]
+fn repeat_stepper_rebuilds_the_plan_and_honours_the_bounds() {
+    let mut trainer = trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(0);
+    let mut flow = flow(
+        &mut trainer,
+        &mut log,
+        &clock,
+        WorkoutLibrary::new([interval_template(), simple_template()]).unwrap(),
+        SessionSettings::default(),
+    );
+
+    assert!(matches!(
+        flow.set_repeats(5).unwrap_err(),
+        AppError::WrongSessionState { state: "idle", .. }
+    ));
+
+    flow.choose("test-intervals").unwrap();
+    let five = flow.set_repeats(5).unwrap();
+    assert_eq!(five.repeat.unwrap().count, 5);
+    assert_eq!(five.plan.blocks.len(), 1 + 5 + 4 + 1);
+    assert_eq!(five.plan.total_duration_s, 300 + 5 * 120 + 4 * 60 + 300);
+    let snapshot = flow.snapshot();
+    assert_eq!(snapshot.block_count, five.plan.blocks.len());
+    assert_eq!(snapshot.plan.unwrap().repeat_count, Some(5));
+
+    for bad in [0_u16, 100] {
+        assert_eq!(
+            flow.set_repeats(bad).unwrap_err(),
+            AppError::Domain(DomainError::RepeatCountOutOfRange(bad))
+        );
+    }
+    assert_eq!(flow.snapshot().plan.unwrap().repeat_count, Some(5));
+
+    flow.choose("test-steady").unwrap();
+    assert_eq!(
+        flow.set_repeats(2).unwrap_err(),
+        AppError::Domain(DomainError::NoRepeatGroup)
+    );
+    assert!(flow.snapshot().repeat.is_none());
+
+    // The default plan of the custom template matches the builder.
+    let built = build_plan(&interval_template(), None).unwrap();
+    assert_eq!(built.total_duration_s, 300 + 3 * 120 + 2 * 60 + 300);
+}
+
+#[test]
+fn start_uses_the_stored_start_scale_and_steps_change_future_targets_only() {
+    let mut trainer = trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(0);
+    let settings = SessionSettings::new(watts(200), 5);
+    assert_eq!(settings.start_scale_percent(), 105);
+    assert_eq!(settings.effective_ftp(), watts(210));
+
+    let mut flow = flow(
+        &mut trainer,
+        &mut log,
+        &clock,
+        WorkoutLibrary::starter(),
+        settings,
+    );
+    let view = flow.choose("starter-sweet-spot-3x20").unwrap();
+    assert_eq!(view.start_scale_percent, 105);
+    assert_eq!(view.effective_ftp, watts(210));
+
+    let started = flow.go().unwrap();
+    // 60 % of 210 W = 126 W.
+    assert_eq!(started.written_target_w, Some(watts(126)));
+    assert_eq!(started.scale_percent, 105);
+    assert_eq!(started.start_scale_percent, 105);
+
+    // Step up ten percent: effective FTP 230 W, the running block follows now.
+    let stepped = flow.step_scale(10).unwrap();
+    assert_eq!(stepped.scale_percent, 115);
+    assert_eq!(stepped.effective_ftp, watts(230));
+    assert_eq!(stepped.start_scale_percent, 105, "d never writes n0 back");
+    assert_eq!(stepped.target_w, Some(watts(138)), "60 % of 230 W");
+    assert_eq!(stepped.written_target_w, Some(watts(138)));
+
+    // The next block (90 % work) resolves against the same new scale.
+    let next = flow.next_block().unwrap();
+    assert_eq!(next.block_index, Some(1));
+    assert_eq!(next.target_w, Some(watts(207)), "90 % of 230 W");
+    assert_eq!(next.written_target_w, Some(watts(207)));
+
+    // Stepping back to 100 % changes future targets, not the stored start scale.
+    let back = flow.step_scale(-15).unwrap();
+    assert_eq!(back.scale_percent, 100);
+    assert_eq!(back.effective_ftp, watts(200));
+    assert_eq!(back.start_scale_percent, 105);
+    assert_eq!(back.written_target_w, Some(watts(180)), "90 % of 200 W");
+    let next = flow.next_block().unwrap();
+    assert_eq!(next.written_target_w, Some(watts(120)), "60 % of 200 W");
+    assert_eq!(flow.settings().start_scale_n, 5);
+    drop(flow);
+    assert_eq!(
+        trainer.writes,
+        vec![watts(126), watts(138), watts(207), watts(180), watts(120)]
+    );
+}
+
+#[test]
+fn the_scale_stepper_clamps_at_fifty_and_two_hundred_percent() {
+    let mut trainer = trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(0);
+    let mut flow = flow(
+        &mut trainer,
+        &mut log,
+        &clock,
+        library_with(simple_template()),
+        SessionSettings::default(),
+    );
+    flow.choose("test-steady").unwrap();
+    flow.go().unwrap();
+
+    let high = flow.step_scale(500).unwrap();
+    assert_eq!(high.scale_percent, 200);
+    assert_eq!(high.effective_ftp, watts(400));
+    assert_eq!(high.written_target_w, Some(watts(400)));
+    assert!(!high.can_scale_up);
+    assert!(high.can_scale_down);
+    let unchanged = flow.step_scale(1).unwrap();
+    assert_eq!(unchanged.scale_percent, 200);
+    assert_eq!(unchanged.written_target_w, Some(watts(400)));
+
+    let low = flow.step_scale(-500).unwrap();
+    assert_eq!(low.scale_percent, 50);
+    assert_eq!(low.effective_ftp, watts(100));
+    assert_eq!(low.written_target_w, Some(watts(100)));
+    assert!(!low.can_scale_down);
+    assert!(low.can_scale_up);
+    let unchanged = flow.step_scale(-1).unwrap();
+    assert_eq!(unchanged.scale_percent, 50);
+    assert_eq!(unchanged.written_target_w, Some(watts(100)));
+    drop(flow);
+    assert_eq!(
+        trainer.writes,
+        vec![watts(200), watts(400), watts(100)],
+        "a disabled step writes nothing"
+    );
+}
+
+#[test]
+fn pause_and_resume_follow_live_12_including_the_frozen_lead_in() {
+    let mut trainer = trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(0);
+    let mut flow = flow(
+        &mut trainer,
+        &mut log,
+        &clock,
+        library_with(simple_template()),
+        SessionSettings::default(),
+    );
+    flow.choose("test-steady").unwrap();
+    flow.go().unwrap();
+
+    clock.advance_ms(10_000);
+    let paused = flow.pause().unwrap();
+    assert!(paused.paused);
+    assert_eq!(paused.written_target_w, Some(watts(40)), "20 % of 200 W");
+    assert_eq!(paused.target_w, Some(watts(200)));
+    assert_eq!(paused.elapsed_ms, 10_000);
+
+    // The scale stepper is reachable but inert while paused.
+    assert_eq!(
+        flow.step_scale(1).unwrap_err(),
+        AppError::Domain(DomainError::RidePaused)
+    );
+    assert_eq!(flow.snapshot().scale_percent, 100);
+    assert!(!flow.snapshot().can_scale_up);
+
+    // Pause freezes the workout clock.
+    clock.advance_ms(30_000);
+    assert_eq!(flow.snapshot().elapsed_ms, 10_000);
+
+    // Continue restores the full target immediately and starts the 5 s lead-in.
+    let resumed = flow.resume().unwrap();
+    assert!(!resumed.paused);
+    assert!(resumed.in_lead_in);
+    assert_eq!(resumed.written_target_w, Some(watts(200)));
+    assert_eq!(resumed.elapsed_ms, 10_000);
+
+    // The lead-in is not workout time: the clock stays frozen until 5 000 ms.
+    clock.advance_ms(4_000);
+    assert_eq!(flow.tick().unwrap(), None);
+    assert_eq!(flow.snapshot().elapsed_ms, 10_000);
+    clock.advance_ms(1_000);
+    assert_eq!(flow.tick().unwrap(), Some(PauseEvent::LeadInComplete));
+    assert_eq!(flow.snapshot().elapsed_ms, 10_000);
+    clock.advance_ms(1_000);
+    assert_eq!(flow.snapshot().elapsed_ms, 11_000);
+    assert!(!flow.snapshot().in_lead_in);
+    drop(flow);
+    assert_eq!(trainer.writes, vec![watts(200), watts(40), watts(200)]);
+}
+
+#[test]
+fn next_block_is_forward_only_and_finish_keeps_the_resistance() {
+    let mut trainer = trainer().with_samples(2);
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(0);
+    let mut flow = flow(
+        &mut trainer,
+        &mut log,
+        &clock,
+        WorkoutLibrary::new([interval_template()]).unwrap(),
+        SessionSettings::default(),
+    );
+    assert!(matches!(
+        flow.next_block().unwrap_err(),
+        AppError::WrongSessionState { state: "idle", .. }
+    ));
+    flow.choose("test-intervals").unwrap();
+    flow.go().unwrap();
+    assert_eq!(flow.current_block().unwrap().label, "Warm-up");
+
+    let next = flow.next_block().unwrap();
+    assert_eq!(next.block_index, Some(1));
+    assert_eq!(next.target_w, Some(watts(160)), "80 % of 200 W");
+    assert_eq!(next.written_target_w, Some(watts(160)));
+    assert_eq!(flow.current_block().unwrap().label, "Work");
+
+    // Pause makes Next inert as well.
+    flow.pause().unwrap();
+    assert_eq!(
+        flow.next_block().unwrap_err(),
+        AppError::Domain(DomainError::RidePaused)
+    );
+    flow.resume().unwrap();
+    flow.tick().unwrap();
+    clock.advance_ms(5_000);
+    flow.tick().unwrap();
+
+    assert_eq!(flow.pump(10).unwrap(), 2);
+    assert_eq!(flow.snapshot().samples, 2);
+    let first = flow.finish().unwrap();
+    assert_eq!(first.last_seq, 2);
+    assert_eq!(flow.finish().unwrap(), first, "DATA-02: finalised once");
+    drop(flow);
+    assert_eq!(
+        trainer.writes,
+        vec![watts(100), watts(160), watts(32), watts(160)]
+    );
+    assert_eq!(trainer.releases, 0, "WKT-22: no release at the end");
+}

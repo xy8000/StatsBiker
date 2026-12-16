@@ -15,6 +15,21 @@ pub enum AppError {
     /// a ride may start with no device at all (DEV-05).
     #[error("no trainer answered discovery within {0} ms")]
     NoTrainer(u64),
+
+    /// The chooser named a workout that is not in the library.
+    #[error("no workout with id {0}")]
+    WorkoutNotFound(String),
+
+    /// A three-tap control was used out of order (idle → selected → running).
+    #[error("cannot {action} while the session is {state}")]
+    WrongSessionState {
+        state: &'static str,
+        action: &'static str,
+    },
+
+    /// `Next` was pressed on the last block; the ride runs forward only.
+    #[error("there is no next block")]
+    NoNextBlock,
 }
 
 impl AppError {
@@ -24,7 +39,10 @@ impl AppError {
         match self {
             AppError::Port(e) => !e.is_permanent(),
             AppError::NoTrainer(_) => true,
-            AppError::Domain(_) => false,
+            AppError::Domain(_)
+            | AppError::WorkoutNotFound(_)
+            | AppError::WrongSessionState { .. }
+            | AppError::NoNextBlock => false,
         }
     }
 }

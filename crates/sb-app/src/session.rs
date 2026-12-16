@@ -83,6 +83,25 @@ impl<'a> RideSession<'a> {
         self.pause.is_paused()
     }
 
+    /// True through the 5 s resume lead-in, which is not workout time
+    /// (LIVE-12): prompts stay suppressed until [`Self::tick`] clears it.
+    pub fn in_lead_in(&self) -> bool {
+        self.pause.in_lead_in()
+    }
+
+    /// Prompts (interval signals, notice tones) are suppressed while paused
+    /// and through the lead-in.
+    pub fn suppresses_prompts(&self) -> bool {
+        self.pause.suppresses_prompts()
+    }
+
+    /// Hand the ports back when a caller decides not to keep the session;
+    /// used when `GO` cannot write its first target.
+    pub fn into_parts(self) -> (&'a mut dyn TrainerPort, &'a mut dyn RideLogPort) {
+        let Self { trainer, log, .. } = self;
+        (trainer, log)
+    }
+
     pub fn samples(&self) -> &[Sample] {
         self.ride.samples()
     }

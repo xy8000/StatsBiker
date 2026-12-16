@@ -1,0 +1,508 @@
+//! Workout templates and the session plan (WKT-02, WKT-06…WKT-10).
+//!
+//! A template is the parsed file: ordered segments, at most one repeat group
+//! and targets in absolute watts or `% FTP`. The plan is the adjusted object
+//! the session executes: the block queue with the repeat count already applied.
+//! Pre-start adjustments only change that repeat count; everything else is
+//! derived from the template, so what the preview shows is exactly what starts
+//! (WKT-10).
+
+use crate::error::DomainError;
+use crate::scale::{FtpScale, ResolvedTarget};
+use crate::workout::{Target, Watt};
+
+/// The lowest repeat count WKT-08 allows: warm-up, one block, cool-down.
+pub const MIN_REPEATS: u16 = 1;
+/// The highest repeat count WKT-08 allows; `+` is disabled here.
+pub const MAX_REPEATS: u16 = 99;
+
+/// A stable template identity. The starter library uses readable slugs; the
+/// value is the athlete's library key, never the display name.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct WorkoutId(String);
+
+impl WorkoutId {
+    pub fn new(id: impl Into<String>) -> Result<Self, DomainError> {
+        let id = id.into();
+        if id.trim().is_empty() {
+            return Err(DomainError::EmptyWorkoutId);
+        }
+        Ok(Self(id))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for WorkoutId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// What a segment is for: it carries the preview and the interval table label.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SegmentKind {
+    Warmup,
+    Work,
+    Recovery,
+    Steady,
+    Cooldown,
+}
+
+impl SegmentKind {
+    /// The lower-case name the UI contract carries.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SegmentKind::Warmup => "warmup",
+            SegmentKind::Work => "work",
+            SegmentKind::Recovery => "recovery",
+            SegmentKind::Steady => "steady",
+            SegmentKind::Cooldown => "cooldown",
+        }
+    }
+}
+
+/// A target as the template declares it: one power value or a ramp between
+/// two values. Both endpoints may be absolute watts or a percentage of FTP.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetSpec {
+    Power(Target),
+    Ramp { from: Target, to: Target },
+}
+
+impl TargetSpec {
+    /// The target the block starts at: the steady value or the ramp's start.
+    pub fn start_value(&self) -> Target {
+        match self {
+            TargetSpec::Power(target) => *target,
+            TargetSpec::Ramp { from, .. } => *from,
+        }
+    }
+
+    fn validate(self) -> Result<(), DomainError> {
+        for target in self.endpoints() {
+            if let Target::PercentFtp(percent) = target {
+                if percent > 250 {
+                    return Err(DomainError::PercentOutOfRange(percent));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn endpoints(&self) -> [Target; 2] {
+        match self {
+            TargetSpec::Power(target) => [*target, *target],
+            TargetSpec::Ramp { from, to } => [*from, *to],
+        }
+    }
+}
+
+/// One segment of a template.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Segment {
+    pub kind: SegmentKind,
+    pub label: String,
+    pub duration_s: u32,
+    pub target: TargetSpec,
+    pub cadence_rpm: Option<u8>,
+}
+
+impl Segment {
+    pub fn validate(&self) -> Result<(), DomainError> {
+        if self.duration_s == 0 {
+            return Err(DomainError::ZeroDuration);
+        }
+        self.target.validate()
+    }
+}
+
+/// The one adjustable repeat group of a template (WKT-06, §8.2). `between`
+/// is the recovery placed **between** repetitions and never after the last
+/// one, which is what keeps a template's warm-up and cool-down fixed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepeatGroup {
+    pub label: String,
+    pub repeats: u16,
+    pub block: Vec<Segment>,
+    pub between: Option<Segment>,
+}
+
+impl RepeatGroup {
+    pub fn validate(&self) -> Result<(), DomainError> {
+        if !(MIN_REPEATS..=MAX_REPEATS).contains(&self.repeats) {
+            return Err(DomainError::RepeatCountOutOfRange(self.repeats));
+        }
+        if self.block.is_empty() {
+            return Err(DomainError::InvalidTemplate("repeat block is empty"));
+        }
+        for segment in &self.block {
+            segment.validate()?;
+        }
+        if let Some(between) = &self.between {
+            between.validate()?;
+        }
+        Ok(())
+    }
+}
+
+/// A template part: a fixed segment or the repeat group.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TemplatePart {
+    Segment(Segment),
+    Repeat(RepeatGroup),
+}
+
+/// A parsed workout template (WKT-02).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkoutTemplate {
+    pub id: WorkoutId,
+    pub name: String,
+    pub description: String,
+    pub starter: bool,
+    pub slot_minutes: Option<u16>,
+    pub parts: Vec<TemplatePart>,
+}
+
+impl WorkoutTemplate {
+    pub fn new(
+        id: WorkoutId,
+        name: impl Into<String>,
+        description: impl Into<String>,
+        starter: bool,
+        slot_minutes: Option<u16>,
+        parts: Vec<TemplatePart>,
+    ) -> Result<Self, DomainError> {
+        let template = Self {
+            id,
+            name: name.into(),
+            description: description.into(),
+            starter,
+            slot_minutes,
+            parts,
+        };
+        template.validate()?;
+        Ok(template)
+    }
+
+    /// Validate the five §8.2 rules this model can carry: a non-empty name,
+    /// at least one segment, at most one repeat group, valid durations and
+    /// repeat counts, and percentage targets in range (WKT-13).
+    pub fn validate(&self) -> Result<(), DomainError> {
+        if self.name.trim().is_empty() {
+            return Err(DomainError::InvalidTemplate("name is empty"));
+        }
+        if self.parts.is_empty() {
+            return Err(DomainError::EmptyTemplate);
+        }
+        let mut repeats = 0usize;
+        for part in &self.parts {
+            match part {
+                TemplatePart::Segment(segment) => segment.validate()?,
+                TemplatePart::Repeat(group) => {
+                    repeats += 1;
+                    if repeats > 1 {
+                        return Err(DomainError::MultipleRepeatGroups);
+                    }
+                    group.validate()?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn repeat_group(&self) -> Option<&RepeatGroup> {
+        self.parts.iter().find_map(|part| match part {
+            TemplatePart::Repeat(group) => Some(group),
+            TemplatePart::Segment(_) => None,
+        })
+    }
+
+    /// Build the plan with the template's own repeat count.
+    pub fn default_plan(&self) -> Result<Plan, DomainError> {
+        build_plan(self, None)
+    }
+}
+
+/// One block in the session queue. `index` is the block's position in the
+/// executed plan, zero-based.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Block {
+    pub index: usize,
+    pub label: String,
+    pub kind: SegmentKind,
+    pub duration_s: u32,
+    pub target: TargetSpec,
+    pub cadence_rpm: Option<u8>,
+}
+
+/// The adjusted plan the session executes (WKT-10). The block queue is
+/// already expanded; the percentages stay as the template wrote them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Plan {
+    pub workout_id: WorkoutId,
+    pub name: String,
+    pub repeat_count: Option<u16>,
+    pub blocks: Vec<Block>,
+    pub total_duration_s: u32,
+}
+
+impl Plan {
+    pub fn block(&self, index: usize) -> Option<&Block> {
+        self.blocks.get(index)
+    }
+
+    pub fn len(&self) -> usize {
+        self.blocks.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.blocks.is_empty()
+    }
+
+    /// Estimated total work in kJ at this scale (WKT-09). A ramp is integrated
+    /// as the mean of its resolved endpoints; absolute targets are untouched.
+    pub fn total_work_kj(&self, scale: &FtpScale) -> Result<u32, DomainError> {
+        let mut joules: u64 = 0;
+        for block in &self.blocks {
+            let resolved: ResolvedTarget = scale.resolve_spec(&block.target)?;
+            joules += u64::from(resolved.average().value()) * u64::from(block.duration_s);
+        }
+        Ok(((joules + 500) / 1_000) as u32)
+    }
+}
+
+/// Build the session plan for a template with an optional repeat-count
+/// override (WKT-06). A count outside `1..=99` is refused (WKT-08), and an
+/// override on a template with no repeat group is refused too.
+pub fn build_plan(
+    template: &WorkoutTemplate,
+    repeat_override: Option<u16>,
+) -> Result<Plan, DomainError> {
+    template.validate()?;
+
+    let repeat_group = template.repeat_group();
+    let repeat_count = match (repeat_override, repeat_group) {
+        (Some(_), None) => return Err(DomainError::NoRepeatGroup),
+        (Some(count), Some(_)) => {
+            validate_repeat_count(count)?;
+            Some(count)
+        }
+        (None, Some(group)) => {
+            validate_repeat_count(group.repeats)?;
+            Some(group.repeats)
+        }
+        (None, None) => None,
+    };
+
+    let mut blocks = Vec::new();
+    for part in &template.parts {
+        match part {
+            TemplatePart::Segment(segment) => push_block(&mut blocks, segment),
+            TemplatePart::Repeat(group) => {
+                let count = repeat_count.expect("a repeat group has a repeat count");
+                for repetition in 0..count {
+                    for segment in &group.block {
+                        push_block(&mut blocks, segment);
+                    }
+                    if repetition + 1 < count {
+                        if let Some(between) = &group.between {
+                            push_block(&mut blocks, between);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let total_duration_s = blocks.iter().map(|block| block.duration_s).sum();
+    Ok(Plan {
+        workout_id: template.id.clone(),
+        name: template.name.clone(),
+        repeat_count,
+        blocks,
+        total_duration_s,
+    })
+}
+
+fn validate_repeat_count(count: u16) -> Result<(), DomainError> {
+    if (MIN_REPEATS..=MAX_REPEATS).contains(&count) {
+        Ok(())
+    } else {
+        Err(DomainError::RepeatCountOutOfRange(count))
+    }
+}
+
+fn push_block(blocks: &mut Vec<Block>, segment: &Segment) {
+    let index = blocks.len();
+    blocks.push(Block {
+        index,
+        label: segment.label.clone(),
+        kind: segment.kind,
+        duration_s: segment.duration_s,
+        target: segment.target,
+        cadence_rpm: segment.cadence_rpm,
+    });
+}
+
+/// Resolve a block's target at the given scale (WKT-19). Kept here so callers
+/// never duplicate the percentage arithmetic.
+pub fn resolve_block(block: &Block, scale: &FtpScale) -> Result<Watt, DomainError> {
+    Ok(scale.resolve_spec(&block.target)?.start())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pct(percent: u16) -> TargetSpec {
+        TargetSpec::Power(Target::PercentFtp(percent))
+    }
+
+    fn segment(kind: SegmentKind, label: &str, duration_s: u32, target: TargetSpec) -> Segment {
+        Segment {
+            kind,
+            label: label.into(),
+            duration_s,
+            target,
+            cadence_rpm: None,
+        }
+    }
+
+    fn simple_template() -> WorkoutTemplate {
+        WorkoutTemplate::new(
+            WorkoutId::new("test-4x8").unwrap(),
+            "4 × 8 threshold",
+            "Four eight-minute threshold blocks.",
+            false,
+            None,
+            vec![
+                TemplatePart::Segment(segment(SegmentKind::Warmup, "Warm-up", 600, pct(50))),
+                TemplatePart::Repeat(RepeatGroup {
+                    label: "Threshold".into(),
+                    repeats: 4,
+                    block: vec![
+                        segment(SegmentKind::Work, "Work", 480, pct(100)),
+                        segment(SegmentKind::Recovery, "Recovery", 240, pct(55)),
+                    ],
+                    between: None,
+                }),
+                TemplatePart::Segment(segment(SegmentKind::Cooldown, "Cool-down", 360, pct(50))),
+            ],
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn repeat_count_expands_the_queue_and_derives_duration() {
+        let template = simple_template();
+        let plan = build_plan(&template, None).unwrap();
+        assert_eq!(plan.repeat_count, Some(4));
+        assert_eq!(plan.blocks.len(), 1 + 4 * 2 + 1);
+        assert_eq!(plan.total_duration_s, 600 + 4 * 720 + 360);
+        assert_eq!(plan.blocks[0].index, 0);
+        assert_eq!(plan.blocks.last().unwrap().index, 9);
+
+        let six = build_plan(&template, Some(6)).unwrap();
+        assert_eq!(six.total_duration_s, 600 + 6 * 720 + 360);
+        assert_eq!(six.blocks.len(), 1 + 6 * 2 + 1);
+        assert_eq!(six.repeat_count, Some(6));
+    }
+
+    #[test]
+    fn a_between_segment_is_only_between_repeats() {
+        let mut block = vec![segment(SegmentKind::Work, "Work", 60, pct(100))];
+        block.push(segment(SegmentKind::Recovery, "Recovery", 30, pct(50)));
+        let template = WorkoutTemplate::new(
+            WorkoutId::new("between").unwrap(),
+            "Between",
+            "Two blocks with a gap between.",
+            false,
+            None,
+            vec![TemplatePart::Repeat(RepeatGroup {
+                label: "Set".into(),
+                repeats: 3,
+                block,
+                between: Some(segment(SegmentKind::Recovery, "Gap", 120, pct(55))),
+            })],
+        )
+        .unwrap();
+        let plan = template.default_plan().unwrap();
+        assert_eq!(plan.blocks.len(), 3 * 2 + 2);
+        assert_eq!(plan.total_duration_s, 3 * 90 + 2 * 120);
+        assert_eq!(plan.blocks.last().unwrap().kind, SegmentKind::Recovery);
+        assert_eq!(plan.blocks.last().unwrap().duration_s, 30);
+    }
+
+    #[test]
+    fn repeat_bounds_are_refused_and_a_missing_group_is_refused() {
+        let template = simple_template();
+        assert_eq!(
+            build_plan(&template, Some(0)).unwrap_err(),
+            DomainError::RepeatCountOutOfRange(0)
+        );
+        assert_eq!(
+            build_plan(&template, Some(100)).unwrap_err(),
+            DomainError::RepeatCountOutOfRange(100)
+        );
+        let fixed = WorkoutTemplate::new(
+            WorkoutId::new("fixed").unwrap(),
+            "Fixed",
+            "No repeat group here.",
+            false,
+            None,
+            vec![TemplatePart::Segment(segment(
+                SegmentKind::Steady,
+                "Steady",
+                600,
+                pct(70),
+            ))],
+        )
+        .unwrap();
+        assert_eq!(
+            build_plan(&fixed, Some(2)).unwrap_err(),
+            DomainError::NoRepeatGroup
+        );
+        let plan = build_plan(&fixed, None).unwrap();
+        assert_eq!(plan.repeat_count, None);
+        assert_eq!(plan.blocks.len(), 1);
+    }
+
+    #[test]
+    fn a_second_repeat_group_fails_to_load() {
+        let result = WorkoutTemplate::new(
+            WorkoutId::new("two-groups").unwrap(),
+            "Two groups",
+            "Invalid template.",
+            false,
+            None,
+            vec![
+                TemplatePart::Repeat(RepeatGroup {
+                    label: "One".into(),
+                    repeats: 2,
+                    block: vec![segment(SegmentKind::Work, "Work", 60, pct(100))],
+                    between: None,
+                }),
+                TemplatePart::Repeat(RepeatGroup {
+                    label: "Two".into(),
+                    repeats: 2,
+                    block: vec![segment(SegmentKind::Work, "Work", 60, pct(100))],
+                    between: None,
+                }),
+            ],
+        );
+        assert_eq!(result.unwrap_err(), DomainError::MultipleRepeatGroups);
+    }
+
+    #[test]
+    fn work_estimate_resolves_percentages_against_the_scale() {
+        let template = simple_template();
+        let plan = template.default_plan().unwrap();
+        let scale = FtpScale::starting_at(Watt::new(200).unwrap(), 0);
+        // 600 s at 100 W + 4 × (480 s at 200 W + 240 s at 110 W) + 360 s at 100 W
+        // = 60 000 + 4 × (96 000 + 26 400) + 36 000 = 585 600 J = 586 kJ.
+        assert_eq!(plan.total_work_kj(&scale).unwrap(), 586);
+    }
+}
