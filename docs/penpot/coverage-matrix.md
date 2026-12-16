@@ -219,7 +219,7 @@ behaviour with no user surface (§27). Batch of 2026-12-11: `dsn-06-history-acti
 | `DATA-11` | 382 | Make the native append-only log the canonical ride record and every other format an export:… | — | **n/a** | **n/a (2026-12-12):** the native log being canonical is internal — no surface and none owed; the export is `DATA-05`'s sheet. Counted nowhere. |
 | `DATA-13` | 384 | Store the athlete values a ride actually used inside that ride's own record | `L11` | **shown** | `Snapshot in this ride · FTP 225 W · scale 100 % (n = 0) · effective 225 W · HR max 185 · zones FTP Z1–Z7`, a line under the facts and devices lines; the export sheet already names `FTP 225 W`. |
 | `DATA-14` | 385 | Keep the ride complete enough for someone else to compute what we deliberately do not | `05`, `L04`, `DSN-11 · File — laptop` | **shown** | The summaries correctly show no NP, IF or TSS, and the stored stream now has a surface: `DSN-11 · File — laptop` states `2,997 samples · 1 Hz · no resampling`, `power · cadence · heart rate per source · timestamps kept`, the gaps as recorded events and the FTP/HR values in force, then closes `No NP, IF or TSS is computed here: the stream, the FTP snapshot and the gaps are all in the file, so whoever scores it can.` |
-| `ANA-10` | 395 | Moved from CAP-05 to CAP-04 (2026-12-07). Compute every zone and normalised-power figure… | `L04`, `L11` | **shown** | `L11` names the snapshot and the zone model it was scored with (`zones FTP Z1–Z7`) and adds the rule under it: `Zones and load are computed from this snapshot, not from today's FTP — a later FTP change cannot rewrite a finished ride.` The summary's zone table is the output of that computation; the snapshot line carries `effective 225 W · HR max 185`. The frame's `load` word is a v0.4 design leftover after Q18 (2026-12-16: no load figure) — `v0.1-implementation-plan.md` §6 item 11. |
+| `ANA-10` | 395 | Moved from CAP-05 to CAP-04 (2026-12-07). Compute every zone and normalised-power figure… | `L04`, `L11` | **shown** | `L11` names the snapshot and the zone model it was scored with (`zones FTP Z1–Z7`) and adds the rule under it: `Zones and normalised power are computed from this snapshot, not from today's FTP — a later FTP change cannot rewrite a finished ride.` The summary's zone table is the output of that computation; the snapshot line carries `effective 225 W · HR max 185`. The rule read `Zones and load are computed …` until 2026-12-16, when the load figure left the requirements (Q18) and the sentence was put on the two figures that remain (`fixes-2026-12-16-l11-snapshot-rule.md`). |
 
 ### CAP-05 — Analysis
 
@@ -1337,9 +1337,12 @@ laptop` already writes (`412 KB · 2,997 samples`), so the two frames cannot dri
 - **`DATA-14`** — the stored 1 Hz stream has a surface: the sample count and rate, the three channels
   per source, the gap marks, the FTP and HR in force, and the sentence that says no NP, IF or TSS is
   computed here.
-- **`ANA-10`** — not on the sheet: `L11 Summary details` gained a line under the snapshot at `264, 728`,
-  `Zones and load are computed from this snapshot, not from today's FTP — a later FTP change cannot
-  rewrite a finished ride.` A first attempt put that line on `L04` at `280, 340` and it landed on the
+- **`ANA-10`** — not on the sheet: `L11 Summary details` gained a line under the snapshot at `264, 728`
+  (`snapshot`, `17874b21-de4a-80fc-8009-15c37888cc5a`, box 1152 × 18), one line: `Zones and normalised
+  power are computed from this snapshot, not from today's FTP — a later FTP change cannot rewrite a
+  finished ride.` It read `Zones and load are computed …` until 2026-12-16, when the load figure left
+  the requirements (Q18) and the sentence was put on the two figures that remain
+  (`fixes-2026-12-16-l11-snapshot-rule.md`). A first attempt put that line on `L04` at `280, 340` and it landed on the
   seven-segment zone bar; the export caught it, the line was removed and re-placed. That is the second
   time this unit's own export, not the read-back, was what found the collision.
 
