@@ -92,6 +92,15 @@ export const strings = {
     statusChip: {
       label: "Synced"
     },
+    // ride composite — WorkoutProfile (UI-08; drawn by the frames but not yet
+    // a contract master, Q17 = a): the rendered SVG's accessible name and the
+    // repeat bracket's count prefix. Axis figures come from the formatting
+    // helpers (formatPercent, formatDuration), so the catalogue holds no
+    // numeric copy.
+    workoutProfile: {
+      label: "Workout profile",
+      repeatPrefix: "×"
+    },
     // cmp / empty-state — title, body and the action label of the master. The
     // action slot ships hidden, so actionLabel is the sample a screen passes
     // when it draws the optional action, never a fallback on its own.

@@ -23,6 +23,11 @@ import "./components/ListTile";
 import "./components/DeviceChip";
 import "./components/StatusChip";
 import "./components/EmptyState";
+// Ride composites (Q17 = a): non-contract modules under src/ride/ that the
+// frames draw; importing the renderer here keeps its CSS in the production
+// build and registers <sb-workout-profile> for the screen cards (UI-09 uses
+// the thumbnail, UI-09's detail the full profile).
+import "./ride/WorkoutProfile";
 import { SbAppShell, parseHarness } from "./app";
 
 export function mount(root: HTMLElement = document.body): void {

@@ -23,7 +23,10 @@ export type {
   HomeDto,
   PairedDto,
   PlannedEntryDto,
-  SessionStateDto
+  ProfileBlockDto,
+  ProfileRepeatDto,
+  SessionStateDto,
+  WorkoutProfileDto
 } from "./ipc.generated";
 
 /**

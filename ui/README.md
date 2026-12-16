@@ -533,3 +533,46 @@ the §8.6 wording, the unfinished banner, the settings slot and the error /
 retry path; `ui/tests/home-css.test.ts` holds `Home.css` to the stylesheet
 contract (no colour literal, every `var()` resolves, no width media query, no
 fixed page width, token font sizes and an explicit `[hidden]` rule).
+
+## WorkoutProfile renderer (UI-08)
+
+`src/ride/WorkoutProfile.ts` + `WorkoutProfile.css` implement `<sb-workout-profile>`
+(WKT-03, WKT-04, WKT-05; NFR-11) — a non-contract ride composite under
+`src/ride/` (Q17 = a: the frames draw it, there is no Penpot master yet). One
+pure function `render(profile: WorkoutProfileDto, mode: "thumbnail" | "full")`
+returns `{ mode, width, height, svg }`: the same input always yields the
+identical SVG string (no clock, no random source, no DOM, no stored image).
+
+| Aspect | Rendered from | Rule |
+|---|---|---|
+| Block width | `durationS` | proportional to the profile's total seconds (the only arithmetic is chart geometry) |
+| Block height | `heightPermille` | relative to the profile's ceiling — 100 % FTP, raised to the next 50 % step when a target exceeds it |
+| Zone colour | `zoneOfHeightPermille(heightPermille)` | `--zone-z1` … `--zone-z7`, fill at 40 % opacity with a 1.5 px stroke in the same colour (style-guide §13 rule 5) |
+| Cadence line | `cadenceRpm` where non-null | `--series-cadence`; a contiguous run is one polyline, a null cadence breaks it, a lone block is a dot (40–140 rpm mapped over the plot height) |
+| Repeat bracket | `repeat` | spans `blocks[firstIndex .. firstIndex + blockCount]` exactly as RC-01 defines it; the count (`×n` from the catalogue prefix) is drawn in `full` only |
+| `thumbnail` | geometry only | no text element at all — no axes, no legend, nothing below the 12 px floor; 326 × 72 viewBox |
+| `full` | axis layer + labels | 358 × 240 viewBox: `% FTP` axis labels (`formatPercent`), a tick at every block boundary with time labels (`formatDuration`, ≥ 40 px pitch), segment boundaries, segment labels wrapped to two lines where the estimated width fits (narrow blocks keep the label as the segment `<title>`), the repeat count |
+
+The element takes `profile` (a `WorkoutProfileDto` property) and `mode`
+(`thumbnail` default, `full`; reflected to the `mode` attribute), owns its
+light DOM via `render()` and re-renders on either change. `render()` never
+looks at the DOM, so the axes/labels are plain SVG text classes whose type
+steps live in `WorkoutProfile.css` (`--type-caption` 11/400 for full-only axis
+and segment labels, `--type-label` 12/600 for the repeat count).
+
+**Recorded contract conflict — zone word:** UI-08's card colours the profile
+"via the block's zone word", but RC-01's `ProfileBlockDto` carries no zone
+field (`index`, `label`, `kind`, `durationS`, `heightPermille`, `cadenceRpm`)
+and ANA-11's seven-zone model lands with BE-02 in `sb-domain`. The renderer
+applies the fixed style-guide §13 boundaries in one exported function,
+`zoneOfHeightPermille`, so switching to a DTO zone word later is a one-function
+change; the follow-up card tracks adding the field. A second gap is recorded
+with it: the full profile shows the `% FTP` axis from `heightPermille`, not an
+absolute watts axis — the profile DTO carries no FTP/watts, so watts wait for
+the same contract extension.
+
+Tests: `src/ride/WorkoutProfile.test.ts` (purity, duration/target changes,
+thumbnail text-free, segment boundaries, bracket span + count, axis labels,
+cadence runs, zone boundaries, escaping, empty profile, the ≤ 100 ms
+render-cost check and the element's DOM behaviour) and
+`ui/tests/workout-profile-css.test.ts` (stylesheet and SVG token contract).
