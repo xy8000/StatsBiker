@@ -1,0 +1,53 @@
+/* cmp / button-primary -> ButtonPrimary
+ *
+ * Master geometry 200 x 40, label 13/600, radius 8; control height follows the
+ * active density (NFR-63: 56 px workout / 40 px pointer analysis). Every value
+ * is a token. Action emphasis resolves only through the --action-primary-*
+ * group (style-guide §8); the disabled state through --action-disabled-*.
+ * The focus ring is the global :focus-visible rule in base.css.
+ */
+
+.sb-button-primary {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--density-control-height);
+  padding-inline: var(--space-4);
+  border: var(--action-primary-border);
+  border-radius: var(--radius-md);
+  background-color: var(--action-primary-fill);
+  color: var(--action-primary-label);
+  font-family: inherit;
+  font-size: var(--type-small);
+  font-weight: var(--action-primary-weight);
+  line-height: var(--type-body-small-line-height);
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color var(--motion-fast) var(--easing-standard),
+    border-color var(--motion-fast) var(--easing-standard);
+}
+
+/* NFR-63 hit-target floor: a 40 px analysis control reaches the 44 px minimum
+ * through the clickable pseudo-element; in workout density the control is
+ * already 56 px and the expansion is 0. */
+.sb-button-primary::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block: calc((var(--density-control-height) - var(--density-target-min)) / 2);
+}
+
+.sb-button-primary__label {
+  overflow-wrap: anywhere;
+}
+
+.sb-button-primary[disabled] {
+  border: var(--action-disabled-border);
+  background-color: var(--action-disabled-fill);
+  color: var(--action-disabled-label);
+  cursor: default;
+}
