@@ -402,7 +402,7 @@ shell reads is the dev harness below.
 |---|---|---|---|---|
 | `home` | `src/screens/Home.ts` | `<sb-screen-home>` | — (root) | **UI-07 (`01 Home`) — landed** |
 | `choose` | `src/screens/ChooseWorkout.ts` | `<sb-screen-choose-workout>` | `home` | UI-09 (`02 Choose workout`) |
-| `preRide` | `src/screens/PreRideCheck.ts` | `<sb-screen-pre-ride-check>` | `choose` | UI-10 (`03 Pre-ride check`) |
+| `preRide` | `src/screens/PreRideCheck.ts` | `<sb-screen-pre-ride-check>` | `choose` | **UI-10 (`03 Pre-ride check`) — landed** |
 | `workout` | `src/screens/Workout.ts` | `<sb-screen-workout>` | `preRide` | UI-11…UI-14 (`04 Workout`) |
 | `summary` | `src/screens/Summary.ts` | `<sb-screen-summary>` | `home` | UI-15/UI-16 (`05 Summary`) |
 
@@ -643,3 +643,58 @@ close, the one-pass `set_repeats` re-render with the DTO's duration, bounds at
 read error/retry, `rowMeta`, `slotHeading`, `profileFromPreRide`),
 `src/components/Stepper.test.ts`, `src/components/DialogForm.test.ts` and
 `ui/tests/choose-workout-css.test.ts`.
+
+## 03 Pre-ride check (UI-10)
+
+`src/screens/PreRideCheck.ts` + `PreRideCheck.css` implement
+`<sb-screen-pre-ride-check>` (PLT-15 tap 3 "GO"; WKT-07, WKT-16, WKT-17,
+WKT-19, DEV-05, DEV-11, NFR-31). It replaces the `preRide` placeholder and
+reads the check through a new `ipc.ts` wrapper, `preRideCheck()` →
+`PreRideDto` (command `pre_ride_check`, the name BE-06 fixes). The default
+fixture set gains `ui/tests/fixtures/pre-ride-check.json` (the same Sweet Spot
+3 × 10 plan the chooser hands over: repeat 3, 50:00, 518 kJ, FTP 225 W, start
+scale 100 %, carried mode `erg`, trainer and HR strap ready, no missing
+metric).
+
+| Block | Rendered from | Rule |
+|---|---|---|
+| Header | `ScreenHeaderPhone` | "Ready to ride" + back (`back` → `choose`); **no action slot and no Settings link** (PLT-15) |
+| Plan summary | `dto.name`, `dto.plan`, `dto.repeat` | the workout name over four cells: `Duration · from the repeat count` (`formatDuration(totalDurationS)` — WKT-07, no duration control), `Blocks` (`plan.blocks.length`), `Work` (`formatKj(totalWorkKj)`, **no load figure** — Q18 = a) and `Repeats` (`repeat.count`, the cell is attached only when the plan has a repeat group) |
+| Value rows | `PrefRow` (`cmp / pref-row`) | `FTP` with the value `formatWatts(ftpW)` and — while `ftpIsDefault` — the label `FTP · defaults to 200 W` (WKT-16); `SCALE` with `formatPercent(startScalePercent) · effective FTP formatWatts(effectiveFtpW)` (WKT-19). **No `MAX HR` row** in v0.1 (Q19 = a — it arrives with ANA-12 in v0.4) and no `−`/`+` control (PLT-15: the phone composition is read-only; the L02 steppers are UI-19) |
+| Control mode | `SegmentedControl` (`cmp / segmented`) | ERG \| SIM, the carried `controlMode` active (WKT-17); one tap on the idle segment overrides it. The component is stateless and emits `sb-action { name: "mode", mode }`; the screen keeps the override, re-renders the control and re-emits `sb-action { name: "mode", mode, controlMode }` **without a route** — the toggle never navigates |
+| Devices | `dto.devices` + `dto.missingMetrics` | one `DeviceRow` (`cmp / device-row`) per line: name, role label as the meta line, the DEV-05 state word, tone `success` when ready, `danger` for lost/closed, `warning` otherwise. Then one §8.6 sentence per missing metric (`Heart rate not connected — 1 more step`, same wording as 01 Home), in the DTO's order; the block is attached only when `missingMetrics` is non-empty |
+| `GO` (tap 3) | `ButtonPrimary` | one tap emits ONE routed `sb-action { name: "go", route: "workout", workoutId, controlMode }`; GO stays enabled with a missing metric (the `3 + 1` rule, §8.6). The footer pins GO to the bottom of a short viewport |
+
+**The mode override and the command surface (decision, for BE-06 / UI-22).**
+WKT-17 writes the control mode a workout *started* in, at Start — there is no
+pre-start command in BE-06's list to persist the override, and the screen
+must not invent a second source of truth. The override therefore travels in
+the `go` action's detail (`controlMode`); UI-22's live wiring hands it to the
+`go` command, which records it as the ride's start mode. A follow-up card
+tracks adding the optional control mode to BE-06's `go`.
+
+**Contract components landed here:** `src/components/SegmentedControl.ts`
+(`cmp / segmented`, variant family Mode = SIM | ERG, 176 × 40),
+`src/components/DeviceRow.ts` (`cmp / device-row`, 512 × 60) and
+`src/components/PrefRow.ts` (`cmp / pref-row`, 464 × 56); all three baseline
+entries are removed. SegmentedControl: `mode` (`erg` default — the library
+variant Mode=ERG — or `sim`), `erg-label`/`sim-label`, `action` (default
+`mode`) and the group `label`; two native `<button type="button">` segments in
+the fixed order ERG then SIM with `aria-pressed`, `role="group"`,
+`data-mode`; a press on the active segment is silent. Its height follows the
+active density (56 px workout, 40 px pointer analysis) and the analysis track
+reaches the 44 px NFR-63 hit-target floor through the clickable
+pseudo-element. DeviceRow: `name`/`meta`/`state` plus the `tone` override
+family (`brand` default — the master's shipped state colour — `success`,
+`warning`, `danger`); `""` hides the meta line or the state word with its dot.
+PrefRow: `label`/`value` over the 1 px divider; display-only (no role, no
+tabindex, no action).
+
+Tests: `src/screens/PreRideCheck.test.ts` (the pre-ride read, the plan
+summary, the FTP default label and SCALE value, the read-only composition —
+no stepper, no `MAX HR` text, no `−`/`+`, no Settings link — the mode toggle
+without navigation and its GO detail, one DeviceRow per device with tone, the
+§8.6 missing-metric lines with GO still enabled, the repeat cell optional,
+read error/retry and the module lifecycle), `src/components/SegmentedControl.test.ts`,
+`src/components/DeviceRow.test.ts`, `src/components/PrefRow.test.ts` and
+`ui/tests/pre-ride-check-css.test.ts`.

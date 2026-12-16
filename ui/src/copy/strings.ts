@@ -131,6 +131,25 @@ export const strings = {
       closeLabel: "Close",
       primary: "Primary",
       secondary: "Cancel"
+    },
+    // cmp / segmented — the ERG/SIM mode switch: the two option samples
+    // (opt-erg/Text, opt-sim/Text) and the accessible name of the group (the
+    // master has no text layer of its own beyond the labels).
+    segmentedControl: {
+      mode: "Control mode",
+      erg: "ERG",
+      sim: "SIM"
+    },
+    // cmp / device-row — the master's sample name, meta line and state word.
+    deviceRow: {
+      name: "Wahoo Kickr V5",
+      meta: "Trainer · FTMS · Control Point",
+      state: "available"
+    },
+    // cmp / pref-row — the master's sample label and value.
+    prefRow: {
+      label: "Units",
+      value: "BLE / ANT+"
     }
   },
   screens: {
@@ -233,9 +252,59 @@ export const strings = {
         action: "OK"
       }
     },
+    // 03 Pre-ride check (UI-10): the plan summary (name, duration from the
+    // repeat count, blocks, work kJ, repeat), the read-only FTP and SCALE
+    // rows, the ERG/SIM control mode (WKT-17), one device line per device and
+    // the §8.6 "3 + 1" lines from `missingMetrics`. No MAX HR row in v0.1
+    // (Q19 = a).
     preRideCheck: {
       title: "Ready to ride",
-      go: "GO"
+      go: "GO",
+      // The plan summary block. `duration` carries the WKT-07 wording: the
+      // duration is derived from the template and the repeat count, never an
+      // input.
+      plan: {
+        duration: "Duration · from the repeat count",
+        blocks: "Blocks",
+        work: "Work",
+        repeats: "Repeats"
+      },
+      // The read-only value rows (PrefRow). The FTP value row names the 200 W
+      // default while the FTP is unset (WKT-16: "FTP · defaults to 200 W");
+      // SCALE shows the stored start scale and the effective FTP (WKT-19).
+      ftp: "FTP",
+      defaultsTo: "defaults to",
+      scale: "Scale",
+      effectiveFtp: "effective FTP",
+      // The mode block's overline; the segmented control itself carries its
+      // accessible name from components.segmentedControl.
+      controlMode: "Control mode",
+      // Devices: one DeviceRow per device and the §8.6 sentence per missing
+      // metric (same wording as 01 Home).
+      devicesLabel: "Devices",
+      deviceRole: {
+        control: "Trainer",
+        power: "Power",
+        cadence: "Cadence",
+        heartRate: "Heart rate",
+        speed: "Speed"
+      },
+      deviceState: {
+        idle: "Idle",
+        scanning: "Scanning",
+        connecting: "Connecting",
+        ready: "Ready",
+        degraded: "Degraded",
+        reconnecting: "Reconnecting",
+        lost: "Lost",
+        closed: "Closed"
+      },
+      missing: {
+        control: "Trainer not connected — 1 more step",
+        power: "Power not connected — 1 more step",
+        cadence: "Cadence not connected — 1 more step",
+        heartRate: "Heart rate not connected — 1 more step"
+      }
     },
     workout: {
       title: "Workout",

@@ -17,6 +17,7 @@ import capabilitiesFixture from "../../tests/fixtures/capabilities.json";
 import chooseWorkoutFixture from "../../tests/fixtures/choose-workout.json";
 import homeStateFixture from "../../tests/fixtures/home-state.json";
 import pairedFixture from "../../tests/fixtures/paired.json";
+import preRideCheckFixture from "../../tests/fixtures/pre-ride-check.json";
 import sessionStateFixture from "../../tests/fixtures/session-state.json";
 import setRepeatsFixture from "../../tests/fixtures/set-repeats.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
@@ -35,7 +36,8 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
     session_state: sessionStateFixture,
     workout_library: workoutLibraryFixture,
     choose_workout: chooseWorkoutFixture,
-    set_repeats: setRepeatsFixture
+    set_repeats: setRepeatsFixture,
+    pre_ride_check: preRideCheckFixture
   }
 };
 

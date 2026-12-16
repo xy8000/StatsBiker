@@ -1,0 +1,187 @@
+/* <sb-screen-pre-ride-check> — 03 Pre-ride check (plan §3 order 14, UI-10).
+ *
+ * The compact/medium composition: the contract ScreenHeaderPhone (`Ready to
+ * ride` + back), the plan summary (name, derived duration, blocks, work kJ,
+ * repeat), the read-only FTP and SCALE rows (contract PrefRow), the ERG|SIM
+ * control-mode block (contract SegmentedControl, WKT-17), the devices block
+ * (one contract DeviceRow per device + the §8.6 missing-metric lines) and the
+ * bottom `GO` (contract ButtonPrimary, tap 3 -> route workout).
+ *
+ * Layout only: every colour, type step, radius and spacing resolves from the
+ * token layer; the rows, labels, segmented control, buttons and empty state
+ * are the contract components. Fluid width (NFR-63) — the inset is the base
+ * theme's grid margin, never a typed page width, and the breakpoints live only
+ * in theme/base.css. GO is pinned to the bottom of the viewport on a short
+ * screen by the flex column (body grows, footer keeps its 56 px action).
+ *
+ * [hidden] is honoured explicitly: the author display rules below would
+ * otherwise override the user-agent default for the hidden attribute.
+ */
+
+.sb-screen-pre-ride-check {
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 100dvh;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-pre-ride-check [hidden] {
+  display: none;
+}
+
+.sb-screen-pre-ride-check__header {
+  padding-block-start: var(--space-4);
+  padding-inline: var(--grid-margin);
+}
+
+.sb-screen-pre-ride-check__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding-block: var(--space-4) var(--space-5);
+  padding-inline: var(--grid-margin);
+  min-inline-size: 0;
+}
+
+/* The plan summary card: one surface step plus the 1 px border.subtle outline
+ * (style-guide §6 rule 2 — the same card geometry as the home banner). */
+.sb-screen-pre-ride-check__plan {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  min-inline-size: 0;
+}
+
+.sb-screen-pre-ride-check__plan-name {
+  /* type.title.section 18/600, line height 24 over 18 (style-guide §3). */
+  font-size: var(--type-title-section);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-pre-ride-check__stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.sb-screen-pre-ride-check__stat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sb-screen-pre-ride-check__stat-label {
+  /* type.caption 11/400/14, tracking +1 % (style-guide §3); uppercased as
+   * the overline of the value it names (§20 rule 5). */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-pre-ride-check__stat-value {
+  font-size: var(--type-title-section);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* The two read-only value rows (FTP, SCALE): PrefRow carries its own 1 px
+ * divider; the space-4 gap keeps the 72 px row pitch of the 03 frame. */
+.sb-screen-pre-ride-check__values {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+
+/* Control mode: its overline over the one SegmentedControl of the screen
+ * (style-guide §20 rule 2: the mode switch appears exactly once). The 03
+ * frame stretches the instance to the content column (358 wide). */
+.sb-screen-pre-ride-check__mode {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-pre-ride-check__mode > .sb-screen-pre-ride-check__control {
+  inline-size: 100%;
+}
+
+.sb-screen-pre-ride-check__devices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-pre-ride-check__device-list {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.sb-screen-pre-ride-check__missing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* The §8.6 "3 + 1" sentence: a warning dot plus the word, never the dot alone
+ * (style-guide §20 rule 3). */
+.sb-screen-pre-ride-check__missing-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--type-body-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* 6 px dot beside the §8.6 sentence (no token step between space-1 and
+ * space-2; the same drawn constant as the ListTile status dot). */
+.sb-screen-pre-ride-check__missing-dot {
+  flex: 0 0 auto;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-status-warning);
+}
+
+/* GO (tap 3) floats at the bottom of the 844-high frame: the footer keeps the
+ * screen inset and the full column width of the 358 x 56 button. */
+.sb-screen-pre-ride-check__footer {
+  display: flex;
+  padding-block: var(--space-4);
+  padding-inline: var(--grid-margin);
+}
+
+.sb-screen-pre-ride-check__footer > sb-button-primary {
+  inline-size: 100%;
+}
+
+.sb-screen-pre-ride-check__error {
+  padding-block: var(--space-6);
+  padding-inline: var(--grid-margin);
+}

@@ -139,3 +139,12 @@ export const chooseWorkout = (workoutId: string) =>
  */
 export const setRepeats = (count: number) =>
   invoke<PreRideDto>("set_repeats", { count });
+
+/**
+ * The pre-ride check read (UI-10; PLT-15 tap 3): the plan summary (name,
+ * duration, blocks, work kJ, repeat), the FTP and the stored start scale with
+ * the effective FTP, the carried control mode (WKT-17), one line per device and
+ * the §8.6 `missingMetrics` words. The command name is the one BE-06 fixes
+ * for the shell (`pre_ride_check`); the screen fetches it once on mount.
+ */
+export const preRideCheck = () => invoke<PreRideDto>("pre_ride_check");

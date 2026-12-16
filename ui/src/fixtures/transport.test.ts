@@ -43,7 +43,8 @@ describe("fixture transport", () => {
       "session_state",
       "workout_library",
       "choose_workout",
-      "set_repeats"
+      "set_repeats",
+      "pre_ride_check"
     ]);
 
     const transport = createFixtureTransport("default");
@@ -94,6 +95,18 @@ describe("fixture transport", () => {
     expect(repeated.repeat?.count).toBe(4);
     expect(repeated.plan.totalDurationS).toBeGreaterThan(chosen.plan.totalDurationS);
     expect(repeated.plan.blocks.length).toBeGreaterThan(chosen.plan.blocks.length);
+
+    // The pre-ride set (UI-10): the check reads a complete PreRideDto — the
+    // plan summary, FTP and start scale, carried mode, device lines and the
+    // §8.6 missing-metric words.
+    const preRide = (await transport("pre_ride_check")) as PreRideDto;
+    expect(preRide.workoutId).toBe(home.preselectedId);
+    expect(preRide.plan.blocks.length).toBeGreaterThan(0);
+    expect(preRide.plan.totalWorkKj).toBeGreaterThan(0);
+    expect(preRide.controlMode).toBe("erg");
+    expect(preRide.devices.every((device) => device.ready)).toBe(true);
+    expect(preRide.missingMetrics).toEqual([]);
+    expect(preRide.ftpIsDefault).toBe(false);
   });
 
   it("rejects a command without a fixture as a non-retryable ErrorDto", async () => {
