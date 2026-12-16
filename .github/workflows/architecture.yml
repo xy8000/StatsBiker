@@ -45,6 +45,19 @@ jobs:
           cp /tmp/sb-domain-Cargo.toml crates/sb-domain/Cargo.toml
           echo "gate correctly rejected the planted dependency"
 
+      # NFR-64: a dev-dependency in sb-domain must be caught by R4 as well.
+      - name: Prove the gate bites (planted dev-dependency in sb-domain, R4)
+        run: |
+          cp crates/sb-domain/Cargo.toml /tmp/sb-domain-Cargo.toml
+          sed -i '/^\[dev-dependencies\]/a sb-ports = { workspace = true }' crates/sb-domain/Cargo.toml
+          if scripts/check-architecture.sh; then
+            echo "::error::the gate passed a sb-domain dev-dependency on sb-ports"
+            cp /tmp/sb-domain-Cargo.toml crates/sb-domain/Cargo.toml
+            exit 1
+          fi
+          cp /tmp/sb-domain-Cargo.toml crates/sb-domain/Cargo.toml
+          echo "gate correctly rejected the planted dev-dependency"
+
   # Everything the domain claims to be must be true without a radio, a webview
   # or a network: the workspace's default features are all off.
   test:
@@ -74,9 +87,14 @@ jobs:
       - run: cargo check -p sb-adapter-ble --features ble
 
   # Same for the shell: webkit is a runner problem, never a design problem.
+  # One matrix entry per shell under apps/*/src-tauri (Q2 = b).
   shell:
-    name: tauri shell
+    name: tauri shell (${{ matrix.package }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [sb-shell-laptop]
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -86,4 +104,4 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
             librsvg2-dev libssl-dev pkg-config
-      - run: cargo check -p sb-shell-tauri --features shell
+      - run: cargo check -p ${{ matrix.package }} --features shell

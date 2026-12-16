@@ -1,0 +1,52 @@
+name: platforms
+
+# Q10 = b: Linux + Windows + Android are checked on every PR.
+# Linux is also the merge gate (architecture.yml: fmt, clippy, tests, gates);
+# this workflow proves the workspace compiles for each platform target.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: platforms-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: linux (check)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --workspace --all-targets --locked
+
+  windows:
+    name: windows (check)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo check --workspace --all-targets --locked
+
+  android:
+    name: android (check, aarch64-linux-android)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      # The phone shell (apps/phone/src-tauri, sb-shell-phone) does not exist
+      # yet; until it lands this checks the whole workspace for the Android
+      # target. The phone card (PLT-01) switches this job to the phone shell
+      # with the Android SDK/NDK and a Tauri Android build.
+      - run: cargo check --workspace --all-targets --target aarch64-linux-android --locked

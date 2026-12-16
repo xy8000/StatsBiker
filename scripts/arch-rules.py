@@ -103,7 +103,7 @@ TABLE: dict[str, dict] = {
         "banned": ["btleplug", "tauri", "reqwest"],
         "why": "exports are derived and read-only; no store, no network (W4)",
     },
-    "sb-shell-tauri": {
+    "sb-shell-laptop": {
         "layer": 4,
         "internal": {
             "sb-domain", "sb-ports", "sb-app", "sb-ipc",
@@ -111,7 +111,7 @@ TABLE: dict[str, dict] = {
         },
         "external": {"tauri", "tauri-build"},
         "banned": ["btleplug"],
-        "why": "the composition root: the one place allowed to name tauri and to pick an adapter (ADR-0001)",
+        "why": "the laptop composition root: the one place allowed to name tauri and to pick an adapter (ADR-0001)",
     },
 }
 

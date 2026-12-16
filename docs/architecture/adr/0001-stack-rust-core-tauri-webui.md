@@ -17,7 +17,7 @@ The stack was decided by the operator before this baseline: a Rust core, a Tauri
 
 * The core cannot depend on the UI in any way; `sb-ipc` is the only permitted meeting point, and it may not be a dependency of a port (rule R1/R2).
 * A second UI (the TV client, W7) reuses `sb-ipc` unchanged, because CAP-09 gives it no protocol logic and no local state.
-* If the shell is ever replaced, `sb-shell-tauri` is the crate that changes; nothing below layer 4 moves.
+* If the shell is ever replaced, `apps/laptop/src-tauri` (`sb-shell-laptop`, formerly `sb-shell-tauri`) is the crate that changes; nothing below layer 4 moves.
 
 ## References
 

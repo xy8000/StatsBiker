@@ -1,11 +1,13 @@
-# Project structure — open questions for the operator
+# Project structure — questions and operator answers
 
-**Status:** open · **Date:** 2026-12-16 · **Companion:** [`project-structure.md`](project-structure.md)
-**How to answer:** by number in chat, e.g. `Q3 = a, Q4 = a`. Each question is independent; the recommendation is what the proposal assumes until answered. Nothing here is a block on the proposal itself — the proposal is written so that each answer changes one card, not the layout.
+**Status:** answered (2026-12-16) · **Date:** 2026-12-16 · **Companion:** [`project-structure.md`](project-structure.md)
+**How this was answered:** by number in chat, e.g. `Q3 = a, Q4 = a`. The operator's answers of 2026-12-16 are recorded under **Answer** in each section; the recommendations were the proposal's assumptions until then. Python is fine for the scripts.
 
 ---
 
 ### Q1. Which branch is the trunk once the two lines meet?
+
+**Answer (2026-12-16):** (a) — `main` is the trunk (PR #27 merged); every new card branches from `main`.
 
 The repository has two divergent lines from merge-base `1f2aa02`: `main` is 9 commits ahead (architecture baseline, Cargo workspace, 10 crates, `ui/`, `scripts/arch-rules.py` + `check-architecture.sh`, `.github/workflows/architecture.yml`), and `docs/requirements-server-wording` is 73 commits ahead (design-system tokens and component contract, Penpot responsive work, the requirements revisions including `NFR-64`) and 9 behind `main`. The CI workflow exists only on `main`, so a PR stacked on the docs branch runs no CI.
 
@@ -24,6 +26,8 @@ The repository has two divergent lines from merge-base `1f2aa02`: `main` is 9 co
 
 ### Q2. One Tauri shell per app under `apps/`, or one multi-target shell crate?
 
+**Answer (2026-12-16):** (b) — one shell per app under `apps/laptop|phone|tv/src-tauri`; `sb-shell-tauri` is renamed `sb-shell-laptop` and moved to `apps/laptop/src-tauri`.
+
 The baseline has one shell crate, `crates/sb-shell-tauri` (composition root, `tauri.conf.json`, `icons/`). The product has laptop (Linux, Windows), phone (Android; iOS deferred) and TV (v0.6) clients, plus possibly a headless node (Q11). Tauri's mobile projects add a `gen/android` (and later `gen/apple`) directory beside `tauri.conf.json`; the TV app needs a different application id, no store, no radio crate and a different window/permission set.
 
 **Options**
@@ -40,6 +44,8 @@ The baseline has one shell crate, `crates/sb-shell-tauri` (composition root, `ta
 ---
 
 ### Q3. Which UI stack for `ui/` — plain TypeScript, or a component framework?
+
+**Answer (2026-12-16):** (a) — plain TypeScript + native Web Components; no framework, no ADR.
 
 Requirements §15 fixes the web view (Tauri v2), not the code inside it. Today `ui/` is a placeholder HTML file; the baseline calls it "TypeScript/HTML". The UI must implement 67 contract components, a two-density layout, three breakpoints, 10-foot TV density and a live 1 Hz screen — with all state and arithmetic already in the Rust core over `sb-ipc`.
 
@@ -59,6 +65,8 @@ Requirements §15 fixes the web view (Tauri v2), not the code inside it. Today `
 
 ### Q4. Which chart renderer draws the ride graph?
 
+**Answer (2026-12-16):** (a) — uPlot.
+
 The ride chart (`cmp / chart-panel` family, `ChartPanel`) draws a 3-hour ride at 1 Hz, two y-axes (power left with actual + target, heart rate right), a zone-tinted plan fill, a dashed target line and live 1 Hz updates; NFR-10 sets ≤ 16 ms/frame while panning and zooming, and the TV reuses the same chart at 10-foot scale.
 
 **Options**
@@ -75,6 +83,8 @@ The ride chart (`cmp / chart-panel` family, `ChartPanel`) draws a 3-hour ride at
 ---
 
 ### Q5. Does the UI's typed IPC layer get generated from `sb-ipc`, or is it hand-mirrored?
+
+**Answer (2026-12-16):** (b) — `ts-rs` generated TypeScript types, committed, with a CI freshness check.
 
 `sb-ipc` is the only place a ride becomes JSON and the only contract the UI sees. The TS types in `ui/src/ipc.ts` must match the Rust DTOs exactly; today nothing enforces that.
 
@@ -93,6 +103,8 @@ The ride chart (`cmp / chart-panel` family, `ChartPanel`) draws a 3-hour ride at
 
 ### Q6. What is the single source of truth for design tokens — the Penpot catalog or the style guide?
 
+**Answer (2026-12-16):** (b) — generated Penpot tokens plus a hand-written semantic layer, with token lint.
+
 `docs/design-system/tokens.json` holds **63 distinct names / 93 entries** in 4 sets (`core` 25, `zone` 8, `theme.dark` 30, `theme.light` 30) read from Penpot V01.1, with types `color`, `fontSizes`, `spacing`, `borderRadius`, `opacity`. `docs/style-guide.md` references **23 token names that are not in the catalog under that spelling** — `action.*` (5), `density.*` (2), `elevation.0…3` (4), `motion.*` (4), `series.aux|cadence|speed` (3), `color.data.grid`, `radius.full`, `type.body.small`, `type.unit`, and `color.overlay.scrim` (catalog: bare `scrim`) — and the shared `zone.*` set duplicates the theme-scoped `zone.z*` names (only the `zone.z*` are bound; the shared eight are referenced by no master and no shape). Penpot's token types cannot hold density multipliers, elevation shadows or motion durations at all, so the catalog cannot become the whole set without a plugin change.
 
 **Options**
@@ -109,6 +121,8 @@ The ride chart (`cmp / chart-panel` family, `ChartPanel`) draws a 3-hour ride at
 ---
 
 ### Q7. Does the Penpot drift check run in CI?
+
+**Answer (2026-12-16):** (a) — no live Penpot read in CI.
 
 `scripts/check-tokens.py` compares `tokens.json` with the live Penpot catalog through the Penpot MCP server. The MCP URL carries a user token and is resolved from local config (`PENPOT_MCP_URL` or `config.yaml`); the Penpot instance is the operator's own and is not reachable from a GitHub-hosted runner.
 
@@ -127,6 +141,8 @@ The ride chart (`cmp / chart-panel` family, `ChartPanel`) draws a 3-hour ride at
 
 ### Q8. Should the component contract get a reproducible generator and a code-coverage gate?
 
+**Answer (2026-12-16):** (a) — `scripts/read-components.py` plus a component-coverage check.
+
 `docs/design-system/component-contract.md` says the JSON and the markdown are generated from the same read of V01.1 `COMPONENTS` and "cannot drift apart", but no generator script exists in the tree — the 2026-12-16 read was a live Penpot pass written to disk. The contract carries 67 components with 67 unique `codeName`s (55 single masters + 12 variant families over 36 boards), which makes a 1:1 mapping to `ui/src/components/` checkable.
 
 **Options**
@@ -143,6 +159,8 @@ The ride chart (`cmp / chart-panel` family, `ChartPanel`) draws a 3-hour ride at
 ---
 
 ### Q9. Which harness runs the three-tap end-to-end test (NFR-64)?
+
+**Answer (2026-12-16):** (a) — Rust integration e2e over the `sim` feature.
 
 NFR-64 requires "an end-to-end test of the primary three-tap path (PLT-15)" and says it "runs over the simulator through the shell's `sim` feature". The three-tap path is `Start workout` → `Choose workout` → `GO` (NFR-31). The UI is a web view; the core is Rust; `sb-adapter-sim` is W2.
 
@@ -161,6 +179,8 @@ NFR-64 requires "an end-to-end test of the primary three-tap path (PLT-15)" and 
 
 ### Q10. What is the platform CI matrix for v1 — every PR or releases only?
 
+**Answer (2026-12-16):** (b) — Linux + Windows + Android on every PR.
+
 NFR-18's operator order is **1 Linux, 2 Android 12+, 3 Windows 10+, 4 Google TV (v0.6), 5 iOS 17+ (deferred)**; the baseline builds desktop first and has no Android toolchain in CI today (only `cargo check` for BLE and for the shell feature).
 
 **Options**
@@ -177,6 +197,8 @@ NFR-18's operator order is **1 Linux, 2 Android 12+, 3 Windows 10+, 4 Google TV 
 ---
 
 ### Q11. Is a headless cluster node a binary in this workspace?
+
+**Answer (2026-12-16):** (b) — reserve `apps/node` for v0.5, no crate now.
 
 Requirements Q15 is open: whether a screenless device (a headless mini-PC on Ethernet) may be Main. Separately, the monorepo could carry `apps/node` — a binary with the core and adapter crates and the cluster crate, no `tauri`, no `ui` — as a "peripheral host / session node". Nothing in v1 requires it; CAP-08 is v0.5 (`should`), and the single-device product is complete without any cluster member.
 
@@ -195,6 +217,8 @@ Requirements Q15 is open: whether a screenless device (a headless mini-PC on Eth
 
 ### Q12. Which licence does the product carry, and do we add the licence files?
 
+**Answer (2026-12-16):** (a) — MIT OR Apache-2.0, both licence files, `licences` CI job.
+
 `Cargo.toml` declares `license = "MIT OR Apache-2.0"` and `publish = false`, but the repository has no `LICENSE` file. NFR-60 requires every §13 row to be a pinned dependency with its licence file so an audit can answer "which consensus library, which version, which licence"; the repository is private at present.
 
 **Options**
@@ -212,6 +236,8 @@ Requirements Q15 is open: whether a screenless device (a headless mini-PC on Eth
 
 ### Q13. Do the design evidence exports stay in this repository?
 
+**Answer (2026-12-16):** (c) — prune exports no document cites.
+
 `docs/penpot/exports/` holds ~13 MB of PNG screenshots (before/after evidence for Penpot changes) and every clone carries them; `docs/penpot/` also carries the working notes. The application monorepo also carries `docs/requirements.md`, `docs/penpot/` and the OpenProject mirror.
 
 **Options**
@@ -228,6 +254,8 @@ Requirements Q15 is open: whether a screenless device (a headless mini-PC on Eth
 ---
 
 ### Q14. Should the crate table in `docs/architecture/README.md` be machine-checked against `scripts/arch-rules.py`?
+
+**Answer (2026-12-16):** (b) — CI compares the README crate table with `TABLE` in `arch-rules.py`. Python is fine for the scripts.
 
 The allowed dependency direction is written twice: the `TABLE` dict in `scripts/arch-rules.py` (what the gate enforces) and the crate table in `docs/architecture/README.md` §1 (what a reader is told). The README's checklist already says both change in the same commit, but nothing fails when they don't.
 
