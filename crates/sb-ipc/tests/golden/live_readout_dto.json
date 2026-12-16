@@ -1,0 +1,65 @@
+{
+  "powerW": 187,
+  "powerSource": "Wahoo Kickr",
+  "powerAgeMs": 300,
+  "powerStale": false,
+  "cadenceRpm": 88,
+  "cadenceSource": "Wahoo Kickr",
+  "cadenceAgeMs": 2400,
+  "cadenceStale": true,
+  "heartRateBpm": null,
+  "heartRateSource": null,
+  "heartRateAgeMs": null,
+  "heartRateStale": false,
+  "intervalAvg": {
+    "powerW": 183,
+    "heartRateBpm": null,
+    "cadenceRpm": 89
+  },
+  "blockRemainingMs": 480000,
+  "workoutRemainingMs": 1020000,
+  "targetZone": "z4",
+  "overview": [
+    {
+      "label": "Warm-up",
+      "kind": "warmup",
+      "durationS": 300,
+      "zone": "z2",
+      "heightPermille": 625
+    },
+    {
+      "label": "Work",
+      "kind": "work",
+      "durationS": 60,
+      "zone": "z4",
+      "heightPermille": 1000
+    }
+  ],
+  "progressPermille": 500,
+  "freeRide": false,
+  "resistanceLevel": null,
+  "leadInRemainingMs": 0,
+  "notices": [
+    {
+      "id": "notice-01",
+      "severity": "warning",
+      "tone": false,
+      "phase": "work",
+      "title": "Trainer is not following the target",
+      "body": "Target 240 W · measured 188 W · attempt 1 of 6. Still retrying.",
+      "actionability": "recoverable",
+      "actions": null,
+      "raisedAtMs": 840000,
+      "clearsAtMs": 848000,
+      "standing": true,
+      "state": "acknowledged"
+    }
+  ],
+  "signals": [
+    {
+      "kind": "shortCountdownStart",
+      "blockIndex": 1,
+      "noticeId": null
+    }
+  ]
+}

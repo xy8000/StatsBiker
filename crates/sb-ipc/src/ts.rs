@@ -13,10 +13,10 @@
 use ts_rs::{Config, TS};
 
 use crate::{
-    BlockDto, CapabilitiesDto, DeviceLineDto, ErrorDto, HomeDto, LibrarySlotDto, PairedDto,
-    PlanDto, PlannedEntryDto, PreRideDto, ProfileBlockDto, ProfileRepeatDto, RepeatControlDto,
-    RideStateDto, SampleDto, SessionStateDto, TargetDto, TargetValueDto, WorkoutLibraryDto,
-    WorkoutProfileDto, WorkoutSummaryDto,
+    BlockDto, CapabilitiesDto, DeviceLineDto, ErrorDto, HomeDto, IntervalAvgDto, LibrarySlotDto,
+    LiveReadoutDto, NoticeDto, OverviewBlockDto, PairedDto, PlanDto, PlannedEntryDto, PreRideDto,
+    ProfileBlockDto, ProfileRepeatDto, RepeatControlDto, RideStateDto, SampleDto, SessionStateDto,
+    SignalDto, TargetDto, TargetValueDto, WorkoutLibraryDto, WorkoutProfileDto, WorkoutSummaryDto,
 };
 
 /// Header of the generated file. No timestamp: the output is deterministic so
@@ -53,6 +53,11 @@ pub fn typescript() -> String {
         BlockDto::decl(&cfg),
         PlanDto::decl(&cfg),
         PreRideDto::decl(&cfg),
+        IntervalAvgDto::decl(&cfg),
+        OverviewBlockDto::decl(&cfg),
+        NoticeDto::decl(&cfg),
+        SignalDto::decl(&cfg),
+        LiveReadoutDto::decl(&cfg),
         SessionStateDto::decl(&cfg),
     ];
     let mut out = String::from(HEADER);

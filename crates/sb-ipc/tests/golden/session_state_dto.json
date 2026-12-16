@@ -1,0 +1,130 @@
+{
+  "state": "running",
+  "workoutId": "test-pre-ride",
+  "name": "Golden pre-ride",
+  "description": "Two blocks for the pre-ride check.",
+  "plan": {
+    "workoutId": "test-pre-ride",
+    "name": "Golden pre-ride",
+    "repeatCount": null,
+    "blocks": [
+      {
+        "index": 0,
+        "label": "Warm-up",
+        "kind": "warmup",
+        "durationS": 300,
+        "target": {
+          "from": {
+            "kind": "percentFtp",
+            "percent": 50
+          },
+          "kind": "ramp",
+          "to": {
+            "kind": "percentFtp",
+            "percent": 75
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 1,
+        "label": "Work",
+        "kind": "work",
+        "durationS": 60,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 100
+          }
+        },
+        "cadenceRpm": 90
+      }
+    ],
+    "totalDurationS": 360,
+    "totalWorkKj": 50
+  },
+  "repeat": null,
+  "rideId": "ride-01",
+  "elapsedMs": 900000,
+  "paused": false,
+  "inLeadIn": false,
+  "blockIndex": 1,
+  "blockCount": 2,
+  "targetW": 200,
+  "writtenTargetW": 200,
+  "setpoint": "applied",
+  "enforcing": true,
+  "samples": 900,
+  "ftpW": 200,
+  "startScalePercent": 100,
+  "scalePercent": 100,
+  "effectiveFtpW": 200,
+  "canScaleUp": true,
+  "canScaleDown": true,
+  "live": {
+    "blockRemainingMs": 480000,
+    "cadenceAgeMs": 2400,
+    "cadenceRpm": 88,
+    "cadenceSource": "Wahoo Kickr",
+    "cadenceStale": true,
+    "freeRide": false,
+    "heartRateAgeMs": null,
+    "heartRateBpm": null,
+    "heartRateSource": null,
+    "heartRateStale": false,
+    "intervalAvg": {
+      "powerW": 183,
+      "heartRateBpm": null,
+      "cadenceRpm": 89
+    },
+    "leadInRemainingMs": 0,
+    "notices": [
+      {
+        "id": "notice-01",
+        "severity": "warning",
+        "tone": false,
+        "phase": "work",
+        "title": "Trainer is not following the target",
+        "body": "Target 240 W · measured 188 W · attempt 1 of 6. Still retrying.",
+        "actionability": "recoverable",
+        "actions": null,
+        "raisedAtMs": 840000,
+        "clearsAtMs": 848000,
+        "standing": true,
+        "state": "acknowledged"
+      }
+    ],
+    "overview": [
+      {
+        "label": "Warm-up",
+        "kind": "warmup",
+        "durationS": 300,
+        "zone": "z2",
+        "heightPermille": 625
+      },
+      {
+        "label": "Work",
+        "kind": "work",
+        "durationS": 60,
+        "zone": "z4",
+        "heightPermille": 1000
+      }
+    ],
+    "powerAgeMs": 300,
+    "powerSource": "Wahoo Kickr",
+    "powerStale": false,
+    "powerW": 187,
+    "progressPermille": 500,
+    "resistanceLevel": null,
+    "signals": [
+      {
+        "kind": "shortCountdownStart",
+        "blockIndex": 1,
+        "noticeId": null
+      }
+    ],
+    "targetZone": "z4",
+    "workoutRemainingMs": 1020000
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "id": "notice-02",
+  "severity": "warning",
+  "tone": true,
+  "phase": "warmup",
+  "title": "Trainer is not following the target",
+  "body": "Target 180 W · measured 96 W · attempt 2 of 6. Still retrying.",
+  "actionability": "actionable",
+  "actions": [
+    "pause",
+    "sim"
+  ],
+  "raisedAtMs": 420000,
+  "clearsAtMs": 428000,
+  "standing": true,
+  "state": "escalated"
+}

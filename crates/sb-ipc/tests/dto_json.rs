@@ -3,7 +3,7 @@
 
 use sb_app::{PreRideView, RepeatControl, WorkoutLibrary};
 use sb_domain::{FtpScale, Watt, WorkoutId, build_plan};
-use sb_ipc::{TargetDto, TargetValueDto, library_dto, pre_ride_dto};
+use sb_ipc::{PreRideContext, TargetDto, TargetValueDto, library_dto, pre_ride_dto};
 
 #[test]
 fn library_dto_carries_the_four_slots_and_the_preselection() {
@@ -81,7 +81,14 @@ fn pre_ride_dto_carries_the_plan_and_the_start_scale() {
         scale_max_percent: 200,
     };
 
-    let dto = pre_ride_dto(&view);
+    let dto = pre_ride_dto(
+        &view,
+        PreRideContext {
+            control_mode: "erg",
+            devices: Vec::new(),
+            ftp_is_default: true,
+        },
+    );
     let json = serde_json::to_value(&dto).unwrap();
     assert_eq!(json["workoutId"], "starter-vo2max-30-15");
     assert_eq!(json["startScalePercent"], 100);
@@ -91,5 +98,14 @@ fn pre_ride_dto_carries_the_plan_and_the_start_scale() {
     assert_eq!(
         json["plan"]["blocks"][1]["target"]["value"]["kind"],
         "percentFtp"
+    );
+    // RC-02: the carried control mode, the device lines, the §8.6 line and
+    // the default-FTP flag travel with the check.
+    assert_eq!(json["controlMode"], "erg");
+    assert_eq!(json["ftpIsDefault"], true);
+    assert_eq!(json["devices"], serde_json::json!([]));
+    assert_eq!(
+        json["missingMetrics"],
+        serde_json::json!(["control", "power", "cadence", "heartRate"])
     );
 }
