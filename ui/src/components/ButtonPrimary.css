@@ -1,0 +1,22 @@
+/* cmp / button-primary -> ButtonPrimary
+ *
+ * Master 200 x 40, label 13/600. The box and the NFR-63 hit-target expansion
+ * are the shared .sb-button rules of lib/button.css; this file carries the
+ * primary emphasis only. Every value is a token: the enabled state resolves
+ * from the --action-primary-* group and the disabled state from
+ * --action-disabled-* (style-guide §8).
+ */
+
+.sb-button-primary {
+  border: var(--action-primary-border);
+  background-color: var(--action-primary-fill);
+  color: var(--action-primary-label);
+  font-weight: var(--action-primary-weight);
+}
+
+.sb-button-primary[disabled] {
+  border: var(--action-disabled-border);
+  background-color: var(--action-disabled-fill);
+  color: var(--action-disabled-label);
+  font-weight: var(--action-disabled-weight);
+}

@@ -162,7 +162,7 @@ exactly as in the layer list.
 
 ### CAP-03 — Workout library and execution
 
-**27 counted features** · **23 shown**, 0 partial, 0 missing, 4 interaction only; the two dropped rows
+**27 counted features** · **22 shown**, 1 partial, 0 missing, 4 interaction only; the two dropped rows
 `WKT-14`/`WKT-15` (deleted 2026-12-07) and the withdrawn `WKT-28` are kept below for traceability.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
@@ -172,11 +172,11 @@ exactly as in the layer list.
 | `WKT-03` | 345 | Render a thumbnail profile for every template in the library list, generated at load time from… | `02`, `L01` | **shown** | A thumbnail preview on every row (326x72 phone, 420x68 laptop) with axis min/max labels. |
 | `WKT-04` | 346 | Render a full-size profile in the template detail view with segment boundaries, targets and… | `DSN-04 · Detail — phone`, `- laptop` | **shown** | Full-size profile with segment bounds, `Power (W)` axis, FTP line and the block table; the library row and the planned row open it. |
 | `WKT-05` | 347 | Generate every preview from the parsed template model at runtime; store no per-template images… | `02`, `L01` | **interaction only** | Row previews imply runtime generation from template data; the generation itself is invisible. |
-| `WKT-06` | 348 | Allow the repeat count of a repeat group to be changed before Start in whole blocks only,… | `DSN-04 · Detail — repeat 4`, `DSN-04 · Detail — duration capped`, `DSN-04 · Detail — laptop`, `02` | **shown** | `DSN-04 · Detail — repeat 4` carries an integer `REPEATS` control — value `4`, `−`/`+`, `× 10 min work block` — with the term stated under it (`+1 block = 10 min work + 4 min recovery`); the profile is redrawn to four blocks and the estimate rebuilt on the change (`74:00`, `598 kJ`, `load 72`, `requested 74:00 · built 74:00`, `4 blocks fit inside the 90:00 bound`). **Q18 (2026-12-16):** the app computes no workout load, so the `load 72` / `LOAD 62` samples leave these frames with the separate Penpot card and the estimate block carries duration and work kJ only. `· duration capped` is the bound case: `3 × 17 MIN ON`, `max 84:30`, `Template max 84:30 — 90:00 was refused, not stored`, `requested 90:00 · built 84:30`. `· Detail — laptop` carries the same control (`REPEATS 3`, `× 10 min block`, `rep-dec`/`rep-inc`). Warm-up and cool-down are drawn at the same length in both repeat states, and the count only ever moves in whole blocks — there is no fractional or partial-block control. Every frame exported 2026-12-12. |
+| `WKT-06` | 348 | Allow the repeat count of a repeat group to be changed before Start in whole blocks only,… | `DSN-04 · Detail — repeat 4`, `DSN-04 · Detail — duration capped`, `DSN-04 · Detail — laptop`, `02` | **shown** | `DSN-04 · Detail — repeat 4` carries an integer `REPEATS` control — value `4`, `−`/`+`, `× 10 min work block` — with the term stated under it (`+1 block = 10 min work + 4 min recovery`); the profile is redrawn to four blocks and the estimate rebuilt on the change (`74:00`, `598 kJ`, `requested 74:00 · built 74:00`, `4 blocks fit inside the 90:00 bound`). The `load 72` column was removed with the load figure on 2026-12-16 (Q18, `fixes-2026-12-16-load-figure.md`). `· duration capped` is the bound case: `3 × 17 MIN ON`, `max 84:30`, `Template max 84:30 — 90:00 was refused, not stored`, `requested 90:00 · built 84:30`. `· Detail — laptop` carries the same control (`REPEATS 3`, `× 10 min block`, `rep-dec`/`rep-inc`). Warm-up and cool-down are drawn at the same length in both repeat states, and the count only ever moves in whole blocks — there is no fractional or partial-block control. Every frame exported 2026-12-12. |
 | `WKT-07` | 349 | Derive the total workout duration from the template and its repeat count, and show it as a value… | `03`, `L02`, `DSN-04 · Detail — laptop` | **shown** | 2026-12-12: the duration is read-only everywhere. `03` shows `DURATION · FROM THE REPEAT COUNT` with `requested 60:00 · built 60:00` and no bounds; `L02` shows `PLANNED DURATION` / `60 min` over `fixed by the template · not adjustable` (the `cmp / stepper` instance is replaced by a `duration-derived` board at 264, 13 392, 640 × 60); `DSN-04 · Detail — laptop` lost its `−`/`+` pair and reads `from the template · not adjustable`. No duration step remains on any surface. All three exported 2026-12-12. |
 | `WKT-08` | 350 | The repeat count is bounded, and the bound is a disabled control, not a message (2026-12-12,… | `DSN-04 · Detail — laptop`, `DSN-04 · Detail — phone`, `COMPONENTS` | **shown** | 2026-12-12: `cmp / stepper` is a variant container `State = default \| at bound`; in `at bound` the `+` is `#F2F5F9` at `fillOpacity 0.35` (glyph `opacity 0.35`) with no click target, and the `−`, the value and the bounds caption are untouched. Both detail frames draw the increment disabled — laptop `rep-inc` / `rep-inc-label` 40 × 36 at `1348, 23440`, phone `inc` / `inc-label` 44 × 36 at `728, 20866`, track `#212936` and glyph `#F2F5F9` both at `0.35` — and no frame carries an error string for the control. The count on those screens stays 3 of the 1–99 range: the bound itself is the master's second variant, not a 99-block plan. |
-| `WKT-09` | 351 | Recompute and display estimated duration and total work (kJ) after every pre-start adjustment,… | `DSN-04 · Detail — phone` | **shown** | `ESTIMATE · NO RIDE YET` gives `DURATION 60:00` and `WORK 512 kJ`, recomputed on every stepper move (`requested 60:00 · built 60:00`). There is no load figure (Q18, 2026-12-16 — the app computes no workout load): the `LOAD 62` sample is removed from the requirement and from the frame in the separate Penpot card (`v0.1-implementation-plan.md` §6 item 3). |
-| `WKT-10` | 352 | Update the full profile and the duration and work figures within 100 ms of any pre-start… | `03` | **interaction only** | 03 implies a live preview after an adjustment; there is no preview on 03 to compare against the executed plan. |
+| `WKT-09` | 351 | Recompute and display estimated duration, total work (kJ) and load after every pre-start… | `DSN-04 · Detail — phone`, `- repeat 4`, `- Planned`, `- laptop`, `DSN-04 · Pre-start — plan agrees` | **partial** | `ESTIMATE · NO RIDE YET` gives `DURATION 60:00` and `WORK 512 kJ`, recomputed on every stepper move (`requested 60:00 · built 60:00`); laptop `est-k-DURATION`/`est-v-DURATION`, `est-k-WORK`/`est-v-WORK`, phone `col-duration` and `col-work`. **Missing: `load`.** The operator decided on 2026-12-16 (Q18) that the app does not compute a workout load; the figure — the estimate column `LOAD 62`, the `before-start` column, the chart-panel sample `load 62` and `plan-meta`'s `load` — was removed from every frame and master (`fixes-2026-12-16-load-figure.md`). |
+| `WKT-10` | 352 | Update the full profile and the duration and load figures within 100 ms of any pre-start… | `03` | **interaction only** | 03 implies a live preview after an adjustment; there is no preview on 03 to compare against the executed plan. (`load` is omitted per Q18, 2026-12-16 — `fixes-2026-12-16-load-figure.md`.) |
 | `WKT-11` | 353 | Execute the adjusted workout in ERG mode with a defined target ramp and smoothing policy, a… | `04`, `L03`, `11` | **shown** | Running ERG target in the header and on L03, segment target in the queue, and the rejected-target notice with the previous target retained (11). |
 | `WKT-12` | 354 | Support pause and resume and advance to the next block, forward only, during execution,… | `04`, `07`, `L03`, `DSN-14 · Paused — phone`, `· Resuming — phone`, `· Paused — phone free ride`, `· Resuming — phone free ride`, `· Paused — laptop`, `· Resuming — laptop` | **shown** | 2026-12-12: forward only. `L03`'s bar reads Pause · **Next** (`Pause` 168 × 48 at `32,20`, `Next` 144 × 48 at `400,20`, the outline secondary) — `Previous` is deleted and `Next` sits in the gapless slot at `400,20` with its label re-boxed to 144 wide. **No laptop ride bar carries an `End`**: the 2026-12-12 sweep removed it from all 19 (`dsn-14-paused.md` — ending a ride goes through the paused dialog's `End workout`), so the bar is `Pause` and the one block action. `04` reads **Next** / Pause in the two-slot `bottom-bar-2`, and its Pause opens the paused state rather than ending the ride; `07` is a free ride with no blocks to advance, so its bar carries `Pause` only — it opens the free-ride paused state (`12:41`). 2026-12-14 (`t_ed117041`): six laptop ride bars still carried the older block-action label — `L03 Ride — 10 min`, `DSN-04 · Target in SIM`, `DSN-10 · No eligible Main`, `DSN-10 · Record only`, `DSN-10 · Cluster — peer catching up` and `DSN-10 · Cluster — read-only ride` — and now read `Next`; the stray `Split` placeholder on `DSN-04 · Target in SIM` is deleted and its `Next` moved `584 → 400` (`fixes-2026-12-14-ride-bar-next.md`). Pause's target rule and the paused dialog are `LIVE-12`. 2026-12-12 (late): the phone bar has **no back control** — `slot-prev` (`Back`, 114 × 56 at `16, y`) is hidden on all nine `bottom-bar-3` instances, which cannot be deleted as instance children; the pair re-lays to `bottom-bar-2`'s 132 / 200 (16 · 174). Both labels are **18/600** — the two bar masters ship 18/600 and every phone bar label follows (72 of them); 13/600 was the 40-high `button-primary` label in a 56-high slot, not a bar standard. 2026-12-14 (`t_e7ed43d7`): the laptop `bottom-bar/next-block` label is **15/600 on all nine** frames that draw the slot — the eight 15/400 copies (`L03 Ride`, `L03 Ride — 10 min`, the four `DSN-10` ride frames, `DSN-14 · Paused` / `· Resuming — laptop`) were raised to the 48-high ramp, `DSN-04 · Target in SIM` was already 15/600; no 48-high 15/400 secondary button exists in the file (`fixes-2026-12-14-ride-bar-weight.md`). |
 | `WKT-13` | 355 | Validate templates on load and, when an import fails, report it in a dialog that carries the… | `DSN-12 · Library error — phone`, `DSN-12 · Library error — laptop` | **shown** | Both frames carry a modal dialog over a `#000000` 0.45 scrim — 406×194 on the laptop, 358×194 on the phone — with exactly three elements: the title `Could not load 4 files`, the count line `4 of 8 templates` and the `OK` action. There is no per-file reason, file name, line or fix line anywhere on either screen: the operator dropped that requirement on 2026-12-12 (*"Der Grund muss nicht pro Datei erfolgen. Wichtig. Das gilt nur für den Import."*). The header behind the dialog reads `8 templates` with no error count, and the library under the scrim is unchanged and visible — `YOUR WORKOUTS` with the 30 / 60 / 90 / 120 groups, nothing filtered, dimmed or hidden. Both frames exported 2026-12-12. |
@@ -219,7 +219,7 @@ behaviour with no user surface (§27). Batch of 2026-12-11: `dsn-06-history-acti
 | `DATA-11` | 382 | Make the native append-only log the canonical ride record and every other format an export:… | — | **n/a** | **n/a (2026-12-12):** the native log being canonical is internal — no surface and none owed; the export is `DATA-05`'s sheet. Counted nowhere. |
 | `DATA-13` | 384 | Store the athlete values a ride actually used inside that ride's own record | `L11` | **shown** | `Snapshot in this ride · FTP 225 W · scale 100 % (n = 0) · effective 225 W · HR max 185 · zones FTP Z1–Z7`, a line under the facts and devices lines; the export sheet already names `FTP 225 W`. |
 | `DATA-14` | 385 | Keep the ride complete enough for someone else to compute what we deliberately do not | `05`, `L04`, `DSN-11 · File — laptop` | **shown** | The summaries correctly show no NP, IF or TSS, and the stored stream now has a surface: `DSN-11 · File — laptop` states `2,997 samples · 1 Hz · no resampling`, `power · cadence · heart rate per source · timestamps kept`, the gaps as recorded events and the FTP/HR values in force, then closes `No NP, IF or TSS is computed here: the stream, the FTP snapshot and the gaps are all in the file, so whoever scores it can.` |
-| `ANA-10` | 395 | Moved from CAP-05 to CAP-04 (2026-12-07). Compute every zone and normalised-power figure… | `L04`, `L11` | **shown** | `L11` names the snapshot and the zone model it was scored with (`zones FTP Z1–Z7`) and adds the rule under it: `Zones and normalised power are computed from this snapshot, not from today's FTP — a later FTP change cannot rewrite a finished ride.` The summary's zone table is the output of that computation; the snapshot line carries `effective 225 W · HR max 185`. The rule read `Zones and load are computed …` until 2026-12-16, when the load figure left the requirements (Q18) and the sentence was put on the two figures that remain (`fixes-2026-12-16-l11-snapshot-rule.md`). |
+| `ANA-10` | 395 | Moved from CAP-05 to CAP-04 (2026-12-07). Compute every zone, load and normalised-power figure… | `L04`, `L11` | **shown** | `L11` names the snapshot and the zone model it was scored with (`zones FTP Z1–Z7`) and adds the rule under it: `Zones are computed from this snapshot, not from today's FTP — a later FTP change cannot rewrite a finished ride.` The summary's zone table is the output of that computation; the snapshot line carries `effective 225 W · HR max 185`. The rule read `Zones and load are computed …` until 2026-12-16, when `load` left the sentence with the figure (Q18, `fixes-2026-12-16-load-figure.md`). |
 
 ### CAP-05 — Analysis
 
@@ -432,14 +432,14 @@ frame), so no trace, block, gridline or tick moved with the rule.
 |---|---|---|---|---|---|---|---|---|
 | CAP-01 — Ride capture and device connectivity | 15 | 13 | 0 | 0 | 0 | 2 | 0 | 87 % |
 | CAP-02 — Live view and graphs | 13 | 13 | 0 | 0 | 0 | 0 | 0 | 100 % |
-| CAP-03 — Workout library and execution | 27 | 23 | 0 | 0 | 4 | 0 | 2 | 85 % |
+| CAP-03 — Workout library and execution | 27 | 22 | 1 | 0 | 4 | 0 | 2 | 85 % |
 | CAP-04 — Ride persistence and history | 10 | 9 | 0 | 0 | 1 | 0 | 0 | 90 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 0 | 9 | — |
 | CAP-06 — Interoperability and sync | 15 | 13 | 0 | 0 | 2 | 0 | 0 | 87 % |
 | CAP-07 — Platform and operations | 18 | 15 | 0 | 0 | 3 | 0 | 0 | 83 % |
 | CAP-08 — Local multi-device cluster | 21 | 21 | 0 | 0 | 0 | 0 | 0 | 100 % |
 | CAP-09 — TV client | 11 | 3 | 3 | 0 | 4 | 1 | 0 | 55 % |
-| **Total** | **130** | **110** | **3** | **0** | **14** | **3** | **11** | **87 %** |
+| **Total** | **130** | **109** | **4** | **0** | **14** | **3** | **11** | **87 %** |
 
 Eleven rows are `dropped` and excluded from the counted totals: the nine CAP-05 analysis rows plus
 `WKT-14` and `WKT-15`, deleted from `docs/requirements.md` on 2026-12-07. ANA-10, ANA-11 and ANA-12
@@ -455,9 +455,11 @@ design gap.
 `DATA-11`, `PLT-09` — kept as rows with their reason and counted in nothing: not in the 130, not in any status
 column, not in a design-gap figure and never ranked.
 
-**No row is `missing`**; **three rows are `partial`** (`TV-02`, `TV-06`, `TV-07` — the idle screen that
-names the found session, and the two connection readings `session paused` and `main device gone`),
-so the design gap is **0 missing and 3 partial** — those three are the places where the
+**No row is `missing`**; **four rows are `partial`** — `TV-02`, `TV-06`, `TV-07` (the idle screen that
+names the found session, and the two connection readings `session paused` and `main device gone`) and
+`WKT-09` (its `load` figure is omitted: the operator decided on 2026-12-16 that the app does not
+compute a workout load, so duration and work are drawn and load is not — `fixes-2026-12-16-load-figure.md`),
+so the design gap is **0 missing and 4 partial** — those four are the places where the
 product owes a state or a control and the design has none. Every other `must` row is drawn or is
 runtime behaviour (`interaction only`), the two `should` rows that were open (`SYNC-10`, `WKT-17`)
 are closed in §27, and every other remaining absence is either `withdrawn`, `n/a` or `backlog`. The
@@ -577,7 +579,7 @@ by `DSN-04`, `DSN-07`, `DSN-08` and `DSN-09` and are recorded here with the fram
 | Feature | Now | Frame that covers it | Why it is closed |
 |---|---|---|---|
 | `WKT-04` | shown | `DSN-04 · Detail — phone`, `- laptop` | Full-size profile, segment bounds, `Power (W)` axis, FTP line, block table; the library and planned rows open it. |
-| `WKT-09` | shown | `DSN-04 · Detail — phone` | `ESTIMATE · NO RIDE YET`: `DURATION 60:00`, `WORK 512 kJ`, recomputed on every adjustment; `LOAD 62` is gone from the requirement by Q18 (2026-12-16) and leaves the frame in the separate Penpot card. |
+| `WKT-09` | partial | `DSN-04 · Detail — phone`, `- repeat 4`, `- Planned`, `- laptop`, `DSN-04 · Pre-start — plan agrees` | `ESTIMATE · NO RIDE YET`: `DURATION 60:00`, `WORK 512 kJ`, recomputed on every adjustment. Load omitted — Q18, 2026-12-16 (`fixes-2026-12-16-load-figure.md`). |
 | `WKT-28` | missing | — | Withdrawn 2026-12-12 with the duration control: no five-minute stepper, no scaling order, no bound on any surface. |
 | `SYNC-05` | shown | `DSN-07 · Conflict — phone` | 285 vs 292 W, `Keep local` / `Keep remote` / `Detach`, audit-log note. |
 | `SYNC-07` | shown | `DSN-07 · Conflict — phone`, `DSN-07 · Audit log — laptop` | `QUEUE` per destination: Queued 2 h, Uploading 45 s, Failed HTTP 429 15:10, Conflict; audit log is its own frame. |
@@ -1069,8 +1071,9 @@ stale.
 No frame was built for it. `DSN-04 · Detail — repeat 4` (phone) carries the integer control —
 `REPEATS`, value `4`, `−`/`+`, `× 10 min work block`, and the term spelled out underneath
 (`+1 block = 10 min work + 4 min recovery`) — with the profile redrawn to four blocks and the
-estimate rebuilt (`74:00`, `598 kJ`, `load 72`, `requested 74:00 · built 74:00`, `4 blocks fit inside
-the 90:00 bound`). `DSN-04 · Detail — duration capped` is the bound case (`max 84:30`,
+estimate rebuilt (`74:00`, `598 kJ`, `requested 74:00 · built 74:00`, `4 blocks fit inside
+the 90:00 bound`). (The `load 72` in that list was removed on 2026-12-16 with the load figure — Q18,
+`fixes-2026-12-16-load-figure.md`.) `DSN-04 · Detail — duration capped` is the bound case (`max 84:30`,
 `Template max 84:30 — 90:00 was refused, not stored`), and `DSN-04 · Detail — laptop` carries the
 same control as `REPEATS 3` with `rep-dec`/`rep-inc`. All three were exported again tonight and read
 clean; the row moved to **shown** with those frames cited.
@@ -1337,12 +1340,10 @@ laptop` already writes (`412 KB · 2,997 samples`), so the two frames cannot dri
 - **`DATA-14`** — the stored 1 Hz stream has a surface: the sample count and rate, the three channels
   per source, the gap marks, the FTP and HR in force, and the sentence that says no NP, IF or TSS is
   computed here.
-- **`ANA-10`** — not on the sheet: `L11 Summary details` gained a line under the snapshot at `264, 728`
-  (`snapshot`, `17874b21-de4a-80fc-8009-15c37888cc5a`, box 1152 × 18), one line: `Zones and normalised
-  power are computed from this snapshot, not from today's FTP — a later FTP change cannot rewrite a
-  finished ride.` It read `Zones and load are computed …` until 2026-12-16, when the load figure left
-  the requirements (Q18) and the sentence was put on the two figures that remain
-  (`fixes-2026-12-16-l11-snapshot-rule.md`). A first attempt put that line on `L04` at `280, 340` and it landed on the
+- **`ANA-10`** — not on the sheet: `L11 Summary details` gained a line under the snapshot at `264, 728`,
+  `Zones are computed from this snapshot, not from today's FTP — a later FTP change cannot
+  rewrite a finished ride.` (The line read `Zones and load are computed …` until 2026-12-16, when
+  `load` left it with the figure — Q18, `fixes-2026-12-16-load-figure.md`.) A first attempt put that line on `L04` at `280, 340` and it landed on the
   seven-segment zone bar; the export caught it, the line was removed and re-placed. That is the second
   time this unit's own export, not the read-back, was what found the collision.
 

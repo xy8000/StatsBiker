@@ -1,0 +1,23 @@
+/* cmp / button-secondary -> ButtonSecondary
+ *
+ * Master 200 x 40, label 13/600, transparent fill with the color.border.strong
+ * stroke. The box and the NFR-63 hit-target expansion are the shared
+ * .sb-button rules of lib/button.css; this file carries the secondary emphasis
+ * only — the enabled state resolves from the --action-secondary-* group and
+ * the disabled state from --action-disabled-* (style-guide §8). Position is
+ * layout: this variant never moves the primary (style-guide §8 rule 1).
+ */
+
+.sb-button-secondary {
+  border: var(--action-secondary-border);
+  background-color: var(--action-secondary-fill);
+  color: var(--action-secondary-label);
+  font-weight: var(--action-secondary-weight);
+}
+
+.sb-button-secondary[disabled] {
+  border: var(--action-disabled-border);
+  background-color: var(--action-disabled-fill);
+  color: var(--action-disabled-label);
+  font-weight: var(--action-disabled-weight);
+}

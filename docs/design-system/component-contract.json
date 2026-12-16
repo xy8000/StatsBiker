@@ -3051,7 +3051,7 @@
               },
               {
                 "layer": "panel-meta",
-                "sample": "60:00 · 512 kJ · load 62",
+                "sample": "60:00 · 512 kJ",
                 "font": "11/400",
                 "hidden": false
               }
@@ -3077,7 +3077,7 @@
               },
               {
                 "layer": "panel-meta",
-                "sample": "60:00 · 512 kJ · load 62",
+                "sample": "60:00 · 512 kJ",
                 "font": "11/400",
                 "hidden": false
               }

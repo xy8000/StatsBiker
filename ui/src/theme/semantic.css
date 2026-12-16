@@ -51,6 +51,13 @@
   --density-analysis: 0.75;
 }
 
+/* Control heights follow NFR-63: 56 px touch (workout density), 40 px pointer
+ * (analysis density), and no control below a 44 px hit target in either
+ * density. Style-guide §7 still lists 32 px for the analysis target; NFR-63's
+ * 44 px floor governs the code until the guide is aligned. `:root` carries
+ * the workout density so a screen without a data-density attribute renders
+ * the ride layout rather than undefined tokens. */
+:root,
 [data-density="workout"] {
   --density-scale: var(--density-workout);
   --density-control-height: 56px;
@@ -62,8 +69,8 @@
 
 [data-density="analysis"] {
   --density-scale: var(--density-analysis);
-  --density-control-height: 32px;
-  --density-target-min: 32px;
+  --density-control-height: 40px;
+  --density-target-min: 44px;
   --density-row-height: 36px;
   --density-panel-gap: var(--space-4);
   /* 12 top / 16 right / 8 bottom / 12 left (section 7). */

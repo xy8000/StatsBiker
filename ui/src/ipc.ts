@@ -1,25 +1,72 @@
 // The only file allowed to touch the Tauri IPC surface. Every command the UI
 // may call is listed here; the DTO types come from the generated module so the
 // Rust DTOs in `sb-ipc` stay the single source (Q5 = b).
+//
+// The seam: every wrapper goes through one `invoke()` which calls the active
+// transport — the Tauri bridge by default, or whatever setTransport() installed
+// (tests, the dev fixture backend). The default transport is the one and only
+// place in the UI that reads the Tauri global, and every failure leaves as an
+// ErrorDto (`message`, `retryable`) for the screens.
 
-import type { CapabilitiesDto, PairedDto } from "./ipc.generated";
+import type { CapabilitiesDto, ErrorDto, PairedDto } from "./ipc.generated";
 
-export type { CapabilitiesDto, PairedDto } from "./ipc.generated";
+export type { CapabilitiesDto, ErrorDto, PairedDto } from "./ipc.generated";
 
-type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
+/**
+ * One command call as the UI makes it: `command` is the Tauri command name and
+ * `args` its JSON arguments. `setTransport()` replaces it for tests and the
+ * dev fixture backend; `setTransport(null)` restores the Tauri bridge.
+ */
+export type Transport = (
+  command: string,
+  args?: Record<string, unknown>
+) => Promise<unknown>;
 
 declare global {
   interface Window {
-    __TAURI__?: { core: { invoke: Invoke } };
+    __TAURI__?: {
+      core: { invoke: <T>(command: string, args?: Record<string, unknown>) => Promise<T> };
+    };
   }
 }
 
-function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+/** The default transport — the one and only read of the Tauri global. */
+const defaultTransport: Transport = (command, args) => {
   const bridge = window.__TAURI__;
   if (!bridge) {
-    return Promise.reject(new Error("not running inside the shell"));
+    return Promise.reject({
+      message: "not running inside the shell",
+      retryable: false
+    } satisfies ErrorDto);
   }
-  return bridge.core.invoke<T>(command, args);
+  return bridge.core.invoke(command, args);
+};
+
+let transport: Transport | null = null;
+
+/** Install a transport (tests, dev fixture backend); null restores the default. */
+export function setTransport(next: Transport | null): void {
+  transport = next;
+}
+
+/** Normalise any rejection into the ErrorDto the screens and fixtures read. */
+export function toErrorDto(error: unknown): ErrorDto {
+  if (typeof error === "object" && error !== null) {
+    const candidate = error as { message?: unknown; retryable?: unknown };
+    if (typeof candidate.message === "string") {
+      return { message: candidate.message, retryable: candidate.retryable === true };
+    }
+  }
+  if (error instanceof Error) return { message: error.message, retryable: false };
+  return { message: String(error), retryable: false };
+}
+
+/** The single path every command wrapper takes. */
+function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  const call = transport ?? defaultTransport;
+  return call(command, args)
+    .then((value) => value as T)
+    .catch((error: unknown) => Promise.reject(toErrorDto(error)));
 }
 
 export const capabilities = () => invoke<CapabilitiesDto>("capabilities");
