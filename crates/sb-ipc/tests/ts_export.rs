@@ -39,6 +39,11 @@ fn every_dto_is_present() {
         "BlockDto",
         "PlanDto",
         "PreRideDto",
+        "IntervalAvgDto",
+        "OverviewBlockDto",
+        "NoticeDto",
+        "SignalDto",
+        "LiveReadoutDto",
         "SessionStateDto",
     ] {
         assert!(

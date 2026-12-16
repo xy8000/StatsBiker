@@ -361,7 +361,11 @@ pub struct PlanDto {
 }
 
 /// The pre-ride check after `Choose` (tap 2, PLT-15): the plan plus the FTP,
-/// the stored start scale `n0` and the effective FTP at Start.
+/// the stored start scale `n0` and the effective FTP at Start, the control
+/// mode carried into the ride (WKT-17), one device line per device (DEV-05,
+/// DEV-11) and the metrics no ready device supplies (§8.6 "3 + 1"). No
+/// `maxHrBpm` in v0.1 (Q19 = a — it arrives with ANA-12 in v0.4) and no load
+/// figure (Q18 = a).
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -376,6 +380,173 @@ pub struct PreRideDto {
     pub effective_ftp_w: u16,
     pub scale_min_percent: u16,
     pub scale_max_percent: u16,
+    /// The control mode carried into the ride: `erg` or `sim` (WKT-17).
+    pub control_mode: &'static str,
+    /// One line per device with its state (DEV-05, DEV-11, PLT-15).
+    pub devices: Vec<DeviceLineDto>,
+    /// The §8.6 "3 + 1" line: metrics no ready device supplies; GO still starts.
+    pub missing_metrics: Vec<&'static str>,
+    /// Whether the FTP in force is the 200 W default (WKT-16).
+    pub ftp_is_default: bool,
+}
+
+// --- Live readout: metrics, plan progress, notices and signals (RC-02) -----
+
+/// The current interval's averages (LIVE-01's right-hand column): `null` per
+/// metric when its source has no sample in the interval yet — `N.A.` on
+/// screen, never a zero (LIVE-01, LIVE-06).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct IntervalAvgDto {
+    pub power_w: Option<u16>,
+    pub heart_rate_bpm: Option<u8>,
+    pub cadence_rpm: Option<u8>,
+}
+
+/// One block of the plan's overview (LIVE-04, LIVE-11): the overview strip
+/// and the zone progress bar are drawn from this list in plan order. `zone`
+/// is the block's ANA-11 zone word (`z1` … `z7`, style guide §13; a 90 % FTP
+/// block is `z3`) and `heightPermille` its target as per-mille of FTP; a free
+/// ride has no plan and an empty overview.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct OverviewBlockDto {
+    pub label: String,
+    /// The segment kind word (`warmup`, `work`, `recovery`, `steady`, `cooldown`).
+    pub kind: &'static str,
+    pub duration_s: u32,
+    /// The block's zone word, `z1` … `z7` (ANA-11).
+    pub zone: &'static str,
+    /// The block's target as per-mille of FTP (90 % FTP → 900).
+    pub height_permille: u32,
+}
+
+/// One Race Mode notice (NTC-01, NTC-02, NTC-04, §9.5).
+///
+/// `id` is stable and unique within the ride — a standing notice reopened by
+/// a tap is a new occurrence with its own `id` and its own 8 s. `severity` is
+/// `info`, `success`, `warning` or `danger`; `phase` is `warmup` or `work`,
+/// frozen when the notice is raised; `tone` is true only for a warm-up notice
+/// with audio enabled (NTC-03); `actionability` is `recoverable` (no action
+/// group at all) or `actionable` (the two fixed slots of `actions`: `pause`
+/// then `sim`, NTC-04); `raisedAtMs` and `clearsAtMs` are ride-relative
+/// milliseconds, `clearsAtMs = raisedAtMs + 8 000` fixed at raise time and
+/// moved by no tap or dialog; `standing` says the condition still holds after
+/// its announcement clears (the standing row, NTC-01); `state` is the §9.5
+/// lifecycle word: `raised`, `escalated`, `acknowledged` or `resolved`.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct NoticeDto {
+    pub id: String,
+    /// `info`, `success`, `warning` or `danger`.
+    pub severity: &'static str,
+    /// True only for a warm-up notice with audio enabled (NTC-03).
+    pub tone: bool,
+    /// `warmup` or `work`, frozen when the notice is raised.
+    pub phase: &'static str,
+    pub title: String,
+    pub body: String,
+    /// `recoverable` (no actions) or `actionable` (NTC-04).
+    pub actionability: &'static str,
+    /// The two fixed slots `pause` then `sim` while actionable, else `null`.
+    pub actions: Option<Vec<&'static str>>,
+    /// Ride-relative milliseconds when the notice was raised.
+    pub raised_at_ms: i64,
+    /// Ride-relative milliseconds when the 8 s announcement ends.
+    pub clears_at_ms: i64,
+    /// The condition still holds: the standing row stays (NTC-01).
+    pub standing: bool,
+    /// `raised`, `escalated`, `acknowledged` or `resolved` (§9.5).
+    pub state: &'static str,
+}
+
+/// One signal of a poll (WKT-21, NTC-03), consumed once per poll.
+///
+/// `kind` is `countdownStart` (an interval of 16 s or more about to end:
+/// four short beeps then the long boundary tone), `shortCountdownStart` (an
+/// interval of 15 s or less: `bip, beeeep`), `intervalBoundary` (the long
+/// beep exactly on the boundary), `workoutEnd`, or `noticeTone` (a warm-up
+/// notice's tone, linked by `noticeId` — a `work`-phase notice raises no tone
+/// signal). `blockIndex` is the block the signal belongs to: the interval
+/// about to end for a countdown, the boundary's block for `intervalBoundary`,
+/// the executing block for `noticeTone`, `null` for `workoutEnd`. `noticeId`
+/// names the notice of a `noticeTone` and is `null` for every other kind.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SignalDto {
+    /// `countdownStart`, `shortCountdownStart`, `intervalBoundary`, `workoutEnd` or `noticeTone`.
+    pub kind: &'static str,
+    /// The block the signal belongs to; `null` for `workoutEnd`.
+    pub block_index: Option<usize>,
+    /// The notice of a `noticeTone`; `null` for every other kind.
+    pub notice_id: Option<String>,
+}
+
+/// The live read model while a session runs (LIVE-01, LIVE-04, LIVE-06,
+/// LIVE-10, LIVE-11, LIVE-12, WKT-26): per-metric current value, resolved
+/// source and age/stale flag; the current interval's averages; remaining
+/// times; the target zone; the plan overview and progress; the free-ride
+/// facts; the notices and the poll's signals.
+///
+/// A metric with no source is `null` in value, source and age and `stale` is
+/// `false` — the screen shows `N.A.`, never a zero (LIVE-01, LIVE-06). The
+/// `*Source` fields name the device the metric was resolved from (DEV-04);
+/// the metric is the field they are named after. `*AgeMs` is the age of that
+/// source's last sample at snapshot time (`null` with no source) and `*Stale`
+/// is true once the age passed the staleness threshold (LIVE-06). `targetZone`
+/// is the ANA-11 zone word of the current target (`z1` … `z7`, `null` on a
+/// free ride or with no target); `progressPermille` runs 0…1000 through the
+/// plan (0 on a free ride); `resistanceLevel` is the manual SIM resistance in
+/// percent while one is in force (the free-ride `RESISTANCE 42 %` stat,
+/// WKT-26) and `null` otherwise; `leadInRemainingMs` counts the 5 s resume
+/// lead-in down to 0 (0 when no lead-in runs, LIVE-12); `blockRemainingMs` and
+/// `workoutRemainingMs` are the plan's remaining times on the domain clock (0
+/// on a free ride).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct LiveReadoutDto {
+    pub power_w: Option<u16>,
+    /// The device power is resolved from (DEV-04).
+    pub power_source: Option<String>,
+    /// Age of power's last sample at snapshot time.
+    pub power_age_ms: Option<i64>,
+    /// Power's source passed the staleness threshold (LIVE-06).
+    pub power_stale: bool,
+    pub cadence_rpm: Option<u8>,
+    /// The device cadence is resolved from (DEV-04).
+    pub cadence_source: Option<String>,
+    /// Age of cadence's last sample at snapshot time.
+    pub cadence_age_ms: Option<i64>,
+    /// Cadence's source passed the staleness threshold (LIVE-06).
+    pub cadence_stale: bool,
+    pub heart_rate_bpm: Option<u8>,
+    /// The device heart rate is resolved from (DEV-04).
+    pub heart_rate_source: Option<String>,
+    /// Age of heart rate's last sample at snapshot time.
+    pub heart_rate_age_ms: Option<i64>,
+    /// Heart rate's source passed the staleness threshold (LIVE-06).
+    pub heart_rate_stale: bool,
+    pub interval_avg: IntervalAvgDto,
+    pub block_remaining_ms: i64,
+    pub workout_remaining_ms: i64,
+    /// The current target's ANA-11 zone word, `z1` … `z7`; `null` on a free ride.
+    pub target_zone: Option<&'static str>,
+    pub overview: Vec<OverviewBlockDto>,
+    /// Progress through the plan, 0 … 1000 per-mille (0 on a free ride).
+    pub progress_permille: u32,
+    /// A session with no plan (WKT-26).
+    pub free_ride: bool,
+    /// The manual SIM resistance in percent while one is in force.
+    pub resistance_level: Option<u8>,
+    /// The 5 s resume lead-in still running, 0 when none is (LIVE-12).
+    pub lead_in_remaining_ms: i64,
+    pub notices: Vec<NoticeDto>,
+    pub signals: Vec<SignalDto>,
 }
 
 /// Everything the live/workout screen needs from the flow, in any of the
@@ -409,6 +580,9 @@ pub struct SessionStateDto {
     pub effective_ftp_w: u16,
     pub can_scale_up: bool,
     pub can_scale_down: bool,
+    /// The live readout while a session runs (LIVE-01, LIVE-06); `null`
+    /// before GO. The read model arrives with BE-04.
+    pub live: Option<LiveReadoutDto>,
 }
 
 impl From<&RepeatControl> for RepeatControlDto {
@@ -615,8 +789,52 @@ fn plan_dto(plan: &Plan, total_work_kj: u32) -> PlanDto {
     }
 }
 
+/// What the shell knows beside the chosen plan when it fills the pre-ride
+/// check (PLT-15, §8.6, WKT-16, WKT-17, DEV-11): the control mode carried
+/// into the ride, the device lines the check shows and whether the FTP in
+/// force is the 200 W default. `missingMetrics` is derived from `devices` by
+/// [`missing_metrics`], so the §8.6 line and the device rows cannot disagree.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PreRideContext {
+    /// The control mode carried into the ride: `erg` or `sim` (WKT-17).
+    pub control_mode: &'static str,
+    /// One line per device, as the check and the home screen show it.
+    pub devices: Vec<DeviceLineDto>,
+    /// Whether the FTP in force is the 200 W default (WKT-16).
+    pub ftp_is_default: bool,
+}
+
+/// The metrics no ready device line supplies (§8.6 "3 + 1"), in the fixed
+/// order `control`, `power`, `cadence`, `heartRate`.
+///
+/// A capability counts as supplied only by a device line that is `ready`
+/// (connected and usable for the ride); an empty list is the primary path,
+/// and a named metric is the one extra step the check screen states — GO
+/// still starts the ride, so a missing metric is named rather than hidden.
+pub fn missing_metrics(devices: &[DeviceLineDto]) -> Vec<&'static str> {
+    let mut missing = Vec::new();
+    if !supplied(devices, |line| line.control) {
+        missing.push("control");
+    }
+    if !supplied(devices, |line| line.power) {
+        missing.push("power");
+    }
+    if !supplied(devices, |line| line.cadence) {
+        missing.push("cadence");
+    }
+    if !supplied(devices, |line| line.heart_rate) {
+        missing.push("heartRate");
+    }
+    missing
+}
+
+fn supplied(devices: &[DeviceLineDto], can: impl Fn(&DeviceLineDto) -> bool) -> bool {
+    devices.iter().any(|line| line.ready && can(line))
+}
+
 /// The pre-ride check after `Choose` (tap 2, PLT-15).
-pub fn pre_ride_dto(view: &PreRideView) -> PreRideDto {
+pub fn pre_ride_dto(view: &PreRideView, context: PreRideContext) -> PreRideDto {
+    let missing_metrics = missing_metrics(&context.devices);
     PreRideDto {
         workout_id: view.workout_id.as_str().to_owned(),
         name: view.name.clone(),
@@ -628,6 +846,10 @@ pub fn pre_ride_dto(view: &PreRideView) -> PreRideDto {
         effective_ftp_w: view.effective_ftp.value(),
         scale_min_percent: view.scale_min_percent,
         scale_max_percent: view.scale_max_percent,
+        control_mode: context.control_mode,
+        devices: context.devices,
+        missing_metrics,
+        ftp_is_default: context.ftp_is_default,
     }
 }
 
@@ -666,5 +888,8 @@ pub fn session_state(snapshot: &SessionSnapshot) -> SessionStateDto {
         effective_ftp_w: snapshot.effective_ftp.value(),
         can_scale_up: snapshot.can_scale_up,
         can_scale_down: snapshot.can_scale_down,
+        // The live read model arrives with BE-04 (SessionSnapshot has no
+        // readout yet); the field is part of the contract from RC-02 on.
+        live: None,
     }
 }

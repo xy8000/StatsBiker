@@ -1,0 +1,70 @@
+{
+  "workoutId": "test-pre-ride",
+  "name": "Golden pre-ride",
+  "description": "Two blocks for the pre-ride check.",
+  "plan": {
+    "workoutId": "test-pre-ride",
+    "name": "Golden pre-ride",
+    "repeatCount": null,
+    "blocks": [
+      {
+        "index": 0,
+        "label": "Warm-up",
+        "kind": "warmup",
+        "durationS": 300,
+        "target": {
+          "from": {
+            "kind": "percentFtp",
+            "percent": 50
+          },
+          "kind": "ramp",
+          "to": {
+            "kind": "percentFtp",
+            "percent": 75
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 1,
+        "label": "Work",
+        "kind": "work",
+        "durationS": 60,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 100
+          }
+        },
+        "cadenceRpm": 90
+      }
+    ],
+    "totalDurationS": 360,
+    "totalWorkKj": 50
+  },
+  "repeat": null,
+  "ftpW": 200,
+  "startScalePercent": 100,
+  "effectiveFtpW": 200,
+  "scaleMinPercent": 50,
+  "scaleMaxPercent": 200,
+  "controlMode": "erg",
+  "devices": [
+    {
+      "id": "ble:aa:bb:cc:dd:ee:ff",
+      "name": "Wahoo Kickr",
+      "role": "control",
+      "state": "ready",
+      "control": true,
+      "power": true,
+      "cadence": true,
+      "heartRate": false,
+      "ready": true
+    }
+  ],
+  "missingMetrics": [
+    "heartRate"
+  ],
+  "ftpIsDefault": true
+}
