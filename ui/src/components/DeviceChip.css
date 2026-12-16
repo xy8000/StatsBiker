@@ -1,0 +1,41 @@
+/* cmp / device-chip -> DeviceChip
+ *
+ * Master 96 x 20: a 6 px status dot in color.status.success next to the label
+ * 12/400/16 in color.text.secondary, no fill and no stroke of its own (a chip
+ * sits inline in the devices line; style-guide §20 rule 6: chips are not
+ * buttons). The contract binds only the dot colour and the label colour.
+ *
+ * 96 x 20 is the master's built geometry: min-inline-size 96 lets a
+ * "role · product" label that needs more room grow instead of clipping, and
+ * min-block-size 20 keeps the master's height; fluid above that (NFR-63).
+ */
+
+.sb-device-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-block-size: calc(var(--space-4) + var(--space-1));
+  min-inline-size: calc(var(--space-8) + var(--space-6));
+  max-inline-size: 100%;
+  padding-inline: var(--space-2);
+}
+
+/* 6 px dot (cmp / device-chip master; no token step between space-1 (4) and
+ * space-2 (8)). */
+.sb-device-chip__dot {
+  flex: 0 0 auto;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-status-success);
+}
+
+.sb-device-chip__label {
+  min-inline-size: 0;
+  /* type.label size at the master's 12/400, line height 16. */
+  font-size: var(--type-label);
+  font-weight: 400;
+  line-height: 1.3334;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}

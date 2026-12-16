@@ -1,0 +1,83 @@
+/* Shared box of the two phone bottom-bar masters (style-guide §20:
+ * cmp / bottom-bar-2 -> BottomBarTwoAction, cmp / bottom-bar-3 ->
+ * BottomBarThreeAction).
+ *
+ * A bar is a surface strip — color.bg.surface fill, 1 px color.border.subtle
+ * top rule — with a 16 px inset and two or three action slots. The slot is
+ * --density-control-height high (56 px touch in workout density, 40 px
+ * pointer in analysis density, with the NFR-63 44 px hit-target floor through
+ * the clickable pseudo-element) and carries an 18/600 label (--type-title-
+ * section; responsive.md §8: the bar ramp by control height, 56 -> 18).
+ *
+ * Emphasis is a theme concern (style-guide §8): the primary slot resolves
+ * from --action-primary-*, every other slot from --action-secondary-*. The
+ * variant stylesheets add the slot layout only (positions and widths), so a
+ * label change cannot reflow the bar. The focus ring is the global
+ * :focus-visible rule in base.css.
+ *
+ * [hidden] is honoured explicitly: the author display rules below would
+ * otherwise override the user-agent default for the hidden attribute.
+ */
+
+.sb-bottom-bar {
+  display: flex;
+  align-items: center;
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding: var(--space-4);
+  background-color: var(--color-bg-surface);
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+.sb-bottom-bar [hidden] {
+  display: none;
+}
+
+.sb-bottom-bar__slot {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: var(--density-control-height);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-md);
+  font-family: inherit;
+  font-size: var(--type-title-section);
+  line-height: 1;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color var(--motion-fast) var(--easing-standard),
+    border-color var(--motion-fast) var(--easing-standard);
+}
+
+/* NFR-63 hit-target floor: in analysis density the 40 px slot reaches the
+ * 44 px minimum through the clickable pseudo-element; in workout density the
+ * slot is already 56 px and the expansion is 0. */
+.sb-bottom-bar__slot::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block: calc((var(--density-control-height) - var(--density-target-min)) / 2);
+}
+
+.sb-bottom-bar__slot--primary {
+  border: var(--action-primary-border);
+  background-color: var(--action-primary-fill);
+  color: var(--action-primary-label);
+  font-weight: var(--action-primary-weight);
+}
+
+.sb-bottom-bar__slot--secondary {
+  border: var(--action-secondary-border);
+  background-color: var(--action-secondary-fill);
+  color: var(--action-secondary-label);
+  font-weight: var(--action-secondary-weight);
+}
+
+.sb-bottom-bar__label {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

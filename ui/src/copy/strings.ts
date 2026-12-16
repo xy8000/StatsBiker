@@ -50,6 +50,47 @@ export const strings = {
       title: "Devices",
       backGlyph: "‹",
       actionGlyph: "⚙"
+    },
+    // cmp / bottom-bar-2 — the two slot samples (slot-secondary, slot-primary).
+    // A screen overrides them (Back/GO, Quit/Done, Continue/End, ...).
+    bottomBarTwoAction: {
+      secondaryLabel: "Back",
+      primaryLabel: "Finish"
+    },
+    // cmp / bottom-bar-3 — the three slot samples (slot-prev, slot-primary,
+    // slot-next). The frames hide slot-prev (LIVE-12: no back on the phone).
+    bottomBarThreeAction: {
+      prevLabel: "Back",
+      primaryLabel: "Start",
+      nextLabel: "Next"
+    },
+    // cmp / section-label — the overline's master sample; the style guide
+    // uppercases it (type.label 12/600).
+    sectionLabel: {
+      label: "Preferences"
+    },
+    // cmp / list-tile — the master layers name, meta and status-label.
+    listTile: {
+      title: "Workout name",
+      meta: "Meta line",
+      status: "Synced"
+    },
+    // cmp / device-chip — the master sample; a screen passes
+    // "role · product" (e.g. Trainer · Kickr).
+    deviceChip: {
+      label: "Kickr"
+    },
+    // cmp / chip-status — the compact state word of the master.
+    statusChip: {
+      label: "Synced"
+    },
+    // cmp / empty-state — title, body and the action label of the master. The
+    // action slot ships hidden, so actionLabel is the sample a screen passes
+    // when it draws the optional action, never a fallback on its own.
+    emptyState: {
+      title: "Nothing here yet",
+      body: "What you add appears here.",
+      actionLabel: "Clear filter"
     }
   },
   screens: {

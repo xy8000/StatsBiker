@@ -1,0 +1,25 @@
+/* cmp / bottom-bar-3 -> BottomBarThreeAction
+ *
+ * Master 390 x 88: three equal slots — 16 | 114 | 8 | 114 | 8 | 114 | 16
+ * (responsive.md §8: "three equal slots, an even distribution by
+ * construction, so all three scale"). In CSS that is three `flex: 1 1 0`
+ * slots inside the 16 px inset with the 8 px gap (--space-2): at 390 they are
+ * 114 each, and at a wider bar they share the spare width equally while the
+ * gap keeps its token step (the design file's proportional gap scaling 8 ->
+ * 39 has no CSS equivalent and no token).
+ *
+ * The widths do not depend on the label text, so a label change moves
+ * nothing. Hiding a slot (`prev-label=""`, the phone ride bar of LIVE-12)
+ * takes it out of the row and the two remaining slots share the width — the
+ * frames re-lay that to bar-2's 132 / 200 pair, a per-instance override of the
+ * design file, not a rule of this master.
+ */
+
+.sb-bottom-bar-three-action {
+  gap: var(--space-2);
+}
+
+.sb-bottom-bar-three-action .sb-bottom-bar__slot {
+  flex: 1 1 0;
+  min-inline-size: 0;
+}

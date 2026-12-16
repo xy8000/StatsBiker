@@ -1,0 +1,50 @@
+/* cmp / chip-status -> StatusChip
+ *
+ * Master 120 x 24: a pill (--radius-pill) in color.bg.raised, a 6 px dot at
+ * the 12 px inset and the label 12/600/16 in color.text.secondary at x 22
+ * (12 inset + 6 dot + 4 gap = --space-3 + dot + --space-1). The contract
+ * binds only those two colours; the dot is currentColor so it never asserts a
+ * severity the master does not carry — SyncStateChip is the state-coloured
+ * family (style-guide §20 rule 3, rule 6: a chip is not a button and never
+ * takes a hover or a primary fill).
+ *
+ * The master's 120 width is a minimum here: a short word keeps the 120-wide
+ * pill (the "stretched pill" the contract records as known), a longer state
+ * word or the quorum label grows it instead of clipping, and a very long one
+ * ends in an ellipsis inside max-inline-size. Fluid above the minimum
+ * (NFR-63); 24 is --space-5.
+ */
+
+.sb-status-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-inline-size: 120px;
+  max-inline-size: 100%;
+  min-block-size: var(--space-5);
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-pill);
+  background-color: var(--color-bg-raised);
+  color: var(--color-text-secondary);
+}
+
+/* 6 px dot (cmp / chip-status master; no token step between space-1 (4) and
+ * space-2 (8)). */
+.sb-status-chip__dot {
+  flex: 0 0 auto;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: var(--radius-pill);
+  background-color: currentColor;
+}
+
+.sb-status-chip__label {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  /* type.label 12/600/16 (style-guide §3). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.3334;
+}
