@@ -26,6 +26,30 @@ export const strings = {
     // cmp / button-primary — the master's sample label (component contract).
     buttonPrimary: {
       label: "Save"
+    },
+    // cmp / button-secondary — the master's sample label.
+    buttonSecondary: {
+      label: "Cancel"
+    },
+    // cmp / menu — the master has no text layer; this is the accessible name
+    // of the 44 x 44 three-dot affordance.
+    menuButton: {
+      label: "More actions"
+    },
+    // cmp / screen-header — the laptop header's master title sample and the
+    // back chevron glyph (a shape in the master, so it is not in
+    // overridableText). The subtitle is optional: the contract notes it is
+    // hidden on most frames, so it has no fallback copy.
+    screenHeader: {
+      title: "Title",
+      backGlyph: "‹"
+    },
+    // cmp / screen-header-phone — master sample title, the back chevron and
+    // the action slot's default icon (the action icon ships hidden).
+    screenHeaderPhone: {
+      title: "Devices",
+      backGlyph: "‹",
+      actionGlyph: "⚙"
     }
   },
   screens: {

@@ -155,3 +155,110 @@ leaves as `ErrorDto` (`message`, `retryable`).
 nothing. Action emphasis comes only from `--action-primary-*` (disabled from
 `--action-disabled-*`), height from `--density-control-height`; the CSS carries
 no literal colour, size or duration.
+
+## Chrome and action components (UI-04)
+
+Five more contract components, one `src/components/<CodeName>.ts` + `.css` +
+`.test.ts` each. All are light DOM (no shadow root), all props come from the
+typed setters of `SbElement`, all copy from `src/copy/strings.ts`, and every
+size and colour resolves from a token.
+
+| Component | Master | Role |
+|---|---|---|
+| `ButtonSecondary` | `cmp / button-secondary` 200 × 40 | the alternative in a two-action group (`--action-secondary-*`) |
+| `MenuButton` | `cmp / menu` 44 × 44 | the three-dot overflow affordance of a screen header |
+| `ScreenHeader` | `cmp / screen-header` 1152 × 64 | laptop header: back, title + subtitle, menu slot |
+| `ScreenHeaderPhone` | `cmp / screen-header-phone` 358 × 48 | phone header: back, title, subtitle, action slot |
+| `FocusRing` | `cmp / focus-ring` 206 × 46 | keyboard/remote focus ring overlay (NFR-23) |
+
+### Shared chrome helpers (`src/lib/`)
+
+* `lib/button.ts` (`SbButton`) + `lib/button.css` — the one button behaviour
+  and box behind `ButtonPrimary` and `ButtonSecondary`. A variant supplies its
+  class name (`sb-button-<variant>`), its catalogue key for the master sample
+  label and its default action name (`primary` / `secondary`); `render()` adds
+  the shared `.sb-button` class and the variant class, so the host always
+  carries both. Each variant stylesheet sets emphasis only: the enabled state
+  from `--action-<variant>-*`, the disabled state from `--action-disabled-*`
+  (style-guide §8). `ButtonPrimary`'s own file is now just those three fields.
+* `lib/iconButton.ts` + `lib/iconButton.css` — `createIconButton(...)` returns
+  a native `<button type="button">` (tabbable and keyboard-activatable by the
+  browser; `aria-label` is the accessible name, the glyph span is
+  `aria-hidden`). Both headers use it for their back chevron and action slot,
+  so the NFR-63 sizing lives once: `--density-target-min` square (44 px
+  analysis, 56 px workout).
+
+### `ButtonSecondary`
+
+Same props and events as `ButtonPrimary` (`label`, `disabled`, `action`;
+`role="button"`, `tabindex`/`aria-disabled`; click, Enter, Space emit one
+bubbling `sb-action`; disabled stays silent). Default label is the master
+sample `Cancel`, default action name `secondary`. Its CSS touches only
+`--action-secondary-*` and `--action-disabled-*` — never `--action-primary-*`:
+position is layout, emphasis is theme (style-guide §8 rule 1).
+
+### `MenuButton`
+
+`cmp / menu` has no text layer, so the accessible name is the label:
+`label` prop (default the catalogue's `More actions`) becomes `aria-label`,
+`action` prop (default `menu`) the `sb-action` name. The host is
+`role="button"` with `tabindex="0"` and holds exactly three
+`.sb-menu-button__dot` spans (dot-1 … dot-3); the dots are `space-1` circles
+in `currentColor` over `--color-text-secondary`, no fill or stroke of its own.
+The box is `max(--density-control-height, --density-target-min)` square — 44 px
+in analysis density (the master), 56 px in workout density. The contract has
+the default state only: there is no disabled prop.
+
+### `ScreenHeader` and `ScreenHeaderPhone`
+
+The "slots" of the plan card are the masters' anatomy regions, filled from
+props — a screen never projects light-DOM children into a header, because
+`render()` owns the host's children. Both headers build their skeleton once
+and then toggle `hidden` on the slots, so the child order is fixed (NFR-30)
+and nothing is re-created on a prop change:
+
+| Slot | `ScreenHeader` (laptop) | `ScreenHeaderPhone` |
+|---|---|---|
+| back | `back` boolean attribute → native `<button>`, aria-label `Back`, emits `sb-action` `{ name: "back" }`; default hidden | same |
+| title | `title` prop, falls back to the master sample `Title` (`h1`) | `title` prop, falls back to the master sample `Devices` (`h1`) |
+| subtitle | `subtitle` prop; empty → line hidden (the contract records it hidden on most frames, so there is no fallback) | same (ships hidden in the master) |
+| trailing | the **nested `cmp / menu` master**: `<sb-menu-button>` in the menu slot; its `sb-action` `{ name: "menu" }` bubbles through the header | `action-label` turns the action button on and names it; `action-glyph` is its icon (default `⚙`), `action-name` the `sb-action` name (default `action`). Empty `action-label` → hidden. A text action (the summary's `Quit`) passes the word as the glyph. |
+
+`ScreenHeader` carries the contract's four tokens: `--color-bg-surface` fill,
+a 1 px `--color-border-subtle` bottom border, `--color-text-primary` title,
+`--color-text-secondary` subtitle. `ScreenHeaderPhone` has no surface or
+stroke — the contract names only `color.text.primary` and
+`color.text.secondary`, so it sits on the canvas. Type follows style-guide §3:
+title `--type-title-screen` 24/600 (line height 30 = 1.25), subtitle
+`--type-body-small` 13/400/18. Heights are the master's: `--space-8` (64) on
+the laptop, `--space-7` (48) on the phone; in workout density the header grows
+to its 56 px controls rather than shrinking a target under the 44 px NFR-63
+floor (recorded in `ScreenHeaderPhone.css`).
+
+Both stylesheets carry an explicit `[hidden] { display: none }` rule: the
+author `display` rules would otherwise beat the user-agent default for the
+`hidden` attribute.
+
+### `FocusRing`
+
+The master is `docs/penpot/focus.md`'s overlay (NFR-23): 2 px stroke in
+`--color-focus-ring`, 2 px outside the box, corner radius following the
+control's own radius. The master has zero token bindings because its stroke is
+a raw hex; the code resolves it from the token. `FocusRing` is that overlay
+as an element: absolutely positioned, `pointer-events: none`, `aria-hidden`,
+no `tabindex`, no role, no event of its own. `visible` (boolean attribute)
+shows it — the CSS hides it while absent — and `radius` (`none` | `sm` | `md` |
+`lg` | `pill`, default `md`) maps to the target control's `--radius-*` token.
+The 2 px / 2 px pair is the same declaration as `:focus-visible` in
+`theme/base.css` (the geometry is fixed by focus.md R2; the token lint exempts
+an `outline` declaration that carries the token); the `+3` radius arithmetic
+of R4 falls out of CSS, because `outline` follows `border-radius`.
+
+### Stylesheet test helpers — `ui/tests/css-contract.ts`
+
+The component tests read their stylesheets from disk (Vitest stubs plain CSS
+imports) and share four assertions: `colourLiterals` (no `#hex` / `rgb()` /
+`hsl()`), `varRefs` / `unresolvedVars` (every `var(--…)` exists in
+`tokens.generated.css` + `semantic.css` + the `base.css` layout properties),
+`readCss` (path relative to `ui/`) and `stripComments`. Fixtures for the
+components live in `ui/tests/fixtures/`; their copy comes from `t()`.

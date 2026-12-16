@@ -1,0 +1,47 @@
+/* Shared geometry of the two action-button masters (style-guide §8;
+ * cmp / button-primary and cmp / button-secondary are both 200 x 40 with a
+ * 13/600 label). Emphasis — fill, border, label colour and weight — is set by
+ * the variant's own stylesheet from its --action-<variant>-* group; a
+ * disabled button resolves from --action-disabled-* there too.
+ *
+ * The box follows the active density (NFR-63: 56 px workout / 40 px pointer
+ * analysis); the focus ring is the global :focus-visible rule in base.css.
+ */
+
+.sb-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: var(--density-control-height);
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-md);
+  font-family: inherit;
+  font-size: var(--type-small);
+  line-height: var(--type-body-small-line-height);
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color var(--motion-fast) var(--easing-standard),
+    border-color var(--motion-fast) var(--easing-standard);
+}
+
+/* NFR-63 hit-target floor: a 40 px analysis control reaches the 44 px minimum
+ * through the clickable pseudo-element; in workout density the control is
+ * already 56 px and the expansion is 0. */
+.sb-button::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block: calc((var(--density-control-height) - var(--density-target-min)) / 2);
+}
+
+.sb-button__label {
+  overflow-wrap: anywhere;
+}
+
+.sb-button[disabled] {
+  cursor: default;
+}

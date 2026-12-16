@@ -1,0 +1,66 @@
+/* cmp / screen-header -> ScreenHeader
+ *
+ * Laptop screen header after docs/style-guide.md §20: 64 high inside the
+ * content area, page title in type.title.screen on the left, the screen's
+ * action (the nested cmp / menu) on the right; fluid width, never a fixed
+ * page width (NFR-63). Every value is a token: the contract's four tokens are
+ * color.bg.surface, color.border.subtle, color.text.primary and
+ * color.text.secondary.
+ *
+ * [hidden] is honoured explicitly: the author display rules below would
+ * otherwise override the user-agent default for the hidden attribute.
+ */
+
+.sb-screen-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  inline-size: 100%;
+  min-inline-size: 0;
+  /* 64 px master height; the icon controls set the NFR-63 target floor. */
+  min-block-size: var(--space-8);
+  padding-inline: var(--space-5);
+  background-color: var(--color-bg-surface);
+  border-block-end: 1px solid var(--color-border-subtle);
+  color: var(--color-text-primary);
+}
+
+.sb-screen-header [hidden] {
+  display: none;
+}
+
+.sb-screen-header__back {
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-header__titles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.sb-screen-header__title {
+  /* type.title.screen 24/600, line height 30 (style-guide §3). */
+  font-size: var(--type-title-screen);
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-header__subtitle {
+  /* type.body.small 13/400/18 (style-guide §3). */
+  font-size: var(--type-body-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-header__menu-slot {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
