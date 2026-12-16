@@ -1,0 +1,25 @@
+{
+  "blocks": [
+    {
+      "index": 0,
+      "label": "Warm-up",
+      "kind": "warmup",
+      "durationS": 600,
+      "heightPermille": 600,
+      "cadenceRpm": null
+    },
+    {
+      "index": 1,
+      "label": "Work",
+      "kind": "work",
+      "durationS": 120,
+      "heightPermille": 1200,
+      "cadenceRpm": 90
+    }
+  ],
+  "repeat": {
+    "firstIndex": 1,
+    "blockCount": 1,
+    "times": 4
+  }
+}

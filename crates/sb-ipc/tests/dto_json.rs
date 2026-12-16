@@ -9,7 +9,7 @@ use sb_ipc::{TargetDto, TargetValueDto, library_dto, pre_ride_dto};
 fn library_dto_carries_the_four_slots_and_the_preselection() {
     let library = WorkoutLibrary::starter();
     let preselected = WorkoutId::new("starter-sweet-spot-3x20").unwrap();
-    let dto = library_dto(&library, Some(&preselected));
+    let dto = library_dto(&library, Some(&preselected), Watt::saturating(200));
     let json = serde_json::to_value(&dto).unwrap();
 
     assert_eq!(json["yourWorkouts"].as_array().unwrap().len(), 0);
@@ -22,6 +22,16 @@ fn library_dto_carries_the_four_slots_and_the_preselection() {
     assert_eq!(slots[2]["workouts"][0]["durationS"], 5400);
     assert_eq!(slots[2]["workouts"][0]["repeat"]["count"], 3);
     assert_eq!(json["preselectedId"], "starter-sweet-spot-3x20");
+
+    // RC-01: every row carries its thumbnail profile (WKT-03, WKT-05).
+    let profile = &slots[2]["workouts"][0]["profile"];
+    assert_eq!(profile["blocks"].as_array().unwrap().len(), 7);
+    assert_eq!(profile["blocks"][0]["kind"], "warmup");
+    assert_eq!(profile["blocks"][0]["heightPermille"], 660);
+    assert_eq!(profile["blocks"][1]["heightPermille"], 900);
+    assert_eq!(profile["repeat"]["firstIndex"], 1);
+    assert_eq!(profile["repeat"]["blockCount"], 5);
+    assert_eq!(profile["repeat"]["times"], 3);
 }
 
 #[test]

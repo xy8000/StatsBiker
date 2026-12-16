@@ -20,11 +20,61 @@ export type PairedDto = { deviceId: string, control: boolean, power: boolean, ca
 
 export type RepeatControlDto = { count: number, min: number, max: number, };
 
-export type WorkoutSummaryDto = { id: string, name: string, description: string, starter: boolean, slotMinutes: number | null, durationS: number, blockCount: number, repeat: RepeatControlDto | null, };
+export type ProfileRepeatDto = { firstIndex: number, blockCount: number, times: number, };
+
+export type ProfileBlockDto = { index: number, label: string, kind: string, durationS: number, 
+/**
+ * The block's target as per-mille of FTP (90 % FTP → 900).
+ */
+heightPermille: number, cadenceRpm: number | null, };
+
+export type WorkoutProfileDto = { blocks: Array<ProfileBlockDto>, repeat: ProfileRepeatDto | null, };
+
+export type WorkoutSummaryDto = { id: string, name: string, description: string, starter: boolean, slotMinutes: number | null, durationS: number, blockCount: number, repeat: RepeatControlDto | null, profile: WorkoutProfileDto, };
 
 export type LibrarySlotDto = { slotMinutes: number, workouts: Array<WorkoutSummaryDto>, };
 
 export type WorkoutLibraryDto = { yourWorkouts: Array<WorkoutSummaryDto>, slots: Array<LibrarySlotDto>, preselectedId: string | null, };
+
+export type PlannedEntryDto = { workoutId: string, name: string, 
+/**
+ * The local calendar date of the planned session, `YYYY-MM-DD`.
+ */
+date: string, durationS: number, blockCount: number, profile: WorkoutProfileDto, };
+
+export type DeviceLineDto = { id: string, name: string, role: string, state: string, control: boolean, power: boolean, cadence: boolean, heartRate: boolean, ready: boolean, };
+
+export type HomeDto = { 
+/**
+ * The workout the chooser highlights as the default choice: today's
+ * first planned entry, else the last workout ridden, else the first
+ * template in the library (§8.6).
+ */
+preselectedId: string | null, 
+/**
+ * Planned workouts dated today (WKT-20), ordered by date; the first is
+ * the planned entry the home screen offers.
+ */
+plannedToday: Array<PlannedEntryDto>, 
+/**
+ * The remembered devices (DEV-11), one line each; they are `ready`
+ * before the first tap when the three-tap path holds.
+ */
+devices: Array<DeviceLineDto>, 
+/**
+ * The ride a crash or power cut left unfinished (DATA-01); `Some` shows
+ * `Resume` / `Start fresh`.
+ */
+unfinishedRideId: string | null, 
+/**
+ * Whether the `Free ride` entry is offered (WKT-26).
+ */
+canFreeRide: boolean, 
+/**
+ * Whether the FTP in force is the 200 W default rather than a value the
+ * athlete entered (WKT-16).
+ */
+ftpIsDefault: boolean, };
 
 export type TargetValueDto = { "kind": "watts", watts: number, } | { "kind": "percentFtp", percent: number, };
 

@@ -1,0 +1,8 @@
+{
+  "index": 1,
+  "label": "20 min at 90 %",
+  "kind": "work",
+  "durationS": 1200,
+  "heightPermille": 900,
+  "cadenceRpm": 90
+}
