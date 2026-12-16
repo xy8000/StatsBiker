@@ -23,15 +23,27 @@ import "./components/ListTile";
 import "./components/DeviceChip";
 import "./components/StatusChip";
 import "./components/EmptyState";
+// Ride readout components (UI-12): the contract masters that land with 04
+// Workout — the notice badge the phone gauge mounts, and the laptop readout
+// furniture (stat power, target, trio, current block, overview strip) the
+// wide composition mounts. Importing them here keeps their CSS in the
+// production build from day one.
+import "./components/NoticeBadge";
+import "./components/StatPower";
+import "./components/StatTarget";
+import "./components/StatTrio";
+import "./components/CurrentBlock";
+import "./components/OverviewStrip";
 // Ride composites (Q17 = a): non-contract modules under src/ride/ that the
 // frames draw; importing the renderer here keeps its CSS in the production
 // build and registers <sb-workout-profile> for the screen cards (UI-09 uses
 // the thumbnail, UI-09's detail the full profile). UI-11 adds the two ride
 // instruments — <sb-gauge> and <sb-zone-progress-bar> — which UI-12's 04
-// Workout screen mounts.
+// Workout screen mounts; UI-12 adds <sb-ride-header>.
 import "./ride/WorkoutProfile";
 import "./ride/Gauge";
 import "./ride/ZoneProgressBar";
+import "./ride/RideHeader";
 import { SbAppShell, parseHarness } from "./app";
 
 export function mount(root: HTMLElement = document.body): void {

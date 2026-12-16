@@ -1,0 +1,82 @@
+/* <sb-ride-header> — the ride header of 04 Workout (UI-12; LIVE-01, LIVE-04).
+ *
+ * The master's `header` box 358 x 48 (frame 16, 16): the block name 15/600 at
+ * 0, 0 over the drawn `INTERVAL n / m` 12/600 at 0, 26 on the left, and the
+ * target block on the right — label 11/400 over the 32/600 value `203 W`,
+ * right-aligned to the content edge. No back control, no action slot, no
+ * separate target mark (LIVE-01).
+ *
+ * Fluid width (NFR-63): the title block fills and wraps; the target block
+ * keeps its 160 px box and shrinks the title first. [hidden] is honoured
+ * explicitly for an empty name, interval, label or target.
+ */
+
+.sb-ride-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 48px; /* the master's header box */
+}
+
+.sb-ride-header [hidden] {
+  display: none;
+}
+
+.sb-ride-header__title {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.sb-ride-header__name {
+  /* 15/600 — type.body size at the 600 weight (the master's block-name). */
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-ride-header__interval {
+  /* type.label 12/600/14 where the token sits (the master's block-sub). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.1667;
+  letter-spacing: 0.02em;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-ride-header__target {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  align-items: flex-end;
+  max-inline-size: 160px;
+  min-inline-size: 0;
+  text-align: end;
+}
+
+.sb-ride-header__target-label {
+  /* type.caption 11/400/12 (style-guide §3). */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.0909;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-ride-header__target-value {
+  /* type.metric.medium 32/600/32 in the master's 160 x 32 box. */
+  font-size: var(--type-metric-medium);
+  font-weight: 600;
+  line-height: 1;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

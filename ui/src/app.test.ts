@@ -102,7 +102,9 @@ describe("app shell routes", () => {
     await flush();
 
     expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
-    click(shell.querySelector("sb-screen-workout sb-button-primary"));
+    // 04 Workout (UI-12) mounts no controls yet — the action bar is card
+    // UI-13 — so the walk leaves the route through the shell's navigation.
+    shell.navigate("summary");
     await flush();
 
     expect(shell.querySelector("sb-screen-summary")).not.toBeNull();
@@ -154,20 +156,22 @@ describe("app shell routes", () => {
 
   it("mounts one screen per route with its header title", async () => {
     const expected = [
-      ["home", "sb-screen-home", "screens.home.title"],
-      ["choose", "sb-screen-choose-workout", "screens.chooseWorkout.title"],
-      ["preRide", "sb-screen-pre-ride-check", "screens.preRideCheck.title"],
-      ["workout", "sb-screen-workout", "screens.workout.title"],
-      ["summary", "sb-screen-summary", "screens.summary.title"]
+      ["home", "sb-screen-home", t("screens.home.title")],
+      ["choose", "sb-screen-choose-workout", t("screens.chooseWorkout.title")],
+      ["preRide", "sb-screen-pre-ride-check", t("screens.preRideCheck.title")],
+      // 04 Workout's h1 is the ride header's block name (UI-12, LIVE-04): the
+      // fixture session runs the Sweet Spot work block at blockIndex 5.
+      ["workout", "sb-screen-workout", "10 min at 90 %"],
+      ["summary", "sb-screen-summary", t("screens.summary.title")]
     ] as const;
 
-    for (const [route, tag, titleKey] of expected) {
+    for (const [route, tag, title] of expected) {
       const shell = createShell({ fixture: "default", route });
       await flush();
       const screen = shell.querySelector(tag);
       expect(screen, route).not.toBeNull();
       expect(screen?.getAttribute("data-route")).toBe(route);
-      expect(screen?.querySelector("h1")?.textContent).toBe(t(titleKey));
+      expect(screen?.querySelector("h1")?.textContent).toBe(title);
       shell.remove();
       await flush();
     }

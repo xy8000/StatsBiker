@@ -74,6 +74,14 @@ describe("fixture transport", () => {
     expect(session.state).toBe("running");
     expect(session.plan?.workoutId).toBe(session.workoutId);
     expect(session.blockCount).toBeGreaterThan(0);
+    // The 04 Workout readout (UI-12): the session fixture carries the live
+    // block the screen renders (LIVE-01, LIVE-04, LIVE-06).
+    expect(session.live).not.toBeNull();
+    expect(session.live?.powerW).toBe(218);
+    expect(session.live?.overview.length).toBeGreaterThan(0);
+    expect(session.live?.overview.every((block) => block.durationS > 0)).toBe(true);
+    expect(session.live?.blockRemainingMs).toBeGreaterThan(0);
+    expect(session.live?.workoutRemainingMs).toBeGreaterThan(0);
 
     // The chooser set (UI-09): the library carries the same pre-selected row
     // the home read names, and the chosen plan's repeat count grows on

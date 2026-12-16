@@ -62,3 +62,38 @@ export function formatPercent(percent: number | null | undefined): string {
   const value = rounded(percent);
   return value === null ? t("common.notAvailable") : `${value} %`;
 }
+
+/**
+ * A bare whole-number metric value, without its unit (`218`, `87`) — the
+ * 04 Workout rows draw the unit as its own 13/400 run beside the number
+ * (LIVE-01 "every value carries its unit in the same row"). A missing source
+ * reads `N.A.`, never 0 (LIVE-01 heart rate, LIVE-06).
+ */
+export function formatMetricValue(value: number | null | undefined): string {
+  const whole = rounded(value);
+  return whole === null ? t("common.notAvailable") : String(whole);
+}
+
+/**
+ * The age of a source's last sample for the LIVE-06 stale marker: whole
+ * seconds under a minute (`18 s`, the master's reading), else floored
+ * `mm:ss min` (`1:05 min`). Negative or non-finite input renders `0 s`.
+ */
+export function formatAge(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms) || ms <= 0) return "0 s";
+  const totalSeconds = Math.floor(ms / 1000);
+  if (totalSeconds < 60) return `${totalSeconds} s`;
+  return `${Math.floor(totalSeconds / 60)}:${pad2(totalSeconds % 60)} min`;
+}
+
+/**
+ * The ANA-11 zone word as the screens print it: `z3` -> `Z3` (`Z3` in the
+ * target cell and the current block). An unknown word is printed unchanged,
+ * never dropped (style-guide §20 rule 3: the zone reading always carries its
+ * number).
+ */
+export function formatZoneLabel(zone: string | null | undefined): string {
+  const word = String(zone ?? "").trim();
+  if (word === "") return "";
+  return /^z[1-7]$/i.test(word) ? word.toUpperCase() : word;
+}

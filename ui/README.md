@@ -403,7 +403,7 @@ shell reads is the dev harness below.
 | `home` | `src/screens/Home.ts` | `<sb-screen-home>` | — (root) | **UI-07 (`01 Home`) — landed** |
 | `choose` | `src/screens/ChooseWorkout.ts` | `<sb-screen-choose-workout>` | `home` | UI-09 (`02 Choose workout`) |
 | `preRide` | `src/screens/PreRideCheck.ts` | `<sb-screen-pre-ride-check>` | `choose` | **UI-10 (`03 Pre-ride check`) — landed** |
-| `workout` | `src/screens/Workout.ts` | `<sb-screen-workout>` | `preRide` | UI-11…UI-14 (`04 Workout`) |
+| `workout` | `src/screens/Workout.ts` | `<sb-screen-workout>` | `preRide` | **UI-12 (`04 Workout` gauge screen) — landed**; controls UI-13, notices UI-14 |
 | `summary` | `src/screens/Summary.ts` | `<sb-screen-summary>` | `home` | UI-15/UI-16 (`05 Summary`) |
 
 `ROUTE_TABLE` holds the flow order with each route's back edge; `SCREENS`
@@ -766,3 +766,82 @@ per-segment completed shares, clamping, empty plan, free ride, zone recolour
 of one segment, flex-grow, overlay widths, no text, attribute reflection),
 `ui/tests/ride-instruments-css.test.ts` (stylesheet and SVG token contract
 for both) and two `formatDeltaWatts` cases in `src/lib/format.test.ts`.
+
+## 04 Workout — gauge screen (UI-12)
+
+`src/screens/Workout.ts` + `Workout.css` implement `<sb-screen-workout>` — the
+compact/medium composition of the master `04 Workout (gauge)` (390 × 844, flex
+column, gap 16, padding 16) — and `src/ride/RideHeader.ts` + `RideHeader.css`
+implement `<sb-ride-header>` (non-contract ride composite, Q17 = a: the frames
+draw a ride header, not the contract `ScreenHeaderPhone`). The screen mounts
+no controls: the scale stepper, the ERG|SIM switch, the action bar, the paused
+/ resuming states and the free-ride variant are card UI-13; the notice dialog,
+standing row and cooldown are UI-14.
+
+What the screen renders, from the `SessionStateDto` the shell polls every
+100 ms (`update(dto)`):
+
+| Block | Source | Rule |
+|---|---|---|
+| ride header | `plan.blocks[blockIndex].label` (else `name`), `blockIndex + 1 / blockCount`, `targetW`, `enforcing` | the block name is the screen's `h1`; `INTERVAL n / m` 12/600; the target label (`TARGET · ENFORCED IN ERG` / `TARGET · NOT ENFORCED`) over `203 W` 32/600 at the right edge — LIVE-01 header rule, no separate target mark. Target block hidden without `targetW` (free ride) |
+| gauge | `live.powerW`, `targetW`, `live.effectiveFtpW`, `live.freeRide` | UI-11 `<sb-gauge>`; `greyed` on a free ride (WKT-26). Its 358 × 280 box is the master's, at 16, 80 on the 390 frame |
+| notice badge | `live.notices` | contract `NoticeBadge` (`cmp / notice-badge`) absolutely placed in the gauge's free upper-right space (gauge-local 306, 2 → 2 px top, 8 px right inset), so it never moves the gauge (NFR-27). Visible while a notice is `standing` or its `state` is not `resolved`; tone = the primary notice's severity (a standing one first); the count pill appears when more than one is open |
+| zone progress bar | `live.overview[]`, `live.progressPermille`, `live.freeRide` | UI-11 `<sb-zone-progress-bar>` directly under the gauge (12 px high at 16, 376) |
+| four-row / ten-number body | `live.powerW`, `live.cadenceRpm`, `live.heartRateBpm`, `live.intervalAvg`, `live.blockRemainingMs`, `live.workoutRemainingMs` | the master's `stats` block (358 × 274 at 16, 404): `NOW` / `AVG` captions 12/600, then `POWER`, `HEART RATE`, `CADENCE` each label 11/400 over a 24/600 value row (tabular) with the unit 13/400 beside it — current left, interval average right-aligned at 320 (38 px right inset); `INTERVAL LEFT` / `WORKOUT LEFT` one value each in the right column, 8 px lower (style-guide §10). A missing source reads `N.A.` with no unit and the row keeps its box (LIVE-01) |
+| stale marker | `powerStale` / `powerAgeMs`, `heartRateStale` / `heartRateAgeMs`, `cadenceStale` / `cadenceAgeMs` | LIVE-06: the stale source's label becomes `POWER · STALE 18 s` (DSN-02) and its current value dims to `--color-text-secondary` (`data-stale="true"` on the row); the other rows keep updating and the marker clears on the next fresh poll (`formatAge`) |
+| no graph | — | Q16 = a / LIVE-10: no `canvas`, no graph or chart element at this width; cadence is a number only. The graph belongs to the wide L03 composition (UI-20) |
+
+**Contract components landed here** (baseline entries removed):
+`NoticeBadge` (`cmp / notice-badge`, 44 × 44, Tone = danger | info | success
+| warning, count pill and cleared token hidden by default), `StatPower`
+(`cmp / stat-power`, 360 × 128, 64/700 value + success-coloured delta, `stale`
+override), `StatTarget` (`cmp / stat-target`, 360 × 68, zone chip in the
+ANA-11 zone colour + zone word), `StatTrio` (`cmp / stat-trio`, 360 × 96,
+three cells), `CurrentBlock` (`cmp / current`, 360 × 72, zone bar + progress
+track) and `OverviewStrip` (`cmp / overview`, 984 × 64, time-proportional
+blocks + 2 × 28 cursor). They are the laptop ride readout masters (`L03
+Ride`): the phone frame `04` draws its own 358 × 274 stats block, header and
+zone bar (its direct children are header, gauge, progress-bar, stats, spacer,
+bottom-bar), and the wide composition (UI-20) mounts the laptop set from the
+same `LiveReadoutDto` / `live.overview`. `src/main.ts` imports all six and
+`<sb-ride-header>` so their CSS ships.
+
+**Recorded gaps and conflicts (PR body).**
+
+- **Tolerance stand-in.** RC-02's `LiveReadoutDto` carries no tolerance field,
+  so the screen supplies the gauge's `tolerance-w` from
+  `gaugeToleranceW(targetW)` = `max(10 W, 5 %)` (ERG-02) — the gauge itself
+  still never computes it (UI-11). Follow-up card `t_eb98a601` tracks BE-04;
+  `liveToleranceW(live)` reads a numeric `toleranceW` on the DTO the day it
+  lands and wins over the stand-in, and the helper is deleted then.
+- **Header target vs the 2026-12-14 scale-stepper pass.** Card UI-12 puts the
+  target in the ride header at 32/600 (`LIVE-01`); the newer master moves the
+  target readout into the spacer band beside the `ScaleStepper` (24/600) and
+  the ERG|SIM switch into the header. The card is followed; UI-13 owns the
+  band and the switch.
+- **Header name.** LIVE-04 puts the current block's name in the header; the
+  `04` export itself draws the workout name, while the `DSN-15` state frames
+  draw the block label. The screen uses the block label, falling back to the
+  workout name.
+- **Phone stat size.** The master draws the six values at 24/600
+  (`--type-title-screen` at 600); `audit-2026-12-06` finding P2 proposed
+  `type.metric.large` 44/600, which is the laptop six-number ramp and does not
+  fit the 274-high stats block. The master's 24/600 keeps the frame's box.
+- **Badge count.** The master's `DSN-03 · Warm-up` frame shows a `1` pill; the
+  screen passes `count` only when more than one notice is open, so a single
+  notice renders the bare badge as on `04`.
+- **`screens.workout.title` / the route walk.** `app.test.ts` asserts the
+  ride header's `h1` as the workout route's title (the block name) and leaves
+  the route through `shell.navigate("summary")`, because the exit control
+  arrives with UI-13's action bar.
+
+Tests: `src/screens/Workout.test.ts` (the fixture render — every number in
+its row, units, gauge and bar inputs; null heart rate as `N.A.` without a unit
+and the row intact; the stale marker + age and a later fresh poll; the notice
+badge hidden / raised / standing / counted and its click emit; the tolerance
+pass-through; the free-ride greyed gauge + neutral bar; no graph element at
+this width; the helpers; the module lifecycle), the six component tests
+(`NoticeBadge`, `StatPower`, `StatTarget`, `StatTrio`, `CurrentBlock`,
+`OverviewStrip` — DOM + stylesheet contract each), `src/ride/RideHeader.test.ts`,
+`ui/tests/workout-screen-css.test.ts`, and the new `formatMetricValue`,
+`formatAge`, `formatZoneLabel` cases in `src/lib/format.test.ts`.

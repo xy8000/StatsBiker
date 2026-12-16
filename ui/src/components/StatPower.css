@@ -1,0 +1,73 @@
+/* cmp / stat-power -> StatPower
+ *
+ * Single master 360 x 128 (component-inventory 2026-12-12): label 160 x 16 at
+ * 0, 0 (11/400 in color.text.secondary); value 232 x 72 at 0, 24 (64/700/72 in
+ * color.text.primary, tabular figures — style-guide §3); unit 40 x 32 on the
+ * value's baseline (24/600 in color.text.secondary); delta 240 x 24 at 0, 104
+ * (15/400 in color.status.success — the +3 W line of the L03 exports).
+ *
+ * Fluid width (NFR-63): 360 is the master board, the cell stretches to its
+ * column and the label or delta wraps instead of clipping. [data-stale="true"]
+ * dims the value and the delta to color.text.secondary (LIVE-06, DSN-02).
+ * [hidden] is honoured explicitly for a cleared label, value, unit or delta.
+ */
+
+.sb-stat-power {
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.sb-stat-power [hidden] {
+  display: none;
+}
+
+.sb-stat-power__label {
+  /* type.caption 11/400/14 (style-guide §3). */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-stat-power__figure {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sb-stat-power__value {
+  /* type.display.metric 64/700/68 (style-guide §3). */
+  font-size: var(--type-display-metric);
+  font-weight: 700;
+  line-height: 1.0625;
+  letter-spacing: -0.01em;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-stat-power__unit {
+  /* 24/600 as the master draws it; 24 px is the screen title step. */
+  font-size: var(--type-title-screen);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-secondary);
+}
+
+.sb-stat-power__delta {
+  /* 15/400 — type.body size at the 400 weight. */
+  font-size: var(--type-body);
+  font-weight: 400;
+  line-height: 1.6;
+  color: var(--color-status-success);
+  overflow-wrap: anywhere;
+}
+
+.sb-stat-power[data-stale="true"] .sb-stat-power__value,
+.sb-stat-power[data-stale="true"] .sb-stat-power__delta {
+  color: var(--color-text-secondary);
+}

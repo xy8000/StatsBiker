@@ -165,6 +165,52 @@ export const strings = {
     // name.
     zoneProgressBar: {
       label: "Workout progress"
+    },
+    // ride composite — RideHeader (UI-12; LIVE-01, LIVE-04): the ride header
+    // of 04 Workout draws the block name (h1), the interval index and the
+    // target in watts. `interval` is the word before `n / m`; the numbers
+    // come from the DTO, so the catalogue holds no numeric copy.
+    rideHeader: {
+      interval: "INTERVAL"
+    },
+    // cmp / notice-badge — the phone notice affordance (NTC-01, NTC-02): the
+    // glyph of the warning triangle, the accessible name of the 44 x 44
+    // button, and the cleared token's default count (the master's sample `1`).
+    noticeBadge: {
+      label: "Notices",
+      mark: "!",
+      clearedCount: "1"
+    },
+    // cmp / stat-power — the master's sample copy (label, value, unit, delta).
+    statPower: {
+      label: "POWER · NOW",
+      value: "206",
+      unit: "W",
+      delta: "+3 W · effective FTP 225 W"
+    },
+    // cmp / stat-target — the master's sample copy (label, value, zone word).
+    statTarget: {
+      label: "TARGET · Z3 · ENFORCED IN ERG",
+      value: "203 W",
+      zone: "Z3"
+    },
+    // cmp / stat-trio — the three cells' master samples (HEART RATE / CADENCE
+    // / INTERVAL LEFT, each label, value and sub line).
+    statTrio: {
+      cell0: { label: "HEART RATE", value: "148", sub: "bpm" },
+      cell1: { label: "CADENCE", value: "88", sub: "rpm" },
+      cell2: { label: "INTERVAL LEFT", value: "8:30", sub: "of 10:00" }
+    },
+    // cmp / current — the current-block card's master samples.
+    currentBlock: {
+      name: "SWEET SPOT",
+      sub: "203 W · 90 % FTP",
+      duration: "10:00"
+    },
+    // cmp / overview — the strip draws the block labels from the DTO; this is
+    // its accessible name.
+    overviewStrip: {
+      label: "Workout overview"
     }
   },
   screens: {
@@ -321,10 +367,42 @@ export const strings = {
         heartRate: "Heart rate not connected — 1 more step"
       }
     },
+    // 04 Workout (UI-12): the ride header (block name, INTERVAL n / m, the
+    // target in watts), the gauge with the notice badge, the zone progress
+    // bar and the four-row / ten-number body of LIVE-01. The metric labels
+    // and the column captions are the master's drawn uppercase copy
+    // (`NOW`, `AVG`, `POWER`, `HEART RATE`, `CADENCE`, `INTERVAL LEFT`,
+    // `WORKOUT LEFT`, `STALE`); the units sit beside their numbers at 13/400.
+    // `paused` and `endWorkout` stay for the UI-13 controls card.
     workout: {
       title: "Workout",
       paused: "Paused",
-      endWorkout: "End workout"
+      endWorkout: "End workout",
+      captions: {
+        now: "NOW",
+        avg: "AVG"
+      },
+      metric: {
+        power: "POWER",
+        heartRate: "HEART RATE",
+        cadence: "CADENCE",
+        intervalLeft: "INTERVAL LEFT",
+        workoutLeft: "WORKOUT LEFT"
+      },
+      // The LIVE-06 stale marker of a source: label · STALE <age>
+      // (DSN-02 `POWER · STALE 18 s`).
+      stale: "STALE",
+      unit: {
+        power: "W",
+        heartRate: "bpm",
+        cadence: "rpm",
+        time: "min"
+      },
+      // The ride header's target words (LIVE-01 header rule; the WKT-29
+      // enforcement state rides on `enforcing`).
+      target: "TARGET",
+      enforcedInErg: "ENFORCED IN ERG",
+      notEnforced: "NOT ENFORCED"
     },
     summary: {
       title: "Ride complete",

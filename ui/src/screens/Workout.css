@@ -1,0 +1,175 @@
+/* <sb-screen-workout> — 04 Workout, the gauge screen (plan §3 order 16, UI-12).
+ *
+ * The compact/medium composition of the master `04 Workout (gauge)` (390 x
+ * 844, flex column, gap 16, padding 16): the ride header 48 high at 16, 16;
+ * the gauge 358 x 280 at 16, 80 with the notice badge in its free upper-right
+ * space (gauge-local 306, 2 — 44 x 44, 8 px inset from the right); the zone
+ * progress bar 358 x 12 at 16, 376; the stats block 358 x 274 at 16, 404.
+ *
+ * Stats block geometry measured from the master export (dark-04-workout-
+ * gauge-bands.png): the NOW / AVG captions 12/600 at 404; then per row a
+ * 11/400 label over a 24/600 value row (tabular, unit 13/400 beside it) —
+ * current at the left edge, interval average right-aligned at 320 (the label
+ * box of responsive.md is 320 of 358: a 38 px right inset on the block); the
+ * two time rows take one value each in the right column and sit 8 px below
+ * the cadence row (style-guide §10 "eight extra pixels before the first time
+ * row").
+ *
+ * The stat values are drawn at 24/600 in the master (`--type-title-screen` at
+ * weight 600). audit-2026-12-06 finding P2 proposed type.metric.large 44/600
+ * for the five workout numbers — that is the laptop six-number ramp, and
+ * three 48-high value rows plus two time rows do not fit the 274-high stats
+ * block; the master's 24/600 keeps the frame's box (PR body).
+ *
+ * Layout only: every colour, type step, radius and spacing resolves from the
+ * token layer; the gauge, the progress bar, the notice badge and the ride
+ * header are components. Fluid width (NFR-63) — the inset is the base theme's
+ * grid margin, never a typed page width, and the breakpoints live only in
+ * theme/base.css. [hidden] is honoured explicitly for the badge and for a
+ * cleared unit.
+ */
+
+.sb-screen-workout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 100dvh;
+  padding-block: var(--space-4);
+  padding-inline: var(--grid-margin);
+  color: var(--color-text-primary);
+}
+
+.sb-screen-workout [hidden] {
+  display: none;
+}
+
+/* The gauge box is the master's 358 x 280; the badge sits in its free
+ * upper-right space (gauge-local 306, 2 -> 2 px top, 8 px right inset) and is
+ * absolutely placed so its presence never moves the gauge (NFR-27). */
+.sb-screen-workout__gauge-region {
+  position: relative;
+  min-inline-size: 0;
+}
+
+.sb-screen-workout__badge {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-end: 8px;
+}
+
+/* ---- the four-row / ten-number body (LIVE-01) --------------------------- */
+
+.sb-screen-workout__stats {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  /* The master's rows are 320 wide in the 358 block (responsive.md: the
+   * 5 label rows are 320 / 250 / 410 at 358 / 288 / 448 -> 38 px inset). */
+  padding-inline-end: 38px;
+  min-inline-size: 0;
+}
+
+.sb-screen-workout__captions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-workout__caption {
+  /* type.label 12/600/16 (style-guide §3 "NOW and AVG are 12/600"). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.3334;
+  letter-spacing: 0.02em;
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-workout__caption-avg {
+  text-align: end;
+}
+
+.sb-screen-workout__row {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+/* 8 px of air before the first remaining-time row (style-guide §10). */
+.sb-screen-workout__row[data-metric="intervalLeft"] {
+  margin-block-start: var(--space-2);
+}
+
+.sb-screen-workout__label {
+  /* type.caption 11/400/14 on a 16 px label box as the master draws it
+   * (line-height 16 over 11: 1.4545). */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.4545;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-workout__values {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--space-2);
+  align-items: baseline;
+  min-inline-size: 0;
+}
+
+/* The remaining-time rows carry one value each, in the right column. */
+.sb-screen-workout__row-time .sb-screen-workout__values {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.sb-screen-workout__current,
+.sb-screen-workout__average {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-workout__average {
+  justify-content: flex-end;
+}
+
+/* 24/600 as the master draws the six values (`--type-title-screen` at the
+ * 600 weight, line height 28 over 24); tabular so a value never shifts the
+ * column sideways (style-guide §3). The 44 px value slot is the master's
+ * fixed value box beside the unit. */
+.sb-screen-workout__value {
+  min-inline-size: 44px;
+  font-size: var(--type-title-screen);
+  font-weight: 600;
+  line-height: 1.1667;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-screen-workout__current .sb-screen-workout__value {
+  text-align: start;
+}
+
+.sb-screen-workout__average .sb-screen-workout__value {
+  text-align: end;
+}
+
+.sb-screen-workout__unit {
+  /* 13/400 units beside the values (style-guide §10 "every value carries its
+   * unit in the same row"). */
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.3846;
+  color: var(--color-text-secondary);
+}
+
+/* LIVE-06: a stale source dims its current value while its label carries the
+ * `STALE <age>` marker; the other rows keep their live styling. */
+.sb-screen-workout__row[data-stale="true"] .sb-screen-workout__current .sb-screen-workout__value {
+  color: var(--color-text-secondary);
+}
