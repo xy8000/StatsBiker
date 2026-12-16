@@ -1,0 +1,67 @@
+{
+  "state": "running",
+  "workoutId": "sweet-spot-3x10",
+  "name": "Sweet Spot 3 × 10",
+  "description": "Three ten-minute blocks at sweet spot",
+  "plan": {
+    "workoutId": "sweet-spot-3x10",
+    "name": "Sweet Spot 3 × 10",
+    "repeatCount": 3,
+    "blocks": [
+      {
+        "index": 0,
+        "label": "Warm-up",
+        "kind": "warmup",
+        "durationS": 600,
+        "target": {
+          "kind": "ramp",
+          "from": { "kind": "percentFtp", "percent": 50 },
+          "to": { "kind": "percentFtp", "percent": 75 }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 1,
+        "label": "Sweet Spot",
+        "kind": "work",
+        "durationS": 600,
+        "target": {
+          "kind": "power",
+          "value": { "kind": "percentFtp", "percent": 90 }
+        },
+        "cadenceRpm": 90
+      },
+      {
+        "index": 2,
+        "label": "Recovery",
+        "kind": "recovery",
+        "durationS": 180,
+        "target": {
+          "kind": "power",
+          "value": { "kind": "percentFtp", "percent": 55 }
+        },
+        "cadenceRpm": null
+      }
+    ],
+    "totalDurationS": 2520,
+    "totalWorkKj": 540
+  },
+  "repeat": { "count": 3, "min": 1, "max": 99 },
+  "rideId": "ride-01",
+  "elapsedMs": 652000,
+  "paused": false,
+  "inLeadIn": false,
+  "blockIndex": 1,
+  "blockCount": 9,
+  "targetW": 180,
+  "writtenTargetW": 180,
+  "setpoint": "applied",
+  "enforcing": true,
+  "samples": 652,
+  "ftpW": 200,
+  "startScalePercent": 100,
+  "scalePercent": 100,
+  "effectiveFtpW": 200,
+  "canScaleUp": true,
+  "canScaleDown": true
+}

@@ -1,0 +1,464 @@
+// <sb-app-shell> — the app shell (plan §3 order 06; PLT-15, NFR-09, NFR-31).
+//
+// What the shell owns:
+//   - the route table home → choose → preRide → workout → summary and the
+//     screen registry that maps each route to a screen module
+//     (ui/src/screens/<Surface>.ts, exporting mount/update/unmount);
+//   - the screen lifecycle: mount on entering a route, unmount on leaving,
+//     update(dto) for data the shell itself delivers — on the workout route
+//     that is the SessionStateDto of the 100 ms `session_state` poll;
+//   - the poll: every 100 ms while the workout route is mounted and the
+//     session runs (NFR-09: newest sample on screen ≤ 200 ms), stopped when
+//     the route is left, when the session is no longer `running`, when a poll
+//     fails and when the shell disconnects;
+//   - `data-theme` and `data-density` on <html> (defaults dark and workout,
+//     the compact/medium density; UI-18 turns on `analysis` for the wide
+//     composition);
+//   - the dev-only `?route=…&fixture=…` harness: parseHarness() reads the
+//     query for main.ts, the route/fixture attributes select the start route
+//     and the fixture set, and a non-empty `fixture` installs the fixture
+//     transport of ui/src/fixtures/transport.ts for this mount only;
+//   - the error state: when the bridge does not answer (no Tauri global and no
+//     fixture selected) the shell renders an EmptyState with a Retry action
+//     instead of throwing.
+//
+// Routing convention: an `sb-action` bubbling from a screen whose detail
+// carries `route` (<RouteName>) navigates there; an `sb-action` named `back`
+// follows the route table's back edge; a screen may also call ctx.navigate().
+// Components never navigate — they emit `sb-action { name }` and the screen,
+// which owns the flow, decides.
+
+import "./app.css";
+import { EmptyState } from "./components/EmptyState";
+import { t } from "./copy/strings";
+import { createFixtureTransport } from "./fixtures/transport";
+import {
+  capabilities,
+  sessionState,
+  setTransport,
+  toErrorDto,
+  type ErrorDto,
+  type SessionStateDto,
+  type Transport
+} from "./ipc";
+import { SbElement } from "./lib/element";
+import * as ChooseWorkout from "./screens/ChooseWorkout";
+import * as Home from "./screens/Home";
+import * as PreRideCheck from "./screens/PreRideCheck";
+import type { RouteName, Screen, ScreenContext } from "./screens/screen";
+import * as Summary from "./screens/Summary";
+import * as Workout from "./screens/Workout";
+
+/** The route table in flow order: each route and its back edge. */
+export const ROUTE_TABLE: readonly {
+  readonly name: RouteName;
+  readonly back: RouteName | null;
+}[] = [
+  { name: "home", back: null },
+  { name: "choose", back: "home" },
+  { name: "preRide", back: "choose" },
+  { name: "workout", back: "preRide" },
+  { name: "summary", back: "home" }
+];
+
+export const ROUTES: readonly RouteName[] = ROUTE_TABLE.map((spec) => spec.name);
+
+/** The screen registry — one screen module per route (placeholders until UI-07…UI-16). */
+export const SCREENS: Record<RouteName, Screen> = {
+  home: Home,
+  choose: ChooseWorkout,
+  preRide: PreRideCheck,
+  workout: Workout,
+  summary: Summary
+};
+
+/** The poll cadence on the workout route (NFR-09: ≤ 200 ms sample-to-screen). */
+export const POLL_INTERVAL_MS = 100;
+
+const SESSION_RUNNING = "running";
+const BACK_ACTION = "back";
+const RETRY_ACTION = "retry";
+const THEME_DARK = "dark";
+const THEME_LIGHT = "light";
+const DENSITY_WORKOUT = "workout";
+const DENSITY_ANALYSIS = "analysis";
+
+type ThemeName = typeof THEME_DARK | typeof THEME_LIGHT;
+type DensityName = typeof DENSITY_WORKOUT | typeof DENSITY_ANALYSIS;
+
+/** What the `?route=…&fixture=…` dev harness contributes (both optional). */
+export interface HarnessOptions {
+  route: string;
+  fixture: string;
+}
+
+/**
+ * Read the dev harness from a query string (`?route=choose&fixture=default`).
+ * Absent parameters come back as ""; validation happens in the shell's boot,
+ * which surfaces an unknown route or fixture as the error state.
+ */
+export function parseHarness(search: string): HarnessOptions {
+  const params = new URLSearchParams(search);
+  return {
+    route: params.get("route") ?? "",
+    fixture: params.get("fixture") ?? ""
+  };
+}
+
+export function isRoute(value: string): value is RouteName {
+  return (ROUTES as readonly string[]).includes(value);
+}
+
+/** The route table's back edge, or null on the root route. */
+export function backRouteOf(route: string): RouteName | null {
+  return ROUTE_TABLE.find((spec) => spec.name === route)?.back ?? null;
+}
+
+interface ShellParts {
+  screenHost: HTMLElement;
+  errorView: EmptyState;
+}
+
+export class SbAppShell extends SbElement {
+  static observedAttributes = ["route", "fixture", "theme", "density"];
+
+  #route = "home";
+  #fixture = "";
+  #theme: ThemeName = THEME_DARK;
+  #density: DensityName = DENSITY_WORKOUT;
+
+  #booted = false;
+  #error: ErrorDto | null = null;
+  #mounted: RouteName | null = null;
+  #bootToken = 0;
+
+  #parts: ShellParts | null = null;
+  #pollTimer: ReturnType<typeof setInterval> | null = null;
+  #pollInFlight = false;
+  #pollGeneration = 0;
+
+  #connected = false;
+  #fixtureInstalled = false;
+
+  #documentThemeTouched = false;
+  #previousTheme: string | null = null;
+  #previousDensity: string | null = null;
+
+  // ---- props -------------------------------------------------------------
+
+  /** The route name; one of ROUTES, "home" until one is requested. */
+  get route(): string {
+    return this.#route;
+  }
+
+  set route(value: string) {
+    const next = value ?? "";
+    if (next === "" || next === this.#route) return;
+    // A booted shell refuses an unknown route (navigate() only takes
+    // RouteName); before boot the value is kept so boot can report it.
+    if (this.#booted && !isRoute(next)) return;
+    this.#route = next;
+    this.reflectString("route", next);
+    this.requestRender();
+  }
+
+  /** The fixture set to answer ipc from; "" means the real bridge. */
+  get fixture(): string {
+    return this.#fixture;
+  }
+
+  set fixture(value: string) {
+    const next = value ?? "";
+    if (next === this.#fixture) return;
+    this.#fixture = next;
+    if (next === "") this.removeAttribute("fixture");
+    else this.reflectString("fixture", next);
+    if (this.#connected) {
+      this.#restoreTransport();
+      void this.boot();
+    }
+  }
+
+  get theme(): ThemeName {
+    return this.#theme;
+  }
+
+  set theme(value: string) {
+    const next: ThemeName = value === THEME_LIGHT ? THEME_LIGHT : THEME_DARK;
+    if (next === this.#theme) return;
+    this.#theme = next;
+    this.reflectString("theme", next);
+    if (this.#connected) this.#applyDocumentTheme();
+    this.requestRender();
+  }
+
+  get density(): DensityName {
+    return this.#density;
+  }
+
+  set density(value: string) {
+    const next: DensityName = value === DENSITY_ANALYSIS ? DENSITY_ANALYSIS : DENSITY_WORKOUT;
+    if (next === this.#density) return;
+    this.#density = next;
+    this.reflectString("density", next);
+    if (this.#connected) this.#applyDocumentTheme();
+    this.requestRender();
+  }
+
+  /** The error the last boot or poll left the shell in, or null. */
+  get error(): ErrorDto | null {
+    return this.#error;
+  }
+
+  // ---- lifecycle ---------------------------------------------------------
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.#connected = true;
+    this.addEventListener("sb-action", this.onAction);
+    this.#applyDocumentTheme();
+    void this.boot();
+  }
+
+  disconnectedCallback(): void {
+    this.#connected = false;
+    this.removeEventListener("sb-action", this.onAction);
+    this.#bootToken += 1;
+    this.#booted = false;
+    this.#error = null;
+    this.#stopPoll();
+    this.#unmountScreen();
+    this.#restoreTransport();
+    this.#restoreDocumentTheme();
+  }
+
+  // ---- public API --------------------------------------------------------
+
+  /**
+   * Probe the bridge and enter the start route. A non-empty `fixture`
+   * installs that fixture transport before the probe; the probe is
+   * `capabilities()`, the one wrapper the shell itself needs. Any failure (no
+   * bridge, unknown fixture, unknown route) becomes the error state — boot
+   * never throws.
+   */
+  async boot(): Promise<void> {
+    const token = ++this.#bootToken;
+    this.#stopPoll();
+    this.#unmountScreen();
+    this.#error = null;
+    this.#booted = false;
+
+    if (!isRoute(this.#route)) {
+      const error: ErrorDto = { message: `unknown route: ${this.#route}`, retryable: false };
+      this.#fail(token, error);
+      return;
+    }
+
+    if (this.#fixture !== "") {
+      try {
+        const transport: Transport = createFixtureTransport(this.#fixture);
+        setTransport(transport);
+        this.#fixtureInstalled = true;
+      } catch (error: unknown) {
+        this.#fail(token, toErrorDto(error));
+        return;
+      }
+    }
+
+    try {
+      await capabilities();
+    } catch (error: unknown) {
+      this.#fail(token, toErrorDto(error));
+      return;
+    }
+
+    if (token !== this.#bootToken || !this.#connected) return;
+    this.#booted = true;
+    this.reflectString("route", this.#route);
+    this.requestRender();
+  }
+
+  /** Show another route. Navigating to the current route is a no-op. */
+  navigate(route: RouteName): void {
+    if (!isRoute(route) || route === this.#route) return;
+    this.route = route;
+  }
+
+  // ---- render ------------------------------------------------------------
+
+  protected render(): void {
+    this.classList.add("sb-app-shell");
+    const parts = this.ensureParts();
+
+    if (this.#error !== null) {
+      parts.screenHost.hidden = true;
+      parts.errorView.hidden = false;
+      parts.errorView.applyProps({
+        title: t("app.error.title"),
+        body: `${t("app.error.body")} (${this.#error.message})`,
+        actionLabel: t("app.error.retry"),
+        actionName: RETRY_ACTION
+      });
+      return;
+    }
+
+    parts.errorView.hidden = true;
+    parts.screenHost.hidden = false;
+    if (this.#booted) this.#syncScreen();
+  }
+
+  private ensureParts(): ShellParts {
+    if (this.#parts !== null) return this.#parts;
+    const screenHost = document.createElement("div");
+    screenHost.className = "sb-app-shell__screen";
+    const errorView = document.createElement("sb-empty-state") as EmptyState;
+    errorView.classList.add("sb-app-shell__error");
+    errorView.hidden = true;
+    this.replaceChildren(screenHost, errorView);
+    this.#parts = { screenHost, errorView };
+    return this.#parts;
+  }
+
+  #syncScreen(): void {
+    const host = this.#parts?.screenHost;
+    if (host === undefined || !isRoute(this.#route)) return;
+    const route: RouteName = this.#route;
+
+    if (this.#mounted === route) return;
+
+    if (this.#mounted !== null) {
+      this.#stopPoll();
+      SCREENS[this.#mounted].unmount();
+      this.#mounted = null;
+    }
+
+    const ctx: ScreenContext = { route, navigate: (next) => this.navigate(next) };
+    SCREENS[route].mount(host, ctx);
+    this.#mounted = route;
+    this.#syncPoll();
+  }
+
+  #unmountScreen(): void {
+    if (this.#mounted === null) return;
+    SCREENS[this.#mounted].unmount();
+    this.#mounted = null;
+  }
+
+  // ---- poll (NFR-09) -----------------------------------------------------
+
+  #syncPoll(): void {
+    if (this.#mounted === "workout" && this.#booted && this.#error === null) {
+      this.#startPoll();
+    } else {
+      this.#stopPoll();
+    }
+  }
+
+  #startPoll(): void {
+    if (this.#pollTimer !== null) return;
+    this.#pollGeneration += 1;
+    const generation = this.#pollGeneration;
+    this.#pollTimer = setInterval(() => void this.#pollTick(generation), POLL_INTERVAL_MS);
+    void this.#pollTick(generation);
+  }
+
+  #stopPoll(): void {
+    if (this.#pollTimer === null) return;
+    clearInterval(this.#pollTimer);
+    this.#pollTimer = null;
+    this.#pollGeneration += 1;
+    this.#pollInFlight = false;
+  }
+
+  async #pollTick(generation: number): Promise<void> {
+    if (
+      generation !== this.#pollGeneration ||
+      this.#mounted !== "workout" ||
+      this.#pollInFlight
+    ) {
+      return;
+    }
+    this.#pollInFlight = true;
+    try {
+      const dto: SessionStateDto = await sessionState();
+      if (generation !== this.#pollGeneration || this.#mounted !== "workout") return;
+      SCREENS.workout.update(dto);
+      if (dto.state !== SESSION_RUNNING) this.#stopPoll();
+    } catch (error: unknown) {
+      if (generation !== this.#pollGeneration) return;
+      this.#fail(this.#bootToken, toErrorDto(error));
+    } finally {
+      if (generation === this.#pollGeneration) this.#pollInFlight = false;
+    }
+  }
+
+  // ---- error state -------------------------------------------------------
+
+  #fail(token: number, error: ErrorDto): void {
+    if (token !== this.#bootToken) return;
+    this.#error = error;
+    this.#booted = false;
+    this.#stopPoll();
+    this.#unmountScreen();
+    this.requestRender();
+  }
+
+  // ---- actions -----------------------------------------------------------
+
+  private readonly onAction = (event: Event): void => {
+    const detail = (event as CustomEvent<unknown>).detail;
+    if (typeof detail !== "object" || detail === null) return;
+    const { name, route } = detail as { name?: unknown; route?: unknown };
+
+    if (typeof route === "string" && isRoute(route)) {
+      this.navigate(route);
+      return;
+    }
+    if (name === BACK_ACTION) {
+      const back = backRouteOf(this.#route);
+      if (back !== null) this.navigate(back);
+      return;
+    }
+    if (name === RETRY_ACTION && this.#error !== null) {
+      void this.boot();
+    }
+  };
+
+  // ---- theme / density on <html> ----------------------------------------
+
+  #applyDocumentTheme(): void {
+    const root = document.documentElement;
+    if (!this.#documentThemeTouched) {
+      this.#previousTheme = root.getAttribute("data-theme");
+      this.#previousDensity = root.getAttribute("data-density");
+      this.#documentThemeTouched = true;
+    }
+    root.setAttribute("data-theme", this.#theme);
+    root.setAttribute("data-density", this.#density);
+  }
+
+  #restoreDocumentTheme(): void {
+    if (!this.#documentThemeTouched) return;
+    const root = document.documentElement;
+    restoreAttribute(root, "data-theme", this.#previousTheme);
+    restoreAttribute(root, "data-density", this.#previousDensity);
+    this.#documentThemeTouched = false;
+  }
+
+  // ---- fixture transport -------------------------------------------------
+
+  #restoreTransport(): void {
+    if (!this.#fixtureInstalled) return;
+    setTransport(null);
+    this.#fixtureInstalled = false;
+  }
+}
+
+function restoreAttribute(element: HTMLElement, name: string, value: string | null): void {
+  if (value === null) element.removeAttribute(name);
+  else element.setAttribute(name, value);
+}
+
+if (!customElements.get("sb-app-shell")) {
+  customElements.define("sb-app-shell", SbAppShell);
+}

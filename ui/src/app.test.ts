@@ -1,0 +1,463 @@
+// <sb-app-shell> DOM tests (UI-06): the route table and screen registry, the
+// walk home → choose → preRide → workout → summary and back by emitting
+// sb-action at each step with the fixture transport, the mount/update/unmount
+// lifecycle, the 100 ms session_state poll (fake timers) that runs only on the
+// workout route and stops on unmount, data-theme / data-density on <html>, the
+// ?route=&fixture= dev harness and the error state when no bridge answers.
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  POLL_INTERVAL_MS,
+  ROUTES,
+  ROUTE_TABLE,
+  SCREENS,
+  SbAppShell,
+  backRouteOf,
+  isRoute,
+  parseHarness
+} from "./app";
+import { t } from "./copy/strings";
+import { createFixtureTransport } from "./fixtures/transport";
+import { capabilities, setTransport, type SessionStateDto, type Transport } from "./ipc";
+
+const flush = async (turns = 20): Promise<void> => {
+  for (let i = 0; i < turns; i += 1) await Promise.resolve();
+};
+
+function createShell(attributes: Record<string, string> = {}): SbAppShell {
+  const shell = document.createElement("sb-app-shell") as SbAppShell;
+  for (const [name, value] of Object.entries(attributes)) shell.setAttribute(name, value);
+  document.body.appendChild(shell);
+  return shell;
+}
+
+function click(element: Element | null): void {
+  if (element === null) throw new Error("click target missing");
+  element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+}
+
+/** A fixture transport wrapped in a call recorder. */
+function spyTransport(): { calls: string[]; transport: Transport } {
+  const fixture = createFixtureTransport("default");
+  const calls: string[] = [];
+  const transport: Transport = (command, args) => {
+    calls.push(command);
+    return fixture(command, args);
+  };
+  return { calls, transport };
+}
+
+const sessionCalls = (calls: string[]): number =>
+  calls.filter((command) => command === "session_state").length;
+
+afterEach(() => {
+  document.body.replaceChildren();
+  setTransport(null);
+  vi.useRealTimers();
+});
+
+describe("app shell route table and registry", () => {
+  it("lists the five routes in flow order with their back edges", () => {
+    expect(ROUTES).toEqual(["home", "choose", "preRide", "workout", "summary"]);
+    expect(ROUTE_TABLE.map((spec) => spec.back)).toEqual([null, "home", "choose", "preRide", "home"]);
+    expect(backRouteOf("preRide")).toBe("choose");
+    expect(backRouteOf("summary")).toBe("home");
+    expect(backRouteOf("home")).toBeNull();
+    expect(isRoute("choose")).toBe(true);
+    expect(isRoute("bogus")).toBe(false);
+  });
+
+  it("registers one screen module per route", () => {
+    for (const route of ROUTES) {
+      const screen = SCREENS[route];
+      expect(typeof screen.mount).toBe("function");
+      expect(typeof screen.update).toBe("function");
+      expect(typeof screen.unmount).toBe("function");
+    }
+  });
+});
+
+describe("app shell routes", () => {
+  it("walks home → choose → preRide → workout → summary → home with the fixture transport", async () => {
+    const shell = createShell({ fixture: "default" });
+    await flush();
+
+    expect(shell.route).toBe("home");
+    expect(shell.querySelector("sb-screen-home")).not.toBeNull();
+    click(shell.querySelector("sb-screen-home sb-button-primary"));
+    await flush();
+
+    expect(shell.getAttribute("route")).toBe("choose");
+    expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
+    expect(shell.querySelector("sb-screen-home")).toBeNull();
+    click(shell.querySelector("sb-screen-choose-workout sb-button-primary"));
+    await flush();
+
+    expect(shell.querySelector("sb-screen-pre-ride-check")).not.toBeNull();
+    click(shell.querySelector("sb-screen-pre-ride-check sb-button-primary"));
+    await flush();
+
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+    click(shell.querySelector("sb-screen-workout sb-button-primary"));
+    await flush();
+
+    expect(shell.querySelector("sb-screen-summary")).not.toBeNull();
+    click(shell.querySelector("sb-screen-summary sb-button-primary"));
+    await flush();
+
+    expect(shell.querySelector("sb-screen-home")).not.toBeNull();
+    expect(shell.querySelectorAll("sb-screen-summary").length).toBe(0);
+  });
+
+  it("walks back through the route table's back edges", async () => {
+    const shell = createShell({ fixture: "default", route: "preRide" });
+    await flush();
+    expect(shell.querySelector("sb-screen-pre-ride-check")).not.toBeNull();
+
+    click(shell.querySelector("sb-screen-pre-ride-check sb-screen-header-phone .sb-screen-header-phone__back"));
+    await flush();
+    expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
+
+    click(shell.querySelector("sb-screen-choose-workout sb-screen-header-phone .sb-screen-header-phone__back"));
+    await flush();
+    expect(shell.querySelector("sb-screen-home")).not.toBeNull();
+
+    // home is the root route: its header's back control stays hidden and
+    // "back" is a no-op
+    const back = shell.querySelector<HTMLElement>(
+      "sb-screen-home .sb-screen-header-phone__back"
+    );
+    expect(back === null || back.hidden).toBe(true);
+    shell.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "back" }, bubbles: true }));
+    await flush();
+    expect(shell.querySelector("sb-screen-home")).not.toBeNull();
+  });
+
+  it("follows a route carried in the sb-action detail", async () => {
+    const shell = createShell({ fixture: "default" });
+    await flush();
+
+    shell.querySelector("sb-screen-home sb-button-primary")?.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: "jump", route: "summary" }, bubbles: true })
+    );
+    await flush();
+    expect(shell.querySelector("sb-screen-summary")).not.toBeNull();
+
+    shell.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "back" }, bubbles: true }));
+    await flush();
+    expect(shell.querySelector("sb-screen-home")).not.toBeNull();
+  });
+
+  it("mounts one placeholder screen per route with its header title", async () => {
+    const expected = [
+      ["home", "sb-screen-home", "screens.home.title"],
+      ["choose", "sb-screen-choose-workout", "screens.chooseWorkout.title"],
+      ["preRide", "sb-screen-pre-ride-check", "screens.preRideCheck.title"],
+      ["workout", "sb-screen-workout", "screens.workout.title"],
+      ["summary", "sb-screen-summary", "screens.summary.title"]
+    ] as const;
+
+    for (const [route, tag, titleKey] of expected) {
+      const shell = createShell({ fixture: "default", route });
+      await flush();
+      const screen = shell.querySelector(tag);
+      expect(screen, route).not.toBeNull();
+      expect(screen?.getAttribute("data-route")).toBe(route);
+      expect(screen?.querySelector("h1")?.textContent).toBe(t(titleKey));
+      shell.remove();
+      await flush();
+    }
+  });
+
+  it("ignores navigate() to the current route and unknown route names", async () => {
+    const shell = createShell({ fixture: "default" });
+    await flush();
+    const home = shell.querySelector("sb-screen-home");
+
+    shell.navigate("home");
+    await flush();
+    expect(shell.querySelector("sb-screen-home")).toBe(home);
+
+    shell.navigate("bogus" as "home");
+    await flush();
+    expect(shell.querySelector("sb-screen-home")).toBe(home);
+  });
+});
+
+describe("app shell session_state poll", () => {
+  it("polls every 100 ms only on the workout route and stops when the route is left", async () => {
+    vi.useFakeTimers();
+    const { calls, transport } = spyTransport();
+    setTransport(transport);
+
+    const shell = createShell({ route: "home" });
+    await flush();
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 5);
+    expect(sessionCalls(calls)).toBe(0);
+
+    shell.navigate("workout");
+    await flush();
+    expect(sessionCalls(calls)).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS - 1);
+    expect(sessionCalls(calls)).toBe(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sessionCalls(calls)).toBe(2);
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3);
+    expect(sessionCalls(calls)).toBe(5);
+
+    shell.navigate("summary");
+    await flush();
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 5);
+    expect(sessionCalls(calls)).toBe(5);
+  });
+
+  it("starts polling when the shell boots straight into the workout route", async () => {
+    vi.useFakeTimers();
+    const { calls, transport } = spyTransport();
+    setTransport(transport);
+
+    const shell = createShell({ route: "workout" });
+    await flush();
+    expect(screen(shell, "sb-screen-workout")).toBe(true);
+    expect(sessionCalls(calls)).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(sessionCalls(calls)).toBe(2);
+  });
+
+  it("stops polling on unmount", async () => {
+    vi.useFakeTimers();
+    const { calls, transport } = spyTransport();
+    setTransport(transport);
+
+    const shell = createShell({ route: "workout" });
+    await flush();
+    expect(sessionCalls(calls)).toBe(1);
+
+    shell.remove();
+    await flush();
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 5);
+    expect(sessionCalls(calls)).toBe(1);
+  });
+
+  it("stops polling when the session is no longer running", async () => {
+    vi.useFakeTimers();
+    const fixture = createFixtureTransport("default");
+    const sample = (await fixture("session_state")) as SessionStateDto;
+    const calls: string[] = [];
+    setTransport((command, args) => {
+      calls.push(command);
+      if (command === "session_state") return Promise.resolve({ ...sample, state: "idle" });
+      return fixture(command, args);
+    });
+
+    const shell = createShell({ route: "workout" });
+    await flush();
+    expect(sessionCalls(calls)).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 5);
+    expect(sessionCalls(calls)).toBe(1);
+    expect(shell.error).toBeNull();
+
+    // an unrelated re-render does not restart the stopped poll
+    shell.theme = "light";
+    await flush();
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 2);
+    expect(sessionCalls(calls)).toBe(1);
+  });
+
+  it("delivers each polled SessionStateDto to the workout screen's update()", async () => {
+    vi.useFakeTimers();
+    const { transport } = spyTransport();
+    setTransport(transport);
+
+    const updates: unknown[] = [];
+    const original = SCREENS.workout;
+    SCREENS.workout = {
+      mount(): void {},
+      update(dto: unknown): void {
+        updates.push(dto);
+      },
+      unmount(): void {}
+    };
+
+    try {
+      const shell = createShell({ route: "workout" });
+      await flush();
+      expect(updates).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+      expect(updates).toHaveLength(2);
+      expect((updates[0] as SessionStateDto).state).toBe("running");
+      expect(shell.error).toBeNull();
+    } finally {
+      SCREENS.workout = original;
+    }
+  });
+
+  it("stops polling and shows the error state when a poll fails", async () => {
+    vi.useFakeTimers();
+    const fixture = createFixtureTransport("default");
+    const calls: string[] = [];
+    setTransport((command, args) => {
+      calls.push(command);
+      if (command === "session_state") {
+        return Promise.reject({ message: "bridge lost", retryable: false });
+      }
+      return fixture(command, args);
+    });
+
+    const shell = createShell({ route: "workout" });
+    await flush();
+
+    expect(shell.error).toEqual({ message: "bridge lost", retryable: false });
+    expect(screen(shell, "sb-screen-workout")).toBe(false);
+    expect(errorBody(shell)).toContain("bridge lost");
+
+    const after = sessionCalls(calls);
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 5);
+    expect(sessionCalls(calls)).toBe(after);
+  });
+});
+
+describe("app shell error state", () => {
+  it("renders the error state instead of throwing with no bridge and no fixture", async () => {
+    expect(window.__TAURI__).toBeUndefined();
+    const shell = createShell();
+    await flush();
+
+    expect(shell.error).toEqual({ message: "not running inside the shell", retryable: false });
+    expect(screen(shell, "sb-screen-home")).toBe(false);
+    expect(errorView(shell)?.hidden).toBe(false);
+    expect(errorTitle(shell)).toBe(t("app.error.title"));
+    expect(errorBody(shell)).toContain(t("app.error.body"));
+    expect(errorBody(shell)).toContain("not running inside the shell");
+  });
+
+  it("retries the boot from the error state's action", async () => {
+    const shell = createShell();
+    await flush();
+    expect(errorView(shell)?.hidden).toBe(false);
+
+    setTransport(createFixtureTransport("default"));
+    click(shell.querySelector(".sb-empty-state__action"));
+    await flush();
+
+    expect(shell.error).toBeNull();
+    expect(errorView(shell)?.hidden).toBe(true);
+    expect(screen(shell, "sb-screen-home")).toBe(true);
+  });
+
+  it("surfaces an unknown fixture as the error state and never installs a transport", async () => {
+    const shell = createShell({ fixture: "nope" });
+    await flush();
+
+    expect(shell.error?.message).toContain("unknown fixture: nope");
+    expect(errorView(shell)?.hidden).toBe(false);
+    await expect(capabilities()).rejects.toEqual({
+      message: "not running inside the shell",
+      retryable: false
+    });
+  });
+
+  it("surfaces an unknown route as the error state", async () => {
+    const shell = createShell({ fixture: "default", route: "bogus" });
+    await flush();
+
+    expect(shell.error?.message).toContain("unknown route: bogus");
+    expect(errorView(shell)?.hidden).toBe(false);
+    expect(shell.querySelector("sb-screen-home")).toBeNull();
+  });
+
+  it("installs the fixture transport for its own mount only", async () => {
+    const shell = createShell({ fixture: "default" });
+    await flush();
+    expect(screen(shell, "sb-screen-home")).toBe(true);
+
+    shell.remove();
+    await flush();
+    await expect(capabilities()).rejects.toEqual({
+      message: "not running inside the shell",
+      retryable: false
+    });
+  });
+
+  it("returns to the real bridge when the fixture attribute is removed", async () => {
+    const shell = createShell({ fixture: "default" });
+    await flush();
+    expect(shell.error).toBeNull();
+
+    shell.removeAttribute("fixture");
+    await flush();
+    expect(shell.error).toEqual({ message: "not running inside the shell", retryable: false });
+    expect(errorView(shell)?.hidden).toBe(false);
+
+    shell.setAttribute("fixture", "default");
+    await flush();
+    expect(shell.error).toBeNull();
+    expect(screen(shell, "sb-screen-home")).toBe(true);
+  });
+});
+
+describe("app shell theme and density", () => {
+  it("sets data-theme and data-density on the document element and restores them on disconnect", async () => {
+    const shell = createShell({ fixture: "default" });
+    await flush();
+    expect(document.documentElement.getAttribute("data-theme")).toBe("dark");
+    expect(document.documentElement.getAttribute("data-density")).toBe("workout");
+
+    shell.theme = "light";
+    shell.density = "analysis";
+    await flush();
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+    expect(document.documentElement.getAttribute("data-density")).toBe("analysis");
+    expect(shell.getAttribute("theme")).toBe("light");
+    expect(shell.getAttribute("density")).toBe("analysis");
+
+    shell.remove();
+    expect(document.documentElement.getAttribute("data-theme")).toBeNull();
+    expect(document.documentElement.getAttribute("data-density")).toBeNull();
+  });
+
+  it("takes theme and density from its attributes at connect", async () => {
+    const shell = createShell({ fixture: "default", theme: "light", density: "analysis" });
+    await flush();
+    expect(shell.theme).toBe("light");
+    expect(shell.density).toBe("analysis");
+    expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+    expect(document.documentElement.getAttribute("data-density")).toBe("analysis");
+  });
+});
+
+describe("dev harness query", () => {
+  it("reads route and fixture from the query string", () => {
+    expect(parseHarness("?route=choose&fixture=default")).toEqual({
+      route: "choose",
+      fixture: "default"
+    });
+    expect(parseHarness("?route=preRide")).toEqual({ route: "preRide", fixture: "" });
+    expect(parseHarness("?fixture=default&route=workout")).toEqual({
+      route: "workout",
+      fixture: "default"
+    });
+    expect(parseHarness("")).toEqual({ route: "", fixture: "" });
+  });
+});
+
+// ---- small DOM readers ----------------------------------------------------
+
+function screen(shell: SbAppShell, tag: string): boolean {
+  return shell.querySelector(tag) !== null;
+}
+
+function errorView(shell: SbAppShell): HTMLElement | null {
+  return shell.querySelector<HTMLElement>(".sb-app-shell__error");
+}
+
+function errorTitle(shell: SbAppShell): string | null | undefined {
+  return shell.querySelector(".sb-empty-state__title")?.textContent;
+}
+
+function errorBody(shell: SbAppShell): string | null {
+  return shell.querySelector(".sb-empty-state__body")?.textContent ?? null;
+}

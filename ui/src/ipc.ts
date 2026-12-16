@@ -8,9 +8,19 @@
 // place in the UI that reads the Tauri global, and every failure leaves as an
 // ErrorDto (`message`, `retryable`) for the screens.
 
-import type { CapabilitiesDto, ErrorDto, PairedDto } from "./ipc.generated";
+import type {
+  CapabilitiesDto,
+  ErrorDto,
+  PairedDto,
+  SessionStateDto
+} from "./ipc.generated";
 
-export type { CapabilitiesDto, ErrorDto, PairedDto } from "./ipc.generated";
+export type {
+  CapabilitiesDto,
+  ErrorDto,
+  PairedDto,
+  SessionStateDto
+} from "./ipc.generated";
 
 /**
  * One command call as the UI makes it: `command` is the Tauri command name and
@@ -73,3 +83,9 @@ export const capabilities = () => invoke<CapabilitiesDto>("capabilities");
 
 export const pairTrainer = (timeoutMs: number) =>
   invoke<PairedDto>("pair_trainer", { timeoutMs });
+
+/**
+ * The running session's full state. The app shell polls this every 100 ms
+ * while the `workout` route is mounted and the session runs (NFR-09, UI-06).
+ */
+export const sessionState = () => invoke<SessionStateDto>("session_state");

@@ -1,6 +1,8 @@
 // Entry point for the web UI. The generated token layer loads first, then the
 // hand-written semantic layer, then the base theme (reset, grid, focus,
-// motion); UI-06 replaces the shell stub with the routed <sb-app-shell>.
+// motion). The routed <sb-app-shell> (ui/src/app.ts) mounts the start route; a
+// dev-only `?route=…&fixture=…` query selects the start route and the fixture
+// set (tests, screenshots, the Playwright smoke spec of PW-01).
 import "./theme/tokens.generated.css";
 import "./theme/semantic.css";
 import "./theme/base.css";
@@ -21,10 +23,17 @@ import "./components/ListTile";
 import "./components/DeviceChip";
 import "./components/StatusChip";
 import "./components/EmptyState";
+import { SbAppShell, parseHarness } from "./app";
 
 export function mount(root: HTMLElement = document.body): void {
-  const shell = document.createElement("sb-app-shell");
-  shell.textContent = "StatsBiker";
+  const shell = document.createElement("sb-app-shell") as SbAppShell;
+
+  // The dev harness: absent parameters leave the shell on its defaults (route
+  // home, the real Tauri bridge — never the fixture transport).
+  const harness = parseHarness(window.location.search);
+  if (harness.route !== "") shell.setAttribute("route", harness.route);
+  if (harness.fixture !== "") shell.setAttribute("fixture", harness.fixture);
+
   root.appendChild(shell);
 }
 

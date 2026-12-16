@@ -1,0 +1,32 @@
+/* <sb-app-shell> — the app shell box (UI-06).
+ *
+ * The shell is the canvas: full viewport height, canvas fill, one screen
+ * region and one error region. No fixed page width (NFR-63) — the screen
+ * modules and the contract components own the column grid (.sb-grid) and the
+ * shell only gives them the height to fill.
+ *
+ * The error region is the contract EmptyState; its host toggles `hidden`, and
+ * an author display rule beats the user-agent [hidden] default, so [hidden]
+ * is honoured explicitly here.
+ */
+
+.sb-app-shell {
+  display: block;
+  min-block-size: 100dvh;
+  background-color: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+}
+
+.sb-app-shell__screen {
+  display: block;
+  min-inline-size: 0;
+}
+
+.sb-app-shell .sb-app-shell__error {
+  padding-block: var(--space-6);
+  padding-inline: var(--grid-margin);
+}
+
+.sb-app-shell [hidden] {
+  display: none;
+}
