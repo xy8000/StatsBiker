@@ -12,16 +12,16 @@ file and are verified here with numbers, §5 is report-only.
 | master children | `bottom-rule` · `back` · `title-block` · `menu-slot` → `component()` = `cmp / menu` |
 | master slot box | `1372, 10` · `44 × 44` |
 | slot dots (in the instance) | `13.5 / 20.5 / 27.5, 20.5` · `3 × 3` — identical to `cmp / menu`'s dots |
-| header copies on the page | **52** (51 screen frames + 1 sample inside `COMPONENTS`) |
+| screen-header copies on the page | **52** (51 screen frames + 1 sample inside `COMPONENTS`) |
 | copies whose `menu-slot` is a `cmp / menu` instance | **52 / 52** |
 | distinct `menu-slot` boxes across the 52 | **1** — `1372, 10, 44 × 44` |
 | distinct dot geometries across the 52 | **1** — `13.5,20.5,3,3｜20.5,20.5,3,3｜27.5,20.5,3,3` |
-| headers at `0, 0` · `1440 × 64` | **51 / 51** frames (the master sits at `0, 440` on `COMPONENTS`) |
+| screen headers at `0, 0` · `1440 × 64` | **51 / 51** frames (the master sits at `0, 440` on `COMPONENTS`) |
 | visible / hidden slots | **47 visible** screen slots, all 47 carry `open-overlay` (47 links); **4 hidden** by design (`L06 Setup`, `L02 Ready to ride`, `DSN-11 · File — laptop`, `L06 Setup · Continue — laptop`) |
 
 The record's "three plain 3×3 rectangles, not an instance" no longer holds: the master's `menu-slot`
 is the nested component, so a dot/geometry change in `cmp / menu` reaches all 52 copies. The count is
-51 frames, not eleven — the header now sits on every 1440-wide frame (24 main screens, the DSN
+51 frames, not eleven — the screen header now sits on every 1440-wide frame (24 main screens, the DSN
 states, the four laptop sheets and `L06 Setup · Continue — laptop`), and all of them were measured.
 
 ## 2 · `cmp / device-row-tile` — `358 × 48`, fluid by constraints

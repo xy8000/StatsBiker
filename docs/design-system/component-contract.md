@@ -21,6 +21,7 @@ Terms follow `docs/requirements.md`; the file's `cmp / …` names are the design
 | screen header | `cmp / screen-header`, `cmp / screen-header-phone`, `cmp / ride-topbar` | `ScreenHeader`, `ScreenHeaderPhone`, `RideTopbar` |
 | nav rail | `cmp / nav-rail` | `NavRail` |
 | bottom bar | `cmp / bottom-bar-2`, `cmp / bottom-bar-3` | `BottomBarTwoAction`, `BottomBarThreeAction` |
+| tab bar | `cmp / tab-bar` | `TabBar` |
 | dialog | `cmp / dialog`, `cmp / dialog — warning`, `cmp / dialog — danger`, `cmp / dialog — form`, `cmp / dialog-shell`, `cmp / notice-dialog` | `Dialog`, `DialogWarning`, `DialogDanger`, `DialogForm`, `DialogShell`, `NoticeDialog` |
 | sheet | `cmp / sheet`, `cmp / sheet-shell` | `Sheet`, `SheetShell` |
 | list tile | `cmp / list-tile` | `ListTile` |
@@ -75,7 +76,7 @@ Notes on the vocabulary: **scale** is always the Skalierung value (% FTP, WKT-29
 - **Tokens referenced:** `color.accent.brand`, `color.bg.subtle`, `color.bg.surface`, `color.border.subtle`, `color.status.success`, `color.text.secondary`
 - **Requirements served:** `PLT-02`, `NFR-63`
 - **Instances:** 1776 in 48 frames
-- **Notes:** Laptop navigation rail, 240x900, height fills the frame. Five nav items with icon + label, rail-foot with device rows and athlete name. History's active-bar ships visible in the master; every copy switches it.
+- **Notes:** Laptop nav rail, 240x900, height fills the frame. Five nav items with icon + label, rail-foot with device rows and athlete name. History's active-bar ships visible in the master; every copy switches it.
 
 ### `cmp / laptop-shell` → `LaptopShell`
 
@@ -86,7 +87,7 @@ Notes on the vocabulary: **scale** is always the Skalierung value (% FTP, WKT-29
 - **Nested instances:** `cmp / nav-rail`, `cmp / screen-header`, `cmp / menu`
 - **Requirements served:** `PLT-02`, `NFR-63`, `DSN-10`
 - **Instances:** 6 in 6 frames
-- **Notes:** Laptop shell: nests cmp / nav-rail and cmp / screen-header in a 1440x900 board. Only 6 instances (all DSN-10 cluster frames); the 12 base laptop screens still carry the rail and header as direct children.
+- **Notes:** Laptop shell: nests cmp / nav-rail and cmp / screen-header in a 1440x900 board. Only 6 instances (all DSN-10 cluster frames); the 12 base laptop screens still carry the nav rail and screen header as direct children.
 
 ### `cmp / ride-topbar` → `RideTopbar`
 
@@ -97,11 +98,11 @@ Notes on the vocabulary: **scale** is always the Skalierung value (% FTP, WKT-29
 - **Nested instances:** `cmp / scale-stepper`
 - **Requirements served:** `WKT-26`, `WKT-29`
 - **Instances:** 120 in 20 frames
-- **Notes:** Laptop ride header, 1440x64: exit glyph, workout name, and a nested cmp / scale-stepper (1226, 4). Carries the in-ride scale control required by WKT-29.
+- **Notes:** Laptop screen header, 1440x64: exit glyph, workout name, and a nested cmp / scale-stepper (1226, 4). Carries the in-ride scale control required by WKT-29.
 
 ### `cmp / tab-bar` → `TabBar`
 
-- **Term / kind:** bottom bar · single master · 390 × 56
+- **Term / kind:** tab bar · single master · 390 × 56
 - **States present:** `default` (no variant property)
 - **Overridable text:** `tab-1/label` (11/400, "Home") · `tab-2/label` (11/400, "Workouts") · `tab-3/label` (11/400, "History") · `tab-4/label` (11/400, "Profile")
 - **Tokens referenced:** `color.accent.brand`, `color.bg.surface`, `color.border.subtle`, `color.text.secondary`
@@ -117,7 +118,7 @@ Notes on the vocabulary: **scale** is always the Skalierung value (% FTP, WKT-29
 - **Tokens referenced:** `color.accent.brand`, `color.accent.on-brand`, `color.bg.surface`, `color.border.strong`, `color.border.subtle`, `color.text.primary`
 - **Requirements served:** `PLT-15`, `PLT-16`, `LIVE-12`, `WKT-12`, `DATA-05`, `DSN-05`
 - **Instances:** 168 in 24 frames
-- **Notes:** Phone action bar with two slots (slot-secondary, slot-primary), 390x88, 18/600 labels. Carries Back/GO (three-tap path), Quit/Done (summary), Continue/End (paused) and Cancel/action (sheets).
+- **Notes:** Phone bottom bar with two slots (slot-secondary, slot-primary), 390x88, 18/600 labels. Carries Back/GO (three-tap path), Quit/Done (summary), Continue/End (paused) and Cancel/action (sheets).
 
 ### `cmp / bottom-bar-3` → `BottomBarThreeAction`
 
@@ -127,7 +128,7 @@ Notes on the vocabulary: **scale** is always the Skalierung value (% FTP, WKT-29
 - **Tokens referenced:** `color.accent.brand`, `color.accent.on-brand`, `color.bg.surface`, `color.border.strong`, `color.border.subtle`, `color.text.primary`
 - **Requirements served:** `LIVE-04`, `WKT-12`, `LIVE-12`, `DSN-02`, `DSN-03`
 - **Instances:** 81 in 9 frames
-- **Notes:** Phone action bar with three slots (slot-prev, slot-primary, slot-next), 390x88. Used on the ride screens and every ride-state frame (Back / Pause / Next).
+- **Notes:** Phone bottom bar with three slots (slot-prev, slot-primary, slot-next), 390x88. Used on the ride screens and every ride-state frame (Back / Pause / Next).
 
 ### `cmp / focus-ring` → `FocusRing`
 
@@ -404,7 +405,7 @@ Notes on the vocabulary: **scale** is always the Skalierung value (% FTP, WKT-29
 - **Nested instances:** `cmp / notice-dialog`
 - **Requirements served:** `NTC-02`, `SYNC-05`, `DATA-07`, `DATA-10`, `DSN-07`, `DSN-10`
 - **Instances:** 20 in 10 frames
-- **Notes:** Modal shell, 390x844: scrim + centred card that nests the dialog/notice-dialog instance (named card). 20 instances across 10 dialog frames - the shell every phone dialog sits in.
+- **Notes:** Dialog shell, 390x844: scrim + centred card that nests the dialog/notice-dialog instance (named card). 20 instances across 10 dialog frames - the shell every phone dialog sits in.
 
 ### `cmp / sheet` → `Sheet`
 
@@ -428,7 +429,7 @@ Notes on the vocabulary: **scale** is always the Skalierung value (% FTP, WKT-29
 - **Nested instances:** `cmp / sheet`
 - **Requirements served:** `SYNC-05`, `SYNC-08`, `DATA-05`, `DSN-07`
 - **Instances:** 20 in 10 frames
-- **Notes:** Sheet modal shell, 390x844: scrim + nested cmp / sheet instance (named sheet). 20 instances across 10 sheet frames.
+- **Notes:** Sheet shell, 390x844: scrim + nested cmp / sheet instance (named sheet). 20 instances across 10 sheet frames.
 
 ### `cmp / detail-panel` → `DetailPanel`
 
@@ -637,7 +638,7 @@ Notes on the vocabulary: **scale** is always the Skalierung value (% FTP, WKT-29
 - **Tokens referenced:** `color.accent.brand`, `color.border.subtle`, `color.status.success`, `color.text.primary`, `color.text.secondary`
 - **Requirements served:** `DEV-11`, `DSN-01`, `DSN-04`, `PLT-15`
 - **Instances:** 48 in 3 frames
-- **Notes:** Device tile row, 358x48, fluid by constraints (320/480 measured 2026-12-16): name, meta, state. 48 instances: DSN-04 Pre-start, DSN-01 Pair nearby, sheet / Pair as control phone.
+- **Notes:** Device row, 358x48, fluid by constraints (320/480 measured 2026-12-16): name, meta, state. 48 instances: DSN-04 Pre-start, DSN-01 Pair nearby, sheet / Pair as control phone.
 
 ### `cmp / device-table-row` → `DeviceTableRow`
 

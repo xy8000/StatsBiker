@@ -299,7 +299,7 @@
         "instances": 1776,
         "framesPresentIn": 48
       },
-      "notes": "Laptop navigation rail, 240x900, height fills the frame. Five nav items with icon + label, rail-foot with device rows and athlete name. History's active-bar ships visible in the master; every copy switches it."
+      "notes": "Laptop nav rail, 240x900, height fills the frame. Five nav items with icon + label, rail-foot with device rows and athlete name. History's active-bar ships visible in the master; every copy switches it."
     },
     {
       "designName": "cmp / laptop-shell",
@@ -461,7 +461,7 @@
         "instances": 6,
         "framesPresentIn": 6
       },
-      "notes": "Laptop shell: nests cmp / nav-rail and cmp / screen-header in a 1440x900 board. Only 6 instances (all DSN-10 cluster frames); the 12 base laptop screens still carry the rail and header as direct children."
+      "notes": "Laptop shell: nests cmp / nav-rail and cmp / screen-header in a 1440x900 board. Only 6 instances (all DSN-10 cluster frames); the 12 base laptop screens still carry the nav rail and screen header as direct children."
     },
     {
       "designName": "cmp / ride-topbar",
@@ -546,14 +546,14 @@
         "instances": 120,
         "framesPresentIn": 20
       },
-      "notes": "Laptop ride header, 1440x64: exit glyph, workout name, and a nested cmp / scale-stepper (1226, 4). Carries the in-ride scale control required by WKT-29."
+      "notes": "Laptop screen header, 1440x64: exit glyph, workout name, and a nested cmp / scale-stepper (1226, 4). Carries the in-ride scale control required by WKT-29."
     },
     {
       "designName": "cmp / tab-bar",
       "libraryPath": "cmp",
       "libraryName": "tab-bar",
       "codeName": "TabBar",
-      "term": "bottom bar",
+      "term": "tab bar",
       "kind": "single",
       "box": {
         "w": 390,
@@ -661,7 +661,7 @@
         "instances": 168,
         "framesPresentIn": 24
       },
-      "notes": "Phone action bar with two slots (slot-secondary, slot-primary), 390x88, 18/600 labels. Carries Back/GO (three-tap path), Quit/Done (summary), Continue/End (paused) and Cancel/action (sheets)."
+      "notes": "Phone bottom bar with two slots (slot-secondary, slot-primary), 390x88, 18/600 labels. Carries Back/GO (three-tap path), Quit/Done (summary), Continue/End (paused) and Cancel/action (sheets)."
     },
     {
       "designName": "cmp / bottom-bar-3",
@@ -722,7 +722,7 @@
         "instances": 81,
         "framesPresentIn": 9
       },
-      "notes": "Phone action bar with three slots (slot-prev, slot-primary, slot-next), 390x88. Used on the ride screens and every ride-state frame (Back / Pause / Next)."
+      "notes": "Phone bottom bar with three slots (slot-prev, slot-primary, slot-next), 390x88. Used on the ride screens and every ride-state frame (Back / Pause / Next)."
     },
     {
       "designName": "cmp / focus-ring",
@@ -2656,7 +2656,7 @@
         "instances": 20,
         "framesPresentIn": 10
       },
-      "notes": "Modal shell, 390x844: scrim + centred card that nests the dialog/notice-dialog instance (named card). 20 instances across 10 dialog frames - the shell every phone dialog sits in."
+      "notes": "Dialog shell, 390x844: scrim + centred card that nests the dialog/notice-dialog instance (named card). 20 instances across 10 dialog frames - the shell every phone dialog sits in."
     },
     {
       "designName": "cmp / sheet",
@@ -2872,7 +2872,7 @@
         "instances": 20,
         "framesPresentIn": 10
       },
-      "notes": "Sheet modal shell, 390x844: scrim + nested cmp / sheet instance (named sheet). 20 instances across 10 sheet frames."
+      "notes": "Sheet shell, 390x844: scrim + nested cmp / sheet instance (named sheet). 20 instances across 10 sheet frames."
     },
     {
       "designName": "cmp / detail-panel",
@@ -4259,7 +4259,7 @@
         "instances": 48,
         "framesPresentIn": 3
       },
-      "notes": "Device tile row, 358x48, fluid by constraints (320/480 measured 2026-12-16): name, meta, state. 48 instances: DSN-04 Pre-start, DSN-01 Pair nearby, sheet / Pair as control phone."
+      "notes": "Device row, 358x48, fluid by constraints (320/480 measured 2026-12-16): name, meta, state. 48 instances: DSN-04 Pre-start, DSN-01 Pair nearby, sheet / Pair as control phone."
     },
     {
       "designName": "cmp / device-table-row",
