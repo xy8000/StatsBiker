@@ -43,6 +43,27 @@
     "totalDurationS": 360,
     "totalWorkKj": 50
   },
+  "profile": {
+    "blocks": [
+      {
+        "index": 0,
+        "label": "Warm-up",
+        "kind": "warmup",
+        "durationS": 300,
+        "heightPermille": 625,
+        "cadenceRpm": null
+      },
+      {
+        "index": 1,
+        "label": "Work",
+        "kind": "work",
+        "durationS": 60,
+        "heightPermille": 1000,
+        "cadenceRpm": 90
+      }
+    ],
+    "repeat": null
+  },
   "repeat": null,
   "ftpW": 200,
   "startScalePercent": 100,

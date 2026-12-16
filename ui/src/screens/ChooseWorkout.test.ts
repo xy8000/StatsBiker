@@ -5,21 +5,19 @@
 // set_repeats with the duration taken from the returned PreRideDto (WKT-10),
 // the estimates without a load figure (Q18 = a), the Choose route (PLT-15),
 // the library-error dialog carrying the count only (WKT-13), the read error
-// and retry path, and the profile projection helper.
+// and retry path, and the profile taken from the PreRideDto as returned.
 //
 // The token lint scans this file too (it sits under ui/src), so it carries no
 // colour literal and no custom-property reference.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import chooseWorkoutFixture from "../../tests/fixtures/choose-workout.json";
-import setRepeatsFixture from "../../tests/fixtures/set-repeats.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import { t } from "../copy/strings";
 import {
   setTransport,
   type ErrorDto,
   type PreRideDto,
-  type TargetDto,
   type WorkoutLibraryDto
 } from "../ipc";
 import { formatDuration, formatKj } from "../lib/format";
@@ -27,7 +25,6 @@ import {
   CHOOSE_WORKOUT_ACTIONS,
   ScreenChooseWorkout,
   SLOT_MINUTES,
-  profileFromPreRide,
   rowMeta,
   slotHeading
 } from "./ChooseWorkout";
@@ -55,15 +52,37 @@ function preRideFor(
   const work = base.plan.blocks[1];
   const recovery = base.plan.blocks[2];
   const cool = base.plan.blocks[base.plan.blocks.length - 1];
-  if (warm === undefined || work === undefined || recovery === undefined || cool === undefined) {
+  const profileBlocks = base.profile.blocks;
+  const pWarm = profileBlocks[0];
+  const pWork = profileBlocks[1];
+  const pRecovery = profileBlocks[2];
+  const pCool = profileBlocks[profileBlocks.length - 1];
+  if (
+    warm === undefined ||
+    work === undefined ||
+    recovery === undefined ||
+    cool === undefined ||
+    pWarm === undefined ||
+    pWork === undefined ||
+    pRecovery === undefined ||
+    pCool === undefined
+  ) {
     throw new Error("choose-workout fixture shape changed");
   }
   const blocks = [{ ...warm, index: 0 }];
+  const shapedProfile = [{ ...pWarm, index: 0 }];
   for (let repetition = 0; repetition < count; repetition += 1) {
     blocks.push({ ...work, index: blocks.length });
-    if (repetition < count - 1) blocks.push({ ...recovery, index: blocks.length });
+    shapedProfile.push({ ...pWork, index: shapedProfile.length });
+    if (repetition < count - 1) {
+      blocks.push({ ...recovery, index: blocks.length });
+      shapedProfile.push({ ...pRecovery, index: shapedProfile.length });
+    }
   }
   blocks.push({ ...cool, index: blocks.length });
+  shapedProfile.push({ ...pCool, index: shapedProfile.length });
+  const span = base.profile.repeat;
+  const after = span === null ? 0 : profileBlocks.length - (span.firstIndex + span.blockCount);
   return {
     ...base,
     plan: {
@@ -72,6 +91,17 @@ function preRideFor(
       blocks,
       totalDurationS,
       totalWorkKj: 400 + count * 40
+    },
+    profile: {
+      blocks: shapedProfile,
+      repeat:
+        span === null
+          ? null
+          : {
+              firstIndex: span.firstIndex,
+              blockCount: shapedProfile.length - span.firstIndex - after,
+              times: count
+            }
     },
     repeat: { count, min: 1, max: 99 }
   };
@@ -407,7 +437,12 @@ describe("choose screen detail", () => {
 
   it("shows no repeat stepper for a template without a repeat group", async () => {
     const base = preRideFor(3);
-    const noRepeat: PreRideDto = { ...base, repeat: null, plan: { ...base.plan, repeatCount: null } };
+    const noRepeat: PreRideDto = {
+      ...base,
+      repeat: null,
+      plan: { ...base.plan, repeatCount: null },
+      profile: { blocks: base.profile.blocks, repeat: null }
+    };
     installTransport({ choose: () => Promise.resolve(noRepeat) });
     const screen = await renderDto(libraryFixture());
     click(rowOf(screen, "starter-the-long-ride").querySelector("sb-list-tile"));
@@ -416,6 +451,28 @@ describe("choose screen detail", () => {
     const controls = screen.querySelector<HTMLElement>(".sb-screen-choose-workout__controls");
     expect(controls?.hidden).toBe(true);
     expect(derivedDuration(screen)).toBe(formatDuration(3000 * 1000));
+  });
+
+  it("draws the profile on the PreRideDto instead of projecting the plan", async () => {
+    const base = preRideFor(3);
+    const fourBlocks = base.profile.blocks.slice(0, 4).map((block, index) => ({
+      ...block,
+      index
+    }));
+    const fromCore: PreRideDto = {
+      ...base,
+      profile: { blocks: fourBlocks, repeat: { firstIndex: 1, blockCount: 2, times: 7 } }
+    };
+    installTransport({ choose: () => Promise.resolve(fromCore) });
+    const screen = await renderDto(libraryFixture());
+    click(rowOf(screen, "starter-sweet-spot-3x10").querySelector("sb-list-tile"));
+    await flush();
+
+    const open = detail(screen);
+    expect(open?.querySelectorAll(".sb-workout-profile__block")).toHaveLength(4);
+    expect(
+      open?.querySelector(".sb-workout-profile__repeat-count")?.textContent
+    ).toBe("×7");
   });
 
   it("shows the detail error state with a retry that re-opens the row", async () => {
@@ -574,94 +631,10 @@ describe("choose screen helpers", () => {
     ]);
   });
 
-  it("profileFromPreRide maps percent, absolute watts and ramps to heightPermille", () => {
-    const dto = libraryFixture();
-    const template = dto.slots[1]?.workouts[0];
-    if (template === undefined) throw new Error("template missing");
-    const preRide = preRideFor(3);
-    preRide.plan.blocks[0] = {
-      ...preRide.plan.blocks[0]!,
-      target: { kind: "ramp", from: { kind: "percentFtp", percent: 55 }, to: { kind: "percentFtp", percent: 65 } }
-    };
-    preRide.plan.blocks[1] = {
-      ...preRide.plan.blocks[1]!,
-      target: { kind: "power", value: { kind: "watts", watts: 198 } }
-    };
-    preRide.plan.blocks[2] = {
-      ...preRide.plan.blocks[2]!,
-      target: { kind: "power", value: { kind: "percentFtp", percent: 60 } }
-    };
-
-    const profile = profileFromPreRide(preRide, template);
-    expect(profile.blocks.map((block) => block.heightPermille)).toEqual([
-      600,
-      880,
-      600,
-      900,
-      600,
-      900,
-      500
-    ]);
-    expect(profile.repeat).toEqual({ firstIndex: 1, blockCount: 5, times: 3 });
-
-    // A larger plan grows the repeat bracket to the blocks between warm-up
-    // and cool-down — read off the DTO's plan, not scaled from the count.
-    const expanded = profileFromPreRide(preRideFor(4), template);
-    expect(expanded.blocks).toHaveLength(9);
-    expect(expanded.repeat).toEqual({ firstIndex: 1, blockCount: 7, times: 4 });
-  });
-
-  it("profileFromPreRide keeps the repeat null when the template has no repeat group", () => {
-    const dto = libraryFixture();
-    const template = dto.slots[3]?.workouts[0];
-    if (template === undefined) throw new Error("template missing");
-    const base = preRideFor(1);
-    const noRepeat: PreRideDto = {
-      ...base,
-      plan: { ...base.plan, repeatCount: null }
-    };
-    expect(profileFromPreRide(noRepeat, template).repeat).toBeNull();
-  });
-
-  it("reads the same plan the set-repeats fixture describes", () => {
-    const repeated = structuredClone(setRepeatsFixture) as unknown as PreRideDto;
-    const dto = libraryFixture();
-    const template = dto.slots[1]?.workouts[0];
-    if (template === undefined) throw new Error("template missing");
-    const profile = profileFromPreRide(repeated, template);
-    expect(profile.blocks).toHaveLength(repeated.plan.blocks.length);
-    expect(profile.repeat).toEqual({ firstIndex: 1, blockCount: 7, times: 4 });
-  });
-
-  it("keeps the target mapping a pure function of the DTO", () => {
-    const ftpTarget = (target: TargetDto, ftpW: number): number => {
-      const template = {
-        id: "x",
-        name: "x",
-        description: "",
-        starter: false,
-        slotMinutes: null,
-        durationS: 60,
-        blockCount: 1,
-        repeat: null,
-        profile: { blocks: [], repeat: null }
-      };
-      const preRide: PreRideDto = {
-        ...basePreRide(),
-        ftpW,
-        plan: {
-          ...basePreRide().plan,
-          repeatCount: null,
-          blocks: [
-            { index: 0, label: "x", kind: "work", durationS: 60, target, cadenceRpm: null }
-          ]
-        },
-        repeat: null
-      };
-      return profileFromPreRide(preRide, template).blocks[0]?.heightPermille ?? -1;
-    };
-    expect(ftpTarget({ kind: "power", value: { kind: "percentFtp", percent: 88 } }, 225)).toBe(880);
-    expect(ftpTarget({ kind: "power", value: { kind: "watts", watts: 225 } }, 225)).toBe(1000);
-    expect(ftpTarget({ kind: "power", value: { kind: "watts", watts: 100 } }, 0)).toBe(0);
+  it("reads the plan and profile the set-repeats fixture describes", () => {
+    const repeated = preRideFor(4);
+    expect(repeated.plan.blocks).toHaveLength(9);
+    expect(repeated.profile.blocks).toHaveLength(9);
+    expect(repeated.profile.repeat).toEqual({ firstIndex: 1, blockCount: 7, times: 4 });
   });
 });

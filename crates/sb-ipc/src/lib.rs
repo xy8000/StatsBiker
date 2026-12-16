@@ -360,12 +360,13 @@ pub struct PlanDto {
     pub total_work_kj: u32,
 }
 
-/// The pre-ride check after `Choose` (tap 2, PLT-15): the plan plus the FTP,
-/// the stored start scale `n0` and the effective FTP at Start, the control
-/// mode carried into the ride (WKT-17), one device line per device (DEV-05,
-/// DEV-11) and the metrics no ready device supplies (§8.6 "3 + 1"). No
-/// `maxHrBpm` in v0.1 (Q19 = a — it arrives with ANA-12 in v0.4) and no load
-/// figure (Q18 = a).
+/// The pre-ride check after `Choose` (tap 2, PLT-15): the plan plus its
+/// render-ready profile (WKT-03, WKT-04, WKT-06, WKT-10 — rebuilt by
+/// `set_repeats` with the adjusted repeat span), the FTP, the stored start
+/// scale `n0` and the effective FTP at Start, the control mode carried into
+/// the ride (WKT-17), one device line per device (DEV-05, DEV-11) and the
+/// metrics no ready device supplies (§8.6 "3 + 1"). No `maxHrBpm` in v0.1
+/// (Q19 = a — it arrives with ANA-12 in v0.4) and no load figure (Q18 = a).
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -374,6 +375,7 @@ pub struct PreRideDto {
     pub name: String,
     pub description: String,
     pub plan: PlanDto,
+    pub profile: WorkoutProfileDto,
     pub repeat: Option<RepeatControlDto>,
     pub ftp_w: u16,
     pub start_scale_percent: u16,
@@ -989,6 +991,7 @@ pub fn pre_ride_dto(view: &PreRideView, context: PreRideContext) -> PreRideDto {
         name: view.name.clone(),
         description: view.description.clone(),
         plan: plan_dto(&view.plan, view.total_work_kj),
+        profile: profile_dto(&view.plan, &view.template, view.ftp),
         repeat: view.repeat.as_ref().map(RepeatControlDto::from),
         ftp_w: view.ftp.value(),
         start_scale_percent: view.start_scale_percent,

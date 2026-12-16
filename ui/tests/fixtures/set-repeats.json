@@ -137,6 +137,87 @@
     "totalDurationS": 3720,
     "totalWorkKj": 653
   },
+  "profile": {
+    "blocks": [
+      {
+        "index": 0,
+        "label": "Warm-up",
+        "kind": "warmup",
+        "durationS": 600,
+        "heightPermille": 660,
+        "cadenceRpm": null
+      },
+      {
+        "index": 1,
+        "label": "10 min at 90 %",
+        "kind": "work",
+        "durationS": 600,
+        "heightPermille": 900,
+        "cadenceRpm": null
+      },
+      {
+        "index": 2,
+        "label": "2 min at 60 %",
+        "kind": "recovery",
+        "durationS": 120,
+        "heightPermille": 600,
+        "cadenceRpm": null
+      },
+      {
+        "index": 3,
+        "label": "10 min at 90 %",
+        "kind": "work",
+        "durationS": 600,
+        "heightPermille": 900,
+        "cadenceRpm": null
+      },
+      {
+        "index": 4,
+        "label": "2 min at 60 %",
+        "kind": "recovery",
+        "durationS": 120,
+        "heightPermille": 600,
+        "cadenceRpm": null
+      },
+      {
+        "index": 5,
+        "label": "10 min at 90 %",
+        "kind": "work",
+        "durationS": 600,
+        "heightPermille": 900,
+        "cadenceRpm": null
+      },
+      {
+        "index": 6,
+        "label": "2 min at 60 %",
+        "kind": "recovery",
+        "durationS": 120,
+        "heightPermille": 600,
+        "cadenceRpm": null
+      },
+      {
+        "index": 7,
+        "label": "10 min at 90 %",
+        "kind": "work",
+        "durationS": 600,
+        "heightPermille": 900,
+        "cadenceRpm": null
+      },
+      {
+        "index": 8,
+        "label": "Cool-down",
+        "kind": "cooldown",
+        "durationS": 360,
+        "heightPermille": 500,
+        "cadenceRpm": null
+      }
+    ],
+    "repeat": {
+      "firstIndex": 1,
+      "blockCount": 7,
+      "times": 4
+    }
+  },
   "repeat": {
     "count": 4,
     "min": 1,

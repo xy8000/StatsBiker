@@ -114,6 +114,7 @@ fn pre_ride_view() -> PreRideView {
         workout_id: template.id.clone(),
         name: template.name.clone(),
         description: template.description.clone(),
+        template,
         repeat: None,
         plan,
         ftp: scale.base(),
