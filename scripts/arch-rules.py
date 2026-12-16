@@ -82,6 +82,13 @@ TABLE: dict[str, dict] = {
         "banned": ["tauri", "serde"],
         "why": "the radio adapter: btleplug and its runtime stop here (PLT-18, NFR-56)",
     },
+    "sb-adapter-sim": {
+        "layer": 3,
+        "internal": {"sb-domain", "sb-ports"},
+        "external": set(),
+        "banned": ["btleplug", "tauri", "serde"],
+        "why": "the deterministic fault simulator (NFR-26): ports only, no radio, no clock, no I/O (W2)",
+    },
     "sb-adapter-store": {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},

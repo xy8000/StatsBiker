@@ -1,0 +1,15 @@
+[package]
+name = "sb-adapter-sim"
+description = "Deterministic fault simulator behind TrainerPort (NFR-26): no radio, no clock, no I/O."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# No third-party dependency: the simulator is a pure implementation of the
+# port trait (PLT-18, NFR-26). It never names a radio stack, a runtime or a
+# serialiser, and R3 keeps it that way.
+[dependencies]
+sb-domain = { workspace = true }
+sb-ports = { workspace = true }

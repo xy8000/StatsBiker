@@ -1,0 +1,25 @@
+//! Simulator adapter (NFR-26, W2), behind `sb_ports::TrainerPort`.
+//!
+//! One deterministic trainer for the whole product: CI runs the feature-level
+//! device tests and the three-tap end-to-end path against it, with no radio,
+//! no clock and no I/O. It implements the same port trait as
+//! `sb-adapter-ble`, so swapping the adapter changes no line above the port
+//! (PLT-18, NFR-56).
+//!
+//! Determinism is the contract of this crate:
+//!
+//! * sample timestamps advance by [`SAMPLE_INTERVAL_MS`] from zero and never
+//!   read a clock; `poll_sample` ignores its wait,
+//! * power follows the last accepted ERG target, cadence and heart rate are
+//!   the fixed profile values (configurable once, at construction),
+//! * NFR-26's scripted faults (connect, drop, delay, malformed, permission
+//!   loss) are consumed in order by the port call they affect.
+
+#![forbid(unsafe_code)]
+
+pub mod sim;
+
+pub use sim::{
+    DEFAULT_CADENCE_RPM, DEFAULT_DEVICE_ID, DEFAULT_HEART_RATE_BPM, DEFAULT_NAME, Fault,
+    SAMPLE_INTERVAL_MS, SimTrainer,
+};

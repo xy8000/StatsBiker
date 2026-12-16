@@ -9,13 +9,14 @@
 
 ## 1. Workspace layout
 
-There are ten crates in one Cargo workspace — nine libraries under `crates/` and the laptop shell under `apps/laptop/src-tauri` — plus one web-asset package. The arrow is the dependency direction and it only ever points inwards.
+There are eleven crates in one Cargo workspace — ten libraries under `crates/` and the laptop shell under `apps/laptop/src-tauri` — plus one web-asset package. The arrow is the dependency direction and it only ever points inwards.
 
 ```
 L4  sb-shell-laptop ── apps/laptop/src-tauri ── composition root, commands, SystemClock
       │
       ├── sb-ipc (serde) ────────────┐
       ├── sb-adapter-ble (btleplug) ─┤
+      ├── sb-adapter-sim ────────────┤
       ├── sb-adapter-store (serde) ──┤
       ├── sb-adapter-sync ───────────┤
       ├── sb-adapter-export ─────────┤
@@ -39,13 +40,14 @@ ui/  ── web assets, no Cargo manifest, speaks only sb-ipc DTOs
 | `sb-testkit` | 2 | `FakeTrainer`, `InMemoryLog`, `ManualClock`. A dev-dependency **only**; never in a product binary. | `sb-domain`, `sb-ports` | — | complete for W1 |
 | `sb-ipc` | 3 | The serialisable command/event surface for the web UI. The only crate where a ride becomes JSON. | `sb-domain`, `sb-app` | `serde`, `ts-rs` | complete for W1 read path |
 | `sb-adapter-ble` | 3 | `btleplug`/FTMS behind `TrainerPort`. Worker thread owns the runtime; the FTMS parser. Also `NoRadio` for builds without a radio. | `sb-domain`, `sb-ports` | `thiserror`, `btleplug`, `tokio`, `tokio-stream` | scan/connect/control/target/notify implemented; needs a device for W1 acceptance |
+| `sb-adapter-sim` | 3 | Deterministic fault simulator behind `TrainerPort` (NFR-26): fixed sample profile, power follows the accepted target, scripted connect/drop/delay/malformed/permission-loss faults. No radio, no clock, no I/O. | `sb-domain`, `sb-ports` | — | W2 simulator; the shell wires it behind the `sim` feature |
 | `sb-adapter-store` | 3 | Append-only ride log: one file per ride, one line per sample, one `sync_data` per batch. Owns the on-disk format. | `sb-domain`, `sb-ports` | `thiserror`, `serde`, `serde_json` | complete for W1 (file log) |
 | `sb-adapter-sync` | 3 | Destination policy: stable `external_id`, retry ladder (SYNC-06), permanent-vs-retryable outcomes. | `sb-domain`, `sb-ports` | — | policy only; transport lands W5 |
 | `sb-adapter-export` | 3 | CSV today; FIT/TCX in W4. Reads committed samples, writes bytes, nothing reads back. | `sb-domain`, `sb-ports` | — | CSV implemented; FIT/TCX return `Unavailable` |
 | `sb-shell-laptop` | 4 | Laptop composition root (`wire()`), Tauri commands, `SystemClock` (the runtime adapter for time). Lives at `apps/laptop/src-tauri`; the **only** crate that may name `tauri`, and the only place that chooses an adapter. | `sb-domain`, `sb-ports`, `sb-app`, `sb-ipc`, `sb-adapter-store`, `sb-adapter-ble` | `tauri`, `tauri-build` (build script only) | composition tested; window behind `--features shell` |
 | `ui/` | — | Web assets (TypeScript/HTML) served by Tauri. **Not a crate**: it has no Cargo manifest and no vocabulary from the core except `sb-ipc` DTOs over Tauri commands. | — | npm toolchain | placeholder |
 
-Two crates named by the requirement set are declared ahead of their wave and stay out of the graph until then: **`sb-adapter-bridge`** (PLT-18's laptop bridge, W2) and **`sb-adapter-sim`** (NFR-26 fault simulator, W2). Adding either is a two-line change to the table and its dependency set in `scripts/arch-rules.py` — the checker fails until the table is updated, which is the intended friction. The phone (`apps/phone/src-tauri`, `sb-shell-phone`) and TV (`apps/tv/src-tauri`, `sb-shell-tv`, v0.6) shells follow the same rule (Q2 = b): their directories are reserved under `apps/` and their rows enter this table when the crates enter the tree. **`sb-cluster`** (W6) and the optional `apps/node` binary (reserved for v0.5, Q11 = b) are also not in the graph yet.
+One crate named by the requirement set is declared ahead of its wave and stays out of the graph until then: **`sb-adapter-bridge`** (PLT-18's laptop bridge, W2). Adding it is a two-line change to the table and its dependency set in `scripts/arch-rules.py` — the checker fails until the table is updated, which is the intended friction. **`sb-adapter-sim`** (NFR-26 fault simulator, W2) entered the graph with its crate in `crates/sb-adapter-sim`. The phone (`apps/phone/src-tauri`, `sb-shell-phone`) and TV (`apps/tv/src-tauri`, `sb-shell-tv`, v0.6) shells follow the same rule (Q2 = b): their directories are reserved under `apps/` and their rows enter this table when the crates enter the tree. **`sb-cluster`** (W6) and the optional `apps/node` binary (reserved for v0.5, Q11 = b) are also not in the graph yet.
 
 **Adding a crate** is a checklist, not a judgement call:
 
