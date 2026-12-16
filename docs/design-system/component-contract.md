@@ -448,7 +448,7 @@ Notes on the vocabulary: **scale** is always the Skalierung value (% FTP, WKT-29
 - **Variant property:** `BP` → Wide (736 × 460), Medium (552 × 460), Compact (358 × 240) (3 variant masters)
 - **States present:** `Wide`, `Medium`, `Compact` (3 variant masters; library default `BP=Compact`)
 - **Overridable text:** `panel-label` (11/600, "PROFILE · 88 % FTP") · `panel-meta` (11/400, "60:00 · 3 × 10") · `axis-power-unit` (11/400, "Power (W)") · `tick-0` (11/400, "0") · `tick-50` (11/400, "50") · `tick-100` (11/400, "100") · `tick-150` (11/400, "150") · `tick-200` (11/400, "200") · `tick-250` (11/400, "250")
-- **Text changed per variant:** `Wide`: panel-label="PROFILE · 3 × 10 MIN AT 88 % FTP"; panel-meta="60:00 · 512 kJ · load 62" · `Medium`: panel-label="PROFILE · 3 × 10 MIN AT 88 % FTP"; panel-meta="60:00 · 512 kJ · load 62"
+- **Text changed per variant:** `Wide`: panel-label="PROFILE · 3 × 10 MIN AT 88 % FTP"; panel-meta="60:00 · 512 kJ" · `Medium`: panel-label="PROFILE · 3 × 10 MIN AT 88 % FTP"; panel-meta="60:00 · 512 kJ"
 - **Tokens per variant:** identical in every variant (`color.bg.surface`, `color.border.subtle`, `color.text.secondary`)
 - **Tokens referenced:** `color.bg.surface`, `color.border.subtle`, `color.text.secondary`
 - **Requirements served:** `WKT-04`, `DSN-04`
