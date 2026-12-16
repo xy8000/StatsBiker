@@ -1,0 +1,7 @@
+{
+  "deviceId": "kickr-01",
+  "control": true,
+  "power": true,
+  "cadence": true,
+  "elapsedMs": 1240
+}

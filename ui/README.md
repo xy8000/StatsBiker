@@ -388,3 +388,111 @@ passes when it draws the optional action — not a fallback, because the slot
 ships hidden. Fixtures live in `ui/tests/fixtures/{bottom-bar-two-action,
 bottom-bar-three-action,section-label,list-tile,device-chip,status-chip,
 empty-state}.ts` and import their copy through `t()`.
+
+## App shell, routes and the fixture harness (UI-06)
+
+`src/app.ts` defines `<sb-app-shell>` — the in-memory router, the screen
+registry and the render loop (PLT-15, NFR-09, NFR-31). There is no URL
+routing; the screen modules live under `src/screens/` and the only query the
+shell reads is the dev harness below.
+
+### Route table and screen registry
+
+| Route | Screen module | Screen element | Back | Placeholder until |
+|---|---|---|---|---|
+| `home` | `src/screens/Home.ts` | `<sb-screen-home>` | — (root) | UI-07 (`01 Home`) |
+| `choose` | `src/screens/ChooseWorkout.ts` | `<sb-screen-choose-workout>` | `home` | UI-09 (`02 Choose workout`) |
+| `preRide` | `src/screens/PreRideCheck.ts` | `<sb-screen-pre-ride-check>` | `choose` | UI-10 (`03 Pre-ride check`) |
+| `workout` | `src/screens/Workout.ts` | `<sb-screen-workout>` | `preRide` | UI-11…UI-14 (`04 Workout`) |
+| `summary` | `src/screens/Summary.ts` | `<sb-screen-summary>` | `home` | UI-15/UI-16 (`05 Summary`) |
+
+`ROUTE_TABLE` holds the flow order with each route's back edge; `SCREENS`
+maps every route to its screen module. A **screen module** exports three
+functions (plan §2.4): `mount(root, ctx)`, `update(dto)` and `unmount()`.
+The shell hands `mount` its own `.sb-app-shell__screen` host and a
+`ScreenContext` (`{ route, navigate }`), calls `unmount()` before mounting
+the next route, and calls `update(dto)` with the DTO it delivers itself — on
+`workout` that is the polled `SessionStateDto`. Screens own their state,
+call the `src/ipc.ts` wrappers themselves and never touch the Tauri global.
+
+Until a screen card lands, the five modules are placeholders built from one
+shared factory (`src/screens/placeholder.ts` + `placeholder.css`): the
+contract `ScreenHeaderPhone` (title, plus the back control on routes with a
+parent) over the one `ButtonPrimary` that walks to the next route of the flow
+`home → choose → preRide → workout → summary → home`. Each card replaces its
+module's body with the real surface.
+
+### Routing convention
+
+* an `sb-action` bubbling from a screen whose detail carries `route` (a
+  `<RouteName>`) navigates there;
+* an `sb-action` named `back` follows the route table's back edge (the
+  headers' back button emits exactly that, so every screen gets back for
+  free);
+* a screen may also call `ctx.navigate(route)` for flow logic it owns
+  (e.g. after an async end-of-ride step).
+
+Components never navigate: they emit `sb-action { name }` and the screen,
+which owns the flow, decides. Navigating to the current route is a no-op.
+
+### The 100 ms `session_state` poll (NFR-09)
+
+While the `workout` route is mounted and the session runs, the shell calls
+`sessionState()` (`src/ipc.ts`, command `session_state`) immediately on
+entering the route and then every `POLL_INTERVAL_MS` (100 ms), handing each
+`SessionStateDto` to the workout screen's `update(dto)`. The poll stops when
+the route is left, when the session state is no longer `running`, when a
+poll fails (the failure becomes the shell's error state) and when the shell
+disconnects. No other route polls: everything else fetches on mount.
+
+### `data-theme` and `data-density`
+
+The shell mirrors its `theme` (`dark` default, `light` supported) and
+`density` (`workout` default — the compact/medium density; `analysis` for the
+wide laptop composition of UI-18) on `<html>` as `data-theme` /
+`data-density`, where `semantic.css` and `base.css` bind them. On disconnect
+the previous document values are restored.
+
+### Fixture transport and the `?route=&fixture=` dev harness
+
+`src/fixtures/transport.ts` builds a `Transport` that answers every wrapper
+of `src/ipc.ts` from the JSON fixtures in `ui/tests/fixtures/*.json`
+(`capabilities.json`, `paired.json`, `session-state.json`) and hands out a
+fresh copy per call. A command without a fixture rejects with an `ErrorDto`.
+It is **never** the default transport: the shell installs it only when a
+`fixture` set is named on the shell element, which `main.ts` fills from the
+query, and `setTransport(null)` restores the Tauri bridge when the shell
+disconnects. A build of the desktop app has no query, so it always runs on
+the bridge.
+
+```txt
+npm run dev                                   # then open:
+http://localhost:5173/?route=home&fixture=default
+http://localhost:5173/?route=workout&fixture=default
+
+npm run build && npx vite preview --port 4173 # the built dist, same query
+```
+
+| Parameter | Values | Meaning |
+|---|---|---|
+| `route` | `home`, `choose`, `preRide`, `workout`, `summary` | start route (default `home`) |
+| `fixture` | a set name from `FIXTURE_SETS` (`default`) | answer ipc from the fixtures for this mount |
+
+An unknown route or fixture shows the error state with the diagnostic in its
+body. `parseHarness(search)` reads the query; the shell's `route` and
+`fixture` attributes are the seam tests use.
+
+### The error state
+
+The boot probe is `capabilities()`. When no bridge answers — no
+`window.__TAURI__` and no fixture selected — the shell renders the contract
+`EmptyState` (`app.error.title` / `app.error.body`) with a `Retry` action
+(`app.error.retry`) that re-runs the boot; it never throws or leaves an
+unhandled rejection. The same state reports an unknown fixture or route and a
+failed `session_state` poll.
+
+### Catalogue additions — `src/copy/strings.ts`
+
+`app.error.{title, body, retry}` for the error state and the screen titles
+`screens.home.title`, `screens.workout.title`, `screens.summary.title`
+(`Ride complete`), `screens.chooseWorkout.choose` used by the placeholders.

@@ -9,7 +9,15 @@
 
 export const strings = {
   app: {
-    name: "StatsBiker"
+    name: "StatsBiker",
+    // The shell's error state (UI-06): shown when the bridge does not answer
+    // (no Tauri global and no fixture selected). `retry` is the label of the
+    // EmptyState action that re-runs the boot probe.
+    error: {
+      title: "Could not reach the app shell",
+      body: "The desktop bridge did not answer.",
+      retry: "Retry"
+    }
   },
   common: {
     notAvailable: "N.A.",
@@ -95,21 +103,25 @@ export const strings = {
   },
   screens: {
     home: {
+      title: "Home",
       startWorkout: "Start workout",
       freeRide: "Free ride"
     },
     chooseWorkout: {
-      title: "Choose workout"
+      title: "Choose workout",
+      choose: "Choose"
     },
     preRideCheck: {
       title: "Ready to ride",
       go: "GO"
     },
     workout: {
+      title: "Workout",
       paused: "Paused",
       endWorkout: "End workout"
     },
     summary: {
+      title: "Ride complete",
       done: "Done",
       quit: "Quit"
     }

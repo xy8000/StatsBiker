@@ -1,0 +1,57 @@
+// Fixture transport (UI-06) — answers every wrapper of ipc.ts from the JSON
+// fixtures in ui/tests/fixtures/, for the `?fixture=…` dev harness, the
+// Playwright smoke spec (PW-01) and DOM tests.
+//
+// It is never the default transport: the app shell installs it only when a
+// fixture set is explicitly selected (`<sb-app-shell fixture="default">`,
+// which main.ts fills from `?fixture=default`), and setTransport(null)
+// restores the Tauri bridge when the shell disconnects.
+//
+// One fixture set maps a Tauri command name to the DTO its wrapper returns.
+// A command the set does not cover rejects with an ErrorDto, so a screen that
+// calls a wrapper the fixtures lack fails loudly instead of hanging; and each
+// call hands out a fresh copy, so a screen that mutates a DTO cannot poison
+// the next poll.
+
+import capabilitiesFixture from "../../tests/fixtures/capabilities.json";
+import pairedFixture from "../../tests/fixtures/paired.json";
+import sessionStateFixture from "../../tests/fixtures/session-state.json";
+import type { ErrorDto, Transport } from "../ipc";
+
+/** The fixture sets a `?fixture=` value may name. */
+export const FIXTURE_SETS = ["default"] as const;
+
+export type FixtureSetName = (typeof FIXTURE_SETS)[number];
+
+const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
+  default: {
+    capabilities: capabilitiesFixture,
+    pair_trainer: pairedFixture,
+    session_state: sessionStateFixture
+  }
+};
+
+export function isFixtureSetName(value: string): value is FixtureSetName {
+  return (FIXTURE_SETS as readonly string[]).includes(value);
+}
+
+/**
+ * Build the transport that answers one fixture set. An unknown set name
+ * throws, so the shell can surface it as its error state.
+ */
+export function createFixtureTransport(name: string): Transport {
+  if (!isFixtureSetName(name)) {
+    throw new Error(`unknown fixture: ${name}`);
+  }
+  const table = FIXTURES[name];
+  return (command) => {
+    if (!Object.prototype.hasOwnProperty.call(table, command)) {
+      const error: ErrorDto = {
+        message: `no fixture for command: ${command}`,
+        retryable: false
+      };
+      return Promise.reject(error);
+    }
+    return Promise.resolve(structuredClone(table[command]));
+  };
+}

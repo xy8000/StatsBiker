@@ -1,0 +1,19 @@
+/* Placeholder screen body (UI-06) — one layout for the five routes until
+ * UI-07 … UI-16 replace each screen module with the real surface. The header
+ * is the contract ScreenHeaderPhone, the one action is the contract
+ * ButtonPrimary. Fluid width, no fixed page width (NFR-63): the inset comes
+ * from the base theme's grid margin, never from a typed page width. */
+
+.sb-screen {
+  display: block;
+  min-inline-size: 0;
+}
+
+.sb-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-4);
+  padding-block: var(--space-5);
+  padding-inline: var(--grid-margin);
+}

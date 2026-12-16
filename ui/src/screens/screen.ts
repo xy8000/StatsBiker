@@ -1,0 +1,29 @@
+// Screen module contract (plan §2.4 "Screens", UI-06).
+//
+// Every module under ui/src/screens/ exports three functions the app shell
+// drives — mount(root, ctx), update(dto), unmount() — so a screen module is
+// the object registered in the shell's screen registry. A screen owns its
+// state: it renders its `<sb-screen-<surface>>` element into the `root` the
+// shell hands it, calls the ipc.ts wrappers itself, and asks for a route
+// change either by emitting an `sb-action` whose detail carries `route`
+// (components emit the action, the screen decides the flow) or through
+// ctx.navigate(route) for flow logic it owns itself.
+
+/** The five routes of the in-memory route table: home → choose → preRide → workout → summary. */
+export type RouteName = "home" | "choose" | "preRide" | "workout" | "summary";
+
+export interface ScreenContext {
+  /** The route this screen is mounted for. */
+  readonly route: RouteName;
+  /** Ask the shell to show another route. */
+  navigate(route: RouteName): void;
+}
+
+export interface Screen {
+  /** Render the screen into `root` (the shell's screen host). */
+  mount(root: HTMLElement, ctx: ScreenContext): void;
+  /** Receive the DTO the shell delivers (the polled SessionStateDto on `workout`). */
+  update(dto: unknown): void;
+  /** Remove everything mount created; the shell calls it before the next mount. */
+  unmount(): void;
+}
