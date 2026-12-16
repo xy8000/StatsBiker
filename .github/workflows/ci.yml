@@ -12,6 +12,9 @@ name: ci
 #           apps/laptop/src-tauri/tests/three_tap.rs over the shell's `sim`
 #           feature (sb-adapter-sim, no webview); the `e2e` job runs it on every
 #           PR on Linux (Q10 = b, NFR-64, PLT-15).
+#   Q23 = a the `ui` job runs the type gate (tsc --noEmit), the DOM tests
+#           (Vitest + happy-dom) and the Vite build that writes ui/dist
+#           (frontendDist of the laptop shell).
 
 on:
   pull_request:
@@ -57,6 +60,35 @@ jobs:
 
       - name: Contract generator self-test (fixture; no network)
         run: python3 scripts/read-components.py --self-test
+
+  # UI-01 (Q23 = a): type gate, DOM tests over happy-dom and the Vite build in
+  # one job on every PR. `npm ci` needs the committed ui/package-lock.json.
+  ui:
+    name: ui (types, DOM tests, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check (tsc --noEmit)
+        run: npm run check
+
+      - name: DOM tests (Vitest + happy-dom)
+        run: npm test
+
+      - name: Build (ui/dist/index.html + hashed assets)
+        run: npm run build
 
   # NFR-64 / PLT-15, NFR-31: the primary three-tap path (Start workout ->
   # Choose workout -> GO -> session running) over the shell's composition root
