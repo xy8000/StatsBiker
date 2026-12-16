@@ -14,9 +14,12 @@
 // the next poll.
 
 import capabilitiesFixture from "../../tests/fixtures/capabilities.json";
+import chooseWorkoutFixture from "../../tests/fixtures/choose-workout.json";
 import homeStateFixture from "../../tests/fixtures/home-state.json";
 import pairedFixture from "../../tests/fixtures/paired.json";
 import sessionStateFixture from "../../tests/fixtures/session-state.json";
+import setRepeatsFixture from "../../tests/fixtures/set-repeats.json";
+import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import type { ErrorDto, Transport } from "../ipc";
 
 /** The fixture sets a `?fixture=` value may name. */
@@ -29,7 +32,10 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
     capabilities: capabilitiesFixture,
     home_state: homeStateFixture,
     pair_trainer: pairedFixture,
-    session_state: sessionStateFixture
+    session_state: sessionStateFixture,
+    workout_library: workoutLibraryFixture,
+    choose_workout: chooseWorkoutFixture,
+    set_repeats: setRepeatsFixture
   }
 };
 

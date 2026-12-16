@@ -1,0 +1,233 @@
+/* <sb-screen-choose-workout> — 02 Choose workout (plan §3 order 13, UI-09).
+ *
+ * The compact/medium composition: the contract ScreenHeaderPhone over the
+ * library (YOUR WORKOUTS, then the 30 / 60 / 90 / 120 slot groups), each row
+ * a surface card holding the contract ListTile and the generated thumbnail
+ * profile (WKT-03/27), and the in-place detail block under an opened row
+ * (full profile, repeat Stepper, derived duration, estimate block, Choose).
+ * The library-error dialog sits on a scrim over the still-visible list
+ * (style-guide §18: the only surface that may cover the screen).
+ *
+ * Layout only: every colour, type step, radius and spacing resolves from the
+ * token layer; the rows, labels, stepper, buttons and dialog are the contract
+ * components. Fluid width (NFR-63) — the inset is the base theme's grid
+ * margin, never a typed page width, and the breakpoints live only in
+ * theme/base.css.
+ *
+ * [hidden] is honoured explicitly: the author display rules below would
+ * otherwise override the user-agent default for the hidden attribute.
+ */
+
+.sb-screen-choose-workout {
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  min-inline-size: 0;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-choose-workout [hidden] {
+  display: none;
+}
+
+.sb-screen-choose-workout__header {
+  padding-block-start: var(--space-4);
+  padding-inline: var(--grid-margin);
+}
+
+.sb-screen-choose-workout__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-block: var(--space-4) var(--space-6);
+  padding-inline: var(--grid-margin);
+}
+
+.sb-screen-choose-workout__library {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-inline-size: 0;
+}
+
+.sb-screen-choose-workout__group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-choose-workout__rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+/* The one-line empty state of a group (WKT-27): every slot keeps its heading
+ * and says so in one sentence instead of disappearing. */
+.sb-screen-choose-workout__empty {
+  margin: 0;
+  font-size: var(--type-body-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* One library row: the ListTile over the thumbnail profile inside one
+ * surface card (style-guide §17: name, meta line, then the 326 x 72 preview
+ * under it; radius 8, content inset 16). */
+.sb-screen-choose-workout__row {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  background-color: var(--color-bg-surface);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+/* The pre-selected row (PLT-15 §8.6): the `Preselected` status word on the
+ * tile plus the 3 px accent bar at the row's leading edge — a second mark
+ * beside the word, never colour alone (style-guide §20 rule 3). */
+.sb-screen-choose-workout__row[data-preselected="true"] {
+  box-shadow: inset 3px 0 0 var(--color-accent-brand);
+}
+
+.sb-screen-choose-workout__thumb {
+  padding-block-end: var(--space-4);
+  padding-inline: var(--space-4);
+}
+
+/* The in-place detail block under an opened row (DSN-04 detail family):
+ * one surface step below the tile, separated by the 1 px border.subtle rule.
+ * The full profile spans the card edge to edge (the design's 358 x 240 panel
+ * at the content column); every other block sits on the 16 px content inset. */
+.sb-screen-choose-workout__detail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-block: var(--space-4);
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+.sb-screen-choose-workout__detail-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+
+.sb-screen-choose-workout__detail-content > * {
+  padding-inline: var(--space-4);
+}
+
+.sb-screen-choose-workout__detail-content > .sb-screen-choose-workout__detail-profile {
+  padding-inline: 0;
+}
+
+.sb-screen-choose-workout__detail-error {
+  padding-inline: var(--space-4);
+}
+
+.sb-screen-choose-workout__detail-profile {
+  min-inline-size: 0;
+}
+
+.sb-screen-choose-workout__controls {
+  display: flex;
+  min-inline-size: 0;
+}
+
+/* The derived duration of WKT-07: a value with the `from the repeat count`
+ * caption, never an input (there is no duration control). */
+.sb-screen-choose-workout__derived {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sb-screen-choose-workout__derived-label,
+.sb-screen-choose-workout__estimate-label {
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  text-transform: uppercase;
+}
+
+.sb-screen-choose-workout__derived-value {
+  font-size: var(--type-metric-medium);
+  font-weight: 600;
+  line-height: 1.125;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-choose-workout__derived-caption {
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+}
+
+/* The estimate block (WKT-09, Q18 = a): duration and total work in kJ only —
+ * no load column, no load figure. */
+.sb-screen-choose-workout__estimate {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background-color: var(--color-bg-canvas);
+  border-radius: var(--radius-md);
+  min-inline-size: 0;
+}
+
+.sb-screen-choose-workout__estimate-row {
+  display: flex;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.sb-screen-choose-workout__estimate-cell {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sb-screen-choose-workout__estimate-value {
+  font-size: var(--type-title-screen);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* The primary action spans the content column like the design's 358 x 56
+ * Choose button (the stretch of the column plus the 16 px content inset). */
+.sb-screen-choose-workout__detail-content > sb-button-primary {
+  margin-inline: var(--space-4);
+}
+
+/* The WKT-13 dialog scrim: color.overlay.scrim over the live library, the
+ * card centred with the grid margin at each side. */
+.sb-screen-choose-workout__scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-block: var(--space-4);
+  padding-inline: var(--grid-margin);
+  background-color: var(--color-overlay-scrim);
+}
+
+.sb-screen-choose-workout__error {
+  padding-block: var(--space-6);
+  padding-inline: var(--grid-margin);
+}

@@ -108,6 +108,29 @@ export const strings = {
       title: "Nothing here yet",
       body: "What you add appears here.",
       actionLabel: "Clear filter"
+    },
+    // cmp / stepper — the master's sample texts (label FTP, value 225 unit W,
+    // bounds "150 – 300 W") and the two glyphs. `decrease`/`increase` are the
+    // accessible-name verbs of the − / + controls.
+    stepper: {
+      label: "FTP",
+      unit: "W",
+      bounds: "150 – 300 W",
+      glyphMinus: "−",
+      glyphPlus: "+",
+      decrease: "Decrease",
+      increase: "Increase"
+    },
+    // cmp / dialog — form — the master's sample texts: title, body line, the
+    // close glyph, the accessible name of that close control and the two
+    // action labels of the split row (secondary left, primary right).
+    dialogForm: {
+      title: "Dialog title",
+      body: "Dialog body",
+      closeGlyph: "✕",
+      closeLabel: "Close",
+      primary: "Primary",
+      secondary: "Cancel"
     }
   },
   screens: {
@@ -163,9 +186,52 @@ export const strings = {
         startFresh: "Start fresh"
       }
     },
+    // 02 Choose workout (UI-09): the library grouped by the time the athlete
+    // has (WKT-27), the in-place detail (WKT-06/WKT-07/WKT-09), the repeat
+    // stepper (`1..99`, a disabled control at the bounds — no error text,
+    // WKT-08) and the library-error dialog that carries the count only
+    // (`Could not load 4 files` over `4 of 8 templates`, WKT-13).
     chooseWorkout: {
       title: "Choose workout",
-      choose: "Choose"
+      choose: "Choose",
+      // YOUR WORKOUTS is the athlete's own templates, always above the slots.
+      yourWorkouts: "Your workouts",
+      noOwnWorkouts: "No workouts of your own yet",
+      // The four starter slots of WKT-27, in order; a heading is a section
+      // label (uppercased by CSS).
+      slots: {
+        m30: "30 minutes",
+        m60: "60 minutes",
+        m90: "90 minutes",
+        m120: "120 minutes"
+      },
+      emptySlot: "Nothing for this slot",
+      // Markers and the row meta line: real duration, block count, repeat
+      // count (singular/plural so a one-block or one-repeat row reads right).
+      preselected: "Preselected",
+      blockOne: "block",
+      blockOther: "blocks",
+      repeatOne: "repeat",
+      repeatOther: "repeats",
+      // The detail block: the repeat stepper, the derived duration with its
+      // `from the repeat count` caption (WKT-07) and the estimate block
+      // (duration and work kJ only — no load figure, Q18 = a; WKT-09).
+      repeatsLabel: "Repeats",
+      repeatUnit: "×",
+      durationLabel: "Duration",
+      durationCaption: "from the repeat count",
+      estimateLabel: "Estimate · no ride yet",
+      estimateDuration: "Duration",
+      estimateWork: "Work",
+      // The WKT-13 dialog: `Could not load 4 files` over `4 of 8 templates`,
+      // one OK action, no per-file reason.
+      loadError: {
+        title: "Could not load",
+        files: "files",
+        of: "of",
+        templates: "templates",
+        action: "OK"
+      }
     },
     preRideCheck: {
       title: "Ready to ride",

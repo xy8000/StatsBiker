@@ -11,7 +11,7 @@ import {
   createFixtureTransport,
   isFixtureSetName
 } from "./transport";
-import { capabilities, setTransport, type CapabilitiesDto, type HomeDto, type PairedDto, type SessionStateDto } from "../ipc";
+import { capabilities, setTransport, type CapabilitiesDto, type HomeDto, type PairedDto, type PreRideDto, type SessionStateDto, type WorkoutLibraryDto } from "../ipc";
 
 /** The Tauri command names ipc.ts wraps: every `invoke<Dto>("command"` call. */
 function wrappedCommands(): string[] {
@@ -36,7 +36,15 @@ describe("fixture transport", () => {
 
   it("answers every wrapper in ipc.ts from the JSON fixtures", async () => {
     const commands = wrappedCommands();
-    expect(commands).toEqual(["capabilities", "home_state", "pair_trainer", "session_state"]);
+    expect(commands).toEqual([
+      "capabilities",
+      "home_state",
+      "pair_trainer",
+      "session_state",
+      "workout_library",
+      "choose_workout",
+      "set_repeats"
+    ]);
 
     const transport = createFixtureTransport("default");
     for (const command of commands) {
@@ -65,6 +73,27 @@ describe("fixture transport", () => {
     expect(session.state).toBe("running");
     expect(session.plan?.workoutId).toBe(session.workoutId);
     expect(session.blockCount).toBeGreaterThan(0);
+
+    // The chooser set (UI-09): the library carries the same pre-selected row
+    // the home read names, and the chosen plan's repeat count grows on
+    // set_repeats.
+    const library = (await transport("workout_library")) as WorkoutLibraryDto;
+    expect(library.slots.map((slot) => slot.slotMinutes)).toEqual([30, 60, 90, 120]);
+    expect(library.preselectedId).toBe(home.preselectedId);
+    const preselected = library.slots
+      .flatMap((slot) => slot.workouts)
+      .find((row) => row.id === library.preselectedId);
+    expect(preselected?.profile.blocks.length).toBe(preselected?.blockCount);
+
+    const chosen = (await transport("choose_workout", { workoutId: home.preselectedId })) as PreRideDto;
+    expect(chosen.workoutId).toBe(home.preselectedId);
+    expect(chosen.plan.totalDurationS).toBeGreaterThan(0);
+    expect(chosen.repeat?.count).toBe(3);
+
+    const repeated = (await transport("set_repeats", { count: 4 })) as PreRideDto;
+    expect(repeated.repeat?.count).toBe(4);
+    expect(repeated.plan.totalDurationS).toBeGreaterThan(chosen.plan.totalDurationS);
+    expect(repeated.plan.blocks.length).toBeGreaterThan(chosen.plan.blocks.length);
   });
 
   it("rejects a command without a fixture as a non-retryable ErrorDto", async () => {

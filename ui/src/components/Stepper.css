@@ -1,0 +1,116 @@
+/* cmp / stepper -> Stepper
+ *
+ * Master 190 x 96: label 11/400 over one control group [− | value slot | +]
+ * with the bounds line 11/400 under it (style-guide §16: "a stepper is one
+ * group, not three parts on a shelf" — − 44, gap 8, value slot 86, gap 8,
+ * + 44 = 190). The − / + hit areas are the 44 x 44 floor of NFR-63, radius
+ * sm, transparent fill, color.border.strong outline, glyph 18/600 in
+ * color.text.primary.
+ *
+ * Type sizes resolve from the ramp: the value is --type-metric-medium
+ * (32/600, style-guide §16 — the master draws 24/600, recorded in the PR
+ * body), the unit --type-small (13/400, the contract's value-slot/unit
+ * step), label and bounds --type-caption (11/400). The unit sits on the
+ * value's baseline as a trailing run, never as a separate box.
+ *
+ * At a bound the control is a native disabled button: the glyph dims to
+ * color.text.disabled and the border keeps color.border.strong (the master's
+ * at-bound variant binds the same three tokens as default).
+ *
+ * [hidden] is honoured explicitly for the collapsed label/unit/bounds lines.
+ */
+
+.sb-stepper {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  inline-size: auto;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  color: var(--color-text-primary);
+}
+
+.sb-stepper [hidden] {
+  display: none;
+}
+
+.sb-stepper__label {
+  margin: 0;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-stepper__controls {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* 44 x 44 hit area (style-guide §16; NFR-63 target floor). */
+.sb-stepper__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 44px;
+  block-size: 44px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--color-text-primary);
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--easing-standard),
+    border-color var(--motion-fast) var(--easing-standard);
+}
+
+.sb-stepper__button[disabled] {
+  color: var(--color-text-disabled);
+  cursor: default;
+}
+
+/* 18 px glyph of the contract (18/600): the ramp's section-title step. */
+.sb-stepper__glyph {
+  font-size: var(--type-title-section);
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* 86 px value slot of the 190 px group: 44 + 8 + 86 + 8 + 44. */
+.sb-stepper__value-slot {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: var(--space-1);
+  inline-size: 86px;
+  min-block-size: 44px;
+  padding-block-start: var(--space-2);
+}
+
+.sb-stepper__value {
+  font-size: var(--type-metric-medium);
+  font-weight: 600;
+  line-height: 1;
+  color: var(--color-text-primary);
+}
+
+.sb-stepper__unit {
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1;
+  color: var(--color-text-secondary);
+}
+
+.sb-stepper__bounds {
+  margin: 0;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}

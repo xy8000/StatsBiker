@@ -90,7 +90,11 @@ describe("app shell routes", () => {
     expect(shell.getAttribute("route")).toBe("choose");
     expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
     expect(shell.querySelector("sb-screen-home")).toBeNull();
-    click(shell.querySelector("sb-screen-choose-workout sb-button-primary"));
+    // Tap 2 (PLT-15): tap the library row to open its detail, then Choose.
+    click(shell.querySelector("sb-screen-choose-workout .sb-screen-choose-workout__row sb-list-tile"));
+    await flush();
+    expect(shell.querySelector("sb-screen-choose-workout .sb-screen-choose-workout__detail")).not.toBeNull();
+    click(shell.querySelector("sb-screen-choose-workout .sb-screen-choose-workout__detail-content > sb-button-primary"));
     await flush();
 
     expect(shell.querySelector("sb-screen-pre-ride-check")).not.toBeNull();
@@ -148,7 +152,7 @@ describe("app shell routes", () => {
     expect(shell.querySelector("sb-screen-home")).not.toBeNull();
   });
 
-  it("mounts one placeholder screen per route with its header title", async () => {
+  it("mounts one screen per route with its header title", async () => {
     const expected = [
       ["home", "sb-screen-home", "screens.home.title"],
       ["choose", "sb-screen-choose-workout", "screens.chooseWorkout.title"],
