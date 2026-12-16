@@ -102,3 +102,56 @@ literals are still banned in `base.css`):
   every density token. Control heights follow NFR-63: 56 px touch
   (`data-density="workout"`), 40 px pointer (`data-density="analysis"`), with a
   44 px `--density-target-min` floor in analysis and 56 px in workout.
+
+## Component base, copy and transport (UI-03)
+
+### `src/lib/element.ts` — `SbElement`
+
+Every component in `src/components/` extends `SbElement` (light DOM, no shadow
+root). The custom element itself is the component root and carries the class
+`.sb-<component-kebab>`; there is no wrapper element.
+
+| Concern | Contract |
+|---|---|
+| Attribute/property reflection | `static observedAttributes` lists the attributes; `static booleanAttributes` lists the presence-means-true ones (`disabled`). An attribute assignment writes the camelCase property (`data-count` → `dataCount`); a property setter reflects back via `reflectString` / `reflectBoolean` and **early-returns when the value is unchanged** (that keeps the round trip finite). |
+| Rendering | `render()` is the only DOM writer. `requestRender()` coalesces any number of prop/attribute changes in one tick into a single `render()` on the next microtask; `connectedCallback` schedules one too. |
+| Props | `applyProps({ label, disabled, … })` assigns through the typed property setters (so attributes reflect) and lands in the same one batched render. `undefined` values are skipped. |
+| Events | `emit(name, detail)` dispatches a bubbling `CustomEvent`. User actions are `sb-action` with `{ name }` in `detail`; components never call `ipc.ts` — screens own state. |
+
+### `src/copy/strings.ts` — the one catalogue
+
+One English catalogue for the client (PLT-19, NFR-57), grouped by component and
+screen (`components.*`, `screens.*`, `common.*`). `t("screens.home.startWorkout")`
+resolves a dotted key and throws on an unknown key or a group path. No
+component or screen carries literal copy; a component's default copy (for
+example `components.buttonPrimary.label`, the master sample `Save`) also comes
+from here. `ui/tests/fixtures/` fixtures import the catalogue the same way.
+
+### `src/lib/format.ts` — formatting only
+
+`formatDuration` (`mm:ss`, `h:mm:ss` from one hour on), `formatWatts`
+(`218 W`), `formatKj` (`512 kJ`) and `formatPercent` (`100 %`) turn numbers
+from DTOs into text; they never compute domain values (ADR-0006) and never use
+a locale formatter — plain digits, identical under every OS locale. Null or
+non-finite input renders `N.A.` from the catalogue.
+
+### `src/ipc.ts` — the transport seam
+
+`Transport` is one command call: `(command, args?) => Promise<unknown>`.
+`setTransport(transport | null)` installs a transport for tests and the dev
+fixture backend; `null` restores the default, the Tauri bridge. Every wrapper
+(`capabilities()`, `pairTrainer(timeoutMs)`) goes through the single `invoke()`
+path, and the default transport is **the only place in the UI that reads the
+Tauri global** (`ui/src/ipc.test.ts` holds that count at one). Any rejection
+leaves as `ErrorDto` (`message`, `retryable`).
+
+### First contract component — `ButtonPrimary`
+
+`src/components/ButtonPrimary.ts` + `ButtonPrimary.css` implements
+`cmp / button-primary` (variant scope `default`, master 200 × 40, label
+13/600): `label`, `disabled` and `action` props; host `role="button"` with
+`tabindex`/`aria-disabled`; click, Enter and Space emit one bubbling
+`sb-action` `{ name: action }` (default `primary`), a disabled button emits
+nothing. Action emphasis comes only from `--action-primary-*` (disabled from
+`--action-disabled-*`), height from `--density-control-height`; the CSS carries
+no literal colour, size or duration.

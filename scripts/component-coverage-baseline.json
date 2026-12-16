@@ -3,7 +3,6 @@
   "pending": {
     "BottomBarThreeAction": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "BottomBarTwoAction": "contract component; UI module lands with its screen card (project-structure section 3.2)",
-    "ButtonPrimary": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "ButtonSecondary": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "CapabilityRow": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "ChartPanel": "contract component; UI module lands with its screen card (project-structure section 3.2)",
