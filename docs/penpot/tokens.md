@@ -324,3 +324,180 @@ being taken (§3 evidence missing), and the `zone` family was only partly bound 
 1,467 fills) because `applyToken` rejected some shapes with `Value not valid: Field 0
 is invalid: Empty field` — the values are identical in both themes, so nothing renders
 differently.
+
+
+## 13. Token export (2026-12-16) — count read, naming scheme, component mapping
+
+Machine-readable export: **`docs/design-system/tokens.json`** (schema
+`statsbiker.design-system.tokens/1.0`), checked by **`scripts/check-tokens.py`**.
+Read-only pass through the plugin API (`penpot.library.local.tokens`) against **V01.1**;
+no canvas writes, no export.
+
+### 13.1 Count read — 93 tokens, not 67
+
+The 2026-12-12 figure in §1 (`core` 25, `zone` 8, `theme.dark` 17, `theme.light` 17 = 67)
+is stale. The live catalog today:
+
+| Set | Tokens | Composition |
+|---|---|---|
+| `core` | 25 | `fontSizes` 11 (`type.*`), `spacing` 9 (`space.*`), `borderRadius` 5 (`radius.*`) |
+| `zone` | 8 | `color` 8 (`zone.1`…`zone.7`, `zone.ss`) |
+| `theme.dark` | 30 | `color` 29 (`color.*` 17, `zone.z*` 8, `scrim`, `series.power/hr/target`) + `opacity` 1 (`opacity.scrim`) |
+| `theme.light` | 30 | same 30 names as `theme.dark`, light values |
+| **Total** | **93** | `color` 66 · `fontSizes` 11 · `spacing` 9 · `borderRadius` 5 · `opacity` 2 |
+
+**63 distinct names**; the 30 theme-scoped names exist in both `theme.dark` and `theme.light`
+(that is why 63 names make 93 token entries). Themes, both group `Colour scheme`:
+
+- `Dark` = `core` + `zone` + `theme.dark`
+- `Light` = `core` + `zone` + `theme.light`
+
+Set activity at the time of the read: `core`, `zone` and `theme.dark` active, `theme.light`
+inactive, and both `TokenTheme` objects answered `active: false` — the active palette is
+therefore Dark (a custom set selection, not a toggled theme object). Activity is session
+state and is **not** part of `tokens.json`.
+
+The same 93-token read is what `docs/design-system/component-contract.json` cites in its
+`sources.tokens` line; the 67-token line in §1 stays as history, this section is the correction.
+
+### 13.2 What `tokens.json` holds
+
+| Key | Content |
+|---|---|
+| `schema`, `generatedAt`, `file` | contract id, date of the live read, Penpot file name (`V01.1`) |
+| `tokenCount`, `countsBySet` | 93 and the four per-set counts above |
+| `themes[]` | `{name, group, sets[]}` — the set membership that makes a theme; `sets` is sorted |
+| `sets.<set>.tokens.<name>` | `{type, value}` per token: the Penpot token **type** and the **authored** value (`token.value`, not `resolvedValue`, which only answers for the active theme) |
+| `resolved.<Theme>.<name>` | derived per-theme view: `name -> value` over that theme's sets. 63 names per theme; this is the half code consumes (CSS variables / theme map) |
+
+Identity of a token is **`(set, name)`**. Penpot's internal token ids are deliberately not
+exported — code keys on names, and an id that changes on re-import must not read as drift.
+Values are strings exactly as Penpot stores them (`"11"`, `"#5B8CFF"`, `"0.6"`).
+
+### 13.3 Naming scheme
+
+Names are dotted paths, `<family>.<segment>[.<segment>]`. In Penpot a name is a path, so a
+token cannot be both a token and a prefix of another (`type.body` vs `type.body.small`
+collides and is rejected) — new names are leaves, never prefixes. The first segment is the
+family; the rest is the role.
+
+| Family | Set(s) | Penpot type | Count | Names |
+|---|---|---|---|---|
+| `type.*` | `core` | `fontSizes` | 11 | `type.body` 15 · `type.caption` 11 · `type.display.metric` 64 · `type.label` 12 · `type.metric.large` 44 · `type.metric.medium` 32 · `type.notice` 14 · `type.small` 13 · `type.table` 13 · `type.title.screen` 24 · `type.title.section` 18 |
+| `space.<n>` | `core` | `spacing` | 9 | `space.0` 0 · `space.1` 4 · `space.2` 8 · `space.3` 12 · `space.4` 16 · `space.5` 24 · `space.6` 32 · `space.7` 48 · `space.8` 64 (index 0–8, ascending scale) |
+| `radius.*` | `core` | `borderRadius` | 5 | `radius.lg` 12 · `radius.md` 8 · `radius.none` 0 · `radius.pill` 999 · `radius.sm` 4 |
+| `color.bg.*` | both theme sets | `color` | 4 | `color.bg.canvas` · `color.bg.surface` · `color.bg.raised` · `color.bg.subtle` |
+| `color.border.*` | both theme sets | `color` | 2 | `color.border.subtle` · `color.border.strong` |
+| `color.text.*` | both theme sets | `color` | 4 | `color.text.primary` · `color.text.secondary` · `color.text.disabled` · `color.text.inverse` |
+| `color.accent.*` | both theme sets | `color` | 2 | `color.accent.brand` · `color.accent.on-brand` |
+| `color.status.*` | both theme sets | `color` | 4 | `color.status.success` · `color.status.warning` · `color.status.danger` · `color.status.info` |
+| `color.focus.*` | both theme sets | `color` | 1 | `color.focus.ring` |
+| `zone.<n>` (shared) | `zone` | `color` | 8 | `zone.1`…`zone.7`, `zone.ss` — one value for both themes |
+| `zone.z<n>` (theme-scoped) | both theme sets | `color` | 8 | `zone.z1`…`zone.z7`, `zone.zss` — light ramp differs |
+| `series.*` | both theme sets | `color` | 3 | `series.power` · `series.hr` · `series.target` |
+| `scrim` | both theme sets | `color` | 1 | bare name, no family segment (naming gap, kept as authored) |
+| `opacity.scrim` | both theme sets | `opacity` | 1 | `0.6` dark · `0.55` light |
+
+Rules that follow from the read:
+
+- **Role tokens are theme-scoped, scale tokens are shared.** Every `color.*`, `zone.z*`,
+  `series.*`, `scrim` and `opacity.scrim` name exists in both theme sets with the same
+  spelling; `core` and `zone` are shared by both themes through set membership.
+  A theme-scoped name present in only one theme set is a defect — the other theme
+  resolves it to nothing (the check script fails on the theme set lists).
+- **The shared `zone` set duplicates the theme ramp under a different spelling.**
+  `zone.1`…`zone.ss` (shared set) and `zone.z1`…`zone.zss` (both theme sets) hold the same
+  dark values; only the `zone.z*` names carry a light value. The theme-scoped names are the
+  ones actually bound (see 13.5); the 8 shared `zone.*` tokens are referenced by no master
+  and no shape — a rename candidate for the operator, not changed in this pass.
+- **Painted but unbound (theme-pair tokens with 0 shape references):** `color.focus.ring`,
+  `scrim`, `series.target`. `color.focus.ring` matches the raw stroke in `cmp / focus-ring`
+  (recorded in the component contract's gaps).
+
+### 13.4 Token → component mapping (library masters)
+
+Of the 63 distinct token names (93 entries), **17 names** are referenced inside the 67 library masters
+(`shape.tokens` anywhere in the master tree, from `component-contract.json`):
+
+| Token | Masters | Bound shapes (channels, whole page) | Masters by design name |
+|---|---|---|---|
+| `color.text.secondary` | 59 | 5550 (fill 5509, strokeColor 41) | `cmp / screen-header`, `cmp / screen-header-phone`, `cmp / nav-rail`, `cmp / laptop-shell`, `cmp / tab-bar`, `cmp / menu`, `cmp / segmented`, `segmented-3`, `switch`, `cmp / stepper`, `cmp / stepper-row`, `cmp / stepper-wide`, `cmp / chip-status`, `cmp / sync-state-chip`, `cmp / device-chip`, `cmp / interval-chip`, `cmp / notice-badge`, `cmp / notice-row`, `cmp / notice-card`, `cmp / notice-dialog`, `cmp / dialog`, `cmp / dialog — warning`, `cmp / dialog — danger`, `cmp / dialog — form`, `cmp / dialog-shell`, `cmp / sheet`, `cmp / sheet-shell`, `cmp / detail-panel`, `cmp / chart-panel`, `cmp / empty-state`, `cmp / statement-block`, `cmp / list-tile`, `cmp / pref-row`, `cmp / pref-row-phone`, `cmp / pref-row-wide`, `cmp / toggle-row`, `cmp / queue-row`, `cmp / perm-row`, `cmp / permission-row`, `cmp / hr-zone-row`, `cmp / zone-row`, `cmp / zone-legend-item`, `cmp / log-row`, `cmp / log-row-wide`, `cmp / cap-row-wide`, `cmp / device-row`, `cmp / device-row-tile`, `cmp / device-table-row`, `cmp / device-table-row-wide`, `cmp / section-label`, `cmp / cluster-block`, `cmp / cluster-row-phone`, `cmp / cluster-row-wide`, `cmp / stat-power`, `cmp / stat-target`, `cmp / stat-trio`, `cmp / current`, `cmp / overview`, `cmp / session-strip` |
+| `color.text.primary` | 49 | 2086 (fill 2033, strokeColor 53) | `cmp / screen-header`, `cmp / screen-header-phone`, `cmp / laptop-shell`, `cmp / ride-topbar`, `cmp / bottom-bar-2`, `cmp / bottom-bar-3`, `cmp / button-secondary`, `switch`, `cmp / stepper`, `cmp / stepper-row`, `cmp / stepper-wide`, `cmp / notice-row`, `cmp / notice-card`, `cmp / notice-dialog`, `cmp / dialog`, `cmp / dialog — warning`, `cmp / dialog — danger`, `cmp / dialog — form`, `cmp / dialog-shell`, `cmp / sheet`, `cmp / sheet-shell`, `cmp / detail-panel`, `cmp / empty-state`, `cmp / list-tile`, `cmp / pref-row`, `cmp / pref-row-phone`, `cmp / pref-row-wide`, `cmp / toggle-row`, `cmp / queue-row`, `cmp / perm-row`, `cmp / permission-row`, `cmp / hr-zone-row`, `cmp / zone-row`, `cmp / log-row`, `cmp / log-row-wide`, `cmp / cap-row-wide`, `cmp / device-row`, `cmp / device-row-tile`, `cmp / device-table-row`, `cmp / device-table-row-wide`, `cmp / cluster-block`, `cmp / cluster-row-phone`, `cmp / cluster-row-wide`, `cmp / stat-power`, `cmp / stat-target`, `cmp / stat-trio`, `cmp / current`, `cmp / overview`, `cmp / session-strip` |
+| `color.border.subtle` | 36 | 1422 (fill 1283, strokeColor 139) | `cmp / screen-header`, `cmp / nav-rail`, `cmp / laptop-shell`, `cmp / ride-topbar`, `cmp / tab-bar`, `cmp / bottom-bar-2`, `cmp / bottom-bar-3`, `cmp / segmented`, `cmp / interval-chip`, `cmp / link-score`, `cmp / notice-dialog`, `cmp / dialog`, `cmp / dialog — form`, `cmp / dialog-shell`, `cmp / sheet`, `cmp / sheet-shell`, `cmp / detail-panel`, `cmp / chart-panel`, `cmp / statement-block`, `cmp / pref-row`, `cmp / pref-row-wide`, `cmp / queue-row`, `cmp / perm-row`, `cmp / zone-row`, `cmp / log-row`, `cmp / log-row-wide`, `cmp / cap-row-wide`, `cmp / device-row`, `cmp / device-row-tile`, `cmp / device-table-row`, `cmp / device-table-row-wide`, `cmp / cluster-block`, `cmp / cluster-row-phone`, `cmp / cluster-row-wide`, `cmp / current`, `cmp / session-strip` |
+| `color.accent.brand` | 22 | 671 (fill 652, strokeColor 19) | `cmp / nav-rail`, `cmp / laptop-shell`, `cmp / tab-bar`, `cmp / bottom-bar-2`, `cmp / bottom-bar-3`, `cmp / button-primary`, `cmp / segmented`, `segmented-3`, `switch`, `cmp / sync-state-chip`, `cmp / notice-row`, `cmp / notice-card`, `cmp / notice-dialog`, `cmp / dialog`, `cmp / dialog — form`, `cmp / dialog-shell`, `cmp / sheet`, `cmp / sheet-shell`, `cmp / empty-state`, `cmp / device-row`, `cmp / device-row-tile`, `cmp / current` |
+| `color.status.success` | 19 | 872 (fill 856, strokeColor 16) | `cmp / nav-rail`, `cmp / laptop-shell`, `cmp / sync-state-chip`, `cmp / device-chip`, `cmp / link-score`, `cmp / notice-badge`, `cmp / notice-row`, `cmp / notice-card`, `cmp / detail-panel`, `cmp / list-tile`, `cmp / perm-row`, `cmp / cap-row-wide`, `cmp / device-row`, `cmp / device-row-tile`, `cmp / device-table-row`, `cmp / device-table-row-wide`, `cmp / cluster-block`, `cmp / cluster-row-wide`, `cmp / stat-power` |
+| `color.bg.raised` | 18 | 236 (fill 236) | `cmp / stepper-row`, `cmp / chip-status`, `cmp / sync-state-chip`, `cmp / interval-chip`, `cmp / notice-badge`, `cmp / notice-card`, `cmp / notice-dialog`, `cmp / dialog`, `cmp / dialog — warning`, `cmp / dialog — danger`, `cmp / dialog — form`, `cmp / dialog-shell`, `cmp / sheet`, `cmp / detail-panel`, `cmp / queue-row`, `cmp / perm-row`, `cmp / cluster-block`, `cmp / current` |
+| `color.accent.on-brand` | 15 | 253 (fill 253) | `cmp / bottom-bar-2`, `cmp / bottom-bar-3`, `cmp / button-primary`, `cmp / segmented`, `segmented-3`, `cmp / notice-card`, `cmp / notice-dialog`, `cmp / dialog`, `cmp / dialog — warning`, `cmp / dialog — danger`, `cmp / dialog — form`, `cmp / dialog-shell`, `cmp / sheet`, `cmp / sheet-shell`, `cmp / permission-row` |
+| `color.bg.surface` | 15 | 428 (fill 428) | `cmp / screen-header`, `cmp / nav-rail`, `cmp / laptop-shell`, `cmp / ride-topbar`, `cmp / tab-bar`, `cmp / bottom-bar-2`, `cmp / bottom-bar-3`, `cmp / segmented`, `segmented-3`, `cmp / dialog — form`, `cmp / sheet`, `cmp / sheet-shell`, `cmp / detail-panel`, `cmp / chart-panel`, `cmp / list-tile` |
+| `color.border.strong` | 11 | 313 (fill 148, strokeColor 165) | `cmp / bottom-bar-2`, `cmp / bottom-bar-3`, `cmp / button-secondary`, `cmp / stepper`, `cmp / stepper-wide`, `cmp / notice-dialog`, `cmp / dialog — form`, `cmp / dialog-shell`, `cmp / sheet`, `cmp / detail-panel`, `cmp / permission-row` |
+| `color.status.danger` | 8 | 108 (fill 94, strokeColor 14) | `cmp / sync-state-chip`, `cmp / link-score`, `cmp / notice-badge`, `cmp / notice-row`, `cmp / notice-card`, `cmp / dialog — danger`, `cmp / detail-panel`, `cmp / permission-row` |
+| `color.status.warning` | 8 | 201 (fill 165, strokeColor 36) | `cmp / sync-state-chip`, `cmp / link-score`, `cmp / notice-badge`, `cmp / notice-row`, `cmp / notice-card`, `cmp / notice-dialog`, `cmp / dialog — warning`, `cmp / dialog-shell` |
+| `color.bg.subtle` | 6 | 137 (fill 137) | `cmp / nav-rail`, `cmp / laptop-shell`, `switch`, `cmp / notice-card`, `cmp / toggle-row`, `cmp / zone-row` |
+| `color.bg.canvas` | 4 | 275 (fill 275) | `cmp / notice-badge`, `cmp / notice-dialog`, `cmp / dialog-shell`, `cmp / permission-row` |
+| `color.text.disabled` | 3 | 461 (fill 461) | `cmp / dialog — form`, `cmp / cluster-block`, `cmp / cluster-row-wide` |
+| `zone.z1` | 3 | 229 (fill 229) | `cmp / zone-row`, `cmp / zone-legend-item`, `cmp / overview` |
+| `zone.z3` | 3 | 501 (fill 501) | `cmp / stat-target`, `cmp / current`, `cmp / overview` |
+| `zone.z2` | 1 | 375 (fill 375) | `cmp / overview` |
+
+Two masters reference no token at all: `cmp / focus-ring` and `cmp / scale-stepper` — the
+two zero-token masters named in the contract. Per-component lists (a master's full token
+set, variant families, overridable text) live in `docs/design-system/component-contract.md`
+and `.json`.
+
+### 13.5 Token usage on the page (bound shapes)
+
+Live census over all 170 page roots, 19088 shapes (instances
+and their children included): **27 token names bound**, 14,656 shape-channel bindings
+(`fill`, `strokeColor`, `opacity` are the channels `shape.tokens` exposes). Bindings appear
+both inside masters and on hand-built frame shapes; the 17 master-referenced names above
+are a subset of the 27.
+
+Bound on frames but referenced by no library master (10):
+
+| Token | Shapes | Channels |
+|---|---|---|
+| `color.status.info` | 56 | fill 56 |
+| `color.text.inverse` | 3 | fill 3 |
+| `opacity.scrim` | 27 | opacity 27 |
+| `series.hr` | 30 | strokeColor 30 |
+| `series.power` | 30 | strokeColor 30 |
+| `zone.z4` | 164 | fill 164 |
+| `zone.z5` | 17 | fill 17 |
+| `zone.z6` | 199 | fill 199 |
+| `zone.z7` | 7 | fill 7 |
+| `zone.zss` | 5 | fill 5 |
+
+The census covers painted channels only: `core` tokens (`type.*`, `space.*`, `radius.*`) are
+sizes/spacing/radius and never appear in `shape.tokens`, which is not evidence of disuse.
+
+### 13.6 Drift check
+
+```bash
+python3 scripts/check-tokens.py              # re-read Penpot, compare with tokens.json
+python3 scripts/check-tokens.py --write      # regenerate tokens.json after a reviewed change
+python3 scripts/check-tokens.py --dump-live live.json   # save the raw catalog read
+python3 scripts/check-tokens.py --from-dump live.json   # compare offline (CI, no plugin tab)
+python3 scripts/check-tokens.py --print-probe           # print the JS sent to execute_code
+```
+
+The script speaks MCP JSON-RPC to the Penpot server itself (`initialize` + `tools/call
+execute_code` on the `penpot:` URL from config, or `--mcp-url` / `$PENPOT_MCP_URL`; the
+user token in the URL is never printed). One read per run, no retry loop. Exit codes:
+**0** match, **1** drift, **2** transport failure (no comparison made).
+
+Drift classes, each with its own message prefix:
+
+- `missing` — token or set in `tokens.json`, absent in Penpot (deleted or renamed in the file)
+- `added` — token or set in Penpot, absent in `tokens.json` (new, or renamed in the file)
+- `changed` — same name, different `value` or different `type`
+- `theme` — theme list, group or set membership differs
+- `resolved` — the derived per-theme view disagrees with the live sets (the code-facing half
+  of the file drifted even though the sets still match)
+- `count` / `file` — `tokenCount`, `countsBySet` or `file` no longer match the sets they describe
+
+A rename shows up as a `missing` + `added` pair on the same set, which is the intended
+signal: the script never guesses that two names are the same token.
+
+Proven this run: 0 drift against the live V01.1 read (93 tokens, 4 sets, 2 themes); five
+mutated copies (changed value, renamed token, deleted token, changed type, tampered
+`resolved`) each exited 1 with the expected single cause; an unreachable endpoint exited 2.
