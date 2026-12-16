@@ -650,14 +650,24 @@ The `DSN-01 · Devices — roles and states` table (808 × 544 at `264, 192`), h
 Position `1184, 1288` on `COMPONENTS` (page `-1416, 1288`), in the free row between
 `cluster-row-wide` and the cards band.
 
+**Live mechanism (re-read 2026-12-15): flex column, not constraints.** The root reads
+`flex.dir = column` (gap 0, no padding). Direct children are `row` (board, **flex row**,
+`layoutChild` `fill`/`fix`, 1152 × 55) and `divider` (1152 × 1, `fill`/`fix`, at y 55). Inside
+`row`, `label-block` (300, `fix`) and `value-block` (852, `fix` on the master — screen copies carry
+`fill` on some rows and `fix` on others) wrap the label/value pairs; `value` and `chevron` are
+`absolute` inside `value-block`. The children's `constraintsHorizontal` still read `left` and are
+unused under flex.
+
 | Child | Box | Style |
 | --- | --- | --- |
-| `row` | `0, 0` · 1152 × 55 | transparent |
-| `row / label` | `0, 0` · 300 × 56 | 15/600 `#F2F5F9`, left, vertically centred |
-| `row / meta` | `0, 30` · 300 × 14 | 13/400 `#A7B1C0` — **hidden in the master**, the two-line slot |
-| `row / value` | `300, 0` · 852 × 56 | 13/400 `#A7B1C0`, right, vertically centred |
-| `row / chevron` | `1128, 0` · 24 × 56 | `›` 16/400 `#A7B1C0`, right — **hidden in the master** |
-| `divider` | `0, 55` · 1152 × 1 | `#2A3340`, hidden on rows whose frame already draws the rule; in a copy it is `absolute` at `+55` so a flex host cannot re-place it under the row (2026-12-14) |
+| `row` | `0, 0` · 1152 × 55 | transparent board, **flex row**, `layoutChild fill` / `fix` |
+| `row / label-block` | `0, 0` · 300 × 56 | transparent board, `layoutChild fix` / `fix` |
+| `row / label-block / label` | `0, 0` · 300 × 56 | 15/600 `#F2F5F9`, left, vertically centred |
+| `row / label-block / meta` | `0, 30` · 300 × 14 | 13/400 `#A7B1C0` — **hidden in the master**, the two-line slot |
+| `row / value-block` | `300, 0` · 852 × 56 | transparent board, **flex row**, `layoutChild fix` / `fix` on the master (`fill` on screen copies) |
+| `row / value-block / value` | `0, 0` · 852 × 56 | 13/400 `#A7B1C0`, right, vertically centred; `layoutChild absolute` |
+| `row / value-block / chevron` | `828, 0` · 24 × 56 | `›` 16/400 `#A7B1C0`, right — **hidden in the master**; `layoutChild absolute` |
+| `divider` | `0, 55` · 1152 × 1 | `#2A3340`, `layoutChild fill` / `fix`, hidden on rows whose frame already draws the rule; in a copy it is `absolute` at `+55` so a flex host cannot re-place it under the row (2026-12-14) |
 
 The brief specified a 16/600 label. Every one of the 18 host rows measures **15/600** (and so does
 `cmp / cap-row-wide`), so the master ships 15/600: a 16/600 master would have re-typed every adopted
@@ -741,8 +751,12 @@ went on 2026-12-12 with `chart-frame`, `search-field` and `stat-cell` (library 5
 children 65 → 60). The layer name survives only as fourteen hand-drawn 176 × 40 boards inside
 `bottom-bar`.
 
-**Open item:** both variant components report `variantError = "cmp / segmented"` even though the
-property values, the instance switch and direct instantiation all work. Reported rather than hidden.
+**Resolved 2026-12-16 — `variantError = "cmp / segmented"` cleared on both variants.** The error was
+the variant main instance's stored name, not a formula (`cmp / segmented` instead of `Mode=ERG` /
+`Mode=SIM`); writing the formula cleared it while the layer name, box and `variantProps` stayed
+identical. The same defect existed on `cmp / stepper` (`default`) and all five `cmp / sync-state-chip`
+variants and was fixed in the same pass — 0 components with `variantError` left in the library. Details:
+`fixes-2026-12-16-cleanup.md` §4.
 
 ### `cmp / notice-row` — four tones (2026-12-12)
 
@@ -1140,19 +1154,26 @@ The existing `cmp / device-table-row` is **808 wide with five columns including 
 its own scale** — neither table's geometry, so it could not host either.
 
 **Container.** `1212 × 212` at `-2600, 3760`; property `Density` = `Regular` (1152 × 56) |
-`Compact` (1152 × 52); two variant components.
+`Compact` (1152 × 52); two variant components. **Live mechanism (re-read 2026-12-15): the variant
+rows are flex rows, not constraints.** The container itself reads `flex: null`; its two variant
+boards (both named `cmp / device-table-row-wide`) each read `flex.dir = row`. `connection` 300 is
+the single `fill` cell; `category` 260, `device` 300, `signal-cell` 220 and `priority` 72 are
+`fix`; `div` is `absolute` and hidden on Regular; `conn-dot` is hidden `absolute` on both. The
+signal layers live inside a `signal-cell` board, not directly in the row. Children's
+`constraintsHorizontal` still read `left` (or `null` on `conn-dot`) and are unused under flex.
 
 | Child | Box (parent-relative) | Regular | Compact |
 | --- | --- | --- | --- |
 | `category` | `0, 0` · 260 × h | 13/400 `#A7B1C0`, vertically centred | same, h = 52 |
 | `device` | `260, 0` · 300 × h | 15/600 `#F2F5F9` | same, h = 52 |
-| `connection` | `560, 0` · 300 × h | 13/400 `#A7B1C0` | same, h = 52 |
+| `connection` | `560, 0` · 300 × h | 13/400 `#A7B1C0`; `layoutChild fill` | same, h = 52 |
 | `conn-dot` | `560, 24` · 8 × 8 | hidden — shown for a status-dot row, text moves to `576` | same |
-| `signal` | `860, 18` · 16 × 20 | three bars 4 wide, 12/16/20 tall, pitch 6 | **hidden** |
-| `signal-word` | `860, 0` · 220 × h | hidden | shown, 13/400 `#F2F5F9` |
-| `signal-label` | `884, 0` · 172 × h | 13/400 `#A7B1C0` | **hidden** |
+| `signal-cell` | `860, 0` · 220 × h | board, `fix`; holds the three signal layers below | same, h = 52 |
+| `signal-cell / signal` | `0, 18` · 16 × 20 | three bars 4 wide, 12/16/20 tall, pitch 6 | **hidden** |
+| `signal-cell / signal-word` | `0, 0` · 220 × h | hidden | shown, 13/400 `#F2F5F9` |
+| `signal-cell / signal-label` | `24, 0` · 172 × h | 13/400 `#A7B1C0` | **hidden** |
 | `priority` | `1080, 0` · 72 × h | 13/400 `#A7B1C0` | 15/600 `#F2F5F9` |
-| `div` | `0, h-1` · 1152 × 1 | hidden | shown, `#2A3340` |
+| `div` | `0, h-1` · 1152 × 1 | hidden, `layoutChild absolute` | shown, `#2A3340`, `absolute` |
 
 **Why a second variant and not a resize.** A row's cells are 56-high text boxes with
 `verticalAlign: center`; resizing an instance to 52 does not resize its children, so every cell would
@@ -1287,11 +1308,23 @@ free-standing board: inside a flex row the 240 is `layoutChild.minWidth = 240`.
 
 ### `cmp / screen-header-phone` — stretches
 
-358 × 48 is the compact column, not the design width. `title` 246 × 30 (`left + right`, right
-offset 52 = 8 px gap + 44 slot) grows to 448 at 560 and to the full column minus 8 at any width;
-`back` 44 at 0, 0 and `action-slot` 44 at right inset 0 (`right`) are anchors; `subtitle`
-246 × 16 at 60, 30 follows the title. 34 instances today, 10 of which hide `back` and put the
-title at 0 — an instance override that constraints preserve.
+358 × 48 is the compact column, not the design width. The master carries
+`constraintsHorizontal = leftright` on `title` and `subtitle` (since 2026-12-15, `t_a170dc5b`);
+`title-block` stays the `fill` child (`leftMargin 16`). The master's `title` is `246 × 30` at
+`0, 0` and `subtitle` is `246 × 16` at `0, 21` (hidden in the master); `back` 44 at 0, 0 and
+`action-slot` 44 at right inset 0 (`right`) are anchors. **52 copies today** (51 on screen
+frames + 1 sample inside `COMPONENTS`): 48 inherited `left` before this edit and now read
+`leftright`, 4 carried the explicit override and stayed delta 0; 12 hide `back` and put the
+title block at 16 — instance overrides that constraints preserve. A wider instance block is
+followed by the text: 11 copies with a 290-wide block read `title`/`subtitle` **290** (were 246)
+and `DSN-07 · Field mapping — Strava — phone`'s 298-wide block reads **298** (was 246); resizing
+a header instance to 288 gives those blocks 220 / 228 and the text follows. The six two-line
+frames (`DSN-13` ×3, `DSN-12`, `DSN-10`, `08 Setup · Continue`) were set to `fill` on
+2026-12-15 (`t_0f3da8d8`): `DSN-13` 298 wide at 358 (was 246 in the master edit pass),
+`08 Setup · Continue` 290, `DSN-12` / `DSN-10` 246; at 288 they read 228 / 220 / 176 / 176 and
+the text follows. **All 52 copies now carry `fill`** (0 `fix` blocks). Details and the 12-frame
+list: `fixes-2026-12-15-phone-header-master-constraints.md`; frame-level conversion and the
+`DSN-10` Compact wrap: `fixes-2026-12-15-phone-frame-constraints.md`.
 
 **`title-block` is a wrapper — never restructure it.** The 358×48 master keeps `title` + `subtitle`
 inside a `title-block` (`60,9` 246×30, `verticalSizing: fill`), and the block is the reason a
@@ -1302,11 +1335,16 @@ are the same event twice. Rules that follow from it:
 - The block is the *stack*, and an instance may size it to the header: resized to the header's height
   it sits at `y 0` exactly (a shorter block is re-centred by the row's `alignItems: center` — 30 in a
   72-high header lands at `21`), so `title.y`/`subtitle.y` inside it are **header offsets**.
+- `title`/`subtitle` `leftright` belongs on the master, not per instance: the master edit
+  propagated at 390 to the 12 wider-block copies (text box 246 → block width 290 / 298), and a
+  future two-line frame needs `title-block` `fill` (plus the header instance `fill` in a column)
+  without rewriting the two text constraints. A `fix` block keeps its text width and overhangs;
+  no phone-header copy carries one since 2026-12-15 (all 52 `fill`).
 - A two-line phone header is taller than 48: `DSN-12` 15/18 + 11/13 fits 48, the `20/600 + 12/400`
   pair ends at `+64` and needs **72**, `DSN-10`'s two-line 12/400 subtitle needs **80**. Per-frame
   header heights are overrides — do not "normalise" them to 48.
-- Never move `title` or `subtitle` out of the block to "simplify" the master: that rebuilds all 40
-  phone instances and drops every override with them.
+- Never move `title` or `subtitle` out of the block to "simplify" the master: that rebuilds all 52
+  phone copies and drops every override with them.
 
 **No `BP` variants.** The drawn geometry of all three is the same at Compact, Medium and Wide;
 what changes is the width of the frame that holds them, not the master's composition — so one
@@ -1317,7 +1355,14 @@ breakpoint and therefore carries `BP` — `responsive.md` §5.)
 frames (deleted; PNGs in `docs/penpot/exports/resp-test-*.png`), and 0 differing pixels on
 `L03 Ride`, `L09 Notice rail`, `01 Home`, `13 History`, `L06 Setup` before/after.
 
-## The row family — ten masters, fluid by constraints (2026-12-12)
+## The row family — ten masters, fluid by constraints (2026-12-12; two corrected to flex 2026-12-15)
+
+**Correction 2026-12-15.** Re-read in `V01.1` (`COMPONENTS`): `cmp / pref-row-wide` and
+`cmp / device-table-row-wide` read **flex**, not constraints — the other eight rows in the table
+below still read constraints as described. `pref-row-wide` is a flex column (`row` flex row +
+`divider`, with `label-block`/`value-block` wrappers); each `device-table-row-wide` `Density`
+variant row is a flex row with `connection` 300 `fill` and a `signal-cell` wrapper. Exact children
+and boxes: the two anatomy sections above (`cmp / pref-row-wide`, `cmp / device-table-row-wide`).
 
 Same mechanism as the shells (`responsive.md` §8): no flex, one constraint per child, and the
 growing cell is the **last left-anchored cell before the trailing cluster** — Penpot has no "grow
@@ -1330,11 +1375,11 @@ Instance counts here are **measured** on `Page 1` by walking `isComponentInstanc
 | Master | Box | Inst. | Growing cell (`left+right`) | `right`-anchored |
 | --- | --- | ---: | --- | --- |
 | `cluster-row-wide` | 1152 × 56 | 76 | `controls` 216 → 984 @ 1920 | `fence` (140 from right), `state` (4) |
-| `pref-row-wide` | 1152 × 56 | 32 | `value` 852 → 1620; `row` + `divider` also left+right | `chevron` (0) |
+| `pref-row-wide` | 1152 × 56 | 32 | **flex** (2026-12-15): flex column, `row` + `divider` `fill`; inside `row` `value-block` `fill` on screen copies | — (`chevron` hidden, absolute) |
 | `section-label` | 464 × 20 | 21 | `label` — its only child; box = instance width | — |
 | `log-row-wide` | 1152 × 44 | 13 | `msg` 848 → 1616 | — |
 | `cap-row-wide` | 560 × 56 | 12 | `state` 184 → 1544 | `chevron` (0) |
-| `device-table-row-wide` | 1152 × 56 | 12 | `connection` 300 → 1068 | `signal` (276), `signal-label` (96), `priority` (0) |
+| `device-table-row-wide` | container 1212 × 212 (`Regular` 1152 × 56, `Compact` 1152 × 52) | 12 | **flex** (2026-12-15): each `Density` variant row is a flex row; `connection` 300 `fill` → 1068 @ 1920 | trailing cluster held by the flex row (`signal-cell` 220, `priority` 72) |
 | `statement-block` | 1152 × 200 | 6 | `line-0 … line-5` 1128 → 1896 | — (24 px right inset kept) |
 | `queue-row` | 1152 × 56 | 4 | `label` 700 → 1468 | `cmp / sync-state-chip` (0) |
 | `toggle-row` | 1152 × 56 | 7 | `label` 1000 → 1768 | `state` (62), `switch-slot` (0) |
@@ -1382,7 +1427,7 @@ and had 27 live copies), `pref-row` **10**, `bottom-bar-2` **18**, `bottom-bar-3
 | `notice-row` | 358 × 44 | 22 | constraints | `label`/`cause` left+right (334 → 1896 @ 1920); `state-hit` left |
 | `pref-row` | 464 × 56 | 10 | **flex already** (column; `row` is a flex row, gap 16) | `label` fill (328 → 1784); `value` 120 fix at the row end |
 | `pref-row-phone` | 358 × 48 | 27 | constraints | `value` left+right (124 → 1686, 28 right inset); `chevron` right |
-| `bottom-bar-2` | 390 × 88 | 18 | constraints | **nothing** — `slot-secondary` 132 and `slot-primary` 200 stay fixed, both anchored right (242 / 16) |
+| `bottom-bar-2` | 390 × 88 | 18 | **flex row**: `slot-secondary` `fill` + `maxWidth 132`, `slot-primary` `fix` 200 + `leftMargin 26`, `justifyContent: end` | nothing at ≥ 390 — pair 132 / 26 / 200 anchored right (16 inset); **below 390 the secondary absorbs the shrink** (62 @ 320), primary holds 200 |
 | `bottom-bar-3` | 390 × 88 | 9 | constraints | all three slots `scale` (114 → 561 @ 1920, 8 gaps → 39) |
 | `ride-topbar` | 1440 × 64 | 14 | constraints | `name` left+right with a **240 right inset** (1116 → 1596 @ 1920) |
 | `device-table-row` | 808 × 56 | 9 | constraints | `connection` left+right (140 → 1252); signal cluster and `priority` right |
@@ -1403,12 +1448,24 @@ viewport. It shrinks to the column when the column is narrower (358 → inner 31
 406 and centred at Medium and Wide. The action pair is `171 + 16 + 171`; the secondary absorbs the
 shrink and the primary holds its 171.
 
-**`bottom-bar-2` fixed, `bottom-bar-3` even — from the drawn gaps.** Bar-2 is `16 | 132 | 26 | 200 |
-16`: two different widths (the primary 68 px wider), so the sizes are the constants and the 26 gap is
-the free term; both slots are anchored right, which reproduces the 390 drawing exactly and keeps the
-pair together at 1920 instead of splitting it to a 1556 px hole. Bar-3 is `16 | 114 | 8 | 114 | 8 |
-114 | 16`: three equal slots, an even distribution by construction, so all three scale. Bar-2's floor
-is 390 — below it the fixed pair cannot hold both insets.
+**`bottom-bar-2` primary fixed, secondary capped/shrinking; `bottom-bar-3` even — from the drawn
+gaps.** Bar-2 is `16 | 132 | 26 | 200 | 16`: two different widths (the primary 68 px wider), so the
+sizes are the constants and the 26 gap is the free term; both slots are anchored right, which
+reproduces the 390 drawing exactly and keeps the pair together at 1920 instead of splitting it to a
+1556 px hole. Bar-3 is `16 | 114 | 8 | 114 | 8 | 114 | 16`: three equal slots, an even distribution
+by construction, so all three scale. **2026-12-15 (`t_54cda024`):** the master is a flex row
+(`justifyContent: end`, padding 16/16), `slot-secondary` `fill` + `maxWidth 132`, `slot-primary`
+`fix` 200 + `leftMargin 26` — the earlier "constraints, both anchored right" reading was not what
+the file carried; at 1920 the fill primary had stretched to 1730 instead of the documented 200. The
+floor is **320**, not 390: below 390 the 26 gap and 16 insets stay, the secondary shrinks 132 → 62
+at 320 while the primary holds 200 (`16 | 62 | 26 | 200 | 16`); at 320 `Cancel` (51.74 px at
+18/600) keeps 5.13 px ink slack each side. Below 320 the error-case label overflows (absolute
+label-fit limit 309.74) and the R3 wrap would be needed — not implemented, because two 56-high rows
+need a ≥ 152-high bar against the fixed 88 (R5). Full measurements:
+`responsive.md` §9 (2026-12-15 section) and `fixes-2026-12-15-bottom-bar-2-below-390.md`. **Count
+2026-12-15 (`t_7c2f5439`):** `bottom-bar-2` is **24 instance roots on frames** (+1 `COMPONENTS`
+sample = 25) after the duplicate copy on `04` and on both `DSN-15` phone clones was deleted; the
+**18** in the 2026-12-12 tables above is that day's reading, not the current count.
 
 **Instance pass.** Rules applied a second time, by child name, to all 129 roots — 700 child
 assignments. This session Penpot carried 125 of the 129 from the master save itself (only four
@@ -1592,6 +1649,9 @@ breakpoint.
 Children, both variants: `title`, `close`, `line` (one line), `rule`, action row; phone adds
 `grabber`, `cancel`, `btn-action`, `home-indicator`; laptop's action row is `btn-cancel` +
 `btn-primary`. No scrim — a full-bleed layer cannot be nested in a copy, so it stays frame-level.
+**2026-12-15 — superseded by `cmp / sheet-shell`:** the six cards are now nested `sheet` instances
+inside the shell component and the scrim is `sheet-shell/scrim` (`leftright` + `topbottom`); the
+`cmp / sheet` masters themselves are unchanged (see the `cmp / sheet-shell` section below).
 
 Six instances, 0 hand-built cards left, boxes and child coordinates identical to the cards they
 replaced. Detail and per-sheet overrides: `dialogs.md`, "`cmp / sheet` — the master".
@@ -1599,3 +1659,242 @@ replaced. Detail and per-sheet overrides: `dialogs.md`, "`cmp / sheet` — the m
 **Counts after the adoption.** Page root **164**, boards **152**, `COMPONENTS` **65** children,
 library **58** entries (the variant group counts once), interactions **165** (115 navigate-to ·
 29 open-overlay · 21 close-overlay), 0 dangling, 0 root-board overlaps.
+
+## `cmp / dialog-shell` — added 2026-12-15
+
+The first **shell** component: the overlay frame anatomy shared by the ten `dialog / …` root frames.
+Library entry `dialog-shell`, path `cmp`, id `0f2eba59-225c-804c-8009-19f8dec4b689`. Master board
+`cmp / dialog-shell` at `COMPONENTS`-local `1800, 3240` (page `4206, 3332`), 390 × 844 base. Board
+read back live 2026-12-15: **2600 × 5250 at page `2406, 92`**, `COMPONENTS` **72** children, library
+**64** components (the header numbers above predate the 2026-12-13/14/15 additions).
+
+| child | type | box at 390 × 844 | layout / constraints |
+| --- | --- | --- | --- |
+| `scrim` | rectangle | `0, 0` 390 × 844 | absolute layout child (`layoutChild.absolute = true`), `leftright` + `topbottom`; fill `#000000` op 1, shape opacity 0.6, no stroke |
+| `card` | nested instance of `cmp / notice-dialog` | `16, 340` 358 × 164 | flex child, `horizontalSizing fill`, `maxWidth 406`, `verticalSizing fix` |
+
+Board: `fills = []`, `clipContent = true`, **flex column**, `alignItems center`,
+`justifyContent center`, padding 16 on all four sides, gaps 0. The nested card carries the phone
+configuration as the master default — `countdown-caption` / `countdown-track` hidden,
+`notice-body` fill/fill taking the 40 px remainder — so the assets preview is the drawn 358 × 164
+phone dialog.
+
+**Why a shell component with a nested card instance, and not plain constraints.** The rule is
+`cardW = min(frameW − 32, 406)`, `cardX = (frameW − cardW) / 2`, `cardY = (frameH − cardH) / 2`; a
+Penpot constraint cannot cap a width, `layoutChild.maxWidth` can. The scrim fills on `leftright` +
+`topbottom` as an absolute layout child (proven 320/480/1280/1024 and two taller clones). The
+nested instance is the only way an instance can host a different card master per frame:
+`swapComponent(LibraryComponent)` on the `card` child swaps `notice-dialog` ↔ `dialog` /
+`dialog — warning` / `dialog — danger` on that frame's own shell instance.
+
+**Adoption — 10 of 10 dialog roots, 0 hand-built scrim+card pairs left.**
+
+| frame | root box | card master | card box |
+| --- | --- | --- | --- |
+| `dialog / Keep remote — phone` | `0, 61828` 390 × 844 | `notice-dialog` | `16, 340` 358 × 164 |
+| `dialog / Keep local — phone` | `0, 60960` 390 × 844 | `notice-dialog` | `16, 340` 358 × 164 |
+| `dialog / Turn sync off — phone` | `0, 63564` 390 × 844 | `notice-dialog` | `16, 340` 358 × 164 |
+| `dialog / Replace key — phone` | `0, 59224` 390 × 844 | `notice-dialog` | `16, 340` 358 × 164 |
+| `dialog / Disconnect sync — phone` | `0, 62696` 390 × 844 | `notice-dialog` | `16, 340` 358 × 164 |
+| `dialog / Detach — phone` | `0, 58356` 390 × 844 | `notice-dialog` | `16, 340` 358 × 164 |
+| `dialog / Repair — phone` | `0, 60092` 390 × 844 | `notice-dialog` | `16, 340` 358 × 164 |
+| `dialog / Merge ride — laptop` | `438, 65600` 1440 × 900 | `dialog` | `517, 355` 406 × 190 |
+| `dialog / Restore — laptop` | `438, 64652` 1440 × 900 | `dialog — warning` | `517, 355` 406 × 190 |
+| `dialog / Forget device — laptop` | `438, 66548` 1440 × 900 | `dialog — danger` | `517, 355` 406 × 190 |
+
+Each root **is** the `dialog-shell` instance (same name, box and page position as before; the old root
+boards are gone). Card overrides per frame are only text, the `#FF6B6B` primary fill (six of seven
+phone cards; `Repair` keeps the accent), `head/severity-icon` hidden on the phone, and the card
+height (`164` / `190`, `verticalSizing fix`). The 20 outgoing links (each dialog's confirm +
+`Cancel`) were re-applied and verified by id; **the 16 incoming `open-overlay` links** from the
+source frames (`12 Sync`, the four `DSN-07` phone states, `DSN-08 · Backup & restore — laptop`,
+`DSN-06 · Duplicate ride — laptop`, `DSN-01 · Devices — roles and states`, `DSN-01 · Device fault —
+laptop`) were re-wired to the new instances after the old boards' removal dropped them — see
+`responsive.md` for the full table and the rule (replacing a board changes its shape id and takes
+every incoming interaction with it). No other master was edited; `cmp / dialog — form` and its
+frames are untouched.
+
+**Constraints on the shell.** `card` width is never overridden; only its height is. `resize()` on a
+flex child resets `horizontalSizing` to `fix` — set `fill` + `maxWidth 406` after the last resize.
+`swapComponent` renames the child to the master's path name; restore `name = 'card'`. Fills
+overrides on a nested card child need the full `Fill` object and take effect when written in a
+later call than the instance creation.
+
+## `cmp / laptop-shell` — added 2026-12-15
+
+The **laptop chrome shell**: the frame composition shared by the six `DSN-10 · Cluster — … — laptop`
+frames (top-level children `cmp / nav-rail`, `cmp / screen-header`, `content`). Library entry
+`laptop-shell`, path `cmp`, id `0f2eba59-225c-804c-8009-19fc21e78278`. Master board
+`cmp / laptop-shell` at `COMPONENTS`-local `60, 5420` (page `2466, 5512`), **1440 × 900** base
+board; board read back live 2026-12-15: **2600 × 6500 at page `2406, 92`** (grown from 5250 high),
+`COMPONENTS` **73** children (72 + 1), library **65** components (64 → 65).
+
+| child | type | box at 1440 × 900 | layout / constraints |
+| --- | --- | --- | --- |
+| `nav-rail` | nested instance of `cmp / nav-rail` | `0, 0` 240 × 900 | **`left`** + **`topbottom`** — width fixed 240, height fills |
+| `screen-header` | nested instance of `cmp / screen-header` | `0, 0` 1440 × 64 | **`leftright`** + `top` — width fills, height fixed 64 |
+
+Board: `fills = []`, `clipContent = true`, **no layout** (absolute children; the composition is
+layered — the header spans the frame over the rail's top-left corner, so a flex row would move
+`back` from 264 to 24). Instance overrides carried by the master's nested instances: `nav-edge`
+vertical `topbottom`, `bottom-rule` horizontal `leftright`, `nav-item-5/active-bar` visible +
+`nav-item-3/active-bar` hidden (Settings active; the rail master ships History), `title` =
+`Cluster`, `subtitle` hidden, `menu-slot/dot` opacity 1. The shell master carries **0 prototype
+links** (the seven links live on the six instances' nested children — see below).
+
+**`content` is not a child of the master.** A component copy refuses structural children
+(`appendChild` on an instance or on an instance's child board throws `Cannot change the structure
+of a component copy`), and the six bodies differ (96–127 nodes each), so the per-frame `content`
+stays the frame's own board at the shell's slot: `264, 64`, `leftright` + `topbottom` (right inset
+24, bottom inset 10 / 12) — 1152 @ 1440, 992 @ 1280, 736 @ 1024. The shell is the chrome; the
+content slot rule is one constraint pair on each of the six frames, not a master child.
+
+**Adoption — 6 of 6, each frame carries one instance as its first child.**
+
+| frame | root box | children after (order) | content | subtitle |
+| --- | --- | --- | --- | --- |
+| `DSN-10 · Cluster — read-only — laptop` | `438, 44880` 1440 × 900 | `cmp / laptop-shell`, `content` | 1152 × 826 | `controlled by Pixel 8 · phone` |
+| `DSN-10 · Cluster — take over — laptop` | `438, 48672` 1440 × 900 | `cmp / laptop-shell`, `content` | 1152 × 826 | hidden |
+| `DSN-10 · Cluster — failover — laptop` | `438, 38244` 1440 × 900 | `cmp / laptop-shell`, `content` | 1152 × 824 | hidden |
+| `DSN-10 · Cluster — reconverged — laptop` | `438, 45828` 1440 × 900 | `cmp / laptop-shell`, `content` | 1152 × 826 | `reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8` |
+| `DSN-10 · Cluster — proposal — laptop` | `438, 43932` 1440 × 900 | `cmp / laptop-shell`, `content` | 1152 × 826 | `FTP edit proposed by this device · held for Pixel 8 · Main` |
+| `DSN-10 · Cluster — claim conflict — laptop` | `438, 36348` 1440 × 900 | `cmp / laptop-shell`, `content` | 1152 × 826 | `Tab S6 claimed the trainer · refused 17:38:22 · Tab S6 reads now` |
+
+Each shell instance is `0, 0` 1440 × 900, `leftright` + `topbottom`; its nested `screen-header`
+carries the frame's subtitle text/visibility and (on `read-only`, `take over`, `proposal`) the
+`menu-slot/dot` opacity 0.35 the frames drew. The old `cmp / nav-rail` and `cmp / screen-header`
+instances are gone; `content` blocks are `fill` on all six (4 were `fix` on `read-only` /
+`take over`). **7 links per frame** on the instance's nested children: nav items → `L03 Ride`,
+`L01 Workouts`, `L12 History`, `L08 Devices`, `L07 Settings`; `back` → `DSN-10 · Cluster —
+laptop`; `menu-slot` → open-overlay `menu / Overflow — laptop`. Page **170 roots**, **625
+interactions** (506 / 85 / 34), **0 dangling**, no export; **no existing master edited**.
+
+**Proof.** Drawn-size delta 0 on all six (991 nodes snapshotted and path-diffed: 0 geometry, 0 ink,
+0 text/fill/visibility/interaction diffs). Clones at `1280 × 900` and `1024 × 900` (12, deleted):
+rail 240 × 900 unchanged, header 1280 / 1024 × 64 with `bottom-rule` 1280 / 1024 × 1, `title-block`
+876 / 620, `menu-slot` 1216 / 960, content 992 / 736 wide. Height clone `1440 × 1200`: rail
+240 × 1200, `nav-edge` 1 × 1200, `spacer` 768, `rail-foot` y 1024, content 1152 × 1126. Open items
+(body rows still 1152 wide, menu-dot opacity 0.35 vs 1.0 across the six) and the API traps are in
+`responsive.md`.
+
+## `cmp / sheet-shell` — added 2026-12-15
+
+The **overlay sheet shell**: the frame anatomy shared by the six `sheet / …` frames and the four
+`DSN-07` phone sheet states (background content + `scrim` + `sheet`). Library entry `sheet-shell`,
+path `cmp`, id `0f2eba59-225c-804c-8009-1a00d5b91667`. Master board `cmp / sheet-shell` at
+`COMPONENTS`-local `1560, 5420` (page `3966, 5512`), **390 × 844** base. Board read back live
+2026-12-15: **2600 × 6500 at page `2406, 92`** (unchanged), `COMPONENTS` **74** children (73 + 1),
+library **66** components (65 → 66), 0 bounding-box overlaps with the 73 other children or any page
+root.
+
+| child | type | box at 390 × 844 | constraints |
+| --- | --- | --- | --- |
+| `scrim` | rectangle | `0, 0` 390 × 844 | `leftright` + `topbottom`; fill `#000000` op 1, shape opacity 0.6, no stroke |
+| `sheet` | nested instance of `cmp / sheet`, variant `Breakpoint: phone` | `0, 464` 390 × 380 | **`leftright` + `bottom`** — width fills, bottom edge pinned, height fixed |
+
+Board: `fills = []`, `clipContent = true`, **no layout** (layered: the scrim covers the frame and
+the sheet sits on its edge). The shell master carries **0 prototype links**; the per-frame links sit
+on each shell instance's nested sheet children. The nested `sheet` is switched per frame with
+`sheet.switchVariant(0, 'laptop')` (variant group `Breakpoint`; the library list shows only the
+phone main variant) and resized (`406 × 276` / `406 × 324`, `center` + `center` on the laptop four).
+
+**Adoption — 10 of 10 frames carry one `sheet-shell` instance filling the frame
+(`leftright` + `topbottom`); the old `scrim` rectangle and the old `cmp / sheet` instance are gone.**
+Frame roots keep their ids, page positions and incoming links.
+
+| frame | root box | nested sheet | nested box | nested constraints | lifted / slot |
+| --- | --- | --- | --- | --- | --- |
+| `sheet / Export — phone` | `0, 64432` 390 × 844 | `sheet` phone | `0, 572` 390 × 272 | `leftright` + `bottom` | lifted `section-format`, `segmented`, `fmt-caption` `leftright` + `bottom` |
+| `sheet / Pair as control — phone` | `0, 65300` 390 × 844 | `sheet` phone | `0, 464` 390 × 380 | `leftright` + `bottom` | lifted 5 children `leftright` + `bottom` |
+| `sheet / Export — laptop` | `438, 67496` 1440 × 900 | `sheet` laptop | `517, 312` 406 × 276 | `center` + `center` | lifted 3 children `center` + `center` |
+| `sheet / Add device — laptop` | `438, 68444` 1440 × 900 | `sheet` laptop | `517, 288` 406 × 324 | `center` + `center` | lifted 4 children `center` + `center` |
+| `sheet / Pair as control — laptop` | `438, 69392` 1440 × 900 | `sheet` laptop | `517, 312` 406 × 276 | `center` + `center` | lifted 3 children `center` + `center` |
+| `sheet / Change role — laptop` | `438, 70340` 1440 × 900 | `sheet` laptop | `517, 312` 406 × 276 | `center` + `center` | lifted 3 children `center` + `center` |
+| `DSN-07 · Conflict — phone` | `0, 48116` 390 × 844 | hidden | — | — | `sheet-slot` flex, card `16, 279` 358 × 286 |
+| `DSN-07 · Upload failed — retry and repair — phone` | `0, 51084` 390 × 844 | hidden | — | — | `sheet-slot` flex, card `16, 264` 358 × 316 |
+| `DSN-07 · Disconnect — queue — phone` | `0, 49852` 390 × 844 | hidden | — | — | `sheet-slot` flex, card `16, 264` 358 × 316 |
+| `DSN-07 · Credential rejected — phone` | `0, 48984` 390 × 844 | hidden | — | — | `sheet-slot` flex, card `16, 264` 358 × 316 |
+
+Per-frame overrides on the nested sheet: `head/title`, `line`, `btn-action/label` (phone) /
+`actions/btn-primary/label` (laptop); links phone `head/cancel`, `head/close` close-overlay +
+`btn-action` navigate-to, laptop `head/close`, `actions/btn-cancel` close-overlay +
+`actions/btn-primary` navigate-to. **The four DSN-07 frames** keep their hand-built `sheet` card
+(two anatomies, no library component: a copy refuses structural children): the card moved into a
+frame-level **`sheet-slot`** flex board (`0, 0` 390 × 844, `fills = []`, `clipContent = false`, flex
+column centred, padding 16, `leftright` + `topbottom`; card `horizontalSizing fill`, `maxWidth 406`,
+`verticalSizing fix`) — the dialog-shell rule `min(frameW − 32, 406)` — and the shell instance's
+nested `sheet` is hidden (`visible = false`, not removed). Direct children: `background`,
+`sheet-shell`, `sheet-slot`.
+
+**Proof.** Drawn-size delta: six `sheet /` frames 0 geometry / ink / text / fill / visibility /
+interaction diffs (one 0.01 px re-flow of `Export — laptop` `sheet/spacer`); four DSN-07 frames 0
+text / fill / visibility / interaction diffs, card y 279 / 263.999 / 264 / 263.998 and text ink
+within 0.031 px. Clones at 320 / 480 (phone + DSN-07) and 1280 / 1024 (laptop) — 20, deleted:
+scrim fills; phone sheets fill width and stay bottom-pinned (chrome 288 / 448, grabber centred);
+laptop sheets stay 406 and re-centre (`437` / `309`) with the lifted block 24 px inside; DSN-07
+cards 288 at 320 and 406 at 480 (centred at 37). Page **170 roots**, **625 interactions**
+(506 / 85 / 34), **0 dangling**, **0 `TMP-`**, no export; **no existing master edited**. Open items
+and API traps (`switchVariant(pos, value)`, same-call constraint drop on a new shell instance,
+`indexOf` → −1, copy refuses hidden→removed) are in `responsive.md`.
+
+## `cmp / cluster-block` — added 2026-12-15
+
+The **cluster block**: the body shared by five DSN-10 laptop frames, hand-built identical in all
+five (36 children: `sec-members`, `rule-sec-members`, `cap-members-0..5`, `member-0..2`,
+`sec-quorum`, `rule-sec-quorum`, `cmp / chip-status`, `store-line`, `sec-leases`,
+`rule-sec-leases`, `cap-leases-0..5`, `lease-0..2`, `sec-replica`, `rule-sec-replica`,
+`cap-replica-0..3,5`, `replica-0..2`). Library entry `cluster-block`, path `cmp`, id
+`0f2eba59-225c-804c-8009-1a0352dfb4b1`. Master board `cmp / cluster-block` at `COMPONENTS`-local
+`60, 6420` (page `2466, 6512`), **1152 × 774** base. Board read back live 2026-12-15: **2600 ×
+7400 at page `2406, 92`** (grown from 6500), `COMPONENTS` **75** children (74 + 1), library **67**
+components (66 → 67), 0 bounding-box overlaps with the other 74 children or any page root.
+
+Board: `fills = []`, `clipContent = false`, flex **column**, gap 0. 19 flow children + 17 absolute
+caption texts (`layoutChild.absolute = true` at the drawn grid):
+
+| child | type | local box at 1152 × 774 | layoutChild |
+| --- | --- | --- | --- |
+| `sec-members` | text | `0, 0` 400 × 20 | fix, `topMargin` 0 |
+| `rule-sec-members` | rectangle | `0, 24` 1152 × 1 | **fill**, `topMargin` 4 |
+| `member-0` / `-1` / `-2` | nested instance of `cmp / cluster-row-wide` | `0, 52` / `108` / `164`, 1152 × 56 | **fill**, `topMargin` 27 / 0 / 0 |
+| `sec-quorum` | text | `0, 230` 400 × 20 | fix, `topMargin` 10 |
+| `rule-sec-quorum` | rectangle | `0, 254` 1152 × 1 | **fill**, `topMargin` 4 |
+| `cmp / chip-status` | nested instance | `0, 268` 120 × 24 | fix, `topMargin` 13 |
+| `store-line` | text | `0, 292` 1152 × 20 | **fill**, `topMargin` 0 |
+| `sec-leases` | text | `0, 322` 1152 × 20 | **fill**, `topMargin` 10 |
+| `rule-sec-leases` | rectangle | `0, 346` 1152 × 1 | **fill**, `topMargin` 4 |
+| `lease-0` / `-1` / `-2` | nested instance of `cmp / cluster-row-wide` | `0, 378` / `434` / `490`, 1152 × 56 | **fill**, `topMargin` 31 / 0 / 0 |
+| `sec-replica` | text | `0, 550` 760 × 20 | fix, `topMargin` 4 |
+| `rule-sec-replica` | rectangle | `0, 574` 1152 × 1 | **fill**, `topMargin` 4 |
+| `replica-0` / `-1` / `-2` | nested instance of `cmp / cluster-row-wide` | `0, 606` / `662` / `718`, 1152 × 56 | **fill**, `topMargin` 31 / 0 / 0 |
+
+Captions (absolute, y 36 / 360 / 588): x **24 / 336 / 448 / 676 / 908 / 1024** for members and
+leases, x 24 / 336 / 448 / 676 / 1024 for replica (no `cap-replica-4`). Columns 0–3 `left`;
+trailing `cap-members-4/-5`, `cap-leases-4/-5`, `cap-replica-5` `right` — box insets 44 / −72
+reproduce the row cells: at width W the caption sits at `W − 244` / `W − 128` = the `fence` / `state`
+cell x. The nine rows are pristine `cmp / cluster-row-wide` instances (`rule` + `dot` + `name`,
+`role`, `owns`, `controls`, `fence`, `state`) with per-row text overwritten from the drawn frame
+and **5 dot fill overrides** (`member-1` `#a7b1c0`, `member-2` `#f5a524`, `lease-2` `#ff6b6b`,
+`replica-1` `#a7b1c0`, `replica-2` `#f5a524`; the other four stay the row master's `#3dd68c`).
+**No existing master edited.**
+
+**Adoption — 5 of 5 frames carry one `cluster-block` instance at `264, 124`, 1152 × 774,
+`leftright` + `top` (right inset 24).** Frame roots keep their ids, positions and links; children
+after: `cmp / nav-rail`, `cmp / screen-header`, `cluster-block`, `notice-band`; the 36 old
+hand-built children are removed.
+
+| frame | root box | per-frame text overrides |
+| --- | --- | --- |
+| `DSN-10 · Cluster — controller change — laptop` | `438, 37296` 1440 × 900 | `member-0/controls` = `—`, `member-1/controls` = `controls Trainer`, `lease-0/controls` = `Pixel 8 · control` |
+| `DSN-10 · Cluster — link step — laptop` | `438, 40140` 1440 × 900 | `lease-0/name` = `Trainer · Tacx NEO 2T · ●●○ · −71 dBm` |
+| `DSN-10 · Cluster — pairing request — laptop` | `438, 42036` 1440 × 900 | none (donor) |
+| `DSN-10 · Cluster — peripheral lost — laptop` | `438, 42984` 1440 × 900 | none |
+| `DSN-10 · Cluster — share blocked — laptop` | `438, 47724` 1440 × 900 | `sec-replica`, `lease-0/name` = `Trainer · Tacx NEO 2T · ●●○ · −71 dBm`, `replica-1/state` = `blocked`, `replica-2/controls` = `snapshot stops 1.2/1.8 MB`, `replica-2/state` = `blocked` |
+
+**Proof.** Drawn-size delta against a pre-edit snapshot of the five subtrees (167 nodes each):
+**0 geometry, ink, text, fill, visibility or interaction diffs** (max box / ink delta **0.002 px**,
+164 unique paths + the 3 `screen-header/menu-slot/dot` compared by index). Page **170 roots**,
+**625 interactions** (506 / 85 / 34), **0 dangling**, **0 `TMP-`**, no export. Clones at
+`1280 × 900` / `1024 × 900` (10, deleted) measure the block at 992 / 736 wide with rules and rows
+filling and captions tracking; the row master breaks below 1152 — numbers, findings and the
+rebuild traps are in `responsive.md`.

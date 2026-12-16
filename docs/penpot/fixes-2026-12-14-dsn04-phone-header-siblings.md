@@ -116,6 +116,13 @@ frame to 320 leaves the 358-wide header instance (and every other block) overhan
 recipe from §1 would not change that. Same class as the frame-level responsive gap, not the DSN-04
 phone column. Recorded, no canvas change; filed as a follow-up.
 
+**Resolved 2026-12-15** (`t_0f3da8d8`, `fixes-2026-12-15-phone-frame-constraints.md`): the six
+frames are constraint-driven (`frame.flex` still null), the header instance is `leftright`, every
+`title-block` is `fill`/`fill`, and the 320 × 927 clones read the header at **288** with 0 new
+overhang or overlaps (one open `DSN-10` Compact subtitle wrap, §5 there). At pass start `DSN-12`
+and `DSN-13` ×3 had lost the spanning `title-block` box back to the master's 30-high fixed box;
+the pass restored the documented 246 × 48 / 298 × 72 boxes and the clipped subtitles.
+
 **Master `cmp / screen-header-phone` not edited:** box `2828, 724 · 358 × 48`, `title-block` `fill`,
 `title`/`subtitle` `constraintsHorizontal = left` unchanged. A master edit would reach all its
 instances and widen the `DSN-13` boxes `246 → 298` (their block is 298 because `action-slot` is
@@ -135,3 +142,26 @@ the pass. No theme toggle, no master edit, no frame resized.
 - Transient tool renders of the `repeat4` header at 358 and 288 were inspected for the wrap finding
   (not written to `docs/penpot/exports`); no export files added.
 - Page 596 interactions, 0 dangling; each frame 1 link unchanged; frame boxes `390 × 844` unchanged.
+
+## 5 · `repeat 4` at 320 — the two-line wrap is accepted (2026-12-14, `t_946064f1`)
+
+The one deviation in §3 is settled **without a canvas change**: `DSN-04 · Detail — repeat 4`'s
+subtitle keeps its copy and its type and wraps to two lines inside the 48 header at Compact.
+Re-read 2026-12-14 on the page (170 roots, after the later master edits): frame `120ac365-205c-8056-8009-1026a70524d6`,
+`390 × 844` at `0, 7164`; header `cmp / screen-header-phone` `16, 16` `358 × 48` `fill`;
+`title-block` `fill` `246 × 48` at header-local `60, 0` (`x 76`); `title` `246 × 18` at `0, 5`
+`15/600` `leftright`; `subtitle` `246 × 13` at `0, 27` `11/400` `leftright` `growType fixed`,
+characters `TEMPLATE · ADJUSTED 3 → 4 REPEATS`, `textBounds` `76, 7201.47 · 176.44 × 22.55` — the
+same boxes and strings §1 recorded.
+
+| option | verdict | why |
+|---|---|---|
+| smaller subtitle size at 320 | **not available** | `responsive.md` §3 **R5** keeps type sizes out of the fluid set (11/12/13/16/18), and `foundations.md` records the **11 px floor** (`10/400` is flagged *below the 11 floor*). The subtitle is already at that floor — `11/400` |
+| shorten or retitle the subtitle at Compact | **not taken** | product copy, not a layout value; a 320-only string would also make one screen read two ways by width. If the operator wants it, it is a copy decision for him, smallest edit: drop the `3 → ` (the 4 is already the `REPEATS` value and the title `Sweet Spot 4 × 10`) |
+| accept the two-line wrap in the 48 header | **chosen** | no canvas change; rendered ink rows 24–31 and 37–44 inside 0–47 (**3 px floor margin**, nothing lost or clipped); the 358 / 390 render stays one line |
+
+**Residual, not hidden:** the wrapped `textBounds` runs `30.97…64.02` frame-local against the header
+floor `64.00` — **+0.02 px**, the metric box of the two-line pair around a `13`-high text layer. It
+is a metric-box excess only: no painted pixel leaves the header. Should the operator prefer one
+line at 320, the copy route above needs his word and a measured 320 re-check; the type and width
+routes are ruled out by R5 and by the block arithmetic (`288 − 44 − 16 − 8 − 44 = 176`).

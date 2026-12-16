@@ -30,6 +30,9 @@ Queue rows: label 13/600 `#F2F5F9`, meta 11/400 `#A7B1C0`, state chip 120×24 ri
 The five WP states are all visible on the screen: synced in the state line, the other four on
 the rows.
 
+*Superseded 2026-12-15: the live queue carries five rows — see the 2026-12-15 section at the end
+of this file.*
+
 ## New masters
 
 - **`cmp / sync-state-chip`** — variant container, property `State` = `Synced` · `Queued` ·
@@ -138,3 +141,49 @@ field to opt out of.
 The entry row is `Field mapping · Strava · 3 of 4` — 358 × 56 at 16,9880 on the phone and
 1152 × 56 at 264,19592 on the laptop. Counts: 17 text nodes, 0 text overlaps; the frame sits
 24 px right of `12 Sync` and adds no root overlap (5 before, 5 after).
+
+## 2026-12-15 — the queue is five rows (live `12 Sync` / `L10 Sync`)
+
+The four-row table at the top of this file is the 2026-12-04 record. Read live in `V01.1` on
+2026-12-15, both frames carry five queue rows; every label and meta below is copied from the
+canvas.
+
+| row | chip | meta |
+|---|---|---|
+| Metadata (FTP, max HR) | Conflict | `FTP 285 vs 292 W · 1 field differs · open ›` |
+| Workout download | Queued | `3 workouts · next attempt in 2 h` |
+| Workout library | Uploading | `12 of 84 · 45 s left` |
+| Strava upload | Queued | `Later · next attempt 15:10` |
+| Garmin Connect | Importing | `importing 12 of 40 · cancel?` |
+
+- `Ride upload` / `Failed` / `HTTP 429 · next attempt 15:10` is no longer a queue row. The 429
+  state lives in `DSN-07 · Upload failed — retry and repair — phone`; `Ride upload` survives on
+  the phone only as the fourth category switch (`sync-upload`, 358 × 56 at 16, 47604). The rows
+  now cover Conflict, Queued, Uploading and Importing; `Failed` is not on either queue.
+- Geometry (live): phone `12 Sync` (`0, 46992` · 390 × 1100) — `QUEUE` overline at 16,47676;
+  five `row-*-state` boards 358 × 44 at frame-relative y 702 / 746 / 790 / 834 / 878 (page y
+  47694 / 47738 / 47782 / 47826 / 47870). Laptop `L10 Sync` (`438, 54268` · 1440 × 1172) —
+  `QUEUE` at 702,54916; five flex `row-*-q` boards 1152 × 56 at frame-relative y 672 / 728 / 784
+  / 840 / 896 (page y 54940 / 54996 / 55052 / 55108 / 55164). Labels 13/600 `#F2F5F9`, metas
+  11/400 `#A7B1C0`, chip `cmp / sync-state-chip` 120 × 24 at row-relative x 238 (phone) and 1032
+  (laptop). Every meta string is present on both frames.
+- **Phone metadata row meta — added 2026-12-15 (was missing).** `row-metadata-state` on `12 Sync`
+  had two children only (`label` + `cmp / sync-state-chip`); no `meta` text node existed, so the
+  row showed `Metadata (FTP, max HR)` + `Conflict` with no second line while `row-metadata-q` on
+  `L10 Sync` carried `FTP 285 vs 292 W · 1 field differs · open ›` (702, 54970 · 900 × 14). The
+  missing node was cloned from the sibling `meta` in `row-download-state` and written with the
+  laptop copy: `meta`, text `FTP 285 vs 292 W · 1 field differs · open ›`, 11/400
+  `sourcesanspro` `#A7B1C0` (token `color.text.secondary`), lineHeight 1.2, align left,
+  verticalAlign center, growType fixed, 230 × 14 at row-relative 0, 20. Read back on the canvas:
+  children `label` / `meta` / `cmp / sync-state-chip`; ink `textBounds` 179.81 × 14.24 at page
+  16, 47713.78 — one line inside the 230 box (laptop ink 179.81 too), 3.74 px below the label
+  ink bottom (47712.88) and 58 px left of the chip box (page x 254–374), so no overlap. Other
+  four rows, both chips and the frame box (390.000009 × 1100) unchanged.
+- **Not the same row on the DSN-07 phone backdrops.** The `background` board of the four DSN-07
+  phone dialogs holds an older four-row clone of the sync screen (844 high, `Ride upload` /
+  `HTTP 429 · next attempt 15:10`), so its `row-metadata-state` also has no meta. It is a frozen
+  backdrop behind a scrim and a pre-five-row copy, not `12 Sync`; left as found.
+- **`Importing` is not a drawn chip.** The chip block at `2998, 1992` holds five 120 × 24 chips
+  (Synced `#3DD68C`, Queued `#A7B1C0`, Uploading `#5B8CFF`, Conflict `#F5A524`, Failed
+  `#FF6B6B`); both `Importing` instances are the Uploading chip with the label overridden and
+  keep the `#5B8CFF` dot. Live instance count on the two frames is 10 (5 phone, 5 laptop).

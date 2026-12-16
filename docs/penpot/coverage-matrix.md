@@ -9,16 +9,16 @@ the 2026-12-12 sweep (§18) recounted the rows from the document: 139 was the fi
 could carry, because two deleted WKT rows were still inside the old sum; PLT-04's withdrawal on
 the same day (§20) took the active base to **138**, the scope cut of 2026-12-12 (§21) took it to **134**, the `DATA-08` withdrawal of the same day (§22) took it to **133**, the `n/a` reclassification plus the `DATA-12` merge (§26) took it to **126**, §27 took it to **119** (four earlier withdrawals moved out of the count, three storage rows to `n/a`), and §29 takes it to **118** (`PLT-09` to `n/a`), the SYNC-17 recount of 2026-12-13 takes it to
 **120**, and §33 brings CAP-09's eleven TV rows in — `TV-10` leaving CAP-07 for its own capability
-— to **130**.
+— to **130**, and §34 adds the in-ride scale control row **`WKT-29`** to **131**, and §35 withdraws `LIVE-05` to **130**.
 
 - **Design source:** Penpot, `Page 1`, 12 mobile frames (390×844), 12 laptop frames (1440×900) and
   the two TV frames (1920×1080), plus `COMPONENTS` (24 masters at the 2026-12-07 build; 52 at the
   2026-12-12 sweep, §18) and the MARKER board. Every frame was read child by child and
   only text and named sub-boards were used as evidence.
 - **Requirement source:** OpenProject types 140 (8 capabilities, of which CAP-05 is closed) and
-  136 (133 active feature IDs after the 2026-12-07 analysis cut, the 2026-12-12 recount, PLT-04's
-  withdrawal and the §21 scope cut; the ten `withdrawn` rows `SYNC-14`, `CLU-14`, `LIVE-07`, `PLT-24`,
-  `PLT-04`, `DATA-08`, `DEV-09`, `LIVE-08`, `LIVE-09` and `WKT-28` are kept). Nine analysis features (ANA-01…ANA-09) were deleted; ANA-10,
+  136 (132 active feature IDs after the 2026-12-07 analysis cut, the 2026-12-12 recount, PLT-04's
+  withdrawal and the §21 scope cut; the eleven `withdrawn` rows `SYNC-14`, `CLU-14`, `LIVE-07`, `PLT-24`,
+  `PLT-04`, `DATA-08`, `DEV-09`, `LIVE-08`, `LIVE-09`, `WKT-28` and `LIVE-05` are kept). Nine analysis features (ANA-01…ANA-09) were deleted; ANA-10,
   ANA-11 and ANA-12 moved to CAP-04, CAP-02 and CAP-07. Test work package 310 was ignored. The
   130 counted feature descriptions match `docs/requirements.md` verbatim; nine more are `n/a` (§26, §27,
   §29).
@@ -50,8 +50,9 @@ claim it.
 With `TV1 Connect` and `TV2 Workout` (1920 × 1080) the matrix names **26 frames**. The two TV frames
 are not repeated here: they were built after the 24 and are described in the added-frames table
 below with the later boards, and each of them is read element by element in §2's CAP-09 section.
-The page as read 2026-12-13: **167 root children — 155 boards and 12 section headings at the page
-root** (`h-Home` … `h-TV`, `h-Components`) — extent 6 234 × 73 136, `TV1 Connect` at `438, 62 396`
+The page as read 2026-12-14: **170 root children — 158 boards and 12 section headings at the page
+root** (`h-Home` … `h-TV`, `h-Components`; the three `DSN-15` state frames of §34 are the last
+addition) — extent 6 234 × 73 136, `TV1 Connect` at `438, 62 396`
 and `TV2 Workout` at `438, 63 524`
 (the 112-board / 10 368 × 60 060 figure of §18 is the 2026-12-12 measurement, not this one).
 
@@ -104,7 +105,7 @@ are read, not inferred from their names.
 | `DSN-08 · Data & privacy — phone` / `- laptop` | m / L | `ON THIS DEVICE` (rides stored, retention, last backup, back up now), `OUTBOUND` (one switch per destination, all `Off`), `EXPORT`. The `Schema` row and the whole `MIGRATION & ROLLBACK` block were removed on 2026-12-12 (§29), and no screen states a version any more. |
 | `DSN-10 · Parity — laptop` | L | The parity contract as a sheet (§19), 1440 × 760 at `0, 59 300`: three `cmp / statement-block` instances, `WHAT MUST AGREE` (the five classes), `WHERE IT IS CHECKED` (join, batch, a silent peer's return, export), `WHEN A MEMBER DISAGREES` (resync, never a merge), and one closing line. Header only; no rail, no rows. |
 
-## 2. The matrix (130 counted features; 9 `n/a`; 11 dropped; 10 withdrawn)
+## 2. The matrix (130 counted features; 9 `n/a`; 11 dropped; 11 withdrawn)
 
 `WP` is the OpenProject work-package id; the feature id is the requirement key. Frames are named
 exactly as in the layer list.
@@ -135,9 +136,9 @@ exactly as in the layer list.
 
 ### CAP-02 — Live view and graphs
 
-**14 counted features** (`LIVE-07`, `LIVE-08`, `LIVE-09` withdrawn) · **13 shown**, 1 partial, 0 missing, 0 interaction only.
+**13 counted features** (`LIVE-05`, `LIVE-07`, `LIVE-08`, `LIVE-09` withdrawn) · **13 shown**, 0 partial, 0 missing, 0 interaction only.
 
-**2026-12-14 (`t_6a7b62ad`):** `LIVE-05` was corrected from `shown` to `partial` — the interval-list row is drawn, the manual-split action has no control anywhere in the file (see the row).
+**2026-12-14 (`t_6a7b62ad`):** `LIVE-05` withdrawn — an athlete can never split a block; the only block action is `Next` (`WKT-12`), more repeats are `WKT-06`, a scale change is `WKT-29`. The split rows drawn on ten laptop frames, the split clause on `DSN-10 · Parity — laptop` and the four `Foundations` copy lines belonged to the withdrawn feature and were removed the same day in `t_fc55c07f` (§35).
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
@@ -145,7 +146,7 @@ exactly as in the layer list.
 | `LIVE-02` | 329 | Provide a live graph during the workout with exactly two y-axes: the left axis is watts and… | `L03`, `L03 Ride — 10 min` | **shown** | Both window states are drawn, and each axis states its span. `L03` — `WHOLE RIDE · 0:00 – 50:00`, x labels every 10:00, whole-ride segment active. `L03 Ride — 10 min` — `10 MIN · 27:30 – 37:30`, six labels every 2:00 (166.4 px, 83.2 px/min), `10 min` segment active, the same traces re-scoped 5× and clipped at 27:30, plan and zone fills re-clipped at both ends. Two axes untouched: W `0…400` left, bpm `60…200` right, 0 new overlaps. |
 | `LIVE-03` | 330 | Show target versus actual power on the watt axis of the same plot | `L03` | **shown** | TARGET in the legend and a numeric '+3 W vs target' delta on the watt axis; the zone-coloured plan fill cannot be confirmed from text. |
 | `LIVE-04` | 331 | Show interval progress without a text block: the multi-colour progress bar (LIVE-11) says… | `04`, `L03` | **shown** | Progress bar under the gauge, INTERVAL 6 / 7 in the header, interval/workout-left row; L03 adds '5/7 done' and the interval queue. |
-| `LIVE-05` | 332 | Allow the athlete to mark an interval boundary with one action | `L03` | **partial** | **2026-12-14 (`t_6a7b62ad`), corrected from `shown` to `partial` — the output is drawn, the action is not.** A child-by-child read of all 167 roots on 2026-12-14 finds **0 `Split` controls** in the file: no control shape named `split*`, no text button reading `Split`, and no interaction mentioning a split (596 interactions, 0 hits). `04 Workout (gauge)` draws only the two-slot `bottom-bar-2` (`Next` 132 at 16 · `Pause` 200 at 174) with nothing between the stats and the bar; `L03 Ride`'s bar is `Pause` 168×48 at `32,20` and `Next` 144×48 at `400,20`; `L09 Notice rail`'s bar carries `Pause` only, no block action. What *is* shown is the result: the interval queue carries the inserted row `6 · Split · manual · 206 W · 4:12` (`split-mark` 2×18, `split-num` 6, `split-name`, `split-target` `206 W`, `split-duration` `4:12`) on eight laptop frames — `L03 Ride`, `L03 Ride — 10 min`, `DSN-04 · Target in SIM — laptop ride`, `DSN-10 · No eligible Main — laptop ride`, `DSN-10 · Record only — laptop ride`, `DSN-10 · Cluster — peer catching up — laptop ride`, `DSN-14 · Paused — laptop`, `DSN-14 · Resuming — laptop` — and `Split · from Pixel 8` on `DSN-10 · Cluster — read-only ride — laptop ride` (9 laptop frames in all); `DSN-10 · Parity — laptop` states that a split made on any member lands at the same elapsed time on all three. Remaining `Split` strings are those data rows plus four `Foundations` style-guide lines (`bars, split-marks, ticks, QR digits`; `code cells, count badges, split buttons`; and two line-height `split` notes). **Missing:** any surface that performs the manual split — the interval row is the result of an action no control in the file performs. **Conflict:** `WKT-12` (`must`) says the ride screen offers one block action, `Next`, forward only; `LIVE-05` (`must`) requires a one-action manual split. Both can stand only if the split action has a surface somewhere (none today) or `LIVE-05` is revised — operator decision pending (`kanban` `t_6a7b62ad`). Historical, still true: the eight `DSN-11` export frames were resaid from `laps` to `intervals` (`6 intervals`, `intervals carry target power`) and the average reset is runtime, not a second element. |
+| `LIVE-05` | 332 | Withdrawn 2026-12-14: manual split of an interval boundary | — | **withdrawn** | **Withdrawn 2026-12-14 (`t_6a7b62ad`): an athlete can never split a block.** The only block action on a ride screen is `Next` — skip the current block (`WKT-12`, forward only); the athlete may only set more repeats before Start (`WKT-06`), and a scaling change is not a block split (`WKT-29`). There is no manual split and no separate `lap` concept in the app, the data or the export; the ID is kept and not reused. **Design state read on 2026-12-14:** a child-by-child sweep of all 167 roots finds **0 `Split` controls** — no control shape named `split*`, no button text reading `Split`, no interaction mentioning a split (596 interactions, 0 hits). `04 Workout (gauge)` draws only the two-slot `bottom-bar-2` (`Next` 132 at 16 · `Pause` 200 at 174); `L03 Ride` draws `Pause` 168×48 at `32,20` and `Next` 144×48 at `400,20`; `L09 Notice rail` draws `Pause` only. The withdrawn feature's leftovers — result rows and copy — were removed in `t_fc55c07f` (§35): the interval-list row `6 · Split · manual · 206 W · 4:12` (`split-mark`, `split-num`, `split-name`, `split-target`, `split-duration`) on nine laptop frames (`L03 Ride`, `L03 Ride — 10 min`, `DSN-04 · Target in SIM — laptop ride`, `DSN-10 · No eligible Main — laptop ride`, `DSN-10 · Record only — laptop ride`, `DSN-10 · Cluster — peer catching up — laptop ride`, `DSN-14 · Paused — laptop`, `DSN-14 · Resuming — laptop`, `DSN-15 · Scale at min — laptop`), `Split · from Pixel 8` on `DSN-10 · Cluster — read-only ride — laptop ride`, the split clause in the parity sentence on `DSN-10 · Parity — laptop`, and four `Foundations` copy lines. After the pass: 170 roots, 626 interactions, 0 `Split` text strings and 0 `split-*` shapes. Kept for the record, uncounted and unranked. |
 | `LIVE-06` | 333 | Show data freshness per source and a visible stale indicator within 2 s of a dropout, with no… | `DSN-02 · Stale — phone workout`, `DSN-02 · Stale — laptop ride`, `DSN-02 · Stale — phone free ride` | **shown** | Per-source age in the gauge line (`Stale · 18 s`, `last sample 18 s ago`) and in the stat label (`POWER · STALE 18 s`); the free-ride frame carries the same on heart rate only. |
 | `LIVE-07` | 334 | Let the athlete choose which metrics and graphs are visible on the ride screen, persisted per client. | — | **withdrawn** | **Withdrawn 2026-12-12: the metric picker.** There is one ride layout with fixed metrics; nothing chooses which numbers it shows and nothing is owed. The row stays for the record, uncounted and unranked. |
 | `LIVE-08` | 335 | Withdrawn 2026-12-04: no deviation alarm | — | **withdrawn** | **Withdrawn 2026-12-04 (no deviation alarm).** Nothing owes a design; kept for the record, uncounted and unranked (§27). |
@@ -161,7 +162,7 @@ exactly as in the layer list.
 
 ### CAP-03 — Workout library and execution
 
-**26 counted features** · **22 shown**, 0 partial, 0 missing, 4 interaction only; the two dropped rows
+**27 counted features** · **23 shown**, 0 partial, 0 missing, 4 interaction only; the two dropped rows
 `WKT-14`/`WKT-15` (deleted 2026-12-07) and the withdrawn `WKT-28` are kept below for traceability.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
@@ -184,7 +185,7 @@ exactly as in the layer list.
 | `WKT-16` | 358 | Persist an FTP change the moment it is confirmed, and apply it to every % FTP target from the… | `03`, `09`, `L02`, `L06`, `L07` | **shown** | FTP is editable on `08`, `09`, `L02`, `L06` and `L07` (steppers) and read-only only on the phone check `03`, with no path to Settings on either check; the label states the default on `03` and `L07` (`FTP · DEFAULTS TO 200 W`), and the apply rule is drawn as `Applies from the next segment boundary` under the FTP row on `09` and `L07`. |
 | `WKT-17` | 359 | Remember the control mode a workout started in | `03`, `L02` | **shown** | 2026-12-12: the carried mode is the control's own selected state, not a sentence. `03` `cmp / segmented` 358 × 44 at `16, 665` carries `ERG` filled `#5b8cff` and `SIM` unfilled; `L02` `opt-erg` 320 × 44 at `264, 13 326` filled and `opt-sim` not. The filled segment is the mode the next workout starts in, the other segment is the one-tap override, and Start offers exactly those two values. The provenance lines removed in the hint sweep only narrated it; the state they described is the segment fill. The ride's recorded mode and its source are the ride record, not a second element. |
 | `WKT-18` | 360 | Switch the control mode during the workout, in both directions and at any point, without… | `04`, `07`, `L03`, `L05`, `DSN-04 · Target in SIM — laptop ride` | **shown** | `04` labels its target `TARGET · ENFORCED IN ERG` and `L03` `TARGET · Z3 · ENFORCED IN ERG`. The new `DSN-04 · Target in SIM — laptop ride` (4464, 55 400) has the mode switch on SIM and reads `TARGET · Z3 · REFERENCE IN SIM` while the interval queue keeps running — the same screen in both directions, the words swapped. |
-| `WKT-19` | 361 | Scale the FTP the workout is ridden at, not the plan: every workout starts at n = 0 with… | `03`, `L02`, `04` | **shown** | SCALE is a stepper on `L02` and read-only `100 %` on `03` (PLT-15); the effective value is live on both ride screens — `+15 W · effective FTP 225 W` on `04`, `+3 W · eff FTP 225 W` on `L03` — and `DSN-04 · Target in SIM` carries the same line. The plan target (`203 W`) sits beside it, so scale and effect are one glance. |
+| `WKT-19` | 361 | Scale the FTP the workout is ridden at, not the plan: every workout starts at n = n₀… | `03`, `L02`, `04`, `L03`, `DSN-15 · Scale at max — phone`, `DSN-15 · Scale after block boundary — phone`, `DSN-15 · Scale at min — laptop` | **shown** | 2026-12-14: the stored pre-ride scale is the ride's start (`n = n₀ + d`, the `L02` stepper writes `n₀`, `03` is read-only, and the ride's own steps `d` are never written back). The in-ride control is `WKT-29`: `04` shows `SCALE − 100 % +` at `16, 690` with the target `203 W` at `218, 690`; `L03` shows it in the header at `1226, 4`; both screens carry `effective FTP` (`+15 W · effective FTP 225 W` on `04`, `+3 W · effective FTP 225 W` on `L03` after the `cmp / stat-power` master was raised; `DSN-04 · Target in SIM` carries the same line) — the old `eff FTP` wording is gone. The state frames prove the rule: `DSN-15 · Scale at max — phone` reads `200 %`, target `405 W` (90 % × 450 W), delta `−187 W · effective FTP 450 W`; `DSN-15 · Scale at min — laptop` reads `50 %`, target `101 W`, delta `+105 W · effective FTP 112.5 W`; `DSN-15 · Scale after block boundary — phone` reads `80 %`, `Cool-down` / `INTERVAL 7 / 7`, target `90 W` (50 % × 180 W) and delta `+128 W · effective FTP 180 W` — the target follows both the new scale and the new block. Gauge untouched (`16, 80 · 358 × 280`, 19 shapes) and graph untouched (`424, 88 · 984 × 484`, 59 shapes). |
 | `WKT-20` | 362 | Provide exactly one scheduling surface: a planned workouts list that starts with today | `01`, `DSN-04 · Planned — one tap to detail` | **shown** | The Today row on `01` now carries a `Start` chip (62×24, brand fill, at 296, 1381) beside the name; the preview behind it is `DSN-04 · Planned — one tap to detail`, which ends in `Start · 18:00 plan`. Tomorrow's row carries no action — a future session is not startable now. The old note '(WKT-04 missing)' was stale: WKT-04 has been shown since the detail pair was drawn. |
 | `WKT-21` | 363 | Sound interval signals, grouped into categories the athlete switches on or off in settings… | `09`, `L07` | **shown** | SIGNALS: Interval countdown, Workout end, Notice tones, each a separate toggle on both clients. |
 | `WKT-22` | 364 | End a workout without a cooldown ritual: on the last beep the trainer keeps the resistance the… | `07`, `L03`, `05` | **interaction only** | End controls and the summary imply finalise-once with the resistance retained; the trainer state is not static. |
@@ -194,6 +195,7 @@ exactly as in the layer list.
 | `WKT-26` | 368 | Support a free ride (2026-12-05): a session with no plan, started from the home screen,… | `07`, `L05` | **shown** | Free ride: no plan, SIM active, elapsed and resistance as stats, no zone bar, no lap control, no live graph. |
 | `WKT-27` | 369 | Organise the library by the time the athlete has (2026-12-06): the library view opens with… | `02`, `L01` | **shown** | YOUR WORKOUTS above 30/60/90/120 groups on both clients; the heading text drifts ('120 MINUTES' on 02, '2 HOURS' on L01). |
 | `WKT-28` | 370 | ~~Let the planned duration be changed in five-minute steps, and scale the workout to it~~ | — | **withdrawn** | **Withdrawn 2026-12-12 with the duration control itself:** the five-minute stepper, its scaling order and its `45:00–90:00` bound are gone from `03`, `L02` and `DSN-04 · Detail — laptop`, and the requirement is marked `withdrawn` in `docs/requirements.md`. Kept for the record, uncounted and unranked (§27). |
+| `WKT-29` | 840 | Offer the scale stepper on both ride screens, adjustable at any time during a workout… | `04`, `L03`, `DSN-15 · Scale at max — phone`, `DSN-15 · Scale after block boundary — phone`, `DSN-15 · Scale at min — laptop`, `DSN-14 · Paused — phone`, `· Paused — laptop` | **shown** | **2026-12-14 (`t_dad467fb`, design record `docs/penpot/fixes-2026-12-14-scale-stepper.md`, read back live):** new master `cmp / scale-stepper` (`State = default \| at max \| at min`, 190 × 56; variant container 480 × 236 at `3406, 4792`) — label `SCALE`, `btn-minus` 44 × 44, `value-slot` 86 × 44 with `value` + `unit` `%`, `btn-plus` 44 × 44; at max `glyph-plus` is dimmed `0.35`, at min `glyph-minus` is dimmed `0.35` (the WKT-08 bound shape). **Phone `04`:** the ERG\|SIM switch moves to the header (`cmp / segmented` 176 × 40 at header-local `182, 4`, frame `198, 20`); the freed band holds the stepper at `16, 690` (190 × 56) and the recomputed target beside it (`target-label` 156 × 12 at frame `218, 690`, `target-value` 156 × 44 at `218, 702`, 24/600, right); `spacer` keeps `16, 694 · 358 × 62` with `clipContent false`. **Laptop `L03`:** the `cmp / ride-topbar` master gains `cmp / scale-stepper` at `1226, 4` (190 × 56), inherited by all 17 target-bearing laptop ride frames and hidden on the two free rides; the target cell at `32, 232` stays the one readout; `cmp / stat-power` `delta` reads `+3 W · effective FTP 225 W`. **States:** normal (`SCALE − 100 % +`); `DSN-15 · Scale at max — phone` (`2400, 63000`) `200 %` + dimmed; `DSN-15 · Scale at min — laptop` (`3400, 63000`) `50 %` − dimmed; `DSN-15 · Scale after block boundary — phone` (`2820, 63000`) `80 %` with target `90 W`; the `DSN-14` paused/resuming pairs sit under the scrim (reachable but inert); 9 phone ride state clones swept; 0 new overlaps; 626 interactions, 0 dangling; 170 roots; no exports. |
 | `ACT-02` | 371 | Define the two actions without ending the ride: Pause freezes the workout clock and steps the… | `04`, `07`, `11`, `L03`, `DSN-04 · Target in SIM — laptop ride` | **shown** | Pause and Sim/ERG controls exist on both clients; `DSN-04 · Target in SIM — laptop ride` renders the rule — target `203 W` under `REFERENCE IN SIM` while the queue runs — and `04`/`L03` say `ENFORCED IN ERG` in the ERG state, so the target's role is named in both modes. |
 
 ### CAP-04 — Ride persistence and history
@@ -273,7 +275,7 @@ under their new capabilities.
 |---|---|---|---|---|---|
 | `PLT-01` | 414 | Ship the Android app first (priority 2, NFR-18) that can capture a ride, control a trainer… | all 12 mobile | **interaction only** | The twelve mobile frames are the Android app's layout; the platform itself is not visible. |
 | `PLT-02` | 415 | Ship the laptop client for Linux first (priority 1, NFR-18: the operator's Linux Mint machine… | all 12 laptop | **interaction only** | The twelve laptop frames are the client's layout; the OS is not visible. |
-| `PLT-03` | 416 | Enforce a data-parity contract: same ride ID, timestamps, sample values, interval boundaries,… | `DSN-10 · Parity — laptop`, `DSN-10 · Cluster — read-only ride — laptop ride`, `· read-only — laptop`, `· take over`, `· Take over — confirm` | **shown** | The contract is drawn as a sheet — `DSN-10 · Parity — laptop` (0, 59 300 · 1440 × 760), three `cmp / statement-block` instances: `WHAT MUST AGREE` carries the five classes with their evidence (`Ride ID — 8f3c2a1b on the laptop, on Pixel 8 and in the export`, the stamp `(10:42:07.318)`, `a proxied stream carries the owner's value`, `a split made on any member lands at the same elapsed time on all three`, `computed once on the Main, then copied as fields`); `WHERE IT IS CHECKED` names the four points (on join — the snapshot record hash, on every batch — the HLC stamp, after a reconnection — log replayed and both sides recomputed, on export — the FIT carries the record); `WHEN A MEMBER DISAGREES` states the repair (`resync from the Main, not a merge`). The read-only ride carries the tie-in under its summary — `Ride 8f3c2a1b · these five numbers, the 1 s samples and every interval boundary are the Main's record — identical on all 3 members` — beneath a mirrored `206 W` that is the Main's field, not a second computation. The holder states are as read in §15.2/§17.2: `controlled by Pixel 8 · phone`, `Read-only`, `Mirrored` / `read-only`, every lease `CONTROLLER Pixel 8`, and a handover that releases `2 leases`. |
+| `PLT-03` | 416 | Enforce a data-parity contract: same ride ID, timestamps, sample values, interval boundaries,… | `DSN-10 · Parity — laptop`, `DSN-10 · Cluster — read-only ride — laptop ride`, `· read-only — laptop`, `· take over`, `· Take over — confirm` | **shown** | The contract is drawn as a sheet — `DSN-10 · Parity — laptop` (0, 59 300 · 1440 × 760), three `cmp / statement-block` instances: `WHAT MUST AGREE` carries the five classes with their evidence (`Ride ID — 8f3c2a1b on the laptop, on Pixel 8 and in the export`, the stamp `(10:42:07.318)`, `a proxied stream carries the owner's value`, `fixed by the plan before Start; every member reads the same boundaries and none is re-derived`, `computed once on the Main, then copied as fields`); `WHERE IT IS CHECKED` names the four points (on join — the snapshot record hash, on every batch — the HLC stamp, after a reconnection — log replayed and both sides recomputed, on export — the FIT carries the record); `WHEN A MEMBER DISAGREES` states the repair (`resync from the Main, not a merge`). The read-only ride carries the tie-in under its summary — `Ride 8f3c2a1b · these five numbers, the 1 s samples and every interval boundary are the Main's record — identical on all 3 members` — beneath a mirrored `206 W` that is the Main's field, not a second computation. The holder states are as read in §15.2/§17.2: `controlled by Pixel 8 · phone`, `Read-only`, `Mirrored` / `read-only`, every lease `CONTROLLER Pixel 8`, and a handover that releases `2 leases`. |
 | `PLT-04` | 417 | Provide two layouts over the same data: workout mode (large numbers, minimal chrome, no… | `04`, `L03` | **withdrawn** | **Withdrawn 2026-12-12: one layout; no second analysis view.** The workout layout on `04` and `L03` is the only layout; no analysis frame exists and none is owed. The row stays for the record, uncounted and unranked. |
 | `PLT-05` | 418 | A ride never needs a connection. It is captured and saved local only on the device that records… | `13`, `DSN-07 · Disconnect — queue — phone`, `DSN-10 · Cluster — laptop` | **shown** | `13` states the ride's own state per row — `local only` on the ride no peer holds, `synced` once it has converged — and `DSN-07 · Disconnect — queue — phone` says what a ride not yet uploaded is: `They stay on this device as local only and upload when the queue runs again.` The cluster screens state the other half (`PENDING 2 changes`, a peer `silent`), so the two words and their icons carry the whole story. No screen offers a mode to enter or leave, because there is none. |
 | `PLT-06` | 419 | Hold a complete replica of the athlete's store on every device | `DSN-10 · Cluster — laptop`, `DSN-08 · Data & privacy — phone`, `- laptop`, `DSN-13 · Trusted devices — laptop` | **shown** | Per-device replica state exists (`LAST CONVERGED 0.2 s ago`, `PENDING 0 changes`, `current`) and both clients show the same store line (`Rides stored 47 · 1.2 GB`). The scope is now stated in the trust block: `Replication copies the whole store, not a subset — rides, settings, athlete values, templates, plans. Once converged, any one device runs alone.` The tablet's `snapshot 68 %` reads as a convergence in progress, not as a subset. |
@@ -302,7 +304,7 @@ under their new capabilities.
 
 | Feature | WP | Subject | Frames | Status | Evidence / what is missing |
 |---|---|---|---|---|---|
-| `CLU-01` | 438 | Discover other StatsBiker devices on the local WLAN through mDNS/DNS-SD and list each with its… | `DSN-10 · Cluster — laptop`, `- phone`, `- no quorum — laptop` | **shown** | Each member row carries its peer ID (`LP-XPS 15 · laptop · id 8f3c`, `Pixel 8 · phone · id a41f`, `Tab S6 · tablet · id b07d`, repeated on the phone twin), the header states the discovery path and its expiry (`on WLAN via mDNS · no server, no internet · a peer leaves the list 3 s after it stops advertising`), and role, link class (`TRANSPORT` `Wired` / `Wi-Fi`) and per-peripheral owner/controller stay separate columns. The peer list is drawn with no server surface anywhere in the flow. |
+| `CLU-01` | 438 | Discover other StatsBiker devices on the local WLAN through mDNS/DNS-SD and list each with its… | `DSN-10 · Cluster — laptop`, `- phone`, `- no quorum — laptop` | **shown** | Each member row carries its peer ID (`LP-XPS 15 · laptop · id 8f3c`, `Pixel 8 · phone · id a41f`, `Tab S6 · tablet · id b07d`, repeated on the phone twin), the header states the discovery path and its independence from the server (`on WLAN via mDNS · no server, no internet`; the 3 s expiry clause was shortened out on 2026-12-15 to fit the 176 px Compact block, `t_47a4b460`), and role, link class (`TRANSPORT` `Wired` / `Wi-Fi`) and per-peripheral owner/controller stay separate columns. The peer list is drawn with no server surface anywhere in the flow. |
 | `CLU-02` | 439 | Admit a device only through an explicit trust step: the admitting device shows a six-digit… | `DSN-13 · Pair a device — phone`, `DSN-13 · Enter the code — phone`, `DSN-13 · Trusted devices — laptop` | **shown** | `DSN-13 · Pair a device — phone` shows the code on the admitting device (`418 907`, `valid 120 s`); `DSN-13 · Enter the code — phone` presents it on the joining device with `Five wrong attempts cancel the code.` and `Both devices pin each other's key.`; `DSN-13 · Trusted devices — laptop` gives the reason per refusal (`no code entered`, `not in the trust list`), `key pinned` per paired device, and `Unpairing stops replication at once, reaches every member within 2 s, and needs a new code to rejoin.` The 2 s propagation and the fifth attempt are the events behind those sentences. |
 | `CLU-03` | 440 | Maintain one replicated membership table that states, for every member, its session role… | `DSN-10 · Cluster — laptop`, `- phone`, `09 Settings`, `L07 Settings` | **shown** | One table per client keeps the columns the row demands apart: `ROLE` (`Main`, `Mirrored`, `joining`, `lost`), `OWNS` (`owns Trainer`, `—`), `CONTROLS` (`controls Trainer`, `—`), `STATE` (`writes`, `read-only`, `snapshot 68 %`); the phone twin repeats it as name + `meta` (`Main · owns Trainer`). Both settings screens link in (`Cluster` / `Pixel 8 · phone`, `3 members · 2 leases · Pixel 8 controls ›`). |
 | `CLU-04` | 441 | Score every peripheral's link, not the device: a 1–3 value computed by its owner every 2 s… | `DSN-10 · Cluster — laptop`, `- read-only`, `- take over`, `- failover`, `- reconverged`, `- phone`, `L08` | **shown** | The score sits next to the peripheral's own name (`Trainer · Tacx NEO 2T · ●●● · −52 dBm`, `HR strap · Polar H10 · ●●○ · −66 dBm`, nothing on the `lost` power meter) and the section line states what it is computed from and how often: `LEASES — one per peripheral · score every 2 s from RSSI, RTT p95, loss, reconnects`. A step change is drawn on the reconverged frame, where the same row reads `●●○ → ●○○`. No member row rates a device any more (the 5th column is `TRANSPORT`), and the election weight is absent by design (§8.7.1). |
@@ -311,7 +313,7 @@ under their new capabilities.
 | `CLU-07` | 444 | Grant writes per peripheral as a lease carrying the peripheral ID, the controller's device ID… | `DSN-10 · Cluster — laptop`, `- failover — laptop` | **shown** | `LEASES — one per peripheral` carries `PERIPHERAL` / `OWNER` / `CONTROLLER` / `FENCE` (`fence 41`) / `TTL` (`2.1 s left`). In the failover frame both live leases are re-granted under a new `fence 12`, so the fence behaves as a token rather than a label. |
 | `CLU-08` | 445 | Replicate settings, athlete values, the adjusted workout plan, interval boundaries, live… | `DSN-10 · Cluster — laptop`, `- read-only — laptop` | **shown** | `DSN-10 · Cluster — proposal — laptop` (7 440, 58 400) draws the proposal surface: a `PROPOSAL — a Mirrored edit waits for the Main` block carrying the pending change (`FTP 292 W → 295 W · proposed by LP-XPS 15 at 17:42:04 · waiting 2 s`), the rule (`A Mirrored member writes nothing — the Main applies it and it lands on all 3 members in 0.2 s`), the reject path (`Rejected proposals are dropped, not merged · the local 292 W stays until the Main answers`), the queue order (`1 proposal ahead of it in the Main queue · order is the HLC stamp, not the arrival time`) and what the proposer keeps showing (`Every cell on this screen keeps 292 W until the proposal is accepted`). The replicated set is named on the sibling frames — `REPLICATION — settings, athlete values, plan, intervals, live metrics`, `STORE — complete replica on every member · 47 rides, 1.2 GB` — with `LEASES` carrying owner and controller per peripheral. |
 | `CLU-09` | 446 | Hand a late joiner one atomic snapshot before it renders anything live | `DSN-10 · Cluster — laptop`, `- phone` | **shown** | `Tab S6 · tablet` sits at `role joining` with `STATE snapshot 68 %`, and `REPLICATION` shows `snapshot 1.2/1.8 MB` / `68 %`: a late joiner is drawn mid-snapshot, not yet `current`, before it renders anything live. |
-| `CLU-10` | 447 | Mirror every session action on every member within 1 s: start, pause, resume, Next, target… | `DSN-10 · Cluster — read-only — laptop`, `· take over`, `· Take over — confirm`, `· failover`, `· read-only ride — laptop ride` | **shown** | `DSN-10 · Cluster — read-only ride — laptop ride` (5 952, 58 400) renders the workout layout itself as the mirror: topbar `Mirrored · Pixel 8 controls`, rail notice `Controlled by Pixel 8 · phone` / `pause, skip and target arrive within 1 s · last: skip to interval 6, 0.4 s ago` with a `2 queued` badge, `TARGET · Z3 · NOT ENFORCED`, and the two ride controls plus the ERG/SIM switch dimmed (`Pause · controller only` and `Next` in `#6b7686` on `#1b222c`; no `End` — removed from the 19 laptop ride bars on 2026-12-12, `dsn-14-paused.md`). The mirrored action is visible in the interval list as `Split · from Pixel 8`. 2026-12-14 (`t_ed117041`): the block action reads `Next`, export `exports/next-bar-dsn10-read-only-ride-laptop-after.png`. |
+| `CLU-10` | 447 | Mirror every session action on every member within 1 s: start, pause, resume, Next, target… | `DSN-10 · Cluster — read-only — laptop`, `· take over`, `· Take over — confirm`, `· failover`, `· read-only ride — laptop ride` | **shown** | `DSN-10 · Cluster — read-only ride — laptop ride` (5 952, 58 400) renders the workout layout itself as the mirror: topbar `Mirrored · Pixel 8 controls`, rail notice `Controlled by Pixel 8 · phone` / `pause, Next and target arrive within 1 s · last: Next → interval 6, 0.4 s ago` with a `2 queued` badge, `TARGET · Z3 · NOT ENFORCED`, and the two ride controls plus the ERG/SIM switch dimmed (`Pause · controller only` and `Next` in `#6b7686` on `#1b222c`; no `End` — removed from the 19 laptop ride bars on 2026-12-12, `dsn-14-paused.md`). The interval list shows the planned queue (`SWEET SPOT` 203 W · 90 % FTP 10:00, `7 Cool-down` 113 W 4:00); its `Split · from Pixel 8` row was removed 2026-12-14 (`t_fc55c07f`, §35). 2026-12-14 (`t_ed117041`): the block action reads `Next`, export `exports/next-bar-dsn10-read-only-ride-laptop-after.png`; `t_fc55c07f` export `exports/split-removal-dsn10-read-only-ride-laptop-after.png`; 2026-12-15 (`t_4f9d2049`): the rail cause line names `Next` (`last: Next → interval 6, 0.4 s ago`), export `exports/cause-next-dsn10-read-only-ride-laptop-after.png`. |
 | `CLU-11` | 448 | Treat leadership as continuous, not a one-time decision: heartbeat the Main every 500 ms,… | `DSN-10 · Cluster — take over — laptop`, `- failover — laptop` | **shown** | `DSN-10 · Cluster — failover — laptop` states the loss rule (`MEMBERS · heartbeat 500 ms · lost after 3 missed beats`) and the demotion (`Pixel 8 demoted to Mirrored in 0.18 s · no election for 30 s`); the notice names cause and continuity — `took over from Pixel 8 · phone 6 s ago · same plan, 37:30 elapsed, ride 8f3c2a1b — never restarted` — and both live leases are re-granted under the new `fence 12`. |
 | `CLU-12` | 449 | Announce role change, a peripheral link-score step change, quorum loss and restoration,… | `DSN-10 · Cluster — failover — laptop`, `- phone`, `— no quorum — laptop`, `— restored — laptop`, `— link step —`, `— controller change —`, `— peripheral lost —`, `— pairing request —` (laptop and phone) | **shown** | Every kind sits in a reserved **56 px band** (`notice-band` at `264,64` laptop, `16,64` phone; notice at `0,6`, 44 high). Role change (`info` `#5B8CFF`) on `— failover —` and its phone twin, quorum loss (`warning` `#F5A524`) on `— no quorum —`, restoration (`success` `#3DD68C`) on `— restored —` (`10416, 58400`). Four further kinds are drawn on new frames at `y 69 200` — link-score step (`warning`, `0` laptop / `6000` phone), controller change (`info`, `1488` / `6480`), peripheral lost (`warning`, `2976` / `6960`), pairing request (`info`, `4464` / `7440`) — each one line of copy with `cause` hidden. Tone is now a real variant: four `Tone` members, 13 instances, **0 dot overrides**; the band is the only new element (members +60, quorum +52, leases +38, replica +24; content bottom 900). The conflict frame's event is still a `statement-block`. |
 | `CLU-13` | 450 | Join as a display-only member with no BLE and no trainer connection (a Google TV, a wall… | `TV2 Workout`, `TV1 Connect` | **shown** | `TV1 Connect` (`438, 62 396`) now carries the roster the TV appears in: `MEMBERS · 4 · QUORUM 3 OF 4` with `LP-XPS 15 · Main · owns Trainer`, `Pixel 8 · Mirrored · owns HR strap`, `Tab S6 · Mirrored` and `Google TV · display only · no BLE, no trainer`; the caption that explained quorum weight, ownership and eligibility is gone from the frame (§33), and the row's two facts sit in the TV's own roster line. `TV2 Workout` keeps the ten-foot workout itself (`203 W`, `TARGET 200 W`, `INTERVAL 4 / 7`, graph, `142 bpm` / `88 rpm` / `37:30` / `412 kJ`, `Live from MacBook · WLAN`) with no device row, so the TV neither owns nor controls anything. |
@@ -429,33 +431,33 @@ frame), so no trace, block, gridline or tick moved with the rule.
 | Capability | Features | shown | partial | missing | interaction only | backlog | dropped | shown share |
 |---|---|---|---|---|---|---|---|---|
 | CAP-01 — Ride capture and device connectivity | 15 | 13 | 0 | 0 | 0 | 2 | 0 | 87 % |
-| CAP-02 — Live view and graphs | 14 | 13 | 1 | 0 | 0 | 0 | 0 | 93 % |
-| CAP-03 — Workout library and execution | 26 | 22 | 0 | 0 | 4 | 0 | 2 | 85 % |
+| CAP-02 — Live view and graphs | 13 | 13 | 0 | 0 | 0 | 0 | 0 | 100 % |
+| CAP-03 — Workout library and execution | 27 | 23 | 0 | 0 | 4 | 0 | 2 | 85 % |
 | CAP-04 — Ride persistence and history | 10 | 9 | 0 | 0 | 1 | 0 | 0 | 90 % |
 | CAP-05 — Analysis | 0 | 0 | 0 | 0 | 0 | 0 | 9 | — |
 | CAP-06 — Interoperability and sync | 15 | 13 | 0 | 0 | 2 | 0 | 0 | 87 % |
 | CAP-07 — Platform and operations | 18 | 15 | 0 | 0 | 3 | 0 | 0 | 83 % |
 | CAP-08 — Local multi-device cluster | 21 | 21 | 0 | 0 | 0 | 0 | 0 | 100 % |
 | CAP-09 — TV client | 11 | 3 | 3 | 0 | 4 | 1 | 0 | 55 % |
-| **Total** | **130** | **109** | **4** | **0** | **14** | **3** | **11** | **84 %** |
+| **Total** | **130** | **110** | **3** | **0** | **14** | **3** | **11** | **87 %** |
 
 Eleven rows are `dropped` and excluded from the counted totals: the nine CAP-05 analysis rows plus
 `WKT-14` and `WKT-15`, deleted from `docs/requirements.md` on 2026-12-07. ANA-10, ANA-11 and ANA-12
 are counted under their new capabilities, and `TV-10` is CAP-09's row — it was CAP-07's `PLT-23`
-until 2026-12-07 (§9). **Ten rows are `withdrawn`** — the four early ones `DEV-09` (calibration),
+until 2026-12-07 (§9). **Eleven rows are `withdrawn`** — the four early ones `DEV-09` (calibration),
 `LIVE-08` (deviation alarm), `LIVE-09` (superseded by `CLU-10`) and `WKT-28` (duration editing), the
-scope cuts of §21 (`SYNC-14`, `CLU-14`, `LIVE-07`, `PLT-24`), `PLT-04` (§20) and `DATA-08` (§22). None
-of the ten is counted, owes design work, or appears in §4. **Three rows are `backlog`** (`DEV-03`,
+scope cuts of §21 (`SYNC-14`, `CLU-14`, `LIVE-07`, `PLT-24`), `PLT-04` (§20), `DATA-08` (§22) and
+`LIVE-05` (manual split, §35). None
+of the eleven is counted, owes design work, or appears in §4. **Three rows are `backlog`** (`DEV-03`,
 `DEV-12`, `TV-10`): they remain inside the 130 counted features but count as neither shown nor a
 design gap.
 **Nine rows are `n/a`** — `ERG-04`, `SYNC-13`, `PLT-14`, `PLT-18`, `PLT-20`, `DATA-01`, `DATA-06`,
 `DATA-11`, `PLT-09` — kept as rows with their reason and counted in nothing: not in the 130, not in any status
 column, not in a design-gap figure and never ranked.
 
-**No row is `missing`**; **four rows are `partial`** (`TV-02`, `TV-06`, `TV-07` — the idle screen that
-names the found session, and the two connection readings `session paused` and `main device gone` —
-and `LIVE-05`, corrected on 2026-12-14: its interval-list output is drawn, the manual-split control
-is not), so the design gap is **0 missing and 4 partial** — those four are the places where the
+**No row is `missing`**; **three rows are `partial`** (`TV-02`, `TV-06`, `TV-07` — the idle screen that
+names the found session, and the two connection readings `session paused` and `main device gone`),
+so the design gap is **0 missing and 3 partial** — those three are the places where the
 product owes a state or a control and the design has none. Every other `must` row is drawn or is
 runtime behaviour (`interaction only`), the two `should` rows that were open (`SYNC-10`, `WKT-17`)
 are closed in §27, and every other remaining absence is either `withdrawn`, `n/a` or `backlog`. The
@@ -472,18 +474,18 @@ evidence (`shown` + `partial`):
 
 | Rank | Capability | Evidenced | Missing | Why it is weak |
 |---|---|---|---|---|
-| 1 | CAP-09 — TV client | 6/11 (55 %) | 0 | Three of the four `partial` rows are here: TV-06's `session paused` and `main device gone` readings and TV-02's found-session idle state are undrawn, and `Session ended` (TV-07) is not drawn either. Four rows are runtime (`interaction only`) and one is `backlog` (`TV-10`); no row is `missing`. |
+| 1 | CAP-09 — TV client | 6/11 (55 %) | 0 | All three `partial` rows are here: TV-06's `session paused` and `main device gone` readings and TV-02's found-session idle state are undrawn, and `Session ended` (TV-07) is not drawn either. Four rows are runtime (`interaction only`) and one is `backlog` (`TV-10`); no row is `missing`. |
 | 2 | CAP-07 — Platform and operations | 15/18 (83 %) | 0 | No `missing` row; `PLT-09`, `PLT-14`, `PLT-18` and `PLT-20` are `n/a` and the second layout is withdrawn. The three `interaction only` rows are the two platform layouts and value durability; `TV-10` left the capability for CAP-09 on 2026-12-13 (§33). |
-| 3 | CAP-03 — Workout library and execution | 22/26 (85 %) | 0 | No `missing` row: `WKT-28` is withdrawn. The four `interaction only` rows (format, preview generation, plan build, finalise) are behaviours, not screens; `WKT-17` closed in §27. |
+| 3 | CAP-03 — Workout library and execution | 23/27 (85 %) | 0 | No `missing` row: `WKT-28` is withdrawn. The four `interaction only` rows (format, preview generation, plan build, finalise) are behaviours, not screens; `WKT-17` closed in §27; `WKT-29` enters in §34. |
 | 4 | CAP-01 — Ride capture and device connectivity | 13/15 (87 %) | 0 | No `missing` row: `DEV-09` is withdrawn, `ERG-04` `n/a`, `DEV-03` and `DEV-12` backlog. The setpoint notice's 2 s timeout is drawn as a countdown in the rail; pairing, readiness, every failure state, the source switch and the setpoint machine are drawn. |
 | 5 | CAP-06 — Interoperability and sync | 13/15 (87 %) | 0 | `SYNC-10` closed in §27 (import row drawn on both clients); `SYNC-13` is `n/a` and `SYNC-14` withdrawn; `SYNC-03` is idempotence and `SYNC-17` is the import behind SYNC-16's `template/library download` switch — both runtime rules. |
 | 6 | CAP-04 — Ride persistence and history | 9/10 (90 %) | 0 | No `missing` row: `DATA-01`, `DATA-06` and `DATA-11` are `n/a` (internal store), `DATA-08` withdrawn and `DATA-12` merged into `DATA-10`. `DATA-02` is finalise-once, a runtime rule. |
-| 7 | CAP-02 — Live view and graphs | 14/14 (100 %) | 0 | No `missing` row: `LIVE-08` and `LIVE-09` are withdrawn. `LIVE-05` is `partial` (2026-12-14): the interval-list row is drawn, the manual-split action has no control; the conflict with `WKT-12` is with the operator. `NTC-03`'s tone is drawn as the `audio-on` indicator paired with the warm-up notice. |
+| 7 | CAP-02 — Live view and graphs | 13/13 (100 %) | 0 | No `missing` row: `LIVE-05`, `LIVE-07`, `LIVE-08` and `LIVE-09` are withdrawn; every remaining row is shown. `NTC-03`'s tone is drawn as the `audio-on` indicator paired with the warm-up notice. |
 | 8 | CAP-08 — Local multi-device cluster | 21/21 (100 %) | 0 | Every remaining row is shown, including the ride that keeps running while a peer catches up (`CLU-23`); `CLU-14` is withdrawn. |
 
 The order is counted from the rows above: with no `missing` row left in any capability, the ranking is
-the evidenced share alone, lowest first. **0 rows are `missing`; four are `partial` — three in CAP-09
-and `LIVE-05` in CAP-02.** CAP-09 still enters the ranking first, because its design owes states it
+the evidenced share alone, lowest first. **0 rows are `missing`; three are `partial`, all in CAP-09**
+(`TV-02`, `TV-06`, `TV-07`). CAP-09 still enters the ranking first, because its design owes states it
 does not draw and its evidenced share is the lowest. The 2026-12-10 first places
 (CAP-04 at 5/15, CAP-06 at 7/16) no longer hold; CAP-04's missing screens were drawn in §12 and
 CAP-06's DSN-07 set in §14.2.
@@ -530,7 +532,7 @@ behind) or as dead UI (the spec is right and the element should go).
 
 | # | Element | Why it has no requirement | Verdict |
 |---|---|---|---|
-| 1 | `Lap` control, `L03` bar (96×48) and `L09` behind the notice | No feature describes a lap, and LIVE-05 explicitly forbids one: 'there is no separate lap concept in the app, the data or the export'. The control exists only on the laptop, is absent from `04`, and nothing in the ride or summary consumes it. | **Dead UI and a spec violation.** Delete it; if a manual split is wanted it is LIVE-05's `interval boundary`, on both clients, labelled as an interval. |
+| 1 | `Lap` control, `L03` bar (96×48) and `L09` behind the notice | No feature describes a lap, and LIVE-05 forbade one: 'there is no separate lap concept in the app, the data or the export'. The control exists only on the laptop, is absent from `04`, and nothing in the ride or summary consumes it. | **Dead UI and a spec violation.** Delete it; the control has since been deleted. The "if a manual split is wanted it is LIVE-05's `interval boundary`" clause is withdrawn with `LIVE-05` on 2026-12-14 (§35): there is no manual split and the only block action is `Next` (`WKT-12`). |
 | 2 | ~~Notice toast and top-bar chip, `L09` (480×64 and 172×24)~~ | **Stale as written, and the finding behind it had moved twice.** At the 2026-12-07 read `L09` did carry a toast and a chip; before this pass it carried neither — it had become a `cmp / notice-dialog` (480×228) over a full-frame scrim, i.e. a **laptop modal**, which NTC-02 line 228 forbids outright ("On the laptop the reserved rail stays and no dialog is used"). Nor was "no frame contains a rail" true: `DSN-03 · Rail` existed, but as a 320×700 right-hand side column that opened only when notices existed and narrowed the chart panel 984→680 — a layout change, which §9.6 rule 1 ("the slot exists when no notice is present and is not reclaimed") and NFR-27 (0 px movement in the chart region) forbid. | **Resolved 2026-12-11 — the element is gone, not specified.** `L09 Notice dialog` is now `L09 Notice rail`: the dialog and its scrim are deleted and the notice sits in a 984×56 reserved band at the top of the chart panel (`cmp / notice-row` + `Pause`/`Sim` at 96×32). Both `DSN-03 · Rail` frames were rebuilt the same way, so the plot box is identical to `L03` in every state. Rank 2 is kept only for traceability: this is no longer a gap. |
 | 3 | Paused-ride footer with `Resume`, `01 Home` (`37:30 · paused`) | No feature describes leaving a ride and coming back to it from Home. WKT-12's pause is in-ride, PLT-16 says leaving mid-workout is a separate guarded path, and nothing says the ride survives as a resumable tile. | **Unrecorded requirement.** This is a real state the product will have (background recording, PLT-22) and it needs a feature, not deletion. |
 | 4 | `Fallback trainer` and `Fallback power measurement — Not configured`, `L08` | DEV-04 covers two trainers connected at once and a per-metric priority; nothing describes a *designated* fallback device that is configured in advance and takes over on failure. | **Unrecorded requirement (or premature UI).** Either write the failover feature — it fits DEV-05/DEV-07 — or drop the two rows; today they promise a mechanism the spec never defines. |
@@ -542,7 +544,8 @@ behind) or as dead UI (the spec is right and the element should go).
 | 10 | `COMPONENTS` masters `search-field` and `empty-state` | No frame uses either, and no feature describes library search or an empty state. The nearest requirement is WKT-13 (template errors must not hide the rest of the library), which asks for an error state, not an empty state. | **Unrecorded requirement / dead assets.** `empty-state` is the right master for WKT-13's invalid-template case and should be used there; `search-field` has no requirement behind it at all. *(Corrected 2026-12-11: `empty-state` is used by three frames — `DSN-01 · Pair — nothing found`, `DSN-06 · No rides match — phone`, `DSN-09 · No ride logged — phone` — and was repaired; it is still not WKT-13's answer. §12.)* |
 
 The three that matter: the **`Lap` control** was a direct contradiction of LIVE-05 and has been
-deleted; the **`L09` notice surface** was a direct contradiction of NTC-02 and is now the reserved
+deleted (and LIVE-05 itself is withdrawn on 2026-12-14, §35); the **`L09` notice surface** was a
+direct contradiction to NTC-02 and is now the reserved
 rail (row 2, resolved 2026-12-11); the **paused-ride footer** is the one element the product plainly
 needs and the spec has no row for.
 
@@ -553,10 +556,10 @@ needs and the spec has no row for.
 - Evidence is limited to text (`characters`), shape names and the named sub-boards. Colour,
   arc geometry, fill and trace shape were not measured and are never used to credit a feature;
   rows where only a visual could prove the point say so.
-- Counts: 130 counted features (15 / 14 / 26 / 10 / 0 / 15 / 18 / 21 / 11 by capability; nine rows are
+- Counts: 130 counted features (15 / 13 / 27 / 10 / 0 / 15 / 18 / 21 / 11 by capability; nine rows are
   `n/a` and counted nowhere — `ERG-04`, `SYNC-13`, `PLT-14`, `PLT-18`, `PLT-20`, `DATA-01`,
-  `DATA-06`, `DATA-11`, `PLT-09`; eleven rows dropped — the nine CAP-05 rows plus `WKT-14`/`WKT-15`; ten rows
-  carry `withdrawn` (§20, §21, §22, §27), three rows are `backlog` (§33 adds `TV-10`), and
+  `DATA-06`, `DATA-11`, `PLT-09`; eleven rows dropped — the nine CAP-05 rows plus `WKT-14`/`WKT-15`; eleven rows
+  carry `withdrawn` (§20, §21, §22, §27, §35 adds `LIVE-05`), three rows are `backlog` (§33 adds `TV-10`), and
   `CLU-19`/`DATA-12` are
   aliases).
   The page held 112 root boards at the 2026-12-12 sweep: the 24 frames of §1 plus the
@@ -1219,15 +1222,18 @@ capability lines, §4 and §11.5 still carry the 2026-12-10 figures — the `swe
 
 **Resolved 2026-12-14 (`t_ed117041`).** The defect recorded here — a phone `Split` control painted
 over `04`'s ERG/SIM switch — does not exist in the current file: a sweep of all 167 roots reads 0
-`Split` controls (the only `Split` text left is the interval-list row `Split · manual` / `Split ·
-from Pixel 8` and the `Foundations` copy), and `04`'s switch is the `cmp / segmented` instance at
+`Split` controls (the only `Split` text then left was the interval-list row `Split · manual` /
+`Split · from Pixel 8` and the `Foundations` copy, all removed 2026-12-14 in `t_fc55c07f`, §35),
+and `04`'s switch is the `cmp · segmented` instance at
 `107, 706` 176 × 40, clear of the bar at `756`.
 
 **2026-12-14 (`t_6a7b62ad`).** The same sweep showed that the `LIVE-05` evidence cell stood on a
 control that is not in the file: `04` carries `bottom-bar-2` (`Next` 132 · `Pause` 200) and `L03`
 `Pause` 168×48 + `Next` 144×48, with 0 `Split` controls and 0 split interactions in all 167 roots.
-The row is corrected to `partial` (output drawn, action missing); the `LIVE-05` (`must`, manual
-split) vs `WKT-12` (`must`, one block action) conflict awaits the operator.
+**The operator's decision the same day withdrew `LIVE-05` entirely:** an athlete can never split a
+block; `WKT-12` stands (the only block action is `Next`, the athlete may only set more repeats
+before Start, `WKT-06`; a scale change is not a block split, `WKT-29`). The row is `withdrawn`;
+the split rows and copy were removed from the design file in `t_fc55c07f` (§35).
 
 ## 15. Device trust and cluster semantics — 2026-12-12
 
@@ -1412,9 +1418,10 @@ Main — laptop ride`, i.e. the ride layout that already has the reserved rail. 
 answered by one screen: the layout itself renders with the controls inert (`Pause · controller only`
 and `Next` in `#6b7686` on `#1b222c`; no `End` — removed from the 19 laptop ride bars on 2026-12-12,
 `dsn-14-paused.md`; ERG | SIM dimmed) and a session action is shown arriving —
-the rail reads `Controlled by Pixel 8 · phone` / `pause, skip and target arrive within 1 s · last: skip
-to interval 6, 0.4 s ago`, with a `2 queued` badge beside it, and the interval list carries `Split · from
-Pixel 8`. The topbar slot reads `Mirrored · Pixel 8 controls`.
+the rail reads `Controlled by Pixel 8 · phone` / `pause, Next and target arrive within 1 s · last: Next
+→ interval 6, 0.4 s ago`, with a `2 queued` badge beside it, and the interval list carries the planned
+queue (`SWEET SPOT` 203 W · 90 % FTP 10:00, `7 Cool-down` 113 W 4:00); its `Split · from Pixel 8` row
+was removed 2026-12-14 (`t_fc55c07f`, §35). The topbar slot reads `Mirrored · Pixel 8 controls`.
 
 ### 17.3 Three rows closed by lines and cells
 
@@ -1422,7 +1429,9 @@ Pixel 8`. The topbar slot reads `Mirrored · Pixel 8 controls`.
   phone twin, plus a header subtitle that states the discovery path, its independence from the server and
   its expiry: `on WLAN via mDNS · no server, no internet · a peer leaves the list 3 s after it stops
   advertising`. This subtitle had been left hidden on purpose (§16.5.5) and is now shown, because the
-  row's remaining gap *was* the discovery sentence.
+  row's remaining gap *was* the discovery sentence. On 2026-12-15 the phone subtitle was shortened to
+  `on WLAN via mDNS · no server, no internet` to fit the 176 px Compact header (`t_47a4b460`,
+  `fixes-2026-12-15-dsn10-phone-subtitle.md`); the expiry clause is no longer drawn.
 - **`CLU-04`** — the `LEASES` section line states the inputs and the cadence (`score every 2 s from RSSI,
   RTT p95, loss, reconnects`) and the score's anchor is the RSSI beside it (`●●● · −52 dBm`, `●●○ · −66
   dBm`, nothing on the lost meter). The 2 s step change is the reconverged frame's `●●○ → ●○○`.
@@ -1954,7 +1963,7 @@ now — no strip, no modal, no pixel moved.
 | per-device state | `DSN-10 · Cluster — laptop` | `LP-XPS 15` `Main` `0.2 s ago` `0 changes` `current` · `Pixel 8` `Mirrored` `0.4 s ago` `2 changes` `sending` · `Tab S6` `joining` `—` `snapshot 1.2/1.8 MB` `68 %` |
 | per-device state, phone | `DSN-10 · Cluster — phone` | `LP-XPS 15` `Main · 0.1 s ago · 0 pending` `current` · `Tab S6` `joining · 0.9/1.8 MB` `50 %` |
 | replacement | `DSN-10 · Cluster — reconverged — laptop` | header `reconverged 2 s ago · FTP 292 W replaced 285 W from Pixel 8` |
-| mid-ride | `DSN-10 · Cluster — peer catching up — laptop ride` (10 416, 69 200) | topbar `Main · Tab S6 · 2 pending · recording`; rail still the window selector; `37:30`, `512 kJ`, `Pause` `Next` enabled (no `End` — removed from the 19 laptop ride bars on 2026-12-12, `dsn-14-paused.md`; block action renamed from the older label on 2026-12-14, `t_ed117041`) |
+| mid-ride | `DSN-10 · Cluster — peer catching up — laptop ride` (10 416, 69 200) | topbar `Main · Tab S6 · 2 pending · recording`; rail still the window selector; `37:30`, `512 kJ`, `Pause` `Next` enabled (no `End` — removed from the 19 laptop ride bars on 2026-12-12, `dsn-14-paused.md`; block action renamed from the older label on 2026-12-14, `t_ed117041`); interval queue `INTERVALS` `5/7 done` · `SWEET SPOT` 203 W · 90 % FTP `10:00` · `7 Cool-down` 113 W `4:00` (the withdrawn `Split · manual` row removed 2026-12-14, `t_fc55c07f`, §35) |
 
 **The line lives in the topbar's state slot, not the rail.** The rail takes one notice at a time
 (§9.6 rule 4) and the cluster screen's band is the announcement surface (`CLU-12`); a peer catching
@@ -2347,3 +2356,147 @@ and `main device gone`, and `TV-07`'s `Session ended` are undrawn (three `partia
 identifier; both TV frames are hand-built with no component instance; and the page root carries twelve
 section headings (`h-Home` … `h-TV`, `h-Components`) beside its 155 boards, so a frame count has to
 exclude them.
+
+## 34. The in-ride scale stepper — the rule, `WKT-29`, and the 2026-12-14 docs pass
+
+**Operator decision (2026-12-14):** the scale stepper sets the scale for **every future target
+value**, can be changed **at any time, including during a ride**, and every target — **the current
+block included** — is always `FTP × current scale`; the **gauge and the graph stay unchanged**. The
+design card `t_dad467fb` built the control (commit `1f2aa02`; record
+`docs/penpot/fixes-2026-12-14-scale-stepper.md`); this pass landed the rule in the documents and
+the tracker.
+
+**The design, read back live on 2026-12-14.** Page `Page 1` holds **170 roots — 158 boards and 12
+section headings**. New master `cmp / scale-stepper` in `COMPONENTS` (`State = default | at max |
+at min`, 190 × 56, variant container 480 × 236 at `3406, 4792`): `SCALE`, `−` 44 × 44, value slot
+86 × 44 (`100`, `%`), `+` 44 × 44; at max `glyph-plus` is dimmed `0.35` and at min `glyph-minus`
+is dimmed `0.35` — the bound glyph is the whole state, as in `cmp / stepper{State: at bound}`. On
+the phone `04 Workout (gauge)` the ERG|SIM `cmp / segmented` moved to the header (`182, 4`
+header-local, frame `198, 20`) and the freed 694 band holds the stepper at `16, 690` (190 × 56)
+with the recomputed target beside it (`218, 690` label, `218, 702` value, 24/600, right). On the
+laptop `L03 Ride` the `cmp / ride-topbar` master gains the stepper at `1226, 4` (190 × 56) — all
+17 target-bearing laptop ride frames inherit it, the two free rides hide it — and the target cell
+at `32, 232` stays the one readout. Wording is unified on both clients: `SCALE`, integer value,
+`%`, `effective FTP` (the laptop `cmp / stat-power` `delta` now reads `+3 W · effective FTP
+225 W`). States: normal `100 %`; `DSN-15 · Scale at max — phone` (`2400, 63000`) `200 %`, target
+`405 W`; `DSN-15 · Scale at min — laptop` (`3400, 63000`) `50 %`, target `101 W`; `DSN-15 · Scale
+after block boundary — phone` (`2820, 63000`) `80 %`, `Cool-down` / `INTERVAL 7 / 7`, target
+`90 W`; `DSN-14` paused/resuming pairs sit under the scrim (reachable, inert). **Gauge untouched**
+on `04` (19 shapes, `16, 80 · 358 × 280`) and **graph untouched** on `L03` (59 shapes, `424, 88 ·
+984 × 484`); 0 new overlaps; 626 interactions, 0 dangling; 9 phone ride state clones swept; no
+exports.
+
+**The documents.** `docs/requirements.md` carries a new 2026-12-14 second-pass revision note;
+`WKT-19` now states the scale is adjustable at any time during a ride, that the change sets the
+scale for future target values and that every `% FTP` target — the current block included — is
+`FTP × current scale`, with the gauge and graph keeping their existing form; `NFR-59` gains the
+in-ride adjustability, current-block and gauge/graph geometry criteria and tests; `§8.9` gains a
+**Control** row and updates the Display and Graph-and-preview rows; `§14.2`'s Lifetime row gains
+the in-ride control. A new row **`WKT-29`** (`must`, CAP-03, v1, WP **840**) records the control
+itself — both ride screens, position, the 50–200 % bound states, paused-inert, hidden on free
+rides, `d` only and never `n₀`. Counts follow: requirements carries **152 feature rows, 142
+active** (**162** with the ten design features), CAP-03 28 rows; the matrix carries **131 counted
+features, 133 active feature IDs, 110 shown / 3 partial / 0 missing / 14 interaction only / 3
+backlog, 87 %**; CAP-03 is **27 counted, 23 shown**. Two stale share cells the verifier flagged
+before the edit were corrected from the rows: CAP-02 93 % → **100 %** (14 of 14 evidenced) and
+the total 84 % → **87 %**.
+
+**The tracker.** Pre-write listing read **2026-12-14T19:22:58+01:00** (402 rows; a second read at
+19:28:59 was identical), post-write listing **2026-12-14T19:29:51+01:00**: **404 rows** — 382
+`New`, 21 `Rejected`, 1 `Closed`; 228 user stories, 162 features (152 `New`, 10 `Rejected`), 9
+capabilities, 4 milestones, 1 task; `New` story points 907. **Added 2 rows:** WP **840**
+`[CAP-03] WKT-29` (Feature, High, `v0.1 — Ride`, parent 304, description byte-equal to the CSV)
+and WP **841** `[CAP-03] WKT-29 S1 — Change the scale from the ride screen at any time` (User
+story, High, `v0.1 — Ride`, parent 840, 3 points). **Changed 3 rows:** WP **361** `WKT-19` —
+description only (lock 6 → 7); WP **749** `WKT-19 S1` — description only (lock 1 → 2); WP **751**
+`WKT-19 S2` — description only (lock 1 → 2). Field-diff across all 404 rows: **0 unrelated rows
+changed**, `type`/`status`/`priority`/`version`/`parent` unchanged on every changed row; each
+PATCH read back by fresh `GET` and compared byte-equal to the intended raw text. Token was used
+through a `0600` netrc, shredded after the run, never printed. Milestone 461 is linked to WP 840
+with a `relates` relation (id 677), so the v0.1 checkpoint gates 74 feature rows (§33's counts and
+the roadmap's milestone table were recut from 73). `docs/openproject/work-packages.csv`
+regenerated by `scripts/export-openproject.py` from the edited document (the HEAD script
+reproduced HEAD's CSV byte for byte, sha256 `c74e3304d4a7…`); the new mirror differs from HEAD in
+exactly **one changed cell** (`WKT-19` description) and **one added row** (`WKT-29`), 171 rows
+total (9 capabilities + 162 features).
+
+**Verification.** `verify_matrix.py` re-parses §2's 161 rows, every per-capability heading, §2's
+heading, §3's nine rows and total, the three row-class sentences, the weakest-coverage table and
+every WP id against the post-write listing: **`FAILURES: 0`, 161 (feature, WP) pairs checked
+against 404 rows read 2026-12-14T19:29:51+01:00**.
+
+## 35. `LIVE-05` withdrawn — an athlete can never split a block (2026-12-14)
+
+**Operator decision (2026-12-14, recorded in `t_6a7b62ad`):** an athlete can **never** split a
+block; `LIVE-05` (manual split) is withdrawn entirely. `WKT-12` stands: the only block action on a
+ride screen is `Next` — skip the current block. The athlete may also set more repeats before Start
+(`WKT-06`), and nothing else changes the plan mid-ride. A scaling change is not a block split and
+does not belong in this row (`WKT-29`). The ID is kept and not reused.
+
+**The fact, read from the canvas on 2026-12-14 before the removal (Page 1, 167 roots, 596 interactions, 0 dangling):**
+
+- **0 `Split` controls in the file.** No control shape named `split*`, no button text `Split`, no
+  interaction mentioning a split (596 interactions swept).
+- `04 Workout (gauge)`: only the two-slot `bottom-bar-2` — `Next` at 16 · `Pause` at 174; nothing
+  between the stats and the bar.
+- `L03 Ride`: the bar is `Pause` 168 × 48 at `32,20` and `Next` 144 × 48 at `400,20`.
+- `L09 Notice rail`: the bar carries `Pause` only — no block action at all.
+- What was still drawn was the **result** of the withdrawn action: the interval-list row `6 · Split ·
+  manual · 206 W · 4:12` (`split-mark`, `split-num`, `split-name`, `split-target`,
+  `split-duration`) on **eight** laptop frames — `L03 Ride`, `L03 Ride — 10 min`, `DSN-04 · Target
+  in SIM — laptop ride`, `DSN-10 · No eligible Main — laptop ride`, `DSN-10 · Record only —
+  laptop ride`, `DSN-10 · Cluster — peer catching up — laptop ride`, `DSN-14 · Paused — laptop`,
+  `DSN-14 · Resuming — laptop` — and `Split · from Pixel 8` on `DSN-10 · Cluster — read-only ride —
+  laptop ride` (nine laptop frames in all). `DSN-10 · Parity — laptop` stated that a split made on
+  any member lands at the same elapsed time on all three. Four `Foundations` style-guide lines also
+  named split pieces (`bars, split-marks, ticks, QR digits`; `code cells, count badges, split
+  buttons`; two line-height notes). After the scale-stepper frames landed the same sweep read
+  **170 roots / 626 interactions** and found the same `Split · manual` row on a tenth laptop frame,
+  `DSN-15 · Scale at min — laptop` (`split-target` `103 W`), cloned from the template before the
+  withdrawal was acted on.
+
+**The documents.** `docs/requirements.md`: `LIVE-05` goes `must → withdrawn` with the operator's
+reason; CAP-02 is 17 rows / 13 `must` / 0 `should` / 0 `could` / 4 `withdrawn`; the totals are 152
+rows / 96 `must` / 41 `should` / 4 `could` / **11 `withdrawn`** → **141 active features** (162 with
+the ten design features); a third-pass revision note records the withdrawal. `coverage-matrix.md`:
+the `LIVE-05` row is `withdrawn` (frames `—`), CAP-02 is 13 counted / 13 shown / 0 partial; §3's
+total is **130 counted features, 132 active feature IDs, 110 shown / 3 partial / 0 missing / 14
+interaction only / 3 backlog, 87 %**; the withdrawn, partial, weakest-coverage and §5 `Lap` lines
+were recut from the rows. `dsn-01-cap01-cap02-states.md` (item 7 and its correction) and
+`page-order.md` (the 2026-12-11 night bullet) now record the withdrawal as well as the missing
+controls. `roadmap.md`: the "one-action interval split" clause leaves the CAP-02 summary, CAP-02
+drops to 13 High / 4 Low with 13 of 17 in v0.1, and v0.1 drops from 67 to 66 features; the
+OpenProject story/point totals are reconciled in `t_9c5a1877`.
+
+**Design and tracker follow-ups.**
+
+- `t_fc55c07f` (Penpot, Page 1) — **done 2026-12-14:** the split leftovers of the withdrawn feature
+  were removed — the `Split · manual` row on **nine** laptop frames (the original eight plus
+  `DSN-15 · Scale at min — laptop`), `Split · from Pixel 8` on the read-only ride (ten laptop
+  frames in all), the split clause on `DSN-10 · Parity — laptop`, and the four `Foundations` copy
+  lines. On each of the ten queues the five `split-*` children were deleted and the planned
+  `7 Cool-down` row moved `159 → 127`, matching the ten untouched laptop ride queues; no control was
+  added and the bar keeps `Pause` and the one block action `Next`. Exports:
+  `docs/penpot/exports/split-removal-*.png`; record: `fixes-2026-12-14-split-removal.md`.
+- `t_9c5a1877` (OpenProject): mark WP 332 `LIVE-05` withdrawn with the operator's reason, update
+  the feature rows that referenced `Split`, and regenerate `docs/openproject/work-packages.csv`.
+
+**Verification.** The §2 rows were recounted after the edit: **161 feature rows — 110 shown,
+3 partial (`TV-02`, `TV-06`, `TV-07`), 0 missing, 14 interaction only, 3 backlog, 11 withdrawn, 11
+dropped, 9 `n/a`**; 110 + 3 + 14 + 3 = 130 counted; §3's nine rows sum to the total
+(15 / 13 / 27 / 10 / 0 / 15 / 18 / 21 / 11). `LIVE-05` appears once in `requirements.md` as a row
+and carries `withdrawn`; the remaining `Split` strings in the matrix are the historical evidence and
+the withdrawal record.
+
+**Canvas after the removal (2026-12-14, `t_fc55c07f`).** Page 1 reads **170 roots · 626 interactions
+· 0 dangling** before and after. An all-root text+shape sweep finds **0 `Split` text strings** and
+**0 `split-*` shapes**; the 31 remaining names containing split are the two-button dialog action-row
+variants `row-split` / `row-split-rev` / `void-row-split-rev`, unrelated to `LIVE-05`. Ten laptop
+queues lost 5 shapes each (50 in all), their planned `7 Cool-down` row moved `159 → 127` (box
+`0,127 20×18` · `24,127 160×18` · `200,127 80×18` · `288,127 56×18`), `5/7 done` and the current
+`SWEET SPOT` card unchanged, 0 overlaps inside each queue and no frame moved, resized or re-linked.
+`DSN-10 · Parity — laptop` `line-3` now reads `Interval boundaries — fixed by the plan before Start;
+every member reads the same boundaries and none is re-derived.`; the four `Foundations` lines were
+rewritten without the word. Twelve frames were exported and read back:
+`docs/penpot/exports/split-removal-*.png` (`fixes-2026-12-14-split-removal.md` carries the per-frame
+measurements).

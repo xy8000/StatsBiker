@@ -131,6 +131,11 @@ All three new frames are clones of the final `04` / `L03` with cloned interactio
   (both visible, each with the `Pause` → `DSN-14 · Paused — phone` link — `04`'s 3 interactions
   are 2 × Pause + notice badge). Pre-existing; deleting one would drop a documented link, so it
   is reported rather than removed. The three `DSN-15` clones inherit both bars.
+  **Closed 2026-12-15 (`t_7c2f5439`):** the later `57ba5785…` copy was deleted from `04` and the
+  second (topmost) copy from both `DSN-15` phone clones (which inherited the duplicate; the laptop
+  `DSN-15` frame carries one laptop bar). The original `17874b21…` copy stays with its documented
+  `Pause` link. Page 170 roots / 625 interactions (626 minus the one duplicate link), 0 dangling,
+  0 other boxes moved, `04` re-export pixel-identical (`fixes-2026-12-15-bottom-bar-duplicates.md`).
 - The laptop `DSN-01`, `DSN-03` (three) and `L09` frames override `delta` with
   `+3 W vs target` — a wording family the master edit does not reach; left as found.
 - State frames cloned from `DSN-04`/`L03` keep the gauge/graph drawing untouched as decided; in

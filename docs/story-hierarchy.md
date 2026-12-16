@@ -1,19 +1,21 @@
 # Story hierarchy — StatsBiker
 
 The tracking hierarchy: **Capability → Feature → Story**. Eight capabilities own **151
-features**, and the features own **216 user stories** worth **904 story points**. PLT-04 is withdrawn
-(2026-12-12): its two stories, 3 points each, are withdrawn with it and are not in these totals. A story is a
-child of exactly one feature, describes one user-visible outcome, and names that feature in its
-`## Feature` section. Points are in `storyPoints`, the release in `version`.
+features**, and the features own **215 user stories** worth **901 story points**. PLT-04 is withdrawn
+(2026-12-12): its two stories, 3 points each, are withdrawn with it and are not in these totals;
+LIVE-05 is withdrawn (2026-12-14): its two stories, 3 points each, are withdrawn with it likewise.
+A story is a child of exactly one feature, describes one user-visible outcome, and names that
+feature in its `## Feature` section. Points are in `storyPoints`, the release in `version`.
 
 Every count in this file — the header, the two tables below and the read-back at the end — is a
 block-by-block sum of **one** listing of project 135
-(`filters=[{"status":{"operator":"*","values":[""]}}]`, 402 rows) read **2026-12-13T22:24:30+01:00**,
+(`filters=[{"status":{"operator":"*","values":[""]}}]`, 404 rows) read **2026-12-14T22:11:19+01:00**,
 and counts `New` rows only: a `Rejected` row is in no total. Features are counted as `New` feature
 rows, stories and points as `New` story rows, wherever they hang — two of them still hang under a
 withdrawn feature (#781 under PLT-24, #742 under CLU-14) and are counted because the tracker keeps
-them `New`. Three more hung there until 2026-12-13 — #681 under DEV-09, #643 under LIVE-08, #646 under
-LIVE-09 — and were withdrawn with their features; they are in no total now.
+them `New`. Five more hung there — #681 under DEV-09, #643 under LIVE-08 and #646 under LIVE-09
+(withdrawn with their features on 2026-12-13), and #595/#611 under LIVE-05 (withdrawn with it on
+2026-12-14) — and are in no total now.
 
 The product is numbered **0.x**: six minor releases and **no 1.0** — there is no major version and
 no horizon marker. The tracker's seventh version row, `Backlog` (145), holds the three rows that
@@ -24,14 +26,14 @@ are committed to no release (DEV-03, DEV-12, TV-10).
 | capability | features | stories | points |
 |---|---:|---:|---:|
 | CAP-01 Ride capture and device connectivity | 17 | 20 | 68 |
-| CAP-02 Live view and graphs | 16 | 29 | 93 |
-| CAP-03 Workout library and execution | 28 | 42 | 135 |
+| CAP-02 Live view and graphs | 15 | 27 | 87 |
+| CAP-03 Workout library and execution | 29 | 43 | 138 |
 | CAP-04 Ride persistence and history | 15 | 20 | 105 |
 | CAP-06 Interoperability and sync | 17 | 22 | 88 |
 | CAP-07 Platform and operations | 24 | 34 | 157 |
 | CAP-08 Local multi-device cluster | 23 | 37 | 206 |
 | CAP-09 TV client | 11 | 12 | 52 |
-| **total** | **151** | **216** | **904** |
+| **total** | **151** | **215** | **901** |
 
 CAP-05 (Analysis) is closed with no feature rows; its surviving rules moved to CAP-02, CAP-04 and
 CAP-07 on 2026-12-07.
@@ -40,14 +42,14 @@ CAP-07 on 2026-12-07.
 
 | release | version id | features | stories | points |
 |---|---:|---:|---:|---:|
-| v0.1 — Ride | 138 | 72 | 105 | 372 |
+| v0.1 — Ride | 138 | 72 | 104 | 369 |
 | v0.2 — History & Export | 139 | 8 | 11 | 51 |
 | v0.3 — Every trainer | 143 | 1 | 1 | 3 |
 | v0.4 — Connect | 140 | 28 | 40 | 173 |
 | v0.5 — Local cluster | 141 | 29 | 45 | 243 |
 | v0.6 — TV client | 144 | 10 | 11 | 47 |
 | `Backlog` — no release | 145 | 3 | 3 | 15 |
-| **total** | | **151** | **216** | **904** |
+| **total** | | **151** | **215** | **901** |
 
 v0.3 holds five feature rows: DEV-13 (live) and four withdrawn ones (DEV-09, LIVE-07, LIVE-08,
 LIVE-09). None of the four is in a feature column, and their stories were withdrawn with them —
@@ -72,12 +74,12 @@ empty. A withdrawn S1 leaves its siblings' numbers where they are (PLT-24 keeps 
 |---:|---:|---:|
 | 4 | 1 | 4 |
 | 3 | 4 | 12 |
-| 2 | 52 | 104 |
-| 1 | 94 | 94 |
-| **total** | **151** | **214** |
+| 2 | 51 | 102 |
+| 1 | 95 | 95 |
+| **total** | **151** | **213** |
 
-The 214 sit under the 151 live features (4 + 12 + 104 + 94); the two `New` stories under
-withdrawn features (#781, #742) add 2 and make the listing's `New` count **216**.
+The 213 sit under the 151 New features (4 + 12 + 102 + 95); the two `New` stories under
+withdrawn features (#781, #742) add 2 and make the listing's `New` count **215**.
 
 ## Dependencies
 
@@ -125,19 +127,20 @@ no cycle: a depth-first search over all 86 edges in that listing found none.
 ## Milestones
 
 Each milestone gates one release and is linked with `relates` to **every feature row of that
-release**, design features included. The ten `DSN-xx` rows and the two features added last —
-LIVE-12 (#835) in v0.1, SYNC-17 (#837) in v0.4 — were the only exceptions until 2026-12-13 22:18,
-when those 12 missing links were written (relations 665–676); the table below is that read-back.
+release**, design features included. The ten `DSN-xx` rows and the two features added before
+2026-12-13 — LIVE-12 (#835) in v0.1, SYNC-17 (#837) in v0.4 — were the exceptions until 2026-12-13
+22:18, when those 12 missing links were written (relations 665–676); the table below is that
+read-back plus WKT-29 (#840), linked on 2026-12-14 (relation 677).
 
 | milestone | subject | version gated | due | features linked |
 |---|---|---|---|---:|
-| 461 | M1 — Ride a workout end to end | v0.1 — Ride (138) | 2027-05-31 | 73 |
+| 461 | M1 — Ride a workout end to end | v0.1 — Ride (138) | 2027-05-31 | 74 |
 | 462 | M2 — Ride history and export usable | v0.2 — History & Export (139) | 2027-09-30 | 10 |
 | 463 | M3 — Sync and beta ready | v0.4 — Connect (140) | 2028-05-31 | 30 |
 | 788 | M4 — Local cluster usable | v0.5 — Local cluster (141) | 2028-11-30 | 30 |
 
-The four numbers are the feature rows of each version, `Rejected` ones included: v0.1 holds 73 (72
-`New` + WKT-28), v0.2 10 (8 + DATA-08, PLT-04), v0.4 30 (28 + SYNC-14, PLT-24) and v0.5 30 (29 +
+The four numbers are the feature rows of each version, `Rejected` ones included: v0.1 holds 74 (72
+`New` + WKT-28, LIVE-05), v0.2 10 (8 + DATA-08, PLT-04), v0.4 30 (28 + SYNC-14, PLT-24) and v0.5 30 (29 +
 CLU-14). Every one of those rows, withdrawn or not, is linked to its release's milestone — the
 links describe what the checkpoint gates, they are not a statement about the row's status. A
 release-wide gate that skipped its design rows would not gate the release: DSN-01…DSN-05, 08 and 09
@@ -161,9 +164,18 @@ v0.3 and v0.6 carry no milestone, and their features carry no milestone link eit
 
 ## Verification (read back from the server)
 
-- Listing of **2026-12-13T22:24:30+01:00**: 402 rows — 161 feature rows (151 `New`, 10 `Rejected`),
-  227 story rows (216 `New`, 11 `Rejected`), 9 capability rows (8 `New`, CAP-05 `Closed`), 4
-  milestones and 1 task. The counts above are that listing's `New` rows.
+- Listing of **2026-12-14T22:11:19+01:00**: 404 rows — 162 feature rows (151 `New`, 11 `Rejected`),
+  228 story rows (215 `New`, 13 `Rejected`), 9 capability rows (8 `New`, CAP-05 `Closed`), 4
+  milestones and 1 task. The counts above are that listing's `New` rows; the listing reads 404 rows
+  = 379 `New` + 24 `Rejected` + 1 `Closed`.
+- **#332 (LIVE-05), #595 (LIVE-05 S1) and #611 (LIVE-05 S2)** were withdrawn on 2026-12-14 on the
+  operator's decision (an athlete can never split a block; `Next` or more repeats only): the feature
+  reads `Rejected`, `Low`, still v0.1, subject `[CAP-02] LIVE-05 — Withdrawn 2026-12-14: an athlete
+  can never split a block`; both stories read `Rejected`, keep High, v0.1 and 3 points each, carry
+  the `Withdrawn 2026-12-14: …` marker and a `## Decision 2026-12-14` section quoting the parent's
+  withdrawal. CAP-02 (#303) AC7 now states that no action splits a block (still `Covers LIVE-05
+  (withdrawn 2026-12-14)`), and M1 (#461) drops `one-action interval split` from its CAP-02 summary
+  (range corrected AC1–AC9 → AC1–AC11).
 - **#681 (DEV-09 S1), #643 (LIVE-08 S1) and #646 (LIVE-09 S1)** were withdrawn on 2026-12-13: each
   now reads `Rejected`, carries the `Withdrawn …` marker in its subject and a `## Decision` section
   quoting its parent's withdrawal row; the `storyPoints` field was left at its 1 point, the way
@@ -176,18 +188,18 @@ v0.3 and v0.6 carry no milestone, and their features carry no milestone link eit
   `lockVersion` went 2 → 3 in journal 1698 at 2026-12-13T21:22:25Z, OpenProject's automatic ancestor
   update (`_Updated automatically by changing values within child work package #838_`), which set the
   scheduling mode from Manual to Automatic. That is the state of every other feature with children:
-  160 of the 161 feature rows are on automatic scheduling and the one Manual row is #411 SYNC-14, the
+  161 of the 162 feature rows are on automatic scheduling and the one Manual row is #411 SYNC-14, the
   only feature left with no child.
-- Every feature and every story carries a version, and all **227** story rows carry the same version
+- Every feature and every story carries a version, and all **228** story rows carry the same version
   as their feature: the #547/#713 pair read v0.3 against two `Backlog` features until both moved at
   2026-12-13T20:49Z (journals 1670/1671); 0 rows without a feature parent.
-- **230 relations**: 144 `relates` — the 143 milestone links (73 + 10 + 30 + 30) plus one
+- **231 relations**: 145 `relates` — the 144 milestone links (74 + 10 + 30 + 30) plus one
   task-to-story link (#834 → #833) — and 86 `blocks` (58 from the ten `DSN-xx` rows, 28 between
   features).
-- Each of M1…M4 links **every** feature row of its release: 73 of v0.1's 73, 10 of v0.2's 10, 30 of
+- Each of M1…M4 links **every** feature row of its release: 74 of v0.1's 74, 10 of v0.2's 10, 30 of
   v0.4's 30, 30 of v0.5's 30, and no milestone links a row from another version. The 12 links
-  written on 2026-12-13 (relations 665–676: the ten `DSN-xx` rows, LIVE-12 #835, SYNC-17 #837) left
-  the linked rows' `lockVersion` unchanged — a relation is not a work-package update. M4 (788) is
-  dated 2028-11-30.
+  written on 2026-12-13 (relations 665–676: the ten `DSN-xx` rows, LIVE-12 #835, SYNC-17 #837) plus
+  relation 677 (WKT-29 #840, 2026-12-14) left the linked rows' `lockVersion` unchanged — a relation
+  is not a work-package update. M4 (788) is dated 2028-11-30.
 - Deleted and re-GET as 404: WKT-14 (356), WKT-15 (357), stories 715 and 716, relations 512 and
   513, and the empty version 142.

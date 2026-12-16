@@ -211,7 +211,7 @@ Rules:
 2. Dark mode expresses elevation as a surface step plus a 1 px
    `color.border.subtle` outline, not a heavier shadow; shadows are invisible on
    `#0E1116` and only cost frames.
-3. A modal or sheet never appears in workout mode; the only covering surface is
+3. A dialog or sheet never appears in workout mode; the only covering surface is
    the phone's notice dialog (§9, §18).
 
 **Measured in V01.1 (2026-12-13).** **0 shadows in 164 roots** — `elevation.1`,
@@ -465,11 +465,11 @@ Exactly six, in this order, and nothing else on the screen:
 
 Layout: 2 × 3 portrait, 3 × 2 landscape, gutter 8, each cell one value and one
 unit. The repeat index (`3 of 8`) sits in the interval cell as
-`type.body.small`, not as a seventh number. Two more labels live inside the
-cells, never as extra numbers and never as a new region: the **control-mode chip**
-(`ERG` / `SIM`, `radius.sm`, `type.body.small`) next to the target label, and the
-**effective FTP** (`FTP 275 W`) in the target cell, shown when scaling has moved
-it away from the stored athlete FTP (requirements WKT-19, §8.9).
+`type.body.small`, not as a seventh number. One more label lives inside the cells,
+never as an extra number and never as a new region: the **effective FTP**
+(`FTP 275 W`) in the target cell, shown when scaling has moved it away from the
+stored athlete FTP (requirements WKT-19, §8.9); the control mode is shown once, by
+the segmented control (§16), in the screen header.
 
 **Corrections from the first operator review (2026-12-06)** — the frame taught us
 five things that the list above left ambiguous:
@@ -499,7 +499,7 @@ five things that the list above left ambiguous:
   hides the alternative and cannot be discovered; a two-segment control
   (track `radius.full`, active segment `surface.raised`, inactive label
   `color.text.secondary`) shows what is available and what is on. The mode appears
-  **once** on the screen: in that control, never also in the header.
+  **once** on the screen: in that control, never also in the screen header.
 
 ---
 
@@ -773,10 +773,10 @@ slides over the metrics.
 ## 19. The laptop shell
 
 The laptop shows the **same features, composed differently** — not a bigger phone. One
-window, one navigation rail, one content area.
+window, one nav rail, one content area.
 
 - Canvas **1440 × 900**, `color.bg.canvas`.
-- **Navigation rail**: 240 wide, full height, `color.bg.surface`, 1 px
+- **Nav rail**: 240 wide, full height, `color.bg.surface`, 1 px
   `color.border.subtle` on its right edge, padding 12. Items are 40 high (`radius.md`),
   16 inset, icon 20 + label `type.body`; the active item is marked by a 3 px `accent.brand`
   bar on the left edge alone, with no row fill. Sections: **Ride, Workouts, History,
@@ -790,19 +790,19 @@ window, one navigation rail, one content area.
 - **Content area**: x = 240 … 1440, padding 24, so the working column is 1176 wide.
   Screens with a single column centre it at 640 wide; screens with a graph use the full
   column.
-- **Top bar**: 64 high inside the content area, page title in `type.title.screen` on the
+- **Screen header**: 64 high inside the content area, page title in `type.title.screen` on the
   left, screen actions on the right (buttons 40 high, `radius.md`).
 - **Live ride is full screen** (2026-12-06): the rail disappears on L03 and L05 — the
   athlete is looking at a chart from two metres, and 216 px of navigation is 15 % of the
-  canvas that carries no information during the effort. The ride becomes a 56-high topbar
+  canvas that carries no information during the effort. The ride becomes a 56-high screen header
   and a content area that spans 1440. Navigation is **locked** mid-ride: the only exits
-  are the topbar chevron (700 ms hold) and leaving OS fullscreen. The rail returns on
+  are the screen header chevron (700 ms hold) and leaving OS fullscreen. The rail returns on
   L04, and every other screen keeps it.
   Inside the ride: a 360-wide column of numbers and the interval queue on the left, a
   984-wide chart at 424, an overview strip, a session strip, and an 88-high bottom bar
   (`Pause` the only brand fill). The notice keeps its reserved 56-high rail above the
   chart (§9) rather than becoming a third column: the band costs no plot width, and a
-  mid-ride notice is written into it and clears itself after 8 s — no topbar chip and
+  mid-ride notice is written into it and clears itself after 8 s — no screen header chip and
   no toast.
 - **Tables** (history, zones) use `type.table` 13/400 with 36-high rows, a sticky
   40-high header on `color.bg.subtle`, zebra every other row at `color.bg.subtle` at
@@ -822,7 +822,7 @@ window, one navigation rail, one content area.
 ## 20. Component library
 
 The rule is one line: a pattern that exists as a component is used as an **instance**
-of it, never as a local copy. A screen that draws its own stepper, status chip or header
+of it, never as a local copy. A screen that draws its own stepper, status chip or screen header
 is not a variation — it is a defect, filed against that screen in
 [`penpot/open-fixes.md`](penpot/open-fixes.md) and fixed by placing the instance. A
 change a screen genuinely needs is made in the master, so every screen receives it.
@@ -847,7 +847,7 @@ Sizes are the master's built geometry: an instance is placed, not resized.
 |---|---|---|---|---|
 | `stepper` | 190 × 76 master · 190 × 96 placed | label, btn-minus, glyph-minus, value-slot, btn-plus, glyph-plus, bounds | a bounded numeric setting the athlete adjusts before a ride: FTP, max heart rate, scale | a value that is only read; free text; a hand-built `−` / value / `+` row |
 | `list-tile` | 358 × 72 | bg, status-dot, name, meta, status-label | one device or one permission per row, with its state at the right | a workout row (§17); a settings row that opens a page (`pref-row`); a button |
-| `screen-header` | 1152 × 64 | back, title, subtitle, menu-slot | the top of a laptop content screen: 24/600 title, 13/400 subtitle, menu slot at the right | the ride screen, which uses the 56-high topbar (§19); a phone screen; a second mode indicator |
+| `screen-header` | 1152 × 64 | back, title, subtitle, menu-slot | the top of a laptop content screen: 24/600 title, 13/400 subtitle, menu slot at the right | the ride screen, which uses the 56-high screen header (`cmp / ride-topbar`, §19); a phone screen; a second mode indicator |
 | `menu` | 40 × 40 | dot-1, dot-2, dot-3 | the overflow action in a `screen-header` menu-slot | the ride screen (L03/L05); a primary or only action; a substitute for a visible control |
 | `segmented` | 176 × 40 | track, seg-active, label-erg, seg-idle, label-sim | the ERG/SIM mode switch: two options, one active | more than two options; a setting that is not a mode; a second copy on the screen |
 | `device-chip` | 96 × 20 | dot, label (role · product) | one live peripheral in a ride bar or the rail strip | a disconnected device (give it a `list-tile` with a status); a button; the device list itself |
@@ -870,7 +870,7 @@ Sizes are the master's built geometry: an instance is placed, not resized.
    master. The minus, value slot and plus are one group, centred in its column, and two
    steppers in one row share a baseline (§16).
 2. **The mode switch appears exactly once per screen.** `segmented` has two options and
-   one active segment. The active mode is never repeated as a chip in the header, a badge
+   one active segment. The active mode is never repeated as a chip in the screen header, a badge
    in the value row or a label in the device strip; a screen that seems to need a second
    mode indicator has the first one in the wrong place.
 3. **A status is a dot or icon plus a word.** `chip-status`, the `status-label` in

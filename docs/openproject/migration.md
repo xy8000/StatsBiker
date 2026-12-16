@@ -1,8 +1,8 @@
 # Moving the capabilities and features into OpenProject
 
 `work-packages.csv` in this folder is a complete, generated extract of the
-requirements document: **9 capabilities and 161 feature rows** (151 capability-table
-rows — 141 active, 10 withdrawn — plus the ten design features), one row each.
+requirements document: **9 capabilities and 162 feature rows** (152 capability-table
+rows — 141 active, 11 withdrawn — plus the ten design features), one row each.
 
 It is generated from `docs/requirements.md` — when the document changes, the CSV
 is regenerated with `python3 scripts/export-openproject.py`, never hand-edited. It
@@ -81,7 +81,7 @@ A feature is withdrawn when **both** halves hold:
 
 That is what `scripts/export-openproject.py` generates — `withdrawn → Status: Rejected,
 Priority: Low, Milestone: –`, with the marker kept in the subject — and what
-`docs/requirements.md` §3 means by "counts exclude the ten withdrawn rows": the rows
+`docs/requirements.md` §3 means by "counts exclude the eleven withdrawn rows": the rows
 stay because a feature ID is never reused, they are only counted out of the active set.
 
 Both halves are needed because either alone lies: a `New` row carrying a marker reads
@@ -174,17 +174,17 @@ Two further traps in the same audit:
 | `Parent` | Parent | The capability ID. A parent lookup fails unless the capability row exists first. |
 | `Description` | Description | Markdown, with the full feature text as it stands in the requirements document. |
 | `Priority` | Priority | `must → High`, `should → Normal`, `could → Low`, `withdrawn → Low`. The document states priority per **feature**; a capability row carries `Normal`, the instance default, because a container's urgency is the sum of its features and the document makes no claim at that level. A design feature takes the document's own rule: `High` while its surface sits on the v0.1/v0.2 critical path, `Normal` otherwise, which is read off the version it is versioned in. A **story** carries its feature's priority, and on a `Rejected` row the field is not a rank — see *Priority and version on stories — and on `Rejected` rows* above. Receiving instance must have these three priorities (the defaults do). |
-| `Status` | Status | `New`, or `Rejected` for the ten withdrawn features — the ID is kept so nothing is silently reused, and the subject carries the `Withdrawn …` marker (see the convention above). A capability carries `Closed` when its row in the §3 capability map is marked `(closed)` — `CAP-05` today, closed 2026-12-07 — and `New` otherwise: the map marker is the document's own statement that the capability is retired, so the mirror follows the document instead of asserting a status for the container. The exporter derives that cell from the marker rather than hard-coding a value, so the CSV and the tracker agree on CAP-05: a retired capability's status **is** mirrored, not waived as a container field. |
+| `Status` | Status | `New`, or `Rejected` for the eleven withdrawn features — the ID is kept so nothing is silently reused, and the subject carries the `Withdrawn …` marker (see the convention above). A capability carries `Closed` when its row in the §3 capability map is marked `(closed)` — `CAP-05` today, closed 2026-12-07 — and `New` otherwise: the map marker is the document's own statement that the capability is retired, so the mirror follows the document instead of asserting a status for the container. The exporter derives that cell from the marker rather than hard-coding a value, so the CSV and the tracker agree on CAP-05: a retired capability's status **is** mirrored, not waived as a container field. |
 | `Milestone` | Version / Milestone | `v1` for must, `v1.x` for should and could, `–` for withdrawn. A design feature carries the version it is versioned in (`v0.1 — Ride`, `v0.2 — History & Export`, …), because the document versions it with the implementation features it unblocks. **`Backlog` is not one of these values:** the column carries a version, not a decision, so a backlog row (`DEV-03`, `DEV-12`, `TV-10`) is written `v1.x` here and marked `**Backlog (<date>):**` in its own text instead — the `Backlog` version exists in OpenProject only, and the marker is what makes the deferral visible in the mirror. A **capability** row carries `–` too, but for the opposite reason to a withdrawal: the document versions features, not containers — CAP-08 holds both `must` and `should` rows, CAP-09 lands in `v0.6` — so no single release is asserted for a capability, and the tracker holds none (a capability row is a container, its children carry the releases). |
 | `Labels` | Labels | `cap-0N` plus the priority, so a capability's children can be filtered in one click; a design feature is labelled `cap-0N, design`. |
 | `References` | — (custom field, optional) | NFR and section references (`NFR-27`, `§8.11`, `DATA-13`). A design feature lists the features it gates — the `blocks` relation of §4 — in the same column. Where a custom field is not wanted, they are already inside the description. |
 
 ## What deliberately does **not** move
 
-- **The 63 NFRs (`NFR-01` … `NFR-63`) and the open questions.** They are
+- **The 64 NFRs (`NFR-01` … `NFR-64`) and the open questions.** They are
   cross-cutting, not work packages: an NFR belongs to no single capability, and a
   question is not work. They stay in `docs/requirements.md` §6 and §11, and features
-  reference them in the `References` column. Importing 63 NFRs as work packages would
+  reference them in the `References` column. Importing 64 NFRs as work packages would
   create a backlog nobody can close.
 - **The verification detail.** §5 and each NFR's test column stay in the document;
   the work package describes what must be true, the document keeps how it is

@@ -1,0 +1,6211 @@
+{
+  "schema": "statsbiker.design-system.component-contract/1.0",
+  "generatedAt": "2026-12-16",
+  "file": {
+    "name": "V01.1",
+    "id": "3e19deda-22d3-8124-8009-17052fda469b",
+    "page": "Page 1",
+    "board": "COMPONENTS"
+  },
+  "sources": {
+    "live": "Penpot plugin API read of V01.1 / COMPONENTS (components, variants, text layers, token bindings, instance usage), 2026-12-16; no canvas writes, no export",
+    "requirements": "docs/requirements.md (feature rows, NFR rows, DSN-01..DSN-10 design features)",
+    "tokens": "penpot.library.local.tokens: sets core 25, zone 8, theme.dark 30, theme.light 30 = 93 tokens (authored .value; supersedes the 67-token figure measured 2026-12-12)"
+  },
+  "conventions": {
+    "designName": "exactly the library name in the file: '<path> / <name>' under cmp, bare name otherwise",
+    "term": "vocabulary of docs/requirements.md (dialog, sheet, screen header, nav rail, bottom bar, list tile, segmented control, stepper, chip, notice, ...)",
+    "scale": "'scale' is the Skalierung value (% FTP, WKT-29); 'scale-stepper' is its control",
+    "cluster": "'local cluster' or 'cluster' - never 'server' (there is no server, PLT-06)",
+    "overridableText": "every text layer of a master; layer = path inside the master, sample = master copy (longer than 40 characters is cut and ends with an ellipsis, sampleTruncated = true), font = fontSize/fontWeight, hidden = visible false in the master",
+    "tokens": "unique token names bound anywhere in the master tree (shape.tokens); masters rebuilt early may ship raw hex - listed per component",
+    "requirementIds": "feature IDs, NFR IDs and design features (DSN-01..DSN-10) from docs/requirements.md whose surface this master serves; DSN-11..DSN-15 are frame families, not requirement IDs, and are not used here",
+    "usage": "instances = instance shapes at any depth on the 170 page roots (nested copies included); framesPresentIn = distinct root frames containing an instance",
+    "variants": "property = the Penpot variant property name; values = the main-instance values present in the file; textDifferences = layers whose sample or visibility differs from the base master",
+    "statesPresent": "state values actually present in the file: variant values for a variant family, ['default'] for a single master",
+    "libraryDefaultVariant": "the variant the library's components entry reports (variantProps); null for single masters"
+  },
+  "counts": {
+    "libraryComponents": 67,
+    "singleMasters": 55,
+    "variantFamilies": 12,
+    "variantMasterBoards": 36,
+    "masterBoardsTotal": 91,
+    "boardChildren": 75,
+    "captionStrips": 7,
+    "boardTextLayers": 1,
+    "componentsWithInstances": 64,
+    "componentsWithoutInstances": 3,
+    "instancesTotal": 9791,
+    "distinctTokensReferenced": 17,
+    "componentsWithZeroTokens": [
+      "cmp / focus-ring",
+      "cmp / scale-stepper"
+    ],
+    "componentsWithRequirement": 63,
+    "componentsWithoutRequirement": 4,
+    "pagesRoots": 170
+  },
+  "components": [
+    {
+      "designName": "cmp / screen-header",
+      "libraryPath": "cmp",
+      "libraryName": "screen-header",
+      "codeName": "ScreenHeader",
+      "term": "screen header",
+      "kind": "single",
+      "box": {
+        "w": 1440,
+        "h": 64
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "title-block/title",
+          "sample": "Title",
+          "font": "24/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "title-block/subtitle",
+          "sample": "Subtitle",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.bg.surface",
+        "color.border.subtle",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "PLT-02",
+        "NFR-63"
+      ],
+      "nestedComponents": [
+        "cmp / menu"
+      ],
+      "usage": {
+        "instances": 357,
+        "framesPresentIn": 51
+      },
+      "notes": "Laptop screen header, 1440x64, fluid width. Nests cmp / menu in menu-slot (1372, 10, 44x44). Text layers title and subtitle (subtitle is hidden on most frames); back chevron is a shape, not text. Stretches to 100 % of its frame."
+    },
+    {
+      "designName": "cmp / screen-header-phone",
+      "libraryPath": "cmp",
+      "libraryName": "screen-header-phone",
+      "codeName": "ScreenHeaderPhone",
+      "term": "screen header",
+      "kind": "single",
+      "box": {
+        "w": 358,
+        "h": 48
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "back-block/back/back-glyph",
+          "sample": "‹",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "title-block/title",
+          "sample": "Devices",
+          "font": "24/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "title-block/subtitle",
+          "sample": "Sub-line",
+          "font": "13/400",
+          "hidden": true,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "action-slot/action-icon",
+          "sample": "⚙",
+          "font": "18/600",
+          "hidden": true,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "PLT-01",
+        "NFR-63"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 459,
+        "framesPresentIn": 51
+      },
+      "notes": "Phone screen header, 358x48. back-block/back/back-glyph, title (24/600); subtitle and action-slot/action-icon ship hidden."
+    },
+    {
+      "designName": "cmp / nav-rail",
+      "libraryPath": "cmp",
+      "libraryName": "nav-rail",
+      "codeName": "NavRail",
+      "term": "nav rail",
+      "kind": "single",
+      "box": {
+        "w": 240,
+        "h": 900
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "nav-item-1/icon",
+          "sample": "▮",
+          "font": "18/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-item-1/label",
+          "sample": "Ride",
+          "font": "15/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-item-2/icon",
+          "sample": "≡",
+          "font": "18/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-item-2/label",
+          "sample": "Workouts",
+          "font": "15/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-item-3/icon",
+          "sample": "◷",
+          "font": "18/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-item-3/label",
+          "sample": "History",
+          "font": "15/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-item-4/icon",
+          "sample": "◈",
+          "font": "18/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-item-4/label",
+          "sample": "Devices",
+          "font": "15/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-item-5/icon",
+          "sample": "⚙",
+          "font": "18/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-item-5/label",
+          "sample": "Settings",
+          "font": "15/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "rail-foot/rail-caption",
+          "sample": "DEVICES",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "rail-foot/device-row-1/rail-device-1",
+          "sample": "Trainer · Kickr",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "rail-foot/device-row-2/rail-device-2",
+          "sample": "Power · Assioma",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "rail-foot/device-row-3/rail-device-3",
+          "sample": "Heart rate · HRM",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "rail-foot/athlete",
+          "sample": "Xy8000",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.brand",
+        "color.bg.subtle",
+        "color.bg.surface",
+        "color.border.subtle",
+        "color.status.success",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "PLT-02",
+        "NFR-63"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 1776,
+        "framesPresentIn": 48
+      },
+      "notes": "Laptop nav rail, 240x900, height fills the frame. Five nav items with icon + label, rail-foot with device rows and athlete name. History's active-bar ships visible in the master; every copy switches it."
+    },
+    {
+      "designName": "cmp / laptop-shell",
+      "libraryPath": "cmp",
+      "libraryName": "laptop-shell",
+      "codeName": "LaptopShell",
+      "term": "shell",
+      "kind": "single",
+      "box": {
+        "w": 1440,
+        "h": 900
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "nav-rail/nav-item-1/icon",
+          "sample": "▮",
+          "font": "18/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-rail/nav-item-1/label",
+          "sample": "Ride",
+          "font": "15/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-rail/nav-item-2/icon",
+          "sample": "≡",
+          "font": "18/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-rail/nav-item-2/label",
+          "sample": "Workouts",
+          "font": "15/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-rail/nav-item-3/icon",
+          "sample": "◷",
+          "font": "18/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-rail/nav-item-3/label",
+          "sample": "History",
+          "font": "15/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-rail/nav-item-4/icon",
+          "sample": "◈",
+          "font": "18/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-rail/nav-item-4/label",
+          "sample": "Devices",
+          "font": "15/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-rail/nav-item-5/icon",
+          "sample": "⚙",
+          "font": "18/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-rail/nav-item-5/label",
+          "sample": "Settings",
+          "font": "15/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-rail/rail-foot/rail-caption",
+          "sample": "DEVICES",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-rail/rail-foot/device-row-1/rail-device-1",
+          "sample": "Trainer · Kickr",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-rail/rail-foot/device-row-2/rail-device-2",
+          "sample": "Power · Assioma",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-rail/rail-foot/device-row-3/rail-device-3",
+          "sample": "Heart rate · HRM",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "nav-rail/rail-foot/athlete",
+          "sample": "Xy8000",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "screen-header/title-block/title",
+          "sample": "Cluster",
+          "font": "24/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "screen-header/title-block/subtitle",
+          "sample": "Subtitle",
+          "font": "13/400",
+          "hidden": true,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.brand",
+        "color.bg.subtle",
+        "color.bg.surface",
+        "color.border.subtle",
+        "color.status.success",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "PLT-02",
+        "NFR-63",
+        "DSN-10"
+      ],
+      "nestedComponents": [
+        "cmp / nav-rail",
+        "cmp / screen-header",
+        "cmp / menu"
+      ],
+      "usage": {
+        "instances": 6,
+        "framesPresentIn": 6
+      },
+      "notes": "Laptop shell: nests cmp / nav-rail and cmp / screen-header in a 1440x900 board. Only 6 instances (all DSN-10 cluster frames); the 12 base laptop screens still carry the nav rail and screen header as direct children."
+    },
+    {
+      "designName": "cmp / ride-topbar",
+      "libraryPath": "cmp",
+      "libraryName": "ride-topbar",
+      "codeName": "RideTopbar",
+      "term": "screen header",
+      "kind": "single",
+      "box": {
+        "w": 1440,
+        "h": 64
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "exit/exit-glyph",
+          "sample": "×",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "name-block/name",
+          "sample": "Sweet Spot · 40 min",
+          "font": "24/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cmp / scale-stepper/label",
+          "sample": "SCALE",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cmp / scale-stepper/glyph-minus",
+          "sample": "−",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cmp / scale-stepper/value-slot/value",
+          "sample": "100",
+          "font": "24/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cmp / scale-stepper/value-slot/unit",
+          "sample": "%",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cmp / scale-stepper/glyph-plus",
+          "sample": "+",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.bg.surface",
+        "color.border.subtle",
+        "color.text.primary"
+      ],
+      "requirementIds": [
+        "WKT-26",
+        "WKT-29"
+      ],
+      "nestedComponents": [
+        "cmp / scale-stepper"
+      ],
+      "usage": {
+        "instances": 120,
+        "framesPresentIn": 20
+      },
+      "notes": "Laptop screen header, 1440x64: exit glyph, workout name, and a nested cmp / scale-stepper (1226, 4). Carries the in-ride scale control required by WKT-29."
+    },
+    {
+      "designName": "cmp / tab-bar",
+      "libraryPath": "cmp",
+      "libraryName": "tab-bar",
+      "codeName": "TabBar",
+      "term": "tab bar",
+      "kind": "single",
+      "box": {
+        "w": 390,
+        "h": 56
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "tab-1/label",
+          "sample": "Home",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "tab-2/label",
+          "sample": "Workouts",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "tab-3/label",
+          "sample": "History",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "tab-4/label",
+          "sample": "Profile",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.brand",
+        "color.bg.surface",
+        "color.border.subtle",
+        "color.text.secondary"
+      ],
+      "requirementIds": [],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 0,
+        "framesPresentIn": 0
+      },
+      "notes": "Phone tab bar, 390x56, labels Home / Workouts / History / Profile via tab-1..4/label. 0 instances: the tab bars on 01 Home and 13 History are hand-built. No requirement row names navigation tabs."
+    },
+    {
+      "designName": "cmp / bottom-bar-2",
+      "libraryPath": "cmp",
+      "libraryName": "bottom-bar-2",
+      "codeName": "BottomBarTwoAction",
+      "term": "bottom bar",
+      "kind": "single",
+      "box": {
+        "w": 390,
+        "h": 88
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "slot-secondary/slot-secondary-label",
+          "sample": "Back",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "slot-primary/slot-primary-label",
+          "sample": "Finish",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.brand",
+        "color.accent.on-brand",
+        "color.bg.surface",
+        "color.border.strong",
+        "color.border.subtle",
+        "color.text.primary"
+      ],
+      "requirementIds": [
+        "PLT-15",
+        "PLT-16",
+        "LIVE-12",
+        "WKT-12",
+        "DATA-05",
+        "DSN-05"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 168,
+        "framesPresentIn": 24
+      },
+      "notes": "Phone bottom bar with two slots (slot-secondary, slot-primary), 390x88, 18/600 labels. Carries Back/GO (three-tap path), Quit/Done (summary), Continue/End (paused) and Cancel/action (sheets)."
+    },
+    {
+      "designName": "cmp / bottom-bar-3",
+      "libraryPath": "cmp",
+      "libraryName": "bottom-bar-3",
+      "codeName": "BottomBarThreeAction",
+      "term": "bottom bar",
+      "kind": "single",
+      "box": {
+        "w": 390,
+        "h": 88
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "slot-prev/slot-prev-label",
+          "sample": "Back",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "slot-primary/slot-primary-label",
+          "sample": "Start",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "slot-next/slot-next-label",
+          "sample": "Next",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.brand",
+        "color.accent.on-brand",
+        "color.bg.surface",
+        "color.border.strong",
+        "color.border.subtle",
+        "color.text.primary"
+      ],
+      "requirementIds": [
+        "LIVE-04",
+        "WKT-12",
+        "LIVE-12",
+        "DSN-02",
+        "DSN-03"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 81,
+        "framesPresentIn": 9
+      },
+      "notes": "Phone bottom bar with three slots (slot-prev, slot-primary, slot-next), 390x88. Used on the ride screens and every ride-state frame (Back / Pause / Next)."
+    },
+    {
+      "designName": "cmp / focus-ring",
+      "libraryPath": "cmp",
+      "libraryName": "focus-ring",
+      "codeName": "FocusRing",
+      "term": "focus ring",
+      "kind": "single",
+      "box": {
+        "w": 206,
+        "h": 46
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [],
+      "tokens": [],
+      "requirementIds": [
+        "NFR-23",
+        "TV-11"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 10,
+        "framesPresentIn": 5
+      },
+      "notes": "Keyboard/remote focus ring, 206x46, single stroke #5B8CFF. Zero tokens referenced: the token color.focus.ring exists in both theme sets but the master's stroke is a raw hex."
+    },
+    {
+      "designName": "cmp / button-primary",
+      "libraryPath": "cmp",
+      "libraryName": "button-primary",
+      "codeName": "ButtonPrimary",
+      "term": "button",
+      "kind": "single",
+      "box": {
+        "w": 200,
+        "h": 40
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "label",
+          "sample": "Save",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.brand",
+        "color.accent.on-brand"
+      ],
+      "requirementIds": [
+        "PLT-15",
+        "PLT-16",
+        "PLT-21",
+        "LIVE-12",
+        "DSN-04"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 51,
+        "framesPresentIn": 17
+      },
+      "notes": "Primary action button, 200x40, label 13/600. Fill color.accent.brand, label color.accent.on-brand."
+    },
+    {
+      "designName": "cmp / button-secondary",
+      "libraryPath": "cmp",
+      "libraryName": "button-secondary",
+      "codeName": "ButtonSecondary",
+      "term": "button",
+      "kind": "single",
+      "box": {
+        "w": 200,
+        "h": 40
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "label",
+          "sample": "Cancel",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.border.strong",
+        "color.text.primary"
+      ],
+      "requirementIds": [
+        "PLT-15",
+        "PLT-21",
+        "DSN-05",
+        "DATA-05",
+        "DSN-01"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 81,
+        "framesPresentIn": 18
+      },
+      "notes": "Secondary/cancel action button, 200x40, label 13/600. Transparent fill with color.border.strong stroke."
+    },
+    {
+      "designName": "cmp / menu",
+      "libraryPath": "cmp",
+      "libraryName": "menu",
+      "codeName": "MenuButton",
+      "term": "menu",
+      "kind": "single",
+      "box": {
+        "w": 44,
+        "h": 44
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [],
+      "tokens": [
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "DSN-05",
+        "DSN-06"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 240,
+        "framesPresentIn": 60
+      },
+      "notes": "44x44 three-dot affordance (no text layer), colour color.text.secondary. Nested as menu-slot in 52/52 screen-header copies. No requirement row names a kebab menu; it is the shared more-actions entry on headers and history rows."
+    },
+    {
+      "designName": "cmp / segmented",
+      "libraryPath": "cmp",
+      "libraryName": "segmented",
+      "codeName": "SegmentedControl",
+      "term": "segmented control",
+      "kind": "variant-family",
+      "box": {
+        "w": 176,
+        "h": 40
+      },
+      "variants": {
+        "property": "Mode",
+        "values": [
+          {
+            "value": "SIM",
+            "box": {
+              "w": 176,
+              "h": 40
+            },
+            "tokens": [
+              "color.accent.brand",
+              "color.accent.on-brand",
+              "color.bg.surface",
+              "color.text.secondary"
+            ],
+            "textDifferences": []
+          },
+          {
+            "value": "ERG",
+            "box": {
+              "w": 176,
+              "h": 40
+            },
+            "tokens": [
+              "color.accent.brand",
+              "color.accent.on-brand",
+              "color.bg.surface",
+              "color.border.subtle",
+              "color.text.secondary"
+            ],
+            "textDifferences": []
+          }
+        ]
+      },
+      "statesPresent": [
+        "SIM",
+        "ERG"
+      ],
+      "libraryDefaultVariant": "Mode=ERG",
+      "overridableText": [
+        {
+          "layer": "opt-erg/Text",
+          "sample": "ERG",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "opt-sim/Text",
+          "sample": "SIM",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.brand",
+        "color.accent.on-brand",
+        "color.bg.surface",
+        "color.border.subtle",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "DEV-08",
+        "WKT-17",
+        "WKT-18",
+        "WKT-29"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 230,
+        "framesPresentIn": 46
+      },
+      "notes": "Variant family, property Mode = ERG | SIM, 176x40. Options opt-erg/Text and opt-sim/Text (13/600). Active option carries color.accent.brand; the ERG variant also carries color.border.subtle."
+    },
+    {
+      "designName": "segmented-3",
+      "libraryPath": "",
+      "libraryName": "segmented-3",
+      "codeName": "SegmentedControlThree",
+      "term": "segmented control",
+      "kind": "single",
+      "box": {
+        "w": 358,
+        "h": 40
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "opt-1/Text",
+          "sample": "Off",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "opt-2/Text",
+          "sample": "Download",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "opt-3/Text",
+          "sample": "Two-way",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.brand",
+        "color.accent.on-brand",
+        "color.bg.surface",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "DATA-05",
+        "SYNC-16",
+        "DSN-07"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 140,
+        "framesPresentIn": 20
+      },
+      "notes": "Three-option segmented control, 358x40, texts opt-1..3/Text (12/600). Master labels Off / Download / Two-way; on export frames the options are text-overridden to FIT / TCX / CSV. Library path is empty (component name 'segmented-3' instead of 'cmp / segmented-3')."
+    },
+    {
+      "designName": "switch",
+      "libraryPath": "",
+      "libraryName": "switch",
+      "codeName": "Switch",
+      "term": "switch",
+      "kind": "variant-family",
+      "box": {
+        "w": 44,
+        "h": 24
+      },
+      "variants": {
+        "property": "State",
+        "values": [
+          {
+            "value": "On",
+            "box": {
+              "w": 44,
+              "h": 24
+            },
+            "tokens": [
+              "color.accent.brand",
+              "color.text.primary"
+            ],
+            "textDifferences": []
+          },
+          {
+            "value": "Off",
+            "box": {
+              "w": 44,
+              "h": 24
+            },
+            "tokens": [
+              "color.bg.subtle",
+              "color.text.secondary"
+            ],
+            "textDifferences": []
+          }
+        ]
+      },
+      "statesPresent": [
+        "On",
+        "Off"
+      ],
+      "libraryDefaultVariant": "State=Off",
+      "overridableText": [],
+      "tokens": [
+        "color.accent.brand",
+        "color.bg.subtle",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "SYNC-16",
+        "WKT-21"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 22,
+        "framesPresentIn": 3
+      },
+      "notes": "Variant family, property State = On | Off, 44x24, no text. On: color.accent.brand track; Off: color.bg.subtle track. Library path is empty (component name 'switch' instead of 'cmp / switch')."
+    },
+    {
+      "designName": "cmp / stepper",
+      "libraryPath": "cmp",
+      "libraryName": "stepper",
+      "codeName": "Stepper",
+      "term": "stepper",
+      "kind": "variant-family",
+      "box": {
+        "w": 190,
+        "h": 96
+      },
+      "variants": {
+        "property": "State",
+        "values": [
+          {
+            "value": "at bound",
+            "box": {
+              "w": 190,
+              "h": 96
+            },
+            "tokens": [
+              "color.border.strong",
+              "color.text.primary",
+              "color.text.secondary"
+            ],
+            "textDifferences": []
+          },
+          {
+            "value": "default",
+            "box": {
+              "w": 190,
+              "h": 96
+            },
+            "tokens": [
+              "color.border.strong",
+              "color.text.primary",
+              "color.text.secondary"
+            ],
+            "textDifferences": []
+          }
+        ]
+      },
+      "statesPresent": [
+        "at bound",
+        "default"
+      ],
+      "libraryDefaultVariant": "State=default",
+      "overridableText": [
+        {
+          "layer": "label",
+          "sample": "FTP",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "glyph-minus",
+          "sample": "−",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "value-slot/value",
+          "sample": "225",
+          "font": "24/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "value-slot/unit",
+          "sample": "W",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "glyph-plus",
+          "sample": "+",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "bounds",
+          "sample": "150 – 300 W",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.border.strong",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "WKT-16",
+        "ANA-12",
+        "PLT-17",
+        "DSN-08"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 30,
+        "framesPresentIn": 1
+      },
+      "notes": "Variant family, property State = at bound | default, 190x96. label, glyph-minus, value-slot/value (24/600), value-slot/unit, glyph-plus, bounds (e.g. 150 - 300 W). Used for FTP / max HR on L02 (30 instances in one frame)."
+    },
+    {
+      "designName": "cmp / stepper-row",
+      "libraryPath": "cmp",
+      "libraryName": "stepper-row",
+      "codeName": "StepperRow",
+      "term": "stepper",
+      "kind": "single",
+      "box": {
+        "w": 358,
+        "h": 56
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "label",
+          "sample": "FTP",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "btn-minus/glyph-minus",
+          "sample": "−",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "btn-plus/glyph-plus",
+          "sample": "+",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "value",
+          "sample": "225",
+          "font": "32/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "unit",
+          "sample": "W",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.bg.raised",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "WKT-16",
+        "ANA-12",
+        "DSN-08"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 32,
+        "framesPresentIn": 2
+      },
+      "notes": "Phone stepper row, 358x56: label, btn-minus/glyph-minus, value (32/600), unit, btn-plus/glyph-plus. Used on 08 Setup and 09 Settings for FTP and max HR."
+    },
+    {
+      "designName": "cmp / stepper-wide",
+      "libraryPath": "cmp",
+      "libraryName": "stepper-wide",
+      "codeName": "StepperWide",
+      "term": "stepper",
+      "kind": "single",
+      "box": {
+        "w": 560,
+        "h": 96
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "label",
+          "sample": "FTP",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "glyph-minus",
+          "sample": "−",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "value-slot/value",
+          "sample": "225",
+          "font": "24/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "value-slot/unit",
+          "sample": "W",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "glyph-plus",
+          "sample": "+",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "bounds",
+          "sample": "150 – 300 W",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.border.strong",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "WKT-16",
+        "ANA-12",
+        "DSN-08"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 40,
+        "framesPresentIn": 2
+      },
+      "notes": "Wide stepper, 560x96, same anatomy as cmp / stepper (label, value-slot/value, value-slot/unit, bounds, glyphs). Used for FTP and max HR on L06 Setup and L07 Settings."
+    },
+    {
+      "designName": "cmp / scale-stepper",
+      "libraryPath": "cmp",
+      "libraryName": "scale-stepper",
+      "codeName": "ScaleStepper",
+      "term": "stepper (scale)",
+      "kind": "variant-family",
+      "box": {
+        "w": 190,
+        "h": 56
+      },
+      "variants": {
+        "property": "State",
+        "values": [
+          {
+            "value": "at min",
+            "box": {
+              "w": 190,
+              "h": 56
+            },
+            "tokens": [],
+            "textDifferences": []
+          },
+          {
+            "value": "at max",
+            "box": {
+              "w": 190,
+              "h": 56
+            },
+            "tokens": [],
+            "textDifferences": []
+          },
+          {
+            "value": "default",
+            "box": {
+              "w": 190,
+              "h": 56
+            },
+            "tokens": [],
+            "textDifferences": []
+          }
+        ]
+      },
+      "statesPresent": [
+        "at min",
+        "at max",
+        "default"
+      ],
+      "libraryDefaultVariant": "State=default",
+      "overridableText": [
+        {
+          "layer": "label",
+          "sample": "SCALE",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "glyph-minus",
+          "sample": "−",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "value-slot/value",
+          "sample": "100",
+          "font": "24/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "value-slot/unit",
+          "sample": "%",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "glyph-plus",
+          "sample": "+",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [],
+      "requirementIds": [
+        "WKT-19",
+        "WKT-29",
+        "NFR-59"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 306,
+        "framesPresentIn": 34
+      },
+      "notes": "Variant family, property State = default | at min | at max, 190x56. label SCALE, glyph-minus, value-slot/value (24/600), value-slot/unit %, glyph-plus. Zero tokens referenced: the master paints raw hex (#A7B1C0, #F2F5F9, #46536A, dimmed #F2F5F9 at 35 %). 306 instances in 34 frames; the busiest master with no token binding."
+    },
+    {
+      "designName": "cmp / chip-status",
+      "libraryPath": "cmp",
+      "libraryName": "chip-status",
+      "codeName": "StatusChip",
+      "term": "chip",
+      "kind": "single",
+      "box": {
+        "w": 120,
+        "h": 24
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "label",
+          "sample": "Synced",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.bg.raised",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "CLU-03",
+        "SYNC-07",
+        "DSN-01",
+        "DSN-10"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 87,
+        "framesPresentIn": 25
+      },
+      "notes": "Status chip, 120x24, label 12/600 (master text 'Synced'). Fixed 120 width with label at x 22: a shorter word renders as a stretched pill (known). Includes the quorum chip in cluster-block (label overridden to 'Quorum 2 of 3')."
+    },
+    {
+      "designName": "cmp / sync-state-chip",
+      "libraryPath": "cmp",
+      "libraryName": "sync-state-chip",
+      "codeName": "SyncStateChip",
+      "term": "chip",
+      "kind": "variant-family",
+      "box": {
+        "w": 120,
+        "h": 24
+      },
+      "variants": {
+        "property": "State",
+        "values": [
+          {
+            "value": "Failed",
+            "box": {
+              "w": 120,
+              "h": 24
+            },
+            "tokens": [
+              "color.bg.raised",
+              "color.status.danger",
+              "color.text.secondary"
+            ],
+            "textDifferences": [
+              {
+                "layer": "label",
+                "sample": "Failed",
+                "font": "12/600",
+                "hidden": false
+              }
+            ]
+          },
+          {
+            "value": "Conflict",
+            "box": {
+              "w": 120,
+              "h": 24
+            },
+            "tokens": [
+              "color.bg.raised",
+              "color.status.warning",
+              "color.text.secondary"
+            ],
+            "textDifferences": [
+              {
+                "layer": "label",
+                "sample": "Conflict",
+                "font": "12/600",
+                "hidden": false
+              }
+            ]
+          },
+          {
+            "value": "Uploading",
+            "box": {
+              "w": 120,
+              "h": 24
+            },
+            "tokens": [
+              "color.accent.brand",
+              "color.bg.raised",
+              "color.text.secondary"
+            ],
+            "textDifferences": [
+              {
+                "layer": "label",
+                "sample": "Uploading",
+                "font": "12/600",
+                "hidden": false
+              }
+            ]
+          },
+          {
+            "value": "Queued",
+            "box": {
+              "w": 120,
+              "h": 24
+            },
+            "tokens": [
+              "color.bg.raised",
+              "color.text.secondary"
+            ],
+            "textDifferences": [
+              {
+                "layer": "label",
+                "sample": "Queued",
+                "font": "12/600",
+                "hidden": false
+              }
+            ]
+          },
+          {
+            "value": "Synced",
+            "box": {
+              "w": 120,
+              "h": 24
+            },
+            "tokens": [
+              "color.bg.raised",
+              "color.status.success",
+              "color.text.secondary"
+            ],
+            "textDifferences": []
+          }
+        ]
+      },
+      "statesPresent": [
+        "Failed",
+        "Conflict",
+        "Uploading",
+        "Queued",
+        "Synced"
+      ],
+      "libraryDefaultVariant": "State=Synced",
+      "overridableText": [
+        {
+          "layer": "label",
+          "sample": "Synced",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.brand",
+        "color.bg.raised",
+        "color.status.danger",
+        "color.status.success",
+        "color.status.warning",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "SYNC-02",
+        "SYNC-05",
+        "SYNC-06",
+        "SYNC-07",
+        "DSN-07"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 78,
+        "framesPresentIn": 6
+      },
+      "notes": "Variant family, property State = Synced | Queued | Uploading | Conflict | Failed, 120x24. The label is the state word itself (12/600); the dot colour follows the state (success / secondary / brand / warning / danger)."
+    },
+    {
+      "designName": "cmp / device-chip",
+      "libraryPath": "cmp",
+      "libraryName": "device-chip",
+      "codeName": "DeviceChip",
+      "term": "chip",
+      "kind": "single",
+      "box": {
+        "w": 96,
+        "h": 20
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "label",
+          "sample": "Kickr",
+          "font": "12/400",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.status.success",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "WKT-23",
+        "DSN-05"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 45,
+        "framesPresentIn": 5
+      },
+      "notes": "Device chip, 96x20, label 12/400 (master text 'Kickr') next to a status dot (color.status.success). Used on the phone summary and export frames for the devices line."
+    },
+    {
+      "designName": "cmp / interval-chip",
+      "libraryPath": "cmp",
+      "libraryName": "interval-chip",
+      "codeName": "Chip",
+      "term": "chip",
+      "kind": "single",
+      "box": {
+        "w": 124,
+        "h": 40
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "label",
+          "sample": "INTERVAL 3 / 7",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.bg.raised",
+        "color.border.subtle",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "LIVE-04",
+        "DSN-06"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 27,
+        "framesPresentIn": 6
+      },
+      "notes": "Generic chip, 124x40, label 13/600; master text 'INTERVAL 3 / 7'. On history frames (L12, 13, DSN-06) the same master is text-overridden to 'ALL TEMPLATES' as the template filter chip - the name understates its use."
+    },
+    {
+      "designName": "cmp / link-score",
+      "libraryPath": "cmp",
+      "libraryName": "link-score",
+      "codeName": "LinkScore",
+      "term": "chip",
+      "kind": "variant-family",
+      "box": {
+        "w": 16,
+        "h": 8
+      },
+      "variants": {
+        "property": "Score",
+        "values": [
+          {
+            "value": "1",
+            "box": {
+              "w": 16,
+              "h": 8
+            },
+            "tokens": [
+              "color.border.subtle",
+              "color.status.danger"
+            ],
+            "textDifferences": []
+          },
+          {
+            "value": "2",
+            "box": {
+              "w": 16,
+              "h": 8
+            },
+            "tokens": [
+              "color.border.subtle",
+              "color.status.warning"
+            ],
+            "textDifferences": []
+          },
+          {
+            "value": "3",
+            "box": {
+              "w": 16,
+              "h": 8
+            },
+            "tokens": [
+              "color.status.success"
+            ],
+            "textDifferences": []
+          }
+        ]
+      },
+      "statesPresent": [
+        "1",
+        "2",
+        "3"
+      ],
+      "libraryDefaultVariant": "Score=3",
+      "overridableText": [],
+      "tokens": [
+        "color.border.subtle",
+        "color.status.danger",
+        "color.status.success",
+        "color.status.warning"
+      ],
+      "requirementIds": [
+        "CLU-04",
+        "DSN-10"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 12,
+        "framesPresentIn": 1
+      },
+      "notes": "Variant family, property Score = 1 | 2 | 3, 16x8 three-bar glyph, no text. Score 1: danger dot + subtle bars; Score 2: warning; Score 3: success. Serves the per-peripheral link score."
+    },
+    {
+      "designName": "cmp / notice-badge",
+      "libraryPath": "cmp",
+      "libraryName": "notice-badge",
+      "codeName": "NoticeBadge",
+      "term": "notice",
+      "kind": "variant-family",
+      "box": {
+        "w": 44,
+        "h": 44
+      },
+      "variants": {
+        "property": "Tone",
+        "values": [
+          {
+            "value": "danger",
+            "box": {
+              "w": 44,
+              "h": 44
+            },
+            "tokens": [
+              "color.bg.canvas",
+              "color.bg.raised",
+              "color.status.danger",
+              "color.text.secondary"
+            ],
+            "textDifferences": []
+          },
+          {
+            "value": "info",
+            "box": {
+              "w": 44,
+              "h": 44
+            },
+            "tokens": [
+              "color.bg.canvas",
+              "color.bg.raised",
+              "color.text.secondary"
+            ],
+            "textDifferences": []
+          },
+          {
+            "value": "success",
+            "box": {
+              "w": 44,
+              "h": 44
+            },
+            "tokens": [
+              "color.bg.canvas",
+              "color.bg.raised",
+              "color.status.success",
+              "color.text.secondary"
+            ],
+            "textDifferences": []
+          },
+          {
+            "value": "warning",
+            "box": {
+              "w": 44,
+              "h": 44
+            },
+            "tokens": [
+              "color.bg.canvas",
+              "color.bg.raised",
+              "color.status.warning",
+              "color.text.secondary"
+            ],
+            "textDifferences": []
+          }
+        ]
+      },
+      "statesPresent": [
+        "danger",
+        "info",
+        "success",
+        "warning"
+      ],
+      "libraryDefaultVariant": "Tone=warning",
+      "overridableText": [
+        {
+          "layer": "notice-icon/mark",
+          "sample": "!",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "count-badge-label",
+          "sample": "2",
+          "font": "12/600",
+          "hidden": true,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cleared-num",
+          "sample": "1",
+          "font": "11/600",
+          "hidden": true,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.bg.canvas",
+        "color.bg.raised",
+        "color.status.danger",
+        "color.status.success",
+        "color.status.warning",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "NTC-01",
+        "NTC-02",
+        "NFR-29",
+        "DSN-03"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 112,
+        "framesPresentIn": 14
+      },
+      "notes": "Variant family, property Tone = danger | info | success | warning, 44x44. notice-icon/mark is the only visible text (18/600); count-badge-label and cleared-num ship hidden slots. Tone recolours the mark."
+    },
+    {
+      "designName": "cmp / notice-row",
+      "libraryPath": "cmp",
+      "libraryName": "notice-row",
+      "codeName": "Notice",
+      "term": "notice",
+      "kind": "variant-family",
+      "box": {
+        "w": 358,
+        "h": 44
+      },
+      "variants": {
+        "property": "Tone",
+        "values": [
+          {
+            "value": "danger",
+            "box": {
+              "w": 358,
+              "h": 44
+            },
+            "tokens": [
+              "color.status.danger",
+              "color.text.primary",
+              "color.text.secondary"
+            ],
+            "textDifferences": []
+          },
+          {
+            "value": "info",
+            "box": {
+              "w": 358,
+              "h": 44
+            },
+            "tokens": [
+              "color.accent.brand",
+              "color.text.primary",
+              "color.text.secondary"
+            ],
+            "textDifferences": []
+          },
+          {
+            "value": "success",
+            "box": {
+              "w": 358,
+              "h": 44
+            },
+            "tokens": [
+              "color.status.success",
+              "color.text.primary",
+              "color.text.secondary"
+            ],
+            "textDifferences": []
+          },
+          {
+            "value": "warning",
+            "box": {
+              "w": 358,
+              "h": 44
+            },
+            "tokens": [
+              "color.status.warning",
+              "color.text.primary",
+              "color.text.secondary"
+            ],
+            "textDifferences": []
+          }
+        ]
+      },
+      "statesPresent": [
+        "danger",
+        "info",
+        "success",
+        "warning"
+      ],
+      "libraryDefaultVariant": "Tone=warning",
+      "overridableText": [
+        {
+          "layer": "text-block/label",
+          "sample": "Stale · 18 s",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "text-block/cause",
+          "sample": "last sample 18 s ago",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.brand",
+        "color.status.danger",
+        "color.status.success",
+        "color.status.warning",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "NTC-01",
+        "NTC-04",
+        "ERG-01",
+        "ERG-03",
+        "NFR-30",
+        "CLU-12",
+        "DSN-03"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 192,
+        "framesPresentIn": 32
+      },
+      "notes": "Variant family, property Tone = danger | info | success | warning, 358x44. text-block/label (12/600) and text-block/cause (11/400); the tone colour is the leading dot. This is the laptop reserved-rail row and the phone notice strip."
+    },
+    {
+      "designName": "cmp / notice-card",
+      "libraryPath": "cmp",
+      "libraryName": "notice-card",
+      "codeName": "NoticeCard",
+      "term": "notice",
+      "kind": "variant-family",
+      "box": {
+        "w": 288,
+        "h": 236
+      },
+      "variants": {
+        "property": "Tone",
+        "values": [
+          {
+            "value": "danger",
+            "box": {
+              "w": 288,
+              "h": 236
+            },
+            "tokens": [
+              "color.accent.brand",
+              "color.accent.on-brand",
+              "color.bg.raised",
+              "color.bg.subtle",
+              "color.status.danger",
+              "color.text.primary",
+              "color.text.secondary"
+            ],
+            "textDifferences": []
+          },
+          {
+            "value": "info",
+            "box": {
+              "w": 288,
+              "h": 236
+            },
+            "tokens": [
+              "color.accent.brand",
+              "color.accent.on-brand",
+              "color.bg.raised",
+              "color.bg.subtle",
+              "color.text.primary",
+              "color.text.secondary"
+            ],
+            "textDifferences": []
+          },
+          {
+            "value": "success",
+            "box": {
+              "w": 288,
+              "h": 236
+            },
+            "tokens": [
+              "color.accent.brand",
+              "color.accent.on-brand",
+              "color.bg.raised",
+              "color.bg.subtle",
+              "color.status.success",
+              "color.text.primary",
+              "color.text.secondary"
+            ],
+            "textDifferences": []
+          },
+          {
+            "value": "warning",
+            "box": {
+              "w": 288,
+              "h": 236
+            },
+            "tokens": [
+              "color.accent.brand",
+              "color.accent.on-brand",
+              "color.bg.raised",
+              "color.bg.subtle",
+              "color.status.warning",
+              "color.text.primary",
+              "color.text.secondary"
+            ],
+            "textDifferences": []
+          }
+        ]
+      },
+      "statesPresent": [
+        "danger",
+        "info",
+        "success",
+        "warning"
+      ],
+      "libraryDefaultVariant": "Tone=warning",
+      "overridableText": [
+        {
+          "layer": "title",
+          "sample": "ERG target not taken",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "phase",
+          "sample": "PHASE · WARM-UP",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "body",
+          "sample": "The trainer took 203 W but power did not…",
+          "font": "12/400",
+          "hidden": false,
+          "sampleTruncated": true
+        },
+        {
+          "layer": "action-pair/action-pause/label",
+          "sample": "Pause",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "action-pair/action-sim/label",
+          "sample": "Sim",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "caption",
+          "sample": "cleared automatically in 8 s",
+          "font": "11/400",
+          "hidden": true,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.brand",
+        "color.accent.on-brand",
+        "color.bg.raised",
+        "color.bg.subtle",
+        "color.status.danger",
+        "color.status.success",
+        "color.status.warning",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 0,
+        "framesPresentIn": 0
+      },
+      "notes": "Variant family, property Tone = danger | info | success | warning, 288x236 (title, phase, body, action-pair Pause/Sim, hidden caption). 0 instances: the 236-high rail column it described was retired; the reserved rail carries cmp / notice-row instead and NTC-02 forbids a laptop notice dialog. Kept as the anatomy record."
+    },
+    {
+      "designName": "cmp / notice-dialog",
+      "libraryPath": "cmp",
+      "libraryName": "notice-dialog",
+      "codeName": "NoticeDialog",
+      "term": "dialog",
+      "kind": "single",
+      "box": {
+        "w": 358,
+        "h": 228
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "head/severity-icon/mark",
+          "sample": "!",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "head/notice-title",
+          "sample": "ERG target not taken",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "notice-body",
+          "sample": "The trainer accepted the target but powe…",
+          "font": "15/400",
+          "hidden": false,
+          "sampleTruncated": true
+        },
+        {
+          "layer": "actions/action-primary/label",
+          "sample": "Pause",
+          "font": "15/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "actions/action-secondary/label",
+          "sample": "Sim",
+          "font": "15/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "countdown-caption",
+          "sample": "Clears itself in 8 s · logs cleared auto…",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": true
+        }
+      ],
+      "tokens": [
+        "color.accent.brand",
+        "color.accent.on-brand",
+        "color.bg.canvas",
+        "color.bg.raised",
+        "color.border.strong",
+        "color.border.subtle",
+        "color.status.warning",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "NTC-01",
+        "NTC-02",
+        "NTC-04",
+        "NFR-27",
+        "ERG-02",
+        "DSN-03"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 221,
+        "framesPresentIn": 13
+      },
+      "notes": "Phone notice dialog, 358x228: head/severity-icon/mark, head/notice-title (18/600), notice-body (15/400), actions/action-primary + actions/action-secondary (15/600, fixed Pause/Sim slots), countdown-caption. Also used for confirm dialogs (Take over, delete, keep remote/local, repair)."
+    },
+    {
+      "designName": "cmp / dialog",
+      "libraryPath": "cmp",
+      "libraryName": "dialog",
+      "codeName": "Dialog",
+      "term": "dialog",
+      "kind": "single",
+      "box": {
+        "w": 406,
+        "h": 190
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "head/title",
+          "sample": "Dialog title",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "body/line",
+          "sample": "One line of consequence.",
+          "font": "15/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "actions/row-split/btn-1/label",
+          "sample": "Cancel",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "actions/row-split/btn-2/label",
+          "sample": "Primary",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.brand",
+        "color.accent.on-brand",
+        "color.bg.raised",
+        "color.border.subtle",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "DATA-07",
+        "SYNC-05",
+        "DSN-06"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 14,
+        "framesPresentIn": 1
+      },
+      "notes": "Accent dialog card, 406x190: head/title (18/600), body/line (15/400), actions/row-split/btn-1 + btn-2 labels (13/600). Same anatomy as dialog - warning and dialog - danger; the three are separate masters because no Tone variant property was available at the rebuild."
+    },
+    {
+      "designName": "cmp / dialog — warning",
+      "libraryPath": "cmp",
+      "libraryName": "dialog — warning",
+      "codeName": "DialogWarning",
+      "term": "dialog",
+      "kind": "single",
+      "box": {
+        "w": 406,
+        "h": 190
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "head/title",
+          "sample": "Dialog title",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "body/line",
+          "sample": "One line of consequence.",
+          "font": "15/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "actions/row-split/btn-1/label",
+          "sample": "Cancel",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "actions/row-split/btn-2/label",
+          "sample": "Primary",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.on-brand",
+        "color.bg.raised",
+        "color.status.warning",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "DATA-09",
+        "DATA-10",
+        "DSN-08"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 14,
+        "framesPresentIn": 1
+      },
+      "notes": "Warning-tone dialog card, 406x190 - identical anatomy to cmp / dialog, differs in two fills (warning rule and primary action). Used for the restore-backup prompt."
+    },
+    {
+      "designName": "cmp / dialog — danger",
+      "libraryPath": "cmp",
+      "libraryName": "dialog — danger",
+      "codeName": "DialogDanger",
+      "term": "dialog",
+      "kind": "single",
+      "box": {
+        "w": 406,
+        "h": 190
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "head/title",
+          "sample": "Dialog title",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "body/line",
+          "sample": "One line of consequence.",
+          "font": "15/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "actions/row-split/btn-1/label",
+          "sample": "Cancel",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "actions/row-split/btn-2/label",
+          "sample": "Primary",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.on-brand",
+        "color.bg.raised",
+        "color.status.danger",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "DATA-09",
+        "DATA-10",
+        "DSN-01",
+        "DSN-08"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 28,
+        "framesPresentIn": 2
+      },
+      "notes": "Danger-tone dialog card, 406x190 - identical anatomy to cmp / dialog, danger fill (#FF6B6B). Used for delete-old-rides and forget-device."
+    },
+    {
+      "designName": "cmp / dialog — form",
+      "libraryPath": "cmp",
+      "libraryName": "dialog — form",
+      "codeName": "DialogForm",
+      "term": "dialog",
+      "kind": "single",
+      "box": {
+        "w": 406,
+        "h": 274
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "head/title",
+          "sample": "Dialog title",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "head/close",
+          "sample": "✕",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "body/slot-hint",
+          "sample": "Body slot · 358 × 136 — insert content h…",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": true
+        },
+        {
+          "layer": "body/fmt/opt-1/Text",
+          "sample": "FIT",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "body/fmt/opt-2/Text",
+          "sample": "TCX",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "body/fmt/opt-3/Text",
+          "sample": "CSV",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "actions/row-split/btn-1/label",
+          "sample": "Cancel",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "actions/row-split/btn-2/label",
+          "sample": "Primary",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "actions/row-split-rev/btn-1/label",
+          "sample": "Primary",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "actions/row-split-rev/btn-2/label",
+          "sample": "Cancel",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "actions/row-single/btn-full/label",
+          "sample": "Cancel",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.brand",
+        "color.accent.on-brand",
+        "color.bg.raised",
+        "color.bg.surface",
+        "color.border.strong",
+        "color.border.subtle",
+        "color.text.disabled",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "DATA-05",
+        "DATA-07",
+        "LIVE-12",
+        "WKT-13"
+      ],
+      "nestedComponents": [
+        "segmented-3"
+      ],
+      "usage": {
+        "instances": 286,
+        "framesPresentIn": 11
+      },
+      "notes": "Form dialog, 406x274: head/title, head/close, body/slot-hint, nested body/fmt segmented control (FIT | TCX | CSV labels), three action rows (row-split, row-split-rev, row-single) with btn labels. Used for export format, duplicate ride, paused-ride sheet content and the library error."
+    },
+    {
+      "designName": "cmp / dialog-shell",
+      "libraryPath": "cmp",
+      "libraryName": "dialog-shell",
+      "codeName": "DialogShell",
+      "term": "dialog",
+      "kind": "single",
+      "box": {
+        "w": 390,
+        "h": 844
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "card/head/severity-icon/mark",
+          "sample": "!",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "card/head/notice-title",
+          "sample": "ERG target not taken",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "card/notice-body",
+          "sample": "The trainer accepted the target but powe…",
+          "font": "15/400",
+          "hidden": false,
+          "sampleTruncated": true
+        },
+        {
+          "layer": "card/actions/action-primary/label",
+          "sample": "Pause",
+          "font": "15/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "card/actions/action-secondary/label",
+          "sample": "Sim",
+          "font": "15/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "card/countdown-caption",
+          "sample": "Clears itself in 8 s · logs cleared auto…",
+          "font": "11/400",
+          "hidden": true,
+          "sampleTruncated": true
+        }
+      ],
+      "tokens": [
+        "color.accent.brand",
+        "color.accent.on-brand",
+        "color.bg.canvas",
+        "color.bg.raised",
+        "color.border.strong",
+        "color.border.subtle",
+        "color.status.warning",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "NTC-02",
+        "SYNC-05",
+        "DATA-07",
+        "DATA-10",
+        "DSN-07",
+        "DSN-10"
+      ],
+      "nestedComponents": [
+        "cmp / notice-dialog"
+      ],
+      "usage": {
+        "instances": 20,
+        "framesPresentIn": 10
+      },
+      "notes": "Dialog shell, 390x844: scrim + centred card that nests the dialog/notice-dialog instance (named card). 20 instances across 10 dialog frames - the shell every phone dialog sits in."
+    },
+    {
+      "designName": "cmp / sheet",
+      "libraryPath": "cmp",
+      "libraryName": "sheet",
+      "codeName": "Sheet",
+      "term": "sheet",
+      "kind": "variant-family",
+      "box": {
+        "w": 390,
+        "h": 380
+      },
+      "variants": {
+        "property": "Breakpoint",
+        "values": [
+          {
+            "value": "laptop",
+            "box": {
+              "w": 406,
+              "h": 324
+            },
+            "tokens": [
+              "color.accent.brand",
+              "color.accent.on-brand",
+              "color.bg.raised",
+              "color.border.strong",
+              "color.border.subtle",
+              "color.text.primary",
+              "color.text.secondary"
+            ],
+            "textDifferences": [
+              {
+                "layer": "head/title",
+                "sample": "Add device",
+                "font": "18/600",
+                "hidden": false
+              },
+              {
+                "layer": "line",
+                "sample": "Wahoo Kickr V5 · found · BLE and ANT+",
+                "font": "12/400",
+                "hidden": false
+              },
+              {
+                "layer": "actions/btn-cancel/label",
+                "sample": "Cancel",
+                "font": "13/600",
+                "hidden": false
+              },
+              {
+                "layer": "actions/btn-primary/label",
+                "sample": "Pair device",
+                "font": "13/600",
+                "hidden": false
+              }
+            ]
+          },
+          {
+            "value": "phone",
+            "box": {
+              "w": 390,
+              "h": 380
+            },
+            "tokens": [
+              "color.accent.brand",
+              "color.accent.on-brand",
+              "color.bg.surface",
+              "color.border.subtle",
+              "color.text.primary",
+              "color.text.secondary"
+            ],
+            "textDifferences": []
+          }
+        ]
+      },
+      "statesPresent": [
+        "laptop",
+        "phone"
+      ],
+      "libraryDefaultVariant": "Breakpoint=phone",
+      "overridableText": [
+        {
+          "layer": "head/title",
+          "sample": "Pair as control",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "head/cancel",
+          "sample": "Cancel",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "head/close",
+          "sample": "✕",
+          "font": "15/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "line",
+          "sample": "Wahoo Kickr V5 · BLE and ANT+",
+          "font": "12/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "btn-action/label",
+          "sample": "Pair as control",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.brand",
+        "color.accent.on-brand",
+        "color.bg.raised",
+        "color.bg.surface",
+        "color.border.strong",
+        "color.border.subtle",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "SYNC-05",
+        "SYNC-08",
+        "DATA-05",
+        "DSN-01",
+        "DSN-07"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 120,
+        "framesPresentIn": 10
+      },
+      "notes": "Variant family, property Breakpoint = phone | laptop, card 390x380 / 406x324. Phone: head/title, head/cancel, head/close, line, btn-action/label. Laptop: head/title, head/close, line, actions/btn-cancel + actions/btn-primary labels, raised background."
+    },
+    {
+      "designName": "cmp / sheet-shell",
+      "libraryPath": "cmp",
+      "libraryName": "sheet-shell",
+      "codeName": "SheetShell",
+      "term": "sheet",
+      "kind": "single",
+      "box": {
+        "w": 390,
+        "h": 844
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "sheet/head/title",
+          "sample": "Pair as control",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "sheet/head/cancel",
+          "sample": "Cancel",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "sheet/head/close",
+          "sample": "✕",
+          "font": "15/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "sheet/line",
+          "sample": "Wahoo Kickr V5 · BLE and ANT+",
+          "font": "12/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "sheet/btn-action/label",
+          "sample": "Pair as control",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.brand",
+        "color.accent.on-brand",
+        "color.bg.surface",
+        "color.border.subtle",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "SYNC-05",
+        "SYNC-08",
+        "DATA-05",
+        "DSN-07"
+      ],
+      "nestedComponents": [
+        "cmp / sheet"
+      ],
+      "usage": {
+        "instances": 20,
+        "framesPresentIn": 10
+      },
+      "notes": "Sheet shell, 390x844: scrim + nested cmp / sheet instance (named sheet). 20 instances across 10 sheet frames."
+    },
+    {
+      "designName": "cmp / detail-panel",
+      "libraryPath": "cmp",
+      "libraryName": "detail-panel",
+      "codeName": "DetailPanel",
+      "term": "detail panel",
+      "kind": "single",
+      "box": {
+        "w": 320,
+        "h": 900
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "panel-label",
+          "sample": "SELECTED DEVICE",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "device-name",
+          "sample": "Power · Assioma Duo",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "chip-status/label",
+          "sample": "Connected",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "pref-row-1/row/label",
+          "sample": "Transport",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "pref-row-1/row/value",
+          "sample": "BLE / ANT+",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "pref-row-2/row/label",
+          "sample": "Role",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "pref-row-2/row/value",
+          "sample": "Control",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "pref-row-3/row/label",
+          "sample": "Last sample",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "pref-row-3/row/value",
+          "sample": "4 s ago",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "pref-row-4/row/label",
+          "sample": "Battery",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "pref-row-4/row/value",
+          "sample": "87 %",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "fallback-caption",
+          "sample": "Fallback if this device drops: Kickr tra…",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": true
+        },
+        {
+          "layer": "panel-footer/btn-change-role/label",
+          "sample": "Change role",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "panel-footer/btn-forget/label",
+          "sample": "Forget",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.bg.raised",
+        "color.bg.surface",
+        "color.border.strong",
+        "color.border.subtle",
+        "color.status.danger",
+        "color.status.success",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "DEV-04",
+        "DEV-05",
+        "DEV-13",
+        "DSN-01"
+      ],
+      "nestedComponents": [
+        "cmp / chip-status",
+        "cmp / pref-row",
+        "cmp / button-secondary"
+      ],
+      "usage": {
+        "instances": 28,
+        "framesPresentIn": 4
+      },
+      "notes": "Laptop device detail panel, 320x900: panel-label, device-name (18/600), nested chip-status/label, four pref-rows (label/value), fallback-caption, footer buttons btn-change-role and btn-forget."
+    },
+    {
+      "designName": "cmp / chart-panel",
+      "libraryPath": "cmp",
+      "libraryName": "chart-panel",
+      "codeName": "ChartPanel",
+      "term": "chart panel",
+      "kind": "variant-family",
+      "box": {
+        "w": 358,
+        "h": 240
+      },
+      "variants": {
+        "property": "BP",
+        "values": [
+          {
+            "value": "Wide",
+            "box": {
+              "w": 736,
+              "h": 460
+            },
+            "tokens": [
+              "color.bg.surface",
+              "color.border.subtle",
+              "color.text.secondary"
+            ],
+            "textDifferences": [
+              {
+                "layer": "panel-label",
+                "sample": "PROFILE · 3 × 10 MIN AT 88 % FTP",
+                "font": "11/600",
+                "hidden": false
+              },
+              {
+                "layer": "panel-meta",
+                "sample": "60:00 · 512 kJ · load 62",
+                "font": "11/400",
+                "hidden": false
+              }
+            ]
+          },
+          {
+            "value": "Medium",
+            "box": {
+              "w": 552,
+              "h": 460
+            },
+            "tokens": [
+              "color.bg.surface",
+              "color.border.subtle",
+              "color.text.secondary"
+            ],
+            "textDifferences": [
+              {
+                "layer": "panel-label",
+                "sample": "PROFILE · 3 × 10 MIN AT 88 % FTP",
+                "font": "11/600",
+                "hidden": false
+              },
+              {
+                "layer": "panel-meta",
+                "sample": "60:00 · 512 kJ · load 62",
+                "font": "11/400",
+                "hidden": false
+              }
+            ]
+          },
+          {
+            "value": "Compact",
+            "box": {
+              "w": 358,
+              "h": 240
+            },
+            "tokens": [
+              "color.bg.surface",
+              "color.border.subtle",
+              "color.text.secondary"
+            ],
+            "textDifferences": []
+          }
+        ]
+      },
+      "statesPresent": [
+        "Wide",
+        "Medium",
+        "Compact"
+      ],
+      "libraryDefaultVariant": "BP=Compact",
+      "overridableText": [
+        {
+          "layer": "panel-label",
+          "sample": "PROFILE · 88 % FTP",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "panel-meta",
+          "sample": "60:00 · 3 × 10",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "axis-power-unit",
+          "sample": "Power (W)",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "tick-0",
+          "sample": "0",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "tick-50",
+          "sample": "50",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "tick-100",
+          "sample": "100",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "tick-150",
+          "sample": "150",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "tick-200",
+          "sample": "200",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "tick-250",
+          "sample": "250",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.bg.surface",
+        "color.border.subtle",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "WKT-04",
+        "DSN-04"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 68,
+        "framesPresentIn": 4
+      },
+      "notes": "Variant family, property BP = Wide | Medium | Compact (736x460, 552x460, 358x240). Chart furniture only: panel-label, panel-meta, axis-power-unit, tick-0..tick-250. No plot/trace layer - the profile curves are frame children drawn beside the panel. Used only on the DSN-04 detail frames."
+    },
+    {
+      "designName": "cmp / empty-state",
+      "libraryPath": "cmp",
+      "libraryName": "empty-state",
+      "codeName": "EmptyState",
+      "term": "empty state",
+      "kind": "single",
+      "box": {
+        "w": 358,
+        "h": 180
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "title",
+          "sample": "Nothing here yet",
+          "font": "15/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "action/action-label",
+          "sample": "Clear filter",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "body",
+          "sample": "What you add appears here.",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.brand",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "DSN-01",
+        "DSN-06",
+        "DSN-09"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 27,
+        "framesPresentIn": 3
+      },
+      "notes": "Empty-state block, 358x180: title (15/600), action/action-label (13/600, master text 'Clear filter'), body (13/400). Stroke color.text.secondary on the action."
+    },
+    {
+      "designName": "cmp / statement-block",
+      "libraryPath": "cmp",
+      "libraryName": "statement-block",
+      "codeName": "StatementBlock",
+      "term": "statement block",
+      "kind": "single",
+      "box": {
+        "w": 1152,
+        "h": 200
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "label",
+          "sample": "Section",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "line-0",
+          "sample": "Statement line 1",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "line-1",
+          "sample": "Statement line 2",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "line-2",
+          "sample": "Statement line 3",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "line-3",
+          "sample": "Statement line 4",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "line-4",
+          "sample": "Statement line 5",
+          "font": "13/400",
+          "hidden": true,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "line-5",
+          "sample": "Statement line 6",
+          "font": "13/400",
+          "hidden": true,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.border.subtle",
+        "color.text.secondary"
+      ],
+      "requirementIds": [],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 63,
+        "framesPresentIn": 5
+      },
+      "notes": "1152x200 text block (label 12/600, line-0..line-5 13/400, lines 4-5 hidden). 63 instances in 5 frames, all DSN-10 statement panels (Parity and four cluster spec frames). This is a documentation block inside design frames, not a product surface."
+    },
+    {
+      "designName": "cmp / list-tile",
+      "libraryPath": "cmp",
+      "libraryName": "list-tile",
+      "codeName": "ListTile",
+      "term": "list tile",
+      "kind": "single",
+      "box": {
+        "w": 358,
+        "h": 72
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "name",
+          "sample": "Workout name",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "meta",
+          "sample": "Meta line",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "status-label",
+          "sample": "Synced",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.bg.surface",
+        "color.status.success",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "PLT-21",
+        "PLT-22",
+        "DEV-01",
+        "DSN-01",
+        "DSN-07"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 138,
+        "framesPresentIn": 11
+      },
+      "notes": "List tile, 358x72: name, meta, status-label with a status dot. 138 instances in 11 frames: setup permission rows (08 Setup), pair-device tiles (10), sync list (12), summary rows (05), export sheets."
+    },
+    {
+      "designName": "cmp / pref-row",
+      "libraryPath": "cmp",
+      "libraryName": "pref-row",
+      "codeName": "PrefRow",
+      "term": "preference row",
+      "kind": "single",
+      "box": {
+        "w": 464,
+        "h": 56
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "row/label",
+          "sample": "Units",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "row/value",
+          "sample": "BLE / ANT+",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.border.subtle",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "DEV-04",
+        "DSN-01",
+        "SYNC-16"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 85,
+        "framesPresentIn": 5
+      },
+      "notes": "Label/value row, 464x56: row/label (13/400), row/value (13/600), divider color.border.subtle. Used inside detail-panel, the sheets and 12 Sync."
+    },
+    {
+      "designName": "cmp / pref-row-phone",
+      "libraryPath": "cmp",
+      "libraryName": "pref-row-phone",
+      "codeName": "PrefRowPhone",
+      "term": "preference row",
+      "kind": "single",
+      "box": {
+        "w": 358,
+        "h": 48
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "label",
+          "sample": "Paired devices",
+          "font": "15/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "value",
+          "sample": "3",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "chevron",
+          "sample": "›",
+          "font": "16/400",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "DSN-06",
+        "DSN-07",
+        "DSN-08",
+        "DSN-09"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 100,
+        "framesPresentIn": 7
+      },
+      "notes": "Phone settings row, 358x48: label (15/600), value (13/400), chevron (16/400). Used on 09 Settings, data & privacy, permissions, diagnostics, export sheet, ride actions."
+    },
+    {
+      "designName": "cmp / pref-row-wide",
+      "libraryPath": "cmp",
+      "libraryName": "pref-row-wide",
+      "codeName": "PrefRowWide",
+      "term": "preference row",
+      "kind": "single",
+      "box": {
+        "w": 1152,
+        "h": 56
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "row/label-block/label",
+          "sample": "Label",
+          "font": "15/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "row/label-block/meta",
+          "sample": "Meta",
+          "font": "13/400",
+          "hidden": true,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "row/value-block/value",
+          "sample": "Value",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "row/value-block/chevron",
+          "sample": "›",
+          "font": "16/400",
+          "hidden": true,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.border.subtle",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "WKT-25",
+        "SYNC-16",
+        "PLT-08",
+        "DSN-08",
+        "DATA-09"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 306,
+        "framesPresentIn": 6
+      },
+      "notes": "Laptop settings row, 1152x56: row/label-block/label (15/600), hidden meta, row/value-block/value (13/400), hidden chevron. 306 instances across L07, sync, data & privacy, file, trusted devices and HR zones."
+    },
+    {
+      "designName": "cmp / toggle-row",
+      "libraryPath": "cmp",
+      "libraryName": "toggle-row",
+      "codeName": "ToggleRow",
+      "term": "toggle row",
+      "kind": "single",
+      "box": {
+        "w": 1152,
+        "h": 56
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "label",
+          "sample": "Metadata (FTP, max HR)",
+          "font": "15/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "meta",
+          "sample": "Meta line",
+          "font": "13/400",
+          "hidden": true,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "state",
+          "sample": "Off",
+          "font": "13/600",
+          "hidden": true,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.bg.subtle",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "WKT-21",
+        "SYNC-16",
+        "DSN-07"
+      ],
+      "nestedComponents": [
+        "switch"
+      ],
+      "usage": {
+        "instances": 55,
+        "framesPresentIn": 3
+      },
+      "notes": "Toggle row, 1152x56: label (15/600), hidden meta and state text. Used on L10 Sync and L07 Settings for the category switches and the interval-signal toggles."
+    },
+    {
+      "designName": "cmp / queue-row",
+      "libraryPath": "cmp",
+      "libraryName": "queue-row",
+      "codeName": "QueueRow",
+      "term": "queue row",
+      "kind": "single",
+      "box": {
+        "w": 1152,
+        "h": 56
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "text-block/label",
+          "sample": "Metadata (FTP, max HR)",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "text-block/meta",
+          "sample": "FTP 285 vs 292 W · 1 field differs · ope…",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": true
+        },
+        {
+          "layer": "cmp / sync-state-chip/label",
+          "sample": "Queued",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.bg.raised",
+        "color.border.subtle",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "SYNC-02",
+        "SYNC-06",
+        "SYNC-07",
+        "DSN-07"
+      ],
+      "nestedComponents": [
+        "cmp / sync-state-chip"
+      ],
+      "usage": {
+        "instances": 25,
+        "framesPresentIn": 1
+      },
+      "notes": "Sync queue row, 1152x56: text-block/label (13/600), text-block/meta (11/400), and a nested sync-state-chip instance (Queued). 25 instances on L10 Sync only."
+    },
+    {
+      "designName": "cmp / perm-row",
+      "libraryPath": "cmp",
+      "libraryName": "perm-row",
+      "codeName": "PermissionRowPhone",
+      "term": "permission row",
+      "kind": "single",
+      "box": {
+        "w": 358,
+        "h": 64
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "check-glyph",
+          "sample": "✓",
+          "font": "12/600",
+          "hidden": true,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "label",
+          "sample": "Bluetooth",
+          "font": "15/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "purpose",
+          "sample": "Scan and connect to trainer and sensors",
+          "font": "12/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "state",
+          "sample": "Granted",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.bg.raised",
+        "color.border.subtle",
+        "color.status.success",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "PLT-21",
+        "PLT-22",
+        "DSN-08"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 78,
+        "framesPresentIn": 3
+      },
+      "notes": "Phone permission row, 358x64: hidden check-glyph, label (15/600), purpose (12/400), state (12/600). Used on permissions, diagnostics and the phone export sheet. The file's two permission masters carry different names (perm-row vs permission-row) for what is one row at two sizes."
+    },
+    {
+      "designName": "cmp / permission-row",
+      "libraryPath": "cmp",
+      "libraryName": "permission-row",
+      "codeName": "PermissionRowLaptop",
+      "term": "permission row",
+      "kind": "single",
+      "box": {
+        "w": 1152,
+        "h": 64
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "checkbox/tick",
+          "sample": "✓",
+          "font": "13/600",
+          "hidden": true,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "title",
+          "sample": "Background activity",
+          "font": "15/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "purpose",
+          "sample": "Keep recording with the screen off",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "status/status-label",
+          "sample": "Not asked",
+          "font": "12/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "status/icon/bang",
+          "sample": "!",
+          "font": "11/600",
+          "hidden": true,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "action-slot/label",
+          "sample": "Open settings",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.on-brand",
+        "color.bg.canvas",
+        "color.border.strong",
+        "color.status.danger",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "PLT-21",
+        "PLT-22",
+        "DSN-08"
+      ],
+      "nestedComponents": [
+        "cmp / button-secondary"
+      ],
+      "usage": {
+        "instances": 60,
+        "framesPresentIn": 1
+      },
+      "notes": "Laptop permission row, 1152x64: checkbox/tick (hidden), title (15/600), purpose (13/400), status/status-label (12/400), hidden bang, action-slot/label (13/600, master text 'Open settings'). 60 instances on L06 Setup."
+    },
+    {
+      "designName": "cmp / hr-zone-row",
+      "libraryPath": "cmp",
+      "libraryName": "hr-zone-row",
+      "codeName": "HrZoneRow",
+      "term": "zone row",
+      "kind": "single",
+      "box": {
+        "w": 358,
+        "h": 44
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "name",
+          "sample": "Z1 50–60 %",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "range",
+          "sample": "93–111 bpm",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "pct",
+          "sample": "50–60 %",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "ANA-12",
+        "DSN-08"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 25,
+        "framesPresentIn": 1
+      },
+      "notes": "Heart-rate zone row, 358x44: name (13/400), range (13/400), pct (13/400). 25 instances on DSN-08 Heart-rate zones - phone. No zone colour."
+    },
+    {
+      "designName": "cmp / zone-row",
+      "libraryPath": "cmp",
+      "libraryName": "zone-row",
+      "codeName": "ZoneRow",
+      "term": "zone row",
+      "kind": "single",
+      "box": {
+        "w": 358,
+        "h": 44
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "name",
+          "sample": "Z1 Active recovery",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "time",
+          "sample": "05:00",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "pct",
+          "sample": "10 %",
+          "font": "13/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.bg.subtle",
+        "color.border.subtle",
+        "color.text.primary",
+        "color.text.secondary",
+        "zone.z1"
+      ],
+      "requirementIds": [
+        "ANA-11",
+        "WKT-23"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 56,
+        "framesPresentIn": 1
+      },
+      "notes": "Power zone row, 358x44: name (13/400), time (13/400), pct (13/600) on color.bg.subtle with the zone colour (zone.z1 in the master). 56 instances on DSN-05 Zones - phone, serving the seven-zone distribution."
+    },
+    {
+      "designName": "cmp / zone-legend-item",
+      "libraryPath": "cmp",
+      "libraryName": "zone-legend-item",
+      "codeName": "ZoneLegendItem",
+      "term": "legend item",
+      "kind": "single",
+      "box": {
+        "w": 140,
+        "h": 20
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "label",
+          "sample": "Z1 Recovery",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.text.secondary",
+        "zone.z1"
+      ],
+      "requirementIds": [
+        "ANA-11",
+        "WKT-04"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 12,
+        "framesPresentIn": 1
+      },
+      "notes": "Zone legend item, 140x20: colour swatch bound to zone.z1 + label (11/400). 12 instances on DSN-04 Detail - laptop."
+    },
+    {
+      "designName": "cmp / log-row",
+      "libraryPath": "cmp",
+      "libraryName": "log-row",
+      "codeName": "LogRow",
+      "term": "log row",
+      "kind": "single",
+      "box": {
+        "w": 358,
+        "h": 56
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "time",
+          "sample": "12:04:31",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "source",
+          "sample": "BLE",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "code",
+          "sample": "0x05",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "msg",
+          "sample": "Trainer disconnected",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.border.subtle",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "DEV-10",
+        "DSN-09"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 54,
+        "framesPresentIn": 1
+      },
+      "notes": "Connection-log row, 358x56: time (11/400), source (11/600), code (11/600), msg (13/400). 54 instances on DSN-09 Connection log - phone."
+    },
+    {
+      "designName": "cmp / log-row-wide",
+      "libraryPath": "cmp",
+      "libraryName": "log-row-wide",
+      "codeName": "LogRowWide",
+      "term": "log row",
+      "kind": "single",
+      "box": {
+        "w": 1152,
+        "h": 44
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "time",
+          "sample": "18:12:47",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "source",
+          "sample": "CONTROL",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "code",
+          "sample": "0x05",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "msg",
+          "sample": "Setpoint 240 W rejected by the control p…",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": true
+        }
+      ],
+      "tokens": [
+        "color.border.subtle",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "DEV-10",
+        "DSN-09"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 78,
+        "framesPresentIn": 1
+      },
+      "notes": "Connection-log row, 1152x44: time, source, code, msg. 78 instances on DSN-09 Connection log - laptop."
+    },
+    {
+      "designName": "cmp / cap-row-wide",
+      "libraryPath": "cmp",
+      "libraryName": "cap-row-wide",
+      "codeName": "CapabilityRow",
+      "term": "capability row",
+      "kind": "single",
+      "box": {
+        "w": 560,
+        "h": 56
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "label",
+          "sample": "Bluetooth LE",
+          "font": "15/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "state",
+          "sample": "Available",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "chevron",
+          "sample": "›",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.border.subtle",
+        "color.status.success",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "PLT-12",
+        "DSN-09"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 132,
+        "framesPresentIn": 2
+      },
+      "notes": "Capability row, 560x56: label (15/600), state (13/400), chevron. 66 instances on DSN-09 Diagnostics - laptop and 66 on sheet / Export - laptop (BLE, ANT+, background recording capability list)."
+    },
+    {
+      "designName": "cmp / device-row",
+      "libraryPath": "cmp",
+      "libraryName": "device-row",
+      "codeName": "DeviceRow",
+      "term": "device row",
+      "kind": "single",
+      "box": {
+        "w": 512,
+        "h": 60
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "name",
+          "sample": "Wahoo Kickr V5",
+          "font": "16/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "meta",
+          "sample": "Trainer · FTMS · Control Point",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "state",
+          "sample": "available",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.brand",
+        "color.border.subtle",
+        "color.status.success",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "DEV-01",
+        "DSN-01"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 24,
+        "framesPresentIn": 1
+      },
+      "notes": "Device row, 512x60: dot, name (16/600), meta (13/400), state (12/600), divider. 24 instances on DSN-01 Add device - laptop only."
+    },
+    {
+      "designName": "cmp / device-row-tile",
+      "libraryPath": "cmp",
+      "libraryName": "device-row-tile",
+      "codeName": "DeviceRowTile",
+      "term": "device row",
+      "kind": "single",
+      "box": {
+        "w": 358,
+        "h": 48
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "name",
+          "sample": "Wahoo Kickr V5",
+          "font": "16/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "meta",
+          "sample": "Trainer · FTMS · Control Point",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "state",
+          "sample": "available",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.brand",
+        "color.border.subtle",
+        "color.status.success",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "DEV-11",
+        "DSN-01",
+        "DSN-04",
+        "PLT-15"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 48,
+        "framesPresentIn": 3
+      },
+      "notes": "Device row, 358x48, fluid by constraints (320/480 measured 2026-12-16): name, meta, state. 48 instances: DSN-04 Pre-start, DSN-01 Pair nearby, sheet / Pair as control phone."
+    },
+    {
+      "designName": "cmp / device-table-row",
+      "libraryPath": "cmp",
+      "libraryName": "device-table-row",
+      "codeName": "DeviceTableRow",
+      "term": "device table row",
+      "kind": "single",
+      "box": {
+        "w": 808,
+        "h": 56
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "category",
+          "sample": "Category",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "device",
+          "sample": "Device",
+          "font": "15/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "device-sub",
+          "sample": "Transport · note",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "connection",
+          "sample": "BLE",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "connection-sub",
+          "sample": "standby",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "signal",
+          "sample": "Good",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "signal-sub",
+          "sample": "3/3 · 1 s ago",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "priority",
+          "sample": "1",
+          "font": "15/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "priority-sub",
+          "sample": "fallback: —",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.border.subtle",
+        "color.status.success",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "DEV-04",
+        "DEV-05",
+        "DEV-13",
+        "DSN-01"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 216,
+        "framesPresentIn": 2
+      },
+      "notes": "Laptop device table row, 808x56, nine fields (category, device, device-sub, connection, connection-sub, signal, signal-sub, priority, priority-sub). 216 instances across DSN-01 Devices and sheet / Add device."
+    },
+    {
+      "designName": "cmp / device-table-row-wide",
+      "libraryPath": "cmp",
+      "libraryName": "device-table-row-wide",
+      "codeName": "DeviceTableRowWide",
+      "term": "device table row",
+      "kind": "variant-family",
+      "box": {
+        "w": 1152,
+        "h": 56
+      },
+      "variants": {
+        "property": "Density",
+        "values": [
+          {
+            "value": "Compact",
+            "box": {
+              "w": 1152,
+              "h": 52
+            },
+            "tokens": [
+              "color.border.subtle",
+              "color.status.success",
+              "color.text.primary",
+              "color.text.secondary"
+            ],
+            "textDifferences": [
+              {
+                "layer": "signal-cell/signal-word",
+                "sample": "Good",
+                "font": "13/400",
+                "hidden": false
+              },
+              {
+                "layer": "signal-cell/signal-label",
+                "sample": "Good",
+                "font": "13/400",
+                "hidden": true
+              }
+            ]
+          },
+          {
+            "value": "Regular",
+            "box": {
+              "w": 1152,
+              "h": 56
+            },
+            "tokens": [
+              "color.border.subtle",
+              "color.status.success",
+              "color.text.primary",
+              "color.text.secondary"
+            ],
+            "textDifferences": []
+          }
+        ]
+      },
+      "statesPresent": [
+        "Compact",
+        "Regular"
+      ],
+      "libraryDefaultVariant": "Density=Regular",
+      "overridableText": [
+        {
+          "layer": "category",
+          "sample": "Power measurement",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "device",
+          "sample": "Assioma pedals",
+          "font": "15/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "connection",
+          "sample": "BLE",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "signal-cell/signal-word",
+          "sample": "Good",
+          "font": "13/400",
+          "hidden": true,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "signal-cell/signal-label",
+          "sample": "Good",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "priority",
+          "sample": "1",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.border.subtle",
+        "color.status.success",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "DEV-04",
+        "DEV-05",
+        "DEV-13",
+        "DSN-01"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 210,
+        "framesPresentIn": 3
+      },
+      "notes": "Variant family, property Density = Compact | Regular, 1152x52 / 1152x56: category, device, connection, signal-cell/signal-word (visible in Compact, hidden in Regular) or signal-cell/signal-label (hidden in Compact, visible in Regular), priority (15/600 Compact, 13/400 Regular). 210 instances across L08 Devices, DSN-01 Add device, sheet / Pair as control laptop."
+    },
+    {
+      "designName": "cmp / section-label",
+      "libraryPath": "cmp",
+      "libraryName": "section-label",
+      "codeName": "SectionLabel",
+      "term": "section label",
+      "kind": "single",
+      "box": {
+        "w": 464,
+        "h": 20
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "label",
+          "sample": "Preferences",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "DSN-06",
+        "DSN-08",
+        "DSN-10"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 42,
+        "framesPresentIn": 13
+      },
+      "notes": "Section label, 464x20, label 12/600 in color.text.secondary. 42 instances on settings, cluster, file, summary and history frames."
+    },
+    {
+      "designName": "cmp / cluster-block",
+      "libraryPath": "cmp",
+      "libraryName": "cluster-block",
+      "codeName": "ClusterBlock",
+      "term": "cluster block",
+      "kind": "single",
+      "box": {
+        "w": 1152,
+        "h": 774
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "sec-members",
+          "sample": "MEMBERS",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cap-members-0",
+          "sample": "DEVICE",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cap-members-1",
+          "sample": "ROLE",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cap-members-2",
+          "sample": "OWNS",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cap-members-3",
+          "sample": "CONTROLS",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cap-members-4",
+          "sample": "TRANSPORT",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cap-members-5",
+          "sample": "STATE",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "member-0/name",
+          "sample": "LP-XPS 15 · laptop · id 8f3c",
+          "font": "16/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "member-0/role",
+          "sample": "Main",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "member-0/owns",
+          "sample": "owns Trainer",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "member-0/controls",
+          "sample": "controls Trainer",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "member-0/fence",
+          "sample": "Wired",
+          "font": "12/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "member-0/state",
+          "sample": "writes",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "member-1/name",
+          "sample": "Pixel 8 · phone · id a41f",
+          "font": "16/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "member-1/role",
+          "sample": "Mirrored",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "member-1/owns",
+          "sample": "owns HR strap",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "member-1/controls",
+          "sample": "—",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "member-1/fence",
+          "sample": "Wi-Fi",
+          "font": "12/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "member-1/state",
+          "sample": "read-only",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "member-2/name",
+          "sample": "Tab S6 · tablet · id b07d",
+          "font": "16/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "member-2/role",
+          "sample": "joining",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "member-2/owns",
+          "sample": "—",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "member-2/controls",
+          "sample": "—",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "member-2/fence",
+          "sample": "Wi-Fi",
+          "font": "12/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "member-2/state",
+          "sample": "snapshot 68 %",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "sec-quorum",
+          "sample": "QUORUM",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cmp / chip-status/label",
+          "sample": "Quorum 2 of 3",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "store-line",
+          "sample": "STORE — complete replica on every member…",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": true
+        },
+        {
+          "layer": "sec-leases",
+          "sample": "LEASES — one per peripheral · BLE traine…",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": true
+        },
+        {
+          "layer": "cap-leases-0",
+          "sample": "PERIPHERAL",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cap-leases-1",
+          "sample": "ROLE",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cap-leases-2",
+          "sample": "OWNER",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cap-leases-3",
+          "sample": "CONTROLLER",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cap-leases-4",
+          "sample": "FENCE",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cap-leases-5",
+          "sample": "TTL",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "lease-0/name",
+          "sample": "Trainer · Tacx NEO 2T · ●●● · −52 dBm",
+          "font": "16/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "lease-0/role",
+          "sample": "lease",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "lease-0/owns",
+          "sample": "LP-XPS 15",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "lease-0/controls",
+          "sample": "LP-XPS 15 · control",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "lease-0/fence",
+          "sample": "fence 41",
+          "font": "12/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "lease-0/state",
+          "sample": "2.1 s left",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "lease-1/name",
+          "sample": "HR strap · Polar H10 · ●●○ · −66 dBm",
+          "font": "16/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "lease-1/role",
+          "sample": "lease",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "lease-1/owns",
+          "sample": "Pixel 8",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "lease-1/controls",
+          "sample": "Pixel 8 · read",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "lease-1/fence",
+          "sample": "fence 12",
+          "font": "12/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "lease-1/state",
+          "sample": "2.8 s left",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "lease-2/name",
+          "sample": "Power meter · 4iiii",
+          "font": "16/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "lease-2/role",
+          "sample": "lost",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "lease-2/owns",
+          "sample": "no member in reach",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "lease-2/controls",
+          "sample": "—",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "lease-2/fence",
+          "sample": "—",
+          "font": "12/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "lease-2/state",
+          "sample": "re-claim",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "sec-replica",
+          "sample": "REPLICATION — settings, athlete values, …",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": true
+        },
+        {
+          "layer": "cap-replica-0",
+          "sample": "DEVICE",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cap-replica-1",
+          "sample": "ROLE",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cap-replica-2",
+          "sample": "LAST CONVERGED",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cap-replica-3",
+          "sample": "PENDING",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cap-replica-5",
+          "sample": "STATE",
+          "font": "11/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "replica-0/name",
+          "sample": "LP-XPS 15",
+          "font": "16/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "replica-0/role",
+          "sample": "Main",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "replica-0/owns",
+          "sample": "0.2 s ago",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "replica-0/controls",
+          "sample": "0 changes",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "replica-0/fence",
+          "sample": "—",
+          "font": "12/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "replica-0/state",
+          "sample": "current",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "replica-1/name",
+          "sample": "Pixel 8",
+          "font": "16/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "replica-1/role",
+          "sample": "Mirrored",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "replica-1/owns",
+          "sample": "0.4 s ago",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "replica-1/controls",
+          "sample": "2 changes",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "replica-1/fence",
+          "sample": "—",
+          "font": "12/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "replica-1/state",
+          "sample": "sending",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "replica-2/name",
+          "sample": "Tab S6",
+          "font": "16/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "replica-2/role",
+          "sample": "joining",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "replica-2/owns",
+          "sample": "—",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "replica-2/controls",
+          "sample": "snapshot 1.2/1.8 MB",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "replica-2/fence",
+          "sample": "—",
+          "font": "12/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "replica-2/state",
+          "sample": "68 %",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.bg.raised",
+        "color.border.subtle",
+        "color.status.success",
+        "color.text.disabled",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "CLU-03",
+        "CLU-06",
+        "CLU-07",
+        "CLU-08",
+        "CLU-12",
+        "CLU-23",
+        "DSN-10"
+      ],
+      "nestedComponents": [
+        "cmp / cluster-row-wide",
+        "cmp / chip-status"
+      ],
+      "usage": {
+        "instances": 135,
+        "framesPresentIn": 5
+      },
+      "notes": "Laptop cluster block, 1152x774: MEMBERS table (3 rows x name/role/owns/controls/fence/state), QUORUM line with a nested chip-status, LEASES table (3 rows x name/role/owns/controls/fence/state), REPLICATION table (3 rows). 77 text layers (including the nested chip-status label); 135 instances in 5 DSN-10 frames."
+    },
+    {
+      "designName": "cmp / cluster-row-phone",
+      "libraryPath": "cmp",
+      "libraryName": "cluster-row-phone",
+      "codeName": "ClusterRowPhone",
+      "term": "cluster row",
+      "kind": "single",
+      "box": {
+        "w": 358,
+        "h": 64
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "name",
+          "sample": "LP-XPS 15 · laptop",
+          "font": "15/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "meta",
+          "sample": "Main · owns Trainer",
+          "font": "12/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "state",
+          "sample": "writes",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.border.subtle",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "CLU-03",
+        "CLU-12",
+        "DSN-10"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 240,
+        "framesPresentIn": 5
+      },
+      "notes": "Phone cluster row, 358x64: name (15/600), meta (12/400), state (12/600). 240 instances across the five phone cluster frames."
+    },
+    {
+      "designName": "cmp / cluster-row-wide",
+      "libraryPath": "cmp",
+      "libraryName": "cluster-row-wide",
+      "codeName": "ClusterRowWide",
+      "term": "cluster row",
+      "kind": "single",
+      "box": {
+        "w": 1152,
+        "h": 56
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "name",
+          "sample": "LP-XPS 15 · laptop",
+          "font": "16/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "role",
+          "sample": "Main",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "owns",
+          "sample": "owns Trainer",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "controls",
+          "sample": "controls Trainer",
+          "font": "13/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "fence",
+          "sample": "fence 41",
+          "font": "12/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "state",
+          "sample": "0.2 s ago · current",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.border.subtle",
+        "color.status.success",
+        "color.text.disabled",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "CLU-03",
+        "CLU-07",
+        "CLU-16",
+        "CLU-18",
+        "CLU-23",
+        "DSN-10"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 1143,
+        "framesPresentIn": 15
+      },
+      "notes": "Laptop cluster row, 1152x56: name, role, owns, controls, fence, state. 1143 instances across 15 cluster frames."
+    },
+    {
+      "designName": "cmp / stat-power",
+      "libraryPath": "cmp",
+      "libraryName": "stat-power",
+      "codeName": "StatPower",
+      "term": "stat",
+      "kind": "single",
+      "box": {
+        "w": 360,
+        "h": 128
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "label",
+          "sample": "POWER · NOW",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "value",
+          "sample": "206",
+          "font": "64/700",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "unit",
+          "sample": "W",
+          "font": "24/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "delta",
+          "sample": "+3 W · effective FTP 225 W",
+          "font": "15/400",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.status.success",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "LIVE-01",
+        "LIVE-03",
+        "LIVE-06"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 90,
+        "framesPresentIn": 18
+      },
+      "notes": "Live power stat, 360x128: label (11/400), value (64/700), unit (24/600), delta (15/400). 90 instances in 18 laptop ride frames."
+    },
+    {
+      "designName": "cmp / stat-target",
+      "libraryPath": "cmp",
+      "libraryName": "stat-target",
+      "codeName": "StatTarget",
+      "term": "stat",
+      "kind": "single",
+      "box": {
+        "w": 360,
+        "h": 68
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "text-block/label",
+          "sample": "TARGET · Z3 · ENFORCED IN ERG",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "text-block/value",
+          "sample": "203 W",
+          "font": "32/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "zone-block/zone-label",
+          "sample": "Z3",
+          "font": "12/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.text.primary",
+        "color.text.secondary",
+        "zone.z3"
+      ],
+      "requirementIds": [
+        "LIVE-01",
+        "LIVE-03",
+        "ANA-11",
+        "ERG-01",
+        "WKT-29"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 126,
+        "framesPresentIn": 18
+      },
+      "notes": "Target stat, 360x68: text-block/label (11/400, 'TARGET - Z3 - ENFORCED IN ERG'), text-block/value (32/600), zone-block/zone-label (12/600) on zone.z3."
+    },
+    {
+      "designName": "cmp / stat-trio",
+      "libraryPath": "cmp",
+      "libraryName": "stat-trio",
+      "codeName": "StatTrio",
+      "term": "stat",
+      "kind": "single",
+      "box": {
+        "w": 360,
+        "h": 96
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "cell-0/cell-0-label",
+          "sample": "HEART RATE",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cell-0/cell-0-value",
+          "sample": "148",
+          "font": "32/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cell-0/cell-0-sub",
+          "sample": "bpm",
+          "font": "12/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cell-1/cell-1-label",
+          "sample": "CADENCE",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cell-1/cell-1-value",
+          "sample": "88",
+          "font": "32/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cell-1/cell-1-sub",
+          "sample": "rpm",
+          "font": "12/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cell-2/cell-2-label",
+          "sample": "INTERVAL LEFT",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cell-2/cell-2-value",
+          "sample": "8:30",
+          "font": "32/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cell-2/cell-2-sub",
+          "sample": "of 10:00",
+          "font": "12/400",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [
+        "LIVE-01",
+        "LIVE-04",
+        "LIVE-10"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 234,
+        "framesPresentIn": 18
+      },
+      "notes": "Three-cell stat row, 360x96: HEART RATE / CADENCE / INTERVAL LEFT, each label 11/400, value 32/600, sub 12/400."
+    },
+    {
+      "designName": "cmp / current",
+      "libraryPath": "cmp",
+      "libraryName": "current",
+      "codeName": "CurrentBlock",
+      "term": "current block",
+      "kind": "single",
+      "box": {
+        "w": 360,
+        "h": 72
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "main-row/name-block/current-name",
+          "sample": "SWEET SPOT",
+          "font": "15/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "main-row/name-block/current-sub",
+          "sample": "203 W · 90 % FTP",
+          "font": "12/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "main-row/current-duration",
+          "sample": "10:00",
+          "font": "18/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.accent.brand",
+        "color.bg.raised",
+        "color.border.subtle",
+        "color.text.primary",
+        "color.text.secondary",
+        "zone.z3"
+      ],
+      "requirementIds": [
+        "LIVE-04",
+        "WKT-12",
+        "WKT-29"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 180,
+        "framesPresentIn": 18
+      },
+      "notes": "Current block card, 360x72: current-name (15/600), current-sub (12/400), current-duration (18/600) on color.bg.raised with a zone colour accent."
+    },
+    {
+      "designName": "cmp / overview",
+      "libraryPath": "cmp",
+      "libraryName": "overview",
+      "codeName": "OverviewStrip",
+      "term": "overview strip",
+      "kind": "single",
+      "box": {
+        "w": 984,
+        "h": 64
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "ov-label-0",
+          "sample": "WU",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "ov-label-1",
+          "sample": "SS",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "ov-label-2",
+          "sample": "EC",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "ov-label-3",
+          "sample": "SS",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "ov-label-4",
+          "sample": "EC",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "ov-label-5",
+          "sample": "SS",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "ov-label-6",
+          "sample": "CD",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.text.primary",
+        "color.text.secondary",
+        "zone.z1",
+        "zone.z2",
+        "zone.z3"
+      ],
+      "requirementIds": [
+        "LIVE-04",
+        "LIVE-11"
+      ],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 288,
+        "framesPresentIn": 18
+      },
+      "notes": "Block overview strip, 984x64: seven ov-label-* labels (11/400) over zone-coloured segments (zone.z1/z2/z3). The laptop counterpart of the phone's zone progress bar."
+    },
+    {
+      "designName": "cmp / session-strip",
+      "libraryPath": "cmp",
+      "libraryName": "session-strip",
+      "codeName": "SessionStrip",
+      "term": "session strip",
+      "kind": "single",
+      "box": {
+        "w": 358,
+        "h": 64
+      },
+      "variants": null,
+      "statesPresent": [
+        "default"
+      ],
+      "libraryDefaultVariant": null,
+      "overridableText": [
+        {
+          "layer": "cell-1/caption",
+          "sample": "TIME",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cell-1/value",
+          "sample": "32:14",
+          "font": "15/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cell-2/caption",
+          "sample": "WORK",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cell-2/value",
+          "sample": "412 kJ",
+          "font": "15/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cell-3/caption",
+          "sample": "AVG W",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cell-3/value",
+          "sample": "218 W",
+          "font": "15/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cell-4/caption",
+          "sample": "CADENCE",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cell-4/value",
+          "sample": "91 rpm",
+          "font": "15/600",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cell-5/caption",
+          "sample": "LEFT",
+          "font": "11/400",
+          "hidden": false,
+          "sampleTruncated": false
+        },
+        {
+          "layer": "cell-5/value",
+          "sample": "17:46",
+          "font": "15/600",
+          "hidden": false,
+          "sampleTruncated": false
+        }
+      ],
+      "tokens": [
+        "color.border.subtle",
+        "color.text.primary",
+        "color.text.secondary"
+      ],
+      "requirementIds": [],
+      "nestedComponents": [],
+      "usage": {
+        "instances": 0,
+        "framesPresentIn": 0
+      },
+      "notes": "Five-cell session strip, 358x64: TIME / WORK / AVG W / CADENCE / LEFT with caption (11/400) + value (15/600). 0 instances - the five-cell strip on L03 Ride is hand-built; no requirement row names this strip."
+    }
+  ],
+  "requirementIndex": {
+    "ANA-11": [
+      "cmp / stat-target",
+      "cmp / zone-legend-item",
+      "cmp / zone-row"
+    ],
+    "ANA-12": [
+      "cmp / hr-zone-row",
+      "cmp / stepper",
+      "cmp / stepper-row",
+      "cmp / stepper-wide"
+    ],
+    "CLU-03": [
+      "cmp / chip-status",
+      "cmp / cluster-block",
+      "cmp / cluster-row-phone",
+      "cmp / cluster-row-wide"
+    ],
+    "CLU-04": [
+      "cmp / link-score"
+    ],
+    "CLU-06": [
+      "cmp / cluster-block"
+    ],
+    "CLU-07": [
+      "cmp / cluster-block",
+      "cmp / cluster-row-wide"
+    ],
+    "CLU-08": [
+      "cmp / cluster-block"
+    ],
+    "CLU-12": [
+      "cmp / cluster-block",
+      "cmp / cluster-row-phone",
+      "cmp / notice-row"
+    ],
+    "CLU-16": [
+      "cmp / cluster-row-wide"
+    ],
+    "CLU-18": [
+      "cmp / cluster-row-wide"
+    ],
+    "CLU-23": [
+      "cmp / cluster-block",
+      "cmp / cluster-row-wide"
+    ],
+    "DATA-05": [
+      "cmp / bottom-bar-2",
+      "cmp / button-secondary",
+      "cmp / dialog — form",
+      "cmp / sheet",
+      "cmp / sheet-shell",
+      "segmented-3"
+    ],
+    "DATA-07": [
+      "cmp / dialog",
+      "cmp / dialog — form",
+      "cmp / dialog-shell"
+    ],
+    "DATA-09": [
+      "cmp / dialog — danger",
+      "cmp / dialog — warning",
+      "cmp / pref-row-wide"
+    ],
+    "DATA-10": [
+      "cmp / dialog — danger",
+      "cmp / dialog — warning",
+      "cmp / dialog-shell"
+    ],
+    "DEV-01": [
+      "cmp / device-row",
+      "cmp / list-tile"
+    ],
+    "DEV-04": [
+      "cmp / detail-panel",
+      "cmp / device-table-row",
+      "cmp / device-table-row-wide",
+      "cmp / pref-row"
+    ],
+    "DEV-05": [
+      "cmp / detail-panel",
+      "cmp / device-table-row",
+      "cmp / device-table-row-wide"
+    ],
+    "DEV-08": [
+      "cmp / segmented"
+    ],
+    "DEV-10": [
+      "cmp / log-row",
+      "cmp / log-row-wide"
+    ],
+    "DEV-11": [
+      "cmp / device-row-tile"
+    ],
+    "DEV-13": [
+      "cmp / detail-panel",
+      "cmp / device-table-row",
+      "cmp / device-table-row-wide"
+    ],
+    "DSN-01": [
+      "cmp / button-secondary",
+      "cmp / chip-status",
+      "cmp / detail-panel",
+      "cmp / device-row",
+      "cmp / device-row-tile",
+      "cmp / device-table-row",
+      "cmp / device-table-row-wide",
+      "cmp / dialog — danger",
+      "cmp / empty-state",
+      "cmp / list-tile",
+      "cmp / pref-row",
+      "cmp / sheet"
+    ],
+    "DSN-02": [
+      "cmp / bottom-bar-3"
+    ],
+    "DSN-03": [
+      "cmp / bottom-bar-3",
+      "cmp / notice-badge",
+      "cmp / notice-dialog",
+      "cmp / notice-row"
+    ],
+    "DSN-04": [
+      "cmp / button-primary",
+      "cmp / chart-panel",
+      "cmp / device-row-tile"
+    ],
+    "DSN-05": [
+      "cmp / bottom-bar-2",
+      "cmp / button-secondary",
+      "cmp / device-chip",
+      "cmp / menu"
+    ],
+    "DSN-06": [
+      "cmp / dialog",
+      "cmp / empty-state",
+      "cmp / interval-chip",
+      "cmp / menu",
+      "cmp / pref-row-phone",
+      "cmp / section-label"
+    ],
+    "DSN-07": [
+      "cmp / dialog-shell",
+      "cmp / list-tile",
+      "cmp / pref-row-phone",
+      "cmp / queue-row",
+      "cmp / sheet",
+      "cmp / sheet-shell",
+      "cmp / sync-state-chip",
+      "cmp / toggle-row",
+      "segmented-3"
+    ],
+    "DSN-08": [
+      "cmp / dialog — danger",
+      "cmp / dialog — warning",
+      "cmp / hr-zone-row",
+      "cmp / perm-row",
+      "cmp / permission-row",
+      "cmp / pref-row-phone",
+      "cmp / pref-row-wide",
+      "cmp / section-label",
+      "cmp / stepper",
+      "cmp / stepper-row",
+      "cmp / stepper-wide"
+    ],
+    "DSN-09": [
+      "cmp / cap-row-wide",
+      "cmp / empty-state",
+      "cmp / log-row",
+      "cmp / log-row-wide",
+      "cmp / pref-row-phone"
+    ],
+    "DSN-10": [
+      "cmp / chip-status",
+      "cmp / cluster-block",
+      "cmp / cluster-row-phone",
+      "cmp / cluster-row-wide",
+      "cmp / dialog-shell",
+      "cmp / laptop-shell",
+      "cmp / link-score",
+      "cmp / section-label"
+    ],
+    "ERG-01": [
+      "cmp / notice-row",
+      "cmp / stat-target"
+    ],
+    "ERG-02": [
+      "cmp / notice-dialog"
+    ],
+    "ERG-03": [
+      "cmp / notice-row"
+    ],
+    "LIVE-01": [
+      "cmp / stat-power",
+      "cmp / stat-target",
+      "cmp / stat-trio"
+    ],
+    "LIVE-03": [
+      "cmp / stat-power",
+      "cmp / stat-target"
+    ],
+    "LIVE-04": [
+      "cmp / bottom-bar-3",
+      "cmp / current",
+      "cmp / interval-chip",
+      "cmp / overview",
+      "cmp / stat-trio"
+    ],
+    "LIVE-06": [
+      "cmp / stat-power"
+    ],
+    "LIVE-10": [
+      "cmp / stat-trio"
+    ],
+    "LIVE-11": [
+      "cmp / overview"
+    ],
+    "LIVE-12": [
+      "cmp / bottom-bar-2",
+      "cmp / bottom-bar-3",
+      "cmp / button-primary",
+      "cmp / dialog — form"
+    ],
+    "NFR-23": [
+      "cmp / focus-ring"
+    ],
+    "NFR-27": [
+      "cmp / notice-dialog"
+    ],
+    "NFR-29": [
+      "cmp / notice-badge"
+    ],
+    "NFR-30": [
+      "cmp / notice-row"
+    ],
+    "NFR-59": [
+      "cmp / scale-stepper"
+    ],
+    "NFR-63": [
+      "cmp / laptop-shell",
+      "cmp / nav-rail",
+      "cmp / screen-header",
+      "cmp / screen-header-phone"
+    ],
+    "NTC-01": [
+      "cmp / notice-badge",
+      "cmp / notice-dialog",
+      "cmp / notice-row"
+    ],
+    "NTC-02": [
+      "cmp / dialog-shell",
+      "cmp / notice-badge",
+      "cmp / notice-dialog"
+    ],
+    "NTC-04": [
+      "cmp / notice-dialog",
+      "cmp / notice-row"
+    ],
+    "PLT-01": [
+      "cmp / screen-header-phone"
+    ],
+    "PLT-02": [
+      "cmp / laptop-shell",
+      "cmp / nav-rail",
+      "cmp / screen-header"
+    ],
+    "PLT-08": [
+      "cmp / pref-row-wide"
+    ],
+    "PLT-12": [
+      "cmp / cap-row-wide"
+    ],
+    "PLT-15": [
+      "cmp / bottom-bar-2",
+      "cmp / button-primary",
+      "cmp / button-secondary",
+      "cmp / device-row-tile"
+    ],
+    "PLT-16": [
+      "cmp / bottom-bar-2",
+      "cmp / button-primary"
+    ],
+    "PLT-17": [
+      "cmp / stepper"
+    ],
+    "PLT-21": [
+      "cmp / button-primary",
+      "cmp / button-secondary",
+      "cmp / list-tile",
+      "cmp / perm-row",
+      "cmp / permission-row"
+    ],
+    "PLT-22": [
+      "cmp / list-tile",
+      "cmp / perm-row",
+      "cmp / permission-row"
+    ],
+    "SYNC-02": [
+      "cmp / queue-row",
+      "cmp / sync-state-chip"
+    ],
+    "SYNC-05": [
+      "cmp / dialog",
+      "cmp / dialog-shell",
+      "cmp / sheet",
+      "cmp / sheet-shell",
+      "cmp / sync-state-chip"
+    ],
+    "SYNC-06": [
+      "cmp / queue-row",
+      "cmp / sync-state-chip"
+    ],
+    "SYNC-07": [
+      "cmp / chip-status",
+      "cmp / queue-row",
+      "cmp / sync-state-chip"
+    ],
+    "SYNC-08": [
+      "cmp / sheet",
+      "cmp / sheet-shell"
+    ],
+    "SYNC-16": [
+      "cmp / pref-row",
+      "cmp / pref-row-wide",
+      "cmp / toggle-row",
+      "segmented-3",
+      "switch"
+    ],
+    "TV-11": [
+      "cmp / focus-ring"
+    ],
+    "WKT-04": [
+      "cmp / chart-panel",
+      "cmp / zone-legend-item"
+    ],
+    "WKT-12": [
+      "cmp / bottom-bar-2",
+      "cmp / bottom-bar-3",
+      "cmp / current"
+    ],
+    "WKT-13": [
+      "cmp / dialog — form"
+    ],
+    "WKT-16": [
+      "cmp / stepper",
+      "cmp / stepper-row",
+      "cmp / stepper-wide"
+    ],
+    "WKT-17": [
+      "cmp / segmented"
+    ],
+    "WKT-18": [
+      "cmp / segmented"
+    ],
+    "WKT-19": [
+      "cmp / scale-stepper"
+    ],
+    "WKT-21": [
+      "cmp / toggle-row",
+      "switch"
+    ],
+    "WKT-23": [
+      "cmp / device-chip",
+      "cmp / zone-row"
+    ],
+    "WKT-25": [
+      "cmp / pref-row-wide"
+    ],
+    "WKT-26": [
+      "cmp / ride-topbar"
+    ],
+    "WKT-29": [
+      "cmp / current",
+      "cmp / ride-topbar",
+      "cmp / scale-stepper",
+      "cmp / segmented",
+      "cmp / stat-target"
+    ]
+  },
+  "gaps": {
+    "mastersWithoutRequirement": [
+      {
+        "designName": "cmp / statement-block",
+        "codeName": "StatementBlock",
+        "instances": 63,
+        "frames": 5,
+        "reason": "Only in DSN-10 statement panels (DSN-10 Parity - laptop and four cluster spec frames). It is a documentation text block inside design frames, not a product surface; keep it out of the code contract or retire it from COMPONENTS."
+      },
+      {
+        "designName": "cmp / tab-bar",
+        "codeName": "TabBar",
+        "instances": 0,
+        "frames": 0,
+        "reason": "0 instances. No requirement row names a phone tab bar; the tab bars on 01 Home and 13 History are hand-built. Adopt it (phone navigation shell) or retire it."
+      },
+      {
+        "designName": "cmp / session-strip",
+        "codeName": "SessionStrip",
+        "instances": 0,
+        "frames": 0,
+        "reason": "0 instances. The five-cell strip on L03 Ride is hand-built; the closest requirements are LIVE-01 (live numbers) and WKT-23 (summary statistics) but neither names this strip. Adopt it on L03 or retire it."
+      },
+      {
+        "designName": "cmp / notice-card",
+        "codeName": "NoticeCard",
+        "instances": 0,
+        "frames": 0,
+        "reason": "0 instances. Its surface (expanded notice popover / 236-high notice column) was retired by the operator on 2026-12-13 and NTC-02 forbids a laptop notice dialog; the reserved rail uses cmp / notice-row. Kept as the anatomy record only."
+      }
+    ],
+    "requirementsWithoutMaster": [
+      {
+        "requirementIds": [
+          "LIVE-01",
+          "WKT-29"
+        ],
+        "missingMaster": "Gauge (zoned gauge)",
+        "need": "The 240-degree zoned gauge: warning-coloured outer thirds, success-coloured middle third equal to the tolerance band, value dot on the arc, target in watts.",
+        "evidence": "LIVE-01 defines the gauge anatomy. WKT-29 records the phone gauge as 358 x 280 at 16,80 with 19 shapes, hand-built inside the frames; no component in the library draws it."
+      },
+      {
+        "requirementIds": [
+          "LIVE-11"
+        ],
+        "missingMaster": "ZoneProgressBar (multi-colour progress bar)",
+        "need": "Time-proportional progress bar coloured per zone segment, completed part whitened.",
+        "evidence": "LIVE-11 requires it directly under the gauge and on the summary; the 12 px zone bar on 04 and the zone bars on 05 / L04 are frame-drawn rectangles, no master."
+      },
+      {
+        "requirementIds": [
+          "LIVE-02",
+          "LIVE-03"
+        ],
+        "missingMaster": "RideGraph (two-axis live graph)",
+        "need": "The live plot: watts on the left axis (actual solid, plan dashed and tinted in the zone colour as a filled area), heart rate on the right axis, gap band, legend.",
+        "evidence": "LIVE-02/LIVE-03 define the plot; L03 records the graph as 984 x 484 with 59 shapes of frame children. cmp / chart-panel carries furniture only (label, meta, axis unit, ticks) and is instantiated on the four DSN-04 detail frames only - never on a ride screen or the TV."
+      },
+      {
+        "requirementIds": [
+          "WKT-03",
+          "WKT-04",
+          "WKT-05"
+        ],
+        "missingMaster": "WorkoutProfile (thumbnail and full-size profile)",
+        "need": "Generated segment/repeat profile: thumbnail in the library row, full-size profile with segment boundaries and repeat-group brackets in the detail.",
+        "evidence": "WKT-05 requires runtime generation from template data; every library row preview and the four DSN-04 detail profiles are frame children. cmp / chart-panel supplies the panel furniture, not the profile."
+      },
+      {
+        "requirementIds": [
+          "DSN-06",
+          "DATA-03"
+        ],
+        "missingMaster": "FilterBar / FilterChip",
+        "need": "History filter controls: date range and template filter (and sort), used on 13 History, L12 History and DSN-06 Rides filtered.",
+        "evidence": "cmp / interval-chip - named for the ride interval indicator - is text-overridden to 'ALL TEMPLATES' on L12 History, 13 History and the DSN-06 frames as the template filter chip; L12 History carries no filter or sort control (coverage-matrix 1). No filter master exists."
+      },
+      {
+        "requirementIds": [
+          "PLT-07",
+          "CLU-02"
+        ],
+        "missingMaster": "CodeCells / QrPanel (trust-step code)",
+        "need": "The six-digit rolling code display (and QR affordance) of the device trust step.",
+        "evidence": "DSN-13 Pair a device - phone draws the code cells as frame children ('OR TYPE THIS CODE', 'Scan a QR code instead'); no master contains a six-digit code or a code cell."
+      },
+      {
+        "requirementIds": [
+          "TV-03",
+          "TV-11"
+        ],
+        "missingMaster": "TV density masters (10-foot workout / connect)",
+        "need": "The 1920 x 1080 TV surfaces: dominant power number with target and zone, two-axis graph, stats strip at 10-foot density.",
+        "evidence": "TV1 Connect and TV2 Workout instantiate no library component at all (0 instances across 67 masters); the TV typography and graph are hand-built in the two frames."
+      },
+      {
+        "requirementIds": [
+          "SYNC-05",
+          "DSN-07"
+        ],
+        "missingMaster": "ConflictFieldList (differing-field rows)",
+        "need": "The conflict view's list of differing fields with keep-local / keep-remote-metadata / detach.",
+        "evidence": "No dedicated master; the dialog shells reuse cmp / pref-row for the field lines. Reuse is possible - listed as a naming gap rather than a hard absence."
+      }
+    ],
+    "structuralGaps": [
+      "Dialog tones are three independent masters (`cmp / dialog`, `cmp / dialog — warning`, `cmp / dialog — danger`), identical anatomy (406 x 190, same four text slots) differing in two fills; there is no `Tone` variant property. The code contract should collapse them into one Dialog with tone = accent | warning | danger.",
+      "Two components sit outside the `cmp` path: `switch` (44 x 24) and `segmented-3` (358 x 40), so their library names carry no `cmp / ` prefix. Both are in heavy use (22 / 140 instances).",
+      "The permission row has two masters with two spellings for one concept: `cmp / perm-row` (phone, 358 x 64) and `cmp / permission-row` (laptop, 1152 x 64).",
+      "`cmp / interval-chip` is named for the ride indicator ('INTERVAL 3 / 7') but is reused as the history template-filter chip through a text override ('ALL TEMPLATES'); the code name proposed is the generic `Chip`.",
+      "`cmp / sheet` Breakpoint changes the anatomy, not just a value: phone carries a cancel link in the head plus one btn-action and sits on `color.bg.surface`; laptop carries a close glyph plus btn-cancel / btn-primary and sits on `color.bg.raised`. Treat Breakpoint as a size/medium variant, not a tone.",
+      "`cmp / device-table-row-wide` Density Compact | Regular swaps which signal layer is visible (signal-word in Compact, signal-label in Regular) and changes priority to 15/600 in Compact.",
+      "Masters that reference zero tokens: `cmp / scale-stepper` (306 instances, 34 frames - raw #A7B1C0, #F2F5F9, #46536A, dimmed #F2F5F9 at 35 %) and `cmp / focus-ring` (raw stroke #5B8CFF although color.focus.ring exists in both themes). The other 65 masters reference at least one token.",
+      "Three masters have 0 instances on the page: `cmp / tab-bar`, `cmp / session-strip`, `cmp / notice-card`. 64 of 67 components are adopted.",
+      "The COMPONENTS board also holds 7 `caption / ...` text strips and one `Text` layer; they are board annotations, not components."
+    ]
+  }
+}

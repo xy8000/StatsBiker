@@ -85,14 +85,14 @@ neither is a token.
 | 0 | 4,987 | dividers, section fills, ticks, chart segments |
 | 8 | 734 | buttons, rail items, list rows, cards |
 | 1.5 | 168 | dots, chart marks |
-| 1 | 115 | bars, split-marks, ticks, QR digits |
+| 1 | 115 | bars, ticks, QR digits |
 | 12 | 107 | sheets, panels, cards |
 | 2 | 98 | chips, active bars, zone chips |
 | 999 | 94 | pill — `chip-status` |
 | 4 | 68 | badges, role cells, small tiles |
 | 6 | 38 | rows, pause actions, check boxes |
 | 3 | 17 | focus ring on a 0-radius row, status dots |
-| 10 | 17 | code cells, count badges, split buttons |
+| 10 | 17 | code cells, count badges, segmented buttons |
 | 20 | 6 | phone sheets |
 | 16 | 4 | cards (`DSN-02`, `DSN-13`) |
 | 11 | 3 | focus ring on an 8-radius control |
@@ -170,11 +170,11 @@ Dead values (used once or twice):
 Near-duplicates with no role rule:
 
 6. `13/400` (1,173) vs `13/600` (312) — same size, two weights, nothing says which.
-7. `16/400` (33) vs `16/600` (127); `18/400` (257) vs `18/600` (255) — a 1:1 split.
+7. `16/400` (33) vs `16/600` (127); `18/400` (257) vs `18/600` (255) — no rule says which.
 8. `26/400` vs `24/600` vs `28/600` — three near-identical headings (one of each).
 9. `20/600` (10) vs `22/600` (8) — both only in `DSN-13` / `DSN-07` dialogs.
 10. Radius `8` (734) vs `9` (1) vs `10` (17) vs `11` (3); `1` (115) vs `1.5` (168) vs `2` (98) vs `3` (17).
-11. Line-height splits at equal size/weight: `11/400` 1.2 (1,462) vs 1.25 (624);
+11. Line-height varies at equal size/weight: `11/400` 1.2 (1,462) vs 1.25 (624);
     `15/400` 1.2/1.25; `18/400` 1.0 (260) vs 1.2 (14); `64/700` 1.2 (18) vs 1.25 (20).
 
 Off-palette / off-token:
