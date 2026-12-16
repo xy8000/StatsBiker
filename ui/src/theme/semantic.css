@@ -1,0 +1,128 @@
+/* Hand-written semantic token layer - Q6 = b.
+ *
+ * Penpot V01.1 cannot carry density multipliers, elevation shadows or motion
+ * durations, and its catalog keeps the dialog scrim under the bare name
+ * `scrim`. This file is the second half of the single token source:
+ *
+ *   tokens.generated.css  generated from docs/design-system/tokens.json
+ *   semantic.css          this file, normative list = docs/style-guide.md
+ *
+ * Rules:
+ *   - define, never redefine: a name already emitted by tokens.generated.css
+ *     is a lint failure (scripts/check-token-usage.py);
+ *   - every value is a token or an explicitly specified semantic value from
+ *     docs/style-guide.md; screens reference var(--token), never a literal;
+ *   - theme-scoped colours are defined for dark (default) and overridden under
+ *     [data-theme="light"], mirroring tokens.generated.css;
+ *   - names: dots -> dashes, no prefix (docs/project-structure.md section 7).
+ */
+
+/* ---- type additions (style-guide section 3) ------------------------------ */
+:root {
+  --type-body-small: 13px;
+  --type-body-small-weight: 400;
+  --type-body-small-line-height: 18px;
+
+  /* The unit is a trailing run on its metric's baseline: 0.4 x metric size. */
+  --type-unit: 0.4em;
+  --type-unit-weight: 400;
+  --type-unit-line-height: 1;
+
+  /* ---- radii addition (sections 5, 10) ---------------------------------- */
+  --radius-full: 999px;
+
+  /* ---- elevation (section 6) ------------------------------------------- */
+  --elevation-0: none;
+  --elevation-1: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.10);
+  --elevation-2: 0 4px 8px -2px rgba(16, 24, 40, 0.08), 0 12px 24px -4px rgba(16, 24, 40, 0.12);
+  --elevation-3: 0 18px 40px -8px rgba(16, 24, 40, 0.20);
+
+  /* ---- motion (section 11) -------------------------------------------- */
+  --motion-instant: 0ms;
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-slow: 240ms;
+  --easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --easing-decelerate: cubic-bezier(0, 0, 0.2, 1);
+  --easing-accelerate: cubic-bezier(0.4, 0, 1, 1);
+
+  /* ---- densities (section 7) ------------------------------------------ */
+  --density-workout: 1;
+  --density-analysis: 0.75;
+}
+
+[data-density="workout"] {
+  --density-scale: var(--density-workout);
+  --density-control-height: 56px;
+  --density-target-min: 56px;
+  --density-row-height: 48px;
+  --density-panel-gap: var(--space-4);
+  --density-chart-inset: 0px;
+}
+
+[data-density="analysis"] {
+  --density-scale: var(--density-analysis);
+  --density-control-height: 32px;
+  --density-target-min: 32px;
+  --density-row-height: 36px;
+  --density-panel-gap: var(--space-4);
+  /* 12 top / 16 right / 8 bottom / 12 left (section 7). */
+  --density-chart-inset: var(--space-3) var(--space-4) var(--space-2) var(--space-3);
+}
+
+/* ---- action emphasis (section 8) ----------------------------------------
+ * A screen names the variant only; fill, border, label and weight resolve
+ * here. The action.* names are the component tokens the style guide lists;
+ * the -fill/-border/-label/-weight suffixes are the properties a stylesheet
+ * consumes.
+ */
+:root {
+  --action-primary: var(--color-accent-brand);
+  --action-primary-fill: var(--color-accent-brand);
+  --action-primary-border: 1px solid var(--color-accent-brand);
+  --action-primary-label: var(--color-accent-on-brand);
+  --action-primary-weight: 600;
+
+  --action-secondary: transparent;
+  --action-secondary-fill: transparent;
+  --action-secondary-border: 1px solid var(--color-border-strong);
+  --action-secondary-label: var(--color-text-primary);
+  --action-secondary-weight: 600;
+
+  --action-tertiary: transparent;
+  --action-tertiary-fill: transparent;
+  --action-tertiary-border: none;
+  --action-tertiary-label: var(--color-text-secondary);
+  --action-tertiary-weight: 500;
+
+  --action-destructive: var(--color-status-danger);
+  --action-destructive-fill: var(--color-status-danger);
+  --action-destructive-border: 1px solid var(--color-status-danger);
+  --action-destructive-label: #FFFFFF;
+  --action-destructive-weight: 600;
+
+  --action-disabled: var(--color-bg-subtle);
+  --action-disabled-fill: var(--color-bg-subtle);
+  --action-disabled-border: 1px solid var(--color-border-subtle);
+  --action-disabled-label: var(--color-text-disabled);
+  --action-disabled-weight: 600;
+}
+
+/* ---- theme-scoped semantic colours -------------------------------------- */
+:root,
+[data-theme="dark"] {
+  /* Charts (section 10): grid line and the Okabe-Ito series the catalog
+   * does not carry yet (series.power, series.hr and series.target are
+   * generated from tokens.json). */
+  --color-data-grid: #232A35;
+  --series-cadence: #38C79A;
+  --series-speed: #E39BC1;
+  --series-aux: #A79CFF;
+}
+
+[data-theme="light"] {
+  --color-data-grid: #E8EBF0;
+  --series-cadence: #009E73;
+  --series-speed: #CC79A7;
+  --series-aux: #7A6FF0;
+}

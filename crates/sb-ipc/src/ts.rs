@@ -1,0 +1,47 @@
+//! TypeScript generation for the `sb-ipc` DTOs (Q5 = b).
+//!
+//! One function produces `ui/src/ipc.generated.ts` from the Rust DTOs with
+//! ts-rs. It lives here so the generator (`examples/export_ts.rs`), the
+//! freshness test (`tests/ts_export.rs`) and the committed file have one
+//! source. The file is written by shell redirection:
+//!
+//!   cargo run -p sb-ipc --example export_ts > ui/src/ipc.generated.ts
+//!
+//! Numbers are emitted as `number` for `u64`/`i64`: JSON numbers arrive in
+//! JavaScript as IEEE doubles, not as `bigint`.
+
+use ts_rs::{Config, TS};
+
+use crate::{CapabilitiesDto, ErrorDto, PairedDto, RideStateDto, SampleDto};
+
+/// Header of the generated file. No timestamp: the output is deterministic so
+/// regeneration produces no diff.
+pub const HEADER: &str = "\
+// Generated file - do not edit by hand.
+// Source: crates/sb-ipc/src/lib.rs (the DTOs derive ts_rs::TS).
+// Regenerate: cargo run -p sb-ipc --example export_ts > ui/src/ipc.generated.ts
+// Freshness:  cargo test -p sb-ipc --test ts_export (CI fails on diff)
+// Do not add command wrappers here; hand-written wrappers live in ipc.ts.
+";
+
+/// Every DTO in `sb-ipc`, in the order the UI contract lists them.
+pub fn typescript() -> String {
+    let cfg = Config::new().with_large_int("number");
+    let decls = [
+        SampleDto::decl(&cfg),
+        RideStateDto::decl(&cfg),
+        ErrorDto::decl(&cfg),
+        CapabilitiesDto::decl(&cfg),
+        PairedDto::decl(&cfg),
+    ];
+    let mut out = String::from(HEADER);
+    out.push('\n');
+    for decl in decls {
+        out.push_str("export ");
+        out.push_str(&decl);
+        out.push_str("\n\n");
+    }
+    let mut out = out.trim_end().to_owned();
+    out.push('\n');
+    out
+}

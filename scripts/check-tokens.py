@@ -32,21 +32,17 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
-import re
 import sys
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import penpot_mcp  # noqa: E402  (path set above so scripts/ imports work)
+
+resolve_url = penpot_mcp.resolve_url
 TOKENS_FILE = ROOT / "docs" / "design-system" / "tokens.json"
 SCHEMA = "statsbiker.design-system.tokens/1.0"
 SET_ORDER = ["core", "zone", "theme.dark", "theme.light"]
-CONFIG_CANDIDATES = [
-    Path("/opt/data/config.yaml"),
-    Path.home() / ".hermes" / "config.yaml",
-]
 
 PROBE_JS = """const cat = penpot.library.local.tokens;
 return {
@@ -67,106 +63,11 @@ return {
 # MCP client (streamable HTTP, JSON-RPC 2.0, SSE or JSON reply)
 # --------------------------------------------------------------------------- #
 
-def redact(url: str) -> str:
-    return re.sub(r"(userToken=)[^&]+", r"\1<redacted>", url)
-
-
-def resolve_url(explicit: str | None) -> str:
-    if explicit:
-        return explicit
-    if os.environ.get("PENPOT_MCP_URL"):
-        return os.environ["PENPOT_MCP_URL"]
-    for cfg in CONFIG_CANDIDATES:
-        if not cfg.is_file():
-            continue
-        text = cfg.read_text(encoding="utf-8", errors="replace")
-        m = re.search(r"^  penpot:\s*$\n(?:^    .*\n)*?^    url:\s*[\"']?([^\"'\n]+)", text, re.M)
-        if m:
-            return m.group(1).strip()
-    raise SystemExit("no Penpot MCP URL: pass --mcp-url or set PENPOT_MCP_URL")
-
-
-def _parse_reply(raw: str, content_type: str, req_id: int) -> dict:
-    if "text/event-stream" in content_type:
-        chunks = []
-        for line in raw.splitlines():
-            if line.startswith("data:"):
-                chunks.append(line[5:].strip())
-        if not chunks:
-            raise RuntimeError("empty SSE reply")
-        data = "\n".join(chunks)
-        msg = json.loads(data)
-    else:
-        msg = json.loads(raw)
-    if msg.get("id") not in (req_id, None):
-        raise RuntimeError(f"unexpected reply id {msg.get('id')}")
-    if "error" in msg:
-        raise RuntimeError(f"MCP error: {msg['error'].get('message', msg['error'])}")
-    return msg
-
-
-def mcp_post(url: str, payload: dict, session: str | None, timeout: float):
-    body = json.dumps(payload).encode("utf-8")
-    req = urllib.request.Request(url, data=body, method="POST")
-    req.add_header("Content-Type", "application/json")
-    req.add_header("Accept", "application/json, text/event-stream")
-    if session:
-        req.add_header("Mcp-Session-Id", session)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
-        ctype = resp.headers.get("Content-Type", "")
-        sid = resp.headers.get("Mcp-Session-Id") or session
-        raw = resp.read().decode("utf-8", errors="replace")
-    return _parse_reply(raw, ctype, payload["id"]), sid
-
-
 def live_read(url: str, timeout: float) -> dict:
     """Read the token catalog through the Penpot MCP `execute_code` tool."""
-    try:
-        init, session = mcp_post(
-            url,
-            {
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "initialize",
-                "params": {
-                    "protocolVersion": "2024-11-05",
-                    "capabilities": {},
-                    "clientInfo": {"name": "check-tokens", "version": "1.0"},
-                },
-            },
-            None,
-            timeout,
-        )
-        _ = init  # handshake only; the catalog read is the real gate
-        msg, _ = mcp_post(
-            url,
-            {
-                "jsonrpc": "2.0",
-                "id": 2,
-                "method": "tools/call",
-                "params": {"name": "execute_code", "arguments": {"code": PROBE_JS}},
-            },
-            session,
-            timeout,
-        )
-    except urllib.error.HTTPError as exc:
-        raise RuntimeError(f"MCP HTTP {exc.code} at {redact(url)}") from None
-    except urllib.error.URLError as exc:
-        raise RuntimeError(f"cannot reach MCP at {redact(url)}: {exc.reason}") from None
-
-    content = msg.get("result", {}).get("content") or []
-    text = "".join(part.get("text", "") for part in content if part.get("type") == "text").strip()
-    if not text:
-        raise RuntimeError("execute_code returned no text")
-    try:
-        outer = json.loads(text)
-    except json.JSONDecodeError:
-        raise RuntimeError(f"execute_code did not return JSON: {text[:300]}") from None
-    if not isinstance(outer, dict) or "result" not in outer:
-        raise RuntimeError(f"execute_code returned no result: {text[:300]}")
-    live = outer["result"]
+    live = penpot_mcp.execute_code(url, PROBE_JS, timeout, client_name="check-tokens")
     if not isinstance(live, dict) or "sets" not in live:
-        raise RuntimeError(f"plugin answered without a token catalog: {text[:300]}")
+        raise RuntimeError("plugin answered without a token catalog")
     return live
 
 

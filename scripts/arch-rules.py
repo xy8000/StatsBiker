@@ -71,7 +71,7 @@ TABLE: dict[str, dict] = {
     "sb-ipc": {
         "layer": 3,
         "internal": {"sb-domain", "sb-app"},
-        "external": {"serde"},
+        "external": {"serde", "ts-rs"},
         "banned": ["btleplug", "tauri", "reqwest", "rusqlite", "std::fs"],
         "why": "the UI contract is the only place a ride becomes JSON; it may not reach an adapter",
     },
@@ -125,6 +125,102 @@ DEV_EXTERNAL_ALLOW = {"thiserror", "serde", "serde_json", "tempfile"}
 
 def _fmt(names) -> str:
     return ", ".join(sorted(names))
+
+
+# --- docs check (Q14 = b) --------------------------------------------------- #
+
+DOCS_TABLE_HEADER = "| Crate | Layer | Responsibility | Allowed internal deps | Third-party deps (pinned) | Baseline |"
+DOCS_CRATE_SKIP = {"ui/"}
+
+
+def _backticked(cell: str) -> set[str]:
+    return {name.strip() for name in re.findall(r"`([^`]+)`", cell)}
+
+
+def parse_docs_table(path: str) -> tuple[dict[str, dict], list[str]]:
+    """Parse the crate table of docs/architecture/README.md."""
+    rows: dict[str, dict] = {}
+    errors: list[str] = []
+    with open(path, encoding="utf-8") as handle:
+        lines = handle.read().splitlines()
+    start = None
+    for index, line in enumerate(lines):
+        if line.strip() == DOCS_TABLE_HEADER:
+            start = index + 2  # skip the separator row
+            break
+    if start is None:
+        return rows, [f"docs: crate table header not found in {path}"]
+    for line in lines[start:]:
+        if not line.lstrip().startswith("|"):
+            break
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) < 5:
+            errors.append(f"docs: malformed table row: {line!r}")
+            continue
+        crate = cells[0].strip("`").strip()
+        if not crate or crate in DOCS_CRATE_SKIP:
+            continue
+        layer_text = cells[1].strip()
+        if not re.fullmatch(r"\d+", layer_text):
+            # Non-crate rows and placeholders carry an em dash (e.g. ui/).
+            if layer_text in {"—", "-", "–", ""}:
+                continue
+            errors.append(f"docs: {crate}: layer {layer_text!r} is not a number")
+            continue
+        internal_cell = cells[3].strip()
+        internal = set() if "none" in internal_cell.lower() else _backticked(internal_cell)
+        external = set() if cells[4].strip() in {"—", "-", "–", ""} else _backticked(cells[4])
+        rows[crate] = {
+            "layer": int(layer_text),
+            "internal": internal,
+            "external": external,
+        }
+    return rows, errors
+
+
+def check_docs(docs_path: str) -> int:
+    rows, errors = parse_docs_table(docs_path)
+    if errors:
+        print("architecture docs check: FAIL", file=sys.stderr)
+        for error in errors:
+            print(f"  {error}", file=sys.stderr)
+        return 1
+
+    for crate in sorted(TABLE):
+        entry = TABLE[crate]
+        if crate not in rows:
+            errors.append(f"{crate}: in TABLE but missing from the README crate table")
+            continue
+        row = rows[crate]
+        if row["layer"] != entry["layer"]:
+            errors.append(
+                f"{crate}: README layer {row['layer']} != TABLE layer {entry['layer']}"
+            )
+        if row["internal"] != entry["internal"]:
+            errors.append(
+                f"{crate}: README internal deps {{{_fmt(row['internal'])}}} != "
+                f"TABLE internal {{{_fmt(entry['internal'])}}}"
+            )
+        if row["external"] != entry["external"]:
+            errors.append(
+                f"{crate}: README third-party deps {{{_fmt(row['external'])}}} != "
+                f"TABLE external {{{_fmt(entry['external'])}}}"
+            )
+    for crate in sorted(set(rows) - set(TABLE)):
+        errors.append(f"{crate}: in the README crate table but not in TABLE")
+
+    if errors:
+        print("architecture docs check: FAIL", file=sys.stderr)
+        for error in errors:
+            print(f"  [docs] {error}", file=sys.stderr)
+        print(
+            "\nThe README crate table and TABLE in scripts/arch-rules.py must change "
+            "in the same commit (Q14 = b).",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"architecture docs check: PASS — {len(rows)} README crate rows match TABLE")
+    return 0
 
 
 class Workspace:
@@ -344,8 +440,17 @@ def self_test() -> int:
 def main(argv: list[str]) -> int:
     if len(argv) == 2 and argv[1] == "--self-test":
         return self_test()
+    if len(argv) >= 2 and argv[1] == "--check-docs":
+        if len(argv) > 3:
+            print("usage: arch-rules.py --check-docs [docs/architecture/README.md]", file=sys.stderr)
+            return 2
+        docs = argv[2] if len(argv) == 3 else os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "docs", "architecture", "README.md",
+        )
+        return check_docs(docs)
     if len(argv) != 2:
-        print("usage: arch-rules.py <cargo-metadata.json|-> | --self-test", file=sys.stderr)
+        print("usage: arch-rules.py <cargo-metadata.json|-> | --self-test | --check-docs [README.md]", file=sys.stderr)
         return 2
     raw = sys.stdin.read() if argv[1] == "-" else open(argv[1], encoding="utf-8").read()
     ws = Workspace(json.loads(raw))

@@ -1,0 +1,58 @@
+name: ci
+
+# Repo-internal gates from the 2026-12-16 operator answers:
+#   Q5 = b  ui/src/ipc.generated.ts is generated from sb-ipc with ts-rs and
+#           committed; regenerating in CI must produce no diff.
+#   Q6 = b  ui/src/theme/tokens.generated.css is generated from tokens.json and
+#           the hand-written semantic.css adds the rest; token lint checks
+#           every name against the union and bans literals outside the theme.
+#   Q7 = a  NO live Penpot read in CI: everything here is repo-internal.
+#   Q8 = a  component-contract.json <-> ui/src/components coverage gate.
+# The three-tap e2e (Q9 = a) is not in this workflow yet: sb-adapter-sim, the
+# shell's sim feature and the workout/plan use cases it drives do not exist
+# (see the generators-and-gates PR body for the exact blockers).
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  design:
+    name: design and generated-contract gates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust (needed to regenerate the IPC types)
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: IPC types regenerate to no diff (Q5 = b)
+        run: |
+          cargo run -q -p sb-ipc --example export_ts > ui/src/ipc.generated.ts
+          git diff --exit-code -- ui/src/ipc.generated.ts
+
+      - name: Token CSS regenerates to no diff (Q6 = b)
+        run: python3 scripts/export-tokens.py --check
+
+      - name: Token lint — every name in the union, no literals outside the theme
+        run: |
+          python3 scripts/check-token-usage.py
+          python3 scripts/check-token-usage.py --self-test
+
+      - name: Component contract coverage (no live Penpot read, Q7 = a / Q8 = a)
+        run: |
+          python3 scripts/check-component-coverage.py
+          python3 scripts/check-component-coverage.py --self-test
+
+      - name: Contract generator self-test (fixture; no network)
+        run: python3 scripts/read-components.py --self-test

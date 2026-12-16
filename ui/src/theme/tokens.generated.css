@@ -1,0 +1,139 @@
+/* Generated file - do not edit by hand.
+ * Source: docs/design-system/tokens.json (Penpot V01.1, generated 2026-12-16)
+ * Regenerate: python3 scripts/export-tokens.py
+ * Layer: generated Penpot catalog only; semantic additions live in semantic.css.
+ * Naming: dots -> dashes, no prefix (docs/project-structure.md section 7).
+ */
+
+:root,
+[data-theme="dark"] {
+  --color-accent-brand: #5B8CFF;
+  --color-accent-on-brand: #0B1020;
+  --color-bg-canvas: #0E1116;
+  --color-bg-raised: #1F2630;
+  --color-bg-subtle: #212936;
+  --color-bg-surface: #161B22;
+  --color-border-strong: #46536A;
+  --color-border-subtle: #2A3340;
+  --color-focus-ring: #5B8CFF;
+  --color-overlay-scrim: rgba(0, 0, 0, 0.60);
+  --color-status-danger: #FF6B6B;
+  --color-status-info: #57B6E8;
+  --color-status-success: #3DD68C;
+  --color-status-warning: #F5A524;
+  --color-text-disabled: #6B7686;
+  --color-text-inverse: #0E1116;
+  --color-text-primary: #F2F5F9;
+  --color-text-secondary: #A7B1C0;
+  --opacity-scrim: 0.6;
+  --radius-lg: 12px;
+  --radius-md: 8px;
+  --radius-none: 0;
+  --radius-pill: 999px;
+  --radius-sm: 4px;
+  --series-hr: #F07A2E;
+  --series-power: #4DA3D9;
+  --series-target: #A7B1C0;
+  --space-0: 0;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --type-body: 15px;
+  --type-caption: 11px;
+  --type-display-metric: 64px;
+  --type-label: 12px;
+  --type-metric-large: 44px;
+  --type-metric-medium: 32px;
+  --type-notice: 14px;
+  --type-small: 13px;
+  --type-table: 13px;
+  --type-title-screen: 24px;
+  --type-title-section: 18px;
+  --zone-1: #6E7A8A;
+  --zone-2: #5D9E99;
+  --zone-3: #7BA76B;
+  --zone-4: #C4A55F;
+  --zone-5: #C58A63;
+  --zone-6: #B56764;
+  --zone-7: #8C7BBD;
+  --zone-ss: #B27A9E;
+  --zone-z1: #6E7A8A;
+  --zone-z2: #5D9E99;
+  --zone-z3: #7BA76B;
+  --zone-z4: #C4A55F;
+  --zone-z5: #C58A63;
+  --zone-z6: #B56764;
+  --zone-z7: #8C7BBD;
+  --zone-zss: #B27A9E;
+}
+
+[data-theme="light"] {
+  --color-accent-brand: #1F5EFF;
+  --color-accent-on-brand: #FFFFFF;
+  --color-bg-canvas: #F7F8FA;
+  --color-bg-raised: #FFFFFF;
+  --color-bg-subtle: #EEF1F5;
+  --color-bg-surface: #FFFFFF;
+  --color-border-strong: #B9C0CC;
+  --color-border-subtle: #E3E6EB;
+  --color-focus-ring: #1F5EFF;
+  --color-overlay-scrim: rgba(0, 0, 0, 0.55);
+  --color-status-danger: #C22B2B;
+  --color-status-info: #1C6FA8;
+  --color-status-success: #1A7B4E;
+  --color-status-warning: #9C5E00;
+  --color-text-disabled: #9AA3B0;
+  --color-text-inverse: #FFFFFF;
+  --color-text-primary: #12161C;
+  --color-text-secondary: #5A6472;
+  --opacity-scrim: 0.55;
+  --radius-lg: 12px;
+  --radius-md: 8px;
+  --radius-none: 0;
+  --radius-pill: 999px;
+  --radius-sm: 4px;
+  --series-hr: #D4732E;
+  --series-power: #4B93C2;
+  --series-target: #78879D;
+  --space-0: 0;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 64px;
+  --type-body: 15px;
+  --type-caption: 11px;
+  --type-display-metric: 64px;
+  --type-label: 12px;
+  --type-metric-large: 44px;
+  --type-metric-medium: 32px;
+  --type-notice: 14px;
+  --type-small: 13px;
+  --type-table: 13px;
+  --type-title-screen: 24px;
+  --type-title-section: 18px;
+  --zone-1: #6E7A8A;
+  --zone-2: #5D9E99;
+  --zone-3: #7BA76B;
+  --zone-4: #C4A55F;
+  --zone-5: #C58A63;
+  --zone-6: #B56764;
+  --zone-7: #8C7BBD;
+  --zone-ss: #B27A9E;
+  --zone-z1: #707D8D;
+  --zone-z2: #487C78;
+  --zone-z3: #537348;
+  --zone-z4: #705D33;
+  --zone-z5: #704D36;
+  --zone-z6: #6B3B39;
+  --zone-z7: #3F3758;
+  --zone-zss: #3E2836;
+}
