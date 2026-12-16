@@ -17,7 +17,7 @@ use ts_rs::TS;
 use sb_app::{
     LibraryListing, PreRideView, RepeatControl, SessionSnapshot, WorkoutLibrary, WorkoutRow,
 };
-use sb_domain::{Block, Plan, Target, TargetSpec, WorkoutId};
+use sb_domain::{Block, Plan, Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate};
 
 /// One row the live view plots (W2). Numeric fields are optional because a
 /// missing strap is `N.A.` on screen, not a zero (LIVE-01).
@@ -74,6 +74,22 @@ pub fn setpoint_name(state: sb_domain::SetpointState) -> &'static str {
         S::Warned => "warned",
         S::Diverted => "diverted",
         S::Resolved => "resolved",
+    }
+}
+
+/// The DEV-05 state-machine word for one device line (PLT-15). Adapters may
+/// not invent states; this is the vocabulary the UI prints.
+pub fn device_state_name(state: sb_domain::DeviceState) -> &'static str {
+    use sb_domain::DeviceState as S;
+    match state {
+        S::Idle => "idle",
+        S::Scanning => "scanning",
+        S::Connecting => "connecting",
+        S::Ready => "ready",
+        S::Degraded => "degraded",
+        S::Reconnecting => "reconnecting",
+        S::Lost => "lost",
+        S::Closed => "closed",
     }
 }
 
@@ -145,7 +161,53 @@ pub struct RepeatControlDto {
     pub max: u16,
 }
 
-/// One row of the workout library (WKT-03, WKT-27).
+/// A workout's render-ready profile (WKT-03, WKT-04, WKT-05): every block of
+/// the plan as a rectangle the renderer only has to place — width is
+/// `durationS`, height is `heightPermille` of FTP — plus the one repeat
+/// group's span when the template has one. Generated from the template model
+/// at load time; no stored image (WKT-05).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct WorkoutProfileDto {
+    pub blocks: Vec<ProfileBlockDto>,
+    pub repeat: Option<ProfileRepeatDto>,
+}
+
+/// One block of a profile. `kind` is the segment kind word (`warmup`, `work`,
+/// `recovery`, `steady`, `cooldown`); `height_permille` is the block's target
+/// as per-mille of FTP — a `% FTP` target is its percentage × 10, an absolute
+/// target is converted by the core against the athlete's FTP, and a ramp is
+/// the mean of its two endpoints — so the profile renderer does no domain
+/// arithmetic (ADR-0006).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ProfileBlockDto {
+    pub index: usize,
+    pub label: String,
+    pub kind: &'static str,
+    pub duration_s: u32,
+    /// The block's target as per-mille of FTP (90 % FTP → 900).
+    pub height_permille: u32,
+    pub cadence_rpm: Option<u8>,
+}
+
+/// The one repeat group's span in `blocks`, for the bracket of WKT-04: the
+/// bracket covers `blocks[firstIndex .. firstIndex + blockCount]` — every
+/// block the group expands to, including the segments placed between
+/// repetitions — and `times` is the repeat count in force.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ProfileRepeatDto {
+    pub first_index: usize,
+    pub block_count: usize,
+    pub times: u16,
+}
+
+/// One row of the workout library (WKT-03, WKT-27), with the thumbnail
+/// profile its row draws (WKT-03, WKT-05).
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -158,6 +220,7 @@ pub struct WorkoutSummaryDto {
     pub duration_s: u32,
     pub block_count: usize,
     pub repeat: Option<RepeatControlDto>,
+    pub profile: WorkoutProfileDto,
 }
 
 /// One starter slot group; an empty list is still a group on screen.
@@ -178,6 +241,73 @@ pub struct WorkoutLibraryDto {
     pub your_workouts: Vec<WorkoutSummaryDto>,
     pub slots: Vec<LibrarySlotDto>,
     pub preselected_id: Option<String>,
+}
+
+// --- Home: planned entries and remembered device lines (RC-01) -------------
+
+/// One planned workout entry (WKT-20): a template scheduled on a date, with
+/// the thumbnail profile its row draws (WKT-03, WKT-05).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct PlannedEntryDto {
+    pub workout_id: String,
+    pub name: String,
+    /// The local calendar date of the planned session, `YYYY-MM-DD`.
+    pub date: String,
+    pub duration_s: u32,
+    pub block_count: usize,
+    pub profile: WorkoutProfileDto,
+}
+
+/// One device line of the home screen's remembered-devices status and of the
+/// pre-ride check (DEV-04, DEV-05, DEV-11, PLT-15).
+///
+/// `state` is a DEV-05 word (`idle`, `scanning`, `connecting`, `ready`,
+/// `degraded`, `reconnecting`, `lost`, `closed`); `role` is the DEV-04 role
+/// the device holds (`control`, `power`, `cadence`, `heartRate`, `speed`);
+/// `control`/`power`/`cadence`/`heartRate` say what the device can
+/// contribute at all (DEV-01: a trainer without Control Point is
+/// `control: false`, read-only); `ready` is the one-word answer the home
+/// line needs — connected and usable for the ride (DEV-11).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct DeviceLineDto {
+    pub id: String,
+    pub name: String,
+    pub role: &'static str,
+    pub state: &'static str,
+    pub control: bool,
+    pub power: bool,
+    pub cadence: bool,
+    pub heart_rate: bool,
+    pub ready: bool,
+}
+
+/// The home screen's one read (PLT-15, §8.6, WKT-20, WKT-26, DEV-11).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct HomeDto {
+    /// The workout the chooser highlights as the default choice: today's
+    /// first planned entry, else the last workout ridden, else the first
+    /// template in the library (§8.6).
+    pub preselected_id: Option<String>,
+    /// Planned workouts dated today (WKT-20), ordered by date; the first is
+    /// the planned entry the home screen offers.
+    pub planned_today: Vec<PlannedEntryDto>,
+    /// The remembered devices (DEV-11), one line each; they are `ready`
+    /// before the first tap when the three-tap path holds.
+    pub devices: Vec<DeviceLineDto>,
+    /// The ride a crash or power cut left unfinished (DATA-01); `Some` shows
+    /// `Resume` / `Start fresh`.
+    pub unfinished_ride_id: Option<String>,
+    /// Whether the `Free ride` entry is offered (WKT-26).
+    pub can_free_ride: bool,
+    /// Whether the FTP in force is the 200 W default rather than a value the
+    /// athlete entered (WKT-16).
+    pub ftp_is_default: bool,
 }
 
 /// A target value: absolute watts or a percentage of FTP (WKT-02).
@@ -291,36 +421,151 @@ impl From<&RepeatControl> for RepeatControlDto {
     }
 }
 
-impl From<&WorkoutRow> for WorkoutSummaryDto {
-    fn from(row: &WorkoutRow) -> Self {
-        Self {
-            id: row.id.as_str().to_owned(),
-            name: row.name.clone(),
-            description: row.description.clone(),
-            starter: row.starter,
-            slot_minutes: row.slot_minutes,
-            duration_s: row.duration_s,
-            block_count: row.block_count,
-            repeat: row.repeat.as_ref().map(RepeatControlDto::from),
+/// One target as per-mille of FTP. A `% FTP` target is its percentage × 10
+/// (exact, no FTP needed); an absolute target is converted against `ftp`
+/// rounded half-up. A zero FTP cannot express a relative height and gives 0.
+fn target_permille(target: Target, ftp: Watt) -> u32 {
+    match target {
+        Target::PercentFtp(percent) => u32::from(percent) * 10,
+        Target::Absolute(watts) => {
+            let ftp_w = u32::from(ftp.value());
+            if ftp_w == 0 {
+                return 0;
+            }
+            (u32::from(watts.value()) * 1_000 + ftp_w / 2) / ftp_w
         }
     }
 }
 
-/// The chooser list (tap 1, PLT-15) with the pre-selected entry highlighted.
-pub fn library_dto(library: &WorkoutLibrary, preselected: Option<&WorkoutId>) -> WorkoutLibraryDto {
+/// A ramp is drawn as its mean height, the same way `Plan::total_work_kj`
+/// integrates it (mean of its resolved endpoints).
+fn spec_permille(spec: &TargetSpec, ftp: Watt) -> u32 {
+    match spec {
+        TargetSpec::Power(target) => target_permille(*target, ftp),
+        TargetSpec::Ramp { from, to } => {
+            let low = target_permille(*from, ftp);
+            let high = target_permille(*to, ftp);
+            (low + high).div_ceil(2)
+        }
+    }
+}
+
+/// The render-ready profile of a plan (WKT-03, WKT-04, WKT-05).
+///
+/// `template` supplies the repeat group's position — the plan is the expanded
+/// queue and carries no group boundary — and `ftp` is the athlete's FTP in
+/// watts, so an absolute target becomes per-mille of FTP here and the
+/// renderer does no domain arithmetic (ADR-0006).
+pub fn profile_dto(plan: &Plan, template: &WorkoutTemplate, ftp: Watt) -> WorkoutProfileDto {
+    let blocks = plan
+        .blocks
+        .iter()
+        .map(|block| ProfileBlockDto {
+            index: block.index,
+            label: block.label.clone(),
+            kind: block.kind.as_str(),
+            duration_s: block.duration_s,
+            height_permille: spec_permille(&block.target, ftp),
+            cadence_rpm: block.cadence_rpm,
+        })
+        .collect();
+    WorkoutProfileDto {
+        blocks,
+        repeat: repeat_dto(plan, template),
+    }
+}
+
+fn repeat_dto(plan: &Plan, template: &WorkoutTemplate) -> Option<ProfileRepeatDto> {
+    let group = template.repeat_group()?;
+    let mut first_index = 0usize;
+    let mut after = 0usize;
+    let mut seen = false;
+    for part in &template.parts {
+        match part {
+            TemplatePart::Segment(_) if seen => after += 1,
+            TemplatePart::Segment(_) => first_index += 1,
+            TemplatePart::Repeat(_) => seen = true,
+        }
+    }
+    Some(ProfileRepeatDto {
+        first_index,
+        block_count: plan.blocks.len().saturating_sub(first_index + after),
+        times: plan.repeat_count.unwrap_or(group.repeats),
+    })
+}
+
+/// One library row with its thumbnail profile (WKT-03, WKT-05): the row's
+/// own fields plus the profile of `template`'s default plan at `ftp`.
+pub fn workout_summary_dto(
+    row: &WorkoutRow,
+    template: &WorkoutTemplate,
+    ftp: Watt,
+) -> WorkoutSummaryDto {
+    let plan = template
+        .default_plan()
+        .expect("a validated template builds its default plan");
+    WorkoutSummaryDto {
+        id: row.id.as_str().to_owned(),
+        name: row.name.clone(),
+        description: row.description.clone(),
+        starter: row.starter,
+        slot_minutes: row.slot_minutes,
+        duration_s: row.duration_s,
+        block_count: row.block_count,
+        repeat: row.repeat.as_ref().map(RepeatControlDto::from),
+        profile: profile_dto(&plan, template, ftp),
+    }
+}
+
+/// One planned entry from its template (WKT-20) on a `YYYY-MM-DD` date, with
+/// the same profile the library row carries (WKT-03, WKT-05).
+pub fn planned_entry_dto(template: &WorkoutTemplate, date: &str, ftp: Watt) -> PlannedEntryDto {
+    let plan = template
+        .default_plan()
+        .expect("a validated template builds its default plan");
+    PlannedEntryDto {
+        workout_id: template.id.as_str().to_owned(),
+        name: template.name.clone(),
+        date: date.to_owned(),
+        duration_s: plan.total_duration_s,
+        block_count: plan.blocks.len(),
+        profile: profile_dto(&plan, template, ftp),
+    }
+}
+
+fn summary_for(library: &WorkoutLibrary, row: &WorkoutRow, ftp: Watt) -> WorkoutSummaryDto {
+    let template = library
+        .get(row.id.as_str())
+        .expect("a library row names one of its templates");
+    workout_summary_dto(row, template, ftp)
+}
+
+/// The chooser list (tap 1, PLT-15) with the pre-selected entry highlighted
+/// and every row carrying its thumbnail profile (WKT-03). `ftp` is the
+/// athlete's FTP in watts; a row that uses `% FTP` only is independent of it,
+/// an absolute target is converted to per-mille of it.
+pub fn library_dto(
+    library: &WorkoutLibrary,
+    preselected: Option<&WorkoutId>,
+    ftp: Watt,
+) -> WorkoutLibraryDto {
     let listing: LibraryListing = library.list();
     WorkoutLibraryDto {
         your_workouts: listing
             .your_workouts
             .iter()
-            .map(WorkoutSummaryDto::from)
+            .map(|row| summary_for(library, row, ftp))
             .collect(),
         slots: listing
             .slots
             .iter()
             .map(|slot| LibrarySlotDto {
                 slot_minutes: slot.slot_minutes,
-                workouts: slot.workouts.iter().map(WorkoutSummaryDto::from).collect(),
+                workouts: slot
+                    .workouts
+                    .iter()
+                    .map(|row| summary_for(library, row, ftp))
+                    .collect(),
             })
             .collect(),
         preselected_id: preselected.map(|id| id.as_str().to_owned()),

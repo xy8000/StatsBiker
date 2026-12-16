@@ -13,9 +13,10 @@
 use ts_rs::{Config, TS};
 
 use crate::{
-    BlockDto, CapabilitiesDto, ErrorDto, LibrarySlotDto, PairedDto, PlanDto, PreRideDto,
-    RepeatControlDto, RideStateDto, SampleDto, SessionStateDto, TargetDto, TargetValueDto,
-    WorkoutLibraryDto, WorkoutSummaryDto,
+    BlockDto, CapabilitiesDto, DeviceLineDto, ErrorDto, HomeDto, LibrarySlotDto, PairedDto,
+    PlanDto, PlannedEntryDto, PreRideDto, ProfileBlockDto, ProfileRepeatDto, RepeatControlDto,
+    RideStateDto, SampleDto, SessionStateDto, TargetDto, TargetValueDto, WorkoutLibraryDto,
+    WorkoutProfileDto, WorkoutSummaryDto,
 };
 
 /// Header of the generated file. No timestamp: the output is deterministic so
@@ -38,9 +39,15 @@ pub fn typescript() -> String {
         CapabilitiesDto::decl(&cfg),
         PairedDto::decl(&cfg),
         RepeatControlDto::decl(&cfg),
+        ProfileRepeatDto::decl(&cfg),
+        ProfileBlockDto::decl(&cfg),
+        WorkoutProfileDto::decl(&cfg),
         WorkoutSummaryDto::decl(&cfg),
         LibrarySlotDto::decl(&cfg),
         WorkoutLibraryDto::decl(&cfg),
+        PlannedEntryDto::decl(&cfg),
+        DeviceLineDto::decl(&cfg),
+        HomeDto::decl(&cfg),
         TargetValueDto::decl(&cfg),
         TargetDto::decl(&cfg),
         BlockDto::decl(&cfg),

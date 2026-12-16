@@ -1,0 +1,11 @@
+{
+  "id": "ble:aa:bb:cc:dd:ee:ff",
+  "name": "Wahoo Kickr",
+  "role": "control",
+  "state": "ready",
+  "control": true,
+  "power": true,
+  "cadence": true,
+  "heartRate": false,
+  "ready": true
+}
