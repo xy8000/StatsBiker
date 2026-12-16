@@ -698,3 +698,71 @@ without navigation and its GO detail, one DeviceRow per device with tone, the
 read error/retry and the module lifecycle), `src/components/SegmentedControl.test.ts`,
 `src/components/DeviceRow.test.ts`, `src/components/PrefRow.test.ts` and
 `ui/tests/pre-ride-check-css.test.ts`.
+
+## Ride instruments — Gauge and ZoneProgressBar (UI-11)
+
+`src/ride/Gauge.ts` + `Gauge.css` implement `<sb-gauge>` (LIVE-01, WKT-26,
+NFR-59) and `src/ride/ZoneProgressBar.ts` + `ZoneProgressBar.css` implement
+`<sb-zone-progress-bar>` (LIVE-11, style-guide §15). Both are non-contract
+ride composites under `src/ride/` (Q17 = a: the `04 Workout (gauge)` frame
+draws them, no Penpot master exists yet) and `src/main.ts` imports them so
+their CSS ships and the tags register; UI-12's 04 Workout screen mounts them.
+Each module exports ONE pure geometry function (`renderGauge(input)`,
+`barGeometry(input)`) plus the element; neither renderer reads a clock, a
+random source or the DOM.
+
+**Gauge** — the master's geometry (`gauge-graphic` 358 × 280): a 240° arc,
+target at twelve o'clock, centre (179, 149.5), mid radius 99.5, 10 px stroke
+with **square caps on every end** (finding 5, 2026-12-12). Three paths in
+every state — left warning, right warning, the success band drawn last — so
+the live and greyed scenes have the same SVG box, the same child count and
+the same `d` strings.
+
+| Aspect | Input | Rule |
+|---|---|---|
+| Tolerance band | `tolerance-w` (`max(10 W, 5 % of target)`, ERG-02) | **input, never computed here**: band half angle = `toleranceW / targetW / 0.15 × 120°`, so a ±5 % target makes the band a third of the arc (80°) and a ±10 W floor on a 100 W target makes it two thirds (160°) |
+| Dot | `power-w`, `target-w` | at `(power − target) / target / 0.15` of the half arc, clamped to ±1 — pinned at ±15 % beyond the ends; 5 px `--color-accent-brand` with a 2 px `--color-bg-canvas` ring; a jump per sample, no needle, no easing (the stylesheet declares no transition/animation) |
+| Readout | `power-w`, `effective-ftp-w` | value 64/700 (`--type-display-metric`), unit on `--type-unit` (0.4 × the metric size against the readout group's 64 px), delta line 13/400 `+15 W · effective FTP 225 W` (`formatDeltaWatts` + `formatWatts`); `N.A.` without a power reading |
+| `greyed` | `greyed` attribute / property | the three arcs recolour to `--color-border-subtle` (one grey arc), the dot is hidden, the delta line is empty — nothing else changes (NFR-59 / NFR-27 shape rule) |
+
+**ZoneProgressBar** — one flex row, 12 px high, radius 4, a 2 px gap between
+segments (style-guide §15). Each segment's `flex-grow` is its `durationS`, so
+widths are time-proportional (`sharePermille` is exposed by `barGeometry`);
+`data-zone` carries the block's zone word and `ZoneProgressBar.css` maps
+`z1` … `z7` to the zone tokens with one explicit rule each (no template-built
+token name). The completed share of each segment is a
+`--color-progress-overlay` sheet inside it — the new semantic token
+(`rgba(255, 255, 255, 0.85)`) from §15's white overlay at 85 %, a hard edge,
+no gradient. No labels, no ticks and no transition: the bar advances linearly.
+`free-ride` renders one neutral elapsed bar (`--color-border-strong` on a
+`--color-border-subtle` track) at `progress-permille`.
+
+Props: Gauge reads `power-w`, `target-w`, `tolerance-w`, `effective-ftp-w`
+and the boolean `greyed` (all reflected); ZoneProgressBar takes `segments`
+(`LiveReadoutDto.overview` fits `{ zone, durationS }` structurally),
+`progress-permille` and the boolean `free-ride`. Catalogue additions:
+`components.gauge.{label,unit,effectiveFtp}` and
+`components.zoneProgressBar.label`.
+
+**Recorded contract gap — the tolerance band.** LIVE-01 / this card require
+the tolerance `±max(10 W, 5 %)` to come from the read contract, but RC-02's
+`LiveReadoutDto` carries no tolerance field and the ERG-02 rule lives in the
+core. The gauge therefore takes `toleranceW` as an explicit input and a
+follow-up card asks BE-04 (with BE-02's zone model) to add it to
+`LiveReadoutDto`; UI-12 passes it through.
+
+**Recorded requirement conflict — the free-ride bar.** LIVE-11 asks for "a
+neutral elapsed bar" on a free ride while WKT-26 and the `07 Free ride` frame
+draw no bar at all. This card's scope names the neutral bar, so
+`<sb-zone-progress-bar free-ride>` renders it and UI-13 decides whether the
+screen mounts the bar on a free ride.
+
+Tests: `src/ride/Gauge.test.ts` (band = 1/3 and 2/3 of the arc, tolerance is
+an input, dot position against the formula, ±15 % pinning, missing power /
+target, no animation element, readout texts, greyed = same box/paths/child
+count with hidden dot and no delta, reflection, purity, the element's DOM),
+`src/ride/ZoneProgressBar.test.ts` (widths ∝ `durationS`, per-mille shares,
+per-segment completed shares, clamping, empty plan, free ride, zone recolour
+of one segment, flex-grow, overlay widths, no text, attribute reflection),
+`ui/tests/ride-instruments-css.test.ts` (stylesheet and SVG token contract
+for both) and two `formatDeltaWatts` cases in `src/lib/format.test.ts`.

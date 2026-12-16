@@ -1,0 +1,86 @@
+/* <sb-zone-progress-bar> — the workout progress bar of 04 Workout (plan §3
+ * order 15, UI-11; LIVE-11, WKT-26, style-guide §15). Non-contract ride
+ * composite (Q17 = a): the frames draw it, no Penpot master exists yet, so it
+ * lives under ui/src/ride/.
+ *
+ * One flex row of segments: 12 px high, radius 4 on the ends, a 2 px gap
+ * between adjacent segments so the block structure survives a palette change,
+ * each segment coloured by its ANA-11 zone word (explicit per-zone rules — the
+ * token lint reads var() textually). The completed part is whitened by the
+ * per-segment overlay sheet (--color-progress-overlay: white at 85 %,
+ * style-guide §15). A free ride ([free-ride]) is one neutral elapsed bar on a
+ * subtle track.
+ *
+ * No labels, no ticks, no scrolling and no transition or animation: the bar
+ * advances linearly with the sample, never eases (LIVE-11). Fluid width
+ * (NFR-63): the bar takes its column's width.
+ */
+
+.sb-zone-progress-bar {
+  display: flex;
+  inline-size: 100%;
+  min-inline-size: 0;
+  block-size: 12px; /* style-guide §15: height 12 */
+  gap: 2px; /* style-guide §15: 2 px surface gap between segments */
+  border-radius: var(--radius-sm); /* style-guide §15: radius 4 */
+  overflow: hidden;
+}
+
+.sb-zone-progress-bar__segment {
+  position: relative;
+  flex: 0 1 0;
+  min-inline-size: 0;
+  block-size: 100%;
+  /* Fallback for an unknown zone word: the bar never turns invisible. */
+  background-color: var(--color-border-strong);
+}
+
+/* The seven zone colours (ANA-11, style-guide §13): the domain palette, one
+ * explicit rule per zone word. */
+.sb-zone-progress-bar__segment[data-zone="z1"] {
+  background-color: var(--zone-z1);
+}
+
+.sb-zone-progress-bar__segment[data-zone="z2"] {
+  background-color: var(--zone-z2);
+}
+
+.sb-zone-progress-bar__segment[data-zone="z3"] {
+  background-color: var(--zone-z3);
+}
+
+.sb-zone-progress-bar__segment[data-zone="z4"] {
+  background-color: var(--zone-z4);
+}
+
+.sb-zone-progress-bar__segment[data-zone="z5"] {
+  background-color: var(--zone-z5);
+}
+
+.sb-zone-progress-bar__segment[data-zone="z6"] {
+  background-color: var(--zone-z6);
+}
+
+.sb-zone-progress-bar__segment[data-zone="z7"] {
+  background-color: var(--zone-z7);
+}
+
+/* The completed part: the zone colour under the white 85 % overlay sheet. */
+.sb-zone-progress-bar__completed {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  background-color: var(--color-progress-overlay);
+}
+
+/* Free ride (WKT-26): no plan, no zones — the neutral elapsed bar. */
+.sb-zone-progress-bar[free-ride] {
+  display: block;
+  background-color: var(--color-border-subtle);
+}
+
+.sb-zone-progress-bar__elapsed {
+  display: block;
+  block-size: 100%;
+  background-color: var(--color-border-strong);
+}

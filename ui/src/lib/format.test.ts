@@ -2,7 +2,7 @@
 // digits and separators (PLT-19, NFR-57), null -> N.A. from the catalogue.
 
 import { describe, expect, it } from "vitest";
-import { formatDuration, formatKj, formatPercent, formatWatts } from "./format";
+import { formatDeltaWatts, formatDuration, formatKj, formatPercent, formatWatts } from "./format";
 
 describe("formatDuration", () => {
   it("formats mm:ss below one hour", () => {
@@ -62,6 +62,22 @@ describe("formatKj", () => {
   it("renders N.A. for a missing value", () => {
     expect(formatKj(null)).toBe("N.A.");
     expect(formatKj(Number.NaN)).toBe("N.A.");
+  });
+});
+
+describe("formatDeltaWatts", () => {
+  it("signs a difference in whole watts", () => {
+    expect(formatDeltaWatts(15)).toBe("+15 W");
+    expect(formatDeltaWatts(0)).toBe("+0 W");
+    expect(formatDeltaWatts(-113)).toBe("−113 W");
+    expect(formatDeltaWatts(14.6)).toBe("+15 W");
+    expect(formatDeltaWatts(-187.4)).toBe("−187 W");
+  });
+
+  it("renders N.A. for a missing value", () => {
+    expect(formatDeltaWatts(null)).toBe("N.A.");
+    expect(formatDeltaWatts(undefined)).toBe("N.A.");
+    expect(formatDeltaWatts(Number.NaN)).toBe("N.A.");
   });
 });
 

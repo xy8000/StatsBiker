@@ -26,8 +26,12 @@ import "./components/EmptyState";
 // Ride composites (Q17 = a): non-contract modules under src/ride/ that the
 // frames draw; importing the renderer here keeps its CSS in the production
 // build and registers <sb-workout-profile> for the screen cards (UI-09 uses
-// the thumbnail, UI-09's detail the full profile).
+// the thumbnail, UI-09's detail the full profile). UI-11 adds the two ride
+// instruments — <sb-gauge> and <sb-zone-progress-bar> — which UI-12's 04
+// Workout screen mounts.
 import "./ride/WorkoutProfile";
+import "./ride/Gauge";
+import "./ride/ZoneProgressBar";
 import { SbAppShell, parseHarness } from "./app";
 
 export function mount(root: HTMLElement = document.body): void {

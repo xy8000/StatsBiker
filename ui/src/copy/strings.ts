@@ -150,6 +150,21 @@ export const strings = {
     prefRow: {
       label: "Units",
       value: "BLE / ANT+"
+    },
+    // ride composite — Gauge (UI-11; drawn by 04/07, not yet a contract
+    // master, Q17 = a): the arc's accessible name, the unit under the value
+    // and the delta line's `effective FTP` words (WKT-19). The numbers come
+    // from the formatting helpers, so the catalogue holds no numeric copy.
+    gauge: {
+      label: "Power gauge",
+      unit: "W",
+      effectiveFtp: "effective FTP"
+    },
+    // ride composite — ZoneProgressBar (UI-11; LIVE-11): the bar draws no
+    // text (style-guide §15 "no labels, no ticks"); this is its accessible
+    // name.
+    zoneProgressBar: {
+      label: "Workout progress"
     }
   },
   screens: {

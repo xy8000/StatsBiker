@@ -39,6 +39,18 @@ export function formatWatts(watts: number | null | undefined): string {
   return value === null ? t("common.notAvailable") : `${value} W`;
 }
 
+/**
+ * A signed difference in watts as the gauge's delta line prints it: `+15 W`,
+ * `−187 W` (the style guide's minus, U+2212), `+0 W`. It formats a difference
+ * the caller already holds; it never computes one.
+ */
+export function formatDeltaWatts(deltaWatts: number | null | undefined): string {
+  const value = rounded(deltaWatts);
+  if (value === null) return t("common.notAvailable");
+  const sign = value < 0 ? "−" : "+";
+  return `${sign}${Math.abs(value)} W`;
+}
+
 /** Work as whole kilojoules: `512 kJ`. */
 export function formatKj(kilojoules: number | null | undefined): string {
   const value = rounded(kilojoules);

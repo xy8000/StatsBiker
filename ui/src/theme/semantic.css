@@ -31,6 +31,11 @@
   /* ---- radii addition (sections 5, 10) ---------------------------------- */
   --radius-full: 999px;
 
+  /* The completed part of the workout progress bar is the segment's colour
+   * under a white overlay at 85 % (style-guide §15): #FFFFFF at 85 % opacity,
+   * the same in both themes. The catalog has no white token. */
+  --color-progress-overlay: rgba(255, 255, 255, 0.85);
+
   /* ---- elevation (section 6) ------------------------------------------- */
   --elevation-0: none;
   --elevation-1: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.10);
