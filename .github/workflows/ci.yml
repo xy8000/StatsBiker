@@ -8,9 +8,10 @@ name: ci
 #           every name against the union and bans literals outside the theme.
 #   Q7 = a  NO live Penpot read in CI: everything here is repo-internal.
 #   Q8 = a  component-contract.json <-> ui/src/components coverage gate.
-# The three-tap e2e (Q9 = a) is not in this workflow yet: the workout/plan use
-# cases it drives and the `tests/three_tap.rs` over the shell's `sim` feature do
-# not exist (see the generators-and-gates PR body for the exact blockers).
+#   Q9 = a  the three-tap e2e is the Rust integration test
+#           apps/laptop/src-tauri/tests/three_tap.rs over the shell's `sim`
+#           feature (sb-adapter-sim, no webview); the `e2e` job runs it on every
+#           PR on Linux (Q10 = b, NFR-64, PLT-15).
 
 on:
   pull_request:
@@ -56,3 +57,17 @@ jobs:
 
       - name: Contract generator self-test (fixture; no network)
         run: python3 scripts/read-components.py --self-test
+
+  # NFR-64 / PLT-15, NFR-31: the primary three-tap path (Start workout ->
+  # Choose workout -> GO -> session running) over the shell's composition root
+  # and sb-adapter-sim. No webview, no radio, no system libraries; Linux on every
+  # PR (Q10 = b).
+  e2e:
+    name: e2e (three-tap over sim)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Three-tap path — Start workout -> Choose -> GO -> running
+        run: cargo test -p sb-shell-laptop --features sim --test three_tap
