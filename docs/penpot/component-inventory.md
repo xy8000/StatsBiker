@@ -751,8 +751,12 @@ went on 2026-12-12 with `chart-frame`, `search-field` and `stat-cell` (library 5
 children 65 → 60). The layer name survives only as fourteen hand-drawn 176 × 40 boards inside
 `bottom-bar`.
 
-**Open item:** both variant components report `variantError = "cmp / segmented"` even though the
-property values, the instance switch and direct instantiation all work. Reported rather than hidden.
+**Resolved 2026-12-16 — `variantError = "cmp / segmented"` cleared on both variants.** The error was
+the variant main instance's stored name, not a formula (`cmp / segmented` instead of `Mode=ERG` /
+`Mode=SIM`); writing the formula cleared it while the layer name, box and `variantProps` stayed
+identical. The same defect existed on `cmp / stepper` (`default`) and all five `cmp / sync-state-chip`
+variants and was fixed in the same pass — 0 components with `variantError` left in the library. Details:
+`fixes-2026-12-16-cleanup.md` §4.
 
 ### `cmp / notice-row` — four tones (2026-12-12)
 

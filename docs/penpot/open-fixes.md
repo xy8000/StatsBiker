@@ -54,11 +54,11 @@ The previous pass had put the ERG/SIM control on the wrong screen (`01`, item 16
    the full 1152 table: DATE 0/160 · WORKOUT 160/360 · DURATION 520/160 · AVG W 680/140 ·
    WORK 820/140 · SYNC 976/176. Numeric headers and cells are right-aligned on their column edge;
    the sync dot sits at each row's 960 and its word at 976.
-9. **L12 — the three-dot menu should be a component.** → **left open.** `menu` exists as a master and
-   `menu-slot` lives inside `cmp / screen-header`, but inside the master it is three plain 3×3
-   rectangles, not an instance of `cmp / menu`. Converting it re-seats the header on eleven laptop
-   frames at once and needs its own pass; doing it here would have put an unverified master change
-   under ten finished screens.
+9. **L12 — the three-dot menu should be a component.** → **done (verified 2026-12-16).**
+   `menu-slot` inside `cmp / screen-header` is a nested instance of `cmp / menu` (master children:
+   `bottom-rule · back · title-block · menu-slot`; slot `1372, 10 · 44 × 44`). Read back on **52 / 52**
+   header copies (51 frames + `COMPONENTS` sample): same slot box and the same three 3×3 dots in every
+   copy. Numbers: `fixes-2026-12-16-cleanup.md` §1.
 10. **01 Home — `Settings` tab icon can go.** → **done (already in place).** The tab bar carries four
     tabs at x 0 / 90 / 179 / 269 (Home · Workouts · Ride · History), 90 wide each.
 11. **01 Home — one footer for a backgrounded ride, on `01`, `02`, `13` and the setup screens.**
