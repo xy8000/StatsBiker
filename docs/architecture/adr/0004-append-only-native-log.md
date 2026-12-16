@@ -16,8 +16,8 @@ DATA-01 requires every sample at the device's own rate, committed at least once 
 
 ## Consequences
 
-* The store engine stays the open stack decision (§15). A file log meets DATA-01 and NFR-02 today; SQLite later changes `sb-adapter-store` and no other crate, because `RideLogPort` is the seam.
-* Duplicate detection (DATA-07) and the parity contract (PLT-03) need a content hash; the file adapter computes a stable one over the stored bytes, so the hash is a property of the record rather than of a database row id.
+* The store engine **was** the open stack decision (§15). A file log met DATA-01 and NFR-02; **settled 2026-12-16:** the engine is SQLite — a database, not JSON documents (Q20, ADR-0007). The append-only rule above stays: the ride log becomes insert-only tables in that database, one transaction per `append`, and the hash of DATA-07/PLT-03 is computed over the stored record values instead of a file's bytes.
+* Duplicate detection (DATA-07) and the parity contract (PLT-03) need a content hash; the file adapter computes a stable one over the stored bytes, so the hash is a property of the record rather than of a database row id. (With the SQLite store of ADR-0007 the same hash is computed over the stored record values.)
 * Because derived metrics are separate (DATA-06), the summary can be recomputed from the raw log after a formula change, and a zone change cannot rewrite history (ANA-10, DATA-13).
 
 ## References
