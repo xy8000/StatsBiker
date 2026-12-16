@@ -12,11 +12,13 @@
 #![forbid(unsafe_code)]
 
 use serde::Serialize;
+use ts_rs::TS;
 
 /// One row the live view plots (W2). Numeric fields are optional because a
 /// missing strap is `N.A.` on screen, not a zero (LIVE-01).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
 pub struct SampleDto {
     pub seq: u64,
     pub t_ms: i64,
@@ -39,8 +41,9 @@ impl From<&sb_domain::Sample> for SampleDto {
 
 /// Everything the workout screen needs for one frame. Deliberately flat: the
 /// UI composes, the core decides.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
 pub struct RideStateDto {
     pub ride_id: String,
     pub elapsed_ms: i64,
@@ -51,6 +54,8 @@ pub struct RideStateDto {
     pub enforcing: bool,
     pub samples: usize,
 }
+
+pub mod ts;
 
 pub fn setpoint_name(state: sb_domain::SetpointState) -> &'static str {
     use sb_domain::SetpointState as S;
@@ -83,8 +88,9 @@ pub fn ride_state(ride: &sb_app::RideSession<'_>) -> RideStateDto {
 
 /// An error as the UI receives it. `retryable` is decided by the application
 /// layer, so the UI never learns what a `PortError` is.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
 pub struct ErrorDto {
     pub message: String,
     pub retryable: bool,
@@ -100,8 +106,9 @@ impl From<&sb_app::AppError> for ErrorDto {
 }
 
 /// What this client can do (PLT-12: a property of the device in hand).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
 pub struct CapabilitiesDto {
     pub ble: bool,
     pub ant: bool,
@@ -109,8 +116,9 @@ pub struct CapabilitiesDto {
 }
 
 /// The result of pairing, as the pre-ride check renders it (PLT-15).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
 pub struct PairedDto {
     pub device_id: String,
     pub control: bool,

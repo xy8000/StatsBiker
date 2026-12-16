@@ -1,0 +1,33 @@
+//! Freshness gate for ui/src/ipc.generated.ts (Q5 = b).
+//!
+//! The committed file is read at compile time with `include_str!` and compared
+//! with what ts-rs generates from the DTOs. A DTO rename without regenerating
+//! fails `cargo test --workspace`; CI also regenerates and checks `git diff`.
+
+const COMMITTED: &str = include_str!("../../../ui/src/ipc.generated.ts");
+
+#[test]
+fn ipc_generated_ts_is_current() {
+    let expected = sb_ipc::ts::typescript();
+    assert_eq!(
+        COMMITTED, expected,
+        "ui/src/ipc.generated.ts is stale; run \
+         `cargo run -p sb-ipc --example export_ts > ui/src/ipc.generated.ts`"
+    );
+}
+
+#[test]
+fn every_dto_is_present() {
+    for name in [
+        "SampleDto",
+        "RideStateDto",
+        "ErrorDto",
+        "CapabilitiesDto",
+        "PairedDto",
+    ] {
+        assert!(
+            COMMITTED.contains(&format!("export type {name} = ")),
+            "{name} is missing from ui/src/ipc.generated.ts"
+        );
+    }
+}

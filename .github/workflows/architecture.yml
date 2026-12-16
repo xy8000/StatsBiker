@@ -31,6 +31,9 @@ jobs:
       - name: Prove the gate bites (self-test)
         run: scripts/check-architecture.sh --self-test
 
+      - name: README crate table matches TABLE (Q14 = b)
+        run: python3 scripts/arch-rules.py --check-docs docs/architecture/README.md
+
       # NFR-56 asks for a second run on a deliberately planted import. This is
       # that run: the gate must fail, and the job must fail if it does not.
       - name: Prove the gate bites (planted violation in the real tree)

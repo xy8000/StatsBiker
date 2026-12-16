@@ -18,6 +18,8 @@ dist/
 build/
 target/
 coverage/
+__pycache__/
+*.pyc
 
 # Runtime data (never commit a ride store)
 data/

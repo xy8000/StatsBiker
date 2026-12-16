@@ -1,19 +1,10 @@
 // The only file allowed to touch the Tauri IPC surface. Every command the UI
-// may call is listed here, with the DTO shape `sb-ipc` serialises.
+// may call is listed here; the DTO types come from the generated module so the
+// Rust DTOs in `sb-ipc` stay the single source (Q5 = b).
 
-export interface CapabilitiesDto {
-  ble: boolean;
-  ant: boolean;
-  platform: string;
-}
+import type { CapabilitiesDto, PairedDto } from "./ipc.generated";
 
-export interface PairedDto {
-  deviceId: string;
-  control: boolean;
-  power: boolean;
-  cadence: boolean;
-  elapsedMs: number;
-}
+export type { CapabilitiesDto, PairedDto } from "./ipc.generated";
 
 type Invoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
 
