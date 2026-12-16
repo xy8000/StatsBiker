@@ -8,9 +8,9 @@ name: ci
 #           every name against the union and bans literals outside the theme.
 #   Q7 = a  NO live Penpot read in CI: everything here is repo-internal.
 #   Q8 = a  component-contract.json <-> ui/src/components coverage gate.
-# The three-tap e2e (Q9 = a) is not in this workflow yet: sb-adapter-sim, the
-# shell's sim feature and the workout/plan use cases it drives do not exist
-# (see the generators-and-gates PR body for the exact blockers).
+# The three-tap e2e (Q9 = a) is not in this workflow yet: the workout/plan use
+# cases it drives and the `tests/three_tap.rs` over the shell's `sim` feature do
+# not exist (see the generators-and-gates PR body for the exact blockers).
 
 on:
   pull_request:
