@@ -15,6 +15,11 @@ name: ci
 #   Q23 = a the `ui` job runs the type gate (tsc --noEmit), the DOM tests
 #           (Vitest + happy-dom) and the Vite build that writes ui/dist
 #           (frontendDist of the laptop shell).
+#   Release (2026-12-16): the root Cargo.toml `[workspace.package] version` is
+#           the ONE app version source; ui/src/version.generated.ts is exported
+#           from it (--check) and scripts/release-version.py and
+#           scripts/release-notes.py carry the release rules and the notes
+#           generator, both self-tested here.
 
 on:
   pull_request:
@@ -60,6 +65,16 @@ jobs:
 
       - name: Contract generator self-test (fixture; no network)
         run: python3 scripts/read-components.py --self-test
+
+      - name: One version source — Cargo.toml exports to version.generated.ts
+        run: |
+          python3 scripts/export-version.py --check
+          python3 scripts/export-version.py --self-test
+
+      - name: Release rules self-test — patch auto, minor/major manual, major needs approval
+        run: |
+          python3 scripts/release-version.py --self-test
+          python3 scripts/release-notes.py --self-test
 
   # UI-01 (Q23 = a): type gate, DOM tests over happy-dom and the Vite build in
   # one job on every PR. `npm ci` needs the committed ui/package-lock.json.

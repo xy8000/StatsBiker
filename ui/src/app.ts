@@ -48,6 +48,7 @@ import * as PreRideCheck from "./screens/PreRideCheck";
 import type { RouteName, Screen, ScreenContext } from "./screens/screen";
 import * as Summary from "./screens/Summary";
 import * as Workout from "./screens/Workout";
+import { APP_VERSION } from "./version.generated";
 
 /** The route table in flow order: each route and its back edge. */
 export const ROUTE_TABLE: readonly {
@@ -117,6 +118,7 @@ export function backRouteOf(route: string): RouteName | null {
 interface ShellParts {
   screenHost: HTMLElement;
   errorView: EmptyState;
+  footer: HTMLElement;
 }
 
 export class SbAppShell extends SbElement {
@@ -314,9 +316,30 @@ export class SbAppShell extends SbElement {
     const errorView = document.createElement("sb-empty-state") as EmptyState;
     errorView.classList.add("sb-app-shell__error");
     errorView.hidden = true;
-    this.replaceChildren(screenHost, errorView);
-    this.#parts = { screenHost, errorView };
+    const footer = this.#buildFooter();
+    this.replaceChildren(screenHost, errorView, footer);
+    this.#parts = { screenHost, errorView, footer };
     return this.#parts;
+  }
+
+  /**
+   * The shell footer: the app name and the version the build was cut from.
+   * The version is never a literal here — `APP_VERSION` is exported from the
+   * one version source (the root Cargo.toml `[workspace.package] version`) by
+   * scripts/export-version.py, so the footer shows exactly the number the
+   * release tag v<version> names.
+   */
+  #buildFooter(): HTMLElement {
+    const footer = document.createElement("footer");
+    footer.className = "sb-app-shell__footer";
+    const name = document.createElement("span");
+    name.className = "sb-app-shell__name";
+    name.textContent = t("app.name");
+    const version = document.createElement("span");
+    version.className = "sb-app-shell__version";
+    version.textContent = `${t("app.footer.version")} ${APP_VERSION}`;
+    footer.append(name, version);
+    return footer;
   }
 
   #syncScreen(): void {
