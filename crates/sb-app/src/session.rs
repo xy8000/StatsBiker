@@ -28,9 +28,11 @@ pub struct RideSession<'a> {
     setpoint: SetpointMachine,
     pause: Pause,
     started_at_mono: u64,
-    /// Set while paused: the ride clock stands still (LIVE-12). Holds the ride
-    /// time it stopped at and the monotonic reading it stopped at, so resume
-    /// can give the athlete back exactly the time that was left.
+    /// Set while paused and through the 5 s resume lead-in: the ride clock
+    /// stands still (LIVE-12). Holds the ride time it stopped at and the
+    /// monotonic reading the pause started at, so the clear can shift the
+    /// origin by the whole paused span (pause start → lead-in clear) and give
+    /// the athlete back exactly the time that was left.
     frozen_at: Option<(Millis, u64)>,
 }
 
@@ -81,6 +83,25 @@ impl<'a> RideSession<'a> {
         self.pause.is_paused()
     }
 
+    /// True through the 5 s resume lead-in, which is not workout time
+    /// (LIVE-12): prompts stay suppressed until [`Self::tick`] clears it.
+    pub fn in_lead_in(&self) -> bool {
+        self.pause.in_lead_in()
+    }
+
+    /// Prompts (interval signals, notice tones) are suppressed while paused
+    /// and through the lead-in.
+    pub fn suppresses_prompts(&self) -> bool {
+        self.pause.suppresses_prompts()
+    }
+
+    /// Hand the ports back when a caller decides not to keep the session;
+    /// used when `GO` cannot write its first target.
+    pub fn into_parts(self) -> (&'a mut dyn TrainerPort, &'a mut dyn RideLogPort) {
+        let Self { trainer, log, .. } = self;
+        (trainer, log)
+    }
+
     pub fn samples(&self) -> &[Sample] {
         self.ride.samples()
     }
@@ -114,31 +135,48 @@ impl<'a> RideSession<'a> {
             .target()
             .ok_or(sb_domain::DomainError::NoActiveTarget)?;
         let paused = self.pause.on_pause(current);
-        let frozen = self.ride_time();
-        self.frozen_at = Some((frozen, self.clock.monotonic_millis()));
+        if self.frozen_at.is_none() {
+            let frozen = self.ride_time();
+            self.frozen_at = Some((frozen, self.clock.monotonic_millis()));
+        }
         self.setpoint.pause();
         self.trainer.set_target(paused.applied)?;
         Ok(paused.applied)
     }
 
-    /// Resume: restore the full target immediately, start the 5 s lead-in.
+    /// Resume: restore the full target immediately, record the resume at
+    /// `Continue` and start the 5 s lead-in on the monotonic clock.
     ///
-    /// The paused interval is removed from the ride clock, so `remaining` on
-    /// the screen shows the same number before and after the pause.
+    /// The lead-in is not workout time (LIVE-12, 2026-12-13): the ride clock
+    /// stays frozen at the value the pause stopped it at, so the resumed
+    /// interval keeps the time the pause froze and no block boundary moves.
+    /// The origin is shifted only when [`Self::tick`] reports
+    /// [`PauseEvent::LeadInComplete`].
     pub fn resume(&mut self) -> Result<sb_domain::Resume, AppError> {
         let now = self.clock.monotonic_millis();
-        let resume = self.pause.on_resume(self.ride_time())?;
-        if let Some((_, frozen_mono)) = self.frozen_at.take() {
-            self.started_at_mono = self.started_at_mono.saturating_add(now - frozen_mono);
-        }
+        let resume = self.pause.on_resume(Millis::from_millis(now as i64))?;
         self.setpoint.resume()?;
         self.trainer.set_target(resume.target)?;
         Ok(resume)
     }
 
-    /// Advance the lead-in; returns the event so the shell can re-enable tones.
+    /// Advance the lead-in on the monotonic clock; returns the event so the
+    /// shell can re-enable tones.
+    ///
+    /// `Pause::tick` never sees ride time: that is frozen until the clear. On
+    /// the clear the origin moves by the paused span (pause start → clear),
+    /// which includes the lead-in and writes it as part of the paused span.
     pub fn tick(&mut self) -> Option<PauseEvent> {
-        self.pause.tick(self.ride_time())
+        let now = self.clock.monotonic_millis();
+        let event = self.pause.tick(Millis::from_millis(now as i64));
+        if event == Some(PauseEvent::LeadInComplete) {
+            if let Some((_, paused_at_mono)) = self.frozen_at.take() {
+                self.started_at_mono = self
+                    .started_at_mono
+                    .saturating_add(now.saturating_sub(paused_at_mono));
+            }
+        }
+        event
     }
 
     /// Drain up to `max` readings and commit them as **one** durable batch.
@@ -153,9 +191,13 @@ impl<'a> RideSession<'a> {
                 break;
             };
             let seq = self.ride.last_seq() + batch.len() as u64 + 1;
+            // The port delivers the reading before the ride assigns its
+            // ride-relative time; that time is the possibly frozen clock, so
+            // samples after a lead-in start at the clear, not at the tap.
+            let at = self.ride_time();
             batch.push(Sample {
                 seq,
-                at: tick.at,
+                at,
                 source: tick.source,
                 power: tick.power,
                 cadence_rpm: tick.cadence_rpm,

@@ -18,7 +18,12 @@ pub mod wire;
 
 /// The UI contract this runtime exposes. Re-exported so the shell's public
 /// surface names the same types the commands return, in every build.
-pub use sb_ipc::{CapabilitiesDto, ErrorDto, PairedDto};
+pub use sb_app::{
+    PreRideView, SessionSettings, SessionSnapshot, SessionState, WorkoutFlow, WorkoutLibrary,
+};
+pub use sb_ipc::{
+    CapabilitiesDto, ErrorDto, PairedDto, PlanDto, PreRideDto, SessionStateDto, WorkoutLibraryDto,
+};
 
 pub use clock::SystemClock;
 pub use wire::{Runtime, wire};

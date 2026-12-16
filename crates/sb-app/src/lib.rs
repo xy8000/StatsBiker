@@ -20,9 +20,16 @@
 #![forbid(unsafe_code)]
 
 pub mod error;
+pub mod flow;
+pub mod library;
 pub mod pairing;
 pub mod session;
 
 pub use error::AppError;
+pub use flow::{PreRideView, SessionSettings, SessionSnapshot, SessionState, WorkoutFlow};
+pub use library::{
+    LibraryListing, LibrarySlot, RepeatControl, SLOT_MINUTES, WorkoutLibrary, WorkoutRow,
+    nearest_slot,
+};
 pub use pairing::{Paired, pair};
 pub use session::RideSession;

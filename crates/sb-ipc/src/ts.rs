@@ -12,7 +12,11 @@
 
 use ts_rs::{Config, TS};
 
-use crate::{CapabilitiesDto, ErrorDto, PairedDto, RideStateDto, SampleDto};
+use crate::{
+    BlockDto, CapabilitiesDto, ErrorDto, LibrarySlotDto, PairedDto, PlanDto, PreRideDto,
+    RepeatControlDto, RideStateDto, SampleDto, SessionStateDto, TargetDto, TargetValueDto,
+    WorkoutLibraryDto, WorkoutSummaryDto,
+};
 
 /// Header of the generated file. No timestamp: the output is deterministic so
 /// regeneration produces no diff.
@@ -33,6 +37,16 @@ pub fn typescript() -> String {
         ErrorDto::decl(&cfg),
         CapabilitiesDto::decl(&cfg),
         PairedDto::decl(&cfg),
+        RepeatControlDto::decl(&cfg),
+        WorkoutSummaryDto::decl(&cfg),
+        LibrarySlotDto::decl(&cfg),
+        WorkoutLibraryDto::decl(&cfg),
+        TargetValueDto::decl(&cfg),
+        TargetDto::decl(&cfg),
+        BlockDto::decl(&cfg),
+        PlanDto::decl(&cfg),
+        PreRideDto::decl(&cfg),
+        SessionStateDto::decl(&cfg),
     ];
     let mut out = String::from(HEADER);
     out.push('\n');

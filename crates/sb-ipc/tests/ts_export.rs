@@ -24,6 +24,16 @@ fn every_dto_is_present() {
         "ErrorDto",
         "CapabilitiesDto",
         "PairedDto",
+        "RepeatControlDto",
+        "WorkoutSummaryDto",
+        "LibrarySlotDto",
+        "WorkoutLibraryDto",
+        "TargetValueDto",
+        "TargetDto",
+        "BlockDto",
+        "PlanDto",
+        "PreRideDto",
+        "SessionStateDto",
     ] {
         assert!(
             COMMITTED.contains(&format!("export type {name} = ")),

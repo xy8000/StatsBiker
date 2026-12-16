@@ -21,6 +21,7 @@ compile_error!(
 use std::path::Path;
 
 use sb_adapter_store::FileRideLog;
+use sb_app::{SessionSettings, WorkoutFlow, WorkoutLibrary};
 use sb_ports::{PortError, TrainerPort};
 
 use crate::clock::SystemClock;
@@ -31,6 +32,27 @@ pub struct Runtime {
     pub clock: SystemClock,
     pub log: FileRideLog,
     pub trainer: Box<dyn TrainerPort + Send>,
+    /// The workout library the three-tap flow lists and chooses from. It is
+    /// owned here so the shell is the one composition root that decides where
+    /// templates come from; the starter library ships with the app (WKT-24).
+    pub library: WorkoutLibrary,
+}
+
+impl Runtime {
+    /// Borrow the runtime for one three-tap flow: list → choose → GO
+    /// (PLT-15). The flow keeps its selection and running session on the
+    /// caller's stack, so the shell can hold one per window/session without
+    /// any adapter type crossing the application boundary.
+    pub fn flow(&mut self, settings: SessionSettings) -> WorkoutFlow<'_> {
+        let library = self.library.clone();
+        WorkoutFlow::new(
+            self.trainer.as_mut(),
+            &mut self.log,
+            &self.clock,
+            library,
+            settings,
+        )
+    }
 }
 
 /// Build the graph. `data_dir` is the platform's application-data path; the
@@ -41,6 +63,7 @@ pub fn wire(data_dir: impl AsRef<Path>) -> Result<Runtime, PortError> {
         clock: SystemClock::new(),
         log,
         trainer: select_trainer(),
+        library: WorkoutLibrary::starter(),
     })
 }
 

@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use sb_app::{AppError, RideSession, pair};
-use sb_domain::{RideId, Target, Watt};
+use sb_domain::{PauseEvent, RideId, Target, Watt};
 use sb_ports::{Capabilities, PortError, TrainerPort};
 use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
 
@@ -141,18 +141,124 @@ fn pause_writes_twenty_percent_and_freezes_the_clock() {
         watts(200),
         "resume restores the full target at once"
     );
-    assert_eq!(ride.ride_time().as_millis(), 10_000);
+    assert_eq!(
+        resume.lead_in_ends.as_millis(),
+        45_000,
+        "the 5 s lead-in starts at Continue on the monotonic clock"
+    );
+    assert_eq!(
+        ride.ride_time().as_millis(),
+        10_000,
+        "Continue does not move the workout clock"
+    );
+
+    clock.advance_ms(1_000);
+    assert_eq!(
+        ride.tick(),
+        None,
+        "the lead-in has not cleared after one second"
+    );
+    assert_eq!(
+        ride.ride_time().as_millis(),
+        10_000,
+        "the workout clock stays frozen through the lead-in"
+    );
+
+    clock.advance_ms(3_999);
+    assert_eq!(ride.tick(), None, "4 999 ms is still inside the lead-in");
+    assert_eq!(
+        ride.ride_time().as_millis(),
+        10_000,
+        "still frozen just before the 5 000 ms clear"
+    );
+
+    clock.advance_ms(1);
+    assert_eq!(
+        ride.tick(),
+        Some(PauseEvent::LeadInComplete),
+        "the lead-in clears at 5 000 ms on the monotonic clock"
+    );
+    assert_eq!(
+        ride.ride_time().as_millis(),
+        10_000,
+        "the resumed interval keeps the time the pause froze"
+    );
+
     clock.advance_ms(1_000);
     assert_eq!(
         ride.ride_time().as_millis(),
         11_000,
-        "time resumes after the pause"
+        "time resumes only after the clear"
     );
     drop(ride);
     assert_eq!(
         &trainer.writes[..],
         &[watts(200), watts(40), watts(200)],
         "the paused write is 20 %, the resumed write is the full target"
+    );
+}
+
+#[test]
+fn the_lead_in_moves_no_block_boundary_and_samples_start_at_the_clear() {
+    const BLOCK_BOUNDARY_MS: i64 = 12_000;
+
+    let mut trainer = FakeTrainer::new(Capabilities {
+        control: true,
+        power: true,
+        ..Default::default()
+    })
+    .with_samples(2);
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(0);
+    let mut ride = session(&mut trainer, &mut log, &clock);
+
+    ride.write_target(watts(200)).unwrap();
+    clock.advance_ms(10_000);
+    ride.pause().unwrap();
+    clock.advance_ms(20_000);
+
+    let resume = ride.resume().unwrap();
+    assert_eq!(
+        resume.lead_in_ends.as_millis(),
+        35_000,
+        "Continue at 30 000 ms opens a 5 s lead-in"
+    );
+    clock.advance_ms(5_000);
+    assert_eq!(ride.tick(), Some(PauseEvent::LeadInComplete));
+
+    // Samples resumed after the clear carry the frozen workout time: the first
+    // one is written at 10 000 ms, where the pause stopped the clock, not at
+    // the tap or at the end of the lead-in.
+    assert_eq!(ride.pump(1).unwrap(), 1);
+    clock.advance_ms(1_000);
+    assert_eq!(ride.pump(1).unwrap(), 1);
+    assert_eq!(
+        ride.samples()
+            .iter()
+            .map(|s| s.at.as_millis())
+            .collect::<Vec<_>>(),
+        vec![10_000, 11_000],
+        "samples start at the clear, not at Continue"
+    );
+
+    // A boundary 2 s ahead of the frozen clock does not move under the pause
+    // or the lead-in: it is still 2 s of workout time away at the clear.
+    assert_eq!(ride.ride_time().as_millis(), 11_000);
+    assert!(
+        ride.ride_time().as_millis() < BLOCK_BOUNDARY_MS,
+        "the block boundary did not move on the workout clock"
+    );
+    clock.advance_ms(999);
+    assert_eq!(
+        ride.ride_time().as_millis(),
+        11_999,
+        "one millisecond before the boundary"
+    );
+    clock.advance_ms(1);
+    assert_eq!(
+        ride.ride_time().as_millis(),
+        BLOCK_BOUNDARY_MS,
+        "the boundary arrives after exactly the paused amount of workout time"
     );
 }
 
