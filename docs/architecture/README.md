@@ -3,7 +3,7 @@
 **Status:** baseline for v0.1 (W1–W4) · **Date:** 2026-12-13 · **Branch:** `arch/baseline`
 **Source of truth for behaviour:** [`../requirements.md`](../requirements.md) (revision 2026-12-04 and later passes). This document never restates a requirement; it says where the requirement lives and how the structure is kept.
 
-**What is decided, and by whom.** The operator has settled four things and this document does not reopen them: the **stack** (Rust core, Tauri v2 shell, web UI — §15), the **hexagon** (PLT-18, NFR-56, and the operator's "not documented and hoped for — enforced"), **one port for all devices** (PLT-18, Q7 closed), and the **append-only native log** as the canonical record (DATA-11). ADR-0001…ADR-0004 record those four. ADR-0005 and ADR-0006 record the two consequences this baseline had to choose: synchronous ports, and the pause rule as a domain policy.
+**What is decided, and by whom.** The operator has settled four things and this document does not reopen them: the **stack** (Rust core, Tauri v2 shell, web UI — §15), the **hexagon** (PLT-18, NFR-56, and the operator's "not documented and hoped for — enforced"), **one port for all devices** (PLT-18, Q7 closed), and the **append-only native log** as the canonical record (DATA-11). ADR-0001…ADR-0004 record those four. ADR-0005 and ADR-0006 record the two consequences this baseline had to choose: synchronous ports, and the pause rule as a domain policy. On **2026-12-16** the operator also settled the **local store** — **SQLite**, a database and not JSON documents (Q20, §15, ADR-0007); the store migration itself lands with BE-01 and BE-03 of the v0.1 plan, and until then the crate table below describes the file log on `main`.
 
 ---
 
@@ -41,7 +41,7 @@ ui/  ── web assets, no Cargo manifest, speaks only sb-ipc DTOs
 | `sb-ipc` | 3 | The serialisable command/event surface for the web UI. The only crate where a ride becomes JSON; also the library, plan, pre-ride check and session-state DTOs of PLT-15. | `sb-domain`, `sb-app` | `serde`, `ts-rs` | complete for W1 read path and the three-tap contract |
 | `sb-adapter-ble` | 3 | `btleplug`/FTMS behind `TrainerPort`. Worker thread owns the runtime; the FTMS parser. Also `NoRadio` for builds without a radio. | `sb-domain`, `sb-ports` | `thiserror`, `btleplug`, `tokio`, `tokio-stream` | scan/connect/control/target/notify implemented; needs a device for W1 acceptance |
 | `sb-adapter-sim` | 3 | Deterministic fault simulator behind `TrainerPort` (NFR-26): fixed sample profile, power follows the accepted target, scripted connect/drop/delay/malformed/permission-loss faults. No radio, no clock, no I/O. | `sb-domain`, `sb-ports` | — | W2 simulator; the shell wires it behind the `sim` feature |
-| `sb-adapter-store` | 3 | Append-only ride log: one file per ride, one line per sample, one `sync_data` per batch. Owns the on-disk format. | `sb-domain`, `sb-ports` | `thiserror`, `serde`, `serde_json` | complete for W1 (file log) |
+| `sb-adapter-store` | 3 | The local store: the append-only ride log (one file per ride, one line per sample, one `sync_data` per batch today) and, from BE-01, the client's **SQLite database** — schema and numbered migrations, athlete settings and the ride tables of ADR-0007. Owns the on-disk format. | `sb-domain`, `sb-ports` | `thiserror`, `serde`, `serde_json` | complete for W1 (file log); SQLite store with `rusqlite` from BE-01, which adds it to this row and to TABLE in the same commit (Q14 = b) |
 | `sb-adapter-sync` | 3 | Destination policy: stable `external_id`, retry ladder (SYNC-06), permanent-vs-retryable outcomes. | `sb-domain`, `sb-ports` | — | policy only; transport lands W5 |
 | `sb-adapter-export` | 3 | CSV today; FIT/TCX in W4. Reads committed samples, writes bytes, nothing reads back. | `sb-domain`, `sb-ports` | — | CSV implemented; FIT/TCX return `Unavailable` |
 | `sb-shell-laptop` | 4 | Laptop composition root (`wire()`), Tauri commands, `SystemClock` (the runtime adapter for time). Lives at `apps/laptop/src-tauri`; the **only** crate that may name `tauri`, and the only place that chooses an adapter. | `sb-domain`, `sb-ports`, `sb-app`, `sb-ipc`, `sb-adapter-store`, `sb-adapter-ble`, `sb-adapter-sim` | `tauri`, `tauri-build` (build script only) | composition tested; window behind `--features shell`; `--features sim` wires `sb-adapter-sim` with no `sb-adapter-ble` and no `btleplug`; `--features ble` wires the radio |
@@ -87,6 +87,7 @@ The same table applies to `sb-ports` except that a port may take `&mut self` and
 * **The use case decides the batch size.** `RideSession::pump(max)` drains the trainer into a batch and commits it once. The shell ticks at 1 Hz, so one tick is one transaction — that is how NFR-02's "at most one second lost" is a structural property rather than a hope.
 * **Finalising is a separate, idempotent transaction** (`finalise`): a second call returns the same summary and the log refuses further appends (DATA-02).
 * **Reads have no transaction.** `read(ride)` returns committed samples only; a partially written line is a corrupt-line error, not a half-visible ride.
+* **The SQLite store keeps the same boundary** (ADR-0007, BE-01/BE-03): one `RideLogPort::append` is one SQLite transaction that returns after commit, the ride tables are insert-only, and a crash leaves the uncommitted transaction rolled back rather than a half-visible ride. A settings write is its own transaction and returns only after commit (NFR-32, NFR-33).
 
 ### 2.4 Where the pause rule lives
 
@@ -209,6 +210,7 @@ The cluster is the only wave that adds a layer-3 crate with a runtime; it arrive
 | [0004](adr/0004-append-only-native-log.md) | Append-only native log is canonical; every other format is an export | DATA-01, DATA-11, DATA-12 |
 | [0005](adr/0005-synchronous-ports.md) | Ports are synchronous; the async runtime is an adapter detail | derived from 0002, 0003 |
 | [0006](adr/0006-pause-rule-in-domain.md) | The 20 %/5 s pause rule is domain policy, not UI logic | LIVE-12, WKT-12, ACT-02 |
+| [0007](adr/0007-local-store-sqlite.md) | The local store is SQLite — a database with schema and migrations, not JSON documents | §15, PLT-17, Q20 |
 
 ---
 
@@ -216,6 +218,6 @@ The cluster is the only wave that adds a layer-3 crate with a runtime; it arrive
 
 * **One device for the BLE adapter.** `sb-adapter-ble` is type-checked against `btleplug` 0.13 and its FTMS parser is unit-tested, but scan/connect/set-target have not run against a trainer. That is W1 acceptance, not an architecture gap; the port contract does not change if the transport turns out to need a fix.
 * **The laptop bridge does not exist yet** (W2). It is an adapter behind the same port by design (PLT-18), and `sb-shell-laptop`'s `select_trainer()` is the one line that will choose it.
-* **The store is a file log**, chosen to meet DATA-01 and NFR-02 with the smallest thing that works. §15 leaves the engine open; `RideLogPort` is the seam, and `sb-adapter-store` is the only crate that would change.
+* **The store is a file log today, and the engine is settled.** §15 is decided — **SQLite**, a database and not JSON documents (2026-12-16, Q20, ADR-0007): BE-01 adds the database, its schema and numbered migrations and the settings port; BE-03 moves the ride record into its tables. `RideLogPort` and the settings port are the seams, and `sb-adapter-store` is the only crate that changes — including `rusqlite` in its row above and in `TABLE`, in that commit (Q14 = b).
 * **`ui/` is a placeholder.** The web UI has no architecture of its own yet beyond "it speaks `sb-ipc` over Tauri commands and never sees a domain type".
 * **The cluster (W6) is unrepresented** beyond the row above; it is designed at its wave, from openraft and a CRDT crate, never from a hand-written protocol (PLT-20, §13).
