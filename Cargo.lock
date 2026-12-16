@@ -2524,6 +2524,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sb-adapter-sim"
+version = "0.1.0"
+dependencies = [
+ "sb-domain",
+ "sb-ports",
+]
+
+[[package]]
 name = "sb-adapter-store"
 version = "0.1.0"
 dependencies = [
