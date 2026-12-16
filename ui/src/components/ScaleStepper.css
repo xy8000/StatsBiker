@@ -98,7 +98,11 @@
 .sb-scale-stepper__value {
   font-size: var(--type-metric-medium);
   font-weight: 600;
-  line-height: 1;
+  /* The 32 px metric step's letter box is ~35 px (ascent + descent at 600);
+   * line-height 1 clipped 3 px of scrollHeight in the PW-01 layout gate
+   * (NFR-63 "no clipped text"), so the line box follows the font metrics and
+   * still fits the 44 px slot (35 + 8 padding-top < 44). */
+  line-height: 1.1;
   color: var(--color-text-primary);
   font-variant-numeric: tabular-nums;
 }

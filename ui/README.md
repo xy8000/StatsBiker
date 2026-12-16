@@ -1009,10 +1009,13 @@ box-stability helper: `?route=workout&fixture=notice`.
 - **`Notice` label step.** The contract record says `text-block/label` 12/600
   (`component-inventory.md` measured 13/600 on the 2026-12-12 variant
   masters). The contract wins: `--type-label` at 600.
-- **Playwright.** PW-01's harness branch is not merged on this branch; the
-  NFR-27 box-stability check is the DOM snapshot test (`gauge`/`gauge-region`/
-  `progress bar`/`stats` `outerHTML` + class lists + no inline style, open vs
-  closed) plus a real-browser measurement at 390 × 844 (see below).
+- **Playwright.** The branch carries PW-01's harness (merged into `main` while
+  this card was open; `main` was merged back in, see the PR body). The NFR-27
+  box stability is measured by `e2e/notice.spec.ts` through
+  `assertBoxesStable` at 390 × 844, the same spec asserts the two equal slots
+  in the real layout and runs the workout route with a notice at the six
+  widths; the DOM snapshot test in `Workout.test.ts` stays as the unit-level
+  twin.
 
 Tests: `src/components/Notice.test.ts`, `NoticeDialog.test.ts`,
 `DialogShell.test.ts` (DOM + stylesheet contract), the UI-14 groups in
@@ -1038,3 +1041,97 @@ bar pixel-identical — only `shellHidden` changed. The standing row rendered at
 (16, 312, 358, 48) in the gauge's lower band (a wrapped cause grows the row
 upward inside the free band, still clear of the gauge's ink at gauge-local
 218).
+
+**Merge with `main` (PW-01's harness).** `main` merged PW-01 (#44) and the RC
+branches while this card was open; `main` was merged back into the branch
+(the only textual conflict was the end of this README — both sections kept).
+Running the now-present browser gate against the real screens found three
+chain-level items that the stacked branches had never been measured against,
+fixed here so the `browser` job is green:
+
+- `ScaleStepper` value (`ui/src/components/ScaleStepper.css`): 32/600 at
+  `line-height: 1` reported `scrollHeight 35 > clientHeight 32` at 390 px — the
+  value's line box now follows the font metrics (`line-height: 1.1`), still
+  inside the 44 px slot;
+- `Gauge` (`ui/src/ride/Gauge.css`): the SVG stretched with its column and from
+  600 px up the scaled readout overflowed its own box (`text.sb-gauge__value:
+  scrollHeight 189 > clientHeight 160` at 768 px); the graphic now caps at the
+  master's 358 px and centres, which is `responsive.md`'s own constraint
+  ("gauge-graphic 358 wide, centred in the box");
+- `e2e/smoke.spec.ts`: the placeholder-era route table (`sb-screen-header-phone
+  h1` with the title `Workout`) and the unscoped `sb-empty-state` check were
+  replaced by the real screens' headers (the ride header's `h1` is the running
+  block's name, LIVE-01) and by the shell's own error slot
+  (`sb-app-shell .sb-app-shell__error`).
+
+`npm run e2e` (14 tests) is green locally against the built `dist/`.
+
+## Browser harness — `e2e/` (PW-01)
+
+The Playwright harness (Q24 = Playwright mandatory, Chromium only) runs over
+the **built** `dist/` served by `vite preview` on the fixed local port 4173 —
+no Tauri webview, no Rust build, no BLE, no `window.__TAURI__`. The app boots
+on the UI-06 fixture transport (`?route=…&fixture=default`).
+
+```sh
+cd ui
+./node_modules/.bin/playwright install chromium   # once; CI uses --with-deps
+npm run build                                     # writes dist/ first
+npm run e2e                                       # playwright test --config e2e/playwright.config.ts
+```
+
+`npm run e2e` does not build: the `browser` job of `.github/workflows/ci.yml`
+runs `npm ci`, `npm run build`, `playwright install --with-deps chromium`,
+`npm run e2e` on every PR as a merge gate (NFR-64). Re-running locally without
+a rebuild serves a possibly stale `dist/`.
+
+| File | Carries |
+|---|---|
+| `e2e/playwright.config.ts` | Chromium-only project, base URL `http://127.0.0.1:4173`, the `webServer` (`npm --prefix .. run preview`), traces/screenshots on failure in `e2e/test-results` (git-ignored) |
+| `e2e/layout.ts` | the shared NFR-63 helper and the NFR-27 box-stability capture |
+| `e2e/smoke.spec.ts` | boot with no console error, one `sb-action` home → choose, the five routes at the six widths (each route names its header selector and h1: `sb-screen-header-phone h1` on home / choose / preRide / summary, `sb-ride-header h1` with the running block's name on workout — LIVE-01/LIVE-04) |
+| `e2e/notice.spec.ts` | UI-14: the notice dialog's two equal slots and its 8 s caption, the NFR-27 box stability around opening/closing it (`?route=workout&fixture=notice`), and the workout route with a notice at the six widths |
+| `e2e/layout.spec.ts` | the gate bites: a fixture with a 1 px overflow, clipped text and a 40 × 40 px control fails the helper |
+
+### The six-width layout gate — `e2e/layout.ts`
+
+`assertRouteAtSixWidths(page, route, options?)` loads
+`/?route=<route>&fixture=default` at **390 / 600 / 768 / 1200 / 1440 /
+1920 px** (the six widths the plan §2.4 and the PW-01 card name for NFR-63;
+`docs/requirements.md` §6 still prints 1024 in place of 600 — the card is the
+authority) and asserts three conditions at every width:
+
+1. **no horizontal overflow** — `document.documentElement.scrollWidth <= window.innerWidth`;
+2. **no clipped text** — `scrollHeight <= clientHeight` on every element that
+   directly holds text, with a **1 px** rounding tolerance for a `line-height: 1`
+   glyph box (the icon-button chevron reports 19 px of line metrics in its
+   18 px box with overflow visible; it clips nothing);
+3. **no control under 44 px** — every `button`, `a[href]`, input/select/textarea,
+   `[role=button]`, `[role=link]`, `[role=tab]` and `[tabindex]` element is at
+   least 44 × 44 px (`MIN_CONTROL_PX`).
+
+Every later screen card (UI-07 … UI-21) adds its route by calling the helper
+from its own spec — the gate is never re-implemented per screen. `collectLayoutViolations`
+returns the violation list (`horizontal-overflow` | `clipped-text` |
+`small-control`) for tests that inspect rather than assert.
+
+### Notice box stability — NFR-27
+
+`captureBoxes(page, { name: selector })` snapshots the bounding boxes,
+`diffBoxes(before, after)` reports every box that moved by more than 0.01 px,
+and `assertBoxesStable(page, selectors, { open, close }, label)` captures
+before, during (after `open`) and after (after `close`) and fails on any
+movement. UI-14 calls it around the notice dialog (`e2e/notice.spec.ts`: the
+standing row on, the badge opens the running announcement, a scrim tap closes
+it — gauge, progress bar, value rows, control band and action bar keep their
+boxes to 0.01 px); the ride screen behind it
+must keep 0 px movement (NFR-27).
+
+### Rules for `e2e/`
+
+* the harness sits outside `ui/src`, so `scripts/check-token-usage.py` does
+  not scan it — it still carries **no colour literal and no unresolved
+  `var(--…)`**, and it never touches `window.__TAURI__`;
+* type-checking covers `e2e/` through `ui/tsconfig.json` (`npm run check`);
+* specs never sleep (`waitForTimeout`): they wait on a visible locator or an
+  `expect` — the Playwright config keeps `retries: 0`.

@@ -30,6 +30,13 @@
 .sb-gauge__svg {
   display: block;
   inline-size: 100%;
+  /* The master graphic is 358 x 280 and is never stretched: the gauge box
+   * follows its column (responsive.md: the box is 448 wide at 480 with the
+   * graphic 358 wide, centred) — so the SVG caps at the master width and
+   * centres. Without the cap the readout inside the SVG scales past its own
+   * box in the PW-01 layout gate from the medium widths up (NFR-63). */
+  max-inline-size: 358px;
+  margin-inline: auto;
   block-size: auto;
   overflow: visible;
 }

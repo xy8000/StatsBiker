@@ -15,6 +15,11 @@ name: ci
 #   Q23 = a the `ui` job runs the type gate (tsc --noEmit), the DOM tests
 #           (Vitest + happy-dom) and the Vite build that writes ui/dist
 #           (frontendDist of the laptop shell).
+#   Q24 = a Playwright is mandatory and arrives at order 7 (PW-01): the
+#           `browser` job serves the built ui/dist through `vite preview` and
+#           runs the Chromium-only harness (ui/e2e) — the NFR-63 six-width
+#           layout gate and the NFR-27 box-stability helper. No Tauri, no Rust
+#           build, no BLE; a merge gate like every other job (NFR-64).
 
 on:
   pull_request:
@@ -89,6 +94,45 @@ jobs:
 
       - name: Build (ui/dist/index.html + hashed assets)
         run: npm run build
+
+  # PW-01, Q24 = Playwright mandatory (NFR-63, NFR-27, NFR-64): the browser
+  # harness over the built ui/dist — Chromium only, no Tauri, no Rust build, no
+  # BLE. `npm run build` writes dist first; `npm run e2e` then serves dist
+  # through `vite preview` on the fixed port 4173 (ui/e2e/playwright.config.ts).
+  browser:
+    name: browser (Playwright, six-width layout gate)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build (ui/dist to serve)
+        run: npm run build
+
+      - name: Install Chromium and its system dependencies
+        run: ./node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Playwright e2e (six-width layout gate)
+        run: npm run e2e
+
+      - name: Upload Playwright traces and failure screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-test-results
+          path: ui/e2e/test-results
+          retention-days: 7
 
   # NFR-64 / PLT-15, NFR-31: the primary three-tap path (Start workout ->
   # Choose workout -> GO -> session running) over the shell's composition root
