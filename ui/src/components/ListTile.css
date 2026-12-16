@@ -1,0 +1,96 @@
+/* cmp / list-tile -> ListTile
+ *
+ * Master 358 x 72: color.bg.surface fill, a 6 px status dot at the 16 px left
+ * inset on the title's cap centre (color.status.success), the name 13/400/18
+ * in color.text.primary, the meta line 11/400/14 in color.text.secondary and
+ * the status label 12/600/16 at the right edge. Fluid width (NFR-63); the row
+ * is at least the master's 72 px and grows with its text at 200 % scaling
+ * (style-guide §7 rule 1 — nothing truncates).
+ *
+ * The dot sits on the title's row (grid area dot, the title's line box is its
+ * row), so centring it in that row is the cap-centre alignment of the
+ * component-inventory note (2026-12-12). A tile with an action is a button:
+ * pointer cursor, and the pointer hover of style-guide §19 (rows hover in
+ * color.bg.subtle). The focus ring is the global :focus-visible rule.
+ *
+ * [hidden] is honoured explicitly for the collapsed meta and status regions.
+ */
+
+.sb-list-tile {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "dot title status"
+    ". meta status";
+  align-items: center;
+  row-gap: var(--space-1);
+  column-gap: var(--space-2);
+  inline-size: 100%;
+  min-inline-size: 0;
+  /* 72 px master row: space-8 (64) + space-2 (8). */
+  min-block-size: calc(var(--space-8) + var(--space-2));
+  padding-inline: var(--space-4);
+  padding-block: var(--space-3);
+  background-color: var(--color-bg-surface);
+  transition: background-color var(--motion-fast) var(--easing-standard);
+}
+
+.sb-list-tile [hidden] {
+  display: none;
+}
+
+.sb-list-tile[role="button"] {
+  cursor: pointer;
+}
+
+/* Pointer hover on the activatable row (style-guide §19: hover on rows is
+ * color.bg.subtle). A row without an action is not a target and does not
+ * react. */
+.sb-list-tile[role="button"]:hover {
+  background-color: var(--color-bg-subtle);
+}
+
+/* 6 px status dot (cmp / list-tile master; no token step between space-1 (4)
+ * and space-2 (8)). */
+.sb-list-tile__dot {
+  grid-area: dot;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-status-success);
+}
+
+.sb-list-tile__title {
+  grid-area: title;
+  min-inline-size: 0;
+  /* type.body.small 13/400/18 (style-guide §3). */
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-list-tile__meta {
+  grid-area: meta;
+  min-inline-size: 0;
+  /* type.caption 11/400/14, tracking +1 % (style-guide §3). */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-list-tile__status {
+  grid-area: status;
+  /* type.label 12/600/16 (style-guide §3); the state word, never colour
+   * alone (style-guide §20 rule 3). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-secondary);
+  text-align: end;
+  white-space: nowrap;
+}

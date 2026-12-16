@@ -1,0 +1,28 @@
+/* cmp / section-label -> SectionLabel
+ *
+ * Master 464 x 20: a one-line overline, type.label 12/600/16 with +2 %
+ * tracking in color.text.secondary, uppercased (style-guide §3 type.label and
+ * §20 rule 5). Fluid width — the 464 is the master board, not a page width
+ * (NFR-63) — and the 20 px row is the 16 px line box plus one space-1 step;
+ * a label that wraps at 200 % text scaling grows the block instead of
+ * clipping (style-guide §7 rule 1).
+ */
+
+.sb-section-label {
+  display: block;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: calc(var(--space-4) + var(--space-1));
+}
+
+.sb-section-label__label {
+  margin: 0;
+  font-size: var(--type-label);
+  font-weight: 600;
+  /* type.label line height 16 over the 12 px size (style-guide §3). */
+  line-height: 1.3334;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}

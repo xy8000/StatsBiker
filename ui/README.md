@@ -262,3 +262,129 @@ imports) and share four assertions: `colourLiterals` (no `#hex` / `rgb()` /
 `tokens.generated.css` + `semantic.css` + the `base.css` layout properties),
 `readCss` (path relative to `ui/`) and `stripComments`. Fixtures for the
 components live in `ui/tests/fixtures/`; their copy comes from `t()`.
+
+## Bars, rows and chips (UI-05)
+
+Seven more contract components, one `src/components/<CodeName>.ts` + `.css` +
+`.test.ts` each, all light DOM and all rendered from props into fixed regions
+that `render()` owns (the children are built once and then only toggled with
+`hidden`, so the order of NFR-30 holds and nothing is re-created).
+
+| Component | Master | Role |
+|---|---|---|
+| `BottomBarTwoAction` | `cmp / bottom-bar-2` 390 × 88 | phone bar, two slots in fixed order: `slot-secondary`, `slot-primary` |
+| `BottomBarThreeAction` | `cmp / bottom-bar-3` 390 × 88 | phone bar, three slots: `slot-prev`, `slot-primary`, `slot-next` |
+| `SectionLabel` | `cmp / section-label` 464 × 20 | the 12/600 uppercase overline that names the block below it |
+| `ListTile` | `cmp / list-tile` 358 × 72 | row with dot, title, meta and a trailing status word |
+| `DeviceChip` | `cmp / device-chip` 96 × 20 | one live peripheral: status dot + label |
+| `StatusChip` | `cmp / chip-status` 120 × 24 | compact state word: `Synced`, `Pending`, `Ready` |
+| `EmptyState` | `cmp / empty-state` 358 × 180 | icon, title, body and one optional action |
+
+### Shared bar base — `lib/bottomBar.ts` + `lib/bottomBar.css`
+
+`SbBottomBar` holds the one slot behaviour behind both masters. A variant
+supplies its class name and its slot specs (`attr`, master slot name, emphasis
+role, catalogue key, default action name); the base builds one native
+`<button type="button">` per slot, in the master's order, once. Props per slot
+are `<attr>-label` and `<attr>-action`:
+
+* an **unset label** falls back to the master's sample from the catalogue
+  (`Back` / `Finish`; `Back` / `Start` / `Next`);
+* a label set to **`""` hides the slot** — the frames hide `slot-prev` on
+  every bar-3 copy (LIVE-12: the phone bar has no back control);
+* the sb-action **name defaults to the slot's own name** (`secondary`,
+  `primary`; `prev`, `next`) and a screen overrides it (`back`, `go`,
+  `pause`, `next` …). One click emits one bubbling `sb-action` with
+  `{ name }`; the slots are native buttons, so the browser provides the
+  keyboard activation and the label is the accessible name.
+
+The shared CSS carries the surface strip (1 px `--color-border-subtle` top
+rule, 16 px inset, 56 px `--density-control-height` slots), the 18/600 label
+(`--type-title-section`; responsive.md §8: the bar ramp by control height),
+the NFR-63 hit-target pseudo-element and the emphasis — primary from
+`--action-primary-*`, every other slot from `--action-secondary-*`
+(style-guide §8). Each variant's own CSS adds the slot layout only:
+`BottomBarTwoAction` anchors the drawn pair `132 | 26 | 200` to the right edge
+(`flex: 1 1 auto` + `max-inline-size: 132px`, `gap: 26px`, `flex: 0 0 200px`),
+`BottomBarThreeAction` gives all three slots `flex: 1 1 0` with an 8 px gap —
+114 each at 390, reproducing the master. The widths are constants, so a label
+change moves nothing.
+
+### Drawn geometry without a token step
+
+Every colour, type size, radius and motion value resolves from a token. Four
+master-drawn constants have no token step and are written as literals with a
+comment naming the master, the same way `FocusRing` repeats focus.md's 2 px
+ring pair: the **6 px** status dot (`ListTile`, `DeviceChip`, `StatusChip`),
+the bar's **132 / 26 / 200** (`BottomBarTwoAction`), the **120 px** chip pill
+minimum (`StatusChip`) and the **180 px** empty-state block (`EmptyState`).
+Everything else is `var(--…)` or a `calc()` of the space scale (e.g. the 72 px
+tile is `space-8 + space-2`, the 20 px chip height `space-4 + space-1`).
+
+### `SectionLabel`
+
+One `<h2>` overline with the `label` prop (default the master sample
+`Preferences`). Style-guide §20 rule 5 fixes the style: `--type-label` 12/600,
+line height 16, +2 % tracking, `text-transform: uppercase` — the DOM text
+stays the sentence-case catalogue string. The host is the heading for the
+block below it; the screen's `h1` is its header title. Fluid width, no fixed
+page width (NFR-63).
+
+### `ListTile`
+
+Regions in fixed order: `.sb-list-tile__dot` (6 px, `--color-status-success`,
+`aria-hidden`), `.sb-list-tile__title`, `.sb-list-tile__meta`,
+`.sb-list-tile__status`, laid out in a three-column grid whose first row is the
+title's line box — the dot is centred on that row, i.e. the title's cap
+centre (component-inventory 2026-12-12). Props `title` (master layer `name`),
+`meta`, `status` (master layer `status-label`) default to the catalogue
+samples; `meta` or `status` set to `""` hides that region, and hiding `status`
+hides the dot with it (a status is a dot plus a word). The `action` prop
+decides the interaction: set, the row is a button (`role="button"`,
+`tabindex="0"`, pointer cursor + the `--color-bg-subtle` hover of style-guide
+§19, and click, Enter and Space each emit one bubbling `sb-action`
+`{ name: action }`); unset, it is an inert row with no role, no tabindex and
+no event.
+
+### `DeviceChip` and `StatusChip`
+
+Both are display-only — no role, no tabindex, no click, no hover (style-guide
+§20 rule 6: chips are not buttons) — and each renders a 6 px `aria-hidden` dot
+followed by its label (`label` prop, catalogue sample default: `Kickr` /
+`Synced`).
+
+* `DeviceChip`: the dot is `--color-status-success` and the 12/400 label
+  `--color-text-secondary`; no fill or stroke of its own, `min-inline-size`
+  96 so a `role · product` label grows instead of clipping.
+* `StatusChip`: a `--radius-pill` pill in `--color-bg-raised` with the 12/600
+  label in `--color-text-secondary` at x 22 (12 px inset + 6 px dot + 4 px
+  gap). The contract binds only those two colours, so the dot is
+  `currentColor` — the state word carries the meaning and `SyncStateChip` is
+  the state-coloured family. The 120 px master width is a minimum: a short
+  word keeps the stretched pill the contract notes, a longer one grows and an
+  overlong one ends in an ellipsis.
+
+### `EmptyState`
+
+Regions in fixed order: the 24 px circle-and-slash `<svg>` (`aria-hidden`,
+`stroke="currentColor"`, colour from `--color-text-secondary`), an `<h2>`
+title (15/600, `--color-text-primary`), a `<p>` body (13/400,
+`--color-text-secondary`) and the optional action. `title` and `body` default
+to the catalogue samples; `body` set to `""` hides the line without leaving a
+hole. The action is a native `<button type="button">` in
+`--color-accent-brand` at 13/600, sized to `--density-target-min`, and it is
+hidden until `action-label` is set (the master ships the action hidden):
+one click emits one bubbling `sb-action` with `{ name: actionName }`
+(`action-name`, default `action`). The block is 358 wide fluid, at least the
+master's 180 high, with the 48 px top inset (`--space-7`) kept.
+
+### Catalogue additions — `src/copy/strings.ts`
+
+`components.bottomBarTwoAction`, `components.bottomBarThreeAction`,
+`components.sectionLabel`, `components.listTile`, `components.deviceChip`,
+`components.statusChip` and `components.emptyState` carry the masters'
+samples. `emptyState.actionLabel` (`Clear filter`) is the sample a screen
+passes when it draws the optional action — not a fallback, because the slot
+ships hidden. Fixtures live in `ui/tests/fixtures/{bottom-bar-two-action,
+bottom-bar-three-action,section-label,list-tile,device-chip,status-chip,
+empty-state}.ts` and import their copy through `t()`.

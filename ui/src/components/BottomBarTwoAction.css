@@ -1,0 +1,30 @@
+/* cmp / bottom-bar-2 -> BottomBarTwoAction
+ *
+ * Master 390 x 88: slot-secondary (fill, capped at 132) | 26 | slot-primary
+ * (fixed 200), the pair anchored to the right edge — 16 | 132 | 26 | 200 | 16
+ * (responsive.md §8; component-inventory 2026-12-12). Those three numbers are
+ * the master's drawn constants and have no token step; the bar's own box, the
+ * slot box and the primary/secondary emphasis are lib/bottomBar.css.
+ *
+ * The widths are constants, so a label change moves nothing (NFR-30). The bar
+ * itself is fluid: at 1920 the pair stays together at the right edge, and
+ * below 390 the secondary absorbs the shrink while the primary holds 200
+ * (62 at the 320 floor, 16 | 62 | 26 | 200 | 16 — responsive.md §8). Below
+ * 320 the secondary's label clips: the design file's label-fit limit is
+ * ~310, and the wrap that would serve is not modelled there either.
+ */
+
+.sb-bottom-bar-two-action {
+  justify-content: flex-end;
+  gap: 26px;
+}
+
+.sb-bottom-bar-two-action .sb-bottom-bar__slot--secondary {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 132px;
+}
+
+.sb-bottom-bar-two-action .sb-bottom-bar__slot--primary {
+  flex: 0 0 200px;
+}
