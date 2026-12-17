@@ -19,6 +19,7 @@ import {
 import { t } from "./copy/strings";
 import { createFixtureTransport } from "./fixtures/transport";
 import { capabilities, setTransport, type SessionStateDto, type Transport } from "./ipc";
+import { APP_VERSION } from "./version.generated";
 
 const flush = async (turns = 20): Promise<void> => {
   for (let i = 0; i < turns; i += 1) await Promise.resolve();
@@ -413,6 +414,28 @@ describe("app shell error state", () => {
     await flush();
     expect(shell.error).toBeNull();
     expect(screen(shell, "sb-screen-home")).toBe(true);
+  });
+});
+
+describe("app shell footer (version)", () => {
+  it("shows the app name and the version exported from the one version source", async () => {
+    const shell = createShell({ fixture: "default" });
+    await flush();
+
+    const footer = shell.querySelector<HTMLElement>("footer.sb-app-shell__footer");
+    expect(footer).not.toBeNull();
+    expect(footer?.querySelector(".sb-app-shell__name")?.textContent).toBe(t("app.name"));
+    expect(footer?.querySelector(".sb-app-shell__version")?.textContent).toBe(
+      `${t("app.footer.version")} ${APP_VERSION}`
+    );
+  });
+
+  it("stays visible in the error state (no bridge and no fixture)", async () => {
+    const shell = createShell();
+    await flush();
+
+    expect(shell.error).not.toBeNull();
+    expect(shell.querySelector("footer.sb-app-shell__footer")?.textContent).toContain(APP_VERSION);
   });
 });
 

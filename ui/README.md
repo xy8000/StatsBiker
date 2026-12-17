@@ -497,9 +497,10 @@ failed `session_state` poll.
 
 ### Catalogue additions — `src/copy/strings.ts`
 
-`app.error.{title, body, retry}` for the error state and the screen titles
-`screens.home.title`, `screens.workout.title`, `screens.summary.title`
-(`Ride complete`), `screens.chooseWorkout.choose` used by the placeholders.
+`app.error.{title, body, retry}` for the error state, `app.footer.version` for
+the shell footer, and the screen titles `screens.home.title`,
+`screens.workout.title`, `screens.summary.title` (`Ride complete`),
+`screens.chooseWorkout.choose` used by the placeholders.
 
 ## 01 Home (UI-07)
 
@@ -1255,3 +1256,19 @@ must keep 0 px movement (NFR-27).
 * type-checking covers `e2e/` through `ui/tsconfig.json` (`npm run check`);
 * specs never sleep (`waitForTimeout`): they wait on a visible locator or an
   `expect` — the Playwright config keeps `retries: 0`.
+### The version in the footer — `src/version.generated.ts`
+
+The shell footer shows the app name and the version the build was cut from.
+The version is **never** typed in the UI: it comes from the one version source,
+`[workspace.package] version` in the root `Cargo.toml`, via
+`ui/src/version.generated.ts` — a generated file (never hand-edit it) written by
+
+```sh
+python3 scripts/export-version.py           # from the repository root
+python3 scripts/export-version.py --check   # CI: fail if it is stale
+```
+
+so the footer, the `statsbiker --version` flag and the release tag `vX.Y.Z` all
+name the same number. `ui/tests/version-source.test.ts` pins the wiring: the
+export equals `Cargo.toml`, and neither `tauri.conf.json` nor `package.json`
+carries a second `version` field.

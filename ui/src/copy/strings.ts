@@ -17,6 +17,12 @@ export const strings = {
       title: "Could not reach the app shell",
       body: "The desktop bridge did not answer.",
       retry: "Retry"
+    },
+    // The shell footer (release card): the app name and the version the build
+    // was cut from. The version itself is never typed here — it is the one
+    // version source in the root Cargo.toml, exported to version.generated.ts.
+    footer: {
+      version: "Version"
     }
   },
   common: {

@@ -1,0 +1,354 @@
+name: release
+
+# Cuts a StatsBiker laptop release: bumps the one version source, tags the
+# release commit vX.Y.Z, builds the Tauri laptop app in release mode on Ubuntu,
+# packages the runnable artifact and attaches it to the GitHub Release named
+# vX.Y.Z with the notes for the commits since the previous tag.
+#
+# ── Versioning (operator rule, 2026-12-16) ──────────────────────────────────
+# The app starts at 0.0.1 and counts UP patch by patch: 0.0.2, 0.0.3, …
+# The PATCH number increments automatically on every release. MINOR and MAJOR
+# are never touched automatically:
+#   • patch  — the default; `bump: patch` needs no input at all.
+#   • minor  — a manual dispatch only: `bump: minor` or an explicit `version`
+#              such as 0.1.0 (the patch restarts at 0).
+#   • major  — a manual dispatch with `bump: major` or an explicit `version`
+#              such as 1.0.0, AND `approve_major: true`. Without that explicit
+#              operator approval the version job refuses and nothing is tagged
+#              or published (docs/requirements.md §1: the product is 0.x minors
+#              only, there is no automatic 1.0).
+# scripts/release-version.py owns the rule; its self-test runs in ci.yml and at
+# the top of the version job.
+#
+# ── ONE version source ──────────────────────────────────────────────────────
+# The version lives in exactly one place: `[workspace.package] version` in the
+# root Cargo.toml.
+#   • Every crate inherits it (`version.workspace = true`), so
+#     `env!("CARGO_PKG_VERSION")` — Tauri's package_info.version and the
+#     `statsbiker --version` flag — reports it. apps/laptop/src-tauri/
+#     tauri.conf.json carries no `version` of its own: Tauri falls back to the
+#     Cargo.toml version (tauri-utils Config::version: "If removed the version
+#     number from Cargo.toml is used").
+#   • Cargo.lock repeats the version of every workspace member; the bump
+#     rewrites those lines too (same result as `cargo metadata`).
+#   • ui/src/version.generated.ts is exported from the same manifest by
+#     scripts/export-version.py and rendered in the shell footer, so the app
+#     shows the number the tag names (v0.0.X ↔ footer "Version 0.0.X").
+# The bump writes Cargo.toml, Cargo.lock, ui/src/version.generated.ts and
+# CHANGELOG.md in ONE commit and puts the tag vX.Y.Z on that commit.
+#
+# ── main and the release commit ─────────────────────────────────────────────
+# The version job pushes the release commit (`chore(release): vX.Y.Z`) and the
+# tag to main. That is the one automated commit the workflow writes to main;
+# every code change still lands through a pull request. The push uses
+# GITHUB_TOKEN, so it does not re-trigger CI (deliberately: the commit only
+# bumps the version, the regenerated files and the CHANGELOG).
+# If the build fails after the tag was created, fix the cause on main and
+# dispatch again with `rebuild_tag: vX.Y.Z` (or re-run the failed jobs of the
+# run): the tag is not created twice.
+#
+# ── Triggers ────────────────────────────────────────────────────────────────
+#   • workflow_dispatch (Actions → release → Run workflow): bump, tag, build,
+#     publish. `rebuild_tag` rebuilds and publishes an existing tag without a
+#     version change.
+#   • push of a v* tag: the paperless_scanner pattern — build and publish the
+#     pushed tag. The build job refuses a tag whose name is not the version in
+#     Cargo.toml, so a tag and the one version source can never disagree.
+#
+# ── Scope ───────────────────────────────────────────────────────────────────
+# Linux laptop (x86_64) first: a tarball with the `statsbiker` binary (built
+# with `--features shell,ble`), README, licences and a sha256 checksum.
+# Windows and Android follow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version bump: patch (default) increments 0.0.X automatically; minor and major are manual only"
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      version:
+        description: "Explicit X.Y.Z version for a manual minor/major release (e.g. 0.1.0); overrides bump"
+        required: false
+        type: string
+        default: ""
+      approve_major:
+        description: "Operator approval for a MAJOR bump (e.g. 1.0.0) — the bump is refused without it"
+        type: boolean
+        default: false
+      rebuild_tag:
+        description: "Existing tag to rebuild and publish without changing the version (e.g. v0.0.1); overrides bump/version"
+        required: false
+        type: string
+        default: ""
+  push:
+    tags: ["v*"]
+
+# Two releases at a time would race on main and on the tag: queue, never cancel.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  # Read by default; the jobs that write the release branch say so explicitly.
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # Dispatch only: resolve the next version, bump the one source, write the
+  # CHANGELOG entry, commit, tag and push. No Rust toolchain needed — seconds,
+  # not minutes — so a refused MAJOR bump fails before anything is built.
+  version:
+    name: version (bump, changelog, commit, tag)
+    if: github.event_name == 'workflow_dispatch' && inputs.rebuild_tag == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - name: Releases are cut from main only
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::a release is cut from main, not from ${GITHUB_REF}"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          # Full history: the tags of every earlier release are the range
+          # boundary of the release notes.
+          fetch-depth: 0
+
+      - name: Identity of the release commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Resolve the next version (scripts/release-version.py)
+        id: resolve
+        env:
+          BUMP: ${{ inputs.bump }}
+          VERSION: ${{ inputs.version }}
+          APPROVE_MAJOR: ${{ inputs.approve_major }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release-version.py --self-test
+          current="$(python3 scripts/release-version.py current)"
+          echo "current version (Cargo.toml): ${current}"
+          args=(--current "$current" --bump "$BUMP")
+          if [ -n "$VERSION" ]; then
+            args+=(--version "$VERSION")
+          fi
+          if [ "$APPROVE_MAJOR" = "true" ]; then
+            args+=(--approve-major)
+          fi
+          next="$(python3 scripts/release-version.py compute "${args[@]}")"
+          tag="v${next}"
+          if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
+            echo "::error::tag ${tag} already exists — dispatch again with rebuild_tag=${tag} to rebuild it, or let the next patch number follow"
+            exit 1
+          fi
+          echo "next version: ${tag}"
+          echo "version=${next}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+      - name: Bump the one version source and its derived files
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release-version.py set "$VERSION"
+          python3 scripts/export-version.py
+          python3 scripts/release-notes.py --tag "$TAG" --prepend CHANGELOG.md
+          git add Cargo.toml Cargo.lock ui/src/version.generated.ts CHANGELOG.md
+          # Nothing else may ride along in the release commit.
+          git status --short
+          git diff --cached --stat
+          unexpected="$(git status --porcelain | grep -v -E ' (Cargo\.toml|Cargo\.lock|ui/src/version\.generated\.ts|CHANGELOG\.md)$' || true)"
+          if [ -n "$unexpected" ]; then
+            echo "::error::unexpected changes would be left out of the release commit:"
+            printf '%s\n' "$unexpected"
+            exit 1
+          fi
+
+      - name: Commit, tag and push the release commit
+        env:
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          git commit -m "chore(release): ${TAG}"
+          git tag -a "$TAG" -m "StatsBiker ${TAG}"
+          git --no-pager log --oneline -1
+          # main must be a fast-forward: if it moved since the checkout the push
+          # is rejected and the release is retried, never force-pushed.
+          git push origin "HEAD:refs/heads/main"
+          git push origin "refs/tags/${TAG}"
+
+  # Build the release from the tag (dispatch: the tag the version job just
+  # pushed; a pushed v* tag: that tag; rebuild_tag: that existing tag).
+  build:
+    name: build, package and verify (linux x86_64)
+    needs: version
+    if: ${{ !cancelled() && (needs.version.result == 'success' || needs.version.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.tag || inputs.rebuild_tag || github.ref_name }}
+          fetch-depth: 0
+
+      - name: Tag and the one version source must agree
+        id: version
+        env:
+          TAG: ${{ needs.version.outputs.tag || inputs.rebuild_tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          case "$TAG" in
+            v*) ;;
+            *)
+              echo "::error::tag '${TAG}' does not start with 'v'"
+              exit 1
+              ;;
+          esac
+          python3 scripts/release-version.py check --tag "$TAG"
+          python3 scripts/export-version.py --check
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      # Same system libraries as the `shell` job of architecture.yml (webkit2gtk
+      # 4.1, gtk3), plus libdbus for the BLE adapter that the release build
+      # carries (`--features shell,ble`).
+      - name: System libraries for Tauri v2 (webkit2gtk 4.1) and BlueZ (btleplug)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
+            librsvg2-dev libssl-dev libdbus-1-dev pkg-config
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      # generate_context! reads frontendDist (ui/dist) at compile time; the
+      # steps are the ones of the `shell` job in architecture.yml.
+      - name: Build ui/dist (the shell's frontendDist)
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+
+      - name: The version the tag names is in the built web bundle
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          if ! grep -q "${VERSION}" ui/dist/assets/*.js; then
+            echo "::error::ui/dist does not carry version ${VERSION}"
+            exit 1
+          fi
+          echo "ui/dist carries version ${VERSION}"
+
+      - name: Build the laptop app in release mode (shell + BLE trainer)
+        run: cargo build --release --locked -p sb-shell-laptop --features shell,ble
+
+      - name: Package the runnable artifact
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          name="statsbiker-${VERSION}-linux-x86_64"
+          stage="$(mktemp -d)"
+          mkdir -p "$stage/${name}"
+          # The cargo binary carries the crate name; the product is StatsBiker.
+          install -m 0755 target/release/sb-shell-laptop "$stage/${name}/statsbiker"
+          cp README.md LICENSE-MIT LICENSE-APACHE "$stage/${name}/"
+          tar -C "$stage" -czf "${name}.tar.gz" "${name}"
+          mkdir -p dist
+          mv "${name}.tar.gz" dist/
+          (cd dist && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
+          ls -l dist
+
+      - name: Verify the packaged binary reports the release version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          name="statsbiker-${VERSION}-linux-x86_64"
+          stage="$(mktemp -d)"
+          tar -C "$stage" -xzf "dist/${name}.tar.gz"
+          reported="$("$stage/${name}/statsbiker" --version)"
+          echo "packaged binary reports: ${reported}"
+          if [ "$reported" != "StatsBiker ${VERSION}" ]; then
+            echo "::error::the packaged binary reports '${reported}', the tag names v${VERSION}"
+            exit 1
+          fi
+          (cd dist && sha256sum -c "${name}.tar.gz.sha256")
+
+      - name: Release notes from the commits since the previous tag
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: python3 scripts/release-notes.py --tag "$TAG" --out release-notes.md
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: dist/*
+          retention-days: 7
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: release-notes.md
+          retention-days: 7
+
+  # Publish only when the build is green: a red build blocks the release
+  # (NFR-64).
+  release:
+    name: publish the GitHub release
+    needs: [version, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.version.result == 'success' || needs.version.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: notes
+
+      - name: Publish vX.Y.Z with the tarball, its checksum and the notes
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.build.outputs.tag }}
+          name: ${{ needs.build.outputs.tag }}
+          body_path: notes/release-notes.md
+          files: |
+            dist/*.tar.gz
+            dist/*.sha256
+          fail_on_unmatched_files: true
+          generate_release_notes: false
