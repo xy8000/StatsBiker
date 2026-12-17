@@ -1,0 +1,114 @@
+/* cmp / dialog — form -> DialogForm
+ *
+ * Master 406 x 274: the card on color.bg.raised with radius.lg and a 1 px
+ * color.border.subtle outline (style-guide §18). Head with the title 18/600
+ * (--type-title-section) and the close glyph 12/600 (--type-label), the body
+ * line 15/400 on color.text.secondary (style-guide §18: "a description of at
+ * most three lines in type.body on text.secondary") and the action row with
+ * the contract action buttons side by side, 8 px apart, each filling half the
+ * row; a row without a secondary action shows the primary across the full
+ * width (the master's row-single).
+ *
+ * Fluid width: the card grows to the master's 406 px at the laptop and fills
+ * the phone column (358 at 390 with the screen's 16 px inset) — the scrim and
+ * the inset belong to the calling screen. No page width is fixed here.
+ *
+ * [hidden] is honoured explicitly for the collapsed close control, body line
+ * and action buttons.
+ */
+
+.sb-dialog-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  inline-size: 100%;
+  /* 406 px card master (cmp / dialog — form); narrower on the phone column. */
+  max-inline-size: 406px;
+  min-inline-size: 0;
+  padding: var(--space-4);
+  background-color: var(--color-bg-raised);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  color: var(--color-text-primary);
+}
+
+.sb-dialog-form [hidden] {
+  display: none;
+}
+
+.sb-dialog-form__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-dialog-form__title {
+  margin: 0;
+  min-inline-size: 0;
+  font-size: var(--type-title-section);
+  font-weight: 600;
+  /* 24 px line box over the 18 px section-title step. */
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* 44 x 44 hit area around the 12 px glyph (NFR-63 target floor). */
+.sb-dialog-form__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  inline-size: 44px;
+  block-size: 44px;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--easing-standard);
+}
+
+.sb-dialog-form__close-glyph {
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.sb-dialog-form__body {
+  margin: 0;
+  font-size: var(--type-body);
+  font-weight: 400;
+  /* type.body 15/22 (style-guide §3). */
+  line-height: 1.4667;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The master's body slot: a region under the text body line the calling
+ * screen fills with its own board (DSN-14's frozen figure, the lead-in
+ * track); empty, it collapses out of the flex gap. */
+.sb-dialog-form__slot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sb-dialog-form__slot:empty {
+  display: none;
+}
+
+.sb-dialog-form__actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-block-start: var(--space-1);
+}
+
+/* Side-by-side actions share the row (the master's 159 + 8 + 159 split);
+ * a lone action is the full-width row-single. */
+.sb-dialog-form__actions > * {
+  flex: 1 1 0;
+  min-inline-size: 0;
+}

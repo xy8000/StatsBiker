@@ -1,0 +1,276 @@
+// <sb-zone-progress-bar> tests (UI-11; LIVE-11, WKT-26, style-guide §15).
+//
+// The token lint scans this file too (it sits under ui/src): no colour literal
+// and no custom-property reference in the source — the stylesheet contract
+// lives in ui/tests/ride-instruments-css.test.ts.
+
+import { afterEach, describe, expect, it } from "vitest";
+import { t } from "../copy/strings";
+import {
+  ZoneProgressBar,
+  barGeometry,
+  type ZoneBarInput
+} from "./ZoneProgressBar";
+
+const flush = async (turns = 6): Promise<void> => {
+  for (let i = 0; i < turns; i += 1) await Promise.resolve();
+};
+
+// The 04 Workout (gauge) master's bar: alternating work and recovery blocks.
+interface MutableSegment {
+  zone: string;
+  durationS: number;
+}
+
+function segments(): MutableSegment[] {
+  return [
+    { zone: "z2", durationS: 600 },
+    { zone: "z4", durationS: 600 },
+    { zone: "z2", durationS: 180 },
+    { zone: "z4", durationS: 600 },
+    { zone: "z2", durationS: 180 },
+    { zone: "z4", durationS: 600 },
+    { zone: "z1", durationS: 300 }
+  ];
+}
+
+function input(overrides: Partial<ZoneBarInput> = {}): ZoneBarInput {
+  return {
+    segments: segments(),
+    progressPermille: 0,
+    freeRide: false,
+    ...overrides
+  };
+}
+
+function create(props: Record<string, unknown> = {}): ZoneProgressBar {
+  const element = document.createElement("sb-zone-progress-bar") as ZoneProgressBar;
+  element.applyProps(props);
+  document.body.appendChild(element);
+  return element;
+}
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+describe("zone progress bar geometry (LIVE-11)", () => {
+  it("makes segment widths proportional to durationS", () => {
+    const geometry = barGeometry(
+      input({
+        segments: [
+          { zone: "z2", durationS: 300 },
+          { zone: "z4", durationS: 600 },
+          { zone: "z1", durationS: 1200 }
+        ]
+      })
+    );
+
+    expect(geometry.segments.map((segment) => segment.durationS)).toEqual([300, 600, 1200]);
+    expect(geometry.segments.map((segment) => segment.sharePermille)).toEqual([
+      142.9, 285.7, 571.4
+    ]);
+    // A 20-minute block is four times as wide as a 5-minute one (LIVE-11).
+    const wide = geometry.segments[2];
+    const narrow = geometry.segments[0];
+    expect((wide?.sharePermille ?? 0) / (narrow?.sharePermille ?? 1)).toBeCloseTo(4, 2);
+  });
+
+  it("shares the plan's per-mille in plan order and skips zero-length blocks", () => {
+    const geometry = barGeometry(
+      input({
+        segments: [
+          { zone: "z2", durationS: 600 },
+          { zone: "z3", durationS: 0 },
+          { zone: "z4", durationS: 600 }
+        ]
+      })
+    );
+
+    expect(geometry.segments).toHaveLength(2);
+    expect(geometry.segments.map((segment) => segment.index)).toEqual([0, 1]);
+    expect(geometry.segments.map((segment) => segment.zone)).toEqual(["z2", "z4"]);
+    expect(geometry.segments.map((segment) => segment.sharePermille)).toEqual([500, 500]);
+  });
+
+  it("whitens the completed share of each segment only", () => {
+    const geometry = barGeometry(
+      input({
+        segments: [
+          { zone: "z2", durationS: 300 },
+          { zone: "z4", durationS: 600 },
+          { zone: "z1", durationS: 900 }
+        ],
+        // 30 % of 1800 s = 540 s: the first block is done, 240 s of the second.
+        progressPermille: 300
+      })
+    );
+
+    expect(geometry.segments.map((segment) => segment.completedPermille)).toEqual([
+      1000, 400, 0
+    ]);
+  });
+
+  it("holds the completed share at the ends of the plan", () => {
+    const none = barGeometry(input({ progressPermille: 0 }));
+    expect(none.segments.every((segment) => segment.completedPermille === 0)).toBe(true);
+
+    const all = barGeometry(input({ progressPermille: 1000 }));
+    expect(all.segments.every((segment) => segment.completedPermille === 1000)).toBe(true);
+
+    const overflow = barGeometry(input({ progressPermille: 1400 }));
+    expect(overflow.progressPermille).toBe(1000);
+    expect(overflow.segments.every((segment) => segment.completedPermille === 1000)).toBe(true);
+  });
+
+  it("renders nothing for an empty or zero-length plan", () => {
+    expect(barGeometry(input({ segments: [] })).segments).toEqual([]);
+    expect(
+      barGeometry(input({ segments: [{ zone: "z2", durationS: 0 }] })).segments
+    ).toEqual([]);
+  });
+
+  it("is a neutral elapsed bar on a free ride, with no plan segments", () => {
+    const geometry = barGeometry(
+      input({ freeRide: true, progressPermille: 420, segments: segments() })
+    );
+    expect(geometry.freeRide).toBe(true);
+    expect(geometry.segments).toEqual([]);
+    expect(geometry.elapsedPermille).toBe(420);
+  });
+});
+
+describe("<sb-zone-progress-bar> element", () => {
+  it("renders one segment per plan block, coloured by its zone word", async () => {
+    const element = create({ segments: segments(), progressPermille: 0, freeRide: false });
+    await flush();
+
+    expect(element.classList.contains("sb-zone-progress-bar")).toBe(true);
+    expect(element.getAttribute("role")).toBe("img");
+    expect(element.getAttribute("aria-label")).toBe(t("components.zoneProgressBar.label"));
+    expect(element.getAttribute("data-state")).toBe("workout");
+
+    const children = [...element.children];
+    expect(children.map((child) => child.className)).toEqual(
+      segments().map(() => "sb-zone-progress-bar__segment")
+    );
+    expect(children.map((child) => child.getAttribute("data-zone"))).toEqual([
+      "z2",
+      "z4",
+      "z2",
+      "z4",
+      "z2",
+      "z4",
+      "z1"
+    ]);
+    expect(children.map((child) => child.getAttribute("data-index"))).toEqual([
+      "0",
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6"
+    ]);
+  });
+
+  it("carries the duration as the segment's flex-grow (time-proportional)", async () => {
+    const element = create({ segments: segments() });
+    await flush();
+
+    const grows = [...element.children].map((child) =>
+      (child as HTMLElement).style.getPropertyValue("flex-grow")
+    );
+    expect(grows).toEqual(["600", "600", "180", "600", "180", "600", "300"]);
+  });
+
+  it("recolours only the segment whose zone changed", async () => {
+    const element = create({ segments: segments() });
+    await flush();
+    const before = [...element.children].map((child) => ({
+      zone: child.getAttribute("data-zone"),
+      grow: (child as HTMLElement).style.getPropertyValue("flex-grow")
+    }));
+
+    const changed = segments();
+    const target = changed[3];
+    if (target !== undefined) target.zone = "z5";
+    element.segments = changed;
+    await flush();
+
+    const after = [...element.children].map((child) => ({
+      zone: child.getAttribute("data-zone"),
+      grow: (child as HTMLElement).style.getPropertyValue("flex-grow")
+    }));
+    expect(after).toHaveLength(before.length);
+    expect(after[3]?.zone).toBe("z5");
+    expect(after.filter((_entry, position) => position !== 3)).toEqual(
+      before.filter((_entry, position) => position !== 3)
+    );
+  });
+
+  it("draws the completed overlay inside each segment with the ridden share", async () => {
+    const element = create({
+      segments: [
+        { zone: "z2", durationS: 300 },
+        { zone: "z4", durationS: 600 },
+        { zone: "z1", durationS: 900 }
+      ],
+      progressPermille: 300
+    });
+    await flush();
+
+    const overlays = [...element.querySelectorAll(".sb-zone-progress-bar__completed")];
+    expect(overlays).toHaveLength(3);
+    expect(overlays.map((node) => (node as HTMLElement).style.getPropertyValue("width"))).toEqual([
+      "100%",
+      "40%",
+      "0%"
+    ]);
+    // One overlay per segment, inside it.
+    expect(overlays.map((node) => node.parentElement?.getAttribute("data-zone"))).toEqual([
+      "z2",
+      "z4",
+      "z1"
+    ]);
+  });
+
+  it("renders the neutral elapsed bar on a free ride", async () => {
+    const element = create({ freeRide: true, progressPermille: 420, segments: segments() });
+    await flush();
+
+    expect(element.getAttribute("data-state")).toBe("free-ride");
+    expect(element.hasAttribute("free-ride")).toBe(true);
+    expect([...element.children].map((child) => child.className)).toEqual([
+      "sb-zone-progress-bar__elapsed"
+    ]);
+    expect(element.querySelectorAll(".sb-zone-progress-bar__segment")).toHaveLength(0);
+    expect(
+      (element.querySelector(".sb-zone-progress-bar__elapsed") as HTMLElement).style.getPropertyValue(
+        "width"
+      )
+    ).toBe("42%");
+  });
+
+  it("draws no text of its own (style-guide §15: no labels, no ticks)", async () => {
+    const element = create({ segments: segments(), progressPermille: 500 });
+    await flush();
+    expect(element.textContent).toBe("");
+  });
+
+  it("reads its attributes and reflects progress/free-ride", async () => {
+    const element = document.createElement("sb-zone-progress-bar") as ZoneProgressBar;
+    element.setAttribute("progress-permille", "250");
+    element.setAttribute("free-ride", "");
+    document.body.appendChild(element);
+    await flush();
+
+    expect(element.progressPermille).toBe(250);
+    expect(element.freeRide).toBe(true);
+
+    element.freeRide = false;
+    await flush();
+    expect(element.hasAttribute("free-ride")).toBe(false);
+    expect(element.getAttribute("data-state")).toBe("workout");
+  });
+});

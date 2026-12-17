@@ -1,0 +1,134 @@
+/* cmp / notice-badge -> NoticeBadge
+ *
+ * Variant family Tone = danger | info | success | warning, 44 x 44 (contract).
+ * Anatomy from component-inventory 2026-12-12: the 26 x 26 icon at 9, 9 holds
+ * the 23 x 21 tone-filled triangle and the 18/600 mark in color.bg.canvas;
+ * the count pill (20 x 20, radius full) sits at 25, -4 in color.bg.raised with
+ * its 12/600 label in the tone; the cleared token (22 x 22, radius full, at
+ * 9, 9) replaces the icon in the DSN-03 Resolved state.
+ *
+ * Geometry literals (44, 26, 23, 21, 9, 20, -4, 22, 5, 2) are the master's
+ * drawn boxes with no token step — the FocusRing precedent. Every colour and
+ * type step resolves from the token layer; Tone = info uses
+ * color.text.secondary (the variant's token list carries no status.info).
+ */
+
+.sb-notice-badge {
+  display: inline-flex;
+  inline-size: 44px;
+  block-size: 44px;
+}
+
+.sb-notice-badge [hidden] {
+  display: none;
+}
+
+.sb-notice-badge__button {
+  position: relative;
+  display: block;
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.sb-notice-badge__icon {
+  position: absolute;
+  inset-block-start: 9px;
+  inset-inline-start: 9px;
+  display: block;
+  inline-size: 26px;
+  block-size: 26px;
+}
+
+.sb-notice-badge__triangle {
+  display: block;
+  inline-size: 23px;
+  block-size: 21px;
+  margin-inline-start: 1px;
+}
+
+.sb-notice-badge__triangle-path {
+  fill: var(--color-status-warning);
+  stroke: var(--color-status-warning);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+}
+
+.sb-notice-badge[data-tone="danger"] .sb-notice-badge__triangle-path {
+  fill: var(--color-status-danger);
+  stroke: var(--color-status-danger);
+}
+
+.sb-notice-badge[data-tone="success"] .sb-notice-badge__triangle-path {
+  fill: var(--color-status-success);
+  stroke: var(--color-status-success);
+}
+
+.sb-notice-badge[data-tone="info"] .sb-notice-badge__triangle-path {
+  fill: var(--color-text-secondary);
+  stroke: var(--color-text-secondary);
+}
+
+/* The mark `!` 18/600 on the triangle's centroid; 18 px is the section title
+ * step (--type-title-section) over the 18 px box the master draws it in. */
+.sb-notice-badge__mark {
+  position: absolute;
+  inset-block-start: 5px;
+  inset-inline: 0;
+  font-size: var(--type-title-section);
+  font-weight: 600;
+  line-height: 1;
+  text-align: center;
+  color: var(--color-bg-canvas);
+}
+
+/* Count pill 20 x 20 radius 10 at 25, -4 of the 44 x 44 box. */
+.sb-notice-badge__count {
+  position: absolute;
+  inset-block-start: -4px;
+  inset-inline-end: -1px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 20px;
+  block-size: 20px;
+  border-radius: var(--radius-full);
+  background-color: var(--color-bg-raised);
+  /* type.label 12/600 (style-guide §3). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1;
+  color: var(--color-status-warning);
+}
+
+.sb-notice-badge[data-tone="danger"] .sb-notice-badge__count {
+  color: var(--color-status-danger);
+}
+
+.sb-notice-badge[data-tone="success"] .sb-notice-badge__count {
+  color: var(--color-status-success);
+}
+
+.sb-notice-badge[data-tone="info"] .sb-notice-badge__count {
+  color: var(--color-text-secondary);
+}
+
+/* Cleared token 22 x 22 radius 11 at 9, 9; 11/600 in color.text.secondary. */
+.sb-notice-badge__cleared {
+  position: absolute;
+  inset-block-start: 9px;
+  inset-inline-start: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 22px;
+  block-size: 22px;
+  border-radius: var(--radius-full);
+  background-color: var(--color-bg-raised);
+  /* type.caption 11/400 floor; the token is a badge count, drawn 11/600. */
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: 1;
+  color: var(--color-text-secondary);
+}

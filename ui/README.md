@@ -402,8 +402,8 @@ shell reads is the dev harness below.
 |---|---|---|---|---|
 | `home` | `src/screens/Home.ts` | `<sb-screen-home>` | — (root) | **UI-07 (`01 Home`) — landed** |
 | `choose` | `src/screens/ChooseWorkout.ts` | `<sb-screen-choose-workout>` | `home` | UI-09 (`02 Choose workout`) |
-| `preRide` | `src/screens/PreRideCheck.ts` | `<sb-screen-pre-ride-check>` | `choose` | UI-10 (`03 Pre-ride check`) |
-| `workout` | `src/screens/Workout.ts` | `<sb-screen-workout>` | `preRide` | UI-11…UI-14 (`04 Workout`) |
+| `preRide` | `src/screens/PreRideCheck.ts` | `<sb-screen-pre-ride-check>` | `choose` | **UI-10 (`03 Pre-ride check`) — landed** |
+| `workout` | `src/screens/Workout.ts` | `<sb-screen-workout>` | `preRide` | **UI-12 + UI-13 (`04 Workout` gauge screen and control zone) — landed**; notices UI-14 |
 | `summary` | `src/screens/Summary.ts` | `<sb-screen-summary>` | `home` | UI-15/UI-16 (`05 Summary`) |
 
 `ROUTE_TABLE` holds the flow order with each route's back edge; `SCREENS`
@@ -476,11 +476,15 @@ npm run build && npx vite preview --port 4173 # the built dist, same query
 | Parameter | Values | Meaning |
 |---|---|---|
 | `route` | `home`, `choose`, `preRide`, `workout`, `summary` | start route (default `home`) |
-| `fixture` | a set name from `FIXTURE_SETS` (`default`) | answer ipc from the fixtures for this mount |
+| `fixture` | a set name from `FIXTURE_SETS` (`default`, `notice`) | answer ipc from the fixtures for this mount |
 
 An unknown route or fixture shows the error state with the diagnostic in its
 body. `parseHarness(search)` reads the query; the shell's `route` and
-`fixture` attributes are the seam tests use.
+`fixture` attributes are the seam tests use. `notice` (UI-14) answers the same
+ride with one actionable, standing warning notice raised at the fixture's
+`elapsedMs` (`session-state-notice.json`): `?route=workout&fixture=notice`
+shows the notice dialog open with its 8 s caption and the standing row behind
+it.
 
 ### The error state
 
@@ -496,72 +500,6 @@ failed `session_state` poll.
 `app.error.{title, body, retry}` for the error state and the screen titles
 `screens.home.title`, `screens.workout.title`, `screens.summary.title`
 (`Ride complete`), `screens.chooseWorkout.choose` used by the placeholders.
-
-## Browser harness — `e2e/` (PW-01)
-
-The Playwright harness (Q24 = Playwright mandatory, Chromium only) runs over
-the **built** `dist/` served by `vite preview` on the fixed local port 4173 —
-no Tauri webview, no Rust build, no BLE, no `window.__TAURI__`. The app boots
-on the UI-06 fixture transport (`?route=…&fixture=default`).
-
-```sh
-cd ui
-./node_modules/.bin/playwright install chromium   # once; CI uses --with-deps
-npm run build                                     # writes dist/ first
-npm run e2e                                       # playwright test --config e2e/playwright.config.ts
-```
-
-`npm run e2e` does not build: the `browser` job of `.github/workflows/ci.yml`
-runs `npm ci`, `npm run build`, `playwright install --with-deps chromium`,
-`npm run e2e` on every PR as a merge gate (NFR-64). Re-running locally without
-a rebuild serves a possibly stale `dist/`.
-
-| File | Carries |
-|---|---|
-| `e2e/playwright.config.ts` | Chromium-only project, base URL `http://127.0.0.1:4173`, the `webServer` (`npm --prefix .. run preview`), traces/screenshots on failure in `e2e/test-results` (git-ignored) |
-| `e2e/layout.ts` | the shared NFR-63 helper and the NFR-27 box-stability capture |
-| `e2e/smoke.spec.ts` | boot with no console error, one `sb-action` home → choose, the five placeholder routes at the six widths |
-| `e2e/layout.spec.ts` | the gate bites: a fixture with a 1 px overflow, clipped text and a 40 × 40 px control fails the helper |
-
-### The six-width layout gate — `e2e/layout.ts`
-
-`assertRouteAtSixWidths(page, route, options?)` loads
-`/?route=<route>&fixture=default` at **390 / 600 / 768 / 1200 / 1440 /
-1920 px** (the six widths the plan §2.4 and the PW-01 card name for NFR-63;
-`docs/requirements.md` §6 still prints 1024 in place of 600 — the card is the
-authority) and asserts three conditions at every width:
-
-1. **no horizontal overflow** — `document.documentElement.scrollWidth <= window.innerWidth`;
-2. **no clipped text** — `scrollHeight <= clientHeight` on every element that
-   directly holds text, with a **1 px** rounding tolerance for a `line-height: 1`
-   glyph box (the icon-button chevron reports 19 px of line metrics in its
-   18 px box with overflow visible; it clips nothing);
-3. **no control under 44 px** — every `button`, `a[href]`, input/select/textarea,
-   `[role=button]`, `[role=link]`, `[role=tab]` and `[tabindex]` element is at
-   least 44 × 44 px (`MIN_CONTROL_PX`).
-
-Every later screen card (UI-07 … UI-21) adds its route by calling the helper
-from its own spec — the gate is never re-implemented per screen. `collectLayoutViolations`
-returns the violation list (`horizontal-overflow` | `clipped-text` |
-`small-control`) for tests that inspect rather than assert.
-
-### Notice box stability — NFR-27
-
-`captureBoxes(page, { name: selector })` snapshots the bounding boxes,
-`diffBoxes(before, after)` reports every box that moved by more than 0.01 px,
-and `assertBoxesStable(page, selectors, { open, close }, label)` captures
-before, during (after `open`) and after (after `close`) and fails on any
-movement. UI-14 calls it around the notice dialog; the ride screen behind it
-must keep 0 px movement (NFR-27).
-
-### Rules for `e2e/`
-
-* the harness sits outside `ui/src`, so `scripts/check-token-usage.py` does
-  not scan it — it still carries **no colour literal and no unresolved
-  `var(--…)`**, and it never touches `window.__TAURI__`;
-* type-checking covers `e2e/` through `ui/tsconfig.json` (`npm run check`);
-* specs never sleep (`waitForTimeout`): they wait on a visible locator or an
-  `expect` — the Playwright config keeps `retries: 0`.
 
 ## 01 Home (UI-07)
 
@@ -599,3 +537,601 @@ the §8.6 wording, the unfinished banner, the settings slot and the error /
 retry path; `ui/tests/home-css.test.ts` holds `Home.css` to the stylesheet
 contract (no colour literal, every `var()` resolves, no width media query, no
 fixed page width, token font sizes and an explicit `[hidden]` rule).
+
+## WorkoutProfile renderer (UI-08)
+
+`src/ride/WorkoutProfile.ts` + `WorkoutProfile.css` implement `<sb-workout-profile>`
+(WKT-03, WKT-04, WKT-05; NFR-11) — a non-contract ride composite under
+`src/ride/` (Q17 = a: the frames draw it, there is no Penpot master yet). One
+pure function `render(profile: WorkoutProfileDto, mode: "thumbnail" | "full")`
+returns `{ mode, width, height, svg }`: the same input always yields the
+identical SVG string (no clock, no random source, no DOM, no stored image).
+
+| Aspect | Rendered from | Rule |
+|---|---|---|
+| Block width | `durationS` | proportional to the profile's total seconds (the only arithmetic is chart geometry) |
+| Block height | `heightPermille` | relative to the profile's ceiling — 100 % FTP, raised to the next 50 % step when a target exceeds it |
+| Zone colour | `zoneOfHeightPermille(heightPermille)` | `--zone-z1` … `--zone-z7`, fill at 40 % opacity with a 1.5 px stroke in the same colour (style-guide §13 rule 5) |
+| Cadence line | `cadenceRpm` where non-null | `--series-cadence`; a contiguous run is one polyline, a null cadence breaks it, a lone block is a dot (40–140 rpm mapped over the plot height) |
+| Repeat bracket | `repeat` | spans `blocks[firstIndex .. firstIndex + blockCount]` exactly as RC-01 defines it; the count (`×n` from the catalogue prefix) is drawn in `full` only |
+| `thumbnail` | geometry only | no text element at all — no axes, no legend, nothing below the 12 px floor; 326 × 72 viewBox |
+| `full` | axis layer + labels | 358 × 240 viewBox: `% FTP` axis labels (`formatPercent`), a tick at every block boundary with time labels (`formatDuration`, ≥ 40 px pitch), segment boundaries, segment labels wrapped to two lines where the estimated width fits (narrow blocks keep the label as the segment `<title>`), the repeat count |
+
+The element takes `profile` (a `WorkoutProfileDto` property) and `mode`
+(`thumbnail` default, `full`; reflected to the `mode` attribute), owns its
+light DOM via `render()` and re-renders on either change. `render()` never
+looks at the DOM, so the axes/labels are plain SVG text classes whose type
+steps live in `WorkoutProfile.css` (`--type-caption` 11/400 for full-only axis
+and segment labels, `--type-label` 12/600 for the repeat count).
+
+**Recorded contract conflict — zone word:** UI-08's card colours the profile
+"via the block's zone word", but RC-01's `ProfileBlockDto` carries no zone
+field (`index`, `label`, `kind`, `durationS`, `heightPermille`, `cadenceRpm`)
+and ANA-11's seven-zone model lands with BE-02 in `sb-domain`. The renderer
+applies the fixed style-guide §13 boundaries in one exported function,
+`zoneOfHeightPermille`, so switching to a DTO zone word later is a one-function
+change; the follow-up card tracks adding the field. A second gap is recorded
+with it: the full profile shows the `% FTP` axis from `heightPermille`, not an
+absolute watts axis — the profile DTO carries no FTP/watts, so watts wait for
+the same contract extension.
+
+Tests: `src/ride/WorkoutProfile.test.ts` (purity, duration/target changes,
+thumbnail text-free, segment boundaries, bracket span + count, axis labels,
+cadence runs, zone boundaries, escaping, empty profile, the ≤ 100 ms
+render-cost check and the element's DOM behaviour) and
+`ui/tests/workout-profile-css.test.ts` (stylesheet and SVG token contract).
+
+## 02 Choose workout (UI-09)
+
+`src/screens/ChooseWorkout.ts` + `ChooseWorkout.css` implement
+`<sb-screen-choose-workout>` (PLT-15 tap 2 "Choose"; WKT-03/04/05/06/07/08/09/10,
+WKT-13, WKT-27). It replaces the `choose` placeholder and reads the library
+through a new `ipc.ts` wrapper, `workoutLibrary()` → `WorkoutLibraryDto`
+(command `workout_library`). The default fixture set gains
+`ui/tests/fixtures/workout-library.json` (one own template + one starter per
+30/60/90/120 slot, pre-selecting `starter-sweet-spot-3x10` — the id the home
+fixture names), `choose-workout.json` (`PreRideDto`, repeat 3, 50:00 / 518 kJ)
+and `set-repeats.json` (`PreRideDto`, repeat 4, 1:02:00 / 653 kJ).
+
+| Block | Rendered from | Rule |
+|---|---|---|
+| Header | `ScreenHeaderPhone` | "Choose workout" + back; the shell's route table answers `back` (→ `home`) |
+| `YOUR WORKOUTS` | `dto.yourWorkouts` | always first (WKT-27); a one-line empty state when the list is empty |
+| Four slots | `dto.slots` matched against `SLOT_MINUTES` `[30, 60, 90, 120]` | the screen renders the four groups in that fixed order even when the DTO leaves one empty; an empty slot keeps its heading and the `Nothing for this slot` line (WKT-27) |
+| Row | `WorkoutSummaryDto` | a surface card with a contract `ListTile` (name, meta line = real duration · block count · repeat count, `Preselected` marker on `preselectedId`) and `<sb-workout-profile mode="thumbnail">` (WKT-03/05, no stored image). The pre-selected row also carries the 3 px accent bar (`data-preselected="true"`) |
+| Detail | `PreRideDto` from `chooseWorkout(id)` (`choose_workout`) | opened in place under the tapped row (tap again closes): full profile, the repeat `Stepper`, the derived duration with the `from the repeat count` caption (WKT-07 — no duration control), the estimate block (duration + work kJ only — **no load figure**, Q18 = a; WKT-09) and `Choose` (tap 2 → one routed `sb-action` `{ name: "choose", route: "preRide", workoutId }`) |
+| Repeat stepper | `PreRideDto.repeat` (`count`, `min`, `max`) | one whole block per press (`step: 1`), disabled at `min` (1) and `max` (99) with no error text (WKT-08); every press calls `setRepeats(count + delta)` → `set_repeats` and the returned DTO re-renders the detail in one pass (WKT-10 asserted as `render()` called once per change). A template without a repeat group shows no stepper |
+| Library-error dialog | `screen.libraryError` | `DialogForm` on a `var(--color-overlay-scrim)` scrim over the still-visible library: title `Could not load N files`, body `N of M templates`, one `OK` (WKT-13) — no per-file reason, no close control |
+
+**Recorded contract conflict — the library counts.** WKT-13's dialog needs N
+(failed files) and M (templates); RC-01's `WorkoutLibraryDto` carries only
+`yourWorkouts`, `slots`, `preselectedId`, and BE-23's card promises
+`loadedCount`/`failedCount` on that DTO. The screen exposes the two numbers as
+its `libraryError` property (`{ failedCount, loadedCount }`) and `mount` leaves
+it null until the DTO carries them; a follow-up card tracks the fields and the
+wiring.
+
+**Recorded contract conflict — no profile on `PreRideDto`.** The detail must
+redraw the full profile after a repeat change (WKT-06/10), but `choose_workout`
+and `set_repeats` return `plan.blocks` (targets) + `repeat` (count/min/max) and
+no `WorkoutProfileDto` / repeat-group span. `profileFromPreRide(preRide,
+template)` builds the render-ready profile in ONE exported function (the same
+projection `sb-ipc`'s `profile_dto` does: `% FTP` × 10, absolute watts
+half-up against `ftpW`, a ramp as the ceil-mean of its endpoints; the repeat
+span is the template's `firstIndex` plus every block before the template's
+trailing blocks — read off the plan, never scaled from the count). The
+follow-up card tracks moving that projection into `sb-ipc`.
+
+**Contract components landed here:** `src/components/Stepper.ts` (`cmp /
+stepper`, 190 × 96, State = at bound | default) and `src/components/DialogForm.ts`
+(`cmp / dialog — form`, card 406 × 274, split/single action rows); both
+baseline entries are removed. Stepper: label/value/unit/bounds/min/max/step and
+the two action names; one bubbling `sb-action { name, delta }` per press and a
+native disabled `<button>` at the bound; `data-state="at bound"`. Its type
+sizes follow style-guide §16 (`--type-metric-medium` value) where the master
+draws 24/600 — recorded in the PR body. DialogForm: title, body, optional close
+control, primary/secondary labels + names; the actions are the contract
+`ButtonPrimary`/`ButtonSecondary`; `role="dialog"`, `aria-modal`,
+`aria-labelledby` the title.
+
+**Dev fixture limits:** the fixture transport answers `choose_workout` and
+`set_repeats` statically (every row returns the `choose-workout.json` plan;
+`set_repeats` always returns repeat 4), so the dev harness shows the repeat
+change once and the other rows keep the Sweet Spot numbers. DOM tests install
+their own transport (`ChooseWorkout.test.ts`).
+
+Tests: `src/screens/ChooseWorkout.test.ts` (library read, four slots in order,
+empty slot lines, pre-select highlight, row meta, thumbnail rows, detail open /
+close, the one-pass `set_repeats` re-render with the DTO's duration, bounds at
+1 and 99, no stepper without a repeat group, `Choose` route, the WKT-13 dialog,
+read error/retry, `rowMeta`, `slotHeading`, `profileFromPreRide`),
+`src/components/Stepper.test.ts`, `src/components/DialogForm.test.ts` and
+`ui/tests/choose-workout-css.test.ts`.
+
+## 03 Pre-ride check (UI-10)
+
+`src/screens/PreRideCheck.ts` + `PreRideCheck.css` implement
+`<sb-screen-pre-ride-check>` (PLT-15 tap 3 "GO"; WKT-07, WKT-16, WKT-17,
+WKT-19, DEV-05, DEV-11, NFR-31). It replaces the `preRide` placeholder and
+reads the check through a new `ipc.ts` wrapper, `preRideCheck()` →
+`PreRideDto` (command `pre_ride_check`, the name BE-06 fixes). The default
+fixture set gains `ui/tests/fixtures/pre-ride-check.json` (the same Sweet Spot
+3 × 10 plan the chooser hands over: repeat 3, 50:00, 518 kJ, FTP 225 W, start
+scale 100 %, carried mode `erg`, trainer and HR strap ready, no missing
+metric).
+
+| Block | Rendered from | Rule |
+|---|---|---|
+| Header | `ScreenHeaderPhone` | "Ready to ride" + back (`back` → `choose`); **no action slot and no Settings link** (PLT-15) |
+| Plan summary | `dto.name`, `dto.plan`, `dto.repeat` | the workout name over four cells: `Duration · from the repeat count` (`formatDuration(totalDurationS)` — WKT-07, no duration control), `Blocks` (`plan.blocks.length`), `Work` (`formatKj(totalWorkKj)`, **no load figure** — Q18 = a) and `Repeats` (`repeat.count`, the cell is attached only when the plan has a repeat group) |
+| Value rows | `PrefRow` (`cmp / pref-row`) | `FTP` with the value `formatWatts(ftpW)` and — while `ftpIsDefault` — the label `FTP · defaults to 200 W` (WKT-16); `SCALE` with `formatPercent(startScalePercent) · effective FTP formatWatts(effectiveFtpW)` (WKT-19). **No `MAX HR` row** in v0.1 (Q19 = a — it arrives with ANA-12 in v0.4) and no `−`/`+` control (PLT-15: the phone composition is read-only; the L02 steppers are UI-19) |
+| Control mode | `SegmentedControl` (`cmp / segmented`) | ERG \| SIM, the carried `controlMode` active (WKT-17); one tap on the idle segment overrides it. The component is stateless and emits `sb-action { name: "mode", mode }`; the screen keeps the override, re-renders the control and re-emits `sb-action { name: "mode", mode, controlMode }` **without a route** — the toggle never navigates |
+| Devices | `dto.devices` + `dto.missingMetrics` | one `DeviceRow` (`cmp / device-row`) per line: name, role label as the meta line, the DEV-05 state word, tone `success` when ready, `danger` for lost/closed, `warning` otherwise. Then one §8.6 sentence per missing metric (`Heart rate not connected — 1 more step`, same wording as 01 Home), in the DTO's order; the block is attached only when `missingMetrics` is non-empty |
+| `GO` (tap 3) | `ButtonPrimary` | one tap emits ONE routed `sb-action { name: "go", route: "workout", workoutId, controlMode }`; GO stays enabled with a missing metric (the `3 + 1` rule, §8.6). The footer pins GO to the bottom of a short viewport |
+
+**The mode override and the command surface (decision, for BE-06 / UI-22).**
+WKT-17 writes the control mode a workout *started* in, at Start — there is no
+pre-start command in BE-06's list to persist the override, and the screen
+must not invent a second source of truth. The override therefore travels in
+the `go` action's detail (`controlMode`); UI-22's live wiring hands it to the
+`go` command, which records it as the ride's start mode. A follow-up card
+tracks adding the optional control mode to BE-06's `go`.
+
+**Contract components landed here:** `src/components/SegmentedControl.ts`
+(`cmp / segmented`, variant family Mode = SIM | ERG, 176 × 40),
+`src/components/DeviceRow.ts` (`cmp / device-row`, 512 × 60) and
+`src/components/PrefRow.ts` (`cmp / pref-row`, 464 × 56); all three baseline
+entries are removed. SegmentedControl: `mode` (`erg` default — the library
+variant Mode=ERG — or `sim`), `erg-label`/`sim-label`, `action` (default
+`mode`) and the group `label`; two native `<button type="button">` segments in
+the fixed order ERG then SIM with `aria-pressed`, `role="group"`,
+`data-mode`; a press on the active segment is silent. Its height follows the
+active density (56 px workout, 40 px pointer analysis) and the analysis track
+reaches the 44 px NFR-63 hit-target floor through the clickable
+pseudo-element. DeviceRow: `name`/`meta`/`state` plus the `tone` override
+family (`brand` default — the master's shipped state colour — `success`,
+`warning`, `danger`); `""` hides the meta line or the state word with its dot.
+PrefRow: `label`/`value` over the 1 px divider; display-only (no role, no
+tabindex, no action).
+
+Tests: `src/screens/PreRideCheck.test.ts` (the pre-ride read, the plan
+summary, the FTP default label and SCALE value, the read-only composition —
+no stepper, no `MAX HR` text, no `−`/`+`, no Settings link — the mode toggle
+without navigation and its GO detail, one DeviceRow per device with tone, the
+§8.6 missing-metric lines with GO still enabled, the repeat cell optional,
+read error/retry and the module lifecycle), `src/components/SegmentedControl.test.ts`,
+`src/components/DeviceRow.test.ts`, `src/components/PrefRow.test.ts` and
+`ui/tests/pre-ride-check-css.test.ts`.
+
+## Ride instruments — Gauge and ZoneProgressBar (UI-11)
+
+`src/ride/Gauge.ts` + `Gauge.css` implement `<sb-gauge>` (LIVE-01, WKT-26,
+NFR-59) and `src/ride/ZoneProgressBar.ts` + `ZoneProgressBar.css` implement
+`<sb-zone-progress-bar>` (LIVE-11, style-guide §15). Both are non-contract
+ride composites under `src/ride/` (Q17 = a: the `04 Workout (gauge)` frame
+draws them, no Penpot master exists yet) and `src/main.ts` imports them so
+their CSS ships and the tags register; UI-12's 04 Workout screen mounts them.
+Each module exports ONE pure geometry function (`renderGauge(input)`,
+`barGeometry(input)`) plus the element; neither renderer reads a clock, a
+random source or the DOM.
+
+**Gauge** — the master's geometry (`gauge-graphic` 358 × 280): a 240° arc,
+target at twelve o'clock, centre (179, 149.5), mid radius 99.5, 10 px stroke
+with **square caps on every end** (finding 5, 2026-12-12). Three paths in
+every state — left warning, right warning, the success band drawn last — so
+the live and greyed scenes have the same SVG box, the same child count and
+the same `d` strings.
+
+| Aspect | Input | Rule |
+|---|---|---|
+| Tolerance band | `tolerance-w` (`max(10 W, 5 % of target)`, ERG-02) | **input, never computed here**: band half angle = `toleranceW / targetW / 0.15 × 120°`, so a ±5 % target makes the band a third of the arc (80°) and a ±10 W floor on a 100 W target makes it two thirds (160°) |
+| Dot | `power-w`, `target-w` | at `(power − target) / target / 0.15` of the half arc, clamped to ±1 — pinned at ±15 % beyond the ends; 5 px `--color-accent-brand` with a 2 px `--color-bg-canvas` ring; a jump per sample, no needle, no easing (the stylesheet declares no transition/animation) |
+| Readout | `power-w`, `effective-ftp-w` | value 64/700 (`--type-display-metric`), unit on `--type-unit` (0.4 × the metric size against the readout group's 64 px), delta line 13/400 `+15 W · effective FTP 225 W` (`formatDeltaWatts` + `formatWatts`); `N.A.` without a power reading |
+| `greyed` | `greyed` attribute / property | the three arcs recolour to `--color-border-subtle` (one grey arc), the dot is hidden, the delta line is empty — nothing else changes (NFR-59 / NFR-27 shape rule) |
+
+**ZoneProgressBar** — one flex row, 12 px high, radius 4, a 2 px gap between
+segments (style-guide §15). Each segment's `flex-grow` is its `durationS`, so
+widths are time-proportional (`sharePermille` is exposed by `barGeometry`);
+`data-zone` carries the block's zone word and `ZoneProgressBar.css` maps
+`z1` … `z7` to the zone tokens with one explicit rule each (no template-built
+token name). The completed share of each segment is a
+`--color-progress-overlay` sheet inside it — the new semantic token
+(`rgba(255, 255, 255, 0.85)`) from §15's white overlay at 85 %, a hard edge,
+no gradient. No labels, no ticks and no transition: the bar advances linearly.
+`free-ride` renders one neutral elapsed bar (`--color-border-strong` on a
+`--color-border-subtle` track) at `progress-permille`.
+
+Props: Gauge reads `power-w`, `target-w`, `tolerance-w`, `effective-ftp-w`
+and the boolean `greyed` (all reflected); ZoneProgressBar takes `segments`
+(`LiveReadoutDto.overview` fits `{ zone, durationS }` structurally),
+`progress-permille` and the boolean `free-ride`. Catalogue additions:
+`components.gauge.{label,unit,effectiveFtp}` and
+`components.zoneProgressBar.label`.
+
+**Recorded contract gap — the tolerance band.** LIVE-01 / this card require
+the tolerance `±max(10 W, 5 %)` to come from the read contract, but RC-02's
+`LiveReadoutDto` carries no tolerance field and the ERG-02 rule lives in the
+core. The gauge therefore takes `toleranceW` as an explicit input and a
+follow-up card asks BE-04 (with BE-02's zone model) to add it to
+`LiveReadoutDto`; UI-12 passes it through.
+
+**Recorded requirement conflict — the free-ride bar.** LIVE-11 asks for "a
+neutral elapsed bar" on a free ride while WKT-26 and the `07 Free ride` frame
+draw no bar at all. This card's scope names the neutral bar, so
+`<sb-zone-progress-bar free-ride>` renders it and UI-13 decides whether the
+screen mounts the bar on a free ride.
+
+Tests: `src/ride/Gauge.test.ts` (band = 1/3 and 2/3 of the arc, tolerance is
+an input, dot position against the formula, ±15 % pinning, missing power /
+target, no animation element, readout texts, greyed = same box/paths/child
+count with hidden dot and no delta, reflection, purity, the element's DOM),
+`src/ride/ZoneProgressBar.test.ts` (widths ∝ `durationS`, per-mille shares,
+per-segment completed shares, clamping, empty plan, free ride, zone recolour
+of one segment, flex-grow, overlay widths, no text, attribute reflection),
+`ui/tests/ride-instruments-css.test.ts` (stylesheet and SVG token contract
+for both) and two `formatDeltaWatts` cases in `src/lib/format.test.ts`.
+
+## 04 Workout — gauge screen (UI-12)
+
+`src/screens/Workout.ts` + `Workout.css` implement `<sb-screen-workout>` — the
+compact/medium composition of the master `04 Workout (gauge)` (390 × 844, flex
+column, padding 16) — and `src/ride/RideHeader.ts` + `RideHeader.css`
+implement `<sb-ride-header>` (non-contract ride composite, Q17 = a: the frames
+draw a ride header, not the contract `ScreenHeaderPhone`). UI-12 landed the
+header, the gauge, the progress bar and the stats body; **UI-13 (the section
+below) added the control zone, the paused / resuming states and the free-ride
+variant**, so the UI-12 table's header target row was superseded: the target
+moved to the band beside the `ScaleStepper` and the ERG|SIM switch into the
+header (WKT-29, `fixes-2026-12-14-scale-stepper.md`). The notice dialog,
+standing row and cooldown are UI-14.
+
+What the screen renders, from the `SessionStateDto` the shell polls every
+100 ms (`update(dto)`):
+
+| Block | Source | Rule |
+|---|---|---|
+| ride header | `plan.blocks[blockIndex].label` (else `name`), `blockIndex + 1 / blockCount`, `targetW`, `enforcing` | the block name is the screen's `h1`; `INTERVAL n / m` 12/600; the target label (`TARGET · ENFORCED IN ERG` / `TARGET · NOT ENFORCED`) over `203 W` 32/600 at the right edge — LIVE-01 header rule, no separate target mark. Target block hidden without `targetW` (free ride) |
+| gauge | `live.powerW`, `targetW`, `live.effectiveFtpW`, `live.freeRide` | UI-11 `<sb-gauge>`; `greyed` on a free ride (WKT-26). Its 358 × 280 box is the master's, at 16, 80 on the 390 frame |
+| notice badge | `live.notices` | contract `NoticeBadge` (`cmp / notice-badge`) absolutely placed in the gauge's free upper-right space (gauge-local 306, 2 → 2 px top, 8 px right inset), so it never moves the gauge (NFR-27). Visible while a notice is `standing` or its `state` is not `resolved`; tone = the primary notice's severity (a standing one first); the count pill appears when more than one is open |
+| zone progress bar | `live.overview[]`, `live.progressPermille`, `live.freeRide` | UI-11 `<sb-zone-progress-bar>` directly under the gauge (12 px high at 16, 376) |
+| four-row / ten-number body | `live.powerW`, `live.cadenceRpm`, `live.heartRateBpm`, `live.intervalAvg`, `live.blockRemainingMs`, `live.workoutRemainingMs` | the master's `stats` block (358 × 274 at 16, 404): `NOW` / `AVG` captions 12/600, then `POWER`, `HEART RATE`, `CADENCE` each label 11/400 over a 24/600 value row (tabular) with the unit 13/400 beside it — current left, interval average right-aligned at 320 (38 px right inset); `INTERVAL LEFT` / `WORKOUT LEFT` one value each in the right column, 8 px lower (style-guide §10). A missing source reads `N.A.` with no unit and the row keeps its box (LIVE-01) |
+| stale marker | `powerStale` / `powerAgeMs`, `heartRateStale` / `heartRateAgeMs`, `cadenceStale` / `cadenceAgeMs` | LIVE-06: the stale source's label becomes `POWER · STALE 18 s` (DSN-02) and its current value dims to `--color-text-secondary` (`data-stale="true"` on the row); the other rows keep updating and the marker clears on the next fresh poll (`formatAge`) |
+| no graph | — | Q16 = a / LIVE-10: no `canvas`, no graph or chart element at this width; cadence is a number only. The graph belongs to the wide L03 composition (UI-20) |
+
+**Contract components landed here** (baseline entries removed):
+`NoticeBadge` (`cmp / notice-badge`, 44 × 44, Tone = danger | info | success
+| warning, count pill and cleared token hidden by default), `StatPower`
+(`cmp / stat-power`, 360 × 128, 64/700 value + success-coloured delta, `stale`
+override), `StatTarget` (`cmp / stat-target`, 360 × 68, zone chip in the
+ANA-11 zone colour + zone word), `StatTrio` (`cmp / stat-trio`, 360 × 96,
+three cells), `CurrentBlock` (`cmp / current`, 360 × 72, zone bar + progress
+track) and `OverviewStrip` (`cmp / overview`, 984 × 64, time-proportional
+blocks + 2 × 28 cursor). They are the laptop ride readout masters (`L03
+Ride`): the phone frame `04` draws its own 358 × 274 stats block, header and
+zone bar (its direct children are header, gauge, progress-bar, stats, spacer,
+bottom-bar), and the wide composition (UI-20) mounts the laptop set from the
+same `LiveReadoutDto` / `live.overview`. `src/main.ts` imports all six and
+`<sb-ride-header>` so their CSS ships.
+
+**Recorded gaps and conflicts (PR body).**
+
+- **Tolerance stand-in.** RC-02's `LiveReadoutDto` carries no tolerance field,
+  so the screen supplies the gauge's `tolerance-w` from
+  `gaugeToleranceW(targetW)` = `max(10 W, 5 %)` (ERG-02) — the gauge itself
+  still never computes it (UI-11). Follow-up card `t_eb98a601` tracks BE-04;
+  `liveToleranceW(live)` reads a numeric `toleranceW` on the DTO the day it
+  lands and wins over the stand-in, and the helper is deleted then.
+- **Header target vs the 2026-12-14 scale-stepper pass.** Card UI-12 put the
+  target in the ride header at 32/600 (`LIVE-01`); the newer master moves the
+  target readout into the spacer band beside the `ScaleStepper` (24/600) and
+  the ERG|SIM switch into the header. UI-13 resolved it: the header carries
+  the title block and the switch, the target lives in the band (see below).
+- **Header name.** LIVE-04 puts the current block's name in the header; the
+  `04` export itself draws the workout name, while the `DSN-15` state frames
+  draw the block label. The screen uses the block label, falling back to the
+  workout name.
+- **Phone stat size.** The master draws the six values at 24/600
+  (`--type-title-screen` at 600); `audit-2026-12-06` finding P2 proposed
+  `type.metric.large` 44/600, which is the laptop six-number ramp and does not
+  fit the 274-high stats block. The master's 24/600 keeps the frame's box.
+- **Badge count.** The master's `DSN-03 · Warm-up` frame shows a `1` pill; the
+  screen passes `count` only when more than one notice is open, so a single
+  notice renders the bare badge as on `04`.
+- **`screens.workout.title` / the route walk.** `app.test.ts` asserts the
+  ride header's `h1` as the workout route's title (the block name) and leaves
+  the route through `shell.navigate("summary")`, because the exit control
+  arrives with UI-13's action bar.
+
+Tests: `src/screens/Workout.test.ts` (the fixture render — every number in
+its row, units, gauge and bar inputs; null heart rate as `N.A.` without a unit
+and the row intact; the stale marker + age and a later fresh poll; the notice
+badge hidden / raised / standing / counted and its click emit; the tolerance
+pass-through; the free-ride greyed gauge + neutral bar; no graph element at
+this width; the helpers; the module lifecycle), the six component tests
+(`NoticeBadge`, `StatPower`, `StatTarget`, `StatTrio`, `CurrentBlock`,
+`OverviewStrip` — DOM + stylesheet contract each), `src/ride/RideHeader.test.ts`,
+`ui/tests/workout-screen-css.test.ts`, and the new `formatMetricValue`,
+`formatAge`, `formatZoneLabel` cases in `src/lib/format.test.ts`.
+
+## 04 Workout — control zone, paused/resuming and free ride (UI-13)
+
+`src/screens/Workout.ts` + `Workout.css` gained the control zone of the same
+screen (plan §3 order 17; LIVE-12, WKT-12, WKT-18, WKT-26, WKT-29, NFR-30,
+NFR-63) and the contract component **`ScaleStepper`** (`cmp / scale-stepper`,
+`src/components/ScaleStepper.ts` + `.css`, baseline entry removed) landed here.
+
+| Block | Source | Rule |
+|---|---|---|
+| top row | `enforcing` | the ride header (`<sb-ride-header>`: block name + `INTERVAL n / m`, or `Free ride` / `Manual resistance` on a free ride) beside the ERG↔SIM `SegmentedControl` (176 × 40 at header-local 182, 4 — WKT-29 / `fixes-2026-12-14-scale-stepper.md`). Mode = `erg` while the core enforces the target, `sim` when it does not; a press sets an optimistic override and re-emits `sb-action { name: "mode", mode, controlMode }` with **no route**; the override clears when the core reports the other mode on a later poll |
+| control band | `scalePercent`, `canScaleUp`, `canScaleDown`, `targetW`, `writtenTargetW`, `enforcing`, `paused` | the `ScaleStepper` (`SCALE − 100 % +`) with the target readout beside it — `TARGET · ENFORCED IN ERG` / `TARGET · NOT ENFORCED` over `203 W` 24/600; while paused `TARGET · 20 % HOLD` over `writtenTargetW` (DSN-14). Detached on a free ride (WKT-29: no plan, no target, no scale) |
+| action bar | — | `<sb-bottom-bar-two-action>`: `Next` (secondary 132) \| `Pause` (primary 200) at the bottom edge (frame 0, 756 · 390 × 88). Forward only — **no `Previous` anywhere** (WKT-12, NFR-30). A free ride hides `Next` and carries `Pause` only (the `07` frame) |
+| paused (DSN-14) | `paused`, `elapsedMs`, `blockIndex`, `blockCount`, `plan.blocks` | a `DialogForm` over a full-frame scrim: title `Paused`, the frozen `ELAPSED` 44/600 figure from `elapsedMs` (the core freezes the clock; the screen owns no timer), the one 13/400 context line (`<block> · interval n of m`; `Free ride · Manual resistance` on a free ride), `End workout` (secondary, warning tone) and `Continue` (primary). Close hidden; `End workout` emits one routed `sb-action { name: "end", route: "summary" }` — one tap, no confirmation |
+| resuming (DSN-14) | `inLeadIn`, `live.leadInRemainingMs` | the same frozen card with the five-segment lead-in track (`n` of 5 lit, `Resuming in 5 … 1`) and ONE full-width disabled primary slot `Resuming in n` — no secondary, no close, **no cancel control**; the elapsed figure stays frozen for the whole lead-in (LIVE-12) |
+| free ride (WKT-26) | `live.freeRide`, `elapsedMs`, `live.resistanceLevel` | greyed gauge, no progress bar (detached), no control band, no overview; the two remaining-time rows become `ELAPSED` and `RESISTANCE` (manual SIM resistance, `N.A.` when null); header `Free ride` / `Manual resistance`; switch shows SIM; bar `Pause` only |
+
+**`ScaleStepper`** (`cmp / scale-stepper`, 190 × 56, `State = default | at min
+| at max`): label, `− | value % | +` group, no bounds line (the ride band has no
+second line of air). Props `label`, `value`, `unit`, `min`/`max` (50…200),
+`step`, `can-decrease` / `can-increase` (tri-state: the ride passes the DTO's
+`canScaleDown` / `canScaleUp`, absent the bound derives from value vs
+min/max), `decrease-name` / `increase-name`; one bubbling `sb-action
+{ name, delta }` per press, a native disabled button at a bound with no error
+text (WKT-08/WKT-29). The value resolves from `--type-metric-medium` (32/600,
+style guide §16 binding — the master draws 24/600, the same call `Stepper`
+makes and records); the bound glyph dims to `--color-text-disabled`.
+
+**`DialogForm` additions (UI-13)**: a `bodySlot` getter — the master's body
+slot, a region under the text body line the calling screen fills with its own
+board (DSN-14's frozen figure, context line and lead-in track; `render()`
+never clears it) — and a `primary-disabled` boolean attribute (the resuming
+card's `Resuming in 3` slot). The paused card recolours the dialog's
+`sb-button-secondary` slot to `--color-status-warning` from `Workout.css`
+(DSN-14: the warning token, not danger red), so `ButtonSecondary` keeps its
+contract emphasis everywhere else.
+
+**Recorded conflicts (PR body).**
+
+- **Switch position and target readout.** Card UI-13 puts the
+  `SegmentedControl` "in the bottom control zone (DSN-04: 176 × 40, 10 px
+  above the action row)". That is the pre-2026-12-14 `04` frame: the 78 px
+  band above the bar cannot hold both the 56 px stepper and the 40 px switch.
+  WKT-29 (the binding requirement, revised 2026-12-14) and
+  `fixes-2026-12-14-scale-stepper.md` move the switch into the header and the
+  target into the band beside the stepper; the master is followed, and
+  UI-12's header target block left `RideHeader` (its props are removed).
+- **Action bar component.** Card UI-13 names `BottomBarThreeAction` with a
+  `Back`/exit-guard slot. LIVE-12 says the phone carries no back control (back
+  is the platform gesture), WKT-12 allows one block action and the 2026-12-15
+  `04` master carries one `bottom-bar-2` (`Next` | `Pause`); the bar is the
+  two-slot master and the guarded mid-workout exit is UI-22's `DialogDanger`.
+- **Free-ride progress bar.** LIVE-11 asks for a neutral elapsed bar, WKT-26
+  and the `07` frame draw none; UI-13's card says "no zone bar", so
+  `<sb-zone-progress-bar>` is detached on a free ride. The component still
+  renders the neutral form for a screen that wants it.
+- **Segmented height.** The `04` master draws the switch 176 × 40; the
+  `SegmentedControl` follows the workout-density control height (56 px, NFR-63
+  44 px floor; the 40 px analysis track uses the hit-target pseudo-element).
+  The ride screen keeps the component's 56 px in the 56 px top row and fits
+  the 390 × 844 frame without a scrollbar (measured: header 16…72, gauge
+  88…368, bar 384…396, stats 412…676, band 677…745, bar 755…844).
+- **Live commands.** Pause, Continue, Next, the scale steps and the mode
+  change emit `sb-action` with their detail; the BE-06 command wrappers
+  (`pause`, `resume`, `next_block`, `step_scale`, `finish_ride`) and the
+  mid-workout switch arrive with UI-22, so no `ipc.ts` wrapper or fixture is
+  added here.
+
+**Helpers exported from `Workout.ts`** (tested in `Workout.test.ts`):
+`isFreeRide`, `headerBlockName`, `headerTargetLabel`, `targetReadoutW`,
+`modeOf`, `gaugeToleranceW`, `liveToleranceW`, `metricLabel`, `pauseContext`,
+`resumeSeconds`, `leadInLit`, `noticeTone`, `isActiveNotice`, `noticeSummary`,
+`WORKOUT_ACTIONS` and `LEAD_IN_SEGMENTS`.
+
+Tests: `src/screens/Workout.test.ts` (the UI-13 groups: the header switch and
+its route-free emit, the target readout and stepper bounds from
+`canScaleUp`/`canScaleDown`, scale step emits and bound silence, `Next` +
+`Pause` with no `Previous` in the DOM anywhere, the paused card's frozen
+elapsedMs under fake timers, `End workout` one-action routed emit, `Continue`,
+the resuming countdown with its disabled slot and no cancel control, the
+frozen clock through 5 → 1 s, the free-ride variant's detached bar/band and
+`ELAPSED`/`RESISTANCE` rows), `src/components/ScaleStepper.test.ts` (DOM +
+stylesheet contract), the new `DialogForm` body-slot and `primary-disabled`
+cases, `src/ride/RideHeader.test.ts` (title block, subtitle override, no
+target block), `tests/workout-screen-css.test.ts` and the six-width
+390 × 844 measurement above (no Playwright spec added — PW-01's harness branch
+is not merged, as for UI-10/UI-11/UI-12).
+
+## 04 Workout — notices: standing row, dialog and 8 s cooldown (UI-14)
+
+The notice surfaces of 04 Workout (plan §3 order 18; NTC-01, NTC-02, NTC-04,
+NFR-27, NFR-30, DSN-03) and three contract components landed here — **`Notice`**
+(`cmp / notice-row`, `src/components/Notice.ts` + `.css`), **`NoticeDialog`**
+(`cmp / notice-dialog`) and **`DialogShell`** (`cmp / dialog-shell`), all three
+baseline entries removed.
+
+| Surface | Source | Rule |
+|---|---|---|
+| gauge badge (`NoticeBadge`, UI-12) | `live.notices` | unchanged: up while a notice stands or is open, tone of the primary notice, count pill when more than one. Tapping it opens the running announcement again, or — once the announcement has cleared — asks for a fresh occurrence (one `sb-action { name: "reopen", noticeId }`) |
+| standing status row (`<sb-notice>`) | `live.notices`, `standing === true`, open | the `Notice` row inside the **gauge's free lower band** (`fixes-2026-12-13-anchor.md`: 44 high at gauge-local 228, 8 px above the 280 px gauge box → `position: absolute; inset-block-end: 8px; inset-inline: 0`), absolutely placed, so a standing state never moves the gauge, the progress bar or the value rows. Attached only while it stands (gone when the record resolves); no cooldown, **no action slots**; a tap re-emits `sb-action { name: "reopen", noticeId }` |
+| announcement dialog (`NoticeDialog` in `DialogShell`) | `live.notices`, `clearsAtMs`, `elapsedMs`, `actionability` | the shell is the fixed scrim + centred card (`min(frameW − 32, 406)`); a fresh occurrence (`noticeOccurrenceKey = id@raisedAtMs`) opens it by itself, the rider's scrim tap (`dismiss`, style-guide §18 "not now") closes it for that occurrence only, a tapped action slot (`pause` / `sim`) takes effect at once and steps the dialog aside. **Two fixed slots Pause then Sim, equal size**, while `actionability == "actionable"`; **no action group at all** while `"recoverable"` (the group is detached → zero buttons in the card) |
+| 8 s cooldown | `clearsAtMs − elapsedMs` | recomputed from every 100 ms poll — the caption prints the whole seconds left rounded up (`Clears itself in 8 s · logs cleared automatically`) and the 2 px track fills `remaining / (clearsAtMs − raisedAtMs)`. Nothing the dialog does restarts, extends or freezes it (no dialog-owned timer at all); at `elapsedMs === clearsAtMs` the announcement is no longer live and the dialog closes by itself with no user action. While the DSN-14 pause card is up the dialog steps behind it and returns on resume if the 8 s still run |
+
+**Components.** `Notice` (`cmp / notice-row`, 358 × 44, `Tone = danger | info |
+success | warning`): one native `<button type="button">` row — 8 × 8 tone dot
+at 8, 18, `label` 12/600 at 24, 5, `cause` 11/400 at 24, 25, `radius.none`
+(style-guide §5); props `tone`, `label`, `cause`, `action`; one bubbling
+`sb-action { name }` per tap. `NoticeDialog` (`cmp / notice-dialog`, 358 × 228,
+column 24 + 66 + 44 + 12 + 2 + 4 × 12 + 2 × 16): head = 16 × 16 tone triangle
+with the 12/600 `!` in `bg.canvas` + title 18/600; body 15/400 on
+`text.secondary`; the two 44-high slots from a 2-column grid 8 px apart,
+`radius.md`, emphasis only from `--action-primary-*` / `--action-secondary-*`
+(NTC-04 — no hard-coded primary style); caption 11/400 over the 2 px track in
+the tone colour; `role="dialog" aria-modal="true" aria-labelledby` the title;
+props `tone`, `title`, `body`, `actionability`, `pause-name`, `sim-name`,
+`countdown-ms` (null hides caption + track), `cooldown-ms`. `DialogShell`
+(`cmp / dialog-shell`, 390 × 844): `position: fixed; inset: 0` host that paints
+`--color-overlay-scrim` and centres a `cardSlot` capped at 406 px; a tap on the
+scrim (never inside the card) emits `sb-action { name: dismissName }` (default
+`dismiss`).
+
+**Helpers exported from `Workout.ts`** (tested in `Workout.test.ts`):
+`activeAnnouncement`, `standingNotice`, `noticeRemainingMs`,
+`noticeCooldownMs`, `noticeCountdownSeconds`, `noticeOccurrenceKey`,
+`NOTICE_COOLDOWN_MS` (plus `WORKOUT_ACTIONS.reopen/sim/dismiss`).
+
+**Fixture set.** `FIXTURE_SETS` gained `notice` — `session-state-notice.json`
+(the same ride with one actionable, standing warning notice raised at
+`elapsedMs`, clearing 8 s later) — for the visual check and the PW-01 notice
+box-stability helper: `?route=workout&fixture=notice`.
+
+**Recorded conflicts (PR body).**
+
+- **Recoverable dialog's exit.** NTC-02 says the recoverable dialog shows
+  "nothing but the description and a dismiss", style-guide §9 and the
+  `DSN-03 · Recoverable — phone` frame draw a `Dismiss` control, and Q12
+  forbids any action while the fault is recoverable. Card UI-14 is explicit —
+  "two fixed slots Pause then Sim when `actionability == "actionable"` and
+  **no action group at all** when recoverable", acceptance "recoverable
+  renders zero action controls" — so the recoverable card renders no button
+  at all and closes itself at `clearsAtMs` (or on a scrim tap). The DSN-03
+  recoverable card is 358 × 228 at the master's fixed height; this card
+  shrinks by the 56 px the detached action group occupied (content-driven
+  height).
+- **Caption copy.** The DSN-03 frames' phase/lifecycle captions (`Warm-up ·
+  not recoverable — Pause/Sim`, `Clears in 5 s · escalated · logs cleared
+  automatically`, `Auto-resolving · clears in 5 s · raised`) are not drawn:
+  UI-14's card fixes the caption to `Clears itself in 8 s · logs cleared
+  automatically`. `NoticeDto.phase`, `.tone` and `.state` stay unrendered here;
+  the tone flag is UI-17's.
+- **`DSN-03 · Resolved — phone` success row** (`1 cleared this ride`): a
+  resolved record is neither standing nor announced, so the phone shows no row
+  and no dialog for it (the badge's cleared token from UI-12 is the surface's
+  only resolved state). Not in UI-14's scope.
+- **`Notice` label step.** The contract record says `text-block/label` 12/600
+  (`component-inventory.md` measured 13/600 on the 2026-12-12 variant
+  masters). The contract wins: `--type-label` at 600.
+- **Playwright.** The branch carries PW-01's harness (merged into `main` while
+  this card was open; `main` was merged back in, see the PR body). The NFR-27
+  box stability is measured by `e2e/notice.spec.ts` through
+  `assertBoxesStable` at 390 × 844, the same spec asserts the two equal slots
+  in the real layout and runs the workout route with a notice at the six
+  widths; the DOM snapshot test in `Workout.test.ts` stays as the unit-level
+  twin.
+
+Tests: `src/components/Notice.test.ts`, `NoticeDialog.test.ts`,
+`DialogShell.test.ts` (DOM + stylesheet contract), the UI-14 groups in
+`src/screens/Workout.test.ts` (dialog open with copy and 8 s, the two slots in
+order and equal size, slot tap emits and steps aside, recoverable = zero action
+controls, the countdown closing at `clearsAtMs` with no tap, dismiss + badge
+reopen without restarting the clock, fresh vs dismissed occurrence, the
+standing row with no action slots, row removed on resolve, `reopen` + fresh
+occurrence, badge reopen request, the box-identical open/closed snapshot, the
+pause-card priority, and the helper maths), `tests/notice-components-css.test.ts`,
+`tests/workout-screen-css.test.ts` and the notice fixture set in
+`src/fixtures/transport.test.ts`.
+
+Real-browser measurement (390 × 844, `?route=workout&fixture=notice`, headless
+Chromium via `vite preview`): `scrollWidth 390 = clientWidth`, `scrollHeight
+844 = clientHeight`; dialog card 358 × 208 at (16, 318) — centred
+(y 318 … 526, centre 422); slots Pause 158 × 44 at (33, 427) and Sim 158 × 44
+at (199, 427) (8 px apart); caption `Clears itself in 8 s · logs cleared
+automatically`, track fill 100 %. Opening/closing by a real scrim click left
+gauge-region (16, 88, 358, 280), gauge, progress bar (16, 384, 358, 12), stats
+(16, 412, 358, 263.92), all five value rows, the control band and the action
+bar pixel-identical — only `shellHidden` changed. The standing row rendered at
+(16, 312, 358, 48) in the gauge's lower band (a wrapped cause grows the row
+upward inside the free band, still clear of the gauge's ink at gauge-local
+218).
+
+**Merge with `main` (PW-01's harness).** `main` merged PW-01 (#44) and the RC
+branches while this card was open; `main` was merged back into the branch
+(the only textual conflict was the end of this README — both sections kept).
+Running the now-present browser gate against the real screens found three
+chain-level items that the stacked branches had never been measured against,
+fixed here so the `browser` job is green:
+
+- `ScaleStepper` value (`ui/src/components/ScaleStepper.css`): 32/600 at
+  `line-height: 1` reported `scrollHeight 35 > clientHeight 32` at 390 px — the
+  value's line box now follows the font metrics (`line-height: 1.1`), still
+  inside the 44 px slot;
+- `Gauge` (`ui/src/ride/Gauge.css`): the SVG stretched with its column and from
+  600 px up the scaled readout overflowed its own box (`text.sb-gauge__value:
+  scrollHeight 189 > clientHeight 160` at 768 px); the graphic now caps at the
+  master's 358 px and centres, which is `responsive.md`'s own constraint
+  ("gauge-graphic 358 wide, centred in the box");
+- `e2e/smoke.spec.ts`: the placeholder-era route table (`sb-screen-header-phone
+  h1` with the title `Workout`) and the unscoped `sb-empty-state` check were
+  replaced by the real screens' headers (the ride header's `h1` is the running
+  block's name, LIVE-01) and by the shell's own error slot
+  (`sb-app-shell .sb-app-shell__error`).
+
+`npm run e2e` (14 tests) is green locally against the built `dist/`.
+
+## Browser harness — `e2e/` (PW-01)
+
+The Playwright harness (Q24 = Playwright mandatory, Chromium only) runs over
+the **built** `dist/` served by `vite preview` on the fixed local port 4173 —
+no Tauri webview, no Rust build, no BLE, no `window.__TAURI__`. The app boots
+on the UI-06 fixture transport (`?route=…&fixture=default`).
+
+```sh
+cd ui
+./node_modules/.bin/playwright install chromium   # once; CI uses --with-deps
+npm run build                                     # writes dist/ first
+npm run e2e                                       # playwright test --config e2e/playwright.config.ts
+```
+
+`npm run e2e` does not build: the `browser` job of `.github/workflows/ci.yml`
+runs `npm ci`, `npm run build`, `playwright install --with-deps chromium`,
+`npm run e2e` on every PR as a merge gate (NFR-64). Re-running locally without
+a rebuild serves a possibly stale `dist/`.
+
+| File | Carries |
+|---|---|
+| `e2e/playwright.config.ts` | Chromium-only project, base URL `http://127.0.0.1:4173`, the `webServer` (`npm --prefix .. run preview`), traces/screenshots on failure in `e2e/test-results` (git-ignored) |
+| `e2e/layout.ts` | the shared NFR-63 helper and the NFR-27 box-stability capture |
+| `e2e/smoke.spec.ts` | boot with no console error, one `sb-action` home → choose, the five routes at the six widths (each route names its header selector and h1: `sb-screen-header-phone h1` on home / choose / preRide / summary, `sb-ride-header h1` with the running block's name on workout — LIVE-01/LIVE-04) |
+| `e2e/notice.spec.ts` | UI-14: the notice dialog's two equal slots and its 8 s caption, the NFR-27 box stability around opening/closing it (`?route=workout&fixture=notice`), and the workout route with a notice at the six widths |
+| `e2e/layout.spec.ts` | the gate bites: a fixture with a 1 px overflow, clipped text and a 40 × 40 px control fails the helper |
+
+### The six-width layout gate — `e2e/layout.ts`
+
+`assertRouteAtSixWidths(page, route, options?)` loads
+`/?route=<route>&fixture=default` at **390 / 600 / 768 / 1200 / 1440 /
+1920 px** (the six widths the plan §2.4 and the PW-01 card name for NFR-63;
+`docs/requirements.md` §6 still prints 1024 in place of 600 — the card is the
+authority) and asserts three conditions at every width:
+
+1. **no horizontal overflow** — `document.documentElement.scrollWidth <= window.innerWidth`;
+2. **no clipped text** — `scrollHeight <= clientHeight` on every element that
+   directly holds text, with a **1 px** rounding tolerance for a `line-height: 1`
+   glyph box (the icon-button chevron reports 19 px of line metrics in its
+   18 px box with overflow visible; it clips nothing);
+3. **no control under 44 px** — every `button`, `a[href]`, input/select/textarea,
+   `[role=button]`, `[role=link]`, `[role=tab]` and `[tabindex]` element is at
+   least 44 × 44 px (`MIN_CONTROL_PX`).
+
+Every later screen card (UI-07 … UI-21) adds its route by calling the helper
+from its own spec — the gate is never re-implemented per screen. `collectLayoutViolations`
+returns the violation list (`horizontal-overflow` | `clipped-text` |
+`small-control`) for tests that inspect rather than assert.
+
+### Notice box stability — NFR-27
+
+`captureBoxes(page, { name: selector })` snapshots the bounding boxes,
+`diffBoxes(before, after)` reports every box that moved by more than 0.01 px,
+and `assertBoxesStable(page, selectors, { open, close }, label)` captures
+before, during (after `open`) and after (after `close`) and fails on any
+movement. UI-14 calls it around the notice dialog (`e2e/notice.spec.ts`: the
+standing row on, the badge opens the running announcement, a scrim tap closes
+it — gauge, progress bar, value rows, control band and action bar keep their
+boxes to 0.01 px); the ride screen behind it
+must keep 0 px movement (NFR-27).
+
+### Rules for `e2e/`
+
+* the harness sits outside `ui/src`, so `scripts/check-token-usage.py` does
+  not scan it — it still carries **no colour literal and no unresolved
+  `var(--…)`**, and it never touches `window.__TAURI__`;
+* type-checking covers `e2e/` through `ui/tsconfig.json` (`npm run check`);
+* specs never sleep (`waitForTimeout`): they wait on a visible locator or an
+  `expect` — the Playwright config keeps `retries: 0`.

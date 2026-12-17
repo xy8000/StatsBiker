@@ -1,0 +1,126 @@
+/* cmp / current -> CurrentBlock
+ *
+ * Single master 360 x 72 (component-inventory 2026-12-12): zone-bar 3 x 72 on
+ * the left edge; current-name 180 x 20 at 16, 8 (15/600 in
+ * color.text.primary); current-sub 200 x 18 at 16, 32 (12/400 in
+ * color.text.secondary); current-duration 76 x 24 at 268, 8 (18/600, tabular);
+ * progress-track 328 x 2 at 16, 56 in color.border.subtle with the
+ * color.accent.brand fill over it. The card is color.bg.raised with the 1 px
+ * color.border.subtle outline and radius 8 (style-guide §6 rule 2).
+ *
+ * The seven zone-bar colours are one explicit rule per ANA-11 zone word; an
+ * unknown word keeps color.border.strong. Fluid width (NFR-63): 360 is the
+ * master board, the card stretches to its column and the name wraps.
+ * [hidden] is honoured explicitly for cleared texts and the progress fill.
+ */
+
+.sb-current-block {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "name duration"
+    "sub duration"
+    "progress progress";
+  align-items: start;
+  column-gap: var(--space-2);
+  row-gap: var(--space-1);
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 72px; /* the master's box */
+  padding-block: var(--space-2) var(--space-3);
+  padding-inline: var(--space-4);
+  background-color: var(--color-bg-raised);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.sb-current-block [hidden] {
+  display: none;
+}
+
+/* Zone bar 3 x 72 on the card's left edge. */
+.sb-current-block__zone {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: 3px;
+  background-color: var(--color-border-strong);
+}
+
+.sb-current-block[data-zone="z1"] .sb-current-block__zone {
+  background-color: var(--zone-z1);
+}
+
+.sb-current-block[data-zone="z2"] .sb-current-block__zone {
+  background-color: var(--zone-z2);
+}
+
+.sb-current-block[data-zone="z3"] .sb-current-block__zone {
+  background-color: var(--zone-z3);
+}
+
+.sb-current-block[data-zone="z4"] .sb-current-block__zone {
+  background-color: var(--zone-z4);
+}
+
+.sb-current-block[data-zone="z5"] .sb-current-block__zone {
+  background-color: var(--zone-z5);
+}
+
+.sb-current-block[data-zone="z6"] .sb-current-block__zone {
+  background-color: var(--zone-z6);
+}
+
+.sb-current-block[data-zone="z7"] .sb-current-block__zone {
+  background-color: var(--zone-z7);
+}
+
+.sb-current-block__name {
+  grid-area: name;
+  min-inline-size: 0;
+  /* 15/600 — type.body size at the 600 weight. */
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-current-block__sub {
+  grid-area: sub;
+  min-inline-size: 0;
+  /* 12/400 — the label step at the 400 weight. */
+  font-size: var(--type-label);
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-current-block__duration {
+  grid-area: duration;
+  /* type.title.section 18/600/24 (style-guide §3). */
+  font-size: var(--type-title-section);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Block progress: 2 px track with the accent fill over it (L03 master). */
+.sb-current-block__progress {
+  grid-area: progress;
+  display: block;
+  inline-size: 100%;
+  block-size: 2px;
+  background-color: var(--color-border-subtle);
+}
+
+.sb-current-block__progress-fill {
+  display: block;
+  block-size: 100%;
+  background-color: var(--color-accent-brand);
+}

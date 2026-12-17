@@ -1,0 +1,350 @@
+{
+  "yourWorkouts": [
+    {
+      "id": "own-over-under",
+      "name": "My Over-Under",
+      "description": "One minute over, one minute under.",
+      "starter": false,
+      "slotMinutes": null,
+      "durationS": 2400,
+      "blockCount": 4,
+      "repeat": {
+        "count": 2,
+        "min": 1,
+        "max": 99
+      },
+      "profile": {
+        "blocks": [
+          {
+            "index": 0,
+            "label": "Warm-up",
+            "kind": "warmup",
+            "durationS": 300,
+            "heightPermille": 600,
+            "cadenceRpm": null
+          },
+          {
+            "index": 1,
+            "label": "Over-under block",
+            "kind": "work",
+            "durationS": 1200,
+            "heightPermille": 980,
+            "cadenceRpm": null
+          },
+          {
+            "index": 2,
+            "label": "1 min at 90 %",
+            "kind": "work",
+            "durationS": 600,
+            "heightPermille": 900,
+            "cadenceRpm": null
+          },
+          {
+            "index": 3,
+            "label": "Cool-down",
+            "kind": "cooldown",
+            "durationS": 300,
+            "heightPermille": 500,
+            "cadenceRpm": null
+          }
+        ],
+        "repeat": {
+          "firstIndex": 1,
+          "blockCount": 2,
+          "times": 2
+        }
+      }
+    }
+  ],
+  "slots": [
+    {
+      "slotMinutes": 30,
+      "workouts": [
+        {
+          "id": "starter-vo2max-30-15",
+          "name": "VO₂max 30/15",
+          "description": "Short shorts that hold you near VO₂max.",
+          "starter": true,
+          "slotMinutes": 30,
+          "durationS": 1800,
+          "blockCount": 5,
+          "repeat": {
+            "count": 2,
+            "min": 1,
+            "max": 99
+          },
+          "profile": {
+            "blocks": [
+              {
+                "index": 0,
+                "label": "Warm-up",
+                "kind": "warmup",
+                "durationS": 300,
+                "heightPermille": 600,
+                "cadenceRpm": null
+              },
+              {
+                "index": 1,
+                "label": "30 s at 125 %",
+                "kind": "work",
+                "durationS": 600,
+                "heightPermille": 1250,
+                "cadenceRpm": null
+              },
+              {
+                "index": 2,
+                "label": "1.5 min at 55 %",
+                "kind": "recovery",
+                "durationS": 120,
+                "heightPermille": 550,
+                "cadenceRpm": null
+              },
+              {
+                "index": 3,
+                "label": "30 s at 125 %",
+                "kind": "work",
+                "durationS": 600,
+                "heightPermille": 1250,
+                "cadenceRpm": null
+              },
+              {
+                "index": 4,
+                "label": "Cool-down",
+                "kind": "cooldown",
+                "durationS": 180,
+                "heightPermille": 500,
+                "cadenceRpm": null
+              }
+            ],
+            "repeat": {
+              "firstIndex": 1,
+              "blockCount": 3,
+              "times": 2
+            }
+          }
+        }
+      ]
+    },
+    {
+      "slotMinutes": 60,
+      "workouts": [
+        {
+          "id": "starter-sweet-spot-3x10",
+          "name": "Sweet Spot 3 × 10",
+          "description": "Three ten-minute blocks at 90 % FTP.",
+          "starter": true,
+          "slotMinutes": 60,
+          "durationS": 3000,
+          "blockCount": 7,
+          "repeat": {
+            "count": 3,
+            "min": 1,
+            "max": 99
+          },
+          "profile": {
+            "blocks": [
+              {
+                "index": 0,
+                "label": "Warm-up",
+                "kind": "warmup",
+                "durationS": 600,
+                "heightPermille": 660,
+                "cadenceRpm": null
+              },
+              {
+                "index": 1,
+                "label": "10 min at 90 %",
+                "kind": "work",
+                "durationS": 600,
+                "heightPermille": 900,
+                "cadenceRpm": null
+              },
+              {
+                "index": 2,
+                "label": "2 min at 60 %",
+                "kind": "recovery",
+                "durationS": 120,
+                "heightPermille": 600,
+                "cadenceRpm": null
+              },
+              {
+                "index": 3,
+                "label": "10 min at 90 %",
+                "kind": "work",
+                "durationS": 600,
+                "heightPermille": 900,
+                "cadenceRpm": null
+              },
+              {
+                "index": 4,
+                "label": "2 min at 60 %",
+                "kind": "recovery",
+                "durationS": 120,
+                "heightPermille": 600,
+                "cadenceRpm": null
+              },
+              {
+                "index": 5,
+                "label": "10 min at 90 %",
+                "kind": "work",
+                "durationS": 600,
+                "heightPermille": 900,
+                "cadenceRpm": null
+              },
+              {
+                "index": 6,
+                "label": "Cool-down",
+                "kind": "cooldown",
+                "durationS": 360,
+                "heightPermille": 500,
+                "cadenceRpm": null
+              }
+            ],
+            "repeat": {
+              "firstIndex": 1,
+              "blockCount": 5,
+              "times": 3
+            }
+          }
+        }
+      ]
+    },
+    {
+      "slotMinutes": 90,
+      "workouts": [
+        {
+          "id": "starter-sweet-spot-3x20",
+          "name": "Sweet Spot 3 × 20",
+          "description": "Three twenty-minute blocks at 90 % FTP.",
+          "starter": true,
+          "slotMinutes": 90,
+          "durationS": 5400,
+          "blockCount": 7,
+          "repeat": {
+            "count": 3,
+            "min": 1,
+            "max": 99
+          },
+          "profile": {
+            "blocks": [
+              {
+                "index": 0,
+                "label": "Warm-up",
+                "kind": "warmup",
+                "durationS": 900,
+                "heightPermille": 660,
+                "cadenceRpm": null
+              },
+              {
+                "index": 1,
+                "label": "20 min at 90 %",
+                "kind": "work",
+                "durationS": 1200,
+                "heightPermille": 900,
+                "cadenceRpm": null
+              },
+              {
+                "index": 2,
+                "label": "5 min at 60 %",
+                "kind": "recovery",
+                "durationS": 300,
+                "heightPermille": 600,
+                "cadenceRpm": null
+              },
+              {
+                "index": 3,
+                "label": "20 min at 90 %",
+                "kind": "work",
+                "durationS": 1200,
+                "heightPermille": 900,
+                "cadenceRpm": null
+              },
+              {
+                "index": 4,
+                "label": "5 min at 60 %",
+                "kind": "recovery",
+                "durationS": 300,
+                "heightPermille": 600,
+                "cadenceRpm": null
+              },
+              {
+                "index": 5,
+                "label": "20 min at 90 %",
+                "kind": "work",
+                "durationS": 1200,
+                "heightPermille": 900,
+                "cadenceRpm": null
+              },
+              {
+                "index": 6,
+                "label": "Cool-down",
+                "kind": "cooldown",
+                "durationS": 300,
+                "heightPermille": 500,
+                "cadenceRpm": null
+              }
+            ],
+            "repeat": {
+              "firstIndex": 1,
+              "blockCount": 5,
+              "times": 3
+            }
+          }
+        }
+      ]
+    },
+    {
+      "slotMinutes": 120,
+      "workouts": [
+        {
+          "id": "starter-the-long-ride",
+          "name": "The Long Ride",
+          "description": "Two hours easy, finishing at race pace.",
+          "starter": true,
+          "slotMinutes": 120,
+          "durationS": 7200,
+          "blockCount": 4,
+          "repeat": null,
+          "profile": {
+            "blocks": [
+              {
+                "index": 0,
+                "label": "Warm-up",
+                "kind": "warmup",
+                "durationS": 900,
+                "heightPermille": 600,
+                "cadenceRpm": null
+              },
+              {
+                "index": 1,
+                "label": "75 min at 65 %",
+                "kind": "steady",
+                "durationS": 4500,
+                "heightPermille": 650,
+                "cadenceRpm": null
+              },
+              {
+                "index": 2,
+                "label": "20 min at 80 %",
+                "kind": "work",
+                "durationS": 1200,
+                "heightPermille": 800,
+                "cadenceRpm": null
+              },
+              {
+                "index": 3,
+                "label": "Cool-down",
+                "kind": "cooldown",
+                "durationS": 600,
+                "heightPermille": 550,
+                "cadenceRpm": null
+              }
+            ],
+            "repeat": null
+          }
+        }
+      ]
+    }
+  ],
+  "preselectedId": "starter-sweet-spot-3x10"
+}

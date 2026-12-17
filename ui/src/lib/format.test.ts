@@ -2,7 +2,16 @@
 // digits and separators (PLT-19, NFR-57), null -> N.A. from the catalogue.
 
 import { describe, expect, it } from "vitest";
-import { formatDuration, formatKj, formatPercent, formatWatts } from "./format";
+import {
+  formatAge,
+  formatDeltaWatts,
+  formatDuration,
+  formatKj,
+  formatMetricValue,
+  formatPercent,
+  formatWatts,
+  formatZoneLabel
+} from "./format";
 
 describe("formatDuration", () => {
   it("formats mm:ss below one hour", () => {
@@ -65,6 +74,22 @@ describe("formatKj", () => {
   });
 });
 
+describe("formatDeltaWatts", () => {
+  it("signs a difference in whole watts", () => {
+    expect(formatDeltaWatts(15)).toBe("+15 W");
+    expect(formatDeltaWatts(0)).toBe("+0 W");
+    expect(formatDeltaWatts(-113)).toBe("−113 W");
+    expect(formatDeltaWatts(14.6)).toBe("+15 W");
+    expect(formatDeltaWatts(-187.4)).toBe("−187 W");
+  });
+
+  it("renders N.A. for a missing value", () => {
+    expect(formatDeltaWatts(null)).toBe("N.A.");
+    expect(formatDeltaWatts(undefined)).toBe("N.A.");
+    expect(formatDeltaWatts(Number.NaN)).toBe("N.A.");
+  });
+});
+
 describe("formatPercent", () => {
   it("formats whole percent with the style guide's space", () => {
     expect(formatPercent(100)).toBe("100 %");
@@ -75,5 +100,54 @@ describe("formatPercent", () => {
   it("renders N.A. for a missing value", () => {
     expect(formatPercent(null)).toBe("N.A.");
     expect(formatPercent(Number.NaN)).toBe("N.A.");
+  });
+});
+
+describe("formatMetricValue (UI-12)", () => {
+  it("prints a bare whole number without its unit", () => {
+    expect(formatMetricValue(218)).toBe("218");
+    expect(formatMetricValue(86.5)).toBe("87");
+    expect(formatMetricValue(0)).toBe("0");
+  });
+
+  it("renders N.A. for a missing value, never 0", () => {
+    expect(formatMetricValue(null)).toBe("N.A.");
+    expect(formatMetricValue(undefined)).toBe("N.A.");
+    expect(formatMetricValue(Number.NaN)).toBe("N.A.");
+  });
+});
+
+describe("formatAge (LIVE-06)", () => {
+  it("prints whole seconds under a minute, as the master reads `18 s`", () => {
+    expect(formatAge(18_000)).toBe("18 s");
+    expect(formatAge(18_900)).toBe("18 s");
+    expect(formatAge(5_000)).toBe("5 s");
+    expect(formatAge(0)).toBe("0 s");
+  });
+
+  it("switches to mm:ss min from one minute on", () => {
+    expect(formatAge(60_000)).toBe("1:00 min");
+    expect(formatAge(65_000)).toBe("1:05 min");
+    expect(formatAge(125_000)).toBe("2:05 min");
+  });
+
+  it("renders 0 s for negative and non-finite input", () => {
+    expect(formatAge(-1_000)).toBe("0 s");
+    expect(formatAge(Number.NaN)).toBe("0 s");
+    expect(formatAge(null)).toBe("0 s");
+  });
+});
+
+describe("formatZoneLabel (ANA-11)", () => {
+  it("uppercases the seven zone words", () => {
+    expect(formatZoneLabel("z3")).toBe("Z3");
+    expect(formatZoneLabel("Z1")).toBe("Z1");
+    expect(formatZoneLabel("z7")).toBe("Z7");
+  });
+
+  it("keeps an unknown word and renders an empty word as empty", () => {
+    expect(formatZoneLabel("z9")).toBe("z9");
+    expect(formatZoneLabel(null)).toBe("");
+    expect(formatZoneLabel("  ")).toBe("");
   });
 });

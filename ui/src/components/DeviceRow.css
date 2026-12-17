@@ -1,0 +1,104 @@
+/* cmp / device-row -> DeviceRow
+ *
+ * Master 512 x 60 (component-inventory 2026-12-11): a fill-less row with the
+ * 6 px status dot at the 16 px left inset on the name's cap centre, the name
+ * 16/600 in color.text.primary at x 32, the meta line 13/400 in
+ * color.text.secondary at x 32 under it, the state word 12/600 right-aligned
+ * at the row end and the full-width 1 px color.border.subtle rule at the
+ * bottom. Fluid width (NFR-63); nothing truncates — a long name or meta wraps
+ * and grows the row.
+ *
+ * Tone: the master draws the dot in color.status.success and the state word in
+ * color.accent.brand; the tone overrides (component-inventory 2026-12-14) move
+ * the word — and for a warning or danger state the dot — to the matching
+ * status colour. The word always carries the meaning (style-guide §20 rule 3).
+ * The 6 px dot has no token step between space-1 (4) and space-2 (8), so it is
+ * a drawn literal with the master's name, like the ListTile/DeviceChip dot.
+ *
+ * [hidden] is honoured explicitly for the collapsed meta / state regions.
+ */
+
+.sb-device-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    "dot name state"
+    ". meta state";
+  align-items: center;
+  row-gap: var(--space-1);
+  column-gap: var(--space-2);
+  inline-size: 100%;
+  min-inline-size: 0;
+  /* 60 px master: space-7 (48) + space-3 (12). */
+  min-block-size: calc(var(--space-7) + var(--space-3));
+  padding-inline: var(--space-4);
+  padding-block: var(--space-2);
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+
+.sb-device-row [hidden] {
+  display: none;
+}
+
+/* 6 px dot (cmp / device-row master). */
+.sb-device-row__dot {
+  grid-area: dot;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-status-success);
+}
+
+.sb-device-row__name {
+  grid-area: name;
+  min-inline-size: 0;
+  /* 16/600 as the master draws it: the 18 px section step carries no 16. */
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-device-row__meta {
+  grid-area: meta;
+  min-inline-size: 0;
+  /* type.body.small 13/400/18 (style-guide §3). */
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-device-row__state {
+  grid-area: state;
+  /* type.label 12/600/16 (style-guide §3); the state word, never colour
+   * alone (style-guide §20 rule 3). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-accent-brand);
+  text-align: end;
+  white-space: nowrap;
+}
+
+.sb-device-row[data-tone="success"] .sb-device-row__state {
+  color: var(--color-status-success);
+}
+
+.sb-device-row[data-tone="warning"] .sb-device-row__state {
+  color: var(--color-status-warning);
+}
+
+.sb-device-row[data-tone="danger"] .sb-device-row__state {
+  color: var(--color-status-danger);
+}
+
+.sb-device-row[data-tone="warning"] .sb-device-row__dot {
+  background-color: var(--color-status-warning);
+}
+
+.sb-device-row[data-tone="danger"] .sb-device-row__dot {
+  background-color: var(--color-status-danger);
+}

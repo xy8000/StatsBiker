@@ -13,17 +13,36 @@ import type {
   ErrorDto,
   HomeDto,
   PairedDto,
-  SessionStateDto
+  PreRideDto,
+  SessionStateDto,
+  WorkoutLibraryDto
 } from "./ipc.generated";
 
 export type {
+  BlockDto,
   CapabilitiesDto,
   DeviceLineDto,
   ErrorDto,
   HomeDto,
+  IntervalAvgDto,
+  LibrarySlotDto,
+  LiveReadoutDto,
+  NoticeDto,
+  OverviewBlockDto,
   PairedDto,
+  PlanDto,
   PlannedEntryDto,
-  SessionStateDto
+  PreRideDto,
+  ProfileBlockDto,
+  ProfileRepeatDto,
+  RepeatControlDto,
+  SessionStateDto,
+  SignalDto,
+  TargetDto,
+  TargetValueDto,
+  WorkoutLibraryDto,
+  WorkoutProfileDto,
+  WorkoutSummaryDto
 } from "./ipc.generated";
 
 /**
@@ -101,3 +120,36 @@ export const pairTrainer = (timeoutMs: number) =>
  * while the `workout` route is mounted and the session runs (NFR-09, UI-06).
  */
 export const sessionState = () => invoke<SessionStateDto>("session_state");
+
+/**
+ * The chooser's library read (UI-09; tap 1 of PLT-15, WKT-03, WKT-27): the
+ * athlete's own templates, the four 30/60/90/120 slot groups and the
+ * pre-selected row. The command name is the one BE-06 fixes for the shell.
+ */
+export const workoutLibrary = () => invoke<WorkoutLibraryDto>("workout_library");
+
+/**
+ * Choose a library row and build its session plan (tap 2, WKT-06).
+ *
+ * Resolves to the PreRideDto the detail block renders: repeat control
+ * (`min`/`max` of the stepper), the derived plan (`totalDurationS`,
+ * `totalWorkKj`, `blocks`) and the FTP the `% FTP` targets are relative to.
+ */
+export const chooseWorkout = (workoutId: string) =>
+  invoke<PreRideDto>("choose_workout", { workoutId });
+
+/**
+ * Set the repeat count of the chosen plan (WKT-06, WKT-08) and get the
+ * rebuilt pre-ride DTO back. Whole blocks only; the core bounds it to 1..99.
+ */
+export const setRepeats = (count: number) =>
+  invoke<PreRideDto>("set_repeats", { count });
+
+/**
+ * The pre-ride check read (UI-10; PLT-15 tap 3): the plan summary (name,
+ * duration, blocks, work kJ, repeat), the FTP and the stored start scale with
+ * the effective FTP, the carried control mode (WKT-17), one line per device and
+ * the §8.6 `missingMetrics` words. The command name is the one BE-06 fixes
+ * for the shell (`pre_ride_check`); the screen fetches it once on mount.
+ */
+export const preRideCheck = () => invoke<PreRideDto>("pre_ride_check");

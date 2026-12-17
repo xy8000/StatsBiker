@@ -1,0 +1,53 @@
+/* <sb-ride-header> — the ride header of 04 Workout (UI-12 + UI-13; LIVE-01,
+ * LIVE-04, WKT-29).
+ *
+ * The master's `header` box 358 x 48 (frame 16, 16; block-name 170 x 20 at
+ * 0, 0 over block-sub 170 x 14 at 0, 26 — fixes-2026-12-14-scale-stepper §3,
+ * which narrowed the title block to 170 for the mode switch at header-local
+ * 182, 4). No back control, no action slot, no target block (the target moved
+ * to the band beside the ScaleStepper, 24/600 — WKT-29).
+ *
+ * Fluid width (NFR-63): the title block fills and wraps. [hidden] is honoured
+ * explicitly for an empty name or sub line.
+ */
+
+.sb-ride-header {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 48px; /* the master's header box */
+}
+
+.sb-ride-header [hidden] {
+  display: none;
+}
+
+.sb-ride-header__title {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  /* The master's 170 px title block beside the 176 px mode switch (358 - 8
+   * gap - 176): the title wraps before it ever reaches the switch. */
+  max-inline-size: 174px;
+}
+
+.sb-ride-header__name {
+  /* 15/600 — type.body size at the 600 weight (the master's block-name). */
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-ride-header__interval {
+  /* type.label 12/600/14 where the token sits (the master's block-sub). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.1667;
+  letter-spacing: 0.02em;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}

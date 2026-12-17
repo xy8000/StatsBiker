@@ -1,0 +1,110 @@
+/* cmp / stat-target -> StatTarget
+ *
+ * Single master 360 x 68 (component-inventory 2026-12-12): label 200 x 16 at
+ * 0, 0 (11/400 in color.text.secondary); value 220 x 40 at 0, 20 (32/600/40 in
+ * color.text.primary, tabular); the zone block at the right — a 4 x 40 chip in
+ * the zone colour and the 12/600 word beside it (240..300 on the 360 board).
+ *
+ * The seven zone chip colours are one explicit rule per zone word (ANA-11);
+ * an unknown word falls back to color.border.strong so the chip never turns
+ * invisible. Fluid width (NFR-63): the value fills and the zone block keeps
+ * its box at the row end; a long value wraps rather than clipping.
+ */
+
+.sb-stat-target {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.sb-stat-target [hidden] {
+  display: none;
+}
+
+.sb-stat-target__label {
+  /* type.caption 11/400/14 (style-guide §3). */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-stat-target__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-block-size: 40px;
+  min-inline-size: 0;
+}
+
+.sb-stat-target__value {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  /* type.metric.medium 32/600/36 (style-guide §3). */
+  font-size: var(--type-metric-medium);
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.sb-stat-target__zone {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* 4 x 40 zone chip (component-inventory 2026-12-12). */
+.sb-stat-target__zone-chip {
+  display: block;
+  inline-size: 4px;
+  block-size: 40px;
+  background-color: var(--color-border-strong);
+}
+
+/* cmp / stat-target has no zone class on the host, so the word drives the
+ * chip through the data-zone attribute the master's variant family carries
+ * for the seven ANA-11 zones. */
+.sb-stat-target[data-zone="z1"] .sb-stat-target__zone-chip {
+  background-color: var(--zone-z1);
+}
+
+.sb-stat-target[data-zone="z2"] .sb-stat-target__zone-chip {
+  background-color: var(--zone-z2);
+}
+
+.sb-stat-target[data-zone="z3"] .sb-stat-target__zone-chip {
+  background-color: var(--zone-z3);
+}
+
+.sb-stat-target[data-zone="z4"] .sb-stat-target__zone-chip {
+  background-color: var(--zone-z4);
+}
+
+.sb-stat-target[data-zone="z5"] .sb-stat-target__zone-chip {
+  background-color: var(--zone-z5);
+}
+
+.sb-stat-target[data-zone="z6"] .sb-stat-target__zone-chip {
+  background-color: var(--zone-z6);
+}
+
+.sb-stat-target[data-zone="z7"] .sb-stat-target__zone-chip {
+  background-color: var(--zone-z7);
+}
+
+.sb-stat-target__zone-label {
+  /* type.label 12/600/16 where the token sits; drawn 12/600/20 in a 60 x 20
+   * box beside the chip. */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.6667;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+}

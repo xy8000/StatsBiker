@@ -1,0 +1,61 @@
+/* cmp / stat-trio -> StatTrio
+ *
+ * Single master 360 x 96 (component-inventory 2026-12-12): three 112-wide
+ * cells at x 0 / 124 / 248 — label 112 x 16 (11/400 in
+ * color.text.secondary), value 112 x 40 at 0, 18 (32/600/40 in
+ * color.text.primary, tabular figures), sub 112 x 18 at 0, 60 (12/400 in
+ * color.text.secondary).
+ *
+ * Fluid width (NFR-63): the three cells share the row in equal thirds with the
+ * master's 12 px gutter; the value is a number in the cell, never a chart
+ * (LIVE-10). [hidden] is honoured explicitly for a cleared label, value or
+ * sub line.
+ */
+
+.sb-stat-trio {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: var(--space-3);
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.sb-stat-trio [hidden] {
+  display: none;
+}
+
+.sb-stat-trio__cell {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.sb-stat-trio__label {
+  /* type.caption 11/400/14 (style-guide §3). */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-stat-trio__value {
+  /* type.metric.medium 32/600/36 (style-guide §3). */
+  font-size: var(--type-metric-medium);
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.sb-stat-trio__sub {
+  /* type.label 12/400? the master draws the sub at 12/400 — the label step
+   * at weight 400. */
+  font-size: var(--type-label);
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
