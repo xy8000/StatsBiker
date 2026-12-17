@@ -26,6 +26,8 @@ import {
   liveGraphSpanText,
   planRuns,
   planSegments,
+  summaryGraphRange,
+  summaryGraphScene,
   timeAxisSplits,
   type LiveGraphInput,
   type LiveSample
@@ -314,6 +316,121 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
   });
 });
 
+describe("summaryGraphScene — the L04 summary graph (UI-21)", () => {
+  const ride: LiveSample[] = [
+    { tMs: 0, powerW: 142, heartRateBpm: 121 },
+    { tMs: 600_000, powerW: 204, heartRateBpm: 146 },
+    { tMs: 1_500_000, powerW: 207, heartRateBpm: 151 },
+    { tMs: 3_000_000, powerW: 108, heartRateBpm: 133 }
+  ];
+
+  it("spans the whole ride from 0:00 to the recorded duration, never shorter than a second", () => {
+    expect(summaryGraphRange(ride, 3_000_000)).toEqual({ minS: 0, maxS: 3000 });
+    // A point past the duration widens the span; absent values stay safe.
+    expect(summaryGraphRange([{ tMs: 4_200_000, powerW: 1, heartRateBpm: null }], 3_000_000)).toEqual({
+      minS: 0,
+      maxS: 4200
+    });
+    expect(summaryGraphRange([], 0)).toEqual({ minS: 0, maxS: 1 });
+  });
+
+  it("configures exactly two y axes — Power (W) from 0, Heart rate (bpm) observed — and no plan", () => {
+    const scene = summaryGraphScene({ samples: ride, totalMs: 3_000_000 }, RIDE_GRAPH_FALLBACK_WIDTH);
+    const scales = scene.options.scales ?? {};
+    expect(Object.keys(scales).sort()).toEqual(["hr", "power", "x"]);
+    expect(scales.x?.range).toEqual([0, 3000]);
+    expect(scales.power?.range).toEqual([0, null]);
+    expect(scales.hr?.range).toEqual([121, 151]);
+
+    const axes = scene.options.axes ?? [];
+    expect(axes.map((axis) => axis.scale)).toEqual(["x", "power", "hr"]);
+    const yAxes = axes.filter((axis) => axis.scale !== "x");
+    expect(yAxes).toHaveLength(2);
+    expect(yAxes.map((axis) => axis.label)).toEqual(["Power (W)", "Heart rate (bpm)"]);
+    expect(yAxes[0]?.side).toBe(3);
+    expect(yAxes[1]?.side).toBe(1);
+    expect(yAxes[0]?.grid?.show).toBe(true);
+    expect(yAxes[1]?.grid?.show).toBe(false);
+    expect(yAxes[1]?.incrs).toEqual([1, 2, 5, 10, 20, 40, 60]);
+    expect(scene.options.height).toBe(RIDE_GRAPH_HEIGHT);
+
+    // The summary carries no plan: power solid + heart rate, no fill, no target line.
+    const series = scene.options.series ?? [];
+    expect(series).toHaveLength(3);
+    expect(series.map((entry) => entry.label)).toEqual([
+      undefined,
+      "Power (W)",
+      "Heart rate (bpm)"
+    ]);
+    for (const entry of series.slice(1)) {
+      expect(entry.fill).toBeUndefined();
+      expect(entry.dash).toBeUndefined();
+      expect(entry.width).toBeGreaterThan(0);
+    }
+    expect(scene.data).toHaveLength(3);
+    expect(scene.data[0]).toEqual([0, 600, 1500, 3000]);
+    expect(scene.data[1]).toEqual([142, 204, 207, 108]);
+    expect(scene.data[2]).toEqual([121, 146, 151, 133]);
+    expect(scene.runCount).toBe(0);
+  });
+
+  it("labels the whole-ride x axis with the six master splits (0:00 … 50:00)", () => {
+    const scene = summaryGraphScene({ samples: ride, totalMs: 3_000_000 }, RIDE_GRAPH_FALLBACK_WIDTH);
+    const xAxis = scene.options.axes?.[0];
+    const splitsFn = xAxis?.splits as (
+      self: never,
+      axisIdx: number,
+      scaleMin: number,
+      scaleMax: number,
+      foundIncr: number,
+      foundSpace: number
+    ) => number[];
+    expect(splitsFn(null as never, 0, 0, 3000, 0, 0)).toEqual(timeAxisSplits(0, 3000));
+    const valuesFn = xAxis?.values as unknown as (
+      self: never,
+      splits: number[],
+      axisIdx: number
+    ) => string[];
+    expect(valuesFn(null as never, [0, 600, 1200, 1800, 2400, 3000], 0)).toEqual([
+      "00:00",
+      "10:00",
+      "20:00",
+      "30:00",
+      "40:00",
+      "50:00"
+    ]);
+  });
+
+  it("draws the power trace alone when the ride has no heart-rate series", () => {
+    const noHr: LiveSample[] = ride.map((sample) => ({ ...sample, heartRateBpm: null }));
+    const scene = summaryGraphScene({ samples: noHr, totalMs: 3_000_000 }, RIDE_GRAPH_FALLBACK_WIDTH);
+    const axes = scene.options.axes ?? [];
+    expect(axes.map((axis) => axis.scale)).toEqual(["x", "power"]);
+    const series = scene.options.series ?? [];
+    expect(series).toHaveLength(2);
+    expect(series[1]?.label).toBe("Power (W)");
+    expect(scene.options.scales?.hr).toBeUndefined();
+    expect(scene.data).toHaveLength(2);
+  });
+
+  it("keeps its own summary samples and drops cadence — only time, power and heart rate enter", () => {
+    const scene = summaryGraphScene({ samples: ride, totalMs: 3_000_000 }, RIDE_GRAPH_FALLBACK_WIDTH);
+    expect(scene.data[0]).toHaveLength(4);
+    expect(scene.data).toHaveLength(3);
+    // Points with a non-finite or negative time are dropped; only time, power
+    // and heart rate enter the graph's columns.
+    const dirty: LiveSample[] = [
+      { tMs: Number.NaN, powerW: 1, heartRateBpm: null },
+      { tMs: -5, powerW: 1, heartRateBpm: null },
+      { tMs: 1_000, powerW: 150, heartRateBpm: 130 }
+    ];
+    const clean = summaryGraphScene({ samples: dirty, totalMs: 60_000 }, RIDE_GRAPH_FALLBACK_WIDTH);
+    expect(clean.data[0]).toEqual([1]);
+    expect(clean.data[1]).toEqual([150]);
+    expect(clean.data[2]).toEqual([130]);
+  });
+});
+
 describe("<sb-ride-graph> element", () => {
   function createGraph(props: Record<string, unknown> = {}): RideGraph {
     const graph = document.createElement("sb-ride-graph") as RideGraph;
@@ -398,5 +515,95 @@ describe("<sb-ride-graph> element", () => {
     const destroy = plots[0]?.destroy;
     graph.remove();
     expect(destroy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("<sb-ride-graph> summary variant (UI-21)", () => {
+  function createSummaryGraph(props: Record<string, unknown> = {}): RideGraph {
+    const graph = document.createElement("sb-ride-graph") as RideGraph;
+    graph.applyProps({
+      variant: "summary",
+      samples: [
+        { tMs: 0, powerW: 142, heartRateBpm: 121 },
+        { tMs: 1_500_000, powerW: 207, heartRateBpm: 151 },
+        { tMs: 3_000_000, powerW: 108, heartRateBpm: 133 }
+      ],
+      totalMs: 3_000_000,
+      ...props
+    });
+    document.body.appendChild(graph);
+    return graph;
+  }
+
+  it("mounts the plot alone — no reserved notice rail and no window switch", async () => {
+    const graph = createSummaryGraph();
+    await flush();
+
+    expect(graph.variant).toBe("summary");
+    expect(graph.getAttribute("data-variant")).toBe("summary");
+    expect(graph.hasAttribute("data-rail")).toBe(false);
+    expect(graph.hasAttribute("data-mode")).toBe(false);
+    expect(graph.querySelector(".sb-ride-graph__band")).toBeNull();
+    expect(graph.querySelectorAll(".sb-ride-graph__window-button")).toHaveLength(0);
+    expect(graph.querySelectorAll(".sb-ride-graph__plot")).toHaveLength(1);
+    expect(graph.querySelector(".sb-ride-graph__plot")?.getAttribute("aria-label")).toBe(
+      "Ride graph"
+    );
+
+    expect(plots).toHaveLength(1);
+    expect(plots[0]?.options.axes).toHaveLength(3);
+    expect(plots[0]?.options.series).toHaveLength(3);
+    const range = plots[0]?.options.scales?.x?.range as (() => [number, number]) | [number, number];
+    const resolved = typeof range === "function" ? range() : range;
+    expect(resolved).toEqual([0, 3000]);
+  });
+
+  it("rebuilds the plot when the heart-rate series disappears, and setData keeps one plot otherwise", async () => {
+    const graph = createSummaryGraph();
+    await flush();
+    expect(plots).toHaveLength(1);
+
+    // Same series structure (power + heart rate): setData on the same plot.
+    graph.samples = [
+      { tMs: 0, powerW: 100, heartRateBpm: 120 },
+      { tMs: 3_000_000, powerW: 200, heartRateBpm: 150 }
+    ];
+    await flush();
+    expect(plots).toHaveLength(1);
+    expect(plots[0]?.setData).toHaveBeenCalledTimes(1);
+    const data = plots[0]?.setData.mock.calls[0]?.[0] as number[][];
+    expect(data[1]).toEqual([100, 200]);
+
+    // The HR series drops out: the options change, so the plot is rebuilt with
+    // the power trace alone (two series columns).
+    graph.samples = [
+      { tMs: 0, powerW: 100, heartRateBpm: null },
+      { tMs: 3_000_000, powerW: 200, heartRateBpm: null }
+    ];
+    await flush();
+    expect(plots).toHaveLength(2);
+    expect(plots[1]?.options.series).toHaveLength(2);
+    expect(plots[1]?.options.axes).toHaveLength(2);
+  });
+
+  it("switches between the live and summary faces and rebuilds the plot", async () => {
+    const graph = createSummaryGraph({ variant: "live", plan: fixturePlan(), elapsedMs: 2_250_000 });
+    await flush();
+    expect(graph.getAttribute("data-variant")).toBe("live");
+    expect(graph.querySelector(".sb-ride-graph__band")).not.toBeNull();
+    expect(graph.querySelectorAll(".sb-ride-graph__window-button")).toHaveLength(2);
+    expect(plots).toHaveLength(1);
+
+    graph.variant = "summary";
+    await flush();
+    expect(graph.querySelector(".sb-ride-graph__band")).toBeNull();
+    expect(graph.querySelectorAll(".sb-ride-graph__window-button")).toHaveLength(0);
+    expect(plots).toHaveLength(2);
+    expect(plots[1]?.options.series).toHaveLength(3);
+
+    graph.variant = "live";
+    await flush();
+    expect(graph.querySelector(".sb-ride-graph__band")).not.toBeNull();
+    expect(plots).toHaveLength(3);
   });
 });

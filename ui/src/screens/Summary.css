@@ -310,3 +310,93 @@
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
+
+/* ---- wide L04 Summary composition (UI-21) --------------------------------
+ * The wide block of the summary route inside the LaptopShell content slot:
+ * one 1152 column (responsive.md R2 cap for the wide class) with the stats
+ * column 368 on the left — the L04 368 x 96 stat tiles — and the content
+ * column 760 beside it (368 + 24 + 760 = 1152 at the 1440 frame): the wide
+ * ride graph in the contract ChartPanel (Wide), the zone distribution and
+ * the interval table. `Done` sits at the bottom right of the column; `Quit`
+ * is the LaptopShell header's text action (the screen reports it through
+ * ScreenContext.setHeaderAction). Geometry literals carry the master's box
+ * where no token step exists (the FocusRing / RideGraph precedent).
+ */
+
+.sb-screen-summary__wide-layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  inline-size: 100%;
+  max-inline-size: 1152px;
+  margin-inline: auto;
+  padding-block: var(--space-5);
+  padding-inline: 0;
+  min-inline-size: 0;
+}
+
+.sb-screen-summary__wide-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 368fr) minmax(0, 760fr);
+  column-gap: var(--grid-gutter);
+  row-gap: var(--space-5);
+  align-items: start;
+  min-inline-size: 0;
+}
+
+.sb-screen-summary__wide-side,
+.sb-screen-summary__wide-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+
+.sb-screen-summary__wide-chart {
+  min-inline-size: 0;
+}
+
+/* The six L04 stat cards: 368 x 96 (min), 16 px inset, caption 11/400 over
+ * the value at type.metric.medium 32/600 (the laptop ramp — audit P1: "L04
+ * draws the same six tiles at 32/600"), on a surface card. */
+.sb-screen-summary__wide-side .sb-screen-summary__stats {
+  gap: var(--space-4);
+}
+
+.sb-screen-summary__wide-side .sb-screen-summary__stat {
+  gap: var(--space-2);
+  min-block-size: 96px;
+  padding: var(--space-4);
+  box-sizing: border-box;
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.sb-screen-summary__wide-side .sb-screen-summary__stat-value {
+  font-size: var(--type-metric-medium);
+  font-weight: 600;
+  line-height: 1.125;
+}
+
+/* L04 footer: Done 200 x 40 in the frame, stretched to the 44 px analysis
+ * target floor (NFR-63), at the right edge of the content column. */
+.sb-screen-summary[data-layout="wide"] .sb-screen-summary__wide-actions {
+  display: flex;
+  justify-content: flex-end;
+  min-inline-size: 0;
+}
+
+.sb-screen-summary[data-layout="wide"]
+  .sb-screen-summary__wide-actions
+  > .sb-screen-summary__footer {
+  padding-block: 0;
+  padding-inline: 0;
+}
+
+.sb-screen-summary[data-layout="wide"]
+  .sb-screen-summary__footer
+  > sb-button-primary {
+  inline-size: 200px;
+  min-block-size: var(--density-target-min);
+}

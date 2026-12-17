@@ -4,17 +4,22 @@
 // tokens color.bg.surface, color.border.subtle, color.text.primary,
 // color.text.secondary; nests cmp / menu in the menu slot).
 //
-// Light DOM, class `.sb-screen-header` on the host. Three slots in fixed
-// order (style-guide §20, NFR-30): back chevron, title block, menu slot. The
-// slots are the master's anatomy regions and are filled from props — the
-// consumer never projects light-DOM children, because render() owns the
-// host's children:
+// Light DOM, class `.sb-screen-header` on the host. The slots sit in fixed
+// order (style-guide §20, NFR-30): back chevron, title block, optional text
+// action, menu slot. The slots are the master's anatomy regions and are filled
+// from props — the consumer never projects light-DOM children, because
+// render() owns the host's children:
 //   - back   — `back` boolean attribute; a native <button type="button">
 //              with the catalogue chevron, aria-label "Back"; emits one
 //              bubbling `sb-action` `{ name: "back" }`. Absent → hidden.
 //   - title  — `title` prop, falls back to the master sample; `subtitle`
 //              prop; empty → its line is hidden (the contract notes the
 //              subtitle is hidden on most frames, so it has no fallback).
+//   - action — `action-label` gives the wide header's trailing text action
+//              (L04 Summary's `Quit`) its word and turns it on; empty →
+//              hidden (style-guide §19: "screen actions on the right").
+//              `action-name` is the sb-action name it emits (default
+//              `action`); the word is the glyph, as on ScreenHeaderPhone.
 //   - menu   — always the nested `cmp / menu` master (`<sb-menu-button>`); its
 //              own `sb-action` `{ name: "menu" }` bubbles through the header.
 // See docs/style-guide.md §20: the header is the one overflow surface of a
@@ -27,21 +32,31 @@ import { createIconButton, type IconButton } from "../lib/iconButton";
 import { MenuButton } from "./MenuButton";
 
 const BACK_ACTION = "back";
+const DEFAULT_ACTION_NAME = "action";
 
 interface ScreenHeaderParts {
   back: IconButton;
   title: HTMLHeadingElement;
   subtitle: HTMLParagraphElement;
+  action: IconButton;
   menu: MenuButton;
 }
 
 export class ScreenHeader extends SbElement {
-  static observedAttributes = ["title", "subtitle", "back"];
+  static observedAttributes = [
+    "title",
+    "subtitle",
+    "back",
+    "action-label",
+    "action-name"
+  ];
   static booleanAttributes = ["back"];
 
   #title = "";
   #subtitle = "";
   #back = false;
+  #actionLabel = "";
+  #actionName = DEFAULT_ACTION_NAME;
   #parts: ScreenHeaderParts | null = null;
 
   get title(): string {
@@ -85,6 +100,32 @@ export class ScreenHeader extends SbElement {
     return this.#title || t("components.screenHeader.title");
   }
 
+  /** The wide header text action's word ("" hides the action). */
+  get actionLabel(): string {
+    return this.#actionLabel;
+  }
+
+  set actionLabel(value: string) {
+    const next = value ?? "";
+    if (next === this.#actionLabel) return;
+    this.#actionLabel = next;
+    this.reflectString("action-label", next);
+    this.requestRender();
+  }
+
+  /** The sb-action name the header's text action emits. */
+  get actionName(): string {
+    return this.#actionName;
+  }
+
+  set actionName(value: string) {
+    const next = value && value.trim() !== "" ? value : DEFAULT_ACTION_NAME;
+    if (next === this.#actionName) return;
+    this.#actionName = next;
+    this.reflectString("action-name", next);
+    this.requestRender();
+  }
+
   protected render(): void {
     this.classList.add("sb-screen-header");
     const parts = this.ensureParts();
@@ -92,6 +133,10 @@ export class ScreenHeader extends SbElement {
     parts.title.textContent = this.displayTitle;
     parts.subtitle.textContent = this.#subtitle;
     parts.subtitle.hidden = this.#subtitle === "";
+
+    parts.action.button.hidden = this.#actionLabel === "";
+    parts.action.button.setAttribute("aria-label", this.#actionLabel);
+    parts.action.glyph.textContent = this.#actionLabel;
   }
 
   private ensureParts(): ScreenHeaderParts {
@@ -113,18 +158,30 @@ export class ScreenHeader extends SbElement {
     subtitle.className = "sb-screen-header__subtitle";
     titles.replaceChildren(title, subtitle);
 
+    const action = createIconButton(
+      "sb-screen-header__action",
+      "sb-screen-header__action-glyph",
+      "",
+      ""
+    );
+    action.button.addEventListener("click", this.onAction);
+
     const menuSlot = document.createElement("div");
     menuSlot.className = "sb-screen-header__menu-slot";
     const menu = document.createElement("sb-menu-button") as MenuButton;
     menuSlot.replaceChildren(menu);
 
-    this.replaceChildren(back.button, titles, menuSlot);
-    this.#parts = { back, title, subtitle, menu };
+    this.replaceChildren(back.button, titles, action.button, menuSlot);
+    this.#parts = { back, title, subtitle, action, menu };
     return this.#parts;
   }
 
   private readonly onBack = (): void => {
     this.emit("sb-action", { name: BACK_ACTION });
+  };
+
+  private readonly onAction = (): void => {
+    this.emit("sb-action", { name: this.#actionName });
   };
 }
 
