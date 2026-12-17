@@ -15,7 +15,8 @@ use serde::Serialize;
 use ts_rs::TS;
 
 use sb_app::{
-    LibraryListing, PreRideView, RepeatControl, SessionSnapshot, WorkoutLibrary, WorkoutRow,
+    LibraryListing, PreRideView, RepeatControl, RideSignal, SessionSnapshot, WorkoutLibrary,
+    WorkoutRow,
 };
 use sb_domain::{
     Block, Plan, Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
@@ -479,25 +480,52 @@ pub struct NoticeDto {
 
 /// One signal of a poll (WKT-21, NTC-03), consumed once per poll.
 ///
-/// `kind` is `countdownStart` (an interval of 16 s or more about to end:
-/// four short beeps then the long boundary tone), `shortCountdownStart` (an
-/// interval of 15 s or less: `bip, beeeep`), `intervalBoundary` (the long
-/// beep exactly on the boundary), `workoutEnd`, or `noticeTone` (a warm-up
-/// notice's tone, linked by `noticeId` — a `work`-phase notice raises no tone
-/// signal). `blockIndex` is the block the signal belongs to: the interval
-/// about to end for a countdown, the boundary's block for `intervalBoundary`,
-/// the executing block for `noticeTone`, `null` for `workoutEnd`. `noticeId`
-/// names the notice of a `noticeTone` and is `null` for every other kind.
+/// `id` is stable and unique within the ride (`<kind>-<counter>`), minted by
+/// the core's signal tracker; the UI consumes each id once instead of deriving
+/// an identity from the kind and block. `kind` is `countdownStart` (an interval
+/// of 16 s or more about to end: four short beeps then the long boundary tone),
+/// `shortCountdownStart` (an interval of 15 s or less: `bip, beeeep`),
+/// `intervalBoundary` (the long beep exactly on the boundary), `workoutEnd`, or
+/// `noticeTone` (a warm-up notice's tone, linked by `noticeId` — a `work`-phase
+/// notice raises no tone signal). `blockIndex` is the block the signal belongs
+/// to: the interval about to end for a countdown, the boundary's block for
+/// `intervalBoundary`, the executing block for `noticeTone`, `null` for
+/// `workoutEnd`. `noticeId` names the notice of a `noticeTone` and is `null`
+/// for every other kind. `countdownMs` is the span from a countdown signal to
+/// the interval boundary (4000 for `countdownStart`; the interval's full
+/// duration for `shortCountdownStart`) and `null` for every other kind;
+/// `beepIntervalMs` is the spacing between the four short beeps of a
+/// `countdownStart` (1000) and `null` for every other kind. The UI therefore
+/// owns neither the signal identity nor the 1 s beep spacing.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
 pub struct SignalDto {
+    /// Stable and unique within the ride: `<kind>-<counter>`.
+    pub id: String,
     /// `countdownStart`, `shortCountdownStart`, `intervalBoundary`, `workoutEnd` or `noticeTone`.
     pub kind: &'static str,
     /// The block the signal belongs to; `null` for `workoutEnd`.
     pub block_index: Option<usize>,
     /// The notice of a `noticeTone`; `null` for every other kind.
     pub notice_id: Option<String>,
+    /// Milliseconds from a countdown signal to the boundary; `null` otherwise.
+    pub countdown_ms: Option<u32>,
+    /// Spacing of the four short beeps of a `countdownStart`; `null` otherwise.
+    pub beep_interval_ms: Option<u32>,
+}
+
+impl From<&RideSignal> for SignalDto {
+    fn from(signal: &RideSignal) -> Self {
+        Self {
+            id: signal.id.clone(),
+            kind: signal.kind.as_str(),
+            block_index: signal.block_index,
+            notice_id: signal.notice_id.clone(),
+            countdown_ms: signal.countdown_ms,
+            beep_interval_ms: signal.beep_interval_ms,
+        }
+    }
 }
 
 /// The live read model while a session runs (LIVE-01, LIVE-04, LIVE-06,

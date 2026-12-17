@@ -1285,7 +1285,7 @@ it: a mount is a fresh ride.
 
 | `SignalDto.kind` | Sounds | Category |
 |---|---|---|
-| `countdownStart` (interval ≥ 16 s) | four short beeps on 880 Hz, 100 ms each, 1 s apart (`beep beep beep beep`) | `countdown` |
+| `countdownStart` (interval ≥ 16 s) | four short beeps on 880 Hz, 100 ms each, spaced by the signal's `beepIntervalMs` (1000 ms; `beep beep beep beep`) | `countdown` |
 | `shortCountdownStart` (interval ≤ 15 s) | one short beep (`bip`) | `countdown` |
 | `intervalBoundary` | one long beep on the boundary tone 1320 Hz, 450 ms | `countdown` |
 | `workoutEnd` | one long beep on the boundary tone | `workoutEnd` |
@@ -1305,18 +1305,20 @@ default, malformed or missing → on). There is no settings screen in v0.1:
 `readAudioFlags` / `writeAudioFlags` / `TonePlayer.setFlag` are the seam a
 later surface calls.
 
-Signals are consumed once. `SignalDto` carries **no id field**, so
-`signalKey(signal)` derives one from its three fields (`kind|blockIndex|noticeId`):
-a duplicate inside one poll or the same snapshot polled twice never plays
-twice, and a signal that arrived while its category was off does not replay
-when the category comes back on. Silences are silent but consuming: a `work`-
-phase notice, a `noticeTone` whose notice is not in the poll or has `tone:
-false`, a runtime without `AudioContext` (happy-dom) and a context that rejects
-resume or node creation all consume the signal and emit nothing.
+Signals are consumed once. Each `SignalDto` carries the core-minted, ride-unique
+`id` (`<kind>-<counter>`); `signalKey(signal)` is that id, so a duplicate inside
+one poll or the same snapshot polled twice never plays twice, and a signal that
+arrived while its category was off does not replay when the category comes
+back on. The countdown timing also comes from the DTO (`countdownMs`,
+`beepIntervalMs`), so the module owns no beep-spacing constant; a
+`countdownStart` without valid `beepIntervalMs` stays silent rather than
+guessing a gap. Silences are silent but consuming: a `work`-phase notice, a
+`noticeTone` whose notice is not in the poll or has `tone: false`, a runtime
+without `AudioContext` (happy-dom) and a context that rejects resume or node
+creation all consume the signal and emit nothing.
 
-Gaps recorded in the PR body: the missing signal id (above), the missing
-countdown length on `SignalDto` (so the four short beeps use the module's fixed
-1 s `COUNTDOWN_BEEP_GAP_MS`), and no settings surface for the three flags yet.
+Gap recorded in the PR body: there is no settings surface for the three
+category flags yet (the flags exist for that later screen).
 
 Tests: `src/lib/tone.test.ts` (patterns, flags, notice gate, consumed-once,
 reset and the silent paths against a fake AudioContext in

@@ -9,8 +9,8 @@
 // `session_state` poll (RC-02, `ui/src/ipc.generated.ts`):
 //
 //   countdownStart       four short beeps on the short tone — `beep beep
-//                        beep beep` — one second apart (an interval of 16 s or
-//                        more about to end)
+//                        beep beep` — spaced by the signal's `beepIntervalMs`
+//                        (an interval of 16 s or more about to end)
 //   shortCountdownStart  one short beep — the `bip` of `bip, beeeep` (an
 //                        interval of 15 s or less)
 //   intervalBoundary     one LONG beep on the boundary tone, exactly on the
@@ -29,11 +29,12 @@
 // arrives, so it lands on the core's boundary and not on a UI estimate.
 //
 // The signal list of a poll is a delta ("one signal of a poll, consumed once
-// per poll" — `SignalDto`). SignalDto carries no id field, so a signal's
-// identity is derived from its three fields (`signalKey`: kind, block index,
-// notice id): a duplicate in one poll or a signal repeated by the next poll is
-// consumed once and never played twice. `reset()` starts a fresh ride (the
-// 04 Workout screen calls it when it mounts).
+// per poll" — `SignalDto`). Each signal carries its stable, ride-unique `id`
+// minted by the core; `signalKey` is that id, so a duplicate in one poll or a
+// signal repeated by the next poll is consumed once and never played twice.
+// The core also owns the countdown timing (`countdownMs`, `beepIntervalMs`),
+// so this module has no beep-spacing constant. `reset()` starts a fresh ride
+// (the 04 Workout screen calls it when it mounts).
 //
 // Three independent categories (WKT-21: a quiet ride is possible) live in
 // `localStorage` under `AUDIO_FLAGS_KEY`, all on by default — there is no
@@ -69,9 +70,13 @@ export type SignalKind =
 
 /** The structural part of SignalDto the tone module reads. */
 export interface SignalLike {
+  /** Stable, ride-unique identity minted by the core; consumed once. */
+  readonly id: string;
   readonly kind: string;
   readonly blockIndex?: number | null;
   readonly noticeId?: string | null;
+  readonly countdownMs?: number | null;
+  readonly beepIntervalMs?: number | null;
 }
 
 /** The structural part of NoticeDto the tone module reads. */
@@ -106,15 +111,6 @@ export const NOTICE_BEEP_HZ = 660;
 export const SHORT_BEEP_MS = 100;
 export const BOUNDARY_BEEP_MS = 450;
 export const NOTICE_BEEP_MS = 300;
-
-/**
- * The gap between the four short beeps of a `countdownStart` (WKT-21's
- * `beep, beep, beep, beep`): the core raises the signal when the countdown
- * starts and SignalDto carries no countdown length, so the four beeps are
- * placed one per second from that signal and the long beep follows the
- * core's own `intervalBoundary` signal.
- */
-export const COUNTDOWN_BEEP_GAP_MS = 1000;
 
 /** Peak gain of the envelope — audible without being loud. */
 export const TONE_PEAK_GAIN = 0.2;
@@ -218,13 +214,11 @@ export function categoryOf(kind: string): AudioCategory | null {
 }
 
 /**
- * A signal's identity for the consumed-once set: SignalDto has no id field, so
- * kind, block index and notice id together name it (every field the DTO has).
+ * A signal's identity for the consumed-once set: the core mints a stable,
+ * ride-unique `SignalDto.id`; no identity is derived in the UI.
  */
 export function signalKey(signal: SignalLike): string {
-  const block = signal.blockIndex === null || signal.blockIndex === undefined ? "" : String(signal.blockIndex);
-  const notice = signal.noticeId === null || signal.noticeId === undefined ? "" : signal.noticeId;
-  return `${signal.kind}|${block}|${notice}`;
+  return signal.id;
 }
 
 /** The beeps of one signal kind, with their offsets from the poll (WKT-21). */
@@ -232,14 +226,19 @@ export function beepsFor(signal: SignalLike): ToneBeep[] {
   const category = categoryOf(signal.kind);
   if (category === null) return [];
   switch (signal.kind) {
-    case "countdownStart":
+    case "countdownStart": {
+      // The core owns the spacing via `beepIntervalMs` (4 s countdown, 1 s
+      // spacing); a malformed signal is silent rather than guessing a gap.
+      const gapMs = signal.beepIntervalMs;
+      if (gapMs === null || gapMs === undefined || !(gapMs > 0)) return [];
       return [0, 1, 2, 3].map((index) => ({
         tone: "short" as const,
         category,
         frequencyHz: SHORT_BEEP_HZ,
-        offsetMs: index * COUNTDOWN_BEEP_GAP_MS,
+        offsetMs: index * gapMs,
         durationMs: SHORT_BEEP_MS
       }));
+    }
     case "shortCountdownStart":
       return [
         {

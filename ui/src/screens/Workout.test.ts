@@ -1463,7 +1463,16 @@ describe("04 Workout screen — interval tones (UI-17, WKT-21, NTC-03)", () => {
   it("plays the polled countdown and boundary signals once each: 4 short + 1 long", async () => {
     const contexts = installAudioContext();
     const { screen } = mountScreen();
-    const countdown: SignalDto[] = [{ kind: "countdownStart", blockIndex: 1, noticeId: null }];
+    const countdown: SignalDto[] = [
+      {
+        id: "countdownStart-1",
+        kind: "countdownStart",
+        blockIndex: 1,
+        noticeId: null,
+        countdownMs: 4000,
+        beepIntervalMs: 1000
+      }
+    ];
 
     Workout.update(withSignals(countdown));
     await flush();
@@ -1486,7 +1495,18 @@ describe("04 Workout screen — interval tones (UI-17, WKT-21, NTC-03)", () => {
     expect(audio.beeps).toHaveLength(4);
 
     // The boundary poll adds exactly one long beep on the boundary tone.
-    Workout.update(withSignals([{ kind: "intervalBoundary", blockIndex: 1, noticeId: null }]));
+    Workout.update(
+      withSignals([
+        {
+          id: "intervalBoundary-2",
+          kind: "intervalBoundary",
+          blockIndex: 1,
+          noticeId: null,
+          countdownMs: null,
+          beepIntervalMs: null
+        }
+      ])
+    );
     await flush();
     expect(audio.beeps).toHaveLength(5);
     const long = audio.beeps[4];
@@ -1500,7 +1520,19 @@ describe("04 Workout screen — interval tones (UI-17, WKT-21, NTC-03)", () => {
     const warm = notice({ id: "n-warm", phase: "warmup", tone: true, standing: false });
 
     Workout.update(
-      withSignals([{ kind: "noticeTone", blockIndex: 1, noticeId: "n-warm" }], [warm])
+      withSignals(
+        [
+          {
+            id: "noticeTone-n-warm",
+            kind: "noticeTone",
+            blockIndex: 1,
+            noticeId: "n-warm",
+            countdownMs: null,
+            beepIntervalMs: null
+          }
+        ],
+        [warm]
+      )
     );
     await flush();
     const audio = audioOf(contexts);
@@ -1514,7 +1546,19 @@ describe("04 Workout screen — interval tones (UI-17, WKT-21, NTC-03)", () => {
     // A work-phase notice signal stays silent (NTC-03).
     const work = notice({ id: "n-work", phase: "work", tone: true, standing: true });
     Workout.update(
-      withSignals([{ kind: "noticeTone", blockIndex: 1, noticeId: "n-work" }], [work])
+      withSignals(
+        [
+          {
+            id: "noticeTone-n-work",
+            kind: "noticeTone",
+            blockIndex: 1,
+            noticeId: "n-work",
+            countdownMs: null,
+            beepIntervalMs: null
+          }
+        ],
+        [work]
+      )
     );
     await flush();
     expect(audio.beeps).toHaveLength(1);
@@ -1525,12 +1569,34 @@ describe("04 Workout screen — interval tones (UI-17, WKT-21, NTC-03)", () => {
     const contexts = installAudioContext();
     mountScreen();
 
-    Workout.update(withSignals([{ kind: "countdownStart", blockIndex: 1, noticeId: null }]));
+    Workout.update(
+      withSignals([
+        {
+          id: "countdownStart-1",
+          kind: "countdownStart",
+          blockIndex: 1,
+          noticeId: null,
+          countdownMs: 4000,
+          beepIntervalMs: 1000
+        }
+      ])
+    );
     await flush();
     expect(contexts).toHaveLength(0);
 
     // The other categories are independent: the workout end still sounds.
-    Workout.update(withSignals([{ kind: "workoutEnd", blockIndex: null, noticeId: null }]));
+    Workout.update(
+      withSignals([
+        {
+          id: "workoutEnd-1",
+          kind: "workoutEnd",
+          blockIndex: null,
+          noticeId: null,
+          countdownMs: null,
+          beepIntervalMs: null
+        }
+      ])
+    );
     await flush();
     expect(contexts).toHaveLength(1);
     expect(audioOf(contexts).beeps).toHaveLength(1);
@@ -1541,7 +1607,16 @@ describe("04 Workout screen — interval tones (UI-17, WKT-21, NTC-03)", () => {
     const ctx: ScreenContext = { route: "workout", navigate: vi.fn() };
     const root = document.createElement("div");
     document.body.append(root);
-    const signal: SignalDto[] = [{ kind: "shortCountdownStart", blockIndex: 1, noticeId: null }];
+    const signal: SignalDto[] = [
+      {
+        id: "shortCountdownStart-1",
+        kind: "shortCountdownStart",
+        blockIndex: 1,
+        noticeId: null,
+        countdownMs: 15000,
+        beepIntervalMs: null
+      }
+    ];
 
     Workout.mount(root, ctx);
     Workout.update(withSignals(signal));

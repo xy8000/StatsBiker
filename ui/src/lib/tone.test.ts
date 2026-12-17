@@ -10,7 +10,6 @@ import {
   AUDIO_FLAGS_KEY,
   BOUNDARY_BEEP_HZ,
   BOUNDARY_BEEP_MS,
-  COUNTDOWN_BEEP_GAP_MS,
   NOTICE_BEEP_HZ,
   NOTICE_BEEP_MS,
   SHORT_BEEP_HZ,
@@ -28,20 +27,45 @@ import {
   type SignalLike
 } from "./tone";
 
-function countdown(blockIndex: number): SignalLike {
-  return { kind: "countdownStart", blockIndex, noticeId: null };
+function countdown(blockIndex: number, id = `countdownStart-${blockIndex}`): SignalLike {
+  return {
+    id,
+    kind: "countdownStart",
+    blockIndex,
+    noticeId: null,
+    countdownMs: 4_000,
+    beepIntervalMs: 1_000
+  };
 }
 
-function shortCountdown(blockIndex: number): SignalLike {
-  return { kind: "shortCountdownStart", blockIndex, noticeId: null };
+function shortCountdown(blockIndex: number, id = `shortCountdownStart-${blockIndex}`): SignalLike {
+  return {
+    id,
+    kind: "shortCountdownStart",
+    blockIndex,
+    noticeId: null,
+    countdownMs: 15_000,
+    beepIntervalMs: null
+  };
 }
 
-function boundary(blockIndex: number): SignalLike {
-  return { kind: "intervalBoundary", blockIndex, noticeId: null };
+function boundary(blockIndex: number, id = `intervalBoundary-${blockIndex}`): SignalLike {
+  return {
+    id,
+    kind: "intervalBoundary",
+    blockIndex,
+    noticeId: null,
+    countdownMs: null,
+    beepIntervalMs: null
+  };
 }
 
-function noticeSignal(noticeId: string, blockIndex = 0): SignalLike {
-  return { kind: "noticeTone", blockIndex, noticeId };
+function workoutEnd(id = "workoutEnd-1"): SignalLike {
+  return { id, kind: "workoutEnd", blockIndex: null, noticeId: null, countdownMs: null, beepIntervalMs: null };
+}
+
+function noticeSignal(noticeId: string, blockIndex = 0, id = `noticeTone-${noticeId}`): SignalLike {
+  return { id, kind: "noticeTone", blockIndex, noticeId, countdownMs: null, beepIntervalMs: null };
 }
 
 function warmupNotice(id = "n-warm"): NoticeLike {
@@ -61,7 +85,7 @@ function player(): { fake: FakeAudioContext; storage: FakeStorage; tones: TonePl
 }
 
 describe("tone patterns (WKT-21)", () => {
-  it("gives a countdown start four short beeps on one tone, one second apart", () => {
+  it("gives a countdown start four short beeps at the signal's spacing", () => {
     const beeps = beepsFor(countdown(1));
     expect(beeps).toHaveLength(4);
     expect(beeps.map((beep) => beep.offsetMs)).toEqual([0, 1000, 2000, 3000]);
@@ -76,7 +100,14 @@ describe("tone patterns (WKT-21)", () => {
       expect(beep.category).toBe("countdown");
       expect(beep.durationMs).toBe(SHORT_BEEP_MS);
     }
-    expect(COUNTDOWN_BEEP_GAP_MS).toBe(1000);
+  });
+
+  it("takes the countdown beep spacing from the signal, not a UI constant", () => {
+    const wider = beepsFor({ ...countdown(1), beepIntervalMs: 1_250 });
+    expect(wider.map((beep) => beep.offsetMs)).toEqual([0, 1250, 2500, 3750]);
+    // A signal without valid timing is silent rather than guessing a gap.
+    expect(beepsFor({ ...countdown(1), beepIntervalMs: null })).toEqual([]);
+    expect(beepsFor({ ...countdown(1), beepIntervalMs: 0 })).toEqual([]);
   });
 
   it("gives a short countdown one short bip and the boundary the long beep", () => {
@@ -105,11 +136,13 @@ describe("tone patterns (WKT-21)", () => {
     expect(categoryOf("workoutEnd")).toBe("workoutEnd");
     expect(categoryOf("noticeTone")).toBe("notice");
     expect(categoryOf("somethingNew")).toBeNull();
-    expect(beepsFor({ kind: "somethingNew", blockIndex: 0, noticeId: null })).toEqual([]);
+    expect(
+      beepsFor({ id: "unknown-1", kind: "somethingNew", blockIndex: 0, noticeId: null })
+    ).toEqual([]);
   });
 
   it("sounds the workout end on the boundary tone and the notice on its own tone", () => {
-    const end = beepsFor({ kind: "workoutEnd", blockIndex: null, noticeId: null });
+    const end = beepsFor(workoutEnd());
     expect(end).toHaveLength(1);
     expect(end[0]?.category).toBe("workoutEnd");
     expect(end[0]?.frequencyHz).toBe(BOUNDARY_BEEP_HZ);
@@ -125,11 +158,11 @@ describe("tone patterns (WKT-21)", () => {
     for (const beep of [...notice, ...end]) expect(beep.durationMs).toBeLessThanOrEqual(2000);
   });
 
-  it("names a signal by all three DTO fields, since SignalDto carries no id", () => {
-    expect(signalKey(countdown(1))).toBe("countdownStart|1|");
-    expect(signalKey(boundary(2))).not.toBe(signalKey(countdown(2)));
-    expect(signalKey(noticeSignal("a", 0))).not.toBe(signalKey(noticeSignal("b", 0)));
-    expect(signalKey({ kind: "workoutEnd", blockIndex: null, noticeId: null })).toBe("workoutEnd||");
+  it("takes a signal's consumed-once key from its id, not from derived fields", () => {
+    expect(signalKey(countdown(1))).toBe("countdownStart-1");
+    expect(signalKey(countdown(1, "signal-a"))).not.toBe(signalKey(countdown(1, "signal-b")));
+    // Same id, different descriptive fields: still one identity.
+    expect(signalKey({ ...boundary(2), id: "one" })).toBe(signalKey({ ...countdown(2), id: "one" }));
   });
 });
 
@@ -195,7 +228,7 @@ describe("TonePlayer — signal sequences through a fake AudioContext", () => {
 
   it("plays the workout end as one long boundary beep", () => {
     const { fake, tones: playerUnderTest } = player();
-    const played = playerUnderTest.consume([{ kind: "workoutEnd", blockIndex: null, noticeId: null }]);
+    const played = playerUnderTest.consume([workoutEnd()]);
     expect(played).toHaveLength(1);
     expect(fake.beeps[0]?.frequencyHz).toBe(BOUNDARY_BEEP_HZ);
     expect(fake.beeps[0]?.durationS).toBeCloseTo(0.45, 6);
@@ -212,7 +245,7 @@ describe("TonePlayer — category flags (WKT-21)", () => {
     // Not even an AudioContext node was created while the category is off.
     expect(fake.created).toBe(0);
 
-    expect(playerUnderTest.consume([{ kind: "workoutEnd", blockIndex: null, noticeId: null }])).toHaveLength(1);
+    expect(playerUnderTest.consume([workoutEnd()])).toHaveLength(1);
     expect(fake.beeps).toHaveLength(1);
   });
 

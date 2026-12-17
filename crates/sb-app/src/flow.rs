@@ -25,6 +25,7 @@ use sb_ports::{ClockPort, Finalised, RideLogPort, TrainerPort};
 use crate::error::AppError;
 use crate::library::{LibraryListing, RepeatControl, WorkoutLibrary};
 use crate::session::RideSession;
+use crate::signals::{RideSignal, SignalTick, SignalTracker};
 
 /// The three states the three-tap path moves through (PLT-15).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -139,6 +140,8 @@ struct RunningWorkout<'a> {
     plan: Plan,
     scale: FtpScale,
     block_index: usize,
+    block_started_at_ms: i64,
+    signal_tracker: SignalTracker,
     last_written: Option<Watt>,
     workout_id: WorkoutId,
     name: String,
@@ -300,11 +303,14 @@ impl<'a> WorkoutFlow<'a> {
                     .repeat_group()
                     .and(selected.plan.repeat_count)
                     .map(RepeatControl::new);
+                let block_started_at_ms = ride.ride_time().as_millis();
                 self.running = Some(RunningWorkout {
                     ride,
                     plan: selected.plan,
                     scale: selected.scale,
                     block_index: 0,
+                    block_started_at_ms,
+                    signal_tracker: SignalTracker::new(),
                     last_written: Some(first_target),
                     workout_id: selected.template.id,
                     name: selected.template.name,
@@ -533,8 +539,42 @@ impl<'a> WorkoutFlow<'a> {
         let target = running.scale.resolve_spec(&block.target)?.start();
         running.ride.write_target(target)?;
         running.block_index = next_index;
+        // A manual skip starts the next interval at its beginning on the ride
+        // clock and sounds no boundary beep for the interval left behind.
+        running.block_started_at_ms = running.ride.ride_time().as_millis();
+        running.signal_tracker.skip_block();
         running.last_written = Some(target);
         Ok(self.snapshot())
+    }
+
+    /// The interval signals due at the current ride time (WKT-21), drained
+    /// once per poll. BE-04's live read model attaches this list to the
+    /// snapshot; the signals carry the stable id and the countdown timing the
+    /// UI consumes instead of deriving either.
+    pub fn poll_signals(&mut self) -> Vec<RideSignal> {
+        let Some(running) = self.running.as_mut() else {
+            return Vec::new();
+        };
+        let Some(block) = running.plan.block(running.block_index) else {
+            return Vec::new();
+        };
+        let block_index = running.block_index;
+        let duration_s = block.duration_s;
+        let is_last_block = block_index + 1 >= running.plan.len();
+        let elapsed_in_block = running
+            .ride
+            .ride_time()
+            .as_millis()
+            .saturating_sub(running.block_started_at_ms);
+        let remaining_ms = (i64::from(duration_s) * 1_000).saturating_sub(elapsed_in_block);
+        let suppressed = running.ride.suppresses_prompts();
+        running.signal_tracker.observe(SignalTick {
+            block_index,
+            duration_s,
+            remaining_ms,
+            is_last_block,
+            suppressed,
+        })
     }
 
     pub fn pump(&mut self, max: usize) -> Result<usize, AppError> {

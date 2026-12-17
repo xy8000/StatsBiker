@@ -1,5 +1,8 @@
 {
+  "id": "noticeTone-7",
   "kind": "noticeTone",
   "blockIndex": 1,
-  "noticeId": "notice-02"
+  "noticeId": "notice-02",
+  "countdownMs": null,
+  "beepIntervalMs": null
 }

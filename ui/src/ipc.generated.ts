@@ -171,6 +171,10 @@ state: string, };
 
 export type SignalDto = { 
 /**
+ * Stable and unique within the ride: `<kind>-<counter>`.
+ */
+id: string, 
+/**
  * `countdownStart`, `shortCountdownStart`, `intervalBoundary`, `workoutEnd` or `noticeTone`.
  */
 kind: string, 
@@ -181,7 +185,15 @@ blockIndex: number | null,
 /**
  * The notice of a `noticeTone`; `null` for every other kind.
  */
-noticeId: string | null, };
+noticeId: string | null, 
+/**
+ * Milliseconds from a countdown signal to the boundary; `null` otherwise.
+ */
+countdownMs: number | null, 
+/**
+ * Spacing of the four short beeps of a `countdownStart`; `null` otherwise.
+ */
+beepIntervalMs: number | null, };
 
 export type LiveReadoutDto = { powerW: number | null, 
 /**

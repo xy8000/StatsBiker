@@ -208,8 +208,22 @@ describe("fixture transport", () => {
 
     const toned = (await tonesSet("session_state")) as SessionStateDto;
     expect(toned.live?.signals).toEqual([
-      { kind: "countdownStart", blockIndex: 1, noticeId: null },
-      { kind: "intervalBoundary", blockIndex: 1, noticeId: null }
+      {
+        id: "countdownStart-1",
+        kind: "countdownStart",
+        blockIndex: 1,
+        noticeId: null,
+        countdownMs: 4000,
+        beepIntervalMs: 1000
+      },
+      {
+        id: "intervalBoundary-2",
+        kind: "intervalBoundary",
+        blockIndex: 1,
+        noticeId: null,
+        countdownMs: null,
+        beepIntervalMs: null
+      }
     ]);
     // The rest of the set is the same ride — the countdown belongs to block 1.
     expect(toned.live?.powerW).toBe(218);

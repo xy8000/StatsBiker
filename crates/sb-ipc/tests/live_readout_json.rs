@@ -212,9 +212,12 @@ fn live_readout() -> LiveReadoutDto {
         lead_in_remaining_ms: 0,
         notices: vec![notice_recoverable()],
         signals: vec![SignalDto {
+            id: "shortCountdownStart-4".into(),
             kind: "shortCountdownStart",
             block_index: Some(1),
             notice_id: None,
+            countdown_ms: Some(15_000),
+            beep_interval_ms: None,
         }],
     }
 }
@@ -316,9 +319,12 @@ fn notice_dto_golden() {
 #[test]
 fn signal_dto_golden() {
     let signal = SignalDto {
+        id: "noticeTone-7".into(),
         kind: "noticeTone",
         block_index: Some(1),
         notice_id: Some("notice-02".into()),
+        countdown_ms: None,
+        beep_interval_ms: None,
     };
     assert_golden(serde_json::to_value(signal).unwrap(), SIGNAL_GOLDEN);
 }
@@ -542,24 +548,88 @@ fn the_notice_cooldown_is_eight_seconds_from_the_raise() {
 #[test]
 fn the_workout_end_signal_has_no_block_and_no_notice() {
     let end = SignalDto {
+        id: "workoutEnd-9".into(),
         kind: "workoutEnd",
         block_index: None,
         notice_id: None,
+        countdown_ms: None,
+        beep_interval_ms: None,
     };
     let json = serde_json::to_value(end).unwrap();
+    assert_eq!(json["id"], "workoutEnd-9");
     assert_eq!(json["kind"], "workoutEnd");
     assert!(json["blockIndex"].is_null());
     assert!(json["noticeId"].is_null());
+    assert!(json["countdownMs"].is_null());
+    assert!(json["beepIntervalMs"].is_null());
 
     let boundary = SignalDto {
+        id: "intervalBoundary-10".into(),
         kind: "intervalBoundary",
         block_index: Some(1),
         notice_id: None,
+        countdown_ms: None,
+        beep_interval_ms: None,
     };
     let json = serde_json::to_value(boundary).unwrap();
     assert_eq!(json["kind"], "intervalBoundary");
     assert_eq!(json["blockIndex"], 1);
     assert!(json["noticeId"].is_null());
+}
+
+#[test]
+fn a_countdown_signal_carries_its_id_and_timing() {
+    // WKT-21: the core owns the 4 s countdown and the 1 s beep spacing; the UI
+    // reads both from the DTO instead of deriving them.
+    let countdown = SignalDto {
+        id: "countdownStart-3".into(),
+        kind: "countdownStart",
+        block_index: Some(2),
+        notice_id: None,
+        countdown_ms: Some(4_000),
+        beep_interval_ms: Some(1_000),
+    };
+    let json = serde_json::to_value(countdown).unwrap();
+    assert_eq!(json["id"], "countdownStart-3");
+    assert_eq!(json["countdownMs"], 4_000);
+    assert_eq!(json["beepIntervalMs"], 1_000);
+
+    // A short (≤ 15 s) interval's bip knows the whole interval until the
+    // boundary; there is only one short beep, so no beep spacing.
+    let short = SignalDto {
+        id: "shortCountdownStart-4".into(),
+        kind: "shortCountdownStart",
+        block_index: Some(3),
+        notice_id: None,
+        countdown_ms: Some(15_000),
+        beep_interval_ms: None,
+    };
+    let json = serde_json::to_value(short).unwrap();
+    assert_eq!(json["countdownMs"], 15_000);
+    assert!(json["beepIntervalMs"].is_null());
+}
+
+#[test]
+fn a_signal_dto_maps_the_app_signal_one_to_one() {
+    let signal = sb_app::RideSignal {
+        id: "countdownStart-3".into(),
+        kind: sb_app::SignalKind::CountdownStart,
+        block_index: Some(2),
+        notice_id: None,
+        countdown_ms: Some(4_000),
+        beep_interval_ms: Some(1_000),
+    };
+    assert_eq!(
+        SignalDto::from(&signal),
+        SignalDto {
+            id: "countdownStart-3".into(),
+            kind: "countdownStart",
+            block_index: Some(2),
+            notice_id: None,
+            countdown_ms: Some(4_000),
+            beep_interval_ms: Some(1_000),
+        }
+    );
 }
 
 #[test]
@@ -629,9 +699,12 @@ fn enum_like_fields_use_the_cards_lower_case_words() {
         "noticeTone",
     ] {
         let signal = SignalDto {
+            id: format!("{kind}-1"),
             kind,
             block_index: None,
             notice_id: None,
+            countdown_ms: None,
+            beep_interval_ms: None,
         };
         assert_eq!(serde_json::to_value(signal).unwrap()["kind"], kind);
     }

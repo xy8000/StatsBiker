@@ -211,14 +211,20 @@
     "notices": [],
     "signals": [
       {
+        "id": "countdownStart-1",
         "kind": "countdownStart",
         "blockIndex": 1,
-        "noticeId": null
+        "noticeId": null,
+        "countdownMs": 4000,
+        "beepIntervalMs": 1000
       },
       {
+        "id": "intervalBoundary-2",
         "kind": "intervalBoundary",
         "blockIndex": 1,
-        "noticeId": null
+        "noticeId": null,
+        "countdownMs": null,
+        "beepIntervalMs": null
       }
     ]
   }

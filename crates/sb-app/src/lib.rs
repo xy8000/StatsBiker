@@ -24,6 +24,7 @@ pub mod flow;
 pub mod library;
 pub mod pairing;
 pub mod session;
+pub mod signals;
 
 pub use error::AppError;
 pub use flow::{PreRideView, SessionSettings, SessionSnapshot, SessionState, WorkoutFlow};
@@ -33,3 +34,7 @@ pub use library::{
 };
 pub use pairing::{Paired, pair};
 pub use session::RideSession;
+pub use signals::{
+    BEEP_INTERVAL_MS, COUNTDOWN_MS, RideSignal, SHORT_INTERVAL_MAX_S, SignalKind, SignalTick,
+    SignalTracker, observe_plan_block,
+};

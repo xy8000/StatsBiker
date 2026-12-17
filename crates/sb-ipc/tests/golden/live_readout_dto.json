@@ -57,9 +57,12 @@
   ],
   "signals": [
     {
+      "id": "shortCountdownStart-4",
       "kind": "shortCountdownStart",
       "blockIndex": 1,
-      "noticeId": null
+      "noticeId": null,
+      "countdownMs": 15000,
+      "beepIntervalMs": null
     }
   ]
 }
