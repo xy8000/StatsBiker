@@ -43,7 +43,10 @@ pub use ride::{Committed, Millis, RideId, RideLog, Sample};
 pub use scale::{
     FtpScale, ResolvedTarget, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, ScaleStep, clamp_scale_n,
 };
-pub use setpoint::{Fault, FaultClass, SetpointMachine, SetpointState};
+pub use setpoint::{
+    ERG_TOLERANCE_FLOOR_W, ERG_TOLERANCE_PERCENT, Fault, FaultClass, SetpointMachine,
+    SetpointState, erg_tolerance,
+};
 pub use starter::starter_templates;
 pub use workout::{Target, Watt};
 pub use zone::{

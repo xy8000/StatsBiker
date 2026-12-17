@@ -12,7 +12,9 @@
 //! metric carries its own age and stale flag, so one silent source never
 //! hides the others (LIVE-06, LIVE-10).
 
-use sb_domain::{Block, DeviceId, FtpScale, Plan, Sample, Watt, Zone, zone_of_permille};
+use sb_domain::{
+    Block, DeviceId, FtpScale, Plan, Sample, Watt, Zone, erg_tolerance, zone_of_permille,
+};
 
 use crate::signals::RideSignal;
 
@@ -101,6 +103,11 @@ pub struct LiveReadout {
     pub workout_remaining_ms: i64,
     /// The current target's ANA-11 zone; `None` with no target.
     pub target_zone: Option<Zone>,
+    /// The ERG tolerance band half-width of the current target in watts
+    /// (`max(10 W, 5 % of target)`, ERG-02, §9.3) — the same figure the D1
+    /// fault rule reads, so the LIVE-01 gauge cannot disagree with it; `None`
+    /// with no target.
+    pub tolerance_w: Option<Watt>,
     pub overview: Vec<OverviewBlock>,
     /// Progress through the plan, 0 … 1000 per-mille.
     pub progress_permille: u32,
@@ -240,6 +247,17 @@ pub fn target_zone(block: &Block, scale: &FtpScale) -> Option<Zone> {
     }
     let permille = (u32::from(resolved.start().value()) * 1_000 + effective / 2) / effective;
     Some(zone_of_permille(permille))
+}
+
+/// The ERG tolerance band half-width of the block's current target:
+/// [`erg_tolerance`] of the target resolved at the ride's scale (ERG-02,
+/// §9.3, LIVE-01). The target is the same watts `SessionSnapshot::target_w`
+/// carries — for a ramp its start, as [`target_zone`] reads it — so the
+/// gauge's middle third and the D1 fault rule read one figure. `None` when
+/// there is no resolvable target.
+pub fn tolerance_w(block: &Block, scale: &FtpScale) -> Option<Watt> {
+    let resolved = scale.resolve_spec(&block.target).ok()?;
+    Some(erg_tolerance(resolved.start()))
 }
 
 /// The plan's blocks as the overview strip and the zone progress bar draw
@@ -522,6 +540,54 @@ mod tests {
             target_zone(&absolute, &FtpScale::starting_at(Watt::ZERO, 0)),
             None,
             "a zero FTP cannot name a zone"
+        );
+    }
+
+    #[test]
+    fn the_tolerance_is_the_erg_rule_on_the_resolved_target_not_the_ftp() {
+        let plan = plan_of(&[
+            (SegmentKind::Warmup, "Floor", 60, 50),
+            (SegmentKind::Work, "Mid", 60, 125),
+            (SegmentKind::Work, "High", 60, 200),
+        ]);
+        let scale = FtpScale::starting_at(watts(200), 0);
+        // 50 % of 200 W = 100 W -> the 10 W floor; 125 % = 250 W -> 12.5 W
+        // half-up 13 W; 200 % = 400 W -> 20 W.
+        assert_eq!(tolerance_w(plan.block(0).unwrap(), &scale), Some(watts(10)));
+        assert_eq!(tolerance_w(plan.block(1).unwrap(), &scale), Some(watts(13)));
+        assert_eq!(tolerance_w(plan.block(2).unwrap(), &scale), Some(watts(20)));
+
+        // The band follows the resolved target, so a scale step moves it: at
+        // 105 % the 200 W base becomes 210 W and the band 10.5 W -> 11 W.
+        let scaled = FtpScale::starting_at(watts(200), 5);
+        assert_eq!(
+            tolerance_w(plan.block(0).unwrap(), &scaled),
+            Some(watts(10))
+        );
+        assert_eq!(
+            tolerance_w(plan.block(1).unwrap(), &scaled),
+            Some(watts(13)),
+            "125 % of 210 W is 262.5 -> 263 W -> 13.15 W -> 13 W"
+        );
+        assert_eq!(
+            tolerance_w(plan.block(2).unwrap(), &scaled),
+            Some(watts(21)),
+            "200 % of 210 W is 420 W -> 21 W"
+        );
+
+        // An absolute target is banded at its own watts, never the FTP.
+        let absolute = Block {
+            index: 0,
+            label: "Absolute".into(),
+            kind: SegmentKind::Steady,
+            duration_s: 60,
+            target: TargetSpec::Power(Target::Absolute(watts(210))),
+            cadence_rpm: None,
+        };
+        assert_eq!(
+            tolerance_w(&absolute, &scale),
+            Some(watts(11)),
+            "210 W -> 10.5 W half-up 11 W"
         );
     }
 

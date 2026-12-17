@@ -718,7 +718,7 @@ the same `d` strings.
 
 | Aspect | Input | Rule |
 |---|---|---|
-| Tolerance band | `tolerance-w` (`max(10 W, 5 % of target)`, ERG-02) | **input, never computed here**: band half angle = `toleranceW / targetW / 0.15 × 120°`, so a ±5 % target makes the band a third of the arc (80°) and a ±10 W floor on a 100 W target makes it two thirds (160°) |
+| Tolerance band | `tolerance-w` (`LiveReadoutDto.toleranceW`, ERG-02) | **input, never computed here**: band half angle = `toleranceW / targetW / 0.15 × 120°`, so a ±5 % target makes the band a third of the arc (80°) and a ±10 W floor on a 100 W target makes it two thirds (160°) |
 | Dot | `power-w`, `target-w` | at `(power − target) / target / 0.15` of the half arc, clamped to ±1 — pinned at ±15 % beyond the ends; 5 px `--color-accent-brand` with a 2 px `--color-bg-canvas` ring; a jump per sample, no needle, no easing (the stylesheet declares no transition/animation) |
 | Readout | `power-w`, `effective-ftp-w` | value 64/700 (`--type-display-metric`), unit on `--type-unit` (0.4 × the metric size against the readout group's 64 px), delta line 13/400 `+15 W · effective FTP 225 W` (`formatDeltaWatts` + `formatWatts`); `N.A.` without a power reading |
 | `greyed` | `greyed` attribute / property | the three arcs recolour to `--color-border-subtle` (one grey arc), the dot is hidden, the delta line is empty — nothing else changes (NFR-59 / NFR-27 shape rule) |
@@ -742,12 +742,13 @@ and the boolean `greyed` (all reflected); ZoneProgressBar takes `segments`
 `components.gauge.{label,unit,effectiveFtp}` and
 `components.zoneProgressBar.label`.
 
-**Recorded contract gap — the tolerance band.** LIVE-01 / this card require
-the tolerance `±max(10 W, 5 %)` to come from the read contract, but RC-02's
-`LiveReadoutDto` carries no tolerance field and the ERG-02 rule lives in the
-core. The gauge therefore takes `toleranceW` as an explicit input and a
-follow-up card asks BE-04 (with BE-02's zone model) to add it to
-`LiveReadoutDto`; UI-12 passes it through.
+**Tolerance band from the read contract.** LIVE-01 requires the tolerance
+`±max(10 W, 5 %)` to come from the read contract, so the gauge never computes
+it. The core's one ERG-02 rule (`sb_domain::erg_tolerance`, the same function
+the D1 fault decision reads) resolves it against the current target and
+`LiveReadoutDto.toleranceW` carries the half-width in whole watts (`null` on a
+free ride or with no target); UI-12 passes `live.toleranceW` into
+`<sb-gauge tolerance-w>` and the screen holds no `max(10 W, 5 %)` of its own.
 
 **Recorded requirement conflict — the free-ride bar.** LIVE-11 asks for "a
 neutral elapsed bar" on a free ride while WKT-26 and the `07 Free ride` frame
@@ -809,12 +810,10 @@ same `LiveReadoutDto` / `live.overview`. `src/main.ts` imports all six and
 
 **Recorded gaps and conflicts (PR body).**
 
-- **Tolerance stand-in.** RC-02's `LiveReadoutDto` carries no tolerance field,
-  so the screen supplies the gauge's `tolerance-w` from
-  `gaugeToleranceW(targetW)` = `max(10 W, 5 %)` (ERG-02) — the gauge itself
-  still never computes it (UI-11). Follow-up card `t_eb98a601` tracks BE-04;
-  `liveToleranceW(live)` reads a numeric `toleranceW` on the DTO the day it
-  lands and wins over the stand-in, and the helper is deleted then.
+- **Tolerance band.** LiveReadoutDto carries `toleranceW` (whole watts, the
+  core's ERG-02 `max(10 W, 5 % of target)`); the screen passes it to
+  `<sb-gauge tolerance-w>` via `liveToleranceW(live)` and holds no rule of
+  its own — a `null` band draws no success third.
 - **Header target vs the 2026-12-14 scale-stepper pass.** Card UI-12 put the
   target in the ride header at 32/600 (`LIVE-01`); the newer master moves the
   target readout into the spacer band beside the `ScaleStepper` (24/600) and
@@ -916,7 +915,7 @@ contract emphasis everywhere else.
 
 **Helpers exported from `Workout.ts`** (tested in `Workout.test.ts`):
 `isFreeRide`, `headerBlockName`, `headerTargetLabel`, `targetReadoutW`,
-`modeOf`, `gaugeToleranceW`, `liveToleranceW`, `metricLabel`, `pauseContext`,
+`modeOf`, `liveToleranceW`, `metricLabel`, `pauseContext`,
 `resumeSeconds`, `leadInLit`, `noticeTone`, `isActiveNotice`, `noticeSummary`,
 `WORKOUT_ACTIONS` and `LEAD_IN_SEGMENTS`.
 

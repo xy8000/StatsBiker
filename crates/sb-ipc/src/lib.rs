@@ -541,7 +541,10 @@ impl From<&RideSignal> for SignalDto {
 /// source's last sample at snapshot time (`null` with no source) and `*Stale`
 /// is true once the age passed the staleness threshold (LIVE-06). `targetZone`
 /// is the ANA-11 zone word of the current target (`z1` … `z7`, `null` on a
-/// free ride or with no target); `progressPermille` runs 0…1000 through the
+/// free ride or with no target); `toleranceW` is the ERG-02 tolerance band
+/// half-width of that target in watts (`max(10 W, 5 % of target)`, the one
+/// rule the D1 fault decision and the LIVE-01 gauge share, `null` on a free
+/// ride or with no target); `progressPermille` runs 0…1000 through the
 /// plan (0 on a free ride); `resistanceLevel` is the manual SIM resistance in
 /// percent while one is in force (the free-ride `RESISTANCE 42 %` stat,
 /// WKT-26) and `null` otherwise; `leadInRemainingMs` counts the 5 s resume
@@ -578,6 +581,12 @@ pub struct LiveReadoutDto {
     pub workout_remaining_ms: i64,
     /// The current target's ANA-11 zone word, `z1` … `z7`; `null` on a free ride.
     pub target_zone: Option<&'static str>,
+    /// The ERG tolerance band half-width in watts of the current target:
+    /// `max(10 W, 5 % of target)`, whole watts, rounded half-up (ERG-02, §9.3;
+    /// LIVE-01). The D1 fault rule and the gauge's middle third read this one
+    /// figure, so the gauge never computes the tolerance itself; `null` on a
+    /// free ride or with no target.
+    pub tolerance_w: Option<u16>,
     pub overview: Vec<OverviewBlockDto>,
     /// Progress through the plan, 0 … 1000 per-mille (0 on a free ride).
     pub progress_permille: u32,
@@ -624,6 +633,7 @@ pub fn live_readout_dto(live: &LiveReadout) -> LiveReadoutDto {
         block_remaining_ms: live.block_remaining_ms,
         workout_remaining_ms: live.workout_remaining_ms,
         target_zone: live.target_zone.map(Zone::word),
+        tolerance_w: live.tolerance_w.map(|watts| watts.value()),
         overview: live
             .overview
             .iter()

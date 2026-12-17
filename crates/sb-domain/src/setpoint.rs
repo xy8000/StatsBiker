@@ -69,6 +69,24 @@ impl Fault {
     }
 }
 
+/// The floor of the ERG tolerance band (ERG-02, §9.3): 10 W.
+pub const ERG_TOLERANCE_FLOOR_W: u16 = 10;
+/// The share of the target the ERG tolerance band covers (ERG-02, §9.3): 5 %.
+pub const ERG_TOLERANCE_PERCENT: u32 = 5;
+
+/// The ERG tolerance band half-width `B = max(10 W, 5 % of target)` of a
+/// target in watts (ERG-02, §9.3, LIVE-01).
+///
+/// This is the one rule behind both the D1 steady-deviation fault decision and
+/// the LIVE-01 gauge's success band, so the gauge and the notice cannot
+/// disagree. The 5 % share is taken in whole watts, rounded half-up like every
+/// other watt figure in the domain; the 10 W floor wins whenever the share is
+/// below it (100 W → 10 W, 200 W → 10 W, 250 W → 13 W).
+pub fn erg_tolerance(target: Watt) -> Watt {
+    let share = (u32::from(target.value()) * ERG_TOLERANCE_PERCENT + 50) / 100;
+    Watt::saturating(u16::try_from(share.max(u32::from(ERG_TOLERANCE_FLOOR_W))).unwrap_or(u16::MAX))
+}
+
 /// §9.4: six writes per target — the initial write plus five retries — doubling
 /// from 0.5 s and capped at 15 s.
 pub const MAX_WRITES_PER_TARGET: u8 = 6;
@@ -262,6 +280,50 @@ mod tests {
 
     fn watts(v: u16) -> Watt {
         Watt::new(v).unwrap()
+    }
+
+    #[test]
+    fn the_tolerance_band_is_the_10_w_floor_below_200_w_and_5_percent_above() {
+        // ERG-02, §9.3: B = max(10 W, 5 % of target), whole watts, half-up.
+        let cases: &[(u16, u16)] = &[
+            (0, 10),
+            (50, 10),
+            (100, 10),
+            (189, 10),
+            (190, 10),
+            (199, 10),
+            (200, 10),
+            (205, 10), // 10.25 W half-up
+            (209, 10),
+            (210, 11), // 10.5 W half-up
+            (250, 13), // 12.5 W half-up
+            (300, 15),
+            (400, 20),
+            (1_000, 50),
+        ];
+        for &(target, expected) in cases {
+            assert_eq!(
+                erg_tolerance(watts(target)).value(),
+                expected,
+                "tolerance of a {target} W target"
+            );
+        }
+    }
+
+    #[test]
+    fn the_floor_holds_for_every_target_below_200_w_and_the_band_never_shrinks() {
+        assert_eq!(ERG_TOLERANCE_FLOOR_W, 10);
+        assert_eq!(ERG_TOLERANCE_PERCENT, 5);
+        let mut previous = 0;
+        for target in 0..=2_000u16 {
+            let tolerance = erg_tolerance(watts(target)).value();
+            assert!(tolerance >= ERG_TOLERANCE_FLOOR_W, "{target} W");
+            if target < 200 {
+                assert_eq!(tolerance, ERG_TOLERANCE_FLOOR_W, "{target} W is the floor");
+            }
+            assert!(tolerance >= previous, "{target} W is monotonic");
+            previous = tolerance;
+        }
     }
 
     #[test]

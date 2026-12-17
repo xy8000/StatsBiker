@@ -153,6 +153,7 @@
     "blockRemainingMs": 5000,
     "workoutRemainingMs": 20000,
     "targetZone": "z3",
+    "toleranceW": 10,
     "overview": [
       {
         "label": "WU",

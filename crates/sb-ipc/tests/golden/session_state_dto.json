@@ -128,6 +128,7 @@
       }
     ],
     "targetZone": "z4",
+    "toleranceW": 10,
     "workoutRemainingMs": 1020000
   }
 }
