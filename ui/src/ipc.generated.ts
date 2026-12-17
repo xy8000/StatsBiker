@@ -84,7 +84,7 @@ export type BlockDto = { index: number, label: string, kind: string, durationS: 
 
 export type PlanDto = { workoutId: string, name: string, repeatCount: number | null, blocks: Array<BlockDto>, totalDurationS: number, totalWorkKj: number, };
 
-export type PreRideDto = { workoutId: string, name: string, description: string, plan: PlanDto, repeat: RepeatControlDto | null, ftpW: number, startScalePercent: number, effectiveFtpW: number, scaleMinPercent: number, scaleMaxPercent: number, 
+export type PreRideDto = { workoutId: string, name: string, description: string, plan: PlanDto, profile: WorkoutProfileDto, repeat: RepeatControlDto | null, ftpW: number, startScalePercent: number, effectiveFtpW: number, scaleMinPercent: number, scaleMaxPercent: number, 
 /**
  * The control mode carried into the ride: `erg` or `sim` (WKT-17).
  */

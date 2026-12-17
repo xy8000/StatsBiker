@@ -99,11 +99,15 @@ describe("fixture transport", () => {
     expect(chosen.workoutId).toBe(home.preselectedId);
     expect(chosen.plan.totalDurationS).toBeGreaterThan(0);
     expect(chosen.repeat?.count).toBe(3);
+    expect(chosen.profile.blocks).toHaveLength(chosen.plan.blocks.length);
+    expect(chosen.profile.repeat?.times).toBe(3);
 
     const repeated = (await transport("set_repeats", { count: 4 })) as PreRideDto;
     expect(repeated.repeat?.count).toBe(4);
     expect(repeated.plan.totalDurationS).toBeGreaterThan(chosen.plan.totalDurationS);
     expect(repeated.plan.blocks.length).toBeGreaterThan(chosen.plan.blocks.length);
+    expect(repeated.profile.blocks).toHaveLength(repeated.plan.blocks.length);
+    expect(repeated.profile.repeat).toEqual({ firstIndex: 1, blockCount: 7, times: 4 });
 
     // The pre-ride set (UI-10): the check reads a complete PreRideDto — the
     // plan summary, FTP and start scale, carried mode, device lines and the

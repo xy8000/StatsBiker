@@ -599,7 +599,7 @@ and `set-repeats.json` (`PreRideDto`, repeat 4, 1:02:00 / 653 kJ).
 | `YOUR WORKOUTS` | `dto.yourWorkouts` | always first (WKT-27); a one-line empty state when the list is empty |
 | Four slots | `dto.slots` matched against `SLOT_MINUTES` `[30, 60, 90, 120]` | the screen renders the four groups in that fixed order even when the DTO leaves one empty; an empty slot keeps its heading and the `Nothing for this slot` line (WKT-27) |
 | Row | `WorkoutSummaryDto` | a surface card with a contract `ListTile` (name, meta line = real duration · block count · repeat count, `Preselected` marker on `preselectedId`) and `<sb-workout-profile mode="thumbnail">` (WKT-03/05, no stored image). The pre-selected row also carries the 3 px accent bar (`data-preselected="true"`) |
-| Detail | `PreRideDto` from `chooseWorkout(id)` (`choose_workout`) | opened in place under the tapped row (tap again closes): full profile, the repeat `Stepper`, the derived duration with the `from the repeat count` caption (WKT-07 — no duration control), the estimate block (duration + work kJ only — **no load figure**, Q18 = a; WKT-09) and `Choose` (tap 2 → one routed `sb-action` `{ name: "choose", route: "preRide", workoutId }`) |
+| Detail | `PreRideDto` from `chooseWorkout(id)` (`choose_workout`) | opened in place under the tapped row (tap again closes): full profile (`PreRideDto.profile`), the repeat `Stepper`, the derived duration with the `from the repeat count` caption (WKT-07 — no duration control), the estimate block (duration + work kJ only — **no load figure**, Q18 = a; WKT-09) and `Choose` (tap 2 → one routed `sb-action` `{ name: "choose", route: "preRide", workoutId }`) |
 | Repeat stepper | `PreRideDto.repeat` (`count`, `min`, `max`) | one whole block per press (`step: 1`), disabled at `min` (1) and `max` (99) with no error text (WKT-08); every press calls `setRepeats(count + delta)` → `set_repeats` and the returned DTO re-renders the detail in one pass (WKT-10 asserted as `render()` called once per change). A template without a repeat group shows no stepper |
 | Library-error dialog | `screen.libraryError` | `DialogForm` on a `var(--color-overlay-scrim)` scrim over the still-visible library: title `Could not load N files`, body `N of M templates`, one `OK` (WKT-13) — no per-file reason, no close control |
 
@@ -611,16 +611,16 @@ its `libraryError` property (`{ failedCount, loadedCount }`) and `mount` leaves
 it null until the DTO carries them; a follow-up card tracks the fields and the
 wiring.
 
-**Recorded contract conflict — no profile on `PreRideDto`.** The detail must
-redraw the full profile after a repeat change (WKT-06/10), but `choose_workout`
-and `set_repeats` return `plan.blocks` (targets) + `repeat` (count/min/max) and
-no `WorkoutProfileDto` / repeat-group span. `profileFromPreRide(preRide,
-template)` builds the render-ready profile in ONE exported function (the same
-projection `sb-ipc`'s `profile_dto` does: `% FTP` × 10, absolute watts
-half-up against `ftpW`, a ramp as the ceil-mean of its endpoints; the repeat
-span is the template's `firstIndex` plus every block before the template's
-trailing blocks — read off the plan, never scaled from the count). The
-follow-up card tracks moving that projection into `sb-ipc`.
+**Pre-ride profile on the DTO (RC-02 follow-up).** `PreRideDto` carries
+`profile: WorkoutProfileDto` beside `plan`, built by `sb-ipc`'s `profile_dto`
+from the adjusted plan, the chosen template and the athlete's FTP. The detail
+draws that profile as returned on every `choose_workout` / `set_repeats`
+answer: `% FTP` × 10, absolute watts converted half-up against `ftpW`, a ramp
+as the ceil-mean of its endpoints, and the repeat bracket as
+`{ firstIndex, blockCount, times }` over the expanded plan — the same
+projection the library row's `profile` uses. The UI does no target arithmetic
+(ADR-0006); the projection tests live in
+`crates/sb-ipc/tests/dto_json.rs`.
 
 **Contract components landed here:** `src/components/Stepper.ts` (`cmp /
 stepper`, 190 × 96, State = at bound | default) and `src/components/DialogForm.ts`
@@ -644,7 +644,7 @@ Tests: `src/screens/ChooseWorkout.test.ts` (library read, four slots in order,
 empty slot lines, pre-select highlight, row meta, thumbnail rows, detail open /
 close, the one-pass `set_repeats` re-render with the DTO's duration, bounds at
 1 and 99, no stepper without a repeat group, `Choose` route, the WKT-13 dialog,
-read error/retry, `rowMeta`, `slotHeading`, `profileFromPreRide`),
+read error/retry, `rowMeta`, `slotHeading`, the DTO-carried profile),
 `src/components/Stepper.test.ts`, `src/components/DialogForm.test.ts` and
 `ui/tests/choose-workout-css.test.ts`.
 

@@ -42,16 +42,10 @@
 // source is BE-23's DTO) and a follow-up card tracks adding the fields and
 // wiring the screen to them; until then `mount` leaves it null.
 //
-// Recorded contract conflict — no profile on `PreRideDto`: the detail must
-// redraw the full profile after a repeat change (WKT-06/10), but the DTO the
-// `set_repeats` / `choose_workout` commands return carries `plan.blocks`
-// (targets) and `repeat` (count/min/max) — no `WorkoutProfileDto` and no
-// repeat-group span. `profileFromPreRide` builds the render-ready profile from
-// that plan in ONE exported function (the same projection sb-ipc's
-// `profile_dto` does: `% FTP` × 10, absolute watts half-up against `ftpW`, a
-// ramp as the ceil-mean of its endpoints) and scales the group span the
-// template's own profile carries; the follow-up card tracks moving it into
-// sb-ipc.
+// The render-ready profile travels on the `PreRideDto` (`profile`, production
+// by sb-ipc's `profile_dto`): the screen draws it as returned after every
+// `choose_workout` / `set_repeats` answer and does no target arithmetic here
+// (ADR-0006, WKT-04/06/10).
 
 import "./ChooseWorkout.css";
 import { ButtonPrimary } from "../components/ButtonPrimary";
@@ -69,12 +63,7 @@ import {
   workoutLibrary,
   type ErrorDto,
   type PreRideDto,
-  type ProfileBlockDto,
-  type ProfileRepeatDto,
-  type TargetDto,
-  type TargetValueDto,
   type WorkoutLibraryDto,
-  type WorkoutProfileDto,
   type WorkoutSummaryDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
@@ -161,61 +150,6 @@ function allSummaries(library: WorkoutLibraryDto): WorkoutSummaryDto[] {
 function findSummary(library: WorkoutLibraryDto | null, id: string): WorkoutSummaryDto | null {
   if (library === null) return null;
   return allSummaries(library).find((row) => row.id === id) ?? null;
-}
-
-/** One target value as per-mille of FTP (mirrors sb-ipc's `target_permille`). */
-function targetPermille(value: TargetValueDto, ftpW: number): number {
-  if (value.kind === "percentFtp") return Math.round(value.percent * 10);
-  const ftp = Math.floor(ftpW);
-  if (!Number.isFinite(ftp) || ftp <= 0) return 0;
-  const watts = Number(value.watts);
-  if (!Number.isFinite(watts)) return 0;
-  return Math.floor((watts * 1000 + Math.floor(ftp / 2)) / ftp);
-}
-
-/** The block's chart height: a power target as per-mille, a ramp as its mean. */
-function blockPermille(target: TargetDto, ftpW: number): number {
-  if (target.kind === "power") return targetPermille(target.value, ftpW);
-  const low = targetPermille(target.from, ftpW);
-  const high = targetPermille(target.to, ftpW);
-  return Math.ceil((low + high) / 2);
-}
-
-/**
- * Build the render-ready profile of the chosen plan from the `PreRideDto`
- * (recorded contract conflict: the DTO carries the plan, not a
- * `WorkoutProfileDto` — see the header comment). The template's own profile
- * supplies the repeat group's position and the number of blocks that follow
- * it; the group's span in the new plan is every block between those — read
- * off the DTO's own block list, never guessed from the repeat count.
- */
-export function profileFromPreRide(
-  preRide: PreRideDto,
-  template: WorkoutSummaryDto
-): WorkoutProfileDto {
-  const blocks: ProfileBlockDto[] = preRide.plan.blocks.map((block) => ({
-    index: block.index,
-    label: block.label,
-    kind: block.kind,
-    durationS: block.durationS,
-    heightPermille: blockPermille(block.target, preRide.ftpW),
-    cadenceRpm: block.cadenceRpm
-  }));
-
-  const span = template.profile.repeat;
-  const count = preRide.plan.repeatCount;
-  let repeat: ProfileRepeatDto | null = null;
-  if (span !== null && count !== null) {
-    const after = Math.max(
-      0,
-      template.profile.blocks.length - (span.firstIndex + span.blockCount)
-    );
-    const blockCount = preRide.plan.blocks.length - span.firstIndex - after;
-    if (blockCount > 0) {
-      repeat = { firstIndex: span.firstIndex, blockCount, times: count };
-    }
-  }
-  return { blocks, repeat };
 }
 
 interface SlotParts {
@@ -439,9 +373,7 @@ export class ScreenChooseWorkout extends SbElement {
     detail.errorView.hidden = true;
     detail.content.hidden = false;
 
-    const template = findSummary(this.#dto, activeId);
-    detail.profile.profile =
-      template === null ? { blocks: [], repeat: null } : profileFromPreRide(preRide, template);
+    detail.profile.profile = preRide.profile;
     detail.profile.mode = "full";
 
     const control = preRide.repeat;

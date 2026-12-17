@@ -77,11 +77,15 @@ impl Default for SessionSettings {
 }
 
 /// The pre-ride check (PLT-15): what the chosen workout will execute.
+///
+/// The template travels with the view (NFR-31, WKT-04): the profile's repeat
+/// bracket is a property of the template, not of the expanded plan queue.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreRideView {
     pub workout_id: WorkoutId,
     pub name: String,
     pub description: String,
+    pub template: WorkoutTemplate,
     pub plan: Plan,
     pub repeat: Option<RepeatControl>,
     pub ftp: Watt,
@@ -567,6 +571,7 @@ fn view_for(
         workout_id: template.id.clone(),
         name: template.name.clone(),
         description: template.description.clone(),
+        template: template.clone(),
         plan: plan.clone(),
         repeat: template
             .repeat_group()
