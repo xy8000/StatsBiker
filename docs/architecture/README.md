@@ -3,7 +3,7 @@
 **Status:** baseline for v0.1 (W1–W4) · **Date:** 2026-12-13 · **Branch:** `arch/baseline`
 **Source of truth for behaviour:** [`../requirements.md`](../requirements.md) (revision 2026-12-04 and later passes). This document never restates a requirement; it says where the requirement lives and how the structure is kept.
 
-**What is decided, and by whom.** The operator has settled four things and this document does not reopen them: the **stack** (Rust core, Tauri v2 shell, web UI — §15), the **hexagon** (PLT-18, NFR-56, and the operator's "not documented and hoped for — enforced"), **one port for all devices** (PLT-18, Q7 closed), and the **append-only native log** as the canonical record (DATA-11). ADR-0001…ADR-0004 record those four. ADR-0005 and ADR-0006 record the two consequences this baseline had to choose: synchronous ports, and the pause rule as a domain policy. On **2026-12-16** the operator also settled the **local store** — **SQLite**, a database and not JSON documents (Q20, §15, ADR-0007); the store migration itself lands with BE-01 and BE-03 of the v0.1 plan, and until then the crate table below describes the file log on `main`.
+**What is decided, and by whom.** The operator has settled four things and this document does not reopen them: the **stack** (Rust core, Tauri v2 shell, web UI — §15), the **hexagon** (PLT-18, NFR-56, and the operator's "not documented and hoped for — enforced"), **one port for all devices** (PLT-18, Q7 closed), and the **append-only native log** as the canonical record (DATA-11). ADR-0001…ADR-0004 record those four. ADR-0005 and ADR-0006 record the two consequences this baseline had to choose: synchronous ports, and the pause rule as a domain policy. ADR-0008 records the §8.3 preview decision this baseline left open: the full profile's watts axis is required and `WorkoutProfileDto` carries the base FTP it is drawn against. On **2026-12-16** the operator also settled the **local store** — **SQLite**, a database and not JSON documents (Q20, §15, ADR-0007); the store migration itself lands with BE-01 and BE-03 of the v0.1 plan, and until then the crate table below describes the file log on `main`.
 
 ---
 
@@ -211,6 +211,7 @@ The cluster is the only wave that adds a layer-3 crate with a runtime; it arrive
 | [0005](adr/0005-synchronous-ports.md) | Ports are synchronous; the async runtime is an adapter detail | derived from 0002, 0003 |
 | [0006](adr/0006-pause-rule-in-domain.md) | The 20 %/5 s pause rule is domain policy, not UI logic | LIVE-12, WKT-12, ACT-02 |
 | [0007](adr/0007-local-store-sqlite.md) | The local store is SQLite — a database with schema and migrations, not JSON documents | §15, PLT-17, Q20 |
+| [0008](adr/0008-watts-axis-in-profile.md) | The full profile carries a watts axis beside `% FTP`; `WorkoutProfileDto` carries the base FTP the heights were computed against | §8.3, WKT-04, WKT-16 |
 
 ---
 
