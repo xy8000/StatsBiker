@@ -278,6 +278,24 @@ export const strings = {
     overviewStrip: {
       label: "Workout overview"
     },
+    // cmp / ride-topbar — the laptop ride's full-screen topbar (UI-20;
+    // LIVE-02, WKT-29): the master's sample workout name, the exit glyph `×`
+    // and the accessible name of the exit control (`exit` is a shape in the
+    // master, so it is not in overridableText).
+    rideTopbar: {
+      name: "Sweet Spot · 40 min",
+      exit: "Exit ride",
+      exitGlyph: "×"
+    },
+    // cmp / chart-panel — the chart's furniture as a family (UI-20; variant
+    // family BP = Wide | Medium | Compact): the master's sample panel label,
+    // panel meta and axis unit. A chart overrides all three (L03: `Live ride
+    // graph`, the window span, `Power (W)`).
+    chartPanel: {
+      label: "PROFILE · 88 % FTP",
+      meta: "60:00 · 3 × 10",
+      axisUnit: "Power (W)"
+    },
     // cmp / zone-row — the zone distribution row (UI-15, ANA-11, WKT-23): the
     // master's sample texts, the zone's number and name, the time in the zone
     // and its share.
@@ -522,7 +540,33 @@ export const strings = {
       // enforcement state rides on `enforcing`).
       target: "TARGET",
       enforcedInErg: "ENFORCED IN ERG",
-      notEnforced: "NOT ENFORCED"
+      notEnforced: "NOT ENFORCED",
+      // The wide L03 Ride composition (UI-20; LIVE-02, LIVE-03, NTC-02): the
+      // laptop power cell label, the chart panel's label and axis unit, the
+      // two-state window switch (`10 min` | `Whole ride`, LIVE-02) with its
+      // span line (`WHOLE RIDE · 0:00 – 50:00` / `10 MIN · 27:30 – 37:30`,
+      // live-02-window.md), the reserved notice rail's accessible name and
+      // queue word, the current block's `of <duration>` sub line, the `FTP`
+      // suffix of its `90 % FTP` target line, and the free ride's no-plan
+      // note (WKT-26: no graph on a free ride).
+      wide: {
+        powerLabel: "POWER · NOW",
+        chartLabel: "Live ride graph",
+        planLabel: "Target power",
+        axisUnit: "Power (W)",
+        window: "Chart window",
+        window10: "10 min",
+        windowWhole: "Whole ride",
+        spanWhole: "WHOLE RIDE",
+        span10: "10 MIN",
+        spanDot: " · ",
+        spanDash: " – ",
+        railLabel: "Notices",
+        railOpen: "open",
+        blockOf: "of",
+        ftpSuffix: "FTP",
+        freeRideNote: "No plan"
+      }
     },
     // 05 Summary (UI-15): the six statistics one under another (WKT-23), the
     // zone distribution bar + key + table with the "of which SS" line

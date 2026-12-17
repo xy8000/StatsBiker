@@ -85,11 +85,19 @@ export const WIDE_MEDIA_QUERY = "(min-width: 1200px)";
  * The routes that have a wide (laptop) block (UI-18…UI-21). UI-18 lands L01
  * Workouts on `home` and `choose`: the laptop has no Home, the library is the
  * entry (Q15 = a), so both routes mount the choose screen's wide block inside
- * the LaptopShell. UI-19 adds L02 Ready to ride on `preRide`. The other
- * routes keep their compact/medium composition until their wide cards
- * (UI-20, UI-21) add them here.
+ * the LaptopShell. UI-19 adds L02 Ready to ride on `preRide`. UI-20 adds L03
+ * Ride on `workout` (the full-screen ride, see WIDE_FULL_BLEED_ROUTES). The
+ * `summary` route keeps its compact/medium composition until UI-21 adds L04.
  */
-export const WIDE_ROUTES: readonly RouteName[] = ["home", "choose", "preRide"];
+export const WIDE_ROUTES: readonly RouteName[] = ["home", "choose", "preRide", "workout"];
+
+/**
+ * The wide routes that own the whole canvas: L03 Ride is full screen — no nav
+ * rail, no ScreenHeader and no app footer (style-guide §19, laptop-ride-brief
+ * R5 "full-screen means the rail goes, not the exits"). The screen carries its
+ * own `RideTopbar`.
+ */
+export const WIDE_FULL_BLEED_ROUTES: readonly RouteName[] = ["workout"];
 
 /** The active nav item of the wide library (L01 Workouts). */
 const WIDE_NAV_ITEM = "workouts";
@@ -352,12 +360,20 @@ export class SbAppShell extends SbElement {
   /**
    * Compact/medium: the screen host, error view and footer stack directly in
    * the shell (UI-06). Wide (≥ 1200 px and a wide route): they move into the
-   * content slot of the LaptopShell (nav rail + ScreenHeader + content).
+   * content slot of the LaptopShell (nav rail + ScreenHeader + content) — or,
+   * on a full-bleed ride route (L03, UI-20), the screen host fills the shell
+   * alone.
    */
   private applyLayout(wide: boolean, parts: ShellParts): void {
     if (wide) {
-      const laptop = this.ensureLaptopShell();
       const route: RouteName = isRoute(this.#route) ? this.#route : "home";
+      if (WIDE_FULL_BLEED_ROUTES.includes(route)) {
+        if (this.firstElementChild !== parts.screenHost || parts.footer.parentElement !== null) {
+          this.replaceChildren(parts.screenHost, parts.errorView);
+        }
+        return;
+      }
+      const laptop = this.ensureLaptopShell();
       laptop.applyProps({
         title:
           route === "preRide"
@@ -374,7 +390,7 @@ export class SbAppShell extends SbElement {
       if (parts.footer.parentElement !== slot) slot.append(parts.footer);
       return;
     }
-    if (parts.screenHost.parentElement !== this) {
+    if (parts.screenHost.parentElement !== this || parts.footer.parentElement !== this) {
       this.replaceChildren(parts.screenHost, parts.errorView, parts.footer);
     }
   }

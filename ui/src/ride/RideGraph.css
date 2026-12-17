@@ -1,0 +1,116 @@
+/* <sb-ride-graph> — the wide L03 live graph (UI-20; LIVE-02, LIVE-03, NTC-02,
+ * NFR-27).
+ *
+ * Two regions in the chart panel's plot slot, in fixed order (NFR-30):
+ *   1. the reserved notice rail (`__band`, 56 px, style-guide §9 / requirements
+ *      §9.6): "Laptop, live workout layout — full-width band at the top of the
+ *      chart panel, above the plot area, reserved height 56 px". It exists in
+ *      every state and is never reclaimed, so the plot area below keeps its box
+ *      whether the rail is empty, carries a recoverable notice, an actionable
+ *      one, a queue count or a resolved record (NFR-27). The window control
+ *      sits at its right end (live-02-window.md: the control is the last child
+ *      of the chart, painted above the rail, 16 px inside its edge). The band's
+ *      rail content is the screen's (`railSlot`): the notice row, the queue
+ *      count and the two fixed action slots.
+ *   2. the plot (`__plot`): the uPlot target, RIDE_GRAPH_HEIGHT (340 px) high —
+ *      the 428 px chart card minus the 56 px rail and the furniture lines.
+ *
+ * Geometry literals with no token step (FocusRing / ScaleStepper precedent):
+ * 56 px rail (NFR-63 fixes the band height), 232 px = 216 px window control +
+ * 16 px inset (the rail row ends before the control), 108 px per window option
+ * (live-02-window.md 216 / 2), 340 px plot height (the plot is measured from
+ * the L03 frame: 428 px card minus the 56 px rail, the furniture lines and the
+ * axis labels). Every colour, radius, type step and gap resolves from the token
+ * layer; the band is NOT allowed to grow or shrink with its content.
+ *
+ * No width media query lives here; [hidden] is honoured explicitly.
+ */
+
+.sb-ride-graph {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+  color: var(--color-text-primary);
+}
+
+.sb-ride-graph [hidden] {
+  display: none;
+}
+
+/* ---- the reserved notice rail (56 px, every state) ----------------------- */
+
+.sb-ride-graph__band {
+  position: relative;
+  display: flex;
+  align-items: center;
+  block-size: 56px;
+  min-block-size: 56px;
+  max-block-size: 56px;
+  padding-inline: var(--space-3) var(--space-4);
+  box-sizing: border-box;
+  overflow: hidden;
+  background-color: var(--color-bg-raised);
+  border-block-end: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+}
+
+/* The screen fills this slot with the notice row, the queue count and the two
+ * action slots. It never wraps onto a second line: content is clipped or
+ * wrapped inside the reserved height (requirements §9.6 rule 3). */
+.sb-ride-graph__rail {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  max-block-size: 44px;
+  overflow: hidden;
+  /* 216 px window control + 16 px inset: the rail row ends before the control. */
+  margin-inline-end: 232px;
+}
+
+/* The 10-minute / whole-ride window switch (LIVE-02, live-02-window.md):
+ * two equal options over a track at the band's right end, painted above the
+ * rail. 32 px in the master; the NFR-63 floor is 44 px (recorded conflict). */
+.sb-ride-graph__window {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: var(--space-4);
+  display: inline-flex;
+  align-items: center;
+}
+
+.sb-ride-graph__window-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 108px;
+  min-block-size: var(--density-target-min);
+  padding-inline: var(--space-2);
+  background-color: transparent;
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: 1.3846;
+  white-space: nowrap;
+  cursor: pointer;
+  border-radius: var(--radius-md);
+  transition:
+    background-color var(--motion-fast) var(--easing-standard),
+    color var(--motion-fast) var(--easing-standard);
+}
+
+.sb-ride-graph__window-button-active {
+  background-color: var(--color-bg-subtle);
+  color: var(--color-text-primary);
+}
+
+/* ---- the plot ------------------------------------------------------------ */
+
+.sb-ride-graph__plot {
+  min-inline-size: 0;
+  block-size: 340px;
+  min-block-size: 340px;
+}
