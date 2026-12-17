@@ -12,12 +12,15 @@ use sb_domain::{
     WorkoutId, WorkoutTemplate, build_plan,
 };
 use sb_ipc::{
-    DeviceLineDto, IntervalAvgDto, LiveReadoutDto, NoticeDto, OverviewBlockDto, PreRideContext,
-    SessionStateDto, SignalDto, missing_metrics, pre_ride_dto, session_state,
+    DeviceLineDto, IntervalAvgDto, LiveGraphDto, LiveReadoutDto, LiveSampleDto, NoticeDto,
+    OverviewBlockDto, PreRideContext, SessionStateDto, SignalDto, missing_metrics, pre_ride_dto,
+    session_state,
 };
 
 const INTERVAL_AVG_GOLDEN: &str = include_str!("golden/interval_avg_dto.json");
 const OVERVIEW_BLOCK_GOLDEN: &str = include_str!("golden/overview_block_dto.json");
+const LIVE_SAMPLE_GOLDEN: &str = include_str!("golden/live_sample_dto.json");
+const LIVE_GRAPH_GOLDEN: &str = include_str!("golden/live_graph_dto.json");
 const NOTICE_GOLDEN: &str = include_str!("golden/notice_dto.json");
 const SIGNAL_GOLDEN: &str = include_str!("golden/signal_dto.json");
 const LIVE_READOUT_GOLDEN: &str = include_str!("golden/live_readout_dto.json");
@@ -197,6 +200,7 @@ fn live_readout() -> LiveReadoutDto {
                 duration_s: 300,
                 zone: "z2",
                 height_permille: 625,
+                target_w: 125,
             },
             OverviewBlockDto {
                 label: "Work".into(),
@@ -204,8 +208,28 @@ fn live_readout() -> LiveReadoutDto {
                 duration_s: 60,
                 zone: "z4",
                 height_permille: 1000,
+                target_w: 200,
             },
         ],
+        graph: LiveGraphDto {
+            samples: vec![
+                LiveSampleDto {
+                    t_ms: 0,
+                    power_w: Some(168),
+                    heart_rate_bpm: None,
+                },
+                LiveSampleDto {
+                    t_ms: 60_000,
+                    power_w: Some(176),
+                    heart_rate_bpm: None,
+                },
+                LiveSampleDto {
+                    t_ms: 120_000,
+                    power_w: Some(181),
+                    heart_rate_bpm: None,
+                },
+            ],
+        },
         progress_permille: 500,
         free_ride: false,
         resistance_level: None,
@@ -245,6 +269,9 @@ fn free_ride_readout() -> LiveReadoutDto {
         workout_remaining_ms: 0,
         target_zone: None,
         overview: Vec::new(),
+        graph: LiveGraphDto {
+            samples: Vec::new(),
+        },
         progress_permille: 0,
         free_ride: true,
         resistance_level: Some(42),
@@ -304,8 +331,38 @@ fn overview_block_dto_golden() {
         duration_s: 1200,
         zone: "z3",
         height_permille: 900,
+        target_w: 203,
     };
     assert_golden(serde_json::to_value(block).unwrap(), OVERVIEW_BLOCK_GOLDEN);
+}
+
+#[test]
+fn live_sample_dto_golden() {
+    let sample = LiveSampleDto {
+        t_ms: 120_000,
+        power_w: Some(203),
+        heart_rate_bpm: Some(141),
+    };
+    assert_golden(serde_json::to_value(sample).unwrap(), LIVE_SAMPLE_GOLDEN);
+}
+
+#[test]
+fn live_graph_dto_golden() {
+    let graph = LiveGraphDto {
+        samples: vec![
+            LiveSampleDto {
+                t_ms: 0,
+                power_w: Some(149),
+                heart_rate_bpm: Some(118),
+            },
+            LiveSampleDto {
+                t_ms: 1_000,
+                power_w: Some(152),
+                heart_rate_bpm: None,
+            },
+        ],
+    };
+    assert_golden(serde_json::to_value(graph).unwrap(), LIVE_GRAPH_GOLDEN);
 }
 
 #[test]
@@ -486,6 +543,8 @@ fn a_free_ride_has_no_plan_zone_or_remaining_time_and_shows_its_resistance() {
     assert_eq!(json["resistanceLevel"], 42);
     assert_eq!(json["notices"], serde_json::json!([]));
     assert_eq!(json["signals"], serde_json::json!([]));
+    // A free ride has no plan and draws no graph (WKT-26): the series is empty.
+    assert_eq!(json["graph"]["samples"], serde_json::json!([]));
     // A free ride still reports its metrics and their freshness.
     assert_eq!(json["powerW"], 196);
     assert_eq!(json["cadenceStale"], false);
@@ -512,11 +571,45 @@ fn overview_blocks_carry_zone_and_height_and_no_index() {
         duration_s: 300,
         zone: "z2",
         height_permille: 625,
+        target_w: 125,
     };
     let json = serde_json::to_value(block).unwrap();
     assert_eq!(json["zone"], "z2");
     assert_eq!(json["heightPermille"], 625);
+    // The block's target in watts is a plain number (a ramp's is its endpoint mean).
+    assert_eq!(json["targetW"], 125);
     assert!(json.get("index").is_none());
+}
+
+#[test]
+fn the_live_graph_series_holds_power_and_heart_rate_only() {
+    // LIVE-10: cadence is a number in the stats strip, never a trace — the
+    // series never carries it, and a missing channel is an explicit null.
+    let json = serde_json::to_value(live_readout()).unwrap();
+    let samples = json["graph"]["samples"].as_array().unwrap();
+    assert_eq!(samples.len(), 3);
+    assert_eq!(samples[0]["tMs"], 0);
+    assert_eq!(samples[0]["powerW"], 168);
+    assert!(samples[0]["heartRateBpm"].is_null());
+    for sample in samples {
+        let keys: Vec<&str> = sample
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        let mut sorted = keys.clone();
+        sorted.sort_unstable();
+        assert_eq!(sorted, vec!["heartRateBpm", "powerW", "tMs"]);
+    }
+    let mut keys = Vec::new();
+    collect_keys(&json["graph"], &mut keys);
+    for key in keys {
+        assert!(
+            !key.to_ascii_lowercase().contains("cadence"),
+            "LIVE-10: cadence leaked into the live graph series: {key}"
+        );
+    }
 }
 
 // --- notices and signals ----------------------------------------------------
@@ -658,6 +751,7 @@ fn enum_like_fields_use_the_cards_lower_case_words() {
             duration_s: 60,
             zone,
             height_permille: 900,
+            target_w: 180,
         }];
         let json = serde_json::to_value(readout).unwrap();
         assert_eq!(json["targetZone"], zone);
@@ -731,6 +825,11 @@ fn session_state_carries_the_live_readout_once_running() {
     assert_eq!(json["live"]["notices"][0]["id"], "notice-01");
     assert_eq!(json["live"]["signals"][0]["kind"], "shortCountdownStart");
     assert_eq!(json["live"]["targetZone"], "z4");
+    assert_eq!(json["live"]["overview"][0]["targetW"], 125);
+    assert_eq!(
+        json["live"]["graph"]["samples"].as_array().unwrap().len(),
+        3
+    );
 }
 
 // --- Q18 = a / Q19 = a: no load figure, no max HR ----------------------------

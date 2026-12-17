@@ -129,7 +129,16 @@ zone: string,
 /**
  * The block's target as per-mille of FTP (90 % FTP → 900).
  */
-heightPermille: number, };
+heightPermille: number, 
+/**
+ * The block's target in watts against the ride's effective FTP; a ramp's
+ * target is the mean of its resolved endpoint watts.
+ */
+targetW: number, };
+
+export type LiveSampleDto = { tMs: number, powerW: number | null, heartRateBpm: number | null, };
+
+export type LiveGraphDto = { samples: Array<LiveSampleDto>, };
 
 export type NoticeDto = { id: string, 
 /**
@@ -236,6 +245,10 @@ heartRateStale: boolean, intervalAvg: IntervalAvgDto, blockRemainingMs: number, 
  * The current target's ANA-11 zone word, `z1` … `z7`; `null` on a free ride.
  */
 targetZone: string | null, overview: Array<OverviewBlockDto>, 
+/**
+ * The graph's bounded series (LIVE-02, LIVE-10); empty on a free ride.
+ */
+graph: LiveGraphDto, 
 /**
  * Progress through the plan, 0 … 1000 per-mille (0 on a free ride).
  */

@@ -24,8 +24,11 @@
 //     (live-02-window.md: `10 min` | `Whole ride`, 216 px, top right). The
 //     screen owns the mode; the element is stateless and emits one bubbling
 //     `sb-action { name: "window", mode }` (the SegmentedControl convention);
-//   - the newest sample is drawn as soon as the poll delivers it (1 Hz
-//     samples appended by the screen — NFR-09's ≤ 200 ms is the shell's poll).
+//   - the newest sample is drawn as soon as the poll delivers it — the series
+//     is the read DTO's bounded `live.graph.samples` (`LiveSampleDto`, already
+//     decimated and windowed to the plan span by the core; NFR-09's ≤ 200 ms
+//     is the shell's poll). The screen keeps no trace buffer of its own, so a
+//     missed poll or a reload leaves no hole the DTO does not already carry.
 //
 // The reserved notice rail (§9.6, NTC-02): the chart's top band IS the
 // laptop's reserved 56 px rail (`railSlot`). It exists at every moment — empty
@@ -48,9 +51,9 @@
 //     50:00`) inside the rail band; the contract ChartPanel carries the same
 //     line as its panel meta, so the span is the panel meta and the band is
 //     the notice rail alone.
-//   - RC-02's LiveReadoutDto carries no sample series: the screen buffers the
-//     polled (elapsedMs, powerW, heartRateBpm) readings at 1 Hz and passes
-//     them in as `samples` (follow-up card for BE-04).
+//   - the plan's watts are the DTO's `overview[].targetW` (a ramp's target is
+//     the endpoint mean the core computed); `heightPermille` stays in the
+//     overview only for the `% FTP` label and the strip's height.
 //
 // Layout only: the plot geometry constants (340 px height, 904 px fallback
 // width, 10:00 window, 0.001 s step epsilon) are chart geometry. Every colour
@@ -59,6 +62,7 @@
 
 import "./RideGraph.css";
 import { t } from "../copy/strings";
+import type { LiveSampleDto } from "../ipc";
 import { formatDuration } from "../lib/format";
 import { SbElement } from "../lib/element";
 import {
@@ -92,12 +96,8 @@ export const RIDE_GRAPH_ACTION = "window";
 /** The five rail states of §9.6 plus the empty band: NFR-27 measures across them. */
 export type RailState = "empty" | "recoverable" | "actionable" | "queued" | "resolved";
 
-/** One live sample as the screen's 1 Hz buffer holds it. Cadence never enters. */
-export interface LiveSample {
-  readonly tMs: number;
-  readonly powerW: number | null;
-  readonly heartRateBpm: number | null;
-}
+/** One live sample as the read DTO delivers it (LIVE-02, LIVE-10). Cadence never enters. */
+export type LiveSample = LiveSampleDto;
 
 /** One plan block as the graph draws it: its span, target in watts and zone. */
 export interface PlanSegment {
@@ -133,7 +133,7 @@ export interface GraphTimeRange {
 export interface PlanBlockShape {
   readonly zone: string;
   readonly durationS: number;
-  readonly heightPermille: number;
+  readonly targetW: number;
 }
 
 /** The step vertex epsilon: 1 ms keeps the target line a step at a boundary, not a ramp. */
@@ -183,32 +183,27 @@ function finiteOrNull(value: number | null | undefined): number | null {
 
 /**
  * The plan blocks as graph segments: cumulative start/end times and the target
- * power in watts. `heightPermille` is the block's target as per-mille of FTP
- * (90 % FTP -> 900, RC-02's OverviewBlockDto) and the target is rounded to
- * whole watts half-up against the ride's effective FTP — the same projection
- * UI-09's `profileFromPreRide` made; the graph adds no domain rule of its own.
- * A missing / non-positive FTP yields no plan (no target line, no fill).
+ * power in watts. The watts are the DTO's own `overview[].targetW` (a ramp's
+ * target is the endpoint mean the core computed against the ride's effective
+ * FTP) — the graph projects no domain figure of its own (ADR-0006). A block
+ * with a missing duration is dropped; a missing target draws as 0 W.
  */
 export function planSegments(
-  overview: ReadonlyArray<PlanBlockShape> | null | undefined,
-  effectiveFtpW: number | null | undefined
+  overview: ReadonlyArray<PlanBlockShape> | null | undefined
 ): PlanSegment[] {
   const blocks = Array.isArray(overview) ? overview : [];
-  const ftp = finiteOrNull(effectiveFtpW);
-  if (ftp === null || ftp <= 0) return [];
   const segments: PlanSegment[] = [];
   let tMs = 0;
   for (const block of blocks) {
     const durationS = Number(block?.durationS);
     if (!Number.isFinite(durationS) || durationS <= 0) continue;
-    const permille = Number(block?.heightPermille);
-    const targetW = Number.isFinite(permille) && permille > 0 ? Math.round((ftp * permille) / 1000) : 0;
+    const targetW = Number(block?.targetW);
     const startMs = tMs;
     tMs += durationS * 1000;
     segments.push({
       tStartMs: startMs,
       tEndMs: tMs,
-      targetW,
+      targetW: Number.isFinite(targetW) && targetW > 0 ? targetW : 0,
       zone: String(block?.zone ?? "").trim().toLowerCase()
     });
   }

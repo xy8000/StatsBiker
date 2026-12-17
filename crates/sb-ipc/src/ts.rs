@@ -14,11 +14,11 @@ use ts_rs::{Config, TS};
 
 use crate::{
     BlockDto, CapabilitiesDto, DeviceLineDto, ErrorDto, GraphPointDto, HomeDto, IntervalAvgDto,
-    LibrarySlotDto, LiveReadoutDto, NoticeDto, OverviewBlockDto, PairedDto, PlanDto,
-    PlannedEntryDto, PreRideDto, ProfileBlockDto, ProfileRepeatDto, RepeatControlDto, RideGraphDto,
-    RideStateDto, SampleDto, SessionStateDto, SignalDto, SummaryDto, SummaryIntervalDto,
-    SweetSpotDto, SyncStateDto, TargetDto, TargetValueDto, WorkoutLibraryDto, WorkoutProfileDto,
-    WorkoutSummaryDto, ZoneShareDto,
+    LibrarySlotDto, LiveGraphDto, LiveReadoutDto, LiveSampleDto, NoticeDto, OverviewBlockDto,
+    PairedDto, PlanDto, PlannedEntryDto, PreRideDto, ProfileBlockDto, ProfileRepeatDto,
+    RepeatControlDto, RideGraphDto, RideStateDto, SampleDto, SessionStateDto, SignalDto,
+    SummaryDto, SummaryIntervalDto, SweetSpotDto, SyncStateDto, TargetDto, TargetValueDto,
+    WorkoutLibraryDto, WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
 };
 
 /// Header of the generated file. No timestamp: the output is deterministic so
@@ -57,6 +57,8 @@ pub fn typescript() -> String {
         PreRideDto::decl(&cfg),
         IntervalAvgDto::decl(&cfg),
         OverviewBlockDto::decl(&cfg),
+        LiveSampleDto::decl(&cfg),
+        LiveGraphDto::decl(&cfg),
         NoticeDto::decl(&cfg),
         SignalDto::decl(&cfg),
         LiveReadoutDto::decl(&cfg),

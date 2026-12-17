@@ -41,6 +41,8 @@ fn every_dto_is_present() {
         "PreRideDto",
         "IntervalAvgDto",
         "OverviewBlockDto",
+        "LiveSampleDto",
+        "LiveGraphDto",
         "NoticeDto",
         "SignalDto",
         "LiveReadoutDto",
