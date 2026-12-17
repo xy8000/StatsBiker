@@ -172,6 +172,11 @@ pub struct RepeatControlDto {
 pub struct WorkoutProfileDto {
     pub blocks: Vec<ProfileBlockDto>,
     pub repeat: Option<ProfileRepeatDto>,
+    /// The athlete's base FTP in watts that `height_permille` was computed
+    /// against (ADR-0008): the full profile labels its watts axis from it.
+    /// Never `effectiveFtpW` (§8.9, WKT-19); the use case resolves the
+    /// WKT-16 200 W default before `profile_dto`.
+    pub ftp_w: u16,
 }
 
 /// One block of a profile. `kind` is the segment kind word (`warmup`, `work`,
@@ -780,7 +785,10 @@ fn spec_permille(spec: &TargetSpec, ftp: Watt) -> u32 {
 /// `template` supplies the repeat group's position — the plan is the expanded
 /// queue and carries no group boundary — and `ftp` is the athlete's FTP in
 /// watts, so an absolute target becomes per-mille of FTP here and the
-/// renderer does no domain arithmetic (ADR-0006).
+/// renderer does no domain arithmetic (ADR-0006). `ftp` is also stamped as
+/// `ftp_w` — the base FTP the heights were computed against — so the full
+/// profile can label its watts tick axis without a second conversion
+/// (ADR-0008).
 pub fn profile_dto(plan: &Plan, template: &WorkoutTemplate, ftp: Watt) -> WorkoutProfileDto {
     let blocks = plan
         .blocks
@@ -797,6 +805,7 @@ pub fn profile_dto(plan: &Plan, template: &WorkoutTemplate, ftp: Watt) -> Workou
     WorkoutProfileDto {
         blocks,
         repeat: repeat_dto(plan, template),
+        ftp_w: ftp.value(),
     }
 }
 

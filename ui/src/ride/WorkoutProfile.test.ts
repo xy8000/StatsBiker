@@ -45,7 +45,7 @@ function block(overrides: Partial<ProfileBlockDto>): ProfileBlockDto {
 }
 
 function profile(overrides: Partial<WorkoutProfileDto>): WorkoutProfileDto {
-  return { blocks: [], repeat: null, ...overrides };
+  return { blocks: [], repeat: null, ftpW: 200, ...overrides };
 }
 
 /** Attribute value of one rendered block rect. */
@@ -99,7 +99,8 @@ describe("workout profile renderer — purity (WKT-05)", () => {
     const blocks = fixtureProfile().blocks.map((entry) => Object.freeze({ ...entry }));
     const frozen = Object.freeze({
       blocks: Object.freeze(blocks),
-      repeat: Object.freeze({ firstIndex: 1, blockCount: 5, times: 3 })
+      repeat: Object.freeze({ firstIndex: 1, blockCount: 5, times: 3 }),
+      ftpW: 200
     }) as unknown as WorkoutProfileDto;
 
     expect(() => render(frozen, "thumbnail")).not.toThrow();
@@ -271,6 +272,97 @@ describe("workout profile renderer — full profile (WKT-04)", () => {
     const axisLabels = textContents(svg, "sb-workout-profile__axis-label");
     expect(axisLabels).toContain("150 %");
     expect(axisLabels).toContain("75 %");
+  });
+
+  it("labels the same tick heights in watts from the DTO's ftpW (ADR-0008)", () => {
+    const svg = render(fixtureProfile(), "full").svg;
+    // Fixture ftpW is 200; ceiling 100 % → ticks 0 / 500 / 1000 per-mille.
+    expect(textContents(svg, "sb-workout-profile__axis-label-watts")).toEqual([
+      "0 W",
+      "100 W",
+      "200 W"
+    ]);
+    // Both axes are drawn: the % FTP labels are still there beside the W ones.
+    const percent = textContents(svg, "sb-workout-profile__axis-label");
+    expect(percent).toContain("0 %");
+    expect(percent).toContain("50 %");
+    expect(percent).toContain("100 %");
+
+    // The W labels sit left of the % FTP labels, both right-anchored on the axis.
+    const wattLabel = /<text class="sb-workout-profile__axis-label-watts" x="([^"]*)"/.exec(svg);
+    const percentLabel = /<text class="sb-workout-profile__axis-label" x="([^"]*)"/.exec(svg);
+    expect(Number(wattLabel?.[1])).toBeLessThan(Number(percentLabel?.[1]));
+  });
+
+  it("relabels watts for a changed FTP without moving the % FTP heights", () => {
+    const base = fixtureProfile();
+    const raised = fixtureProfile();
+    raised.ftpW = 300;
+
+    const before = render(base, "full").svg;
+    const after = render(raised, "full").svg;
+
+    expect(textContents(before, "sb-workout-profile__axis-label-watts")).toEqual([
+      "0 W",
+      "100 W",
+      "200 W"
+    ]);
+    expect(textContents(after, "sb-workout-profile__axis-label-watts")).toEqual([
+      "0 W",
+      "150 W",
+      "300 W"
+    ]);
+    // Heights and % FTP labels are unchanged: the FTP only relabels watts.
+    expect(textContents(after, "sb-workout-profile__axis-label")).toEqual(
+      textContents(before, "sb-workout-profile__axis-label")
+    );
+    expect(rectAttribute(after, 1, "height")).toBe(rectAttribute(before, 1, "height"));
+  });
+
+  it("rounds watts half-up and scales with a raised ceiling", () => {
+    const svg = render(
+      profile({
+        ftpW: 225,
+        blocks: [block({ index: 0, durationS: 600, heightPermille: 1250 })]
+      }),
+      "full"
+    ).svg;
+    // Ceiling 1500 per-mille → ticks 0 / 750 / 1500: 0 W, 168.75 → 169 W, 337.5 → 338 W.
+    expect(textContents(svg, "sb-workout-profile__axis-label-watts")).toEqual([
+      "0 W",
+      "169 W",
+      "338 W"
+    ]);
+    expect(textContents(svg, "sb-workout-profile__axis-label")).toContain("75 %");
+  });
+
+  it("omits the W axis when ftpW is zero and keeps the % FTP axis", () => {
+    const svg = render(
+      profile({ ftpW: 0, blocks: [block({ index: 0, heightPermille: 900 })] }),
+      "full"
+    ).svg;
+    expect(textContents(svg, "sb-workout-profile__axis-label-watts")).toEqual([]);
+    expect(svg).not.toContain("0 W");
+    expect(svg).not.toContain("W</text>");
+    const percent = textContents(svg, "sb-workout-profile__axis-label");
+    expect(percent).toContain("0 %");
+    expect(percent).toContain("50 %");
+    expect(percent).toContain("100 %");
+
+    // A non-finite / missing ftpW is treated the same way.
+    for (const ftpW of [Number.NaN, undefined as unknown as number]) {
+      const defensive = render(
+        profile({ ftpW, blocks: [block({ index: 0 })] }),
+        "full"
+      ).svg;
+      expect(textContents(defensive, "sb-workout-profile__axis-label-watts")).toEqual([]);
+    }
+  });
+
+  it("draws no W axis in the thumbnail", () => {
+    const svg = render(fixtureProfile(), "thumbnail").svg;
+    expect(svg).not.toContain("axis-label-watts");
+    expect(svg).not.toContain(" W<");
   });
 
   it("renders an empty profile without NaN or text-axis errors", () => {

@@ -19,8 +19,12 @@
 //     exactly as RC-01's ProfileRepeatDto spans it — no arithmetic and no
 //     between-segment special case;
 //   - mode `full` adds the time axis (block-boundary ticks and labels), the
-//     `% FTP` axis (from `heightPermille`), the segment boundaries, the repeat
-//     count and the segment labels; mode `thumbnail` is geometry only — no
+//     `% FTP` axis (from `heightPermille`) with the watts tick axis beside it
+//     (ADR-0008: `round(permille × ftpW / 1000)` from the DTO's `ftpW`, the
+//     base FTP the heights were computed against — the renderer computes no
+//     target watts), the segment boundaries, the repeat count and the segment
+//     labels; a zero/non-finite `ftpW` omits the W labels and keeps `% FTP`.
+//     Mode `thumbnail` is geometry only — no
 //     text at all, so no axis, no legend and nothing below the 12 px floor of
 //     WKT-03/§8.3 (the repeat bracket keeps its shape as the grouping mark).
 //
@@ -39,7 +43,7 @@
 import "./WorkoutProfile.css";
 import { t } from "../copy/strings";
 import type { ProfileBlockDto, ProfileRepeatDto, WorkoutProfileDto } from "../ipc";
-import { formatDuration, formatPercent } from "../lib/format";
+import { formatDuration, formatPercent, formatWatts } from "../lib/format";
 import { SbElement } from "../lib/element";
 
 export type ProfileMode = "thumbnail" | "full";
@@ -94,13 +98,15 @@ const THUMBNAIL: Metrics = {
 };
 
 // Full: the 358 x 240 phone profile panel (docs/penpot/master-gaps.md, the
-// 390 panel's profile). Left gutter 44 holds the `% FTP` tick labels, the top
-// band holds the repeat bracket and its count, the bottom two rows hold the
-// time-axis labels and the segment labels.
+// 390 panel's profile). Left gutter 86 holds two tick columns — the watts
+// labels at the left, the `% FTP` labels against the axis (ADR-0008: §8.3
+// "power axis in W and % FTP") — the top band holds the repeat bracket and
+// its count, the bottom two rows hold the time-axis labels and the segment
+// labels.
 const FULL: Metrics = {
   width: 358,
   height: 240,
-  plotLeft: 44,
+  plotLeft: 86,
   plotRight: 350,
   plotTop: 28,
   plotBottom: 190,
@@ -111,6 +117,13 @@ const FULL: Metrics = {
 const FULL_COUNT_BASELINE_Y = 13;
 const FULL_TICK_LABEL_Y = 204;
 const FULL_SEGMENT_LABEL_Y = 220;
+
+// The two y-axis label columns of the left gutter: the watts labels sit 38 px
+// left of the `% FTP` labels (both right-anchored, so 0 W / 0 % line up at the
+// bottom and the numbers stay paired on every tick). 5.6 px/char puts a
+// 6-character watts label ("2500 W") at x >= 8 inside the 358 viewBox.
+const FULL_PERCENT_LABEL_OFFSET = 6;
+const FULL_WATTS_LABEL_OFFSET = 44;
 
 // Geometry-only constants (chart drawing, not domain values): the cadence
 // line maps 40..140 rpm over the plot height; a segment label is drawn when
@@ -360,7 +373,7 @@ function gridlineMarkup(plot: PlotGeometry, metrics: Metrics): string {
   return parts.join("");
 }
 
-function axisMarkup(plot: PlotGeometry, metrics: Metrics): string {
+function axisMarkup(plot: PlotGeometry, metrics: Metrics, ftpW: number): string {
   const parts: string[] = [];
   const ticks = [0, plot.yMaxPermille / 2, plot.yMaxPermille];
 
@@ -374,11 +387,21 @@ function axisMarkup(plot: PlotGeometry, metrics: Metrics): string {
       ` stroke="var(--color-border-subtle)" stroke-width="1"/>`
   );
 
-  // % FTP tick labels (heightPermille / 10 is the DTO's own percentage).
+  // % FTP tick labels (heightPermille / 10 is the DTO's own percentage) and,
+  // beside them, the watts tick labels of the same heights (ADR-0008):
+  // round(permille × ftpW / 1000). A zero or non-finite base FTP omits the W
+  // column defensively — never a "0 W" axis; the % FTP axis stays.
+  const watts = Number.isFinite(ftpW) && ftpW > 0;
   for (const value of ticks) {
     const y = metrics.plotBottom - (plot.plotHeight * value) / plot.yMaxPermille;
+    if (watts) {
+      parts.push(
+        `<text class="sb-workout-profile__axis-label-watts" x="${n(metrics.plotLeft - FULL_WATTS_LABEL_OFFSET)}"` +
+          ` y="${n(y + 4)}" text-anchor="end">${escapeXml(formatWatts((value * ftpW) / 1000))}</text>`
+      );
+    }
     parts.push(
-      `<text class="sb-workout-profile__axis-label" x="${n(metrics.plotLeft - 6)}"` +
+      `<text class="sb-workout-profile__axis-label" x="${n(metrics.plotLeft - FULL_PERCENT_LABEL_OFFSET)}"` +
         ` y="${n(y + 4)}" text-anchor="end">${escapeXml(formatPercent(value / 10))}</text>`
     );
   }
@@ -477,7 +500,7 @@ export function render(profile: WorkoutProfileDto, mode: ProfileMode): ProfileSc
   if (cadence !== "") parts.push(cadence);
   const bracket = bracketOf(profile.repeat, plot);
   if (bracket !== null) parts.push(bracketMarkup(bracket, metrics, mode));
-  if (full) parts.push(axisMarkup(plot, metrics));
+  if (full) parts.push(axisMarkup(plot, metrics, Number(profile.ftpW)));
 
   const svg =
     `<svg class="sb-workout-profile__svg sb-workout-profile__svg--${mode}"` +
@@ -492,7 +515,7 @@ export function render(profile: WorkoutProfileDto, mode: ProfileMode): ProfileSc
 export class WorkoutProfile extends SbElement {
   static observedAttributes = ["mode"];
 
-  #profile: WorkoutProfileDto = { blocks: [], repeat: null };
+  #profile: WorkoutProfileDto = { blocks: [], repeat: null, ftpW: 0 };
   #mode: ProfileMode = "thumbnail";
 
   get profile(): WorkoutProfileDto {
@@ -500,7 +523,7 @@ export class WorkoutProfile extends SbElement {
   }
 
   set profile(value: WorkoutProfileDto) {
-    this.#profile = value ?? { blocks: [], repeat: null };
+    this.#profile = value ?? { blocks: [], repeat: null, ftpW: 0 };
     this.requestRender();
   }
 

@@ -30,6 +30,7 @@
 }
 
 .sb-workout-profile__axis-label,
+.sb-workout-profile__axis-label-watts,
 .sb-workout-profile__segment-label {
   font-family: inherit;
   font-size: var(--type-caption);

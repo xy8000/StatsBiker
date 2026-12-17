@@ -59,6 +59,8 @@ describe("workout profile stylesheet", () => {
     const css = stripComments(readCss(PATH));
     expect(css).toContain("var(--type-label)");
     expect(css).toContain("var(--type-caption)");
+    // The watts tick labels (ADR-0008) share the caption step with the % FTP ones.
+    expect(css).toContain(".sb-workout-profile__axis-label-watts");
   });
 });
 

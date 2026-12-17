@@ -158,6 +158,7 @@ fn workout_profile_dto_golden() {
             block_count: 1,
             times: 4,
         }),
+        ftp_w: 200,
     };
     assert_golden(
         serde_json::to_value(profile).unwrap(),
@@ -241,9 +242,54 @@ fn profile_heights_are_percent_times_ten_and_ramps_are_the_mean() {
     assert_eq!(profile.blocks[1].height_permille, 900);
     assert_eq!(profile.blocks[2].height_permille, 600);
     assert_eq!(profile.blocks[6].height_permille, 500);
-    // A % FTP profile does not depend on the athlete's FTP.
+    // A % FTP profile keeps its heights at any FTP; only the base FTP it
+    // carries (the watts axis source, ADR-0008) changes.
     let at_ftp_300 = profile_dto(&plan, &template, Watt::saturating(300));
-    assert_eq!(at_ftp_300, profile);
+    assert_eq!(at_ftp_300.blocks, profile.blocks);
+    assert_eq!(at_ftp_300.repeat, profile.repeat);
+    assert_eq!(profile.ftp_w, 200);
+    assert_eq!(at_ftp_300.ftp_w, 300);
+}
+
+#[test]
+fn profile_carries_the_base_ftp_it_was_computed_against() {
+    let template = sweet_spot();
+    let plan = template.default_plan().unwrap();
+
+    // % FTP targets: heights are FTP-independent, so the watts axis is
+    // labelled from ftp_w alone.
+    assert_eq!(
+        profile_dto(&plan, &template, Watt::saturating(250)).ftp_w,
+        250
+    );
+
+    // Absolute targets: heights are converted against the same base FTP and
+    // ftp_w is the FTP in force, never an effective/scaled value.
+    let absolute = absolute_template();
+    let absolute_plan = absolute.default_plan().unwrap();
+    let at_225 = profile_dto(&absolute_plan, &absolute, Watt::saturating(225));
+    assert_eq!(at_225.ftp_w, 225);
+    assert_eq!(at_225.blocks[0].height_permille, 667);
+    let at_150 = profile_dto(&absolute_plan, &absolute, Watt::saturating(150));
+    assert_eq!(at_150.ftp_w, 150);
+    assert_eq!(at_150.blocks[0].height_permille, 1000);
+
+    // Zero FTP (unreachable through the WKT-16 200 W default) still stamps
+    // the value it was handed, with zero heights; the renderer omits W labels.
+    let zero = profile_dto(&plan, &template, Watt::saturating(0));
+    assert_eq!(zero.ftp_w, 0);
+}
+
+#[test]
+fn every_profile_producer_inherits_ftp_w() {
+    let library = WorkoutLibrary::starter();
+    let dto = library_dto(&library, None, Watt::saturating(225));
+    for row in dto.slots.iter().flat_map(|slot| slot.workouts.iter()) {
+        assert_eq!(row.profile.ftp_w, 225, "library row {}", row.id);
+    }
+
+    let planned = planned_entry_dto(&sweet_spot(), "2026-12-16", Watt::saturating(225));
+    assert_eq!(planned.profile.ftp_w, 225);
 }
 
 #[test]

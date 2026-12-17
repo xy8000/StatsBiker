@@ -28,7 +28,14 @@ export type ProfileBlockDto = { index: number, label: string, kind: string, dura
  */
 heightPermille: number, cadenceRpm: number | null, };
 
-export type WorkoutProfileDto = { blocks: Array<ProfileBlockDto>, repeat: ProfileRepeatDto | null, };
+export type WorkoutProfileDto = { blocks: Array<ProfileBlockDto>, repeat: ProfileRepeatDto | null, 
+/**
+ * The athlete's base FTP in watts that `height_permille` was computed
+ * against (ADR-0008): the full profile labels its watts axis from it.
+ * Never `effectiveFtpW` (§8.9, WKT-19); the use case resolves the
+ * WKT-16 200 W default before `profile_dto`.
+ */
+ftpW: number, };
 
 export type WorkoutSummaryDto = { id: string, name: string, description: string, starter: boolean, slotMinutes: number | null, durationS: number, blockCount: number, repeat: RepeatControlDto | null, profile: WorkoutProfileDto, };
 
