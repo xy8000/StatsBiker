@@ -228,6 +228,18 @@ function scrim(screen: ScreenWorkout): HTMLElement {
   return el;
 }
 
+function leaveShellOf(screen: ScreenWorkout): DialogShell {
+  const el = screen.querySelector<DialogShell>(".sb-screen-workout__leave-shell");
+  if (el === null) throw new Error("missing leave DialogShell");
+  return el;
+}
+
+function leaveDialogOf(screen: ScreenWorkout): HTMLElement {
+  const el = screen.querySelector<HTMLElement>("sb-dialog-danger");
+  if (el === null) throw new Error("missing DialogDanger");
+  return el;
+}
+
 function pauseValue(screen: ScreenWorkout): string {
   return screen.querySelector(".sb-screen-workout__paused-value")?.textContent ?? "";
 }
@@ -591,8 +603,11 @@ describe("04 Workout screen — the control zone (UI-13)", () => {
     expect(screen.querySelector("sb-bottom-bar-three-action")).toBeNull();
     expect(screen.querySelector('[class*="slot-prev"]')).toBeNull();
     expect((screen.textContent ?? "").toLowerCase()).not.toContain("previous");
-    // The bar is anchored at the bottom edge of the screen.
-    expect(screen.lastElementChild?.className).toBe("sb-screen-workout__scrim");
+    // The overlays are last: the DSN-14 pause scrim closes the compact stack
+    // and the guarded-leave shell (UI-22) is not attached while the ride runs.
+    const children = [...screen.children];
+    expect(children[children.length - 1]?.className).toBe("sb-screen-workout__scrim");
+    expect(screen.querySelector(".sb-screen-workout__leave-shell")).toBeNull();
   });
 
   it("emits next and pause from the action bar", async () => {
@@ -695,6 +710,106 @@ describe("04 Workout screen — the DSN-14 paused state (LIVE-12)", () => {
     expect(pauseValue(screen)).toBe("37:30");
     expect(pauseLine(screen)).toBe("Free ride · Manual resistance");
     expect((screen.textContent ?? "").toLowerCase()).not.toContain("interval");
+  });
+});
+
+describe("04 Workout screen — the guarded mid-workout leave (UI-22, PLT-16)", () => {
+  it("opens the DialogDanger from the exit request: warns, names the ride and emits nothing yet", async () => {
+    const screen = await renderDto(fixtureDto());
+    const own = listenOwn(screen);
+    expect(screen.querySelector(".sb-screen-workout__leave-shell")).toBeNull();
+
+    screen.requestExit();
+    await flush();
+
+    expect(screen.leaveOpen).toBe(true);
+    expect(leaveShellOf(screen).hidden).toBe(false);
+    const card = leaveDialogOf(screen);
+    expect(card.getAttribute("role")).toBe("dialog");
+    expect(card.querySelector(".sb-dialog-danger__title")?.textContent).toBe(
+      t("screens.workout.leave.title")
+    );
+    expect(card.querySelector(".sb-dialog-danger__body")?.textContent).toBe(
+      t("screens.workout.leave.body")
+    );
+    // Both labels in the master's order: secondary (stay) then primary (leave).
+    expect([...card.querySelectorAll("sb-button-secondary, sb-button-primary")].map((el) => el.textContent)).toEqual([
+      t("screens.workout.leave.stay"),
+      t("screens.workout.leave.end")
+    ]);
+    // Opening the guard ends nothing: no action reaches the shell, the ride is
+    // not paused and the paused card is not up.
+    expect(own).toEqual([]);
+    expect(scrim(screen).hidden).toBe(true);
+    expect(screen.dto?.paused).toBe(false);
+  });
+
+  it("cancels on Keep riding: closes the guard, sends no command and the ride keeps recording", async () => {
+    const screen = await renderDto(fixtureDto());
+    const own = listenOwn(screen);
+    screen.requestExit();
+    await flush();
+    const all = listen(screen);
+
+    click(leaveDialogOf(screen).querySelector("sb-button-secondary"));
+    await flush();
+
+    expect(screen.leaveOpen).toBe(false);
+    expect(screen.querySelector(".sb-screen-workout__leave-shell")).toBeNull();
+    expect(own).toEqual([]);
+    expect(all.some((detail) => detail.name === WORKOUT_ACTIONS.stay)).toBe(true);
+    expect(screen.dto?.paused).toBe(false);
+
+    // The clock still advances with the next poll: the ride never stopped.
+    const later = fixtureDto();
+    later.elapsedMs = 2_251_000;
+    screen.dto = later;
+    await flush();
+    expect(screen.dto?.elapsedMs).toBe(2_251_000);
+    expect(screen.querySelector(".sb-screen-workout__leave-shell")).toBeNull();
+  });
+
+  it("treats a scrim tap on the leave shell as cancel (stay)", async () => {
+    const screen = await renderDto(fixtureDto());
+    const all = listen(screen);
+    screen.requestExit();
+    await flush();
+
+    leaveShellOf(screen).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    await flush();
+
+    expect(screen.leaveOpen).toBe(false);
+    expect(screen.querySelector(".sb-screen-workout__leave-shell")).toBeNull();
+    expect(all.some((detail) => detail.name === WORKOUT_ACTIONS.stay)).toBe(true);
+  });
+
+  it("confirms the leave with one own action: the shell answers it with finish_ride → summary", async () => {
+    const screen = await renderDto(fixtureDto());
+    const own = listenOwn(screen);
+    screen.requestExit();
+    await flush();
+
+    click(leaveDialogOf(screen).querySelector("sb-button-primary"));
+    await flush();
+
+    expect(own).toEqual([{ name: WORKOUT_ACTIONS.leave }]);
+    // The dialog stays up until the shell routes away after finish_ride.
+    expect(screen.leaveOpen).toBe(true);
+  });
+
+  it("stays open across poll updates while the ride keeps recording", async () => {
+    const screen = await renderDto(fixtureDto());
+    screen.requestExit();
+    await flush();
+
+    const later = fixtureDto();
+    later.elapsedMs = 2_252_000;
+    later.live = later.live === null ? null : { ...later.live, powerW: 233 };
+    screen.dto = later;
+    await flush();
+
+    expect(leaveShellOf(screen).hidden).toBe(false);
+    expect(currentValue(screen, "power")).toBe("233");
   });
 });
 
@@ -1948,16 +2063,25 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__sub')?.textContent).toBe("%");
   });
 
-  it("forwards the topbar exit and scale actions with their own detail", async () => {
+  it("opens the guarded leave from the topbar exit and forwards the scale actions", async () => {
     const screen = await renderWideScreen(fixtureDto());
-    const actions = listen(screen);
+    const own = listenOwn(screen);
+    const all = listen(screen);
 
     click(screen.querySelector(".sb-ride-topbar__exit"));
+    await flush();
+    // The exit control never leaves or ends the ride itself (PLT-16): it opens
+    // the DialogDanger and emits nothing from the screen to the shell.
+    expect(screen.leaveOpen).toBe(true);
+    expect(leaveShellOf(screen).hidden).toBe(false);
+    expect(own).toEqual([]);
+    // The raw exit action bubbles no further than the screen (the shell must
+    // not receive it; stopPropagation keeps it there).
+    expect(all.some((detail) => detail.name === WORKOUT_ACTIONS.exit)).toBe(true);
+    // The scale stepper still bubbles its own action with its delta.
     click(screen.querySelector("sb-ride-topbar .sb-scale-stepper__button-plus"));
     await flush();
-
-    expect(actions).toEqual([
-      { name: WORKOUT_ACTIONS.exit },
+    expect(all.filter((detail) => detail.name !== WORKOUT_ACTIONS.exit)).toEqual([
       { name: WORKOUT_ACTIONS.scaleUp, delta: 1 }
     ]);
   });

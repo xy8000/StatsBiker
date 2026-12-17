@@ -36,11 +36,20 @@ import { t } from "./copy/strings";
 import { createFixtureTransport } from "./fixtures/transport";
 import {
   capabilities,
+  finishRide,
+  go,
+  nextBlock,
+  pause,
+  resume,
+  rideSummary,
   sessionState,
   setTransport,
+  stepScale,
   toErrorDto,
   type ErrorDto,
+  type GoControlMode,
   type SessionStateDto,
+  type SummaryDto,
   type Transport
 } from "./ipc";
 import { SbElement } from "./lib/element";
@@ -188,6 +197,9 @@ export class SbAppShell extends SbElement {
   #pollTimer: ReturnType<typeof setInterval> | null = null;
   #pollInFlight = false;
   #pollGeneration = 0;
+  // One command of the BE-06 surface in flight at a time (UI-22): a second
+  // tap on the same control neither duplicates the command nor races it.
+  #commandBusy = false;
 
   #connected = false;
   #fixtureInstalled = false;
@@ -553,12 +565,145 @@ export class SbAppShell extends SbElement {
       const dto: SessionStateDto = await sessionState();
       if (generation !== this.#pollGeneration || this.#mounted !== "workout") return;
       SCREENS.workout.update(dto);
-      if (dto.state !== SESSION_RUNNING) this.#stopPoll();
+      if (dto.state !== SESSION_RUNNING) {
+        this.#stopPoll();
+        // A session-finished transition (UI-22): as soon as the summary DTO
+        // is available (`ride_summary` resolves) the shell routes to `summary`.
+        void this.#routeToSummaryWhenAvailable();
+      }
     } catch (error: unknown) {
       if (generation !== this.#pollGeneration) return;
       this.#fail(this.#bootToken, toErrorDto(error));
     } finally {
       if (generation === this.#pollGeneration) this.#pollInFlight = false;
+    }
+  }
+
+  // ---- live command surface (UI-22, BE-06) --------------------------------
+
+  /**
+   * GO (tap 3, PLT-15): call `go` — the core writes the first target, opens the
+   * ride record, starts its 1 Hz tick thread and answers with the running
+   * snapshot — then enter the workout route seeded with that snapshot. The
+   * 100 ms `session_state` poll takes over from there. A refusal (no workout
+   * selected, wrong state) lands in the shell's error state with the core's
+   * message.
+   */
+  private async runGo(controlMode?: GoControlMode): Promise<void> {
+    if (this.#commandBusy) return;
+    const token = this.#bootToken;
+    this.#commandBusy = true;
+    try {
+      const snapshot = await go(controlMode);
+      if (token !== this.#bootToken || !this.#connected) return;
+      this.navigate("workout");
+      // The route mount happens on the render microtask; seed the screen with
+      // the returned snapshot so the first paint is already the running ride.
+      await Promise.resolve();
+      if (token === this.#bootToken && this.#mounted === "workout") {
+        SCREENS.workout.update(snapshot);
+      }
+    } catch (error: unknown) {
+      if (token === this.#bootToken) this.#fail(token, toErrorDto(error));
+    } finally {
+      this.#commandBusy = false;
+    }
+  }
+
+  /**
+   * Run one ride-state command (`pause`, `resume`, `next_block`, `step_scale`)
+   * and hand its snapshot straight to the mounted workout screen; the poll
+   * keeps running and its next answer agrees with the command's.
+   */
+  private async runRideCommand(run: () => Promise<SessionStateDto>): Promise<void> {
+    if (this.#commandBusy) return;
+    const token = this.#bootToken;
+    this.#commandBusy = true;
+    try {
+      const snapshot = await run();
+      if (token !== this.#bootToken || this.#mounted !== "workout") return;
+      SCREENS.workout.update(snapshot);
+    } catch (error: unknown) {
+      if (token === this.#bootToken) this.#fail(token, toErrorDto(error));
+    } finally {
+      this.#commandBusy = false;
+    }
+  }
+
+  /**
+   * End the ride (the paused card's `End workout`, LIVE-12, and the guarded
+   * leave confirm, PLT-16): `finish_ride` finalises the stored ride once and
+   * answers with its summary; the shell then routes to `summary` and seeds the
+   * screen with that DTO so the summary is there the moment the route mounts.
+   */
+  private async runFinish(): Promise<void> {
+    if (this.#commandBusy) return;
+    const token = this.#bootToken;
+    this.#commandBusy = true;
+    try {
+      const summary = await finishRide();
+      if (token !== this.#bootToken || !this.#connected) return;
+      this.#stopPoll();
+      this.navigate("summary");
+      await Promise.resolve();
+      if (token === this.#bootToken && this.#mounted === "summary") {
+        SCREENS.summary.update(summary);
+      }
+    } catch (error: unknown) {
+      if (token === this.#bootToken) this.#fail(token, toErrorDto(error));
+    } finally {
+      this.#commandBusy = false;
+    }
+  }
+
+  /**
+   * The session stopped running while the workout route is mounted: ask for
+   * the summary and route to it as soon as the DTO is available. When no ride
+   * has finished yet (a stale route mount) nothing happens — the poll already
+   * stopped and the screen stays as it is.
+   */
+  async #routeToSummaryWhenAvailable(): Promise<void> {
+    const token = this.#bootToken;
+    let summary: SummaryDto;
+    try {
+      summary = await rideSummary();
+    } catch {
+      return;
+    }
+    if (token !== this.#bootToken || !this.#connected) return;
+    if (!this.#mountedOn("workout") || this.#error !== null) return;
+    this.navigate("summary");
+    await Promise.resolve();
+    if (token === this.#bootToken && this.#mountedOn("summary")) {
+      SCREENS.summary.update(summary);
+    }
+  }
+
+  /** True when the shell currently has `route` mounted (fresh read). */
+  #mountedOn(route: RouteName): boolean {
+    return this.#mounted === route;
+  }
+
+  /** The wrapper behind one workout-screen action name, or null if none. */
+  private rideCommandFor(
+    name: unknown,
+    detail: { delta?: unknown }
+  ): (() => Promise<SessionStateDto>) | null {
+    if (this.#mounted !== "workout") return null;
+    const actions = Workout.WORKOUT_ACTIONS;
+    switch (name) {
+      case actions.pause:
+        return pause;
+      case actions.resume:
+        return resume;
+      case actions.next:
+        return nextBlock;
+      case actions.scaleUp:
+        return () => stepScale(scaleDelta(detail.delta, 1));
+      case actions.scaleDown:
+        return () => stepScale(scaleDelta(detail.delta, -1));
+      default:
+        return null;
     }
   }
 
@@ -578,13 +723,58 @@ export class SbAppShell extends SbElement {
   private readonly onAction = (event: Event): void => {
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== "object" || detail === null) return;
-    const { name, route, item } = detail as { name?: unknown; route?: unknown; item?: unknown };
+    const { name, route, item, controlMode } = detail as {
+      name?: unknown;
+      route?: unknown;
+      item?: unknown;
+      controlMode?: unknown;
+    };
+
+    // ---- the BE-06 command surface (UI-22) --------------------------------
+    // The screens are pure presenters: they emit `sb-action` and the shell,
+    // which owns the route and the poll, calls the live wrapper and hands the
+    // Core's answer back. Nothing here runs while the shell is in its error
+    // state (the screen is unmounted then anyway).
+    if (this.#error === null && name === PreRideCheck.PRE_RIDE_ACTIONS.go) {
+      // Tap 3 (PLT-15): `go` first, then the workout route with its snapshot.
+      // The GO detail's pre-ride control-mode override (WKT-17) travels into
+      // `invoke("go", { controlMode })` instead of being dropped.
+      const mode: GoControlMode | undefined =
+        controlMode === "erg" || controlMode === "sim" ? controlMode : undefined;
+      void this.runGo(mode);
+      return;
+    }
+    if (this.#error === null && this.#mounted === "workout") {
+      const actions = Workout.WORKOUT_ACTIONS;
+      if (name === actions.end || name === actions.leave) {
+        // `End workout` (LIVE-12, one tap) and the guarded leave confirm
+        // (PLT-16): `finish_ride` finalises the ride, never discards it, and
+        // the summary opens as soon as its DTO is available.
+        void this.runFinish();
+        return;
+      }
+      const command = this.rideCommandFor(name, detail as { delta?: unknown });
+      if (command !== null) {
+        void this.runRideCommand(command);
+        return;
+      }
+    }
 
     if (typeof route === "string" && isRoute(route)) {
       this.navigate(route);
       return;
     }
     if (name === BACK_ACTION) {
+      // Back on the workout route is a mid-workout leave (PLT-16): it opens
+      // the guarded DialogDanger on the recording ride instead of navigating
+      // away from it (UI-22).
+      if (
+        this.#error === null &&
+        this.#mounted === "workout" &&
+        Workout.requestExit()
+      ) {
+        return;
+      }
       const back = backRouteOf(this.#route);
       if (back !== null) this.navigate(back);
       return;
@@ -657,6 +847,15 @@ export class SbAppShell extends SbElement {
 function restoreAttribute(element: HTMLElement, name: string, value: string | null): void {
   if (value === null) element.removeAttribute(name);
   else element.setAttribute(name, value);
+}
+
+/**
+ * The percent delta of one scale-stepper press as the component states it in
+ * its action detail; a detail without a finite delta falls back to the action
+ * direction (UI-22).
+ */
+function scaleDelta(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
 
 if (!customElements.get("sb-app-shell")) {

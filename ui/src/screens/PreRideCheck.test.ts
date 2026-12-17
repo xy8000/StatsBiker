@@ -806,7 +806,7 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     click(stepperButton(wideStepper(screen, "ftp"), "plus"));
     await flush();
 
-    expect(calls).toEqual([{ command: "save_settings", args: { ftpW: 230 } }]);
+    expect(calls).toEqual([{ command: "save_settings", args: { patch: { ftpW: 230 } } }]);
     expect(screen.dto?.ftpW).toBe(230);
     expect(screen.pendingFtp).toBeNull();
     expect(stepperValue(wideStepper(screen, "ftp"))).toBe("230");
@@ -863,7 +863,7 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     const middle = await renderWide(withDto({ startScalePercent: 100, effectiveFtpW: 225 }), transport);
     click(stepperButton(wideStepper(middle.screen, "scale"), "plus"));
     await flush();
-    expect(calls).toEqual([{ command: "save_settings", args: { startScalePercent: 101 } }]);
+    expect(calls).toEqual([{ command: "save_settings", args: { patch: { startScalePercent: 101 } } }]);
     expect(stepperValue(wideStepper(middle.screen, "scale"))).toBe("101");
     expect(
       middle.screen.querySelector(".sb-screen-pre-ride-check__effective-ftp")?.textContent
@@ -953,7 +953,10 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     click(plus);
     await flush();
 
-    expect(calls.map((call) => call.args)).toEqual([{ ftpW: 230 }, { ftpW: 235 }]);
+    expect(calls.map((call) => call.args)).toEqual([
+      { patch: { ftpW: 230 } },
+      { patch: { ftpW: 235 } }
+    ]);
 
     // The older answer arrives first and is dropped; the newer one lands.
     resolvers[0]?.(withDto({ ftpW: 230, effectiveFtpW: 230, ftpIsDefault: false }));

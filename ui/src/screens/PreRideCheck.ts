@@ -79,7 +79,7 @@ import {
   type DeviceLineDto,
   type ErrorDto,
   type PreRideDto,
-  type SaveSettingsPatch
+  type SaveSettingsDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
 import { formatDuration, formatKj, formatPercent, formatWatts } from "../lib/format";
@@ -727,7 +727,7 @@ export class ScreenPreRideCheck extends SbElement {
    * Send one settings patch and re-render from the answer. The latest request
    * wins (a fast double press sends two patches; only the newest answer lands).
    */
-  private savePatch(patch: SaveSettingsPatch): void {
+  private savePatch(patch: SaveSettingsDto): void {
     const token = ++this.#saveToken;
     saveSettings(patch).then(
       (dto) => {

@@ -11,7 +11,6 @@
     "DeviceTableRow": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "DeviceTableRowWide": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "Dialog": "contract component; UI module lands with its screen card (project-structure section 3.2)",
-    "DialogDanger": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "DialogWarning": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "HrZoneRow": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "LinkScore": "contract component; UI module lands with its screen card (project-structure section 3.2)",

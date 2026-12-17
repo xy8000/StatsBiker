@@ -1,0 +1,397 @@
+// <sb-app-shell> live-transport tests (UI-22, plan §3 order 32): the five
+// routes driven against a transport stubbed at the BE-06 command boundary —
+// not the fixture table — proving that every screen renders from the command
+// answers in sequence and that the ride controls call the live wrappers
+// (`go`, `pause`, `resume`, `next_block`, `step_scale`, `finish_ride`,
+// `ride_summary`), the guarded mid-workout leave opens the DialogDanger and
+// sends nothing until confirm (cancel keeps the ride recording), confirm
+// finalises the ride (finish_ride, never discards it) and opens the summary,
+// and a session-finished transition routes to the summary as soon as its DTO
+// is available. No fixture transport is installed anywhere in this file.
+//
+// The token lint scans this file too (it sits under ui/src), so it carries no
+// colour literal and no custom-property reference.
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import chooseFixture from "../tests/fixtures/choose-workout.json";
+import homeFixture from "../tests/fixtures/home-state.json";
+import libraryFixture from "../tests/fixtures/workout-library.json";
+import preRideFixture from "../tests/fixtures/pre-ride-check.json";
+import sessionFixture from "../tests/fixtures/session-state.json";
+import summaryFixture from "../tests/fixtures/summary.json";
+import { POLL_INTERVAL_MS, SbAppShell } from "./app";
+import { t } from "./copy/strings";
+import {
+  setTransport,
+  type CapabilitiesDto,
+  type HomeDto,
+  type PreRideDto,
+  type SessionStateDto,
+  type SummaryDto,
+  type Transport,
+  type WorkoutLibraryDto
+} from "./ipc";
+
+const flush = async (turns = 20): Promise<void> => {
+  for (let i = 0; i < turns; i += 1) await Promise.resolve();
+};
+
+interface Call {
+  command: string;
+  args: Record<string, unknown> | undefined;
+}
+
+interface LiveBackend {
+  calls: Call[];
+  transport: Transport;
+  /** The snapshot `session_state` (and the ride commands) answer with. */
+  session: SessionStateDto;
+  /** Set when `finish_ride` ran; `ride_summary` rejects before that. */
+  finished: SummaryDto | null;
+}
+
+/**
+ * An in-memory stand-in for the BE-06 command surface: each command mutates
+ * its state and answers the DTO the real shell would answer, and every call
+ * is recorded in order.
+ */
+function liveBackend(): LiveBackend {
+  const backend: LiveBackend = {
+    calls: [],
+    session: structuredClone(sessionFixture) as unknown as SessionStateDto,
+    finished: null,
+    transport: undefined as unknown as Transport
+  };
+  backend.transport = (command, args) => {
+    backend.calls.push({ command, args });
+    switch (command) {
+      case "capabilities":
+        return Promise.resolve({ ble: false, ant: false, platform: "linux" } as CapabilitiesDto);
+      case "home_state":
+        return Promise.resolve(structuredClone(homeFixture) as unknown as HomeDto);
+      case "pair_trainer":
+        return Promise.resolve({
+          deviceId: "sim-trainer",
+          control: true,
+          power: true,
+          cadence: true,
+          elapsedMs: 12
+        });
+      case "workout_library":
+        return Promise.resolve(structuredClone(libraryFixture) as unknown as WorkoutLibraryDto);
+      case "choose_workout":
+      case "set_repeats":
+        return Promise.resolve(structuredClone(chooseFixture) as unknown as PreRideDto);
+      case "pre_ride_check":
+      case "save_settings":
+        return Promise.resolve(structuredClone(preRideFixture) as unknown as PreRideDto);
+      case "go": {
+        backend.session = { ...backend.session, state: "running", paused: false, inLeadIn: false };
+        return Promise.resolve(structuredClone(backend.session));
+      }
+      case "session_state":
+        return Promise.resolve(structuredClone(backend.session));
+      case "pause": {
+        backend.session = {
+          ...backend.session,
+          paused: true,
+          inLeadIn: false,
+          writtenTargetW: 41
+        };
+        return Promise.resolve(structuredClone(backend.session));
+      }
+      case "resume": {
+        backend.session = {
+          ...backend.session,
+          paused: false,
+          inLeadIn: true,
+          writtenTargetW: 203
+        };
+        if (backend.session.live !== null) {
+          backend.session.live = { ...backend.session.live, leadInRemainingMs: 5000 };
+        }
+        return Promise.resolve(structuredClone(backend.session));
+      }
+      case "next_block": {
+        const index = backend.session.blockIndex ?? 0;
+        backend.session = {
+          ...backend.session,
+          blockIndex: Math.min(index + 1, Math.max(0, backend.session.blockCount - 1))
+        };
+        return Promise.resolve(structuredClone(backend.session));
+      }
+      case "step_scale": {
+        const delta = typeof args?.delta === "number" ? args.delta : 0;
+        backend.session = {
+          ...backend.session,
+          scalePercent: backend.session.scalePercent + delta
+        };
+        return Promise.resolve(structuredClone(backend.session));
+      }
+      case "finish_ride": {
+        backend.finished = structuredClone(summaryFixture) as unknown as SummaryDto;
+        backend.session = { ...backend.session, state: "idle", paused: false, inLeadIn: false };
+        return Promise.resolve(structuredClone(backend.finished));
+      }
+      case "ride_summary": {
+        if (backend.finished === null) {
+          return Promise.reject({ message: "no ride has finished yet", retryable: false });
+        }
+        return Promise.resolve(structuredClone(backend.finished));
+      }
+      default:
+        return Promise.reject({
+          message: `unexpected command: ${command}`,
+          retryable: false
+        });
+    }
+  };
+  return backend;
+}
+
+function createShell(attributes: Record<string, string> = {}): SbAppShell {
+  const shell = document.createElement("sb-app-shell") as SbAppShell;
+  for (const [name, value] of Object.entries(attributes)) shell.setAttribute(name, value);
+  document.body.appendChild(shell);
+  return shell;
+}
+
+function click(element: Element | null): void {
+  if (element === null) throw new Error("click target missing");
+  element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+}
+
+function commands(calls: Call[]): string[] {
+  return calls.map((call) => call.command);
+}
+
+const originalWidth = window.innerWidth;
+
+afterEach(() => {
+  document.body.replaceChildren();
+  setTransport(null);
+  (window as unknown as { innerWidth: number }).innerWidth = originalWidth;
+  vi.useRealTimers();
+});
+
+describe("live shell — the five routes on the BE-06 command surface (UI-22)", () => {
+  it("renders the routes from the live command answers in sequence and wires every ride control", async () => {
+    const backend = liveBackend();
+    setTransport(backend.transport);
+    const shell = createShell();
+    await flush();
+
+    // Route 1: Home from `home_state`.
+    expect(shell.querySelector("sb-screen-home")).not.toBeNull();
+    expect(commands(backend.calls)).toEqual(["capabilities", "home_state"]);
+
+    // Route 2: Choose workout from `workout_library`, `choose_workout`.
+    click(shell.querySelector("sb-screen-home sb-button-primary"));
+    await flush();
+    expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
+    expect(commands(backend.calls)).toEqual([
+      "capabilities",
+      "home_state",
+      "workout_library"
+    ]);
+
+    click(shell.querySelector("sb-screen-choose-workout .sb-screen-choose-workout__row sb-list-tile"));
+    await flush();
+    expect(commands(backend.calls)).toContain("choose_workout");
+    click(
+      shell.querySelector(
+        "sb-screen-choose-workout .sb-screen-choose-workout__detail-content > sb-button-primary"
+      )
+    );
+    await flush();
+
+    // Route 3: Pre-ride check from `pre_ride_check`; GO calls `go` first.
+    expect(shell.querySelector("sb-screen-pre-ride-check")).not.toBeNull();
+    expect(commands(backend.calls)).toContain("pre_ride_check");
+    // The pre-ride control-mode override (WKT-17) travels on the GO detail
+    // into `invoke("go", { controlMode })` instead of being dropped.
+    click(shell.querySelector("sb-screen-pre-ride-check .sb-segmented-control__option-sim"));
+    await flush();
+    click(shell.querySelector("sb-screen-pre-ride-check sb-button-primary"));
+    await flush();
+
+    // Route 4: 04 Workout from the `go` snapshot and the 100 ms poll.
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+    const goCall = backend.calls.find((call) => call.command === "go");
+    expect(goCall?.args).toEqual({ controlMode: "sim" });
+    const afterGo = commands(backend.calls);
+    expect(afterGo.slice(afterGo.indexOf("go"), afterGo.indexOf("go") + 2)).toEqual([
+      "go",
+      "session_state"
+    ]);
+    const session = sessionFixture as unknown as SessionStateDto;
+    expect(shell.querySelector("sb-screen-workout .sb-ride-header h1")?.textContent).toBe(
+      session.plan?.blocks[session.blockIndex ?? 0]?.label
+    );
+
+    // Pause → `pause`, then the paused card's Continue → `resume`.
+    click(shell.querySelector(".sb-bottom-bar-two-action__slot-primary"));
+    await flush();
+    expect(commands(backend.calls).slice(-1)).toEqual(["pause"]);
+    expect(shell.querySelector<HTMLElement>(".sb-screen-workout__scrim")?.hidden).toBe(false);
+    click(shell.querySelector("sb-dialog-form sb-button-primary"));
+    await flush();
+    expect(commands(backend.calls).slice(-1)).toEqual(["resume"]);
+
+    // Next → `next_block`; the two scale presses → `step_scale` with ±1.
+    click(shell.querySelector(".sb-bottom-bar-two-action__slot-secondary"));
+    await flush();
+    expect(commands(backend.calls).slice(-1)).toEqual(["next_block"]);
+    click(shell.querySelector("sb-screen-workout sb-scale-stepper .sb-scale-stepper__button-plus"));
+    await flush();
+    expect(backend.calls[backend.calls.length - 1]).toEqual({
+      command: "step_scale",
+      args: { delta: 1 }
+    });
+    click(shell.querySelector("sb-screen-workout sb-scale-stepper .sb-scale-stepper__button-minus"));
+    await flush();
+    expect(backend.calls[backend.calls.length - 1]).toEqual({
+      command: "step_scale",
+      args: { delta: -1 }
+    });
+
+    // End workout (paused card, one tap) → `finish_ride` → summary route.
+    click(shell.querySelector(".sb-bottom-bar-two-action__slot-primary"));
+    await flush();
+    click(shell.querySelector("sb-dialog-form sb-button-secondary"));
+    await flush();
+
+    // Route 5: 05 Summary from the finalised ride (`ride_summary`).
+    expect(shell.querySelector("sb-screen-summary")).not.toBeNull();
+    const afterFinish = commands(backend.calls);
+    expect(afterFinish).toContain("finish_ride");
+    expect(afterFinish.indexOf("ride_summary")).toBeGreaterThan(afterFinish.indexOf("finish_ride"));
+    expect(shell.querySelector("sb-screen-summary")?.textContent).toContain(
+      t("screens.summary.title")
+    );
+    click(shell.querySelector("sb-screen-summary sb-button-primary"));
+    await flush();
+    expect(shell.querySelector("sb-screen-summary")).toBeNull();
+  });
+
+  it("guards the mid-workout leave at the wide exit: warns, keeps recording until confirm, never discards", async () => {
+    (window as unknown as { innerWidth: number }).innerWidth = 1440;
+    const backend = liveBackend();
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+    expect(shell.querySelector("sb-ride-topbar")).not.toBeNull();
+
+    // The exit control opens the DialogDanger and sends nothing yet.
+    click(shell.querySelector(".sb-ride-topbar__exit"));
+    await flush();
+    const dialog = shell.querySelector("sb-dialog-danger");
+    expect(dialog).not.toBeNull();
+    expect(shell.querySelector<HTMLElement>(".sb-screen-workout__leave-shell")?.hidden).toBe(false);
+    expect(dialog?.querySelector(".sb-dialog-danger__title")?.textContent).toBe(
+      t("screens.workout.leave.title")
+    );
+    expect(dialog?.querySelector(".sb-dialog-danger__body")?.textContent).toBe(
+      t("screens.workout.leave.body")
+    );
+    expect(shell.querySelector("sb-screen-summary")).toBeNull();
+    expect(commands(backend.calls)).not.toContain("finish_ride");
+    expect(commands(backend.calls)).not.toContain("pause");
+
+    // Cancel returns to the recording ride: the card closes, the route stays
+    // on workout, the clock is untouched and nothing is sent to the core.
+    const beforeCancel = backend.calls.length;
+    click(shell.querySelector("sb-dialog-danger sb-button-secondary"));
+    await flush();
+    expect(shell.querySelector(".sb-screen-workout__leave-shell")).toBeNull();
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+    expect(backend.calls.slice(beforeCancel)).toEqual([]);
+    expect(backend.session.state).toBe("running");
+
+    // Confirm finalises the ride (`finish_ride`, never a discard) and opens the
+    // summary as soon as its DTO is there. A double tap issues one command.
+    click(shell.querySelector(".sb-ride-topbar__exit"));
+    await flush();
+    click(shell.querySelector("sb-dialog-danger sb-button-primary"));
+    click(shell.querySelector("sb-dialog-danger sb-button-primary"));
+    await flush();
+
+    const after = commands(backend.calls);
+    expect(after.filter((command) => command === "finish_ride")).toHaveLength(1);
+    expect(after).toContain("ride_summary");
+    expect(shell.querySelector("sb-screen-summary")).not.toBeNull();
+    expect(shell.querySelector("sb-screen-workout")).toBeNull();
+  });
+
+  it("guards the compact back gesture on the workout route instead of navigating away", async () => {
+    const backend = liveBackend();
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+
+    // The platform back gesture arrives as the shell's `back` action: it opens
+    // the guard on the recording ride and does not leave the route.
+    shell.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "back" }, bubbles: true }));
+    await flush();
+    expect(shell.getAttribute("route")).toBe("workout");
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+    expect(shell.querySelector("sb-dialog-danger")).not.toBeNull();
+
+    click(shell.querySelector("sb-dialog-danger sb-button-secondary"));
+    await flush();
+    expect(shell.querySelector(".sb-screen-workout__leave-shell")).toBeNull();
+    expect(shell.getAttribute("route")).toBe("workout");
+    expect(commands(backend.calls)).not.toContain("finish_ride");
+
+    shell.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "back" }, bubbles: true }));
+    await flush();
+    click(shell.querySelector("sb-dialog-danger sb-button-primary"));
+    await flush();
+    expect(commands(backend.calls)).toContain("finish_ride");
+    expect(shell.querySelector("sb-screen-summary")).not.toBeNull();
+  });
+
+  it("routes to the summary when the session stops running and the summary DTO is available", async () => {
+    vi.useFakeTimers();
+    const backend = liveBackend();
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+
+    // The core's ride ends on its own (no finish_ride tap from this screen):
+    // the next poll answers a non-running state, `ride_summary` resolves and
+    // the shell opens the summary.
+    backend.session = { ...backend.session, state: "idle" };
+    backend.finished = structuredClone(summaryFixture) as unknown as SummaryDto;
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    await flush();
+
+    expect(shell.querySelector("sb-screen-summary")).not.toBeNull();
+    expect(shell.querySelector("sb-screen-workout")).toBeNull();
+    const order = commands(backend.calls);
+    expect(order).toContain("ride_summary");
+    expect(order.indexOf("ride_summary")).toBeGreaterThan(order.indexOf("session_state"));
+  });
+
+  it("leaves the screen alone when the session is not running and no ride has finished yet", async () => {
+    vi.useFakeTimers();
+    const backend = liveBackend();
+    setTransport(backend.transport);
+    backend.session = { ...backend.session, state: "idle" };
+    backend.finished = null;
+    const shell = createShell({ route: "workout" });
+    await flush();
+
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+    expect(shell.querySelector("sb-screen-summary")).toBeNull();
+    // The poll stopped and the failed summary read is not the shell's error.
+    expect(shell.error).toBeNull();
+    const sessions = commands(backend.calls).filter((c) => c === "session_state").length;
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3);
+    expect(commands(backend.calls).filter((c) => c === "session_state").length).toBe(sessions);
+  });
+});
