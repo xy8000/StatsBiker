@@ -101,7 +101,8 @@ function preRideFor(
               firstIndex: span.firstIndex,
               blockCount: shapedProfile.length - span.firstIndex - after,
               times: count
-            }
+            },
+      ftpW: base.profile.ftpW
     },
     repeat: { count, min: 1, max: 99 }
   };
@@ -441,7 +442,7 @@ describe("choose screen detail", () => {
       ...base,
       repeat: null,
       plan: { ...base.plan, repeatCount: null },
-      profile: { blocks: base.profile.blocks, repeat: null }
+      profile: { blocks: base.profile.blocks, repeat: null, ftpW: base.profile.ftpW }
     };
     installTransport({ choose: () => Promise.resolve(noRepeat) });
     const screen = await renderDto(libraryFixture());
@@ -461,7 +462,11 @@ describe("choose screen detail", () => {
     }));
     const fromCore: PreRideDto = {
       ...base,
-      profile: { blocks: fourBlocks, repeat: { firstIndex: 1, blockCount: 2, times: 7 } }
+      profile: {
+        blocks: fourBlocks,
+        repeat: { firstIndex: 1, blockCount: 2, times: 7 },
+        ftpW: base.profile.ftpW
+      }
     };
     installTransport({ choose: () => Promise.resolve(fromCore) });
     const screen = await renderDto(libraryFixture());

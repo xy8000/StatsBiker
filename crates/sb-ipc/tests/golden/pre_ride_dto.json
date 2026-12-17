@@ -62,7 +62,8 @@
         "cadenceRpm": 90
       }
     ],
-    "repeat": null
+    "repeat": null,
+    "ftpW": 200
   },
   "repeat": null,
   "ftpW": 200,
