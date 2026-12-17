@@ -1,0 +1,236 @@
+/* <sb-screen-summary> — 05 Summary (plan §3 order 19, UI-15; WKT-23, PLT-16,
+ * ANA-11).
+ *
+ * The compact/medium composition: the contract ScreenHeaderPhone (`Ride
+ * complete` + the `Quit` text action once the ride is finalised), the six
+ * statistics one under another, the zone distribution (static
+ * <sb-zone-progress-bar>, the <sb-zone-legend-item> key, one contract
+ * ZoneRow per zone and the Sweet Spot "of which" line), the interval table
+ * (six columns, no deviation column) and the one primary `Done`. After
+ * finalise every value on this screen is read-only text.
+ *
+ * Layout only: every colour, type step, radius and spacing resolves from the
+ * token layer; the header, rows, legend items, bar, labels, button and empty
+ * state are the contract components. Fluid width (NFR-63) — the inset is the
+ * base theme's grid margin, never a typed page width, and the breakpoints
+ * live only in theme/base.css. The screen scrolls vertically on a phone: the
+ * body grows from the header down and the footer keeps the 56 px primary.
+ *
+ * [hidden] is honoured explicitly: the author display rules below would
+ * otherwise override the user-agent default for the hidden attribute.
+ */
+
+.sb-screen-summary {
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 100dvh;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-summary [hidden] {
+  display: none;
+}
+
+.sb-screen-summary__header {
+  padding-block-start: var(--space-4);
+  padding-inline: var(--grid-margin);
+}
+
+.sb-screen-summary__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding-block: var(--space-4) var(--space-5);
+  padding-inline: var(--grid-margin);
+  min-inline-size: 0;
+}
+
+/* The six statistics one under another (WKT-23; 05 master: stat row 52 with a
+ * 24/600 value under an 11/400 overline). 14 + 4 + 32 + 2 = 52 px pitch. */
+.sb-screen-summary__stats {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-inline-size: 0;
+}
+
+.sb-screen-summary__stat {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sb-screen-summary__stat-label {
+  /* type.caption 11/400/14, tracking +1 % (style-guide §3); uppercased as
+   * the overline of the value it names (§20 rule 5). */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-summary__stat-value {
+  /* type.title.screen 24/600/32 (05 master; style-guide §3). */
+  font-size: var(--type-title-screen);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* The zone distribution and the interval table blocks: an overline, the bar
+ * and its key, the table, the Sweet Spot line. */
+.sb-screen-summary__zones,
+.sb-screen-summary__intervals {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+/* The stacked bar is the static ZoneProgressBar: 12 px high, 2 px gaps and a
+ * 2 px floor per segment (style-guide §13 rule 4) — all in its stylesheet. */
+.sb-screen-summary__zone-bar {
+  min-inline-size: 0;
+}
+
+/* The key of the bar: one ZoneLegendItem per zone on a shared y, 140 + 8 px
+ * pitch (master-gaps "Zone legend"); wraps into rows on the phone. */
+.sb-screen-summary__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-inline-size: 0;
+}
+
+.sb-screen-summary__legend-item {
+  display: flex;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+/* The zone table: the seven ZoneRow cards stacked flush (DSN-05 Zones -
+ * phone: 7 rows of 44 px at pitch 44). */
+.sb-screen-summary__zone-table {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-inline-size: 0;
+}
+
+.sb-screen-summary__zone-item {
+  min-inline-size: 0;
+}
+
+/* The Sweet Spot "of which" line under the table (style-guide §13 rule 9):
+ * in zone.ss with the dashed key of rule 1 — never an eighth segment. The
+ * words carry the meaning; the colour is never the only cue. */
+.sb-screen-summary__sweet-spot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  /* type.body.small 13/400/18 (style-guide §3). */
+  font-size: var(--type-body-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--zone-ss);
+  overflow-wrap: anywhere;
+}
+
+/* The dashed key: an 8 px swatch in the zone.ss outline (rule 1). */
+.sb-screen-summary__sweet-spot-key {
+  flex: 0 0 auto;
+  inline-size: 8px;
+  block-size: 8px;
+  border: 1px dashed var(--zone-ss);
+  border-radius: var(--radius-sm);
+}
+
+/* The interval table (WKT-23): Block, duration, target W, average W, average
+ * cadence, average HR — six columns, no deviation column. Fixed layout with
+ * the colgroup shares from the DSN-05 Blocks sheet: rows share the one content
+ * column, numeric cells are right-aligned and nothing is clipped (a narrow
+ * column wraps at the space and the row grows). */
+.sb-screen-summary__interval-table {
+  inline-size: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  margin: 0;
+}
+
+.sb-screen-summary__interval-table th,
+.sb-screen-summary__interval-table td {
+  padding-block: var(--space-2);
+  padding-inline: var(--space-1) 0;
+  text-align: start;
+  vertical-align: top;
+  border-block-end: 1px solid var(--color-border-subtle);
+  overflow-wrap: break-word;
+}
+
+.sb-screen-summary__interval-table thead th {
+  /* type.caption 11/600/14, +2 % tracking (style-guide §3); uppercased as the
+   * phone table header of the DSN-05 Blocks sheet. */
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: 1.2728;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+/* The numeric column headers sit over their right-aligned values. */
+.sb-screen-summary__interval-table thead th[data-column]:not([data-column="block"]) {
+  text-align: end;
+}
+
+.sb-screen-summary__interval-table tbody th {
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+}
+
+.sb-screen-summary__interval-table tbody td {
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+/* The one primary `Done` (WKT-23) keeps the screen inset and the full column
+ * width like the other screens' single footer action (P1). The footer is
+ * pinned to the bottom of a short viewport by the flex column. */
+.sb-screen-summary__footer {
+  display: flex;
+  padding-block: var(--space-4);
+  padding-inline: var(--grid-margin);
+}
+
+.sb-screen-summary__footer > sb-button-primary {
+  inline-size: 100%;
+}
+
+.sb-screen-summary__error {
+  padding-block: var(--space-6);
+  padding-inline: var(--grid-margin);
+}

@@ -15,6 +15,7 @@ import type {
   PairedDto,
   PreRideDto,
   SessionStateDto,
+  SummaryDto,
   WorkoutLibraryDto
 } from "./ipc.generated";
 
@@ -23,6 +24,7 @@ export type {
   CapabilitiesDto,
   DeviceLineDto,
   ErrorDto,
+  GraphPointDto,
   HomeDto,
   IntervalAvgDto,
   LibrarySlotDto,
@@ -36,13 +38,19 @@ export type {
   ProfileBlockDto,
   ProfileRepeatDto,
   RepeatControlDto,
+  RideGraphDto,
   SessionStateDto,
   SignalDto,
+  SummaryDto,
+  SummaryIntervalDto,
+  SweetSpotDto,
+  SyncStateDto,
   TargetDto,
   TargetValueDto,
   WorkoutLibraryDto,
   WorkoutProfileDto,
-  WorkoutSummaryDto
+  WorkoutSummaryDto,
+  ZoneShareDto
 } from "./ipc.generated";
 
 /**
@@ -153,3 +161,12 @@ export const setRepeats = (count: number) =>
  * for the shell (`pre_ride_check`); the screen fetches it once on mount.
  */
 export const preRideCheck = () => invoke<PreRideDto>("pre_ride_check");
+
+/**
+ * The ride summary read (UI-15; WKT-23, RC-03): the statistics, the seven
+ * zones with the Sweet Spot band, the interval table, the ride graph, the
+ * devices used and the sync state per destination. The command name is the
+ * one BE-06 fixes for the shell (`ride_summary`); the screen fetches it once
+ * on mount.
+ */
+export const rideSummary = () => invoke<SummaryDto>("ride_summary");

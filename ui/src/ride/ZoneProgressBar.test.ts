@@ -140,6 +140,107 @@ describe("zone progress bar geometry (LIVE-11)", () => {
   });
 });
 
+describe("zone progress bar static mode (UI-15, WKT-23)", () => {
+  // The 05 Summary distribution: the seven zones Z1 → Z7, two with no time.
+  function distribution(): MutableSegment[] {
+    return [
+      { zone: "z1", durationS: 360 },
+      { zone: "z2", durationS: 840 },
+      { zone: "z3", durationS: 1620 },
+      { zone: "z4", durationS: 120 },
+      { zone: "z5", durationS: 48 },
+      { zone: "z6", durationS: 0 },
+      { zone: "z7", durationS: 12 }
+    ];
+  }
+
+  it("keeps every input zone in order, zero-time zones included, with no completed share", () => {
+    const geometry = barGeometry(
+      input({ segments: distribution(), progressPermille: 750, static: true })
+    );
+
+    expect(geometry.static).toBe(true);
+    expect(geometry.freeRide).toBe(false);
+    expect(geometry.segments).toHaveLength(7);
+    expect(geometry.segments.map((segment) => segment.zone)).toEqual([
+      "z1",
+      "z2",
+      "z3",
+      "z4",
+      "z5",
+      "z6",
+      "z7"
+    ]);
+    expect(geometry.segments.map((segment) => segment.durationS)).toEqual([
+      360, 840, 1620, 120, 48, 0, 12
+    ]);
+    expect(geometry.segments.map((segment) => segment.index)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    // The shares are the zone's duration share of the zoned time.
+    expect(geometry.segments.map((segment) => segment.sharePermille)).toEqual([
+      120, 280, 540, 40, 16, 0, 4
+    ]);
+    // A distribution is not progress: nothing is whitened.
+    expect(geometry.segments.every((segment) => segment.completedPermille === 0)).toBe(true);
+  });
+
+  it("draws nothing when no zone has any time", () => {
+    const geometry = barGeometry(
+      input({
+        segments: [
+          { zone: "z1", durationS: 0 },
+          { zone: "z2", durationS: 0 }
+        ],
+        static: true
+      })
+    );
+    expect(geometry.static).toBe(true);
+    expect(geometry.segments).toEqual([]);
+  });
+
+  it("renders one segment per zone with no completed overlay and data-state static", async () => {
+    const element = create({ segments: distribution(), static: true });
+    await flush();
+
+    expect(element.getAttribute("data-state")).toBe("static");
+    expect(element.hasAttribute("static")).toBe(true);
+    expect(element.geometry.static).toBe(true);
+    expect(element.querySelectorAll(".sb-zone-progress-bar__segment")).toHaveLength(7);
+    // No whitened completed sheet anywhere: the bar is a distribution.
+    expect(element.querySelectorAll(".sb-zone-progress-bar__completed")).toHaveLength(0);
+    expect([...element.children].map((child) => child.getAttribute("data-zone"))).toEqual([
+      "z1",
+      "z2",
+      "z3",
+      "z4",
+      "z5",
+      "z6",
+      "z7"
+    ]);
+    // The widths stay time-proportional (flex-grow = seconds); the stylesheet
+    // floors every segment at 2 px.
+    expect(
+      [...element.children].map((child) =>
+        (child as HTMLElement).style.getPropertyValue("flex-grow")
+      )
+    ).toEqual(["360", "840", "1620", "120", "48", "0", "12"]);
+  });
+
+  it("reads the static attribute and clears it again", async () => {
+    const element = document.createElement("sb-zone-progress-bar") as ZoneProgressBar;
+    element.setAttribute("static", "");
+    document.body.appendChild(element);
+    await flush();
+
+    expect(element.static).toBe(true);
+    expect(element.getAttribute("data-state")).toBe("static");
+
+    element.static = false;
+    await flush();
+    expect(element.hasAttribute("static")).toBe(false);
+    expect(element.getAttribute("data-state")).toBe("workout");
+  });
+});
+
 describe("<sb-zone-progress-bar> element", () => {
   it("renders one segment per plan block, coloured by its zone word", async () => {
     const element = create({ segments: segments(), progressPermille: 0, freeRide: false });

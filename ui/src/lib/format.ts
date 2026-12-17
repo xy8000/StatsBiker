@@ -57,6 +57,27 @@ export function formatKj(kilojoules: number | null | undefined): string {
   return value === null ? t("common.notAvailable") : `${value} kJ`;
 }
 
+/** Cadence as whole revolutions per minute: `87 rpm`; a missing source reads `N.A.`. */
+export function formatCadence(rpm: number | null | undefined): string {
+  const value = rounded(rpm);
+  return value === null ? t("common.notAvailable") : `${value} rpm`;
+}
+
+/** Heart rate as whole beats per minute: `142 bpm`; a missing source reads `N.A.`. */
+export function formatHeartRate(bpm: number | null | undefined): string {
+  const value = rounded(bpm);
+  return value === null ? t("common.notAvailable") : `${value} bpm`;
+}
+
+/**
+ * A per-mille share (0 … 1000 — the DTO's `sharePermille`) as whole percent
+ * with the style guide's space: `12 %`. A missing share reads `N.A.`.
+ */
+export function formatSharePercent(sharePermille: number | null | undefined): string {
+  const value = rounded(sharePermille);
+  return value === null ? t("common.notAvailable") : formatPercent(value / 10);
+}
+
 /** Percent as whole numbers with the style guide's space: `100 %`. */
 export function formatPercent(percent: number | null | undefined): string {
   const value = rounded(percent);

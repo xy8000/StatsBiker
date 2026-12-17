@@ -1,12 +1,14 @@
-// Stylesheet contract for the app shell and the placeholder screens (UI-06):
-// no colour literal, every var(--…) resolves in the code token set, no width
-// media query in a shell/screen stylesheet (NFR-63: the breakpoints live only
-// in theme/base.css) and no fixed page width.
+// Stylesheet contract for the app shell (UI-06): no colour literal, every
+// var(--…) resolves in the code token set, no width media query in a
+// shell/screen stylesheet (NFR-63: the breakpoints live only in
+// theme/base.css) and no fixed page width.
 
 import { describe, expect, it } from "vitest";
 import { colourLiterals, readCss, stripComments, unresolvedVars } from "./css-contract";
 
-const STYLESHEETS = ["src/app.css", "src/screens/placeholder.css"];
+// UI-15 replaced the last placeholder screen (`summary`), so the shared
+// placeholder stylesheet of UI-06 is gone and only the shell box remains.
+const STYLESHEETS = ["src/app.css"];
 
 describe("app shell stylesheets", () => {
   for (const path of STYLESHEETS) {

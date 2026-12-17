@@ -244,6 +244,20 @@ export const strings = {
     // its accessible name.
     overviewStrip: {
       label: "Workout overview"
+    },
+    // cmp / zone-row — the zone distribution row (UI-15, ANA-11, WKT-23): the
+    // master's sample texts, the zone's number and name, the time in the zone
+    // and its share.
+    zoneRow: {
+      name: "Z1 Active recovery",
+      time: "05:00",
+      pct: "10 %"
+    },
+    // cmp / zone-legend-item — the chart key of the zone colours (UI-15): the
+    // master's label sample is the placeholder `Z1 Recovery`; the canonical
+    // zone name is the default (master-gaps: Zone legend).
+    zoneLegendItem: {
+      label: "Z1 Active recovery"
     }
   },
   screens: {
@@ -457,10 +471,54 @@ export const strings = {
       enforcedInErg: "ENFORCED IN ERG",
       notEnforced: "NOT ENFORCED"
     },
+    // 05 Summary (UI-15): the six statistics one under another (WKT-23), the
+    // zone distribution bar + key + table with the "of which SS" line
+    // (ANA-11) and the interval table (six columns, no deviation column).
+    // `Quit` is the header text action and `Done` the one primary, both only
+    // once the ride is finalised (PLT-16). UI-16 adds the graph, devices and
+    // sync row.
     summary: {
       title: "Ride complete",
       done: "Done",
-      quit: "Quit"
+      quit: "Quit",
+      // The two block overlines (SectionLabel uppercases them).
+      zonesLabel: "Zones",
+      intervalsLabel: "Intervals",
+      // The six statistic labels, drawn uppercase by CSS like the 04 Workout
+      // metric labels (the 05 master reads DURATION · AVG POWER · MAX POWER ·
+      // WORK · CADENCE · HEART RATE).
+      stat: {
+        duration: "Duration",
+        avgPower: "Avg power",
+        maxPower: "Max power",
+        work: "Work",
+        cadence: "Cadence",
+        heartRate: "Heart rate"
+      },
+      // The Sweet Spot "of which" line under the zone table: `of which SS ·
+      // 00:12:30 · 18 %` (style-guide §13 rule 9). Never an eighth segment.
+      sweetSpot: "of which SS",
+      // The interval table's six columns (WKT-23): Block, duration, target W,
+      // average W, average cadence, average HR — no deviation column. The
+      // phone table draws the DSN-05 Blocks-sheet headers (BLOCK / DUR /
+      // TARGET / AVG W / CAD / HR) and carries the full WKT-23 column name as
+      // each header's accessible name (`columnName`).
+      column: {
+        block: "Block",
+        duration: "Dur",
+        targetW: "Target",
+        avgW: "Avg W",
+        avgCadence: "Cad",
+        avgHr: "HR"
+      },
+      columnName: {
+        block: "Block",
+        duration: "Duration",
+        targetW: "Target W",
+        avgW: "Avg W",
+        avgCadence: "Avg cadence",
+        avgHr: "Avg HR"
+      }
     }
   }
 } as const;

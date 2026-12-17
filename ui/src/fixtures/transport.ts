@@ -23,6 +23,7 @@ import sessionStateNoticeFixture from "../../tests/fixtures/session-state-notice
 import sessionStatePausedFixture from "../../tests/fixtures/session-state-paused.json";
 import sessionStateResumingFixture from "../../tests/fixtures/session-state-resuming.json";
 import setRepeatsFixture from "../../tests/fixtures/set-repeats.json";
+import summaryFixture from "../../tests/fixtures/summary.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import type { ErrorDto, Transport } from "../ipc";
 
@@ -39,7 +40,8 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   workout_library: workoutLibraryFixture,
   choose_workout: chooseWorkoutFixture,
   set_repeats: setRepeatsFixture,
-  pre_ride_check: preRideCheckFixture
+  pre_ride_check: preRideCheckFixture,
+  ride_summary: summaryFixture
 };
 
 const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {

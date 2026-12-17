@@ -4,11 +4,14 @@
 import { describe, expect, it } from "vitest";
 import {
   formatAge,
+  formatCadence,
   formatDeltaWatts,
   formatDuration,
+  formatHeartRate,
   formatKj,
   formatMetricValue,
   formatPercent,
+  formatSharePercent,
   formatWatts,
   formatZoneLabel
 } from "./format";
@@ -71,6 +74,54 @@ describe("formatKj", () => {
   it("renders N.A. for a missing value", () => {
     expect(formatKj(null)).toBe("N.A.");
     expect(formatKj(Number.NaN)).toBe("N.A.");
+  });
+});
+
+describe("formatCadence (UI-15)", () => {
+  it("rounds to whole rpm with the unit", () => {
+    expect(formatCadence(87)).toBe("87 rpm");
+    expect(formatCadence(86.5)).toBe("87 rpm");
+    expect(formatCadence(0)).toBe("0 rpm");
+  });
+
+  it("renders N.A. for a missing value", () => {
+    expect(formatCadence(null)).toBe("N.A.");
+    expect(formatCadence(undefined)).toBe("N.A.");
+    expect(formatCadence(Number.NaN)).toBe("N.A.");
+  });
+});
+
+describe("formatHeartRate (UI-15)", () => {
+  it("rounds to whole bpm with the unit", () => {
+    expect(formatHeartRate(142)).toBe("142 bpm");
+    expect(formatHeartRate(141.6)).toBe("142 bpm");
+    expect(formatHeartRate(0)).toBe("0 bpm");
+  });
+
+  it("renders N.A. for a missing value", () => {
+    expect(formatHeartRate(null)).toBe("N.A.");
+    expect(formatHeartRate(Number.NaN)).toBe("N.A.");
+  });
+});
+
+describe("formatSharePercent (UI-15)", () => {
+  it("turns a per-mille share into whole percent with the style guide's space", () => {
+    expect(formatSharePercent(1000)).toBe("100 %");
+    expect(formatSharePercent(120)).toBe("12 %");
+    expect(formatSharePercent(540)).toBe("54 %");
+    expect(formatSharePercent(0)).toBe("0 %");
+  });
+
+  it("rounds to whole percent, so a tiny share reads 0 %", () => {
+    expect(formatSharePercent(3)).toBe("0 %");
+    expect(formatSharePercent(16)).toBe("2 %");
+    expect(formatSharePercent(455)).toBe("46 %");
+  });
+
+  it("renders N.A. for a missing share", () => {
+    expect(formatSharePercent(null)).toBe("N.A.");
+    expect(formatSharePercent(undefined)).toBe("N.A.");
+    expect(formatSharePercent(Number.NaN)).toBe("N.A.");
   });
 });
 

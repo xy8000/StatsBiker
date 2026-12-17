@@ -1,0 +1,130 @@
+/* cmp / zone-row -> ZoneRow
+ *
+ * Master 358 x 44 (component-contract.json; component-inventory 2026-12-15,
+ * DSN-05 Zones - phone): the 4 x 14 zone-colour chip flush at the row's left
+ * edge, the name 13/400 in color.text.primary, the 96-wide share track at
+ * x 148 (its fill in the same zone colour), the time 13/400 in
+ * color.text.secondary and the share 13/600 in color.text.primary at the row
+ * end; the row sits on color.bg.subtle with a full-width 1 px
+ * color.border.subtle rule at the bottom. Fluid width (NFR-63): the 358 is
+ * the master board, the name column takes the slack, and a long name wraps
+ * instead of truncating.
+ *
+ * Colour is never the only cue (style-guide §13 rule 2, NFR-23): the zone
+ * word and name always travel beside the colour. The seven zone colours are
+ * one explicit rule per zone word — the token lint reads var() textually.
+ *
+ * [hidden] is honoured explicitly for the collapsed time / pct cells.
+ */
+
+.sb-zone-row {
+  display: grid;
+  grid-template-columns: 4px minmax(0, 1fr) minmax(0, 96px) auto auto;
+  align-items: center;
+  column-gap: var(--space-2);
+  inline-size: 100%;
+  min-inline-size: 0;
+  /* 44 px master row (cmp / zone-row). */
+  min-block-size: 44px;
+  padding-inline: 0 var(--space-2);
+  background-color: var(--color-bg-subtle);
+  border-block-end: 1px solid var(--color-border-subtle);
+}
+
+.sb-zone-row [hidden] {
+  display: none;
+}
+
+/* 4 x 14 zone-colour chip at the row's left edge (master row-local 0, 15). */
+.sb-zone-row__chip {
+  inline-size: 4px;
+  block-size: 14px;
+  border-radius: var(--radius-sm);
+  /* Fallback for an unknown zone word: the chip never turns invisible. */
+  background-color: var(--color-border-strong);
+}
+
+.sb-zone-row__name {
+  min-inline-size: 0;
+  /* type.table 13/400/18 (style-guide §3). */
+  font-size: var(--type-table);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* The 96 px share track: the same zone colour at its fill, the track in
+ * color.border.subtle (the master's share-bg / share pair). */
+.sb-zone-row__share {
+  display: block;
+  block-size: 4px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-border-subtle);
+  overflow: hidden;
+}
+
+.sb-zone-row__share-fill {
+  display: block;
+  block-size: 100%;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-border-strong);
+}
+
+.sb-zone-row__time {
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.sb-zone-row__pct {
+  /* 13/600 share (cmp / zone-row pct layer). */
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  white-space: nowrap;
+}
+
+/* The seven zone colours (ANA-11, style-guide §13): the domain palette, one
+ * explicit rule per zone word. */
+.sb-zone-row[data-zone="z1"] .sb-zone-row__chip,
+.sb-zone-row[data-zone="z1"] .sb-zone-row__share-fill {
+  background-color: var(--zone-z1);
+}
+
+.sb-zone-row[data-zone="z2"] .sb-zone-row__chip,
+.sb-zone-row[data-zone="z2"] .sb-zone-row__share-fill {
+  background-color: var(--zone-z2);
+}
+
+.sb-zone-row[data-zone="z3"] .sb-zone-row__chip,
+.sb-zone-row[data-zone="z3"] .sb-zone-row__share-fill {
+  background-color: var(--zone-z3);
+}
+
+.sb-zone-row[data-zone="z4"] .sb-zone-row__chip,
+.sb-zone-row[data-zone="z4"] .sb-zone-row__share-fill {
+  background-color: var(--zone-z4);
+}
+
+.sb-zone-row[data-zone="z5"] .sb-zone-row__chip,
+.sb-zone-row[data-zone="z5"] .sb-zone-row__share-fill {
+  background-color: var(--zone-z5);
+}
+
+.sb-zone-row[data-zone="z6"] .sb-zone-row__chip,
+.sb-zone-row[data-zone="z6"] .sb-zone-row__share-fill {
+  background-color: var(--zone-z6);
+}
+
+.sb-zone-row[data-zone="z7"] .sb-zone-row__chip,
+.sb-zone-row[data-zone="z7"] .sb-zone-row__share-fill {
+  background-color: var(--zone-z7);
+}

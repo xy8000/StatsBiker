@@ -42,6 +42,10 @@ import "./components/ScaleStepper";
 import "./components/Notice";
 import "./components/NoticeDialog";
 import "./components/DialogShell";
+// The zone distribution furniture of 05 Summary (UI-15, WKT-23, ANA-11): the
+// zone table row and the chart key item.
+import "./components/ZoneRow";
+import "./components/ZoneLegendItem";
 // Ride composites (Q17 = a): non-contract modules under src/ride/ that the
 // frames draw; importing the renderer here keeps its CSS in the production
 // build and registers <sb-workout-profile> for the screen cards (UI-09 uses
