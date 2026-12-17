@@ -8,17 +8,19 @@
 
 #![forbid(unsafe_code)]
 
+pub mod ride_log;
 pub mod settings;
 
 use std::collections::VecDeque;
 
 use sb_domain::{DeviceId, DeviceState, Millis, SourceId, Watt};
-use sb_domain::{RideId, Sample};
+use sb_domain::{RideHeader, RideId, RideIntervention, RideRecord, Sample};
 use sb_ports::{
     Ack, Capabilities, ClockPort, Committed, DiscoveredTrainer, Finalised, PortError, RideLogPort,
     SampleTick, TrainerPort,
 };
 
+pub use ride_log::ride_log_port_contract;
 pub use settings::{InMemorySettings, settings_port_contract};
 
 /// A programmable trainer: scripted discovery, scripted acknowledgements, a
@@ -121,44 +123,129 @@ impl TrainerPort for FakeTrainer {
 }
 
 /// A log that keeps every batch, so a test can assert *how many transactions*
-/// a use case made — the property that makes NFR-02 checkable.
+/// a use case made — the property that makes NFR-02 checkable — and the ride
+/// record rows of BE-03 so the header and interventions can be asserted too.
 #[derive(Debug, Default)]
 pub struct InMemoryLog {
     pub batches: Vec<Vec<Sample>>,
     pub rides: Vec<RideId>,
     pub finalised: Vec<RideId>,
+    pub headers: Vec<RideHeader>,
+    pub interventions: Vec<(RideId, RideIntervention)>,
+    pub samples: Vec<(RideId, Vec<Sample>)>,
+}
+
+impl InMemoryLog {
+    fn header(&self, ride: &RideId) -> Option<&RideHeader> {
+        self.headers.iter().find(|header| header.ride_id == *ride)
+    }
+
+    fn ride_samples(&self, ride: &RideId) -> &[Sample] {
+        self.samples
+            .iter()
+            .find(|(id, _)| id == ride)
+            .map_or(&[], |(_, samples)| samples.as_slice())
+    }
+
+    fn last_seq(&self, ride: &RideId) -> Option<u64> {
+        self.header(ride)?;
+        Some(self.ride_samples(ride).last().map_or(0, |s| s.seq))
+    }
 }
 
 impl RideLogPort for InMemoryLog {
+    fn open_ride(&mut self, header: &RideHeader) -> Result<(), PortError> {
+        if self.header(&header.ride_id).is_some() {
+            return Err(PortError::Store(format!(
+                "ride {} is already stored",
+                header.ride_id
+            )));
+        }
+        self.rides.push(header.ride_id.clone());
+        self.headers.push(header.clone());
+        self.samples.push((header.ride_id.clone(), Vec::new()));
+        Ok(())
+    }
+
     fn append(&mut self, ride: &RideId, batch: &[Sample]) -> Result<Committed, PortError> {
-        if self.rides.last() != Some(ride) {
-            self.rides.push(ride.clone());
+        let Some(last) = self.last_seq(ride) else {
+            return Err(PortError::Store(format!("ride {ride} is not opened")));
+        };
+        for (index, sample) in batch.iter().enumerate() {
+            let expected = last.saturating_add(1).saturating_add(index as u64);
+            if sample.seq != expected {
+                return Err(PortError::Store(format!(
+                    "sample sequence {} does not follow {}, expected {expected}",
+                    sample.seq,
+                    expected - 1
+                )));
+            }
+        }
+        if batch.is_empty() {
+            return Ok(Committed::new(ride.clone(), last));
+        }
+        if let Some((_, samples)) = self.samples.iter_mut().find(|(id, _)| id == ride) {
+            samples.extend_from_slice(batch);
         }
         self.batches.push(batch.to_vec());
         Ok(Committed::new(
             ride.clone(),
-            batch.last().map_or(0, |s| s.seq),
+            batch.last().map_or(last, |s| s.seq),
         ))
     }
 
-    fn last_committed(&self, _ride: &RideId) -> Result<Option<u64>, PortError> {
-        Ok(self.batches.last().and_then(|b| b.last()).map(|s| s.seq))
+    fn append_intervention(
+        &mut self,
+        ride: &RideId,
+        intervention: &RideIntervention,
+    ) -> Result<(), PortError> {
+        if self.header(ride).is_none() {
+            return Err(PortError::Store(format!("ride {ride} is not opened")));
+        }
+        self.interventions
+            .push((ride.clone(), intervention.clone()));
+        Ok(())
     }
 
-    fn read(&self, _ride: &RideId) -> Result<Vec<Sample>, PortError> {
-        Ok(self.batches.iter().flatten().cloned().collect())
+    fn last_committed(&self, ride: &RideId) -> Result<Option<u64>, PortError> {
+        Ok(self.last_seq(ride))
+    }
+
+    fn read(&self, ride: &RideId) -> Result<Vec<Sample>, PortError> {
+        Ok(self.ride_samples(ride).to_vec())
+    }
+
+    fn read_record(&self, ride: &RideId) -> Result<Option<RideRecord>, PortError> {
+        let Some(header) = self.header(ride) else {
+            return Ok(None);
+        };
+        let interventions = self
+            .interventions
+            .iter()
+            .filter(|(id, _)| id == ride)
+            .map(|(_, intervention)| intervention.clone())
+            .collect();
+        Ok(Some(RideRecord {
+            header: header.clone(),
+            interventions,
+            samples: self.ride_samples(ride).to_vec(),
+        }))
     }
 
     fn finalise(&mut self, ride: &RideId) -> Result<Finalised, PortError> {
+        let Some(last_seq) = self.last_seq(ride) else {
+            return Err(PortError::Store(format!("ride {ride} is not stored")));
+        };
         self.finalised.push(ride.clone());
+        let intervention_count = self
+            .interventions
+            .iter()
+            .filter(|(id, _)| id == ride)
+            .count();
         Ok(Finalised {
             ride: ride.clone(),
-            last_seq: self
-                .batches
-                .last()
-                .and_then(|b| b.last())
-                .map_or(0, |s| s.seq),
-            content_hash: "in-memory".into(),
+            last_seq,
+            content_hash: format!("in-memory:{last_seq}:{intervention_count}"),
         })
     }
 }

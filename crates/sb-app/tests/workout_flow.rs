@@ -7,8 +7,8 @@ use sb_app::{
     WorkoutLibrary, nearest_slot,
 };
 use sb_domain::{
-    DomainError, PauseEvent, RepeatGroup, Segment, SegmentKind, Target, TargetSpec, TemplatePart,
-    Watt, WorkoutId, WorkoutTemplate, build_plan,
+    ControlMode, DomainError, PauseEvent, RepeatGroup, Segment, SegmentKind, StartModeSource,
+    Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate, ZONE_MODEL, build_plan,
 };
 use sb_ports::{Capabilities, PortError};
 use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
@@ -244,6 +244,67 @@ fn three_tap_moves_idle_to_selected_to_running_and_writes_the_first_target() {
     );
     drop(flow);
     assert_eq!(trainer.writes, vec![watts(120)]);
+    assert_eq!(log.headers.len(), 1, "GO opens the ride record once");
+    let header = &log.headers[0];
+    assert_eq!(header.ride_id.as_str(), "ride-1766000000000");
+    assert_eq!(header.started_at_epoch_ms, 1_766_000_000_000);
+    assert_eq!(header.base_ftp_w, watts(200));
+    assert_eq!(header.start_scale_n, 0);
+    assert_eq!(header.step_count, 0);
+    assert_eq!(header.effective_ftp_w, watts(200));
+    assert_eq!(header.zone_model, ZONE_MODEL);
+    assert_eq!(header.max_hr_bpm, None, "Q19: max HR is not in v0.1");
+    assert_eq!(header.start_mode, ControlMode::Erg);
+    assert_eq!(header.start_mode_source, StartModeSource::Carried);
+}
+
+#[test]
+fn go_records_the_start_settings_in_the_ride_header() {
+    let mut trainer = trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(1_766_000_000_000);
+    let settings = SessionSettings::new(watts(250), 5).with_control_mode(ControlMode::Sim);
+    let mut flow = flow(
+        &mut trainer,
+        &mut log,
+        &clock,
+        WorkoutLibrary::starter(),
+        settings,
+    );
+    flow.choose("starter-sweet-spot-3x20").unwrap();
+    flow.go().unwrap();
+    drop(flow);
+
+    let header = &log.headers[0];
+    assert_eq!(header.base_ftp_w, watts(250), "WKT-16 base FTP");
+    assert_eq!(header.start_scale_n, 5, "WKT-19 stored start scale n0");
+    assert_eq!(header.step_count, 0, "no in-ride steps before GO");
+    assert_eq!(header.effective_ftp_w, watts(263), "250 W at 105 %");
+    assert_eq!(header.zone_model, ZONE_MODEL, "DATA-13 zone model");
+    assert_eq!(header.start_mode, ControlMode::Sim, "WKT-17 start mode");
+    assert_eq!(header.start_mode_source, StartModeSource::Carried);
+}
+
+#[test]
+fn a_refused_first_target_writes_no_ride_header() {
+    let mut trainer = trainer();
+    trainer.fail_next = Some(PortError::Timeout(2_000));
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(0);
+    let mut flow = flow(
+        &mut trainer,
+        &mut log,
+        &clock,
+        WorkoutLibrary::new([interval_template()]).unwrap(),
+        SessionSettings::default(),
+    );
+    flow.choose("test-intervals").unwrap();
+    assert!(flow.go().is_err());
+    drop(flow);
+    assert!(
+        log.headers.is_empty(),
+        "a refused first target starts no ride and leaves no header"
+    );
 }
 
 #[test]
@@ -271,6 +332,11 @@ fn a_refused_first_target_keeps_the_selection_and_can_be_retried() {
     assert_eq!(snapshot.state, SessionState::Running);
     drop(flow);
     assert_eq!(trainer.writes, vec![watts(100)]);
+    assert_eq!(
+        log.headers.len(),
+        1,
+        "the retry opened the ride record once"
+    );
 }
 
 #[test]

@@ -1,20 +1,17 @@
 [package]
 name = "sb-adapter-store"
-description = "The local store: SQLite database (schema, migrations, settings) and the append-only ride log behind their ports."
+description = "The local store: the SQLite database (schema, migrations, settings and the insert-only ride record) behind its ports."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# The store owns the on-disk format: serde for the W1 ride file until BE-03
-# moves it into SQLite, and rusqlite for the database of Q20/ADR-0007.
+# The store owns the on-disk format: rusqlite, and nothing else above the
+# domain and the ports (Q20, ADR-0007).
 [dependencies]
 sb-domain = { workspace = true }
 sb-ports = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
-thiserror = { workspace = true }
 rusqlite = { workspace = true }
 
 [dev-dependencies]

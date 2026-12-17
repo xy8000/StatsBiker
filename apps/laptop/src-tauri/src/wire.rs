@@ -20,7 +20,7 @@ compile_error!(
 
 use std::path::Path;
 
-use sb_adapter_store::FileRideLog;
+use sb_adapter_store::SqliteStore;
 use sb_app::{SessionSettings, WorkoutFlow, WorkoutLibrary};
 use sb_ports::{PortError, TrainerPort};
 
@@ -30,7 +30,7 @@ use crate::clock::SystemClock;
 /// session borrows these for its lifetime and the shell lives longer.
 pub struct Runtime {
     pub clock: SystemClock,
-    pub log: FileRideLog,
+    pub log: SqliteStore,
     pub trainer: Box<dyn TrainerPort + Send>,
     /// The workout library the three-tap flow lists and chooses from. It is
     /// owned here so the shell is the one composition root that decides where
@@ -56,9 +56,11 @@ impl Runtime {
 }
 
 /// Build the graph. `data_dir` is the platform's application-data path; the
-/// store adapter creates its own subdirectory and has no opinion beyond it.
+/// store adapter opens `<data_dir>/statsbiker.db` and has no opinion beyond it.
 pub fn wire(data_dir: impl AsRef<Path>) -> Result<Runtime, PortError> {
-    let log = FileRideLog::open(data_dir.as_ref().join("rides"))?;
+    // One database under the data dir holds the settings and the ride record
+    // (BE-01, BE-03, Q20/ADR-0007); there is no separate rides directory.
+    let log = SqliteStore::open_in_data_dir(data_dir.as_ref())?;
     Ok(Runtime {
         clock: SystemClock::new(),
         log,
@@ -149,7 +151,7 @@ mod tests {
     fn the_graph_wires_without_a_radio_and_without_a_webview() {
         let dir = temp_dir("default");
         let mut runtime = wire(&dir).expect("the store opens on an empty directory");
-        assert!(dir.join("rides").is_dir());
+        assert!(dir.join("statsbiker.db").is_file());
         let scanned = runtime.trainer.scan(std::time::Duration::from_millis(1));
 
         // What the trainer port answers is the build's feature, not the machine's:

@@ -17,8 +17,9 @@
 //! (LIVE-12).
 
 use sb_domain::{
-    Block, DomainError, FtpScale, PauseEvent, Plan, RideId, SCALE_DEFAULT_N, SCALE_MAX_N,
-    SCALE_MIN_N, SetpointState, Watt, WorkoutId, WorkoutTemplate, build_plan, clamp_scale_n,
+    Block, ControlMode, DomainError, FtpScale, PauseEvent, Plan, RideHeader, RideId,
+    SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointState, StartModeSource, Watt, WorkoutId,
+    WorkoutTemplate, build_plan, clamp_scale_n,
 };
 use sb_ports::{ClockPort, Finalised, RideLogPort, TrainerPort};
 
@@ -45,13 +46,17 @@ impl SessionState {
     }
 }
 
-/// The athlete's pre-ride values (PLT-15, WKT-16, WKT-19). FTP defaults to
-/// 200 W when unset; the stored start scale defaults to 100 % (`n0 = 0`) and
-/// is bounded to 50–200 %.
+/// The athlete's pre-ride values (PLT-15, WKT-16, WKT-17, WKT-19). FTP
+/// defaults to 200 W when unset; the stored start scale defaults to 100 %
+/// (`n0 = 0`) and is bounded to 50–200 %; the control mode starts in ERG
+/// (mode memory arrives with BE-21).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionSettings {
     pub ftp: Watt,
     pub start_scale_n: i16,
+    /// The mode the ride starts in (WKT-17); the ride header records it and
+    /// its source.
+    pub control_mode: ControlMode,
 }
 
 impl SessionSettings {
@@ -59,7 +64,15 @@ impl SessionSettings {
         Self {
             ftp,
             start_scale_n: clamp_scale_n(start_scale_n),
+            control_mode: ControlMode::Erg,
         }
+    }
+
+    /// Start the next ride in `mode` (used by the pre-start override of
+    /// WKT-17 and by tests of the ride header).
+    pub fn with_control_mode(mut self, mode: ControlMode) -> Self {
+        self.control_mode = mode;
+        self
     }
 
     pub fn start_scale_percent(&self) -> u16 {
@@ -298,6 +311,24 @@ impl<'a> WorkoutFlow<'a> {
         let mut ride = RideSession::open(trainer, log, self.clock, ride_id);
         match ride.write_target(first_target) {
             Ok(_) => {
+                // The ride really starts here: the first target was
+                // acknowledged, so the immutable header row is written now. A
+                // refused first write above leaves no ride record behind.
+                let header = RideHeader::at_start(
+                    ride.ride().clone(),
+                    self.clock.epoch_millis(),
+                    selected.scale.base(),
+                    selected.scale.start_n(),
+                    self.settings.control_mode,
+                    StartModeSource::Carried,
+                );
+                if let Err(error) = ride.open_record(&header) {
+                    let (trainer, log) = ride.into_parts();
+                    self.trainer = Some(trainer);
+                    self.log = Some(log);
+                    self.selected = Some(selected);
+                    return Err(error);
+                }
                 let repeat = selected
                     .template
                     .repeat_group()
