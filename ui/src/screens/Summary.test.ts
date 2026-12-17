@@ -21,6 +21,8 @@ import {
   SUMMARY_ACTIONS,
   SUMMARY_GRAPH_FALLBACK_WIDTH,
   SUMMARY_GRAPH_HEIGHT,
+  WIDE_ZONE_COLUMNS,
+  WIDE_ZONE_PLAN_TOTAL,
   deviceChipLabel,
   intervalCells,
   summaryDeviceRoleLabel,
@@ -34,6 +36,8 @@ import {
   summaryStats,
   sweetSpotLine,
   syncStateLabel,
+  wideZoneCells,
+  wideZoneColumnWidth,
   zoneBarSegments,
   zoneRowView,
   zoneTitle
@@ -816,7 +820,9 @@ describe("summary helpers", () => {
       zone: "z3",
       name: "Tempo",
       seconds: 1620,
-      sharePermille: 540
+      sharePermille: 540,
+      avgPowerW: 198,
+      avgHeartRateBpm: 147
     };
     expect(zoneRowView(zone)).toEqual({
       zone: "z3",
@@ -825,6 +831,54 @@ describe("summary helpers", () => {
       pct: "54 %",
       sharePermille: 540
     });
+  });
+
+  it("builds the wide L04 zone row's five cells with bare averages and N.A. on null", () => {
+    const zone: ZoneShareDto = {
+      zone: "z3",
+      name: "Tempo",
+      seconds: 1620,
+      sharePermille: 540,
+      avgPowerW: 198,
+      avgHeartRateBpm: 147
+    };
+    expect(wideZoneCells(zone)).toEqual({
+      zone: "Z3 Tempo",
+      time: "27:00",
+      share: "54 %",
+      avgW: "198",
+      avgHr: "147"
+    });
+    // A missing source or an unentered zone prints N.A., never 0.
+    expect(wideZoneCells({ ...zone, avgPowerW: null, avgHeartRateBpm: null })).toEqual({
+      zone: "Z3 Tempo",
+      time: "27:00",
+      share: "54 %",
+      avgW: "N.A.",
+      avgHr: "N.A."
+    });
+    expect(
+      wideZoneCells({ ...zone, avgPowerW: 0, avgHeartRateBpm: 0 })
+    ).toMatchObject({ avgW: "0", avgHr: "0" });
+  });
+
+  it("names the five L04 zone columns and keeps the 380 / 200 / 180 / 200 / 160 plan", () => {
+    expect(WIDE_ZONE_COLUMNS.map((column) => column.key)).toEqual([
+      "zone",
+      "time",
+      "share",
+      "avgW",
+      "avgHr"
+    ]);
+    expect(WIDE_ZONE_COLUMNS.map((column) => column.plan)).toEqual([380, 200, 180, 200, 160]);
+    expect(WIDE_ZONE_PLAN_TOTAL).toBe(1120);
+    expect(WIDE_ZONE_COLUMNS.map((column) => wideZoneColumnWidth(column.plan))).toEqual([
+      "33.9286%",
+      "17.8571%",
+      "16.0714%",
+      "17.8571%",
+      "14.2857%"
+    ]);
   });
 
   it("turns the seven zones into the bar's segments, in order", () => {
@@ -1106,7 +1160,9 @@ describe("wide L04 Summary (UI-21)", () => {
     expect(graph?.querySelector(".sb-ride-graph__band")).toBeNull();
     expect(graph?.querySelectorAll(".sb-ride-graph__window-button")).toHaveLength(0);
 
-    expect(main?.querySelectorAll("sb-zone-row")).toHaveLength(7);
+    expect(main?.querySelectorAll("sb-zone-row")).toHaveLength(0);
+    expect(main?.querySelectorAll(".sb-screen-summary__wide-zone-row")).toHaveLength(7);
+    expect(main?.querySelector(".sb-screen-summary__wide-zone-table")).not.toBeNull();
     expect(main?.querySelectorAll(".sb-screen-summary__sweet-spot")).toHaveLength(1);
     expect(main?.querySelectorAll(".sb-screen-summary__interval-row")).toHaveLength(7);
 
@@ -1172,6 +1228,7 @@ describe("wide L04 Summary (UI-21)", () => {
     const { screen } = await renderWideDto(fixtureDto());
     expect(screen.querySelector(".sb-screen-summary__wide-side .sb-screen-summary__stat")).not.toBeNull();
     expect(screen.querySelectorAll(".sb-screen-summary__stat")).toHaveLength(6);
+    expect(screen.querySelectorAll(".sb-screen-summary__wide-zone-row")).toHaveLength(7);
 
     screen.wide = false;
     await flush();
@@ -1179,11 +1236,88 @@ describe("wide L04 Summary (UI-21)", () => {
     expect(screen.getAttribute("data-layout")).toBe("compact");
     expect(screen.querySelector(".sb-screen-summary__wide-grid")).toBeNull();
     expect(screen.querySelector("sb-screen-header-phone")).not.toBeNull();
+    // The wide five-column table is gone; the phone's zone rows are back.
+    expect(screen.querySelector(".sb-screen-summary__wide-zone-table")).toBeNull();
     // The same six stats live in the compact body again; there is no copy.
     expect(screen.querySelectorAll(".sb-screen-summary__stat")).toHaveLength(6);
     expect(screen.querySelectorAll("sb-zone-row")).toHaveLength(7);
     expect(screen.querySelectorAll(".sb-screen-summary__plot")).toHaveLength(1);
     expect(screen.querySelector("sb-ride-graph")).toBeNull();
+  });
+
+  it("draws the wide L04 zone table with the five columns, plan widths and bare averages", async () => {
+    setTransport(createFixtureTransport("default"));
+    const { screen } = mountWide();
+    await flush();
+
+    const table = screen.querySelector(".sb-screen-summary__wide-zone-table") as HTMLTableElement | null;
+    expect(table).not.toBeNull();
+    if (table === null) return;
+
+    const headers = [...table.querySelectorAll("thead th")];
+    expect(headers.map((th) => th.getAttribute("data-column"))).toEqual([
+      "zone",
+      "time",
+      "share",
+      "avgW",
+      "avgHr"
+    ]);
+    expect(headers.map((th) => th.textContent)).toEqual([
+      t("screens.summary.zoneColumn.zone"),
+      t("screens.summary.zoneColumn.time"),
+      t("screens.summary.zoneColumn.share"),
+      t("screens.summary.zoneColumn.avgW"),
+      t("screens.summary.zoneColumn.avgHr")
+    ]);
+    expect(headers.every((th) => th.getAttribute("scope") === "col")).toBe(true);
+
+    // The colgroup carries the L04 plan 380 / 200 / 180 / 200 / 160.
+    const columns = [...table.querySelectorAll("colgroup col")].map((col) =>
+      (col as HTMLElement).style.getPropertyValue("width")
+    );
+    expect(columns).toEqual(["33.9286%", "17.8571%", "16.0714%", "17.8571%", "14.2857%"]);
+
+    // Seven rows in Z1 → Z7 order, the zone as the row header, cells in order.
+    const rows = [...table.querySelectorAll("tbody tr")];
+    expect(rows.map((row) => row.getAttribute("data-zone"))).toEqual([
+      "z1",
+      "z2",
+      "z3",
+      "z4",
+      "z5",
+      "z6",
+      "z7"
+    ]);
+    expect(rows.every((row) => row.children.length === 5)).toBe(true);
+    const z3 = rows[2];
+    expect(z3?.querySelector('th[scope="row"]')?.textContent).toBe("Z3 Tempo");
+    expect(
+      [...(z3?.querySelectorAll("td, th") ?? [])].map((cell) => cell.textContent)
+    ).toEqual(["Z3 Tempo", "27:00", "54 %", "198", "147"]);
+    // The numeric columns are data cells; the zone column is the row header.
+    expect([...(z3?.querySelectorAll("td") ?? [])].map((td) => td.getAttribute("data-column"))).toEqual([
+      "time",
+      "share",
+      "avgW",
+      "avgHr"
+    ]);
+    // One title per DTO row and no ZoneRow component in the wide composition.
+    expect(screen.querySelectorAll("sb-zone-row")).toHaveLength(0);
+    expect(screen.querySelectorAll(".sb-screen-summary__zone-table")).toHaveLength(0);
+  });
+
+  it("prints N.A. in the wide zone table when a zone average is null", async () => {
+    const dto = fixtureDto();
+    dto.zones = dto.zones.map((zone) =>
+      zone.zone === "z3" ? { ...zone, avgPowerW: null, avgHeartRateBpm: null } : zone
+    );
+    const { screen } = await renderWideDto(dto);
+    const row = screen.querySelector('.sb-screen-summary__wide-zone-row[data-zone="z3"]');
+    expect(row?.querySelector('td[data-column="avgW"]')?.textContent).toBe("N.A.");
+    expect(row?.querySelector('td[data-column="avgHr"]')?.textContent).toBe("N.A.");
+    // The zone's time and share are untouched by the missing averages.
+    expect(row?.querySelector('td[data-column="time"]')?.textContent).toBe("27:00");
+    expect(row?.querySelector('td[data-column="share"]')?.textContent).toBe("54 %");
   });
 
   it("builds the wide graph's samples, span and chart meta from the DTO points", () => {

@@ -1488,7 +1488,7 @@ action. Below 1200 px the compact 05 is unchanged and keeps the phone header's
 | Piece | Contract / geometry |
 |---|---|
 | stats column (`__wide-side`, 368 at the 1152 column) | the six stat tiles as the L04 368 × 96 cards (caption 11/400 over the value at 32/600, `type.metric.medium`), then the devices used line (one `DeviceChip` per device) and the sync rows (`StatusChip`, `Not configured` only in v0.1) |
-| content column (`__wide-main`, 760) | the full-width ride graph in the contract `ChartPanel` (Wide: label `Ride graph`, meta `WHOLE RIDE · 00:00 – 50:00`, axis unit `Power (W)`) wrapping `<sb-ride-graph variant="summary">`, then the zone distribution (static `ZoneProgressBar`, legend key, `ZoneRow` table, SS line) and the interval table — the compact blocks moved, not copied (one block per DTO field) |
+| content column (`__wide-main`, 760) | the full-width ride graph in the contract `ChartPanel` (Wide: label `Ride graph`, meta `WHOLE RIDE · 00:00 – 50:00`, axis unit `Power (W)`) wrapping `<sb-ride-graph variant="summary">`, then the zone distribution (static `ZoneProgressBar`, legend key, the five-column L04 zone table, SS line) and the interval table — the compact blocks moved, not copied (one block per DTO field) |
 | `RideGraph` summary variant | `variant="summary"` (`data-variant`): the whole ride from 0:00 to the recorded duration, exactly two y axes (left `Power (W)` from 0 W with gridlines, right `Heart rate (bpm)` observed range, ticks only), power solid + heart rate only — **no plan fill/target line, no reserved notice rail, no window switch**; six x splits, whole-bpm HR ticks; a ride without HR draws the power trace alone; no plot is built before the first sample arrives |
 | `Done` / `Quit` | `Done` (`ButtonPrimary`) is the one primary at the bottom right of the content column (200 px wide, stretched to the 44 px NFR-63 floor); `Quit` is the LaptopShell header's text action reported through the new `ScreenContext.setHeaderAction(label, actionName)` — the shell hands the header's `sb-action` to the mounted screen element, which answers it exactly like the phone's Quit (both route `home`, only once `finalised`) |
 
@@ -1504,16 +1504,34 @@ strings `screens.summary.graph.spanWhole|spanDot|spanDash`.
 Recorded conflicts / gaps (PR body): `laptop-screens.md` and responsive.md
 draw `L04 Summary` as a single column with no graph, no interval table and no
 devices; the card asks for the two-column block with the full-width graph,
-devices and sync, so the 368 + 760 two-column layout lands. The L04 zone table
-draws five columns (`ZONE / TIME / SHARE / AVG W / AVG HR`) but
-`ZoneShareDto` carries no per-zone averages: the fluid `ZoneRow` contract rows
-(zone / time / share) render instead — follow-up card for RC-03/BE-05. The
-frame's `Details ›` header action opens L11 (not v0.1) and the
+devices and sync, so the 368 + 760 two-column layout lands. The frame's
+`Details ›` header action opens L11 (not v0.1) and the
 `Connection log` secondary and three-button band are outside the card:
 `Quit` is the one header action and `Done` the one primary (PLT-16, WKT-23).
 The frame's zone bar is 16 px high; the `ZoneProgressBar` static contract bar
 stays 12 px. The `Quit` button sizes to its word with the 44 px minimum
 rather than the master's 120 px action box.
+
+### Per-zone averages on the wide L04 zone table (follow-up after UI-21)
+
+`ZoneShareDto` now carries `avgPowerW` and `avgHeartRateBpm` (`Option<u16>`,
+`null` — printed `N.A.` — when the ride had no power/HR source or the zone
+held no time, never 0; golden fixtures updated). The wide L04 composition
+draws the five-column zone table of the frame — `ZONE / TIME / SHARE / AVG W
+/ AVG HR` — as `<table class="sb-screen-summary__wide-zone-table">` with a
+`<colgroup>` carrying responsive.md's plan `380 / 200 / 180 / 200 / 160`
+over the 1120 inner width (`WIDE_ZONE_COLUMNS`, `wideZoneColumnWidth`,
+`WIDE_ZONE_PLAN_TOTAL = 1120`), a 40 px header row in caption type,
+36 px rows in `type.table`, the 16 px inset on the first/last column padding
+and the numeric columns (TIME / SHARE / AVG W / AVG HR) right-aligned over
+their headers. The phone 05 keeps the `ZoneRow` cards (`zone · time ·
+share`); the table element is swapped by layout, never duplicated. The DTO
+is filled by BE-05's summary mapper (zone seconds × the ride's own power/HR
+samples — card `t_15edf90b`, not yet implemented; the derivation rule is
+recorded in the `ZoneShareDto` doc comment). The integration test fixture
+`ui/tests/fixtures/summary.json` carries per-zone averages; PR body notes
+that `avgHeartRateBpm` is `u16` on this DTO as the card states while the
+neighbouring RC-03 HR fields are `u8` (both print as `number` in TS).
 
 Tests: `src/ride/RideGraph.test.ts` (the summary scene: whole-ride range, two
 y axes, no plan/fill/target, six x splits, whole-bpm HR ticks, power-only
@@ -1525,8 +1543,14 @@ two-column composition with every field once, wide graph in ChartPanel Wide,
 Done/Quit routing, unfinalised gating, wide ↔ compact move, helpers),
 `src/app-wide.test.ts` (L04 in the shell, rail History active, header Quit
 handed to the screen and routed home, compact return below 1200 px),
-`tests/summary-screen-css.test.ts` (wide grid, 96 px stat cards, Done row) and
-`e2e/wide.spec.ts` (L04 at 1440 px: columns 368 | 760, 32 px stats, three
-uPlot axes without the notice rail, Done 200 × 44 at the right edge, Quit
-44 px; NFR-63 gate at 1200 / 1440 / 1920 px; Done and Quit both return to the
-library).
+`tests/summary-screen-css.test.ts` (wide grid, 96 px stat cards, Done row, the
+wide zone table contract) and `e2e/wide.spec.ts` (L04 at 1440 px: columns
+368 | 760, 32 px stats, three uPlot axes without the notice rail, the
+five-column zone table with its header row, plan widths 380 / 200 / 180 / 200
+/ 160, 40 + 7 × 36 heights and right-aligned averages, Done 200 × 44 at the
+right edge, Quit 44 px; NFR-63 gate at 1200 / 1440 / 1920 px; Done and Quit
+both return to the library). The follow-up adds the wide zone table group to
+`src/screens/Summary.test.ts` (`wideZoneCells`, `WIDE_ZONE_COLUMNS` /
+`wideZoneColumnWidth`, the table's header, colgroup, rows and the `N.A.`
+path) and the per-zone average contract tests to
+`crates/sb-ipc/tests/summary_json.rs`.

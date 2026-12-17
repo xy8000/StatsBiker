@@ -616,6 +616,18 @@ export const strings = {
         avgCadence: "Avg cadence",
         avgHr: "Avg HR"
       },
+      // The laptop L04 zone table's five columns (RC follow-up after UI-21;
+      // laptop-screens.md L04, responsive.md L04 Summary): ZONE / TIME /
+      // SHARE / AVG W / AVG HR. The two averages are the zone's own mean
+      // power and heart rate; like the interval table the unit lives in the
+      // column name and the cells print bare numbers (`N.A.` when absent).
+      zoneColumn: {
+        zone: "Zone",
+        time: "Time",
+        share: "Share",
+        avgW: "Avg W",
+        avgHr: "Avg HR"
+      },
       // UI-16 (WKT-23, Q25 = a): the ride graph's two axis titles (units in
       // the title, style-guide §10 rule 4), the devices-used line (the
       // DEV-04 role words beside the peripheral name, e.g. `Trainer · Kickr`)

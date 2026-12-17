@@ -284,7 +284,15 @@ seconds: number,
 /**
  * Share of the ride's zoned time, per-mille 0 … 1000.
  */
-sharePermille: number, };
+sharePermille: number, 
+/**
+ * The zone's mean power in watts; `null` with no power source or an unentered zone (`N.A.`).
+ */
+avgPowerW: number | null, 
+/**
+ * The zone's mean heart rate in bpm; `null` with no heart-rate source or an unentered zone (`N.A.`).
+ */
+avgHeartRateBpm: number | null, };
 
 export type SweetSpotDto = { 
 /**
