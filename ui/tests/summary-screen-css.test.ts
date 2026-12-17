@@ -97,6 +97,32 @@ describe("summary screen stylesheet", () => {
     expect(css).toContain(".sb-screen-summary__footer > sb-button-primary");
     expect(css).toContain("inline-size: 100%");
   });
+
+  it(`${SUMMARY_CSS} draws the compact graph card 164 px high in the raised surface (UI-16)`, () => {
+    const css = stripComments(readCss(SUMMARY_CSS));
+    expect(css).toMatch(
+      /\.sb-screen-summary__graph\s*\{[^}]*background-color:\s*var\(--color-bg-raised\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__graph\s*\{[^}]*border-radius:\s*var\(--radius-md\)/
+    );
+    expect(css).toMatch(/\.sb-screen-summary__plot\s*\{[^}]*block-size:\s*164px/);
+    expect(css).toMatch(/\.sb-screen-summary__plot\s*\{[^}]*inline-size:\s*100%/);
+  });
+
+  it(`${SUMMARY_CSS} wraps the DeviceChip line and splits the sync row to its chip (UI-16)`, () => {
+    const css = stripComments(readCss(SUMMARY_CSS));
+    expect(css).toMatch(
+      /\.sb-screen-summary__device-list\s*\{[^}]*display:\s*flex[^}]*flex-wrap:\s*wrap/
+    );
+    expect(css).toMatch(/\.sb-screen-summary__device-list\s*\{[^}]*gap:\s*var\(--space-2\)/);
+    expect(css).toMatch(
+      /\.sb-screen-summary__sync-row\s*\{[^}]*justify-content:\s*space-between/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__sync-destination\s*\{[^}]*font-size:\s*var\(--type-body-small\)/
+    );
+  });
 });
 
 describe("zone distribution bar — static mode class contract (UI-15)", () => {

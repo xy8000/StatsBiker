@@ -206,3 +206,53 @@ test("Quit is a header text action, Done the one primary, and Done closes onto H
   await expect(page.locator("sb-app-shell .sb-app-shell__screen > sb-screen-home")).toBeVisible();
   await expect(page.locator("sb-screen-summary")).toHaveCount(0);
 });
+
+test("the ride graph, devices line and sync row render (UI-16, WKT-23)", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
+
+  await openSummary(page);
+
+  const plot = page.locator("sb-screen-summary .sb-screen-summary__plot");
+  await expect(plot).toBeVisible();
+  await expect(plot).toHaveAttribute("data-series", "power hr");
+  await expect(plot).toHaveAttribute("aria-label", "Ride graph");
+  // uPlot drew into a real canvas: three axes (x + Power (W) + Heart rate
+  // (bpm)), no third y axis.
+  await expect(plot.locator("canvas")).toHaveCount(1);
+  await expect(plot.locator(".u-axis")).toHaveCount(3);
+
+  const box = await plot.boundingBox();
+  if (box === null) throw new Error("graph plot has no box");
+  expect(box.height).toBeGreaterThan(100);
+  expect(box.width).toBeGreaterThan(200);
+  // The uPlot root never outgrows its container (NFR-63).
+  const sizes = await plot.evaluate((node) => {
+    const root = node.querySelector(".uplot");
+    const rootRect = root ? root.getBoundingClientRect() : null;
+    return { container: node.clientWidth, root: rootRect ? rootRect.width : 0 };
+  });
+  expect(Math.abs(sizes.root - sizes.container)).toBeLessThanOrEqual(1);
+
+  // The devices used line: one DeviceChip per device.
+  await expect(
+    page.locator("sb-screen-summary sb-device-chip .sb-device-chip__label")
+  ).toHaveText(["Trainer · Wahoo Kickr", "Heart rate · Garmin HRM"]);
+
+  // The sync row names the destination and shows `not configured`, never an
+  // error (WKT-23).
+  const syncRow = page.locator("sb-screen-summary .sb-screen-summary__sync-row");
+  await expect(syncRow).toHaveCount(1);
+  await expect(syncRow).toContainText("Intervals.icu");
+  await expect(syncRow.locator("sb-status-chip .sb-status-chip__label")).toHaveText(
+    "Not configured"
+  );
+  const syncText = ((await syncRow.textContent()) ?? "").toLowerCase();
+  expect(syncText).toContain("not configured");
+  expect(syncText).not.toContain("error");
+
+  expect(errors).toEqual([]);
+});

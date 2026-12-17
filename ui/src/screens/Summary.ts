@@ -19,13 +19,21 @@
 //   - the interval table (WKT-23): exactly six columns — Block, Duration,
 //     Target W, Avg W, Avg cadence, Avg HR — and NO deviation column; the
 //     block is not attached on a free ride (no intervals);
+//   - the ride graph (UI-16, WKT-23, Q25 = a): the compact uPlot plot through
+//     `ui/src/ride/uplot.ts` — left axis `Power (W)` from 0 W, right axis
+//     `Heart rate (bpm)` over the observed HR range, horizontal gridlines on
+//     the power axis only, no third axis and no cadence trace (style-guide
+//     §13). A graph without a heart-rate series draws the power trace only;
+//   - the devices used line (UI-16): one contract `DeviceChip` per device of
+//     the summary (`role · name`), and the sync state rows (UI-16): one
+//     `StatusChip` per destination — `Not configured` is the only v0.1 state
+//     and is never an error (WKT-23, SYNC-07);
 //   - `Done` (ButtonPrimary) as the one primary action in the footer — only
 //     once the ride is finalised. `Quit` and `Done` both route to `home`
 //     and discard nothing: the ride is already saved (WKT-23).
 //
 // There is NO export action anywhere on 05 (DATA-05 is v0.2) and no load / NP
-// / TSS / gap figure (Q18 = a, DATA-14, WKT-23). The graph, the devices line
-// and the sync row are UI-16's blocks of this same screen.
+// / TSS / gap figure (Q18 = a, DATA-14, WKT-23).
 //
 // State lives in the module: `mount(root, ctx)` creates the element, fills it
 // from `rideSummary()` and keeps the one read per mount; `update(dto)`
@@ -35,19 +43,24 @@
 
 import "./Summary.css";
 import { ButtonPrimary } from "../components/ButtonPrimary";
+import { DeviceChip } from "../components/DeviceChip";
 import { EmptyState } from "../components/EmptyState";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { SectionLabel } from "../components/SectionLabel";
+import { StatusChip } from "../components/StatusChip";
 import { ZoneLegendItem } from "../components/ZoneLegendItem";
 import { ZoneRow } from "../components/ZoneRow";
-import { t } from "../copy/strings";
+import { t, type StringKey } from "../copy/strings";
 import {
   rideSummary,
   toErrorDto,
+  type DeviceLineDto,
   type ErrorDto,
+  type RideGraphDto,
   type SummaryDto,
   type SummaryIntervalDto,
   type SweetSpotDto,
+  type SyncStateDto,
   type ZoneShareDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
@@ -62,6 +75,17 @@ import {
   formatZoneLabel
 } from "../lib/format";
 import { ZoneProgressBar, type ZoneSegmentInput } from "../ride/ZoneProgressBar";
+import {
+  createPlot,
+  plotTheme,
+  type PlotAxis,
+  type PlotData,
+  type PlotHandle,
+  type PlotOptions,
+  type PlotRange,
+  type PlotScales,
+  type PlotSeries
+} from "../ride/uplot";
 import type { ScreenContext } from "./screen";
 
 /** The sb-action names the summary screen handles (and the shell may observe). */
@@ -186,6 +210,197 @@ export function zoneBarSegments(zones: readonly ZoneShareDto[]): ZoneSegmentInpu
   return zones.map((zone) => ({ zone: zone.zone, durationS: zone.seconds }));
 }
 
+/** The 05 master's compact graph height (164 px; coverage-matrix `05 Summary`). */
+export const SUMMARY_GRAPH_HEIGHT = 164;
+
+/** Fallback plot width for a container without layout (happy-dom) — 390 - 2 × 16 - 2 × 8. */
+export const SUMMARY_GRAPH_FALLBACK_WIDTH = 342;
+
+/** type.caption 11/400 on the canvas: uPlot draws axis values and titles itself. */
+const PLOT_AXIS_FONT = "11px sans-serif";
+
+const DEVICE_ROLE_KEYS: Readonly<Record<string, StringKey>> = {
+  control: "screens.summary.deviceRole.control",
+  power: "screens.summary.deviceRole.power",
+  cadence: "screens.summary.deviceRole.cadence",
+  heartRate: "screens.summary.deviceRole.heartRate",
+  speed: "screens.summary.deviceRole.speed"
+};
+
+/** The SYNC-07 state words; v0.1 reaches only `notConfigured`. */
+const SYNC_STATE_KEYS: Readonly<Record<string, StringKey>> = {
+  notConfigured: "screens.summary.syncState.notConfigured",
+  queued: "screens.summary.syncState.queued",
+  uploading: "screens.summary.syncState.uploading",
+  synced: "screens.summary.syncState.synced",
+  conflict: "screens.summary.syncState.conflict",
+  failed: "screens.summary.syncState.failed"
+};
+
+/** The catalogue label of a DEV-04 role word on the summary; unknown words print as-is. */
+export function summaryDeviceRoleLabel(role: string): string {
+  const key = DEVICE_ROLE_KEYS[role];
+  return key === undefined ? role : t(key);
+}
+
+/** One DeviceChip's label: `role · name` (the DeviceChip contract's wording). */
+export function deviceChipLabel(device: Pick<DeviceLineDto, "role" | "name">): string {
+  const role = summaryDeviceRoleLabel(String(device.role ?? ""));
+  const name = String(device.name ?? "").trim();
+  if (role === "") return name;
+  return name === "" ? role : `${role} · ${name}`;
+}
+
+/** The catalogue label of a SYNC-07 state word; unknown words print as-is, never as an error. */
+export function syncStateLabel(state: string): string {
+  const key = SYNC_STATE_KEYS[state];
+  return key === undefined ? state : t(key);
+}
+
+/** Whether the ride graph actually carries power and/or heart-rate samples. */
+export interface SummaryGraphPresence {
+  readonly power: boolean;
+  readonly heartRate: boolean;
+}
+
+function finiteOrNull(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** Which of the two traces the summary graph draws (`null` series are omitted). */
+export function summaryGraphPresence(
+  graph: RideGraphDto | null | undefined
+): SummaryGraphPresence {
+  const points = Array.isArray(graph?.points) ? graph.points : [];
+  return {
+    power: points.some((point) => finiteOrNull(point.powerW) !== null),
+    heartRate: points.some((point) => finiteOrNull(point.heartRateBpm) !== null)
+  };
+}
+
+/**
+ * The uPlot aligned data of the ride graph: ride-relative seconds on the x
+ * axis and one column per present trace (power first, heart rate second).
+ * The points are already decimated by the core (Q25 = a, RC-03); the screen
+ * neither averages nor re-samples them.
+ */
+export function summaryGraphData(graph: RideGraphDto): PlotData {
+  const points = Array.isArray(graph.points) ? graph.points : [];
+  const presence = summaryGraphPresence(graph);
+  const x = points.map((point) => (Number.isFinite(point.tMs) ? point.tMs / 1000 : 0));
+  const columns: Array<Array<number | null>> = [];
+  if (presence.power) columns.push(points.map((point) => finiteOrNull(point.powerW)));
+  if (presence.heartRate) columns.push(points.map((point) => finiteOrNull(point.heartRateBpm)));
+  return [x, ...columns] as PlotData;
+}
+
+/**
+ * The right axis spans the ride's observed heart-rate range (style-guide §13
+ * rule 9): the DTO's min/max, falling back to the points when the bounds are
+ * null. A flat range is widened by one bpm so uPlot has a positive span.
+ */
+export function summaryHeartRateRange(graph: RideGraphDto): PlotRange {
+  let lo = finiteOrNull(graph.minHeartRateBpm);
+  let hi = finiteOrNull(graph.maxHeartRateBpm);
+  if (lo === null || hi === null) {
+    const points = Array.isArray(graph.points) ? graph.points : [];
+    for (const point of points) {
+      const value = finiteOrNull(point.heartRateBpm);
+      if (value === null) continue;
+      lo = lo === null ? value : Math.min(lo, value);
+      hi = hi === null ? value : Math.max(hi, value);
+    }
+  }
+  if (lo === null || hi === null) return [0, 1];
+  if (hi > lo) return [lo, hi];
+  return [lo - 1, lo + 1];
+}
+
+/**
+ * The compact summary graph's uPlot options (style-guide §13 "two axes, never
+ * three"): exactly one left axis `Power (W)` starting at 0 W, one right axis
+ * `Heart rate (bpm)` spanning the observed range with no gridlines, no third
+ * axis and no cadence trace. A null HR series drops the right axis and its
+ * trace; a graph with no series at all returns null (the block is not drawn).
+ */
+export function summaryGraphOptions(graph: RideGraphDto, width: number): PlotOptions | null {
+  const presence = summaryGraphPresence(graph);
+  if (!presence.power && !presence.heartRate) return null;
+
+  const theme = plotTheme();
+  const series: PlotSeries[] = [{}];
+  const scales: PlotScales = { x: { time: false } };
+  const axes: PlotAxis[] = [
+    {
+      scale: "x",
+      side: 2,
+      stroke: theme.text,
+      font: PLOT_AXIS_FONT,
+      labelFont: PLOT_AXIS_FONT,
+      grid: { show: false },
+      ticks: { show: true, stroke: theme.axis, width: 1 },
+      border: { show: true, stroke: theme.axis },
+      values: (_self, splits) => splits.map((value) => formatDuration(value * 1000))
+    }
+  ];
+
+  if (presence.power) {
+    series.push({
+      label: t("screens.summary.graph.powerAxis"),
+      scale: "power",
+      stroke: theme.power,
+      width: 2,
+      points: { show: false }
+    });
+    scales.power = { range: [0, null] };
+    axes.push({
+      scale: "power",
+      side: 3,
+      stroke: theme.text,
+      font: PLOT_AXIS_FONT,
+      labelFont: PLOT_AXIS_FONT,
+      label: t("screens.summary.graph.powerAxis"),
+      labelSize: 16,
+      grid: { show: true, stroke: theme.grid, width: 1 },
+      ticks: { show: true, stroke: theme.axis, width: 1 },
+      border: { show: true, stroke: theme.axis }
+    });
+  }
+
+  if (presence.heartRate) {
+    series.push({
+      label: t("screens.summary.graph.heartRateAxis"),
+      scale: "hr",
+      stroke: theme.heartRate,
+      width: 1.5,
+      points: { show: false }
+    });
+    scales.hr = { range: summaryHeartRateRange(graph) };
+    axes.push({
+      scale: "hr",
+      side: 1,
+      stroke: theme.text,
+      font: PLOT_AXIS_FONT,
+      labelFont: PLOT_AXIS_FONT,
+      label: t("screens.summary.graph.heartRateAxis"),
+      labelSize: 16,
+      grid: { show: false },
+      ticks: { show: true, stroke: theme.axis, width: 1 },
+      border: { show: true, stroke: theme.axis }
+    });
+  }
+
+  return {
+    width: Math.max(1, Math.floor(width)),
+    height: SUMMARY_GRAPH_HEIGHT,
+    legend: { show: false },
+    cursor: { show: false },
+    scales,
+    axes,
+    series
+  };
+}
+
 /**
  * The Sweet Spot "of which" line under the zone table (style-guide §13 rule
  * 9): `of which SS · 00:12:30 · 18 %` — never an eighth segment.
@@ -228,6 +443,12 @@ interface SummaryParts {
   intervalsLabel: SectionLabel;
   intervalTable: HTMLTableElement;
   intervalBody: HTMLTableSectionElement;
+  graph: HTMLElement;
+  plot: HTMLDivElement;
+  devices: HTMLElement;
+  devicesList: HTMLUListElement;
+  sync: HTMLElement;
+  syncList: HTMLUListElement;
   footer: HTMLDivElement;
   done: ButtonPrimary;
   errorView: EmptyState;
@@ -237,6 +458,8 @@ export class ScreenSummary extends SbElement {
   #dto: SummaryDto | null = null;
   #error: ErrorDto | null = null;
   #parts: SummaryParts | null = null;
+  #plot: PlotHandle | null = null;
+  #plotResize: ResizeObserver | null = null;
 
   /** Called when the error state's Retry action is pressed (set by mount). */
   retry: (() => void) | null = null;
@@ -272,6 +495,7 @@ export class ScreenSummary extends SbElement {
     const parts = this.ensureParts();
 
     if (this.#error !== null) {
+      this.disposePlot();
       parts.body.hidden = true;
       parts.footer.hidden = true;
       parts.errorView.hidden = false;
@@ -287,6 +511,7 @@ export class ScreenSummary extends SbElement {
     parts.errorView.hidden = true;
     const dto = this.#dto;
     if (dto === null) {
+      this.disposePlot();
       parts.body.hidden = true;
       parts.footer.hidden = true;
       return;
@@ -327,11 +552,36 @@ export class ScreenSummary extends SbElement {
     parts.intervalBody.replaceChildren(
       ...intervals.map((interval) => this.createIntervalRow(interval))
     );
+
+    // 4. The ride graph (UI-16): attached only when it carries a trace, and
+    //    mounted after the block is in the DOM so it can measure its width.
+    const graph = dto.graph ?? null;
+    const graphPresence = summaryGraphPresence(graph);
+    const graphAvailable = graph !== null && (graphPresence.power || graphPresence.heartRate);
+
+    // 5. The devices used line and the sync state rows (UI-16): each block is
+    //    attached only when the summary carries an entry, never as an empty
+    //    list.
+    const devices = Array.isArray(dto.devices) ? dto.devices : [];
+    if (devices.length > 0) {
+      parts.devicesList.replaceChildren(...devices.map((device) => this.createDeviceItem(device)));
+    }
+    const sync = Array.isArray(dto.sync) ? dto.sync : [];
+    if (sync.length > 0) {
+      parts.syncList.replaceChildren(...sync.map((entry) => this.createSyncRow(entry)));
+    }
+
     const bodyBlocks: HTMLElement[] = [parts.stats, parts.zones];
     if (intervals.length > 0) bodyBlocks.push(parts.intervals);
+    if (graphAvailable) bodyBlocks.push(parts.graph);
+    if (devices.length > 0) bodyBlocks.push(parts.devices);
+    if (sync.length > 0) bodyBlocks.push(parts.sync);
     parts.body.replaceChildren(...bodyBlocks);
 
-    // 4. `Quit` (header text action) and `Done` (the one primary) exist only
+    this.disposePlot();
+    if (graphAvailable && graph !== null) this.mountGraph(parts, graph);
+
+    // 6. `Quit` (header text action) and `Done` (the one primary) exist only
     //    once the ride is finalised (PLT-16, DATA-02).
     const quit = t("screens.summary.quit");
     parts.header.applyProps({
@@ -403,6 +653,79 @@ export class ScreenSummary extends SbElement {
       row.append(cell);
     }
     return row;
+  }
+
+  private createDeviceItem(device: DeviceLineDto): HTMLLIElement {
+    const item = document.createElement("li");
+    item.className = "sb-screen-summary__device";
+    item.setAttribute("data-device", device.id);
+    item.setAttribute("data-role", device.role);
+
+    const chip = document.createElement("sb-device-chip") as DeviceChip;
+    chip.applyProps({ label: deviceChipLabel(device) });
+    item.append(chip);
+    return item;
+  }
+
+  private createSyncRow(entry: SyncStateDto): HTMLLIElement {
+    const row = document.createElement("li");
+    row.className = "sb-screen-summary__sync-row";
+    row.setAttribute("data-destination", entry.destination);
+    row.setAttribute("data-state", entry.state);
+
+    const destination = document.createElement("span");
+    destination.className = "sb-screen-summary__sync-destination";
+    destination.textContent = entry.destination;
+
+    const chip = document.createElement("sb-status-chip") as StatusChip;
+    chip.applyProps({ label: syncStateLabel(entry.state) });
+    row.append(destination, chip);
+    return row;
+  }
+
+  /** Mount the compact uPlot plot through the ride wrapper (UI-16). */
+  private mountGraph(parts: SummaryParts, graph: RideGraphDto): void {
+    const measured =
+      parts.plot.clientWidth > 0
+        ? Math.floor(parts.plot.clientWidth)
+        : SUMMARY_GRAPH_FALLBACK_WIDTH;
+    const options = summaryGraphOptions(graph, measured);
+    if (options === null) return;
+
+    const presence = summaryGraphPresence(graph);
+    const traces: string[] = [];
+    if (presence.power) traces.push("power");
+    if (presence.heartRate) traces.push("hr");
+    parts.plot.setAttribute("data-series", traces.join(" "));
+    parts.plot.setAttribute("aria-label", t("screens.summary.graph.label"));
+
+    this.#plot = createPlot(parts.plot, options, summaryGraphData(graph));
+
+    if (typeof ResizeObserver !== "undefined") {
+      this.#plotResize = new ResizeObserver(() => {
+        const width = parts.plot.clientWidth;
+        if (width > 0 && this.#plot !== null) {
+          this.#plot.setSize(Math.floor(width), SUMMARY_GRAPH_HEIGHT);
+        }
+      });
+      this.#plotResize.observe(parts.plot);
+    }
+  }
+
+  /** Destroy the current plot and stop observing its container. */
+  private disposePlot(): void {
+    if (this.#plotResize !== null) {
+      this.#plotResize.disconnect();
+      this.#plotResize = null;
+    }
+    if (this.#plot !== null) {
+      this.#plot.destroy();
+      this.#plot = null;
+    }
+  }
+
+  disconnectedCallback(): void {
+    this.disposePlot();
   }
 
   private ensureParts(): SummaryParts {
@@ -486,6 +809,35 @@ export class ScreenSummary extends SbElement {
 
     body.append(stats);
 
+    // The ride graph block (UI-16): a raised card holding the uPlot plot. The
+    // plot carries an accessible name; the block is attached only when the
+    // summary graph has a trace.
+    const graph = document.createElement("section");
+    graph.className = "sb-screen-summary__graph";
+    graph.setAttribute("aria-label", t("screens.summary.graph.label"));
+
+    const plot = document.createElement("div");
+    plot.className = "sb-screen-summary__plot";
+    plot.setAttribute("role", "img");
+    plot.setAttribute("aria-label", t("screens.summary.graph.label"));
+    graph.append(plot);
+
+    // The devices used line (UI-16): one DeviceChip per device.
+    const devices = document.createElement("section");
+    devices.className = "sb-screen-summary__devices";
+    devices.setAttribute("aria-label", t("screens.summary.devicesUsed"));
+    const devicesList = document.createElement("ul");
+    devicesList.className = "sb-screen-summary__device-list";
+    devices.append(devicesList);
+
+    // The sync state rows (UI-16): one row per destination.
+    const sync = document.createElement("section");
+    sync.className = "sb-screen-summary__sync";
+    sync.setAttribute("aria-label", t("screens.summary.syncLabel"));
+    const syncList = document.createElement("ul");
+    syncList.className = "sb-screen-summary__sync-list";
+    sync.append(syncList);
+
     // The footer: one primary `Done`; the button is attached only when the
     // ride is finalised (renderDto), never merely hidden.
     const footer = document.createElement("div");
@@ -515,6 +867,12 @@ export class ScreenSummary extends SbElement {
       intervalsLabel,
       intervalTable,
       intervalBody,
+      graph,
+      plot,
+      devices,
+      devicesList,
+      sync,
+      syncList,
       footer,
       done,
       errorView
