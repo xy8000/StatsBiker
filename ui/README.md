@@ -1368,13 +1368,17 @@ force).
 
 | Piece | Contract / geometry |
 |---|---|
-| check column (`__wide-check`, 640) | the two value rows of the phone become the contract `Stepper` instances: **FTP** (`150 – 300 W`, 5 W per step, label carries `· defaults to 200 W` while `ftpIsDefault`, WKT-16) and **SCALE** (the stored start scale, 1 % per step, bounded by `scaleMinPercent` / `scaleMaxPercent` = 50–200 %, WKT-19); then the `effective FTP n W` line and the UI-10 `MODE` block; no `MAX HR` row (Q19 = a) |
+| check column (`__wide-check`, 640) | the two value rows of the phone become the contract `Stepper` instances: **FTP** (bounded by `ftpMinW` / `ftpMaxW` = 150–300 W, 5 W per step, label carries `· defaults to 200 W` while `ftpIsDefault`, WKT-16) and **SCALE** (the stored start scale, 1 % per step, bounded by `scaleMinPercent` / `scaleMaxPercent` = 50–200 %, WKT-19); then the `effective FTP n W` line and the UI-10 `MODE` block; no `MAX HR` row (Q19 = a) |
 | side column (`__wide-side`, 488) | the plan panel (plan name + summary cells, read-only WKT-07) and the devices block (`DeviceRow` lines + §8.6 missing-metric sentences) |
 | GO row | the UI-10 `GO` primary, 200 px at the right edge (44 px analysis target floor) |
 
-The steppers write through `ipc.ts`'s `saveSettings(patch)` →
-`save_settings`: a step emits the new value (`{ ftpW }` or
-`{ startScalePercent }`) immediately — the step is the WKT-16 confirmation —
+The steppers write through `ipc.ts`'s `saveSettings(patch: SaveSettingsDto)` →
+`save_settings`: the generated `SaveSettingsDto` is a partial patch
+(`ftpW`: base FTP in whole watts; `startScalePercent`: stored start scale as an
+integer percentage, 100 = base FTP — the core stores it as `n0 = percent - 100`)
+and the answer is the rebuilt `PreRideDto`. A step emits the new value
+(`{ ftpW }` or `{ startScalePercent }`) immediately — the step is the WKT-16
+confirmation —
 and the screen re-renders `effectiveFtpW` / `ftpIsDefault` from the command's
 answer (no domain arithmetic in the UI, ADR-0006). The newest request wins
 (token-guarded); a refused save reverts to the stored value and shows the
@@ -1392,11 +1396,10 @@ hand-drawn Category column). The frame's `Back` text action is the
 `ScreenHeader` back chevron (the shell owns the header on the laptop). PLT-15
 allows only GO, the mode control and the steppers to be pressable, so the
 WKT-16 cancel arrives as an `sb-action` / `cancelEdits()`, not as a button. The
-FTP stepper bounds come from the `cmp / stepper` master (`150 – 300 W`) —
-`PreRideDto` carries no FTP bounds; the scale bounds are the DTO's. `sb-ipc`
-has no settings DTO yet: the request is a typed partial patch in `ipc.ts`
-(`SaveSettingsPatch`) and the answer is the `PreRideDto` — a follow-up RC/BE
-card adds the typed DTO. At analysis density the shared 40 px
+FTP stepper bounds come from the `cmp / stepper` master (`150 – 300 W`), carried
+on `PreRideDto` as `ftpMinW` / `ftpMaxW` (like the scale bounds); the
+`save_settings` contract is pinned in `sb-ipc` (`SaveSettingsDto` request →
+rebuilt `PreRideDto` answer). At analysis density the shared 40 px
 `SegmentedControl` track is stretched to the 44 px floor on the wide screen (as
 in UI-18).
 

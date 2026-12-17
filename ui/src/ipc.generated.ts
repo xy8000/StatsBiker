@@ -97,7 +97,7 @@ export type BlockDto = { index: number, label: string, kind: string, durationS: 
 
 export type PlanDto = { workoutId: string, name: string, repeatCount: number | null, blocks: Array<BlockDto>, totalDurationS: number, totalWorkKj: number, };
 
-export type PreRideDto = { workoutId: string, name: string, description: string, plan: PlanDto, profile: WorkoutProfileDto, repeat: RepeatControlDto | null, ftpW: number, startScalePercent: number, effectiveFtpW: number, scaleMinPercent: number, scaleMaxPercent: number, 
+export type PreRideDto = { workoutId: string, name: string, description: string, plan: PlanDto, profile: WorkoutProfileDto, repeat: RepeatControlDto | null, ftpW: number, ftpMinW: number, ftpMaxW: number, startScalePercent: number, effectiveFtpW: number, scaleMinPercent: number, scaleMaxPercent: number, 
 /**
  * The control mode carried into the ride: `erg` or `sim` (WKT-17).
  */
@@ -114,6 +114,17 @@ missingMetrics: Array<string>,
  * Whether the FTP in force is the 200 W default (WKT-16).
  */
 ftpIsDefault: boolean, };
+
+export type SaveSettingsDto = { 
+/**
+ * The base FTP in whole watts; omitted leaves the stored value untouched.
+ */
+ftpW?: number, 
+/**
+ * The stored start scale in integer percent (100 = base FTP); omitted
+ * leaves the stored value untouched.
+ */
+startScalePercent?: number, };
 
 export type IntervalAvgDto = { powerW: number | null, heartRateBpm: number | null, cadenceRpm: number | null, };
 

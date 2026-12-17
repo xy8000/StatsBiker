@@ -118,6 +118,8 @@ fn pre_ride_view() -> PreRideView {
         repeat: None,
         plan,
         ftp: scale.base(),
+        ftp_min_w: 150,
+        ftp_max_w: 300,
         start_scale_percent: scale.start_percent(),
         effective_ftp: scale.effective_ftp(),
         total_work_kj,

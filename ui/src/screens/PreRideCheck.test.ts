@@ -14,8 +14,6 @@ import { t } from "../copy/strings";
 import { createFixtureTransport } from "../fixtures/transport";
 import { setTransport, type DeviceLineDto, type PreRideDto, type Transport } from "../ipc";
 import {
-  FTP_MAX_W,
-  FTP_MIN_W,
   FTP_STEP_W,
   PRE_RIDE_ACTIONS,
   SCALE_STEP_PERCENT,
@@ -971,12 +969,41 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     );
   });
 
-  it("exports the wide helpers with the master's bounds and the header copy", () => {
-    expect(FTP_MIN_W).toBe(150);
-    expect(FTP_MAX_W).toBe(300);
+  it("bounds the FTP stepper from the DTO's ftpMinW/ftpMaxW and disables the control at the bound", async () => {
+    const calls: SaveCall[] = [];
+    const transport: Transport = (command, args) => {
+      calls.push({ command, args });
+      if (command === "save_settings") {
+        return Promise.resolve(withDto({ ftpW: 275, effectiveFtpW: 275, ftpIsDefault: false }));
+      }
+      return createFixtureTransport("default")(command, args);
+    };
+
+    const atMax = await renderWide(
+      withDto({ ftpW: 280, ftpMinW: 160, ftpMaxW: 280, effectiveFtpW: 280 }),
+      transport
+    );
+    const ftp = wideStepper(atMax.screen, "ftp");
+    expect(stepperText(ftp, "sb-stepper__bounds")).toBe("160 – 280 W");
+    expect(stepperButton(ftp, "plus").disabled).toBe(true);
+    expect(stepperButton(ftp, "minus").disabled).toBe(false);
+    click(stepperButton(ftp, "plus"));
+    await flush();
+    expect(calls).toEqual([]);
+
+    click(stepperButton(ftp, "minus"));
+    await flush();
+    expect(calls).toEqual([{ command: "save_settings", args: { ftpW: 275 } }]);
+    expect(stepperValue(wideStepper(atMax.screen, "ftp"))).toBe("275");
+  });
+
+  it("exports the wide helpers with the fitted FTP bounds and the header copy", () => {
+    const fixture = fixtureDto();
+    expect(fixture.ftpMinW).toBe(150);
+    expect(fixture.ftpMaxW).toBe(300);
     expect(FTP_STEP_W).toBe(5);
     expect(SCALE_STEP_PERCENT).toBe(1);
-    expect(rangeLine(FTP_MIN_W, FTP_MAX_W, "W")).toBe("150 – 300 W");
+    expect(rangeLine(fixture.ftpMinW, fixture.ftpMaxW, "W")).toBe("150 – 300 W");
     expect(rangeLine(50, 200, "%")).toBe("50 – 200 %");
     expect(effectiveFtpLine({ effectiveFtpW: 337.5 })).toBe("effective FTP 338 W");
     expect(

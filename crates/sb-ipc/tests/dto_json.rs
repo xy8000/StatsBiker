@@ -7,7 +7,8 @@ use sb_domain::{
     WorkoutTemplate, build_plan,
 };
 use sb_ipc::{
-    PreRideContext, ProfileRepeatDto, TargetDto, TargetValueDto, library_dto, pre_ride_dto,
+    PreRideContext, ProfileRepeatDto, SaveSettingsDto, TargetDto, TargetValueDto, library_dto,
+    pre_ride_dto,
 };
 
 #[test]
@@ -80,6 +81,8 @@ fn pre_ride_dto_carries_the_plan_and_the_start_scale() {
             .map(|group| RepeatControl::new(group.repeats)),
         plan,
         ftp: scale.base(),
+        ftp_min_w: 150,
+        ftp_max_w: 300,
         start_scale_percent: scale.start_percent(),
         effective_ftp: scale.effective_ftp(),
         total_work_kj,
@@ -99,6 +102,10 @@ fn pre_ride_dto_carries_the_plan_and_the_start_scale() {
     assert_eq!(json["workoutId"], "starter-vo2max-30-15");
     assert_eq!(json["startScalePercent"], 100);
     assert_eq!(json["effectiveFtpW"], 200);
+    // UI-19 follow-up: the FTP stepper's bounds travel on the check, like the
+    // scale bounds (WKT-16, the cmp / stepper master range 150–300 W).
+    assert_eq!(json["ftpMinW"], 150);
+    assert_eq!(json["ftpMaxW"], 300);
     assert_eq!(json["plan"]["totalDurationS"], 1800);
     assert_eq!(json["plan"]["blocks"][0]["target"]["kind"], "ramp");
     assert_eq!(
@@ -192,6 +199,8 @@ fn pre_ride_view_with(
         plan,
         repeat: repeat_count.map(RepeatControl::new),
         ftp: scale.base(),
+        ftp_min_w: 150,
+        ftp_max_w: 300,
         start_scale_percent: scale.start_percent(),
         effective_ftp: scale.effective_ftp(),
         total_work_kj,
@@ -266,4 +275,40 @@ fn pre_ride_profile_follows_the_adjusted_plan_and_ftp() {
         pre_ride_context(),
     );
     assert_eq!(dto.profile.repeat, None);
+}
+
+#[test]
+fn save_settings_dto_is_a_partial_camel_case_patch() {
+    // `save_settings` takes only the values the stepper changed; a missing
+    // field leaves the stored value untouched (UI-19 follow-up).
+    let ftp_only: SaveSettingsDto =
+        serde_json::from_value(serde_json::json!({ "ftpW": 230 })).unwrap();
+    assert_eq!(
+        ftp_only,
+        SaveSettingsDto {
+            ftp_w: Some(230),
+            start_scale_percent: None,
+        }
+    );
+
+    let scale_only: SaveSettingsDto =
+        serde_json::from_value(serde_json::json!({ "startScalePercent": 105 })).unwrap();
+    assert_eq!(
+        scale_only,
+        SaveSettingsDto {
+            ftp_w: None,
+            start_scale_percent: Some(105),
+        }
+    );
+
+    let both: SaveSettingsDto =
+        serde_json::from_value(serde_json::json!({ "ftpW": 250, "startScalePercent": 95 }))
+            .unwrap();
+    assert_eq!(
+        both,
+        SaveSettingsDto {
+            ftp_w: Some(250),
+            start_scale_percent: Some(95),
+        }
+    );
 }

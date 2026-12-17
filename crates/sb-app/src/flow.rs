@@ -17,8 +17,9 @@
 //! (LIVE-12).
 
 use sb_domain::{
-    Block, DomainError, FtpScale, PauseEvent, Plan, RideId, SCALE_DEFAULT_N, SCALE_MAX_N,
-    SCALE_MIN_N, SetpointState, Watt, WorkoutId, WorkoutTemplate, build_plan, clamp_scale_n,
+    Block, DomainError, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, FtpScale, PauseEvent, Plan, RideId,
+    SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointState, Watt, WorkoutId, WorkoutTemplate,
+    build_plan, clamp_scale_n,
 };
 use sb_ports::{ClockPort, Finalised, RideLogPort, TrainerPort};
 
@@ -73,7 +74,7 @@ impl SessionSettings {
 
 impl Default for SessionSettings {
     fn default() -> Self {
-        Self::new(Watt::saturating(200), SCALE_DEFAULT_N)
+        Self::new(Watt::saturating(FTP_DEFAULT_W), SCALE_DEFAULT_N)
     }
 }
 
@@ -90,6 +91,8 @@ pub struct PreRideView {
     pub plan: Plan,
     pub repeat: Option<RepeatControl>,
     pub ftp: Watt,
+    pub ftp_min_w: u16,
+    pub ftp_max_w: u16,
     pub start_scale_percent: u16,
     pub effective_ftp: Watt,
     pub total_work_kj: u32,
@@ -618,6 +621,8 @@ fn view_for(
             .and(plan.repeat_count)
             .map(RepeatControl::new),
         ftp: scale.base(),
+        ftp_min_w: FTP_MIN_W,
+        ftp_max_w: FTP_MAX_W,
         start_scale_percent: scale.start_percent(),
         effective_ftp: scale.effective_ftp(),
         total_work_kj,

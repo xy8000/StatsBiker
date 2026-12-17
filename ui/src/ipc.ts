@@ -14,6 +14,7 @@ import type {
   HomeDto,
   PairedDto,
   PreRideDto,
+  SaveSettingsDto,
   SessionStateDto,
   SummaryDto,
   WorkoutLibraryDto
@@ -39,6 +40,7 @@ export type {
   ProfileRepeatDto,
   RepeatControlDto,
   RideGraphDto,
+  SaveSettingsDto,
   SessionStateDto,
   SignalDto,
   SummaryDto,
@@ -163,29 +165,20 @@ export const setRepeats = (count: number) =>
 export const preRideCheck = () => invoke<PreRideDto>("pre_ride_check");
 
 /**
- * The athlete values the laptop L02 check edits (UI-19; PLT-15, WKT-16,
- * WKT-19): a partial patch of the FTP in watts and the stored start scale in
- * percent. At least one value is set.
- */
-export interface SaveSettingsPatch {
-  readonly ftpW?: number;
-  readonly startScalePercent?: number;
-}
-
-/**
  * Write the athlete values the laptop check edits (UI-19, PLT-15: the laptop
  * check is the one edit surface, one stored value behind both clients) and
- * get the rebuilt pre-ride DTO back. The core recomputes `effectiveFtpW` and
- * `ftpIsDefault` from the stored values, so the screen re-renders from this
- * answer and computes nothing itself (ADR-0006).
+ * get the rebuilt pre-ride DTO back.
  *
- * Recorded contract gap: BE-06 fixes the command name `save_settings`, but
- * sb-ipc has no settings DTO yet (BE-01 lands the settings port) — the request
- * is a partial patch and the answer is the PreRideDto the check renders; a
- * follow-up RC card adds the typed DTO and this signature switches to the
- * generated type.
+ * Contract (`save_settings`, BE-06): the request is the generated
+ * `SaveSettingsDto` — a partial patch of `ftpW` (base FTP in whole watts,
+ * bounded by the rebuilt `PreRideDto`'s `ftpMinW`/`ftpMaxW`) and
+ * `startScalePercent` (the stored start scale as an integer percentage,
+ * 100 = base FTP; the core stores it as the offset `n0 = percent - 100`), at
+ * least one set. The answer is the rebuilt `PreRideDto`: the core recomputes
+ * `effectiveFtpW` and `ftpIsDefault` from the stored values, so the screen
+ * re-renders from this answer and computes nothing itself (ADR-0006).
  */
-export const saveSettings = (patch: SaveSettingsPatch) =>
+export const saveSettings = (patch: SaveSettingsDto) =>
   invoke<PreRideDto>("save_settings", { ...patch });
 
 /**

@@ -37,7 +37,8 @@
 //     not attached — the LaptopShell header carries `Ready to ride` and the
 //     `2 sensors ready · ERG` subtitle, reported through `setHeader`;
 //   - the check column (640): the two value rows of the phone become the
-//     contract `Stepper` instances — FTP (150–300 W, 5 W per step, WKT-16) and
+//     contract `Stepper` instances — FTP (bounds `ftpMinW`/`ftpMaxW` on the
+//     DTO, 5 W per step per style-guide §16, WKT-16) and
 //     SCALE (the stored start scale, bounded by `scaleMinPercent` /
 //     `scaleMaxPercent`, 1 % per step, WKT-19) — followed by the effective FTP
 //     line and the MODE block; no `MAX HR` row in v0.1 (Q19 = a);
@@ -79,7 +80,7 @@ import {
   type DeviceLineDto,
   type ErrorDto,
   type PreRideDto,
-  type SaveSettingsPatch
+  type SaveSettingsDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
 import { formatDuration, formatKj, formatPercent, formatWatts } from "../lib/format";
@@ -98,13 +99,9 @@ export const PRE_RIDE_ACTIONS = {
 } as const;
 
 /**
- * The FTP stepper bounds (WKT-16; the `cmp / stepper` master's drawn range
- * `150 – 300 W` and the style-guide §16 5 W step). `PreRideDto` carries no FTP
- * bounds (the scale bounds arrive as `scaleMinPercent`/`scaleMaxPercent`);
- * recorded as a contract gap for BE-01/BE-06.
+ * The FTP stepper's step (the style-guide §16 FTP ±5 W step; the bounds
+ * `ftpMinW`/`ftpMaxW` arrive on the `PreRideDto`, like the scale bounds).
  */
-export const FTP_MIN_W = 150;
-export const FTP_MAX_W = 300;
 export const FTP_STEP_W = 5;
 
 /** One percent per step of the stored start scale (WKT-19: 1 % steps). */
@@ -476,9 +473,9 @@ export class ScreenPreRideCheck extends SbElement {
       label: ftpRowLabel(dto),
       value: this.#pendingFtp ?? dto.ftpW,
       unit: wattUnit,
-      bounds: rangeLine(FTP_MIN_W, FTP_MAX_W, wattUnit),
-      min: FTP_MIN_W,
-      max: FTP_MAX_W,
+      bounds: rangeLine(dto.ftpMinW, dto.ftpMaxW, wattUnit),
+      min: dto.ftpMinW,
+      max: dto.ftpMaxW,
       step: FTP_STEP_W,
       decreaseName: PRE_RIDE_ACTIONS.ftpDecrease,
       increaseName: PRE_RIDE_ACTIONS.ftpIncrease
@@ -727,7 +724,7 @@ export class ScreenPreRideCheck extends SbElement {
    * Send one settings patch and re-render from the answer. The latest request
    * wins (a fast double press sends two patches; only the newest answer lands).
    */
-  private savePatch(patch: SaveSettingsPatch): void {
+  private savePatch(patch: SaveSettingsDto): void {
     const token = ++this.#saveToken;
     saveSettings(patch).then(
       (dto) => {
@@ -754,7 +751,7 @@ export class ScreenPreRideCheck extends SbElement {
     const dto = this.#dto;
     if (dto === null || !this.#wide) return;
     const current = this.#pendingFtp ?? dto.ftpW;
-    const next = clampValue(current + delta, FTP_MIN_W, FTP_MAX_W);
+    const next = clampValue(current + delta, dto.ftpMinW, dto.ftpMaxW);
     if (next === current) return;
     this.#pendingFtp = next;
     this.#saveError = null;

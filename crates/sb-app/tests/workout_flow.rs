@@ -208,6 +208,9 @@ fn three_tap_moves_idle_to_selected_to_running_and_writes_the_first_target() {
     assert_eq!(view.effective_ftp, watts(200));
     assert_eq!(view.scale_min_percent, 50);
     assert_eq!(view.scale_max_percent, 200);
+    // The FTP stepper's bounds travel with the check too (WKT-16).
+    assert_eq!(view.ftp_min_w, 150);
+    assert_eq!(view.ftp_max_w, 300);
     // Warm-up ramp 60→72 % of 200 W averages 132 W over 900 s; three 20-min
     // blocks at 180 W; two 5-min gaps at 120 W; 5 min down at 100 W = 869 kJ.
     assert_eq!(view.total_work_kj, 869);

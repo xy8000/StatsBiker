@@ -16,9 +16,9 @@ use crate::{
     BlockDto, CapabilitiesDto, DeviceLineDto, ErrorDto, GraphPointDto, HomeDto, IntervalAvgDto,
     LibrarySlotDto, LiveReadoutDto, NoticeDto, OverviewBlockDto, PairedDto, PlanDto,
     PlannedEntryDto, PreRideDto, ProfileBlockDto, ProfileRepeatDto, RepeatControlDto, RideGraphDto,
-    RideStateDto, SampleDto, SessionStateDto, SignalDto, SummaryDto, SummaryIntervalDto,
-    SweetSpotDto, SyncStateDto, TargetDto, TargetValueDto, WorkoutLibraryDto, WorkoutProfileDto,
-    WorkoutSummaryDto, ZoneShareDto,
+    RideStateDto, SampleDto, SaveSettingsDto, SessionStateDto, SignalDto, SummaryDto,
+    SummaryIntervalDto, SweetSpotDto, SyncStateDto, TargetDto, TargetValueDto, WorkoutLibraryDto,
+    WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
 };
 
 /// Header of the generated file. No timestamp: the output is deterministic so
@@ -55,6 +55,7 @@ pub fn typescript() -> String {
         BlockDto::decl(&cfg),
         PlanDto::decl(&cfg),
         PreRideDto::decl(&cfg),
+        SaveSettingsDto::decl(&cfg),
         IntervalAvgDto::decl(&cfg),
         OverviewBlockDto::decl(&cfg),
         NoticeDto::decl(&cfg),

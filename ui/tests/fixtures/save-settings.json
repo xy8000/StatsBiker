@@ -90,6 +90,8 @@
   },
   "repeat": { "count": 3, "min": 1, "max": 99 },
   "ftpW": 230,
+  "ftpMinW": 150,
+  "ftpMaxW": 300,
   "startScalePercent": 105,
   "effectiveFtpW": 242,
   "scaleMinPercent": 50,

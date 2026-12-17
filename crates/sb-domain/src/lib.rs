@@ -38,7 +38,7 @@ pub use scale::{
 };
 pub use setpoint::{Fault, FaultClass, SetpointMachine, SetpointState};
 pub use starter::starter_templates;
-pub use workout::{Target, Watt};
+pub use workout::{FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Target, Watt};
 pub use zone::{
     SWEET_SPOT_COLOUR_TOKEN, SWEET_SPOT_LABEL, SWEET_SPOT_LOWER_PERCENT, SWEET_SPOT_NAME,
     SWEET_SPOT_UPPER_PERCENT, ZONE_LOWER_BOUNDS_PERMILLE, ZONE_MODEL, Zone, in_sweet_spot,

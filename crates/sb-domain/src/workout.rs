@@ -4,6 +4,15 @@
 
 use crate::error::DomainError;
 
+/// The athlete's base FTP when none has been set (WKT-16).
+pub const FTP_DEFAULT_W: u16 = 200;
+/// The lower bound of the base FTP the pre-ride check offers (WKT-16; the
+/// `cmp / stepper` master's drawn range `150 – 300 W`, L02).
+pub const FTP_MIN_W: u16 = 150;
+/// The upper bound of the base FTP the pre-ride check offers (WKT-16; the
+/// `cmp / stepper` master's drawn range `150 – 300 W`, L02).
+pub const FTP_MAX_W: u16 = 300;
+
 /// A power value in whole watts. The trainer's own resolution is the floor;
 /// the domain never invents fractions of a watt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

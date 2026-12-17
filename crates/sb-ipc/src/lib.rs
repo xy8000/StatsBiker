@@ -11,7 +11,7 @@
 
 #![forbid(unsafe_code)]
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use sb_app::{
@@ -378,8 +378,10 @@ pub struct PlanDto {
 /// `set_repeats` with the adjusted repeat span), the FTP, the stored start
 /// scale `n0` and the effective FTP at Start, the control mode carried into
 /// the ride (WKT-17), one device line per device (DEV-05, DEV-11) and the
-/// metrics no ready device supplies (§8.6 "3 + 1"). No `maxHrBpm` in v0.1
-/// (Q19 = a — it arrives with ANA-12 in v0.4) and no load figure (Q18 = a).
+/// metrics no ready device supplies (§8.6 "3 + 1"). It is also the answer of
+/// `save_settings` (the rebuilt check after the stored values changed). No
+/// `maxHrBpm` in v0.1 (Q19 = a — it arrives with ANA-12 in v0.4) and no load
+/// figure (Q18 = a).
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -391,6 +393,8 @@ pub struct PreRideDto {
     pub profile: WorkoutProfileDto,
     pub repeat: Option<RepeatControlDto>,
     pub ftp_w: u16,
+    pub ftp_min_w: u16,
+    pub ftp_max_w: u16,
     pub start_scale_percent: u16,
     pub effective_ftp_w: u16,
     pub scale_min_percent: u16,
@@ -403,6 +407,28 @@ pub struct PreRideDto {
     pub missing_metrics: Vec<&'static str>,
     /// Whether the FTP in force is the 200 W default (WKT-16).
     pub ftp_is_default: bool,
+}
+
+/// The request patch of `save_settings` (UI-19, PLT-15, WKT-16, WKT-19): the
+/// two athlete values the laptop L02 check's steppers edit, a partial write
+/// with at least one field set. `ftpW` is the base FTP in whole watts, bounded
+/// by the rebuilt [`PreRideDto`]'s `ftpMinW`/`ftpMaxW` (150–300 W, WKT-16).
+/// `startScalePercent` is the stored start scale as an integer percentage
+/// (100 = base FTP, 50–200, WKT-19) — the core stores it as the additive
+/// offset `n0 = startScalePercent - 100` (the settings port's `start_scale_n`,
+/// BE-01); the wire unit is percent because the check shows percent and the UI
+/// computes no value (ADR-0006). The command answers with the rebuilt
+/// [`PreRideDto`]: the core recomputes `effectiveFtpW` and `ftpIsDefault` from
+/// the stored values.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase", optional_fields)]
+pub struct SaveSettingsDto {
+    /// The base FTP in whole watts; omitted leaves the stored value untouched.
+    pub ftp_w: Option<u16>,
+    /// The stored start scale in integer percent (100 = base FTP); omitted
+    /// leaves the stored value untouched.
+    pub start_scale_percent: Option<u16>,
 }
 
 // --- Live readout: metrics, plan progress, notices and signals (RC-02) -----
@@ -1042,6 +1068,8 @@ pub fn pre_ride_dto(view: &PreRideView, context: PreRideContext) -> PreRideDto {
         profile: profile_dto(&view.plan, &view.template, view.ftp),
         repeat: view.repeat.as_ref().map(RepeatControlDto::from),
         ftp_w: view.ftp.value(),
+        ftp_min_w: view.ftp_min_w,
+        ftp_max_w: view.ftp_max_w,
         start_scale_percent: view.start_scale_percent,
         effective_ftp_w: view.effective_ftp.value(),
         scale_min_percent: view.scale_min_percent,
