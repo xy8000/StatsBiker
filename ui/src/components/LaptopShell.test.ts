@@ -120,6 +120,63 @@ describe("LaptopShell structure", () => {
     expect(el.querySelector("sb-screen-header h1")?.textContent).toBe("Library");
     expect(el.querySelector(".sb-screen-header__subtitle")?.textContent).toBe("Second line");
   });
+
+  it("shows and hides the wide header back control from the back prop", async () => {
+    resize(1440);
+    const el = create();
+    await flush();
+    const header = el.querySelector("sb-screen-header") as ScreenHeader;
+    const back = () => el.querySelector<HTMLButtonElement>(".sb-screen-header__back");
+    expect(back()?.hidden).toBe(true);
+
+    el.back = true;
+    await flush();
+    expect(el.getAttribute("back")).toBe("");
+    expect(back()?.hidden).toBe(false);
+    expect(header.back).toBe(true);
+
+    el.back = false;
+    await flush();
+    expect(el.hasAttribute("back")).toBe(false);
+    expect(back()?.hidden).toBe(true);
+
+    // The back chevron emits the route table's `back` action through the shell.
+    const events: unknown[] = [];
+    el.addEventListener("sb-action", (event) => events.push((event as CustomEvent).detail));
+    el.back = true;
+    await flush();
+    back()?.click();
+    expect(events).toEqual([{ name: "back" }]);
+  });
+
+  it("passes the wide header action through to the ScreenHeader and bubbles its action (UI-21)", async () => {
+    resize(1440);
+    const el = create();
+    await flush();
+    const header = el.querySelector("sb-screen-header") as ScreenHeader;
+    const action = () => el.querySelector<HTMLButtonElement>(".sb-screen-header__action");
+    expect(action()?.hidden).toBe(true);
+
+    el.actionLabel = "Quit";
+    el.actionName = "quit";
+    await flush();
+    expect(el.getAttribute("action-label")).toBe("Quit");
+    expect(el.getAttribute("action-name")).toBe("quit");
+    expect(header.actionLabel).toBe("Quit");
+    expect(header.actionName).toBe("quit");
+    expect(action()?.hidden).toBe(false);
+    expect(action()?.getAttribute("aria-label")).toBe("Quit");
+
+    const events: unknown[] = [];
+    el.addEventListener("sb-action", (event) => events.push((event as CustomEvent).detail));
+    action()?.click();
+    expect(events).toEqual([{ name: "quit" }]);
+
+    // Clearing the label hides the action again (a route change resets it).
+    el.actionLabel = "";
+    await flush();
+    expect(action()?.hidden).toBe(true);
+  });
 });
 
 describe("LaptopShell rail collapse", () => {

@@ -1,0 +1,76 @@
+/* cmp / ride-topbar -> RideTopbar
+ *
+ * Master 1440 x 64 (component-inventory: exit glyph 24 x 24 at 32, 16; the
+ * workout name 24/600 at 68, 16; the nested cmp / scale-stepper 190 x 56 at
+ * 1226, 4 — 24 px from the right edge). Full width, color.bg.surface with a
+ * 1 px color.border.subtle hairline along its bottom edge (style-guide §19:
+ * full-screen ride header, no rail, no clock).
+ *
+ * Fluid width (NFR-63): the 1440 board is the reference canvas, the bar fills
+ * the window; the name truncates with an ellipsis before the scale control
+ * moves. No width media query lives here (breakpoints live only in
+ * theme/base.css).
+ *
+ * [hidden] is honoured explicitly for the hidden name and the hidden scale
+ * block (WKT-29: no scale control on a free ride).
+ */
+
+.sb-ride-topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 64px;
+  padding-inline: var(--space-6);
+  box-sizing: border-box;
+  background-color: var(--color-bg-surface);
+  border-block-end: 1px solid var(--color-border-subtle);
+  color: var(--color-text-primary);
+}
+
+.sb-ride-topbar [hidden] {
+  display: none;
+}
+
+/* 44 x 44 hit target (NFR-63) around the master's 24 x 24 glyph slot. */
+.sb-ride-topbar__exit {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--color-text-primary);
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--easing-standard);
+}
+
+.sb-ride-topbar__exit-glyph {
+  font-size: var(--type-title-section);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.sb-ride-topbar__name {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--type-title-screen);
+  font-weight: 600;
+  line-height: 1.1667;
+  color: var(--color-text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-ride-topbar__scale {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+}

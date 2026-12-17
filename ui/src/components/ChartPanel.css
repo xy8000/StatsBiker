@@ -1,0 +1,88 @@
+/* cmp / chart-panel -> ChartPanel
+ *
+ * The chart's furniture as a card (component-inventory 2026-12-12, container
+ * 1770 x 520, property BP = Compact | Medium | Wide). The three library
+ * variants are 358 x 240, 552 x 460 and 736 x 460; width is the only thing the
+ * variants change, so here the card is fluid across its column and the
+ * variant's height is the floor of its block size (NFR-63: a container is
+ * fluid between a stated minimum and the column span).
+ *
+ * Anatomy in the contract's child order, cut to the text lines the contract
+ * marks overridable: panel-label (11/600), panel-meta (11/400, right-aligned),
+ * axis-power-unit (11/400), then the plot slot the calling chart fills. The
+ * gridlines, tick ladder and axis baseline are drawn by the chart itself
+ * (uPlot), not by DOM furniture.
+ *
+ * Root fill color.bg.surface, radius lg (12), 1 px color.border.subtle — the
+ * Wide variant's tokens. No width media query lives here; [hidden] is honoured
+ * explicitly for the three text lines.
+ */
+
+.sb-chart-panel {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  box-sizing: border-box;
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  color: var(--color-text-primary);
+}
+
+.sb-chart-panel[data-bp="compact"] {
+  min-block-size: 240px;
+}
+
+.sb-chart-panel[data-bp="medium"],
+.sb-chart-panel[data-bp="wide"] {
+  min-block-size: 460px;
+}
+
+.sb-chart-panel [hidden] {
+  display: none;
+}
+
+.sb-chart-panel__header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.sb-chart-panel__label {
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: 1.4545;
+  letter-spacing: 0.02em;
+  color: var(--color-text-secondary);
+  text-transform: uppercase;
+}
+
+.sb-chart-panel__meta {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.4545;
+  color: var(--color-text-secondary);
+  text-align: end;
+  white-space: nowrap;
+}
+
+.sb-chart-panel__axis-unit {
+  margin: var(--space-1) 0 0;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.4545;
+  color: var(--color-text-secondary);
+}
+
+.sb-chart-panel__plot {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+}

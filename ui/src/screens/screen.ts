@@ -28,6 +28,14 @@ export interface ScreenContext {
    * sits in the LaptopShell, so it reports copy derived from its DTO here.
    */
   setHeader?(title: string, subtitle: string): void;
+  /**
+   * Set (or clear, with an empty label) the wide shell header's text action
+   * — L04 Summary's `Quit` (UI-21, style-guide §19 "screen actions on the
+   * right"). The action emits `sb-action { name: actionName }` from the
+   * header, which the shell hands to the mounted screen: the screen still
+   * owns what the action means and whether it is allowed.
+   */
+  setHeaderAction?(label: string, actionName: string): void;
 }
 
 export interface Screen {

@@ -2,7 +2,6 @@
   "why": "Ratchet for Q8 = a: components in docs/design-system/component-contract.json whose ui/src/components/<CodeName>.ts module has not landed yet. A module added for a codeName must remove its entry here in the same commit; new contract components must be implemented or added here with a reason. scripts/check-component-coverage.py fails on stale, unknown or unlisted entries.",
   "pending": {
     "CapabilityRow": "contract component; UI module lands with its screen card (project-structure section 3.2)",
-    "ChartPanel": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "Chip": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "ClusterBlock": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "ClusterRowPhone": "contract component; UI module lands with its screen card (project-structure section 3.2)",
@@ -24,7 +23,6 @@
     "PrefRowPhone": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "PrefRowWide": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "QueueRow": "contract component; UI module lands with its screen card (project-structure section 3.2)",
-    "RideTopbar": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "SegmentedControlThree": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "SessionStrip": "contract component; UI module lands with its screen card (project-structure section 3.2)",
     "Sheet": "contract component; UI module lands with its screen card (project-structure section 3.2)",

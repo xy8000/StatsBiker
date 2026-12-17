@@ -21,6 +21,9 @@
 //              visible active-bar; the shell sets `workouts` on L01).
 //   devices    rail-foot device lines, passed through to the NavRail.
 //   athlete    rail-foot athlete name, passed through to the NavRail.
+//   actionLabel  optional wide header text action (L04 Summary's `Quit`),
+//                passed through to the ScreenHeader; "" hides it.
+//   actionName   the sb-action name the header action emits.
 //
 // The rail's 240 → 64 px icon collapse between 1200 and 1440 (responsive.md
 // §3 R4) is decided by the `(min-width: 1440px)` media query and lands on the
@@ -48,13 +51,25 @@ interface LaptopShellParts {
 }
 
 export class LaptopShell extends SbElement {
-  static observedAttributes = ["title", "subtitle", "active-nav", "athlete"];
+  static observedAttributes = [
+    "title",
+    "subtitle",
+    "active-nav",
+    "athlete",
+    "back",
+    "action-label",
+    "action-name"
+  ];
+  static override booleanAttributes = ["back"];
 
   #title = t("components.laptopShell.title");
   #subtitle = "";
   #activeNav = "history";
   #athlete = t("components.navRail.athlete");
   #devices: string[] | null = null;
+  #back = false;
+  #actionLabel = "";
+  #actionName = "";
   #expanded = true;
   #parts: LaptopShellParts | null = null;
 
@@ -116,6 +131,45 @@ export class LaptopShell extends SbElement {
     this.requestRender();
   }
 
+  /** True when the wide ScreenHeader shows the back chevron. */
+  get back(): boolean {
+    return this.#back;
+  }
+
+  set back(value: boolean) {
+    const next = Boolean(value);
+    if (next === this.#back) return;
+    this.#back = next;
+    this.reflectBoolean("back", next);
+    this.requestRender();
+  }
+
+  /** Optional wide header text action (L04 Summary's `Quit`); "" hides it. */
+  get actionLabel(): string {
+    return this.#actionLabel;
+  }
+
+  set actionLabel(value: string) {
+    const next = value ?? "";
+    if (next === this.#actionLabel) return;
+    this.#actionLabel = next;
+    this.reflectString("action-label", next);
+    this.requestRender();
+  }
+
+  /** The sb-action name the wide header action emits. */
+  get actionName(): string {
+    return this.#actionName;
+  }
+
+  set actionName(value: string) {
+    const next = value ?? "";
+    if (next === this.#actionName) return;
+    this.#actionName = next;
+    this.reflectString("action-name", next);
+    this.requestRender();
+  }
+
   /** Pass-through for the rail-foot device lines (null keeps the samples). */
   get devices(): readonly string[] | null {
     return this.#devices;
@@ -153,7 +207,13 @@ export class LaptopShell extends SbElement {
   protected render(): void {
     this.classList.add("sb-laptop-shell");
     const parts = this.ensureParts();
-    parts.header.applyProps({ title: this.#title, subtitle: this.#subtitle });
+    parts.header.applyProps({
+      title: this.#title,
+      subtitle: this.#subtitle,
+      back: this.#back,
+      actionLabel: this.#actionLabel,
+      actionName: this.#actionName
+    });
     parts.nav.applyProps({
       active: this.#activeNav,
       collapsed: !this.#expanded,

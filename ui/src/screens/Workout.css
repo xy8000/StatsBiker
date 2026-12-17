@@ -391,3 +391,172 @@
 .sb-screen-workout .sb-screen-workout__notice-shell {
   z-index: 2;
 }
+
+/* ---- wide L03 Ride composition (UI-20) ----------------------------------
+ * laptop-screens.md L03 / laptop-ride-brief §3: the ride owns the full canvas
+ * (no nav rail, no ScreenHeader). Regions in fixed order: the 64 px
+ * `RideTopbar` (exit, name, nested ScaleStepper); the body grid — stats
+ * column 360 | chart column 984 with a 32 px gutter and 32 px page margins
+ * (360 + 32 + 984 + 2 × 32 = 1440); the bottom bar (Next | Pause beside the
+ * one ERG|SIM switch); the DSN-14 scrim over everything.
+ *
+ * The board is the reference canvas, not a fixed page: the grid keeps the
+ * 360fr : 984fr share and is fluid (NFR-63). No width media query lives here.
+ * The reserved rail's own box (56 px) is RideGraph.css; the rail's content is
+ * this screen's: one Notice row, the queue count and the two fixed Pause/Sim
+ * slots (32 px in the master, 44 px by the NFR-63 floor — recorded conflict).
+ */
+
+.sb-screen-workout[data-layout="wide"] {
+  padding-block-start: 0;
+  padding-inline: 0;
+}
+
+.sb-screen-workout__topbar {
+  flex: 0 0 auto;
+}
+
+.sb-screen-workout__wide-body {
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: minmax(0, 360fr) minmax(0, 984fr);
+  column-gap: var(--space-6);
+  align-items: start;
+  padding-block: var(--space-5) var(--space-4);
+  padding-inline: var(--space-6);
+  min-inline-size: 0;
+}
+
+.sb-screen-workout__wide-stats {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+
+.sb-screen-workout__wide-chart {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+
+/* The L03 overview strip under the chart: 984 × 64 (laptop-screens.md L03). */
+.sb-screen-workout__wide-overview {
+  min-block-size: 64px;
+}
+
+/* The bottom bar: the two-slot Next | Pause bar fills the strip and the one
+ * ERG|SIM switch sits at its right end (style-guide §20 rule 2). */
+.sb-screen-workout__wide-bar {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-3) var(--space-6);
+  background-color: var(--color-bg-surface);
+  border-block-start: 1px solid var(--color-border-subtle);
+  min-inline-size: 0;
+}
+
+.sb-screen-workout__wide-bar .sb-screen-workout__actions {
+  flex: 1 1 auto;
+  /* L03 master (laptop-ride-brief §3 bottom bar): Pause 32,832 leads at the
+   * left edge and Next sits beside it; the ERG/SIM switch holds the right
+   * end. `row-reverse` + `flex-end` puts the bar's own slots (Next, Pause in
+   * DOM order) left-anchored with Pause first. */
+  flex-direction: row-reverse;
+  justify-content: flex-end;
+  inline-size: auto;
+  margin-block-start: 0;
+  margin-inline: 0;
+  padding: 0;
+  background-color: transparent;
+  border-block-start: none;
+}
+
+/* The analysis-density slots are 40 px; the NFR-63 floor is 44 px (the
+ * bottom-bar's own hit-target pseudo-element does not count for the gate's
+ * measured rects — the UI-19 call for the wide screen). */
+.sb-screen-workout[data-layout="wide"] .sb-screen-workout__wide-bar .sb-bottom-bar__slot {
+  min-block-size: var(--density-target-min);
+}
+
+/* The same floor for the DSN-14 paused card's two action slots (DSN-14
+ * laptop: Pause/Continue and End workout are 44 px hit targets). */
+.sb-screen-workout[data-layout="wide"] .sb-screen-workout__dialog .sb-button {
+  min-block-size: var(--density-target-min);
+}
+
+.sb-screen-workout__wide-bar .sb-screen-workout__mode {
+  flex: 0 0 auto;
+}
+
+/* The 40 px analysis track reaches the 44 px floor (NFR-63; the UI-19 call). */
+.sb-screen-workout[data-layout="wide"] .sb-screen-workout__mode,
+.sb-screen-workout[data-layout="wide"] .sb-screen-workout__mode .sb-segmented-control__option {
+  min-block-size: var(--density-target-min);
+}
+
+/* ---- the reserved notice rail's content (NTC-02, NTC-04, NFR-27) -------- */
+
+.sb-screen-workout__rail {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* The row fills the band's left part up to the master's 740 px (L09). */
+.sb-screen-workout__rail-notice {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 740px;
+}
+
+/* `3 open` — the queue count of the notices behind the visible row. */
+.sb-screen-workout__rail-count {
+  flex: 0 0 auto;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.4545;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+/* The two fixed slots Pause then Sim (96 × 32 in L09; 44 px high by NFR-63). */
+.sb-screen-workout__rail-slot {
+  flex: 0 0 auto;
+  min-inline-size: 96px;
+  min-block-size: var(--density-target-min);
+}
+
+/* ---- the free ride's neutral panel (WKT-26: no graph during a ride) ----- */
+
+.sb-screen-workout__wide-free {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-5);
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.sb-screen-workout__wide-free-value {
+  margin: 0;
+  font-size: var(--type-display-metric);
+  font-weight: 700;
+  line-height: 1.125;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-screen-workout__wide-free-note {
+  margin: 0;
+  font-size: var(--type-body);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-text-secondary);
+}

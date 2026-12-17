@@ -41,10 +41,14 @@
 }
 
 .sb-stat-power__value {
-  /* type.display.metric 64/700/68 (style-guide §3). */
+  /* type.display.metric 64/700 on the master's 72 px value box (232 x 72 at
+   * 0, 24). Style-guide §3 lists a 68 px line box for the 64 px step, but
+   * Chromium's 64/700 glyph metrics scroll 71 px in the PW-01 layout gate —
+   * the box follows the font at the drawn 72 (the UI-13 paused-figure fix:
+   * the 64 px type step is unchanged). */
   font-size: var(--type-display-metric);
   font-weight: 700;
-  line-height: 1.0625;
+  line-height: 1.125;
   letter-spacing: -0.01em;
   color: var(--color-text-primary);
   font-variant-numeric: tabular-nums;

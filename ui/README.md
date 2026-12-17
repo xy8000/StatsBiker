@@ -1354,3 +1354,179 @@ gate measures SVG/text boxes at analysis density.
 Tests: `src/components/NavRail.test.ts`, `src/components/LaptopShell.test.ts`,
 the UI-18 groups in `src/screens/ChooseWorkout.test.ts`, `src/app-wide.test.ts`,
 `tests/choose-workout-css.test.ts` and `e2e/wide.spec.ts` (PW-01).
+
+## Wide L02 Ready to ride (UI-19)
+
+`preRide` joins `WIDE_ROUTES` (UI-19): at ≥ 1200 px the same
+`<sb-screen-pre-ride-check>` draws its L02 composition inside the `LaptopShell`
+(`data-layout="wide"`), with `data-density="analysis"`, the rail's `Ride` item
+active and the `ScreenHeader` back chevron (`LaptopShell.back`, following the
+route table's `preRide → choose` edge). The screen reports the header copy
+through `setHeader`: `Ready to ride` and the subtitle
+`2 sensors ready · ERG` (ready device count from the DTO + the control mode in
+force).
+
+| Piece | Contract / geometry |
+|---|---|
+| check column (`__wide-check`, 640) | the two value rows of the phone become the contract `Stepper` instances: **FTP** (`150 – 300 W`, 5 W per step, label carries `· defaults to 200 W` while `ftpIsDefault`, WKT-16) and **SCALE** (the stored start scale, 1 % per step, bounded by `scaleMinPercent` / `scaleMaxPercent` = 50–200 %, WKT-19); then the `effective FTP n W` line and the UI-10 `MODE` block; no `MAX HR` row (Q19 = a) |
+| side column (`__wide-side`, 488) | the plan panel (plan name + summary cells, read-only WKT-07) and the devices block (`DeviceRow` lines + §8.6 missing-metric sentences) |
+| GO row | the UI-10 `GO` primary, 200 px at the right edge (44 px analysis target floor) |
+
+The steppers write through `ipc.ts`'s `saveSettings(patch)` →
+`save_settings`: a step emits the new value (`{ ftpW }` or
+`{ startScalePercent }`) immediately — the step is the WKT-16 confirmation —
+and the screen re-renders `effectiveFtpW` / `ftpIsDefault` from the command's
+answer (no domain arithmetic in the UI, ADR-0006). The newest request wins
+(token-guarded); a refused save reverts to the stored value and shows the
+inline alert `Could not save the setting (…)`. An explicit cancel
+(`sb-action { name: "cancel" }` or `cancelEdits()`, also called by `unmount()`)
+discards the pending edit and ignores its late answer without another store
+write. The compact/medium composition stays read-only.
+
+Recorded conflicts (PR body): the L02 frame draws three steppers (`FTP`,
+`MAX HR`, `scale`); Q19 = a removes the `MAX HR` row in v0.1, so two land. The
+frame draws a devices table (Category · Device · Status) in the right column;
+the card asks for the **plan panel beside the check**, so the side column holds
+the plan panel and the devices block (DTO-backed `DeviceRow` lines, not the
+hand-drawn Category column). The frame's `Back` text action is the
+`ScreenHeader` back chevron (the shell owns the header on the laptop). PLT-15
+allows only GO, the mode control and the steppers to be pressable, so the
+WKT-16 cancel arrives as an `sb-action` / `cancelEdits()`, not as a button. The
+FTP stepper bounds come from the `cmp / stepper` master (`150 – 300 W`) —
+`PreRideDto` carries no FTP bounds; the scale bounds are the DTO's. `sb-ipc`
+has no settings DTO yet: the request is a typed partial patch in `ipc.ts`
+(`SaveSettingsPatch`) and the answer is the `PreRideDto` — a follow-up RC/BE
+card adds the typed DTO. At analysis density the shared 40 px
+`SegmentedControl` track is stretched to the 44 px floor on the wide screen (as
+in UI-18).
+
+Fixtures: `ui/tests/fixtures/save-settings.json` answers `save_settings` with
+FTP 230 W, start scale 105 % and effective FTP 242 W (the default fixture set).
+
+Tests: the UI-19 groups in `src/screens/PreRideCheck.test.ts` (wide layout,
+save + response re-render, 50–200 % bounds, cancel, refused save, stale
+answer), `src/app-wide.test.ts` (L02 in the shell, header, rail, back),
+`src/components/LaptopShell.test.ts` (back prop), `tests/pre-ride-check-css.test.ts`,
+`src/fixtures/transport.test.ts` and `e2e/wide.spec.ts` (L02 at 1200 / 1440 /
+1920 px, stepper → `save_settings` fixture, mode → header subtitle).
+
+## Wide L03 Ride (UI-20)
+
+`workout` joins `WIDE_ROUTES` and is the first **full-bleed** route
+(`WIDE_FULL_BLEED_ROUTES`): at ≥ 1200 px the ride owns the canvas — no
+`LaptopShell`, no `NavRail`, no `ScreenHeader`, no app footer — and the same
+`<sb-screen-workout>` draws its L03 composition (`data-layout="wide"`) with
+its own `RideTopbar` under `data-density="analysis"`. Below 1200 px the compact
+`04` gauge screen is unchanged and carries **no chart element at all**
+(Q16 = a). Both compositions render from the same polled `SessionStateDto` and
+emit the same `sb-action`s (`pause`, `resume`, `next`, `end`, `scaleDown`,
+`scaleUp`, `mode`, plus the wide `exit` and `window`).
+
+| Piece | Contract / geometry |
+|---|---|
+| `RideTopbar` (`<sb-ride-topbar>`, `ui/src/components/RideTopbar.ts`) | the laptop ride header: exit glyph button (`aria-label`, emits `sb-action { name: exit }` — never navigates itself), the workout name as the `h1`, the nested contract `ScaleStepper` (hidden on a free ride, WKT-29). No clock lives in the topbar (style-guide §19) |
+| stats column (`__wide-stats`, 360) | `StatPower` (64/700 power + the delta line `+15 W · effective FTP 225 W`), `StatTarget` (`TARGET · Z3 · ENFORCED IN ERG` / `20 % HOLD` over `writtenTargetW`, zone chip), `StatTrio` (HR · CADENCE · INTERVAL LEFT with `of 10:00`; free ride: RESISTANCE), `CurrentBlock` (name, `203 W · 90 % FTP`, 2 px progress). No target / block on a free ride |
+| chart column (`__wide-chart`, 984) | contract `ChartPanel` (`BP = wide`, label `Live ride graph`, meta = the window span line, axis unit `Power (W)`) wrapping `<sb-ride-graph>`, then `OverviewStrip` under it. A free ride shows the neutral elapsed panel instead — no graph (WKT-26) |
+| `RideGraph` (`<sb-ride-graph>`, `ui/src/ride/RideGraph.ts`) | uPlot through `ui/src/ride/uplot.ts` only: **exactly two y axes** — left `Power (W)` from 0 W with horizontal gridlines (actual solid `series.power`, plan dashed `series.target`), right `Heart rate (bpm)` with ticks only and no gridlines; no third axis, cadence never plotted (LIVE-02, LIVE-10). The plan area is one fill series per contiguous same-zone run, tinted `--zone-zN-fill` (the zone token at 20 % over the surface, style-guide §13 rule 6) and broken exactly at zone boundaries (LIVE-03). The window switch is the two-state `10 min` \| `Whole ride` control in the band's right end; the screen owns the mode and the graph is stateless |
+| reserved notice rail | the chart's 56 px top band is reserved in every state and filled by the screen through `railSlot()` (`railSlot` / `ChartPanel.plotSlot` pattern — render() never clears it): one `Notice` row (standing notice first), an `N open` queue count and the two fixed slots Pause then Sim only while actionable; **no dialog on the laptop** (NTC-02). The band never changes height, so the stats column and the chart keep their boxes across the five rail states and the paused overlay (NFR-27) |
+| `ChartPanel` (`<sb-chart-panel>`, `ui/src/components/ChartPanel.ts`) | variant family `BP = compact \| medium \| wide` (`data-bp`), `label` / `meta` / `axis-unit` text lines with `""` hiding each, and the `plotSlot()` the calling screen mounts its chart into (contract note: no plot layer of its own) |
+| bottom bar (`__wide-bar`) | the one ERG\|SIM `SegmentedControl` (style-guide §20 rule 2) at the right end beside the two-slot bar: `Pause` (primary) leads at the left edge, `Next` beside it |
+| paused state | the same DSN-14 card (`DialogForm`, 406 px, centred) over the frozen wide screen; the frozen screen keeps its target cell at the 20 % hold and its delta line (measured against the plan target — dropping it would move the power cell 24 px) |
+
+The live trace: RC-02's `LiveReadoutDto` carries the current reading, not a
+sample series, so the screen buffers the polled readings at **1 Hz** (one
+sample per ride second, latest reading of the second wins, older polls
+dropped) and hands them to the graph; the buffer holds `tMs`, `powerW`,
+`heartRateBpm` only — a cadence value never enters it (LIVE-10). A different
+`rideId` starts a fresh buffer. The plan segments come from
+`live.overview[]` (`heightPermille × effectiveFtpW`, the same projection
+UI-09's `profileFromPreRide` uses); no FTP means no plan line and no fill.
+The x axis draws six evenly spaced labels (`0:00 … 50:00` / `27:30 … 37:30`,
+live-02-window.md) and the heart-rate axis steps in whole bpm only.
+
+Recorded conflicts / gaps (PR body): style-guide §21 (2026-12-06) still says
+"the whole workout is on screen, always … never a moving window" — LIVE-02
+(2026-12-12) and `live-02-window.md` supersede it with the 10-minute rolling
+window plus the whole-ride toggle, and UI-20 follows LIVE-02. The master's
+window switch is 216 × 32 and the rail slots 96 × 32; the NFR-63 gate measures
+44 px, so both are drawn at the 44 px floor (the UI-19 precedent).
+`live-02-window.md` puts the span line (`WHOLE RIDE · 0:00 – 50:00`) inside
+the rail band; the contract `ChartPanel` carries the same line as its panel
+meta, so the span is the panel meta and the band is the notice rail alone.
+`laptop-screens.md` L03's table draws a 56 px topbar while the contract
+`RideTopbar` master is 1440 × 64 — the contract is followed. `ChartPanel`'s
+Wide board is 736 × 460; in L03 the panel fills the 984 column fluidly with
+its 460 px height as a floor. `chartPanel`'s `tick-*` overridable texts are
+drawn by uPlot, not by DOM furniture. The `StatPower` delta stays measured
+against the plan target while paused (the DSN-14 backdrop is the frozen L03).
+`LiveReadoutDto` carries no sample series and no per-block watts — follow-up
+card for BE-04.
+
+Tests: `src/ride/RideGraph.test.ts` (two scales / two y axes, labels
+`Power (W)` and `Heart rate (bpm)`, left axis at 0, one fill series per zone
+run with the zone fill colour, fill/step at zone boundaries only, 10-minute and
+whole-ride x-ranges, six x splits, whole-bpm HR ticks, rail band in all five
+states, plot destroyed on disconnect), `src/components/ChartPanel.test.ts`,
+`src/components/RideTopbar.test.ts`, the UI-20 groups in
+`src/screens/Workout.test.ts` (wide layout, rail at 0/1/2 notices, window
+switch, 1 Hz buffer without cadence, paused card, free ride),
+`src/app-wide.test.ts` (full-bleed workout, compact return below 1200 px),
+`tests/wide-ride-css.test.ts` (token/var contract, 56 px rail, 360 : 984 grid,
+uPlot imported only under `src/ride/`, zone fill tokens) and `e2e/wide.spec.ts`
+(L03 at 1200 / 1440 / 1920 px, notice rail without a dialog, NFR-27 box set
+across the rail states and the paused card).
+
+## Wide L04 Summary (UI-21)
+
+`summary` joins `WIDE_ROUTES`: at ≥ 1200 px the same `<sb-screen-summary>`
+draws its L04 composition (`data-layout="wide"`) inside the `LaptopShell`
+under `data-density="analysis"` — the rail returns on L04 (History active) and
+the shell header carries the title `Ride complete` plus the `Quit` text
+action. Below 1200 px the compact 05 is unchanged and keeps the phone header's
+`Quit`.
+
+| Piece | Contract / geometry |
+|---|---|
+| stats column (`__wide-side`, 368 at the 1152 column) | the six stat tiles as the L04 368 × 96 cards (caption 11/400 over the value at 32/600, `type.metric.medium`), then the devices used line (one `DeviceChip` per device) and the sync rows (`StatusChip`, `Not configured` only in v0.1) |
+| content column (`__wide-main`, 760) | the full-width ride graph in the contract `ChartPanel` (Wide: label `Ride graph`, meta `WHOLE RIDE · 00:00 – 50:00`, axis unit `Power (W)`) wrapping `<sb-ride-graph variant="summary">`, then the zone distribution (static `ZoneProgressBar`, legend key, `ZoneRow` table, SS line) and the interval table — the compact blocks moved, not copied (one block per DTO field) |
+| `RideGraph` summary variant | `variant="summary"` (`data-variant`): the whole ride from 0:00 to the recorded duration, exactly two y axes (left `Power (W)` from 0 W with gridlines, right `Heart rate (bpm)` observed range, ticks only), power solid + heart rate only — **no plan fill/target line, no reserved notice rail, no window switch**; six x splits, whole-bpm HR ticks; a ride without HR draws the power trace alone; no plot is built before the first sample arrives |
+| `Done` / `Quit` | `Done` (`ButtonPrimary`) is the one primary at the bottom right of the content column (200 px wide, stretched to the 44 px NFR-63 floor); `Quit` is the LaptopShell header's text action reported through the new `ScreenContext.setHeaderAction(label, actionName)` — the shell hands the header's `sb-action` to the mounted screen element, which answers it exactly like the phone's Quit (both route `home`, only once `finalised`) |
+
+Components extended: `ScreenHeader` gains `action-label` / `action-name` (a
+native icon-button text action, 13/600, the word as the glyph, at the 44 px
+target floor; hidden while the label is empty), `LaptopShell` passes
+`actionLabel` / `actionName` through to it, and `ScreenContext` gains
+`setHeaderAction`. `RideGraph` gains the `variant` prop plus
+`summaryGraphScene` / `summaryGraphRange` / `summaryGraphSamples` /
+`summaryGraphTotalMs` / `summaryGraphSpanText` in `Summary.ts`; catalogue
+strings `screens.summary.graph.spanWhole|spanDot|spanDash`.
+
+Recorded conflicts / gaps (PR body): `laptop-screens.md` and responsive.md
+draw `L04 Summary` as a single column with no graph, no interval table and no
+devices; the card asks for the two-column block with the full-width graph,
+devices and sync, so the 368 + 760 two-column layout lands. The L04 zone table
+draws five columns (`ZONE / TIME / SHARE / AVG W / AVG HR`) but
+`ZoneShareDto` carries no per-zone averages: the fluid `ZoneRow` contract rows
+(zone / time / share) render instead — follow-up card for RC-03/BE-05. The
+frame's `Details ›` header action opens L11 (not v0.1) and the
+`Connection log` secondary and three-button band are outside the card:
+`Quit` is the one header action and `Done` the one primary (PLT-16, WKT-23).
+The frame's zone bar is 16 px high; the `ZoneProgressBar` static contract bar
+stays 12 px. The `Quit` button sizes to its word with the 44 px minimum
+rather than the master's 120 px action box.
+
+Tests: `src/ride/RideGraph.test.ts` (the summary scene: whole-ride range, two
+y axes, no plan/fill/target, six x splits, whole-bpm HR ticks, power-only
+without HR; the element's `summary` variant without rail/band/window switch,
+`setData` updates, rebuild when HR disappears, live ↔ summary switching),
+`src/components/ScreenHeader.test.ts` (action slot), `src/components/LaptopShell.test.ts`
+(action pass-through), the UI-21 group in `src/screens/Summary.test.ts` (L04
+two-column composition with every field once, wide graph in ChartPanel Wide,
+Done/Quit routing, unfinalised gating, wide ↔ compact move, helpers),
+`src/app-wide.test.ts` (L04 in the shell, rail History active, header Quit
+handed to the screen and routed home, compact return below 1200 px),
+`tests/summary-screen-css.test.ts` (wide grid, 96 px stat cards, Done row) and
+`e2e/wide.spec.ts` (L04 at 1440 px: columns 368 | 760, 32 px stats, three
+uPlot axes without the notice rail, Done 200 × 44 at the right edge, Quit
+44 px; NFR-63 gate at 1200 / 1440 / 1920 px; Done and Quit both return to the
+library).

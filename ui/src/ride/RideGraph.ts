@@ -1,0 +1,968 @@
+// <sb-ride-graph> — the wide graph composite (plan §3 order 24/25, UI-20 and
+// UI-21; LIVE-02, LIVE-03, LIVE-10, NTC-02, NFR-27, WKT-23; Q16 = a, Q17 = a,
+// Q23 = a).
+//
+// The one chart of the product, on the wide (laptop) screens — the
+// compact/medium `04` carries no chart element at all (Q16 = a) and the
+// compact `05` draws its own small plot inside Summary.ts. It is a ride
+// composite under ui/src/ride/ (Q17 = a) and reaches the chart library solely
+// through `ui/src/ride/uplot.ts`, the one module that imports `uplot`.
+//
+// Two variants (`variant` prop, `data-variant`):
+//   - `live` (default) — the L03 live ride graph below (UI-20);
+//   - `summary` — the L04 full-width ride graph of the finished ride (UI-21):
+//     the whole ride from 0:00 to the recorded duration, power solid and heart
+//     rate on the right axis at the observed range, **no plan fill / target
+//     line** (the summary DTO carries no plan), no reserved notice rail and no
+//     window switch (the summary never changes its x-range and shows no
+//     notices). Built by `summaryGraphScene`; the screen feeds the decimated
+//     `SummaryDto.graph.points` in as `samples`.
+//
+// What the plot is (LIVE-02, LIVE-03, style-guide §13):
+//   - exactly two y-axes on one time axis: left `Power (W)` starting at 0 W
+//     with horizontal gridlines only, right `Heart rate (bpm)` with ticks and
+//     labels but NO gridlines; no third axis and no cadence trace (LIVE-10:
+//     cadence is a number in the stats column, never a plot);
+//   - actual power is a solid trace (`series.power`), the plan/target is the
+//     dashed trace (`series.target`) — never reversed (LIVE-03);
+//   - the plan is a filled area below the target line, tinted in the zone
+//     colour of the plan at that moment (token `--zone-zN-fill`, the zone
+//     colour at 20 % over the surface — style-guide §13 rules 6–7), broken
+//     exactly at a zone boundary and nowhere else: one fill series per
+//     contiguous same-zone run;
+//   - the x-range is the 10-minute rolling window ending at the newest
+//     sample (LIVE-02 "rolling window of at least 10 minutes") or the whole
+//     ride, switched by the two-state window control in the chart's band
+//     (live-02-window.md: `10 min` | `Whole ride`, 216 px, top right). The
+//     screen owns the mode; the element is stateless and emits one bubbling
+//     `sb-action { name: "window", mode }` (the SegmentedControl convention);
+//   - the newest sample is drawn as soon as the poll delivers it (1 Hz
+//     samples appended by the screen — NFR-09's ≤ 200 ms is the shell's poll).
+//
+// The reserved notice rail (§9.6, NTC-02): the chart's top band IS the
+// laptop's reserved 56 px rail (`railSlot`). It exists at every moment — empty
+// space is the price of a stable graph — and the screen fills it with the
+// notice row, the queue count and the two fixed action slots. The band is
+// never created on demand and never changes height: NFR-27's laptop rule is
+// "0 px movement in the metrics and chart regions across the five rail
+// states". The window control sits at the band's right end, painted above the
+// rail (live-02-window.md: "last child of graph").
+//
+// Recorded conflicts (PR body):
+//   - style-guide §21 still says "the whole workout is on screen, always …
+//     never a moving window" (2026-12-06). LIVE-02 (2026-12-12) and
+//     live-02-window.md supersede it with the 10-minute rolling window plus
+//     the whole-ride toggle; the card UI-20 follows LIVE-02.
+//   - the master's window switch is 216 x 32 and the rail action slots are
+//     96 x 32; the PW-01 / NFR-63 gate measures every control against the
+//     44 px floor, so both are drawn at min 44 px high (the UI-19 precedent).
+//   - live-02-window.md puts the window span line (`WHOLE RIDE · 0:00 –
+//     50:00`) inside the rail band; the contract ChartPanel carries the same
+//     line as its panel meta, so the span is the panel meta and the band is
+//     the notice rail alone.
+//   - RC-02's LiveReadoutDto carries no sample series: the screen buffers the
+//     polled (elapsedMs, powerW, heartRateBpm) readings at 1 Hz and passes
+//     them in as `samples` (follow-up card for BE-04).
+//
+// Layout only: the plot geometry constants (340 px height, 904 px fallback
+// width, 10:00 window, 0.001 s step epsilon) are chart geometry. Every colour
+// reaches the canvas as a resolved token value through `cssToken`; the CSS
+// file carries no literal.
+
+import "./RideGraph.css";
+import { t } from "../copy/strings";
+import { formatDuration } from "../lib/format";
+import { SbElement } from "../lib/element";
+import {
+  createPlot,
+  cssToken,
+  plotTheme,
+  type PlotAxis,
+  type PlotData,
+  type PlotHandle,
+  type PlotOptions,
+  type PlotRange,
+  type PlotScales,
+  type PlotSeries
+} from "./uplot";
+
+/** The two windows of LIVE-02 (live-02-window.md): rolling 10 min | whole ride. */
+export type GraphWindowMode = "10min" | "whole";
+
+/** LIVE-02's rolling window length: 10:00 = 600 s. */
+export const ROLLING_WINDOW_S = 600;
+
+/** The plot height of the L03 graph inside the 428 px chart card. */
+export const RIDE_GRAPH_HEIGHT = 340;
+
+/** Fallback plot width for a container without layout (happy-dom). */
+export const RIDE_GRAPH_FALLBACK_WIDTH = 904;
+
+/** The sb-action name the window switch emits; detail carries `{ mode }`. */
+export const RIDE_GRAPH_ACTION = "window";
+
+/** The five rail states of §9.6 plus the empty band: NFR-27 measures across them. */
+export type RailState = "empty" | "recoverable" | "actionable" | "queued" | "resolved";
+
+/** One live sample as the screen's 1 Hz buffer holds it. Cadence never enters. */
+export interface LiveSample {
+  readonly tMs: number;
+  readonly powerW: number | null;
+  readonly heartRateBpm: number | null;
+}
+
+/** One plan block as the graph draws it: its span, target in watts and zone. */
+export interface PlanSegment {
+  readonly tStartMs: number;
+  readonly tEndMs: number;
+  readonly targetW: number;
+  readonly zone: string;
+}
+
+/** A contiguous run of plan blocks in one zone: one fill colour, one fill series. */
+export interface PlanRun {
+  readonly zone: string;
+  readonly tStartMs: number;
+  readonly tEndMs: number;
+  readonly segments: readonly PlanSegment[];
+}
+
+/** The inputs the plot is drawn from (the screen owns them; the element is a view). */
+export interface LiveGraphInput {
+  readonly mode: GraphWindowMode;
+  readonly samples: readonly LiveSample[];
+  readonly plan: readonly PlanSegment[];
+  readonly elapsedMs: number;
+  readonly totalMs: number;
+}
+
+export interface GraphTimeRange {
+  readonly minS: number;
+  readonly maxS: number;
+}
+
+/** The plan-shaping input of one block (LiveReadoutDto.overview fits structurally). */
+export interface PlanBlockShape {
+  readonly zone: string;
+  readonly durationS: number;
+  readonly heightPermille: number;
+}
+
+/** The step vertex epsilon: 1 ms keeps the target line a step at a boundary, not a ramp. */
+const STEP_EPSILON_MS = 1;
+
+/** type.caption 11/400 on the canvas: uPlot draws axis values and titles itself. */
+const PLOT_AXIS_FONT = "11px sans-serif";
+
+/** The ANA-11 zone fill tokens (semantic.css, UI-20) — an explicit map, never a built name. */
+export const ZONE_FILL_TOKENS: Readonly<Record<string, string>> = {
+  z1: "--zone-z1-fill",
+  z2: "--zone-z2-fill",
+  z3: "--zone-z3-fill",
+  z4: "--zone-z4-fill",
+  z5: "--zone-z5-fill",
+  z6: "--zone-z6-fill",
+  z7: "--zone-z7-fill"
+};
+
+/** The right axis fallback span when the ride has no heart-rate samples: 60–200 bpm. */
+const DEFAULT_HR_RANGE: PlotRange = [60, 200];
+
+/** The x axis' label count (live-02-window.md: six labels at a 166.4 px pitch). */
+export const X_AXIS_LABELS = 6;
+
+/** Whole-bpm tick increments only: a heart rate is never labelled 142.25 (style-guide §13 rule 9). */
+export const HR_AXIS_INCRS: readonly number[] = [1, 2, 5, 10, 20, 40, 60];
+
+/**
+ * The six evenly spaced x splits of the visible range: `0:00 … 50:00` over the
+ * whole ride, `27:30 … 37:30` in the 10-minute window (live-02-window.md) —
+ * the master's rhythm, not uPlot's default split ladder.
+ */
+export function timeAxisSplits(scaleMin: number, scaleMax: number): number[] {
+  const span = scaleMax - scaleMin;
+  if (!Number.isFinite(span) || span <= 0) return [scaleMin];
+  const splits: number[] = [];
+  for (let index = 0; index < X_AXIS_LABELS; index += 1) {
+    splits.push(scaleMin + (span * index) / (X_AXIS_LABELS - 1));
+  }
+  return splits;
+}
+
+function finiteOrNull(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * The plan blocks as graph segments: cumulative start/end times and the target
+ * power in watts. `heightPermille` is the block's target as per-mille of FTP
+ * (90 % FTP -> 900, RC-02's OverviewBlockDto) and the target is rounded to
+ * whole watts half-up against the ride's effective FTP — the same projection
+ * UI-09's `profileFromPreRide` made; the graph adds no domain rule of its own.
+ * A missing / non-positive FTP yields no plan (no target line, no fill).
+ */
+export function planSegments(
+  overview: ReadonlyArray<PlanBlockShape> | null | undefined,
+  effectiveFtpW: number | null | undefined
+): PlanSegment[] {
+  const blocks = Array.isArray(overview) ? overview : [];
+  const ftp = finiteOrNull(effectiveFtpW);
+  if (ftp === null || ftp <= 0) return [];
+  const segments: PlanSegment[] = [];
+  let tMs = 0;
+  for (const block of blocks) {
+    const durationS = Number(block?.durationS);
+    if (!Number.isFinite(durationS) || durationS <= 0) continue;
+    const permille = Number(block?.heightPermille);
+    const targetW = Number.isFinite(permille) && permille > 0 ? Math.round((ftp * permille) / 1000) : 0;
+    const startMs = tMs;
+    tMs += durationS * 1000;
+    segments.push({
+      tStartMs: startMs,
+      tEndMs: tMs,
+      targetW,
+      zone: String(block?.zone ?? "").trim().toLowerCase()
+    });
+  }
+  return segments;
+}
+
+/**
+ * Merge consecutive plan segments of the same zone into runs (LIVE-03: the
+ * fill changes at a zone boundary and nowhere else). Each run becomes one
+ * fill series of the plot.
+ */
+export function planRuns(segments: readonly PlanSegment[]): PlanRun[] {
+  const runs: PlanRun[] = [];
+  for (const segment of segments) {
+    if (!(segment.tEndMs > segment.tStartMs)) continue;
+    const last = runs[runs.length - 1];
+    if (last !== undefined && last.zone === segment.zone && last.tEndMs === segment.tStartMs) {
+      runs[runs.length - 1] = {
+        zone: last.zone,
+        tStartMs: last.tStartMs,
+        tEndMs: segment.tEndMs,
+        segments: [...last.segments, segment]
+      };
+      continue;
+    }
+    runs.push({
+      zone: segment.zone,
+      tStartMs: segment.tStartMs,
+      tEndMs: segment.tEndMs,
+      segments: [segment]
+    });
+  }
+  return runs;
+}
+
+/** The fill colour of one zone run: its zone token at 20 % over the surface. */
+export function zoneFillColour(zone: string): string {
+  const token = ZONE_FILL_TOKENS[String(zone ?? "").trim().toLowerCase()];
+  return token === undefined ? "transparent" : cssToken(token, "transparent");
+}
+
+/**
+ * The visible x-range of the plot in seconds (LIVE-02).
+ *   - `10min`: 10:00 ending at the newest sample — `27:30 – 37:30` on a ride
+ *     at 37:30 (live-02-window.md); before the tenth minute the axis holds
+ *     the fixed 10:00 span from 0:00 so it never grows from empty.
+ *   - `whole`: 0:00 to the plan's end (or now, if the ride ran past it).
+ */
+export function liveGraphRange(time: {
+  readonly mode: GraphWindowMode;
+  readonly elapsedMs: number;
+  readonly totalMs: number;
+}): GraphTimeRange {
+  const totalS = Math.max(1, (finiteOrNull(time.totalMs) ?? 0) / 1000);
+  const elapsedS = Math.max(0, (finiteOrNull(time.elapsedMs) ?? 0) / 1000);
+  if (time.mode === "10min") {
+    if (elapsedS >= ROLLING_WINDOW_S) {
+      return { minS: elapsedS - ROLLING_WINDOW_S, maxS: elapsedS };
+    }
+    return { minS: 0, maxS: ROLLING_WINDOW_S };
+  }
+  return { minS: 0, maxS: Math.max(totalS, elapsedS) };
+}
+
+/** The window span line of the chart panel: `WHOLE RIDE · 0:00 – 50:00`. */
+export function liveGraphSpanText(time: {
+  readonly mode: GraphWindowMode;
+  readonly elapsedMs: number;
+  readonly totalMs: number;
+}): string {
+  const range = liveGraphRange(time);
+  const prefix =
+    time.mode === "10min" ? t("screens.workout.wide.span10") : t("screens.workout.wide.spanWhole");
+  return (
+    `${prefix}${t("screens.workout.wide.spanDot")}` +
+    `${formatDuration(range.minS * 1000)}${t("screens.workout.wide.spanDash")}` +
+    `${formatDuration(range.maxS * 1000)}`
+  );
+}
+
+/** The right axis: the observed heart-rate range of the visible samples. */
+export function heartRateRange(
+  samples: readonly LiveSample[],
+  range: GraphTimeRange
+): PlotRange {
+  let lo: number | null = null;
+  let hi: number | null = null;
+  for (const sample of samples) {
+    const tS = sample.tMs / 1000;
+    if (tS < range.minS || tS > range.maxS) continue;
+    const value = finiteOrNull(sample.heartRateBpm);
+    if (value === null) continue;
+    lo = lo === null ? value : Math.min(lo, value);
+    hi = hi === null ? value : Math.max(hi, value);
+  }
+  if (lo === null || hi === null) return DEFAULT_HR_RANGE;
+  if (hi > lo) return [lo, hi];
+  return [lo - 1, lo + 1];
+}
+
+/** The scene the plot renders: options, aligned data and the range that produced them. */
+export interface LiveGraphScene {
+  readonly options: PlotOptions;
+  readonly data: PlotData;
+  readonly range: GraphTimeRange;
+  readonly runCount: number;
+}
+
+/**
+ * Build the uPlot options and aligned data of the live graph.
+ *
+ * Data columns follow the series order: x, one column per zone run (the
+ * plan fill), the plan target line (dashed), actual power (solid), heart rate
+ * (solid). At a block boundary the shared x grid carries the boundary time
+ * (where the previous target still holds) and the boundary + 0.001 s (where
+ * the next block's target takes over), so the target steps and the fill
+ * changes only at a zone boundary.
+ */
+export function liveGraphScene(input: LiveGraphInput, width: number): LiveGraphScene {
+  const segments = input.plan.filter((segment) => segment.tEndMs > segment.tStartMs);
+  const runs = planRuns(segments);
+  const range = liveGraphRange({
+    mode: input.mode,
+    elapsedMs: input.elapsedMs,
+    totalMs: input.totalMs
+  });
+  const { minS, maxS } = range;
+  const minMs = Math.round(minS * 1000);
+  const maxMs = Math.round(maxS * 1000);
+
+  const grid = new Set<number>([minMs, maxMs]);
+  const add = (milliseconds: number): void => {
+    if (!Number.isFinite(milliseconds)) return;
+    const value = Math.round(milliseconds);
+    if (value >= minMs && value <= maxMs) grid.add(value);
+  };
+
+  for (const segment of segments) {
+    add(segment.tStartMs);
+    add(segment.tEndMs);
+    add(segment.tStartMs + STEP_EPSILON_MS);
+    add(segment.tEndMs + STEP_EPSILON_MS);
+  }
+
+  const sampleAt = new Map<number, LiveSample>();
+  for (const sample of input.samples) {
+    const tMs = finiteOrNull(sample.tMs);
+    if (tMs === null) continue;
+    const rounded = Math.round(tMs);
+    if (rounded < minMs || rounded > maxMs) continue;
+    sampleAt.set(rounded, sample);
+    grid.add(rounded);
+  }
+
+  const xsMs = [...grid].sort((a, b) => a - b);
+  const xs = xsMs.map((milliseconds) => milliseconds / 1000);
+
+  // First match wins: at a shared boundary time the previous block still holds
+  // (the step's top plateau); the next block takes over at boundary + 1 ms.
+  const planValueAt = (xMs: number): number | null => {
+    for (const segment of segments) {
+      if (xMs >= segment.tStartMs && xMs <= segment.tEndMs) return segment.targetW;
+    }
+    return null;
+  };
+
+  const runValueAt = (run: PlanRun, xMs: number): number | null => {
+    if (xMs < run.tStartMs || xMs > run.tEndMs) return null;
+    for (const segment of run.segments) {
+      if (xMs >= segment.tStartMs && xMs <= segment.tEndMs) return segment.targetW;
+    }
+    return null;
+  };
+
+  const columns: Array<Array<number | null>> = [];
+  for (const run of runs) columns.push(xsMs.map((xMs) => runValueAt(run, xMs)));
+  columns.push(xsMs.map((xMs) => planValueAt(xMs)));
+  columns.push(xsMs.map((xMs) => finiteOrNull(sampleAt.get(xMs)?.powerW)));
+  columns.push(xsMs.map((xMs) => finiteOrNull(sampleAt.get(xMs)?.heartRateBpm)));
+
+  const data = [xs, ...columns] as PlotData;
+
+  const theme = plotTheme();
+  const series: PlotSeries[] = [{}];
+  for (const run of runs) {
+    series.push({
+      label: run.zone.toUpperCase(),
+      scale: "power",
+      stroke: "transparent",
+      width: 0,
+      fill: zoneFillColour(run.zone),
+      points: { show: false }
+    });
+  }
+  series.push({
+    label: t("screens.workout.wide.planLabel"),
+    scale: "power",
+    stroke: theme.target,
+    width: 2,
+    dash: [6, 4],
+    points: { show: false }
+  });
+  series.push({
+    label: t("screens.summary.graph.powerAxis"),
+    scale: "power",
+    stroke: theme.power,
+    width: 2,
+    points: { show: false }
+  });
+  series.push({
+    label: t("screens.summary.graph.heartRateAxis"),
+    scale: "hr",
+    stroke: theme.heartRate,
+    width: 1.5,
+    points: { show: false }
+  });
+
+  const scales: PlotScales = {
+    x: { time: false, range: [minS, maxS] },
+    power: { range: [0, null] },
+    hr: { range: heartRateRange(input.samples, range) }
+  };
+
+  const axes: PlotAxis[] = [
+    {
+      scale: "x",
+      side: 2,
+      stroke: theme.text,
+      font: PLOT_AXIS_FONT,
+      labelFont: PLOT_AXIS_FONT,
+      grid: { show: false },
+      ticks: { show: true, stroke: theme.axis, width: 1 },
+      border: { show: true, stroke: theme.axis },
+      splits: (_self, _axisIdx, scaleMin, scaleMax) => timeAxisSplits(scaleMin, scaleMax),
+      values: (_self, splits) => splits.map((value) => formatDuration(value * 1000))
+    },
+    {
+      scale: "power",
+      side: 3,
+      stroke: theme.text,
+      font: PLOT_AXIS_FONT,
+      labelFont: PLOT_AXIS_FONT,
+      label: t("screens.workout.wide.axisUnit"),
+      labelSize: 16,
+      grid: { show: true, stroke: theme.grid, width: 1 },
+      ticks: { show: true, stroke: theme.axis, width: 1 },
+      border: { show: true, stroke: theme.axis }
+    },
+    {
+      scale: "hr",
+      side: 1,
+      stroke: theme.text,
+      font: PLOT_AXIS_FONT,
+      labelFont: PLOT_AXIS_FONT,
+      label: t("screens.summary.graph.heartRateAxis"),
+      labelSize: 16,
+      grid: { show: false },
+      ticks: { show: true, stroke: theme.axis, width: 1 },
+      border: { show: true, stroke: theme.axis },
+      incrs: [...HR_AXIS_INCRS]
+    }
+  ];
+
+  const options: PlotOptions = {
+    width: Math.max(1, Math.floor(width)),
+    height: RIDE_GRAPH_HEIGHT,
+    // A right gutter for the rotated `Heart rate (bpm)` title (uPlot draws the
+    // right axis title inside the canvas, flush with its right edge).
+    padding: [8, 12, 0, 0],
+    legend: { show: false },
+    cursor: { show: false },
+    scales,
+    axes,
+    series
+  };
+
+  return { options, data, range, runCount: runs.length };
+}
+
+/** The two faces of <sb-ride-graph>: the L03 live graph and the L04 summary graph (UI-21). */
+export type RideGraphVariant = "live" | "summary";
+
+/**
+ * The summary graph's whole-ride x-range (UI-21): 0:00 to the recorded
+ * duration; the last point's time wins when it runs past the duration. Never
+ * shorter than one second so uPlot has a positive span.
+ */
+export function summaryGraphRange(
+  samples: readonly LiveSample[],
+  totalMs: number | null | undefined
+): GraphTimeRange {
+  let lastMs = 0;
+  for (const sample of samples) {
+    const tMs = finiteOrNull(sample.tMs);
+    if (tMs !== null && tMs > lastMs) lastMs = tMs;
+  }
+  const durationMs = Math.max(0, finiteOrNull(totalMs) ?? 0, lastMs);
+  return { minS: 0, maxS: Math.max(1, durationMs / 1000) };
+}
+
+/** The inputs of the summary graph: the decimated points of SummaryDto.graph. */
+export interface SummaryGraphInput {
+  readonly samples: readonly LiveSample[];
+  readonly totalMs: number;
+}
+
+/**
+ * Build the uPlot options and aligned data of the L04 summary graph (UI-21):
+ * the whole ride on one time axis, power solid on the left axis starting at
+ * 0 W and heart rate on the right axis over its observed range with ticks
+ * only. The summary DTO carries no plan, so there is no fill series and no
+ * target line, and the summary never changes its window (no switch). A ride
+ * without a heart-rate series draws the power trace alone (the right axis and
+ * its trace are dropped).
+ */
+export function summaryGraphScene(input: SummaryGraphInput, width: number): LiveGraphScene {
+  const range = summaryGraphRange(input.samples, input.totalMs);
+  const maxMs = Math.round(range.maxS * 1000);
+
+  const sampleAt = new Map<number, LiveSample>();
+  for (const sample of input.samples) {
+    const tMs = finiteOrNull(sample.tMs);
+    if (tMs === null) continue;
+    const rounded = Math.round(tMs);
+    if (rounded < 0 || rounded > maxMs) continue;
+    sampleAt.set(rounded, sample);
+  }
+  const xsMs = [...sampleAt.keys()].sort((a, b) => a - b);
+  const xs = xsMs.map((milliseconds) => milliseconds / 1000);
+
+  const power = xsMs.some((xMs) => finiteOrNull(sampleAt.get(xMs)?.powerW) !== null);
+  const heartRate = xsMs.some((xMs) => finiteOrNull(sampleAt.get(xMs)?.heartRateBpm) !== null);
+
+  const columns: Array<Array<number | null>> = [];
+  if (power) columns.push(xsMs.map((xMs) => finiteOrNull(sampleAt.get(xMs)?.powerW)));
+  if (heartRate) columns.push(xsMs.map((xMs) => finiteOrNull(sampleAt.get(xMs)?.heartRateBpm)));
+  const data = [xs, ...columns] as PlotData;
+
+  const theme = plotTheme();
+  const series: PlotSeries[] = [{}];
+  if (power) {
+    series.push({
+      label: t("screens.summary.graph.powerAxis"),
+      scale: "power",
+      stroke: theme.power,
+      width: 2,
+      points: { show: false }
+    });
+  }
+  if (heartRate) {
+    series.push({
+      label: t("screens.summary.graph.heartRateAxis"),
+      scale: "hr",
+      stroke: theme.heartRate,
+      width: 1.5,
+      points: { show: false }
+    });
+  }
+
+  const scales: PlotScales = { x: { time: false, range: [range.minS, range.maxS] } };
+  if (power) scales.power = { range: [0, null] };
+  if (heartRate) scales.hr = { range: heartRateRange(input.samples, range) };
+
+  const axes: PlotAxis[] = [
+    {
+      scale: "x",
+      side: 2,
+      stroke: theme.text,
+      font: PLOT_AXIS_FONT,
+      labelFont: PLOT_AXIS_FONT,
+      grid: { show: false },
+      ticks: { show: true, stroke: theme.axis, width: 1 },
+      border: { show: true, stroke: theme.axis },
+      splits: (_self, _axisIdx, scaleMin, scaleMax) => timeAxisSplits(scaleMin, scaleMax),
+      values: (_self, splits) => splits.map((value) => formatDuration(value * 1000))
+    }
+  ];
+  if (power) {
+    axes.push({
+      scale: "power",
+      side: 3,
+      stroke: theme.text,
+      font: PLOT_AXIS_FONT,
+      labelFont: PLOT_AXIS_FONT,
+      label: t("screens.summary.graph.powerAxis"),
+      labelSize: 16,
+      grid: { show: true, stroke: theme.grid, width: 1 },
+      ticks: { show: true, stroke: theme.axis, width: 1 },
+      border: { show: true, stroke: theme.axis }
+    });
+  }
+  if (heartRate) {
+    axes.push({
+      scale: "hr",
+      side: 1,
+      stroke: theme.text,
+      font: PLOT_AXIS_FONT,
+      labelFont: PLOT_AXIS_FONT,
+      label: t("screens.summary.graph.heartRateAxis"),
+      labelSize: 16,
+      grid: { show: false },
+      ticks: { show: true, stroke: theme.axis, width: 1 },
+      border: { show: true, stroke: theme.axis },
+      incrs: [...HR_AXIS_INCRS]
+    });
+  }
+
+  const options: PlotOptions = {
+    width: Math.max(1, Math.floor(width)),
+    height: RIDE_GRAPH_HEIGHT,
+    // A right gutter for the rotated `Heart rate (bpm)` title, as on the live graph.
+    padding: [8, 12, 0, 0],
+    legend: { show: false },
+    cursor: { show: false },
+    scales,
+    axes,
+    series
+  };
+
+  return { options, data, range, runCount: 0 };
+}
+
+/** A stable signature of the series structure: a change rebuilds the plot. */
+function seriesSignature(segments: readonly PlanSegment[]): string {
+  return segments
+    .map((segment) => `${segment.zone}:${segment.targetW}:${segment.tStartMs}:${segment.tEndMs}`)
+    .join("|");
+}
+
+const RAIL_STATES: readonly RailState[] = ["empty", "recoverable", "actionable", "queued", "resolved"];
+
+function normaliseRailState(value: string | null | undefined): RailState {
+  const next = String(value ?? "").trim().toLowerCase();
+  return (RAIL_STATES as readonly string[]).includes(next) ? (next as RailState) : "empty";
+}
+
+function normaliseMode(value: string | null | undefined): GraphWindowMode {
+  return String(value ?? "").trim().toLowerCase() === "10min" ? "10min" : "whole";
+}
+
+function normaliseVariant(value: string | null | undefined): RideGraphVariant {
+  return String(value ?? "").trim().toLowerCase() === "summary" ? "summary" : "live";
+}
+
+/** The summary graph's series structure (power / heart rate present): a change rebuilds the plot. */
+function summarySeriesSignature(samples: readonly LiveSample[]): string {
+  const power = samples.some((sample) => finiteOrNull(sample.powerW) !== null);
+  const heartRate = samples.some((sample) => finiteOrNull(sample.heartRateBpm) !== null);
+  return `summary:${power ? "p" : ""}${heartRate ? "h" : ""}`;
+}
+
+interface RideGraphParts {
+  readonly band: HTMLDivElement;
+  readonly rail: HTMLDivElement;
+  readonly switchHost: HTMLDivElement;
+  readonly btn10: HTMLButtonElement;
+  readonly btnWhole: HTMLButtonElement;
+  readonly plot: HTMLDivElement;
+}
+
+export class RideGraph extends SbElement {
+  static observedAttributes = ["mode", "rail-state", "variant"];
+
+  #mode: GraphWindowMode = "whole";
+  #railState: RailState = "empty";
+  #variant: RideGraphVariant = "live";
+  #appliedVariant: RideGraphVariant | null = null;
+  #samples: readonly LiveSample[] = [];
+  #plan: readonly PlanSegment[] = [];
+  #elapsedMs = 0;
+  #totalMs = 0;
+  #parts: RideGraphParts | null = null;
+  #plot: PlotHandle | null = null;
+  #plotResize: ResizeObserver | null = null;
+  #signature: string | null = null;
+  #range: GraphTimeRange = { minS: 0, maxS: 1 };
+
+  constructor() {
+    super();
+    this.addEventListener("click", this.onClick);
+  }
+
+  /**
+   * Which graph the element draws: `live` (L03, default) or `summary` (L04):
+   * the summary variant has no reserved notice rail, no window switch and no
+   * plan fill — the whole ride from 0:00, power and heart rate only.
+   */
+  get variant(): RideGraphVariant {
+    return this.#variant;
+  }
+
+  set variant(value: string) {
+    const next = normaliseVariant(value);
+    if (next === this.#variant) return;
+    this.#variant = next;
+    this.reflectString("variant", next);
+    this.requestRender();
+  }
+
+  /** The chart's window: the 10-minute rolling window or the whole ride. */
+  get mode(): GraphWindowMode {
+    return this.#mode;
+  }
+
+  set mode(value: string) {
+    const next = normaliseMode(value);
+    if (next === this.#mode) return;
+    this.#mode = next;
+    this.reflectString("mode", next);
+    this.requestRender();
+  }
+
+  /** Which of the reserved rail's states the band shows (class-level evidence). */
+  get railState(): RailState {
+    return this.#railState;
+  }
+
+  set railState(value: string) {
+    const next = normaliseRailState(value);
+    if (next === this.#railState) return;
+    this.#railState = next;
+    this.reflectString("rail-state", next);
+    this.requestRender();
+  }
+
+  /** The 1 Hz live samples of the visible traces (power, heart rate only). */
+  get samples(): readonly LiveSample[] {
+    return this.#samples;
+  }
+
+  set samples(value: readonly LiveSample[] | null) {
+    const next = Array.isArray(value) ? value : [];
+    if (next === this.#samples) return;
+    this.#samples = next;
+    this.requestRender();
+  }
+
+  /** The plan blocks as segments (see `planSegments`). */
+  get plan(): readonly PlanSegment[] {
+    return this.#plan;
+  }
+
+  set plan(value: readonly PlanSegment[] | null) {
+    const next = Array.isArray(value) ? value : [];
+    if (next === this.#plan) return;
+    this.#plan = next;
+    this.requestRender();
+  }
+
+  get elapsedMs(): number {
+    return this.#elapsedMs;
+  }
+
+  set elapsedMs(input: number | string) {
+    const next = typeof input === "number" ? input : Number(String(input).trim());
+    if (!Number.isFinite(next) || next === this.#elapsedMs) return;
+    this.#elapsedMs = next;
+    this.requestRender();
+  }
+
+  get totalMs(): number {
+    return this.#totalMs;
+  }
+
+  set totalMs(input: number | string) {
+    const next = typeof input === "number" ? input : Number(String(input).trim());
+    if (!Number.isFinite(next) || next === this.#totalMs) return;
+    this.#totalMs = next;
+    this.requestRender();
+  }
+
+  /**
+   * The reserved notice rail (§9.6, NTC-02): the chart's 56 px top band. The
+   * screen fills it — notice row, queue count, Pause/Sim slots — and render()
+   * never clears it. The band exists in every state.
+   */
+  get railSlot(): HTMLElement {
+    return this.ensureParts().rail;
+  }
+
+  /** The plot target (tests and the resize observer read its box). */
+  get plotSlot(): HTMLElement {
+    return this.ensureParts().plot;
+  }
+
+  protected render(): void {
+    this.classList.add("sb-ride-graph");
+    const summary = this.#variant === "summary";
+    this.setAttribute("data-variant", this.#variant);
+    const parts = this.ensureParts();
+
+    if (summary) {
+      this.removeAttribute("data-rail");
+      this.removeAttribute("data-mode");
+    } else {
+      this.setAttribute("data-rail", this.#railState);
+      this.setAttribute("data-mode", this.#mode);
+
+      const tenActive = this.#mode === "10min";
+      parts.btn10.setAttribute("aria-pressed", tenActive ? "true" : "false");
+      parts.btnWhole.setAttribute("aria-pressed", tenActive ? "false" : "true");
+      parts.btn10.classList.toggle("sb-ride-graph__window-button-active", tenActive);
+      parts.btnWhole.classList.toggle("sb-ride-graph__window-button-active", !tenActive);
+
+      parts.switchHost.setAttribute("aria-label", t("screens.workout.wide.window"));
+      parts.rail.setAttribute("aria-label", t("screens.workout.wide.railLabel"));
+    }
+
+    // The summary graph has no reserved notice rail and no window switch: the
+    // plot is the only region of the element (the rail band is for the laptop
+    // ride, NTC-02).
+    if (this.#appliedVariant !== this.#variant) {
+      this.#appliedVariant = this.#variant;
+      this.disposePlot();
+      if (summary) this.replaceChildren(parts.plot);
+      else this.replaceChildren(parts.band, parts.plot);
+    }
+
+    parts.plot.setAttribute(
+      "aria-label",
+      summary ? t("screens.summary.graph.label") : t("screens.workout.wide.chartLabel")
+    );
+
+    const width =
+      parts.plot.clientWidth > 0 ? Math.floor(parts.plot.clientWidth) : RIDE_GRAPH_FALLBACK_WIDTH;
+    const scene = summary
+      ? summaryGraphScene({ samples: this.#samples, totalMs: this.#totalMs }, width)
+      : liveGraphScene(
+          {
+            mode: this.#mode,
+            samples: this.#samples,
+            plan: this.#plan,
+            elapsedMs: this.#elapsedMs,
+            totalMs: this.#totalMs
+          },
+          width
+        );
+
+    // The visible x-range moves with every sample (the 10-minute window ends at
+    // the newest sample), so the scale reads the current range on each redraw
+    // instead of freezing the range of the creation call.
+    this.#range = scene.range;
+    const options = scene.options;
+    if (options.scales !== undefined && options.scales.x !== undefined) {
+      options.scales.x.range = () => [this.#range.minS, this.#range.maxS];
+    }
+
+    const signature = summary ? summarySeriesSignature(this.#samples) : seriesSignature(this.#plan);
+    // A summary graph with no trace yet has nothing to draw: no plot exists
+    // until the first sample arrives (the screen attaches the chart only when
+    // the summary graph carries a trace at all).
+    if (summary && signature === "summary:") {
+      this.disposePlot();
+      return;
+    }
+    if (this.#plot === null || signature !== this.#signature) {
+      this.disposePlot();
+      this.#plot = createPlot(parts.plot, options, scene.data);
+      this.#signature = signature;
+      this.observeResize(parts.plot);
+      return;
+    }
+    this.#plot.setSize(options.width ?? width, RIDE_GRAPH_HEIGHT);
+    this.#plot.setData(scene.data);
+  }
+
+  disconnectedCallback(): void {
+    this.disposePlot();
+  }
+
+  private observeResize(target: HTMLElement): void {
+    if (typeof ResizeObserver === "undefined") return;
+    this.#plotResize = new ResizeObserver(() => {
+      const width = target.clientWidth;
+      if (width > 0 && this.#plot !== null) {
+        this.#plot.setSize(Math.floor(width), RIDE_GRAPH_HEIGHT);
+      }
+    });
+    this.#plotResize.observe(target);
+  }
+
+  private disposePlot(): void {
+    if (this.#plotResize !== null) {
+      this.#plotResize.disconnect();
+      this.#plotResize = null;
+    }
+    if (this.#plot !== null) {
+      this.#plot.destroy();
+      this.#plot = null;
+    }
+    this.#signature = null;
+  }
+
+  private ensureParts(): RideGraphParts {
+    if (this.#parts !== null) return this.#parts;
+
+    const band = document.createElement("div");
+    band.className = "sb-ride-graph__band";
+
+    const rail = document.createElement("div");
+    rail.className = "sb-ride-graph__rail";
+
+    const switchHost = document.createElement("div");
+    switchHost.className = "sb-ride-graph__window";
+    switchHost.setAttribute("role", "group");
+
+    const btn10 = document.createElement("button");
+    btn10.type = "button";
+    btn10.className = "sb-ride-graph__window-button";
+    btn10.setAttribute("data-mode", "10min");
+    btn10.textContent = t("screens.workout.wide.window10");
+
+    const btnWhole = document.createElement("button");
+    btnWhole.type = "button";
+    btnWhole.className = "sb-ride-graph__window-button";
+    btnWhole.setAttribute("data-mode", "whole");
+    btnWhole.textContent = t("screens.workout.wide.windowWhole");
+
+    switchHost.append(btn10, btnWhole);
+    band.append(rail, switchHost);
+
+    const plot = document.createElement("div");
+    plot.className = "sb-ride-graph__plot";
+
+    this.replaceChildren(band, plot);
+    this.#parts = { band, rail, switchHost, btn10, btnWhole, plot };
+    return this.#parts;
+  }
+
+  private readonly onClick = (event: Event): void => {
+    const parts = this.#parts;
+    if (parts === null) return;
+    const target = event.target as Node | null;
+    if (target === null) return;
+    let requested: GraphWindowMode | null = null;
+    if (parts.btn10.contains(target)) requested = "10min";
+    else if (parts.btnWhole.contains(target)) requested = "whole";
+    if (requested === null || requested === this.#mode) return;
+    this.emit("sb-action", { name: RIDE_GRAPH_ACTION, mode: requested });
+  };
+}
+
+if (!customElements.get("sb-ride-graph")) {
+  customElements.define("sb-ride-graph", RideGraph);
+}

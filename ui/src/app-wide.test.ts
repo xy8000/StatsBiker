@@ -1,14 +1,21 @@
-// <sb-app-shell> wide composition tests (UI-18): at the ≥ 1200 px breakpoint
-// the home/choose routes render L01 Workouts inside the contract LaptopShell
-// (nav rail + wide ScreenHeader + content slot), set data-density="analysis"
-// on <html>, collapse the rail to its icon class between 1200 and 1440, and
-// keep the compact/medium composition untouched below 1200 px.
+// <sb-app-shell> wide composition tests (UI-18, UI-19): at the ≥ 1200 px
+// breakpoint the home/choose routes render L01 Workouts and the preRide route
+// renders L02 Ready to ride inside the contract LaptopShell (nav rail + wide
+// ScreenHeader + content slot), set data-density="analysis" on <html>, collapse
+// the rail to its icon class between 1200 and 1440, and keep the compact/medium
+// composition untouched below 1200 px.
 //
 // The viewport width is set through window.innerWidth (happy-dom's matchMedia
 // reads it) and a resize event; no clientWidth read happens in the shell.
 
 import { afterEach, describe, expect, it } from "vitest";
-import { WIDE_MEDIA_QUERY, WIDE_ROUTES, SbAppShell, isRoute } from "./app";
+import {
+  WIDE_FULL_BLEED_ROUTES,
+  WIDE_MEDIA_QUERY,
+  WIDE_ROUTES,
+  SbAppShell,
+  isRoute
+} from "./app";
 import { LaptopShell } from "./components/LaptopShell";
 import { NavRail } from "./components/NavRail";
 import { ScreenChooseWorkout } from "./screens/ChooseWorkout";
@@ -54,9 +61,11 @@ afterEach(() => {
 });
 
 describe("wide shell composition (UI-18)", () => {
-  it("declares home and choose as the wide routes at the 1200 px query", () => {
+  it("declares home, choose, preRide, workout and summary as the wide routes at the 1200 px query", () => {
     expect(WIDE_MEDIA_QUERY).toBe("(min-width: 1200px)");
-    expect([...WIDE_ROUTES]).toEqual(["home", "choose"]);
+    expect([...WIDE_ROUTES]).toEqual(["home", "choose", "preRide", "workout", "summary"]);
+    // L03 Ride is full bleed: no nav rail, no ScreenHeader (UI-20).
+    expect([...WIDE_FULL_BLEED_ROUTES]).toEqual(["workout"]);
     expect(isRoute("home")).toBe(true);
   });
 
@@ -168,11 +177,105 @@ describe("wide shell composition (UI-18)", () => {
     click(shell.querySelector(".sb-screen-choose-workout__wide-detail .sb-screen-choose-workout__detail-content > sb-button-primary"));
     await flush();
 
+    // preRide is the wide L02 route too (UI-19): the shell keeps the chrome.
     expect(shell.route).toBe("preRide");
     expect(shell.querySelector("sb-screen-pre-ride-check")).not.toBeNull();
+    expect(shell.querySelector("sb-laptop-shell")).not.toBeNull();
+    expect(shell.getAttribute("data-layout")).toBe("wide");
+    expect(document.documentElement.getAttribute("data-density")).toBe("analysis");
+
+    // GO (tap 3) leaves for the ride: L03 is the full-bleed wide route (UI-20)
+    // — the ride owns the canvas, so the LaptopShell and its rail step aside
+    // for the RideTopbar inside the screen.
+    click(shell.querySelector("sb-screen-pre-ride-check sb-button-primary"));
+    await flush();
+    await flush();
+
+    expect(shell.route).toBe("workout");
+    const ride = shell.querySelector("sb-screen-workout");
+    expect(ride).not.toBeNull();
+    expect(ride?.getAttribute("data-layout")).toBe("wide");
     expect(shell.querySelector("sb-laptop-shell")).toBeNull();
+    expect(shell.querySelector("sb-nav-rail")).toBeNull();
+    expect(shell.querySelector("sb-ride-topbar")).not.toBeNull();
+    expect(shell.querySelector("sb-ride-topbar h1")?.textContent).toBe("Sweet Spot 3 × 10");
+    expect(shell.querySelector("sb-chart-panel")).not.toBeNull();
+    expect(shell.getAttribute("data-layout")).toBe("wide");
+    expect(document.documentElement.getAttribute("data-density")).toBe("analysis");
+
+    // Leaving the ride route brings the LaptopShell back for the library route.
+    shell.navigate("choose");
+    await flush();
+    expect(shell.querySelector("sb-laptop-shell")).not.toBeNull();
+    expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
+  });
+
+  it("shows the L03 ride full-bleed at 1440 px and returns the compact 04 below 1200 px", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default", route: "workout" });
+    await flush();
+    await flush();
+
+    // Full bleed: no LaptopShell, no footer, the ride's own topbar.
+    expect(shell.getAttribute("data-layout")).toBe("wide");
+    expect(shell.querySelector("sb-laptop-shell")).toBeNull();
+    expect(shell.querySelector(".sb-app-shell__footer")).toBeNull();
+    const screen = shell.querySelector("sb-screen-workout");
+    expect(screen?.getAttribute("data-layout")).toBe("wide");
+    expect(screen?.querySelector("sb-ride-topbar")).not.toBeNull();
+    expect(screen?.querySelector("sb-chart-panel sb-ride-graph")).not.toBeNull();
+    expect(screen?.querySelector("sb-gauge")).toBeNull();
+    expect(document.documentElement.getAttribute("data-density")).toBe("analysis");
+
+    // Below the breakpoint the same screen renders the compact 04 composition
+    // and the shell brings its footer back.
+    resize(1024);
+    await flush();
     expect(shell.getAttribute("data-layout")).toBeNull();
     expect(document.documentElement.getAttribute("data-density")).toBe("workout");
+    const compact = shell.querySelector("sb-screen-workout");
+    expect(compact?.getAttribute("data-layout")).toBe("compact");
+    expect(compact?.querySelector("sb-gauge")).not.toBeNull();
+    expect(compact?.querySelector("sb-ride-topbar")).toBeNull();
+    expect(shell.querySelector(".sb-app-shell__footer")).not.toBeNull();
+  });
+
+  it("renders the preRide route as the wide L02 check inside the LaptopShell (UI-19)", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default", route: "preRide" });
+    await flush();
+
+    expect(shell.getAttribute("data-layout")).toBe("wide");
+    expect(document.documentElement.getAttribute("data-density")).toBe("analysis");
+    const laptop = shell.querySelector("sb-laptop-shell");
+    expect(laptop).not.toBeNull();
+    // The header lives in the shell: Ready to ride + the sensor/mode subtitle.
+    expect(laptop?.querySelector("sb-screen-header h1")?.textContent).toBe("Ready to ride");
+    expect(laptop?.querySelector(".sb-screen-header__subtitle")?.textContent).toBe(
+      "2 sensors ready · ERG"
+    );
+    // The back chevron is shown on L02 and follows the route table's back edge.
+    const back = laptop?.querySelector<HTMLButtonElement>(".sb-screen-header__back");
+    expect(back?.hidden).toBe(false);
+    // The rail marks Ride as the active section.
+    expect(
+      laptop?.querySelector(".sb-nav-rail__button[data-item='ride']")?.getAttribute("aria-current")
+    ).toBe("page");
+
+    // The library block is replaced by the wide check; the phone header is gone.
+    expect(shell.querySelector("sb-screen-home")).toBeNull();
+    const screen = shell.querySelector("sb-screen-pre-ride-check");
+    expect(screen).not.toBeNull();
+    expect(screen?.getAttribute("data-route")).toBe("preRide");
+    expect(screen?.getAttribute("data-layout")).toBe("wide");
+    expect(screen?.querySelector("sb-screen-header-phone")).toBeNull();
+    expect(screen?.querySelectorAll("sb-stepper")).toHaveLength(2);
+
+    // Back returns to the library (preRide -> choose).
+    click(back ?? null);
+    await flush();
+    expect(shell.route).toBe("choose");
+    expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
   });
 
   it("navigates to the library route from the Workouts nav item", async () => {
@@ -190,5 +293,99 @@ describe("wide shell composition (UI-18)", () => {
     click(shell.querySelector("sb-nav-rail .sb-nav-rail__button[data-item='history']"));
     await flush();
     expect(shell.route).toBe(before);
+  });
+
+  it("renders the summary route as the wide L04 Summary inside the LaptopShell (UI-21)", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default", route: "summary" });
+    await flush();
+    await flush();
+
+    expect(shell.getAttribute("data-layout")).toBe("wide");
+    expect(document.documentElement.getAttribute("data-density")).toBe("analysis");
+    const laptop = shell.querySelector("sb-laptop-shell");
+    expect(laptop).not.toBeNull();
+    // The header lives in the shell: Ride complete + the Quit text action.
+    expect(laptop?.querySelector("sb-screen-header h1")?.textContent).toBe("Ride complete");
+    expect(
+      laptop?.querySelector(".sb-screen-header__subtitle")?.textContent
+    ).toBe("");
+    // The rail returns on L04 with History active (dsn-alignment.md).
+    expect(
+      laptop?.querySelector(".sb-nav-rail__button[data-item='history']")?.getAttribute("aria-current")
+    ).toBe("page");
+
+    // The phone 05 composition is replaced by the L04 block, never duplicated.
+    expect(shell.querySelector("sb-screen-home")).toBeNull();
+    const screen = shell.querySelector("sb-screen-summary");
+    expect(screen).not.toBeNull();
+    expect(screen?.getAttribute("data-route")).toBe("summary");
+    expect(screen?.getAttribute("data-layout")).toBe("wide");
+    expect(screen?.querySelector("sb-screen-header-phone")).toBeNull();
+    expect(screen?.querySelector(".sb-screen-summary__wide-grid")).not.toBeNull();
+
+    // The graph is the wide RideGraph (summary variant) in the ChartPanel (Wide).
+    const panel = screen?.querySelector("sb-chart-panel");
+    expect(panel?.getAttribute("data-bp")).toBe("wide");
+    const graph = screen?.querySelector("sb-chart-panel sb-ride-graph");
+    expect(graph?.getAttribute("data-variant")).toBe("summary");
+    expect(graph?.querySelector(".sb-ride-graph__band")).toBeNull();
+    // The compact graph card is not attached.
+    expect(screen?.querySelector(".sb-screen-summary__plot")).toBeNull();
+
+    // Done routes home; the ride summary is still intact until the shell navigates.
+    const done = screen?.querySelector("sb-button-primary");
+    expect(done?.textContent?.trim()).toBe("Done");
+    click(done ?? null);
+    await flush();
+    expect(shell.route).toBe("home");
+    expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
+  });
+
+  it("hands a wide header action (Quit) to the mounted summary screen, which routes home", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default", route: "summary" });
+    await flush();
+    await flush();
+
+    const quit = shell.querySelector<HTMLButtonElement>(
+      "sb-laptop-shell sb-screen-header .sb-screen-header__action"
+    );
+    expect(quit?.hidden).toBe(false);
+    expect(quit?.textContent).toBe("Quit");
+    expect(quit?.getAttribute("aria-label")).toBe("Quit");
+
+    click(quit ?? null);
+    await flush();
+    await flush();
+
+    // The screen answered the header action and routed home; the next route
+    // carries no stale header action.
+    expect(shell.route).toBe("home");
+    expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
+    expect(
+      shell.querySelector<HTMLButtonElement>("sb-laptop-shell .sb-screen-header__action")?.hidden
+    ).toBe(true);
+  });
+
+  it("shows the summary L04 at 1440 px and returns the compact 05 below 1200 px", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default", route: "summary" });
+    await flush();
+    await flush();
+    expect(shell.querySelector("sb-screen-summary")?.getAttribute("data-layout")).toBe("wide");
+
+    resize(1024);
+    await flush();
+    await flush();
+    expect(shell.getAttribute("data-layout")).toBeNull();
+    expect(document.documentElement.getAttribute("data-density")).toBe("workout");
+    expect(shell.querySelector("sb-laptop-shell")).toBeNull();
+    const compact = shell.querySelector("sb-screen-summary");
+    expect(compact?.getAttribute("data-layout")).toBe("compact");
+    expect(compact?.querySelector("sb-screen-header-phone h1")?.textContent).toBe("Ride complete");
+    expect(compact?.querySelector(".sb-screen-summary__wide-grid")).toBeNull();
+    expect(compact?.querySelector(".sb-screen-summary__plot")).not.toBeNull();
+    expect(compact?.querySelector("sb-ride-graph")).toBeNull();
   });
 });

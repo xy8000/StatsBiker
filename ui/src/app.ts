@@ -85,13 +85,40 @@ export const WIDE_MEDIA_QUERY = "(min-width: 1200px)";
  * The routes that have a wide (laptop) block (UI-18…UI-21). UI-18 lands L01
  * Workouts on `home` and `choose`: the laptop has no Home, the library is the
  * entry (Q15 = a), so both routes mount the choose screen's wide block inside
- * the LaptopShell. The other routes keep their compact/medium composition
- * until their wide cards (UI-19…UI-21) add them here.
+ * the LaptopShell. UI-19 adds L02 Ready to ride on `preRide`. UI-20 adds L03
+ * Ride on `workout` (the full-screen ride, see WIDE_FULL_BLEED_ROUTES). UI-21
+ * adds L04 Summary on `summary` — inside the LaptopShell; the rail returns on
+ * L04.
  */
-export const WIDE_ROUTES: readonly RouteName[] = ["home", "choose"];
+export const WIDE_ROUTES: readonly RouteName[] = [
+  "home",
+  "choose",
+  "preRide",
+  "workout",
+  "summary"
+];
+
+/**
+ * The wide routes that own the whole canvas: L03 Ride is full screen — no nav
+ * rail, no ScreenHeader and no app footer (style-guide §19, laptop-ride-brief
+ * R5 "full-screen means the rail goes, not the exits"). The screen carries its
+ * own `RideTopbar`.
+ */
+export const WIDE_FULL_BLEED_ROUTES: readonly RouteName[] = ["workout"];
 
 /** The active nav item of the wide library (L01 Workouts). */
 const WIDE_NAV_ITEM = "workouts";
+
+/** The active nav item per wide route (L01: Workouts; L02: Ride; L04: History). */
+const WIDE_NAV_BY_ROUTE: Partial<Record<RouteName, string>> = {
+  home: WIDE_NAV_ITEM,
+  choose: WIDE_NAV_ITEM,
+  preRide: "ride",
+  summary: "history"
+};
+
+/** The wide routes that show the ScreenHeader back chevron (L02 Ready to ride). */
+const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide"];
 
 const SESSION_RUNNING = "running";
 const BACK_ACTION = "back";
@@ -156,6 +183,8 @@ export class SbAppShell extends SbElement {
   #parts: ShellParts | null = null;
   #laptopShell: LaptopShell | null = null;
   #wideSubtitle = "";
+  #wideActionLabel = "";
+  #wideActionName = "";
   #pollTimer: ReturnType<typeof setInterval> | null = null;
   #pollInFlight = false;
   #pollGeneration = 0;
@@ -182,6 +211,8 @@ export class SbAppShell extends SbElement {
     if (this.#booted && !isRoute(next)) return;
     this.#route = next;
     this.#wideSubtitle = "";
+    this.#wideActionLabel = "";
+    this.#wideActionName = "";
     this.reflectString("route", next);
     if (this.#connected) this.#applyDocumentTheme();
     this.requestRender();
@@ -341,15 +372,32 @@ export class SbAppShell extends SbElement {
   /**
    * Compact/medium: the screen host, error view and footer stack directly in
    * the shell (UI-06). Wide (≥ 1200 px and a wide route): they move into the
-   * content slot of the LaptopShell (nav rail + ScreenHeader + content).
+   * content slot of the LaptopShell (nav rail + ScreenHeader + content) — or,
+   * on a full-bleed ride route (L03, UI-20), the screen host fills the shell
+   * alone.
    */
   private applyLayout(wide: boolean, parts: ShellParts): void {
     if (wide) {
+      const route: RouteName = isRoute(this.#route) ? this.#route : "home";
+      if (WIDE_FULL_BLEED_ROUTES.includes(route)) {
+        if (this.firstElementChild !== parts.screenHost || parts.footer.parentElement !== null) {
+          this.replaceChildren(parts.screenHost, parts.errorView);
+        }
+        return;
+      }
       const laptop = this.ensureLaptopShell();
       laptop.applyProps({
-        title: t("screens.workouts.title"),
+        title:
+          route === "preRide"
+            ? t("screens.preRideCheck.title")
+            : route === "summary"
+              ? t("screens.summary.title")
+              : t("screens.workouts.title"),
         subtitle: this.#wideSubtitle,
-        activeNav: WIDE_NAV_ITEM
+        activeNav: WIDE_NAV_BY_ROUTE[route] ?? WIDE_NAV_ITEM,
+        back: WIDE_BACK_ROUTES.includes(route),
+        actionLabel: this.#wideActionLabel,
+        actionName: this.#wideActionName
       });
       if (this.firstElementChild !== laptop) this.replaceChildren(laptop);
       const slot = laptop.contentSlot;
@@ -358,7 +406,7 @@ export class SbAppShell extends SbElement {
       if (parts.footer.parentElement !== slot) slot.append(parts.footer);
       return;
     }
-    if (parts.screenHost.parentElement !== this) {
+    if (parts.screenHost.parentElement !== this || parts.footer.parentElement !== this) {
       this.replaceChildren(parts.screenHost, parts.errorView, parts.footer);
     }
   }
@@ -431,7 +479,9 @@ export class SbAppShell extends SbElement {
           route,
           navigate: (next) => this.navigate(next),
           wide: true,
-          setHeader: (title, subtitle) => this.#setWideHeader(title, subtitle)
+          setHeader: (title, subtitle) => this.#setWideHeader(title, subtitle),
+          setHeaderAction: (label, actionName) =>
+            this.#setWideHeaderAction(label, actionName)
         }
       : { route, navigate: (next) => this.navigate(next), wide: false };
     module.mount(host, ctx);
@@ -452,6 +502,16 @@ export class SbAppShell extends SbElement {
   #setWideHeader(title: string, subtitle: string): void {
     this.#wideSubtitle = subtitle;
     this.#laptopShell?.applyProps({ title, subtitle });
+  }
+
+  /** Update the wide LaptopShell header's text action (L04 Summary's Quit). */
+  #setWideHeaderAction(label: string, actionName: string): void {
+    this.#wideActionLabel = label ?? "";
+    this.#wideActionName = actionName ?? "";
+    this.#laptopShell?.applyProps({
+      actionLabel: this.#wideActionLabel,
+      actionName: this.#wideActionName
+    });
   }
 
   // ---- poll (NFR-09) -----------------------------------------------------
@@ -538,6 +598,18 @@ export class SbAppShell extends SbElement {
     // until their screens exist.
     if (name === NAV_RAIL_ACTION && item === WIDE_NAV_ITEM) {
       this.navigate("choose");
+      return;
+    }
+    // A wide header action (the LaptopShell's ScreenHeader, L04 Summary's
+    // `Quit`) sits outside the mounted screen: hand the event to the screen
+    // element's own listener, so the screen still owns what it means.
+    const node = event.target as Node | null;
+    const header = this.#laptopShell?.querySelector("sb-screen-header") ?? null;
+    if (node !== null && header !== null && header.contains(node)) {
+      const screenEl = this.#parts?.screenHost?.firstElementChild ?? null;
+      if (screenEl !== null) {
+        screenEl.dispatchEvent(new CustomEvent("sb-action", { detail, bubbles: true }));
+      }
     }
   };
 

@@ -1,7 +1,8 @@
-// <sb-screen-pre-ride-check> — 03 Pre-ride check (plan §3 order 14, UI-10;
-// PLT-15 tap 3 "GO", WKT-16, WKT-17, WKT-19, WKT-07, DEV-05, DEV-11, NFR-31).
+// <sb-screen-pre-ride-check> — 03 Pre-ride check (plan §3 order 14, UI-10)
+// and its wide L02 composition (order 23, UI-19; PLT-15 tap 3 "GO", WKT-16,
+// WKT-17, WKT-19, WKT-07, DEV-05, DEV-11, NFR-31).
 //
-// What the screen renders from the pre-ride read (`pre_ride_check`):
+// Compact/medium composition (UI-10):
 //   - the contract ScreenHeaderPhone (`Ready to ride` + back — the shell's
 //     route table follows `back` to `choose`); no action slot, no Settings link;
 //   - the plan summary: the workout name, and the duration with the WKT-07
@@ -30,6 +31,31 @@
 //     `{ name: "go", route: "workout", workoutId, controlMode }`; GO stays
 //     enabled with a missing metric (NFR-31).
 //
+// Wide L02 composition (UI-19, `data-layout="wide"` when `ScreenContext.wide`):
+//   - the same DTO, the same actions and the same plan/devices/mode blocks
+//     (moved into the wide columns, never duplicated); the ScreenHeaderPhone is
+//     not attached — the LaptopShell header carries `Ready to ride` and the
+//     `2 sensors ready · ERG` subtitle, reported through `setHeader`;
+//   - the check column (640): the two value rows of the phone become the
+//     contract `Stepper` instances — FTP (150–300 W, 5 W per step, WKT-16) and
+//     SCALE (the stored start scale, bounded by `scaleMinPercent` /
+//     `scaleMaxPercent`, 1 % per step, WKT-19) — followed by the effective FTP
+//     line and the MODE block; no `MAX HR` row in v0.1 (Q19 = a);
+//   - the plan panel and the devices block sit beside the check (488); the
+//     plan summary stays read-only (WKT-07), the devices keep the DeviceRow
+//     lines and the §8.6 sentences;
+//   - the steppers write through the settings command (`save_settings`,
+//     PLT-15: the laptop check is the one edit surface, one stored value behind
+//     both clients): a step immediately emits the new value as a patch and the
+//     re-rendered `effectiveFtpW` / `ftpIsDefault` come from the command's
+//     answer — the screen computes no domain figure (ADR-0006). A step is the
+//     WKT-16 confirmation; an explicit cancel (`sb-action { name: "cancel" }`
+//     or `cancelEdits()`, e.g. when leaving with a save still in flight)
+//     discards the pending edit and ignores its late answer without writing
+//     anything to the store. L02 has no cancel control (PLT-15 allows only GO,
+//     the mode control and the steppers), so cancel arrives as an action, not
+//     as a button (recorded in the PR body and ui/README.md).
+//
 // State lives in the module: `mount(root, ctx)` creates the element, fills it
 // from `preRideCheck()` and keeps the one read per mount; `update(dto)`
 // accepts a PreRideDto the shell or a test delivers; `unmount()` drops the
@@ -44,13 +70,16 @@ import { PrefRow } from "../components/PrefRow";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { SectionLabel } from "../components/SectionLabel";
 import { SegmentedControl, normaliseMode, type ControlMode } from "../components/SegmentedControl";
+import { Stepper } from "../components/Stepper";
 import { t, type StringKey } from "../copy/strings";
 import {
   preRideCheck,
+  saveSettings,
   toErrorDto,
   type DeviceLineDto,
   type ErrorDto,
-  type PreRideDto
+  type PreRideDto,
+  type SaveSettingsPatch
 } from "../ipc";
 import { SbElement } from "../lib/element";
 import { formatDuration, formatKj, formatPercent, formatWatts } from "../lib/format";
@@ -60,8 +89,26 @@ import type { ScreenContext } from "./screen";
 export const PRE_RIDE_ACTIONS = {
   go: "go",
   mode: "mode",
-  retry: "retry"
+  retry: "retry",
+  ftpDecrease: "ftpDecrease",
+  ftpIncrease: "ftpIncrease",
+  scaleDecrease: "scaleDecrease",
+  scaleIncrease: "scaleIncrease",
+  cancel: "cancel"
 } as const;
+
+/**
+ * The FTP stepper bounds (WKT-16; the `cmp / stepper` master's drawn range
+ * `150 – 300 W` and the style-guide §16 5 W step). `PreRideDto` carries no FTP
+ * bounds (the scale bounds arrive as `scaleMinPercent`/`scaleMaxPercent`);
+ * recorded as a contract gap for BE-01/BE-06.
+ */
+export const FTP_MIN_W = 150;
+export const FTP_MAX_W = 300;
+export const FTP_STEP_W = 5;
+
+/** One percent per step of the stored start scale (WKT-19: 1 % steps). */
+export const SCALE_STEP_PERCENT = 1;
 
 const MISSING_KEYS: Readonly<Record<string, StringKey>> = {
   control: "screens.preRideCheck.missing.control",
@@ -123,7 +170,8 @@ export function missingMetricLabel(metric: string): string {
 /**
  * The FTP value row's label: `FTP`, or `FTP · defaults to 200 W` while the
  * FTP in force is the 200 W default (WKT-16 — the label states the default
- * wherever a `% FTP` target is shown).
+ * wherever a `% FTP` target is shown). The wide FTP stepper reuses it as its
+ * label.
  */
 export function ftpRowLabel(dto: Pick<PreRideDto, "ftpIsDefault" | "ftpW">): string {
   const label = t("screens.preRideCheck.ftp");
@@ -136,6 +184,34 @@ export function scaleRowValue(
   dto: Pick<PreRideDto, "startScalePercent" | "effectiveFtpW">
 ): string {
   return `${formatPercent(dto.startScalePercent)} · ${t("screens.preRideCheck.effectiveFtp")} ${formatWatts(dto.effectiveFtpW)}`;
+}
+
+/** The bounds line of a wide stepper (`150 – 300 W`, `50 – 200 %`). */
+export function rangeLine(min: number, max: number, unit: string): string {
+  return `${min} – ${max} ${unit}`;
+}
+
+/** The effective FTP line of the wide check (WKT-19: the recomputed value). */
+export function effectiveFtpLine(dto: Pick<PreRideDto, "effectiveFtpW">): string {
+  return `${t("screens.preRideCheck.effectiveFtp")} ${formatWatts(dto.effectiveFtpW)}`;
+}
+
+/**
+ * The wide LaptopShell header subtitle (L02: `4 sensors ready · ERG`): the
+ * ready device count and the control mode in force, both from the DTO.
+ */
+export function preRideSubtitle(
+  dto: Pick<PreRideDto, "devices">,
+  mode: ControlMode
+): string {
+  const ready = dto.devices.filter((device) => device.ready).length;
+  const word =
+    ready === 1
+      ? t("screens.preRideCheck.sensorReadyOne")
+      : t("screens.preRideCheck.sensorReadyOther");
+  const modeLabel =
+    mode === "sim" ? t("components.segmentedControl.sim") : t("components.segmentedControl.erg");
+  return `${ready} ${word} · ${modeLabel}`;
 }
 
 /** One cell of the plan summary block. */
@@ -198,18 +274,63 @@ interface PreRideParts {
   errorView: EmptyState;
 }
 
+interface WideParts {
+  layout: HTMLDivElement;
+  grid: HTMLDivElement;
+  check: HTMLElement;
+  side: HTMLDivElement;
+  ftpStepper: Stepper;
+  scaleStepper: Stepper;
+  effective: HTMLParagraphElement;
+  saveError: HTMLParagraphElement;
+  actions: HTMLDivElement;
+}
+
+function clampValue(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
 export class ScreenPreRideCheck extends SbElement {
+  static observedAttributes = ["wide"];
+  static override booleanAttributes = ["wide"];
+
   #dto: PreRideDto | null = null;
   #error: ErrorDto | null = null;
   #modeOverride: ControlMode | null = null;
   #parts: PreRideParts | null = null;
+  #wide = false;
+  #appliedWide: boolean | null = null;
+  #wideParts: WideParts | null = null;
+  #pendingFtp: number | null = null;
+  #pendingScale: number | null = null;
+  #saveToken = 0;
+  #saveError: ErrorDto | null = null;
 
   /** Called when the error state's Retry action is pressed (set by mount). */
   retry: (() => void) | null = null;
 
+  /**
+   * Report the wide shell header copy (title, subtitle) when the DTO is on
+   * screen (set by mount from ScreenContext.setHeader; null in compact).
+   */
+  public setHeader: ((title: string, subtitle: string) => void) | null = null;
+
   constructor() {
     super();
     this.addEventListener("sb-action", this.onAction);
+  }
+
+  /** True when the screen draws its wide L02 composition (UI-19). */
+  get wide(): boolean {
+    return this.#wide;
+  }
+
+  set wide(value: boolean) {
+    const next = Boolean(value);
+    if (next === this.#wide) return;
+    this.#wide = next;
+    this.reflectBoolean("wide", next);
+    this.requestRender();
   }
 
   /** The PreRideDto the screen renders, or null while the read is in flight. */
@@ -221,6 +342,11 @@ export class ScreenPreRideCheck extends SbElement {
     this.#dto = value;
     if (value !== null) this.#error = null;
     this.#modeOverride = null;
+    // A fresh read supersedes any pending edit and its in-flight save.
+    this.#saveToken += 1;
+    this.#pendingFtp = null;
+    this.#pendingScale = null;
+    this.#saveError = null;
     this.requestRender();
   }
 
@@ -234,6 +360,21 @@ export class ScreenPreRideCheck extends SbElement {
     this.requestRender();
   }
 
+  /** The failed settings save of the wide steppers, or null. */
+  get saveError(): ErrorDto | null {
+    return this.#saveError;
+  }
+
+  /** The unconfirmed FTP value shown while a save is in flight, or null. */
+  get pendingFtp(): number | null {
+    return this.#pendingFtp;
+  }
+
+  /** The unconfirmed start-scale value shown while a save is in flight, or null. */
+  get pendingScale(): number | null {
+    return this.#pendingScale;
+  }
+
   /**
    * The control mode in force: the one-tap override of this visit, else the
    * mode the DTO carries (WKT-17: the mode a workout started in, carried
@@ -244,13 +385,32 @@ export class ScreenPreRideCheck extends SbElement {
     return normaliseMode(this.#dto?.controlMode);
   }
 
+  /**
+   * Discard the pending edit of the wide steppers without writing anything to
+   * the store (WKT-16: only an explicit cancel before confirmation discards the
+   * edit; the stored value stays untouched). A save already in flight is
+   * ignored when it answers.
+   */
+  cancelEdits(): void {
+    const changed =
+      this.#pendingFtp !== null || this.#pendingScale !== null || this.#saveError !== null;
+    this.#saveToken += 1;
+    this.#pendingFtp = null;
+    this.#pendingScale = null;
+    this.#saveError = null;
+    if (changed) this.requestRender();
+  }
+
   protected render(): void {
     this.classList.add("sb-screen-pre-ride-check");
+    this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
     const parts = this.ensureParts();
+    this.applyLayout(parts);
 
     if (this.#error !== null) {
       parts.body.hidden = true;
       parts.footer.hidden = true;
+      if (this.#wide) this.ensureWideParts().layout.hidden = true;
       parts.errorView.hidden = false;
       parts.errorView.applyProps({
         title: t("app.error.title"),
@@ -266,10 +426,17 @@ export class ScreenPreRideCheck extends SbElement {
     if (dto === null) {
       parts.body.hidden = true;
       parts.footer.hidden = true;
+      if (this.#wide) this.ensureWideParts().layout.hidden = true;
       return;
     }
-    parts.body.hidden = false;
-    parts.footer.hidden = false;
+    if (this.#wide) {
+      parts.body.hidden = true;
+      parts.footer.hidden = false;
+      this.ensureWideParts().layout.hidden = false;
+    } else {
+      parts.body.hidden = false;
+      parts.footer.hidden = false;
+    }
     this.renderDto(parts, dto);
   }
 
@@ -295,6 +462,49 @@ export class ScreenPreRideCheck extends SbElement {
       ...dto.missingMetrics.map((metric) => this.createMissingLine(metric))
     );
     parts.missing.hidden = dto.missingMetrics.length === 0;
+
+    if (this.#wide) this.renderWide(dto);
+  }
+
+  /** Fill the wide L02 steppers, the effective FTP line and the shell header. */
+  private renderWide(dto: PreRideDto): void {
+    const wide = this.ensureWideParts();
+    const wattUnit = t("components.stepper.unit");
+    const percentUnit = t("screens.preRideCheck.percentUnit");
+
+    wide.ftpStepper.applyProps({
+      label: ftpRowLabel(dto),
+      value: this.#pendingFtp ?? dto.ftpW,
+      unit: wattUnit,
+      bounds: rangeLine(FTP_MIN_W, FTP_MAX_W, wattUnit),
+      min: FTP_MIN_W,
+      max: FTP_MAX_W,
+      step: FTP_STEP_W,
+      decreaseName: PRE_RIDE_ACTIONS.ftpDecrease,
+      increaseName: PRE_RIDE_ACTIONS.ftpIncrease
+    });
+
+    wide.scaleStepper.applyProps({
+      label: t("screens.preRideCheck.scale"),
+      value: this.#pendingScale ?? dto.startScalePercent,
+      unit: percentUnit,
+      bounds: rangeLine(dto.scaleMinPercent, dto.scaleMaxPercent, percentUnit),
+      min: dto.scaleMinPercent,
+      max: dto.scaleMaxPercent,
+      step: SCALE_STEP_PERCENT,
+      decreaseName: PRE_RIDE_ACTIONS.scaleDecrease,
+      increaseName: PRE_RIDE_ACTIONS.scaleIncrease
+    });
+
+    wide.effective.textContent = effectiveFtpLine(dto);
+
+    wide.saveError.hidden = this.#saveError === null;
+    wide.saveError.textContent =
+      this.#saveError === null
+        ? ""
+        : `${t("screens.preRideCheck.saveFailed")} (${this.#saveError.message})`;
+
+    this.setHeader?.(t("screens.preRideCheck.title"), preRideSubtitle(dto, this.controlMode));
   }
 
   private createStat(cell: SummaryCell): HTMLLIElement {
@@ -347,6 +557,30 @@ export class ScreenPreRideCheck extends SbElement {
 
     line.append(dot, text);
     return line;
+  }
+
+  /** Put the compact body or the wide L02 columns under the host. */
+  private applyLayout(parts: PreRideParts): void {
+    if (this.#appliedWide === this.#wide) return;
+    if (this.#wide) {
+      const wide = this.ensureWideParts();
+      wide.check.append(
+        wide.ftpStepper,
+        wide.scaleStepper,
+        wide.effective,
+        wide.saveError,
+        parts.mode
+      );
+      wide.side.append(parts.plan, parts.devices);
+      wide.actions.append(parts.footer);
+      wide.grid.append(wide.check, wide.side);
+      wide.layout.append(wide.grid, wide.actions);
+      this.replaceChildren(wide.layout, parts.errorView);
+    } else {
+      parts.body.replaceChildren(parts.plan, parts.values, parts.mode, parts.devices);
+      this.replaceChildren(parts.header, parts.body, parts.footer, parts.errorView);
+    }
+    this.#appliedWide = this.#wide;
   }
 
   private ensureParts(): PreRideParts {
@@ -442,6 +676,104 @@ export class ScreenPreRideCheck extends SbElement {
     return this.#parts;
   }
 
+  /** Build the wide L02 columns once; applyLayout moves the shared blocks in. */
+  private ensureWideParts(): WideParts {
+    if (this.#wideParts !== null) return this.#wideParts;
+
+    const layout = document.createElement("div");
+    layout.className = "sb-screen-pre-ride-check__wide-layout";
+
+    const grid = document.createElement("div");
+    grid.className = "sb-screen-pre-ride-check__wide-grid";
+
+    const check = document.createElement("section");
+    check.className = "sb-screen-pre-ride-check__wide-check";
+
+    const side = document.createElement("div");
+    side.className = "sb-screen-pre-ride-check__wide-side";
+
+    const ftpStepper = document.createElement("sb-stepper") as Stepper;
+    ftpStepper.classList.add("sb-screen-pre-ride-check__wide-ftp");
+
+    const scaleStepper = document.createElement("sb-stepper") as Stepper;
+    scaleStepper.classList.add("sb-screen-pre-ride-check__wide-scale");
+
+    const effective = document.createElement("p");
+    effective.className = "sb-screen-pre-ride-check__effective-ftp";
+
+    const saveError = document.createElement("p");
+    saveError.className = "sb-screen-pre-ride-check__save-error";
+    saveError.setAttribute("role", "alert");
+    saveError.hidden = true;
+
+    const actions = document.createElement("div");
+    actions.className = "sb-screen-pre-ride-check__wide-actions";
+
+    this.#wideParts = {
+      layout,
+      grid,
+      check,
+      side,
+      ftpStepper,
+      scaleStepper,
+      effective,
+      saveError,
+      actions
+    };
+    return this.#wideParts;
+  }
+
+  /**
+   * Send one settings patch and re-render from the answer. The latest request
+   * wins (a fast double press sends two patches; only the newest answer lands).
+   */
+  private savePatch(patch: SaveSettingsPatch): void {
+    const token = ++this.#saveToken;
+    saveSettings(patch).then(
+      (dto) => {
+        if (token !== this.#saveToken) return;
+        this.#dto = dto;
+        this.#error = null;
+        this.#pendingFtp = null;
+        this.#pendingScale = null;
+        this.#saveError = null;
+        this.requestRender();
+      },
+      (error: unknown) => {
+        if (token !== this.#saveToken) return;
+        // The edit did not persist: fall back to the stored value on screen.
+        this.#pendingFtp = null;
+        this.#pendingScale = null;
+        this.#saveError = toErrorDto(error);
+        this.requestRender();
+      }
+    );
+  }
+
+  private changeFtp(delta: number): void {
+    const dto = this.#dto;
+    if (dto === null || !this.#wide) return;
+    const current = this.#pendingFtp ?? dto.ftpW;
+    const next = clampValue(current + delta, FTP_MIN_W, FTP_MAX_W);
+    if (next === current) return;
+    this.#pendingFtp = next;
+    this.#saveError = null;
+    this.requestRender();
+    this.savePatch({ ftpW: next });
+  }
+
+  private changeScale(delta: number): void {
+    const dto = this.#dto;
+    if (dto === null || !this.#wide) return;
+    const current = this.#pendingScale ?? dto.startScalePercent;
+    const next = clampValue(current + delta, dto.scaleMinPercent, dto.scaleMaxPercent);
+    if (next === current) return;
+    this.#pendingScale = next;
+    this.#saveError = null;
+    this.requestRender();
+    this.savePatch({ startScalePercent: next });
+  }
+
   private readonly onAction = (event: Event): void => {
     // Our own re-emit (the route-carrying go action, the mode change) bubbles
     // back to the host; ignore it so the screen never answers itself.
@@ -449,6 +781,7 @@ export class ScreenPreRideCheck extends SbElement {
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== "object" || detail === null) return;
     const name = (detail as { name?: unknown }).name;
+    const delta = (detail as { delta?: unknown }).delta;
 
     switch (name) {
       case PRE_RIDE_ACTIONS.mode: {
@@ -461,6 +794,25 @@ export class ScreenPreRideCheck extends SbElement {
         this.emit("sb-action", { name: PRE_RIDE_ACTIONS.mode, mode: next, controlMode: next });
         break;
       }
+      case PRE_RIDE_ACTIONS.ftpDecrease:
+        this.changeFtp(typeof delta === "number" && Number.isFinite(delta) ? delta : -FTP_STEP_W);
+        break;
+      case PRE_RIDE_ACTIONS.ftpIncrease:
+        this.changeFtp(typeof delta === "number" && Number.isFinite(delta) ? delta : FTP_STEP_W);
+        break;
+      case PRE_RIDE_ACTIONS.scaleDecrease:
+        this.changeScale(
+          typeof delta === "number" && Number.isFinite(delta) ? delta : -SCALE_STEP_PERCENT
+        );
+        break;
+      case PRE_RIDE_ACTIONS.scaleIncrease:
+        this.changeScale(
+          typeof delta === "number" && Number.isFinite(delta) ? delta : SCALE_STEP_PERCENT
+        );
+        break;
+      case PRE_RIDE_ACTIONS.cancel:
+        this.cancelEdits();
+        break;
       case PRE_RIDE_ACTIONS.go: {
         const dto = this.#dto;
         if (dto === null) break;
@@ -509,6 +861,8 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   screen.className = "sb-screen sb-screen-pre-ride-check";
   screen.setAttribute("data-route", ctx.route);
   screen.retry = () => load(screen);
+  screen.setHeader = ctx.setHeader ?? null;
+  screen.wide = ctx.wide === true;
   active = screen;
   root.replaceChildren(screen);
   load(screen);
@@ -524,6 +878,8 @@ export function update(dto: unknown): void {
 export function unmount(): void {
   if (active === null) return;
   active.retry = null;
+  active.setHeader = null;
+  active.cancelEdits();
   active.remove();
   active = null;
 }

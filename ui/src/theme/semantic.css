@@ -120,6 +120,22 @@
   --action-disabled-weight: 600;
 }
 
+/* ---- zone fills (style-guide §13 rules 6–7, LIVE-03) ---------------------
+ * The plan area of the live graph (UI-20) is the block's zone token at 20 %
+ * opacity over the surface — "muted, not neon" — broken exactly at a zone
+ * boundary. The fill is painted by the chart library on a canvas, which takes
+ * resolved colours only, so each zone gets the same hex as zone.zN at 0.2
+ * alpha here; the zone palette is identical in both themes. */
+:root {
+  --zone-z1-fill: rgba(110, 122, 138, 0.2);
+  --zone-z2-fill: rgba(93, 158, 153, 0.2);
+  --zone-z3-fill: rgba(123, 167, 107, 0.2);
+  --zone-z4-fill: rgba(196, 165, 95, 0.2);
+  --zone-z5-fill: rgba(197, 138, 99, 0.2);
+  --zone-z6-fill: rgba(181, 103, 100, 0.2);
+  --zone-z7-fill: rgba(140, 123, 189, 0.2);
+}
+
 /* ---- theme-scoped semantic colours -------------------------------------- */
 :root,
 [data-theme="dark"] {

@@ -163,6 +163,32 @@ export const setRepeats = (count: number) =>
 export const preRideCheck = () => invoke<PreRideDto>("pre_ride_check");
 
 /**
+ * The athlete values the laptop L02 check edits (UI-19; PLT-15, WKT-16,
+ * WKT-19): a partial patch of the FTP in watts and the stored start scale in
+ * percent. At least one value is set.
+ */
+export interface SaveSettingsPatch {
+  readonly ftpW?: number;
+  readonly startScalePercent?: number;
+}
+
+/**
+ * Write the athlete values the laptop check edits (UI-19, PLT-15: the laptop
+ * check is the one edit surface, one stored value behind both clients) and
+ * get the rebuilt pre-ride DTO back. The core recomputes `effectiveFtpW` and
+ * `ftpIsDefault` from the stored values, so the screen re-renders from this
+ * answer and computes nothing itself (ADR-0006).
+ *
+ * Recorded contract gap: BE-06 fixes the command name `save_settings`, but
+ * sb-ipc has no settings DTO yet (BE-01 lands the settings port) — the request
+ * is a partial patch and the answer is the PreRideDto the check renders; a
+ * follow-up RC card adds the typed DTO and this signature switches to the
+ * generated type.
+ */
+export const saveSettings = (patch: SaveSettingsPatch) =>
+  invoke<PreRideDto>("save_settings", { ...patch });
+
+/**
  * The ride summary read (UI-15; WKT-23, RC-03): the statistics, the seven
  * zones with the Sweet Spot band, the interval table, the ride graph, the
  * devices used and the sync state per destination. The command name is the
