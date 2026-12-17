@@ -234,3 +234,79 @@
   padding-block: var(--space-6);
   padding-inline: var(--grid-margin);
 }
+
+/* ---- Ride graph (UI-16, WKT-23, style-guide §13) ------------------------- */
+
+/* The compact graph sits in the raised card of the 05 master; the height is
+ * the master's 164 px and the plot width is measured from this card and
+ * handed to uPlot (fluid, NFR-63). */
+.sb-screen-summary__graph {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background-color: var(--color-bg-raised);
+  border-radius: var(--radius-md);
+  min-inline-size: 0;
+}
+
+.sb-screen-summary__plot {
+  inline-size: 100%;
+  min-inline-size: 0;
+  block-size: 164px;
+}
+
+/* The devices used line: one DeviceChip per device, wrapping on the phone. */
+.sb-screen-summary__devices,
+.sb-screen-summary__sync {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.sb-screen-summary__device-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-inline-size: 0;
+}
+
+.sb-screen-summary__device {
+  display: flex;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+}
+
+/* The sync state rows: the destination at the start, its StatusChip at the
+ * end — a never-configured destination reads `Not configured`, never an
+ * error (WKT-23). */
+.sb-screen-summary__sync-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-inline-size: 0;
+}
+
+.sb-screen-summary__sync-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.sb-screen-summary__sync-destination {
+  /* type.body.small 13/400/18 (style-guide §3). */
+  font-size: var(--type-body-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}

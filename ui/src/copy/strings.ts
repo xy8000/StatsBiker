@@ -524,6 +524,33 @@ export const strings = {
         avgW: "Avg W",
         avgCadence: "Avg cadence",
         avgHr: "Avg HR"
+      },
+      // UI-16 (WKT-23, Q25 = a): the ride graph's two axis titles (units in
+      // the title, style-guide §10 rule 4), the devices-used line (the
+      // DEV-04 role words beside the peripheral name, e.g. `Trainer · Kickr`)
+      // and the sync state per destination (SYNC-07). v0.1 reaches only
+      // `notConfigured`; the other words are the SYNC-07 states for v0.4.
+      graph: {
+        label: "Ride graph",
+        powerAxis: "Power (W)",
+        heartRateAxis: "Heart rate (bpm)"
+      },
+      devicesUsed: "Devices used",
+      deviceRole: {
+        control: "Trainer",
+        power: "Power",
+        cadence: "Cadence",
+        heartRate: "Heart rate",
+        speed: "Speed"
+      },
+      syncLabel: "Sync",
+      syncState: {
+        notConfigured: "Not configured",
+        queued: "Queued",
+        uploading: "Uploading",
+        synced: "Synced",
+        conflict: "Conflict",
+        failed: "Failed"
       }
     }
   }

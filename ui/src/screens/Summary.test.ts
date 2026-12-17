@@ -10,7 +10,7 @@
 // The token lint scans this file too (it sits under ui/src), so it carries no
 // colour literal and no custom-property reference.
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import summaryFixture from "../../tests/fixtures/summary.json";
 import { t } from "../copy/strings";
 import { createFixtureTransport } from "../fixtures/transport";
@@ -19,15 +19,25 @@ import {
   INTERVAL_COLUMNS,
   ScreenSummary,
   SUMMARY_ACTIONS,
+  SUMMARY_GRAPH_FALLBACK_WIDTH,
+  SUMMARY_GRAPH_HEIGHT,
+  deviceChipLabel,
   intervalCells,
-  sweetSpotLine,
+  summaryDeviceRoleLabel,
+  summaryGraphData,
+  summaryGraphOptions,
+  summaryGraphPresence,
+  summaryHeartRateRange,
   summaryStats,
+  sweetSpotLine,
+  syncStateLabel,
   zoneBarSegments,
   zoneRowView,
   zoneTitle
 } from "./Summary";
 import * as Summary from "./Summary";
 import type { ScreenContext } from "./screen";
+import { setPlotDriver, type PlotData, type PlotOptions } from "../ride/uplot";
 
 const flush = async (turns = 20): Promise<void> => {
   for (let i = 0; i < turns; i += 1) await Promise.resolve();
@@ -80,10 +90,35 @@ async function renderDto(dto: SummaryDto): Promise<ScreenSummary> {
   return screen;
 }
 
+interface CapturedPlot {
+  target: HTMLElement;
+  options: PlotOptions;
+  data: PlotData;
+  setData: ReturnType<typeof vi.fn>;
+  setSize: ReturnType<typeof vi.fn>;
+  destroy: ReturnType<typeof vi.fn>;
+}
+
+let plots: CapturedPlot[] = [];
+
+beforeEach(() => {
+  plots = [];
+  setPlotDriver({
+    create(target, options, data) {
+      const setData = vi.fn();
+      const setSize = vi.fn();
+      const destroy = vi.fn();
+      plots.push({ target, options, data, setData, setSize, destroy });
+      return { setData, setSize, destroy };
+    }
+  });
+});
+
 afterEach(() => {
   Summary.unmount();
   document.body.replaceChildren();
   setTransport(null);
+  setPlotDriver(null);
 });
 
 describe("summary read", () => {
@@ -421,6 +456,217 @@ describe("summary interval table (WKT-23)", () => {
   });
 });
 
+describe("summary ride graph (UI-16, WKT-23, style-guide §13)", () => {
+  it("configures two y-axes: Power (W) from 0 W and Heart rate (bpm) over the observed range", async () => {
+    const screen = await renderDto(fixtureDto());
+    expect(plots).toHaveLength(1);
+    const plot = plots[0];
+    if (plot === undefined) throw new Error("plot was not created");
+
+    const axes = plot.options.axes ?? [];
+    // x axis + exactly two y axes (no third axis).
+    expect(axes).toHaveLength(3);
+    const yAxes = axes.filter((axis) => axis.side === 1 || axis.side === 3);
+    expect(yAxes).toHaveLength(2);
+
+    const powerAxis = axes.find((axis) => axis.scale === "power");
+    expect(powerAxis?.side).toBe(3);
+    expect(powerAxis?.label).toBe("Power (W)");
+    // Horizontal gridlines on the power axis only (style-guide §10 rule 3).
+    expect(powerAxis?.grid?.show).toBe(true);
+
+    const hrAxis = axes.find((axis) => axis.scale === "hr");
+    expect(hrAxis?.side).toBe(1);
+    expect(hrAxis?.label).toBe("Heart rate (bpm)");
+    expect(hrAxis?.grid?.show).toBe(false);
+
+    // Left axis starts at 0 W; right axis spans the observed HR range.
+    expect(plot.options.scales?.power?.range).toEqual([0, null]);
+    expect(plot.options.scales?.hr?.range).toEqual([121, 152]);
+
+    // x = ride seconds, then the power and heart-rate columns.
+    expect(plot.options.series).toHaveLength(3);
+    expect(plot.options.series.map((series) => series.scale)).toEqual([
+      undefined,
+      "power",
+      "hr"
+    ]);
+    expect(plot.data).toHaveLength(3);
+    expect(plot.data[0]).toEqual([0, 300, 600, 900, 1200, 1500, 1800, 2100, 2400, 2700, 3000]);
+    expect(plot.data[1]).toEqual([142, 176, 204, 201, 158, 207, 198, 162, 205, 131, 108]);
+    expect(plot.data[2]).toEqual([121, 134, 146, 149, 141, 151, 150, 145, 152, 138, 133]);
+
+    // No cadence trace and no cadence axis anywhere in the chart config.
+    for (const series of plot.options.series) {
+      expect(`${series.label ?? ""} ${series.scale ?? ""}`.toLowerCase()).not.toContain(
+        "cadence"
+      );
+    }
+    for (const axis of axes) {
+      expect(`${String(axis.label ?? "")} ${axis.scale ?? ""}`.toLowerCase()).not.toContain(
+        "cadence"
+      );
+    }
+
+    expect(plot.options.width).toBe(SUMMARY_GRAPH_FALLBACK_WIDTH);
+    expect(plot.options.height).toBe(SUMMARY_GRAPH_HEIGHT);
+    const container = screen.querySelector(".sb-screen-summary__plot");
+    expect(container?.getAttribute("role")).toBe("img");
+    expect(container?.getAttribute("data-series")).toBe("power hr");
+    expect(plot.target).toBe(container);
+  });
+
+  it("renders the power trace only when the heart-rate series is null", async () => {
+    const dto = fixtureDto();
+    dto.graph.points = dto.graph.points.map((point) => ({ ...point, heartRateBpm: null }));
+    dto.graph.minHeartRateBpm = null;
+    dto.graph.maxHeartRateBpm = null;
+
+    const screen = await renderDto(dto);
+    expect(plots).toHaveLength(1);
+    const plot = plots[0];
+    if (plot === undefined) throw new Error("plot was not created");
+
+    const yAxes = (plot.options.axes ?? []).filter(
+      (axis) => axis.side === 1 || axis.side === 3
+    );
+    expect(yAxes.map((axis) => axis.scale)).toEqual(["power"]);
+    expect(yAxes.map((axis) => axis.label)).toEqual(["Power (W)"]);
+    expect(plot.options.series.map((series) => series.scale)).toEqual([undefined, "power"]);
+    expect(plot.options.scales?.hr).toBeUndefined();
+    expect(plot.data).toHaveLength(2);
+    expect(screen.querySelector(".sb-screen-summary__plot")?.getAttribute("data-series")).toBe(
+      "power"
+    );
+  });
+
+  it("attaches no graph block when the graph has no samples", async () => {
+    const dto = fixtureDto();
+    dto.graph = {
+      points: [],
+      minPowerW: null,
+      maxPowerW: null,
+      minHeartRateBpm: null,
+      maxHeartRateBpm: null
+    };
+    const screen = await renderDto(dto);
+    expect(screen.querySelector(".sb-screen-summary__graph")).toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__plot")).toBeNull();
+    expect(plots).toHaveLength(0);
+    // The rest of the summary is still there.
+    expect(screen.querySelectorAll(".sb-screen-summary__stat")).toHaveLength(6);
+  });
+
+  it("destroys the plot on re-render and when the screen leaves the DOM", async () => {
+    const screen = await renderDto(fixtureDto());
+    expect(plots).toHaveLength(1);
+    const first = plots[0];
+    screen.dto = withDto({ rideId: "ride-02" });
+    await flush();
+    expect(first?.destroy).toHaveBeenCalledTimes(1);
+    expect(plots).toHaveLength(2);
+
+    const second = plots[1];
+    screen.remove();
+    expect(second?.destroy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("summary devices used line (UI-16, WKT-23)", () => {
+  it("shows every device from the summary as a DeviceChip labelled role · name", async () => {
+    const screen = await renderDto(fixtureDto());
+    const chips = [...screen.querySelectorAll("sb-device-chip")];
+    expect(chips).toHaveLength(2);
+    expect(
+      chips.map((chip) => chip.querySelector(".sb-device-chip__label")?.textContent)
+    ).toEqual(["Trainer · Wahoo Kickr", "Heart rate · Garmin HRM"]);
+    const items = [...screen.querySelectorAll(".sb-screen-summary__device")];
+    expect(items.map((item) => item.getAttribute("data-role"))).toEqual([
+      "control",
+      "heartRate"
+    ]);
+    expect(items.map((item) => item.getAttribute("data-device"))).toEqual([
+      "ble:aa:bb:cc:dd:ee:ff",
+      "ble:11:22:33:44:55:66"
+    ]);
+  });
+
+  it("attaches no devices block when the summary lists no device", async () => {
+    const screen = await renderDto(withDto({ devices: [] }));
+    expect(screen.querySelector(".sb-screen-summary__devices")).toBeNull();
+    expect(screen.querySelectorAll("sb-device-chip")).toHaveLength(0);
+    expect(screen.querySelectorAll(".sb-screen-summary__stat")).toHaveLength(6);
+  });
+
+  it("labels a role with the catalogue word, keeps an unknown role and drops an empty name", () => {
+    expect(summaryDeviceRoleLabel("control")).toBe("Trainer");
+    expect(summaryDeviceRoleLabel("heartRate")).toBe("Heart rate");
+    expect(summaryDeviceRoleLabel("source")).toBe("source");
+    expect(deviceChipLabel({ role: "control", name: "Kickr" })).toBe("Trainer · Kickr");
+    expect(deviceChipLabel({ role: "control", name: "  " })).toBe("Trainer");
+    expect(deviceChipLabel({ role: "source", name: "Zwift" })).toBe("source · Zwift");
+  });
+});
+
+describe("summary sync state rows (UI-16, WKT-23, SYNC-07)", () => {
+  it("shows the destination with a StatusChip reading not configured, never an error", async () => {
+    const screen = await renderDto(fixtureDto());
+    const rows = [...screen.querySelectorAll(".sb-screen-summary__sync-row")];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.getAttribute("data-destination")).toBe("Intervals.icu");
+    expect(rows[0]?.getAttribute("data-state")).toBe("notConfigured");
+    expect(
+      rows[0]?.querySelector(".sb-screen-summary__sync-destination")?.textContent
+    ).toBe("Intervals.icu");
+
+    const chip = rows[0]?.querySelector("sb-status-chip");
+    expect(chip).not.toBeNull();
+    expect(chip?.querySelector(".sb-status-chip__label")?.textContent).toBe("Not configured");
+    expect((chip?.textContent ?? "").toLowerCase()).toContain("not configured");
+
+    const text = (screen.querySelector(".sb-screen-summary__sync")?.textContent ?? "").toLowerCase();
+    expect(text).toContain("not configured");
+    expect(text).not.toContain("error");
+    expect(text).not.toContain("failed");
+    expect(text).not.toContain("conflict");
+  });
+
+  it("renders one row per destination in the summary's order", async () => {
+    const screen = await renderDto(
+      withDto({
+        sync: [
+          { destination: "Intervals.icu", state: "notConfigured" },
+          { destination: "Strava", state: "notConfigured" }
+        ]
+      })
+    );
+    const rows = [...screen.querySelectorAll(".sb-screen-summary__sync-row")];
+    expect(rows.map((row) => row.getAttribute("data-destination"))).toEqual([
+      "Intervals.icu",
+      "Strava"
+    ]);
+    expect(
+      rows.map((row) => row.querySelector(".sb-status-chip__label")?.textContent)
+    ).toEqual(["Not configured", "Not configured"]);
+  });
+
+  it("attaches no sync block when the summary lists no destination", async () => {
+    const screen = await renderDto(withDto({ sync: [] }));
+    expect(screen.querySelector(".sb-screen-summary__sync")).toBeNull();
+    expect(screen.querySelector("sb-status-chip")).toBeNull();
+  });
+
+  it("maps the SYNC-07 state words and prints an unknown word as-is", () => {
+    expect(syncStateLabel("notConfigured")).toBe("Not configured");
+    expect(syncStateLabel("synced")).toBe("Synced");
+    expect(syncStateLabel("queued")).toBe("Queued");
+    expect(syncStateLabel("uploading")).toBe("Uploading");
+    expect(syncStateLabel("conflict")).toBe("Conflict");
+    expect(syncStateLabel("failed")).toBe("Failed");
+    expect(syncStateLabel("paused")).toBe("paused");
+  });
+});
+
 describe("summary Quit and Done (PLT-16, DATA-02, WKT-23)", () => {
   it("shows Quit in the header and Done as the one primary once finalised", async () => {
     setTransport(createFixtureTransport("default"));
@@ -648,6 +894,122 @@ describe("summary helpers", () => {
       "avgCadence",
       "avgHr"
     ]);
+  });
+});
+
+describe("summary graph helpers (UI-16)", () => {
+  it("reports which traces the graph carries", () => {
+    expect(summaryGraphPresence(fixtureDto().graph)).toEqual({ power: true, heartRate: true });
+    expect(
+      summaryGraphPresence({
+        points: [{ tMs: 0, powerW: 120, heartRateBpm: null }],
+        minPowerW: 120,
+        maxPowerW: 120,
+        minHeartRateBpm: null,
+        maxHeartRateBpm: null
+      })
+    ).toEqual({ power: true, heartRate: false });
+    expect(
+      summaryGraphPresence({
+        points: [{ tMs: 0, powerW: null, heartRateBpm: null }],
+        minPowerW: null,
+        maxPowerW: null,
+        minHeartRateBpm: null,
+        maxHeartRateBpm: null
+      })
+    ).toEqual({ power: false, heartRate: false });
+  });
+
+  it("turns the graph points into aligned ride-relative seconds plus trace columns", () => {
+    const data = summaryGraphData(fixtureDto().graph);
+    expect(data).toHaveLength(3);
+    expect(data[0]).toEqual([0, 300, 600, 900, 1200, 1500, 1800, 2100, 2400, 2700, 3000]);
+    expect(data[1]).toEqual([142, 176, 204, 201, 158, 207, 198, 162, 205, 131, 108]);
+    expect(data[2]).toEqual([121, 134, 146, 149, 141, 151, 150, 145, 152, 138, 133]);
+
+    const powerOnly = summaryGraphData({
+      points: [
+        { tMs: 0, powerW: 100, heartRateBpm: null },
+        { tMs: 1000, powerW: null, heartRateBpm: null }
+      ],
+      minPowerW: 100,
+      maxPowerW: 100,
+      minHeartRateBpm: null,
+      maxHeartRateBpm: null
+    });
+    expect(powerOnly).toEqual([[0, 1], [100, null]]);
+  });
+
+  it("spans the right axis over the observed HR range and widens a flat range", () => {
+    expect(summaryHeartRateRange(fixtureDto().graph)).toEqual([121, 152]);
+    expect(
+      summaryHeartRateRange({
+        points: [{ tMs: 0, powerW: 100, heartRateBpm: 140 }],
+        minPowerW: 100,
+        maxPowerW: 100,
+        minHeartRateBpm: null,
+        maxHeartRateBpm: null
+      })
+    ).toEqual([139, 141]);
+    // Flat observed range (140..140) is widened by one bpm on each side.
+    expect(
+      summaryHeartRateRange({
+        points: [{ tMs: 0, powerW: 100, heartRateBpm: 140 }],
+        minPowerW: 100,
+        maxPowerW: 100,
+        minHeartRateBpm: 140,
+        maxHeartRateBpm: 140
+      })
+    ).toEqual([139, 141]);
+  });
+
+  it("returns null options for a graph with no sample and drops the HR axis when HR is null", () => {
+    expect(
+      summaryGraphOptions(
+        {
+          points: [],
+          minPowerW: null,
+          maxPowerW: null,
+          minHeartRateBpm: null,
+          maxHeartRateBpm: null
+        },
+        342
+      )
+    ).toBeNull();
+
+    const options = summaryGraphOptions(
+      {
+        points: [
+          { tMs: 0, powerW: 100, heartRateBpm: null },
+          { tMs: 60000, powerW: 200, heartRateBpm: null }
+        ],
+        minPowerW: 100,
+        maxPowerW: 200,
+        minHeartRateBpm: null,
+        maxHeartRateBpm: null
+      },
+      320
+    );
+    if (options === null) throw new Error("expected plot options");
+    expect(options.width).toBe(320);
+    expect(options.height).toBe(SUMMARY_GRAPH_HEIGHT);
+    expect(options.series.map((series) => series.scale)).toEqual([undefined, "power"]);
+    expect((options.axes ?? []).map((axis) => axis.scale)).toEqual(["x", "power"]);
+    expect(options.scales?.power?.range).toEqual([0, null]);
+  });
+
+  it("formats the x axis tick values as mm:ss", () => {
+    const options = summaryGraphOptions(fixtureDto().graph, 342);
+    const xAxis = (options?.axes ?? []).find((axis) => axis.scale === "x");
+    const values = xAxis?.values;
+    expect(typeof values).toBe("function");
+    if (typeof values !== "function") throw new Error("x axis values formatter missing");
+    // DynamicValues signature: (u, splits, axisIdx, foundSpace, foundIncr).
+    const formatted = (values as unknown as (u: unknown, splits: number[]) => unknown[])(
+      null,
+      [0, 600, 3000]
+    );
+    expect(formatted).toEqual(["00:00", "10:00", "50:00"]);
   });
 });
 
