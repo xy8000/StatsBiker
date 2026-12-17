@@ -86,6 +86,18 @@ impl Pause {
         self.paused.map(|p| p.resume_target)
     }
 
+    /// Milliseconds left in the 5 s resume lead-in at `mono_now` on the
+    /// monotonic clock — the live read model's `leadInRemainingMs` (LIVE-12).
+    /// 0 when no lead-in runs, and 0 once the lead-in has reached its end even
+    /// before the next [`Pause::tick`] clears it: the countdown runs to zero
+    /// and never goes negative.
+    pub fn lead_in_remaining(&self, mono_now: Millis) -> i64 {
+        match self.lead_in_ends {
+            Some(end) => end.as_millis().saturating_sub(mono_now.as_millis()).max(0),
+            None => 0,
+        }
+    }
+
     /// Pausing twice is a no-op, not an error: the athlete may tap twice.
     pub fn on_pause(&mut self, current_target: Watt) -> Paused {
         if let Some(p) = self.paused {
@@ -163,6 +175,36 @@ mod tests {
             Some(PauseEvent::LeadInComplete)
         );
         assert!(!pause.suppresses_prompts());
+    }
+
+    #[test]
+    fn the_lead_in_remaining_counts_down_to_zero_and_stays_there() {
+        let mut pause = Pause::new();
+        assert_eq!(pause.lead_in_remaining(Millis::from_millis(1_000)), 0);
+
+        pause.on_pause(watts(200));
+        assert_eq!(pause.lead_in_remaining(Millis::from_millis(1_000)), 0);
+
+        pause.on_resume(Millis::from_millis(10_000)).unwrap();
+        assert_eq!(
+            pause.lead_in_remaining(Millis::from_millis(10_000)),
+            5_000,
+            "5 s lead-in at Continue"
+        );
+        assert_eq!(pause.lead_in_remaining(Millis::from_millis(12_500)), 2_500);
+        assert_eq!(
+            pause.lead_in_remaining(Millis::from_millis(15_000)),
+            0,
+            "zero at the end, before the tick clears it"
+        );
+        assert_eq!(
+            pause.lead_in_remaining(Millis::from_millis(20_000)),
+            0,
+            "never negative while the clear is overdue"
+        );
+
+        pause.tick(Millis::from_millis(15_000));
+        assert_eq!(pause.lead_in_remaining(Millis::from_millis(16_000)), 0);
     }
 
     #[test]

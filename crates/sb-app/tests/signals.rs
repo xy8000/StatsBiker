@@ -250,6 +250,8 @@ fn a_work_phase_notice_raises_no_tone_signal_and_a_warmup_does() {
 fn the_flow_emits_wkt21_signals_through_the_ride_clock() {
     // Flow-level acceptance through the public WorkoutFlow API: a 20 s block
     // followed by a 15 s block, driven by the manual clock and testkit doubles.
+    // Every signal reaches the caller in the snapshot's live read model,
+    // exactly once (BE-04's per-poll list).
     let workout = template(&[
         ("Work 20 s", SegmentKind::Work, 20),
         ("Short 15 s", SegmentKind::Recovery, 15),
@@ -269,37 +271,45 @@ fn the_flow_emits_wkt21_signals_through_the_ride_clock() {
     assert_eq!(flow.state(), SessionState::Running);
 
     // The first block starts: no signal yet.
-    assert!(flow.poll_signals().is_empty());
+    assert!(signals_of(&mut flow).is_empty());
     // Cross into the last four seconds of the 20 s interval.
     clock.advance_ms(16_000);
-    let countdown = flow.poll_signals();
+    let countdown = signals_of(&mut flow);
     assert_eq!(kinds(&countdown), vec![SignalKind::CountdownStart]);
     assert_eq!(countdown[0].countdown_ms, Some(4_000));
     assert_eq!(countdown[0].beep_interval_ms, Some(1_000));
     // Re-polling does not replay it.
-    assert!(flow.poll_signals().is_empty());
+    assert!(signals_of(&mut flow).is_empty());
 
     // The boundary at 20 s, exactly once.
     clock.advance_ms(4_000);
-    let boundary = flow.poll_signals();
+    let boundary = signals_of(&mut flow);
     assert_eq!(kinds(&boundary), vec![SignalKind::IntervalBoundary]);
     assert_eq!(boundary[0].block_index, Some(0));
-    assert!(flow.poll_signals().is_empty());
+    assert!(signals_of(&mut flow).is_empty());
 
-    // Advance to the short 15 s interval: its bip fires at the start.
-    flow.next_block().unwrap();
-    let short = flow.poll_signals();
+    // Advance to the short 15 s interval: its bip fires at the start, in the
+    // snapshot `next_block` returns.
+    let short = flow.next_block().unwrap().live.unwrap().signals;
     assert_eq!(kinds(&short), vec![SignalKind::ShortCountdownStart]);
     assert_eq!(short[0].block_index, Some(1));
     assert_eq!(short[0].countdown_ms, Some(15_000));
-    assert!(flow.poll_signals().is_empty());
+    assert!(signals_of(&mut flow).is_empty());
 
     // Its boundary is the workout end (final interval), once.
     clock.advance_ms(15_000);
-    let end = flow.poll_signals();
+    let end = signals_of(&mut flow);
     assert_eq!(kinds(&end), vec![SignalKind::WorkoutEnd]);
     assert_eq!(end[0].block_index, None);
-    assert!(flow.poll_signals().is_empty());
+    assert!(signals_of(&mut flow).is_empty());
+}
+
+/// The signals of one poll: the live read model's per-poll list.
+fn signals_of(flow: &mut WorkoutFlow<'_>) -> Vec<RideSignal> {
+    flow.snapshot()
+        .live
+        .expect("a running ride carries the live read model")
+        .signals
 }
 
 #[test]

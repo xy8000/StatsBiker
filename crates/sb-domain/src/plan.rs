@@ -81,6 +81,20 @@ impl TargetSpec {
         }
     }
 
+    /// The target as per-mille of `ftp` — the profile's `heightPermille` and
+    /// the live overview's (WKT-03, LIVE-11, ADR-0006).
+    ///
+    /// A ramp is drawn as its mean height, the way [`Plan::total_work_kj`]
+    /// integrates it: the mean of its two endpoint heights, rounded half-up.
+    pub fn permille_of(&self, ftp: Watt) -> u32 {
+        match self {
+            TargetSpec::Power(target) => target.permille_of(ftp),
+            TargetSpec::Ramp { from, to } => {
+                (from.permille_of(ftp) + to.permille_of(ftp)).div_ceil(2)
+            }
+        }
+    }
+
     fn validate(self) -> Result<(), DomainError> {
         for target in self.endpoints() {
             if let Target::PercentFtp(percent) = target {
@@ -504,5 +518,34 @@ mod tests {
         // 600 s at 100 W + 4 × (480 s at 200 W + 240 s at 110 W) + 360 s at 100 W
         // = 60 000 + 4 × (96 000 + 26 400) + 36 000 = 585 600 J = 586 kJ.
         assert_eq!(plan.total_work_kj(&scale).unwrap(), 586);
+    }
+
+    #[test]
+    fn a_target_spec_is_a_height_in_permille_with_ramps_at_their_mean() {
+        let ftp = Watt::new(200).unwrap();
+        assert_eq!(pct(90).permille_of(ftp), 900);
+        assert_eq!(
+            TargetSpec::Power(Target::Absolute(Watt::new(150).unwrap())).permille_of(ftp),
+            750,
+            "an absolute target is its share of the FTP"
+        );
+        assert_eq!(
+            TargetSpec::Ramp {
+                from: Target::PercentFtp(50),
+                to: Target::PercentFtp(75),
+            }
+            .permille_of(ftp),
+            625,
+            "a ramp is the mean of its endpoint heights"
+        );
+        assert_eq!(
+            TargetSpec::Ramp {
+                from: Target::PercentFtp(55),
+                to: Target::PercentFtp(60),
+            }
+            .permille_of(ftp),
+            575,
+            "the mean rounds half-up"
+        );
     }
 }

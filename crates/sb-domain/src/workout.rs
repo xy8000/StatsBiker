@@ -63,6 +63,25 @@ impl Target {
             }
         }
     }
+
+    /// The target as per-mille of `ftp` — the `% FTP` unit the zone model
+    /// reads (`heightPermille` of the profile and the live overview, ADR-0006).
+    ///
+    /// A `% FTP` target is its percentage × 10, exact and independent of
+    /// `ftp`; an absolute target is converted against `ftp`, rounded half-up.
+    /// A zero FTP cannot express a relative height and gives 0.
+    pub fn permille_of(self, ftp: Watt) -> u32 {
+        match self {
+            Target::PercentFtp(percent) => u32::from(percent) * 10,
+            Target::Absolute(watts) => {
+                let ftp_w = u32::from(ftp.value());
+                if ftp_w == 0 {
+                    return 0;
+                }
+                (u32::from(watts.value()) * 1_000 + ftp_w / 2) / ftp_w
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -102,6 +121,36 @@ mod tests {
             Target::PercentFtp(300)
                 .resolve(Watt::new(200).unwrap())
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn permille_of_ftp_is_the_percentage_times_ten_or_the_absolute_share() {
+        let ftp = Watt::new(200).unwrap();
+        assert_eq!(Target::PercentFtp(90).permille_of(ftp), 900);
+        assert_eq!(
+            Target::PercentFtp(90).permille_of(Watt::new(250).unwrap()),
+            900,
+            "a % FTP target is independent of the FTP it is shown against"
+        );
+        assert_eq!(
+            Target::Absolute(Watt::new(200).unwrap()).permille_of(ftp),
+            1_000
+        );
+        assert_eq!(
+            Target::Absolute(Watt::new(125).unwrap()).permille_of(ftp),
+            625,
+            "half-up: 125 / 200 = 625 per-mille"
+        );
+        assert_eq!(
+            Target::Absolute(Watt::new(1).unwrap()).permille_of(Watt::new(2_000).unwrap()),
+            1,
+            "half-up: 1 W of 2 000 W is 0.5 per-mille and rounds to 1"
+        );
+        assert_eq!(
+            Target::Absolute(Watt::new(180).unwrap()).permille_of(Watt::ZERO),
+            0,
+            "a zero FTP cannot express a relative height"
         );
     }
 }

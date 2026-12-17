@@ -264,7 +264,7 @@ targetW: number | null,
 writtenTargetW: number | null, setpoint: string, enforcing: boolean, samples: number, ftpW: number, startScalePercent: number, scalePercent: number, effectiveFtpW: number, canScaleUp: boolean, canScaleDown: boolean, 
 /**
  * The live readout while a session runs (LIVE-01, LIVE-06); `null`
- * before GO. The read model arrives with BE-04.
+ * before GO. BE-04's live read model fills it.
  */
 live: LiveReadoutDto | null, };
 

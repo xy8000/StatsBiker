@@ -6,14 +6,17 @@
 //! dropped field fails the test. No `std::fs` here — arch rule R5 scans test
 //! code too, so the files are read with `include_str!`.
 
-use sb_app::{PreRideView, SessionSnapshot, SessionState};
+use sb_app::{
+    IntervalAvg, LiveReadout, MetricReading, OverviewBlock, PreRideView, RideSignal,
+    SessionSnapshot, SessionState, SignalKind,
+};
 use sb_domain::{
-    FtpScale, RideId, Segment, SegmentKind, SetpointState, Target, TargetSpec, TemplatePart, Watt,
-    WorkoutId, WorkoutTemplate, build_plan,
+    DeviceId, FtpScale, RideId, Segment, SegmentKind, SetpointState, Target, TargetSpec,
+    TemplatePart, Watt, WorkoutId, WorkoutTemplate, Zone, build_plan,
 };
 use sb_ipc::{
     DeviceLineDto, IntervalAvgDto, LiveReadoutDto, NoticeDto, OverviewBlockDto, PreRideContext,
-    SessionStateDto, SignalDto, missing_metrics, pre_ride_dto, session_state,
+    SessionStateDto, SignalDto, live_readout_dto, missing_metrics, pre_ride_dto, session_state,
 };
 
 const INTERVAL_AVG_GOLDEN: &str = include_str!("golden/interval_avg_dto.json");
@@ -281,6 +284,69 @@ fn snapshot() -> SessionSnapshot {
         effective_ftp: view.effective_ftp,
         can_scale_up: true,
         can_scale_down: true,
+        live: None,
+    }
+}
+
+/// BE-04's live read model carrying the same numbers as the `live_readout()`
+/// DTO fixture, so the one-to-one mapping is pinned field by field.
+fn app_live_readout() -> LiveReadout {
+    let kickr = || Some(DeviceId::new("Wahoo Kickr"));
+    LiveReadout {
+        power: MetricReading {
+            value: Some(Watt::saturating(187)),
+            source: kickr(),
+            age_ms: Some(300),
+            stale: false,
+        },
+        cadence: MetricReading {
+            value: Some(88),
+            source: kickr(),
+            age_ms: Some(2_400),
+            stale: true,
+        },
+        heart_rate: MetricReading {
+            value: None,
+            source: None,
+            age_ms: None,
+            stale: false,
+        },
+        interval_avg: IntervalAvg {
+            power_w: Some(Watt::saturating(183)),
+            heart_rate_bpm: None,
+            cadence_rpm: Some(89),
+        },
+        block_remaining_ms: 480_000,
+        workout_remaining_ms: 1_020_000,
+        target_zone: Some(Zone::Z4),
+        overview: vec![
+            OverviewBlock {
+                label: "Warm-up".into(),
+                kind: "warmup",
+                duration_s: 300,
+                zone: Zone::Z2,
+                height_permille: 625,
+            },
+            OverviewBlock {
+                label: "Work".into(),
+                kind: "work",
+                duration_s: 60,
+                zone: Zone::Z4,
+                height_permille: 1000,
+            },
+        ],
+        progress_permille: 500,
+        free_ride: false,
+        resistance_level: None,
+        lead_in_remaining_ms: 0,
+        signals: vec![RideSignal {
+            id: "shortCountdownStart-4".into(),
+            kind: SignalKind::ShortCountdownStart,
+            block_index: Some(1),
+            notice_id: None,
+            countdown_ms: Some(15_000),
+            beep_interval_ms: None,
+        }],
     }
 }
 
@@ -713,7 +779,9 @@ fn enum_like_fields_use_the_cards_lower_case_words() {
 // --- session state: the live readout hangs off the polled snapshot -----------
 
 #[test]
-fn session_state_leaves_live_null_until_the_read_model_lands() {
+fn session_state_leaves_live_null_when_the_snapshot_carries_no_readout() {
+    // Before GO the snapshot has no live read model: the field is present and
+    // null (RC-02), not omitted.
     let dto = session_state(&snapshot());
     assert!(dto.live.is_none());
     let json = serde_json::to_value(&dto).unwrap();
@@ -722,15 +790,29 @@ fn session_state_leaves_live_null_until_the_read_model_lands() {
 }
 
 #[test]
-fn session_state_carries_the_live_readout_once_running() {
-    let mut dto = session_state(&snapshot());
-    dto.live = Some(live_readout());
+fn live_readout_dto_maps_the_app_read_model_field_by_field() {
+    // The one-to-one mapping of BE-04's read model onto the RC-02 contract.
+    // The notice list is BE-11's; the read model carries none yet, so the
+    // expected DTO has `notices: []`.
+    let mut expected = live_readout();
+    expected.notices = Vec::new();
+    assert_eq!(live_readout_dto(&app_live_readout()), expected);
+}
+
+#[test]
+fn session_state_carries_the_live_readout_of_a_running_snapshot() {
+    let mut running = snapshot();
+    running.live = Some(app_live_readout());
+    let dto = session_state(&running);
     let json = serde_json::to_value(&dto).unwrap();
     assert_eq!(json["live"]["powerW"], 187);
+    assert_eq!(json["live"]["powerSource"], "Wahoo Kickr");
     assert_eq!(json["live"]["overview"].as_array().unwrap().len(), 2);
-    assert_eq!(json["live"]["notices"][0]["id"], "notice-01");
+    assert_eq!(json["live"]["notices"].as_array().unwrap().len(), 0);
     assert_eq!(json["live"]["signals"][0]["kind"], "shortCountdownStart");
     assert_eq!(json["live"]["targetZone"], "z4");
+    assert_eq!(json["live"]["cadenceStale"], true);
+    assert_eq!(json["live"]["heartRateBpm"], serde_json::Value::Null);
 }
 
 // --- Q18 = a / Q19 = a: no load figure, no max HR ----------------------------
