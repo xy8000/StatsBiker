@@ -68,8 +68,11 @@ pub fn pre_ride_check(state: State<'_, AppState>) -> Result<PreRideDto, ErrorDto
 }
 
 #[tauri::command]
-pub fn go(state: State<'_, AppState>) -> Result<SessionStateDto, ErrorDto> {
-    state.0.go()
+pub fn go(
+    state: State<'_, AppState>,
+    control_mode: Option<String>,
+) -> Result<SessionStateDto, ErrorDto> {
+    state.0.go(control_mode.as_deref())
 }
 
 #[tauri::command]

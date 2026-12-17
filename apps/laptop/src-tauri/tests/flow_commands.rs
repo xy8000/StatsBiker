@@ -19,8 +19,9 @@ use std::time::{Duration, Instant};
 use sb_adapter_sim::SimTrainer;
 use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
+use sb_domain::{ControlMode, RideId, StartModeSource};
 use sb_ipc::SaveSettingsDto;
-use sb_ports::ClockPort;
+use sb_ports::{ClockPort, RideLogPort};
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::ManualClock;
 
@@ -137,7 +138,7 @@ fn the_whole_flow_runs_through_the_command_surface_over_the_simulator() {
 
     // GO writes the warm-up ramp's start (55 % of 200 W = 110 W) and starts
     // the tick thread.
-    let running = shell.go().expect("GO starts the ride");
+    let running = shell.go(None).expect("GO starts the ride");
     assert_eq!(running.state, "running");
     let ride_id = running.ride_id.clone().expect("GO opens the ride");
     assert_eq!(running.target_w, Some(110));
@@ -252,13 +253,97 @@ fn the_whole_flow_runs_through_the_command_surface_over_the_simulator() {
 }
 
 #[test]
+fn go_with_a_sim_override_records_sim_as_the_ride_start_mode() {
+    let (dir, shell, _clock) = world("mode-override", SLOW_TICK);
+    shell.pair_trainer(50).expect("the simulator pairs");
+
+    // A fresh store carries ERG on the pre-ride check (WKT-17 mode memory).
+    let chosen = shell
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose");
+    assert_eq!(chosen.control_mode, "erg");
+
+    // An unknown mode word is refused before anything is written and the
+    // selection stays in place for the retry.
+    let refused = shell.go(Some("spin")).unwrap_err();
+    assert!(!refused.retryable);
+    assert!(
+        refused.message.contains("erg") && refused.message.contains("sim"),
+        "the refusal names the two modes: {}",
+        refused.message
+    );
+    let still_selected = shell
+        .pre_ride_check()
+        .expect("a refused GO leaves the selection in place for the retry");
+    assert_eq!(still_selected.workout_id, "starter-sweet-spot-3x20");
+    assert_eq!(
+        shell.session_state().ride_id,
+        None,
+        "no ride was opened by the refused GO"
+    );
+
+    // The athlete overrides the carried ERG to SIM on the pre-ride check:
+    // GO starts the ride and records SIM as the ride's start mode with
+    // source `override` (WKT-17).
+    let running = shell
+        .go(Some("sim"))
+        .expect("GO with a SIM override starts the ride");
+    assert_eq!(running.state, "running");
+    let ride_id = RideId::new(running.ride_id.expect("GO opens the ride")).expect("valid ride id");
+
+    // Read the record back from disk, the way a finished ride is stored.
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&ride_id)
+        .expect("the ride record reads back")
+        .expect("the ride header was written when the ride opened");
+    assert_eq!(
+        record.header.start_mode,
+        ControlMode::Sim,
+        "WKT-17: the mode the workout started in is SIM"
+    );
+    assert_eq!(
+        record.header.start_mode_source,
+        StartModeSource::Override,
+        "WKT-17: the start mode came from the pre-start override"
+    );
+}
+
+#[test]
+fn go_requesting_the_carried_mode_is_recorded_as_carried() {
+    let (dir, shell, _clock) = world("mode-carried", SLOW_TICK);
+    shell.pair_trainer(50).expect("the simulator pairs");
+    shell
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose");
+
+    // UI-22 sends the mode in force on every GO, so a request equal to the
+    // carried mode is recorded as `carried`, not as an override.
+    let running = shell
+        .go(Some("erg"))
+        .expect("GO with the carried mode starts the ride");
+    let ride_id = RideId::new(running.ride_id.expect("GO opens the ride")).expect("valid ride id");
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&ride_id)
+        .expect("the ride record reads back")
+        .expect("the ride header was written when the ride opened");
+    assert_eq!(record.header.start_mode, ControlMode::Erg);
+    assert_eq!(
+        record.header.start_mode_source,
+        StartModeSource::Carried,
+        "asking for the carried mode is not an override"
+    );
+}
+
+#[test]
 fn a_tick_clears_the_resume_lead_in() {
     let (_dir, shell, clock) = world("lead-in", SLOW_TICK);
     shell.pair_trainer(50).expect("the simulator pairs");
     shell
         .choose_workout("starter-sweet-spot-3x20")
         .expect("choose");
-    shell.go().expect("GO starts the ride");
+    shell.go(None).expect("GO starts the ride");
 
     shell.pause().expect("pause");
     clock.advance_ms(1_000);
@@ -288,7 +373,7 @@ fn the_tick_thread_ticks_while_riding_and_stops_on_exit() {
     shell
         .choose_workout("starter-sweet-spot-3x20")
         .expect("choose");
-    shell.go().expect("GO starts the ride");
+    shell.go(None).expect("GO starts the ride");
     assert!(shell.tick_thread_running());
 
     // The thread wakes on its own and pumps samples into the store.
@@ -311,7 +396,7 @@ fn commands_in_the_wrong_state_return_non_retryable_english_errors() {
     let (_dir, shell, _clock) = world("wrong-state", SLOW_TICK);
 
     let errors = [
-        ("go", shell.go().unwrap_err()),
+        ("go", shell.go(None).unwrap_err()),
         ("pause", shell.pause().unwrap_err()),
         ("resume", shell.resume().unwrap_err()),
         ("next_block", shell.next_block().unwrap_err()),
