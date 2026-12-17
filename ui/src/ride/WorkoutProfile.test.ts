@@ -10,12 +10,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import homeStateFixture from "../../tests/fixtures/home-state.json";
 import { t } from "../copy/strings";
 import type { ProfileBlockDto, WorkoutProfileDto } from "../ipc";
-import {
-  WorkoutProfile,
-  render,
-  zoneOfHeightPermille,
-  type ZoneWord
-} from "./WorkoutProfile";
+import { WorkoutProfile, render } from "./WorkoutProfile";
 
 const flush = async (turns = 12): Promise<void> => {
   for (let i = 0; i < turns; i += 1) await Promise.resolve();
@@ -56,6 +51,16 @@ function rectAttribute(svg: string, index: number, attribute: string): string {
   );
   const match = pattern.exec(svg);
   if (match === null) throw new Error(`no rect ${attribute} for block ${index}`);
+  return match[1] ?? "";
+}
+
+/** Attribute value of one rendered segment group (e.g. its zone word). */
+function segmentAttribute(svg: string, index: number, attribute: string): string {
+  const pattern = new RegExp(
+    `<g class="sb-workout-profile__segment" data-index="${index}"[^>]*?\\s${attribute}="([^"]*)"`
+  );
+  const match = pattern.exec(svg);
+  if (match === null) throw new Error(`no segment ${attribute} for block ${index}`);
   return match[1] ?? "";
 }
 
@@ -143,9 +148,10 @@ describe("workout profile renderer — purity (WKT-05)", () => {
     expect(Number(rectAttribute(after, 1, "y"))).toBeLessThan(
       Number(rectAttribute(before, 1, "y"))
     );
-    // 100 % FTP is zone Z4; the block switches its zone colour word.
-    expect(after).toContain('data-zone="z4"');
-    expect(before).toContain('data-zone="z3"');
+    // Height is geometry only: the block keeps its DTO zone word and colour.
+    expect(segmentAttribute(before, 1, "data-zone")).toBe("z3");
+    expect(segmentAttribute(after, 1, "data-zone")).toBe("z3");
+    expect(rectAttribute(after, 1, "fill")).toBe(rectAttribute(before, 1, "fill"));
   });
 
   it("stays inside 100 ms for a large profile (NFR-11 render-cost check)", () => {
@@ -192,7 +198,7 @@ describe("workout profile renderer — thumbnail (WKT-03, §8.3)", () => {
     const svg = render(fixtureProfile(), "thumbnail").svg;
 
     expect(countOf(svg, 'class="sb-workout-profile__block"')).toBe(7);
-    // Zones of the fixture heights (660/900/600/900/600/900/500 per-mille).
+    // The fixture blocks' contracted zone words: z2 / z3 / z2 / z3 / z2 / z3 / z1.
     expect(svg).toContain('data-zone="z2"');
     expect(svg).toContain('data-zone="z3"');
     expect(svg).toContain('data-zone="z1"');
@@ -439,27 +445,46 @@ describe("workout profile renderer — cadence line", () => {
   });
 });
 
-describe("zoneOfHeightPermille — style-guide §13 boundaries", () => {
-  it("maps every boundary edge to the zone the table names", () => {
-    const cases: Array<[number, ZoneWord]> = [
-      [0, "z1"],
-      [559, "z1"],
-      [560, "z2"],
-      [759, "z2"],
-      [760, "z3"],
-      [909, "z3"],
-      [910, "z4"],
-      [1059, "z4"],
-      [1060, "z5"],
-      [1209, "z5"],
-      [1210, "z6"],
-      [1509, "z6"],
-      [1510, "z7"],
-      [2000, "z7"]
+describe("workout profile renderer — zone colours from the DTO (ANA-11)", () => {
+  it("colours one block per zone from its DTO zone word and zone token", () => {
+    const zones = ["z1", "z2", "z3", "z4", "z5", "z6", "z7"] as const;
+    const blocks = zones.map((zone, index) =>
+      block({ index, label: `Zone ${index + 1}`, zone, durationS: 600, heightPermille: 700 })
+    );
+    const svg = render(profile({ blocks }), "thumbnail").svg;
+
+    zones.forEach((zone, index) => {
+      const token = `--zone-${zone}`;
+      expect(segmentAttribute(svg, index, "data-zone")).toBe(zone);
+      expect(rectAttribute(svg, index, "fill")).toContain(token);
+      expect(rectAttribute(svg, index, "stroke")).toContain(token);
+    });
+  });
+
+  it("takes the zone word from the DTO instead of deriving it from heightPermille", () => {
+    const cases: ReadonlyArray<readonly [number, string]> = [
+      [100, "z7"],
+      [900, "z1"],
+      [1500, "z2"]
     ];
-    for (const [permille, expected] of cases) {
-      expect(zoneOfHeightPermille(permille), `${permille}`).toBe(expected);
+    for (const [heightPermille, zone] of cases) {
+      const svg = render(
+        profile({ blocks: [block({ index: 0, heightPermille, zone })] }),
+        "thumbnail"
+      ).svg;
+      expect(segmentAttribute(svg, 0, "data-zone")).toBe(zone);
+      expect(rectAttribute(svg, 0, "fill")).toContain(`--zone-${zone}`);
     }
+  });
+
+  it("falls back to the neutral border token for an unknown zone word", () => {
+    const svg = render(
+      profile({ blocks: [block({ index: 0, zone: "z9" })] }),
+      "thumbnail"
+    ).svg;
+    expect(segmentAttribute(svg, 0, "data-zone")).toBe("z9");
+    expect(rectAttribute(svg, 0, "fill")).toContain("--color-border-strong");
+    expect(svg).not.toContain("undefined");
   });
 });
 
@@ -491,7 +516,7 @@ describe("<sb-workout-profile> element", () => {
 
     const changed = fixtureProfile();
     const target = changed.blocks[1];
-    if (target !== undefined) target.heightPermille = 1200;
+    if (target !== undefined) target.zone = "z5";
     element.profile = changed;
     await flush();
     expect(element.querySelectorAll('.sb-workout-profile__segment[data-zone="z5"]')).toHaveLength(

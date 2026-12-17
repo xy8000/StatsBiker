@@ -552,7 +552,7 @@ identical SVG string (no clock, no random source, no DOM, no stored image).
 |---|---|---|
 | Block width | `durationS` | proportional to the profile's total seconds (the only arithmetic is chart geometry) |
 | Block height | `heightPermille` | relative to the profile's ceiling — 100 % FTP, raised to the next 50 % step when a target exceeds it |
-| Zone colour | `zoneOfHeightPermille(heightPermille)` | `--zone-z1` … `--zone-z7`, fill at 40 % opacity with a 1.5 px stroke in the same colour (style-guide §13 rule 5) |
+| Zone colour | `zone` | the block's contracted ANA-11 zone word (`z1` … `z7`) mapped onto `--zone-z1` … `--zone-z7`, fill at 40 % opacity with a 1.5 px stroke in the same colour (style-guide §13 rule 5); an unknown word falls back to `--color-border-strong` |
 | Cadence line | `cadenceRpm` where non-null | `--series-cadence`; a contiguous run is one polyline, a null cadence breaks it, a lone block is a dot (40–140 rpm mapped over the plot height) |
 | Repeat bracket | `repeat` | spans `blocks[firstIndex .. firstIndex + blockCount]` exactly as RC-01 defines it; the count (`×n` from the catalogue prefix) is drawn in `full` only |
 | `thumbnail` | geometry only | no text element at all — no axes, no legend, nothing below the 12 px floor; 326 × 72 viewBox |
@@ -565,21 +565,14 @@ looks at the DOM, so the axes/labels are plain SVG text classes whose type
 steps live in `WorkoutProfile.css` (`--type-caption` 11/400 for full-only axis
 and segment labels, `--type-label` 12/600 for the repeat count).
 
-**Recorded contract conflict — zone word:** UI-08's card colours the profile
-"via the block's zone word", but RC-01's `ProfileBlockDto` carries no zone
-field (`index`, `label`, `kind`, `durationS`, `heightPermille`, `cadenceRpm`)
-and ANA-11's seven-zone model lands with BE-02 in `sb-domain`. The renderer
-applies the fixed style-guide §13 boundaries in one exported function,
-`zoneOfHeightPermille`, so switching to a DTO zone word later is a one-function
-change; the follow-up card tracks adding the field. A second gap is recorded
-with it: the full profile shows the `% FTP` axis from `heightPermille`, not an
-absolute watts axis — the profile DTO carries no FTP/watts, so watts wait for
-the same contract extension.
+**Zone word:** the renderer colours every block from the read contract's
+`ProfileBlockDto.zone` word (ANA-11, computed in sb-domain); it carries no
+height-to-zone table and no per-mille boundary logic.
 
 Tests: `src/ride/WorkoutProfile.test.ts` (purity, duration/target changes,
 thumbnail text-free, segment boundaries, bracket span + count, axis labels,
-cadence runs, zone boundaries, escaping, empty profile, the ≤ 100 ms
-render-cost check and the element's DOM behaviour) and
+cadence runs, zone colours from the DTO zone word, escaping, empty profile, the
+≤ 100 ms render-cost check and the element's DOM behaviour) and
 `ui/tests/workout-profile-css.test.ts` (stylesheet and SVG token contract).
 
 ## 02 Choose workout (UI-09)

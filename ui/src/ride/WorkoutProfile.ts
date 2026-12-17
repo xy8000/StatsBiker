@@ -9,9 +9,10 @@
 //   - width is proportional to each block's `durationS`, height to its
 //     `heightPermille` (the core already converted absolute targets to
 //     per-mille of FTP, RC-01 — the renderer does no domain arithmetic);
-//   - blocks are stepped bars in their zone colour (`--zone-z1` … `--zone-z7`),
-//     fill at 40 % opacity with a 1.5 px stroke in the same colour, the zone
-//     palette of style-guide §13 rule 5;
+//   - blocks are stepped bars in the zone colour of their DTO `zone` word
+//     (`z1` … `z7`, ANA-11): `--zone-z1` … `--zone-z7`, fill at 40 % opacity
+//     with a 1.5 px stroke in the same colour, the zone palette of
+//     style-guide §13 rule 5 — the renderer never derives a zone from height;
 //   - a cadence line is drawn where the DTO carries `cadenceRpm`: a contiguous
 //     run of blocks with a cadence is one polyline, a null cadence breaks it
 //     (a single block is a dot, so one reference cadence is still visible);
@@ -31,14 +32,10 @@
 // Purity: the same input always yields the identical SVG string — the
 // renderer reads no clock, no random source, no DOM and no module state.
 //
-// Zone colour source (recorded contract conflict, RC-01): UI-08's card draws
-// zone colours "via the block's zone word — the DTO's heightPermille/zone
-// mapping comes from WorkoutProfileDto", but RC-01's ProfileBlockDto has no
-// zone field and ANA-11's seven-zone model lands with BE-02 in sb-domain.
-// `zoneOfHeightPermille` below applies the fixed style-guide §13 boundaries to
-// the height the DTO carries — in this ONE place, so swapping to a DTO zone
-// word later is a one-function change. The conflict is recorded in the PR body
-// and a follow-up card tracks the zone field.
+// Zone colour source: the block's `zone` word is part of the read contract
+// (sb-ipc ProfileBlockDto, computed by sb-domain's ANA-11 model), so the
+// renderer only maps that word onto its zone token — no per-mille boundary
+// table or height-to-zone logic lives in the UI.
 
 import "./WorkoutProfile.css";
 import { t } from "../copy/strings";
@@ -56,7 +53,7 @@ export interface ProfileScene {
   readonly svg: string;
 }
 
-export type ZoneWord = "z1" | "z2" | "z3" | "z4" | "z5" | "z6" | "z7";
+type ZoneWord = "z1" | "z2" | "z3" | "z4" | "z5" | "z6" | "z7";
 
 // Explicit token names: the token lint reads `var(--x)` refs textually and a
 // template-built `var(--zone-${word})` would be read as the unknown `--zone`.
@@ -69,6 +66,14 @@ const ZONE_FILLS: Readonly<Record<ZoneWord, string>> = {
   z6: "var(--zone-z6)",
   z7: "var(--zone-z7)"
 };
+
+// The bar never turns invisible on an unknown zone word (same fallback as
+// <sb-zone-progress-bar>): neutral border colour, never an undefined fill.
+const ZONE_FALLBACK_FILL = "var(--color-border-strong)";
+
+function zoneFill(zone: string): string {
+  return ZONE_FILLS[zone as ZoneWord] ?? ZONE_FALLBACK_FILL;
+}
 
 const CADENCE_STROKE = "var(--series-cadence)";
 
@@ -135,25 +140,6 @@ const CADENCE_SPAN_RPM = 100;
 const LABEL_CHAR_WIDTH = 5.6;
 const X_LABEL_MIN_PITCH = 40;
 
-/**
- * The zone word of a block's target height (style-guide §13 / ANA-11):
- * Z1 < 56 %, Z2 56–75 %, Z3 76–90 %, Z4 91–105 %, Z5 106–120 %, Z6 121–150 %,
- * Z7 > 150 % (per-mille thresholds 560 / 760 / 910 / 1060 / 1210 / 1510).
- *
- * Temporary stand-in until RC-01's ProfileBlockDto carries the zone word
- * (BE-02's sb-domain model); the renderer is the only caller.
- */
-export function zoneOfHeightPermille(heightPermille: number): ZoneWord {
-  if (!Number.isFinite(heightPermille)) return "z1";
-  if (heightPermille < 560) return "z1";
-  if (heightPermille < 760) return "z2";
-  if (heightPermille < 910) return "z3";
-  if (heightPermille < 1060) return "z4";
-  if (heightPermille < 1210) return "z5";
-  if (heightPermille < 1510) return "z6";
-  return "z7";
-}
-
 /** Fixed two-decimal number text for the SVG string (stable across runs). */
 function n(value: number): string {
   if (!Number.isFinite(value)) return "0";
@@ -196,7 +182,7 @@ function escapeXml(text: string): string {
 
 interface BlockGeometry {
   readonly block: ProfileBlockDto;
-  readonly zone: ZoneWord;
+  readonly zone: string;
   readonly x: number;
   readonly right: number;
   readonly width: number;
@@ -243,7 +229,7 @@ function layout(profile: WorkoutProfileDto, metrics: Metrics): PlotGeometry {
     const height = plotHeight * (clamped / yMaxPermille);
     blocks.push({
       block,
-      zone: zoneOfHeightPermille(clamped),
+      zone: String(block.zone ?? ""),
       x,
       right: x + width,
       width,
@@ -257,12 +243,13 @@ function layout(profile: WorkoutProfileDto, metrics: Metrics): PlotGeometry {
 }
 
 function segmentMarkup(geometry: BlockGeometry): string {
-  const fill = ZONE_FILLS[geometry.zone];
+  const fill = zoneFill(geometry.zone);
   const label = escapeXml(geometry.block.label ?? "");
   const kind = escapeXml(geometry.block.kind ?? "");
+  const zone = escapeXml(geometry.zone);
   return (
     `<g class="sb-workout-profile__segment" data-index="${geometry.block.index}"` +
-    ` data-kind="${kind}" data-zone="${geometry.zone}">` +
+    ` data-kind="${kind}" data-zone="${zone}">` +
     `<title>${label}</title>` +
     `<rect class="sb-workout-profile__block" data-index="${geometry.block.index}"` +
     ` x="${n(geometry.x)}" y="${n(geometry.top)}" width="${n(geometry.width)}"` +
