@@ -322,10 +322,13 @@
 
 .sb-screen-workout__paused-value {
   margin: 0;
-  /* type.metric.large 44/600/44 (DSN-14: `37:30` at 44/600). */
+  /* type.metric.large 44/600/48 (DSN-14: `37:30` at 44/600; style-guide §3
+   * fixes the line height at 48). A `line-height: 1` box measured 44 high
+   * against a 47 px glyph scrollHeight in Chromium, tripping the PW-01
+   * clipped-text gate; 48/44 keeps the 44 px type step and fits the metrics. */
   font-size: var(--type-metric-large);
   font-weight: 600;
-  line-height: 1;
+  line-height: 1.0909;
   color: var(--color-text-primary);
   font-variant-numeric: tabular-nums;
 }

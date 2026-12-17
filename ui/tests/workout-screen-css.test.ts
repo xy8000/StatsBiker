@@ -84,6 +84,9 @@ describe("04 Workout screen stylesheet", () => {
     expect(css).toContain("background-color: var(--color-overlay-scrim)");
     expect(css).toContain(".sb-screen-workout__paused-value");
     expect(css).toContain("font-size: var(--type-metric-large)");
+    // type.metric.large is 44/600/48 (style-guide §3): the line box follows
+    // the glyph metrics instead of the clipping `line-height: 1` box.
+    expect(css).toMatch(/\.sb-screen-workout__paused-value\s*\{[^}]*line-height:\s*1\.0909/);
     expect(css).toContain(".sb-screen-workout__lead-in-segment");
     expect(css).toContain("grid-template-columns: repeat(5, minmax(0, 1fr))");
     expect(css).toContain('[data-lit="true"]');
