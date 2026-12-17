@@ -59,6 +59,14 @@
 // step_scale, finish_ride and the mid-workout mode switch) arrives with
 // BE-06/UI-22, and the guarded mid-workout exit with UI-22.
 //
+// The interval tones (UI-17; WKT-21, NTC-03, NFR-29): every poll's
+// `live.signals` and `live.notices` go to the tone module (`ui/src/lib/tone.ts`)
+// from the `dto` setter — each signal is consumed once, the three categories
+// `countdown`, `workoutEnd` and `notice` switch independently from
+// `localStorage`, and a `work`-phase notice stays silent. A mount is a fresh
+// ride and resets the consumed signals. The module never fails a render: a
+// runtime without WebAudio is silent.
+//
 // The notice surfaces (UI-14; NTC-01, NTC-02, NTC-04, NFR-27, NFR-30, DSN-03):
 //   - the announcement shows in the `<sb-notice-dialog>` inside the
 //     `<sb-dialog-shell>` (the scrim and the centred card) — a fixed overlay,
@@ -130,6 +138,7 @@ import {
   formatWatts,
   formatAge
 } from "../lib/format";
+import { tones } from "../lib/tone";
 import { Gauge } from "../ride/Gauge";
 import { RideHeader } from "../ride/RideHeader";
 import { ZoneProgressBar } from "../ride/ZoneProgressBar";
@@ -570,6 +579,16 @@ export class ScreenWorkout extends SbElement {
       }
     }
     this.#dto = value;
+    if (value !== null) {
+      // WKT-21 / NTC-03 (UI-17): the poll's signals drive the tone module —
+      // each signal is consumed once, a switched-off category and a work-phase
+      // notice stay silent, and every tone already has its visual counterpart
+      // on this screen (the remaining time and progress bar for the countdown
+      // and boundary, the summary for the workout end, the notice surface for
+      // the warm-up notice). The tone module never throws on a runtime without
+      // WebAudio (it is a no-op there).
+      tones.consume(value.live?.signals ?? [], value.live?.notices ?? []);
+    }
     this.requestRender();
   }
 
@@ -1169,6 +1188,10 @@ let active: ScreenWorkout | null = null;
 
 /** Render the workout screen into the shell's screen host (no read of its own). */
 export function mount(root: HTMLElement, ctx: ScreenContext): void {
+  // A mount is a fresh ride (UI-17, WKT-21): the tone module forgets which
+  // signals it already consumed and drops the audio context the last ride
+  // used. The category flags are the athlete's and survive.
+  tones.reset();
   const screen = document.createElement("sb-screen-workout") as ScreenWorkout;
   screen.className = "sb-screen sb-screen-workout";
   screen.setAttribute("data-route", ctx.route);
