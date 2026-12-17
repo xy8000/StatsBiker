@@ -19,15 +19,34 @@ import { assertRouteAtSixWidths } from "./layout";
 interface RouteCase {
   route: string;
   screen: string;
+  /** The header selector that names the screen (UI-07/09/10/15 use the phone
+   * header; UI-12's 04 Workout carries the current block's name as the h1 of
+   * its ride header, LIVE-01/LIVE-04). */
+  header: string;
   title: string;
 }
 
 const ROUTES: readonly RouteCase[] = [
-  { route: "home", screen: "sb-screen-home", title: "Home" },
-  { route: "choose", screen: "sb-screen-choose-workout", title: "Choose workout" },
-  { route: "preRide", screen: "sb-screen-pre-ride-check", title: "Ready to ride" },
-  { route: "workout", screen: "sb-screen-workout", title: "Workout" },
-  { route: "summary", screen: "sb-screen-summary", title: "Ride complete" }
+  { route: "home", screen: "sb-screen-home", header: "sb-screen-header-phone h1", title: "Home" },
+  {
+    route: "choose",
+    screen: "sb-screen-choose-workout",
+    header: "sb-screen-header-phone h1",
+    title: "Choose workout"
+  },
+  {
+    route: "preRide",
+    screen: "sb-screen-pre-ride-check",
+    header: "sb-screen-header-phone h1",
+    title: "Ready to ride"
+  },
+  {
+    route: "workout",
+    screen: "sb-screen-workout",
+    header: "sb-ride-header h1",
+    title: "10 min at 90 %"
+  },
+  { route: "summary", screen: "sb-screen-summary", header: "sb-screen-header-phone h1", title: "Ride complete" }
 ];
 
 /** Collect every console error and uncaught page error from now on. */
@@ -52,7 +71,9 @@ test("the fixture harness boots on home with no console error", async ({ page })
   await expect(screen).toBeVisible();
   await expect(screen.locator("sb-screen-header-phone h1")).toHaveText("Home");
   await expect(page.getByRole("button", { name: "Start workout" })).toBeVisible();
-  await expect(page.locator("sb-empty-state")).toBeHidden();
+  // The shell's error state is the surface this asserts is down; the real
+  // screens carry their own hidden EmptyState slots (UI-07 onward).
+  await expect(page.locator("sb-app-shell .sb-app-shell__error")).toBeHidden();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await expect(page.locator("html")).toHaveAttribute("data-density", "workout");
 
@@ -88,7 +109,7 @@ for (const routeCase of ROUTES) {
     await page.goto(`/?route=${encodeURIComponent(routeCase.route)}&fixture=default`);
     const screen = page.locator(routeCase.screen);
     await expect(screen).toBeVisible();
-    await expect(screen.locator("sb-screen-header-phone h1")).toHaveText(routeCase.title);
+    await expect(screen.locator(routeCase.header)).toHaveText(routeCase.title);
 
     expect(errors).toEqual([]);
   });

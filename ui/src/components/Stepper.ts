@@ -1,0 +1,310 @@
+// cmp / stepper -> Stepper (contract: docs/design-system/component-contract.json;
+// master 190 x 96, variant family State = at bound | default; overridable text
+// label 11/400, glyph-minus 18/600, value-slot/value 24/600,
+// value-slot/unit 13/400, glyph-plus 18/600, bounds 11/400; tokens
+// color.border.strong, color.text.primary, color.text.secondary).
+//
+// Light DOM, class `.sb-stepper` on the host. The master's regions in fixed
+// order (NFR-30): label, the one control group [− | value slot | +], bounds.
+//
+// Props (the master's layer names in brackets):
+//   label     [label]        default the catalogue sample `FTP`; "" hides it.
+//   value     [value-slot/value]  the number shown (default the sample 225).
+//   unit      [value-slot/unit]   default `W`; "" hides the unit.
+//   bounds    [bounds]       default `150 – 300 W`; "" hides the line.
+//   min       the lower bound — value <= min turns the − control off.
+//   max       the upper bound — value >= max turns the + control off.
+//   step      the delta carried in the action (default 1; the FTP stepper
+//             passes 5 W per style-guide §16).
+//   decrease-name / increase-name  sb-action names (default `decrease` /
+//             `increase`).
+//
+// Stateless view: a press emits ONE bubbling `sb-action` with
+// `{ name, delta }` and the screen owns the value. At a bound the control is
+// a native disabled <button> — no error text, nothing emitted (WKT-08); the
+// host carries `data-state="at bound"` for the master's variant.
+//
+// Type sizes: the master's value is 24/600 while style-guide §16 names
+// `type.metric.medium` (32/600) for the stepper value; the style guide is
+// binding, so the value resolves from --type-metric-medium and the conflict
+// is recorded in the PR body. The bound glyphs use the 18 px ramp step
+// (--type-title-section) as the contract draws them.
+
+import "./Stepper.css";
+import { t } from "../copy/strings";
+import { SbElement } from "../lib/element";
+
+const DEFAULT_DECREASE_NAME = "decrease";
+const DEFAULT_INCREASE_NAME = "increase";
+const DEFAULT_VALUE = 225;
+const DEFAULT_MIN = 150;
+const DEFAULT_MAX = 300;
+const DEFAULT_STEP = 1;
+
+interface StepperParts {
+  label: HTMLParagraphElement;
+  minus: HTMLButtonElement;
+  minusGlyph: HTMLSpanElement;
+  valueSlot: HTMLSpanElement;
+  value: HTMLSpanElement;
+  unit: HTMLSpanElement;
+  plus: HTMLButtonElement;
+  plusGlyph: HTMLSpanElement;
+  bounds: HTMLParagraphElement;
+}
+
+/** Attribute strings -> finite number; null keeps the current value. */
+function toNumber(input: number | string | null | undefined): number | null {
+  if (input === null || input === undefined) return null;
+  const value = typeof input === "number" ? input : Number(String(input).trim());
+  return Number.isFinite(value) ? value : null;
+}
+
+export class Stepper extends SbElement {
+  static observedAttributes = [
+    "label",
+    "value",
+    "unit",
+    "bounds",
+    "min",
+    "max",
+    "step",
+    "decrease-name",
+    "increase-name"
+  ];
+
+  #label = t("components.stepper.label");
+  #unit = t("components.stepper.unit");
+  #bounds = t("components.stepper.bounds");
+  #value = DEFAULT_VALUE;
+  #min = DEFAULT_MIN;
+  #max = DEFAULT_MAX;
+  #step = DEFAULT_STEP;
+  #decreaseName = "";
+  #increaseName = "";
+  #parts: StepperParts | null = null;
+
+  constructor() {
+    super();
+    this.addEventListener("click", this.onClick);
+  }
+
+  get label(): string {
+    return this.#label;
+  }
+
+  set label(value: string) {
+    const next = value ?? "";
+    if (next === this.#label) return;
+    this.#label = next;
+    this.reflectString("label", next);
+    this.requestRender();
+  }
+
+  get unit(): string {
+    return this.#unit;
+  }
+
+  set unit(value: string) {
+    const next = value ?? "";
+    if (next === this.#unit) return;
+    this.#unit = next;
+    this.reflectString("unit", next);
+    this.requestRender();
+  }
+
+  get bounds(): string {
+    return this.#bounds;
+  }
+
+  set bounds(value: string) {
+    const next = value ?? "";
+    if (next === this.#bounds) return;
+    this.#bounds = next;
+    this.reflectString("bounds", next);
+    this.requestRender();
+  }
+
+  get value(): number {
+    return this.#value;
+  }
+
+  set value(input: number | string) {
+    const next = toNumber(input);
+    if (next === null || next === this.#value) return;
+    this.#value = next;
+    this.reflectString("value", String(next));
+    this.requestRender();
+  }
+
+  get min(): number {
+    return this.#min;
+  }
+
+  set min(input: number | string) {
+    const next = toNumber(input);
+    if (next === null || next === this.#min) return;
+    this.#min = next;
+    this.reflectString("min", String(next));
+    this.requestRender();
+  }
+
+  get max(): number {
+    return this.#max;
+  }
+
+  set max(input: number | string) {
+    const next = toNumber(input);
+    if (next === null || next === this.#max) return;
+    this.#max = next;
+    this.reflectString("max", String(next));
+    this.requestRender();
+  }
+
+  get step(): number {
+    return this.#step;
+  }
+
+  set step(input: number | string) {
+    const next = toNumber(input);
+    if (next === null || next <= 0 || next === this.#step) return;
+    this.#step = next;
+    this.reflectString("step", String(next));
+    this.requestRender();
+  }
+
+  get decreaseName(): string {
+    return this.#decreaseName || DEFAULT_DECREASE_NAME;
+  }
+
+  set decreaseName(value: string) {
+    const next = value && value.trim() !== "" ? value : "";
+    if (next === this.#decreaseName) return;
+    this.#decreaseName = next;
+    if (next === "") this.removeAttribute("decrease-name");
+    else this.reflectString("decrease-name", next);
+    this.requestRender();
+  }
+
+  get increaseName(): string {
+    return this.#increaseName || DEFAULT_INCREASE_NAME;
+  }
+
+  set increaseName(value: string) {
+    const next = value && value.trim() !== "" ? value : "";
+    if (next === this.#increaseName) return;
+    this.#increaseName = next;
+    if (next === "") this.removeAttribute("increase-name");
+    else this.reflectString("increase-name", next);
+    this.requestRender();
+  }
+
+  /** True while the value sits at either bound (the master's `at bound`). */
+  get atBound(): boolean {
+    return this.#value <= this.#min || this.#value >= this.#max;
+  }
+
+  /** The − control is on only above the lower bound (WKT-08). */
+  get canDecrease(): boolean {
+    return this.#value > this.#min;
+  }
+
+  /** The + control is on only below the upper bound (WKT-08). */
+  get canIncrease(): boolean {
+    return this.#value < this.#max;
+  }
+
+  protected render(): void {
+    this.classList.add("sb-stepper");
+    this.setAttribute("data-state", this.atBound ? "at bound" : "default");
+    const parts = this.ensureParts();
+
+    parts.label.hidden = this.#label === "";
+    parts.label.textContent = this.#label === "" ? "" : this.#label;
+
+    parts.minus.disabled = !this.canDecrease;
+    parts.plus.disabled = !this.canIncrease;
+    parts.minus.setAttribute("aria-label", this.controlName("decrease"));
+    parts.plus.setAttribute("aria-label", this.controlName("increase"));
+
+    parts.value.textContent = String(this.#value);
+    parts.unit.hidden = this.#unit === "";
+    parts.unit.textContent = this.#unit === "" ? "" : this.#unit;
+
+    parts.bounds.hidden = this.#bounds === "";
+    parts.bounds.textContent = this.#bounds === "" ? "" : this.#bounds;
+  }
+
+  private controlName(direction: "decrease" | "increase"): string {
+    const verb = t(
+      direction === "decrease" ? "components.stepper.decrease" : "components.stepper.increase"
+    );
+    return this.#label === "" ? verb : `${verb} ${this.#label}`;
+  }
+
+  private ensureParts(): StepperParts {
+    if (this.#parts !== null) return this.#parts;
+
+    const label = document.createElement("p");
+    label.className = "sb-stepper__label";
+
+    const controls = document.createElement("div");
+    controls.className = "sb-stepper__controls";
+
+    const minus = document.createElement("button");
+    minus.type = "button";
+    minus.className = "sb-stepper__button sb-stepper__button-minus";
+    const minusGlyph = document.createElement("span");
+    minusGlyph.className = "sb-stepper__glyph";
+    minusGlyph.setAttribute("aria-hidden", "true");
+    minusGlyph.textContent = t("components.stepper.glyphMinus");
+    minus.append(minusGlyph);
+
+    const valueSlot = document.createElement("span");
+    valueSlot.className = "sb-stepper__value-slot";
+
+    const value = document.createElement("span");
+    value.className = "sb-stepper__value";
+
+    const unit = document.createElement("span");
+    unit.className = "sb-stepper__unit";
+
+    valueSlot.append(value, unit);
+
+    const plus = document.createElement("button");
+    plus.type = "button";
+    plus.className = "sb-stepper__button sb-stepper__button-plus";
+    const plusGlyph = document.createElement("span");
+    plusGlyph.className = "sb-stepper__glyph";
+    plusGlyph.setAttribute("aria-hidden", "true");
+    plusGlyph.textContent = t("components.stepper.glyphPlus");
+    plus.append(plusGlyph);
+
+    controls.append(minus, valueSlot, plus);
+
+    const bounds = document.createElement("p");
+    bounds.className = "sb-stepper__bounds";
+
+    this.replaceChildren(label, controls, bounds);
+    this.#parts = { label, minus, minusGlyph, valueSlot, value, unit, plus, plusGlyph, bounds };
+    return this.#parts;
+  }
+
+  private readonly onClick = (event: Event): void => {
+    const parts = this.#parts;
+    if (parts === null) return;
+    const target = event.target as Node | null;
+    if (target === null) return;
+    if (parts.minus.contains(target)) {
+      if (!this.canDecrease) return;
+      this.emit("sb-action", { name: this.decreaseName, delta: -this.#step });
+    } else if (parts.plus.contains(target)) {
+      if (!this.canIncrease) return;
+      this.emit("sb-action", { name: this.increaseName, delta: this.#step });
+    }
+  };
+}
+
+if (!customElements.get("sb-stepper")) {
+  customElements.define("sb-stepper", Stepper);
+}

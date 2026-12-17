@@ -1,0 +1,148 @@
+/* <sb-screen-home> — 01 Home (plan §3 order 11, UI-07).
+ *
+ * The compact/medium composition of the home screen: the contract
+ * ScreenHeaderPhone over the two entry actions (the one primary
+ * `Start workout` and the secondary `Free ride`), the planned-today block
+ * (WKT-20), the remembered-devices status line (DEV-11) and the
+ * unfinished-ride banner (DATA-01, §8.6).
+ *
+ * Layout only: every colour, type step, radius and spacing comes from the
+ * token layer; the buttons, rows and labels are the contract components
+ * (ButtonPrimary, ButtonSecondary, ListTile, SectionLabel, EmptyState).
+ * Fluid width (NFR-63) — the inset is the base theme's grid margin, never a
+ * typed page width, and the breakpoints live only in theme/base.css.
+ *
+ * [hidden] is honoured explicitly: the author display rules below would
+ * otherwise override the user-agent default for the hidden attribute.
+ */
+
+.sb-screen-home {
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  min-inline-size: 0;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-home [hidden] {
+  display: none;
+}
+
+/* The header sits on the screen inset like the body below it. */
+.sb-screen-home__header {
+  padding-block-start: var(--space-4);
+  padding-inline: var(--grid-margin);
+}
+
+.sb-screen-home__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-block: var(--space-4) var(--space-6);
+  padding-inline: var(--grid-margin);
+}
+
+/* 01 Home master: Start workout 358 x 56 and Free ride 358 x 56, one above
+ * the other at the top of the content column. */
+.sb-screen-home__actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sb-screen-home__actions > * {
+  inline-size: 100%;
+}
+
+.sb-screen-home__planned,
+.sb-screen-home__devices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sb-screen-home__device-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* The remembered-devices status line shows the DEV-05 state word beside the
+ * ListTile dot: a ready line keeps the master's success dot; a line that is
+ * not ready (lost, reconnecting, ...) carries the warning mark — a lost
+ * peripheral keeps its line with the warning mark (style-guide §9), never a
+ * success dot beside the word "Lost". */
+.sb-screen-home__device[data-ready="false"] .sb-list-tile__dot {
+  background-color: var(--color-status-warning);
+}
+
+.sb-screen-home__missing {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sb-screen-home__missing-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--type-body-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+}
+
+/* 6 px dot beside the §8.6 sentence: a status is a dot plus a word, never
+ * colour alone (style-guide §20 rule 3). The warning colour is the missing
+ * state; the word carries the meaning. */
+.sb-screen-home__missing-dot {
+  flex: 0 0 auto;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-status-warning);
+}
+
+/* The unfinished-ride banner: one surface step plus a 1 px border.subtle
+ * outline (style-guide §6 rule 2), the same card geometry as the tiles. */
+.sb-screen-home__unfinished {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.sb-screen-home__unfinished-title {
+  font-size: var(--type-body);
+  font-weight: 600;
+  /* 20 px line box over the 15 px body size (style-guide §3). */
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-home__unfinished-body {
+  font-size: var(--type-body-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+}
+
+/* Two equal-width secondary actions (Resume / Start fresh); the view keeps
+ * its one primary on Start workout (style-guide §8 rule 2). */
+.sb-screen-home__unfinished-actions {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.sb-screen-home__unfinished-actions > * {
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+
+.sb-screen-home__error {
+  padding-block: var(--space-6);
+  padding-inline: var(--grid-margin);
+}

@@ -1,0 +1,469 @@
+// <sb-screen-home> DOM tests (UI-07): the home read from the fixture
+// transport, the planned-today entry and its preselect marker, the device
+// status lines and the §8.6 missing-device sentence, the unfinished-ride
+// banner, the three entry actions (Start workout → choose, Free ride →
+// workout + freeRide, planned entry → choose), the non-functional settings
+// slot and the read's error / retry path.
+//
+// The token lint scans this file too (it sits under ui/src), so it carries no
+// colour literal and no custom-property reference.
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import homeStateFixture from "../../tests/fixtures/home-state.json";
+import { t } from "../copy/strings";
+import { createFixtureTransport } from "../fixtures/transport";
+import { setTransport, type DeviceLineDto, type HomeDto, type Transport } from "../ipc";
+import { ScreenHome, HOME_ACTIONS, deviceRoleLabel, deviceStateLabel, missingMetrics } from "./Home";
+import * as Home from "./Home";
+import type { ScreenContext } from "./screen";
+
+const flush = async (turns = 20): Promise<void> => {
+  for (let i = 0; i < turns; i += 1) await Promise.resolve();
+};
+
+function fixtureDto(): HomeDto {
+  return structuredClone(homeStateFixture) as unknown as HomeDto;
+}
+
+function withDto(overrides: Partial<HomeDto>): HomeDto {
+  return { ...fixtureDto(), ...overrides } as HomeDto;
+}
+
+function click(element: Element | null | undefined): void {
+  if (element === null || element === undefined) throw new Error("click target missing");
+  element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+}
+
+interface Mounted {
+  root: HTMLElement;
+  screen: ScreenHome;
+  /** Every route-carrying sb-action the screen emitted (re-emitted on the host). */
+  routed: Array<Record<string, unknown>>;
+}
+
+function mountHome(): Mounted {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const ctx: ScreenContext = { route: "home", navigate: vi.fn() };
+  Home.mount(root, ctx);
+  const screen = root.querySelector("sb-screen-home") as ScreenHome;
+  const routed: Array<Record<string, unknown>> = [];
+  root.addEventListener("sb-action", (event) => {
+    const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+    if (detail !== null && typeof detail === "object" && "route" in detail) {
+      routed.push({ ...detail, target: event.target });
+    }
+  });
+  return { root, screen, routed };
+}
+
+async function renderDto(dto: HomeDto): Promise<ScreenHome> {
+  const screen = document.createElement("sb-screen-home") as ScreenHome;
+  document.body.append(screen);
+  screen.dto = dto;
+  await flush();
+  return screen;
+}
+
+function device(overrides: Partial<DeviceLineDto>): DeviceLineDto {
+  return {
+    id: "ble:01",
+    name: "Device",
+    role: "control",
+    state: "ready",
+    control: false,
+    power: false,
+    cadence: false,
+    heartRate: false,
+    ready: true,
+    ...overrides
+  };
+}
+
+afterEach(() => {
+  Home.unmount();
+  document.body.replaceChildren();
+  setTransport(null);
+});
+
+describe("home screen read", () => {
+  it("fetches home_state once on mount and renders the fixture", async () => {
+    const fixture = createFixtureTransport("default");
+    const calls: string[] = [];
+    setTransport((command, args) => {
+      calls.push(command);
+      return fixture(command, args);
+    });
+
+    const { root } = mountHome();
+    await flush();
+
+    expect(calls.filter((command) => command === "home_state")).toHaveLength(1);
+
+    const screen = root.querySelector("sb-screen-home");
+    expect(screen).not.toBeNull();
+    expect(screen?.getAttribute("data-route")).toBe("home");
+    expect(screen?.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
+      t("screens.home.title")
+    );
+
+    // Start workout (primary) and Free ride (secondary) form the two entries.
+    const primary = screen?.querySelector("sb-screen-home sb-button-primary");
+    expect(primary?.textContent?.trim()).toBe(t("screens.home.startWorkout"));
+    const secondary = screen?.querySelector(
+      ".sb-screen-home__actions > sb-button-secondary"
+    );
+    expect(secondary?.textContent?.trim()).toBe(t("screens.home.freeRide"));
+
+    // Planned today: the first entry, marked as the pre-selected workout.
+    const planned = root.querySelector<HTMLElement>(".sb-screen-home__planned");
+    expect(planned).not.toBeNull();
+    expect(planned?.querySelector("sb-section-label")?.textContent).toBe(
+      t("screens.home.plannedLabel")
+    );
+    expect(planned?.querySelector(".sb-list-tile__title")?.textContent).toBe(
+      "Sweet Spot 3 × 10"
+    );
+    expect(planned?.querySelector(".sb-list-tile__meta")?.textContent).toBe(
+      `${t("screens.home.today")} · 50:00`
+    );
+    expect(planned?.querySelector(".sb-list-tile__status")?.textContent).toBe(
+      t("screens.home.preselected")
+    );
+
+    // Remembered devices: one status line per device, each with its state.
+    const lines = [...root.querySelectorAll(".sb-screen-home__device")];
+    expect(lines).toHaveLength(2);
+    expect(lines.map((line) => line.querySelector(".sb-list-tile__title")?.textContent)).toEqual([
+      "Wahoo Kickr",
+      "Garmin HRM"
+    ]);
+    expect(lines.map((line) => line.querySelector(".sb-list-tile__meta")?.textContent)).toEqual([
+      t("screens.home.deviceRole.control"),
+      t("screens.home.deviceRole.heartRate")
+    ]);
+    expect(lines.map((line) => line.querySelector(".sb-list-tile__status")?.textContent)).toEqual([
+      t("screens.home.deviceState.ready"),
+      t("screens.home.deviceState.ready")
+    ]);
+
+    // Every metric is supplied by a ready line: no §8.6 sentence.
+    expect(root.querySelectorAll(".sb-screen-home__missing-line")).toHaveLength(0);
+
+    // No unfinished ride: the banner is not rendered at all.
+    expect(root.querySelector(".sb-screen-home__unfinished")).toBeNull();
+  });
+});
+
+describe("home screen actions", () => {
+  it("emits route choose from Start workout in one sb-action", async () => {
+    const fixture = createFixtureTransport("default");
+    setTransport(fixture);
+    const { root, routed } = mountHome();
+    await flush();
+
+    click(root.querySelector("sb-screen-home sb-button-primary"));
+    await flush();
+
+    expect(routed).toEqual([
+      { name: HOME_ACTIONS.start, route: "choose", target: root.querySelector("sb-screen-home") }
+    ]);
+  });
+
+  it("emits route workout with freeRide true from Free ride", async () => {
+    setTransport(createFixtureTransport("default"));
+    const { root, routed } = mountHome();
+    await flush();
+
+    click(root.querySelector(".sb-screen-home__actions > sb-button-secondary"));
+    await flush();
+
+    expect(routed).toEqual([
+      {
+        name: HOME_ACTIONS.freeRide,
+        route: "workout",
+        freeRide: true,
+        target: root.querySelector("sb-screen-home")
+      }
+    ]);
+  });
+
+  it("opens the chooser with the planned entry's workout id when the entry is tapped", async () => {
+    setTransport(createFixtureTransport("default"));
+    const { root, routed } = mountHome();
+    await flush();
+
+    click(root.querySelector(".sb-screen-home__planned sb-list-tile"));
+    await flush();
+
+    expect(routed).toEqual([
+      {
+        name: HOME_ACTIONS.openPlanned,
+        route: "choose",
+        workoutId: "starter-sweet-spot-3x10",
+        target: root.querySelector("sb-screen-home")
+      }
+    ]);
+  });
+
+  it("keeps the settings glyph as a non-functional slot (one tap, no route)", async () => {
+    const screen = await renderDto(fixtureDto());
+
+    const header = screen.querySelector("sb-screen-header-phone");
+    const slot = header?.querySelector<HTMLButtonElement>(".sb-screen-header-phone__action");
+    expect(slot?.hidden).toBe(false);
+    expect(slot?.getAttribute("aria-label")).toBe(t("screens.home.settings"));
+    expect(header?.querySelector(".sb-screen-header-phone__back")?.hasAttribute("hidden")).toBe(
+      true
+    );
+
+    const routed: unknown[] = [];
+    screen.addEventListener("sb-action", (event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (detail !== null && typeof detail === "object" && "route" in detail) {
+        routed.push(detail);
+      }
+    });
+
+    click(slot);
+    await flush();
+    expect(routed).toEqual([]);
+    expect(screen.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
+      t("screens.home.title")
+    );
+  });
+});
+
+describe("home screen optional blocks", () => {
+  it("offers Free ride only when the DTO offers it", async () => {
+    const screen = await renderDto(withDto({ canFreeRide: false }));
+    expect(screen.querySelector(".sb-screen-home__actions > sb-button-secondary")).toBeNull();
+    expect(screen.textContent).not.toContain(t("screens.home.freeRide"));
+
+    screen.dto = withDto({ canFreeRide: true });
+    await flush();
+    const freeRide = screen.querySelector(".sb-screen-home__actions > sb-button-secondary");
+    expect(freeRide?.textContent?.trim()).toBe(t("screens.home.freeRide"));
+  });
+
+  it("renders the planned block only when something is planned today", async () => {
+    const screen = await renderDto(withDto({ plannedToday: [] }));
+    expect(screen.querySelector(".sb-screen-home__planned")).toBeNull();
+    expect(screen.textContent).not.toContain("Sweet Spot 3 × 10");
+  });
+
+  it("omits the preselect marker when the planned entry is not the pre-selected one", async () => {
+    const screen = await renderDto(withDto({ preselectedId: "another-workout" }));
+    const tile = screen.querySelector(".sb-screen-home__planned sb-list-tile");
+    expect(tile?.querySelector<HTMLElement>(".sb-list-tile__status")?.hidden).toBe(true);
+    expect(tile?.textContent).not.toContain(t("screens.home.preselected"));
+  });
+
+  it("renders the §8.6 wording for a missing device and keeps its state line", async () => {
+    const dto = withDto({
+      devices: [
+        device({
+          id: "ble:trainer",
+          name: "Wahoo Kickr",
+          role: "control",
+          state: "ready",
+          control: true,
+          power: true,
+          cadence: true
+        }),
+        device({
+          id: "ble:hrm",
+          name: "Garmin HRM",
+          role: "heartRate",
+          state: "lost",
+          heartRate: true,
+          ready: false
+        })
+      ]
+    });
+    const screen = await renderDto(dto);
+
+    const lines = [...screen.querySelectorAll(".sb-screen-home__device")];
+    expect(lines[1]?.getAttribute("data-state")).toBe("lost");
+    expect(lines[1]?.getAttribute("data-ready")).toBe("false");
+    expect(lines[1]?.querySelector(".sb-list-tile__status")?.textContent).toBe(
+      t("screens.home.deviceState.lost")
+    );
+
+    const missing = [...screen.querySelectorAll(".sb-screen-home__missing-line")];
+    expect(missing.map((line) => line.getAttribute("data-metric"))).toEqual(["heartRate"]);
+    expect(missing[0]?.textContent).toBe("Heart rate not connected — 1 more step");
+    expect(missing[0]?.textContent).toBe(t("screens.home.missing.heartRate"));
+  });
+
+  it("names every metric no ready line supplies, in the §8.6 order", async () => {
+    const screen = await renderDto(withDto({ devices: [] }));
+    const missing = [...screen.querySelectorAll(".sb-screen-home__missing-line")];
+    expect(missing.map((line) => line.getAttribute("data-metric"))).toEqual([
+      "control",
+      "power",
+      "cadence",
+      "heartRate"
+    ]);
+    expect(missing.map((line) => line.textContent)).toEqual([
+      t("screens.home.missing.control"),
+      t("screens.home.missing.power"),
+      t("screens.home.missing.cadence"),
+      t("screens.home.missing.heartRate")
+    ]);
+  });
+
+  it("renders Resume and Start fresh only when unfinishedRideId is set", async () => {
+    const screen = await renderDto(fixtureDto());
+    expect(screen.querySelector(".sb-screen-home__unfinished")).toBeNull();
+    expect(screen.textContent).not.toContain(t("screens.home.unfinished.resume"));
+
+    screen.dto = withDto({ unfinishedRideId: "ride-2026-12-15-01" });
+    await flush();
+    const banner = screen.querySelector<HTMLElement>(".sb-screen-home__unfinished");
+    expect(banner).not.toBeNull();
+
+    const buttons = [...(banner?.querySelectorAll("sb-button-secondary") ?? [])];
+    expect(buttons.map((button) => button.textContent?.trim())).toEqual([
+      t("screens.home.unfinished.resume"),
+      t("screens.home.unfinished.startFresh")
+    ]);
+
+    const routed: Array<Record<string, unknown>> = [];
+    screen.addEventListener("sb-action", (event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (detail !== null && typeof detail === "object" && "route" in detail) {
+        routed.push(detail);
+      }
+    });
+
+    click(buttons[0] ?? null);
+    await flush();
+    click(buttons[1] ?? null);
+    await flush();
+    expect(routed).toEqual([
+      { name: HOME_ACTIONS.resume, route: "workout", rideId: "ride-2026-12-15-01" },
+      { name: HOME_ACTIONS.startFresh, route: "choose" }
+    ]);
+
+    screen.dto = fixtureDto();
+    await flush();
+    expect(screen.querySelector(".sb-screen-home__unfinished")).toBeNull();
+  });
+});
+
+describe("home screen device labels and missing metrics", () => {
+  it("maps role and state words through the catalogue and keeps unknown words", () => {
+    expect(deviceRoleLabel("power")).toBe(t("screens.home.deviceRole.power"));
+    expect(deviceStateLabel("scanning")).toBe(t("screens.home.deviceState.scanning"));
+    expect(deviceRoleLabel("somethingNew")).toBe("somethingNew");
+    expect(deviceStateLabel("somethingNew")).toBe("somethingNew");
+  });
+
+  it("mirrors RC-02's missing_metrics rule and order", () => {
+    expect(missingMetrics([])).toEqual(["control", "power", "cadence", "heartRate"]);
+
+    const trainer = device({
+      role: "control",
+      state: "ready",
+      control: true,
+      power: true,
+      cadence: true
+    });
+    expect(missingMetrics([trainer])).toEqual(["heartRate"]);
+
+    const notReady = device({
+      role: "control",
+      state: "reconnecting",
+      control: true,
+      power: true,
+      cadence: true,
+      ready: false
+    });
+    expect(missingMetrics([notReady])).toEqual(["control", "power", "cadence", "heartRate"]);
+
+    const hrm = device({ role: "heartRate", heartRate: true });
+    expect(missingMetrics([trainer, hrm])).toEqual([]);
+  });
+});
+
+describe("home screen read failure", () => {
+  it("renders the error state and retries the read from its action", async () => {
+    const fixture = createFixtureTransport("default");
+    let calls = 0;
+    const transport: Transport = (command, args) => {
+      if (command === "home_state") {
+        calls += 1;
+        if (calls === 1) {
+          return Promise.reject({ message: "home read failed", retryable: true });
+        }
+      }
+      return fixture(command, args);
+    };
+    setTransport(transport);
+
+    const { root } = mountHome();
+    await flush();
+
+    const screen = root.querySelector("sb-screen-home") as ScreenHome;
+    const errorView = root.querySelector("sb-empty-state");
+    expect(screen.querySelector<HTMLElement>(".sb-screen-home__body")?.hidden).toBe(true);
+    expect(errorView?.textContent).toContain("home read failed");
+    expect(errorView?.querySelector<HTMLButtonElement>(".sb-empty-state__action")?.hidden).toBe(
+      false
+    );
+
+    click(root.querySelector(".sb-empty-state__action"));
+    await flush();
+
+    expect(calls).toBe(2);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-home__body")?.hidden).toBe(false);
+    expect(root.querySelector<HTMLElement>("sb-empty-state")?.hidden).toBe(true);
+    expect(root.querySelector(".sb-screen-home__planned .sb-list-tile__title")?.textContent).toBe(
+      "Sweet Spot 3 × 10"
+    );
+  });
+});
+
+describe("home screen screen-module lifecycle", () => {
+  it("ignores a late home_state answer after unmount", async () => {
+    const deferred: { resolve?: (dto: HomeDto) => void } = {};
+    const transport: Transport = (command) => {
+      if (command === "home_state") {
+        return new Promise<HomeDto>((res) => {
+          deferred.resolve = res;
+        });
+      }
+      return Promise.resolve({});
+    };
+    setTransport(transport);
+
+    const root = document.createElement("div");
+    document.body.append(root);
+    Home.mount(root, { route: "home", navigate: vi.fn() });
+    const screen = root.querySelector("sb-screen-home") as ScreenHome;
+
+    Home.unmount();
+    expect(root.querySelector("sb-screen-home")).toBeNull();
+
+    deferred.resolve?.(fixtureDto());
+    await flush();
+    expect(screen.dto).toBeNull();
+    expect(screen.error).toBeNull();
+  });
+
+  it("accepts a delivered HomeDto through update() and re-renders", async () => {
+    setTransport(() => new Promise<never>(() => undefined));
+    const root = document.createElement("div");
+    document.body.append(root);
+    Home.mount(root, { route: "home", navigate: vi.fn() });
+    const screen = root.querySelector("sb-screen-home") as ScreenHome;
+    await flush();
+
+    Home.update(fixtureDto());
+    await flush();
+    expect(screen.querySelector(".sb-screen-home__planned .sb-list-tile__title")?.textContent).toBe(
+      "Sweet Spot 3 × 10"
+    );
+  });
+});

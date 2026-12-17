@@ -1,0 +1,440 @@
+// WorkoutProfile renderer and <sb-workout-profile> tests (UI-08; WKT-03,
+// WKT-04, WKT-05, NFR-11).
+//
+// The token lint scans this file too (it sits under ui/src): no colour literal
+// and no custom-property reference in the source — the scene's zone tokens are
+// asserted by their name family only (the stylesheet/SVG token contract lives
+// in ui/tests/workout-profile-css.test.ts).
+
+import { afterEach, describe, expect, it } from "vitest";
+import homeStateFixture from "../../tests/fixtures/home-state.json";
+import { t } from "../copy/strings";
+import type { ProfileBlockDto, WorkoutProfileDto } from "../ipc";
+import {
+  WorkoutProfile,
+  render,
+  zoneOfHeightPermille,
+  type ZoneWord
+} from "./WorkoutProfile";
+
+const flush = async (turns = 12): Promise<void> => {
+  for (let i = 0; i < turns; i += 1) await Promise.resolve();
+};
+
+interface HomeFixtureShape {
+  readonly plannedToday: ReadonlyArray<{ readonly profile: WorkoutProfileDto }>;
+}
+
+function fixtureProfile(): WorkoutProfileDto {
+  const home = homeStateFixture as unknown as HomeFixtureShape;
+  const entry = home.plannedToday[0];
+  if (entry === undefined) throw new Error("home fixture carries no planned entry");
+  return structuredClone(entry.profile);
+}
+
+function block(overrides: Partial<ProfileBlockDto>): ProfileBlockDto {
+  return {
+    index: 0,
+    label: "Block",
+    kind: "steady",
+    durationS: 600,
+    heightPermille: 700,
+    cadenceRpm: null,
+    ...overrides
+  };
+}
+
+function profile(overrides: Partial<WorkoutProfileDto>): WorkoutProfileDto {
+  return { blocks: [], repeat: null, ...overrides };
+}
+
+/** Attribute value of one rendered block rect. */
+function rectAttribute(svg: string, index: number, attribute: string): string {
+  const pattern = new RegExp(
+    `<rect class="sb-workout-profile__block" data-index="${index}"[^>]*?\\s${attribute}="([^"]*)"`
+  );
+  const match = pattern.exec(svg);
+  if (match === null) throw new Error(`no rect ${attribute} for block ${index}`);
+  return match[1] ?? "";
+}
+
+/** Text content of every <text> of one class, in document order (tags stripped). */
+function textContents(svg: string, className: string): string[] {
+  const pattern = new RegExp(`<text class="${className}"[^>]*>([\\s\\S]*?)</text>`, "g");
+  return [...svg.matchAll(pattern)].map((match) =>
+    (match[1] ?? "")
+      .replace(/<[^>]*>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
+}
+
+function countOf(haystack: string, needle: string): number {
+  return haystack.split(needle).length - 1;
+}
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+describe("workout profile renderer — purity (WKT-05)", () => {
+  it("returns the identical SVG string for the same input", () => {
+    const input = fixtureProfile();
+    const thumbA = render(input, "thumbnail");
+    const thumbB = render(structuredClone(input), "thumbnail");
+    const fullA = render(input, "full");
+    const fullB = render(structuredClone(input), "full");
+
+    expect(thumbA.svg).toBe(thumbB.svg);
+    expect(fullA.svg).toBe(fullB.svg);
+    expect(thumbA.mode).toBe("thumbnail");
+    expect(fullA.mode).toBe("full");
+    expect(thumbA.width).toBe(326);
+    expect(thumbA.height).toBe(72);
+    expect(fullA.width).toBe(358);
+    expect(fullA.height).toBe(240);
+  });
+
+  it("does not mutate the DTO it is given", () => {
+    const blocks = fixtureProfile().blocks.map((entry) => Object.freeze({ ...entry }));
+    const frozen = Object.freeze({
+      blocks: Object.freeze(blocks),
+      repeat: Object.freeze({ firstIndex: 1, blockCount: 5, times: 3 })
+    }) as unknown as WorkoutProfileDto;
+
+    expect(() => render(frozen, "thumbnail")).not.toThrow();
+    expect(() => render(frozen, "full")).not.toThrow();
+  });
+
+  it("changes the output when one block's duration changes", () => {
+    const base = fixtureProfile();
+    const longer = fixtureProfile();
+    const target = longer.blocks[0];
+    if (target === undefined) throw new Error("fixture block missing");
+    target.durationS = 1200;
+
+    const before = render(base, "full").svg;
+    const after = render(longer, "full").svg;
+    expect(after).not.toBe(before);
+    expect(Number(rectAttribute(after, 0, "width"))).toBeGreaterThan(
+      Number(rectAttribute(before, 0, "width"))
+    );
+    // The neighbouring block starts later because the width is proportional.
+    expect(Number(rectAttribute(after, 1, "x"))).toBeGreaterThan(
+      Number(rectAttribute(before, 1, "x"))
+    );
+  });
+
+  it("changes the output when one block's target changes", () => {
+    const base = fixtureProfile();
+    const harder = fixtureProfile();
+    const target = harder.blocks[1];
+    if (target === undefined) throw new Error("fixture block missing");
+    target.heightPermille = 1000;
+
+    const before = render(base, "thumbnail").svg;
+    const after = render(harder, "thumbnail").svg;
+    expect(after).not.toBe(before);
+    expect(Number(rectAttribute(after, 1, "height"))).toBeGreaterThan(
+      Number(rectAttribute(before, 1, "height"))
+    );
+    expect(Number(rectAttribute(after, 1, "y"))).toBeLessThan(
+      Number(rectAttribute(before, 1, "y"))
+    );
+    // 100 % FTP is zone Z4; the block switches its zone colour word.
+    expect(after).toContain('data-zone="z4"');
+    expect(before).toContain('data-zone="z3"');
+  });
+
+  it("stays inside 100 ms for a large profile (NFR-11 render-cost check)", () => {
+    const blocks: ProfileBlockDto[] = [];
+    for (let i = 0; i < 60; i += 1) {
+      blocks.push(
+        block({
+          index: i,
+          label: `Block ${i + 1}`,
+          kind: i % 2 === 0 ? "work" : "recovery",
+          durationS: 60 + (i % 5) * 30,
+          heightPermille: 500 + (i % 7) * 100,
+          cadenceRpm: i % 3 === 0 ? 90 : null
+        })
+      );
+    }
+    const big = profile({ blocks });
+    render(big, "full"); // warm up the JIT
+
+    const started = performance.now();
+    const scene = render(big, "full");
+    const elapsed = performance.now() - started;
+
+    expect(scene.svg.length).toBeGreaterThan(0);
+    expect(elapsed).toBeLessThan(100);
+  });
+});
+
+describe("workout profile renderer — thumbnail (WKT-03, §8.3)", () => {
+  it("carries no axis or legend text at all", () => {
+    const svg = render(fixtureProfile(), "thumbnail").svg;
+
+    expect(svg).toContain("<svg");
+    expect(svg).not.toContain("<text");
+    expect(svg).not.toContain("axis-label");
+    expect(svg).not.toContain("segment-label");
+    expect(svg).not.toContain("legend");
+    expect(svg).not.toContain("00:00");
+    // Block labels may live in <title> (accessible name), never as drawn text.
+    expect(textContents(svg, "sb-workout-profile__segment-label")).toEqual([]);
+  });
+
+  it("draws one block per DTO block in its zone token and the repeat grouping", () => {
+    const svg = render(fixtureProfile(), "thumbnail").svg;
+
+    expect(countOf(svg, 'class="sb-workout-profile__block"')).toBe(7);
+    // Zones of the fixture heights (660/900/600/900/600/900/500 per-mille).
+    expect(svg).toContain('data-zone="z2"');
+    expect(svg).toContain('data-zone="z3"');
+    expect(svg).toContain('data-zone="z1"');
+    expect(svg).toContain("--zone-z");
+    expect(countOf(svg, "sb-workout-profile__repeat-bracket")).toBe(1);
+    // The count text belongs to the full profile, not the thumbnail.
+    expect(svg).not.toContain(t("components.workoutProfile.repeatPrefix"));
+  });
+
+  it("omits the repeat bracket when the profile has no repeat group", () => {
+    const svg = render(profile({ blocks: [block({ index: 0 })] }), "thumbnail").svg;
+    expect(countOf(svg, "sb-workout-profile__repeat-bracket")).toBe(0);
+    expect(svg).toContain('class="sb-workout-profile__block"');
+  });
+});
+
+describe("workout profile renderer — full profile (WKT-04)", () => {
+  it("draws a segment boundary at every internal block boundary", () => {
+    const fixture = fixtureProfile();
+    const svg = render(fixture, "full").svg;
+    expect(countOf(svg, "sb-workout-profile__boundary")).toBe(fixture.blocks.length - 1);
+
+    const single = render(profile({ blocks: [block({ index: 0 })] }), "full").svg;
+    expect(countOf(single, "sb-workout-profile__boundary")).toBe(0);
+  });
+
+  it("carries the repeat bracket over exactly the DTO's span, with its count", () => {
+    const svg = render(fixtureProfile(), "full").svg;
+    const x1 = rectAttribute(svg, 1, "x");
+    const lastX = rectAttribute(svg, 5, "x");
+    const lastWidth = rectAttribute(svg, 5, "width");
+    const x2 = String(Math.round((Number(lastX) + Number(lastWidth)) * 100) / 100);
+
+    expect(svg).toContain(
+      `class="sb-workout-profile__repeat-bracket" d="M ${x1} 25 V 18 H ${x2} V 25"`
+    );
+    expect(textContents(svg, "sb-workout-profile__repeat-count")).toEqual([
+      `${t("components.workoutProfile.repeatPrefix")}3`
+    ]);
+
+    const changed = fixtureProfile();
+    if (changed.repeat !== null) changed.repeat.times = 4;
+    expect(render(changed, "full").svg).toContain(
+      `>${t("components.workoutProfile.repeatPrefix")}4<`
+    );
+  });
+
+  it("carries the time axis, the % FTP axis and the segment labels", () => {
+    const svg = render(fixtureProfile(), "full").svg;
+
+    const axisLabels = textContents(svg, "sb-workout-profile__axis-label");
+    expect(axisLabels).toContain("0 %");
+    expect(axisLabels).toContain("50 %");
+    expect(axisLabels).toContain("100 %");
+    expect(axisLabels).toContain("00:00");
+    expect(axisLabels).toContain("10:00");
+
+    // One tick per block boundary (blocks + 1) plus the y-axis ticks' labels
+    // are separate elements; ticks count boundaries only.
+    expect(countOf(svg, "sb-workout-profile__tick")).toBe(8);
+
+    // A label that fits (wrapped to two lines) prints; a narrow block keeps
+    // its label as the segment <title>.
+    const segmentLabels = textContents(svg, "sb-workout-profile__segment-label");
+    expect(segmentLabels).toContain("Warm-up");
+    expect(segmentLabels).toContain("10 min at 90 %");
+    expect(segmentLabels).not.toContain("Cool-down");
+    expect(svg).toContain("<title>Cool-down</title>");
+  });
+
+  it("raises the % FTP ceiling for a target above 100 %", () => {
+    const svg = render(
+      profile({
+        blocks: [block({ index: 0, durationS: 600, heightPermille: 1250 })]
+      }),
+      "full"
+    ).svg;
+    const axisLabels = textContents(svg, "sb-workout-profile__axis-label");
+    expect(axisLabels).toContain("150 %");
+    expect(axisLabels).toContain("75 %");
+  });
+
+  it("renders an empty profile without NaN or text-axis errors", () => {
+    const empty = profile({ blocks: [] });
+    for (const mode of ["thumbnail", "full"] as const) {
+      const svg = render(empty, mode).svg;
+      expect(svg).toContain("<svg");
+      expect(svg).not.toContain("NaN");
+      expect(svg).not.toContain("undefined");
+      expect(countOf(svg, 'class="sb-workout-profile__block"')).toBe(0);
+    }
+  });
+
+  it("escapes DTO text in labels and titles", () => {
+    const svg = render(
+      profile({
+        blocks: [block({ index: 0, label: 'A <B> & "C"', durationS: 3600 })]
+      }),
+      "full"
+    ).svg;
+    expect(svg).toContain("<title>A &lt;B&gt; &amp; &quot;C&quot;</title>");
+    expect(svg).toContain(">A &lt;B&gt; &amp; &quot;C&quot;</tspan>");
+  });
+
+  it("ignores an out-of-range repeat span instead of drawing a broken bracket", () => {
+    const svg = render(
+      profile({
+        blocks: [block({ index: 0 })],
+        repeat: { firstIndex: 5, blockCount: 2, times: 3 }
+      }),
+      "full"
+    ).svg;
+    expect(countOf(svg, "sb-workout-profile__repeat-bracket")).toBe(0);
+    expect(svg).not.toContain("NaN");
+  });
+});
+
+describe("workout profile renderer — cadence line", () => {
+  it("draws no cadence element when no block carries a cadence", () => {
+    const svg = render(fixtureProfile(), "full").svg;
+    expect(svg).not.toContain("sb-workout-profile__cadence");
+  });
+
+  it("connects a run of cadence blocks as one polyline in the cadence token", () => {
+    const dto = fixtureProfile();
+    for (const position of [1, 2, 3]) {
+      const entry = dto.blocks[position];
+      if (entry !== undefined) entry.cadenceRpm = position === 2 ? 60 : 90;
+    }
+    const svg = render(dto, "full").svg;
+
+    expect(countOf(svg, '<polyline class="sb-workout-profile__cadence"')).toBe(1);
+    expect(svg).toContain("--series-cadence");
+    expect(countOf(svg, "sb-workout-profile__cadence-point")).toBe(0);
+
+    const points = /points="([^"]*)"/.exec(svg)?.[1] ?? "";
+    expect(points.split(" ")).toHaveLength(3);
+    // 60 rpm sits lower on the plot than 90 rpm.
+    const ys = points.split(" ").map((pair) => Number(pair.split(",")[1] ?? NaN));
+    expect(ys[1]).toBeGreaterThan(ys[0] ?? NaN);
+  });
+
+  it("breaks the line at a block without a cadence and marks a lone one with a dot", () => {
+    const dto = fixtureProfile();
+    const first = dto.blocks[0];
+    const third = dto.blocks[2];
+    if (first !== undefined) first.cadenceRpm = 90;
+    if (third !== undefined) third.cadenceRpm = 95;
+    const svg = render(dto, "full").svg;
+
+    expect(countOf(svg, "sb-workout-profile__cadence\"")).toBe(0);
+    expect(countOf(svg, "sb-workout-profile__cadence-point")).toBe(2);
+  });
+});
+
+describe("zoneOfHeightPermille — style-guide §13 boundaries", () => {
+  it("maps every boundary edge to the zone the table names", () => {
+    const cases: Array<[number, ZoneWord]> = [
+      [0, "z1"],
+      [559, "z1"],
+      [560, "z2"],
+      [759, "z2"],
+      [760, "z3"],
+      [909, "z3"],
+      [910, "z4"],
+      [1059, "z4"],
+      [1060, "z5"],
+      [1209, "z5"],
+      [1210, "z6"],
+      [1509, "z6"],
+      [1510, "z7"],
+      [2000, "z7"]
+    ];
+    for (const [permille, expected] of cases) {
+      expect(zoneOfHeightPermille(permille), `${permille}`).toBe(expected);
+    }
+  });
+});
+
+describe("<sb-workout-profile> element", () => {
+  it("renders the thumbnail by default and re-renders on mode and profile changes", async () => {
+    const element = document.createElement("sb-workout-profile") as WorkoutProfile;
+    document.body.append(element);
+
+    element.profile = fixtureProfile();
+    await flush();
+
+    expect(element.classList.contains("sb-workout-profile")).toBe(true);
+    expect(element.getAttribute("data-mode")).toBe("thumbnail");
+    expect(element.querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 326 72");
+    expect(element.querySelectorAll(".sb-workout-profile__block")).toHaveLength(7);
+    expect(element.querySelectorAll("text")).toHaveLength(0);
+
+    element.mode = "full";
+    await flush();
+
+    expect(element.getAttribute("data-mode")).toBe("full");
+    expect(element.getAttribute("mode")).toBe("full");
+    expect(element.querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 358 240");
+    expect(element.querySelectorAll(".sb-workout-profile__block")).toHaveLength(7);
+    expect(element.querySelectorAll("text").length).toBeGreaterThan(0);
+    expect(element.querySelector(".sb-workout-profile__repeat-count")?.textContent).toBe(
+      `${t("components.workoutProfile.repeatPrefix")}3`
+    );
+
+    const changed = fixtureProfile();
+    const target = changed.blocks[1];
+    if (target !== undefined) target.heightPermille = 1200;
+    element.profile = changed;
+    await flush();
+    expect(element.querySelectorAll('.sb-workout-profile__segment[data-zone="z5"]')).toHaveLength(
+      1
+    );
+
+    element.mode = "thumbnail";
+    await flush();
+    expect(element.querySelectorAll("text")).toHaveLength(0);
+    expect(element.querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 326 72");
+  });
+
+  it("takes mode from the attribute when it is set before connection", async () => {
+    const element = document.createElement("sb-workout-profile") as WorkoutProfile;
+    element.setAttribute("mode", "full");
+    element.profile = fixtureProfile();
+    document.body.append(element);
+    await flush();
+
+    expect(element.mode).toBe("full");
+    expect(element.getAttribute("data-mode")).toBe("full");
+    expect(element.querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 358 240");
+    expect(element.querySelector(".sb-workout-profile__repeat-bracket")).not.toBeNull();
+  });
+
+  it("renders two hosts with the same profile identically", async () => {
+    const first = document.createElement("sb-workout-profile") as WorkoutProfile;
+    const second = document.createElement("sb-workout-profile") as WorkoutProfile;
+    first.mode = "full";
+    second.mode = "full";
+    first.profile = fixtureProfile();
+    second.profile = fixtureProfile();
+    document.body.append(first, second);
+    await flush();
+
+    expect(first.innerHTML).toBe(second.innerHTML);
+    expect(first.innerHTML).toContain("sb-workout-profile__repeat-bracket");
+  });
+});

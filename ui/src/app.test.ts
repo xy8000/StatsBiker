@@ -90,7 +90,11 @@ describe("app shell routes", () => {
     expect(shell.getAttribute("route")).toBe("choose");
     expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
     expect(shell.querySelector("sb-screen-home")).toBeNull();
-    click(shell.querySelector("sb-screen-choose-workout sb-button-primary"));
+    // Tap 2 (PLT-15): tap the library row to open its detail, then Choose.
+    click(shell.querySelector("sb-screen-choose-workout .sb-screen-choose-workout__row sb-list-tile"));
+    await flush();
+    expect(shell.querySelector("sb-screen-choose-workout .sb-screen-choose-workout__detail")).not.toBeNull();
+    click(shell.querySelector("sb-screen-choose-workout .sb-screen-choose-workout__detail-content > sb-button-primary"));
     await flush();
 
     expect(shell.querySelector("sb-screen-pre-ride-check")).not.toBeNull();
@@ -98,7 +102,18 @@ describe("app shell routes", () => {
     await flush();
 
     expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
-    click(shell.querySelector("sb-screen-workout sb-button-primary"));
+    // 04 Workout's UI-13 controls are on screen, but none of them carries a
+    // route: Pause/Next only emit their action names (the live commands and
+    // the guarded exit arrive with UI-22) and End workout lives in the paused
+    // dialog, which the fixture session never enters. The walk therefore
+    // leaves the route through the shell's navigation.
+    const bar = shell.querySelector("sb-screen-workout sb-bottom-bar-two-action");
+    if (bar === null) throw new Error("04 Workout action bar missing");
+    expect([...bar.querySelectorAll(".sb-bottom-bar__slot")].map((slot) => slot.textContent)).toEqual([
+      "Next",
+      "Pause"
+    ]);
+    shell.navigate("summary");
     await flush();
 
     expect(shell.querySelector("sb-screen-summary")).not.toBeNull();
@@ -148,22 +163,24 @@ describe("app shell routes", () => {
     expect(shell.querySelector("sb-screen-home")).not.toBeNull();
   });
 
-  it("mounts one placeholder screen per route with its header title", async () => {
+  it("mounts one screen per route with its header title", async () => {
     const expected = [
-      ["home", "sb-screen-home", "screens.home.title"],
-      ["choose", "sb-screen-choose-workout", "screens.chooseWorkout.title"],
-      ["preRide", "sb-screen-pre-ride-check", "screens.preRideCheck.title"],
-      ["workout", "sb-screen-workout", "screens.workout.title"],
-      ["summary", "sb-screen-summary", "screens.summary.title"]
+      ["home", "sb-screen-home", t("screens.home.title")],
+      ["choose", "sb-screen-choose-workout", t("screens.chooseWorkout.title")],
+      ["preRide", "sb-screen-pre-ride-check", t("screens.preRideCheck.title")],
+      // 04 Workout's h1 is the ride header's block name (UI-12, LIVE-04): the
+      // fixture session runs the Sweet Spot work block at blockIndex 5.
+      ["workout", "sb-screen-workout", "10 min at 90 %"],
+      ["summary", "sb-screen-summary", t("screens.summary.title")]
     ] as const;
 
-    for (const [route, tag, titleKey] of expected) {
+    for (const [route, tag, title] of expected) {
       const shell = createShell({ fixture: "default", route });
       await flush();
       const screen = shell.querySelector(tag);
       expect(screen, route).not.toBeNull();
       expect(screen?.getAttribute("data-route")).toBe(route);
-      expect(screen?.querySelector("h1")?.textContent).toBe(t(titleKey));
+      expect(screen?.querySelector("h1")?.textContent).toBe(title);
       shell.remove();
       await flush();
     }

@@ -11,7 +11,7 @@ import {
   createFixtureTransport,
   isFixtureSetName
 } from "./transport";
-import { capabilities, setTransport, type CapabilitiesDto, type PairedDto, type SessionStateDto } from "../ipc";
+import { capabilities, setTransport, type CapabilitiesDto, type HomeDto, type PairedDto, type PreRideDto, type SessionStateDto, type WorkoutLibraryDto } from "../ipc";
 
 /** The Tauri command names ipc.ts wraps: every `invoke<Dto>("command"` call. */
 function wrappedCommands(): string[] {
@@ -29,14 +29,24 @@ afterEach(() => {
 
 describe("fixture transport", () => {
   it("names the available fixture sets", () => {
-    expect(FIXTURE_SETS).toEqual(["default"]);
+    expect(FIXTURE_SETS).toEqual(["default", "notice"]);
     expect(isFixtureSetName("default")).toBe(true);
+    expect(isFixtureSetName("notice")).toBe(true);
     expect(isFixtureSetName("nope")).toBe(false);
   });
 
   it("answers every wrapper in ipc.ts from the JSON fixtures", async () => {
     const commands = wrappedCommands();
-    expect(commands).toEqual(["capabilities", "pair_trainer", "session_state"]);
+    expect(commands).toEqual([
+      "capabilities",
+      "home_state",
+      "pair_trainer",
+      "session_state",
+      "workout_library",
+      "choose_workout",
+      "set_repeats",
+      "pre_ride_check"
+    ]);
 
     const transport = createFixtureTransport("default");
     for (const command of commands) {
@@ -52,6 +62,11 @@ describe("fixture transport", () => {
     expect(caps.platform).toBe("linux");
     expect(typeof caps.ble).toBe("boolean");
 
+    const home = (await transport("home_state")) as HomeDto;
+    expect(home.preselectedId).toBe(home.plannedToday[0]?.workoutId);
+    expect(home.devices.length).toBeGreaterThan(0);
+    expect(home.devices.every((device) => device.ready)).toBe(true);
+
     const paired = (await transport("pair_trainer", { timeoutMs: 1500 })) as PairedDto;
     expect(paired.deviceId).not.toBe("");
     expect(paired.control).toBe(true);
@@ -60,12 +75,74 @@ describe("fixture transport", () => {
     expect(session.state).toBe("running");
     expect(session.plan?.workoutId).toBe(session.workoutId);
     expect(session.blockCount).toBeGreaterThan(0);
+    // The 04 Workout readout (UI-12): the session fixture carries the live
+    // block the screen renders (LIVE-01, LIVE-04, LIVE-06).
+    expect(session.live).not.toBeNull();
+    expect(session.live?.powerW).toBe(218);
+    expect(session.live?.overview.length).toBeGreaterThan(0);
+    expect(session.live?.overview.every((block) => block.durationS > 0)).toBe(true);
+    expect(session.live?.blockRemainingMs).toBeGreaterThan(0);
+    expect(session.live?.workoutRemainingMs).toBeGreaterThan(0);
+
+    // The chooser set (UI-09): the library carries the same pre-selected row
+    // the home read names, and the chosen plan's repeat count grows on
+    // set_repeats.
+    const library = (await transport("workout_library")) as WorkoutLibraryDto;
+    expect(library.slots.map((slot) => slot.slotMinutes)).toEqual([30, 60, 90, 120]);
+    expect(library.preselectedId).toBe(home.preselectedId);
+    const preselected = library.slots
+      .flatMap((slot) => slot.workouts)
+      .find((row) => row.id === library.preselectedId);
+    expect(preselected?.profile.blocks.length).toBe(preselected?.blockCount);
+
+    const chosen = (await transport("choose_workout", { workoutId: home.preselectedId })) as PreRideDto;
+    expect(chosen.workoutId).toBe(home.preselectedId);
+    expect(chosen.plan.totalDurationS).toBeGreaterThan(0);
+    expect(chosen.repeat?.count).toBe(3);
+
+    const repeated = (await transport("set_repeats", { count: 4 })) as PreRideDto;
+    expect(repeated.repeat?.count).toBe(4);
+    expect(repeated.plan.totalDurationS).toBeGreaterThan(chosen.plan.totalDurationS);
+    expect(repeated.plan.blocks.length).toBeGreaterThan(chosen.plan.blocks.length);
+
+    // The pre-ride set (UI-10): the check reads a complete PreRideDto — the
+    // plan summary, FTP and start scale, carried mode, device lines and the
+    // §8.6 missing-metric words.
+    const preRide = (await transport("pre_ride_check")) as PreRideDto;
+    expect(preRide.workoutId).toBe(home.preselectedId);
+    expect(preRide.plan.blocks.length).toBeGreaterThan(0);
+    expect(preRide.plan.totalWorkKj).toBeGreaterThan(0);
+    expect(preRide.controlMode).toBe("erg");
+    expect(preRide.devices.every((device) => device.ready)).toBe(true);
+    expect(preRide.missingMetrics).toEqual([]);
+    expect(preRide.ftpIsDefault).toBe(false);
+  });
+
+  it("adds the notice fixture set (UI-14): one open, standing warning notice at elapsedMs", async () => {
+    const base = createFixtureTransport("default");
+    const notice = createFixtureTransport("notice");
+
+    const plain = (await base("session_state")) as SessionStateDto;
+    expect(plain.live?.notices).toEqual([]);
+
+    const withNotice = (await notice("session_state")) as SessionStateDto;
+    expect(withNotice.live?.notices).toHaveLength(1);
+    const raised = withNotice.live?.notices[0];
+    expect(raised?.severity).toBe("warning");
+    expect(raised?.actionability).toBe("actionable");
+    expect(raised?.actions).toEqual(["pause", "sim"]);
+    expect(raised?.standing).toBe(true);
+    expect(raised?.state).toBe("raised");
+    expect(raised?.raisedAtMs).toBe(withNotice.elapsedMs);
+    expect(raised?.clearsAtMs).toBe(withNotice.elapsedMs + 8000);
+    // The rest of the set is the same ride.
+    expect(withNotice.live?.powerW).toBe(218);
   });
 
   it("rejects a command without a fixture as a non-retryable ErrorDto", async () => {
     const transport = createFixtureTransport("default");
-    await expect(transport("home_state")).rejects.toEqual({
-      message: "no fixture for command: home_state",
+    await expect(transport("ride_summary")).rejects.toEqual({
+      message: "no fixture for command: ride_summary",
       retryable: false
     });
   });

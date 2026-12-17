@@ -28,6 +28,7 @@ export const strings = {
     quit: "Quit",
     save: "Save",
     pause: "Pause",
+    sim: "Sim",
     next: "Next"
   },
   components: {
@@ -92,6 +93,15 @@ export const strings = {
     statusChip: {
       label: "Synced"
     },
+    // ride composite — WorkoutProfile (UI-08; drawn by the frames but not yet
+    // a contract master, Q17 = a): the rendered SVG's accessible name and the
+    // repeat bracket's count prefix. Axis figures come from the formatting
+    // helpers (formatPercent, formatDuration), so the catalogue holds no
+    // numeric copy.
+    workoutProfile: {
+      label: "Workout profile",
+      repeatPrefix: "×"
+    },
     // cmp / empty-state — title, body and the action label of the master. The
     // action slot ships hidden, so actionLabel is the sample a screen passes
     // when it draws the optional action, never a fallback on its own.
@@ -99,26 +109,353 @@ export const strings = {
       title: "Nothing here yet",
       body: "What you add appears here.",
       actionLabel: "Clear filter"
+    },
+    // cmp / stepper — the master's sample texts (label FTP, value 225 unit W,
+    // bounds "150 – 300 W") and the two glyphs. `decrease`/`increase` are the
+    // accessible-name verbs of the − / + controls.
+    stepper: {
+      label: "FTP",
+      unit: "W",
+      bounds: "150 – 300 W",
+      glyphMinus: "−",
+      glyphPlus: "+",
+      decrease: "Decrease",
+      increase: "Increase"
+    },
+    // cmp / dialog — form — the master's sample texts: title, body line, the
+    // close glyph, the accessible name of that close control and the two
+    // action labels of the split row (secondary left, primary right).
+    dialogForm: {
+      title: "Dialog title",
+      body: "Dialog body",
+      closeGlyph: "✕",
+      closeLabel: "Close",
+      primary: "Primary",
+      secondary: "Cancel"
+    },
+    // cmp / scale-stepper — the in-ride scale control of WKT-29 (UI-13): the
+    // master's sample label `SCALE`, the unit `%` and the two glyphs. The
+    // value is a number from the DTO, so the catalogue holds no numeric copy;
+    // `decrease`/`increase` are the accessible-name verbs of the − / + controls.
+    scaleStepper: {
+      label: "SCALE",
+      unit: "%",
+      glyphMinus: "−",
+      glyphPlus: "+",
+      decrease: "Decrease",
+      increase: "Increase"
+    },
+    // cmp / segmented — the ERG/SIM mode switch: the two option samples
+    // (opt-erg/Text, opt-sim/Text) and the accessible name of the group (the
+    // master has no text layer of its own beyond the labels).
+    segmentedControl: {
+      mode: "Control mode",
+      erg: "ERG",
+      sim: "SIM"
+    },
+    // cmp / device-row — the master's sample name, meta line and state word.
+    deviceRow: {
+      name: "Wahoo Kickr V5",
+      meta: "Trainer · FTMS · Control Point",
+      state: "available"
+    },
+    // cmp / pref-row — the master's sample label and value.
+    prefRow: {
+      label: "Units",
+      value: "BLE / ANT+"
+    },
+    // ride composite — Gauge (UI-11; drawn by 04/07, not yet a contract
+    // master, Q17 = a): the arc's accessible name, the unit under the value
+    // and the delta line's `effective FTP` words (WKT-19). The numbers come
+    // from the formatting helpers, so the catalogue holds no numeric copy.
+    gauge: {
+      label: "Power gauge",
+      unit: "W",
+      effectiveFtp: "effective FTP"
+    },
+    // ride composite — ZoneProgressBar (UI-11; LIVE-11): the bar draws no
+    // text (style-guide §15 "no labels, no ticks"); this is its accessible
+    // name.
+    zoneProgressBar: {
+      label: "Workout progress"
+    },
+    // ride composite — RideHeader (UI-12; LIVE-01, LIVE-04): the ride header
+    // of 04 Workout draws the block name (h1), the interval index and the
+    // target in watts. `interval` is the word before `n / m`; the numbers
+    // come from the DTO, so the catalogue holds no numeric copy.
+    rideHeader: {
+      interval: "INTERVAL"
+    },
+    // cmp / notice-badge — the phone notice affordance (NTC-01, NTC-02): the
+    // glyph of the warning triangle, the accessible name of the 44 x 44
+    // button, and the cleared token's default count (the master's sample `1`).
+    noticeBadge: {
+      label: "Notices",
+      mark: "!",
+      clearedCount: "1"
+    },
+    // cmp / notice-row — the standing notice row of the phone status row and
+    // the laptop rail (NTC-01, UI-14): the master's sample label and cause
+    // (`Stale · 18 s` / `last sample 18 s ago`).
+    notice: {
+      label: "Stale · 18 s",
+      cause: "last sample 18 s ago"
+    },
+    // cmp / notice-dialog — the phone notice dialog (NTC-01, NTC-02, NTC-04,
+    // UI-14): the master's sample title, body, severity mark, the two fixed
+    // slot labels (Pause, Sim) and the cooldown caption's two halves — the
+    // number between them is the seconds left from clearsAtMs − elapsedMs.
+    noticeDialog: {
+      title: "ERG target not taken",
+      body: "The trainer accepted the target but power did not follow for 28 s.",
+      mark: "!",
+      pause: "Pause",
+      sim: "Sim",
+      clearsIn: "Clears itself in",
+      clearsSuffix: "s · logs cleared automatically"
+    },
+    // cmp / stat-power — the master's sample copy (label, value, unit, delta).
+    statPower: {
+      label: "POWER · NOW",
+      value: "206",
+      unit: "W",
+      delta: "+3 W · effective FTP 225 W"
+    },
+    // cmp / stat-target — the master's sample copy (label, value, zone word).
+    statTarget: {
+      label: "TARGET · Z3 · ENFORCED IN ERG",
+      value: "203 W",
+      zone: "Z3"
+    },
+    // cmp / stat-trio — the three cells' master samples (HEART RATE / CADENCE
+    // / INTERVAL LEFT, each label, value and sub line).
+    statTrio: {
+      cell0: { label: "HEART RATE", value: "148", sub: "bpm" },
+      cell1: { label: "CADENCE", value: "88", sub: "rpm" },
+      cell2: { label: "INTERVAL LEFT", value: "8:30", sub: "of 10:00" }
+    },
+    // cmp / current — the current-block card's master samples.
+    currentBlock: {
+      name: "SWEET SPOT",
+      sub: "203 W · 90 % FTP",
+      duration: "10:00"
+    },
+    // cmp / overview — the strip draws the block labels from the DTO; this is
+    // its accessible name.
+    overviewStrip: {
+      label: "Workout overview"
     }
   },
   screens: {
     home: {
       title: "Home",
       startWorkout: "Start workout",
-      freeRide: "Free ride"
+      freeRide: "Free ride",
+      // The header's trailing glyph slot: a non-functional placeholder in
+      // v0.1 (there is no settings screen), so it carries an accessible name
+      // and nothing else.
+      settings: "Settings",
+      // The planned-today block (WKT-20): its overline, the day word of the
+      // meta line and the marker on the entry the chooser pre-selects (§8.6).
+      plannedLabel: "Planned",
+      today: "Today",
+      preselected: "Preselected",
+      // The remembered-devices status line (DEV-11): one label per DEV-04
+      // role and per DEV-05 state word, so the DTO's protocol words are not
+      // printed raw.
+      devicesLabel: "Devices",
+      deviceRole: {
+        control: "Trainer",
+        power: "Power",
+        cadence: "Cadence",
+        heartRate: "Heart rate",
+        speed: "Speed"
+      },
+      deviceState: {
+        idle: "Idle",
+        scanning: "Scanning",
+        connecting: "Connecting",
+        ready: "Ready",
+        degraded: "Degraded",
+        reconnecting: "Reconnecting",
+        lost: "Lost",
+        closed: "Closed"
+      },
+      // §8.6 "3 + 1": a missing device is named, never silently dropped. The
+      // heart-rate sentence is the one §8.6 quotes verbatim; the other three
+      // follow the same wording.
+      missing: {
+        control: "Trainer not connected — 1 more step",
+        power: "Power not connected — 1 more step",
+        cadence: "Cadence not connected — 1 more step",
+        heartRate: "Heart rate not connected — 1 more step"
+      },
+      // The unfinished-ride banner (DATA-01): shown only when a previous ride
+      // was never finished; the workout stays pre-selected (§8.6).
+      unfinished: {
+        title: "Unfinished ride",
+        body: "Your last ride was not finished.",
+        resume: "Resume",
+        startFresh: "Start fresh"
+      }
     },
+    // 02 Choose workout (UI-09): the library grouped by the time the athlete
+    // has (WKT-27), the in-place detail (WKT-06/WKT-07/WKT-09), the repeat
+    // stepper (`1..99`, a disabled control at the bounds — no error text,
+    // WKT-08) and the library-error dialog that carries the count only
+    // (`Could not load 4 files` over `4 of 8 templates`, WKT-13).
     chooseWorkout: {
       title: "Choose workout",
-      choose: "Choose"
+      choose: "Choose",
+      // YOUR WORKOUTS is the athlete's own templates, always above the slots.
+      yourWorkouts: "Your workouts",
+      noOwnWorkouts: "No workouts of your own yet",
+      // The four starter slots of WKT-27, in order; a heading is a section
+      // label (uppercased by CSS).
+      slots: {
+        m30: "30 minutes",
+        m60: "60 minutes",
+        m90: "90 minutes",
+        m120: "120 minutes"
+      },
+      emptySlot: "Nothing for this slot",
+      // Markers and the row meta line: real duration, block count, repeat
+      // count (singular/plural so a one-block or one-repeat row reads right).
+      preselected: "Preselected",
+      blockOne: "block",
+      blockOther: "blocks",
+      repeatOne: "repeat",
+      repeatOther: "repeats",
+      // The detail block: the repeat stepper, the derived duration with its
+      // `from the repeat count` caption (WKT-07) and the estimate block
+      // (duration and work kJ only — no load figure, Q18 = a; WKT-09).
+      repeatsLabel: "Repeats",
+      repeatUnit: "×",
+      durationLabel: "Duration",
+      durationCaption: "from the repeat count",
+      estimateLabel: "Estimate · no ride yet",
+      estimateDuration: "Duration",
+      estimateWork: "Work",
+      // The WKT-13 dialog: `Could not load 4 files` over `4 of 8 templates`,
+      // one OK action, no per-file reason.
+      loadError: {
+        title: "Could not load",
+        files: "files",
+        of: "of",
+        templates: "templates",
+        action: "OK"
+      }
     },
+    // 03 Pre-ride check (UI-10): the plan summary (name, duration from the
+    // repeat count, blocks, work kJ, repeat), the read-only FTP and SCALE
+    // rows, the ERG/SIM control mode (WKT-17), one device line per device and
+    // the §8.6 "3 + 1" lines from `missingMetrics`. No MAX HR row in v0.1
+    // (Q19 = a).
     preRideCheck: {
       title: "Ready to ride",
-      go: "GO"
+      go: "GO",
+      // The plan summary block. `duration` carries the WKT-07 wording: the
+      // duration is derived from the template and the repeat count, never an
+      // input.
+      plan: {
+        duration: "Duration · from the repeat count",
+        blocks: "Blocks",
+        work: "Work",
+        repeats: "Repeats"
+      },
+      // The read-only value rows (PrefRow). The FTP value row names the 200 W
+      // default while the FTP is unset (WKT-16: "FTP · defaults to 200 W");
+      // SCALE shows the stored start scale and the effective FTP (WKT-19).
+      ftp: "FTP",
+      defaultsTo: "defaults to",
+      scale: "Scale",
+      effectiveFtp: "effective FTP",
+      // The mode block's overline; the segmented control itself carries its
+      // accessible name from components.segmentedControl.
+      controlMode: "Control mode",
+      // Devices: one DeviceRow per device and the §8.6 sentence per missing
+      // metric (same wording as 01 Home).
+      devicesLabel: "Devices",
+      deviceRole: {
+        control: "Trainer",
+        power: "Power",
+        cadence: "Cadence",
+        heartRate: "Heart rate",
+        speed: "Speed"
+      },
+      deviceState: {
+        idle: "Idle",
+        scanning: "Scanning",
+        connecting: "Connecting",
+        ready: "Ready",
+        degraded: "Degraded",
+        reconnecting: "Reconnecting",
+        lost: "Lost",
+        closed: "Closed"
+      },
+      missing: {
+        control: "Trainer not connected — 1 more step",
+        power: "Power not connected — 1 more step",
+        cadence: "Cadence not connected — 1 more step",
+        heartRate: "Heart rate not connected — 1 more step"
+      }
     },
+    // 04 Workout (UI-12): the ride header (block name, INTERVAL n / m, the
+    // target in watts), the gauge with the notice badge, the zone progress
+    // bar and the four-row / ten-number body of LIVE-01. The metric labels
+    // and the column captions are the master's drawn uppercase copy
+    // (`NOW`, `AVG`, `POWER`, `HEART RATE`, `CADENCE`, `INTERVAL LEFT`,
+    // `WORKOUT LEFT`, `STALE`); the units sit beside their numbers at 13/400.
+    // `paused` and `endWorkout` stay for the UI-13 controls card.
     workout: {
       title: "Workout",
+      // The DSN-14 paused / resuming card: its title, the frozen figure's
+      // caption, the action pair (`Continue` is common.continue), the 20 % hold
+      // target word and the lead-in countdown prefix (`Resuming in 3`).
       paused: "Paused",
-      endWorkout: "End workout"
+      endWorkout: "End workout",
+      elapsed: "ELAPSED",
+      twentyPercentHold: "20 % HOLD",
+      resumingIn: "Resuming in",
+      // The paused card's single context line (`Sweet Spot · interval 6 of
+      // 7`): the interval word and the `of` between the two block numbers.
+      intervalOf: "interval",
+      of: "of",
+      // The WKT-26 free-ride variant: the header name when the DTO carries
+      // none, the manual-resistance sub line and the paused card's context
+      // (`Free ride · manual resistance`).
+      freeRide: "Free ride",
+      manualResistance: "Manual resistance",
+      captions: {
+        now: "NOW",
+        avg: "AVG"
+      },
+      metric: {
+        power: "POWER",
+        heartRate: "HEART RATE",
+        cadence: "CADENCE",
+        intervalLeft: "INTERVAL LEFT",
+        workoutLeft: "WORKOUT LEFT",
+        // The free-ride variant's two single-value rows replace the two
+        // remaining-time rows (WKT-26: no plan, no interval; the manual SIM
+        // resistance is shown as a stat).
+        resistance: "RESISTANCE"
+      },
+      // The LIVE-06 stale marker of a source: label · STALE <age>
+      // (DSN-02 `POWER · STALE 18 s`).
+      stale: "STALE",
+      unit: {
+        power: "W",
+        heartRate: "bpm",
+        cadence: "rpm",
+        time: "min",
+        resistance: "%"
+      },
+      // The ride header's target words (LIVE-01 header rule; the WKT-29
+      // enforcement state rides on `enforcing`).
+      target: "TARGET",
+      enforcedInErg: "ENFORCED IN ERG",
+      notEnforced: "NOT ENFORCED"
     },
     summary: {
       title: "Ride complete",

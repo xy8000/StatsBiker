@@ -1,0 +1,100 @@
+/* cmp / overview -> OverviewStrip
+ *
+ * Single master 984 x 64 (component-inventory 2026-12-12): one time-
+ * proportional block per plan segment (`block-0…6`), its 11/400 label under it
+ * (`ov-label-0…6` at y 36) and the 2 x 28 `position` cursor at the plan
+ * progress. The blocks are filled in the block's ANA-11 zone colour at the
+ * muted plan-fill opacity of style-guide §10 (18–22 % — 0.22 here), one
+ * explicit rule per zone word with a neutral fallback; the labels are
+ * color.text.secondary and the cursor is color.text.primary.
+ *
+ * No gap between blocks: the master's widths close exactly (196.8 + 196.8 +
+ * 59.04 + 196.8 + 59.04 + 196.8 + 78.72 = 984). Fluid width (NFR-63): the
+ * strip fills its column and the blocks keep their duration proportions.
+ * [hidden] is honoured explicitly for the cursor.
+ */
+
+.sb-overview-strip {
+  position: relative;
+  display: block;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 64px; /* the master's box */
+  padding-block-start: var(--space-3);
+}
+
+.sb-overview-strip [hidden] {
+  display: none;
+}
+
+.sb-overview-strip__blocks {
+  display: flex;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.sb-overview-strip__item {
+  display: flex;
+  flex: 0 1 0;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+/* 24 px plan-fill band; the muted tint is the opacity below. */
+.sb-overview-strip__block {
+  display: block;
+  block-size: 24px;
+  background-color: var(--color-border-strong);
+  opacity: 0.22;
+}
+
+.sb-overview-strip__item[data-zone="z1"] .sb-overview-strip__block {
+  background-color: var(--zone-z1);
+}
+
+.sb-overview-strip__item[data-zone="z2"] .sb-overview-strip__block {
+  background-color: var(--zone-z2);
+}
+
+.sb-overview-strip__item[data-zone="z3"] .sb-overview-strip__block {
+  background-color: var(--zone-z3);
+}
+
+.sb-overview-strip__item[data-zone="z4"] .sb-overview-strip__block {
+  background-color: var(--zone-z4);
+}
+
+.sb-overview-strip__item[data-zone="z5"] .sb-overview-strip__block {
+  background-color: var(--zone-z5);
+}
+
+.sb-overview-strip__item[data-zone="z6"] .sb-overview-strip__block {
+  background-color: var(--zone-z6);
+}
+
+.sb-overview-strip__item[data-zone="z7"] .sb-overview-strip__block {
+  background-color: var(--zone-z7);
+}
+
+.sb-overview-strip__label {
+  /* type.caption 11/400/14 (style-guide §3), one line centred under its block. */
+  min-block-size: 16px;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 2 x 28 position cursor at y 8 of the 64 px strip. */
+.sb-overview-strip__cursor {
+  position: absolute;
+  inset-block-start: 8px;
+  inline-size: 2px;
+  block-size: 28px;
+  background-color: var(--color-text-primary);
+}

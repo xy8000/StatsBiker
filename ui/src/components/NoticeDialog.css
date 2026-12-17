@@ -1,0 +1,201 @@
+/* cmp / notice-dialog -> NoticeDialog
+ *
+ * The phone notice dialog card, 358 x 228 (contract; component-inventory: the
+ * flex column is exactly full — 24 (head) + 66 (body) + 44 (actions) + 12
+ * (caption) + 2 (track) + 4 x 12 (gaps) + 2 x 16 (padding)). The card on
+ * color.bg.raised with radius.lg and a 1 px color.border.subtle outline
+ * (style-guide §18) and elevation.3 (style-guide §6: the phone's notice dialog
+ * is the one elevated surface in workout mode). The scrim and the centring
+ * belong to DialogShell.
+ *
+ * Typography: title 18/600 (type.title.section) on text.primary, body 15/400
+ * (type.body) on text.secondary, the two slot labels 15/600 (type.body at the
+ * action weight), the caption 11/400 (type.caption) on text.secondary. The
+ * severity mark is the tone triangle (16 x 16) with the 12/600 `!` in
+ * color.bg.canvas; the tone colours the triangle and the 2 px track fill only
+ * — the text stays text.primary / text.secondary (style-guide §9).
+ *
+ * Slots (NTC-04, NFR-30): two equal columns, 8 px apart, 44 px high, radius.md
+ * (style-guide §9); emphasis resolves only through the --action-primary-* /
+ * --action-secondary-* tokens (never a hard-coded primary style).
+ *
+ * Geometry literals (16, 44, 2, 8) are the master's drawn boxes with no token
+ * step (the FocusRing precedent). Fluid width: the card fills the column the
+ * shell gives it (358 at 390) and never exceeds the dialog cap.
+ */
+
+.sb-notice-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding: var(--space-4);
+  background-color: var(--color-bg-raised);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--elevation-3);
+  color: var(--color-text-primary);
+}
+
+.sb-notice-dialog [hidden] {
+  display: none;
+}
+
+/* ---- head: severity mark + title ----------------------------------------- */
+
+.sb-notice-dialog__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* 16 x 16 severity icon (style-guide §18 "severity icon (16, semantic colour)"
+ * and the mark 12/600 over it). */
+.sb-notice-dialog__severity {
+  position: relative;
+  display: block;
+  flex: 0 0 auto;
+  inline-size: 16px;
+  block-size: 16px;
+}
+
+.sb-notice-dialog__triangle {
+  display: block;
+  inline-size: 16px;
+  block-size: 16px;
+}
+
+.sb-notice-dialog__triangle-path {
+  fill: var(--color-status-warning);
+  stroke: var(--color-status-warning);
+  stroke-width: 1px;
+  stroke-linejoin: round;
+}
+
+.sb-notice-dialog[data-tone="danger"] .sb-notice-dialog__triangle-path {
+  fill: var(--color-status-danger);
+  stroke: var(--color-status-danger);
+}
+
+.sb-notice-dialog[data-tone="success"] .sb-notice-dialog__triangle-path {
+  fill: var(--color-status-success);
+  stroke: var(--color-status-success);
+}
+
+.sb-notice-dialog[data-tone="info"] .sb-notice-dialog__triangle-path {
+  fill: var(--color-status-info);
+  stroke: var(--color-status-info);
+}
+
+.sb-notice-dialog__mark {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* 12/600 mark (type.label at the 600 weight). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1;
+  color: var(--color-bg-canvas);
+}
+
+.sb-notice-dialog__title {
+  margin: 0;
+  min-inline-size: 0;
+  /* type.title.section 18/600/24 (style-guide §18). */
+  font-size: var(--type-title-section);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* ---- body ---------------------------------------------------------------- */
+
+.sb-notice-dialog__body {
+  margin: 0;
+  /* type.body 15/400/22 (style-guide §18: at most three lines). */
+  font-size: var(--type-body);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* ---- the two fixed action slots (NTC-04) --------------------------------- */
+
+.sb-notice-dialog__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* 159 x 44 at 358: equal columns, 8 px gap, 44 px high, radius.md. */
+.sb-notice-dialog__slot {
+  min-inline-size: 0;
+  min-block-size: 44px;
+  padding-inline: var(--space-3);
+  border-radius: var(--radius-md);
+  /* 15/600 slot labels (type.body at the action weight). */
+  font-size: var(--type-body);
+  line-height: 1.4667;
+  cursor: pointer;
+  transition: color var(--motion-fast) var(--easing-standard);
+}
+
+/* Pause — primary emphasis from the theme's primary action tokens alone. */
+.sb-notice-dialog__slot-primary {
+  background-color: var(--action-primary-fill);
+  border: var(--action-primary-border);
+  color: var(--action-primary-label);
+  font-weight: var(--action-primary-weight);
+}
+
+/* Sim — secondary emphasis from the theme's secondary action tokens alone. */
+.sb-notice-dialog__slot-secondary {
+  background-color: var(--action-secondary-fill);
+  border: var(--action-secondary-border);
+  color: var(--action-secondary-label);
+  font-weight: var(--action-secondary-weight);
+}
+
+/* ---- the cooldown caption and its 2 px track ----------------------------- */
+
+.sb-notice-dialog__caption {
+  margin: 0;
+  /* type.caption 11/400/12 on text.secondary. */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.0909;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-notice-dialog__track {
+  block-size: 2px;
+  border-radius: var(--radius-full);
+  background-color: var(--color-bg-subtle);
+  overflow: hidden;
+}
+
+.sb-notice-dialog__fill {
+  display: block;
+  block-size: 2px;
+  background-color: var(--color-status-warning);
+}
+
+.sb-notice-dialog[data-tone="danger"] .sb-notice-dialog__fill {
+  background-color: var(--color-status-danger);
+}
+
+.sb-notice-dialog[data-tone="success"] .sb-notice-dialog__fill {
+  background-color: var(--color-status-success);
+}
+
+.sb-notice-dialog[data-tone="info"] .sb-notice-dialog__fill {
+  background-color: var(--color-status-info);
+}
