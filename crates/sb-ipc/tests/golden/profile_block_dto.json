@@ -4,5 +4,6 @@
   "kind": "work",
   "durationS": 1200,
   "heightPermille": 900,
+  "zone": "z3",
   "cadenceRpm": 90
 }

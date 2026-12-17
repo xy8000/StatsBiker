@@ -26,7 +26,13 @@ export type ProfileBlockDto = { index: number, label: string, kind: string, dura
 /**
  * The block's target as per-mille of FTP (90 % FTP → 900).
  */
-heightPermille: number, cadenceRpm: number | null, };
+heightPermille: number, 
+/**
+ * The block's ANA-11 zone word (`z1` … `z7`, style guide §13), computed
+ * from `height_permille` by the domain zone model. The renderer colours
+ * the block from this word and never re-derives a zone from the height.
+ */
+zone: string, cadenceRpm: number | null, };
 
 export type WorkoutProfileDto = { blocks: Array<ProfileBlockDto>, repeat: ProfileRepeatDto | null, 
 /**

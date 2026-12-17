@@ -17,7 +17,10 @@ use ts_rs::TS;
 use sb_app::{
     LibraryListing, PreRideView, RepeatControl, SessionSnapshot, WorkoutLibrary, WorkoutRow,
 };
-use sb_domain::{Block, Plan, Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate};
+use sb_domain::{
+    Block, Plan, Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
+    zone_of_permille,
+};
 
 /// One row the live view plots (W2). Numeric fields are optional because a
 /// missing strap is `N.A.` on screen, not a zero (LIVE-01).
@@ -195,6 +198,10 @@ pub struct ProfileBlockDto {
     pub duration_s: u32,
     /// The block's target as per-mille of FTP (90 % FTP → 900).
     pub height_permille: u32,
+    /// The block's ANA-11 zone word (`z1` … `z7`, style guide §13), computed
+    /// from `height_permille` by the domain zone model. The renderer colours
+    /// the block from this word and never re-derives a zone from the height.
+    pub zone: &'static str,
     pub cadence_rpm: Option<u8>,
 }
 
@@ -793,13 +800,17 @@ pub fn profile_dto(plan: &Plan, template: &WorkoutTemplate, ftp: Watt) -> Workou
     let blocks = plan
         .blocks
         .iter()
-        .map(|block| ProfileBlockDto {
-            index: block.index,
-            label: block.label.clone(),
-            kind: block.kind.as_str(),
-            duration_s: block.duration_s,
-            height_permille: spec_permille(&block.target, ftp),
-            cadence_rpm: block.cadence_rpm,
+        .map(|block| {
+            let height_permille = spec_permille(&block.target, ftp);
+            ProfileBlockDto {
+                index: block.index,
+                label: block.label.clone(),
+                kind: block.kind.as_str(),
+                duration_s: block.duration_s,
+                height_permille,
+                zone: zone_of_permille(height_permille).word(),
+                cadence_rpm: block.cadence_rpm,
+            }
         })
         .collect();
     WorkoutProfileDto {

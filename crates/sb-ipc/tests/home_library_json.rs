@@ -8,7 +8,7 @@
 use sb_app::WorkoutLibrary;
 use sb_domain::{
     DeviceState, Segment, SegmentKind, Target, TargetSpec, TemplatePart, Watt, WorkoutId,
-    WorkoutTemplate, build_plan,
+    WorkoutTemplate, ZONE_LOWER_BOUNDS_PERMILLE, Zone, build_plan,
 };
 use sb_ipc::{
     DeviceLineDto, HomeDto, ProfileBlockDto, ProfileRepeatDto, WorkoutProfileDto,
@@ -117,6 +117,7 @@ fn profile_block_dto_golden() {
         kind: "work",
         duration_s: 1200,
         height_permille: 900,
+        zone: "z3",
         cadence_rpm: Some(90),
     };
     assert_golden(serde_json::to_value(block).unwrap(), PROFILE_BLOCK_GOLDEN);
@@ -142,6 +143,7 @@ fn workout_profile_dto_golden() {
                 kind: "warmup",
                 duration_s: 600,
                 height_permille: 600,
+                zone: "z2",
                 cadence_rpm: None,
             },
             ProfileBlockDto {
@@ -150,6 +152,7 @@ fn workout_profile_dto_golden() {
                 kind: "work",
                 duration_s: 120,
                 height_permille: 1200,
+                zone: "z5",
                 cadence_rpm: Some(90),
             },
         ],
@@ -416,4 +419,55 @@ fn every_library_row_carries_its_own_profile() {
         assert_eq!(profile_duration_s, row.duration_s);
     }
     assert_eq!(seen, 4);
+}
+
+#[test]
+fn profile_block_zone_follows_the_domain_boundary_table_at_every_edge() {
+    // FTP 1000 W makes an absolute target's heightPermille equal its watts
+    // exactly, so one plan can place a block one per-mille below and at every
+    // lower bound without restating any threshold: the bounds come from
+    // sb-domain, the single owner of the table.
+    let mut parts = Vec::new();
+    let mut expected = Vec::new();
+    for (index, &bound) in ZONE_LOWER_BOUNDS_PERMILLE.iter().enumerate() {
+        for (permille, zone) in [(bound - 1, Zone::ALL[index]), (bound, Zone::ALL[index + 1])] {
+            parts.push(TemplatePart::Segment(segment(
+                SegmentKind::Steady,
+                &format!("{permille} per-mille"),
+                60,
+                TargetSpec::Power(Target::Absolute(Watt::saturating(
+                    u16::try_from(permille).unwrap(),
+                ))),
+                None,
+            )));
+            expected.push((permille, zone.word()));
+        }
+    }
+    let template = WorkoutTemplate::new(
+        WorkoutId::new("test-zone-boundaries").unwrap(),
+        "Zone boundaries",
+        "Both sides of every ANA-11 boundary.",
+        false,
+        None,
+        parts,
+    )
+    .unwrap();
+    let plan = build_plan(&template, None).unwrap();
+    let profile = profile_dto(&plan, &template, Watt::saturating(1000));
+
+    assert_eq!(profile.blocks.len(), expected.len());
+    for (block, &(permille, word)) in profile.blocks.iter().zip(&expected) {
+        assert_eq!(block.height_permille, permille);
+        assert_eq!(block.zone, word, "{permille} per-mille");
+    }
+
+    // Every zone word round-trips through JSON text unchanged.
+    let json = serde_json::to_value(&profile).unwrap();
+    for (value, &(permille, word)) in json["blocks"].as_array().unwrap().iter().zip(&expected) {
+        assert_eq!(value["heightPermille"], permille);
+        assert_eq!(value["zone"], word);
+    }
+    let text = serde_json::to_string(&profile).unwrap();
+    let reparsed: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(reparsed["blocks"], json["blocks"]);
 }

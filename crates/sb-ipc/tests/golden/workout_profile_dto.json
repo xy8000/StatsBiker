@@ -6,6 +6,7 @@
       "kind": "warmup",
       "durationS": 600,
       "heightPermille": 600,
+      "zone": "z2",
       "cadenceRpm": null
     },
     {
@@ -14,6 +15,7 @@
       "kind": "work",
       "durationS": 120,
       "heightPermille": 1200,
+      "zone": "z5",
       "cadenceRpm": 90
     }
   ],

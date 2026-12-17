@@ -39,6 +39,7 @@ function block(overrides: Partial<ProfileBlockDto>): ProfileBlockDto {
     kind: "steady",
     durationS: 600,
     heightPermille: 700,
+    zone: "z2",
     cadenceRpm: null,
     ...overrides
   };
