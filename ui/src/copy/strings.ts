@@ -59,6 +59,33 @@ export const strings = {
       title: "Title",
       backGlyph: "‹"
     },
+    // cmp / nav-rail — the laptop navigation rail (UI-18). The master's five
+    // items (icon + label), its foot caption, the three sample device rows
+    // (type first, then the product, style-guide §19) and the athlete name.
+    navRail: {
+      label: "Navigation",
+      caption: "Devices",
+      athlete: "Xy8000",
+      devices: {
+        trainer: "Trainer · Kickr",
+        power: "Power · Assioma",
+        heartRate: "Heart rate · HRM"
+      },
+      items: {
+        ride: { icon: "▮", label: "Ride" },
+        workouts: { icon: "≡", label: "Workouts" },
+        history: { icon: "◷", label: "History" },
+        devices: { icon: "◈", label: "Devices" },
+        settings: { icon: "⚙", label: "Settings" }
+      }
+    },
+    // cmp / laptop-shell — the laptop shell master (UI-18): nests cmp /
+    // nav-rail and cmp / screen-header. The title and subtitle are the
+    // nested screen-header's overridable text in the master; the subtitle
+    // ships hidden, so it has no fallback copy.
+    laptopShell: {
+      title: "Cluster"
+    },
     // cmp / screen-header-phone — master sample title, the back chevron and
     // the action slot's default icon (the action icon ships hidden).
     screenHeaderPhone: {
@@ -267,6 +294,19 @@ export const strings = {
     }
   },
   screens: {
+    // L01 Workouts (UI-18): the wide composition of the home/choose routes —
+    // the laptop has no Home, the library is the entry (Q15 = a). The header
+    // (nested ScreenHeader in the LaptopShell) carries the title `Workouts`
+    // and the subtitle `<n> sessions · <min> to <max> min` from the library
+    // DTO; the 120-minute slot reads `2 hours` as the L01 frame draws it.
+    workouts: {
+      title: "Workouts",
+      sessionOne: "session",
+      sessionOther: "sessions",
+      rangeTo: "to",
+      unitMinutes: "min",
+      slot120: "2 hours"
+    },
     home: {
       title: "Home",
       startWorkout: "Start workout",

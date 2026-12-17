@@ -1,0 +1,201 @@
+// cmp / laptop-shell -> LaptopShell (contract: docs/design-system/
+// component-contract.json; laptop shell master 1440 x 900 that nests
+// cmp / nav-rail and cmp / screen-header; tokens color.accent.brand,
+// color.bg.subtle, color.bg.surface, color.border.subtle,
+// color.status.success, color.text.primary, color.text.secondary).
+//
+// Light DOM, class `.sb-laptop-shell` on the host. Regions in fixed order
+// (NFR-30): the nested contract NavRail on the left, then the main column
+// with the nested contract ScreenHeader (title, subtitle, menu slot) above
+// the content slot. render() owns the host's children and builds them once;
+// the content slot (`contentSlot`) is the region the calling shell fills with
+// the mounted screen — render() never clears it (the DialogForm bodySlot
+// mechanism).
+//
+// Props (the master's overridable text in brackets):
+//   title      [screen-header/title-block/title] default the master sample
+//              `Cluster`.
+//   subtitle   [screen-header/title-block/subtitle] optional, "" hides the
+//              line (the master ships it hidden — no fallback copy).
+//   activeNav  the active NavRail item id (default `history`, the master's
+//              visible active-bar; the shell sets `workouts` on L01).
+//   devices    rail-foot device lines, passed through to the NavRail.
+//   athlete    rail-foot athlete name, passed through to the NavRail.
+//
+// The rail's 240 → 64 px icon collapse between 1200 and 1440 (responsive.md
+// §3 R4) is decided by the `(min-width: 1440px)` media query and lands on the
+// NavRail as its `collapsed` class — never as a JS width read.
+//
+// The 1440 x 900 board is the reference canvas, not a fixed page size: the
+// shell fills the window (fluid width, NFR-63). No width media query lives in
+// this stylesheet; the breakpoints live only in theme/base.css.
+
+import "./LaptopShell.css";
+import "./NavRail";
+import "./ScreenHeader";
+import { t } from "../copy/strings";
+import { SbElement } from "../lib/element";
+import { NavRail } from "./NavRail";
+import { ScreenHeader } from "./ScreenHeader";
+
+const EXPANDED_QUERY = "(min-width: 1440px)";
+
+interface LaptopShellParts {
+  readonly nav: NavRail;
+  readonly main: HTMLElement;
+  readonly header: ScreenHeader;
+  readonly content: HTMLElement;
+}
+
+export class LaptopShell extends SbElement {
+  static observedAttributes = ["title", "subtitle", "active-nav", "athlete"];
+
+  #title = t("components.laptopShell.title");
+  #subtitle = "";
+  #activeNav = "history";
+  #athlete = t("components.navRail.athlete");
+  #devices: string[] | null = null;
+  #expanded = true;
+  #parts: LaptopShellParts | null = null;
+
+  override connectedCallback(): void {
+    super.connectedCallback();
+    this.#syncExpanded();
+    window.addEventListener("resize", this.onResize);
+  }
+
+  disconnectedCallback(): void {
+    window.removeEventListener("resize", this.onResize);
+  }
+
+  get title(): string {
+    return this.#title;
+  }
+
+  set title(value: string) {
+    const next = value ?? "";
+    if (next === this.#title) return;
+    this.#title = next;
+    this.reflectString("title", next);
+    this.requestRender();
+  }
+
+  get subtitle(): string {
+    return this.#subtitle;
+  }
+
+  set subtitle(value: string) {
+    const next = value ?? "";
+    if (next === this.#subtitle) return;
+    this.#subtitle = next;
+    this.reflectString("subtitle", next);
+    this.requestRender();
+  }
+
+  get activeNav(): string {
+    return this.#activeNav;
+  }
+
+  set activeNav(value: string) {
+    const next = value ?? "";
+    if (next === this.#activeNav) return;
+    this.#activeNav = next;
+    this.reflectString("active-nav", next);
+    this.requestRender();
+  }
+
+  get athlete(): string {
+    return this.#athlete;
+  }
+
+  set athlete(value: string) {
+    const next = value ?? "";
+    if (next === this.#athlete) return;
+    this.#athlete = next;
+    this.reflectString("athlete", next);
+    this.requestRender();
+  }
+
+  /** Pass-through for the rail-foot device lines (null keeps the samples). */
+  get devices(): readonly string[] | null {
+    return this.#devices;
+  }
+
+  set devices(value: readonly string[] | null) {
+    const next = value === null ? null : value.map((line) => String(line));
+    const current = this.#devices;
+    if (next === current) return;
+    if (
+      next !== null &&
+      current !== null &&
+      next.length === current.length &&
+      next.every((line, index) => line === current[index])
+    ) {
+      return;
+    }
+    this.#devices = next;
+    this.requestRender();
+  }
+
+  /** True while the rail shows its 240 px labels (viewport ≥ 1440 px). */
+  get expanded(): boolean {
+    return this.#expanded;
+  }
+
+  /**
+   * The content slot of the shell: the calling shell mounts the screen and
+   * its footer here. Built once, never cleared by render().
+   */
+  get contentSlot(): HTMLElement {
+    return this.ensureParts().content;
+  }
+
+  protected render(): void {
+    this.classList.add("sb-laptop-shell");
+    const parts = this.ensureParts();
+    parts.header.applyProps({ title: this.#title, subtitle: this.#subtitle });
+    parts.nav.applyProps({
+      active: this.#activeNav,
+      collapsed: !this.#expanded,
+      athlete: this.#athlete
+    });
+    if (this.#devices !== null) parts.nav.devices = this.#devices;
+  }
+
+  private ensureParts(): LaptopShellParts {
+    if (this.#parts !== null) return this.#parts;
+
+    const nav = document.createElement("sb-nav-rail") as NavRail;
+    nav.classList.add("sb-laptop-shell__nav");
+
+    const main = document.createElement("div");
+    main.className = "sb-laptop-shell__main";
+
+    const header = document.createElement("sb-screen-header") as ScreenHeader;
+    header.classList.add("sb-laptop-shell__header");
+
+    const content = document.createElement("div");
+    content.className = "sb-laptop-shell__content";
+
+    main.append(header, content);
+    this.replaceChildren(nav, main);
+    this.#parts = { nav, main, header, content };
+    return this.#parts;
+  }
+
+  /** Read the media query (never a layout width) and re-render on a change. */
+  #syncExpanded(): void {
+    const next = window.matchMedia(EXPANDED_QUERY).matches;
+    if (next === this.#expanded) return;
+    this.#expanded = next;
+    this.requestRender();
+  }
+
+  private readonly onResize = (): void => {
+    this.#syncExpanded();
+  };
+}
+
+if (!customElements.get("sb-laptop-shell")) {
+  customElements.define("sb-laptop-shell", LaptopShell);
+}

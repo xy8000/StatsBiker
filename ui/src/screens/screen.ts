@@ -17,6 +17,17 @@ export interface ScreenContext {
   readonly route: RouteName;
   /** Ask the shell to show another route. */
   navigate(route: RouteName): void;
+  /**
+   * True when the shell renders the wide (laptop) composition (UI-18): the
+   * screen then draws its wide block after L01–L04 and its ScreenHeader lives
+   * in the LaptopShell. Absent/false is the compact/medium composition.
+   */
+  readonly wide?: boolean;
+  /**
+   * Update the wide shell header (title, subtitle) — a wide screen's header
+   * sits in the LaptopShell, so it reports copy derived from its DTO here.
+   */
+  setHeader?(title: string, subtitle: string): void;
 }
 
 export interface Screen {

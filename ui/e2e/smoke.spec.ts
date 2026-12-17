@@ -19,6 +19,10 @@ import { assertRouteAtSixWidths } from "./layout";
 interface RouteCase {
   route: string;
   screen: string;
+  /** The screen at ≥ 1200 px when the wide block changes the module (UI-18:
+   * home is L01 Workouts, the choose screen's wide block — the laptop has no
+   * Home, Q15 = a). Undefined keeps `screen` at every width. */
+  wideScreen?: string;
   /** The header selector that names the screen (UI-07/09/10/15 use the phone
    * header; UI-12's 04 Workout carries the current block's name as the h1 of
    * its ride header, LIVE-01/LIVE-04). */
@@ -27,7 +31,13 @@ interface RouteCase {
 }
 
 const ROUTES: readonly RouteCase[] = [
-  { route: "home", screen: "sb-screen-home", header: "sb-screen-header-phone h1", title: "Home" },
+  {
+    route: "home",
+    screen: "sb-screen-home",
+    wideScreen: "sb-screen-choose-workout",
+    header: "sb-screen-header-phone h1",
+    title: "Home"
+  },
   {
     route: "choose",
     screen: "sb-screen-choose-workout",
@@ -64,6 +74,10 @@ function watchErrors(page: Page): string[] {
 test("the fixture harness boots on home with no console error", async ({ page }) => {
   const errors = watchErrors(page);
 
+  // The compact/medium harness (NFR-63): at ≥ 1200 px home renders L01
+  // Workouts in the LaptopShell (UI-18); the phone/tablet composition is
+  // asserted here and the wide composition in e2e/wide.spec.ts.
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?route=home&fixture=default");
 
   await expect(page.locator("sb-app-shell")).toBeVisible();
@@ -83,6 +97,7 @@ test("the fixture harness boots on home with no console error", async ({ page })
 test("one sb-action moves from home to choose", async ({ page }) => {
   const errors = watchErrors(page);
 
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/?route=home&fixture=default");
   await expect(page.locator("sb-screen-home")).toBeVisible();
 
@@ -100,8 +115,12 @@ for (const routeCase of ROUTES) {
   test(`route ${routeCase.route} loads at the six NFR-63 widths`, async ({ page }) => {
     const errors = watchErrors(page);
 
+    const selector = routeCase.wideScreen
+      ? `sb-app-shell .sb-app-shell__screen > ${routeCase.screen}, ` +
+        `sb-app-shell .sb-app-shell__screen > ${routeCase.wideScreen}`
+      : `sb-app-shell .sb-app-shell__screen > ${routeCase.screen}`;
     await assertRouteAtSixWidths(page, routeCase.route, {
-      readySelector: `sb-app-shell .sb-app-shell__screen > ${routeCase.screen}`
+      readySelector: selector
     });
 
     // The ready selector proves the route; re-open it once to read the title.

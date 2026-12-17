@@ -36,6 +36,9 @@
   font-size: var(--type-caption);
   font-weight: 400;
   fill: var(--color-text-secondary);
+  /* An SVG text box carries only its glyph line (no inherited body line
+   * box): line-height 1 keeps its layout box the height of the text. */
+  line-height: 1;
 }
 
 .sb-workout-profile__repeat-count {
@@ -43,4 +46,5 @@
   font-size: var(--type-label);
   font-weight: 600;
   fill: var(--color-text-primary);
+  line-height: 1;
 }

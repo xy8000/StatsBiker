@@ -30,6 +30,8 @@
 
 import "./app.css";
 import { EmptyState } from "./components/EmptyState";
+import { LaptopShell } from "./components/LaptopShell";
+import { NAV_RAIL_ACTION } from "./components/NavRail";
 import { t } from "./copy/strings";
 import { createFixtureTransport } from "./fixtures/transport";
 import {
@@ -75,6 +77,21 @@ export const SCREENS: Record<RouteName, Screen> = {
 
 /** The poll cadence on the workout route (NFR-09: ≤ 200 ms sample-to-screen). */
 export const POLL_INTERVAL_MS = 100;
+
+/** The wide (laptop) composition breakpoint of NFR-63 / responsive.md §1. */
+export const WIDE_MEDIA_QUERY = "(min-width: 1200px)";
+
+/**
+ * The routes that have a wide (laptop) block (UI-18…UI-21). UI-18 lands L01
+ * Workouts on `home` and `choose`: the laptop has no Home, the library is the
+ * entry (Q15 = a), so both routes mount the choose screen's wide block inside
+ * the LaptopShell. The other routes keep their compact/medium composition
+ * until their wide cards (UI-19…UI-21) add them here.
+ */
+export const WIDE_ROUTES: readonly RouteName[] = ["home", "choose"];
+
+/** The active nav item of the wide library (L01 Workouts). */
+const WIDE_NAV_ITEM = "workouts";
 
 const SESSION_RUNNING = "running";
 const BACK_ACTION = "back";
@@ -132,9 +149,13 @@ export class SbAppShell extends SbElement {
   #booted = false;
   #error: ErrorDto | null = null;
   #mounted: RouteName | null = null;
+  #mountedWide = false;
+  #mountedScreen: Screen | null = null;
   #bootToken = 0;
 
   #parts: ShellParts | null = null;
+  #laptopShell: LaptopShell | null = null;
+  #wideSubtitle = "";
   #pollTimer: ReturnType<typeof setInterval> | null = null;
   #pollInFlight = false;
   #pollGeneration = 0;
@@ -160,7 +181,9 @@ export class SbAppShell extends SbElement {
     // RouteName); before boot the value is kept so boot can report it.
     if (this.#booted && !isRoute(next)) return;
     this.#route = next;
+    this.#wideSubtitle = "";
     this.reflectString("route", next);
+    if (this.#connected) this.#applyDocumentTheme();
     this.requestRender();
   }
 
@@ -218,12 +241,14 @@ export class SbAppShell extends SbElement {
     super.connectedCallback();
     this.#connected = true;
     this.addEventListener("sb-action", this.onAction);
+    window.addEventListener("resize", this.onViewportChange);
     this.#applyDocumentTheme();
     void this.boot();
   }
 
   disconnectedCallback(): void {
     this.#connected = false;
+    window.removeEventListener("resize", this.onViewportChange);
     this.removeEventListener("sb-action", this.onAction);
     this.#bootToken += 1;
     this.#booted = false;
@@ -290,7 +315,11 @@ export class SbAppShell extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-app-shell");
+    const wide = this.#wideComposition();
+    if (wide) this.setAttribute("data-layout", "wide");
+    else this.removeAttribute("data-layout");
     const parts = this.ensureParts();
+    this.applyLayout(wide, parts);
 
     if (this.#error !== null) {
       parts.screenHost.hidden = true;
@@ -306,7 +335,45 @@ export class SbAppShell extends SbElement {
 
     parts.errorView.hidden = true;
     parts.screenHost.hidden = false;
-    if (this.#booted) this.#syncScreen();
+    if (this.#booted) this.#syncScreen(wide);
+  }
+
+  /**
+   * Compact/medium: the screen host, error view and footer stack directly in
+   * the shell (UI-06). Wide (≥ 1200 px and a wide route): they move into the
+   * content slot of the LaptopShell (nav rail + ScreenHeader + content).
+   */
+  private applyLayout(wide: boolean, parts: ShellParts): void {
+    if (wide) {
+      const laptop = this.ensureLaptopShell();
+      laptop.applyProps({
+        title: t("screens.workouts.title"),
+        subtitle: this.#wideSubtitle,
+        activeNav: WIDE_NAV_ITEM
+      });
+      if (this.firstElementChild !== laptop) this.replaceChildren(laptop);
+      const slot = laptop.contentSlot;
+      if (parts.screenHost.parentElement !== slot) slot.append(parts.screenHost);
+      if (parts.errorView.parentElement !== slot) slot.append(parts.errorView);
+      if (parts.footer.parentElement !== slot) slot.append(parts.footer);
+      return;
+    }
+    if (parts.screenHost.parentElement !== this) {
+      this.replaceChildren(parts.screenHost, parts.errorView, parts.footer);
+    }
+  }
+
+  private ensureLaptopShell(): LaptopShell {
+    if (this.#laptopShell !== null) return this.#laptopShell;
+    const laptop = document.createElement("sb-laptop-shell") as LaptopShell;
+    this.#laptopShell = laptop;
+    return laptop;
+  }
+
+  /** True when the wide (laptop) composition is in force for this route. */
+  #wideComposition(): boolean {
+    if (!isRoute(this.#route) || !WIDE_ROUTES.includes(this.#route)) return false;
+    return window.matchMedia(WIDE_MEDIA_QUERY).matches;
   }
 
   private ensureParts(): ShellParts {
@@ -342,29 +409,49 @@ export class SbAppShell extends SbElement {
     return footer;
   }
 
-  #syncScreen(): void {
+  #syncScreen(wide: boolean): void {
     const host = this.#parts?.screenHost;
     if (host === undefined || !isRoute(this.#route)) return;
     const route: RouteName = this.#route;
 
-    if (this.#mounted === route) return;
+    if (this.#mounted === route && this.#mountedWide === wide) return;
 
     if (this.#mounted !== null) {
       this.#stopPoll();
-      SCREENS[this.#mounted].unmount();
+      this.#mountedScreen?.unmount();
       this.#mounted = null;
+      this.#mountedScreen = null;
     }
 
-    const ctx: ScreenContext = { route, navigate: (next) => this.navigate(next) };
-    SCREENS[route].mount(host, ctx);
+    // The laptop has no Home: its entry is L01 Workouts, the choose screen's
+    // wide block (Q15 = a).
+    const module = wide && route === "home" ? SCREENS.choose : SCREENS[route];
+    const ctx: ScreenContext = wide
+      ? {
+          route,
+          navigate: (next) => this.navigate(next),
+          wide: true,
+          setHeader: (title, subtitle) => this.#setWideHeader(title, subtitle)
+        }
+      : { route, navigate: (next) => this.navigate(next), wide: false };
+    module.mount(host, ctx);
     this.#mounted = route;
+    this.#mountedWide = wide;
+    this.#mountedScreen = module;
     this.#syncPoll();
   }
 
   #unmountScreen(): void {
     if (this.#mounted === null) return;
-    SCREENS[this.#mounted].unmount();
+    this.#mountedScreen?.unmount();
     this.#mounted = null;
+    this.#mountedScreen = null;
+  }
+
+  /** Update the wide LaptopShell header (title, subtitle) from the screen. */
+  #setWideHeader(title: string, subtitle: string): void {
+    this.#wideSubtitle = subtitle;
+    this.#laptopShell?.applyProps({ title, subtitle });
   }
 
   // ---- poll (NFR-09) -----------------------------------------------------
@@ -431,7 +518,7 @@ export class SbAppShell extends SbElement {
   private readonly onAction = (event: Event): void => {
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== "object" || detail === null) return;
-    const { name, route } = detail as { name?: unknown; route?: unknown };
+    const { name, route, item } = detail as { name?: unknown; route?: unknown; item?: unknown };
 
     if (typeof route === "string" && isRoute(route)) {
       this.navigate(route);
@@ -444,7 +531,20 @@ export class SbAppShell extends SbElement {
     }
     if (name === RETRY_ACTION && this.#error !== null) {
       void this.boot();
+      return;
     }
+    // The wide NavRail emits `{ name: "nav", item }`: only Workouts has a
+    // v0.1 surface (the library, route `choose`); the other items are inert
+    // until their screens exist.
+    if (name === NAV_RAIL_ACTION && item === WIDE_NAV_ITEM) {
+      this.navigate("choose");
+    }
+  };
+
+  private readonly onViewportChange = (): void => {
+    if (!this.#connected) return;
+    this.#applyDocumentTheme();
+    this.requestRender();
   };
 
   // ---- theme / density on <html> ----------------------------------------
@@ -457,7 +557,12 @@ export class SbAppShell extends SbElement {
       this.#documentThemeTouched = true;
     }
     root.setAttribute("data-theme", this.#theme);
-    root.setAttribute("data-density", this.#density);
+    root.setAttribute("data-density", this.#effectiveDensity());
+  }
+
+  /** Wide routes run at analysis density (style-guide §19, UI-18). */
+  #effectiveDensity(): DensityName {
+    return this.#wideComposition() ? DENSITY_ANALYSIS : this.#density;
   }
 
   #restoreDocumentTheme(): void {

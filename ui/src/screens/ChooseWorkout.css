@@ -231,3 +231,180 @@
   padding-block: var(--space-6);
   padding-inline: var(--grid-margin);
 }
+
+/* ---- wide L01 Workouts composition (UI-18) -----------------------------
+ * The wide block of the home/choose routes (L01 Workouts, laptop-screens.md):
+ * one 1152 column (the responsive.md R2 cap for the wide class) of section
+ * groups with 56 px rows, name + meta line over the description line and the
+ * generated thumbnail at the right; the profile and detail panel sit BESIDE
+ * the list (640 + 24 + 488 at 1440) once a row is opened. The LaptopShell
+ * header carries the title and subtitle; this screen draws only the library.
+ */
+.sb-screen-choose-workout__wide-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: var(--grid-gutter);
+  inline-size: 100%;
+  max-inline-size: 1152px;
+  margin-inline: auto;
+  min-inline-size: 0;
+}
+
+.sb-screen-choose-workout__wide-layout[data-detail="true"] {
+  grid-template-columns: minmax(0, 640fr) minmax(0, 488fr);
+}
+
+.sb-screen-choose-workout__wide-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-inline-size: 0;
+}
+
+.sb-screen-choose-workout__wide-detail {
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+  min-inline-size: 0;
+  padding: var(--space-4);
+  background-color: var(--color-bg-surface);
+  border-radius: var(--radius-md);
+}
+
+/* The wide rows sit on the 8 px list rhythm of the L01 frame. */
+.sb-screen-choose-workout[data-layout="wide"] .sb-screen-choose-workout__rows {
+  gap: var(--space-2);
+}
+
+.sb-screen-choose-workout[data-layout="wide"] .sb-screen-choose-workout__row {
+  background-color: transparent;
+  border-radius: var(--radius-md);
+}
+
+/* One L01 row is the target: a native button, 56 px high (card text; the L01
+ * frame draws 108 px rows with the same three text lines — the card's 56 px
+ * row wins, the description shares the second line). */
+.sb-screen-choose-workout__wide-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 56px;
+  padding-block: var(--space-2);
+  padding-inline: var(--space-4);
+  background-color: var(--color-bg-surface);
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--easing-standard);
+}
+
+.sb-screen-choose-workout__wide-row:hover {
+  background-color: var(--color-bg-subtle);
+}
+
+/* The selected / pre-selected row carries the 1 px brand border and the 3 px
+ * leading bar (laptop-screens.md L01); colour is never the only mark. */
+.sb-screen-choose-workout[data-layout="wide"]
+  .sb-screen-choose-workout__row[data-preselected="true"]
+  .sb-screen-choose-workout__wide-row {
+  box-shadow: inset 3px 0 0 var(--color-accent-brand);
+}
+
+.sb-screen-choose-workout[data-layout="wide"]
+  .sb-screen-choose-workout__row[data-open="true"]
+  .sb-screen-choose-workout__wide-row {
+  box-shadow:
+    inset 0 0 0 1px var(--color-accent-brand),
+    inset 3px 0 0 var(--color-accent-brand);
+}
+
+.sb-screen-choose-workout__wide-row-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.sb-screen-choose-workout__wide-row-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-choose-workout__wide-row-title {
+  min-inline-size: 0;
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-choose-workout__wide-row-status {
+  flex: 0 0 auto;
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.sb-screen-choose-workout__wide-row-meta {
+  flex: 0 0 auto;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.sb-screen-choose-workout__wide-row-description {
+  min-inline-size: 0;
+  font-size: var(--type-body-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The generated thumbnail of the L01 row: 240 x 40 (laptop-screens.md). */
+.sb-screen-choose-workout__wide-thumb {
+  flex: 0 0 240px;
+  inline-size: 240px;
+  block-size: 40px;
+  min-inline-size: 0;
+}
+
+.sb-screen-choose-workout__wide-thumb .sb-workout-profile__svg {
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+/* Inside the detail panel the compact detail's rules (row divider, 16 px
+ * insets) collapse: the panel owns its surface and padding. */
+.sb-screen-choose-workout__wide-detail .sb-screen-choose-workout__detail {
+  gap: var(--space-4);
+  padding-block: 0;
+  border-block-start: none;
+}
+
+.sb-screen-choose-workout__wide-detail .sb-screen-choose-workout__detail-content > * {
+  padding-inline: 0;
+}
+
+.sb-screen-choose-workout[data-layout="wide"]
+  .sb-screen-choose-workout__wide-detail
+  .sb-screen-choose-workout__detail-content
+  > sb-button-primary {
+  margin-inline: 0;
+  min-block-size: var(--density-target-min);
+}
+
+.sb-screen-choose-workout__wide-detail .sb-screen-choose-workout__detail-error {
+  padding-inline: 0;
+}

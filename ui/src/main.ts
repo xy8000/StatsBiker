@@ -16,6 +16,10 @@ import "./components/MenuButton";
 import "./components/FocusRing";
 import "./components/ScreenHeader";
 import "./components/ScreenHeaderPhone";
+// The laptop shell and its navigation rail (UI-18): the wide composition
+// mounts LaptopShell, which nests NavRail and the wide ScreenHeader.
+import "./components/NavRail";
+import "./components/LaptopShell";
 import "./components/BottomBarTwoAction";
 import "./components/BottomBarThreeAction";
 import "./components/SectionLabel";

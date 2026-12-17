@@ -94,7 +94,8 @@
 .sb-stepper__value {
   font-size: var(--type-metric-medium);
   font-weight: 600;
-  line-height: 1;
+  /* type.metric.medium 32/600 line box 36 (style-guide §3). */
+  line-height: 1.125;
   color: var(--color-text-primary);
 }
 

@@ -58,4 +58,17 @@ describe("choose workout screen stylesheet", () => {
     expect(css).toContain("var(--color-bg-surface)");
     expect(css).toContain("var(--color-border-subtle)");
   });
+
+  it(`${PATH} lays the wide L01 library out as one 1152 column with the detail beside it`, () => {
+    const css = stripComments(readCss(PATH));
+    expect(css).toContain(".sb-screen-choose-workout__wide-layout {");
+    expect(css).toContain(".sb-screen-choose-workout__wide-layout[data-detail=\"true\"]");
+    expect(css).toContain("grid-template-columns: minmax(0, 640fr) minmax(0, 488fr)");
+    expect(css).toContain("max-inline-size: 1152px");
+    expect(css).toContain("margin-inline: auto");
+    expect(css).toContain("min-block-size: 56px");
+    // The analysis 40 px primary grows to the 44 px NFR-63 target floor in
+    // the wide detail panel (the PW-01 gate measures the button rect).
+    expect(css).toContain("min-block-size: var(--density-target-min)");
+  });
 });

@@ -1,0 +1,164 @@
+// cmp / laptop-shell DOM tests (UI-18): the shell nests the contract NavRail
+// and the contract ScreenHeader in fixed order, the header title/subtitle
+// props (sample title Cluster, subtitle hidden until set), the nav pass-through
+// (active item, athlete, devices), the content slot that survives re-renders,
+// the 1440 px media-query collapse of the rail to its icon class and the
+// stylesheet contract.
+
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  colourLiterals,
+  readCss,
+  stripComments,
+  unresolvedVars
+} from "../../tests/css-contract";
+import { laptopShellFixture } from "../../tests/fixtures/laptop-shell";
+import { t } from "../copy/strings";
+import { LaptopShell } from "./LaptopShell";
+import { NavRail } from "./NavRail";
+import { ScreenHeader } from "./ScreenHeader";
+
+const css = stripComments(readCss("src/components/LaptopShell.css"));
+
+const flush = async (turns = 6): Promise<void> => {
+  for (let i = 0; i < turns; i += 1) await Promise.resolve();
+};
+
+function setViewportWidth(width: number): void {
+  (window as unknown as { innerWidth: number }).innerWidth = width;
+}
+
+function resize(width: number): void {
+  setViewportWidth(width);
+  window.dispatchEvent(new Event("resize"));
+}
+
+function create(props: Record<string, unknown> = {}): LaptopShell {
+  const el = document.createElement("sb-laptop-shell") as LaptopShell;
+  el.applyProps(props);
+  document.body.appendChild(el);
+  return el;
+}
+
+afterEach(() => {
+  document.body.replaceChildren();
+  setViewportWidth(1024);
+});
+
+describe("LaptopShell structure", () => {
+  it("nests the contract NavRail and ScreenHeader around the content slot", async () => {
+    resize(1440);
+    const el = create(laptopShellFixture);
+    await flush();
+
+    expect(el.classList.contains("sb-laptop-shell")).toBe(true);
+    expect(el.children.length).toBe(2);
+    const nav = el.querySelector("sb-nav-rail") as NavRail | null;
+    expect(nav).not.toBeNull();
+    expect(nav?.classList.contains("sb-laptop-shell__nav")).toBe(true);
+    expect(nav?.querySelectorAll(".sb-nav-rail__button")).toHaveLength(5);
+
+    const main = el.querySelector(".sb-laptop-shell__main");
+    expect(main?.children.length).toBe(2);
+    expect(main?.children[0]?.tagName.toLowerCase()).toBe("sb-screen-header");
+    expect(main?.children[1]?.classList.contains("sb-laptop-shell__content")).toBe(true);
+    const header = el.querySelector("sb-screen-header") as ScreenHeader | null;
+    expect(header).not.toBeNull();
+    expect(header?.querySelector("h1")?.textContent).toBe("Workouts");
+    expect(header?.querySelector(".sb-screen-header__subtitle")?.textContent).toBe(
+      "5 sessions · 30 to 120 min"
+    );
+    expect(header?.querySelector("sb-menu-button")).not.toBeNull();
+    expect(el.contentSlot.classList.contains("sb-laptop-shell__content")).toBe(true);
+  });
+
+  it("falls back to the master's title sample and hides the empty subtitle", async () => {
+    resize(1440);
+    const el = create();
+    await flush();
+
+    expect(el.querySelector("sb-screen-header h1")?.textContent).toBe("Cluster");
+    expect(el.textContent).toContain(t("components.laptopShell.title"));
+    expect(el.querySelector<HTMLElement>(".sb-screen-header__subtitle")?.hidden).toBe(true);
+  });
+
+  it("passes the active nav item, athlete and device rows to the rail", async () => {
+    resize(1440);
+    const el = create(laptopShellFixture);
+    await flush();
+
+    const nav = el.querySelector("sb-nav-rail") as NavRail;
+    expect(nav.active).toBe("workouts");
+    expect(
+      nav.querySelector(".sb-nav-rail__button[data-item='workouts']")?.getAttribute("data-active")
+    ).toBe("true");
+
+    el.athlete = "B. Rider";
+    el.devices = ["Trainer · Tacx"];
+    await flush();
+    expect(nav.athlete).toBe("B. Rider");
+    expect([...nav.querySelectorAll(".sb-nav-rail__device-label")].map((row) => row.textContent)).toEqual([
+      "Trainer · Tacx"
+    ]);
+  });
+
+  it("keeps the content slot across re-renders and reflects props into attributes", async () => {
+    resize(1440);
+    const el = create(laptopShellFixture);
+    await flush();
+    const body = document.createElement("div");
+    body.textContent = "mounted screen";
+    el.contentSlot.append(body);
+
+    el.title = "Library";
+    el.subtitle = "Second line";
+    await flush();
+
+    expect(el.contentSlot.contains(body)).toBe(true);
+    expect(el.getAttribute("title")).toBe("Library");
+    expect(el.getAttribute("subtitle")).toBe("Second line");
+    expect(el.querySelector("sb-screen-header h1")?.textContent).toBe("Library");
+    expect(el.querySelector(".sb-screen-header__subtitle")?.textContent).toBe("Second line");
+  });
+});
+
+describe("LaptopShell rail collapse", () => {
+  it("collapses the rail to the icon class below 1440 px and expands it at 1440 px", async () => {
+    resize(1440);
+    const el = create();
+    await flush();
+    const nav = el.querySelector("sb-nav-rail") as NavRail;
+
+    expect(el.expanded).toBe(true);
+    expect(nav.collapsed).toBe(false);
+    expect(nav.classList.contains("sb-nav-rail-collapsed")).toBe(false);
+
+    resize(1200);
+    await flush();
+    expect(el.expanded).toBe(false);
+    expect(nav.collapsed).toBe(true);
+    expect(nav.classList.contains("sb-nav-rail-collapsed")).toBe(true);
+    expect(nav.querySelector<HTMLElement>(".sb-nav-rail__label")?.hidden).toBe(true);
+
+    resize(1440);
+    await flush();
+    expect(nav.collapsed).toBe(false);
+    expect(nav.classList.contains("sb-nav-rail-collapsed")).toBe(false);
+  });
+});
+
+describe("LaptopShell stylesheet", () => {
+  it("carries no colour literal and every var() resolves", () => {
+    expect(colourLiterals(css)).toEqual([]);
+    expect(unresolvedVars(css)).toEqual([]);
+  });
+
+  it("lays out the rail and the main column and carries no width media query", () => {
+    expect(css).toContain("display: flex");
+    expect(css).toContain("var(--color-bg-canvas)");
+    expect(css).toContain("var(--color-text-primary)");
+    expect(css).toContain("padding-inline: var(--space-5)");
+    expect(css).not.toContain("@media");
+    expect(css).toContain(".sb-laptop-shell [hidden]");
+  });
+});

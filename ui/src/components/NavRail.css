@@ -1,0 +1,187 @@
+/* cmp / nav-rail -> NavRail
+ *
+ * Laptop navigation rail (style-guide §19, responsive.md §3 R4): 240 px wide,
+ * full height, color.bg.surface with a 1 px color.border.subtle right edge,
+ * padding 12. Items are 216 x 40 (radius.md, 16 inset, icon 20 + label
+ * type.body); the active item is marked by the 3 px accent.brand bar at its
+ * leading edge alone — no row fill (master-gaps: the active-bg slot stays
+ * hidden). The item height follows the NFR-63 44 px floor in analysis
+ * density (--density-target-min) so the browser gate measures a valid target.
+ * The foot holds the DEVICES caption, one device row per live peripheral
+ * (status dot plus word), a 1 px divider and the athlete name.
+ *
+ * The collapsed 64 px icon rail of the 1200…1439 band is the
+ * `.sb-nav-rail-collapsed` class (responsive.md §3 R4) — never a JS width
+ * read; the LaptopShell toggles the class from its media query.
+ *
+ * No width media query lives here (breakpoints live only in theme/base.css).
+ * [hidden] is honoured explicitly for the collapsed labels and foot.
+ */
+
+.sb-nav-rail {
+  display: flex;
+  flex: 0 0 auto;
+  inline-size: 240px;
+  min-block-size: 100%;
+  padding: var(--space-3);
+  background-color: var(--color-bg-surface);
+  border-inline-end: 1px solid var(--color-border-subtle);
+  color: var(--color-text-secondary);
+}
+
+.sb-nav-rail [hidden] {
+  display: none;
+}
+
+.sb-nav-rail.sb-nav-rail-collapsed {
+  inline-size: 64px;
+  padding-inline: var(--space-2);
+}
+
+.sb-nav-rail__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+.sb-nav-rail__items {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-nav-rail__item {
+  display: flex;
+  min-inline-size: 0;
+}
+
+.sb-nav-rail__button {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--space-2);
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--density-target-min);
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-md);
+  background-color: transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--type-body);
+  font-weight: 400;
+  /* 22 px line box over the 15 px body size (style-guide §3 type.body). */
+  line-height: 1.4667;
+  text-align: start;
+  cursor: pointer;
+  transition:
+    background-color var(--motion-fast) var(--easing-standard),
+    color var(--motion-fast) var(--easing-standard);
+}
+
+.sb-nav-rail__button:hover {
+  background-color: var(--color-bg-subtle);
+}
+
+/* The active item: the 3 px accent.brand bar alone at the leading edge
+ * (style-guide §19; the master's active-bg is hidden and unused). */
+.sb-nav-rail__button[data-active="true"] {
+  color: var(--color-text-primary);
+}
+
+.sb-nav-rail__button[data-active="true"]::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: 3px;
+  border-radius: var(--radius-full);
+  background-color: var(--color-accent-brand);
+}
+
+.sb-nav-rail.sb-nav-rail-collapsed .sb-nav-rail__button {
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.sb-nav-rail__icon {
+  flex: 0 0 auto;
+  /* 18/400 icon glyph of the master samples (contract overridableText). */
+  font-size: var(--type-title-section);
+  font-weight: 400;
+  line-height: 1;
+}
+
+.sb-nav-rail__label {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The foot sits at the bottom of the rail: caption, device rows (dot plus
+ * word), 1 px divider, athlete name (laptop-screens.md: 192-wide block). */
+.sb-nav-rail__foot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block-start: auto;
+  min-inline-size: 0;
+}
+
+.sb-nav-rail__caption {
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.sb-nav-rail__devices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sb-nav-rail__device {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+}
+
+.sb-nav-rail__dot {
+  flex: 0 0 auto;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-status-success);
+}
+
+.sb-nav-rail__device-label {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.sb-nav-rail__divider {
+  inline-size: 100%;
+  block-size: 1px;
+  margin: 0;
+  border: none;
+  background-color: var(--color-border-subtle);
+}
+
+.sb-nav-rail__athlete {
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}

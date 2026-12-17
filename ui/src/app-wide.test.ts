@@ -1,0 +1,194 @@
+// <sb-app-shell> wide composition tests (UI-18): at the ≥ 1200 px breakpoint
+// the home/choose routes render L01 Workouts inside the contract LaptopShell
+// (nav rail + wide ScreenHeader + content slot), set data-density="analysis"
+// on <html>, collapse the rail to its icon class between 1200 and 1440, and
+// keep the compact/medium composition untouched below 1200 px.
+//
+// The viewport width is set through window.innerWidth (happy-dom's matchMedia
+// reads it) and a resize event; no clientWidth read happens in the shell.
+
+import { afterEach, describe, expect, it } from "vitest";
+import { WIDE_MEDIA_QUERY, WIDE_ROUTES, SbAppShell, isRoute } from "./app";
+import { LaptopShell } from "./components/LaptopShell";
+import { NavRail } from "./components/NavRail";
+import { ScreenChooseWorkout } from "./screens/ChooseWorkout";
+import { setTransport } from "./ipc";
+
+const flush = async (turns = 30): Promise<void> => {
+  for (let i = 0; i < turns; i += 1) await Promise.resolve();
+};
+
+function setViewportWidth(width: number): void {
+  (window as unknown as { innerWidth: number }).innerWidth = width;
+}
+
+function resize(width: number): void {
+  setViewportWidth(width);
+  window.dispatchEvent(new Event("resize"));
+}
+
+function createShell(attributes: Record<string, string> = {}): SbAppShell {
+  const shell = document.createElement("sb-app-shell") as SbAppShell;
+  for (const [name, value] of Object.entries(attributes)) shell.setAttribute(name, value);
+  document.body.appendChild(shell);
+  return shell;
+}
+
+function click(element: Element | null): void {
+  if (element === null) throw new Error("click target missing");
+  element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+}
+
+function wideRows(shell: SbAppShell): HTMLElement[] {
+  return [
+    ...shell.querySelectorAll<HTMLElement>(
+      ".sb-screen-choose-workout__wide-row"
+    )
+  ];
+}
+
+afterEach(() => {
+  document.body.replaceChildren();
+  setTransport(null);
+  setViewportWidth(1024);
+});
+
+describe("wide shell composition (UI-18)", () => {
+  it("declares home and choose as the wide routes at the 1200 px query", () => {
+    expect(WIDE_MEDIA_QUERY).toBe("(min-width: 1200px)");
+    expect([...WIDE_ROUTES]).toEqual(["home", "choose"]);
+    expect(isRoute("home")).toBe(true);
+  });
+
+  it("boots home at 1440 px into the LaptopShell with the nav rail, header and L01 rows", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default" });
+    await flush();
+
+    expect(shell.getAttribute("data-layout")).toBe("wide");
+    const laptop = shell.querySelector("sb-laptop-shell") as LaptopShell | null;
+    expect(laptop).not.toBeNull();
+    expect(laptop?.classList.contains("sb-laptop-shell")).toBe(true);
+
+    // The shell nests the nav rail and the wide ScreenHeader.
+    const nav = laptop?.querySelector("sb-nav-rail") as NavRail | null;
+    expect(nav).not.toBeNull();
+    expect(nav?.querySelectorAll(".sb-nav-rail__button")).toHaveLength(5);
+    expect(nav?.querySelectorAll(".sb-nav-rail__device")).toHaveLength(3);
+    expect(laptop?.querySelector("sb-screen-header h1")?.textContent).toBe("Workouts");
+    expect(laptop?.querySelector(".sb-screen-header__subtitle")?.textContent).toBe(
+      "5 sessions · 30 to 120 min"
+    );
+
+    // The library block is the choose screen's wide composition, not the phone Home.
+    expect(shell.querySelector("sb-screen-home")).toBeNull();
+    expect(shell.querySelector("sb-screen-header-phone")).toBeNull();
+    const screen = shell.querySelector("sb-screen-choose-workout") as ScreenChooseWorkout | null;
+    expect(screen).not.toBeNull();
+    expect(screen?.getAttribute("data-route")).toBe("home");
+    expect(screen?.getAttribute("data-layout")).toBe("wide");
+    expect(wideRows(shell)).toHaveLength(5);
+    expect(wideRows(shell).map((row) => row.querySelector(".sb-screen-choose-workout__wide-row-title")?.textContent)).toEqual([
+      "My Over-Under",
+      "VO₂max 30/15",
+      "Sweet Spot 3 × 10",
+      "Sweet Spot 3 × 20",
+      "The Long Ride"
+    ]);
+    // Every L01 row is generated from the library DTO, with its thumbnail profile.
+    const sweetSpot = shell.querySelector(
+      ".sb-screen-choose-workout__row[data-workout-id='starter-sweet-spot-3x10']"
+    );
+    expect(sweetSpot?.querySelector("sb-workout-profile")?.getAttribute("data-mode")).toBe("thumbnail");
+
+    expect(document.documentElement.getAttribute("data-density")).toBe("analysis");
+  });
+
+  it("serves the choose route through the same wide library block", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default", route: "choose" });
+    await flush();
+
+    expect(shell.getAttribute("data-layout")).toBe("wide");
+    expect(shell.querySelector("sb-laptop-shell sb-nav-rail")).not.toBeNull();
+    expect(shell.querySelector("sb-laptop-shell sb-screen-header h1")?.textContent).toBe("Workouts");
+    const screen = shell.querySelector("sb-screen-choose-workout");
+    expect(screen?.getAttribute("data-route")).toBe("choose");
+    expect(screen?.getAttribute("data-layout")).toBe("wide");
+    expect(wideRows(shell)).toHaveLength(5);
+    expect(document.documentElement.getAttribute("data-density")).toBe("analysis");
+  });
+
+  it("collapses the rail to its icon class between 1200 and 1440 px, by class only", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default" });
+    await flush();
+    const nav = shell.querySelector("sb-nav-rail") as NavRail;
+    expect(nav.classList.contains("sb-nav-rail-collapsed")).toBe(false);
+
+    resize(1200);
+    await flush();
+    expect(shell.getAttribute("data-layout")).toBe("wide");
+    expect(nav.classList.contains("sb-nav-rail-collapsed")).toBe(true);
+    expect(nav.querySelector<HTMLElement>(".sb-nav-rail__label")?.hidden).toBe(true);
+    expect(wideRows(shell)).toHaveLength(5);
+    expect(document.documentElement.getAttribute("data-density")).toBe("analysis");
+
+    resize(1440);
+    await flush();
+    expect(nav.classList.contains("sb-nav-rail-collapsed")).toBe(false);
+    expect(nav.querySelector<HTMLElement>(".sb-nav-rail__label")?.hidden).toBe(false);
+  });
+
+  it("keeps the compact/medium composition untouched below 1200 px", async () => {
+    setViewportWidth(1024);
+    const shell = createShell({ fixture: "default" });
+    await flush();
+
+    expect(shell.getAttribute("data-layout")).toBeNull();
+    expect(shell.querySelector("sb-laptop-shell")).toBeNull();
+    expect(shell.querySelector("sb-screen-home")).not.toBeNull();
+    expect(shell.querySelector("sb-screen-home sb-screen-header-phone h1")?.textContent).toBe("Home");
+    expect(document.documentElement.getAttribute("data-density")).toBe("workout");
+  });
+
+  it("drops the wide chrome and analysis density when a non-wide route takes over", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default", route: "choose" });
+    await flush();
+    expect(document.documentElement.getAttribute("data-density")).toBe("analysis");
+
+    // Row tap opens the detail panel beside the list; Choose routes to preRide.
+    click(wideRows(shell)[2] ?? null);
+    await flush();
+    expect(shell.querySelector(".sb-screen-choose-workout__wide-layout")?.getAttribute("data-detail")).toBe(
+      "true"
+    );
+
+    click(shell.querySelector(".sb-screen-choose-workout__wide-detail .sb-screen-choose-workout__detail-content > sb-button-primary"));
+    await flush();
+
+    expect(shell.route).toBe("preRide");
+    expect(shell.querySelector("sb-screen-pre-ride-check")).not.toBeNull();
+    expect(shell.querySelector("sb-laptop-shell")).toBeNull();
+    expect(shell.getAttribute("data-layout")).toBeNull();
+    expect(document.documentElement.getAttribute("data-density")).toBe("workout");
+  });
+
+  it("navigates to the library route from the Workouts nav item", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default" });
+    await flush();
+
+    click(shell.querySelector("sb-nav-rail .sb-nav-rail__button[data-item='workouts']"));
+    await flush();
+    expect(shell.route).toBe("choose");
+    expect(shell.querySelector("sb-screen-choose-workout")?.getAttribute("data-route")).toBe("choose");
+
+    // An item without a v0.1 surface emits its action but changes nothing.
+    const before = shell.route;
+    click(shell.querySelector("sb-nav-rail .sb-nav-rail__button[data-item='history']"));
+    await flush();
+    expect(shell.route).toBe(before);
+  });
+});

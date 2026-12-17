@@ -25,6 +25,7 @@ import {
   CHOOSE_WORKOUT_ACTIONS,
   ScreenChooseWorkout,
   SLOT_MINUTES,
+  librarySubtitle,
   rowMeta,
   slotHeading
 } from "./ChooseWorkout";
@@ -607,6 +608,145 @@ describe("choose screen actions", () => {
 
     ChooseWorkout.unmount();
     expect(root.querySelector("sb-screen-choose-workout")).toBeNull();
+  });
+});
+
+describe("choose screen wide L01 composition (UI-18)", () => {
+  async function renderWide(dto: WorkoutLibraryDto): Promise<{
+    screen: ScreenChooseWorkout;
+    headers: Array<{ title: string; subtitle: string }>;
+  }> {
+    const screen = document.createElement("sb-screen-choose-workout") as ScreenChooseWorkout;
+    const headers: Array<{ title: string; subtitle: string }> = [];
+    screen.setHeader = (title, subtitle) => headers.push({ title, subtitle });
+    screen.wide = true;
+    document.body.append(screen);
+    screen.dto = dto;
+    await flush();
+    return { screen, headers };
+  }
+
+  it("renders the library as the wide L01 list with one 56 px button row per DTO entry", async () => {
+    installTransport();
+    const { screen, headers } = await renderWide(libraryFixture());
+
+    expect(screen.getAttribute("data-layout")).toBe("wide");
+    expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
+    expect(screen.querySelector(".sb-screen-choose-workout__header")).toBeNull();
+
+    const wideRows = [...screen.querySelectorAll<HTMLButtonElement>(".sb-screen-choose-workout__wide-row")];
+    expect(wideRows).toHaveLength(5);
+    for (const row of wideRows) expect(row.tagName).toBe("BUTTON");
+    expect(
+      wideRows.map((row) => row.querySelector(".sb-screen-choose-workout__wide-row-title")?.textContent)
+    ).toEqual([
+      "My Over-Under",
+      "VO₂max 30/15",
+      "Sweet Spot 3 × 10",
+      "Sweet Spot 3 × 20",
+      "The Long Ride"
+    ]);
+    const sweetSpot = rowOf(screen, "starter-sweet-spot-3x10");
+    expect(
+      sweetSpot.querySelector(".sb-screen-choose-workout__wide-row-description")?.textContent
+    ).toBe("Three ten-minute blocks at 90 % FTP.");
+    expect(
+      sweetSpot.querySelector(".sb-screen-choose-workout__wide-row-meta")?.textContent
+    ).toBe(rowMeta(libraryFixture().slots[1]?.workouts[0] as never));
+    expect(sweetSpot.querySelector("sb-workout-profile")?.getAttribute("data-mode")).toBe("thumbnail");
+    // The 120-minute slot reads `2 hours` as the L01 frame draws it.
+    const fourth = [...screen.querySelectorAll(".sb-screen-choose-workout__group")][4];
+    expect(fourth?.querySelector("h2")?.textContent).toBe("2 hours");
+
+    expect(headers.at(-1)).toEqual({
+      title: "Workouts",
+      subtitle: "5 sessions · 30 to 120 min"
+    });
+  });
+
+  it("opens the detail panel beside the list with the same stepper and Choose actions as UI-09", async () => {
+    const calls = installTransport();
+    const { screen } = await renderWide(libraryFixture());
+
+    click(rowOf(screen, "starter-sweet-spot-3x10").querySelector(".sb-screen-choose-workout__wide-row"));
+    await flush();
+
+    expect(calls.filter((call) => call.command === "choose_workout")).toEqual([
+      { command: "choose_workout", args: { workoutId: "starter-sweet-spot-3x10" } }
+    ]);
+    const layout = screen.querySelector(".sb-screen-choose-workout__wide-layout");
+    expect(layout?.getAttribute("data-detail")).toBe("true");
+    const open = detail(screen);
+    expect(open).not.toBeNull();
+    // Beside the list, never inside a row.
+    expect(open?.parentElement?.classList.contains("sb-screen-choose-workout__wide-detail")).toBe(
+      true
+    );
+    expect(open?.closest(".sb-screen-choose-workout__row")).toBeNull();
+    expect(open?.querySelector("sb-workout-profile")?.getAttribute("data-mode")).toBe("full");
+    expect(derivedDuration(screen)).toBe(formatDuration(3000 * 1000));
+    expect(estimateValue(screen, "work")).toBe(formatKj(520));
+
+    click(control(screen, "plus"));
+    await flush();
+    expect(calls.filter((call) => call.command === "set_repeats")).toEqual([
+      { command: "set_repeats", args: { count: 4 } }
+    ]);
+    expect(derivedDuration(screen)).toBe(formatDuration((600 + 4 * 600 + 3 * 120 + 360) * 1000));
+
+    const routed: Array<Record<string, unknown>> = [];
+    const root = document.createElement("div");
+    document.body.append(root);
+    root.addEventListener("sb-action", (event) => {
+      const detailValue = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (detailValue !== null && typeof detailValue === "object" && "route" in detailValue) {
+        routed.push({ ...detailValue, target: event.target });
+      }
+    });
+    root.append(screen);
+    click(screen.querySelector(".sb-screen-choose-workout__wide-detail .sb-screen-choose-workout__detail-content > sb-button-primary"));
+    await flush();
+    expect(routed).toHaveLength(1);
+    expect(routed[0]).toEqual({
+      name: CHOOSE_WORKOUT_ACTIONS.choose,
+      route: "preRide",
+      workoutId: "starter-sweet-spot-3x10",
+      target: screen
+    });
+  });
+
+  it("closes the detail panel when the row is pressed again", async () => {
+    installTransport();
+    const { screen } = await renderWide(libraryFixture());
+
+    const rowButton = rowOf(screen, "starter-sweet-spot-3x10").querySelector(
+      ".sb-screen-choose-workout__wide-row"
+    );
+    click(rowButton);
+    await flush();
+    expect(detail(screen)).not.toBeNull();
+
+    click(rowButton);
+    await flush();
+    expect(detail(screen)).toBeNull();
+    expect(screen.querySelector(".sb-screen-choose-workout__wide-layout")?.getAttribute("data-detail")).toBe(
+      "false"
+    );
+    expect(screen.querySelector<HTMLElement>(".sb-screen-choose-workout__wide-detail")?.hidden).toBe(
+      true
+    );
+  });
+
+  it("builds the L01 header subtitle from the library DTO", () => {
+    expect(librarySubtitle(libraryFixture())).toBe("5 sessions · 30 to 120 min");
+    const single = libraryFixture();
+    single.yourWorkouts = [];
+    single.slots = [];
+    expect(librarySubtitle(single)).toBe("0 sessions");
+    const own = libraryFixture();
+    own.yourWorkouts = own.yourWorkouts.slice(0, 1);
+    own.slots = [];
+    expect(librarySubtitle(own)).toBe("1 session");
   });
 });
 

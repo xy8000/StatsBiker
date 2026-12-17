@@ -1,0 +1,46 @@
+/* cmp / laptop-shell -> LaptopShell
+ *
+ * Laptop shell (style-guide §19, laptop-screens.md): the 240 px nav rail on
+ * the left and the main column at the right — 24 px padding, the 64 px
+ * ScreenHeader at the top, 16 px under it the content slot where the mounted
+ * screen lives. Canvas color.bg.canvas, height fills the window; the 1440 x
+ * 900 master is the reference canvas, not a fixed page width (fluid width,
+ * NFR-63).
+ *
+ * The rail's own collapse (240 → 64 between 1200 and 1440) is the NavRail
+ * class; no width media query lives here (breakpoints live only in
+ * theme/base.css).
+ *
+ * [hidden] is honoured explicitly for the shell's hidden regions.
+ */
+
+.sb-laptop-shell {
+  display: flex;
+  align-items: stretch;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 100dvh;
+  background-color: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+}
+
+.sb-laptop-shell [hidden] {
+  display: none;
+}
+
+.sb-laptop-shell__main {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-inline-size: 0;
+  padding-block-start: var(--space-5);
+  padding-inline: var(--space-5);
+}
+
+.sb-laptop-shell__content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-inline-size: 0;
+}

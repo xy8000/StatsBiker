@@ -147,6 +147,25 @@ function allSummaries(library: WorkoutLibraryDto): WorkoutSummaryDto[] {
   return rows;
 }
 
+/**
+ * The L01 header subtitle from the library DTO: `<n> sessions · <min> to
+ * <max> min` (L01 Workouts frame: `5 sessions · 30 to 120 min`). Counts every
+ * row once (own templates plus the slot sessions); a library without slots
+ * keeps the session count alone.
+ */
+export function librarySubtitle(library: WorkoutLibraryDto): string {
+  const count = allSummaries(library).length;
+  const sessions = `${count} ${t(
+    count === 1 ? "screens.workouts.sessionOne" : "screens.workouts.sessionOther"
+  )}`;
+  const slotMinutes = library.slots.map((slot) => slot.slotMinutes).filter((value) => Number.isFinite(value));
+  if (slotMinutes.length === 0) return sessions;
+  const min = Math.min(...slotMinutes);
+  const max = Math.max(...slotMinutes);
+  if (min === max) return `${sessions} · ${min} ${t("screens.workouts.unitMinutes")}`;
+  return `${sessions} · ${min} ${t("screens.workouts.rangeTo")} ${max} ${t("screens.workouts.unitMinutes")}`;
+}
+
 function findSummary(library: WorkoutLibraryDto | null, id: string): WorkoutSummaryDto | null {
   if (library === null) return null;
   return allSummaries(library).find((row) => row.id === id) ?? null;
@@ -173,6 +192,12 @@ interface DetailParts {
   readonly errorView: EmptyState;
 }
 
+interface WideParts {
+  readonly layout: HTMLDivElement;
+  readonly list: HTMLDivElement;
+  readonly detail: HTMLElement;
+}
+
 interface ChooseParts {
   readonly header: ScreenHeaderPhone;
   readonly body: HTMLDivElement;
@@ -186,22 +211,48 @@ interface ChooseParts {
 }
 
 export class ScreenChooseWorkout extends SbElement {
+  static observedAttributes = ["wide"];
+  static override booleanAttributes = ["wide"];
+
   #dto: WorkoutLibraryDto | null = null;
   #error: ErrorDto | null = null;
   #libraryError: LibraryError | null = null;
   #activeId: string | null = null;
   #preRide: PreRideDto | null = null;
   #detailError: ErrorDto | null = null;
+  #wide = false;
+  #appliedWide: boolean | null = null;
 
   #openToken = 0;
   #repeatInFlight = false;
 
   #parts: ChooseParts | null = null;
+  #wideParts: WideParts | null = null;
   #detailParts: DetailParts | null = null;
   #renderedDto: WorkoutLibraryDto | null = null;
 
   /** Called when the read error state's Retry action is pressed (set by mount). */
   retry: (() => void) | null = null;
+
+  /**
+   * Report the wide shell header copy (title, subtitle) when a library DTO
+   * arrives (set by mount from ScreenContext.setHeader; null in compact).
+   */
+  public setHeader: ((title: string, subtitle: string) => void) | null = null;
+
+  /** True when the screen draws its wide L01 composition (UI-18). */
+  get wide(): boolean {
+    return this.#wide;
+  }
+
+  set wide(value: boolean) {
+    const next = Boolean(value);
+    if (next === this.#wide) return;
+    this.#wide = next;
+    this.reflectBoolean("wide", next);
+    this.#renderedDto = null;
+    this.requestRender();
+  }
 
   constructor() {
     super();
@@ -251,10 +302,15 @@ export class ScreenChooseWorkout extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-screen-choose-workout");
+    this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
     const parts = this.ensureParts();
+    this.applyLayout(parts);
+
+    const showContent = this.#error === null && this.#dto !== null;
+    parts.body.hidden = !showContent || this.#wide;
+    if (this.#wide) this.ensureWideParts().layout.hidden = !showContent;
 
     if (this.#error !== null) {
-      parts.body.hidden = true;
       parts.errorView.hidden = false;
       parts.errorView.applyProps({
         title: t("app.error.title"),
@@ -269,19 +325,34 @@ export class ScreenChooseWorkout extends SbElement {
 
     parts.errorView.hidden = true;
     if (this.#dto === null) {
-      parts.body.hidden = true;
       this.renderDetail();
       this.renderDialog();
       return;
     }
 
-    parts.body.hidden = false;
     if (this.#dto !== this.#renderedDto) {
       this.buildLibrary(this.#dto);
       this.#renderedDto = this.#dto;
     }
+    if (this.#wide) {
+      this.setHeader?.(t("screens.workouts.title"), librarySubtitle(this.#dto));
+    }
     this.renderDetail();
     this.renderDialog();
+  }
+
+  /** Put the library in the compact body or the wide list column. */
+  private applyLayout(parts: ChooseParts): void {
+    if (this.#appliedWide === this.#wide) return;
+    if (this.#wide) {
+      const wide = this.ensureWideParts();
+      wide.list.append(parts.library);
+      this.replaceChildren(wide.layout, parts.errorView, parts.scrim);
+    } else {
+      parts.body.append(parts.library);
+      this.replaceChildren(parts.header, parts.body, parts.errorView, parts.scrim);
+    }
+    this.#appliedWide = this.#wide;
   }
 
   // ---- library list -------------------------------------------------------
@@ -301,6 +372,10 @@ export class ScreenChooseWorkout extends SbElement {
     for (const slot of parts.slots) {
       const source = dto.slots.find((candidate) => candidate.slotMinutes === slot.minutes);
       const workouts = source?.workouts ?? [];
+      slot.label.applyProps({
+        label:
+          this.#wide && slot.minutes === 120 ? t("screens.workouts.slot120") : slotHeading(slot.minutes)
+      });
       slot.rows.replaceChildren(
         ...workouts.map((summary) => this.createRow(summary, preselectedId))
       );
@@ -319,6 +394,11 @@ export class ScreenChooseWorkout extends SbElement {
     item.setAttribute("data-preselected", preselected ? "true" : "false");
     item.setAttribute("data-open", "false");
 
+    if (this.#wide) {
+      item.append(this.createWideRow(summary, preselected));
+      return item;
+    }
+
     const tile = document.createElement("sb-list-tile") as ListTile;
     tile.applyProps({
       title: summary.name,
@@ -336,6 +416,62 @@ export class ScreenChooseWorkout extends SbElement {
     return item;
   }
 
+  /**
+   * One L01 row (UI-18): the whole row is a native button (style-guide §19:
+   * 56 px high, name + meta line, description line, generated thumbnail at the
+   * right). It emits the same `openWorkout` sb-action as the compact row.
+   */
+  private createWideRow(summary: WorkoutSummaryDto, preselected: boolean): HTMLButtonElement {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "sb-screen-choose-workout__wide-row";
+
+    const text = document.createElement("span");
+    text.className = "sb-screen-choose-workout__wide-row-text";
+
+    const head = document.createElement("span");
+    head.className = "sb-screen-choose-workout__wide-row-head";
+    const title = document.createElement("span");
+    title.className = "sb-screen-choose-workout__wide-row-title";
+    title.textContent = summary.name;
+    const meta = document.createElement("span");
+    meta.className = "sb-screen-choose-workout__wide-row-meta";
+    meta.textContent = rowMeta(summary);
+    head.append(title);
+    if (preselected) {
+      const status = document.createElement("span");
+      status.className = "sb-screen-choose-workout__wide-row-status";
+      status.textContent = t("screens.chooseWorkout.preselected");
+      head.append(status);
+    }
+    head.append(meta);
+
+    const description = document.createElement("span");
+    description.className = "sb-screen-choose-workout__wide-row-description";
+    const descriptionText = summary.description ?? "";
+    description.textContent = descriptionText;
+    description.hidden = descriptionText === "";
+
+    text.append(head, description);
+
+    const thumb = document.createElement("sb-workout-profile") as WorkoutProfile;
+    thumb.classList.add("sb-screen-choose-workout__wide-thumb");
+    thumb.mode = "thumbnail";
+    thumb.profile = summary.profile;
+
+    button.append(text, thumb);
+    button.addEventListener("click", () => {
+      button.dispatchEvent(
+        new CustomEvent("sb-action", {
+          bubbles: true,
+          composed: true,
+          detail: { name: CHOOSE_WORKOUT_ACTIONS.open }
+        })
+      );
+    });
+    return button;
+  }
+
   // ---- detail block -------------------------------------------------------
 
   private renderDetail(): void {
@@ -344,13 +480,13 @@ export class ScreenChooseWorkout extends SbElement {
 
     const detail = this.ensureDetail();
     if (activeId === null || (preRide === null && this.#detailError === null)) {
-      detail.root.remove();
+      this.detachDetail(detail);
       return;
     }
 
     const row = this.findRow(activeId);
     if (row === null) {
-      detail.root.remove();
+      this.detachDetail(detail);
       return;
     }
 
@@ -366,7 +502,7 @@ export class ScreenChooseWorkout extends SbElement {
         actionLabel: t("app.error.retry"),
         actionName: CHOOSE_WORKOUT_ACTIONS.retryDetail
       });
-      row.append(detail.root);
+      this.attachDetail(detail, row);
       return;
     }
 
@@ -399,7 +535,27 @@ export class ScreenChooseWorkout extends SbElement {
     detail.estimateDuration.textContent = duration;
     detail.estimateWork.textContent = formatKj(preRide.plan.totalWorkKj);
 
+    this.attachDetail(detail, row);
+  }
+
+  /** Place the detail under its row (compact) or beside the list (wide L01). */
+  private attachDetail(detail: DetailParts, row: HTMLElement): void {
+    if (this.#wide) {
+      const wide = this.ensureWideParts();
+      wide.layout.setAttribute("data-detail", "true");
+      wide.detail.hidden = false;
+      wide.detail.append(detail.root);
+      return;
+    }
     row.append(detail.root);
+  }
+
+  private detachDetail(detail: DetailParts): void {
+    detail.root.remove();
+    if (this.#wideParts !== null) {
+      this.#wideParts.layout.setAttribute("data-detail", "false");
+      this.#wideParts.detail.hidden = true;
+    }
   }
 
   private markOpen(activeId: string): void {
@@ -670,6 +826,26 @@ export class ScreenChooseWorkout extends SbElement {
     return this.#detailParts;
   }
 
+  /**
+   * The wide L01 composition box (UI-18): one content column holding the
+   * library list and, when a row is opened, the detail panel beside it
+   * (`data-detail="true"`, 640 + 488 at 1440 per laptop-screens.md).
+   */
+  private ensureWideParts(): WideParts {
+    if (this.#wideParts !== null) return this.#wideParts;
+    const layout = document.createElement("div");
+    layout.className = "sb-screen-choose-workout__wide-layout";
+    layout.setAttribute("data-detail", "false");
+    const list = document.createElement("div");
+    list.className = "sb-screen-choose-workout__wide-list";
+    const detail = document.createElement("aside");
+    detail.className = "sb-screen-choose-workout__wide-detail";
+    detail.hidden = true;
+    layout.append(list, detail);
+    this.#wideParts = { layout, list, detail };
+    return this.#wideParts;
+  }
+
   private readonly onAction = (event: Event): void => {
     // Our own re-emit (the route-carrying sb-action) bubbles back to the
     // host; ignore it so the screen never answers itself.
@@ -742,6 +918,8 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   screen.className = "sb-screen sb-screen-choose-workout";
   screen.setAttribute("data-route", ctx.route);
   screen.retry = () => load(screen);
+  screen.setHeader = ctx.setHeader ?? null;
+  screen.wide = ctx.wide === true;
   active = screen;
   root.replaceChildren(screen);
   load(screen);

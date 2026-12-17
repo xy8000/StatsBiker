@@ -1,0 +1,223 @@
+// cmp / nav-rail DOM tests (UI-18): the five nav items in the master's fixed
+// order, the active marker and aria-current, the rail-foot caption, device
+// rows and athlete, the collapsed icon-rail class (labels hidden, accessible
+// names kept), one bubbling sb-action per item press and the stylesheet
+// contract.
+
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  colourLiterals,
+  readCss,
+  stripComments,
+  unresolvedVars
+} from "../../tests/css-contract";
+import { navRailFixture, navRailSampleDevices } from "../../tests/fixtures/nav-rail";
+import { t } from "../copy/strings";
+import { NAV_RAIL_ACTION, NAV_RAIL_ITEMS, NavRail, defaultNavDevices } from "./NavRail";
+
+const css = stripComments(readCss("src/components/NavRail.css"));
+
+const flush = async (turns = 4): Promise<void> => {
+  for (let i = 0; i < turns; i += 1) await Promise.resolve();
+};
+
+interface ActionDetail {
+  name: string;
+  item?: string;
+}
+
+function create(props: Record<string, unknown> = {}): NavRail {
+  const el = document.createElement("sb-nav-rail") as NavRail;
+  el.applyProps(props);
+  document.body.appendChild(el);
+  return el;
+}
+
+function listen(el: Element): {
+  events: Array<{ detail: ActionDetail; bubbles: boolean; target: EventTarget | null }>;
+} {
+  const events: Array<{
+    detail: ActionDetail;
+    bubbles: boolean;
+    target: EventTarget | null;
+  }> = [];
+  el.addEventListener("sb-action", (event) => {
+    const custom = event as CustomEvent<ActionDetail>;
+    events.push({ detail: custom.detail, bubbles: custom.bubbles, target: custom.target });
+  });
+  return { events };
+}
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+describe("NavRail structure", () => {
+  it("renders the five nav items in the master's fixed order", async () => {
+    const el = create();
+    await flush();
+
+    expect(el.classList.contains("sb-nav-rail")).toBe(true);
+    expect(el.getAttribute("role")).toBe("navigation");
+    expect(el.getAttribute("aria-label")).toBe(t("components.navRail.label"));
+
+    const items = [...el.querySelectorAll<HTMLButtonElement>(".sb-nav-rail__button")];
+    expect(items.map((button) => button.getAttribute("data-item"))).toEqual([...NAV_RAIL_ITEMS]);
+    expect(items.map((button) => button.querySelector(".sb-nav-rail__label")?.textContent)).toEqual([
+      "Ride",
+      "Workouts",
+      "History",
+      "Devices",
+      "Settings"
+    ]);
+    expect(items.map((button) => button.querySelector(".sb-nav-rail__icon")?.textContent)).toEqual([
+      "▮",
+      "≡",
+      "◷",
+      "◈",
+      "⚙"
+    ]);
+    for (const button of items) {
+      expect(button.tagName).toBe("BUTTON");
+      expect(button.type).toBe("button");
+      expect(button.getAttribute("aria-label")).not.toBe("");
+    }
+  });
+
+  it("marks the active item with the brand bar and aria-current (master default: History)", async () => {
+    const el = create();
+    await flush();
+
+    const buttons = [...el.querySelectorAll<HTMLButtonElement>(".sb-nav-rail__button")];
+    const active = buttons.filter((button) => button.getAttribute("data-active") === "true");
+    expect(active.map((button) => button.getAttribute("data-item"))).toEqual(["history"]);
+    expect(active[0]?.getAttribute("aria-current")).toBe("page");
+    for (const button of buttons) {
+      if (button === active[0]) continue;
+      expect(button.getAttribute("aria-current")).toBeNull();
+    }
+
+    el.active = navRailFixture.active;
+    await flush();
+    const nextActive = el
+      .querySelectorAll<HTMLButtonElement>(".sb-nav-rail__button[data-active='true']");
+    expect([...nextActive].map((button) => button.getAttribute("data-item"))).toEqual(["workouts"]);
+    expect(el.getAttribute("active")).toBe("workouts");
+  });
+
+  it("renders the rail-foot caption, the three sample device rows and the athlete", async () => {
+    const el = create();
+    await flush();
+
+    expect(el.querySelector(".sb-nav-rail__caption")?.textContent).toBe("Devices");
+    expect(defaultNavDevices()).toEqual(navRailSampleDevices);
+    expect(defaultNavDevices()).toEqual([
+      "Trainer · Kickr",
+      "Power · Assioma",
+      "Heart rate · HRM"
+    ]);
+    const rows = [...el.querySelectorAll(".sb-nav-rail__device-label")];
+    expect(rows.map((row) => row.textContent)).toEqual(navRailSampleDevices);
+    expect(el.querySelectorAll(".sb-nav-rail__dot")).toHaveLength(3);
+    expect(el.querySelector(".sb-nav-rail__athlete")?.textContent).toBe("Xy8000");
+    expect(el.querySelector(".sb-nav-rail__divider")).not.toBeNull();
+  });
+
+  it("takes device rows and athlete from its props", async () => {
+    const el = create({ ...navRailFixture });
+    await flush();
+
+    expect([...el.querySelectorAll(".sb-nav-rail__device-label")].map((row) => row.textContent)).toEqual(
+      navRailFixture.devices
+    );
+    expect(el.querySelector(".sb-nav-rail__athlete")?.textContent).toBe("A. Rider");
+    expect(el.getAttribute("athlete")).toBe("A. Rider");
+
+    el.devices = [];
+    await flush();
+    expect(el.querySelectorAll(".sb-nav-rail__device")).toHaveLength(0);
+  });
+});
+
+describe("NavRail actions and collapse", () => {
+  it("emits one bubbling sb-action carrying the item on a press", async () => {
+    const el = create();
+    await flush();
+    const { events } = listen(el);
+
+    el.querySelector<HTMLButtonElement>(".sb-nav-rail__button[data-item='workouts']")?.click();
+
+    expect(events).toHaveLength(1);
+    expect(events[0]?.detail).toEqual({ name: NAV_RAIL_ACTION, item: "workouts" });
+    expect(events[0]?.bubbles).toBe(true);
+    expect(events[0]?.target).toBe(el);
+  });
+
+  it("collapses to the 64 px icon rail by class with hidden labels and kept aria-labels", async () => {
+    const el = create({ active: "workouts", collapsed: true });
+    await flush();
+
+    expect(el.collapsed).toBe(true);
+    expect(el.hasAttribute("collapsed")).toBe(true);
+    expect(el.classList.contains("sb-nav-rail-collapsed")).toBe(true);
+
+    const labels = [...el.querySelectorAll<HTMLElement>(".sb-nav-rail__label")];
+    expect(labels).toHaveLength(5);
+    for (const label of labels) expect(label.hidden).toBe(true);
+    expect(el.querySelector<HTMLElement>(".sb-nav-rail__caption")?.hidden).toBe(true);
+    expect(el.querySelector<HTMLElement>(".sb-nav-rail__devices")?.hidden).toBe(true);
+    expect(el.querySelector<HTMLElement>(".sb-nav-rail__divider")?.hidden).toBe(true);
+    expect(el.querySelector<HTMLElement>(".sb-nav-rail__athlete")?.hidden).toBe(true);
+
+    const buttons = [...el.querySelectorAll<HTMLButtonElement>(".sb-nav-rail__button")];
+    expect(buttons).toHaveLength(5);
+    for (const button of buttons) expect(button.getAttribute("aria-label")).not.toBe("");
+
+    el.collapsed = false;
+    await flush();
+    expect(el.classList.contains("sb-nav-rail-collapsed")).toBe(false);
+    for (const label of labels) expect(label.hidden).toBe(false);
+  });
+
+  it("takes props from its attributes", async () => {
+    const el = document.createElement("sb-nav-rail") as NavRail;
+    el.setAttribute("active", "devices");
+    el.setAttribute("athlete", "B. Rider");
+    document.body.appendChild(el);
+    await flush();
+
+    expect(el.active).toBe("devices");
+    expect(el.athlete).toBe("B. Rider");
+    expect(
+      el.querySelector<HTMLButtonElement>(".sb-nav-rail__button[data-item='devices']")?.getAttribute(
+        "data-active"
+      )
+    ).toBe("true");
+  });
+});
+
+describe("NavRail stylesheet", () => {
+  it("carries no colour literal and every var() resolves", () => {
+    expect(colourLiterals(css)).toEqual([]);
+    expect(unresolvedVars(css)).toEqual([]);
+  });
+
+  it("resolves the contract tokens and the rail geometry", () => {
+    for (const token of [
+      "--color-accent-brand",
+      "--color-bg-subtle",
+      "--color-bg-surface",
+      "--color-border-subtle",
+      "--color-status-success",
+      "--color-text-secondary"
+    ]) {
+      expect(css).toContain(token);
+    }
+    expect(css).toContain("inline-size: 240px");
+    expect(css).toContain("inline-size: 64px");
+    expect(css).toContain(".sb-nav-rail.sb-nav-rail-collapsed");
+    expect(css).toContain(".sb-nav-rail__button[data-active=\"true\"]::before");
+    expect(css).not.toContain("@media");
+    expect(css).toContain(".sb-nav-rail [hidden]");
+  });
+});

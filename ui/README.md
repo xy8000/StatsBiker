@@ -1320,3 +1320,37 @@ import, no audio file, no `<audio>`), the `UI-17` group in
 `src/screens/Workout.test.ts` (poll → tones wiring and the visual pairing),
 `src/fixtures/transport.test.ts` for the `tones` fixture set, and
 `e2e/tones.spec.ts` (PW-01).
+
+## Wide chrome and L01 Workouts (UI-18)
+
+At the NFR-63 wide breakpoint (`(min-width: 1200px)`, read through
+`window.matchMedia` — never a layout-width read) the shell renders the
+contract `LaptopShell` (`<sb-laptop-shell>`) around the `home`/`choose`
+routes, sets `data-density="analysis"` on `<html>` and `data-layout="wide"` on
+the shell. The laptop has no Home (Q15 = a): both routes mount the choose
+screen's wide block, L01 Workouts, in the shell's content slot.
+
+| Piece | Contract / geometry |
+|---|---|
+| `NavRail` (`<sb-nav-rail>`, `ui/src/components/NavRail.ts`) | five native-button items `Ride · Workouts · History · Devices · Settings` (icon + label), active = 3 px `accent.brand` leading bar alone + `aria-current="page"`; foot caption, device rows (dot + word), divider, athlete; emits `sb-action { name: "nav", item }`; `collapsed` adds `.sb-nav-rail-collapsed` (64 px icon rail, 240 px expanded) |
+| `LaptopShell` (`<sb-laptop-shell>`, `ui/src/components/LaptopShell.ts`) | nests the `NavRail` and the wide `ScreenHeader` (title, subtitle, menu slot) above its `contentSlot`; collapses the rail below 1440 px from the `(min-width: 1440px)` media query via the rail's class |
+| L01 block (`ui/src/screens/ChooseWorkout.ts`, `data-layout="wide"`) | the library DTO as one 1152 px column of groups (120 min reads `2 hours` as the frame draws it) with 56 px native-button rows (name + meta + description, thumbnail right), and the detail panel beside the list when a row is opened (640 + 488 at 1440) with the same `openWorkout` / repeat stepper / `Choose` actions as UI-09 |
+
+`ScreenContext.wide` selects the block and `ScreenContext.setHeader` lets the
+wide screen report its header copy (title `Workouts`, subtitle
+`5 sessions · 30 to 120 min` from the library DTO). The compact/medium
+composition below 1200 px is unchanged.
+
+Recorded conflicts (PR body): L01 frame rows are 108 px with three text lines,
+the card says 56 px rows (implemented 56 px with the description on the second
+line); the frame's filter chips and `Start`/`Free ride` buttons have no DTO or
+card backing (the card fixes the UI-09 `Choose`/repeat actions); style-guide
+§19 draws 40 px rail items, the NFR-63 44 px floor stretches them via
+`--density-target-min` and the wide `Choose` primary to 44 px so the Playwright
+gate measures valid targets; the full-profile repeat count and the Stepper
+value got an explicit line box (`line-height: 1` / `1.125`) because the browser
+gate measures SVG/text boxes at analysis density.
+
+Tests: `src/components/NavRail.test.ts`, `src/components/LaptopShell.test.ts`,
+the UI-18 groups in `src/screens/ChooseWorkout.test.ts`, `src/app-wide.test.ts`,
+`tests/choose-workout-css.test.ts` and `e2e/wide.spec.ts` (PW-01).
