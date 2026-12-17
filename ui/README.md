@@ -1212,6 +1212,8 @@ a rebuild serves a possibly stale `dist/`.
 | `e2e/layout.ts` | the shared NFR-63 helper and the NFR-27 box-stability capture |
 | `e2e/smoke.spec.ts` | boot with no console error, one `sb-action` home → choose, the five routes at the six widths (each route names its header selector and h1: `sb-screen-header-phone h1` on home / choose / preRide / summary, `sb-ride-header h1` with the running block's name on workout — LIVE-01/LIVE-04) |
 | `e2e/notice.spec.ts` | UI-14: the notice dialog's two equal slots and its 8 s caption, the NFR-27 box stability around opening/closing it (`?route=workout&fixture=notice`), and the workout route with a notice at the six widths |
+| `e2e/summary.spec.ts` | UI-15/UI-16: the summary statistics, zone table and SS line, the interval table's six columns, the ride graph, devices line and sync row, `Quit`/`Done` (`?route=summary&fixture=default`) |
+| `e2e/tones.spec.ts` | UI-17: the polled `countdownStart` + `intervalBoundary` signals sound the five beeps once (a recording `AudioContext` installed by `addInitScript`, the shell's own 100 ms poll advanced with Playwright's clock), beside the screen's remaining times and progress bar, with no `<audio>` element (`?route=workout&fixture=tones`) |
 | `e2e/layout.spec.ts` | the gate bites: a fixture with a 1 px overflow, clipped text and a 40 × 40 px control fails the helper |
 
 ### The six-width layout gate — `e2e/layout.ts`
@@ -1272,3 +1274,54 @@ so the footer, the `statsbiker --version` flag and the release tag `vX.Y.Z` all
 name the same number. `ui/tests/version-source.test.ts` pins the wiring: the
 export equals `Cargo.toml`, and neither `tauri.conf.json` nor `package.json`
 carries a second `version` field.
+
+## Interval signals and the warm-up notice tone (UI-17)
+
+`src/lib/tone.ts` synthesises every tone with WebAudio — no audio file, no
+build asset, no `<audio>` element and no import at all (the module depends on
+the DOM and WebAudio only). The 04 Workout screen feeds it each 100 ms poll's
+`live.signals` and `live.notices` from its `dto` setter, and `mount()` resets
+it: a mount is a fresh ride.
+
+| `SignalDto.kind` | Sounds | Category |
+|---|---|---|
+| `countdownStart` (interval ≥ 16 s) | four short beeps on 880 Hz, 100 ms each, 1 s apart (`beep beep beep beep`) | `countdown` |
+| `shortCountdownStart` (interval ≤ 15 s) | one short beep (`bip`) | `countdown` |
+| `intervalBoundary` | one long beep on the boundary tone 1320 Hz, 450 ms | `countdown` |
+| `workoutEnd` | one long beep on the boundary tone | `workoutEnd` |
+| `noticeTone` | one 300 ms notice beep on 660 Hz, only while the linked notice is `phase: "warmup"` with `tone: true` | `notice` |
+
+A ≥ 15 s interval is therefore five beeps (four short from the countdown start
+plus the long boundary beep) and a short interval two (`bip` + boundary). The
+long beep is played when the core's `intervalBoundary` signal arrives — never
+scheduled by a UI timer — so it lands on the core's boundary. Every beep has
+its visual counterpart already on the 04 Workout screen (the interval
+remaining time and progress bar, the summary opening, the notice dialog/badge/
+row), so a muted ride loses nothing (NTC-03, NFR-29).
+
+The three category flags (`countdown`, `workoutEnd`, `notice`) persist in
+`localStorage` under `statsbiker.audio.categories` (JSON booleans, all on by
+default, malformed or missing → on). There is no settings screen in v0.1:
+`readAudioFlags` / `writeAudioFlags` / `TonePlayer.setFlag` are the seam a
+later surface calls.
+
+Signals are consumed once. `SignalDto` carries **no id field**, so
+`signalKey(signal)` derives one from its three fields (`kind|blockIndex|noticeId`):
+a duplicate inside one poll or the same snapshot polled twice never plays
+twice, and a signal that arrived while its category was off does not replay
+when the category comes back on. Silences are silent but consuming: a `work`-
+phase notice, a `noticeTone` whose notice is not in the poll or has `tone:
+false`, a runtime without `AudioContext` (happy-dom) and a context that rejects
+resume or node creation all consume the signal and emit nothing.
+
+Gaps recorded in the PR body: the missing signal id (above), the missing
+countdown length on `SignalDto` (so the four short beeps use the module's fixed
+1 s `COUNTDOWN_BEEP_GAP_MS`), and no settings surface for the three flags yet.
+
+Tests: `src/lib/tone.test.ts` (patterns, flags, notice gate, consumed-once,
+reset and the silent paths against a fake AudioContext in
+`ui/tests/fake-audio.ts`), `tests/tone-module.test.ts` (source contract: no
+import, no audio file, no `<audio>`), the `UI-17` group in
+`src/screens/Workout.test.ts` (poll → tones wiring and the visual pairing),
+`src/fixtures/transport.test.ts` for the `tones` fixture set, and
+`e2e/tones.spec.ts` (PW-01).

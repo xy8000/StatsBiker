@@ -22,13 +22,14 @@ import sessionStateFixture from "../../tests/fixtures/session-state.json";
 import sessionStateNoticeFixture from "../../tests/fixtures/session-state-notice.json";
 import sessionStatePausedFixture from "../../tests/fixtures/session-state-paused.json";
 import sessionStateResumingFixture from "../../tests/fixtures/session-state-resuming.json";
+import sessionStateTonesFixture from "../../tests/fixtures/session-state-tones.json";
 import setRepeatsFixture from "../../tests/fixtures/set-repeats.json";
 import summaryFixture from "../../tests/fixtures/summary.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import type { ErrorDto, Transport } from "../ipc";
 
 /** The fixture sets a `?fixture=` value may name. */
-export const FIXTURE_SETS = ["default", "notice", "paused", "resuming"] as const;
+export const FIXTURE_SETS = ["default", "notice", "paused", "resuming", "tones"] as const;
 
 export type FixtureSetName = (typeof FIXTURE_SETS)[number];
 
@@ -58,7 +59,12 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   paused: { ...DEFAULT_TABLE, session_state: sessionStatePausedFixture },
   // The DSN-14 resuming card (`inLeadIn`): the frozen figure, the 5 s lead-in
   // at 3 s remaining (3 of 5 segments lit) and the full target restored.
-  resuming: { ...DEFAULT_TABLE, session_state: sessionStateResumingFixture }
+  resuming: { ...DEFAULT_TABLE, session_state: sessionStateResumingFixture },
+  // The interval tones fixture (UI-17, WKT-21): the same ride whose snapshot
+  // carries one interval's `countdownStart` and its `intervalBoundary`, so the
+  // tones e2e proves the poll → tone wiring in a real browser (4 short beeps
+  // then the long boundary beep, each signal consumed once).
+  tones: { ...DEFAULT_TABLE, session_state: sessionStateTonesFixture }
 };
 
 export function isFixtureSetName(value: string): value is FixtureSetName {
