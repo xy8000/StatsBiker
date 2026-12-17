@@ -1,16 +1,28 @@
-//! The canonical ride log on disk (DATA-01, DATA-11, ADR-0004).
+//! The local store (PLT-17, DATA-01, DATA-11, ADR-0004, ADR-0007).
 //!
-//! One file per ride, one JSON line per sample, one `sync_data` per batch. The
-//! format is the adapter's private business: nothing above this crate can name
-//! `Record`, and DATA-12's "serialisable into a documented format" is satisfied
-//! by the fact that the only on-disk representation *is* a documented format.
+//! Two halves live here, each behind its own port:
 //!
-//! Why a file and not a database yet: the store engine is the one stack
-//! decision still open (§15). A log that appends and fsyncs is the smallest
-//! thing that meets NFR-02 and DATA-01, and it is behind `RideLogPort`, so
-//! replacing it with SQLite changes this file and nothing above it.
+//! * **The SQLite database** ([`SqliteStore`], [`db`]): one file per client
+//!   under the data dir (`<data-dir>/statsbiker.db`), schema versioned with
+//!   `PRAGMA user_version` and numbered migrations applied in a transaction at
+//!   open (Q20, ADR-0007). Migration 1 holds the typed `settings` table; the
+//!   settings adapter implements `SettingsPort` (PLT-17, WKT-16, WKT-17).
+//!   BE-03 moves the ride record into this same database behind `RideLogPort`.
+//! * **The W1 ride file log** ([`FileRideLog`]): one file per ride, one JSON
+//!   line per sample, one `sync_data` per batch (DATA-01, DATA-11), still the
+//!   canonical ride record until BE-03 replaces it with the database tables.
+//!
+//! The on-disk format is the adapter's private business: nothing above this
+//! crate can name `Record` or the SQL schema, and DATA-12's "serialisable into
+//! a documented format" is satisfied by the fact that the only on-disk
+//! representation *is* a documented format.
 
 #![forbid(unsafe_code)]
+
+mod db;
+mod settings;
+
+pub use db::{DATABASE_FILE_NAME, SqliteStore};
 
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
@@ -106,7 +118,8 @@ impl Record {
     }
 }
 
-/// A directory of ride files.
+/// A directory of ride files — the W1 ride log, kept until BE-03 moves the
+/// ride record into the [`SqliteStore`] database.
 #[derive(Debug, Clone)]
 pub struct FileRideLog {
     root: PathBuf,

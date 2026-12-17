@@ -1,20 +1,21 @@
 [package]
 name = "sb-adapter-store"
-description = "Append-only ride log on disk: one file per ride, one line per sample, one fsync per batch."
+description = "The local store: SQLite database (schema, migrations, settings) and the append-only ride log behind their ports."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# Serde lives here and nowhere above (ADR-0004). The store engine is the open
-# stack decision (§15): a file log today, the same trait if it becomes SQLite.
+# The store owns the on-disk format: serde for the W1 ride file until BE-03
+# moves it into SQLite, and rusqlite for the database of Q20/ADR-0007.
 [dependencies]
 sb-domain = { workspace = true }
 sb-ports = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+rusqlite = { workspace = true }
 
 [dev-dependencies]
 sb-testkit = { workspace = true }

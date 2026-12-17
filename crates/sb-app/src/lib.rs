@@ -24,6 +24,7 @@ pub mod flow;
 pub mod library;
 pub mod pairing;
 pub mod session;
+pub mod settings;
 pub mod signals;
 
 pub use error::AppError;
@@ -34,6 +35,7 @@ pub use library::{
 };
 pub use pairing::{Paired, pair};
 pub use session::RideSession;
+pub use settings::Settings;
 pub use signals::{
     BEEP_INTERVAL_MS, COUNTDOWN_MS, RideSignal, SHORT_INTERVAL_MAX_S, SignalKind, SignalTick,
     SignalTracker, observe_plan_block,

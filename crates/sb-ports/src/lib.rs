@@ -12,17 +12,20 @@
 //! 3. every method returns `Result<_, PortError>` or a plain value; a port
 //!    never panics on a device condition and never logs.
 //!
-//! The **unit-of-work boundary** is the `append` call on [`RideLogPort`]: one
-//! call is one durable transaction (see the trait's own documentation).
+//! The **unit-of-work boundary** is the `append` call on [`RideLogPort`] and
+//! the `save` call on [`SettingsPort`]: one call is one durable transaction
+//! (see each trait's own documentation).
 
 #![forbid(unsafe_code)]
 
 pub mod clock;
 pub mod error;
 pub mod ride_log;
+pub mod settings;
 pub mod trainer;
 
 pub use clock::ClockPort;
 pub use error::PortError;
 pub use ride_log::{Committed, Finalised, RideLogPort};
+pub use settings::{AthleteSettings, AudioCategories, ControlMode, SettingsPatch, SettingsPort};
 pub use trainer::{Ack, Capabilities, DiscoveredTrainer, SampleTick, TrainerPort};

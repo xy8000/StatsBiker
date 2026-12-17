@@ -8,6 +8,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod settings;
+
 use std::collections::VecDeque;
 
 use sb_domain::{DeviceId, DeviceState, Millis, SourceId, Watt};
@@ -16,6 +18,8 @@ use sb_ports::{
     Ack, Capabilities, ClockPort, Committed, DiscoveredTrainer, Finalised, PortError, RideLogPort,
     SampleTick, TrainerPort,
 };
+
+pub use settings::{InMemorySettings, settings_port_contract};
 
 /// A programmable trainer: scripted discovery, scripted acknowledgements, a
 /// queue of readings, and a record of every write.

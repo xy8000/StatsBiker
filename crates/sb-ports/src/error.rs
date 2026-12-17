@@ -34,6 +34,13 @@ pub enum PortError {
     /// The peripheral does not expose what was asked for (DEV-01: read-only).
     #[error("unsupported: {0}")]
     Unsupported(&'static str),
+
+    /// The local store could not complete the operation: a corrupt stored
+    /// value, a schema version newer than this build knows, or a write
+    /// refused by an invariant. Never turned into a silent default (PLT-09,
+    /// ADR-0007).
+    #[error("store error: {0}")]
+    Store(String),
 }
 
 impl PortError {
@@ -41,7 +48,10 @@ impl PortError {
     pub fn is_permanent(&self) -> bool {
         match self {
             PortError::Rejected { permanent, .. } => *permanent,
-            PortError::Unsupported(_) | PortError::Unavailable(_) | PortError::NotFound(_) => true,
+            PortError::Unsupported(_)
+            | PortError::Unavailable(_)
+            | PortError::NotFound(_)
+            | PortError::Store(_) => true,
             _ => false,
         }
     }
