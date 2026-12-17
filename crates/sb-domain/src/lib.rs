@@ -23,6 +23,7 @@ pub mod scale;
 pub mod setpoint;
 pub mod starter;
 pub mod workout;
+pub mod zone;
 
 pub use device::{DeviceId, DeviceState, Metric, SourceId};
 pub use error::DomainError;
@@ -38,6 +39,11 @@ pub use scale::{
 pub use setpoint::{Fault, FaultClass, SetpointMachine, SetpointState};
 pub use starter::starter_templates;
 pub use workout::{Target, Watt};
+pub use zone::{
+    SWEET_SPOT_COLOUR_TOKEN, SWEET_SPOT_LABEL, SWEET_SPOT_LOWER_PERCENT, SWEET_SPOT_NAME,
+    SWEET_SPOT_UPPER_PERCENT, ZONE_LOWER_BOUNDS_PERMILLE, ZONE_MODEL, Zone, in_sweet_spot,
+    in_sweet_spot_permille, zone_of, zone_of_permille,
+};
 
 #[cfg(test)]
 mod tests {
