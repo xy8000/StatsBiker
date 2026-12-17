@@ -813,7 +813,9 @@ describe("summary helpers", () => {
       zone: "z3",
       name: "Tempo",
       seconds: 1620,
-      sharePermille: 540
+      sharePermille: 540,
+      avgPowerW: 198,
+      avgHeartRateBpm: 147
     };
     expect(zoneRowView(zone)).toEqual({
       zone: "z3",
