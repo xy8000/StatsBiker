@@ -48,13 +48,15 @@ interface LaptopShellParts {
 }
 
 export class LaptopShell extends SbElement {
-  static observedAttributes = ["title", "subtitle", "active-nav", "athlete"];
+  static observedAttributes = ["title", "subtitle", "active-nav", "athlete", "back"];
+  static override booleanAttributes = ["back"];
 
   #title = t("components.laptopShell.title");
   #subtitle = "";
   #activeNav = "history";
   #athlete = t("components.navRail.athlete");
   #devices: string[] | null = null;
+  #back = false;
   #expanded = true;
   #parts: LaptopShellParts | null = null;
 
@@ -116,6 +118,19 @@ export class LaptopShell extends SbElement {
     this.requestRender();
   }
 
+  /** True when the wide ScreenHeader shows the back chevron. */
+  get back(): boolean {
+    return this.#back;
+  }
+
+  set back(value: boolean) {
+    const next = Boolean(value);
+    if (next === this.#back) return;
+    this.#back = next;
+    this.reflectBoolean("back", next);
+    this.requestRender();
+  }
+
   /** Pass-through for the rail-foot device lines (null keeps the samples). */
   get devices(): readonly string[] | null {
     return this.#devices;
@@ -153,7 +168,7 @@ export class LaptopShell extends SbElement {
   protected render(): void {
     this.classList.add("sb-laptop-shell");
     const parts = this.ensureParts();
-    parts.header.applyProps({ title: this.#title, subtitle: this.#subtitle });
+    parts.header.applyProps({ title: this.#title, subtitle: this.#subtitle, back: this.#back });
     parts.nav.applyProps({
       active: this.#activeNav,
       collapsed: !this.#expanded,

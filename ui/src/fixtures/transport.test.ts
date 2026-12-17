@@ -49,6 +49,7 @@ describe("fixture transport", () => {
       "choose_workout",
       "set_repeats",
       "pre_ride_check",
+      "save_settings",
       "ride_summary"
     ]);
 
@@ -124,6 +125,15 @@ describe("fixture transport", () => {
     expect(preRide.devices.every((device) => device.ready)).toBe(true);
     expect(preRide.missingMetrics).toEqual([]);
     expect(preRide.ftpIsDefault).toBe(false);
+
+    // The laptop L02 save answer (UI-19): the changed athlete values come
+    // back with the effective FTP the check re-renders.
+    const saved = (await transport("save_settings", { ftpW: 230 })) as PreRideDto;
+    expect(saved.ftpW).toBe(230);
+    expect(saved.startScalePercent).toBe(105);
+    expect(saved.effectiveFtpW).toBe(242);
+    expect(saved.ftpIsDefault).toBe(false);
+    expect(saved.plan.blocks).toHaveLength(preRide.plan.blocks.length);
 
     // The summary set (UI-15): a finalised ride with the six stats, the seven
     // zones in Z1 → Z7 order, the Sweet Spot band, the interval table, the

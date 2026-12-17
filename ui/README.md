@@ -1354,3 +1354,58 @@ gate measures SVG/text boxes at analysis density.
 Tests: `src/components/NavRail.test.ts`, `src/components/LaptopShell.test.ts`,
 the UI-18 groups in `src/screens/ChooseWorkout.test.ts`, `src/app-wide.test.ts`,
 `tests/choose-workout-css.test.ts` and `e2e/wide.spec.ts` (PW-01).
+
+## Wide L02 Ready to ride (UI-19)
+
+`preRide` joins `WIDE_ROUTES` (UI-19): at ≥ 1200 px the same
+`<sb-screen-pre-ride-check>` draws its L02 composition inside the `LaptopShell`
+(`data-layout="wide"`), with `data-density="analysis"`, the rail's `Ride` item
+active and the `ScreenHeader` back chevron (`LaptopShell.back`, following the
+route table's `preRide → choose` edge). The screen reports the header copy
+through `setHeader`: `Ready to ride` and the subtitle
+`2 sensors ready · ERG` (ready device count from the DTO + the control mode in
+force).
+
+| Piece | Contract / geometry |
+|---|---|
+| check column (`__wide-check`, 640) | the two value rows of the phone become the contract `Stepper` instances: **FTP** (`150 – 300 W`, 5 W per step, label carries `· defaults to 200 W` while `ftpIsDefault`, WKT-16) and **SCALE** (the stored start scale, 1 % per step, bounded by `scaleMinPercent` / `scaleMaxPercent` = 50–200 %, WKT-19); then the `effective FTP n W` line and the UI-10 `MODE` block; no `MAX HR` row (Q19 = a) |
+| side column (`__wide-side`, 488) | the plan panel (plan name + summary cells, read-only WKT-07) and the devices block (`DeviceRow` lines + §8.6 missing-metric sentences) |
+| GO row | the UI-10 `GO` primary, 200 px at the right edge (44 px analysis target floor) |
+
+The steppers write through `ipc.ts`'s `saveSettings(patch)` →
+`save_settings`: a step emits the new value (`{ ftpW }` or
+`{ startScalePercent }`) immediately — the step is the WKT-16 confirmation —
+and the screen re-renders `effectiveFtpW` / `ftpIsDefault` from the command's
+answer (no domain arithmetic in the UI, ADR-0006). The newest request wins
+(token-guarded); a refused save reverts to the stored value and shows the
+inline alert `Could not save the setting (…)`. An explicit cancel
+(`sb-action { name: "cancel" }` or `cancelEdits()`, also called by `unmount()`)
+discards the pending edit and ignores its late answer without another store
+write. The compact/medium composition stays read-only.
+
+Recorded conflicts (PR body): the L02 frame draws three steppers (`FTP`,
+`MAX HR`, `scale`); Q19 = a removes the `MAX HR` row in v0.1, so two land. The
+frame draws a devices table (Category · Device · Status) in the right column;
+the card asks for the **plan panel beside the check**, so the side column holds
+the plan panel and the devices block (DTO-backed `DeviceRow` lines, not the
+hand-drawn Category column). The frame's `Back` text action is the
+`ScreenHeader` back chevron (the shell owns the header on the laptop). PLT-15
+allows only GO, the mode control and the steppers to be pressable, so the
+WKT-16 cancel arrives as an `sb-action` / `cancelEdits()`, not as a button. The
+FTP stepper bounds come from the `cmp / stepper` master (`150 – 300 W`) —
+`PreRideDto` carries no FTP bounds; the scale bounds are the DTO's. `sb-ipc`
+has no settings DTO yet: the request is a typed partial patch in `ipc.ts`
+(`SaveSettingsPatch`) and the answer is the `PreRideDto` — a follow-up RC/BE
+card adds the typed DTO. At analysis density the shared 40 px
+`SegmentedControl` track is stretched to the 44 px floor on the wide screen (as
+in UI-18).
+
+Fixtures: `ui/tests/fixtures/save-settings.json` answers `save_settings` with
+FTP 230 W, start scale 105 % and effective FTP 242 W (the default fixture set).
+
+Tests: the UI-19 groups in `src/screens/PreRideCheck.test.ts` (wide layout,
+save + response re-render, 50–200 % bounds, cancel, refused save, stale
+answer), `src/app-wide.test.ts` (L02 in the shell, header, rail, back),
+`src/components/LaptopShell.test.ts` (back prop), `tests/pre-ride-check-css.test.ts`,
+`src/fixtures/transport.test.ts` and `e2e/wide.spec.ts` (L02 at 1200 / 1440 /
+1920 px, stepper → `save_settings` fixture, mode → header subtitle).

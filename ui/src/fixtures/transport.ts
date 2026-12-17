@@ -18,6 +18,7 @@ import chooseWorkoutFixture from "../../tests/fixtures/choose-workout.json";
 import homeStateFixture from "../../tests/fixtures/home-state.json";
 import pairedFixture from "../../tests/fixtures/paired.json";
 import preRideCheckFixture from "../../tests/fixtures/pre-ride-check.json";
+import saveSettingsFixture from "../../tests/fixtures/save-settings.json";
 import sessionStateFixture from "../../tests/fixtures/session-state.json";
 import sessionStateNoticeFixture from "../../tests/fixtures/session-state-notice.json";
 import sessionStatePausedFixture from "../../tests/fixtures/session-state-paused.json";
@@ -42,6 +43,9 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   choose_workout: chooseWorkoutFixture,
   set_repeats: setRepeatsFixture,
   pre_ride_check: preRideCheckFixture,
+  // The answer of the laptop L02 save (UI-19): the same plan re-derived from
+  // the stored FTP 230 W and start scale 105 % (effective FTP 242 W).
+  save_settings: saveSettingsFixture,
   ride_summary: summaryFixture
 };
 

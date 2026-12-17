@@ -430,6 +430,13 @@ export const strings = {
       defaultsTo: "defaults to",
       scale: "Scale",
       effectiveFtp: "effective FTP",
+      // The wide L02 composition (UI-19): the percent unit of the SCALE
+      // stepper, the shell header subtitle (`2 sensors ready · ERG`) and the
+      // inline save-error line (`Could not save the setting (…)`).
+      percentUnit: "%",
+      sensorReadyOne: "sensor ready",
+      sensorReadyOther: "sensors ready",
+      saveFailed: "Could not save the setting",
       // The mode block's overline; the segmented control itself carries its
       // accessible name from components.segmentedControl.
       controlMode: "Control mode",

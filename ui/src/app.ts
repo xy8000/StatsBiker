@@ -85,13 +85,24 @@ export const WIDE_MEDIA_QUERY = "(min-width: 1200px)";
  * The routes that have a wide (laptop) block (UI-18…UI-21). UI-18 lands L01
  * Workouts on `home` and `choose`: the laptop has no Home, the library is the
  * entry (Q15 = a), so both routes mount the choose screen's wide block inside
- * the LaptopShell. The other routes keep their compact/medium composition
- * until their wide cards (UI-19…UI-21) add them here.
+ * the LaptopShell. UI-19 adds L02 Ready to ride on `preRide`. The other
+ * routes keep their compact/medium composition until their wide cards
+ * (UI-20, UI-21) add them here.
  */
-export const WIDE_ROUTES: readonly RouteName[] = ["home", "choose"];
+export const WIDE_ROUTES: readonly RouteName[] = ["home", "choose", "preRide"];
 
 /** The active nav item of the wide library (L01 Workouts). */
 const WIDE_NAV_ITEM = "workouts";
+
+/** The active nav item per wide route (L01: Workouts; L02: Ride). */
+const WIDE_NAV_BY_ROUTE: Partial<Record<RouteName, string>> = {
+  home: WIDE_NAV_ITEM,
+  choose: WIDE_NAV_ITEM,
+  preRide: "ride"
+};
+
+/** The wide routes that show the ScreenHeader back chevron (L02 Ready to ride). */
+const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide"];
 
 const SESSION_RUNNING = "running";
 const BACK_ACTION = "back";
@@ -346,10 +357,15 @@ export class SbAppShell extends SbElement {
   private applyLayout(wide: boolean, parts: ShellParts): void {
     if (wide) {
       const laptop = this.ensureLaptopShell();
+      const route: RouteName = isRoute(this.#route) ? this.#route : "home";
       laptop.applyProps({
-        title: t("screens.workouts.title"),
+        title:
+          route === "preRide"
+            ? t("screens.preRideCheck.title")
+            : t("screens.workouts.title"),
         subtitle: this.#wideSubtitle,
-        activeNav: WIDE_NAV_ITEM
+        activeNav: WIDE_NAV_BY_ROUTE[route] ?? WIDE_NAV_ITEM,
+        back: WIDE_BACK_ROUTES.includes(route)
       });
       if (this.firstElementChild !== laptop) this.replaceChildren(laptop);
       const slot = laptop.contentSlot;

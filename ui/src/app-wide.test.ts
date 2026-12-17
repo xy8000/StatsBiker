@@ -1,8 +1,9 @@
-// <sb-app-shell> wide composition tests (UI-18): at the ≥ 1200 px breakpoint
-// the home/choose routes render L01 Workouts inside the contract LaptopShell
-// (nav rail + wide ScreenHeader + content slot), set data-density="analysis"
-// on <html>, collapse the rail to its icon class between 1200 and 1440, and
-// keep the compact/medium composition untouched below 1200 px.
+// <sb-app-shell> wide composition tests (UI-18, UI-19): at the ≥ 1200 px
+// breakpoint the home/choose routes render L01 Workouts and the preRide route
+// renders L02 Ready to ride inside the contract LaptopShell (nav rail + wide
+// ScreenHeader + content slot), set data-density="analysis" on <html>, collapse
+// the rail to its icon class between 1200 and 1440, and keep the compact/medium
+// composition untouched below 1200 px.
 //
 // The viewport width is set through window.innerWidth (happy-dom's matchMedia
 // reads it) and a resize event; no clientWidth read happens in the shell.
@@ -54,9 +55,9 @@ afterEach(() => {
 });
 
 describe("wide shell composition (UI-18)", () => {
-  it("declares home and choose as the wide routes at the 1200 px query", () => {
+  it("declares home, choose and preRide as the wide routes at the 1200 px query", () => {
     expect(WIDE_MEDIA_QUERY).toBe("(min-width: 1200px)");
-    expect([...WIDE_ROUTES]).toEqual(["home", "choose"]);
+    expect([...WIDE_ROUTES]).toEqual(["home", "choose", "preRide"]);
     expect(isRoute("home")).toBe(true);
   });
 
@@ -168,11 +169,60 @@ describe("wide shell composition (UI-18)", () => {
     click(shell.querySelector(".sb-screen-choose-workout__wide-detail .sb-screen-choose-workout__detail-content > sb-button-primary"));
     await flush();
 
+    // preRide is the wide L02 route too (UI-19): the shell keeps the chrome.
     expect(shell.route).toBe("preRide");
     expect(shell.querySelector("sb-screen-pre-ride-check")).not.toBeNull();
+    expect(shell.querySelector("sb-laptop-shell")).not.toBeNull();
+    expect(shell.getAttribute("data-layout")).toBe("wide");
+    expect(document.documentElement.getAttribute("data-density")).toBe("analysis");
+
+    // GO (tap 3) leaves for the workout: not a wide route yet (UI-20).
+    click(shell.querySelector("sb-screen-pre-ride-check sb-button-primary"));
+    await flush();
+
+    expect(shell.route).toBe("workout");
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
     expect(shell.querySelector("sb-laptop-shell")).toBeNull();
     expect(shell.getAttribute("data-layout")).toBeNull();
     expect(document.documentElement.getAttribute("data-density")).toBe("workout");
+  });
+
+  it("renders the preRide route as the wide L02 check inside the LaptopShell (UI-19)", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default", route: "preRide" });
+    await flush();
+
+    expect(shell.getAttribute("data-layout")).toBe("wide");
+    expect(document.documentElement.getAttribute("data-density")).toBe("analysis");
+    const laptop = shell.querySelector("sb-laptop-shell");
+    expect(laptop).not.toBeNull();
+    // The header lives in the shell: Ready to ride + the sensor/mode subtitle.
+    expect(laptop?.querySelector("sb-screen-header h1")?.textContent).toBe("Ready to ride");
+    expect(laptop?.querySelector(".sb-screen-header__subtitle")?.textContent).toBe(
+      "2 sensors ready · ERG"
+    );
+    // The back chevron is shown on L02 and follows the route table's back edge.
+    const back = laptop?.querySelector<HTMLButtonElement>(".sb-screen-header__back");
+    expect(back?.hidden).toBe(false);
+    // The rail marks Ride as the active section.
+    expect(
+      laptop?.querySelector(".sb-nav-rail__button[data-item='ride']")?.getAttribute("aria-current")
+    ).toBe("page");
+
+    // The library block is replaced by the wide check; the phone header is gone.
+    expect(shell.querySelector("sb-screen-home")).toBeNull();
+    const screen = shell.querySelector("sb-screen-pre-ride-check");
+    expect(screen).not.toBeNull();
+    expect(screen?.getAttribute("data-route")).toBe("preRide");
+    expect(screen?.getAttribute("data-layout")).toBe("wide");
+    expect(screen?.querySelector("sb-screen-header-phone")).toBeNull();
+    expect(screen?.querySelectorAll("sb-stepper")).toHaveLength(2);
+
+    // Back returns to the library (preRide -> choose).
+    click(back ?? null);
+    await flush();
+    expect(shell.route).toBe("choose");
+    expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
   });
 
   it("navigates to the library route from the Workouts nav item", async () => {

@@ -120,6 +120,34 @@ describe("LaptopShell structure", () => {
     expect(el.querySelector("sb-screen-header h1")?.textContent).toBe("Library");
     expect(el.querySelector(".sb-screen-header__subtitle")?.textContent).toBe("Second line");
   });
+
+  it("shows and hides the wide header back control from the back prop", async () => {
+    resize(1440);
+    const el = create();
+    await flush();
+    const header = el.querySelector("sb-screen-header") as ScreenHeader;
+    const back = () => el.querySelector<HTMLButtonElement>(".sb-screen-header__back");
+    expect(back()?.hidden).toBe(true);
+
+    el.back = true;
+    await flush();
+    expect(el.getAttribute("back")).toBe("");
+    expect(back()?.hidden).toBe(false);
+    expect(header.back).toBe(true);
+
+    el.back = false;
+    await flush();
+    expect(el.hasAttribute("back")).toBe(false);
+    expect(back()?.hidden).toBe(true);
+
+    // The back chevron emits the route table's `back` action through the shell.
+    const events: unknown[] = [];
+    el.addEventListener("sb-action", (event) => events.push((event as CustomEvent).detail));
+    el.back = true;
+    await flush();
+    back()?.click();
+    expect(events).toEqual([{ name: "back" }]);
+  });
 });
 
 describe("LaptopShell rail collapse", () => {

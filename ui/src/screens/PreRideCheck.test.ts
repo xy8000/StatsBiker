@@ -14,13 +14,20 @@ import { t } from "../copy/strings";
 import { createFixtureTransport } from "../fixtures/transport";
 import { setTransport, type DeviceLineDto, type PreRideDto, type Transport } from "../ipc";
 import {
+  FTP_MAX_W,
+  FTP_MIN_W,
+  FTP_STEP_W,
   PRE_RIDE_ACTIONS,
+  SCALE_STEP_PERCENT,
   ScreenPreRideCheck,
   deviceRoleLabel,
   deviceStateLabel,
   deviceTone,
+  effectiveFtpLine,
   ftpRowLabel,
   missingMetricLabel,
+  preRideSubtitle,
+  rangeLine,
   scaleRowValue,
   summaryCells
 } from "./PreRideCheck";
@@ -641,5 +648,345 @@ describe("pre-ride check screen-module lifecycle", () => {
     expect(screen.querySelector(".sb-screen-pre-ride-check__plan-name")?.textContent).toBe(
       "Sweet Spot 3 × 10"
     );
+  });
+});
+
+// ---- UI-19: the wide L02 Ready to ride composition -------------------------
+
+interface SaveCall {
+  readonly command: string;
+  readonly args: Record<string, unknown> | undefined;
+}
+
+async function renderWide(
+  dto: PreRideDto,
+  transport?: Transport
+): Promise<{
+  screen: ScreenPreRideCheck;
+  headers: Array<{ title: string; subtitle: string }>;
+  own: Array<Record<string, unknown>>;
+}> {
+  if (transport !== undefined) setTransport(transport);
+  const screen = document.createElement("sb-screen-pre-ride-check") as ScreenPreRideCheck;
+  const headers: Array<{ title: string; subtitle: string }> = [];
+  const own: Array<Record<string, unknown>> = [];
+  screen.setHeader = (title, subtitle) => headers.push({ title, subtitle });
+  screen.addEventListener("sb-action", (event) => {
+    const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+    if (event.target === screen && detail !== null && typeof detail === "object") {
+      own.push({ ...detail });
+    }
+  });
+  screen.wide = true;
+  document.body.append(screen);
+  screen.dto = dto;
+  await flush();
+  return { screen, headers, own };
+}
+
+function wideStepper(screen: ScreenPreRideCheck, which: "ftp" | "scale"): HTMLElement {
+  const stepper = screen.querySelector(
+    `.sb-screen-pre-ride-check__wide-${which}`
+  ) as HTMLElement | null;
+  if (stepper === null) throw new Error(`wide ${which} stepper missing`);
+  return stepper;
+}
+
+function stepperValue(stepper: HTMLElement): string {
+  return stepper.querySelector(".sb-stepper__value")?.textContent ?? "";
+}
+
+function stepperText(stepper: HTMLElement, className: string): string {
+  return stepper.querySelector(`.${className}`)?.textContent ?? "";
+}
+
+function stepperButton(stepper: HTMLElement, which: "minus" | "plus"): HTMLButtonElement {
+  const button = stepper.querySelector<HTMLButtonElement>(
+    `.sb-stepper__button-${which}`
+  );
+  if (button === null) throw new Error(`stepper ${which} button missing`);
+  return button;
+}
+
+describe("pre-ride check wide L02 composition (UI-19)", () => {
+  it("renders the two steppers in the check column with the plan panel and devices beside it", async () => {
+    const { screen, headers } = await renderWide(fixtureDto());
+
+    expect(screen.getAttribute("data-layout")).toBe("wide");
+    expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
+    const layout = screen.querySelector(".sb-screen-pre-ride-check__wide-layout");
+    expect(layout).not.toBeNull();
+
+    const steppers = [...screen.querySelectorAll("sb-stepper")];
+    expect(steppers).toHaveLength(2);
+    expect(steppers[0]?.classList.contains("sb-screen-pre-ride-check__wide-ftp")).toBe(true);
+    expect(steppers[1]?.classList.contains("sb-screen-pre-ride-check__wide-scale")).toBe(true);
+
+    const ftp = wideStepper(screen, "ftp");
+    expect(stepperText(ftp, "sb-stepper__label")).toBe("FTP");
+    expect(stepperValue(ftp)).toBe("225");
+    expect(stepperText(ftp, "sb-stepper__unit")).toBe("W");
+    expect(stepperText(ftp, "sb-stepper__bounds")).toBe("150 – 300 W");
+
+    const scale = wideStepper(screen, "scale");
+    expect(stepperText(scale, "sb-stepper__label")).toBe("Scale");
+    expect(stepperValue(scale)).toBe("100");
+    expect(stepperText(scale, "sb-stepper__unit")).toBe("%");
+    expect(stepperText(scale, "sb-stepper__bounds")).toBe("50 – 200 %");
+
+    // The effective FTP line and the MODE block sit under the steppers.
+    const check = screen.querySelector(".sb-screen-pre-ride-check__wide-check");
+    expect(check?.querySelector(".sb-screen-pre-ride-check__effective-ftp")?.textContent).toBe(
+      "effective FTP 225 W"
+    );
+    expect(check?.querySelector(".sb-screen-pre-ride-check__mode sb-segmented-control")).not.toBeNull();
+
+    // Plan panel and the devices block are beside the check (the side column).
+    const side = screen.querySelector(".sb-screen-pre-ride-check__wide-side");
+    expect(side?.querySelector(".sb-screen-pre-ride-check__plan-name")?.textContent).toBe(
+      "Sweet Spot 3 × 10"
+    );
+    expect(side?.querySelectorAll(".sb-screen-pre-ride-check__device")).toHaveLength(2);
+    expect(side?.querySelector(".sb-screen-pre-ride-check__devices")).not.toBeNull();
+
+    // No MAX HR row in v0.1 (Q19 = a).
+    expect((screen.textContent ?? "").toLowerCase()).not.toContain("max hr");
+    expect((screen.textContent ?? "").toLowerCase()).not.toContain("max heart");
+
+    // The shell header copy comes from the DTO (title, ready sensors, mode).
+    expect(headers[headers.length - 1]).toEqual({
+      title: "Ready to ride",
+      subtitle: "2 sensors ready · ERG"
+    });
+
+    // GO is visible on the wide screen (the compact footer is not left hidden).
+    const footer = screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__footer");
+    expect(footer?.hidden).toBe(false);
+    expect(footer?.closest(".sb-screen-pre-ride-check__wide-actions")).not.toBeNull();
+    // The compact body (the read-only PrefRows) is not attached on the wide screen.
+    expect(screen.querySelector(".sb-screen-pre-ride-check__body")).toBeNull();
+    expect(screen.querySelector("sb-pref-row")).toBeNull();
+  });
+
+  it("keeps GO and the mode control on the wide screen and reports the mode in the header", async () => {
+    const { screen, headers, own } = await renderWide(fixtureDto());
+
+    click(screen.querySelector("sb-button-primary"));
+    await flush();
+    expect(own).toEqual([
+      {
+        name: PRE_RIDE_ACTIONS.go,
+        route: "workout",
+        workoutId: "starter-sweet-spot-3x10",
+        controlMode: "erg"
+      }
+    ]);
+
+    click(screen.querySelector(".sb-segmented-control__option-sim"));
+    await flush();
+    expect(own.filter((action) => action.name === PRE_RIDE_ACTIONS.mode)).toEqual([
+      { name: PRE_RIDE_ACTIONS.mode, mode: "sim", controlMode: "sim" }
+    ]);
+    expect(headers[headers.length - 1]).toEqual({
+      title: "Ready to ride",
+      subtitle: "2 sensors ready · SIM"
+    });
+  });
+
+  it("saves the FTP step through save_settings and re-renders from the response", async () => {
+    const calls: SaveCall[] = [];
+    let response = withDto({ ftpW: 230, effectiveFtpW: 230, ftpIsDefault: false });
+    const transport: Transport = (command, args) => {
+      calls.push({ command, args });
+      if (command === "save_settings") return Promise.resolve(structuredClone(response));
+      return createFixtureTransport("default")(command, args);
+    };
+    const { screen } = await renderWide(fixtureDto(), transport);
+
+    click(stepperButton(wideStepper(screen, "ftp"), "plus"));
+    await flush();
+
+    expect(calls).toEqual([{ command: "save_settings", args: { ftpW: 230 } }]);
+    expect(screen.dto?.ftpW).toBe(230);
+    expect(screen.pendingFtp).toBeNull();
+    expect(stepperValue(wideStepper(screen, "ftp"))).toBe("230");
+    expect(screen.querySelector(".sb-screen-pre-ride-check__effective-ftp")?.textContent).toBe(
+      "effective FTP 230 W"
+    );
+    expect(stepperText(wideStepper(screen, "ftp"), "sb-stepper__label")).toBe("FTP");
+
+    // The default label follows the answer's ftpIsDefault (WKT-16).
+    response = withDto({ ftpW: 200, effectiveFtpW: 200, ftpIsDefault: true });
+    click(stepperButton(wideStepper(screen, "ftp"), "minus"));
+    await flush();
+
+    expect(calls).toHaveLength(2);
+    expect(stepperValue(wideStepper(screen, "ftp"))).toBe("200");
+    expect(stepperText(wideStepper(screen, "ftp"), "sb-stepper__label")).toBe(
+      "FTP · defaults to 200 W"
+    );
+    expect(screen.querySelector(".sb-screen-pre-ride-check__effective-ftp")?.textContent).toBe(
+      "effective FTP 200 W"
+    );
+  });
+
+  it("bounds the start-scale stepper at 50–200 % and disables the control at the bound", async () => {
+    const calls: SaveCall[] = [];
+    const transport: Transport = (command, args) => {
+      calls.push({ command, args });
+      if (command === "save_settings") {
+        return Promise.resolve(
+          withDto({ startScalePercent: 101, effectiveFtpW: 227 })
+        );
+      }
+      return createFixtureTransport("default")(command, args);
+    };
+
+    const atMin = await renderWide(withDto({ startScalePercent: 50, effectiveFtpW: 113 }), transport);
+    expect(stepperButton(wideStepper(atMin.screen, "scale"), "minus").disabled).toBe(true);
+    expect(stepperButton(wideStepper(atMin.screen, "scale"), "plus").disabled).toBe(false);
+    expect(wideStepper(atMin.screen, "scale").getAttribute("data-state")).toBe("at bound");
+    // A press on the disabled bound emits nothing.
+    click(stepperButton(wideStepper(atMin.screen, "scale"), "minus"));
+    await flush();
+    expect(calls).toEqual([]);
+    atMin.screen.remove();
+
+    const atMax = await renderWide(withDto({ startScalePercent: 200, effectiveFtpW: 450 }), transport);
+    expect(stepperButton(wideStepper(atMax.screen, "scale"), "plus").disabled).toBe(true);
+    expect(stepperButton(wideStepper(atMax.screen, "scale"), "minus").disabled).toBe(false);
+    expect(stepperText(wideStepper(atMax.screen, "scale"), "sb-stepper__bounds")).toBe(
+      "50 – 200 %"
+    );
+    atMax.screen.remove();
+
+    const middle = await renderWide(withDto({ startScalePercent: 100, effectiveFtpW: 225 }), transport);
+    click(stepperButton(wideStepper(middle.screen, "scale"), "plus"));
+    await flush();
+    expect(calls).toEqual([{ command: "save_settings", args: { startScalePercent: 101 } }]);
+    expect(stepperValue(wideStepper(middle.screen, "scale"))).toBe("101");
+    expect(
+      middle.screen.querySelector(".sb-screen-pre-ride-check__effective-ftp")?.textContent
+    ).toBe("effective FTP 227 W");
+  });
+
+  it("discards a pending edit on cancel and ignores its late answer without another store write", async () => {
+    const deferred: { resolve: ((dto: PreRideDto) => void) | null } = { resolve: null };
+    const calls: SaveCall[] = [];
+    const transport: Transport = (command, args) => {
+      calls.push({ command, args });
+      if (command === "save_settings") {
+        return new Promise<PreRideDto>((resolve) => {
+          deferred.resolve = resolve;
+        });
+      }
+      return createFixtureTransport("default")(command, args);
+    };
+    const { screen } = await renderWide(fixtureDto(), transport);
+
+    click(stepperButton(wideStepper(screen, "ftp"), "plus"));
+    await flush();
+    expect(calls).toHaveLength(1);
+    expect(screen.pendingFtp).toBe(230);
+    expect(stepperValue(wideStepper(screen, "ftp"))).toBe("230");
+
+    // The explicit cancel arrives as an sb-action from the screen's own DOM.
+    const check = screen.querySelector(".sb-screen-pre-ride-check__wide-check");
+    check?.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: PRE_RIDE_ACTIONS.cancel },
+        bubbles: true
+      })
+    );
+    await flush();
+
+    expect(screen.pendingFtp).toBeNull();
+    expect(stepperValue(wideStepper(screen, "ftp"))).toBe("225");
+    expect(screen.dto?.ftpW).toBe(225);
+    // The cancel itself emits nothing to the store (no revert write).
+    expect(calls).toHaveLength(1);
+
+    // The late answer of the cancelled save does not land on screen.
+    deferred.resolve?.(withDto({ ftpW: 230, effectiveFtpW: 230, ftpIsDefault: false }));
+    await flush();
+    expect(screen.dto?.ftpW).toBe(225);
+    expect(stepperValue(wideStepper(screen, "ftp"))).toBe("225");
+    expect(calls).toHaveLength(1);
+  });
+
+  it("falls back to the stored value and shows the error when the save is refused", async () => {
+    const transport: Transport = (command) =>
+      command === "save_settings"
+        ? Promise.reject({ message: "store is read-only", retryable: true })
+        : createFixtureTransport("default")(command);
+    const { screen } = await renderWide(fixtureDto(), transport);
+
+    click(stepperButton(wideStepper(screen, "ftp"), "plus"));
+    await flush();
+
+    expect(screen.pendingFtp).toBeNull();
+    expect(stepperValue(wideStepper(screen, "ftp"))).toBe("225");
+    expect(screen.saveError).toEqual({ message: "store is read-only", retryable: true });
+    const line = screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__save-error");
+    expect(line?.hidden).toBe(false);
+    expect(line?.textContent).toBe("Could not save the setting (store is read-only)");
+    expect(line?.getAttribute("role")).toBe("alert");
+  });
+
+  it("keeps only the latest of two fast presses in flight and applies its answer", async () => {
+    const calls: SaveCall[] = [];
+    const resolvers: Array<(dto: PreRideDto) => void> = [];
+    const transport: Transport = (command, args) => {
+      calls.push({ command, args });
+      if (command === "save_settings") {
+        return new Promise<PreRideDto>((resolve) => {
+          resolvers.push(resolve);
+        });
+      }
+      return createFixtureTransport("default")(command, args);
+    };
+    const { screen } = await renderWide(fixtureDto(), transport);
+
+    const plus = stepperButton(wideStepper(screen, "ftp"), "plus");
+    click(plus);
+    await flush();
+    click(plus);
+    await flush();
+
+    expect(calls.map((call) => call.args)).toEqual([{ ftpW: 230 }, { ftpW: 235 }]);
+
+    // The older answer arrives first and is dropped; the newer one lands.
+    resolvers[0]?.(withDto({ ftpW: 230, effectiveFtpW: 230, ftpIsDefault: false }));
+    await flush();
+    expect(stepperValue(wideStepper(screen, "ftp"))).toBe("235");
+    expect(screen.pendingFtp).toBe(235);
+
+    resolvers[1]?.(withDto({ ftpW: 235, effectiveFtpW: 235, ftpIsDefault: false }));
+    await flush();
+    expect(screen.pendingFtp).toBeNull();
+    expect(screen.dto?.ftpW).toBe(235);
+    expect(stepperValue(wideStepper(screen, "ftp"))).toBe("235");
+    expect(screen.querySelector(".sb-screen-pre-ride-check__effective-ftp")?.textContent).toBe(
+      "effective FTP 235 W"
+    );
+  });
+
+  it("exports the wide helpers with the master's bounds and the header copy", () => {
+    expect(FTP_MIN_W).toBe(150);
+    expect(FTP_MAX_W).toBe(300);
+    expect(FTP_STEP_W).toBe(5);
+    expect(SCALE_STEP_PERCENT).toBe(1);
+    expect(rangeLine(FTP_MIN_W, FTP_MAX_W, "W")).toBe("150 – 300 W");
+    expect(rangeLine(50, 200, "%")).toBe("50 – 200 %");
+    expect(effectiveFtpLine({ effectiveFtpW: 337.5 })).toBe("effective FTP 338 W");
+    expect(
+      preRideSubtitle({ devices: [device({ ready: true })] }, "erg")
+    ).toBe("1 sensor ready · ERG");
+    expect(
+      preRideSubtitle({ devices: [device({ ready: true }), device({ ready: false })] }, "sim")
+    ).toBe("1 sensor ready · SIM");
+    expect(
+      preRideSubtitle({ devices: [device({ ready: true }), device({ ready: true })] }, "erg")
+    ).toBe("2 sensors ready · ERG");
   });
 });

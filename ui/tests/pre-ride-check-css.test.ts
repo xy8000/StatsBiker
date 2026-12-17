@@ -51,4 +51,23 @@ describe("pre-ride check screen stylesheet", () => {
     expect(css).toContain("flex-direction: column");
     expect(css).toContain("flex: 1 1 auto");
   });
+
+  it(`${PATH} carries the wide L02 columns (UI-19) without a width media query`, () => {
+    const css = stripComments(readCss(PATH));
+    // One 1152 column capped by the responsive R2 wide cap, 640 / 488 columns.
+    expect(css).toContain(".sb-screen-pre-ride-check__wide-layout");
+    expect(css).toContain("max-inline-size: 1152px");
+    expect(css).toContain("grid-template-columns: minmax(0, 640fr) minmax(0, 488fr)");
+    // The stepper group spreads across the check column (L02 geometry).
+    expect(css).toContain(".sb-screen-pre-ride-check__wide-check .sb-stepper__controls");
+    expect(css).toContain("justify-content: space-between");
+    // The mode switch and GO meet the 44 px analysis target floor.
+    expect(css).toContain('.sb-screen-pre-ride-check[data-layout="wide"] .sb-segmented-control');
+    expect(css).toContain("min-block-size: var(--density-target-min)");
+    // L02 GO is 200 wide at the right edge of the content column.
+    expect(css).toContain(
+      '.sb-screen-pre-ride-check[data-layout="wide"]\n  .sb-screen-pre-ride-check__footer\n  > sb-button-primary'
+    );
+    expect(css).toContain("inline-size: 200px");
+  });
 });
