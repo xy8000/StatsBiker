@@ -1,0 +1,496 @@
+//! BE-06 — the flow command surface without a webview (PLT-15, NFR-31,
+//! NFR-09, LIVE-12, WKT-19, WKT-22, WKT-23, WKT-29).
+//!
+//! These tests drive the service layer behind the Tauri commands through the
+//! whole vertical slice over `sb-adapter-sim` and a temporary data dir:
+//! list → choose → repeats → go → pump → pause → resume → next → step_scale →
+//! finish → summary. A manual clock advances ride time, so nothing here reads
+//! wall time (BE-08 reuses the same seam).
+//!
+//! Only the `sim` build has a trainer to ride against (Q9 = a). Without the
+//! feature this target compiles to zero tests, like `three_tap.rs`.
+
+#![cfg(all(feature = "sim", not(feature = "ble")))]
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use sb_adapter_sim::SimTrainer;
+use sb_adapter_store::SqliteStore;
+use sb_app::WorkoutLibrary;
+use sb_ipc::SaveSettingsDto;
+use sb_ports::ClockPort;
+use sb_shell_laptop::{Runtime, Shell};
+use sb_testkit::ManualClock;
+
+/// A clean application-data directory for one run, removed on drop.
+struct DataDir(PathBuf);
+
+impl DataDir {
+    fn new(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("sb-flow-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        Self(dir)
+    }
+}
+
+impl Drop for DataDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+const EPOCH_MS: u64 = 1_797_444_000_000;
+
+/// A deterministic runtime: the simulated trainer, the SQLite store in the
+/// temp data dir and a clock the test advances by hand.
+fn runtime_in(dir: &DataDir, clock: Arc<ManualClock>) -> Runtime {
+    let clock_port: Arc<dyn ClockPort + Send + Sync> = clock;
+    Runtime {
+        clock: clock_port,
+        log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
+        trainer: Box::new(SimTrainer::new()),
+        library: WorkoutLibrary::starter(),
+    }
+}
+
+fn world(tag: &str, tick_period: Duration) -> (DataDir, Shell, Arc<ManualClock>) {
+    let dir = DataDir::new(tag);
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let runtime = runtime_in(&dir, Arc::clone(&clock));
+    let shell = Shell::from_runtime(runtime, tick_period).expect("the shell opens");
+    (dir, shell, clock)
+}
+
+/// A tick period long enough that the background thread does not fire during
+/// the deterministic command calls; the thread itself is tested separately.
+const SLOW_TICK: Duration = Duration::from_secs(600);
+
+#[test]
+fn the_whole_flow_runs_through_the_command_surface_over_the_simulator() {
+    let (_dir, shell, clock) = world("primary", SLOW_TICK);
+
+    // Home before pairing: the first starter is pre-selected, no device line
+    // yet, the FTP is still the 200 W default and no free ride is offered.
+    let home = shell.home_state().expect("home reads");
+    assert_eq!(
+        home.preselected_id.as_deref(),
+        Some("starter-vo2max-30-15"),
+        "PLT-15 fallback: the first template is highlighted"
+    );
+    assert!(home.planned_today.is_empty());
+    assert!(home.devices.is_empty());
+    assert_eq!(home.unfinished_ride_id, None);
+    assert!(!home.can_free_ride);
+    assert!(home.ftp_is_default);
+
+    // Pairing is the precondition of the three-tap path over the simulator.
+    let paired = shell.pair_trainer(50).expect("the simulator pairs");
+    assert_eq!(paired.device_id, "sim-trainer");
+    assert!(paired.control);
+    assert!(paired.power);
+    assert!(paired.cadence);
+
+    let home = shell.home_state().expect("home reads");
+    assert_eq!(home.devices.len(), 1);
+    let device = &home.devices[0];
+    assert_eq!(device.id, "sim-trainer");
+    assert_eq!(device.role, "control");
+    assert_eq!(device.state, "ready");
+    assert!(device.control && device.power && device.cadence);
+    assert!(!device.heart_rate);
+    assert!(device.ready);
+
+    // List → choose → repeats → pre-ride check.
+    let library = shell.workout_library().expect("the library lists");
+    assert_eq!(library.slots.len(), 4);
+    assert_eq!(
+        library.preselected_id.as_deref(),
+        Some("starter-vo2max-30-15")
+    );
+    assert_eq!(library.slots[0].workouts[0].duration_s, 1_800);
+
+    let chosen = shell
+        .choose_workout("starter-over-under-3x12")
+        .expect("the 60-minute starter is in the library");
+    assert_eq!(chosen.workout_id, "starter-over-under-3x12");
+    assert_eq!(chosen.plan.total_duration_s, 3_600);
+    assert_eq!(chosen.repeat.as_ref().map(|r| r.count), Some(3));
+    assert_eq!(chosen.ftp_w, 200);
+    assert_eq!(chosen.start_scale_percent, 100);
+    assert_eq!(chosen.effective_ftp_w, 200);
+    assert_eq!(chosen.control_mode, "erg");
+    assert_eq!(chosen.devices.len(), 1);
+    assert_eq!(chosen.missing_metrics, vec!["heartRate"]);
+
+    let repeated = shell.set_repeats(2).expect("the repeat stepper rebuilds");
+    assert_eq!(repeated.plan.repeat_count, Some(2));
+    assert_eq!(repeated.repeat.as_ref().map(|r| r.count), Some(2));
+    assert!(repeated.plan.total_duration_s < chosen.plan.total_duration_s);
+
+    let check = shell.pre_ride_check().expect("the pre-ride check reads");
+    assert_eq!(check.workout_id, "starter-over-under-3x12");
+    assert_eq!(check.plan.repeat_count, Some(2));
+    assert_eq!(check.missing_metrics, vec!["heartRate"]);
+    assert!(check.ftp_is_default);
+
+    // GO writes the warm-up ramp's start (55 % of 200 W = 110 W) and starts
+    // the tick thread.
+    let running = shell.go().expect("GO starts the ride");
+    assert_eq!(running.state, "running");
+    let ride_id = running.ride_id.clone().expect("GO opens the ride");
+    assert_eq!(running.target_w, Some(110));
+    assert_eq!(running.written_target_w, Some(110));
+    assert_eq!(running.block_index, Some(0));
+    assert!(running.enforcing);
+    assert!(!running.paused);
+    let block_count = running.block_count;
+    assert!(shell.tick_thread_running(), "the 1 Hz thread is alive");
+
+    // Pump at 1 s steps on the manual clock: three samples at the target.
+    assert_eq!(shell.pump(1).expect("first sample appends"), 1);
+    clock.advance_ms(1_000);
+    assert_eq!(shell.pump(1).expect("second sample appends"), 1);
+    clock.advance_ms(1_000);
+    assert_eq!(shell.pump(1).expect("third sample appends"), 1);
+    let live = shell.session_state();
+    assert_eq!(live.samples, 3);
+    let readout = live.live.as_ref().expect("a running ride has a readout");
+    assert_eq!(readout.power_w, Some(110));
+    assert_eq!(readout.cadence_rpm, Some(90));
+    assert_eq!(readout.heart_rate_bpm, Some(140));
+
+    // Pause: 20 % of 110 W = 22 W written, the clock frozen, recording
+    // continues.
+    let paused = shell.pause().expect("pause steps the target down");
+    assert!(paused.paused);
+    assert_eq!(paused.target_w, Some(110), "the full target is kept");
+    assert_eq!(paused.written_target_w, Some(22), "LIVE-12: 20 % of 110 W");
+    clock.advance_ms(1_000);
+    assert_eq!(shell.pump(1).expect("paused samples still append"), 1);
+    assert_eq!(shell.session_state().samples, 4);
+
+    // Resume: the full target immediately and the 5 s lead-in.
+    let resumed = shell.resume().expect("resume restores the target");
+    assert!(!resumed.paused);
+    assert!(resumed.in_lead_in);
+    assert_eq!(resumed.written_target_w, Some(110));
+    assert_eq!(
+        resumed.live.as_ref().map(|live| live.lead_in_remaining_ms),
+        Some(5_000)
+    );
+
+    // Next: forward only; block 1 is 1 min at 105 % of 200 W = 210 W.
+    let next = shell.next_block().expect("Next moves to block 1");
+    assert_eq!(next.block_index, Some(1));
+    assert_eq!(next.target_w, Some(210));
+    assert_eq!(next.written_target_w, Some(210));
+
+    // step_scale: +5 % re-prices the ride's targets against the effective FTP
+    // (105 % of 200 W = 210 W), never writes the stored start scale back.
+    let scaled = shell.step_scale(5).expect("the scale steps up");
+    assert_eq!(scaled.scale_percent, 105);
+    assert_eq!(scaled.effective_ftp_w, 210);
+    assert!(scaled.can_scale_up);
+
+    // Finish → summary, computed from the stored ride.
+    let summary = shell.finish_ride().expect("finish finalises the ride");
+    assert_eq!(summary.ride_id, ride_id);
+    assert!(summary.finalised, "DATA-02: Done and Quit render only then");
+    assert_eq!(
+        summary.duration_ms, 2_000,
+        "end falls back to the last sample"
+    );
+    assert_eq!(summary.avg_power_w, Some(88), "(110×3 + 22) / 4");
+    assert_eq!(summary.max_power_w, Some(110));
+    assert_eq!(summary.avg_cadence_rpm, Some(90));
+    assert_eq!(summary.avg_heart_rate_bpm, Some(140));
+    assert!(summary.work_kj.is_some());
+    assert_eq!(summary.zones.len(), 7, "Z1 … Z7 in order");
+    assert_eq!(
+        summary.zones.iter().map(|zone| zone.seconds).sum::<u32>(),
+        2,
+        "the whole ride is zoned"
+    );
+    assert_eq!(summary.intervals.len(), block_count);
+    assert_eq!(summary.graph.points.len(), 3);
+    assert!(summary.sweet_spot.is_some());
+    assert_eq!(summary.sync.len(), 1);
+    assert_eq!(summary.sync[0].state, "notConfigured");
+
+    // The summary command recomputes from the raw record and matches; a
+    // second finish returns the same finalisation (DATA-02).
+    assert_eq!(
+        shell
+            .ride_summary()
+            .expect("ride_summary reads the stored ride"),
+        summary
+    );
+    assert_eq!(
+        shell.finish_ride().expect("a second finish is idempotent"),
+        summary
+    );
+
+    // The session is over: the published snapshot is Idle again and the tick
+    // thread has stopped.
+    assert_eq!(shell.session_state().state, "idle");
+    wait_until(
+        || !shell.tick_thread_running(),
+        "the tick thread stops on finish",
+    );
+
+    // A finished ride does not lock the flow: the next workout can be chosen
+    // right away from a fresh Idle host, and the in-ride scale step never
+    // wrote the stored start scale back (WKT-19).
+    let next_workout = shell
+        .choose_workout("starter-vo2max-30-15")
+        .expect("a new workout can be chosen after finishing");
+    assert_eq!(next_workout.workout_id, "starter-vo2max-30-15");
+    assert_eq!(next_workout.start_scale_percent, 100);
+    assert_eq!(next_workout.ftp_w, 200);
+}
+
+#[test]
+fn a_tick_clears_the_resume_lead_in() {
+    let (_dir, shell, clock) = world("lead-in", SLOW_TICK);
+    shell.pair_trainer(50).expect("the simulator pairs");
+    shell
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose");
+    shell.go().expect("GO starts the ride");
+
+    shell.pause().expect("pause");
+    clock.advance_ms(1_000);
+    let resumed = shell.resume().expect("resume");
+    assert!(resumed.in_lead_in, "the 5 s lead-in runs");
+    assert_eq!(
+        resumed.live.as_ref().map(|live| live.lead_in_remaining_ms),
+        Some(5_000)
+    );
+
+    clock.advance_ms(5_000);
+    let cleared = shell.tick().expect("one tick");
+    assert!(!cleared.in_lead_in, "LIVE-12: the tick cleared the lead-in");
+    assert_eq!(
+        cleared.live.as_ref().map(|live| live.lead_in_remaining_ms),
+        Some(0)
+    );
+
+    let _ = shell.finish_ride();
+    shell.shutdown();
+}
+
+#[test]
+fn the_tick_thread_ticks_while_riding_and_stops_on_exit() {
+    let (_dir, shell, _clock) = world("tick", Duration::from_millis(20));
+    shell.pair_trainer(50).expect("the simulator pairs");
+    shell
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose");
+    shell.go().expect("GO starts the ride");
+    assert!(shell.tick_thread_running());
+
+    // The thread wakes on its own and pumps samples into the store.
+    wait_until(
+        || shell.session_state().samples >= 1,
+        "the tick thread pumps a sample",
+    );
+    assert!(shell.tick_thread_running());
+
+    // On app exit (shutdown) the thread is joined and gone.
+    shell.shutdown();
+    assert!(
+        !shell.tick_thread_running(),
+        "shutdown joins the tick thread"
+    );
+}
+
+#[test]
+fn commands_in_the_wrong_state_return_non_retryable_english_errors() {
+    let (_dir, shell, _clock) = world("wrong-state", SLOW_TICK);
+
+    let errors = [
+        ("go", shell.go().unwrap_err()),
+        ("pause", shell.pause().unwrap_err()),
+        ("resume", shell.resume().unwrap_err()),
+        ("next_block", shell.next_block().unwrap_err()),
+        ("step_scale", shell.step_scale(1).unwrap_err()),
+        ("finish_ride", shell.finish_ride().unwrap_err()),
+        ("ride_summary", shell.ride_summary().unwrap_err()),
+        ("pre_ride_check", shell.pre_ride_check().unwrap_err()),
+        ("set_repeats", shell.set_repeats(2).unwrap_err()),
+        (
+            "save_settings",
+            shell
+                .save_settings(&SaveSettingsDto {
+                    ftp_w: Some(250),
+                    start_scale_percent: None,
+                })
+                .unwrap_err(),
+        ),
+        ("pump", shell.pump(1).unwrap_err()),
+        ("tick", shell.tick().unwrap_err()),
+        (
+            "choose_workout",
+            shell.choose_workout("does-not-exist").unwrap_err(),
+        ),
+    ];
+    for (command, error) in errors {
+        assert!(
+            !error.retryable,
+            "{command}: a wrong-state refusal is not retryable"
+        );
+        assert!(
+            !error.message.is_empty() && error.message.is_ascii(),
+            "{command}: the message is English: {}",
+            error.message
+        );
+    }
+    assert!(
+        shell
+            .pause()
+            .unwrap_err()
+            .message
+            .contains("cannot pause while the session is idle"),
+        "the refusal names the state from the use case"
+    );
+    assert!(
+        shell
+            .choose_workout("does-not-exist")
+            .unwrap_err()
+            .message
+            .contains("no workout with id does-not-exist")
+    );
+}
+
+#[test]
+fn save_settings_persists_and_reprices_a_selected_workout() {
+    let dir = DataDir::new("settings");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let shell =
+        Shell::from_runtime(runtime_in(&dir, Arc::clone(&clock)), SLOW_TICK).expect("shell opens");
+
+    // The fresh-store defaults show on the home read: the FTP is the 200 W
+    // default (WKT-16) and no free ride is offered in v0.1.
+    let home = shell.home_state().expect("home reads");
+    assert!(home.ftp_is_default);
+
+    // Without a selected workout the patch is refused before anything is
+    // written.
+    let refused = shell
+        .save_settings(&SaveSettingsDto {
+            ftp_w: Some(250),
+            start_scale_percent: None,
+        })
+        .unwrap_err();
+    assert!(!refused.retryable);
+    assert!(refused.message.contains("no workout is selected"));
+
+    // Choose first so the write has a selection to re-price.
+    let chosen = shell
+        .choose_workout("starter-over-under-3x12")
+        .expect("choose");
+    assert_eq!(chosen.ftp_w, 200);
+    assert_eq!(chosen.start_scale_percent, 100);
+    assert_eq!(chosen.effective_ftp_w, 200);
+    assert!(chosen.ftp_is_default);
+    assert_eq!(chosen.control_mode, "erg");
+
+    // One field at a time: the answer is the rebuilt pre-ride check.
+    let ftp_only = shell
+        .save_settings(&SaveSettingsDto {
+            ftp_w: Some(250),
+            start_scale_percent: None,
+        })
+        .expect("the FTP write is valid");
+    assert_eq!(ftp_only.workout_id, "starter-over-under-3x12");
+    assert_eq!(ftp_only.plan.repeat_count, Some(3));
+    assert_eq!(ftp_only.ftp_w, 250);
+    assert_eq!(ftp_only.start_scale_percent, 100);
+    assert_eq!(ftp_only.effective_ftp_w, 250);
+    assert!(!ftp_only.ftp_is_default, "WKT-16: the default flag clears");
+
+    let both = shell
+        .save_settings(&SaveSettingsDto {
+            ftp_w: None,
+            start_scale_percent: Some(105),
+        })
+        .expect("the scale write is valid");
+    assert_eq!(both.workout_id, "starter-over-under-3x12");
+    assert_eq!(both.ftp_w, 250);
+    assert_eq!(both.start_scale_percent, 105);
+    assert_eq!(both.effective_ftp_w, 263, "250 W at 105 %");
+    assert!(!both.ftp_is_default);
+
+    // The stored start scale is clamped by the use case (WKT-19: 50–200 %).
+    let clamped = shell
+        .save_settings(&SaveSettingsDto {
+            ftp_w: None,
+            start_scale_percent: Some(900),
+        })
+        .expect("the scale is clamped, not refused");
+    assert_eq!(clamped.start_scale_percent, 200);
+    assert_eq!(clamped.effective_ftp_w, 500, "250 W at 200 %");
+    let restored = shell
+        .save_settings(&SaveSettingsDto {
+            ftp_w: None,
+            start_scale_percent: Some(105),
+        })
+        .expect("back to 105 %");
+    assert_eq!(restored.start_scale_percent, 105);
+
+    // An empty patch is refused and changes nothing.
+    let empty = shell
+        .save_settings(&SaveSettingsDto {
+            ftp_w: None,
+            start_scale_percent: None,
+        })
+        .unwrap_err();
+    assert!(!empty.retryable);
+    assert!(empty.message.contains("at least one"));
+    let unchanged = shell.pre_ride_check().expect("pre-ride check reads");
+    assert_eq!(unchanged.start_scale_percent, 105);
+    assert_eq!(unchanged.ftp_w, 250);
+
+    // The values survive a restart of the shell over the same data dir.
+    drop(shell);
+    let reopened = Shell::from_runtime(runtime_in(&dir, clock), SLOW_TICK).expect("reopen");
+    assert!(!reopened.home_state().unwrap().ftp_is_default);
+    let again = reopened
+        .choose_workout("starter-over-under-3x12")
+        .expect("choose after reopen");
+    assert_eq!(again.ftp_w, 250);
+    assert_eq!(again.start_scale_percent, 105);
+    assert_eq!(again.effective_ftp_w, 263);
+    assert!(!again.ftp_is_default);
+}
+
+#[test]
+fn the_compiled_wire_composition_pairs_the_sim_trainer() {
+    // `Shell::open` is the production constructor: it runs `wire()` and reads
+    // the settings from the data dir in one step.
+    let dir = DataDir::new("wire");
+    let shell = Shell::open(&dir.0).expect("the shell opens on the wired runtime");
+    let library = shell.workout_library().expect("the library lists");
+    assert_eq!(library.slots.len(), 4);
+
+    let paired = shell.pair_trainer(50).expect("the wired sim trainer pairs");
+    assert_eq!(paired.device_id, "sim-trainer");
+    let home = shell.home_state().expect("home reads");
+    assert_eq!(home.devices.len(), 1);
+    assert!(home.devices[0].ready);
+}
+
+/// Spin with a short sleep until `condition` holds, bounded to two seconds so
+/// a dead thread fails the test instead of hanging it.
+fn wait_until(condition: impl Fn() -> bool, what: &str) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        if condition() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    panic!("timed out waiting until {what}");
+}

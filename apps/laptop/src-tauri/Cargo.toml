@@ -30,5 +30,10 @@ sb-adapter-ble = { workspace = true, optional = true }
 sb-adapter-sim = { workspace = true, optional = true }
 tauri = { workspace = true, optional = true, features = ["wry", "x11", "dbus"] }
 
+[dev-dependencies]
+# The shell's own flow tests use ManualClock (and the port doubles) so ride
+# time is advanced by hand and never read from wall clock (BE-06, BE-08).
+sb-testkit = { workspace = true }
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

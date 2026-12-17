@@ -14,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 pub mod clock;
+pub mod service;
 pub mod wire;
 
 /// The UI contract this runtime exposes. Re-exported so the shell's public
@@ -22,10 +23,12 @@ pub use sb_app::{
     PreRideView, SessionSettings, SessionSnapshot, SessionState, WorkoutFlow, WorkoutLibrary,
 };
 pub use sb_ipc::{
-    CapabilitiesDto, ErrorDto, PairedDto, PlanDto, PreRideDto, SessionStateDto, WorkoutLibraryDto,
+    CapabilitiesDto, ErrorDto, HomeDto, PairedDto, PlanDto, PreRideDto, SaveSettingsDto,
+    SessionStateDto, SummaryDto, WorkoutLibraryDto,
 };
 
 pub use clock::SystemClock;
+pub use service::{Shell, TICK_PERIOD};
 pub use wire::{Runtime, wire};
 
 #[cfg(feature = "shell")]

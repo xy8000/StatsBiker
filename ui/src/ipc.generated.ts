@@ -115,6 +115,17 @@ missingMetrics: Array<string>,
  */
 ftpIsDefault: boolean, };
 
+export type SaveSettingsDto = { 
+/**
+ * The base FTP in whole watts; omitted leaves the stored value untouched.
+ */
+ftpW?: number, 
+/**
+ * The stored start scale in integer percent (100 = base FTP); omitted
+ * leaves the stored value untouched.
+ */
+startScalePercent?: number, };
+
 export type IntervalAvgDto = { powerW: number | null, heartRateBpm: number | null, cadenceRpm: number | null, };
 
 export type OverviewBlockDto = { label: string, 

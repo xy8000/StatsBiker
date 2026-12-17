@@ -19,17 +19,22 @@ compile_error!(
 );
 
 use std::path::Path;
+use std::sync::Arc;
 
 use sb_adapter_store::SqliteStore;
 use sb_app::{SessionSettings, WorkoutFlow, WorkoutLibrary};
-use sb_ports::{PortError, TrainerPort};
+use sb_ports::{ClockPort, PortError, TrainerPort};
 
 use crate::clock::SystemClock;
 
 /// Everything a running shell needs. Deliberately owned, not borrowed: the
 /// session borrows these for its lifetime and the shell lives longer.
+///
+/// The clock is an `Arc` behind the port so a test can keep a handle on an
+/// advance-by-hand clock while the shell owns the same instance (BE-06, BE-08:
+/// no wall clock in the flow tests).
 pub struct Runtime {
-    pub clock: SystemClock,
+    pub clock: Arc<dyn ClockPort + Send + Sync>,
     pub log: SqliteStore,
     pub trainer: Box<dyn TrainerPort + Send>,
     /// The workout library the three-tap flow lists and chooses from. It is
@@ -48,7 +53,7 @@ impl Runtime {
         WorkoutFlow::new(
             self.trainer.as_mut(),
             &mut self.log,
-            &self.clock,
+            self.clock.as_ref(),
             library,
             settings,
         )
@@ -62,7 +67,7 @@ pub fn wire(data_dir: impl AsRef<Path>) -> Result<Runtime, PortError> {
     // (BE-01, BE-03, Q20/ADR-0007); there is no separate rides directory.
     let log = SqliteStore::open_in_data_dir(data_dir.as_ref())?;
     Ok(Runtime {
-        clock: SystemClock::new(),
+        clock: Arc::new(SystemClock::new()),
         log,
         trainer: select_trainer(),
         library: WorkoutLibrary::starter(),

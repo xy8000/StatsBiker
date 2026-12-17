@@ -1,24 +1,27 @@
 //! Tauri commands (feature `shell`).
 //!
-//! Thin by construction: a command parses an argument, calls one use case, and
-//! returns a DTO from `sb-ipc`. No domain rule lives here, and no adapter is
-//! named here — the composition root did that.
+//! Thin by construction: a command parses an argument, calls one method of the
+//! service layer ([`crate::Shell`]) and returns a DTO from `sb-ipc`. No domain
+//! rule, no arithmetic and no copy lives here, and no adapter is named here —
+//! the composition root did that. Errors leave as `ErrorDto` (`retryable` from
+//! `AppError`), which is the shape `ui/src/ipc.ts` already normalises.
 //!
-//! At baseline the surface is the stateless half of W1: what this build can do,
-//! and pairing a trainer. The live ride is added with W2 as a command group over
-//! an owned ride thread; the slice it will drive is already proven in
-//! `sb-app/tests/slice.rs`.
+//! The whole flow is implemented and tested in `service.rs` and
+//! `tests/flow_commands.rs` without this module (no webview), so these
+//! forwarders hold no behaviour of their own.
 
-use std::time::Duration;
-
-use sb_app::pair;
-use sb_ipc::{CapabilitiesDto, PairedDto};
+use sb_ipc::{
+    CapabilitiesDto, ErrorDto, HomeDto, PairedDto, PreRideDto, SaveSettingsDto, SessionStateDto,
+    SummaryDto, WorkoutLibraryDto,
+};
 use tauri::State;
 
-use crate::wire::{Runtime, wire};
+use crate::service::Shell;
 
-/// The runtime the app was started with, held for the process lifetime.
-pub struct AppState(pub std::sync::Mutex<Runtime>);
+/// The runtime the app was started with, held for the process lifetime. The
+/// tick thread stops and joins when the shell drops (app exit) or on an
+/// explicit [`Shell::shutdown`].
+pub struct AppState(pub Shell);
 
 #[tauri::command]
 pub fn capabilities() -> CapabilitiesDto {
@@ -32,25 +35,88 @@ pub fn capabilities() -> CapabilitiesDto {
 /// Scan, connect, request control. The UI renders the result; it never learns
 /// what a `PortError` is.
 #[tauri::command]
-pub fn pair_trainer(state: State<'_, AppState>, timeout_ms: u64) -> Result<PairedDto, String> {
-    let started = std::time::Instant::now();
-    let mut guard = state
-        .0
-        .lock()
-        .map_err(|_| "shell state poisoned".to_owned())?;
-    let paired = pair(guard.trainer.as_mut(), Duration::from_millis(timeout_ms))
-        .map_err(|e| e.to_string())?;
-    Ok(PairedDto {
-        device_id: paired.device.as_str().to_owned(),
-        control: paired.control,
-        power: paired.capabilities.power,
-        cadence: paired.capabilities.cadence,
-        elapsed_ms: started.elapsed().as_millis() as u64,
-    })
+pub fn pair_trainer(state: State<'_, AppState>, timeout_ms: u64) -> Result<PairedDto, ErrorDto> {
+    state.0.pair_trainer(timeout_ms)
+}
+
+#[tauri::command]
+pub fn home_state(state: State<'_, AppState>) -> Result<HomeDto, ErrorDto> {
+    state.0.home_state()
+}
+
+#[tauri::command]
+pub fn workout_library(state: State<'_, AppState>) -> Result<WorkoutLibraryDto, ErrorDto> {
+    state.0.workout_library()
+}
+
+#[tauri::command]
+pub fn choose_workout(
+    state: State<'_, AppState>,
+    workout_id: String,
+) -> Result<PreRideDto, ErrorDto> {
+    state.0.choose_workout(&workout_id)
+}
+
+#[tauri::command]
+pub fn set_repeats(state: State<'_, AppState>, count: u16) -> Result<PreRideDto, ErrorDto> {
+    state.0.set_repeats(count)
+}
+
+#[tauri::command]
+pub fn pre_ride_check(state: State<'_, AppState>) -> Result<PreRideDto, ErrorDto> {
+    state.0.pre_ride_check()
+}
+
+#[tauri::command]
+pub fn go(state: State<'_, AppState>) -> Result<SessionStateDto, ErrorDto> {
+    state.0.go()
+}
+
+#[tauri::command]
+pub fn session_state(state: State<'_, AppState>) -> SessionStateDto {
+    state.0.session_state()
+}
+
+#[tauri::command]
+pub fn pause(state: State<'_, AppState>) -> Result<SessionStateDto, ErrorDto> {
+    state.0.pause()
+}
+
+#[tauri::command]
+pub fn resume(state: State<'_, AppState>) -> Result<SessionStateDto, ErrorDto> {
+    state.0.resume()
+}
+
+#[tauri::command]
+pub fn next_block(state: State<'_, AppState>) -> Result<SessionStateDto, ErrorDto> {
+    state.0.next_block()
+}
+
+#[tauri::command]
+pub fn step_scale(state: State<'_, AppState>, delta: i16) -> Result<SessionStateDto, ErrorDto> {
+    state.0.step_scale(delta)
+}
+
+#[tauri::command]
+pub fn finish_ride(state: State<'_, AppState>) -> Result<SummaryDto, ErrorDto> {
+    state.0.finish_ride()
+}
+
+#[tauri::command]
+pub fn ride_summary(state: State<'_, AppState>) -> Result<SummaryDto, ErrorDto> {
+    state.0.ride_summary()
+}
+
+#[tauri::command]
+pub fn save_settings(
+    state: State<'_, AppState>,
+    patch: SaveSettingsDto,
+) -> Result<PreRideDto, ErrorDto> {
+    state.0.save_settings(&patch)
 }
 
 /// Build the state the app is started with; used by `main` and by the test.
 pub fn state(data_dir: std::path::PathBuf) -> Result<AppState, String> {
-    let runtime = wire(&data_dir).map_err(|e| e.to_string())?;
-    Ok(AppState(std::sync::Mutex::new(runtime)))
+    let shell = Shell::open(data_dir).map_err(|error| error.message)?;
+    Ok(AppState(shell))
 }

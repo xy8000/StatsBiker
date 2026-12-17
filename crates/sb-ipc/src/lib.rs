@@ -11,7 +11,7 @@
 
 #![forbid(unsafe_code)]
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use sb_app::{
@@ -403,6 +403,28 @@ pub struct PreRideDto {
     pub missing_metrics: Vec<&'static str>,
     /// Whether the FTP in force is the 200 W default (WKT-16).
     pub ftp_is_default: bool,
+}
+
+/// The request patch of `save_settings` (UI-19, PLT-15, WKT-16, WKT-19): the
+/// two athlete values the laptop L02 check's steppers edit, a partial write
+/// with at least one field set. `ftpW` is the base FTP in whole watts.
+/// `startScalePercent` is the stored start scale as an integer percentage
+/// (100 = base FTP, 50–200, WKT-19) — the core stores it as the additive
+/// offset `n0 = startScalePercent - 100` (the settings port's `start_scale_n`,
+/// BE-01). The command answers with the rebuilt [`PreRideDto`]: the core
+/// recomputes `effectiveFtpW` and `ftpIsDefault` from the stored values.
+///
+/// This is the contract fixed by PR #70 (`feat/rc-settings-dto`); the FTP
+/// bounds fields of that PR's `PreRideDto` (`ftpMinW`/`ftpMaxW`) land there.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase", optional_fields)]
+pub struct SaveSettingsDto {
+    /// The base FTP in whole watts; omitted leaves the stored value untouched.
+    pub ftp_w: Option<u16>,
+    /// The stored start scale in integer percent (100 = base FTP); omitted
+    /// leaves the stored value untouched.
+    pub start_scale_percent: Option<u16>,
 }
 
 // --- Live readout: metrics, plan progress, notices and signals (RC-02) -----

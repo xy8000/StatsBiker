@@ -39,6 +39,7 @@ fn every_dto_is_present() {
         "BlockDto",
         "PlanDto",
         "PreRideDto",
+        "SaveSettingsDto",
         "IntervalAvgDto",
         "OverviewBlockDto",
         "NoticeDto",
