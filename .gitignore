@@ -20,6 +20,8 @@ target/
 coverage/
 __pycache__/
 *.pyc
+test-results/
+playwright-report/
 
 # Runtime data (never commit a ride store)
 data/

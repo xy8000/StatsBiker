@@ -497,6 +497,72 @@ failed `session_state` poll.
 `screens.home.title`, `screens.workout.title`, `screens.summary.title`
 (`Ride complete`), `screens.chooseWorkout.choose` used by the placeholders.
 
+## Browser harness — `e2e/` (PW-01)
+
+The Playwright harness (Q24 = Playwright mandatory, Chromium only) runs over
+the **built** `dist/` served by `vite preview` on the fixed local port 4173 —
+no Tauri webview, no Rust build, no BLE, no `window.__TAURI__`. The app boots
+on the UI-06 fixture transport (`?route=…&fixture=default`).
+
+```sh
+cd ui
+./node_modules/.bin/playwright install chromium   # once; CI uses --with-deps
+npm run build                                     # writes dist/ first
+npm run e2e                                       # playwright test --config e2e/playwright.config.ts
+```
+
+`npm run e2e` does not build: the `browser` job of `.github/workflows/ci.yml`
+runs `npm ci`, `npm run build`, `playwright install --with-deps chromium`,
+`npm run e2e` on every PR as a merge gate (NFR-64). Re-running locally without
+a rebuild serves a possibly stale `dist/`.
+
+| File | Carries |
+|---|---|
+| `e2e/playwright.config.ts` | Chromium-only project, base URL `http://127.0.0.1:4173`, the `webServer` (`npm --prefix .. run preview`), traces/screenshots on failure in `e2e/test-results` (git-ignored) |
+| `e2e/layout.ts` | the shared NFR-63 helper and the NFR-27 box-stability capture |
+| `e2e/smoke.spec.ts` | boot with no console error, one `sb-action` home → choose, the five placeholder routes at the six widths |
+| `e2e/layout.spec.ts` | the gate bites: a fixture with a 1 px overflow, clipped text and a 40 × 40 px control fails the helper |
+
+### The six-width layout gate — `e2e/layout.ts`
+
+`assertRouteAtSixWidths(page, route, options?)` loads
+`/?route=<route>&fixture=default` at **390 / 600 / 768 / 1200 / 1440 /
+1920 px** (the six widths the plan §2.4 and the PW-01 card name for NFR-63;
+`docs/requirements.md` §6 still prints 1024 in place of 600 — the card is the
+authority) and asserts three conditions at every width:
+
+1. **no horizontal overflow** — `document.documentElement.scrollWidth <= window.innerWidth`;
+2. **no clipped text** — `scrollHeight <= clientHeight` on every element that
+   directly holds text, with a **1 px** rounding tolerance for a `line-height: 1`
+   glyph box (the icon-button chevron reports 19 px of line metrics in its
+   18 px box with overflow visible; it clips nothing);
+3. **no control under 44 px** — every `button`, `a[href]`, input/select/textarea,
+   `[role=button]`, `[role=link]`, `[role=tab]` and `[tabindex]` element is at
+   least 44 × 44 px (`MIN_CONTROL_PX`).
+
+Every later screen card (UI-07 … UI-21) adds its route by calling the helper
+from its own spec — the gate is never re-implemented per screen. `collectLayoutViolations`
+returns the violation list (`horizontal-overflow` | `clipped-text` |
+`small-control`) for tests that inspect rather than assert.
+
+### Notice box stability — NFR-27
+
+`captureBoxes(page, { name: selector })` snapshots the bounding boxes,
+`diffBoxes(before, after)` reports every box that moved by more than 0.01 px,
+and `assertBoxesStable(page, selectors, { open, close }, label)` captures
+before, during (after `open`) and after (after `close`) and fails on any
+movement. UI-14 calls it around the notice dialog; the ride screen behind it
+must keep 0 px movement (NFR-27).
+
+### Rules for `e2e/`
+
+* the harness sits outside `ui/src`, so `scripts/check-token-usage.py` does
+  not scan it — it still carries **no colour literal and no unresolved
+  `var(--…)`**, and it never touches `window.__TAURI__`;
+* type-checking covers `e2e/` through `ui/tsconfig.json` (`npm run check`);
+* specs never sleep (`waitForTimeout`): they wait on a visible locator or an
+  `expect` — the Playwright config keeps `retries: 0`.
+
 ## 01 Home (UI-07)
 
 `src/screens/Home.ts` + `Home.css` replace the `home` placeholder with the
