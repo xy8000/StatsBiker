@@ -76,12 +76,16 @@ pub const MAX_WRITES_PER_TARGET: u8 = 6;
 pub const INITIAL_BACKOFF: Duration = Duration::from_millis(500);
 pub const BACKOFF_CAP: Duration = Duration::from_secs(15);
 
-/// Delay before retry number `retry` (1-based). 1 → 0.5 s … 5 → 8 s, 6+ → 15 s.
+/// Delay before retry number `retry` (1-based, §9.4): 1 → 0.5 s, 2 → 1 s,
+/// 3 → 2 s, 4 → 4 s, 5 → 8 s, and every further retry at the 15 s cap.
 pub fn retry_delay(retry: u8) -> Duration {
     if retry == 0 {
         return Duration::ZERO;
     }
-    let doublings = u32::from(retry.min(MAX_WRITES_PER_TARGET - 1) - 1);
+    if retry >= MAX_WRITES_PER_TARGET {
+        return BACKOFF_CAP;
+    }
+    let doublings = u32::from(retry - 1);
     let delay = INITIAL_BACKOFF.saturating_mul(1u32 << doublings.min(4));
     delay.min(BACKOFF_CAP)
 }
@@ -205,10 +209,11 @@ impl SetpointMachine {
 
     /// §9.3 fault decision on an applied target. Returns the delay until the
     /// next retry write is due, or `None` when the fault is permanent or the
-    /// ladder is exhausted (then the state is `warned`/`advisory`).
+    /// retry path is closed (§9.4).
     ///
-    /// `recoverable` is C2 (§9.7): a transient fault that survives the ladder
-    /// is `advisory` while the retry can still help and `warned` when it cannot.
+    /// `recoverable` is C2 (§9.7): a transient fault that is recoverable runs
+    /// the retry ladder; when C2 is false (device not ready, control lost)
+    /// retries stop and the state is `warned` at once.
     pub fn fault(&mut self, fault: Fault, recoverable: bool) -> Option<Duration> {
         match fault.class() {
             FaultClass::Permanent => {
@@ -219,26 +224,53 @@ impl SetpointMachine {
                 if self.state == SetpointState::Applied {
                     self.state = SetpointState::Drift;
                 }
-                self.retry(recoverable)
+                if !recoverable {
+                    self.state = SetpointState::Warned;
+                    return None;
+                }
+                self.retry(true)
             }
         }
     }
 
-    /// A retry write is due. Returns the delay to wait before issuing it, or
-    /// `None` once the ladder is exhausted and state is `advisory`/`warned`.
+    /// A retry write is due. Returns the delay to wait before issuing it:
+    /// writes 2..=6 run the 0.5, 1, 2, 4, 8 s ladder; once the six-write
+    /// budget is spent the state is `advisory` and every further write runs at
+    /// the 15 s cap (§9.4). A non-recoverable fault stops the ladder.
     pub fn retry(&mut self, recoverable: bool) -> Option<Duration> {
-        if self.writes >= MAX_WRITES_PER_TARGET {
-            self.state = if recoverable {
-                SetpointState::Advisory
-            } else {
-                SetpointState::Warned
-            };
+        if !recoverable {
+            self.state = SetpointState::Warned;
             return None;
+        }
+        if self.writes >= MAX_WRITES_PER_TARGET {
+            self.state = SetpointState::Advisory;
+            self.writes = self.writes.saturating_add(1);
+            return Some(BACKOFF_CAP);
+        }
+        if self.writes == 0 {
+            // The capped write had settled (or a retry had succeeded): the
+            // next write is the first retry of a fresh ladder.
+            self.writes = 2;
+            self.state = SetpointState::Retrying;
+            return Some(retry_delay(1));
         }
         self.writes += 1;
         self.state = SetpointState::Retrying;
         // `writes` counts the initial write, so the first retry is writes == 2.
         Some(retry_delay(self.writes - 1))
+    }
+
+    /// A retry write was acknowledged. On its own this is not application: the
+    /// target is applied only when the band holds after settling. Used while a
+    /// fault is open, so the ladder's write count is kept and the next failure
+    /// can still exhaust the budget.
+    pub fn retry_acknowledged(&mut self) {
+        if matches!(
+            self.state,
+            SetpointState::Retrying | SetpointState::Advisory
+        ) {
+            self.state = SetpointState::Requested;
+        }
     }
 
     /// A retry that was applied and held closes the notice silently (ERG-01).
@@ -250,6 +282,23 @@ impl SetpointMachine {
             self.state = SetpointState::Applied;
             self.writes = 0;
             self.diverted = None;
+        }
+    }
+
+    /// ERG-03 / §9.8: close an open notice automatically. Never resumes a
+    /// paused ride and never switches a diverted ride back to ERG: a paused or
+    /// SIM diversion stays exactly as the athlete left it (the ride's own
+    /// `paused` / `control_mode` state is untouched).
+    pub fn auto_acknowledge(&mut self) -> bool {
+        match self.state {
+            SetpointState::Advisory | SetpointState::Warned => {
+                self.state = SetpointState::Resolved;
+                self.writes = 0;
+                true
+            }
+            // Notice closes; the diversion itself is not undone.
+            SetpointState::Diverted => true,
+            _ => false,
         }
     }
 
@@ -331,18 +380,43 @@ mod tests {
     }
 
     #[test]
-    fn the_ladder_is_six_writes_then_advisory() {
+    fn the_ladder_is_six_writes_then_advisory_at_the_fifteen_second_cap() {
+        assert_eq!(retry_delay(1).as_millis(), 500);
+        assert_eq!(retry_delay(2).as_millis(), 1_000);
+        assert_eq!(retry_delay(3).as_millis(), 2_000);
+        assert_eq!(retry_delay(4).as_millis(), 4_000);
+        assert_eq!(retry_delay(5).as_millis(), 8_000);
+        assert_eq!(retry_delay(6).as_millis(), 15_000);
+        assert_eq!(retry_delay(9).as_millis(), 15_000);
+
         let mut m = SetpointMachine::new();
         m.command(watts(200)).unwrap();
         m.settled_in_band();
-        m.fault(Fault::WriteTimeout, true);
+        // The first failure schedules retry 1 at 0.5 s.
+        assert_eq!(m.fault(Fault::WriteTimeout, true).unwrap().as_millis(), 500);
         let mut delays = Vec::new();
-        while let Some(d) = m.retry(true) {
-            delays.push(d.as_millis());
+        for expected in [1_000, 2_000, 4_000, 8_000] {
+            assert_eq!(m.retry(true).unwrap().as_millis(), expected);
+            delays.push(expected);
         }
-        assert_eq!(delays, vec![500, 1_000, 2_000, 4_000, 8_000]);
+        assert_eq!(delays, vec![1_000, 2_000, 4_000, 8_000]);
+        // The sixth write (the 8 s retry) failed: advisory at the 15 s cap,
+        // still retrying one write in flight (§9.4).
+        assert_eq!(
+            m.retry(true).unwrap().as_millis(),
+            15_000,
+            "advisory cadence is the 15 s cap"
+        );
         assert_eq!(m.state(), SetpointState::Advisory);
-        assert_eq!(m.writes(), MAX_WRITES_PER_TARGET);
+        assert_eq!(m.writes(), 7);
+        assert_eq!(m.retry(true).unwrap().as_millis(), 15_000);
+        assert_eq!(m.state(), SetpointState::Advisory);
+        // A retry that is applied and held closes the fault silently.
+        m.retry_acknowledged();
+        assert_eq!(m.state(), SetpointState::Requested);
+        m.settled_in_band();
+        assert_eq!(m.state(), SetpointState::Applied);
+        assert_eq!(m.writes(), 0);
     }
 
     #[test]
@@ -355,6 +429,81 @@ mod tests {
             SetpointState::Warned,
             "recoverability cannot rescue a permanent fault"
         );
+        assert_eq!(m.fault(Fault::Unsupported, true), None);
+        assert_eq!(m.writes(), 1, "no retry is written for a permanent fault");
+
+        // Transient, but C2 false (device not ready / control lost): the
+        // notice is warned at once and the ladder does not run (§9.7).
+        let mut lost = SetpointMachine::new();
+        lost.command(watts(200)).unwrap();
+        lost.settled_in_band();
+        assert_eq!(lost.fault(Fault::LinkLost, false), None);
+        assert_eq!(lost.state(), SetpointState::Warned);
+        assert_eq!(lost.writes(), 0, "no retry write is scheduled");
+    }
+
+    #[test]
+    fn automatic_acknowledgement_never_resumes_a_paused_ride() {
+        let mut m = SetpointMachine::new();
+        m.command(watts(200)).unwrap();
+        m.settled_in_band();
+        m.fault(Fault::Deviation, true);
+        assert_eq!(m.state(), SetpointState::Retrying);
+        m.pause();
+        assert_eq!(m.state(), SetpointState::Diverted);
+        assert_eq!(m.diverted(), Some(Diverted::Paused));
+
+        assert!(m.auto_acknowledge(), "the notice closes automatically");
+        assert_eq!(
+            m.state(),
+            SetpointState::Diverted,
+            "the machine stays paused; only resume leaves Diverted"
+        );
+        assert_eq!(m.diverted(), Some(Diverted::Paused));
+        assert_eq!(m.resume().unwrap(), watts(200));
+        assert_eq!(m.state(), SetpointState::Requested);
+    }
+
+    #[test]
+    fn automatic_acknowledgement_never_switches_a_diverted_ride_back_to_erg() {
+        let mut m = SetpointMachine::new();
+        m.command(watts(200)).unwrap();
+        m.settled_in_band();
+        m.fault(Fault::Deviation, true);
+        m.release_to_sim();
+        assert_eq!(m.state(), SetpointState::Idle);
+        assert_eq!(m.diverted(), Some(Diverted::Sim));
+
+        assert!(
+            !m.auto_acknowledge(),
+            "an idle SIM machine has no ERG notice to acknowledge"
+        );
+        assert_eq!(
+            m.state(),
+            SetpointState::Idle,
+            "automatic resolution never re-enters ERG"
+        );
+        assert_eq!(m.diverted(), Some(Diverted::Sim));
+        assert_eq!(m.command(watts(220)).unwrap(), ());
+        assert_eq!(
+            m.state(),
+            SetpointState::Requested,
+            "only a new target does"
+        );
+    }
+
+    #[test]
+    fn advisory_resolves_automatically_when_a_retry_is_applied_and_held() {
+        let mut m = SetpointMachine::new();
+        m.command(watts(200)).unwrap();
+        m.settled_in_band();
+        m.fault(Fault::Deviation, true);
+        while !matches!(m.state(), SetpointState::Advisory) {
+            m.retry(true);
+        }
+        assert!(m.auto_acknowledge());
+        assert_eq!(m.state(), SetpointState::Resolved);
+        assert_eq!(m.writes(), 0);
     }
 
     #[test]

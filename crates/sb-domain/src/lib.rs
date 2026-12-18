@@ -17,6 +17,7 @@
 pub mod device;
 pub mod error;
 pub mod execution;
+pub mod fault;
 pub mod mode;
 pub mod pause;
 pub mod plan;
@@ -34,6 +35,12 @@ pub use error::DomainError;
 pub use execution::{
     BOUNDARY_WRITE_BOUND_MS, BlockCursor, CadenceWindow, ErgPolicy, RampPolicy,
     SMOOTHING_WINDOWS_S, SmoothingPolicy, advance_block, block_elapsed_ms, momentary_target,
+};
+pub use fault::{
+    AUTO_ACK_DEADLINE_MS, FaultContext, FaultDetection, FaultEvent, FaultMonitor, FaultResolution,
+    FaultUpdate, HYSTERESIS_MS, IN_BAND_CONFIRM_MS, MIN_CADENCE_INSIDE_PERCENT,
+    NO_RESPONSE_AFTER_MS, NO_RESPONSE_MAX_SHIFT_W, NO_RESPONSE_MIN_CHANGE_W, PowerSample,
+    ResolutionBy, SETTLING_MS, WINDOW_MS, inside_band, outside_band,
 };
 pub use mode::ControlMode;
 pub use pause::{PAUSE_STEP_DOWN_PERCENT, Pause, PauseEvent, RESUME_LEAD_IN, Resume};
