@@ -29,17 +29,19 @@ pub fn export(samples: &[Sample], format: Format) -> Result<String, PortError> {
     }
 }
 
-/// `t_ms,power_w,cadence_rpm,heart_rate_bpm`, one line per stored sample, no
-/// resampling (DATA-05). Empty cells stay empty: a missing strap is not a 0.
+/// `t_ms,power_w,cadence_rpm,heart_rate_bpm,speed_kmh`, one line per stored
+/// sample, no resampling (DATA-05). Empty cells stay empty: a missing strap is
+/// not a 0, and a power or heart-rate sample carries no speed (ADR-0009).
 pub fn to_csv(samples: &[Sample]) -> String {
-    let mut out = String::from("t_ms,power_w,cadence_rpm,heart_rate_bpm\n");
+    let mut out = String::from("t_ms,power_w,cadence_rpm,heart_rate_bpm,speed_kmh\n");
     for s in samples {
         out.push_str(&format!(
-            "{},{},{},{}\n",
+            "{},{},{},{},{}\n",
             s.at.as_millis(),
             s.power.map_or(String::new(), |w| w.value().to_string()),
             s.cadence_rpm.map_or(String::new(), |c| c.to_string()),
             s.heart_rate_bpm.map_or(String::new(), |h| h.to_string()),
+            s.speed_kmh.map_or(String::new(), |v| v.to_string()),
         ));
     }
     out
@@ -64,6 +66,7 @@ mod tests {
             power: power.map(|p| Watt::new(p).unwrap()),
             cadence_rpm: Some(90),
             heart_rate_bpm: hr,
+            speed_kmh: None,
         }
     }
 
@@ -71,9 +74,31 @@ mod tests {
     fn csv_has_one_row_per_sample_and_no_invented_values() {
         let csv = to_csv(&[sample(1, Some(200), None), sample(2, Some(210), Some(150))]);
         let lines: Vec<_> = csv.lines().collect();
-        assert_eq!(lines[0], "t_ms,power_w,cadence_rpm,heart_rate_bpm");
-        assert_eq!(lines[1], "1000,200,90,");
-        assert_eq!(lines[2], "2000,210,90,150");
+        assert_eq!(
+            lines[0],
+            "t_ms,power_w,cadence_rpm,heart_rate_bpm,speed_kmh"
+        );
+        assert_eq!(lines[1], "1000,200,90,,");
+        assert_eq!(lines[2], "2000,210,90,150,");
+    }
+
+    /// A speed reading is a stored sample like any other; the CSV reproduces
+    /// its value and leaves the other metric cells empty (DATA-01, DATA-05,
+    /// ADR-0009).
+    #[test]
+    fn csv_carries_a_speed_sample_with_its_value() {
+        let speed = Sample {
+            seq: 3,
+            at: Millis::from_millis(3_000),
+            source: SourceId::new(DeviceId::new("csc"), Metric::Speed),
+            power: None,
+            cadence_rpm: None,
+            heart_rate_bpm: None,
+            speed_kmh: Some(34),
+        };
+        let csv = to_csv(&[speed]);
+        let lines: Vec<_> = csv.lines().collect();
+        assert_eq!(lines[1], "3000,,,,34");
     }
 
     #[test]

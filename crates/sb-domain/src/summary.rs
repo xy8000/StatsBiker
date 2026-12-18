@@ -731,6 +731,7 @@ mod tests {
             power: power.map(watts),
             cadence_rpm: cadence,
             heart_rate_bpm: heart_rate,
+            speed_kmh: None,
         }
     }
 
@@ -823,6 +824,40 @@ mod tests {
         assert_eq!(summary.max_power_w, Some(watts(202)));
         assert_eq!(summary.avg_cadence_rpm, Some(87));
         assert_eq!(summary.avg_heart_rate_bpm, Some(135));
+    }
+
+    /// A speed reading is stored raw (ADR-0009) but no v0.1 summary figure
+    /// uses it: it moves no average, no zone, no graph point and no duration
+    /// (DATA-02, DATA-04, DATA-14).
+    #[test]
+    fn a_speed_sample_changes_no_summary_figure() {
+        let mut samples = vec![
+            sample(1, 0, Some(200), Some(90), Some(140)),
+            sample(2, 1_000, Some(200), Some(90), Some(140)),
+        ];
+        let without = summarize_ride(
+            &record(header(200, 0), samples.clone(), vec![ended_by(2_000)]),
+            None,
+            true,
+        );
+        samples.push(Sample {
+            seq: 3,
+            at: Millis::from_millis(2_000),
+            source: SourceId::new(DeviceId::new("ble:csc"), Metric::Speed),
+            power: None,
+            cadence_rpm: None,
+            heart_rate_bpm: None,
+            speed_kmh: Some(34),
+        });
+        let with = summarize_ride(
+            &record(header(200, 0), samples, vec![ended_by(2_000)]),
+            None,
+            true,
+        );
+        assert_eq!(
+            with, without,
+            "a speed sample is stored, and the summary reads none of it"
+        );
     }
 
     #[test]

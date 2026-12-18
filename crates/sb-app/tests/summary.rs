@@ -50,6 +50,7 @@ fn sample(seq: u64, at_ms: i64, power: Option<u16>, heart_rate: Option<u8>) -> S
         power: power.map(watts),
         cadence_rpm: Some(90),
         heart_rate_bpm: heart_rate,
+        speed_kmh: None,
     }
 }
 

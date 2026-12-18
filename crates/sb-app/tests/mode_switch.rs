@@ -86,6 +86,7 @@ fn sample() -> SampleTick {
         power: Some(watts(200)),
         cadence_rpm: Some(90),
         heart_rate_bpm: None,
+        speed_kmh: None,
     }
 }
 

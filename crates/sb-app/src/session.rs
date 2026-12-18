@@ -670,6 +670,10 @@ impl RideCore {
                 power: tick.power,
                 cadence_rpm: tick.cadence_rpm,
                 heart_rate_bpm: tick.heart_rate_bpm,
+                // A speed sensor's reading is a sample like any other; the
+                // port already labels it `SourceId(device, Metric::Speed)`
+                // (DEV-02, DATA-01, ADR-0009).
+                speed_kmh: tick.speed_kmh,
             });
         }
         if batch.is_empty() {

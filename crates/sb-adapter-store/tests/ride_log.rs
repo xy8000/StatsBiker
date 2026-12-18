@@ -58,6 +58,7 @@ fn sample(seq: u64) -> Sample {
         power: Some(watts(200 + seq as u16)),
         cadence_rpm: Some(90),
         heart_rate_bpm: Some(150),
+        speed_kmh: None,
     }
 }
 
@@ -155,6 +156,44 @@ fn the_header_interventions_and_samples_survive_reopening_the_database() {
         after.content_hash, before_finalise.content_hash,
         "the hash covers the stored record values, so a new intervention changes it"
     );
+}
+
+/// A speed reading is stored with its value and survives a reopen; the rows
+/// that carry power or heart rate leave `speed_kmh` NULL (DEV-02, DATA-01,
+/// ADR-0009).
+#[test]
+fn a_speed_sample_round_trips_with_its_value_through_a_reopen() {
+    let dir = TempDir::new("speed-sample");
+    let path = db_path(&dir);
+    let ride = ride_id();
+    let speed = Sample {
+        seq: 4,
+        at: Millis::from_millis(4_000),
+        source: SourceId::new(DeviceId::new("ble:csc-1"), Metric::Speed),
+        power: None,
+        cadence_rpm: None,
+        heart_rate_bpm: None,
+        speed_kmh: Some(34),
+    };
+    {
+        let mut store = SqliteStore::open(&path).unwrap();
+        store.open_ride(&header()).unwrap();
+        store
+            .append(&ride, &[sample(1), sample(2), sample(3)])
+            .unwrap();
+        store.append(&ride, std::slice::from_ref(&speed)).unwrap();
+    }
+
+    let reopened = SqliteStore::open_in_data_dir(&dir.0).unwrap();
+    let stored = reopened.read(&ride).unwrap();
+    assert_eq!(stored, vec![sample(1), sample(2), sample(3), speed]);
+    assert_eq!(
+        stored[0].speed_kmh, None,
+        "a power/cadence/heart-rate sample carries no speed"
+    );
+    let record = reopened.read_record(&ride).unwrap().expect("stored ride");
+    assert_eq!(record.samples[3].source.metric, Metric::Speed);
+    assert_eq!(record.samples[3].speed_kmh, Some(34));
 }
 
 #[test]
@@ -368,7 +407,7 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 3, "migrations 1 to 3 are recorded in user_version");
+    assert_eq!(version, 4, "migrations 1 to 4 are recorded in user_version");
 
     let expected_headers = [
         ("ride_id", "TEXT"),
@@ -392,6 +431,7 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
         ("power_w", "INTEGER"),
         ("cadence_rpm", "INTEGER"),
         ("heart_rate_bpm", "INTEGER"),
+        ("speed_kmh", "INTEGER"),
     ];
     for (table, expected) in [
         ("ride_headers", &expected_headers[..]),
@@ -653,7 +693,10 @@ fn migration_3_widens_the_check_and_preserves_rows_index_and_triggers() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 3);
+    assert_eq!(
+        version, 4,
+        "the migration-2 database was carried past 3 to the current schema"
+    );
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -701,4 +744,85 @@ fn migration_3_widens_the_check_and_preserves_rows_index_and_triggers() {
         next_id >= 3,
         "the id sequence survived the rebuild: {next_id}"
     );
+}
+
+/// Upgrading a migration-3 database adds `ride_samples.speed_kmh` in place:
+/// the rows recorded before it read back with no speed, a speed reading
+/// appended afterwards keeps its value, the column's CHECK refuses a value
+/// outside 0..=255, and the insert-only trigger is still on the table
+/// (ADR-0009, ADR-0004, DATA-01).
+#[test]
+fn migration_4_adds_the_speed_column_and_keeps_existing_rows() {
+    let dir = TempDir::new("mig4");
+    let path = db_path(&dir);
+    let ride = ride_id();
+    {
+        let raw = Connection::open(&path).unwrap();
+        raw.execute_batch(concat!(
+            include_str!("../migrations/0001_settings.sql"),
+            "\n",
+            include_str!("../migrations/0002_ride_record.sql"),
+            "\n",
+            include_str!("../migrations/0003_intervention_step_count.sql"),
+        ))
+        .unwrap();
+        raw.execute(
+            "INSERT INTO ride_headers (ride_id, schema_version, started_at_ms, base_ftp_w, \
+             start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
+             start_mode_source) VALUES (?1, 1, 1766000000000, 250, 5, 0, 255, ?2, NULL, 'sim', \
+             'override')",
+            params![ride.as_str(), ZONE_MODEL],
+        )
+        .unwrap();
+        raw.execute(
+            "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, power_w, \
+             cadence_rpm, heart_rate_bpm) VALUES (?1, 1, 0, 'kickr', 'power', 200, 90, 150)",
+            [ride.as_str()],
+        )
+        .unwrap();
+        raw.pragma_update(None, "user_version", 3).unwrap();
+    }
+
+    let mut store = SqliteStore::open(&path).unwrap();
+    let record = store.read_record(&ride).unwrap().expect("ride kept");
+    assert_eq!(record.samples.len(), 1);
+    assert_eq!(
+        record.samples[0].speed_kmh, None,
+        "a row recorded before migration 4 reads back with no speed"
+    );
+    let speed = Sample {
+        seq: 2,
+        at: Millis::from_millis(1_000),
+        source: SourceId::new(DeviceId::new("csc"), Metric::Speed),
+        power: None,
+        cadence_rpm: None,
+        heart_rate_bpm: None,
+        speed_kmh: Some(34),
+    };
+    store.append(&ride, std::slice::from_ref(&speed)).unwrap();
+    assert_eq!(
+        store.read(&ride).unwrap(),
+        vec![record.samples[0].clone(), speed]
+    );
+
+    let raw = Connection::open(&path).unwrap();
+    let version: i64 = raw
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 4);
+    let err = raw
+        .execute(
+            "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, speed_kmh) \
+             VALUES (?1, 3, 2000, 'csc', 'speed', 300)",
+            [ride.as_str()],
+        )
+        .expect_err("300 km/h is outside the column's 0..=255 bound");
+    assert!(err.to_string().contains("CHECK constraint failed"), "{err}");
+    let err = raw
+        .execute(
+            "DELETE FROM ride_samples WHERE ride_id = ?1",
+            [ride.as_str()],
+        )
+        .expect_err("the insert-only trigger is still on the table");
+    assert!(err.to_string().contains("insert-only"), "{err}");
 }

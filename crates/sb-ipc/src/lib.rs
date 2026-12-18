@@ -37,6 +37,10 @@ pub struct SampleDto {
 }
 
 impl From<&sb_domain::Sample> for SampleDto {
+    // The projection deliberately carries no `speed_kmh`: this DTO is the row
+    // the live view plots (LIVE-01's ten numbers, LIVE-02's two axes, LIVE-10)
+    // and no v0.1 screen shows speed (ADR-0009). The reading is stored in the
+    // ride record and leaves the app through the export.
     fn from(s: &sb_domain::Sample) -> Self {
         Self {
             seq: s.seq,
