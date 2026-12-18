@@ -289,6 +289,22 @@ fn erg_to_sim_releases_once_writes_nothing_further_and_records_the_switch() {
                     to: ControlMode::Sim
                 }
             ),
+            // The SIM pause, resume, scale step and Next between the two
+            // switches record their own interventions (WKT-12, WKT-19): the
+            // ride time stays frozen through the pause and the 5 s lead-in
+            // (so it is 3_000 for all four) and Next carries the destination
+            // block index.
+            (3_000, 0, InterventionKind::Pause),
+            (3_000, 0, InterventionKind::Resume { lead_in_ms: 5_000 }),
+            (
+                3_000,
+                0,
+                InterventionKind::ScaleStep {
+                    step_count: 5,
+                    effective_ftp_w: watts(210),
+                }
+            ),
+            (3_000, 1, InterventionKind::NextBlock),
             (
                 3_000,
                 1,
@@ -377,6 +393,10 @@ fn the_switch_is_available_while_paused() {
     assert_eq!(
         interventions(&log, &ride),
         vec![
+            // The first pause, then both switches; each pause and the resume
+            // records its own row too (WKT-12). All five carry the frozen
+            // ride time 0.
+            (0, 0, InterventionKind::Pause),
             (
                 0,
                 0,
@@ -384,6 +404,8 @@ fn the_switch_is_available_while_paused() {
                     to: ControlMode::Sim
                 }
             ),
+            (0, 0, InterventionKind::Resume { lead_in_ms: 5_000 }),
+            (0, 0, InterventionKind::Pause),
             (
                 0,
                 0,

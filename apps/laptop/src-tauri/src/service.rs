@@ -558,22 +558,31 @@ impl Shell {
         Ok(self.publish(dto))
     }
 
-    /// `pause` (LIVE-12): 20 % of the current target, the clock frozen.
+    /// `pause` (LIVE-12): 20 % of the current target, the clock frozen. One
+    /// `Pause` intervention is stored at the frozen ride time and block index;
+    /// a second pause while paused is a no-op and stores nothing (WKT-12).
     pub fn pause(&self) -> Result<SessionStateDto, ErrorDto> {
         self.update_ride(|host, ports| host.pause(ports))
     }
 
     /// `resume` (LIVE-12): the full target immediately and the 5 s lead-in.
+    /// One `Resume { lead_in_ms }` intervention is stored at `Continue`, the
+    /// ride time still frozen at the value the pause stopped at (WKT-12).
     pub fn resume(&self) -> Result<SessionStateDto, ErrorDto> {
         self.update_ride(|host, ports| host.resume(ports))
     }
 
-    /// `next_block` (WKT-12): forward only, refused on the last block.
+    /// `next_block` (WKT-12): forward only, refused on the last block. One
+    /// `NextBlock` intervention is stored carrying the destination block
+    /// index; a refused `Next` stores nothing.
     pub fn next_block(&self) -> Result<SessionStateDto, ErrorDto> {
         self.update_ride(|host, ports| host.next_block(ports))
     }
 
     /// `step_scale` (WKT-19, WKT-29): one press of the in-ride scale stepper.
+    /// One `ScaleStep { step_count, effective_ftp_w }` intervention is stored
+    /// per change (§8.9 Record); a zero step, a step clamped at the bound and
+    /// a step while paused store nothing.
     pub fn step_scale(&self, delta: i16) -> Result<SessionStateDto, ErrorDto> {
         self.update_ride(|host, ports| host.step_scale(ports, delta))
     }
