@@ -101,6 +101,14 @@ pub fn step_scale(state: State<'_, AppState>, delta: i16) -> Result<SessionState
 }
 
 #[tauri::command]
+pub fn set_control_mode(
+    state: State<'_, AppState>,
+    mode: String,
+) -> Result<SessionStateDto, ErrorDto> {
+    state.0.set_control_mode(&mode)
+}
+
+#[tauri::command]
 pub fn finish_ride(state: State<'_, AppState>) -> Result<SummaryDto, ErrorDto> {
     state.0.finish_ride()
 }

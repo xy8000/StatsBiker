@@ -18,6 +18,7 @@ import homeFixture from "../tests/fixtures/home-state.json";
 import libraryFixture from "../tests/fixtures/workout-library.json";
 import preRideFixture from "../tests/fixtures/pre-ride-check.json";
 import sessionFixture from "../tests/fixtures/session-state.json";
+import noticeFixture from "../tests/fixtures/session-state-notice.json";
 import summaryFixture from "../tests/fixtures/summary.json";
 import { POLL_INTERVAL_MS, SbAppShell } from "./app";
 import { t } from "./copy/strings";
@@ -86,11 +87,31 @@ function liveBackend(): LiveBackend {
       case "save_settings":
         return Promise.resolve(structuredClone(preRideFixture) as unknown as PreRideDto);
       case "go": {
-        backend.session = { ...backend.session, state: "running", paused: false, inLeadIn: false };
+        const mode = args?.controlMode === "sim" ? "sim" : "erg";
+        backend.session = {
+          ...backend.session,
+          state: "running",
+          paused: false,
+          inLeadIn: false,
+          controlMode: mode,
+          enforcing: mode === "erg",
+          writtenTargetW: mode === "erg" ? backend.session.targetW : null
+        };
         return Promise.resolve(structuredClone(backend.session));
       }
       case "session_state":
         return Promise.resolve(structuredClone(backend.session));
+      case "set_control_mode": {
+        const mode = args?.mode === "sim" ? "sim" : "erg";
+        backend.session = {
+          ...backend.session,
+          controlMode: mode,
+          enforcing: mode === "erg",
+          setpoint: mode === "erg" ? "requested" : "idle",
+          writtenTargetW: mode === "erg" ? backend.session.targetW : null
+        };
+        return Promise.resolve(structuredClone(backend.session));
+      }
       case "pause": {
         backend.session = {
           ...backend.session,
@@ -229,6 +250,28 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
       session.plan?.blocks[session.blockIndex ?? 0]?.label
     );
 
+    // The in-ride ERG↔SIM switch (WKT-18, §8.8): the SegmentedControl's
+    // `mode` action calls `set_control_mode` and the screen follows the
+    // returned snapshot. GO carried the pre-ride SIM override, so the ride
+    // starts in SIM; switch to ERG and back to SIM.
+    const modeSwitch = (): Element | null =>
+      shell.querySelector("sb-screen-workout sb-segmented-control");
+    expect(modeSwitch()?.getAttribute("data-mode")).toBe("sim");
+    click(modeSwitch()?.querySelector('[data-option="erg"]') ?? null);
+    await flush();
+    expect(backend.calls[backend.calls.length - 1]).toEqual({
+      command: "set_control_mode",
+      args: { mode: "erg" }
+    });
+    expect(modeSwitch()?.getAttribute("data-mode")).toBe("erg");
+    click(modeSwitch()?.querySelector('[data-option="sim"]') ?? null);
+    await flush();
+    expect(backend.calls[backend.calls.length - 1]).toEqual({
+      command: "set_control_mode",
+      args: { mode: "sim" }
+    });
+    expect(modeSwitch()?.getAttribute("data-mode")).toBe("sim");
+
     // Pause → `pause`, then the paused card's Continue → `resume`.
     click(shell.querySelector(".sb-bottom-bar-two-action__slot-primary"));
     await flush();
@@ -272,6 +315,41 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     click(shell.querySelector("sb-screen-summary sb-button-primary"));
     await flush();
     expect(shell.querySelector("sb-screen-summary")).toBeNull();
+  });
+
+  it("maps the notice Sim slot to the same ERG → SIM switch (ACT-02)", async () => {
+    const backend = liveBackend();
+    backend.session = structuredClone(noticeFixture) as unknown as SessionStateDto;
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+
+    // The actionable notice's 8 s announcement is open with the two fixed
+    // slots; nothing has been sent for it yet.
+    const dialog = shell.querySelector("sb-notice-dialog");
+    expect(dialog).not.toBeNull();
+    expect(commands(backend.calls)).not.toContain("set_control_mode");
+    expect(commands(backend.calls)).not.toContain("pause");
+
+    // The fixed `Sim` slot makes the same switch as the segmented control.
+    click(dialog?.querySelector('[data-slot="sim"]') ?? null);
+    await flush();
+    expect(backend.calls[backend.calls.length - 1]).toEqual({
+      command: "set_control_mode",
+      args: { mode: "sim" }
+    });
+    expect(backend.session.controlMode).toBe("sim");
+    expect(backend.session.enforcing).toBe(false);
+    expect(
+      shell.querySelector<HTMLElement>("sb-screen-workout sb-segmented-control")?.getAttribute(
+        "data-mode"
+      )
+    ).toBe("sim");
+    // One switch, no pause and no leave: the ride keeps recording.
+    const after = commands(backend.calls);
+    expect(after.filter((command) => command === "set_control_mode")).toHaveLength(1);
+    expect(after).not.toContain("pause");
+    expect(after).not.toContain("finish_ride");
   });
 
   it("guards the mid-workout leave at the wide exit: warns, keeps recording until confirm, never discards", async () => {

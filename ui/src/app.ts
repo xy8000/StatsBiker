@@ -43,6 +43,7 @@ import {
   resume,
   rideSummary,
   sessionState,
+  setControlMode,
   setTransport,
   stepScale,
   toErrorDto,
@@ -687,7 +688,7 @@ export class SbAppShell extends SbElement {
   /** The wrapper behind one workout-screen action name, or null if none. */
   private rideCommandFor(
     name: unknown,
-    detail: { delta?: unknown }
+    detail: { delta?: unknown; mode?: unknown; controlMode?: unknown }
   ): (() => Promise<SessionStateDto>) | null {
     if (this.#mounted !== "workout") return null;
     const actions = Workout.WORKOUT_ACTIONS;
@@ -702,6 +703,15 @@ export class SbAppShell extends SbElement {
         return () => stepScale(scaleDelta(detail.delta, 1));
       case actions.scaleDown:
         return () => stepScale(scaleDelta(detail.delta, -1));
+      case actions.mode: {
+        // The in-ride ERG↔SIM switch (WKT-18, §8.8): the SegmentedControl's
+        // `mode` action carries the requested mode.
+        const mode = controlModeOf(detail);
+        return mode === null ? null : () => setControlMode(mode);
+      }
+      case actions.sim:
+        // The notice `Sim` slot (ACT-02): the same ERG → SIM switch.
+        return () => setControlMode("sim");
       default:
         return null;
     }
@@ -753,7 +763,10 @@ export class SbAppShell extends SbElement {
         void this.runFinish();
         return;
       }
-      const command = this.rideCommandFor(name, detail as { delta?: unknown });
+      const command = this.rideCommandFor(
+        name,
+        detail as { delta?: unknown; mode?: unknown; controlMode?: unknown }
+      );
       if (command !== null) {
         void this.runRideCommand(command);
         return;
@@ -856,6 +869,15 @@ function restoreAttribute(element: HTMLElement, name: string, value: string | nu
  */
 function scaleDelta(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+/**
+ * The control mode one `mode` action asks for (WKT-18): the detail's `mode`
+ * (the screen's re-emit), else its `controlMode`; anything else is null.
+ */
+function controlModeOf(detail: { mode?: unknown; controlMode?: unknown }): GoControlMode | null {
+  const value = detail.mode ?? detail.controlMode;
+  return value === "erg" || value === "sim" ? value : null;
 }
 
 if (!customElements.get("sb-app-shell")) {

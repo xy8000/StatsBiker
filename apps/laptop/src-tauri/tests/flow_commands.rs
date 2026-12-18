@@ -19,9 +19,9 @@ use std::time::{Duration, Instant};
 use sb_adapter_sim::SimTrainer;
 use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
-use sb_domain::{ControlMode, RideId, StartModeSource};
+use sb_domain::{ControlMode, InterventionKind, RideId, StartModeSource};
 use sb_ipc::SaveSettingsDto;
-use sb_ports::{ClockPort, RideLogPort};
+use sb_ports::{Capabilities, ClockPort, RideLogPort};
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::ManualClock;
 
@@ -337,6 +337,184 @@ fn go_requesting_the_carried_mode_is_recorded_as_carried() {
 }
 
 #[test]
+fn the_mid_workout_switch_releases_on_sim_and_reapplies_the_target_on_erg() {
+    let (dir, shell, clock) = world("mode-switch", SLOW_TICK);
+    shell.pair_trainer(50).expect("the simulator pairs");
+    shell
+        .choose_workout("starter-over-under-3x12")
+        .expect("choose");
+    let running = shell.go(None).expect("GO starts the ride");
+    assert_eq!(running.control_mode, "erg");
+    assert!(running.enforcing);
+    assert_eq!(running.written_target_w, Some(110), "55 % of 200 W");
+    assert!(running.block_count > 1, "the starter has several blocks");
+    let ride_id = RideId::new(running.ride_id.expect("GO opens the ride")).unwrap();
+
+    // Two 1 Hz samples before the switch: recording is in flight.
+    assert_eq!(shell.pump(1).expect("first sample"), 1);
+    clock.advance_ms(1_000);
+    assert_eq!(shell.pump(1).expect("second sample"), 1);
+
+    // An unknown mode word is refused before anything is written and the
+    // ride stays in ERG.
+    let refused = shell.set_control_mode("spin").unwrap_err();
+    assert!(!refused.retryable);
+    assert!(
+        refused.message.contains("erg") && refused.message.contains("sim"),
+        "the refusal names the two modes: {}",
+        refused.message
+    );
+    assert_eq!(shell.session_state().control_mode, "erg");
+
+    // ERG → SIM: one release; the target stays on screen as the reference,
+    // nothing is enforced and the ride keeps running.
+    let sim = shell.set_control_mode("sim").expect("the switch to SIM");
+    assert_eq!(sim.state, "running");
+    assert_eq!(sim.control_mode, "sim");
+    assert!(!sim.enforcing);
+    assert_eq!(sim.setpoint, "idle");
+    assert_eq!(sim.target_w, Some(110), "the target stays as a reference");
+    assert_eq!(sim.written_target_w, None, "the setpoint was released");
+    assert_eq!(sim.samples, 2, "no sample is dropped by the switch");
+
+    // The released simulator holds no target: the next work sample carries no
+    // power (the trainer follows simulated resistance), yet recording goes on.
+    clock.advance_ms(1_000);
+    assert_eq!(shell.pump(1).expect("a SIM sample appends"), 1);
+    assert_eq!(shell.session_state().samples, 3);
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let samples = store.read(&ride_id).expect("the samples read back");
+    assert_eq!(samples.len(), 3, "the SIM sample was recorded");
+    assert!(
+        samples[..2].iter().all(|sample| sample.power.is_some()),
+        "harness check: the ERG samples carried power"
+    );
+    assert_eq!(
+        samples[2].power, None,
+        "the released simulator drives no target"
+    );
+
+    // Pause, resume, Next and a scale step in SIM all leave the setpoint
+    // released: the answer's writtenTargetW stays null.
+    let paused = shell.pause().expect("pause in SIM");
+    assert!(paused.paused);
+    assert_eq!(paused.written_target_w, None);
+    clock.advance_ms(1_000);
+    let resumed = shell.resume().expect("resume in SIM");
+    assert!(resumed.in_lead_in);
+    assert_eq!(resumed.written_target_w, None);
+    clock.advance_ms(5_000);
+    let cleared = shell.tick().expect("the lead-in clears");
+    assert!(!cleared.in_lead_in);
+
+    let next = shell.next_block().expect("Next in SIM advances the block");
+    assert_eq!(next.block_index, Some(1));
+    assert_eq!(next.written_target_w, None, "Next in SIM writes nothing");
+    let scaled = shell.step_scale(5).expect("the scale steps in SIM");
+    assert_eq!(scaled.scale_percent, 105);
+    assert_eq!(
+        scaled.written_target_w, None,
+        "a SIM scale step writes nothing"
+    );
+    let target = scaled
+        .target_w
+        .expect("block 1 has a target at the new scale");
+
+    // SIM → ERG: the target the plan calls for now, against the effective
+    // FTP in force (WKT-19), is written and held.
+    let erg = shell.set_control_mode("erg").expect("the switch to ERG");
+    assert_eq!(erg.control_mode, "erg");
+    assert!(erg.enforcing);
+    assert_eq!(erg.target_w, Some(target));
+    assert_eq!(erg.written_target_w, Some(target));
+
+    // The stored record carries both ModeSwitch interventions with a ride
+    // time and block index, and its start mode is still what the ride began
+    // in (WKT-17, WKT-18).
+    let record = store
+        .read_record(&ride_id)
+        .expect("the ride record reads back")
+        .expect("the ride is stored");
+    assert_eq!(record.header.start_mode, ControlMode::Erg);
+    let switches: Vec<(i64, u32, ControlMode)> = record
+        .interventions
+        .iter()
+        .filter_map(|row| match row.kind {
+            InterventionKind::ModeSwitch { to } => Some((row.at.as_millis(), row.block_index, to)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(switches.len(), 2, "one intervention per switch");
+    assert_eq!(switches[0].2, ControlMode::Sim);
+    assert_eq!(switches[0].1, 0, "ERG → SIM in block 0");
+    assert_eq!(switches[1].2, ControlMode::Erg);
+    assert_eq!(switches[1].1, 1, "SIM → ERG in block 1");
+    assert!(
+        switches[0].0 < switches[1].0,
+        "the ride time moves between the two switches"
+    );
+
+    let _ = shell.finish_ride();
+    shell.shutdown();
+}
+
+#[test]
+fn sim_is_refused_when_the_trainer_has_no_simulation_control() {
+    let dir = DataDir::new("mode-capability");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let clock_port: Arc<dyn ClockPort + Send + Sync> = clock;
+    let runtime = Runtime {
+        clock: clock_port,
+        log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens"),
+        trainer: Box::new(SimTrainer::new().with_capabilities(Capabilities {
+            control: true,
+            simulation: false,
+            power: true,
+            cadence: true,
+        })),
+        library: WorkoutLibrary::starter(),
+    };
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+    shell.pair_trainer(50).expect("the simulator pairs");
+    shell
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose");
+    let running = shell.go(None).expect("GO starts the ride");
+    let ride_id = RideId::new(running.ride_id.expect("GO opens the ride")).unwrap();
+
+    // §8.8 rule 5: capability is checked, not assumed — the trainer without
+    // simulation control refuses SIM with the reason and the ride stays ERG.
+    let refused = shell.set_control_mode("sim").unwrap_err();
+    assert!(!refused.retryable);
+    assert!(
+        refused.message.contains("simulation"),
+        "the refusal names the missing capability: {}",
+        refused.message
+    );
+    let still = shell.session_state();
+    assert_eq!(still.control_mode, "erg");
+    assert!(still.enforcing);
+    assert_eq!(still.setpoint, "requested");
+    assert!(still.written_target_w.is_some());
+
+    // The refused switch is not recorded as an intervention.
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&ride_id)
+        .expect("the ride record reads back")
+        .expect("the ride is stored");
+    assert!(
+        !record
+            .interventions
+            .iter()
+            .any(|row| matches!(row.kind, InterventionKind::ModeSwitch { .. })),
+        "a refused switch leaves no ModeSwitch intervention"
+    );
+    let _ = shell.finish_ride();
+    shell.shutdown();
+}
+
+#[test]
 fn a_tick_clears_the_resume_lead_in() {
     let (_dir, shell, clock) = world("lead-in", SLOW_TICK);
     shell.pair_trainer(50).expect("the simulator pairs");
@@ -401,6 +579,10 @@ fn commands_in_the_wrong_state_return_non_retryable_english_errors() {
         ("resume", shell.resume().unwrap_err()),
         ("next_block", shell.next_block().unwrap_err()),
         ("step_scale", shell.step_scale(1).unwrap_err()),
+        (
+            "set_control_mode",
+            shell.set_control_mode("sim").unwrap_err(),
+        ),
         ("finish_ride", shell.finish_ride().unwrap_err()),
         ("ride_summary", shell.ride_summary().unwrap_err()),
         ("pre_ride_check", shell.pre_ride_check().unwrap_err()),

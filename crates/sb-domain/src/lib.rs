@@ -31,7 +31,7 @@ pub mod zone;
 pub use device::{DeviceId, DeviceState, Metric, SourceId};
 pub use error::DomainError;
 pub use mode::ControlMode;
-pub use pause::{PAUSE_STEP_DOWN_PERCENT, Pause, PauseEvent, RESUME_LEAD_IN, Resume};
+pub use pause::{PAUSE_STEP_DOWN_PERCENT, Pause, PauseEvent, RESUME_LEAD_IN, Resume, stepped_down};
 pub use plan::{
     Block, MAX_REPEATS, MIN_REPEATS, Plan, RepeatGroup, Segment, SegmentKind, TargetSpec,
     TemplatePart, WorkoutId, WorkoutTemplate, build_plan, resolve_block,
