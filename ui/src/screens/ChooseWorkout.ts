@@ -296,11 +296,6 @@ export class ScreenChooseWorkout extends SbElement {
     return this.#libraryError;
   }
 
-  set libraryError(value: LibraryError | null) {
-    this.#libraryError = value;
-    this.requestRender();
-  }
-
   /** The row whose detail block is open, or null. */
   get activeWorkoutId(): string | null {
     return this.#activeId;

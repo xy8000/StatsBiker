@@ -540,10 +540,10 @@ describe("choose screen actions", () => {
 
   it("the library-error dialog shows the count only and leaves the library visible (WKT-13)", async () => {
     installTransport();
-    const screen = await renderDto(libraryFixture());
-
-    screen.libraryError = { failedCount: 4, loadedCount: 4 };
-    await flush();
+    const dto = libraryFixture();
+    dto.failedCount = 4;
+    dto.loadedCount = 4;
+    const screen = await renderDto(dto);
 
     const scrim = screen.querySelector<HTMLElement>(".sb-screen-choose-workout__scrim");
     expect(scrim?.hidden).toBe(false);
