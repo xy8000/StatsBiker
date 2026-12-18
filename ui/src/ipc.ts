@@ -209,6 +209,21 @@ export const stepScale = (delta: number) =>
   invoke<SessionStateDto>("step_scale", { delta });
 
 /**
+ * Reopen a standing notice's announcement as a fresh occurrence (NTC-01): a
+ * tap on the standing row asks the core to move the record's `raisedAtMs` to
+ * the ride's elapsed time and set `clearsAtMs = raisedAtMs + 8000`, so the
+ * dialog opens again with its own 8 s. While the announcement is still
+ * visible the deadline is fixed (the answer keeps it); an unknown or resolved
+ * notice id is refused with a non-retryable `ErrorDto`.
+ *
+ * The Tauri command's parameter is named `notice_id`, so the invoke payload
+ * is `{ noticeId }`, matching the `reopen` action detail of the 04 Workout
+ * screen.
+ */
+export const reopenNotice = (noticeId: string) =>
+  invoke<SessionStateDto>("reopen_notice", { noticeId });
+
+/**
  * End and finalise the running ride (WKT-22, DATA-02, PLT-16): the core
  * finalises the stored record once, stops its tick thread and answers with
  * the summary computed from the ride. Idempotent — a second call returns the

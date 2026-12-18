@@ -128,6 +128,22 @@ function liveBackend(): LiveBackend {
         };
         return Promise.resolve(structuredClone(backend.session));
       }
+      case "reopen_notice": {
+        const noticeId = typeof args?.noticeId === "string" ? args.noticeId : "";
+        const notices = backend.session.live?.notices ?? [];
+        const open = notices.find(
+          (notice) => notice.id === noticeId && notice.state !== "resolved"
+        );
+        if (open === undefined) {
+          return Promise.reject({
+            message: `no open notice with id ${noticeId}`,
+            retryable: false
+          });
+        }
+        open.raisedAtMs = backend.session.elapsedMs;
+        open.clearsAtMs = open.raisedAtMs + 8000;
+        return Promise.resolve(structuredClone(backend.session));
+      }
       case "finish_ride": {
         backend.finished = structuredClone(summaryFixture) as unknown as SummaryDto;
         backend.session = { ...backend.session, state: "idle", paused: false, inLeadIn: false };
@@ -352,6 +368,62 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     await flush();
     expect(commands(backend.calls)).toContain("finish_ride");
     expect(shell.querySelector("sb-screen-summary")).not.toBeNull();
+  });
+
+  it("reopens the standing notice from the standing row: one reopen_notice and the dialog returns (NTC-01)", async () => {
+    const backend = liveBackend();
+    const session = structuredClone(sessionFixture) as unknown as SessionStateDto;
+    if (session.live === null || session.live === undefined) {
+      throw new Error("the session fixture carries the live readout");
+    }
+    // The condition outlasts its 8 s announcement: raised 10 s ago, cleared
+    // 2 s ago, standing.
+    session.live.notices = [
+      {
+        id: "erg-target-not-taken",
+        severity: "warning",
+        tone: false,
+        phase: "work",
+        title: "ERG target not taken",
+        body: "The trainer accepted the target but power did not follow for 28 s.",
+        actionability: "actionable",
+        actions: ["pause", "sim"],
+        raisedAtMs: session.elapsedMs - 10_000,
+        clearsAtMs: session.elapsedMs - 2_000,
+        standing: true,
+        state: "raised"
+      }
+    ];
+    backend.session = session;
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+
+    // The announcement has cleared: no dialog, the standing row is in the
+    // gauge's band.
+    expect(
+      shell.querySelector<HTMLElement>(".sb-screen-workout__notice-shell")?.hidden
+    ).toBe(true);
+    const row = shell.querySelector("sb-screen-workout .sb-screen-workout__notice-row");
+    expect(row).not.toBeNull();
+
+    // The row tap: the screen re-emits `reopen { noticeId }`, the shell calls
+    // `reopen_notice { noticeId }` once and hands the fresh snapshot to the
+    // screen, which opens the announcement again.
+    click(row?.querySelector("button") ?? null);
+    await flush();
+
+    const reopenCalls = backend.calls.filter((call) => call.command === "reopen_notice");
+    expect(reopenCalls).toHaveLength(1);
+    expect(reopenCalls[0]?.args).toEqual({ noticeId: "erg-target-not-taken" });
+    expect(
+      shell.querySelector<HTMLElement>(".sb-screen-workout__notice-shell")?.hidden
+    ).toBe(false);
+    const dialog = shell.querySelector("sb-notice-dialog");
+    expect(dialog).not.toBeNull();
+    expect(dialog?.querySelector(".sb-notice-dialog__title")?.textContent).toBe(
+      "ERG target not taken"
+    );
   });
 
   it("routes to the summary when the session stops running and the summary DTO is available", async () => {

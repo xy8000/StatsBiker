@@ -94,8 +94,8 @@
 //     for a fresh announcement occurrence (one `sb-action { name: "reopen",
 //     noticeId }` re-emit); its scrim tap (`dismiss`) closes the dialog for
 //     that occurrence only, and the badge reopens a running announcement.
-//     The standing-row `reopen` request is emitted for the shell; BE-06 has
-//     no reopen command yet (recorded follow-up).
+//     The standing-row `reopen` request is re-emitted for the shell, which
+//     calls `reopen_notice { noticeId }` (BE-11 follow-up, NTC-01).
 //
 // The wide L03 Ride composition (UI-20; `data-layout="wide"` when
 // ScreenContext.wide — the same screen module, the same DTO and the same
