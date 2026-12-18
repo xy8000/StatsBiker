@@ -138,7 +138,6 @@ than being guessed at:
   "name": "My Threshold 4 x 8",
   "description": "Four eight-minute threshold blocks.",
   "sport": "bike",
-  "ftp_ref_w": 280,
   "starter": false,
   "slot_minutes": null,
   "segments": [
@@ -161,7 +160,6 @@ than being guessed at:
 | `name` | required, display name |
 | `description` | optional, one line for the library row |
 | `sport` | required, `bike` |
-| `ftp_ref_w` | optional, reference FTP in watts (parsed; v0.1 resolves `% FTP` against the athlete's FTP only) |
 | `starter`, `slot_minutes` | optional; a starter row groups under its slot (30 / 60 / 90 / 120) |
 | `segments` | required, ordered list of a **segment** or a **repeat group** |
 | segment | `type` (`warmup` · `work` · `recovery` · `steady` · `cooldown`), `duration_s` (> 0, seconds), `target`, optional `label`, `cadence_rpm` (20–200) |
