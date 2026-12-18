@@ -340,7 +340,7 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
 });
 
 describe("summaryGraphScene — the L04 summary graph (UI-21)", () => {
-  const ride: LiveSample[] = [
+  const ride: LiveSampleDto[] = [
     { tMs: 0, powerW: 142, heartRateBpm: 121 },
     { tMs: 600_000, powerW: 204, heartRateBpm: 146 },
     { tMs: 1_500_000, powerW: 207, heartRateBpm: 151 },
@@ -425,7 +425,7 @@ describe("summaryGraphScene — the L04 summary graph (UI-21)", () => {
   });
 
   it("draws the power trace alone when the ride has no heart-rate series", () => {
-    const noHr: LiveSample[] = ride.map((sample) => ({ ...sample, heartRateBpm: null }));
+    const noHr: LiveSampleDto[] = ride.map((sample) => ({ ...sample, heartRateBpm: null }));
     const scene = summaryGraphScene({ samples: noHr, totalMs: 3_000_000 }, RIDE_GRAPH_FALLBACK_WIDTH);
     const axes = scene.options.axes ?? [];
     expect(axes.map((axis) => axis.scale)).toEqual(["x", "power"]);
@@ -442,7 +442,7 @@ describe("summaryGraphScene — the L04 summary graph (UI-21)", () => {
     expect(scene.data).toHaveLength(3);
     // Points with a non-finite or negative time are dropped; only time, power
     // and heart rate enter the graph's columns.
-    const dirty: LiveSample[] = [
+    const dirty: LiveSampleDto[] = [
       { tMs: Number.NaN, powerW: 1, heartRateBpm: null },
       { tMs: -5, powerW: 1, heartRateBpm: null },
       { tMs: 1_000, powerW: 150, heartRateBpm: 130 }
