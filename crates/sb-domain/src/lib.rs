@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 
 pub mod connection_log;
+pub mod date;
 pub mod device;
 pub mod error;
 pub mod execution;
@@ -36,6 +37,7 @@ pub mod workout;
 pub mod zone;
 
 pub use connection_log::{CONNECTION_LOG_FORMAT_VERSION, ConnectionLogEntry, ConnectionLogEvent};
+pub use date::CalendarDate;
 pub use device::{DeviceId, DeviceState, Metric, SourceId, SourcePriority, resolve_source};
 pub use error::DomainError;
 pub use execution::{

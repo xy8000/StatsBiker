@@ -208,14 +208,24 @@ export class ScreenHome extends SbElement {
     }
 
     // The planned-today entry (WKT-20): the first entry, marked when it is the
-    // DTO's preselectedId (§8.6).
+    // DTO's preselectedId (§8.6). An entry whose template is gone from the
+    // library stays listed as `Unavailable` and carries no action — it is
+    // shown, never choosable (BE-24).
     const entry = dto.plannedToday[0] ?? null;
     if (entry !== null) {
-      const preselected = dto.preselectedId !== null && entry.workoutId === dto.preselectedId;
+      const preselected =
+        entry.available && dto.preselectedId !== null && entry.workoutId === dto.preselectedId;
+      parts.plannedTile.action = entry.available ? HOME_ACTIONS.openPlanned : "";
       parts.plannedTile.applyProps({
         title: entry.name,
-        meta: `${t("screens.home.today")} · ${formatDuration(entry.durationS * 1000)}`,
-        status: preselected ? t("screens.home.preselected") : ""
+        meta: entry.available
+          ? `${t("screens.home.today")} · ${formatDuration(entry.durationS * 1000)}`
+          : t("screens.home.today"),
+        status: !entry.available
+          ? t("screens.home.unavailable")
+          : preselected
+            ? t("screens.home.preselected")
+            : ""
       });
     }
 

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use sb_app::{
-    Capabilities, LibraryListing, LiveReadout, PreRideView, READ_ONLY_TRAINER_REASON,
+    Capabilities, LibraryListing, LiveReadout, PlannedRow, PreRideView, READ_ONLY_TRAINER_REASON,
     RepeatControl, RideSignal, SessionSnapshot, WorkoutLibrary, WorkoutRow,
 };
 use sb_domain::{
@@ -265,6 +265,12 @@ pub struct WorkoutLibraryDto {
 
 /// One planned workout entry (WKT-20): a template scheduled on a date, with
 /// the thumbnail profile its row draws (WKT-03, WKT-05).
+///
+/// `available` is `false` when the entry's template is no longer in the
+/// library (the file was deleted, WKT-01): the entry is **listed, never
+/// dropped** (WKT-20) — with `name` set to its workout id, `durationS` and
+/// `blockCount` zero and an empty `profile` — and it is not choosable (the
+/// UI renders it inert). Every other field describes the template.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -273,6 +279,9 @@ pub struct PlannedEntryDto {
     pub name: String,
     /// The local calendar date of the planned session, `YYYY-MM-DD`.
     pub date: String,
+    /// Whether the entry's template is in the library; `false` keeps the
+    /// entry listed as unavailable, not dropped.
+    pub available: bool,
     pub duration_s: u32,
     pub block_count: usize,
     pub profile: WorkoutProfileDto,
@@ -389,8 +398,10 @@ pub struct HomeDto {
     /// first planned entry, else the last workout ridden, else the first
     /// template in the library (§8.6).
     pub preselected_id: Option<String>,
-    /// Planned workouts dated today (WKT-20), ordered by date; the first is
-    /// the planned entry the home screen offers.
+    /// Planned workouts dated today (WKT-20), taken from the today-forward
+    /// planned list and ordered by date with a stable order inside the day;
+    /// the first is the planned entry the home screen offers. An entry whose
+    /// template is missing stays listed with `available: false`.
     pub planned_today: Vec<PlannedEntryDto>,
     /// The remembered devices (DEV-11), one line each; they are `ready`
     /// before the first tap when the three-tap path holds.
@@ -1249,19 +1260,40 @@ pub fn workout_summary_dto(
     }
 }
 
-/// One planned entry from its template (WKT-20) on a `YYYY-MM-DD` date, with
-/// the same profile the library row carries (WKT-03, WKT-05).
-pub fn planned_entry_dto(template: &WorkoutTemplate, date: &str, ftp: Watt) -> PlannedEntryDto {
-    let plan = template
-        .default_plan()
-        .expect("a validated template builds its default plan");
-    PlannedEntryDto {
-        workout_id: template.id.as_str().to_owned(),
-        name: template.name.clone(),
-        date: date.to_owned(),
-        duration_s: plan.total_duration_s,
-        block_count: plan.blocks.len(),
-        profile: profile_dto(&plan, template, ftp),
+/// One planned entry from the list (WKT-20) with the profile its row draws
+/// (WKT-03, WKT-05). The template is resolved against `library`: when it is
+/// missing the entry is still rendered — `available: false`, its workout id as
+/// the name, zero duration/blocks and an empty profile — so a deleted template
+/// stays listed as unavailable instead of disappearing.
+pub fn planned_entry_dto(row: &PlannedRow, library: &WorkoutLibrary, ftp: Watt) -> PlannedEntryDto {
+    match row.template(library) {
+        Some(template) => {
+            let plan = template
+                .default_plan()
+                .expect("a validated template builds its default plan");
+            PlannedEntryDto {
+                workout_id: row.workout_id.as_str().to_owned(),
+                name: template.name.clone(),
+                date: row.date.to_string(),
+                available: true,
+                duration_s: plan.total_duration_s,
+                block_count: plan.blocks.len(),
+                profile: profile_dto(&plan, template, ftp),
+            }
+        }
+        None => PlannedEntryDto {
+            workout_id: row.workout_id.as_str().to_owned(),
+            name: row.workout_id.as_str().to_owned(),
+            date: row.date.to_string(),
+            available: false,
+            duration_s: 0,
+            block_count: 0,
+            profile: WorkoutProfileDto {
+                blocks: Vec::new(),
+                repeat: None,
+                ftp_w: ftp.value(),
+            },
+        },
     }
 }
 

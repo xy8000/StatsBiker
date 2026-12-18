@@ -22,7 +22,10 @@
 //!   [`RememberedDevicesPort`](sb_ports::RememberedDevicesPort) (BE-17,
 //!   DEV-11);
 //! * **migration 10** adds the one-row `library_seed` marker behind the
-//!   one-time seeding of the starter template files (BE-23, WKT-24, Q22 = a).
+//!   one-time seeding of the starter template files (BE-23, WKT-24, Q22 = a);
+//! * **migration 11** adds the typed `planned_entries` table and the one-row
+//!   `last_ridden` value behind
+//!   [`PlannedEntryPort`](sb_ports::PlannedEntryPort) (BE-24, WKT-20, §8.10).
 //!
 //! The template folder lives beside the database: `<data-dir>/workouts/*.json`
 //! is the library (WKT-01, Q21 = a) and [`TemplateFolder`] reads it behind
@@ -38,6 +41,7 @@
 #![forbid(unsafe_code)]
 
 mod db;
+mod planned;
 mod remembered;
 mod ride;
 mod settings;
