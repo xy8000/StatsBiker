@@ -10,10 +10,11 @@
 //! migration 3 (widening `ride_interventions.step_count` to the ride's step
 //! count `d` range), migration 4 (the `ride_samples.speed_kmh` column of
 //! ADR-0009), migration 5 (the per-metric `source_priority` table and the
-//! `source_switch` intervention of BE-16) and migration 6 (the
-//! `remembered_devices` table of BE-17); BE-24 adds planned entries with a
-//! later migration. Each is a new numbered `migrations/NNNN_*.sql` file plus
-//! an entry in [`MIGRATIONS`]. A shipped migration is never edited.
+//! `source_switch` intervention of BE-16), migration 6 (the
+//! `remembered_devices` table of BE-17) and migration 7 (the insert-only
+//! `ride_gaps` table of BE-19); BE-24 adds planned entries with a later
+//! migration. Each is a new numbered `migrations/NNNN_*.sql` file plus an
+//! entry in [`MIGRATIONS`]. A shipped migration is never edited.
 //!
 //! PLT-09's full migration surface is v0.4; the runner here is the minimal v0.1
 //! form the operator asked for (Q20): numbered, transactional, version-checked.
@@ -60,6 +61,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 6,
         sql: include_str!("../migrations/0006_remembered_devices.sql"),
+    },
+    Migration {
+        version: 7,
+        sql: include_str!("../migrations/0007_ride_gaps.sql"),
     },
 ];
 

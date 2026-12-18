@@ -16,7 +16,11 @@
 //! (DATA-12, DATA-13, WKT-17) carrying the athlete snapshot, start mode and
 //! device roles. Interventions (pause, resume with its lead-in, next block,
 //! mode switch, scale step, source switch, ended-by) are append-only rows with ride-relative
-//! time and block index (WKT-12, WKT-18, ACT-02). There is no update and no
+//! time and block index (WKT-12, WKT-18, ACT-02). Gap marks (BE-19, DEV-06,
+//! NFR-06) are append-only rows of their own: a [`RideGap`] with source,
+//! `start`, `end`, cause and expected period, written when the silence closes
+//! and read back in [`RideLogPort::read_record`] — never a synthetic sample
+//! and never an edit of the samples around it. There is no update and no
 //! delete: a correction would be a new record (ADR-0004). `read` returns the
 //! samples only; [`RideLogPort::read_record`] returns the whole record for the
 //! summary, finalisation and export.
@@ -26,8 +30,8 @@ use sb_domain::{Committed as DomainCommitted, RideId, Sample};
 use crate::error::PortError;
 
 pub use sb_domain::{
-    DeviceRole, EndedBy, InterventionKind, RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideHeader,
-    RideIntervention, RideRecord, StartModeSource,
+    DeviceRole, EndedBy, InterventionKind, RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap,
+    RideHeader, RideIntervention, RideRecord, StartModeSource,
 };
 
 /// Durable acknowledgement of an append. Aliased so a caller imports one name.
@@ -62,6 +66,13 @@ pub trait RideLogPort {
         intervention: &RideIntervention,
     ) -> Result<(), PortError>;
 
+    /// Append one gap mark (BE-19, DEV-06, NFR-06) in its own transaction: the
+    /// source, the last sample before the silence, the first sample after it,
+    /// the cause and the expected period. The ride must have been opened; the
+    /// gap never touches the sample sequence or the rows around it. A gap that
+    /// names no missed sample is refused.
+    fn append_gap(&mut self, ride: &RideId, gap: &RideGap) -> Result<(), PortError>;
+
     /// The last committed sample sequence for a ride, or `None` if the ride is
     /// not stored yet. An opened ride with no samples is `Some(0)`. Used to
     /// recover after a crash without creating a second ride (DATA-01).
@@ -70,9 +81,9 @@ pub trait RideLogPort {
     /// Read back committed samples for the summary and for the export (DATA-05).
     fn read(&self, ride: &RideId) -> Result<Vec<Sample>, PortError>;
 
-    /// Read the complete stored record — header (with devices), interventions
-    /// and samples — for finalisation and export. `None` when the ride is not
-    /// stored.
+    /// Read the complete stored record — header (with devices), interventions,
+    /// samples and gap marks — for finalisation and export. `None` when the
+    /// ride is not stored.
     fn read_record(&self, ride: &RideId) -> Result<Option<RideRecord>, PortError>;
 
     /// Finalise once. A second call returns the same `Finalised` rather than

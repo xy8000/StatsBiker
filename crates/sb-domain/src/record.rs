@@ -1,13 +1,15 @@
 //! The ride record's self-describing metadata (DATA-12, DATA-13, DATA-14,
-//! WKT-12, WKT-17, WKT-18, DEV-04).
+//! WKT-12, WKT-17, WKT-18, DEV-04, DEV-06).
 //!
 //! A ride is more than its samples: it carries the athlete values it was
 //! actually ridden at (DATA-13) so analysis never reads the athlete's current
-//! settings, the devices and the roles they held (DEV-04, DATA-14), and the
+//! settings, the devices and the roles they held (DEV-04, DATA-14), the
 //! interventions — pause, resume with its lead-in, next block, mode switch,
 //! scale step and how the ride ended — with ride-relative time and block index
-//! (WKT-12, WKT-18, ACT-02). Everything here is a plain typed value; the store
-//! adapter decides how to persist it and an export can serialise it (DATA-12).
+//! (WKT-12, WKT-18, ACT-02), and the gap marks with start, end and cause
+//! (DEV-06, NFR-06: [`crate::gap::RideGap`]). Everything here is a plain typed
+//! value; the store adapter decides how to persist it and an export can
+//! serialise it (DATA-12).
 
 use crate::device::DeviceId;
 use crate::mode::ControlMode;
@@ -305,10 +307,20 @@ impl RideIntervention {
 }
 
 /// The complete stored ride record returned by `RideLogPort::read_record`:
-/// header (with devices), interventions and samples, in stored order.
+/// header (with devices), interventions, samples and the gap marks (BE-19,
+/// DEV-06, NFR-06) in stored order.
+///
+/// `gaps` is the honest record of what is missing from `samples`: each
+/// [`RideGap`] names a source, the last sample before a silence, the first
+/// sample after it, the cause and the expected period — never a synthetic
+/// sample. The sample sequence around a gap stays contiguous (DATA-01,
+/// DATA-14).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RideRecord {
     pub header: RideHeader,
     pub interventions: Vec<RideIntervention>,
     pub samples: Vec<Sample>,
+    /// The stored gap marks of the ride (BE-19, DEV-06). Empty for a ride
+    /// with no gap and for a record written before migration 7.
+    pub gaps: Vec<crate::gap::RideGap>,
 }

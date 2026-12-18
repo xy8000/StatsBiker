@@ -10,9 +10,9 @@
 
 use rusqlite::{OptionalExtension, Transaction, params};
 use sb_domain::{
-    ControlMode, DeviceId, DeviceRole, EndedBy, InterventionKind, Metric, Millis,
-    RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideHeader, RideId, RideIntervention, RideRecord,
-    SCALE_MAX_N, SCALE_MIN_N, SCALE_STEP_MAX_D, SCALE_STEP_MIN_D, Sample, SourceId,
+    ControlMode, DeviceId, DeviceRole, EndedBy, GapCause, InterventionKind, Metric, Millis,
+    RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap, RideHeader, RideId, RideIntervention,
+    RideRecord, SCALE_MAX_N, SCALE_MIN_N, SCALE_STEP_MAX_D, SCALE_STEP_MIN_D, Sample, SourceId,
     StartModeSource, Watt,
 };
 use sb_ports::{Committed, Finalised, PortError, RideLogPort};
@@ -48,6 +48,12 @@ const SELECT_SAMPLE: &str = "SELECT seq, at_ms, device_id, metric, power_w, cade
 const SELECT_INTERVENTION: &str = "SELECT at_ms, block_index, kind, lead_in_ms, to_mode, \
      step_count, effective_ftp_w, ended_by, source_metric, from_device_id, to_device_id \
      FROM ride_interventions WHERE ride_id = ?1 ORDER BY id";
+
+const INSERT_GAP: &str = "INSERT INTO ride_gaps (ride_id, source_device_id, source_metric, \
+     start_ms, end_ms, cause, expected_period_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
+
+const SELECT_GAP: &str = "SELECT source_device_id, source_metric, start_ms, end_ms, cause, \
+     expected_period_ms FROM ride_gaps WHERE ride_id = ?1 ORDER BY id";
 
 fn corrupt(column: &str, value: impl std::fmt::Display) -> PortError {
     PortError::Store(format!("corrupt ride record {column}: {value}"))
@@ -127,6 +133,21 @@ fn u16_from_i64(column: &str, value: i64) -> Result<u16, PortError> {
 }
 
 impl SqliteStore {
+    /// Whether the ride's header row exists — the precondition every ride
+    /// write (samples, interventions, gap marks) checks first.
+    fn ride_is_opened(&self, ride: &RideId) -> Result<bool, PortError> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT 1 FROM ride_headers WHERE ride_id = ?1",
+                [ride.as_str()],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()
+            .map_err(db_error)?
+            .is_some())
+    }
+
     fn read_header(&self, ride: &RideId) -> Result<Option<RideHeader>, PortError> {
         let raw = self
             .conn()
@@ -223,6 +244,27 @@ impl SqliteStore {
         let mut out = Vec::new();
         for row in rows {
             out.push(row.map_err(db_error)?.into_intervention()?);
+        }
+        Ok(out)
+    }
+
+    fn read_gaps(&self, ride: &RideId) -> Result<Vec<RideGap>, PortError> {
+        let mut stmt = self.conn().prepare(SELECT_GAP).map_err(db_error)?;
+        let rows = stmt
+            .query_map([ride.as_str()], |row| {
+                Ok(RawGap {
+                    source_device_id: row.get(0)?,
+                    source_metric: row.get(1)?,
+                    start_ms: row.get(2)?,
+                    end_ms: row.get(3)?,
+                    cause: row.get(4)?,
+                    expected_period_ms: row.get(5)?,
+                })
+            })
+            .map_err(db_error)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(db_error)?.into_gap()?);
         }
         Ok(out)
     }
@@ -510,6 +552,45 @@ impl RawIntervention {
     }
 }
 
+/// One `ride_gaps` row as read: decoded into a [`RideGap`] with loud errors on
+/// anything the schema would not have written.
+struct RawGap {
+    source_device_id: String,
+    source_metric: String,
+    start_ms: i64,
+    end_ms: i64,
+    cause: String,
+    expected_period_ms: i64,
+}
+
+impl RawGap {
+    fn into_gap(self) -> Result<RideGap, PortError> {
+        if self.source_device_id.trim().is_empty() {
+            return Err(corrupt("ride_gaps.source_device_id", "empty"));
+        }
+        let metric = parse_metric(&self.source_metric)
+            .ok_or_else(|| corrupt("ride_gaps.source_metric", &self.source_metric))?;
+        let cause =
+            GapCause::parse(&self.cause).ok_or_else(|| corrupt("ride_gaps.cause", &self.cause))?;
+        let gap = RideGap::new(
+            SourceId::new(DeviceId::new(self.source_device_id), metric),
+            Millis::from_millis(self.start_ms),
+            Millis::from_millis(self.end_ms),
+            cause,
+            self.expected_period_ms,
+        );
+        gap.validate().map_err(|reason| {
+            PortError::Store(format!("corrupt ride record ride_gaps: {reason}"))
+        })?;
+        Ok(gap)
+    }
+}
+
+fn validate_gap(gap: &RideGap) -> Result<(), PortError> {
+    gap.validate()
+        .map_err(|reason| PortError::Store(format!("invalid gap: {reason}")))
+}
+
 fn validate_header(header: &RideHeader) -> Result<(), PortError> {
     if header.schema_version != RIDE_RECORD_SCHEMA_VERSION {
         return Err(PortError::Store(format!(
@@ -704,6 +785,15 @@ fn record_hash(record: &RideRecord) -> String {
         h.opt_u8("cadence", sample.cadence_rpm);
         h.opt_u8("heart_rate", sample.heart_rate_bpm);
         h.opt_u16("speed", sample.speed_kmh);
+    }
+    h.u64("gap_count", record.gaps.len() as u64);
+    for gap in &record.gaps {
+        h.str("gap_device", gap.source.device.as_str());
+        h.str("gap_metric", metric_word(gap.source.metric));
+        h.i64("gap_start", gap.start.as_millis());
+        h.i64("gap_end", gap.end.as_millis());
+        h.str("gap_cause", gap.cause.word());
+        h.i64("gap_period", gap.expected_period_ms);
     }
     format!("fnv1a64:{:016x}", h.finish())
 }
@@ -943,6 +1033,29 @@ impl RideLogPort for SqliteStore {
         Ok(())
     }
 
+    fn append_gap(&mut self, ride: &RideId, gap: &RideGap) -> Result<(), PortError> {
+        if !self.ride_is_opened(ride)? {
+            return Err(not_opened(ride));
+        }
+        validate_gap(gap)?;
+        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        tx.execute(
+            INSERT_GAP,
+            params![
+                ride.as_str(),
+                gap.source.device.as_str(),
+                metric_word(gap.source.metric),
+                gap.start.as_millis(),
+                gap.end.as_millis(),
+                gap.cause.word(),
+                gap.expected_period_ms,
+            ],
+        )
+        .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
+        Ok(())
+    }
+
     fn last_committed(&self, ride: &RideId) -> Result<Option<u64>, PortError> {
         let opened = self
             .conn()
@@ -1001,10 +1114,12 @@ impl RideLogPort for SqliteStore {
         };
         let interventions = self.read_interventions(ride)?;
         let samples = self.read(ride)?;
+        let gaps = self.read_gaps(ride)?;
         Ok(Some(RideRecord {
             header,
             interventions,
             samples,
+            gaps,
         }))
     }
 

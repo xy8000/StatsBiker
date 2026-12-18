@@ -744,6 +744,7 @@ mod tests {
             header,
             interventions,
             samples,
+            gaps: Vec::new(),
         }
     }
 

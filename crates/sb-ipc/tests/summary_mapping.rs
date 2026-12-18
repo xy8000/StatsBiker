@@ -230,6 +230,7 @@ fn a_ride_without_sources_maps_null_never_zero() {
             InterventionKind::EndedBy(EndedBy::WorkoutComplete),
         )],
         samples: Vec::new(),
+        gaps: Vec::new(),
     };
     let plan = one_block_plan();
     let summary = summarize_ride(&record, Some(&plan), true);

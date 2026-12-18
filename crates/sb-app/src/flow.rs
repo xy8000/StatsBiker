@@ -35,7 +35,7 @@ use sb_domain::{
     FTP_MAX_W, FTP_MIN_W, Fault, FaultClass, FaultContext, FaultDetection, FaultEvent, FtpScale,
     InterventionKind, Metric, Millis, Notice, NoticeAcknowledgedBy, NoticeAction, NoticeBook,
     NoticeLogEntry, NoticeSeverity, NoticeSpec, PauseEvent, Plan, RESUME_LEAD_IN, ReconnectAttempt,
-    ReconnectLadder, ReconnectOutcome, RideDevice, RideHeader, RideId, RideIntervention,
+    ReconnectLadder, ReconnectOutcome, RideDevice, RideGap, RideHeader, RideId, RideIntervention,
     SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt, SetpointState, SourcePriority,
     StartModeSource, Watt, WorkoutId, WorkoutTemplate, advance_block, block_elapsed_ms, build_plan,
     clamp_scale_n, momentary_target, notice_phase, reconnect_delay_ms,
@@ -1042,6 +1042,45 @@ impl SessionHost {
             .is_some_and(|running| running.reconnect.is_active())
     }
 
+    /// Every gap mark of the running ride, oldest first (BE-19, DEV-06,
+    /// NFR-06): a source's silence past twice its expected period, with start,
+    /// end and cause — stored in the ride record, never filled by
+    /// interpolation. Empty before a ride starts or when no source was silent.
+    pub fn gaps(&self) -> &[RideGap] {
+        self.running
+            .as_ref()
+            .map(|running| running.ride.gaps())
+            .unwrap_or(&[])
+    }
+
+    /// True while the OS is reported to have suspended the stack (PLT-22,
+    /// DEV-06): the gaps being written carry `os_suspended` and the screens
+    /// can state the suspended stack instead of showing stale values as live.
+    pub fn stack_suspended(&self) -> bool {
+        self.running
+            .as_ref()
+            .is_some_and(|running| running.ride.stack_suspended())
+    }
+
+    /// The OS suspended the app or the BLE stack mid-ride (PLT-22, DEV-06):
+    /// every source of the running ride is from now on in a gap whose cause is
+    /// the suspended stack, until a sample arrives again or the ride ends. A
+    /// no-op before `GO` and after the ride finished.
+    pub fn note_os_suspended(&mut self) {
+        if let Some(running) = self.running.as_mut() {
+            running.ride.note_os_suspended();
+        }
+    }
+
+    /// The app is back in the foreground (PLT-22, DEV-06): later gaps take
+    /// their cause from the link again; the gaps opened while suspended keep
+    /// `os_suspended` until a sample closes them.
+    pub fn note_os_resumed(&mut self) {
+        if let Some(running) = self.running.as_mut() {
+            running.ride.note_os_resumed();
+        }
+    }
+
     /// Start the automatic reconnect ladder when a running ride's control
     /// device was just reported `lost` (DEV-07, BE-18): the device shows
     /// `reconnecting` from now on and the first attempt is due 1 s later. The
@@ -1064,6 +1103,9 @@ impl SessionHost {
         };
         running.reconnect_device = Some(id.clone());
         running.reconnect.start(mono_at);
+        // DEV-06, NFR-06: the control link is the reason its sources are
+        // silent — the gap they are in reads `link_lost`, not `no_sample`.
+        running.ride.note_link_lost(&id);
         let _ = self
             .devices
             .transition(&id, DeviceState::Reconnecting, at_epoch_ms);
@@ -1919,6 +1961,10 @@ impl SessionHost {
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "finish the ride"));
         };
+        // DEV-06, NFR-06: a source that was silent when the ride ended has its
+        // gap recorded with the ride end as `end`.
+        let at = running.ride.ride_time(ports.clock);
+        running.ride.close_gaps(ports.log, at)?;
         let finalised = running.ride.finish(ports.log)?;
         // §9.2 rule 5: no notice outlives its ride; the standing state goes
         // with the ride (open notices stay in the transition log as unresolved).
@@ -2171,6 +2217,28 @@ impl<'a> WorkoutFlow<'a> {
     /// See [`SessionHost::reconnect_attempts`] (DEV-07, BE-18).
     pub fn reconnect_attempts(&self) -> &[ReconnectAttempt] {
         self.host.reconnect_attempts()
+    }
+
+    /// Every gap mark of the ride, oldest first (see [`SessionHost::gaps`]).
+    pub fn gaps(&self) -> &[RideGap] {
+        self.host.gaps()
+    }
+
+    /// True while the OS is reported to have suspended the stack (see
+    /// [`SessionHost::stack_suspended`]).
+    pub fn stack_suspended(&self) -> bool {
+        self.host.stack_suspended()
+    }
+
+    /// The OS suspended the app or the BLE stack mid-ride (see
+    /// [`SessionHost::note_os_suspended`]).
+    pub fn note_os_suspended(&mut self) {
+        self.host.note_os_suspended();
+    }
+
+    /// The app is back in the foreground (see [`SessionHost::note_os_resumed`]).
+    pub fn note_os_resumed(&mut self) {
+        self.host.note_os_resumed();
     }
 
     /// See [`SessionHost::notices`].

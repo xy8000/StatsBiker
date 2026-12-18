@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use rusqlite::{Connection, params};
 use sb_adapter_store::{DATABASE_FILE_NAME, SqliteStore};
 use sb_domain::{
-    ControlMode, DeviceId, DeviceRole, EndedBy, InterventionKind, Metric, Millis,
-    RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideHeader, RideId, RideIntervention, Sample, SourceId,
-    StartModeSource, Watt, ZONE_MODEL,
+    ControlMode, DeviceId, DeviceRole, EndedBy, GapCause, InterventionKind, Metric, Millis,
+    RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap, RideHeader, RideId, RideIntervention, Sample,
+    SourceId, StartModeSource, Watt, ZONE_MODEL,
 };
 use sb_ports::{PortError, RideLogPort};
 use sb_testkit::ride_log_port_contract;
@@ -310,6 +310,18 @@ fn recorded_rides_refuse_update_and_delete() {
             &RideIntervention::new(Millis::ZERO, 0, InterventionKind::Pause),
         )
         .unwrap();
+    store
+        .append_gap(
+            &ride,
+            &RideGap::new(
+                SourceId::new(DeviceId::new("kickr"), Metric::Power),
+                Millis::from_millis(1_000),
+                Millis::from_millis(5_000),
+                GapCause::NoSample,
+                1_000,
+            ),
+        )
+        .unwrap();
 
     let raw = Connection::open(&path).unwrap();
     let mutations = [
@@ -323,6 +335,8 @@ fn recorded_rides_refuse_update_and_delete() {
         "DELETE FROM ride_interventions WHERE ride_id = 'ride-0001'",
         "UPDATE ride_samples SET power_w = 999 WHERE ride_id = 'ride-0001'",
         "DELETE FROM ride_samples WHERE ride_id = 'ride-0001'",
+        "UPDATE ride_gaps SET cause = 'link_lost' WHERE ride_id = 'ride-0001'",
+        "DELETE FROM ride_gaps WHERE ride_id = 'ride-0001'",
     ];
     for sql in mutations {
         let result = raw.execute(sql, []);
@@ -407,7 +421,7 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 6, "migrations 1 to 6 are recorded in user_version");
+    assert_eq!(version, 7, "migrations 1 to 7 are recorded in user_version");
 
     let expected_headers = [
         ("ride_id", "TEXT"),
@@ -433,9 +447,20 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
         ("heart_rate_bpm", "INTEGER"),
         ("speed_kmh", "INTEGER"),
     ];
+    let expected_gaps = [
+        ("id", "INTEGER"),
+        ("ride_id", "TEXT"),
+        ("source_device_id", "TEXT"),
+        ("source_metric", "TEXT"),
+        ("start_ms", "INTEGER"),
+        ("end_ms", "INTEGER"),
+        ("cause", "TEXT"),
+        ("expected_period_ms", "INTEGER"),
+    ];
     for (table, expected) in [
         ("ride_headers", &expected_headers[..]),
         ("ride_samples", &expected_samples[..]),
+        ("ride_gaps", &expected_gaps[..]),
     ] {
         let mut stmt = raw.prepare(&format!("PRAGMA table_info({table})")).unwrap();
         let columns: Vec<(String, String)> = stmt
@@ -694,7 +719,7 @@ fn migration_3_widens_the_check_and_preserves_rows_index_and_triggers() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 6,
+        version, 7,
         "the migration-2 database was carried past 3 to the current schema"
     );
     let index: i64 = raw
@@ -809,7 +834,7 @@ fn migration_4_adds_the_speed_column_and_keeps_existing_rows() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 6);
+    assert_eq!(version, 7);
     let err = raw
         .execute(
             "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, speed_kmh) \
@@ -988,7 +1013,7 @@ fn migration_5_adds_source_priority_and_the_source_switch_kind() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 6);
+    assert_eq!(version, 7);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1040,4 +1065,252 @@ fn migration_5_adds_source_priority_and_the_source_switch_kind() {
         ],
         "the priority table is typed, no JSON blob"
     );
+}
+
+/// BE-19, DEV-06, NFR-06: a gap mark round-trips through the record with its
+/// source, start, end, cause and expected period, the missed samples are
+/// derived from the row, and the samples around it keep their sequence — a
+/// gap never becomes a synthetic sample. A gap naming no missed sample is
+/// refused and writes no row.
+#[test]
+fn a_gap_round_trips_through_the_record_and_never_touches_the_sample_sequence() {
+    let dir = TempDir::new("gaps");
+    let path = db_path(&dir);
+    let ride = ride_id();
+    let kickr = SourceId::new(DeviceId::new("kickr"), Metric::Power);
+    let strap = SourceId::new(DeviceId::new("strap-a"), Metric::HeartRate);
+    let gaps = vec![
+        RideGap::new(
+            kickr.clone(),
+            Millis::from_millis(2_000),
+            Millis::from_millis(7_000),
+            GapCause::NoSample,
+            1_000,
+        ),
+        RideGap::new(
+            kickr.clone(),
+            Millis::from_millis(7_000),
+            Millis::from_millis(20_000),
+            GapCause::LinkLost,
+            1_000,
+        ),
+        RideGap::new(
+            strap.clone(),
+            Millis::from_millis(2_000),
+            Millis::from_millis(4_000),
+            GapCause::OsSuspended,
+            1_000,
+        ),
+    ];
+    {
+        let mut store = SqliteStore::open(&path).unwrap();
+        store.open_ride(&header()).unwrap();
+        store.append(&ride, &[sample(1), sample(2)]).unwrap();
+        for gap in &gaps {
+            store.append_gap(&ride, gap).expect("a gap mark is written");
+        }
+        // The samples around the gap keep their sequence: no synthetic row.
+        store.append(&ride, &[sample(3)]).unwrap();
+
+        // A span that names no missed sample is refused and writes no row.
+        let no_missed = RideGap::new(
+            kickr.clone(),
+            Millis::from_millis(10_000),
+            Millis::from_millis(10_500),
+            GapCause::NoSample,
+            1_000,
+        );
+        let err = store
+            .append_gap(&ride, &no_missed)
+            .expect_err("a gap naming no missed sample is refused");
+        assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+        // One that runs backwards is refused too.
+        let backwards = RideGap::new(
+            kickr,
+            Millis::from_millis(30_000),
+            Millis::from_millis(25_000),
+            GapCause::NoSample,
+            1_000,
+        );
+        assert!(store.append_gap(&ride, &backwards).is_err());
+    }
+
+    let mut reopened = SqliteStore::open(&path).unwrap();
+    let record = reopened.read_record(&ride).unwrap().expect("stored ride");
+    assert_eq!(
+        record.gaps, gaps,
+        "the gap list round-trips through a reopen"
+    );
+    assert_eq!(
+        record.gaps[0].missed_samples(),
+        vec![
+            Millis::from_millis(3_000),
+            Millis::from_millis(4_000),
+            Millis::from_millis(5_000),
+            Millis::from_millis(6_000)
+        ],
+        "the 5 s gap names exactly the four 1 Hz samples that did not arrive"
+    );
+    assert_eq!(
+        record.samples.iter().map(|s| s.seq).collect::<Vec<_>>(),
+        vec![1, 2, 3],
+        "samples around the gap keep their sequence; nothing was inserted"
+    );
+    assert!(
+        record.samples.iter().all(|s| s.power.is_some()
+            && s.source == SourceId::new(DeviceId::new("kickr"), Metric::Power)),
+        "no synthetic sample carries the gap's span"
+    );
+
+    // The finalise hash covers the gap marks: appending one changes it.
+    let before = reopened.finalise(&ride).unwrap();
+    reopened
+        .append_gap(
+            &ride,
+            &RideGap::new(
+                SourceId::new(DeviceId::new("kickr"), Metric::Power),
+                Millis::from_millis(20_000),
+                Millis::from_millis(24_000),
+                GapCause::NoSample,
+                1_000,
+            ),
+        )
+        .unwrap();
+    let after = reopened.finalise(&ride).unwrap();
+    assert_ne!(
+        after.content_hash, before.content_hash,
+        "the content hash covers the stored gap marks"
+    );
+
+    // A cause word outside the vocabulary is a loud read error, not a default.
+    {
+        let raw = Connection::open(&path).unwrap();
+        raw.execute_batch("DROP TRIGGER ride_gaps_no_update;")
+            .unwrap();
+        raw.execute_batch("PRAGMA ignore_check_constraints = ON;")
+            .unwrap();
+        raw.execute(
+            "UPDATE ride_gaps SET cause = 'cosmic_ray' WHERE ride_id = ?1",
+            [ride.as_str()],
+        )
+        .unwrap();
+    }
+    let store = SqliteStore::open(&path).unwrap();
+    let err = store
+        .read_record(&ride)
+        .expect_err("a stored cause outside the vocabulary must be loud");
+    assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+    assert!(err.to_string().contains("ride_gaps.cause"), "{err}");
+}
+
+/// BE-19, migration 7: upgrading a migration-6 database adds the typed,
+/// insert-only `ride_gaps` table while keeping every ride row; a gap can be
+/// appended afterwards and the CHECK refuses an inverted or empty span.
+#[test]
+fn migration_7_adds_the_insert_only_ride_gaps_table() {
+    let dir = TempDir::new("mig7");
+    let path = db_path(&dir);
+    let ride = ride_id();
+    {
+        let raw = Connection::open(&path).unwrap();
+        raw.execute_batch(concat!(
+            include_str!("../migrations/0001_settings.sql"),
+            "\n",
+            include_str!("../migrations/0002_ride_record.sql"),
+            "\n",
+            include_str!("../migrations/0003_intervention_step_count.sql"),
+            "\n",
+            include_str!("../migrations/0004_sample_speed.sql"),
+            "\n",
+            include_str!("../migrations/0005_source_priority_and_source_switch.sql"),
+            "\n",
+            include_str!("../migrations/0006_remembered_devices.sql"),
+        ))
+        .unwrap();
+        raw.execute(
+            "INSERT INTO ride_headers (ride_id, schema_version, started_at_ms, base_ftp_w, \
+             start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
+             start_mode_source) VALUES (?1, 1, 1766000000000, 250, 5, 0, 255, ?2, NULL, 'sim', \
+             'override')",
+            params![ride.as_str(), ZONE_MODEL],
+        )
+        .unwrap();
+        raw.execute(
+            "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, power_w, \
+             cadence_rpm, heart_rate_bpm) VALUES (?1, 1, 0, 'kickr', 'power', 200, 90, 150)",
+            [ride.as_str()],
+        )
+        .unwrap();
+        raw.pragma_update(None, "user_version", 6).unwrap();
+    }
+
+    let mut store = SqliteStore::open(&path).unwrap();
+    let record = store.read_record(&ride).unwrap().expect("ride kept");
+    assert_eq!(record.samples.len(), 1);
+    assert!(record.gaps.is_empty(), "an older ride has no gap rows");
+    let gap = RideGap::new(
+        SourceId::new(DeviceId::new("kickr"), Metric::Power),
+        Millis::from_millis(0),
+        Millis::from_millis(5_000),
+        GapCause::LinkLost,
+        1_000,
+    );
+    store.append_gap(&ride, &gap).unwrap();
+    assert_eq!(
+        store.read_record(&ride).unwrap().unwrap().gaps,
+        vec![gap],
+        "a gap appends after the migration"
+    );
+
+    let raw = Connection::open(&path).unwrap();
+    let version: i64 = raw
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 7);
+    let index: i64 = raw
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
+             AND name = 'ride_gaps_by_ride' AND tbl_name = 'ride_gaps'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(index, 1, "the by-ride gap index exists");
+    let mut stmt = raw
+        .prepare(
+            "SELECT name FROM sqlite_schema WHERE type = 'trigger' \
+             AND tbl_name = 'ride_gaps' ORDER BY name",
+        )
+        .unwrap();
+    let triggers: Vec<String> = stmt
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(|row| row.unwrap())
+        .collect();
+    assert_eq!(
+        triggers,
+        vec![
+            "ride_gaps_no_delete".to_string(),
+            "ride_gaps_no_update".to_string(),
+        ],
+        "the gap marks are insert-only (ADR-0004)"
+    );
+    // The CHECK refuses a span that names no missed sample and an unknown
+    // cause at the schema level.
+    let err = raw
+        .execute(
+            "INSERT INTO ride_gaps (ride_id, source_device_id, source_metric, start_ms, end_ms, \
+             cause, expected_period_ms) VALUES (?1, 'kickr', 'power', 1000, 1500, 'no_sample', 1000)",
+            [ride.as_str()],
+        )
+        .expect_err("a span naming no missed sample is refused by the CHECK");
+    assert!(err.to_string().contains("CHECK constraint failed"), "{err}");
+    let err = raw
+        .execute(
+            "INSERT INTO ride_gaps (ride_id, source_device_id, source_metric, start_ms, end_ms, \
+             cause, expected_period_ms) VALUES (?1, 'kickr', 'power', 1000, 5000, 'cosmic', 1000)",
+            [ride.as_str()],
+        )
+        .expect_err("an unknown cause is refused by the CHECK");
+    assert!(err.to_string().contains("CHECK constraint failed"), "{err}");
 }

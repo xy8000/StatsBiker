@@ -432,6 +432,33 @@ impl Shell {
         self.lock().host.reconnect_attempts().to_vec()
     }
 
+    /// Every gap mark of the running ride, oldest first (BE-19, DEV-06,
+    /// NFR-06): stored in the ride record with start, end and cause, never
+    /// interpolated. Empty before a ride starts or when no source was silent.
+    pub fn gaps(&self) -> Vec<sb_domain::RideGap> {
+        self.lock().host.gaps().to_vec()
+    }
+
+    /// The OS suspended the app or the BLE stack mid-ride (PLT-22, DEV-06):
+    /// the gaps written from now on carry `os_suspended`. A no-op without a
+    /// running ride. The shell's platform layer calls this when the OS reports
+    /// a suspension and [`Self::note_os_resumed`] when the app is back.
+    pub fn note_os_suspended(&self) {
+        self.lock().host.note_os_suspended();
+    }
+
+    /// The app is back in the foreground after an OS suspension (PLT-22,
+    /// DEV-06): later gaps take their cause from the link again.
+    pub fn note_os_resumed(&self) {
+        self.lock().host.note_os_resumed();
+    }
+
+    /// True while the OS is reported to have suspended the stack (PLT-22,
+    /// DEV-06).
+    pub fn stack_suspended(&self) -> bool {
+        self.lock().host.stack_suspended()
+    }
+
     // --- Read side ---------------------------------------------------------
 
     /// `home_state` (PLT-15, §8.6, WKT-20, DEV-11, WKT-26): the pre-selected
