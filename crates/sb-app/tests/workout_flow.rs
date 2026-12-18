@@ -289,6 +289,59 @@ fn go_records_the_start_settings_in_the_ride_header() {
 }
 
 #[test]
+fn go_with_mode_records_a_pre_start_override_as_the_start_mode() {
+    let mut trainer = trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(1_766_000_000_000);
+    // The carried mode is ERG; the athlete overrides it to SIM on the
+    // pre-ride check (WKT-17).
+    let mut flow = flow(
+        &mut trainer,
+        &mut log,
+        &clock,
+        WorkoutLibrary::starter(),
+        SessionSettings::default(),
+    );
+    flow.choose("starter-sweet-spot-3x20").unwrap();
+    let running = flow.go_with_mode(Some(ControlMode::Sim)).unwrap();
+    assert_eq!(running.state, SessionState::Running);
+    drop(flow);
+
+    let header = &log.headers[0];
+    assert_eq!(header.start_mode, ControlMode::Sim, "WKT-17 start mode");
+    assert_eq!(
+        header.start_mode_source,
+        StartModeSource::Override,
+        "WKT-17 start-mode source"
+    );
+}
+
+#[test]
+fn go_with_mode_equal_to_the_carried_mode_is_not_an_override() {
+    let mut trainer = trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(1_766_000_000_000);
+    let mut flow = flow(
+        &mut trainer,
+        &mut log,
+        &clock,
+        WorkoutLibrary::starter(),
+        SessionSettings::default(),
+    );
+    flow.choose("starter-sweet-spot-3x20").unwrap();
+    flow.go_with_mode(Some(ControlMode::Erg)).unwrap();
+    drop(flow);
+
+    let header = &log.headers[0];
+    assert_eq!(header.start_mode, ControlMode::Erg);
+    assert_eq!(
+        header.start_mode_source,
+        StartModeSource::Carried,
+        "the carried mode requested back is still carried"
+    );
+}
+
+#[test]
 fn a_refused_first_target_writes_no_ride_header() {
     let mut trainer = trainer();
     trainer.fail_next = Some(PortError::Timeout(2_000));

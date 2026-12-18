@@ -30,7 +30,7 @@ use sb_app::{
     AppError, Paired, PreRideView, SessionHost, SessionPorts, SessionSettings, SessionState,
     Settings, pair,
 };
-use sb_domain::{DeviceState, Plan, RideId, summarize_ride};
+use sb_domain::{ControlMode, DeviceState, Plan, RideId, summarize_ride};
 use sb_ipc::{
     DeviceLineDto, ErrorDto, HomeDto, PairedDto, PreRideContext, PreRideDto, SaveSettingsDto,
     SessionStateDto, SummaryDto, WorkoutLibraryDto, device_state_name, library_dto, pre_ride_dto,
@@ -471,8 +471,21 @@ impl Shell {
     // --- Flow and ride commands -------------------------------------------
 
     /// `go` (tap 3): write the first target, open the ride record, publish the
-    /// running snapshot and start the 1 Hz tick thread.
-    pub fn go(&self) -> Result<SessionStateDto, ErrorDto> {
+    /// running snapshot and start the 1 Hz tick thread. `control_mode` is the
+    /// optional pre-start override from the pre-ride check (`"erg"` or
+    /// `"sim"`, WKT-17); `None` starts in the carried mode of the mode memory.
+    /// The mode the ride started in and its source are written to the ride
+    /// header once, at start. An unknown word is refused before anything is
+    /// written and leaves the selection in place for a retry.
+    pub fn go(&self, control_mode: Option<&str>) -> Result<SessionStateDto, ErrorDto> {
+        let requested = match control_mode {
+            Some(word) => Some(ControlMode::parse(word).ok_or_else(|| {
+                message_error(format!(
+                    "control mode must be \"erg\" or \"sim\", got \"{word}\""
+                ))
+            })?),
+            None => None,
+        };
         let mut inner = self.lock();
         let snapshot = {
             let ShellInner {
@@ -482,7 +495,9 @@ impl Shell {
                 ..
             } = &mut *inner;
             let mut ports = session_ports(runtime);
-            let snapshot = host.go(&mut ports).map_err(|error| to_error(&error))?;
+            let snapshot = host
+                .go_with_mode(&mut ports, requested)
+                .map_err(|error| to_error(&error))?;
             *ride_active = true;
             session_state(&snapshot)
         };

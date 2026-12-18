@@ -421,8 +421,30 @@ impl SessionHost {
 
     /// Use case 3 — `GO` on the pre-ride check. Writes the first block's
     /// target and only then enters `Running`; if the trainer refuses the write
-    /// the flow stays `Selected` and the selection is kept for a retry.
+    /// the flow stays `Selected` and the selection is kept for a retry. Starts
+    /// in the carried mode of `settings.control_mode` (equivalent to
+    /// [`Self::go_with_mode`] with `None`).
     pub fn go(&mut self, ports: &mut SessionPorts<'_>) -> Result<SessionSnapshot, AppError> {
+        self.go_with_mode(ports, None)
+    }
+
+    /// `GO` with an optional pre-start control-mode override (WKT-17).
+    ///
+    /// `override_mode` is the mode chosen on the pre-ride check. `None`, or
+    /// the carried mode itself, starts in `settings.control_mode` and records
+    /// the source as `carried`; a different mode is recorded as the ride's
+    /// start mode with source `override`. The header is written once, when the
+    /// ride starts — a later switch or fallback never rewrites it.
+    pub fn go_with_mode(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        override_mode: Option<ControlMode>,
+    ) -> Result<SessionSnapshot, AppError> {
+        let carried = self.settings.control_mode;
+        let (start_mode, start_mode_source) = match override_mode {
+            Some(mode) if mode != carried => (mode, StartModeSource::Override),
+            _ => (carried, StartModeSource::Carried),
+        };
         let state = self.state;
         if state != SessionState::Selected {
             return Err(wrong_state(state, "start the workout"));
@@ -460,8 +482,8 @@ impl SessionHost {
                     ports.clock.epoch_millis(),
                     selected.scale.base(),
                     selected.scale.start_n(),
-                    self.settings.control_mode,
-                    StartModeSource::Carried,
+                    start_mode,
+                    start_mode_source,
                 );
                 if let Err(error) = ride.open_record(ports.log, &header) {
                     self.selected = Some(selected);
@@ -825,6 +847,15 @@ impl<'a> WorkoutFlow<'a> {
 
     pub fn go(&mut self) -> Result<SessionSnapshot, AppError> {
         self.host.go(&mut self.ports)
+    }
+
+    /// See [`SessionHost::go_with_mode`]: `GO` with an optional pre-start
+    /// control-mode override (WKT-17).
+    pub fn go_with_mode(
+        &mut self,
+        override_mode: Option<ControlMode>,
+    ) -> Result<SessionSnapshot, AppError> {
+        self.host.go_with_mode(&mut self.ports, override_mode)
     }
 
     pub fn snapshot(&mut self) -> SessionSnapshot {
