@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod library;
+pub mod planned;
 pub mod remembered;
 pub mod ride_log;
 pub mod settings;
@@ -27,6 +28,7 @@ use sb_ports::{
 };
 
 pub use library::InMemoryLibrary;
+pub use planned::{InMemoryPlanned, planned_entry_port_contract};
 pub use remembered::{InMemoryRememberedDevices, remembered_devices_port_contract};
 pub use ride_log::ride_log_port_contract;
 pub use settings::{InMemorySettings, settings_port_contract};

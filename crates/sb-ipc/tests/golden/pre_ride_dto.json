@@ -41,7 +41,8 @@
       }
     ],
     "totalDurationS": 360,
-    "totalWorkKj": 50
+    "totalWorkKj": 50,
+    "checksum": "fnv1a64:8b8e988d64ed365f"
   },
   "profile": {
     "blocks": [

@@ -5,10 +5,10 @@
 //! Every golden file is the exact JSON the UI receives: an added, renamed or
 //! dropped field fails the test.
 
-use sb_app::WorkoutLibrary;
+use sb_app::{PlannedRow, WorkoutLibrary};
 use sb_domain::{
-    DeviceState, Segment, SegmentKind, Target, TargetSpec, TemplatePart, Watt, WorkoutId,
-    WorkoutTemplate, ZONE_LOWER_BOUNDS_PERMILLE, Zone, build_plan,
+    CalendarDate, DeviceState, Segment, SegmentKind, Target, TargetSpec, TemplatePart, Watt,
+    WorkoutId, WorkoutTemplate, ZONE_LOWER_BOUNDS_PERMILLE, Zone, build_plan,
 };
 use sb_ipc::{
     DeviceLineDto, HomeDto, ProfileBlockDto, ProfileRepeatDto, WorkoutProfileDto,
@@ -20,6 +20,8 @@ const PROFILE_BLOCK_GOLDEN: &str = include_str!("golden/profile_block_dto.json")
 const PROFILE_REPEAT_GOLDEN: &str = include_str!("golden/profile_repeat_dto.json");
 const WORKOUT_PROFILE_GOLDEN: &str = include_str!("golden/workout_profile_dto.json");
 const PLANNED_ENTRY_GOLDEN: &str = include_str!("golden/planned_entry_dto.json");
+const PLANNED_ENTRY_UNAVAILABLE_GOLDEN: &str =
+    include_str!("golden/planned_entry_unavailable_dto.json");
 const HOME_GOLDEN: &str = include_str!("golden/home_dto.json");
 
 fn assert_golden(actual: serde_json::Value, golden: &str) {
@@ -174,21 +176,51 @@ fn workout_profile_dto_golden() {
     );
 }
 
+fn planned_row(id: &str, date: &str, available: bool) -> PlannedRow {
+    PlannedRow {
+        workout_id: WorkoutId::new(id).unwrap(),
+        date: CalendarDate::parse(date).unwrap(),
+        available,
+    }
+}
+
 #[test]
 fn planned_entry_dto_golden() {
-    let entry = planned_entry_dto(&sweet_spot(), "2026-12-16", Watt::saturating(200));
+    let library = WorkoutLibrary::starter();
+    let row = planned_row("starter-sweet-spot-3x20", "2026-12-16", true);
+    let entry = planned_entry_dto(&row, &library, Watt::saturating(200));
     assert_golden(serde_json::to_value(entry).unwrap(), PLANNED_ENTRY_GOLDEN);
+}
+
+/// An entry whose template is gone from the library is still rendered — never
+/// dropped — with `available: false`, its workout id as the name and an empty
+/// profile (WKT-20, BE-24).
+#[test]
+fn unavailable_planned_entry_dto_golden() {
+    let library = WorkoutLibrary::starter();
+    let row = planned_row("deleted-workout", "2026-12-16", false);
+    let entry = planned_entry_dto(&row, &library, Watt::saturating(200));
+    assert_eq!(entry.workout_id, "deleted-workout");
+    assert!(!entry.available);
+    assert_golden(
+        serde_json::to_value(entry).unwrap(),
+        PLANNED_ENTRY_UNAVAILABLE_GOLDEN,
+    );
+
+    // An available row whose template is not in the library cannot sneak
+    // through as available: the library is the source of truth.
+    let stale = planned_row("deleted-workout", "2026-12-16", true);
+    let entry = planned_entry_dto(&stale, &library, Watt::saturating(200));
+    assert!(!entry.available, "a missing template is never available");
 }
 
 #[test]
 fn home_dto_golden() {
+    let library = WorkoutLibrary::starter();
+    let row = planned_row("starter-sweet-spot-3x20", "2026-12-16", true);
     let home = HomeDto {
         preselected_id: Some("starter-sweet-spot-3x20".into()),
-        planned_today: vec![planned_entry_dto(
-            &sweet_spot(),
-            "2026-12-16",
-            Watt::saturating(200),
-        )],
+        planned_today: vec![planned_entry_dto(&row, &library, Watt::saturating(200))],
         devices: vec![device_line()],
         unfinished_ride_id: Some("ride-2026-12-15-01".into()),
         can_free_ride: true,
@@ -296,8 +328,10 @@ fn every_profile_producer_inherits_ftp_w() {
         assert_eq!(row.profile.ftp_w, 225, "library row {}", row.id);
     }
 
-    let planned = planned_entry_dto(&sweet_spot(), "2026-12-16", Watt::saturating(225));
+    let row = planned_row("starter-sweet-spot-3x20", "2026-12-16", true);
+    let planned = planned_entry_dto(&row, &library, Watt::saturating(225));
     assert_eq!(planned.profile.ftp_w, 225);
+    assert!(planned.available);
 }
 
 #[test]

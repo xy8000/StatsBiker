@@ -30,6 +30,10 @@ sb-adapter-export = { workspace = true }
 sb-adapter-ble = { workspace = true, optional = true }
 sb-adapter-sim = { workspace = true, optional = true }
 tauri = { workspace = true, optional = true, features = ["wry", "x11", "dbus"] }
+# The local calendar date of "today" (WKT-20, §8.10, BE-24): the shell is the
+# edge that may read the wall clock and the machine's timezone; the domain and
+# the use cases receive the date they compare against.
+chrono = { workspace = true }
 
 [dev-dependencies]
 # The shell's own flow tests use ManualClock (and the port doubles) so ride
