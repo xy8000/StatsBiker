@@ -618,6 +618,40 @@ impl Shell {
         Ok(summary)
     }
 
+    /// `set_control_mode` (WKT-18, DEV-08, §8.8; ACT-02's notice `Sim`
+    /// slot): switch the running ride between ERG and SIM and answer with the
+    /// snapshot of the mode now in force. ERG → SIM releases the setpoint in
+    /// one release (the target stays as a reference, `writtenTargetW` is
+    /// `null`), SIM → ERG re-applies the plan's target at the effective FTP
+    /// in force, and both record the `ModeSwitch` intervention. An unknown
+    /// word is refused before anything is written; a trainer that does not
+    /// expose the simulation control refuses SIM and stays in ERG (§8.8
+    /// rule 5).
+    pub fn set_control_mode(&self, mode: &str) -> Result<SessionStateDto, ErrorDto> {
+        let requested = ControlMode::parse(mode).ok_or_else(|| {
+            message_error(format!(
+                "control mode must be \"erg\" or \"sim\", got \"{mode}\""
+            ))
+        })?;
+        if requested == ControlMode::Sim && !self.supports_sim() {
+            return Err(message_error(
+                "the trainer does not expose simulation control (SIM); staying in ERG",
+            ));
+        }
+        self.update_ride(|host, ports| host.set_control_mode(ports, requested))
+    }
+
+    /// §8.8 rule 5: a trainer that does not expose the simulation control
+    /// refuses SIM. A shell with no paired trainer leaves the refusal to the
+    /// host's state check (`Idle` refuses the switch anyway).
+    fn supports_sim(&self) -> bool {
+        let inner = self.lock();
+        inner
+            .paired
+            .as_ref()
+            .is_none_or(|paired| paired.capabilities.simulation)
+    }
+
     /// `save_settings` (UI-19, PLT-15, WKT-16, WKT-19): write the athlete
     /// values the laptop L02 steppers edit, durably per field (NFR-33), and
     /// answer with the rebuilt pre-ride check — the core recomputes

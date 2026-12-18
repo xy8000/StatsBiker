@@ -211,6 +211,18 @@ export const stepScale = (delta: number) =>
   invoke<SessionStateDto>("step_scale", { delta });
 
 /**
+ * Switch the running ride's control mode (WKT-18, DEV-08, §8.8; ACT-02's
+ * notice `Sim` slot makes the same switch). `sim` releases the ERG setpoint
+ * in one release — no further setpoint is written and the target stays on
+ * screen as a reference — and `erg` re-applies the plan's target at the
+ * effective FTP in force. Both record the `ModeSwitch` intervention and leave
+ * the ride's remembered start mode untouched. Resolves to the snapshot of the
+ * mode now in force; a trainer without simulation control refuses `sim`.
+ */
+export const setControlMode = (mode: GoControlMode) =>
+  invoke<SessionStateDto>("set_control_mode", { mode });
+
+/**
  * End and finalise the running ride (WKT-22, DATA-02, PLT-16): the core
  * finalises the stored record once, stops its tick thread and answers with
  * the summary computed from the ride. Idempotent — a second call returns the

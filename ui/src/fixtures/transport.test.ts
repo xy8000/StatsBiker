@@ -54,6 +54,7 @@ describe("fixture transport", () => {
       "resume",
       "next_block",
       "step_scale",
+      "set_control_mode",
       "finish_ride",
       "save_settings",
       "ride_summary"
@@ -262,8 +263,15 @@ describe("fixture transport", () => {
     const transport = createFixtureTransport("default");
     const session = (await transport("session_state")) as SessionStateDto;
 
-    for (const command of ["go", "pause", "resume", "next_block", "step_scale"]) {
-      const snapshot = (await transport(command)) as SessionStateDto;
+    for (const command of [
+      "go",
+      "pause",
+      "resume",
+      "next_block",
+      "step_scale",
+      "set_control_mode"
+    ]) {
+      const snapshot = (await transport(command, { mode: "sim" })) as SessionStateDto;
       expect(snapshot, command).toEqual(session);
     }
 

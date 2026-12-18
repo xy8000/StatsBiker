@@ -293,7 +293,12 @@ targetW: number | null,
 /**
  * The value last written to the trainer (20 % of the target while paused).
  */
-writtenTargetW: number | null, setpoint: string, enforcing: boolean, samples: number, ftpW: number, startScalePercent: number, scalePercent: number, effectiveFtpW: number, canScaleUp: boolean, canScaleDown: boolean, 
+writtenTargetW: number | null, setpoint: string, enforcing: boolean, 
+/**
+ * The control mode in force on the ride: `erg` or `sim` (WKT-18, §8.8);
+ * in SIM the target is a reference and no setpoint is written.
+ */
+controlMode: string, samples: number, ftpW: number, startScalePercent: number, scalePercent: number, effectiveFtpW: number, canScaleUp: boolean, canScaleDown: boolean, 
 /**
  * The live readout while a session runs (LIVE-01, LIVE-06); `null`
  * before GO. BE-04's live read model fills it.

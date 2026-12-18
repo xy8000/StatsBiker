@@ -11,8 +11,8 @@ use sb_app::{
     SessionSnapshot, SessionState, SignalKind,
 };
 use sb_domain::{
-    DeviceId, FtpScale, RideId, Segment, SegmentKind, SetpointState, Target, TargetSpec,
-    TemplatePart, Watt, WorkoutId, WorkoutTemplate, Zone, build_plan,
+    ControlMode, DeviceId, FtpScale, RideId, Segment, SegmentKind, SetpointState, Target,
+    TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate, Zone, build_plan,
 };
 use sb_ipc::{
     DeviceLineDto, IntervalAvgDto, LiveGraphDto, LiveReadoutDto, LiveSampleDto, NoticeDto,
@@ -308,6 +308,7 @@ fn snapshot() -> SessionSnapshot {
         block_count: 2,
         setpoint: SetpointState::Applied,
         enforcing: true,
+        control_mode: ControlMode::Erg,
         samples: 900,
         ftp: view.ftp,
         start_scale_percent: view.start_scale_percent,

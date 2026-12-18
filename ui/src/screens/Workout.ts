@@ -56,9 +56,9 @@
 // catalogue, the timers are the core's (the screen owns no clock of its own,
 // so a frozen figure stays frozen). The control actions are announced as
 // `sb-action` and the shell answers them with the BE-06 command wrappers
-// (UI-22): `pause`, `resume`, `next`, the `step_scale` presses and `end` /
-// `leave` (finish_ride → summary). The mid-workout mode switch and the notice
-// `Sim` slot still have no shell command (recorded follow-up on BE-06).
+// (UI-22): `pause`, `resume`, `next`, the `step_scale` presses, the
+// ERG↔SIM `mode` switch and the notice `Sim` slot (`set_control_mode`,
+// WKT-18), and `end` / `leave` (finish_ride → summary).
 //
 // The guarded mid-workout leave (UI-22, PLT-16): the exit control (the wide
 // RideTopbar glyph, the shell's back request on this route) opens one
@@ -538,12 +538,16 @@ export function planTotalMs(
 }
 
 /**
- * The control mode in force on the ride (WKT-18): ERG while the core enforces
- * the target, SIM when it does not. The DTO carries `enforcing` only — the
- * mode word arrives with BE's switch.
+ * The control mode in force on the ride (WKT-18): the DTO's `controlMode`
+ * word (`erg` or `sim`) when the core carries one, falling back to `enforcing`
+ * (ERG while the core enforces the target, SIM when it does not) for a DTO
+ * from before the switch. In SIM the target stays a reference.
  */
-export function modeOf(dto: Pick<SessionStateDto, "enforcing"> | null): ControlMode {
+export function modeOf(
+  dto: Partial<Pick<SessionStateDto, "enforcing" | "controlMode">> | null
+): ControlMode {
   if (dto === null) return "erg";
+  if (dto.controlMode === "erg" || dto.controlMode === "sim") return dto.controlMode;
   return dto.enforcing ? "erg" : "sim";
 }
 

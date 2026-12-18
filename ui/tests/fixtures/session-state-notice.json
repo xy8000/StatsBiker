@@ -125,6 +125,7 @@
   "writtenTargetW": 203,
   "setpoint": "applied",
   "enforcing": true,
+  "controlMode": "erg",
   "samples": 2250,
   "ftpW": 225,
   "startScalePercent": 100,

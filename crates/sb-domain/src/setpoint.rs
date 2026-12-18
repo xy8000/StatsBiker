@@ -382,4 +382,25 @@ mod tests {
         assert_eq!(m.resume().unwrap(), watts(200));
         assert_eq!(m.state(), SetpointState::Requested);
     }
+
+    #[test]
+    fn sim_releases_the_setpoint_and_keeps_the_target_as_a_reference() {
+        // ERG → SIM (§8.8): the machine leaves `applied` for `idle`, the
+        // target stays as the displayed reference and nothing is enforced.
+        let mut m = SetpointMachine::new();
+        m.command(watts(200)).unwrap();
+        m.settled_in_band();
+        m.release_to_sim();
+        assert_eq!(m.state(), SetpointState::Idle);
+        assert_eq!(m.diverted(), Some(Diverted::Sim));
+        assert_eq!(m.target(), Some(watts(200)), "the target is kept");
+        assert!(!m.is_enforcing());
+
+        // SIM → ERG re-enters `requested` with the current target (§8.8
+        // rule 3): one command lifts the SIM diversion.
+        m.command(watts(200)).unwrap();
+        assert_eq!(m.state(), SetpointState::Requested);
+        assert_eq!(m.diverted(), None);
+        assert!(m.is_enforcing());
+    }
 }

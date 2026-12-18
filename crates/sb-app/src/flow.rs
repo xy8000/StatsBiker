@@ -31,9 +31,10 @@
 //! the signals raised on that poll.
 
 use sb_domain::{
-    Block, ControlMode, DomainError, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, FtpScale, Millis,
-    PauseEvent, Plan, RideHeader, RideId, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N,
-    SetpointState, StartModeSource, Watt, WorkoutId, WorkoutTemplate, build_plan, clamp_scale_n,
+   Block, ControlMode, DomainError, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, FtpScale,
+   InterventionKind, Millis, PauseEvent, Plan, RideHeader, RideId, RideIntervention,
+   SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointState, StartModeSource, Watt, WorkoutId,
+   WorkoutTemplate, build_plan, clamp_scale_n,
 };
 use sb_ports::{ClockPort, Finalised, RideLogPort, TrainerPort};
 
@@ -190,6 +191,9 @@ pub struct SessionSnapshot {
     pub block_count: usize,
     pub setpoint: SetpointState,
     pub enforcing: bool,
+    /// The control mode in force: ERG enforces the target, SIM holds no
+    /// setpoint and shows the target as a reference (WKT-18, §8.8).
+    pub control_mode: ControlMode,
     pub samples: usize,
     pub ftp: Watt,
     pub start_scale_percent: u16,
@@ -298,9 +302,10 @@ impl RunningWorkout {
 /// This is [`WorkoutFlow`] without the borrows — the state a shell can hold in
 /// its `AppState` between Tauri commands. It covers `list_library`,
 /// `preselect`, `choose`, `set_repeats`, `pre_ride`, `go`, `snapshot`,
-/// `pause`, `resume`, `tick`, `step_scale`, `next_block`, `pump` and
-/// `finish`. The calls that touch the world take a [`SessionPorts`] bundle for
-/// that call only; the rest are pure over the owned state.
+/// `pause`, `resume`, `tick`, `step_scale`, `next_block`, `set_control_mode`,
+/// `pump` and `finish`. The calls that touch the world take a
+/// [`SessionPorts`] bundle for that call only; the rest are pure over the
+/// owned state.
 ///
 /// No adapter type appears here: the host names the ports and the domain, and
 /// the shell wires the implementations (BE-06).
@@ -471,12 +476,21 @@ impl SessionHost {
             }
         };
 
-        let mut ride = RideCore::open(ports.clock, ride_id);
-        match ride.write_target(ports.trainer, first_target) {
-            Ok(_) => {
-                // The ride really starts here: the first target was
-                // acknowledged, so the immutable header row is written now. A
-                // refused first write above leaves no ride record behind.
+        let mut ride = RideCore::open_with_mode(ports.clock, ride_id, start_mode);
+        // ERG writes the first target and opens the ride only once the
+        // trainer acknowledged it. SIM starts with one release instead: no
+        // target is enforced and the target stays the displayed reference
+        // (WKT-17, WKT-18).
+        let opened = match start_mode {
+            ControlMode::Erg => ride.write_target(ports.trainer, first_target).map(|_| ()),
+            ControlMode::Sim => ride.start_in_sim(ports.trainer, first_target),
+        };
+        match opened {
+            Ok(()) => {
+                // The ride really starts here: the trainer took the first
+                // target (ERG) or the release (SIM), so the immutable header
+                // row is written now. A refused first write above leaves no
+                // ride record behind.
                 let header = RideHeader::at_start(
                     ride.ride().clone(),
                     ports.clock.epoch_millis(),
@@ -502,7 +516,7 @@ impl SessionHost {
                     block_index: 0,
                     block_started_at_ms,
                     signal_tracker: SignalTracker::new(),
-                    last_written: Some(first_target),
+                    last_written: (start_mode == ControlMode::Erg).then_some(first_target),
                     workout_id: selected.template.id,
                     name: selected.template.name,
                     description: selected.template.description,
@@ -546,6 +560,7 @@ impl SessionHost {
                     block_count: 0,
                     setpoint: SetpointState::Idle,
                     enforcing: false,
+                    control_mode: self.settings.control_mode,
                     samples: 0,
                     ftp: scale.base(),
                     start_scale_percent: scale.start_percent(),
@@ -585,6 +600,7 @@ impl SessionHost {
                     block_count: selected.plan.blocks.len(),
                     setpoint: SetpointState::Idle,
                     enforcing: false,
+                    control_mode: self.settings.control_mode,
                     samples: 0,
                     ftp: selected.scale.base(),
                     start_scale_percent: selected.scale.start_percent(),
@@ -624,6 +640,7 @@ impl SessionHost {
                     block_count: running.plan.blocks.len(),
                     setpoint: running.ride.setpoint().state(),
                     enforcing: running.ride.setpoint().is_enforcing(),
+                    control_mode: running.ride.mode(),
                     samples: running.ride.samples().len(),
                     ftp: running.scale.base(),
                     start_scale_percent: running.scale.start_percent(),
@@ -657,26 +674,31 @@ impl SessionHost {
 
     /// Pause (LIVE-12): 20 % of the current target, the clock frozen, prompts
     /// suppressed. The flow stays `Running`; the state is the snapshot's
-    /// `paused`.
+    /// `paused`. In SIM the clock freezes and prompts are suppressed with no
+    /// setpoint write (WKT-18).
     pub fn pause(&mut self, ports: &mut SessionPorts<'_>) -> Result<SessionSnapshot, AppError> {
         let state = self.state;
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "pause"));
         };
         let applied = running.ride.pause(ports.trainer, ports.clock)?;
-        running.last_written = Some(applied);
+        if running.ride.mode() == ControlMode::Erg {
+            running.last_written = Some(applied);
+        }
         Ok(self.snapshot(ports))
     }
 
     /// Resume (LIVE-12): the full target immediately and the 5 s lead-in,
-    /// which is not workout time.
+    /// which is not workout time. In SIM the lead-in runs with no write.
     pub fn resume(&mut self, ports: &mut SessionPorts<'_>) -> Result<SessionSnapshot, AppError> {
         let state = self.state;
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "resume"));
         };
         let resumed = running.ride.resume(ports.trainer, ports.clock)?;
-        running.last_written = Some(resumed.target);
+        if running.ride.mode() == ControlMode::Erg {
+            running.last_written = Some(resumed.target);
+        }
         Ok(self.snapshot(ports))
     }
 
@@ -708,7 +730,7 @@ impl SessionHost {
         if delta != 0 {
             let previous = running.scale;
             let change = running.scale.step(delta);
-            if change.changed {
+            if change.changed && running.ride.mode() == ControlMode::Erg {
                 let Some(block) = running.plan.block(running.block_index) else {
                     running.scale = previous;
                     return Err(DomainError::EmptyTemplate.into());
@@ -730,7 +752,8 @@ impl SessionHost {
         Ok(self.snapshot(ports))
     }
 
-    /// `Next` in the block queue (WKT-12, forward only).
+    /// `Next` in the block queue (WKT-12, forward only, refused on the last
+    /// block). In SIM the block advances with no setpoint write (WKT-18).
     pub fn next_block(
         &mut self,
         ports: &mut SessionPorts<'_>,
@@ -746,14 +769,64 @@ impl SessionHost {
         let Some(block) = running.plan.block(next_index) else {
             return Err(AppError::NoNextBlock);
         };
-        let target = running.scale.resolve_spec(&block.target)?.start();
-        running.ride.write_target(ports.trainer, target)?;
+        if running.ride.mode() == ControlMode::Erg {
+            let target = running.scale.resolve_spec(&block.target)?.start();
+            running.ride.write_target(ports.trainer, target)?;
+            running.last_written = Some(target);
+        }
         running.block_index = next_index;
         // A manual skip starts the next interval at its beginning on the ride
         // clock and sounds no boundary beep for the interval left behind.
         running.block_started_at_ms = running.ride.ride_time(ports.clock).as_millis();
         running.signal_tracker.skip_block();
-        running.last_written = Some(target);
+        Ok(self.snapshot(ports))
+    }
+
+    /// The mid-workout ERG↔SIM switch (WKT-18, DEV-08, §8.8; the notice `Sim`
+    /// slot of ACT-02 makes the same switch).
+    ///
+    /// ERG → SIM sends one release and stops writing setpoints; the target
+    /// stays on the snapshot as a reference and nothing is enforced. SIM →
+    /// ERG writes the target the plan calls for at this moment — resolved
+    /// against the effective FTP in force (WKT-19) — and holds it; while
+    /// paused that write is the 20 % hold and the full target returns on
+    /// resume. Both directions append one `ModeSwitch` intervention (ride
+    /// time and block index) and leave the clock, the record, the plan and
+    /// the ride's stored start mode untouched. A no-op request (the mode
+    /// already in force) writes nothing and records nothing.
+    pub fn set_control_mode(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        mode: ControlMode,
+    ) -> Result<SessionSnapshot, AppError> {
+        let state = self.state;
+        let Some(running) = self.running.as_mut() else {
+            return Err(wrong_state(state, "switch the control mode"));
+        };
+        if running.ride.mode() == mode {
+            return Ok(self.snapshot(ports));
+        }
+        match mode {
+            ControlMode::Sim => {
+                running.ride.release_to_sim(ports.trainer)?;
+                running.last_written = None;
+            }
+            ControlMode::Erg => {
+                let Some(block) = running.plan.block(running.block_index) else {
+                    return Err(DomainError::EmptyTemplate.into());
+                };
+                let target = running.scale.resolve_spec(&block.target)?.start();
+                let written = running.ride.enter_erg(ports.trainer, target)?;
+                running.last_written = Some(written);
+            }
+        }
+        let at = running.ride.ride_time(ports.clock);
+        let block_index = u32::try_from(running.block_index).unwrap_or(u32::MAX);
+        let intervention =
+            RideIntervention::new(at, block_index, InterventionKind::ModeSwitch { to: mode });
+        ports
+            .log
+            .append_intervention(running.ride.ride(), &intervention)?;
         Ok(self.snapshot(ports))
     }
 
@@ -888,6 +961,12 @@ impl<'a> WorkoutFlow<'a> {
 
     pub fn next_block(&mut self) -> Result<SessionSnapshot, AppError> {
         self.host.next_block(&mut self.ports)
+    }
+
+    /// See [`SessionHost::set_control_mode`]: the mid-workout ERG↔SIM switch
+    /// (WKT-18, §8.8).
+    pub fn set_control_mode(&mut self, mode: ControlMode) -> Result<SessionSnapshot, AppError> {
+        self.host.set_control_mode(&mut self.ports, mode)
     }
 
     pub fn pump(&mut self, max: usize) -> Result<usize, AppError> {

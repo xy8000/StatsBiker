@@ -1606,11 +1606,12 @@ library).
 The production path is the live shell: `ui/src/ipc.ts` wraps every BE-06
 command (`capabilities`, `pair_trainer`, `home_state`, `workout_library`,
 `choose_workout`, `set_repeats`, `pre_ride_check`, `go`, `session_state`,
-`pause`, `resume`, `next_block`, `step_scale`, `finish_ride`, `ride_summary`,
-`save_settings`) and the default transport is the Tauri bridge. The fixture
-transport stays only for tests and the `?fixture=` dev route (it now also
-answers `go`, `pause`, `resume`, `next_block`, `step_scale` with the set's
-session snapshot and `finish_ride` with the summary fixture). `save_settings`
+`pause`, `resume`, `next_block`, `step_scale`, `set_control_mode`,
+`finish_ride`, `ride_summary`, `save_settings`) and the default transport is
+the Tauri bridge. The fixture transport stays only for tests and the
+`?fixture=` dev route (it now also answers `go`, `pause`, `resume`,
+`next_block`, `step_scale`, `set_control_mode` with the set's session snapshot
+and `finish_ride` with the summary fixture). `save_settings`
 now sends `{ patch }` — the Tauri command's parameter name — and its patch type
 is the generated `SaveSettingsDto`.
 
@@ -1625,6 +1626,8 @@ at a time, the answer fed straight into the mounted screen:
 | `Continue` (paused card) | `resume` | resuming card for the 5 s lead-in |
 | `Next` (bar) | `next_block` | next block's snapshot |
 | `scaleUp` / `scaleDown` (ScaleStepper, wide topbar) | `step_scale` with `{ delta: ±1 }` | recomputed target/effective FTP from the core |
+| `mode` (in-ride ERG↔SIM SegmentedControl, 04 / L03) | `set_control_mode` with `{ mode: "erg" \| "sim" }` | the snapshot of the mode now in force (`controlMode`, `enforcing`, `writtenTargetW` null in SIM) |
+| `sim` (notice `Sim` slot, NTC-04 / ACT-02) | `set_control_mode` with `{ mode: "sim" }` | the same ERG → SIM switch as the segmented control |
 | `End workout` (paused card, LIVE-12 one tap) | `finish_ride` | finalises the ride once and routes to `summary` with the returned `SummaryDto` |
 | `leave` (guarded confirm, PLT-16) | `finish_ride` | same as `End workout`: the ride is saved, never discarded |
 | `ride_summary` (05 / L04 mount) | `ride_summary` | summary recomputed from the stored ride |
@@ -1633,6 +1636,24 @@ at a time, the answer fed straight into the mounted screen:
 Wiring through the shell (not the screens) keeps the 100 ms poll and the route
 table in one place; the wrappers are the only `invoke()` callers and
 `window.__TAURI__` is still read only in `ipc.ts` (`ipc.test.ts` guards it).
+
+The mid-workout ERG↔SIM switch (WKT-18, §8.8; shell follow-up card t_cdbb10aa)
+is one BE-06 command, `set_control_mode(mode) -> SessionStateDto`, wired
+`Shell` → `SessionHost` (`crates/sb-app/src/flow.rs`). The ride carries its
+control mode (`SessionStateDto.controlMode`, `erg` or `sim`; `enforcing` says
+whether the target is enforced) — the segmented control reads that word rather
+than guessing the mode from `enforcing`, so a paused ERG ride still reads ERG.
+`erg → sim` sends one release, writes no further setpoint (pause, resume, Next
+and a scale step in SIM all write nothing; the target stays as a reference and
+`writtenTargetW` is `null`), keeps recording and the clock,
+and appends a `ModeSwitch` intervention with ride time and block index;
+`sim → erg` writes the target the plan calls for at that moment against the
+effective FTP in force (while paused, the 20 % hold, restored in full on
+resume) and records the reverse intervention. The stored start mode is never
+rewritten (WKT-17). A trainer without simulation control refuses `sim` with the
+reason and stays in ERG (§8.8 rule 5); an unknown mode word is refused before
+anything is written. A ride started with a SIM override from `go` releases
+instead of writing a first target.
 
 The guarded mid-workout leave (PLT-16, contract `DialogDanger`): the exit
 control is the wide `RideTopbar` glyph (action `exit`); on the compact layout
@@ -1666,10 +1687,10 @@ Recorded conflicts / gaps (PR body):
   and card UI-22 put the guarded `DialogDanger` on the exit control. Both hold:
   `End workout` stays the one-tap end of the paused card (it calls
   `finish_ride`), the guard fronts the mid-workout exit (`exit` / back).
-- BE-06 ships no command for the mid-workout ERG↔SIM switch (WKT-18) and none
-  for the notice `Sim` slot (ACT-02), so those two actions are still emitted
-  but not wired. The pre-ride override is wired: the GO detail's `controlMode`
-  travels into `invoke("go", { controlMode })` (BE-06 follow-up, PR #81).
+- The mid-workout ERG↔SIM switch (WKT-18) and the notice `Sim` slot (ACT-02)
+  now have the `set_control_mode` command (follow-up card t_cdbb10aa): the GO
+  detail's `controlMode` travels into `invoke("go", { controlMode })` (BE-06
+  follow-up, PR #81) and both ride actions call `set_control_mode`.
 - `SessionStateDto.state` has only `idle`/`selected`/`running` (no
   `finished`), so a natural session end is observed as the poll leaving
   `running`; the shell then asks `ride_summary` and routes when it resolves.
@@ -1680,10 +1701,16 @@ catalogue defaults, hidden slots, action names, stylesheet contract),
 `Keep riding` and scrim tap, confirm emits `leave`, card stays up over poll
 updates, wide topbar exit opens it without forwarding), `src/app-live.test.ts`
 (the five routes rendered from a transport stubbed at the command boundary —
-not the fixture table — with every ride command in sequence, the wide and
-compact leave guards, cancel keeping the ride, confirm finalising once and
+not the fixture table — with every ride command in sequence including the
+ERG↔SIM `mode` action and the notice `Sim` slot → `set_control_mode`, the wide
+and compact leave guards, cancel keeping the ride, confirm finalising once and
 opening the summary, the session-finished transition and its no-summary
 fallback), `src/fixtures/transport.test.ts` (fixture answers for the ride
 commands), `tests/…` CSS contracts and `e2e/leave.spec.ts` (wide exit →
 dialog → cancel → confirm → summary; compact back request; NFR-63 layout gate
-at 1440 and 390 px).
+at 1440 and 390 px). The shell side is pinned by `crates/sb-app/tests/
+mode_switch.rs` (release once, no further writes, target kept as reference,
+interventions, paused switch, SIM start) and
+`apps/laptop/src-tauri/tests/flow_commands.rs` (`set_control_mode` over
+`sb-adapter-sim`, persisted `ModeSwitch` interventions, the capability
+refusal).

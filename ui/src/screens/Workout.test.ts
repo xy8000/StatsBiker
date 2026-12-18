@@ -93,6 +93,7 @@ function freeRideDto(): SessionStateDto {
   dto.targetW = null;
   dto.writtenTargetW = null;
   dto.enforcing = false;
+  dto.controlMode = "sim";
   dto.elapsedMs = 761_000;
   if (dto.live !== null) {
     dto.live = {
@@ -515,8 +516,9 @@ describe("04 Workout screen — the control zone (UI-13)", () => {
     expect(all.every((detail) => detail.route === undefined)).toBe(true);
     expect(own).toEqual([{ name: WORKOUT_ACTIONS.mode, mode: "sim", controlMode: "sim" }]);
 
-    // The core reports the switch (enforcing false) — no reset of the state.
-    screen.dto = { ...fixtureDto(), enforcing: false };
+    // The core reports the switch (controlMode sim, enforcing false) — no
+    // reset of the state.
+    screen.dto = { ...fixtureDto(), controlMode: "sim", enforcing: false };
     await flush();
     expect(screen.controlMode).toBe("sim");
     expect(mode.mode).toBe("sim");
@@ -1394,9 +1396,14 @@ describe("04 Workout screen — helpers", () => {
     expect(targetReadoutW(null)).toBeNull();
   });
 
-  it("derives the mode from the DTO's enforcing flag", () => {
+  it("derives the mode from the DTO's controlMode word, falling back to enforcing", () => {
     expect(modeOf(fixtureDto())).toBe("erg");
-    expect(modeOf({ ...fixtureDto(), enforcing: false })).toBe("sim");
+    expect(modeOf({ ...fixtureDto(), controlMode: "sim", enforcing: false })).toBe("sim");
+    // The word wins over `enforcing`: a paused ERG ride is not enforcing its
+    // target yet is still in ERG mode.
+    expect(modeOf({ ...fixtureDto(), controlMode: "erg", enforcing: false })).toBe("erg");
+    expect(modeOf({ enforcing: false })).toBe("sim");
+    expect(modeOf({ enforcing: true })).toBe("erg");
     expect(modeOf(null)).toBe("erg");
   });
 

@@ -15,8 +15,8 @@
 use std::time::Duration;
 
 use sb_domain::{
-    Millis, Pause, PauseEvent, Resume, RideHeader, RideId, RideLog, Sample, SetpointMachine,
-    SetpointState, Target, Watt,
+    ControlMode, Millis, Pause, PauseEvent, Resume, RideHeader, RideId, RideLog, Sample,
+    SetpointMachine, SetpointState, Target, Watt, stepped_down,
 };
 use sb_ports::{ClockPort, RideLogPort, TrainerPort};
 
@@ -45,23 +45,94 @@ pub struct RideCore {
     /// origin by the whole paused span (pause start → lead-in clear) and give
     /// the athlete back exactly the time that was left.
     frozen_at: Option<(Millis, u64)>,
+    /// The control mode in force for this ride (WKT-18, §8.8): ERG enforces
+    /// the target; SIM holds no setpoint, and the target stays a reference.
+    mode: ControlMode,
 }
 
 impl RideCore {
     /// Open a ride. The id is minted by the caller from a device id and the
-    /// clock port, because minting one is not a domain concern.
+    /// clock port, because minting one is not a domain concern. Opens in ERG.
     pub fn open(clock: &dyn ClockPort, ride: RideId) -> Self {
+        Self::open_with_mode(clock, ride, ControlMode::Erg)
+    }
+
+    /// Open a ride in `mode`: the start mode of WKT-17 (carried or overridden
+    /// on the pre-ride check), which the ride header records.
+    pub fn open_with_mode(clock: &dyn ClockPort, ride: RideId, mode: ControlMode) -> Self {
         Self {
             ride: RideLog::open(ride),
             setpoint: SetpointMachine::new(),
             pause: Pause::new(),
             started_at_mono: clock.monotonic_millis(),
             frozen_at: None,
+            mode,
         }
     }
 
     pub fn ride(&self) -> &RideId {
         self.ride.ride()
+    }
+
+    /// The control mode in force: ERG or SIM (WKT-18). Never the remembered
+    /// start mode of a later ride — the switch changes this ride only.
+    pub fn mode(&self) -> ControlMode {
+        self.mode
+    }
+
+    /// Start the ride in SIM (WKT-17, WKT-18): one release instead of a first
+    /// ERG target; the first block's target stays on the machine as the
+    /// displayed reference and nothing is enforced.
+    pub fn start_in_sim(
+        &mut self,
+        trainer: &mut dyn TrainerPort,
+        first_target: Watt,
+    ) -> Result<(), AppError> {
+        trainer.release()?;
+        self.setpoint.command(first_target)?;
+        self.setpoint.release_to_sim();
+        self.mode = ControlMode::Sim;
+        Ok(())
+    }
+
+    /// ERG → SIM (WKT-18, DEV-08, §8.8): one explicit release, the setpoint
+    /// machine leaves `applied` for `idle`, the target is kept as the
+    /// displayed reference and no further setpoint is written. The clock and
+    /// the record are untouched.
+    pub fn release_to_sim(&mut self, trainer: &mut dyn TrainerPort) -> Result<(), AppError> {
+        if self.mode == ControlMode::Sim {
+            return Ok(());
+        }
+        trainer.release()?;
+        self.setpoint.release_to_sim();
+        self.mode = ControlMode::Sim;
+        Ok(())
+    }
+
+    /// SIM → ERG (WKT-18, §8.8): the target the plan calls for at this moment
+    /// (resolved against the effective FTP in force, WKT-19) is written and
+    /// held; the machine re-enters `requested` with it. While paused the ERG
+    /// hold is the 20 % step-down and the full target returns on resume
+    /// (LIVE-12). Returns the value written.
+    pub fn enter_erg(
+        &mut self,
+        trainer: &mut dyn TrainerPort,
+        target: Watt,
+    ) -> Result<Watt, AppError> {
+        let written = if self.pause.is_paused() {
+            // `command` lifts the SIM diversion and sets the target; the
+            // pause machinery then keeps the machine diverted until resume.
+            self.setpoint.command(target)?;
+            self.setpoint.pause();
+            let held = stepped_down(target);
+            trainer.set_target(held)?;
+            held
+        } else {
+            self.write_target(trainer, target)?;
+            target
+        };
+        self.mode = ControlMode::Erg;
+        Ok(written)
     }
 
     /// Write the ride's immutable header row once the ride is actually
@@ -156,6 +227,11 @@ impl RideCore {
 
     /// Pause: step the target to 20 %, freeze the clock, suppress prompts.
     /// Returns the value actually written, which is what the UI shows.
+    ///
+    /// In SIM no setpoint is written (WKT-18, §8.8): the clock freezes and
+    /// prompts are suppressed, the trainer keeps following simulated
+    /// resistance. The returned figure is the ERG step-down the ride would
+    /// apply, not a write.
     pub fn pause(
         &mut self,
         trainer: &mut dyn TrainerPort,
@@ -170,8 +246,10 @@ impl RideCore {
             let frozen = self.ride_time(clock);
             self.frozen_at = Some((frozen, clock.monotonic_millis()));
         }
-        self.setpoint.pause();
-        trainer.set_target(paused.applied)?;
+        if self.mode == ControlMode::Erg {
+            self.setpoint.pause();
+            trainer.set_target(paused.applied)?;
+        }
         Ok(paused.applied)
     }
 
@@ -183,6 +261,9 @@ impl RideCore {
     /// interval keeps the time the pause froze and no block boundary moves.
     /// The origin is shifted only when [`Self::tick`] reports
     /// [`PauseEvent::LeadInComplete`].
+    ///
+    /// In SIM the clock and the lead-in run as usual and no target is
+    /// written (WKT-18): SIM enforces nothing.
     pub fn resume(
         &mut self,
         trainer: &mut dyn TrainerPort,
@@ -190,8 +271,10 @@ impl RideCore {
     ) -> Result<Resume, AppError> {
         let now = clock.monotonic_millis();
         let resume = self.pause.on_resume(Millis::from_millis(now as i64))?;
-        self.setpoint.resume()?;
-        trainer.set_target(resume.target)?;
+        if self.mode == ControlMode::Erg {
+            self.setpoint.resume()?;
+            trainer.set_target(resume.target)?;
+        }
         Ok(resume)
     }
 
