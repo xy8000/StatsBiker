@@ -17,6 +17,7 @@ node_modules/
 dist/
 build/
 target/
+.local-ci-target/
 coverage/
 __pycache__/
 *.pyc
