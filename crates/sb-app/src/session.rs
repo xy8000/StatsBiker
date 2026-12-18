@@ -4,12 +4,19 @@
 //! the product compressed into four calls: pair (in `pairing`), start, target,
 //! pump. W2's live view, W3's plans and W4's export add *callers* of this
 //! object and *readers* of its log; none of them needs a new port.
+//!
+//! The state lives in [`RideCore`], which owns everything except the ports.
+//! [`RideSession`] is the borrowed wrapper around it — one core plus the three
+//! ports for a single scope, which is what the slice tests and the one-shot
+//! flow use. The session host ([`crate::SessionHost`], BE-04) holds a
+//! `RideCore` between calls and passes the ports per call, because a shell
+//! that keeps the session across commands has nowhere to borrow them from.
 
 use std::time::Duration;
 
 use sb_domain::{
-    Millis, Pause, PauseEvent, RideHeader, RideId, RideLog, Sample, SetpointMachine, SetpointState,
-    Target, Watt,
+    Millis, Pause, PauseEvent, Resume, RideHeader, RideId, RideLog, Sample, SetpointMachine,
+    SetpointState, Target, Watt,
 };
 use sb_ports::{ClockPort, RideLogPort, TrainerPort};
 
@@ -20,10 +27,14 @@ use crate::error::AppError;
 /// shell); blocking here would make the use case a scheduler.
 pub const DEFAULT_POLL_WAIT: Duration = Duration::ZERO;
 
-pub struct RideSession<'a> {
-    trainer: &'a mut dyn TrainerPort,
-    log: &'a mut dyn RideLogPort,
-    clock: &'a dyn ClockPort,
+/// The state of one running ride — the domain model, the setpoint machine and
+/// the pause rule — without the ports.
+///
+/// Every method takes the port it talks to as an argument, so the core can be
+/// owned by a host that outlives any single borrow of a trainer, a log or a
+/// clock. [`RideSession`] adds the ports back for callers that hold them for
+/// the lifetime of the ride.
+pub struct RideCore {
     ride: RideLog,
     setpoint: SetpointMachine,
     pause: Pause,
@@ -36,19 +47,11 @@ pub struct RideSession<'a> {
     frozen_at: Option<(Millis, u64)>,
 }
 
-impl<'a> RideSession<'a> {
+impl RideCore {
     /// Open a ride. The id is minted by the caller from a device id and the
     /// clock port, because minting one is not a domain concern.
-    pub fn open(
-        trainer: &'a mut dyn TrainerPort,
-        log: &'a mut dyn RideLogPort,
-        clock: &'a dyn ClockPort,
-        ride: RideId,
-    ) -> Self {
+    pub fn open(clock: &dyn ClockPort, ride: RideId) -> Self {
         Self {
-            trainer,
-            log,
-            clock,
             ride: RideLog::open(ride),
             setpoint: SetpointMachine::new(),
             pause: Pause::new(),
@@ -65,7 +68,11 @@ impl<'a> RideSession<'a> {
     /// starting (after the first target was acknowledged — a refused first
     /// write leaves no ride record behind). The header carries the athlete
     /// snapshot, start mode and device list of BE-03.
-    pub fn open_record(&mut self, header: &RideHeader) -> Result<(), AppError> {
+    pub fn open_record(
+        &mut self,
+        log: &mut dyn RideLogPort,
+        header: &RideHeader,
+    ) -> Result<(), AppError> {
         if header.ride_id.as_str() != self.ride.ride().as_str() {
             return Err(sb_domain::DomainError::RideHeaderMismatch {
                 expected: self.ride.ride().as_str().to_owned(),
@@ -73,19 +80,18 @@ impl<'a> RideSession<'a> {
             }
             .into());
         }
-        self.log.open_ride(header)?;
+        log.open_ride(header)?;
         Ok(())
     }
 
     /// Ride-relative time, frozen while paused (LIVE-12: pause freezes every
     /// remaining time). Uses only the monotonic clock, so an NTP step mid-ride
     /// cannot reorder samples.
-    pub fn ride_time(&self) -> Millis {
+    pub fn ride_time(&self, clock: &dyn ClockPort) -> Millis {
         if let Some((frozen, _)) = self.frozen_at {
             return frozen;
         }
-        let elapsed = self
-            .clock
+        let elapsed = clock
             .monotonic_millis()
             .saturating_sub(self.started_at_mono);
         Millis::from_millis(elapsed as i64)
@@ -111,11 +117,11 @@ impl<'a> RideSession<'a> {
         self.pause.suppresses_prompts()
     }
 
-    /// Hand the ports back when a caller decides not to keep the session;
-    /// used when `GO` cannot write its first target.
-    pub fn into_parts(self) -> (&'a mut dyn TrainerPort, &'a mut dyn RideLogPort) {
-        let Self { trainer, log, .. } = self;
-        (trainer, log)
+    /// Milliseconds left in the resume lead-in on the monotonic clock, 0 when
+    /// none runs (LIVE-12) — the live read model's `leadInRemainingMs`.
+    pub fn lead_in_remaining_ms(&self, clock: &dyn ClockPort) -> i64 {
+        self.pause
+            .lead_in_remaining(Millis::from_millis(clock.monotonic_millis() as i64))
     }
 
     pub fn samples(&self) -> &[Sample] {
@@ -125,38 +131,47 @@ impl<'a> RideSession<'a> {
     /// Resolve a plan target against the effective FTP and write it (WKT-19).
     pub fn apply_target(
         &mut self,
+        trainer: &mut dyn TrainerPort,
         target: Target,
         effective_ftp: Watt,
     ) -> Result<SetpointState, AppError> {
         let watts = target.resolve(effective_ftp)?;
-        self.write_target(watts)
+        self.write_target(trainer, watts)
     }
 
     /// Write an absolute target. The state machine decides what a refusal
     /// means; the port only reports it.
-    pub fn write_target(&mut self, watts: Watt) -> Result<SetpointState, AppError> {
+    pub fn write_target(
+        &mut self,
+        trainer: &mut dyn TrainerPort,
+        watts: Watt,
+    ) -> Result<SetpointState, AppError> {
         self.setpoint.command(watts)?;
         // An acknowledged write is not an application (§9.2); `settled_in_band`
         // is fed by the detection loop once the settling window has passed.
-        self.trainer.set_target(watts)?;
+        trainer.set_target(watts)?;
         self.setpoint.acknowledged();
         Ok(self.setpoint.state())
     }
 
     /// Pause: step the target to 20 %, freeze the clock, suppress prompts.
     /// Returns the value actually written, which is what the UI shows.
-    pub fn pause(&mut self) -> Result<Watt, AppError> {
+    pub fn pause(
+        &mut self,
+        trainer: &mut dyn TrainerPort,
+        clock: &dyn ClockPort,
+    ) -> Result<Watt, AppError> {
         let current = self
             .setpoint
             .target()
             .ok_or(sb_domain::DomainError::NoActiveTarget)?;
         let paused = self.pause.on_pause(current);
         if self.frozen_at.is_none() {
-            let frozen = self.ride_time();
-            self.frozen_at = Some((frozen, self.clock.monotonic_millis()));
+            let frozen = self.ride_time(clock);
+            self.frozen_at = Some((frozen, clock.monotonic_millis()));
         }
         self.setpoint.pause();
-        self.trainer.set_target(paused.applied)?;
+        trainer.set_target(paused.applied)?;
         Ok(paused.applied)
     }
 
@@ -168,11 +183,15 @@ impl<'a> RideSession<'a> {
     /// interval keeps the time the pause froze and no block boundary moves.
     /// The origin is shifted only when [`Self::tick`] reports
     /// [`PauseEvent::LeadInComplete`].
-    pub fn resume(&mut self) -> Result<sb_domain::Resume, AppError> {
-        let now = self.clock.monotonic_millis();
+    pub fn resume(
+        &mut self,
+        trainer: &mut dyn TrainerPort,
+        clock: &dyn ClockPort,
+    ) -> Result<Resume, AppError> {
+        let now = clock.monotonic_millis();
         let resume = self.pause.on_resume(Millis::from_millis(now as i64))?;
         self.setpoint.resume()?;
-        self.trainer.set_target(resume.target)?;
+        trainer.set_target(resume.target)?;
         Ok(resume)
     }
 
@@ -182,8 +201,8 @@ impl<'a> RideSession<'a> {
     /// `Pause::tick` never sees ride time: that is frozen until the clear. On
     /// the clear the origin moves by the paused span (pause start → clear),
     /// which includes the lead-in and writes it as part of the paused span.
-    pub fn tick(&mut self) -> Option<PauseEvent> {
-        let now = self.clock.monotonic_millis();
+    pub fn tick(&mut self, clock: &dyn ClockPort) -> Option<PauseEvent> {
+        let now = clock.monotonic_millis();
         let event = self.pause.tick(Millis::from_millis(now as i64));
         if event == Some(PauseEvent::LeadInComplete) {
             if let Some((_, paused_at_mono)) = self.frozen_at.take() {
@@ -200,17 +219,23 @@ impl<'a> RideSession<'a> {
     /// This is the unit-of-work boundary in practice: the caller ticks at 1 Hz
     /// and every tick that produced samples is exactly one transaction, so
     /// NFR-02's "at most one second lost" holds by construction.
-    pub fn pump(&mut self, max: usize) -> Result<usize, AppError> {
+    pub fn pump(
+        &mut self,
+        trainer: &mut dyn TrainerPort,
+        log: &mut dyn RideLogPort,
+        clock: &dyn ClockPort,
+        max: usize,
+    ) -> Result<usize, AppError> {
         let mut batch = Vec::new();
         for _ in 0..max {
-            let Some(tick) = self.trainer.poll_sample(DEFAULT_POLL_WAIT)? else {
+            let Some(tick) = trainer.poll_sample(DEFAULT_POLL_WAIT)? else {
                 break;
             };
             let seq = self.ride.last_seq() + batch.len() as u64 + 1;
             // The port delivers the reading before the ride assigns its
             // ride-relative time; that time is the possibly frozen clock, so
             // samples after a lead-in start at the clear, not at the tap.
-            let at = self.ride_time();
+            let at = self.ride_time(clock);
             batch.push(Sample {
                 seq,
                 at,
@@ -223,7 +248,7 @@ impl<'a> RideSession<'a> {
         if batch.is_empty() {
             return Ok(0);
         }
-        self.log.append(self.ride.ride(), &batch)?;
+        log.append(self.ride.ride(), &batch)?;
         for sample in &batch {
             self.ride.append(sample.clone())?;
         }
@@ -232,9 +257,113 @@ impl<'a> RideSession<'a> {
 
     /// End the ride: finalise once, close the setpoint machine, leave the
     /// trainer at the resistance it ended in (WKT-22 — no release, no cooldown).
-    pub fn finish(&mut self) -> Result<sb_ports::Finalised, AppError> {
+    pub fn finish(&mut self, log: &mut dyn RideLogPort) -> Result<sb_ports::Finalised, AppError> {
         self.setpoint.close();
         self.ride.finalise()?;
-        Ok(self.log.finalise(self.ride.ride())?)
+        Ok(log.finalise(self.ride.ride())?)
+    }
+}
+
+/// One ride with its ports borrowed for a scope: [`RideCore`] plus the trainer,
+/// the log and the clock. This is the W1 slice object the slice tests and the
+/// borrowed flow call; the session host keeps the core and borrows the ports
+/// per call.
+pub struct RideSession<'a> {
+    core: RideCore,
+    trainer: &'a mut dyn TrainerPort,
+    log: &'a mut dyn RideLogPort,
+    clock: &'a dyn ClockPort,
+}
+
+impl<'a> RideSession<'a> {
+    /// Open a ride. The id is minted by the caller from a device id and the
+    /// clock port, because minting one is not a domain concern.
+    pub fn open(
+        trainer: &'a mut dyn TrainerPort,
+        log: &'a mut dyn RideLogPort,
+        clock: &'a dyn ClockPort,
+        ride: RideId,
+    ) -> Self {
+        Self {
+            core: RideCore::open(clock, ride),
+            trainer,
+            log,
+            clock,
+        }
+    }
+
+    pub fn ride(&self) -> &RideId {
+        self.core.ride()
+    }
+
+    /// Write the ride's immutable header row (see [`RideCore::open_record`]).
+    pub fn open_record(&mut self, header: &RideHeader) -> Result<(), AppError> {
+        self.core.open_record(self.log, header)
+    }
+
+    /// Ride-relative time, frozen while paused (LIVE-12).
+    pub fn ride_time(&self) -> Millis {
+        self.core.ride_time(self.clock)
+    }
+
+    pub fn setpoint(&self) -> &SetpointMachine {
+        self.core.setpoint()
+    }
+
+    pub fn is_paused(&self) -> bool {
+        self.core.is_paused()
+    }
+
+    /// True through the 5 s resume lead-in (LIVE-12).
+    pub fn in_lead_in(&self) -> bool {
+        self.core.in_lead_in()
+    }
+
+    /// Prompts are suppressed while paused and through the lead-in.
+    pub fn suppresses_prompts(&self) -> bool {
+        self.core.suppresses_prompts()
+    }
+
+    pub fn samples(&self) -> &[Sample] {
+        self.core.samples()
+    }
+
+    /// Resolve a plan target against the effective FTP and write it (WKT-19).
+    pub fn apply_target(
+        &mut self,
+        target: Target,
+        effective_ftp: Watt,
+    ) -> Result<SetpointState, AppError> {
+        self.core.apply_target(self.trainer, target, effective_ftp)
+    }
+
+    /// Write an absolute target (see [`RideCore::write_target`]).
+    pub fn write_target(&mut self, watts: Watt) -> Result<SetpointState, AppError> {
+        self.core.write_target(self.trainer, watts)
+    }
+
+    /// Pause: 20 % of the current target, the clock frozen (LIVE-12).
+    pub fn pause(&mut self) -> Result<Watt, AppError> {
+        self.core.pause(self.trainer, self.clock)
+    }
+
+    /// Resume: the full target immediately and the 5 s lead-in (LIVE-12).
+    pub fn resume(&mut self) -> Result<Resume, AppError> {
+        self.core.resume(self.trainer, self.clock)
+    }
+
+    /// Advance the lead-in on the monotonic clock.
+    pub fn tick(&mut self) -> Option<PauseEvent> {
+        self.core.tick(self.clock)
+    }
+
+    /// Drain up to `max` readings into one durable batch (NFR-02).
+    pub fn pump(&mut self, max: usize) -> Result<usize, AppError> {
+        self.core.pump(self.trainer, self.log, self.clock, max)
+    }
+
+    /// End the ride: finalise once (DATA-02, WKT-22).
+    pub fn finish(&mut self) -> Result<sb_ports::Finalised, AppError> {
+        self.core.finish(self.log)
     }
 }

@@ -11,21 +11,38 @@
 //! `choose` resolves the template into the session plan (the block queue) and
 //! shows the pre-ride check; `GO` mints the ride, opens the log and writes the
 //! first block's target at the stored start scale `n0` (`n = n0`, WKT-19).
-//! Once running the flow delegates pause/resume/pump/finish to [`RideSession`]
-//! and owns the scale stepper (WKT-19, WKT-29) on top of it: a step changes
-//! only this ride's `d`, never the stored `n0`, and it is inert while paused
-//! (LIVE-12).
+//! Once running the host delegates pause/resume/pump/finish to the ride core
+//! ([`RideCore`]) and owns the scale stepper (WKT-19, WKT-29) on top of it: a
+//! step changes only this ride's `d`, never the stored `n0`, and it is inert
+//! while paused (LIVE-12).
+//!
+//! # The owned host and the borrowed flow
+//!
+//! [`SessionHost`] owns the state and has **no lifetime parameter**: a shell
+//! can keep it in its `AppState` across Tauri commands and pass the ports per
+//! call as a [`SessionPorts`] bundle (BE-04, BE-06). [`WorkoutFlow`] is the
+//! borrowed wrapper over the same host — one host plus the three ports for one
+//! scope — which is what the one-shot callers and the slice tests hold.
+//!
+//! Every snapshot of a running ride carries the live read model
+//! ([`LiveReadout`], RC-02): the per-metric readings with their source, age
+//! and stale flag, the current interval's averages, the plan's remaining
+//! times, progress and overview, the target's zone, the lead-in remaining and
+//! the signals raised on that poll.
 
 use sb_domain::{
-    Block, ControlMode, DomainError, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, FtpScale, PauseEvent,
-    Plan, RideHeader, RideId, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointState,
-    StartModeSource, Watt, WorkoutId, WorkoutTemplate, build_plan, clamp_scale_n,
+    Block, ControlMode, DomainError, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, FtpScale, Millis,
+    PauseEvent, Plan, RideHeader, RideId, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N,
+    SetpointState, StartModeSource, Watt, WorkoutId, WorkoutTemplate, build_plan, clamp_scale_n,
 };
 use sb_ports::{ClockPort, Finalised, RideLogPort, TrainerPort};
 
 use crate::error::AppError;
 use crate::library::{LibraryListing, RepeatControl, WorkoutLibrary};
-use crate::session::RideSession;
+use crate::live::{
+    LiveReadout, STALE_AFTER_MS, interval_avg, metric_reading, overview, plan_clock, target_zone,
+};
+use crate::session::RideCore;
 use crate::signals::{RideSignal, SignalTick, SignalTracker};
 
 /// The three states the three-tap path moves through (PLT-15).
@@ -42,6 +59,40 @@ impl SessionState {
             SessionState::Idle => "idle",
             SessionState::Selected => "selected",
             SessionState::Running => "running",
+        }
+    }
+}
+
+/// The ports one session call needs, borrowed for that call.
+///
+/// [`SessionHost`] carries no lifetime, so it cannot keep the trainer, the log
+/// or the clock; a shell that holds the host across commands builds this
+/// bundle from its own runtime for each call:
+///
+/// ```text
+/// let mut ports = SessionPorts::new(runtime.trainer.as_mut(), &mut runtime.log, &runtime.clock);
+/// host.go(&mut ports)?;
+/// ```
+///
+/// Build it from the runtime's own fields in the calling scope rather than
+/// behind a `Runtime::ports(&mut self)` method: a method on the whole runtime
+/// borrows the host kept beside it too.
+pub struct SessionPorts<'a> {
+    pub trainer: &'a mut dyn TrainerPort,
+    pub log: &'a mut dyn RideLogPort,
+    pub clock: &'a dyn ClockPort,
+}
+
+impl<'a> SessionPorts<'a> {
+    pub fn new(
+        trainer: &'a mut dyn TrainerPort,
+        log: &'a mut dyn RideLogPort,
+        clock: &'a dyn ClockPort,
+    ) -> Self {
+        Self {
+            trainer,
+            log,
+            clock,
         }
     }
 }
@@ -113,6 +164,9 @@ pub struct PreRideView {
 }
 
 /// Everything the UI renders for the flow in one frame.
+///
+/// `live` is the live read model of RC-02 while a session runs (BE-04) and
+/// `None` before `GO`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionSnapshot {
     pub state: SessionState,
@@ -142,6 +196,9 @@ pub struct SessionSnapshot {
     pub effective_ftp: Watt,
     pub can_scale_up: bool,
     pub can_scale_down: bool,
+    /// The live read model of the running ride (LIVE-01, LIVE-06); `None`
+    /// before `GO`.
+    pub live: Option<LiveReadout>,
 }
 
 struct SelectedWorkout {
@@ -150,11 +207,15 @@ struct SelectedWorkout {
     scale: FtpScale,
 }
 
-struct RunningWorkout<'a> {
-    ride: RideSession<'a>,
+/// The running workout, owned: the ride core, the plan and the cursor through
+/// it. No port, no borrow — the host holds this between calls.
+struct RunningWorkout {
+    ride: RideCore,
     plan: Plan,
     scale: FtpScale,
     block_index: usize,
+    /// Ride time the executing block began: 0 for block 0, the ride time of
+    /// the manual `Next` otherwise (WKT-12).
     block_started_at_ms: i64,
     signal_tracker: SignalTracker,
     last_written: Option<Watt>,
@@ -164,31 +225,90 @@ struct RunningWorkout<'a> {
     repeat: Option<RepeatControl>,
 }
 
-/// The three-tap flow over one trainer, one log and one clock.
-pub struct WorkoutFlow<'a> {
-    trainer: Option<&'a mut dyn TrainerPort>,
-    log: Option<&'a mut dyn RideLogPort>,
-    clock: &'a dyn ClockPort,
+impl RunningWorkout {
+    /// The live read model at `ride_time`: the newest sample per metric, the
+    /// interval's averages, the plan's remaining times and progress, the
+    /// target's zone and the plan's overview (RC-02, BE-04).
+    fn live_readout(
+        &self,
+        ride_time: Millis,
+        lead_in_remaining_ms: i64,
+        signals: Vec<RideSignal>,
+    ) -> LiveReadout {
+        let now_ms = ride_time.as_millis();
+        let samples = self.ride.samples();
+        let clock = plan_clock(
+            &self.plan,
+            self.block_index,
+            self.block_started_at_ms,
+            now_ms,
+        );
+        LiveReadout {
+            power: metric_reading(samples, now_ms, STALE_AFTER_MS, |s| s.power),
+            cadence: metric_reading(samples, now_ms, STALE_AFTER_MS, |s| s.cadence_rpm),
+            heart_rate: metric_reading(samples, now_ms, STALE_AFTER_MS, |s| s.heart_rate_bpm),
+            interval_avg: interval_avg(samples, self.block_started_at_ms),
+            block_remaining_ms: clock.block_remaining_ms,
+            workout_remaining_ms: clock.workout_remaining_ms,
+            target_zone: self
+                .plan
+                .block(self.block_index)
+                .and_then(|block| target_zone(block, &self.scale)),
+            // The overview is the plan's profile: against the base FTP, so a
+            // `% FTP` block keeps its height and zone while the scale steps.
+            overview: overview(&self.plan, self.scale.base()),
+            progress_permille: clock.progress_permille,
+            free_ride: false,
+            resistance_level: None,
+            lead_in_remaining_ms,
+            signals,
+        }
+    }
+
+    /// Observe the executing interval at `ride_time` and return the signals
+    /// that became due on this poll (WKT-21). Every signal is raised once per
+    /// interval: the tracker's once-only flags, not the caller, decide it.
+    fn observe_signals(&mut self, ride_time: Millis) -> Vec<RideSignal> {
+        let Some(block) = self.plan.block(self.block_index) else {
+            return Vec::new();
+        };
+        let elapsed_in_block = ride_time
+            .as_millis()
+            .saturating_sub(self.block_started_at_ms);
+        let remaining_ms = (i64::from(block.duration_s) * 1_000).saturating_sub(elapsed_in_block);
+        self.signal_tracker.observe(SignalTick {
+            block_index: self.block_index,
+            duration_s: block.duration_s,
+            remaining_ms,
+            is_last_block: self.block_index + 1 >= self.plan.len(),
+            suppressed: self.ride.suppresses_prompts(),
+        })
+    }
+}
+
+/// The session host: the three-tap flow, owned (BE-04).
+///
+/// This is [`WorkoutFlow`] without the borrows — the state a shell can hold in
+/// its `AppState` between Tauri commands. It covers `list_library`,
+/// `preselect`, `choose`, `set_repeats`, `pre_ride`, `go`, `snapshot`,
+/// `pause`, `resume`, `tick`, `step_scale`, `next_block`, `pump` and
+/// `finish`. The calls that touch the world take a [`SessionPorts`] bundle for
+/// that call only; the rest are pure over the owned state.
+///
+/// No adapter type appears here: the host names the ports and the domain, and
+/// the shell wires the implementations (BE-06).
+pub struct SessionHost {
     library: WorkoutLibrary,
     settings: SessionSettings,
     preselection: Option<WorkoutId>,
     state: SessionState,
     selected: Option<SelectedWorkout>,
-    running: Option<RunningWorkout<'a>>,
+    running: Option<RunningWorkout>,
 }
 
-impl<'a> WorkoutFlow<'a> {
-    pub fn new(
-        trainer: &'a mut dyn TrainerPort,
-        log: &'a mut dyn RideLogPort,
-        clock: &'a dyn ClockPort,
-        library: WorkoutLibrary,
-        settings: SessionSettings,
-    ) -> Self {
+impl SessionHost {
+    pub fn new(library: WorkoutLibrary, settings: SessionSettings) -> Self {
         Self {
-            trainer: Some(trainer),
-            log: Some(log),
-            clock,
             library,
             settings,
             preselection: None,
@@ -236,6 +356,22 @@ impl<'a> WorkoutFlow<'a> {
         self.preselect().map(|template| template.id.clone())
     }
 
+    /// The pre-ride check of the chosen workout as it stands (BE-06's
+    /// `pre_ride_check`), rebuilt from the selection — `choose` and
+    /// `set_repeats` returned the same view. `None` before a choice, while a
+    /// ride runs, or if the selection cannot be priced at its scale (a plan
+    /// validated at `choose` always can).
+    pub fn pre_ride(&self) -> Option<PreRideView> {
+        let selected = self.selected.as_ref()?;
+        let total_work_kj = selected.plan.total_work_kj(&selected.scale).ok()?;
+        Some(view_with(
+            &selected.template,
+            &selected.plan,
+            &selected.scale,
+            total_work_kj,
+        ))
+    }
+
     /// Use case 2a — choose a workout and build the session plan. Tap 2 of
     /// PLT-15 moves `Idle -> Selected`; choosing another entry while selected
     /// replaces the plan.
@@ -278,8 +414,8 @@ impl<'a> WorkoutFlow<'a> {
 
     /// Use case 3 — `GO` on the pre-ride check. Writes the first block's
     /// target and only then enters `Running`; if the trainer refuses the write
-    /// the flow stays `Selected` and the ports are handed back.
-    pub fn go(&mut self) -> Result<SessionSnapshot, AppError> {
+    /// the flow stays `Selected` and the selection is kept for a retry.
+    pub fn go(&mut self, ports: &mut SessionPorts<'_>) -> Result<SessionSnapshot, AppError> {
         let state = self.state;
         if state != SessionState::Selected {
             return Err(wrong_state(state, "start the workout"));
@@ -298,36 +434,29 @@ impl<'a> WorkoutFlow<'a> {
                 return Err(error.into());
             }
         };
-        let ride_id = match RideId::new(format!("ride-{}", self.clock.epoch_millis())) {
+        let ride_id = match RideId::new(format!("ride-{}", ports.clock.epoch_millis())) {
             Ok(ride_id) => ride_id,
             Err(error) => {
                 self.selected = Some(selected);
                 return Err(error.into());
             }
         };
-        let (Some(trainer), Some(log)) = (self.trainer.take(), self.log.take()) else {
-            self.selected = Some(selected);
-            return Err(wrong_state(state, "start the workout"));
-        };
 
-        let mut ride = RideSession::open(trainer, log, self.clock, ride_id);
-        match ride.write_target(first_target) {
+        let mut ride = RideCore::open(ports.clock, ride_id);
+        match ride.write_target(ports.trainer, first_target) {
             Ok(_) => {
                 // The ride really starts here: the first target was
                 // acknowledged, so the immutable header row is written now. A
                 // refused first write above leaves no ride record behind.
                 let header = RideHeader::at_start(
                     ride.ride().clone(),
-                    self.clock.epoch_millis(),
+                    ports.clock.epoch_millis(),
                     selected.scale.base(),
                     selected.scale.start_n(),
                     self.settings.control_mode,
                     StartModeSource::Carried,
                 );
-                if let Err(error) = ride.open_record(&header) {
-                    let (trainer, log) = ride.into_parts();
-                    self.trainer = Some(trainer);
-                    self.log = Some(log);
+                if let Err(error) = ride.open_record(ports.log, &header) {
                     self.selected = Some(selected);
                     return Err(error);
                 }
@@ -336,7 +465,7 @@ impl<'a> WorkoutFlow<'a> {
                     .repeat_group()
                     .and(selected.plan.repeat_count)
                     .map(RepeatControl::new);
-                let block_started_at_ms = ride.ride_time().as_millis();
+                let block_started_at_ms = ride.ride_time(ports.clock).as_millis();
                 self.running = Some(RunningWorkout {
                     ride,
                     plan: selected.plan,
@@ -351,19 +480,22 @@ impl<'a> WorkoutFlow<'a> {
                     repeat,
                 });
                 self.state = SessionState::Running;
-                Ok(self.snapshot())
+                Ok(self.snapshot(ports))
             }
             Err(error) => {
-                let (trainer, log) = ride.into_parts();
-                self.trainer = Some(trainer);
-                self.log = Some(log);
                 self.selected = Some(selected);
                 Err(error)
             }
         }
     }
 
-    pub fn snapshot(&self) -> SessionSnapshot {
+    /// The whole flow in one frame, with the live read model while running.
+    ///
+    /// On a running ride this observes the executing interval at the current
+    /// ride time, so the returned `live.signals` are the signals of **this**
+    /// poll: each countdown, boundary and workout-end signal appears in
+    /// exactly one snapshot (WKT-21).
+    pub fn snapshot(&mut self, ports: &mut SessionPorts<'_>) -> SessionSnapshot {
         match self.state {
             SessionState::Idle => {
                 let scale = FtpScale::starting_at(self.settings.ftp, self.settings.start_scale_n);
@@ -392,6 +524,7 @@ impl<'a> WorkoutFlow<'a> {
                     effective_ftp: scale.effective_ftp(),
                     can_scale_up: false,
                     can_scale_down: false,
+                    live: None,
                 }
             }
             SessionState::Selected => {
@@ -430,10 +563,16 @@ impl<'a> WorkoutFlow<'a> {
                     effective_ftp: selected.scale.effective_ftp(),
                     can_scale_up: false,
                     can_scale_down: false,
+                    live: None,
                 }
             }
             SessionState::Running => {
-                let running = self.running.as_ref().expect("running state has a ride");
+                let clock = ports.clock;
+                let running = self.running.as_mut().expect("running state has a ride");
+                let ride_time = running.ride.ride_time(clock);
+                let signals = running.observe_signals(ride_time);
+                let lead_in_remaining_ms = running.ride.lead_in_remaining_ms(clock);
+                let live = running.live_readout(ride_time, lead_in_remaining_ms, signals);
                 let block = running.plan.block(running.block_index);
                 let target_w = block
                     .and_then(|block| running.scale.resolve_spec(&block.target).ok())
@@ -447,7 +586,7 @@ impl<'a> WorkoutFlow<'a> {
                     repeat: running.repeat,
                     total_work_kj: running.plan.total_work_kj(&running.scale).ok(),
                     ride_id: Some(running.ride.ride().clone()),
-                    elapsed_ms: running.ride.ride_time().as_millis(),
+                    elapsed_ms: ride_time.as_millis(),
                     paused: running.ride.is_paused(),
                     in_lead_in: running.ride.in_lead_in(),
                     target_w,
@@ -463,6 +602,7 @@ impl<'a> WorkoutFlow<'a> {
                     effective_ftp: running.scale.effective_ftp(),
                     can_scale_up: !running.ride.is_paused() && running.scale.can_step_up(),
                     can_scale_down: !running.ride.is_paused() && running.scale.can_step_down(),
+                    live: Some(live),
                 }
             }
         }
@@ -487,43 +627,48 @@ impl<'a> WorkoutFlow<'a> {
     }
 
     /// Pause (LIVE-12): 20 % of the current target, the clock frozen, prompts
-    /// suppressed. The flow stays `Running`; the state is the DTO's `paused`.
-    pub fn pause(&mut self) -> Result<SessionSnapshot, AppError> {
+    /// suppressed. The flow stays `Running`; the state is the snapshot's
+    /// `paused`.
+    pub fn pause(&mut self, ports: &mut SessionPorts<'_>) -> Result<SessionSnapshot, AppError> {
         let state = self.state;
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "pause"));
         };
-        let applied = running.ride.pause()?;
+        let applied = running.ride.pause(ports.trainer, ports.clock)?;
         running.last_written = Some(applied);
-        Ok(self.snapshot())
+        Ok(self.snapshot(ports))
     }
 
     /// Resume (LIVE-12): the full target immediately and the 5 s lead-in,
     /// which is not workout time.
-    pub fn resume(&mut self) -> Result<SessionSnapshot, AppError> {
+    pub fn resume(&mut self, ports: &mut SessionPorts<'_>) -> Result<SessionSnapshot, AppError> {
         let state = self.state;
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "resume"));
         };
-        let resumed = running.ride.resume()?;
+        let resumed = running.ride.resume(ports.trainer, ports.clock)?;
         running.last_written = Some(resumed.target);
-        Ok(self.snapshot())
+        Ok(self.snapshot(ports))
     }
 
     /// Advance the lead-in; the shell calls this on its tick.
-    pub fn tick(&mut self) -> Result<Option<PauseEvent>, AppError> {
+    pub fn tick(&mut self, ports: &mut SessionPorts<'_>) -> Result<Option<PauseEvent>, AppError> {
         let state = self.state;
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "tick"));
         };
-        Ok(running.ride.tick())
+        Ok(running.ride.tick(ports.clock))
     }
 
     /// The scale stepper (WKT-19, WKT-29): one step changes this ride's `d`
     /// only, recomputes the current block's percentage target and writes it.
     /// The stored start scale `n0` is untouched, future blocks resolve against
     /// the new scale when they start, and while paused the control is inert.
-    pub fn step_scale(&mut self, delta: i16) -> Result<SessionSnapshot, AppError> {
+    pub fn step_scale(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        delta: i16,
+    ) -> Result<SessionSnapshot, AppError> {
         let state = self.state;
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "change the scale"));
@@ -546,18 +691,21 @@ impl<'a> WorkoutFlow<'a> {
                         return Err(error.into());
                     }
                 };
-                if let Err(error) = running.ride.write_target(target) {
+                if let Err(error) = running.ride.write_target(ports.trainer, target) {
                     running.scale = previous;
                     return Err(error);
                 }
                 running.last_written = Some(target);
             }
         }
-        Ok(self.snapshot())
+        Ok(self.snapshot(ports))
     }
 
     /// `Next` in the block queue (WKT-12, forward only).
-    pub fn next_block(&mut self) -> Result<SessionSnapshot, AppError> {
+    pub fn next_block(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+    ) -> Result<SessionSnapshot, AppError> {
         let state = self.state;
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "skip to the next block"));
@@ -570,60 +718,146 @@ impl<'a> WorkoutFlow<'a> {
             return Err(AppError::NoNextBlock);
         };
         let target = running.scale.resolve_spec(&block.target)?.start();
-        running.ride.write_target(target)?;
+        running.ride.write_target(ports.trainer, target)?;
         running.block_index = next_index;
         // A manual skip starts the next interval at its beginning on the ride
         // clock and sounds no boundary beep for the interval left behind.
-        running.block_started_at_ms = running.ride.ride_time().as_millis();
+        running.block_started_at_ms = running.ride.ride_time(ports.clock).as_millis();
         running.signal_tracker.skip_block();
         running.last_written = Some(target);
-        Ok(self.snapshot())
+        Ok(self.snapshot(ports))
     }
 
-    /// The interval signals due at the current ride time (WKT-21), drained
-    /// once per poll. BE-04's live read model attaches this list to the
-    /// snapshot; the signals carry the stable id and the countdown timing the
-    /// UI consumes instead of deriving either.
-    pub fn poll_signals(&mut self) -> Vec<RideSignal> {
-        let Some(running) = self.running.as_mut() else {
-            return Vec::new();
-        };
-        let Some(block) = running.plan.block(running.block_index) else {
-            return Vec::new();
-        };
-        let block_index = running.block_index;
-        let duration_s = block.duration_s;
-        let is_last_block = block_index + 1 >= running.plan.len();
-        let elapsed_in_block = running
-            .ride
-            .ride_time()
-            .as_millis()
-            .saturating_sub(running.block_started_at_ms);
-        let remaining_ms = (i64::from(duration_s) * 1_000).saturating_sub(elapsed_in_block);
-        let suppressed = running.ride.suppresses_prompts();
-        running.signal_tracker.observe(SignalTick {
-            block_index,
-            duration_s,
-            remaining_ms,
-            is_last_block,
-            suppressed,
-        })
-    }
-
-    pub fn pump(&mut self, max: usize) -> Result<usize, AppError> {
+    pub fn pump(&mut self, ports: &mut SessionPorts<'_>, max: usize) -> Result<usize, AppError> {
         let state = self.state;
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "record samples"));
         };
-        running.ride.pump(max)
+        running
+            .ride
+            .pump(ports.trainer, ports.log, ports.clock, max)
     }
 
-    pub fn finish(&mut self) -> Result<Finalised, AppError> {
+    pub fn finish(&mut self, ports: &mut SessionPorts<'_>) -> Result<Finalised, AppError> {
         let state = self.state;
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "finish the ride"));
         };
-        running.ride.finish()
+        running.ride.finish(ports.log)
+    }
+}
+
+/// The borrowed three-tap flow: a [`SessionHost`] plus the ports it borrows for
+/// the flow's scope.
+///
+/// This is the original one-scope API (list → choose → GO → pump → finish). It
+/// is a thin forwarder over [`SessionHost`] — the same behaviour, the same
+/// snapshots. A shell that holds the flow across commands (BE-06) uses
+/// `SessionHost` directly.
+pub struct WorkoutFlow<'a> {
+    host: SessionHost,
+    ports: SessionPorts<'a>,
+}
+
+impl<'a> WorkoutFlow<'a> {
+    pub fn new(
+        trainer: &'a mut dyn TrainerPort,
+        log: &'a mut dyn RideLogPort,
+        clock: &'a dyn ClockPort,
+        library: WorkoutLibrary,
+        settings: SessionSettings,
+    ) -> Self {
+        Self {
+            host: SessionHost::new(library, settings),
+            ports: SessionPorts::new(trainer, log, clock),
+        }
+    }
+
+    /// See [`SessionHost::with_preselection`].
+    pub fn with_preselection(mut self, id: Option<WorkoutId>) -> Self {
+        self.host = self.host.with_preselection(id);
+        self
+    }
+
+    pub fn state(&self) -> SessionState {
+        self.host.state()
+    }
+
+    pub fn settings(&self) -> SessionSettings {
+        self.host.settings()
+    }
+
+    pub fn library(&self) -> &WorkoutLibrary {
+        self.host.library()
+    }
+
+    pub fn list_library(&self) -> LibraryListing {
+        self.host.list_library()
+    }
+
+    pub fn preselect(&self) -> Option<&WorkoutTemplate> {
+        self.host.preselect()
+    }
+
+    pub fn preselect_id(&self) -> Option<WorkoutId> {
+        self.host.preselect_id()
+    }
+
+    /// See [`SessionHost::pre_ride`].
+    pub fn pre_ride(&self) -> Option<PreRideView> {
+        self.host.pre_ride()
+    }
+
+    pub fn choose(&mut self, workout_id: &str) -> Result<PreRideView, AppError> {
+        self.host.choose(workout_id)
+    }
+
+    pub fn set_repeats(&mut self, count: u16) -> Result<PreRideView, AppError> {
+        self.host.set_repeats(count)
+    }
+
+    pub fn go(&mut self) -> Result<SessionSnapshot, AppError> {
+        self.host.go(&mut self.ports)
+    }
+
+    pub fn snapshot(&mut self) -> SessionSnapshot {
+        self.host.snapshot(&mut self.ports)
+    }
+
+    pub fn current_plan(&self) -> Option<&Plan> {
+        self.host.current_plan()
+    }
+
+    pub fn current_block(&self) -> Option<&Block> {
+        self.host.current_block()
+    }
+
+    pub fn pause(&mut self) -> Result<SessionSnapshot, AppError> {
+        self.host.pause(&mut self.ports)
+    }
+
+    pub fn resume(&mut self) -> Result<SessionSnapshot, AppError> {
+        self.host.resume(&mut self.ports)
+    }
+
+    pub fn tick(&mut self) -> Result<Option<PauseEvent>, AppError> {
+        self.host.tick(&mut self.ports)
+    }
+
+    pub fn step_scale(&mut self, delta: i16) -> Result<SessionSnapshot, AppError> {
+        self.host.step_scale(&mut self.ports, delta)
+    }
+
+    pub fn next_block(&mut self) -> Result<SessionSnapshot, AppError> {
+        self.host.next_block(&mut self.ports)
+    }
+
+    pub fn pump(&mut self, max: usize) -> Result<usize, AppError> {
+        self.host.pump(&mut self.ports, max)
+    }
+
+    pub fn finish(&mut self) -> Result<Finalised, AppError> {
+        self.host.finish(&mut self.ports)
     }
 }
 
@@ -640,7 +874,16 @@ fn view_for(
     scale: &FtpScale,
 ) -> Result<PreRideView, AppError> {
     let total_work_kj = plan.total_work_kj(scale)?;
-    Ok(PreRideView {
+    Ok(view_with(template, plan, scale, total_work_kj))
+}
+
+fn view_with(
+    template: &WorkoutTemplate,
+    plan: &Plan,
+    scale: &FtpScale,
+    total_work_kj: u32,
+) -> PreRideView {
+    PreRideView {
         workout_id: template.id.clone(),
         name: template.name.clone(),
         description: template.description.clone(),
@@ -658,5 +901,5 @@ fn view_for(
         total_work_kj,
         scale_min_percent: (100 + SCALE_MIN_N) as u16,
         scale_max_percent: (100 + SCALE_MAX_N) as u16,
-    })
+    }
 }

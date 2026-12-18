@@ -1,0 +1,550 @@
+//! The live read model of a running ride (BE-04, RC-02): per-metric
+//! freshness, the current interval's averages, the plan's remaining times and
+//! progress, the target's zone and the plan's overview.
+//!
+//! Everything here is pure arithmetic over the samples the ride has already
+//! recorded and the domain clock reading the caller passes in — no port, no
+//! adapter, no wall clock. [`crate::SessionHost`] assembles the readout on
+//! every snapshot and `sb-ipc` maps it one-to-one onto `LiveReadoutDto`.
+//!
+//! A metric that has no sample is `None` in value, source and age and is not
+//! stale — the screen shows `N.A.`, never a zero (LIVE-01, LIVE-06). Each
+//! metric carries its own age and stale flag, so one silent source never
+//! hides the others (LIVE-06, LIVE-10).
+
+use sb_domain::{Block, DeviceId, FtpScale, Plan, Sample, Watt, Zone, zone_of_permille};
+
+use crate::signals::RideSignal;
+
+/// A source is stale once the age of its last sample reaches 2 000 ms.
+///
+/// Two seconds is twice the 1 Hz sample period — the same "twice the expected
+/// period" that opens a gap (DEV-06) — so a source that missed its sample is
+/// marked stale by the time the second one is due, which is the "visible stale
+/// indicator within 2 s of a dropout" of LIVE-06 (NFR-04).
+pub const STALE_AFTER_MS: i64 = 2_000;
+
+/// One metric's current reading from the ride's samples: the newest sample
+/// that carried it, the device it came from and the age of that sample at
+/// snapshot time (LIVE-01, LIVE-06, LIVE-10).
+///
+/// Age is ride-relative like the samples it is measured from, so a pause
+/// freezes it with the clock (LIVE-12). `stale` is true once `age_ms` reaches
+/// [`STALE_AFTER_MS`]; a metric with no sample at all is `None`/`None`/`None`
+/// and never stale.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MetricReading<T> {
+    pub value: Option<T>,
+    /// The device the metric's last sample came from (DEV-04).
+    pub source: Option<DeviceId>,
+    /// Age of that sample at snapshot time.
+    pub age_ms: Option<i64>,
+    /// The source passed the staleness threshold.
+    pub stale: bool,
+}
+
+impl<T> MetricReading<T> {
+    fn absent() -> Self {
+        Self {
+            value: None,
+            source: None,
+            age_ms: None,
+            stale: false,
+        }
+    }
+}
+
+/// The current interval's averages (LIVE-01's right-hand column): the mean of
+/// the samples of each metric inside the executing block, `None` per metric
+/// when no sample in the interval carried it — `N.A.` on screen, never a zero.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IntervalAvg {
+    pub power_w: Option<Watt>,
+    pub heart_rate_bpm: Option<u8>,
+    pub cadence_rpm: Option<u8>,
+}
+
+/// One block of the plan's overview (LIVE-04, LIVE-11): the overview strip
+/// and the zone progress bar are drawn from this list in plan order. `zone` is
+/// the block's ANA-11 zone and `height_permille` its target as per-mille of
+/// FTP — the same height the pre-ride profile draws, so the strip and the
+/// profile cannot disagree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OverviewBlock {
+    pub label: String,
+    /// The segment kind word (`warmup`, `work`, `recovery`, `steady`, `cooldown`).
+    pub kind: &'static str,
+    pub duration_s: u32,
+    /// The block's zone from its profile height (ANA-11).
+    pub zone: Zone,
+    /// The block's target as per-mille of FTP (90 % FTP → 900).
+    pub height_permille: u32,
+}
+
+/// The live read model while a session runs (LIVE-01, LIVE-04, LIVE-06,
+/// LIVE-10, LIVE-11, LIVE-12): per-metric current value, source and age/stale
+/// flag; the interval's averages; the plan's remaining times, progress and
+/// overview; the target zone; the lead-in and the poll's signals.
+///
+/// The fields that only a free ride fills (`free_ride`, `resistance_level`)
+/// are carried from RC-02 on; a planned ride has `free_ride = false` and no
+/// resistance level. The notice list of the contract arrives with BE-11.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveReadout {
+    pub power: MetricReading<Watt>,
+    pub cadence: MetricReading<u8>,
+    pub heart_rate: MetricReading<u8>,
+    pub interval_avg: IntervalAvg,
+    /// Remaining time in the executing block, on the domain clock.
+    pub block_remaining_ms: i64,
+    /// Remaining time in the whole plan, on the domain clock.
+    pub workout_remaining_ms: i64,
+    /// The current target's ANA-11 zone; `None` with no target.
+    pub target_zone: Option<Zone>,
+    pub overview: Vec<OverviewBlock>,
+    /// Progress through the plan, 0 … 1000 per-mille.
+    pub progress_permille: u32,
+    /// A session with no plan (WKT-26; starts with BE-22).
+    pub free_ride: bool,
+    /// Manual SIM resistance in percent while one is in force (BE-22).
+    pub resistance_level: Option<u8>,
+    /// The 5 s resume lead-in still running, 0 when none is (LIVE-12).
+    pub lead_in_remaining_ms: i64,
+    /// Signals raised on this poll, consumed once (WKT-21).
+    pub signals: Vec<RideSignal>,
+}
+
+/// The newest sample that carried one metric: value, source device, age at
+/// `now_ms`, and whether that age reached `stale_after_ms`.
+pub fn metric_reading<T: Copy>(
+    samples: &[Sample],
+    now_ms: i64,
+    stale_after_ms: i64,
+    pick: impl Fn(&Sample) -> Option<T>,
+) -> MetricReading<T> {
+    for sample in samples.iter().rev() {
+        if let Some(value) = pick(sample) {
+            let age = now_ms.saturating_sub(sample.at.as_millis()).max(0);
+            return MetricReading {
+                value: Some(value),
+                source: Some(sample.source.device.clone()),
+                age_ms: Some(age),
+                stale: age >= stale_after_ms,
+            };
+        }
+    }
+    MetricReading::absent()
+}
+
+/// The mean of the samples of one metric recorded from `since_ms` (the start
+/// of the executing block) on, rounded half-up; `None` when none of them
+/// carried the metric.
+fn average(
+    samples: &[Sample],
+    since_ms: i64,
+    pick: impl Fn(&Sample) -> Option<u32>,
+) -> Option<u16> {
+    let mut sum: u64 = 0;
+    let mut count: u64 = 0;
+    for sample in samples {
+        if sample.at.as_millis() < since_ms {
+            continue;
+        }
+        if let Some(value) = pick(sample) {
+            sum += u64::from(value);
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    Some(u16::try_from((sum + count / 2) / count).unwrap_or(u16::MAX))
+}
+
+/// The current interval's averages from the samples recorded since the block
+/// started (a manual `Next` moves that start, so a skipped block's samples
+/// belong to no interval).
+pub fn interval_avg(samples: &[Sample], since_ms: i64) -> IntervalAvg {
+    IntervalAvg {
+        power_w: average(samples, since_ms, |s| s.power.map(|w| u32::from(w.value())))
+            .map(Watt::saturating),
+        heart_rate_bpm: average(samples, since_ms, |s| s.heart_rate_bpm.map(u32::from))
+            .map(|v| u8::try_from(v).unwrap_or(u8::MAX)),
+        cadence_rpm: average(samples, since_ms, |s| s.cadence_rpm.map(u32::from))
+            .map(|v| u8::try_from(v).unwrap_or(u8::MAX)),
+    }
+}
+
+/// Where the athlete is in the plan on the domain clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlanClock {
+    pub block_remaining_ms: i64,
+    pub workout_remaining_ms: i64,
+    pub progress_permille: u32,
+}
+
+/// The plan's remaining times and progress from the ride clock.
+///
+/// `ride_time_ms` is the ride's elapsed time (frozen while paused, LIVE-12)
+/// and `block_started_at_ms` the ride time the executing block began — the
+/// ride start for block 0, the time of the manual `Next` otherwise (WKT-12).
+/// Time past the block's end counts as the block finished: the remaining
+/// times never go negative, so until the block advances (BE-09) they hold at
+/// the boundary instead of running below zero. `workout_remaining_ms` and
+/// `progress_permille` are derived from the same completed time, so they
+/// always sum to the plan.
+pub fn plan_clock(
+    plan: &Plan,
+    block_index: usize,
+    block_started_at_ms: i64,
+    ride_time_ms: i64,
+) -> PlanClock {
+    let block_duration_ms = plan
+        .block(block_index)
+        .map_or(0, |block| i64::from(block.duration_s) * 1_000);
+    let elapsed_in_block = ride_time_ms
+        .saturating_sub(block_started_at_ms)
+        .clamp(0, block_duration_ms);
+    let completed_before_ms: i64 = plan
+        .blocks
+        .iter()
+        .take(block_index.min(plan.len()))
+        .map(|block| i64::from(block.duration_s) * 1_000)
+        .sum();
+    let total_ms: i64 = plan
+        .blocks
+        .iter()
+        .map(|block| i64::from(block.duration_s) * 1_000)
+        .sum();
+    let completed_ms = completed_before_ms + elapsed_in_block;
+    let progress_permille = if total_ms <= 0 {
+        0
+    } else {
+        ((completed_ms * 1_000 + total_ms / 2) / total_ms).clamp(0, 1_000) as u32
+    };
+    PlanClock {
+        block_remaining_ms: block_duration_ms - elapsed_in_block,
+        workout_remaining_ms: (total_ms - completed_ms).max(0),
+        progress_permille,
+    }
+}
+
+/// The ANA-11 zone of the block's current target: the target resolved at the
+/// ride's scale and read as `% FTP` of the effective FTP — the same watts
+/// `SessionSnapshot::target_w` carries, which for a ramp is its start.
+pub fn target_zone(block: &Block, scale: &FtpScale) -> Option<Zone> {
+    let resolved = scale.resolve_spec(&block.target).ok()?;
+    let effective = u32::from(scale.effective_ftp().value());
+    if effective == 0 {
+        return None;
+    }
+    let permille = (u32::from(resolved.start().value()) * 1_000 + effective / 2) / effective;
+    Some(zone_of_permille(permille))
+}
+
+/// The plan's blocks as the overview strip and the zone progress bar draw
+/// them (LIVE-04, LIVE-11), against the base FTP — the same heights and zones
+/// the pre-ride profile drew, so a `% FTP` block keeps its zone and height
+/// while the scale steps (only the watts it resolves to move).
+pub fn overview(plan: &Plan, base_ftp: Watt) -> Vec<OverviewBlock> {
+    plan.blocks
+        .iter()
+        .map(|block| {
+            let height_permille = block.target.permille_of(base_ftp);
+            OverviewBlock {
+                label: block.label.clone(),
+                kind: block.kind.as_str(),
+                duration_s: block.duration_s,
+                zone: zone_of_permille(height_permille),
+                height_permille,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sb_domain::{
+        DeviceId, Millis, Segment, SegmentKind, SourceId, Target, TargetSpec, TemplatePart,
+        WorkoutId, WorkoutTemplate, build_plan,
+    };
+
+    fn watts(v: u16) -> Watt {
+        Watt::new(v).unwrap()
+    }
+
+    fn source(device: &str) -> SourceId {
+        SourceId::new(DeviceId::new(device), sb_domain::Metric::Power)
+    }
+
+    fn sample(seq: u64, at_ms: i64, device: &str, power: Option<u16>) -> Sample {
+        Sample {
+            seq,
+            at: Millis::from_millis(at_ms),
+            source: source(device),
+            power: power.map(watts),
+            cadence_rpm: Some(90),
+            heart_rate_bpm: None,
+        }
+    }
+
+    fn plan_of(blocks: &[(SegmentKind, &str, u32, u16)]) -> Plan {
+        let template = WorkoutTemplate::new(
+            WorkoutId::new("test-plan-clock").unwrap(),
+            "Plan clock",
+            "Blocks for the read model arithmetic.",
+            false,
+            None,
+            blocks
+                .iter()
+                .map(|(kind, label, duration_s, percent)| {
+                    TemplatePart::Segment(Segment {
+                        kind: *kind,
+                        label: (*label).to_owned(),
+                        duration_s: *duration_s,
+                        target: TargetSpec::Power(Target::PercentFtp(*percent)),
+                        cadence_rpm: None,
+                    })
+                })
+                .collect(),
+        )
+        .unwrap();
+        build_plan(&template, None).unwrap()
+    }
+
+    #[test]
+    fn a_missing_metric_is_none_everywhere_and_never_stale() {
+        let samples = [sample(1, 1_000, "kickr", Some(200))];
+        let reading = metric_reading(&samples, 10_000, STALE_AFTER_MS, |s| s.heart_rate_bpm);
+        assert_eq!(reading.value, None);
+        assert_eq!(reading.source, None);
+        assert_eq!(reading.age_ms, None);
+        assert!(!reading.stale);
+    }
+
+    #[test]
+    fn the_newest_sample_wins_and_the_age_crosses_stale_at_two_seconds() {
+        let samples = [
+            sample(1, 1_000, "old-meter", Some(180)),
+            sample(2, 8_000, "kickr", Some(200)),
+        ];
+        let fresh = metric_reading(&samples, 9_999, STALE_AFTER_MS, |s| s.power);
+        assert_eq!(fresh.value, Some(watts(200)));
+        assert_eq!(fresh.source, Some(DeviceId::new("kickr")));
+        assert_eq!(fresh.age_ms, Some(1_999));
+        assert!(!fresh.stale, "one millisecond short of the threshold");
+
+        let stale = metric_reading(&samples, 10_000, STALE_AFTER_MS, |s| s.power);
+        assert_eq!(stale.value, Some(watts(200)), "the last value is kept");
+        assert_eq!(stale.age_ms, Some(2_000));
+        assert!(stale.stale, "2 000 ms old is stale (LIVE-06)");
+    }
+
+    #[test]
+    fn a_metric_whose_source_stopped_ages_while_the_other_keeps_updating() {
+        // The first sample had heart rate, the newer ones only power.
+        let mut samples = vec![Sample {
+            seq: 1,
+            at: Millis::from_millis(1_000),
+            source: source("kickr"),
+            power: Some(watts(200)),
+            cadence_rpm: Some(90),
+            heart_rate_bpm: Some(140),
+        }];
+        samples.push(sample(2, 3_000, "kickr", Some(205)));
+        samples.push(sample(3, 4_000, "kickr", Some(210)));
+
+        let heart = metric_reading(&samples, 4_000, STALE_AFTER_MS, |s| s.heart_rate_bpm);
+        assert_eq!(heart.value, Some(140));
+        assert_eq!(heart.age_ms, Some(3_000));
+        assert!(heart.stale, "heart rate went stale");
+
+        let power = metric_reading(&samples, 4_000, STALE_AFTER_MS, |s| s.power);
+        assert_eq!(power.value, Some(watts(210)));
+        assert_eq!(power.age_ms, Some(0));
+        assert!(!power.stale, "power kept updating");
+    }
+
+    #[test]
+    fn the_interval_average_takes_only_samples_since_the_block_start_and_rounds_half_up() {
+        let samples = [
+            sample(1, 1_000, "kickr", Some(400)),
+            sample(2, 201_000, "kickr", Some(200)),
+            sample(3, 202_000, "kickr", Some(200)),
+            sample(4, 203_000, "kickr", Some(201)),
+        ];
+        let avg = interval_avg(&samples, 200_000);
+        assert_eq!(
+            avg.power_w,
+            Some(watts(200)),
+            "201 + 200 + 200 = 601 / 3 = 200.33 → 200"
+        );
+        assert_eq!(avg.cadence_rpm, Some(90));
+        assert_eq!(avg.heart_rate_bpm, None, "no heart rate in the interval");
+
+        // Mean 201.5 rounds half-up to 202.
+        let samples = [
+            sample(1, 201_000, "kickr", Some(201)),
+            sample(2, 202_000, "kickr", Some(202)),
+        ];
+        assert_eq!(interval_avg(&samples, 200_000).power_w, Some(watts(202)));
+        assert_eq!(
+            interval_avg(&samples, 300_000),
+            IntervalAvg {
+                power_w: None,
+                heart_rate_bpm: None,
+                cadence_rpm: None,
+            },
+            "no sample after the block start"
+        );
+    }
+
+    #[test]
+    fn remaining_times_and_progress_are_plan_math_on_the_clock() {
+        let plan = plan_of(&[
+            (SegmentKind::Warmup, "Warm-up", 300, 50),
+            (SegmentKind::Work, "Work", 120, 100),
+            (SegmentKind::Cooldown, "Cool-down", 60, 50),
+        ]);
+        // 480 s in total: 300 + 120 + 60.
+        let start = plan_clock(&plan, 0, 0, 0);
+        assert_eq!(start.block_remaining_ms, 300_000);
+        assert_eq!(start.workout_remaining_ms, 480_000);
+        assert_eq!(start.progress_permille, 0);
+
+        let mid = plan_clock(&plan, 0, 0, 150_000);
+        assert_eq!(mid.block_remaining_ms, 150_000);
+        assert_eq!(mid.workout_remaining_ms, 330_000);
+        assert_eq!(
+            mid.progress_permille, 313,
+            "150 / 480 = 312.5 → 313 half-up"
+        );
+
+        // In block 1 (the work block started at 300 s), 60 s in.
+        let block_one = plan_clock(&plan, 1, 300_000, 360_000);
+        assert_eq!(block_one.block_remaining_ms, 60_000);
+        assert_eq!(block_one.workout_remaining_ms, 120_000);
+        assert_eq!(block_one.progress_permille, 750, "360 / 480 = 750");
+
+        // Past the block's end the remaining time holds at zero until the
+        // block advances; the workout keeps its later blocks.
+        let overdue = plan_clock(&plan, 1, 300_000, 999_000);
+        assert_eq!(overdue.block_remaining_ms, 0);
+        assert_eq!(
+            overdue.workout_remaining_ms, 60_000,
+            "only the cool-down left"
+        );
+        assert_eq!(overdue.progress_permille, 875, "420 / 480 = 875");
+
+        // The last block done: nothing left, 1000 per-mille.
+        let done = plan_clock(&plan, 2, 420_000, 480_000);
+        assert_eq!(done.block_remaining_ms, 0);
+        assert_eq!(done.workout_remaining_ms, 0);
+        assert_eq!(done.progress_permille, 1_000);
+    }
+
+    #[test]
+    fn a_manual_next_restarts_the_block_clock_where_the_athlete_skipped() {
+        let plan = plan_of(&[
+            (SegmentKind::Warmup, "Warm-up", 300, 50),
+            (SegmentKind::Work, "Work", 120, 100),
+        ]);
+        // Skipped to block 1 at 10 s of ride time; 30 s into the new block.
+        let after_skip = plan_clock(&plan, 1, 10_000, 40_000);
+        assert_eq!(after_skip.block_remaining_ms, 90_000);
+        assert_eq!(after_skip.workout_remaining_ms, 90_000);
+        assert_eq!(
+            after_skip.progress_permille, 786,
+            "300 s of the warm-up counts as done: 330 of 420 s = 785.7 → 786"
+        );
+    }
+
+    #[test]
+    fn the_target_zone_is_the_resolved_target_against_the_effective_ftp() {
+        let plan = plan_of(&[
+            (SegmentKind::Warmup, "Warm-up", 300, 50),
+            (SegmentKind::Work, "Work", 120, 90),
+            (SegmentKind::Work, "Threshold", 120, 100),
+            (SegmentKind::Work, "VO2", 120, 115),
+        ]);
+        let scale = FtpScale::starting_at(watts(200), 0);
+        assert_eq!(
+            target_zone(plan.block(0).unwrap(), &scale),
+            Some(Zone::Z1),
+            "50 % FTP is Z1"
+        );
+        assert_eq!(
+            target_zone(plan.block(1).unwrap(), &scale),
+            Some(Zone::Z3),
+            "90 % FTP is Z3"
+        );
+        assert_eq!(
+            target_zone(plan.block(2).unwrap(), &scale),
+            Some(Zone::Z4),
+            "100 % FTP is Z4"
+        );
+        assert_eq!(
+            target_zone(plan.block(3).unwrap(), &scale),
+            Some(Zone::Z5),
+            "115 % FTP is Z5"
+        );
+
+        // A 1 % step moves the effective FTP and with it the % the absolute
+        // watts stand for; a % FTP target keeps its zone at any scale.
+        let scaled = FtpScale::starting_at(watts(200), 10);
+        assert_eq!(
+            target_zone(plan.block(1).unwrap(), &scaled),
+            Some(Zone::Z3),
+            "90 % of 220 W is still 90 % FTP"
+        );
+
+        // An absolute target is read against the effective FTP in force.
+        let absolute = Block {
+            index: 0,
+            label: "Absolute".into(),
+            kind: SegmentKind::Steady,
+            duration_s: 60,
+            target: TargetSpec::Power(Target::Absolute(watts(220))),
+            cadence_rpm: None,
+        };
+        assert_eq!(
+            target_zone(&absolute, &scaled),
+            Some(Zone::Z4),
+            "220 of 220 W"
+        );
+        assert_eq!(
+            target_zone(&absolute, &scale),
+            Some(Zone::Z5),
+            "220 of 200 W"
+        );
+        assert_eq!(
+            target_zone(&absolute, &FtpScale::starting_at(Watt::ZERO, 0)),
+            None,
+            "a zero FTP cannot name a zone"
+        );
+    }
+
+    #[test]
+    fn the_overview_carries_the_profile_heights_and_zones_of_every_block() {
+        let plan = plan_of(&[
+            (SegmentKind::Warmup, "Warm-up", 300, 50),
+            (SegmentKind::Work, "Sweet Spot", 1_200, 90),
+        ]);
+        let blocks = overview(&plan, watts(200));
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(
+            blocks[0],
+            OverviewBlock {
+                label: "Warm-up".into(),
+                kind: "warmup",
+                duration_s: 300,
+                zone: Zone::Z1,
+                height_permille: 500,
+            }
+        );
+        assert_eq!(blocks[1].kind, "work");
+        assert_eq!(blocks[1].zone, Zone::Z3);
+        assert_eq!(blocks[1].height_permille, 900);
+    }
+}

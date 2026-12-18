@@ -15,11 +15,11 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use sb_app::{
-    LibraryListing, PreRideView, RepeatControl, RideSignal, SessionSnapshot, WorkoutLibrary,
-    WorkoutRow,
+    LibraryListing, LiveReadout, PreRideView, RepeatControl, RideSignal, SessionSnapshot,
+    WorkoutLibrary, WorkoutRow,
 };
 use sb_domain::{
-    Block, Plan, Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
+    Block, Plan, Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate, Zone,
     zone_of_permille,
 };
 
@@ -650,6 +650,59 @@ pub struct LiveReadoutDto {
     pub signals: Vec<SignalDto>,
 }
 
+/// The live read model of a running session as the UI contract carries it
+/// (RC-02, LIVE-01, LIVE-06, LIVE-10, LIVE-11, LIVE-12): BE-04's
+/// [`LiveReadout`] mapped one-to-one.
+///
+/// A metric without a sample stays `null` in value, source and age with
+/// `stale` false — never a zero; a stale metric keeps its last value and its
+/// age. The notice list is empty until BE-11 produces it from the notice
+/// record, and `signals` are the signals raised on the snapshot's poll.
+pub fn live_readout_dto(live: &LiveReadout) -> LiveReadoutDto {
+    fn device_name(device: &Option<sb_domain::DeviceId>) -> Option<String> {
+        device.as_ref().map(|id| id.as_str().to_owned())
+    }
+    LiveReadoutDto {
+        power_w: live.power.value.map(|watts| watts.value()),
+        power_source: device_name(&live.power.source),
+        power_age_ms: live.power.age_ms,
+        power_stale: live.power.stale,
+        cadence_rpm: live.cadence.value,
+        cadence_source: device_name(&live.cadence.source),
+        cadence_age_ms: live.cadence.age_ms,
+        cadence_stale: live.cadence.stale,
+        heart_rate_bpm: live.heart_rate.value,
+        heart_rate_source: device_name(&live.heart_rate.source),
+        heart_rate_age_ms: live.heart_rate.age_ms,
+        heart_rate_stale: live.heart_rate.stale,
+        interval_avg: IntervalAvgDto {
+            power_w: live.interval_avg.power_w.map(|watts| watts.value()),
+            heart_rate_bpm: live.interval_avg.heart_rate_bpm,
+            cadence_rpm: live.interval_avg.cadence_rpm,
+        },
+        block_remaining_ms: live.block_remaining_ms,
+        workout_remaining_ms: live.workout_remaining_ms,
+        target_zone: live.target_zone.map(Zone::word),
+        overview: live
+            .overview
+            .iter()
+            .map(|block| OverviewBlockDto {
+                label: block.label.clone(),
+                kind: block.kind,
+                duration_s: block.duration_s,
+                zone: block.zone.word(),
+                height_permille: block.height_permille,
+            })
+            .collect(),
+        progress_permille: live.progress_permille,
+        free_ride: live.free_ride,
+        resistance_level: live.resistance_level,
+        lead_in_remaining_ms: live.lead_in_remaining_ms,
+        notices: Vec::new(),
+        signals: live.signals.iter().map(SignalDto::from).collect(),
+    }
+}
+
 /// Everything the live/workout screen needs from the flow, in any of the
 /// three states `idle`, `selected`, `running` (PLT-15, WKT-19, LIVE-12).
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -682,7 +735,7 @@ pub struct SessionStateDto {
     pub can_scale_up: bool,
     pub can_scale_down: bool,
     /// The live readout while a session runs (LIVE-01, LIVE-06); `null`
-    /// before GO. The read model arrives with BE-04.
+    /// before GO. BE-04's live read model fills it.
     pub live: Option<LiveReadoutDto>,
 }
 
@@ -855,35 +908,6 @@ impl From<&RepeatControl> for RepeatControlDto {
     }
 }
 
-/// One target as per-mille of FTP. A `% FTP` target is its percentage × 10
-/// (exact, no FTP needed); an absolute target is converted against `ftp`
-/// rounded half-up. A zero FTP cannot express a relative height and gives 0.
-fn target_permille(target: Target, ftp: Watt) -> u32 {
-    match target {
-        Target::PercentFtp(percent) => u32::from(percent) * 10,
-        Target::Absolute(watts) => {
-            let ftp_w = u32::from(ftp.value());
-            if ftp_w == 0 {
-                return 0;
-            }
-            (u32::from(watts.value()) * 1_000 + ftp_w / 2) / ftp_w
-        }
-    }
-}
-
-/// A ramp is drawn as its mean height, the same way `Plan::total_work_kj`
-/// integrates it (mean of its resolved endpoints).
-fn spec_permille(spec: &TargetSpec, ftp: Watt) -> u32 {
-    match spec {
-        TargetSpec::Power(target) => target_permille(*target, ftp),
-        TargetSpec::Ramp { from, to } => {
-            let low = target_permille(*from, ftp);
-            let high = target_permille(*to, ftp);
-            (low + high).div_ceil(2)
-        }
-    }
-}
-
 /// The render-ready profile of a plan (WKT-03, WKT-04, WKT-05).
 ///
 /// `template` supplies the repeat group's position — the plan is the expanded
@@ -898,7 +922,7 @@ pub fn profile_dto(plan: &Plan, template: &WorkoutTemplate, ftp: Watt) -> Workou
         .blocks
         .iter()
         .map(|block| {
-            let height_permille = spec_permille(&block.target, ftp);
+            let height_permille = block.target.permille_of(ftp);
             ProfileBlockDto {
                 index: block.index,
                 label: block.label.clone(),
@@ -1159,8 +1183,8 @@ pub fn session_state(snapshot: &SessionSnapshot) -> SessionStateDto {
         effective_ftp_w: snapshot.effective_ftp.value(),
         can_scale_up: snapshot.can_scale_up,
         can_scale_down: snapshot.can_scale_down,
-        // The live read model arrives with BE-04 (SessionSnapshot has no
-        // readout yet); the field is part of the contract from RC-02 on.
-        live: None,
+        // The live read model of BE-04: `null` before GO, the readout while
+        // the ride runs.
+        live: snapshot.live.as_ref().map(live_readout_dto),
     }
 }

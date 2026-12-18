@@ -16,25 +16,35 @@
 //!
 //! Nothing above can be done without a device, and nothing here can be done
 //! without a fake device — which is the proof that the port is real.
+//!
+//! The three-tap flow is [`SessionHost`]: the owned host a shell holds across
+//! its commands (BE-04), passing a [`SessionPorts`] bundle per call. Every
+//! snapshot of a running ride carries the live read model ([`LiveReadout`]);
+//! [`WorkoutFlow`] is the borrowed wrapper over the same host.
 
 #![forbid(unsafe_code)]
 
 pub mod error;
 pub mod flow;
 pub mod library;
+pub mod live;
 pub mod pairing;
 pub mod session;
 pub mod settings;
 pub mod signals;
 
 pub use error::AppError;
-pub use flow::{PreRideView, SessionSettings, SessionSnapshot, SessionState, WorkoutFlow};
+pub use flow::{
+    PreRideView, SessionHost, SessionPorts, SessionSettings, SessionSnapshot, SessionState,
+    WorkoutFlow,
+};
 pub use library::{
     LibraryListing, LibrarySlot, RepeatControl, SLOT_MINUTES, WorkoutLibrary, WorkoutRow,
     nearest_slot,
 };
+pub use live::{IntervalAvg, LiveReadout, MetricReading, OverviewBlock, STALE_AFTER_MS};
 pub use pairing::{Paired, pair};
-pub use session::RideSession;
+pub use session::{RideCore, RideSession};
 pub use settings::Settings;
 pub use signals::{
     BEEP_INTERVAL_MS, COUNTDOWN_MS, RideSignal, SHORT_INTERVAL_MAX_S, SignalKind, SignalTick,
