@@ -1,5 +1,5 @@
-// <sb-screen-summary> — 05 Summary (plan §3 order 19, UI-15; WKT-23, PLT-16,
-// ANA-11, DATA-02).
+// <sb-screen-summary> — 05 Summary (plan §3 orders 19, 20 and 25; UI-15,
+// UI-16, UI-21; WKT-23, PLT-16, ANA-11, DATA-02).
 //
 // What the screen renders from the one ride summary read (`ride_summary`):
 //   - the contract ScreenHeaderPhone (`Ride complete`, no back) with the
@@ -35,6 +35,22 @@
 // There is NO export action anywhere on 05 (DATA-05 is v0.2) and no load / NP
 // / TSS / gap figure (Q18 = a, DATA-14, WKT-23).
 //
+// The wide L04 Summary composition (UI-21; `data-layout="wide"` when
+// ScreenContext.wide, inside the LaptopShell at >= 1200 px): the same DTO and
+// the same actions in the two-column L04 block —
+//   - the stats column (368 px at the 1152 column): the six 32/600 stat tiles
+//     (the L04 368 x 96 cards), then the devices used line and the sync rows;
+//   - the content column: the full-width ride graph on the wide RideGraph
+//     (`variant="summary"`) inside the contract ChartPanel (Wide), then the
+//     zone distribution (static bar + legend key + ZoneRow table + SS line)
+//     and the interval table — the compact blocks, moved not copied;
+//   - `Done` as the one primary at the bottom right of the content column and
+//     `Quit` as the LaptopShell header's text action (setHeaderAction; the
+//     shell hands the emitted action to this screen), both only once the ride
+//     is finalised and both routing to `home` exactly as on the phone.
+// The phone header, the compact graph card and the six-row stat list are not
+// attached in the wide composition (one block per DTO field, never a copy).
+//
 // State lives in the module: `mount(root, ctx)` creates the element, fills it
 // from `rideSummary()` and keeps the one read per mount; `update(dto)`
 // accepts a SummaryDto the shell or a test delivers; `unmount()` drops the
@@ -43,6 +59,7 @@
 
 import "./Summary.css";
 import { ButtonPrimary } from "../components/ButtonPrimary";
+import { ChartPanel } from "../components/ChartPanel";
 import { DeviceChip } from "../components/DeviceChip";
 import { EmptyState } from "../components/EmptyState";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
@@ -75,6 +92,7 @@ import {
   formatZoneLabel
 } from "../lib/format";
 import { ZoneProgressBar, type ZoneSegmentInput } from "../ride/ZoneProgressBar";
+import { RideGraph, type LiveSample } from "../ride/RideGraph";
 import {
   createPlot,
   plotTheme,
@@ -255,6 +273,48 @@ export function deviceChipLabel(device: Pick<DeviceLineDto, "role" | "name">): s
 export function syncStateLabel(state: string): string {
   const key = SYNC_STATE_KEYS[state];
   return key === undefined ? state : t(key);
+}
+
+/**
+ * The summary graph's samples for the wide RideGraph (`variant="summary"`):
+ * the decimated DTO points as ride-relative time plus power and heart-rate
+ * readings. Cadence is never part of the graph (style-guide §13, UI-16/UI-20).
+ */
+export function summaryGraphSamples(graph: RideGraphDto): LiveSample[] {
+  const points = Array.isArray(graph.points) ? graph.points : [];
+  return points
+    .filter((point) => Number.isFinite(point.tMs))
+    .map((point) => ({
+      tMs: point.tMs,
+      powerW: finiteOrNull(point.powerW),
+      heartRateBpm: finiteOrNull(point.heartRateBpm)
+    }));
+}
+
+/**
+ * The whole-ride span of the wide summary graph: the DTO's duration, widened
+ * to the last point's time when the points run past it (never negative).
+ */
+export function summaryGraphTotalMs(
+  graph: RideGraphDto | null | undefined,
+  durationMs: number | null | undefined
+): number {
+  let lastMs = 0;
+  const points = Array.isArray(graph?.points) ? graph.points : [];
+  for (const point of points) {
+    const tMs = finiteOrNull(point.tMs);
+    if (tMs !== null && tMs > lastMs) lastMs = tMs;
+  }
+  return Math.max(0, finiteOrNull(durationMs) ?? 0, lastMs);
+}
+
+/** The wide graph's ChartPanel meta line: `WHOLE RIDE · 00:00 – 50:00` (UI-21). */
+export function summaryGraphSpanText(totalMs: number): string {
+  const safe = Number.isFinite(totalMs) && totalMs > 0 ? totalMs : 0;
+  return (
+    `${t("screens.summary.graph.spanWhole")}${t("screens.summary.graph.spanDot")}` +
+    `${formatDuration(0)}${t("screens.summary.graph.spanDash")}${formatDuration(safe)}`
+  );
 }
 
 /** Whether the ride graph actually carries power and/or heart-rate samples. */
@@ -454,19 +514,73 @@ interface SummaryParts {
   errorView: EmptyState;
 }
 
+/** The wide L04 Summary elements (UI-21): the two-column block inside the LaptopShell. */
+interface WideParts {
+  layout: HTMLDivElement;
+  grid: HTMLDivElement;
+  side: HTMLElement;
+  main: HTMLDivElement;
+  chart: HTMLElement;
+  panel: ChartPanel;
+  graph: RideGraph;
+  actions: HTMLDivElement;
+}
+
+/** Replace a host's children only when the list actually changed (keeps focus/plot nodes). */
+function ensureChildren(host: HTMLElement, children: readonly HTMLElement[]): void {
+  const current = host.children;
+  if (current.length === children.length) {
+    let same = true;
+    for (let index = 0; index < children.length; index += 1) {
+      if (current[index] !== children[index]) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return;
+  }
+  host.replaceChildren(...children);
+}
+
 export class ScreenSummary extends SbElement {
+  static observedAttributes = ["wide"];
+  static override booleanAttributes = ["wide"];
+
   #dto: SummaryDto | null = null;
   #error: ErrorDto | null = null;
   #parts: SummaryParts | null = null;
   #plot: PlotHandle | null = null;
   #plotResize: ResizeObserver | null = null;
+  #wide = false;
+  #appliedWide: boolean | null = null;
+  #wideParts: WideParts | null = null;
 
   /** Called when the error state's Retry action is pressed (set by mount). */
   retry: (() => void) | null = null;
 
+  /**
+   * Report the wide shell header's text action (L04 `Quit`; set by mount from
+   * ScreenContext.setHeaderAction; null in compact). The shell forwards the
+   * emitted action back to this screen's own `sb-action` listener.
+   */
+  public setHeaderAction: ((label: string, actionName: string) => void) | null = null;
+
   constructor() {
     super();
     this.addEventListener("sb-action", this.onAction);
+  }
+
+  /** True when the screen draws its wide L04 composition (UI-21). */
+  get wide(): boolean {
+    return this.#wide;
+  }
+
+  set wide(value: boolean) {
+    const next = Boolean(value);
+    if (next === this.#wide) return;
+    this.#wide = next;
+    this.reflectBoolean("wide", next);
+    this.requestRender();
   }
 
   /** The SummaryDto the screen renders, or null while the read is in flight. */
@@ -492,12 +606,15 @@ export class ScreenSummary extends SbElement {
 
   protected render(): void {
     this.classList.add("sb-screen-summary");
+    this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
     const parts = this.ensureParts();
+    this.applyLayout(parts);
 
     if (this.#error !== null) {
       this.disposePlot();
       parts.body.hidden = true;
       parts.footer.hidden = true;
+      if (this.#wide) this.ensureWideParts().layout.hidden = true;
       parts.errorView.hidden = false;
       parts.errorView.applyProps({
         title: t("app.error.title"),
@@ -505,6 +622,7 @@ export class ScreenSummary extends SbElement {
         actionLabel: t("app.error.retry"),
         actionName: SUMMARY_ACTIONS.retry
       });
+      this.setHeaderAction?.("", "");
       return;
     }
 
@@ -514,9 +632,16 @@ export class ScreenSummary extends SbElement {
       this.disposePlot();
       parts.body.hidden = true;
       parts.footer.hidden = true;
+      if (this.#wide) this.ensureWideParts().layout.hidden = true;
+      this.setHeaderAction?.("", "");
       return;
     }
-    parts.body.hidden = false;
+    if (this.#wide) {
+      parts.body.hidden = true;
+      this.ensureWideParts().layout.hidden = false;
+    } else {
+      parts.body.hidden = false;
+    }
     this.renderDto(parts, dto);
   }
 
@@ -576,13 +701,46 @@ export class ScreenSummary extends SbElement {
     if (graphAvailable) bodyBlocks.push(parts.graph);
     if (devices.length > 0) bodyBlocks.push(parts.devices);
     if (sync.length > 0) bodyBlocks.push(parts.sync);
-    parts.body.replaceChildren(...bodyBlocks);
+
+    if (this.#wide) {
+      // Wide L04 Summary (UI-21): the same blocks in two columns — the stats
+      // column (six tiles, devices, sync) and the content column (graph,
+      // zones, intervals). The compact graph card is never mounted.
+      const wide = this.ensureWideParts();
+      const sideBlocks: HTMLElement[] = [parts.stats];
+      if (devices.length > 0) sideBlocks.push(parts.devices);
+      if (sync.length > 0) sideBlocks.push(parts.sync);
+      ensureChildren(wide.side, sideBlocks);
+
+      const mainBlocks: HTMLElement[] = [];
+      if (graphAvailable && graph !== null) {
+        const totalMs = summaryGraphTotalMs(graph, dto.durationMs);
+        wide.graph.applyProps({
+          variant: "summary",
+          samples: summaryGraphSamples(graph),
+          totalMs
+        });
+        wide.panel.applyProps({
+          bp: "wide",
+          label: t("screens.summary.graph.label"),
+          meta: summaryGraphSpanText(totalMs),
+          axisUnit: t("screens.summary.graph.powerAxis")
+        });
+        mainBlocks.push(wide.chart);
+      }
+      mainBlocks.push(parts.zones);
+      if (intervals.length > 0) mainBlocks.push(parts.intervals);
+      ensureChildren(wide.main, mainBlocks);
+    } else {
+      parts.body.replaceChildren(...bodyBlocks);
+    }
 
     this.disposePlot();
-    if (graphAvailable && graph !== null) this.mountGraph(parts, graph);
+    if (!this.#wide && graphAvailable && graph !== null) this.mountGraph(parts, graph);
 
     // 6. `Quit` (header text action) and `Done` (the one primary) exist only
-    //    once the ride is finalised (PLT-16, DATA-02).
+    //    once the ride is finalised (PLT-16, DATA-02). On the wide composition
+    //    `Quit` is the LaptopShell header's text action (UI-21).
     const quit = t("screens.summary.quit");
     parts.header.applyProps({
       title: t("screens.summary.title"),
@@ -591,13 +749,72 @@ export class ScreenSummary extends SbElement {
       actionGlyph: dto.finalised ? quit : "",
       actionName: SUMMARY_ACTIONS.quit
     });
+    if (this.#wide) {
+      this.setHeaderAction?.(
+        dto.finalised ? quit : "",
+        dto.finalised ? SUMMARY_ACTIONS.quit : ""
+      );
+    }
     if (dto.finalised) {
-      parts.footer.replaceChildren(parts.done);
+      ensureChildren(parts.footer, [parts.done]);
       parts.footer.hidden = false;
     } else {
       parts.footer.replaceChildren();
       parts.footer.hidden = true;
     }
+  }
+
+  /** Put the compact body or the wide L04 layout under the host. */
+  private applyLayout(parts: SummaryParts): void {
+    if (this.#appliedWide === this.#wide) return;
+    if (this.#wide) {
+      const wide = this.ensureWideParts();
+      ensureChildren(wide.chart, [wide.panel]);
+      if (wide.graph.parentElement !== wide.panel.plotSlot) wide.panel.plotSlot.append(wide.graph);
+      wide.actions.append(parts.footer);
+      ensureChildren(wide.grid, [wide.side, wide.main]);
+      wide.layout.append(wide.grid, wide.actions);
+      parts.body.replaceChildren();
+      this.replaceChildren(wide.layout, parts.errorView);
+    } else {
+      this.replaceChildren(parts.header, parts.body, parts.footer, parts.errorView);
+    }
+    this.#appliedWide = this.#wide;
+  }
+
+  /** Build the wide L04 Summary skeleton once (UI-21). */
+  private ensureWideParts(): WideParts {
+    if (this.#wideParts !== null) return this.#wideParts;
+
+    const layout = document.createElement("div");
+    layout.className = "sb-screen-summary__wide-layout";
+
+    const grid = document.createElement("div");
+    grid.className = "sb-screen-summary__wide-grid";
+
+    const side = document.createElement("aside");
+    side.className = "sb-screen-summary__wide-side";
+
+    const main = document.createElement("div");
+    main.className = "sb-screen-summary__wide-main";
+
+    const chart = document.createElement("section");
+    chart.className = "sb-screen-summary__wide-chart";
+    chart.setAttribute("aria-label", t("screens.summary.graph.label"));
+
+    const panel = document.createElement("sb-chart-panel") as ChartPanel;
+    panel.classList.add("sb-screen-summary__wide-panel");
+
+    const graph = document.createElement("sb-ride-graph") as RideGraph;
+    graph.classList.add("sb-screen-summary__wide-graph");
+    graph.applyProps({ variant: "summary" });
+    panel.plotSlot.append(graph);
+
+    const actions = document.createElement("div");
+    actions.className = "sb-screen-summary__wide-actions";
+
+    this.#wideParts = { layout, grid, side, main, chart, panel, graph, actions };
+    return this.#wideParts;
   }
 
   private createStat(stat: SummaryStat): HTMLLIElement {
@@ -881,11 +1098,13 @@ export class ScreenSummary extends SbElement {
   }
 
   private readonly onAction = (event: Event): void => {
-    // Our own re-emit (the route-carrying done / quit action) bubbles back to
-    // the host; ignore it so the screen never answers itself.
-    if (event.target === this) return;
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== "object" || detail === null) return;
+    // Our own re-emit (the route-carrying done / quit action) bubbles back to
+    // the host; ignore it so the screen never answers itself. An action the
+    // shell hands over from the wide header (Quit, no route yet) arrives on
+    // this element and is answered like a child component's action.
+    if (event.target === this && "route" in detail) return;
     const name = (detail as { name?: unknown }).name;
 
     switch (name) {
@@ -932,6 +1151,8 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   screen.className = "sb-screen sb-screen-summary";
   screen.setAttribute("data-route", ctx.route);
   screen.retry = () => load(screen);
+  screen.setHeaderAction = ctx.setHeaderAction ?? null;
+  screen.wide = ctx.wide === true;
   active = screen;
   root.replaceChildren(screen);
   load(screen);
@@ -947,6 +1168,7 @@ export function update(dto: unknown): void {
 export function unmount(): void {
   if (active === null) return;
   active.retry = null;
+  active.setHeaderAction = null;
   active.remove();
   active = null;
 }

@@ -27,6 +27,9 @@ import {
   summaryGraphData,
   summaryGraphOptions,
   summaryGraphPresence,
+  summaryGraphSamples,
+  summaryGraphSpanText,
+  summaryGraphTotalMs,
   summaryHeartRateRange,
   summaryStats,
   sweetSpotLine,
@@ -1010,6 +1013,201 @@ describe("summary graph helpers (UI-16)", () => {
       [0, 600, 3000]
     );
     expect(formatted).toEqual(["00:00", "10:00", "50:00"]);
+  });
+});
+
+describe("wide L04 Summary (UI-21)", () => {
+  interface WideMount {
+    screen: ScreenSummary;
+    routed: Array<Record<string, unknown>>;
+    headerActions: Array<[string, string]>;
+  }
+
+  function mountWide(): WideMount {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const headerActions: Array<[string, string]> = [];
+    const ctx: ScreenContext = {
+      route: "summary",
+      navigate: vi.fn(),
+      wide: true,
+      setHeaderAction: (label, actionName) => headerActions.push([label, actionName])
+    };
+    Summary.mount(root, ctx);
+    const screen = root.querySelector("sb-screen-summary") as ScreenSummary;
+    const routed: Array<Record<string, unknown>> = [];
+    root.addEventListener("sb-action", (event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (detail === null || typeof detail !== "object") return;
+      if ("route" in detail) routed.push({ ...detail, target: event.target });
+    });
+    return { screen, routed, headerActions };
+  }
+
+  async function renderWideDto(
+    dto: SummaryDto
+  ): Promise<{ screen: ScreenSummary; routed: Array<Record<string, unknown>>; headerActions: Array<[string, string]> }> {
+    const screen = document.createElement("sb-screen-summary") as ScreenSummary;
+    const headerActions: Array<[string, string]> = [];
+    screen.setHeaderAction = (label, actionName) => headerActions.push([label, actionName]);
+    screen.wide = true;
+    document.body.append(screen);
+    const routed: Array<Record<string, unknown>> = [];
+    screen.addEventListener("sb-action", (event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (detail === null || typeof detail !== "object") return;
+      if ("route" in detail) routed.push({ ...detail });
+    });
+    screen.dto = dto;
+    await flush();
+    return { screen, routed, headerActions };
+  }
+
+  it("draws the two-column L04 composition with every SummaryDto field exactly once", async () => {
+    setTransport(createFixtureTransport("default"));
+    const { screen } = mountWide();
+    await flush();
+
+    expect(screen.wide).toBe(true);
+    expect(screen.getAttribute("data-layout")).toBe("wide");
+    // The phone header and the compact bodies are gone, not duplicated.
+    expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__plot")).toBeNull();
+
+    const side = screen.querySelector(".sb-screen-summary__wide-side");
+    const main = screen.querySelector(".sb-screen-summary__wide-main");
+    expect(side).not.toBeNull();
+    expect(main).not.toBeNull();
+
+    // Stats column: six stat tiles, then the devices and sync rows.
+    expect(side?.querySelectorAll(".sb-screen-summary__stat")).toHaveLength(6);
+    expect([...(side?.querySelectorAll(".sb-screen-summary__stat-value") ?? [])].map((node) => node.textContent)).toEqual([
+      "50:00",
+      "171 W",
+      "207 W",
+      "512 kJ",
+      "87 rpm",
+      "142 bpm"
+    ]);
+    expect(side?.querySelectorAll("sb-device-chip")).toHaveLength(2);
+    expect(side?.querySelectorAll(".sb-screen-summary__sync-row")).toHaveLength(1);
+
+    // Content column: the wide graph in ChartPanel (Wide), the zone block and
+    // the interval table.
+    const panel = main?.querySelector("sb-chart-panel");
+    expect(panel?.getAttribute("data-bp")).toBe("wide");
+    expect(panel?.querySelector(".sb-chart-panel__label")?.textContent).toBe("Ride graph");
+    expect(panel?.querySelector(".sb-chart-panel__meta")?.textContent).toBe(
+      "WHOLE RIDE · 00:00 – 50:00"
+    );
+    expect(panel?.querySelector(".sb-chart-panel__axis-unit")?.textContent).toBe("Power (W)");
+    const graph = panel?.querySelector("sb-ride-graph") as HTMLElement | null;
+    expect(graph?.getAttribute("data-variant")).toBe("summary");
+    expect(graph?.querySelector(".sb-ride-graph__band")).toBeNull();
+    expect(graph?.querySelectorAll(".sb-ride-graph__window-button")).toHaveLength(0);
+
+    expect(main?.querySelectorAll("sb-zone-row")).toHaveLength(7);
+    expect(main?.querySelectorAll(".sb-screen-summary__sweet-spot")).toHaveLength(1);
+    expect(main?.querySelectorAll(".sb-screen-summary__interval-row")).toHaveLength(7);
+
+    // One block per DTO field: no second stat list, bar, table or graph.
+    expect(screen.querySelectorAll(".sb-screen-summary__stats")).toHaveLength(1);
+    expect(screen.querySelectorAll("sb-zone-progress-bar")).toHaveLength(1);
+    expect(screen.querySelectorAll(".sb-screen-summary__interval-table")).toHaveLength(1);
+    expect(screen.querySelectorAll("sb-ride-graph")).toHaveLength(1);
+    expect(screen.querySelectorAll(".sb-screen-summary__stat")).toHaveLength(6);
+    // Only the wide RideGraph drew a plot; the compact plot never mounted.
+    expect(plots).toHaveLength(1);
+    expect(plots[0]?.options.axes).toHaveLength(3);
+    const axisScales = (plots[0]?.options.axes ?? []).map((axis: { scale?: string }) => axis.scale);
+    expect(axisScales).toEqual(["x", "power", "hr"]);
+  });
+
+  it("shows Done as the one primary, reports Quit to the shell header and routes both home", async () => {
+    setTransport(createFixtureTransport("default"));
+    const { screen, routed, headerActions } = mountWide();
+    await flush();
+
+    // The wide header action is reported to the shell (LaptopShell's ScreenHeader).
+    expect(headerActions[headerActions.length - 1]).toEqual(["Quit", "quit"]);
+
+    // Done is the one primary in the wide action row.
+    const primaries = [...screen.querySelectorAll("sb-button-primary")];
+    expect(primaries).toHaveLength(1);
+    expect(primaries[0]?.textContent?.trim()).toBe("Done");
+    expect(screen.querySelectorAll("sb-button-secondary")).toHaveLength(0);
+    expect(screen.querySelector(".sb-screen-summary__wide-actions sb-button-primary")).not.toBeNull();
+
+    click(primaries[0]);
+    await flush();
+    expect(routed).toEqual([{ name: SUMMARY_ACTIONS.done, route: "home", target: screen }]);
+
+    // The shell hands the header's Quit action to the screen element.
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: SUMMARY_ACTIONS.quit }, bubbles: true })
+    );
+    await flush();
+    expect(routed).toEqual([
+      { name: SUMMARY_ACTIONS.done, route: "home", target: screen },
+      { name: SUMMARY_ACTIONS.quit, route: "home", target: screen }
+    ]);
+  });
+
+  it("shows no Done and reports no header Quit before the ride is finalised", async () => {
+    const { screen, routed, headerActions } = await renderWideDto(withDto({ finalised: false }));
+
+    expect(headerActions[headerActions.length - 1]).toEqual(["", ""]);
+    expect(screen.querySelector("sb-button-primary")).toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__wide-actions sb-button-primary")).toBeNull();
+
+    // A forwarded Quit is ignored before finalise (PLT-16, DATA-02).
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: SUMMARY_ACTIONS.quit }, bubbles: true })
+    );
+    await flush();
+    expect(routed).toEqual([]);
+  });
+
+  it("moves the shared blocks between the wide and compact compositions without a copy", async () => {
+    const { screen } = await renderWideDto(fixtureDto());
+    expect(screen.querySelector(".sb-screen-summary__wide-side .sb-screen-summary__stat")).not.toBeNull();
+    expect(screen.querySelectorAll(".sb-screen-summary__stat")).toHaveLength(6);
+
+    screen.wide = false;
+    await flush();
+
+    expect(screen.getAttribute("data-layout")).toBe("compact");
+    expect(screen.querySelector(".sb-screen-summary__wide-grid")).toBeNull();
+    expect(screen.querySelector("sb-screen-header-phone")).not.toBeNull();
+    // The same six stats live in the compact body again; there is no copy.
+    expect(screen.querySelectorAll(".sb-screen-summary__stat")).toHaveLength(6);
+    expect(screen.querySelectorAll("sb-zone-row")).toHaveLength(7);
+    expect(screen.querySelectorAll(".sb-screen-summary__plot")).toHaveLength(1);
+    expect(screen.querySelector("sb-ride-graph")).toBeNull();
+  });
+
+  it("builds the wide graph's samples, span and chart meta from the DTO points", () => {
+    const dto = fixtureDto();
+    const graph = dto.graph;
+    if (graph === null || graph === undefined) throw new Error("fixture graph missing");
+
+    const samples = summaryGraphSamples(graph);
+    expect(samples).toHaveLength(graph.points.length);
+    expect(samples[0]).toEqual({ tMs: 0, powerW: 142, heartRateBpm: 121 });
+    expect(samples[samples.length - 1]).toEqual({ tMs: 3000000, powerW: 108, heartRateBpm: 133 });
+    // Cadence never enters the graph's sample shape.
+    for (const sample of samples) {
+      expect(Object.keys(sample).sort()).toEqual(["heartRateBpm", "powerW", "tMs"]);
+    }
+
+    expect(summaryGraphTotalMs(graph, dto.durationMs)).toBe(3000000);
+    // The last point widens a shorter duration; absent values never go negative.
+    expect(summaryGraphTotalMs({ ...graph, points: [{ tMs: 4200000, powerW: 1, heartRateBpm: null }] }, 3000000)).toBe(4200000);
+    expect(summaryGraphTotalMs(graph, 0)).toBe(3000000);
+    expect(summaryGraphTotalMs(null, -5)).toBe(0);
+
+    expect(summaryGraphSpanText(3000000)).toBe("WHOLE RIDE · 00:00 – 50:00");
+    expect(summaryGraphSpanText(0)).toBe("WHOLE RIDE · 00:00 – 00:00");
   });
 });
 

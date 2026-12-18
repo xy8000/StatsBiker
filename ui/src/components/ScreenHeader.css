@@ -64,3 +64,20 @@
   align-items: center;
   flex: 0 0 auto;
 }
+
+/* The wide header's text action (L04 Summary's `Quit`): the word is the glyph
+ * (ScreenHeaderPhone convention), 13/600 in color.text.primary on a native
+ * button sized from the NFR-63 density tokens, the word's own width as the
+ * inline size (the master's 120 x 44 action-details box is its maximum). */
+.sb-screen-header__action {
+  inline-size: auto;
+  min-inline-size: var(--density-target-min);
+  padding-inline: var(--space-3);
+  color: var(--color-text-primary);
+}
+
+.sb-screen-header__action-glyph {
+  font-size: var(--type-body-small);
+  font-weight: 600;
+  line-height: 1.3846;
+}

@@ -624,7 +624,12 @@ export const strings = {
       graph: {
         label: "Ride graph",
         powerAxis: "Power (W)",
-        heartRateAxis: "Heart rate (bpm)"
+        heartRateAxis: "Heart rate (bpm)",
+        // The wide L04 graph's ChartPanel meta line: `WHOLE RIDE · 00:00 – 50:00`
+        // (the summary graph always spans the whole ride; UI-21).
+        spanWhole: "WHOLE RIDE",
+        spanDot: " · ",
+        spanDash: " – "
       },
       devicesUsed: "Devices used",
       deviceRole: {

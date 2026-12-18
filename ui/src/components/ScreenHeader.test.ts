@@ -54,7 +54,7 @@ afterEach(() => {
 });
 
 describe("ScreenHeader slots", () => {
-  it("renders the master's slots in the fixed order back, title block, menu", async () => {
+  it("renders the master's slots in the fixed order back, title block, action, menu", async () => {
     const el = create(screenHeaderFixture);
     await flush();
 
@@ -63,6 +63,7 @@ describe("ScreenHeader slots", () => {
     expect(classes).toEqual([
       "sb-icon-button sb-screen-header__back",
       "sb-screen-header__titles",
+      "sb-icon-button sb-screen-header__action",
       "sb-screen-header__menu-slot"
     ]);
   });
@@ -184,6 +185,71 @@ describe("ScreenHeader menu slot", () => {
     expect(events[0]?.detail).toEqual({ name: "menu" });
     expect(events[0]?.bubbles).toBe(true);
     expect(events[0]?.target).toBe(menu);
+  });
+});
+
+describe("ScreenHeader action slot (UI-21)", () => {
+  it("keeps the wide header action hidden until action-label is set", async () => {
+    const el = create(screenHeaderFixture);
+    await flush();
+    const action = el.querySelector<HTMLButtonElement>(".sb-screen-header__action");
+    expect(action?.hidden).toBe(true);
+    expect(action?.tagName).toBe("BUTTON");
+    expect(action?.getAttribute("type")).toBe("button");
+    expect(el.actionLabel).toBe("");
+
+    el.actionLabel = "Quit";
+    await flush();
+    expect(action?.hidden).toBe(false);
+    expect(action?.getAttribute("aria-label")).toBe("Quit");
+    expect(action?.querySelector(".sb-screen-header__action-glyph")?.textContent).toBe("Quit");
+
+    el.actionLabel = "";
+    await flush();
+    expect(action?.hidden).toBe(true);
+    expect(action?.querySelector(".sb-screen-header__action-glyph")?.textContent).toBe("");
+  });
+
+  it("reflects the action props into attributes and back into props", async () => {
+    const el = create({ actionLabel: "Quit", actionName: "quit" });
+    await flush();
+    expect(el.getAttribute("action-label")).toBe("Quit");
+    expect(el.getAttribute("action-name")).toBe("quit");
+    expect(el.actionName).toBe("quit");
+
+    el.setAttribute("action-label", "Details");
+    el.setAttribute("action-name", "details");
+    await flush();
+    expect(el.actionLabel).toBe("Details");
+    expect(el.actionName).toBe("details");
+    expect(el.querySelector(".sb-screen-header__action-glyph")?.textContent).toBe("Details");
+
+    // An emptied action name falls back to the catalogue default.
+    el.actionName = "";
+    await flush();
+    expect(el.actionName).toBe("action");
+  });
+
+  it("emits one bubbling sb-action named by the action prop from the action slot", async () => {
+    const el = create({ actionLabel: "Quit", actionName: "quit" });
+    await flush();
+    const { events } = listen(el.parentElement ?? el);
+
+    el.querySelector<HTMLButtonElement>(".sb-screen-header__action")?.click();
+
+    expect(events).toHaveLength(1);
+    expect(events[0]?.detail).toEqual({ name: "quit" });
+    expect(events[0]?.bubbles).toBe(true);
+    expect(events[0]?.target).toBe(el);
+  });
+
+  it("sizes the action from the NFR-63 density tokens without a size literal", () => {
+    expect(css).toMatch(
+      /\.sb-screen-header__action\s*\{[^}]*min-inline-size:\s*var\(--density-target-min\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-header__action-glyph\s*\{[^}]*font-size:\s*var\(--type-body-small\)/
+    );
   });
 });
 

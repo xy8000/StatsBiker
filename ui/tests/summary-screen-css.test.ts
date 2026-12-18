@@ -125,6 +125,53 @@ describe("summary screen stylesheet", () => {
   });
 });
 
+describe("wide L04 Summary stylesheet contract (UI-21)", () => {
+  const css = stripComments(readCss(SUMMARY_CSS));
+
+  it("lays the wide block out as two columns inside the 1152 content column", () => {
+    expect(css).toContain(".sb-screen-summary__wide-layout {");
+    expect(css).toMatch(
+      /\.sb-screen-summary__wide-layout\s*\{[^}]*max-inline-size:\s*1152px/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__wide-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0, 368fr\) minmax\(0, 760fr\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__wide-grid\s*\{[^}]*column-gap:\s*var\(--grid-gutter\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__wide-side \.sb-screen-summary__stats\s*\{[^}]*gap:\s*var\(--space-4\)/
+    );
+  });
+
+  it("draws the wide stat tiles as 96 px surface cards with 32/600 values", () => {
+    expect(css).toMatch(
+      /\.sb-screen-summary__wide-side \.sb-screen-summary__stat\s*\{[^}]*min-block-size:\s*96px/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__wide-side \.sb-screen-summary__stat\s*\{[^}]*background-color:\s*var\(--color-bg-surface\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__wide-side \.sb-screen-summary__stat-value\s*\{[^}]*font-size:\s*var\(--type-metric-medium\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__wide-side \.sb-screen-summary__stat-value\s*\{[^}]*font-weight:\s*600/
+    );
+  });
+
+  it("places the wide Done primary at the right edge, 200 px wide at the 44 px floor", () => {
+    expect(css).toMatch(
+      /\.sb-screen-summary\[data-layout="wide"\] \.sb-screen-summary__wide-actions\s*\{[^}]*justify-content:\s*flex-end/
+    );
+    expect(css).toMatch(
+      /\[data-layout="wide"\][\s\S]*?\.sb-screen-summary__footer\s*>\s*sb-button-primary\s*\{[^}]*inline-size:\s*200px/
+    );
+    expect(css).toMatch(
+      /\[data-layout="wide"\][\s\S]*?\.sb-screen-summary__footer\s*>\s*sb-button-primary\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
+    );
+  });
+});
+
 describe("zone distribution bar — static mode class contract (UI-15)", () => {
   const css = stripComments(readCss(BAR_CSS));
 
