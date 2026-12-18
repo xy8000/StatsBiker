@@ -53,4 +53,7 @@ pub enum DomainError {
 
     #[error("invalid template: {0}")]
     InvalidTemplate(&'static str),
+
+    #[error("cadence window {low_rpm}..={high_rpm} rpm is invalid")]
+    InvalidCadenceWindow { low_rpm: u8, high_rpm: u8 },
 }

@@ -16,6 +16,7 @@
 
 pub mod device;
 pub mod error;
+pub mod execution;
 pub mod mode;
 pub mod pause;
 pub mod plan;
@@ -30,6 +31,10 @@ pub mod zone;
 
 pub use device::{DeviceId, DeviceState, Metric, SourceId};
 pub use error::DomainError;
+pub use execution::{
+    BOUNDARY_WRITE_BOUND_MS, BlockCursor, CadenceWindow, ErgPolicy, RampPolicy,
+    SMOOTHING_WINDOWS_S, SmoothingPolicy, advance_block, block_elapsed_ms, momentary_target,
+};
 pub use mode::ControlMode;
 pub use pause::{PAUSE_STEP_DOWN_PERCENT, Pause, PauseEvent, RESUME_LEAD_IN, Resume, stepped_down};
 pub use plan::{
@@ -45,8 +50,8 @@ pub use scale::{
     FtpScale, ResolvedTarget, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, ScaleStep, clamp_scale_n,
 };
 pub use setpoint::{
-    ERG_TOLERANCE_FLOOR_W, ERG_TOLERANCE_PERCENT, Fault, FaultClass, SetpointMachine,
-    SetpointState, erg_tolerance,
+    AttemptOutcome, ERG_TOLERANCE_FLOOR_W, ERG_TOLERANCE_PERCENT, Fault, FaultClass,
+    SetpointAttempt, SetpointMachine, SetpointState, erg_tolerance,
 };
 pub use starter::starter_templates;
 pub use summary::{

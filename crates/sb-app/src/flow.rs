@@ -31,20 +31,21 @@
 //! the signals raised on that poll.
 
 use sb_domain::{
-   Block, ControlMode, DomainError, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, FtpScale,
-   InterventionKind, Millis, PauseEvent, Plan, RideHeader, RideId, RideIntervention,
-   SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointState, StartModeSource, Watt, WorkoutId,
-   WorkoutTemplate, build_plan, clamp_scale_n,
+    Block, ControlMode, DomainError, ErgPolicy, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, FtpScale,
+    InterventionKind, Millis, PauseEvent, Plan, RideHeader, RideId, RideIntervention,
+    SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt, SetpointState, StartModeSource,
+    Watt, WorkoutId, WorkoutTemplate, advance_block, block_elapsed_ms, build_plan, clamp_scale_n,
+    momentary_target,
 };
 use sb_ports::{ClockPort, Finalised, RideLogPort, TrainerPort};
 
 use crate::error::AppError;
 use crate::library::{LibraryListing, RepeatControl, WorkoutLibrary};
 use crate::live::{
-    LiveReadout, STALE_AFTER_MS, interval_avg, metric_reading, overview, plan_clock, target_zone,
-    tolerance_w,
+    LiveReadout, STALE_AFTER_MS, interval_avg, metric_reading, overview, plan_clock,
+    target_zone_watts, tolerance_w,
 };
-use crate::session::RideCore;
+use crate::session::{RideCore, TargetWriteOutcome};
 use crate::signals::{RideSignal, SignalTick, SignalTracker};
 
 /// The three states the three-tap path moves through (PLT-15).
@@ -223,6 +224,10 @@ struct RunningWorkout {
     /// the manual `Next` otherwise (WKT-12).
     block_started_at_ms: i64,
     signal_tracker: SignalTracker,
+    /// The target the executor last resolved for the block/ramp position. A
+    /// steady block therefore writes once at its boundary and never inside it;
+    /// a ramp writes when its momentary target moves.
+    last_executed: Option<Watt>,
     last_written: Option<Watt>,
     workout_id: WorkoutId,
     name: String,
@@ -231,6 +236,91 @@ struct RunningWorkout {
 }
 
 impl RunningWorkout {
+    /// The momentary target of the executing block at `ride_time` (WKT-11):
+    /// steady blocks hold their resolved target, ramps travel.
+    fn momentary_target_at(&self, ride_time: Millis) -> Option<Watt> {
+        let block = self.plan.block(self.block_index)?;
+        let elapsed = block_elapsed_ms(block, self.block_started_at_ms, ride_time.as_millis());
+        momentary_target(block, &self.scale, elapsed).ok()
+    }
+
+    /// One tick of the block executor (WKT-11): advance across a block
+    /// boundary at the boundary tick, write the new block's target once
+    /// against the effective FTP, resolve ramps to their momentary target,
+    /// drive the ERG-01 retry ladder when a write was refused transiently and
+    /// keep the previous target when it was refused permanently.
+    ///
+    /// Pause and the resume lead-in freeze the ride clock, so no boundary
+    /// moves and no write happens while they last (LIVE-12). In SIM the block
+    /// cursor and the displayed target still advance but no setpoint is
+    /// written (WKT-18).
+    fn execute(&mut self, ports: &mut SessionPorts<'_>, policy: &ErgPolicy) {
+        // The policy carries the WKT-11 parameters; the ramp policy is the
+        // sole resolution rule today and the cadence window feeds BE-10.
+        debug_assert_eq!(policy.ramp, sb_domain::RampPolicy::LinearMomentary);
+        let now = self.ride.ride_time(ports.clock);
+        if self.ride.is_paused() || self.ride.in_lead_in() {
+            return;
+        }
+
+        let cursor = advance_block(
+            &self.plan,
+            self.block_index,
+            self.block_started_at_ms,
+            now.as_millis(),
+        );
+        let crossed_boundary = cursor.crossed > 0;
+        if crossed_boundary {
+            self.block_index = cursor.index;
+            self.block_started_at_ms = cursor.started_at_ms;
+        }
+
+        let Some(block) = self.plan.block(self.block_index) else {
+            return;
+        };
+        let elapsed = block_elapsed_ms(block, self.block_started_at_ms, now.as_millis());
+        let Ok(desired) = momentary_target(block, &self.scale, elapsed) else {
+            return;
+        };
+
+        // ERG-01: one target in flight. A due retry re-writes the identical
+        // target; until it is due no other target replaces the pending one. A
+        // block boundary is a new target (§9.2 rule 1) and resets the ladder.
+        if !crossed_boundary {
+            if let Some(due) = self.ride.retry_due() {
+                if now < due {
+                    return;
+                }
+                let pending = self.ride.pending_target();
+                if let Some(TargetWriteOutcome::Acknowledged) =
+                    self.ride.retry_if_due(ports.trainer, now)
+                {
+                    if let Some(target) = pending {
+                        self.last_written = Some(target);
+                    }
+                }
+                return;
+            }
+        }
+
+        // A boundary writes the new block's target once; inside a block only
+        // a ramp whose momentary target moved writes again.
+        let needs_write = crossed_boundary || self.last_executed != Some(desired);
+        if !needs_write {
+            return;
+        }
+        self.last_executed = Some(desired);
+        if self.ride.mode() != ControlMode::Erg {
+            return;
+        }
+        match self.ride.execute_target(ports.trainer, desired, now) {
+            TargetWriteOutcome::Acknowledged => self.last_written = Some(desired),
+            // The previous target stays in force (WKT-11); the retry ladder or
+            // the warning state owns what happens next.
+            TargetWriteOutcome::Retrying { .. } | TargetWriteOutcome::Refused => {}
+        }
+    }
+
     /// The live read model at `ride_time`: the newest sample per metric, the
     /// interval's averages, the plan's remaining times and progress, the
     /// target's zone and the plan's overview (RC-02, BE-04).
@@ -256,9 +346,8 @@ impl RunningWorkout {
             block_remaining_ms: clock.block_remaining_ms,
             workout_remaining_ms: clock.workout_remaining_ms,
             target_zone: self
-                .plan
-                .block(self.block_index)
-                .and_then(|block| target_zone(block, &self.scale)),
+                .momentary_target_at(ride_time)
+                .and_then(|target| target_zone_watts(target, &self.scale)),
             // The ERG-02 band of the same resolved target: the one rule the
             // D1 fault decision reads, so gauge and notice cannot disagree.
             tolerance_w: self
@@ -316,6 +405,7 @@ pub struct SessionHost {
     state: SessionState,
     selected: Option<SelectedWorkout>,
     running: Option<RunningWorkout>,
+    erg_policy: ErgPolicy,
 }
 
 impl SessionHost {
@@ -327,7 +417,30 @@ impl SessionHost {
             state: SessionState::Idle,
             selected: None,
             running: None,
+            erg_policy: ErgPolicy::default(),
         }
+    }
+
+    /// Override the WKT-11 execution parameters (ramp policy, readout
+    /// smoothing policy, cadence window, write bound). The defaults are the
+    /// domain ones; PLT-17's settings screen configures the cadence window and
+    /// the smoothing window later.
+    pub fn with_erg_policy(mut self, policy: ErgPolicy) -> Self {
+        self.erg_policy = policy;
+        self
+    }
+
+    pub fn erg_policy(&self) -> ErgPolicy {
+        self.erg_policy
+    }
+
+    /// Every setpoint write attempt of the running ride, oldest first
+    /// (ERG-01, ERG-04). Empty before a ride starts or after it finished.
+    pub fn setpoint_attempts(&self) -> &[SetpointAttempt] {
+        self.running
+            .as_ref()
+            .map(|running| running.ride.setpoint().attempts())
+            .unwrap_or(&[])
     }
 
     /// The planned-today entry or last ridden workout PLT-15 highlights in the
@@ -481,8 +594,11 @@ impl SessionHost {
         // trainer acknowledged it. SIM starts with one release instead: no
         // target is enforced and the target stays the displayed reference
         // (WKT-17, WKT-18).
+        let started_at = ride.ride_time(ports.clock);
         let opened = match start_mode {
-            ControlMode::Erg => ride.write_target(ports.trainer, first_target).map(|_| ()),
+            ControlMode::Erg => ride
+                .write_target(ports.trainer, first_target, started_at)
+                .map(|_| ()),
             ControlMode::Sim => ride.start_in_sim(ports.trainer, first_target),
         };
         match opened {
@@ -516,6 +632,7 @@ impl SessionHost {
                     block_index: 0,
                     block_started_at_ms,
                     signal_tracker: SignalTracker::new(),
+                    last_executed: Some(first_target),
                     last_written: (start_mode == ControlMode::Erg).then_some(first_target),
                     workout_id: selected.template.id,
                     name: selected.template.name,
@@ -618,10 +735,7 @@ impl SessionHost {
                 let signals = running.observe_signals(ride_time);
                 let lead_in_remaining_ms = running.ride.lead_in_remaining_ms(clock);
                 let live = running.live_readout(ride_time, lead_in_remaining_ms, signals);
-                let block = running.plan.block(running.block_index);
-                let target_w = block
-                    .and_then(|block| running.scale.resolve_spec(&block.target).ok())
-                    .map(|resolved| resolved.start());
+                let target_w = running.momentary_target_at(ride_time);
                 SessionSnapshot {
                     state: SessionState::Running,
                     workout_id: Some(running.workout_id.clone()),
@@ -699,16 +813,22 @@ impl SessionHost {
         if running.ride.mode() == ControlMode::Erg {
             running.last_written = Some(resumed.target);
         }
+        running.last_executed = Some(resumed.target);
         Ok(self.snapshot(ports))
     }
 
-    /// Advance the lead-in; the shell calls this on its tick.
+    /// One tick: advance the lead-in, then run the block executor (WKT-11).
+    /// The boundary write lands on the tick where the ride clock reaches the
+    /// boundary, never a tick later.
     pub fn tick(&mut self, ports: &mut SessionPorts<'_>) -> Result<Option<PauseEvent>, AppError> {
         let state = self.state;
+        let policy = self.erg_policy;
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "tick"));
         };
-        Ok(running.ride.tick(ports.clock))
+        let event = running.ride.tick(ports.clock);
+        running.execute(ports, &policy);
+        Ok(event)
     }
 
     /// The scale stepper (WKT-19, WKT-29): one step changes this ride's `d`
@@ -730,23 +850,34 @@ impl SessionHost {
         if delta != 0 {
             let previous = running.scale;
             let change = running.scale.step(delta);
-            if change.changed && running.ride.mode() == ControlMode::Erg {
+            if change.changed {
+                let ride_time = running.ride.ride_time(ports.clock);
                 let Some(block) = running.plan.block(running.block_index) else {
                     running.scale = previous;
                     return Err(DomainError::EmptyTemplate.into());
                 };
-                let target = match running.scale.resolve_spec(&block.target) {
-                    Ok(resolved) => resolved.start(),
+                let elapsed =
+                    block_elapsed_ms(block, running.block_started_at_ms, ride_time.as_millis());
+                let target = match momentary_target(block, &running.scale, elapsed) {
+                    Ok(target) => target,
                     Err(error) => {
                         running.scale = previous;
                         return Err(error.into());
                     }
                 };
-                if let Err(error) = running.ride.write_target(ports.trainer, target) {
-                    running.scale = previous;
-                    return Err(error);
+                if running.ride.mode() == ControlMode::Erg {
+                    if let Err(error) =
+                        running.ride.write_target(ports.trainer, target, ride_time)
+                    {
+                        running.scale = previous;
+                        if let Some(previous_target) = running.last_written {
+                            running.ride.restore_target_after_refusal(previous_target);
+                        }
+                        return Err(error);
+                    }
+                    running.last_written = Some(target);
                 }
-                running.last_written = Some(target);
+                running.last_executed = Some(target);
             }
         }
         Ok(self.snapshot(ports))
@@ -769,16 +900,25 @@ impl SessionHost {
         let Some(block) = running.plan.block(next_index) else {
             return Err(AppError::NoNextBlock);
         };
+        let target = running.scale.resolve_spec(&block.target)?.start();
+        let ride_time = running.ride.ride_time(ports.clock);
         if running.ride.mode() == ControlMode::Erg {
-            let target = running.scale.resolve_spec(&block.target)?.start();
-            running.ride.write_target(ports.trainer, target)?;
-            running.last_written = Some(target);
+            if let Err(error) = running.ride.write_target(ports.trainer, target, ride_time) {
+                if let Some(previous_target) = running.last_written {
+                    running.ride.restore_target_after_refusal(previous_target);
+                }
+                return Err(error);
+            }
         }
         running.block_index = next_index;
         // A manual skip starts the next interval at its beginning on the ride
         // clock and sounds no boundary beep for the interval left behind.
-        running.block_started_at_ms = running.ride.ride_time(ports.clock).as_millis();
+        running.block_started_at_ms = ride_time.as_millis();
         running.signal_tracker.skip_block();
+        running.last_executed = Some(target);
+        if running.ride.mode() == ControlMode::Erg {
+            running.last_written = Some(target);
+        }
         Ok(self.snapshot(ports))
     }
 
@@ -806,6 +946,7 @@ impl SessionHost {
         if running.ride.mode() == mode {
             return Ok(self.snapshot(ports));
         }
+        let at = running.ride.ride_time(ports.clock);
         match mode {
             ControlMode::Sim => {
                 running.ride.release_to_sim(ports.trainer)?;
@@ -816,11 +957,11 @@ impl SessionHost {
                     return Err(DomainError::EmptyTemplate.into());
                 };
                 let target = running.scale.resolve_spec(&block.target)?.start();
-                let written = running.ride.enter_erg(ports.trainer, target)?;
+                let written = running.ride.enter_erg(ports.trainer, target, at)?;
                 running.last_written = Some(written);
+                running.last_executed = Some(written);
             }
         }
-        let at = running.ride.ride_time(ports.clock);
         let block_index = u32::try_from(running.block_index).unwrap_or(u32::MAX);
         let intervention =
             RideIntervention::new(at, block_index, InterventionKind::ModeSwitch { to: mode });
@@ -879,6 +1020,21 @@ impl<'a> WorkoutFlow<'a> {
     pub fn with_preselection(mut self, id: Option<WorkoutId>) -> Self {
         self.host = self.host.with_preselection(id);
         self
+    }
+
+    /// See [`SessionHost::with_erg_policy`].
+    pub fn with_erg_policy(mut self, policy: ErgPolicy) -> Self {
+        self.host = self.host.with_erg_policy(policy);
+        self
+    }
+
+    pub fn erg_policy(&self) -> ErgPolicy {
+        self.host.erg_policy()
+    }
+
+    /// See [`SessionHost::setpoint_attempts`].
+    pub fn setpoint_attempts(&self) -> &[SetpointAttempt] {
+        self.host.setpoint_attempts()
     }
 
     pub fn state(&self) -> SessionState {

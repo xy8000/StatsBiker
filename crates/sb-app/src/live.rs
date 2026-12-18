@@ -236,16 +236,15 @@ pub fn plan_clock(
     }
 }
 
-/// The ANA-11 zone of the block's current target: the target resolved at the
-/// ride's scale and read as `% FTP` of the effective FTP — the same watts
-/// `SessionSnapshot::target_w` carries, which for a ramp is its start.
-pub fn target_zone(block: &Block, scale: &FtpScale) -> Option<Zone> {
-    let resolved = scale.resolve_spec(&block.target).ok()?;
+/// The ANA-11 zone of a target in watts: the watts read as `% FTP` of the
+/// effective FTP. Used with the momentary target at ride time (BE-09, LIVE-01)
+/// so the zone follows a ramp instead of standing at its start.
+pub fn target_zone_watts(watts: Watt, scale: &FtpScale) -> Option<Zone> {
     let effective = u32::from(scale.effective_ftp().value());
     if effective == 0 {
         return None;
     }
-    let permille = (u32::from(resolved.start().value()) * 1_000 + effective / 2) / effective;
+    let permille = (u32::from(watts.value()) * 1_000 + effective / 2) / effective;
     Some(zone_of_permille(permille))
 }
 
@@ -258,6 +257,14 @@ pub fn target_zone(block: &Block, scale: &FtpScale) -> Option<Zone> {
 pub fn tolerance_w(block: &Block, scale: &FtpScale) -> Option<Watt> {
     let resolved = scale.resolve_spec(&block.target).ok()?;
     Some(erg_tolerance(resolved.start()))
+}
+
+/// The ANA-11 zone of the block's target at the ride's scale — the block's
+/// resolved start target (kept for callers that want the block as declared;
+/// a running ride uses [`target_zone_watts`] with the momentary target).
+pub fn target_zone(block: &Block, scale: &FtpScale) -> Option<Zone> {
+    let resolved = scale.resolve_spec(&block.target).ok()?;
+    target_zone_watts(resolved.start(), scale)
 }
 
 /// The plan's blocks as the overview strip and the zone progress bar draw

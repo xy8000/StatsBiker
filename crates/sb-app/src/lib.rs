@@ -44,7 +44,7 @@ pub use library::{
 };
 pub use live::{IntervalAvg, LiveReadout, MetricReading, OverviewBlock, STALE_AFTER_MS};
 pub use pairing::{Paired, pair};
-pub use session::{RideCore, RideSession};
+pub use session::{RideCore, RideSession, TargetWriteOutcome};
 pub use settings::Settings;
 pub use signals::{
     BEEP_INTERVAL_MS, COUNTDOWN_MS, RideSignal, SHORT_INTERVAL_MAX_S, SignalKind, SignalTick,
