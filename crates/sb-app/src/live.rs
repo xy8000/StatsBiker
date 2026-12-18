@@ -14,6 +14,7 @@
 
 use sb_domain::{Block, DeviceId, FtpScale, Plan, Sample, Watt, Zone, zone_of_permille};
 
+use crate::notices::NoticeView;
 use crate::signals::RideSignal;
 
 /// A source is stale once the age of its last sample reaches 2 000 ms.
@@ -88,7 +89,9 @@ pub struct OverviewBlock {
 ///
 /// The fields that only a free ride fills (`free_ride`, `resistance_level`)
 /// are carried from RC-02 on; a planned ride has `free_ride = false` and no
-/// resistance level. The notice list of the contract arrives with BE-11.
+/// resistance level. `notices` is the notice book's record (BE-11, NTC-01):
+/// one entry per notice of the ride in raise order, a resolved record
+/// included (the UI treats it as inactive).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiveReadout {
     pub power: MetricReading<Watt>,
@@ -110,6 +113,8 @@ pub struct LiveReadout {
     pub resistance_level: Option<u8>,
     /// The 5 s resume lead-in still running, 0 when none is (LIVE-12).
     pub lead_in_remaining_ms: i64,
+    /// The notice records of the ride with the UI copy (NTC-01, NTC-04).
+    pub notices: Vec<NoticeView>,
     /// Signals raised on this poll, consumed once (WKT-21).
     pub signals: Vec<RideSignal>,
 }

@@ -192,6 +192,7 @@ fn session_ports(runtime: &mut Runtime) -> SessionPorts<'_> {
 fn session_settings(settings: &AthleteSettings) -> SessionSettings {
     SessionSettings::new(settings.ftp_w, settings.start_scale_n)
         .with_control_mode(settings.control_mode)
+        .with_audio_notice(settings.audio_categories.notice)
 }
 
 impl ShellInner {

@@ -177,6 +177,12 @@ impl RideCore {
         &self.setpoint
     }
 
+    /// Whether the trainer is still answering control writes — C2's device
+    /// half (§9.7), used to re-evaluate a notice's actionability.
+    pub fn control_ready(&self) -> bool {
+        self.control_ready
+    }
+
     /// Every fault detection, clearing and automatic resolution of the ride,
     /// oldest first (ERG-02, ERG-03, ERG-04).
     pub fn fault_events(&self) -> &[FaultEvent] {
