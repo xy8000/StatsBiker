@@ -34,9 +34,14 @@ fn device_line() -> DeviceLineDto {
         role: "control",
         state: "ready",
         control: true,
+        simulation: true,
+        resistance: true,
         power: true,
         cadence: true,
         heart_rate: false,
+        speed: false,
+        missing_characteristics: Vec::new(),
+        read_only_reason: None,
         ready: true,
     }
 }

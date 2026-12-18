@@ -31,4 +31,7 @@ pub use ride_log::{
     RideDevice, RideHeader, RideIntervention, RideLogPort, RideRecord, StartModeSource,
 };
 pub use settings::{AthleteSettings, AudioCategories, ControlMode, SettingsPatch, SettingsPort};
-pub use trainer::{Ack, Capabilities, DiscoveredTrainer, SampleTick, TrainerPort};
+pub use trainer::{
+    Ack, Capabilities, DiscoveredTrainer, MissingCharacteristic, MissingCharacteristics,
+    READ_ONLY_TRAINER_REASON, SampleTick, TrainerPort,
+};

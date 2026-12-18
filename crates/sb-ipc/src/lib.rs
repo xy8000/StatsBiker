@@ -15,8 +15,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use sb_app::{
-    LibraryListing, LiveReadout, PreRideView, RepeatControl, RideSignal, SessionSnapshot,
-    WorkoutLibrary, WorkoutRow,
+    Capabilities, LibraryListing, LiveReadout, PreRideView, READ_ONLY_TRAINER_REASON,
+    RepeatControl, RideSignal, SessionSnapshot, WorkoutLibrary, WorkoutRow,
 };
 use sb_domain::{
     Block, DeviceRole, Plan, RideDevice, RideSummary, Target, TargetSpec, TemplatePart, Watt,
@@ -281,12 +281,19 @@ pub struct PlannedEntryDto {
 /// pre-ride check (DEV-04, DEV-05, DEV-11, PLT-15).
 ///
 /// `state` is a DEV-05 word (`idle`, `scanning`, `connecting`, `ready`,
-/// `degraded`, `reconnecting`, `lost`, `closed`); `role` is the DEV-04 role
-/// the device holds (`control`, `power`, `cadence`, `heartRate`, `speed`);
-/// `control`/`power`/`cadence`/`heartRate` say what the device can
-/// contribute at all (DEV-01: a trainer without Control Point is
-/// `control: false`, read-only); `ready` is the one-word answer the home
-/// line needs — connected and usable for the ride (DEV-11).
+/// One of the device lines the home screen and the pre-ride check show
+/// (BE-14, PLT-12: the capabilities are a property of the device in hand).
+///
+/// `state` is the DEV-05 state word (`idle`, `scanning`, `connecting`,
+/// `ready`, `degraded`, `reconnecting`, `lost`, `closed`); `role` is the
+/// DEV-04 role the device holds (`control`, `power`, `cadence`, `heartRate`,
+/// `speed`); `control`/`simulation`/`resistance`/`power`/`cadence`/
+/// `heartRate`/`speed` say what the device can do at all. A trainer without
+/// Control Point is `control: false`, with `missingCharacteristics` naming
+/// `controlPoint` and `readOnlyReason` carrying the labelled reason the
+/// disabled ERG and resistance controls show (DEV-01); recording stays
+/// allowed. `ready` is the one-word answer the home line needs — connected
+/// and usable for the ride (DEV-11).
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -296,10 +303,63 @@ pub struct DeviceLineDto {
     pub role: &'static str,
     pub state: &'static str,
     pub control: bool,
+    pub simulation: bool,
+    pub resistance: bool,
     pub power: bool,
     pub cadence: bool,
     pub heart_rate: bool,
+    pub speed: bool,
+    /// The FTMS characteristics/features the device lacks (DEV-01), as the
+    /// words the pre-ride check names (`controlPoint`, `feature`, …).
+    pub missing_characteristics: Vec<String>,
+    /// The labelled reason the trainer is read-only (DEV-01), when it is.
+    pub read_only_reason: Option<String>,
     pub ready: bool,
+}
+
+/// Fill one [`DeviceLineDto`] from the capabilities a device reported at
+/// connect (DEV-01, PLT-12, BE-14). The shell's home and pre-ride lines come
+/// through here, so the read-only label, its reason and the missing
+/// characteristics cannot disagree with the capabilities.
+pub fn device_line(
+    id: &str,
+    name: &str,
+    role: &'static str,
+    state: &'static str,
+    capabilities: &Capabilities,
+    ready: bool,
+) -> DeviceLineDto {
+    let read_only_reason = if capabilities.control {
+        None
+    } else {
+        capabilities
+            .read_only_reason()
+            // A trainer that reports no control without naming a missing
+            // characteristic is still labelled read-only; a sensor carries
+            // no read-only reason (its metrics are its own).
+            .or_else(|| (role == "control").then_some(READ_ONLY_TRAINER_REASON))
+            .map(str::to_owned)
+    };
+    DeviceLineDto {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        role,
+        state,
+        control: capabilities.control,
+        simulation: capabilities.simulation,
+        resistance: capabilities.resistance,
+        power: capabilities.power,
+        cadence: capabilities.cadence,
+        heart_rate: capabilities.heart_rate,
+        speed: capabilities.speed,
+        missing_characteristics: capabilities
+            .missing
+            .items()
+            .map(|missing| missing.word().to_owned())
+            .collect(),
+        read_only_reason,
+        ready,
+    }
 }
 
 /// The home screen's one read (PLT-15, §8.6, WKT-20, WKT-26, DEV-11).
@@ -1039,9 +1099,14 @@ fn ride_device_line(device: &RideDevice) -> DeviceLineDto {
             .unwrap_or("control"),
         state: "ready",
         control: holds(DeviceRole::Control),
+        simulation: holds(DeviceRole::Control),
+        resistance: holds(DeviceRole::Control),
         power: holds(DeviceRole::Power),
         cadence: holds(DeviceRole::Cadence),
         heart_rate: holds(DeviceRole::HeartRate),
+        speed: holds(DeviceRole::Speed),
+        missing_characteristics: Vec::new(),
+        read_only_reason: None,
         ready: true,
     }
 }

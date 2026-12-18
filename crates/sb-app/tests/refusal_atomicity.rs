@@ -22,7 +22,7 @@ use sb_app::{
     AppError, SessionHost, SessionPorts, SessionSettings, SessionSnapshot, WorkoutLibrary,
 };
 use sb_domain::{
-    ControlMode, InterventionKind, Millis, RideId, Segment, SegmentKind, SetpointState, Target,
+    ControlMode, InterventionKind, RideId, Segment, SegmentKind, SetpointState, Target,
     TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
 };
 use sb_ports::{Capabilities, PortError};
@@ -40,6 +40,7 @@ fn trainer() -> FakeTrainer {
         simulation: true,
         power: true,
         cadence: true,
+        ..Capabilities::default()
     })
 }
 

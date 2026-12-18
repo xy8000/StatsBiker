@@ -91,9 +91,14 @@ fn trainer_line() -> DeviceLineDto {
         role: "control",
         state: "ready",
         control: true,
+        simulation: true,
+        resistance: true,
         power: true,
         cadence: true,
         heart_rate: false,
+        speed: false,
+        missing_characteristics: Vec::new(),
+        read_only_reason: None,
         ready: true,
     }
 }
@@ -105,9 +110,14 @@ fn strap_line() -> DeviceLineDto {
         role: "heartRate",
         state: "ready",
         control: false,
+        simulation: false,
+        resistance: false,
         power: false,
         cadence: false,
         heart_rate: true,
+        speed: false,
+        missing_characteristics: Vec::new(),
+        read_only_reason: None,
         ready: true,
     }
 }
@@ -575,6 +585,54 @@ fn missing_metrics_names_each_uncovered_capability_in_its_fixed_order() {
     assert_eq!(
         missing_metrics(&[read_only, second_trainer, strap_line()]),
         Vec::<&str>::new()
+    );
+}
+
+#[test]
+fn pre_ride_names_the_read_only_trainers_missing_control_point() {
+    use sb_app::{Capabilities, MissingCharacteristic, MissingCharacteristics};
+    use sb_ipc::device_line;
+
+    let capabilities = Capabilities {
+        control: false,
+        simulation: false,
+        resistance: false,
+        power: true,
+        cadence: true,
+        missing: MissingCharacteristics::CONTROL_POINT,
+        ..Capabilities::default()
+    };
+    let line = device_line(
+        "ble:aa:bb:cc:dd:ee:ff",
+        "Read-only Kickr",
+        "control",
+        "ready",
+        &capabilities,
+        true,
+    );
+    assert!(!line.control, "DEV-01: read-only is control = false");
+    assert!(line.power && line.cadence, "recording stays allowed");
+    assert_eq!(line.missing_characteristics, vec!["controlPoint"]);
+    assert_eq!(
+        line.read_only_reason.as_deref(),
+        Some(MissingCharacteristic::ControlPoint.reason()),
+        "the labelled reason names the missing characteristic"
+    );
+
+    let dto = pre_ride_dto(&pre_ride_view(), context(vec![line]));
+    let json = serde_json::to_value(&dto).unwrap();
+    assert_eq!(json["devices"][0]["control"], false);
+    assert_eq!(
+        json["devices"][0]["missingCharacteristics"],
+        serde_json::json!(["controlPoint"])
+    );
+    assert_eq!(
+        json["devices"][0]["readOnlyReason"],
+        MissingCharacteristic::ControlPoint.reason()
+    );
+    assert_eq!(
+        json["missingMetrics"],
+        serde_json::json!(["control", "heartRate"])
     );
 }
 

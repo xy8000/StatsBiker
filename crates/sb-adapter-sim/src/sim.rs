@@ -9,7 +9,10 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use sb_domain::{DeviceId, DeviceState, Metric, Millis, SourceId, Watt};
-use sb_ports::{Ack, Capabilities, DiscoveredTrainer, PortError, SampleTick, TrainerPort};
+use sb_ports::{
+    Ack, Capabilities, DiscoveredTrainer, MissingCharacteristics, PortError,
+    READ_ONLY_TRAINER_REASON, SampleTick, TrainerPort,
+};
 
 /// The id the simulator advertises unless configured otherwise.
 pub const DEFAULT_DEVICE_ID: &str = "sim-trainer";
@@ -80,13 +83,17 @@ impl SimSensorKind {
     /// A sensor is read-only: `control` is false on every kind.
     fn capabilities(self) -> Capabilities {
         match self {
-            Self::HeartRate { .. } => Capabilities::default(),
+            Self::HeartRate { .. } => Capabilities {
+                heart_rate: true,
+                ..Capabilities::default()
+            },
             Self::Power { .. } => Capabilities {
                 power: true,
                 ..Capabilities::default()
             },
             Self::SpeedCadence { .. } => Capabilities {
                 cadence: true,
+                speed: true,
                 ..Capabilities::default()
             },
         }
@@ -182,8 +189,10 @@ impl SimTrainer {
             capabilities: Capabilities {
                 control: true,
                 simulation: true,
+                resistance: true,
                 power: true,
                 cadence: true,
+                ..Capabilities::default()
             },
             cadence_rpm: DEFAULT_CADENCE_RPM,
             heart_rate_bpm: DEFAULT_HEART_RATE_BPM,
@@ -222,6 +231,23 @@ impl SimTrainer {
     pub fn with_capabilities(mut self, capabilities: Capabilities) -> Self {
         self.capabilities = capabilities;
         self
+    }
+
+    /// The read-only trainer variant of DEV-01 / BE-14: it advertises FTMS
+    /// without Control Point, so `control` is false with
+    /// `missing.contains(MissingCharacteristics::CONTROL_POINT)`, the labelled
+    /// reason is [`Capabilities::read_only_reason`], ERG and resistance
+    /// targets are refused and recordings still flow.
+    pub fn read_only() -> Self {
+        Self::new().with_capabilities(Capabilities {
+            control: false,
+            simulation: false,
+            resistance: false,
+            power: true,
+            cadence: true,
+            missing: MissingCharacteristics::CONTROL_POINT,
+            ..Capabilities::default()
+        })
     }
 
     /// Queue faults; they are consumed in order by the calls described on
@@ -285,6 +311,15 @@ impl SimTrainer {
 
     fn any_connected(&self) -> bool {
         self.trainer_connected || self.sensors.iter().any(|sensor| sensor.connected)
+    }
+
+    /// The labelled DEV-01 refusal of a control write on a read-only trainer.
+    fn read_only_error(&self) -> PortError {
+        PortError::Unsupported(
+            self.capabilities
+                .read_only_reason()
+                .unwrap_or(READ_ONLY_TRAINER_REASON),
+        )
     }
 
     fn pop_poll_fault(&mut self) -> Option<Fault> {
@@ -388,7 +423,7 @@ impl TrainerPort for SimTrainer {
     fn request_control(&mut self) -> Result<(), PortError> {
         self.require_trainer()?;
         if !self.capabilities.control {
-            return Err(PortError::Unsupported("no FTMS control point"));
+            return Err(self.read_only_error());
         }
         Ok(())
     }
@@ -396,10 +431,7 @@ impl TrainerPort for SimTrainer {
     fn set_target(&mut self, target: Watt) -> Result<Ack, PortError> {
         self.require_trainer()?;
         if !self.capabilities.control {
-            return Err(PortError::Rejected {
-                code: 1,
-                permanent: true,
-            });
+            return Err(self.read_only_error());
         }
         self.target = Some(target);
         self.writes.push(target);
@@ -410,6 +442,9 @@ impl TrainerPort for SimTrainer {
 
     fn release(&mut self) -> Result<(), PortError> {
         self.require_trainer()?;
+        if !self.capabilities.control {
+            return Err(self.read_only_error());
+        }
         self.target = None;
         Ok(())
     }
@@ -467,6 +502,7 @@ impl TrainerPort for SimTrainer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sb_ports::MissingCharacteristic;
 
     fn watt(value: u16) -> Watt {
         Watt::new(value).unwrap()
@@ -575,31 +611,47 @@ mod tests {
 
     #[test]
     fn a_read_only_trainer_is_discovered_as_read_only_and_refuses_targets() {
-        let mut sim = SimTrainer::new().with_capabilities(Capabilities {
-            control: false,
-            simulation: false,
-            power: true,
-            cadence: true,
-        });
+        let mut sim = SimTrainer::read_only();
         let found = sim.scan(Duration::ZERO).unwrap();
         assert!(!found[0].controllable);
-        sim.connect(&found[0].id).unwrap();
+        let caps = sim.connect(&found[0].id).unwrap();
+        assert!(!caps.control, "DEV-01: read-only label is control = false");
+        assert!(
+            caps.missing.contains(MissingCharacteristics::CONTROL_POINT),
+            "the missing Control Point is named"
+        );
+        assert_eq!(
+            caps.read_only_reason(),
+            Some(MissingCharacteristic::ControlPoint.reason())
+        );
 
         assert_eq!(
             sim.request_control(),
-            Err(PortError::Unsupported("no FTMS control point"))
+            Err(PortError::Unsupported(
+                MissingCharacteristic::ControlPoint.reason()
+            ))
         );
         assert_eq!(
             sim.set_target(watt(200)),
-            Err(PortError::Rejected {
-                code: 1,
-                permanent: true
-            })
+            Err(PortError::Unsupported(
+                MissingCharacteristic::ControlPoint.reason()
+            )),
+            "a control write is refused with the labelled reason, not a device code"
         );
-        assert!(sim.writes().is_empty());
+        assert_eq!(
+            sim.release(),
+            Err(PortError::Unsupported(
+                MissingCharacteristic::ControlPoint.reason()
+            ))
+        );
+        assert!(sim.writes().is_empty(), "no write reached the trainer");
         let tick = sim.poll_sample(Duration::ZERO).unwrap().unwrap();
         assert_eq!(tick.power, None);
         assert_eq!(tick.cadence_rpm, Some(DEFAULT_CADENCE_RPM));
+        assert!(
+            tick.cadence_rpm.is_some() || tick.power.is_some(),
+            "recording stays allowed on a read-only trainer (DEV-01)"
+        );
     }
 
     #[test]

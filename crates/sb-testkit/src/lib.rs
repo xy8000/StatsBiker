@@ -17,13 +17,13 @@ use std::collections::VecDeque;
 use sb_domain::{DeviceId, DeviceState, Millis, SourceId, Watt};
 use sb_domain::{RideHeader, RideId, RideIntervention, RideRecord, Sample};
 use sb_ports::{
-    Ack, Capabilities, ClockPort, Committed, DiscoveredTrainer, Finalised, PortError, RideLogPort,
-    SampleTick, TrainerPort,
+    Ack, Capabilities, ClockPort, Committed, DiscoveredTrainer, Finalised, MissingCharacteristics,
+    PortError, READ_ONLY_TRAINER_REASON, RideLogPort, SampleTick, TrainerPort,
 };
 
 pub use ride_log::ride_log_port_contract;
 pub use settings::{InMemorySettings, settings_port_contract};
-pub use trainer::{sensor_port_contract, trainer_port_contract};
+pub use trainer::{read_only_trainer_contract, sensor_port_contract, trainer_port_contract};
 
 /// A programmable trainer: scripted discovery, scripted acknowledgements, a
 /// queue of readings, and a record of every write.
@@ -33,6 +33,10 @@ pub struct FakeTrainer {
     pub capabilities: Capabilities,
     pub writes: Vec<Watt>,
     pub releases: usize,
+    /// How many times `request_control` was called (granted or refused), so a
+    /// test can prove pairing did not call a control write before checking the
+    /// capability (DEV-01, BE-14).
+    pub control_requests: usize,
     pub samples: VecDeque<SampleTick>,
     pub fail_next: Option<PortError>,
     pub connected: Option<DeviceId>,
@@ -51,6 +55,30 @@ impl FakeTrainer {
             state: Some(DeviceState::Idle),
             ..Default::default()
         }
+    }
+
+    /// A read-only trainer (DEV-01, BE-14): no Control Point, so `control` is
+    /// false with the missing characteristic and the labelled reason, and
+    /// readings still flow for a record-only ride.
+    pub fn read_only() -> Self {
+        Self::new(Capabilities {
+            control: false,
+            simulation: false,
+            resistance: false,
+            power: true,
+            cadence: true,
+            missing: MissingCharacteristics::CONTROL_POINT,
+            ..Capabilities::default()
+        })
+    }
+
+    /// The labelled DEV-01 refusal of a control write on this fake.
+    fn read_only_error(&self) -> PortError {
+        PortError::Unsupported(
+            self.capabilities
+                .read_only_reason()
+                .unwrap_or(READ_ONLY_TRAINER_REASON),
+        )
     }
 
     /// A controllable trainer that emits `n` 1 Hz power/cadence readings.
@@ -85,8 +113,9 @@ impl TrainerPort for FakeTrainer {
     }
 
     fn request_control(&mut self) -> Result<(), PortError> {
+        self.control_requests += 1;
         if !self.capabilities.control {
-            return Err(PortError::Unsupported("no control point"));
+            return Err(self.read_only_error());
         }
         Ok(())
     }
@@ -97,16 +126,16 @@ impl TrainerPort for FakeTrainer {
             return Err(e);
         }
         if !self.capabilities.control {
-            return Err(PortError::Rejected {
-                code: 1,
-                permanent: true,
-            });
+            return Err(self.read_only_error());
         }
         self.writes.push(target);
         Ok(Ack { at: Millis::ZERO })
     }
 
     fn release(&mut self) -> Result<(), PortError> {
+        if !self.capabilities.control {
+            return Err(self.read_only_error());
+        }
         self.releases += 1;
         Ok(())
     }
