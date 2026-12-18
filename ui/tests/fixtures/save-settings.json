@@ -105,6 +105,11 @@
       "power": true,
       "cadence": true,
       "heartRate": false,
+      "simulation": true,
+      "resistance": true,
+      "speed": false,
+      "missingCharacteristics": [],
+      "readOnlyReason": null,
       "ready": true
     },
     {
@@ -116,6 +121,11 @@
       "power": false,
       "cadence": false,
       "heartRate": true,
+      "simulation": false,
+      "resistance": false,
+      "speed": false,
+      "missingCharacteristics": [],
+      "readOnlyReason": null,
       "ready": true
     }
   ],

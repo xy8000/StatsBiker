@@ -46,6 +46,9 @@ pub use library::{
 pub use live::{IntervalAvg, LiveReadout, MetricReading, OverviewBlock, STALE_AFTER_MS};
 pub use notices::{NoticeView, notice_body, notice_title};
 pub use pairing::{Paired, pair};
+pub use sb_ports::{
+    Capabilities, MissingCharacteristic, MissingCharacteristics, READ_ONLY_TRAINER_REASON,
+};
 pub use session::{RideCore, RideSession, TargetWriteOutcome};
 pub use settings::Settings;
 pub use signals::{

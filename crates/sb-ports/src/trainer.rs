@@ -30,14 +30,171 @@ pub struct DiscoveredTrainer {
     pub controllable: bool,
 }
 
+/// One characteristic or Feature capability the device in hand lacks
+/// (DEV-01). The adapter reports it at connect so the pre-ride check can name
+/// it before the ride starts, instead of discovering it by failing a write
+/// (PLT-12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MissingCharacteristic {
+    /// The FTMS Feature characteristic (`0x2ACC`) is absent or unreadable:
+    /// the capabilities are unknown.
+    Feature,
+    /// The Indoor Bike Data characteristic (`0x2AD2`) is absent: no reading
+    /// stream.
+    IndoorBikeData,
+    /// The Control Point characteristic (`0x2AD9`) is absent: the trainer is
+    /// read-only and recording still works.
+    ControlPoint,
+    /// The Feature characteristic does not support the power target setting:
+    /// ERG is unavailable.
+    TargetPower,
+    /// The Feature characteristic does not support the resistance target
+    /// setting: resistance control is unavailable.
+    TargetResistance,
+    /// The Feature characteristic does not support the indoor bike simulation
+    /// parameters: SIM is unavailable.
+    Simulation,
+}
+
+impl MissingCharacteristic {
+    /// The stable wire word the pre-ride check names (`controlPoint`, …).
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Feature => "feature",
+            Self::IndoorBikeData => "indoorBikeData",
+            Self::ControlPoint => "controlPoint",
+            Self::TargetPower => "targetPower",
+            Self::TargetResistance => "targetResistance",
+            Self::Simulation => "simulation",
+        }
+    }
+
+    /// The reason phrase quoted on a read-only capability label, on a refused
+    /// control write and on the pre-ride check (DEV-01).
+    pub const fn reason(self) -> &'static str {
+        match self {
+            Self::Feature => "FTMS Feature missing",
+            Self::IndoorBikeData => "FTMS Indoor Bike Data missing",
+            Self::ControlPoint => "FTMS Control Point missing",
+            Self::TargetPower => "FTMS Power Target Setting missing",
+            Self::TargetResistance => "FTMS Resistance Target Setting missing",
+            Self::Simulation => "FTMS Indoor Bike Simulation Parameters missing",
+        }
+    }
+}
+
+/// A set of missing capabilities (DEV-01). Kept as a small bit set so
+/// [`Capabilities`] stays `Copy` and cheap across the port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MissingCharacteristics(u8);
+
+impl MissingCharacteristics {
+    pub const NONE: Self = Self(0);
+    pub const FEATURE: Self = Self(1 << 0);
+    pub const INDOOR_BIKE_DATA: Self = Self(1 << 1);
+    pub const CONTROL_POINT: Self = Self(1 << 2);
+    pub const TARGET_POWER: Self = Self(1 << 3);
+    pub const TARGET_RESISTANCE: Self = Self(1 << 4);
+    pub const SIMULATION: Self = Self(1 << 5);
+
+    pub const fn with(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    pub const fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// Every missing item in its fixed display order.
+    pub fn items(self) -> impl Iterator<Item = MissingCharacteristic> {
+        const ALL: [(MissingCharacteristics, MissingCharacteristic); 6] = [
+            (
+                MissingCharacteristics::FEATURE,
+                MissingCharacteristic::Feature,
+            ),
+            (
+                MissingCharacteristics::INDOOR_BIKE_DATA,
+                MissingCharacteristic::IndoorBikeData,
+            ),
+            (
+                MissingCharacteristics::CONTROL_POINT,
+                MissingCharacteristic::ControlPoint,
+            ),
+            (
+                MissingCharacteristics::TARGET_POWER,
+                MissingCharacteristic::TargetPower,
+            ),
+            (
+                MissingCharacteristics::TARGET_RESISTANCE,
+                MissingCharacteristic::TargetResistance,
+            ),
+            (
+                MissingCharacteristics::SIMULATION,
+                MissingCharacteristic::Simulation,
+            ),
+        ];
+        ALL.into_iter()
+            .filter(move |(flag, _)| self.contains(*flag))
+            .map(|(_, item)| item)
+    }
+}
+
+/// The fallback reason on a read-only trainer that reports `control == false`
+/// without naming a missing characteristic (DEV-01).
+pub const READ_ONLY_TRAINER_REASON: &str = "trainer is read-only";
+
 /// What a connected device can do. Decided once, at connect, and reported to
 /// the UI as capability rather than discovered by failing a write (PLT-12).
+///
+/// `missing` names what the device in hand lacks (DEV-01): a trainer without
+/// Control Point is `control == false` with
+/// `missing.contains(MissingCharacteristics::CONTROL_POINT)`, its immutable
+/// reason is [`Capabilities::read_only_reason`], and recording is still
+/// allowed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Capabilities {
     pub control: bool,
     pub simulation: bool,
+    pub resistance: bool,
     pub power: bool,
     pub cadence: bool,
+    pub heart_rate: bool,
+    pub speed: bool,
+    /// What the device lacks (DEV-01); empty for a complete trainer.
+    pub missing: MissingCharacteristics,
+}
+
+impl Capabilities {
+    /// The labelled reason a trainer with these capabilities is read-only
+    /// (DEV-01), or `None` when it accepts control writes or is a read-only
+    /// sensor with nothing missing. Derived from `missing` so the label and
+    /// the reason cannot disagree.
+    pub fn read_only_reason(&self) -> Option<&'static str> {
+        if self.control {
+            return None;
+        }
+        [
+            (
+                MissingCharacteristics::CONTROL_POINT,
+                MissingCharacteristic::ControlPoint,
+            ),
+            (
+                MissingCharacteristics::TARGET_POWER,
+                MissingCharacteristic::TargetPower,
+            ),
+            (
+                MissingCharacteristics::FEATURE,
+                MissingCharacteristic::Feature,
+            ),
+        ]
+        .into_iter()
+        .find(|(flag, _)| self.missing.contains(*flag))
+        .map(|(_, item)| item.reason())
+    }
 }
 
 /// A write that the device acknowledged, with the moment it acknowledged.

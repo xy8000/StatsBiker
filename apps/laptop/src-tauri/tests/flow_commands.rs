@@ -47,11 +47,17 @@ const EPOCH_MS: u64 = 1_797_444_000_000;
 /// A deterministic runtime: the simulated trainer, the SQLite store in the
 /// temp data dir and a clock the test advances by hand.
 fn runtime_in(dir: &DataDir, clock: Arc<ManualClock>) -> Runtime {
+    runtime_with_trainer(dir, clock, SimTrainer::new())
+}
+
+/// The same deterministic runtime with a chosen simulator variant (e.g.
+/// `SimTrainer::read_only()` for DEV-01, BE-14).
+fn runtime_with_trainer(dir: &DataDir, clock: Arc<ManualClock>, trainer: SimTrainer) -> Runtime {
     let clock_port: Arc<dyn ClockPort + Send + Sync> = clock;
     Runtime {
         clock: clock_port,
         log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
-        trainer: Box::new(SimTrainer::new()),
+        trainer: Box::new(trainer),
         library: WorkoutLibrary::starter(),
     }
 }
@@ -250,6 +256,83 @@ fn the_whole_flow_runs_through_the_command_surface_over_the_simulator() {
     assert_eq!(next_workout.workout_id, "starter-vo2max-30-15");
     assert_eq!(next_workout.start_scale_percent, 100);
     assert_eq!(next_workout.ftp_w, 200);
+}
+
+#[test]
+fn a_read_only_trainer_is_labelled_read_only_and_records_without_a_setpoint() {
+    let dir = DataDir::new("read-only");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let runtime = runtime_with_trainer(&dir, Arc::clone(&clock), SimTrainer::read_only());
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+
+    // DEV-01: pairing succeeds and the trainer is labelled read-only.
+    let paired = shell
+        .pair_trainer(50)
+        .expect("the read-only simulator still pairs");
+    assert_eq!(paired.device_id, "sim-trainer");
+    assert!(!paired.control, "DEV-01: control = false");
+    assert!(paired.power && paired.cadence, "recording stays allowed");
+
+    // The home line carries the capability result: control off, the missing
+    // characteristic named and the labelled reason.
+    let home = shell.home_state().expect("home reads");
+    assert_eq!(home.devices.len(), 1);
+    let device = &home.devices[0];
+    assert_eq!(device.id, "sim-trainer");
+    assert!(!device.control);
+    assert!(device.power && device.cadence);
+    assert_eq!(
+        device.missing_characteristics,
+        vec!["controlPoint".to_string()]
+    );
+    assert_eq!(
+        device.read_only_reason.as_deref(),
+        Some("FTMS Control Point missing")
+    );
+    assert!(device.ready);
+
+    // The pre-ride check names the missing characteristic and the missing
+    // control metric; GO is still allowed.
+    let chosen = shell
+        .choose_workout("starter-vo2max-30-15")
+        .expect("the 30 min starter is in the library");
+    assert_eq!(
+        chosen.devices[0].missing_characteristics,
+        vec!["controlPoint".to_string()]
+    );
+    assert_eq!(
+        chosen.devices[0].read_only_reason.as_deref(),
+        Some("FTMS Control Point missing")
+    );
+    assert_eq!(chosen.missing_metrics, vec!["control", "heartRate"]);
+    let check = shell.pre_ride_check().expect("the pre-ride check reads");
+    assert_eq!(
+        check.devices[0].missing_characteristics,
+        vec!["controlPoint".to_string()]
+    );
+
+    // GO starts a record-only ride: no setpoint is written, the samples still
+    // record.
+    let running = shell.go(None).expect("GO starts the record-only ride");
+    assert_eq!(running.state, "running");
+    assert_eq!(running.written_target_w, None, "no setpoint was written");
+    assert!(!running.enforcing);
+    assert_eq!(running.setpoint, "idle");
+    assert_eq!(shell.pump(1).expect("first sample records"), 1);
+    clock.advance_ms(1_000);
+    assert_eq!(shell.pump(1).expect("second sample records"), 1);
+    let live = shell.session_state();
+    assert_eq!(live.samples, 2);
+    assert_eq!(live.written_target_w, None);
+
+    // Pause and resume freeze the clock without a setpoint write.
+    let paused = shell.pause().expect("pause the record-only ride");
+    assert!(paused.paused);
+    assert_eq!(paused.written_target_w, None);
+    let resumed = shell.resume().expect("resume the record-only ride");
+    assert!(resumed.in_lead_in);
+    assert_eq!(resumed.written_target_w, None);
+    shell.shutdown();
 }
 
 #[test]

@@ -55,7 +55,16 @@ export type PlannedEntryDto = { workoutId: string, name: string,
  */
 date: string, durationS: number, blockCount: number, profile: WorkoutProfileDto, };
 
-export type DeviceLineDto = { id: string, name: string, role: string, state: string, control: boolean, power: boolean, cadence: boolean, heartRate: boolean, ready: boolean, };
+export type DeviceLineDto = { id: string, name: string, role: string, state: string, control: boolean, simulation: boolean, resistance: boolean, power: boolean, cadence: boolean, heartRate: boolean, speed: boolean, 
+/**
+ * The FTMS characteristics/features the device lacks (DEV-01), as the
+ * words the pre-ride check names (`controlPoint`, `feature`, …).
+ */
+missingCharacteristics: Array<string>, 
+/**
+ * The labelled reason the trainer is read-only (DEV-01), when it is.
+ */
+readOnlyReason: string | null, ready: boolean, };
 
 export type HomeDto = { 
 /**

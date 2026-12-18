@@ -33,8 +33,8 @@ use sb_app::{
 use sb_domain::{ControlMode, DeviceState, Plan, RideId, summarize_ride};
 use sb_ipc::{
     DeviceLineDto, ErrorDto, HomeDto, PairedDto, PreRideContext, PreRideDto, SaveSettingsDto,
-    SessionStateDto, SummaryDto, WorkoutLibraryDto, device_state_name, library_dto, pre_ride_dto,
-    session_state, summary_dto,
+    SessionStateDto, SummaryDto, WorkoutLibraryDto, device_line, device_state_name, library_dto,
+    pre_ride_dto, session_state, summary_dto,
 };
 use sb_ports::{AthleteSettings, PortError, RideLogPort};
 
@@ -199,24 +199,23 @@ impl ShellInner {
     /// One row per connected device as the home screen and pre-ride check
     /// show it. The full device registry lands with BE-15; until then the one
     /// paired trainer is the device the shell knows (state from the port's
-    /// DEV-05 machine, never assumed ready).
+    /// DEV-05 machine, never assumed ready) and its capabilities come from the
+    /// pairing result (DEV-01, BE-14: read-only labelling, missing
+    /// characteristics and the labelled reason).
     fn device_lines(&self) -> Vec<DeviceLineDto> {
         let Some(paired) = &self.paired else {
             return Vec::new();
         };
         let state = self.runtime.trainer.state();
         let ready = state == DeviceState::Ready;
-        vec![DeviceLineDto {
-            id: paired.device.as_str().to_owned(),
-            name: paired.device.as_str().to_owned(),
-            role: "control",
-            state: device_state_name(state),
-            control: paired.control,
-            power: paired.capabilities.power,
-            cadence: paired.capabilities.cadence,
-            heart_rate: false,
+        vec![device_line(
+            paired.device.as_str(),
+            paired.device.as_str(),
+            "control",
+            device_state_name(state),
+            &paired.capabilities,
             ready,
-        }]
+        )]
     }
 
     fn pre_ride_dto(&self, view: &PreRideView) -> PreRideDto {
@@ -245,6 +244,11 @@ impl ShellInner {
             session_settings(&self.settings),
         )
         .with_preselection(preselection);
+        if let Some(paired) = &self.paired {
+            // Preserve the paired trainer's capabilities across the rebuild
+            // (DEV-01, BE-14): a read-only trainer stays record-only.
+            host.set_trainer_capabilities(&paired.capabilities);
+        }
         if let Some(plan) = selected_plan {
             if host.choose(plan.workout_id.as_str()).is_ok() {
                 if let Some(repeats) = plan.repeat_count {
@@ -465,6 +469,9 @@ impl Shell {
             cadence: paired.capabilities.cadence,
             elapsed_ms: started.elapsed().as_millis() as u64,
         };
+        // The host records a read-only trainer without a setpoint write
+        // (DEV-01, BE-14); apply the capabilities before the next GO.
+        inner.host.set_trainer_capabilities(&paired.capabilities);
         inner.paired = Some(paired);
         Ok(dto)
     }

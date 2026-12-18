@@ -19,6 +19,23 @@ pub struct Paired {
     pub control: bool,
 }
 
+impl Paired {
+    /// The labelled reason the trainer is read-only (DEV-01), `None` when it
+    /// accepts control writes. The reason is quoted on every refused control
+    /// write and on the pre-ride check.
+    pub fn read_only_reason(&self) -> Option<&'static str> {
+        if self.control {
+            None
+        } else {
+            Some(
+                self.capabilities
+                    .read_only_reason()
+                    .unwrap_or(sb_ports::READ_ONLY_TRAINER_REASON),
+            )
+        }
+    }
+}
+
 /// Scan, connect, request control.
 ///
 /// Preference order is deliberate: a controllable trainer first (the athlete

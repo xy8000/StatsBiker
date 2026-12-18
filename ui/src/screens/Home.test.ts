@@ -72,9 +72,14 @@ function device(overrides: Partial<DeviceLineDto>): DeviceLineDto {
     role: "control",
     state: "ready",
     control: false,
+    simulation: false,
+    resistance: false,
     power: false,
     cadence: false,
     heartRate: false,
+    speed: false,
+    missingCharacteristics: [],
+    readOnlyReason: null,
     ready: true,
     ...overrides
   };

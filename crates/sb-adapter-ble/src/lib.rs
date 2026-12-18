@@ -39,6 +39,66 @@ pub mod ftms {
     pub const OP_REQUEST_CONTROL: u8 = 0x00;
     pub const OP_SET_TARGET_POWER: u8 = 0x05;
     pub const OP_STOP: u8 = 0x08;
+
+    /// The two 32-bit bit fields of the Fitness Machine Feature
+    /// characteristic (`0x2ACC`, FTMS 1.0.1 §4.3): Fitness Machine Features
+    /// first, Target Setting Features second.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    pub struct Features {
+        pub machine: u32,
+        pub target: u32,
+    }
+
+    impl Features {
+        /// Bit 1: Cadence Supported.
+        pub const fn cadence(self) -> bool {
+            self.machine & (1 << 1) != 0
+        }
+
+        /// Bit 7: Resistance Level Supported (measurement).
+        pub const fn resistance_level(self) -> bool {
+            self.machine & (1 << 7) != 0
+        }
+
+        /// Bit 10: Heart Rate Measurement Supported.
+        pub const fn heart_rate(self) -> bool {
+            self.machine & (1 << 10) != 0
+        }
+
+        /// Bit 14: Power Measurement Supported.
+        pub const fn power_measurement(self) -> bool {
+            self.machine & (1 << 14) != 0
+        }
+
+        /// Target Setting bit 2: Resistance Target Setting Supported.
+        pub const fn resistance_target(self) -> bool {
+            self.target & (1 << 2) != 0
+        }
+
+        /// Target Setting bit 3: Power Target Setting Supported (ERG).
+        pub const fn power_target(self) -> bool {
+            self.target & (1 << 3) != 0
+        }
+
+        /// Target Setting bit 13: Indoor Bike Simulation Parameters
+        /// Supported (SIM).
+        pub const fn simulation(self) -> bool {
+            self.target & (1 << 13) != 0
+        }
+    }
+
+    /// Decode the Fitness Machine Feature characteristic value. The
+    /// characteristic is two little-endian 32-bit fields (8 octets); a shorter
+    /// payload is rejected, never guessed.
+    pub fn parse_feature(bytes: &[u8]) -> Option<Features> {
+        if bytes.len() < 8 {
+            return None;
+        }
+        Some(Features {
+            machine: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
+            target: u32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]),
+        })
+    }
 }
 
 /// Decode one Indoor Bike Data notification.
@@ -317,33 +377,40 @@ pub enum PeripheralRole {
 
 impl PeripheralRole {
     /// Whether the device accepts control writes (FTMS Request Control, set
-    /// target, release). Sensors never do (DEV-02).
+    /// target, release). Sensors never do (DEV-02); a trainer decides from its
+    /// discovered capabilities (BE-14).
     pub fn controllable(self) -> bool {
         matches!(self, Self::Trainer)
     }
 
-    /// What a connected device of this role can do (PLT-12).
+    /// Default capabilities of a complete device of this role (PLT-12).
     ///
-    /// `Capabilities` has no heart-rate or speed word yet: a strap reports
-    /// every flag false and a CSC sensor reports `cadence`, which is also the
-    /// one metric it drives the ride with beyond speed. The capability surface
-    /// grows with BE-14 (PLT-12's labelled result on `DeviceLineDto`).
+    /// A trainer's real capabilities come from
+    /// [`capabilities_from_characteristics`] (BE-14): the Feature value and
+    /// the presence of Control Point decide them, not the role alone.
     pub fn capabilities(self) -> sb_ports::Capabilities {
+        use sb_ports::Capabilities;
         match self {
-            Self::Trainer => sb_ports::Capabilities {
+            Self::Trainer => Capabilities {
                 control: true,
                 simulation: true,
+                resistance: true,
                 power: true,
                 cadence: true,
+                ..Capabilities::default()
             },
-            Self::HeartRate => sb_ports::Capabilities::default(),
-            Self::CyclingPower => sb_ports::Capabilities {
+            Self::HeartRate => Capabilities {
+                heart_rate: true,
+                ..Capabilities::default()
+            },
+            Self::CyclingPower => Capabilities {
                 power: true,
-                ..sb_ports::Capabilities::default()
+                ..Capabilities::default()
             },
-            Self::SpeedCadence => sb_ports::Capabilities {
+            Self::SpeedCadence => Capabilities {
                 cadence: true,
-                ..sb_ports::Capabilities::default()
+                speed: true,
+                ..Capabilities::default()
             },
         }
     }
@@ -352,22 +419,14 @@ impl PeripheralRole {
 /// Decide what a peripheral is from the characteristic UUIDs its service
 /// discovery returned.
 ///
-/// A peripheral carrying either FTMS characteristic is a trainer and must
-/// carry both (DEV-01: a trainer without a Control Point is refused here, and
-/// BE-14 turns that refusal into the read-only label); otherwise the first of
-/// heart rate, cycling power and CSC decides (DEV-02). A peripheral that
-/// advertises none of them is `Unsupported`.
+/// A peripheral carrying any FTMS characteristic is a trainer; the
+/// capabilities themselves (a missing Control Point makes it read-only) are
+/// [`capabilities_from_characteristics`]' business (DEV-01, BE-14):
+/// otherwise the first of heart rate, cycling power and CSC decides (DEV-02).
+/// A peripheral that advertises none of them is `Unsupported`.
 pub fn role_from_characteristics(uuids: &[String]) -> Result<PeripheralRole, sb_ports::PortError> {
     let has = |uuid: &str| uuids.iter().any(|found| found == uuid);
-    let control_point = has(ftms::CONTROL_POINT);
-    let indoor_bike_data = has(ftms::INDOOR_BIKE_DATA);
-    if control_point || indoor_bike_data {
-        if !control_point {
-            return Err(sb_ports::PortError::Unsupported("no FTMS control point"));
-        }
-        if !indoor_bike_data {
-            return Err(sb_ports::PortError::Unsupported("no indoor bike data"));
-        }
+    if has(ftms::FEATURE) || has(ftms::INDOOR_BIKE_DATA) || has(ftms::CONTROL_POINT) {
         return Ok(PeripheralRole::Trainer);
     }
     if has(sensor::HEART_RATE_MEASUREMENT) {
@@ -380,6 +439,74 @@ pub fn role_from_characteristics(uuids: &[String]) -> Result<PeripheralRole, sb_
         return Ok(PeripheralRole::SpeedCadence);
     }
     Err(sb_ports::PortError::Unsupported("no supported service"))
+}
+
+/// The FTMS capabilities decided from the characteristics service discovery
+/// returned and the Feature value read after connect (DEV-01, BE-14).
+///
+/// - A trainer advertising FTMS without Control Point is labelled read-only:
+///   `control == false`, `missing` names `ControlPoint`, and recording stays
+///   allowed (`power`/`cadence` come from the Feature bits).
+/// - Feature bits report what the target setting supports: power target (ERG),
+///   resistance target, indoor bike simulation (SIM); an absent bit disables
+///   that capability and is named in `missing`.
+/// - A sensor reports its own metrics as read-only, with nothing missing.
+pub fn capabilities_from_characteristics(
+    uuids: &[String],
+    feature: Option<ftms::Features>,
+) -> sb_ports::Capabilities {
+    use sb_ports::{Capabilities, MissingCharacteristics};
+    let has = |uuid: &str| uuids.iter().any(|found| found == uuid);
+    let is_trainer = has(ftms::FEATURE) || has(ftms::INDOOR_BIKE_DATA) || has(ftms::CONTROL_POINT);
+    if !is_trainer {
+        return match role_from_characteristics(uuids) {
+            Ok(role) => role.capabilities(),
+            Err(_) => Capabilities::default(),
+        };
+    }
+
+    let has_control_point = has(ftms::CONTROL_POINT);
+    let has_indoor_bike_data = has(ftms::INDOOR_BIKE_DATA);
+    let mut missing = if has_control_point {
+        MissingCharacteristics::NONE
+    } else {
+        MissingCharacteristics::CONTROL_POINT
+    };
+    if !has_indoor_bike_data {
+        missing = missing.with(MissingCharacteristics::INDOOR_BIKE_DATA);
+    }
+
+    let Some(features) = feature else {
+        // The Feature characteristic is absent or unreadable: the capability
+        // is stated as unknown, not assumed (PLT-12).
+        return Capabilities {
+            missing: missing.with(MissingCharacteristics::FEATURE),
+            ..Capabilities::default()
+        };
+    };
+
+    if !features.power_target() {
+        missing = missing.with(MissingCharacteristics::TARGET_POWER);
+    }
+    if !features.resistance_target() {
+        missing = missing.with(MissingCharacteristics::TARGET_RESISTANCE);
+    }
+    if !features.simulation() {
+        missing = missing.with(MissingCharacteristics::SIMULATION);
+    }
+
+    Capabilities {
+        control: has_control_point && features.power_target(),
+        simulation: has_control_point && features.simulation(),
+        resistance: has_control_point
+            && features.resistance_target()
+            && features.resistance_level(),
+        power: features.power_measurement(),
+        cadence: features.cadence(),
+        heart_rate: features.heart_rate(),
+        speed: false,
+        missing,
+    }
 }
 
 #[cfg(feature = "ble")]
@@ -655,23 +782,161 @@ mod tests {
         list.iter().map(|uuid| uuid.to_string()).collect()
     }
 
+    fn feature_bytes(machine: u32, target: u32) -> Vec<u8> {
+        let mut bytes = machine.to_le_bytes().to_vec();
+        bytes.extend_from_slice(&target.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn the_ftms_feature_payload_decodes_machine_and_target_bits() {
+        // Machine: cadence (bit 1), resistance level (bit 7), heart rate (bit
+        // 10), power measurement (bit 14) = 0x0000_4482. Target: resistance
+        // target (bit 2), power target (bit 3), indoor bike simulation (bit
+        // 13) = 0x0000_200C.
+        let payload = feature_bytes(0x0000_4482, 0x0000_200C);
+        assert_eq!(
+            payload,
+            vec![0x82, 0x44, 0x00, 0x00, 0x0C, 0x20, 0x00, 0x00],
+            "little-endian FTMS Feature payload"
+        );
+        let features = ftms::parse_feature(&payload).unwrap();
+        assert_eq!(
+            features,
+            ftms::Features {
+                machine: 0x0000_4482,
+                target: 0x0000_200C,
+            }
+        );
+        assert!(features.cadence());
+        assert!(features.resistance_level());
+        assert!(features.heart_rate());
+        assert!(features.power_measurement());
+        assert!(features.resistance_target());
+        assert!(features.power_target());
+        assert!(features.simulation());
+
+        let empty = ftms::parse_feature(&feature_bytes(0, 0)).unwrap();
+        assert!(!empty.cadence());
+        assert!(!empty.resistance_level());
+        assert!(!empty.heart_rate());
+        assert!(!empty.power_measurement());
+        assert!(!empty.resistance_target());
+        assert!(!empty.power_target());
+        assert!(!empty.simulation());
+    }
+
+    #[test]
+    fn a_truncated_feature_payload_is_rejected_not_guessed() {
+        assert_eq!(ftms::parse_feature(&[]), None);
+        assert_eq!(ftms::parse_feature(&[0x82, 0x44, 0x00, 0x00]), None);
+        let mut short = feature_bytes(0x4482, 0x200C);
+        short.truncate(7);
+        assert_eq!(ftms::parse_feature(&short), None);
+    }
+
+    #[test]
+    fn a_trainer_without_control_point_is_labelled_read_only_with_the_reason() {
+        let uuids = uuids(&[ftms::FEATURE, ftms::INDOOR_BIKE_DATA]);
+        assert_eq!(
+            role_from_characteristics(&uuids),
+            Ok(PeripheralRole::Trainer),
+            "FTMS without Control Point is still a trainer, not a refusal"
+        );
+        let features = ftms::parse_feature(&feature_bytes(0x0000_4482, 0x0000_200C));
+        let capabilities = capabilities_from_characteristics(&uuids, features);
+        assert!(!capabilities.control, "DEV-01: control = false");
+        assert!(
+            capabilities
+                .missing
+                .contains(sb_ports::MissingCharacteristics::CONTROL_POINT),
+            "the missing Control Point is named"
+        );
+        assert_eq!(
+            capabilities.read_only_reason(),
+            Some(sb_ports::MissingCharacteristic::ControlPoint.reason())
+        );
+        assert!(!capabilities.simulation);
+        assert!(!capabilities.resistance);
+        assert!(
+            capabilities.power && capabilities.cadence,
+            "recording stays allowed: Feature still reports power and cadence"
+        );
+    }
+
+    #[test]
+    fn the_feature_bits_report_missing_capabilities_before_the_ride() {
+        let uuids = uuids(&[ftms::FEATURE, ftms::INDOOR_BIKE_DATA, ftms::CONTROL_POINT]);
+        // Power target only: no resistance target, no simulation.
+        let features = ftms::parse_feature(&feature_bytes(1 << 14, 1 << 3));
+        let capabilities = capabilities_from_characteristics(&uuids, features);
+        assert!(capabilities.control, "Control Point + Power Target = ERG");
+        assert!(capabilities.power);
+        assert!(!capabilities.cadence);
+        assert!(!capabilities.resistance);
+        assert!(!capabilities.simulation);
+        assert!(
+            capabilities
+                .missing
+                .contains(sb_ports::MissingCharacteristics::TARGET_RESISTANCE)
+        );
+        assert!(
+            capabilities
+                .missing
+                .contains(sb_ports::MissingCharacteristics::SIMULATION)
+        );
+        assert!(
+            !capabilities
+                .missing
+                .contains(sb_ports::MissingCharacteristics::CONTROL_POINT)
+        );
+        let words: Vec<&str> = capabilities
+            .missing
+            .items()
+            .map(|item| item.word())
+            .collect();
+        assert_eq!(words, vec!["targetResistance", "simulation"]);
+    }
+
+    #[test]
+    fn an_unreadable_feature_leaves_capabilities_unstated_and_names_it() {
+        let uuids = uuids(&[ftms::FEATURE, ftms::INDOOR_BIKE_DATA, ftms::CONTROL_POINT]);
+        let capabilities = capabilities_from_characteristics(&uuids, None);
+        assert!(!capabilities.control, "PLT-12: no assumed capability");
+        assert!(!capabilities.power);
+        assert!(!capabilities.cadence);
+        assert!(
+            capabilities
+                .missing
+                .contains(sb_ports::MissingCharacteristics::FEATURE)
+        );
+        assert_eq!(
+            capabilities.read_only_reason(),
+            Some(sb_ports::MissingCharacteristic::Feature.reason())
+        );
+    }
+
     #[test]
     fn a_peripheral_with_both_ftms_characteristics_is_a_controllable_trainer() {
-        let role = role_from_characteristics(&uuids(&[
+        let uuids = uuids(&[
+            ftms::FEATURE,
             ftms::INDOOR_BIKE_DATA,
             ftms::CONTROL_POINT,
             // A trainer that also exposes a cycling power service stays the
             // control role (DEV-01, DEV-04).
             sensor::CYCLING_POWER_MEASUREMENT,
-        ]))
-        .unwrap();
+        ]);
+        let role = role_from_characteristics(&uuids).unwrap();
         assert_eq!(role, PeripheralRole::Trainer);
         assert!(role.controllable());
-        let capabilities = role.capabilities();
+        let features = ftms::parse_feature(&feature_bytes(0x0000_4482, 0x0000_200C));
+        let capabilities = capabilities_from_characteristics(&uuids, features);
         assert!(capabilities.control);
         assert!(capabilities.simulation);
+        assert!(capabilities.resistance);
         assert!(capabilities.power);
         assert!(capabilities.cadence);
+        assert!(capabilities.missing.is_empty());
     }
 
     #[test]
@@ -694,27 +959,46 @@ mod tests {
             PeripheralRole::SpeedCadence,
         ] {
             assert!(!role.controllable(), "{role:?} is read-only (DEV-02)");
+            let capabilities = role.capabilities();
             assert!(
-                !role.capabilities().control,
+                !capabilities.control,
                 "{role:?} reports no control capability"
             );
+            assert!(capabilities.missing.is_empty());
+            assert_eq!(capabilities.read_only_reason(), None);
         }
+        let heart_rate =
+            capabilities_from_characteristics(&uuids(&[sensor::HEART_RATE_MEASUREMENT]), None);
+        assert!(heart_rate.heart_rate);
+        assert!(!heart_rate.power);
         assert!(PeripheralRole::CyclingPower.capabilities().power);
-        assert!(PeripheralRole::SpeedCadence.capabilities().cadence);
+        let speed_cadence =
+            capabilities_from_characteristics(&uuids(&[sensor::CSC_MEASUREMENT]), None);
+        assert!(speed_cadence.cadence && speed_cadence.speed);
     }
 
     #[test]
-    fn a_peripheral_that_does_not_complete_a_role_is_refused_with_the_reason() {
-        // A trainer without its Control Point is not silently a sensor, and
-        // the reversed half is refused too (DEV-01).
+    fn an_unknown_service_is_refused_and_incomplete_ftms_is_reported_not_refused() {
+        // Missing Control Point (DEV-01): still a trainer, capabilities say
+        // read-only. Missing Indoor Bike Data is named as missing too.
+        let no_control = uuids(&[ftms::FEATURE, ftms::INDOOR_BIKE_DATA]);
         assert_eq!(
-            role_from_characteristics(&uuids(&[ftms::INDOOR_BIKE_DATA])),
-            Err(sb_ports::PortError::Unsupported("no FTMS control point"))
+            role_from_characteristics(&no_control),
+            Ok(PeripheralRole::Trainer)
         );
+        let no_data = uuids(&[ftms::FEATURE, ftms::CONTROL_POINT]);
         assert_eq!(
-            role_from_characteristics(&uuids(&[ftms::CONTROL_POINT])),
-            Err(sb_ports::PortError::Unsupported("no indoor bike data"))
+            role_from_characteristics(&no_data),
+            Ok(PeripheralRole::Trainer)
         );
+        let capabilities =
+            capabilities_from_characteristics(&no_data, ftms::parse_feature(&feature_bytes(0, 0)));
+        assert!(
+            capabilities
+                .missing
+                .contains(sb_ports::MissingCharacteristics::INDOOR_BIKE_DATA)
+        );
+
         assert_eq!(
             role_from_characteristics(&uuids(&[
                 "0000180a-0000-1000-8000-00805f9b34fb", // Device Information

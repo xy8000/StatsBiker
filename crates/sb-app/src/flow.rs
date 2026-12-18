@@ -38,7 +38,7 @@ use sb_domain::{
     StartModeSource, Watt, WorkoutId, WorkoutTemplate, advance_block, block_elapsed_ms, build_plan,
     clamp_scale_n, momentary_target, notice_phase,
 };
-use sb_ports::{ClockPort, Finalised, RideLogPort, TrainerPort};
+use sb_ports::{Capabilities, ClockPort, Finalised, RideLogPort, TrainerPort};
 
 use crate::error::AppError;
 use crate::library::{LibraryListing, RepeatControl, WorkoutLibrary};
@@ -330,7 +330,7 @@ impl RunningWorkout {
             return;
         }
         self.last_executed = Some(desired);
-        if self.ride.mode() != ControlMode::Erg {
+        if self.ride.mode() != ControlMode::Erg || !self.ride.control_enabled() {
             return;
         }
         match self.ride.execute_target(ports.trainer, desired, now) {
@@ -564,6 +564,12 @@ pub struct SessionHost {
     selected: Option<SelectedWorkout>,
     running: Option<RunningWorkout>,
     erg_policy: ErgPolicy,
+    /// Whether the connected trainer accepts control writes (DEV-01,
+    /// PLT-12). `false` for a read-only trainer: the ride still starts and
+    /// records, no setpoint is written, and control writes are refused with
+    /// `read_only_reason`.
+    trainer_control: bool,
+    read_only_reason: Option<&'static str>,
 }
 
 impl SessionHost {
@@ -576,7 +582,38 @@ impl SessionHost {
             selected: None,
             running: None,
             erg_policy: ErgPolicy::default(),
+            trainer_control: true,
+            read_only_reason: None,
         }
+    }
+
+    /// Apply the capabilities the trainer reported at connect (DEV-01,
+    /// BE-14): a read-only trainer (`control == false`) records the ride
+    /// without a setpoint write and refuses control writes with its labelled
+    /// reason.
+    pub fn with_trainer_capabilities(mut self, capabilities: &Capabilities) -> Self {
+        self.set_trainer_capabilities(capabilities);
+        self
+    }
+
+    /// See [`Self::with_trainer_capabilities`], for a host already held by a
+    /// shell that pairs after construction.
+    pub fn set_trainer_capabilities(&mut self, capabilities: &Capabilities) {
+        self.trainer_control = capabilities.control;
+        self.read_only_reason = if capabilities.control {
+            None
+        } else {
+            Some(
+                capabilities
+                    .read_only_reason()
+                    .unwrap_or(sb_ports::READ_ONLY_TRAINER_REASON),
+            )
+        };
+    }
+
+    /// Whether the paired trainer accepts control writes (DEV-01).
+    pub fn trainer_control(&self) -> bool {
+        self.trainer_control
     }
 
     /// Override the WKT-11 execution parameters (ramp policy, readout
@@ -766,12 +803,27 @@ impl SessionHost {
         };
 
         let mut ride = RideCore::open_with_mode(ports.clock, ride_id, start_mode);
+        if !self.trainer_control {
+            ride = ride.read_only(
+                self.read_only_reason
+                    .unwrap_or(sb_ports::READ_ONLY_TRAINER_REASON),
+            );
+        }
         let started_at = ride.ride_time(ports.clock);
-        match ride.write_target(ports.trainer, first_target, started_at) {
-            Ok(_) => {
+        // A read-only trainer (DEV-01) starts the ride with no write at all:
+        // recording stays allowed, ERG and resistance controls are disabled.
+        let first_write = if self.trainer_control {
+            ride.write_target(ports.trainer, first_target, started_at)
+                .map(|_| ())
+        } else {
+            Ok(())
+        };
+        match first_write {
+            Ok(()) => {
                 // The ride really starts here: the first target was
-                // acknowledged, so the immutable header row is written now. A
-                // refused first write above leaves no ride record behind.
+                // acknowledged (or the trainer is read-only), so the immutable
+                // header row is written now. A refused first write above
+                // leaves no ride record behind.
                 let header = RideHeader::at_start(
                     ride.ride().clone(),
                     ports.clock.epoch_millis(),
@@ -790,6 +842,7 @@ impl SessionHost {
                     .and(selected.plan.repeat_count)
                     .map(RepeatControl::new);
                 let block_started_at_ms = ride.ride_time(ports.clock).as_millis();
+                let executed = self.trainer_control.then_some(first_target);
                 self.running = Some(RunningWorkout {
                     ride,
                     plan: selected.plan,
@@ -797,8 +850,8 @@ impl SessionHost {
                     block_index: 0,
                     block_started_at_ms,
                     signal_tracker: SignalTracker::new(),
-                    last_executed: Some(first_target),
-                    last_written: Some(first_target),
+                    last_executed: executed,
+                    last_written: executed,
                     workout_id: selected.template.id,
                     name: selected.template.name,
                     description: selected.template.description,
@@ -964,7 +1017,7 @@ impl SessionHost {
             return Err(wrong_state(state, "pause"));
         };
         let applied = running.ride.pause(ports.trainer, ports.clock)?;
-        if running.ride.mode() == ControlMode::Erg {
+        if running.ride.mode() == ControlMode::Erg && running.ride.control_enabled() {
             running.last_written = Some(applied);
         }
         Ok(self.snapshot(ports))
@@ -978,7 +1031,7 @@ impl SessionHost {
             return Err(wrong_state(state, "resume"));
         };
         let resumed = running.ride.resume(ports.trainer, ports.clock)?;
-        if running.ride.mode() == ControlMode::Erg {
+        if running.ride.mode() == ControlMode::Erg && running.ride.control_enabled() {
             running.last_written = Some(resumed.target);
         }
         running.last_executed = Some(resumed.target);
@@ -1020,7 +1073,10 @@ impl SessionHost {
         if delta != 0 {
             let previous = running.scale;
             let change = running.scale.step(delta);
-            if change.changed && running.ride.mode() == ControlMode::Erg {
+            if change.changed
+                && running.ride.mode() == ControlMode::Erg
+                && running.ride.control_enabled()
+            {
                 let ride_time = running.ride.ride_time(ports.clock);
                 let Some(block) = running.plan.block(running.block_index) else {
                     running.scale = previous;
@@ -1066,7 +1122,7 @@ impl SessionHost {
             return Err(AppError::NoNextBlock);
         };
         let ride_time = running.ride.ride_time(ports.clock);
-        if running.ride.mode() == ControlMode::Erg {
+        if running.ride.mode() == ControlMode::Erg && running.ride.control_enabled() {
             let target = running.scale.resolve_spec(&block.target)?.start();
             if let Err(error) = running.ride.write_target(ports.trainer, target, ride_time) {
                 if let Some(previous_target) = running.last_written {
@@ -1274,6 +1330,13 @@ impl<'a> WorkoutFlow<'a> {
     /// See [`SessionHost::with_erg_policy`].
     pub fn with_erg_policy(mut self, policy: ErgPolicy) -> Self {
         self.host = self.host.with_erg_policy(policy);
+        self
+    }
+
+    /// See [`SessionHost::with_trainer_capabilities`] (DEV-01, BE-14): a
+    /// read-only trainer records the ride without a setpoint write.
+    pub fn with_trainer_capabilities(mut self, capabilities: &Capabilities) -> Self {
+        self.host = self.host.with_trainer_capabilities(capabilities);
         self
     }
 

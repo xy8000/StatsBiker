@@ -77,9 +77,14 @@ fn trainer_line() -> DeviceLineDto {
         role: "control",
         state: "ready",
         control: true,
+        simulation: true,
+        resistance: true,
         power: true,
         cadence: true,
         heart_rate: false,
+        speed: false,
+        missing_characteristics: Vec::new(),
+        read_only_reason: None,
         ready: true,
     }
 }
@@ -91,9 +96,14 @@ fn strap_line() -> DeviceLineDto {
         role: "heartRate",
         state: "ready",
         control: false,
+        simulation: false,
+        resistance: false,
         power: false,
         cadence: false,
         heart_rate: true,
+        speed: false,
+        missing_characteristics: Vec::new(),
+        read_only_reason: None,
         ready: true,
     }
 }
@@ -686,10 +696,15 @@ fn the_summary_lists_the_devices_used_as_device_lines() {
             "control",
             "heartRate",
             "id",
+            "missingCharacteristics",
             "name",
             "power",
+            "readOnlyReason",
             "ready",
+            "resistance",
             "role",
+            "simulation",
+            "speed",
             "state",
         ]
     );

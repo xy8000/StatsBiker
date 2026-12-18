@@ -21,7 +21,10 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use sb_domain::{DeviceId, DeviceState, Metric, SourceId, Watt};
-use sb_ports::{DiscoveredTrainer, PortError, SampleTick, TrainerPort};
+use sb_ports::{
+    DiscoveredTrainer, MissingCharacteristic, MissingCharacteristics, PortError, SampleTick,
+    TrainerPort,
+};
 
 /// Zero wait: the contract never blocks a test on a clock. The caller owns
 /// the cadence (a 1 Hz tick in the shell), exactly like `poll_sample`'s doc.
@@ -242,6 +245,69 @@ pub fn trainer_port_contract(mut fresh: impl FnMut() -> Box<dyn TrainerPort>) {
             "a disconnected trainer accepts no target"
         );
     }
+}
+
+/// The DEV-01 / BE-14 read-only trainer contract: discover, connect, label,
+/// refuse every control write with the labelled reason and keep recording.
+pub fn read_only_trainer_contract(mut fresh: impl FnMut() -> Box<dyn TrainerPort>) {
+    let mut port = fresh();
+    let found = discover(&mut *port);
+    assert_eq!(
+        found.len(),
+        1,
+        "the read-only fixture advertises exactly the trainer: {found:?}"
+    );
+    let trainer = &found[0];
+    assert!(
+        !trainer.controllable,
+        "a trainer without Control Point is discovered read-only (DEV-01)"
+    );
+
+    let capabilities = port
+        .connect(&trainer.id)
+        .expect("a read-only trainer still connects");
+    assert!(
+        !capabilities.control,
+        "DEV-01: the read-only trainer reports control = false"
+    );
+    assert!(
+        capabilities
+            .missing
+            .contains(MissingCharacteristics::CONTROL_POINT),
+        "the missing Control Point is reported (DEV-01): {capabilities:?}"
+    );
+    let reason = capabilities
+        .read_only_reason()
+        .expect("a read-only trainer carries the labelled reason");
+    assert_eq!(reason, MissingCharacteristic::ControlPoint.reason());
+    assert_eq!(port.state(), DeviceState::Ready);
+
+    assert_eq!(
+        port.request_control(),
+        Err(PortError::Unsupported(reason)),
+        "Request Control is refused with the labelled reason"
+    );
+    assert_eq!(
+        port.set_target(watt(200)),
+        Err(PortError::Unsupported(reason)),
+        "an ERG target is refused with the labelled reason"
+    );
+    assert_eq!(
+        port.release(),
+        Err(PortError::Unsupported(reason)),
+        "release is refused with the labelled reason"
+    );
+
+    let ticks = drain(&mut *port, 16);
+    assert!(
+        !ticks.is_empty(),
+        "recordings still flow on a read-only trainer (DEV-01)"
+    );
+    for tick in &ticks {
+        assert_eq!(tick.source.device, trainer.id);
+    }
+    port.disconnect().expect("disconnect");
+    assert_eq!(port.state(), DeviceState::Closed);
 }
 
 /// The DEV-02 entry of the port contract: read-only sensors connect

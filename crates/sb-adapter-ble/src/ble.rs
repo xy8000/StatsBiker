@@ -37,7 +37,9 @@ use crate::sensor::{self, CscTracker};
 /// connect.
 enum LinkKind {
     Trainer {
-        control: Characteristic,
+        /// `None` when FTMS advertises without Control Point (DEV-01): the
+        /// trainer is read-only, records, and accepts no control write.
+        control: Option<Characteristic>,
         data: Characteristic,
     },
     HeartRate {
@@ -60,10 +62,9 @@ impl LinkKind {
     ) -> Result<Self, PortError> {
         Ok(match role {
             crate::PeripheralRole::Trainer => Self::Trainer {
-                control: find(ftms::CONTROL_POINT)
-                    .ok_or(PortError::Unsupported("no FTMS control point"))?,
+                control: find(ftms::CONTROL_POINT),
                 data: find(ftms::INDOOR_BIKE_DATA)
-                    .ok_or(PortError::Unsupported("no indoor bike data"))?,
+                    .ok_or(PortError::Unsupported("no FTMS indoor bike data"))?,
             },
             crate::PeripheralRole::HeartRate => Self::HeartRate {
                 measurement: find(sensor::HEART_RATE_MEASUREMENT)
@@ -90,10 +91,10 @@ impl LinkKind {
         }
     }
 
-    /// The FTMS Control Point, which only a trainer has.
+    /// The FTMS Control Point, which only a controllable trainer has.
     fn control_characteristic(&self) -> Option<&Characteristic> {
         match self {
-            LinkKind::Trainer { control, .. } => Some(control),
+            LinkKind::Trainer { control, .. } => control.as_ref(),
             _ => None,
         }
     }
@@ -305,19 +306,31 @@ async fn handle(command: Command, worker: &mut Worker, state: &Arc<Mutex<DeviceS
             }
         }
         Command::RequestControl => match worker.trainer_link() {
-            Some(link) => match write(link, ftms::OP_REQUEST_CONTROL, &[]).await {
-                Ok(()) => Reply::Unit,
-                Err(e) => {
-                    set_state(state, DeviceState::Degraded);
-                    Reply::Err(e)
+            Some(link) => {
+                // DEV-01: a trainer without Control Point is read-only; refuse
+                // with the labelled reason before any write.
+                let Some(control) = link.kind.control_characteristic() else {
+                    return Reply::Err(read_only_error());
+                };
+                let payload = [ftms::OP_REQUEST_CONTROL];
+                match link
+                    .peripheral
+                    .write(control, &payload, WriteType::WithResponse)
+                    .await
+                {
+                    Ok(()) => Reply::Unit,
+                    Err(e) => {
+                        set_state(state, DeviceState::Degraded);
+                        Reply::Err(bt_error(e))
+                    }
                 }
-            },
+            }
             None => Reply::Err(no_trainer()),
         },
         Command::SetTarget(watts) => match worker.trainer_link() {
             Some(link) => {
                 let Some(control) = link.kind.control_characteristic() else {
-                    return Reply::Err(no_trainer());
+                    return Reply::Err(read_only_error());
                 };
                 let payload = crate::encode_target_power(watts.value());
                 match link
@@ -360,6 +373,11 @@ async fn handle(command: Command, worker: &mut Worker, state: &Arc<Mutex<DeviceS
 
 fn no_trainer() -> PortError {
     PortError::Disconnected("no trainer connected".into())
+}
+
+/// The labelled DEV-01 refusal of a control write on a read-only trainer.
+fn read_only_error() -> PortError {
+    PortError::Unsupported(sb_ports::MissingCharacteristic::ControlPoint.reason())
 }
 
 async fn discover(
@@ -450,6 +468,17 @@ async fn link_for(
             .find(|characteristic| characteristic.uuid.to_string() == uuid)
             .cloned()
     })?;
+    // DEV-01, BE-14: read the Feature characteristic before subscribing and
+    // before any control write so the capabilities (and the read-only label)
+    // are known when the ride starts. A trainer without Control Point is
+    // labelled read-only here, never refused.
+    let capabilities = match role {
+        crate::PeripheralRole::Trainer => {
+            let feature = read_ftms_feature(peripheral, &characteristics).await;
+            crate::capabilities_from_characteristics(&uuids, feature)
+        }
+        _ => role.capabilities(),
+    };
 
     peripheral
         .subscribe(kind.measurement_characteristic())
@@ -488,8 +517,25 @@ async fn link_for(
             csc: CscTracker::new(),
             pump,
         },
-        role.capabilities(),
+        capabilities,
     ))
+}
+
+/// Read and decode the FTMS Feature characteristic (`0x2ACC`) of a connected
+/// trainer (DEV-01, BE-14). Missing, unreadable, timed-out and truncated all
+/// yield `None`, which the capability mapping reports as a missing Feature
+/// rather than assuming capabilities (PLT-12).
+async fn read_ftms_feature(
+    peripheral: &Peripheral,
+    characteristics: &[Characteristic],
+) -> Option<ftms::Features> {
+    let feature = characteristics
+        .iter()
+        .find(|characteristic| characteristic.uuid.to_string() == ftms::FEATURE)?;
+    match timeout(Duration::from_secs(2), peripheral.read(feature)).await {
+        Ok(Ok(bytes)) => ftms::parse_feature(&bytes),
+        _ => None,
+    }
 }
 
 /// Wait at most `wait` for the next reading from any linked device. `Ok(None)`
@@ -627,7 +673,13 @@ fn decode_link_notification(link: &mut Link, note: &ValueNotification, out: &mut
 }
 
 async fn write(link: &Link, op: u8, params: &[u8]) -> Result<(), PortError> {
-    let control = link.kind.control_characteristic().ok_or_else(no_trainer)?;
+    let control = link
+        .kind
+        .control_characteristic()
+        .ok_or_else(|| match link.kind {
+            LinkKind::Trainer { .. } => read_only_error(),
+            _ => no_trainer(),
+        })?;
     let mut payload = Vec::with_capacity(1 + params.len());
     payload.push(op);
     payload.extend_from_slice(params);

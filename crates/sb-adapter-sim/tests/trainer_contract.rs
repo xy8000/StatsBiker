@@ -3,7 +3,7 @@
 //! as the BLE link and a change to the port cannot pass CI untested.
 
 use sb_adapter_sim::{SimSensorKind, SimTrainer};
-use sb_testkit::{sensor_port_contract, trainer_port_contract};
+use sb_testkit::{read_only_trainer_contract, sensor_port_contract, trainer_port_contract};
 
 /// A trainer plus one sensor of each DEV-02 kind: heart rate, cycling power
 /// and cycling speed and cadence (which delivers cadence and speed).
@@ -28,4 +28,9 @@ fn the_sim_trainer_passes_the_trainer_port_contract() {
 #[test]
 fn the_sim_sensors_pass_the_sensor_port_contract() {
     sensor_port_contract(|| Box::new(sim_with_sensors()));
+}
+
+#[test]
+fn the_read_only_sim_trainer_passes_the_dev_01_contract() {
+    read_only_trainer_contract(|| Box::new(SimTrainer::read_only()));
 }

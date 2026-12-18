@@ -121,6 +121,11 @@ pub struct RideCore {
     /// The control mode in force for this ride (WKT-18, §8.8): ERG enforces
     /// the target; SIM holds no setpoint and shows the target as a reference.
     mode: ControlMode,
+    /// Why the trainer accepts no control writes (DEV-01, PLT-12): `Some`
+    /// for a read-only trainer (no Control Point), whose ride still opens and
+    /// records while every setpoint write is refused with this labelled
+    /// reason. `None` on a controllable trainer.
+    read_only_reason: Option<&'static str>,
 }
 
 impl RideCore {
@@ -143,7 +148,27 @@ impl RideCore {
             monitor: FaultMonitor::new(),
             control_ready: false,
             mode,
+            read_only_reason: None,
         }
+    }
+
+    /// Make this a record-only ride (DEV-01, BE-14): the trainer is read-only,
+    /// so the clock and the record run while no setpoint is written and every
+    /// control write is refused with `reason` without reaching the port.
+    pub fn read_only(mut self, reason: &'static str) -> Self {
+        self.read_only_reason = Some(reason);
+        self
+    }
+
+    /// Whether the trainer accepts control writes; `false` for a read-only
+    /// trainer (DEV-01).
+    pub fn control_enabled(&self) -> bool {
+        self.read_only_reason.is_none()
+    }
+
+    /// The labelled reason control writes are refused with, when read-only.
+    pub fn read_only_reason(&self) -> Option<&'static str> {
+        self.read_only_reason
     }
 
     pub fn ride(&self) -> &RideId {
@@ -275,6 +300,11 @@ impl RideCore {
         watts: Watt,
         at: Millis,
     ) -> Result<SetpointState, AppError> {
+        if let Some(reason) = self.read_only_reason {
+            // DEV-01, PLT-12: the device in hand said it is read-only at
+            // connect. Refuse with the labelled reason before any write.
+            return Err(PortError::Unsupported(reason).into());
+        }
         self.setpoint.command(watts)?;
         self.retry_due = None;
         self.monitor.on_target_command(at, watts);
@@ -339,6 +369,9 @@ impl RideCore {
         watts: Watt,
         at: Millis,
     ) -> TargetWriteOutcome {
+        if self.read_only_reason.is_some() {
+            return TargetWriteOutcome::Refused;
+        }
         if self.setpoint.command(watts).is_err() {
             return TargetWriteOutcome::Refused;
         }
@@ -354,6 +387,9 @@ impl RideCore {
         trainer: &mut dyn TrainerPort,
         at: Millis,
     ) -> Option<TargetWriteOutcome> {
+        if self.read_only_reason.is_some() {
+            return None;
+        }
         let due = self.retry_due?;
         if at < due {
             return None;
@@ -440,6 +476,16 @@ impl RideCore {
         trainer: &mut dyn TrainerPort,
         clock: &dyn ClockPort,
     ) -> Result<Watt, AppError> {
+        if self.read_only_reason.is_some() {
+            // Record-only ride (DEV-01): the clock freezes and prompts are
+            // suppressed, but no setpoint is written.
+            let paused = self.pause.on_pause(Watt::saturating(0));
+            if self.frozen_at.is_none() {
+                let frozen = self.ride_time(clock);
+                self.frozen_at = Some((frozen, clock.monotonic_millis()));
+            }
+            return Ok(paused.applied);
+        }
         let current = self
             .setpoint
             .target()
@@ -488,7 +534,9 @@ impl RideCore {
     ) -> Result<Resume, AppError> {
         let now = clock.monotonic_millis();
         let resume = self.pause.on_resume(Millis::from_millis(now as i64))?;
-        if self.mode != ControlMode::Erg {
+        if self.read_only_reason.is_some() || self.mode != ControlMode::Erg {
+            // Record-only / SIM: the lead-in starts on the monotonic clock and
+            // no setpoint is written.
             return Ok(resume);
         }
         self.setpoint.resume()?;
