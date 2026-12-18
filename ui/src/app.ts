@@ -39,11 +39,13 @@ import {
   finishRide,
   go,
   nextBlock,
+  noticeAction,
   pause,
   reopenNotice,
   resume,
   rideSummary,
   sessionState,
+  setControlMode,
   setTransport,
   stepScale,
   toErrorDto,
@@ -689,13 +691,20 @@ export class SbAppShell extends SbElement {
   /** The wrapper behind one workout-screen action name, or null if none. */
   private rideCommandFor(
     name: unknown,
-    detail: { delta?: unknown; noticeId?: unknown }
+    detail: { delta?: unknown; mode?: unknown; controlMode?: unknown; noticeId?: unknown }
   ): (() => Promise<SessionStateDto>) | null {
     if (this.#mounted !== "workout") return null;
     const actions = Workout.WORKOUT_ACTIONS;
+    const noticeId = noticeIdOf(detail);
     switch (name) {
-      case actions.pause:
-        return pause;
+      case actions.pause: {
+        // The plain Pause control keeps calling `pause`; a Pause tapped on a
+        // notice slot (the dialog or the wide rail) acts on that notice and
+        // goes through `notice_action`, which acknowledges the notice as the
+        // athlete's and records the `Pause` intervention (ACT-02, §9.7).
+        if (noticeId === null) return pause;
+        return () => noticeAction(noticeId, "pause");
+      }
       case actions.resume:
         return resume;
       case actions.next:
@@ -708,9 +717,22 @@ export class SbAppShell extends SbElement {
         // The standing-row tap (NTC-01): the screen re-emits `{ name:
         // "reopen", noticeId }`; the core reopens the announcement as a new
         // occurrence and answers with the fresh `raisedAtMs`/`clearsAtMs`.
-        const noticeId = detail.noticeId;
-        if (typeof noticeId !== "string" || noticeId === "") return null;
+        if (noticeId === null) return null;
         return () => reopenNotice(noticeId);
+      }
+      case actions.mode: {
+        // The in-ride ERG↔SIM switch (WKT-18, §8.8): the SegmentedControl's
+        // `mode` action carries the requested mode.
+        const mode = controlModeOf(detail);
+        return mode === null ? null : () => setControlMode(mode);
+      }
+      case actions.sim: {
+        // The notice `Sim` slot (ACT-02): with the notice id from the screen
+        // it is a notice action (acknowledges the notice, one release, one
+        // `ModeSwitch` row); a bare `sim` without an id stays on the generic
+        // ERG → SIM switch.
+        if (noticeId === null) return () => setControlMode("sim");
+        return () => noticeAction(noticeId, "sim");
       }
       default:
         return null;
@@ -733,11 +755,12 @@ export class SbAppShell extends SbElement {
   private readonly onAction = (event: Event): void => {
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== "object" || detail === null) return;
-    const { name, route, item, controlMode, delta, noticeId } = detail as {
+    const { name, route, item, controlMode, mode, delta, noticeId } = detail as {
       name?: unknown;
       route?: unknown;
       item?: unknown;
       controlMode?: unknown;
+      mode?: unknown;
       delta?: unknown;
       noticeId?: unknown;
     };
@@ -765,7 +788,7 @@ export class SbAppShell extends SbElement {
         void this.runFinish();
         return;
       }
-      const command = this.rideCommandFor(name, { delta, noticeId });
+      const command = this.rideCommandFor(name, { delta, mode, controlMode, noticeId });
       if (command !== null) {
         void this.runRideCommand(command);
         return;
@@ -868,6 +891,25 @@ function restoreAttribute(element: HTMLElement, name: string, value: string | nu
  */
 function scaleDelta(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+/**
+ * The control mode one `mode` action asks for (WKT-18): the detail's `mode`
+ * (the screen's re-emit), else its `controlMode`; anything else is null.
+ */
+function controlModeOf(detail: { mode?: unknown; controlMode?: unknown }): GoControlMode | null {
+  const value = detail.mode ?? detail.controlMode;
+  return value === "erg" || value === "sim" ? value : null;
+}
+
+/**
+ * The notice id one notice-slot action carries (ACT-02): the screen re-emits
+ * `pause`/`sim` from the notice dialog or the wide rail with the notice's
+ * id; a plain ride control carries none. Anything but a non-empty string is
+ * null.
+ */
+function noticeIdOf(detail: { noticeId?: unknown }): string | null {
+  return typeof detail.noticeId === "string" && detail.noticeId !== "" ? detail.noticeId : null;
 }
 
 if (!customElements.get("sb-app-shell")) {

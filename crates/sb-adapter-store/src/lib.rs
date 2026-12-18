@@ -11,7 +11,10 @@
 //! * **migration 2** holds the insert-only ride record — header, device list
 //!   and role assignment, interventions and samples — behind
 //!   [`RideLogPort`](sb_ports::RideLogPort) (BE-03, DATA-01, DATA-02, DATA-13,
-//!   DATA-14).
+//!   DATA-14);
+//! * **migration 3** rebuilds `ride_interventions` to widen its `step_count`
+//!   CHECK to the ride's step count `d` range (-150..=150), keeping the rows,
+//!   the index and the insert-only triggers (BE-03 follow-up).
 //!
 //! The on-disk format is the adapter's private business: nothing above this
 //! crate can name the SQL schema, and DATA-12's "serialisable into a documented

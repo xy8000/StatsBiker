@@ -17,7 +17,7 @@ use std::time::Duration;
 use sb_domain::{
     AttemptOutcome, ControlMode, Fault, FaultClass, FaultContext, FaultEvent, FaultMonitor,
     FaultUpdate, Millis, Pause, PauseEvent, PowerSample, Resume, RideHeader, RideId, RideLog,
-    Sample, SetpointMachine, SetpointState, Target, Watt,
+    Sample, SetpointMachine, SetpointState, Target, Watt, stepped_down,
 };
 use sb_ports::{ClockPort, PortError, RideLogPort, TrainerPort};
 
@@ -172,6 +172,71 @@ impl RideCore {
         Ok(())
     }
 
+    /// Start the ride in SIM (WKT-17, WKT-18): one release instead of a first
+    /// ERG target; the first block's target stays on the machine as the
+    /// displayed reference and nothing is enforced. A refused release leaves
+    /// the setpoint machine untouched.
+    pub fn start_in_sim(
+        &mut self,
+        trainer: &mut dyn TrainerPort,
+        first_target: Watt,
+    ) -> Result<(), AppError> {
+        let mut next = self.setpoint.clone();
+        next.command(first_target)?;
+        next.release_to_sim();
+        trainer.release()?;
+        self.setpoint = next;
+        self.retry_due = None;
+        self.mode = ControlMode::Sim;
+        Ok(())
+    }
+
+    /// SIM → ERG (WKT-18, §8.8): the target the plan calls for at this moment
+    /// (resolved against the effective FTP in force, WKT-19) is written and
+    /// held; the machine re-enters `requested` with it. While paused the ERG
+    /// hold is the 20 % step-down and the full target returns on resume
+    /// (LIVE-12). Returns the value written.
+    pub fn enter_erg(
+        &mut self,
+        trainer: &mut dyn TrainerPort,
+        target: Watt,
+        at: Millis,
+    ) -> Result<Watt, AppError> {
+        let written = if self.pause.is_paused() {
+            // `command` lifts the SIM diversion and sets the target; the
+            // pause machinery then keeps the machine diverted until resume.
+            // The transition is committed only once the trainer took the
+            // hold: a refused write leaves the machine as it was.
+            let mut next = self.setpoint.clone();
+            next.command(target)?;
+            next.pause();
+            let held = stepped_down(target);
+            match trainer.set_target(held) {
+                Ok(_) => {
+                    next.record_attempt(at, held, AttemptOutcome::Acknowledged);
+                    self.setpoint = next;
+                    self.retry_due = None;
+                    self.control_ready = true;
+                    self.monitor.on_target_acknowledged(at, held);
+                    held
+                }
+                Err(error) => {
+                    self.setpoint
+                        .record_attempt(at, held, refusal_outcome(&error));
+                    if is_link_error(&error) {
+                        self.control_ready = false;
+                    }
+                    return Err(error.into());
+                }
+            }
+        } else {
+            self.write_target(trainer, target, at)?;
+            target
+        };
+        self.mode = ControlMode::Erg;
+        Ok(written)
+    }
+
     /// Write the ride's immutable header row once the ride is actually
     /// starting (after the first target was acknowledged — a refused first
     /// write leaves no ride record behind). The header carries the athlete
@@ -267,24 +332,29 @@ impl RideCore {
 
     /// Write an absolute target. The state machine decides what a refusal
     /// means; the port only reports it. Every attempt is recorded through the
-    /// setpoint machine (ERG-01, ERG-04): a transient failure schedules the
-    /// ladder, a permanent one warns on first observation.
+    /// setpoint machine (ERG-01, ERG-04).
+    ///
+    /// The `requested` transition is computed on a candidate machine and
+    /// committed only after the trainer acknowledged the write: a refused
+    /// write leaves the previous target and state in place, so nothing is
+    /// `requested` that the trainer never received.
     pub fn write_target(
         &mut self,
         trainer: &mut dyn TrainerPort,
         watts: Watt,
         at: Millis,
     ) -> Result<SetpointState, AppError> {
-        self.setpoint.command(watts)?;
+        let mut next = self.setpoint.clone();
+        next.command(watts)?;
         self.retry_due = None;
         self.monitor.on_target_command(at, watts);
         // An acknowledged write is not an application (§9.2); `settled_in_band`
         // is fed by the detection loop once the settling window has passed.
         match trainer.set_target(watts) {
             Ok(_) => {
-                self.setpoint
-                    .record_attempt(at, watts, AttemptOutcome::Acknowledged);
-                self.setpoint.acknowledged();
+                next.record_attempt(at, watts, AttemptOutcome::Acknowledged);
+                next.acknowledged();
+                self.setpoint = next;
                 self.control_ready = true;
                 self.monitor.on_target_acknowledged(at, watts);
                 Ok(self.setpoint.state())
@@ -294,11 +364,6 @@ impl RideCore {
                     .record_attempt(at, watts, refusal_outcome(&error));
                 if is_link_error(&error) {
                     self.control_ready = false;
-                }
-                let fault = fault_for(&error);
-                let recoverable = self.control_ready && fault.class() == FaultClass::Transient;
-                if let Some(delay) = self.setpoint.fault(fault, recoverable) {
-                    self.retry_due = Some(at.saturating_add(delay.as_millis() as i64));
                 }
                 Err(error.into())
             }
@@ -435,6 +500,10 @@ impl RideCore {
     /// In SIM the clock freezes and prompts are suppressed with no setpoint
     /// write (WKT-18, §8.8): the trainer keeps following simulated resistance.
     /// The returned figure is the ERG step-down the ride would apply.
+    ///
+    /// In ERG the pause state, the frozen clock and the setpoint diversion are
+    /// committed only once the trainer took the step-down: a refused write
+    /// leaves the ride running, unfrozen and un-diverted.
     pub fn pause(
         &mut self,
         trainer: &mut dyn TrainerPort,
@@ -444,20 +513,28 @@ impl RideCore {
             .setpoint
             .target()
             .ok_or(sb_domain::DomainError::NoActiveTarget)?;
-        let paused = self.pause.on_pause(current);
-        if self.frozen_at.is_none() {
-            let frozen = self.ride_time(clock);
-            self.frozen_at = Some((frozen, clock.monotonic_millis()));
-        }
+        let mut pause = self.pause.clone();
+        let paused = pause.on_pause(current);
         if self.mode != ControlMode::Erg {
+            if self.frozen_at.is_none() {
+                let frozen = self.ride_time(clock);
+                self.frozen_at = Some((frozen, clock.monotonic_millis()));
+            }
+            self.pause = pause;
             return Ok(paused.applied);
         }
         let at = self.ride_time(clock);
-        self.setpoint.pause();
+        let mut next = self.setpoint.clone();
+        next.pause();
         match trainer.set_target(paused.applied) {
             Ok(_) => {
-                self.setpoint
-                    .record_attempt(at, paused.applied, AttemptOutcome::Acknowledged);
+                next.record_attempt(at, paused.applied, AttemptOutcome::Acknowledged);
+                self.setpoint = next;
+                self.pause = pause;
+                if self.frozen_at.is_none() {
+                    let frozen = self.ride_time(clock);
+                    self.frozen_at = Some((frozen, clock.monotonic_millis()));
+                }
                 self.control_ready = true;
                 self.monitor.on_target_acknowledged(at, paused.applied);
                 Ok(paused.applied)
@@ -480,25 +557,33 @@ impl RideCore {
     /// stays frozen at the value the pause stopped it at, so the resumed
     /// interval keeps the time the pause froze and no block boundary moves.
     /// The origin is shifted only when [`Self::tick`] reports
-    /// [`PauseEvent::LeadInComplete`].
+    /// [`PauseEvent::LeadInComplete`]. In SIM the lead-in runs with no write.
+    ///
+    /// The lead-in and the setpoint resume are committed only once the
+    /// trainer took the full target: a refused write leaves the ride paused
+    /// with no lead-in running.
     pub fn resume(
         &mut self,
         trainer: &mut dyn TrainerPort,
         clock: &dyn ClockPort,
     ) -> Result<Resume, AppError> {
         let now = clock.monotonic_millis();
-        let resume = self.pause.on_resume(Millis::from_millis(now as i64))?;
+        let mut pause = self.pause.clone();
+        let resume = pause.on_resume(Millis::from_millis(now as i64))?;
         if self.mode != ControlMode::Erg {
+            self.pause = pause;
             return Ok(resume);
         }
-        self.setpoint.resume()?;
+        let mut next = self.setpoint.clone();
+        next.resume()?;
         self.retry_due = None;
         let at = self.ride_time(clock);
         self.monitor.on_target_command(at, resume.target);
         match trainer.set_target(resume.target) {
             Ok(_) => {
-                self.setpoint
-                    .record_attempt(at, resume.target, AttemptOutcome::Acknowledged);
+                next.record_attempt(at, resume.target, AttemptOutcome::Acknowledged);
+                self.setpoint = next;
+                self.pause = pause;
                 self.control_ready = true;
                 self.monitor.on_target_acknowledged(at, resume.target);
                 Ok(resume)

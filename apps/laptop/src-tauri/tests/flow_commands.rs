@@ -13,17 +13,20 @@
 #![cfg(all(feature = "sim", not(feature = "ble")))]
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use sb_adapter_sim::{Fault, SimTrainer};
 use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
-use sb_domain::{ControlMode, RideId, StartModeSource};
+use sb_domain::{
+    ControlMode, InterventionKind, RideId, Segment, SegmentKind, StartModeSource, Target,
+    TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
+};
 use sb_ipc::SaveSettingsDto;
-use sb_ports::{ClockPort, RideLogPort};
+use sb_ports::{Capabilities, ClockPort, PortError, RideLogPort, SampleTick, TrainerPort};
 use sb_shell_laptop::{Runtime, Shell};
-use sb_testkit::ManualClock;
+use sb_testkit::{FakeTrainer, ManualClock};
 
 /// A clean application-data directory for one run, removed on drop.
 struct DataDir(PathBuf);
@@ -337,6 +340,184 @@ fn go_requesting_the_carried_mode_is_recorded_as_carried() {
 }
 
 #[test]
+fn the_mid_workout_switch_releases_on_sim_and_reapplies_the_target_on_erg() {
+    let (dir, shell, clock) = world("mode-switch", SLOW_TICK);
+    shell.pair_trainer(50).expect("the simulator pairs");
+    shell
+        .choose_workout("starter-over-under-3x12")
+        .expect("choose");
+    let running = shell.go(None).expect("GO starts the ride");
+    assert_eq!(running.control_mode, "erg");
+    assert!(running.enforcing);
+    assert_eq!(running.written_target_w, Some(110), "55 % of 200 W");
+    assert!(running.block_count > 1, "the starter has several blocks");
+    let ride_id = RideId::new(running.ride_id.expect("GO opens the ride")).unwrap();
+
+    // Two 1 Hz samples before the switch: recording is in flight.
+    assert_eq!(shell.pump(1).expect("first sample"), 1);
+    clock.advance_ms(1_000);
+    assert_eq!(shell.pump(1).expect("second sample"), 1);
+
+    // An unknown mode word is refused before anything is written and the
+    // ride stays in ERG.
+    let refused = shell.set_control_mode("spin").unwrap_err();
+    assert!(!refused.retryable);
+    assert!(
+        refused.message.contains("erg") && refused.message.contains("sim"),
+        "the refusal names the two modes: {}",
+        refused.message
+    );
+    assert_eq!(shell.session_state().control_mode, "erg");
+
+    // ERG → SIM: one release; the target stays on screen as the reference,
+    // nothing is enforced and the ride keeps running.
+    let sim = shell.set_control_mode("sim").expect("the switch to SIM");
+    assert_eq!(sim.state, "running");
+    assert_eq!(sim.control_mode, "sim");
+    assert!(!sim.enforcing);
+    assert_eq!(sim.setpoint, "idle");
+    assert_eq!(sim.target_w, Some(110), "the target stays as a reference");
+    assert_eq!(sim.written_target_w, None, "the setpoint was released");
+    assert_eq!(sim.samples, 2, "no sample is dropped by the switch");
+
+    // The released simulator holds no target: the next work sample carries no
+    // power (the trainer follows simulated resistance), yet recording goes on.
+    clock.advance_ms(1_000);
+    assert_eq!(shell.pump(1).expect("a SIM sample appends"), 1);
+    assert_eq!(shell.session_state().samples, 3);
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let samples = store.read(&ride_id).expect("the samples read back");
+    assert_eq!(samples.len(), 3, "the SIM sample was recorded");
+    assert!(
+        samples[..2].iter().all(|sample| sample.power.is_some()),
+        "harness check: the ERG samples carried power"
+    );
+    assert_eq!(
+        samples[2].power, None,
+        "the released simulator drives no target"
+    );
+
+    // Pause, resume, Next and a scale step in SIM all leave the setpoint
+    // released: the answer's writtenTargetW stays null.
+    let paused = shell.pause().expect("pause in SIM");
+    assert!(paused.paused);
+    assert_eq!(paused.written_target_w, None);
+    clock.advance_ms(1_000);
+    let resumed = shell.resume().expect("resume in SIM");
+    assert!(resumed.in_lead_in);
+    assert_eq!(resumed.written_target_w, None);
+    clock.advance_ms(5_000);
+    let cleared = shell.tick().expect("the lead-in clears");
+    assert!(!cleared.in_lead_in);
+
+    let next = shell.next_block().expect("Next in SIM advances the block");
+    assert_eq!(next.block_index, Some(1));
+    assert_eq!(next.written_target_w, None, "Next in SIM writes nothing");
+    let scaled = shell.step_scale(5).expect("the scale steps in SIM");
+    assert_eq!(scaled.scale_percent, 105);
+    assert_eq!(
+        scaled.written_target_w, None,
+        "a SIM scale step writes nothing"
+    );
+    let target = scaled
+        .target_w
+        .expect("block 1 has a target at the new scale");
+
+    // SIM → ERG: the target the plan calls for now, against the effective
+    // FTP in force (WKT-19), is written and held.
+    let erg = shell.set_control_mode("erg").expect("the switch to ERG");
+    assert_eq!(erg.control_mode, "erg");
+    assert!(erg.enforcing);
+    assert_eq!(erg.target_w, Some(target));
+    assert_eq!(erg.written_target_w, Some(target));
+
+    // The stored record carries both ModeSwitch interventions with a ride
+    // time and block index, and its start mode is still what the ride began
+    // in (WKT-17, WKT-18).
+    let record = store
+        .read_record(&ride_id)
+        .expect("the ride record reads back")
+        .expect("the ride is stored");
+    assert_eq!(record.header.start_mode, ControlMode::Erg);
+    let switches: Vec<(i64, u32, ControlMode)> = record
+        .interventions
+        .iter()
+        .filter_map(|row| match row.kind {
+            InterventionKind::ModeSwitch { to } => Some((row.at.as_millis(), row.block_index, to)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(switches.len(), 2, "one intervention per switch");
+    assert_eq!(switches[0].2, ControlMode::Sim);
+    assert_eq!(switches[0].1, 0, "ERG → SIM in block 0");
+    assert_eq!(switches[1].2, ControlMode::Erg);
+    assert_eq!(switches[1].1, 1, "SIM → ERG in block 1");
+    assert!(
+        switches[0].0 < switches[1].0,
+        "the ride time moves between the two switches"
+    );
+
+    let _ = shell.finish_ride();
+    shell.shutdown();
+}
+
+#[test]
+fn sim_is_refused_when_the_trainer_has_no_simulation_control() {
+    let dir = DataDir::new("mode-capability");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let clock_port: Arc<dyn ClockPort + Send + Sync> = clock;
+    let runtime = Runtime {
+        clock: clock_port,
+        log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens"),
+        trainer: Box::new(SimTrainer::new().with_capabilities(Capabilities {
+            control: true,
+            simulation: false,
+            power: true,
+            cadence: true,
+        })),
+        library: WorkoutLibrary::starter(),
+    };
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+    shell.pair_trainer(50).expect("the simulator pairs");
+    shell
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose");
+    let running = shell.go(None).expect("GO starts the ride");
+    let ride_id = RideId::new(running.ride_id.expect("GO opens the ride")).unwrap();
+
+    // §8.8 rule 5: capability is checked, not assumed — the trainer without
+    // simulation control refuses SIM with the reason and the ride stays ERG.
+    let refused = shell.set_control_mode("sim").unwrap_err();
+    assert!(!refused.retryable);
+    assert!(
+        refused.message.contains("simulation"),
+        "the refusal names the missing capability: {}",
+        refused.message
+    );
+    let still = shell.session_state();
+    assert_eq!(still.control_mode, "erg");
+    assert!(still.enforcing);
+    assert_eq!(still.setpoint, "requested");
+    assert!(still.written_target_w.is_some());
+
+    // The refused switch is not recorded as an intervention.
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&ride_id)
+        .expect("the ride record reads back")
+        .expect("the ride is stored");
+    assert!(
+        !record
+            .interventions
+            .iter()
+            .any(|row| matches!(row.kind, InterventionKind::ModeSwitch { .. })),
+        "a refused switch leaves no ModeSwitch intervention"
+    );
+    let _ = shell.finish_ride();
+    shell.shutdown();
+}
+
+#[test]
 fn a_tick_clears_the_resume_lead_in() {
     let (_dir, shell, clock) = world("lead-in", SLOW_TICK);
     shell.pair_trainer(50).expect("the simulator pairs");
@@ -392,6 +573,175 @@ fn the_tick_thread_ticks_while_riding_and_stops_on_exit() {
 }
 
 #[test]
+fn pause_resume_next_and_scale_step_persist_as_interventions_and_move_the_summary() {
+    let (dir, shell, clock) = world("interventions", SLOW_TICK);
+    shell.pair_trainer(50).expect("the simulator pairs");
+    shell
+        .choose_workout("starter-over-under-3x12")
+        .expect("choose");
+    let running = shell.go(None).expect("GO starts the ride");
+    let ride_id = RideId::new(running.ride_id.expect("GO opens the ride")).unwrap();
+    assert_eq!(running.written_target_w, Some(110), "55 % of 200 W");
+
+    // Two 1 Hz samples, then pause at ride time 2 000 ms.
+    assert_eq!(shell.pump(1).expect("first sample"), 1);
+    clock.advance_ms(1_000);
+    assert_eq!(shell.pump(1).expect("second sample"), 1);
+    clock.advance_ms(1_000);
+    let paused = shell.pause().expect("pause steps the target down");
+    assert!(paused.paused);
+    assert_eq!(paused.written_target_w, Some(22), "20 % of 110 W");
+
+    // Pausing twice and Next while paused are no-ops or refused: no rows.
+    let again = shell.pause().expect("a second pause is a no-op");
+    assert!(again.paused);
+    assert!(shell.next_block().is_err(), "Next is refused while paused");
+    assert_eq!(shell.session_state().block_index, Some(0));
+
+    // Resume at Continue 1.5 s later; the clock is still frozen at 2 000 ms.
+    clock.advance_ms(1_500);
+    let resumed = shell.resume().expect("resume restores the target");
+    assert!(resumed.in_lead_in);
+    assert_eq!(resumed.written_target_w, Some(110));
+    assert!(
+        shell.resume().is_err(),
+        "resume with nothing paused is refused"
+    );
+
+    // The 5 s lead-in clears on the tick; the clock restarts at 2 000 ms and
+    // one more second brings the ride to 3 000 ms.
+    clock.advance_ms(5_000);
+    let cleared = shell.tick().expect("the lead-in clears");
+    assert!(!cleared.in_lead_in);
+    clock.advance_ms(1_000);
+
+    // delta == 0 is a no-op; Next moves to block 1; +5 % steps the effective
+    // FTP to 210 W — each changing command persists one intervention.
+    let noop = shell.step_scale(0).expect("a zero step is a no-op");
+    assert_eq!(noop.effective_ftp_w, 200);
+    let next = shell.next_block().expect("Next moves to block 1");
+    assert_eq!(next.block_index, Some(1));
+    assert_eq!(next.target_w, Some(210), "105 % of 200 W");
+    let scaled = shell.step_scale(5).expect("the scale steps up");
+    assert_eq!(scaled.scale_percent, 105);
+    assert_eq!(scaled.effective_ftp_w, 210);
+    assert_eq!(scaled.target_w, Some(221), "105 % of 210 W");
+
+    // The finish summary is computed from the stored record: block 1's
+    // target resolves against the effective FTP the stored ScaleStep leaves
+    // in force (105 % of 210 W = 221 W, not the unstepped 210 W).
+    let summary = shell.finish_ride().expect("finish finalises the ride");
+    assert_eq!(
+        summary.intervals[1].target_w, 221,
+        "the stored scale step moved the interval target"
+    );
+    assert_ne!(
+        summary.intervals[1].target_w, 210,
+        "without the ScaleStep row this interval would read 210 W"
+    );
+
+    // Read the rides back from SQLite: every changing command left its row
+    // with ride time, block index and payload; the refused/no-op calls left
+    // none (WKT-12, WKT-19, §8.9).
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&ride_id)
+        .expect("the ride record reads back")
+        .expect("the ride is stored");
+    let rows: Vec<(i64, u32, InterventionKind)> = record
+        .interventions
+        .iter()
+        .map(|row| (row.at.as_millis(), row.block_index, row.kind.clone()))
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            (2_000, 0, InterventionKind::Pause),
+            (2_000, 0, InterventionKind::Resume { lead_in_ms: 5_000 }),
+            (3_000, 1, InterventionKind::NextBlock),
+            (
+                3_000,
+                1,
+                InterventionKind::ScaleStep {
+                    step_count: 5,
+                    effective_ftp_w: sb_domain::Watt::new(210).unwrap(),
+                }
+            ),
+        ]
+    );
+    shell.shutdown();
+}
+
+#[test]
+fn a_non_default_start_scale_steps_across_the_old_step_count_bound() {
+    // `d = n - n0` spans -150..=150 when the stored start scale is not zero:
+    // from 150 % (n0 = 50) down to the 50 % floor gives d = -100, from 50 %
+    // (n0 = -50) up to the 200 % ceiling gives d = 150. Both cross the old
+    // -50..=100 bound and must persist through SQLite without an error.
+    let cases = [
+        // tag, start %, delta, final %, d, effective FTP W, target W
+        (
+            "step-bound-down",
+            150u16,
+            -100i16,
+            50u16,
+            -100i16,
+            100u16,
+            55u16,
+        ),
+        ("step-bound-up", 50, 500, 200, 150, 400, 220),
+    ];
+    for (tag, start_percent, delta, percent, step_d, effective_w, target_w) in cases {
+        let (dir, shell, _clock) = world(tag, SLOW_TICK);
+        shell.pair_trainer(50).expect("the simulator pairs");
+        shell
+            .choose_workout("starter-over-under-3x12")
+            .expect("choose");
+        let saved = shell
+            .save_settings(&SaveSettingsDto {
+                ftp_w: None,
+                start_scale_percent: Some(start_percent),
+            })
+            .expect("the stored start scale is written before GO");
+        assert_eq!(saved.start_scale_percent, start_percent);
+
+        let running = shell
+            .go(None)
+            .expect("GO starts from the stored start scale");
+        let ride_id = RideId::new(running.ride_id.expect("GO opens the ride")).unwrap();
+        let stepped = shell
+            .step_scale(delta)
+            .expect("stepping across the old bound is a valid step");
+        assert_eq!(stepped.scale_percent, percent);
+        assert_eq!(stepped.effective_ftp_w, effective_w);
+        assert_eq!(stepped.target_w, Some(target_w));
+        shell.finish_ride().expect("finish finalises the ride");
+
+        let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+        let record = store
+            .read_record(&ride_id)
+            .expect("the ride record reads back")
+            .expect("the ride is stored");
+        assert_eq!(record.header.start_scale_n, start_percent as i16 - 100);
+        assert_eq!(
+            record.header.step_count, 0,
+            "the header is at the start offset"
+        );
+        assert_eq!(record.interventions.len(), 1, "one ScaleStep row");
+        assert_eq!(record.interventions[0].block_index, 0);
+        assert_eq!(
+            record.interventions[0].kind,
+            InterventionKind::ScaleStep {
+                step_count: step_d,
+                effective_ftp_w: Watt::new(effective_w).unwrap(),
+            },
+            "the extreme step count d = {step_d} survives SQLite"
+        );
+        shell.shutdown();
+    }
+}
+
+#[test]
 fn commands_in_the_wrong_state_return_non_retryable_english_errors() {
     let (_dir, shell, _clock) = world("wrong-state", SLOW_TICK);
 
@@ -401,6 +751,10 @@ fn commands_in_the_wrong_state_return_non_retryable_english_errors() {
         ("resume", shell.resume().unwrap_err()),
         ("next_block", shell.next_block().unwrap_err()),
         ("step_scale", shell.step_scale(1).unwrap_err()),
+        (
+            "set_control_mode",
+            shell.set_control_mode("sim").unwrap_err(),
+        ),
         ("finish_ride", shell.finish_ride().unwrap_err()),
         ("ride_summary", shell.ride_summary().unwrap_err()),
         ("pre_ride_check", shell.pre_ride_check().unwrap_err()),
@@ -663,6 +1017,384 @@ fn reopen_notice_restarts_the_announcement_and_refuses_an_unknown_id() {
 
     let _ = shell.finish_ride();
     shell.shutdown();
+}
+
+/// BE-12 follow-up (ACT-02, NTC-04, §9.7): the shell command surface of
+/// `notice_action` over `sb-adapter-sim`. The link drop makes the notice
+/// actionable; the Pause slot freezes the clock, writes the 20 % hold and
+/// persists one `Pause` intervention, the Sim slot releases once, switches the
+/// ride to SIM and persists one `ModeSwitch` row; both acknowledge the notice
+/// as the athlete's without closing it. An unknown notice id and a word that
+/// is not one of the two slots are non-retryable `ErrorDto`s.
+#[test]
+fn notice_action_acts_on_the_notice_over_the_simulator_and_refuses_unknown_ids() {
+    let dir = DataDir::new("notice-action");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let runtime = Runtime {
+        clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
+        log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
+        trainer: Box::new(SimTrainer::new().with_faults([Fault::Drop])),
+        library: WorkoutLibrary::starter(),
+    };
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+    shell.pair_trainer(50).expect("the simulator pairs");
+    shell
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose");
+    let running = shell.go(None).expect("GO starts the ride");
+    let ride_id = RideId::new(running.ride_id.clone().expect("GO opens the ride")).unwrap();
+    let target = running.target_w.expect("GO wrote the first target");
+    assert_eq!(running.control_mode, "erg");
+
+    // The scripted link drop: the poll fails (C2 false), the next tick raises
+    // the actionable notice with its two fixed slots.
+    clock.advance_ms(1_000);
+    assert!(
+        shell.pump(1).is_err(),
+        "the scripted link drop fails the poll"
+    );
+    let raised = shell.tick().expect("the tick raises the notice");
+    let notice = raised
+        .live
+        .as_ref()
+        .expect("a running ride carries the live readout")
+        .notices
+        .first()
+        .expect("the link lost fault raised one notice")
+        .clone();
+    assert_eq!(notice.actionability, "actionable");
+    assert_eq!(notice.state, "raised");
+    let notice_id = notice.id.clone();
+
+    // Unknown notice id: refused non-retryable, nothing written or recorded.
+    let unknown = shell.notice_action("no-such-notice", "pause").unwrap_err();
+    assert!(!unknown.retryable);
+    assert!(
+        unknown
+            .message
+            .contains("no open notice with id no-such-notice"),
+        "the refusal names the id: {}",
+        unknown.message
+    );
+
+    // A word that is neither slot is refused before anything is written.
+    let bad_word = shell.notice_action(&notice_id, "spin").unwrap_err();
+    assert!(!bad_word.retryable);
+    assert!(
+        bad_word.message.contains("pause") && bad_word.message.contains("sim"),
+        "the refusal names the two slots: {}",
+        bad_word.message
+    );
+    assert_eq!(shell.session_state().paused, false);
+
+    // The link is restored so the trainer takes the pause's 20 % step-down.
+    shell.pair_trainer(50).expect("the simulator re-pairs");
+
+    // Pause slot: clock frozen, 20 % hold written, one Pause intervention, the
+    // notice acknowledged as the athlete's and still open (not resolved).
+    let paused = shell
+        .notice_action(&notice_id, "pause")
+        .expect("the pause action");
+    assert_eq!(paused.state, "running");
+    assert!(paused.paused, "the pause slot freezes the ride");
+    assert_eq!(paused.control_mode, "erg");
+    let written = paused.written_target_w.expect("the 20 % hold is written");
+    assert!(written < target, "the hold is below the block target");
+    let still_open = paused
+        .live
+        .as_ref()
+        .expect("live readout")
+        .notices
+        .iter()
+        .find(|notice| notice.id == notice_id)
+        .expect("the notice stays open as the standing state");
+    assert_eq!(still_open.state, "acknowledged");
+    assert!(still_open.standing);
+
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&ride_id)
+        .expect("the ride record reads back")
+        .expect("the ride is stored");
+    let pauses: Vec<(i64, u32)> = record
+        .interventions
+        .iter()
+        .filter(|row| matches!(row.kind, InterventionKind::Pause))
+        .map(|row| (row.at.as_millis(), row.block_index))
+        .collect();
+    assert_eq!(pauses, vec![(1_000, 0)], "one Pause intervention persisted");
+
+    let _ = shell.finish_ride();
+    shell.shutdown();
+}
+
+/// BE-12 follow-up (ACT-02, NTC-04, §9.7): the Sim slot of an actionable
+/// notice over `sb-adapter-sim` — one release, mode SIM, the target kept as a
+/// reference, one persisted `ModeSwitch { to: sim }` intervention and the
+/// notice acknowledged as the athlete's without closing it. A second Sim tap
+/// is idempotent: no second release, no second row.
+#[test]
+fn notice_action_sim_releases_once_acknowledges_and_persists_one_switch() {
+    let dir = DataDir::new("notice-action-sim");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let runtime = Runtime {
+        clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
+        log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
+        trainer: Box::new(SimTrainer::new().with_faults([Fault::Drop])),
+        library: WorkoutLibrary::starter(),
+    };
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+    shell.pair_trainer(50).expect("the simulator pairs");
+    shell
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose");
+    let running = shell.go(None).expect("GO starts the ride");
+    let ride_id = RideId::new(running.ride_id.clone().expect("GO opens the ride")).unwrap();
+    let target = running.target_w.expect("GO wrote the first target");
+
+    // The scripted link drop leaves the notice actionable (C2 false).
+    clock.advance_ms(1_000);
+    assert!(
+        shell.pump(1).is_err(),
+        "the scripted link drop fails the poll"
+    );
+    let raised = shell.tick().expect("the tick raises the notice");
+    let notice = raised
+        .live
+        .as_ref()
+        .expect("live readout")
+        .notices
+        .first()
+        .expect("the link lost fault raised one notice")
+        .clone();
+    assert_eq!(notice.actionability, "actionable");
+    let notice_id = notice.id.clone();
+
+    // The link is restored so the trainer takes the release.
+    shell.pair_trainer(50).expect("the simulator re-pairs");
+
+    // Sim slot: one release, mode SIM, the target stays as a reference and one
+    // ModeSwitch { to: sim } row is persisted; the notice stays acknowledged.
+    let sim = shell
+        .notice_action(&notice_id, "sim")
+        .expect("the sim action");
+    assert_eq!(sim.state, "running");
+    assert_eq!(sim.control_mode, "sim");
+    assert!(!sim.enforcing);
+    assert_eq!(sim.setpoint, "idle");
+    assert_eq!(sim.written_target_w, None, "the setpoint was released");
+    assert_eq!(sim.target_w, Some(target), "the target stays a reference");
+    let sim_notice = sim
+        .live
+        .as_ref()
+        .expect("live readout")
+        .notices
+        .iter()
+        .find(|notice| notice.id == notice_id)
+        .expect("the notice stays open");
+    assert_eq!(sim_notice.state, "acknowledged");
+    assert!(sim_notice.standing);
+
+    // A second Sim tap is idempotent: the ride is already in SIM, so no
+    // second release and no second row.
+    let again = shell
+        .notice_action(&notice_id, "sim")
+        .expect("a second sim tap");
+    assert_eq!(again.control_mode, "sim");
+    assert_eq!(again.written_target_w, None);
+
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&ride_id)
+        .expect("the ride record reads back")
+        .expect("the ride is stored");
+    let switches: Vec<ControlMode> = record
+        .interventions
+        .iter()
+        .filter_map(|row| match row.kind {
+            InterventionKind::ModeSwitch { to } => Some(to),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        switches,
+        vec![ControlMode::Sim],
+        "one ModeSwitch row persisted"
+    );
+
+    let _ = shell.finish_ride();
+    shell.shutdown();
+}
+
+/// BE-12 follow-up (ACT-02, NTC-04): a recoverable notice offers no action
+/// slots, so `notice_action` refuses both slots as a non-retryable `ErrorDto`
+/// (`NoticeNotActionable`) and records nothing. Driven through the shell over
+/// the testkit trainer, which can hold the power off the target long enough
+/// for the deviation fault to exhaust the ladder and raise the recoverable
+/// notice.
+#[test]
+fn notice_action_on_a_recoverable_notice_is_refused_non_retryable() {
+    let template = WorkoutTemplate::new(
+        WorkoutId::new("test-recoverable-notice").unwrap(),
+        "Recoverable Notice",
+        "One steady ten-minute block at 100 % FTP.",
+        false,
+        None,
+        vec![TemplatePart::Segment(Segment {
+            kind: SegmentKind::Work,
+            label: "Steady".to_owned(),
+            duration_s: 600,
+            target: TargetSpec::Power(Target::PercentFtp(100)),
+            cadence_rpm: None,
+        })],
+    )
+    .unwrap();
+    let dir = DataDir::new("notice-action-recoverable");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let trainer = Arc::new(Mutex::new(FakeTrainer::new(Capabilities {
+        control: true,
+        simulation: true,
+        power: true,
+        cadence: true,
+    })));
+    let runtime = Runtime {
+        clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
+        log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
+        trainer: Box::new(SharedTrainer(Arc::clone(&trainer))),
+        library: WorkoutLibrary::new([template]).unwrap(),
+    };
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+    shell.pair_trainer(50).expect("the fake trainer pairs");
+    shell
+        .choose_workout("test-recoverable-notice")
+        .expect("choose");
+    let running = shell.go(None).expect("GO starts the ride");
+    let ride_id = RideId::new(running.ride_id.expect("GO opens the ride")).unwrap();
+
+    // Six 1 Hz samples at 185 W against the 200 W target end the settling
+    // window off the band: the deviation is detected (transient, recoverable).
+    for _ in 0..6 {
+        clock.advance_ms(1_000);
+        shell.tick().expect("one tick");
+        {
+            let mut trainer = trainer.lock().unwrap();
+            trainer.samples.push_back(deviation_sample());
+        }
+        assert_eq!(shell.pump(1).expect("one sample appends"), 1);
+    }
+    // The retry ladder fails its five retries; the setpoint reaches advisory
+    // and the tick raises the recoverable notice (no action slots).
+    for delay_ms in [500, 1_000, 2_000, 4_000, 8_000] {
+        clock.advance_ms(delay_ms);
+        trainer.lock().unwrap().fail_next = Some(PortError::Timeout(2_000));
+        shell.tick().expect("the retry tick");
+    }
+    let state = shell.session_state();
+    let notice = state
+        .live
+        .as_ref()
+        .expect("live readout")
+        .notices
+        .first()
+        .expect("the deviation raised one notice")
+        .clone();
+    assert_eq!(notice.actionability, "recoverable");
+    assert_eq!(notice.actions, None);
+    assert_eq!(notice.state, "raised");
+
+    for action in ["pause", "sim"] {
+        let refused = shell
+            .notice_action(&notice.id, action)
+            .expect_err("a recoverable notice offers no action");
+        assert!(!refused.retryable, "{action}: non-retryable");
+        assert!(
+            refused.message.contains("offers no action"),
+            "{action}: names the refusal: {}",
+            refused.message
+        );
+    }
+    let after = shell.session_state();
+    assert!(!after.paused, "a refused action changes nothing");
+    assert_eq!(after.control_mode, "erg");
+    assert_eq!(
+        after
+            .live
+            .as_ref()
+            .expect("live readout")
+            .notices
+            .first()
+            .expect("the notice stays open")
+            .state,
+        "raised",
+        "a refused action does not acknowledge the notice"
+    );
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&ride_id)
+        .expect("the ride record reads back")
+        .expect("the ride is stored");
+    assert!(
+        record.interventions.is_empty(),
+        "a refused notice action records no intervention"
+    );
+
+    let _ = shell.finish_ride();
+    shell.shutdown();
+}
+
+/// One 185 W sample against the 200 W target: outside the ERG-02 band.
+fn deviation_sample() -> SampleTick {
+    SampleTick {
+        source: sb_domain::SourceId::new(
+            sb_domain::DeviceId::new("fake-kickr"),
+            sb_domain::Metric::Power,
+        ),
+        at: sb_domain::Millis::ZERO,
+        power: Some(Watt::new(185).unwrap()),
+        cadence_rpm: Some(90),
+        heart_rate_bpm: None,
+    }
+}
+
+/// The `sb-testkit` trainer behind an `Arc` so the test can keep scripting
+/// samples and failures while the shell owns the runtime.
+struct SharedTrainer(Arc<Mutex<FakeTrainer>>);
+
+impl TrainerPort for SharedTrainer {
+    fn scan(
+        &mut self,
+        timeout: std::time::Duration,
+    ) -> Result<Vec<sb_ports::DiscoveredTrainer>, PortError> {
+        self.0.lock().unwrap().scan(timeout)
+    }
+
+    fn connect(&mut self, id: &sb_domain::DeviceId) -> Result<Capabilities, PortError> {
+        self.0.lock().unwrap().connect(id)
+    }
+
+    fn request_control(&mut self) -> Result<(), PortError> {
+        self.0.lock().unwrap().request_control()
+    }
+
+    fn set_target(&mut self, target: Watt) -> Result<sb_ports::Ack, PortError> {
+        self.0.lock().unwrap().set_target(target)
+    }
+
+    fn release(&mut self) -> Result<(), PortError> {
+        self.0.lock().unwrap().release()
+    }
+
+    fn state(&self) -> sb_domain::DeviceState {
+        self.0.lock().unwrap().state()
+    }
+
+    fn poll_sample(&mut self, wait: std::time::Duration) -> Result<Option<SampleTick>, PortError> {
+        self.0.lock().unwrap().poll_sample(wait)
+    }
+
+    fn disconnect(&mut self) -> Result<(), PortError> {
+        self.0.lock().unwrap().disconnect()
+    }
 }
 
 /// Spin with a short sleep until `condition` holds, bounded to two seconds so

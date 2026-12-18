@@ -599,7 +599,11 @@ fn pause_next_and_mode_are_respected_at_a_boundary() {
     let mut host = host_with(three_block_template(), sim_settings);
     host.choose("test-three-blocks").unwrap();
     with_ports(&mut trainer, &mut log, &clock, |ports| host.go(ports)).unwrap();
-    assert_eq!(trainer.writes, vec![watts(100)], "GO's start behaviour");
+    assert!(
+        trainer.writes.is_empty(),
+        "WKT-17: a SIM start releases instead of writing a first target"
+    );
+    assert_eq!(trainer.releases, 1, "one release at GO");
 
     clock.advance_ms(10_000);
     with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
@@ -607,18 +611,17 @@ fn pause_next_and_mode_are_respected_at_a_boundary() {
     assert_eq!(sim_boundary.block_index, Some(1));
     assert_eq!(sim_boundary.target_w, Some(watts(200)));
     assert_eq!(
-        sim_boundary.written_target_w,
-        Some(watts(100)),
+        sim_boundary.written_target_w, None,
         "WKT-18: SIM never writes a setpoint at a boundary"
     );
     assert_eq!(
         trainer.writes,
-        vec![watts(100)],
-        "no boundary setpoint was written in SIM"
+        Vec::<Watt>::new(),
+        "no setpoint was written in SIM"
     );
     assert_eq!(
         host.setpoint_attempts().len(),
-        1,
+        0,
         "no write attempt was made in SIM"
     );
 }

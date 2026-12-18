@@ -56,9 +56,9 @@
 // catalogue, the timers are the core's (the screen owns no clock of its own,
 // so a frozen figure stays frozen). The control actions are announced as
 // `sb-action` and the shell answers them with the BE-06 command wrappers
-// (UI-22): `pause`, `resume`, `next`, the `step_scale` presses and `end` /
-// `leave` (finish_ride → summary). The mid-workout mode switch and the notice
-// `Sim` slot still have no shell command (recorded follow-up on BE-06).
+// (UI-22): `pause`, `resume`, `next`, the `step_scale` presses, the
+// ERG↔SIM `mode` switch and the notice `Sim` slot (`set_control_mode`,
+// WKT-18), and `end` / `leave` (finish_ride → summary).
 //
 // The guarded mid-workout leave (UI-22, PLT-16): the exit control (the wide
 // RideTopbar glyph, the shell's back request on this route) opens one
@@ -532,12 +532,16 @@ export function planTotalMs(
 }
 
 /**
- * The control mode in force on the ride (WKT-18): ERG while the core enforces
- * the target, SIM when it does not. The DTO carries `enforcing` only — the
- * mode word arrives with BE's switch.
+ * The control mode in force on the ride (WKT-18): the DTO's `controlMode`
+ * word (`erg` or `sim`) when the core carries one, falling back to `enforcing`
+ * (ERG while the core enforces the target, SIM when it does not) for a DTO
+ * from before the switch. In SIM the target stays a reference.
  */
-export function modeOf(dto: Pick<SessionStateDto, "enforcing"> | null): ControlMode {
+export function modeOf(
+  dto: Partial<Pick<SessionStateDto, "enforcing" | "controlMode">> | null
+): ControlMode {
   if (dto === null) return "erg";
+  if (dto.controlMode === "erg" || dto.controlMode === "sim") return dto.controlMode;
   return dto.enforcing ? "erg" : "sim";
 }
 
@@ -780,6 +784,10 @@ export class ScreenWorkout extends SbElement {
   // slot) — the same occurrence never reopens by itself, a fresh one does.
   #noticeKey = "";
   #noticeDismissedKey = "";
+  // The notice the wide rail's fixed Pause/Sim slots act on (NTC-04): the
+  // notice row the rail currently shows, when it is actionable. Cleared when
+  // the rail has no actionable notice, so a slot can never carry a stale id.
+  #railActionNoticeId: string | null = null;
   // The guarded mid-workout leave (UI-22, PLT-16): the exit control opens the
   // DialogDanger; while it stands the ride keeps recording (the poll runs on,
   // no command is sent) until the athlete confirms or cancels.
@@ -1319,6 +1327,7 @@ export class ScreenWorkout extends SbElement {
         active.length > 1 ? `${active.length} ${t("screens.workout.wide.railOpen")}` : "";
       wide.railPause.hidden = !actionable;
       wide.railSim.hidden = !actionable;
+      this.#railActionNoticeId = actionable ? primary.id : null;
     } else {
       const hasResolved = list.some((notice) => notice.state === RESOLVED_STATE);
       state = hasResolved ? "resolved" : "empty";
@@ -1327,6 +1336,7 @@ export class ScreenWorkout extends SbElement {
       wide.railCount.textContent = "";
       wide.railPause.hidden = true;
       wide.railSim.hidden = true;
+      this.#railActionNoticeId = null;
     }
 
     wide.graph.railState = state;
@@ -1855,12 +1865,21 @@ export class ScreenWorkout extends SbElement {
       case WORKOUT_ACTIONS.sim: {
         const parts = this.#parts;
         const target = event.target as Node | null;
+        const noticeId = this.noticeSlotId(name, target);
         // An action tapped inside the dialog takes effect at once and the
-        // dialog steps aside for that occurrence (NTC-02); the action itself
-        // bubbles on to the shell with its own detail.
+        // dialog steps aside for that occurrence (NTC-02).
         if (parts !== null && target !== null && parts.noticeShell.contains(target)) {
           this.#noticeDismissedKey = this.#noticeKey;
           this.requestRender();
+        }
+        if (noticeId !== null) {
+          // The notice slots (ACT-02, NTC-04): act on the notice, not on the
+          // plain ride control. Re-emit with the notice id so the shell calls
+          // `notice_action { noticeId, action }`, which acknowledges the
+          // notice as the athlete's and records the notice's own intervention.
+          // A plain Pause / Pause+Sim control carries no id and bubbles as is.
+          event.stopPropagation();
+          this.emit("sb-action", { name, noticeId });
         }
         break;
       }
@@ -1875,6 +1894,29 @@ export class ScreenWorkout extends SbElement {
   private currentAnnouncement(): NoticeDto | null {
     const dto = this.#dto;
     return activeAnnouncement(dto?.live?.notices, dto?.elapsedMs);
+  }
+
+  /**
+   * The notice id a Pause/Sim slot acts on (ACT-02, NTC-04), or null when the
+   * tap came from a plain ride control. The dialog's slots belong to the
+   * running announcement; the wide rail's two slots belong to the notice row
+   * the rail shows while it is actionable.
+   */
+  private noticeSlotId(name: string, target: Node | null): string | null {
+    if (name !== WORKOUT_ACTIONS.pause && name !== WORKOUT_ACTIONS.sim) return null;
+    if (target === null) return null;
+    const parts = this.#parts;
+    if (parts !== null && parts.noticeShell.contains(target)) {
+      return this.currentAnnouncement()?.id ?? null;
+    }
+    const wide = this.#wideParts;
+    if (
+      wide !== null &&
+      (wide.railPause.contains(target) || wide.railSim.contains(target))
+    ) {
+      return this.#railActionNoticeId;
+    }
+    return null;
   }
 
   /** Ask the core for a fresh occurrence of the standing notice (NTC-01). */

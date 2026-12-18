@@ -30,7 +30,7 @@ use sb_app::{
     AppError, Paired, PreRideView, SessionHost, SessionPorts, SessionSettings, SessionState,
     Settings, pair,
 };
-use sb_domain::{ControlMode, DeviceState, Plan, RideId, summarize_ride};
+use sb_domain::{ControlMode, DeviceState, NoticeAction, Plan, RideId, summarize_ride};
 use sb_ipc::{
     DeviceLineDto, ErrorDto, HomeDto, PairedDto, PreRideContext, PreRideDto, SaveSettingsDto,
     SessionStateDto, SummaryDto, WorkoutLibraryDto, device_state_name, library_dto, pre_ride_dto,
@@ -559,22 +559,31 @@ impl Shell {
         Ok(self.publish(dto))
     }
 
-    /// `pause` (LIVE-12): 20 % of the current target, the clock frozen.
+    /// `pause` (LIVE-12): 20 % of the current target, the clock frozen. One
+    /// `Pause` intervention is stored at the frozen ride time and block index;
+    /// a second pause while paused is a no-op and stores nothing (WKT-12).
     pub fn pause(&self) -> Result<SessionStateDto, ErrorDto> {
         self.update_ride(|host, ports| host.pause(ports))
     }
 
     /// `resume` (LIVE-12): the full target immediately and the 5 s lead-in.
+    /// One `Resume { lead_in_ms }` intervention is stored at `Continue`, the
+    /// ride time still frozen at the value the pause stopped at (WKT-12).
     pub fn resume(&self) -> Result<SessionStateDto, ErrorDto> {
         self.update_ride(|host, ports| host.resume(ports))
     }
 
-    /// `next_block` (WKT-12): forward only, refused on the last block.
+    /// `next_block` (WKT-12): forward only, refused on the last block. One
+    /// `NextBlock` intervention is stored carrying the destination block
+    /// index; a refused `Next` stores nothing.
     pub fn next_block(&self) -> Result<SessionStateDto, ErrorDto> {
         self.update_ride(|host, ports| host.next_block(ports))
     }
 
     /// `step_scale` (WKT-19, WKT-29): one press of the in-ride scale stepper.
+    /// One `ScaleStep { step_count, effective_ftp_w }` intervention is stored
+    /// per change (§8.9 Record); a zero step, a step clamped at the bound and
+    /// a step while paused store nothing.
     pub fn step_scale(&self, delta: i16) -> Result<SessionStateDto, ErrorDto> {
         self.update_ride(|host, ports| host.step_scale(ports, delta))
     }
@@ -587,6 +596,39 @@ impl Shell {
     /// (`AppError::NoticeNotFound` through `error_dto`).
     pub fn reopen_notice(&self, notice_id: &str) -> Result<SessionStateDto, ErrorDto> {
         self.update_ride(|host, ports| host.reopen_notice(ports, notice_id))
+    }
+
+    /// `notice_action` (ACT-02, NTC-04, §9.7): activate one of the two fixed
+    /// action slots of an actionable notice. `pause` freezes the clock and
+    /// writes the 20 % hold with one `Pause` intervention; `sim` sends one
+    /// release, switches the ride to SIM with the target as its reference and
+    /// records one `ModeSwitch { to: sim }` intervention. Either action
+    /// acknowledges the notice as the athlete's without closing it. A
+    /// recoverable notice (no slots) is refused `AppError::NoticeNotActionable`
+    /// and an unknown or resolved id `AppError::NoticeNotFound`, both
+    /// non-retryable through `error_dto`; an unknown action word is refused
+    /// before anything is written. A trainer without simulation control
+    /// refuses `sim` with the reason and stays in ERG (§8.8 rule 5).
+    pub fn notice_action(
+        &self,
+        notice_id: &str,
+        action: &str,
+    ) -> Result<SessionStateDto, ErrorDto> {
+        let requested = match action {
+            "pause" => NoticeAction::Pause,
+            "sim" => NoticeAction::Sim,
+            other => {
+                return Err(message_error(format!(
+                    "notice action must be \"pause\" or \"sim\", got \"{other}\""
+                )));
+            }
+        };
+        if requested == NoticeAction::Sim && !self.supports_sim() {
+            return Err(message_error(
+                "the trainer does not expose simulation control (SIM); staying in ERG",
+            ));
+        }
+        self.update_ride(|host, ports| host.notice_action(ports, notice_id, requested))
     }
 
     /// `finish_ride` (WKT-22, DATA-02): finalise once, stop the tick thread
@@ -627,6 +669,40 @@ impl Shell {
         drop(inner);
         self.publish(idle);
         Ok(summary)
+    }
+
+    /// `set_control_mode` (WKT-18, DEV-08, §8.8; ACT-02's notice `Sim`
+    /// slot): switch the running ride between ERG and SIM and answer with the
+    /// snapshot of the mode now in force. ERG → SIM releases the setpoint in
+    /// one release (the target stays as a reference, `writtenTargetW` is
+    /// `null`), SIM → ERG re-applies the plan's target at the effective FTP
+    /// in force, and both record the `ModeSwitch` intervention. An unknown
+    /// word is refused before anything is written; a trainer that does not
+    /// expose the simulation control refuses SIM and stays in ERG (§8.8
+    /// rule 5).
+    pub fn set_control_mode(&self, mode: &str) -> Result<SessionStateDto, ErrorDto> {
+        let requested = ControlMode::parse(mode).ok_or_else(|| {
+            message_error(format!(
+                "control mode must be \"erg\" or \"sim\", got \"{mode}\""
+            ))
+        })?;
+        if requested == ControlMode::Sim && !self.supports_sim() {
+            return Err(message_error(
+                "the trainer does not expose simulation control (SIM); staying in ERG",
+            ));
+        }
+        self.update_ride(|host, ports| host.set_control_mode(ports, requested))
+    }
+
+    /// §8.8 rule 5: a trainer that does not expose the simulation control
+    /// refuses SIM. A shell with no paired trainer leaves the refusal to the
+    /// host's state check (`Idle` refuses the switch anyway).
+    fn supports_sim(&self) -> bool {
+        let inner = self.lock();
+        inner
+            .paired
+            .as_ref()
+            .is_none_or(|paired| paired.capabilities.simulation)
     }
 
     /// `save_settings` (UI-19, PLT-15, WKT-16, WKT-19): write the athlete

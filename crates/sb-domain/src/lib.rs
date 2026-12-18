@@ -50,7 +50,7 @@ pub use notice::{
     NoticeLogEntry, NoticeLogEvent, NoticePhase, NoticeSeverity, NoticeSpec, NoticeState,
     notice_phase,
 };
-pub use pause::{PAUSE_STEP_DOWN_PERCENT, Pause, PauseEvent, RESUME_LEAD_IN, Resume};
+pub use pause::{PAUSE_STEP_DOWN_PERCENT, Pause, PauseEvent, RESUME_LEAD_IN, Resume, stepped_down};
 pub use plan::{
     Block, MAX_REPEATS, MIN_REPEATS, Plan, RepeatGroup, Segment, SegmentKind, TargetSpec,
     TemplatePart, WorkoutId, WorkoutTemplate, build_plan, resolve_block,
@@ -61,7 +61,8 @@ pub use record::{
 };
 pub use ride::{Committed, Millis, RideId, RideLog, Sample};
 pub use scale::{
-    FtpScale, ResolvedTarget, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, ScaleStep, clamp_scale_n,
+    FtpScale, ResolvedTarget, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SCALE_STEP_MAX_D,
+    SCALE_STEP_MIN_D, ScaleStep, clamp_scale_n,
 };
 pub use setpoint::{
     AttemptOutcome, Fault, FaultClass, SetpointAttempt, SetpointMachine, SetpointState,

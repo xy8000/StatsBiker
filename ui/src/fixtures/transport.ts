@@ -53,10 +53,11 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
 /**
  * One fixture set: the static table plus the BE-06 ride commands (UI-22) so
  * the `?fixture=` dev route and the DOM tests can drive the live action wiring
- * without a core. `go` / `pause` / `resume` / `next_block` / `step_scale`
- * answer the set's own session snapshot (the fixture cannot advance state —
- * the paused and resuming sets pick their snapshot by `?fixture=`), and
- * `finish_ride` answers the finalised summary fixture.
+ * without a core. `go` / `pause` / `resume` / `next_block` / `step_scale` /
+ * `set_control_mode` / `notice_action` answer the set's own session snapshot
+ * (the fixture cannot advance state — the paused and resuming sets pick their
+ * snapshot by `?fixture=`), and `finish_ride` answers the finalised summary
+ * fixture.
  */
 function fixtureSet(session: unknown): Readonly<Record<string, unknown>> {
   return {
@@ -67,6 +68,8 @@ function fixtureSet(session: unknown): Readonly<Record<string, unknown>> {
     resume: session,
     next_block: session,
     step_scale: session,
+    set_control_mode: session,
+    notice_action: session,
     finish_ride: summaryFixture
   };
 }

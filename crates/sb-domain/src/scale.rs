@@ -23,6 +23,13 @@ pub const SCALE_MIN_N: i16 = -50;
 pub const SCALE_MAX_N: i16 = 100;
 /// The default stored start scale: 100 % (`n0 = 0`).
 pub const SCALE_DEFAULT_N: i16 = 0;
+/// The widest negative step count `d = n - n0` a ride can reach: from the top
+/// of the scale (`n0 = 100`) down to the floor (`n = -50`). A stored
+/// intervention carries this `d`, not the scale offset `n` (WKT-19, §8.9).
+pub const SCALE_STEP_MIN_D: i16 = SCALE_MIN_N - SCALE_MAX_N;
+/// The widest positive step count `d = n - n0` a ride can reach: from the
+/// floor of the scale (`n0 = -50`) up to the top (`n = 100`).
+pub const SCALE_STEP_MAX_D: i16 = SCALE_MAX_N - SCALE_MIN_N;
 
 /// The control refuses a value outside the range with the nearest valid one
 /// (the WKT-08 shape: a disabled control, never an error text).

@@ -167,6 +167,9 @@ export const preRideCheck = () => invoke<PreRideDto>("pre_ride_check");
 /** The two control modes the pre-ride check can carry or override (WKT-17). */
 export type GoControlMode = "erg" | "sim";
 
+/** The two fixed action slots of an actionable notice (ACT-02, NTC-04). */
+export type NoticeActionWord = "pause" | "sim";
+
 /**
  * Start the selected ride (tap 3, PLT-15, WKT-17): the shell writes the first
  * target, opens the ride record, publishes the running snapshot and starts
@@ -222,6 +225,33 @@ export const stepScale = (delta: number) =>
  */
 export const reopenNotice = (noticeId: string) =>
   invoke<SessionStateDto>("reopen_notice", { noticeId });
+
+/**
+ * Switch the running ride's control mode (WKT-18, DEV-08, §8.8; ACT-02's
+ * notice `Sim` slot makes the same switch). `sim` releases the ERG setpoint
+ * in one release — no further setpoint is written and the target stays on
+ * screen as a reference — and `erg` re-applies the plan's target at the
+ * effective FTP in force. Both record the `ModeSwitch` intervention and leave
+ * the ride's remembered start mode untouched. Resolves to the snapshot of the
+ * mode now in force; a trainer without simulation control refuses `sim`.
+ */
+export const setControlMode = (mode: GoControlMode) =>
+  invoke<SessionStateDto>("set_control_mode", { mode });
+
+/**
+ * Activate one of a notice's two fixed action slots (ACT-02, NTC-04, §9.7):
+ * `pause` applies the pause rule (clock frozen, 20 % hold, one `Pause`
+ * intervention) and `sim` switches the ride to SIM (one release, the target
+ * stays as a reference, one `ModeSwitch { to: sim }` intervention). Either
+ * action acknowledges the notice as the athlete's without closing it. A
+ * recoverable notice (no slots) and an unknown or resolved notice id are
+ * refused with a non-retryable `ErrorDto`.
+ *
+ * The Tauri command's parameters are `notice_id` and `action`, so the invoke
+ * payload is `{ noticeId, action }`.
+ */
+export const noticeAction = (noticeId: string, action: NoticeActionWord) =>
+  invoke<SessionStateDto>("notice_action", { noticeId, action });
 
 /**
  * End and finalise the running ride (WKT-22, DATA-02, PLT-16): the core
