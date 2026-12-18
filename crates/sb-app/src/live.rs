@@ -350,6 +350,7 @@ mod tests {
             power: power.map(watts),
             cadence_rpm: Some(90),
             heart_rate_bpm: None,
+            speed_kmh: None,
         }
     }
 
@@ -415,6 +416,7 @@ mod tests {
             power: Some(watts(200)),
             cadence_rpm: Some(90),
             heart_rate_bpm: Some(140),
+            speed_kmh: None,
         }];
         samples.push(sample(2, 3_000, "kickr", Some(205)));
         samples.push(sample(3, 4_000, "kickr", Some(210)));

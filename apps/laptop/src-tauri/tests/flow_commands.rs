@@ -1353,6 +1353,7 @@ fn deviation_sample() -> SampleTick {
         power: Some(Watt::new(185).unwrap()),
         cadence_rpm: Some(90),
         heart_rate_bpm: None,
+        speed_kmh: None,
     }
 }
 

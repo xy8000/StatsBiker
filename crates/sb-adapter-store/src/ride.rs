@@ -34,14 +34,15 @@ const INSERT_ROLE: &str = "INSERT INTO ride_device_roles (ride_id, device_id, or
      VALUES (?1, ?2, ?3, ?4)";
 
 const INSERT_SAMPLE: &str = "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, \
-     power_w, cadence_rpm, heart_rate_bpm) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)";
+     power_w, cadence_rpm, heart_rate_bpm, speed_kmh) \
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
 
 const INSERT_INTERVENTION: &str = "INSERT INTO ride_interventions (ride_id, at_ms, block_index, \
      kind, lead_in_ms, to_mode, step_count, effective_ftp_w, ended_by) \
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
 
 const SELECT_SAMPLE: &str = "SELECT seq, at_ms, device_id, metric, power_w, cadence_rpm, \
-     heart_rate_bpm FROM ride_samples WHERE ride_id = ?1 ORDER BY seq";
+     heart_rate_bpm, speed_kmh FROM ride_samples WHERE ride_id = ?1 ORDER BY seq";
 
 const SELECT_INTERVENTION: &str = "SELECT at_ms, block_index, kind, lead_in_ms, to_mode, \
      step_count, effective_ftp_w, ended_by FROM ride_interventions WHERE ride_id = ?1 \
@@ -108,6 +109,12 @@ fn flag_from_i64(column: &str, value: i64) -> Result<u8, PortError> {
 
 fn u8_from_i64(column: &str, value: i64) -> Result<u8, PortError> {
     u8::try_from(value).map_err(|_| corrupt(column, value))
+}
+
+/// Whole km/h: the column's CHECK bounds it to 0..=255, the domain field is a
+/// `u16` because that is what the port delivers (`SampleTick.speed_kmh`).
+fn u16_from_i64(column: &str, value: i64) -> Result<u16, PortError> {
+    u16::try_from(value).map_err(|_| corrupt(column, value))
 }
 
 impl SqliteStore {
@@ -275,6 +282,7 @@ struct RawSample {
     power_w: Option<i64>,
     cadence_rpm: Option<i64>,
     heart_rate_bpm: Option<i64>,
+    speed_kmh: Option<i64>,
 }
 
 impl RawSample {
@@ -303,6 +311,10 @@ impl RawSample {
             .heart_rate_bpm
             .map(|v| u8_from_i64("ride_samples.heart_rate_bpm", v))
             .transpose()?;
+        let speed_kmh = self
+            .speed_kmh
+            .map(|v| u16_from_i64("ride_samples.speed_kmh", v))
+            .transpose()?;
         Ok(Sample {
             seq,
             at: Millis::from_millis(self.at_ms),
@@ -310,6 +322,7 @@ impl RawSample {
             power,
             cadence_rpm,
             heart_rate_bpm,
+            speed_kmh,
         })
     }
 }
@@ -595,6 +608,7 @@ fn record_hash(record: &RideRecord) -> String {
         h.opt_u16("power", sample.power.map(Watt::value));
         h.opt_u8("cadence", sample.cadence_rpm);
         h.opt_u8("heart_rate", sample.heart_rate_bpm);
+        h.opt_u16("speed", sample.speed_kmh);
     }
     format!("fnv1a64:{:016x}", h.finish())
 }
@@ -751,6 +765,7 @@ fn insert_samples(tx: &Transaction<'_>, ride: &RideId, batch: &[Sample]) -> Resu
             sample.power.map(|w| i64::from(w.value())),
             sample.cadence_rpm.map(i64::from),
             sample.heart_rate_bpm.map(i64::from),
+            sample.speed_kmh.map(i64::from),
         ])
         .map_err(db_error)?;
     }
@@ -871,6 +886,7 @@ impl RideLogPort for SqliteStore {
                     power_w: row.get(4)?,
                     cadence_rpm: row.get(5)?,
                     heart_rate_bpm: row.get(6)?,
+                    speed_kmh: row.get(7)?,
                 })
             })
             .map_err(db_error)?;

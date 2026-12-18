@@ -7,8 +7,11 @@
 use std::time::Duration;
 
 use sb_app::{AppError, RideSession, pair};
-use sb_domain::{ControlMode, PauseEvent, RideHeader, RideId, StartModeSource, Target, Watt};
-use sb_ports::{Capabilities, PortError, TrainerPort};
+use sb_domain::{
+    ControlMode, DeviceId, Metric, Millis, PauseEvent, RideHeader, RideId, SourceId,
+    StartModeSource, Target, Watt,
+};
+use sb_ports::{Capabilities, PortError, SampleTick, TrainerPort};
 use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
 
 fn watts(v: u16) -> Watt {
@@ -99,6 +102,51 @@ fn one_setpoint_is_written_and_samples_are_appended_in_order() {
     assert!(ride.samples().windows(2).all(|w| w[0].at <= w[1].at));
     drop(ride);
     assert_eq!(trainer.last_write(), Some(watts(176)));
+}
+
+/// A speed reading arrives through the same port as every other metric and is
+/// appended as a sample carrying its value under `SourceId(device,
+/// Metric::Speed)` — the reading is recorded, not dropped at the use-case
+/// boundary (DEV-02, DATA-01, ADR-0009).
+#[test]
+fn a_speed_reading_is_appended_as_a_sample_with_its_value() {
+    let mut trainer = FakeTrainer::new(Capabilities {
+        control: true,
+        power: true,
+        ..Default::default()
+    });
+    trainer.samples.push_back(SampleTick {
+        source: SourceId::new(DeviceId::new("fake-csc"), Metric::Speed),
+        at: Millis::ZERO,
+        power: None,
+        cadence_rpm: None,
+        heart_rate_bpm: None,
+        speed_kmh: Some(34),
+    });
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(1_766_000_000_000);
+    let mut ride = session(&mut trainer, &mut log, &clock);
+
+    assert_eq!(ride.pump(10).unwrap(), 1);
+    let stored = ride.samples().to_vec();
+    drop(ride);
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].source.device.as_str(), "fake-csc");
+    assert_eq!(stored[0].source.metric, Metric::Speed);
+    assert_eq!(stored[0].speed_kmh, Some(34));
+    assert_eq!(
+        (
+            stored[0].power,
+            stored[0].cadence_rpm,
+            stored[0].heart_rate_bpm
+        ),
+        (None, None, None),
+        "a speed sample carries no other metric"
+    );
+    assert_eq!(
+        log.batches[0], stored,
+        "the same sample reached the durable append (NFR-02)"
+    );
 }
 
 #[test]

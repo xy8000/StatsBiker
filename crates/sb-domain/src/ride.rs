@@ -73,6 +73,16 @@ pub struct Sample {
     pub power: Option<Watt>,
     pub cadence_rpm: Option<u8>,
     pub heart_rate_bpm: Option<u8>,
+    /// Whole km/h from a speed-capable sensor (`SourceId(device,
+    /// Metric::Speed)`), exactly as the port delivered it (DEV-02, DEV-04,
+    /// DATA-01, ADR-0009).
+    ///
+    /// Recorded raw so a speed reading is a sample with its value and not a
+    /// valueless row; surfaced on no v0.1 screen and in no v0.1 average: the
+    /// live screen shows power, heart rate, cadence and the two remaining
+    /// times (LIVE-01) and the ride detail draws power and heart rate
+    /// (DATA-04).
+    pub speed_kmh: Option<u16>,
 }
 
 /// The append-only log of one ride, in memory. The durable copy is an adapter
@@ -180,6 +190,7 @@ mod tests {
             power: Some(Watt::new(200).unwrap()),
             cadence_rpm: Some(90),
             heart_rate_bpm: None,
+            speed_kmh: None,
         }
     }
 

@@ -30,6 +30,7 @@ fn sample(seq: u64) -> Sample {
         power: Some(watts(200 + seq as u16)),
         cadence_rpm: Some(90),
         heart_rate_bpm: Some(150),
+        speed_kmh: None,
     }
 }
 
