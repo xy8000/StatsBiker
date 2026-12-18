@@ -1595,3 +1595,95 @@ both return to the library). The follow-up adds the wide zone table group to
 `wideZoneColumnWidth`, the table's header, colgroup, rows and the `N.A.`
 path) and the per-zone average contract tests to
 `crates/sb-ipc/tests/summary_json.rs`.
+`tests/summary-screen-css.test.ts` (wide grid, 96 px stat cards, Done row) and
+`e2e/wide.spec.ts` (L04 at 1440 px: columns 368 | 760, 32 px stats, three
+uPlot axes without the notice rail, Done 200 × 44 at the right edge, Quit
+44 px; NFR-63 gate at 1200 / 1440 / 1920 px; Done and Quit both return to the
+library).
+
+## Live shell and guarded leave (UI-22)
+
+The production path is the live shell: `ui/src/ipc.ts` wraps every BE-06
+command (`capabilities`, `pair_trainer`, `home_state`, `workout_library`,
+`choose_workout`, `set_repeats`, `pre_ride_check`, `go`, `session_state`,
+`pause`, `resume`, `next_block`, `step_scale`, `finish_ride`, `ride_summary`,
+`save_settings`) and the default transport is the Tauri bridge. The fixture
+transport stays only for tests and the `?fixture=` dev route (it now also
+answers `go`, `pause`, `resume`, `next_block`, `step_scale` with the set's
+session snapshot and `finish_ride` with the summary fixture). `save_settings`
+now sends `{ patch }` — the Tauri command's parameter name — and its patch type
+is the generated `SaveSettingsDto`.
+
+The screens stay presenters: components and screens emit `sb-action`, and the
+app shell (`ui/src/app.ts`) owns the command dispatch — one command in flight
+at a time, the answer fed straight into the mounted screen:
+
+| Action | Command | Result |
+|---|---|---|
+| `GO` on 03 / L02 (`preRideCheck` → `go`) | `go` with `{ controlMode }` | routes to `workout` and seeds the screen with the returned running snapshot before the 100 ms poll takes over |
+| `Pause` (bar, notice slot) | `pause` | paused card with the frozen `elapsedMs` and the 20 % hold |
+| `Continue` (paused card) | `resume` | resuming card for the 5 s lead-in |
+| `Next` (bar) | `next_block` | next block's snapshot |
+| `scaleUp` / `scaleDown` (ScaleStepper, wide topbar) | `step_scale` with `{ delta: ±1 }` | recomputed target/effective FTP from the core |
+| `End workout` (paused card, LIVE-12 one tap) | `finish_ride` | finalises the ride once and routes to `summary` with the returned `SummaryDto` |
+| `leave` (guarded confirm, PLT-16) | `finish_ride` | same as `End workout`: the ride is saved, never discarded |
+| `ride_summary` (05 / L04 mount) | `ride_summary` | summary recomputed from the stored ride |
+| session stops running while `workout` is mounted | `ride_summary` | routes to `summary` as soon as the DTO resolves; stays put when no ride has finished yet |
+
+Wiring through the shell (not the screens) keeps the 100 ms poll and the route
+table in one place; the wrappers are the only `invoke()` callers and
+`window.__TAURI__` is still read only in `ipc.ts` (`ipc.test.ts` guards it).
+
+The guarded mid-workout leave (PLT-16, contract `DialogDanger`): the exit
+control is the wide `RideTopbar` glyph (action `exit`); on the compact layout
+the shell's `back` request on the `workout` route is the same leave request
+(no phone back control exists, LIVE-12 — the platform back gesture lands
+here). It opens one `DialogDanger` inside a `DialogShell` — attached only
+while it stands, so a ride that is not being left carries no dialog element
+(the wide "no dialog on the laptop" contract of UI-20/NTC-02 stays true):
+
+- copy: title `Leave workout?`, body "The ride keeps recording while you
+  decide — nothing is lost. Leaving ends the ride now, saves it and opens the
+  summary.", actions `Keep riding` (secondary) and `End ride` (primary);
+- nothing is sent to the core while the card stands: the poll keeps updating
+  the ride behind it, so the clock and recording continue; the card is a fixed
+  overlay over the real screen and moves nothing (NFR-27);
+- `Keep riding`, the scrim tap (`stay`) — the card closes, the ride keeps
+  recording, no command ran;
+- `End ride` — the screen emits `leave`; the shell calls `finish_ride` and
+  routes to `summary` with the answer (double taps issue one command).
+
+`DialogDanger` (`ui/src/components/DialogDanger.ts/.css`) is the contract
+master 406 × 190 (`cmp / dialog — danger`): head/title 18/600, body line
+15/400, the 1 px danger rule, the split action row (secondary left, primary
+right, both 48 px high per the master); its baseline entry is removed from
+`scripts/component-coverage-baseline.json`. The danger tone is the rule and
+the primary fill recoloured through the `--action-primary-*` group.
+
+Recorded conflicts / gaps (PR body):
+
+- LIVE-12 and DSN-14 make `End workout` one tap with no confirmation; PLT-16
+  and card UI-22 put the guarded `DialogDanger` on the exit control. Both hold:
+  `End workout` stays the one-tap end of the paused card (it calls
+  `finish_ride`), the guard fronts the mid-workout exit (`exit` / back).
+- BE-06 ships no command for the mid-workout ERG↔SIM switch (WKT-18) and none
+  for the notice `Sim` slot (ACT-02), so those two actions are still emitted
+  but not wired. The pre-ride override is wired: the GO detail's `controlMode`
+  travels into `invoke("go", { controlMode })` (BE-06 follow-up, PR #81).
+- `SessionStateDto.state` has only `idle`/`selected`/`running` (no
+  `finished`), so a natural session end is observed as the poll leaving
+  `running`; the shell then asks `ride_summary` and routes when it resolves.
+
+Tests: `src/components/DialogDanger.test.ts` (anatomy order, split row,
+catalogue defaults, hidden slots, action names, stylesheet contract),
+`src/screens/Workout.test.ts` (guard open from exit/requestExit, cancel via
+`Keep riding` and scrim tap, confirm emits `leave`, card stays up over poll
+updates, wide topbar exit opens it without forwarding), `src/app-live.test.ts`
+(the five routes rendered from a transport stubbed at the command boundary —
+not the fixture table — with every ride command in sequence, the wide and
+compact leave guards, cancel keeping the ride, confirm finalising once and
+opening the summary, the session-finished transition and its no-summary
+fallback), `src/fixtures/transport.test.ts` (fixture answers for the ride
+commands), `tests/…` CSS contracts and `e2e/leave.spec.ts` (wide exit →
+dialog → cancel → confirm → summary; compact back request; NFR-63 layout gate
+at 1440 and 390 px).

@@ -1,0 +1,101 @@
+/* cmp / dialog — danger -> DialogDanger
+ *
+ * Master 406 x 190 (component-inventory "cmp / dialog — rebuilt 2026-12-13"):
+ * the card on color.bg.raised with radius.lg and a 1 px color.border.subtle
+ * outline; head with the title 18/600, the one body line 15/400 on
+ * color.text.secondary, the 1 px tone rule (color.status.danger) and the
+ * split action row (secondary left, danger-filled primary right, 8 px apart,
+ * each filling half the row). The anatomy is identical to DialogForm's card —
+ * only the rule and the primary fill carry the danger tone.
+ *
+ * Fluid width: the card grows to the master's 406 px at the laptop and fills
+ * the phone column (358 at 390 with the screen's 16 px inset) — the scrim and
+ * the inset belong to the calling screen (or DialogShell). The geometry
+ * literals (18/24/30 padding, 40 body box, 6/15 rule margins, 190 card
+ * minimum) are the master's drawn figures; 24 is --space-5.
+ *
+ * [hidden] is honoured explicitly for the collapsed body line and buttons.
+ */
+
+.sb-dialog-danger {
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  max-inline-size: 406px;
+  min-inline-size: 0;
+  /* The master's card box: 18 top + 24 head + 8 gap + 40 body + 6 gap +
+   * 1 rule + 15 gap + 48 actions + 30 bottom = 190. */
+  min-block-size: 190px;
+  padding: 18px var(--space-5) 30px;
+  background-color: var(--color-bg-raised);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  color: var(--color-text-primary);
+}
+
+.sb-dialog-danger [hidden] {
+  display: none;
+}
+
+.sb-dialog-danger__head {
+  display: flex;
+  align-items: flex-start;
+  min-inline-size: 0;
+}
+
+.sb-dialog-danger__title {
+  margin: 0;
+  min-inline-size: 0;
+  font-size: var(--type-title-section);
+  font-weight: 600;
+  /* 24 px line box over the 18 px section-title step. */
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-dialog-danger__body {
+  margin: var(--space-2) 0 0;
+  min-block-size: 40px;
+  font-size: var(--type-body);
+  font-weight: 400;
+  /* type.body 15/22 (style-guide §3). */
+  line-height: 1.4667;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The 1 px tone rule under the body line: the danger fill of the master. */
+.sb-dialog-danger__rule {
+  flex: 0 0 auto;
+  block-size: 1px;
+  margin-block: 6px 15px;
+  background-color: var(--color-status-danger);
+}
+
+.sb-dialog-danger__actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-block-start: auto;
+}
+
+.sb-dialog-danger__actions > * {
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+
+/* The master's action row: each button is 48 px high (component-inventory
+ * btn box 171 x 48); the shared .sb-button's 40 px analysis box would sit
+ * under the 44 px NFR-63 floor without its pseudo-element expansion. */
+.sb-dialog-danger sb-button-primary,
+.sb-dialog-danger sb-button-secondary {
+  min-block-size: 48px;
+}
+
+/* The danger tone of the primary action: the nested ButtonPrimary keeps its
+ * emphasis from the --action-primary-* group, recoloured to the danger token
+ * (the master paints btn-2 in #FF6B6B with the on-brand label). */
+.sb-dialog-danger sb-button-primary {
+  --action-primary-fill: var(--color-status-danger);
+  --action-primary-border: 1px solid var(--color-status-danger);
+}

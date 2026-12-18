@@ -49,6 +49,12 @@ describe("fixture transport", () => {
       "choose_workout",
       "set_repeats",
       "pre_ride_check",
+      "go",
+      "pause",
+      "resume",
+      "next_block",
+      "step_scale",
+      "finish_ride",
       "save_settings",
       "ride_summary"
     ]);
@@ -140,7 +146,7 @@ describe("fixture transport", () => {
 
     // The laptop L02 save answer (UI-19): the changed athlete values come
     // back with the effective FTP the check re-renders.
-    const saved = (await transport("save_settings", { ftpW: 230 })) as PreRideDto;
+    const saved = (await transport("save_settings", { patch: { ftpW: 230 } })) as PreRideDto;
     expect(saved.ftpW).toBe(230);
     expect(saved.startScalePercent).toBe(105);
     expect(saved.effectiveFtpW).toBe(242);
@@ -252,10 +258,29 @@ describe("fixture transport", () => {
     expect(toned.plan?.blocks[1]?.label).toBe(plain.plan?.blocks[1]?.label);
   });
 
+  it("answers the BE-06 ride commands from the set (UI-22): snapshot for the ride, summary for finish", async () => {
+    const transport = createFixtureTransport("default");
+    const session = (await transport("session_state")) as SessionStateDto;
+
+    for (const command of ["go", "pause", "resume", "next_block", "step_scale"]) {
+      const snapshot = (await transport(command)) as SessionStateDto;
+      expect(snapshot, command).toEqual(session);
+    }
+
+    const paused = createFixtureTransport("paused");
+    const pausedSession = (await paused("pause")) as SessionStateDto;
+    expect(pausedSession.paused).toBe(true);
+    expect(pausedSession.elapsedMs).toBe(2_250_000);
+
+    const summary = (await transport("finish_ride")) as SummaryDto;
+    expect(summary.finalised).toBe(true);
+    expect(summary.rideId).toBe(session.rideId);
+  });
+
   it("rejects a command without a fixture as a non-retryable ErrorDto", async () => {
     const transport = createFixtureTransport("default");
-    await expect(transport("finish_ride")).rejects.toEqual({
-      message: "no fixture for command: finish_ride",
+    await expect(transport("no_such_command")).rejects.toEqual({
+      message: "no fixture for command: no_such_command",
       retryable: false
     });
   });

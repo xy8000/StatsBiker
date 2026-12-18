@@ -166,22 +166,75 @@ export const setRepeats = (count: number) =>
  */
 export const preRideCheck = () => invoke<PreRideDto>("pre_ride_check");
 
+/** The two control modes the pre-ride check can carry or override (WKT-17). */
+export type GoControlMode = "erg" | "sim";
+
+/**
+ * Start the selected ride (tap 3, PLT-15, WKT-17): the shell writes the first
+ * target, opens the ride record, publishes the running snapshot and starts
+ * its 1 Hz tick thread. Resolves to that running snapshot so the 04 Workout
+ * screen renders it before the first 100 ms `session_state` poll lands.
+ *
+ * The pre-ride control-mode override (`controlMode` on the GO action, WKT-17)
+ * travels as `{ controlMode }`: omitting it starts in the carried mode, a mode
+ * equal to the carried one is recorded as source `carried`, a different one as
+ * `override` (BE-06 follow-up, PR #81).
+ */
+export const go = (controlMode?: GoControlMode) =>
+  invoke<SessionStateDto>("go", controlMode === undefined ? {} : { controlMode });
+
+/**
+ * Pause the running ride (LIVE-12): the core steps the target to a hard
+ * 20 % and freezes the clock; the answer is the paused snapshot.
+ */
+export const pause = () => invoke<SessionStateDto>("pause");
+
+/**
+ * Resume the paused ride (LIVE-12): the full target is restored at once and
+ * the core runs the 5 s lead-in outside the workout clock; the answer is the
+ * resuming snapshot (`inLeadIn`).
+ */
+export const resume = () => invoke<SessionStateDto>("resume");
+
+/**
+ * Advance to the next block (WKT-12): forward only, refused by the core on
+ * the last block with a non-retryable ErrorDto.
+ */
+export const nextBlock = () => invoke<SessionStateDto>("next_block");
+
+/**
+ * One press of the in-ride scale stepper (WKT-29, NFR-59): `delta` is +1 or
+ * -1 percent step; the core bounds the scale to 50–200 % and answers with the
+ * snapshot carrying the recomputed target and effective FTP.
+ */
+export const stepScale = (delta: number) =>
+  invoke<SessionStateDto>("step_scale", { delta });
+
+/**
+ * End and finalise the running ride (WKT-22, DATA-02, PLT-16): the core
+ * finalises the stored record once, stops its tick thread and answers with
+ * the summary computed from the ride. Idempotent — a second call returns the
+ * same finalisation. The summary screen's `ride_summary` read recomputes the
+ * same summary from the stored record.
+ */
+export const finishRide = () => invoke<SummaryDto>("finish_ride");
+
 /**
  * Write the athlete values the laptop check edits (UI-19, PLT-15: the laptop
  * check is the one edit surface, one stored value behind both clients) and
- * get the rebuilt pre-ride DTO back.
+ * get the rebuilt pre-ride DTO back. A partial patch of the FTP in watts and
+ * the stored start scale in percent (at least one value set), typed as the
+ * generated `SaveSettingsDto` of BE-06 (`{ ftpW?: number; startScalePercent?:
+ * number }`). The core recomputes `effectiveFtpW` and `ftpIsDefault` from the
+ * stored values, so the screen re-renders from this answer and computes
+ * nothing itself (ADR-0006).
  *
- * Contract (`save_settings`, BE-06): the request is the generated
- * `SaveSettingsDto` — a partial patch of `ftpW` (base FTP in whole watts,
- * bounded by the rebuilt `PreRideDto`'s `ftpMinW`/`ftpMaxW`) and
- * `startScalePercent` (the stored start scale as an integer percentage,
- * 100 = base FTP; the core stores it as the offset `n0 = percent - 100`), at
- * least one set. The answer is the rebuilt `PreRideDto`: the core recomputes
- * `effectiveFtpW` and `ftpIsDefault` from the stored values, so the screen
- * re-renders from this answer and computes nothing itself (ADR-0006).
+ * The Tauri command's parameter is named `patch` (BE-06's `save_settings`
+ * takes `patch: SaveSettingsDto`), so the invoke payload is `{ patch }`, not
+ * the fields spread at the top level.
  */
 export const saveSettings = (patch: SaveSettingsDto) =>
-  invoke<PreRideDto>("save_settings", { ...patch });
+  invoke<PreRideDto>("save_settings", { patch });
 
 /**
  * The ride summary read (UI-15; WKT-23, RC-03): the statistics, the seven

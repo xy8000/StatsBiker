@@ -392,6 +392,14 @@
   z-index: 2;
 }
 
+/* The guarded mid-workout leave (UI-22, PLT-16): the DialogDanger in a
+ * DialogShell — the same fixed scrim + centred card frame as the notice
+ * dialog. It sits above the DSN-14 pause scrim and the notice dialog, so the
+ * exit request always surfaces the guard over the recording ride. */
+.sb-screen-workout .sb-screen-workout__leave-shell {
+  z-index: 3;
+}
+
 /* ---- wide L03 Ride composition (UI-20) ----------------------------------
  * laptop-screens.md L03 / laptop-ride-brief §3: the ride owns the full canvas
  * (no nav rail, no ScreenHeader). Regions in fixed order: the 64 px

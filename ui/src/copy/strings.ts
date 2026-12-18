@@ -166,6 +166,15 @@ export const strings = {
       primary: "Primary",
       secondary: "Cancel"
     },
+    // cmp / dialog — danger — the master's sample texts (UI-22): the one line
+    // of consequence under the title and the split row's two action labels
+    // (secondary Cancel left, primary right). No close control on this master.
+    dialogDanger: {
+      title: "Dialog title",
+      body: "One line of consequence.",
+      primary: "Primary",
+      secondary: "Cancel"
+    },
     // cmp / scale-stepper — the in-ride scale control of WKT-29 (UI-13): the
     // master's sample label `SCALE`, the unit `%` and the two glyphs. The
     // value is a number from the DTO, so the catalogue holds no numeric copy;
@@ -541,6 +550,17 @@ export const strings = {
       target: "TARGET",
       enforcedInErg: "ENFORCED IN ERG",
       notEnforced: "NOT ENFORCED",
+      // The guarded mid-workout leave (UI-22, PLT-16): the `DialogDanger` the
+      // exit control opens. It warns, names what happens to the ride (it keeps
+      // recording while the dialog is open; confirming ends and saves it and
+      // opens the summary — no ride is discarded) and offers the cancel and
+      // the confirm labels.
+      leave: {
+        title: "Leave workout?",
+        body: "The ride keeps recording while you decide — nothing is lost. Leaving ends the ride now, saves it and opens the summary.",
+        stay: "Keep riding",
+        end: "End ride"
+      },
       // The wide L03 Ride composition (UI-20; LIVE-02, LIVE-03, NTC-02): the
       // laptop power cell label, the chart panel's label and axis unit, the
       // two-state window switch (`10 min` | `Whole ride`, LIVE-02) with its

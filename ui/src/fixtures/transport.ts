@@ -49,26 +49,47 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   ride_summary: summaryFixture
 };
 
+/**
+ * One fixture set: the static table plus the BE-06 ride commands (UI-22) so
+ * the `?fixture=` dev route and the DOM tests can drive the live action wiring
+ * without a core. `go` / `pause` / `resume` / `next_block` / `step_scale`
+ * answer the set's own session snapshot (the fixture cannot advance state —
+ * the paused and resuming sets pick their snapshot by `?fixture=`), and
+ * `finish_ride` answers the finalised summary fixture.
+ */
+function fixtureSet(session: unknown): Readonly<Record<string, unknown>> {
+  return {
+    ...DEFAULT_TABLE,
+    session_state: session,
+    go: session,
+    pause: session,
+    resume: session,
+    next_block: session,
+    step_scale: session,
+    finish_ride: summaryFixture
+  };
+}
+
 const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
-  default: DEFAULT_TABLE,
+  default: fixtureSet(sessionStateFixture),
   // The notice set (UI-14, NTC-01..NTC-04): the same ride with one actionable
   // warning notice raised at the fixture's elapsed time and standing — the 04
   // Workout notice dialog open with the full 8 s on its caption and the
   // standing status row in the gauge's free lower band behind it. Used by the
   // notice box-stability measurement (NFR-27) and the PW-01 harness.
-  notice: { ...DEFAULT_TABLE, session_state: sessionStateNoticeFixture },
+  notice: fixtureSet(sessionStateNoticeFixture),
   // The DSN-14 paused card (UI-13): the same frozen ride at 37:30 with
   // `paused` set and the 20 % written target (41 W). The PW-01 six-width gate
   // measures the paused overlay from this set (ui/e2e/workout-paused.spec.ts).
-  paused: { ...DEFAULT_TABLE, session_state: sessionStatePausedFixture },
+  paused: fixtureSet(sessionStatePausedFixture),
   // The DSN-14 resuming card (`inLeadIn`): the frozen figure, the 5 s lead-in
   // at 3 s remaining (3 of 5 segments lit) and the full target restored.
-  resuming: { ...DEFAULT_TABLE, session_state: sessionStateResumingFixture },
+  resuming: fixtureSet(sessionStateResumingFixture),
   // The interval tones fixture (UI-17, WKT-21): the same ride whose snapshot
   // carries one interval's `countdownStart` and its `intervalBoundary`, so the
   // tones e2e proves the poll → tone wiring in a real browser (4 short beeps
   // then the long boundary beep, each signal consumed once).
-  tones: { ...DEFAULT_TABLE, session_state: sessionStateTonesFixture }
+  tones: fixtureSet(sessionStateTonesFixture)
 };
 
 export function isFixtureSetName(value: string): value is FixtureSetName {

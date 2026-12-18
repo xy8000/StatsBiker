@@ -55,9 +55,18 @@
 // domain figure (ADR-0006) — the numbers are the DTO's, the strings are the
 // catalogue, the timers are the core's (the screen owns no clock of its own,
 // so a frozen figure stays frozen). The control actions are announced as
-// `sb-action`: the live command wiring (pause, resume, next_block,
-// step_scale, finish_ride and the mid-workout mode switch) arrives with
-// BE-06/UI-22, and the guarded mid-workout exit with UI-22.
+// `sb-action` and the shell answers them with the BE-06 command wrappers
+// (UI-22): `pause`, `resume`, `next`, the `step_scale` presses and `end` /
+// `leave` (finish_ride → summary). The mid-workout mode switch and the notice
+// `Sim` slot still have no shell command (recorded follow-up on BE-06).
+//
+// The guarded mid-workout leave (UI-22, PLT-16): the exit control (the wide
+// RideTopbar glyph, the shell's back request on this route) opens one
+// `DialogDanger` inside a `DialogShell` — it warns and names what will happen
+// to the ride, sends nothing to the core while it stands (the ride keeps
+// recording, the poll keeps updating the screen behind it), then `Keep
+// riding` closes it and `End ride` emits `leave` for the shell to finalise
+// the ride with `finish_ride` and open the summary. No ride is discarded.
 //
 // The interval tones (UI-17; WKT-21, NTC-03, NFR-29): every poll's
 // `live.signals` and `live.notices` go to the tone module (`ui/src/lib/tone.ts`)
@@ -85,8 +94,8 @@
 //     for a fresh announcement occurrence (one `sb-action { name: "reopen",
 //     noticeId }` re-emit); its scrim tap (`dismiss`) closes the dialog for
 //     that occurrence only, and the badge reopens a running announcement.
-//     No ipc.ts wrapper is added: the reopen command wiring arrives with
-//     BE-06/UI-22.
+//     The standing-row `reopen` request is emitted for the shell; BE-06 has
+//     no reopen command yet (recorded follow-up).
 //
 // The wide L03 Ride composition (UI-20; `data-layout="wide"` when
 // ScreenContext.wide — the same screen module, the same DTO and the same
@@ -151,6 +160,7 @@ import { ButtonPrimary } from "../components/ButtonPrimary";
 import { ButtonSecondary } from "../components/ButtonSecondary";
 import { ChartPanel } from "../components/ChartPanel";
 import { CurrentBlock } from "../components/CurrentBlock";
+import { DialogDanger } from "../components/DialogDanger";
 import { DialogForm } from "../components/DialogForm";
 import { DialogShell } from "../components/DialogShell";
 import { Notice } from "../components/Notice";
@@ -192,7 +202,7 @@ import { RideHeader } from "../ride/RideHeader";
 import { ZoneProgressBar } from "../ride/ZoneProgressBar";
 import type { ScreenContext } from "./screen";
 
-/** The sb-action names the workout screen emits or forwards (UI-13, UI-14, UI-20). */
+/** The sb-action names the workout screen emits or forwards (UI-13, UI-14, UI-20, UI-22). */
 export const WORKOUT_ACTIONS = {
   notice: "notice",
   reopen: "reopen",
@@ -206,7 +216,12 @@ export const WORKOUT_ACTIONS = {
   scaleUp: "scaleUp",
   mode: "mode",
   exit: "exit",
-  window: "window"
+  window: "window",
+  // The guarded mid-workout leave (UI-22, PLT-16): `exit` opens the
+  // DialogDanger, `stay` closes it without touching the ride and `leave` is
+  // the confirm the shell answers with `finish_ride` → summary.
+  stay: "stay",
+  leave: "leave"
 } as const;
 
 /** The five segments of the DSN-14 lead-in track. */
@@ -644,6 +659,8 @@ interface WorkoutParts {
   leadInSegments: HTMLSpanElement[];
   noticeShell: DialogShell;
   noticeDialog: NoticeDialog;
+  leaveShell: DialogShell;
+  leaveDialog: DialogDanger;
 }
 
 /** The wide L03 Ride elements (UI-20): the Laptop-shell-free full-screen block. */
@@ -757,6 +774,10 @@ export class ScreenWorkout extends SbElement {
   // slot) — the same occurrence never reopens by itself, a fresh one does.
   #noticeKey = "";
   #noticeDismissedKey = "";
+  // The guarded mid-workout leave (UI-22, PLT-16): the exit control opens the
+  // DialogDanger; while it stands the ride keeps recording (the poll runs on,
+  // no command is sent) until the athlete confirms or cancels.
+  #leaveOpen = false;
   // The wide L03 composition (UI-20): the layout flag, its elements and the
   // chart's window mode (the screen owns it — the graph is stateless). The
   // live trace comes from the read DTO (`live.graph.samples`), not a buffer.
@@ -819,6 +840,23 @@ export class ScreenWorkout extends SbElement {
   /** The control mode in force on screen: the pending override, else the DTO's. */
   get controlMode(): ControlMode {
     return this.#modeOverride ?? modeOf(this.#dto);
+  }
+
+  /** True while the guarded mid-workout leave dialog stands (UI-22, PLT-16). */
+  get leaveOpen(): boolean {
+    return this.#leaveOpen;
+  }
+
+  /**
+   * Open the guarded mid-workout leave dialog (UI-22, PLT-16). The exit
+   * control (the wide RideTopbar glyph, the shell's back request) calls this;
+   * nothing is sent to the core, so the ride keeps recording behind the card
+   * until the athlete confirms (`leave`) or cancels (`stay`).
+   */
+  requestExit(): void {
+    if (this.#leaveOpen) return;
+    this.#leaveOpen = true;
+    this.requestRender();
   }
 
   protected render(): void {
@@ -1029,6 +1067,28 @@ export class ScreenWorkout extends SbElement {
     parts.scrim.hidden = !overlay;
     if (overlay) this.renderPauseCard(parts, dto, live, resuming);
     else parts.leadIn.hidden = true;
+
+    // The guarded mid-workout leave (UI-22, PLT-16): the DialogDanger over the
+    // real screen. No command is sent while it stands, so the poll keeps
+    // updating the ride behind it (it keeps recording) until confirm or
+    // cancel — cancel simply closes the card and the clock carries on. The
+    // shell is attached only while the guard stands, so a ride that is not
+    // being left carries no dialog element at all (the wide L03 "no dialog on
+    // the laptop" contract, NTC-02).
+    if (this.#leaveOpen) {
+      parts.leaveDialog.applyProps({
+        title: t("screens.workout.leave.title"),
+        body: t("screens.workout.leave.body"),
+        secondaryLabel: t("screens.workout.leave.stay"),
+        secondaryName: WORKOUT_ACTIONS.stay,
+        primaryLabel: t("screens.workout.leave.end"),
+        primaryName: WORKOUT_ACTIONS.leave
+      });
+      if (parts.leaveShell.parentElement !== this) this.append(parts.leaveShell);
+      parts.leaveShell.hidden = false;
+    } else {
+      parts.leaveShell.remove();
+    }
 
     // The wide L03 block (UI-20) renders from the same DTO pass.
     if (this.#wide) this.renderWide(dto, live, freeRide);
@@ -1289,6 +1349,7 @@ export class ScreenWorkout extends SbElement {
     if (!freeRide) children.push(parts.band);
     // The notice shell sits before the DSN-14 scrim, so the pause scrim stays
     // the screen's last layer; both are fixed overlays (z-index in Workout.css).
+    // The guarded-leave shell (UI-22) is attached only while it stands.
     children.push(parts.actions, parts.noticeShell, parts.scrim);
     this.replaceChildren(...children);
   }
@@ -1612,6 +1673,18 @@ export class ScreenWorkout extends SbElement {
     const noticeDialog = document.createElement("sb-notice-dialog") as NoticeDialog;
     noticeShell.cardSlot.append(noticeDialog);
 
+    // The guarded mid-workout leave (UI-22, PLT-16): the DialogDanger inside a
+    // DialogShell — the same fixed scrim + centred card frame as the notice
+    // dialog, so opening it never reflows the ride behind (NFR-27). Hidden
+    // until the exit control asks for it; the scrim tap is a cancel (`stay`).
+    const leaveShell = document.createElement("sb-dialog-shell") as DialogShell;
+    leaveShell.classList.add("sb-screen-workout__leave-shell");
+    leaveShell.hidden = true;
+    leaveShell.dismissName = WORKOUT_ACTIONS.stay;
+
+    const leaveDialog = document.createElement("sb-dialog-danger") as DialogDanger;
+    leaveShell.cardSlot.append(leaveDialog);
+
     this.#parts = {
       top,
       header,
@@ -1640,7 +1713,9 @@ export class ScreenWorkout extends SbElement {
       leadIn,
       leadInSegments,
       noticeShell,
-      noticeDialog
+      noticeDialog,
+      leaveShell,
+      leaveDialog
     };
     return this.#parts;
   }
@@ -1656,8 +1731,33 @@ export class ScreenWorkout extends SbElement {
     const name = (detail as { name?: unknown }).name;
 
     switch (name) {
+      case WORKOUT_ACTIONS.exit:
+        // The exit control (the wide RideTopbar glyph, the shell's back
+        // request) never leaves or ends the ride by itself: it opens the
+        // guarded DialogDanger (UI-22, PLT-16) over the recording ride.
+        event.stopPropagation();
+        this.requestExit();
+        break;
+      case WORKOUT_ACTIONS.stay:
+        // Cancel of the guarded leave (or a scrim tap on its shell): the card
+        // closes and the ride goes on recording — no command is sent.
+        event.stopPropagation();
+        if (this.#leaveOpen) {
+          this.#leaveOpen = false;
+          this.requestRender();
+        }
+        break;
+      case WORKOUT_ACTIONS.leave:
+        // Confirm of the guarded leave: hand the finish request to the shell,
+        // which calls `finish_ride` (no ride is discarded — it is finalised)
+        // and routes to the summary once the summary DTO is available.
+        event.stopPropagation();
+        this.emit("sb-action", { name: WORKOUT_ACTIONS.leave });
+        break;
       case WORKOUT_ACTIONS.end:
-        // LIVE-12: one tap, no confirmation, lands on the summary.
+        // LIVE-12: one tap in the paused card, no confirmation, lands on the
+        // summary; the shell finalises the ride with `finish_ride` first
+        // (UI-22) and navigates when the summary DTO is available.
         this.emit("sb-action", { name: WORKOUT_ACTIONS.end, route: ROUTE_SUMMARY });
         break;
       case WORKOUT_ACTIONS.mode: {
@@ -1771,6 +1871,18 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
 export function update(dto: unknown): void {
   if (active === null) return;
   if (typeof dto === "object" && dto !== null) active.dto = dto as SessionStateDto;
+}
+
+/**
+ * Ask the mounted workout screen for the guarded mid-workout leave dialog
+ * (UI-22, PLT-16): the shell's `back` path on the workout route calls this
+ * instead of navigating, so leaving a recording ride always goes through the
+ * DialogDanger. Returns false when no workout screen is mounted.
+ */
+export function requestExit(): boolean {
+  if (active === null) return false;
+  active.requestExit();
+  return true;
 }
 
 /** Remove everything mount created; a late poll answer finds no active screen. */

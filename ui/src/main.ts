@@ -50,6 +50,8 @@ import "./components/ScaleStepper";
 import "./components/Notice";
 import "./components/NoticeDialog";
 import "./components/DialogShell";
+// The guarded mid-workout leave dialog (UI-22, PLT-16): cmp / dialog — danger.
+import "./components/DialogDanger";
 // The zone distribution furniture of 05 Summary (UI-15, WKT-23, ANA-11): the
 // zone table row and the chart key item.
 import "./components/ZoneRow";
