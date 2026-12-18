@@ -5,10 +5,11 @@
 //! transaction at open. `journal_mode = WAL` and `synchronous = FULL` give the
 //! NFR-02/NFR-32/NFR-33 durability point a write returns from.
 //!
-//! v0.1 ships migration 1 (the athlete-settings table). BE-03 moves the ride
-//! record into this same database with migration 2 and BE-24 adds planned
-//! entries; each is a new numbered `migrations/NNNN_*.sql` file plus an entry
-//! in [`MIGRATIONS`]. A shipped migration is never edited.
+//! v0.1 ships migration 1 (the athlete-settings table) and migration 2 (the
+//! insert-only ride record: header, devices, interventions and samples);
+//! BE-24 adds planned entries with migration 3. Each is a new numbered
+//! `migrations/NNNN_*.sql` file plus an entry in [`MIGRATIONS`]. A shipped
+//! migration is never edited.
 //!
 //! PLT-09's full migration surface is v0.4; the runner here is the minimal v0.1
 //! form the operator asked for (Q20): numbered, transactional, version-checked.
@@ -31,16 +32,23 @@ struct Migration {
 
 /// The numbered migrations in order. Appending a migration means a new entry
 /// with the next version and a new SQL file; versions are contiguous from 1.
-const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    sql: include_str!("../migrations/0001_settings.sql"),
-}];
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: include_str!("../migrations/0001_settings.sql"),
+    },
+    Migration {
+        version: 2,
+        sql: include_str!("../migrations/0002_ride_record.sql"),
+    },
+];
 
 /// The local store's database handle.
 ///
 /// Holds the SQLite connection: athlete settings live in its `settings` table
-/// behind [`SettingsPort`](sb_ports::SettingsPort) (BE-01), and BE-03 adds the
-/// insert-only ride tables to the same handle behind `RideLogPort`.
+/// behind [`SettingsPort`](sb_ports::SettingsPort) (BE-01), and the ride record
+/// lives in the insert-only ride tables behind
+/// [`RideLogPort`](sb_ports::RideLogPort) (BE-03).
 pub struct SqliteStore {
     conn: Connection,
 }
@@ -62,6 +70,8 @@ impl SqliteStore {
         conn.pragma_update(None, "journal_mode", "WAL")
             .map_err(db_error)?;
         conn.pragma_update(None, "synchronous", "FULL")
+            .map_err(db_error)?;
+        conn.pragma_update(None, "foreign_keys", "ON")
             .map_err(db_error)?;
         migrate(&mut conn)?;
         Ok(Self { conn })

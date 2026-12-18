@@ -1,0 +1,895 @@
+//! The SQLite ride-record adapter (BE-03, Q20, ADR-0004, ADR-0007).
+//!
+//! One ride is one header row plus its device list, role assignment,
+//! intervention rows and sample rows (migration 2). The tables are insert-only
+//! — the schema's triggers refuse every UPDATE and DELETE — and one
+//! `RideLogPort::append`, `open_ride` or `append_intervention` call is one
+//! SQLite transaction that returns after commit (`synchronous = FULL`). A
+//! corrupt or future-versioned header is a loud [`PortError::Store`], never a
+//! silent read.
+
+use rusqlite::{OptionalExtension, Transaction, params};
+use sb_domain::{
+    ControlMode, DeviceId, DeviceRole, EndedBy, InterventionKind, Metric, Millis,
+    RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideHeader, RideId, RideIntervention, RideRecord,
+    SCALE_MAX_N, SCALE_MIN_N, Sample, SourceId, StartModeSource, Watt,
+};
+use sb_ports::{Committed, Finalised, PortError, RideLogPort};
+
+use crate::db::{SqliteStore, db_error};
+
+const SELECT_HEADER: &str = "SELECT ride_id, schema_version, started_at_ms, base_ftp_w, \
+     start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
+     start_mode_source FROM ride_headers WHERE ride_id = ?1";
+
+const INSERT_HEADER: &str = "INSERT INTO ride_headers (ride_id, schema_version, started_at_ms, \
+     base_ftp_w, start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
+     start_mode_source) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)";
+
+const INSERT_DEVICE: &str = "INSERT INTO ride_devices (ride_id, ordinal, device_id, device_name) \
+     VALUES (?1, ?2, ?3, ?4)";
+
+const INSERT_ROLE: &str = "INSERT INTO ride_device_roles (ride_id, device_id, ordinal, role) \
+     VALUES (?1, ?2, ?3, ?4)";
+
+const INSERT_SAMPLE: &str = "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, \
+     power_w, cadence_rpm, heart_rate_bpm) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)";
+
+const INSERT_INTERVENTION: &str = "INSERT INTO ride_interventions (ride_id, at_ms, block_index, \
+     kind, lead_in_ms, to_mode, step_count, effective_ftp_w, ended_by) \
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
+
+const SELECT_SAMPLE: &str = "SELECT seq, at_ms, device_id, metric, power_w, cadence_rpm, \
+     heart_rate_bpm FROM ride_samples WHERE ride_id = ?1 ORDER BY seq";
+
+const SELECT_INTERVENTION: &str = "SELECT at_ms, block_index, kind, lead_in_ms, to_mode, \
+     step_count, effective_ftp_w, ended_by FROM ride_interventions WHERE ride_id = ?1 \
+     ORDER BY id";
+
+fn corrupt(column: &str, value: impl std::fmt::Display) -> PortError {
+    PortError::Store(format!("corrupt ride record {column}: {value}"))
+}
+
+fn metric_word(metric: Metric) -> &'static str {
+    match metric {
+        Metric::Power => "power",
+        Metric::Cadence => "cadence",
+        Metric::HeartRate => "heart_rate",
+        Metric::Speed => "speed",
+    }
+}
+
+fn parse_metric(value: &str) -> Option<Metric> {
+    match value {
+        "power" => Some(Metric::Power),
+        "cadence" => Some(Metric::Cadence),
+        "heart_rate" => Some(Metric::HeartRate),
+        "speed" => Some(Metric::Speed),
+        _ => None,
+    }
+}
+
+fn u64_to_i64(value: u64, column: &str) -> Result<i64, PortError> {
+    i64::try_from(value).map_err(|_| PortError::Store(format!("ride record {column} is too large")))
+}
+
+fn watt_from_i64(column: &str, value: i64) -> Result<Watt, PortError> {
+    let value = u16::try_from(value).map_err(|_| corrupt(column, value))?;
+    Watt::new(value).map_err(|_| corrupt(column, value))
+}
+
+fn scale_from_i64(column: &str, value: i64) -> Result<i16, PortError> {
+    let value = i16::try_from(value).map_err(|_| corrupt(column, value))?;
+    if !(SCALE_MIN_N..=SCALE_MAX_N).contains(&value) {
+        return Err(corrupt(column, value));
+    }
+    Ok(value)
+}
+
+fn flag_from_i64(column: &str, value: i64) -> Result<u8, PortError> {
+    u8::try_from(value)
+        .ok()
+        .filter(|v| *v > 0)
+        .ok_or_else(|| corrupt(column, value))
+}
+
+fn u8_from_i64(column: &str, value: i64) -> Result<u8, PortError> {
+    u8::try_from(value).map_err(|_| corrupt(column, value))
+}
+
+impl SqliteStore {
+    fn read_header(&self, ride: &RideId) -> Result<Option<RideHeader>, PortError> {
+        let raw = self
+            .conn()
+            .query_row(SELECT_HEADER, [ride.as_str()], |row| {
+                Ok(RawHeader {
+                    ride_id: row.get(0)?,
+                    schema_version: row.get(1)?,
+                    started_at_ms: row.get(2)?,
+                    base_ftp_w: row.get(3)?,
+                    start_scale_n: row.get(4)?,
+                    step_count: row.get(5)?,
+                    effective_ftp_w: row.get(6)?,
+                    zone_model: row.get(7)?,
+                    max_hr_bpm: row.get(8)?,
+                    start_mode: row.get(9)?,
+                    start_mode_source: row.get(10)?,
+                })
+            })
+            .optional()
+            .map_err(db_error)?;
+        let Some(raw) = raw else {
+            return Ok(None);
+        };
+        let mut header = raw.into_header()?;
+        header.devices = self.read_devices(ride)?;
+        Ok(Some(header))
+    }
+
+    fn read_devices(&self, ride: &RideId) -> Result<Vec<RideDevice>, PortError> {
+        let mut stmt = self
+            .conn()
+            .prepare(
+                "SELECT device_id, device_name FROM ride_devices WHERE ride_id = ?1 ORDER BY ordinal",
+            )
+            .map_err(db_error)?;
+        let rows = stmt
+            .query_map([ride.as_str()], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(db_error)?;
+        let mut devices = Vec::new();
+        for row in rows {
+            let (device_id, name) = row.map_err(db_error)?;
+            if device_id.trim().is_empty() {
+                return Err(corrupt("ride_devices.device_id", "empty"));
+            }
+            let mut role_stmt = self
+                .conn()
+                .prepare(
+                    "SELECT role FROM ride_device_roles WHERE ride_id = ?1 AND device_id = ?2 \
+                     ORDER BY ordinal",
+                )
+                .map_err(db_error)?;
+            let role_rows = role_stmt
+                .query_map(params![ride.as_str(), device_id.as_str()], |row| {
+                    row.get::<_, String>(0)
+                })
+                .map_err(db_error)?;
+            let mut roles = Vec::new();
+            for role in role_rows {
+                let word = role.map_err(db_error)?;
+                let parsed = DeviceRole::parse(&word)
+                    .ok_or_else(|| corrupt("ride_device_roles.role", &word))?;
+                roles.push(parsed);
+            }
+            devices.push(RideDevice {
+                device: DeviceId::new(device_id),
+                name,
+                roles,
+            });
+        }
+        Ok(devices)
+    }
+
+    fn read_interventions(&self, ride: &RideId) -> Result<Vec<RideIntervention>, PortError> {
+        let mut stmt = self.conn().prepare(SELECT_INTERVENTION).map_err(db_error)?;
+        let rows = stmt
+            .query_map([ride.as_str()], |row| {
+                Ok(RawIntervention {
+                    at_ms: row.get(0)?,
+                    block_index: row.get(1)?,
+                    kind: row.get(2)?,
+                    lead_in_ms: row.get(3)?,
+                    to_mode: row.get(4)?,
+                    step_count: row.get(5)?,
+                    effective_ftp_w: row.get(6)?,
+                    ended_by: row.get(7)?,
+                })
+            })
+            .map_err(db_error)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(db_error)?.into_intervention()?);
+        }
+        Ok(out)
+    }
+}
+
+struct RawHeader {
+    ride_id: String,
+    schema_version: i64,
+    started_at_ms: i64,
+    base_ftp_w: i64,
+    start_scale_n: i64,
+    step_count: i64,
+    effective_ftp_w: i64,
+    zone_model: String,
+    max_hr_bpm: Option<i64>,
+    start_mode: String,
+    start_mode_source: String,
+}
+
+impl RawHeader {
+    fn into_header(self) -> Result<RideHeader, PortError> {
+        if self.schema_version != i64::from(RIDE_RECORD_SCHEMA_VERSION) {
+            return Err(PortError::Store(format!(
+                "ride header schema version {} is unknown (supported {RIDE_RECORD_SCHEMA_VERSION})",
+                self.schema_version
+            )));
+        }
+        let ride_id =
+            RideId::new(self.ride_id.clone()).map_err(|_| corrupt("ride_id", &self.ride_id))?;
+        let started_at_epoch_ms = u64::try_from(self.started_at_ms)
+            .map_err(|_| corrupt("started_at_ms", self.started_at_ms))?;
+        let base_ftp_w = watt_from_i64("base_ftp_w", self.base_ftp_w)?;
+        let start_scale_n = scale_from_i64("start_scale_n", self.start_scale_n)?;
+        let step_count = scale_from_i64("step_count", self.step_count)?;
+        let effective_ftp_w = watt_from_i64("effective_ftp_w", self.effective_ftp_w)?;
+        if self.zone_model.trim().is_empty() {
+            return Err(corrupt("zone_model", "empty"));
+        }
+        let max_hr_bpm = self
+            .max_hr_bpm
+            .map(|hr| flag_from_i64("max_hr_bpm", hr))
+            .transpose()?;
+        let start_mode = ControlMode::parse(&self.start_mode)
+            .ok_or_else(|| corrupt("start_mode", &self.start_mode))?;
+        let start_mode_source = StartModeSource::parse(&self.start_mode_source)
+            .ok_or_else(|| corrupt("start_mode_source", &self.start_mode_source))?;
+        Ok(RideHeader {
+            schema_version: RIDE_RECORD_SCHEMA_VERSION,
+            ride_id,
+            started_at_epoch_ms,
+            base_ftp_w,
+            start_scale_n,
+            step_count,
+            effective_ftp_w,
+            zone_model: self.zone_model,
+            max_hr_bpm,
+            start_mode,
+            start_mode_source,
+            devices: Vec::new(),
+        })
+    }
+}
+
+struct RawSample {
+    seq: i64,
+    at_ms: i64,
+    device_id: String,
+    metric: String,
+    power_w: Option<i64>,
+    cadence_rpm: Option<i64>,
+    heart_rate_bpm: Option<i64>,
+}
+
+impl RawSample {
+    fn into_sample(self) -> Result<Sample, PortError> {
+        let seq = u64::try_from(self.seq)
+            .ok()
+            .filter(|seq| *seq >= 1)
+            .ok_or_else(|| corrupt("ride_samples.seq", self.seq))?;
+        if self.at_ms < 0 {
+            return Err(corrupt("ride_samples.at_ms", self.at_ms));
+        }
+        if self.device_id.trim().is_empty() {
+            return Err(corrupt("ride_samples.device_id", "empty"));
+        }
+        let metric = parse_metric(&self.metric)
+            .ok_or_else(|| corrupt("ride_samples.metric", &self.metric))?;
+        let power = self
+            .power_w
+            .map(|w| watt_from_i64("ride_samples.power_w", w))
+            .transpose()?;
+        let cadence_rpm = self
+            .cadence_rpm
+            .map(|v| u8_from_i64("ride_samples.cadence_rpm", v))
+            .transpose()?;
+        let heart_rate_bpm = self
+            .heart_rate_bpm
+            .map(|v| u8_from_i64("ride_samples.heart_rate_bpm", v))
+            .transpose()?;
+        Ok(Sample {
+            seq,
+            at: Millis::from_millis(self.at_ms),
+            source: SourceId::new(DeviceId::new(self.device_id), metric),
+            power,
+            cadence_rpm,
+            heart_rate_bpm,
+        })
+    }
+}
+
+struct RawIntervention {
+    at_ms: i64,
+    block_index: i64,
+    kind: String,
+    lead_in_ms: Option<i64>,
+    to_mode: Option<String>,
+    step_count: Option<i64>,
+    effective_ftp_w: Option<i64>,
+    ended_by: Option<String>,
+}
+
+impl RawIntervention {
+    fn into_intervention(self) -> Result<RideIntervention, PortError> {
+        if self.at_ms < 0 {
+            return Err(corrupt("ride_interventions.at_ms", self.at_ms));
+        }
+        if self.block_index < 0 {
+            return Err(corrupt("ride_interventions.block_index", self.block_index));
+        }
+        let block_index = u32::try_from(self.block_index)
+            .map_err(|_| corrupt("ride_interventions.block_index", self.block_index))?;
+        let no_present = self.lead_in_ms.is_none()
+            && self.to_mode.is_none()
+            && self.step_count.is_none()
+            && self.effective_ftp_w.is_none()
+            && self.ended_by.is_none();
+        let kind = match self.kind.as_str() {
+            "pause" => {
+                if !no_present {
+                    return Err(corrupt("ride_interventions", "pause carries a payload"));
+                }
+                InterventionKind::Pause
+            }
+            "resume" => {
+                if self.to_mode.is_some()
+                    || self.step_count.is_some()
+                    || self.effective_ftp_w.is_some()
+                    || self.ended_by.is_some()
+                {
+                    return Err(corrupt(
+                        "ride_interventions",
+                        "resume carries a foreign payload",
+                    ));
+                }
+                let lead_in = self
+                    .lead_in_ms
+                    .ok_or_else(|| corrupt("ride_interventions.lead_in_ms", "missing"))?;
+                let lead_in_ms = u64::try_from(lead_in)
+                    .map_err(|_| corrupt("ride_interventions.lead_in_ms", lead_in))?;
+                InterventionKind::Resume { lead_in_ms }
+            }
+            "next_block" => {
+                if !no_present {
+                    return Err(corrupt(
+                        "ride_interventions",
+                        "next_block carries a payload",
+                    ));
+                }
+                InterventionKind::NextBlock
+            }
+            "mode_switch" => {
+                if self.lead_in_ms.is_some()
+                    || self.step_count.is_some()
+                    || self.effective_ftp_w.is_some()
+                    || self.ended_by.is_some()
+                {
+                    return Err(corrupt(
+                        "ride_interventions",
+                        "mode_switch carries a foreign payload",
+                    ));
+                }
+                let mode = self
+                    .to_mode
+                    .as_deref()
+                    .ok_or_else(|| corrupt("ride_interventions.to_mode", "missing"))?;
+                let to = ControlMode::parse(mode)
+                    .ok_or_else(|| corrupt("ride_interventions.to_mode", mode))?;
+                InterventionKind::ModeSwitch { to }
+            }
+            "scale_step" => {
+                if self.lead_in_ms.is_some() || self.to_mode.is_some() || self.ended_by.is_some() {
+                    return Err(corrupt(
+                        "ride_interventions",
+                        "scale_step carries a foreign payload",
+                    ));
+                }
+                let step_count = self
+                    .step_count
+                    .ok_or_else(|| corrupt("ride_interventions.step_count", "missing"))?;
+                let step_count = scale_from_i64("ride_interventions.step_count", step_count)?;
+                let effective_ftp_w = self
+                    .effective_ftp_w
+                    .ok_or_else(|| corrupt("ride_interventions.effective_ftp_w", "missing"))?;
+                let effective_ftp_w =
+                    watt_from_i64("ride_interventions.effective_ftp_w", effective_ftp_w)?;
+                InterventionKind::ScaleStep {
+                    step_count,
+                    effective_ftp_w,
+                }
+            }
+            "ended_by" => {
+                if self.lead_in_ms.is_some()
+                    || self.to_mode.is_some()
+                    || self.step_count.is_some()
+                    || self.effective_ftp_w.is_some()
+                {
+                    return Err(corrupt(
+                        "ride_interventions",
+                        "ended_by carries a foreign payload",
+                    ));
+                }
+                let ended = self
+                    .ended_by
+                    .as_deref()
+                    .ok_or_else(|| corrupt("ride_interventions.ended_by", "missing"))?;
+                let ended_by = EndedBy::parse(ended)
+                    .ok_or_else(|| corrupt("ride_interventions.ended_by", ended))?;
+                InterventionKind::EndedBy(ended_by)
+            }
+            other => return Err(corrupt("ride_interventions.kind", other)),
+        };
+        Ok(RideIntervention {
+            at: Millis::from_millis(self.at_ms),
+            block_index,
+            kind,
+        })
+    }
+}
+
+fn validate_header(header: &RideHeader) -> Result<(), PortError> {
+    if header.schema_version != RIDE_RECORD_SCHEMA_VERSION {
+        return Err(PortError::Store(format!(
+            "ride header schema version {} is unknown (supported {RIDE_RECORD_SCHEMA_VERSION})",
+            header.schema_version
+        )));
+    }
+    if let Err(reason) = header.validate_snapshot() {
+        return Err(PortError::Store(format!(
+            "invalid ride header for {}: {reason}",
+            header.ride_id
+        )));
+    }
+    u64_to_i64(header.started_at_epoch_ms, "started_at_ms")?;
+    Ok(())
+}
+
+fn validate_intervention(intervention: &RideIntervention) -> Result<(), PortError> {
+    if intervention.at.as_millis() < 0 {
+        return Err(PortError::Store(format!(
+            "invalid intervention: ride-relative time {} ms is negative",
+            intervention.at.as_millis()
+        )));
+    }
+    match &intervention.kind {
+        InterventionKind::Resume { lead_in_ms } => {
+            u64_to_i64(*lead_in_ms, "lead_in_ms")?;
+        }
+        InterventionKind::ScaleStep { step_count, .. } => {
+            if !(SCALE_MIN_N..=SCALE_MAX_N).contains(step_count) {
+                return Err(PortError::Store(format!(
+                    "invalid intervention: scale step_count {step_count} is outside \
+                     {SCALE_MIN_N}..={SCALE_MAX_N}"
+                )));
+            }
+        }
+        InterventionKind::Pause
+        | InterventionKind::NextBlock
+        | InterventionKind::ModeSwitch { .. }
+        | InterventionKind::EndedBy(_) => {}
+    }
+    Ok(())
+}
+
+struct InterventionColumns {
+    kind: &'static str,
+    lead_in_ms: Option<i64>,
+    to_mode: Option<&'static str>,
+    step_count: Option<i64>,
+    effective_ftp_w: Option<i64>,
+    ended_by: Option<&'static str>,
+}
+
+fn intervention_columns(intervention: &RideIntervention) -> InterventionColumns {
+    let empty = |kind| InterventionColumns {
+        kind,
+        lead_in_ms: None,
+        to_mode: None,
+        step_count: None,
+        effective_ftp_w: None,
+        ended_by: None,
+    };
+    match &intervention.kind {
+        InterventionKind::Pause => empty("pause"),
+        InterventionKind::Resume { lead_in_ms } => InterventionColumns {
+            lead_in_ms: Some(i64::try_from(*lead_in_ms).unwrap_or(i64::MAX)),
+            ..empty("resume")
+        },
+        InterventionKind::NextBlock => empty("next_block"),
+        InterventionKind::ModeSwitch { to } => InterventionColumns {
+            to_mode: Some(to.as_str()),
+            ..empty("mode_switch")
+        },
+        InterventionKind::ScaleStep {
+            step_count,
+            effective_ftp_w,
+        } => InterventionColumns {
+            step_count: Some(i64::from(*step_count)),
+            effective_ftp_w: Some(i64::from(effective_ftp_w.value())),
+            ..empty("scale_step")
+        },
+        InterventionKind::EndedBy(ended) => InterventionColumns {
+            ended_by: Some(ended.as_str()),
+            ..empty("ended_by")
+        },
+    }
+}
+
+/// Canonical hash over stored record *values* (ADR-0007 point 6), not over
+/// database pages or file bytes: the same ride produces the same hash after a
+/// reopen, a copy or a checkpoint.
+fn record_hash(record: &RideRecord) -> String {
+    let mut h = Hasher::new();
+    let header = &record.header;
+    h.u64("schema", u64::from(header.schema_version));
+    h.str("ride_id", header.ride_id.as_str());
+    h.u64("started_at", header.started_at_epoch_ms);
+    h.u64("base_ftp", u64::from(header.base_ftp_w.value()));
+    h.i64("start_scale", i64::from(header.start_scale_n));
+    h.i64("steps", i64::from(header.step_count));
+    h.u64("effective_ftp", u64::from(header.effective_ftp_w.value()));
+    h.str("zone_model", &header.zone_model);
+    h.opt_u8("max_hr", header.max_hr_bpm);
+    h.str("start_mode", header.start_mode.as_str());
+    h.str("start_mode_source", header.start_mode_source.as_str());
+    h.u64("device_count", header.devices.len() as u64);
+    for device in &header.devices {
+        h.str("device_id", device.device.as_str());
+        h.str("device_name", &device.name);
+        h.u64("role_count", device.roles.len() as u64);
+        for role in &device.roles {
+            h.str("role", role.as_str());
+        }
+    }
+    h.u64("intervention_count", record.interventions.len() as u64);
+    for intervention in &record.interventions {
+        h.i64("at", intervention.at.as_millis());
+        h.u64("block", u64::from(intervention.block_index));
+        match &intervention.kind {
+            InterventionKind::Pause => h.str("kind", "pause"),
+            InterventionKind::Resume { lead_in_ms } => {
+                h.str("kind", "resume");
+                h.u64("lead_in", *lead_in_ms);
+            }
+            InterventionKind::NextBlock => h.str("kind", "next_block"),
+            InterventionKind::ModeSwitch { to } => {
+                h.str("kind", "mode_switch");
+                h.str("to_mode", to.as_str());
+            }
+            InterventionKind::ScaleStep {
+                step_count,
+                effective_ftp_w,
+            } => {
+                h.str("kind", "scale_step");
+                h.i64("steps", i64::from(*step_count));
+                h.u64("effective_ftp", u64::from(effective_ftp_w.value()));
+            }
+            InterventionKind::EndedBy(ended) => {
+                h.str("kind", "ended_by");
+                h.str("ended", ended.as_str());
+            }
+        }
+    }
+    h.u64("sample_count", record.samples.len() as u64);
+    for sample in &record.samples {
+        h.u64("seq", sample.seq);
+        h.i64("at", sample.at.as_millis());
+        h.str("device", sample.source.device.as_str());
+        h.str("metric", metric_word(sample.source.metric));
+        h.opt_u16("power", sample.power.map(Watt::value));
+        h.opt_u8("cadence", sample.cadence_rpm);
+        h.opt_u8("heart_rate", sample.heart_rate_bpm);
+    }
+    format!("fnv1a64:{:016x}", h.finish())
+}
+
+struct Hasher {
+    hash: u64,
+}
+
+impl Hasher {
+    fn new() -> Self {
+        Self {
+            hash: 0xcbf2_9ce4_8422_2325,
+        }
+    }
+
+    fn bytes(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            self.hash ^= u64::from(*byte);
+            self.hash = self.hash.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    }
+
+    fn str(&mut self, tag: &str, value: &str) {
+        self.bytes(tag.as_bytes());
+        self.bytes(b"=");
+        self.u64("len", value.len() as u64);
+        self.bytes(value.as_bytes());
+    }
+
+    fn u64(&mut self, tag: &str, value: u64) {
+        self.bytes(tag.as_bytes());
+        self.bytes(b"=");
+        self.bytes(&value.to_be_bytes());
+    }
+
+    fn i64(&mut self, tag: &str, value: i64) {
+        self.bytes(tag.as_bytes());
+        self.bytes(b"=");
+        self.bytes(&value.to_be_bytes());
+    }
+
+    fn opt_u8(&mut self, tag: &str, value: Option<u8>) {
+        match value {
+            None => {
+                self.bytes(tag.as_bytes());
+                self.bytes(b"=-");
+            }
+            Some(value) => {
+                self.bytes(tag.as_bytes());
+                self.bytes(b"=");
+                self.bytes(&[value]);
+            }
+        }
+    }
+
+    fn opt_u16(&mut self, tag: &str, value: Option<u16>) {
+        match value {
+            None => {
+                self.bytes(tag.as_bytes());
+                self.bytes(b"=-");
+            }
+            Some(value) => {
+                self.bytes(tag.as_bytes());
+                self.bytes(b"=");
+                self.bytes(&value.to_be_bytes());
+            }
+        }
+    }
+
+    fn finish(&self) -> u64 {
+        self.hash
+    }
+}
+
+fn not_opened(ride: &RideId) -> PortError {
+    PortError::Store(format!("ride {ride} is not opened"))
+}
+
+fn insert_header(tx: &Transaction<'_>, header: &RideHeader) -> Result<(), PortError> {
+    tx.execute(
+        INSERT_HEADER,
+        params![
+            header.ride_id.as_str(),
+            i64::from(header.schema_version),
+            u64_to_i64(header.started_at_epoch_ms, "started_at_ms")?,
+            i64::from(header.base_ftp_w.value()),
+            i64::from(header.start_scale_n),
+            i64::from(header.step_count),
+            i64::from(header.effective_ftp_w.value()),
+            header.zone_model.as_str(),
+            header.max_hr_bpm.map(i64::from),
+            header.start_mode.as_str(),
+            header.start_mode_source.as_str(),
+        ],
+    )
+    .map_err(db_error)?;
+    for (ordinal, device) in header.devices.iter().enumerate() {
+        let ordinal = i64::try_from(ordinal)
+            .map_err(|_| PortError::Store("too many devices in a ride header".to_string()))?;
+        tx.execute(
+            INSERT_DEVICE,
+            params![
+                header.ride_id.as_str(),
+                ordinal,
+                device.device.as_str(),
+                device.name.as_str(),
+            ],
+        )
+        .map_err(db_error)?;
+        for (role_ordinal, role) in device.roles.iter().enumerate() {
+            let role_ordinal = i64::try_from(role_ordinal)
+                .map_err(|_| PortError::Store("too many roles for a ride device".to_string()))?;
+            tx.execute(
+                INSERT_ROLE,
+                params![
+                    header.ride_id.as_str(),
+                    device.device.as_str(),
+                    role_ordinal,
+                    role.as_str(),
+                ],
+            )
+            .map_err(db_error)?;
+        }
+    }
+    Ok(())
+}
+
+fn insert_samples(tx: &Transaction<'_>, ride: &RideId, batch: &[Sample]) -> Result<(), PortError> {
+    let mut stmt = tx.prepare(INSERT_SAMPLE).map_err(db_error)?;
+    for sample in batch {
+        if sample.seq == 0 {
+            return Err(PortError::Store("sample seq must start at 1".to_string()));
+        }
+        let seq = u64_to_i64(sample.seq, "sample seq")?;
+        let at_ms = sample.at.as_millis();
+        if at_ms < 0 {
+            return Err(PortError::Store(format!(
+                "sample {} has negative ride time {at_ms} ms",
+                sample.seq
+            )));
+        }
+        if sample.source.device.as_str().is_empty() {
+            return Err(PortError::Store(format!(
+                "sample {} has an empty device id",
+                sample.seq
+            )));
+        }
+        stmt.execute(params![
+            ride.as_str(),
+            seq,
+            at_ms,
+            sample.source.device.as_str(),
+            metric_word(sample.source.metric),
+            sample.power.map(|w| i64::from(w.value())),
+            sample.cadence_rpm.map(i64::from),
+            sample.heart_rate_bpm.map(i64::from),
+        ])
+        .map_err(db_error)?;
+    }
+    Ok(())
+}
+
+impl RideLogPort for SqliteStore {
+    fn open_ride(&mut self, header: &RideHeader) -> Result<(), PortError> {
+        validate_header(header)?;
+        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        insert_header(&tx, header)?;
+        tx.commit().map_err(db_error)?;
+        Ok(())
+    }
+
+    fn append(&mut self, ride: &RideId, batch: &[Sample]) -> Result<Committed, PortError> {
+        let last = self.last_committed(ride)?.ok_or_else(|| not_opened(ride))?;
+        for (index, sample) in batch.iter().enumerate() {
+            let expected = last.saturating_add(1).saturating_add(index as u64);
+            if sample.seq != expected {
+                return Err(PortError::Store(format!(
+                    "sample sequence {} does not follow {}, expected {expected}",
+                    sample.seq,
+                    expected - 1
+                )));
+            }
+        }
+        if batch.is_empty() {
+            return Ok(Committed::new(ride.clone(), last));
+        }
+        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        insert_samples(&tx, ride, batch)?;
+        tx.commit().map_err(db_error)?;
+        Ok(Committed::new(
+            ride.clone(),
+            batch.last().map_or(last, |s| s.seq),
+        ))
+    }
+
+    fn append_intervention(
+        &mut self,
+        ride: &RideId,
+        intervention: &RideIntervention,
+    ) -> Result<(), PortError> {
+        if self
+            .conn()
+            .query_row(
+                "SELECT 1 FROM ride_headers WHERE ride_id = ?1",
+                [ride.as_str()],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()
+            .map_err(db_error)?
+            .is_none()
+        {
+            return Err(not_opened(ride));
+        }
+        validate_intervention(intervention)?;
+        let columns = intervention_columns(intervention);
+        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        tx.execute(
+            INSERT_INTERVENTION,
+            params![
+                ride.as_str(),
+                intervention.at.as_millis(),
+                i64::from(intervention.block_index),
+                columns.kind,
+                columns.lead_in_ms,
+                columns.to_mode,
+                columns.step_count,
+                columns.effective_ftp_w,
+                columns.ended_by,
+            ],
+        )
+        .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
+        Ok(())
+    }
+
+    fn last_committed(&self, ride: &RideId) -> Result<Option<u64>, PortError> {
+        let opened = self
+            .conn()
+            .query_row(
+                "SELECT 1 FROM ride_headers WHERE ride_id = ?1",
+                [ride.as_str()],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()
+            .map_err(db_error)?;
+        if opened.is_none() {
+            return Ok(None);
+        }
+        let max_seq: Option<i64> = self
+            .conn()
+            .query_row(
+                "SELECT MAX(seq) FROM ride_samples WHERE ride_id = ?1",
+                [ride.as_str()],
+                |row| row.get(0),
+            )
+            .map_err(db_error)?;
+        match max_seq {
+            None => Ok(Some(0)),
+            Some(value) => u64::try_from(value)
+                .map(Some)
+                .map_err(|_| corrupt("ride_samples.seq", value)),
+        }
+    }
+
+    fn read(&self, ride: &RideId) -> Result<Vec<Sample>, PortError> {
+        let mut stmt = self.conn().prepare(SELECT_SAMPLE).map_err(db_error)?;
+        let rows = stmt
+            .query_map([ride.as_str()], |row| {
+                Ok(RawSample {
+                    seq: row.get(0)?,
+                    at_ms: row.get(1)?,
+                    device_id: row.get(2)?,
+                    metric: row.get(3)?,
+                    power_w: row.get(4)?,
+                    cadence_rpm: row.get(5)?,
+                    heart_rate_bpm: row.get(6)?,
+                })
+            })
+            .map_err(db_error)?;
+        let mut samples = Vec::new();
+        for row in rows {
+            samples.push(row.map_err(db_error)?.into_sample()?);
+        }
+        Ok(samples)
+    }
+
+    fn read_record(&self, ride: &RideId) -> Result<Option<RideRecord>, PortError> {
+        let Some(header) = self.read_header(ride)? else {
+            return Ok(None);
+        };
+        let interventions = self.read_interventions(ride)?;
+        let samples = self.read(ride)?;
+        Ok(Some(RideRecord {
+            header,
+            interventions,
+            samples,
+        }))
+    }
+
+    fn finalise(&mut self, ride: &RideId) -> Result<Finalised, PortError> {
+        let record = self
+            .read_record(ride)?
+            .ok_or_else(|| PortError::Store(format!("ride {ride} is not stored")))?;
+        let last_seq = record.samples.last().map_or(0, |sample| sample.seq);
+        Ok(Finalised {
+            ride: ride.clone(),
+            last_seq,
+            content_hash: record_hash(&record),
+        })
+    }
+}

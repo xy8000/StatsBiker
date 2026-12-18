@@ -16,8 +16,10 @@
 
 pub mod device;
 pub mod error;
+pub mod mode;
 pub mod pause;
 pub mod plan;
+pub mod record;
 pub mod ride;
 pub mod scale;
 pub mod setpoint;
@@ -27,10 +29,15 @@ pub mod zone;
 
 pub use device::{DeviceId, DeviceState, Metric, SourceId};
 pub use error::DomainError;
+pub use mode::ControlMode;
 pub use pause::{PAUSE_STEP_DOWN_PERCENT, Pause, PauseEvent, RESUME_LEAD_IN, Resume};
 pub use plan::{
     Block, MAX_REPEATS, MIN_REPEATS, Plan, RepeatGroup, Segment, SegmentKind, TargetSpec,
     TemplatePart, WorkoutId, WorkoutTemplate, build_plan, resolve_block,
+};
+pub use record::{
+    DeviceRole, EndedBy, InterventionKind, RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideHeader,
+    RideIntervention, RideRecord, StartModeSource,
 };
 pub use ride::{Committed, Millis, RideId, RideLog, Sample};
 pub use scale::{

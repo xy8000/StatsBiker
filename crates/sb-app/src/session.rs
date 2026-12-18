@@ -8,8 +8,8 @@
 use std::time::Duration;
 
 use sb_domain::{
-    Millis, Pause, PauseEvent, RideId, RideLog, Sample, SetpointMachine, SetpointState, Target,
-    Watt,
+    Millis, Pause, PauseEvent, RideHeader, RideId, RideLog, Sample, SetpointMachine, SetpointState,
+    Target, Watt,
 };
 use sb_ports::{ClockPort, RideLogPort, TrainerPort};
 
@@ -59,6 +59,22 @@ impl<'a> RideSession<'a> {
 
     pub fn ride(&self) -> &RideId {
         self.ride.ride()
+    }
+
+    /// Write the ride's immutable header row once the ride is actually
+    /// starting (after the first target was acknowledged — a refused first
+    /// write leaves no ride record behind). The header carries the athlete
+    /// snapshot, start mode and device list of BE-03.
+    pub fn open_record(&mut self, header: &RideHeader) -> Result<(), AppError> {
+        if header.ride_id.as_str() != self.ride.ride().as_str() {
+            return Err(sb_domain::DomainError::RideHeaderMismatch {
+                expected: self.ride.ride().as_str().to_owned(),
+                got: header.ride_id.as_str().to_owned(),
+            }
+            .into());
+        }
+        self.log.open_ride(header)?;
+        Ok(())
     }
 
     /// Ride-relative time, frozen while paused (LIVE-12: pause freezes every

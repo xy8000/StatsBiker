@@ -17,40 +17,10 @@
 //! A corrupt stored value or a schema version newer than the binary knows is
 //! a loud [`PortError`], never a silent default (PLT-09).
 
+pub use sb_domain::ControlMode;
 use sb_domain::{SCALE_DEFAULT_N, Watt};
 
 use crate::error::PortError;
-
-/// The only two modes mode memory can hold (WKT-17, §9.1). The stored value is
-/// what a workout **started** in; a mid-workout switch is a per-ride event and
-/// never rewrites it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ControlMode {
-    /// ERG, the target is enforced (the default on a fresh store).
-    #[default]
-    Erg,
-    /// SIM, resistance or gears govern the trainer and the target is a reference.
-    Sim,
-}
-
-impl ControlMode {
-    /// The stable lower-case word of the IPC contract and the storage column.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            ControlMode::Erg => "erg",
-            ControlMode::Sim => "sim",
-        }
-    }
-
-    /// Parse the stored word. Anything else is corrupt data, not a default.
-    pub fn parse(value: &str) -> Option<Self> {
-        match value {
-            "erg" => Some(ControlMode::Erg),
-            "sim" => Some(ControlMode::Sim),
-            _ => None,
-        }
-    }
-}
 
 /// The three independent audio categories of WKT-21. All on by default; a
 /// switched-off category is silent.

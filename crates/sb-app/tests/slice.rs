@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use sb_app::{AppError, RideSession, pair};
-use sb_domain::{PauseEvent, RideId, Target, Watt};
+use sb_domain::{ControlMode, PauseEvent, RideHeader, RideId, StartModeSource, Target, Watt};
 use sb_ports::{Capabilities, PortError, TrainerPort};
 use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
 
@@ -20,7 +20,18 @@ fn session<'a>(
     log: &'a mut InMemoryLog,
     clock: &'a ManualClock,
 ) -> RideSession<'a> {
-    RideSession::open(trainer, log, clock, RideId::new("ride-0001").unwrap())
+    let ride_id = RideId::new("ride-0001").unwrap();
+    let mut ride = RideSession::open(trainer, log, clock, ride_id.clone());
+    let header = RideHeader::at_start(
+        ride_id,
+        clock.epoch,
+        watts(200),
+        0,
+        ControlMode::Erg,
+        StartModeSource::Carried,
+    );
+    ride.open_record(&header).expect("the ride header opens");
+    ride
 }
 
 #[test]

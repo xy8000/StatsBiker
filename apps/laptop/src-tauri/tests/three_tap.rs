@@ -122,10 +122,32 @@ fn three_taps_reach_a_running_session_on_the_simulated_trainer() {
         assert_eq!(sample.heart_rate_bpm, Some(140));
     }
     assert!(
-        dir.0
-            .join("rides")
-            .join(format!("{}.jsonl", ride_id.as_str()))
-            .is_file(),
-        "the ride is on disk in the platform data directory"
+        dir.0.join("statsbiker.db").is_file(),
+        "the ride is on disk in the one SQLite database under the data directory"
     );
+    let record = runtime
+        .log
+        .read_record(&ride_id)
+        .expect("the ride record reads back")
+        .expect("the ride header was written when the ride opened");
+    assert_eq!(record.header.ride_id, ride_id);
+    assert_eq!(record.header.base_ftp_w, watts(200), "DATA-13: base FTP");
+    assert_eq!(
+        record.header.start_scale_n, 0,
+        "DATA-13: stored start scale"
+    );
+    assert_eq!(record.header.step_count, 0);
+    assert_eq!(record.header.effective_ftp_w, watts(200));
+    assert_eq!(
+        record.header.zone_model,
+        sb_domain::ZONE_MODEL,
+        "DATA-13: the zone model the ride used"
+    );
+    assert_eq!(record.header.max_hr_bpm, None, "Q19: no max HR in v0.1");
+    assert_eq!(record.header.start_mode, sb_domain::ControlMode::Erg);
+    assert_eq!(
+        record.header.start_mode_source,
+        sb_domain::StartModeSource::Carried
+    );
+    assert_eq!(record.samples.len(), 3);
 }

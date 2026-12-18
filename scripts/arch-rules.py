@@ -92,9 +92,9 @@ TABLE: dict[str, dict] = {
     "sb-adapter-store": {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},
-        "external": {"thiserror", "serde", "serde_json", "rusqlite"},
+        "external": {"rusqlite"},
         "banned": ["btleplug", "tauri", "reqwest"],
-        "why": "the store owns the on-disk format: the SQLite database (Q20, ADR-0007) and the ride file until BE-03",
+        "why": "the store owns the on-disk format: the SQLite database and its schema behind the ports (Q20, ADR-0007)",
     },
     "sb-adapter-sync": {
         "layer": 3,

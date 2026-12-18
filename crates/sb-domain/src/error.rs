@@ -18,6 +18,9 @@ pub enum DomainError {
     #[error("a ride cannot be appended to after it was finalised")]
     RideAlreadyFinalised,
 
+    #[error("the ride header names ride {got}, not {expected}")]
+    RideHeaderMismatch { expected: String, got: String },
+
     #[error("target {0} W is outside 0..=2500 W")]
     TargetOutOfRange(u16),
 
