@@ -116,9 +116,9 @@ TABLE: dict[str, dict] = {
             "sb-domain", "sb-ports", "sb-app", "sb-ipc",
             "sb-adapter-store", "sb-adapter-export", "sb-adapter-ble", "sb-adapter-sim",
         },
-        "external": {"tauri", "tauri-build"},
+        "external": {"tauri", "tauri-build", "chrono"},
         "banned": ["btleplug"],
-        "why": "the laptop composition root: the one place allowed to name tauri and to pick an adapter (ADR-0001); `ble` selects sb-adapter-ble, `sim` selects sb-adapter-sim",
+        "why": "the laptop composition root: the one place allowed to name tauri, the one place allowed to read the local calendar date (chrono) and to pick an adapter (ADR-0001); `ble` selects sb-adapter-ble, `sim` selects sb-adapter-sim",
     },
 }
 

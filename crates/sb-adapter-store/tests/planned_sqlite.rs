@@ -1,0 +1,304 @@
+//! Proves the SQLite planned-list adapter (WKT-20, §8.6, §8.10, BE-24)
+//! against a real database file: the shared port contract passes, the planned
+//! entries and the last-ridden value survive a reopen, the today-forward list
+//! is ordered by date with a stable order inside one date, the tables are
+//! typed STRICT tables, and a corrupt row is a loud error (PLT-09).
+
+use std::path::PathBuf;
+
+use rusqlite::Connection;
+use sb_adapter_store::{DATABASE_FILE_NAME, SqliteStore};
+use sb_domain::{CalendarDate, WorkoutId};
+use sb_ports::{PlannedEntry, PlannedEntryPort, PortError};
+use sb_testkit::planned_entry_port_contract;
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(tag: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "sb-store-planned-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        Self(path)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn db_path(dir: &TempDir) -> PathBuf {
+    dir.0.join(DATABASE_FILE_NAME)
+}
+
+fn id(value: &str) -> WorkoutId {
+    WorkoutId::new(value).unwrap()
+}
+
+fn date(value: &str) -> CalendarDate {
+    CalendarDate::parse(value).unwrap()
+}
+
+fn entry(workout: &str, day: &str) -> PlannedEntry {
+    PlannedEntry::new(id(workout), date(day))
+}
+
+#[test]
+fn sqlite_store_passes_the_planned_entry_port_contract() {
+    let dir = TempDir::new("contract");
+    let mut n = 0u32;
+    planned_entry_port_contract(|| {
+        n += 1;
+        let path = dir.0.join(format!("contract-{n}.db"));
+        Box::new(SqliteStore::open(path).expect("a fresh database opens"))
+    });
+}
+
+#[test]
+fn planned_entries_and_last_ridden_survive_a_reopen() {
+    let dir = TempDir::new("reopen");
+    let path = db_path(&dir);
+
+    {
+        let mut store = SqliteStore::open_in_data_dir(&dir.0).unwrap();
+        // Added out of date order on purpose: the adapter orders the list.
+        store
+            .add_planned_entry(&entry("later", "2026-12-20"))
+            .unwrap();
+        store
+            .add_planned_entry(&entry("today", "2026-12-16"))
+            .unwrap();
+        store
+            .add_planned_entry(&entry("past", "2026-12-15"))
+            .unwrap();
+        store
+            .add_planned_entry(&entry("today", "2026-12-16"))
+            .unwrap();
+        store
+            .set_last_ridden(&id("starter-sweet-spot-3x20"))
+            .unwrap();
+
+        // NFR-33/ADR-0007: the write is durable on return — an independent
+        // connection reads the committed rows before any close.
+        let reader = Connection::open(&path).unwrap();
+        let planned: i64 = reader
+            .query_row("SELECT COUNT(*) FROM planned_entries", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(planned, 4, "every added entry is committed on return");
+        let last: String = reader
+            .query_row(
+                "SELECT workout_id FROM last_ridden WHERE id = 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(last, "starter-sweet-spot-3x20");
+    }
+
+    let mut reopened = SqliteStore::open_in_data_dir(&dir.0).unwrap();
+    let listed = reopened.planned_entries_from(&date("2026-12-16")).unwrap();
+    assert_eq!(
+        listed,
+        vec![
+            entry("today", "2026-12-16"),
+            entry("today", "2026-12-16"),
+            entry("later", "2026-12-20"),
+        ],
+        "§8.10: today forward, date ascending, stable order inside one date"
+    );
+    assert_eq!(
+        reopened
+            .last_ridden()
+            .unwrap()
+            .as_ref()
+            .map(WorkoutId::as_str),
+        Some("starter-sweet-spot-3x20")
+    );
+    reopened
+        .set_last_ridden(&id("starter-vo2max-30-15"))
+        .unwrap();
+    assert_eq!(
+        reopened
+            .last_ridden()
+            .unwrap()
+            .as_ref()
+            .map(WorkoutId::as_str),
+        Some("starter-vo2max-30-15"),
+        "the next start overwrites the one last-ridden row"
+    );
+}
+
+/// Migration 11 creates typed STRICT tables with no JSON blob (Q20): one row
+/// per planned entry and the one-row last-ridden value.
+#[test]
+fn the_planned_list_tables_are_typed_strict_columns_and_no_json_blob() {
+    let dir = TempDir::new("table-info");
+    let store = SqliteStore::open_in_data_dir(&dir.0).unwrap();
+    drop(store);
+
+    let raw = Connection::open(db_path(&dir)).unwrap();
+    let version: i64 = raw
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(
+        version, 12,
+        "migrations 1 to 12 are recorded in user_version"
+    );
+
+    let columns = [
+        (
+            "planned_entries",
+            vec![("workout_id", "TEXT"), ("planned_on", "TEXT")],
+        ),
+        ("last_ridden", vec![("workout_id", "TEXT")]),
+    ];
+    for (table, expected) in columns {
+        let mut stmt = raw.prepare(&format!("PRAGMA table_info({table})")).unwrap();
+        let cols: Vec<(String, String)> = stmt
+            .query_map([], |row| Ok((row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .map(|row| row.unwrap())
+            .collect();
+        for (name, kind) in expected {
+            assert!(
+                cols.iter().any(|(n, k)| n == name && k == kind),
+                "{table} has no typed column {name} {kind}: {cols:?}"
+            );
+        }
+        for (name, kind) in &cols {
+            assert_ne!(kind, "BLOB", "no blob column is allowed: {table}.{name}");
+            assert!(
+                !name.to_ascii_lowercase().contains("json"),
+                "no JSON column is allowed: {table}.{name}"
+            );
+        }
+        let strict: String = raw
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                [table],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(
+            strict.contains("STRICT"),
+            "{table} is a STRICT table (Q20): {strict}"
+        );
+    }
+}
+
+/// A stored date that has the `YYYY-MM-DD` shape but is not a day the calendar
+/// has (`2026-12-99`) and an empty template id are loud errors, never a
+/// silently skipped entry (PLT-09).
+#[test]
+fn a_corrupt_planned_row_is_a_loud_store_error() {
+    let dir = TempDir::new("corrupt-date");
+    let path = db_path(&dir);
+    {
+        let mut store = SqliteStore::open_in_data_dir(&dir.0).unwrap();
+        store.add_planned_entry(&entry("ok", "2026-12-16")).unwrap();
+    }
+    {
+        let raw = Connection::open(&path).unwrap();
+        raw.execute(
+            "INSERT INTO planned_entries (workout_id, planned_on) VALUES ('bad-date', '2026-12-99')",
+            [],
+        )
+        .unwrap();
+    }
+    let store = SqliteStore::open_in_data_dir(&dir.0).unwrap();
+    let err = store
+        .planned_entries_from(&date("2026-12-16"))
+        .expect_err("an impossible date must not be guessed at");
+    assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+    assert!(err.is_permanent(), "PLT-09: a corrupt row is not retryable");
+    assert!(err.to_string().contains("planned_on"), "{err}");
+
+    // A calendar-impossible day inside a requested window (`2026-02-30`) is
+    // caught the same way, not sorted as February.
+    let raw = Connection::open(&path).unwrap();
+    raw.execute(
+        "DELETE FROM planned_entries WHERE planned_on = '2026-12-99'",
+        [],
+    )
+    .unwrap();
+    raw.execute(
+        "INSERT INTO planned_entries (workout_id, planned_on) VALUES ('feb-30', '2026-02-30')",
+        [],
+    )
+    .unwrap();
+    let err = store
+        .planned_entries_from(&date("2026-01-01"))
+        .expect_err("2026-02-30 is not a date");
+    assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+    assert!(err.to_string().contains("2026-02-30"), "{err}");
+    drop(store);
+
+    // The CHECK refuses an empty template id at the database boundary.
+    let dir = TempDir::new("empty-id");
+    let store = SqliteStore::open_in_data_dir(&dir.0).unwrap();
+    drop(store);
+    let raw = Connection::open(db_path(&dir)).unwrap();
+    let refused = raw.execute(
+        "INSERT INTO planned_entries (workout_id, planned_on) VALUES ('   ', '2026-12-16')",
+        [],
+    );
+    assert!(
+        refused.is_err(),
+        "an empty template id is refused by the table's CHECK"
+    );
+    let refused = raw.execute(
+        "INSERT INTO planned_entries (workout_id, planned_on) VALUES ('x', 'tomorrow')",
+        [],
+    );
+    assert!(
+        refused.is_err(),
+        "a planned_on that is not YYYY-MM-DD is refused by the table's CHECK"
+    );
+}
+
+/// The migration 10 -> 12 upgrade adds the planned-list tables and the plan
+/// checksum column to an existing store (a database that stopped at
+/// user_version 10 opens at 12: migration 11 planned entries, migration 12
+/// plan checksum).
+#[test]
+fn opening_a_migration_10_database_adds_the_planned_list() {
+    let dir = TempDir::new("upgrade");
+    let path = db_path(&dir);
+    {
+        let _store = SqliteStore::open_in_data_dir(&dir.0).unwrap();
+    }
+    {
+        let raw = Connection::open(&path).unwrap();
+        // Rewind to a database written before BE-24 and BE-25: neither
+        // migration 11 nor migration 12 has run.
+        raw.execute_batch(
+            "DROP TABLE last_ridden; DROP TABLE planned_entries; \
+             ALTER TABLE ride_headers DROP COLUMN plan_checksum;",
+        )
+        .unwrap();
+        raw.pragma_update(None, "user_version", 10).unwrap();
+    }
+
+    let mut store = SqliteStore::open_in_data_dir(&dir.0).unwrap();
+    assert!(
+        store
+            .planned_entries_from(&date("2026-12-16"))
+            .unwrap()
+            .is_empty()
+    );
+    store
+        .add_planned_entry(&entry("kept", "2026-12-16"))
+        .unwrap();
+    let version: i64 = Connection::open(&path)
+        .unwrap()
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 12);
+}

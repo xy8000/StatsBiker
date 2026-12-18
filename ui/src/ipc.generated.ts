@@ -66,7 +66,12 @@ export type PlannedEntryDto = { workoutId: string, name: string,
 /**
  * The local calendar date of the planned session, `YYYY-MM-DD`.
  */
-date: string, durationS: number, blockCount: number, profile: WorkoutProfileDto, };
+date: string, 
+/**
+ * Whether the entry's template is in the library; `false` keeps the
+ * entry listed as unavailable, not dropped.
+ */
+available: boolean, durationS: number, blockCount: number, profile: WorkoutProfileDto, };
 
 export type DeviceLineDto = { id: string, name: string, role: string, state: string, control: boolean, simulation: boolean, resistance: boolean, power: boolean, cadence: boolean, heartRate: boolean, speed: boolean, 
 /**
@@ -87,8 +92,10 @@ export type HomeDto = {
  */
 preselectedId: string | null, 
 /**
- * Planned workouts dated today (WKT-20), ordered by date; the first is
- * the planned entry the home screen offers.
+ * Planned workouts dated today (WKT-20), taken from the today-forward
+ * planned list and ordered by date with a stable order inside the day;
+ * the first is the planned entry the home screen offers. An entry whose
+ * template is missing stays listed with `available: false`.
  */
 plannedToday: Array<PlannedEntryDto>, 
 /**
@@ -117,7 +124,7 @@ export type TargetDto = { "kind": "power", value: TargetValueDto, } | { "kind": 
 
 export type BlockDto = { index: number, label: string, kind: string, durationS: number, target: TargetDto, cadenceRpm: number | null, };
 
-export type PlanDto = { workoutId: string, name: string, repeatCount: number | null, blocks: Array<BlockDto>, totalDurationS: number, totalWorkKj: number, };
+export type PlanDto = { workoutId: string, name: string, repeatCount: number | null, blocks: Array<BlockDto>, totalDurationS: number, totalWorkKj: number, checksum: string, };
 
 export type PreRideDto = { workoutId: string, name: string, description: string, plan: PlanDto, profile: WorkoutProfileDto, repeat: RepeatControlDto | null, ftpW: number, ftpMinW: number, ftpMaxW: number, startScalePercent: number, effectiveFtpW: number, scaleMinPercent: number, scaleMaxPercent: number, 
 /**

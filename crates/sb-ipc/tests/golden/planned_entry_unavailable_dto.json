@@ -1,0 +1,13 @@
+{
+  "workoutId": "deleted-workout",
+  "name": "deleted-workout",
+  "date": "2026-12-16",
+  "available": false,
+  "durationS": 0,
+  "blockCount": 0,
+  "profile": {
+    "blocks": [],
+    "repeat": null,
+    "ftpW": 200
+  }
+}
