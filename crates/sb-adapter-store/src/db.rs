@@ -5,11 +5,12 @@
 //! transaction at open. `journal_mode = WAL` and `synchronous = FULL` give the
 //! NFR-02/NFR-32/NFR-33 durability point a write returns from.
 //!
-//! v0.1 ships migration 1 (the athlete-settings table) and migration 2 (the
-//! insert-only ride record: header, devices, interventions and samples);
-//! BE-24 adds planned entries with migration 3. Each is a new numbered
-//! `migrations/NNNN_*.sql` file plus an entry in [`MIGRATIONS`]. A shipped
-//! migration is never edited.
+//! v0.1 ships migration 1 (the athlete-settings table), migration 2 (the
+//! insert-only ride record: header, devices, interventions and samples) and
+//! migration 3 (widening `ride_interventions.step_count` to the ride's step
+//! count `d` range); BE-24 adds planned entries with a later migration. Each
+//! is a new numbered `migrations/NNNN_*.sql` file plus an entry in
+//! [`MIGRATIONS`]. A shipped migration is never edited.
 //!
 //! PLT-09's full migration surface is v0.4; the runner here is the minimal v0.1
 //! form the operator asked for (Q20): numbered, transactional, version-checked.
@@ -40,6 +41,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 2,
         sql: include_str!("../migrations/0002_ride_record.sql"),
+    },
+    Migration {
+        version: 3,
+        sql: include_str!("../migrations/0003_intervention_step_count.sql"),
     },
 ];
 

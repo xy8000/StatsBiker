@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use sb_adapter_sim::SimTrainer;
 use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
-use sb_domain::{ControlMode, InterventionKind, RideId, StartModeSource};
+use sb_domain::{ControlMode, InterventionKind, RideId, StartModeSource, Watt};
 use sb_ipc::SaveSettingsDto;
 use sb_ports::{Capabilities, ClockPort, RideLogPort};
 use sb_shell_laptop::{Runtime, Shell};
@@ -667,6 +667,75 @@ fn pause_resume_next_and_scale_step_persist_as_interventions_and_move_the_summar
         ]
     );
     shell.shutdown();
+}
+
+#[test]
+fn a_non_default_start_scale_steps_across_the_old_step_count_bound() {
+    // `d = n - n0` spans -150..=150 when the stored start scale is not zero:
+    // from 150 % (n0 = 50) down to the 50 % floor gives d = -100, from 50 %
+    // (n0 = -50) up to the 200 % ceiling gives d = 150. Both cross the old
+    // -50..=100 bound and must persist through SQLite without an error.
+    let cases = [
+        // tag, start %, delta, final %, d, effective FTP W, target W
+        (
+            "step-bound-down",
+            150u16,
+            -100i16,
+            50u16,
+            -100i16,
+            100u16,
+            55u16,
+        ),
+        ("step-bound-up", 50, 500, 200, 150, 400, 220),
+    ];
+    for (tag, start_percent, delta, percent, step_d, effective_w, target_w) in cases {
+        let (dir, shell, _clock) = world(tag, SLOW_TICK);
+        shell.pair_trainer(50).expect("the simulator pairs");
+        shell
+            .choose_workout("starter-over-under-3x12")
+            .expect("choose");
+        let saved = shell
+            .save_settings(&SaveSettingsDto {
+                ftp_w: None,
+                start_scale_percent: Some(start_percent),
+            })
+            .expect("the stored start scale is written before GO");
+        assert_eq!(saved.start_scale_percent, start_percent);
+
+        let running = shell
+            .go(None)
+            .expect("GO starts from the stored start scale");
+        let ride_id = RideId::new(running.ride_id.expect("GO opens the ride")).unwrap();
+        let stepped = shell
+            .step_scale(delta)
+            .expect("stepping across the old bound is a valid step");
+        assert_eq!(stepped.scale_percent, percent);
+        assert_eq!(stepped.effective_ftp_w, effective_w);
+        assert_eq!(stepped.target_w, Some(target_w));
+        shell.finish_ride().expect("finish finalises the ride");
+
+        let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+        let record = store
+            .read_record(&ride_id)
+            .expect("the ride record reads back")
+            .expect("the ride is stored");
+        assert_eq!(record.header.start_scale_n, start_percent as i16 - 100);
+        assert_eq!(
+            record.header.step_count, 0,
+            "the header is at the start offset"
+        );
+        assert_eq!(record.interventions.len(), 1, "one ScaleStep row");
+        assert_eq!(record.interventions[0].block_index, 0);
+        assert_eq!(
+            record.interventions[0].kind,
+            InterventionKind::ScaleStep {
+                step_count: step_d,
+                effective_ftp_w: Watt::new(effective_w).unwrap(),
+            },
+            "the extreme step count d = {step_d} survives SQLite"
+        );
+        shell.shutdown();
+    }
 }
 
 #[test]

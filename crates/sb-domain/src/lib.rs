@@ -54,7 +54,8 @@ pub use record::{
 };
 pub use ride::{Committed, Millis, RideId, RideLog, Sample};
 pub use scale::{
-    FtpScale, ResolvedTarget, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, ScaleStep, clamp_scale_n,
+    FtpScale, ResolvedTarget, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SCALE_STEP_MAX_D,
+    SCALE_STEP_MIN_D, ScaleStep, clamp_scale_n,
 };
 pub use setpoint::{
     AttemptOutcome, ERG_TOLERANCE_FLOOR_W, ERG_TOLERANCE_PERCENT, Fault, FaultClass,
