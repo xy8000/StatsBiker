@@ -35,6 +35,12 @@ pub enum AppError {
     /// open notice of the running ride.
     #[error("no open notice with id {0}")]
     NoticeNotFound(String),
+
+    /// An action was requested on a notice that does not offer action slots
+    /// (NTC-04): a recoverable notice has no actions at all, so no action can
+    /// be activated.
+    #[error("notice {0} offers no action")]
+    NoticeNotActionable(String),
 }
 
 impl AppError {
@@ -48,7 +54,8 @@ impl AppError {
             | AppError::WorkoutNotFound(_)
             | AppError::WrongSessionState { .. }
             | AppError::NoNextBlock
-            | AppError::NoticeNotFound(_) => false,
+            | AppError::NoticeNotFound(_)
+            | AppError::NoticeNotActionable(_) => false,
         }
     }
 }

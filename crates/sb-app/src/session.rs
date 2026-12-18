@@ -15,9 +15,9 @@
 use std::time::Duration;
 
 use sb_domain::{
-    AttemptOutcome, Fault, FaultClass, FaultContext, FaultEvent, FaultMonitor, FaultUpdate, Millis,
-    Pause, PauseEvent, PowerSample, Resume, RideHeader, RideId, RideLog, Sample, SetpointMachine,
-    SetpointState, Target, Watt,
+    AttemptOutcome, ControlMode, Fault, FaultClass, FaultContext, FaultEvent, FaultMonitor,
+    FaultUpdate, Millis, Pause, PauseEvent, PowerSample, Resume, RideHeader, RideId, RideLog,
+    Sample, SetpointMachine, SetpointState, Target, Watt,
 };
 use sb_ports::{ClockPort, PortError, RideLogPort, TrainerPort};
 
@@ -118,12 +118,21 @@ pub struct RideCore {
     /// Whether the trainer is answering control writes (C2's device half).
     /// Set by every acknowledged write, cleared by a link error.
     control_ready: bool,
+    /// The control mode in force for this ride (WKT-18, §8.8): ERG enforces
+    /// the target; SIM holds no setpoint and shows the target as a reference.
+    mode: ControlMode,
 }
 
 impl RideCore {
     /// Open a ride. The id is minted by the caller from a device id and the
-    /// clock port, because minting one is not a domain concern.
+    /// clock port, because minting one is not a domain concern. Opens in ERG.
     pub fn open(clock: &dyn ClockPort, ride: RideId) -> Self {
+        Self::open_with_mode(clock, ride, ControlMode::Erg)
+    }
+
+    /// Open a ride in `mode`: the start mode of WKT-17 (carried or overridden
+    /// on the pre-ride check), which the ride header records.
+    pub fn open_with_mode(clock: &dyn ClockPort, ride: RideId, mode: ControlMode) -> Self {
         Self {
             ride: RideLog::open(ride),
             setpoint: SetpointMachine::new(),
@@ -133,11 +142,34 @@ impl RideCore {
             retry_due: None,
             monitor: FaultMonitor::new(),
             control_ready: false,
+            mode,
         }
     }
 
     pub fn ride(&self) -> &RideId {
         self.ride.ride()
+    }
+
+    /// The control mode in force: ERG or SIM (WKT-18). A switch changes this
+    /// ride only, never the remembered start mode.
+    pub fn mode(&self) -> ControlMode {
+        self.mode
+    }
+
+    /// ERG → SIM (WKT-18, ACT-02, §8.8): one explicit release, the setpoint
+    /// machine leaves `applied` for `idle`, the retry ladder stops and the
+    /// target stays a displayed reference with no further setpoint written.
+    /// The clock and the record are untouched. A release while already in SIM
+    /// is a no-op.
+    pub fn release_to_sim(&mut self, trainer: &mut dyn TrainerPort) -> Result<(), AppError> {
+        if self.mode == ControlMode::Sim {
+            return Ok(());
+        }
+        trainer.release()?;
+        self.setpoint.release_to_sim();
+        self.retry_due = None;
+        self.mode = ControlMode::Sim;
+        Ok(())
     }
 
     /// Write the ride's immutable header row once the ride is actually
@@ -399,6 +431,10 @@ impl RideCore {
 
     /// Pause: step the target to 20 %, freeze the clock, suppress prompts.
     /// Returns the value actually written, which is what the UI shows.
+    ///
+    /// In SIM the clock freezes and prompts are suppressed with no setpoint
+    /// write (WKT-18, §8.8): the trainer keeps following simulated resistance.
+    /// The returned figure is the ERG step-down the ride would apply.
     pub fn pause(
         &mut self,
         trainer: &mut dyn TrainerPort,
@@ -412,6 +448,9 @@ impl RideCore {
         if self.frozen_at.is_none() {
             let frozen = self.ride_time(clock);
             self.frozen_at = Some((frozen, clock.monotonic_millis()));
+        }
+        if self.mode != ControlMode::Erg {
+            return Ok(paused.applied);
         }
         let at = self.ride_time(clock);
         self.setpoint.pause();
@@ -449,6 +488,9 @@ impl RideCore {
     ) -> Result<Resume, AppError> {
         let now = clock.monotonic_millis();
         let resume = self.pause.on_resume(Millis::from_millis(now as i64))?;
+        if self.mode != ControlMode::Erg {
+            return Ok(resume);
+        }
         self.setpoint.resume()?;
         self.retry_due = None;
         let at = self.ride_time(clock);
