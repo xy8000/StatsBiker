@@ -12,13 +12,13 @@ use sb_app::{
 };
 use sb_domain::{
     ControlMode, DeviceId, Fault, FtpScale, Millis, NoticeBook, NoticePhase, NoticeSeverity,
-    NoticeSpec, RideId, Segment, SegmentKind, SetpointState, Target, TargetSpec, TemplatePart, Watt,
-    WorkoutId, WorkoutTemplate, Zone, build_plan,
+    NoticeSpec, RideId, Segment, SegmentKind, SetpointState, Target, TargetSpec, TemplatePart,
+    Watt, WorkoutId, WorkoutTemplate, Zone, build_plan,
 };
 use sb_ipc::{
     DeviceLineDto, IntervalAvgDto, LiveGraphDto, LiveReadoutDto, LiveSampleDto, NoticeDto,
-    OverviewBlockDto, PreRideContext, SessionStateDto, SignalDto, live_readout_dto, missing_metrics,
-    pre_ride_dto, session_state,
+    OverviewBlockDto, PreRideContext, SessionStateDto, SignalDto, live_readout_dto,
+    missing_metrics, pre_ride_dto, session_state,
 };
 
 const INTERVAL_AVG_GOLDEN: &str = include_str!("golden/interval_avg_dto.json");

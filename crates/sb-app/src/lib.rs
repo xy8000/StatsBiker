@@ -43,7 +43,9 @@ pub use library::{
     LibraryListing, LibrarySlot, RepeatControl, SLOT_MINUTES, WorkoutLibrary, WorkoutRow,
     nearest_slot,
 };
-pub use live::{IntervalAvg, LiveReadout, LiveSample, MetricReading, OverviewBlock, STALE_AFTER_MS};
+pub use live::{
+    IntervalAvg, LiveReadout, LiveSample, MetricReading, OverviewBlock, STALE_AFTER_MS,
+};
 pub use notices::{NoticeView, notice_body, notice_title};
 pub use pairing::{Paired, pair};
 pub use sb_ports::{

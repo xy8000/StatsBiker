@@ -17,8 +17,8 @@ use crate::{
     LibrarySlotDto, LiveGraphDto, LiveReadoutDto, LiveSampleDto, NoticeDto, OverviewBlockDto,
     PairedDto, PlanDto, PlannedEntryDto, PreRideDto, ProfileBlockDto, ProfileRepeatDto,
     RepeatControlDto, RideGraphDto, RideStateDto, SampleDto, SaveSettingsDto, SessionStateDto,
-    SignalDto, SummaryDto, SummaryIntervalDto, SweetSpotDto, SyncStateDto, TargetDto, TargetValueDto,
-    WorkoutLibraryDto, WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
+    SignalDto, SummaryDto, SummaryIntervalDto, SweetSpotDto, SyncStateDto, TargetDto,
+    TargetValueDto, WorkoutLibraryDto, WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
 };
 
 /// Header of the generated file. No timestamp: the output is deterministic so

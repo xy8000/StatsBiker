@@ -31,13 +31,13 @@
 //! the signals raised on that poll.
 
 use sb_domain::{
-    Block, ControlMode, DomainError, ErgPolicy, Fault, FaultClass, FaultContext, FaultDetection,
-    FaultEvent, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, FtpScale, InterventionKind, Millis, Notice,
-    NoticeAcknowledgedBy, NoticeAction, NoticeBook, NoticeLogEntry, NoticeSeverity, NoticeSpec,
-    PauseEvent, Plan, RESUME_LEAD_IN, RideHeader, RideId, RideIntervention, SCALE_DEFAULT_N,
-    SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt, SetpointState, StartModeSource, Watt, WorkoutId,
-    WorkoutTemplate, advance_block, block_elapsed_ms, build_plan, clamp_scale_n, momentary_target,
-    notice_phase,
+    Block, ControlMode, DomainError, ErgPolicy, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Fault,
+    FaultClass, FaultContext, FaultDetection, FaultEvent, FtpScale, InterventionKind, Millis,
+    Notice, NoticeAcknowledgedBy, NoticeAction, NoticeBook, NoticeLogEntry, NoticeSeverity,
+    NoticeSpec, PauseEvent, Plan, RESUME_LEAD_IN, RideHeader, RideId, RideIntervention,
+    SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt, SetpointState, StartModeSource,
+    Watt, WorkoutId, WorkoutTemplate, advance_block, block_elapsed_ms, build_plan, clamp_scale_n,
+    momentary_target, notice_phase,
 };
 use sb_ports::{Capabilities, ClockPort, Finalised, RideLogPort, TrainerPort};
 
@@ -868,8 +868,7 @@ impl SessionHost {
                     block_started_at_ms,
                     signal_tracker: SignalTracker::new(),
                     last_executed: executed,
-                    last_written: (self.trainer_control
-                        && start_mode == ControlMode::Erg)
+                    last_written: (self.trainer_control && start_mode == ControlMode::Erg)
                         .then_some(first_target),
                     workout_id: selected.template.id,
                     name: selected.template.name,
@@ -1139,11 +1138,8 @@ impl SessionHost {
                         return Err(error.into());
                     }
                 };
-                if running.ride.mode() == ControlMode::Erg
-                    && running.ride.control_enabled()
-                {
-                    if let Err(error) =
-                        running.ride.write_target(ports.trainer, target, ride_time)
+                if running.ride.mode() == ControlMode::Erg && running.ride.control_enabled() {
+                    if let Err(error) = running.ride.write_target(ports.trainer, target, ride_time)
                     {
                         running.scale = previous;
                         if let Some(previous_target) = running.last_written {

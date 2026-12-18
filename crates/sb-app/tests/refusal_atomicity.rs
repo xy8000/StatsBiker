@@ -22,8 +22,8 @@ use sb_app::{
     AppError, SessionHost, SessionPorts, SessionSettings, SessionSnapshot, WorkoutLibrary,
 };
 use sb_domain::{
-    ControlMode, InterventionKind, RideId, Segment, SegmentKind, SetpointState, Target,
-    TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
+    ControlMode, InterventionKind, RideId, Segment, SegmentKind, SetpointState, Target, TargetSpec,
+    TemplatePart, Watt, WorkoutId, WorkoutTemplate,
 };
 use sb_ports::{Capabilities, PortError};
 use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
@@ -417,7 +417,10 @@ fn a_refused_sim_to_erg_switch_keeps_the_ride_in_sim() {
 
     // The retry switches and enforces the target.
     let at = core.ride_time(&clock);
-    assert_eq!(core.enter_erg(&mut trainer, watts(200), at).unwrap(), watts(200));
+    assert_eq!(
+        core.enter_erg(&mut trainer, watts(200), at).unwrap(),
+        watts(200)
+    );
     assert_eq!(core.mode(), ControlMode::Erg);
     assert_eq!(core.setpoint().state(), SetpointState::Requested);
     assert!(core.setpoint().is_enforcing());
