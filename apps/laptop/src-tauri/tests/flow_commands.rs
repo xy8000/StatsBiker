@@ -570,6 +570,106 @@ fn the_tick_thread_ticks_while_riding_and_stops_on_exit() {
 }
 
 #[test]
+fn pause_resume_next_and_scale_step_persist_as_interventions_and_move_the_summary() {
+    let (dir, shell, clock) = world("interventions", SLOW_TICK);
+    shell.pair_trainer(50).expect("the simulator pairs");
+    shell
+        .choose_workout("starter-over-under-3x12")
+        .expect("choose");
+    let running = shell.go(None).expect("GO starts the ride");
+    let ride_id = RideId::new(running.ride_id.expect("GO opens the ride")).unwrap();
+    assert_eq!(running.written_target_w, Some(110), "55 % of 200 W");
+
+    // Two 1 Hz samples, then pause at ride time 2 000 ms.
+    assert_eq!(shell.pump(1).expect("first sample"), 1);
+    clock.advance_ms(1_000);
+    assert_eq!(shell.pump(1).expect("second sample"), 1);
+    clock.advance_ms(1_000);
+    let paused = shell.pause().expect("pause steps the target down");
+    assert!(paused.paused);
+    assert_eq!(paused.written_target_w, Some(22), "20 % of 110 W");
+
+    // Pausing twice and Next while paused are no-ops or refused: no rows.
+    let again = shell.pause().expect("a second pause is a no-op");
+    assert!(again.paused);
+    assert!(shell.next_block().is_err(), "Next is refused while paused");
+    assert_eq!(shell.session_state().block_index, Some(0));
+
+    // Resume at Continue 1.5 s later; the clock is still frozen at 2 000 ms.
+    clock.advance_ms(1_500);
+    let resumed = shell.resume().expect("resume restores the target");
+    assert!(resumed.in_lead_in);
+    assert_eq!(resumed.written_target_w, Some(110));
+    assert!(
+        shell.resume().is_err(),
+        "resume with nothing paused is refused"
+    );
+
+    // The 5 s lead-in clears on the tick; the clock restarts at 2 000 ms and
+    // one more second brings the ride to 3 000 ms.
+    clock.advance_ms(5_000);
+    let cleared = shell.tick().expect("the lead-in clears");
+    assert!(!cleared.in_lead_in);
+    clock.advance_ms(1_000);
+
+    // delta == 0 is a no-op; Next moves to block 1; +5 % steps the effective
+    // FTP to 210 W — each changing command persists one intervention.
+    let noop = shell.step_scale(0).expect("a zero step is a no-op");
+    assert_eq!(noop.effective_ftp_w, 200);
+    let next = shell.next_block().expect("Next moves to block 1");
+    assert_eq!(next.block_index, Some(1));
+    assert_eq!(next.target_w, Some(210), "105 % of 200 W");
+    let scaled = shell.step_scale(5).expect("the scale steps up");
+    assert_eq!(scaled.scale_percent, 105);
+    assert_eq!(scaled.effective_ftp_w, 210);
+    assert_eq!(scaled.target_w, Some(221), "105 % of 210 W");
+
+    // The finish summary is computed from the stored record: block 1's
+    // target resolves against the effective FTP the stored ScaleStep leaves
+    // in force (105 % of 210 W = 221 W, not the unstepped 210 W).
+    let summary = shell.finish_ride().expect("finish finalises the ride");
+    assert_eq!(
+        summary.intervals[1].target_w, 221,
+        "the stored scale step moved the interval target"
+    );
+    assert_ne!(
+        summary.intervals[1].target_w, 210,
+        "without the ScaleStep row this interval would read 210 W"
+    );
+
+    // Read the rides back from SQLite: every changing command left its row
+    // with ride time, block index and payload; the refused/no-op calls left
+    // none (WKT-12, WKT-19, §8.9).
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&ride_id)
+        .expect("the ride record reads back")
+        .expect("the ride is stored");
+    let rows: Vec<(i64, u32, InterventionKind)> = record
+        .interventions
+        .iter()
+        .map(|row| (row.at.as_millis(), row.block_index, row.kind.clone()))
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            (2_000, 0, InterventionKind::Pause),
+            (2_000, 0, InterventionKind::Resume { lead_in_ms: 5_000 }),
+            (3_000, 1, InterventionKind::NextBlock),
+            (
+                3_000,
+                1,
+                InterventionKind::ScaleStep {
+                    step_count: 5,
+                    effective_ftp_w: sb_domain::Watt::new(210).unwrap(),
+                }
+            ),
+        ]
+    );
+    shell.shutdown();
+}
+
+#[test]
 fn commands_in_the_wrong_state_return_non_retryable_english_errors() {
     let (_dir, shell, _clock) = world("wrong-state", SLOW_TICK);
 

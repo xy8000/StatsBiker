@@ -32,8 +32,9 @@
 
 use sb_domain::{
     Block, ControlMode, DomainError, FtpScale, InterventionKind, Millis, PauseEvent, Plan,
-    RideHeader, RideId, RideIntervention, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointState,
-    StartModeSource, Watt, WorkoutId, WorkoutTemplate, build_plan, clamp_scale_n,
+    RESUME_LEAD_IN, RideHeader, RideId, RideIntervention, SCALE_DEFAULT_N, SCALE_MAX_N,
+    SCALE_MIN_N, SetpointState, StartModeSource, Watt, WorkoutId, WorkoutTemplate, build_plan,
+    clamp_scale_n,
 };
 use sb_ports::{ClockPort, Finalised, RideLogPort, TrainerPort};
 
@@ -264,6 +265,22 @@ impl RunningWorkout {
             lead_in_remaining_ms,
             signals,
         }
+    }
+
+    /// Append one intervention row for this ride at `at`: the current block
+    /// index and the kind (WKT-12, WKT-18, WKT-19, §8.9). The caller appends
+    /// only after the call that changed the ride's state succeeded, so a
+    /// refused command or a no-op leaves no row.
+    fn record_intervention(
+        &self,
+        log: &mut dyn RideLogPort,
+        at: Millis,
+        kind: InterventionKind,
+    ) -> Result<(), AppError> {
+        let block_index = u32::try_from(self.block_index).unwrap_or(u32::MAX);
+        let intervention = RideIntervention::new(at, block_index, kind);
+        log.append_intervention(self.ride.ride(), &intervention)?;
+        Ok(())
     }
 
     /// Observe the executing interval at `ride_time` and return the signals
@@ -666,20 +683,36 @@ impl SessionHost {
     /// suppressed. The flow stays `Running`; the state is the snapshot's
     /// `paused`. In SIM the clock freezes and prompts are suppressed with no
     /// setpoint write (WKT-18).
+    ///
+    /// A pause that actually stops the ride appends one `Pause` intervention
+    /// at the frozen ride time and the current block index (WKT-12). Pausing
+    /// while already paused is a no-op (the athlete may tap twice) and
+    /// records nothing, and a refused pause records nothing.
     pub fn pause(&mut self, ports: &mut SessionPorts<'_>) -> Result<SessionSnapshot, AppError> {
         let state = self.state;
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "pause"));
         };
+        let was_paused = running.ride.is_paused();
         let applied = running.ride.pause(ports.trainer, ports.clock)?;
         if running.ride.mode() == ControlMode::Erg {
             running.last_written = Some(applied);
+        }
+        if !was_paused {
+            let at = running.ride.ride_time(ports.clock);
+            running.record_intervention(ports.log, at, InterventionKind::Pause)?;
         }
         Ok(self.snapshot(ports))
     }
 
     /// Resume (LIVE-12): the full target immediately and the 5 s lead-in,
     /// which is not workout time. In SIM the lead-in runs with no write.
+    ///
+    /// The resume is recorded at `Continue` with the 5 s lead-in span in its
+    /// payload (`Resume { lead_in_ms }`, WKT-12); the ride clock is still
+    /// frozen at Continue (the lead-in is not workout time), so the row
+    /// carries the ride time the pause stopped at. A resume that is refused
+    /// — nothing is paused — records nothing.
     pub fn resume(&mut self, ports: &mut SessionPorts<'_>) -> Result<SessionSnapshot, AppError> {
         let state = self.state;
         let Some(running) = self.running.as_mut() else {
@@ -689,6 +722,9 @@ impl SessionHost {
         if running.ride.mode() == ControlMode::Erg {
             running.last_written = Some(resumed.target);
         }
+        let at = running.ride.ride_time(ports.clock);
+        let lead_in_ms = RESUME_LEAD_IN.as_millis() as u64;
+        running.record_intervention(ports.log, at, InterventionKind::Resume { lead_in_ms })?;
         Ok(self.snapshot(ports))
     }
 
@@ -705,6 +741,14 @@ impl SessionHost {
     /// only, recomputes the current block's percentage target and writes it.
     /// The stored start scale `n0` is untouched, future blocks resolve against
     /// the new scale when they start, and while paused the control is inert.
+    ///
+    /// Every step that changes the scale appends one
+    /// `ScaleStep { step_count, effective_ftp_w }` intervention at the ride
+    /// time and current block index (§8.9 Record: the step count `d` and the
+    /// resulting effective FTP at every change); in SIM the display steps with
+    /// no write and the row is still recorded (WKT-18). `delta == 0`, a step
+    /// clamped at the 50–200 % bound, a refused step while paused and a refused
+    /// target write change nothing and record nothing.
     pub fn step_scale(
         &mut self,
         ports: &mut SessionPorts<'_>,
@@ -717,33 +761,50 @@ impl SessionHost {
         if running.ride.is_paused() {
             return Err(AppError::Domain(DomainError::RidePaused));
         }
+        let mut changed = false;
         if delta != 0 {
             let previous = running.scale;
             let change = running.scale.step(delta);
-            if change.changed && running.ride.mode() == ControlMode::Erg {
-                let Some(block) = running.plan.block(running.block_index) else {
-                    running.scale = previous;
-                    return Err(DomainError::EmptyTemplate.into());
-                };
-                let target = match running.scale.resolve_spec(&block.target) {
-                    Ok(resolved) => resolved.start(),
-                    Err(error) => {
+            if change.changed {
+                if running.ride.mode() == ControlMode::Erg {
+                    let Some(block) = running.plan.block(running.block_index) else {
                         running.scale = previous;
-                        return Err(error.into());
+                        return Err(DomainError::EmptyTemplate.into());
+                    };
+                    let target = match running.scale.resolve_spec(&block.target) {
+                        Ok(resolved) => resolved.start(),
+                        Err(error) => {
+                            running.scale = previous;
+                            return Err(error.into());
+                        }
+                    };
+                    if let Err(error) = running.ride.write_target(ports.trainer, target) {
+                        running.scale = previous;
+                        return Err(error);
                     }
-                };
-                if let Err(error) = running.ride.write_target(ports.trainer, target) {
-                    running.scale = previous;
-                    return Err(error);
+                    running.last_written = Some(target);
                 }
-                running.last_written = Some(target);
+                changed = true;
             }
+        }
+        if changed {
+            let at = running.ride.ride_time(ports.clock);
+            let kind = InterventionKind::ScaleStep {
+                step_count: running.scale.steps(),
+                effective_ftp_w: running.scale.effective_ftp(),
+            };
+            running.record_intervention(ports.log, at, kind)?;
         }
         Ok(self.snapshot(ports))
     }
 
     /// `Next` in the block queue (WKT-12, forward only, refused on the last
     /// block). In SIM the block advances with no setpoint write (WKT-18).
+    ///
+    /// The skip appends one `NextBlock` intervention carrying the next
+    /// block's index as its destination — ride time and block index of WKT-12,
+    /// the same shape BE-05's summary reads its block windows from. A refused
+    /// `Next` (paused, last block, refused target write) records nothing.
     pub fn next_block(
         &mut self,
         ports: &mut SessionPorts<'_>,
@@ -769,6 +830,10 @@ impl SessionHost {
         // clock and sounds no boundary beep for the interval left behind.
         running.block_started_at_ms = running.ride.ride_time(ports.clock).as_millis();
         running.signal_tracker.skip_block();
+        // The row carries the destination block's index: `block_index` was
+        // just moved to it.
+        let at = running.ride.ride_time(ports.clock);
+        running.record_intervention(ports.log, at, InterventionKind::NextBlock)?;
         Ok(self.snapshot(ports))
     }
 
