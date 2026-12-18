@@ -33,10 +33,11 @@
 use sb_domain::{
     Block, ControlMode, DomainError, ErgPolicy, Fault, FaultClass, FaultContext, FaultDetection,
     FaultEvent, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, FtpScale, InterventionKind, Millis, Notice,
-    NoticeBook, NoticeLogEntry, NoticeSeverity, NoticeSpec, PauseEvent, Plan, RESUME_LEAD_IN,
-    RideHeader, RideId, RideIntervention, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N,
-    SetpointAttempt, SetpointState, StartModeSource, Watt, WorkoutId, WorkoutTemplate,
-    advance_block, block_elapsed_ms, build_plan, clamp_scale_n, momentary_target, notice_phase,
+    NoticeAcknowledgedBy, NoticeAction, NoticeBook, NoticeLogEntry, NoticeSeverity, NoticeSpec,
+    PauseEvent, Plan, RESUME_LEAD_IN, RideHeader, RideId, RideIntervention, SCALE_DEFAULT_N,
+    SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt, SetpointState, StartModeSource, Watt, WorkoutId,
+    WorkoutTemplate, advance_block, block_elapsed_ms, build_plan, clamp_scale_n, momentary_target,
+    notice_phase,
 };
 use sb_ports::{ClockPort, Finalised, RideLogPort, TrainerPort};
 
@@ -346,6 +347,21 @@ impl RunningWorkout {
         }
     }
 
+    /// Append one intervention row for this ride at `at` with the current block
+    /// index (WKT-12, WKT-18, ACT-02). Callers append only after the action
+    /// succeeded, so a refused or no-op action leaves no row.
+    fn record_intervention(
+        &self,
+        log: &mut dyn RideLogPort,
+        at: Millis,
+        kind: InterventionKind,
+    ) -> Result<(), AppError> {
+        let block_index = u32::try_from(self.block_index).unwrap_or(u32::MAX);
+        let intervention = RideIntervention::new(at, block_index, kind);
+        log.append_intervention(self.ride.ride(), &intervention)?;
+        Ok(())
+    }
+
     /// Keep the notice book in step with the ride at ride time `now` (BE-11,
     /// NTC-01, NTC-04; §9.2, §9.5, §9.7):
     ///
@@ -519,22 +535,6 @@ impl RunningWorkout {
                 .collect(),
             signals,
         }
-    }
-
-    /// Append one intervention row for this ride at `at`: the current block
-    /// index and the kind (WKT-12, WKT-18, WKT-19, §8.9). The caller appends
-    /// only after the call that changed the ride's state succeeded, so a
-    /// refused command or a no-op leaves no row.
-    fn record_intervention(
-        &self,
-        log: &mut dyn RideLogPort,
-        at: Millis,
-        kind: InterventionKind,
-    ) -> Result<(), AppError> {
-        let block_index = u32::try_from(self.block_index).unwrap_or(u32::MAX);
-        let intervention = RideIntervention::new(at, block_index, kind);
-        log.append_intervention(self.ride.ride(), &intervention)?;
-        Ok(())
     }
 
     /// Observe the executing interval at `ride_time` and return the signals
@@ -1291,6 +1291,77 @@ impl SessionHost {
         running.notice_book.reopen(now, notice_id);
         Ok(self.snapshot(ports))
     }
+
+    /// Activate one of the two fixed action slots of an actionable notice
+    /// (ACT-02, NTC-04, §9.7): `pause` or `sim`.
+    ///
+    /// * `pause` applies the existing pause rule — the clock freezes and the
+    ///   ERG target steps down to 20 % (LIVE-12); in SIM the clock freezes
+    ///   with no setpoint write (WKT-18). It records one `Pause` intervention.
+    /// * `sim` sends one release, switches the ride to SIM, keeps the target
+    ///   on the snapshot as a reference, writes no further setpoint and
+    ///   records one `ModeSwitch { to: sim }` intervention (WKT-18, §8.8). A
+    ///   second `sim` tap is a no-op: no second release, no second row.
+    ///
+    /// Either action acknowledges the notice as the athlete's (§9.5) without
+    /// closing it — the standing state stays until the condition clears or the
+    /// ride ends — and never resumes a paused ride or switches a diverted ride
+    /// back to ERG. A recoverable notice offers no slots, so any action on it
+    /// is refused with [`AppError::NoticeNotActionable`]; an unknown or
+    /// resolved notice id is [`AppError::NoticeNotFound`].
+    pub fn notice_action(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        notice_id: &str,
+        action: NoticeAction,
+    ) -> Result<SessionSnapshot, AppError> {
+        let state = self.state;
+        let Some(running) = self.running.as_mut() else {
+            return Err(wrong_state(state, "act on a notice"));
+        };
+        let now = running.ride.ride_time(ports.clock);
+        running.sync_notices(now);
+        let offered = running
+            .notice_book
+            .open_notice()
+            .filter(|notice| notice.id == notice_id)
+            .ok_or_else(|| AppError::NoticeNotFound(notice_id.to_owned()))?;
+        let actionable = offered
+            .action_slots()
+            .is_some_and(|slots| slots.contains(&action));
+        if !actionable {
+            return Err(AppError::NoticeNotActionable(notice_id.to_owned()));
+        }
+
+        match action {
+            NoticeAction::Pause => {
+                let was_paused = running.ride.is_paused();
+                if !was_paused {
+                    let applied = running.ride.pause(ports.trainer, ports.clock)?;
+                    if running.ride.mode() == ControlMode::Erg {
+                        running.last_written = Some(applied);
+                    }
+                    running.record_intervention(ports.log, now, InterventionKind::Pause)?;
+                }
+            }
+            NoticeAction::Sim => {
+                if running.ride.mode() != ControlMode::Sim {
+                    running.ride.release_to_sim(ports.trainer)?;
+                    // Nothing is enforced in SIM: the target stays the
+                    // displayed reference, writtenTargetW is empty.
+                    running.last_written = None;
+                    let kind = InterventionKind::ModeSwitch {
+                        to: ControlMode::Sim,
+                    };
+                    running.record_intervention(ports.log, now, kind)?;
+                }
+            }
+        }
+        running
+            .notice_book
+            .acknowledge(now, notice_id, NoticeAcknowledgedBy::Athlete);
+        Ok(self.snapshot(ports))
+    }
 }
 
 /// The borrowed three-tap flow: a [`SessionHost`] plus the ports it borrows for
@@ -1459,6 +1530,16 @@ impl<'a> WorkoutFlow<'a> {
     /// See [`SessionHost::reopen_notice`].
     pub fn reopen_notice(&mut self, notice_id: &str) -> Result<SessionSnapshot, AppError> {
         self.host.reopen_notice(&mut self.ports, notice_id)
+    }
+
+    /// See [`SessionHost::notice_action`]: the fixed Pause/Sim action slots of
+    /// an actionable notice (ACT-02, NTC-04).
+    pub fn notice_action(
+        &mut self,
+        notice_id: &str,
+        action: NoticeAction,
+    ) -> Result<SessionSnapshot, AppError> {
+        self.host.notice_action(&mut self.ports, notice_id, action)
     }
 }
 
