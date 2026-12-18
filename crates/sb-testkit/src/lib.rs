@@ -53,6 +53,15 @@ pub struct FakeTrainer {
     /// Device ids whose connect fails `NotFound`: a remembered device that is
     /// not present at start (DEV-11, BE-17).
     pub missing: Vec<DeviceId>,
+    /// Scripted connect failures consumed by the next `connect` calls, as the
+    /// link being lost and retried (DEV-07, BE-18).
+    pub connect_errors: VecDeque<PortError>,
+    /// Scripted `request_control` failures: the reconnect connected but did
+    /// not get FTMS control (DEV-07, BE-18).
+    pub request_control_errors: VecDeque<PortError>,
+    /// Scripted poll failures: the next `poll_sample` returns the error and
+    /// moves the port to `Lost`, as a dropped link (DEV-07, BE-18).
+    pub poll_errors: VecDeque<PortError>,
 }
 
 impl FakeTrainer {
@@ -146,6 +155,10 @@ impl TrainerPort for FakeTrainer {
     }
 
     fn connect(&mut self, id: &DeviceId) -> Result<Capabilities, PortError> {
+        if let Some(error) = self.connect_errors.pop_front() {
+            self.state = Some(DeviceState::Lost);
+            return Err(error);
+        }
         if self.missing.contains(id) {
             self.state = Some(DeviceState::Lost);
             return Err(PortError::NotFound(id.to_string()));
@@ -160,6 +173,9 @@ impl TrainerPort for FakeTrainer {
 
     fn request_control(&mut self) -> Result<(), PortError> {
         self.control_requests += 1;
+        if let Some(error) = self.request_control_errors.pop_front() {
+            return Err(error);
+        }
         if !self.capabilities.control {
             return Err(self.read_only_error());
         }
@@ -191,6 +207,10 @@ impl TrainerPort for FakeTrainer {
     }
 
     fn poll_sample(&mut self, _wait: std::time::Duration) -> Result<Option<SampleTick>, PortError> {
+        if let Some(error) = self.poll_errors.pop_front() {
+            self.state = Some(DeviceState::Lost);
+            return Err(error);
+        }
         Ok(self.samples.pop_front())
     }
 

@@ -34,13 +34,16 @@ use sb_domain::{
     Block, ControlMode, DeviceId, DeviceRole, DeviceState, DomainError, ErgPolicy, FTP_DEFAULT_W,
     FTP_MAX_W, FTP_MIN_W, Fault, FaultClass, FaultContext, FaultDetection, FaultEvent, FtpScale,
     InterventionKind, Metric, Millis, Notice, NoticeAcknowledgedBy, NoticeAction, NoticeBook,
-    NoticeLogEntry, NoticeSeverity, NoticeSpec, PauseEvent, Plan, RESUME_LEAD_IN, RideDevice,
-    RideHeader, RideId, RideIntervention, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N,
-    SetpointAttempt, SetpointState, SourcePriority, StartModeSource, Watt, WorkoutId,
-    WorkoutTemplate, advance_block, block_elapsed_ms, build_plan, clamp_scale_n, momentary_target,
-    notice_phase,
+    NoticeLogEntry, NoticeSeverity, NoticeSpec, PauseEvent, Plan, RESUME_LEAD_IN, ReconnectAttempt,
+    ReconnectLadder, ReconnectOutcome, RideDevice, RideHeader, RideId, RideIntervention,
+    SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt, SetpointState, SourcePriority,
+    StartModeSource, Watt, WorkoutId, WorkoutTemplate, advance_block, block_elapsed_ms, build_plan,
+    clamp_scale_n, momentary_target, notice_phase, reconnect_delay_ms,
 };
-use sb_ports::{Capabilities, ClockPort, Finalised, RememberedDevice, RideLogPort, TrainerPort};
+use sb_ports::{
+    Capabilities, ClockPort, Finalised, READ_ONLY_TRAINER_REASON, RememberedDevice, RideLogPort,
+    TrainerPort,
+};
 
 use crate::devices::{DeviceEntry, DeviceRegistry, NO_DEVICE_REASON, ResolvedSources};
 use crate::error::AppError;
@@ -278,6 +281,15 @@ struct RunningWorkout {
     audio_notice: bool,
     /// Notice tones minted by the core and not yet delivered on a poll.
     pending_signals: Vec<RideSignal>,
+    /// The automatic reconnect ladder of the control device (DEV-07, BE-18):
+    /// inactive until the link is lost, then retries at 1, 2, 4, 8 s and the
+    /// 15 s cap while the ride keeps running.
+    reconnect: ReconnectLadder,
+    /// The device the active ladder is reconnecting.
+    reconnect_device: Option<DeviceId>,
+    /// Every reconnect attempt of this ride, oldest first — the reconnect
+    /// rows of the connection log (DEV-10, BE-20).
+    reconnect_attempts: Vec<ReconnectAttempt>,
 }
 
 impl RunningWorkout {
@@ -998,8 +1010,13 @@ impl SessionHost {
     /// holds the control role (DEV-05: the state is exposed per device). Only
     /// a move the domain machine allows is applied; a jump it does not allow
     /// (e.g. `lost` straight back to `ready`) belongs to the reconnect use
-    /// case (DEV-07, BE-18).
+    /// case (DEV-07, BE-18). While the reconnect ladder runs, that use case
+    /// owns the control device state and the port's per-attempt `lost` must
+    /// not overwrite the exposed `reconnecting`.
     fn sync_control_state(&mut self, port_state: DeviceState, at_epoch_ms: i64) {
+        if self.reconnecting() {
+            return;
+        }
         let Some(entry) = self.devices.control_entry().cloned() else {
             return;
         };
@@ -1007,6 +1024,196 @@ impl SessionHost {
             return;
         }
         let _ = self.devices.transition(&entry.id, port_state, at_epoch_ms);
+    }
+
+    /// Every reconnect attempt of the running ride, oldest first (DEV-07,
+    /// DEV-10, BE-20). Empty before a ride starts or after it finished.
+    pub fn reconnect_attempts(&self) -> &[ReconnectAttempt] {
+        self.running
+            .as_ref()
+            .map(|running| running.reconnect_attempts.as_slice())
+            .unwrap_or(&[])
+    }
+
+    /// Whether the control device is reconnecting right now (DEV-07).
+    pub fn reconnecting(&self) -> bool {
+        self.running
+            .as_ref()
+            .is_some_and(|running| running.reconnect.is_active())
+    }
+
+    /// Start the automatic reconnect ladder when a running ride's control
+    /// device was just reported `lost` (DEV-07, BE-18): the device shows
+    /// `reconnecting` from now on and the first attempt is due 1 s later. The
+    /// ride itself is untouched — no finish, no second ride or segment.
+    fn arm_reconnect_if_lost(&mut self, ports: &mut SessionPorts<'_>) {
+        if self.reconnecting() || self.running.is_none() {
+            return;
+        }
+        let Some(control) = self.devices.control_entry() else {
+            return;
+        };
+        if control.state != DeviceState::Lost {
+            return;
+        }
+        let id = control.id.clone();
+        let mono_at = Millis::from_millis(ports.clock.monotonic_millis() as i64);
+        let at_epoch_ms = ports.clock.epoch_millis() as i64;
+        let Some(running) = self.running.as_mut() else {
+            return;
+        };
+        running.reconnect_device = Some(id.clone());
+        running.reconnect.start(mono_at);
+        let _ = self
+            .devices
+            .transition(&id, DeviceState::Reconnecting, at_epoch_ms);
+    }
+
+    /// One due reconnect attempt of the running ride (DEV-07, BE-18): connect
+    /// the lost control device by id, re-request FTMS control where the device
+    /// holds control, re-apply the last target through ERG-01/ERG-03 once
+    /// control is back, and record every attempt in the reconnect log. The
+    /// ride clock, record, id and segment are never touched — the ride keeps
+    /// running `reconnecting` between attempts.
+    fn drive_reconnect(&mut self, ports: &mut SessionPorts<'_>) {
+        let Some(running) = self.running.as_mut() else {
+            return;
+        };
+        if !running.reconnect.is_active() {
+            return;
+        }
+        let mono_now = Millis::from_millis(ports.clock.monotonic_millis() as i64);
+        if !running.reconnect.is_due(mono_now) {
+            return;
+        }
+        let now = running.ride.ride_time(ports.clock);
+        let Some(device_id) = running.reconnect_device.clone() else {
+            running.reconnect.succeeded();
+            return;
+        };
+        let attempt_no = running.reconnect.next_attempt().unwrap_or(1);
+        let delay_ms = reconnect_delay_ms(attempt_no);
+        let at_epoch_ms = ports.clock.epoch_millis() as i64;
+        let entry = self.devices.get(&device_id).cloned();
+        let name = entry
+            .as_ref()
+            .map(|entry| entry.name.clone())
+            .unwrap_or_else(|| device_id.as_str().to_owned());
+        let holds_control = entry
+            .as_ref()
+            .is_some_and(|entry| entry.role == DeviceRole::Control);
+
+        let capabilities = match ports.trainer.connect(&device_id) {
+            Ok(capabilities) => capabilities,
+            Err(error) => {
+                record_reconnect_failure(
+                    running,
+                    ReconnectFailure {
+                        device: &device_id,
+                        attempt: attempt_no,
+                        at: now,
+                        mono_at: mono_now,
+                        delay_ms,
+                        permanent: error.is_permanent(),
+                        control_reacquired: false,
+                    },
+                );
+                return;
+            }
+        };
+
+        let mut control_reacquired = false;
+        if holds_control && capabilities.control {
+            match ports.trainer.request_control() {
+                Ok(()) => control_reacquired = true,
+                Err(error) => {
+                    record_reconnect_failure(
+                        running,
+                        ReconnectFailure {
+                            device: &device_id,
+                            attempt: attempt_no,
+                            at: now,
+                            mono_at: mono_now,
+                            delay_ms,
+                            permanent: error.is_permanent(),
+                            control_reacquired: false,
+                        },
+                    );
+                    return;
+                }
+            }
+        }
+
+        // The link is back: the registry shows the device ready with the
+        // capabilities this connect reported, and the host follows them.
+        let _ = self
+            .devices
+            .connected(&device_id, &name, &capabilities, at_epoch_ms);
+        if holds_control {
+            self.control_writes = if capabilities.control {
+                ControlWrites::Writable
+            } else {
+                ControlWrites::ReadOnly(
+                    capabilities
+                        .read_only_reason()
+                        .unwrap_or(READ_ONLY_TRAINER_REASON),
+                )
+            };
+        }
+
+        // Re-apply the last target (DEV-07, ERG-01): the setpoint target in
+        // ERG, the 20 % hold while paused, nothing in SIM or read-only.
+        let mut target_reapplied = None;
+        match running.ride.reapply_after_reconnect(ports.trainer, now) {
+            Ok(written) => {
+                target_reapplied = written;
+                if let Some(target) = written {
+                    running.last_written = Some(target);
+                }
+            }
+            Err(AppError::Port(error))
+                if matches!(
+                    error,
+                    sb_ports::PortError::Disconnected(_) | sb_ports::PortError::Unavailable(_)
+                ) =>
+            {
+                // The link dropped again during the re-apply: the attempt did
+                // not restore the ride, so the ladder schedules the next one
+                // and the device stays `reconnecting`.
+                let _ = self
+                    .devices
+                    .transition(&device_id, DeviceState::Reconnecting, at_epoch_ms);
+                record_reconnect_failure(
+                    running,
+                    ReconnectFailure {
+                        device: &device_id,
+                        attempt: attempt_no,
+                        at: now,
+                        mono_at: mono_now,
+                        delay_ms,
+                        permanent: error.is_permanent(),
+                        control_reacquired,
+                    },
+                );
+                return;
+            }
+            // The link itself is up; a refused target write is the ERG-01
+            // fault path's business (the attempt still connected), not a
+            // reason to re-run the connection ladder.
+            Err(_) => {}
+        }
+
+        running.reconnect.succeeded();
+        running.reconnect_device = None;
+        running.reconnect_attempts.push(ReconnectAttempt {
+            device: device_id,
+            attempt: attempt_no,
+            at: now,
+            delay_ms,
+            outcome: ReconnectOutcome::Connected,
+            control_reacquired,
+            target_reapplied,
+        });
     }
 
     /// Override the WKT-11 execution parameters (ramp policy, readout
@@ -1259,6 +1466,9 @@ impl SessionHost {
                     open_detection: None,
                     audio_notice,
                     pending_signals: Vec::new(),
+                    reconnect: ReconnectLadder::new(),
+                    reconnect_device: None,
+                    reconnect_attempts: Vec::new(),
                 });
                 self.state = SessionState::Running;
                 Ok(self.snapshot(ports))
@@ -1492,6 +1702,11 @@ impl SessionHost {
         // DEV-05: the registry follows the port's state machine (a degraded
         // link after a refused write shows as `degraded`, a drop as `lost`).
         self.sync_control_state(ports.trainer.state(), at_epoch_ms);
+        // DEV-07 (BE-18): a lost control link starts the reconnect ladder; a
+        // due attempt reconnects, re-acquires control and re-applies the last
+        // target while the ride keeps running.
+        self.arm_reconnect_if_lost(ports);
+        self.drive_reconnect(ports);
         // DEV-04: a dropped source that was resolved falls back to the next
         // ready source, and the failover is written to the ride.
         self.record_source_changes(ports, &before)?;
@@ -1690,8 +1905,11 @@ impl SessionHost {
             pumped
         };
         // DEV-05: a link error leaves the registry's control device `lost`
-        // (the ride keeps its record; reconnect is BE-18).
+        // and DEV-07 (BE-18) starts the reconnect ladder; the ride keeps its
+        // id, its record and its clock while the device reconnects.
         self.sync_control_state(ports.trainer.state(), at_epoch_ms);
+        self.arm_reconnect_if_lost(ports);
+        self.drive_reconnect(ports);
         self.record_source_changes(ports, &before)?;
         outcome
     }
@@ -1950,6 +2168,11 @@ impl<'a> WorkoutFlow<'a> {
         self.host.open_fault()
     }
 
+    /// See [`SessionHost::reconnect_attempts`] (DEV-07, BE-18).
+    pub fn reconnect_attempts(&self) -> &[ReconnectAttempt] {
+        self.host.reconnect_attempts()
+    }
+
     /// See [`SessionHost::notices`].
     pub fn notices(&self) -> &[Notice] {
         self.host.notices()
@@ -2070,6 +2293,31 @@ impl<'a> WorkoutFlow<'a> {
     ) -> Result<SessionSnapshot, AppError> {
         self.host.notice_action(&mut self.ports, notice_id, action)
     }
+}
+
+struct ReconnectFailure<'a> {
+    device: &'a DeviceId,
+    attempt: u32,
+    at: Millis,
+    mono_at: Millis,
+    delay_ms: i64,
+    permanent: bool,
+    control_reacquired: bool,
+}
+
+fn record_reconnect_failure(running: &mut RunningWorkout, failure: ReconnectFailure<'_>) {
+    running.reconnect.failed(failure.mono_at);
+    running.reconnect_attempts.push(ReconnectAttempt {
+        device: failure.device.clone(),
+        attempt: failure.attempt,
+        at: failure.at,
+        delay_ms: failure.delay_ms,
+        outcome: ReconnectOutcome::Failed {
+            permanent: failure.permanent,
+        },
+        control_reacquired: failure.control_reacquired,
+        target_reapplied: None,
+    });
 }
 
 fn wrong_state(state: SessionState, action: &'static str) -> AppError {

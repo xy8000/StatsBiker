@@ -306,6 +306,20 @@ impl SetpointMachine {
         }
     }
 
+    /// A target re-applied after a reconnect was acknowledged (DEV-07, ERG-03
+    /// §9.8 step 3): the machine re-enters `requested` from `warned` (or from
+    /// a ladder state), waiting for the settling window and the band to apply
+    /// it. A paused diversion is left alone — reconnect never resumes a
+    /// paused ride.
+    pub fn reconnected_acknowledged(&mut self) {
+        if matches!(
+            self.state,
+            SetpointState::Warned | SetpointState::Retrying | SetpointState::Advisory
+        ) {
+            self.state = SetpointState::Requested;
+        }
+    }
+
     /// A retry that was applied and held closes the notice silently (ERG-01).
     pub fn retry_succeeded(&mut self) {
         if matches!(

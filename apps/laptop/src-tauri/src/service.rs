@@ -426,6 +426,12 @@ impl Shell {
         self.tick.is_running()
     }
 
+    /// Every reconnect attempt of the running ride, oldest first (DEV-07,
+    /// BE-18): the connection log of BE-20 reads the same list.
+    pub fn reconnect_attempts(&self) -> Vec<sb_domain::ReconnectAttempt> {
+        self.lock().host.reconnect_attempts().to_vec()
+    }
+
     // --- Read side ---------------------------------------------------------
 
     /// `home_state` (PLT-15, §8.6, WKT-20, DEV-11, WKT-26): the pre-selected

@@ -22,6 +22,7 @@ pub mod mode;
 pub mod notice;
 pub mod pause;
 pub mod plan;
+pub mod reconnect;
 pub mod record;
 pub mod ride;
 pub mod scale;
@@ -54,6 +55,10 @@ pub use pause::{PAUSE_STEP_DOWN_PERCENT, Pause, PauseEvent, RESUME_LEAD_IN, Resu
 pub use plan::{
     Block, MAX_REPEATS, MIN_REPEATS, Plan, RepeatGroup, Segment, SegmentKind, TargetSpec,
     TemplatePart, WorkoutId, WorkoutTemplate, build_plan, resolve_block,
+};
+pub use reconnect::{
+    RECONNECT_BACKOFF_CAP_MS, RECONNECT_INITIAL_BACKOFF_MS, ReconnectAttempt, ReconnectLadder,
+    ReconnectOutcome, reconnect_delay_ms,
 };
 pub use record::{
     DeviceRole, EndedBy, InterventionKind, RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideHeader,

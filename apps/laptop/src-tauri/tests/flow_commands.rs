@@ -1623,9 +1623,9 @@ fn a_sensor_added_mid_ride_keeps_the_ride_and_its_samples_flowing() {
     shell.shutdown();
 }
 
-/// DEV-05: the snapshot DTO carries each device's state from the registry's
-/// single state machine — a dropped link shows `lost`, not `ready`, and the
-/// ride keeps running.
+/// DEV-05/DEV-07: the snapshot DTO carries each device's state from the
+/// registry's single state machine — a dropped link shows `reconnecting` while
+/// the reconnect ladder runs (BE-18), not `ready`, and the ride keeps running.
 #[test]
 fn the_session_snapshot_dto_reflects_the_device_state_per_device() {
     let dir = DataDir::new("device-state");
@@ -1651,13 +1651,14 @@ fn the_session_snapshot_dto_reflects_the_device_state_per_device() {
     let running = shell.go(None).expect("GO starts the ride");
     assert_eq!(running.devices[0].state, "ready");
 
-    // The first poll hits the scripted drop: the port goes lost and the
-    // registry follows through the DEV-05 state machine.
+    // The first poll hits the scripted drop: the port goes lost, the registry
+    // follows and the reconnect ladder of DEV-07 (BE-18) exposes `reconnecting`
+    // while it retries.
     clock.advance_ms(1_000);
     let ticked = shell.tick().expect("the tick publishes the snapshot");
     assert_eq!(ticked.state, "running", "a lost link does not end the ride");
     assert_eq!(ticked.devices.len(), 1);
-    assert_eq!(ticked.devices[0].state, "lost");
+    assert_eq!(ticked.devices[0].state, "reconnecting");
     assert!(!ticked.devices[0].ready);
 
     shell.shutdown();

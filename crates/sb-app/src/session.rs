@@ -471,6 +471,57 @@ impl RideCore {
         Some(self.attempt(trainer, target, at, true))
     }
 
+    /// Re-apply the last target after a reconnect (DEV-07, ERG-03 §9.8 step
+    /// 3): called once FTMS control was re-acquired on the reconnected link.
+    ///
+    /// In ERG the target the setpoint machine holds is written again — the 20 %
+    /// pause hold while paused, never resuming the ride — and acknowledged on
+    /// the fault monitor as the system re-application, so the open `link_lost`
+    /// fault resolves after 5 s in the band. In SIM the target is a displayed
+    /// reference only (no write); a read-only trainer takes no setpoint. The
+    /// attempt is recorded in the setpoint log for BE-20 like every write.
+    pub fn reapply_after_reconnect(
+        &mut self,
+        trainer: &mut dyn TrainerPort,
+        at: Millis,
+    ) -> Result<Option<Watt>, AppError> {
+        if self.read_only_reason.is_some() {
+            return Ok(None);
+        }
+        let Some(target) = self.setpoint.target() else {
+            return Ok(None);
+        };
+        if self.mode != ControlMode::Erg {
+            // SIM holds no setpoint; a reconnected trainer only streams again.
+            self.control_ready = true;
+            return Ok(None);
+        }
+        let write = if self.pause.is_paused() {
+            stepped_down(target)
+        } else {
+            target
+        };
+        match trainer.set_target(write) {
+            Ok(_) => {
+                self.setpoint
+                    .record_attempt(at, write, AttemptOutcome::Acknowledged);
+                self.setpoint.reconnected_acknowledged();
+                self.control_ready = true;
+                self.retry_due = None;
+                self.monitor.on_target_acknowledged(at, write);
+                Ok(Some(write))
+            }
+            Err(error) => {
+                self.setpoint
+                    .record_attempt(at, write, refusal_outcome(&error));
+                if is_link_error(&error) {
+                    self.control_ready = false;
+                }
+                Err(error.into())
+            }
+        }
+    }
+
     /// One write attempt through the port, recorded through the setpoint
     /// machine. The attempt is logged before the machine advances so its
     /// `write` number is the attempt that was actually made (1 = initial).
