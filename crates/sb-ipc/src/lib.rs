@@ -665,8 +665,8 @@ pub struct LiveReadoutDto {
 ///
 /// A metric without a sample stays `null` in value, source and age with
 /// `stale` false — never a zero; a stale metric keeps its last value and its
-/// age. The notice list is empty until BE-11 produces it from the notice
-/// record, and `signals` are the signals raised on the snapshot's poll.
+/// age. `notices` is BE-11's notice record mapped one-to-one, and `signals`
+/// are the signals raised on the snapshot's poll.
 pub fn live_readout_dto(live: &LiveReadout) -> LiveReadoutDto {
     fn device_name(device: &Option<sb_domain::DeviceId>) -> Option<String> {
         device.as_ref().map(|id| id.as_str().to_owned())
@@ -702,14 +702,49 @@ pub fn live_readout_dto(live: &LiveReadout) -> LiveReadoutDto {
                 duration_s: block.duration_s,
                 zone: block.zone.word(),
                 height_permille: block.height_permille,
+                target_w: block.target_w.value(),
             })
             .collect(),
+        graph: LiveGraphDto {
+            samples: live
+                .graph
+                .iter()
+                .map(|sample| LiveSampleDto {
+                    t_ms: sample.t_ms,
+                    power_w: sample.power_w.map(|watts| watts.value()),
+                    heart_rate_bpm: sample.heart_rate_bpm,
+                })
+                .collect(),
+        },
         progress_permille: live.progress_permille,
         free_ride: live.free_ride,
         resistance_level: live.resistance_level,
         lead_in_remaining_ms: live.lead_in_remaining_ms,
-        notices: Vec::new(),
+        notices: live.notices.iter().map(notice_view_dto).collect(),
         signals: live.signals.iter().map(SignalDto::from).collect(),
+    }
+}
+
+/// One notice of the live read model mapped onto the RC-02 contract (BE-11):
+/// the record's frozen fields, the fixed action slots while actionable and the
+/// body copy the core wrote (§9.5, NTC-01, NTC-04).
+pub fn notice_view_dto(view: &sb_app::NoticeView) -> NoticeDto {
+    let notice = &view.notice;
+    NoticeDto {
+        id: notice.id.clone(),
+        severity: notice.severity.word(),
+        tone: notice.tone,
+        phase: notice.phase.word(),
+        title: view.title.clone(),
+        body: view.body.clone(),
+        actionability: notice.actionability.word(),
+        actions: notice
+            .action_slots()
+            .map(|slots| slots.iter().map(|action| action.word()).collect()),
+        raised_at_ms: notice.raised_at.as_millis(),
+        clears_at_ms: notice.expires_at.as_millis(),
+        standing: notice.is_standing(),
+        state: notice.state.word(),
     }
 }
 

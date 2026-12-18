@@ -1,0 +1,936 @@
+//! The Race Mode notice record and its lifecycle (NTC-01, NTC-03, NTC-04;
+//! requirements §9.5, §9.6, §9.7).
+//!
+//! A notice is three things that must not be confused:
+//!
+//! * the **announcement** — the record itself, over the live screen, carrying
+//!   severity, cause, phase (warm-up or after the first interval), the tone
+//!   flag, actionability, the two fixed action slots (`pause` first, `sim`
+//!   second) and the lifecycle state;
+//! * the **8 s cooldown** — the announcement ends `NOTICE_COOLDOWN_MS` after it
+//!   was raised, without any tap. The deadline is fixed at raise time:
+//!   [`NoticeBook::reopen`] refuses to restart an announcement that is still
+//!   visible, and no other call moves it. An announcement that ends this way
+//!   leaves a [`NoticeLogEvent::AnnouncementCleared`] row (`cleared
+//!   automatically`) in the notice log;
+//! * the **standing state** — a condition that outlasts its announcement. It
+//!   reads the same record, has no cooldown of its own, carries no action
+//!   slots and is removed only when the condition clears (the notice resolves)
+//!   or the ride ends ([`NoticeBook::end_ride`]).
+//!
+//! Reopening a standing notice is a new *occurrence* of the same record: the
+//! `raised_at`/`expires_at` pair moves and the new announcement gets its own
+//! 8 s. The record stays open until the fault resolves (automatic
+//! acknowledgement on restoration, §9.8) — a cleared fault does not reopen a
+//! notice that was already acknowledged.
+//!
+//! The module is clock-free: callers pass ride-relative [`Millis`].
+
+use crate::plan::{Plan, SegmentKind};
+use crate::ride::Millis;
+use crate::setpoint::Fault;
+use crate::workout::Watt;
+
+/// NTC-01: every announcement ends 8 s after it was raised, at every
+/// severity, without any tap.
+pub const NOTICE_COOLDOWN_MS: i64 = 8_000;
+
+/// The fixed action slots of an actionable notice (NTC-04): Pause then Sim.
+/// The order is emphasis and never changes; the slots appear only when the
+/// fault is not recoverable.
+pub const NOTICE_PRIMARY_ACTION: NoticeAction = NoticeAction::Pause;
+pub const NOTICE_SECONDARY_ACTION: NoticeAction = NoticeAction::Sim;
+
+/// The severity word of a notice (NTC-01: one level in v1 — `warning`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum NoticeSeverity {
+    Info,
+    Success,
+    #[default]
+    Warning,
+    Danger,
+}
+
+impl NoticeSeverity {
+    pub fn word(self) -> &'static str {
+        match self {
+            NoticeSeverity::Info => "info",
+            NoticeSeverity::Success => "success",
+            NoticeSeverity::Warning => "warning",
+            NoticeSeverity::Danger => "danger",
+        }
+    }
+}
+
+/// NTC-03 / §9.5: `warmup` before the first work segment has begun, else
+/// `work` (the requirement's `after_first_interval`). Evaluated when the
+/// notice is raised and frozen for the life of the notice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NoticePhase {
+    Warmup,
+    Work,
+}
+
+impl NoticePhase {
+    pub fn word(self) -> &'static str {
+        match self {
+            NoticePhase::Warmup => "warmup",
+            NoticePhase::Work => "work",
+        }
+    }
+}
+
+/// §9.7: whether the notice offers actions. Neither state ever reorders or
+/// resizes a slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NoticeActionability {
+    /// C2 true: no action group at all — the notice and the retry only.
+    Recoverable,
+    /// C2 false: the two fixed slots Pause then Sim.
+    Actionable,
+}
+
+impl NoticeActionability {
+    pub fn word(self) -> &'static str {
+        match self {
+            NoticeActionability::Recoverable => "recoverable",
+            NoticeActionability::Actionable => "actionable",
+        }
+    }
+}
+
+/// The two actions of an actionable notice, in fixed slot order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NoticeAction {
+    Pause,
+    Sim,
+}
+
+impl NoticeAction {
+    pub fn word(self) -> &'static str {
+        match self {
+            NoticeAction::Pause => "pause",
+            NoticeAction::Sim => "sim",
+        }
+    }
+}
+
+/// §9.5 lifecycle: `raised` → `escalated` when a recoverable fault stops being
+/// recoverable → `acknowledged` when the athlete activates an action or the
+/// system acknowledges on restoration → `resolved` when the target is
+/// confirmed or the mode change is in effect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NoticeState {
+    Raised,
+    Escalated,
+    Acknowledged,
+    Resolved,
+}
+
+impl NoticeState {
+    pub fn word(self) -> &'static str {
+        match self {
+            NoticeState::Raised => "raised",
+            NoticeState::Escalated => "escalated",
+            NoticeState::Acknowledged => "acknowledged",
+            NoticeState::Resolved => "resolved",
+        }
+    }
+}
+
+/// Who acknowledged the notice (§9.5): the athlete's action or the system's
+/// automatic acknowledgement on restoration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NoticeAcknowledgedBy {
+    Athlete,
+    System,
+}
+
+impl NoticeAcknowledgedBy {
+    pub fn word(self) -> &'static str {
+        match self {
+            NoticeAcknowledgedBy::Athlete => "athlete",
+            NoticeAcknowledgedBy::System => "system",
+        }
+    }
+}
+
+/// §9.5 `announcement`: visible, or ended by the cooldown (`cleared
+/// automatically`). The record itself stays open either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NoticeAnnouncement {
+    Visible,
+    ClearedAutomatically,
+}
+
+impl NoticeAnnouncement {
+    /// The word the notice log writes; `cleared automatically` is the literal
+    /// NTC-01 asks for.
+    pub fn word(self) -> &'static str {
+        match self {
+            NoticeAnnouncement::Visible => "visible",
+            NoticeAnnouncement::ClearedAutomatically => "cleared automatically",
+        }
+    }
+}
+
+/// One notice log row: a transition of the notice state machine (ERG-04's
+/// notice transitions; BE-20 exports this log). `word()` is the stable word of
+/// the transition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoticeLogEvent {
+    Raised,
+    Reopened,
+    Escalated,
+    Acknowledged {
+        by: NoticeAcknowledgedBy,
+    },
+    Resolved,
+    /// NTC-01: the 8 s cooldown ended the announcement without a tap.
+    AnnouncementCleared,
+}
+
+impl NoticeLogEvent {
+    pub fn word(self) -> &'static str {
+        match self {
+            NoticeLogEvent::Raised => "raised",
+            NoticeLogEvent::Reopened => "reopened",
+            NoticeLogEvent::Escalated => "escalated",
+            NoticeLogEvent::Acknowledged { by } => match by {
+                NoticeAcknowledgedBy::Athlete => "acknowledged athlete",
+                NoticeAcknowledgedBy::System => "acknowledged system",
+            },
+            NoticeLogEvent::Resolved => "resolved",
+            NoticeLogEvent::AnnouncementCleared => "cleared automatically",
+        }
+    }
+}
+
+/// One row of the notice log: when, which notice and what happened. Timestamps
+/// are ride-relative (the 8 s clear is logged at the deadline itself, even if
+/// it is observed a poll later).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NoticeLogEntry {
+    pub at: Millis,
+    pub notice_id: String,
+    pub event: NoticeLogEvent,
+}
+
+/// One notice record (§9.5's field set, minus the UI copy).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub id: String,
+    pub severity: NoticeSeverity,
+    /// Fault code from §9.3.
+    pub cause: Fault,
+    pub phase: NoticePhase,
+    /// True iff `phase = warmup` and audio was enabled when the notice was
+    /// raised (NTC-03); frozen with the phase for the life of the notice.
+    pub tone: bool,
+    pub actionability: NoticeActionability,
+    /// Slot 1 and slot 2, only while actionable (NTC-04).
+    pub primary_action: Option<NoticeAction>,
+    pub secondary_action: Option<NoticeAction>,
+    pub target_w: Watt,
+    pub measured_w: Option<Watt>,
+    pub attempts: u32,
+    pub block_index: u32,
+    /// Ride-relative time the current announcement occurrence was raised.
+    pub raised_at: Millis,
+    pub escalated_at: Option<Millis>,
+    pub acknowledged_at: Option<Millis>,
+    pub acknowledged_by: Option<NoticeAcknowledgedBy>,
+    pub state: NoticeState,
+    /// `raised_at + 8 s`, fixed at raise time; no tap, dialog or setting moves
+    /// it. A reopened occurrence gets a new pair.
+    pub expires_at: Millis,
+    pub announcement: NoticeAnnouncement,
+    /// How many announcement occurrences this record has had: 1 at raise, +1
+    /// per reopen.
+    pub occurrences: u32,
+}
+
+impl Notice {
+    /// A notice record is open until its condition clears (resolves).
+    pub fn is_open(&self) -> bool {
+        self.state != NoticeState::Resolved
+    }
+
+    /// The standing state (NTC-01): carried by the same open record after its
+    /// announcement clears, removed only when the condition clears (state
+    /// `resolved`) or the ride ends. No cooldown of its own, no action slots.
+    pub fn is_standing(&self) -> bool {
+        self.is_open()
+    }
+
+    /// The two fixed slots while actionable, in the fixed order Pause then
+    /// Sim; `None` while recoverable (no action group at all, NTC-04).
+    pub fn action_slots(&self) -> Option<[NoticeAction; 2]> {
+        match (self.primary_action, self.secondary_action) {
+            (Some(primary), Some(secondary)) => Some([primary, secondary]),
+            _ => None,
+        }
+    }
+
+    /// True while the 8 s announcement of the current occurrence is still on
+    /// screen at `at`.
+    pub fn announcement_visible_at(&self, at: Millis) -> bool {
+        self.announcement == NoticeAnnouncement::Visible && at < self.expires_at
+    }
+}
+
+/// What raises a notice: the fault decided by the ERG path and the frozen
+/// context at raise time (§9.5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoticeSpec {
+    pub at: Millis,
+    pub cause: Fault,
+    pub severity: NoticeSeverity,
+    pub phase: NoticePhase,
+    pub audio_enabled: bool,
+    pub recoverable: bool,
+    pub target_w: Watt,
+    pub measured_w: Option<Watt>,
+    pub attempts: u32,
+    pub block_index: u32,
+}
+
+/// The notice record store of one ride: the open and resolved notices plus the
+/// transition log (§9.5, NTC-01).
+#[derive(Debug, Clone, Default)]
+pub struct NoticeBook {
+    notices: Vec<Notice>,
+    log: Vec<NoticeLogEntry>,
+    next_seq: u64,
+}
+
+impl NoticeBook {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Every notice record of the ride in raise order, including resolved
+    /// ones (the snapshot's notice list; a resolved record is inactive).
+    pub fn notices(&self) -> &[Notice] {
+        &self.notices
+    }
+
+    /// The notice transition log, oldest first. An announcement ended by the
+    /// cooldown leaves [`NoticeLogEvent::AnnouncementCleared`] here with the
+    /// word `cleared automatically` (NTC-01).
+    pub fn log(&self) -> &[NoticeLogEntry] {
+        &self.log
+    }
+
+    pub fn get(&self, notice_id: &str) -> Option<&Notice> {
+        self.notices.iter().find(|notice| notice.id == notice_id)
+    }
+
+    /// The open notice record, if any (one condition at a time in v0.1).
+    pub fn open_notice(&self) -> Option<&Notice> {
+        self.notices.iter().find(|notice| notice.is_open())
+    }
+
+    /// Raise a notice: the announcement's deadline is `at + 8 s`, fixed here.
+    /// `recoverable` decides the actionability and the fixed slots; `phase`
+    /// and `tone` are frozen for the record's life. Returns the notice id.
+    pub fn raise(&mut self, spec: NoticeSpec) -> String {
+        self.next_seq += 1;
+        let id = format!("erg-{}-{}", spec.cause.as_str(), self.next_seq);
+        let tone = spec.phase == NoticePhase::Warmup && spec.audio_enabled;
+        let (actionability, primary_action, secondary_action) = if spec.recoverable {
+            (NoticeActionability::Recoverable, None, None)
+        } else {
+            (
+                NoticeActionability::Actionable,
+                Some(NOTICE_PRIMARY_ACTION),
+                Some(NOTICE_SECONDARY_ACTION),
+            )
+        };
+        self.notices.push(Notice {
+            id: id.clone(),
+            severity: spec.severity,
+            cause: spec.cause,
+            phase: spec.phase,
+            tone,
+            actionability,
+            primary_action,
+            secondary_action,
+            target_w: spec.target_w,
+            measured_w: spec.measured_w,
+            attempts: spec.attempts.max(1),
+            block_index: spec.block_index,
+            raised_at: spec.at,
+            escalated_at: None,
+            acknowledged_at: None,
+            acknowledged_by: None,
+            state: NoticeState::Raised,
+            expires_at: spec.at.saturating_add(NOTICE_COOLDOWN_MS),
+            announcement: NoticeAnnouncement::Visible,
+            occurrences: 1,
+        });
+        self.log.push(NoticeLogEntry {
+            at: spec.at,
+            notice_id: id.clone(),
+            event: NoticeLogEvent::Raised,
+        });
+        id
+    }
+
+    /// End every announcement whose 8 s deadline has been reached at `at`
+    /// (ride time), leaving `cleared automatically` in the log at the deadline
+    /// itself. The record stays open as the standing state. A resolved notice
+    /// is left alone: its announcement ended because the condition cleared,
+    /// not by the cooldown. Returns how many occurrences cleared.
+    pub fn expire(&mut self, at: Millis) -> usize {
+        let mut cleared = 0;
+        let mut entries = Vec::new();
+        for notice in &mut self.notices {
+            if notice.state == NoticeState::Resolved {
+                continue;
+            }
+            if notice.announcement == NoticeAnnouncement::Visible && at >= notice.expires_at {
+                notice.announcement = NoticeAnnouncement::ClearedAutomatically;
+                entries.push(NoticeLogEntry {
+                    at: notice.expires_at,
+                    notice_id: notice.id.clone(),
+                    event: NoticeLogEvent::AnnouncementCleared,
+                });
+                cleared += 1;
+            }
+        }
+        self.log.extend(entries);
+        cleared
+    }
+
+    /// Re-evaluate C2 on every device state change (§9.7): a recoverable
+    /// notice whose fault stops being recoverable escalates in place — same
+    /// id, phase, tone and deadline — and reveals the two fixed slots without
+    /// reordering or re-raising. When C2 holds again the slots are withdrawn
+    /// again; `escalated` stays the record's history.
+    pub fn evaluate_actionability(&mut self, at: Millis, recoverable: bool) {
+        let mut entries = Vec::new();
+        for notice in &mut self.notices {
+            if !notice.is_open() {
+                continue;
+            }
+            if recoverable {
+                if notice.actionability == NoticeActionability::Actionable {
+                    notice.actionability = NoticeActionability::Recoverable;
+                    notice.primary_action = None;
+                    notice.secondary_action = None;
+                }
+            } else if notice.actionability == NoticeActionability::Recoverable {
+                notice.actionability = NoticeActionability::Actionable;
+                notice.primary_action = Some(NOTICE_PRIMARY_ACTION);
+                notice.secondary_action = Some(NOTICE_SECONDARY_ACTION);
+                if notice.state == NoticeState::Raised {
+                    notice.state = NoticeState::Escalated;
+                    notice.escalated_at = Some(at);
+                    entries.push(NoticeLogEntry {
+                        at,
+                        notice_id: notice.id.clone(),
+                        event: NoticeLogEvent::Escalated,
+                    });
+                }
+            }
+        }
+        self.log.extend(entries);
+    }
+
+    /// The athlete activated an action inside the notice (§9.5): the notice is
+    /// acknowledged but stays open until its condition clears. A repeated
+    /// acknowledgement is a no-op (no second log row).
+    pub fn acknowledge(&mut self, at: Millis, notice_id: &str, by: NoticeAcknowledgedBy) -> bool {
+        let Some(notice) = self
+            .notices
+            .iter_mut()
+            .find(|notice| notice.id == notice_id)
+        else {
+            return false;
+        };
+        if !notice.is_open() || notice.acknowledged_at.is_some() {
+            return false;
+        }
+        notice.acknowledged_at = Some(at);
+        notice.acknowledged_by = Some(by);
+        notice.state = NoticeState::Acknowledged;
+        self.log.push(NoticeLogEntry {
+            at,
+            notice_id: notice_id.to_owned(),
+            event: NoticeLogEvent::Acknowledged { by },
+        });
+        true
+    }
+
+    /// Close the notice whose condition cleared (§9.8): the system
+    /// acknowledges it if nobody did and resolves it. The standing state and
+    /// the announcement are gone with it.
+    pub fn resolve_by_system(&mut self, at: Millis, notice_id: &str) -> bool {
+        let Some(notice) = self
+            .notices
+            .iter_mut()
+            .find(|notice| notice.id == notice_id)
+        else {
+            return false;
+        };
+        if !notice.is_open() {
+            return false;
+        }
+        if notice.acknowledged_at.is_none() {
+            notice.acknowledged_at = Some(at);
+            notice.acknowledged_by = Some(NoticeAcknowledgedBy::System);
+            self.log.push(NoticeLogEntry {
+                at,
+                notice_id: notice_id.to_owned(),
+                event: NoticeLogEvent::Acknowledged {
+                    by: NoticeAcknowledgedBy::System,
+                },
+            });
+        }
+        notice.state = NoticeState::Resolved;
+        self.log.push(NoticeLogEntry {
+            at,
+            notice_id: notice_id.to_owned(),
+            event: NoticeLogEvent::Resolved,
+        });
+        true
+    }
+
+    /// Resolve every open notice raised for `fault` (a BE-10 cleared or
+    /// resolved fault closes its notice automatically, §9.8).
+    pub fn resolve_fault(&mut self, at: Millis, fault: Fault) -> usize {
+        let ids: Vec<String> = self
+            .notices
+            .iter()
+            .filter(|notice| notice.is_open() && notice.cause == fault)
+            .map(|notice| notice.id.clone())
+            .collect();
+        let mut closed = 0;
+        for id in ids {
+            if self.resolve_by_system(at, &id) {
+                closed += 1;
+            }
+        }
+        closed
+    }
+
+    /// Reopen a standing notice as a new occurrence with its own 8 s (NTC-01):
+    /// the same record gets `raised_at = at`, `expires_at = at + 8 s` and a
+    /// visible announcement. While an announcement is still visible the
+    /// deadline is fixed and a tap never restarts or extends it, so this
+    /// returns `false` and changes nothing. A resolved or unknown notice is
+    /// not reopenable.
+    pub fn reopen(&mut self, at: Millis, notice_id: &str) -> bool {
+        let Some(notice) = self
+            .notices
+            .iter_mut()
+            .find(|notice| notice.id == notice_id)
+        else {
+            return false;
+        };
+        if !notice.is_open() {
+            return false;
+        }
+        if notice.announcement == NoticeAnnouncement::Visible && at < notice.expires_at {
+            return false;
+        }
+        notice.raised_at = at;
+        notice.expires_at = at.saturating_add(NOTICE_COOLDOWN_MS);
+        notice.announcement = NoticeAnnouncement::Visible;
+        notice.occurrences += 1;
+        self.log.push(NoticeLogEntry {
+            at,
+            notice_id: notice_id.to_owned(),
+            event: NoticeLogEvent::Reopened,
+        });
+        true
+    }
+
+    /// Refresh the attempt count the notice text prints as the setpoint ladder
+    /// runs (§9.5 `attempts`).
+    pub fn refresh_attempts(&mut self, target: Watt, attempts: u32) {
+        for notice in &mut self.notices {
+            if notice.is_open() && notice.target_w == target {
+                notice.attempts = attempts.max(1);
+            }
+        }
+    }
+
+    /// The ride ended (§9.2 rule 5): no notice outlives its ride. The live
+    /// records are dropped (the standing state goes with them); the transition
+    /// log keeps the ride's history, an unresolved notice recorded as such.
+    pub fn end_ride(&mut self) {
+        self.notices.clear();
+    }
+}
+
+/// NTC-03 / §9.5: the notice phase at `ride_time_ms`. `warmup` while the
+/// workout clock is before the first work segment has begun (the active
+/// segment is warm-up, or no work segment has begun); `work` from the start
+/// of the first work segment on — a template with no warm-up is `work` from
+/// Start. Frozen by the caller when the notice is raised.
+pub fn notice_phase(plan: &Plan, block_index: usize) -> NoticePhase {
+    match plan
+        .blocks
+        .iter()
+        .position(|block| block.kind == SegmentKind::Work)
+    {
+        Some(first_work) => {
+            if block_index < first_work {
+                NoticePhase::Warmup
+            } else {
+                NoticePhase::Work
+            }
+        }
+        None => match plan.block(block_index).map(|block| block.kind) {
+            Some(SegmentKind::Warmup) => NoticePhase::Warmup,
+            _ => NoticePhase::Work,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plan::{Segment, TargetSpec, TemplatePart, WorkoutId, WorkoutTemplate, build_plan};
+    use crate::workout::Watt;
+
+    fn watts(value: u16) -> Watt {
+        Watt::new(value).unwrap()
+    }
+
+    fn t(ms: i64) -> Millis {
+        Millis::from_millis(ms)
+    }
+
+    fn spec(at_ms: i64) -> NoticeSpec {
+        NoticeSpec {
+            at: t(at_ms),
+            cause: Fault::Deviation,
+            severity: NoticeSeverity::Warning,
+            phase: NoticePhase::Work,
+            audio_enabled: true,
+            recoverable: true,
+            target_w: watts(200),
+            measured_w: Some(watts(185)),
+            attempts: 1,
+            block_index: 1,
+        }
+    }
+
+    fn book_with(spec: NoticeSpec) -> (NoticeBook, String) {
+        let mut book = NoticeBook::new();
+        let id = book.raise(spec);
+        (book, id)
+    }
+
+    #[test]
+    fn the_announcement_ends_at_exactly_eight_seconds_and_logs_cleared_automatically() {
+        let (mut book, id) = book_with(spec(1_000));
+        let notice = book.get(&id).unwrap();
+        assert_eq!(notice.raised_at, t(1_000));
+        assert_eq!(notice.expires_at, t(9_000), "uniform 8 s deadline at raise");
+        assert_eq!(notice.announcement, NoticeAnnouncement::Visible);
+        assert!(notice.is_standing());
+
+        // One millisecond before the deadline nothing has cleared.
+        assert_eq!(book.expire(t(8_999)), 0);
+        assert_eq!(
+            book.get(&id).unwrap().announcement,
+            NoticeAnnouncement::Visible
+        );
+
+        // Exactly at +8 000 ms the announcement clears itself, no tap.
+        assert_eq!(book.expire(t(9_000)), 1);
+        let notice = book.get(&id).unwrap();
+        assert_eq!(
+            notice.announcement,
+            NoticeAnnouncement::ClearedAutomatically
+        );
+        assert!(
+            notice.is_standing(),
+            "the record stays open as the standing state"
+        );
+        assert_eq!(notice.state, NoticeState::Raised);
+        let NoticeLogEntry {
+            at,
+            notice_id,
+            event,
+        } = book.log().last().unwrap();
+        assert_eq!(*at, t(9_000), "logged at the deadline itself");
+        assert_eq!(notice_id, &id);
+        assert_eq!(event.word(), "cleared automatically");
+        // Repeated polls log nothing twice.
+        assert_eq!(book.expire(t(20_000)), 0);
+        assert_eq!(
+            book.log()
+                .iter()
+                .filter(|entry| entry.event == NoticeLogEvent::AnnouncementCleared)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn the_deadline_is_fixed_and_a_reopen_while_visible_does_not_move_it() {
+        let (mut book, id) = book_with(spec(1_000));
+        // A tap while the announcement is visible is refused: no restart, no
+        // extension.
+        assert!(!book.reopen(t(5_000), &id));
+        let notice = book.get(&id).unwrap();
+        assert_eq!(notice.raised_at, t(1_000));
+        assert_eq!(notice.expires_at, t(9_000));
+        assert_eq!(notice.occurrences, 1);
+    }
+
+    #[test]
+    fn the_tone_flag_is_only_a_warmup_notice_with_audio_enabled() {
+        // Work phase: no tone even with audio on (NTC-03).
+        let (book, id) = book_with(spec(0));
+        assert!(!book.get(&id).unwrap().tone);
+
+        let mut warm = spec(0);
+        warm.phase = NoticePhase::Warmup;
+        let (book, id) = book_with(warm);
+        assert!(book.get(&id).unwrap().tone, "warm-up with audio enabled");
+
+        warm.audio_enabled = false;
+        let (book, id) = book_with(warm);
+        assert!(!book.get(&id).unwrap().tone, "audio disabled is silent");
+    }
+
+    #[test]
+    fn a_recoverable_notice_escalates_in_place_and_reveals_the_fixed_slots() {
+        let (mut book, id) = book_with(spec(1_000));
+        let before = book.get(&id).unwrap().clone();
+        assert_eq!(before.actionability, NoticeActionability::Recoverable);
+        assert_eq!(
+            before.action_slots(),
+            None,
+            "no action group while recoverable"
+        );
+
+        book.evaluate_actionability(t(4_000), false);
+        let after = book.get(&id).unwrap().clone();
+        assert_eq!(after.id, before.id);
+        assert_eq!(after.raised_at, before.raised_at, "not re-raised");
+        assert_eq!(after.expires_at, before.expires_at, "deadline not moved");
+        assert_eq!(after.phase, before.phase);
+        assert_eq!(after.tone, before.tone);
+        assert_eq!(after.state, NoticeState::Escalated);
+        assert_eq!(after.escalated_at, Some(t(4_000)));
+        assert_eq!(after.actionability, NoticeActionability::Actionable);
+        assert_eq!(
+            after.action_slots(),
+            Some([NoticeAction::Pause, NoticeAction::Sim]),
+            "Pause then Sim, fixed order"
+        );
+        assert_eq!(after.primary_action, Some(NoticeAction::Pause));
+        assert_eq!(after.secondary_action, Some(NoticeAction::Sim));
+
+        // A second evaluation does not escalate again or reorder anything.
+        book.evaluate_actionability(t(5_000), false);
+        assert_eq!(book.get(&id).unwrap(), &after);
+        assert_eq!(
+            book.log()
+                .iter()
+                .filter(|entry| entry.event == NoticeLogEvent::Escalated)
+                .count(),
+            1
+        );
+
+        // C2 holds again: the slots are withdrawn again without reordering.
+        book.evaluate_actionability(t(6_000), true);
+        let back = book.get(&id).unwrap();
+        assert_eq!(back.actionability, NoticeActionability::Recoverable);
+        assert_eq!(back.action_slots(), None);
+        assert_eq!(back.state, NoticeState::Escalated, "history kept");
+    }
+
+    #[test]
+    fn an_actionable_notice_is_raised_with_the_slots_and_skips_escalated() {
+        let mut non_recoverable = spec(0);
+        non_recoverable.cause = Fault::InvalidParameter;
+        non_recoverable.recoverable = false;
+        let (book, id) = book_with(non_recoverable);
+        let notice = book.get(&id).unwrap();
+        assert_eq!(notice.state, NoticeState::Raised);
+        assert_eq!(notice.actionability, NoticeActionability::Actionable);
+        assert_eq!(
+            notice.action_slots(),
+            Some([NoticeAction::Pause, NoticeAction::Sim])
+        );
+        assert!(
+            !book
+                .log()
+                .iter()
+                .any(|entry| entry.event == NoticeLogEvent::Escalated),
+            "a notice raised not recoverable skips escalated"
+        );
+    }
+
+    #[test]
+    fn a_standing_notice_reopens_as_a_new_occurrence_with_its_own_eight_seconds() {
+        let (mut book, id) = book_with(spec(1_000));
+        assert_eq!(book.expire(t(9_000)), 1);
+        assert_eq!(
+            book.get(&id).unwrap().announcement,
+            NoticeAnnouncement::ClearedAutomatically
+        );
+
+        // The standing state reopens the announcement: same record, new
+        // occurrence, its own 8 s.
+        assert!(book.reopen(t(15_000), &id));
+        let notice = book.get(&id).unwrap();
+        assert_eq!(notice.id, id);
+        assert_eq!(notice.raised_at, t(15_000));
+        assert_eq!(notice.expires_at, t(23_000));
+        assert_eq!(notice.announcement, NoticeAnnouncement::Visible);
+        assert_eq!(notice.occurrences, 2);
+        assert!(notice.is_standing());
+        let NoticeLogEntry { at, event, .. } = book.log().last().unwrap();
+        assert_eq!(*at, t(15_000));
+        assert_eq!(*event, NoticeLogEvent::Reopened);
+
+        // The new occurrence clears by itself at its own deadline.
+        assert_eq!(book.expire(t(23_000)), 1);
+        let cleared: Vec<&NoticeLogEntry> = book
+            .log()
+            .iter()
+            .filter(|entry| entry.event == NoticeLogEvent::AnnouncementCleared)
+            .collect();
+        assert_eq!(cleared.len(), 2);
+        assert_eq!(cleared[1].at, t(23_000));
+    }
+
+    #[test]
+    fn resolution_closes_the_standing_state_and_never_logs_a_late_clear() {
+        let (mut book, id) = book_with(spec(1_000));
+        // The fault resolves at 3 s, before the deadline.
+        assert_eq!(book.resolve_fault(t(3_000), Fault::Deviation), 1);
+        let notice = book.get(&id).unwrap();
+        assert_eq!(notice.state, NoticeState::Resolved);
+        assert!(
+            !notice.is_standing(),
+            "standing removed when the condition clears"
+        );
+        assert_eq!(notice.acknowledged_by, Some(NoticeAcknowledgedBy::System));
+        assert_eq!(notice.acknowledged_at, Some(t(3_000)));
+        let events: Vec<NoticeLogEvent> = book.log().iter().map(|entry| entry.event).collect();
+        assert_eq!(
+            events,
+            vec![
+                NoticeLogEvent::Raised,
+                NoticeLogEvent::Acknowledged {
+                    by: NoticeAcknowledgedBy::System
+                },
+                NoticeLogEvent::Resolved,
+            ]
+        );
+
+        // The deadline passes; a resolved notice is not "cleared
+        // automatically" any more.
+        assert_eq!(book.expire(t(9_000)), 0);
+        assert!(
+            !book.reopen(t(10_000), &id),
+            "a resolved notice cannot reopen"
+        );
+    }
+
+    #[test]
+    fn an_athlete_acknowledgement_keeps_the_notice_open_until_the_condition_clears() {
+        let (mut book, id) = book_with(spec(1_000));
+        book.evaluate_actionability(t(2_000), false);
+        assert!(book.acknowledge(t(3_000), &id, NoticeAcknowledgedBy::Athlete));
+        let notice = book.get(&id).unwrap();
+        assert_eq!(notice.state, NoticeState::Acknowledged);
+        assert!(notice.is_standing(), "choosing an action does not close it");
+        assert_eq!(notice.acknowledged_by, Some(NoticeAcknowledgedBy::Athlete));
+        // A second tap does not log a second acknowledgement.
+        assert!(!book.acknowledge(t(3_100), &id, NoticeAcknowledgedBy::Athlete));
+
+        assert_eq!(book.resolve_fault(t(5_000), Fault::Deviation), 1);
+        let events: Vec<NoticeLogEvent> = book.log().iter().map(|entry| entry.event).collect();
+        assert_eq!(
+            events,
+            vec![
+                NoticeLogEvent::Raised,
+                NoticeLogEvent::Escalated,
+                NoticeLogEvent::Acknowledged {
+                    by: NoticeAcknowledgedBy::Athlete
+                },
+                NoticeLogEvent::Resolved,
+            ]
+        );
+        assert_eq!(book.get(&id).unwrap().state, NoticeState::Resolved);
+    }
+
+    #[test]
+    fn the_ride_end_removes_every_notice_without_resolving_the_condition() {
+        let (mut book, id) = book_with(spec(0));
+        book.end_ride();
+        assert!(book.notices().is_empty(), "no notice outlives its ride");
+        assert!(book.get(&id).is_none());
+        assert_eq!(book.expire(t(20_000)), 0, "nothing left to clear");
+        assert_eq!(
+            book.log()
+                .iter()
+                .filter(|entry| entry.event == NoticeLogEvent::Resolved)
+                .count(),
+            0,
+            "the open notice stays recorded as unresolved (§9.2 rule 5)"
+        );
+    }
+
+    #[test]
+    fn the_phase_is_warmup_until_the_first_work_segment_begins() {
+        let template = WorkoutTemplate::new(
+            WorkoutId::new("test-notice-phase").unwrap(),
+            "Phase",
+            "Phase blocks.",
+            false,
+            None,
+            vec![
+                TemplatePart::Segment(Segment {
+                    kind: SegmentKind::Warmup,
+                    label: "Warm-up".into(),
+                    duration_s: 300,
+                    target: TargetSpec::Power(crate::workout::Target::PercentFtp(50)),
+                    cadence_rpm: None,
+                }),
+                TemplatePart::Segment(Segment {
+                    kind: SegmentKind::Work,
+                    label: "Work".into(),
+                    duration_s: 600,
+                    target: TargetSpec::Power(crate::workout::Target::PercentFtp(90)),
+                    cadence_rpm: None,
+                }),
+            ],
+        )
+        .unwrap();
+        let plan = build_plan(&template, None).unwrap();
+        assert_eq!(notice_phase(&plan, 0), NoticePhase::Warmup);
+        assert_eq!(notice_phase(&plan, 1), NoticePhase::Work);
+        assert_eq!(notice_phase(&plan, 2), NoticePhase::Work);
+
+        // A template with no warm-up is `work` from Start.
+        let no_warmup = WorkoutTemplate::new(
+            WorkoutId::new("test-notice-no-warmup").unwrap(),
+            "No warm-up",
+            "Starts in work.",
+            false,
+            None,
+            vec![TemplatePart::Segment(Segment {
+                kind: SegmentKind::Work,
+                label: "Work".into(),
+                duration_s: 600,
+                target: TargetSpec::Power(crate::workout::Target::PercentFtp(90)),
+                cadence_rpm: None,
+            })],
+        )
+        .unwrap();
+        let plan = build_plan(&no_warmup, None).unwrap();
+        assert_eq!(notice_phase(&plan, 0), NoticePhase::Work);
+    }
+}

@@ -31,11 +31,12 @@
 //! the signals raised on that poll.
 
 use sb_domain::{
-    Block, ControlMode, DomainError, ErgPolicy, Fault, FaultContext, FaultEvent,
-    FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, FtpScale, InterventionKind, Millis, PauseEvent, Plan,
-    RESUME_LEAD_IN, RideHeader, RideId, RideIntervention, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N,
+    Block, ControlMode, DomainError, ErgPolicy, Fault, FaultClass, FaultContext, FaultDetection,
+    FaultEvent, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, FtpScale, InterventionKind, Millis, Notice,
+    NoticeBook, NoticeLogEntry, NoticeSeverity, NoticeSpec, PauseEvent, Plan, RESUME_LEAD_IN,
+    RideHeader, RideId, RideIntervention, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N,
     SetpointAttempt, SetpointState, StartModeSource, Watt, WorkoutId, WorkoutTemplate,
-    advance_block, block_elapsed_ms, build_plan, clamp_scale_n, momentary_target,
+    advance_block, block_elapsed_ms, build_plan, clamp_scale_n, momentary_target, notice_phase,
 };
 use sb_ports::{ClockPort, Finalised, RideLogPort, TrainerPort};
 
@@ -45,6 +46,7 @@ use crate::live::{
     LiveReadout, STALE_AFTER_MS, interval_avg, metric_reading, overview, plan_clock,
     target_zone_watts, tolerance_w,
 };
+use crate::notices::NoticeView;
 use crate::session::{RideCore, TargetWriteOutcome};
 use crate::signals::{RideSignal, SignalTick, SignalTracker};
 
@@ -111,6 +113,9 @@ pub struct SessionSettings {
     /// The mode the ride starts in (WKT-17); the ride header records it and
     /// its source.
     pub control_mode: ControlMode,
+    /// The notice-tone audio category (WKT-21, NTC-03), from the stored
+    /// settings. A warm-up notice sounds only while this is true.
+    pub audio_notice: bool,
 }
 
 impl SessionSettings {
@@ -119,6 +124,7 @@ impl SessionSettings {
             ftp,
             start_scale_n: clamp_scale_n(start_scale_n),
             control_mode: ControlMode::Erg,
+            audio_notice: true,
         }
     }
 
@@ -126,6 +132,12 @@ impl SessionSettings {
     /// WKT-17 and by tests of the ride header).
     pub fn with_control_mode(mut self, mode: ControlMode) -> Self {
         self.control_mode = mode;
+        self
+    }
+
+    /// Carry the stored notice-tone switch into the ride (NTC-03, WKT-21).
+    pub fn with_audio_notice(mut self, enabled: bool) -> Self {
+        self.audio_notice = enabled;
         self
     }
 
@@ -233,6 +245,19 @@ struct RunningWorkout {
     name: String,
     description: String,
     repeat: Option<RepeatControl>,
+    /// The notice records of the ride (NTC-01, NTC-04): announcement, 8 s
+    /// cooldown, standing state and the transition log.
+    notice_book: NoticeBook,
+    /// How many `FaultEvent`s of the ride the notice book has seen.
+    fault_cursor: usize,
+    /// The detection of the fault whose notice is still to be raised: a fault
+    /// is silent while the ladder retries and becomes a notice at
+    /// `advisory`/`warned` (§9.2).
+    open_detection: Option<FaultDetection>,
+    /// The stored notice-tone category at ride start (NTC-03).
+    audio_notice: bool,
+    /// Notice tones minted by the core and not yet delivered on a poll.
+    pending_signals: Vec<RideSignal>,
 }
 
 impl RunningWorkout {
@@ -321,9 +346,133 @@ impl RunningWorkout {
         }
     }
 
+    /// Keep the notice book in step with the ride at ride time `now` (BE-11,
+    /// NTC-01, NTC-04; §9.2, §9.5, §9.7):
+    ///
+    /// 1. BE-10's fault events: a cleared or resolved fault closes its notice
+    ///    automatically (`acknowledged_by = system`, notice resolved); a new
+    ///    detection is remembered for step 2.
+    /// 2. A fault whose setpoint machine reached `advisory` or `warned` raises
+    ///    its notice — the ladder is silent while retrying (§9.2). Phase and
+    ///    tone are frozen here; a warm-up notice with audio on mints its
+    ///    `noticeTone` signal for the next poll (NTC-03).
+    /// 3. The open notice's attempt count follows the setpoint ladder.
+    /// 4. C2 is re-evaluated on every call: a recoverable notice escalates in
+    ///    place when the fault stops being recoverable (same id, phase, tone
+    ///    and deadline; the fixed Pause/Sim slots appear, §9.7).
+    /// 5. The 8 s cooldown runs on the ride clock and ends every announcement
+    ///    at its deadline, logging `cleared automatically` while the record
+    ///    stays open as the standing state. No tap, dialog or poll moves the
+    ///    deadline.
+    fn sync_notices(&mut self, now: Millis) {
+        let audio_notice = self.audio_notice;
+        let event_count = self.ride.fault_events().len();
+        if event_count > self.fault_cursor {
+            let events: Vec<FaultEvent> = self.ride.fault_events()[self.fault_cursor..].to_vec();
+            self.fault_cursor = event_count;
+            for event in events {
+                match event {
+                    FaultEvent::Detected {
+                        at,
+                        fault,
+                        class,
+                        target,
+                        measured_w,
+                    } => {
+                        self.open_detection = Some(FaultDetection {
+                            at,
+                            fault,
+                            class,
+                            target,
+                            measured_w,
+                        });
+                    }
+                    FaultEvent::Cleared { at, fault } | FaultEvent::Resolved { at, fault, .. } => {
+                        self.notice_book.resolve_fault(at, fault);
+                        if self.open_detection.is_some_and(|d| d.fault == fault) {
+                            self.open_detection = None;
+                        }
+                    }
+                }
+            }
+        }
+
+        if self.notice_book.open_notice().is_none() {
+            if let Some(fault) = self.ride.open_fault() {
+                let setpoint_state = self.ride.setpoint().state();
+                if matches!(
+                    setpoint_state,
+                    SetpointState::Advisory | SetpointState::Warned
+                ) {
+                    let detection = self
+                        .open_detection
+                        .filter(|detection| detection.fault == fault);
+                    let target = detection
+                        .map(|detection| detection.target)
+                        .or_else(|| self.ride.pending_target())
+                        .unwrap_or_else(|| Watt::saturating(0));
+                    let measured_w = detection.and_then(|detection| detection.measured_w);
+                    let attempts = self.attempts_for(target);
+                    let control_ready = self.ride.control_ready();
+                    let recoverable = control_ready && fault.class() == FaultClass::Transient;
+                    let id = self.notice_book.raise(NoticeSpec {
+                        at: now,
+                        cause: fault,
+                        severity: NoticeSeverity::Warning,
+                        phase: notice_phase(&self.plan, self.block_index),
+                        audio_enabled: audio_notice,
+                        recoverable,
+                        target_w: target,
+                        measured_w,
+                        attempts,
+                        block_index: self.block_index as u32,
+                    });
+                    let (tone, phase) = match self.notice_book.get(&id) {
+                        Some(notice) => (notice.tone, notice.phase),
+                        None => (false, notice_phase(&self.plan, self.block_index)),
+                    };
+                    if let Some(signal) = self.signal_tracker.notice_tone(
+                        &id,
+                        Some(self.block_index),
+                        phase.word(),
+                        tone,
+                    ) {
+                        self.pending_signals.push(signal);
+                    }
+                }
+            }
+        }
+
+        if let Some(target) = self.ride.pending_target() {
+            let attempts = self.attempts_for(target);
+            self.notice_book.refresh_attempts(target, attempts);
+        }
+
+        let recoverable = match self.ride.open_fault() {
+            Some(fault) => self.ride.control_ready() && fault.class() == FaultClass::Transient,
+            None => true,
+        };
+        self.notice_book.evaluate_actionability(now, recoverable);
+        self.notice_book.expire(now);
+    }
+
+    /// Writes attempted for `target` on this ride, at least 1 (the notice
+    /// text's attempt count, §9.5).
+    fn attempts_for(&self, target: Watt) -> u32 {
+        let count = self
+            .ride
+            .setpoint()
+            .attempts()
+            .iter()
+            .filter(|attempt| attempt.target == target)
+            .count();
+        u32::try_from(count).unwrap_or(u32::MAX).max(1)
+    }
+
     /// The live read model at `ride_time`: the newest sample per metric, the
     /// interval's averages, the plan's remaining times and progress, the
-    /// target's zone and the plan's overview (RC-02, BE-04).
+    /// target's zone, the plan's overview, the notices and their tone signals
+    /// (RC-02, BE-04, BE-11).
     fn live_readout(
         &self,
         ride_time: Millis,
@@ -356,11 +505,18 @@ impl RunningWorkout {
                 .and_then(|block| tolerance_w(block, &self.scale)),
             // The overview is the plan's profile: against the base FTP, so a
             // `% FTP` block keeps its height and zone while the scale steps.
-            overview: overview(&self.plan, self.scale.base()),
+            overview: overview(&self.plan, self.scale.base(), self.scale.effective_ftp()),
+            graph: crate::live::live_graph(samples),
             progress_permille: clock.progress_permille,
             free_ride: false,
             resistance_level: None,
             lead_in_remaining_ms,
+            notices: self
+                .notice_book
+                .notices()
+                .iter()
+                .map(NoticeView::from_notice)
+                .collect(),
             signals,
         }
     }
@@ -592,6 +748,7 @@ impl SessionHost {
         override_mode: Option<ControlMode>,
     ) -> Result<SessionSnapshot, AppError> {
         let carried = self.settings.control_mode;
+        let audio_notice = self.settings.audio_notice;
         let (start_mode, start_mode_source) = match override_mode {
             Some(mode) if mode != carried => (mode, StartModeSource::Override),
             _ => (carried, StartModeSource::Carried),
@@ -671,6 +828,11 @@ impl SessionHost {
                     name: selected.template.name,
                     description: selected.template.description,
                     repeat,
+                    notice_book: NoticeBook::new(),
+                    fault_cursor: 0,
+                    open_detection: None,
+                    audio_notice,
+                    pending_signals: Vec::new(),
                 });
                 self.state = SessionState::Running;
                 Ok(self.snapshot(ports))
@@ -765,7 +927,9 @@ impl SessionHost {
                 let clock = ports.clock;
                 let running = self.running.as_mut().expect("running state has a ride");
                 let ride_time = running.ride.ride_time(clock);
-                let signals = running.observe_signals(ride_time);
+                running.sync_notices(ride_time);
+                let mut signals: Vec<RideSignal> = std::mem::take(&mut running.pending_signals);
+                signals.extend(running.observe_signals(ride_time));
                 let lead_in_remaining_ms = running.ride.lead_in_remaining_ms(clock);
                 let live = running.live_readout(ride_time, lead_in_remaining_ms, signals);
                 let target_w = running.momentary_target_at(ride_time);
@@ -880,6 +1044,8 @@ impl SessionHost {
         };
         let event = running.ride.tick(ports.clock);
         running.execute(ports, &policy);
+        let now = running.ride.ride_time(ports.clock);
+        running.sync_notices(now);
         Ok(event)
     }
 
@@ -1064,6 +1230,8 @@ impl SessionHost {
             };
             running.ride.evaluate_faults(&ctx);
         }
+        let now = running.ride.ride_time(ports.clock);
+        running.sync_notices(now);
         Ok(count)
     }
 
@@ -1072,7 +1240,56 @@ impl SessionHost {
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "finish the ride"));
         };
-        running.ride.finish(ports.log)
+        let finalised = running.ride.finish(ports.log)?;
+        // §9.2 rule 5: no notice outlives its ride; the standing state goes
+        // with the ride (open notices stay in the transition log as unresolved).
+        running.notice_book.end_ride();
+        Ok(finalised)
+    }
+
+    /// The notice records of the running ride in raise order (NTC-01): the
+    /// announcement, the standing state and the frozen fields of each notice.
+    pub fn notices(&self) -> &[Notice] {
+        self.running
+            .as_ref()
+            .map(|running| running.notice_book.notices())
+            .unwrap_or(&[])
+    }
+
+    /// The notice transition log of the running ride, oldest first — the
+    /// `cleared automatically` rows of NTC-01 included (BE-20 exports it).
+    pub fn notice_log(&self) -> &[NoticeLogEntry] {
+        self.running
+            .as_ref()
+            .map(|running| running.notice_book.log())
+            .unwrap_or(&[])
+    }
+
+    /// Tapping the standing state reopens the announcement as a new occurrence
+    /// with its own 8 s (NTC-01): the same record gets a fresh
+    /// `raised_at`/`clears_at` pair in the returned snapshot. While the
+    /// announcement is still visible the deadline is fixed and this is a
+    /// no-op; an unknown or resolved notice is [`AppError::NoticeNotFound`].
+    pub fn reopen_notice(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        notice_id: &str,
+    ) -> Result<SessionSnapshot, AppError> {
+        let state = self.state;
+        let Some(running) = self.running.as_mut() else {
+            return Err(wrong_state(state, "reopen a notice"));
+        };
+        let now = running.ride.ride_time(ports.clock);
+        running.sync_notices(now);
+        let open = running
+            .notice_book
+            .open_notice()
+            .is_some_and(|notice| notice.id == notice_id);
+        if !open {
+            return Err(AppError::NoticeNotFound(notice_id.to_owned()));
+        }
+        running.notice_book.reopen(now, notice_id);
+        Ok(self.snapshot(ports))
     }
 }
 
@@ -1131,6 +1348,16 @@ impl<'a> WorkoutFlow<'a> {
     /// See [`SessionHost::open_fault`].
     pub fn open_fault(&self) -> Option<Fault> {
         self.host.open_fault()
+    }
+
+    /// See [`SessionHost::notices`].
+    pub fn notices(&self) -> &[Notice] {
+        self.host.notices()
+    }
+
+    /// See [`SessionHost::notice_log`].
+    pub fn notice_log(&self) -> &[NoticeLogEntry] {
+        self.host.notice_log()
     }
 
     pub fn state(&self) -> SessionState {
@@ -1227,6 +1454,11 @@ impl<'a> WorkoutFlow<'a> {
 
     pub fn finish(&mut self) -> Result<Finalised, AppError> {
         self.host.finish(&mut self.ports)
+    }
+
+    /// See [`SessionHost::reopen_notice`].
+    pub fn reopen_notice(&mut self, notice_id: &str) -> Result<SessionSnapshot, AppError> {
+        self.host.reopen_notice(&mut self.ports, notice_id)
     }
 }
 

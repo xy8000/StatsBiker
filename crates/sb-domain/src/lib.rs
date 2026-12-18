@@ -19,6 +19,7 @@ pub mod error;
 pub mod execution;
 pub mod fault;
 pub mod mode;
+pub mod notice;
 pub mod pause;
 pub mod plan;
 pub mod record;
@@ -43,6 +44,12 @@ pub use fault::{
     ResolutionBy, SETTLING_MS, WINDOW_MS, inside_band, outside_band,
 };
 pub use mode::ControlMode;
+pub use notice::{
+    NOTICE_COOLDOWN_MS, NOTICE_PRIMARY_ACTION, NOTICE_SECONDARY_ACTION, Notice,
+    NoticeAcknowledgedBy, NoticeAction, NoticeActionability, NoticeAnnouncement, NoticeBook,
+    NoticeLogEntry, NoticeLogEvent, NoticePhase, NoticeSeverity, NoticeSpec, NoticeState,
+    notice_phase,
+};
 pub use pause::{PAUSE_STEP_DOWN_PERCENT, Pause, PauseEvent, RESUME_LEAD_IN, Resume, stepped_down};
 pub use plan::{
     Block, MAX_REPEATS, MIN_REPEATS, Plan, RepeatGroup, Segment, SegmentKind, TargetSpec,

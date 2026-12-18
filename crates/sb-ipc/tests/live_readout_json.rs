@@ -7,12 +7,13 @@
 //! code too, so the files are read with `include_str!`.
 
 use sb_app::{
-    IntervalAvg, LiveReadout, MetricReading, OverviewBlock, PreRideView, RideSignal,
+    IntervalAvg, LiveReadout, MetricReading, NoticeView, OverviewBlock, PreRideView, RideSignal,
     SessionSnapshot, SessionState, SignalKind,
 };
 use sb_domain::{
-    ControlMode, DeviceId, FtpScale, RideId, Segment, SegmentKind, SetpointState, Target,
-    TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate, Zone, build_plan,
+    ControlMode, DeviceId, Fault, FtpScale, Millis, NoticeBook, NoticePhase, NoticeSeverity,
+    NoticeSpec, RideId, Segment, SegmentKind, SetpointState, Target, TargetSpec, TemplatePart, Watt,
+    WorkoutId, WorkoutTemplate, Zone, build_plan,
 };
 use sb_ipc::{
     DeviceLineDto, IntervalAvgDto, LiveGraphDto, LiveReadoutDto, LiveSampleDto, NoticeDto,
@@ -359,6 +360,7 @@ fn app_live_readout() -> LiveReadout {
                 duration_s: 300,
                 zone: Zone::Z2,
                 height_permille: 625,
+                target_w: Watt::saturating(125),
             },
             OverviewBlock {
                 label: "Work".into(),
@@ -366,12 +368,31 @@ fn app_live_readout() -> LiveReadout {
                 duration_s: 60,
                 zone: Zone::Z4,
                 height_permille: 1000,
+                target_w: Watt::saturating(200),
+            },
+        ],
+        graph: vec![
+            sb_app::LiveSample {
+                t_ms: 0,
+                power_w: Some(Watt::saturating(168)),
+                heart_rate_bpm: None,
+            },
+            sb_app::LiveSample {
+                t_ms: 60_000,
+                power_w: Some(Watt::saturating(176)),
+                heart_rate_bpm: None,
+            },
+            sb_app::LiveSample {
+                t_ms: 120_000,
+                power_w: Some(Watt::saturating(181)),
+                heart_rate_bpm: None,
             },
         ],
         progress_permille: 500,
         free_ride: false,
         resistance_level: None,
         lead_in_remaining_ms: 0,
+        notices: Vec::new(),
         signals: vec![RideSignal {
             id: "shortCountdownStart-4".into(),
             kind: SignalKind::ShortCountdownStart,
@@ -892,9 +913,8 @@ fn session_state_leaves_live_null_when_the_snapshot_carries_no_readout() {
 
 #[test]
 fn live_readout_dto_maps_the_app_read_model_field_by_field() {
-    // The one-to-one mapping of BE-04's read model onto the RC-02 contract.
-    // The notice list is BE-11's; the read model carries none yet, so the
-    // expected DTO has `notices: []`.
+    // The one-to-one mapping of BE-04's read model onto the RC-02 contract
+    // with BE-11's notice list mapping (empty in this fixture).
     let mut expected = live_readout();
     expected.notices = Vec::new();
     assert_eq!(live_readout_dto(&app_live_readout()), expected);
@@ -914,6 +934,68 @@ fn the_tolerance_band_maps_from_the_app_read_model_and_is_null_without_a_target(
     let json = serde_json::to_value(live_readout_dto(&live)).unwrap();
     assert!(json.get("toleranceW").is_some());
     assert!(json["toleranceW"].is_null());
+}
+
+#[test]
+fn a_notice_record_maps_to_the_notice_dto_with_fixed_slots_and_copy() {
+    // BE-11: the live model's notice record becomes the RC-02 NoticeDto.
+    let mut book = NoticeBook::new();
+    let id = book.raise(NoticeSpec {
+        at: Millis::from_millis(6_000),
+        cause: Fault::Deviation,
+        severity: NoticeSeverity::Warning,
+        phase: NoticePhase::Warmup,
+        audio_enabled: true,
+        recoverable: true,
+        target_w: Watt::new(200).unwrap(),
+        measured_w: Some(Watt::new(185).unwrap()),
+        attempts: 2,
+        block_index: 0,
+    });
+    book.evaluate_actionability(Millis::from_millis(7_000), false);
+    let view = NoticeView::from_notice(book.get(&id).unwrap());
+
+    let mut live = app_live_readout();
+    live.notices = vec![view];
+    let dto = live_readout_dto(&live);
+    assert_eq!(dto.notices.len(), 1);
+    let notice = &dto.notices[0];
+    assert_eq!(notice.id, id);
+    assert_eq!(notice.severity, "warning");
+    assert!(notice.tone, "warm-up notice with audio enabled");
+    assert_eq!(notice.phase, "warmup");
+    assert_eq!(notice.title, "Trainer is not following the target");
+    assert!(notice.body.contains("Target 200 W"));
+    assert!(notice.body.contains("measured 185 W"));
+    assert!(notice.body.contains("attempt 2"));
+    assert!(notice.body.contains("Choose Pause or Sim."));
+    assert_eq!(notice.actionability, "actionable");
+    assert_eq!(notice.actions, Some(vec!["pause", "sim"]));
+    assert_eq!(notice.raised_at_ms, 6_000);
+    assert_eq!(notice.clears_at_ms, 14_000, "raised + 8 000 ms");
+    assert!(notice.standing);
+    assert_eq!(notice.state, "escalated");
+
+    // The recoverable shape carries no actions at all (NTC-04).
+    let mut book = NoticeBook::new();
+    let id = book.raise(NoticeSpec {
+        at: Millis::from_millis(0),
+        cause: Fault::NoResponse,
+        severity: NoticeSeverity::Warning,
+        phase: NoticePhase::Work,
+        audio_enabled: true,
+        recoverable: true,
+        target_w: Watt::new(200).unwrap(),
+        measured_w: Some(Watt::new(150).unwrap()),
+        attempts: 1,
+        block_index: 1,
+    });
+    let recoverable = sb_ipc::notice_view_dto(&NoticeView::from_notice(book.get(&id).unwrap()));
+    assert_eq!(recoverable.actionability, "recoverable");
+    assert_eq!(recoverable.actions, None);
+    assert!(!recoverable.tone);
+    assert_eq!(recoverable.phase, "work");
+    assert!(recoverable.body.contains("still retrying"));
 }
 
 #[test]

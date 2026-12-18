@@ -28,6 +28,7 @@ pub mod error;
 pub mod flow;
 pub mod library;
 pub mod live;
+pub mod notices;
 pub mod pairing;
 pub mod session;
 pub mod settings;
@@ -42,7 +43,8 @@ pub use library::{
     LibraryListing, LibrarySlot, RepeatControl, SLOT_MINUTES, WorkoutLibrary, WorkoutRow,
     nearest_slot,
 };
-pub use live::{IntervalAvg, LiveReadout, MetricReading, OverviewBlock, STALE_AFTER_MS};
+pub use live::{IntervalAvg, LiveReadout, LiveSample, MetricReading, OverviewBlock, STALE_AFTER_MS};
+pub use notices::{NoticeView, notice_body, notice_title};
 pub use pairing::{Paired, pair};
 pub use session::{RideCore, RideSession, TargetWriteOutcome};
 pub use settings::Settings;

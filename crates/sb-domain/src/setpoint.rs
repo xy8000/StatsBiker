@@ -54,6 +54,21 @@ pub enum FaultClass {
 }
 
 impl Fault {
+    /// The fault code of the §9.3 table.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Fault::Deviation => "deviation",
+            Fault::NoResponse => "no_response",
+            Fault::WriteTimeout => "write_timeout",
+            Fault::OperationFailed => "operation_failed",
+            Fault::LinkLost => "link_lost",
+            Fault::Unsupported => "unsupported",
+            Fault::InvalidParameter => "invalid_parameter",
+            Fault::NotPermitted => "not_permitted",
+            Fault::DeviceFault => "device_fault",
+        }
+    }
+
     /// §9.3 table. The class is a property of the fault, not of the moment.
     pub fn class(self) -> FaultClass {
         match self {

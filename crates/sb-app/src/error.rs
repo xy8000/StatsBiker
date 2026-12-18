@@ -30,6 +30,11 @@ pub enum AppError {
     /// `Next` was pressed on the last block; the ride runs forward only.
     #[error("there is no next block")]
     NoNextBlock,
+
+    /// A notice id named by the athlete (a tap on the standing row) is not an
+    /// open notice of the running ride.
+    #[error("no open notice with id {0}")]
+    NoticeNotFound(String),
 }
 
 impl AppError {
@@ -42,7 +47,8 @@ impl AppError {
             AppError::Domain(_)
             | AppError::WorkoutNotFound(_)
             | AppError::WrongSessionState { .. }
-            | AppError::NoNextBlock => false,
+            | AppError::NoNextBlock
+            | AppError::NoticeNotFound(_) => false,
         }
     }
 }

@@ -16,6 +16,7 @@ use sb_domain::{
     Block, DeviceId, FtpScale, Plan, Sample, Watt, Zone, erg_tolerance, zone_of_permille,
 };
 
+use crate::notices::NoticeView;
 use crate::signals::RideSignal;
 
 /// A source is stale once the age of its last sample reaches 2 000 ms.
@@ -81,6 +82,18 @@ pub struct OverviewBlock {
     pub zone: Zone,
     /// The block's target as per-mille of FTP (90 % FTP → 900).
     pub height_permille: u32,
+    /// The block's target in watts against the ride's effective FTP; a ramp's
+    /// target is the mean of its resolved endpoint watts.
+    pub target_w: Watt,
+}
+
+/// One point of the live graph series (LIVE-02, LIVE-10): the ride's
+/// ride-relative time and the two plotted channels. Cadence is not a trace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSample {
+    pub t_ms: i64,
+    pub power_w: Option<Watt>,
+    pub heart_rate_bpm: Option<u8>,
 }
 
 /// The live read model while a session runs (LIVE-01, LIVE-04, LIVE-06,
@@ -90,7 +103,9 @@ pub struct OverviewBlock {
 ///
 /// The fields that only a free ride fills (`free_ride`, `resistance_level`)
 /// are carried from RC-02 on; a planned ride has `free_ride = false` and no
-/// resistance level. The notice list of the contract arrives with BE-11.
+/// resistance level. `notices` is the notice book's record (BE-11, NTC-01):
+/// one entry per notice of the ride in raise order, a resolved record
+/// included (the UI treats it as inactive).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiveReadout {
     pub power: MetricReading<Watt>,
@@ -109,6 +124,8 @@ pub struct LiveReadout {
     /// with no target.
     pub tolerance_w: Option<Watt>,
     pub overview: Vec<OverviewBlock>,
+    /// The graph's bounded series (LIVE-02, LIVE-10); empty on a free ride.
+    pub graph: Vec<LiveSample>,
     /// Progress through the plan, 0 … 1000 per-mille.
     pub progress_permille: u32,
     /// A session with no plan (WKT-26; starts with BE-22).
@@ -117,6 +134,8 @@ pub struct LiveReadout {
     pub resistance_level: Option<u8>,
     /// The 5 s resume lead-in still running, 0 when none is (LIVE-12).
     pub lead_in_remaining_ms: i64,
+    /// The notice records of the ride with the UI copy (NTC-01, NTC-04).
+    pub notices: Vec<NoticeView>,
     /// Signals raised on this poll, consumed once (WKT-21).
     pub signals: Vec<RideSignal>,
 }
@@ -271,18 +290,38 @@ pub fn target_zone(block: &Block, scale: &FtpScale) -> Option<Zone> {
 /// them (LIVE-04, LIVE-11), against the base FTP — the same heights and zones
 /// the pre-ride profile drew, so a `% FTP` block keeps its zone and height
 /// while the scale steps (only the watts it resolves to move).
-pub fn overview(plan: &Plan, base_ftp: Watt) -> Vec<OverviewBlock> {
+pub fn overview(plan: &Plan, base_ftp: Watt, effective_ftp: Watt) -> Vec<OverviewBlock> {
+    let scale = FtpScale::starting_at(effective_ftp, 0);
     plan.blocks
         .iter()
         .map(|block| {
             let height_permille = block.target.permille_of(base_ftp);
+            let target_w = scale
+                .resolve_spec(&block.target)
+                .map(|resolved| resolved.average())
+                .unwrap_or_else(|_| Watt::saturating(0));
             OverviewBlock {
                 label: block.label.clone(),
                 kind: block.kind.as_str(),
                 duration_s: block.duration_s,
                 zone: zone_of_permille(height_permille),
                 height_permille,
+                target_w,
             }
+        })
+        .collect()
+}
+
+/// The live graph series from the ride's recorded samples (LIVE-02, LIVE-10):
+/// one point per sample carrying power and/or heart rate, cadence excluded.
+pub fn live_graph(samples: &[Sample]) -> Vec<LiveSample> {
+    samples
+        .iter()
+        .filter(|sample| sample.power.is_some() || sample.heart_rate_bpm.is_some())
+        .map(|sample| LiveSample {
+            t_ms: sample.at.as_millis(),
+            power_w: sample.power,
+            heart_rate_bpm: sample.heart_rate_bpm,
         })
         .collect()
 }
@@ -604,7 +643,7 @@ mod tests {
             (SegmentKind::Warmup, "Warm-up", 300, 50),
             (SegmentKind::Work, "Sweet Spot", 1_200, 90),
         ]);
-        let blocks = overview(&plan, watts(200));
+        let blocks = overview(&plan, watts(200), watts(200));
         assert_eq!(blocks.len(), 2);
         assert_eq!(
             blocks[0],
@@ -614,8 +653,10 @@ mod tests {
                 duration_s: 300,
                 zone: Zone::Z1,
                 height_permille: 500,
+                target_w: watts(100),
             }
         );
+        assert_eq!(blocks[1].target_w, watts(180));
         assert_eq!(blocks[1].kind, "work");
         assert_eq!(blocks[1].zone, Zone::Z3);
         assert_eq!(blocks[1].height_permille, 900);

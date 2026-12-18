@@ -548,7 +548,9 @@ fn the_target_zone_and_the_overview_follow_the_plan_and_the_scale() {
     assert_eq!(stepped.effective_ftp, watts(220));
     assert_eq!(stepped.target_w, Some(watts(198)), "90 % of 220 W");
     assert_eq!(live.target_zone, Some(Zone::Z3), "90 % FTP is still Z3");
-    assert_eq!(live.overview, work.live.unwrap().overview);
+    assert_eq!(live.overview[0].height_permille, 625, "heights stay profile-relative");
+    assert_eq!(live.overview[1].height_permille, 900, "heights stay profile-relative");
+    assert_eq!(live.overview[1].target_w, watts(198), "watts follow the effective FTP");
 }
 
 #[test]
