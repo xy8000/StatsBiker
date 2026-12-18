@@ -62,4 +62,10 @@ pub enum DomainError {
         from: &'static str,
         to: &'static str,
     },
+
+    /// A per-metric source priority names the same device twice or carries an
+    /// empty device id (DEV-04, BE-16): an ordering is an order of distinct
+    /// devices, never a list with a duplicate.
+    #[error("invalid source priority: {0}")]
+    InvalidSourcePriority(&'static str),
 }

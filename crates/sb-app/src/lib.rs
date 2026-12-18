@@ -35,7 +35,9 @@ pub mod session;
 pub mod settings;
 pub mod signals;
 
-pub use devices::{DeviceEntry, DeviceRegistry, DeviceTransition, NO_DEVICE_REASON};
+pub use devices::{
+    DeviceEntry, DeviceRegistry, DeviceTransition, NO_DEVICE_REASON, ResolvedSources,
+};
 pub use error::AppError;
 pub use flow::{
     PreRideView, SessionHost, SessionPorts, SessionSettings, SessionSnapshot, SessionState,

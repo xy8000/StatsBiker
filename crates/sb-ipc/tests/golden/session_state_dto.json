@@ -67,7 +67,7 @@
     "blockRemainingMs": 480000,
     "cadenceAgeMs": 2400,
     "cadenceRpm": 88,
-    "cadenceSource": "Wahoo Kickr",
+    "cadenceSource": "Wahoo Kickr:cadence",
     "cadenceStale": true,
     "freeRide": false,
     "heartRateAgeMs": null,
@@ -80,6 +80,7 @@
       "cadenceRpm": 89
     },
     "leadInRemainingMs": 0,
+    "ergRegulatesOn": "Wahoo Kickr:power",
     "notices": [
       {
         "id": "notice-01",
@@ -87,7 +88,7 @@
         "tone": false,
         "phase": "work",
         "title": "Trainer is not following the target",
-        "body": "Target 240 W · measured 188 W · attempt 1 of 6. Still retrying.",
+        "body": "Target 240 W \u00b7 measured 188 W \u00b7 attempt 1 of 6. Still retrying.",
         "actionability": "recoverable",
         "actions": null,
         "raisedAtMs": 840000,
@@ -134,7 +135,7 @@
       ]
     },
     "powerAgeMs": 300,
-    "powerSource": "Wahoo Kickr",
+    "powerSource": "Wahoo Kickr:power",
     "powerStale": false,
     "powerW": 187,
     "progressPermille": 500,

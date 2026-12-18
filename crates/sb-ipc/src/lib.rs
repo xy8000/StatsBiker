@@ -685,21 +685,22 @@ impl From<&RideSignal> for SignalDto {
 #[ts(rename_all = "camelCase")]
 pub struct LiveReadoutDto {
     pub power_w: Option<u16>,
-    /// The device power is resolved from (DEV-04).
+    /// The resolved power source as `<device>:<metric>` (DEV-04, BE-16):
+    /// the `SourceId::key()` of the device the priority resolved power from.
     pub power_source: Option<String>,
     /// Age of power's last sample at snapshot time.
     pub power_age_ms: Option<i64>,
     /// Power's source passed the staleness threshold (LIVE-06).
     pub power_stale: bool,
     pub cadence_rpm: Option<u8>,
-    /// The device cadence is resolved from (DEV-04).
+    /// The resolved cadence source as `<device>:cadence` (DEV-04, BE-16).
     pub cadence_source: Option<String>,
     /// Age of cadence's last sample at snapshot time.
     pub cadence_age_ms: Option<i64>,
     /// Cadence's source passed the staleness threshold (LIVE-06).
     pub cadence_stale: bool,
     pub heart_rate_bpm: Option<u8>,
-    /// The device heart rate is resolved from (DEV-04).
+    /// The resolved heart-rate source as `<device>:hr` (DEV-04, BE-16).
     pub heart_rate_source: Option<String>,
     /// Age of heart rate's last sample at snapshot time.
     pub heart_rate_age_ms: Option<i64>,
@@ -727,6 +728,12 @@ pub struct LiveReadoutDto {
     pub resistance_level: Option<u8>,
     /// The 5 s resume lead-in still running, 0 when none is (LIVE-12).
     pub lead_in_remaining_ms: i64,
+    /// Which power the ERG loop regulates on, as `<device>:power` (DEV-04,
+    /// BE-16): the control device's own power measurement. With no Power
+    /// Match the displayed `powerSource` may differ; the screen states this
+    /// one so the rider knows the trainer regulates on its own power. `null`
+    /// when no control device with a power measurement is ready.
+    pub erg_regulates_on: Option<String>,
     pub notices: Vec<NoticeDto>,
     pub signals: Vec<SignalDto>,
 }
@@ -740,20 +747,25 @@ pub struct LiveReadoutDto {
 /// age. `notices` is BE-11's notice record mapped one-to-one, and `signals`
 /// are the signals raised on the snapshot's poll.
 pub fn live_readout_dto(live: &LiveReadout) -> LiveReadoutDto {
-    fn device_name(device: &Option<sb_domain::DeviceId>) -> Option<String> {
-        device.as_ref().map(|id| id.as_str().to_owned())
+    fn resolved_source(
+        device: &Option<sb_domain::DeviceId>,
+        metric: sb_domain::Metric,
+    ) -> Option<String> {
+        device
+            .as_ref()
+            .map(|id| sb_domain::SourceId::new(id.clone(), metric).key())
     }
     LiveReadoutDto {
         power_w: live.power.value.map(|watts| watts.value()),
-        power_source: device_name(&live.power.source),
+        power_source: resolved_source(&live.power.source, sb_domain::Metric::Power),
         power_age_ms: live.power.age_ms,
         power_stale: live.power.stale,
         cadence_rpm: live.cadence.value,
-        cadence_source: device_name(&live.cadence.source),
+        cadence_source: resolved_source(&live.cadence.source, sb_domain::Metric::Cadence),
         cadence_age_ms: live.cadence.age_ms,
         cadence_stale: live.cadence.stale,
         heart_rate_bpm: live.heart_rate.value,
-        heart_rate_source: device_name(&live.heart_rate.source),
+        heart_rate_source: resolved_source(&live.heart_rate.source, sb_domain::Metric::HeartRate),
         heart_rate_age_ms: live.heart_rate.age_ms,
         heart_rate_stale: live.heart_rate.stale,
         interval_avg: IntervalAvgDto {
@@ -792,6 +804,7 @@ pub fn live_readout_dto(live: &LiveReadout) -> LiveReadoutDto {
         free_ride: live.free_ride,
         resistance_level: live.resistance_level,
         lead_in_remaining_ms: live.lead_in_remaining_ms,
+        erg_regulates_on: resolved_source(&live.erg_regulates_on, sb_domain::Metric::Power),
         notices: live.notices.iter().map(notice_view_dto).collect(),
         signals: live.signals.iter().map(SignalDto::from).collect(),
     }

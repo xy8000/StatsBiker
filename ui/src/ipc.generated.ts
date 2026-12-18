@@ -226,7 +226,8 @@ beepIntervalMs: number | null, };
 
 export type LiveReadoutDto = { powerW: number | null, 
 /**
- * The device power is resolved from (DEV-04).
+ * The resolved power source as `<device>:<metric>` (DEV-04, BE-16):
+ * the `SourceId::key()` of the device the priority resolved power from.
  */
 powerSource: string | null, 
 /**
@@ -238,7 +239,7 @@ powerAgeMs: number | null,
  */
 powerStale: boolean, cadenceRpm: number | null, 
 /**
- * The device cadence is resolved from (DEV-04).
+ * The resolved cadence source as `<device>:cadence` (DEV-04, BE-16).
  */
 cadenceSource: string | null, 
 /**
@@ -250,7 +251,7 @@ cadenceAgeMs: number | null,
  */
 cadenceStale: boolean, heartRateBpm: number | null, 
 /**
- * The device heart rate is resolved from (DEV-04).
+ * The resolved heart-rate source as `<device>:hr` (DEV-04, BE-16).
  */
 heartRateSource: string | null, 
 /**
@@ -292,7 +293,15 @@ resistanceLevel: number | null,
 /**
  * The 5 s resume lead-in still running, 0 when none is (LIVE-12).
  */
-leadInRemainingMs: number, notices: Array<NoticeDto>, signals: Array<SignalDto>, };
+leadInRemainingMs: number, 
+/**
+ * Which power the ERG loop regulates on, as `<device>:power` (DEV-04,
+ * BE-16): the control device's own power measurement. With no Power
+ * Match the displayed `powerSource` may differ; the screen states this
+ * one so the rider knows the trainer regulates on its own power. `null`
+ * when no control device with a power measurement is ready.
+ */
+ergRegulatesOn: string | null, notices: Array<NoticeDto>, signals: Array<SignalDto>, };
 
 export type SessionStateDto = { state: string, workoutId: string | null, name: string | null, description: string | null, plan: PlanDto | null, repeat: RepeatControlDto | null, rideId: string | null, elapsedMs: number, paused: boolean, inLeadIn: boolean, blockIndex: number | null, blockCount: number, 
 /**

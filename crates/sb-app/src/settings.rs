@@ -15,7 +15,7 @@
 //! * **[`Settings::set_audio_categories`]** stores the three tone switches
 //!   (WKT-21).
 
-use sb_domain::{SCALE_MAX_N, SCALE_MIN_N, Watt, clamp_scale_n};
+use sb_domain::{SCALE_MAX_N, SCALE_MIN_N, SourcePriority, Watt, clamp_scale_n};
 use sb_ports::{AthleteSettings, AudioCategories, ControlMode, SettingsPatch, SettingsPort};
 
 use crate::error::AppError;
@@ -90,5 +90,23 @@ impl<'a> Settings<'a> {
             audio_categories: Some(audio),
             ..SettingsPatch::default()
         })
+    }
+
+    /// Read the stored per-metric source priority (DEV-04, BE-16).
+    pub fn load_source_priority(&self) -> Result<SourcePriority, AppError> {
+        Ok(self.port.load_source_priority()?)
+    }
+
+    /// Replace one metric's ordered source list in one durable transaction
+    /// (DEV-04, BE-16). The domain validates distinct, non-empty ids; a
+    /// refused order changes nothing.
+    pub fn set_metric_priority(
+        &mut self,
+        metric: sb_domain::Metric,
+        order: &[sb_domain::DeviceId],
+    ) -> Result<SourcePriority, AppError> {
+        let mut candidate = self.port.load_source_priority()?;
+        candidate.set_order(metric, order.to_vec())?;
+        Ok(self.port.save_metric_priority(metric, order)?)
     }
 }

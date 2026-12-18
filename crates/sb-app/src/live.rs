@@ -29,7 +29,13 @@ pub const STALE_AFTER_MS: i64 = 2_000;
 
 /// One metric's current reading from the ride's samples: the newest sample
 /// that carried it, the device it came from and the age of that sample at
-/// snapshot time (LIVE-01, LIVE-06, LIVE-10).
+/// snapshot time (LIVE-01, LIVE-06, LIVE-10, DEV-04).
+///
+/// When the registry resolved a source for the metric (BE-16), only samples
+/// of that device count: the resolved source decides what the metric shows,
+/// never whichever device happened to report last. With no resolved source
+/// (no ready candidate in the registry) the newest sample carrying the metric
+/// is used, so a ride whose registry was never populated still reads its log.
 ///
 /// Age is ride-relative like the samples it is measured from, so a pause
 /// freezes it with the clock (LIVE-12). `stale` is true once `age_ms` reaches
@@ -38,7 +44,9 @@ pub const STALE_AFTER_MS: i64 = 2_000;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MetricReading<T> {
     pub value: Option<T>,
-    /// The device the metric's last sample came from (DEV-04).
+    /// The device the metric is resolved from (DEV-04): the source the
+    /// registry resolved, or the device of the newest sample when no source
+    /// was resolved.
     pub source: Option<DeviceId>,
     /// Age of that sample at snapshot time.
     pub age_ms: Option<i64>,
@@ -134,6 +142,12 @@ pub struct LiveReadout {
     pub resistance_level: Option<u8>,
     /// The 5 s resume lead-in still running, 0 when none is (LIVE-12).
     pub lead_in_remaining_ms: i64,
+    /// The device whose power the ERG loop regulates on (DEV-04, BE-16): the
+    /// control device's own power measurement. `None` when no control device
+    /// is ready or it measures no power. With no Power Match this is where
+    /// the ERG loop reads its feedback, even while the displayed power comes
+    /// from another source.
+    pub erg_regulates_on: Option<DeviceId>,
     /// The notice records of the ride with the UI copy (NTC-01, NTC-04).
     pub notices: Vec<NoticeView>,
     /// Signals raised on this poll, consumed once (WKT-21).
@@ -142,13 +156,21 @@ pub struct LiveReadout {
 
 /// The newest sample that carried one metric: value, source device, age at
 /// `now_ms`, and whether that age reached `stale_after_ms`.
+///
+/// `resolved` is the device the registry resolved for this metric (DEV-04,
+/// BE-16): when set, only samples whose `source.device` is that device count.
+/// When `None`, the newest sample carrying the metric is used.
 pub fn metric_reading<T: Copy>(
     samples: &[Sample],
     now_ms: i64,
     stale_after_ms: i64,
+    resolved: Option<&DeviceId>,
     pick: impl Fn(&Sample) -> Option<T>,
 ) -> MetricReading<T> {
     for sample in samples.iter().rev() {
+        if resolved.is_some_and(|device| &sample.source.device != device) {
+            continue;
+        }
         if let Some(value) = pick(sample) {
             let age = now_ms.saturating_sub(sample.at.as_millis()).max(0);
             return MetricReading {
@@ -381,7 +403,7 @@ mod tests {
     #[test]
     fn a_missing_metric_is_none_everywhere_and_never_stale() {
         let samples = [sample(1, 1_000, "kickr", Some(200))];
-        let reading = metric_reading(&samples, 10_000, STALE_AFTER_MS, |s| s.heart_rate_bpm);
+        let reading = metric_reading(&samples, 10_000, STALE_AFTER_MS, None, |s| s.heart_rate_bpm);
         assert_eq!(reading.value, None);
         assert_eq!(reading.source, None);
         assert_eq!(reading.age_ms, None);
@@ -394,13 +416,13 @@ mod tests {
             sample(1, 1_000, "old-meter", Some(180)),
             sample(2, 8_000, "kickr", Some(200)),
         ];
-        let fresh = metric_reading(&samples, 9_999, STALE_AFTER_MS, |s| s.power);
+        let fresh = metric_reading(&samples, 9_999, STALE_AFTER_MS, None, |s| s.power);
         assert_eq!(fresh.value, Some(watts(200)));
         assert_eq!(fresh.source, Some(DeviceId::new("kickr")));
         assert_eq!(fresh.age_ms, Some(1_999));
         assert!(!fresh.stale, "one millisecond short of the threshold");
 
-        let stale = metric_reading(&samples, 10_000, STALE_AFTER_MS, |s| s.power);
+        let stale = metric_reading(&samples, 10_000, STALE_AFTER_MS, None, |s| s.power);
         assert_eq!(stale.value, Some(watts(200)), "the last value is kept");
         assert_eq!(stale.age_ms, Some(2_000));
         assert!(stale.stale, "2 000 ms old is stale (LIVE-06)");
@@ -421,12 +443,12 @@ mod tests {
         samples.push(sample(2, 3_000, "kickr", Some(205)));
         samples.push(sample(3, 4_000, "kickr", Some(210)));
 
-        let heart = metric_reading(&samples, 4_000, STALE_AFTER_MS, |s| s.heart_rate_bpm);
+        let heart = metric_reading(&samples, 4_000, STALE_AFTER_MS, None, |s| s.heart_rate_bpm);
         assert_eq!(heart.value, Some(140));
         assert_eq!(heart.age_ms, Some(3_000));
         assert!(heart.stale, "heart rate went stale");
 
-        let power = metric_reading(&samples, 4_000, STALE_AFTER_MS, |s| s.power);
+        let power = metric_reading(&samples, 4_000, STALE_AFTER_MS, None, |s| s.power);
         assert_eq!(power.value, Some(watts(210)));
         assert_eq!(power.age_ms, Some(0));
         assert!(!power.stale, "power kept updating");

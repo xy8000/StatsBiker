@@ -31,17 +31,18 @@
 //! the signals raised on that poll.
 
 use sb_domain::{
-    Block, ControlMode, DeviceId, DeviceState, DomainError, ErgPolicy, FTP_DEFAULT_W, FTP_MAX_W,
-    FTP_MIN_W, Fault, FaultClass, FaultContext, FaultDetection, FaultEvent, FtpScale,
-    InterventionKind, Millis, Notice, NoticeAcknowledgedBy, NoticeAction, NoticeBook,
-    NoticeLogEntry, NoticeSeverity, NoticeSpec, PauseEvent, Plan, RESUME_LEAD_IN, RideHeader,
-    RideId, RideIntervention, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt,
-    SetpointState, StartModeSource, Watt, WorkoutId, WorkoutTemplate, advance_block,
-    block_elapsed_ms, build_plan, clamp_scale_n, momentary_target, notice_phase,
+    Block, ControlMode, DeviceId, DeviceRole, DeviceState, DomainError, ErgPolicy, FTP_DEFAULT_W,
+    FTP_MAX_W, FTP_MIN_W, Fault, FaultClass, FaultContext, FaultDetection, FaultEvent, FtpScale,
+    InterventionKind, Metric, Millis, Notice, NoticeAcknowledgedBy, NoticeAction, NoticeBook,
+    NoticeLogEntry, NoticeSeverity, NoticeSpec, PauseEvent, Plan, RESUME_LEAD_IN, RideDevice,
+    RideHeader, RideId, RideIntervention, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N,
+    SetpointAttempt, SetpointState, SourcePriority, StartModeSource, Watt, WorkoutId,
+    WorkoutTemplate, advance_block, block_elapsed_ms, build_plan, clamp_scale_n, momentary_target,
+    notice_phase,
 };
 use sb_ports::{Capabilities, ClockPort, Finalised, RideLogPort, TrainerPort};
 
-use crate::devices::{DeviceEntry, DeviceRegistry, NO_DEVICE_REASON};
+use crate::devices::{DeviceEntry, DeviceRegistry, NO_DEVICE_REASON, ResolvedSources};
 use crate::error::AppError;
 use crate::library::{LibraryListing, RepeatControl, WorkoutLibrary};
 use crate::live::{
@@ -108,8 +109,10 @@ impl<'a> SessionPorts<'a> {
 /// The athlete's pre-ride values (PLT-15, WKT-16, WKT-17, WKT-19). FTP
 /// defaults to 200 W when unset; the stored start scale defaults to 100 %
 /// (`n0 = 0`) and is bounded to 50–200 %; the control mode starts in ERG
-/// (mode memory arrives with BE-21).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// (mode memory arrives with BE-21). The per-metric source priority (DEV-04,
+/// BE-16) is the operator's stored ordering; an empty priority resolves every
+/// metric by registration order.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionSettings {
     pub ftp: Watt,
     pub start_scale_n: i16,
@@ -119,6 +122,8 @@ pub struct SessionSettings {
     /// The notice-tone audio category (WKT-21, NTC-03), from the stored
     /// settings. A warm-up notice sounds only while this is true.
     pub audio_notice: bool,
+    /// The operator's per-metric source priority (DEV-04, BE-16).
+    pub source_priority: SourcePriority,
 }
 
 impl SessionSettings {
@@ -128,6 +133,7 @@ impl SessionSettings {
             start_scale_n: clamp_scale_n(start_scale_n),
             control_mode: ControlMode::Erg,
             audio_notice: true,
+            source_priority: SourcePriority::new(),
         }
     }
 
@@ -141,6 +147,13 @@ impl SessionSettings {
     /// Carry the stored notice-tone switch into the ride (NTC-03, WKT-21).
     pub fn with_audio_notice(mut self, enabled: bool) -> Self {
         self.audio_notice = enabled;
+        self
+    }
+
+    /// Carry the stored per-metric source priority into the host (DEV-04,
+    /// BE-16).
+    pub fn with_source_priority(mut self, priority: SourcePriority) -> Self {
+        self.source_priority = priority;
         self
     }
 
@@ -500,6 +513,8 @@ impl RunningWorkout {
         ride_time: Millis,
         lead_in_remaining_ms: i64,
         signals: Vec<RideSignal>,
+        resolved: &ResolvedSources,
+        erg_regulates_on: Option<DeviceId>,
     ) -> LiveReadout {
         let now_ms = ride_time.as_millis();
         let samples = self.ride.samples();
@@ -510,9 +525,27 @@ impl RunningWorkout {
             now_ms,
         );
         LiveReadout {
-            power: metric_reading(samples, now_ms, STALE_AFTER_MS, |s| s.power),
-            cadence: metric_reading(samples, now_ms, STALE_AFTER_MS, |s| s.cadence_rpm),
-            heart_rate: metric_reading(samples, now_ms, STALE_AFTER_MS, |s| s.heart_rate_bpm),
+            power: metric_reading(
+                samples,
+                now_ms,
+                STALE_AFTER_MS,
+                resolved.get(Metric::Power),
+                |s| s.power,
+            ),
+            cadence: metric_reading(
+                samples,
+                now_ms,
+                STALE_AFTER_MS,
+                resolved.get(Metric::Cadence),
+                |s| s.cadence_rpm,
+            ),
+            heart_rate: metric_reading(
+                samples,
+                now_ms,
+                STALE_AFTER_MS,
+                resolved.get(Metric::HeartRate),
+                |s| s.heart_rate_bpm,
+            ),
             interval_avg: interval_avg(samples, self.block_started_at_ms),
             block_remaining_ms: clock.block_remaining_ms,
             workout_remaining_ms: clock.workout_remaining_ms,
@@ -533,6 +566,7 @@ impl RunningWorkout {
             free_ride: false,
             resistance_level: None,
             lead_in_remaining_ms,
+            erg_regulates_on,
             notices: self
                 .notice_book
                 .notices()
@@ -697,6 +731,135 @@ impl SessionHost {
         self
     }
 
+    /// The operator's per-metric source priority in force (DEV-04, BE-16).
+    pub fn source_priority(&self) -> &SourcePriority {
+        &self.settings.source_priority
+    }
+
+    /// Carry a stored per-metric source priority into the host (DEV-04,
+    /// BE-16), e.g. when the shell rebuilds it after a settings write.
+    pub fn with_source_priority(mut self, priority: SourcePriority) -> Self {
+        self.settings.source_priority = priority;
+        self
+    }
+
+    /// The resolved source of every metric right now (DEV-04, BE-16): the
+    /// highest-priority ready device that measures each metric, else the
+    /// first ready source in registration order.
+    pub fn resolved_sources(&self) -> ResolvedSources {
+        ResolvedSources::resolve(&self.devices, &self.settings.source_priority)
+    }
+
+    /// The resolved source device of one metric, `None` when no ready device
+    /// measures it (DEV-04, BE-16). Speed is resolved too; no v0.1 screen
+    /// shows a speed value (ADR-0009).
+    pub fn resolved_source(&self, metric: Metric) -> Option<DeviceId> {
+        self.resolved_sources().get(metric).cloned()
+    }
+
+    /// The device whose own power measurement the ERG loop regulates on
+    /// (DEV-04, BE-16): the control device while it is ready and measures
+    /// power. With no Power Match an external meter never replaces this.
+    pub fn erg_regulates_on(&self) -> Option<DeviceId> {
+        self.devices
+            .control_entry()
+            .filter(|entry| entry.ready() && entry.supplies(Metric::Power))
+            .map(|entry| entry.id.clone())
+    }
+
+    /// The ride header's device list and role assignment (DEV-04, DATA-14):
+    /// every registry entry with its name and the roles it holds, in
+    /// registration order. Written once into the header at `GO`.
+    fn ride_devices(&self) -> Vec<RideDevice> {
+        self.devices
+            .entries()
+            .iter()
+            .map(|entry| RideDevice::new(entry.id.clone(), entry.name.clone(), entry.roles()))
+            .collect()
+    }
+
+    /// Record one DEV-04 source-switch / DATA-05 failover intervention for
+    /// every metric whose resolved source changed while a ride runs. A metric
+    /// that had no resolved source before the change writes no marker (adding
+    /// a second source beside the existing one is not a failover); a source
+    /// replaced by another — by reordering the priority or because the source
+    /// dropped and a fallback took over — does.
+    fn record_source_changes(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        before: &ResolvedSources,
+    ) -> Result<(), AppError> {
+        if self.state != SessionState::Running {
+            return Ok(());
+        }
+        let after = ResolvedSources::resolve(&self.devices, &self.settings.source_priority);
+        let Some(running) = self.running.as_mut() else {
+            return Ok(());
+        };
+        for metric in Metric::ALL {
+            let from = before.get(metric);
+            let to = after.get(metric);
+            if from.is_some() && from != to {
+                let at = running.ride.ride_time(ports.clock);
+                running.record_intervention(
+                    ports.log,
+                    at,
+                    InterventionKind::SourceSwitch {
+                        metric,
+                        from: from.cloned(),
+                        to: to.cloned(),
+                    },
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Replace one metric's source priority at runtime (DEV-04, BE-16). While
+    /// a ride runs, a resolved source that changes is written to the ride as
+    /// one `SourceSwitch` intervention at the current ride time and block
+    /// index; the control role is never touched and no device reconnects.
+    /// The new source takes effect on the next snapshot (its newest recorded
+    /// sample becomes the reading), within one sample step.
+    pub fn set_metric_priority(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        metric: Metric,
+        order: Vec<DeviceId>,
+    ) -> Result<SessionSnapshot, AppError> {
+        let before = self.resolved_sources();
+        let mut next = self.settings.source_priority.clone();
+        next.set_order(metric, order)?;
+        self.settings.source_priority = next;
+        self.record_source_changes(ports, &before)?;
+        Ok(self.snapshot(ports))
+    }
+
+    /// Replace the whole per-metric source priority at once (DEV-04, BE-16).
+    /// Same mid-ride marker behaviour as [`Self::set_metric_priority`].
+    pub fn set_source_priority(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        priority: SourcePriority,
+    ) -> Result<SessionSnapshot, AppError> {
+        let before = self.resolved_sources();
+        self.settings.source_priority = priority;
+        self.record_source_changes(ports, &before)?;
+        Ok(self.snapshot(ports))
+    }
+
+    /// Assign a DEV-04 role to a registered device (BE-16). A refused
+    /// assignment (a second control device, taking control away, or a metric
+    /// role the device cannot measure) is [`AppError::RoleRefused`] and leaves
+    /// the entry untouched.
+    pub fn assign_role(
+        &mut self,
+        device_id: &DeviceId,
+        role: DeviceRole,
+    ) -> Result<DeviceEntry, AppError> {
+        Ok(self.devices.assign_role(device_id, role)?.clone())
+    }
+
     /// `pair_trainer` (PLT-15): scan, connect, request control through the one
     /// port, recording every DEV-05 state in the registry (BE-15). The
     /// capabilities the connect answered with are applied to the host
@@ -706,9 +869,11 @@ impl SessionHost {
         ports: &mut SessionPorts<'_>,
         timeout: std::time::Duration,
     ) -> Result<Paired, AppError> {
+        let before = self.resolved_sources();
         let at_epoch_ms = ports.clock.epoch_millis() as i64;
         let paired = pair_registered(ports.trainer, timeout, &mut self.devices, at_epoch_ms)?;
         self.set_trainer_capabilities(&paired.capabilities);
+        self.record_source_changes(ports, &before)?;
         Ok(paired)
     }
 
@@ -727,6 +892,7 @@ impl SessionHost {
         ports: &mut SessionPorts<'_>,
         device_id: &DeviceId,
     ) -> Result<DeviceEntry, AppError> {
+        let before = self.resolved_sources();
         let at_epoch_ms = ports.clock.epoch_millis() as i64;
         let name = self
             .devices
@@ -740,6 +906,7 @@ impl SessionHost {
                     .devices
                     .connected(device_id, &name, &capabilities, at_epoch_ms)?
                     .clone();
+                self.record_source_changes(ports, &before)?;
                 Ok(entry)
             }
             Err(error) => {
@@ -827,7 +994,7 @@ impl SessionHost {
     }
 
     pub fn settings(&self) -> SessionSettings {
-        self.settings
+        self.settings.clone()
     }
 
     pub fn library(&self) -> &WorkoutLibrary {
@@ -992,7 +1159,8 @@ impl SessionHost {
                     selected.scale.start_n(),
                     start_mode,
                     start_mode_source,
-                );
+                )
+                .with_devices(self.ride_devices());
                 if let Err(error) = ride.open_record(ports.log, &header) {
                     self.selected = Some(selected);
                     return Err(error);
@@ -1118,13 +1286,22 @@ impl SessionHost {
             }
             SessionState::Running => {
                 let clock = ports.clock;
+                let resolved =
+                    ResolvedSources::resolve(&self.devices, &self.settings.source_priority);
+                let erg_regulates_on = self.erg_regulates_on();
                 let running = self.running.as_mut().expect("running state has a ride");
                 let ride_time = running.ride.ride_time(clock);
                 running.sync_notices(ride_time);
                 let mut signals: Vec<RideSignal> = std::mem::take(&mut running.pending_signals);
                 signals.extend(running.observe_signals(ride_time));
                 let lead_in_remaining_ms = running.ride.lead_in_remaining_ms(clock);
-                let live = running.live_readout(ride_time, lead_in_remaining_ms, signals);
+                let live = running.live_readout(
+                    ride_time,
+                    lead_in_remaining_ms,
+                    signals,
+                    &resolved,
+                    erg_regulates_on,
+                );
                 let target_w = running.momentary_target_at(ride_time);
                 SessionSnapshot {
                     state: SessionState::Running,
@@ -1234,6 +1411,7 @@ impl SessionHost {
         let state = self.state;
         let policy = self.erg_policy;
         let at_epoch_ms = ports.clock.epoch_millis() as i64;
+        let before = self.resolved_sources();
         let event = {
             let Some(running) = self.running.as_mut() else {
                 return Err(wrong_state(state, "tick"));
@@ -1247,6 +1425,9 @@ impl SessionHost {
         // DEV-05: the registry follows the port's state machine (a degraded
         // link after a refused write shows as `degraded`, a drop as `lost`).
         self.sync_control_state(ports.trainer.state(), at_epoch_ms);
+        // DEV-04: a dropped source that was resolved falls back to the next
+        // ready source, and the failover is written to the ride.
+        self.record_source_changes(ports, &before)?;
         Ok(event)
     }
 
@@ -1416,6 +1597,7 @@ impl SessionHost {
         let state = self.state;
         let policy = self.erg_policy;
         let at_epoch_ms = ports.clock.epoch_millis() as i64;
+        let before = self.resolved_sources();
         let outcome = {
             let Some(running) = self.running.as_mut() else {
                 return Err(wrong_state(state, "record samples"));
@@ -1443,6 +1625,7 @@ impl SessionHost {
         // DEV-05: a link error leaves the registry's control device `lost`
         // (the ride keeps its record; reconnect is BE-18).
         self.sync_control_state(ports.trainer.state(), at_epoch_ms);
+        self.record_source_changes(ports, &before)?;
         outcome
     }
 
@@ -1642,6 +1825,43 @@ impl<'a> WorkoutFlow<'a> {
     /// mid-ride without ending the ride.
     pub fn add_device(&mut self, device_id: &DeviceId) -> Result<DeviceEntry, AppError> {
         self.host.add_device(&mut self.ports, device_id)
+    }
+
+    /// See [`SessionHost::source_priority`] (DEV-04, BE-16).
+    pub fn source_priority(&self) -> &SourcePriority {
+        self.host.source_priority()
+    }
+
+    /// See [`SessionHost::resolved_source`] (DEV-04, BE-16).
+    pub fn resolved_source(&self, metric: Metric) -> Option<DeviceId> {
+        self.host.resolved_source(metric)
+    }
+
+    /// See [`SessionHost::set_metric_priority`] (DEV-04, BE-16).
+    pub fn set_metric_priority(
+        &mut self,
+        metric: Metric,
+        order: Vec<DeviceId>,
+    ) -> Result<SessionSnapshot, AppError> {
+        self.host
+            .set_metric_priority(&mut self.ports, metric, order)
+    }
+
+    /// See [`SessionHost::set_source_priority`] (DEV-04, BE-16).
+    pub fn set_source_priority(
+        &mut self,
+        priority: SourcePriority,
+    ) -> Result<SessionSnapshot, AppError> {
+        self.host.set_source_priority(&mut self.ports, priority)
+    }
+
+    /// See [`SessionHost::assign_role`] (DEV-04, BE-16).
+    pub fn assign_role(
+        &mut self,
+        device_id: &DeviceId,
+        role: DeviceRole,
+    ) -> Result<DeviceEntry, AppError> {
+        self.host.assign_role(device_id, role)
     }
 
     pub fn erg_policy(&self) -> ErgPolicy {

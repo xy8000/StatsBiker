@@ -7,7 +7,7 @@
 //! [`PortError::Store`], never a silent default (PLT-09).
 
 use rusqlite::{OptionalExtension, params};
-use sb_domain::{SCALE_MAX_N, SCALE_MIN_N, Watt};
+use sb_domain::{DeviceId, Metric, SCALE_MAX_N, SCALE_MIN_N, SourcePriority, Watt};
 use sb_ports::{
     AthleteSettings, AudioCategories, ControlMode, PortError, SettingsPatch, SettingsPort,
 };
@@ -122,6 +122,97 @@ impl SettingsPort for SqliteStore {
         // Returns only after the transaction is committed (NFR-33).
         tx.commit().map_err(db_error)?;
         self.load()
+    }
+
+    fn load_source_priority(&self) -> Result<SourcePriority, PortError> {
+        let mut stmt = self
+            .conn()
+            .prepare("SELECT metric, device_id, rank FROM source_priority ORDER BY metric, rank")
+            .map_err(db_error)?;
+        let rows = stmt
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                ))
+            })
+            .map_err(db_error)?;
+        let mut raw: Vec<(Metric, DeviceId, i64)> = Vec::new();
+        for row in rows {
+            let (metric_word, device_id, rank) = row.map_err(db_error)?;
+            let metric = Metric::parse(&metric_word)
+                .ok_or_else(|| corrupt("source_priority.metric", metric_word.clone()))?;
+            if device_id.trim().is_empty() {
+                return Err(corrupt("source_priority.device_id", "empty".to_string()));
+            }
+            if rank < 0 {
+                return Err(corrupt("source_priority.rank", rank.to_string()));
+            }
+            raw.push((metric, DeviceId::new(device_id), rank));
+        }
+        let mut priority = SourcePriority::new();
+        for metric in Metric::ALL {
+            let mut entries: Vec<(i64, DeviceId)> = raw
+                .iter()
+                .filter(|(entry_metric, _, _)| *entry_metric == metric)
+                .map(|(_, device, rank)| (*rank, device.clone()))
+                .collect();
+            entries.sort_by_key(|(rank, _)| *rank);
+            for (expected, (rank, _)) in entries.iter().enumerate() {
+                if *rank != expected as i64 {
+                    return Err(corrupt(
+                        "source_priority.rank",
+                        format!("{rank} (expected {expected})"),
+                    ));
+                }
+            }
+            let order: Vec<DeviceId> = entries.into_iter().map(|(_, device)| device).collect();
+            priority
+                .set_order(metric, order)
+                .map_err(|error| corrupt("source_priority", error.to_string()))?;
+        }
+        Ok(priority)
+    }
+
+    fn save_metric_priority(
+        &mut self,
+        metric: Metric,
+        order: &[DeviceId],
+    ) -> Result<SourcePriority, PortError> {
+        // Validate the ordering before the transaction: a duplicate or empty
+        // id must change nothing.
+        let mut candidate = self.load_source_priority()?;
+        candidate
+            .set_order(metric, order.to_vec())
+            .map_err(|error| PortError::Store(error.to_string()))?;
+        let metric_word = metric_word(metric);
+        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        tx.execute(
+            "DELETE FROM source_priority WHERE metric = ?1",
+            params![metric_word],
+        )
+        .map_err(db_error)?;
+        for (rank, device) in order.iter().enumerate() {
+            let rank = i64::try_from(rank)
+                .map_err(|_| PortError::Store("source priority list is too long".to_string()))?;
+            tx.execute(
+                "INSERT INTO source_priority (metric, device_id, rank) VALUES (?1, ?2, ?3)",
+                params![metric_word, device.as_str(), rank],
+            )
+            .map_err(db_error)?;
+        }
+        tx.commit().map_err(db_error)?;
+        self.load_source_priority()
+    }
+}
+
+fn metric_word(metric: Metric) -> &'static str {
+    match metric {
+        Metric::Power => "power",
+        Metric::Cadence => "cadence",
+        Metric::HeartRate => "heart_rate",
+        Metric::Speed => "speed",
     }
 }
 

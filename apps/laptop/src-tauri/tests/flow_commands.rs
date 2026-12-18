@@ -1662,3 +1662,122 @@ fn the_session_snapshot_dto_reflects_the_device_state_per_device() {
 
     shell.shutdown();
 }
+
+/// BE-16 — DEV-04: the per-metric priority is stored in settings (migration
+/// 5) and applied to the running ride. A mid-ride switch changes the
+/// displayed power source to the higher-priority ready source, keeps the
+/// control role and the ERG loop on the control trainer, records the
+/// failover marker in the ride, and the stored order survives reopening.
+#[test]
+fn source_priority_persists_and_switches_the_live_power_mid_ride() {
+    let dir = DataDir::new("source-priority");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let trainer = SimTrainer::new().with_sensor("sim-power", SimSensorKind::Power { watts: 206 });
+    let runtime = runtime_with_trainer(&dir, Arc::clone(&clock), trainer);
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+
+    shell.pair_trainer(50).expect("the simulator pairs");
+    let lines = shell
+        .connect_device("sim-power")
+        .expect("the power meter connects beside the trainer");
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].role, "control");
+    assert_eq!(lines[1].role, "power");
+
+    shell
+        .choose_workout("starter-vo2max-30-15")
+        .expect("the starter is in the library");
+    let running = shell.go(None).expect("GO starts the ride");
+    let ride_id = running.ride_id.clone().expect("a ride id");
+    let written = running.written_target_w;
+    assert!(
+        written.is_some(),
+        "the control trainer took the first target"
+    );
+
+    // Two 1 Hz pumps: the trainer's tick and the meter's tick.
+    assert_eq!(shell.pump(1).expect("trainer ticks"), 1);
+    assert_eq!(shell.pump(1).expect("meter ticks"), 1);
+    let before = shell.session_state();
+    let live = before.live.expect("a live readout");
+    assert_eq!(
+        live.power_source.as_deref(),
+        Some("sim-trainer:power"),
+        "with no configured priority the first registered source resolves power"
+    );
+    assert_eq!(live.erg_regulates_on.as_deref(), Some("sim-trainer:power"));
+    assert_eq!(live.power_w, written.map(|w| w));
+
+    // The operator puts the meter ahead of the trainer for power.
+    let switched = shell
+        .set_source_priority("power", &["sim-power".into(), "sim-trainer".into()])
+        .expect("the priority switch is stored and applied");
+    let live = switched.live.expect("a live readout");
+    assert_eq!(live.power_w, Some(206));
+    assert_eq!(live.power_source.as_deref(), Some("sim-power:power"));
+    assert_eq!(
+        live.erg_regulates_on.as_deref(),
+        Some("sim-trainer:power"),
+        "the ERG loop still regulates on the control trainer (no Power Match)"
+    );
+    assert_eq!(switched.devices.len(), 2);
+    assert_eq!(switched.devices[0].role, "control");
+    assert_eq!(switched.devices[1].role, "power");
+    assert_eq!(
+        live.power_source.as_deref().map(str::to_owned),
+        Some("sim-power:power".to_string())
+    );
+    assert_eq!(
+        switched.written_target_w, written,
+        "the switch wrote no setpoint"
+    );
+
+    // A duplicate device id is refused before anything is stored.
+    assert!(
+        shell
+            .set_source_priority("power", &["sim-power".into(), "sim-power".into()])
+            .is_err()
+    );
+    assert_eq!(
+        shell.source_priority().order(sb_domain::Metric::Power),
+        &[
+            sb_domain::DeviceId::new("sim-power"),
+            sb_domain::DeviceId::new("sim-trainer")
+        ]
+    );
+
+    shell.finish_ride().expect("the ride finalises");
+    shell.shutdown();
+    drop(shell);
+
+    // The ride record carries the failover marker with old and new source.
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&RideId::new(ride_id).expect("ride id"))
+        .expect("the record reads")
+        .expect("the ride is stored");
+    let marker = record
+        .interventions
+        .iter()
+        .find(|row| matches!(row.kind, InterventionKind::SourceSwitch { .. }))
+        .expect("the priority switch was written to the ride");
+    assert_eq!(
+        marker.kind,
+        InterventionKind::SourceSwitch {
+            metric: sb_domain::Metric::Power,
+            from: Some(sb_domain::DeviceId::new("sim-trainer")),
+            to: Some(sb_domain::DeviceId::new("sim-power")),
+        }
+    );
+
+    // Reopening the app reads the stored priority back.
+    let reopened = Shell::open(&dir.0).expect("the shell reopens");
+    assert_eq!(
+        reopened.source_priority().order(sb_domain::Metric::Power),
+        &[
+            sb_domain::DeviceId::new("sim-power"),
+            sb_domain::DeviceId::new("sim-trainer")
+        ]
+    );
+    reopened.shutdown();
+}

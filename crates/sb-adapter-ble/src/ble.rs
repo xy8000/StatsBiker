@@ -148,6 +148,10 @@ impl Worker {
         }
     }
 
+    /// The trainer link is the one control link of DEV-04: a second trainer
+    /// connected beside it (two trainers at once) is a measurement source only
+    /// and never receives a setpoint, because `RequestControl`, `SetTarget`
+    /// and `Release` all address this first `Trainer` link.
     fn trainer_link(&self) -> Option<&Link> {
         self.links
             .iter()

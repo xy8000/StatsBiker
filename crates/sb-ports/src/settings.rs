@@ -18,7 +18,7 @@
 //! a loud [`PortError`], never a silent default (PLT-09).
 
 pub use sb_domain::ControlMode;
-use sb_domain::{SCALE_DEFAULT_N, Watt};
+use sb_domain::{DeviceId, Metric, SCALE_DEFAULT_N, SourcePriority, Watt};
 
 use crate::error::PortError;
 
@@ -96,4 +96,19 @@ pub trait SettingsPort {
     /// commit. Fields left `None` keep their value; an out-of-range
     /// `start_scale_n` is refused and changes nothing.
     fn save(&mut self, patch: &SettingsPatch) -> Result<AthleteSettings, PortError>;
+
+    /// Read the stored per-metric source priority (DEV-04, BE-16): an empty
+    /// priority on a fresh store, the operator's ordering otherwise. A corrupt
+    /// row or an unknown metric word is a loud [`PortError::Store`].
+    fn load_source_priority(&self) -> Result<SourcePriority, PortError>;
+
+    /// Replace one metric's ordered device list in one transaction and return
+    /// the stored priority after commit (DEV-04, BE-16). An empty list clears
+    /// that metric's custom order; a duplicate id is refused and changes
+    /// nothing.
+    fn save_metric_priority(
+        &mut self,
+        metric: Metric,
+        order: &[DeviceId],
+    ) -> Result<SourcePriority, PortError>;
 }

@@ -31,7 +31,7 @@ pub mod summary;
 pub mod workout;
 pub mod zone;
 
-pub use device::{DeviceId, DeviceState, Metric, SourceId};
+pub use device::{DeviceId, DeviceState, Metric, SourceId, SourcePriority, resolve_source};
 pub use error::DomainError;
 pub use execution::{
     BOUNDARY_WRITE_BOUND_MS, BlockCursor, CadenceWindow, ErgPolicy, RampPolicy,

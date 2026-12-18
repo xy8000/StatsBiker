@@ -81,6 +81,18 @@ impl DeviceRole {
             _ => None,
         }
     }
+
+    /// The metric a metric role measures (DEV-04): `control` is not a metric.
+    pub fn metric(self) -> Option<crate::device::Metric> {
+        use crate::device::Metric;
+        match self {
+            DeviceRole::Control => None,
+            DeviceRole::Power => Some(Metric::Power),
+            DeviceRole::Cadence => Some(Metric::Cadence),
+            DeviceRole::HeartRate => Some(Metric::HeartRate),
+            DeviceRole::Speed => Some(Metric::Speed),
+        }
+    }
 }
 
 /// One device in the ride header's device list, with its role assignment.
@@ -252,6 +264,18 @@ pub enum InterventionKind {
     NextBlock,
     /// A mid-workout ERG↔SIM switch (WKT-18, DEV-08).
     ModeSwitch { to: ControlMode },
+    /// The resolved source of one metric changed — the operator reordered the
+    /// priority, or the source in use dropped and a fallback took over. This
+    /// is the DEV-04 source-switch / DATA-05 failover marker: old and new
+    /// source of the metric, with the intervention's ride-relative time.
+    /// `from` is `None` when no source was resolved before (an added lower
+    /// source never writes a marker: the change is recorded only when a
+    /// resolved source is replaced).
+    SourceSwitch {
+        metric: crate::device::Metric,
+        from: Option<DeviceId>,
+        to: Option<DeviceId>,
+    },
     /// One press of the scale stepper: the ride's step count `d` and the
     /// resulting effective FTP at that moment (WKT-19, WKT-29, §8.9).
     ScaleStep {

@@ -38,15 +38,16 @@ const INSERT_SAMPLE: &str = "INSERT INTO ride_samples (ride_id, seq, at_ms, devi
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
 
 const INSERT_INTERVENTION: &str = "INSERT INTO ride_interventions (ride_id, at_ms, block_index, \
-     kind, lead_in_ms, to_mode, step_count, effective_ftp_w, ended_by) \
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
+     kind, lead_in_ms, to_mode, step_count, effective_ftp_w, ended_by, source_metric, \
+     from_device_id, to_device_id) \
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)";
 
 const SELECT_SAMPLE: &str = "SELECT seq, at_ms, device_id, metric, power_w, cadence_rpm, \
      heart_rate_bpm, speed_kmh FROM ride_samples WHERE ride_id = ?1 ORDER BY seq";
 
 const SELECT_INTERVENTION: &str = "SELECT at_ms, block_index, kind, lead_in_ms, to_mode, \
-     step_count, effective_ftp_w, ended_by FROM ride_interventions WHERE ride_id = ?1 \
-     ORDER BY id";
+     step_count, effective_ftp_w, ended_by, source_metric, from_device_id, to_device_id \
+     FROM ride_interventions WHERE ride_id = ?1 ORDER BY id";
 
 fn corrupt(column: &str, value: impl std::fmt::Display) -> PortError {
     PortError::Store(format!("corrupt ride record {column}: {value}"))
@@ -68,6 +69,14 @@ fn parse_metric(value: &str) -> Option<Metric> {
         "heart_rate" => Some(Metric::HeartRate),
         "speed" => Some(Metric::Speed),
         _ => None,
+    }
+}
+
+fn parse_device_id(column: &str, value: Option<String>) -> Result<Option<DeviceId>, PortError> {
+    match value {
+        None => Ok(None),
+        Some(id) if id.trim().is_empty() => Err(corrupt(column, "empty")),
+        Some(id) => Ok(Some(DeviceId::new(id))),
     }
 }
 
@@ -205,6 +214,9 @@ impl SqliteStore {
                     step_count: row.get(5)?,
                     effective_ftp_w: row.get(6)?,
                     ended_by: row.get(7)?,
+                    source_metric: row.get(8)?,
+                    from_device_id: row.get(9)?,
+                    to_device_id: row.get(10)?,
                 })
             })
             .map_err(db_error)?;
@@ -336,6 +348,9 @@ struct RawIntervention {
     step_count: Option<i64>,
     effective_ftp_w: Option<i64>,
     ended_by: Option<String>,
+    source_metric: Option<String>,
+    from_device_id: Option<String>,
+    to_device_id: Option<String>,
 }
 
 impl RawIntervention {
@@ -348,11 +363,15 @@ impl RawIntervention {
         }
         let block_index = u32::try_from(self.block_index)
             .map_err(|_| corrupt("ride_interventions.block_index", self.block_index))?;
+        let source_fields_present = self.source_metric.is_some()
+            || self.from_device_id.is_some()
+            || self.to_device_id.is_some();
         let no_present = self.lead_in_ms.is_none()
             && self.to_mode.is_none()
             && self.step_count.is_none()
             && self.effective_ftp_w.is_none()
-            && self.ended_by.is_none();
+            && self.ended_by.is_none()
+            && !source_fields_present;
         let kind = match self.kind.as_str() {
             "pause" => {
                 if !no_present {
@@ -365,6 +384,7 @@ impl RawIntervention {
                     || self.step_count.is_some()
                     || self.effective_ftp_w.is_some()
                     || self.ended_by.is_some()
+                    || source_fields_present
                 {
                     return Err(corrupt(
                         "ride_interventions",
@@ -392,6 +412,7 @@ impl RawIntervention {
                     || self.step_count.is_some()
                     || self.effective_ftp_w.is_some()
                     || self.ended_by.is_some()
+                    || source_fields_present
                 {
                     return Err(corrupt(
                         "ride_interventions",
@@ -407,7 +428,11 @@ impl RawIntervention {
                 InterventionKind::ModeSwitch { to }
             }
             "scale_step" => {
-                if self.lead_in_ms.is_some() || self.to_mode.is_some() || self.ended_by.is_some() {
+                if self.lead_in_ms.is_some()
+                    || self.to_mode.is_some()
+                    || self.ended_by.is_some()
+                    || source_fields_present
+                {
                     return Err(corrupt(
                         "ride_interventions",
                         "scale_step carries a foreign payload",
@@ -432,6 +457,7 @@ impl RawIntervention {
                     || self.to_mode.is_some()
                     || self.step_count.is_some()
                     || self.effective_ftp_w.is_some()
+                    || source_fields_present
                 {
                     return Err(corrupt(
                         "ride_interventions",
@@ -445,6 +471,34 @@ impl RawIntervention {
                 let ended_by = EndedBy::parse(ended)
                     .ok_or_else(|| corrupt("ride_interventions.ended_by", ended))?;
                 InterventionKind::EndedBy(ended_by)
+            }
+            "source_switch" => {
+                if self.lead_in_ms.is_some()
+                    || self.to_mode.is_some()
+                    || self.step_count.is_some()
+                    || self.effective_ftp_w.is_some()
+                    || self.ended_by.is_some()
+                {
+                    return Err(corrupt(
+                        "ride_interventions",
+                        "source_switch carries a foreign payload",
+                    ));
+                }
+                let metric_word = self
+                    .source_metric
+                    .as_deref()
+                    .ok_or_else(|| corrupt("ride_interventions.source_metric", "missing"))?;
+                let metric = parse_metric(metric_word)
+                    .ok_or_else(|| corrupt("ride_interventions.source_metric", metric_word))?;
+                let from = parse_device_id("from_device_id", self.from_device_id)?;
+                let to = parse_device_id("to_device_id", self.to_device_id)?;
+                if from.is_none() && to.is_none() {
+                    return Err(corrupt(
+                        "ride_interventions",
+                        "source_switch names neither an old nor a new source",
+                    ));
+                }
+                InterventionKind::SourceSwitch { metric, from, to }
             }
             other => return Err(corrupt("ride_interventions.kind", other)),
         };
@@ -496,20 +550,40 @@ fn validate_intervention(intervention: &RideIntervention) -> Result<(), PortErro
         | InterventionKind::NextBlock
         | InterventionKind::ModeSwitch { .. }
         | InterventionKind::EndedBy(_) => {}
+        InterventionKind::SourceSwitch { from, to, .. } => {
+            if from
+                .as_ref()
+                .is_some_and(|id| id.as_str().trim().is_empty())
+                || to.as_ref().is_some_and(|id| id.as_str().trim().is_empty())
+            {
+                return Err(PortError::Store(
+                    "invalid intervention: source switch carries an empty device id".to_string(),
+                ));
+            }
+            if from.is_none() && to.is_none() {
+                return Err(PortError::Store(
+                    "invalid intervention: source switch names neither an old nor a new source"
+                        .to_string(),
+                ));
+            }
+        }
     }
     Ok(())
 }
 
-struct InterventionColumns {
+struct InterventionColumns<'a> {
     kind: &'static str,
     lead_in_ms: Option<i64>,
     to_mode: Option<&'static str>,
     step_count: Option<i64>,
     effective_ftp_w: Option<i64>,
     ended_by: Option<&'static str>,
+    source_metric: Option<&'static str>,
+    from_device_id: Option<&'a str>,
+    to_device_id: Option<&'a str>,
 }
 
-fn intervention_columns(intervention: &RideIntervention) -> InterventionColumns {
+fn intervention_columns(intervention: &RideIntervention) -> InterventionColumns<'_> {
     let empty = |kind| InterventionColumns {
         kind,
         lead_in_ms: None,
@@ -517,6 +591,9 @@ fn intervention_columns(intervention: &RideIntervention) -> InterventionColumns 
         step_count: None,
         effective_ftp_w: None,
         ended_by: None,
+        source_metric: None,
+        from_device_id: None,
+        to_device_id: None,
     };
     match &intervention.kind {
         InterventionKind::Pause => empty("pause"),
@@ -540,6 +617,12 @@ fn intervention_columns(intervention: &RideIntervention) -> InterventionColumns 
         InterventionKind::EndedBy(ended) => InterventionColumns {
             ended_by: Some(ended.as_str()),
             ..empty("ended_by")
+        },
+        InterventionKind::SourceSwitch { metric, from, to } => InterventionColumns {
+            source_metric: Some(metric_word(*metric)),
+            from_device_id: from.as_ref().map(DeviceId::as_str),
+            to_device_id: to.as_ref().map(DeviceId::as_str),
+            ..empty("source_switch")
         },
     }
 }
@@ -596,6 +679,18 @@ fn record_hash(record: &RideRecord) -> String {
             InterventionKind::EndedBy(ended) => {
                 h.str("kind", "ended_by");
                 h.str("ended", ended.as_str());
+            }
+            InterventionKind::SourceSwitch { metric, from, to } => {
+                h.str("kind", "source_switch");
+                h.str("source_metric", metric_word(*metric));
+                match from {
+                    Some(id) => h.str("from_device", id.as_str()),
+                    None => h.str("from_device", "-"),
+                }
+                match to {
+                    Some(id) => h.str("to_device", id.as_str()),
+                    None => h.str("to_device", "-"),
+                }
             }
         }
     }
@@ -838,6 +933,9 @@ impl RideLogPort for SqliteStore {
                 columns.step_count,
                 columns.effective_ftp_w,
                 columns.ended_by,
+                columns.source_metric,
+                columns.from_device_id,
+                columns.to_device_id,
             ],
         )
         .map_err(db_error)?;

@@ -407,7 +407,7 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 4, "migrations 1 to 4 are recorded in user_version");
+    assert_eq!(version, 5, "migrations 1 to 5 are recorded in user_version");
 
     let expected_headers = [
         ("ride_id", "TEXT"),
@@ -694,7 +694,7 @@ fn migration_3_widens_the_check_and_preserves_rows_index_and_triggers() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 4,
+        version, 5,
         "the migration-2 database was carried past 3 to the current schema"
     );
     let index: i64 = raw
@@ -809,7 +809,7 @@ fn migration_4_adds_the_speed_column_and_keeps_existing_rows() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 4);
+    assert_eq!(version, 5);
     let err = raw
         .execute(
             "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, speed_kmh) \
@@ -825,4 +825,219 @@ fn migration_4_adds_the_speed_column_and_keeps_existing_rows() {
         )
         .expect_err("the insert-only trigger is still on the table");
     assert!(err.to_string().contains("insert-only"), "{err}");
+}
+
+/// BE-16: a `SourceSwitch` failover marker round-trips through the store with
+/// its metric, old source, new source and ride-relative time, and an
+/// inconsistent marker is refused without writing a row.
+#[test]
+fn a_source_switch_marker_round_trips_and_invalid_payloads_are_refused() {
+    let dir = TempDir::new("source-switch");
+    let path = db_path(&dir);
+    let ride = ride_id();
+    let mut store = SqliteStore::open(&path).unwrap();
+    store.open_ride(&header()).unwrap();
+
+    let marker = RideIntervention::new(
+        Millis::from_millis(12_000),
+        1,
+        InterventionKind::SourceSwitch {
+            metric: Metric::Power,
+            from: Some(DeviceId::new("kickr")),
+            to: Some(DeviceId::new("assioma")),
+        },
+    );
+    store.append_intervention(&ride, &marker).unwrap();
+    let cleared = RideIntervention::new(
+        Millis::from_millis(13_000),
+        1,
+        InterventionKind::SourceSwitch {
+            metric: Metric::HeartRate,
+            from: Some(DeviceId::new("strap-a")),
+            to: None,
+        },
+    );
+    store.append_intervention(&ride, &cleared).unwrap();
+
+    // Re-read the db: we opened the ride, so let the caller check the record.
+    store
+        .append_intervention(
+            &ride,
+            &RideIntervention::new(Millis::from_millis(1_000), 0, InterventionKind::Pause),
+        )
+        .unwrap();
+
+    drop(store);
+    let store = SqliteStore::open(&path).unwrap();
+    let record = store.read_record(&ride).unwrap().expect("ride kept");
+    assert_eq!(
+        record.interventions,
+        vec![
+            marker,
+            cleared,
+            RideIntervention::new(Millis::from_millis(1_000), 0, InterventionKind::Pause),
+        ],
+        "the marker reads back in stored order with its payload"
+    );
+
+    // A marker naming neither a new nor an old source is refused and writes no
+    // row; a marker with a foreign payload is refused too.
+    let mut store = store;
+    let empty = RideIntervention::new(
+        Millis::from_millis(14_000),
+        1,
+        InterventionKind::SourceSwitch {
+            metric: Metric::Power,
+            from: None,
+            to: None,
+        },
+    );
+    let err = store
+        .append_intervention(&ride, &empty)
+        .expect_err("a marker with no source is refused");
+    assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+    assert_eq!(
+        store
+            .read_record(&ride)
+            .unwrap()
+            .unwrap()
+            .interventions
+            .len(),
+        3
+    );
+
+    let raw = Connection::open(&path).unwrap();
+    let err = raw
+        .execute(
+            "INSERT INTO ride_interventions (ride_id, at_ms, block_index, kind, source_metric) \
+             VALUES (?1, 9000, 0, 'source_switch', 'power')",
+            [ride.as_str()],
+        )
+        .expect_err("the CHECK refuses a source_switch without a source");
+    assert!(err.to_string().contains("CHECK constraint failed"), "{err}");
+}
+
+/// BE-16, migration 5: upgrading a migration-4 database keeps the existing
+/// intervention rows, the by-ride index and the insert-only triggers, and
+/// admits a `source_switch` row afterwards; the per-metric priority table is
+/// created typed.
+#[test]
+fn migration_5_adds_source_priority_and_the_source_switch_kind() {
+    let dir = TempDir::new("mig5");
+    let path = db_path(&dir);
+    let ride = ride_id();
+    {
+        let raw = Connection::open(&path).unwrap();
+        raw.execute_batch(concat!(
+            include_str!("../migrations/0001_settings.sql"),
+            "\n",
+            include_str!("../migrations/0002_ride_record.sql"),
+            "\n",
+            include_str!("../migrations/0003_intervention_step_count.sql"),
+            "\n",
+            include_str!("../migrations/0004_sample_speed.sql"),
+        ))
+        .unwrap();
+        raw.execute(
+            "INSERT INTO ride_headers (ride_id, schema_version, started_at_ms, base_ftp_w, \
+             start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
+             start_mode_source) VALUES (?1, 1, 1766000000000, 250, 5, 0, 255, ?2, NULL, 'sim', \
+             'override')",
+            params![ride.as_str(), ZONE_MODEL],
+        )
+        .unwrap();
+        raw.execute(
+            "INSERT INTO ride_interventions (ride_id, at_ms, block_index, kind) \
+             VALUES (?1, 1000, 0, 'pause')",
+            [ride.as_str()],
+        )
+        .unwrap();
+        raw.pragma_update(None, "user_version", 4).unwrap();
+    }
+
+    let mut store = SqliteStore::open(&path).unwrap();
+    let record = store.read_record(&ride).unwrap().expect("ride kept");
+    assert_eq!(
+        record.interventions,
+        vec![RideIntervention::new(
+            Millis::from_millis(1_000),
+            0,
+            InterventionKind::Pause
+        )],
+        "existing rows survive the rebuild"
+    );
+    let marker = RideIntervention::new(
+        Millis::from_millis(2_000),
+        0,
+        InterventionKind::SourceSwitch {
+            metric: Metric::Power,
+            from: Some(DeviceId::new("kickr")),
+            to: Some(DeviceId::new("assioma")),
+        },
+    );
+    store.append_intervention(&ride, &marker).unwrap();
+    assert_eq!(
+        store.read_record(&ride).unwrap().unwrap().interventions,
+        vec![
+            RideIntervention::new(Millis::from_millis(1_000), 0, InterventionKind::Pause),
+            marker,
+        ]
+    );
+
+    let raw = Connection::open(&path).unwrap();
+    let version: i64 = raw
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 5);
+    let index: i64 = raw
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
+             AND name = 'ride_interventions_by_ride' AND tbl_name = 'ride_interventions'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(index, 1, "the by-ride index is recreated");
+    let mut stmt = raw
+        .prepare(
+            "SELECT name FROM sqlite_schema WHERE type = 'trigger' \
+             AND tbl_name = 'ride_interventions' ORDER BY name",
+        )
+        .unwrap();
+    let triggers: Vec<String> = stmt
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(|row| row.unwrap())
+        .collect();
+    assert_eq!(
+        triggers,
+        vec![
+            "ride_interventions_no_delete".to_string(),
+            "ride_interventions_no_update".to_string(),
+        ],
+        "the insert-only triggers are recreated"
+    );
+    let err = raw
+        .execute(
+            "UPDATE ride_interventions SET kind = 'next_block' WHERE ride_id = ?1",
+            [ride.as_str()],
+        )
+        .expect_err("mutation is still refused after the rebuild");
+    assert!(err.to_string().contains("insert-only"), "{err}");
+
+    let mut stmt = raw.prepare("PRAGMA table_info(source_priority)").unwrap();
+    let columns: Vec<(String, String)> = stmt
+        .query_map([], |row| Ok((row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .map(|row| row.unwrap())
+        .collect();
+    assert_eq!(
+        columns,
+        vec![
+            ("metric".to_string(), "TEXT".to_string()),
+            ("device_id".to_string(), "TEXT".to_string()),
+            ("rank".to_string(), "INTEGER".to_string()),
+        ],
+        "the priority table is typed, no JSON blob"
+    );
 }

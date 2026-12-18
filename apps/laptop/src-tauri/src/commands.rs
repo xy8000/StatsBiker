@@ -148,6 +148,26 @@ pub fn save_settings(
     state.0.save_settings(&patch)
 }
 
+/// Store and apply one metric's ordered source priority (DEV-04, BE-16).
+#[tauri::command]
+pub fn set_source_priority(
+    state: State<'_, AppState>,
+    metric: String,
+    order: Vec<String>,
+) -> Result<SessionStateDto, ErrorDto> {
+    state.0.set_source_priority(&metric, &order)
+}
+
+/// Assign a role to a registered device (DEV-04, BE-16).
+#[tauri::command]
+pub fn set_device_role(
+    state: State<'_, AppState>,
+    device_id: String,
+    role: String,
+) -> Result<Vec<sb_ipc::DeviceLineDto>, ErrorDto> {
+    state.0.set_device_role(&device_id, &role)
+}
+
 /// Build the state the app is started with; used by `main` and by the test.
 pub fn state(data_dir: std::path::PathBuf) -> Result<AppState, String> {
     let shell = Shell::open(data_dir).map_err(|error| error.message)?;

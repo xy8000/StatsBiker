@@ -30,7 +30,10 @@ use sb_app::{
     AppError, Paired, PreRideView, SessionHost, SessionPorts, SessionSettings, SessionState,
     Settings,
 };
-use sb_domain::{ControlMode, DeviceId, NoticeAction, Plan, RideId, summarize_ride};
+use sb_domain::{
+    ControlMode, DeviceId, DeviceRole, Metric, NoticeAction, Plan, RideId, SourcePriority,
+    summarize_ride,
+};
 use sb_ipc::{
     DeviceLineDto, ErrorDto, HomeDto, PairedDto, PreRideContext, PreRideDto, SaveSettingsDto,
     SessionStateDto, SummaryDto, WorkoutLibraryDto, device_entry_line, library_dto, pre_ride_dto,
@@ -62,6 +65,9 @@ struct ShellInner {
     runtime: Runtime,
     host: SessionHost,
     settings: AthleteSettings,
+    /// The operator's per-metric source priority (DEV-04, BE-16), read from
+    /// the store at start and kept beside the host's copy.
+    source_priority: SourcePriority,
     paired: Option<Paired>,
     /// True from a successful `go` until `finish_ride`: the tick thread ticks
     /// only while it is true.
@@ -189,10 +195,11 @@ fn session_ports(runtime: &mut Runtime) -> SessionPorts<'_> {
     SessionPorts::new(trainer.as_mut(), log, &**clock)
 }
 
-fn session_settings(settings: &AthleteSettings) -> SessionSettings {
+fn session_settings(settings: &AthleteSettings, priority: &SourcePriority) -> SessionSettings {
     SessionSettings::new(settings.ftp_w, settings.start_scale_n)
         .with_control_mode(settings.control_mode)
         .with_audio_notice(settings.audio_categories.notice)
+        .with_source_priority(priority.clone())
 }
 
 impl ShellInner {
@@ -234,7 +241,7 @@ impl ShellInner {
         let devices = self.host.devices().clone();
         let mut host = SessionHost::new(
             self.runtime.library.clone(),
-            session_settings(&self.settings),
+            session_settings(&self.settings, &self.source_priority),
         )
         .with_preselection(preselection)
         .with_devices(devices);
@@ -328,7 +335,16 @@ impl Shell {
             let usecase = Settings::new(&mut runtime.log);
             usecase.load().map_err(|error| to_error(&error))?
         };
-        let mut host = SessionHost::new(runtime.library.clone(), session_settings(&settings));
+        let source_priority = {
+            let usecase = Settings::new(&mut runtime.log);
+            usecase
+                .load_source_priority()
+                .map_err(|error| to_error(&error))?
+        };
+        let mut host = SessionHost::new(
+            runtime.library.clone(),
+            session_settings(&settings, &source_priority),
+        );
         // No device has connected yet (DEV-05, BE-15): until `pair_trainer`
         // or `connect_device` adds one, GO starts a record-only ride.
         host.set_no_device();
@@ -341,6 +357,7 @@ impl Shell {
                 runtime,
                 host,
                 settings,
+                source_priority,
                 paired: None,
                 ride_active: false,
                 last_finished: None,
@@ -779,6 +796,87 @@ impl Shell {
             .pre_ride()
             .ok_or_else(|| message_error("no workout is selected"))?;
         Ok(inner.pre_ride_dto(&view))
+    }
+
+    /// The operator's per-metric source priority in force (DEV-04, BE-16).
+    pub fn source_priority(&self) -> SourcePriority {
+        self.lock().source_priority.clone()
+    }
+
+    /// `set_source_priority` (DEV-04, BE-16): store one metric's ordered
+    /// device list durably (BE-01 store, migration 5) and apply it to the
+    /// host. While a ride runs, a resolved source that changes is written to
+    /// the ride as a `SourceSwitch` intervention and the published snapshot
+    /// names the new resolved source at once. `metric` is `power`, `cadence`,
+    /// `heartRate` (or `heart_rate`) or `speed`; an unknown metric or a
+    /// duplicate device id is refused before anything is stored.
+    pub fn set_source_priority(
+        &self,
+        metric: &str,
+        order: &[String],
+    ) -> Result<SessionStateDto, ErrorDto> {
+        let metric = Metric::parse(metric).ok_or_else(|| {
+            message_error(format!(
+                "metric must be \"power\", \"cadence\", \"heartRate\" or \"speed\", got \"{metric}\""
+            ))
+        })?;
+        let ids: Vec<DeviceId> = order.iter().map(DeviceId::new).collect();
+        let mut inner = self.lock();
+        let stored = {
+            let mut usecase = Settings::new(&mut inner.runtime.log);
+            usecase
+                .set_metric_priority(metric, &ids)
+                .map_err(|error| to_error(&error))?
+        };
+        inner.source_priority = stored;
+        let snapshot = {
+            let ShellInner { runtime, host, .. } = &mut *inner;
+            let mut ports = session_ports(runtime);
+            let snapshot = host
+                .set_metric_priority(&mut ports, metric, ids)
+                .map_err(|error| to_error(&error))?;
+            session_state(&snapshot)
+        };
+        drop(inner);
+        Ok(self.publish(snapshot))
+    }
+
+    /// `set_device_role` (DEV-04, BE-16): assign a role to a registered
+    /// device. The control role cannot move to a second device and the control
+    /// device keeps it; a metric role needs the matching capability. Answers
+    /// with the registry's device lines and republishes the snapshot.
+    pub fn set_device_role(
+        &self,
+        device_id: &str,
+        role: &str,
+    ) -> Result<Vec<DeviceLineDto>, ErrorDto> {
+        let word = match role {
+            "heartRate" => "heart_rate",
+            other => other,
+        };
+        let role = DeviceRole::parse(word).ok_or_else(|| {
+            message_error(format!(
+                "role must be \"control\", \"power\", \"cadence\", \"heartRate\" or \"speed\", got \"{role}\""
+            ))
+        })?;
+        let mut inner = self.lock();
+        let (lines, snapshot) = {
+            let ShellInner { runtime, host, .. } = &mut *inner;
+            host.assign_role(&DeviceId::new(device_id), role)
+                .map_err(|error| to_error(&error))?;
+            let lines: Vec<DeviceLineDto> = host
+                .devices()
+                .entries()
+                .iter()
+                .map(device_entry_line)
+                .collect();
+            let mut ports = session_ports(runtime);
+            let snapshot = session_state(&host.snapshot(&mut ports));
+            (lines, snapshot)
+        };
+        drop(inner);
+        self.publish(snapshot);
+        Ok(lines)
     }
 }
 

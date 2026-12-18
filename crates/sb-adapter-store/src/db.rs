@@ -8,10 +8,11 @@
 //! v0.1 ships migration 1 (the athlete-settings table), migration 2 (the
 //! insert-only ride record: header, devices, interventions and samples),
 //! migration 3 (widening `ride_interventions.step_count` to the ride's step
-//! count `d` range) and migration 4 (the `ride_samples.speed_kmh` column of
-//! ADR-0009); BE-24 adds planned entries with a later migration. Each is a new
-//! numbered `migrations/NNNN_*.sql` file plus an entry in [`MIGRATIONS`]. A
-//! shipped migration is never edited.
+//! count `d` range), migration 4 (the `ride_samples.speed_kmh` column of
+//! ADR-0009) and migration 5 (the per-metric `source_priority` table and the
+//! `source_switch` intervention of BE-16); BE-24 adds planned entries with a
+//! later migration. Each is a new numbered `migrations/NNNN_*.sql` file plus
+//! an entry in [`MIGRATIONS`]. A shipped migration is never edited.
 //!
 //! PLT-09's full migration surface is v0.4; the runner here is the minimal v0.1
 //! form the operator asked for (Q20): numbered, transactional, version-checked.
@@ -50,6 +51,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 4,
         sql: include_str!("../migrations/0004_sample_speed.sql"),
+    },
+    Migration {
+        version: 5,
+        sql: include_str!("../migrations/0005_source_priority_and_source_switch.sql"),
     },
 ];
 

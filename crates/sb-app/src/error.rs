@@ -46,6 +46,15 @@ pub enum AppError {
     /// (DEV-05, BE-15): every state move names a registered device.
     #[error("no device with id {0} in the registry")]
     UnknownDevice(sb_domain::DeviceId),
+
+    /// A DEV-04 role assignment was refused: the control role is already held
+    /// by another device, the control device cannot give up control, or the
+    /// device has no capability for the metric role (BE-16).
+    #[error("role assignment refused for {device}: {reason}")]
+    RoleRefused {
+        device: sb_domain::DeviceId,
+        reason: &'static str,
+    },
 }
 
 impl AppError {
@@ -61,7 +70,8 @@ impl AppError {
             | AppError::NoNextBlock
             | AppError::NoticeNotFound(_)
             | AppError::NoticeNotActionable(_)
-            | AppError::UnknownDevice(_) => false,
+            | AppError::UnknownDevice(_)
+            | AppError::RoleRefused { .. } => false,
         }
     }
 }

@@ -15,7 +15,7 @@
 //! **The ride record (BE-03).** A ride is opened once with a [`RideHeader`]
 //! (DATA-12, DATA-13, WKT-17) carrying the athlete snapshot, start mode and
 //! device roles. Interventions (pause, resume with its lead-in, next block,
-//! mode switch, scale step, ended-by) are append-only rows with ride-relative
+//! mode switch, scale step, source switch, ended-by) are append-only rows with ride-relative
 //! time and block index (WKT-12, WKT-18, ACT-02). There is no update and no
 //! delete: a correction would be a new record (ADR-0004). `read` returns the
 //! samples only; [`RideLogPort::read_record`] returns the whole record for the
