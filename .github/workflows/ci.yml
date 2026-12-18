@@ -160,5 +160,5 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Three-tap path — Start workout -> Choose -> GO -> running
+      - name: Three-tap path — Start workout -> Choose -> GO -> ride -> finish -> summary
         run: cargo test -p sb-shell-laptop --features sim --test three_tap
