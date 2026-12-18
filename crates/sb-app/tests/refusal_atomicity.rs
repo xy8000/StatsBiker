@@ -22,8 +22,8 @@ use sb_app::{
     AppError, SessionHost, SessionPorts, SessionSettings, SessionSnapshot, WorkoutLibrary,
 };
 use sb_domain::{
-    ControlMode, InterventionKind, RideId, Segment, SegmentKind, SetpointState, Target, TargetSpec,
-    TemplatePart, Watt, WorkoutId, WorkoutTemplate,
+    ControlMode, InterventionKind, Millis, RideId, Segment, SegmentKind, SetpointState, Target,
+    TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
 };
 use sb_ports::{Capabilities, PortError};
 use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};

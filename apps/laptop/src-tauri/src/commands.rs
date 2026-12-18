@@ -118,6 +118,18 @@ pub fn set_control_mode(
     state.0.set_control_mode(&mode)
 }
 
+/// Activate one of a notice's two fixed action slots (ACT-02, NTC-04). The JS
+/// payload is `{ noticeId, action }` (Tauri maps `noticeId` to `notice_id`);
+/// `action` is `pause` or `sim`.
+#[tauri::command]
+pub fn notice_action(
+    state: State<'_, AppState>,
+    notice_id: String,
+    action: String,
+) -> Result<SessionStateDto, ErrorDto> {
+    state.0.notice_action(&notice_id, &action)
+}
+
 #[tauri::command]
 pub fn finish_ride(state: State<'_, AppState>) -> Result<SummaryDto, ErrorDto> {
     state.0.finish_ride()

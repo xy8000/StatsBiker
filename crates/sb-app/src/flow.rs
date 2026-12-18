@@ -563,10 +563,9 @@ impl RunningWorkout {
 /// This is [`WorkoutFlow`] without the borrows — the state a shell can hold in
 /// its `AppState` between Tauri commands. It covers `list_library`,
 /// `preselect`, `choose`, `set_repeats`, `pre_ride`, `go`, `snapshot`,
-/// `pause`, `resume`, `tick`, `step_scale`, `next_block`, `set_control_mode`,
-/// `pump` and `finish`. The calls that touch the world take a
-/// [`SessionPorts`] bundle for that call only; the rest are pure over the
-/// owned state.
+/// `pause`, `resume`, `tick`, `step_scale`, `next_block`, `pump` and
+/// `finish`. The calls that touch the world take a [`SessionPorts`] bundle for
+/// that call only; the rest are pure over the owned state.
 ///
 /// No adapter type appears here: the host names the ports and the domain, and
 /// the shell wires the implementations (BE-06).
@@ -780,6 +779,7 @@ impl SessionHost {
         };
 
         let mut ride = RideCore::open_with_mode(ports.clock, ride_id, start_mode);
+        let started_at = ride.ride_time(ports.clock);
         // ERG writes the first target and opens the ride only once the
         // trainer acknowledged it. SIM starts with one release instead: no
         // target is enforced and the target stays the displayed reference
@@ -1097,6 +1097,9 @@ impl SessionHost {
                         running.ride.write_target(ports.trainer, target, ride_time)
                     {
                         running.scale = previous;
+                        if let Some(previous_target) = running.last_written {
+                            running.ride.restore_target_after_refusal(previous_target);
+                        }
                         return Err(error);
                     }
                     running.last_written = Some(target);
@@ -1156,8 +1159,7 @@ impl SessionHost {
         }
         // The row carries the destination block's index: `block_index` was
         // just moved to it.
-        let at = running.ride.ride_time(ports.clock);
-        running.record_intervention(ports.log, at, InterventionKind::NextBlock)?;
+        running.record_intervention(ports.log, ride_time, InterventionKind::NextBlock)?;
         Ok(self.snapshot(ports))
     }
 

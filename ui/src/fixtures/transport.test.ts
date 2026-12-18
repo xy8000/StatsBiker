@@ -57,6 +57,7 @@ describe("fixture transport", () => {
       "step_scale",
       "set_control_mode",
       "reopen_notice",
+      "notice_action",
       "finish_ride",
       "save_settings",
       "ride_summary"

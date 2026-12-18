@@ -1612,14 +1612,15 @@ The production path is the live shell: `ui/src/ipc.ts` wraps every BE-06
 command (`capabilities`, `pair_trainer`, `home_state`, `workout_library`,
 `choose_workout`, `set_repeats`, `pre_ride_check`, `go`, `session_state`,
 `pause`, `resume`, `next_block`, `step_scale`, `set_control_mode`,
-`reopen_notice`, `finish_ride`, `ride_summary`, `save_settings`) and the
-default transport is the Tauri bridge. The fixture transport stays only for
-tests and the `?fixture=` dev route (it now also answers `go`, `pause`,
-`resume`, `next_block`, `step_scale`, `set_control_mode` with the set's
-session snapshot, `reopen_notice` with the snapshot whose open notice gets a
-fresh occurrence, and `finish_ride` with the summary fixture). `save_settings`
-now sends `{ patch }` — the Tauri command's parameter name — and its patch type
-is the generated `SaveSettingsDto`.
+`reopen_notice`, `notice_action`, `finish_ride`, `ride_summary`,
+`save_settings`) and the default transport is the Tauri bridge.
+The fixture transport stays only for tests and the `?fixture=` dev route (it
+now also answers `go`, `pause`, `resume`, `next_block`, `step_scale`,
+`set_control_mode` and `notice_action` with the set's session snapshot,
+`reopen_notice` with the snapshot whose open notice gets a fresh occurrence,
+and `finish_ride` with the summary fixture).
+`save_settings` now sends `{ patch }` — the Tauri command's parameter name —
+and its patch type is the generated `SaveSettingsDto`.
 
 The screens stay presenters: components and screens emit `sb-action`, and the
 app shell (`ui/src/app.ts`) owns the command dispatch — one command in flight
@@ -1628,13 +1629,13 @@ at a time, the answer fed straight into the mounted screen:
 | Action | Command | Result |
 |---|---|---|
 | `GO` on 03 / L02 (`preRideCheck` → `go`) | `go` with `{ controlMode }` | routes to `workout` and seeds the screen with the returned running snapshot before the 100 ms poll takes over |
-| `Pause` (bar, notice slot) | `pause` | paused card with the frozen `elapsedMs` and the 20 % hold |
+| `Pause` (bar) | `pause` | paused card with the frozen `elapsedMs` and the 20 % hold |
+| `Pause` / `Sim` (notice dialog slot on 04, notice rail slot on L03; ACT-02, NTC-04) | `notice_action` with `{ noticeId, action: "pause" \| "sim" }` | the notice action acts immediately (pause freezes the clock and writes the 20 % hold with a `Pause` row; sim releases once, switches to SIM and records a `ModeSwitch { to: sim }` row) and acknowledges the notice as the athlete's without closing it; recoverable notice or unknown/resolved id → non-retryable `ErrorDto` |
 | `Continue` (paused card) | `resume` | resuming card for the 5 s lead-in |
 | `Next` (bar) | `next_block` | next block's snapshot |
 | `scaleUp` / `scaleDown` (ScaleStepper, wide topbar) | `step_scale` with `{ delta: ±1 }` | recomputed target/effective FTP from the core |
-| `mode` (in-ride ERG↔SIM SegmentedControl, 04 / L03) | `set_control_mode` with `{ mode: "erg" \| "sim" }` | the snapshot of the mode now in force (`controlMode`, `enforcing`, `writtenTargetW` null in SIM) |
-| `sim` (notice `Sim` slot, NTC-04 / ACT-02) | `set_control_mode` with `{ mode: "sim" }` | the same ERG → SIM switch as the segmented control |
 | `reopen` (standing notice row, cleared badge; NTC-01, BE-11 follow-up) | `reopen_notice` with `{ noticeId }` | snapshot whose open notice has `raisedAtMs = elapsedMs`, `clearsAtMs = raisedAtMs + 8000`; the dialog opens for the new occurrence (a visible announcement's deadline never moves; unknown/resolved id → non-retryable `ErrorDto`) |
+| `mode` (in-ride ERG↔SIM SegmentedControl, 04 / L03) | `set_control_mode` with `{ mode: "erg" \| "sim" }` | the snapshot of the mode now in force (`controlMode`, `enforcing`, `writtenTargetW` null in SIM) |
 | `End workout` (paused card, LIVE-12 one tap) | `finish_ride` | finalises the ride once and routes to `summary` with the returned `SummaryDto` |
 | `leave` (guarded confirm, PLT-16) | `finish_ride` | same as `End workout`: the ride is saved, never discarded |
 | `ride_summary` (05 / L04 mount) | `ride_summary` | summary recomputed from the stored ride |
@@ -1661,6 +1662,23 @@ rewritten (WKT-17). A trainer without simulation control refuses `sim` with the
 reason and stays in ERG (§8.8 rule 5); an unknown mode word is refused before
 anything is written. A ride started with a SIM override from `go` releases
 instead of writing a first target.
+
+The notice action slots (ACT-02, NTC-04, §9.7; follow-up card t_7c13b03a) are
+the one command `notice_action(noticeId, action) -> SessionStateDto`, wired
+`Shell` → `SessionHost::notice_action` (`crates/sb-app/src/flow.rs`). The
+screen re-emits `pause` / `sim` from the notice dialog (phone) or the reserved
+notice rail (laptop) with the notice's id; the shell calls `notice_action`
+only when that id is present, while the plain bar `Pause` keeps calling
+`pause` and the in-ride ERG↔SIM segmented control keeps calling
+`set_control_mode`. The action validates that the open notice offers the slot
+and then acts at once: `pause` freezes the clock, writes the 20 % hold and
+records one `Pause` intervention; `sim` sends one release, switches the ride
+to SIM with the target as its reference and records one `ModeSwitch { to: sim }`
+intervention (a second tap is a no-op). Either action acknowledges the notice
+as the athlete's without closing it. A recoverable notice (no slots) is
+refused `NoticeNotActionable`, an unknown or resolved id `NoticeNotFound`, both
+non-retryable `ErrorDto`s; a trainer without simulation control refuses the
+`sim` slot with the reason.
 
 The guarded mid-workout leave (PLT-16, contract `DialogDanger`): the exit
 control is the wide `RideTopbar` glyph (action `exit`); on the compact layout
@@ -1694,10 +1712,13 @@ Recorded conflicts / gaps (PR body):
   and card UI-22 put the guarded `DialogDanger` on the exit control. Both hold:
   `End workout` stays the one-tap end of the paused card (it calls
   `finish_ride`), the guard fronts the mid-workout exit (`exit` / back).
-- The mid-workout ERG↔SIM switch (WKT-18) and the notice `Sim` slot (ACT-02)
-  now have the `set_control_mode` command (follow-up card t_cdbb10aa): the GO
-  detail's `controlMode` travels into `invoke("go", { controlMode })` (BE-06
-  follow-up, PR #81) and both ride actions call `set_control_mode`.
+- The mid-workout ERG↔SIM switch (WKT-18) has the `set_control_mode` command
+  (follow-up card t_cdbb10aa): the GO detail's `controlMode` travels into
+  `invoke("go", { controlMode })` (BE-06 follow-up, PR #81) and the ride's
+  segmented control calls `set_control_mode`. The notice `Sim` slot (ACT-02)
+  goes through `notice_action` instead (follow-up card t_7c13b03a), because it
+  must acknowledge the notice as the athlete's and record the notice's own
+  intervention path.
 - `SessionStateDto.state` has only `idle`/`selected`/`running` (no
   `finished`), so a natural session end is observed as the poll leaving
   `running`; the shell then asks `ride_summary` and routes when it resolves.
@@ -1709,21 +1730,20 @@ catalogue defaults, hidden slots, action names, stylesheet contract),
 updates, wide topbar exit opens it without forwarding), `src/app-live.test.ts`
 (the five routes rendered from a transport stubbed at the command boundary —
 not the fixture table — with every ride command in sequence including the
-ERG↔SIM `mode` action and the notice `Sim` slot → `set_control_mode`, the wide
+ERG↔SIM `mode` action → `set_control_mode`, the notice `Pause`/`Sim` slots →
+one `notice_action { noticeId, action }` on the dialog and on the wide rail,
+the plain bar `Pause` → `pause`, the wide
 and compact leave guards, cancel keeping the ride, confirm finalising once and
 opening the summary, the session-finished transition and its no-summary
-fallback), `src/fixtures/transport.test.ts` (fixture answers for the ride
-commands), `tests/…` CSS contracts and `e2e/leave.spec.ts` (wide exit →
-dialog → cancel → confirm → summary; compact back request; NFR-63 layout gate
-at 1440 and 390 px). The shell side is pinned by `crates/sb-app/tests/
-mode_switch.rs` (release once, no further writes, target kept as reference,
-interventions, paused switch, SIM start) and
-`apps/laptop/src-tauri/tests/flow_commands.rs` (`set_control_mode` over
-`sb-adapter-sim`, persisted `ModeSwitch` interventions, the capability
-refusal).
 fallback, the standing-row `reopen` → one `reopen_notice { noticeId }` and
 the dialog re-opening), `src/fixtures/transport.test.ts` (fixture answers for
-the ride commands, the `standing` set and the `reopen_notice` occurrence),
-`tests/…` CSS contracts and `e2e/leave.spec.ts` (wide exit → dialog → cancel
-→ confirm → summary; compact back request; NFR-63 layout gate at 1440 and
-390 px).
+the ride commands: `set_control_mode`, `notice_action`, the `standing` set and
+the `reopen_notice` occurrence), `tests/…` CSS contracts and `e2e/leave.spec.ts`
+(wide exit → dialog → cancel → confirm → summary; compact back request;
+NFR-63 layout gate at 1440 and 390 px). The shell side is pinned by
+`crates/sb-app/tests/mode_switch.rs` (release once, no further writes, target
+kept as reference, interventions, paused switch, SIM start),
+`crates/sb-app/tests/notice_actions.rs` (the notice action slots) and
+`apps/laptop/src-tauri/tests/flow_commands.rs` (`set_control_mode` and
+`notice_action` over `sb-adapter-sim`, persisted interventions, the
+non-retryable refusals).

@@ -778,6 +778,10 @@ export class ScreenWorkout extends SbElement {
   // slot) — the same occurrence never reopens by itself, a fresh one does.
   #noticeKey = "";
   #noticeDismissedKey = "";
+  // The notice the wide rail's fixed Pause/Sim slots act on (NTC-04): the
+  // notice row the rail currently shows, when it is actionable. Cleared when
+  // the rail has no actionable notice, so a slot can never carry a stale id.
+  #railActionNoticeId: string | null = null;
   // The guarded mid-workout leave (UI-22, PLT-16): the exit control opens the
   // DialogDanger; while it stands the ride keeps recording (the poll runs on,
   // no command is sent) until the athlete confirms or cancels.
@@ -1280,6 +1284,7 @@ export class ScreenWorkout extends SbElement {
         active.length > 1 ? `${active.length} ${t("screens.workout.wide.railOpen")}` : "";
       wide.railPause.hidden = !actionable;
       wide.railSim.hidden = !actionable;
+      this.#railActionNoticeId = actionable ? primary.id : null;
     } else {
       const hasResolved = list.some((notice) => notice.state === RESOLVED_STATE);
       state = hasResolved ? "resolved" : "empty";
@@ -1288,6 +1293,7 @@ export class ScreenWorkout extends SbElement {
       wide.railCount.textContent = "";
       wide.railPause.hidden = true;
       wide.railSim.hidden = true;
+      this.#railActionNoticeId = null;
     }
 
     wide.graph.railState = state;
@@ -1816,12 +1822,21 @@ export class ScreenWorkout extends SbElement {
       case WORKOUT_ACTIONS.sim: {
         const parts = this.#parts;
         const target = event.target as Node | null;
+        const noticeId = this.noticeSlotId(name, target);
         // An action tapped inside the dialog takes effect at once and the
-        // dialog steps aside for that occurrence (NTC-02); the action itself
-        // bubbles on to the shell with its own detail.
+        // dialog steps aside for that occurrence (NTC-02).
         if (parts !== null && target !== null && parts.noticeShell.contains(target)) {
           this.#noticeDismissedKey = this.#noticeKey;
           this.requestRender();
+        }
+        if (noticeId !== null) {
+          // The notice slots (ACT-02, NTC-04): act on the notice, not on the
+          // plain ride control. Re-emit with the notice id so the shell calls
+          // `notice_action { noticeId, action }`, which acknowledges the
+          // notice as the athlete's and records the notice's own intervention.
+          // A plain Pause / Pause+Sim control carries no id and bubbles as is.
+          event.stopPropagation();
+          this.emit("sb-action", { name, noticeId });
         }
         break;
       }
@@ -1836,6 +1851,29 @@ export class ScreenWorkout extends SbElement {
   private currentAnnouncement(): NoticeDto | null {
     const dto = this.#dto;
     return activeAnnouncement(dto?.live?.notices, dto?.elapsedMs);
+  }
+
+  /**
+   * The notice id a Pause/Sim slot acts on (ACT-02, NTC-04), or null when the
+   * tap came from a plain ride control. The dialog's slots belong to the
+   * running announcement; the wide rail's two slots belong to the notice row
+   * the rail shows while it is actionable.
+   */
+  private noticeSlotId(name: string, target: Node | null): string | null {
+    if (name !== WORKOUT_ACTIONS.pause && name !== WORKOUT_ACTIONS.sim) return null;
+    if (target === null) return null;
+    const parts = this.#parts;
+    if (parts !== null && parts.noticeShell.contains(target)) {
+      return this.currentAnnouncement()?.id ?? null;
+    }
+    const wide = this.#wideParts;
+    if (
+      wide !== null &&
+      (wide.railPause.contains(target) || wide.railSim.contains(target))
+    ) {
+      return this.#railActionNoticeId;
+    }
+    return null;
   }
 
   /** Ask the core for a fresh occurrence of the standing notice (NTC-01). */

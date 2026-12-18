@@ -215,11 +215,16 @@ impl RideCore {
                     next.record_attempt(at, held, AttemptOutcome::Acknowledged);
                     self.setpoint = next;
                     self.retry_due = None;
+                    self.control_ready = true;
+                    self.monitor.on_target_acknowledged(at, held);
                     held
                 }
                 Err(error) => {
                     self.setpoint
                         .record_attempt(at, held, refusal_outcome(&error));
+                    if is_link_error(&error) {
+                        self.control_ready = false;
+                    }
                     return Err(error.into());
                 }
             }
@@ -547,10 +552,7 @@ impl RideCore {
     /// stays frozen at the value the pause stopped it at, so the resumed
     /// interval keeps the time the pause froze and no block boundary moves.
     /// The origin is shifted only when [`Self::tick`] reports
-    /// [`PauseEvent::LeadInComplete`].
-    ///
-    /// In SIM the clock and the lead-in run as usual and no target is
-    /// written (WKT-18): SIM enforces nothing.
+    /// [`PauseEvent::LeadInComplete`]. In SIM the lead-in runs with no write.
     ///
     /// The lead-in and the setpoint resume are committed only once the
     /// trainer took the full target: a refused write leaves the ride paused

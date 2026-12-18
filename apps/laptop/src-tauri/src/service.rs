@@ -30,7 +30,7 @@ use sb_app::{
     AppError, Paired, PreRideView, SessionHost, SessionPorts, SessionSettings, SessionState,
     Settings, pair,
 };
-use sb_domain::{ControlMode, DeviceState, Plan, RideId, summarize_ride};
+use sb_domain::{ControlMode, DeviceState, NoticeAction, Plan, RideId, summarize_ride};
 use sb_ipc::{
     DeviceLineDto, ErrorDto, HomeDto, PairedDto, PreRideContext, PreRideDto, SaveSettingsDto,
     SessionStateDto, SummaryDto, WorkoutLibraryDto, device_state_name, library_dto, pre_ride_dto,
@@ -596,6 +596,39 @@ impl Shell {
     /// (`AppError::NoticeNotFound` through `error_dto`).
     pub fn reopen_notice(&self, notice_id: &str) -> Result<SessionStateDto, ErrorDto> {
         self.update_ride(|host, ports| host.reopen_notice(ports, notice_id))
+    }
+
+    /// `notice_action` (ACT-02, NTC-04, §9.7): activate one of the two fixed
+    /// action slots of an actionable notice. `pause` freezes the clock and
+    /// writes the 20 % hold with one `Pause` intervention; `sim` sends one
+    /// release, switches the ride to SIM with the target as its reference and
+    /// records one `ModeSwitch { to: sim }` intervention. Either action
+    /// acknowledges the notice as the athlete's without closing it. A
+    /// recoverable notice (no slots) is refused `AppError::NoticeNotActionable`
+    /// and an unknown or resolved id `AppError::NoticeNotFound`, both
+    /// non-retryable through `error_dto`; an unknown action word is refused
+    /// before anything is written. A trainer without simulation control
+    /// refuses `sim` with the reason and stays in ERG (§8.8 rule 5).
+    pub fn notice_action(
+        &self,
+        notice_id: &str,
+        action: &str,
+    ) -> Result<SessionStateDto, ErrorDto> {
+        let requested = match action {
+            "pause" => NoticeAction::Pause,
+            "sim" => NoticeAction::Sim,
+            other => {
+                return Err(message_error(format!(
+                    "notice action must be \"pause\" or \"sim\", got \"{other}\""
+                )));
+            }
+        };
+        if requested == NoticeAction::Sim && !self.supports_sim() {
+            return Err(message_error(
+                "the trainer does not expose simulation control (SIM); staying in ERG",
+            ));
+        }
+        self.update_ride(|host, ports| host.notice_action(ports, notice_id, requested))
     }
 
     /// `finish_ride` (WKT-22, DATA-02): finalise once, stop the tick thread

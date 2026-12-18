@@ -13,17 +13,20 @@
 #![cfg(all(feature = "sim", not(feature = "ble")))]
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use sb_adapter_sim::{Fault, SimTrainer};
 use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
-use sb_domain::{ControlMode, InterventionKind, RideId, StartModeSource, Watt};
+use sb_domain::{
+    ControlMode, InterventionKind, RideId, Segment, SegmentKind, StartModeSource, Target,
+    TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
+};
 use sb_ipc::SaveSettingsDto;
-use sb_ports::{Capabilities, ClockPort, RideLogPort};
+use sb_ports::{Capabilities, ClockPort, PortError, RideLogPort, SampleTick, TrainerPort};
 use sb_shell_laptop::{Runtime, Shell};
-use sb_testkit::ManualClock;
+use sb_testkit::{FakeTrainer, ManualClock};
 
 /// A clean application-data directory for one run, removed on drop.
 struct DataDir(PathBuf);
@@ -1014,6 +1017,384 @@ fn reopen_notice_restarts_the_announcement_and_refuses_an_unknown_id() {
 
     let _ = shell.finish_ride();
     shell.shutdown();
+}
+
+/// BE-12 follow-up (ACT-02, NTC-04, §9.7): the shell command surface of
+/// `notice_action` over `sb-adapter-sim`. The link drop makes the notice
+/// actionable; the Pause slot freezes the clock, writes the 20 % hold and
+/// persists one `Pause` intervention, the Sim slot releases once, switches the
+/// ride to SIM and persists one `ModeSwitch` row; both acknowledge the notice
+/// as the athlete's without closing it. An unknown notice id and a word that
+/// is not one of the two slots are non-retryable `ErrorDto`s.
+#[test]
+fn notice_action_acts_on_the_notice_over_the_simulator_and_refuses_unknown_ids() {
+    let dir = DataDir::new("notice-action");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let runtime = Runtime {
+        clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
+        log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
+        trainer: Box::new(SimTrainer::new().with_faults([Fault::Drop])),
+        library: WorkoutLibrary::starter(),
+    };
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+    shell.pair_trainer(50).expect("the simulator pairs");
+    shell
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose");
+    let running = shell.go(None).expect("GO starts the ride");
+    let ride_id = RideId::new(running.ride_id.clone().expect("GO opens the ride")).unwrap();
+    let target = running.target_w.expect("GO wrote the first target");
+    assert_eq!(running.control_mode, "erg");
+
+    // The scripted link drop: the poll fails (C2 false), the next tick raises
+    // the actionable notice with its two fixed slots.
+    clock.advance_ms(1_000);
+    assert!(
+        shell.pump(1).is_err(),
+        "the scripted link drop fails the poll"
+    );
+    let raised = shell.tick().expect("the tick raises the notice");
+    let notice = raised
+        .live
+        .as_ref()
+        .expect("a running ride carries the live readout")
+        .notices
+        .first()
+        .expect("the link lost fault raised one notice")
+        .clone();
+    assert_eq!(notice.actionability, "actionable");
+    assert_eq!(notice.state, "raised");
+    let notice_id = notice.id.clone();
+
+    // Unknown notice id: refused non-retryable, nothing written or recorded.
+    let unknown = shell.notice_action("no-such-notice", "pause").unwrap_err();
+    assert!(!unknown.retryable);
+    assert!(
+        unknown
+            .message
+            .contains("no open notice with id no-such-notice"),
+        "the refusal names the id: {}",
+        unknown.message
+    );
+
+    // A word that is neither slot is refused before anything is written.
+    let bad_word = shell.notice_action(&notice_id, "spin").unwrap_err();
+    assert!(!bad_word.retryable);
+    assert!(
+        bad_word.message.contains("pause") && bad_word.message.contains("sim"),
+        "the refusal names the two slots: {}",
+        bad_word.message
+    );
+    assert_eq!(shell.session_state().paused, false);
+
+    // The link is restored so the trainer takes the pause's 20 % step-down.
+    shell.pair_trainer(50).expect("the simulator re-pairs");
+
+    // Pause slot: clock frozen, 20 % hold written, one Pause intervention, the
+    // notice acknowledged as the athlete's and still open (not resolved).
+    let paused = shell
+        .notice_action(&notice_id, "pause")
+        .expect("the pause action");
+    assert_eq!(paused.state, "running");
+    assert!(paused.paused, "the pause slot freezes the ride");
+    assert_eq!(paused.control_mode, "erg");
+    let written = paused.written_target_w.expect("the 20 % hold is written");
+    assert!(written < target, "the hold is below the block target");
+    let still_open = paused
+        .live
+        .as_ref()
+        .expect("live readout")
+        .notices
+        .iter()
+        .find(|notice| notice.id == notice_id)
+        .expect("the notice stays open as the standing state");
+    assert_eq!(still_open.state, "acknowledged");
+    assert!(still_open.standing);
+
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&ride_id)
+        .expect("the ride record reads back")
+        .expect("the ride is stored");
+    let pauses: Vec<(i64, u32)> = record
+        .interventions
+        .iter()
+        .filter(|row| matches!(row.kind, InterventionKind::Pause))
+        .map(|row| (row.at.as_millis(), row.block_index))
+        .collect();
+    assert_eq!(pauses, vec![(1_000, 0)], "one Pause intervention persisted");
+
+    let _ = shell.finish_ride();
+    shell.shutdown();
+}
+
+/// BE-12 follow-up (ACT-02, NTC-04, §9.7): the Sim slot of an actionable
+/// notice over `sb-adapter-sim` — one release, mode SIM, the target kept as a
+/// reference, one persisted `ModeSwitch { to: sim }` intervention and the
+/// notice acknowledged as the athlete's without closing it. A second Sim tap
+/// is idempotent: no second release, no second row.
+#[test]
+fn notice_action_sim_releases_once_acknowledges_and_persists_one_switch() {
+    let dir = DataDir::new("notice-action-sim");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let runtime = Runtime {
+        clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
+        log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
+        trainer: Box::new(SimTrainer::new().with_faults([Fault::Drop])),
+        library: WorkoutLibrary::starter(),
+    };
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+    shell.pair_trainer(50).expect("the simulator pairs");
+    shell
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose");
+    let running = shell.go(None).expect("GO starts the ride");
+    let ride_id = RideId::new(running.ride_id.clone().expect("GO opens the ride")).unwrap();
+    let target = running.target_w.expect("GO wrote the first target");
+
+    // The scripted link drop leaves the notice actionable (C2 false).
+    clock.advance_ms(1_000);
+    assert!(
+        shell.pump(1).is_err(),
+        "the scripted link drop fails the poll"
+    );
+    let raised = shell.tick().expect("the tick raises the notice");
+    let notice = raised
+        .live
+        .as_ref()
+        .expect("live readout")
+        .notices
+        .first()
+        .expect("the link lost fault raised one notice")
+        .clone();
+    assert_eq!(notice.actionability, "actionable");
+    let notice_id = notice.id.clone();
+
+    // The link is restored so the trainer takes the release.
+    shell.pair_trainer(50).expect("the simulator re-pairs");
+
+    // Sim slot: one release, mode SIM, the target stays as a reference and one
+    // ModeSwitch { to: sim } row is persisted; the notice stays acknowledged.
+    let sim = shell
+        .notice_action(&notice_id, "sim")
+        .expect("the sim action");
+    assert_eq!(sim.state, "running");
+    assert_eq!(sim.control_mode, "sim");
+    assert!(!sim.enforcing);
+    assert_eq!(sim.setpoint, "idle");
+    assert_eq!(sim.written_target_w, None, "the setpoint was released");
+    assert_eq!(sim.target_w, Some(target), "the target stays a reference");
+    let sim_notice = sim
+        .live
+        .as_ref()
+        .expect("live readout")
+        .notices
+        .iter()
+        .find(|notice| notice.id == notice_id)
+        .expect("the notice stays open");
+    assert_eq!(sim_notice.state, "acknowledged");
+    assert!(sim_notice.standing);
+
+    // A second Sim tap is idempotent: the ride is already in SIM, so no
+    // second release and no second row.
+    let again = shell
+        .notice_action(&notice_id, "sim")
+        .expect("a second sim tap");
+    assert_eq!(again.control_mode, "sim");
+    assert_eq!(again.written_target_w, None);
+
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&ride_id)
+        .expect("the ride record reads back")
+        .expect("the ride is stored");
+    let switches: Vec<ControlMode> = record
+        .interventions
+        .iter()
+        .filter_map(|row| match row.kind {
+            InterventionKind::ModeSwitch { to } => Some(to),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        switches,
+        vec![ControlMode::Sim],
+        "one ModeSwitch row persisted"
+    );
+
+    let _ = shell.finish_ride();
+    shell.shutdown();
+}
+
+/// BE-12 follow-up (ACT-02, NTC-04): a recoverable notice offers no action
+/// slots, so `notice_action` refuses both slots as a non-retryable `ErrorDto`
+/// (`NoticeNotActionable`) and records nothing. Driven through the shell over
+/// the testkit trainer, which can hold the power off the target long enough
+/// for the deviation fault to exhaust the ladder and raise the recoverable
+/// notice.
+#[test]
+fn notice_action_on_a_recoverable_notice_is_refused_non_retryable() {
+    let template = WorkoutTemplate::new(
+        WorkoutId::new("test-recoverable-notice").unwrap(),
+        "Recoverable Notice",
+        "One steady ten-minute block at 100 % FTP.",
+        false,
+        None,
+        vec![TemplatePart::Segment(Segment {
+            kind: SegmentKind::Work,
+            label: "Steady".to_owned(),
+            duration_s: 600,
+            target: TargetSpec::Power(Target::PercentFtp(100)),
+            cadence_rpm: None,
+        })],
+    )
+    .unwrap();
+    let dir = DataDir::new("notice-action-recoverable");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let trainer = Arc::new(Mutex::new(FakeTrainer::new(Capabilities {
+        control: true,
+        simulation: true,
+        power: true,
+        cadence: true,
+    })));
+    let runtime = Runtime {
+        clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
+        log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
+        trainer: Box::new(SharedTrainer(Arc::clone(&trainer))),
+        library: WorkoutLibrary::new([template]).unwrap(),
+    };
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+    shell.pair_trainer(50).expect("the fake trainer pairs");
+    shell
+        .choose_workout("test-recoverable-notice")
+        .expect("choose");
+    let running = shell.go(None).expect("GO starts the ride");
+    let ride_id = RideId::new(running.ride_id.expect("GO opens the ride")).unwrap();
+
+    // Six 1 Hz samples at 185 W against the 200 W target end the settling
+    // window off the band: the deviation is detected (transient, recoverable).
+    for _ in 0..6 {
+        clock.advance_ms(1_000);
+        shell.tick().expect("one tick");
+        {
+            let mut trainer = trainer.lock().unwrap();
+            trainer.samples.push_back(deviation_sample());
+        }
+        assert_eq!(shell.pump(1).expect("one sample appends"), 1);
+    }
+    // The retry ladder fails its five retries; the setpoint reaches advisory
+    // and the tick raises the recoverable notice (no action slots).
+    for delay_ms in [500, 1_000, 2_000, 4_000, 8_000] {
+        clock.advance_ms(delay_ms);
+        trainer.lock().unwrap().fail_next = Some(PortError::Timeout(2_000));
+        shell.tick().expect("the retry tick");
+    }
+    let state = shell.session_state();
+    let notice = state
+        .live
+        .as_ref()
+        .expect("live readout")
+        .notices
+        .first()
+        .expect("the deviation raised one notice")
+        .clone();
+    assert_eq!(notice.actionability, "recoverable");
+    assert_eq!(notice.actions, None);
+    assert_eq!(notice.state, "raised");
+
+    for action in ["pause", "sim"] {
+        let refused = shell
+            .notice_action(&notice.id, action)
+            .expect_err("a recoverable notice offers no action");
+        assert!(!refused.retryable, "{action}: non-retryable");
+        assert!(
+            refused.message.contains("offers no action"),
+            "{action}: names the refusal: {}",
+            refused.message
+        );
+    }
+    let after = shell.session_state();
+    assert!(!after.paused, "a refused action changes nothing");
+    assert_eq!(after.control_mode, "erg");
+    assert_eq!(
+        after
+            .live
+            .as_ref()
+            .expect("live readout")
+            .notices
+            .first()
+            .expect("the notice stays open")
+            .state,
+        "raised",
+        "a refused action does not acknowledge the notice"
+    );
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&ride_id)
+        .expect("the ride record reads back")
+        .expect("the ride is stored");
+    assert!(
+        record.interventions.is_empty(),
+        "a refused notice action records no intervention"
+    );
+
+    let _ = shell.finish_ride();
+    shell.shutdown();
+}
+
+/// One 185 W sample against the 200 W target: outside the ERG-02 band.
+fn deviation_sample() -> SampleTick {
+    SampleTick {
+        source: sb_domain::SourceId::new(
+            sb_domain::DeviceId::new("fake-kickr"),
+            sb_domain::Metric::Power,
+        ),
+        at: sb_domain::Millis::ZERO,
+        power: Some(Watt::new(185).unwrap()),
+        cadence_rpm: Some(90),
+        heart_rate_bpm: None,
+    }
+}
+
+/// The `sb-testkit` trainer behind an `Arc` so the test can keep scripting
+/// samples and failures while the shell owns the runtime.
+struct SharedTrainer(Arc<Mutex<FakeTrainer>>);
+
+impl TrainerPort for SharedTrainer {
+    fn scan(
+        &mut self,
+        timeout: std::time::Duration,
+    ) -> Result<Vec<sb_ports::DiscoveredTrainer>, PortError> {
+        self.0.lock().unwrap().scan(timeout)
+    }
+
+    fn connect(&mut self, id: &sb_domain::DeviceId) -> Result<Capabilities, PortError> {
+        self.0.lock().unwrap().connect(id)
+    }
+
+    fn request_control(&mut self) -> Result<(), PortError> {
+        self.0.lock().unwrap().request_control()
+    }
+
+    fn set_target(&mut self, target: Watt) -> Result<sb_ports::Ack, PortError> {
+        self.0.lock().unwrap().set_target(target)
+    }
+
+    fn release(&mut self) -> Result<(), PortError> {
+        self.0.lock().unwrap().release()
+    }
+
+    fn state(&self) -> sb_domain::DeviceState {
+        self.0.lock().unwrap().state()
+    }
+
+    fn poll_sample(&mut self, wait: std::time::Duration) -> Result<Option<SampleTick>, PortError> {
+        self.0.lock().unwrap().poll_sample(wait)
+    }
+
+    fn disconnect(&mut self) -> Result<(), PortError> {
+        self.0.lock().unwrap().disconnect()
+    }
 }
 
 /// Spin with a short sleep until `condition` holds, bounded to two seconds so

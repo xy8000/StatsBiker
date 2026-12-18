@@ -112,6 +112,43 @@ function liveBackend(): LiveBackend {
         };
         return Promise.resolve(structuredClone(backend.session));
       }
+      case "notice_action": {
+        const noticeId = typeof args?.noticeId === "string" ? args.noticeId : "";
+        const action = args?.action === "sim" ? "sim" : "pause";
+        const notices = backend.session.live?.notices ?? [];
+        const open = notices.find(
+          (notice) => notice.id === noticeId && notice.state !== "resolved"
+        );
+        if (open === undefined) {
+          return Promise.reject({
+            message: `no open notice with id ${noticeId}`,
+            retryable: false
+          });
+        }
+        if (open.actionability !== "actionable") {
+          return Promise.reject({
+            message: `notice ${noticeId} offers no action`,
+            retryable: false
+          });
+        }
+        open.state = "acknowledged";
+        backend.session =
+          action === "sim"
+            ? {
+                ...backend.session,
+                controlMode: "sim",
+                enforcing: false,
+                setpoint: "idle",
+                writtenTargetW: null
+              }
+            : {
+                ...backend.session,
+                paused: true,
+                inLeadIn: false,
+                writtenTargetW: 41
+              };
+        return Promise.resolve(structuredClone(backend.session));
+      }
       case "pause": {
         backend.session = {
           ...backend.session,
@@ -333,7 +370,7 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     expect(shell.querySelector("sb-screen-summary")).toBeNull();
   });
 
-  it("maps the notice Sim slot to the same ERG → SIM switch (ACT-02)", async () => {
+  it("routes the notice Sim slot to notice_action with the notice id (ACT-02, NTC-04)", async () => {
     const backend = liveBackend();
     backend.session = structuredClone(noticeFixture) as unknown as SessionStateDto;
     setTransport(backend.transport);
@@ -344,15 +381,19 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     // slots; nothing has been sent for it yet.
     const dialog = shell.querySelector("sb-notice-dialog");
     expect(dialog).not.toBeNull();
+    expect(commands(backend.calls)).not.toContain("notice_action");
     expect(commands(backend.calls)).not.toContain("set_control_mode");
     expect(commands(backend.calls)).not.toContain("pause");
 
-    // The fixed `Sim` slot makes the same switch as the segmented control.
+    // The fixed `Sim` slot acts on the notice: one notice_action with the
+    // notice id and `sim` — not the generic ERG → SIM switch, which would
+    // neither acknowledge the notice as the athlete's nor persist the notice
+    // intervention.
     click(dialog?.querySelector('[data-slot="sim"]') ?? null);
     await flush();
     expect(backend.calls[backend.calls.length - 1]).toEqual({
-      command: "set_control_mode",
-      args: { mode: "sim" }
+      command: "notice_action",
+      args: { noticeId: "erg-target-not-taken", action: "sim" }
     });
     expect(backend.session.controlMode).toBe("sim");
     expect(backend.session.enforcing).toBe(false);
@@ -361,11 +402,64 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
         "data-mode"
       )
     ).toBe("sim");
-    // One switch, no pause and no leave: the ride keeps recording.
+    // One notice action, no generic switch, no pause and no leave.
     const after = commands(backend.calls);
-    expect(after.filter((command) => command === "set_control_mode")).toHaveLength(1);
+    expect(after.filter((command) => command === "notice_action")).toHaveLength(1);
+    expect(after).not.toContain("set_control_mode");
     expect(after).not.toContain("pause");
     expect(after).not.toContain("finish_ride");
+  });
+
+  it("routes the notice Pause slot to notice_action with the notice id and keeps the plain bar Pause on pause", async () => {
+    const backend = liveBackend();
+    backend.session = structuredClone(noticeFixture) as unknown as SessionStateDto;
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+
+    const dialog = shell.querySelector("sb-notice-dialog");
+    expect(dialog).not.toBeNull();
+
+    // The dialog's Pause slot calls notice_action with the notice id — the
+    // action acknowledges the notice as the athlete's and records the notice
+    // `Pause` intervention; the generic `pause` command is not called.
+    click(dialog?.querySelector('[data-slot="pause"]') ?? null);
+    await flush();
+    expect(backend.calls[backend.calls.length - 1]).toEqual({
+      command: "notice_action",
+      args: { noticeId: "erg-target-not-taken", action: "pause" }
+    });
+    expect(backend.session.paused).toBe(true);
+    expect(shell.querySelector<HTMLElement>(".sb-screen-workout__scrim")?.hidden).toBe(false);
+    const afterNotice = commands(backend.calls);
+    expect(afterNotice.filter((command) => command === "notice_action")).toHaveLength(1);
+    expect(afterNotice).not.toContain("pause");
+  });
+
+  it("routes the wide rail's Pause/Sim slots to notice_action with the notice id", async () => {
+    (window as unknown as { innerWidth: number }).innerWidth = 1440;
+    const backend = liveBackend();
+    backend.session = structuredClone(noticeFixture) as unknown as SessionStateDto;
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+
+    // The laptop reserved rail shows the notice row and its two fixed slots
+    // (no dialog on the laptop).
+    expect(shell.querySelector("sb-notice-dialog")).toBeNull();
+    const railSim = shell.querySelector(".sb-screen-workout__rail-sim");
+    const railPause = shell.querySelector(".sb-screen-workout__rail-pause");
+    expect(railSim).not.toBeNull();
+    expect(railPause).not.toBeNull();
+
+    click(railSim);
+    await flush();
+    expect(backend.calls[backend.calls.length - 1]).toEqual({
+      command: "notice_action",
+      args: { noticeId: "erg-target-not-taken", action: "sim" }
+    });
+    expect(backend.session.controlMode).toBe("sim");
+    expect(commands(backend.calls)).not.toContain("set_control_mode");
   });
 
   it("guards the mid-workout leave at the wide exit: warns, keeps recording until confirm, never discards", async () => {
