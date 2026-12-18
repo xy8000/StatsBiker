@@ -713,6 +713,9 @@ pub struct SessionStateDto {
     pub written_target_w: Option<u16>,
     pub setpoint: &'static str,
     pub enforcing: bool,
+    /// The control mode in force on the ride: `erg` or `sim` (WKT-18, §8.8);
+    /// in SIM the target is a reference and no setpoint is written.
+    pub control_mode: &'static str,
     pub samples: usize,
     pub ftp_w: u16,
     pub start_scale_percent: u16,
@@ -1268,6 +1271,7 @@ pub fn session_state(snapshot: &SessionSnapshot) -> SessionStateDto {
         written_target_w: snapshot.written_target_w.map(|watts| watts.value()),
         setpoint: setpoint_name(snapshot.setpoint),
         enforcing: snapshot.enforcing,
+        control_mode: snapshot.control_mode.as_str(),
         samples: snapshot.samples,
         ftp_w: snapshot.ftp.value(),
         start_scale_percent: snapshot.start_scale_percent,

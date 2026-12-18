@@ -29,9 +29,10 @@ afterEach(() => {
 
 describe("fixture transport", () => {
   it("names the available fixture sets", () => {
-    expect(FIXTURE_SETS).toEqual(["default", "notice", "paused", "resuming", "tones"]);
+    expect(FIXTURE_SETS).toEqual(["default", "notice", "standing", "paused", "resuming", "tones"]);
     expect(isFixtureSetName("default")).toBe(true);
     expect(isFixtureSetName("notice")).toBe(true);
+    expect(isFixtureSetName("standing")).toBe(true);
     expect(isFixtureSetName("paused")).toBe(true);
     expect(isFixtureSetName("resuming")).toBe(true);
     expect(isFixtureSetName("tones")).toBe(true);
@@ -54,6 +55,9 @@ describe("fixture transport", () => {
       "resume",
       "next_block",
       "step_scale",
+      "reopen_notice",
+      "set_control_mode",
+      "notice_action",
       "finish_ride",
       "save_settings",
       "ride_summary"
@@ -189,6 +193,37 @@ describe("fixture transport", () => {
     expect(withNotice.live?.powerW).toBe(218);
   });
 
+  it("adds the standing fixture set and answers reopen_notice with a fresh occurrence (NTC-01)", async () => {
+    const standing = createFixtureTransport("standing");
+    const before = (await standing("session_state")) as SessionStateDto;
+    const open = before.live?.notices[0];
+    expect(open?.standing).toBe(true);
+    expect(open?.state).toBe("raised");
+    expect(open?.raisedAtMs).toBe(before.elapsedMs - 10_000);
+    expect(open?.clearsAtMs).toBe((open?.raisedAtMs ?? 0) + 8000);
+
+    const reopened = (await standing("reopen_notice", { noticeId: open?.id })) as SessionStateDto;
+    const fresh = reopened.live?.notices[0];
+    expect(fresh?.id).toBe(open?.id);
+    expect(fresh?.raisedAtMs).toBe(reopened.elapsedMs);
+    expect(fresh?.clearsAtMs).toBe((fresh?.raisedAtMs ?? 0) + 8000);
+    expect(fresh?.standing).toBe(true);
+    expect(fresh?.state).toBe("raised");
+    // RC-02's NoticeDto carries no occurrence counter.
+    expect(Object.prototype.hasOwnProperty.call(fresh, "occurrences")).toBe(false);
+    // The rest of the set is the same ride.
+    expect(reopened.live?.powerW).toBe(before.live?.powerW);
+
+    // The set's own snapshot is untouched (each answer is a fresh copy).
+    const again = (await standing("session_state")) as SessionStateDto;
+    expect(again.live?.notices[0]?.raisedAtMs).toBe(open?.raisedAtMs);
+
+    // A set without an open notice answers the snapshot unchanged.
+    const plain = createFixtureTransport("default");
+    const base = (await plain("session_state")) as SessionStateDto;
+    expect((await plain("reopen_notice", { noticeId: "none" })) as SessionStateDto).toEqual(base);
+  });
+
   it("adds the DSN-14 paused and resuming fixture sets (UI-13)", async () => {
     const base = createFixtureTransport("default");
     const paused = createFixtureTransport("paused");
@@ -250,8 +285,15 @@ describe("fixture transport", () => {
     const transport = createFixtureTransport("default");
     const session = (await transport("session_state")) as SessionStateDto;
 
-    for (const command of ["go", "pause", "resume", "next_block", "step_scale"]) {
-      const snapshot = (await transport(command)) as SessionStateDto;
+    for (const command of [
+      "go",
+      "pause",
+      "resume",
+      "next_block",
+      "step_scale",
+      "set_control_mode"
+    ]) {
+      const snapshot = (await transport(command, { mode: "sim" })) as SessionStateDto;
       expect(snapshot, command).toEqual(session);
     }
 

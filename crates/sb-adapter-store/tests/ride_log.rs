@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use rusqlite::Connection;
+use rusqlite::{Connection, params};
 use sb_adapter_store::{DATABASE_FILE_NAME, SqliteStore};
 use sb_domain::{
     ControlMode, DeviceId, DeviceRole, EndedBy, InterventionKind, Metric, Millis,
@@ -368,7 +368,7 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 2, "migration 2 is recorded in user_version");
+    assert_eq!(version, 3, "migrations 1 to 3 are recorded in user_version");
 
     let expected_headers = [
         ("ride_id", "TEXT"),
@@ -426,4 +426,279 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
     // The fixed v1 zone model string is the documented DATA-13 value.
     assert_eq!(ZONE_MODEL, "zone model Z1–Z7 v1");
     assert_eq!(RIDE_RECORD_SCHEMA_VERSION, 1);
+}
+
+fn scale_step(at_ms: i64, step_count: i16, effective_w: u16) -> RideIntervention {
+    RideIntervention::new(
+        Millis::from_millis(at_ms),
+        0,
+        InterventionKind::ScaleStep {
+            step_count,
+            effective_ftp_w: watts(effective_w),
+        },
+    )
+}
+
+fn stored_step_counts(store: &SqliteStore, ride: &RideId) -> Vec<i16> {
+    store
+        .read_record(ride)
+        .unwrap()
+        .expect("the ride is stored")
+        .interventions
+        .iter()
+        .filter_map(|row| match row.kind {
+            InterventionKind::ScaleStep { step_count, .. } => Some(step_count),
+            _ => None,
+        })
+        .collect()
+}
+
+/// WKT-19 / §8.9: a `ScaleStep` row carries the ride's own step count
+/// `d = n - n0`, which spans -150..=150 across a non-default stored start
+/// scale. The extremes survive a write and a reopen.
+#[test]
+fn a_scale_step_round_trips_the_rides_step_count_d_range() {
+    let dir = TempDir::new("scale-step-d");
+    let path = db_path(&dir);
+    let ride = ride_id();
+    let steps = [-150i16, -100, 0, 50, 150];
+    {
+        let mut store = SqliteStore::open(&path).unwrap();
+        store.open_ride(&header()).unwrap();
+        for (index, d) in steps.iter().enumerate() {
+            store
+                .append_intervention(&ride, &scale_step(index as i64 * 1_000, *d, 200))
+                .unwrap();
+        }
+    }
+    let store = SqliteStore::open(&path).unwrap();
+    assert_eq!(stored_step_counts(&store, &ride), steps);
+}
+
+/// The widened bound is enforced: one step count beyond -150..=150 is refused
+/// before the INSERT and writes no row.
+#[test]
+fn a_scale_step_outside_the_wide_d_bound_is_refused_and_writes_no_row() {
+    for d in [-151i16, 151] {
+        let dir = TempDir::new("scale-step-outside");
+        let path = db_path(&dir);
+        let ride = ride_id();
+        let mut store = SqliteStore::open(&path).unwrap();
+        store.open_ride(&header()).unwrap();
+        let err = store
+            .append_intervention(&ride, &scale_step(1_000, d, 200))
+            .expect_err("a step count outside -150..=150 must be refused");
+        assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+        assert!(
+            err.to_string().contains("step_count") && err.to_string().contains("150"),
+            "{err}"
+        );
+        assert!(
+            store
+                .read_record(&ride)
+                .unwrap()
+                .unwrap()
+                .interventions
+                .is_empty(),
+            "the refused row wrote nothing"
+        );
+    }
+}
+
+/// A stored row beyond the wide bound is corrupt on read, not clamped: the
+/// intervention decode has its own -150..=150 bound instead of the header's
+/// -50..=100 scale range.
+#[test]
+fn a_stored_scale_step_outside_the_wide_d_bound_is_a_loud_read_error() {
+    for d in [-151i64, 151] {
+        let dir = TempDir::new("scale-step-corrupt");
+        let path = db_path(&dir);
+        let ride = ride_id();
+        {
+            let mut store = SqliteStore::open(&path).unwrap();
+            store.open_ride(&header()).unwrap();
+        }
+        {
+            // Plant a row the schema CHECK would refuse, as bit rot or a
+            // foreign build could leave behind.
+            let raw = Connection::open(&path).unwrap();
+            raw.execute_batch("PRAGMA ignore_check_constraints = ON;")
+                .unwrap();
+            raw.execute(
+                "INSERT INTO ride_interventions (ride_id, at_ms, block_index, kind, \
+                 step_count, effective_ftp_w) VALUES (?1, 1000, 0, 'scale_step', ?2, 200)",
+                params![ride.as_str(), d],
+            )
+            .unwrap();
+        }
+        let store = SqliteStore::open(&path).unwrap();
+        let err = store
+            .read_record(&ride)
+            .expect_err("a stored step count outside -150..=150 must be loud");
+        assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+        assert!(err.is_permanent());
+        assert!(
+            err.to_string().contains("ride_interventions.step_count"),
+            "{err}"
+        );
+    }
+}
+
+/// The SQL schema itself holds the widened intervention bound, while the
+/// header's `step_count` stays on the scale offset range (-50..=100).
+#[test]
+fn the_schema_widens_only_the_intervention_step_count_check() {
+    let dir = TempDir::new("scale-step-schema");
+    let path = db_path(&dir);
+    let ride = ride_id();
+    let mut store = SqliteStore::open(&path).unwrap();
+    store.open_ride(&header()).unwrap();
+
+    let raw = Connection::open(&path).unwrap();
+    // d = -150 and 150 are valid rows at the SQL level; 151 and -151 are not.
+    raw.execute(
+        "INSERT INTO ride_interventions (ride_id, at_ms, block_index, kind, step_count, \
+         effective_ftp_w) VALUES (?1, 1000, 0, 'scale_step', 150, 400)",
+        [ride.as_str()],
+    )
+    .unwrap();
+    raw.execute(
+        "INSERT INTO ride_interventions (ride_id, at_ms, block_index, kind, step_count, \
+         effective_ftp_w) VALUES (?1, 2000, 0, 'scale_step', -150, 100)",
+        [ride.as_str()],
+    )
+    .unwrap();
+    for d in [151i64, -151] {
+        let err = raw
+            .execute(
+                "INSERT INTO ride_interventions (ride_id, at_ms, block_index, kind, \
+                 step_count, effective_ftp_w) VALUES (?1, 3000, 0, 'scale_step', ?2, 200)",
+                params![ride.as_str(), d],
+            )
+            .expect_err("the CHECK must refuse a step count outside -150..=150");
+        assert!(err.to_string().contains("CHECK constraint failed"), "{err}");
+    }
+
+    // The ride header keeps the -50..=100 rule: 150 is refused there.
+    let err = raw
+        .execute(
+            "INSERT INTO ride_headers (ride_id, schema_version, started_at_ms, base_ftp_w, \
+             start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
+             start_mode_source) VALUES ('ride-0002', 1, 1766000000000, 250, 5, 150, 255, ?1, \
+             NULL, 'sim', 'override')",
+            [ZONE_MODEL],
+        )
+        .expect_err("the header step_count must stay on -50..=100");
+    assert!(err.to_string().contains("CHECK constraint failed"), "{err}");
+}
+
+/// Upgrading a migration-2 database keeps every intervention row (and its id
+/// order), the by-ride index and the insert-only triggers, and widens the
+/// CHECK so a d = 150 row can be appended afterwards.
+#[test]
+fn migration_3_widens_the_check_and_preserves_rows_index_and_triggers() {
+    let dir = TempDir::new("mig3");
+    let path = db_path(&dir);
+    let ride = ride_id();
+    {
+        let raw = Connection::open(&path).unwrap();
+        raw.execute_batch(concat!(
+            include_str!("../migrations/0001_settings.sql"),
+            "\n",
+            include_str!("../migrations/0002_ride_record.sql"),
+        ))
+        .unwrap();
+        raw.execute(
+            "INSERT INTO ride_headers (ride_id, schema_version, started_at_ms, base_ftp_w, \
+             start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
+             start_mode_source) VALUES (?1, 1, 1766000000000, 250, 5, 0, 255, ?2, NULL, 'sim', \
+             'override')",
+            params![ride.as_str(), ZONE_MODEL],
+        )
+        .unwrap();
+        raw.execute(
+            "INSERT INTO ride_interventions (ride_id, at_ms, block_index, kind, step_count, \
+             effective_ftp_w) VALUES (?1, 1000, 0, 'scale_step', 50, 300)",
+            [ride.as_str()],
+        )
+        .unwrap();
+        raw.execute(
+            "INSERT INTO ride_interventions (ride_id, at_ms, block_index, kind) \
+             VALUES (?1, 2000, 0, 'pause')",
+            [ride.as_str()],
+        )
+        .unwrap();
+        raw.pragma_update(None, "user_version", 2).unwrap();
+    }
+
+    let mut store = SqliteStore::open(&path).unwrap();
+    let record = store.read_record(&ride).unwrap().expect("ride kept");
+    assert_eq!(record.header.step_count, 0);
+    assert_eq!(
+        record.interventions,
+        vec![
+            scale_step(1_000, 50, 300),
+            RideIntervention::new(Millis::from_millis(2_000), 0, InterventionKind::Pause),
+        ],
+        "rows survive the rebuild in their original id order"
+    );
+    // The widened bound is live on the migrated database (old bound refused
+    // this row before migration 3).
+    store
+        .append_intervention(&ride, &scale_step(3_000, 150, 400))
+        .unwrap();
+    assert_eq!(stored_step_counts(&store, &ride), vec![50, 150]);
+
+    let raw = Connection::open(&path).unwrap();
+    let version: i64 = raw
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 3);
+    let index: i64 = raw
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
+             AND name = 'ride_interventions_by_ride' AND tbl_name = 'ride_interventions'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(index, 1, "the by-ride index is recreated");
+    let mut stmt = raw
+        .prepare(
+            "SELECT name FROM sqlite_schema WHERE type = 'trigger' \
+             AND tbl_name = 'ride_interventions' ORDER BY name",
+        )
+        .unwrap();
+    let triggers: Vec<String> = stmt
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(|row| row.unwrap())
+        .collect();
+    assert_eq!(
+        triggers,
+        vec![
+            "ride_interventions_no_delete".to_string(),
+            "ride_interventions_no_update".to_string(),
+        ],
+        "the insert-only triggers are recreated"
+    );
+    let err = raw
+        .execute(
+            "DELETE FROM ride_interventions WHERE ride_id = ?1",
+            [ride.as_str()],
+        )
+        .expect_err("mutation must still be refused");
+    assert!(err.to_string().contains("insert-only"), "{err}");
+    // The next AUTOINCREMENT row continues past the copied ids.
+    let next_id: i64 = raw
+        .query_row(
+            "SELECT seq FROM sqlite_sequence WHERE name = 'ride_interventions'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(
+        next_id >= 3,
+        "the id sequence survived the rebuild: {next_id}"
+    );
 }
