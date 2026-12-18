@@ -1,0 +1,482 @@
+//! BE-23 — the template folder against a real directory (WKT-01, WKT-02,
+//! WKT-13, WKT-24; Q21 = a, Q22 = a).
+//!
+//! These tests run the adapter on a temporary `<data-dir>/workouts/` beside a
+//! real SQLite store: the four seeds are written once and load as ordinary
+//! templates equal to the built-in set, every §8.2 failure kind is counted and
+//! never hides the rest of the library, a file is a template without an import
+//! step, and deleting a file removes it without touching a stored ride.
+
+use std::path::{Path, PathBuf};
+
+use sb_adapter_store::{STARTER_SEEDS, SqliteStore, TemplateFolder, WORKOUTS_DIR_NAME};
+use sb_domain::{
+    ControlMode, DeviceId, Metric, Millis, RideHeader, RideId, Sample, SourceId, StartModeSource,
+    Watt, starter_templates,
+};
+use sb_ports::{LibrarySourcePort, RideLogPort};
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(tag: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "sb-store-templates-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn dir(&self) -> &Path {
+        &self.0
+    }
+
+    fn workouts(&self) -> PathBuf {
+        self.0.join(WORKOUTS_DIR_NAME)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn write(dir: &Path, file_name: &str, contents: &str) {
+    std::fs::write(dir.join(file_name), contents).expect("the test writes into its temp folder");
+}
+
+/// A valid user template that is not one of the starters.
+const OWN_TEMPLATE: &str = r#"{
+    "version": 1,
+    "name": "My Threshold 4 x 8",
+    "description": "Four eight-minute threshold blocks.",
+    "sport": "bike",
+    "segments": [
+        { "type": "warmup", "label": "Warm-up", "duration_s": 600,
+          "target": { "kind": "ramp", "from": "50%", "to": "70%" }, "cadence_rpm": 90 },
+        { "label": "Threshold", "repeat": 4,
+          "block": [ { "type": "work", "label": "Work", "duration_s": 480,
+                       "target": { "kind": "power", "value": 100 } } ],
+          "between": { "type": "recovery", "label": "Recovery", "duration_s": 240,
+                       "target": { "kind": "power", "value": "55%" } } },
+        { "type": "cooldown", "label": "Cool-down", "duration_s": 360,
+          "target": { "kind": "power", "value": "50%" } }
+    ]
+}"#;
+
+#[test]
+fn a_fresh_data_dir_writes_the_four_starters_as_ordinary_native_files() {
+    let dir = TempDir::new("seed");
+    let store = SqliteStore::open_in_data_dir(dir.dir()).unwrap();
+    let folder = TemplateFolder::open_in_data_dir(dir.dir(), &store).unwrap();
+
+    assert_eq!(folder.dir(), dir.workouts().as_path());
+    let load = folder.load().unwrap();
+    assert_eq!(load.loaded(), 4, "WKT-24: exactly one starter per slot");
+    assert_eq!(load.failed, 0);
+    assert_eq!(load.attempted(), 4);
+
+    // The seeded files load as ordinary templates equal to the built-in set
+    // (WKT-24): same ids, same names, same blocks, slot order 30/60/90/120.
+    assert_eq!(
+        load.templates,
+        starter_templates(),
+        "the folder library is the built-in starter set, field for field"
+    );
+    let slots: Vec<u16> = load
+        .templates
+        .iter()
+        .map(|template| template.slot_minutes.unwrap())
+        .collect();
+    assert_eq!(slots, vec![30, 60, 90, 120]);
+
+    // Each template is a file named after its id: the stem is the identity.
+    for (file_name, _contents) in STARTER_SEEDS {
+        assert!(
+            dir.workouts().join(file_name).is_file(),
+            "{file_name} sits in <data-dir>/workouts/"
+        );
+    }
+    for template in &load.templates {
+        assert!(
+            dir.workouts()
+                .join(format!("{}.json", template.id))
+                .is_file(),
+            "{} has its own native file",
+            template.id
+        );
+    }
+}
+
+#[test]
+fn the_second_open_does_not_seed_again_and_a_deleted_starter_stays_deleted() {
+    let dir = TempDir::new("deleted-seed");
+    {
+        let store = SqliteStore::open_in_data_dir(dir.dir()).unwrap();
+        TemplateFolder::open_in_data_dir(dir.dir(), &store).unwrap();
+    }
+
+    let removed = dir.workouts().join("starter-sweet-spot-3x20.json");
+    std::fs::remove_file(&removed).unwrap();
+
+    // Reopening on the same store (the seed marker row is there) never
+    // recreates the file (WKT-01, Q22 = a).
+    let store = SqliteStore::open_in_data_dir(dir.dir()).unwrap();
+    let folder = TemplateFolder::open_in_data_dir(dir.dir(), &store).unwrap();
+    assert!(
+        !removed.exists(),
+        "a deleted starter is not restored on the next open"
+    );
+    let load = folder.load().unwrap();
+    assert_eq!(load.loaded(), 3);
+    assert_eq!(load.failed, 0);
+    assert!(
+        load.templates
+            .iter()
+            .all(|template| template.id.as_str() != "starter-sweet-spot-3x20")
+    );
+    assert_eq!(
+        load.templates
+            .iter()
+            .map(|template| template.slot_minutes.unwrap())
+            .collect::<Vec<_>>(),
+        vec![30, 60, 120],
+    );
+
+    // A *fresh* store seeds again: the marker lives in the store, not in the
+    // folder (Q22 = a: "a fresh store").
+    let fresh = TempDir::new("fresh-store");
+    let store = SqliteStore::open_in_data_dir(fresh.dir()).unwrap();
+    let folder = TemplateFolder::open_in_data_dir(fresh.dir(), &store).unwrap();
+    assert_eq!(folder.load().unwrap().loaded(), 4);
+}
+
+#[test]
+fn every_failure_kind_is_counted_and_the_rest_of_the_library_still_loads() {
+    let dir = TempDir::new("failures");
+    let store = SqliteStore::open_in_data_dir(dir.dir()).unwrap();
+    let folder = TemplateFolder::open_in_data_dir(dir.dir(), &store).unwrap();
+
+    // One file per §8.2 failure kind plus the version rule (WKT-02, WKT-13).
+    let invalid: [(&str, &str); 12] = [
+        (
+            "bad-no-version.json",
+            r#"{ "name": "No version", "sport": "bike",
+                 "segments": [ { "type": "steady", "duration_s": 60,
+                                 "target": { "kind": "power", "value": "70%" } } ] }"#,
+        ),
+        (
+            "bad-unknown-version.json",
+            r#"{ "version": 2, "name": "From the future", "sport": "bike",
+                 "segments": [ { "type": "steady", "duration_s": 60,
+                                 "target": { "kind": "power", "value": "70%" } } ] }"#,
+        ),
+        (
+            "bad-unknown-field.json",
+            r#"{ "version": 1, "name": "Extra field", "sport": "bike", "load": 62,
+                 "segments": [ { "type": "steady", "duration_s": 60,
+                                 "target": { "kind": "power", "value": "70%" } } ] }"#,
+        ),
+        (
+            "bad-sport.json",
+            r#"{ "version": 1, "name": "A run", "sport": "run",
+                 "segments": [ { "type": "steady", "duration_s": 60,
+                                 "target": { "kind": "power", "value": "70%" } } ] }"#,
+        ),
+        (
+            "bad-name.json",
+            r#"{ "version": 1, "name": "  ", "sport": "bike",
+                 "segments": [ { "type": "steady", "duration_s": 60,
+                                 "target": { "kind": "power", "value": "70%" } } ] }"#,
+        ),
+        (
+            "bad-no-segments.json",
+            r#"{ "version": 1, "name": "Empty", "sport": "bike", "segments": [] }"#,
+        ),
+        (
+            "bad-two-repeat-groups.json",
+            r#"{ "version": 1, "name": "Two groups", "sport": "bike",
+                 "segments": [
+                   { "label": "One", "repeat": 2,
+                     "block": [ { "type": "work", "duration_s": 60,
+                                  "target": { "kind": "power", "value": "90%" } } ] },
+                   { "label": "Two", "repeat": 2,
+                     "block": [ { "type": "work", "duration_s": 60,
+                                  "target": { "kind": "power", "value": "90%" } } ] }
+                 ] }"#,
+        ),
+        (
+            "bad-duration.json",
+            r#"{ "version": 1, "name": "Zero duration", "sport": "bike",
+                 "segments": [ { "type": "steady", "duration_s": 0,
+                                 "target": { "kind": "power", "value": "70%" } } ] }"#,
+        ),
+        (
+            "bad-target.json",
+            r#"{ "version": 1, "name": "Out of range", "sport": "bike",
+                 "segments": [ { "type": "work", "duration_s": 60,
+                                 "target": { "kind": "power", "value": "300%" } } ] }"#,
+        ),
+        (
+            "bad-cadence.json",
+            r#"{ "version": 1, "name": "Cadence 400", "sport": "bike",
+                 "segments": [ { "type": "work", "duration_s": 60, "cadence_rpm": 250,
+                                 "target": { "kind": "power", "value": "90%" } } ] }"#,
+        ),
+        (
+            "bad-repeat-count.json",
+            r#"{ "version": 1, "name": "Zero repeats", "sport": "bike",
+                 "segments": [ { "label": "Set", "repeat": 0,
+                                 "block": [ { "type": "work", "duration_s": 60,
+                                              "target": { "kind": "power", "value": "90%" } } ] } ] }"#,
+        ),
+        ("bad-syntax.json", "{ not json at all"),
+    ];
+    for (file_name, contents) in invalid {
+        write(&dir.workouts(), file_name, contents);
+    }
+    // A valid user template and a file that is not a template file at all.
+    write(&dir.workouts(), "my-threshold-4x8.json", OWN_TEMPLATE);
+    write(&dir.workouts(), "notes.txt", "not a template");
+
+    let load = folder.load().unwrap();
+    assert_eq!(
+        load.failed,
+        invalid.len() as u32,
+        "WKT-13: every bad file is counted"
+    );
+    assert_eq!(
+        load.loaded(),
+        5,
+        "the four seeds and the one valid own file"
+    );
+    assert_eq!(
+        load.attempted(),
+        load.loaded() + invalid.len() as u32,
+        "loaded + failed is the number of template files attempted"
+    );
+
+    // The valid own template is in the library, under its file stem, and the
+    // invalid files are not — and nothing hides the rest of the library.
+    let own = load
+        .templates
+        .iter()
+        .find(|template| template.id.as_str() == "my-threshold-4x8")
+        .expect("a valid file appears without an import step (WKT-01)");
+    assert_eq!(own.name, "My Threshold 4 x 8");
+    assert!(!own.starter);
+    assert_eq!(own.slot_minutes, None);
+    // 600 + 4 * 480 + 3 * 240 (between is only between repetitions) + 360 = 3 600 s.
+    assert_eq!(own.default_plan().unwrap().total_duration_s, 3_600);
+    for (file_name, _) in invalid {
+        let stem = file_name.trim_end_matches(".json");
+        assert!(
+            load.templates
+                .iter()
+                .all(|template| template.id.as_str() != stem),
+            "{file_name} must not load"
+        );
+    }
+    // The starters first by slot, then the athlete's own file.
+    let ids: Vec<&str> = load.templates.iter().map(|t| t.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        vec![
+            "starter-vo2max-30-15",
+            "starter-over-under-3x12",
+            "starter-sweet-spot-3x20",
+            "starter-the-long-ride",
+            "my-threshold-4x8",
+        ]
+    );
+}
+
+#[test]
+fn a_valid_own_file_is_added_and_removed_without_touching_a_stored_ride() {
+    let dir = TempDir::new("own-file");
+    let mut store = SqliteStore::open_in_data_dir(dir.dir()).unwrap();
+    let folder = TemplateFolder::open_in_data_dir(dir.dir(), &store).unwrap();
+
+    // A finished ride in the same data dir (the store the library lives
+    // beside).
+    let ride = RideId::new("ride-0001").unwrap();
+    store
+        .open_ride(&RideHeader::at_start(
+            ride.clone(),
+            1_766_000_000_000,
+            Watt::new(250).unwrap(),
+            0,
+            ControlMode::Erg,
+            StartModeSource::Carried,
+        ))
+        .unwrap();
+    store
+        .append(
+            &ride,
+            &[Sample {
+                seq: 1,
+                at: Millis::from_millis(1_000),
+                source: SourceId::new(DeviceId::new("kickr"), Metric::Power),
+                power: Some(Watt::new(200).unwrap()),
+                cadence_rpm: Some(90),
+                heart_rate_bpm: None,
+                speed_kmh: None,
+            }],
+        )
+        .unwrap();
+    store.finalise(&ride).unwrap();
+    let before = store
+        .read_record(&ride)
+        .unwrap()
+        .expect("the ride is stored");
+
+    // Drop a file in: the template appears with no import step.
+    write(&dir.workouts(), "my-threshold-4x8.json", OWN_TEMPLATE);
+    let with_file = folder.load().unwrap();
+    assert_eq!(with_file.loaded(), 5);
+    assert!(
+        with_file
+            .templates
+            .iter()
+            .any(|t| t.id.as_str() == "my-threshold-4x8")
+    );
+
+    // Take the file out: the template is gone from the library and the ride
+    // history is untouched (WKT-01).
+    std::fs::remove_file(dir.workouts().join("my-threshold-4x8.json")).unwrap();
+    let without_file = folder.load().unwrap();
+    assert_eq!(without_file.loaded(), 4);
+    assert!(
+        without_file
+            .templates
+            .iter()
+            .all(|t| t.id.as_str() != "my-threshold-4x8")
+    );
+    let after = store
+        .read_record(&ride)
+        .unwrap()
+        .expect("the ride is still stored");
+    assert_eq!(
+        before, after,
+        "removing a template file never touches ride history"
+    );
+
+    // The library itself never writes into the folder either: a read is a read.
+    let mut names: Vec<String> = std::fs::read_dir(dir.workouts())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        vec![
+            "starter-over-under-3x12.json",
+            "starter-sweet-spot-3x20.json",
+            "starter-the-long-ride.json",
+            "starter-vo2max-30-15.json",
+        ]
+    );
+}
+
+#[test]
+fn a_folder_that_is_not_there_is_an_empty_library_not_an_error() {
+    let dir = TempDir::new("missing-folder");
+    let store = SqliteStore::open_in_data_dir(dir.dir()).unwrap();
+    let folder = TemplateFolder::open_in_data_dir(dir.dir(), &store).unwrap();
+    // Only the four seeds are there; remove the whole folder afterwards.
+    let folder_path = folder.dir().to_path_buf();
+    drop(store);
+    std::fs::remove_dir_all(&folder_path).unwrap();
+    let load = folder.load().unwrap();
+    assert_eq!(load.loaded(), 0);
+    assert_eq!(load.failed, 0);
+}
+
+#[test]
+fn subdirectories_inside_the_folder_are_not_template_files() {
+    let dir = TempDir::new("subdir");
+    let store = SqliteStore::open_in_data_dir(dir.dir()).unwrap();
+    let folder = TemplateFolder::open_in_data_dir(dir.dir(), &store).unwrap();
+    let nested = dir.workouts().join("archive");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(nested.join("old.json"), OWN_TEMPLATE).unwrap();
+
+    let load = folder.load().unwrap();
+    assert_eq!(
+        load.loaded(),
+        4,
+        "only the folder's own .json files are templates"
+    );
+    assert_eq!(load.failed, 0);
+}
+
+/// Migration 10 (BE-23): a database written before it keeps its ride record,
+/// gains the one-row seed marker, and the first open after the upgrade seeds
+/// the folder once — after which a deleted starter stays deleted.
+#[test]
+fn migration_10_adds_the_seed_marker_to_an_existing_store() {
+    let dir = TempDir::new("mig10");
+    let path = dir.dir().join(sb_adapter_store::DATABASE_FILE_NAME);
+    let ride = RideId::new("ride-0001").unwrap();
+    {
+        let raw = rusqlite::Connection::open(&path).unwrap();
+        raw.execute_batch(concat!(
+            include_str!("../migrations/0001_settings.sql"),
+            "\n",
+            include_str!("../migrations/0002_ride_record.sql"),
+            "\n",
+            include_str!("../migrations/0003_intervention_step_count.sql"),
+            "\n",
+            include_str!("../migrations/0004_sample_speed.sql"),
+            "\n",
+            include_str!("../migrations/0005_source_priority_and_source_switch.sql"),
+            "\n",
+            include_str!("../migrations/0006_remembered_devices.sql"),
+            "\n",
+            include_str!("../migrations/0007_ride_gaps.sql"),
+            "\n",
+            include_str!("../migrations/0008_ride_connection_log.sql"),
+            "\n",
+            include_str!("../migrations/0009_ride_header_free_ride.sql"),
+            "\n",
+        ))
+        .unwrap();
+        raw.execute(
+            "INSERT INTO ride_headers (ride_id, schema_version, started_at_ms, base_ftp_w, \
+             start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
+             start_mode_source) VALUES (?1, 1, 1766000000000, 250, 5, 0, 255, ?2, NULL, 'sim', \
+             'override')",
+            rusqlite::params![ride.as_str(), sb_domain::ZONE_MODEL],
+        )
+        .unwrap();
+        raw.pragma_update(None, "user_version", 9).unwrap();
+    }
+
+    // Opening the store applies migration 10 and keeps the ride.
+    let store = SqliteStore::open_in_data_dir(dir.dir()).unwrap();
+    let record = store
+        .read_record(&ride)
+        .unwrap()
+        .expect("the ride survived the upgrade");
+
+    // The first open writes the four starters once (the marker row was
+    // absent in the migration-9 database) ...
+    let folder = TemplateFolder::open_in_data_dir(dir.dir(), &store).unwrap();
+    assert_eq!(folder.load().unwrap().loaded(), 4);
+
+    // ... and after that the seed never runs again.
+    std::fs::remove_file(dir.workouts().join("starter-vo2max-30-15.json")).unwrap();
+    let folder = TemplateFolder::open_in_data_dir(dir.dir(), &store).unwrap();
+    assert_eq!(folder.load().unwrap().loaded(), 3);
+    assert_eq!(
+        store.read_record(&ride).unwrap().unwrap(),
+        record,
+        "the library never touches the ride record"
+    );
+}

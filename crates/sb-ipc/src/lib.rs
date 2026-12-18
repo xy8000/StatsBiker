@@ -241,7 +241,8 @@ pub struct LibrarySlotDto {
 }
 
 /// The chooser list: `yourWorkouts` above the four slots (WKT-27), with the
-/// PLT-15 pre-selected entry when the shell has one.
+/// PLT-15 pre-selected entry when the shell has one and the WKT-13 load
+/// counts of the folder library (BE-23).
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -249,6 +250,15 @@ pub struct WorkoutLibraryDto {
     pub your_workouts: Vec<WorkoutSummaryDto>,
     pub slots: Vec<LibrarySlotDto>,
     pub preselected_id: Option<String>,
+    /// Template files parsed into templates on the last load (WKT-13, BE-23).
+    pub loaded_count: u32,
+    /// Template files that failed to load on the last load (WKT-13, BE-23) —
+    /// the count of `Could not load N files` over `N of M templates`
+    /// (`M = failedCount + loadedCount`). A failed file is never described:
+    /// the count is everything the loader reports (no per-file reason).
+    /// `loadedCount + failedCount` is the number of template files the
+    /// library attempted to read.
+    pub failed_count: u32,
 }
 
 // --- Home: planned entries and remembered device lines (RC-01) -------------
@@ -1291,6 +1301,8 @@ pub fn library_dto(
             })
             .collect(),
         preselected_id: preselected.map(|id| id.as_str().to_owned()),
+        loaded_count: library.loaded_count(),
+        failed_count: library.failed_count(),
     }
 }
 

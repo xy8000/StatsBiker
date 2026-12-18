@@ -11,11 +11,14 @@
 //! count `d` range), migration 4 (the `ride_samples.speed_kmh` column of
 //! ADR-0009), migration 5 (the per-metric `source_priority` table and the
 //! `source_switch` intervention of BE-16), migration 6 (the
-//! `remembered_devices` table of BE-17) and migration 7 (the insert-only
-//! `ride_gaps` table of BE-19); migration 8 adds the insert-only
-//! `ride_connection_log` table of BE-20. BE-24 adds planned entries with a
-//! later migration. Each is a new numbered `migrations/NNNN_*.sql` file plus an
-//! entry in [`MIGRATIONS`]. A shipped migration is never edited.
+//! `remembered_devices` table of BE-17), migration 7 (the insert-only
+//! `ride_gaps` table of BE-19), migration 8 (the insert-only
+//! `ride_connection_log` table of BE-20) and migration 9 (the
+//! `ride_headers.free_ride` flag of BE-22); migration 10 adds the one-row
+//! `library_seed` marker behind the starter-template seeding of BE-23. BE-24
+//! adds planned entries with a later migration. Each is a new numbered
+//! `migrations/NNNN_*.sql` file plus an entry in [`MIGRATIONS`]. A shipped
+//! migration is never edited.
 //!
 //! PLT-09's full migration surface is v0.4; the runner here is the minimal v0.1
 //! form the operator asked for (Q20): numbered, transactional, version-checked.
@@ -74,6 +77,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 9,
         sql: include_str!("../migrations/0009_ride_header_free_ride.sql"),
+    },
+    Migration {
+        version: 10,
+        sql: include_str!("../migrations/0010_library_seed.sql"),
     },
 ];
 

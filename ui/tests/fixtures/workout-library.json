@@ -378,5 +378,7 @@
       ]
     }
   ],
-  "preselectedId": "starter-sweet-spot-3x10"
+  "preselectedId": "starter-sweet-spot-3x10",
+  "loadedCount": 5,
+  "failedCount": 0
 }

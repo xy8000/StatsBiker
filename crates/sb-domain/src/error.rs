@@ -54,6 +54,9 @@ pub enum DomainError {
     #[error("a segment duration must be greater than zero")]
     ZeroDuration,
 
+    #[error("target cadence {0} rpm is outside the valid 20..=200 rpm band")]
+    CadenceOutOfRange(u8),
+
     #[error("invalid template: {0}")]
     InvalidTemplate(&'static str),
 

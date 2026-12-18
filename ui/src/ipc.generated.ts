@@ -47,7 +47,20 @@ export type WorkoutSummaryDto = { id: string, name: string, description: string,
 
 export type LibrarySlotDto = { slotMinutes: number, workouts: Array<WorkoutSummaryDto>, };
 
-export type WorkoutLibraryDto = { yourWorkouts: Array<WorkoutSummaryDto>, slots: Array<LibrarySlotDto>, preselectedId: string | null, };
+export type WorkoutLibraryDto = { yourWorkouts: Array<WorkoutSummaryDto>, slots: Array<LibrarySlotDto>, preselectedId: string | null, 
+/**
+ * Template files parsed into templates on the last load (WKT-13, BE-23).
+ */
+loadedCount: number, 
+/**
+ * Template files that failed to load on the last load (WKT-13, BE-23) —
+ * the count of `Could not load N files` over `N of M templates`
+ * (`M = failedCount + loadedCount`). A failed file is never described:
+ * the count is everything the loader reports (no per-file reason).
+ * `loadedCount + failedCount` is the number of template files the
+ * library attempted to read.
+ */
+failedCount: number, };
 
 export type PlannedEntryDto = { workoutId: string, name: string, 
 /**

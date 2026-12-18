@@ -28,6 +28,9 @@ fn library_dto_carries_the_four_slots_and_the_preselection() {
     assert_eq!(slots[2]["workouts"][0]["durationS"], 5400);
     assert_eq!(slots[2]["workouts"][0]["repeat"]["count"], 3);
     assert_eq!(json["preselectedId"], "starter-sweet-spot-3x20");
+    // BE-23, WKT-13: the load counts travel with the library contract.
+    assert_eq!(json["loadedCount"], 4);
+    assert_eq!(json["failedCount"], 0);
 
     // RC-01: every row carries its thumbnail profile (WKT-03, WKT-05).
     let profile = &slots[2]["workouts"][0]["profile"];

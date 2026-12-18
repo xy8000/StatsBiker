@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "name": "VO₂max 30/15",
+  "description": "Short shorts that hold you near VO₂max.",
+  "sport": "bike",
+  "starter": true,
+  "slot_minutes": 30,
+  "segments": [
+    {
+      "type": "warmup",
+      "label": "Warm-up",
+      "duration_s": 300,
+      "target": { "kind": "ramp", "from": "55%", "to": "65%" }
+    },
+    {
+      "label": "30/15 set",
+      "repeat": 3,
+      "block": [
+        { "type": "work", "label": "30 s at 125 %", "duration_s": 30, "target": { "kind": "power", "value": "125%" } },
+        { "type": "recovery", "label": "15 s at 60 %", "duration_s": 15, "target": { "kind": "power", "value": "60%" } },
+        { "type": "work", "label": "30 s at 125 %", "duration_s": 30, "target": { "kind": "power", "value": "125%" } },
+        { "type": "recovery", "label": "15 s at 60 %", "duration_s": 15, "target": { "kind": "power", "value": "60%" } },
+        { "type": "work", "label": "30 s at 125 %", "duration_s": 30, "target": { "kind": "power", "value": "125%" } },
+        { "type": "recovery", "label": "15 s at 60 %", "duration_s": 15, "target": { "kind": "power", "value": "60%" } },
+        { "type": "work", "label": "30 s at 125 %", "duration_s": 30, "target": { "kind": "power", "value": "125%" } },
+        { "type": "recovery", "label": "15 s at 60 %", "duration_s": 15, "target": { "kind": "power", "value": "60%" } },
+        { "type": "work", "label": "30 s at 125 %", "duration_s": 30, "target": { "kind": "power", "value": "125%" } },
+        { "type": "recovery", "label": "15 s at 60 %", "duration_s": 15, "target": { "kind": "power", "value": "60%" } },
+        { "type": "work", "label": "30 s at 125 %", "duration_s": 30, "target": { "kind": "power", "value": "125%" } },
+        { "type": "recovery", "label": "15 s at 60 %", "duration_s": 15, "target": { "kind": "power", "value": "60%" } },
+        { "type": "work", "label": "30 s at 125 %", "duration_s": 30, "target": { "kind": "power", "value": "125%" } },
+        { "type": "recovery", "label": "15 s at 60 %", "duration_s": 15, "target": { "kind": "power", "value": "60%" } },
+        { "type": "work", "label": "30 s at 125 %", "duration_s": 30, "target": { "kind": "power", "value": "125%" } },
+        { "type": "recovery", "label": "15 s at 60 %", "duration_s": 15, "target": { "kind": "power", "value": "60%" } }
+      ],
+      "between": {
+        "type": "recovery",
+        "label": "1.5 min at 55 %",
+        "duration_s": 90,
+        "target": { "kind": "power", "value": "55%" }
+      }
+    },
+    {
+      "type": "cooldown",
+      "label": "Cool-down",
+      "duration_s": 240,
+      "target": { "kind": "power", "value": "50%" }
+    }
+  ]
+}

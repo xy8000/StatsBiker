@@ -1,0 +1,50 @@
+{
+  "yourWorkouts": [
+    {
+      "id": "own-steady",
+      "name": "Own Steady",
+      "description": "Ten minutes at 70 % FTP.",
+      "starter": false,
+      "slotMinutes": null,
+      "durationS": 600,
+      "blockCount": 1,
+      "repeat": null,
+      "profile": {
+        "blocks": [
+          {
+            "index": 0,
+            "label": "10 min at 70 %",
+            "kind": "steady",
+            "durationS": 600,
+            "heightPermille": 700,
+            "zone": "z2",
+            "cadenceRpm": 90
+          }
+        ],
+        "repeat": null,
+        "ftpW": 200
+      }
+    }
+  ],
+  "slots": [
+    {
+      "slotMinutes": 30,
+      "workouts": []
+    },
+    {
+      "slotMinutes": 60,
+      "workouts": []
+    },
+    {
+      "slotMinutes": 90,
+      "workouts": []
+    },
+    {
+      "slotMinutes": 120,
+      "workouts": []
+    }
+  ],
+  "preselectedId": null,
+  "loadedCount": 1,
+  "failedCount": 0
+}

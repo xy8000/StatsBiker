@@ -58,8 +58,8 @@ pub use notice::{
 };
 pub use pause::{PAUSE_STEP_DOWN_PERCENT, Pause, PauseEvent, RESUME_LEAD_IN, Resume, stepped_down};
 pub use plan::{
-    Block, MAX_REPEATS, MIN_REPEATS, Plan, RepeatGroup, Segment, SegmentKind, TargetSpec,
-    TemplatePart, WorkoutId, WorkoutTemplate, build_plan, resolve_block,
+    Block, CADENCE_MAX_RPM, CADENCE_MIN_RPM, MAX_REPEATS, MIN_REPEATS, Plan, RepeatGroup, Segment,
+    SegmentKind, TargetSpec, TemplatePart, WorkoutId, WorkoutTemplate, build_plan, resolve_block,
 };
 pub use reconnect::{
     RECONNECT_BACKOFF_CAP_MS, RECONNECT_INITIAL_BACKOFF_MS, ReconnectAttempt, ReconnectLadder,

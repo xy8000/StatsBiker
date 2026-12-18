@@ -2602,6 +2602,8 @@ dependencies = [
  "sb-domain",
  "sb-ports",
  "sb-testkit",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2634,6 +2636,7 @@ version = "0.0.1"
 dependencies = [
  "sb-app",
  "sb-domain",
+ "sb-testkit",
  "serde",
  "serde_json",
  "ts-rs",
