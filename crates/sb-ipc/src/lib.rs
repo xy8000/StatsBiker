@@ -19,8 +19,8 @@ use sb_app::{
     WorkoutLibrary, WorkoutRow,
 };
 use sb_domain::{
-    Block, Plan, Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate, Zone,
-    zone_of_permille,
+    Block, DeviceRole, Plan, RideDevice, RideSummary, Target, TargetSpec, TemplatePart, Watt,
+    WorkoutId, WorkoutTemplate, Zone, zone_of_permille,
 };
 
 /// One row the live view plots (W2). Numeric fields are optional because a
@@ -906,6 +906,114 @@ pub struct SummaryDto {
     pub devices: Vec<DeviceLineDto>,
     /// The sync state per destination (WKT-23, SYNC-07); `notConfigured` in v0.1.
     pub sync: Vec<SyncStateDto>,
+}
+
+/// The post-ride summary as the UI contract carries it (RC-03, WKT-23):
+/// BE-05's [`RideSummary`] mapped one-to-one.
+///
+/// Every statistic whose source the ride was missing stays `null` — never
+/// zero; the seven zones are always seven rows; the sync row is
+/// `notConfigured` for Intervals.icu, the only v0.1 destination, and never an
+/// error (WKT-23, Q25 = a). The summary carries no load figure (Q18 = a), no
+/// NP/IF/TSS (DATA-14) and no gap list.
+pub fn summary_dto(summary: &RideSummary) -> SummaryDto {
+    SummaryDto {
+        ride_id: summary.ride_id.as_str().to_owned(),
+        started_at_epoch_ms: i64::try_from(summary.started_at_epoch_ms).unwrap_or(i64::MAX),
+        ended_at_epoch_ms: i64::try_from(summary.ended_at_epoch_ms).unwrap_or(i64::MAX),
+        duration_ms: summary.duration_ms,
+        finalised: summary.finalised,
+        avg_power_w: summary.avg_power_w.map(|watts| watts.value()),
+        max_power_w: summary.max_power_w.map(|watts| watts.value()),
+        work_kj: summary.work_kj,
+        avg_cadence_rpm: summary.avg_cadence_rpm,
+        avg_heart_rate_bpm: summary.avg_heart_rate_bpm,
+        zones: summary
+            .zones
+            .iter()
+            .map(|zone| ZoneShareDto {
+                zone: zone.zone.word(),
+                name: zone.zone.name().to_owned(),
+                seconds: zone.seconds,
+                share_permille: zone.share_permille,
+                avg_power_w: zone.avg_power_w.map(|watts| watts.value()),
+                avg_heart_rate_bpm: zone.avg_heart_rate_bpm,
+            })
+            .collect(),
+        sweet_spot: summary.sweet_spot.as_ref().map(|sweet_spot| SweetSpotDto {
+            seconds: sweet_spot.seconds,
+            share_permille: sweet_spot.share_permille,
+        }),
+        intervals: summary
+            .intervals
+            .iter()
+            .map(|row| SummaryIntervalDto {
+                index: row.index,
+                label: row.label.clone(),
+                duration_s: row.duration_s,
+                target_w: row.target_w.value(),
+                avg_power_w: row.avg_power_w.map(|watts| watts.value()),
+                avg_cadence_rpm: row.avg_cadence_rpm,
+                avg_heart_rate_bpm: row.avg_heart_rate_bpm,
+            })
+            .collect(),
+        graph: RideGraphDto {
+            points: summary
+                .graph
+                .points
+                .iter()
+                .map(|point| GraphPointDto {
+                    t_ms: point.t_ms,
+                    power_w: point.power_w.map(|watts| watts.value()),
+                    heart_rate_bpm: point.heart_rate_bpm,
+                })
+                .collect(),
+            min_power_w: summary.graph.min_power_w.map(|watts| watts.value()),
+            max_power_w: summary.graph.max_power_w.map(|watts| watts.value()),
+            min_heart_rate_bpm: summary.graph.min_heart_rate_bpm,
+            max_heart_rate_bpm: summary.graph.max_heart_rate_bpm,
+        },
+        devices: summary.devices.iter().map(ride_device_line).collect(),
+        sync: vec![SyncStateDto {
+            destination: "Intervals.icu".to_owned(),
+            state: "notConfigured",
+        }],
+    }
+}
+
+/// One ride-header device as the summary's device line (WKT-23, DEV-04,
+/// RC-01): the role words of the wire contract, the capabilities the role
+/// assignment grants, and `ready` — the devices a stored ride used were
+/// connected for its whole length.
+fn ride_device_line(device: &RideDevice) -> DeviceLineDto {
+    let holds = |role: DeviceRole| device.roles.contains(&role);
+    DeviceLineDto {
+        id: device.device.as_str().to_owned(),
+        name: device.name.clone(),
+        role: device
+            .roles
+            .first()
+            .map(|role| device_role_word(*role))
+            .unwrap_or("control"),
+        state: "ready",
+        control: holds(DeviceRole::Control),
+        power: holds(DeviceRole::Power),
+        cadence: holds(DeviceRole::Cadence),
+        heart_rate: holds(DeviceRole::HeartRate),
+        ready: true,
+    }
+}
+
+/// The DEV-04 role word of the wire contract (`heartRate`, not the storage
+/// word `heart_rate`).
+fn device_role_word(role: DeviceRole) -> &'static str {
+    match role {
+        DeviceRole::Control => "control",
+        DeviceRole::Power => "power",
+        DeviceRole::Cadence => "cadence",
+        DeviceRole::HeartRate => "heartRate",
+        DeviceRole::Speed => "speed",
+    }
 }
 
 impl From<&RepeatControl> for RepeatControlDto {

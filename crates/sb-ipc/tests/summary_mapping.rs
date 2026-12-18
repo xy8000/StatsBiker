@@ -1,0 +1,278 @@
+//! BE-05 — the summary's mapping into the RC-03 contract: every field of the
+//! domain read model lands in `SummaryDto` one-to-one, a missing source stays
+//! `null` (never zero), the device lines carry the wire role words and the
+//! sync row is `notConfigured`.
+
+use sb_domain::{
+    ControlMode, DeviceId, DeviceRole, EndedBy, GraphPoint, IntervalSummary, InterventionKind,
+    Millis, RideDevice, RideGraph, RideHeader, RideId, RideIntervention, RideRecord, RideSummary,
+    Segment, SegmentKind, StartModeSource, SweetSpotSummary, TargetSpec, TemplatePart, Watt,
+    WorkoutId, WorkoutTemplate, Zone, ZoneSummary, build_plan, summarize_ride,
+};
+use sb_ipc::summary_dto;
+
+fn watts(value: u16) -> Watt {
+    Watt::new(value).unwrap()
+}
+
+fn zone(
+    zone: Zone,
+    seconds: u32,
+    share_permille: u32,
+    avg_power_w: Option<u16>,
+    avg_heart_rate_bpm: Option<u16>,
+) -> ZoneSummary {
+    ZoneSummary {
+        zone,
+        seconds,
+        share_permille,
+        avg_power_w: avg_power_w.map(watts),
+        avg_heart_rate_bpm,
+    }
+}
+
+/// A 20-minute ride's read model with every field populated: the mapper must
+/// move each one into the contract unchanged.
+fn full_summary() -> RideSummary {
+    RideSummary {
+        ride_id: RideId::new("ride-7f3a").unwrap(),
+        started_at_epoch_ms: 1_797_444_000_000,
+        ended_at_epoch_ms: 1_797_445_200_000,
+        duration_ms: 1_200_000,
+        finalised: true,
+        avg_power_w: Some(watts(196)),
+        max_power_w: Some(watts(412)),
+        work_kj: Some(235),
+        avg_cadence_rpm: Some(88),
+        avg_heart_rate_bpm: Some(142),
+        zones: vec![
+            zone(Zone::Z1, 60, 50, Some(122), Some(112)),
+            zone(Zone::Z2, 300, 250, Some(172), Some(138)),
+            zone(Zone::Z3, 540, 450, Some(186), Some(148)),
+            zone(Zone::Z4, 240, 200, Some(202), Some(155)),
+            zone(Zone::Z5, 60, 50, Some(214), Some(162)),
+            zone(Zone::Z6, 0, 0, None, None),
+            zone(Zone::Z7, 0, 0, None, None),
+        ],
+        sweet_spot: Some(SweetSpotSummary {
+            seconds: 480,
+            share_permille: 400,
+        }),
+        intervals: vec![
+            IntervalSummary {
+                index: 0,
+                label: "Warm-up".into(),
+                duration_s: 300,
+                target_w: watts(150),
+                avg_power_w: Some(watts(152)),
+                avg_cadence_rpm: Some(85),
+                avg_heart_rate_bpm: Some(118),
+            },
+            IntervalSummary {
+                index: 1,
+                label: "Sweet Spot 1".into(),
+                duration_s: 600,
+                target_w: watts(180),
+                avg_power_w: Some(watts(181)),
+                avg_cadence_rpm: Some(89),
+                avg_heart_rate_bpm: Some(148),
+            },
+        ],
+        graph: RideGraph {
+            points: vec![
+                GraphPoint {
+                    t_ms: 0,
+                    power_w: Some(watts(148)),
+                    heart_rate_bpm: Some(96),
+                },
+                GraphPoint {
+                    t_ms: 1_200_000,
+                    power_w: Some(watts(412)),
+                    heart_rate_bpm: Some(168),
+                },
+            ],
+            min_power_w: Some(watts(148)),
+            max_power_w: Some(watts(412)),
+            min_heart_rate_bpm: Some(96),
+            max_heart_rate_bpm: Some(168),
+        },
+        devices: vec![
+            RideDevice::new(
+                DeviceId::new("ble:aa:bb:cc:dd:ee:ff"),
+                "Wahoo Kickr",
+                [DeviceRole::Control, DeviceRole::Power, DeviceRole::Cadence],
+            ),
+            RideDevice::new(
+                DeviceId::new("ble:11:22:33:44:55:66"),
+                "Polar H10",
+                [DeviceRole::HeartRate],
+            ),
+        ],
+    }
+}
+
+#[test]
+fn summary_dto_maps_every_field_of_the_read_model_one_to_one() {
+    let json = serde_json::to_value(summary_dto(&full_summary())).unwrap();
+    assert_eq!(
+        json,
+        serde_json::json!({
+            "rideId": "ride-7f3a",
+            "startedAtEpochMs": 1_797_444_000_000i64,
+            "endedAtEpochMs": 1_797_445_200_000i64,
+            "durationMs": 1_200_000,
+            "finalised": true,
+            "avgPowerW": 196,
+            "maxPowerW": 412,
+            "workKj": 235,
+            "avgCadenceRpm": 88,
+            "avgHeartRateBpm": 142,
+            "zones": [
+                {"zone": "z1", "name": "Active recovery", "seconds": 60, "sharePermille": 50, "avgPowerW": 122, "avgHeartRateBpm": 112},
+                {"zone": "z2", "name": "Endurance", "seconds": 300, "sharePermille": 250, "avgPowerW": 172, "avgHeartRateBpm": 138},
+                {"zone": "z3", "name": "Tempo", "seconds": 540, "sharePermille": 450, "avgPowerW": 186, "avgHeartRateBpm": 148},
+                {"zone": "z4", "name": "Threshold", "seconds": 240, "sharePermille": 200, "avgPowerW": 202, "avgHeartRateBpm": 155},
+                {"zone": "z5", "name": "VO₂max", "seconds": 60, "sharePermille": 50, "avgPowerW": 214, "avgHeartRateBpm": 162},
+                {"zone": "z6", "name": "Anaerobic", "seconds": 0, "sharePermille": 0, "avgPowerW": null, "avgHeartRateBpm": null},
+                {"zone": "z7", "name": "Neuromuscular", "seconds": 0, "sharePermille": 0, "avgPowerW": null, "avgHeartRateBpm": null},
+            ],
+            "sweetSpot": {"seconds": 480, "sharePermille": 400},
+            "intervals": [
+                {"index": 0, "label": "Warm-up", "durationS": 300, "targetW": 150, "avgPowerW": 152, "avgCadenceRpm": 85, "avgHeartRateBpm": 118},
+                {"index": 1, "label": "Sweet Spot 1", "durationS": 600, "targetW": 180, "avgPowerW": 181, "avgCadenceRpm": 89, "avgHeartRateBpm": 148},
+            ],
+            "graph": {
+                "points": [
+                    {"tMs": 0, "powerW": 148, "heartRateBpm": 96},
+                    {"tMs": 1_200_000, "powerW": 412, "heartRateBpm": 168},
+                ],
+                "minPowerW": 148,
+                "maxPowerW": 412,
+                "minHeartRateBpm": 96,
+                "maxHeartRateBpm": 168,
+            },
+            "devices": [
+                {
+                    "id": "ble:aa:bb:cc:dd:ee:ff",
+                    "name": "Wahoo Kickr",
+                    "role": "control",
+                    "state": "ready",
+                    "control": true,
+                    "power": true,
+                    "cadence": true,
+                    "heartRate": false,
+                    "ready": true,
+                },
+                {
+                    "id": "ble:11:22:33:44:55:66",
+                    "name": "Polar H10",
+                    "role": "heartRate",
+                    "state": "ready",
+                    "control": false,
+                    "power": false,
+                    "cadence": false,
+                    "heartRate": true,
+                    "ready": true,
+                },
+            ],
+            "sync": [{"destination": "Intervals.icu", "state": "notConfigured"}],
+        })
+    );
+}
+
+fn header() -> RideHeader {
+    RideHeader::at_start(
+        RideId::new("ride-0b0e").unwrap(),
+        1_797_444_000_000,
+        watts(200),
+        0,
+        ControlMode::Erg,
+        StartModeSource::Carried,
+    )
+}
+
+fn one_block_plan() -> sb_domain::Plan {
+    let template = WorkoutTemplate::new(
+        WorkoutId::new("test-null-summary").unwrap(),
+        "One block",
+        "One warm-up block.",
+        false,
+        None,
+        vec![TemplatePart::Segment(Segment {
+            kind: SegmentKind::Warmup,
+            label: "Warm-up".into(),
+            duration_s: 60,
+            target: TargetSpec::Power(sb_domain::Target::PercentFtp(50)),
+            cadence_rpm: None,
+        })],
+    )
+    .unwrap();
+    build_plan(&template, None).unwrap()
+}
+
+#[test]
+fn a_ride_without_sources_maps_null_never_zero() {
+    let record = RideRecord {
+        header: header(),
+        interventions: vec![RideIntervention::new(
+            Millis::from_millis(60_000),
+            0,
+            InterventionKind::EndedBy(EndedBy::WorkoutComplete),
+        )],
+        samples: Vec::new(),
+    };
+    let plan = one_block_plan();
+    let summary = summarize_ride(&record, Some(&plan), true);
+    let dto = summary_dto(&summary);
+    assert_eq!(dto.avg_power_w, None);
+    assert_eq!(dto.max_power_w, None);
+    assert_eq!(dto.work_kj, None);
+    assert_eq!(dto.avg_cadence_rpm, None);
+    assert_eq!(dto.avg_heart_rate_bpm, None);
+    assert_eq!(dto.sweet_spot, None);
+    assert_eq!(dto.zones.len(), 7);
+    for row in &dto.zones {
+        assert_eq!(row.seconds, 0);
+        assert_eq!(row.share_permille, 0);
+        assert_eq!(row.avg_power_w, None);
+        assert_eq!(row.avg_heart_rate_bpm, None);
+    }
+    assert!(dto.graph.points.is_empty());
+    assert_eq!(dto.graph.min_power_w, None);
+    assert_eq!(dto.graph.max_power_w, None);
+    assert_eq!(dto.graph.min_heart_rate_bpm, None);
+    assert_eq!(dto.graph.max_heart_rate_bpm, None);
+    assert!(dto.devices.is_empty());
+    // The planned block still shows its target; its averages are absent.
+    assert_eq!(dto.intervals.len(), 1);
+    assert_eq!(dto.intervals[0].target_w, 100);
+    assert_eq!(dto.intervals[0].avg_power_w, None);
+    assert_eq!(dto.intervals[0].avg_cadence_rpm, None);
+    assert_eq!(dto.intervals[0].avg_heart_rate_bpm, None);
+    assert_eq!(dto.duration_ms, 60_000);
+    assert_eq!(
+        dto.ended_at_epoch_ms - dto.started_at_epoch_ms,
+        dto.duration_ms
+    );
+
+    let json = serde_json::to_value(dto).unwrap();
+    for field in [
+        "avgPowerW",
+        "maxPowerW",
+        "workKj",
+        "avgCadenceRpm",
+        "avgHeartRateBpm",
+        "sweetSpot",
+        "minPowerW",
+    ] {
+        match field {
+            "minPowerW" => assert!(json["graph"][field].is_null()),
+            "sweetSpot" => assert!(json[field].is_null()),
+            _ => assert!(json[field].is_null(), "{field} is null, never zero"),
+        }
+    }
+    assert_eq!(
+        json["sync"],
+        serde_json::json!([{"destination": "Intervals.icu", "state": "notConfigured"}])
+    );
+}

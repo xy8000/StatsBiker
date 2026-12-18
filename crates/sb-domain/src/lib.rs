@@ -24,6 +24,7 @@ pub mod ride;
 pub mod scale;
 pub mod setpoint;
 pub mod starter;
+pub mod summary;
 pub mod workout;
 pub mod zone;
 
@@ -48,6 +49,10 @@ pub use setpoint::{
     SetpointState, erg_tolerance,
 };
 pub use starter::starter_templates;
+pub use summary::{
+    GRAPH_MAX_POINTS, GraphPoint, IntervalSummary, RideGraph, RideSummary, SweetSpotSummary,
+    ZoneSummary, summarize_ride,
+};
 pub use workout::{FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Target, Watt};
 pub use zone::{
     SWEET_SPOT_COLOUR_TOKEN, SWEET_SPOT_LABEL, SWEET_SPOT_LOWER_PERCENT, SWEET_SPOT_NAME,
