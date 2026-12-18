@@ -975,7 +975,12 @@ scrim (never inside the card) emits `sb-action { name: dismissName }` (default
 **Fixture set.** `FIXTURE_SETS` gained `notice` — `session-state-notice.json`
 (the same ride with one actionable, standing warning notice raised at
 `elapsedMs`, clearing 8 s later) — for the visual check and the PW-01 notice
-box-stability helper: `?route=workout&fixture=notice`.
+box-stability helper: `?route=workout&fixture=notice`. The `standing` set
+(`session-state-standing.json`, BE-11 follow-up) is the same record after the
+8 s announcement cleared (raised 10 s before `elapsedMs`, cleared 2 s before),
+so the dialog is closed and the standing row is the way back;
+`reopen_notice` answers every set with a fresh occurrence at `elapsedMs`
+(`clearsAtMs = raisedAtMs + 8000`, no `occurrences` field on the DTO).
 
 **Recorded conflicts (PR body).**
 
@@ -1536,13 +1541,14 @@ library).
 The production path is the live shell: `ui/src/ipc.ts` wraps every BE-06
 command (`capabilities`, `pair_trainer`, `home_state`, `workout_library`,
 `choose_workout`, `set_repeats`, `pre_ride_check`, `go`, `session_state`,
-`pause`, `resume`, `next_block`, `step_scale`, `finish_ride`, `ride_summary`,
-`save_settings`) and the default transport is the Tauri bridge. The fixture
-transport stays only for tests and the `?fixture=` dev route (it now also
-answers `go`, `pause`, `resume`, `next_block`, `step_scale` with the set's
-session snapshot and `finish_ride` with the summary fixture). `save_settings`
-now sends `{ patch }` — the Tauri command's parameter name — and its patch type
-is the generated `SaveSettingsDto`.
+`pause`, `resume`, `next_block`, `step_scale`, `reopen_notice`, `finish_ride`,
+`ride_summary`, `save_settings`) and the default transport is the Tauri bridge.
+The fixture transport stays only for tests and the `?fixture=` dev route (it
+now also answers `go`, `pause`, `resume`, `next_block`, `step_scale` with the
+set's session snapshot, `reopen_notice` with the snapshot whose open notice
+gets a fresh occurrence, and `finish_ride` with the summary fixture).
+`save_settings` now sends `{ patch }` — the Tauri command's parameter name —
+and its patch type is the generated `SaveSettingsDto`.
 
 The screens stay presenters: components and screens emit `sb-action`, and the
 app shell (`ui/src/app.ts`) owns the command dispatch — one command in flight
@@ -1555,6 +1561,7 @@ at a time, the answer fed straight into the mounted screen:
 | `Continue` (paused card) | `resume` | resuming card for the 5 s lead-in |
 | `Next` (bar) | `next_block` | next block's snapshot |
 | `scaleUp` / `scaleDown` (ScaleStepper, wide topbar) | `step_scale` with `{ delta: ±1 }` | recomputed target/effective FTP from the core |
+| `reopen` (standing notice row, cleared badge; NTC-01, BE-11 follow-up) | `reopen_notice` with `{ noticeId }` | snapshot whose open notice has `raisedAtMs = elapsedMs`, `clearsAtMs = raisedAtMs + 8000`; the dialog opens for the new occurrence (a visible announcement's deadline never moves; unknown/resolved id → non-retryable `ErrorDto`) |
 | `End workout` (paused card, LIVE-12 one tap) | `finish_ride` | finalises the ride once and routes to `summary` with the returned `SummaryDto` |
 | `leave` (guarded confirm, PLT-16) | `finish_ride` | same as `End workout`: the ride is saved, never discarded |
 | `ride_summary` (05 / L04 mount) | `ride_summary` | summary recomputed from the stored ride |
@@ -1613,7 +1620,9 @@ updates, wide topbar exit opens it without forwarding), `src/app-live.test.ts`
 not the fixture table — with every ride command in sequence, the wide and
 compact leave guards, cancel keeping the ride, confirm finalising once and
 opening the summary, the session-finished transition and its no-summary
-fallback), `src/fixtures/transport.test.ts` (fixture answers for the ride
-commands), `tests/…` CSS contracts and `e2e/leave.spec.ts` (wide exit →
-dialog → cancel → confirm → summary; compact back request; NFR-63 layout gate
-at 1440 and 390 px).
+fallback, the standing-row `reopen` → one `reopen_notice { noticeId }` and
+the dialog re-opening), `src/fixtures/transport.test.ts` (fixture answers for
+the ride commands, the `standing` set and the `reopen_notice` occurrence),
+`tests/…` CSS contracts and `e2e/leave.spec.ts` (wide exit → dialog → cancel
+→ confirm → summary; compact back request; NFR-63 layout gate at 1440 and
+390 px).

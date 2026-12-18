@@ -100,6 +100,16 @@ pub fn step_scale(state: State<'_, AppState>, delta: i16) -> Result<SessionState
     state.0.step_scale(delta)
 }
 
+/// Reopen the standing notice's announcement as a fresh occurrence (NTC-01).
+/// The JS payload is `{ noticeId }` (Tauri maps it to `notice_id`).
+#[tauri::command]
+pub fn reopen_notice(
+    state: State<'_, AppState>,
+    notice_id: String,
+) -> Result<SessionStateDto, ErrorDto> {
+    state.0.reopen_notice(&notice_id)
+}
+
 #[tauri::command]
 pub fn finish_ride(state: State<'_, AppState>) -> Result<SummaryDto, ErrorDto> {
     state.0.finish_ride()

@@ -40,6 +40,7 @@ import {
   go,
   nextBlock,
   pause,
+  reopenNotice,
   resume,
   rideSummary,
   sessionState,
@@ -611,9 +612,10 @@ export class SbAppShell extends SbElement {
   }
 
   /**
-   * Run one ride-state command (`pause`, `resume`, `next_block`, `step_scale`)
-   * and hand its snapshot straight to the mounted workout screen; the poll
-   * keeps running and its next answer agrees with the command's.
+   * Run one ride-state command (`pause`, `resume`, `next_block`, `step_scale`,
+   * `reopen_notice`) and hand its snapshot straight to the mounted workout
+   * screen; the poll keeps running and its next answer agrees with the
+   * command's.
    */
   private async runRideCommand(run: () => Promise<SessionStateDto>): Promise<void> {
     if (this.#commandBusy) return;
@@ -687,7 +689,7 @@ export class SbAppShell extends SbElement {
   /** The wrapper behind one workout-screen action name, or null if none. */
   private rideCommandFor(
     name: unknown,
-    detail: { delta?: unknown }
+    detail: { delta?: unknown; noticeId?: unknown }
   ): (() => Promise<SessionStateDto>) | null {
     if (this.#mounted !== "workout") return null;
     const actions = Workout.WORKOUT_ACTIONS;
@@ -702,6 +704,14 @@ export class SbAppShell extends SbElement {
         return () => stepScale(scaleDelta(detail.delta, 1));
       case actions.scaleDown:
         return () => stepScale(scaleDelta(detail.delta, -1));
+      case actions.reopen: {
+        // The standing-row tap (NTC-01): the screen re-emits `{ name:
+        // "reopen", noticeId }`; the core reopens the announcement as a new
+        // occurrence and answers with the fresh `raisedAtMs`/`clearsAtMs`.
+        const noticeId = detail.noticeId;
+        if (typeof noticeId !== "string" || noticeId === "") return null;
+        return () => reopenNotice(noticeId);
+      }
       default:
         return null;
     }
@@ -723,11 +733,13 @@ export class SbAppShell extends SbElement {
   private readonly onAction = (event: Event): void => {
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== "object" || detail === null) return;
-    const { name, route, item, controlMode } = detail as {
+    const { name, route, item, controlMode, delta, noticeId } = detail as {
       name?: unknown;
       route?: unknown;
       item?: unknown;
       controlMode?: unknown;
+      delta?: unknown;
+      noticeId?: unknown;
     };
 
     // ---- the BE-06 command surface (UI-22) --------------------------------
@@ -753,7 +765,7 @@ export class SbAppShell extends SbElement {
         void this.runFinish();
         return;
       }
-      const command = this.rideCommandFor(name, detail as { delta?: unknown });
+      const command = this.rideCommandFor(name, { delta, noticeId });
       if (command !== null) {
         void this.runRideCommand(command);
         return;
