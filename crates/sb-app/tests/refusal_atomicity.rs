@@ -15,15 +15,17 @@
 //! * no `Pause`, `Resume`, `ScaleStep` or `NextBlock` row is appended;
 //! * the same refusal at the `RideCore` level leaves the
 //!   setpoint machine's target and state untouched — nothing stays
-//!   `requested` that the trainer never received — and a SIM → ERG switch
-//!   refused at the write keeps the ride in SIM.
+//!   `requested` that the trainer never received — while a SIM → ERG switch
+//!   refused at the write stays in ERG and hands the write to the ordinary
+//!   §9.4 retry ladder (the switch itself is never retried as a mode change).
 
 use sb_app::{
-    AppError, SessionHost, SessionPorts, SessionSettings, SessionSnapshot, WorkoutLibrary,
+    AppError, SessionHost, SessionPorts, SessionSettings, SessionSnapshot, TargetWriteOutcome,
+    WorkoutLibrary,
 };
 use sb_domain::{
-    ControlMode, InterventionKind, RideId, Segment, SegmentKind, SetpointState, Target, TargetSpec,
-    TemplatePart, Watt, WorkoutId, WorkoutTemplate,
+    ControlMode, InterventionKind, Millis, RideId, Segment, SegmentKind, SetpointState, Target,
+    TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
 };
 use sb_ports::{Capabilities, PortError};
 use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
@@ -393,7 +395,7 @@ fn a_refused_write_leaves_the_setpoint_machine_and_pause_rule_untouched() {
 }
 
 #[test]
-fn a_refused_sim_to_erg_switch_keeps_the_ride_in_sim() {
+fn a_refused_sim_to_erg_switch_stays_in_erg_and_runs_the_retry_ladder() {
     let mut trainer = trainer();
     let clock = ManualClock::new(EPOCH_MS);
     // A SIM ride starts with a release; the target stays the displayed
@@ -404,24 +406,56 @@ fn a_refused_sim_to_erg_switch_keeps_the_ride_in_sim() {
     assert_eq!(core.mode(), ControlMode::Sim);
     assert_eq!(core.setpoint().state(), SetpointState::Idle);
 
-    // SIM → ERG is refused at the write: the ride stays in SIM, nothing is
-    // enforced and the setpoint machine keeps its idle reference state.
+    // SIM → ERG is refused at the write: the switch itself is never retried as
+    // a mode change (§8.8) — the ride is in ERG and the refusal runs the
+    // ordinary §9.4 ladder from `retrying` with the identical target.
     trainer.fail_next = Some(PortError::Timeout(2_000));
     let at = core.ride_time(&clock);
-    let refused = core.enter_erg(&mut trainer, watts(200), at).unwrap_err();
-    assert!(matches!(refused, AppError::Port(PortError::Timeout(2_000))));
-    assert_eq!(core.mode(), ControlMode::Sim);
-    assert_eq!(core.setpoint().state(), SetpointState::Idle);
+    let (written, outcome) = core.enter_erg(&mut trainer, watts(200), at).unwrap();
+    assert_eq!(written, watts(200), "the current target stays the target");
+    assert!(
+        matches!(outcome, TargetWriteOutcome::Retrying { .. }),
+        "a transient refusal schedules the ladder: {outcome:?}"
+    );
+    assert_eq!(core.mode(), ControlMode::Erg, "the switch took effect");
+    assert_eq!(core.setpoint().state(), SetpointState::Retrying);
     assert_eq!(core.setpoint().target(), Some(watts(200)));
-    assert!(!core.setpoint().is_enforcing());
+    assert!(core.setpoint().is_enforcing());
+    assert!(
+        trainer.writes.is_empty(),
+        "the refused write is not a write"
+    );
+    assert_eq!(core.retry_due(), Some(Millis::from_millis(500)));
 
-    // The retry switches and enforces the target.
-    let at = core.ride_time(&clock);
+    // Before the backoff elapses nothing is written; once due the identical
+    // target is re-written through the ordinary retry and the ladder ends
+    // with the target in force — no second switch, no second command.
     assert_eq!(
-        core.enter_erg(&mut trainer, watts(200), at).unwrap(),
-        watts(200)
+        core.retry_if_due(&mut trainer, Millis::from_millis(499)),
+        None
+    );
+    assert_eq!(
+        core.retry_if_due(&mut trainer, Millis::from_millis(500)),
+        Some(TargetWriteOutcome::Acknowledged)
+    );
+    assert_eq!(
+        trainer.writes,
+        vec![watts(200)],
+        "the retry wrote the target"
     );
     assert_eq!(core.mode(), ControlMode::Erg);
-    assert_eq!(core.setpoint().state(), SetpointState::Requested);
+    assert_eq!(core.setpoint().state(), SetpointState::Applied);
     assert!(core.setpoint().is_enforcing());
+    assert_eq!(core.retry_due(), None);
+    let attempts = core.setpoint().attempts();
+    assert_eq!(attempts.len(), 2);
+    assert_eq!(
+        attempts[0].write, 1,
+        "the switch write was the initial write"
+    );
+    assert_eq!(
+        attempts[1].write, 2,
+        "the retry was the ladder's first retry"
+    );
+    assert_eq!(attempts[1].target, watts(200), "the identical target");
 }

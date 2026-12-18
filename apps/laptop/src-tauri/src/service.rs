@@ -650,8 +650,11 @@ impl Shell {
     /// optional pre-start override from the pre-ride check (`"erg"` or
     /// `"sim"`, WKT-17); `None` starts in the carried mode of the mode memory.
     /// The mode the ride started in and its source are written to the ride
-    /// header once, at start. An unknown word is refused before anything is
-    /// written and leaves the selection in place for a retry.
+    /// header once, at start, and the same start mode is written to the store
+    /// as the mode memory at that moment (WKT-17: written at Start, not at
+    /// ride end and never by a mid-workout switch). An unknown word is refused
+    /// before anything is written and leaves the selection in place for a
+    /// retry.
     pub fn go(&self, control_mode: Option<&str>) -> Result<SessionStateDto, ErrorDto> {
         let requested = match control_mode {
             Some(word) => Some(ControlMode::parse(word).ok_or_else(|| {
@@ -666,13 +669,29 @@ impl Shell {
             let ShellInner {
                 runtime,
                 host,
+                settings,
                 ride_active,
                 ..
             } = &mut *inner;
-            let mut ports = session_ports(runtime);
-            let snapshot = host
-                .go_with_mode(&mut ports, requested)
-                .map_err(|error| to_error(&error))?;
+            let started = {
+                let mut ports = session_ports(runtime);
+                host.go_with_mode(&mut ports, requested)
+            };
+            let snapshot = started.map_err(|error| to_error(&error))?;
+            // WKT-17: mode memory is what the workout started in. The write
+            // is durable here — before the first ride tick — and no later
+            // event (failure, fallback, mid-workout switch, ride end) touches
+            // it.
+            let start_mode = host
+                .start_mode()
+                .map(|(mode, _)| mode)
+                .unwrap_or(snapshot.control_mode);
+            if start_mode != settings.control_mode {
+                let stored = Settings::new(&mut runtime.log)
+                    .set_control_mode(start_mode)
+                    .map_err(|error| to_error(&error))?;
+                *settings = stored;
+            }
             *ride_active = true;
             session_state(&snapshot)
         };
@@ -798,9 +817,7 @@ impl Shell {
             }
         };
         if requested == NoticeAction::Sim && !self.supports_sim() {
-            return Err(message_error(
-                "the trainer does not expose simulation control (SIM); staying in ERG",
-            ));
+            return Err(message_error(sb_app::SIM_UNSUPPORTED_REASON));
         }
         self.update_ride(|host, ports| host.notice_action(ports, notice_id, requested))
     }
@@ -861,9 +878,7 @@ impl Shell {
             ))
         })?;
         if requested == ControlMode::Sim && !self.supports_sim() {
-            return Err(message_error(
-                "the trainer does not expose simulation control (SIM); staying in ERG",
-            ));
+            return Err(message_error(sb_app::SIM_UNSUPPORTED_REASON));
         }
         self.update_ride(|host, ports| host.set_control_mode(ports, requested))
     }

@@ -58,6 +58,11 @@ use crate::pairing::{Paired, pair_registered};
 use crate::session::{RideCore, TargetWriteOutcome};
 use crate::signals::{RideSignal, SignalTick, SignalTracker};
 
+/// §8.8 rule 5: the refusal of a switch to SIM on a trainer that does not
+/// expose the FTMS simulation control. The ride stays in ERG.
+pub const SIM_UNSUPPORTED_REASON: &str =
+    "the trainer does not expose simulation control (SIM); staying in ERG";
+
 /// The three states the three-tap path moves through (PLT-15).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionState {
@@ -268,6 +273,11 @@ struct RunningWorkout {
     workout_id: WorkoutId,
     name: String,
     description: String,
+    /// The control mode this ride started in and where it came from (WKT-17):
+    /// written once into the ride header at `GO`; a mid-workout switch
+    /// changes the ride's mode, never these.
+    start_mode: ControlMode,
+    start_mode_source: StartModeSource,
     repeat: Option<RepeatControl>,
     /// The notice records of the ride (NTC-01, NTC-04): announcement, 8 s
     /// cooldown, standing state and the transition log.
@@ -632,6 +642,12 @@ pub struct SessionHost {
     erg_policy: ErgPolicy,
     /// Whether control writes may reach a device (DEV-01, DEV-05).
     control_writes: ControlWrites,
+    /// Whether the connected trainer exposes the FTMS simulation control
+    /// (§8.8 rule 5, WKT-18): a trainer that does not refuses the switch to
+    /// SIM with the reason and stays in ERG. `true` until a connect reports
+    /// otherwise, so the no-capability host the slice tests build assumes the
+    /// capability the shell checks for itself.
+    simulation_supported: bool,
     /// The device registry (DEV-05, BE-15): every device the app knows, with
     /// its state from the domain's single state machine, its role and its
     /// metrics. Empty when no device is connected.
@@ -710,6 +726,7 @@ impl SessionHost {
             running: None,
             erg_policy: ErgPolicy::default(),
             control_writes: ControlWrites::Writable,
+            simulation_supported: true,
             devices: DeviceRegistry::new(),
             connection_log: Vec::new(),
             connection_cursors: ConnectionCursors::default(),
@@ -752,6 +769,7 @@ impl SessionHost {
                     .unwrap_or(sb_ports::READ_ONLY_TRAINER_REASON),
             )
         };
+        self.simulation_supported = capabilities.simulation;
     }
 
     /// Whether the paired trainer accepts control writes (DEV-01).
@@ -1337,6 +1355,7 @@ impl SessionHost {
                         .unwrap_or(READ_ONLY_TRAINER_REASON),
                 )
             };
+            self.simulation_supported = capabilities.simulation;
         }
 
         // Re-apply the last target (DEV-07, ERG-01): the setpoint target in
@@ -1447,6 +1466,15 @@ impl SessionHost {
 
     pub fn settings(&self) -> SessionSettings {
         self.settings.clone()
+    }
+
+    /// The control mode the running ride started in and where it came from
+    /// (WKT-17, `carried` or `override`): `None` before `GO`. A mid-workout
+    /// switch changes the ride, never what the workout started in.
+    pub fn start_mode(&self) -> Option<(ControlMode, StartModeSource)> {
+        self.running
+            .as_ref()
+            .map(|running| (running.start_mode, running.start_mode_source))
     }
 
     pub fn library(&self) -> &WorkoutLibrary {
@@ -1638,6 +1666,8 @@ impl SessionHost {
                     workout_id: selected.template.id,
                     name: selected.template.name,
                     description: selected.template.description,
+                    start_mode,
+                    start_mode_source,
                     repeat,
                     notice_book: NoticeBook::new(),
                     fault_cursor: 0,
@@ -1649,6 +1679,12 @@ impl SessionHost {
                     reconnect_attempts: Vec::new(),
                 });
                 self.state = SessionState::Running;
+                // WKT-17: mode memory is what the workout started in. The
+                // host's carried mode follows the start mode at Start; a
+                // mid-workout switch writes no memory. The shell persists the
+                // same value through `SettingsPort` at this moment (durable
+                // before the first ride tick, never at ride end).
+                self.settings.control_mode = start_mode;
                 self.connection_log.clear();
                 self.connection_persisted = 0;
                 self.connection_cursors =
@@ -2032,24 +2068,41 @@ impl SessionHost {
     ///
     /// ERG → SIM sends one release and stops writing setpoints; the target
     /// stays on the snapshot as a reference and nothing is enforced. SIM →
-    /// ERG writes the target the plan calls for at this moment — resolved
-    /// against the effective FTP in force (WKT-19) — and holds it; while
-    /// paused that write is the 20 % hold and the full target returns on
-    /// resume. Both directions append one `ModeSwitch` intervention (ride
-    /// time and block index) and leave the clock, the record, the plan and
-    /// the ride's stored start mode untouched. A no-op request (the mode
-    /// already in force) writes nothing and records nothing.
+    /// ERG writes the target the plan calls for at this moment — the block's
+    /// momentary target resolved against the effective FTP in force (WKT-19),
+    /// so a switch inside a ramp writes the ramp's current wattage and never
+    /// resets its elapsed position (§8.8 rule 1) — and holds it; while paused
+    /// that write is the 20 % hold and the full target returns on resume.
+    ///
+    /// The switch itself is never retried as a mode change (§8.8): a SIM → ERG
+    /// write that was not taken leaves the ride in ERG through the ordinary
+    /// §9.4 retry ladder, which the next ticks drive (the refusal is in the
+    /// setpoint log and the §9.7 notice follows once the machine reaches
+    /// `advisory`/`warned`). Both directions append one `ModeSwitch`
+    /// intervention (ride time and block index) and leave the clock, the
+    /// record, the plan, the stored start mode and the mode memory untouched.
+    /// A no-op request (the mode already in force) writes nothing and records
+    /// nothing.
+    ///
+    /// §8.8 rule 5 is checked here, not assumed: a trainer without the
+    /// simulation control refuses SIM and stays in ERG; a read-only (or
+    /// absent) trainer cannot enter ERG at all. Neither refusal changes the
+    /// mode or records an intervention.
     pub fn set_control_mode(
         &mut self,
         ports: &mut SessionPorts<'_>,
         mode: ControlMode,
     ) -> Result<SessionSnapshot, AppError> {
         let state = self.state;
+        let simulation_supported = self.simulation_supported;
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "switch the control mode"));
         };
         if running.ride.mode() == mode {
             return Ok(self.snapshot(ports));
+        }
+        if mode == ControlMode::Sim && !simulation_supported {
+            return Err(sb_ports::PortError::Unsupported(SIM_UNSUPPORTED_REASON).into());
         }
         let at = running.ride.ride_time(ports.clock);
         match mode {
@@ -2058,13 +2111,20 @@ impl SessionHost {
                 running.last_written = None;
             }
             ControlMode::Erg => {
-                let Some(block) = running.plan.block(running.block_index) else {
+                if let Some(reason) = running.ride.read_only_reason() {
+                    return Err(sb_ports::PortError::Unsupported(reason).into());
+                }
+                let Some(target) = running.momentary_target_at(at) else {
                     return Err(DomainError::EmptyTemplate.into());
                 };
-                let target = running.scale.resolve_spec(&block.target)?.start();
-                let written = running.ride.enter_erg(ports.trainer, target, at)?;
-                running.last_written = Some(written);
-                running.last_executed = Some(written);
+                let (written, outcome) = running.ride.enter_erg(ports.trainer, target, at)?;
+                // Only an acknowledged write is written to the trainer; a
+                // refused one stays pending on the §9.4 ladder. `last_executed`
+                // moves to the target either way so the next tick does not
+                // treat the switch as a fresh, un-asked-for target change.
+                running.last_written =
+                    matches!(outcome, TargetWriteOutcome::Acknowledged).then_some(written);
+                running.last_executed = Some(target);
             }
         }
         let block_index = u32::try_from(running.block_index).unwrap_or(u32::MAX);
@@ -2218,6 +2278,7 @@ impl SessionHost {
         action: NoticeAction,
     ) -> Result<SessionSnapshot, AppError> {
         let state = self.state;
+        let simulation_supported = self.simulation_supported;
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "act on a notice"));
         };
@@ -2233,6 +2294,11 @@ impl SessionHost {
             .is_some_and(|slots| slots.contains(&action));
         if !actionable {
             return Err(AppError::NoticeNotActionable(notice_id.to_owned()));
+        }
+        if action == NoticeAction::Sim && !simulation_supported {
+            // §8.8 rule 5: the notice's `Sim` slot makes the same switch and
+            // meets the same capability check.
+            return Err(sb_ports::PortError::Unsupported(SIM_UNSUPPORTED_REASON).into());
         }
 
         match action {

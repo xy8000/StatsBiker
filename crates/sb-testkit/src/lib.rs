@@ -43,6 +43,9 @@ pub struct FakeTrainer {
     pub control_requests: usize,
     pub samples: VecDeque<SampleTick>,
     pub fail_next: Option<PortError>,
+    /// Scripted `release` failures: the next `release()` returns the error
+    /// without counting a release (WKT-18, §8.8 ERG → SIM refusal path).
+    pub fail_next_release: Option<PortError>,
     pub connected: Option<DeviceId>,
     pub state: Option<DeviceState>,
     /// Read-only sensors the fake advertises beside its trainer (DEV-02,
@@ -197,6 +200,9 @@ impl TrainerPort for FakeTrainer {
     }
 
     fn release(&mut self) -> Result<(), PortError> {
+        if let Some(error) = self.fail_next_release.take() {
+            return Err(error);
+        }
         if !self.capabilities.control {
             return Err(self.read_only_error());
         }

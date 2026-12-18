@@ -41,8 +41,8 @@ pub use devices::{
 };
 pub use error::AppError;
 pub use flow::{
-    PreRideView, SessionHost, SessionPorts, SessionSettings, SessionSnapshot, SessionState,
-    WorkoutFlow,
+    PreRideView, SIM_UNSUPPORTED_REASON, SessionHost, SessionPorts, SessionSettings,
+    SessionSnapshot, SessionState, WorkoutFlow,
 };
 pub use library::{
     LibraryListing, LibrarySlot, RepeatControl, SLOT_MINUTES, WorkoutLibrary, WorkoutRow,

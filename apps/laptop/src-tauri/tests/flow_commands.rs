@@ -423,6 +423,113 @@ fn go_requesting_the_carried_mode_is_recorded_as_carried() {
 }
 
 #[test]
+fn the_start_mode_memory_round_trips_through_settings_across_restarts() {
+    let (dir, shell, _clock) = world("mode-memory", SLOW_TICK);
+    shell.pair_trainer(50).expect("the simulator pairs");
+
+    // A fresh store carries ERG on the pre-start view (WKT-17 mode memory).
+    let chosen = shell
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose");
+    assert_eq!(chosen.control_mode, "erg");
+
+    // A ride that STARTS in ERG, is switched to SIM mid-workout and finishes
+    // in SIM: the memory is what the workout started in (WKT-17, §8.8 rule 4).
+    let running = shell.go(None).expect("GO starts in the carried ERG");
+    assert_eq!(running.control_mode, "erg");
+    let ride_id = RideId::new(running.ride_id.expect("GO opens the ride")).unwrap();
+    let sim = shell.set_control_mode("sim").expect("the switch to SIM");
+    assert_eq!(sim.control_mode, "sim");
+    let _ = shell.finish_ride().expect("the ride finishes");
+    let after = shell
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("the next pre-start view");
+    assert_eq!(
+        after.control_mode, "erg",
+        "a mid-workout switch never rewrites the mode memory"
+    );
+    // The stored ride kept what it started in as well.
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&ride_id)
+        .expect("the ride record reads back")
+        .expect("the ride is stored");
+    assert_eq!(record.header.start_mode, ControlMode::Erg);
+    assert_eq!(record.header.start_mode_source, StartModeSource::Carried);
+    drop(shell);
+
+    // The memory survives the restart: the reopened shell carries ERG and its
+    // remembered trainer reconnects without a pairing call (BE-17).
+    let reopened = Shell::from_runtime(
+        runtime_in(&dir, Arc::new(ManualClock::new(EPOCH_MS + 60_001))),
+        SLOW_TICK,
+    )
+    .expect("reopen");
+    let home = reopened.home_state().expect("home reads");
+    assert_eq!(home.devices.len(), 1, "the remembered trainer reconnects");
+    assert!(home.devices[0].ready);
+    let chosen = reopened
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose after reopen");
+    assert_eq!(chosen.control_mode, "erg");
+
+    // A one-tap override at Start writes SIM at Start, not at ride end.
+    let running = reopened.go(Some("sim")).expect("GO with the SIM override");
+    assert_eq!(running.control_mode, "sim");
+    assert!(running.ride_id.is_some(), "GO opens the ride");
+    // The memory is already durable while the ride is still running: read it
+    // back through a fresh store handle in the middle of the ride.
+    {
+        let mut store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+        let stored = sb_app::Settings::new(&mut store)
+            .load()
+            .expect("settings load");
+        assert_eq!(
+            stored.control_mode,
+            ControlMode::Sim,
+            "WKT-17: written at Start, durable before the ride ends"
+        );
+    }
+    // Switching back to ERG mid-workout does not rewrite the memory either.
+    let erg = reopened.set_control_mode("erg").expect("the switch to ERG");
+    assert_eq!(erg.control_mode, "erg");
+    let _ = reopened.finish_ride().expect("the ride finishes");
+    drop(reopened);
+
+    // Second restart: the memory is SIM (what the ride started in), and the
+    // next ride started in the carried mode records SIM with source carried.
+    let again = Shell::from_runtime(
+        runtime_in(&dir, Arc::new(ManualClock::new(EPOCH_MS + 120_002))),
+        SLOW_TICK,
+    )
+    .expect("reopen again");
+    let chosen = again
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose after the second restart");
+    assert_eq!(
+        chosen.control_mode, "sim",
+        "the memory is what the ride started in"
+    );
+    let running = again.go(None).expect("GO starts in the carried SIM");
+    assert_eq!(running.control_mode, "sim");
+    assert!(!running.enforcing, "SIM enforces no target");
+    assert_eq!(
+        running.written_target_w, None,
+        "GO in SIM writes no first target"
+    );
+    let ride_id = RideId::new(running.ride_id.expect("GO opens the ride")).unwrap();
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&ride_id)
+        .expect("the ride record reads back")
+        .expect("the ride is stored");
+    assert_eq!(record.header.start_mode, ControlMode::Sim);
+    assert_eq!(record.header.start_mode_source, StartModeSource::Carried);
+    let _ = again.finish_ride();
+    again.shutdown();
+}
+
+#[test]
 fn the_mid_workout_switch_releases_on_sim_and_reapplies_the_target_on_erg() {
     let (dir, shell, clock) = world("mode-switch", SLOW_TICK);
     shell.pair_trainer(50).expect("the simulator pairs");

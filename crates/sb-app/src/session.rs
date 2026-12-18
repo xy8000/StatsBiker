@@ -205,6 +205,10 @@ impl RideCore {
         trainer.release()?;
         self.setpoint = next;
         self.retry_due = None;
+        // The trainer answered the release: control permission is held and
+        // the device answers (C2, §9.7), so a later refusal classifies
+        // recoverable and runs the ladder.
+        self.control_ready = true;
         self.mode = ControlMode::Sim;
         Ok(())
     }
@@ -228,46 +232,41 @@ impl RideCore {
     /// (resolved against the effective FTP in force, WKT-19) is written and
     /// held; the machine re-enters `requested` with it. While paused the ERG
     /// hold is the 20 % step-down and the full target returns on resume
-    /// (LIVE-12). Returns the value written.
+    /// (LIVE-12). Returns the value written and what the write did.
+    ///
+    /// The switch itself is never retried as a mode change (§8.8): the ride
+    /// is in ERG once this returns. A write that was not taken runs the
+    /// ordinary §9.4 retry policy — the refusal lands in the attempt log, a
+    /// transient refusal schedules the identical retry on `retry_due` and a
+    /// permanent (or unrecoverable) refusal leaves the machine `warned` so
+    /// the §9.7 notice follows on the next sync. A read-only or absent
+    /// trainer is refused by the caller before the switch (§8.8 rule 5: a
+    /// read-only trainer cannot enter ERG at all).
     pub fn enter_erg(
         &mut self,
         trainer: &mut dyn TrainerPort,
         target: Watt,
         at: Millis,
-    ) -> Result<Watt, AppError> {
+    ) -> Result<(Watt, TargetWriteOutcome), AppError> {
         let written = if self.pause.is_paused() {
             // `command` lifts the SIM diversion and sets the target; the
             // pause machinery then keeps the machine diverted until resume.
-            // The transition is committed only once the trainer took the
-            // hold: a refused write leaves the machine as it was.
+            // The diversion is committed before the attempt so the refusal
+            // runs through the same fault path as any ERG write.
             let mut next = self.setpoint.clone();
             next.command(target)?;
             next.pause();
-            let held = stepped_down(target);
-            match trainer.set_target(held) {
-                Ok(_) => {
-                    next.record_attempt(at, held, AttemptOutcome::Acknowledged);
-                    self.setpoint = next;
-                    self.retry_due = None;
-                    self.control_ready = true;
-                    self.monitor.on_target_acknowledged(at, held);
-                    held
-                }
-                Err(error) => {
-                    self.setpoint
-                        .record_attempt(at, held, refusal_outcome(&error));
-                    if is_link_error(&error) {
-                        self.control_ready = false;
-                    }
-                    return Err(error.into());
-                }
-            }
+            self.setpoint = next;
+            stepped_down(target)
         } else {
-            self.write_target(trainer, target, at)?;
+            self.setpoint.command(target)?;
+            self.monitor.on_target_command(at, target);
+            self.retry_due = None;
             target
         };
         self.mode = ControlMode::Erg;
-        Ok(written)
+        let outcome = self.attempt(trainer, written, at, false);
+        Ok((written, outcome))
     }
 
     /// Write the ride's immutable header row once the ride is actually
