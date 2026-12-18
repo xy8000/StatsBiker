@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use rusqlite::{Connection, params};
 use sb_adapter_store::{DATABASE_FILE_NAME, SqliteStore};
 use sb_domain::{
-    ControlMode, DeviceId, DeviceRole, EndedBy, GapCause, InterventionKind, Metric, Millis,
-    RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap, RideHeader, RideId, RideIntervention, Sample,
-    SourceId, StartModeSource, Watt, ZONE_MODEL,
+    AttemptOutcome, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, EndedBy, GapCause,
+    InterventionKind, Metric, Millis, RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap, RideHeader,
+    RideId, RideIntervention, Sample, SetpointAttempt, SourceId, StartModeSource, Watt, ZONE_MODEL,
 };
 use sb_ports::{PortError, RideLogPort};
 use sb_testkit::ride_log_port_contract;
@@ -421,7 +421,7 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 7, "migrations 1 to 7 are recorded in user_version");
+    assert_eq!(version, 8, "migrations 1 to 8 are recorded in user_version");
 
     let expected_headers = [
         ("ride_id", "TEXT"),
@@ -719,7 +719,7 @@ fn migration_3_widens_the_check_and_preserves_rows_index_and_triggers() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 7,
+        version, 8,
         "the migration-2 database was carried past 3 to the current schema"
     );
     let index: i64 = raw
@@ -834,7 +834,7 @@ fn migration_4_adds_the_speed_column_and_keeps_existing_rows() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 7);
+    assert_eq!(version, 8);
     let err = raw
         .execute(
             "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, speed_kmh) \
@@ -1013,7 +1013,7 @@ fn migration_5_adds_source_priority_and_the_source_switch_kind() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 7);
+    assert_eq!(version, 8);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1266,7 +1266,7 @@ fn migration_7_adds_the_insert_only_ride_gaps_table() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 7);
+    assert_eq!(version, 8);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1313,4 +1313,131 @@ fn migration_7_adds_the_insert_only_ride_gaps_table() {
         )
         .expect_err("an unknown cause is refused by the CHECK");
     assert!(err.to_string().contains("CHECK constraint failed"), "{err}");
+}
+
+/// BE-20: migration 8 adds the insert-only `ride_connection_log` table; a
+/// database written before it keeps its ride record and gains an empty log,
+/// and the new rows round-trip through a reopen.
+#[test]
+fn migration_8_adds_the_insert_only_ride_connection_log_table() {
+    let dir = TempDir::new("mig8");
+    let path = db_path(&dir);
+    let ride = ride_id();
+    {
+        let raw = Connection::open(&path).unwrap();
+        raw.execute_batch(concat!(
+            include_str!("../migrations/0001_settings.sql"),
+            "\n",
+            include_str!("../migrations/0002_ride_record.sql"),
+            "\n",
+            include_str!("../migrations/0003_intervention_step_count.sql"),
+            "\n",
+            include_str!("../migrations/0004_sample_speed.sql"),
+            "\n",
+            include_str!("../migrations/0005_source_priority_and_source_switch.sql"),
+            "\n",
+            include_str!("../migrations/0006_remembered_devices.sql"),
+            "\n",
+            include_str!("../migrations/0007_ride_gaps.sql"),
+        ))
+        .unwrap();
+        raw.execute(
+            "INSERT INTO ride_headers (ride_id, schema_version, started_at_ms, base_ftp_w, \
+             start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
+             start_mode_source) VALUES (?1, 1, 1766000000000, 250, 5, 0, 255, ?2, NULL, 'sim', \
+             'override')",
+            params![ride.as_str(), ZONE_MODEL],
+        )
+        .unwrap();
+        raw.execute(
+            "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, power_w, \
+             cadence_rpm, heart_rate_bpm) VALUES (?1, 1, 0, 'kickr', 'power', 200, 90, 150)",
+            [ride.as_str()],
+        )
+        .unwrap();
+        raw.pragma_update(None, "user_version", 7).unwrap();
+    }
+
+    let mut store = SqliteStore::open(&path).unwrap();
+    let record = store.read_record(&ride).unwrap().expect("ride kept");
+    assert!(
+        record.connection_log.is_empty(),
+        "an older ride has no connection-log rows"
+    );
+    let entry = ConnectionLogEntry::from_setpoint_attempt(&SetpointAttempt {
+        at: Millis::from_millis(1_000),
+        target: watts(200),
+        write: 1,
+        outcome: AttemptOutcome::Refused {
+            code: Some(4),
+            permanent: true,
+        },
+    });
+    store.append_connection_entry(&ride, &entry).unwrap();
+    // A reopen reads the same typed row back.
+    drop(store);
+    let store = SqliteStore::open(&path).unwrap();
+    assert_eq!(
+        store.read_record(&ride).unwrap().unwrap().connection_log,
+        vec![entry],
+        "a connection-log row appends after the migration and survives a reopen"
+    );
+
+    let raw = Connection::open(&path).unwrap();
+    let version: i64 = raw
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 8);
+    let index: i64 = raw
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
+             AND name = 'ride_connection_log_by_ride' AND tbl_name = 'ride_connection_log'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(index, 1, "the by-ride connection-log index exists");
+    let mut stmt = raw
+        .prepare(
+            "SELECT name FROM sqlite_schema WHERE type = 'trigger' \
+             AND tbl_name = 'ride_connection_log' ORDER BY name",
+        )
+        .unwrap();
+    let triggers: Vec<String> = stmt
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(|row| row.unwrap())
+        .collect();
+    assert_eq!(
+        triggers,
+        vec![
+            "ride_connection_log_no_delete".to_string(),
+            "ride_connection_log_no_update".to_string(),
+        ],
+        "the connection log is insert-only (ADR-0004)"
+    );
+    // The schema refuses an unknown kind at the CHECK level.
+    let err = raw
+        .execute(
+            "INSERT INTO ride_connection_log (ride_id, at_ms, kind, fields) \
+             VALUES (?1, 1000, 'cosmic', 'x=y')",
+            [ride.as_str()],
+        )
+        .expect_err("an unknown kind is refused by the CHECK");
+    assert!(err.to_string().contains("CHECK constraint failed"), "{err}");
+    // And the triggers refuse UPDATE and DELETE.
+    let err = raw
+        .execute(
+            "UPDATE ride_connection_log SET at_ms = 2000 WHERE ride_id = ?1",
+            [ride.as_str()],
+        )
+        .expect_err("an update is refused by the trigger");
+    assert!(err.to_string().contains("insert-only"), "{err}");
+    let err = raw
+        .execute(
+            "DELETE FROM ride_connection_log WHERE ride_id = ?1",
+            [ride.as_str()],
+        )
+        .expect_err("a delete is refused by the trigger");
+    assert!(err.to_string().contains("insert-only"), "{err}");
 }

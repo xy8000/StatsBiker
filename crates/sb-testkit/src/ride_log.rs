@@ -8,9 +8,11 @@
 //! builds a fresh log so the checks do not depend on order.
 
 use sb_domain::{
-    ControlMode, DeviceId, DeviceRole, EndedBy, GapCause, InterventionKind, Metric, Millis,
-    RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap, RideHeader, RideId, RideIntervention, Sample,
-    SourceId, StartModeSource, Watt, ZONE_MODEL,
+    AttemptOutcome, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, DeviceState, EndedBy,
+    Fault, FaultClass, FaultEvent, GapCause, InterventionKind, Metric, Millis, NoticeLogEntry,
+    NoticeLogEvent, RIDE_RECORD_SCHEMA_VERSION, ReconnectAttempt, ReconnectOutcome, ResolutionBy,
+    RideDevice, RideGap, RideHeader, RideId, RideIntervention, Sample, SetpointAttempt, SourceId,
+    StartModeSource, Watt, ZONE_MODEL,
 };
 use sb_ports::{PortError, RideLogPort};
 
@@ -112,6 +114,18 @@ pub fn ride_log_port_contract(mut fresh: impl FnMut() -> Box<dyn RideLogPort>) {
                 ),
             ),
             "gap before open_ride",
+        );
+        assert_store_error(
+            log.append_connection_entry(
+                &ride,
+                &ConnectionLogEntry::device(
+                    Millis::ZERO,
+                    DeviceId::new("kickr"),
+                    DeviceState::Idle,
+                    DeviceState::Scanning,
+                ),
+            ),
+            "connection-log row before open_ride",
         );
         assert_store_error(log.finalise(&ride), "finalise before open_ride");
     }
@@ -316,6 +330,97 @@ pub fn ride_log_port_contract(mut fresh: impl FnMut() -> Box<dyn RideLogPort>) {
             log.read_record(&ride).unwrap().unwrap().gaps.len(),
             3,
             "the refused gap wrote no row"
+        );
+    }
+
+    // 7. Connection-log rows round-trip through the record beside the samples,
+    //    projected from the state machines' events (DEV-10, ERG-04, BE-20).
+    {
+        let mut log = fresh();
+        let ride = ride_id();
+        log.open_ride(&header()).unwrap();
+        log.append(&ride, &[sample(1), sample(2)]).unwrap();
+
+        let device = DeviceId::new("kickr");
+        let entries = vec![
+            ConnectionLogEntry::device(
+                Millis::from_millis(250),
+                device.clone(),
+                DeviceState::Connecting,
+                DeviceState::Ready,
+            ),
+            ConnectionLogEntry::from_setpoint_attempt(&SetpointAttempt {
+                at: Millis::from_millis(1_000),
+                target: watts(200),
+                write: 1,
+                outcome: AttemptOutcome::Refused {
+                    code: Some(2),
+                    permanent: true,
+                },
+            }),
+            ConnectionLogEntry::from_fault_event(&FaultEvent::Detected {
+                at: Millis::from_millis(1_500),
+                fault: Fault::WriteTimeout,
+                class: FaultClass::Transient,
+                target: watts(200),
+                measured_w: Some(watts(150)),
+            }),
+            ConnectionLogEntry::from_notice_log_entry(&NoticeLogEntry {
+                at: Millis::from_millis(2_000),
+                notice_id: "erg-write_timeout-1".to_owned(),
+                event: NoticeLogEvent::AnnouncementCleared,
+            }),
+            ConnectionLogEntry::from_fault_event(&FaultEvent::Resolved {
+                at: Millis::from_millis(3_000),
+                fault: Fault::WriteTimeout,
+                by: ResolutionBy::System,
+            }),
+            ConnectionLogEntry::from_reconnect_attempt(&ReconnectAttempt {
+                device,
+                attempt: 2,
+                at: Millis::from_millis(4_000),
+                delay_ms: 2_000,
+                outcome: ReconnectOutcome::Failed { permanent: false },
+                control_reacquired: false,
+                target_reapplied: None,
+            }),
+        ];
+        for entry in &entries {
+            log.append_connection_entry(&ride, entry)
+                .expect("a connection-log row appends");
+        }
+        // The rows never touch the sample sequence.
+        log.append(&ride, &[sample(3)]).unwrap();
+        let record = log.read_record(&ride).unwrap().expect("stored record");
+        assert_eq!(
+            record.connection_log, entries,
+            "the connection log round-trips every kind in order"
+        );
+        assert_eq!(
+            record.samples.iter().map(|s| s.seq).collect::<Vec<_>>(),
+            vec![1, 2, 3],
+            "a connection-log row is not a sample"
+        );
+
+        // A negative timestamp is refused and writes nothing.
+        let negative = ConnectionLogEntry::device(
+            Millis::from_millis(-1),
+            DeviceId::new("kickr"),
+            DeviceState::Idle,
+            DeviceState::Scanning,
+        );
+        assert_store_error(
+            log.append_connection_entry(&ride, &negative),
+            "a negative connection-log timestamp",
+        );
+        assert_eq!(
+            log.read_record(&ride)
+                .unwrap()
+                .unwrap()
+                .connection_log
+                .len(),
+            entries.len(),
+            "the refused row wrote nothing"
         );
     }
 }

@@ -10,10 +10,10 @@
 
 use rusqlite::{OptionalExtension, Transaction, params};
 use sb_domain::{
-    ControlMode, DeviceId, DeviceRole, EndedBy, GapCause, InterventionKind, Metric, Millis,
-    RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap, RideHeader, RideId, RideIntervention,
-    RideRecord, SCALE_MAX_N, SCALE_MIN_N, SCALE_STEP_MAX_D, SCALE_STEP_MIN_D, Sample, SourceId,
-    StartModeSource, Watt,
+    ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, EndedBy, GapCause, InterventionKind,
+    Metric, Millis, RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap, RideHeader, RideId,
+    RideIntervention, RideRecord, SCALE_MAX_N, SCALE_MIN_N, SCALE_STEP_MAX_D, SCALE_STEP_MIN_D,
+    Sample, SourceId, StartModeSource, Watt,
 };
 use sb_ports::{Committed, Finalised, PortError, RideLogPort};
 
@@ -54,6 +54,12 @@ const INSERT_GAP: &str = "INSERT INTO ride_gaps (ride_id, source_device_id, sour
 
 const SELECT_GAP: &str = "SELECT source_device_id, source_metric, start_ms, end_ms, cause, \
      expected_period_ms FROM ride_gaps WHERE ride_id = ?1 ORDER BY id";
+
+const INSERT_CONNECTION_ENTRY: &str =
+    "INSERT INTO ride_connection_log (ride_id, at_ms, kind, fields) VALUES (?1, ?2, ?3, ?4)";
+
+const SELECT_CONNECTION_ENTRY: &str =
+    "SELECT at_ms, kind, fields FROM ride_connection_log WHERE ride_id = ?1 ORDER BY id";
 
 fn corrupt(column: &str, value: impl std::fmt::Display) -> PortError {
     PortError::Store(format!("corrupt ride record {column}: {value}"))
@@ -265,6 +271,34 @@ impl SqliteStore {
         let mut out = Vec::new();
         for row in rows {
             out.push(row.map_err(db_error)?.into_gap()?);
+        }
+        Ok(out)
+    }
+
+    fn read_connection_log(&self, ride: &RideId) -> Result<Vec<ConnectionLogEntry>, PortError> {
+        let mut stmt = self
+            .conn()
+            .prepare(SELECT_CONNECTION_ENTRY)
+            .map_err(db_error)?;
+        let rows = stmt
+            .query_map([ride.as_str()], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(db_error)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (at_ms, kind, fields) = row.map_err(db_error)?;
+            let entry =
+                ConnectionLogEntry::from_stored_parts(at_ms, &kind, &fields).ok_or_else(|| {
+                    PortError::Store(format!(
+                        "corrupt ride record ride_connection_log: {kind} row {fields:?}"
+                    ))
+                })?;
+            out.push(entry);
         }
         Ok(out)
     }
@@ -795,6 +829,12 @@ fn record_hash(record: &RideRecord) -> String {
         h.str("gap_cause", gap.cause.word());
         h.i64("gap_period", gap.expected_period_ms);
     }
+    h.u64("connection_log_count", record.connection_log.len() as u64);
+    for entry in &record.connection_log {
+        h.i64("connection_at", entry.at.as_millis());
+        h.str("connection_kind", entry.kind());
+        h.str("connection_fields", &entry.fields_line());
+    }
     format!("fnv1a64:{:016x}", h.finish())
 }
 
@@ -1056,6 +1096,30 @@ impl RideLogPort for SqliteStore {
         Ok(())
     }
 
+    fn append_connection_entry(
+        &mut self,
+        ride: &RideId,
+        entry: &ConnectionLogEntry,
+    ) -> Result<(), PortError> {
+        if !self.ride_is_opened(ride)? {
+            return Err(not_opened(ride));
+        }
+        let at_ms = entry.at.as_millis();
+        if at_ms < 0 {
+            return Err(PortError::Store(format!(
+                "invalid connection log entry: at_ms {at_ms} is negative"
+            )));
+        }
+        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        tx.execute(
+            INSERT_CONNECTION_ENTRY,
+            params![ride.as_str(), at_ms, entry.kind(), entry.fields_line(),],
+        )
+        .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
+        Ok(())
+    }
+
     fn last_committed(&self, ride: &RideId) -> Result<Option<u64>, PortError> {
         let opened = self
             .conn()
@@ -1115,11 +1179,13 @@ impl RideLogPort for SqliteStore {
         let interventions = self.read_interventions(ride)?;
         let samples = self.read(ride)?;
         let gaps = self.read_gaps(ride)?;
+        let connection_log = self.read_connection_log(ride)?;
         Ok(Some(RideRecord {
             header,
             interventions,
             samples,
             gaps,
+            connection_log,
         }))
     }
 

@@ -15,8 +15,10 @@ pub mod trainer;
 
 use std::collections::VecDeque;
 
+use sb_domain::{
+    ConnectionLogEntry, RideGap, RideHeader, RideId, RideIntervention, RideRecord, Sample,
+};
 use sb_domain::{DeviceId, DeviceState, Millis, SourceId, Watt};
-use sb_domain::{RideGap, RideHeader, RideId, RideIntervention, RideRecord, Sample};
 use sb_ports::{
     Ack, Capabilities, ClockPort, Committed, DiscoveredTrainer, Finalised, MissingCharacteristics,
     PortError, READ_ONLY_TRAINER_REASON, RideLogPort, SampleTick, TrainerPort,
@@ -233,6 +235,8 @@ pub struct InMemoryLog {
     pub samples: Vec<(RideId, Vec<Sample>)>,
     /// The gap marks appended per ride, in append order (BE-19, DEV-06).
     pub gaps: Vec<(RideId, RideGap)>,
+    /// The connection-log rows appended per ride, in append order (BE-20).
+    pub connection_entries: Vec<(RideId, ConnectionLogEntry)>,
 }
 
 impl InMemoryLog {
@@ -316,6 +320,24 @@ impl RideLogPort for InMemoryLog {
         Ok(())
     }
 
+    fn append_connection_entry(
+        &mut self,
+        ride: &RideId,
+        entry: &ConnectionLogEntry,
+    ) -> Result<(), PortError> {
+        if self.header(ride).is_none() {
+            return Err(PortError::Store(format!("ride {ride} is not opened")));
+        }
+        if entry.at.as_millis() < 0 {
+            return Err(PortError::Store(format!(
+                "invalid connection log entry: at_ms {} is negative",
+                entry.at.as_millis()
+            )));
+        }
+        self.connection_entries.push((ride.clone(), entry.clone()));
+        Ok(())
+    }
+
     fn last_committed(&self, ride: &RideId) -> Result<Option<u64>, PortError> {
         Ok(self.last_seq(ride))
     }
@@ -340,11 +362,18 @@ impl RideLogPort for InMemoryLog {
             .filter(|(id, _)| id == ride)
             .map(|(_, gap)| gap.clone())
             .collect();
+        let connection_log = self
+            .connection_entries
+            .iter()
+            .filter(|(id, _)| id == ride)
+            .map(|(_, entry)| entry.clone())
+            .collect();
         Ok(Some(RideRecord {
             header: header.clone(),
             interventions,
             samples: self.ride_samples(ride).to_vec(),
             gaps,
+            connection_log,
         }))
     }
 

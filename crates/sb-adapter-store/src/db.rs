@@ -12,8 +12,9 @@
 //! ADR-0009), migration 5 (the per-metric `source_priority` table and the
 //! `source_switch` intervention of BE-16), migration 6 (the
 //! `remembered_devices` table of BE-17) and migration 7 (the insert-only
-//! `ride_gaps` table of BE-19); BE-24 adds planned entries with a later
-//! migration. Each is a new numbered `migrations/NNNN_*.sql` file plus an
+//! `ride_gaps` table of BE-19); migration 8 adds the insert-only
+//! `ride_connection_log` table of BE-20. BE-24 adds planned entries with a
+//! later migration. Each is a new numbered `migrations/NNNN_*.sql` file plus an
 //! entry in [`MIGRATIONS`]. A shipped migration is never edited.
 //!
 //! PLT-09's full migration surface is v0.4; the runner here is the minimal v0.1
@@ -65,6 +66,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 7,
         sql: include_str!("../migrations/0007_ride_gaps.sql"),
+    },
+    Migration {
+        version: 8,
+        sql: include_str!("../migrations/0008_ride_connection_log.sql"),
     },
 ];
 

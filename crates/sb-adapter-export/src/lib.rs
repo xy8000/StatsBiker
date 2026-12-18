@@ -10,6 +10,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod connection_log;
+
 use sb_domain::{Metric, Sample};
 use sb_ports::PortError;
 

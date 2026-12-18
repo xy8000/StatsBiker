@@ -114,7 +114,7 @@ TABLE: dict[str, dict] = {
         "layer": 4,
         "internal": {
             "sb-domain", "sb-ports", "sb-app", "sb-ipc",
-            "sb-adapter-store", "sb-adapter-ble", "sb-adapter-sim",
+            "sb-adapter-store", "sb-adapter-export", "sb-adapter-ble", "sb-adapter-sim",
         },
         "external": {"tauri", "tauri-build"},
         "banned": ["btleplug"],

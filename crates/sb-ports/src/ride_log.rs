@@ -20,7 +20,10 @@
 //! NFR-06) are append-only rows of their own: a [`RideGap`] with source,
 //! `start`, `end`, cause and expected period, written when the silence closes
 //! and read back in [`RideLogPort::read_record`] — never a synthetic sample
-//! and never an edit of the samples around it. There is no update and no
+//! and never an edit of the samples around it. The connection log (DEV-10,
+//! ERG-04, BE-20) is likewise append-only rows of [`ConnectionLogEntry`],
+//! projected from the state machines' own event lists and written through the
+//! ride record. There is no update and no
 //! delete: a correction would be a new record (ADR-0004). `read` returns the
 //! samples only; [`RideLogPort::read_record`] returns the whole record for the
 //! summary, finalisation and export.
@@ -30,8 +33,8 @@ use sb_domain::{Committed as DomainCommitted, RideId, Sample};
 use crate::error::PortError;
 
 pub use sb_domain::{
-    DeviceRole, EndedBy, InterventionKind, RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap,
-    RideHeader, RideIntervention, RideRecord, StartModeSource,
+    ConnectionLogEntry, DeviceRole, EndedBy, InterventionKind, RIDE_RECORD_SCHEMA_VERSION,
+    RideDevice, RideGap, RideHeader, RideIntervention, RideRecord, StartModeSource,
 };
 
 /// Durable acknowledgement of an append. Aliased so a caller imports one name.
@@ -72,6 +75,17 @@ pub trait RideLogPort {
     /// gap never touches the sample sequence or the rows around it. A gap that
     /// names no missed sample is refused.
     fn append_gap(&mut self, ride: &RideId, gap: &RideGap) -> Result<(), PortError>;
+
+    /// Append one connection-log entry (DEV-10, ERG-04, BE-20) in its own
+    /// transaction: the projected row of a device move, setpoint write, fault
+    /// decision, notice transition or reconnect attempt. The ride must have
+    /// been opened; the entry never touches the sample sequence or the rows
+    /// around it.
+    fn append_connection_entry(
+        &mut self,
+        ride: &RideId,
+        entry: &ConnectionLogEntry,
+    ) -> Result<(), PortError>;
 
     /// The last committed sample sequence for a ride, or `None` if the ride is
     /// not stored yet. An opened ride with no samples is `Some(0)`. Used to

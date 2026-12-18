@@ -323,4 +323,9 @@ pub struct RideRecord {
     /// The stored gap marks of the ride (BE-19, DEV-06). Empty for a ride
     /// with no gap and for a record written before migration 7.
     pub gaps: Vec<crate::gap::RideGap>,
+    /// The per-ride connection log (DEV-10, ERG-04, BE-20): the projected
+    /// device moves, setpoint writes, fault decisions, notice transitions and
+    /// reconnect attempts, in stored order. Empty for a ride with no logged
+    /// event and for a record written before migration 8.
+    pub connection_log: Vec<crate::connection_log::ConnectionLogEntry>,
 }

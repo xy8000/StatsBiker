@@ -2582,6 +2582,7 @@ version = "0.0.1"
 dependencies = [
  "sb-domain",
  "sb-ports",
+ "serde_json",
 ]
 
 [[package]]
@@ -2651,6 +2652,7 @@ name = "sb-shell-laptop"
 version = "0.0.1"
 dependencies = [
  "sb-adapter-ble",
+ "sb-adapter-export",
  "sb-adapter-sim",
  "sb-adapter-store",
  "sb-app",
@@ -2658,6 +2660,7 @@ dependencies = [
  "sb-ipc",
  "sb-ports",
  "sb-testkit",
+ "serde_json",
  "tauri",
  "tauri-build",
 ]

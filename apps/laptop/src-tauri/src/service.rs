@@ -26,6 +26,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use sb_adapter_export::connection_log::ConnectionLogFormat;
 use sb_app::{
     AppError, DeviceEntry, DeviceMemory, Paired, PreRideView, SessionHost, SessionPorts,
     SessionSettings, SessionState, Settings, reconnect_order,
@@ -437,6 +438,42 @@ impl Shell {
     /// interpolated. Empty before a ride starts or when no source was silent.
     pub fn gaps(&self) -> Vec<sb_domain::RideGap> {
         self.lock().host.gaps().to_vec()
+    }
+
+    /// The in-memory connection log of the running (or last finished) ride,
+    /// oldest first (DEV-10, ERG-04, BE-20): projected from the state
+    /// machines' own event lists — device moves, setpoint writes, fault
+    /// decisions, notice transitions and reconnect attempts. Every row is
+    /// written through the ride record as it is projected.
+    pub fn connection_log(&self) -> Vec<sb_domain::ConnectionLogEntry> {
+        self.lock().host.connection_log().to_vec()
+    }
+
+    /// `export_connection_log` (DEV-10, BE-20): the connection log of the
+    /// stored ride `ride_id` rendered in `format` — `json` or `text`. The
+    /// export is a store call: it reads the ride record (`RideLogPort::
+    /// read_record`) and renders both formats from the same stored rows, so
+    /// neither can omit an entry the other contains. v0.1 has no screen entry
+    /// for it (diagnostics is PLT-10, v0.4); the service call is the surface.
+    pub fn export_connection_log(&self, ride_id: &str, format: &str) -> Result<String, ErrorDto> {
+        let format = ConnectionLogFormat::parse(format).ok_or_else(|| {
+            message_error(format!(
+                "connection log format must be \"json\" or \"text\", got \"{format}\""
+            ))
+        })?;
+        let ride = RideId::new(ride_id).map_err(|error| to_error(&AppError::Domain(error)))?;
+        let inner = self.lock();
+        let record = inner
+            .runtime
+            .log
+            .read_record(&ride)
+            .map_err(port_error)?
+            .ok_or_else(|| message_error(format!("ride {ride_id} is not stored")))?;
+        Ok(sb_adapter_export::connection_log::export_connection_log(
+            &ride,
+            &record.connection_log,
+            format,
+        ))
     }
 
     /// The OS suspended the app or the BLE stack mid-ride (PLT-22, DEV-06):

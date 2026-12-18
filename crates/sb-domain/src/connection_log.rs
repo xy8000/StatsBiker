@@ -1,0 +1,742 @@
+//! The per-ride connection log (DEV-10, ERG-04, BE-20).
+//!
+//! The log is a **projection** of the events the ride's state machines already
+//! record — never a second source of truth:
+//!
+//! * a device state move from the DEV-05 registry (`device` rows: connect,
+//!   disconnect, degraded, reconnecting, lost, closed);
+//! * every setpoint write attempt from `SetpointMachine::attempts` (`setpoint`
+//!   rows: target, write number 1..=6, acknowledged or refused with the
+//!   device's error code and the ERG-01 classification);
+//! * every fault decision from `FaultMonitor::events` (`fault` rows: detected
+//!   with class/target/measured, cleared, resolved — control timeouts appear as
+//!   `fault=write_timeout` with their timestamp);
+//! * every notice transition from `NoticeBook::log` (`notice` rows, including
+//!   the literal `cleared automatically` word of NTC-01);
+//! * every automatic reconnect attempt from the DEV-07 ladder (`reconnect`
+//!   rows: attempt number, backoff delay, outcome, whether control was
+//!   re-acquired and the target re-applied).
+//!
+//! # Canonical text line format
+//!
+//! One entry is one line, fields separated by one tab:
+//!
+//! ```text
+//! <at_ms>\t<kind>\t<field>=<value>[\t<field>=<value>]...
+//! ```
+//!
+//! `at_ms` is ride-relative milliseconds, `kind` is one of `device`,
+//! `setpoint`, `fault`, `notice` or `reconnect`, and the field order is fixed
+//! per kind (see [`ConnectionLogEntry::fields`]). Inside a value a backslash is
+//! escaped as `\\`, a tab as `\t`, a newline as `\n` and a carriage return as
+//! `\r`; spaces are written verbatim (the notice word `cleared automatically`
+//! keeps its space). Blank lines and lines starting with `#` are comments in
+//! the plain-text export. [`ConnectionLogEntry::parse_line`] reads one line
+//! back, so the stored row, the text export and the JSON export all speak the
+//! same typed entries.
+
+use crate::device::{DeviceId, DeviceState};
+use crate::fault::{FaultEvent, ResolutionBy};
+use crate::notice::{NoticeAcknowledgedBy, NoticeLogEntry, NoticeLogEvent};
+use crate::reconnect::{ReconnectAttempt, ReconnectOutcome};
+use crate::ride::Millis;
+use crate::setpoint::{AttemptOutcome, Fault, FaultClass, SetpointAttempt};
+use crate::workout::Watt;
+
+/// The version of the connection-log line/JSON layout (PLT-09 forward rule).
+pub const CONNECTION_LOG_FORMAT_VERSION: u16 = 1;
+
+/// One row of the per-ride connection log: ride-relative time and the event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectionLogEntry {
+    /// Ride-relative timestamp of the event.
+    pub at: Millis,
+    pub event: ConnectionLogEvent,
+}
+
+/// What one connection-log row records.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConnectionLogEvent {
+    /// A move of the DEV-05 device state machine (connect, disconnect, …).
+    DeviceState {
+        device: DeviceId,
+        from: DeviceState,
+        to: DeviceState,
+    },
+    /// One setpoint write attempt (initial write or retry, ERG-01, ERG-04).
+    SetpointWrite {
+        target: Watt,
+        /// 1 for the initial write, 2..=6 for the retries of that target.
+        write: u8,
+        outcome: AttemptOutcome,
+    },
+    /// One ERG fault decision (BE-10: detected, cleared, resolved).
+    Fault(FaultEvent),
+    /// One notice transition (BE-11, NTC-01).
+    Notice {
+        notice_id: String,
+        event: NoticeLogEvent,
+    },
+    /// One automatic reconnect attempt (DEV-07, BE-18).
+    Reconnect(ReconnectAttempt),
+}
+
+impl ConnectionLogEntry {
+    pub fn new(at: Millis, event: ConnectionLogEvent) -> Self {
+        Self { at, event }
+    }
+
+    /// A device state move at `at` (DEV-05, DEV-10).
+    pub fn device(at: Millis, device: DeviceId, from: DeviceState, to: DeviceState) -> Self {
+        Self::new(at, ConnectionLogEvent::DeviceState { device, from, to })
+    }
+
+    /// Project one recorded setpoint attempt — the same row
+    /// `SetpointMachine::attempts` holds (no second source of truth).
+    pub fn from_setpoint_attempt(attempt: &SetpointAttempt) -> Self {
+        Self::new(
+            attempt.at,
+            ConnectionLogEvent::SetpointWrite {
+                target: attempt.target,
+                write: attempt.write,
+                outcome: attempt.outcome,
+            },
+        )
+    }
+
+    /// Project one recorded fault decision — the same `FaultEvent` the fault
+    /// monitor holds.
+    pub fn from_fault_event(event: &FaultEvent) -> Self {
+        Self::new(fault_event_at(event), ConnectionLogEvent::Fault(*event))
+    }
+
+    /// Project one recorded notice transition — the same `NoticeLogEntry`
+    /// the notice book holds.
+    pub fn from_notice_log_entry(entry: &NoticeLogEntry) -> Self {
+        Self::new(
+            entry.at,
+            ConnectionLogEvent::Notice {
+                notice_id: entry.notice_id.clone(),
+                event: entry.event,
+            },
+        )
+    }
+
+    /// Project one recorded reconnect attempt — the same `ReconnectAttempt`
+    /// the DEV-07 ladder records.
+    pub fn from_reconnect_attempt(attempt: &ReconnectAttempt) -> Self {
+        Self::new(attempt.at, ConnectionLogEvent::Reconnect(attempt.clone()))
+    }
+
+    /// The stable kind word of this row (`device`, `setpoint`, `fault`,
+    /// `notice`, `reconnect`).
+    pub fn kind(&self) -> &'static str {
+        match self.event {
+            ConnectionLogEvent::DeviceState { .. } => "device",
+            ConnectionLogEvent::SetpointWrite { .. } => "setpoint",
+            ConnectionLogEvent::Fault(_) => "fault",
+            ConnectionLogEvent::Notice { .. } => "notice",
+            ConnectionLogEvent::Reconnect(_) => "reconnect",
+        }
+    }
+
+    /// The ordered `key=value` fields of this row, in the fixed documented
+    /// order. Both exports and the stored row read this one list, so neither
+    /// export can omit a field or an entry the other carries.
+    pub fn fields(&self) -> Vec<(&'static str, String)> {
+        let mut fields: Vec<(&'static str, String)> = Vec::new();
+        match &self.event {
+            ConnectionLogEvent::DeviceState { device, from, to } => {
+                fields.push(("device", device.as_str().to_owned()));
+                fields.push(("from", from.word().to_owned()));
+                fields.push(("to", to.word().to_owned()));
+            }
+            ConnectionLogEvent::SetpointWrite {
+                target,
+                write,
+                outcome,
+            } => {
+                fields.push(("target_w", target.value().to_string()));
+                fields.push(("write", write.to_string()));
+                match outcome {
+                    AttemptOutcome::Acknowledged => {
+                        fields.push(("outcome", "acknowledged".to_owned()));
+                    }
+                    AttemptOutcome::Refused { code, permanent } => {
+                        fields.push(("outcome", "refused".to_owned()));
+                        fields.push((
+                            "code",
+                            code.map_or_else(|| "none".to_owned(), |c| c.to_string()),
+                        ));
+                        fields.push(("permanent", bool_word(*permanent).to_owned()));
+                    }
+                }
+            }
+            ConnectionLogEvent::Fault(event) => match event {
+                FaultEvent::Detected {
+                    fault,
+                    class,
+                    target,
+                    measured_w,
+                    ..
+                } => {
+                    fields.push(("event", "detected".to_owned()));
+                    fields.push(("fault", fault.as_str().to_owned()));
+                    fields.push(("class", fault_class_word(*class).to_owned()));
+                    fields.push(("target_w", target.value().to_string()));
+                    fields.push((
+                        "measured_w",
+                        measured_w.map_or_else(|| "none".to_owned(), |w| w.value().to_string()),
+                    ));
+                }
+                FaultEvent::Cleared { fault, .. } => {
+                    fields.push(("event", "cleared".to_owned()));
+                    fields.push(("fault", fault.as_str().to_owned()));
+                }
+                FaultEvent::Resolved { fault, by, .. } => {
+                    fields.push(("event", "resolved".to_owned()));
+                    fields.push(("fault", fault.as_str().to_owned()));
+                    fields.push(("by", resolution_by_word(*by).to_owned()));
+                }
+            },
+            ConnectionLogEvent::Notice { notice_id, event } => {
+                fields.push(("notice", notice_id.clone()));
+                fields.push(("event", event.word().to_owned()));
+            }
+            ConnectionLogEvent::Reconnect(attempt) => {
+                fields.push(("device", attempt.device.as_str().to_owned()));
+                fields.push(("attempt", attempt.attempt.to_string()));
+                fields.push(("delay_ms", attempt.delay_ms.to_string()));
+                match attempt.outcome {
+                    ReconnectOutcome::Connected => {
+                        fields.push(("outcome", "connected".to_owned()));
+                    }
+                    ReconnectOutcome::Failed { permanent } => {
+                        fields.push(("outcome", "failed".to_owned()));
+                        fields.push(("permanent", bool_word(permanent).to_owned()));
+                    }
+                }
+                fields.push((
+                    "control_reacquired",
+                    bool_word(attempt.control_reacquired).to_owned(),
+                ));
+                fields.push((
+                    "target_reapplied_w",
+                    attempt
+                        .target_reapplied
+                        .map_or_else(|| "none".to_owned(), |w| w.value().to_string()),
+                ));
+            }
+        }
+        fields
+    }
+
+    /// The canonical line of this row (see the module documentation):
+    /// `<at_ms>\t<kind>\t<field>=<value>...`.
+    pub fn to_line(&self) -> String {
+        format!(
+            "{}\t{}\t{}",
+            self.at.as_millis(),
+            self.kind(),
+            self.fields_line()
+        )
+    }
+
+    /// The canonical tab-separated `<field>=<value>` payload of this row —
+    /// what the store keeps in `ride_connection_log.fields` and what both
+    /// exports emit per entry.
+    pub fn fields_line(&self) -> String {
+        let mut out = String::new();
+        for (index, (key, value)) in self.fields().iter().enumerate() {
+            if index > 0 {
+                out.push('\t');
+            }
+            out.push_str(key);
+            out.push('=');
+            out.push_str(&escape_value(value));
+        }
+        out
+    }
+
+    /// Rebuild one entry from the stored columns (`at_ms`, `kind`, `fields`).
+    /// Returns `None` when the row is not a well-formed entry.
+    pub fn from_stored_parts(at_ms: i64, kind: &str, fields_line: &str) -> Option<Self> {
+        if at_ms < 0 || fields_line.is_empty() {
+            return None;
+        }
+        Self::parse_line(&format!("{at_ms}\t{kind}\t{fields_line}"))
+    }
+
+    /// Parse one canonical line back into a typed entry. `None` for anything
+    /// that is not a complete, well-formed row — a corrupt stored row is a
+    /// loud error at the adapter, never a silent default.
+    pub fn parse_line(line: &str) -> Option<Self> {
+        let mut parts = line.split('\t');
+        let at_ms: i64 = parts.next()?.parse().ok()?;
+        if at_ms < 0 {
+            return None;
+        }
+        let kind = parts.next()?;
+        let mut fields: Vec<(String, String)> = Vec::new();
+        for part in parts {
+            let (key, value) = part.split_once('=')?;
+            fields.push((key.to_owned(), unescape_value(value)?));
+        }
+        let mut event = parse_event(kind, &fields)?;
+        let at = Millis::from_millis(at_ms);
+        match &mut event {
+            ConnectionLogEvent::Fault(FaultEvent::Detected { at: inner, .. })
+            | ConnectionLogEvent::Fault(FaultEvent::Cleared { at: inner, .. })
+            | ConnectionLogEvent::Fault(FaultEvent::Resolved { at: inner, .. }) => *inner = at,
+            ConnectionLogEvent::Reconnect(attempt) => attempt.at = at,
+            ConnectionLogEvent::DeviceState { .. }
+            | ConnectionLogEvent::SetpointWrite { .. }
+            | ConnectionLogEvent::Notice { .. } => {}
+        }
+        Some(Self::new(at, event))
+    }
+}
+
+fn fault_event_at(event: &FaultEvent) -> Millis {
+    match event {
+        FaultEvent::Detected { at, .. }
+        | FaultEvent::Cleared { at, .. }
+        | FaultEvent::Resolved { at, .. } => *at,
+    }
+}
+
+fn bool_word(value: bool) -> &'static str {
+    if value { "true" } else { "false" }
+}
+
+fn parse_bool(value: &str) -> Option<bool> {
+    match value {
+        "true" => Some(true),
+        "false" => Some(false),
+        _ => None,
+    }
+}
+
+fn fault_class_word(class: FaultClass) -> &'static str {
+    match class {
+        FaultClass::Transient => "transient",
+        FaultClass::Permanent => "permanent",
+    }
+}
+
+fn parse_fault_class(value: &str) -> Option<FaultClass> {
+    match value {
+        "transient" => Some(FaultClass::Transient),
+        "permanent" => Some(FaultClass::Permanent),
+        _ => None,
+    }
+}
+
+fn resolution_by_word(by: ResolutionBy) -> &'static str {
+    match by {
+        ResolutionBy::Retry => "retry",
+        ResolutionBy::System => "system",
+    }
+}
+
+fn parse_resolution_by(value: &str) -> Option<ResolutionBy> {
+    match value {
+        "retry" => Some(ResolutionBy::Retry),
+        "system" => Some(ResolutionBy::System),
+        _ => None,
+    }
+}
+
+fn parse_device_state(value: &str) -> Option<DeviceState> {
+    match value {
+        "idle" => Some(DeviceState::Idle),
+        "scanning" => Some(DeviceState::Scanning),
+        "connecting" => Some(DeviceState::Connecting),
+        "ready" => Some(DeviceState::Ready),
+        "degraded" => Some(DeviceState::Degraded),
+        "reconnecting" => Some(DeviceState::Reconnecting),
+        "lost" => Some(DeviceState::Lost),
+        "closed" => Some(DeviceState::Closed),
+        _ => None,
+    }
+}
+
+fn parse_fault(value: &str) -> Option<Fault> {
+    match value {
+        "deviation" => Some(Fault::Deviation),
+        "no_response" => Some(Fault::NoResponse),
+        "write_timeout" => Some(Fault::WriteTimeout),
+        "operation_failed" => Some(Fault::OperationFailed),
+        "link_lost" => Some(Fault::LinkLost),
+        "unsupported" => Some(Fault::Unsupported),
+        "invalid_parameter" => Some(Fault::InvalidParameter),
+        "not_permitted" => Some(Fault::NotPermitted),
+        "device_fault" => Some(Fault::DeviceFault),
+        _ => None,
+    }
+}
+
+fn parse_notice_event(value: &str) -> Option<NoticeLogEvent> {
+    match value {
+        "raised" => Some(NoticeLogEvent::Raised),
+        "reopened" => Some(NoticeLogEvent::Reopened),
+        "escalated" => Some(NoticeLogEvent::Escalated),
+        "acknowledged athlete" => Some(NoticeLogEvent::Acknowledged {
+            by: NoticeAcknowledgedBy::Athlete,
+        }),
+        "acknowledged system" => Some(NoticeLogEvent::Acknowledged {
+            by: NoticeAcknowledgedBy::System,
+        }),
+        "resolved" => Some(NoticeLogEvent::Resolved),
+        "cleared automatically" => Some(NoticeLogEvent::AnnouncementCleared),
+        _ => None,
+    }
+}
+
+fn opt_watt(value: &str) -> Option<Option<Watt>> {
+    if value == "none" {
+        return Some(None);
+    }
+    let value: u16 = value.parse().ok()?;
+    Some(Some(Watt::new(value).ok()?))
+}
+
+struct FieldReader<'a> {
+    fields: &'a [(String, String)],
+    index: usize,
+}
+
+impl<'a> FieldReader<'a> {
+    fn new(fields: &'a [(String, String)]) -> Self {
+        Self { fields, index: 0 }
+    }
+
+    fn take(&mut self, key: &str) -> Option<&'a str> {
+        let (found, value) = self.fields.get(self.index)?;
+        if found != key {
+            return None;
+        }
+        self.index += 1;
+        Some(value.as_str())
+    }
+
+    fn done(&self) -> bool {
+        self.index == self.fields.len()
+    }
+}
+
+fn parse_event(kind: &str, fields: &[(String, String)]) -> Option<ConnectionLogEvent> {
+    let mut reader = FieldReader::new(fields);
+    let event = match kind {
+        "device" => {
+            let device = DeviceId::new(reader.take("device")?);
+            let from = parse_device_state(reader.take("from")?)?;
+            let to = parse_device_state(reader.take("to")?)?;
+            ConnectionLogEvent::DeviceState { device, from, to }
+        }
+        "setpoint" => {
+            let target = Watt::new(reader.take("target_w")?.parse().ok()?).ok()?;
+            let write: u8 = reader.take("write")?.parse().ok()?;
+            let outcome = match reader.take("outcome")? {
+                "acknowledged" => AttemptOutcome::Acknowledged,
+                "refused" => {
+                    let code = match reader.take("code")? {
+                        "none" => None,
+                        other => Some(other.parse().ok()?),
+                    };
+                    let permanent = parse_bool(reader.take("permanent")?)?;
+                    AttemptOutcome::Refused { code, permanent }
+                }
+                _ => return None,
+            };
+            ConnectionLogEvent::SetpointWrite {
+                target,
+                write,
+                outcome,
+            }
+        }
+        "fault" => match reader.take("event")? {
+            "detected" => {
+                let fault = parse_fault(reader.take("fault")?)?;
+                let class = parse_fault_class(reader.take("class")?)?;
+                let target = Watt::new(reader.take("target_w")?.parse().ok()?).ok()?;
+                let measured_w = opt_watt(reader.take("measured_w")?)?;
+                ConnectionLogEvent::Fault(FaultEvent::Detected {
+                    at: Millis::ZERO,
+                    fault,
+                    class,
+                    target,
+                    measured_w,
+                })
+            }
+            "cleared" => {
+                let fault = parse_fault(reader.take("fault")?)?;
+                ConnectionLogEvent::Fault(FaultEvent::Cleared {
+                    at: Millis::ZERO,
+                    fault,
+                })
+            }
+            "resolved" => {
+                let fault = parse_fault(reader.take("fault")?)?;
+                let by = parse_resolution_by(reader.take("by")?)?;
+                ConnectionLogEvent::Fault(FaultEvent::Resolved {
+                    at: Millis::ZERO,
+                    fault,
+                    by,
+                })
+            }
+            _ => return None,
+        },
+        "notice" => {
+            let notice_id = reader.take("notice")?.to_owned();
+            let event = parse_notice_event(reader.take("event")?)?;
+            ConnectionLogEvent::Notice { notice_id, event }
+        }
+        "reconnect" => {
+            let device = DeviceId::new(reader.take("device")?);
+            let attempt: u32 = reader.take("attempt")?.parse().ok()?;
+            let delay_ms: i64 = reader.take("delay_ms")?.parse().ok()?;
+            let outcome = match reader.take("outcome")? {
+                "connected" => ReconnectOutcome::Connected,
+                "failed" => ReconnectOutcome::Failed {
+                    permanent: parse_bool(reader.take("permanent")?)?,
+                },
+                _ => return None,
+            };
+            let control_reacquired = parse_bool(reader.take("control_reacquired")?)?;
+            let target_reapplied = opt_watt(reader.take("target_reapplied_w")?)?;
+            ConnectionLogEvent::Reconnect(ReconnectAttempt {
+                device,
+                attempt,
+                at: Millis::ZERO,
+                delay_ms,
+                outcome,
+                control_reacquired,
+                target_reapplied,
+            })
+        }
+        _ => return None,
+    };
+    if !reader.done() {
+        return None;
+    }
+    Some(event)
+}
+
+fn escape_value(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+fn unescape_value(value: &str) -> Option<String> {
+    let mut out = String::with_capacity(value.len());
+    let mut chars = value.chars();
+    while let Some(ch) = chars.next() {
+        if ch != '\\' {
+            out.push(ch);
+            continue;
+        }
+        match chars.next()? {
+            '\\' => out.push('\\'),
+            't' => out.push('\t'),
+            'n' => out.push('\n'),
+            'r' => out.push('\r'),
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::notice::NoticeLogEntry;
+
+    fn ms(value: i64) -> Millis {
+        Millis::from_millis(value)
+    }
+
+    fn entries() -> Vec<ConnectionLogEntry> {
+        let device = DeviceId::new("kickr");
+        let attempt = SetpointAttempt {
+            at: ms(1_000),
+            target: Watt::new(200).unwrap(),
+            write: 1,
+            outcome: AttemptOutcome::Refused {
+                code: Some(4),
+                permanent: true,
+            },
+        };
+        let detected = FaultEvent::Detected {
+            at: ms(2_000),
+            fault: Fault::WriteTimeout,
+            class: FaultClass::Transient,
+            target: Watt::new(200).unwrap(),
+            measured_w: None,
+        };
+        let notice = NoticeLogEntry {
+            at: ms(3_000),
+            notice_id: "erg-write_timeout-1".to_owned(),
+            event: NoticeLogEvent::AnnouncementCleared,
+        };
+        let reconnect = ReconnectAttempt {
+            device: device.clone(),
+            attempt: 2,
+            at: ms(4_000),
+            delay_ms: 2_000,
+            outcome: ReconnectOutcome::Failed { permanent: false },
+            control_reacquired: false,
+            target_reapplied: None,
+        };
+        vec![
+            ConnectionLogEntry::device(
+                ms(500),
+                device,
+                DeviceState::Connecting,
+                DeviceState::Ready,
+            ),
+            ConnectionLogEntry::from_setpoint_attempt(&attempt),
+            ConnectionLogEntry::from_fault_event(&detected),
+            ConnectionLogEntry::from_notice_log_entry(&notice),
+            ConnectionLogEntry::from_reconnect_attempt(&reconnect),
+        ]
+    }
+
+    /// The canonical line format round-trips every kind and is readable as-is:
+    /// the notice word keeps its space, and the fields are the documented ones.
+    #[test]
+    fn every_kind_round_trips_through_the_documented_line_format() {
+        let entries = entries();
+        for entry in &entries {
+            let line = entry.to_line();
+            let parsed = ConnectionLogEntry::parse_line(&line).expect("the line parses");
+            assert_eq!(&parsed, entry, "round-trip of {line:?}");
+        }
+        let notice_line = entries[3].to_line();
+        assert_eq!(
+            notice_line,
+            "3000\tnotice\tnotice=erg-write_timeout-1\tevent=cleared automatically"
+        );
+        let fault_line = entries[2].to_line();
+        assert_eq!(
+            fault_line,
+            "2000\tfault\tevent=detected\tfault=write_timeout\tclass=transient\ttarget_w=200\tmeasured_w=none"
+        );
+        assert_eq!(
+            entries[0].to_line(),
+            "500\tdevice\tdevice=kickr\tfrom=connecting\tto=ready"
+        );
+    }
+
+    /// A tab, newline or backslash in a value is escaped, never breaks the
+    /// line, and comes back verbatim.
+    #[test]
+    fn values_with_separators_are_escaped_and_restored() {
+        let entry = ConnectionLogEntry::new(
+            ms(1_000),
+            ConnectionLogEvent::Notice {
+                notice_id: "a\tb\nc\\d".to_owned(),
+                event: NoticeLogEvent::Raised,
+            },
+        );
+        let line = entry.to_line();
+        assert_eq!(line, "1000\tnotice\tnotice=a\\tb\\nc\\\\d\tevent=raised");
+        assert_eq!(ConnectionLogEntry::parse_line(&line).unwrap(), entry);
+    }
+
+    /// Every source state-machine event projects to exactly one typed row —
+    /// the connection log holds no event the state machines did not record.
+    #[test]
+    fn entries_project_one_to_one_from_the_state_machine_events() {
+        let device = DeviceId::new("fake-kickr");
+        let reconnect = ReconnectAttempt {
+            device: device.clone(),
+            attempt: 1,
+            at: ms(7_000),
+            delay_ms: 1_000,
+            outcome: ReconnectOutcome::Connected,
+            control_reacquired: true,
+            target_reapplied: Some(Watt::new(200).unwrap()),
+        };
+        let entry = ConnectionLogEntry::from_reconnect_attempt(&reconnect);
+        assert_eq!(entry.kind(), "reconnect");
+        assert_eq!(entry.at, ms(7_000));
+        assert_eq!(entry.fields()[4], ("control_reacquired", "true".to_owned()));
+        assert_eq!(entry.fields()[5], ("target_reapplied_w", "200".to_owned()));
+
+        let notice = NoticeLogEntry {
+            at: ms(9_000),
+            notice_id: "erg-deviation-1".to_owned(),
+            event: NoticeLogEvent::Acknowledged {
+                by: NoticeAcknowledgedBy::Athlete,
+            },
+        };
+        let entry = ConnectionLogEntry::from_notice_log_entry(&notice);
+        assert_eq!(entry.kind(), "notice");
+        assert_eq!(
+            entry.fields(),
+            vec![
+                ("notice", "erg-deviation-1".to_owned()),
+                ("event", "acknowledged athlete".to_owned())
+            ]
+        );
+
+        let resolved = FaultEvent::Resolved {
+            at: ms(11_000),
+            fault: Fault::Deviation,
+            by: ResolutionBy::Retry,
+        };
+        let entry = ConnectionLogEntry::from_fault_event(&resolved);
+        assert_eq!(entry.at, ms(11_000));
+        assert_eq!(
+            entry.fields(),
+            vec![
+                ("event", "resolved".to_owned()),
+                ("fault", "deviation".to_owned()),
+                ("by", "retry".to_owned())
+            ]
+        );
+
+        let write = SetpointAttempt {
+            at: ms(1_000),
+            target: Watt::new(176).unwrap(),
+            write: 2,
+            outcome: AttemptOutcome::Acknowledged,
+        };
+        let entry = ConnectionLogEntry::from_setpoint_attempt(&write);
+        assert_eq!(entry.kind(), "setpoint");
+        assert_eq!(
+            entry.fields(),
+            vec![
+                ("target_w", "176".to_owned()),
+                ("write", "2".to_owned()),
+                ("outcome", "acknowledged".to_owned())
+            ]
+        );
+    }
+
+    #[test]
+    fn a_malformed_line_is_refused_not_defaulted() {
+        assert!(ConnectionLogEntry::parse_line("").is_none());
+        assert!(
+            ConnectionLogEntry::parse_line("-1\tdevice\tdevice=x\tfrom=idle\tto=ready").is_none()
+        );
+        assert!(ConnectionLogEntry::parse_line("10\tsetpoint\ttarget_w=200").is_none());
+        assert!(ConnectionLogEntry::parse_line("10\tunknown\tfoo=bar").is_none());
+        assert!(
+            ConnectionLogEntry::parse_line("10\tdevice\tdevice=x\tfrom=bogus\tto=ready").is_none()
+        );
+        assert!(
+            ConnectionLogEntry::parse_line("10\tnotice\tnotice=x\tevent=raised\textra=1").is_none()
+        );
+    }
+}

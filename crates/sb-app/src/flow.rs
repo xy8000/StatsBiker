@@ -31,14 +31,15 @@
 //! the signals raised on that poll.
 
 use sb_domain::{
-    Block, ControlMode, DeviceId, DeviceRole, DeviceState, DomainError, ErgPolicy, FTP_DEFAULT_W,
-    FTP_MAX_W, FTP_MIN_W, Fault, FaultClass, FaultContext, FaultDetection, FaultEvent, FtpScale,
-    InterventionKind, Metric, Millis, Notice, NoticeAcknowledgedBy, NoticeAction, NoticeBook,
-    NoticeLogEntry, NoticeSeverity, NoticeSpec, PauseEvent, Plan, RESUME_LEAD_IN, ReconnectAttempt,
-    ReconnectLadder, ReconnectOutcome, RideDevice, RideGap, RideHeader, RideId, RideIntervention,
-    SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt, SetpointState, SourcePriority,
-    StartModeSource, Watt, WorkoutId, WorkoutTemplate, advance_block, block_elapsed_ms, build_plan,
-    clamp_scale_n, momentary_target, notice_phase, reconnect_delay_ms,
+    Block, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, DeviceState, DomainError,
+    ErgPolicy, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Fault, FaultClass, FaultContext,
+    FaultDetection, FaultEvent, FtpScale, InterventionKind, Metric, Millis, Notice,
+    NoticeAcknowledgedBy, NoticeAction, NoticeBook, NoticeLogEntry, NoticeSeverity, NoticeSpec,
+    PauseEvent, Plan, RESUME_LEAD_IN, ReconnectAttempt, ReconnectLadder, ReconnectOutcome,
+    RideDevice, RideGap, RideHeader, RideId, RideIntervention, SCALE_DEFAULT_N, SCALE_MAX_N,
+    SCALE_MIN_N, SetpointAttempt, SetpointState, SourcePriority, StartModeSource, Watt, WorkoutId,
+    WorkoutTemplate, advance_block, block_elapsed_ms, build_plan, clamp_scale_n, momentary_target,
+    notice_phase, reconnect_delay_ms,
 };
 use sb_ports::{
     Capabilities, ClockPort, Finalised, READ_ONLY_TRAINER_REASON, RememberedDevice, RideLogPort,
@@ -635,6 +636,36 @@ pub struct SessionHost {
     /// its state from the domain's single state machine, its role and its
     /// metrics. Empty when no device is connected.
     devices: DeviceRegistry,
+    /// The per-ride connection log (DEV-10, ERG-04, BE-20), projected from
+    /// the state machines' own event lists; no event is recorded anywhere
+    /// else and none is projected twice.
+    connection_log: Vec<ConnectionLogEntry>,
+    /// How far each source event list has been projected into
+    /// `connection_log`.
+    connection_cursors: ConnectionCursors,
+    /// How many rows of `connection_log` are already appended to the ride
+    /// record through the log port.
+    connection_persisted: usize,
+}
+
+/// The per-source cursors of the connection-log projection (BE-20). Each
+/// list lives in its own state machine; the projection reads it once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct ConnectionCursors {
+    devices: usize,
+    setpoint: usize,
+    faults: usize,
+    notices: usize,
+    reconnects: usize,
+}
+
+impl ConnectionCursors {
+    fn at_ride_start(device_transitions: usize) -> Self {
+        Self {
+            devices: device_transitions,
+            ..Self::default()
+        }
+    }
 }
 
 /// Whether control writes may reach a device (DEV-01, DEV-05).
@@ -680,6 +711,9 @@ impl SessionHost {
             erg_policy: ErgPolicy::default(),
             control_writes: ControlWrites::Writable,
             devices: DeviceRegistry::new(),
+            connection_log: Vec::new(),
+            connection_cursors: ConnectionCursors::default(),
+            connection_persisted: 0,
         }
     }
 
@@ -979,7 +1013,7 @@ impl SessionHost {
             .map(|entry| entry.name.clone())
             .or_else(|| self.devices.advertised_name(device_id).map(str::to_owned))
             .unwrap_or_else(|| device_id.as_str().to_owned());
-        match ports.trainer.connect(device_id) {
+        let result = match ports.trainer.connect(device_id) {
             Ok(capabilities) => {
                 let entry = self
                     .devices
@@ -1003,7 +1037,14 @@ impl SessionHost {
                 }
                 Err(AppError::Port(error))
             }
+        };
+        if self.running.is_some() {
+            let synced = self.sync_connection_log(ports);
+            if result.is_ok() {
+                synced?;
+            }
         }
+        result
     }
 
     /// Follow the port's DEV-05 state into the registry for the device that
@@ -1062,7 +1103,102 @@ impl SessionHost {
             .is_some_and(|running| running.ride.stack_suspended())
     }
 
-    /// The OS suspended the app or the BLE stack mid-ride (PLT-22, DEV-06):
+    /// The per-ride connection log of the current (or last finished) ride,
+    /// oldest first (DEV-10, ERG-04, BE-20). It is a projection of the state
+    /// machines' own event lists: device transitions, setpoint attempts,
+    /// fault decisions, notice transitions and reconnect attempts — nothing
+    /// is recorded here that those lists do not hold.
+    pub fn connection_log(&self) -> &[ConnectionLogEntry] {
+        &self.connection_log
+    }
+
+    /// Project every source event not yet in the connection log (in-memory
+    /// only; the store write happens in [`Self::persist_connection_log`]).
+    fn sync_connection_log_in_memory(&mut self, clock: &dyn ClockPort) {
+        let (fresh, next_cursors) = {
+            let Some(running) = self.running.as_ref() else {
+                return;
+            };
+            let ride_time = running.ride.ride_time(clock);
+            let now_epoch_ms = clock.epoch_millis() as i64;
+            let transitions = self.devices.transitions();
+            let setpoint = running.ride.setpoint().attempts();
+            let faults = running.ride.fault_events();
+            let notices = running.notice_book.log();
+            let reconnects = running.reconnect_attempts.as_slice();
+            let cursors = self.connection_cursors;
+            let mut fresh: Vec<ConnectionLogEntry> = Vec::new();
+            for transition in transitions.iter().skip(cursors.devices) {
+                // The registry stamps an epoch; the log is ride-relative like
+                // every other ride event. The delta is the gap between the
+                // transition and this projection, exact for the immediate
+                // syncs below (and across a pause, where ride time stands).
+                let late_ms = now_epoch_ms.saturating_sub(transition.at_epoch_ms).max(0);
+                let at_ms = (ride_time.as_millis() - late_ms).max(0);
+                fresh.push(ConnectionLogEntry::device(
+                    Millis::from_millis(at_ms),
+                    transition.device.clone(),
+                    transition.from,
+                    transition.to,
+                ));
+            }
+            for attempt in setpoint.iter().skip(cursors.setpoint) {
+                fresh.push(ConnectionLogEntry::from_setpoint_attempt(attempt));
+            }
+            for event in faults.iter().skip(cursors.faults) {
+                fresh.push(ConnectionLogEntry::from_fault_event(event));
+            }
+            for entry in notices.iter().skip(cursors.notices) {
+                fresh.push(ConnectionLogEntry::from_notice_log_entry(entry));
+            }
+            for attempt in reconnects.iter().skip(cursors.reconnects) {
+                fresh.push(ConnectionLogEntry::from_reconnect_attempt(attempt));
+            }
+            let next = ConnectionCursors {
+                devices: transitions.len(),
+                setpoint: setpoint.len(),
+                faults: faults.len(),
+                notices: notices.len(),
+                reconnects: reconnects.len(),
+            };
+            (fresh, next)
+        };
+        self.connection_cursors = next_cursors;
+        if !fresh.is_empty() {
+            let mut fresh = fresh;
+            // Stable chronological merge; for equal timestamps the collection
+            // order (device, setpoint, fault, notice, reconnect) is causal.
+            fresh.sort_by_key(|entry| entry.at.as_millis());
+            self.connection_log.extend(fresh);
+        }
+    }
+
+    /// Append every connection-log row not yet written to the ride record
+    /// through the log port. One row is one transaction, like an intervention.
+    fn persist_connection_log(&mut self, log: &mut dyn RideLogPort) -> Result<(), AppError> {
+        let Some(ride) = self
+            .running
+            .as_ref()
+            .map(|running| running.ride.ride().clone())
+        else {
+            return Ok(());
+        };
+        let start = self.connection_persisted;
+        for entry in self.connection_log.iter().skip(start) {
+            log.append_connection_entry(&ride, entry)?;
+        }
+        self.connection_persisted = self.connection_log.len();
+        Ok(())
+    }
+
+    /// Project the state machines' events into the connection log and write
+    /// the new rows through the ride record (DEV-10, ERG-04, BE-20).
+    fn sync_connection_log(&mut self, ports: &mut SessionPorts<'_>) -> Result<(), AppError> {
+        self.sync_connection_log_in_memory(ports.clock);
+        self.persist_connection_log(ports.log)
+    }
+
+    /// The OS suspended the app and the BLE stack mid-ride (PLT-22, DEV-06):
     /// every source of the running ride is from now on in a gap whose cause is
     /// the suspended stack, until a sample arrives again or the ride ends. A
     /// no-op before `GO` and after the ride finished.
@@ -1513,7 +1649,13 @@ impl SessionHost {
                     reconnect_attempts: Vec::new(),
                 });
                 self.state = SessionState::Running;
-                Ok(self.snapshot(ports))
+                self.connection_log.clear();
+                self.connection_persisted = 0;
+                self.connection_cursors =
+                    ConnectionCursors::at_ride_start(self.devices.transitions().len());
+                let snapshot = self.snapshot(ports);
+                self.sync_connection_log(ports)?;
+                Ok(snapshot)
             }
             Err(error) => {
                 self.selected = Some(selected);
@@ -1529,7 +1671,7 @@ impl SessionHost {
     /// poll: each countdown, boundary and workout-end signal appears in
     /// exactly one snapshot (WKT-21).
     pub fn snapshot(&mut self, ports: &mut SessionPorts<'_>) -> SessionSnapshot {
-        match self.state {
+        let snapshot = match self.state {
             SessionState::Idle => {
                 let scale = FtpScale::starting_at(self.settings.ftp, self.settings.start_scale_n);
                 SessionSnapshot {
@@ -1652,7 +1794,15 @@ impl SessionHost {
                     devices: self.devices.entries().to_vec(),
                 }
             }
+        };
+        // DEV-10, ERG-04: the snapshot's notice sync can add a notice
+        // transition or fault decision; project it so `connection_log()` is
+        // current at every observation. The store write follows on the next
+        // state-changing call and at `finish`.
+        if self.state == SessionState::Running {
+            self.sync_connection_log_in_memory(ports.clock);
         }
+        snapshot
     }
 
     pub fn current_plan(&self) -> Option<&Plan> {
@@ -1696,7 +1846,9 @@ impl SessionHost {
             let at = running.ride.ride_time(ports.clock);
             running.record_intervention(ports.log, at, InterventionKind::Pause)?;
         }
-        Ok(self.snapshot(ports))
+        let snapshot = self.snapshot(ports);
+        self.sync_connection_log(ports)?;
+        Ok(snapshot)
     }
 
     /// Resume (LIVE-12): the full target immediately and the 5 s lead-in,
@@ -1720,7 +1872,9 @@ impl SessionHost {
         let at = running.ride.ride_time(ports.clock);
         let lead_in_ms = RESUME_LEAD_IN.as_millis() as u64;
         running.record_intervention(ports.log, at, InterventionKind::Resume { lead_in_ms })?;
-        Ok(self.snapshot(ports))
+        let snapshot = self.snapshot(ports);
+        self.sync_connection_log(ports)?;
+        Ok(snapshot)
     }
 
     /// One tick: advance the lead-in, then run the block executor (WKT-11).
@@ -1752,6 +1906,7 @@ impl SessionHost {
         // DEV-04: a dropped source that was resolved falls back to the next
         // ready source, and the failover is written to the ride.
         self.record_source_changes(ports, &before)?;
+        self.sync_connection_log(ports)?;
         Ok(event)
     }
 
@@ -1821,7 +1976,9 @@ impl SessionHost {
             };
             running.record_intervention(ports.log, at, kind)?;
         }
-        Ok(self.snapshot(ports))
+        let snapshot = self.snapshot(ports);
+        self.sync_connection_log(ports)?;
+        Ok(snapshot)
     }
 
     /// `Next` in the block queue (WKT-12, forward only, refused on the last
@@ -1865,7 +2022,9 @@ impl SessionHost {
         // The row carries the destination block's index: `block_index` was
         // just moved to it.
         running.record_intervention(ports.log, ride_time, InterventionKind::NextBlock)?;
-        Ok(self.snapshot(ports))
+        let snapshot = self.snapshot(ports);
+        self.sync_connection_log(ports)?;
+        Ok(snapshot)
     }
 
     /// The mid-workout ERG↔SIM switch (WKT-18, DEV-08, §8.8; the notice `Sim`
@@ -1914,7 +2073,9 @@ impl SessionHost {
         ports
             .log
             .append_intervention(running.ride.ride(), &intervention)?;
-        Ok(self.snapshot(ports))
+        let snapshot = self.snapshot(ports);
+        self.sync_connection_log(ports)?;
+        Ok(snapshot)
     }
 
     pub fn pump(&mut self, ports: &mut SessionPorts<'_>, max: usize) -> Result<usize, AppError> {
@@ -1953,18 +2114,32 @@ impl SessionHost {
         self.arm_reconnect_if_lost(ports);
         self.drive_reconnect(ports);
         self.record_source_changes(ports, &before)?;
+        let synced = self.sync_connection_log(ports);
+        if outcome.is_ok() {
+            synced?;
+        }
         outcome
     }
 
     pub fn finish(&mut self, ports: &mut SessionPorts<'_>) -> Result<Finalised, AppError> {
         let state = self.state;
-        let Some(running) = self.running.as_mut() else {
-            return Err(wrong_state(state, "finish the ride"));
-        };
-        // DEV-06, NFR-06: a source that was silent when the ride ended has its
-        // gap recorded with the ride end as `end`.
-        let at = running.ride.ride_time(ports.clock);
-        running.ride.close_gaps(ports.log, at)?;
+        {
+            let Some(running) = self.running.as_mut() else {
+                return Err(wrong_state(state, "finish the ride"));
+            };
+            // DEV-06, NFR-06: a source that was silent when the ride ended has
+            // its gap recorded with the ride end as `end`.
+            let at = running.ride.ride_time(ports.clock);
+            running.ride.close_gaps(ports.log, at)?;
+        }
+        // DEV-10, BE-20: the last state-machine events (e.g. the notice that
+        // cleared with the ride end) go into the stored connection log before
+        // the record is finalised.
+        self.sync_connection_log(ports)?;
+        let running = self
+            .running
+            .as_mut()
+            .expect("the ride is still running until finalised");
         let finalised = running.ride.finish(ports.log)?;
         // §9.2 rule 5: no notice outlives its ride; the standing state goes
         // with the ride (open notices stay in the transition log as unresolved).
@@ -2014,7 +2189,9 @@ impl SessionHost {
             return Err(AppError::NoticeNotFound(notice_id.to_owned()));
         }
         running.notice_book.reopen(now, notice_id);
-        Ok(self.snapshot(ports))
+        let snapshot = self.snapshot(ports);
+        self.sync_connection_log(ports)?;
+        Ok(snapshot)
     }
 
     /// Activate one of the two fixed action slots of an actionable notice
@@ -2085,7 +2262,9 @@ impl SessionHost {
         running
             .notice_book
             .acknowledge(now, notice_id, NoticeAcknowledgedBy::Athlete);
-        Ok(self.snapshot(ports))
+        let snapshot = self.snapshot(ports);
+        self.sync_connection_log(ports)?;
+        Ok(snapshot)
     }
 }
 
