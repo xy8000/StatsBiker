@@ -407,7 +407,7 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 5, "migrations 1 to 5 are recorded in user_version");
+    assert_eq!(version, 6, "migrations 1 to 6 are recorded in user_version");
 
     let expected_headers = [
         ("ride_id", "TEXT"),
@@ -694,7 +694,7 @@ fn migration_3_widens_the_check_and_preserves_rows_index_and_triggers() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 5,
+        version, 6,
         "the migration-2 database was carried past 3 to the current schema"
     );
     let index: i64 = raw
@@ -809,7 +809,7 @@ fn migration_4_adds_the_speed_column_and_keeps_existing_rows() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 5);
+    assert_eq!(version, 6);
     let err = raw
         .execute(
             "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, speed_kmh) \
@@ -988,7 +988,7 @@ fn migration_5_adds_source_priority_and_the_source_switch_kind() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 5);
+    assert_eq!(version, 6);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \

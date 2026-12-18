@@ -27,8 +27,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use sb_app::{
-    AppError, Paired, PreRideView, SessionHost, SessionPorts, SessionSettings, SessionState,
-    Settings,
+    AppError, DeviceEntry, DeviceMemory, Paired, PreRideView, SessionHost, SessionPorts,
+    SessionSettings, SessionState, Settings, reconnect_order,
 };
 use sb_domain::{
     ControlMode, DeviceId, DeviceRole, Metric, NoticeAction, Plan, RideId, SourcePriority,
@@ -203,6 +203,14 @@ fn session_settings(settings: &AthleteSettings, priority: &SourcePriority) -> Se
 }
 
 impl ShellInner {
+    /// Remember a connected device with the role it holds right now (DEV-11,
+    /// BE-17): called after a pairing, a sensor connect or an accepted role
+    /// assignment, so the last successful role assignment is the one stored.
+    fn remember(&mut self, entry: &DeviceEntry) -> Result<(), AppError> {
+        let mut memory = DeviceMemory::new(&mut self.runtime.log);
+        memory.remember(entry)
+    }
+
     /// One row per device the registry holds (DEV-05, BE-15): its role, its
     /// state from the domain's single state machine and the capabilities it
     /// reported at connect (DEV-01, BE-14: read-only labelling, missing
@@ -341,13 +349,39 @@ impl Shell {
                 .load_source_priority()
                 .map_err(|error| to_error(&error))?
         };
+        let remembered = {
+            let memory = DeviceMemory::new(&mut runtime.log);
+            memory.load().map_err(|error| to_error(&error))?
+        };
         let mut host = SessionHost::new(
             runtime.library.clone(),
             session_settings(&settings, &source_priority),
         );
-        // No device has connected yet (DEV-05, BE-15): until `pair_trainer`
-        // or `connect_device` adds one, GO starts a record-only ride.
+        // No device has connected yet (DEV-05, BE-15): until a remembered
+        // device reconnects below or `pair_trainer`/`connect_device` adds
+        // one, GO starts a record-only ride.
         host.set_no_device();
+
+        // DEV-11 (BE-17): reconnect the remembered devices at app start,
+        // before the first tap, so they are `ready` rather than `scanning`
+        // and the home/pre-ride DTOs carry their states. A device that does
+        // not answer stays listed as `lost`; the shell still opens.
+        let mut paired: Option<Paired> = None;
+        for device in reconnect_order(remembered) {
+            let outcome = {
+                let mut ports = session_ports(&mut runtime);
+                host.reconnect_remembered(&mut ports, &device)
+            };
+            if let Ok(entry) = outcome {
+                if paired.is_none() && entry.role == DeviceRole::Control {
+                    paired = Some(Paired {
+                        device: entry.id.clone(),
+                        capabilities: entry.capabilities,
+                        control: entry.capabilities.control,
+                    });
+                }
+            }
+        }
         let initial = {
             let mut ports = session_ports(&mut runtime);
             session_state(&host.snapshot(&mut ports))
@@ -358,7 +392,7 @@ impl Shell {
                 host,
                 settings,
                 source_priority,
-                paired: None,
+                paired,
                 ride_active: false,
                 last_finished: None,
             })),
@@ -491,6 +525,12 @@ impl Shell {
             cadence: paired.capabilities.cadence,
             elapsed_ms: started.elapsed().as_millis() as u64,
         };
+        // DEV-11: remember the paired device with the role it holds — the
+        // last successful role assignment, restored at the next app start.
+        let entry = inner.host.devices().get(&paired.device).cloned();
+        if let Some(entry) = entry {
+            inner.remember(&entry).map_err(|error| to_error(&error))?;
+        }
         inner.paired = Some(paired);
         let snapshot = {
             let ShellInner { runtime, host, .. } = &mut *inner;
@@ -511,10 +551,11 @@ impl Shell {
     /// device. A sensor is never a control source: no setpoint is written.
     pub fn connect_device(&self, device_id: &str) -> Result<Vec<DeviceLineDto>, ErrorDto> {
         let mut inner = self.lock();
-        let (lines, snapshot) = {
+        let (lines, snapshot, entry) = {
             let ShellInner { runtime, host, .. } = &mut *inner;
             let mut ports = session_ports(runtime);
-            host.add_device(&mut ports, &DeviceId::new(device_id))
+            let entry = host
+                .add_device(&mut ports, &DeviceId::new(device_id))
                 .map_err(|error| to_error(&error))?;
             let lines: Vec<DeviceLineDto> = host
                 .devices()
@@ -523,8 +564,11 @@ impl Shell {
                 .map(device_entry_line)
                 .collect();
             let snapshot = session_state(&host.snapshot(&mut ports));
-            (lines, snapshot)
+            (lines, snapshot, entry)
         };
+        // DEV-11: a sensor that connected is remembered with its role, so it
+        // reconnects with the trainer at the next app start.
+        inner.remember(&entry).map_err(|error| to_error(&error))?;
         self.publish(snapshot);
         Ok(lines)
     }
@@ -860,9 +904,10 @@ impl Shell {
             ))
         })?;
         let mut inner = self.lock();
-        let (lines, snapshot) = {
+        let (lines, snapshot, entry) = {
             let ShellInner { runtime, host, .. } = &mut *inner;
-            host.assign_role(&DeviceId::new(device_id), role)
+            let entry = host
+                .assign_role(&DeviceId::new(device_id), role)
                 .map_err(|error| to_error(&error))?;
             let lines: Vec<DeviceLineDto> = host
                 .devices()
@@ -872,8 +917,11 @@ impl Shell {
                 .collect();
             let mut ports = session_ports(runtime);
             let snapshot = session_state(&host.snapshot(&mut ports));
-            (lines, snapshot)
+            (lines, snapshot, entry)
         };
+        // DEV-11: the remembered role is the last assignment that succeeded;
+        // a refused assignment returned above and changed nothing.
+        inner.remember(&entry).map_err(|error| to_error(&error))?;
         drop(inner);
         self.publish(snapshot);
         Ok(lines)

@@ -14,7 +14,13 @@
 //!   DATA-14);
 //! * **migration 3** rebuilds `ride_interventions` to widen its `step_count`
 //!   CHECK to the ride's step count `d` range (-150..=150), keeping the rows,
-//!   the index and the insert-only triggers (BE-03 follow-up).
+//!   the index and the insert-only triggers (BE-03 follow-up);
+//! * **migration 4** adds the raw `speed_kmh` sample column (ADR-0009);
+//! * **migration 5** adds the typed `source_priority` table and the
+//!   `source_switch` intervention kind (BE-16);
+//! * **migration 6** adds the typed `remembered_devices` table behind
+//!   [`RememberedDevicesPort`](sb_ports::RememberedDevicesPort) (BE-17,
+//!   DEV-11).
 //!
 //! The on-disk format is the adapter's private business: nothing above this
 //! crate can name the SQL schema, and DATA-12's "serialisable into a documented
@@ -24,6 +30,7 @@
 #![forbid(unsafe_code)]
 
 mod db;
+mod remembered;
 mod ride;
 mod settings;
 

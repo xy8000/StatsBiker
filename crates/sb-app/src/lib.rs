@@ -29,6 +29,7 @@ pub mod error;
 pub mod flow;
 pub mod library;
 pub mod live;
+pub mod memory;
 pub mod notices;
 pub mod pairing;
 pub mod session;
@@ -50,6 +51,7 @@ pub use library::{
 pub use live::{
     IntervalAvg, LiveReadout, LiveSample, MetricReading, OverviewBlock, STALE_AFTER_MS,
 };
+pub use memory::{DeviceMemory, reconnect_order};
 pub use notices::{NoticeView, notice_body, notice_title};
 pub use pairing::{Paired, pair};
 pub use sb_ports::{

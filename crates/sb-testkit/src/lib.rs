@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod remembered;
 pub mod ride_log;
 pub mod settings;
 pub mod trainer;
@@ -21,6 +22,7 @@ use sb_ports::{
     PortError, READ_ONLY_TRAINER_REASON, RideLogPort, SampleTick, TrainerPort,
 };
 
+pub use remembered::{InMemoryRememberedDevices, remembered_devices_port_contract};
 pub use ride_log::ride_log_port_contract;
 pub use settings::{InMemorySettings, settings_port_contract};
 pub use trainer::{read_only_trainer_contract, sensor_port_contract, trainer_port_contract};
@@ -45,6 +47,12 @@ pub struct FakeTrainer {
     /// BE-15): their discovery row and the capabilities their connect answers
     /// with. Connecting one of these ids never touches the trainer link.
     pub sensors: Vec<(DiscoveredTrainer, Capabilities)>,
+    /// How many times `scan` was called, so a test can prove a remembered
+    /// device reconnected without a scan (DEV-11, BE-17).
+    pub scans: usize,
+    /// Device ids whose connect fails `NotFound`: a remembered device that is
+    /// not present at start (DEV-11, BE-17).
+    pub missing: Vec<DeviceId>,
 }
 
 impl FakeTrainer {
@@ -122,14 +130,26 @@ impl FakeTrainer {
     pub fn last_write(&self) -> Option<Watt> {
         self.writes.last().copied()
     }
+
+    /// An id whose connect fails `NotFound`: a device that is not present
+    /// when the app tries to reconnect it (DEV-11, BE-17).
+    pub fn with_missing(mut self, id: impl Into<String>) -> Self {
+        self.missing.push(DeviceId::new(id));
+        self
+    }
 }
 
 impl TrainerPort for FakeTrainer {
     fn scan(&mut self, _timeout: std::time::Duration) -> Result<Vec<DiscoveredTrainer>, PortError> {
+        self.scans += 1;
         Ok(self.discoverable.clone())
     }
 
     fn connect(&mut self, id: &DeviceId) -> Result<Capabilities, PortError> {
+        if self.missing.contains(id) {
+            self.state = Some(DeviceState::Lost);
+            return Err(PortError::NotFound(id.to_string()));
+        }
         self.connected = Some(id.clone());
         self.state = Some(DeviceState::Ready);
         if let Some((_, capabilities)) = self.sensors.iter().find(|(device, _)| &device.id == id) {

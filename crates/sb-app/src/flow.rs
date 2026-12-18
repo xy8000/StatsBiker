@@ -40,7 +40,7 @@ use sb_domain::{
     WorkoutTemplate, advance_block, block_elapsed_ms, build_plan, clamp_scale_n, momentary_target,
     notice_phase,
 };
-use sb_ports::{Capabilities, ClockPort, Finalised, RideLogPort, TrainerPort};
+use sb_ports::{Capabilities, ClockPort, Finalised, RememberedDevice, RideLogPort, TrainerPort};
 
 use crate::devices::{DeviceEntry, DeviceRegistry, NO_DEVICE_REASON, ResolvedSources};
 use crate::error::AppError;
@@ -858,6 +858,73 @@ impl SessionHost {
         role: DeviceRole,
     ) -> Result<DeviceEntry, AppError> {
         Ok(self.devices.assign_role(device_id, role)?.clone())
+    }
+
+    /// Reconnect one remembered device before the first tap (DEV-11, BE-17):
+    /// connect by the remembered id without a scan. The device is listed from
+    /// the start with the name and role it last had: when it does not answer
+    /// the entry stays in the registry as `lost` so the home and pre-ride
+    /// lines name it; when it does it returns `ready` with its remembered role
+    /// restored (unless the device no longer reports the capability that role
+    /// names). The remembered control trainer sets the host's control
+    /// capabilities and re-requests control, exactly like [`Self::pair`].
+    pub fn reconnect_remembered(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        device: &RememberedDevice,
+    ) -> Result<DeviceEntry, AppError> {
+        let before = self.resolved_sources();
+        let at_epoch_ms = ports.clock.epoch_millis() as i64;
+        if self.devices.get(&device.id).is_none() {
+            self.devices
+                .register(device.id.clone(), device.name.clone(), device.role);
+        }
+        match ports.trainer.connect(&device.id) {
+            Ok(capabilities) => {
+                let mut entry = self
+                    .devices
+                    .connected(&device.id, &device.name, &capabilities, at_epoch_ms)?
+                    .clone();
+                // The remembered role comes back unless the device no longer
+                // reports the capability it names; then the derived
+                // measurement role is the closest honest answer.
+                let fallback = entry
+                    .role
+                    .metric()
+                    .filter(|metric| !entry.supplies(*metric))
+                    .and_then(|_| DeviceRegistry::measurement_role(&capabilities))
+                    .filter(|fallback| *fallback != entry.role);
+                if let Some(role) = fallback {
+                    entry = self.devices.assign_role(&device.id, role)?.clone();
+                }
+                if entry.role == DeviceRole::Control {
+                    self.set_trainer_capabilities(&capabilities);
+                    if capabilities.control && ports.trainer.request_control().is_err() {
+                        // The link answered but not the control request:
+                        // degraded, not lost (BE-14). Startup continues and
+                        // the device line says it is not ready.
+                        let _ =
+                            self.devices
+                                .transition(&device.id, DeviceState::Degraded, at_epoch_ms);
+                    }
+                }
+                let entry = self.devices.get(&device.id).cloned().unwrap_or(entry);
+                self.record_source_changes(ports, &before)?;
+                Ok(entry)
+            }
+            Err(error) => {
+                if self.devices.get(&device.id).map(|entry| entry.state) == Some(DeviceState::Idle)
+                {
+                    let _ =
+                        self.devices
+                            .transition(&device.id, DeviceState::Connecting, at_epoch_ms);
+                }
+                let _ = self
+                    .devices
+                    .transition(&device.id, DeviceState::Lost, at_epoch_ms);
+                Err(AppError::Port(error))
+            }
+        }
     }
 
     /// `pair_trainer` (PLT-15): scan, connect, request control through the one
