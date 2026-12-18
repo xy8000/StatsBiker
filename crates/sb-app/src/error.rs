@@ -41,6 +41,11 @@ pub enum AppError {
     /// be activated.
     #[error("notice {0} offers no action")]
     NoticeNotActionable(String),
+
+    /// The device registry was asked about a device it holds no entry for
+    /// (DEV-05, BE-15): every state move names a registered device.
+    #[error("no device with id {0} in the registry")]
+    UnknownDevice(sb_domain::DeviceId),
 }
 
 impl AppError {
@@ -55,7 +60,8 @@ impl AppError {
             | AppError::WrongSessionState { .. }
             | AppError::NoNextBlock
             | AppError::NoticeNotFound(_)
-            | AppError::NoticeNotActionable(_) => false,
+            | AppError::NoticeNotActionable(_)
+            | AppError::UnknownDevice(_) => false,
         }
     }
 }

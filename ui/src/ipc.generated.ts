@@ -312,7 +312,13 @@ controlMode: string, samples: number, ftpW: number, startScalePercent: number, s
  * The live readout while a session runs (LIVE-01, LIVE-06); `null`
  * before GO. BE-04's live read model fills it.
  */
-live: LiveReadoutDto | null, };
+live: LiveReadoutDto | null, 
+/**
+ * The devices the registry holds and their DEV-05 state, one line each
+ * (BE-15): empty while no device is connected — a ride may start that
+ * way and still records.
+ */
+devices: Array<DeviceLineDto>, };
 
 export type ZoneShareDto = { 
 /**

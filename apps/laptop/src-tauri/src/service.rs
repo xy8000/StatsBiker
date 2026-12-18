@@ -28,13 +28,13 @@ use std::time::{Duration, Instant};
 
 use sb_app::{
     AppError, Paired, PreRideView, SessionHost, SessionPorts, SessionSettings, SessionState,
-    Settings, pair,
+    Settings,
 };
-use sb_domain::{ControlMode, DeviceState, NoticeAction, Plan, RideId, summarize_ride};
+use sb_domain::{ControlMode, DeviceId, NoticeAction, Plan, RideId, summarize_ride};
 use sb_ipc::{
     DeviceLineDto, ErrorDto, HomeDto, PairedDto, PreRideContext, PreRideDto, SaveSettingsDto,
-    SessionStateDto, SummaryDto, WorkoutLibraryDto, device_line, device_state_name, library_dto,
-    pre_ride_dto, session_state, summary_dto,
+    SessionStateDto, SummaryDto, WorkoutLibraryDto, device_entry_line, library_dto, pre_ride_dto,
+    session_state, summary_dto,
 };
 use sb_ports::{AthleteSettings, PortError, RideLogPort};
 
@@ -196,26 +196,18 @@ fn session_settings(settings: &AthleteSettings) -> SessionSettings {
 }
 
 impl ShellInner {
-    /// One row per connected device as the home screen and pre-ride check
-    /// show it. The full device registry lands with BE-15; until then the one
-    /// paired trainer is the device the shell knows (state from the port's
-    /// DEV-05 machine, never assumed ready) and its capabilities come from the
-    /// pairing result (DEV-01, BE-14: read-only labelling, missing
-    /// characteristics and the labelled reason).
+    /// One row per device the registry holds (DEV-05, BE-15): its role, its
+    /// state from the domain's single state machine and the capabilities it
+    /// reported at connect (DEV-01, BE-14: read-only labelling, missing
+    /// characteristics and the labelled reason). The home screen, the
+    /// pre-ride check and the session snapshot all render these lines.
     fn device_lines(&self) -> Vec<DeviceLineDto> {
-        let Some(paired) = &self.paired else {
-            return Vec::new();
-        };
-        let state = self.runtime.trainer.state();
-        let ready = state == DeviceState::Ready;
-        vec![device_line(
-            paired.device.as_str(),
-            paired.device.as_str(),
-            "control",
-            device_state_name(state),
-            &paired.capabilities,
-            ready,
-        )]
+        self.host
+            .devices()
+            .entries()
+            .iter()
+            .map(device_entry_line)
+            .collect()
     }
 
     fn pre_ride_dto(&self, view: &PreRideView) -> PreRideDto {
@@ -239,15 +231,21 @@ impl ShellInner {
             SessionState::Selected => self.host.current_plan().cloned(),
             _ => None,
         };
+        let devices = self.host.devices().clone();
         let mut host = SessionHost::new(
             self.runtime.library.clone(),
             session_settings(&self.settings),
         )
-        .with_preselection(preselection);
+        .with_preselection(preselection)
+        .with_devices(devices);
         if let Some(paired) = &self.paired {
             // Preserve the paired trainer's capabilities across the rebuild
             // (DEV-01, BE-14): a read-only trainer stays record-only.
             host.set_trainer_capabilities(&paired.capabilities);
+        } else {
+            // No device is connected (DEV-05, BE-15): the fresh host starts
+            // record-only rather than assuming a trainer.
+            host.set_no_device();
         }
         if let Some(plan) = selected_plan {
             if host.choose(plan.workout_id.as_str()).is_ok() {
@@ -331,6 +329,9 @@ impl Shell {
             usecase.load().map_err(|error| to_error(&error))?
         };
         let mut host = SessionHost::new(runtime.library.clone(), session_settings(&settings));
+        // No device has connected yet (DEV-05, BE-15): until `pair_trainer`
+        // or `connect_device` adds one, GO starts a record-only ride.
+        host.set_no_device();
         let initial = {
             let mut ports = session_ports(&mut runtime);
             session_state(&host.snapshot(&mut ports))
@@ -377,9 +378,9 @@ impl Shell {
     // --- Read side ---------------------------------------------------------
 
     /// `home_state` (PLT-15, §8.6, WKT-20, DEV-11, WKT-26): the pre-selected
-    /// workout, the remembered device lines and the settings facts. Planned
-    /// entries arrive with BE-24, the multi-device registry with BE-15 and
-    /// the free ride with BE-22; until then those are empty/false.
+    /// workout, the device lines of the registry (DEV-05, BE-15) and the
+    /// settings facts. Planned entries arrive with BE-24 and the free ride
+    /// with BE-22; until then those are empty/false.
     pub fn home_state(&self) -> Result<HomeDto, ErrorDto> {
         let inner = self.lock();
         Ok(HomeDto {
@@ -453,15 +454,19 @@ impl Shell {
 
     // --- Pairing -----------------------------------------------------------
 
-    /// `pair_trainer`: scan, connect, request control through the one port.
+    /// `pair_trainer`: scan, connect, request control through the one port,
+    /// recording every DEV-05 state in the device registry (BE-15). The
+    /// capabilities the connect answered with are applied to the host
+    /// (DEV-01, BE-14): a read-only trainer records without a setpoint write.
     pub fn pair_trainer(&self, timeout_ms: u64) -> Result<PairedDto, ErrorDto> {
         let started = Instant::now();
         let mut inner = self.lock();
-        let paired = pair(
-            inner.runtime.trainer.as_mut(),
-            Duration::from_millis(timeout_ms),
-        )
-        .map_err(|error| to_error(&error))?;
+        let paired = {
+            let ShellInner { runtime, host, .. } = &mut *inner;
+            let mut ports = session_ports(runtime);
+            host.pair(&mut ports, Duration::from_millis(timeout_ms))
+                .map_err(|error| to_error(&error))?
+        };
         let dto = PairedDto {
             device_id: paired.device.as_str().to_owned(),
             control: paired.control,
@@ -469,11 +474,42 @@ impl Shell {
             cadence: paired.capabilities.cadence,
             elapsed_ms: started.elapsed().as_millis() as u64,
         };
-        // The host records a read-only trainer without a setpoint write
-        // (DEV-01, BE-14); apply the capabilities before the next GO.
-        inner.host.set_trainer_capabilities(&paired.capabilities);
         inner.paired = Some(paired);
+        let snapshot = {
+            let ShellInner { runtime, host, .. } = &mut *inner;
+            let mut ports = session_ports(runtime);
+            session_state(&host.snapshot(&mut ports))
+        };
+        drop(inner);
+        self.publish(snapshot);
         Ok(dto)
+    }
+
+    /// `connect_device` (DEV-02, DEV-05, BE-15): connect one more device — a
+    /// sensor discovery found — beside the trainer. A running ride stays open
+    /// with its id and its clock; the device enters the registry (`connecting`
+    /// then `ready`, with its role and metrics) and its readings flow on the
+    /// next tick. Answers with the registry's device lines, and — while a
+    /// ride runs — republishes the session snapshot so the poll sees the new
+    /// device. A sensor is never a control source: no setpoint is written.
+    pub fn connect_device(&self, device_id: &str) -> Result<Vec<DeviceLineDto>, ErrorDto> {
+        let mut inner = self.lock();
+        let (lines, snapshot) = {
+            let ShellInner { runtime, host, .. } = &mut *inner;
+            let mut ports = session_ports(runtime);
+            host.add_device(&mut ports, &DeviceId::new(device_id))
+                .map_err(|error| to_error(&error))?;
+            let lines: Vec<DeviceLineDto> = host
+                .devices()
+                .entries()
+                .iter()
+                .map(device_entry_line)
+                .collect();
+            let snapshot = session_state(&host.snapshot(&mut ports));
+            (lines, snapshot)
+        };
+        self.publish(snapshot);
+        Ok(lines)
     }
 
     // --- Flow and ride commands -------------------------------------------

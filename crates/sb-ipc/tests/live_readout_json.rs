@@ -7,13 +7,13 @@
 //! code too, so the files are read with `include_str!`.
 
 use sb_app::{
-    IntervalAvg, LiveReadout, MetricReading, NoticeView, OverviewBlock, PreRideView, RideSignal,
-    SessionSnapshot, SessionState, SignalKind,
+    Capabilities, DeviceEntry, IntervalAvg, LiveReadout, MetricReading, NoticeView, OverviewBlock,
+    PreRideView, RideSignal, SessionSnapshot, SessionState, SignalKind,
 };
 use sb_domain::{
-    ControlMode, DeviceId, Fault, FtpScale, Millis, NoticeBook, NoticePhase, NoticeSeverity,
-    NoticeSpec, RideId, Segment, SegmentKind, SetpointState, Target, TargetSpec, TemplatePart,
-    Watt, WorkoutId, WorkoutTemplate, Zone, build_plan,
+    ControlMode, DeviceId, DeviceRole, DeviceState, Fault, FtpScale, Millis, NoticeBook,
+    NoticePhase, NoticeSeverity, NoticeSpec, RideId, Segment, SegmentKind, SetpointState, Target,
+    TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate, Zone, build_plan,
 };
 use sb_ipc::{
     DeviceLineDto, IntervalAvgDto, LiveGraphDto, LiveReadoutDto, LiveSampleDto, NoticeDto,
@@ -82,6 +82,26 @@ fn pre_ride_template() -> WorkoutTemplate {
         ],
     )
     .unwrap()
+}
+
+/// The registry entry the snapshot carries: the same trainer as
+/// [`trainer_line`], so the DTO's device line is pinned against the registry
+/// mapping (BE-15).
+fn trainer_entry() -> DeviceEntry {
+    DeviceEntry {
+        id: DeviceId::new("ble:aa:bb:cc:dd:ee:ff"),
+        name: "Wahoo Kickr".into(),
+        role: DeviceRole::Control,
+        state: DeviceState::Ready,
+        capabilities: Capabilities {
+            control: true,
+            simulation: true,
+            resistance: true,
+            power: true,
+            cadence: true,
+            ..Capabilities::default()
+        },
+    }
 }
 
 fn trainer_line() -> DeviceLineDto {
@@ -328,6 +348,7 @@ fn snapshot() -> SessionSnapshot {
         can_scale_up: true,
         can_scale_down: true,
         live: None,
+        devices: vec![trainer_entry()],
     }
 }
 
@@ -967,6 +988,36 @@ fn session_state_leaves_live_null_when_the_snapshot_carries_no_readout() {
     let json = serde_json::to_value(&dto).unwrap();
     assert!(json.get("live").is_some());
     assert!(json["live"].is_null());
+}
+
+#[test]
+fn session_state_reflects_the_state_per_device() {
+    // BE-15: the snapshot DTO carries one line per registry entry with that
+    // device's own DEV-05 state word, role and capabilities.
+    let mut running = snapshot();
+    running.devices = vec![
+        trainer_entry(),
+        DeviceEntry {
+            id: DeviceId::new("ble:11:22:33:44:55:66"),
+            name: "Polar H10".into(),
+            role: DeviceRole::HeartRate,
+            state: DeviceState::Degraded,
+            capabilities: Capabilities {
+                heart_rate: true,
+                ..Capabilities::default()
+            },
+        },
+    ];
+    let dto = session_state(&running);
+    assert_eq!(dto.devices.len(), 2);
+    assert_eq!(dto.devices[0].id, "ble:aa:bb:cc:dd:ee:ff");
+    assert_eq!(dto.devices[0].state, "ready");
+    assert!(dto.devices[0].ready);
+    assert_eq!(dto.devices[1].role, "heartRate");
+    assert_eq!(dto.devices[1].state, "degraded");
+    assert!(!dto.devices[1].ready, "degraded is not ready");
+    assert!(dto.devices[1].heart_rate);
+    assert_eq!(dto.devices[1].read_only_reason, None);
 }
 
 #[test]

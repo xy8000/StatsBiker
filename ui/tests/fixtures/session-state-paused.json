@@ -413,5 +413,6 @@
     "leadInRemainingMs": 0,
     "notices": [],
     "signals": []
-  }
+  },
+  "devices": []
 }

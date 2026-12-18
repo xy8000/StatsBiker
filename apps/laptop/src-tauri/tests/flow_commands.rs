@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use sb_adapter_sim::{Fault, SimTrainer};
+use sb_adapter_sim::{Fault, SimSensorKind, SimTrainer};
 use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
 use sb_domain::{
@@ -1494,4 +1494,171 @@ fn wait_until(condition: impl Fn() -> bool, what: &str) {
         std::thread::sleep(Duration::from_millis(5));
     }
     panic!("timed out waiting until {what}");
+}
+
+// --- BE-15: the device registry in the shell (DEV-05) ------------------------
+
+/// DEV-05: a ride starts with no device at all and still records; the home,
+/// pre-ride and snapshot DTOs carry an empty device list.
+#[test]
+fn a_ride_starts_and_records_with_no_device_at_all() {
+    let (_dir, shell, clock) = world("no-device", SLOW_TICK);
+
+    let home = shell.home_state().expect("home reads");
+    assert!(home.devices.is_empty(), "no device is connected yet");
+
+    shell
+        .choose_workout("starter-vo2max-30-15")
+        .expect("the starter is in the library");
+    let check = shell.pre_ride_check().expect("the pre-ride check reads");
+    assert!(check.devices.is_empty());
+    assert_eq!(
+        check.missing_metrics,
+        vec!["control", "power", "cadence", "heartRate"]
+    );
+
+    let running = shell
+        .go(None)
+        .expect("GO starts a record-only ride with no device");
+    assert_eq!(running.state, "running");
+    assert_eq!(running.written_target_w, None, "no setpoint was written");
+    assert!(!running.enforcing);
+    assert!(running.devices.is_empty());
+
+    clock.advance_ms(1_000);
+    let ticked = shell.tick().expect("the tick publishes the snapshot");
+    assert_eq!(ticked.state, "running");
+    assert_eq!(ticked.elapsed_ms, 1_000, "the ride clock runs");
+    assert!(ticked.devices.is_empty());
+
+    let summary = shell.finish_ride().expect("the ride finalises");
+    assert!(summary.finalised);
+    assert!(summary.devices.is_empty(), "a ride used no device");
+    shell.shutdown();
+}
+
+/// DEV-02, DEV-05: a sensor added through the shell mid-ride joins the
+/// registry, its samples reach the stored record, and the ride keeps its id.
+#[test]
+fn a_sensor_added_mid_ride_keeps_the_ride_and_its_samples_flowing() {
+    let dir = DataDir::new("mid-ride-sensor");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let trainer = SimTrainer::new().with_sensor("sim-hr", SimSensorKind::HeartRate { bpm: 142 });
+    let runtime = runtime_with_trainer(&dir, Arc::clone(&clock), trainer);
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+
+    shell.pair_trainer(50).expect("the simulator pairs");
+    let home = shell.home_state().expect("home reads");
+    assert_eq!(
+        home.devices.len(),
+        1,
+        "only the trainer is registered after pairing"
+    );
+    assert_eq!(home.devices[0].role, "control");
+    assert_eq!(home.devices[0].state, "ready");
+
+    shell
+        .choose_workout("starter-vo2max-30-15")
+        .expect("the starter is in the library");
+    let running = shell.go(None).expect("GO starts the ride");
+    let ride_id = running.ride_id.clone().expect("a ride id");
+    assert_eq!(running.devices.len(), 1);
+    assert_eq!(running.devices[0].state, "ready");
+
+    assert_eq!(shell.pump(1).expect("the trainer records"), 1);
+    clock.advance_ms(1_000);
+
+    // The sensor connects mid-ride: one more registry entry, the ride open.
+    let lines = shell
+        .connect_device("sim-hr")
+        .expect("the sensor connects mid-ride");
+    assert_eq!(lines.len(), 2);
+    let sensor = lines
+        .iter()
+        .find(|line| line.id == "sim-hr")
+        .expect("the sensor line");
+    assert_eq!(sensor.name, "Sim Heart Rate");
+    assert_eq!(sensor.role, "heartRate");
+    assert_eq!(sensor.state, "ready");
+    assert!(sensor.heart_rate && sensor.ready);
+    assert!(!sensor.control, "a sensor is never a control source");
+
+    let after = shell.session_state();
+    assert_eq!(after.state, "running", "the ride stayed open");
+    assert_eq!(after.ride_id.as_deref(), Some(ride_id.as_str()));
+    assert_eq!(
+        after.devices.len(),
+        2,
+        "the snapshot DTO lists both devices"
+    );
+
+    // Pump enough ticks for the round-robin to reach the sensor: every
+    // reading lands in the stored record under its own source.
+    let mut recorded = 0;
+    for _ in 0..4 {
+        recorded += shell.pump(1).expect("samples record");
+        clock.advance_ms(1_000);
+    }
+    assert!(recorded >= 2, "the trainer and the sensor both streamed");
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&RideId::new(ride_id.clone()).expect("ride id"))
+        .expect("the ride record reads back")
+        .expect("the ride is stored");
+    assert!(
+        record.samples.iter().any(|sample| {
+            sample.source.device.as_str() == "sim-hr" && sample.heart_rate_bpm == Some(142)
+        }),
+        "the sensor's samples flow into the ride record"
+    );
+    assert!(
+        record
+            .samples
+            .iter()
+            .any(|sample| sample.source.device.as_str() == "sim-trainer"),
+        "the trainer's samples keep flowing"
+    );
+
+    shell.finish_ride().expect("the ride finalises");
+    shell.shutdown();
+}
+
+/// DEV-05: the snapshot DTO carries each device's state from the registry's
+/// single state machine — a dropped link shows `lost`, not `ready`, and the
+/// ride keeps running.
+#[test]
+fn the_session_snapshot_dto_reflects_the_device_state_per_device() {
+    let dir = DataDir::new("device-state");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let trainer = SimTrainer::new().with_faults([Fault::Drop]);
+    let runtime = runtime_with_trainer(&dir, Arc::clone(&clock), trainer);
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+
+    shell.pair_trainer(50).expect("the simulator pairs");
+    let paired = shell.session_state();
+    assert_eq!(
+        paired.devices.len(),
+        1,
+        "pairing publishes the registry's device line"
+    );
+    assert_eq!(paired.devices[0].id, "sim-trainer");
+    assert_eq!(paired.devices[0].state, "ready");
+    assert!(paired.devices[0].ready);
+
+    shell
+        .choose_workout("starter-vo2max-30-15")
+        .expect("the starter is in the library");
+    let running = shell.go(None).expect("GO starts the ride");
+    assert_eq!(running.devices[0].state, "ready");
+
+    // The first poll hits the scripted drop: the port goes lost and the
+    // registry follows through the DEV-05 state machine.
+    clock.advance_ms(1_000);
+    let ticked = shell.tick().expect("the tick publishes the snapshot");
+    assert_eq!(ticked.state, "running", "a lost link does not end the ride");
+    assert_eq!(ticked.devices.len(), 1);
+    assert_eq!(ticked.devices[0].state, "lost");
+    assert!(!ticked.devices[0].ready);
+
+    shell.shutdown();
 }

@@ -86,19 +86,10 @@ pub fn setpoint_name(state: sb_domain::SetpointState) -> &'static str {
 }
 
 /// The DEV-05 state-machine word for one device line (PLT-15). Adapters may
-/// not invent states; this is the vocabulary the UI prints.
+/// not invent states; this is the vocabulary the UI prints. The words live in
+/// the domain's state machine ([`sb_domain::DeviceState::word`]).
 pub fn device_state_name(state: sb_domain::DeviceState) -> &'static str {
-    use sb_domain::DeviceState as S;
-    match state {
-        S::Idle => "idle",
-        S::Scanning => "scanning",
-        S::Connecting => "connecting",
-        S::Ready => "ready",
-        S::Degraded => "degraded",
-        S::Reconnecting => "reconnecting",
-        S::Lost => "lost",
-        S::Closed => "closed",
-    }
+    state.word()
 }
 
 /// Map a live session to the view model.
@@ -360,6 +351,23 @@ pub fn device_line(
         read_only_reason,
         ready,
     }
+}
+
+/// Fill one [`DeviceLineDto`] from one entry of the device registry (DEV-05,
+/// BE-15): the entry's role, its state word from the domain's single state
+/// machine and the capabilities it reported at connect (DEV-01). The home
+/// screen, the pre-ride check and the session snapshot all come through here,
+/// so the read-only label, its reason, the missing characteristics and the
+/// per-device state cannot disagree with the registry.
+pub fn device_entry_line(entry: &sb_app::DeviceEntry) -> DeviceLineDto {
+    device_line(
+        entry.id.as_str(),
+        &entry.name,
+        device_role_word(entry.role),
+        device_state_name(entry.state),
+        &entry.capabilities,
+        entry.ready(),
+    )
 }
 
 /// The home screen's one read (PLT-15, §8.6, WKT-20, WKT-26, DEV-11).
@@ -849,6 +857,10 @@ pub struct SessionStateDto {
     /// The live readout while a session runs (LIVE-01, LIVE-06); `null`
     /// before GO. BE-04's live read model fills it.
     pub live: Option<LiveReadoutDto>,
+    /// The devices the registry holds and their DEV-05 state, one line each
+    /// (BE-15): empty while no device is connected — a ride may start that
+    /// way and still records.
+    pub devices: Vec<DeviceLineDto>,
 }
 
 // --- Post-ride summary: stats, zones, intervals, graph, devices, sync (RC-03) --
@@ -1412,5 +1424,7 @@ pub fn session_state(snapshot: &SessionSnapshot) -> SessionStateDto {
         // The live read model of BE-04: `null` before GO, the readout while
         // the ride runs.
         live: snapshot.live.as_ref().map(live_readout_dto),
+        // The device registry (BE-15): one line per device, state per device.
+        devices: snapshot.devices.iter().map(device_entry_line).collect(),
     }
 }

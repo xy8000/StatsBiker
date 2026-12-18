@@ -41,6 +41,10 @@ pub struct FakeTrainer {
     pub fail_next: Option<PortError>,
     pub connected: Option<DeviceId>,
     pub state: Option<DeviceState>,
+    /// Read-only sensors the fake advertises beside its trainer (DEV-02,
+    /// BE-15): their discovery row and the capabilities their connect answers
+    /// with. Connecting one of these ids never touches the trainer link.
+    pub sensors: Vec<(DiscoveredTrainer, Capabilities)>,
 }
 
 impl FakeTrainer {
@@ -55,6 +59,25 @@ impl FakeTrainer {
             state: Some(DeviceState::Idle),
             ..Default::default()
         }
+    }
+
+    /// A read-only sensor beside the trainer (DEV-02, DEV-05): it is
+    /// discovered read-only and connects independently of the trainer, so a
+    /// test can add it mid-ride.
+    pub fn with_sensor(
+        mut self,
+        id: impl Into<String>,
+        name: impl Into<String>,
+        capabilities: Capabilities,
+    ) -> Self {
+        let device = DiscoveredTrainer {
+            id: DeviceId::new(id),
+            name: name.into(),
+            controllable: false,
+        };
+        self.discoverable.push(device.clone());
+        self.sensors.push((device, capabilities));
+        self
     }
 
     /// A read-only trainer (DEV-01, BE-14): no Control Point, so `control` is
@@ -109,6 +132,9 @@ impl TrainerPort for FakeTrainer {
     fn connect(&mut self, id: &DeviceId) -> Result<Capabilities, PortError> {
         self.connected = Some(id.clone());
         self.state = Some(DeviceState::Ready);
+        if let Some((_, capabilities)) = self.sensors.iter().find(|(device, _)| &device.id == id) {
+            return Ok(*capabilities);
+        }
         Ok(self.capabilities)
     }
 

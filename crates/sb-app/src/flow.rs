@@ -31,16 +31,17 @@
 //! the signals raised on that poll.
 
 use sb_domain::{
-    Block, ControlMode, DomainError, ErgPolicy, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Fault,
-    FaultClass, FaultContext, FaultDetection, FaultEvent, FtpScale, InterventionKind, Millis,
-    Notice, NoticeAcknowledgedBy, NoticeAction, NoticeBook, NoticeLogEntry, NoticeSeverity,
-    NoticeSpec, PauseEvent, Plan, RESUME_LEAD_IN, RideHeader, RideId, RideIntervention,
-    SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt, SetpointState, StartModeSource,
-    Watt, WorkoutId, WorkoutTemplate, advance_block, block_elapsed_ms, build_plan, clamp_scale_n,
-    momentary_target, notice_phase,
+    Block, ControlMode, DeviceId, DeviceState, DomainError, ErgPolicy, FTP_DEFAULT_W, FTP_MAX_W,
+    FTP_MIN_W, Fault, FaultClass, FaultContext, FaultDetection, FaultEvent, FtpScale,
+    InterventionKind, Millis, Notice, NoticeAcknowledgedBy, NoticeAction, NoticeBook,
+    NoticeLogEntry, NoticeSeverity, NoticeSpec, PauseEvent, Plan, RESUME_LEAD_IN, RideHeader,
+    RideId, RideIntervention, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt,
+    SetpointState, StartModeSource, Watt, WorkoutId, WorkoutTemplate, advance_block,
+    block_elapsed_ms, build_plan, clamp_scale_n, momentary_target, notice_phase,
 };
 use sb_ports::{Capabilities, ClockPort, Finalised, RideLogPort, TrainerPort};
 
+use crate::devices::{DeviceEntry, DeviceRegistry, NO_DEVICE_REASON};
 use crate::error::AppError;
 use crate::library::{LibraryListing, RepeatControl, WorkoutLibrary};
 use crate::live::{
@@ -48,6 +49,7 @@ use crate::live::{
     target_zone_watts, tolerance_w,
 };
 use crate::notices::NoticeView;
+use crate::pairing::{Paired, pair_registered};
 use crate::session::{RideCore, TargetWriteOutcome};
 use crate::signals::{RideSignal, SignalTick, SignalTracker};
 
@@ -218,6 +220,10 @@ pub struct SessionSnapshot {
     /// The live read model of the running ride (LIVE-01, LIVE-06); `None`
     /// before `GO`.
     pub live: Option<LiveReadout>,
+    /// The device registry (DEV-05, BE-15): one entry per device with its
+    /// state from the domain's single state machine, its role and its metrics.
+    /// Empty when no device is connected — a ride may start that way.
+    pub devices: Vec<DeviceEntry>,
 }
 
 struct SelectedWorkout {
@@ -577,12 +583,43 @@ pub struct SessionHost {
     selected: Option<SelectedWorkout>,
     running: Option<RunningWorkout>,
     erg_policy: ErgPolicy,
-    /// Whether the connected trainer accepts control writes (DEV-01,
-    /// PLT-12). `false` for a read-only trainer: the ride still starts and
-    /// records, no setpoint is written, and control writes are refused with
-    /// `read_only_reason`.
-    trainer_control: bool,
-    read_only_reason: Option<&'static str>,
+    /// Whether control writes may reach a device (DEV-01, DEV-05).
+    control_writes: ControlWrites,
+    /// The device registry (DEV-05, BE-15): every device the app knows, with
+    /// its state from the domain's single state machine, its role and its
+    /// metrics. Empty when no device is connected.
+    devices: DeviceRegistry,
+}
+
+/// Whether control writes may reach a device (DEV-01, DEV-05).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ControlWrites {
+    /// No device connected at all (DEV-05): the ride starts record-only, the
+    /// clock and the record run, and control writes are refused with
+    /// [`NO_DEVICE_REASON`].
+    NoDevice,
+    /// A trainer port is wired and controllable. This is the host's default
+    /// ([`SessionHost::new`]): the one-scope API and the tests that hand a
+    /// host a trainer directly assume it. The shell clears it with
+    /// [`SessionHost::with_no_device`] until a device has actually connected.
+    Writable,
+    /// A device is connected but accepts no control writes (DEV-01): the ride
+    /// records and every write is refused with the labelled reason.
+    ReadOnly(&'static str),
+}
+
+impl ControlWrites {
+    fn accepts_writes(self) -> bool {
+        matches!(self, ControlWrites::Writable)
+    }
+
+    fn read_only_reason(self) -> Option<&'static str> {
+        match self {
+            ControlWrites::Writable => None,
+            ControlWrites::ReadOnly(reason) => Some(reason),
+            ControlWrites::NoDevice => Some(NO_DEVICE_REASON),
+        }
+    }
 }
 
 impl SessionHost {
@@ -595,9 +632,23 @@ impl SessionHost {
             selected: None,
             running: None,
             erg_policy: ErgPolicy::default(),
-            trainer_control: true,
-            read_only_reason: None,
+            control_writes: ControlWrites::Writable,
+            devices: DeviceRegistry::new(),
         }
+    }
+
+    /// Start with no device connected (DEV-05): `GO` opens a record-only ride
+    /// and records without a setpoint write. The shell starts this way until a
+    /// device has connected — a ride may start with no device at all if that
+    /// is all there is.
+    pub fn with_no_device(mut self) -> Self {
+        self.set_no_device();
+        self
+    }
+
+    /// See [`Self::with_no_device`], for a host a shell already holds.
+    pub fn set_no_device(&mut self) {
+        self.control_writes = ControlWrites::NoDevice;
     }
 
     /// Apply the capabilities the trainer reported at connect (DEV-01,
@@ -612,11 +663,10 @@ impl SessionHost {
     /// See [`Self::with_trainer_capabilities`], for a host already held by a
     /// shell that pairs after construction.
     pub fn set_trainer_capabilities(&mut self, capabilities: &Capabilities) {
-        self.trainer_control = capabilities.control;
-        self.read_only_reason = if capabilities.control {
-            None
+        self.control_writes = if capabilities.control {
+            ControlWrites::Writable
         } else {
-            Some(
+            ControlWrites::ReadOnly(
                 capabilities
                     .read_only_reason()
                     .unwrap_or(sb_ports::READ_ONLY_TRAINER_REASON),
@@ -626,7 +676,103 @@ impl SessionHost {
 
     /// Whether the paired trainer accepts control writes (DEV-01).
     pub fn trainer_control(&self) -> bool {
-        self.trainer_control
+        self.control_writes.accepts_writes()
+    }
+
+    /// The labelled reason control writes are refused with, when they are
+    /// (DEV-01 read-only trainer, or DEV-05 no device connected).
+    pub fn read_only_reason(&self) -> Option<&'static str> {
+        self.control_writes.read_only_reason()
+    }
+
+    /// Every device the registry holds, one entry each (DEV-05, BE-15).
+    pub fn devices(&self) -> &DeviceRegistry {
+        &self.devices
+    }
+
+    /// Carry a device registry into the host: a shell that rebuilds its host
+    /// after a finish keeps the devices it paired (BE-15).
+    pub fn with_devices(mut self, devices: DeviceRegistry) -> Self {
+        self.devices = devices;
+        self
+    }
+
+    /// `pair_trainer` (PLT-15): scan, connect, request control through the one
+    /// port, recording every DEV-05 state in the registry (BE-15). The
+    /// capabilities the connect answered with are applied to the host
+    /// (DEV-01): a read-only trainer records without a setpoint write.
+    pub fn pair(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        timeout: std::time::Duration,
+    ) -> Result<Paired, AppError> {
+        let at_epoch_ms = ports.clock.epoch_millis() as i64;
+        let paired = pair_registered(ports.trainer, timeout, &mut self.devices, at_epoch_ms)?;
+        self.set_trainer_capabilities(&paired.capabilities);
+        Ok(paired)
+    }
+
+    /// Connect one more device beside the trainer (DEV-02, DEV-05): a sensor
+    /// discovery found is added to the registry and starts streaming without
+    /// ending a running ride — the ride keeps its id, its clock and its
+    /// samples, and the device's readings arrive under `SourceId(device,
+    /// metric)` on the next `pump`. A sensor is never a control source
+    /// (DEV-04): no setpoint is written.
+    ///
+    /// The registry records `Connecting` then `Ready` with the capabilities
+    /// the connect answered with (its role and metrics follow them); a failed
+    /// connect leaves a known device `Lost`.
+    pub fn add_device(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        device_id: &DeviceId,
+    ) -> Result<DeviceEntry, AppError> {
+        let at_epoch_ms = ports.clock.epoch_millis() as i64;
+        let name = self
+            .devices
+            .get(device_id)
+            .map(|entry| entry.name.clone())
+            .or_else(|| self.devices.advertised_name(device_id).map(str::to_owned))
+            .unwrap_or_else(|| device_id.as_str().to_owned());
+        match ports.trainer.connect(device_id) {
+            Ok(capabilities) => {
+                let entry = self
+                    .devices
+                    .connected(device_id, &name, &capabilities, at_epoch_ms)?
+                    .clone();
+                Ok(entry)
+            }
+            Err(error) => {
+                if let Some(state) = self.devices.get(device_id).map(|entry| entry.state) {
+                    if matches!(state, DeviceState::Idle | DeviceState::Scanning) {
+                        let _ = self.devices.transition(
+                            device_id,
+                            DeviceState::Connecting,
+                            at_epoch_ms,
+                        );
+                    }
+                    let _ = self
+                        .devices
+                        .transition(device_id, DeviceState::Lost, at_epoch_ms);
+                }
+                Err(AppError::Port(error))
+            }
+        }
+    }
+
+    /// Follow the port's DEV-05 state into the registry for the device that
+    /// holds the control role (DEV-05: the state is exposed per device). Only
+    /// a move the domain machine allows is applied; a jump it does not allow
+    /// (e.g. `lost` straight back to `ready`) belongs to the reconnect use
+    /// case (DEV-07, BE-18).
+    fn sync_control_state(&mut self, port_state: DeviceState, at_epoch_ms: i64) {
+        let Some(entry) = self.devices.control_entry().cloned() else {
+            return;
+        };
+        if entry.state == port_state || !entry.state.can_move_to(port_state) {
+            return;
+        }
+        let _ = self.devices.transition(&entry.id, port_state, at_epoch_ms);
     }
 
     /// Override the WKT-11 execution parameters (ramp policy, readout
@@ -816,16 +962,14 @@ impl SessionHost {
         };
 
         let mut ride = RideCore::open_with_mode(ports.clock, ride_id, start_mode);
-        if !self.trainer_control {
-            ride = ride.read_only(
-                self.read_only_reason
-                    .unwrap_or(sb_ports::READ_ONLY_TRAINER_REASON),
-            );
+        if let Some(reason) = self.control_writes.read_only_reason() {
+            ride = ride.read_only(reason);
         }
         let started_at = ride.ride_time(ports.clock);
-        // A read-only trainer (DEV-01) starts the ride with no write at all:
-        // recording stays allowed, ERG and resistance controls are disabled.
-        let first_write = if self.trainer_control {
+        // A read-only trainer (DEV-01) or no device at all (DEV-05) starts the
+        // ride with no write at all: recording stays allowed, control controls
+        // are disabled.
+        let first_write = if self.control_writes.accepts_writes() {
             match start_mode {
                 ControlMode::Erg => ride
                     .write_target(ports.trainer, first_target, started_at)
@@ -859,7 +1003,8 @@ impl SessionHost {
                     .and(selected.plan.repeat_count)
                     .map(RepeatControl::new);
                 let block_started_at_ms = ride.ride_time(ports.clock).as_millis();
-                let executed = self.trainer_control.then_some(first_target);
+                let writable = self.control_writes.accepts_writes();
+                let executed = writable.then_some(first_target);
                 self.running = Some(RunningWorkout {
                     ride,
                     plan: selected.plan,
@@ -868,7 +1013,7 @@ impl SessionHost {
                     block_started_at_ms,
                     signal_tracker: SignalTracker::new(),
                     last_executed: executed,
-                    last_written: (self.trainer_control && start_mode == ControlMode::Erg)
+                    last_written: (writable && start_mode == ControlMode::Erg)
                         .then_some(first_target),
                     workout_id: selected.template.id,
                     name: selected.template.name,
@@ -927,6 +1072,7 @@ impl SessionHost {
                     can_scale_up: false,
                     can_scale_down: false,
                     live: None,
+                    devices: self.devices.entries().to_vec(),
                 }
             }
             SessionState::Selected => {
@@ -967,6 +1113,7 @@ impl SessionHost {
                     can_scale_up: false,
                     can_scale_down: false,
                     live: None,
+                    devices: self.devices.entries().to_vec(),
                 }
             }
             SessionState::Running => {
@@ -1006,6 +1153,7 @@ impl SessionHost {
                     can_scale_up: !running.ride.is_paused() && running.scale.can_step_up(),
                     can_scale_down: !running.ride.is_paused() && running.scale.can_step_down(),
                     live: Some(live),
+                    devices: self.devices.entries().to_vec(),
                 }
             }
         }
@@ -1085,13 +1233,20 @@ impl SessionHost {
     pub fn tick(&mut self, ports: &mut SessionPorts<'_>) -> Result<Option<PauseEvent>, AppError> {
         let state = self.state;
         let policy = self.erg_policy;
-        let Some(running) = self.running.as_mut() else {
-            return Err(wrong_state(state, "tick"));
+        let at_epoch_ms = ports.clock.epoch_millis() as i64;
+        let event = {
+            let Some(running) = self.running.as_mut() else {
+                return Err(wrong_state(state, "tick"));
+            };
+            let event = running.ride.tick(ports.clock);
+            running.execute(ports, &policy);
+            let now = running.ride.ride_time(ports.clock);
+            running.sync_notices(now);
+            event
         };
-        let event = running.ride.tick(ports.clock);
-        running.execute(ports, &policy);
-        let now = running.ride.ride_time(ports.clock);
-        running.sync_notices(now);
+        // DEV-05: the registry follows the port's state machine (a degraded
+        // link after a refused write shows as `degraded`, a drop as `lost`).
+        self.sync_control_state(ports.trainer.state(), at_epoch_ms);
         Ok(event)
     }
 
@@ -1260,26 +1415,35 @@ impl SessionHost {
     pub fn pump(&mut self, ports: &mut SessionPorts<'_>, max: usize) -> Result<usize, AppError> {
         let state = self.state;
         let policy = self.erg_policy;
-        let Some(running) = self.running.as_mut() else {
-            return Err(wrong_state(state, "record samples"));
-        };
-        let count = running
-            .ride
-            .pump(ports.trainer, ports.log, ports.clock, max)?;
-        if count > 0 {
-            // Detection runs on the pumped samples (ERG-02, ERG-03).
-            let ctx = FaultContext {
-                mode: running.ride.mode(),
-                paused: false,
-                device_ready: true,
-                source_stale: false,
-                cadence_window: policy.cadence_window,
+        let at_epoch_ms = ports.clock.epoch_millis() as i64;
+        let outcome = {
+            let Some(running) = self.running.as_mut() else {
+                return Err(wrong_state(state, "record samples"));
             };
-            running.ride.evaluate_faults(&ctx);
-        }
-        let now = running.ride.ride_time(ports.clock);
-        running.sync_notices(now);
-        Ok(count)
+            let pumped = running
+                .ride
+                .pump(ports.trainer, ports.log, ports.clock, max);
+            if let Ok(count) = pumped {
+                if count > 0 {
+                    // Detection runs on the pumped samples (ERG-02, ERG-03).
+                    let ctx = FaultContext {
+                        mode: running.ride.mode(),
+                        paused: false,
+                        device_ready: true,
+                        source_stale: false,
+                        cadence_window: policy.cadence_window,
+                    };
+                    running.ride.evaluate_faults(&ctx);
+                }
+                let now = running.ride.ride_time(ports.clock);
+                running.sync_notices(now);
+            }
+            pumped
+        };
+        // DEV-05: a link error leaves the registry's control device `lost`
+        // (the ride keeps its record; reconnect is BE-18).
+        self.sync_control_state(ports.trainer.state(), at_epoch_ms);
+        outcome
     }
 
     pub fn finish(&mut self, ports: &mut SessionPorts<'_>) -> Result<Finalised, AppError> {
@@ -1454,6 +1618,30 @@ impl<'a> WorkoutFlow<'a> {
     pub fn with_trainer_capabilities(mut self, capabilities: &Capabilities) -> Self {
         self.host = self.host.with_trainer_capabilities(capabilities);
         self
+    }
+
+    /// See [`SessionHost::with_no_device`] (DEV-05, BE-15): a ride with no
+    /// device at all still starts and records.
+    pub fn with_no_device(mut self) -> Self {
+        self.host = self.host.with_no_device();
+        self
+    }
+
+    /// See [`SessionHost::devices`] (DEV-05, BE-15).
+    pub fn devices(&self) -> &DeviceRegistry {
+        self.host.devices()
+    }
+
+    /// See [`SessionHost::pair`] (PLT-15, BE-15): scan, connect, request
+    /// control, recording every DEV-05 state in the device registry.
+    pub fn pair(&mut self, timeout: std::time::Duration) -> Result<Paired, AppError> {
+        self.host.pair(&mut self.ports, timeout)
+    }
+
+    /// See [`SessionHost::add_device`] (DEV-02, DEV-05): add a sensor
+    /// mid-ride without ending the ride.
+    pub fn add_device(&mut self, device_id: &DeviceId) -> Result<DeviceEntry, AppError> {
+        self.host.add_device(&mut self.ports, device_id)
     }
 
     pub fn erg_policy(&self) -> ErgPolicy {
