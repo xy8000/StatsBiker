@@ -31,11 +31,11 @@
 //! the signals raised on that poll.
 
 use sb_domain::{
-    Block, ControlMode, DomainError, ErgPolicy, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, FtpScale,
-    InterventionKind, Millis, PauseEvent, Plan, RESUME_LEAD_IN, RideHeader, RideId, RideIntervention,
-    SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt, SetpointState, StartModeSource,
-    Watt, WorkoutId, WorkoutTemplate, advance_block, block_elapsed_ms, build_plan, clamp_scale_n,
-    momentary_target,
+    Block, ControlMode, DomainError, ErgPolicy, Fault, FaultContext, FaultEvent,
+    FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, FtpScale, InterventionKind, Millis, PauseEvent, Plan,
+    RESUME_LEAD_IN, RideHeader, RideId, RideIntervention, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N,
+    SetpointAttempt, SetpointState, StartModeSource, Watt, WorkoutId, WorkoutTemplate,
+    advance_block, block_elapsed_ms, build_plan, clamp_scale_n, momentary_target,
 };
 use sb_ports::{ClockPort, Finalised, RideLogPort, TrainerPort};
 
@@ -457,6 +457,23 @@ impl SessionHost {
             .as_ref()
             .map(|running| running.ride.setpoint().attempts())
             .unwrap_or(&[])
+    }
+
+    /// Every fault detection, clearing and automatic resolution of the
+    /// running ride (ERG-02, ERG-03, ERG-04). Empty before a ride starts or
+    /// after it finished.
+    pub fn fault_events(&self) -> &[FaultEvent] {
+        self.running
+            .as_ref()
+            .map(|running| running.ride.fault_events())
+            .unwrap_or(&[])
+    }
+
+    /// The open fault of the running ride, if any.
+    pub fn open_fault(&self) -> Option<Fault> {
+        self.running
+            .as_ref()
+            .and_then(|running| running.ride.open_fault())
     }
 
     /// The planned-today entry or last ridden workout PLT-15 highlights in the
@@ -1029,12 +1046,25 @@ impl SessionHost {
 
     pub fn pump(&mut self, ports: &mut SessionPorts<'_>, max: usize) -> Result<usize, AppError> {
         let state = self.state;
+        let policy = self.erg_policy;
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "record samples"));
         };
-        running
+        let count = running
             .ride
-            .pump(ports.trainer, ports.log, ports.clock, max)
+            .pump(ports.trainer, ports.log, ports.clock, max)?;
+        if count > 0 {
+            // Detection runs on the pumped samples (ERG-02, ERG-03).
+            let ctx = FaultContext {
+                mode: running.ride.mode(),
+                paused: false,
+                device_ready: true,
+                source_stale: false,
+                cadence_window: policy.cadence_window,
+            };
+            running.ride.evaluate_faults(&ctx);
+        }
+        Ok(count)
     }
 
     pub fn finish(&mut self, ports: &mut SessionPorts<'_>) -> Result<Finalised, AppError> {
@@ -1091,6 +1121,16 @@ impl<'a> WorkoutFlow<'a> {
     /// See [`SessionHost::setpoint_attempts`].
     pub fn setpoint_attempts(&self) -> &[SetpointAttempt] {
         self.host.setpoint_attempts()
+    }
+
+    /// See [`SessionHost::fault_events`].
+    pub fn fault_events(&self) -> &[FaultEvent] {
+        self.host.fault_events()
+    }
+
+    /// See [`SessionHost::open_fault`].
+    pub fn open_fault(&self) -> Option<Fault> {
+        self.host.open_fault()
     }
 
     pub fn state(&self) -> SessionState {

@@ -126,6 +126,12 @@ impl SimTrainer {
         self
     }
 
+    /// Queue one more fault while the simulator is running: a test can let the
+    /// link stay healthy for a while and then script a drop (BE-10).
+    pub fn script_fault(&mut self, fault: Fault) {
+        self.faults.push_back(fault);
+    }
+
     /// The target currently accepted by the trainer, if any.
     pub fn target(&self) -> Option<Watt> {
         self.target

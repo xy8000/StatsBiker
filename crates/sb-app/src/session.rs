@@ -15,8 +15,9 @@
 use std::time::Duration;
 
 use sb_domain::{
-    AttemptOutcome, ControlMode, Fault, Millis, Pause, PauseEvent, Resume, RideHeader, RideId,
-    RideLog, Sample, SetpointMachine, SetpointState, Target, Watt, stepped_down,
+    AttemptOutcome, ControlMode, Fault, FaultClass, FaultContext, FaultEvent, FaultMonitor,
+    FaultUpdate, Millis, Pause, PauseEvent, PowerSample, Resume, RideHeader, RideId, RideLog,
+    Sample, SetpointMachine, SetpointState, Target, Watt, stepped_down,
 };
 use sb_ports::{ClockPort, PortError, RideLogPort, TrainerPort};
 
@@ -79,6 +80,15 @@ fn refusal_outcome(error: &PortError) -> AttemptOutcome {
     }
 }
 
+/// A link-level error clears the device half of C2 (§9.7): the trainer is no
+/// longer answering, so retries stop and the fault is `warned`.
+fn is_link_error(error: &PortError) -> bool {
+    matches!(
+        error,
+        PortError::Disconnected(_) | PortError::Unavailable(_)
+    )
+}
+
 /// The state of one running ride — the domain model, the setpoint machine and
 /// the pause rule — without the ports.
 ///
@@ -105,6 +115,12 @@ pub struct RideCore {
     /// retry, a permanent refusal, resume and ride end; the ride clock freezes
     /// while paused, which stops the retry clock with it (§9.2 rule 2).
     retry_due: Option<Millis>,
+    /// ERG-02/ERG-03 detection and automatic resolution (BE-10): fed by the
+    /// pumped samples and every acknowledged target write.
+    monitor: FaultMonitor,
+    /// Whether the trainer is answering control writes (C2's device half).
+    /// Set by every acknowledged write, cleared by a link error.
+    control_ready: bool,
 }
 
 impl RideCore {
@@ -125,6 +141,8 @@ impl RideCore {
             frozen_at: None,
             mode,
             retry_due: None,
+            monitor: FaultMonitor::new(),
+            control_ready: false,
         }
     }
 
@@ -250,6 +268,17 @@ impl RideCore {
         &self.setpoint
     }
 
+    /// Every fault detection, clearing and automatic resolution of the ride,
+    /// oldest first (ERG-02, ERG-03, ERG-04).
+    pub fn fault_events(&self) -> &[FaultEvent] {
+        self.monitor.events()
+    }
+
+    /// The fault whose condition is still open, if any.
+    pub fn open_fault(&self) -> Option<Fault> {
+        self.monitor.open_fault()
+    }
+
     pub fn is_paused(&self) -> bool {
         self.pause.is_paused()
     }
@@ -306,6 +335,7 @@ impl RideCore {
     ) -> Result<SetpointState, AppError> {
         let mut next = self.setpoint.clone();
         next.command(watts)?;
+        self.monitor.on_target_command(at, watts);
         // An acknowledged write is not an application (§9.2); `settled_in_band`
         // is fed by the detection loop once the settling window has passed.
         match trainer.set_target(watts) {
@@ -314,11 +344,16 @@ impl RideCore {
                 next.acknowledged();
                 self.setpoint = next;
                 self.retry_due = None;
+                self.control_ready = true;
+                self.monitor.on_target_acknowledged(at, watts);
                 Ok(self.setpoint.state())
             }
             Err(error) => {
                 self.setpoint
                     .record_attempt(at, watts, refusal_outcome(&error));
+                if is_link_error(&error) {
+                    self.control_ready = false;
+                }
                 Err(error.into())
             }
         }
@@ -362,6 +397,7 @@ impl RideCore {
             return TargetWriteOutcome::Refused;
         }
         self.retry_due = None;
+        self.monitor.on_target_command(at, watts);
         self.attempt(trainer, watts, at, false)
     }
 
@@ -376,7 +412,10 @@ impl RideCore {
         if at < due {
             return None;
         }
-        if self.setpoint.state() != SetpointState::Retrying {
+        if !matches!(
+            self.setpoint.state(),
+            SetpointState::Retrying | SetpointState::Advisory
+        ) {
             self.retry_due = None;
             return None;
         }
@@ -400,17 +439,39 @@ impl RideCore {
                 self.setpoint
                     .record_attempt(at, target, AttemptOutcome::Acknowledged);
                 if is_retry {
-                    // A retry that was applied and held closes silently (ERG-01).
-                    self.setpoint.retry_succeeded();
+                    // While a detection fault is open, an acknowledged retry is
+                    // only a re-application waiting for the band; otherwise the
+                    // write refusal was the fault and a retry repairs silently
+                    // (ERG-01).
+                    if self.monitor.open_fault().is_some() {
+                        self.setpoint.retry_acknowledged();
+                    } else {
+                        self.setpoint.retry_succeeded();
+                    }
                 } else {
                     self.setpoint.acknowledged();
                 }
+                self.control_ready = true;
+                self.monitor.on_target_acknowledged(at, target);
                 TargetWriteOutcome::Acknowledged
             }
             Err(error) => {
                 self.setpoint
                     .record_attempt(at, target, refusal_outcome(&error));
-                if let Some(delay) = self.setpoint.fault(fault_for(&error), true) {
+                if is_link_error(&error) {
+                    self.control_ready = false;
+                }
+                let fault = fault_for(&error);
+                let recoverable = self.control_ready && fault.class() == FaultClass::Transient;
+                let delay = self.setpoint.fault(fault, recoverable);
+                if matches!(
+                    self.setpoint.state(),
+                    SetpointState::Advisory | SetpointState::Warned
+                ) {
+                    self.monitor
+                        .note_fault(at, fault, target, None, self.control_ready);
+                }
+                if let Some(delay) = delay {
                     let next_retry_at = at.saturating_add(delay.as_millis() as i64);
                     self.retry_due = Some(next_retry_at);
                     TargetWriteOutcome::Retrying { next_retry_at }
@@ -451,10 +512,15 @@ impl RideCore {
             match trainer.set_target(paused.applied) {
                 Ok(_) => {
                     setpoint.record_attempt(at, paused.applied, AttemptOutcome::Acknowledged);
+                    self.control_ready = true;
+                    self.monitor.on_target_acknowledged(at, paused.applied);
                 }
                 Err(error) => {
                     self.setpoint
                         .record_attempt(at, paused.applied, refusal_outcome(&error));
+                    if is_link_error(&error) {
+                        self.control_ready = false;
+                    }
                     return Err(error.into());
                 }
             }
@@ -495,13 +561,19 @@ impl RideCore {
         if self.mode == ControlMode::Erg {
             setpoint.resume()?;
             let at = self.ride_time(clock);
+            self.monitor.on_target_command(at, resume.target);
             match trainer.set_target(resume.target) {
                 Ok(_) => {
                     setpoint.record_attempt(at, resume.target, AttemptOutcome::Acknowledged);
+                    self.control_ready = true;
+                    self.monitor.on_target_acknowledged(at, resume.target);
                 }
                 Err(error) => {
                     self.setpoint
                         .record_attempt(at, resume.target, refusal_outcome(&error));
+                    if is_link_error(&error) {
+                        self.control_ready = false;
+                    }
                     return Err(error.into());
                 }
             }
@@ -545,8 +617,31 @@ impl RideCore {
     ) -> Result<usize, AppError> {
         let mut batch = Vec::new();
         for _ in 0..max {
-            let Some(tick) = trainer.poll_sample(DEFAULT_POLL_WAIT)? else {
-                break;
+            let tick = match trainer.poll_sample(DEFAULT_POLL_WAIT) {
+                Ok(Some(tick)) => tick,
+                Ok(None) => break,
+                Err(error) => {
+                    let at = self.ride_time(clock);
+                    if is_link_error(&error) {
+                        self.control_ready = false;
+                    }
+                    let fault = fault_for(&error);
+                    let target = self
+                        .setpoint
+                        .target()
+                        .unwrap_or_else(|| Watt::saturating(0));
+                    if self
+                        .monitor
+                        .note_fault(at, fault, target, None, self.control_ready)
+                        .is_some()
+                    {
+                        let recoverable =
+                            self.control_ready && fault.class() == FaultClass::Transient;
+                        self.setpoint.fault(fault, recoverable);
+                        self.retry_due = None;
+                    }
+                    return Err(error.into());
+                }
             };
             let seq = self.ride.last_seq() + batch.len() as u64 + 1;
             // The port delivers the reading before the ride assigns its
@@ -568,8 +663,45 @@ impl RideCore {
         log.append(self.ride.ride(), &batch)?;
         for sample in &batch {
             self.ride.append(sample.clone())?;
+            if let Some(power) = sample.power {
+                self.monitor.observe_sample(PowerSample {
+                    at: sample.at,
+                    power,
+                    cadence_rpm: sample.cadence_rpm,
+                });
+            }
         }
         Ok(batch.len())
+    }
+
+    /// Run the ERG-02 detection rules and the ERG-03 resolution tracker at the
+    /// newest pumped sample (BE-10). A fired rule drives the setpoint machine's
+    /// ladder (transient) or warning state (permanent / C2 false); a resolved
+    /// fault closes the notice automatically without touching pause or mode.
+    pub(crate) fn evaluate_faults(&mut self, ctx: &FaultContext) -> FaultUpdate {
+        let ctx = FaultContext {
+            device_ready: self.control_ready,
+            paused: self.is_paused(),
+            ..*ctx
+        };
+        let update = self.monitor.evaluate(&ctx);
+        if update.settled_in_band && self.setpoint.state() == SetpointState::Requested {
+            self.setpoint.settled_in_band();
+        }
+        if let Some(detection) = update.fault {
+            let recoverable = ctx.device_ready && detection.class == FaultClass::Transient;
+            match self.setpoint.fault(detection.fault, recoverable) {
+                Some(delay) => {
+                    self.retry_due = Some(detection.at.saturating_add(delay.as_millis() as i64));
+                }
+                None => self.retry_due = None,
+            }
+        }
+        if update.resolved.is_some() {
+            self.setpoint.auto_acknowledge();
+            self.retry_due = None;
+        }
+        update
     }
 
     /// End the ride: finalise once, close the setpoint machine, leave the

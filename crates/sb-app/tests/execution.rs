@@ -480,11 +480,34 @@ fn the_six_write_budget_ends_in_advisory_and_keeps_the_previous_target() {
     assert_eq!(exhausted.written_target_w, Some(watts(100)));
     assert_eq!(trainer.writes, vec![watts(100)]);
 
-    // No seventh write: the budget is spent and the ride still records.
-    clock.advance_ms(20_000);
+    // Advisory cadence: the seventh write waits the 15 s cap (§9.4), then
+    // repairs the target silently (ERG-01).
+    clock.advance_ms(14_999);
     with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
-    assert_eq!(host.setpoint_attempts().len(), 7);
-    assert_eq!(trainer.writes, vec![watts(100)]);
+    assert_eq!(
+        host.setpoint_attempts().len(),
+        7,
+        "no write before the 15 s advisory cap"
+    );
+    clock.advance_ms(1);
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    assert_eq!(host.setpoint_attempts().len(), 8);
+    let repaired = with_ports(&mut trainer, &mut log, &clock, |ports| host.snapshot(ports));
+    assert_eq!(repaired.state, SessionState::Running);
+    assert_eq!(repaired.setpoint, SetpointState::Requested);
+    assert_eq!(
+        repaired.written_target_w,
+        Some(watts(200)),
+        "the 15 s-capped advisory retry re-wrote the identical target"
+    );
+    assert_eq!(
+        trainer.writes,
+        vec![watts(100), watts(200)],
+        "the retry was the identical target"
+    );
+    let last = host.setpoint_attempts().last().cloned().unwrap();
+    assert_eq!(last.at.as_millis(), 90_500, "75.5 s + 15 s cap");
+    assert_eq!(last.outcome, AttemptOutcome::Acknowledged);
 }
 
 #[test]
