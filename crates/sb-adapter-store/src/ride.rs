@@ -12,7 +12,8 @@ use rusqlite::{OptionalExtension, Transaction, params};
 use sb_domain::{
     ControlMode, DeviceId, DeviceRole, EndedBy, InterventionKind, Metric, Millis,
     RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideHeader, RideId, RideIntervention, RideRecord,
-    SCALE_MAX_N, SCALE_MIN_N, Sample, SourceId, StartModeSource, Watt,
+    SCALE_MAX_N, SCALE_MIN_N, SCALE_STEP_MAX_D, SCALE_STEP_MIN_D, Sample, SourceId,
+    StartModeSource, Watt,
 };
 use sb_ports::{Committed, Finalised, PortError, RideLogPort};
 
@@ -81,6 +82,18 @@ fn watt_from_i64(column: &str, value: i64) -> Result<Watt, PortError> {
 fn scale_from_i64(column: &str, value: i64) -> Result<i16, PortError> {
     let value = i16::try_from(value).map_err(|_| corrupt(column, value))?;
     if !(SCALE_MIN_N..=SCALE_MAX_N).contains(&value) {
+        return Err(corrupt(column, value));
+    }
+    Ok(value)
+}
+
+/// A `ScaleStep` intervention's `step_count` is the ride's own step count
+/// `d = n - n0`, not the scale offset `n` the header carries: both `n` and
+/// `n0` lie in `SCALE_MIN_N..=SCALE_MAX_N`, so a legitimate `d` reaches
+/// `-150..=150` (WKT-19, §8.9).
+fn scale_step_from_i64(column: &str, value: i64) -> Result<i16, PortError> {
+    let value = i16::try_from(value).map_err(|_| corrupt(column, value))?;
+    if !(SCALE_STEP_MIN_D..=SCALE_STEP_MAX_D).contains(&value) {
         return Err(corrupt(column, value));
     }
     Ok(value)
@@ -390,7 +403,7 @@ impl RawIntervention {
                 let step_count = self
                     .step_count
                     .ok_or_else(|| corrupt("ride_interventions.step_count", "missing"))?;
-                let step_count = scale_from_i64("ride_interventions.step_count", step_count)?;
+                let step_count = scale_step_from_i64("ride_interventions.step_count", step_count)?;
                 let effective_ftp_w = self
                     .effective_ftp_w
                     .ok_or_else(|| corrupt("ride_interventions.effective_ftp_w", "missing"))?;
@@ -459,10 +472,10 @@ fn validate_intervention(intervention: &RideIntervention) -> Result<(), PortErro
             u64_to_i64(*lead_in_ms, "lead_in_ms")?;
         }
         InterventionKind::ScaleStep { step_count, .. } => {
-            if !(SCALE_MIN_N..=SCALE_MAX_N).contains(step_count) {
+            if !(SCALE_STEP_MIN_D..=SCALE_STEP_MAX_D).contains(step_count) {
                 return Err(PortError::Store(format!(
                     "invalid intervention: scale step_count {step_count} is outside \
-                     {SCALE_MIN_N}..={SCALE_MAX_N}"
+                     {SCALE_STEP_MIN_D}..={SCALE_STEP_MAX_D}"
                 )));
             }
         }
