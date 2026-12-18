@@ -86,6 +86,18 @@ describe("fixture transport", () => {
     expect(session.live?.powerW).toBe(218);
     expect(session.live?.overview.length).toBeGreaterThan(0);
     expect(session.live?.overview.every((block) => block.durationS > 0)).toBe(true);
+    // The live graph reads the DTO: the series is non-empty, bounded to the
+    // plan span and carries power and heart rate only; every overview block
+    // carries its target in watts (LIVE-02, LIVE-10).
+    const samples = session.live?.graph.samples ?? [];
+    expect(samples.length).toBeGreaterThan(1);
+    expect(samples.every((sample) => sample.tMs >= 0 && sample.tMs <= 3_000_000)).toBe(true);
+    for (const sample of samples) {
+      expect(Object.keys(sample).sort()).toEqual(["heartRateBpm", "powerW", "tMs"]);
+    }
+    expect(session.live?.overview.map((block) => block.targetW)).toEqual([
+      149, 203, 135, 203, 135, 203, 113
+    ]);
     expect(session.live?.blockRemainingMs).toBeGreaterThan(0);
     expect(session.live?.workoutRemainingMs).toBeGreaterThan(0);
 

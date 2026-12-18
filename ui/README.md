@@ -1436,16 +1436,19 @@ emit the same `sb-action`s (`pause`, `resume`, `next`, `end`, `scaleDown`,
 | bottom bar (`__wide-bar`) | the one ERG\|SIM `SegmentedControl` (style-guide §20 rule 2) at the right end beside the two-slot bar: `Pause` (primary) leads at the left edge, `Next` beside it |
 | paused state | the same DSN-14 card (`DialogForm`, 406 px, centred) over the frozen wide screen; the frozen screen keeps its target cell at the 20 % hold and its delta line (measured against the plan target — dropping it would move the power cell 24 px) |
 
-The live trace: RC-02's `LiveReadoutDto` carries the current reading, not a
-sample series, so the screen buffers the polled readings at **1 Hz** (one
-sample per ride second, latest reading of the second wins, older polls
-dropped) and hands them to the graph; the buffer holds `tMs`, `powerW`,
-`heartRateBpm` only — a cadence value never enters it (LIVE-10). A different
-`rideId` starts a fresh buffer. The plan segments come from
-`live.overview[]` (`heightPermille × effectiveFtpW`, the same projection
-UI-09's `profileFromPreRide` uses); no FTP means no plan line and no fill.
-The x axis draws six evenly spaced labels (`0:00 … 50:00` / `27:30 … 37:30`,
-live-02-window.md) and the heart-rate axis steps in whole bpm only.
+The live trace and the plan watts come from the read DTO. `live.graph.samples`
+(`LiveSampleDto`: `tMs`, `powerW | null`, `heartRateBpm | null`; cadence is
+never included, LIVE-10) is bounded and already decimated/windowed to the plan
+span by the core, so the screen hands it straight to `<sb-ride-graph>` and
+keeps **no 1 Hz buffer** — a missed poll or a reload loses nothing the DTO
+does not already carry. The plan segments are `live.overview[].targetW` (the
+core computes each block's watts against the ride's effective FTP; a ramp's
+target is the endpoint mean) and the `CurrentBlock` line reads the same field
+(`203 W · 90 % FTP`, where `90 %` is `heightPermille / 10`, a display
+conversion of the DTO's own per-mille). The screen multiplies by no FTP
+(ADR-0006). The x axis draws six evenly spaced labels (`0:00 … 50:00` /
+`27:30 … 37:30`, live-02-window.md) and the heart-rate axis steps in whole
+bpm only.
 
 Recorded conflicts / gaps (PR body): style-guide §21 (2026-12-06) still says
 "the whole workout is on screen, always … never a moving window" — LIVE-02
@@ -1462,8 +1465,9 @@ Wide board is 736 × 460; in L03 the panel fills the 984 column fluidly with
 its 460 px height as a floor. `chartPanel`'s `tick-*` overridable texts are
 drawn by uPlot, not by DOM furniture. The `StatPower` delta stays measured
 against the plan target while paused (the DSN-14 backdrop is the frozen L03).
-`LiveReadoutDto` carries no sample series and no per-block watts — follow-up
-card for BE-04.
+The earlier gap — `LiveReadoutDto` carried no sample series and no per-block
+watts — was closed by the follow-up card below (`LiveGraphDto` on the read,
+`OverviewBlockDto.targetW`).
 
 Tests: `src/ride/RideGraph.test.ts` (two scales / two y axes, labels
 `Power (W)` and `Heart rate (bpm)`, left axis at 0, one fill series per zone
@@ -1472,9 +1476,45 @@ whole-ride x-ranges, six x splits, whole-bpm HR ticks, rail band in all five
 states, plot destroyed on disconnect), `src/components/ChartPanel.test.ts`,
 `src/components/RideTopbar.test.ts`, the UI-20 groups in
 `src/screens/Workout.test.ts` (wide layout, rail at 0/1/2 notices, window
-switch, 1 Hz buffer without cadence, paused card, free ride),
+switch, the DTO's graph series without a buffer, paused card, free ride),
 `src/app-wide.test.ts` (full-bleed workout, compact return below 1200 px),
 `tests/wide-ride-css.test.ts` (token/var contract, 56 px rail, 360 : 984 grid,
 uPlot imported only under `src/ride/`, zone fill tokens) and `e2e/wide.spec.ts`
 (L03 at 1200 / 1440 / 1920 px, notice rail without a dialog, NFR-27 box set
 across the rail states and the paused card).
+
+## Live graph series and per-block watts (RC/BE-04 follow-up)
+
+The read contract carries what the wide screen previously had to invent:
+
+- `LiveReadoutDto.graph: LiveGraphDto` — `{ samples: LiveSampleDto[] }`, each
+  sample `{ tMs, powerW | null, heartRateBpm | null }`. Bounded and already
+  decimated/windowed to the plan span by the core; cadence is never part of
+  it (LIVE-10); a missing channel is `null`, a gap stays a hole (never
+  interpolated); a free ride has no plan and draws no graph (WKT-26), so its
+  `samples` is empty. Because the series travels with the 100 ms poll DTO,
+  the screen keeps no trace of its own: a reload or a missed poll loses
+  nothing the DTO carries.
+- `OverviewBlockDto.targetW: number` — the block's target in watts against
+  the ride's effective FTP; a ramp's target is the mean of its resolved
+  endpoint watts (the `SummaryIntervalDto` convention). The graph and the
+  `203 W · 90 % FTP` line read it instead of projecting
+  `heightPermille × effectiveFtpW` (ADR-0006).
+
+`ui/src/ipc.generated.ts` regenerated; goldens `live_sample_dto.json`,
+`live_graph_dto.json`, `overview_block_dto.json`, `live_readout_dto.json` and
+`session_state_dto.json` updated. `planSegments(overview)` takes the overview
+only (no FTP argument); the screen's `LiveSample[]` buffer is deleted. The
+compact `04` gauge screen is untouched (it never plotted a trace or read
+`targetW` from the overview). Session fixtures (`session-state*.json`) carry
+the new `graph` series and per-block `targetW`.
+
+Tests: `crates/sb-ipc/tests/live_readout_json.rs` (new goldens, `targetW` is a
+plain number, the series holds power and heart rate keys only, a free ride's
+series is empty), `ui/src/ride/RideGraph.test.ts` (plan segments take
+`targetW` even when `heightPermille × FTP` disagrees; the function takes the
+overview only), `ui/src/screens/Workout.test.ts` (the DTO's graph series is
+handed to the graph without buffering — poll replacement, reload and no
+cadence — and the block line/plan read `overview[].targetW`),
+`ui/src/fixtures/transport.test.ts` (fixture series bounded to the plan span,
+no cadence key, overview `targetW` values).

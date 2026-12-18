@@ -25,16 +25,37 @@
       "kind": "warmup",
       "durationS": 300,
       "zone": "z2",
-      "heightPermille": 625
+      "heightPermille": 625,
+      "targetW": 125
     },
     {
       "label": "Work",
       "kind": "work",
       "durationS": 60,
       "zone": "z4",
-      "heightPermille": 1000
+      "heightPermille": 1000,
+      "targetW": 200
     }
   ],
+  "graph": {
+    "samples": [
+      {
+        "tMs": 0,
+        "powerW": 168,
+        "heartRateBpm": null
+      },
+      {
+        "tMs": 60000,
+        "powerW": 176,
+        "heartRateBpm": null
+      },
+      {
+        "tMs": 120000,
+        "powerW": 181,
+        "heartRateBpm": null
+      }
+    ]
+  },
   "progressPermille": 500,
   "freeRide": false,
   "resistanceLevel": null,

@@ -3,5 +3,6 @@
   "kind": "work",
   "durationS": 1200,
   "zone": "z3",
-  "heightPermille": 900
+  "heightPermille": 900,
+  "targetW": 203
 }

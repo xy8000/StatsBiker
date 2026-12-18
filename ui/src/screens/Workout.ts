@@ -112,11 +112,14 @@
 //   - the free ride: no target, no current block, no chart (WKT-26: no graph
 //     during a ride), no scale stepper — an elapsed panel in the chart column.
 //
-// The live trace buffer: RC-02's LiveReadoutDto carries the current reading,
-// not a sample series, so the screen buffers the polled (elapsedMs, powerW,
-// heartRateBpm) at 1 Hz (one sample per ride second, the latest reading of the
-// second wins) and hands the buffer to the graph. No cadence enters it
-// (LIVE-10). Recorded contract gap: follow-up card for BE-04.
+// The live trace and the plan watts: the read DTO carries both. The wide
+// screen hands `live.graph.samples` (`LiveSampleDto[]`, bounded and already
+// decimated/windowed to the plan span by the core, cadence never included —
+// LIVE-10) straight to `<sb-ride-graph>` and keeps no 1 Hz buffer of its own,
+// so a missed poll or a reload leaves no hole the DTO does not already carry.
+// The plan segments carry `overview[].targetW` (a ramp's endpoint mean the
+// core computed) and the current-block line reads the same field — the screen
+// projects no domain figure (ADR-0006).
 //
 // Recorded conflicts / gaps (PR body):
 //   - Card UI-13 puts the `SegmentedControl` "in the bottom control zone
@@ -187,7 +190,6 @@ import {
   liveGraphSpanText,
   planSegments,
   type GraphWindowMode,
-  type LiveSample,
   type PlanSegment,
   type RailState
 } from "../ride/RideGraph";
@@ -486,19 +488,28 @@ export function blockProgressPermille(
 
 /**
  * The current block's sub line (CurrentBlock; L03 `203 W · 90 % FTP`): the
- * block's target in watts and its target as a `% FTP` from the overview's
- * per-mille (`heightPermille / 10`, the formatSharePercent convention). A
- * missing piece drops out; the DTO carries no per-block watts to show here.
+ * block's target in watts read from the overview's `targetW` (the core
+ * computed it against the effective FTP; a ramp's is the endpoint mean — the
+ * screen projects no figure, ADR-0006) and its target as a `% FTP` from the
+ * same block's per-mille (`heightPermille / 10`, the formatSharePercent
+ * convention). A missing piece drops out; without an overview block the
+ * session's own targetW stands in for the watts.
  */
 export function wideBlockSub(
   dto: SessionStateDto | null,
   live: LiveReadoutDto | null | undefined
 ): string {
   const parts: string[] = [];
-  if (dto !== null && dto.targetW !== null) parts.push(formatWatts(dto.targetW));
   const index = dto?.blockIndex;
-  const permille =
-    typeof index === "number" && index >= 0 ? live?.overview?.[index]?.heightPermille : undefined;
+  const block =
+    typeof index === "number" && index >= 0 ? live?.overview?.[index] : undefined;
+  const blockTargetW = block?.targetW;
+  if (typeof blockTargetW === "number" && Number.isFinite(blockTargetW) && blockTargetW > 0) {
+    parts.push(formatWatts(blockTargetW));
+  } else if (dto !== null && dto.targetW !== null) {
+    parts.push(formatWatts(dto.targetW));
+  }
+  const permille = block?.heightPermille;
   if (typeof permille === "number" && Number.isFinite(permille) && permille > 0) {
     parts.push(`${formatPercent(permille / 10)} ${t("screens.workout.wide.ftpSuffix")}`);
   }
@@ -763,14 +774,12 @@ export class ScreenWorkout extends SbElement {
   // slot) — the same occurrence never reopens by itself, a fresh one does.
   #noticeKey = "";
   #noticeDismissedKey = "";
-  // The wide L03 composition (UI-20): the layout flag, its elements, the
-  // chart's window mode (the screen owns it — the graph is stateless), the
-  // 1 Hz live sample buffer and the ride it belongs to.
+  // The wide L03 composition (UI-20): the layout flag, its elements and the
+  // chart's window mode (the screen owns it — the graph is stateless). The
+  // live trace comes from the read DTO (`live.graph.samples`), not a buffer.
   #wide = false;
   #wideParts: WideParts | null = null;
   #graphWindow: GraphWindowMode = "whole";
-  #samples: LiveSample[] = [];
-  #rideId: string | null = null;
 
   constructor() {
     super();
@@ -795,11 +804,6 @@ export class ScreenWorkout extends SbElement {
     return this.#graphWindow;
   }
 
-  /** The 1 Hz live trace buffer the graph draws from (power + heart rate only). */
-  get samples(): readonly LiveSample[] {
-    return this.#samples;
-  }
-
   /** The SessionStateDto the screen renders, or null before the first poll. */
   get dto(): SessionStateDto | null {
     return this.#dto;
@@ -814,13 +818,6 @@ export class ScreenWorkout extends SbElement {
         this.#coreMode = core;
         this.#modeOverride = null;
       }
-      // A different ride is a fresh trace: the buffer of the last ride never
-      // carries over.
-      if (value.rideId !== this.#rideId) {
-        this.#rideId = value.rideId ?? null;
-        this.#samples = [];
-      }
-      this.recordSample(value);
     }
     this.#dto = value;
     if (value !== null) {
@@ -834,30 +831,6 @@ export class ScreenWorkout extends SbElement {
       tones.consume(value.live?.signals ?? [], value.live?.notices ?? []);
     }
     this.requestRender();
-  }
-
-  /**
-   * Append the polled reading to the 1 Hz trace buffer (UI-20, LIVE-02): one
-   * sample per ride second, the latest reading of that second wins, an older
-   * (out-of-order) poll is dropped. The buffer holds power and heart rate
-   * only — cadence is a number, never a plot (LIVE-10).
-   */
-  private recordSample(dto: SessionStateDto): void {
-    const live = dto.live;
-    if (live === null || live === undefined) return;
-    if (!isFiniteNumber(dto.elapsedMs)) return;
-    const bucketMs = Math.floor(dto.elapsedMs / 1000) * 1000;
-    const sample: LiveSample = {
-      tMs: bucketMs,
-      powerW: isFiniteNumber(live.powerW) ? live.powerW : null,
-      heartRateBpm: isFiniteNumber(live.heartRateBpm) ? live.heartRateBpm : null
-    };
-    const last = this.#samples[this.#samples.length - 1];
-    if (last === undefined || bucketMs > last.tMs) {
-      this.#samples = [...this.#samples, sample];
-    } else if (bucketMs === last.tMs) {
-      this.#samples = [...this.#samples.slice(0, -1), sample];
-    }
   }
 
   /** The control mode in force on screen: the pending override, else the DTO's. */
@@ -1201,12 +1174,12 @@ export class ScreenWorkout extends SbElement {
         dto !== null ? formatDuration(dto.elapsedMs) : t("common.notAvailable");
       wide.freePanelNote.textContent = t("screens.workout.wide.freeRideNote");
     } else {
-      const plan = planSegments(live?.overview ?? [], dto?.effectiveFtpW ?? null);
+      const plan = planSegments(live?.overview ?? []);
       const totalMs = planTotalMs(dto, plan);
       const elapsedMs = dto?.elapsedMs ?? 0;
       wide.graph.applyProps({
         mode: this.#graphWindow,
-        samples: this.#samples,
+        samples: live?.graph?.samples ?? [],
         plan,
         elapsedMs,
         totalMs

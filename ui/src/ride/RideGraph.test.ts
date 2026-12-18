@@ -11,7 +11,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import sessionFixture from "../../tests/fixtures/session-state.json";
-import type { SessionStateDto } from "../ipc";
+import type { LiveSampleDto, SessionStateDto } from "../ipc";
 import {
   HR_AXIS_INCRS,
   RIDE_GRAPH_ACTION,
@@ -27,8 +27,7 @@ import {
   planRuns,
   planSegments,
   timeAxisSplits,
-  type LiveGraphInput,
-  type LiveSample
+  type LiveGraphInput
 } from "./RideGraph";
 import { setPlotDriver, type PlotData, type PlotOptions } from "./uplot";
 
@@ -40,13 +39,13 @@ function fixtureDto(): SessionStateDto {
   return structuredClone(sessionFixture) as unknown as SessionStateDto;
 }
 
-/** The fixture's plan blocks as segments (FTP 225 W, 7 blocks, 50:00). */
+/** The fixture's plan blocks as segments (7 blocks, 50:00, watts from the DTO). */
 function fixturePlan() {
   const dto = fixtureDto();
-  return planSegments(dto.live?.overview ?? [], dto.effectiveFtpW);
+  return planSegments(dto.live?.overview ?? []);
 }
 
-function samples(times: number[]): LiveSample[] {
+function samples(times: number[]): LiveSampleDto[] {
   return times.map((second) => ({
     tMs: second * 1000,
     powerW: 200 + (second % 5),
@@ -107,10 +106,34 @@ describe("plan segments and runs", () => {
     expect(plan[6]).toMatchObject({ tStartMs: 2_640_000, tEndMs: 3_000_000, targetW: 113, zone: "z1" });
   });
 
-  it("yields no plan without an effective FTP", () => {
+  it("takes the target watts from the DTO instead of projecting from heightPermille (ADR-0006)", () => {
+    // The DTO's targetW disagrees with heightPermille x FTP on purpose: the
+    // graph must plot the core's figure (203 would be the old projection).
     const dto = fixtureDto();
-    expect(planSegments(dto.live?.overview ?? [], null)).toEqual([]);
-    expect(planSegments(dto.live?.overview ?? [], 0)).toEqual([]);
+    if (dto.live !== null) {
+      dto.live.overview = [
+        { label: "Work", kind: "work", durationS: 60, zone: "z3", heightPermille: 900, targetW: 250 }
+      ];
+    }
+    expect(planSegments(dto.live?.overview ?? [])).toEqual([
+      { tStartMs: 0, tEndMs: 60_000, targetW: 250, zone: "z3" }
+    ]);
+    // No FTP is involved at all: the function takes the overview only.
+    expect(planSegments.length).toBe(1);
+    expect(planSegments([])).toEqual([]);
+    expect(planSegments(null)).toEqual([]);
+  });
+
+  it("drops blocks without a usable duration and keeps the rest in plan order", () => {
+    const plan = planSegments([
+      { zone: "z1", durationS: 0, targetW: 100 },
+      { zone: "Z3", durationS: 30, targetW: 203 },
+      { zone: "z2", durationS: 15, targetW: 0 }
+    ]);
+    expect(plan).toEqual([
+      { tStartMs: 0, tEndMs: 30_000, targetW: 203, zone: "z3" },
+      { tStartMs: 30_000, tEndMs: 45_000, targetW: 0, zone: "z2" }
+    ]);
   });
 
   it("merges consecutive blocks of one zone into one fill run and splits at a zone boundary", () => {

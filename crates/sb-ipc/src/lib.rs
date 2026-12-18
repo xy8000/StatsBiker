@@ -448,8 +448,9 @@ pub struct IntervalAvgDto {
 /// One block of the plan's overview (LIVE-04, LIVE-11): the overview strip
 /// and the zone progress bar are drawn from this list in plan order. `zone`
 /// is the block's ANA-11 zone word (`z1` … `z7`, style guide §13; a 90 % FTP
-/// block is `z3`) and `heightPermille` its target as per-mille of FTP; a free
-/// ride has no plan and an empty overview.
+/// block is `z3`), `heightPermille` its target as per-mille of FTP and
+/// `targetW` the same target in watts against the ride's effective FTP; a
+/// free ride has no plan and an empty overview.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -462,6 +463,35 @@ pub struct OverviewBlockDto {
     pub zone: &'static str,
     /// The block's target as per-mille of FTP (90 % FTP → 900).
     pub height_permille: u32,
+    /// The block's target in watts against the ride's effective FTP; a ramp's
+    /// target is the mean of its resolved endpoint watts.
+    pub target_w: u16,
+}
+
+/// One sample of the live graph (LIVE-02, LIVE-03, LIVE-10): ride-relative
+/// milliseconds and the two plotted channels. Cadence is a number in the live
+/// stats strip, never a trace, so it is never part of this series; a metric
+/// with no source at that moment is `null`, never a zero.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct LiveSampleDto {
+    pub t_ms: i64,
+    pub power_w: Option<u16>,
+    pub heart_rate_bpm: Option<u8>,
+}
+
+/// The live graph's bounded sample series (LIVE-02, LIVE-03, LIVE-10): the
+/// core decimates and windows it to the plan span, so the screen plots the
+/// DTO instead of buffering its own polls (a reload keeps the trace). A
+/// metric with no source is `null` at that sample and a gap stays a hole,
+/// never an interpolated value. A free ride has no plan and draws no graph
+/// (WKT-26), so its `samples` is empty.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct LiveGraphDto {
+    pub samples: Vec<LiveSampleDto>,
 }
 
 /// One Race Mode notice (NTC-01, NTC-02, NTC-04, §9.5).
@@ -557,7 +587,8 @@ impl From<&RideSignal> for SignalDto {
 /// The live read model while a session runs (LIVE-01, LIVE-04, LIVE-06,
 /// LIVE-10, LIVE-11, LIVE-12, WKT-26): per-metric current value, resolved
 /// source and age/stale flag; the current interval's averages; remaining
-/// times; the target zone; the plan overview and progress; the free-ride
+/// times; the target zone; the plan overview (with every block's target in
+/// watts) and progress; the graph's bounded sample series; the free-ride
 /// facts; the notices and the poll's signals.
 ///
 /// A metric with no source is `null` in value, source and age and `stale` is
@@ -605,6 +636,8 @@ pub struct LiveReadoutDto {
     /// The current target's ANA-11 zone word, `z1` … `z7`; `null` on a free ride.
     pub target_zone: Option<&'static str>,
     pub overview: Vec<OverviewBlockDto>,
+    /// The graph's bounded series (LIVE-02, LIVE-10); empty on a free ride.
+    pub graph: LiveGraphDto,
     /// Progress through the plan, 0 … 1000 per-mille (0 on a free ride).
     pub progress_permille: u32,
     /// A session with no plan (WKT-26).

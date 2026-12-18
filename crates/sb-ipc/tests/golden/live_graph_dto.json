@@ -1,0 +1,14 @@
+{
+  "samples": [
+    {
+      "tMs": 0,
+      "powerW": 149,
+      "heartRateBpm": 118
+    },
+    {
+      "tMs": 1000,
+      "powerW": 152,
+      "heartRateBpm": null
+    }
+  ]
+}

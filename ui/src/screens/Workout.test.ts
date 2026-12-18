@@ -62,7 +62,8 @@ import {
   pauseContext,
   resumeSeconds,
   standingNotice,
-  targetReadoutW
+  targetReadoutW,
+  wideBlockSub
 } from "./Workout";
 import type { ScreenContext } from "./screen";
 
@@ -100,6 +101,7 @@ function freeRideDto(): SessionStateDto {
       freeRide: true,
       targetZone: null,
       overview: [],
+      graph: { samples: [] },
       progressPermille: 0,
       resistanceLevel: 42
     };
@@ -1867,39 +1869,63 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect(panelMeta()).toBe("WHOLE RIDE · 00:00 – 50:00");
   });
 
-  it("buffers the polled readings at 1 Hz — power and heart rate only (LIVE-10)", async () => {
-    const screen = await renderWideScreen(withLive({ cadenceRpm: 987 }));
-    expect(screen.samples).toEqual([{ tMs: 2_250_000, powerW: 218, heartRateBpm: 142 }]);
+  it("hands the DTO's bounded graph series to the wide graph — no 1 Hz buffer (LIVE-02, LIVE-10)", async () => {
+    const dto = withLive({ cadenceRpm: 987 });
+    const screen = await renderWideScreen(dto);
+    const series = dto.live?.graph.samples ?? [];
+    expect(series.length).toBeGreaterThan(1);
+    expect(wideGraph(screen).samples).toEqual(series);
 
-    // Same second: the latest reading wins and no second sample is added.
-    const sameSecond = withLive({ powerW: 220, cadenceRpm: 987 });
-    sameSecond.elapsedMs = 2_250_500;
-    screen.dto = sameSecond;
+    // The trace is the DTO's, not an accumulation of polls: the next poll's
+    // series replaces the trace (a missed poll leaves the hole the core sent
+    // and a reload renders the same trace because the screen keeps no buffer).
+    const next = structuredClone(dto);
+    if (next.live !== null) {
+      next.live.graph = {
+        samples: [
+          { tMs: 2_240_000, powerW: 210, heartRateBpm: 140 },
+          { tMs: 2_250_000, powerW: 220, heartRateBpm: 142 },
+          { tMs: 2_251_000, powerW: 225, heartRateBpm: 143 }
+        ]
+      };
+    }
+    screen.dto = next;
     await flush();
-    expect(screen.samples).toHaveLength(1);
-    expect(screen.samples[0]?.powerW).toBe(220);
+    expect(wideGraph(screen).samples).toEqual(next.live?.graph.samples);
+    expect(wideGraph(screen).samples).toHaveLength(3);
 
-    // Next second: one new point.
-    const nextSecond = withLive({ powerW: 225, cadenceRpm: 987 });
-    nextSecond.elapsedMs = 2_251_000;
-    screen.dto = nextSecond;
-    await flush();
-    expect(screen.samples.map((sample) => sample.tMs)).toEqual([2_250_000, 2_251_000]);
-    expect(screen.samples[1]?.powerW).toBe(225);
+    const reloaded = await renderWideScreen(next);
+    expect(wideGraph(reloaded).samples).toEqual(next.live?.graph.samples);
 
-    // No cadence value ever enters the buffer (or the chart data).
-    expect(JSON.stringify(screen.samples)).not.toContain("987");
-    expect(JSON.stringify(screen.samples)).not.toContain("cadence");
-    for (const sample of screen.samples) {
+    // No cadence value ever enters the trace (LIVE-10).
+    expect(JSON.stringify(wideGraph(screen).samples)).not.toContain("987");
+    expect(JSON.stringify(wideGraph(screen).samples)).not.toContain("cadence");
+    for (const sample of wideGraph(screen).samples) {
       expect(Object.keys(sample).sort()).toEqual(["heartRateBpm", "powerW", "tMs"]);
     }
+  });
 
-    // A different ride starts a fresh trace.
-    const otherRide = fixtureDto();
-    otherRide.rideId = "ride-02";
-    screen.dto = otherRide;
-    await flush();
-    expect(screen.samples).toHaveLength(1);
+  it("reads the current block's watts and the plan's targets from the DTO's overview (no FTP projection)", async () => {
+    const dto = fixtureDto();
+    // overview[5].targetW differs from heightPermille x FTP (203) on purpose.
+    if (dto.live !== null) {
+      dto.live.overview[5] = { ...dto.live.overview[5]!, targetW: 215 };
+    }
+    const screen = await renderWideScreen(dto);
+    expect(screen.querySelector(".sb-current-block__sub")?.textContent).toBe("215 W · 90 % FTP");
+    const plan = wideGraph(screen).plan;
+    expect(plan.map((segment) => segment.targetW)).toEqual([149, 203, 135, 203, 135, 215, 113]);
+    // The plan's target line plots the DTO's figure, not a rounded projection.
+    expect(plan[5]).toMatchObject({
+      tStartMs: 2_040_000,
+      tEndMs: 2_640_000,
+      targetW: 215,
+      zone: "z3"
+    });
+
+    // Without an overview block the session's own targetW stands in for watts.
+    expect(wideBlockSub({ ...dto, blockIndex: 99 }, dto.live)).toBe("203 W");
+    expect(wideBlockSub({ ...dto, targetW: null }, null)).toBe("");
   });
 
   it("renders the DSN-14 paused card over the frozen wide screen", async () => {

@@ -159,51 +159,252 @@
         "kind": "warmup",
         "durationS": 600,
         "zone": "z2",
-        "heightPermille": 660
+        "heightPermille": 660,
+        "targetW": 149
       },
       {
         "label": "SS",
         "kind": "work",
         "durationS": 600,
         "zone": "z3",
-        "heightPermille": 900
+        "heightPermille": 900,
+        "targetW": 203
       },
       {
         "label": "EC",
         "kind": "recovery",
         "durationS": 120,
         "zone": "z2",
-        "heightPermille": 600
+        "heightPermille": 600,
+        "targetW": 135
       },
       {
         "label": "SS",
         "kind": "work",
         "durationS": 600,
         "zone": "z3",
-        "heightPermille": 900
+        "heightPermille": 900,
+        "targetW": 203
       },
       {
         "label": "EC",
         "kind": "recovery",
         "durationS": 120,
         "zone": "z2",
-        "heightPermille": 600
+        "heightPermille": 600,
+        "targetW": 135
       },
       {
         "label": "SS",
         "kind": "work",
         "durationS": 600,
         "zone": "z3",
-        "heightPermille": 900
+        "heightPermille": 900,
+        "targetW": 203
       },
       {
         "label": "CD",
         "kind": "cooldown",
         "durationS": 360,
         "zone": "z1",
-        "heightPermille": 500
+        "heightPermille": 500,
+        "targetW": 113
       }
     ],
+    "graph": {
+      "samples": [
+        {
+          "tMs": 0,
+          "powerW": 112,
+          "heartRateBpm": null
+        },
+        {
+          "tMs": 60000,
+          "powerW": 123,
+          "heartRateBpm": 117
+        },
+        {
+          "tMs": 120000,
+          "powerW": 122,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 180000,
+          "powerW": 133,
+          "heartRateBpm": 117
+        },
+        {
+          "tMs": 240000,
+          "powerW": 133,
+          "heartRateBpm": 119
+        },
+        {
+          "tMs": 300000,
+          "powerW": 132,
+          "heartRateBpm": 120
+        },
+        {
+          "tMs": 360000,
+          "powerW": 143,
+          "heartRateBpm": 119
+        },
+        {
+          "tMs": 420000,
+          "powerW": 142,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 480000,
+          "powerW": 142,
+          "heartRateBpm": 123
+        },
+        {
+          "tMs": 540000,
+          "powerW": 153,
+          "heartRateBpm": 121
+        },
+        {
+          "tMs": 600000,
+          "powerW": 203,
+          "heartRateBpm": 123
+        },
+        {
+          "tMs": 660000,
+          "powerW": 199,
+          "heartRateBpm": 125
+        },
+        {
+          "tMs": 720000,
+          "powerW": 206,
+          "heartRateBpm": 123
+        },
+        {
+          "tMs": 780000,
+          "powerW": 202,
+          "heartRateBpm": 125
+        },
+        {
+          "tMs": 840000,
+          "powerW": 209,
+          "heartRateBpm": 127
+        },
+        {
+          "tMs": 900000,
+          "powerW": 205,
+          "heartRateBpm": 125
+        },
+        {
+          "tMs": 960000,
+          "powerW": 201,
+          "heartRateBpm": 127
+        },
+        {
+          "tMs": 1020000,
+          "powerW": 208,
+          "heartRateBpm": 129
+        },
+        {
+          "tMs": 1080000,
+          "powerW": 204,
+          "heartRateBpm": 127
+        },
+        {
+          "tMs": 1140000,
+          "powerW": 200,
+          "heartRateBpm": 129
+        },
+        {
+          "tMs": 1200000,
+          "powerW": 139,
+          "heartRateBpm": 131
+        },
+        {
+          "tMs": 1260000,
+          "powerW": 135,
+          "heartRateBpm": 130
+        },
+        {
+          "tMs": 1320000,
+          "powerW": 199,
+          "heartRateBpm": 131
+        },
+        {
+          "tMs": 1380000,
+          "powerW": 206,
+          "heartRateBpm": 133
+        },
+        {
+          "tMs": 1440000,
+          "powerW": 202,
+          "heartRateBpm": 132
+        },
+        {
+          "tMs": 1500000,
+          "powerW": 209,
+          "heartRateBpm": 133
+        },
+        {
+          "tMs": 1560000,
+          "powerW": 205,
+          "heartRateBpm": 135
+        },
+        {
+          "tMs": 1620000,
+          "powerW": 201,
+          "heartRateBpm": 134
+        },
+        {
+          "tMs": 1680000,
+          "powerW": 208,
+          "heartRateBpm": 135
+        },
+        {
+          "tMs": 1740000,
+          "powerW": 204,
+          "heartRateBpm": 137
+        },
+        {
+          "tMs": 1800000,
+          "powerW": 200,
+          "heartRateBpm": 136
+        },
+        {
+          "tMs": 1860000,
+          "powerW": 207,
+          "heartRateBpm": 137
+        },
+        {
+          "tMs": 1920000,
+          "powerW": 135,
+          "heartRateBpm": 139
+        },
+        {
+          "tMs": 1980000,
+          "powerW": 131,
+          "heartRateBpm": 138
+        },
+        {
+          "tMs": 2040000,
+          "powerW": 206,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": 2100000,
+          "powerW": 202,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": 2160000,
+          "powerW": 209,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": 2220000,
+          "powerW": 205,
+          "heartRateBpm": 142
+        }
+      ]
+    },
     "progressPermille": 750,
     "freeRide": false,
     "resistanceLevel": null,
