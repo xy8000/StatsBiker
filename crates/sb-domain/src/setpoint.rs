@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 use crate::error::DomainError;
+use crate::ride::Millis;
 use crate::workout::Watt;
 
 /// §9.2. `advisory` and `warned` are the same fault at two actionabilities.
@@ -92,6 +93,34 @@ pub struct SetpointMachine {
     /// Writes issued for the current target, initial write included.
     writes: u8,
     diverted: Option<Diverted>,
+    /// Every write attempt of this ride, in order (ERG-01, ERG-04). The
+    /// connection log of BE-20 serialises this list; it survives `close` so
+    /// the ride's history is not lost when the machine goes idle.
+    attempts: Vec<SetpointAttempt>,
+}
+
+/// The outcome of one setpoint write attempt (ERG-01, ERG-04).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttemptOutcome {
+    /// The trainer acknowledged the write.
+    Acknowledged,
+    /// The write was refused or failed. `code` is the device's own error code
+    /// when the trainer sent one (FTMS `0x01`…`0x04`); `permanent` is the
+    /// ERG-01 classification (`PortError::is_permanent`) that decides whether
+    /// the retry ladder runs.
+    Refused { code: Option<u8>, permanent: bool },
+}
+
+/// One row of the setpoint log: when, which target, which write of the ladder
+/// and how it ended (ERG-01, ERG-04).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SetpointAttempt {
+    /// Domain-clock time of the attempt (ride time, frozen while paused).
+    pub at: Millis,
+    pub target: Watt,
+    /// 1 for the initial write of a target, 2..=6 for its retries (§9.4).
+    pub write: u8,
+    pub outcome: AttemptOutcome,
 }
 
 impl Default for SetpointMachine {
@@ -107,7 +136,26 @@ impl SetpointMachine {
             target: None,
             writes: 0,
             diverted: None,
+            attempts: Vec::new(),
         }
+    }
+
+    /// The ride's write attempts, oldest first (ERG-01, ERG-04).
+    pub fn attempts(&self) -> &[SetpointAttempt] {
+        &self.attempts
+    }
+
+    /// Record one write attempt at `at` for `target`. Call it while `writes`
+    /// still names the attempt being made (before `fault` advances the ladder
+    /// or a successful retry resets it).
+    pub fn record_attempt(&mut self, at: Millis, target: Watt, outcome: AttemptOutcome) {
+        let write = self.writes.max(1);
+        self.attempts.push(SetpointAttempt {
+            at,
+            target,
+            write,
+            outcome,
+        });
     }
 
     pub fn state(&self) -> SetpointState {
@@ -155,20 +203,23 @@ impl SetpointMachine {
         }
     }
 
-    /// §9.3 fault decision on an applied target.
+    /// §9.3 fault decision on an applied target. Returns the delay until the
+    /// next retry write is due, or `None` when the fault is permanent or the
+    /// ladder is exhausted (then the state is `warned`/`advisory`).
     ///
     /// `recoverable` is C2 (§9.7): a transient fault that survives the ladder
     /// is `advisory` while the retry can still help and `warned` when it cannot.
-    pub fn fault(&mut self, fault: Fault, recoverable: bool) {
+    pub fn fault(&mut self, fault: Fault, recoverable: bool) -> Option<Duration> {
         match fault.class() {
             FaultClass::Permanent => {
                 self.state = SetpointState::Warned;
+                None
             }
             FaultClass::Transient => {
                 if self.state == SetpointState::Applied {
                     self.state = SetpointState::Drift;
                 }
-                self.retry(recoverable);
+                self.retry(recoverable)
             }
         }
     }
@@ -319,5 +370,51 @@ mod tests {
         );
         assert_eq!(m.resume().unwrap(), watts(200));
         assert_eq!(m.state(), SetpointState::Requested);
+    }
+
+    #[test]
+    fn every_write_attempt_is_logged_with_its_ladder_number() {
+        let mut m = SetpointMachine::new();
+        let t = |ms| Millis::from_millis(ms);
+        m.command(watts(200)).unwrap();
+        m.record_attempt(
+            t(1_000),
+            watts(200),
+            AttemptOutcome::Refused {
+                code: Some(3),
+                permanent: false,
+            },
+        );
+        let delay = m.fault(Fault::OperationFailed, true).unwrap();
+        assert_eq!(delay, Duration::from_millis(500));
+        assert_eq!(m.writes(), 2);
+        m.record_attempt(t(1_500), watts(200), AttemptOutcome::Acknowledged);
+        m.retry_succeeded();
+        assert_eq!(m.state(), SetpointState::Applied);
+        assert_eq!(m.writes(), 0);
+
+        let attempts = m.attempts();
+        assert_eq!(attempts.len(), 2);
+        assert_eq!(attempts[0].write, 1, "the initial write");
+        assert_eq!(attempts[1].write, 2, "the first retry");
+        assert_eq!(attempts[0].at, t(1_000));
+        assert_eq!(attempts[1].at, t(1_500));
+        assert_eq!(
+            attempts[0].outcome,
+            AttemptOutcome::Refused {
+                code: Some(3),
+                permanent: false
+            }
+        );
+        assert_eq!(attempts[1].outcome, AttemptOutcome::Acknowledged);
+
+        // A new target resets the ladder number, and the attempt log survives
+        // the ride's end so BE-20 can export it.
+        m.command(watts(250)).unwrap();
+        m.record_attempt(t(2_000), watts(250), AttemptOutcome::Acknowledged);
+        m.close();
+        assert_eq!(m.attempts().len(), 3);
+        assert_eq!(m.attempts()[2].write, 1);
+        assert_eq!(m.attempts()[2].target, watts(250));
     }
 }

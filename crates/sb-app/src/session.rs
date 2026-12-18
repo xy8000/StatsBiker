@@ -15,10 +15,10 @@
 use std::time::Duration;
 
 use sb_domain::{
-    Millis, Pause, PauseEvent, Resume, RideHeader, RideId, RideLog, Sample, SetpointMachine,
-    SetpointState, Target, Watt,
+    AttemptOutcome, Fault, Millis, Pause, PauseEvent, Resume, RideHeader, RideId, RideLog, Sample,
+    SetpointMachine, SetpointState, Target, Watt,
 };
-use sb_ports::{ClockPort, RideLogPort, TrainerPort};
+use sb_ports::{ClockPort, PortError, RideLogPort, TrainerPort};
 
 use crate::error::AppError;
 
@@ -26,6 +26,58 @@ use crate::error::AppError;
 /// Zero, because the caller already owns its cadence (a 1 Hz tick in the
 /// shell); blocking here would make the use case a scheduler.
 pub const DEFAULT_POLL_WAIT: Duration = Duration::ZERO;
+
+/// What one setpoint write did to the machine (WKT-11, ERG-01).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetWriteOutcome {
+    /// The trainer acknowledged the write.
+    Acknowledged,
+    /// A transient refusal: the identical target is re-written at
+    /// `next_retry_at` on the domain clock (§9.4 ladder).
+    Retrying { next_retry_at: Millis },
+    /// A permanent refusal or an exhausted ladder: the ladder does not run
+    /// and the previous target stays in force (WKT-11, ERG-01).
+    Refused,
+}
+
+/// Map a port error onto §9.3's fault vocabulary so the setpoint machine can
+/// classify it (permanent never retries; transient runs the ladder).
+fn fault_for(error: &PortError) -> Fault {
+    match error {
+        PortError::Timeout(_) => Fault::WriteTimeout,
+        PortError::Disconnected(_) => Fault::LinkLost,
+        PortError::Rejected { code, permanent } => {
+            if *permanent {
+                match code {
+                    1 => Fault::Unsupported,
+                    2 => Fault::InvalidParameter,
+                    4 => Fault::NotPermitted,
+                    _ => Fault::DeviceFault,
+                }
+            } else {
+                Fault::OperationFailed
+            }
+        }
+        PortError::Unsupported(_) => Fault::Unsupported,
+        PortError::Unavailable(_) | PortError::NotFound(_) | PortError::Store(_) => {
+            Fault::DeviceFault
+        }
+        _ => Fault::OperationFailed,
+    }
+}
+
+/// The attempt-log row for a failed write (ERG-01, ERG-04): the device's own
+/// code when it sent one, and the permanent/transient classification.
+fn refusal_outcome(error: &PortError) -> AttemptOutcome {
+    let code = match error {
+        PortError::Rejected { code, .. } => Some(*code),
+        _ => None,
+    };
+    AttemptOutcome::Refused {
+        code,
+        permanent: error.is_permanent(),
+    }
+}
 
 /// The state of one running ride — the domain model, the setpoint machine and
 /// the pause rule — without the ports.
@@ -45,6 +97,11 @@ pub struct RideCore {
     /// origin by the whole paused span (pause start → lead-in clear) and give
     /// the athlete back exactly the time that was left.
     frozen_at: Option<(Millis, u64)>,
+    /// When the next retry write of the pending target is due on the domain
+    /// (ride) clock (ERG-01, §9.4). Cleared by a new target, a successful
+    /// retry, a permanent refusal, resume and ride end; the ride clock freezes
+    /// while paused, which stops the retry clock with it (§9.2 rule 2).
+    retry_due: Option<Millis>,
 }
 
 impl RideCore {
@@ -57,6 +114,7 @@ impl RideCore {
             pause: Pause::new(),
             started_at_mono: clock.monotonic_millis(),
             frozen_at: None,
+            retry_due: None,
         }
     }
 
@@ -134,24 +192,140 @@ impl RideCore {
         trainer: &mut dyn TrainerPort,
         target: Target,
         effective_ftp: Watt,
+        at: Millis,
     ) -> Result<SetpointState, AppError> {
         let watts = target.resolve(effective_ftp)?;
-        self.write_target(trainer, watts)
+        self.write_target(trainer, watts, at)
     }
 
     /// Write an absolute target. The state machine decides what a refusal
-    /// means; the port only reports it.
+    /// means; the port only reports it. Every attempt is recorded through the
+    /// setpoint machine (ERG-01, ERG-04): a transient failure schedules the
+    /// ladder, a permanent one warns on first observation.
     pub fn write_target(
         &mut self,
         trainer: &mut dyn TrainerPort,
         watts: Watt,
+        at: Millis,
     ) -> Result<SetpointState, AppError> {
         self.setpoint.command(watts)?;
+        self.retry_due = None;
         // An acknowledged write is not an application (§9.2); `settled_in_band`
         // is fed by the detection loop once the settling window has passed.
-        trainer.set_target(watts)?;
-        self.setpoint.acknowledged();
-        Ok(self.setpoint.state())
+        match trainer.set_target(watts) {
+            Ok(_) => {
+                self.setpoint
+                    .record_attempt(at, watts, AttemptOutcome::Acknowledged);
+                self.setpoint.acknowledged();
+                Ok(self.setpoint.state())
+            }
+            Err(error) => {
+                self.setpoint
+                    .record_attempt(at, watts, refusal_outcome(&error));
+                if let Some(delay) = self.setpoint.fault(fault_for(&error), true) {
+                    self.retry_due = Some(at.saturating_add(delay.as_millis() as i64));
+                }
+                Err(error.into())
+            }
+        }
+    }
+
+    /// Cancel a pending retry and put `previous` back as the target in force.
+    /// Used when a direct command (a scale step or `Next`) was refused and the
+    /// caller reverted its change: the refusal stays in the attempt log, but
+    /// the failed target is no longer pending.
+    pub fn restore_target_after_refusal(&mut self, previous: Watt) {
+        self.retry_due = None;
+        let _ = self.setpoint.command(previous);
+    }
+
+    /// When the next retry write of the pending target is due on the domain
+    /// (ride) clock, if a transient refusal is waiting for its backoff.
+    pub fn retry_due(&self) -> Option<Millis> {
+        self.retry_due
+    }
+
+    /// The target the setpoint machine is enforcing or trying to enforce;
+    /// after a transient refusal this is the pending target the retry
+    /// re-writes identically (§9.4).
+    pub fn pending_target(&self) -> Option<Watt> {
+        self.setpoint.target()
+    }
+
+    /// Attempt one resolved target on the executor's behalf (WKT-11, ERG-01).
+    ///
+    /// Unlike [`Self::write_target`] a refusal is not an error of the ride:
+    /// the failed write is recorded in the setpoint log, the previous target
+    /// stays in force and the retry ladder owns the next attempt. Returns what
+    /// the machine did so the caller can keep its `last_written` honest.
+    pub fn execute_target(
+        &mut self,
+        trainer: &mut dyn TrainerPort,
+        watts: Watt,
+        at: Millis,
+    ) -> TargetWriteOutcome {
+        if self.setpoint.command(watts).is_err() {
+            return TargetWriteOutcome::Refused;
+        }
+        self.retry_due = None;
+        self.attempt(trainer, watts, at, false)
+    }
+
+    /// Re-write the pending target when its backoff has elapsed (ERG-01,
+    /// §9.4). `None` when no retry is due yet or the machine is not retrying.
+    pub fn retry_if_due(
+        &mut self,
+        trainer: &mut dyn TrainerPort,
+        at: Millis,
+    ) -> Option<TargetWriteOutcome> {
+        let due = self.retry_due?;
+        if at < due {
+            return None;
+        }
+        if self.setpoint.state() != SetpointState::Retrying {
+            self.retry_due = None;
+            return None;
+        }
+        let target = self.setpoint.target()?;
+        self.retry_due = None;
+        Some(self.attempt(trainer, target, at, true))
+    }
+
+    /// One write attempt through the port, recorded through the setpoint
+    /// machine. The attempt is logged before the machine advances so its
+    /// `write` number is the attempt that was actually made (1 = initial).
+    fn attempt(
+        &mut self,
+        trainer: &mut dyn TrainerPort,
+        target: Watt,
+        at: Millis,
+        is_retry: bool,
+    ) -> TargetWriteOutcome {
+        match trainer.set_target(target) {
+            Ok(_) => {
+                self.setpoint
+                    .record_attempt(at, target, AttemptOutcome::Acknowledged);
+                if is_retry {
+                    // A retry that was applied and held closes silently (ERG-01).
+                    self.setpoint.retry_succeeded();
+                } else {
+                    self.setpoint.acknowledged();
+                }
+                TargetWriteOutcome::Acknowledged
+            }
+            Err(error) => {
+                self.setpoint
+                    .record_attempt(at, target, refusal_outcome(&error));
+                if let Some(delay) = self.setpoint.fault(fault_for(&error), true) {
+                    let next_retry_at = at.saturating_add(delay.as_millis() as i64);
+                    self.retry_due = Some(next_retry_at);
+                    TargetWriteOutcome::Retrying { next_retry_at }
+                } else {
+                    self.retry_due = None;
+                    TargetWriteOutcome::Refused
+                }
+            }
+        }
     }
 
     /// Pause: step the target to 20 %, freeze the clock, suppress prompts.
@@ -170,9 +344,20 @@ impl RideCore {
             let frozen = self.ride_time(clock);
             self.frozen_at = Some((frozen, clock.monotonic_millis()));
         }
+        let at = self.ride_time(clock);
         self.setpoint.pause();
-        trainer.set_target(paused.applied)?;
-        Ok(paused.applied)
+        match trainer.set_target(paused.applied) {
+            Ok(_) => {
+                self.setpoint
+                    .record_attempt(at, paused.applied, AttemptOutcome::Acknowledged);
+                Ok(paused.applied)
+            }
+            Err(error) => {
+                self.setpoint
+                    .record_attempt(at, paused.applied, refusal_outcome(&error));
+                Err(error.into())
+            }
+        }
     }
 
     /// Resume: restore the full target immediately, record the resume at
@@ -191,8 +376,20 @@ impl RideCore {
         let now = clock.monotonic_millis();
         let resume = self.pause.on_resume(Millis::from_millis(now as i64))?;
         self.setpoint.resume()?;
-        trainer.set_target(resume.target)?;
-        Ok(resume)
+        self.retry_due = None;
+        let at = self.ride_time(clock);
+        match trainer.set_target(resume.target) {
+            Ok(_) => {
+                self.setpoint
+                    .record_attempt(at, resume.target, AttemptOutcome::Acknowledged);
+                Ok(resume)
+            }
+            Err(error) => {
+                self.setpoint
+                    .record_attempt(at, resume.target, refusal_outcome(&error));
+                Err(error.into())
+            }
+        }
     }
 
     /// Advance the lead-in on the monotonic clock; returns the event so the
@@ -258,6 +455,7 @@ impl RideCore {
     /// End the ride: finalise once, close the setpoint machine, leave the
     /// trainer at the resistance it ended in (WKT-22 — no release, no cooldown).
     pub fn finish(&mut self, log: &mut dyn RideLogPort) -> Result<sb_ports::Finalised, AppError> {
+        self.retry_due = None;
         self.setpoint.close();
         self.ride.finalise()?;
         Ok(log.finalise(self.ride.ride())?)
@@ -334,12 +532,15 @@ impl<'a> RideSession<'a> {
         target: Target,
         effective_ftp: Watt,
     ) -> Result<SetpointState, AppError> {
-        self.core.apply_target(self.trainer, target, effective_ftp)
+        let at = self.ride_time();
+        self.core
+            .apply_target(self.trainer, target, effective_ftp, at)
     }
 
     /// Write an absolute target (see [`RideCore::write_target`]).
     pub fn write_target(&mut self, watts: Watt) -> Result<SetpointState, AppError> {
-        self.core.write_target(self.trainer, watts)
+        let at = self.ride_time();
+        self.core.write_target(self.trainer, watts, at)
     }
 
     /// Pause: 20 % of the current target, the clock frozen (LIVE-12).
