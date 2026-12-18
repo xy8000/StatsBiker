@@ -1,4 +1,5 @@
-//! Direct BLE adapter (FTMS), behind `sb_ports::TrainerPort`.
+//! Direct BLE adapter (FTMS and the DEV-02 sensors), behind
+//! `sb_ports::TrainerPort`.
 //!
 //! This is the **only** crate in the workspace that may name `btleplug` or any
 //! platform radio API; `scripts/check-architecture.sh` fails the build if the
@@ -13,8 +14,14 @@
 //! * **FTMS carries no timestamp** (§7.2). The adapter reports what it read;
 //!   the use case stamps ride-relative time when it commits the batch.
 //!
-//! Without the `ble` feature the crate is empty and `AVAILABLE` is false: a
-//! build with no radio is a build, not an error (PLT-12).
+//! Sensors (heart rate `0x180D`, cycling power `0x1818`, cycling speed and
+//! cadence `0x1816`, DEV-02) connect through the same port independently of
+//! the trainer, are discovered read-only (`controllable == false`) and deliver
+//! their readings through `poll_sample` under `SourceId(device, metric)`.
+//!
+//! Without the `ble` feature the crate carries no transport (`AVAILABLE` is
+//! false) but the payload parsers are still compiled and tested: a build with
+//! no radio is a build, not an error (PLT-12).
 
 #![forbid(unsafe_code)]
 
@@ -78,6 +85,301 @@ pub fn parse_indoor_bike_data(bytes: &[u8]) -> Option<(Option<u8>, Option<u16>)>
 pub fn encode_target_power(watts: u16) -> [u8; 3] {
     let [lo, hi] = (watts as i16).to_le_bytes();
     [ftms::OP_SET_TARGET_POWER, lo, hi]
+}
+
+/// The three BLE sensor services and their measurement payloads (DEV-02,
+/// BE-13).
+///
+/// Heart rate (`0x180D` / `0x2A37`), cycling power (`0x1818` / `0x2A63`) and
+/// cycling speed and cadence (`0x1816` / `0x2A5B`) are paired independently of
+/// the trainer. The parsers and the CSC derivation live here rather than
+/// behind the `ble` feature, so `cargo test --workspace` checks every payload
+/// on a build with no radio.
+pub mod sensor {
+    /// Heart Rate service (`0x180D`) and its Measurement characteristic
+    /// (`0x2A37`).
+    pub const HEART_RATE_SERVICE: &str = "0000180d-0000-1000-8000-00805f9b34fb";
+    pub const HEART_RATE_MEASUREMENT: &str = "00002a37-0000-1000-8000-00805f9b34fb";
+
+    /// Cycling Power service (`0x1818`) and its Measurement characteristic
+    /// (`0x2A63`).
+    pub const CYCLING_POWER_SERVICE: &str = "00001818-0000-1000-8000-00805f9b34fb";
+    pub const CYCLING_POWER_MEASUREMENT: &str = "00002a63-0000-1000-8000-00805f9b34fb";
+
+    /// Cycling Speed and Cadence service (`0x1816`) and its Measurement
+    /// characteristic (`0x2A5B`).
+    pub const CSC_SERVICE: &str = "00001816-0000-1000-8000-00805f9b34fb";
+    pub const CSC_MEASUREMENT: &str = "00002a5b-0000-1000-8000-00805f9b34fb";
+
+    /// Decode one Heart Rate Measurement (`0x2A37`) notification into bpm.
+    ///
+    /// Byte 0 is the flags byte; bit 0 selects the value format (0 = uint8,
+    /// 1 = uint16 little endian). The optional energy-expended and RR-interval
+    /// fields after the value are not needed for the reading. A truncated
+    /// frame or a value above 255 bpm is rejected, never guessed.
+    pub fn parse_heart_rate_measurement(bytes: &[u8]) -> Option<u8> {
+        let flags = *bytes.first()?;
+        let value = if flags & 0x01 == 0 {
+            u16::from(*bytes.get(1)?)
+        } else {
+            u16::from_le_bytes([*bytes.get(1)?, *bytes.get(2)?])
+        };
+        u8::try_from(value).ok()
+    }
+
+    /// Decode the Instantaneous Power (W) of one Cycling Power Measurement
+    /// (`0x2A63`) notification. The payload starts with flags (uint16 LE)
+    /// followed by instantaneous power (sint16 LE); the optional fields after
+    /// it depend on the flags and are not needed for the reading. Negative
+    /// values clamp to 0, like the FTMS decoding.
+    pub fn parse_cycling_power_measurement(bytes: &[u8]) -> Option<u16> {
+        if bytes.len() < 4 {
+            return None;
+        }
+        let power = i16::from_le_bytes([bytes[2], bytes[3]]);
+        Some(power.max(0) as u16)
+    }
+
+    /// The cumulative counters of one Cycling Speed and Cadence Measurement
+    /// (`0x2A5B`) notification.
+    ///
+    /// Flags (byte 0): bit 0 = wheel revolution data present (uint32
+    /// revolutions, uint16 event time in 1/1024 s), bit 1 = crank revolution
+    /// data present (uint16 revolutions, uint16 event time in 1/1024 s).
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct CscMeasurement {
+        wheel: Option<(u32, u16)>,
+        crank: Option<(u16, u16)>,
+    }
+
+    impl CscMeasurement {
+        /// Cumulative wheel revolutions and the wheel event time (1/1024 s).
+        pub fn wheel_revolutions(&self) -> Option<(u32, u16)> {
+            self.wheel
+        }
+
+        /// Cumulative crank revolutions and the crank event time (1/1024 s).
+        pub fn crank_revolutions(&self) -> Option<(u16, u16)> {
+            self.crank
+        }
+    }
+
+    /// Decode one CSC Measurement (`0x2A5B`) notification. A frame that
+    /// carries neither wheel nor crank data is rejected.
+    pub fn parse_csc_measurement(bytes: &[u8]) -> Option<CscMeasurement> {
+        let flags = *bytes.first()?;
+        let mut offset = 1usize;
+        let wheel = if flags & 0x01 != 0 {
+            let revolutions = u32::from_le_bytes([
+                *bytes.get(offset)?,
+                *bytes.get(offset + 1)?,
+                *bytes.get(offset + 2)?,
+                *bytes.get(offset + 3)?,
+            ]);
+            let event_time = u16::from_le_bytes([*bytes.get(offset + 4)?, *bytes.get(offset + 5)?]);
+            offset += 6;
+            Some((revolutions, event_time))
+        } else {
+            None
+        };
+        let crank = if flags & 0x02 != 0 {
+            let revolutions = u16::from_le_bytes([*bytes.get(offset)?, *bytes.get(offset + 1)?]);
+            let event_time = u16::from_le_bytes([*bytes.get(offset + 2)?, *bytes.get(offset + 3)?]);
+            Some((revolutions, event_time))
+        } else {
+            None
+        };
+        if wheel.is_none() && crank.is_none() {
+            return None;
+        }
+        Some(CscMeasurement { wheel, crank })
+    }
+
+    /// The reading derived from one CSC measurement against the previous one.
+    /// Either field is `None` when the payload carried no data for it or its
+    /// event time did not advance.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+    pub struct CscReading {
+        pub cadence_rpm: Option<u8>,
+        pub speed_kmh: Option<u16>,
+    }
+
+    /// Default wheel circumference for the speed derivation: 700 x 25 mm
+    /// tyres, 2105 mm.
+    pub const DEFAULT_WHEEL_CIRCUMFERENCE_MM: u16 = 2105;
+
+    /// Derives speed (km/h) and cadence (rpm) from successive CSC
+    /// measurements.
+    ///
+    /// The CSC payload carries cumulative revolution counts and the device's
+    /// own event time in 1/1024 s, so no clock is read here (§7.2): the first
+    /// measurement only seeds the counters and the second and later ones give
+    /// a delta. Counter wrap-around is the wrapping difference; a repeated
+    /// event time yields no reading.
+    #[derive(Debug, Clone)]
+    pub struct CscTracker {
+        wheel_circumference_mm: u16,
+        previous_wheel: Option<(u32, u16)>,
+        previous_crank: Option<(u16, u16)>,
+    }
+
+    impl Default for CscTracker {
+        fn default() -> Self {
+            Self::new()
+        }
+    }
+
+    impl CscTracker {
+        pub fn new() -> Self {
+            Self::with_wheel_circumference_mm(DEFAULT_WHEEL_CIRCUMFERENCE_MM)
+        }
+
+        pub fn with_wheel_circumference_mm(wheel_circumference_mm: u16) -> Self {
+            Self {
+                wheel_circumference_mm,
+                previous_wheel: None,
+                previous_crank: None,
+            }
+        }
+
+        /// Feed one measurement; returns the reading derived against the
+        /// previous one (all `None` on the first measurement).
+        pub fn update(&mut self, measurement: &CscMeasurement) -> CscReading {
+            let mut reading = CscReading::default();
+
+            if let Some(wheel) = measurement.wheel {
+                if let Some((prev_revs, prev_time)) = self.previous_wheel {
+                    reading.speed_kmh =
+                        speed_kmh(prev_revs, prev_time, wheel, self.wheel_circumference_mm);
+                }
+                self.previous_wheel = Some(wheel);
+            }
+
+            if let Some(crank) = measurement.crank {
+                if let Some((prev_revs, prev_time)) = self.previous_crank {
+                    reading.cadence_rpm = cadence_rpm(prev_revs, prev_time, crank);
+                }
+                self.previous_crank = Some(crank);
+            }
+
+            reading
+        }
+    }
+
+    /// Whole km/h from a wheel delta: revolutions × circumference / event time.
+    fn speed_kmh(
+        previous_revs: u32,
+        previous_time: u16,
+        (revs, time): (u32, u16),
+        circumference_mm: u16,
+    ) -> Option<u16> {
+        let delta_revs = revs.wrapping_sub(previous_revs);
+        let delta_time = time.wrapping_sub(previous_time);
+        if delta_time == 0 {
+            return None;
+        }
+        // mm/s = revs * circumference_mm * 1024 / delta_time
+        // km/h = mm/s * 3.6 / 1000 = mm/s * 9 / 2500
+        let numerator = u128::from(delta_revs) * u128::from(circumference_mm) * 1024 * 9;
+        let denominator = u128::from(delta_time) * 2500;
+        let kmh = (numerator + denominator / 2) / denominator;
+        Some(u16::try_from(kmh).unwrap_or(u16::MAX))
+    }
+
+    /// Whole rpm from a crank delta: revolutions × 60 / seconds.
+    fn cadence_rpm(previous_revs: u16, previous_time: u16, (revs, time): (u16, u16)) -> Option<u8> {
+        let delta_revs = revs.wrapping_sub(previous_revs);
+        let delta_time = time.wrapping_sub(previous_time);
+        if delta_time == 0 {
+            return None;
+        }
+        let numerator = u32::from(delta_revs) * 60 * 1024;
+        let denominator = u32::from(delta_time);
+        let rpm = (numerator + denominator / 2) / denominator;
+        Some(u8::try_from(rpm).unwrap_or(u8::MAX))
+    }
+}
+
+/// What a peripheral is to this product, decided from the characteristics
+/// service discovery returned (DEV-01 trainer, DEV-02 sensors).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeripheralRole {
+    /// FTMS trainer: Control Point and Indoor Bike Data. The only role that
+    /// accepts a setpoint.
+    Trainer,
+    /// Heart rate strap (`0x180D` / `0x2A37`).
+    HeartRate,
+    /// Cycling power meter (`0x1818` / `0x2A63`).
+    CyclingPower,
+    /// Cycling speed and cadence sensor (`0x1816` / `0x2A5B`).
+    SpeedCadence,
+}
+
+impl PeripheralRole {
+    /// Whether the device accepts control writes (FTMS Request Control, set
+    /// target, release). Sensors never do (DEV-02).
+    pub fn controllable(self) -> bool {
+        matches!(self, Self::Trainer)
+    }
+
+    /// What a connected device of this role can do (PLT-12).
+    ///
+    /// `Capabilities` has no heart-rate or speed word yet: a strap reports
+    /// every flag false and a CSC sensor reports `cadence`, which is also the
+    /// one metric it drives the ride with beyond speed. The capability surface
+    /// grows with BE-14 (PLT-12's labelled result on `DeviceLineDto`).
+    pub fn capabilities(self) -> sb_ports::Capabilities {
+        match self {
+            Self::Trainer => sb_ports::Capabilities {
+                control: true,
+                simulation: true,
+                power: true,
+                cadence: true,
+            },
+            Self::HeartRate => sb_ports::Capabilities::default(),
+            Self::CyclingPower => sb_ports::Capabilities {
+                power: true,
+                ..sb_ports::Capabilities::default()
+            },
+            Self::SpeedCadence => sb_ports::Capabilities {
+                cadence: true,
+                ..sb_ports::Capabilities::default()
+            },
+        }
+    }
+}
+
+/// Decide what a peripheral is from the characteristic UUIDs its service
+/// discovery returned.
+///
+/// A peripheral carrying either FTMS characteristic is a trainer and must
+/// carry both (DEV-01: a trainer without a Control Point is refused here, and
+/// BE-14 turns that refusal into the read-only label); otherwise the first of
+/// heart rate, cycling power and CSC decides (DEV-02). A peripheral that
+/// advertises none of them is `Unsupported`.
+pub fn role_from_characteristics(uuids: &[String]) -> Result<PeripheralRole, sb_ports::PortError> {
+    let has = |uuid: &str| uuids.iter().any(|found| found == uuid);
+    let control_point = has(ftms::CONTROL_POINT);
+    let indoor_bike_data = has(ftms::INDOOR_BIKE_DATA);
+    if control_point || indoor_bike_data {
+        if !control_point {
+            return Err(sb_ports::PortError::Unsupported("no FTMS control point"));
+        }
+        if !indoor_bike_data {
+            return Err(sb_ports::PortError::Unsupported("no indoor bike data"));
+        }
+        return Ok(PeripheralRole::Trainer);
+    }
+    if has(sensor::HEART_RATE_MEASUREMENT) {
+        return Ok(PeripheralRole::HeartRate);
+    }
+    if has(sensor::CYCLING_POWER_MEASUREMENT) {
+        return Ok(PeripheralRole::CyclingPower);
+    }
+    if has(sensor::CSC_MEASUREMENT) {
+        return Ok(PeripheralRole::SpeedCadence);
+    }
+    Err(sb_ports::PortError::Unsupported("no supported service"))
 }
 
 #[cfg(feature = "ble")]
@@ -172,5 +474,256 @@ mod tests {
     fn a_truncated_notification_is_rejected_not_guessed() {
         assert_eq!(parse_indoor_bike_data(&[0x44, 0x00, 0x00]), None);
         assert_eq!(parse_indoor_bike_data(&[]), None);
+    }
+
+    #[test]
+    fn heart_rate_measurement_decodes_both_value_formats() {
+        // Flags 0x00: 8-bit value, no optional fields.
+        assert_eq!(
+            sensor::parse_heart_rate_measurement(&[0x00, 142]),
+            Some(142)
+        );
+        // Sensor contact (bits 1-2) and energy expended (bit 3) do not move
+        // the value; the energy field follows it.
+        assert_eq!(
+            sensor::parse_heart_rate_measurement(&[0x0E, 150, 0x10, 0x00]),
+            Some(150)
+        );
+        // Flags bit 0 set: 16-bit little-endian value.
+        assert_eq!(
+            sensor::parse_heart_rate_measurement(&[0x01, 0x96, 0x00]),
+            Some(150)
+        );
+        // RR intervals (bit 4) follow the value and are not needed.
+        assert_eq!(
+            sensor::parse_heart_rate_measurement(&[0x10, 88, 0x00, 0x01]),
+            Some(88)
+        );
+    }
+
+    #[test]
+    fn heart_rate_measurements_that_are_truncated_or_out_of_range_are_rejected() {
+        assert_eq!(sensor::parse_heart_rate_measurement(&[]), None);
+        assert_eq!(sensor::parse_heart_rate_measurement(&[0x00]), None);
+        assert_eq!(
+            sensor::parse_heart_rate_measurement(&[0x01, 0x96]),
+            None,
+            "the 16-bit value needs two bytes"
+        );
+        // 300 bpm does not fit the reading type: rejected, not clamped.
+        assert_eq!(
+            sensor::parse_heart_rate_measurement(&[0x01, 0x2C, 0x01]),
+            None
+        );
+    }
+
+    #[test]
+    fn cycling_power_measurement_decodes_instantaneous_power() {
+        // Flags 0x0000, instantaneous power 250 W.
+        assert_eq!(
+            sensor::parse_cycling_power_measurement(&[0x00, 0x00, 0xFA, 0x00]),
+            Some(250)
+        );
+        // Optional fields follow the power field: pedal balance (bit 0) is
+        // present and power is a negative sint16, which clamps to 0.
+        let mut bytes = 0x0011u16.to_le_bytes().to_vec();
+        bytes.extend_from_slice(&(-5i16).to_le_bytes());
+        bytes.extend_from_slice(&[0x34, 0x12]);
+        assert_eq!(sensor::parse_cycling_power_measurement(&bytes), Some(0));
+        // Truncated: no power field.
+        assert_eq!(sensor::parse_cycling_power_measurement(&[0x00, 0x00]), None);
+        assert_eq!(sensor::parse_cycling_power_measurement(&[]), None);
+    }
+
+    fn csc_wheel(revs: u32, time: u16) -> Vec<u8> {
+        let mut bytes = vec![0x01];
+        bytes.extend_from_slice(&revs.to_le_bytes());
+        bytes.extend_from_slice(&time.to_le_bytes());
+        bytes
+    }
+
+    fn csc_both(wheel: (u32, u16), crank: (u16, u16)) -> Vec<u8> {
+        let mut bytes = vec![0x03];
+        bytes.extend_from_slice(&wheel.0.to_le_bytes());
+        bytes.extend_from_slice(&wheel.1.to_le_bytes());
+        bytes.extend_from_slice(&crank.0.to_le_bytes());
+        bytes.extend_from_slice(&crank.1.to_le_bytes());
+        bytes
+    }
+
+    #[test]
+    fn csc_measurement_decodes_wheel_and_crank_counters() {
+        let both = sensor::parse_csc_measurement(&csc_both((1234, 2048), (7, 1024))).unwrap();
+        assert_eq!(both.wheel_revolutions(), Some((1234, 2048)));
+        assert_eq!(both.crank_revolutions(), Some((7, 1024)));
+
+        let wheel_only = sensor::parse_csc_measurement(&csc_wheel(10, 512)).unwrap();
+        assert_eq!(wheel_only.wheel_revolutions(), Some((10, 512)));
+        assert_eq!(wheel_only.crank_revolutions(), None);
+
+        let mut crank_only = vec![0x02];
+        crank_only.extend_from_slice(&3u16.to_le_bytes());
+        crank_only.extend_from_slice(&1024u16.to_le_bytes());
+        let crank_only = sensor::parse_csc_measurement(&crank_only).unwrap();
+        assert_eq!(crank_only.wheel_revolutions(), None);
+        assert_eq!(crank_only.crank_revolutions(), Some((3, 1024)));
+    }
+
+    #[test]
+    fn csc_measurements_with_a_missing_or_truncated_field_are_rejected() {
+        assert_eq!(
+            sensor::parse_csc_measurement(&[0x00]),
+            None,
+            "no wheel and no crank data"
+        );
+        assert_eq!(sensor::parse_csc_measurement(&[]), None);
+        assert_eq!(
+            sensor::parse_csc_measurement(&[0x01, 0x0A, 0x00, 0x00, 0x00, 0x00]),
+            None,
+            "the wheel event time is truncated"
+        );
+        assert_eq!(
+            sensor::parse_csc_measurement(&[0x02, 0x03, 0x00, 0x00]),
+            None,
+            "the crank event time is truncated"
+        );
+    }
+
+    #[test]
+    fn the_csc_tracker_derives_speed_and_cadence_from_two_measurements() {
+        let mut tracker = sensor::CscTracker::new();
+        let first = sensor::parse_csc_measurement(&csc_both((100, 1024), (5, 1024))).unwrap();
+        assert_eq!(
+            tracker.update(&first),
+            sensor::CscReading::default(),
+            "the first measurement only seeds the counters"
+        );
+
+        // 10 wheel revolutions in 2 s (2048 ticks) at 2105 mm: 37.9 km/h -> 38.
+        // 3 crank revolutions in the same 2 s: 90 rpm.
+        let second = sensor::parse_csc_measurement(&csc_both((110, 3072), (8, 3072))).unwrap();
+        assert_eq!(
+            tracker.update(&second),
+            sensor::CscReading {
+                cadence_rpm: Some(90),
+                speed_kmh: Some(38),
+            }
+        );
+    }
+
+    #[test]
+    fn the_csc_tracker_uses_the_configured_wheel_circumference() {
+        let mut tracker = sensor::CscTracker::with_wheel_circumference_mm(2000);
+        let first = sensor::parse_csc_measurement(&csc_wheel(0, 0)).unwrap();
+        tracker.update(&first);
+        // 10 revolutions in 2 s at 2000 mm: 10 m/s = 36 km/h.
+        let second = sensor::parse_csc_measurement(&csc_wheel(10, 2048)).unwrap();
+        assert_eq!(
+            tracker.update(&second),
+            sensor::CscReading {
+                cadence_rpm: None,
+                speed_kmh: Some(36),
+            }
+        );
+    }
+
+    #[test]
+    fn the_csc_tracker_handles_counter_wrap_around_and_repeated_event_times() {
+        let mut tracker = sensor::CscTracker::new();
+        let first =
+            sensor::parse_csc_measurement(&csc_both((u32::MAX - 1, 65000), (u16::MAX - 1, 65000)))
+                .unwrap();
+        tracker.update(&first);
+
+        // Across the wraps: 4 wheel revolutions (u32), 2 crank revolutions
+        // (u16) and 1024 ticks = 1 s in event time (u16).
+        let second = sensor::parse_csc_measurement(&csc_both((2, 488), (0, 488))).unwrap();
+        let reading = tracker.update(&second);
+        assert_eq!(reading.cadence_rpm, Some(120), "2 revs in 1 s");
+        assert_eq!(
+            reading.speed_kmh,
+            Some(30),
+            "4 revs x 2.105 m in 1 s = 8.42 m/s = 30.3 km/h"
+        );
+
+        // The same event time again is not a time delta: no reading.
+        let repeat = sensor::parse_csc_measurement(&csc_both((3, 488), (0, 488))).unwrap();
+        assert_eq!(tracker.update(&repeat), sensor::CscReading::default());
+    }
+
+    fn uuids(list: &[&str]) -> Vec<String> {
+        list.iter().map(|uuid| uuid.to_string()).collect()
+    }
+
+    #[test]
+    fn a_peripheral_with_both_ftms_characteristics_is_a_controllable_trainer() {
+        let role = role_from_characteristics(&uuids(&[
+            ftms::INDOOR_BIKE_DATA,
+            ftms::CONTROL_POINT,
+            // A trainer that also exposes a cycling power service stays the
+            // control role (DEV-01, DEV-04).
+            sensor::CYCLING_POWER_MEASUREMENT,
+        ]))
+        .unwrap();
+        assert_eq!(role, PeripheralRole::Trainer);
+        assert!(role.controllable());
+        let capabilities = role.capabilities();
+        assert!(capabilities.control);
+        assert!(capabilities.simulation);
+        assert!(capabilities.power);
+        assert!(capabilities.cadence);
+    }
+
+    #[test]
+    fn the_three_sensor_services_are_classified_and_never_controllable() {
+        assert_eq!(
+            role_from_characteristics(&uuids(&[sensor::HEART_RATE_MEASUREMENT])),
+            Ok(PeripheralRole::HeartRate)
+        );
+        assert_eq!(
+            role_from_characteristics(&uuids(&[sensor::CYCLING_POWER_MEASUREMENT])),
+            Ok(PeripheralRole::CyclingPower)
+        );
+        assert_eq!(
+            role_from_characteristics(&uuids(&[sensor::CSC_MEASUREMENT])),
+            Ok(PeripheralRole::SpeedCadence)
+        );
+        for role in [
+            PeripheralRole::HeartRate,
+            PeripheralRole::CyclingPower,
+            PeripheralRole::SpeedCadence,
+        ] {
+            assert!(!role.controllable(), "{role:?} is read-only (DEV-02)");
+            assert!(
+                !role.capabilities().control,
+                "{role:?} reports no control capability"
+            );
+        }
+        assert!(PeripheralRole::CyclingPower.capabilities().power);
+        assert!(PeripheralRole::SpeedCadence.capabilities().cadence);
+    }
+
+    #[test]
+    fn a_peripheral_that_does_not_complete_a_role_is_refused_with_the_reason() {
+        // A trainer without its Control Point is not silently a sensor, and
+        // the reversed half is refused too (DEV-01).
+        assert_eq!(
+            role_from_characteristics(&uuids(&[ftms::INDOOR_BIKE_DATA])),
+            Err(sb_ports::PortError::Unsupported("no FTMS control point"))
+        );
+        assert_eq!(
+            role_from_characteristics(&uuids(&[ftms::CONTROL_POINT])),
+            Err(sb_ports::PortError::Unsupported("no indoor bike data"))
+        );
+        assert_eq!(
+            role_from_characteristics(&uuids(&[
+                "0000180a-0000-1000-8000-00805f9b34fb", // Device Information
+            ])),
+            Err(sb_ports::PortError::Unsupported("no supported service"))
+        );
+        assert_eq!(
+            role_from_characteristics(&uuids(&[])),
+            Err(sb_ports::PortError::Unsupported("no supported service"))
+        );
     }
 }

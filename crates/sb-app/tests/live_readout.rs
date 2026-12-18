@@ -94,6 +94,7 @@ fn tick(power: Option<u16>, cadence: Option<u8>, heart_rate: Option<u8>) -> Samp
         power: power.map(watts),
         cadence_rpm: cadence,
         heart_rate_bpm: heart_rate,
+        speed_kmh: None,
     }
 }
 

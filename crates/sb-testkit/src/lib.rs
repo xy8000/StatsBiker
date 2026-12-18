@@ -10,6 +10,7 @@
 
 pub mod ride_log;
 pub mod settings;
+pub mod trainer;
 
 use std::collections::VecDeque;
 
@@ -22,6 +23,7 @@ use sb_ports::{
 
 pub use ride_log::ride_log_port_contract;
 pub use settings::{InMemorySettings, settings_port_contract};
+pub use trainer::{sensor_port_contract, trainer_port_contract};
 
 /// A programmable trainer: scripted discovery, scripted acknowledgements, a
 /// queue of readings, and a record of every write.
@@ -60,6 +62,7 @@ impl FakeTrainer {
                 power: Some(Watt::new(200).unwrap()),
                 cadence_rpm: Some(90),
                 heart_rate_bpm: None,
+                speed_kmh: None,
             });
         }
         self

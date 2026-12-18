@@ -5,8 +5,15 @@
 //! blocks on its own reply channel, returning a plain `Result<_, PortError>`.
 //! That is the whole async/sync boundary of the product (ADR-0005), and it is
 //! 150 lines here instead of a runtime in every crate.
+//!
+//! The worker holds one link per connected peripheral, so a trainer and the
+//! DEV-02 sensors (heart rate, cycling power, speed and cadence) stay
+//! connected independently of one another: connecting a sensor never replaces
+//! the trainer link, control commands go to the trainer link only, and
+//! `poll_sample` multiplexes every link's notifications under
+//! `SourceId(device, metric)`.
 
-use std::pin::Pin;
+use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -19,17 +26,132 @@ use btleplug::api::{
 use btleplug::platform::{Adapter, Manager, Peripheral};
 use sb_domain::{DeviceId, DeviceState, Metric, Millis, SourceId, Watt};
 use sb_ports::{Ack, Capabilities, DiscoveredTrainer, PortError, SampleTick, TrainerPort};
-use tokio::time::timeout;
-use tokio_stream::{Stream, StreamExt};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::time::{Instant, timeout};
+use tokio_stream::StreamExt;
 
 use crate::ftms;
+use crate::sensor::{self, CscTracker};
+
+/// What a connected peripheral is, decided from its characteristics at
+/// connect.
+enum LinkKind {
+    Trainer {
+        control: Characteristic,
+        data: Characteristic,
+    },
+    HeartRate {
+        measurement: Characteristic,
+    },
+    CyclingPower {
+        measurement: Characteristic,
+    },
+    Csc {
+        measurement: Characteristic,
+    },
+}
+
+impl LinkKind {
+    /// Bind the characteristics a role needs; `role` already decided that
+    /// they exist (DEV-01, DEV-02).
+    fn for_role(
+        role: crate::PeripheralRole,
+        mut find: impl FnMut(&str) -> Option<Characteristic>,
+    ) -> Result<Self, PortError> {
+        Ok(match role {
+            crate::PeripheralRole::Trainer => Self::Trainer {
+                control: find(ftms::CONTROL_POINT)
+                    .ok_or(PortError::Unsupported("no FTMS control point"))?,
+                data: find(ftms::INDOOR_BIKE_DATA)
+                    .ok_or(PortError::Unsupported("no indoor bike data"))?,
+            },
+            crate::PeripheralRole::HeartRate => Self::HeartRate {
+                measurement: find(sensor::HEART_RATE_MEASUREMENT)
+                    .ok_or(PortError::Unsupported("no heart rate measurement"))?,
+            },
+            crate::PeripheralRole::CyclingPower => Self::CyclingPower {
+                measurement: find(sensor::CYCLING_POWER_MEASUREMENT)
+                    .ok_or(PortError::Unsupported("no cycling power measurement"))?,
+            },
+            crate::PeripheralRole::SpeedCadence => Self::Csc {
+                measurement: find(sensor::CSC_MEASUREMENT)
+                    .ok_or(PortError::Unsupported("no csc measurement"))?,
+            },
+        })
+    }
+
+    /// The characteristic whose notifications carry the reading.
+    fn measurement_characteristic(&self) -> &Characteristic {
+        match self {
+            LinkKind::Trainer { data, .. } => data,
+            LinkKind::HeartRate { measurement }
+            | LinkKind::CyclingPower { measurement }
+            | LinkKind::Csc { measurement } => measurement,
+        }
+    }
+
+    /// The FTMS Control Point, which only a trainer has.
+    fn control_characteristic(&self) -> Option<&Characteristic> {
+        match self {
+            LinkKind::Trainer { control, .. } => Some(control),
+            _ => None,
+        }
+    }
+}
 
 /// A connected peripheral and the characteristics the product uses.
 struct Link {
+    id: DeviceId,
     peripheral: Peripheral,
-    control: Characteristic,
-    data: Characteristic,
-    notifications: Pin<Box<dyn Stream<Item = ValueNotification> + Send>>,
+    kind: LinkKind,
+    /// The CSC delta state; unused by every other link kind.
+    csc: CscTracker,
+    /// The task pumping this link's notifications into the worker's event
+    /// queue; aborted when the link goes away.
+    pump: tokio::task::JoinHandle<()>,
+}
+
+/// One event the per-link pump tasks hand to the worker, so `poll_sample`
+/// waits on every connected device at once instead of one after another.
+enum LinkEvent {
+    Notification {
+        device: DeviceId,
+        note: ValueNotification,
+    },
+    /// The link's notification stream ended (the peripheral went away).
+    Ended { device: DeviceId },
+}
+
+/// Everything the worker thread owns between calls. A trainer and any number
+/// of sensors can be linked at once (DEV-02).
+struct Worker {
+    adapter: Option<Adapter>,
+    links: Vec<Link>,
+    events_tx: UnboundedSender<LinkEvent>,
+    events_rx: UnboundedReceiver<LinkEvent>,
+    /// Ticks decoded from one notification that produced more than one
+    /// reading (a CSC frame carries cadence and speed); drained before the
+    /// next notification is awaited.
+    pending: VecDeque<SampleTick>,
+}
+
+impl Worker {
+    fn new() -> Self {
+        let (events_tx, events_rx) = unbounded_channel();
+        Self {
+            adapter: None,
+            links: Vec::new(),
+            events_tx,
+            events_rx,
+            pending: VecDeque::new(),
+        }
+    }
+
+    fn trainer_link(&self) -> Option<&Link> {
+        self.links
+            .iter()
+            .find(|link| matches!(link.kind, LinkKind::Trainer { .. }))
+    }
 }
 
 enum Command {
@@ -136,12 +258,11 @@ fn worker_loop(rx: Receiver<Call>, state: Arc<Mutex<DeviceState>>) {
         Ok(rt) => rt,
         Err(_) => return,
     };
-    let mut adapter: Option<Adapter> = None;
-    let mut link: Option<Link> = None;
+    let mut worker = Worker::new();
 
     while let Ok(Call { command, reply }) = rx.recv() {
         let shutting_down = matches!(command, Command::Shutdown);
-        let outcome = rt.block_on(handle(command, &mut adapter, &mut link, &state));
+        let outcome = rt.block_on(handle(command, &mut worker, &state));
         let _ = reply.send(outcome);
         if shutting_down {
             break;
@@ -149,14 +270,9 @@ fn worker_loop(rx: Receiver<Call>, state: Arc<Mutex<DeviceState>>) {
     }
 }
 
-async fn handle(
-    command: Command,
-    adapter: &mut Option<Adapter>,
-    link: &mut Option<Link>,
-    state: &Arc<Mutex<DeviceState>>,
-) -> Reply {
+async fn handle(command: Command, worker: &mut Worker, state: &Arc<Mutex<DeviceState>>) -> Reply {
     match command {
-        Command::Scan(wait) => match discover(adapter, wait).await {
+        Command::Scan(wait) => match discover(&mut worker.adapter, wait).await {
             Ok(found) => {
                 set_state(state, DeviceState::Idle);
                 Reply::Trainers(found)
@@ -168,9 +284,17 @@ async fn handle(
         },
         Command::Connect(id) => {
             set_state(state, DeviceState::Connecting);
-            match connect(adapter, &id).await {
+            match connect(&mut worker.adapter, &worker.events_tx, &id).await {
                 Ok((new_link, caps)) => {
-                    *link = Some(new_link);
+                    // A sensor connects beside the trainer (DEV-02); only a
+                    // second connect of the same device replaces its link.
+                    if let Some(index) = worker.links.iter().position(|link| link.id == new_link.id)
+                    {
+                        let old = worker.links.remove(index);
+                        old.pump.abort();
+                        let _ = old.peripheral.disconnect().await;
+                    }
+                    worker.links.push(new_link);
                     set_state(state, DeviceState::Ready);
                     Reply::Caps(caps)
                 }
@@ -180,22 +304,25 @@ async fn handle(
                 }
             }
         }
-        Command::RequestControl => match link.as_ref() {
-            Some(l) => match write(l, ftms::OP_REQUEST_CONTROL, &[]).await {
+        Command::RequestControl => match worker.trainer_link() {
+            Some(link) => match write(link, ftms::OP_REQUEST_CONTROL, &[]).await {
                 Ok(()) => Reply::Unit,
                 Err(e) => {
                     set_state(state, DeviceState::Degraded);
                     Reply::Err(e)
                 }
             },
-            None => Reply::Err(PortError::Disconnected("not connected".into())),
+            None => Reply::Err(no_trainer()),
         },
-        Command::SetTarget(watts) => match link.as_ref() {
-            Some(l) => {
+        Command::SetTarget(watts) => match worker.trainer_link() {
+            Some(link) => {
+                let Some(control) = link.kind.control_characteristic() else {
+                    return Reply::Err(no_trainer());
+                };
                 let payload = crate::encode_target_power(watts.value());
-                match l
+                match link
                     .peripheral
-                    .write(&l.control, &payload, WriteType::WithResponse)
+                    .write(control, &payload, WriteType::WithResponse)
                     .await
                 {
                     Ok(()) => Reply::Ack,
@@ -205,36 +332,34 @@ async fn handle(
                     }
                 }
             }
-            None => Reply::Err(PortError::Disconnected("not connected".into())),
+            None => Reply::Err(no_trainer()),
         },
-        Command::Release => match link.as_ref() {
-            Some(l) => match write(l, ftms::OP_STOP, &[0x01]).await {
+        Command::Release => match worker.trainer_link() {
+            Some(link) => match write(link, ftms::OP_STOP, &[0x01]).await {
                 Ok(()) => Reply::Unit,
                 Err(e) => Reply::Err(e),
             },
-            None => Reply::Err(PortError::Disconnected("not connected".into())),
+            None => Reply::Err(no_trainer()),
         },
-        Command::Poll(wait) => match link.as_mut() {
-            Some(l) => match timeout(wait, l.notifications.next()).await {
-                Ok(Some(note)) => {
-                    let data_uuid = l.data.uuid.to_string();
-                    Reply::Sample(decode_notification(&data_uuid, &note))
-                }
-                Ok(None) => Reply::Err(PortError::Disconnected("notification stream ended".into())),
-                // The wait expired with nothing on the wire: that is a fact, not
-                // an error (DEV-06 decides what a gap means).
-                Err(_) => Reply::Sample(None),
-            },
-            None => Reply::Err(PortError::Disconnected("not connected".into())),
+        Command::Poll(wait) => match poll(worker, wait).await {
+            Ok(sample) => Reply::Sample(sample),
+            Err(e) => Reply::Err(e),
         },
         Command::Disconnect | Command::Shutdown => {
-            if let Some(l) = link.take() {
-                let _ = l.peripheral.disconnect().await;
+            for link in worker.links.drain(..) {
+                link.pump.abort();
+                let _ = link.peripheral.disconnect().await;
             }
+            worker.pending.clear();
+            while worker.events_rx.try_recv().is_ok() {}
             set_state(state, DeviceState::Closed);
             Reply::Unit
         }
     }
+}
+
+fn no_trainer() -> PortError {
+    PortError::Disconnected("no trainer connected".into())
 }
 
 async fn discover(
@@ -252,21 +377,25 @@ async fn discover(
         let Some(props) = peripheral.properties().await.map_err(bt_error)? else {
             continue;
         };
-        let speaks_ftms = props
-            .services
-            .iter()
-            .any(|s| s.to_string() == ftms::SERVICE);
-        if !speaks_ftms {
-            continue; // straps and meters are DEV-02 and arrive with the sensor port
+        let services: Vec<String> = props.services.iter().map(|s| s.to_string()).collect();
+        let speaks_ftms = services.iter().any(|s| s == ftms::SERVICE);
+        let speaks_sensor = services.iter().any(|s| {
+            s == sensor::HEART_RATE_SERVICE
+                || s == sensor::CYCLING_POWER_SERVICE
+                || s == sensor::CSC_SERVICE
+        });
+        if !speaks_ftms && !speaks_sensor {
+            continue;
         }
         found.push(DiscoveredTrainer {
             id: DeviceId::new(peripheral.address().to_string()),
             name: props
                 .local_name
                 .unwrap_or_else(|| peripheral.address().to_string()),
-            // Control Point presence is only known after service discovery, so
-            // discovery says "maybe" and connect settles it (DEV-01).
-            controllable: true,
+            // Only a trainer can be controlled. Control Point presence is
+            // settled at connect (DEV-01); sensors are read-only peripherals
+            // whatever they advertise (DEV-02).
+            controllable: speaks_ftms,
         });
     }
     Ok(found)
@@ -274,6 +403,7 @@ async fn discover(
 
 async fn connect(
     adapter: &mut Option<Adapter>,
+    events: &UnboundedSender<LinkEvent>,
     id: &DeviceId,
 ) -> Result<(Link, Capabilities), PortError> {
     let central = central(adapter).await?;
@@ -286,50 +416,223 @@ async fn connect(
     }
     let peripheral = target.ok_or_else(|| PortError::NotFound(id.to_string()))?;
     peripheral.connect().await.map_err(bt_error)?;
-    peripheral.discover_services().await.map_err(bt_error)?;
-
-    let mut control_char = None;
-    let mut data_char = None;
-    for characteristic in peripheral.characteristics() {
-        match characteristic.uuid.to_string().as_str() {
-            ftms::CONTROL_POINT => control_char = Some(characteristic),
-            ftms::INDOOR_BIKE_DATA => data_char = Some(characteristic),
-            _ => {}
+    // A peripheral that turns out not to be one of the DEV-01/DEV-02 roles
+    // is released again rather than left connected and unusable.
+    match link_for(&peripheral, events, id).await {
+        Ok(link) => Ok(link),
+        Err(error) => {
+            let _ = peripheral.disconnect().await;
+            Err(error)
         }
     }
-    // DEV-01: a trainer without a control point is read-only, not an error.
-    let control_char = control_char.ok_or(PortError::Unsupported("no FTMS control point"))?;
-    let data_char = data_char.ok_or(PortError::Unsupported("no indoor bike data"))?;
+}
 
-    peripheral.subscribe(&data_char).await.map_err(bt_error)?;
+/// Discover the services of a connected peripheral, decide its role and start
+/// the task pumping its notifications into the worker's event queue.
+async fn link_for(
+    peripheral: &Peripheral,
+    events: &UnboundedSender<LinkEvent>,
+    id: &DeviceId,
+) -> Result<(Link, Capabilities), PortError> {
+    peripheral.discover_services().await.map_err(bt_error)?;
+
+    let characteristics: Vec<Characteristic> = peripheral.characteristics().into_iter().collect();
+    let uuids: Vec<String> = characteristics
+        .iter()
+        .map(|characteristic| characteristic.uuid.to_string())
+        .collect();
+    // DEV-01 / DEV-02: what this peripheral is decides whether it may be
+    // written to at all; a sensor is read-only whatever it advertises.
+    let role = crate::role_from_characteristics(&uuids)?;
+    let kind = LinkKind::for_role(role, |uuid| {
+        characteristics
+            .iter()
+            .find(|characteristic| characteristic.uuid.to_string() == uuid)
+            .cloned()
+    })?;
+
     peripheral
-        .subscribe(&control_char)
+        .subscribe(kind.measurement_characteristic())
         .await
         .map_err(bt_error)?;
+    if let Some(control) = kind.control_characteristic() {
+        peripheral.subscribe(control).await.map_err(bt_error)?;
+    }
     let notifications = peripheral.notifications().await.map_err(bt_error)?;
+
+    // Each link gets its own pump task: `poll_sample` then waits on every
+    // device at once, so a quiet trainer cannot starve a strap (DEV-02).
+    let device = id.clone();
+    let sender = events.clone();
+    let pump = tokio::spawn(async move {
+        let mut stream = notifications;
+        while let Some(note) = stream.next().await {
+            if sender
+                .send(LinkEvent::Notification {
+                    device: device.clone(),
+                    note,
+                })
+                .is_err()
+            {
+                return;
+            }
+        }
+        let _ = sender.send(LinkEvent::Ended { device });
+    });
 
     Ok((
         Link {
-            peripheral,
-            control: control_char,
-            data: data_char,
-            notifications,
+            id: id.clone(),
+            peripheral: peripheral.clone(),
+            kind,
+            csc: CscTracker::new(),
+            pump,
         },
-        Capabilities {
-            control: true,
-            simulation: true,
-            power: true,
-            cadence: true,
-        },
+        role.capabilities(),
     ))
 }
 
+/// Wait at most `wait` for the next reading from any linked device. `Ok(None)`
+/// means nothing arrived on the wire, which the use case turns into a gap
+/// decision (DEV-06) — never an error.
+async fn poll(worker: &mut Worker, wait: Duration) -> Result<Option<SampleTick>, PortError> {
+    if let Some(tick) = worker.pending.pop_front() {
+        return Ok(Some(tick));
+    }
+    if worker.links.is_empty() {
+        return Err(PortError::Disconnected("not connected".into()));
+    }
+    let deadline = Instant::now() + wait;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let event = match timeout(remaining, worker.events_rx.recv()).await {
+            Ok(Some(event)) => event,
+            Ok(None) => {
+                return Err(PortError::Disconnected("notification stream ended".into()));
+            }
+            // The wait expired with nothing on the wire: that is a fact, not
+            // an error (DEV-06 decides what a gap means).
+            Err(_) => return Ok(None),
+        };
+        match event {
+            LinkEvent::Ended { device } => {
+                return Err(PortError::Disconnected(format!(
+                    "{device} notification stream ended"
+                )));
+            }
+            LinkEvent::Notification { device, note } => {
+                let Some(index) = worker.links.iter().position(|link| link.id == device) else {
+                    continue; // a link that was replaced or disconnected
+                };
+                let mut ticks = Vec::new();
+                decode_link_notification(&mut worker.links[index], &note, &mut ticks);
+                if ticks.is_empty() {
+                    // An indication the product does not read (for example a
+                    // control-point acknowledgement).
+                    continue;
+                }
+                worker.pending.extend(ticks);
+                if let Some(tick) = worker.pending.pop_front() {
+                    return Ok(Some(tick));
+                }
+            }
+        }
+    }
+}
+
+/// Decode one notification of `link` into the ticks it carries. The source is
+/// the device the notification came from and the metric the payload is a
+/// reading of (DEV-02, BE-13).
+fn decode_link_notification(link: &mut Link, note: &ValueNotification, out: &mut Vec<SampleTick>) {
+    match &link.kind {
+        LinkKind::Trainer { data, .. } => {
+            if note.uuid != data.uuid {
+                return;
+            }
+            let Some((cadence, power)) = crate::parse_indoor_bike_data(&note.value) else {
+                return;
+            };
+            out.push(SampleTick {
+                source: SourceId::new(link.id.clone(), Metric::Power),
+                // FTMS has no clock (§7.2); the use case stamps ride-relative time.
+                at: Millis::ZERO,
+                power: power.map(Watt::saturating),
+                cadence_rpm: cadence,
+                heart_rate_bpm: None,
+                speed_kmh: None,
+            });
+        }
+        LinkKind::HeartRate { measurement } => {
+            if note.uuid != measurement.uuid {
+                return;
+            }
+            let Some(bpm) = sensor::parse_heart_rate_measurement(&note.value) else {
+                return;
+            };
+            out.push(SampleTick {
+                source: SourceId::new(link.id.clone(), Metric::HeartRate),
+                at: Millis::ZERO,
+                power: None,
+                cadence_rpm: None,
+                heart_rate_bpm: Some(bpm),
+                speed_kmh: None,
+            });
+        }
+        LinkKind::CyclingPower { measurement } => {
+            if note.uuid != measurement.uuid {
+                return;
+            }
+            let Some(watts) = sensor::parse_cycling_power_measurement(&note.value) else {
+                return;
+            };
+            out.push(SampleTick {
+                source: SourceId::new(link.id.clone(), Metric::Power),
+                at: Millis::ZERO,
+                power: Some(Watt::saturating(watts)),
+                cadence_rpm: None,
+                heart_rate_bpm: None,
+                speed_kmh: None,
+            });
+        }
+        LinkKind::Csc { measurement } => {
+            if note.uuid != measurement.uuid {
+                return;
+            }
+            let Some(parsed) = sensor::parse_csc_measurement(&note.value) else {
+                return;
+            };
+            let reading = link.csc.update(&parsed);
+            if let Some(rpm) = reading.cadence_rpm {
+                out.push(SampleTick {
+                    source: SourceId::new(link.id.clone(), Metric::Cadence),
+                    at: Millis::ZERO,
+                    power: None,
+                    cadence_rpm: Some(rpm),
+                    heart_rate_bpm: None,
+                    speed_kmh: None,
+                });
+            }
+            if let Some(kmh) = reading.speed_kmh {
+                out.push(SampleTick {
+                    source: SourceId::new(link.id.clone(), Metric::Speed),
+                    at: Millis::ZERO,
+                    power: None,
+                    cadence_rpm: None,
+                    heart_rate_bpm: None,
+                    speed_kmh: Some(kmh),
+                });
+            }
+        }
+    }
+}
+
 async fn write(link: &Link, op: u8, params: &[u8]) -> Result<(), PortError> {
+    let control = link.kind.control_characteristic().ok_or_else(no_trainer)?;
     let mut payload = Vec::with_capacity(1 + params.len());
     payload.push(op);
     payload.extend_from_slice(params);
     link.peripheral
-        .write(&link.control, &payload, WriteType::WithResponse)
+        .write(control, &payload, WriteType::WithResponse)
         .await
         .map_err(bt_error)
 }
@@ -346,23 +649,6 @@ async fn central(adapter: &mut Option<Adapter>) -> Result<Adapter, PortError> {
         .ok_or(PortError::Unavailable("no Bluetooth adapter"))?;
     *adapter = Some(first.clone());
     Ok(first)
-}
-
-/// Only Indoor Bike Data carries a reading; a control-point indication is an
-/// acknowledgement, not a sample.
-fn decode_notification(data_uuid: &str, note: &ValueNotification) -> Option<SampleTick> {
-    if note.uuid.to_string() != data_uuid {
-        return None;
-    }
-    let (cadence, power) = crate::parse_indoor_bike_data(&note.value)?;
-    Some(SampleTick {
-        source: SourceId::new(DeviceId::new("ble"), Metric::Power),
-        // FTMS has no clock (§7.2); the use case stamps ride-relative time.
-        at: Millis::ZERO,
-        power: power.map(Watt::saturating),
-        cadence_rpm: cadence,
-        heart_rate_bpm: None,
-    })
 }
 
 fn set_state(state: &Arc<Mutex<DeviceState>>, next: DeviceState) {

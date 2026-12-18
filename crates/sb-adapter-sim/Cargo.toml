@@ -13,3 +13,8 @@ publish.workspace = true
 [dependencies]
 sb-domain = { workspace = true }
 sb-ports = { workspace = true }
+
+# The shared port-contract suite lives in sb-testkit (R4: dev edges point at
+# sb-testkit only).
+[dev-dependencies]
+sb-testkit = { workspace = true }
