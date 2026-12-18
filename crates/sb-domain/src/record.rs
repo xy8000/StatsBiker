@@ -158,7 +158,7 @@ pub struct RideHeader {
     pub free_ride: bool,
     /// The checksum of the plan this ride executes (WKT-10, BE-25): the
     /// previewed plan's [`PlanChecksum`], written at Start. `None` on a free
-    /// ride (there is no plan) and on records written before migration 11.
+    /// ride (there is no plan) and on records written before migration 12.
     pub plan_checksum: Option<PlanChecksum>,
     /// The devices and their assigned roles (DEV-04, DATA-14).
     pub devices: Vec<RideDevice>,

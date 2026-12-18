@@ -66,7 +66,12 @@ export type PlannedEntryDto = { workoutId: string, name: string,
 /**
  * The local calendar date of the planned session, `YYYY-MM-DD`.
  */
-date: string, durationS: number, blockCount: number, profile: WorkoutProfileDto, };
+date: string, 
+/**
+ * Whether the entry's template is in the library; `false` keeps the
+ * entry listed as unavailable, not dropped.
+ */
+available: boolean, durationS: number, blockCount: number, profile: WorkoutProfileDto, };
 
 export type DeviceLineDto = { id: string, name: string, role: string, state: string, control: boolean, simulation: boolean, resistance: boolean, power: boolean, cadence: boolean, heartRate: boolean, speed: boolean, 
 /**
@@ -87,8 +92,10 @@ export type HomeDto = {
  */
 preselectedId: string | null, 
 /**
- * Planned workouts dated today (WKT-20), ordered by date; the first is
- * the planned entry the home screen offers.
+ * Planned workouts dated today (WKT-20), taken from the today-forward
+ * planned list and ordered by date with a stable order inside the day;
+ * the first is the planned entry the home screen offers. An entry whose
+ * template is missing stays listed with `available: false`.
  */
 plannedToday: Array<PlannedEntryDto>, 
 /**

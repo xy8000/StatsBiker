@@ -1537,6 +1537,14 @@ impl SessionHost {
         self
     }
 
+    /// Replace the pre-selected id in place (WKT-20, BE-24): the shell
+    /// recomputes the §8.6 rule — today's first planned entry, else the last
+    /// workout ridden, else the first template — from the store before it
+    /// answers the home read or the chooser list.
+    pub fn set_preselection(&mut self, id: Option<WorkoutId>) {
+        self.preselection = id;
+    }
+
     pub fn state(&self) -> SessionState {
         self.state
     }

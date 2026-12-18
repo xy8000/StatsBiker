@@ -1,4 +1,4 @@
--- Migration 11 (BE-25, WKT-10): the adjusted plan's checksum travels with the
+-- Migration 12 (BE-25, WKT-10): the adjusted plan's checksum travels with the
 -- immutable ride header, so a stored ride names the exact plan it executed and
 -- a reopened record can be checked against the preview the athlete saw.
 --

@@ -81,4 +81,9 @@ pub enum DomainError {
     /// devices, never a list with a duplicate.
     #[error("invalid source priority: {0}")]
     InvalidSourcePriority(&'static str),
+
+    /// A calendar date is not a strict `YYYY-MM-DD` date the calendar has
+    /// (WKT-20, BE-24).
+    #[error("invalid calendar date {0:?} (expected YYYY-MM-DD)")]
+    InvalidCalendarDate(String),
 }

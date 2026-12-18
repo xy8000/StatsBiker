@@ -51,14 +51,14 @@ SQLite tables.
    selected `Plan` into `RunningWorkout`, never rebuilding it from the
    template.
 
-3. **The ride header records it (BE-03, migration 11).**
+3. **The ride header records it (BE-03, migration 12).**
    `RideHeader.plan_checksum: Option<PlanChecksum>` is written at Start by
    `go_with_mode` (`with_plan_checksum`, from the same value the guard
    checked) and stored in the new nullable `ride_headers.plan_checksum` TEXT
    column. The migration's CHECK accepts `NULL` or `fnv1a64:` followed by 16
    characters; a malformed stored value is a loud `PortError::Store` on read.
    The column is nullable because a free ride has no plan (WKT-26) and
-   records written before migration 11 keep `NULL` rather than an invented
+   records written before migration 12 keep `NULL` rather than an invented
    value; `RideHeader::validate_snapshot` requires a checksum on every newly
    written planned header and refuses one on a free ride. The insert-only
    triggers of ADR-0004 are unchanged, and the record content hash covers the
@@ -71,9 +71,8 @@ SQLite tables.
 * `PreRideDto.plan.checksum` is an opaque string for the UI; no screen
   renders it, and it changes only when the adjusted plan changes (a repeat
   step), never when the FTP or the start scale changes.
-* The store's schema version moves to 11; the schema test and the migrated
+* The store's schema version moves to 12; the schema test and the migrated
   ride record pin the new column and the version.
-* BE-24 (order 49) also introduces a numbered migration (planned entries) on
-  its own branch. Whichever of the two merges second renumbers its migration
-  and its `MIGRATIONS` entry (BE-25's file is
-  `0011_ride_header_plan_checksum.sql` on top of migration 10).
+* BE-24 (order 49) introduced migration 11 (`0011_planned_entries.sql`);
+  BE-25's migration is the following one (`0012_ride_header_plan_checksum.sql`),
+  and `MIGRATIONS` lists both in order.
