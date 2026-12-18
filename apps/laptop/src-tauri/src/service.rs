@@ -1,0 +1,696 @@
+//! The flow command surface behind the Tauri commands (BE-06, PLT-15, NFR-31,
+//! NFR-09, LIVE-12, WKT-19, WKT-22, WKT-23).
+//!
+//! This is the service layer the commands forward to. It owns the runtime
+//! (trainer, log, clock, library), the [`SessionHost`] of BE-04 and the
+//! athlete settings of BE-01, and it is compiled without the `shell` feature
+//! so the whole flow runs in `tests/flow_commands.rs` against `sb-adapter-sim`
+//! and a temporary data dir — no webview and no radio.
+//!
+//! Every command is a thin forwarder in `commands.rs`, and this module holds
+//! no domain arithmetic and no copy: targets, zones, durations, FTP scaling
+//! and error wording come from `sb-domain`, `sb-app` and `sb-ipc`.
+//!
+//! # The 1 Hz tick thread
+//!
+//! While a ride runs one thread wakes once per [`TICK_PERIOD`], calls
+//! `tick()` (the lead-in clock) and `pump(1)` (one durable transaction per
+//! tick, NFR-02) and publishes the resulting snapshot. `session_state` reads
+//! that published snapshot only, so a poll never blocks on the trainer. The
+//! thread stops when the ride finishes, when the shell is shut down and when
+//! the last [`Shell`] handle drops (app exit).
+
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use sb_app::{
+    AppError, Paired, PreRideView, SessionHost, SessionPorts, SessionSettings, SessionState,
+    Settings, pair,
+};
+use sb_domain::{DeviceState, Plan, RideId, summarize_ride};
+use sb_ipc::{
+    DeviceLineDto, ErrorDto, HomeDto, PairedDto, PreRideContext, PreRideDto, SaveSettingsDto,
+    SessionStateDto, SummaryDto, WorkoutLibraryDto, device_state_name, library_dto, pre_ride_dto,
+    session_state, summary_dto,
+};
+use sb_ports::{AthleteSettings, PortError, RideLogPort};
+
+use crate::wire::{Runtime, wire};
+
+/// The production tick period: 1 Hz (NFR-09, plan §2.4).
+pub const TICK_PERIOD: Duration = Duration::from_secs(1);
+
+/// One sample per tick: the use case's unit-of-work boundary, one transaction
+/// per second (NFR-02).
+const SAMPLES_PER_TICK: usize = 1;
+
+/// The last ride that finished, kept so both `finish_ride` (a second tap
+/// returns the same finalisation, DATA-02) and `ride_summary` recompute its
+/// summary from the raw record (DATA-06).
+struct FinishedRide {
+    ride: RideId,
+    /// The executed plan; `None` for a free ride. The stored record carries
+    /// no plan, so the shell hands the one it ran to `summarize_ride`.
+    plan: Option<Plan>,
+    finalised: bool,
+}
+
+struct ShellInner {
+    runtime: Runtime,
+    host: SessionHost,
+    settings: AthleteSettings,
+    paired: Option<Paired>,
+    /// True from a successful `go` until `finish_ride`: the tick thread ticks
+    /// only while it is true.
+    ride_active: bool,
+    last_finished: Option<FinishedRide>,
+}
+
+/// The service the command surface forwards to. Cheap to clone: every method
+/// goes through one mutex over the owned host, the settings and the runtime.
+#[derive(Clone)]
+pub struct Shell {
+    inner: Arc<Mutex<ShellInner>>,
+    /// The latest snapshot, published by the commands and the tick thread.
+    /// `session_state` returns a clone of this and never touches the trainer.
+    published: Arc<Mutex<SessionStateDto>>,
+    tick: Arc<TickControl>,
+}
+
+/// The handle of the running tick thread plus its stop/wake pair.
+struct TickHandle {
+    stop: Arc<AtomicBool>,
+    wake: Arc<(Mutex<()>, Condvar)>,
+    handle: JoinHandle<()>,
+}
+
+/// At most one tick thread at a time. `start` stops and joins a previous
+/// thread before spawning a new one; `signal_stop` only wakes it (the caller
+/// may hold the inner lock, so it must never join there).
+struct TickControl {
+    period: Duration,
+    current: Mutex<Option<TickHandle>>,
+}
+
+impl TickControl {
+    fn new(period: Duration) -> Self {
+        Self {
+            period,
+            current: Mutex::new(None),
+        }
+    }
+
+    fn start(&self, inner: Weak<Mutex<ShellInner>>, published: Arc<Mutex<SessionStateDto>>) {
+        // Stop a previous thread first; the caller holds no inner lock here,
+        // so joining it cannot deadlock.
+        if let Some(previous) = self.current.lock().unwrap_or_else(poisoned).take() {
+            previous.stop.store(true, Ordering::SeqCst);
+            previous.wake.1.notify_all();
+            let _ = previous.handle.join();
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let wake = Arc::new((Mutex::new(()), Condvar::new()));
+        let stop_in_thread = Arc::clone(&stop);
+        let wake_in_thread = Arc::clone(&wake);
+        let period = self.period;
+        let handle = std::thread::Builder::new()
+            .name("sb-tick".into())
+            .spawn(move || tick_loop(inner, published, stop_in_thread, wake_in_thread, period))
+            .expect("the shell spawns its 1 Hz tick thread");
+        *self.current.lock().unwrap_or_else(poisoned) = Some(TickHandle { stop, wake, handle });
+    }
+
+    /// Wake the thread so it leaves its loop; never blocks.
+    fn signal_stop(&self) {
+        if let Some(handle) = self.current.lock().unwrap_or_else(poisoned).as_ref() {
+            handle.stop.store(true, Ordering::SeqCst);
+            handle.wake.1.notify_all();
+        }
+    }
+
+    fn is_running(&self) -> bool {
+        self.current
+            .lock()
+            .unwrap_or_else(poisoned)
+            .as_ref()
+            .is_some_and(|handle| !handle.handle.is_finished())
+    }
+
+    fn shutdown(&self) {
+        if let Some(handle) = self.current.lock().unwrap_or_else(poisoned).take() {
+            handle.stop.store(true, Ordering::SeqCst);
+            handle.wake.1.notify_all();
+            let _ = handle.handle.join();
+        }
+    }
+}
+
+impl Drop for TickControl {
+    fn drop(&mut self) {
+        let handle = self.current.get_mut().unwrap_or_else(poisoned).take();
+        if let Some(handle) = handle {
+            handle.stop.store(true, Ordering::SeqCst);
+            handle.wake.1.notify_all();
+            let _ = handle.handle.join();
+        }
+    }
+}
+
+fn poisoned<T>(error: std::sync::PoisonError<T>) -> T {
+    error.into_inner()
+}
+
+fn to_error(error: &AppError) -> ErrorDto {
+    ErrorDto::from(error)
+}
+
+fn message_error(message: impl Into<String>) -> ErrorDto {
+    ErrorDto {
+        message: message.into(),
+        retryable: false,
+    }
+}
+
+fn port_error(error: PortError) -> ErrorDto {
+    ErrorDto::from(&AppError::Port(error))
+}
+
+/// Borrow the three ports of one session call out of the runtime.
+fn session_ports(runtime: &mut Runtime) -> SessionPorts<'_> {
+    let Runtime {
+        clock,
+        log,
+        trainer,
+        ..
+    } = runtime;
+    SessionPorts::new(trainer.as_mut(), log, &**clock)
+}
+
+fn session_settings(settings: &AthleteSettings) -> SessionSettings {
+    SessionSettings::new(settings.ftp_w, settings.start_scale_n)
+        .with_control_mode(settings.control_mode)
+}
+
+impl ShellInner {
+    /// One row per connected device as the home screen and pre-ride check
+    /// show it. The full device registry lands with BE-15; until then the one
+    /// paired trainer is the device the shell knows (state from the port's
+    /// DEV-05 machine, never assumed ready).
+    fn device_lines(&self) -> Vec<DeviceLineDto> {
+        let Some(paired) = &self.paired else {
+            return Vec::new();
+        };
+        let state = self.runtime.trainer.state();
+        let ready = state == DeviceState::Ready;
+        vec![DeviceLineDto {
+            id: paired.device.as_str().to_owned(),
+            name: paired.device.as_str().to_owned(),
+            role: "control",
+            state: device_state_name(state),
+            control: paired.control,
+            power: paired.capabilities.power,
+            cadence: paired.capabilities.cadence,
+            heart_rate: false,
+            ready,
+        }]
+    }
+
+    fn pre_ride_dto(&self, view: &PreRideView) -> PreRideDto {
+        pre_ride_dto(
+            view,
+            PreRideContext {
+                control_mode: self.settings.control_mode.as_str(),
+                devices: self.device_lines(),
+                ftp_is_default: self.settings.ftp_is_default,
+            },
+        )
+    }
+
+    /// Replace the host with a fresh one over the current settings and the
+    /// same pre-selection. The host owns its settings and keeps its state
+    /// after a finish, so the shell rebuilds it to return to `Idle` — or to
+    /// re-price a `Selected` plan after a settings write.
+    fn rebuild_host(&mut self) {
+        let preselection = self.host.preselect_id();
+        let selected_plan = match self.host.state() {
+            SessionState::Selected => self.host.current_plan().cloned(),
+            _ => None,
+        };
+        let mut host = SessionHost::new(
+            self.runtime.library.clone(),
+            session_settings(&self.settings),
+        )
+        .with_preselection(preselection);
+        if let Some(plan) = selected_plan {
+            if host.choose(plan.workout_id.as_str()).is_ok() {
+                if let Some(repeats) = plan.repeat_count {
+                    let _ = host.set_repeats(repeats);
+                }
+            }
+        }
+        self.host = host;
+    }
+
+    /// The code of one tick: advance the lead-in clock and record at most one
+    /// sample in one transaction (NFR-02), then snapshot the ride. Errors of
+    /// the device are not fatal to the tick — the snapshot still publishes and
+    /// the next tick retries.
+    fn one_tick(&mut self) -> SessionStateDto {
+        let Self { runtime, host, .. } = self;
+        let mut ports = session_ports(runtime);
+        let _ = host.tick(&mut ports);
+        let _ = host.pump(&mut ports, SAMPLES_PER_TICK);
+        session_state(&host.snapshot(&mut ports))
+    }
+
+    /// Read the stored record of a finished ride and recompute its summary
+    /// from the raw values (DATA-06); nothing derived is stored anywhere.
+    fn summary_of(&self, finished: &FinishedRide) -> Result<SummaryDto, AppError> {
+        let record = self
+            .runtime
+            .log
+            .read_record(&finished.ride)?
+            .ok_or_else(|| {
+                AppError::Port(PortError::Store(format!(
+                    "ride {} is not stored",
+                    finished.ride.as_str()
+                )))
+            })?;
+        let summary = summarize_ride(&record, finished.plan.as_ref(), finished.finalised);
+        Ok(summary_dto(&summary))
+    }
+
+    /// Apply the validated settings write in one transaction per changed
+    /// field (NFR-33) and re-price a selected workout.
+    fn apply_settings(
+        &mut self,
+        ftp: Option<sb_domain::Watt>,
+        start_scale_percent: Option<u16>,
+    ) -> Result<AthleteSettings, AppError> {
+        let mut stored = self.settings;
+        {
+            let mut usecase = Settings::new(&mut self.runtime.log);
+            if let Some(ftp) = ftp {
+                stored = usecase.set_ftp(ftp)?;
+            }
+            if let Some(percent) = start_scale_percent {
+                stored = usecase.set_start_scale_percent(percent)?;
+            }
+        }
+        self.settings = stored;
+        if self.host.state() != SessionState::Running {
+            self.rebuild_host();
+        }
+        Ok(stored)
+    }
+}
+
+impl Shell {
+    /// Open the shell at `data_dir`: the one SQLite database under it holds
+    /// the settings and every ride (BE-01, BE-03, Q20/ADR-0007). The settings
+    /// are read at start and the host is built from them.
+    pub fn open(data_dir: impl AsRef<Path>) -> Result<Self, ErrorDto> {
+        let runtime = wire(data_dir).map_err(port_error)?;
+        Self::from_runtime(runtime, TICK_PERIOD)
+    }
+
+    /// Build the shell over an already wired runtime with an explicit tick
+    /// period. Tests use this to drive a manual clock and a sub-second tick
+    /// without waiting on wall-clock seconds.
+    pub fn from_runtime(mut runtime: Runtime, tick_period: Duration) -> Result<Self, ErrorDto> {
+        let settings = {
+            let usecase = Settings::new(&mut runtime.log);
+            usecase.load().map_err(|error| to_error(&error))?
+        };
+        let mut host = SessionHost::new(runtime.library.clone(), session_settings(&settings));
+        let initial = {
+            let mut ports = session_ports(&mut runtime);
+            session_state(&host.snapshot(&mut ports))
+        };
+        Ok(Self {
+            inner: Arc::new(Mutex::new(ShellInner {
+                runtime,
+                host,
+                settings,
+                paired: None,
+                ride_active: false,
+                last_finished: None,
+            })),
+            published: Arc::new(Mutex::new(initial)),
+            tick: Arc::new(TickControl::new(tick_period)),
+        })
+    }
+
+    fn lock(&self) -> MutexGuard<'_, ShellInner> {
+        self.inner.lock().unwrap_or_else(poisoned)
+    }
+
+    fn publish(&self, snapshot: SessionStateDto) -> SessionStateDto {
+        *self.published.lock().unwrap_or_else(poisoned) = snapshot.clone();
+        snapshot
+    }
+
+    /// The latest published snapshot. Never locks the host and never calls
+    /// the trainer, so the 100 ms poll cannot block on a device (NFR-09).
+    pub fn session_state(&self) -> SessionStateDto {
+        self.published.lock().unwrap_or_else(poisoned).clone()
+    }
+
+    /// Stop the tick thread and wait for it (app exit, tests).
+    pub fn shutdown(&self) {
+        self.tick.shutdown();
+    }
+
+    /// Whether the tick thread is alive (tests assert it ends with the ride).
+    pub fn tick_thread_running(&self) -> bool {
+        self.tick.is_running()
+    }
+
+    // --- Read side ---------------------------------------------------------
+
+    /// `home_state` (PLT-15, §8.6, WKT-20, DEV-11, WKT-26): the pre-selected
+    /// workout, the remembered device lines and the settings facts. Planned
+    /// entries arrive with BE-24, the multi-device registry with BE-15 and
+    /// the free ride with BE-22; until then those are empty/false.
+    pub fn home_state(&self) -> Result<HomeDto, ErrorDto> {
+        let inner = self.lock();
+        Ok(HomeDto {
+            preselected_id: inner.host.preselect_id().map(|id| id.as_str().to_owned()),
+            planned_today: Vec::new(),
+            devices: inner.device_lines(),
+            unfinished_ride_id: None,
+            can_free_ride: false,
+            ftp_is_default: inner.settings.ftp_is_default,
+        })
+    }
+
+    /// `workout_library` (UI-09, tap 1): the four slots, user workouts and
+    /// the pre-selected row, each with its thumbnail profile.
+    pub fn workout_library(&self) -> Result<WorkoutLibraryDto, ErrorDto> {
+        let inner = self.lock();
+        let preselected = inner.host.preselect_id();
+        Ok(library_dto(
+            inner.host.library(),
+            preselected.as_ref(),
+            inner.settings.ftp_w,
+        ))
+    }
+
+    /// `choose_workout` (tap 2): build the session plan and return the
+    /// pre-ride check. After a finished ride the host is reset first so the
+    /// next workout starts from `Idle` again.
+    pub fn choose_workout(&self, workout_id: &str) -> Result<PreRideDto, ErrorDto> {
+        let mut inner = self.lock();
+        if inner.host.state() == SessionState::Running && !inner.ride_active {
+            inner.rebuild_host();
+        }
+        let view = inner
+            .host
+            .choose(workout_id)
+            .map_err(|error| to_error(&error))?;
+        Ok(inner.pre_ride_dto(&view))
+    }
+
+    /// `set_repeats` (WKT-06, WKT-08): the repeat stepper before Start.
+    pub fn set_repeats(&self, count: u16) -> Result<PreRideDto, ErrorDto> {
+        let mut inner = self.lock();
+        let view = inner
+            .host
+            .set_repeats(count)
+            .map_err(|error| to_error(&error))?;
+        Ok(inner.pre_ride_dto(&view))
+    }
+
+    /// `pre_ride_check` (UI-10, tap 3): the pre-ride view of the selected
+    /// workout with the device lines and the carried mode.
+    pub fn pre_ride_check(&self) -> Result<PreRideDto, ErrorDto> {
+        let inner = self.lock();
+        let view = inner
+            .host
+            .pre_ride()
+            .ok_or_else(|| message_error("no workout is selected"))?;
+        Ok(inner.pre_ride_dto(&view))
+    }
+
+    /// `ride_summary` (UI-15, WKT-23, RC-03): the summary of the last finished
+    /// ride, recomputed from the stored record (BE-05).
+    pub fn ride_summary(&self) -> Result<SummaryDto, ErrorDto> {
+        let inner = self.lock();
+        let finished = inner
+            .last_finished
+            .as_ref()
+            .ok_or_else(|| message_error("no ride has finished yet"))?;
+        inner.summary_of(finished).map_err(|error| to_error(&error))
+    }
+
+    // --- Pairing -----------------------------------------------------------
+
+    /// `pair_trainer`: scan, connect, request control through the one port.
+    pub fn pair_trainer(&self, timeout_ms: u64) -> Result<PairedDto, ErrorDto> {
+        let started = Instant::now();
+        let mut inner = self.lock();
+        let paired = pair(
+            inner.runtime.trainer.as_mut(),
+            Duration::from_millis(timeout_ms),
+        )
+        .map_err(|error| to_error(&error))?;
+        let dto = PairedDto {
+            device_id: paired.device.as_str().to_owned(),
+            control: paired.control,
+            power: paired.capabilities.power,
+            cadence: paired.capabilities.cadence,
+            elapsed_ms: started.elapsed().as_millis() as u64,
+        };
+        inner.paired = Some(paired);
+        Ok(dto)
+    }
+
+    // --- Flow and ride commands -------------------------------------------
+
+    /// `go` (tap 3): write the first target, open the ride record, publish the
+    /// running snapshot and start the 1 Hz tick thread.
+    pub fn go(&self) -> Result<SessionStateDto, ErrorDto> {
+        let mut inner = self.lock();
+        let snapshot = {
+            let ShellInner {
+                runtime,
+                host,
+                ride_active,
+                ..
+            } = &mut *inner;
+            let mut ports = session_ports(runtime);
+            let snapshot = host.go(&mut ports).map_err(|error| to_error(&error))?;
+            *ride_active = true;
+            session_state(&snapshot)
+        };
+        drop(inner);
+        let published = self.publish(snapshot);
+        self.tick
+            .start(Arc::downgrade(&self.inner), Arc::clone(&self.published));
+        Ok(published)
+    }
+
+    /// One tick of the 1 Hz loop (the exact code the thread runs): advance
+    /// the lead-in and record at most one sample.
+    pub fn tick(&self) -> Result<SessionStateDto, ErrorDto> {
+        let mut inner = self.lock();
+        if !inner.ride_active {
+            return Err(message_error("cannot tick while no ride is running"));
+        }
+        let dto = inner.one_tick();
+        drop(inner);
+        Ok(self.publish(dto))
+    }
+
+    /// Drain up to `max` readings into one durable batch and publish the
+    /// updated snapshot. The tick thread calls it with one sample per second.
+    pub fn pump(&self, max: usize) -> Result<usize, ErrorDto> {
+        let mut inner = self.lock();
+        let (count, dto) = {
+            let ShellInner { runtime, host, .. } = &mut *inner;
+            let mut ports = session_ports(runtime);
+            let count = host
+                .pump(&mut ports, max)
+                .map_err(|error| to_error(&error))?;
+            (count, session_state(&host.snapshot(&mut ports)))
+        };
+        drop(inner);
+        self.publish(dto);
+        Ok(count)
+    }
+
+    /// Run one state-changing ride command, publish the snapshot it returns
+    /// and hand the DTO back. Every ride command except `go` and `finish_ride`
+    /// has this exact shape.
+    fn update_ride(
+        &self,
+        action: impl FnOnce(
+            &mut SessionHost,
+            &mut SessionPorts<'_>,
+        ) -> Result<sb_app::SessionSnapshot, AppError>,
+    ) -> Result<SessionStateDto, ErrorDto> {
+        let mut inner = self.lock();
+        let dto = {
+            let ShellInner { runtime, host, .. } = &mut *inner;
+            let mut ports = session_ports(runtime);
+            let snapshot = action(host, &mut ports).map_err(|error| to_error(&error))?;
+            session_state(&snapshot)
+        };
+        drop(inner);
+        Ok(self.publish(dto))
+    }
+
+    /// `pause` (LIVE-12): 20 % of the current target, the clock frozen.
+    pub fn pause(&self) -> Result<SessionStateDto, ErrorDto> {
+        self.update_ride(|host, ports| host.pause(ports))
+    }
+
+    /// `resume` (LIVE-12): the full target immediately and the 5 s lead-in.
+    pub fn resume(&self) -> Result<SessionStateDto, ErrorDto> {
+        self.update_ride(|host, ports| host.resume(ports))
+    }
+
+    /// `next_block` (WKT-12): forward only, refused on the last block.
+    pub fn next_block(&self) -> Result<SessionStateDto, ErrorDto> {
+        self.update_ride(|host, ports| host.next_block(ports))
+    }
+
+    /// `step_scale` (WKT-19, WKT-29): one press of the in-ride scale stepper.
+    pub fn step_scale(&self, delta: i16) -> Result<SessionStateDto, ErrorDto> {
+        self.update_ride(|host, ports| host.step_scale(ports, delta))
+    }
+
+    /// `finish_ride` (WKT-22, DATA-02): finalise once, stop the tick thread
+    /// and return the summary computed from the stored ride. A second call
+    /// returns the same finalisation (the same recomputed summary).
+    pub fn finish_ride(&self) -> Result<SummaryDto, ErrorDto> {
+        let mut inner = self.lock();
+        // A second finish right after the first: the host was reset to Idle
+        // and the last finished ride is still the answer (DATA-02, idempotent).
+        if inner.host.state() == SessionState::Idle {
+            if let Some(finished) = inner.last_finished.as_ref() {
+                return inner.summary_of(finished).map_err(|error| to_error(&error));
+            }
+        }
+        let plan = inner.host.current_plan().cloned();
+        let finalised = {
+            let ShellInner { runtime, host, .. } = &mut *inner;
+            let mut ports = session_ports(runtime);
+            host.finish(&mut ports).map_err(|error| to_error(&error))?
+        };
+        let finished = FinishedRide {
+            ride: finalised.ride.clone(),
+            plan,
+            finalised: true,
+        };
+        let summary = inner
+            .summary_of(&finished)
+            .map_err(|error| to_error(&error))?;
+        inner.last_finished = Some(finished);
+        inner.ride_active = false;
+        inner.rebuild_host();
+        let idle = {
+            let ShellInner { runtime, host, .. } = &mut *inner;
+            let mut ports = session_ports(runtime);
+            session_state(&host.snapshot(&mut ports))
+        };
+        self.tick.signal_stop();
+        drop(inner);
+        self.publish(idle);
+        Ok(summary)
+    }
+
+    /// `save_settings` (UI-19, PLT-15, WKT-16, WKT-19): write the athlete
+    /// values the laptop L02 steppers edit, durably per field (NFR-33), and
+    /// answer with the rebuilt pre-ride check — the core recomputes
+    /// `effectiveFtpW` and `ftpIsDefault` from the stored values. A patch with
+    /// no value set, or one sent without a selected workout, is refused and
+    /// changes nothing.
+    pub fn save_settings(&self, patch: &SaveSettingsDto) -> Result<PreRideDto, ErrorDto> {
+        if patch.ftp_w.is_none() && patch.start_scale_percent.is_none() {
+            return Err(message_error(
+                "save_settings needs at least one of ftpW or startScalePercent",
+            ));
+        }
+        let ftp = match patch.ftp_w {
+            Some(value) => Some(
+                sb_domain::Watt::new(value).map_err(|error| to_error(&AppError::Domain(error)))?,
+            ),
+            None => None,
+        };
+        let mut inner = self.lock();
+        // Validate the state before writing so a refusal changes nothing.
+        if inner.host.pre_ride().is_none() {
+            return Err(message_error("no workout is selected"));
+        }
+        inner
+            .apply_settings(ftp, patch.start_scale_percent)
+            .map_err(|error| to_error(&error))?;
+        let view = inner
+            .host
+            .pre_ride()
+            .ok_or_else(|| message_error("no workout is selected"))?;
+        Ok(inner.pre_ride_dto(&view))
+    }
+}
+
+/// The 1 Hz loop: wake, tick, publish, stop once the ride is no longer active
+/// or the stop flag is set.
+fn tick_loop(
+    inner: Weak<Mutex<ShellInner>>,
+    published: Arc<Mutex<SessionStateDto>>,
+    stop: Arc<AtomicBool>,
+    wake: Arc<(Mutex<()>, Condvar)>,
+    period: Duration,
+) {
+    loop {
+        {
+            let guard = wake.0.lock().unwrap_or_else(poisoned);
+            if stop.load(Ordering::SeqCst) {
+                break;
+            }
+            let (guard, _) = wake.1.wait_timeout(guard, period).unwrap_or_else(poisoned);
+            let stopped = stop.load(Ordering::SeqCst);
+            drop(guard);
+            if stopped {
+                break;
+            }
+        }
+        let Some(source) = inner.upgrade() else {
+            break;
+        };
+        let (snapshot, keep_going) = {
+            let mut shell = source.lock().unwrap_or_else(poisoned);
+            if !shell.ride_active || stop.load(Ordering::SeqCst) {
+                (None, false)
+            } else {
+                let dto = shell.one_tick();
+                (Some(dto), shell.ride_active)
+            }
+        };
+        drop(source);
+        if let Some(dto) = snapshot {
+            *published.lock().unwrap_or_else(poisoned) = dto;
+        }
+        if !keep_going {
+            break;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Shell;
+
+    /// The Tauri `State<AppState>` requires the managed shell to be
+    /// `Send + Sync + 'static`; this fails to compile if a field stops being
+    /// shareable across the command threads and the tick thread.
+    #[test]
+    fn the_shell_is_send_sync_for_the_tauri_state() {
+        fn assert_send_sync<T: Send + Sync + 'static>() {}
+        assert_send_sync::<Shell>();
+    }
+}

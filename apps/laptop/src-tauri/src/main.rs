@@ -43,6 +43,20 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             sb_shell_laptop::commands::capabilities,
             sb_shell_laptop::commands::pair_trainer,
+            sb_shell_laptop::commands::home_state,
+            sb_shell_laptop::commands::workout_library,
+            sb_shell_laptop::commands::choose_workout,
+            sb_shell_laptop::commands::set_repeats,
+            sb_shell_laptop::commands::pre_ride_check,
+            sb_shell_laptop::commands::go,
+            sb_shell_laptop::commands::session_state,
+            sb_shell_laptop::commands::pause,
+            sb_shell_laptop::commands::resume,
+            sb_shell_laptop::commands::next_block,
+            sb_shell_laptop::commands::step_scale,
+            sb_shell_laptop::commands::finish_ride,
+            sb_shell_laptop::commands::ride_summary,
+            sb_shell_laptop::commands::save_settings,
         ])
         .run(tauri::generate_context!())
         .expect("run StatsBiker");

@@ -250,23 +250,32 @@ impl RideLogPort for InMemoryLog {
     }
 }
 
-/// A clock the test advances by hand.
-#[derive(Debug, Default)]
+/// A clock the test advances by hand. The monotonic counter is an atomic
+/// behind an `Arc`, so the clock is `Send + Sync` and can be shared between a
+/// test and an owned runtime (`Arc<dyn ClockPort + Send + Sync>`) — a shell
+/// with a tick thread uses the same advance-by-hand clock, never wall time.
+#[derive(Debug, Clone)]
 pub struct ManualClock {
-    pub mono: std::cell::Cell<u64>,
+    mono: std::sync::Arc<std::sync::atomic::AtomicU64>,
     pub epoch: u64,
+}
+
+impl Default for ManualClock {
+    fn default() -> Self {
+        Self::new(0)
+    }
 }
 
 impl ManualClock {
     pub fn new(epoch_ms: u64) -> Self {
         Self {
-            mono: std::cell::Cell::new(0),
+            mono: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
             epoch: epoch_ms,
         }
     }
 
     pub fn advance_ms(&self, ms: u64) {
-        self.mono.set(self.mono.get() + ms);
+        self.mono.fetch_add(ms, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
@@ -276,6 +285,6 @@ impl ClockPort for ManualClock {
     }
 
     fn monotonic_millis(&self) -> u64 {
-        self.mono.get()
+        self.mono.load(std::sync::atomic::Ordering::SeqCst)
     }
 }
