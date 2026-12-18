@@ -24,7 +24,9 @@ use sb_domain::{
     TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
 };
 use sb_ipc::SaveSettingsDto;
-use sb_ports::{Capabilities, ClockPort, PortError, RideLogPort, SampleTick, TrainerPort};
+use sb_ports::{
+    Capabilities, ClockPort, PortError, RideLogPort, SampleTick, SettingsPort, TrainerPort,
+};
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::{FakeTrainer, ManualClock};
 
@@ -2096,4 +2098,333 @@ fn a_free_ride_with_no_device_records_with_no_resistance_stat() {
     assert!(summary.free_ride);
     assert!(summary.zones.is_empty());
     assert!(summary.intervals.is_empty());
+}
+
+// --- BE-26: a confirmed FTP edit persists at once and applies from the next
+// --- segment boundary (WKT-16, NFR-33) ---------------------------------------
+
+/// Two 10 s steady blocks at 50 % and 100 % FTP, so a boundary lands inside a
+/// test's reach: at the 200 W default FTP they are 100 W and 200 W, at 250 W
+/// they are 125 W and 250 W.
+fn short_block_template() -> WorkoutTemplate {
+    WorkoutTemplate::new(
+        WorkoutId::new("test-ftp-boundary").unwrap(),
+        "FTP Boundary",
+        "Two ten-second blocks for the BE-26 shell tests.",
+        false,
+        None,
+        vec![
+            TemplatePart::Segment(Segment {
+                kind: SegmentKind::Work,
+                label: "Warm-up".to_owned(),
+                duration_s: 10,
+                target: TargetSpec::Power(Target::PercentFtp(50)),
+                cadence_rpm: None,
+            }),
+            TemplatePart::Segment(Segment {
+                kind: SegmentKind::Work,
+                label: "Work".to_owned(),
+                duration_s: 10,
+                target: TargetSpec::Power(Target::PercentFtp(100)),
+                cadence_rpm: None,
+            }),
+        ],
+    )
+    .unwrap()
+}
+
+/// The deterministic runtime of this section: the simulator and the SQLite
+/// store in `dir`, with the two-block template as the library.
+fn short_block_runtime(dir: &DataDir, clock: Arc<ManualClock>) -> Runtime {
+    Runtime {
+        clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
+        log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
+        trainer: Box::new(SimTrainer::new()),
+        library: WorkoutLibrary::new([short_block_template()]).unwrap(),
+    }
+}
+
+fn short_block_shell(tag: &str) -> (DataDir, Shell, Arc<ManualClock>) {
+    let dir = DataDir::new(tag);
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let shell = Shell::from_runtime(short_block_runtime(&dir, Arc::clone(&clock)), SLOW_TICK)
+        .expect("the shell opens");
+    (dir, shell, clock)
+}
+
+/// WKT-16 / NFR-33: an FTP edit confirmed mid-interval is durable the moment
+/// the command returns, leaves the running block's target and the written
+/// setpoint untouched, and applies at the next segment boundary.
+#[test]
+fn an_ftp_edit_confirmed_mid_interval_is_persisted_at_once_and_applies_from_the_next_boundary() {
+    let (dir, shell, clock) = short_block_shell("ftp-boundary");
+    shell.pair_trainer(50).expect("the simulator pairs");
+    let chosen = shell
+        .choose_workout("test-ftp-boundary")
+        .expect("choose the two-block workout");
+    assert_eq!(chosen.ftp_w, 200);
+    assert!(
+        chosen.ftp_is_default,
+        "WKT-16: the 200 W default is still flagged"
+    );
+    let running = shell.go(None).expect("GO starts the ride");
+    let ride_id = RideId::new(running.ride_id.clone().expect("GO opens a ride")).unwrap();
+    assert_eq!(running.block_index, Some(0));
+    assert_eq!(running.target_w, Some(100), "50 % of the 200 W default");
+    assert_eq!(running.written_target_w, Some(100));
+    assert_eq!(running.effective_ftp_w, 200);
+
+    // Five seconds into the 10 s block the athlete confirms 250 W.
+    clock.advance_ms(5_000);
+    shell.tick().expect("one tick inside the block");
+    let edited = shell
+        .set_ftp(250)
+        .expect("a confirmed FTP edit is accepted mid-interval");
+    assert_eq!(edited.state, "running");
+    assert_eq!(edited.block_index, Some(0), "still the running block");
+    assert_eq!(
+        edited.target_w,
+        Some(100),
+        "WKT-16: the running interval keeps the target it started with"
+    );
+    assert_eq!(
+        edited.written_target_w,
+        Some(100),
+        "WKT-16: no already-written setpoint is recomputed"
+    );
+    assert_eq!(
+        edited.ftp_w, 200,
+        "the ride reports the base in force until the boundary (DATA-13)"
+    );
+    assert_eq!(edited.effective_ftp_w, 200);
+
+    // NFR-33: the confirmed value is durable the moment the command returns —
+    // a second connection to the same database reads it back at once, with
+    // the default flag cleared from this first confirmed value.
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let stored = store.load().expect("the settings read back");
+    assert_eq!(stored.ftp_w.value(), 250);
+    assert!(
+        !stored.ftp_is_default,
+        "WKT-16: ftpIsDefault false from the first confirmed value"
+    );
+
+    // Ticks inside the block write nothing and keep the old target.
+    clock.advance_ms(2_000);
+    shell.tick().expect("a tick inside the block");
+    let inside = shell.session_state();
+    assert_eq!(inside.block_index, Some(0));
+    assert_eq!(inside.target_w, Some(100));
+    assert_eq!(inside.effective_ftp_w, 200);
+
+    // The boundary at exactly 10 s resolves the next block against the new
+    // base FTP: 100 % of 250 W = 250 W, written at the boundary tick.
+    clock.advance_ms(3_000);
+    shell.tick().expect("the boundary tick");
+    let boundary = shell.session_state();
+    assert_eq!(boundary.block_index, Some(1));
+    assert_eq!(
+        boundary.target_w,
+        Some(250),
+        "the next boundary resolves against the new FTP"
+    );
+    assert_eq!(boundary.written_target_w, Some(250));
+    assert_eq!(
+        boundary.ftp_w, 250,
+        "the new base is in force from the boundary"
+    );
+    assert_eq!(boundary.effective_ftp_w, 250);
+
+    let summary = shell.finish_ride().expect("finish finalises the ride");
+    assert_eq!(summary.ride_id, ride_id.as_str());
+
+    // The ride that was running keeps the FTP it started with in its own
+    // immutable header (DATA-13); the mid-ride edit rewrites nothing.
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&ride_id)
+        .expect("the ride record reads back")
+        .expect("the ride is stored");
+    assert_eq!(record.header.base_ftp_w.value(), 200);
+    assert_eq!(record.header.effective_ftp_w.value(), 200);
+    shell.shutdown();
+}
+
+/// NFR-33's kill-after-confirm case: the client dies right after the
+/// confirmation (no finish, no shutdown), the relaunched client reads the new
+/// value back, the killed ride keeps its own start FTP and the next ride
+/// records the new base in its header.
+#[test]
+fn a_kill_after_the_confirmation_keeps_the_new_ftp_and_the_next_ride_records_it() {
+    let (dir, shell, clock) = short_block_shell("ftp-kill");
+    shell.pair_trainer(50).expect("the simulator pairs");
+    shell
+        .choose_workout("test-ftp-boundary")
+        .expect("choose the two-block workout");
+    let running = shell.go(None).expect("GO starts the ride");
+    let killed_ride = RideId::new(running.ride_id.clone().expect("GO opens a ride")).unwrap();
+    clock.advance_ms(3_000);
+    shell.tick().expect("one tick");
+    shell.set_ftp(260).expect("confirm 260 W mid-interval");
+
+    // Kill: drop the shell with nothing else written — the ride is never
+    // finalised and no later command runs.
+    drop(shell);
+
+    // Relaunch: a fresh runtime over the same data dir.
+    let reopened = Shell::from_runtime(
+        short_block_runtime(&dir, Arc::new(ManualClock::new(EPOCH_MS + 60_000))),
+        SLOW_TICK,
+    )
+    .expect("the shell relaunches on the same data dir");
+    let home = reopened.home_state().expect("home reads");
+    assert!(
+        !home.ftp_is_default,
+        "the confirmed value survived the kill — it is no longer the default"
+    );
+    let chosen = reopened
+        .choose_workout("test-ftp-boundary")
+        .expect("choose after the restart");
+    assert_eq!(
+        chosen.ftp_w, 260,
+        "NFR-33: the stored value survives the restart"
+    );
+    assert_eq!(chosen.effective_ftp_w, 260);
+    assert!(!chosen.ftp_is_default);
+
+    // The ride that was running when the client died keeps the FTP it started
+    // with in its own record; the edit did not rewrite it.
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&killed_ride)
+        .expect("the killed ride reads back")
+        .expect("the killed ride is stored");
+    assert_eq!(record.header.base_ftp_w.value(), 200);
+
+    // A ride started after the edit stores the new base FTP in its header.
+    reopened.pair_trainer(50).expect("the simulator pairs");
+    let next = reopened.go(None).expect("GO starts the next ride");
+    let next_ride = RideId::new(next.ride_id.clone().expect("a new ride id")).unwrap();
+    assert_ne!(next_ride, killed_ride, "a new ride, never an append");
+    assert_eq!(next.ftp_w, 260, "the new ride runs on the new base");
+    assert_eq!(next.target_w, Some(130), "50 % of 260 W");
+    let _ = reopened.finish_ride().expect("finish the next ride");
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&next_ride)
+        .expect("the next ride reads back")
+        .expect("the next ride is stored");
+    assert_eq!(
+        record.header.base_ftp_w.value(),
+        260,
+        "a ride started after the edit stores the new base FTP in its header"
+    );
+    assert_eq!(record.header.effective_ftp_w.value(), 260);
+    reopened.shutdown();
+}
+
+/// WKT-16: an edit is discarded by an explicit cancel before confirmation, and
+/// a refused confirmation changes nothing either — the store and the running
+/// target stay untouched until a value is actually confirmed.
+#[test]
+fn an_unconfirmed_or_refused_ftp_edit_leaves_the_store_and_the_running_target_untouched() {
+    let (dir, shell, clock) = short_block_shell("ftp-cancel");
+    shell.pair_trainer(50).expect("the simulator pairs");
+    shell
+        .choose_workout("test-ftp-boundary")
+        .expect("choose the two-block workout");
+    shell.go(None).expect("GO starts the ride");
+    clock.advance_ms(4_000);
+    shell.tick().expect("one tick");
+
+    // No confirmation was sent — the pending edit was cancelled before it
+    // reached the core — so nothing in the store or on the trainer moved.
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let stored = store.load().expect("the settings read back");
+    assert_eq!(stored.ftp_w.value(), 200);
+    assert!(stored.ftp_is_default, "nothing was confirmed yet");
+    let before = shell.session_state();
+    assert_eq!(before.target_w, Some(100));
+    assert_eq!(before.written_target_w, Some(100));
+
+    // A refused confirmation (3000 W is outside the domain's range) is refused
+    // before any write and leaves the store and the running target as they
+    // were.
+    let refused = shell.set_ftp(3000).expect_err("3000 W is refused");
+    assert!(!refused.retryable, "a refused FTP is not retryable");
+    assert!(
+        !refused.message.is_empty() && refused.message.is_ascii(),
+        "the refusal is an English message: {}",
+        refused.message
+    );
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let stored = store.load().expect("the settings read back");
+    assert_eq!(stored.ftp_w.value(), 200);
+    assert!(stored.ftp_is_default);
+    let after = shell.session_state();
+    assert_eq!(after.target_w, Some(100), "the running target is untouched");
+    assert_eq!(after.written_target_w, Some(100));
+    assert_eq!(after.ftp_w, 200);
+    assert_eq!(after.effective_ftp_w, 200);
+
+    // The next boundary keeps resolving on the base in force: 100 % of 200 W.
+    clock.advance_ms(6_000);
+    shell.tick().expect("the boundary tick");
+    let boundary = shell.session_state();
+    assert_eq!(boundary.block_index, Some(1));
+    assert_eq!(boundary.target_w, Some(200));
+    let _ = shell.finish_ride();
+    shell.shutdown();
+}
+
+/// WKT-16: the confirmed FTP can arrive before `GO` too — the pre-ride check
+/// re-prices at once and the header of the ride that starts afterwards records
+/// the new base.
+#[test]
+fn set_ftp_before_go_reprices_the_check_and_the_ride_records_the_new_base() {
+    let (dir, shell, _clock) = short_block_shell("ftp-selected");
+    shell.pair_trainer(50).expect("the simulator pairs");
+
+    // Idle: the confirmed value is stored and the next choice prices on it.
+    let idle = shell
+        .set_ftp(240)
+        .expect("a confirmed FTP before any choice");
+    assert_eq!(idle.state, "idle");
+    assert_eq!(idle.ftp_w, 240);
+    let chosen = shell
+        .choose_workout("test-ftp-boundary")
+        .expect("choose on the stored 240 W");
+    assert_eq!(chosen.ftp_w, 240);
+    assert_eq!(chosen.effective_ftp_w, 240);
+    assert!(!chosen.ftp_is_default);
+    assert_eq!(
+        chosen.plan.blocks[0].target,
+        sb_ipc::TargetDto::Power {
+            value: sb_ipc::TargetValueDto::PercentFtp { percent: 50 }
+        },
+        "the plan keeps its percentages; only the wattage they resolve to moves"
+    );
+
+    // Selected: the edit re-prices the selection at once (the answer is the
+    // session snapshot of the selected state; the check reads the same value).
+    let selected = shell.set_ftp(250).expect("a confirmed FTP on the check");
+    assert_eq!(selected.state, "selected");
+    assert_eq!(selected.ftp_w, 250);
+    assert_eq!(selected.effective_ftp_w, 250);
+    assert_eq!(selected.target_w, Some(125), "50 % of 250 W");
+    let check = shell.pre_ride_check().expect("the check reads back");
+    assert_eq!(check.ftp_w, 250);
+    assert_eq!(check.effective_ftp_w, 250);
+
+    let running = shell.go(None).expect("GO");
+    let ride_id = RideId::new(running.ride_id.clone().expect("GO opens a ride")).unwrap();
+    assert_eq!(running.target_w, Some(125));
+    let _ = shell.finish_ride().expect("finish");
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&ride_id)
+        .expect("the ride record reads back")
+        .expect("the ride is stored");
+    assert_eq!(record.header.base_ftp_w.value(), 250);
+    shell.shutdown();
 }

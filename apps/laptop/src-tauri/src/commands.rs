@@ -164,6 +164,15 @@ pub fn save_settings(
     state.0.save_settings(&patch)
 }
 
+/// Confirm a new base FTP at any point of a session (WKT-16, NFR-33, BE-26):
+/// persisted at once, applied to every `% FTP` target from the next segment
+/// boundary while a ride runs. The JS payload is `{ ftpW }` (Tauri maps it to
+/// `ftp_w`); the answer is the session snapshot of the state the shell is in.
+#[tauri::command]
+pub fn set_ftp(state: State<'_, AppState>, ftp_w: u16) -> Result<SessionStateDto, ErrorDto> {
+    state.0.set_ftp(ftp_w)
+}
+
 /// Store and apply one metric's ordered source priority (DEV-04, BE-16).
 #[tauri::command]
 pub fn set_source_priority(

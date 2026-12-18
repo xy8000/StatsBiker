@@ -935,12 +935,53 @@ impl Shell {
             .is_none_or(|paired| paired.capabilities.simulation)
     }
 
+    /// `set_ftp` (WKT-16, NFR-33, BE-26): confirm a new base FTP at any point
+    /// of a session — before a workout is chosen, on the pre-ride check or
+    /// while a ride runs.
+    ///
+    /// The confirmed value is written first, through `Settings::set_ftp` in one
+    /// durable transaction that returns after commit, so a kill right after the
+    /// confirmation leaves the new value in the store (NFR-33) and
+    /// `ftp_is_default` is cleared from this first confirmed value. Only then is
+    /// the session half told: `SessionHost::set_ftp` re-prices a selection at
+    /// once and, while a planned ride runs, applies the new base **from the next
+    /// segment boundary** — the running interval keeps the target it started
+    /// with and no written setpoint is recomputed (the running snapshot keeps
+    /// reporting the base in force until that boundary). A store error leaves
+    /// the running ride untouched.
+    ///
+    /// The answer is the session snapshot of the state the shell is in; the
+    /// pre-ride stepper of UI-19 keeps using `save_settings`, which answers with
+    /// the rebuilt pre-ride check. An unconfirmed edit never reaches this
+    /// command: a cancel is decided before anything is written (WKT-16).
+    pub fn set_ftp(&self, ftp_w: u16) -> Result<SessionStateDto, ErrorDto> {
+        let ftp =
+            sb_domain::Watt::new(ftp_w).map_err(|error| to_error(&AppError::Domain(error)))?;
+        let mut inner = self.lock();
+        let stored = {
+            let mut usecase = Settings::new(&mut inner.runtime.log);
+            usecase.set_ftp(ftp).map_err(|error| to_error(&error))?
+        };
+        inner.settings = stored;
+        let snapshot = {
+            let ShellInner { runtime, host, .. } = &mut *inner;
+            let mut ports = session_ports(runtime);
+            let snapshot = host
+                .set_ftp(&mut ports, ftp)
+                .map_err(|error| to_error(&error))?;
+            session_state(&snapshot)
+        };
+        drop(inner);
+        Ok(self.publish(snapshot))
+    }
+
     /// `save_settings` (UI-19, PLT-15, WKT-16, WKT-19): write the athlete
     /// values the laptop L02 steppers edit, durably per field (NFR-33), and
     /// answer with the rebuilt pre-ride check — the core recomputes
     /// `effectiveFtpW` and `ftpIsDefault` from the stored values. A patch with
     /// no value set, or one sent without a selected workout, is refused and
-    /// changes nothing.
+    /// changes nothing. The pre-ride stepper is the one edit surface of the
+    /// screen; an FTP confirmed while a ride runs goes through [`Self::set_ftp`].
     pub fn save_settings(&self, patch: &SaveSettingsDto) -> Result<PreRideDto, ErrorDto> {
         if patch.ftp_w.is_none() && patch.start_scale_percent.is_none() {
             return Err(message_error(
