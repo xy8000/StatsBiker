@@ -1189,9 +1189,9 @@ impl SessionHost {
         let target = running.scale.resolve_spec(&block.target)?.start();
         let ride_time = running.ride.ride_time(ports.clock);
         if running.ride.mode() == ControlMode::Erg && running.ride.control_enabled() {
-            if let Err(error) = running.ride.write_target(ports.trainer, target, ride_time) {
-                return Err(error);
-            }
+            running
+                .ride
+                .write_target(ports.trainer, target, ride_time)?;
         }
         running.block_index = next_index;
         // A manual skip starts the next interval at its beginning on the ride
