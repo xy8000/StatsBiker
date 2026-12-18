@@ -28,9 +28,10 @@
 //     identical arc paths, only the colours change (NFR-59 / NFR-27 shape
 //     rule).
 //
-// Contract gap (recorded in the PR body): RC-02's LiveReadoutDto carries no
-// tolerance field, so `toleranceW` is an explicit input until the core (BE-04,
-// ERG-02) supplies it on the read contract.
+// The ERG-02 tolerance band arrives on the read contract as
+// `LiveReadoutDto.toleranceW` (whole watts, from `sb_domain::erg_tolerance`),
+// so `toleranceW` here is passed through as a geometry input and never
+// computed.
 //
 // Purity: the same input always yields the identical SVG string — the
 // renderer reads no clock, no random source, no DOM and no module state. The

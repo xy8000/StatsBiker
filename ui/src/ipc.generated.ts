@@ -255,7 +255,15 @@ heartRateStale: boolean, intervalAvg: IntervalAvgDto, blockRemainingMs: number, 
 /**
  * The current target's ANA-11 zone word, `z1` … `z7`; `null` on a free ride.
  */
-targetZone: string | null, overview: Array<OverviewBlockDto>, 
+targetZone: string | null, 
+/**
+ * The ERG tolerance band half-width in watts of the current target:
+ * `max(10 W, 5 % of target)`, whole watts, rounded half-up (ERG-02, §9.3;
+ * LIVE-01). The D1 fault rule and the gauge's middle third read this one
+ * figure, so the gauge never computes the tolerance itself; `null` on a
+ * free ride or with no target.
+ */
+toleranceW: number | null, overview: Array<OverviewBlockDto>, 
 /**
  * The graph's bounded series (LIVE-02, LIVE-10); empty on a free ride.
  */

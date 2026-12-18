@@ -24,8 +24,10 @@ const flush = async (turns = 6): Promise<void> => {
 
 function input(overrides: Partial<GaugeInput> = {}): GaugeInput {
   // The 04 Workout (gauge) master's own reading: 218 W against a 203 W
-  // target at an effective FTP of 225 W; the band is max(10 W, 5 % of 203) =
-  // 10.15 W, which the read contract supplies.
+  // target at an effective FTP of 225 W. The tolerance band is an input; the
+  // sample figure is deliberately a fractional 10.15 W — the read contract
+  // (LiveReadoutDto.toleranceW) supplies whole watts (10 W for 203 W) — so
+  // the gauge is shown to draw the figure it is handed, not to derive it.
   return {
     powerW: 218,
     targetW: 203,

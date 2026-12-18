@@ -135,11 +135,6 @@
 //     gesture), WKT-12 allows one block action, and the 2026-12-15 `04` master
 //     carries one `bottom-bar-2`: `Next` | `Pause`. The bar is the two-slot
 //     master; the guarded exit is UI-22's `DialogDanger`.
-//   - RC-02's LiveReadoutDto carries no tolerance field, so the gauge's
-//     tolerance band half width comes from `gaugeToleranceW(targetW)` — a
-//     stand-in for ERG-02's `max(10 W, 5 %)` that the gauge itself never
-//     computes (UI-11). Follow-up card t_eb98a601 asks BE-04 for the field;
-//     when the DTO carries `toleranceW`, `liveToleranceW(live)` wins.
 //   - FREE RIDE progress bar: LIVE-11 asks for a neutral elapsed bar while
 //     WKT-26 and the `07` frame draw no bar; UI-13's card says "no zone bar",
 //     so the bar is detached on a free ride.
@@ -538,28 +533,16 @@ export function modeOf(dto: Pick<SessionStateDto, "enforcing"> | null): ControlM
 }
 
 /**
- * Stand-in for ERG-02's tolerance band half width — `max(10 W, 5 % of the
- * target)` — until the read contract carries it (LIVE-01, follow-up card
- * t_eb98a601 for BE-04). The gauge takes the figure as a geometry input and
- * never computes it (UI-11); the screen supplies it so the success band is
- * drawn at its real width. Delete this helper once the DTO has the field.
- */
-export function gaugeToleranceW(targetW: number | null | undefined): number | null {
-  if (typeof targetW !== "number" || !Number.isFinite(targetW) || targetW <= 0) return null;
-  return Math.max(10, targetW * 0.05);
-}
-
-/**
- * A tolerance figure on the live DTO when the read contract carries one
- * (BE-04). Runtime read so the screen is ready the day the field lands; null
- * while RC-02's LiveReadoutDto has no such property.
+ * The ERG-02 tolerance band half-width of the current target in whole watts,
+ * `max(10 W, 5 % of target)` (ERG-02, §9.3, LIVE-01) — read straight from the
+ * read contract (`LiveReadoutDto.toleranceW`), never computed here: the core
+ * owns the one rule the D1 fault decision shares. `null` with no live readout,
+ * no target, or a non-positive figure.
  */
 export function liveToleranceW(live: LiveReadoutDto | null | undefined): number | null {
   if (live === null || live === undefined) return null;
-  const candidate = (live as unknown as Record<string, unknown>)["toleranceW"];
-  return typeof candidate === "number" && Number.isFinite(candidate) && candidate > 0
-    ? candidate
-    : null;
+  const figure = live.toleranceW;
+  return typeof figure === "number" && Number.isFinite(figure) && figure > 0 ? figure : null;
 }
 
 /**
@@ -863,11 +846,12 @@ export class ScreenWorkout extends SbElement {
     parts.mode.applyProps({ mode: this.controlMode, action: WORKOUT_ACTIONS.mode });
 
     // The gauge (UI-11) — greyed on a free ride (WKT-26); the tolerance band
-    // half width from the read contract, or the ERG-02 stand-in until it lands.
+    // half width comes from the read contract (`live.toleranceW`, ERG-02),
+    // never computed in the UI.
     parts.gauge.applyProps({
       powerW: live?.powerW ?? null,
       targetW: freeRide ? null : dto?.targetW ?? null,
-      toleranceW: liveToleranceW(live) ?? gaugeToleranceW(dto?.targetW ?? null),
+      toleranceW: liveToleranceW(live),
       effectiveFtpW: dto?.effectiveFtpW ?? null,
       greyed: freeRide
     });

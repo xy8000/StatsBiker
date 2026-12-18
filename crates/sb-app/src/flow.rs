@@ -41,6 +41,7 @@ use crate::error::AppError;
 use crate::library::{LibraryListing, RepeatControl, WorkoutLibrary};
 use crate::live::{
     LiveReadout, STALE_AFTER_MS, interval_avg, metric_reading, overview, plan_clock, target_zone,
+    tolerance_w,
 };
 use crate::session::RideCore;
 use crate::signals::{RideSignal, SignalTick, SignalTracker};
@@ -254,6 +255,12 @@ impl RunningWorkout {
                 .plan
                 .block(self.block_index)
                 .and_then(|block| target_zone(block, &self.scale)),
+            // The ERG-02 band of the same resolved target: the one rule the
+            // D1 fault decision reads, so gauge and notice cannot disagree.
+            tolerance_w: self
+                .plan
+                .block(self.block_index)
+                .and_then(|block| tolerance_w(block, &self.scale)),
             // The overview is the plan's profile: against the base FTP, so a
             // `% FTP` block keeps its height and zone while the scale steps.
             overview: overview(&self.plan, self.scale.base()),

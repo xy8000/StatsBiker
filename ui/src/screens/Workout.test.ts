@@ -44,7 +44,6 @@ import {
   ScreenWorkout,
   WORKOUT_ACTIONS,
   activeAnnouncement,
-  gaugeToleranceW,
   headerBlockName,
   headerTargetLabel,
   isActiveNotice,
@@ -335,7 +334,7 @@ describe("04 Workout screen — the LIVE-01 body", () => {
     expect(gauge.powerW).toBe(218);
     expect(gauge.targetW).toBe(203);
     expect(gauge.effectiveFtpW).toBe(225);
-    expect(gauge.toleranceW).toBeCloseTo(10.15, 6);
+    expect(gauge.toleranceW).toBe(10);
     expect(gauge.greyed).toBe(false);
 
     // The zone progress bar is fed from live.overview and live.progressPermille.
@@ -847,10 +846,17 @@ describe("04 Workout screen — the WKT-26 free-ride variant", () => {
 });
 
 describe("04 Workout screen — gauge inputs and variants", () => {
-  it("prefers a tolerance figure on the live DTO when the read contract carries one", async () => {
+  it("passes the tolerance band from the live DTO to the gauge and never computes it", async () => {
+    // The contract's figure (12 W here) is drawn as handed in, not re-derived
+    // from the 203 W target (whose ERG-02 band would be 10 W).
     const screen = await renderDto(withLive({ toleranceW: 12 }));
     const gauge = screen.querySelector("sb-gauge") as Gauge;
     expect(gauge.toleranceW).toBe(12);
+
+    // Without a tolerance figure on the readout the gauge gets none — the
+    // screen never falls back to its own max(10 W, 5 %) projection.
+    const bare = await renderDto(withLive({ toleranceW: null }));
+    expect((bare.querySelector("sb-gauge") as Gauge).toleranceW).toBeNull();
   });
 
   it("hides the target words when the core does not enforce the target (SIM)", async () => {
@@ -1230,22 +1236,16 @@ describe("04 Workout screen — notices: standing row, dialog and 8 s cooldown (
 });
 
 describe("04 Workout screen — helpers", () => {
-  it("computes the ERG-02 tolerance stand-in only for a positive target", () => {
-    expect(gaugeToleranceW(203)).toBeCloseTo(10.15, 6);
-    expect(gaugeToleranceW(100)).toBe(10);
-    expect(gaugeToleranceW(400)).toBe(20);
-    expect(gaugeToleranceW(0)).toBeNull();
-    expect(gaugeToleranceW(null)).toBeNull();
-    expect(gaugeToleranceW(Number.NaN)).toBeNull();
-  });
-
-  it("reads a tolerance figure on the live DTO at runtime and rejects any other value", () => {
+  it("reads the tolerance band from the live DTO and rejects a non-positive figure", () => {
     const dto = fixtureDto();
-    expect(liveToleranceW(dto.live)).toBeNull();
+    expect(liveToleranceW(dto.live)).toBe(10);
     expect(liveToleranceW(null)).toBeNull();
-    expect(liveToleranceW({ toleranceW: 12 } as unknown as SessionStateDto["live"])).toBe(12);
-    expect(liveToleranceW({ toleranceW: 0 } as unknown as SessionStateDto["live"])).toBeNull();
-    expect(liveToleranceW({ toleranceW: "12" } as unknown as SessionStateDto["live"])).toBeNull();
+    expect(liveToleranceW(undefined)).toBeNull();
+    const live = dto.live!;
+    expect(liveToleranceW({ ...live, toleranceW: 12 })).toBe(12);
+    expect(liveToleranceW({ ...live, toleranceW: null })).toBeNull();
+    expect(liveToleranceW({ ...live, toleranceW: 0 })).toBeNull();
+    expect(liveToleranceW({ ...live, toleranceW: Number.NaN })).toBeNull();
   });
 
   it("names the header block from the running block, else the workout", () => {

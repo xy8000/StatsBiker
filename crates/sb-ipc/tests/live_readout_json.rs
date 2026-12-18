@@ -198,6 +198,7 @@ fn live_readout() -> LiveReadoutDto {
         block_remaining_ms: 480_000,
         workout_remaining_ms: 1_020_000,
         target_zone: Some("z4"),
+        tolerance_w: Some(10),
         overview: vec![
             OverviewBlockDto {
                 label: "Warm-up".into(),
@@ -273,6 +274,7 @@ fn free_ride_readout() -> LiveReadoutDto {
         block_remaining_ms: 0,
         workout_remaining_ms: 0,
         target_zone: None,
+        tolerance_w: None,
         overview: Vec::new(),
         graph: LiveGraphDto {
             samples: Vec::new(),
@@ -348,6 +350,7 @@ fn app_live_readout() -> LiveReadout {
         block_remaining_ms: 480_000,
         workout_remaining_ms: 1_020_000,
         target_zone: Some(Zone::Z4),
+        tolerance_w: Some(Watt::saturating(10)),
         overview: vec![
             OverviewBlock {
                 label: "Warm-up".into(),
@@ -604,6 +607,7 @@ fn a_free_ride_has_no_plan_zone_or_remaining_time_and_shows_its_resistance() {
     let json = serde_json::to_value(free_ride_readout()).unwrap();
     assert_eq!(json["freeRide"], true);
     assert!(json["targetZone"].is_null());
+    assert!(json["toleranceW"].is_null());
     assert_eq!(json["overview"], serde_json::json!([]));
     assert_eq!(json["progressPermille"], 0);
     assert_eq!(json["blockRemainingMs"], 0);
@@ -896,6 +900,22 @@ fn live_readout_dto_maps_the_app_read_model_field_by_field() {
 }
 
 #[test]
+fn the_tolerance_band_maps_from_the_app_read_model_and_is_null_without_a_target() {
+    // The ERG-02 band arrives as whole watts on the contract (LIVE-01); the
+    // gauge reads it instead of computing max(10 W, 5 % of target).
+    let mut live = app_live_readout();
+    assert_eq!(live_readout_dto(&live).tolerance_w, Some(10));
+    live.tolerance_w = Some(Watt::saturating(17));
+    assert_eq!(live_readout_dto(&live).tolerance_w, Some(17));
+
+    // A read model without a resolvable target carries no band: present, null.
+    live.tolerance_w = None;
+    let json = serde_json::to_value(live_readout_dto(&live)).unwrap();
+    assert!(json.get("toleranceW").is_some());
+    assert!(json["toleranceW"].is_null());
+}
+
+#[test]
 fn session_state_carries_the_live_readout_of_a_running_snapshot() {
     let mut running = snapshot();
     running.live = Some(app_live_readout());
@@ -912,6 +932,7 @@ fn session_state_carries_the_live_readout_of_a_running_snapshot() {
         json["live"]["graph"]["samples"].as_array().unwrap().len(),
         3
     );
+    assert_eq!(json["live"]["toleranceW"], 10);
     assert_eq!(json["live"]["cadenceStale"], true);
     assert_eq!(json["live"]["heartRateBpm"], serde_json::Value::Null);
 }

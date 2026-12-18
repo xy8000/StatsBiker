@@ -552,6 +552,49 @@ fn the_target_zone_and_the_overview_follow_the_plan_and_the_scale() {
 }
 
 #[test]
+fn the_tolerance_band_is_the_erg_rule_on_the_running_target_and_follows_the_scale() {
+    // A 60 s block at 50 % FTP and one at 150 %: on the 200 W default they
+    // resolve to 100 W (the 10 W floor) and 300 W (5 % = 15 W).
+    let two_blocks = template(
+        "test-tolerance",
+        vec![
+            TemplatePart::Segment(percent(SegmentKind::Warmup, "Easy", 60, 50)),
+            TemplatePart::Segment(percent(SegmentKind::Work, "Hard", 60, 150)),
+        ],
+    );
+    let mut host = host_with(two_blocks);
+    let mut trainer = trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(0);
+    host.choose("test-tolerance").unwrap();
+    let started = with_ports(&mut trainer, &mut log, &clock, |ports| host.go(ports)).unwrap();
+    let live = started.live.expect("running");
+    assert_eq!(started.target_w, Some(watts(100)));
+    assert_eq!(
+        live.tolerance_w,
+        Some(watts(10)),
+        "100 W target: 5 % is 5 W, so the 10 W floor wins (ERG-02)"
+    );
+
+    // Next: the 150 % block at 300 W -> 5 % = 15 W.
+    let work = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.next_block(ports)
+    })
+    .unwrap();
+    assert_eq!(work.target_w, Some(watts(300)));
+    assert_eq!(work.live.as_ref().unwrap().tolerance_w, Some(watts(15)));
+
+    // A scale step to 110 % moves the effective FTP to 220 W: the 150 %
+    // target becomes 330 W and its band 16.5 W -> 17 W (half-up).
+    let stepped = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.step_scale(ports, 10)
+    })
+    .unwrap();
+    assert_eq!(stepped.target_w, Some(watts(330)));
+    assert_eq!(stepped.live.as_ref().unwrap().tolerance_w, Some(watts(17)));
+}
+
+#[test]
 fn the_signals_appear_once_per_interval_and_the_short_interval_gets_the_short_signal() {
     let mut host = host_with(signal_template());
     let mut trainer = trainer();
