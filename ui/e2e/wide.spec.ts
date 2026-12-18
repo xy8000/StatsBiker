@@ -321,7 +321,51 @@ test("summary at 1440 px renders L04 Summary: two columns, wide graph, Done and 
   expect(await page.locator("sb-ride-graph .sb-ride-graph__window-button").count()).toBe(0);
   await expect(main.locator("sb-ride-graph canvas").first()).toBeVisible();
   await expect(main.locator("sb-ride-graph .u-axis")).toHaveCount(3);
-  await expect(main.locator("sb-zone-row")).toHaveCount(7);
+  // The five-column L04 zone table: header row ZONE / TIME / SHARE / AVG W /
+  // AVG HR, seven rows, the averages as bare numbers right-aligned over their
+  // columns — no compact ZoneRow in the wide composition.
+  expect(await main.locator("sb-zone-row").count()).toBe(0);
+  const zoneTable = main.locator(".sb-screen-summary__wide-zone-table");
+  await expect(zoneTable).toHaveCount(1);
+  await expect(zoneTable.locator("thead th")).toHaveText([
+    "Zone",
+    "Time",
+    "Share",
+    "Avg W",
+    "Avg HR"
+  ]);
+  await expect(zoneTable.locator(".sb-screen-summary__wide-zone-row")).toHaveCount(7);
+  const z3Row = zoneTable.locator('.sb-screen-summary__wide-zone-row[data-zone="z3"]');
+  await expect(z3Row.locator('th[scope="row"]')).toHaveText("Z3 Tempo");
+  await expect(z3Row.locator('td[data-column="time"]')).toHaveText("27:00");
+  await expect(z3Row.locator('td[data-column="share"]')).toHaveText("54 %");
+  await expect(z3Row.locator('td[data-column="avgW"]')).toHaveText("198");
+  await expect(z3Row.locator('td[data-column="avgHr"]')).toHaveText("147");
+  // The two averages sit right-aligned in their cells.
+  for (const column of ["avgW", "avgHr"]) {
+    const align = await z3Row
+      .locator(`td[data-column="${column}"]`)
+      .evaluate((cell: HTMLElement) => getComputedStyle(cell).textAlign);
+    expect(["end", "right"], `${column} alignment`).toContain(align);
+  }
+  // The header columns follow the L04 plan 380 / 200 / 180 / 200 / 160.
+  const plan = [380, 200, 180, 200, 160].map((weight) => weight / 1120);
+  const columnWidths = await zoneTable
+    .locator("thead th")
+    .evaluateAll((cells: HTMLElement[]) =>
+      cells.map((cell: HTMLElement) => cell.getBoundingClientRect().width)
+    );
+  const tableWidth = columnWidths.reduce((sum: number, width: number) => sum + width, 0);
+  columnWidths.forEach((width: number, index: number) => {
+    expect(Math.abs(width / tableWidth - (plan[index] ?? 0))).toBeLessThan(0.005);
+  });
+  // The table is 40 + 7 × 36 high: header row and the seven zone rows.
+  const headerBox = await zoneTable.locator("thead th").first().boundingBox();
+  const rowBox = await z3Row.boundingBox();
+  if (headerBox === null || rowBox === null) throw new Error("L04 zone table has no box");
+  expect(Math.round(headerBox.height)).toBe(40);
+  expect(Math.round(rowBox.height)).toBe(36);
+
   await expect(main.locator(".sb-screen-summary__sweet-spot")).toHaveText(
     "of which SS · 20:30 · 41 %"
   );

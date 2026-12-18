@@ -400,3 +400,74 @@
   inline-size: 200px;
   min-block-size: var(--density-target-min);
 }
+
+/* ---- wide L04 zone table (RC follow-up after UI-21) -----------------------
+ * The laptop summary's zone table draws the five columns of laptop-screens.md
+ * L04 — ZONE / TIME / SHARE / AVG W / AVG HR — with responsive.md's plan
+ * 380 / 200 / 180 / 200 / 160 over the table's 1120 inner width: the
+ * colgroup columns are set inline from Summary.ts (`WIDE_ZONE_COLUMNS`), the
+ * 16 px table inset lives on the first and last column's padding, the header
+ * is 40 px high in caption type and every row 36 px high in table type. The
+ * numeric columns (TIME / SHARE / AVG W / AVG HR) are right-aligned over
+ * their headers; the two averages print bare numbers with `N.A.` when the
+ * source or the zone was absent.
+ */
+
+.sb-screen-summary__wide-zone-table {
+  inline-size: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  margin: 0;
+}
+
+.sb-screen-summary__wide-zone-table th,
+.sb-screen-summary__wide-zone-table td {
+  padding-block: 0;
+  padding-inline: 0;
+  text-align: start;
+  vertical-align: middle;
+  border-block-end: 1px solid var(--color-border-subtle);
+  overflow-wrap: break-word;
+}
+
+/* The 16 px table inset of the L04 frame (zt-head-inner / zt-body-inner). */
+.sb-screen-summary__wide-zone-table th[data-column="zone"],
+.sb-screen-summary__wide-zone-table td[data-column="zone"] {
+  padding-inline-start: var(--space-4);
+}
+
+.sb-screen-summary__wide-zone-table th[data-column="avgHr"],
+.sb-screen-summary__wide-zone-table td[data-column="avgHr"] {
+  padding-inline-end: var(--space-4);
+}
+
+/* The 40 px header row: type.caption 11/600 uppercase over color.bg.subtle. */
+.sb-screen-summary__wide-zone-table thead th {
+  block-size: 40px;
+  box-sizing: border-box;
+  background-color: var(--color-bg-subtle);
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: 1.2728;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+/* 36 px rows in type.table 13/400, the zone number and name in text.primary. */
+.sb-screen-summary__wide-zone-table tbody th,
+.sb-screen-summary__wide-zone-table tbody td {
+  block-size: 36px;
+  box-sizing: border-box;
+  font-size: var(--type-table);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+}
+
+/* The numeric columns: headers over right-aligned, tabular values. */
+.sb-screen-summary__wide-zone-table thead th:not([data-column="zone"]),
+.sb-screen-summary__wide-zone-table tbody td {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}

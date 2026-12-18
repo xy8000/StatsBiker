@@ -14,43 +14,57 @@
       "zone": "z1",
       "name": "Active recovery",
       "seconds": 360,
-      "sharePermille": 120
+      "sharePermille": 120,
+      "avgPowerW": 118,
+      "avgHeartRateBpm": 114
     },
     {
       "zone": "z2",
       "name": "Endurance",
       "seconds": 840,
-      "sharePermille": 280
+      "sharePermille": 280,
+      "avgPowerW": 164,
+      "avgHeartRateBpm": 132
     },
     {
       "zone": "z3",
       "name": "Tempo",
       "seconds": 1620,
-      "sharePermille": 540
+      "sharePermille": 540,
+      "avgPowerW": 198,
+      "avgHeartRateBpm": 147
     },
     {
       "zone": "z4",
       "name": "Threshold",
       "seconds": 120,
-      "sharePermille": 40
+      "sharePermille": 40,
+      "avgPowerW": 205,
+      "avgHeartRateBpm": 154
     },
     {
       "zone": "z5",
       "name": "VO₂max",
       "seconds": 48,
-      "sharePermille": 16
+      "sharePermille": 16,
+      "avgPowerW": 216,
+      "avgHeartRateBpm": 160
     },
     {
       "zone": "z6",
       "name": "Anaerobic",
       "seconds": 9,
-      "sharePermille": 3
+      "sharePermille": 3,
+      "avgPowerW": 236,
+      "avgHeartRateBpm": 163
     },
     {
       "zone": "z7",
       "name": "Neuromuscular",
       "seconds": 3,
-      "sharePermille": 1
+      "sharePermille": 1,
+      "avgPowerW": 248,
+      "avgHeartRateBpm": 166
     }
   ],
   "sweetSpot": {

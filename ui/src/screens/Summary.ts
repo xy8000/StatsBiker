@@ -42,8 +42,9 @@
 //     (the L04 368 x 96 cards), then the devices used line and the sync rows;
 //   - the content column: the full-width ride graph on the wide RideGraph
 //     (`variant="summary"`) inside the contract ChartPanel (Wide), then the
-//     zone distribution (static bar + legend key + ZoneRow table + SS line)
-//     and the interval table — the compact blocks, moved not copied;
+//     zone distribution (static bar + legend key + the five-column L04 zone
+//     table — ZONE / TIME / SHARE / AVG W / AVG HR — and the SS line) and
+//     the interval table — the compact blocks, moved not copied;
 //   - `Done` as the one primary at the bottom right of the content column and
 //     `Quit` as the LaptopShell header's text action (setHeaderAction; the
 //     shell hands the emitted action to this screen), both only once the ride
@@ -226,6 +227,51 @@ export function zoneRowView(zone: ZoneShareDto): ZoneRowView {
 /** The zone distribution bar's segments: one per zone in the DTO's Z1→Z7 order. */
 export function zoneBarSegments(zones: readonly ZoneShareDto[]): ZoneSegmentInput[] {
   return zones.map((zone) => ({ zone: zone.zone, durationS: zone.seconds }));
+}
+
+/**
+ * The laptop L04 zone table's five columns (laptop-screens.md L04,
+ * responsive.md L04 Summary): ZONE 380 / TIME 200 / SHARE 180 / AVG W 200 /
+ * AVG HR 160 over the table's 1120 inner width (1152 minus the 16 px inset
+ * each side). `plan` is the frame's px weight; `wideZoneColumnWidth` turns it
+ * into the colgroup's fluid percentage so the five columns keep the plan's
+ * ratio at every wide width — the master's own 992 / 736 px inner widths.
+ */
+export const WIDE_ZONE_COLUMNS = [
+  { key: "zone", labelKey: "screens.summary.zoneColumn.zone", plan: 380 },
+  { key: "time", labelKey: "screens.summary.zoneColumn.time", plan: 200 },
+  { key: "share", labelKey: "screens.summary.zoneColumn.share", plan: 180 },
+  { key: "avgW", labelKey: "screens.summary.zoneColumn.avgW", plan: 200 },
+  { key: "avgHr", labelKey: "screens.summary.zoneColumn.avgHr", plan: 160 }
+] as const;
+
+export type WideZoneColumnKey = (typeof WIDE_ZONE_COLUMNS)[number]["key"];
+
+/** The L04 plan's total: 380 + 200 + 180 + 200 + 160 = 1120. */
+export const WIDE_ZONE_PLAN_TOTAL = WIDE_ZONE_COLUMNS.reduce(
+  (total, column) => total + column.plan,
+  0
+);
+
+/** A plan column weight as the colgroup's percentage of the inner table width. */
+export function wideZoneColumnWidth(plan: number): string {
+  return `${((plan / WIDE_ZONE_PLAN_TOTAL) * 100).toFixed(4)}%`;
+}
+
+/**
+ * One row of the wide L04 zone table's five cells: the zone number and name
+ * (`Z3 Tempo`), the time in the zone, its share and the zone's two averages
+ * as bare numbers (the unit lives in the column name, `N.A.` when null —
+ * never 0). The screen prints the DTO's readings; it computes no average.
+ */
+export function wideZoneCells(zone: ZoneShareDto): Record<WideZoneColumnKey, string> {
+  return {
+    zone: zoneTitle(zone),
+    time: formatDuration(zone.seconds * 1000),
+    share: formatSharePercent(zone.sharePermille),
+    avgW: formatMetricValue(zone.avgPowerW),
+    avgHr: formatMetricValue(zone.avgHeartRateBpm)
+  };
 }
 
 /** The 05 master's compact graph height (164 px; coverage-matrix `05 Summary`). */
@@ -664,7 +710,14 @@ export class ScreenSummary extends SbElement {
     parts.legend.replaceChildren(...zones.map((zone) => this.createLegendItem(zone)));
     parts.zoneTable.replaceChildren(...zones.map((zone) => this.createZoneRow(zone)));
 
-    const zoneBlocks: HTMLElement[] = [parts.zonesLabel, parts.bar, parts.legend, parts.zoneTable];
+    // The wide L04 composition draws the five-column zone table
+    // (`ZONE / TIME / SHARE / AVG W / AVG HR`, RC follow-up after UI-21) in
+    // place of the phone's zone · time · share rows; the table element is
+    // swapped, never duplicated.
+    const zoneTableEl: HTMLElement = this.#wide
+      ? this.buildWideZoneTable(zones)
+      : parts.zoneTable;
+    const zoneBlocks: HTMLElement[] = [parts.zonesLabel, parts.bar, parts.legend, zoneTableEl];
     const band = dto.sweetSpot ?? null;
     if (band !== null) {
       parts.sweetSpotText.textContent = sweetSpotLine(band);
@@ -852,6 +905,57 @@ export class ScreenSummary extends SbElement {
     row.applyProps(zoneRowView(zone));
     item.append(row);
     return item;
+  }
+
+  /**
+   * The wide L04 zone table (RC follow-up after UI-21): the five columns of
+   * the L04 Summary frame — ZONE / TIME / SHARE / AVG W / AVG HR — with the
+   * plan's 380 / 200 / 180 / 200 / 160 column ratio set on the colgroup and
+   * the numeric cells right-aligned by the stylesheet.
+   */
+  private buildWideZoneTable(zones: readonly ZoneShareDto[]): HTMLTableElement {
+    const table = document.createElement("table");
+    table.className = "sb-screen-summary__wide-zone-table";
+
+    const colgroup = document.createElement("colgroup");
+    for (const column of WIDE_ZONE_COLUMNS) {
+      const col = document.createElement("col");
+      col.className = `sb-screen-summary__wide-zone-col-${column.key}`;
+      col.style.setProperty("width", wideZoneColumnWidth(column.plan));
+      colgroup.append(col);
+    }
+
+    const head = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    for (const column of WIDE_ZONE_COLUMNS) {
+      const th = document.createElement("th");
+      th.setAttribute("scope", "col");
+      th.setAttribute("data-column", column.key);
+      th.textContent = t(column.labelKey);
+      headRow.append(th);
+    }
+    head.append(headRow);
+
+    const body = document.createElement("tbody");
+    for (const zone of zones) {
+      const row = document.createElement("tr");
+      row.className = "sb-screen-summary__wide-zone-row";
+      row.setAttribute("data-zone", zone.zone);
+      const cells = wideZoneCells(zone);
+      for (const column of WIDE_ZONE_COLUMNS) {
+        const cell: HTMLTableCellElement = document.createElement(
+          column.key === "zone" ? "th" : "td"
+        );
+        cell.setAttribute("data-column", column.key);
+        if (column.key === "zone") cell.setAttribute("scope", "row");
+        cell.textContent = cells[column.key];
+        row.append(cell);
+      }
+      body.append(row);
+    }
+
+    table.append(colgroup, head, body);
+    return table;
   }
 
   private createIntervalRow(interval: SummaryIntervalDto): HTMLTableRowElement {

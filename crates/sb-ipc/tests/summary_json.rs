@@ -35,27 +35,38 @@ fn sorted_keys(value: &serde_json::Value) -> Vec<&str> {
     keys
 }
 
-fn zone_slice(zone: &'static str, name: &str, seconds: u32, share_permille: u32) -> ZoneShareDto {
+fn zone_slice(
+    zone: &'static str,
+    name: &str,
+    seconds: u32,
+    share_permille: u32,
+    avg_power_w: Option<u16>,
+    avg_heart_rate_bpm: Option<u16>,
+) -> ZoneShareDto {
     ZoneShareDto {
         zone,
         name: name.to_owned(),
         seconds,
         share_permille,
+        avg_power_w,
+        avg_heart_rate_bpm,
     }
 }
 
 /// The seven zones of ANA-11 in Z1→Z7 order, as a 20-minute ride would show
 /// them: 60 s recovery, 300 s endurance, 540 s tempo, 240 s threshold, 60 s
-/// VO₂max, nothing in Z6/Z7 — 1 200 s and 1 000 per-mille in total.
+/// VO₂max, nothing in Z6/Z7 — 1 200 s and 1 000 per-mille in total. Each
+/// entered zone carries its own mean power and heart rate; the two zones the
+/// ride never entered carry `None` on both, never 0.
 fn zones() -> Vec<ZoneShareDto> {
     vec![
-        zone_slice("z1", "Active recovery", 60, 50),
-        zone_slice("z2", "Endurance", 300, 250),
-        zone_slice("z3", "Tempo", 540, 450),
-        zone_slice("z4", "Threshold", 240, 200),
-        zone_slice("z5", "VO₂max", 60, 50),
-        zone_slice("z6", "Anaerobic", 0, 0),
-        zone_slice("z7", "Neuromuscular", 0, 0),
+        zone_slice("z1", "Active recovery", 60, 50, Some(122), Some(112)),
+        zone_slice("z2", "Endurance", 300, 250, Some(172), Some(138)),
+        zone_slice("z3", "Tempo", 540, 450, Some(186), Some(148)),
+        zone_slice("z4", "Threshold", 240, 200, Some(202), Some(155)),
+        zone_slice("z5", "VO₂max", 60, 50, Some(214), Some(162)),
+        zone_slice("z6", "Anaerobic", 0, 0, None, None),
+        zone_slice("z7", "Neuromuscular", 0, 0, None, None),
     ]
 }
 
@@ -206,7 +217,7 @@ fn summary_without_sources() -> SummaryDto {
             ("z7", "Neuromuscular"),
         ]
         .iter()
-        .map(|&(zone, name)| zone_slice(zone, name, 0, 0))
+        .map(|&(zone, name)| zone_slice(zone, name, 0, 0, None, None))
         .collect(),
         sweet_spot: None,
         intervals: Vec::new(),
@@ -372,6 +383,10 @@ fn a_ride_without_power_has_no_zone_classification_but_keeps_the_seven_zones() {
     for row in rows {
         assert_eq!(row["seconds"], 0);
         assert_eq!(row["sharePermille"], 0);
+        // No power or heart-rate source: no zone carries an average — null,
+        // never 0 (the RC-03 null rule applies per zone and per source).
+        assert!(row["avgPowerW"].is_null());
+        assert!(row["avgHeartRateBpm"].is_null());
     }
     // Nothing was classified, so there is no "of which" line at all — not a
     // zero line dressing up an absent measurement.
@@ -408,9 +423,14 @@ fn a_ride_with_no_heart_rate_draws_the_power_trace_only() {
     for row in &mut dto.intervals {
         row.avg_heart_rate_bpm = None;
     }
+    for row in &mut dto.zones {
+        row.avg_heart_rate_bpm = None;
+    }
     let json = serde_json::to_value(&dto).unwrap();
     assert!(json["graph"]["minHeartRateBpm"].is_null());
     assert!(json["graph"]["maxHeartRateBpm"].is_null());
+    assert!(json["zones"][0]["avgHeartRateBpm"].is_null());
+    assert_eq!(json["zones"][0]["avgPowerW"], 122);
     assert!(
         json["graph"]["points"]
             .as_array()
@@ -470,6 +490,58 @@ fn the_seven_zones_are_listed_in_z1_to_z7_order_and_add_up() {
     // and the name carry the reading, never the colour alone).
     assert_eq!(rows[5]["seconds"], 0);
     assert_eq!(rows[6]["seconds"], 0);
+}
+
+#[test]
+fn each_zone_carries_its_own_mean_power_and_heart_rate() {
+    let json = serde_json::to_value(summary()).unwrap();
+    let rows = json["zones"].as_array().unwrap();
+    assert_eq!(
+        sorted_keys(&rows[0]),
+        [
+            "avgHeartRateBpm",
+            "avgPowerW",
+            "name",
+            "seconds",
+            "sharePermille",
+            "zone"
+        ]
+    );
+    let expected = [
+        (122u64, 112u64),
+        (172, 138),
+        (186, 148),
+        (202, 155),
+        (214, 162),
+    ];
+    for (row, (power, hr)) in rows.iter().zip(expected) {
+        assert_eq!(row["avgPowerW"].as_u64().unwrap(), power);
+        assert_eq!(row["avgHeartRateBpm"].as_u64().unwrap(), hr);
+    }
+    // A zone the ride never entered holds no samples: `null` on both, never
+    // 0 — the ride had a power meter and a strap, the zone had no time.
+    for row in &rows[5..] {
+        assert_eq!(row["seconds"], 0);
+        assert!(row["avgPowerW"].is_null());
+        assert!(row["avgHeartRateBpm"].is_null());
+    }
+}
+
+#[test]
+fn a_missing_source_leaves_only_its_own_zone_average_null() {
+    let mut dto = summary();
+    for row in &mut dto.zones {
+        row.avg_heart_rate_bpm = None;
+    }
+    let json = serde_json::to_value(&dto).unwrap();
+    let rows = json["zones"].as_array().unwrap();
+    for row in &rows[..5] {
+        // The power meter still feeds the zone averages; the missing strap
+        // leaves only the heart-rate average null.
+        assert!(row["avgPowerW"].is_number());
+        assert!(row["avgHeartRateBpm"].is_null());
+    }
+    assert_eq!(json["avgPowerW"], 196);
 }
 
 #[test]
@@ -648,6 +720,8 @@ fn enum_like_fields_use_the_cards_words() {
             name: "Zone".into(),
             seconds: 1,
             share_permille: 1,
+            avg_power_w: Some(120),
+            avg_heart_rate_bpm: Some(130),
         };
         assert_eq!(serde_json::to_value(slice).unwrap()["zone"], zone);
     }

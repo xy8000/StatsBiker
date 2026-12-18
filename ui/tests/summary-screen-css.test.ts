@@ -172,6 +172,39 @@ describe("wide L04 Summary stylesheet contract (UI-21)", () => {
   });
 });
 
+describe("wide L04 zone table stylesheet contract (RC follow-up after UI-21)", () => {
+  const css = stripComments(readCss(SUMMARY_CSS));
+
+  it("draws the five-column zone table fixed-layout with a 40 px header and 36 px rows", () => {
+    expect(css).toContain(".sb-screen-summary__wide-zone-table {");
+    expect(css).toMatch(/\.sb-screen-summary__wide-zone-table\s*\{[^}]*table-layout:\s*fixed/);
+    expect(css).toMatch(
+      /\.sb-screen-summary__wide-zone-table thead th\s*\{[^}]*block-size:\s*40px/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__wide-zone-table thead th\s*\{[^}]*font-size:\s*var\(--type-caption\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__wide-zone-table tbody th,\s*\.sb-screen-summary__wide-zone-table tbody td\s*\{[^}]*block-size:\s*36px/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__wide-zone-table tbody th,\s*\.sb-screen-summary__wide-zone-table tbody td\s*\{[^}]*font-size:\s*var\(--type-table\)/
+    );
+  });
+
+  it("right-aligns the numeric columns over their headers and keeps the 16 px inset on the edges", () => {
+    expect(css).toMatch(
+      /\.sb-screen-summary__wide-zone-table thead th:not\(\[data-column="zone"\]\),\s*\.sb-screen-summary__wide-zone-table tbody td\s*\{[^}]*text-align:\s*end/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__wide-zone-table th\[data-column="zone"\],\s*\.sb-screen-summary__wide-zone-table td\[data-column="zone"\]\s*\{[^}]*padding-inline-start:\s*var\(--space-4\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__wide-zone-table th\[data-column="avgHr"\],\s*\.sb-screen-summary__wide-zone-table td\[data-column="avgHr"\]\s*\{[^}]*padding-inline-end:\s*var\(--space-4\)/
+    );
+  });
+});
+
 describe("zone distribution bar — static mode class contract (UI-15)", () => {
   const css = stripComments(readCss(BAR_CSS));
 

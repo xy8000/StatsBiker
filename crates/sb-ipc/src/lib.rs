@@ -690,7 +690,13 @@ pub struct SessionStateDto {
 
 /// One zone of the ride's zone distribution (WKT-23, ANA-11): the whole
 /// ride's time in one of the seven fixed zones, with the share the stacked
-/// bar and the `zone · time · share` table print.
+/// bar and the `zone · time · share` table print and the per-zone mean power
+/// and heart rate the laptop L04 five-column zone table prints.
+///
+/// The two averages are means over the ride's own samples taken inside this
+/// zone (BE-05): a source the ride was missing leaves its average `null`
+/// (`N.A.`), never 0, and a zone the ride never entered has no samples and
+/// is `null` on both even when the ride had power and a strap.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -703,6 +709,10 @@ pub struct ZoneShareDto {
     pub seconds: u32,
     /// Share of the ride's zoned time, per-mille 0 … 1000.
     pub share_permille: u32,
+    /// The zone's mean power in watts; `null` with no power source or an unentered zone (`N.A.`).
+    pub avg_power_w: Option<u16>,
+    /// The zone's mean heart rate in bpm; `null` with no heart-rate source or an unentered zone (`N.A.`).
+    pub avg_heart_rate_bpm: Option<u16>,
 }
 
 /// The Sweet Spot "of which" line (WKT-23, ANA-11): the 88–94 % FTP band
