@@ -18,6 +18,7 @@ import homeFixture from "../tests/fixtures/home-state.json";
 import libraryFixture from "../tests/fixtures/workout-library.json";
 import preRideFixture from "../tests/fixtures/pre-ride-check.json";
 import sessionFixture from "../tests/fixtures/session-state.json";
+import sessionFreeFixture from "../tests/fixtures/session-state-free.json";
 import noticeFixture from "../tests/fixtures/session-state-notice.json";
 import summaryFixture from "../tests/fixtures/summary.json";
 import { POLL_INTERVAL_MS, SbAppShell } from "./app";
@@ -101,6 +102,21 @@ function liveBackend(): LiveBackend {
       }
       case "session_state":
         return Promise.resolve(structuredClone(backend.session));
+      case "start_free_ride": {
+        backend.session = structuredClone(sessionFreeFixture) as unknown as SessionStateDto;
+        return Promise.resolve(structuredClone(backend.session));
+      }
+      case "set_resistance": {
+        const percent = typeof args?.percent === "number" ? args.percent : 0;
+        backend.session = {
+          ...backend.session,
+          live:
+            backend.session.live === null
+              ? null
+              : { ...backend.session.live, resistanceLevel: percent }
+        };
+        return Promise.resolve(structuredClone(backend.session));
+      }
       case "set_control_mode": {
         const mode = args?.mode === "sim" ? "sim" : "erg";
         backend.session = {
@@ -249,6 +265,40 @@ afterEach(() => {
 });
 
 describe("live shell — the five routes on the BE-06 command surface (UI-22)", () => {
+  it("starts a free ride from Home through start_free_ride and renders its SIM session (WKT-26, BE-22)", async () => {
+    const backend = liveBackend();
+    setTransport(backend.transport);
+    const shell = createShell();
+    await flush();
+
+    // Home offers the free ride (canFreeRide in the fixture) beside Start.
+    const freeRide = shell.querySelector(
+      "sb-screen-home .sb-screen-home__actions > sb-button-secondary"
+    );
+    expect(freeRide).not.toBeNull();
+    click(freeRide);
+    await flush();
+
+    // The Home action calls `start_free_ride` first — never a bare route
+    // change — and the workout route mounts with the returned snapshot.
+    const calls = commands(backend.calls);
+    expect(calls).toContain("start_free_ride");
+    expect(calls.indexOf("start_free_ride")).toBeLessThan(calls.indexOf("session_state"));
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+    const screen = shell.querySelector("sb-screen-workout");
+    expect(screen?.getAttribute("data-ride")).toBe("free");
+    // No plan: no zone bar, no scale stepper, the greyed gauge and the
+    // resistance stat instead of the remaining interval time.
+    expect(shell.querySelector("sb-screen-workout sb-zone-progress-bar")).toBeNull();
+    expect(shell.querySelector("sb-screen-workout sb-scale-stepper")).toBeNull();
+    expect(shell.querySelector("sb-screen-workout sb-gauge")?.hasAttribute("greyed")).toBe(true);
+    expect(shell.querySelector("sb-screen-workout .sb-ride-header h1")?.textContent).toBe(
+      t("screens.workout.freeRide")
+    );
+    expect(shell.querySelector("sb-screen-workout")?.textContent).toContain("42");
+    expect(shell.querySelector("sb-screen-workout .sb-bottom-bar-two-action__slot-secondary")?.hasAttribute("hidden")).toBe(true);
+  });
+
   it("renders the routes from the live command answers in sequence and wires every ride control", async () => {
     const backend = liveBackend();
     setTransport(backend.transport);

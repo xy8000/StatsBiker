@@ -29,13 +29,14 @@ afterEach(() => {
 
 describe("fixture transport", () => {
   it("names the available fixture sets", () => {
-    expect(FIXTURE_SETS).toEqual(["default", "notice", "standing", "paused", "resuming", "tones"]);
+    expect(FIXTURE_SETS).toEqual(["default", "notice", "standing", "paused", "resuming", "tones", "free"]);
     expect(isFixtureSetName("default")).toBe(true);
     expect(isFixtureSetName("notice")).toBe(true);
     expect(isFixtureSetName("standing")).toBe(true);
     expect(isFixtureSetName("paused")).toBe(true);
     expect(isFixtureSetName("resuming")).toBe(true);
     expect(isFixtureSetName("tones")).toBe(true);
+    expect(isFixtureSetName("free")).toBe(true);
     expect(isFixtureSetName("nope")).toBe(false);
   });
 
@@ -51,6 +52,8 @@ describe("fixture transport", () => {
       "set_repeats",
       "pre_ride_check",
       "go",
+      "start_free_ride",
+      "set_resistance",
       "pause",
       "resume",
       "next_block",

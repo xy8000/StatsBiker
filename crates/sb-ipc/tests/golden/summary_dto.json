@@ -4,6 +4,7 @@
   "endedAtEpochMs": 1797445200000,
   "durationMs": 1200000,
   "finalised": true,
+  "freeRide": false,
   "avgPowerW": 196,
   "maxPowerW": 412,
   "workKj": 235,

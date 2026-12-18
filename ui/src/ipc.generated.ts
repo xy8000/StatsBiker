@@ -431,6 +431,12 @@ durationMs: number,
  */
 finalised: boolean, 
 /**
+ * The ride was a free ride (WKT-26, BE-22): no plan, SIM with manual
+ * resistance. Its summary carries empty `zones` and `intervals`, a
+ * `null` `sweetSpot` and the stats/graph/devices of the recording.
+ */
+freeRide: boolean, 
+/**
  * Average power over the whole ride; `null` with no power source (`N.A.`).
  */
 avgPowerW: number | null, 
@@ -452,10 +458,11 @@ avgCadenceRpm: number | null,
 avgHeartRateBpm: number | null, 
 /**
  * The seven zones `z1` … `z7` in order (ANA-11); a zone with no time is still listed.
+ * Empty on a free ride (WKT-26).
  */
 zones: Array<ZoneShareDto>, 
 /**
- * The Sweet Spot band (88–94 % FTP); `null` when the ride has no power data to zone.
+ * The Sweet Spot band (88–94 % FTP); `null` when the ride has no power data to zone or is a free ride.
  */
 sweetSpot: SweetSpotDto | null, 
 /**

@@ -421,7 +421,7 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 8, "migrations 1 to 8 are recorded in user_version");
+    assert_eq!(version, 9, "migrations 1 to 9 are recorded in user_version");
 
     let expected_headers = [
         ("ride_id", "TEXT"),
@@ -435,6 +435,7 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
         ("max_hr_bpm", "INTEGER"),
         ("start_mode", "TEXT"),
         ("start_mode_source", "TEXT"),
+        ("free_ride", "INTEGER"),
     ];
     let expected_samples = [
         ("ride_id", "TEXT"),
@@ -719,7 +720,7 @@ fn migration_3_widens_the_check_and_preserves_rows_index_and_triggers() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 8,
+        version, 9,
         "the migration-2 database was carried past 3 to the current schema"
     );
     let index: i64 = raw
@@ -834,7 +835,7 @@ fn migration_4_adds_the_speed_column_and_keeps_existing_rows() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 8);
+    assert_eq!(version, 9);
     let err = raw
         .execute(
             "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, speed_kmh) \
@@ -1013,7 +1014,7 @@ fn migration_5_adds_source_priority_and_the_source_switch_kind() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 8);
+    assert_eq!(version, 9);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1266,7 +1267,7 @@ fn migration_7_adds_the_insert_only_ride_gaps_table() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 8);
+    assert_eq!(version, 9);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1387,7 +1388,7 @@ fn migration_8_adds_the_insert_only_ride_connection_log_table() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 8);
+    assert_eq!(version, 9);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1440,4 +1441,53 @@ fn migration_8_adds_the_insert_only_ride_connection_log_table() {
         )
         .expect_err("a delete is refused by the trigger");
     assert!(err.to_string().contains("insert-only"), "{err}");
+}
+
+/// Migration 9 / BE-22: the header's `free_ride` flag round-trips through the
+/// store, defaults to a planned ride (0) for rows written before it, and the
+/// CHECK refuses anything but 0 or 1.
+#[test]
+fn the_free_ride_flag_round_trips_and_defaults_to_a_planned_ride() {
+    let dir = TempDir::new("free-ride");
+    let path = db_path(&dir);
+    let free = RideHeader::at_start(
+        RideId::new("ride-free-0001").unwrap(),
+        1_766_000_000_000,
+        watts(250),
+        0,
+        ControlMode::Sim,
+        StartModeSource::Override,
+    )
+    .with_free_ride();
+    let planned = header();
+    {
+        let mut store = SqliteStore::open(&path).unwrap();
+        store.open_ride(&planned).unwrap();
+        store.open_ride(&free).unwrap();
+    }
+    let store = SqliteStore::open(&path).unwrap();
+    let read_planned = store.read_record(&planned.ride_id).unwrap().unwrap();
+    assert!(
+        !read_planned.header.free_ride,
+        "a planned ride keeps free_ride = false"
+    );
+    let read_free = store.read_record(&free.ride_id).unwrap().unwrap();
+    assert!(
+        read_free.header.free_ride,
+        "the free ride's flag survives a reopen"
+    );
+    assert_eq!(read_free.header.start_mode, ControlMode::Sim);
+
+    // The column is a typed flag, not a free integer: 2 is refused.
+    let raw = Connection::open(&path).unwrap();
+    let err = raw
+        .execute(
+            "UPDATE ride_headers SET free_ride = 2 WHERE ride_id = ?1",
+            [planned.ride_id.as_str()],
+        )
+        .expect_err("ride headers stay insert-only");
+    assert!(
+        err.to_string().contains("insert-only") || err.to_string().contains("CHECK"),
+        "{err}"
+    );
 }

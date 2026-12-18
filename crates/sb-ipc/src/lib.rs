@@ -1011,6 +1011,10 @@ pub struct SummaryDto {
     pub duration_ms: i64,
     /// The ride is finalised (DATA-02): `Done` and `Quit` render only then (PLT-16).
     pub finalised: bool,
+    /// The ride was a free ride (WKT-26, BE-22): no plan, SIM with manual
+    /// resistance. Its summary carries empty `zones` and `intervals`, a
+    /// `null` `sweetSpot` and the stats/graph/devices of the recording.
+    pub free_ride: bool,
     /// Average power over the whole ride; `null` with no power source (`N.A.`).
     pub avg_power_w: Option<u16>,
     /// Maximum power of the ride; `null` with no power source (`N.A.`).
@@ -1022,8 +1026,9 @@ pub struct SummaryDto {
     /// Average heart rate over the whole ride; `null` with no heart-rate source (`N.A.`).
     pub avg_heart_rate_bpm: Option<u8>,
     /// The seven zones `z1` … `z7` in order (ANA-11); a zone with no time is still listed.
+    /// Empty on a free ride (WKT-26).
     pub zones: Vec<ZoneShareDto>,
-    /// The Sweet Spot band (88–94 % FTP); `null` when the ride has no power data to zone.
+    /// The Sweet Spot band (88–94 % FTP); `null` when the ride has no power data to zone or is a free ride.
     pub sweet_spot: Option<SweetSpotDto>,
     /// The interval table in plan order (WKT-23); empty on a free ride.
     pub intervals: Vec<SummaryIntervalDto>,
@@ -1050,6 +1055,7 @@ pub fn summary_dto(summary: &RideSummary) -> SummaryDto {
         ended_at_epoch_ms: i64::try_from(summary.ended_at_epoch_ms).unwrap_or(i64::MAX),
         duration_ms: summary.duration_ms,
         finalised: summary.finalised,
+        free_ride: summary.free_ride,
         avg_power_w: summary.avg_power_w.map(|watts| watts.value()),
         max_power_w: summary.max_power_w.map(|watts| watts.value()),
         work_kj: summary.work_kj,

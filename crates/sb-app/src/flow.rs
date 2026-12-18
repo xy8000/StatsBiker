@@ -34,12 +34,13 @@ use sb_domain::{
     Block, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, DeviceState, DomainError,
     ErgPolicy, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Fault, FaultClass, FaultContext,
     FaultDetection, FaultEvent, FtpScale, InterventionKind, Metric, Millis, Notice,
-    NoticeAcknowledgedBy, NoticeAction, NoticeBook, NoticeLogEntry, NoticeSeverity, NoticeSpec,
-    PauseEvent, Plan, RESUME_LEAD_IN, ReconnectAttempt, ReconnectLadder, ReconnectOutcome,
-    RideDevice, RideGap, RideHeader, RideId, RideIntervention, SCALE_DEFAULT_N, SCALE_MAX_N,
-    SCALE_MIN_N, SetpointAttempt, SetpointState, SourcePriority, StartModeSource, Watt, WorkoutId,
-    WorkoutTemplate, advance_block, block_elapsed_ms, build_plan, clamp_scale_n, momentary_target,
-    notice_phase, reconnect_delay_ms,
+    NoticeAcknowledgedBy, NoticeAction, NoticeBook, NoticeLogEntry, NoticePhase, NoticeSeverity,
+    NoticeSpec, PauseEvent, Plan, RESISTANCE_DEFAULT_PERCENT, RESUME_LEAD_IN, ReconnectAttempt,
+    ReconnectLadder, ReconnectOutcome, ResistancePercent, RideDevice, RideGap, RideHeader, RideId,
+    RideIntervention, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt, SetpointState,
+    SourcePriority, StartModeSource, Watt, WorkoutId, WorkoutTemplate, advance_block,
+    block_elapsed_ms, build_plan, clamp_scale_n, momentary_target, notice_phase,
+    reconnect_delay_ms,
 };
 use sb_ports::{
     Capabilities, ClockPort, Finalised, READ_ONLY_TRAINER_REASON, RememberedDevice, RideLogPort,
@@ -70,7 +71,6 @@ pub enum SessionState {
     Selected,
     Running,
 }
-
 impl SessionState {
     pub fn as_str(self) -> &'static str {
         match self {
@@ -256,9 +256,15 @@ struct SelectedWorkout {
 
 /// The running workout, owned: the ride core, the plan and the cursor through
 /// it. No port, no borrow — the host holds this between calls.
+///
+/// A **free ride** (WKT-26, BE-22) is the same running ride with `plan: None`
+/// and `free_ride = true`: no plan, no target, no zones, SIM with a manual
+/// resistance (`resistance_level`) — recording, the clock, pause and the
+/// connection log run exactly as in a planned workout.
 struct RunningWorkout {
     ride: RideCore,
-    plan: Plan,
+    /// The executed plan; `None` on a free ride.
+    plan: Option<Plan>,
     scale: FtpScale,
     block_index: usize,
     /// Ride time the executing block began: 0 for block 0, the ride time of
@@ -270,14 +276,18 @@ struct RunningWorkout {
     /// a ramp writes when its momentary target moves.
     last_executed: Option<Watt>,
     last_written: Option<Watt>,
-    workout_id: WorkoutId,
-    name: String,
-    description: String,
+    workout_id: Option<WorkoutId>,
+    name: Option<String>,
+    description: Option<String>,
     /// The control mode this ride started in and where it came from (WKT-17):
     /// written once into the ride header at `GO`; a mid-workout switch
     /// changes the ride's mode, never these.
     start_mode: ControlMode,
     start_mode_source: StartModeSource,
+    /// The manual SIM resistance in force on a free ride, percent (WKT-26,
+    /// BE-22): the live DTO's `resistanceLevel`, `None` while none was
+    /// accepted (a read-only trainer, no device, or before the baseline write).
+    resistance_level: Option<u8>,
     repeat: Option<RepeatControl>,
     /// The notice records of the ride (NTC-01, NTC-04): announcement, 8 s
     /// cooldown, standing state and the transition log.
@@ -304,12 +314,28 @@ struct RunningWorkout {
 }
 
 impl RunningWorkout {
+    /// Whether this ride is a free ride (WKT-26, BE-22): no plan.
+    fn is_free_ride(&self) -> bool {
+        self.plan.is_none()
+    }
+
     /// The momentary target of the executing block at `ride_time` (WKT-11):
-    /// steady blocks hold their resolved target, ramps travel.
+    /// steady blocks hold their resolved target, ramps travel. `None` on a
+    /// free ride, which has no plan and no target.
     fn momentary_target_at(&self, ride_time: Millis) -> Option<Watt> {
-        let block = self.plan.block(self.block_index)?;
+        let block = self.plan.as_ref()?.block(self.block_index)?;
         let elapsed = block_elapsed_ms(block, self.block_started_at_ms, ride_time.as_millis());
         momentary_target(block, &self.scale, elapsed).ok()
+    }
+
+    /// The notice phase of the executing block (WKT-11): a free ride has no
+    /// plan, so any notice it could raise is `work` — there is no warm-up
+    /// phase to name.
+    fn notice_phase_now(&self) -> NoticePhase {
+        match &self.plan {
+            Some(plan) => notice_phase(plan, self.block_index),
+            None => NoticePhase::Work,
+        }
     }
 
     /// One tick of the block executor (WKT-11): advance across a block
@@ -323,6 +349,11 @@ impl RunningWorkout {
     /// cursor and the displayed target still advance but no setpoint is
     /// written (WKT-18).
     fn execute(&mut self, ports: &mut SessionPorts<'_>, policy: &ErgPolicy) {
+        // A free ride has no plan: no boundary, no target and therefore no
+        // setpoint write ever (WKT-26, BE-22).
+        let Some(plan) = self.plan.as_ref() else {
+            return;
+        };
         // The policy carries the WKT-11 parameters; the ramp policy is the
         // sole resolution rule today and the cadence window feeds BE-10.
         debug_assert_eq!(policy.ramp, sb_domain::RampPolicy::LinearMomentary);
@@ -332,7 +363,7 @@ impl RunningWorkout {
         }
 
         let cursor = advance_block(
-            &self.plan,
+            plan,
             self.block_index,
             self.block_started_at_ms,
             now.as_millis(),
@@ -343,7 +374,7 @@ impl RunningWorkout {
             self.block_started_at_ms = cursor.started_at_ms;
         }
 
-        let Some(block) = self.plan.block(self.block_index) else {
+        let Some(block) = plan.block(self.block_index) else {
             return;
         };
         let elapsed = block_elapsed_ms(block, self.block_started_at_ms, now.as_millis());
@@ -424,6 +455,7 @@ impl RunningWorkout {
     ///    deadline.
     fn sync_notices(&mut self, now: Millis) {
         let audio_notice = self.audio_notice;
+        let notice_phase = self.notice_phase_now();
         let event_count = self.ride.fault_events().len();
         if event_count > self.fault_cursor {
             let events: Vec<FaultEvent> = self.ride.fault_events()[self.fault_cursor..].to_vec();
@@ -477,7 +509,7 @@ impl RunningWorkout {
                         at: now,
                         cause: fault,
                         severity: NoticeSeverity::Warning,
-                        phase: notice_phase(&self.plan, self.block_index),
+                        phase: notice_phase,
                         audio_enabled: audio_notice,
                         recoverable,
                         target_w: target,
@@ -487,7 +519,7 @@ impl RunningWorkout {
                     });
                     let (tone, phase) = match self.notice_book.get(&id) {
                         Some(notice) => (notice.tone, notice.phase),
-                        None => (false, notice_phase(&self.plan, self.block_index)),
+                        None => (false, notice_phase),
                     };
                     if let Some(signal) = self.signal_tracker.notice_tone(
                         &id,
@@ -541,12 +573,22 @@ impl RunningWorkout {
     ) -> LiveReadout {
         let now_ms = ride_time.as_millis();
         let samples = self.ride.samples();
-        let clock = plan_clock(
-            &self.plan,
-            self.block_index,
-            self.block_started_at_ms,
-            now_ms,
-        );
+        let free_ride = self.is_free_ride();
+        // A free ride has no plan: no remaining times, no progress, no
+        // target zone, no overview and no graph (WKT-26: no graph is drawn
+        // during a ride; the traces belong to the finished ride's summary).
+        let (block_remaining_ms, workout_remaining_ms, progress_permille) = match self.plan.as_ref()
+        {
+            Some(plan) => {
+                let clock = plan_clock(plan, self.block_index, self.block_started_at_ms, now_ms);
+                (
+                    clock.block_remaining_ms,
+                    clock.workout_remaining_ms,
+                    clock.progress_permille,
+                )
+            }
+            None => (0, 0, 0),
+        };
         LiveReadout {
             power: metric_reading(
                 samples,
@@ -569,25 +611,41 @@ impl RunningWorkout {
                 resolved.get(Metric::HeartRate),
                 |s| s.heart_rate_bpm,
             ),
+            // The AVG column of a free ride is the whole ride's mean — the
+            // ride began at time 0 and has no intervals.
             interval_avg: interval_avg(samples, self.block_started_at_ms),
-            block_remaining_ms: clock.block_remaining_ms,
-            workout_remaining_ms: clock.workout_remaining_ms,
-            target_zone: self
-                .momentary_target_at(ride_time)
-                .and_then(|target| target_zone_watts(target, &self.scale)),
+            block_remaining_ms,
+            workout_remaining_ms,
+            target_zone: if free_ride {
+                None
+            } else {
+                self.momentary_target_at(ride_time)
+                    .and_then(|target| target_zone_watts(target, &self.scale))
+            },
             // The ERG-02 band of the same resolved target: the one rule the
             // D1 fault decision reads, so gauge and notice cannot disagree.
-            tolerance_w: self
-                .plan
-                .block(self.block_index)
-                .and_then(|block| tolerance_w(block, &self.scale)),
+            tolerance_w: if free_ride {
+                None
+            } else {
+                self.plan
+                    .as_ref()
+                    .and_then(|plan| plan.block(self.block_index))
+                    .and_then(|block| tolerance_w(block, &self.scale))
+            },
             // The overview is the plan's profile: against the base FTP, so a
             // `% FTP` block keeps its height and zone while the scale steps.
-            overview: overview(&self.plan, self.scale.base(), self.scale.effective_ftp()),
-            graph: crate::live::live_graph(samples),
-            progress_permille: clock.progress_permille,
-            free_ride: false,
-            resistance_level: None,
+            overview: match self.plan.as_ref() {
+                Some(plan) => overview(plan, self.scale.base(), self.scale.effective_ftp()),
+                None => Vec::new(),
+            },
+            graph: if free_ride {
+                Vec::new()
+            } else {
+                crate::live::live_graph(samples)
+            },
+            progress_permille,
+            free_ride,
+            resistance_level: self.resistance_level,
             lead_in_remaining_ms,
             erg_regulates_on,
             notices: self
@@ -604,7 +662,12 @@ impl RunningWorkout {
     /// that became due on this poll (WKT-21). Every signal is raised once per
     /// interval: the tracker's once-only flags, not the caller, decide it.
     fn observe_signals(&mut self, ride_time: Millis) -> Vec<RideSignal> {
-        let Some(block) = self.plan.block(self.block_index) else {
+        let Some(plan) = self.plan.as_ref() else {
+            // A free ride has no plan and therefore no intervals: no
+            // countdown, boundary or workout-end signals (WKT-21, WKT-26).
+            return Vec::new();
+        };
+        let Some(block) = plan.block(self.block_index) else {
             return Vec::new();
         };
         let elapsed_in_block = ride_time
@@ -615,7 +678,7 @@ impl RunningWorkout {
             block_index: self.block_index,
             duration_s: block.duration_s,
             remaining_ms,
-            is_last_block: self.block_index + 1 >= self.plan.len(),
+            is_last_block: self.block_index + 1 >= plan.len(),
             suppressed: self.ride.suppresses_prompts(),
         })
     }
@@ -648,6 +711,12 @@ pub struct SessionHost {
     /// otherwise, so the no-capability host the slice tests build assumes the
     /// capability the shell checks for itself.
     simulation_supported: bool,
+    /// Whether the connected trainer accepts the manual SIM resistance write
+    /// (WKT-26, BE-22): a trainer without the resistance target keeps
+    /// recording a free ride, its resistance stat stays empty and
+    /// `set_resistance` is refused with the labelled reason. `true` until a
+    /// connect reports otherwise, like [`Self::simulation_supported`].
+    resistance_supported: bool,
     /// The device registry (DEV-05, BE-15): every device the app knows, with
     /// its state from the domain's single state machine, its role and its
     /// metrics. Empty when no device is connected.
@@ -727,6 +796,7 @@ impl SessionHost {
             erg_policy: ErgPolicy::default(),
             control_writes: ControlWrites::Writable,
             simulation_supported: true,
+            resistance_supported: true,
             devices: DeviceRegistry::new(),
             connection_log: Vec::new(),
             connection_cursors: ConnectionCursors::default(),
@@ -770,6 +840,7 @@ impl SessionHost {
             )
         };
         self.simulation_supported = capabilities.simulation;
+        self.resistance_supported = capabilities.resistance;
     }
 
     /// Whether the paired trainer accepts control writes (DEV-01).
@@ -1356,6 +1427,7 @@ impl SessionHost {
                 )
             };
             self.simulation_supported = capabilities.simulation;
+            self.resistance_supported = capabilities.resistance;
         }
 
         // Re-apply the last target (DEV-07, ERG-01): the setpoint target in
@@ -1655,7 +1727,7 @@ impl SessionHost {
                 let executed = writable.then_some(first_target);
                 self.running = Some(RunningWorkout {
                     ride,
-                    plan: selected.plan,
+                    plan: Some(selected.plan),
                     scale: selected.scale,
                     block_index: 0,
                     block_started_at_ms,
@@ -1663,11 +1735,12 @@ impl SessionHost {
                     last_executed: executed,
                     last_written: (writable && start_mode == ControlMode::Erg)
                         .then_some(first_target),
-                    workout_id: selected.template.id,
-                    name: selected.template.name,
-                    description: selected.template.description,
+                    workout_id: Some(selected.template.id),
+                    name: Some(selected.template.name),
+                    description: Some(selected.template.description),
                     start_mode,
                     start_mode_source,
+                    resistance_level: None,
                     repeat,
                     notice_book: NoticeBook::new(),
                     fault_cursor: 0,
@@ -1698,6 +1771,135 @@ impl SessionHost {
                 Err(error)
             }
         }
+    }
+
+    /// Start a free ride (WKT-26, BE-22): a session with no plan from the
+    /// Home entry — SIM with manual resistance and no target.
+    ///
+    /// The ride opens in SIM with one release through the port and, when the
+    /// trainer accepts resistance writes, the neutral baseline
+    /// [`RESISTANCE_DEFAULT_PERCENT`] through the port's resistance command.
+    /// No setpoint is written, ever: the setpoint machine stays idle and the
+    /// snapshot's `target_w` is `None`. Recording, gaps, the connection log
+    /// and `finish` run exactly as in a workout; the immutable header carries
+    /// `free_ride = true` with start mode SIM (source `override` — the free
+    /// ride chose SIM, it is not a workout's mode memory). A read-only or
+    /// absent trainer starts a record-only free ride: no release, no
+    /// resistance, no target.
+    ///
+    /// The WKT-17 mode memory is what a *workout* started in: a free ride
+    /// neither reads nor writes it. A workout started after the free ride was
+    /// finalised mints a new ride id — it never appends to the free ride. A
+    /// running ride refuses a second free ride; a pending selection is
+    /// dropped by starting the free ride.
+    pub fn start_free_ride(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+    ) -> Result<SessionSnapshot, AppError> {
+        if self.state == SessionState::Running {
+            return Err(wrong_state(self.state, "start a free ride"));
+        }
+        let ride_id = RideId::new(format!("ride-{}", ports.clock.epoch_millis()))?;
+        let mut ride = RideCore::open_with_mode(ports.clock, ride_id, ControlMode::Sim);
+        if let Some(reason) = self.control_writes.read_only_reason() {
+            ride = ride.read_only(reason);
+        }
+        let mut resistance_level = None;
+        if self.control_writes.accepts_writes() {
+            ride.start_free_sim(ports.trainer)?;
+            if self.resistance_supported {
+                let baseline = ResistancePercent::new(RESISTANCE_DEFAULT_PERCENT)?;
+                ride.set_resistance(ports.trainer, baseline)?;
+                resistance_level = Some(baseline.value());
+            }
+        }
+        let header = RideHeader::at_start(
+            ride.ride().clone(),
+            ports.clock.epoch_millis(),
+            self.settings.ftp,
+            self.settings.start_scale_n,
+            ControlMode::Sim,
+            StartModeSource::Override,
+        )
+        .with_free_ride()
+        .with_devices(self.ride_devices());
+        ride.open_record(ports.log, &header)?;
+        let scale = FtpScale::starting_at(self.settings.ftp, self.settings.start_scale_n);
+        let block_started_at_ms = ride.ride_time(ports.clock).as_millis();
+        let audio_notice = self.settings.audio_notice;
+        self.selected = None;
+        self.running = Some(RunningWorkout {
+            ride,
+            plan: None,
+            scale,
+            block_index: 0,
+            block_started_at_ms,
+            signal_tracker: SignalTracker::new(),
+            last_executed: None,
+            last_written: None,
+            workout_id: None,
+            name: None,
+            description: None,
+            start_mode: ControlMode::Sim,
+            start_mode_source: StartModeSource::Override,
+            resistance_level,
+            repeat: None,
+            notice_book: NoticeBook::new(),
+            fault_cursor: 0,
+            open_detection: None,
+            audio_notice,
+            pending_signals: Vec::new(),
+            reconnect: ReconnectLadder::new(),
+            reconnect_device: None,
+            reconnect_attempts: Vec::new(),
+        });
+        self.state = SessionState::Running;
+        self.connection_log.clear();
+        self.connection_persisted = 0;
+        self.connection_cursors =
+            ConnectionCursors::at_ride_start(self.devices.transitions().len());
+        let snapshot = self.snapshot(ports);
+        self.sync_connection_log(ports)?;
+        Ok(snapshot)
+    }
+
+    /// Set the manual SIM resistance of a running free ride (WKT-26, BE-22):
+    /// the value is validated to 0…=100 %, written through the port's
+    /// resistance command (`TrainerPort::set_resistance`) and shown from the
+    /// next snapshot as `live.resistance_level`. Refused — changing nothing —
+    /// before a ride, on a planned ride ([`AppError::NotAFreeRide`]), for a
+    /// value above 100 % and on a read-only trainer or a trainer without the
+    /// resistance target (the labelled reason). No target is written and no
+    /// ERG setpoint is touched.
+    pub fn set_resistance(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        percent: u8,
+    ) -> Result<SessionSnapshot, AppError> {
+        if self.state != SessionState::Running {
+            return Err(wrong_state(self.state, "set the resistance"));
+        }
+        let level = ResistancePercent::new(percent)?;
+        let Some(running) = self.running.as_mut() else {
+            return Err(wrong_state(self.state, "set the resistance"));
+        };
+        if !running.is_free_ride() {
+            return Err(AppError::NotAFreeRide);
+        }
+        if let Some(reason) = running.ride.read_only_reason() {
+            return Err(sb_ports::PortError::Unsupported(reason).into());
+        }
+        if !self.resistance_supported {
+            return Err(sb_ports::PortError::Unsupported(
+                sb_ports::MissingCharacteristic::TargetResistance.reason(),
+            )
+            .into());
+        }
+        running.ride.set_resistance(ports.trainer, level)?;
+        running.resistance_level = Some(level.value());
+        let snapshot = self.snapshot(ports);
+        self.sync_connection_log(ports)?;
+        Ok(snapshot)
     }
 
     /// The whole flow in one frame, with the live read model while running.
@@ -1800,22 +2002,26 @@ impl SessionHost {
                     erg_regulates_on,
                 );
                 let target_w = running.momentary_target_at(ride_time);
+                let planned = !running.is_free_ride();
                 SessionSnapshot {
                     state: SessionState::Running,
-                    workout_id: Some(running.workout_id.clone()),
-                    name: Some(running.name.clone()),
-                    description: Some(running.description.clone()),
-                    plan: Some(running.plan.clone()),
+                    workout_id: running.workout_id.clone(),
+                    name: running.name.clone(),
+                    description: running.description.clone(),
+                    plan: running.plan.clone(),
                     repeat: running.repeat,
-                    total_work_kj: running.plan.total_work_kj(&running.scale).ok(),
+                    total_work_kj: running
+                        .plan
+                        .as_ref()
+                        .and_then(|plan| plan.total_work_kj(&running.scale).ok()),
                     ride_id: Some(running.ride.ride().clone()),
                     elapsed_ms: ride_time.as_millis(),
                     paused: running.ride.is_paused(),
                     in_lead_in: running.ride.in_lead_in(),
                     target_w,
                     written_target_w: running.last_written,
-                    block_index: Some(running.block_index),
-                    block_count: running.plan.blocks.len(),
+                    block_index: planned.then_some(running.block_index),
+                    block_count: running.plan.as_ref().map_or(0, |plan| plan.blocks.len()),
                     setpoint: running.ride.setpoint().state(),
                     enforcing: running.ride.setpoint().is_enforcing(),
                     control_mode: running.ride.mode(),
@@ -1824,8 +2030,12 @@ impl SessionHost {
                     start_scale_percent: running.scale.start_percent(),
                     scale_percent: running.scale.percent(),
                     effective_ftp: running.scale.effective_ftp(),
-                    can_scale_up: !running.ride.is_paused() && running.scale.can_step_up(),
-                    can_scale_down: !running.ride.is_paused() && running.scale.can_step_down(),
+                    can_scale_up: planned
+                        && !running.ride.is_paused()
+                        && running.scale.can_step_up(),
+                    can_scale_down: planned
+                        && !running.ride.is_paused()
+                        && running.scale.can_step_down(),
                     live: Some(live),
                     devices: self.devices.entries().to_vec(),
                 }
@@ -1844,14 +2054,19 @@ impl SessionHost {
     pub fn current_plan(&self) -> Option<&Plan> {
         self.running
             .as_ref()
-            .map(|running| &running.plan)
+            .and_then(|running| running.plan.as_ref())
             .or_else(|| self.selected.as_ref().map(|selected| &selected.plan))
     }
 
     pub fn current_block(&self) -> Option<&Block> {
         self.running
             .as_ref()
-            .and_then(|running| running.plan.block(running.block_index))
+            .and_then(|running| {
+                running
+                    .plan
+                    .as_ref()
+                    .and_then(|plan| plan.block(running.block_index))
+            })
             .or_else(|| {
                 self.selected
                     .as_ref()
@@ -1904,7 +2119,9 @@ impl SessionHost {
         if running.ride.mode() == ControlMode::Erg && running.ride.control_enabled() {
             running.last_written = Some(resumed.target);
         }
-        running.last_executed = Some(resumed.target);
+        if running.plan.is_some() {
+            running.last_executed = Some(resumed.target);
+        }
         let at = running.ride.ride_time(ports.clock);
         let lead_in_ms = RESUME_LEAD_IN.as_millis() as u64;
         running.record_intervention(ports.log, at, InterventionKind::Resume { lead_in_ms })?;
@@ -1967,6 +2184,10 @@ impl SessionHost {
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "change the scale"));
         };
+        if running.is_free_ride() {
+            // A free ride has no plan, no target and no scale (WKT-29).
+            return Err(AppError::FreeRideHasNoPlan("no scale to step"));
+        }
         if running.ride.is_paused() {
             return Err(AppError::Domain(DomainError::RidePaused));
         }
@@ -1976,7 +2197,11 @@ impl SessionHost {
             let change = running.scale.step(delta);
             if change.changed {
                 let ride_time = running.ride.ride_time(ports.clock);
-                let Some(block) = running.plan.block(running.block_index) else {
+                let Some(block) = running
+                    .plan
+                    .as_ref()
+                    .and_then(|plan| plan.block(running.block_index))
+                else {
                     running.scale = previous;
                     return Err(DomainError::EmptyTemplate.into());
                 };
@@ -2036,7 +2261,11 @@ impl SessionHost {
             return Err(AppError::Domain(DomainError::RidePaused));
         }
         let next_index = running.block_index + 1;
-        let Some(block) = running.plan.block(next_index) else {
+        let Some(block) = running
+            .plan
+            .as_ref()
+            .and_then(|plan| plan.block(next_index))
+        else {
             return Err(AppError::NoNextBlock);
         };
         let target = running.scale.resolve_spec(&block.target)?.start();
@@ -2100,6 +2329,10 @@ impl SessionHost {
         };
         if running.ride.mode() == mode {
             return Ok(self.snapshot(ports));
+        }
+        if running.is_free_ride() {
+            // A free ride has no plan target: it stays in SIM (WKT-26).
+            return Err(AppError::FreeRideHasNoPlan("cannot switch to ERG"));
         }
         if mode == ControlMode::Sim && !simulation_supported {
             return Err(sb_ports::PortError::Unsupported(SIM_UNSUPPORTED_REASON).into());
@@ -2544,6 +2777,18 @@ impl<'a> WorkoutFlow<'a> {
         override_mode: Option<ControlMode>,
     ) -> Result<SessionSnapshot, AppError> {
         self.host.go_with_mode(&mut self.ports, override_mode)
+    }
+
+    /// See [`SessionHost::start_free_ride`]: a free ride with no plan in SIM
+    /// with manual resistance (WKT-26, BE-22).
+    pub fn start_free_ride(&mut self) -> Result<SessionSnapshot, AppError> {
+        self.host.start_free_ride(&mut self.ports)
+    }
+
+    /// See [`SessionHost::set_resistance`]: the free ride's manual SIM
+    /// resistance in percent (WKT-26, BE-22).
+    pub fn set_resistance(&mut self, percent: u8) -> Result<SessionSnapshot, AppError> {
+        self.host.set_resistance(&mut self.ports, percent)
     }
 
     pub fn snapshot(&mut self) -> SessionSnapshot {

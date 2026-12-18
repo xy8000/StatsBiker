@@ -21,11 +21,11 @@ use crate::db::{SqliteStore, db_error};
 
 const SELECT_HEADER: &str = "SELECT ride_id, schema_version, started_at_ms, base_ftp_w, \
      start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
-     start_mode_source FROM ride_headers WHERE ride_id = ?1";
+     start_mode_source, free_ride FROM ride_headers WHERE ride_id = ?1";
 
 const INSERT_HEADER: &str = "INSERT INTO ride_headers (ride_id, schema_version, started_at_ms, \
      base_ftp_w, start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
-     start_mode_source) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)";
+     start_mode_source, free_ride) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)";
 
 const INSERT_DEVICE: &str = "INSERT INTO ride_devices (ride_id, ordinal, device_id, device_name) \
      VALUES (?1, ?2, ?3, ?4)";
@@ -170,6 +170,7 @@ impl SqliteStore {
                     max_hr_bpm: row.get(8)?,
                     start_mode: row.get(9)?,
                     start_mode_source: row.get(10)?,
+                    free_ride: row.get(11)?,
                 })
             })
             .optional()
@@ -316,6 +317,7 @@ struct RawHeader {
     max_hr_bpm: Option<i64>,
     start_mode: String,
     start_mode_source: String,
+    free_ride: i64,
 }
 
 impl RawHeader {
@@ -345,6 +347,11 @@ impl RawHeader {
             .ok_or_else(|| corrupt("start_mode", &self.start_mode))?;
         let start_mode_source = StartModeSource::parse(&self.start_mode_source)
             .ok_or_else(|| corrupt("start_mode_source", &self.start_mode_source))?;
+        let free_ride = match self.free_ride {
+            0 => false,
+            1 => true,
+            other => return Err(corrupt("free_ride", other)),
+        };
         Ok(RideHeader {
             schema_version: RIDE_RECORD_SCHEMA_VERSION,
             ride_id,
@@ -357,6 +364,7 @@ impl RawHeader {
             max_hr_bpm,
             start_mode,
             start_mode_source,
+            free_ride,
             devices: Vec::new(),
         })
     }
@@ -759,6 +767,7 @@ fn record_hash(record: &RideRecord) -> String {
     h.opt_u8("max_hr", header.max_hr_bpm);
     h.str("start_mode", header.start_mode.as_str());
     h.str("start_mode_source", header.start_mode_source.as_str());
+    h.u64("free_ride", if header.free_ride { 1 } else { 0 });
     h.u64("device_count", header.devices.len() as u64);
     for device in &header.devices {
         h.str("device_id", device.device.as_str());
@@ -927,6 +936,7 @@ fn insert_header(tx: &Transaction<'_>, header: &RideHeader) -> Result<(), PortEr
             header.max_hr_bpm.map(i64::from),
             header.start_mode.as_str(),
             header.start_mode_source.as_str(),
+            if header.free_ride { 1 } else { 0 },
         ],
     )
     .map_err(db_error)?;

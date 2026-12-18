@@ -461,6 +461,22 @@ describe("summary interval table (WKT-23)", () => {
     expect(screen.querySelectorAll(".sb-screen-summary__stat")).toHaveLength(6);
     expect(screen.querySelectorAll("sb-zone-row")).toHaveLength(7);
   });
+
+  it("attaches neither the zone distribution nor the interval table on a free ride (WKT-26, BE-22)", async () => {
+    const dto: SummaryDto = {
+      ...withDto({ freeRide: true, zones: [], sweetSpot: null, intervals: [] })
+    };
+    const screen = await renderDto(dto);
+    expect(screen.querySelector(".sb-screen-summary__zones")).toBeNull();
+    expect(screen.querySelector("sb-zone-progress-bar")).toBeNull();
+    expect(screen.querySelectorAll("sb-zone-row")).toHaveLength(0);
+    expect(screen.querySelector("sb-zone-legend-item")).toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__sweet-spot")).toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__intervals")).toBeNull();
+    // The stats, graph, devices and sync blocks still render.
+    expect(screen.querySelectorAll(".sb-screen-summary__stat")).toHaveLength(6);
+    expect(screen.querySelector(".sb-screen-summary__graph")).not.toBeNull();
+  });
 });
 
 describe("summary ride graph (UI-16, WKT-23, style-guide §13)", () => {

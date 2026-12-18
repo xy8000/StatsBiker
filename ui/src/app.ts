@@ -47,6 +47,7 @@ import {
   sessionState,
   setControlMode,
   setTransport,
+  startFreeRide,
   stepScale,
   toErrorDto,
   type ErrorDto,
@@ -614,6 +615,31 @@ export class SbAppShell extends SbElement {
   }
 
   /**
+   * Free ride (WKT-26, BE-22): the Home entry calls `start_free_ride` — no
+   * plan, SIM with manual resistance and no target — then enters the workout
+   * route seeded with the running snapshot the command answers, exactly like
+   * GO. A refusal (e.g. a ride already running) lands in the error state.
+   */
+  private async runStartFreeRide(): Promise<void> {
+    if (this.#commandBusy) return;
+    const token = this.#bootToken;
+    this.#commandBusy = true;
+    try {
+      const snapshot = await startFreeRide();
+      if (token !== this.#bootToken || !this.#connected) return;
+      this.navigate("workout");
+      await Promise.resolve();
+      if (token === this.#bootToken && this.#mounted === "workout") {
+        SCREENS.workout.update(snapshot);
+      }
+    } catch (error: unknown) {
+      if (token === this.#bootToken) this.#fail(token, toErrorDto(error));
+    } finally {
+      this.#commandBusy = false;
+    }
+  }
+
+  /**
    * Run one ride-state command (`pause`, `resume`, `next_block`, `step_scale`,
    * `reopen_notice`) and hand its snapshot straight to the mounted workout
    * screen; the poll keeps running and its next answer agrees with the
@@ -777,6 +803,13 @@ export class SbAppShell extends SbElement {
       const mode: GoControlMode | undefined =
         controlMode === "erg" || controlMode === "sim" ? controlMode : undefined;
       void this.runGo(mode);
+      return;
+    }
+    if (this.#error === null && name === Home.HOME_ACTIONS.freeRide) {
+      // Free ride (WKT-26, BE-22): `start_free_ride` opens the SIM session
+      // with no plan and the workout route renders its snapshot — the Home
+      // action's `route: "workout"` is not followed without the command.
+      void this.runStartFreeRide();
       return;
     }
     if (this.#error === null && this.#mounted === "workout") {

@@ -18,10 +18,11 @@ use std::collections::VecDeque;
 use sb_domain::{
     ConnectionLogEntry, RideGap, RideHeader, RideId, RideIntervention, RideRecord, Sample,
 };
-use sb_domain::{DeviceId, DeviceState, Millis, SourceId, Watt};
+use sb_domain::{DeviceId, DeviceState, Millis, ResistancePercent, SourceId, Watt};
 use sb_ports::{
-    Ack, Capabilities, ClockPort, Committed, DiscoveredTrainer, Finalised, MissingCharacteristics,
-    PortError, READ_ONLY_TRAINER_REASON, RideLogPort, SampleTick, TrainerPort,
+    Ack, Capabilities, ClockPort, Committed, DiscoveredTrainer, Finalised, MissingCharacteristic,
+    MissingCharacteristics, PortError, READ_ONLY_TRAINER_REASON, RideLogPort, SampleTick,
+    TrainerPort,
 };
 
 pub use remembered::{InMemoryRememberedDevices, remembered_devices_port_contract};
@@ -46,6 +47,11 @@ pub struct FakeTrainer {
     /// Scripted `release` failures: the next `release()` returns the error
     /// without counting a release (WKT-18, §8.8 ERG → SIM refusal path).
     pub fail_next_release: Option<PortError>,
+    /// Every manual SIM resistance command the trainer accepted, in write
+    /// order (WKT-26, BE-22).
+    pub resistance_writes: Vec<ResistancePercent>,
+    /// A scripted `set_resistance` failure consumed by the next call.
+    pub fail_next_resistance: Option<PortError>,
     pub connected: Option<DeviceId>,
     pub state: Option<DeviceState>,
     /// Read-only sensors the fake advertises beside its trainer (DEV-02,
@@ -208,6 +214,22 @@ impl TrainerPort for FakeTrainer {
         }
         self.releases += 1;
         Ok(())
+    }
+
+    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
+        if let Some(error) = self.fail_next_resistance.take() {
+            return Err(error);
+        }
+        if !self.capabilities.control {
+            return Err(self.read_only_error());
+        }
+        if !self.capabilities.resistance {
+            return Err(PortError::Unsupported(
+                MissingCharacteristic::TargetResistance.reason(),
+            ));
+        }
+        self.resistance_writes.push(percent);
+        Ok(Ack { at: Millis::ZERO })
     }
 
     fn state(&self) -> DeviceState {

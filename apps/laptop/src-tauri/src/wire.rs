@@ -123,6 +123,13 @@ impl TrainerPort for NoTrainer {
         Err(no_trainer())
     }
 
+    fn set_resistance(
+        &mut self,
+        _percent: sb_domain::ResistancePercent,
+    ) -> Result<sb_ports::Ack, PortError> {
+        Err(no_trainer())
+    }
+
     fn state(&self) -> sb_domain::DeviceState {
         sb_domain::DeviceState::Closed
     }

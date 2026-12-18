@@ -499,9 +499,10 @@ impl Shell {
     // --- Read side ---------------------------------------------------------
 
     /// `home_state` (PLT-15, §8.6, WKT-20, DEV-11, WKT-26): the pre-selected
-    /// workout, the device lines of the registry (DEV-05, BE-15) and the
-    /// settings facts. Planned entries arrive with BE-24 and the free ride
-    /// with BE-22; until then those are empty/false.
+    /// workout, the device lines of the registry (DEV-05, BE-15), the
+    /// free-ride entry and the settings facts. Planned entries arrive with
+    /// BE-24 and the unfinished-ride banner with BE-27; a free ride is offered
+    /// whenever no ride runs (WKT-26, BE-22).
     pub fn home_state(&self) -> Result<HomeDto, ErrorDto> {
         let inner = self.lock();
         Ok(HomeDto {
@@ -509,7 +510,7 @@ impl Shell {
             planned_today: Vec::new(),
             devices: inner.device_lines(),
             unfinished_ride_id: None,
-            can_free_ride: false,
+            can_free_ride: inner.host.state() != SessionState::Running,
             ftp_is_default: inner.settings.ftp_is_default,
         })
     }
@@ -700,6 +701,46 @@ impl Shell {
         self.tick
             .start(Arc::downgrade(&self.inner), Arc::clone(&self.published));
         Ok(published)
+    }
+
+    /// `start_free_ride` (WKT-26, BE-22): the Home entry's free ride — no
+    /// plan, SIM with manual resistance and no target. Opens the ride record
+    /// (header `free_ride = true`, start mode SIM), publishes the running
+    /// snapshot and starts the 1 Hz tick thread exactly like `go`. The WKT-17
+    /// mode memory is what a workout started in: a free ride neither reads nor
+    /// writes it, and a workout started afterwards gets a new ride id.
+    pub fn start_free_ride(&self) -> Result<SessionStateDto, ErrorDto> {
+        let mut inner = self.lock();
+        let snapshot = {
+            let ShellInner {
+                runtime,
+                host,
+                ride_active,
+                ..
+            } = &mut *inner;
+            let started = {
+                let mut ports = session_ports(runtime);
+                host.start_free_ride(&mut ports)
+            };
+            let snapshot = started.map_err(|error| to_error(&error))?;
+            *ride_active = true;
+            session_state(&snapshot)
+        };
+        drop(inner);
+        let published = self.publish(snapshot);
+        self.tick
+            .start(Arc::downgrade(&self.inner), Arc::clone(&self.published));
+        Ok(published)
+    }
+
+    /// `set_resistance` (WKT-26, BE-22): the free ride's manual SIM resistance
+    /// in percent (0…=100), written through the trainer port's resistance
+    /// command and shown from the next snapshot as `live.resistanceLevel`. No
+    /// setpoint is written. Refused — changing nothing — on a planned ride, on
+    /// a read-only trainer, without the resistance capability or for a value
+    /// above 100 %.
+    pub fn set_resistance(&self, percent: u8) -> Result<SessionStateDto, ErrorDto> {
+        self.update_ride(|host, ports| host.set_resistance(ports, percent))
     }
 
     /// One tick of the 1 Hz loop (the exact code the thread runs): advance

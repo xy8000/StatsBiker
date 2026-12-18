@@ -82,7 +82,8 @@ fn the_whole_flow_runs_through_the_command_surface_over_the_simulator() {
     let (_dir, shell, clock) = world("primary", SLOW_TICK);
 
     // Home before pairing: the first starter is pre-selected, no device line
-    // yet, the FTP is still the 200 W default and no free ride is offered.
+    // yet, the FTP is still the 200 W default and the free ride is offered
+    // (WKT-26: it records with no device at all).
     let home = shell.home_state().expect("home reads");
     assert_eq!(
         home.preselected_id.as_deref(),
@@ -92,7 +93,7 @@ fn the_whole_flow_runs_through_the_command_surface_over_the_simulator() {
     assert!(home.planned_today.is_empty());
     assert!(home.devices.is_empty());
     assert_eq!(home.unfinished_ride_id, None);
-    assert!(!home.can_free_ride);
+    assert!(home.can_free_ride, "WKT-26: the free ride is offered");
     assert!(home.ftp_is_default);
 
     // Pairing is the precondition of the three-tap path over the simulator.
@@ -1577,6 +1578,13 @@ impl TrainerPort for SharedTrainer {
         self.0.lock().unwrap().release()
     }
 
+    fn set_resistance(
+        &mut self,
+        percent: sb_domain::ResistancePercent,
+    ) -> Result<sb_ports::Ack, PortError> {
+        self.0.lock().unwrap().set_resistance(percent)
+    }
+
     fn state(&self) -> sb_domain::DeviceState {
         self.0.lock().unwrap().state()
     }
@@ -1888,4 +1896,204 @@ fn source_priority_persists_and_switches_the_live_power_mid_ride() {
         ]
     );
     reopened.shutdown();
+}
+
+// --- BE-22: the free ride (WKT-26) -------------------------------------------
+
+/// WKT-26 / BE-22 over the simulator: the free ride opens a ride in SIM with
+/// manual resistance and no target, records samples, sets the resistance
+/// through the port, finalises once and summarises with no zones and no
+/// intervals; a workout started afterwards is a new ride with a new id and the
+/// mode memory is untouched.
+#[test]
+fn a_free_ride_records_and_finalises_once_and_a_workout_after_it_is_a_new_ride() {
+    let (dir, shell, clock) = world("free-ride", SLOW_TICK);
+    shell.pair_trainer(50).expect("the simulator pairs");
+
+    let running = shell.start_free_ride().expect("the free ride starts");
+    assert_eq!(running.state, "running");
+    let free_ride_id = running.ride_id.clone().expect("the free ride opens a ride");
+    assert_eq!(running.workout_id, None, "no plan, no workout id");
+    assert_eq!(running.name, None);
+    assert_eq!(running.plan, None);
+    assert_eq!(running.block_index, None);
+    assert_eq!(running.block_count, 0);
+    assert_eq!(running.target_w, None, "WKT-26: target_w stays None");
+    assert_eq!(running.written_target_w, None, "no setpoint write");
+    assert_eq!(running.control_mode, "sim");
+    assert!(!running.enforcing);
+    assert!(!running.can_scale_up && !running.can_scale_down);
+    assert!(shell.tick_thread_running(), "the 1 Hz thread runs");
+
+    let live = running
+        .live
+        .as_ref()
+        .expect("a running free ride has a readout");
+    assert!(live.free_ride);
+    assert_eq!(live.resistance_level, Some(0), "the neutral baseline");
+    assert_eq!(live.target_zone, None);
+    assert_eq!(live.tolerance_w, None);
+    assert!(live.overview.is_empty());
+    assert!(
+        live.graph.samples.is_empty(),
+        "WKT-26: no graph during the ride"
+    );
+    assert_eq!(live.progress_permille, 0);
+    assert_eq!(live.block_remaining_ms, 0);
+    assert_eq!(live.workout_remaining_ms, 0);
+
+    // Recording over the simulator: the free ride has no setpoint, so the
+    // samples carry cadence and heart rate.
+    assert_eq!(shell.pump(1).expect("first sample"), 1);
+    clock.advance_ms(1_000);
+    assert_eq!(shell.pump(1).expect("second sample"), 1);
+    let live = shell.session_state();
+    assert_eq!(live.samples, 2);
+    let readout = live.live.as_ref().expect("readout");
+    assert_eq!(readout.cadence_rpm, Some(90));
+    assert_eq!(readout.heart_rate_bpm, Some(140));
+    assert_eq!(readout.interval_avg.cadence_rpm, Some(90));
+    assert_eq!(live.target_w, None);
+
+    // The manual resistance goes through the port and back as the live stat.
+    let set = shell
+        .set_resistance(42)
+        .expect("the resistance is accepted");
+    assert_eq!(
+        set.live.as_ref().and_then(|live| live.resistance_level),
+        Some(42)
+    );
+    let refused = shell
+        .set_resistance(101)
+        .expect_err("101 % is outside the bounds");
+    assert!(
+        refused.message.contains("outside 0..=100"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(
+        shell
+            .session_state()
+            .live
+            .as_ref()
+            .and_then(|live| live.resistance_level),
+        Some(42),
+        "a refused setter changes nothing"
+    );
+
+    // Pause/resume like a workout, with no target write either way.
+    let paused = shell.pause().expect("pause freezes the clock");
+    assert!(paused.paused);
+    assert_eq!(paused.written_target_w, None);
+    let resumed = shell.resume().expect("resume runs the lead-in");
+    assert!(resumed.in_lead_in);
+    assert_eq!(resumed.written_target_w, None);
+
+    // Finish → summary of a free ride: no zones, no intervals, no Sweet Spot.
+    let summary = shell.finish_ride().expect("finish finalises the ride");
+    assert_eq!(summary.ride_id, free_ride_id);
+    assert!(summary.finalised);
+    assert!(summary.free_ride, "the summary says free ride");
+    assert!(summary.zones.is_empty(), "no zone distribution");
+    assert_eq!(summary.sweet_spot, None, "no Sweet Spot line");
+    assert!(summary.intervals.is_empty(), "no interval table");
+    assert_eq!(summary.avg_cadence_rpm, Some(90));
+    assert_eq!(summary.avg_heart_rate_bpm, Some(140));
+    assert_eq!(
+        summary.avg_power_w, None,
+        "no power target, no power source"
+    );
+    assert!(
+        !summary.graph.points.is_empty(),
+        "the graph comes from the record"
+    );
+    assert_eq!(summary.sync.len(), 1);
+    assert_eq!(
+        shell
+            .ride_summary()
+            .expect("ride_summary reads the stored ride"),
+        summary
+    );
+    assert_eq!(
+        shell.finish_ride().expect("a second finish is idempotent"),
+        summary
+    );
+    assert_eq!(shell.session_state().state, "idle");
+    wait_until(
+        || !shell.tick_thread_running(),
+        "the tick thread stops on finish",
+    );
+
+    // The stored record carries the free-ride flag, SIM and the samples.
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&RideId::new(free_ride_id.clone()).unwrap())
+        .expect("the record reads")
+        .expect("the free ride is stored");
+    assert!(record.header.free_ride);
+    assert_eq!(record.header.start_mode, ControlMode::Sim);
+    assert_eq!(record.header.start_mode_source, StartModeSource::Override);
+    assert_eq!(record.samples.len(), 2);
+    drop(shell);
+
+    // A restart: the mode memory is untouched (still ERG — a free ride is not
+    // a workout start), and the workout started now is a NEW ride.
+    let reopened = Shell::from_runtime(
+        runtime_in(&dir, Arc::new(ManualClock::new(EPOCH_MS + 61_000))),
+        SLOW_TICK,
+    )
+    .expect("reopen");
+    let home = reopened.home_state().expect("home reads");
+    assert!(home.can_free_ride);
+    let chosen = reopened
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose");
+    assert_eq!(
+        chosen.control_mode, "erg",
+        "the free ride wrote no mode memory"
+    );
+    let workout = reopened.go(None).expect("GO starts a workout");
+    let workout_id = workout.ride_id.clone().expect("the workout opens a ride");
+    assert_ne!(
+        workout_id, free_ride_id,
+        "WKT-26: a workout after a free ride starts a new ride, never appends"
+    );
+    assert_eq!(workout.control_mode, "erg");
+    let workout_summary = reopened.finish_ride().expect("finish the workout");
+    assert_eq!(workout_summary.ride_id, workout_id);
+    assert!(!workout_summary.free_ride);
+    assert_eq!(workout_summary.zones.len(), 7, "a planned ride is zoned");
+    assert!(
+        !workout_summary.intervals.is_empty(),
+        "a planned ride has intervals"
+    );
+}
+
+/// WKT-26 / BE-22 with no device connected at all: the free ride still opens
+/// and records nothing, its resistance stat is empty and the setter is refused
+/// with the no-device reason (DEV-05).
+#[test]
+fn a_free_ride_with_no_device_records_with_no_resistance_stat() {
+    let (_dir, shell, _clock) = world("free-ride-no-device", SLOW_TICK);
+    let running = shell.start_free_ride().expect("the free ride starts");
+    assert_eq!(running.control_mode, "sim");
+    assert_eq!(running.target_w, None);
+    let live = running.live.as_ref().expect("readout");
+    assert!(live.free_ride);
+    assert_eq!(
+        live.resistance_level, None,
+        "no device, no resistance write"
+    );
+    let refused = shell
+        .set_resistance(30)
+        .expect_err("no device accepts a resistance write");
+    assert!(
+        refused.message.contains("no device"),
+        "the no-device reason names the missing trainer: {}",
+        refused.message
+    );
+    let summary = shell.finish_ride().expect("the record-only ride finalises");
+    assert!(summary.free_ride);
+    assert!(summary.zones.is_empty());
+    assert!(summary.intervals.is_empty());
 }

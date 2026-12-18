@@ -8,9 +8,9 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use sb_domain::{DeviceId, DeviceState, Metric, Millis, SourceId, Watt};
+use sb_domain::{DeviceId, DeviceState, Metric, Millis, ResistancePercent, SourceId, Watt};
 use sb_ports::{
-    Ack, Capabilities, DiscoveredTrainer, MissingCharacteristics, PortError,
+    Ack, Capabilities, DiscoveredTrainer, MissingCharacteristic, MissingCharacteristics, PortError,
     READ_ONLY_TRAINER_REASON, SampleTick, TrainerPort,
 };
 
@@ -172,6 +172,9 @@ pub struct SimTrainer {
     state: DeviceState,
     target: Option<Watt>,
     writes: Vec<Watt>,
+    /// Every manual resistance command the trainer accepted, in write order
+    /// (WKT-26, BE-22): the free ride's `RESISTANCE n %` writes.
+    resistance_writes: Vec<ResistancePercent>,
     next_at_ms: i64,
     faults: VecDeque<Fault>,
     sensors: Vec<SimSensor>,
@@ -199,6 +202,7 @@ impl SimTrainer {
             state: DeviceState::Idle,
             target: None,
             writes: Vec::new(),
+            resistance_writes: Vec::new(),
             next_at_ms: 0,
             faults: VecDeque::new(),
             sensors: Vec::new(),
@@ -284,6 +288,12 @@ impl SimTrainer {
     /// single-writer assertions later log against.
     pub fn writes(&self) -> &[Watt] {
         &self.writes
+    }
+
+    /// Every accepted manual resistance command, in write order (WKT-26,
+    /// BE-22): empty until a free ride sets its resistance.
+    pub fn resistance_writes(&self) -> &[ResistancePercent] {
+        &self.resistance_writes
     }
 
     /// How many scripted faults are still queued.
@@ -447,6 +457,22 @@ impl TrainerPort for SimTrainer {
         }
         self.target = None;
         Ok(())
+    }
+
+    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
+        self.require_trainer()?;
+        if !self.capabilities.control {
+            return Err(self.read_only_error());
+        }
+        if !self.capabilities.resistance {
+            return Err(PortError::Unsupported(
+                MissingCharacteristic::TargetResistance.reason(),
+            ));
+        }
+        self.resistance_writes.push(percent);
+        Ok(Ack {
+            at: Millis::from_millis(self.next_at_ms),
+        })
     }
 
     fn state(&self) -> DeviceState {

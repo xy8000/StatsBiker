@@ -164,6 +164,7 @@ enum Command {
     Connect(DeviceId),
     RequestControl,
     SetTarget(Watt),
+    SetResistance(sb_domain::ResistancePercent),
     Release,
     Poll(Duration),
     Disconnect,
@@ -356,6 +357,26 @@ async fn handle(command: Command, worker: &mut Worker, state: &Arc<Mutex<DeviceS
                 Ok(()) => Reply::Unit,
                 Err(e) => Reply::Err(e),
             },
+            None => Reply::Err(no_trainer()),
+        },
+        Command::SetResistance(percent) => match worker.trainer_link() {
+            Some(link) => {
+                let Some(control) = link.kind.control_characteristic() else {
+                    return Reply::Err(read_only_error());
+                };
+                let payload = crate::encode_target_resistance(percent);
+                match link
+                    .peripheral
+                    .write(control, &payload, WriteType::WithResponse)
+                    .await
+                {
+                    Ok(()) => Reply::Ack,
+                    Err(e) => {
+                        set_state(state, DeviceState::Degraded);
+                        Reply::Err(bt_error(e))
+                    }
+                }
+            }
             None => Reply::Err(no_trainer()),
         },
         Command::Poll(wait) => match poll(worker, wait).await {
@@ -783,6 +804,14 @@ impl TrainerPort for BleTrainer {
     fn release(&mut self) -> Result<(), PortError> {
         match self.call(Command::Release) {
             Reply::Unit => Ok(()),
+            Reply::Err(e) => Err(e),
+            _ => Err(unexpected()),
+        }
+    }
+
+    fn set_resistance(&mut self, percent: sb_domain::ResistancePercent) -> Result<Ack, PortError> {
+        match self.call(Command::SetResistance(percent)) {
+            Reply::Ack => Ok(Ack { at: Millis::ZERO }),
             Reply::Err(e) => Err(e),
             _ => Err(unexpected()),
         }

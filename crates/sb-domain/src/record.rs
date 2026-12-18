@@ -150,6 +150,11 @@ pub struct RideHeader {
     pub start_mode: ControlMode,
     /// Where the start mode came from (WKT-17).
     pub start_mode_source: StartModeSource,
+    /// This ride is a free ride (WKT-26, BE-22): no plan, SIM with manual
+    /// resistance and no target. The stored record carries the fact itself,
+    /// so a summary computed without the executed plan still has no zones
+    /// and no interval rows.
+    pub free_ride: bool,
     /// The devices and their assigned roles (DEV-04, DATA-14).
     pub devices: Vec<RideDevice>,
 }
@@ -181,8 +186,16 @@ impl RideHeader {
             max_hr_bpm: None,
             start_mode,
             start_mode_source,
+            free_ride: false,
             devices: Vec::new(),
         }
+    }
+
+    /// Record the ride as a free ride (WKT-26, BE-22): no plan, SIM with
+    /// manual resistance and no target.
+    pub fn with_free_ride(mut self) -> Self {
+        self.free_ride = true;
+        self
     }
 
     pub fn with_devices(mut self, devices: Vec<RideDevice>) -> Self {

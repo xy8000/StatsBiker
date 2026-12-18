@@ -130,6 +130,22 @@ pub fn notice_action(
     state.0.notice_action(&notice_id, &action)
 }
 
+/// Start a free ride (WKT-26, BE-22): no plan, SIM with manual resistance.
+#[tauri::command]
+pub fn start_free_ride(state: State<'_, AppState>) -> Result<SessionStateDto, ErrorDto> {
+    state.0.start_free_ride()
+}
+
+/// Set the manual SIM resistance of a running free ride, percent 0…=100
+/// (WKT-26, BE-22).
+#[tauri::command]
+pub fn set_resistance(
+    state: State<'_, AppState>,
+    percent: u8,
+) -> Result<SessionStateDto, ErrorDto> {
+    state.0.set_resistance(percent)
+}
+
 #[tauri::command]
 pub fn finish_ride(state: State<'_, AppState>) -> Result<SummaryDto, ErrorDto> {
     state.0.finish_ride()

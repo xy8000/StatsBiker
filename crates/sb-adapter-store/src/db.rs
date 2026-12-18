@@ -71,6 +71,10 @@ const MIGRATIONS: &[Migration] = &[
         version: 8,
         sql: include_str!("../migrations/0008_ride_connection_log.sql"),
     },
+    Migration {
+        version: 9,
+        sql: include_str!("../migrations/0009_ride_header_free_ride.sql"),
+    },
 ];
 
 /// The local store's database handle.

@@ -187,6 +187,25 @@ export const go = (controlMode?: GoControlMode) =>
   invoke<SessionStateDto>("go", controlMode === undefined ? {} : { controlMode });
 
 /**
+ * Start a free ride (WKT-26, BE-22): the Home entry's session with no plan,
+ * running in SIM with manual resistance and no target. The shell opens the
+ * ride record, publishes the running snapshot (its live readout carries
+ * `freeRide: true` and the `resistanceLevel` stat) and starts the 1 Hz tick
+ * thread; the answer is that snapshot, seeded into the 04 Workout screen
+ * exactly like `go`.
+ */
+export const startFreeRide = () => invoke<SessionStateDto>("start_free_ride");
+
+/**
+ * Set the free ride's manual SIM resistance in percent (WKT-26, BE-22): the
+ * value is bounded 0…=100 and written through the trainer port's resistance
+ * command; the answer is the snapshot with the new `resistanceLevel`. No
+ * setpoint is written and a planned ride refuses it.
+ */
+export const setResistance = (percent: number) =>
+  invoke<SessionStateDto>("set_resistance", { percent });
+
+/**
  * Pause the running ride (LIVE-12): the core steps the target to a hard
  * 20 % and freezes the clock; the answer is the paused snapshot.
  */

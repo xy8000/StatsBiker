@@ -16,9 +16,9 @@ use std::time::Duration;
 
 use sb_domain::{
     AttemptOutcome, ControlMode, DeviceId, Fault, FaultClass, FaultContext, FaultEvent,
-    FaultMonitor, FaultUpdate, GapTracker, Millis, Pause, PauseEvent, PowerSample, Resume, RideGap,
-    RideHeader, RideId, RideLog, Sample, SetpointMachine, SetpointState, Target, Watt,
-    stepped_down,
+    FaultMonitor, FaultUpdate, GapTracker, Millis, Pause, PauseEvent, PowerSample,
+    ResistancePercent, Resume, RideGap, RideHeader, RideId, RideLog, Sample, SetpointMachine,
+    SetpointState, Target, Watt, stepped_down,
 };
 use sb_ports::{ClockPort, PortError, RideLogPort, TrainerPort};
 
@@ -210,6 +210,35 @@ impl RideCore {
         // recoverable and runs the ladder.
         self.control_ready = true;
         self.mode = ControlMode::Sim;
+        Ok(())
+    }
+
+    /// Start a free ride in SIM (WKT-26, BE-22): no plan and no target — one
+    /// release makes the trainer follow simulation with a manual resistance
+    /// instead of an ERG setpoint. The setpoint machine stays idle, so no
+    /// target exists and no `set_target` is ever made for this ride.
+    pub fn start_free_sim(&mut self, trainer: &mut dyn TrainerPort) -> Result<(), AppError> {
+        trainer.release()?;
+        self.retry_due = None;
+        self.control_ready = true;
+        self.mode = ControlMode::Sim;
+        Ok(())
+    }
+
+    /// Write the manual SIM resistance (WKT-26, BE-22) through the port. A
+    /// read-only trainer refuses with its labelled reason before the port is
+    /// called. The accepted value is the caller's to keep as the ride's
+    /// displayed resistance stat.
+    pub fn set_resistance(
+        &mut self,
+        trainer: &mut dyn TrainerPort,
+        percent: ResistancePercent,
+    ) -> Result<(), AppError> {
+        if let Some(reason) = self.read_only_reason {
+            return Err(PortError::Unsupported(reason).into());
+        }
+        trainer.set_resistance(percent)?;
+        self.control_ready = true;
         Ok(())
     }
 
@@ -661,10 +690,13 @@ impl RideCore {
             }
             return Ok(paused.applied);
         }
-        let current = self
-            .setpoint
-            .target()
-            .ok_or(sb_domain::DomainError::NoActiveTarget)?;
+        let current = match self.setpoint.target() {
+            Some(target) => target,
+            // A free ride in SIM has no target at all (WKT-26): the clock
+            // freezes and prompts are suppressed with nothing to step down.
+            None if self.mode != ControlMode::Erg => Watt::saturating(0),
+            None => return Err(sb_domain::DomainError::NoActiveTarget.into()),
+        };
         let mut pause = self.pause.clone();
         let paused = pause.on_pause(current);
         let mut setpoint = self.setpoint.clone();

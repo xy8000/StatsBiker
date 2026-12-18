@@ -37,6 +37,8 @@ pub mod ftms {
 
     /// FTMS op codes the product uses.
     pub const OP_REQUEST_CONTROL: u8 = 0x00;
+    /// Set Target Resistance Level (WKT-26, BE-22): the manual SIM resistance.
+    pub const OP_SET_TARGET_RESISTANCE: u8 = 0x04;
     pub const OP_SET_TARGET_POWER: u8 = 0x05;
     pub const OP_STOP: u8 = 0x08;
 
@@ -145,6 +147,15 @@ pub fn parse_indoor_bike_data(bytes: &[u8]) -> Option<(Option<u8>, Option<u16>)>
 pub fn encode_target_power(watts: u16) -> [u8; 3] {
     let [lo, hi] = (watts as i16).to_le_bytes();
     [ftms::OP_SET_TARGET_POWER, lo, hi]
+}
+
+/// The FTMS Set Target Resistance Level write (opcode `0x04`): the manual
+/// SIM resistance of a free ride (WKT-26, BE-22). The wire unit is tenths of
+/// a percent (FTMS 1.0.1 §4.16.2.5), so 42 % is `0x01A4` little-endian.
+pub fn encode_target_resistance(percent: sb_domain::ResistancePercent) -> [u8; 3] {
+    let tenths = u16::from(percent.value()) * 10;
+    let [lo, hi] = tenths.to_le_bytes();
+    [ftms::OP_SET_TARGET_RESISTANCE, lo, hi]
 }
 
 /// The three BLE sensor services and their measurement payloads (DEV-02,
@@ -560,6 +571,15 @@ impl sb_ports::TrainerPort for NoRadio {
         ))
     }
 
+    fn set_resistance(
+        &mut self,
+        _percent: sb_domain::ResistancePercent,
+    ) -> Result<sb_ports::Ack, sb_ports::PortError> {
+        Err(sb_ports::PortError::Unavailable(
+            "this build has no BLE adapter",
+        ))
+    }
+
     fn state(&self) -> sb_domain::DeviceState {
         sb_domain::DeviceState::Closed
     }
@@ -584,6 +604,17 @@ mod tests {
     fn target_power_is_little_endian_op_0x05() {
         assert_eq!(encode_target_power(200), [0x05, 0xC8, 0x00]);
         assert_eq!(encode_target_power(40), [0x05, 0x28, 0x00]);
+    }
+
+    #[test]
+    fn target_resistance_is_tenths_of_a_percent_op_0x04() {
+        let subject =
+            |value| encode_target_resistance(sb_domain::ResistancePercent::new(value).unwrap());
+        // 0 % is the neutral baseline a free ride starts at, 42 % is 420
+        // tenths, 100 % is the top of the domain range.
+        assert_eq!(subject(0), [0x04, 0x00, 0x00]);
+        assert_eq!(subject(42), [0x04, 0xA4, 0x01]);
+        assert_eq!(subject(100), [0x04, 0xE8, 0x03]);
     }
 
     #[test]

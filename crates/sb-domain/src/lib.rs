@@ -26,6 +26,7 @@ pub mod pause;
 pub mod plan;
 pub mod reconnect;
 pub mod record;
+pub mod resistance;
 pub mod ride;
 pub mod scale;
 pub mod setpoint;
@@ -67,6 +68,9 @@ pub use reconnect::{
 pub use record::{
     DeviceRole, EndedBy, InterventionKind, RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideHeader,
     RideIntervention, RideRecord, StartModeSource,
+};
+pub use resistance::{
+    RESISTANCE_DEFAULT_PERCENT, RESISTANCE_MAX_PERCENT, RESISTANCE_MIN_PERCENT, ResistancePercent,
 };
 pub use ride::{Committed, Millis, RideId, RideLog, Sample};
 pub use scale::{

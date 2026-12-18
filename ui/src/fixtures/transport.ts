@@ -20,6 +20,7 @@ import pairedFixture from "../../tests/fixtures/paired.json";
 import preRideCheckFixture from "../../tests/fixtures/pre-ride-check.json";
 import saveSettingsFixture from "../../tests/fixtures/save-settings.json";
 import sessionStateFixture from "../../tests/fixtures/session-state.json";
+import sessionStateFreeFixture from "../../tests/fixtures/session-state-free.json";
 import sessionStateNoticeFixture from "../../tests/fixtures/session-state-notice.json";
 import sessionStatePausedFixture from "../../tests/fixtures/session-state-paused.json";
 import sessionStateResumingFixture from "../../tests/fixtures/session-state-resuming.json";
@@ -31,7 +32,7 @@ import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import type { ErrorDto, SessionStateDto, Transport } from "../ipc";
 
 /** The fixture sets a `?fixture=` value may name. */
-export const FIXTURE_SETS = ["default", "notice", "standing", "paused", "resuming", "tones"] as const;
+export const FIXTURE_SETS = ["default", "notice", "standing", "paused", "resuming", "tones", "free"] as const;
 
 export type FixtureSetName = (typeof FIXTURE_SETS)[number];
 
@@ -70,6 +71,11 @@ function fixtureSet(session: unknown): Readonly<Record<string, unknown>> {
     step_scale: session,
     set_control_mode: session,
     notice_action: session,
+    // The free ride (WKT-26, BE-22): the command opens the free-ride session
+    // and answers its snapshot; the resistance setter answers the same
+    // session shape (the harness does not advance state).
+    start_free_ride: sessionStateFreeFixture,
+    set_resistance: sessionStateFreeFixture,
     finish_ride: summaryFixture
   };
 }
@@ -98,7 +104,10 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   // carries one interval's `countdownStart` and its `intervalBoundary`, so the
   // tones e2e proves the poll → tone wiring in a real browser (4 short beeps
   // then the long boundary beep, each signal consumed once).
-  tones: fixtureSet(sessionStateTonesFixture)
+  tones: fixtureSet(sessionStateTonesFixture),
+  // The free ride (WKT-26, BE-22): a session with no plan, SIM with manual
+  // resistance — the `?route=workout&fixture=free` dev harness and e2e set.
+  free: fixtureSet(sessionStateFreeFixture)
 };
 
 export function isFixtureSetName(value: string): value is FixtureSetName {

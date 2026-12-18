@@ -33,6 +33,9 @@ pub enum DomainError {
     #[error("percent target must be 0..=250 % of FTP")]
     PercentOutOfRange(u16),
 
+    #[error("manual resistance {0} % is outside 0..=100 %")]
+    ResistanceOutOfRange(u16),
+
     #[error("workout id is empty")]
     EmptyWorkoutId,
 
