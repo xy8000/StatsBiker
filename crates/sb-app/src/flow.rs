@@ -914,9 +914,6 @@ impl SessionHost {
                         running.ride.write_target(ports.trainer, target, ride_time)
                     {
                         running.scale = previous;
-                        if let Some(previous_target) = running.last_written {
-                            running.ride.restore_target_after_refusal(previous_target);
-                        }
                         return Err(error);
                     }
                     running.last_written = Some(target);
@@ -962,9 +959,6 @@ impl SessionHost {
         let ride_time = running.ride.ride_time(ports.clock);
         if running.ride.mode() == ControlMode::Erg {
             if let Err(error) = running.ride.write_target(ports.trainer, target, ride_time) {
-                if let Some(previous_target) = running.last_written {
-                    running.ride.restore_target_after_refusal(previous_target);
-                }
                 return Err(error);
             }
         }
