@@ -52,6 +52,105 @@ pub enum Fault {
     PermissionLoss,
 }
 
+/// What a simulated sensor reports (DEV-02, BE-13).
+///
+/// The simulator advertises it beside the trainer, discovers it read-only and
+/// delivers its reading through `poll_sample` under
+/// `SourceId(sensor, metric)` — so the sensor path runs in CI with no radio.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SimSensorKind {
+    /// Heart rate strap: `SourceId(sensor, HeartRate)`.
+    HeartRate { bpm: u8 },
+    /// Cycling power meter: `SourceId(sensor, Power)`.
+    Power { watts: u16 },
+    /// Cycling speed and cadence sensor: alternating
+    /// `SourceId(sensor, Cadence)` and `SourceId(sensor, Speed)` ticks.
+    SpeedCadence { cadence_rpm: u8, speed_kmh: u16 },
+}
+
+impl SimSensorKind {
+    fn name(self) -> &'static str {
+        match self {
+            Self::HeartRate { .. } => "Sim Heart Rate",
+            Self::Power { .. } => "Sim Power",
+            Self::SpeedCadence { .. } => "Sim Speed & Cadence",
+        }
+    }
+
+    /// A sensor is read-only: `control` is false on every kind.
+    fn capabilities(self) -> Capabilities {
+        match self {
+            Self::HeartRate { .. } => Capabilities::default(),
+            Self::Power { .. } => Capabilities {
+                power: true,
+                ..Capabilities::default()
+            },
+            Self::SpeedCadence { .. } => Capabilities {
+                cadence: true,
+                ..Capabilities::default()
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct SimSensor {
+    id: DeviceId,
+    kind: SimSensorKind,
+    connected: bool,
+    /// Speed/cadence sensors emit two ticks; this picks the next one.
+    cadence_next: bool,
+}
+
+impl SimSensor {
+    fn tick(&mut self, at: Millis) -> SampleTick {
+        match self.kind {
+            SimSensorKind::HeartRate { bpm } => SampleTick {
+                source: SourceId::new(self.id.clone(), Metric::HeartRate),
+                at,
+                power: None,
+                cadence_rpm: None,
+                heart_rate_bpm: Some(bpm),
+                speed_kmh: None,
+            },
+            SimSensorKind::Power { watts } => SampleTick {
+                source: SourceId::new(self.id.clone(), Metric::Power),
+                at,
+                power: Some(Watt::saturating(watts)),
+                cadence_rpm: None,
+                heart_rate_bpm: None,
+                speed_kmh: None,
+            },
+            SimSensorKind::SpeedCadence {
+                cadence_rpm,
+                speed_kmh,
+            } => {
+                if self.cadence_next {
+                    self.cadence_next = false;
+                    SampleTick {
+                        source: SourceId::new(self.id.clone(), Metric::Cadence),
+                        at,
+                        power: None,
+                        cadence_rpm: Some(cadence_rpm),
+                        heart_rate_bpm: None,
+                        speed_kmh: None,
+                    }
+                } else {
+                    self.cadence_next = true;
+                    SampleTick {
+                        source: SourceId::new(self.id.clone(), Metric::Speed),
+                        at,
+                        power: None,
+                        cadence_rpm: None,
+                        heart_rate_bpm: None,
+                        speed_kmh: Some(speed_kmh),
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// A deterministic trainer behind [`TrainerPort`].
 ///
 /// Construction is the only place configuration happens; a running simulator
@@ -68,6 +167,9 @@ pub struct SimTrainer {
     writes: Vec<Watt>,
     next_at_ms: i64,
     faults: VecDeque<Fault>,
+    sensors: Vec<SimSensor>,
+    trainer_connected: bool,
+    next_source: usize,
 }
 
 impl SimTrainer {
@@ -90,6 +192,9 @@ impl SimTrainer {
             writes: Vec::new(),
             next_at_ms: 0,
             faults: VecDeque::new(),
+            sensors: Vec::new(),
+            trainer_connected: false,
+            next_source: 0,
         }
     }
 
@@ -126,6 +231,18 @@ impl SimTrainer {
         self
     }
 
+    /// Advertise one sensor beside the trainer (DEV-02, BE-13). It is
+    /// discovered read-only and connects independently of the trainer.
+    pub fn with_sensor(mut self, id: impl Into<String>, kind: SimSensorKind) -> Self {
+        self.sensors.push(SimSensor {
+            id: DeviceId::new(id),
+            kind,
+            connected: false,
+            cadence_next: true,
+        });
+        self
+    }
+
     /// Queue one more fault while the simulator is running: a test can let the
     /// link stay healthy for a while and then script a drop (BE-10).
     pub fn script_fault(&mut self, fault: Fault) {
@@ -149,11 +266,25 @@ impl SimTrainer {
     }
 
     fn require_ready(&self) -> Result<(), PortError> {
-        if self.state == DeviceState::Ready {
+        if self.state == DeviceState::Ready && self.any_connected() {
             Ok(())
         } else {
             Err(PortError::Disconnected("sim: not connected".into()))
         }
+    }
+
+    /// Reads need any ready link; writes need the trainer link only.
+    fn require_trainer(&self) -> Result<(), PortError> {
+        self.require_ready()?;
+        if self.trainer_connected {
+            Ok(())
+        } else {
+            Err(PortError::Disconnected("sim: no trainer connected".into()))
+        }
+    }
+
+    fn any_connected(&self) -> bool {
+        self.trainer_connected || self.sensors.iter().any(|sensor| sensor.connected)
     }
 
     fn pop_poll_fault(&mut self) -> Option<Fault> {
@@ -161,6 +292,45 @@ impl SimTrainer {
             return None;
         }
         self.faults.pop_front()
+    }
+
+    /// The next reading in the deterministic round-robin over the connected
+    /// devices: the trainer first, then the sensors in the order they were
+    /// configured. With no sensor connected this is always the trainer tick.
+    fn next_tick(&mut self, at: Millis) -> Option<SampleTick> {
+        let active = usize::from(self.trainer_connected)
+            + self
+                .sensors
+                .iter()
+                .filter(|sensor| sensor.connected)
+                .count();
+        if active == 0 {
+            return None;
+        }
+        let slot = self.next_source % active;
+        self.next_source = (slot + 1) % active;
+
+        let mut index = 0usize;
+        if self.trainer_connected {
+            if index == slot {
+                return Some(SampleTick {
+                    source: SourceId::new(self.id.clone(), Metric::Power),
+                    at,
+                    power: self.target,
+                    cadence_rpm: Some(self.cadence_rpm),
+                    heart_rate_bpm: Some(self.heart_rate_bpm),
+                    speed_kmh: None,
+                });
+            }
+            index += 1;
+        }
+        for sensor in self.sensors.iter_mut().filter(|sensor| sensor.connected) {
+            if index == slot {
+                return Some(sensor.tick(at));
+            }
+            index += 1;
+        }
+        None
     }
 }
 
@@ -172,13 +342,22 @@ impl Default for SimTrainer {
 
 impl TrainerPort for SimTrainer {
     fn scan(&mut self, _timeout: Duration) -> Result<Vec<DiscoveredTrainer>, PortError> {
-        // Deterministic: no sleeping for the scan window, one advertised trainer.
+        // Deterministic: no sleeping for the scan window, one advertised trainer
+        // followed by the configured sensors.
         self.state = DeviceState::Idle;
-        Ok(vec![DiscoveredTrainer {
+        let mut found = vec![DiscoveredTrainer {
             id: self.id.clone(),
             name: self.name.clone(),
             controllable: self.capabilities.control,
-        }])
+        }];
+        for sensor in &self.sensors {
+            found.push(DiscoveredTrainer {
+                id: sensor.id.clone(),
+                name: sensor.kind.name().into(),
+                controllable: false,
+            });
+        }
+        Ok(found)
     }
 
     fn connect(&mut self, id: &DeviceId) -> Result<Capabilities, PortError> {
@@ -187,18 +366,27 @@ impl TrainerPort for SimTrainer {
             self.state = DeviceState::Lost;
             return Err(PortError::Disconnected("sim: connect failed".into()));
         }
-        if *id != self.id {
-            self.state = DeviceState::Lost;
-            return Err(PortError::NotFound(id.to_string()));
+        if *id == self.id {
+            self.state = DeviceState::Ready;
+            self.trainer_connected = true;
+            self.target = None;
+            self.next_at_ms = 0;
+            return Ok(self.capabilities);
         }
-        self.state = DeviceState::Ready;
-        self.target = None;
-        self.next_at_ms = 0;
-        Ok(self.capabilities)
+        if let Some(sensor) = self.sensors.iter_mut().find(|sensor| sensor.id == *id) {
+            // A sensor connects independently of the trainer: the trainer link,
+            // its target and its sample clock stay as they are.
+            sensor.connected = true;
+            sensor.cadence_next = true;
+            self.state = DeviceState::Ready;
+            return Ok(sensor.kind.capabilities());
+        }
+        self.state = DeviceState::Lost;
+        Err(PortError::NotFound(id.to_string()))
     }
 
     fn request_control(&mut self) -> Result<(), PortError> {
-        self.require_ready()?;
+        self.require_trainer()?;
         if !self.capabilities.control {
             return Err(PortError::Unsupported("no FTMS control point"));
         }
@@ -206,7 +394,7 @@ impl TrainerPort for SimTrainer {
     }
 
     fn set_target(&mut self, target: Watt) -> Result<Ack, PortError> {
-        self.require_ready()?;
+        self.require_trainer()?;
         if !self.capabilities.control {
             return Err(PortError::Rejected {
                 code: 1,
@@ -221,7 +409,7 @@ impl TrainerPort for SimTrainer {
     }
 
     fn release(&mut self) -> Result<(), PortError> {
-        self.require_ready()?;
+        self.require_trainer()?;
         self.target = None;
         Ok(())
     }
@@ -256,13 +444,10 @@ impl TrainerPort for SimTrainer {
                 }
             }
         }
-        let tick = SampleTick {
-            source: SourceId::new(self.id.clone(), Metric::Power),
-            at: Millis::from_millis(self.next_at_ms),
-            power: self.target,
-            cadence_rpm: Some(self.cadence_rpm),
-            heart_rate_bpm: Some(self.heart_rate_bpm),
-        };
+        let at = Millis::from_millis(self.next_at_ms);
+        let tick = self
+            .next_tick(at)
+            .ok_or_else(|| PortError::Disconnected("sim: not connected".into()))?;
         self.next_at_ms = self.next_at_ms.saturating_add(SAMPLE_INTERVAL_MS);
         Ok(Some(tick))
     }
@@ -270,6 +455,11 @@ impl TrainerPort for SimTrainer {
     fn disconnect(&mut self) -> Result<(), PortError> {
         self.state = DeviceState::Closed;
         self.target = None;
+        self.trainer_connected = false;
+        self.next_source = 0;
+        for sensor in &mut self.sensors {
+            sensor.connected = false;
+        }
         Ok(())
     }
 }
@@ -541,5 +731,161 @@ mod tests {
         assert_eq!(sim.poll_sample(Duration::ZERO).unwrap(), None);
         let tick = sim.poll_sample(Duration::ZERO).unwrap().unwrap();
         assert_eq!(tick.at, Millis::from_millis(SAMPLE_INTERVAL_MS));
+    }
+
+    #[test]
+    fn scan_advertises_configured_sensors_behind_the_trainer_and_read_only() {
+        let mut sim = SimTrainer::new()
+            .with_sensor("sim-hr", SimSensorKind::HeartRate { bpm: 152 })
+            .with_sensor("sim-power", SimSensorKind::Power { watts: 240 });
+        let found = sim.scan(Duration::ZERO).unwrap();
+        assert_eq!(found.len(), 3, "the trainer, the strap and the power meter");
+        assert_eq!(found[0].id, DeviceId::new(DEFAULT_DEVICE_ID));
+        assert!(found[0].controllable);
+        assert_eq!(found[1].id, DeviceId::new("sim-hr"));
+        assert_eq!(found[1].name, "Sim Heart Rate");
+        assert!(!found[1].controllable);
+        assert_eq!(found[2].id, DeviceId::new("sim-power"));
+        assert_eq!(found[2].name, "Sim Power");
+        assert!(!found[2].controllable);
+    }
+
+    #[test]
+    fn a_sensor_connects_beside_the_trainer_and_takes_no_setpoint() {
+        let mut sim =
+            SimTrainer::new().with_sensor("sim-hr", SimSensorKind::HeartRate { bpm: 152 });
+        connected(&mut sim);
+        sim.set_target(watt(200)).unwrap();
+
+        let caps = sim.connect(&DeviceId::new("sim-hr")).unwrap();
+        assert!(!caps.control, "a sensor is read-only");
+        assert!(!caps.simulation);
+        assert_eq!(sim.state(), DeviceState::Ready);
+
+        // The trainer link is untouched: target, control and writes stand.
+        assert_eq!(sim.target(), Some(watt(200)));
+        sim.request_control().unwrap();
+        sim.set_target(watt(210)).unwrap();
+        assert_eq!(sim.writes(), &[watt(200), watt(210)]);
+
+        // The devices are served round-robin, each under its own
+        // SourceId(device, metric).
+        let trainer_tick = sim.poll_sample(Duration::ZERO).unwrap().unwrap();
+        assert_eq!(
+            trainer_tick.source,
+            SourceId::new(DeviceId::new(DEFAULT_DEVICE_ID), Metric::Power)
+        );
+        assert_eq!(trainer_tick.power, Some(watt(210)));
+        assert_eq!(trainer_tick.speed_kmh, None);
+
+        let strap_tick = sim.poll_sample(Duration::ZERO).unwrap().unwrap();
+        assert_eq!(
+            strap_tick.source,
+            SourceId::new(DeviceId::new("sim-hr"), Metric::HeartRate)
+        );
+        assert_eq!(strap_tick.heart_rate_bpm, Some(152));
+        assert_eq!(strap_tick.power, None);
+        assert_eq!(strap_tick.cadence_rpm, None);
+        assert_eq!(strap_tick.speed_kmh, None);
+    }
+
+    #[test]
+    fn a_sensor_only_session_reads_without_a_trainer_and_refuses_targets() {
+        let mut sim = SimTrainer::new()
+            .with_sensor("sim-hr", SimSensorKind::HeartRate { bpm: 152 })
+            .with_sensor(
+                "sim-csc",
+                SimSensorKind::SpeedCadence {
+                    cadence_rpm: 88,
+                    speed_kmh: 34,
+                },
+            );
+        let found = sim.scan(Duration::ZERO).unwrap();
+        assert!(!sim.connect(&found[1].id).unwrap().control);
+        assert!(!sim.connect(&found[2].id).unwrap().control);
+        assert_eq!(sim.state(), DeviceState::Ready);
+
+        assert!(matches!(
+            sim.request_control(),
+            Err(PortError::Disconnected(_))
+        ));
+        assert!(matches!(
+            sim.set_target(watt(200)),
+            Err(PortError::Disconnected(_))
+        ));
+        assert!(sim.writes().is_empty(), "a sensor accepts no setpoint");
+
+        // Strap, CSC cadence, strap, CSC speed: the CSC alternates its two
+        // metrics through `Metric::Cadence` and `Metric::Speed`.
+        let ticks: Vec<SampleTick> = (0..4)
+            .map(|_| sim.poll_sample(Duration::ZERO).unwrap().unwrap())
+            .collect();
+        assert_eq!(
+            ticks[0].source,
+            SourceId::new(DeviceId::new("sim-hr"), Metric::HeartRate)
+        );
+        assert_eq!(
+            ticks[1].source,
+            SourceId::new(DeviceId::new("sim-csc"), Metric::Cadence)
+        );
+        assert_eq!(ticks[1].cadence_rpm, Some(88));
+        assert_eq!(ticks[1].speed_kmh, None);
+        assert_eq!(
+            ticks[2].source,
+            SourceId::new(DeviceId::new("sim-hr"), Metric::HeartRate)
+        );
+        assert_eq!(
+            ticks[3].source,
+            SourceId::new(DeviceId::new("sim-csc"), Metric::Speed)
+        );
+        assert_eq!(ticks[3].speed_kmh, Some(34));
+        assert_eq!(ticks[3].cadence_rpm, None);
+    }
+
+    #[test]
+    fn a_power_meter_reads_as_power_under_its_own_source() {
+        let mut sim =
+            SimTrainer::new().with_sensor("sim-power", SimSensorKind::Power { watts: 240 });
+        let found = sim.scan(Duration::ZERO).unwrap();
+        let caps = sim.connect(&found[1].id).unwrap();
+        assert!(caps.power);
+        assert!(!caps.control);
+
+        let tick = sim.poll_sample(Duration::ZERO).unwrap().unwrap();
+        assert_eq!(
+            tick.source,
+            SourceId::new(DeviceId::new("sim-power"), Metric::Power)
+        );
+        assert_eq!(tick.power, Some(watt(240)));
+        assert_eq!(tick.cadence_rpm, None);
+        assert_eq!(tick.heart_rate_bpm, None);
+    }
+
+    #[test]
+    fn disconnect_closes_the_trainer_and_the_sensors_together() {
+        let mut sim =
+            SimTrainer::new().with_sensor("sim-hr", SimSensorKind::HeartRate { bpm: 152 });
+        connected(&mut sim);
+        sim.connect(&DeviceId::new("sim-hr")).unwrap();
+        sim.disconnect().unwrap();
+
+        assert_eq!(sim.state(), DeviceState::Closed);
+        assert!(matches!(
+            sim.poll_sample(Duration::ZERO),
+            Err(PortError::Disconnected(_))
+        ));
+
+        // After the disconnect only the strap comes back: no trainer, so the
+        // trainer commands stay refused and only the strap's ticks arrive.
+        sim.connect(&DeviceId::new("sim-hr")).unwrap();
+        assert!(matches!(
+            sim.set_target(watt(200)),
+            Err(PortError::Disconnected(_))
+        ));
+        let tick = sim.poll_sample(Duration::ZERO).unwrap().unwrap();
+        assert_eq!(
+            tick.source,
+            SourceId::new(DeviceId::new("sim-hr"), Metric::HeartRate)
+        );
     }
 }

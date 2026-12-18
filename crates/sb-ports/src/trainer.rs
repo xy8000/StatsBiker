@@ -23,8 +23,10 @@ pub struct DiscoveredTrainer {
     pub id: DeviceId,
     /// The name the platform advertises; display only (DEV-01).
     pub name: String,
-    /// `false` means the peripheral advertises FTMS but not Control Point:
-    /// the adapter must label it read-only rather than fail the ride (DEV-01).
+    /// `false` means the peripheral is read-only: it advertises FTMS without
+    /// Control Point (DEV-01) or it is a sensor (heart rate, cycling power,
+    /// speed and cadence — DEV-02). The adapter labels it rather than failing
+    /// the ride.
     pub controllable: bool,
 }
 
@@ -47,6 +49,10 @@ pub struct Ack {
 /// One reading as the port delivers it, before the ride assigns a sequence
 /// number and a ride-relative time. Deliberately not `sb_domain::Sample`: the
 /// sequence is a property of the log, not of the device.
+///
+/// A sensor connected independently of the trainer (DEV-02, BE-13) delivers
+/// its reading under `SourceId(device, metric)`: the metric names what the
+/// tick is a reading of and the matching value field is the one that is set.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SampleTick {
     pub source: SourceId,
@@ -54,6 +60,9 @@ pub struct SampleTick {
     pub power: Option<Watt>,
     pub cadence_rpm: Option<u8>,
     pub heart_rate_bpm: Option<u8>,
+    /// Whole km/h from a speed-capable sensor (`SourceId(device,
+    /// Metric::Speed)`); `None` on a trainer tick.
+    pub speed_kmh: Option<u16>,
 }
 
 /// The one port every radio sits behind.

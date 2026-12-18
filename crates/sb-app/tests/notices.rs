@@ -95,6 +95,7 @@ fn queue_sample(trainer: &mut FakeTrainer, power: u16, cadence: u8) {
         power: Some(watts(power)),
         cadence_rpm: Some(cadence),
         heart_rate_bpm: None,
+        speed_kmh: None,
     });
 }
 
