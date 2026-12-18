@@ -2,6 +2,7 @@
   "workoutId": "starter-sweet-spot-3x20",
   "name": "Sweet Spot 3 × 20",
   "date": "2026-12-16",
+  "available": true,
   "durationS": 5400,
   "blockCount": 7,
   "profile": {

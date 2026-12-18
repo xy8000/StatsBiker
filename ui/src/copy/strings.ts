@@ -347,6 +347,9 @@ export const strings = {
       plannedLabel: "Planned",
       today: "Today",
       preselected: "Preselected",
+      // WKT-20/BE-24: a planned entry whose template is no longer in the
+      // library stays listed and is marked unavailable — it is not choosable.
+      unavailable: "Unavailable",
       // The remembered-devices status line (DEV-11): one label per DEV-04
       // role and per DEV-05 state word, so the DTO's protocol words are not
       // printed raw.

@@ -108,7 +108,8 @@
       }
     ],
     "totalDurationS": 3000,
-    "totalWorkKj": 518
+    "totalWorkKj": 518,
+    "checksum": "fnv1a64:0123456789abcdef"
   },
   "repeat": {
     "count": 3,

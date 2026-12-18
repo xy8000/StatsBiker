@@ -32,6 +32,7 @@ pub mod live;
 pub mod memory;
 pub mod notices;
 pub mod pairing;
+pub mod planned;
 pub mod session;
 pub mod settings;
 pub mod signals;
@@ -54,6 +55,7 @@ pub use live::{
 pub use memory::{DeviceMemory, reconnect_order};
 pub use notices::{NoticeView, notice_body, notice_title};
 pub use pairing::{Paired, pair};
+pub use planned::{PlannedRow, planned_from, preselect_workout, record_last_ridden};
 pub use sb_ports::{
     Capabilities, MissingCharacteristic, MissingCharacteristics, READ_ONLY_TRAINER_REASON,
 };

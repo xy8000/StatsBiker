@@ -280,6 +280,46 @@ pub struct Block {
     pub cadence_rpm: Option<u8>,
 }
 
+/// The deterministic checksum of the adjusted plan (WKT-10).
+///
+/// Preview and execution compute it over the same plan object: the same
+/// template and repeat count yield the same value before and after Start,
+/// while any change to what executes (block order, durations, targets,
+/// cadence, repeat count) yields another one. It is an FNV-1a 64-bit digest
+/// over the canonical encoding [`Plan::checksum`] documents, rendered as
+/// `fnv1a64:` and 16 lower-case hex digits.
+///
+/// The FTP scale is deliberately absent: WKT-19 keeps the plan, its
+/// percentages and its checksum unchanged while the ride's scale steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct PlanChecksum(u64);
+
+impl PlanChecksum {
+    /// The 64-bit digest.
+    pub const fn value(self) -> u64 {
+        self.0
+    }
+
+    /// Parse the canonical text form `fnv1a64:<16 lower-case hex digits>`.
+    pub fn parse(text: &str) -> Option<Self> {
+        let hex = text.strip_prefix("fnv1a64:")?;
+        if hex.len() != 16
+            || !hex
+                .bytes()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+        {
+            return None;
+        }
+        u64::from_str_radix(hex, 16).ok().map(Self)
+    }
+}
+
+impl std::fmt::Display for PlanChecksum {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "fnv1a64:{:016x}", self.0)
+    }
+}
+
 /// The adjusted plan the session executes (WKT-10). The block queue is
 /// already expanded; the percentages stay as the template wrote them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -292,6 +332,54 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// The deterministic checksum of this adjusted plan (WKT-10, BE-25).
+    ///
+    /// The canonical byte encoding fed to FNV-1a 64-bit is, in order: the
+    /// domain tag `sb-plan-v1\0`; the workout id (u32 length + UTF-8 bytes);
+    /// the repeat count (tag 0 = none, 1 = some, then a u16); the block count
+    /// (u32); then every block in plan order — its index (u64), kind (one
+    /// byte), duration (u32), target (one tag byte for power/ramp, then each
+    /// endpoint as a one-byte absolute/percent tag plus a u16) and optional
+    /// cadence (tag 0 = none, 1 = some, then a u8). Integers are
+    /// little-endian; labels and the display name are not hashed because
+    /// they never change what executes.
+    pub fn checksum(&self) -> PlanChecksum {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"sb-plan-v1\0");
+        push_len_prefixed(&mut bytes, self.workout_id.as_str());
+        match self.repeat_count {
+            None => bytes.push(0),
+            Some(count) => {
+                bytes.push(1);
+                bytes.extend_from_slice(&count.to_le_bytes());
+            }
+        }
+        bytes.extend_from_slice(&(self.blocks.len() as u32).to_le_bytes());
+        for block in &self.blocks {
+            bytes.extend_from_slice(&(block.index as u64).to_le_bytes());
+            bytes.push(kind_code(block.kind));
+            bytes.extend_from_slice(&block.duration_s.to_le_bytes());
+            match &block.target {
+                TargetSpec::Power(target) => {
+                    bytes.push(0);
+                    encode_target(&mut bytes, *target);
+                }
+                TargetSpec::Ramp { from, to } => {
+                    bytes.push(1);
+                    encode_target(&mut bytes, *from);
+                    encode_target(&mut bytes, *to);
+                }
+            }
+            match block.cadence_rpm {
+                None => bytes.push(0),
+                Some(rpm) => {
+                    bytes.push(1);
+                    bytes.push(rpm);
+                }
+            }
+        }
+        PlanChecksum(fnv1a64(&bytes))
+    }
     pub fn block(&self, index: usize) -> Option<&Block> {
         self.blocks.get(index)
     }
@@ -367,6 +455,43 @@ pub fn build_plan(
         blocks,
         total_duration_s,
     })
+}
+
+fn push_len_prefixed(buf: &mut Vec<u8>, value: &str) {
+    buf.extend_from_slice(&(value.len() as u32).to_le_bytes());
+    buf.extend_from_slice(value.as_bytes());
+}
+
+fn kind_code(kind: SegmentKind) -> u8 {
+    match kind {
+        SegmentKind::Warmup => 0,
+        SegmentKind::Work => 1,
+        SegmentKind::Recovery => 2,
+        SegmentKind::Steady => 3,
+        SegmentKind::Cooldown => 4,
+    }
+}
+
+fn encode_target(buf: &mut Vec<u8>, target: Target) {
+    match target {
+        Target::Absolute(watts) => {
+            buf.push(0);
+            buf.extend_from_slice(&watts.value().to_le_bytes());
+        }
+        Target::PercentFtp(percent) => {
+            buf.push(1);
+            buf.extend_from_slice(&percent.to_le_bytes());
+        }
+    }
+}
+
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
 }
 
 fn validate_repeat_count(count: u16) -> Result<(), DomainError> {
@@ -583,6 +708,68 @@ mod tests {
             template.default_plan().unwrap(),
             "v0.1 resolves % FTP against the athlete's FTP, never the template's"
         );
+    }
+
+    #[test]
+    fn the_plan_checksum_is_deterministic_and_follows_every_execution_field() {
+        let template = simple_template();
+        let plan = build_plan(&template, Some(4)).unwrap();
+        let checksum = plan.checksum();
+        assert_eq!(
+            checksum,
+            build_plan(&template, Some(4)).unwrap().checksum(),
+            "the same template and repeat count always give the same checksum"
+        );
+        let text = checksum.to_string();
+        assert!(text.starts_with("fnv1a64:"), "{text}");
+        assert_eq!(text.len(), "fnv1a64:".len() + 16);
+        assert_eq!(PlanChecksum::parse(&text), Some(checksum));
+        assert_eq!(PlanChecksum::parse("fnv1a64:XYZ"), None);
+        assert_eq!(PlanChecksum::parse("00000000000000000"), None);
+
+        // Every WKT-08/WKT-10 adjustment changes it: the repeat count itself,
+        // a duration, a target, a cadence and the block order.
+        assert_ne!(
+            checksum,
+            build_plan(&template, Some(5)).unwrap().checksum(),
+            "a changed repeat count changes the checksum"
+        );
+        let mut longer = plan.clone();
+        longer.blocks[0].duration_s += 1;
+        assert_ne!(checksum, longer.checksum(), "a duration change counts");
+        let mut harder = plan.clone();
+        harder.blocks[2].target = pct(101);
+        assert_ne!(checksum, harder.checksum(), "a target change counts");
+        let mut cadence = plan.clone();
+        cadence.blocks[2].cadence_rpm = Some(90);
+        assert_ne!(checksum, cadence.checksum(), "a cadence change counts");
+        let mut swapped = plan.clone();
+        swapped.blocks.swap(0, 1);
+        assert_ne!(
+            checksum,
+            swapped.checksum(),
+            "the block order is part of the checksum"
+        );
+        let mut renamed = plan.clone();
+        renamed.blocks[0].label = "Another label".into();
+        assert_eq!(
+            checksum,
+            renamed.checksum(),
+            "a label changes what is shown, not what executes"
+        );
+    }
+
+    #[test]
+    fn the_plan_checksum_ignores_the_ride_scale() {
+        // WKT-19 / NFR-59: the plan, its percentages and its checksum do not
+        // change when the athlete's FTP or the ride's scale changes — the
+        // checksum is a property of the plan object alone.
+        let template = simple_template();
+        let plan = template.default_plan().unwrap();
+        let a = FtpScale::starting_at(Watt::new(200).unwrap(), 0);
+        let b = FtpScale::starting_at(Watt::new(300).unwrap(), 30);
+        assert_ne!(a.effective_ftp(), b.effective_ftp());
+        assert_eq!(plan.checksum(), template.default_plan().unwrap().checksum());
     }
 
     #[test]

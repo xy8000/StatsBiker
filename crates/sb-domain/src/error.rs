@@ -21,6 +21,13 @@ pub enum DomainError {
     #[error("the ride header names ride {got}, not {expected}")]
     RideHeaderMismatch { expected: String, got: String },
 
+    /// WKT-10, BE-25: the plan about to execute is not the plan that was
+    /// previewed. A bug guard, never a condition the athlete caused — the
+    /// previewed plan object is the one that starts, so a mismatch means the
+    /// flow mutated or re-parsed it behind the preview's back.
+    #[error("the plan to execute (checksum {got}) is not the previewed plan (checksum {expected})")]
+    PlanChecksumMismatch { expected: String, got: String },
+
     #[error("target {0} W is outside 0..=2500 W")]
     TargetOutOfRange(u16),
 
@@ -74,4 +81,9 @@ pub enum DomainError {
     /// devices, never a list with a duplicate.
     #[error("invalid source priority: {0}")]
     InvalidSourcePriority(&'static str),
+
+    /// A calendar date is not a strict `YYYY-MM-DD` date the calendar has
+    /// (WKT-20, BE-24).
+    #[error("invalid calendar date {0:?} (expected YYYY-MM-DD)")]
+    InvalidCalendarDate(String),
 }

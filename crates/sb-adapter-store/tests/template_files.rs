@@ -11,8 +11,8 @@ use std::path::{Path, PathBuf};
 
 use sb_adapter_store::{STARTER_SEEDS, SqliteStore, TemplateFolder, WORKOUTS_DIR_NAME};
 use sb_domain::{
-    ControlMode, DeviceId, Metric, Millis, RideHeader, RideId, Sample, SourceId, StartModeSource,
-    Watt, starter_templates,
+    ControlMode, DeviceId, Metric, Millis, PlanChecksum, RideHeader, RideId, Sample, SourceId,
+    StartModeSource, Watt, starter_templates,
 };
 use sb_ports::{LibrarySourcePort, RideLogPort};
 
@@ -307,14 +307,17 @@ fn a_valid_own_file_is_added_and_removed_without_touching_a_stored_ride() {
     // beside).
     let ride = RideId::new("ride-0001").unwrap();
     store
-        .open_ride(&RideHeader::at_start(
-            ride.clone(),
-            1_766_000_000_000,
-            Watt::new(250).unwrap(),
-            0,
-            ControlMode::Erg,
-            StartModeSource::Carried,
-        ))
+        .open_ride(
+            &RideHeader::at_start(
+                ride.clone(),
+                1_766_000_000_000,
+                Watt::new(250).unwrap(),
+                0,
+                ControlMode::Erg,
+                StartModeSource::Carried,
+            )
+            .with_plan_checksum(PlanChecksum::parse("fnv1a64:0123456789abcdef").unwrap()),
+        )
         .unwrap();
     store
         .append(
