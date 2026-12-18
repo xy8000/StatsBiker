@@ -1,0 +1,151 @@
+// Stylesheet and import contract for the wide L03 Ride (UI-20): the screen's
+// wide block, the chart's reserved notice rail, the zone fills the chart
+// paints on its canvas and the one-import rule for the chart library.
+//
+// Tests under ui/tests/ live outside src/, so the token lint does not scan
+// this file (fixtures rule of the plan §2.4).
+
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { colourLiterals, readCss, stripComments, unresolvedVars, varRefs } from "./css-contract";
+
+const WORKOUT_CSS = "src/screens/Workout.css";
+const RIDE_GRAPH_CSS = "src/ride/RideGraph.css";
+const SEMANTIC_CSS = "src/theme/semantic.css";
+const UI_SRC = resolve(process.cwd(), "src");
+
+function declarations(css: string, property: string): string[] {
+  const pattern = new RegExp(`(?:^|[;{\\s])${property}\\s*:\\s*([^;{}]+)`, "gi");
+  return [...css.matchAll(pattern)].map((match) => (match[1] ?? "").trim());
+}
+
+function sourceFiles(dir: string): string[] {
+  const found: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const path = resolve(dir, entry);
+    if (statSync(path).isDirectory()) found.push(...sourceFiles(path));
+    else if (/\.(ts|js|css|html)$/.test(entry)) found.push(path);
+  }
+  return found;
+}
+
+describe("wide L03 Ride — Workout.css", () => {
+  const css = stripComments(readCss(WORKOUT_CSS));
+
+  it("carries no colour literal and every var() resolves", () => {
+    expect(colourLiterals(css)).toEqual([]);
+    expect(unresolvedVars(css)).toEqual([]);
+  });
+
+  it("has no width media query and no fixed page width", () => {
+    expect(css).not.toMatch(/@media/);
+    expect(css).not.toMatch(/(?:^|[;{\s])(?:width|min-width|max-width)\s*:/);
+  });
+
+  it("lays the wide body out as the 360fr | 984fr grid with a 32 px gutter (L03)", () => {
+    expect(css).toMatch(
+      /\.sb-screen-workout__wide-body\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*360fr\)\s+minmax\(0,\s*984fr\)/
+    );
+    expect(css).toMatch(/\.sb-screen-workout__wide-body\s*\{[^}]*column-gap:\s*var\(--space-6\)/);
+  });
+
+  it("places the next | pause bar and the one mode switch in the wide bottom bar", () => {
+    expect(css).toContain(".sb-screen-workout__wide-bar .sb-screen-workout__actions");
+    expect(css).toContain(".sb-screen-workout__wide-bar .sb-screen-workout__mode");
+    expect(css).toMatch(
+      /\.sb-screen-workout\[data-layout="wide"\] \.sb-screen-workout__mode[\s\S]*?min-block-size:\s*var\(--density-target-min\)/
+    );
+  });
+
+  it("sizes the rail's fixed action slots 96 wide with the 44 px floor", () => {
+    expect(css).toMatch(
+      /\.sb-screen-workout__rail-slot\s*\{[^}]*min-inline-size:\s*96px/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-workout__rail-slot\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
+    );
+    expect(css).toMatch(/\.sb-screen-workout__rail-notice\s*\{[^}]*max-inline-size:\s*740px/);
+  });
+});
+
+describe("wide L03 Ride — RideGraph.css (the reserved notice rail)", () => {
+  const css = stripComments(readCss(RIDE_GRAPH_CSS));
+
+  it("carries no colour literal and every var() resolves", () => {
+    expect(colourLiterals(css)).toEqual([]);
+    expect(unresolvedVars(css)).toEqual([]);
+  });
+
+  it("fixes the reserved rail at 56 px in every state (requirements §9.6, NFR-27)", () => {
+    const band = /\.sb-ride-graph__band\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    const heights = declarations(band, "block-size");
+    expect(heights).toContain("56px");
+    expect(declarations(band, "min-block-size")).toContain("56px");
+    expect(declarations(band, "max-block-size")).toContain("56px");
+    expect(band).toContain("background-color: var(--color-bg-raised)");
+    // The band never depends on its content: no `auto` height, no padding push.
+    expect(band).not.toMatch(/block-size:\s*auto/);
+  });
+
+  it("keeps the rail row clear of the 216 px window control at the band's right end", () => {
+    expect(css).toMatch(/\.sb-ride-graph__rail\s*\{[^}]*margin-inline-end:\s*232px/);
+    expect(css).toMatch(/\.sb-ride-graph__window-button\s*\{[^}]*min-inline-size:\s*108px/);
+    expect(css).toMatch(
+      /\.sb-ride-graph__window-button\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
+    );
+    expect(declarations(css, "inset-inline-end")).toContain("var(--space-4)");
+  });
+
+  it("draws the plot 340 px high and has no width media query", () => {
+    expect(css).toMatch(/\.sb-ride-graph__plot\s*\{[^}]*block-size:\s*340px/);
+    expect(css).not.toMatch(/@media/);
+  });
+
+  it("honours [hidden] explicitly for the rail content", () => {
+    expect(css).toContain(".sb-ride-graph [hidden]");
+    expect(css).toMatch(/display:\s*none/);
+  });
+});
+
+describe("zone fills for the live plan (LIVE-03, style-guide §13)", () => {
+  const semantic = stripComments(readCss(SEMANTIC_CSS));
+  const generated = stripComments(readCss("src/theme/tokens.generated.css"));
+
+  it("defines one fill token per ANA-11 zone beside the zone colours", () => {
+    for (let zone = 1; zone <= 7; zone += 1) {
+      expect(semantic).toContain(`--zone-z${zone}-fill:`);
+    }
+    expect(varRefs(semantic).filter((name) => name.includes("-fill")).length).toBeLessThanOrEqual(0);
+  });
+
+  it("keeps each fill the zone's own hue at 20 % over the surface", () => {
+    const fills: string[] = [];
+    for (let zone = 1; zone <= 7; zone += 1) {
+      const fill = new RegExp(`--zone-z${zone}-fill:\\s*rgba\\(([^)]*)\\)`).exec(semantic)?.[1];
+      const zoneHex = new RegExp(`--zone-z${zone}:\\s*#([0-9a-fA-F]{6})`).exec(generated)?.[1];
+      expect(fill, `--zone-z${zone}-fill`).toBeDefined();
+      expect(zoneHex, `--zone-z${zone}`).toBeDefined();
+      const [r, g, b, alpha] = (fill ?? "").split(",").map((part) => part.trim());
+      expect(Number(r)).toBe(parseInt((zoneHex ?? "000000").slice(0, 2), 16));
+      expect(Number(g)).toBe(parseInt((zoneHex ?? "000000").slice(2, 4), 16));
+      expect(Number(b)).toBe(parseInt((zoneHex ?? "000000").slice(4, 6), 16));
+      expect(Number(alpha)).toBeCloseTo(0.2, 5);
+      fills.push(fill ?? "");
+    }
+    expect(new Set(fills).size).toBe(7);
+  });
+});
+
+describe("the chart library import rule (Q4 = a, Q23 = a)", () => {
+  it("imports uplot only under ui/src/ride/", () => {
+    const offenders: string[] = [];
+    for (const file of sourceFiles(UI_SRC)) {
+      const text = readFileSync(file, "utf8");
+      if (!/\bfrom\s+["']uplot["']|import\s+["']uplot\//.test(text)) continue;
+      const relative = file.slice(UI_SRC.length + 1);
+      if (!relative.startsWith("ride/")) offenders.push(relative);
+    }
+    expect(offenders).toEqual([]);
+  });
+});

@@ -1,0 +1,119 @@
+// cmp / ride-topbar DOM tests (UI-20): the full-screen ride topbar — the exit
+// glyph button (accessible name, one sb-action), the workout name (the ride's
+// h1), the nested contract ScaleStepper with its props passed through and
+// hidden on a free ride (WKT-29), prop reflection and the stylesheet contract.
+
+import { afterEach, describe, expect, it } from "vitest";
+import { colourLiterals, readCss, stripComments, unresolvedVars } from "../../tests/css-contract";
+import { t } from "../copy/strings";
+import { RideTopbar } from "./RideTopbar";
+
+const css = stripComments(readCss("src/components/RideTopbar.css"));
+const flush = async (turns = 6): Promise<void> => {
+  for (let i = 0; i < turns; i += 1) await Promise.resolve();
+};
+
+function create(props: Record<string, unknown> = {}): RideTopbar {
+  const el = document.createElement("sb-ride-topbar") as RideTopbar;
+  el.applyProps(props);
+  document.body.appendChild(el);
+  return el;
+}
+
+function click(element: Element | null): void {
+  if (element === null) throw new Error("click target missing");
+  element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+}
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+describe("RideTopbar rendering", () => {
+  it("renders the exit glyph, the name h1 and the nested ScaleStepper", async () => {
+    const el = create();
+    await flush();
+
+    expect(el.classList.contains("sb-ride-topbar")).toBe(true);
+    const exit = el.querySelector<HTMLButtonElement>(".sb-ride-topbar__exit");
+    expect(exit?.type).toBe("button");
+    expect(exit?.getAttribute("aria-label")).toBe(t("components.rideTopbar.exit"));
+    expect(el.querySelector(".sb-ride-topbar__exit-glyph")?.textContent).toBe(
+      t("components.rideTopbar.exitGlyph")
+    );
+    expect(el.querySelector("h1")?.textContent).toBe(t("components.rideTopbar.name"));
+    expect(el.querySelector("sb-scale-stepper")).not.toBeNull();
+    expect(el.querySelector<HTMLElement>(".sb-ride-topbar__scale")?.hidden).toBe(false);
+  });
+
+  it("emits one sb-action from the exit glyph and never navigates itself", async () => {
+    const el = create({ exitName: "leaveRide" });
+    await flush();
+    const actions: Array<Record<string, unknown>> = [];
+    el.addEventListener("sb-action", (event) => {
+      actions.push({ ...(event as CustomEvent<Record<string, unknown>>).detail });
+    });
+
+    click(el.querySelector(".sb-ride-topbar__exit"));
+    expect(actions).toEqual([{ name: "leaveRide" }]);
+  });
+
+  it("passes the scale props to the nested ScaleStepper and hides it on a free ride", async () => {
+    const el = create({
+      scale: 105,
+      scaleCanDecrease: true,
+      scaleCanIncrease: false,
+      scaleDecreaseName: "scaleDown",
+      scaleIncreaseName: "scaleUp"
+    });
+    await flush();
+
+    expect(el.querySelector(".sb-scale-stepper__value")?.textContent).toBe("105");
+    const plus = el.querySelector<HTMLButtonElement>(".sb-scale-stepper__button-plus");
+    const minus = el.querySelector<HTMLButtonElement>(".sb-scale-stepper__button-minus");
+    expect(plus?.disabled).toBe(true);
+    expect(minus?.disabled).toBe(false);
+
+    const actions: Array<Record<string, unknown>> = [];
+    el.addEventListener("sb-action", (event) => {
+      actions.push({ ...(event as CustomEvent<Record<string, unknown>>).detail });
+    });
+    click(minus);
+    expect(actions).toEqual([{ name: "scaleDown", delta: -1 }]);
+
+    el.scaleHidden = true;
+    await flush();
+    expect(el.querySelector<HTMLElement>(".sb-ride-topbar__scale")?.hidden).toBe(true);
+    expect(el.hasAttribute("scale-hidden")).toBe(true);
+  });
+
+  it("reflects the name and exit label and hides an empty name", async () => {
+    const el = create({ name: "Sweet Spot 3 × 10", exitLabel: "Leave the ride" });
+    await flush();
+    expect(el.getAttribute("name")).toBe("Sweet Spot 3 × 10");
+    expect(el.querySelector(".sb-ride-topbar__exit")?.getAttribute("aria-label")).toBe("Leave the ride");
+
+    el.name = "";
+    await flush();
+    expect(el.querySelector<HTMLElement>(".sb-ride-topbar__name")?.hidden).toBe(true);
+  });
+});
+
+describe("RideTopbar stylesheet", () => {
+  it("carries no colour literal and every var() resolves", () => {
+    expect(colourLiterals(css)).toEqual([]);
+    expect(unresolvedVars(css)).toEqual([]);
+  });
+
+  it("resolves the contract tokens, the 64 px bar, the 44 px exit target and no media query", () => {
+    for (const token of ["--color-bg-surface", "--color-border-subtle", "--color-text-primary"]) {
+      expect(css).toContain(token);
+    }
+    expect(css).toContain("min-block-size: 64px");
+    expect(css).toContain("inline-size: 44px");
+    expect(css).toContain("block-size: 44px");
+    expect(css).toContain("font-size: var(--type-title-screen)");
+    expect(css).toContain(".sb-ride-topbar [hidden]");
+    expect(css).not.toContain("@media");
+  });
+});

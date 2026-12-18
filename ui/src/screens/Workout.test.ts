@@ -27,6 +27,7 @@ import { SegmentedControl } from "../components/SegmentedControl";
 import { t } from "../copy/strings";
 import type { NoticeDto, SessionStateDto, SignalDto } from "../ipc";
 import { Gauge } from "../ride/Gauge";
+import { RideGraph } from "../ride/RideGraph";
 import { RideHeader } from "../ride/RideHeader";
 import { ZoneProgressBar } from "../ride/ZoneProgressBar";
 import {
@@ -1665,5 +1666,324 @@ describe("04 Workout screen — module lifecycle", () => {
     expect(() => Workout.update(fixtureDto())).not.toThrow();
     await flush();
     expect(root.querySelector("sb-screen-workout")).toBeNull();
+  });
+});
+
+// ---- wide L03 Ride (UI-20) -------------------------------------------------
+
+async function renderWideScreen(dto: SessionStateDto): Promise<ScreenWorkout> {
+  const screen = document.createElement("sb-screen-workout") as ScreenWorkout;
+  screen.wide = true;
+  document.body.appendChild(screen);
+  screen.dto = dto;
+  await flush();
+  return screen;
+}
+
+function wideGraph(screen: ScreenWorkout): RideGraph {
+  const graph = screen.querySelector("sb-ride-graph") as RideGraph | null;
+  if (graph === null) throw new Error("missing RideGraph");
+  return graph;
+}
+
+describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
+  it("renders the full-screen topbar, the stats column and the chart panel from the same DTO", async () => {
+    const screen = await renderWideScreen(fixtureDto());
+
+    expect(screen.getAttribute("data-layout")).toBe("wide");
+    // The phone composition is replaced, not duplicated.
+    expect(screen.querySelector("sb-ride-header")).toBeNull();
+    expect(screen.querySelector("sb-gauge")).toBeNull();
+    expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
+    expect(screen.querySelector("sb-zone-progress-bar")).toBeNull();
+
+    // Topbar: name, exit glyph, nested scale stepper.
+    expect(screen.querySelector("sb-ride-topbar h1")?.textContent).toBe("Sweet Spot 3 × 10");
+    const stepper = screen.querySelector("sb-ride-topbar sb-scale-stepper");
+    expect(stepper?.querySelector(".sb-scale-stepper__value")?.textContent).toBe("100");
+    expect(screen.querySelector("sb-ride-topbar .sb-ride-topbar__exit")).not.toBeNull();
+
+    // Stats column: the four contract cells from the fixture (218 W / 203 W).
+    const power = screen.querySelector(".sb-screen-workout__wide-power");
+    expect(power?.querySelector(".sb-stat-power__label")?.textContent).toBe("POWER · NOW");
+    expect(power?.querySelector(".sb-stat-power__value")?.textContent).toBe("218");
+    expect(power?.querySelector(".sb-stat-power__unit")?.textContent).toBe("W");
+    expect(power?.querySelector(".sb-stat-power__delta")?.textContent).toBe(
+      "+15 W · effective FTP 225 W"
+    );
+
+    const target = screen.querySelector(".sb-screen-workout__wide-target");
+    expect(target?.querySelector(".sb-stat-target__label")?.textContent).toBe(
+      "TARGET · Z3 · ENFORCED IN ERG"
+    );
+    expect(target?.querySelector(".sb-stat-target__value")?.textContent).toBe("203 W");
+    expect(target?.querySelector(".sb-stat-target__zone-label")?.textContent).toBe("Z3");
+
+    const trio = screen.querySelector(".sb-screen-workout__wide-trio");
+    expect(trio?.querySelector('[data-cell="0"] .sb-stat-trio__label')?.textContent).toBe(
+      "HEART RATE"
+    );
+    expect(trio?.querySelector('[data-cell="0"] .sb-stat-trio__value')?.textContent).toBe("142");
+    expect(trio?.querySelector('[data-cell="0"] .sb-stat-trio__sub')?.textContent).toBe("bpm");
+    expect(trio?.querySelector('[data-cell="1"] .sb-stat-trio__value')?.textContent).toBe("87");
+    expect(trio?.querySelector('[data-cell="1"] .sb-stat-trio__sub')?.textContent).toBe("rpm");
+    expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__label')?.textContent).toBe(
+      "INTERVAL LEFT"
+    );
+    expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__value')?.textContent).toBe("06:30");
+    expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__sub')?.textContent).toBe("of 10:00");
+
+    const current = screen.querySelector(".sb-screen-workout__wide-current");
+    expect(current?.querySelector(".sb-current-block__name")?.textContent).toBe("10 min at 90 %");
+    expect(current?.querySelector(".sb-current-block__sub")?.textContent).toBe("203 W · 90 % FTP");
+    expect(current?.querySelector(".sb-current-block__duration")?.textContent).toBe("10:00");
+    expect(current?.getAttribute("data-zone")).toBe("z3");
+
+    // Chart panel (Wide) wraps the live graph; the overview strip sits under it.
+    const panel = screen.querySelector("sb-chart-panel");
+    expect(panel?.getAttribute("data-bp")).toBe("wide");
+    expect(panel?.querySelector(".sb-chart-panel__label")?.textContent).toBe("Live ride graph");
+    expect(panel?.querySelector(".sb-chart-panel__meta")?.textContent).toBe(
+      "WHOLE RIDE · 00:00 – 50:00"
+    );
+    expect(panel?.querySelector(".sb-chart-panel__axis-unit")?.textContent).toBe("Power (W)");
+    expect(panel?.querySelector("sb-ride-graph")).not.toBeNull();
+    const overview = screen.querySelector(".sb-screen-workout__wide-overview");
+    expect(overview?.querySelectorAll(".sb-overview-strip__item")).toHaveLength(7);
+    expect(overview?.querySelector(".sb-overview-strip__cursor")).not.toBeNull();
+
+    // The bottom bar carries the one mode switch and the Next | Pause bar.
+    expect(screen.querySelectorAll("sb-segmented-control")).toHaveLength(1);
+    expect(screen.querySelector(".sb-screen-workout__wide-bar sb-segmented-control")).not.toBeNull();
+    expect(screen.querySelector(".sb-screen-workout__wide-bar sb-bottom-bar-two-action")).not.toBeNull();
+  });
+
+  it("keeps the reserved notice rail at 0, 1 and 2 notices without touching the stats column", async () => {
+    const states: Array<{
+      notices: NoticeDto[];
+      rail: string;
+      count: string;
+      pause: boolean;
+    }> = [
+      { notices: [], rail: "empty", count: "", pause: false },
+      {
+        notices: [notice({ standing: true })],
+        rail: "actionable",
+        count: "",
+        pause: true
+      },
+      {
+        notices: [notice({ id: "n-1", standing: true }), notice({ id: "n-2", title: "HR strap lost" })],
+        rail: "queued",
+        count: "2 open",
+        pause: true
+      },
+      {
+        notices: [
+          notice({ standing: true, actionability: "recoverable", actions: null, title: "Retrying" })
+        ],
+        rail: "recoverable",
+        count: "",
+        pause: false
+      },
+      {
+        notices: [notice({ state: "resolved", standing: false })],
+        rail: "resolved",
+        count: "",
+        pause: false
+      }
+    ];
+
+    for (const entry of states) {
+      const dto = withLive({ notices: entry.notices });
+      const screen = await renderWideScreen(dto);
+
+      const stats = screen.querySelector(".sb-screen-workout__wide-stats");
+      const graph = wideGraph(screen);
+      // Class-level stability: the stats column keeps its four cells and the
+      // reserved rail band exists in every state (NFR-27, §9.6 rule 1).
+      expect(stats?.children).toHaveLength(4);
+      expect(graph.getAttribute("data-rail")).toBe(entry.rail);
+      expect(screen.querySelectorAll(".sb-ride-graph__band")).toHaveLength(1);
+
+      const row = screen.querySelector<HTMLElement>(".sb-screen-workout__rail-notice");
+      expect(row?.hidden).toBe(entry.rail === "empty" || entry.rail === "resolved");
+      const count = screen.querySelector<HTMLElement>(".sb-screen-workout__rail-count");
+      expect(count?.hidden).toBe(entry.count === "");
+      expect(count?.textContent).toBe(entry.count);
+
+      const pause = screen.querySelector<HTMLElement>(".sb-screen-workout__rail-pause");
+      const sim = screen.querySelector<HTMLElement>(".sb-screen-workout__rail-sim");
+      expect(pause?.hidden).toBe(!entry.pause);
+      expect(sim?.hidden).toBe(!entry.pause);
+      if (entry.pause) {
+        // NTC-04: the two fixed slots Pause then Sim, in that order, inside the band.
+        const slots = [...(screen.querySelector(".sb-screen-workout__rail")?.children ?? [])].filter(
+          (child) => !(child as HTMLElement).hidden
+        );
+        expect(slots.map((slot) => slot.tagName.toLowerCase())).toEqual([
+          "sb-notice",
+          ...(entry.count === "" ? [] : ["span"]),
+          "sb-button-primary",
+          "sb-button-secondary"
+        ]);
+      }
+
+      // No dialog on the laptop (NTC-02): the notice dialog is never attached.
+      expect(screen.querySelector("sb-notice-dialog")).toBeNull();
+      document.body.replaceChildren();
+    }
+  });
+
+  it("shows the first standing notice row's title and body in the rail", async () => {
+    const dto = withLive({
+      notices: [notice({ standing: true, title: "ERG target not taken", body: "Power did not follow." })]
+    });
+    const screen = await renderWideScreen(dto);
+    const row = screen.querySelector(".sb-screen-workout__rail-notice");
+    expect(row?.querySelector(".sb-notice__label")?.textContent).toBe("ERG target not taken");
+    expect(row?.querySelector(".sb-notice__cause")?.textContent).toBe("Power did not follow.");
+  });
+
+  it("switches the chart between the 10-minute window and the whole ride", async () => {
+    const screen = await renderWideScreen(fixtureDto());
+    const own = listenOwn(screen);
+    const graph = wideGraph(screen);
+    expect(graph.mode).toBe("whole");
+    const panelMeta = () => screen.querySelector(".sb-chart-panel__meta")?.textContent ?? "";
+    expect(panelMeta()).toBe("WHOLE RIDE · 00:00 – 50:00");
+
+    click(graph.querySelector('[data-mode="10min"]'));
+    await flush();
+
+    expect(screen.graphWindow).toBe("10min");
+    expect(wideGraph(screen).mode).toBe("10min");
+    expect(panelMeta()).toBe("10 MIN · 27:30 – 37:30");
+    expect(own).toEqual([{ name: WORKOUT_ACTIONS.window, mode: "10min" }]);
+
+    click(wideGraph(screen).querySelector('[data-mode="whole"]'));
+    await flush();
+    expect(screen.graphWindow).toBe("whole");
+    expect(panelMeta()).toBe("WHOLE RIDE · 00:00 – 50:00");
+  });
+
+  it("buffers the polled readings at 1 Hz — power and heart rate only (LIVE-10)", async () => {
+    const screen = await renderWideScreen(withLive({ cadenceRpm: 987 }));
+    expect(screen.samples).toEqual([{ tMs: 2_250_000, powerW: 218, heartRateBpm: 142 }]);
+
+    // Same second: the latest reading wins and no second sample is added.
+    const sameSecond = withLive({ powerW: 220, cadenceRpm: 987 });
+    sameSecond.elapsedMs = 2_250_500;
+    screen.dto = sameSecond;
+    await flush();
+    expect(screen.samples).toHaveLength(1);
+    expect(screen.samples[0]?.powerW).toBe(220);
+
+    // Next second: one new point.
+    const nextSecond = withLive({ powerW: 225, cadenceRpm: 987 });
+    nextSecond.elapsedMs = 2_251_000;
+    screen.dto = nextSecond;
+    await flush();
+    expect(screen.samples.map((sample) => sample.tMs)).toEqual([2_250_000, 2_251_000]);
+    expect(screen.samples[1]?.powerW).toBe(225);
+
+    // No cadence value ever enters the buffer (or the chart data).
+    expect(JSON.stringify(screen.samples)).not.toContain("987");
+    expect(JSON.stringify(screen.samples)).not.toContain("cadence");
+    for (const sample of screen.samples) {
+      expect(Object.keys(sample).sort()).toEqual(["heartRateBpm", "powerW", "tMs"]);
+    }
+
+    // A different ride starts a fresh trace.
+    const otherRide = fixtureDto();
+    otherRide.rideId = "ride-02";
+    screen.dto = otherRide;
+    await flush();
+    expect(screen.samples).toHaveLength(1);
+  });
+
+  it("renders the DSN-14 paused card over the frozen wide screen", async () => {
+    const screen = await renderWideScreen(pausedDto());
+    expect(screen.querySelector(".sb-screen-workout__scrim")?.hasAttribute("hidden")).toBe(false);
+    expect(screen.querySelector(".sb-dialog-form__title")?.textContent).toBe("Paused");
+    expect(screen.querySelector(".sb-screen-workout__paused-value")?.textContent).toBe("37:30");
+    expect(screen.querySelector(".sb-screen-workout__dialog sb-button-secondary")?.textContent).toBe(
+      "End workout"
+    );
+    expect(screen.querySelector(".sb-screen-workout__dialog sb-button-primary")?.textContent).toBe(
+      "Continue"
+    );
+    // The frozen wide screen stays behind the scrim, and its target reads the 20 % hold.
+    expect(screen.querySelector("sb-ride-graph")).not.toBeNull();
+    expect(screen.querySelector(".sb-stat-target__label")?.textContent).toBe(
+      "TARGET · Z3 · 20 % HOLD"
+    );
+    expect(screen.querySelector(".sb-stat-target__value")?.textContent).toBe("41 W");
+    // The frozen L03 keeps its delta line (measured against the plan target,
+    // not the 20 % hold): dropping it would shrink the power cell by 24 px
+    // behind the scrim (DSN-14 backdrop, NFR-27 box stability).
+    const delta = screen.querySelector<HTMLElement>(
+      ".sb-screen-workout__wide-power .sb-stat-power__delta"
+    );
+    expect(delta?.hidden).toBe(false);
+    expect(delta?.textContent).toBe("+15 W · effective FTP 225 W");
+  });
+
+  it("renders a free ride without a chart, target or scale stepper (WKT-26)", async () => {
+    const screen = await renderWideScreen(freeRideDto());
+
+    expect(screen.querySelector("sb-ride-graph")).toBeNull();
+    expect(screen.querySelector("sb-chart-panel")).toBeNull();
+    expect(screen.querySelector("sb-overview-strip")).toBeNull();
+    expect(screen.querySelector(".sb-screen-workout__wide-target")).toBeNull();
+    expect(screen.querySelector(".sb-screen-workout__wide-current")).toBeNull();
+    expect(screen.querySelector<HTMLElement>(".sb-ride-topbar__scale")?.hidden).toBe(true);
+    expect(screen.querySelector(".sb-screen-workout__wide-free-value")?.textContent).toBe("12:41");
+    expect(screen.querySelector(".sb-screen-workout__wide-free-note")?.textContent).toBe("No plan");
+    const trio = screen.querySelector(".sb-screen-workout__wide-trio");
+    expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__label')?.textContent).toBe(
+      "RESISTANCE"
+    );
+    expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__value')?.textContent).toBe("42");
+    expect(trio?.querySelector('[data-cell="2"] .sb-stat-trio__sub')?.textContent).toBe("%");
+  });
+
+  it("forwards the topbar exit and scale actions with their own detail", async () => {
+    const screen = await renderWideScreen(fixtureDto());
+    const actions = listen(screen);
+
+    click(screen.querySelector(".sb-ride-topbar__exit"));
+    click(screen.querySelector("sb-ride-topbar .sb-scale-stepper__button-plus"));
+    await flush();
+
+    expect(actions).toEqual([
+      { name: WORKOUT_ACTIONS.exit },
+      { name: WORKOUT_ACTIONS.scaleUp, delta: 1 }
+    ]);
+  });
+
+  it("returns to the compact 04 composition when the layout flag is cleared", async () => {
+    const screen = await renderWideScreen(fixtureDto());
+    screen.wide = false;
+    await flush();
+
+    expect(screen.getAttribute("data-layout")).toBe("compact");
+    expect(screen.querySelector("sb-ride-topbar")).toBeNull();
+    expect(screen.querySelector("sb-chart-panel")).toBeNull();
+    expect(screen.querySelector("sb-gauge")).not.toBeNull();
+    expect(screen.querySelector("sb-ride-header h1")?.textContent).toBe("10 min at 90 %");
+  });
+
+  it("mounts the wide flag from the screen context", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    Workout.mount(root, { route: "workout", navigate: vi.fn(), wide: true });
+    const screen = root.querySelector("sb-screen-workout") as ScreenWorkout;
+    expect(screen.wide).toBe(true);
+    Workout.update(fixtureDto());
+    await flush();
+    expect(screen.querySelector("sb-ride-topbar")).not.toBeNull();
+    expect(screen.querySelector("sb-chart-panel")).not.toBeNull();
+    Workout.unmount();
   });
 });

@@ -20,6 +20,10 @@ import "./components/ScreenHeaderPhone";
 // mounts LaptopShell, which nests NavRail and the wide ScreenHeader.
 import "./components/NavRail";
 import "./components/LaptopShell";
+// The full-screen ride chrome (UI-20): the L03 RideTopbar and the chart panel
+// the wide 04 Workout screen mounts (LaptopShell is not used on the ride).
+import "./components/RideTopbar";
+import "./components/ChartPanel";
 import "./components/BottomBarTwoAction";
 import "./components/BottomBarThreeAction";
 import "./components/SectionLabel";
@@ -60,6 +64,9 @@ import "./ride/WorkoutProfile";
 import "./ride/Gauge";
 import "./ride/ZoneProgressBar";
 import "./ride/RideHeader";
+// The live graph of L03 Ride (UI-20, LIVE-02/03): the uPlot-backed chart the
+// wide 04 Workout screen mounts.
+import "./ride/RideGraph";
 import { SbAppShell, parseHarness } from "./app";
 
 export function mount(root: HTMLElement = document.body): void {

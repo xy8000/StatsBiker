@@ -17,14 +17,25 @@
 //     beside it, and a step through the `save_settings` fixture re-rendering
 //     the effective FTP from the answer;
 //   - the three NFR-63 conditions hold (no overflow, no clipped text, no
-//     control under 44 px) at every wide width.
+//     control under 44 px) at every wide width;
+//   - the workout route renders L03 Ride full screen (UI-20): the RideTopbar,
+//     the 360 | 984 stats + chart columns, the ChartPanel(Wide) with the live
+//     RideGraph, the 56 px reserved notice rail (no dialog on the laptop,
+//     NTC-02), the 10 min | Whole ride switch, the DSN-14 laptop paused card
+//     and the NFR-27 box stability across the rail states.
 //
 // The six-width route gate also runs in e2e/smoke.spec.ts. The harness sits
 // outside ui/src, so the token lint does not scan it — it still carries no
 // colour literal and no custom-property reference.
 
 import { expect, test, type Page } from "@playwright/test";
-import { collectLayoutViolations, formatViolations } from "./layout";
+import {
+  captureBoxes,
+  collectLayoutViolations,
+  diffBoxes,
+  formatMovements,
+  formatViolations
+} from "./layout";
 
 const WIDE_WIDTHS = [1200, 1440, 1920] as const;
 const VIEWPORT_HEIGHT = 900;
@@ -245,3 +256,170 @@ for (const width of WIDE_WIDTHS) {
     expect(violations, formatViolations(`wide pre-ride at ${width}`, violations)).toEqual([]);
   });
 }
+
+// ---- L03 Ride (UI-20) -------------------------------------------------------
+
+async function openRide(page: Page, width: number, fixture = "default"): Promise<void> {
+  await page.setViewportSize({ width, height: VIEWPORT_HEIGHT });
+  await page.goto(`/?route=workout&fixture=${fixture}`);
+  await expect(page.locator("sb-screen-workout sb-ride-topbar")).toBeVisible();
+  await expect(page.locator("sb-screen-workout sb-chart-panel sb-ride-graph")).toBeVisible();
+}
+
+/** The NFR-27 box set of the L03 ride: the metrics column and the chart card. */
+const RIDE_BOXES = {
+  stats: ".sb-screen-workout__wide-stats",
+  power: ".sb-screen-workout__wide-power",
+  target: ".sb-screen-workout__wide-target",
+  chart: ".sb-screen-workout__wide-chart",
+  panel: "sb-chart-panel",
+  rail: ".sb-ride-graph__band",
+  plot: ".sb-ride-graph__plot"
+} as const;
+
+test("workout at 1440 px renders L03 Ride full screen: topbar, stats column, chart, reserved rail", async ({
+  page
+}) => {
+  await openRide(page, 1440);
+
+  // Full screen: no LaptopShell, no nav rail, the ride's own topbar.
+  await expect(page.locator("sb-app-shell")).toHaveAttribute("data-layout", "wide");
+  await expect(page.locator("html")).toHaveAttribute("data-density", "analysis");
+  expect(await page.locator("sb-laptop-shell").count()).toBe(0);
+  expect(await page.locator("sb-nav-rail").count()).toBe(0);
+  await expect(page.locator("sb-screen-workout sb-ride-topbar h1")).toHaveText(
+    "Sweet Spot 3 × 10"
+  );
+  await expect(
+    page.locator("sb-screen-workout sb-ride-topbar .sb-scale-stepper__value")
+  ).toHaveText("100");
+  await expect(page.locator("sb-screen-workout sb-ride-topbar .sb-ride-topbar__exit")).toBeVisible();
+  // The phone 04 parts are gone, not duplicated.
+  expect(await page.locator("sb-gauge").count()).toBe(0);
+  expect(await page.locator("sb-ride-header").count()).toBe(0);
+
+  // Stats column from the DTO.
+  await expect(page.locator(".sb-screen-workout__wide-power .sb-stat-power__value")).toHaveText(
+    "218"
+  );
+  await expect(page.locator(".sb-screen-workout__wide-power .sb-stat-power__delta")).toHaveText(
+    "+15 W · effective FTP 225 W"
+  );
+  await expect(page.locator(".sb-screen-workout__wide-target .sb-stat-target__label")).toHaveText(
+    "TARGET · Z3 · ENFORCED IN ERG"
+  );
+  await expect(page.locator(".sb-screen-workout__wide-target .sb-stat-target__value")).toHaveText(
+    "203 W"
+  );
+  await expect(page.locator(".sb-screen-workout__wide-current .sb-current-block__name")).toHaveText(
+    "10 min at 90 %"
+  );
+
+  // Chart panel (Wide) + the live graph with its two y-axes drawn on canvases.
+  await expect(page.locator("sb-chart-panel")).toHaveAttribute("data-bp", "wide");
+  await expect(page.locator(".sb-chart-panel__label")).toHaveText("Live ride graph");
+  await expect(page.locator(".sb-chart-panel__meta")).toHaveText("WHOLE RIDE · 00:00 – 50:00");
+  await expect(page.locator(".sb-chart-panel__axis-unit")).toHaveText("Power (W)");
+  expect(await page.locator("sb-ride-graph canvas").count()).toBeGreaterThan(0);
+  // The reserved notice rail: 56 px high, present with no notice (NFR-27).
+  await expect(page.locator(".sb-ride-graph__band")).toBeVisible();
+  const railHeight = await page
+    .locator(".sb-ride-graph__band")
+    .evaluate((element) => Math.round(element.getBoundingClientRect().height));
+  expect(railHeight).toBe(56);
+  await expect(page.locator("sb-ride-graph")).toHaveAttribute("data-rail", "empty");
+  // The mode switch appears once, in the bottom bar (style-guide §20 rule 2).
+  await expect(page.locator("sb-screen-workout sb-segmented-control")).toHaveCount(1);
+  await expect(
+    page.locator(".sb-screen-workout__wide-bar sb-segmented-control")
+  ).toBeVisible();
+
+  // The stats column (360) sits left of the chart column (984) on one row.
+  const statsBox = await page.locator(".sb-screen-workout__wide-stats").boundingBox();
+  const chartBox = await page.locator(".sb-screen-workout__wide-chart").boundingBox();
+  if (statsBox === null || chartBox === null) throw new Error("L03 columns have no box");
+  expect(Math.round(statsBox.x + statsBox.width)).toBeLessThanOrEqual(Math.round(chartBox.x));
+  expect(Math.round(chartBox.y)).toBe(Math.round(statsBox.y));
+  expect(Math.round(statsBox.width)).toBe(360);
+  expect(Math.round(chartBox.width)).toBe(984);
+
+  // The 10-minute window and the whole ride switch the visible range (LIVE-02).
+  await page.locator('.sb-ride-graph__window-button[data-mode="10min"]').click();
+  await expect(page.locator(".sb-chart-panel__meta")).toHaveText("10 MIN · 27:30 – 37:30");
+  await expect(page.locator("sb-ride-graph")).toHaveAttribute("data-mode", "10min");
+  await page.locator('.sb-ride-graph__window-button[data-mode="whole"]').click();
+  await expect(page.locator(".sb-chart-panel__meta")).toHaveText("WHOLE RIDE · 00:00 – 50:00");
+
+  const violations = await collectLayoutViolations(page);
+  expect(violations, formatViolations("L03 ride at 1440", violations)).toEqual([]);
+});
+
+for (const width of WIDE_WIDTHS) {
+  test(`the L03 ride holds the NFR-63 layout at ${width} px`, async ({ page }) => {
+    await openRide(page, width);
+
+    const statsBox = await page.locator(".sb-screen-workout__wide-stats").boundingBox();
+    const chartBox = await page.locator(".sb-screen-workout__wide-chart").boundingBox();
+    if (statsBox === null || chartBox === null) throw new Error("L03 columns have no box");
+    expect(Math.round(statsBox.x + statsBox.width)).toBeLessThanOrEqual(Math.round(chartBox.x));
+    // Fluid columns: the pair fills the window minus the 32 px margins and gutter.
+    expect(Math.round(statsBox.width + chartBox.width) + 32 + 64).toBe(width);
+
+    const violations = await collectLayoutViolations(page);
+    expect(violations, formatViolations(`L03 ride at ${width}`, violations)).toEqual([]);
+  });
+}
+
+test("the notice stays in the reserved rail on the laptop — no dialog (NTC-02)", async ({ page }) => {
+  await openRide(page, 1440, "notice");
+
+  // The rail carries the notice row and the two fixed slots; no dialog exists.
+  expect(await page.locator("sb-notice-dialog").count()).toBe(0);
+  expect(await page.locator("sb-dialog-shell").count()).toBe(0);
+  await expect(page.locator(".sb-screen-workout__rail-notice")).toBeVisible();
+  await expect(page.locator(".sb-screen-workout__rail-notice .sb-notice__label")).toHaveText(
+    "ERG target not taken"
+  );
+  await expect(page.locator(".sb-screen-workout__rail-pause")).toBeVisible();
+  await expect(page.locator(".sb-screen-workout__rail-pause")).toHaveText("Pause");
+  await expect(page.locator(".sb-screen-workout__rail-sim")).toBeVisible();
+  await expect(page.locator(".sb-screen-workout__rail-sim")).toHaveText("Sim");
+  await expect(page.locator("sb-ride-graph")).toHaveAttribute("data-rail", "actionable");
+  const railHeight = await page
+    .locator(".sb-ride-graph__band")
+    .evaluate((element) => Math.round(element.getBoundingClientRect().height));
+  expect(railHeight).toBe(56);
+
+  const violations = await collectLayoutViolations(page);
+  expect(violations, formatViolations("L03 ride with a notice at 1440", violations)).toEqual([]);
+});
+
+test("the metrics column and the chart keep their boxes across the rail states (NFR-27)", async ({
+  page
+}) => {
+  await openRide(page, 1440, "default");
+  const empty = await captureBoxes(page, RIDE_BOXES);
+
+  await openRide(page, 1440, "notice");
+  const notice = await captureBoxes(page, RIDE_BOXES);
+  const noticeMovements = diffBoxes(empty, notice);
+  expect(noticeMovements, formatMovements("empty -> notice rail", noticeMovements)).toEqual([]);
+
+  // The paused state is a fixed overlay over the same frozen screen (DSN-14).
+  await page.setViewportSize({ width: 1440, height: VIEWPORT_HEIGHT });
+  await page.goto("/?route=workout&fixture=paused");
+  await expect(page.locator(".sb-screen-workout__scrim")).toBeVisible();
+  const paused = await captureBoxes(page, RIDE_BOXES);
+  const pausedMovements = diffBoxes(empty, paused);
+  expect(pausedMovements, formatMovements("empty -> paused card", pausedMovements)).toEqual([]);
+
+  // The DSN-14 laptop card: 406 wide, centred on the 1440 frame.
+  const card = await page.locator(".sb-screen-workout__dialog").boundingBox();
+  if (card === null) throw new Error("the paused card has no box");
+  expect(Math.round(card.width)).toBe(406);
+  expect(Math.round(card.x + card.width / 2)).toBe(720);
+  await expect(page.locator(".sb-screen-workout__paused-value")).toHaveText("37:30");
+  await expect(page.locator(".sb-screen-workout__dialog sb-button-secondary")).toHaveText(
+    "End workout"
+  );
+});
