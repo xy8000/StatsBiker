@@ -58,7 +58,7 @@ TABLE: dict[str, dict] = {
         "layer": 2,
         "internal": {"sb-domain", "sb-ports"},
         "external": {"thiserror"},
-        "banned": ["serde", "async", "tokio", "btleplug", "tauri", "reqwest", "rusqlite"],
+        "banned": ["serde", "async", "tokio", "btleplug", "tauri", "reqwest", "rusqlite", "std::fs", "std::path"],
         "why": "use cases orchestrate ports and name no technology",
     },
     "sb-testkit": {
@@ -92,9 +92,9 @@ TABLE: dict[str, dict] = {
     "sb-adapter-store": {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},
-        "external": {"thiserror", "serde", "serde_json"},
+        "external": {"thiserror", "serde", "serde_json", "rusqlite"},
         "banned": ["btleplug", "tauri", "reqwest"],
-        "why": "the store owns the on-disk format; serde lives here and only here",
+        "why": "the store owns the on-disk format: the SQLite database (Q20, ADR-0007) and the ride file until BE-03",
     },
     "sb-adapter-sync": {
         "layer": 3,

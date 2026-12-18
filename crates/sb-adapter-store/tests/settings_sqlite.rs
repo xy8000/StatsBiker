@@ -1,0 +1,344 @@
+//! Proves the real SQLite settings adapter (BE-01, Q20, ADR-0007) against a
+//! real database file: defaults, restart survival, loud corrupt-data errors,
+//! the idempotent migration runner, typed columns and the shared port contract.
+
+use std::path::PathBuf;
+
+use rusqlite::Connection;
+use sb_adapter_store::{DATABASE_FILE_NAME, SqliteStore};
+use sb_domain::Watt;
+use sb_ports::{
+    AthleteSettings, AudioCategories, ControlMode, PortError, SettingsPatch, SettingsPort,
+};
+use sb_testkit::settings_port_contract;
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(tag: &str) -> Self {
+        let path = std::env::temp_dir().join(format!(
+            "sb-store-settings-{tag}-{}-{:?}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+        ));
+        Self(path)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn db_path(dir: &TempDir) -> PathBuf {
+    dir.0.join(DATABASE_FILE_NAME)
+}
+
+fn full_patch() -> SettingsPatch {
+    SettingsPatch {
+        ftp_w: Some(Watt::new(250).unwrap()),
+        start_scale_n: Some(-12),
+        control_mode: Some(ControlMode::Sim),
+        audio_categories: Some(AudioCategories {
+            countdown: false,
+            workout_end: true,
+            notice: false,
+        }),
+    }
+}
+
+#[test]
+fn a_fresh_database_file_starts_with_the_documented_defaults() {
+    let dir = TempDir::new("defaults");
+    let store = SqliteStore::open_in_data_dir(&dir.0).unwrap();
+    assert!(
+        db_path(&dir).exists(),
+        "the database is <data-dir>/statsbiker.db"
+    );
+
+    let settings = store.load().unwrap();
+    assert_eq!(settings.ftp_w.value(), 200, "WKT-16 default FTP");
+    assert!(settings.ftp_is_default, "WKT-16 default is flagged");
+    assert_eq!(settings.start_scale_n, 0, "WKT-19 start scale 100 %");
+    assert_eq!(settings.control_mode, ControlMode::Erg, "WKT-17 default");
+    assert_eq!(
+        settings.audio_categories,
+        AudioCategories {
+            countdown: true,
+            workout_end: true,
+            notice: true,
+        },
+        "WKT-21 all categories on"
+    );
+    assert_eq!(settings, AthleteSettings::default());
+}
+
+#[test]
+fn a_write_is_committed_before_it_returns_and_survives_reopening() {
+    let dir = TempDir::new("reopen");
+    let path = db_path(&dir);
+
+    let saved = {
+        let mut store = SqliteStore::open_in_data_dir(&dir.0).unwrap();
+        let saved = store.save(&full_patch()).unwrap();
+        assert_eq!(saved.ftp_w.value(), 250);
+        assert!(
+            !saved.ftp_is_default,
+            "WKT-16 default clears on first write"
+        );
+        assert_eq!(saved.start_scale_n, -12);
+        assert_eq!(saved.control_mode, ControlMode::Sim);
+        assert_eq!(
+            saved.audio_categories,
+            AudioCategories {
+                countdown: false,
+                workout_end: true,
+                notice: false,
+            }
+        );
+
+        // NFR-33: the write is durable when `save` returns — an independent
+        // connection reads the committed row immediately, before any close.
+        let reader = Connection::open(&path).unwrap();
+        let ftp_w: i64 = reader
+            .query_row("SELECT ftp_w FROM settings WHERE id = 1", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(ftp_w, 250, "the transaction is committed on return");
+        saved
+        // `store` (the writer) closes here; `reader` closes too.
+    };
+
+    // A new process would do exactly this: reopen the same database file.
+    let reopened = SqliteStore::open_in_data_dir(&dir.0).unwrap();
+    assert_eq!(reopened.load().unwrap(), saved, "NFR-32: restart survival");
+}
+
+#[test]
+fn the_migration_runner_is_idempotent_on_an_already_migrated_file() {
+    let dir = TempDir::new("migrate");
+    let path = db_path(&dir);
+
+    {
+        let mut store = SqliteStore::open(&path).unwrap();
+        store
+            .save(&SettingsPatch {
+                ftp_w: Some(Watt::new(230).unwrap()),
+                ..SettingsPatch::default()
+            })
+            .unwrap();
+    }
+
+    // Opening twice more sees user_version = 1 and applies no migration again.
+    for _ in 0..2 {
+        let store = SqliteStore::open(&path).unwrap();
+        let settings = store.load().unwrap();
+        assert_eq!(settings.ftp_w.value(), 230, "data survives re-open");
+        assert!(!settings.ftp_is_default);
+    }
+
+    let raw = Connection::open(&path).unwrap();
+    let version: i64 = raw
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 1, "migration 1 is recorded in user_version");
+    let rows: i64 = raw
+        .query_row("SELECT COUNT(*) FROM settings", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(rows, 1, "the default migration insert runs exactly once");
+}
+
+#[test]
+fn a_database_from_a_newer_schema_version_is_a_loud_error() {
+    let dir = TempDir::new("newer");
+    let path = db_path(&dir);
+    {
+        // A database created by this build first, then written by a "future"
+        // build that bumped user_version past the migrations we know.
+        let _store = SqliteStore::open_in_data_dir(&dir.0).unwrap();
+    }
+    {
+        let raw = Connection::open(&path).unwrap();
+        raw.pragma_update(None, "user_version", 99).unwrap();
+    }
+
+    let err = match SqliteStore::open(&path) {
+        Ok(_) => panic!("a newer user_version must not open silently"),
+        Err(err) => err,
+    };
+    assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+    assert!(err.is_permanent(), "PLT-09: no retry on a newer schema");
+    let message = err.to_string();
+    assert!(message.contains("99"), "names the found version: {message}");
+    assert!(
+        message.contains("newer"),
+        "says the database is from the future: {message}"
+    );
+}
+
+#[test]
+fn a_corrupt_value_is_a_loud_read_error_not_a_default() {
+    // Each case plants one value the domain cannot accept and expects the
+    // adapter to fail the read with the column named, never to fall back to
+    // the fresh-store default.
+    let cases = [
+        ("ftp_w = 9999", "ftp_w"),
+        ("start_scale_n = 101", "start_scale_n"),
+        ("control_mode = 'spin'", "control_mode"),
+        ("ftp_is_default = 2", "ftp_is_default"),
+        ("audio_countdown = 7", "audio_countdown"),
+        ("audio_workout_end = -1", "audio_workout_end"),
+        ("audio_notice = 5", "audio_notice"),
+    ];
+    for (update, column) in cases {
+        let dir = TempDir::new("corrupt");
+        let path = db_path(&dir);
+        {
+            let _store = SqliteStore::open(&path).unwrap();
+        }
+        {
+            // `ignore_check_constraints` lets the test plant what a damaged
+            // file or a future bug could contain; STRICT still enforces the
+            // column type (all planted values stay integers / TEXT).
+            let raw = Connection::open(&path).unwrap();
+            raw.execute_batch("PRAGMA ignore_check_constraints = ON;")
+                .unwrap();
+            raw.execute_batch(&format!("UPDATE settings SET {update} WHERE id = 1;"))
+                .unwrap_or_else(|e| panic!("plant {update}: {e}"));
+        }
+
+        let store = SqliteStore::open(&path).unwrap();
+        let err = store
+            .load()
+            .expect_err(&format!("corrupt {update} must be a loud read error"));
+        assert!(
+            matches!(err, PortError::Store(_)),
+            "{update}: expected a store error, got {err:?}"
+        );
+        assert!(
+            err.is_permanent(),
+            "{update}: corrupt reads are not retryable"
+        );
+        assert!(
+            err.to_string().contains(column),
+            "{update}: the error names the column: {err}"
+        );
+    }
+}
+
+#[test]
+fn a_missing_settings_row_is_a_loud_error_not_a_default() {
+    let dir = TempDir::new("missing-row");
+    let path = db_path(&dir);
+    {
+        let _store = SqliteStore::open(&path).unwrap();
+    }
+    {
+        let raw = Connection::open(&path).unwrap();
+        raw.execute_batch("DELETE FROM settings WHERE id = 1;")
+            .unwrap();
+    }
+
+    let store = SqliteStore::open(&path).unwrap();
+    let err = store.load().expect_err("a missing row must not default");
+    assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+    assert!(err.to_string().contains("missing"), "{err}");
+
+    let mut store = store;
+    let err = store
+        .save(&SettingsPatch {
+            ftp_w: Some(Watt::new(210).unwrap()),
+            ..SettingsPatch::default()
+        })
+        .expect_err("a write without the settings row must fail");
+    assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+}
+
+#[test]
+fn the_settings_table_has_typed_columns_and_no_json_blob() {
+    let dir = TempDir::new("table-info");
+    let path = db_path(&dir);
+    drop(SqliteStore::open(&path).unwrap());
+
+    let raw = Connection::open(&path).unwrap();
+    let mut stmt = raw.prepare("PRAGMA table_info(settings)").unwrap();
+    let columns: Vec<(String, String)> = stmt
+        .query_map([], |row| Ok((row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .map(|row| row.unwrap())
+        .collect();
+
+    let expected = [
+        ("id", "INTEGER"),
+        ("ftp_w", "INTEGER"),
+        ("ftp_is_default", "INTEGER"),
+        ("start_scale_n", "INTEGER"),
+        ("control_mode", "TEXT"),
+        ("audio_countdown", "INTEGER"),
+        ("audio_workout_end", "INTEGER"),
+        ("audio_notice", "INTEGER"),
+    ];
+    assert_eq!(
+        columns,
+        expected
+            .iter()
+            .map(|(name, kind)| (name.to_string(), kind.to_string()))
+            .collect::<Vec<_>>(),
+        "Q20: typed columns, one per setting"
+    );
+    for (name, kind) in &columns {
+        assert_ne!(kind, "BLOB", "no blob column is allowed: {name}");
+        assert!(
+            !name.to_ascii_lowercase().contains("json"),
+            "no JSON column is allowed: {name}"
+        );
+        assert!(
+            kind == "INTEGER" || kind == "TEXT",
+            "every column is a typed column, got {name} {kind}"
+        );
+    }
+
+    let version: i64 = raw
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 1);
+}
+
+#[test]
+fn the_sqlite_adapter_passes_the_settings_port_contract() {
+    let dir = TempDir::new("contract");
+    let mut next = 0u32;
+    settings_port_contract(|| {
+        next += 1;
+        let path = dir.0.join(format!("settings-contract-{next}.db"));
+        Box::new(SqliteStore::open(&path).expect("open fresh database")) as Box<dyn SettingsPort>
+    });
+}
+
+#[test]
+fn an_out_of_range_start_scale_is_refused_and_changes_nothing() {
+    let dir = TempDir::new("refused");
+    let mut store = SqliteStore::open_in_data_dir(&dir.0).unwrap();
+    let before = store
+        .save(&SettingsPatch {
+            start_scale_n: Some(10),
+            ..SettingsPatch::default()
+        })
+        .unwrap();
+    let err = store
+        .save(&SettingsPatch {
+            start_scale_n: Some(-51),
+            ..SettingsPatch::default()
+        })
+        .expect_err("n0 below 50 % must be refused");
+    assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+    assert_eq!(
+        store.load().unwrap(),
+        before,
+        "a refused write changes nothing"
+    );
+}

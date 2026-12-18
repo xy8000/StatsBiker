@@ -1,0 +1,176 @@
+//! The client's SQLite database (Q20, ADR-0007, PLT-17).
+//!
+//! One database file per client under the data dir (`<data-dir>/statsbiker.db`),
+//! opened with `PRAGMA user_version` and numbered SQL migrations applied in a
+//! transaction at open. `journal_mode = WAL` and `synchronous = FULL` give the
+//! NFR-02/NFR-32/NFR-33 durability point a write returns from.
+//!
+//! v0.1 ships migration 1 (the athlete-settings table). BE-03 moves the ride
+//! record into this same database with migration 2 and BE-24 adds planned
+//! entries; each is a new numbered `migrations/NNNN_*.sql` file plus an entry
+//! in [`MIGRATIONS`]. A shipped migration is never edited.
+//!
+//! PLT-09's full migration surface is v0.4; the runner here is the minimal v0.1
+//! form the operator asked for (Q20): numbered, transactional, version-checked.
+
+use std::fs;
+use std::path::Path;
+
+use rusqlite::{Connection, TransactionBehavior};
+use sb_ports::PortError;
+
+/// The one database file under the application data directory (Q20, §15).
+pub const DATABASE_FILE_NAME: &str = "statsbiker.db";
+
+/// One numbered migration. The SQL is embedded so the binary carries its
+/// schema and cannot run a migration the build did not ship.
+struct Migration {
+    version: u32,
+    sql: &'static str,
+}
+
+/// The numbered migrations in order. Appending a migration means a new entry
+/// with the next version and a new SQL file; versions are contiguous from 1.
+const MIGRATIONS: &[Migration] = &[Migration {
+    version: 1,
+    sql: include_str!("../migrations/0001_settings.sql"),
+}];
+
+/// The local store's database handle.
+///
+/// Holds the SQLite connection: athlete settings live in its `settings` table
+/// behind [`SettingsPort`](sb_ports::SettingsPort) (BE-01), and BE-03 adds the
+/// insert-only ride tables to the same handle behind `RideLogPort`.
+pub struct SqliteStore {
+    conn: Connection,
+}
+
+impl SqliteStore {
+    /// Open the database at `path` (creating parent directories and the file
+    /// if needed), set the durability pragmas and apply pending migrations.
+    ///
+    /// A database written by a newer schema version is refused with a loud
+    /// error — never opened on a guess (PLT-09 forward rule).
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, PortError> {
+        let path = path.as_ref();
+        if let Some(parent) = path.parent() {
+            if !parent.as_os_str().is_empty() {
+                fs::create_dir_all(parent).map_err(db_io_error)?;
+            }
+        }
+        let mut conn = Connection::open(path).map_err(db_error)?;
+        conn.pragma_update(None, "journal_mode", "WAL")
+            .map_err(db_error)?;
+        conn.pragma_update(None, "synchronous", "FULL")
+            .map_err(db_error)?;
+        migrate(&mut conn)?;
+        Ok(Self { conn })
+    }
+
+    /// Open `<data_dir>/statsbiker.db` — the one database of Q20/§15. The
+    /// adapter does not decide where the data dir is; the caller passes it.
+    pub fn open_in_data_dir(data_dir: impl AsRef<Path>) -> Result<Self, PortError> {
+        Self::open(data_dir.as_ref().join(DATABASE_FILE_NAME))
+    }
+
+    pub(crate) fn conn(&self) -> &Connection {
+        &self.conn
+    }
+
+    pub(crate) fn conn_mut(&mut self) -> &mut Connection {
+        &mut self.conn
+    }
+}
+
+/// Apply every migration newer than `PRAGMA user_version`, each in its own
+/// transaction together with the `user_version` bump. Already-migrated files
+/// take the loop's `continue` path, so opening twice runs no SQL twice.
+fn migrate(conn: &mut Connection) -> Result<(), PortError> {
+    let target = MIGRATIONS.last().map_or(0, |m| m.version);
+    let current: i64 = conn
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .map_err(db_error)?;
+    if current < 0 {
+        return Err(PortError::Store(format!(
+            "database schema version {current} is invalid"
+        )));
+    }
+    if current > i64::from(target) {
+        return Err(PortError::Store(format!(
+            "database schema version {current} is newer than supported {target}"
+        )));
+    }
+    let current = current as u32;
+    for (index, migration) in MIGRATIONS.iter().enumerate() {
+        debug_assert_eq!(
+            migration.version,
+            index as u32 + 1,
+            "migrations are numbered from 1 without gaps"
+        );
+        if migration.version <= current {
+            continue;
+        }
+        let tx = conn
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(db_error)?;
+        tx.execute_batch(migration.sql)
+            .map_err(|e| PortError::Store(format!("migration {}: {e}", migration.version)))?;
+        tx.pragma_update(None, "user_version", i64::from(migration.version))
+            .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn db_error(e: rusqlite::Error) -> PortError {
+    PortError::Store(format!("sqlite: {e}"))
+}
+
+fn db_io_error(e: std::io::Error) -> PortError {
+    PortError::Store(format!("io: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch_db(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "sb-store-db-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir.join(DATABASE_FILE_NAME)
+    }
+
+    #[test]
+    fn migrations_are_numbered_contiguously_from_one() {
+        for (index, migration) in MIGRATIONS.iter().enumerate() {
+            assert_eq!(migration.version, index as u32 + 1);
+            assert!(!migration.sql.trim().is_empty());
+        }
+    }
+
+    #[test]
+    fn a_fresh_database_uses_wal_and_synchronous_full() {
+        let path = scratch_db("pragmas");
+        let store = SqliteStore::open(&path).unwrap();
+        let mode: String = store
+            .conn()
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(mode.to_ascii_lowercase(), "wal");
+        // SQLite reports `synchronous=FULL` as 2 (OFF=0, NORMAL=1, FULL=2).
+        let sync: i64 = store
+            .conn()
+            .query_row("PRAGMA synchronous", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(sync, 2, "NFR-32/NFR-33: synchronous must be FULL");
+        drop(store);
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+}

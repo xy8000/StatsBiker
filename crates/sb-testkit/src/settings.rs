@@ -1,0 +1,267 @@
+//! The settings double and the shared `SettingsPort` contract.
+//!
+//! [`settings_port_contract`] is the suite every adapter runs against its real
+//! store (the SQLite adapter calls it from `tests/settings_sqlite.rs`); the
+//! test at the bottom runs the same suite against [`InMemorySettings`], so the
+//! double and the adapter cannot drift apart without failing a test.
+
+use sb_domain::{SCALE_MAX_N, SCALE_MIN_N, Watt};
+use sb_ports::{
+    AthleteSettings, AudioCategories, ControlMode, PortError, SettingsPatch, SettingsPort,
+};
+
+/// In-memory `SettingsPort` double: the same defaults and patch semantics as
+/// the SQLite adapter, with no I/O.
+#[derive(Debug, Clone, Default)]
+pub struct InMemorySettings {
+    pub settings: AthleteSettings,
+}
+
+impl InMemorySettings {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl SettingsPort for InMemorySettings {
+    fn load(&self) -> Result<AthleteSettings, PortError> {
+        Ok(self.settings)
+    }
+
+    fn save(&mut self, patch: &SettingsPatch) -> Result<AthleteSettings, PortError> {
+        // Validate before mutating so a refused patch changes nothing.
+        if let Some(n) = patch.start_scale_n {
+            if !(SCALE_MIN_N..=SCALE_MAX_N).contains(&n) {
+                return Err(PortError::Store(format!(
+                    "start scale n0={n} is outside {SCALE_MIN_N}..={SCALE_MAX_N}"
+                )));
+            }
+        }
+        if let Some(ftp_w) = patch.ftp_w {
+            self.settings.ftp_w = ftp_w;
+            // WKT-16: the default flag clears from the first confirmed value.
+            self.settings.ftp_is_default = false;
+        }
+        if let Some(n) = patch.start_scale_n {
+            self.settings.start_scale_n = n;
+        }
+        if let Some(mode) = patch.control_mode {
+            self.settings.control_mode = mode;
+        }
+        if let Some(audio) = patch.audio_categories {
+            self.settings.audio_categories = audio;
+        }
+        Ok(self.settings)
+    }
+}
+
+/// The `SettingsPort` contract (PLT-17, WKT-16, WKT-17, WKT-19, WKT-21).
+///
+/// `fresh` returns a new store in its fresh-install state — for the adapter,
+/// a new database file; for the testkit, an empty [`InMemorySettings`]. Every
+/// point runs on its own instance so the checks do not depend on order.
+pub fn settings_port_contract(mut fresh: impl FnMut() -> Box<dyn SettingsPort>) {
+    // 1. Fresh-store defaults (WKT-16, WKT-17, WKT-19, WKT-21).
+    {
+        let port = fresh();
+        let defaults = port.load().expect("a fresh store loads");
+        assert_eq!(defaults.ftp_w.value(), 200, "WKT-16: default FTP is 200 W");
+        assert!(
+            defaults.ftp_is_default,
+            "WKT-16: fresh FTP is flagged default"
+        );
+        assert_eq!(
+            defaults.start_scale_n, 0,
+            "WKT-19: fresh start scale is 100 %"
+        );
+        assert_eq!(
+            defaults.control_mode,
+            ControlMode::Erg,
+            "WKT-17: fresh mode is ERG"
+        );
+        assert_eq!(
+            defaults.audio_categories,
+            AudioCategories {
+                countdown: true,
+                workout_end: true,
+                notice: true,
+            },
+            "WKT-21: all three audio categories default on"
+        );
+        assert_eq!(defaults, AthleteSettings::default());
+    }
+
+    // 2. Every field round-trips; a confirmed FTP clears the default flag.
+    {
+        let mut port = fresh();
+        let audio = AudioCategories {
+            countdown: false,
+            workout_end: true,
+            notice: false,
+        };
+        let patch = SettingsPatch {
+            ftp_w: Some(Watt::new(250).unwrap()),
+            start_scale_n: Some(-12),
+            control_mode: Some(ControlMode::Sim),
+            audio_categories: Some(audio),
+        };
+        let saved = port.save(&patch).expect("save all fields");
+        assert_eq!(saved.ftp_w.value(), 250);
+        assert!(
+            !saved.ftp_is_default,
+            "WKT-16: a confirmed FTP clears the default flag"
+        );
+        assert_eq!(saved.start_scale_n, -12);
+        assert_eq!(saved.control_mode, ControlMode::Sim);
+        assert_eq!(saved.audio_categories, audio);
+        assert_eq!(port.load().expect("reload after write"), saved);
+    }
+
+    // 3. Partial writes leave the other fields untouched (WKT-16 one value
+    //    at a time); mode memory holds both modes (WKT-17).
+    {
+        let mut port = fresh();
+        let first = port
+            .save(&SettingsPatch {
+                ftp_w: Some(Watt::new(230).unwrap()),
+                ..SettingsPatch::default()
+            })
+            .expect("save ftp");
+        assert!(!first.ftp_is_default);
+
+        let second = port
+            .save(&SettingsPatch {
+                start_scale_n: Some(25),
+                ..SettingsPatch::default()
+            })
+            .expect("save start scale");
+        assert_eq!(second.ftp_w, first.ftp_w, "start scale leaves FTP alone");
+        assert!(
+            !second.ftp_is_default,
+            "start scale leaves the FTP flag alone"
+        );
+        assert_eq!(second.start_scale_n, 25);
+
+        let third = port
+            .save(&SettingsPatch {
+                control_mode: Some(ControlMode::Sim),
+                ..SettingsPatch::default()
+            })
+            .expect("save mode");
+        assert_eq!(third.ftp_w, first.ftp_w);
+        assert_eq!(third.start_scale_n, 25);
+        assert_eq!(third.control_mode, ControlMode::Sim);
+
+        let fourth = port
+            .save(&SettingsPatch {
+                audio_categories: Some(AudioCategories {
+                    countdown: false,
+                    workout_end: true,
+                    notice: true,
+                }),
+                ..SettingsPatch::default()
+            })
+            .expect("save audio");
+        assert_eq!(fourth.ftp_w, first.ftp_w);
+        assert_eq!(fourth.start_scale_n, 25);
+        assert_eq!(fourth.control_mode, ControlMode::Sim);
+        assert_eq!(
+            fourth.audio_categories,
+            AudioCategories {
+                countdown: false,
+                workout_end: true,
+                notice: true,
+            }
+        );
+
+        let back = port
+            .save(&SettingsPatch {
+                control_mode: Some(ControlMode::Erg),
+                ..SettingsPatch::default()
+            })
+            .expect("save erg again");
+        assert_eq!(back.control_mode, ControlMode::Erg);
+        assert_eq!(port.load().expect("reload"), back);
+    }
+
+    // 4. The three audio categories switch independently (WKT-21).
+    {
+        let mut port = fresh();
+        for toggled in [
+            AudioCategories {
+                countdown: false,
+                workout_end: true,
+                notice: true,
+            },
+            AudioCategories {
+                countdown: true,
+                workout_end: false,
+                notice: true,
+            },
+            AudioCategories {
+                countdown: true,
+                workout_end: true,
+                notice: false,
+            },
+        ] {
+            let saved = port
+                .save(&SettingsPatch {
+                    audio_categories: Some(toggled),
+                    ..SettingsPatch::default()
+                })
+                .expect("save audio flags");
+            assert_eq!(saved.audio_categories, toggled);
+            assert_eq!(
+                port.load().expect("reload audio flags").audio_categories,
+                toggled
+            );
+        }
+    }
+
+    // 5. An empty patch is a no-op.
+    {
+        let mut port = fresh();
+        let before = port.load().expect("load before empty patch");
+        let after = port
+            .save(&SettingsPatch::default())
+            .expect("empty patch is accepted");
+        assert_eq!(after, before);
+    }
+
+    // 6. An out-of-range start scale is refused and changes nothing (WKT-19).
+    {
+        let mut port = fresh();
+        let before = port
+            .save(&SettingsPatch {
+                start_scale_n: Some(10),
+                ..SettingsPatch::default()
+            })
+            .expect("save valid start scale");
+        let err = port
+            .save(&SettingsPatch {
+                start_scale_n: Some(SCALE_MAX_N + 1),
+                ..SettingsPatch::default()
+            })
+            .expect_err("start scale above 200 % is refused");
+        assert!(
+            matches!(err, PortError::Store(_)),
+            "expected a store error, got {err:?}"
+        );
+        assert!(err.is_permanent(), "a refused write is not retryable");
+        assert_eq!(
+            port.load().expect("load after refused write"),
+            before,
+            "a refused write changes nothing"
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn in_memory_settings_pass_the_port_contract() {
+        settings_port_contract(|| Box::new(InMemorySettings::new()));
+    }
+}
