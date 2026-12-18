@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use sb_adapter_sim::SimTrainer;
+use sb_adapter_sim::{Fault, SimTrainer};
 use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
 use sb_domain::{ControlMode, InterventionKind, RideId, StartModeSource, Watt};
@@ -916,6 +916,104 @@ fn the_compiled_wire_composition_pairs_the_sim_trainer() {
     let home = shell.home_state().expect("home reads");
     assert_eq!(home.devices.len(), 1);
     assert!(home.devices[0].ready);
+}
+
+/// BE-11 follow-up (NTC-01): the shell command surface of `reopen_notice` —
+/// the standing-row tap reopens the cleared announcement as a fresh occurrence
+/// with its own 8 s, a visible announcement's deadline never moves, and an
+/// unknown notice id is a non-retryable `ErrorDto`.
+#[test]
+fn reopen_notice_restarts_the_announcement_and_refuses_an_unknown_id() {
+    let dir = DataDir::new("reopen-notice");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    // A scripted link drop on the first poll: the device stops answering
+    // (C2 false), the setpoint machine moves to `warned` at once and the next
+    // tick raises the actionable notice.
+    let runtime = Runtime {
+        clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
+        log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
+        trainer: Box::new(SimTrainer::new().with_faults([Fault::Drop])),
+        library: WorkoutLibrary::starter(),
+    };
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+    shell.pair_trainer(50).expect("the simulator pairs");
+    shell
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose");
+    shell.go(None).expect("GO starts the ride");
+
+    clock.advance_ms(1_000);
+    assert!(
+        shell.pump(1).is_err(),
+        "the scripted link drop fails the poll"
+    );
+    let raised_at = 1_000;
+    let first = shell
+        .tick()
+        .expect("the tick raises and publishes the notice");
+    let notice = first
+        .live
+        .as_ref()
+        .expect("a running ride carries the live readout")
+        .notices
+        .first()
+        .expect("the link lost fault raised one notice")
+        .clone();
+    assert_eq!(notice.raised_at_ms, raised_at);
+    assert_eq!(notice.clears_at_ms, raised_at + 8_000);
+    assert!(notice.standing, "the condition still holds");
+    let notice_id = notice.id.clone();
+
+    // NTC-01/NTC-02: while the announcement is still visible the deadline is
+    // fixed — a tap neither moves it nor fails.
+    let visible = shell
+        .reopen_notice(&notice_id)
+        .expect("a tap while the announcement is visible is a no-op");
+    let still = &visible.live.as_ref().expect("live readout").notices[0];
+    assert_eq!(still.raised_at_ms, raised_at);
+    assert_eq!(still.clears_at_ms, raised_at + 8_000);
+
+    // An unknown notice id is refused non-retryable.
+    let refused = shell.reopen_notice("no-such-notice").unwrap_err();
+    assert!(!refused.retryable);
+    assert!(
+        refused
+            .message
+            .contains("no open notice with id no-such-notice"),
+        "the refusal names the id: {}",
+        refused.message
+    );
+
+    // Let the 8 s announcement clear automatically (raised 1 s, cleared 9 s):
+    // the record stays open as the standing state with its old occurrence.
+    clock.advance_ms(10_000);
+    let cleared_at = 11_000;
+    let cleared = shell.tick().expect("the tick clears the announcement");
+    let standing = &cleared.live.as_ref().expect("live readout").notices[0];
+    assert_eq!(standing.raised_at_ms, raised_at);
+    assert_eq!(standing.clears_at_ms, raised_at + 8_000);
+    assert!(standing.standing, "the standing row stays after the clear");
+
+    // The standing-row tap reopens the announcement as a new occurrence with
+    // its own 8 s: `raisedAtMs` moves to the ride's elapsed time.
+    let reopened = shell
+        .reopen_notice(&notice_id)
+        .expect("the standing notice reopens");
+    let fresh = &reopened.live.as_ref().expect("live readout").notices[0];
+    assert_eq!(fresh.id, notice_id, "same record, new occurrence");
+    assert_eq!(fresh.raised_at_ms, cleared_at);
+    assert_eq!(fresh.clears_at_ms, cleared_at + 8_000);
+    assert!(fresh.standing);
+
+    // The reopened snapshot is the published one the 100 ms poll reads back.
+    let published = shell.session_state();
+    assert_eq!(
+        published.live.as_ref().expect("live readout").notices[0].raised_at_ms,
+        cleared_at
+    );
+
+    let _ = shell.finish_ride();
+    shell.shutdown();
 }
 
 /// Spin with a short sleep until `condition` holds, bounded to two seconds so

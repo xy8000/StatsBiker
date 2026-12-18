@@ -588,6 +588,16 @@ impl Shell {
         self.update_ride(|host, ports| host.step_scale(ports, delta))
     }
 
+    /// `reopen_notice` (NTC-01): a tap on the standing notice row reopens the
+    /// announcement as a new occurrence with its own 8 s; the returned
+    /// snapshot carries the fresh `raisedAtMs`/`clearsAtMs` pair. While the
+    /// announcement is still visible the deadline is fixed and the command is
+    /// a no-op; an unknown or resolved notice id is refused non-retryable
+    /// (`AppError::NoticeNotFound` through `error_dto`).
+    pub fn reopen_notice(&self, notice_id: &str) -> Result<SessionStateDto, ErrorDto> {
+        self.update_ride(|host, ports| host.reopen_notice(ports, notice_id))
+    }
+
     /// `finish_ride` (WKT-22, DATA-02): finalise once, stop the tick thread
     /// and return the summary computed from the stored ride. A second call
     /// returns the same finalisation (the same recomputed summary).

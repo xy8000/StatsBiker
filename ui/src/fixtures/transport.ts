@@ -23,14 +23,15 @@ import sessionStateFixture from "../../tests/fixtures/session-state.json";
 import sessionStateNoticeFixture from "../../tests/fixtures/session-state-notice.json";
 import sessionStatePausedFixture from "../../tests/fixtures/session-state-paused.json";
 import sessionStateResumingFixture from "../../tests/fixtures/session-state-resuming.json";
+import sessionStateStandingFixture from "../../tests/fixtures/session-state-standing.json";
 import sessionStateTonesFixture from "../../tests/fixtures/session-state-tones.json";
 import setRepeatsFixture from "../../tests/fixtures/set-repeats.json";
 import summaryFixture from "../../tests/fixtures/summary.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
-import type { ErrorDto, Transport } from "../ipc";
+import type { ErrorDto, SessionStateDto, Transport } from "../ipc";
 
 /** The fixture sets a `?fixture=` value may name. */
-export const FIXTURE_SETS = ["default", "notice", "paused", "resuming", "tones"] as const;
+export const FIXTURE_SETS = ["default", "notice", "standing", "paused", "resuming", "tones"] as const;
 
 export type FixtureSetName = (typeof FIXTURE_SETS)[number];
 
@@ -79,6 +80,11 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   // standing status row in the gauge's free lower band behind it. Used by the
   // notice box-stability measurement (NFR-27) and the PW-01 harness.
   notice: fixtureSet(sessionStateNoticeFixture),
+  // The standing state after the 8 s announcement cleared (NTC-01): the same
+  // ride and record, raised 10 s earlier and cleared 2 s ago, so the dialog is
+  // closed and the standing row in the gauge's band is the way back. The
+  // fixture answers `reopen_notice` with a fresh occurrence at `elapsedMs`.
+  standing: fixtureSet(sessionStateStandingFixture),
   // The DSN-14 paused card (UI-13): the same frozen ride at 37:30 with
   // `paused` set and the 20 % written target (41 W). The PW-01 six-width gate
   // measures the paused overlay from this set (ui/e2e/workout-paused.spec.ts).
@@ -97,6 +103,32 @@ export function isFixtureSetName(value: string): value is FixtureSetName {
   return (FIXTURE_SETS as readonly string[]).includes(value);
 }
 
+/** NTC-01: the announcement's cooldown, fixed at raise time. */
+const NOTICE_COOLDOWN_MS = 8000;
+
+/**
+ * The `reopen_notice` fixture answer: the set's session snapshot with the
+ * open notice's `raisedAtMs` moved to the ride's `elapsedMs` and
+ * `clearsAtMs = raisedAtMs + 8000`, so the announcement opens again for its
+ * own 8 s. With no open notice (the default set) the snapshot comes back
+ * unchanged; the fixture never teaches the real refusal contract. The
+ * occurrence counter is not a field of `NoticeDto` (RC-02), so the answer
+ * carries none.
+ */
+function reopenNoticeAnswer(session: unknown, args?: Record<string, unknown>): SessionStateDto {
+  const snapshot = structuredClone(session) as SessionStateDto;
+  const notices = Array.isArray(snapshot.live?.notices) ? snapshot.live.notices : [];
+  const requestedId = typeof args?.noticeId === "string" ? args.noticeId : "";
+  const open =
+    notices.find((notice) => notice.id === requestedId && notice.state !== "resolved") ??
+    notices.find((notice) => notice.state !== "resolved");
+  if (open !== undefined) {
+    open.raisedAtMs = snapshot.elapsedMs;
+    open.clearsAtMs = open.raisedAtMs + NOTICE_COOLDOWN_MS;
+  }
+  return snapshot;
+}
+
 /**
  * Build the transport that answers one fixture set. An unknown set name
  * throws, so the shell can surface it as its error state.
@@ -106,7 +138,10 @@ export function createFixtureTransport(name: string): Transport {
     throw new Error(`unknown fixture: ${name}`);
   }
   const table = FIXTURES[name];
-  return (command) => {
+  return (command, args) => {
+    if (command === "reopen_notice") {
+      return Promise.resolve(reopenNoticeAnswer(table.session_state, args));
+    }
     if (!Object.prototype.hasOwnProperty.call(table, command)) {
       const error: ErrorDto = {
         message: `no fixture for command: ${command}`,

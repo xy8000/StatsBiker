@@ -974,7 +974,12 @@ scrim (never inside the card) emits `sb-action { name: dismissName }` (default
 **Fixture set.** `FIXTURE_SETS` gained `notice` — `session-state-notice.json`
 (the same ride with one actionable, standing warning notice raised at
 `elapsedMs`, clearing 8 s later) — for the visual check and the PW-01 notice
-box-stability helper: `?route=workout&fixture=notice`.
+box-stability helper: `?route=workout&fixture=notice`. The `standing` set
+(`session-state-standing.json`, BE-11 follow-up) is the same record after the
+8 s announcement cleared (raised 10 s before `elapsedMs`, cleared 2 s before),
+so the dialog is closed and the standing row is the way back;
+`reopen_notice` answers every set with a fresh occurrence at `elapsedMs`
+(`clearsAtMs = raisedAtMs + 8000`, no `occurrences` field on the DTO).
 
 **Recorded conflicts (PR body).**
 
@@ -1607,11 +1612,12 @@ The production path is the live shell: `ui/src/ipc.ts` wraps every BE-06
 command (`capabilities`, `pair_trainer`, `home_state`, `workout_library`,
 `choose_workout`, `set_repeats`, `pre_ride_check`, `go`, `session_state`,
 `pause`, `resume`, `next_block`, `step_scale`, `set_control_mode`,
-`finish_ride`, `ride_summary`, `save_settings`) and the default transport is
-the Tauri bridge. The fixture transport stays only for tests and the
-`?fixture=` dev route (it now also answers `go`, `pause`, `resume`,
-`next_block`, `step_scale`, `set_control_mode` with the set's session snapshot
-and `finish_ride` with the summary fixture). `save_settings`
+`reopen_notice`, `finish_ride`, `ride_summary`, `save_settings`) and the
+default transport is the Tauri bridge. The fixture transport stays only for
+tests and the `?fixture=` dev route (it now also answers `go`, `pause`,
+`resume`, `next_block`, `step_scale`, `set_control_mode` with the set's
+session snapshot, `reopen_notice` with the snapshot whose open notice gets a
+fresh occurrence, and `finish_ride` with the summary fixture). `save_settings`
 now sends `{ patch }` — the Tauri command's parameter name — and its patch type
 is the generated `SaveSettingsDto`.
 
@@ -1628,6 +1634,7 @@ at a time, the answer fed straight into the mounted screen:
 | `scaleUp` / `scaleDown` (ScaleStepper, wide topbar) | `step_scale` with `{ delta: ±1 }` | recomputed target/effective FTP from the core |
 | `mode` (in-ride ERG↔SIM SegmentedControl, 04 / L03) | `set_control_mode` with `{ mode: "erg" \| "sim" }` | the snapshot of the mode now in force (`controlMode`, `enforcing`, `writtenTargetW` null in SIM) |
 | `sim` (notice `Sim` slot, NTC-04 / ACT-02) | `set_control_mode` with `{ mode: "sim" }` | the same ERG → SIM switch as the segmented control |
+| `reopen` (standing notice row, cleared badge; NTC-01, BE-11 follow-up) | `reopen_notice` with `{ noticeId }` | snapshot whose open notice has `raisedAtMs = elapsedMs`, `clearsAtMs = raisedAtMs + 8000`; the dialog opens for the new occurrence (a visible announcement's deadline never moves; unknown/resolved id → non-retryable `ErrorDto`) |
 | `End workout` (paused card, LIVE-12 one tap) | `finish_ride` | finalises the ride once and routes to `summary` with the returned `SummaryDto` |
 | `leave` (guarded confirm, PLT-16) | `finish_ride` | same as `End workout`: the ride is saved, never discarded |
 | `ride_summary` (05 / L04 mount) | `ride_summary` | summary recomputed from the stored ride |
@@ -1714,3 +1721,9 @@ interventions, paused switch, SIM start) and
 `apps/laptop/src-tauri/tests/flow_commands.rs` (`set_control_mode` over
 `sb-adapter-sim`, persisted `ModeSwitch` interventions, the capability
 refusal).
+fallback, the standing-row `reopen` → one `reopen_notice { noticeId }` and
+the dialog re-opening), `src/fixtures/transport.test.ts` (fixture answers for
+the ride commands, the `standing` set and the `reopen_notice` occurrence),
+`tests/…` CSS contracts and `e2e/leave.spec.ts` (wide exit → dialog → cancel
+→ confirm → summary; compact back request; NFR-63 layout gate at 1440 and
+390 px).

@@ -55,6 +55,7 @@ fn main() {
             sb_shell_laptop::commands::next_block,
             sb_shell_laptop::commands::step_scale,
             sb_shell_laptop::commands::set_control_mode,
+            sb_shell_laptop::commands::reopen_notice,
             sb_shell_laptop::commands::finish_ride,
             sb_shell_laptop::commands::ride_summary,
             sb_shell_laptop::commands::save_settings,
