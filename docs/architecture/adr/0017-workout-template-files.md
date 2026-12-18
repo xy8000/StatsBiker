@@ -6,7 +6,11 @@
 
 WKT-01 makes **a configured folder** the library: every valid template file in
 it appears without an import step, and removing a file removes it from the
-library without touching ride history. WKT-02 asks for a native format
+library without touching ride history. "Configured folder" means **the folder
+the app configures**: v0.1 fixes it to `<data-dir>/workouts/` and an
+athlete-facing setting to point the library at another folder is deferred to a
+later version (2026-12-18, BE-23 follow-up amending WKT-01/Q21 — see Decision
+1 and Consequences). WKT-02 asks for a native format
 (ordered segments, repeat groups, target power absolute or `% FTP`, target
 cadence, labels) and — since 2026-12-16 — a **`version` field in every file**:
 a file without one, or with a version the app does not know, fails validation
@@ -39,8 +43,12 @@ counts reach the WKT-13 dialog.
    survives an edit of the display name and matches the ids the built-in
    starter set already uses. Dropping a file in adds the template; deleting it
    removes the template and never touches the store (WKT-01). v0.1 fixes the
-   folder to `<data-dir>/workouts/`; the "configured folder setting" of Q21 has
-   no feature row of its own and no settings column is added.
+   folder to `<data-dir>/workouts/`; "configured folder" means the folder the
+   app configures, and an athlete-facing setting to point the library at
+   another folder is **deferred to a later version** — no v0.1 card defines
+   one, so no settings column is added, no port takes a path, and `wire()`
+   passes only the data directory. The deferral is recorded in WKT-01, Q21 and
+   the Consequences below.
 
 2. **The native format is JSON v1 with a required `version` and
    `deny_unknown_fields` at every level.** One object per file:
@@ -126,6 +134,16 @@ counts reach the WKT-13 dialog.
   athlete's effective FTP only (WKT-16, WKT-19) and no feature row asks for a
   per-template scale. Applying it (or dropping it from §8.2) is a follow-up
   card, not silently implemented here.
+- **The workouts-folder setting is deferred, not implied.** WKT-01's
+  "configured folder" and Q21's answer were amended on 2026-12-18 to mean the
+  folder the app configures, fixed to `<data-dir>/workouts/` for v0.1. A
+  setting that lets the athlete point the library at another folder needs its
+  own card: a stored path setting (a migration plus `AthleteSettings` /
+  `SettingsPatch` / `SettingsPort`), a documented rule for a missing
+  non-default folder (never created silently), starter-seed semantics for a
+  second folder, and a settings surface to change it. Until then an athlete
+  cannot relocate the library, and that gap is recorded rather than worked
+  around.
 - `starter: bool` and `slot_minutes` are fields of the file, not of a
   hard-coded list: a starter is an ordinary template whose row groups under its
   slot, and an athlete's file can be copied, edited or deleted like any other.
