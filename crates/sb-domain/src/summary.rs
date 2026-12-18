@@ -35,7 +35,11 @@
 //!   plan's own durations, with a `NextBlock` intervention (its `block_index`
 //!   is the destination block) moving that block's start, and every later
 //!   block following from there. The last block's window runs to the ride's
-//!   end. A free ride has no interval rows.
+//!   end.
+//! * **Free ride.** The ride header's `free_ride` flag (WKT-26, BE-22) marks a
+//!   session with no plan: its summary carries the stats, the graph and the
+//!   devices, and **no zone distribution, no Sweet Spot line and no interval
+//!   rows** — the header says so even when the plan is not passed.
 //! * **Graph.** One point per distinct ride-relative sample time carrying power
 //!   and/or heart rate (cadence is never plotted, LIVE-10). Over
 //!   [`GRAPH_MAX_POINTS`] points the series is decimated into
@@ -128,6 +132,9 @@ pub struct RideSummary {
     pub ended_at_epoch_ms: u64,
     pub duration_ms: i64,
     pub finalised: bool,
+    /// The ride was a free ride (WKT-26, BE-22): no zones, no Sweet Spot line
+    /// and no interval rows, whatever plan the caller passes.
+    pub free_ride: bool,
     pub avg_power_w: Option<Watt>,
     pub max_power_w: Option<Watt>,
     pub work_kj: Option<u32>,
@@ -143,11 +150,15 @@ pub struct RideSummary {
 /// Compute the summary of a stored ride from its raw record (DATA-06).
 ///
 /// `plan` is the executed plan (its blocks give the interval table); a free
-/// ride passes `None` and gets no interval rows. `finalised` is the ride's
-/// DATA-02 state, which gates `Done` and `Quit` on screen and changes nothing
-/// about the figures (PLT-16).
+/// ride passes `None` and gets no interval rows. The header's own `free_ride`
+/// flag (WKT-26, BE-22) marks a session with no plan: it has **no zone
+/// distribution, no Sweet Spot line and no interval table**, so even a
+/// summary recomputed without the plan cannot invent zones for it.
+/// `finalised` is the ride's DATA-02 state, which gates `Done` and `Quit` on
+/// screen and changes nothing about the figures (PLT-16).
 pub fn summarize_ride(record: &RideRecord, plan: Option<&Plan>, finalised: bool) -> RideSummary {
     let header = &record.header;
+    let free_ride = header.free_ride;
     let duration_ms = ride_duration_ms(record);
     let started_at_epoch_ms = header.started_at_epoch_ms;
     let ended_at_epoch_ms =
@@ -164,10 +175,17 @@ pub fn summarize_ride(record: &RideRecord, plan: Option<&Plan>, finalised: bool)
     let avg_cadence_rpm = mean(&cadence, u32::from).map(as_u8);
     let avg_heart_rate_bpm = mean(&heart_rate, u32::from).map(as_u8);
 
-    let (zones, sweet_spot) = zones_and_sweet_spot(record, &power, &heart_rate, &timeline);
-    let intervals = plan
-        .map(|plan| interval_rows(record, plan, &timeline, duration_ms))
-        .unwrap_or_default();
+    let (zones, sweet_spot) = if free_ride {
+        (Vec::new(), None)
+    } else {
+        zones_and_sweet_spot(record, &power, &heart_rate, &timeline)
+    };
+    let intervals = if free_ride {
+        Vec::new()
+    } else {
+        plan.map(|plan| interval_rows(record, plan, &timeline, duration_ms))
+            .unwrap_or_default()
+    };
     let graph = graph_of(&record.samples);
 
     RideSummary {
@@ -176,6 +194,7 @@ pub fn summarize_ride(record: &RideRecord, plan: Option<&Plan>, finalised: bool)
         ended_at_epoch_ms,
         duration_ms,
         finalised,
+        free_ride,
         avg_power_w,
         max_power_w,
         work_kj,
@@ -744,6 +763,8 @@ mod tests {
             header,
             interventions,
             samples,
+            gaps: Vec::new(),
+            connection_log: Vec::new(),
         }
     }
 
@@ -1232,14 +1253,32 @@ mod tests {
     }
 
     #[test]
-    fn a_free_ride_has_no_interval_rows() {
-        let summary = summarize_ride(
-            &steady_ride(header(200, 0), 30, 150, 90, Some(130)),
-            None,
-            false,
-        );
+    fn a_free_ride_has_no_interval_rows_and_no_zone_distribution() {
+        let record = steady_ride(header(200, 0).with_free_ride(), 30, 150, 90, Some(130));
+        let summary = summarize_ride(&record, None, false);
+        assert!(summary.free_ride);
         assert!(summary.intervals.is_empty());
+        assert!(
+            summary.zones.is_empty(),
+            "a free ride has no zone distribution (WKT-26)"
+        );
+        assert_eq!(summary.sweet_spot, None, "no zones, no Sweet Spot line");
         assert!(!summary.finalised);
+        // The stats and the graph are still computed from the raw log.
+        assert_eq!(summary.avg_power_w, Some(watts(150)));
+        assert!(!summary.graph.points.is_empty());
+
+        // The same samples on a planned ride are zoned as usual: the flag in
+        // the header is what makes the ride a free ride, not the missing plan.
+        let planned = steady_ride(header(200, 0), 30, 150, 90, Some(130));
+        let zoned = summarize_ride(&planned, None, true);
+        assert!(!zoned.free_ride);
+        assert_eq!(zoned.zones.len(), 7);
+        assert_eq!(
+            zoned.zones.iter().map(|zone| zone.seconds).sum::<u32>(),
+            30,
+            "the whole planned ride is zoned"
+        );
     }
 
     #[test]

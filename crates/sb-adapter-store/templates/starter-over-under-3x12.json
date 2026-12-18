@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "name": "Over-Under 3 × 12",
+  "description": "One minute over, one minute under.",
+  "sport": "bike",
+  "starter": true,
+  "slot_minutes": 60,
+  "segments": [
+    {
+      "type": "warmup",
+      "label": "Warm-up",
+      "duration_s": 600,
+      "target": { "kind": "ramp", "from": "55%", "to": "70%" }
+    },
+    {
+      "label": "Over-under set",
+      "repeat": 3,
+      "block": [
+        { "type": "work", "label": "1 min at 105 %", "duration_s": 60, "target": { "kind": "power", "value": "105%" } },
+        { "type": "work", "label": "1 min at 90 %", "duration_s": 60, "target": { "kind": "power", "value": "90%" } },
+        { "type": "work", "label": "1 min at 105 %", "duration_s": 60, "target": { "kind": "power", "value": "105%" } },
+        { "type": "work", "label": "1 min at 90 %", "duration_s": 60, "target": { "kind": "power", "value": "90%" } },
+        { "type": "work", "label": "1 min at 105 %", "duration_s": 60, "target": { "kind": "power", "value": "105%" } },
+        { "type": "work", "label": "1 min at 90 %", "duration_s": 60, "target": { "kind": "power", "value": "90%" } },
+        { "type": "work", "label": "1 min at 105 %", "duration_s": 60, "target": { "kind": "power", "value": "105%" } },
+        { "type": "work", "label": "1 min at 90 %", "duration_s": 60, "target": { "kind": "power", "value": "90%" } },
+        { "type": "work", "label": "1 min at 105 %", "duration_s": 60, "target": { "kind": "power", "value": "105%" } },
+        { "type": "work", "label": "1 min at 90 %", "duration_s": 60, "target": { "kind": "power", "value": "90%" } },
+        { "type": "work", "label": "1 min at 105 %", "duration_s": 60, "target": { "kind": "power", "value": "105%" } },
+        { "type": "work", "label": "1 min at 90 %", "duration_s": 60, "target": { "kind": "power", "value": "90%" } }
+      ],
+      "between": {
+        "type": "recovery",
+        "label": "4 min at 60 %",
+        "duration_s": 240,
+        "target": { "kind": "power", "value": "60%" }
+      }
+    },
+    {
+      "type": "cooldown",
+      "label": "Cool-down",
+      "duration_s": 360,
+      "target": { "kind": "power", "value": "50%" }
+    }
+  ]
+}

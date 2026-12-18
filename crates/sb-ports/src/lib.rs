@@ -20,15 +20,19 @@
 
 pub mod clock;
 pub mod error;
+pub mod library;
+pub mod remembered;
 pub mod ride_log;
 pub mod settings;
 pub mod trainer;
 
 pub use clock::ClockPort;
 pub use error::PortError;
+pub use library::{LibraryLoad, LibrarySourcePort};
+pub use remembered::{RememberedDevice, RememberedDevicesPort};
 pub use ride_log::{
     Committed, DeviceRole, EndedBy, Finalised, InterventionKind, RIDE_RECORD_SCHEMA_VERSION,
-    RideDevice, RideHeader, RideIntervention, RideLogPort, RideRecord, StartModeSource,
+    RideDevice, RideGap, RideHeader, RideIntervention, RideLogPort, RideRecord, StartModeSource,
 };
 pub use settings::{AthleteSettings, AudioCategories, ControlMode, SettingsPatch, SettingsPort};
 pub use trainer::{

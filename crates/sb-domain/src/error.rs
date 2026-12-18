@@ -33,6 +33,9 @@ pub enum DomainError {
     #[error("percent target must be 0..=250 % of FTP")]
     PercentOutOfRange(u16),
 
+    #[error("manual resistance {0} % is outside 0..=100 %")]
+    ResistanceOutOfRange(u16),
+
     #[error("workout id is empty")]
     EmptyWorkoutId,
 
@@ -51,9 +54,24 @@ pub enum DomainError {
     #[error("a segment duration must be greater than zero")]
     ZeroDuration,
 
+    #[error("target cadence {0} rpm is outside the valid 20..=200 rpm band")]
+    CadenceOutOfRange(u8),
+
     #[error("invalid template: {0}")]
     InvalidTemplate(&'static str),
 
     #[error("cadence window {low_rpm}..={high_rpm} rpm is invalid")]
     InvalidCadenceWindow { low_rpm: u8, high_rpm: u8 },
+
+    #[error("a device cannot move from {from} to {to}")]
+    IllegalDeviceTransition {
+        from: &'static str,
+        to: &'static str,
+    },
+
+    /// A per-metric source priority names the same device twice or carries an
+    /// empty device id (DEV-04, BE-16): an ordering is an order of distinct
+    /// devices, never a list with a duplicate.
+    #[error("invalid source priority: {0}")]
+    InvalidSourcePriority(&'static str),
 }

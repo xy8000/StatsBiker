@@ -41,6 +41,30 @@ pub enum AppError {
     /// be activated.
     #[error("notice {0} offers no action")]
     NoticeNotActionable(String),
+
+    /// The device registry was asked about a device it holds no entry for
+    /// (DEV-05, BE-15): every state move names a registered device.
+    #[error("no device with id {0} in the registry")]
+    UnknownDevice(sb_domain::DeviceId),
+
+    /// The action belongs to a planned workout: a free ride has no plan, no
+    /// target, no scale and no ERG enforcement (WKT-26, BE-22).
+    #[error("a free ride has no plan: {0}")]
+    FreeRideHasNoPlan(&'static str),
+
+    /// Manual SIM resistance belongs to the free ride (WKT-26, BE-22): a
+    /// planned workout has its plan target, not a manual resistance stat.
+    #[error("manual resistance is only available on a free ride")]
+    NotAFreeRide,
+
+    /// A DEV-04 role assignment was refused: the control role is already held
+    /// by another device, the control device cannot give up control, or the
+    /// device has no capability for the metric role (BE-16).
+    #[error("role assignment refused for {device}: {reason}")]
+    RoleRefused {
+        device: sb_domain::DeviceId,
+        reason: &'static str,
+    },
 }
 
 impl AppError {
@@ -55,7 +79,11 @@ impl AppError {
             | AppError::WrongSessionState { .. }
             | AppError::NoNextBlock
             | AppError::NoticeNotFound(_)
-            | AppError::NoticeNotActionable(_) => false,
+            | AppError::NoticeNotActionable(_)
+            | AppError::UnknownDevice(_)
+            | AppError::RoleRefused { .. }
+            | AppError::FreeRideHasNoPlan(_)
+            | AppError::NotAFreeRide => false,
         }
     }
 }

@@ -80,7 +80,9 @@ footer shows (`StatsBiker  Version 0.0.1`).
 
 The app keeps its data under `~/.local/share/de.lpeters3.statsbiker` (the
 platform data directory of its `de.lpeters3.statsbiker` identifier; `$XDG_DATA_HOME`
-honoured); rides are written to `rides/` there. Nothing leaves the machine.
+honoured): the local database is `statsbiker.db` there and the workout
+templates are ordinary JSON files in `workouts/` (below). Nothing leaves the
+machine.
 
 ### Build and run from source
 
@@ -112,6 +114,65 @@ Feature switches of `sb-shell-laptop` (`apps/laptop/src-tauri/Cargo.toml`):
 
 `ui/` has its own dev loop (`npm run dev`) documented in
 [`ui/README.md`](ui/README.md).
+
+## Workout template files
+
+The folder `<data-dir>/workouts/` **is** the workout library (WKT-01, WKT-02):
+one template per `.json` file, every valid file appears without an import step,
+and deleting a file removes its workout without touching ride history. A file
+whose name ends in `.json` is a template; other files and subdirectories are
+ignored. The **file name is the template's id** — `my-threshold-4x8.json` is
+the workout `my-threshold-4x8`.
+
+On the first start of a fresh data store the four starter sessions are written
+into the folder once as ordinary files, so a fresh install is never empty
+(removing a starter keeps it removed; `Restore starter workouts` is v0.4).
+
+The native format is **JSON v1**. Unknown fields are rejected at every level, so
+a typo fails loudly; a template written for a newer version fails to load rather
+than being guessed at:
+
+```json
+{
+  "version": 1,
+  "name": "My Threshold 4 x 8",
+  "description": "Four eight-minute threshold blocks.",
+  "sport": "bike",
+  "ftp_ref_w": 280,
+  "starter": false,
+  "slot_minutes": null,
+  "segments": [
+    { "type": "warmup", "label": "Warm-up", "duration_s": 600,
+      "target": { "kind": "ramp", "from": "50%", "to": "70%" }, "cadence_rpm": 90 },
+    { "label": "Threshold", "repeat": 4,
+      "block": [ { "type": "work", "label": "Work", "duration_s": 480,
+                   "target": { "kind": "power", "value": "100%" } } ],
+      "between": { "type": "recovery", "label": "Recovery", "duration_s": 240,
+                   "target": { "kind": "power", "value": "55%" } } },
+    { "type": "cooldown", "label": "Cool-down", "duration_s": 360,
+      "target": { "kind": "power", "value": "50%" } }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `version` | required, must be `1` |
+| `name` | required, display name |
+| `description` | optional, one line for the library row |
+| `sport` | required, `bike` |
+| `ftp_ref_w` | optional, reference FTP in watts (parsed; v0.1 resolves `% FTP` against the athlete's FTP only) |
+| `starter`, `slot_minutes` | optional; a starter row groups under its slot (30 / 60 / 90 / 120) |
+| `segments` | required, ordered list of a **segment** or a **repeat group** |
+| segment | `type` (`warmup` · `work` · `recovery` · `steady` · `cooldown`), `duration_s` (> 0, seconds), `target`, optional `label`, `cadence_rpm` (20–200) |
+| repeat group | `repeat` (1–99), `block` (the segments of one repetition), optional `label`, `between` (the segment placed between repetitions); **at most one** per template |
+| target | `{ "kind": "power", "value": "90%" }` or `{ "kind": "power", "value": 200 }` (watts), or `{ "kind": "ramp", "from": …, "to": … }` with the same two value forms |
+
+A file that fails to parse or validate — a missing or unknown `version`, an
+unknown field, a second repeat group, a zero duration, a target or cadence out
+of range, a name that is empty — is **counted**, not described: the library
+reports `N of M templates` (WKT-13) and keeps every valid template visible. The
+architecture note is [ADR-0017](docs/architecture/adr/0017-workout-template-files.md).
 
 ## Releases and versioning
 

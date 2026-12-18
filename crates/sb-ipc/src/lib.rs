@@ -86,19 +86,10 @@ pub fn setpoint_name(state: sb_domain::SetpointState) -> &'static str {
 }
 
 /// The DEV-05 state-machine word for one device line (PLT-15). Adapters may
-/// not invent states; this is the vocabulary the UI prints.
+/// not invent states; this is the vocabulary the UI prints. The words live in
+/// the domain's state machine ([`sb_domain::DeviceState::word`]).
 pub fn device_state_name(state: sb_domain::DeviceState) -> &'static str {
-    use sb_domain::DeviceState as S;
-    match state {
-        S::Idle => "idle",
-        S::Scanning => "scanning",
-        S::Connecting => "connecting",
-        S::Ready => "ready",
-        S::Degraded => "degraded",
-        S::Reconnecting => "reconnecting",
-        S::Lost => "lost",
-        S::Closed => "closed",
-    }
+    state.word()
 }
 
 /// Map a live session to the view model.
@@ -250,7 +241,8 @@ pub struct LibrarySlotDto {
 }
 
 /// The chooser list: `yourWorkouts` above the four slots (WKT-27), with the
-/// PLT-15 pre-selected entry when the shell has one.
+/// PLT-15 pre-selected entry when the shell has one and the WKT-13 load
+/// counts of the folder library (BE-23).
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -258,6 +250,15 @@ pub struct WorkoutLibraryDto {
     pub your_workouts: Vec<WorkoutSummaryDto>,
     pub slots: Vec<LibrarySlotDto>,
     pub preselected_id: Option<String>,
+    /// Template files parsed into templates on the last load (WKT-13, BE-23).
+    pub loaded_count: u32,
+    /// Template files that failed to load on the last load (WKT-13, BE-23) —
+    /// the count of `Could not load N files` over `N of M templates`
+    /// (`M = failedCount + loadedCount`). A failed file is never described:
+    /// the count is everything the loader reports (no per-file reason).
+    /// `loadedCount + failedCount` is the number of template files the
+    /// library attempted to read.
+    pub failed_count: u32,
 }
 
 // --- Home: planned entries and remembered device lines (RC-01) -------------
@@ -360,6 +361,23 @@ pub fn device_line(
         read_only_reason,
         ready,
     }
+}
+
+/// Fill one [`DeviceLineDto`] from one entry of the device registry (DEV-05,
+/// BE-15): the entry's role, its state word from the domain's single state
+/// machine and the capabilities it reported at connect (DEV-01). The home
+/// screen, the pre-ride check and the session snapshot all come through here,
+/// so the read-only label, its reason, the missing characteristics and the
+/// per-device state cannot disagree with the registry.
+pub fn device_entry_line(entry: &sb_app::DeviceEntry) -> DeviceLineDto {
+    device_line(
+        entry.id.as_str(),
+        &entry.name,
+        device_role_word(entry.role),
+        device_state_name(entry.state),
+        &entry.capabilities,
+        entry.ready(),
+    )
 }
 
 /// The home screen's one read (PLT-15, §8.6, WKT-20, WKT-26, DEV-11).
@@ -677,21 +695,22 @@ impl From<&RideSignal> for SignalDto {
 #[ts(rename_all = "camelCase")]
 pub struct LiveReadoutDto {
     pub power_w: Option<u16>,
-    /// The device power is resolved from (DEV-04).
+    /// The resolved power source as `<device>:<metric>` (DEV-04, BE-16):
+    /// the `SourceId::key()` of the device the priority resolved power from.
     pub power_source: Option<String>,
     /// Age of power's last sample at snapshot time.
     pub power_age_ms: Option<i64>,
     /// Power's source passed the staleness threshold (LIVE-06).
     pub power_stale: bool,
     pub cadence_rpm: Option<u8>,
-    /// The device cadence is resolved from (DEV-04).
+    /// The resolved cadence source as `<device>:cadence` (DEV-04, BE-16).
     pub cadence_source: Option<String>,
     /// Age of cadence's last sample at snapshot time.
     pub cadence_age_ms: Option<i64>,
     /// Cadence's source passed the staleness threshold (LIVE-06).
     pub cadence_stale: bool,
     pub heart_rate_bpm: Option<u8>,
-    /// The device heart rate is resolved from (DEV-04).
+    /// The resolved heart-rate source as `<device>:hr` (DEV-04, BE-16).
     pub heart_rate_source: Option<String>,
     /// Age of heart rate's last sample at snapshot time.
     pub heart_rate_age_ms: Option<i64>,
@@ -719,6 +738,12 @@ pub struct LiveReadoutDto {
     pub resistance_level: Option<u8>,
     /// The 5 s resume lead-in still running, 0 when none is (LIVE-12).
     pub lead_in_remaining_ms: i64,
+    /// Which power the ERG loop regulates on, as `<device>:power` (DEV-04,
+    /// BE-16): the control device's own power measurement. With no Power
+    /// Match the displayed `powerSource` may differ; the screen states this
+    /// one so the rider knows the trainer regulates on its own power. `null`
+    /// when no control device with a power measurement is ready.
+    pub erg_regulates_on: Option<String>,
     pub notices: Vec<NoticeDto>,
     pub signals: Vec<SignalDto>,
 }
@@ -732,20 +757,25 @@ pub struct LiveReadoutDto {
 /// age. `notices` is BE-11's notice record mapped one-to-one, and `signals`
 /// are the signals raised on the snapshot's poll.
 pub fn live_readout_dto(live: &LiveReadout) -> LiveReadoutDto {
-    fn device_name(device: &Option<sb_domain::DeviceId>) -> Option<String> {
-        device.as_ref().map(|id| id.as_str().to_owned())
+    fn resolved_source(
+        device: &Option<sb_domain::DeviceId>,
+        metric: sb_domain::Metric,
+    ) -> Option<String> {
+        device
+            .as_ref()
+            .map(|id| sb_domain::SourceId::new(id.clone(), metric).key())
     }
     LiveReadoutDto {
         power_w: live.power.value.map(|watts| watts.value()),
-        power_source: device_name(&live.power.source),
+        power_source: resolved_source(&live.power.source, sb_domain::Metric::Power),
         power_age_ms: live.power.age_ms,
         power_stale: live.power.stale,
         cadence_rpm: live.cadence.value,
-        cadence_source: device_name(&live.cadence.source),
+        cadence_source: resolved_source(&live.cadence.source, sb_domain::Metric::Cadence),
         cadence_age_ms: live.cadence.age_ms,
         cadence_stale: live.cadence.stale,
         heart_rate_bpm: live.heart_rate.value,
-        heart_rate_source: device_name(&live.heart_rate.source),
+        heart_rate_source: resolved_source(&live.heart_rate.source, sb_domain::Metric::HeartRate),
         heart_rate_age_ms: live.heart_rate.age_ms,
         heart_rate_stale: live.heart_rate.stale,
         interval_avg: IntervalAvgDto {
@@ -784,6 +814,7 @@ pub fn live_readout_dto(live: &LiveReadout) -> LiveReadoutDto {
         free_ride: live.free_ride,
         resistance_level: live.resistance_level,
         lead_in_remaining_ms: live.lead_in_remaining_ms,
+        erg_regulates_on: resolved_source(&live.erg_regulates_on, sb_domain::Metric::Power),
         notices: live.notices.iter().map(notice_view_dto).collect(),
         signals: live.signals.iter().map(SignalDto::from).collect(),
     }
@@ -849,6 +880,10 @@ pub struct SessionStateDto {
     /// The live readout while a session runs (LIVE-01, LIVE-06); `null`
     /// before GO. BE-04's live read model fills it.
     pub live: Option<LiveReadoutDto>,
+    /// The devices the registry holds and their DEV-05 state, one line each
+    /// (BE-15): empty while no device is connected — a ride may start that
+    /// way and still records.
+    pub devices: Vec<DeviceLineDto>,
 }
 
 // --- Post-ride summary: stats, zones, intervals, graph, devices, sync (RC-03) --
@@ -986,6 +1021,10 @@ pub struct SummaryDto {
     pub duration_ms: i64,
     /// The ride is finalised (DATA-02): `Done` and `Quit` render only then (PLT-16).
     pub finalised: bool,
+    /// The ride was a free ride (WKT-26, BE-22): no plan, SIM with manual
+    /// resistance. Its summary carries empty `zones` and `intervals`, a
+    /// `null` `sweetSpot` and the stats/graph/devices of the recording.
+    pub free_ride: bool,
     /// Average power over the whole ride; `null` with no power source (`N.A.`).
     pub avg_power_w: Option<u16>,
     /// Maximum power of the ride; `null` with no power source (`N.A.`).
@@ -997,8 +1036,9 @@ pub struct SummaryDto {
     /// Average heart rate over the whole ride; `null` with no heart-rate source (`N.A.`).
     pub avg_heart_rate_bpm: Option<u8>,
     /// The seven zones `z1` … `z7` in order (ANA-11); a zone with no time is still listed.
+    /// Empty on a free ride (WKT-26).
     pub zones: Vec<ZoneShareDto>,
-    /// The Sweet Spot band (88–94 % FTP); `null` when the ride has no power data to zone.
+    /// The Sweet Spot band (88–94 % FTP); `null` when the ride has no power data to zone or is a free ride.
     pub sweet_spot: Option<SweetSpotDto>,
     /// The interval table in plan order (WKT-23); empty on a free ride.
     pub intervals: Vec<SummaryIntervalDto>,
@@ -1025,6 +1065,7 @@ pub fn summary_dto(summary: &RideSummary) -> SummaryDto {
         ended_at_epoch_ms: i64::try_from(summary.ended_at_epoch_ms).unwrap_or(i64::MAX),
         duration_ms: summary.duration_ms,
         finalised: summary.finalised,
+        free_ride: summary.free_ride,
         avg_power_w: summary.avg_power_w.map(|watts| watts.value()),
         max_power_w: summary.max_power_w.map(|watts| watts.value()),
         work_kj: summary.work_kj,
@@ -1260,6 +1301,8 @@ pub fn library_dto(
             })
             .collect(),
         preselected_id: preselected.map(|id| id.as_str().to_owned()),
+        loaded_count: library.loaded_count(),
+        failed_count: library.failed_count(),
     }
 }
 
@@ -1412,5 +1455,7 @@ pub fn session_state(snapshot: &SessionSnapshot) -> SessionStateDto {
         // The live read model of BE-04: `null` before GO, the readout while
         // the ride runs.
         live: snapshot.live.as_ref().map(live_readout_dto),
+        // The device registry (BE-15): one line per device, state per device.
+        devices: snapshot.devices.iter().map(device_entry_line).collect(),
     }
 }

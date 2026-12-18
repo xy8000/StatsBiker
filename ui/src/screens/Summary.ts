@@ -692,7 +692,8 @@ export class ScreenSummary extends SbElement {
   }
 
   private renderDto(parts: SummaryParts, dto: SummaryDto): void {
-    const zones = Array.isArray(dto.zones) ? dto.zones : [];
+    const freeRide = dto.freeRide === true;
+    const zones = !freeRide && Array.isArray(dto.zones) ? dto.zones : [];
     const intervals = Array.isArray(dto.intervals) ? dto.intervals : [];
 
     // 1. The six statistics one under another (WKT-23).
@@ -749,7 +750,8 @@ export class ScreenSummary extends SbElement {
       parts.syncList.replaceChildren(...sync.map((entry) => this.createSyncRow(entry)));
     }
 
-    const bodyBlocks: HTMLElement[] = [parts.stats, parts.zones];
+    const bodyBlocks: HTMLElement[] = [parts.stats];
+    if (!freeRide) bodyBlocks.push(parts.zones);
     if (intervals.length > 0) bodyBlocks.push(parts.intervals);
     if (graphAvailable) bodyBlocks.push(parts.graph);
     if (devices.length > 0) bodyBlocks.push(parts.devices);
@@ -781,7 +783,7 @@ export class ScreenSummary extends SbElement {
         });
         mainBlocks.push(wide.chart);
       }
-      mainBlocks.push(parts.zones);
+      if (!freeRide) mainBlocks.push(parts.zones);
       if (intervals.length > 0) mainBlocks.push(parts.intervals);
       ensureChildren(wide.main, mainBlocks);
     } else {

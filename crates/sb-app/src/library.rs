@@ -7,6 +7,7 @@
 //! never reads as a bug.
 
 use sb_domain::{DomainError, MAX_REPEATS, MIN_REPEATS, WorkoutId, WorkoutTemplate, build_plan};
+use sb_ports::LibrarySourcePort;
 
 use crate::error::AppError;
 
@@ -62,6 +63,10 @@ pub struct LibraryListing {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkoutLibrary {
     templates: Vec<WorkoutTemplate>,
+    /// Template files of the source that failed to parse or validate on the
+    /// last load (WKT-13, BE-23). Zero for a library built in memory from
+    /// templates, which read no file.
+    failed: u32,
 }
 
 impl WorkoutLibrary {
@@ -76,13 +81,30 @@ impl WorkoutLibrary {
                 return Err(DomainError::InvalidTemplate("duplicate workout id").into());
             }
         }
-        Ok(Self { templates })
+        Ok(Self {
+            templates,
+            failed: 0,
+        })
+    }
+
+    /// Load the library from its source (WKT-01, WKT-02, WKT-13, BE-23): the
+    /// folder is the library, every valid template file appears without an
+    /// import step, and the files that failed to load are **counted** —
+    /// never surfaced one by one, never hiding the rest of the library.
+    pub fn load(source: &dyn LibrarySourcePort) -> Result<Self, AppError> {
+        let load = source.load()?;
+        let mut library = Self::new(load.templates)?;
+        library.failed = load.failed;
+        Ok(library)
     }
 
     /// The shipped starter library (§8.12, WKT-24): four ordinary templates.
+    /// The app ships the same four as seeded native files (BE-23); this is
+    /// the in-memory reference set the seed test pins them to.
     pub fn starter() -> Self {
         Self {
             templates: sb_domain::starter_templates(),
+            failed: 0,
         }
     }
 
@@ -103,6 +125,19 @@ impl WorkoutLibrary {
 
     pub fn templates(&self) -> &[WorkoutTemplate] {
         &self.templates
+    }
+
+    /// Template files parsed into templates — WKT-13's `loadedCount`. A
+    /// library built in memory reports the templates it holds; a loaded
+    /// library reports the valid files of its folder.
+    pub fn loaded_count(&self) -> u32 {
+        u32::try_from(self.templates.len()).unwrap_or(u32::MAX)
+    }
+
+    /// Template files that failed to load — WKT-13's `failedCount`. The count
+    /// is the only thing that leaves the loader, never a per-file reason.
+    pub fn failed_count(&self) -> u32 {
+        self.failed
     }
 
     pub fn get(&self, id: &str) -> Option<&WorkoutTemplate> {

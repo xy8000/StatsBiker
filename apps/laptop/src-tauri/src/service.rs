@@ -26,15 +26,19 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use sb_adapter_export::connection_log::ConnectionLogFormat;
 use sb_app::{
-    AppError, Paired, PreRideView, SessionHost, SessionPorts, SessionSettings, SessionState,
-    Settings, pair,
+    AppError, DeviceEntry, DeviceMemory, Paired, PreRideView, SessionHost, SessionPorts,
+    SessionSettings, SessionState, Settings, reconnect_order,
 };
-use sb_domain::{ControlMode, DeviceState, NoticeAction, Plan, RideId, summarize_ride};
+use sb_domain::{
+    ControlMode, DeviceId, DeviceRole, Metric, NoticeAction, Plan, RideId, SourcePriority,
+    summarize_ride,
+};
 use sb_ipc::{
     DeviceLineDto, ErrorDto, HomeDto, PairedDto, PreRideContext, PreRideDto, SaveSettingsDto,
-    SessionStateDto, SummaryDto, WorkoutLibraryDto, device_line, device_state_name, library_dto,
-    pre_ride_dto, session_state, summary_dto,
+    SessionStateDto, SummaryDto, WorkoutLibraryDto, device_entry_line, library_dto, pre_ride_dto,
+    session_state, summary_dto,
 };
 use sb_ports::{AthleteSettings, PortError, RideLogPort};
 
@@ -62,6 +66,9 @@ struct ShellInner {
     runtime: Runtime,
     host: SessionHost,
     settings: AthleteSettings,
+    /// The operator's per-metric source priority (DEV-04, BE-16), read from
+    /// the store at start and kept beside the host's copy.
+    source_priority: SourcePriority,
     paired: Option<Paired>,
     /// True from a successful `go` until `finish_ride`: the tick thread ticks
     /// only while it is true.
@@ -189,33 +196,34 @@ fn session_ports(runtime: &mut Runtime) -> SessionPorts<'_> {
     SessionPorts::new(trainer.as_mut(), log, &**clock)
 }
 
-fn session_settings(settings: &AthleteSettings) -> SessionSettings {
+fn session_settings(settings: &AthleteSettings, priority: &SourcePriority) -> SessionSettings {
     SessionSettings::new(settings.ftp_w, settings.start_scale_n)
         .with_control_mode(settings.control_mode)
         .with_audio_notice(settings.audio_categories.notice)
+        .with_source_priority(priority.clone())
 }
 
 impl ShellInner {
-    /// One row per connected device as the home screen and pre-ride check
-    /// show it. The full device registry lands with BE-15; until then the one
-    /// paired trainer is the device the shell knows (state from the port's
-    /// DEV-05 machine, never assumed ready) and its capabilities come from the
-    /// pairing result (DEV-01, BE-14: read-only labelling, missing
-    /// characteristics and the labelled reason).
+    /// Remember a connected device with the role it holds right now (DEV-11,
+    /// BE-17): called after a pairing, a sensor connect or an accepted role
+    /// assignment, so the last successful role assignment is the one stored.
+    fn remember(&mut self, entry: &DeviceEntry) -> Result<(), AppError> {
+        let mut memory = DeviceMemory::new(&mut self.runtime.log);
+        memory.remember(entry)
+    }
+
+    /// One row per device the registry holds (DEV-05, BE-15): its role, its
+    /// state from the domain's single state machine and the capabilities it
+    /// reported at connect (DEV-01, BE-14: read-only labelling, missing
+    /// characteristics and the labelled reason). The home screen, the
+    /// pre-ride check and the session snapshot all render these lines.
     fn device_lines(&self) -> Vec<DeviceLineDto> {
-        let Some(paired) = &self.paired else {
-            return Vec::new();
-        };
-        let state = self.runtime.trainer.state();
-        let ready = state == DeviceState::Ready;
-        vec![device_line(
-            paired.device.as_str(),
-            paired.device.as_str(),
-            "control",
-            device_state_name(state),
-            &paired.capabilities,
-            ready,
-        )]
+        self.host
+            .devices()
+            .entries()
+            .iter()
+            .map(device_entry_line)
+            .collect()
     }
 
     fn pre_ride_dto(&self, view: &PreRideView) -> PreRideDto {
@@ -239,15 +247,21 @@ impl ShellInner {
             SessionState::Selected => self.host.current_plan().cloned(),
             _ => None,
         };
+        let devices = self.host.devices().clone();
         let mut host = SessionHost::new(
             self.runtime.library.clone(),
-            session_settings(&self.settings),
+            session_settings(&self.settings, &self.source_priority),
         )
-        .with_preselection(preselection);
+        .with_preselection(preselection)
+        .with_devices(devices);
         if let Some(paired) = &self.paired {
             // Preserve the paired trainer's capabilities across the rebuild
             // (DEV-01, BE-14): a read-only trainer stays record-only.
             host.set_trainer_capabilities(&paired.capabilities);
+        } else {
+            // No device is connected (DEV-05, BE-15): the fresh host starts
+            // record-only rather than assuming a trainer.
+            host.set_no_device();
         }
         if let Some(plan) = selected_plan {
             if host.choose(plan.workout_id.as_str()).is_ok() {
@@ -330,7 +344,45 @@ impl Shell {
             let usecase = Settings::new(&mut runtime.log);
             usecase.load().map_err(|error| to_error(&error))?
         };
-        let mut host = SessionHost::new(runtime.library.clone(), session_settings(&settings));
+        let source_priority = {
+            let usecase = Settings::new(&mut runtime.log);
+            usecase
+                .load_source_priority()
+                .map_err(|error| to_error(&error))?
+        };
+        let remembered = {
+            let memory = DeviceMemory::new(&mut runtime.log);
+            memory.load().map_err(|error| to_error(&error))?
+        };
+        let mut host = SessionHost::new(
+            runtime.library.clone(),
+            session_settings(&settings, &source_priority),
+        );
+        // No device has connected yet (DEV-05, BE-15): until a remembered
+        // device reconnects below or `pair_trainer`/`connect_device` adds
+        // one, GO starts a record-only ride.
+        host.set_no_device();
+
+        // DEV-11 (BE-17): reconnect the remembered devices at app start,
+        // before the first tap, so they are `ready` rather than `scanning`
+        // and the home/pre-ride DTOs carry their states. A device that does
+        // not answer stays listed as `lost`; the shell still opens.
+        let mut paired: Option<Paired> = None;
+        for device in reconnect_order(remembered) {
+            let outcome = {
+                let mut ports = session_ports(&mut runtime);
+                host.reconnect_remembered(&mut ports, &device)
+            };
+            if let Ok(entry) = outcome {
+                if paired.is_none() && entry.role == DeviceRole::Control {
+                    paired = Some(Paired {
+                        device: entry.id.clone(),
+                        capabilities: entry.capabilities,
+                        control: entry.capabilities.control,
+                    });
+                }
+            }
+        }
         let initial = {
             let mut ports = session_ports(&mut runtime);
             session_state(&host.snapshot(&mut ports))
@@ -340,7 +392,8 @@ impl Shell {
                 runtime,
                 host,
                 settings,
-                paired: None,
+                source_priority,
+                paired,
                 ride_active: false,
                 last_finished: None,
             })),
@@ -374,12 +427,82 @@ impl Shell {
         self.tick.is_running()
     }
 
+    /// Every reconnect attempt of the running ride, oldest first (DEV-07,
+    /// BE-18): the connection log of BE-20 reads the same list.
+    pub fn reconnect_attempts(&self) -> Vec<sb_domain::ReconnectAttempt> {
+        self.lock().host.reconnect_attempts().to_vec()
+    }
+
+    /// Every gap mark of the running ride, oldest first (BE-19, DEV-06,
+    /// NFR-06): stored in the ride record with start, end and cause, never
+    /// interpolated. Empty before a ride starts or when no source was silent.
+    pub fn gaps(&self) -> Vec<sb_domain::RideGap> {
+        self.lock().host.gaps().to_vec()
+    }
+
+    /// The in-memory connection log of the running (or last finished) ride,
+    /// oldest first (DEV-10, ERG-04, BE-20): projected from the state
+    /// machines' own event lists — device moves, setpoint writes, fault
+    /// decisions, notice transitions and reconnect attempts. Every row is
+    /// written through the ride record as it is projected.
+    pub fn connection_log(&self) -> Vec<sb_domain::ConnectionLogEntry> {
+        self.lock().host.connection_log().to_vec()
+    }
+
+    /// `export_connection_log` (DEV-10, BE-20): the connection log of the
+    /// stored ride `ride_id` rendered in `format` — `json` or `text`. The
+    /// export is a store call: it reads the ride record (`RideLogPort::
+    /// read_record`) and renders both formats from the same stored rows, so
+    /// neither can omit an entry the other contains. v0.1 has no screen entry
+    /// for it (diagnostics is PLT-10, v0.4); the service call is the surface.
+    pub fn export_connection_log(&self, ride_id: &str, format: &str) -> Result<String, ErrorDto> {
+        let format = ConnectionLogFormat::parse(format).ok_or_else(|| {
+            message_error(format!(
+                "connection log format must be \"json\" or \"text\", got \"{format}\""
+            ))
+        })?;
+        let ride = RideId::new(ride_id).map_err(|error| to_error(&AppError::Domain(error)))?;
+        let inner = self.lock();
+        let record = inner
+            .runtime
+            .log
+            .read_record(&ride)
+            .map_err(port_error)?
+            .ok_or_else(|| message_error(format!("ride {ride_id} is not stored")))?;
+        Ok(sb_adapter_export::connection_log::export_connection_log(
+            &ride,
+            &record.connection_log,
+            format,
+        ))
+    }
+
+    /// The OS suspended the app or the BLE stack mid-ride (PLT-22, DEV-06):
+    /// the gaps written from now on carry `os_suspended`. A no-op without a
+    /// running ride. The shell's platform layer calls this when the OS reports
+    /// a suspension and [`Self::note_os_resumed`] when the app is back.
+    pub fn note_os_suspended(&self) {
+        self.lock().host.note_os_suspended();
+    }
+
+    /// The app is back in the foreground after an OS suspension (PLT-22,
+    /// DEV-06): later gaps take their cause from the link again.
+    pub fn note_os_resumed(&self) {
+        self.lock().host.note_os_resumed();
+    }
+
+    /// True while the OS is reported to have suspended the stack (PLT-22,
+    /// DEV-06).
+    pub fn stack_suspended(&self) -> bool {
+        self.lock().host.stack_suspended()
+    }
+
     // --- Read side ---------------------------------------------------------
 
     /// `home_state` (PLT-15, §8.6, WKT-20, DEV-11, WKT-26): the pre-selected
-    /// workout, the remembered device lines and the settings facts. Planned
-    /// entries arrive with BE-24, the multi-device registry with BE-15 and
-    /// the free ride with BE-22; until then those are empty/false.
+    /// workout, the device lines of the registry (DEV-05, BE-15), the
+    /// free-ride entry and the settings facts. Planned entries arrive with
+    /// BE-24 and the unfinished-ride banner with BE-27; a free ride is offered
+    /// whenever no ride runs (WKT-26, BE-22).
     pub fn home_state(&self) -> Result<HomeDto, ErrorDto> {
         let inner = self.lock();
         Ok(HomeDto {
@@ -387,7 +510,7 @@ impl Shell {
             planned_today: Vec::new(),
             devices: inner.device_lines(),
             unfinished_ride_id: None,
-            can_free_ride: false,
+            can_free_ride: inner.host.state() != SessionState::Running,
             ftp_is_default: inner.settings.ftp_is_default,
         })
     }
@@ -453,15 +576,19 @@ impl Shell {
 
     // --- Pairing -----------------------------------------------------------
 
-    /// `pair_trainer`: scan, connect, request control through the one port.
+    /// `pair_trainer`: scan, connect, request control through the one port,
+    /// recording every DEV-05 state in the device registry (BE-15). The
+    /// capabilities the connect answered with are applied to the host
+    /// (DEV-01, BE-14): a read-only trainer records without a setpoint write.
     pub fn pair_trainer(&self, timeout_ms: u64) -> Result<PairedDto, ErrorDto> {
         let started = Instant::now();
         let mut inner = self.lock();
-        let paired = pair(
-            inner.runtime.trainer.as_mut(),
-            Duration::from_millis(timeout_ms),
-        )
-        .map_err(|error| to_error(&error))?;
+        let paired = {
+            let ShellInner { runtime, host, .. } = &mut *inner;
+            let mut ports = session_ports(runtime);
+            host.pair(&mut ports, Duration::from_millis(timeout_ms))
+                .map_err(|error| to_error(&error))?
+        };
         let dto = PairedDto {
             device_id: paired.device.as_str().to_owned(),
             control: paired.control,
@@ -469,11 +596,52 @@ impl Shell {
             cadence: paired.capabilities.cadence,
             elapsed_ms: started.elapsed().as_millis() as u64,
         };
-        // The host records a read-only trainer without a setpoint write
-        // (DEV-01, BE-14); apply the capabilities before the next GO.
-        inner.host.set_trainer_capabilities(&paired.capabilities);
+        // DEV-11: remember the paired device with the role it holds — the
+        // last successful role assignment, restored at the next app start.
+        let entry = inner.host.devices().get(&paired.device).cloned();
+        if let Some(entry) = entry {
+            inner.remember(&entry).map_err(|error| to_error(&error))?;
+        }
         inner.paired = Some(paired);
+        let snapshot = {
+            let ShellInner { runtime, host, .. } = &mut *inner;
+            let mut ports = session_ports(runtime);
+            session_state(&host.snapshot(&mut ports))
+        };
+        drop(inner);
+        self.publish(snapshot);
         Ok(dto)
+    }
+
+    /// `connect_device` (DEV-02, DEV-05, BE-15): connect one more device — a
+    /// sensor discovery found — beside the trainer. A running ride stays open
+    /// with its id and its clock; the device enters the registry (`connecting`
+    /// then `ready`, with its role and metrics) and its readings flow on the
+    /// next tick. Answers with the registry's device lines, and — while a
+    /// ride runs — republishes the session snapshot so the poll sees the new
+    /// device. A sensor is never a control source: no setpoint is written.
+    pub fn connect_device(&self, device_id: &str) -> Result<Vec<DeviceLineDto>, ErrorDto> {
+        let mut inner = self.lock();
+        let (lines, snapshot, entry) = {
+            let ShellInner { runtime, host, .. } = &mut *inner;
+            let mut ports = session_ports(runtime);
+            let entry = host
+                .add_device(&mut ports, &DeviceId::new(device_id))
+                .map_err(|error| to_error(&error))?;
+            let lines: Vec<DeviceLineDto> = host
+                .devices()
+                .entries()
+                .iter()
+                .map(device_entry_line)
+                .collect();
+            let snapshot = session_state(&host.snapshot(&mut ports));
+            (lines, snapshot, entry)
+        };
+        // DEV-11: a sensor that connected is remembered with its role, so it
+        // reconnects with the trainer at the next app start.
+        inner.remember(&entry).map_err(|error| to_error(&error))?;
+        self.publish(snapshot);
+        Ok(lines)
     }
 
     // --- Flow and ride commands -------------------------------------------
@@ -483,8 +651,11 @@ impl Shell {
     /// optional pre-start override from the pre-ride check (`"erg"` or
     /// `"sim"`, WKT-17); `None` starts in the carried mode of the mode memory.
     /// The mode the ride started in and its source are written to the ride
-    /// header once, at start. An unknown word is refused before anything is
-    /// written and leaves the selection in place for a retry.
+    /// header once, at start, and the same start mode is written to the store
+    /// as the mode memory at that moment (WKT-17: written at Start, not at
+    /// ride end and never by a mid-workout switch). An unknown word is refused
+    /// before anything is written and leaves the selection in place for a
+    /// retry.
     pub fn go(&self, control_mode: Option<&str>) -> Result<SessionStateDto, ErrorDto> {
         let requested = match control_mode {
             Some(word) => Some(ControlMode::parse(word).ok_or_else(|| {
@@ -499,13 +670,29 @@ impl Shell {
             let ShellInner {
                 runtime,
                 host,
+                settings,
                 ride_active,
                 ..
             } = &mut *inner;
-            let mut ports = session_ports(runtime);
-            let snapshot = host
-                .go_with_mode(&mut ports, requested)
-                .map_err(|error| to_error(&error))?;
+            let started = {
+                let mut ports = session_ports(runtime);
+                host.go_with_mode(&mut ports, requested)
+            };
+            let snapshot = started.map_err(|error| to_error(&error))?;
+            // WKT-17: mode memory is what the workout started in. The write
+            // is durable here — before the first ride tick — and no later
+            // event (failure, fallback, mid-workout switch, ride end) touches
+            // it.
+            let start_mode = host
+                .start_mode()
+                .map(|(mode, _)| mode)
+                .unwrap_or(snapshot.control_mode);
+            if start_mode != settings.control_mode {
+                let stored = Settings::new(&mut runtime.log)
+                    .set_control_mode(start_mode)
+                    .map_err(|error| to_error(&error))?;
+                *settings = stored;
+            }
             *ride_active = true;
             session_state(&snapshot)
         };
@@ -514,6 +701,46 @@ impl Shell {
         self.tick
             .start(Arc::downgrade(&self.inner), Arc::clone(&self.published));
         Ok(published)
+    }
+
+    /// `start_free_ride` (WKT-26, BE-22): the Home entry's free ride — no
+    /// plan, SIM with manual resistance and no target. Opens the ride record
+    /// (header `free_ride = true`, start mode SIM), publishes the running
+    /// snapshot and starts the 1 Hz tick thread exactly like `go`. The WKT-17
+    /// mode memory is what a workout started in: a free ride neither reads nor
+    /// writes it, and a workout started afterwards gets a new ride id.
+    pub fn start_free_ride(&self) -> Result<SessionStateDto, ErrorDto> {
+        let mut inner = self.lock();
+        let snapshot = {
+            let ShellInner {
+                runtime,
+                host,
+                ride_active,
+                ..
+            } = &mut *inner;
+            let started = {
+                let mut ports = session_ports(runtime);
+                host.start_free_ride(&mut ports)
+            };
+            let snapshot = started.map_err(|error| to_error(&error))?;
+            *ride_active = true;
+            session_state(&snapshot)
+        };
+        drop(inner);
+        let published = self.publish(snapshot);
+        self.tick
+            .start(Arc::downgrade(&self.inner), Arc::clone(&self.published));
+        Ok(published)
+    }
+
+    /// `set_resistance` (WKT-26, BE-22): the free ride's manual SIM resistance
+    /// in percent (0…=100), written through the trainer port's resistance
+    /// command and shown from the next snapshot as `live.resistanceLevel`. No
+    /// setpoint is written. Refused — changing nothing — on a planned ride, on
+    /// a read-only trainer, without the resistance capability or for a value
+    /// above 100 %.
+    pub fn set_resistance(&self, percent: u8) -> Result<SessionStateDto, ErrorDto> {
+        self.update_ride(|host, ports| host.set_resistance(ports, percent))
     }
 
     /// One tick of the 1 Hz loop (the exact code the thread runs): advance
@@ -631,9 +858,7 @@ impl Shell {
             }
         };
         if requested == NoticeAction::Sim && !self.supports_sim() {
-            return Err(message_error(
-                "the trainer does not expose simulation control (SIM); staying in ERG",
-            ));
+            return Err(message_error(sb_app::SIM_UNSUPPORTED_REASON));
         }
         self.update_ride(|host, ports| host.notice_action(ports, notice_id, requested))
     }
@@ -694,9 +919,7 @@ impl Shell {
             ))
         })?;
         if requested == ControlMode::Sim && !self.supports_sim() {
-            return Err(message_error(
-                "the trainer does not expose simulation control (SIM); staying in ERG",
-            ));
+            return Err(message_error(sb_app::SIM_UNSUPPORTED_REASON));
         }
         self.update_ride(|host, ports| host.set_control_mode(ports, requested))
     }
@@ -743,6 +966,91 @@ impl Shell {
             .pre_ride()
             .ok_or_else(|| message_error("no workout is selected"))?;
         Ok(inner.pre_ride_dto(&view))
+    }
+
+    /// The operator's per-metric source priority in force (DEV-04, BE-16).
+    pub fn source_priority(&self) -> SourcePriority {
+        self.lock().source_priority.clone()
+    }
+
+    /// `set_source_priority` (DEV-04, BE-16): store one metric's ordered
+    /// device list durably (BE-01 store, migration 5) and apply it to the
+    /// host. While a ride runs, a resolved source that changes is written to
+    /// the ride as a `SourceSwitch` intervention and the published snapshot
+    /// names the new resolved source at once. `metric` is `power`, `cadence`,
+    /// `heartRate` (or `heart_rate`) or `speed`; an unknown metric or a
+    /// duplicate device id is refused before anything is stored.
+    pub fn set_source_priority(
+        &self,
+        metric: &str,
+        order: &[String],
+    ) -> Result<SessionStateDto, ErrorDto> {
+        let metric = Metric::parse(metric).ok_or_else(|| {
+            message_error(format!(
+                "metric must be \"power\", \"cadence\", \"heartRate\" or \"speed\", got \"{metric}\""
+            ))
+        })?;
+        let ids: Vec<DeviceId> = order.iter().map(DeviceId::new).collect();
+        let mut inner = self.lock();
+        let stored = {
+            let mut usecase = Settings::new(&mut inner.runtime.log);
+            usecase
+                .set_metric_priority(metric, &ids)
+                .map_err(|error| to_error(&error))?
+        };
+        inner.source_priority = stored;
+        let snapshot = {
+            let ShellInner { runtime, host, .. } = &mut *inner;
+            let mut ports = session_ports(runtime);
+            let snapshot = host
+                .set_metric_priority(&mut ports, metric, ids)
+                .map_err(|error| to_error(&error))?;
+            session_state(&snapshot)
+        };
+        drop(inner);
+        Ok(self.publish(snapshot))
+    }
+
+    /// `set_device_role` (DEV-04, BE-16): assign a role to a registered
+    /// device. The control role cannot move to a second device and the control
+    /// device keeps it; a metric role needs the matching capability. Answers
+    /// with the registry's device lines and republishes the snapshot.
+    pub fn set_device_role(
+        &self,
+        device_id: &str,
+        role: &str,
+    ) -> Result<Vec<DeviceLineDto>, ErrorDto> {
+        let word = match role {
+            "heartRate" => "heart_rate",
+            other => other,
+        };
+        let role = DeviceRole::parse(word).ok_or_else(|| {
+            message_error(format!(
+                "role must be \"control\", \"power\", \"cadence\", \"heartRate\" or \"speed\", got \"{role}\""
+            ))
+        })?;
+        let mut inner = self.lock();
+        let (lines, snapshot, entry) = {
+            let ShellInner { runtime, host, .. } = &mut *inner;
+            let entry = host
+                .assign_role(&DeviceId::new(device_id), role)
+                .map_err(|error| to_error(&error))?;
+            let lines: Vec<DeviceLineDto> = host
+                .devices()
+                .entries()
+                .iter()
+                .map(device_entry_line)
+                .collect();
+            let mut ports = session_ports(runtime);
+            let snapshot = session_state(&host.snapshot(&mut ports));
+            (lines, snapshot, entry)
+        };
+        // DEV-11: the remembered role is the last assignment that succeeded;
+        // a refused assignment returned above and changed nothing.
+        inner.remember(&entry).map_err(|error| to_error(&error))?;
+        drop(inner);
+        self.publish(snapshot);
+        Ok(lines)
     }
 }
 

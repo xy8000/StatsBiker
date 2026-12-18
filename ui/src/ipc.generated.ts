@@ -47,7 +47,20 @@ export type WorkoutSummaryDto = { id: string, name: string, description: string,
 
 export type LibrarySlotDto = { slotMinutes: number, workouts: Array<WorkoutSummaryDto>, };
 
-export type WorkoutLibraryDto = { yourWorkouts: Array<WorkoutSummaryDto>, slots: Array<LibrarySlotDto>, preselectedId: string | null, };
+export type WorkoutLibraryDto = { yourWorkouts: Array<WorkoutSummaryDto>, slots: Array<LibrarySlotDto>, preselectedId: string | null, 
+/**
+ * Template files parsed into templates on the last load (WKT-13, BE-23).
+ */
+loadedCount: number, 
+/**
+ * Template files that failed to load on the last load (WKT-13, BE-23) —
+ * the count of `Could not load N files` over `N of M templates`
+ * (`M = failedCount + loadedCount`). A failed file is never described:
+ * the count is everything the loader reports (no per-file reason).
+ * `loadedCount + failedCount` is the number of template files the
+ * library attempted to read.
+ */
+failedCount: number, };
 
 export type PlannedEntryDto = { workoutId: string, name: string, 
 /**
@@ -226,7 +239,8 @@ beepIntervalMs: number | null, };
 
 export type LiveReadoutDto = { powerW: number | null, 
 /**
- * The device power is resolved from (DEV-04).
+ * The resolved power source as `<device>:<metric>` (DEV-04, BE-16):
+ * the `SourceId::key()` of the device the priority resolved power from.
  */
 powerSource: string | null, 
 /**
@@ -238,7 +252,7 @@ powerAgeMs: number | null,
  */
 powerStale: boolean, cadenceRpm: number | null, 
 /**
- * The device cadence is resolved from (DEV-04).
+ * The resolved cadence source as `<device>:cadence` (DEV-04, BE-16).
  */
 cadenceSource: string | null, 
 /**
@@ -250,7 +264,7 @@ cadenceAgeMs: number | null,
  */
 cadenceStale: boolean, heartRateBpm: number | null, 
 /**
- * The device heart rate is resolved from (DEV-04).
+ * The resolved heart-rate source as `<device>:hr` (DEV-04, BE-16).
  */
 heartRateSource: string | null, 
 /**
@@ -292,7 +306,15 @@ resistanceLevel: number | null,
 /**
  * The 5 s resume lead-in still running, 0 when none is (LIVE-12).
  */
-leadInRemainingMs: number, notices: Array<NoticeDto>, signals: Array<SignalDto>, };
+leadInRemainingMs: number, 
+/**
+ * Which power the ERG loop regulates on, as `<device>:power` (DEV-04,
+ * BE-16): the control device's own power measurement. With no Power
+ * Match the displayed `powerSource` may differ; the screen states this
+ * one so the rider knows the trainer regulates on its own power. `null`
+ * when no control device with a power measurement is ready.
+ */
+ergRegulatesOn: string | null, notices: Array<NoticeDto>, signals: Array<SignalDto>, };
 
 export type SessionStateDto = { state: string, workoutId: string | null, name: string | null, description: string | null, plan: PlanDto | null, repeat: RepeatControlDto | null, rideId: string | null, elapsedMs: number, paused: boolean, inLeadIn: boolean, blockIndex: number | null, blockCount: number, 
 /**
@@ -312,7 +334,13 @@ controlMode: string, samples: number, ftpW: number, startScalePercent: number, s
  * The live readout while a session runs (LIVE-01, LIVE-06); `null`
  * before GO. BE-04's live read model fills it.
  */
-live: LiveReadoutDto | null, };
+live: LiveReadoutDto | null, 
+/**
+ * The devices the registry holds and their DEV-05 state, one line each
+ * (BE-15): empty while no device is connected — a ride may start that
+ * way and still records.
+ */
+devices: Array<DeviceLineDto>, };
 
 export type ZoneShareDto = { 
 /**
@@ -416,6 +444,12 @@ durationMs: number,
  */
 finalised: boolean, 
 /**
+ * The ride was a free ride (WKT-26, BE-22): no plan, SIM with manual
+ * resistance. Its summary carries empty `zones` and `intervals`, a
+ * `null` `sweetSpot` and the stats/graph/devices of the recording.
+ */
+freeRide: boolean, 
+/**
  * Average power over the whole ride; `null` with no power source (`N.A.`).
  */
 avgPowerW: number | null, 
@@ -437,10 +471,11 @@ avgCadenceRpm: number | null,
 avgHeartRateBpm: number | null, 
 /**
  * The seven zones `z1` … `z7` in order (ANA-11); a zone with no time is still listed.
+ * Empty on a free ride (WKT-26).
  */
 zones: Array<ZoneShareDto>, 
 /**
- * The Sweet Spot band (88–94 % FTP); `null` when the ride has no power data to zone.
+ * The Sweet Spot band (88–94 % FTP); `null` when the ride has no power data to zone or is a free ride.
  */
 sweetSpot: SweetSpotDto | null, 
 /**

@@ -21,6 +21,7 @@ sb-testkit = { path = "crates/sb-testkit" }
 sb-adapter-ble = { path = "crates/sb-adapter-ble" }
 sb-adapter-sim = { path = "crates/sb-adapter-sim" }
 sb-adapter-store = { path = "crates/sb-adapter-store" }
+sb-adapter-export = { path = "crates/sb-adapter-export" }
 sb-ipc = { path = "crates/sb-ipc" }
 
 # --- third party (pinned in Cargo.lock) -------------------------------------

@@ -20,7 +20,7 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use sb_domain::{DeviceId, DeviceState, Metric, SourceId, Watt};
+use sb_domain::{DeviceId, DeviceState, Metric, ResistancePercent, SourceId, Watt};
 use sb_ports::{
     DiscoveredTrainer, MissingCharacteristic, MissingCharacteristics, PortError, SampleTick,
     TrainerPort,
@@ -154,7 +154,8 @@ pub fn trainer_port_contract(mut fresh: impl FnMut() -> Box<dyn TrainerPort>) {
         assert_eq!(port.state(), DeviceState::Ready);
     }
 
-    // 3. Control, target and release succeed on the link the trainer holds.
+    // 3. Control, target, release and the manual SIM resistance succeed on
+    //    the link the trainer holds (WKT-26, BE-22).
     {
         let mut port = fresh();
         let trainer = trainer_of(&discover(&mut *port));
@@ -164,6 +165,9 @@ pub fn trainer_port_contract(mut fresh: impl FnMut() -> Box<dyn TrainerPort>) {
         port.set_target(watt(200))
             .expect("an in-range ERG target is accepted");
         port.release().expect("release stops the setpoint");
+        let percent = ResistancePercent::new(42).expect("42 % is in range");
+        port.set_resistance(percent)
+            .expect("the fixture trainer accepts a manual resistance write");
     }
 
     // 4. An unknown device is NotFound and never leaves the port Ready.
@@ -297,6 +301,11 @@ pub fn read_only_trainer_contract(mut fresh: impl FnMut() -> Box<dyn TrainerPort
         Err(PortError::Unsupported(reason)),
         "release is refused with the labelled reason"
     );
+    assert_eq!(
+        port.set_resistance(ResistancePercent::new(40).expect("in range")),
+        Err(PortError::Unsupported(reason)),
+        "a manual resistance write is refused with the labelled reason"
+    );
 
     let ticks = drain(&mut *port, 16);
     assert!(
@@ -359,6 +368,8 @@ pub fn sensor_port_contract(mut fresh: impl FnMut() -> Box<dyn TrainerPort>) {
         port.set_target(watt(220))
             .expect("the trainer still accepts a setpoint after a sensor connected");
         port.release().expect("release still reaches the trainer");
+        port.set_resistance(ResistancePercent::new(30).expect("in range"))
+            .expect("resistance still reaches the trainer");
     }
 
     // 3. A sensor-only session reads but cannot be controlled: no trainer, no

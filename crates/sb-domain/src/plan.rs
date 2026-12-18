@@ -16,6 +16,14 @@ pub const MIN_REPEATS: u16 = 1;
 /// The highest repeat count WKT-08 allows; `+` is disabled here.
 pub const MAX_REPEATS: u16 = 99;
 
+/// The lowest target cadence a template may declare, in rpm (§8.2, WKT-02):
+/// below it the rider is standing still, not following a cadence target.
+pub const CADENCE_MIN_RPM: u8 = 20;
+/// The highest target cadence a template may declare, in rpm (§8.2, WKT-02):
+/// no rider holds a cadence target above this, so a file claiming one is
+/// invalid rather than a very fast workout.
+pub const CADENCE_MAX_RPM: u8 = 200;
+
 /// A stable template identity. The starter library uses readable slugs; the
 /// value is the athlete's library key, never the display name.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -129,6 +137,12 @@ impl Segment {
         if self.duration_s == 0 {
             return Err(DomainError::ZeroDuration);
         }
+        if let Some(rpm) = self
+            .cadence_rpm
+            .filter(|rpm| !(CADENCE_MIN_RPM..=CADENCE_MAX_RPM).contains(rpm))
+        {
+            return Err(DomainError::CadenceOutOfRange(rpm));
+        }
         self.target.validate()
     }
 }
@@ -177,6 +191,12 @@ pub struct WorkoutTemplate {
     pub description: String,
     pub starter: bool,
     pub slot_minutes: Option<u16>,
+    /// §8.2's optional per-template reference FTP (`ftp_ref` in the native
+    /// file). Carried so a §8.2-conformant file loads instead of being
+    /// refused as an unknown field; v0.1 resolves `% FTP` against the
+    /// athlete's effective FTP only (WKT-16, WKT-19) and consults this value
+    /// nowhere.
+    pub ftp_ref: Option<Watt>,
     pub parts: Vec<TemplatePart>,
 }
 
@@ -195,15 +215,23 @@ impl WorkoutTemplate {
             description: description.into(),
             starter,
             slot_minutes,
+            ftp_ref: None,
             parts,
         };
         template.validate()?;
         Ok(template)
     }
 
-    /// Validate the five §8.2 rules this model can carry: a non-empty name,
-    /// at least one segment, at most one repeat group, valid durations and
-    /// repeat counts, and percentage targets in range (WKT-13).
+    /// The same template carrying §8.2's optional reference FTP. No v0.1
+    /// calculation reads it (see [`WorkoutTemplate::ftp_ref`]).
+    pub fn with_ftp_ref(mut self, ftp_ref: Option<Watt>) -> Self {
+        self.ftp_ref = ftp_ref;
+        self
+    }
+
+    /// Validate the §8.2 rules this model can carry: a non-empty name, at
+    /// least one segment, at most one repeat group, valid durations, repeat
+    /// counts, cadences and percentage targets (WKT-13).
     pub fn validate(&self) -> Result<(), DomainError> {
         if self.name.trim().is_empty() {
             return Err(DomainError::InvalidTemplate("name is empty"));
@@ -518,6 +546,43 @@ mod tests {
         // 600 s at 100 W + 4 × (480 s at 200 W + 240 s at 110 W) + 360 s at 100 W
         // = 60 000 + 4 × (96 000 + 26 400) + 36 000 = 585 600 J = 586 kJ.
         assert_eq!(plan.total_work_kj(&scale).unwrap(), 586);
+    }
+
+    #[test]
+    fn a_segment_cadence_outside_the_band_fails_to_load() {
+        let mut work = segment(SegmentKind::Work, "Work", 60, pct(100));
+        work.cadence_rpm = Some(CADENCE_MIN_RPM);
+        assert!(work.validate().is_ok());
+        work.cadence_rpm = Some(CADENCE_MAX_RPM);
+        assert!(work.validate().is_ok());
+        work.cadence_rpm = Some(CADENCE_MIN_RPM - 1);
+        assert_eq!(
+            work.validate().unwrap_err(),
+            DomainError::CadenceOutOfRange(19)
+        );
+        work.cadence_rpm = Some(CADENCE_MAX_RPM + 1);
+        assert_eq!(
+            work.validate().unwrap_err(),
+            DomainError::CadenceOutOfRange(201)
+        );
+        work.cadence_rpm = None;
+        assert!(work.validate().is_ok(), "no cadence target is always valid");
+    }
+
+    #[test]
+    fn a_reference_ftp_rides_along_without_changing_the_plan() {
+        let template = simple_template();
+        assert_eq!(
+            template.ftp_ref, None,
+            "a template has no ftp_ref by default"
+        );
+        let with_ref = template.clone().with_ftp_ref(Some(Watt::new(280).unwrap()));
+        assert_eq!(with_ref.ftp_ref.map(Watt::value), Some(280));
+        assert_eq!(
+            with_ref.default_plan().unwrap(),
+            template.default_plan().unwrap(),
+            "v0.1 resolves % FTP against the athlete's FTP, never the template's"
+        );
     }
 
     #[test]

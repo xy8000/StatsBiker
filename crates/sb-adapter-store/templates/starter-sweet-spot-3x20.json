@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "Sweet Spot 3 × 20",
+  "description": "Three twenty-minute blocks at 90 % FTP.",
+  "sport": "bike",
+  "starter": true,
+  "slot_minutes": 90,
+  "segments": [
+    {
+      "type": "warmup",
+      "label": "Warm-up",
+      "duration_s": 900,
+      "target": { "kind": "ramp", "from": "60%", "to": "72%" }
+    },
+    {
+      "label": "Sweet spot set",
+      "repeat": 3,
+      "block": [
+        { "type": "work", "label": "20 min at 90 %", "duration_s": 1200, "target": { "kind": "power", "value": "90%" } }
+      ],
+      "between": {
+        "type": "recovery",
+        "label": "5 min at 60 %",
+        "duration_s": 300,
+        "target": { "kind": "power", "value": "60%" }
+      }
+    },
+    {
+      "type": "cooldown",
+      "label": "Cool-down",
+      "duration_s": 300,
+      "target": { "kind": "power", "value": "50%" }
+    }
+  ]
+}

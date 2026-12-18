@@ -5,7 +5,7 @@
 //! test at the bottom runs the same suite against [`InMemorySettings`], so the
 //! double and the adapter cannot drift apart without failing a test.
 
-use sb_domain::{SCALE_MAX_N, SCALE_MIN_N, Watt};
+use sb_domain::{DeviceId, Metric, SCALE_MAX_N, SCALE_MIN_N, SourcePriority, Watt};
 use sb_ports::{
     AthleteSettings, AudioCategories, ControlMode, PortError, SettingsPatch, SettingsPort,
 };
@@ -15,6 +15,7 @@ use sb_ports::{
 #[derive(Debug, Clone, Default)]
 pub struct InMemorySettings {
     pub settings: AthleteSettings,
+    pub source_priority: SourcePriority,
 }
 
 impl InMemorySettings {
@@ -52,6 +53,22 @@ impl SettingsPort for InMemorySettings {
             self.settings.audio_categories = audio;
         }
         Ok(self.settings)
+    }
+
+    fn load_source_priority(&self) -> Result<SourcePriority, PortError> {
+        Ok(self.source_priority.clone())
+    }
+
+    fn save_metric_priority(
+        &mut self,
+        metric: Metric,
+        order: &[DeviceId],
+    ) -> Result<SourcePriority, PortError> {
+        let mut next = self.source_priority.clone();
+        next.set_order(metric, order.to_vec())
+            .map_err(|error| PortError::Store(error.to_string()))?;
+        self.source_priority = next;
+        Ok(self.source_priority.clone())
     }
 }
 
@@ -252,6 +269,67 @@ pub fn settings_port_contract(mut fresh: impl FnMut() -> Box<dyn SettingsPort>) 
             port.load().expect("load after refused write"),
             before,
             "a refused write changes nothing"
+        );
+    }
+
+    // 7. Per-metric source priority (DEV-04, BE-16): empty on a fresh store,
+    //    one metric at a time, replaces the whole order and keeps the others.
+    {
+        let mut port = fresh();
+        assert!(
+            port.load_source_priority()
+                .expect("fresh priority loads")
+                .is_empty(),
+            "a fresh store has no configured source priority"
+        );
+        let assioma = DeviceId::new("ble:assioma");
+        let kickr = DeviceId::new("ble:kickr");
+        let strap = DeviceId::new("ble:strap");
+        let saved = port
+            .save_metric_priority(Metric::Power, &[assioma.clone(), kickr.clone()])
+            .expect("save power priority");
+        assert_eq!(
+            saved.order(Metric::Power),
+            &[assioma.clone(), kickr.clone()]
+        );
+        assert!(saved.order(Metric::HeartRate).is_empty());
+
+        let saved = port
+            .save_metric_priority(Metric::HeartRate, std::slice::from_ref(&strap))
+            .expect("save heart-rate priority");
+        assert_eq!(
+            saved.order(Metric::Power),
+            &[assioma.clone(), kickr.clone()],
+            "another metric's priority is untouched"
+        );
+        assert_eq!(saved.order(Metric::HeartRate), std::slice::from_ref(&strap));
+
+        // A later save replaces that metric's order (highest priority first).
+        let saved = port
+            .save_metric_priority(Metric::Power, std::slice::from_ref(&kickr))
+            .expect("replace power priority");
+        assert_eq!(saved.order(Metric::Power), std::slice::from_ref(&kickr));
+
+        // The ordering survives a reload of the same port.
+        assert_eq!(port.load_source_priority().expect("reload priority"), saved);
+
+        // An empty list clears the metric's custom order.
+        let cleared = port
+            .save_metric_priority(Metric::Power, &[])
+            .expect("clear power priority");
+        assert!(cleared.order(Metric::Power).is_empty());
+        assert_eq!(cleared.order(Metric::HeartRate), &[strap]);
+
+        // A duplicate id is refused and changes nothing.
+        let before = port.load_source_priority().expect("load before refusal");
+        let err = port
+            .save_metric_priority(Metric::Cadence, &[kickr.clone(), kickr.clone()])
+            .expect_err("a duplicate device in one metric is refused");
+        assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+        assert_eq!(
+            port.load_source_priority().expect("load after refusal"),
+            before,
+            "a refused priority write changes nothing"
         );
     }
 }

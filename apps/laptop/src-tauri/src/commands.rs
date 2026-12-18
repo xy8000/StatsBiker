@@ -130,6 +130,22 @@ pub fn notice_action(
     state.0.notice_action(&notice_id, &action)
 }
 
+/// Start a free ride (WKT-26, BE-22): no plan, SIM with manual resistance.
+#[tauri::command]
+pub fn start_free_ride(state: State<'_, AppState>) -> Result<SessionStateDto, ErrorDto> {
+    state.0.start_free_ride()
+}
+
+/// Set the manual SIM resistance of a running free ride, percent 0…=100
+/// (WKT-26, BE-22).
+#[tauri::command]
+pub fn set_resistance(
+    state: State<'_, AppState>,
+    percent: u8,
+) -> Result<SessionStateDto, ErrorDto> {
+    state.0.set_resistance(percent)
+}
+
 #[tauri::command]
 pub fn finish_ride(state: State<'_, AppState>) -> Result<SummaryDto, ErrorDto> {
     state.0.finish_ride()
@@ -146,6 +162,26 @@ pub fn save_settings(
     patch: SaveSettingsDto,
 ) -> Result<PreRideDto, ErrorDto> {
     state.0.save_settings(&patch)
+}
+
+/// Store and apply one metric's ordered source priority (DEV-04, BE-16).
+#[tauri::command]
+pub fn set_source_priority(
+    state: State<'_, AppState>,
+    metric: String,
+    order: Vec<String>,
+) -> Result<SessionStateDto, ErrorDto> {
+    state.0.set_source_priority(&metric, &order)
+}
+
+/// Assign a role to a registered device (DEV-04, BE-16).
+#[tauri::command]
+pub fn set_device_role(
+    state: State<'_, AppState>,
+    device_id: String,
+    role: String,
+) -> Result<Vec<sb_ipc::DeviceLineDto>, ErrorDto> {
+    state.0.set_device_role(&device_id, &role)
 }
 
 /// Build the state the app is started with; used by `main` and by the test.

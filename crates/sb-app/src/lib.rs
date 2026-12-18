@@ -24,20 +24,25 @@
 
 #![forbid(unsafe_code)]
 
+pub mod devices;
 pub mod error;
 pub mod flow;
 pub mod library;
 pub mod live;
+pub mod memory;
 pub mod notices;
 pub mod pairing;
 pub mod session;
 pub mod settings;
 pub mod signals;
 
+pub use devices::{
+    DeviceEntry, DeviceRegistry, DeviceTransition, NO_DEVICE_REASON, ResolvedSources,
+};
 pub use error::AppError;
 pub use flow::{
-    PreRideView, SessionHost, SessionPorts, SessionSettings, SessionSnapshot, SessionState,
-    WorkoutFlow,
+    PreRideView, SIM_UNSUPPORTED_REASON, SessionHost, SessionPorts, SessionSettings,
+    SessionSnapshot, SessionState, WorkoutFlow,
 };
 pub use library::{
     LibraryListing, LibrarySlot, RepeatControl, SLOT_MINUTES, WorkoutLibrary, WorkoutRow,
@@ -46,6 +51,7 @@ pub use library::{
 pub use live::{
     IntervalAvg, LiveReadout, LiveSample, MetricReading, OverviewBlock, STALE_AFTER_MS,
 };
+pub use memory::{DeviceMemory, reconnect_order};
 pub use notices::{NoticeView, notice_body, notice_title};
 pub use pairing::{Paired, pair};
 pub use sb_ports::{

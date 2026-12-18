@@ -14,15 +14,19 @@
 
 #![forbid(unsafe_code)]
 
+pub mod connection_log;
 pub mod device;
 pub mod error;
 pub mod execution;
 pub mod fault;
+pub mod gap;
 pub mod mode;
 pub mod notice;
 pub mod pause;
 pub mod plan;
+pub mod reconnect;
 pub mod record;
+pub mod resistance;
 pub mod ride;
 pub mod scale;
 pub mod setpoint;
@@ -31,7 +35,8 @@ pub mod summary;
 pub mod workout;
 pub mod zone;
 
-pub use device::{DeviceId, DeviceState, Metric, SourceId};
+pub use connection_log::{CONNECTION_LOG_FORMAT_VERSION, ConnectionLogEntry, ConnectionLogEvent};
+pub use device::{DeviceId, DeviceState, Metric, SourceId, SourcePriority, resolve_source};
 pub use error::DomainError;
 pub use execution::{
     BOUNDARY_WRITE_BOUND_MS, BlockCursor, CadenceWindow, ErgPolicy, RampPolicy,
@@ -43,6 +48,7 @@ pub use fault::{
     NO_RESPONSE_AFTER_MS, NO_RESPONSE_MAX_SHIFT_W, NO_RESPONSE_MIN_CHANGE_W, PowerSample,
     ResolutionBy, SETTLING_MS, WINDOW_MS, inside_band, outside_band,
 };
+pub use gap::{EXPECTED_SAMPLE_PERIOD_MS, GAP_AFTER_MS, GapCause, GapTracker, RideGap};
 pub use mode::ControlMode;
 pub use notice::{
     NOTICE_COOLDOWN_MS, NOTICE_PRIMARY_ACTION, NOTICE_SECONDARY_ACTION, Notice,
@@ -52,12 +58,19 @@ pub use notice::{
 };
 pub use pause::{PAUSE_STEP_DOWN_PERCENT, Pause, PauseEvent, RESUME_LEAD_IN, Resume, stepped_down};
 pub use plan::{
-    Block, MAX_REPEATS, MIN_REPEATS, Plan, RepeatGroup, Segment, SegmentKind, TargetSpec,
-    TemplatePart, WorkoutId, WorkoutTemplate, build_plan, resolve_block,
+    Block, CADENCE_MAX_RPM, CADENCE_MIN_RPM, MAX_REPEATS, MIN_REPEATS, Plan, RepeatGroup, Segment,
+    SegmentKind, TargetSpec, TemplatePart, WorkoutId, WorkoutTemplate, build_plan, resolve_block,
+};
+pub use reconnect::{
+    RECONNECT_BACKOFF_CAP_MS, RECONNECT_INITIAL_BACKOFF_MS, ReconnectAttempt, ReconnectLadder,
+    ReconnectOutcome, reconnect_delay_ms,
 };
 pub use record::{
     DeviceRole, EndedBy, InterventionKind, RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideHeader,
     RideIntervention, RideRecord, StartModeSource,
+};
+pub use resistance::{
+    RESISTANCE_DEFAULT_PERCENT, RESISTANCE_MAX_PERCENT, RESISTANCE_MIN_PERCENT, ResistancePercent,
 };
 pub use ride::{Committed, Millis, RideId, RideLog, Sample};
 pub use scale::{

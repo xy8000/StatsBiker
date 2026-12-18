@@ -1,13 +1,15 @@
 //! The ride record's self-describing metadata (DATA-12, DATA-13, DATA-14,
-//! WKT-12, WKT-17, WKT-18, DEV-04).
+//! WKT-12, WKT-17, WKT-18, DEV-04, DEV-06).
 //!
 //! A ride is more than its samples: it carries the athlete values it was
 //! actually ridden at (DATA-13) so analysis never reads the athlete's current
-//! settings, the devices and the roles they held (DEV-04, DATA-14), and the
+//! settings, the devices and the roles they held (DEV-04, DATA-14), the
 //! interventions — pause, resume with its lead-in, next block, mode switch,
 //! scale step and how the ride ended — with ride-relative time and block index
-//! (WKT-12, WKT-18, ACT-02). Everything here is a plain typed value; the store
-//! adapter decides how to persist it and an export can serialise it (DATA-12).
+//! (WKT-12, WKT-18, ACT-02), and the gap marks with start, end and cause
+//! (DEV-06, NFR-06: [`crate::gap::RideGap`]). Everything here is a plain typed
+//! value; the store adapter decides how to persist it and an export can
+//! serialise it (DATA-12).
 
 use crate::device::DeviceId;
 use crate::mode::ControlMode;
@@ -81,6 +83,18 @@ impl DeviceRole {
             _ => None,
         }
     }
+
+    /// The metric a metric role measures (DEV-04): `control` is not a metric.
+    pub fn metric(self) -> Option<crate::device::Metric> {
+        use crate::device::Metric;
+        match self {
+            DeviceRole::Control => None,
+            DeviceRole::Power => Some(Metric::Power),
+            DeviceRole::Cadence => Some(Metric::Cadence),
+            DeviceRole::HeartRate => Some(Metric::HeartRate),
+            DeviceRole::Speed => Some(Metric::Speed),
+        }
+    }
 }
 
 /// One device in the ride header's device list, with its role assignment.
@@ -136,6 +150,11 @@ pub struct RideHeader {
     pub start_mode: ControlMode,
     /// Where the start mode came from (WKT-17).
     pub start_mode_source: StartModeSource,
+    /// This ride is a free ride (WKT-26, BE-22): no plan, SIM with manual
+    /// resistance and no target. The stored record carries the fact itself,
+    /// so a summary computed without the executed plan still has no zones
+    /// and no interval rows.
+    pub free_ride: bool,
     /// The devices and their assigned roles (DEV-04, DATA-14).
     pub devices: Vec<RideDevice>,
 }
@@ -167,8 +186,16 @@ impl RideHeader {
             max_hr_bpm: None,
             start_mode,
             start_mode_source,
+            free_ride: false,
             devices: Vec::new(),
         }
+    }
+
+    /// Record the ride as a free ride (WKT-26, BE-22): no plan, SIM with
+    /// manual resistance and no target.
+    pub fn with_free_ride(mut self) -> Self {
+        self.free_ride = true;
+        self
     }
 
     pub fn with_devices(mut self, devices: Vec<RideDevice>) -> Self {
@@ -252,6 +279,18 @@ pub enum InterventionKind {
     NextBlock,
     /// A mid-workout ERG↔SIM switch (WKT-18, DEV-08).
     ModeSwitch { to: ControlMode },
+    /// The resolved source of one metric changed — the operator reordered the
+    /// priority, or the source in use dropped and a fallback took over. This
+    /// is the DEV-04 source-switch / DATA-05 failover marker: old and new
+    /// source of the metric, with the intervention's ride-relative time.
+    /// `from` is `None` when no source was resolved before (an added lower
+    /// source never writes a marker: the change is recorded only when a
+    /// resolved source is replaced).
+    SourceSwitch {
+        metric: crate::device::Metric,
+        from: Option<DeviceId>,
+        to: Option<DeviceId>,
+    },
     /// One press of the scale stepper: the ride's step count `d` and the
     /// resulting effective FTP at that moment (WKT-19, WKT-29, §8.9).
     ScaleStep {
@@ -281,10 +320,25 @@ impl RideIntervention {
 }
 
 /// The complete stored ride record returned by `RideLogPort::read_record`:
-/// header (with devices), interventions and samples, in stored order.
+/// header (with devices), interventions, samples and the gap marks (BE-19,
+/// DEV-06, NFR-06) in stored order.
+///
+/// `gaps` is the honest record of what is missing from `samples`: each
+/// [`RideGap`] names a source, the last sample before a silence, the first
+/// sample after it, the cause and the expected period — never a synthetic
+/// sample. The sample sequence around a gap stays contiguous (DATA-01,
+/// DATA-14).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RideRecord {
     pub header: RideHeader,
     pub interventions: Vec<RideIntervention>,
     pub samples: Vec<Sample>,
+    /// The stored gap marks of the ride (BE-19, DEV-06). Empty for a ride
+    /// with no gap and for a record written before migration 7.
+    pub gaps: Vec<crate::gap::RideGap>,
+    /// The per-ride connection log (DEV-10, ERG-04, BE-20): the projected
+    /// device moves, setpoint writes, fault decisions, notice transitions and
+    /// reconnect attempts, in stored order. Empty for a ride with no logged
+    /// event and for a record written before migration 8.
+    pub connection_log: Vec<crate::connection_log::ConnectionLogEntry>,
 }

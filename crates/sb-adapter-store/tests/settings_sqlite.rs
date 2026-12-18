@@ -133,7 +133,7 @@ fn the_migration_runner_is_idempotent_on_an_already_migrated_file() {
             .unwrap();
     }
 
-    // Opening twice more sees user_version = 4 and applies no migration again.
+    // Opening twice more sees user_version = 9 and applies no migration again.
     for _ in 0..2 {
         let store = SqliteStore::open(&path).unwrap();
         let settings = store.load().unwrap();
@@ -145,7 +145,10 @@ fn the_migration_runner_is_idempotent_on_an_already_migrated_file() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 4, "migrations 1 to 4 are recorded in user_version");
+    assert_eq!(
+        version, 10,
+        "migrations 1 to 10 are recorded in user_version"
+    );
     let rows: i64 = raw
         .query_row("SELECT COUNT(*) FROM settings", [], |row| row.get(0))
         .unwrap();
@@ -305,7 +308,7 @@ fn the_settings_table_has_typed_columns_and_no_json_blob() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 4);
+    assert_eq!(version, 10);
 }
 
 #[test]
@@ -341,4 +344,72 @@ fn an_out_of_range_start_scale_is_refused_and_changes_nothing() {
         before,
         "a refused write changes nothing"
     );
+}
+
+/// BE-16: the per-metric source priority survives reopening the database,
+/// replaces one metric at a time and stays a typed table of the settings
+/// store (migration 5).
+#[test]
+fn source_priority_survives_reopening_and_keeps_other_metrics() {
+    use sb_domain::{DeviceId, Metric, SourcePriority};
+    let dir = TempDir::new("priority-reopen");
+    let kickr = DeviceId::new("ble:kickr");
+    let assioma = DeviceId::new("ble:assioma");
+    let strap = DeviceId::new("ble:strap");
+    {
+        let mut store = SqliteStore::open_in_data_dir(&dir.0).unwrap();
+        assert_eq!(
+            store.load_source_priority().unwrap(),
+            SourcePriority::new(),
+            "a fresh store has no configured priority"
+        );
+        store
+            .save_metric_priority(Metric::Power, &[assioma.clone(), kickr.clone()])
+            .unwrap();
+        store
+            .save_metric_priority(Metric::HeartRate, std::slice::from_ref(&strap))
+            .unwrap();
+    }
+
+    let mut reopened = SqliteStore::open_in_data_dir(&dir.0).unwrap();
+    let priority = reopened.load_source_priority().unwrap();
+    assert_eq!(
+        priority.order(Metric::Power),
+        &[assioma.clone(), kickr.clone()]
+    );
+    assert_eq!(priority.order(Metric::HeartRate), &[strap]);
+    assert!(priority.order(Metric::Cadence).is_empty());
+
+    // Replacing power's order leaves heart rate alone.
+    reopened
+        .save_metric_priority(Metric::Power, std::slice::from_ref(&kickr))
+        .unwrap();
+    let after = SqliteStore::open_in_data_dir(&dir.0)
+        .unwrap()
+        .load_source_priority()
+        .unwrap();
+    assert_eq!(after.order(Metric::Power), &[kickr]);
+    assert_eq!(
+        after.order(Metric::HeartRate),
+        &[DeviceId::new("ble:strap")]
+    );
+
+    // A corrupt metric word is a loud read error, not a silent default.
+    let path = db_path(&dir);
+    {
+        let raw = Connection::open(&path).unwrap();
+        raw.execute_batch("PRAGMA ignore_check_constraints = ON;")
+            .unwrap();
+        raw.execute(
+            "UPDATE source_priority SET metric = 'spin' WHERE device_id = 'ble:strap'",
+            [],
+        )
+        .unwrap();
+    }
+    let store = SqliteStore::open(&path).unwrap();
+    let err = store
+        .load_source_priority()
+        .expect_err("a corrupt priority metric word must be a loud error");
+    assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+    assert!(err.to_string().contains("source_priority.metric"), "{err}");
 }

@@ -10,3 +10,6 @@ publish.workspace = true
 [dependencies]
 sb-domain = { workspace = true }
 sb-ports = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

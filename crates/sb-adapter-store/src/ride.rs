@@ -10,10 +10,10 @@
 
 use rusqlite::{OptionalExtension, Transaction, params};
 use sb_domain::{
-    ControlMode, DeviceId, DeviceRole, EndedBy, InterventionKind, Metric, Millis,
-    RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideHeader, RideId, RideIntervention, RideRecord,
-    SCALE_MAX_N, SCALE_MIN_N, SCALE_STEP_MAX_D, SCALE_STEP_MIN_D, Sample, SourceId,
-    StartModeSource, Watt,
+    ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, EndedBy, GapCause, InterventionKind,
+    Metric, Millis, RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap, RideHeader, RideId,
+    RideIntervention, RideRecord, SCALE_MAX_N, SCALE_MIN_N, SCALE_STEP_MAX_D, SCALE_STEP_MIN_D,
+    Sample, SourceId, StartModeSource, Watt,
 };
 use sb_ports::{Committed, Finalised, PortError, RideLogPort};
 
@@ -21,11 +21,11 @@ use crate::db::{SqliteStore, db_error};
 
 const SELECT_HEADER: &str = "SELECT ride_id, schema_version, started_at_ms, base_ftp_w, \
      start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
-     start_mode_source FROM ride_headers WHERE ride_id = ?1";
+     start_mode_source, free_ride FROM ride_headers WHERE ride_id = ?1";
 
 const INSERT_HEADER: &str = "INSERT INTO ride_headers (ride_id, schema_version, started_at_ms, \
      base_ftp_w, start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
-     start_mode_source) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)";
+     start_mode_source, free_ride) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)";
 
 const INSERT_DEVICE: &str = "INSERT INTO ride_devices (ride_id, ordinal, device_id, device_name) \
      VALUES (?1, ?2, ?3, ?4)";
@@ -38,15 +38,28 @@ const INSERT_SAMPLE: &str = "INSERT INTO ride_samples (ride_id, seq, at_ms, devi
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
 
 const INSERT_INTERVENTION: &str = "INSERT INTO ride_interventions (ride_id, at_ms, block_index, \
-     kind, lead_in_ms, to_mode, step_count, effective_ftp_w, ended_by) \
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)";
+     kind, lead_in_ms, to_mode, step_count, effective_ftp_w, ended_by, source_metric, \
+     from_device_id, to_device_id) \
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)";
 
 const SELECT_SAMPLE: &str = "SELECT seq, at_ms, device_id, metric, power_w, cadence_rpm, \
      heart_rate_bpm, speed_kmh FROM ride_samples WHERE ride_id = ?1 ORDER BY seq";
 
 const SELECT_INTERVENTION: &str = "SELECT at_ms, block_index, kind, lead_in_ms, to_mode, \
-     step_count, effective_ftp_w, ended_by FROM ride_interventions WHERE ride_id = ?1 \
-     ORDER BY id";
+     step_count, effective_ftp_w, ended_by, source_metric, from_device_id, to_device_id \
+     FROM ride_interventions WHERE ride_id = ?1 ORDER BY id";
+
+const INSERT_GAP: &str = "INSERT INTO ride_gaps (ride_id, source_device_id, source_metric, \
+     start_ms, end_ms, cause, expected_period_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)";
+
+const SELECT_GAP: &str = "SELECT source_device_id, source_metric, start_ms, end_ms, cause, \
+     expected_period_ms FROM ride_gaps WHERE ride_id = ?1 ORDER BY id";
+
+const INSERT_CONNECTION_ENTRY: &str =
+    "INSERT INTO ride_connection_log (ride_id, at_ms, kind, fields) VALUES (?1, ?2, ?3, ?4)";
+
+const SELECT_CONNECTION_ENTRY: &str =
+    "SELECT at_ms, kind, fields FROM ride_connection_log WHERE ride_id = ?1 ORDER BY id";
 
 fn corrupt(column: &str, value: impl std::fmt::Display) -> PortError {
     PortError::Store(format!("corrupt ride record {column}: {value}"))
@@ -68,6 +81,14 @@ fn parse_metric(value: &str) -> Option<Metric> {
         "heart_rate" => Some(Metric::HeartRate),
         "speed" => Some(Metric::Speed),
         _ => None,
+    }
+}
+
+fn parse_device_id(column: &str, value: Option<String>) -> Result<Option<DeviceId>, PortError> {
+    match value {
+        None => Ok(None),
+        Some(id) if id.trim().is_empty() => Err(corrupt(column, "empty")),
+        Some(id) => Ok(Some(DeviceId::new(id))),
     }
 }
 
@@ -118,6 +139,21 @@ fn u16_from_i64(column: &str, value: i64) -> Result<u16, PortError> {
 }
 
 impl SqliteStore {
+    /// Whether the ride's header row exists — the precondition every ride
+    /// write (samples, interventions, gap marks) checks first.
+    fn ride_is_opened(&self, ride: &RideId) -> Result<bool, PortError> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT 1 FROM ride_headers WHERE ride_id = ?1",
+                [ride.as_str()],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()
+            .map_err(db_error)?
+            .is_some())
+    }
+
     fn read_header(&self, ride: &RideId) -> Result<Option<RideHeader>, PortError> {
         let raw = self
             .conn()
@@ -134,6 +170,7 @@ impl SqliteStore {
                     max_hr_bpm: row.get(8)?,
                     start_mode: row.get(9)?,
                     start_mode_source: row.get(10)?,
+                    free_ride: row.get(11)?,
                 })
             })
             .optional()
@@ -205,12 +242,64 @@ impl SqliteStore {
                     step_count: row.get(5)?,
                     effective_ftp_w: row.get(6)?,
                     ended_by: row.get(7)?,
+                    source_metric: row.get(8)?,
+                    from_device_id: row.get(9)?,
+                    to_device_id: row.get(10)?,
                 })
             })
             .map_err(db_error)?;
         let mut out = Vec::new();
         for row in rows {
             out.push(row.map_err(db_error)?.into_intervention()?);
+        }
+        Ok(out)
+    }
+
+    fn read_gaps(&self, ride: &RideId) -> Result<Vec<RideGap>, PortError> {
+        let mut stmt = self.conn().prepare(SELECT_GAP).map_err(db_error)?;
+        let rows = stmt
+            .query_map([ride.as_str()], |row| {
+                Ok(RawGap {
+                    source_device_id: row.get(0)?,
+                    source_metric: row.get(1)?,
+                    start_ms: row.get(2)?,
+                    end_ms: row.get(3)?,
+                    cause: row.get(4)?,
+                    expected_period_ms: row.get(5)?,
+                })
+            })
+            .map_err(db_error)?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row.map_err(db_error)?.into_gap()?);
+        }
+        Ok(out)
+    }
+
+    fn read_connection_log(&self, ride: &RideId) -> Result<Vec<ConnectionLogEntry>, PortError> {
+        let mut stmt = self
+            .conn()
+            .prepare(SELECT_CONNECTION_ENTRY)
+            .map_err(db_error)?;
+        let rows = stmt
+            .query_map([ride.as_str()], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
+            })
+            .map_err(db_error)?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (at_ms, kind, fields) = row.map_err(db_error)?;
+            let entry =
+                ConnectionLogEntry::from_stored_parts(at_ms, &kind, &fields).ok_or_else(|| {
+                    PortError::Store(format!(
+                        "corrupt ride record ride_connection_log: {kind} row {fields:?}"
+                    ))
+                })?;
+            out.push(entry);
         }
         Ok(out)
     }
@@ -228,6 +317,7 @@ struct RawHeader {
     max_hr_bpm: Option<i64>,
     start_mode: String,
     start_mode_source: String,
+    free_ride: i64,
 }
 
 impl RawHeader {
@@ -257,6 +347,11 @@ impl RawHeader {
             .ok_or_else(|| corrupt("start_mode", &self.start_mode))?;
         let start_mode_source = StartModeSource::parse(&self.start_mode_source)
             .ok_or_else(|| corrupt("start_mode_source", &self.start_mode_source))?;
+        let free_ride = match self.free_ride {
+            0 => false,
+            1 => true,
+            other => return Err(corrupt("free_ride", other)),
+        };
         Ok(RideHeader {
             schema_version: RIDE_RECORD_SCHEMA_VERSION,
             ride_id,
@@ -269,6 +364,7 @@ impl RawHeader {
             max_hr_bpm,
             start_mode,
             start_mode_source,
+            free_ride,
             devices: Vec::new(),
         })
     }
@@ -336,6 +432,9 @@ struct RawIntervention {
     step_count: Option<i64>,
     effective_ftp_w: Option<i64>,
     ended_by: Option<String>,
+    source_metric: Option<String>,
+    from_device_id: Option<String>,
+    to_device_id: Option<String>,
 }
 
 impl RawIntervention {
@@ -348,11 +447,15 @@ impl RawIntervention {
         }
         let block_index = u32::try_from(self.block_index)
             .map_err(|_| corrupt("ride_interventions.block_index", self.block_index))?;
+        let source_fields_present = self.source_metric.is_some()
+            || self.from_device_id.is_some()
+            || self.to_device_id.is_some();
         let no_present = self.lead_in_ms.is_none()
             && self.to_mode.is_none()
             && self.step_count.is_none()
             && self.effective_ftp_w.is_none()
-            && self.ended_by.is_none();
+            && self.ended_by.is_none()
+            && !source_fields_present;
         let kind = match self.kind.as_str() {
             "pause" => {
                 if !no_present {
@@ -365,6 +468,7 @@ impl RawIntervention {
                     || self.step_count.is_some()
                     || self.effective_ftp_w.is_some()
                     || self.ended_by.is_some()
+                    || source_fields_present
                 {
                     return Err(corrupt(
                         "ride_interventions",
@@ -392,6 +496,7 @@ impl RawIntervention {
                     || self.step_count.is_some()
                     || self.effective_ftp_w.is_some()
                     || self.ended_by.is_some()
+                    || source_fields_present
                 {
                     return Err(corrupt(
                         "ride_interventions",
@@ -407,7 +512,11 @@ impl RawIntervention {
                 InterventionKind::ModeSwitch { to }
             }
             "scale_step" => {
-                if self.lead_in_ms.is_some() || self.to_mode.is_some() || self.ended_by.is_some() {
+                if self.lead_in_ms.is_some()
+                    || self.to_mode.is_some()
+                    || self.ended_by.is_some()
+                    || source_fields_present
+                {
                     return Err(corrupt(
                         "ride_interventions",
                         "scale_step carries a foreign payload",
@@ -432,6 +541,7 @@ impl RawIntervention {
                     || self.to_mode.is_some()
                     || self.step_count.is_some()
                     || self.effective_ftp_w.is_some()
+                    || source_fields_present
                 {
                     return Err(corrupt(
                         "ride_interventions",
@@ -446,6 +556,34 @@ impl RawIntervention {
                     .ok_or_else(|| corrupt("ride_interventions.ended_by", ended))?;
                 InterventionKind::EndedBy(ended_by)
             }
+            "source_switch" => {
+                if self.lead_in_ms.is_some()
+                    || self.to_mode.is_some()
+                    || self.step_count.is_some()
+                    || self.effective_ftp_w.is_some()
+                    || self.ended_by.is_some()
+                {
+                    return Err(corrupt(
+                        "ride_interventions",
+                        "source_switch carries a foreign payload",
+                    ));
+                }
+                let metric_word = self
+                    .source_metric
+                    .as_deref()
+                    .ok_or_else(|| corrupt("ride_interventions.source_metric", "missing"))?;
+                let metric = parse_metric(metric_word)
+                    .ok_or_else(|| corrupt("ride_interventions.source_metric", metric_word))?;
+                let from = parse_device_id("from_device_id", self.from_device_id)?;
+                let to = parse_device_id("to_device_id", self.to_device_id)?;
+                if from.is_none() && to.is_none() {
+                    return Err(corrupt(
+                        "ride_interventions",
+                        "source_switch names neither an old nor a new source",
+                    ));
+                }
+                InterventionKind::SourceSwitch { metric, from, to }
+            }
             other => return Err(corrupt("ride_interventions.kind", other)),
         };
         Ok(RideIntervention {
@@ -454,6 +592,45 @@ impl RawIntervention {
             kind,
         })
     }
+}
+
+/// One `ride_gaps` row as read: decoded into a [`RideGap`] with loud errors on
+/// anything the schema would not have written.
+struct RawGap {
+    source_device_id: String,
+    source_metric: String,
+    start_ms: i64,
+    end_ms: i64,
+    cause: String,
+    expected_period_ms: i64,
+}
+
+impl RawGap {
+    fn into_gap(self) -> Result<RideGap, PortError> {
+        if self.source_device_id.trim().is_empty() {
+            return Err(corrupt("ride_gaps.source_device_id", "empty"));
+        }
+        let metric = parse_metric(&self.source_metric)
+            .ok_or_else(|| corrupt("ride_gaps.source_metric", &self.source_metric))?;
+        let cause =
+            GapCause::parse(&self.cause).ok_or_else(|| corrupt("ride_gaps.cause", &self.cause))?;
+        let gap = RideGap::new(
+            SourceId::new(DeviceId::new(self.source_device_id), metric),
+            Millis::from_millis(self.start_ms),
+            Millis::from_millis(self.end_ms),
+            cause,
+            self.expected_period_ms,
+        );
+        gap.validate().map_err(|reason| {
+            PortError::Store(format!("corrupt ride record ride_gaps: {reason}"))
+        })?;
+        Ok(gap)
+    }
+}
+
+fn validate_gap(gap: &RideGap) -> Result<(), PortError> {
+    gap.validate()
+        .map_err(|reason| PortError::Store(format!("invalid gap: {reason}")))
 }
 
 fn validate_header(header: &RideHeader) -> Result<(), PortError> {
@@ -496,20 +673,40 @@ fn validate_intervention(intervention: &RideIntervention) -> Result<(), PortErro
         | InterventionKind::NextBlock
         | InterventionKind::ModeSwitch { .. }
         | InterventionKind::EndedBy(_) => {}
+        InterventionKind::SourceSwitch { from, to, .. } => {
+            if from
+                .as_ref()
+                .is_some_and(|id| id.as_str().trim().is_empty())
+                || to.as_ref().is_some_and(|id| id.as_str().trim().is_empty())
+            {
+                return Err(PortError::Store(
+                    "invalid intervention: source switch carries an empty device id".to_string(),
+                ));
+            }
+            if from.is_none() && to.is_none() {
+                return Err(PortError::Store(
+                    "invalid intervention: source switch names neither an old nor a new source"
+                        .to_string(),
+                ));
+            }
+        }
     }
     Ok(())
 }
 
-struct InterventionColumns {
+struct InterventionColumns<'a> {
     kind: &'static str,
     lead_in_ms: Option<i64>,
     to_mode: Option<&'static str>,
     step_count: Option<i64>,
     effective_ftp_w: Option<i64>,
     ended_by: Option<&'static str>,
+    source_metric: Option<&'static str>,
+    from_device_id: Option<&'a str>,
+    to_device_id: Option<&'a str>,
 }
 
-fn intervention_columns(intervention: &RideIntervention) -> InterventionColumns {
+fn intervention_columns(intervention: &RideIntervention) -> InterventionColumns<'_> {
     let empty = |kind| InterventionColumns {
         kind,
         lead_in_ms: None,
@@ -517,6 +714,9 @@ fn intervention_columns(intervention: &RideIntervention) -> InterventionColumns 
         step_count: None,
         effective_ftp_w: None,
         ended_by: None,
+        source_metric: None,
+        from_device_id: None,
+        to_device_id: None,
     };
     match &intervention.kind {
         InterventionKind::Pause => empty("pause"),
@@ -541,6 +741,12 @@ fn intervention_columns(intervention: &RideIntervention) -> InterventionColumns 
             ended_by: Some(ended.as_str()),
             ..empty("ended_by")
         },
+        InterventionKind::SourceSwitch { metric, from, to } => InterventionColumns {
+            source_metric: Some(metric_word(*metric)),
+            from_device_id: from.as_ref().map(DeviceId::as_str),
+            to_device_id: to.as_ref().map(DeviceId::as_str),
+            ..empty("source_switch")
+        },
     }
 }
 
@@ -561,6 +767,7 @@ fn record_hash(record: &RideRecord) -> String {
     h.opt_u8("max_hr", header.max_hr_bpm);
     h.str("start_mode", header.start_mode.as_str());
     h.str("start_mode_source", header.start_mode_source.as_str());
+    h.u64("free_ride", if header.free_ride { 1 } else { 0 });
     h.u64("device_count", header.devices.len() as u64);
     for device in &header.devices {
         h.str("device_id", device.device.as_str());
@@ -597,6 +804,18 @@ fn record_hash(record: &RideRecord) -> String {
                 h.str("kind", "ended_by");
                 h.str("ended", ended.as_str());
             }
+            InterventionKind::SourceSwitch { metric, from, to } => {
+                h.str("kind", "source_switch");
+                h.str("source_metric", metric_word(*metric));
+                match from {
+                    Some(id) => h.str("from_device", id.as_str()),
+                    None => h.str("from_device", "-"),
+                }
+                match to {
+                    Some(id) => h.str("to_device", id.as_str()),
+                    None => h.str("to_device", "-"),
+                }
+            }
         }
     }
     h.u64("sample_count", record.samples.len() as u64);
@@ -609,6 +828,21 @@ fn record_hash(record: &RideRecord) -> String {
         h.opt_u8("cadence", sample.cadence_rpm);
         h.opt_u8("heart_rate", sample.heart_rate_bpm);
         h.opt_u16("speed", sample.speed_kmh);
+    }
+    h.u64("gap_count", record.gaps.len() as u64);
+    for gap in &record.gaps {
+        h.str("gap_device", gap.source.device.as_str());
+        h.str("gap_metric", metric_word(gap.source.metric));
+        h.i64("gap_start", gap.start.as_millis());
+        h.i64("gap_end", gap.end.as_millis());
+        h.str("gap_cause", gap.cause.word());
+        h.i64("gap_period", gap.expected_period_ms);
+    }
+    h.u64("connection_log_count", record.connection_log.len() as u64);
+    for entry in &record.connection_log {
+        h.i64("connection_at", entry.at.as_millis());
+        h.str("connection_kind", entry.kind());
+        h.str("connection_fields", &entry.fields_line());
     }
     format!("fnv1a64:{:016x}", h.finish())
 }
@@ -702,6 +936,7 @@ fn insert_header(tx: &Transaction<'_>, header: &RideHeader) -> Result<(), PortEr
             header.max_hr_bpm.map(i64::from),
             header.start_mode.as_str(),
             header.start_mode_source.as_str(),
+            if header.free_ride { 1 } else { 0 },
         ],
     )
     .map_err(db_error)?;
@@ -838,7 +1073,57 @@ impl RideLogPort for SqliteStore {
                 columns.step_count,
                 columns.effective_ftp_w,
                 columns.ended_by,
+                columns.source_metric,
+                columns.from_device_id,
+                columns.to_device_id,
             ],
+        )
+        .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
+        Ok(())
+    }
+
+    fn append_gap(&mut self, ride: &RideId, gap: &RideGap) -> Result<(), PortError> {
+        if !self.ride_is_opened(ride)? {
+            return Err(not_opened(ride));
+        }
+        validate_gap(gap)?;
+        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        tx.execute(
+            INSERT_GAP,
+            params![
+                ride.as_str(),
+                gap.source.device.as_str(),
+                metric_word(gap.source.metric),
+                gap.start.as_millis(),
+                gap.end.as_millis(),
+                gap.cause.word(),
+                gap.expected_period_ms,
+            ],
+        )
+        .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
+        Ok(())
+    }
+
+    fn append_connection_entry(
+        &mut self,
+        ride: &RideId,
+        entry: &ConnectionLogEntry,
+    ) -> Result<(), PortError> {
+        if !self.ride_is_opened(ride)? {
+            return Err(not_opened(ride));
+        }
+        let at_ms = entry.at.as_millis();
+        if at_ms < 0 {
+            return Err(PortError::Store(format!(
+                "invalid connection log entry: at_ms {at_ms} is negative"
+            )));
+        }
+        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        tx.execute(
+            INSERT_CONNECTION_ENTRY,
+            params![ride.as_str(), at_ms, entry.kind(), entry.fields_line(),],
         )
         .map_err(db_error)?;
         tx.commit().map_err(db_error)?;
@@ -903,10 +1188,14 @@ impl RideLogPort for SqliteStore {
         };
         let interventions = self.read_interventions(ride)?;
         let samples = self.read(ride)?;
+        let gaps = self.read_gaps(ride)?;
+        let connection_log = self.read_connection_log(ride)?;
         Ok(Some(RideRecord {
             header,
             interventions,
             samples,
+            gaps,
+            connection_log,
         }))
     }
 

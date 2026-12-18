@@ -140,6 +140,18 @@ fn a_corrupt_store_error_propagates_and_is_not_retryable() {
         fn save(&mut self, _patch: &SettingsPatch) -> Result<AthleteSettings, PortError> {
             Err(PortError::Store("corrupt settings.control_mode".into()))
         }
+
+        fn load_source_priority(&self) -> Result<sb_domain::SourcePriority, PortError> {
+            Err(PortError::Store("corrupt source_priority".into()))
+        }
+
+        fn save_metric_priority(
+            &mut self,
+            _metric: sb_domain::Metric,
+            _order: &[sb_domain::DeviceId],
+        ) -> Result<sb_domain::SourcePriority, PortError> {
+            Err(PortError::Store("corrupt source_priority".into()))
+        }
     }
 
     let mut port = CorruptSettings;
@@ -161,4 +173,38 @@ fn a_corrupt_store_error_propagates_and_is_not_retryable() {
         "got {err:?}"
     );
     assert!(!err.is_retryable());
+}
+
+#[test]
+fn source_priority_round_trips_through_the_use_case_and_refuses_duplicates() {
+    use sb_domain::{DeviceId, Metric};
+    let mut port = InMemorySettings::new();
+    let mut settings = Settings::new(&mut port);
+    assert!(
+        settings.load_source_priority().unwrap().is_empty(),
+        "fresh store has no priority"
+    );
+
+    let kickr = DeviceId::new("kickr");
+    let pedals = DeviceId::new("pedals");
+    let saved = settings
+        .set_metric_priority(Metric::Power, &[pedals.clone(), kickr.clone()])
+        .expect("the order is stored");
+    assert_eq!(saved.order(Metric::Power), &[pedals.clone(), kickr]);
+
+    let err = settings
+        .set_metric_priority(Metric::Power, &[pedals.clone(), pedals.clone()])
+        .expect_err("a duplicate device is refused");
+    assert!(matches!(
+        err,
+        AppError::Domain(sb_domain::DomainError::InvalidSourcePriority(_))
+    ));
+    assert_eq!(
+        settings
+            .load_source_priority()
+            .unwrap()
+            .order(Metric::Power),
+        &[pedals, DeviceId::new("kickr")],
+        "a refused order leaves the stored priority untouched"
+    );
 }

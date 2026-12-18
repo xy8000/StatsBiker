@@ -148,6 +148,10 @@ impl Worker {
         }
     }
 
+    /// The trainer link is the one control link of DEV-04: a second trainer
+    /// connected beside it (two trainers at once) is a measurement source only
+    /// and never receives a setpoint, because `RequestControl`, `SetTarget`
+    /// and `Release` all address this first `Trainer` link.
     fn trainer_link(&self) -> Option<&Link> {
         self.links
             .iter()
@@ -160,6 +164,7 @@ enum Command {
     Connect(DeviceId),
     RequestControl,
     SetTarget(Watt),
+    SetResistance(sb_domain::ResistancePercent),
     Release,
     Poll(Duration),
     Disconnect,
@@ -354,6 +359,26 @@ async fn handle(command: Command, worker: &mut Worker, state: &Arc<Mutex<DeviceS
             },
             None => Reply::Err(no_trainer()),
         },
+        Command::SetResistance(percent) => match worker.trainer_link() {
+            Some(link) => {
+                let Some(control) = link.kind.control_characteristic() else {
+                    return Reply::Err(read_only_error());
+                };
+                let payload = crate::encode_target_resistance(percent);
+                match link
+                    .peripheral
+                    .write(control, &payload, WriteType::WithResponse)
+                    .await
+                {
+                    Ok(()) => Reply::Ack,
+                    Err(e) => {
+                        set_state(state, DeviceState::Degraded);
+                        Reply::Err(bt_error(e))
+                    }
+                }
+            }
+            None => Reply::Err(no_trainer()),
+        },
         Command::Poll(wait) => match poll(worker, wait).await {
             Ok(sample) => Reply::Sample(sample),
             Err(e) => Reply::Err(e),
@@ -419,18 +444,44 @@ async fn discover(
     Ok(found)
 }
 
+async fn find_peripheral(
+    central: &Adapter,
+    id: &DeviceId,
+) -> Result<Option<Peripheral>, PortError> {
+    for peripheral in central.peripherals().await.map_err(bt_error)? {
+        if peripheral.address().to_string() == id.as_str() {
+            return Ok(Some(peripheral));
+        }
+    }
+    Ok(None)
+}
+
+/// How long `connect` looks for a remembered device that was not discovered
+/// in this process yet (DEV-11, BE-17): one short scan before `NotFound`.
+const REMEMBERED_CONNECT_LOOKUP: Duration = Duration::from_secs(3);
+
 async fn connect(
     adapter: &mut Option<Adapter>,
     events: &UnboundedSender<LinkEvent>,
     id: &DeviceId,
 ) -> Result<(Link, Capabilities), PortError> {
     let central = central(adapter).await?;
-    let mut target = None;
-    for peripheral in central.peripherals().await.map_err(bt_error)? {
-        if peripheral.address().to_string() == id.as_str() {
-            target = Some(peripheral);
-            break;
+    let mut target = find_peripheral(&central, id).await?;
+    if target.is_none() {
+        // A remembered device reconnects at app start before any scan flow
+        // ran (DEV-11). The adapter's discovery cache is empty until a scan
+        // ran in this process, so one short scan makes the remembered id
+        // visible — the app still sees a connect, not a scan state.
+        central
+            .start_scan(ScanFilter::default())
+            .await
+            .map_err(bt_error)?;
+        let deadline = Instant::now() + REMEMBERED_CONNECT_LOOKUP;
+        while target.is_none() && Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            target = find_peripheral(&central, id).await?;
         }
+        let _ = central.stop_scan().await;
     }
     let peripheral = target.ok_or_else(|| PortError::NotFound(id.to_string()))?;
     peripheral.connect().await.map_err(bt_error)?;
@@ -753,6 +804,14 @@ impl TrainerPort for BleTrainer {
     fn release(&mut self) -> Result<(), PortError> {
         match self.call(Command::Release) {
             Reply::Unit => Ok(()),
+            Reply::Err(e) => Err(e),
+            _ => Err(unexpected()),
+        }
+    }
+
+    fn set_resistance(&mut self, percent: sb_domain::ResistancePercent) -> Result<Ack, PortError> {
+        match self.call(Command::SetResistance(percent)) {
+            Reply::Ack => Ok(Ack { at: Millis::ZERO }),
             Reply::Err(e) => Err(e),
             _ => Err(unexpected()),
         }

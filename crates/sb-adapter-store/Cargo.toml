@@ -7,12 +7,15 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-# The store owns the on-disk format: rusqlite, and nothing else above the
-# domain and the ports (Q20, ADR-0007).
+# The store owns the on-disk format: the SQLite database (rusqlite) and the
+# native JSON v1 template files of the library folder (serde, BE-23) — and
+# nothing else above the domain and the ports (Q20, ADR-0007).
 [dependencies]
 sb-domain = { workspace = true }
 sb-ports = { workspace = true }
 rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 
 [dev-dependencies]
 sb-testkit = { workspace = true }

@@ -21,8 +21,8 @@ compile_error!(
 use std::path::Path;
 use std::sync::Arc;
 
-use sb_adapter_store::SqliteStore;
-use sb_app::{SessionSettings, WorkoutFlow, WorkoutLibrary};
+use sb_adapter_store::{SqliteStore, TemplateFolder};
+use sb_app::{AppError, SessionSettings, WorkoutFlow, WorkoutLibrary};
 use sb_ports::{ClockPort, PortError, TrainerPort};
 
 use crate::clock::SystemClock;
@@ -39,7 +39,8 @@ pub struct Runtime {
     pub trainer: Box<dyn TrainerPort + Send>,
     /// The workout library the three-tap flow lists and chooses from. It is
     /// owned here so the shell is the one composition root that decides where
-    /// templates come from; the starter library ships with the app (WKT-24).
+    /// templates come from: the folder `<data-dir>/workouts/`, loaded at
+    /// [`wire`] time (WKT-01, WKT-24, BE-23).
     pub library: WorkoutLibrary,
 }
 
@@ -63,15 +64,31 @@ impl Runtime {
 /// Build the graph. `data_dir` is the platform's application-data path; the
 /// store adapter opens `<data_dir>/statsbiker.db` and has no opinion beyond it.
 pub fn wire(data_dir: impl AsRef<Path>) -> Result<Runtime, PortError> {
-    // One database under the data dir holds the settings and the ride record
-    // (BE-01, BE-03, Q20/ADR-0007); there is no separate rides directory.
-    let log = SqliteStore::open_in_data_dir(data_dir.as_ref())?;
+    let data_dir = data_dir.as_ref();
+    // One database under the data dir holds the settings, the ride record and
+    // the seeding marker (BE-01, BE-03, BE-23, Q20/ADR-0007).
+    let log = SqliteStore::open_in_data_dir(data_dir)?;
+    // The folder beside it is the library (WKT-01, Q21 = a): it is opened —
+    // the four starter files are written once on a fresh store (WKT-24,
+    // Q22 = a) — and every valid template file is loaded; invalid files are
+    // counted, never shown one by one (WKT-13).
+    let source = TemplateFolder::open_in_data_dir(data_dir, &log)?;
+    let library = WorkoutLibrary::load(&source).map_err(library_error)?;
     Ok(Runtime {
         clock: Arc::new(SystemClock::new()),
         log,
         trainer: select_trainer(),
-        library: WorkoutLibrary::starter(),
+        library,
     })
+}
+
+/// A library load that failed above the port — a template list the library
+/// itself refuses — is a store error: the folder could not become templates.
+fn library_error(error: AppError) -> PortError {
+    match error {
+        AppError::Port(port) => port,
+        other => PortError::Store(format!("template library: {other}")),
+    }
 }
 
 /// The one `cfg` in the product that chooses an implementation.
@@ -120,6 +137,13 @@ impl TrainerPort for NoTrainer {
     }
 
     fn release(&mut self) -> Result<(), PortError> {
+        Err(no_trainer())
+    }
+
+    fn set_resistance(
+        &mut self,
+        _percent: sb_domain::ResistancePercent,
+    ) -> Result<sb_ports::Ack, PortError> {
         Err(no_trainer())
     }
 
@@ -178,6 +202,53 @@ mod tests {
             let err = scanned.expect_err("a build with no trainer adapter says so");
             assert!(matches!(err, PortError::Unavailable(_)));
         }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The folder `<data-dir>/workouts/` is the library: a fresh data dir gets
+    /// the four starter files written once, they load as ordinary templates
+    /// equal to the built-in set, and a deleted seed stays deleted on the
+    /// next open (WKT-01, WKT-24, Q22 = a, BE-23).
+    #[test]
+    fn the_folder_is_the_library_and_the_four_starters_are_seeded_once() {
+        let dir = temp_dir("library");
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let runtime = wire(&dir).expect("a fresh data dir wires");
+        assert_eq!(runtime.library.loaded_count(), 4, "WKT-24: four starters");
+        assert_eq!(runtime.library.failed_count(), 0);
+        assert_eq!(
+            runtime.library.templates(),
+            sb_domain::starter_templates().as_slice(),
+            "the seeded files are the built-in set, field for field"
+        );
+        for template in runtime.library.templates() {
+            let path = dir
+                .join(sb_adapter_store::WORKOUTS_DIR_NAME)
+                .join(format!("{}.json", template.id));
+            assert!(
+                path.is_file(),
+                "{} is a native file in the folder",
+                path.display()
+            );
+        }
+        drop(runtime);
+
+        // Removing a file removes its template from the library (WKT-01) and
+        // it does not come back on the next start: the seed ran once.
+        let removed = dir
+            .join(sb_adapter_store::WORKOUTS_DIR_NAME)
+            .join("starter-the-long-ride.json");
+        std::fs::remove_file(&removed).unwrap();
+        let reopened = wire(&dir).expect("an existing store reopens");
+        assert_eq!(reopened.library.loaded_count(), 3);
+        assert!(reopened.library.get("starter-the-long-ride").is_none());
+        assert!(
+            !removed.exists(),
+            "a deleted starter stays deleted until Restore starter workouts (v0.4)"
+        );
+        drop(reopened);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

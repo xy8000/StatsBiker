@@ -13,7 +13,7 @@
 
 use std::time::Duration;
 
-use sb_domain::{DeviceId, DeviceState, Millis, SourceId, Watt};
+use sb_domain::{DeviceId, DeviceState, Millis, ResistancePercent, SourceId, Watt};
 
 use crate::error::PortError;
 
@@ -243,6 +243,14 @@ pub trait TrainerPort {
     /// Release the setpoint (Sim, pause-free exit). DEV-08.
     fn release(&mut self) -> Result<(), PortError>;
 
+    /// Write the manual SIM resistance in percent (WKT-26, BE-22): the
+    /// `RESISTANCE n %` command of a free ride. It is not a setpoint — no ERG
+    /// target is written and none is enforced — and it goes through the
+    /// control point like every other control write: a read-only trainer
+    /// refuses it with its labelled reason, a trainer without the resistance
+    /// target with [`MissingCharacteristic::TargetResistance`]'s reason.
+    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError>;
+
     /// The current state of the DEV-05 machine, readable at any time.
     fn state(&self) -> DeviceState;
 
@@ -257,4 +265,4 @@ pub trait TrainerPort {
 
 /// Marker for adapters that are transport-only and hold no domain state; the
 /// contract suite asserts this set of methods is the entire surface.
-pub const PORT_METHODS: usize = 8;
+pub const PORT_METHODS: usize = 9;

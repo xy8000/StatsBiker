@@ -40,6 +40,7 @@ fn full_summary() -> RideSummary {
         ended_at_epoch_ms: 1_797_445_200_000,
         duration_ms: 1_200_000,
         finalised: true,
+        free_ride: false,
         avg_power_w: Some(watts(196)),
         max_power_w: Some(watts(412)),
         work_kj: Some(235),
@@ -122,6 +123,7 @@ fn summary_dto_maps_every_field_of_the_read_model_one_to_one() {
             "endedAtEpochMs": 1_797_445_200_000i64,
             "durationMs": 1_200_000,
             "finalised": true,
+            "freeRide": false,
             "avgPowerW": 196,
             "maxPowerW": 412,
             "workKj": 235,
@@ -201,6 +203,51 @@ fn header() -> RideHeader {
     )
 }
 
+/// WKT-26 / BE-22: a free ride's summary has `freeRide: true`, no zone
+/// distribution, no Sweet Spot line and no interval rows — while its stats,
+/// graph and devices are still mapped from the raw record.
+#[test]
+fn a_free_ride_summary_has_no_zones_or_intervals_and_says_so() {
+    let record = RideRecord {
+        header: header().with_free_ride(),
+        interventions: vec![RideIntervention::new(
+            Millis::from_millis(60_000),
+            0,
+            InterventionKind::EndedBy(EndedBy::Athlete),
+        )],
+        samples: vec![sb_domain::Sample {
+            seq: 1,
+            at: Millis::from_millis(1_000),
+            source: sb_domain::SourceId::new(DeviceId::new("kickr"), sb_domain::Metric::Power),
+            power: Some(watts(180)),
+            cadence_rpm: Some(90),
+            heart_rate_bpm: Some(140),
+            speed_kmh: None,
+        }],
+        gaps: Vec::new(),
+        connection_log: Vec::new(),
+    };
+    let dto = summary_dto(&summarize_ride(&record, None, true));
+    assert!(dto.free_ride, "the DTO says the ride was a free ride");
+    assert!(dto.zones.is_empty(), "no zone distribution on a free ride");
+    assert_eq!(dto.sweet_spot, None, "no Sweet Spot line without zones");
+    assert!(dto.intervals.is_empty(), "no interval table on a free ride");
+    assert_eq!(dto.avg_power_w, Some(180), "the stats are still computed");
+    assert_eq!(dto.avg_cadence_rpm, Some(90));
+    assert_eq!(dto.avg_heart_rate_bpm, Some(140));
+    assert_eq!(dto.duration_ms, 60_000);
+    assert!(
+        !dto.graph.points.is_empty(),
+        "the graph comes from the record"
+    );
+
+    let json = serde_json::to_value(&dto).unwrap();
+    assert_eq!(json["freeRide"], true);
+    assert_eq!(json["zones"], serde_json::json!([]));
+    assert_eq!(json["intervals"], serde_json::json!([]));
+    assert!(json["sweetSpot"].is_null());
+}
+
 fn one_block_plan() -> sb_domain::Plan {
     let template = WorkoutTemplate::new(
         WorkoutId::new("test-null-summary").unwrap(),
@@ -230,6 +277,8 @@ fn a_ride_without_sources_maps_null_never_zero() {
             InterventionKind::EndedBy(EndedBy::WorkoutComplete),
         )],
         samples: Vec::new(),
+        gaps: Vec::new(),
+        connection_log: Vec::new(),
     };
     let plan = one_block_plan();
     let summary = summarize_ride(&record, Some(&plan), true);

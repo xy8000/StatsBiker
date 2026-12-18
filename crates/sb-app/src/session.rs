@@ -15,9 +15,10 @@
 use std::time::Duration;
 
 use sb_domain::{
-    AttemptOutcome, ControlMode, Fault, FaultClass, FaultContext, FaultEvent, FaultMonitor,
-    FaultUpdate, Millis, Pause, PauseEvent, PowerSample, Resume, RideHeader, RideId, RideLog,
-    Sample, SetpointMachine, SetpointState, Target, Watt, stepped_down,
+    AttemptOutcome, ControlMode, DeviceId, Fault, FaultClass, FaultContext, FaultEvent,
+    FaultMonitor, FaultUpdate, GapTracker, Millis, Pause, PauseEvent, PowerSample,
+    ResistancePercent, Resume, RideGap, RideHeader, RideId, RideLog, Sample, SetpointMachine,
+    SetpointState, Target, Watt, stepped_down,
 };
 use sb_ports::{ClockPort, PortError, RideLogPort, TrainerPort};
 
@@ -126,6 +127,12 @@ pub struct RideCore {
     /// records while every setpoint write is refused with this labelled
     /// reason. `None` on a controllable trainer.
     read_only_reason: Option<&'static str>,
+    /// Sample-gap detection (DEV-06, NFR-06, BE-19): per source, declared
+    /// after twice the expected period and stored with start, end and cause —
+    /// never filled by interpolation.
+    gaps: GapTracker,
+    /// Every gap mark this ride has closed and stored, oldest first.
+    gap_records: Vec<RideGap>,
 }
 
 impl RideCore {
@@ -149,6 +156,8 @@ impl RideCore {
             monitor: FaultMonitor::new(),
             control_ready: false,
             read_only_reason: None,
+            gaps: GapTracker::new(),
+            gap_records: Vec::new(),
         }
     }
 
@@ -196,7 +205,40 @@ impl RideCore {
         trainer.release()?;
         self.setpoint = next;
         self.retry_due = None;
+        // The trainer answered the release: control permission is held and
+        // the device answers (C2, §9.7), so a later refusal classifies
+        // recoverable and runs the ladder.
+        self.control_ready = true;
         self.mode = ControlMode::Sim;
+        Ok(())
+    }
+
+    /// Start a free ride in SIM (WKT-26, BE-22): no plan and no target — one
+    /// release makes the trainer follow simulation with a manual resistance
+    /// instead of an ERG setpoint. The setpoint machine stays idle, so no
+    /// target exists and no `set_target` is ever made for this ride.
+    pub fn start_free_sim(&mut self, trainer: &mut dyn TrainerPort) -> Result<(), AppError> {
+        trainer.release()?;
+        self.retry_due = None;
+        self.control_ready = true;
+        self.mode = ControlMode::Sim;
+        Ok(())
+    }
+
+    /// Write the manual SIM resistance (WKT-26, BE-22) through the port. A
+    /// read-only trainer refuses with its labelled reason before the port is
+    /// called. The accepted value is the caller's to keep as the ride's
+    /// displayed resistance stat.
+    pub fn set_resistance(
+        &mut self,
+        trainer: &mut dyn TrainerPort,
+        percent: ResistancePercent,
+    ) -> Result<(), AppError> {
+        if let Some(reason) = self.read_only_reason {
+            return Err(PortError::Unsupported(reason).into());
+        }
+        trainer.set_resistance(percent)?;
+        self.control_ready = true;
         Ok(())
     }
 
@@ -219,46 +261,41 @@ impl RideCore {
     /// (resolved against the effective FTP in force, WKT-19) is written and
     /// held; the machine re-enters `requested` with it. While paused the ERG
     /// hold is the 20 % step-down and the full target returns on resume
-    /// (LIVE-12). Returns the value written.
+    /// (LIVE-12). Returns the value written and what the write did.
+    ///
+    /// The switch itself is never retried as a mode change (§8.8): the ride
+    /// is in ERG once this returns. A write that was not taken runs the
+    /// ordinary §9.4 retry policy — the refusal lands in the attempt log, a
+    /// transient refusal schedules the identical retry on `retry_due` and a
+    /// permanent (or unrecoverable) refusal leaves the machine `warned` so
+    /// the §9.7 notice follows on the next sync. A read-only or absent
+    /// trainer is refused by the caller before the switch (§8.8 rule 5: a
+    /// read-only trainer cannot enter ERG at all).
     pub fn enter_erg(
         &mut self,
         trainer: &mut dyn TrainerPort,
         target: Watt,
         at: Millis,
-    ) -> Result<Watt, AppError> {
+    ) -> Result<(Watt, TargetWriteOutcome), AppError> {
         let written = if self.pause.is_paused() {
             // `command` lifts the SIM diversion and sets the target; the
             // pause machinery then keeps the machine diverted until resume.
-            // The transition is committed only once the trainer took the
-            // hold: a refused write leaves the machine as it was.
+            // The diversion is committed before the attempt so the refusal
+            // runs through the same fault path as any ERG write.
             let mut next = self.setpoint.clone();
             next.command(target)?;
             next.pause();
-            let held = stepped_down(target);
-            match trainer.set_target(held) {
-                Ok(_) => {
-                    next.record_attempt(at, held, AttemptOutcome::Acknowledged);
-                    self.setpoint = next;
-                    self.retry_due = None;
-                    self.control_ready = true;
-                    self.monitor.on_target_acknowledged(at, held);
-                    held
-                }
-                Err(error) => {
-                    self.setpoint
-                        .record_attempt(at, held, refusal_outcome(&error));
-                    if is_link_error(&error) {
-                        self.control_ready = false;
-                    }
-                    return Err(error.into());
-                }
-            }
+            self.setpoint = next;
+            stepped_down(target)
         } else {
-            self.write_target(trainer, target, at)?;
+            self.setpoint.command(target)?;
+            self.monitor.on_target_command(at, target);
+            self.retry_due = None;
             target
         };
         self.mode = ControlMode::Erg;
-        Ok(written)
+        let outcome = self.attempt(trainer, written, at, false);
+        Ok((written, outcome))
     }
 
     /// Write the ride's immutable header row once the ride is actually
@@ -340,6 +377,52 @@ impl RideCore {
 
     pub fn samples(&self) -> &[Sample] {
         self.ride.samples()
+    }
+
+    /// Every gap mark this ride has closed and stored, oldest first (BE-19,
+    /// DEV-06, NFR-06). Empty while no source has been silent past twice its
+    /// expected period.
+    pub fn gaps(&self) -> &[RideGap] {
+        &self.gap_records
+    }
+
+    /// True while the OS is reported to have suspended the stack (PLT-22,
+    /// DEV-06): the gap marks being written carry `os_suspended` and the
+    /// caller can state the suspended stack instead of showing stale values
+    /// as live.
+    pub fn stack_suspended(&self) -> bool {
+        self.gaps.is_suspended()
+    }
+
+    /// The link of `device` was lost (DEV-07): its sources' gaps read
+    /// `link_lost` until a sample of that device arrives again.
+    pub fn note_link_lost(&mut self, device: &DeviceId) {
+        self.gaps.note_link_lost(device);
+    }
+
+    /// The OS suspended the app or the BLE stack mid-ride (PLT-22, DEV-06):
+    /// every source that has delivered is from now on in a gap caused by the
+    /// suspended stack — `os_suspended`, until a sample arrives again.
+    pub fn note_os_suspended(&mut self) {
+        self.gaps.note_os_suspended();
+    }
+
+    /// The app is back in the foreground (PLT-22, DEV-06): later gaps take
+    /// their cause from the link again; gaps opened while suspended keep
+    /// their `os_suspended` cause until a sample closes them.
+    pub fn note_os_resumed(&mut self) {
+        self.gaps.note_os_resumed();
+    }
+
+    /// Close every gap still open at `at` (the ride end) and store it: a
+    /// source that was silent when the ride finished has its gap recorded
+    /// with the ride end as `end` (DEV-06, NFR-06).
+    pub fn close_gaps(&mut self, log: &mut dyn RideLogPort, at: Millis) -> Result<(), AppError> {
+        for gap in self.gaps.close_all(at) {
+            log.append_gap(self.ride.ride(), &gap)?;
+            self.gap_records.push(gap);
+        }
+        Ok(())
     }
 
     /// Resolve a plan target against the effective FTP and write it (WKT-19).
@@ -471,6 +554,57 @@ impl RideCore {
         Some(self.attempt(trainer, target, at, true))
     }
 
+    /// Re-apply the last target after a reconnect (DEV-07, ERG-03 §9.8 step
+    /// 3): called once FTMS control was re-acquired on the reconnected link.
+    ///
+    /// In ERG the target the setpoint machine holds is written again — the 20 %
+    /// pause hold while paused, never resuming the ride — and acknowledged on
+    /// the fault monitor as the system re-application, so the open `link_lost`
+    /// fault resolves after 5 s in the band. In SIM the target is a displayed
+    /// reference only (no write); a read-only trainer takes no setpoint. The
+    /// attempt is recorded in the setpoint log for BE-20 like every write.
+    pub fn reapply_after_reconnect(
+        &mut self,
+        trainer: &mut dyn TrainerPort,
+        at: Millis,
+    ) -> Result<Option<Watt>, AppError> {
+        if self.read_only_reason.is_some() {
+            return Ok(None);
+        }
+        let Some(target) = self.setpoint.target() else {
+            return Ok(None);
+        };
+        if self.mode != ControlMode::Erg {
+            // SIM holds no setpoint; a reconnected trainer only streams again.
+            self.control_ready = true;
+            return Ok(None);
+        }
+        let write = if self.pause.is_paused() {
+            stepped_down(target)
+        } else {
+            target
+        };
+        match trainer.set_target(write) {
+            Ok(_) => {
+                self.setpoint
+                    .record_attempt(at, write, AttemptOutcome::Acknowledged);
+                self.setpoint.reconnected_acknowledged();
+                self.control_ready = true;
+                self.retry_due = None;
+                self.monitor.on_target_acknowledged(at, write);
+                Ok(Some(write))
+            }
+            Err(error) => {
+                self.setpoint
+                    .record_attempt(at, write, refusal_outcome(&error));
+                if is_link_error(&error) {
+                    self.control_ready = false;
+                }
+                Err(error.into())
+            }
+        }
+    }
+
     /// One write attempt through the port, recorded through the setpoint
     /// machine. The attempt is logged before the machine advances so its
     /// `write` number is the attempt that was actually made (1 = initial).
@@ -556,10 +690,13 @@ impl RideCore {
             }
             return Ok(paused.applied);
         }
-        let current = self
-            .setpoint
-            .target()
-            .ok_or(sb_domain::DomainError::NoActiveTarget)?;
+        let current = match self.setpoint.target() {
+            Some(target) => target,
+            // A free ride in SIM has no target at all (WKT-26): the clock
+            // freezes and prompts are suppressed with nothing to step down.
+            None if self.mode != ControlMode::Erg => Watt::saturating(0),
+            None => return Err(sb_domain::DomainError::NoActiveTarget.into()),
+        };
         let mut pause = self.pause.clone();
         let paused = pause.on_pause(current);
         let mut setpoint = self.setpoint.clone();
@@ -658,6 +795,11 @@ impl RideCore {
                     .saturating_add(now.saturating_sub(paused_at_mono));
             }
         }
+        // DEV-06, NFR-06: a source that has delivered nothing for twice its
+        // expected period is in a declared gap from its last sample on. The
+        // gap is recorded when a sample closes it (pump) or the ride ends.
+        let ride_now = self.ride_time(clock);
+        self.gaps.advance(ride_now);
         event
     }
 
@@ -674,6 +816,7 @@ impl RideCore {
         max: usize,
     ) -> Result<usize, AppError> {
         let mut batch = Vec::new();
+        let mut closed_gaps: Vec<RideGap> = Vec::new();
         for _ in 0..max {
             let tick = match trainer.poll_sample(DEFAULT_POLL_WAIT) {
                 Ok(Some(tick)) => tick,
@@ -706,6 +849,12 @@ impl RideCore {
             // ride-relative time; that time is the possibly frozen clock, so
             // samples after a lead-in start at the clear, not at the tap.
             let at = self.ride_time(clock);
+            // DEV-06, NFR-06: a sample that ends a silence past twice the
+            // source's expected period closes its gap — a mark beside the
+            // samples, never an interpolated row between them.
+            if let Some(gap) = self.gaps.observe(&tick.source, at) {
+                closed_gaps.push(gap);
+            }
             batch.push(Sample {
                 seq,
                 at,
@@ -732,6 +881,10 @@ impl RideCore {
                     cadence_rpm: sample.cadence_rpm,
                 });
             }
+        }
+        for gap in closed_gaps {
+            log.append_gap(self.ride.ride(), &gap)?;
+            self.gap_records.push(gap);
         }
         Ok(batch.len())
     }
@@ -840,6 +993,11 @@ impl<'a> RideSession<'a> {
         self.core.samples()
     }
 
+    /// Every gap mark of this ride, oldest first (see [`RideCore::gaps`]).
+    pub fn gaps(&self) -> &[RideGap] {
+        self.core.gaps()
+    }
+
     /// Resolve a plan target against the effective FTP and write it (WKT-19).
     pub fn apply_target(
         &mut self,
@@ -877,8 +1035,11 @@ impl<'a> RideSession<'a> {
         self.core.pump(self.trainer, self.log, self.clock, max)
     }
 
-    /// End the ride: finalise once (DATA-02, WKT-22).
+    /// End the ride: close any gap still open at the ride end, then finalise
+    /// once (DATA-02, WKT-22).
     pub fn finish(&mut self) -> Result<sb_ports::Finalised, AppError> {
+        let at = self.ride_time();
+        self.core.close_gaps(self.log, at)?;
         self.core.finish(self.log)
     }
 }

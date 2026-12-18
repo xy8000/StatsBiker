@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use sb_adapter_sim::{Fault, SimTrainer};
+use sb_adapter_sim::{Fault, SimSensorKind, SimTrainer};
 use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
 use sb_domain::{
@@ -82,7 +82,8 @@ fn the_whole_flow_runs_through_the_command_surface_over_the_simulator() {
     let (_dir, shell, clock) = world("primary", SLOW_TICK);
 
     // Home before pairing: the first starter is pre-selected, no device line
-    // yet, the FTP is still the 200 W default and no free ride is offered.
+    // yet, the FTP is still the 200 W default and the free ride is offered
+    // (WKT-26: it records with no device at all).
     let home = shell.home_state().expect("home reads");
     assert_eq!(
         home.preselected_id.as_deref(),
@@ -92,7 +93,7 @@ fn the_whole_flow_runs_through_the_command_surface_over_the_simulator() {
     assert!(home.planned_today.is_empty());
     assert!(home.devices.is_empty());
     assert_eq!(home.unfinished_ride_id, None);
-    assert!(!home.can_free_ride);
+    assert!(home.can_free_ride, "WKT-26: the free ride is offered");
     assert!(home.ftp_is_default);
 
     // Pairing is the precondition of the three-tap path over the simulator.
@@ -420,6 +421,113 @@ fn go_requesting_the_carried_mode_is_recorded_as_carried() {
         StartModeSource::Carried,
         "asking for the carried mode is not an override"
     );
+}
+
+#[test]
+fn the_start_mode_memory_round_trips_through_settings_across_restarts() {
+    let (dir, shell, _clock) = world("mode-memory", SLOW_TICK);
+    shell.pair_trainer(50).expect("the simulator pairs");
+
+    // A fresh store carries ERG on the pre-start view (WKT-17 mode memory).
+    let chosen = shell
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose");
+    assert_eq!(chosen.control_mode, "erg");
+
+    // A ride that STARTS in ERG, is switched to SIM mid-workout and finishes
+    // in SIM: the memory is what the workout started in (WKT-17, §8.8 rule 4).
+    let running = shell.go(None).expect("GO starts in the carried ERG");
+    assert_eq!(running.control_mode, "erg");
+    let ride_id = RideId::new(running.ride_id.expect("GO opens the ride")).unwrap();
+    let sim = shell.set_control_mode("sim").expect("the switch to SIM");
+    assert_eq!(sim.control_mode, "sim");
+    let _ = shell.finish_ride().expect("the ride finishes");
+    let after = shell
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("the next pre-start view");
+    assert_eq!(
+        after.control_mode, "erg",
+        "a mid-workout switch never rewrites the mode memory"
+    );
+    // The stored ride kept what it started in as well.
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&ride_id)
+        .expect("the ride record reads back")
+        .expect("the ride is stored");
+    assert_eq!(record.header.start_mode, ControlMode::Erg);
+    assert_eq!(record.header.start_mode_source, StartModeSource::Carried);
+    drop(shell);
+
+    // The memory survives the restart: the reopened shell carries ERG and its
+    // remembered trainer reconnects without a pairing call (BE-17).
+    let reopened = Shell::from_runtime(
+        runtime_in(&dir, Arc::new(ManualClock::new(EPOCH_MS + 60_001))),
+        SLOW_TICK,
+    )
+    .expect("reopen");
+    let home = reopened.home_state().expect("home reads");
+    assert_eq!(home.devices.len(), 1, "the remembered trainer reconnects");
+    assert!(home.devices[0].ready);
+    let chosen = reopened
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose after reopen");
+    assert_eq!(chosen.control_mode, "erg");
+
+    // A one-tap override at Start writes SIM at Start, not at ride end.
+    let running = reopened.go(Some("sim")).expect("GO with the SIM override");
+    assert_eq!(running.control_mode, "sim");
+    assert!(running.ride_id.is_some(), "GO opens the ride");
+    // The memory is already durable while the ride is still running: read it
+    // back through a fresh store handle in the middle of the ride.
+    {
+        let mut store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+        let stored = sb_app::Settings::new(&mut store)
+            .load()
+            .expect("settings load");
+        assert_eq!(
+            stored.control_mode,
+            ControlMode::Sim,
+            "WKT-17: written at Start, durable before the ride ends"
+        );
+    }
+    // Switching back to ERG mid-workout does not rewrite the memory either.
+    let erg = reopened.set_control_mode("erg").expect("the switch to ERG");
+    assert_eq!(erg.control_mode, "erg");
+    let _ = reopened.finish_ride().expect("the ride finishes");
+    drop(reopened);
+
+    // Second restart: the memory is SIM (what the ride started in), and the
+    // next ride started in the carried mode records SIM with source carried.
+    let again = Shell::from_runtime(
+        runtime_in(&dir, Arc::new(ManualClock::new(EPOCH_MS + 120_002))),
+        SLOW_TICK,
+    )
+    .expect("reopen again");
+    let chosen = again
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose after the second restart");
+    assert_eq!(
+        chosen.control_mode, "sim",
+        "the memory is what the ride started in"
+    );
+    let running = again.go(None).expect("GO starts in the carried SIM");
+    assert_eq!(running.control_mode, "sim");
+    assert!(!running.enforcing, "SIM enforces no target");
+    assert_eq!(
+        running.written_target_w, None,
+        "GO in SIM writes no first target"
+    );
+    let ride_id = RideId::new(running.ride_id.expect("GO opens the ride")).unwrap();
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&ride_id)
+        .expect("the ride record reads back")
+        .expect("the ride is stored");
+    assert_eq!(record.header.start_mode, ControlMode::Sim);
+    assert_eq!(record.header.start_mode_source, StartModeSource::Carried);
+    let _ = again.finish_ride();
+    again.shutdown();
 }
 
 #[test]
@@ -1470,6 +1578,13 @@ impl TrainerPort for SharedTrainer {
         self.0.lock().unwrap().release()
     }
 
+    fn set_resistance(
+        &mut self,
+        percent: sb_domain::ResistancePercent,
+    ) -> Result<sb_ports::Ack, PortError> {
+        self.0.lock().unwrap().set_resistance(percent)
+    }
+
     fn state(&self) -> sb_domain::DeviceState {
         self.0.lock().unwrap().state()
     }
@@ -1494,4 +1609,491 @@ fn wait_until(condition: impl Fn() -> bool, what: &str) {
         std::thread::sleep(Duration::from_millis(5));
     }
     panic!("timed out waiting until {what}");
+}
+
+// --- BE-15: the device registry in the shell (DEV-05) ------------------------
+
+/// DEV-05: a ride starts with no device at all and still records; the home,
+/// pre-ride and snapshot DTOs carry an empty device list.
+#[test]
+fn a_ride_starts_and_records_with_no_device_at_all() {
+    let (_dir, shell, clock) = world("no-device", SLOW_TICK);
+
+    let home = shell.home_state().expect("home reads");
+    assert!(home.devices.is_empty(), "no device is connected yet");
+
+    shell
+        .choose_workout("starter-vo2max-30-15")
+        .expect("the starter is in the library");
+    let check = shell.pre_ride_check().expect("the pre-ride check reads");
+    assert!(check.devices.is_empty());
+    assert_eq!(
+        check.missing_metrics,
+        vec!["control", "power", "cadence", "heartRate"]
+    );
+
+    let running = shell
+        .go(None)
+        .expect("GO starts a record-only ride with no device");
+    assert_eq!(running.state, "running");
+    assert_eq!(running.written_target_w, None, "no setpoint was written");
+    assert!(!running.enforcing);
+    assert!(running.devices.is_empty());
+
+    clock.advance_ms(1_000);
+    let ticked = shell.tick().expect("the tick publishes the snapshot");
+    assert_eq!(ticked.state, "running");
+    assert_eq!(ticked.elapsed_ms, 1_000, "the ride clock runs");
+    assert!(ticked.devices.is_empty());
+
+    let summary = shell.finish_ride().expect("the ride finalises");
+    assert!(summary.finalised);
+    assert!(summary.devices.is_empty(), "a ride used no device");
+    shell.shutdown();
+}
+
+/// DEV-02, DEV-05: a sensor added through the shell mid-ride joins the
+/// registry, its samples reach the stored record, and the ride keeps its id.
+#[test]
+fn a_sensor_added_mid_ride_keeps_the_ride_and_its_samples_flowing() {
+    let dir = DataDir::new("mid-ride-sensor");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let trainer = SimTrainer::new().with_sensor("sim-hr", SimSensorKind::HeartRate { bpm: 142 });
+    let runtime = runtime_with_trainer(&dir, Arc::clone(&clock), trainer);
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+
+    shell.pair_trainer(50).expect("the simulator pairs");
+    let home = shell.home_state().expect("home reads");
+    assert_eq!(
+        home.devices.len(),
+        1,
+        "only the trainer is registered after pairing"
+    );
+    assert_eq!(home.devices[0].role, "control");
+    assert_eq!(home.devices[0].state, "ready");
+
+    shell
+        .choose_workout("starter-vo2max-30-15")
+        .expect("the starter is in the library");
+    let running = shell.go(None).expect("GO starts the ride");
+    let ride_id = running.ride_id.clone().expect("a ride id");
+    assert_eq!(running.devices.len(), 1);
+    assert_eq!(running.devices[0].state, "ready");
+
+    assert_eq!(shell.pump(1).expect("the trainer records"), 1);
+    clock.advance_ms(1_000);
+
+    // The sensor connects mid-ride: one more registry entry, the ride open.
+    let lines = shell
+        .connect_device("sim-hr")
+        .expect("the sensor connects mid-ride");
+    assert_eq!(lines.len(), 2);
+    let sensor = lines
+        .iter()
+        .find(|line| line.id == "sim-hr")
+        .expect("the sensor line");
+    assert_eq!(sensor.name, "Sim Heart Rate");
+    assert_eq!(sensor.role, "heartRate");
+    assert_eq!(sensor.state, "ready");
+    assert!(sensor.heart_rate && sensor.ready);
+    assert!(!sensor.control, "a sensor is never a control source");
+
+    let after = shell.session_state();
+    assert_eq!(after.state, "running", "the ride stayed open");
+    assert_eq!(after.ride_id.as_deref(), Some(ride_id.as_str()));
+    assert_eq!(
+        after.devices.len(),
+        2,
+        "the snapshot DTO lists both devices"
+    );
+
+    // Pump enough ticks for the round-robin to reach the sensor: every
+    // reading lands in the stored record under its own source.
+    let mut recorded = 0;
+    for _ in 0..4 {
+        recorded += shell.pump(1).expect("samples record");
+        clock.advance_ms(1_000);
+    }
+    assert!(recorded >= 2, "the trainer and the sensor both streamed");
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&RideId::new(ride_id.clone()).expect("ride id"))
+        .expect("the ride record reads back")
+        .expect("the ride is stored");
+    assert!(
+        record.samples.iter().any(|sample| {
+            sample.source.device.as_str() == "sim-hr" && sample.heart_rate_bpm == Some(142)
+        }),
+        "the sensor's samples flow into the ride record"
+    );
+    assert!(
+        record
+            .samples
+            .iter()
+            .any(|sample| sample.source.device.as_str() == "sim-trainer"),
+        "the trainer's samples keep flowing"
+    );
+
+    shell.finish_ride().expect("the ride finalises");
+    shell.shutdown();
+}
+
+/// DEV-05/DEV-07: the snapshot DTO carries each device's state from the
+/// registry's single state machine — a dropped link shows `reconnecting` while
+/// the reconnect ladder runs (BE-18), not `ready`, and the ride keeps running.
+#[test]
+fn the_session_snapshot_dto_reflects_the_device_state_per_device() {
+    let dir = DataDir::new("device-state");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let trainer = SimTrainer::new().with_faults([Fault::Drop]);
+    let runtime = runtime_with_trainer(&dir, Arc::clone(&clock), trainer);
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+
+    shell.pair_trainer(50).expect("the simulator pairs");
+    let paired = shell.session_state();
+    assert_eq!(
+        paired.devices.len(),
+        1,
+        "pairing publishes the registry's device line"
+    );
+    assert_eq!(paired.devices[0].id, "sim-trainer");
+    assert_eq!(paired.devices[0].state, "ready");
+    assert!(paired.devices[0].ready);
+
+    shell
+        .choose_workout("starter-vo2max-30-15")
+        .expect("the starter is in the library");
+    let running = shell.go(None).expect("GO starts the ride");
+    assert_eq!(running.devices[0].state, "ready");
+
+    // The first poll hits the scripted drop: the port goes lost, the registry
+    // follows and the reconnect ladder of DEV-07 (BE-18) exposes `reconnecting`
+    // while it retries.
+    clock.advance_ms(1_000);
+    let ticked = shell.tick().expect("the tick publishes the snapshot");
+    assert_eq!(ticked.state, "running", "a lost link does not end the ride");
+    assert_eq!(ticked.devices.len(), 1);
+    assert_eq!(ticked.devices[0].state, "reconnecting");
+    assert!(!ticked.devices[0].ready);
+
+    shell.shutdown();
+}
+
+/// BE-16 — DEV-04: the per-metric priority is stored in settings (migration
+/// 5) and applied to the running ride. A mid-ride switch changes the
+/// displayed power source to the higher-priority ready source, keeps the
+/// control role and the ERG loop on the control trainer, records the
+/// failover marker in the ride, and the stored order survives reopening.
+#[test]
+fn source_priority_persists_and_switches_the_live_power_mid_ride() {
+    let dir = DataDir::new("source-priority");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let trainer = SimTrainer::new().with_sensor("sim-power", SimSensorKind::Power { watts: 206 });
+    let runtime = runtime_with_trainer(&dir, Arc::clone(&clock), trainer);
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+
+    shell.pair_trainer(50).expect("the simulator pairs");
+    let lines = shell
+        .connect_device("sim-power")
+        .expect("the power meter connects beside the trainer");
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0].role, "control");
+    assert_eq!(lines[1].role, "power");
+
+    shell
+        .choose_workout("starter-vo2max-30-15")
+        .expect("the starter is in the library");
+    let running = shell.go(None).expect("GO starts the ride");
+    let ride_id = running.ride_id.clone().expect("a ride id");
+    let written = running.written_target_w;
+    assert!(
+        written.is_some(),
+        "the control trainer took the first target"
+    );
+
+    // Two 1 Hz pumps: the trainer's tick and the meter's tick.
+    assert_eq!(shell.pump(1).expect("trainer ticks"), 1);
+    assert_eq!(shell.pump(1).expect("meter ticks"), 1);
+    let before = shell.session_state();
+    let live = before.live.expect("a live readout");
+    assert_eq!(
+        live.power_source.as_deref(),
+        Some("sim-trainer:power"),
+        "with no configured priority the first registered source resolves power"
+    );
+    assert_eq!(live.erg_regulates_on.as_deref(), Some("sim-trainer:power"));
+    assert_eq!(live.power_w, written.map(|w| w));
+
+    // The operator puts the meter ahead of the trainer for power.
+    let switched = shell
+        .set_source_priority("power", &["sim-power".into(), "sim-trainer".into()])
+        .expect("the priority switch is stored and applied");
+    let live = switched.live.expect("a live readout");
+    assert_eq!(live.power_w, Some(206));
+    assert_eq!(live.power_source.as_deref(), Some("sim-power:power"));
+    assert_eq!(
+        live.erg_regulates_on.as_deref(),
+        Some("sim-trainer:power"),
+        "the ERG loop still regulates on the control trainer (no Power Match)"
+    );
+    assert_eq!(switched.devices.len(), 2);
+    assert_eq!(switched.devices[0].role, "control");
+    assert_eq!(switched.devices[1].role, "power");
+    assert_eq!(
+        live.power_source.as_deref().map(str::to_owned),
+        Some("sim-power:power".to_string())
+    );
+    assert_eq!(
+        switched.written_target_w, written,
+        "the switch wrote no setpoint"
+    );
+
+    // A duplicate device id is refused before anything is stored.
+    assert!(
+        shell
+            .set_source_priority("power", &["sim-power".into(), "sim-power".into()])
+            .is_err()
+    );
+    assert_eq!(
+        shell.source_priority().order(sb_domain::Metric::Power),
+        &[
+            sb_domain::DeviceId::new("sim-power"),
+            sb_domain::DeviceId::new("sim-trainer")
+        ]
+    );
+
+    shell.finish_ride().expect("the ride finalises");
+    shell.shutdown();
+    drop(shell);
+
+    // The ride record carries the failover marker with old and new source.
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&RideId::new(ride_id).expect("ride id"))
+        .expect("the record reads")
+        .expect("the ride is stored");
+    let marker = record
+        .interventions
+        .iter()
+        .find(|row| matches!(row.kind, InterventionKind::SourceSwitch { .. }))
+        .expect("the priority switch was written to the ride");
+    assert_eq!(
+        marker.kind,
+        InterventionKind::SourceSwitch {
+            metric: sb_domain::Metric::Power,
+            from: Some(sb_domain::DeviceId::new("sim-trainer")),
+            to: Some(sb_domain::DeviceId::new("sim-power")),
+        }
+    );
+
+    // Reopening the app reads the stored priority back.
+    let reopened = Shell::open(&dir.0).expect("the shell reopens");
+    assert_eq!(
+        reopened.source_priority().order(sb_domain::Metric::Power),
+        &[
+            sb_domain::DeviceId::new("sim-power"),
+            sb_domain::DeviceId::new("sim-trainer")
+        ]
+    );
+    reopened.shutdown();
+}
+
+// --- BE-22: the free ride (WKT-26) -------------------------------------------
+
+/// WKT-26 / BE-22 over the simulator: the free ride opens a ride in SIM with
+/// manual resistance and no target, records samples, sets the resistance
+/// through the port, finalises once and summarises with no zones and no
+/// intervals; a workout started afterwards is a new ride with a new id and the
+/// mode memory is untouched.
+#[test]
+fn a_free_ride_records_and_finalises_once_and_a_workout_after_it_is_a_new_ride() {
+    let (dir, shell, clock) = world("free-ride", SLOW_TICK);
+    shell.pair_trainer(50).expect("the simulator pairs");
+
+    let running = shell.start_free_ride().expect("the free ride starts");
+    assert_eq!(running.state, "running");
+    let free_ride_id = running.ride_id.clone().expect("the free ride opens a ride");
+    assert_eq!(running.workout_id, None, "no plan, no workout id");
+    assert_eq!(running.name, None);
+    assert_eq!(running.plan, None);
+    assert_eq!(running.block_index, None);
+    assert_eq!(running.block_count, 0);
+    assert_eq!(running.target_w, None, "WKT-26: target_w stays None");
+    assert_eq!(running.written_target_w, None, "no setpoint write");
+    assert_eq!(running.control_mode, "sim");
+    assert!(!running.enforcing);
+    assert!(!running.can_scale_up && !running.can_scale_down);
+    assert!(shell.tick_thread_running(), "the 1 Hz thread runs");
+
+    let live = running
+        .live
+        .as_ref()
+        .expect("a running free ride has a readout");
+    assert!(live.free_ride);
+    assert_eq!(live.resistance_level, Some(0), "the neutral baseline");
+    assert_eq!(live.target_zone, None);
+    assert_eq!(live.tolerance_w, None);
+    assert!(live.overview.is_empty());
+    assert!(
+        live.graph.samples.is_empty(),
+        "WKT-26: no graph during the ride"
+    );
+    assert_eq!(live.progress_permille, 0);
+    assert_eq!(live.block_remaining_ms, 0);
+    assert_eq!(live.workout_remaining_ms, 0);
+
+    // Recording over the simulator: the free ride has no setpoint, so the
+    // samples carry cadence and heart rate.
+    assert_eq!(shell.pump(1).expect("first sample"), 1);
+    clock.advance_ms(1_000);
+    assert_eq!(shell.pump(1).expect("second sample"), 1);
+    let live = shell.session_state();
+    assert_eq!(live.samples, 2);
+    let readout = live.live.as_ref().expect("readout");
+    assert_eq!(readout.cadence_rpm, Some(90));
+    assert_eq!(readout.heart_rate_bpm, Some(140));
+    assert_eq!(readout.interval_avg.cadence_rpm, Some(90));
+    assert_eq!(live.target_w, None);
+
+    // The manual resistance goes through the port and back as the live stat.
+    let set = shell
+        .set_resistance(42)
+        .expect("the resistance is accepted");
+    assert_eq!(
+        set.live.as_ref().and_then(|live| live.resistance_level),
+        Some(42)
+    );
+    let refused = shell
+        .set_resistance(101)
+        .expect_err("101 % is outside the bounds");
+    assert!(
+        refused.message.contains("outside 0..=100"),
+        "{}",
+        refused.message
+    );
+    assert_eq!(
+        shell
+            .session_state()
+            .live
+            .as_ref()
+            .and_then(|live| live.resistance_level),
+        Some(42),
+        "a refused setter changes nothing"
+    );
+
+    // Pause/resume like a workout, with no target write either way.
+    let paused = shell.pause().expect("pause freezes the clock");
+    assert!(paused.paused);
+    assert_eq!(paused.written_target_w, None);
+    let resumed = shell.resume().expect("resume runs the lead-in");
+    assert!(resumed.in_lead_in);
+    assert_eq!(resumed.written_target_w, None);
+
+    // Finish → summary of a free ride: no zones, no intervals, no Sweet Spot.
+    let summary = shell.finish_ride().expect("finish finalises the ride");
+    assert_eq!(summary.ride_id, free_ride_id);
+    assert!(summary.finalised);
+    assert!(summary.free_ride, "the summary says free ride");
+    assert!(summary.zones.is_empty(), "no zone distribution");
+    assert_eq!(summary.sweet_spot, None, "no Sweet Spot line");
+    assert!(summary.intervals.is_empty(), "no interval table");
+    assert_eq!(summary.avg_cadence_rpm, Some(90));
+    assert_eq!(summary.avg_heart_rate_bpm, Some(140));
+    assert_eq!(
+        summary.avg_power_w, None,
+        "no power target, no power source"
+    );
+    assert!(
+        !summary.graph.points.is_empty(),
+        "the graph comes from the record"
+    );
+    assert_eq!(summary.sync.len(), 1);
+    assert_eq!(
+        shell
+            .ride_summary()
+            .expect("ride_summary reads the stored ride"),
+        summary
+    );
+    assert_eq!(
+        shell.finish_ride().expect("a second finish is idempotent"),
+        summary
+    );
+    assert_eq!(shell.session_state().state, "idle");
+    wait_until(
+        || !shell.tick_thread_running(),
+        "the tick thread stops on finish",
+    );
+
+    // The stored record carries the free-ride flag, SIM and the samples.
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&RideId::new(free_ride_id.clone()).unwrap())
+        .expect("the record reads")
+        .expect("the free ride is stored");
+    assert!(record.header.free_ride);
+    assert_eq!(record.header.start_mode, ControlMode::Sim);
+    assert_eq!(record.header.start_mode_source, StartModeSource::Override);
+    assert_eq!(record.samples.len(), 2);
+    drop(shell);
+
+    // A restart: the mode memory is untouched (still ERG — a free ride is not
+    // a workout start), and the workout started now is a NEW ride.
+    let reopened = Shell::from_runtime(
+        runtime_in(&dir, Arc::new(ManualClock::new(EPOCH_MS + 61_000))),
+        SLOW_TICK,
+    )
+    .expect("reopen");
+    let home = reopened.home_state().expect("home reads");
+    assert!(home.can_free_ride);
+    let chosen = reopened
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose");
+    assert_eq!(
+        chosen.control_mode, "erg",
+        "the free ride wrote no mode memory"
+    );
+    let workout = reopened.go(None).expect("GO starts a workout");
+    let workout_id = workout.ride_id.clone().expect("the workout opens a ride");
+    assert_ne!(
+        workout_id, free_ride_id,
+        "WKT-26: a workout after a free ride starts a new ride, never appends"
+    );
+    assert_eq!(workout.control_mode, "erg");
+    let workout_summary = reopened.finish_ride().expect("finish the workout");
+    assert_eq!(workout_summary.ride_id, workout_id);
+    assert!(!workout_summary.free_ride);
+    assert_eq!(workout_summary.zones.len(), 7, "a planned ride is zoned");
+    assert!(
+        !workout_summary.intervals.is_empty(),
+        "a planned ride has intervals"
+    );
+}
+
+/// WKT-26 / BE-22 with no device connected at all: the free ride still opens
+/// and records nothing, its resistance stat is empty and the setter is refused
+/// with the no-device reason (DEV-05).
+#[test]
+fn a_free_ride_with_no_device_records_with_no_resistance_stat() {
+    let (_dir, shell, _clock) = world("free-ride-no-device", SLOW_TICK);
+    let running = shell.start_free_ride().expect("the free ride starts");
+    assert_eq!(running.control_mode, "sim");
+    assert_eq!(running.target_w, None);
+    let live = running.live.as_ref().expect("readout");
+    assert!(live.free_ride);
+    assert_eq!(
+        live.resistance_level, None,
+        "no device, no resistance write"
+    );
+    let refused = shell
+        .set_resistance(30)
+        .expect_err("no device accepts a resistance write");
+    assert!(
+        refused.message.contains("no device"),
+        "the no-device reason names the missing trainer: {}",
+        refused.message
+    );
+    let summary = shell.finish_ride().expect("the record-only ride finalises");
+    assert!(summary.free_ride);
+    assert!(summary.zones.is_empty());
+    assert!(summary.intervals.is_empty());
 }

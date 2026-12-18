@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "name": "The Long Ride",
+  "description": "Two hours easy, finishing at race pace.",
+  "sport": "bike",
+  "starter": true,
+  "slot_minutes": 120,
+  "segments": [
+    {
+      "type": "warmup",
+      "label": "Warm-up",
+      "duration_s": 900,
+      "target": { "kind": "ramp", "from": "55%", "to": "65%" }
+    },
+    {
+      "type": "steady",
+      "label": "75 min at 65 %",
+      "duration_s": 4500,
+      "target": { "kind": "power", "value": "65%" }
+    },
+    {
+      "type": "steady",
+      "label": "20 min at 80 %",
+      "duration_s": 1200,
+      "target": { "kind": "power", "value": "80%" }
+    },
+    {
+      "type": "cooldown",
+      "label": "10 min down at 55 %",
+      "duration_s": 600,
+      "target": { "kind": "power", "value": "55%" }
+    }
+  ]
+}

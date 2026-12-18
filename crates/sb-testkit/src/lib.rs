@@ -8,19 +8,26 @@
 
 #![forbid(unsafe_code)]
 
+pub mod library;
+pub mod remembered;
 pub mod ride_log;
 pub mod settings;
 pub mod trainer;
 
 use std::collections::VecDeque;
 
-use sb_domain::{DeviceId, DeviceState, Millis, SourceId, Watt};
-use sb_domain::{RideHeader, RideId, RideIntervention, RideRecord, Sample};
+use sb_domain::{
+    ConnectionLogEntry, RideGap, RideHeader, RideId, RideIntervention, RideRecord, Sample,
+};
+use sb_domain::{DeviceId, DeviceState, Millis, ResistancePercent, SourceId, Watt};
 use sb_ports::{
-    Ack, Capabilities, ClockPort, Committed, DiscoveredTrainer, Finalised, MissingCharacteristics,
-    PortError, READ_ONLY_TRAINER_REASON, RideLogPort, SampleTick, TrainerPort,
+    Ack, Capabilities, ClockPort, Committed, DiscoveredTrainer, Finalised, MissingCharacteristic,
+    MissingCharacteristics, PortError, READ_ONLY_TRAINER_REASON, RideLogPort, SampleTick,
+    TrainerPort,
 };
 
+pub use library::InMemoryLibrary;
+pub use remembered::{InMemoryRememberedDevices, remembered_devices_port_contract};
 pub use ride_log::ride_log_port_contract;
 pub use settings::{InMemorySettings, settings_port_contract};
 pub use trainer::{read_only_trainer_contract, sensor_port_contract, trainer_port_contract};
@@ -39,8 +46,35 @@ pub struct FakeTrainer {
     pub control_requests: usize,
     pub samples: VecDeque<SampleTick>,
     pub fail_next: Option<PortError>,
+    /// Scripted `release` failures: the next `release()` returns the error
+    /// without counting a release (WKT-18, §8.8 ERG → SIM refusal path).
+    pub fail_next_release: Option<PortError>,
+    /// Every manual SIM resistance command the trainer accepted, in write
+    /// order (WKT-26, BE-22).
+    pub resistance_writes: Vec<ResistancePercent>,
+    /// A scripted `set_resistance` failure consumed by the next call.
+    pub fail_next_resistance: Option<PortError>,
     pub connected: Option<DeviceId>,
     pub state: Option<DeviceState>,
+    /// Read-only sensors the fake advertises beside its trainer (DEV-02,
+    /// BE-15): their discovery row and the capabilities their connect answers
+    /// with. Connecting one of these ids never touches the trainer link.
+    pub sensors: Vec<(DiscoveredTrainer, Capabilities)>,
+    /// How many times `scan` was called, so a test can prove a remembered
+    /// device reconnected without a scan (DEV-11, BE-17).
+    pub scans: usize,
+    /// Device ids whose connect fails `NotFound`: a remembered device that is
+    /// not present at start (DEV-11, BE-17).
+    pub missing: Vec<DeviceId>,
+    /// Scripted connect failures consumed by the next `connect` calls, as the
+    /// link being lost and retried (DEV-07, BE-18).
+    pub connect_errors: VecDeque<PortError>,
+    /// Scripted `request_control` failures: the reconnect connected but did
+    /// not get FTMS control (DEV-07, BE-18).
+    pub request_control_errors: VecDeque<PortError>,
+    /// Scripted poll failures: the next `poll_sample` returns the error and
+    /// moves the port to `Lost`, as a dropped link (DEV-07, BE-18).
+    pub poll_errors: VecDeque<PortError>,
 }
 
 impl FakeTrainer {
@@ -55,6 +89,25 @@ impl FakeTrainer {
             state: Some(DeviceState::Idle),
             ..Default::default()
         }
+    }
+
+    /// A read-only sensor beside the trainer (DEV-02, DEV-05): it is
+    /// discovered read-only and connects independently of the trainer, so a
+    /// test can add it mid-ride.
+    pub fn with_sensor(
+        mut self,
+        id: impl Into<String>,
+        name: impl Into<String>,
+        capabilities: Capabilities,
+    ) -> Self {
+        let device = DiscoveredTrainer {
+            id: DeviceId::new(id),
+            name: name.into(),
+            controllable: false,
+        };
+        self.discoverable.push(device.clone());
+        self.sensors.push((device, capabilities));
+        self
     }
 
     /// A read-only trainer (DEV-01, BE-14): no Control Point, so `control` is
@@ -99,21 +152,43 @@ impl FakeTrainer {
     pub fn last_write(&self) -> Option<Watt> {
         self.writes.last().copied()
     }
+
+    /// An id whose connect fails `NotFound`: a device that is not present
+    /// when the app tries to reconnect it (DEV-11, BE-17).
+    pub fn with_missing(mut self, id: impl Into<String>) -> Self {
+        self.missing.push(DeviceId::new(id));
+        self
+    }
 }
 
 impl TrainerPort for FakeTrainer {
     fn scan(&mut self, _timeout: std::time::Duration) -> Result<Vec<DiscoveredTrainer>, PortError> {
+        self.scans += 1;
         Ok(self.discoverable.clone())
     }
 
     fn connect(&mut self, id: &DeviceId) -> Result<Capabilities, PortError> {
+        if let Some(error) = self.connect_errors.pop_front() {
+            self.state = Some(DeviceState::Lost);
+            return Err(error);
+        }
+        if self.missing.contains(id) {
+            self.state = Some(DeviceState::Lost);
+            return Err(PortError::NotFound(id.to_string()));
+        }
         self.connected = Some(id.clone());
         self.state = Some(DeviceState::Ready);
+        if let Some((_, capabilities)) = self.sensors.iter().find(|(device, _)| &device.id == id) {
+            return Ok(*capabilities);
+        }
         Ok(self.capabilities)
     }
 
     fn request_control(&mut self) -> Result<(), PortError> {
         self.control_requests += 1;
+        if let Some(error) = self.request_control_errors.pop_front() {
+            return Err(error);
+        }
         if !self.capabilities.control {
             return Err(self.read_only_error());
         }
@@ -133,6 +208,9 @@ impl TrainerPort for FakeTrainer {
     }
 
     fn release(&mut self) -> Result<(), PortError> {
+        if let Some(error) = self.fail_next_release.take() {
+            return Err(error);
+        }
         if !self.capabilities.control {
             return Err(self.read_only_error());
         }
@@ -140,11 +218,31 @@ impl TrainerPort for FakeTrainer {
         Ok(())
     }
 
+    fn set_resistance(&mut self, percent: ResistancePercent) -> Result<Ack, PortError> {
+        if let Some(error) = self.fail_next_resistance.take() {
+            return Err(error);
+        }
+        if !self.capabilities.control {
+            return Err(self.read_only_error());
+        }
+        if !self.capabilities.resistance {
+            return Err(PortError::Unsupported(
+                MissingCharacteristic::TargetResistance.reason(),
+            ));
+        }
+        self.resistance_writes.push(percent);
+        Ok(Ack { at: Millis::ZERO })
+    }
+
     fn state(&self) -> DeviceState {
         self.state.unwrap_or(DeviceState::Closed)
     }
 
     fn poll_sample(&mut self, _wait: std::time::Duration) -> Result<Option<SampleTick>, PortError> {
+        if let Some(error) = self.poll_errors.pop_front() {
+            self.state = Some(DeviceState::Lost);
+            return Err(error);
+        }
         Ok(self.samples.pop_front())
     }
 
@@ -165,6 +263,10 @@ pub struct InMemoryLog {
     pub headers: Vec<RideHeader>,
     pub interventions: Vec<(RideId, RideIntervention)>,
     pub samples: Vec<(RideId, Vec<Sample>)>,
+    /// The gap marks appended per ride, in append order (BE-19, DEV-06).
+    pub gaps: Vec<(RideId, RideGap)>,
+    /// The connection-log rows appended per ride, in append order (BE-20).
+    pub connection_entries: Vec<(RideId, ConnectionLogEntry)>,
 }
 
 impl InMemoryLog {
@@ -239,6 +341,33 @@ impl RideLogPort for InMemoryLog {
         Ok(())
     }
 
+    fn append_gap(&mut self, ride: &RideId, gap: &RideGap) -> Result<(), PortError> {
+        if self.header(ride).is_none() {
+            return Err(PortError::Store(format!("ride {ride} is not opened")));
+        }
+        gap.validate().map_err(PortError::Store)?;
+        self.gaps.push((ride.clone(), gap.clone()));
+        Ok(())
+    }
+
+    fn append_connection_entry(
+        &mut self,
+        ride: &RideId,
+        entry: &ConnectionLogEntry,
+    ) -> Result<(), PortError> {
+        if self.header(ride).is_none() {
+            return Err(PortError::Store(format!("ride {ride} is not opened")));
+        }
+        if entry.at.as_millis() < 0 {
+            return Err(PortError::Store(format!(
+                "invalid connection log entry: at_ms {} is negative",
+                entry.at.as_millis()
+            )));
+        }
+        self.connection_entries.push((ride.clone(), entry.clone()));
+        Ok(())
+    }
+
     fn last_committed(&self, ride: &RideId) -> Result<Option<u64>, PortError> {
         Ok(self.last_seq(ride))
     }
@@ -257,10 +386,24 @@ impl RideLogPort for InMemoryLog {
             .filter(|(id, _)| id == ride)
             .map(|(_, intervention)| intervention.clone())
             .collect();
+        let gaps = self
+            .gaps
+            .iter()
+            .filter(|(id, _)| id == ride)
+            .map(|(_, gap)| gap.clone())
+            .collect();
+        let connection_log = self
+            .connection_entries
+            .iter()
+            .filter(|(id, _)| id == ride)
+            .map(|(_, entry)| entry.clone())
+            .collect();
         Ok(Some(RideRecord {
             header: header.clone(),
             interventions,
             samples: self.ride_samples(ride).to_vec(),
+            gaps,
+            connection_log,
         }))
     }
 

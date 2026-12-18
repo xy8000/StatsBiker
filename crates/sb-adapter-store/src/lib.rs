@@ -14,17 +14,34 @@
 //!   DATA-14);
 //! * **migration 3** rebuilds `ride_interventions` to widen its `step_count`
 //!   CHECK to the ride's step count `d` range (-150..=150), keeping the rows,
-//!   the index and the insert-only triggers (BE-03 follow-up).
+//!   the index and the insert-only triggers (BE-03 follow-up);
+//! * **migration 4** adds the raw `speed_kmh` sample column (ADR-0009);
+//! * **migration 5** adds the typed `source_priority` table and the
+//!   `source_switch` intervention kind (BE-16);
+//! * **migration 6** adds the typed `remembered_devices` table behind
+//!   [`RememberedDevicesPort`](sb_ports::RememberedDevicesPort) (BE-17,
+//!   DEV-11);
+//! * **migration 10** adds the one-row `library_seed` marker behind the
+//!   one-time seeding of the starter template files (BE-23, WKT-24, Q22 = a).
+//!
+//! The template folder lives beside the database: `<data-dir>/workouts/*.json`
+//! is the library (WKT-01, Q21 = a) and [`TemplateFolder`] reads it behind
+//! [`LibrarySourcePort`](sb_ports::LibrarySourcePort) (BE-23).
 //!
 //! The on-disk format is the adapter's private business: nothing above this
 //! crate can name the SQL schema, and DATA-12's "serialisable into a documented
 //! format" is satisfied by the fact that the only on-disk representation *is*
-//! a documented relational schema — not a JSON blob (Q20).
+//! a documented relational schema — not a JSON blob (Q20). The one file format
+//! this adapter does own is the template file of WKT-02 (JSON v1), documented
+//! on the adapter's `templates` module and in the README.
 
 #![forbid(unsafe_code)]
 
 mod db;
+mod remembered;
 mod ride;
 mod settings;
+mod templates;
 
 pub use db::{DATABASE_FILE_NAME, SqliteStore};
+pub use templates::{STARTER_SEEDS, TEMPLATE_FORMAT_VERSION, TemplateFolder, WORKOUTS_DIR_NAME};

@@ -7,13 +7,13 @@
 //! code too, so the files are read with `include_str!`.
 
 use sb_app::{
-    IntervalAvg, LiveReadout, MetricReading, NoticeView, OverviewBlock, PreRideView, RideSignal,
-    SessionSnapshot, SessionState, SignalKind,
+    Capabilities, DeviceEntry, IntervalAvg, LiveReadout, MetricReading, NoticeView, OverviewBlock,
+    PreRideView, RideSignal, SessionSnapshot, SessionState, SignalKind,
 };
 use sb_domain::{
-    ControlMode, DeviceId, Fault, FtpScale, Millis, NoticeBook, NoticePhase, NoticeSeverity,
-    NoticeSpec, RideId, Segment, SegmentKind, SetpointState, Target, TargetSpec, TemplatePart,
-    Watt, WorkoutId, WorkoutTemplate, Zone, build_plan,
+    ControlMode, DeviceId, DeviceRole, DeviceState, Fault, FtpScale, Millis, NoticeBook,
+    NoticePhase, NoticeSeverity, NoticeSpec, RideId, Segment, SegmentKind, SetpointState, Target,
+    TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate, Zone, build_plan,
 };
 use sb_ipc::{
     DeviceLineDto, IntervalAvgDto, LiveGraphDto, LiveReadoutDto, LiveSampleDto, NoticeDto,
@@ -82,6 +82,26 @@ fn pre_ride_template() -> WorkoutTemplate {
         ],
     )
     .unwrap()
+}
+
+/// The registry entry the snapshot carries: the same trainer as
+/// [`trainer_line`], so the DTO's device line is pinned against the registry
+/// mapping (BE-15).
+fn trainer_entry() -> DeviceEntry {
+    DeviceEntry {
+        id: DeviceId::new("ble:aa:bb:cc:dd:ee:ff"),
+        name: "Wahoo Kickr".into(),
+        role: DeviceRole::Control,
+        state: DeviceState::Ready,
+        capabilities: Capabilities {
+            control: true,
+            simulation: true,
+            resistance: true,
+            power: true,
+            cadence: true,
+            ..Capabilities::default()
+        },
+    }
 }
 
 fn trainer_line() -> DeviceLineDto {
@@ -190,11 +210,11 @@ fn notice_recoverable() -> NoticeDto {
 fn live_readout() -> LiveReadoutDto {
     LiveReadoutDto {
         power_w: Some(187),
-        power_source: Some("Wahoo Kickr".into()),
+        power_source: Some("Wahoo Kickr:power".into()),
         power_age_ms: Some(300),
         power_stale: false,
         cadence_rpm: Some(88),
-        cadence_source: Some("Wahoo Kickr".into()),
+        cadence_source: Some("Wahoo Kickr:cadence".into()),
         cadence_age_ms: Some(2_400),
         cadence_stale: true,
         heart_rate_bpm: None,
@@ -251,6 +271,7 @@ fn live_readout() -> LiveReadoutDto {
         free_ride: false,
         resistance_level: None,
         lead_in_remaining_ms: 0,
+        erg_regulates_on: Some("Wahoo Kickr:power".into()),
         notices: vec![notice_recoverable()],
         signals: vec![SignalDto {
             id: "shortCountdownStart-4".into(),
@@ -266,11 +287,11 @@ fn live_readout() -> LiveReadoutDto {
 fn free_ride_readout() -> LiveReadoutDto {
     LiveReadoutDto {
         power_w: Some(196),
-        power_source: Some("Wahoo Kickr".into()),
+        power_source: Some("Wahoo Kickr:power".into()),
         power_age_ms: Some(250),
         power_stale: false,
         cadence_rpm: Some(90),
-        cadence_source: Some("Wahoo Kickr".into()),
+        cadence_source: Some("Wahoo Kickr:cadence".into()),
         cadence_age_ms: Some(250),
         cadence_stale: false,
         heart_rate_bpm: None,
@@ -294,6 +315,7 @@ fn free_ride_readout() -> LiveReadoutDto {
         free_ride: true,
         resistance_level: Some(42),
         lead_in_remaining_ms: 0,
+        erg_regulates_on: Some("Wahoo Kickr:power".into()),
         notices: Vec::new(),
         signals: Vec::new(),
     }
@@ -328,6 +350,7 @@ fn snapshot() -> SessionSnapshot {
         can_scale_up: true,
         can_scale_down: true,
         live: None,
+        devices: vec![trainer_entry()],
     }
 }
 
@@ -402,6 +425,7 @@ fn app_live_readout() -> LiveReadout {
         free_ride: false,
         resistance_level: None,
         lead_in_remaining_ms: 0,
+        erg_regulates_on: Some(DeviceId::new("Wahoo Kickr")),
         notices: Vec::new(),
         signals: vec![RideSignal {
             id: "shortCountdownStart-4".into(),
@@ -678,8 +702,9 @@ fn a_stale_source_keeps_its_value_and_age_while_the_others_keep_updating() {
     assert_eq!(json["powerW"], 187);
     assert_eq!(json["powerAgeMs"], 300);
     assert_eq!(json["powerStale"], false);
-    assert_eq!(json["powerSource"], "Wahoo Kickr");
-    assert_eq!(json["cadenceSource"], "Wahoo Kickr");
+    assert_eq!(json["powerSource"], "Wahoo Kickr:power");
+    assert_eq!(json["cadenceSource"], "Wahoo Kickr:cadence");
+    assert_eq!(json["ergRegulatesOn"], "Wahoo Kickr:power");
 }
 
 #[test]
@@ -970,6 +995,36 @@ fn session_state_leaves_live_null_when_the_snapshot_carries_no_readout() {
 }
 
 #[test]
+fn session_state_reflects_the_state_per_device() {
+    // BE-15: the snapshot DTO carries one line per registry entry with that
+    // device's own DEV-05 state word, role and capabilities.
+    let mut running = snapshot();
+    running.devices = vec![
+        trainer_entry(),
+        DeviceEntry {
+            id: DeviceId::new("ble:11:22:33:44:55:66"),
+            name: "Polar H10".into(),
+            role: DeviceRole::HeartRate,
+            state: DeviceState::Degraded,
+            capabilities: Capabilities {
+                heart_rate: true,
+                ..Capabilities::default()
+            },
+        },
+    ];
+    let dto = session_state(&running);
+    assert_eq!(dto.devices.len(), 2);
+    assert_eq!(dto.devices[0].id, "ble:aa:bb:cc:dd:ee:ff");
+    assert_eq!(dto.devices[0].state, "ready");
+    assert!(dto.devices[0].ready);
+    assert_eq!(dto.devices[1].role, "heartRate");
+    assert_eq!(dto.devices[1].state, "degraded");
+    assert!(!dto.devices[1].ready, "degraded is not ready");
+    assert!(dto.devices[1].heart_rate);
+    assert_eq!(dto.devices[1].read_only_reason, None);
+}
+
+#[test]
 fn live_readout_dto_maps_the_app_read_model_field_by_field() {
     // The one-to-one mapping of BE-04's read model onto the RC-02 contract
     // with BE-11's notice list mapping (empty in this fixture).
@@ -1063,7 +1118,7 @@ fn session_state_carries_the_live_readout_of_a_running_snapshot() {
     let dto = session_state(&running);
     let json = serde_json::to_value(&dto).unwrap();
     assert_eq!(json["live"]["powerW"], 187);
-    assert_eq!(json["live"]["powerSource"], "Wahoo Kickr");
+    assert_eq!(json["live"]["powerSource"], "Wahoo Kickr:power");
     assert_eq!(json["live"]["overview"].as_array().unwrap().len(), 2);
     assert_eq!(json["live"]["notices"].as_array().unwrap().len(), 0);
     assert_eq!(json["live"]["signals"][0]["kind"], "shortCountdownStart");
