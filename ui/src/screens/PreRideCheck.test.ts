@@ -1001,7 +1001,7 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
 
     click(stepperButton(ftp, "minus"));
     await flush();
-    expect(calls).toEqual([{ command: "save_settings", args: { ftpW: 275 } }]);
+    expect(calls).toEqual([{ command: "save_settings", args: { patch: { ftpW: 275 } } }]);
     expect(stepperValue(wideStepper(atMax.screen, "ftp"))).toBe("275");
   });
 
