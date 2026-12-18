@@ -13,6 +13,7 @@
 
 use crate::device::DeviceId;
 use crate::mode::ControlMode;
+use crate::plan::PlanChecksum;
 use crate::ride::{Millis, RideId, Sample};
 use crate::scale::{SCALE_MAX_N, SCALE_MIN_N, clamp_scale_n};
 use crate::workout::Watt;
@@ -155,6 +156,10 @@ pub struct RideHeader {
     /// so a summary computed without the executed plan still has no zones
     /// and no interval rows.
     pub free_ride: bool,
+    /// The checksum of the plan this ride executes (WKT-10, BE-25): the
+    /// previewed plan's [`PlanChecksum`], written at Start. `None` on a free
+    /// ride (there is no plan) and on records written before migration 11.
+    pub plan_checksum: Option<PlanChecksum>,
     /// The devices and their assigned roles (DEV-04, DATA-14).
     pub devices: Vec<RideDevice>,
 }
@@ -187,6 +192,7 @@ impl RideHeader {
             start_mode,
             start_mode_source,
             free_ride: false,
+            plan_checksum: None,
             devices: Vec::new(),
         }
     }
@@ -195,6 +201,13 @@ impl RideHeader {
     /// manual resistance and no target.
     pub fn with_free_ride(mut self) -> Self {
         self.free_ride = true;
+        self
+    }
+
+    /// Record the checksum of the plan this ride executes (WKT-10, BE-25):
+    /// the value the pre-ride check showed at Start.
+    pub fn with_plan_checksum(mut self, checksum: PlanChecksum) -> Self {
+        self.plan_checksum = Some(checksum);
         self
     }
 
@@ -226,6 +239,13 @@ impl RideHeader {
         }
         if self.zone_model.trim().is_empty() {
             return Err("zone_model is empty".to_string());
+        }
+        match (self.free_ride, self.plan_checksum) {
+            (true, Some(_)) => return Err("a free ride carries no plan checksum".to_string()),
+            (false, None) => {
+                return Err("a planned ride header must carry the plan checksum".to_string());
+            }
+            _ => {}
         }
         if let Some(hr) = self.max_hr_bpm {
             if hr == 0 {

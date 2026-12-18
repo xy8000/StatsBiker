@@ -10,9 +10,9 @@
 use sb_domain::{
     AttemptOutcome, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, DeviceState, EndedBy,
     Fault, FaultClass, FaultEvent, GapCause, InterventionKind, Metric, Millis, NoticeLogEntry,
-    NoticeLogEvent, RIDE_RECORD_SCHEMA_VERSION, ReconnectAttempt, ReconnectOutcome, ResolutionBy,
-    RideDevice, RideGap, RideHeader, RideId, RideIntervention, Sample, SetpointAttempt, SourceId,
-    StartModeSource, Watt, ZONE_MODEL,
+    NoticeLogEvent, PlanChecksum, RIDE_RECORD_SCHEMA_VERSION, ReconnectAttempt, ReconnectOutcome,
+    ResolutionBy, RideDevice, RideGap, RideHeader, RideId, RideIntervention, Sample,
+    SetpointAttempt, SourceId, StartModeSource, Watt, ZONE_MODEL,
 };
 use sb_ports::{PortError, RideLogPort};
 
@@ -45,6 +45,7 @@ fn header() -> RideHeader {
         ControlMode::Sim,
         StartModeSource::Override,
     )
+    .with_plan_checksum(PlanChecksum::parse("fnv1a64:0123456789abcdef").unwrap())
     .with_devices(vec![
         RideDevice::new(
             DeviceId::new("kickr"),

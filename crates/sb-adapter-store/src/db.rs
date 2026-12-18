@@ -15,8 +15,10 @@
 //! `ride_gaps` table of BE-19), migration 8 (the insert-only
 //! `ride_connection_log` table of BE-20) and migration 9 (the
 //! `ride_headers.free_ride` flag of BE-22); migration 10 adds the one-row
-//! `library_seed` marker behind the starter-template seeding of BE-23. BE-24
-//! adds planned entries with a later migration. Each is a new numbered
+//! `library_seed` marker behind the starter-template seeding of BE-23;
+//! migration 11 adds `ride_headers.plan_checksum`, the checksum of the plan
+//! the ride executed (BE-25, WKT-10). BE-24 adds planned entries with a later
+//! migration. Each is a new numbered
 //! `migrations/NNNN_*.sql` file plus an entry in [`MIGRATIONS`]. A shipped
 //! migration is never edited.
 //!
@@ -81,6 +83,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 10,
         sql: include_str!("../migrations/0010_library_seed.sql"),
+    },
+    Migration {
+        version: 11,
+        sql: include_str!("../migrations/0011_ride_header_plan_checksum.sql"),
     },
 ];
 

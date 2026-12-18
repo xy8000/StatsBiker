@@ -252,6 +252,11 @@ struct SelectedWorkout {
     template: WorkoutTemplate,
     plan: Plan,
     scale: FtpScale,
+    /// The checksum of `plan` at the moment the preview was built (WKT-10,
+    /// BE-25). `GO` recomputes the checksum of the plan it is about to
+    /// execute and refuses on a difference: a bug guard, never a message the
+    /// athlete sees for a legitimate action.
+    preview_checksum: sb_domain::PlanChecksum,
 }
 
 /// The running workout, owned: the ride core, the plan and the cursor through
@@ -1600,12 +1605,14 @@ impl SessionHost {
             .cloned()
             .ok_or_else(|| AppError::WorkoutNotFound(workout_id.to_owned()))?;
         let plan = build_plan(&template, None)?;
+        let preview_checksum = plan.checksum();
         let scale = FtpScale::starting_at(self.settings.ftp, self.settings.start_scale_n);
         let view = view_for(&template, &plan, &scale)?;
         self.selected = Some(SelectedWorkout {
             template,
             plan,
             scale,
+            preview_checksum,
         });
         self.state = SessionState::Selected;
         Ok(view)
@@ -1623,6 +1630,7 @@ impl SessionHost {
         };
         let plan = build_plan(&selected.template, Some(count))?;
         let view = view_for(&selected.template, &plan, &selected.scale)?;
+        selected.preview_checksum = plan.checksum();
         selected.plan = plan;
         Ok(view)
     }
@@ -1661,6 +1669,17 @@ impl SessionHost {
         let Some(selected) = self.selected.take() else {
             return Err(wrong_state(state, "start the workout"));
         };
+        // WKT-10, BE-25: the executed plan object is the previewed one. Its
+        // checksum at Start must equal the one the preview was built with;
+        // a difference is a bug in the flow and refuses the start before any
+        // port is touched (a bug guard, not a user message).
+        let executed_checksum = selected.plan.checksum();
+        if executed_checksum != selected.preview_checksum {
+            let expected = selected.preview_checksum.to_string();
+            let got = executed_checksum.to_string();
+            self.selected = Some(selected);
+            return Err(DomainError::PlanChecksumMismatch { expected, got }.into());
+        }
         let Some(block) = selected.plan.block(0) else {
             self.selected = Some(selected);
             return Err(DomainError::EmptyTemplate.into());
@@ -1712,6 +1731,7 @@ impl SessionHost {
                     start_mode,
                     start_mode_source,
                 )
+                .with_plan_checksum(executed_checksum)
                 .with_devices(self.ride_devices());
                 if let Err(error) = ride.open_record(ports.log, &header) {
                     self.selected = Some(selected);
@@ -2918,5 +2938,48 @@ fn view_with(
         total_work_kj,
         scale_min_percent: (100 + SCALE_MIN_N) as u16,
         scale_max_percent: (100 + SCALE_MAX_N) as u16,
+    }
+}
+
+#[cfg(test)]
+mod checksum_guard_tests {
+    use super::*;
+    use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
+
+    #[test]
+    fn a_plan_mutated_after_the_preview_is_refused_at_start() {
+        let mut host = SessionHost::new(WorkoutLibrary::starter(), SessionSettings::default());
+        let preview = host.choose("starter-sweet-spot-3x20").unwrap();
+        let preview_checksum = preview.plan.checksum();
+        // The kind of bug the guard exists for: the selected plan object
+        // changed between the preview and Start.
+        host.selected.as_mut().unwrap().plan.blocks[0].duration_s += 1;
+
+        let mut trainer = FakeTrainer::new(Capabilities {
+            control: true,
+            power: true,
+            ..Default::default()
+        });
+        let mut log = InMemoryLog::default();
+        let clock = ManualClock::new(1_766_000_000_000);
+        let mut ports = SessionPorts::new(&mut trainer, &mut log, &clock);
+        let error = host.go(&mut ports).unwrap_err();
+        match error {
+            AppError::Domain(DomainError::PlanChecksumMismatch { expected, got }) => {
+                assert_eq!(expected, preview_checksum.to_string());
+                assert_ne!(expected, got);
+                assert_eq!(
+                    got,
+                    host.selected.as_ref().unwrap().plan.checksum().to_string()
+                );
+            }
+            other => panic!("expected a checksum guard refusal, got {other:?}"),
+        }
+        assert_eq!(
+            host.state(),
+            SessionState::Selected,
+            "the selection survives a refused start"
+        );
+        assert!(log.headers.is_empty(), "no ride record was opened");
     }
 }

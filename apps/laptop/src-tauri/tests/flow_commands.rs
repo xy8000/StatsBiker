@@ -139,10 +139,17 @@ fn the_whole_flow_runs_through_the_command_surface_over_the_simulator() {
     assert_eq!(repeated.plan.repeat_count, Some(2));
     assert_eq!(repeated.repeat.as_ref().map(|r| r.count), Some(2));
     assert!(repeated.plan.total_duration_s < chosen.plan.total_duration_s);
+    // BE-25, WKT-10: the repeat adjustment changes the plan checksum.
+    assert_ne!(chosen.plan.checksum, repeated.plan.checksum);
+    assert!(
+        repeated.plan.checksum.starts_with("fnv1a64:"),
+        "the checksum is the canonical text form"
+    );
 
     let check = shell.pre_ride_check().expect("the pre-ride check reads");
     assert_eq!(check.workout_id, "starter-over-under-3x12");
     assert_eq!(check.plan.repeat_count, Some(2));
+    assert_eq!(check.plan.checksum, repeated.plan.checksum);
     assert_eq!(check.missing_metrics, vec!["heartRate"]);
     assert!(check.ftp_is_default);
 
@@ -150,6 +157,11 @@ fn the_whole_flow_runs_through_the_command_surface_over_the_simulator() {
     // the tick thread.
     let running = shell.go(None).expect("GO starts the ride");
     assert_eq!(running.state, "running");
+    // BE-25: the started ride executes the previewed plan and carries the
+    // previewed checksum.
+    let executed = running.plan.as_ref().expect("a planned ride has a plan");
+    assert_eq!(executed, &repeated.plan);
+    assert_eq!(executed.checksum, check.plan.checksum);
     let ride_id = running.ride_id.clone().expect("GO opens the ride");
     assert_eq!(running.target_w, Some(110));
     assert_eq!(running.written_target_w, Some(110));
