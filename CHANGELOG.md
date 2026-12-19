@@ -8,6 +8,17 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.5 — 2026-12-19
+
+### Fixes
+
+- **ui**: Ride nav item opens the chooser instead of starting a free ride (`c5940ab`)
+- **ui**: graph border-as-fill, stronger colours, one workout clock for playhead + overview, working skip (`d44631b`)
+
+### Tests
+
+- **ui**: cover the wide poll stability, the free-ride switch and the helper guards (Coveralls) (`b46649b`)
+- **ui**: cover the workout clock and next-block fixture branches (Coveralls) (`dde2c97`)
 ## v0.1.4 — 2026-12-19
 
 ### Fixes
