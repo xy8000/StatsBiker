@@ -10,9 +10,12 @@
 //     `heightPermille` (the core already converted absolute targets to
 //     per-mille of FTP, RC-01 — the renderer does no domain arithmetic);
 //   - blocks are stepped bars in the zone colour of their DTO `zone` word
-//     (`z1` … `z7`, ANA-11): `--zone-z1` … `--zone-z7`, fill at 40 % opacity
-//     with a 1.5 px stroke in the same colour, the zone palette of
-//     style-guide §13 rule 5 — the renderer never derives a zone from height;
+//     (`z1` … `z7`, ANA-11): `--zone-z1` … `--zone-z7`, fill at 40 % opacity.
+//     The bar carries NO stroke (operator report 2026-12-19: "Rand gleiche
+//     Farbe wie die Flaeche" — a contrasting outline drew a second frame around
+//     every bar and overlaid itself across a run of red bars); the zone
+//     palette of style-guide §13 rule 5, the renderer never derives a zone
+//     from height;
 //   - a cadence line is drawn where the DTO carries `cadenceRpm`: a contiguous
 //     run of blocks with a cadence is one polyline, a null cadence breaks it
 //     (a single block is a dot, so one reference cadence is still visible);
@@ -253,8 +256,8 @@ function segmentMarkup(geometry: BlockGeometry): string {
     `<title>${label}</title>` +
     `<rect class="sb-workout-profile__block" data-index="${geometry.block.index}"` +
     ` x="${n(geometry.x)}" y="${n(geometry.top)}" width="${n(geometry.width)}"` +
-    ` height="${n(geometry.height)}" fill="${fill}" stroke="${fill}"` +
-    ` fill-opacity="0.4" stroke-width="1.5"/>` +
+    ` height="${n(geometry.height)}" fill="${fill}"` +
+    ` fill-opacity="0.4" stroke="none"/>` +
     `</g>`
   );
 }

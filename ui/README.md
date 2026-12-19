@@ -2419,3 +2419,30 @@ and are unchanged).
 Tests: `tests/choose-workout-css.test.ts` (the 72 px row and the thumbnail's
 326 x 72 aspect rule, no 40 px strip) and `e2e/wide.spec.ts` (the 1440 px
 library: row height >= 72, thumbnail box 240 x 53, NFR-63 layout gate).
+
+## Bugfix v0.1.4: graph borders, contrast, playhead, skip and one clock
+
+Operator bug report 2026-12-19/20 (v0.1.4): six items against the graph and the
+workout previews.
+
+| Item | Change |
+|---|---|
+| 1. Box borders in another colour | `--color-border-surface` (= `color.bg.surface`) and `--color-border-raised` (= `color.bg.raised`) in `semantic.css`; every box container (cards, dialogs, menus, chips, inputs, segmented tracks, stat cards) paints its border in the colour of its own fill. `WorkoutProfile` bars drop the contrasting `stroke` (`stroke="none"`, fill alone) so a run of red blocks no longer overlays rims. Structural rules (header/table/section dividers) keep `color.border.subtle`, action buttons keep the `--action-*-border` outlines. |
+| 2. Graph colours too grey/light | `--zone-zN-fill` raised from 20 % to 35 % (dark) / 28 % (light) and defined per theme with that theme's zone hex; `--color-data-grid` raised one step (`#2E3947` / `#D9DFE8`); `OverviewStrip` block fill opacity 0.22 → 0.35. Recorded departure from style-guide §13 rule 6's 18–22 % (operator asked for more contrast). |
+| 3. Playhead shows the workout time | The playhead is driven by the plan position (the core's plan clock), not the ride clock: after a skip it jumps to the next block's start. |
+| 4. Skip does not jump | The `next_block` **fixture** answer now advances `blockIndex`, `blockRemainingMs`, `targetW` and the plan position (it used to echo the unchanged snapshot, so `?fixture=` showed no jump). The app-live test asserts the click replaces the block on screen. |
+| 5. Indicator far too bright | `RideGraph` playhead line + knob and the `OverviewStrip` cursor use `color.text.secondary` (the graph's axis grey) instead of `color.text.primary`. |
+| 6. Two time sources | New `workoutClock(dto)` in `screens/Workout.ts` derives `{ elapsedMs, totalMs, progressPermille }` once per render pass from `blockIndex`, `live.blockRemainingMs` and the overview durations. The graph (`elapsedMs`/`totalMs`), the chart span line, the overview cursor and the compact zone bar all read this one clock, so they cannot disagree. |
+
+**Recorded departures**: style-guide §13 rule 6 (fills 18–22 %) — the 20 % fill
+read grey, the operator asked for more contrast; the contract components
+`OverviewStrip`'s cursor colour (`text.secondary` instead of `text.primary`)
+and the box borders of the contract cards (P1 border-as-fill rule).
+
+Tests: `src/screens/Workout.test.ts` (`workoutClock` unit cases incl. skip,
+clamping, missing/empty data; wide screen playhead + overview cursor both move
+75 % → 88 % on a skip snapshot), `src/app-live.test.ts` (Next renders the next
+block), `src/fixtures/transport.test.ts` (`next_block` advances the snapshot),
+`src/ride/WorkoutProfile.test.ts` (bar has no stroke), `tests/border-fill-css.test.ts`
+(border-as-fill contract for every box container), `tests/wide-ride-css.test.ts`
+(playhead token, two-theme zone fills) and `src/components/OverviewStrip.test.ts`.

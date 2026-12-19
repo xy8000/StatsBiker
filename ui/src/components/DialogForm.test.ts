@@ -229,7 +229,7 @@ describe("DialogForm stylesheet", () => {
   it("draws the raised card from the master tokens", () => {
     for (const token of [
       "--color-bg-raised",
-      "--color-border-subtle",
+      "--color-border-raised",
       "--radius-lg",
       "--space-4",
       "--type-title-section",

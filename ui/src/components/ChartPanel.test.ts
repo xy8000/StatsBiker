@@ -94,7 +94,7 @@ describe("ChartPanel stylesheet", () => {
   });
 
   it("resolves the contract tokens, the three BP heights and no media query", () => {
-    for (const token of ["--color-bg-surface", "--color-border-subtle", "--color-text-secondary"]) {
+    for (const token of ["--color-bg-surface", "--color-border-surface", "--color-text-secondary"]) {
       expect(css).toContain(token);
     }
     expect(css).toContain('.sb-chart-panel[data-bp="compact"]');

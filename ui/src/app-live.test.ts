@@ -450,9 +450,21 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     expect(commands(backend.calls).slice(-1)).toEqual(["resume"]);
 
     // Next → `next_block`; the two scale presses → `step_scale` with ±1.
+    const beforeSkip = backend.session.blockIndex ?? 0;
     click(shell.querySelector(".sb-bottom-bar-two-action__slot-secondary"));
     await flush();
     expect(commands(backend.calls).slice(-1)).toEqual(["next_block"]);
+    // The skip replaces the current block: the snapshot advances the block
+    // cursor and the screen renders the next block's name (operator report
+    // 2026-12-19 — Skip must jump to the next block).
+    const screenAfterSkip = shell.querySelector("sb-screen-workout") as
+      | (HTMLElement & { dto: SessionStateDto | null })
+      | null;
+    expect(screenAfterSkip?.dto?.blockIndex).toBe(beforeSkip + 1);
+    const blocks = backend.session.plan?.blocks ?? [];
+    expect(shell.querySelector("sb-screen-workout .sb-ride-header h1")?.textContent).toBe(
+      blocks[beforeSkip + 1]?.label
+    );
     click(shell.querySelector("sb-screen-workout sb-scale-stepper .sb-scale-stepper__button-plus"));
     await flush();
     expect(backend.calls[backend.calls.length - 1]).toEqual({

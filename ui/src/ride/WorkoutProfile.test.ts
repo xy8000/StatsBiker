@@ -457,7 +457,10 @@ describe("workout profile renderer — zone colours from the DTO (ANA-11)", () =
       const token = `--zone-${zone}`;
       expect(segmentAttribute(svg, index, "data-zone")).toBe(zone);
       expect(rectAttribute(svg, index, "fill")).toContain(token);
-      expect(rectAttribute(svg, index, "stroke")).toContain(token);
+      expect(rectAttribute(svg, index, "fill-opacity")).toBe("0.4");
+      // No rim in a second colour: the bar is its fill alone (operator report
+      // 2026-12-19 — a contrasting stroke overlaid itself across red bars).
+      expect(rectAttribute(svg, index, "stroke")).toBe("none");
     });
   });
 
@@ -484,6 +487,7 @@ describe("workout profile renderer — zone colours from the DTO (ANA-11)", () =
     ).svg;
     expect(segmentAttribute(svg, 0, "data-zone")).toBe("z9");
     expect(rectAttribute(svg, 0, "fill")).toContain("--color-border-strong");
+    expect(rectAttribute(svg, 0, "stroke")).toBe("none");
     expect(svg).not.toContain("undefined");
   });
 });

@@ -116,7 +116,7 @@
   min-block-size: var(--density-control-height);
   padding-inline: var(--space-2);
   background-color: var(--color-bg-raised);
-  border: 1px solid var(--color-border-subtle);
+  border: 1px solid var(--color-border-raised);
   border-radius: var(--radius-md);
   color: var(--color-text-secondary);
   font-family: inherit;
@@ -159,7 +159,7 @@
   max-inline-size: 320px;
   padding: var(--space-2);
   background-color: var(--color-bg-raised);
-  border: 1px solid var(--color-border-subtle);
+  border: 1px solid var(--color-border-raised);
   border-radius: var(--radius-md);
   box-shadow: var(--elevation-2);
 }
@@ -574,7 +574,7 @@
   min-block-size: var(--density-control-height);
   padding-inline: var(--space-2);
   background-color: var(--color-bg-raised);
-  border: 1px solid var(--color-border-subtle);
+  border: 1px solid var(--color-border-raised);
   border-radius: var(--radius-md);
   color: var(--color-text-secondary);
   font-family: inherit;

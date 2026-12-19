@@ -322,13 +322,26 @@ describe("fixture transport", () => {
       "go",
       "pause",
       "resume",
-      "next_block",
       "step_scale",
       "set_control_mode"
     ]) {
       const snapshot = (await transport(command, { mode: "sim" })) as SessionStateDto;
       expect(snapshot, command).toEqual(session);
     }
+
+    // Next advances the snapshot to the next plan block (operator report
+    // 2026-12-19): the block cursor, its full duration, its target and the
+    // plan position move; the ride clock stays where the skip happened.
+    const skipped = (await transport("next_block")) as SessionStateDto;
+    expect(skipped.blockIndex).toBe((session.blockIndex ?? 0) + 1);
+    expect(skipped.elapsedMs).toBe(session.elapsedMs);
+    expect(skipped.targetW).toBe(session.live?.overview[skipped.blockIndex ?? 0]?.targetW);
+    expect(skipped.live?.blockRemainingMs).toBe(
+      (session.live?.overview[skipped.blockIndex ?? 0]?.durationS ?? 0) * 1000
+    );
+    expect(skipped.live?.progressPermille).toBeGreaterThan(session.live?.progressPermille ?? 0);
+    // The session itself is untouched: the poll still answers the snapshot.
+    expect((await transport("session_state")) as SessionStateDto).toEqual(session);
 
     const paused = createFixtureTransport("paused");
     const pausedSession = (await paused("pause")) as SessionStateDto;

@@ -22,6 +22,7 @@ import { DialogShell } from "../components/DialogShell";
 import { Notice } from "../components/Notice";
 import { NoticeBadge } from "../components/NoticeBadge";
 import { NoticeDialog } from "../components/NoticeDialog";
+import { OverviewStrip } from "../components/OverviewStrip";
 import { ScaleStepper } from "../components/ScaleStepper";
 import { SegmentedControl } from "../components/SegmentedControl";
 import { t } from "../copy/strings";
@@ -62,7 +63,8 @@ import {
   resumeSeconds,
   standingNotice,
   targetReadoutW,
-  wideBlockSub
+  wideBlockSub,
+  workoutClock
 } from "./Workout";
 import type { ScreenContext } from "./screen";
 
@@ -1353,6 +1355,49 @@ describe("04 Workout screen — notices: standing row, dialog and 8 s cooldown (
 });
 
 describe("04 Workout screen — helpers", () => {
+  it("derives the one workout clock from blockIndex, blockRemainingMs and the overview", () => {
+    const dto = fixtureDto();
+    // 37:30 into the 50:00 plan: 5 completed blocks (34:00) + 3:30 of block 6.
+    expect(workoutClock(dto)).toEqual({
+      elapsedMs: 2_250_000,
+      totalMs: 3_000_000,
+      progressPermille: 750
+    });
+
+    // A skip: the plan position jumps to the next block's start while the ride
+    // clock (elapsedMs) stays where the skip happened.
+    const skipped = structuredClone(dto);
+    skipped.blockIndex = 6;
+    if (skipped.live !== null) skipped.live.blockRemainingMs = 360_000;
+    expect(workoutClock(skipped)).toEqual({
+      elapsedMs: 2_640_000,
+      totalMs: 3_000_000,
+      progressPermille: 880
+    });
+
+    // The start of the first block is 0; an out-of-range index clamps to the
+    // last block; a missing remaining time reads as the block's start.
+    const start = structuredClone(dto);
+    start.blockIndex = 0;
+    if (start.live !== null) start.live.blockRemainingMs = 600_000;
+    expect(workoutClock(start)).toEqual({ elapsedMs: 0, totalMs: 3_000_000, progressPermille: 0 });
+    expect(workoutClock({ ...fixtureDto(), blockIndex: 99 }).elapsedMs).toBe(2_640_000);
+    const noRemaining = structuredClone(dto);
+    noRemaining.blockIndex = 1;
+    if (noRemaining.live !== null) {
+      delete (noRemaining.live as unknown as Record<string, unknown>).blockRemainingMs;
+    }
+    expect(workoutClock(noRemaining).elapsedMs).toBe(600_000);
+    // A remaining time past the block end clamps to the block start.
+    const over = structuredClone(dto);
+    if (over.live !== null) over.live.blockRemainingMs = 9_999_999;
+    expect(workoutClock(over).elapsedMs).toBe(2_040_000);
+
+    // No plan / no DTO: an empty clock, never NaN.
+    expect(workoutClock(freeRideDto())).toEqual({ elapsedMs: 0, totalMs: 0, progressPermille: 0 });
+    expect(workoutClock(null)).toEqual({ elapsedMs: 0, totalMs: 0, progressPermille: 0 });
+  });
+
   it("reads the tolerance band from the live DTO and rejects a non-positive figure", () => {
     const dto = fixtureDto();
     expect(liveToleranceW(dto.live)).toBe(10);
@@ -1997,6 +2042,35 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     await flush();
     expect(screen.graphWindow).toBe("whole");
     expect(panelMeta()).toBe("WHOLE RIDE · 00:00 – 50:00");
+  });
+
+  it("puts the graph playhead and the overview cursor on the one workout clock, so a skip moves both together", async () => {
+    const screen = await renderWideScreen(fixtureDto());
+    const graph = wideGraph(screen);
+    const overview = screen.querySelector("sb-overview-strip") as OverviewStrip;
+    expect(graph.elapsedMs).toBe(2_250_000);
+    expect(graph.getAttribute("data-playhead")).toBe("75");
+    expect(overview.progressPermille).toBe(750);
+
+    // Next block: the ride clock and the core's progress figure are left at the
+    // old values on purpose — the screen's one clock must still move the
+    // playhead and the overview cursor to the new plan position (88 %).
+    const skipped = structuredClone(fixtureDto());
+    skipped.blockIndex = 6;
+    skipped.elapsedMs = 2_250_000;
+    if (skipped.live !== null) {
+      skipped.live.blockRemainingMs = 360_000;
+      skipped.live.progressPermille = 750;
+    }
+    screen.dto = skipped;
+    await flush();
+
+    const after = wideGraph(screen);
+    expect(after.elapsedMs).toBe(2_640_000);
+    expect(after.getAttribute("data-playhead")).toBe("88");
+    expect((screen.querySelector("sb-overview-strip") as OverviewStrip).progressPermille).toBe(880);
+    // Both markers read the same percentage of the plan: playhead = permille / 10.
+    expect(Number(after.getAttribute("data-playhead"))).toBeCloseTo(880 / 10, 5);
   });
 
   it("hands the DTO's bounded graph series to the wide graph — no 1 Hz buffer (LIVE-02, LIVE-10)", async () => {

@@ -39,8 +39,10 @@
 //     the plan's shape still reads through the zone fill, and the target
 //     numbers live in the stats column;
 //   - the current state is a playhead: a 2 px vertical line with a knob at the
-//     current elapsed time inside uPlot's plot box (`.u-over`), drawn from the
-//     same `elapsedMs` the panel span line reads;
+//     current workout time inside uPlot's plot box (`.u-over`), drawn from the
+//     same clock the panel span line reads — the screen feeds the one
+//     `workoutClock(dto)` position, so the playhead and the overview cursor
+//     jump to the next block together at a skip (operator report 2026-12-19);
 //   - the x-range is the rolling window ending at the newest sample (LIVE-02
 //     "rolling window of at least 10 minutes") or the whole ride, switched by
 //     the two-state window control in the chart's band (live-02-window.md:
