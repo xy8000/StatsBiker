@@ -129,9 +129,17 @@ the path `.github/workflows/release.yml` packages as the release tarball — is:
 
 ```sh
 (cd ui && npm ci && npm run build)
-cargo build --release -p sb-shell-laptop --features shell,ble
+cargo build --release -p sb-shell-laptop --features shell,ble,custom-protocol
 ./target/release/sb-shell-laptop
 ```
+
+`custom-protocol` is Tauri's production switch and the plain-cargo path must
+name it: `tauri::is_dev()` is `!cfg!(feature = "custom-protocol")`, and while
+dev the window loads `build.devUrl` (`http://localhost:5173`) instead of the
+embedded `ui/dist` — a release binary without the feature opens a white window
+with `Could not connect to localhost: Connection refused`. `cargo tauri build`
+sets the `tauri/custom-protocol` feature itself. `--version` cannot tell the
+two builds apart; only starting the window does.
 
 **Dev loop** — the `ui` dev server plus `cargo tauri dev` with the `sim`
 feature for a device-free run:
@@ -164,16 +172,20 @@ binary (`cargo tauri build --features sim`), start
 reaches the app's start surface with no setup screen and no error state: the
 `L01 Workouts` laptop library in the default 1440 px window (the laptop has no
 Home — the library is the entry, Q15 = a) and `01 Home` once the window is
-narrowed below 1200 px; `--version` prints `StatsBiker <version>`. CI checks
-the shell features against the built bundle on ubuntu-latest but cannot open a
-webview window.
+narrowed below 1200 px; `--version` prints `StatsBiker <version>`. The window
+must show that UI from the embedded `ui/dist` with no request to
+`http://localhost:5173` — a white window reading `Could not connect to
+localhost` means the build lacks `custom-protocol`. CI checks the shell
+features against the built bundle on ubuntu-latest but cannot open a webview
+window.
 
 Feature switches of `sb-shell-laptop` (`apps/laptop/src-tauri/Cargo.toml`):
 
 | Command | What you get |
 |---|---|
-| `--features shell,ble` | the release build: window + BLE trainer (btleplug) |
-| `--features shell,sim` | window + deterministic simulator, no radio — a device-free run |
+| `--features shell,ble,custom-protocol` | the release build: window + BLE trainer (btleplug), embedded `ui/dist` (plain cargo; `cargo tauri build` adds `custom-protocol` itself) |
+| `--features shell,ble` | window + BLE trainer, but the window still loads `devUrl` — a dev build, not shippable |
+| `--features shell,sim` | window + deterministic simulator, no radio — a device-free run (plain cargo: add `custom-protocol`) |
 | `--features shell` | window only; every trainer call reports `Unavailable` |
 | no features | no window at all: builds and prints a note, which is what `cargo test` uses |
 
@@ -261,9 +273,11 @@ architecture note is [ADR-0017](docs/architecture/adr/0017-workout-template-file
      tag, `scripts/release-notes.py`) in one commit;
   3. commits `chore(release): vX.Y.Z`, tags that commit `vX.Y.Z` and pushes
      `main` and the tag;
-  4. builds the Tauri app in release mode (`--features shell,ble`) on Ubuntu,
-     packages `statsbiker-<version>-linux-x86_64.tar.gz` plus its `.sha256`,
-     and checks that the packaged binary's `--version` names the tag's version;
+  4. builds the Tauri app in release mode (`--features shell,ble,custom-protocol`,
+     so the window embeds `ui/dist` and does not ask for a dev server) on
+     Ubuntu, packages `statsbiker-<version>-linux-x86_64.tar.gz` plus its
+     `.sha256`, and checks that the packaged binary's `--version` names the
+     tag's version;
   5. publishes the GitHub Release `vX.Y.Z` with those files and the generated
      notes.
 - **Dispatch inputs:** `bump` (`patch` default, `minor`, `major`), `version`

@@ -19,6 +19,14 @@ sim = ["dep:sb-adapter-sim"]
 # Direct BLE, carried into the shell from the adapter. Opt-in, so the default
 # build and the `sim` build never compile the radio stack (PLT-18, NFR-56).
 ble = ["dep:sb-adapter-ble", "sb-adapter-ble/ble"]
+# Tauri's convention feature: build the window for production, not dev.
+# `tauri::is_dev()` is `!cfg!(feature = "custom-protocol")` and tauri-codegen
+# sets `dev` from the same feature; while dev, `build.devUrl`
+# (http://localhost:5173) wins over `build.frontendDist` (the embedded
+# ui/dist). Without it a release binary opens a white window on a connection
+# refused. `cargo tauri build` turns the tauri feature on by itself; a plain
+# `cargo build --release` has to pass this one.
+custom-protocol = ["tauri/custom-protocol"]
 
 [dependencies]
 sb-domain = { workspace = true }
