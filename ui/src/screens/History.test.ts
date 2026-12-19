@@ -732,6 +732,146 @@ describe("history read states and wide placeholder", () => {
     expect(screen?.querySelector("sb-screen-header-phone")).toBeNull();
     expect(screen?.querySelector("sb-tab-bar")).toBeNull();
   });
+
+  it("ignores an update() delivered when no history screen is mounted", async () => {
+    History.unmount();
+    expect(() => History.update({ rides: [], workouts: [], matchedCount: 0 })).not.toThrow();
+  });
+});
+
+describe("history interaction edges", () => {
+  it("exposes the filter, sheet and confirmation state on the screen", async () => {
+    setTransport(historyTransport(historyDto()).transport);
+    const { screen } = mountHistory();
+    await flush();
+
+    expect(screen.error).toBeNull();
+    expect(screen.range).toBe("30d");
+    expect(screen.workoutId).toBeNull();
+    expect(screen.menuOpen).toBe(false);
+    expect(screen.sheetOpen).toBe(false);
+    expect(screen.pendingDeleteRideId).toBeNull();
+    expect(screen.narrowed).toBe(false);
+
+    await openSheet(screen, "ride-dec-02");
+    expect(screen.sheetOpen).toBe(true);
+
+    click(screen.querySelector(".sb-screen-history__sheet-row"));
+    await flush();
+    expect(screen.sheetOpen).toBe(false);
+    expect(screen.pendingDeleteRideId).toBe("ride-dec-02");
+  });
+
+  it("closes the template listbox without querying when the same template is chosen", async () => {
+    const stub = historyTransport(historyDto());
+    setTransport(stub.transport);
+    const { screen } = mountHistory();
+    await flush();
+    const before = historyCalls(stub.calls).length;
+
+    click(screen.querySelector(".sb-screen-history__chip"));
+    await flush();
+    expect(screen.menuOpen).toBe(true);
+    click(screen.querySelector(".sb-screen-history__template-option[data-workout-id='']"));
+    await flush();
+
+    expect(screen.menuOpen).toBe(false);
+    expect(historyCalls(stub.calls)).toHaveLength(before);
+  });
+
+  it("cancels a long press released before the threshold and suppresses the click after one", async () => {
+    setTransport(historyTransport(historyDto()).transport);
+    const { screen, actions } = mountHistory();
+    await flush();
+    vi.useFakeTimers();
+
+    const row = rows(screen)[0] as HTMLButtonElement;
+    row.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(200);
+    row.dispatchEvent(new Event("pointerup", { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(600);
+    await flush();
+    expect(screen.querySelector(".sb-screen-history__sheet-layer")).toBeNull();
+
+    // A held press opens the sheet and the click that follows it does not
+    // open the ride as well.
+    row.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    await vi.advanceTimersByTimeAsync(500);
+    await flush();
+    expect(screen.querySelector(".sb-screen-history__sheet-layer")).not.toBeNull();
+    click(rows(screen)[0]);
+    await flush();
+    expect(actions.filter((action) => action.name === HISTORY_ACTIONS.openRide)).toHaveLength(0);
+    expect(screen.querySelector(".sb-screen-history__sheet-layer")).not.toBeNull();
+    vi.useRealTimers();
+  });
+
+  it("closes the sheet and cancels the confirmation on Escape; other keys and events are inert", async () => {
+    const stub = historyTransport(historyDto());
+    setTransport(stub.transport);
+    const { screen } = mountHistory();
+    await flush();
+    const queriesAtStart = historyCalls(stub.calls).length;
+
+    await openSheet(screen, "ride-dec-02");
+    screen.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await flush();
+    expect(screen.sheetOpen).toBe(true);
+    screen.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flush();
+    expect(screen.sheetOpen).toBe(false);
+
+    await openSheet(screen, "ride-dec-02");
+    click(screen.querySelector(".sb-screen-history__sheet-row"));
+    await flush();
+    screen.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+
+    // A contextmenu and a pointerdown that do not land on a row do nothing.
+    screen.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    screen.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    // An sb-action from a child with no detail and an unknown action name
+    // leaves the screen as it is.
+    screen.querySelector("sb-segmented-control")?.dispatchEvent(
+      new CustomEvent("sb-action", { bubbles: true })
+    );
+    screen.querySelector("sb-segmented-control")?.dispatchEvent(
+      new CustomEvent("sb-action", { bubbles: true, detail: { name: "back" } })
+    );
+    await flush();
+    expect(screen.sheetOpen).toBe(false);
+    expect(historyCalls(stub.calls)).toHaveLength(queriesAtStart);
+  });
+
+  it("drops a late answer that lands after the screen was unmounted", async () => {
+    const resolvers: Array<(value: HistoryDto) => void> = [];
+    const transport: Transport = (command) => {
+      if (command !== "ride_history") {
+        return Promise.reject({ message: "unexpected", retryable: false });
+      }
+      return new Promise<HistoryDto>((resolve) => {
+        resolvers.push(resolve);
+      });
+    };
+    setTransport(transport);
+    const { screen } = mountHistory();
+    await flush();
+
+    History.unmount();
+    resolvers[0]?.(historyDto());
+    await flush();
+    expect(screen.isConnected).toBe(false);
+    expect(screen.dto).toBeNull();
+  });
+
+  it("formats nothing for a non-finite epoch", () => {
+    expect(formatHistoryWhen(Number.NaN)).toBe("");
+    expect(formatHistoryMonth(Number.POSITIVE_INFINITY)).toBe("");
+    expect(formatHistorySheetLine(ride({ startedAtEpochMs: Number.NaN }))).toBe(
+      " · Sweet Spot 3 × 20 · 1:04:12"
+    );
+  });
 });
 
 describe("history formatting helpers", () => {

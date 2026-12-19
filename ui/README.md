@@ -1838,7 +1838,8 @@ routing, six-width gate on all three placeholder routes).
 `src/screens/History.ts` + `History.css` replace the shared placeholder on the
 compact/medium composition of the `history` route (the wide body stays the
 empty placeholder — L12 History is UI-26; `RideDetail` and `Settings` still
-delegate to `screens/placeholder.ts`). Drawn after `13 History`,
+delegate to `screens/placeholder.ts`, whose now-unused `tab` option and
+`.sb-screen-history` rule went with History). Drawn after `13 History`,
 `DSN-06 · Rides filtered — phone`, `DSN-06 · No rides match — phone` and
 `DSN-06 · Ride actions — phone`, with the 2026-12-19 Penpot pass
 (`cmp / history-row`, the rebuilt `cmp / tab-bar`).
