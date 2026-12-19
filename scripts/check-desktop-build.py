@@ -26,6 +26,11 @@ the Vite config, the workflows and the docs as text and fails when:
      (http://localhost:5173) instead of the embedded `ui/dist` and opens a
      white window (v0.1.0). `cargo tauri build` enables it itself; the
      plain-cargo release path does not.
+  7. `app.withGlobalTauri` is no longer `true`. The UI's only Tauri transport
+     (`ui/src/ipc.ts`) reads `window.__TAURI__`, and Tauri v2 injects that
+     global only when `app.withGlobalTauri` is true (default false). Without
+     it the app starts into the error state "Could not reach the app shell"
+     (v0.1.2, issue #157).
 
     python3 scripts/check-desktop-build.py
     python3 scripts/check-desktop-build.py --self-test
@@ -161,6 +166,15 @@ def check_config(conf: dict[str, Any], errors: list[str]) -> None:
         errors.append(
             f"tauri.conf.json: identifier must stay {APP_IDENTIFIER!r} "
             "(the operator-fixed app identifier)"
+        )
+
+    app = conf.get("app")
+    if not isinstance(app, dict) or app.get("withGlobalTauri") is not True:
+        errors.append(
+            "tauri.conf.json: app.withGlobalTauri must be true — ui/src/ipc.ts reads "
+            "window.__TAURI__, which Tauri v2 only injects with withGlobalTauri (default "
+            "false); without it the app starts into the \"Could not reach the app shell\" "
+            "error state (issue #157)"
         )
 
     bundle = conf.get("bundle")
@@ -352,6 +366,7 @@ def valid_sources() -> dict[str, Any]:
                 "beforeBuildCommand": {"script": "npm ci && npm run build", "cwd": UI_DIR_REL},
                 "features": ["shell"],
             },
+            "app": {"withGlobalTauri": True},
             "bundle": {"active": False},
         },
         "vite": (
@@ -469,6 +484,16 @@ def self_test() -> list[str]:
         "bundle.active",
     )
     plant(
+        "withGlobalTauri removed",
+        lambda s: s["conf"].__setitem__("app", {}),
+        "withGlobalTauri",
+    )
+    plant(
+        "withGlobalTauri false",
+        lambda s: s["conf"]["app"].__setitem__("withGlobalTauri", False),
+        "withGlobalTauri",
+    )
+    plant(
         "vite port no longer matches devUrl",
         lambda s: s.__setitem__("vite", s["vite"].replace("port: 5173", "port: 1420")),
         "server.port",
@@ -563,7 +588,7 @@ def main(argv: list[str]) -> int:
                 print(f"FAIL  check-desktop-build --self-test: {failure}")
             return 1
         print(
-            "PASS  check-desktop-build --self-test: 21 planted faults caught, clean fixture accepted"
+            "PASS  check-desktop-build --self-test: 23 planted faults caught, clean fixture accepted"
         )
         return 0
 
@@ -613,8 +638,8 @@ def main(argv: list[str]) -> int:
         return 1
     print(
         "PASS  check-desktop-build: tauri.conf.json frontendDist -> ui/dist, devUrl 5173 with "
-        "Vite strictPort, hooks + dev/build commands, bundle.active false, shell matrix and "
-        "the one ui/dist bundle path agree"
+        "Vite strictPort, hooks + dev/build commands, app.withGlobalTauri true, "
+        "bundle.active false, shell matrix and the one ui/dist bundle path agree"
     )
     return 0
 
