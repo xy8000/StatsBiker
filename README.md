@@ -291,6 +291,44 @@ architecture note is [ADR-0017](docs/architecture/adr/0017-workout-template-file
   and `scripts/release-notes.py --self-test` run in the `design` job of
   `.github/workflows/ci.yml` on every pull request.
 
+## Coverage
+
+The **80 % line coverage** gate runs inside GitHub Actions itself. The
+`coverage` job of [`.github/workflows/ci.yml`](.github/workflows/ci.yml) measures the Rust
+workspace and the UI, then
+[`scripts/check-coverage.py`](scripts/check-coverage.py) sums the `LH`/`LF`
+line records of both LCOV reports and **fails the job below 80.0 % total line
+coverage** (worst files are printed so the gap is actionable):
+
+- **Rust** — the same workspace test set as `cargo test --workspace`:
+  `cargo llvm-cov --workspace --lcov --output-path lcov-rust.info`
+  (`llvm-tools-preview` via `dtolnay/rust-toolchain`, `cargo-llvm-cov` via
+  `taiki-e/install-action`).
+- **UI** — `npm run coverage` in `ui/` (`vitest run --coverage`, v8 provider,
+  `@vitest/coverage-v8`, see `ui/vite.config.ts`) writes
+  `ui/coverage/lcov.info` with repo-relative `ui/src/...` paths.
+- **Exclusions** are explicit and minimal: only generated files
+  (`ui/src/ipc.generated.ts`, `ui/src/version.generated.ts`,
+  `ui/src/theme/*.generated.css`) — no product code. Records outside the
+  listed roots (`crates/`, `apps/`, `ui/src/`) are ignored, and tests are
+  never weakened to reach the number.
+- **Locally:** `cargo llvm-cov --workspace --lcov --output-path lcov-rust.info`
+  (requires `cargo install cargo-llvm-cov`), `cd ui && npm ci && npm run
+  coverage`, then
+  `python3 scripts/check-coverage.py --min 80 lcov-rust.info ui/coverage/lcov.info`
+  (`--self-test` plants the fixtures). The gate is repeated in the `design`
+  job's self-test.
+- **Reporting:** the same job uploads both gated LCOV reports to
+  [Coveralls](https://coveralls.io/) (`coverallsapp/github-action@v2`,
+  `files: lcov-rust.info ui/coverage/lcov.info`) for history, dashboards and
+  PR comments. Coveralls is the reporting side only — the hard **80 % gate**
+  is the `check-coverage.py` step before it, and the public repo needs no
+  `COVERALLS_REPO_TOKEN` secret (the action uses the built-in
+  `GITHUB_TOKEN`).
+- **Rejected routes:** PRs #128 (Codecov) and #129 (SonarCloud coverage) were
+  closed — the coverage gate lives in the workflow itself. SonarCloud's
+  automatic analysis stays as it is; it is not used for coverage.
+
 ## Deliberately out of scope
 
 Maps, routes, 3D worlds, racing, social feeds. See
