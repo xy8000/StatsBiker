@@ -33,4 +33,11 @@ ts-rs = "12"
 btleplug = "0.13"
 tokio = { version = "1", features = ["rt-multi-thread", "time", "macros"] }
 tauri = { version = "2", default-features = false }
+# The native OS save dialog of the export flow (Q32 = c, BE-38). Used only by
+# the laptop shell behind its `shell` feature; listed in scripts/arch-rules.py
+# and docs/architecture/README.md since the plan commit.
+tauri-plugin-dialog = "2"
 rusqlite = { version = "0.37", features = ["bundled"] }
+rustyfit = "0.11"
+embedded-io = "0.7"
+fitparser = "0.12"

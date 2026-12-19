@@ -49,7 +49,8 @@ pub use execution::{
     resume_execution,
 };
 pub use export::{
-    ExportLap, ExportModel, ExportPoint, ExportRow, ExportSnapshot, SourceChange, ride_export,
+    ExportFormat, ExportLap, ExportModel, ExportPoint, ExportRow, ExportSnapshot, ExportStamp,
+    SourceChange, ride_export,
 };
 pub use fault::{
     AUTO_ACK_DEADLINE_MS, FaultContext, FaultDetection, FaultEvent, FaultMonitor, FaultResolution,

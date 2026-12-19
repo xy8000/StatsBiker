@@ -15,12 +15,13 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use sb_app::{
-    Capabilities, LibraryListing, LiveReadout, PlannedRow, PreRideView, READ_ONLY_TRAINER_REASON,
-    RepeatControl, RideSignal, SessionSnapshot, WorkoutLibrary, WorkoutRow,
+    Capabilities, ExportPreview, HistoryListing, HistoryRide, HistoryWorkout, LibraryListing,
+    LiveReadout, PlannedRow, PreRideView, READ_ONLY_TRAINER_REASON, RepeatControl, RideDetail,
+    RideSignal, SessionSnapshot, WorkoutLibrary, WorkoutRow,
 };
 use sb_domain::{
-    Block, DeviceRole, Plan, RideDevice, RideSummary, Target, TargetSpec, TemplatePart, Watt,
-    WorkoutId, WorkoutTemplate, Zone, zone_of_permille,
+    Block, DeviceRole, ExportFormat, Plan, RideDevice, RideSummary, Target, TargetSpec,
+    TemplatePart, Watt, WorkoutId, WorkoutTemplate, Zone, zone_of_permille,
 };
 
 /// One row the live view plots (W2). Numeric fields are optional because a
@@ -1222,12 +1223,26 @@ pub fn summary_dto(summary: &RideSummary) -> SummaryDto {
         zone_model: summary.zone_model.clone(),
         plan_checksum: summary.plan_checksum.map(|checksum| checksum.to_string()),
         // The resolved export series length comes from BE-31's export model
-        // and is filled by BE-35's ride-detail mapper; the live summary
-        // carries no export.
+        // and is filled by the ride-detail mapper (`ride_detail_dto`, BE-35);
+        // the live summary carries no export.
         sample_count: 0,
         // Q35 = b: the live summary shows no HR-zone time; BE-40 fills the
         // five bands for ride_detail only.
         hr_zone_times: Vec::new(),
+    }
+}
+
+/// The ride detail's [`SummaryDto`] (RC-05, DATA-04, BE-35): the same mapping
+/// as the live `summary` — every snapshot value of the ride's own header, the
+/// executed plan's `workoutName` and the stored plan's interval table — plus
+/// the resolved export series length `sampleCount` from BE-31's export model
+/// (`RideDetail.sample_count`), so the detail and the export contents line
+/// print the same count. The live `summary`/`ride_summary` keep
+/// `sampleCount: 0` and carry no export.
+pub fn ride_detail_dto(detail: &RideDetail) -> SummaryDto {
+    SummaryDto {
+        sample_count: detail.sample_count,
+        ..summary_dto(&detail.summary)
     }
 }
 
@@ -1340,6 +1355,61 @@ pub struct ExportResultDto {
     /// The full path actually written — the path the athlete chose in the OS
     /// save dialog; UI-29's written state names it.
     pub place: String,
+}
+
+impl From<ExportFormat> for ExportFormatDto {
+    fn from(format: ExportFormat) -> Self {
+        match format {
+            ExportFormat::Fit => Self::Fit,
+            ExportFormat::Tcx => Self::Tcx,
+            ExportFormat::Csv => Self::Csv,
+        }
+    }
+}
+
+impl From<ExportFormatDto> for ExportFormat {
+    fn from(format: ExportFormatDto) -> Self {
+        match format {
+            ExportFormatDto::Fit => Self::Fit,
+            ExportFormatDto::Tcx => Self::Tcx,
+            ExportFormatDto::Csv => Self::Csv,
+        }
+    }
+}
+
+/// The export choice state's [`ExportPreviewDto`] (RC-05, BE-38): the export
+/// use case's preview — the export model's own numbers and the core's
+/// suggested file name — mapped to the contract the UI reads.
+pub fn export_preview_dto(preview: &ExportPreview) -> ExportPreviewDto {
+    ExportPreviewDto {
+        format: preview.format.into(),
+        duration_ms: preview.duration_ms,
+        sample_count: preview.sample_count,
+        interval_count: preview.interval_count,
+        ftp_w: preview.ftp_w,
+        max_hr_bpm: preview.max_hr_bpm,
+        suggested_file_name: preview.suggested_file_name.clone(),
+    }
+}
+
+/// The written-state [`ExportResultDto`] (RC-05, BE-38): what `export_ride`
+/// wrote — the format, the file's name (the last component of `place`), its
+/// size in bytes, the resolved export series length (equal to the preview's
+/// `sampleCount`) and the full path written.
+pub fn export_result_dto(
+    format: ExportFormat,
+    file_name: &str,
+    byte_count: u64,
+    sample_count: usize,
+    place: &str,
+) -> ExportResultDto {
+    ExportResultDto {
+        format: format.into(),
+        file_name: file_name.to_owned(),
+        byte_count,
+        sample_count,
+        place: place.to_owned(),
+    }
 }
 
 // --- Athlete settings: max HR and the five HR zones (RC-06, ANA-12) --------
@@ -2028,4 +2098,44 @@ pub struct DeleteRideResultDto {
     /// `deleted_at_ms`) — UI-25/UI-27 use it as the confirmation of the
     /// deletion and drop the row from their list.
     pub deleted_at_epoch_ms: i64,
+}
+
+/// The history use case's answer (BE-34 use case, BE-35 command) mapped into
+/// the RC-04 contract: one [`HistoryRideDto`] per finalised ride in the
+/// query's sort order, the distinct templates for the chip, and
+/// `matchedCount = rides.len()`. Every field is copied from the use case
+/// unchanged — the core already applied the window, the template filter and
+/// the sort, and the ride's own sync word (`localOnly`) is the port's.
+pub fn history_dto(listing: &HistoryListing) -> HistoryDto {
+    HistoryDto {
+        rides: listing.rides.iter().map(history_ride_dto).collect(),
+        workouts: listing.workouts.iter().map(history_workout_dto).collect(),
+        matched_count: listing.matched_count(),
+    }
+}
+
+fn history_ride_dto(ride: &HistoryRide) -> HistoryRideDto {
+    HistoryRideDto {
+        ride_id: ride.ride_id.as_str().to_owned(),
+        started_at_epoch_ms: i64::try_from(ride.started_at_epoch_ms).unwrap_or(i64::MAX),
+        workout_id: ride
+            .workout_id
+            .as_ref()
+            .map(|workout_id| workout_id.as_str().to_owned()),
+        workout_name: ride.workout_name.clone(),
+        duration_ms: i64::try_from(ride.duration_ms).unwrap_or(i64::MAX),
+        work_kj: ride.work_kj,
+        avg_power_w: ride.avg_power_w.map(|watts| watts.value()),
+        sync_state: ride.sync_state.word(),
+        free_ride: ride.free_ride,
+        has_plan: ride.has_plan,
+        merged_from: ride.merged_from.clone(),
+    }
+}
+
+fn history_workout_dto(workout: &HistoryWorkout) -> HistoryWorkoutDto {
+    HistoryWorkoutDto {
+        workout_id: workout.workout_id.as_str().to_owned(),
+        workout_name: workout.workout_name.clone(),
+    }
 }
