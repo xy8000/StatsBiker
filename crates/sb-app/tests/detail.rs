@@ -98,11 +98,12 @@ fn seed_planned(log: &mut InMemoryLog, id: &str) -> RideId {
 #[test]
 fn only_a_finalised_ride_has_a_detail() {
     let mut log = InMemoryLog::default();
-    let unknown = ride_detail(&log, "ride-missing").expect_err("an unknown ride has no detail");
+    let unknown =
+        ride_detail(&log, &log, "ride-missing").expect_err("an unknown ride has no detail");
     assert!(matches!(unknown, AppError::RideNotFound(ref id) if id == "ride-missing"));
     assert!(!unknown.is_retryable(), "an unknown ride is not retryable");
 
-    let empty = ride_detail(&log, "  ").expect_err("an empty id is refused");
+    let empty = ride_detail(&log, &log, "  ").expect_err("an empty id is refused");
     assert!(!empty.is_retryable());
 
     // Opened, ended, but not finalised: no finalisation index row.
@@ -127,12 +128,12 @@ fn only_a_finalised_ride_has_a_detail() {
     )
     .unwrap();
     let unfinished =
-        ride_detail(&log, ride.as_str()).expect_err("an unfinalised ride has no detail");
+        ride_detail(&log, &log, ride.as_str()).expect_err("an unfinalised ride has no detail");
     assert!(matches!(unfinished, AppError::RideNotFound(_)));
     assert!(!unfinished.is_retryable());
 
     log.finalise(&ride).unwrap();
-    let detail = ride_detail(&log, ride.as_str()).expect("a finalised ride answers");
+    let detail = ride_detail(&log, &log, ride.as_str()).expect("a finalised ride answers");
     assert_eq!(detail.summary.ride_id.as_str(), ride.as_str());
     assert!(detail.summary.finalised);
 }
@@ -143,7 +144,7 @@ fn the_detail_uses_the_stored_plan_and_counts_the_resolved_export_series() {
     let ride = seed_planned(&mut log, "ride-225");
     let record = log.read_record(&ride).unwrap().unwrap();
 
-    let detail = ride_detail(&log, ride.as_str()).unwrap();
+    let detail = ride_detail(&log, &log, ride.as_str()).unwrap();
     assert_eq!(
         detail.summary,
         summarize_ride(&record, None, true),
@@ -205,7 +206,7 @@ fn a_plan_less_and_a_free_ride_detail_without_intervals_or_workout_name() {
     .unwrap();
     log.finalise(&legacy).unwrap();
 
-    let detail = ride_detail(&log, legacy.as_str()).unwrap();
+    let detail = ride_detail(&log, &log, legacy.as_str()).unwrap();
     assert!(
         detail.summary.intervals.is_empty(),
         "Q31 = a: no interval table"
@@ -235,7 +236,7 @@ fn a_plan_less_and_a_free_ride_detail_without_intervals_or_workout_name() {
     .unwrap();
     log.finalise(&free).unwrap();
 
-    let detail = ride_detail(&log, free.as_str()).unwrap();
+    let detail = ride_detail(&log, &log, free.as_str()).unwrap();
     assert!(detail.summary.free_ride);
     assert!(detail.summary.intervals.is_empty());
     assert!(detail.summary.zones.is_empty());

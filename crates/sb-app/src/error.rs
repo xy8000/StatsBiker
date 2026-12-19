@@ -82,6 +82,17 @@ pub enum AppError {
     /// get the same non-retryable answer, never a half summary.
     #[error("no finalised ride with id {0}")]
     RideNotFound(String),
+
+    /// A duplicate merge was refused by the use case before reaching the
+    /// store (DATA-07, BE-41): the same ride named as primary and duplicate.
+    #[error("cannot merge a ride: {reason}")]
+    MergeRefused { reason: &'static str },
+
+    /// An explicit delete was refused by the use case before reaching the
+    /// store (DATA-09, BE-42): a ride is deleted only after the explicit
+    /// confirmation (Q29 = a, NFR-15).
+    #[error("cannot delete the ride: {reason}")]
+    DeleteRefused { reason: &'static str },
 }
 
 impl AppError {
@@ -103,7 +114,9 @@ impl AppError {
             | AppError::NotAFreeRide
             | AppError::UnfinishedRide(_)
             | AppError::NoUnfinishedRide
-            | AppError::RideNotFound(_) => false,
+            | AppError::RideNotFound(_)
+            | AppError::MergeRefused { .. }
+            | AppError::DeleteRefused { .. } => false,
         }
     }
 }

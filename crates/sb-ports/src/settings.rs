@@ -4,10 +4,13 @@
 //! readable and writable with no other device present: the base FTP (with the
 //! WKT-16 flag that it is still the 200 W default), the stored start scale
 //! `n0` (WKT-19, additive percent offset), the remembered control mode
-//! (WKT-17), the three audio categories (WKT-21) and the athlete's max HR with
-//! its source (`Option<MaxHr>`, ANA-12, BE-39). Max HR has **no default**:
-//! a fresh store reads `None` until the athlete enters one or estimates it
-//! from age, and every patch that does not name it keeps the stored pair.
+//! (WKT-17), the three audio categories (WKT-21), the athlete's max HR with
+//! its source (`Option<MaxHr>`, ANA-12, BE-39) and the retention policy
+//! (`RetentionPolicy`, DATA-09, BE-42 — `keepForever` on a fresh store).
+//! Max HR has **no default**: a fresh store reads `None` until the athlete
+//! enters one or estimates it from age, and every patch that does not name it
+//! keeps the stored pair; the same holds for the retention policy: a patch
+//! that does not name it keeps the stored word.
 //!
 //! **Transaction boundary (NFR-32, NFR-33).** One [`SettingsPort::save`] call
 //! is one unit of work: the adapter writes every field of the patch in a
@@ -47,6 +50,67 @@ impl Default for AudioCategories {
     }
 }
 
+/// The retention policy of DATA-09 (Q29 = a, BE-42): the words `keepForever`
+/// (the default — nothing is ever deleted automatically, NFR-15),
+/// `months12` and `months6`, stored as the same camelCase string literals the
+/// RC-07 contract carries. No other value is admitted by the settings table's
+/// CHECK or by [`RetentionPolicy::parse`].
+///
+/// The policy is **a setting, not an action**: storing `months12` or
+/// `months6` deletes nothing. The eligible rides are counted by
+/// [`crate::RetentionPort::retention_preview`] and only an explicit,
+/// confirmed `delete_ride` on each ride removes rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum RetentionPolicy {
+    /// Keep the raw log forever — the fresh-store default (NFR-15).
+    #[default]
+    KeepForever,
+    /// Rides older than 12 calendar months are eligible.
+    Months12,
+    /// Rides older than 6 calendar months are eligible.
+    Months6,
+}
+
+impl RetentionPolicy {
+    /// The three policies in the order the settings route offers them
+    /// (UI-31): `Keep raw forever`, `12 months`, `6 months`.
+    pub const ALL: [RetentionPolicy; 3] = [
+        RetentionPolicy::KeepForever,
+        RetentionPolicy::Months12,
+        RetentionPolicy::Months6,
+    ];
+
+    /// The wire/storage word (RC-07): `keepForever`, `months12` or `months6`.
+    pub const fn word(self) -> &'static str {
+        match self {
+            RetentionPolicy::KeepForever => "keepForever",
+            RetentionPolicy::Months12 => "months12",
+            RetentionPolicy::Months6 => "months6",
+        }
+    }
+
+    /// Parse the stored/wire word back; any other value is `None` (a corrupt
+    /// stored row is a loud [`PortError::Store`], never a silent default).
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "keepForever" => Some(RetentionPolicy::KeepForever),
+            "months12" => Some(RetentionPolicy::Months12),
+            "months6" => Some(RetentionPolicy::Months6),
+            _ => None,
+        }
+    }
+
+    /// The age window of the policy in calendar months; `None` for
+    /// `keepForever`, which never makes a ride eligible.
+    pub const fn months(self) -> Option<u32> {
+        match self {
+            RetentionPolicy::KeepForever => None,
+            RetentionPolicy::Months12 => Some(12),
+            RetentionPolicy::Months6 => Some(6),
+        }
+    }
+}
+
 /// The athlete's stored values as one record (PLT-17).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AthleteSettings {
@@ -64,12 +128,15 @@ pub struct AthleteSettings {
     /// The athlete's max HR and where it came from (ANA-12, BE-39): `None` on
     /// a fresh store — there is no default.
     pub max_hr: Option<MaxHr>,
+    /// The durable retention policy (DATA-09, Q29 = a, BE-42): `keepForever`
+    /// on a fresh store — nothing is ever deleted automatically (NFR-15).
+    pub retention_policy: RetentionPolicy,
 }
 
 impl Default for AthleteSettings {
-    /// The fresh-store defaults of WKT-16, WKT-17, WKT-19 and WKT-21: FTP
-    /// 200 W flagged as default, start scale 100 % (`n0 = 0`), mode ERG, all
-    /// three audio categories on.
+    /// The fresh-store defaults of WKT-16, WKT-17, WKT-19, WKT-21 and DATA-09:
+    /// FTP 200 W flagged as default, start scale 100 % (`n0 = 0`), mode ERG,
+    /// all three audio categories on, retention `keepForever`.
     fn default() -> Self {
         Self {
             ftp_w: Watt::saturating(200),
@@ -78,6 +145,7 @@ impl Default for AthleteSettings {
             control_mode: ControlMode::Erg,
             audio_categories: AudioCategories::ALL_ON,
             max_hr: None,
+            retention_policy: RetentionPolicy::KeepForever,
         }
     }
 }
@@ -85,7 +153,8 @@ impl Default for AthleteSettings {
 /// A partial write: `None` leaves the stored value untouched. Writing `ftp_w`
 /// clears `ftp_is_default` (WKT-16); writing `max_hr` stores the value and its
 /// source together (ANA-12, BE-39), a patch that leaves it `None` keeps the
-/// stored max HR.
+/// stored max HR; writing `retention_policy` stores the policy durably
+/// (DATA-09, BE-42) and deletes nothing (NFR-15).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SettingsPatch {
     pub ftp_w: Option<Watt>,
@@ -93,6 +162,7 @@ pub struct SettingsPatch {
     pub control_mode: Option<ControlMode>,
     pub audio_categories: Option<AudioCategories>,
     pub max_hr: Option<MaxHr>,
+    pub retention_policy: Option<RetentionPolicy>,
 }
 
 pub trait SettingsPort {
