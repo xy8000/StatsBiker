@@ -6,7 +6,9 @@
 //! every UPDATE and DELETE — and one `RideLogPort::append`, `open_ride` or
 //! `append_intervention` call is one SQLite transaction that returns after
 //! commit (`synchronous = FULL`). `finalise` records the ride in the
-//! insert-only `ride_finalisations` table (migration 13, BE-27) once and
+//! insert-only `ride_finalisations` table (migration 13, BE-27) once and,
+//! when the header carries a max HR, writes the five `ride_hr_zone_times`
+//! rows of Q35 = b (migration 16, BE-39) in the same transaction;
 //! `unfinished_ride` is the newest header without such a row. A corrupt or
 //! future-versioned header is a loud [`PortError::Store`], never a silent read.
 
@@ -15,24 +17,32 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use sb_domain::{
     Block, CADENCE_MAX_RPM, CADENCE_MIN_RPM, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole,
-    EndedBy, GapCause, InterventionKind, MAX_REPEATS, MIN_REPEATS, Metric, Millis, Plan,
-    PlanChecksum, RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap, RideHeader, RideId,
-    RideIntervention, RidePlanSnapshot, RideRecord, SCALE_MAX_N, SCALE_MIN_N, SCALE_STEP_MAX_D,
-    SCALE_STEP_MIN_D, Sample, SegmentKind, SourceId, StartModeSource, Target, TargetSpec, Watt,
-    WorkoutId, summarize_ride,
+    EndedBy, GapCause, HrSample, HrZoneTime, InterventionKind, MAX_REPEATS, MIN_REPEATS,
+    MaxHrSource, Metric, Millis, Plan, PlanChecksum, RIDE_RECORD_SCHEMA_VERSION, RideDevice,
+    RideGap, RideHeader, RideId, RideIntervention, RidePlanSnapshot, RideRecord, SCALE_MAX_N,
+    SCALE_MIN_N, SCALE_STEP_MAX_D, SCALE_STEP_MIN_D, Sample, SegmentKind, SourceId,
+    StartModeSource, Target, TargetSpec, Watt, WorkoutId, ride_export, ride_hr_zone_times,
+    summarize_ride,
 };
 use sb_ports::{Committed, Finalised, PortError, RideLogPort};
 
 use crate::db::{SqliteStore, db_error};
 
 const SELECT_HEADER: &str = "SELECT ride_id, schema_version, started_at_ms, base_ftp_w, \
-     start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
+     start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, max_hr_source, \
+     start_mode, start_mode_source, free_ride, plan_checksum FROM ride_headers WHERE ride_id = ?1";
+
+/// The header read of the migration-15 backfill: migration 15 runs before
+/// migration 16 has added the `max_hr_source` column, so a current-schema
+/// SELECT would name a column the database does not have yet.
+const SELECT_HEADER_BEFORE_MIGRATION_16: &str = "SELECT ride_id, schema_version, started_at_ms, \
+     base_ftp_w, start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
      start_mode_source, free_ride, plan_checksum FROM ride_headers WHERE ride_id = ?1";
 
 const INSERT_HEADER: &str = "INSERT INTO ride_headers (ride_id, schema_version, started_at_ms, \
-     base_ftp_w, start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
-     start_mode_source, free_ride, plan_checksum) \
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)";
+     base_ftp_w, start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, max_hr_source, \
+     start_mode, start_mode_source, free_ride, plan_checksum) \
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)";
 
 const INSERT_DEVICE: &str = "INSERT INTO ride_devices (ride_id, ordinal, device_id, device_name) \
      VALUES (?1, ?2, ?3, ?4)";
@@ -79,6 +89,16 @@ const INSERT_FINALISATION: &str = "INSERT INTO ride_finalisations (ride_id, ende
 
 const SELECT_FINALISATION: &str = "SELECT ended_at_ms, duration_ms, work_kj, avg_power_w, \
      finalised_seq, content_hash, finalised_at_ms FROM ride_finalisations WHERE ride_id = ?1";
+
+const INSERT_HR_ZONE_TIME: &str = "INSERT INTO ride_hr_zone_times (ride_id, zone_index, \
+     duration_ms) VALUES (?1, ?2, ?3)";
+
+const SELECT_HR_ZONE_TIMES: &str = "SELECT zone_index, duration_ms FROM ride_hr_zone_times \
+     WHERE ride_id = ?1 ORDER BY zone_index";
+
+const SELECT_FINALISED_RIDES_WITH_MAX_HR: &str = "SELECT h.ride_id, h.max_hr_bpm \
+     FROM ride_headers h JOIN ride_finalisations f ON f.ride_id = h.ride_id \
+     WHERE h.max_hr_bpm IS NOT NULL ORDER BY h.ride_id";
 
 const INSERT_PLAN: &str = "INSERT INTO ride_plans (ride_id, workout_id, workout_name, \
      repeat_count, total_duration_s, plan_checksum) VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
@@ -191,25 +211,56 @@ impl SqliteStore {
             .is_some())
     }
 
-    fn read_header(&self, ride: &RideId) -> Result<Option<RideHeader>, PortError> {
+    /// `with_max_hr_source` is false only inside the migration-15 backfill,
+    /// which runs before migration 16 has added the column.
+    fn read_header_variant(
+        &self,
+        ride: &RideId,
+        with_max_hr_source: bool,
+    ) -> Result<Option<RideHeader>, PortError> {
+        let sql = if with_max_hr_source {
+            SELECT_HEADER
+        } else {
+            SELECT_HEADER_BEFORE_MIGRATION_16
+        };
         let raw = self
             .conn()
-            .query_row(SELECT_HEADER, [ride.as_str()], |row| {
-                Ok(RawHeader {
-                    ride_id: row.get(0)?,
-                    schema_version: row.get(1)?,
-                    started_at_ms: row.get(2)?,
-                    base_ftp_w: row.get(3)?,
-                    start_scale_n: row.get(4)?,
-                    step_count: row.get(5)?,
-                    effective_ftp_w: row.get(6)?,
-                    zone_model: row.get(7)?,
-                    max_hr_bpm: row.get(8)?,
-                    start_mode: row.get(9)?,
-                    start_mode_source: row.get(10)?,
-                    free_ride: row.get(11)?,
-                    plan_checksum: row.get(12)?,
-                })
+            .query_row(sql, [ride.as_str()], |row| {
+                if with_max_hr_source {
+                    Ok(RawHeader {
+                        ride_id: row.get(0)?,
+                        schema_version: row.get(1)?,
+                        started_at_ms: row.get(2)?,
+                        base_ftp_w: row.get(3)?,
+                        start_scale_n: row.get(4)?,
+                        step_count: row.get(5)?,
+                        effective_ftp_w: row.get(6)?,
+                        zone_model: row.get(7)?,
+                        max_hr_bpm: row.get(8)?,
+                        max_hr_source: row.get(9)?,
+                        start_mode: row.get(10)?,
+                        start_mode_source: row.get(11)?,
+                        free_ride: row.get(12)?,
+                        plan_checksum: row.get(13)?,
+                    })
+                } else {
+                    Ok(RawHeader {
+                        ride_id: row.get(0)?,
+                        schema_version: row.get(1)?,
+                        started_at_ms: row.get(2)?,
+                        base_ftp_w: row.get(3)?,
+                        start_scale_n: row.get(4)?,
+                        step_count: row.get(5)?,
+                        effective_ftp_w: row.get(6)?,
+                        zone_model: row.get(7)?,
+                        max_hr_bpm: row.get(8)?,
+                        max_hr_source: None,
+                        start_mode: row.get(9)?,
+                        start_mode_source: row.get(10)?,
+                        free_ride: row.get(11)?,
+                        plan_checksum: row.get(12)?,
+                    })
+                }
             })
             .optional()
             .map_err(db_error)?;
@@ -557,6 +608,7 @@ struct RawHeader {
     effective_ftp_w: i64,
     zone_model: String,
     max_hr_bpm: Option<i64>,
+    max_hr_source: Option<String>,
     start_mode: String,
     start_mode_source: String,
     free_ride: i64,
@@ -586,6 +638,22 @@ impl RawHeader {
             .max_hr_bpm
             .map(|hr| flag_from_i64("max_hr_bpm", hr))
             .transpose()?;
+        // `max_hr_source` is nullable: records written before migration 16
+        // carry none. A source word without a value is corrupt, and a word
+        // outside `measured` / `estimated` is a loud store error.
+        let max_hr_source = match (max_hr_bpm, self.max_hr_source) {
+            (None, None) => None,
+            (Some(_), None) => None,
+            (None, Some(word)) => {
+                return Err(corrupt(
+                    "max_hr_source",
+                    format!("{word:?} without max_hr_bpm"),
+                ));
+            }
+            (Some(_), Some(word)) => {
+                Some(MaxHrSource::parse(&word).ok_or_else(|| corrupt("max_hr_source", &word))?)
+            }
+        };
         let start_mode = ControlMode::parse(&self.start_mode)
             .ok_or_else(|| corrupt("start_mode", &self.start_mode))?;
         let start_mode_source = StartModeSource::parse(&self.start_mode_source)
@@ -612,7 +680,7 @@ impl RawHeader {
             effective_ftp_w,
             zone_model: self.zone_model,
             max_hr_bpm,
-            max_hr_source: None,
+            max_hr_source,
             start_mode,
             start_mode_source,
             free_ride,
@@ -1017,6 +1085,10 @@ fn record_hash(record: &RideRecord) -> String {
     h.u64("effective_ftp", u64::from(header.effective_ftp_w.value()));
     h.str("zone_model", &header.zone_model);
     h.opt_u8("max_hr", header.max_hr_bpm);
+    match header.max_hr_source {
+        Some(source) => h.str("max_hr_source", source.word()),
+        None => h.str("max_hr_source", "-"),
+    }
     h.str("start_mode", header.start_mode.as_str());
     h.str("start_mode_source", header.start_mode_source.as_str());
     h.u64("free_ride", if header.free_ride { 1 } else { 0 });
@@ -1328,6 +1400,7 @@ fn insert_header(tx: &Transaction<'_>, header: &RideHeader) -> Result<(), PortEr
             i64::from(header.effective_ftp_w.value()),
             header.zone_model.as_str(),
             header.max_hr_bpm.map(i64::from),
+            header.max_hr_source.map(MaxHrSource::word),
             header.start_mode.as_str(),
             header.start_mode_source.as_str(),
             if header.free_ride { 1 } else { 0 },
@@ -1605,22 +1678,7 @@ impl RideLogPort for SqliteStore {
     }
 
     fn read_record(&self, ride: &RideId) -> Result<Option<RideRecord>, PortError> {
-        let Some(header) = self.read_header(ride)? else {
-            return Ok(None);
-        };
-        let interventions = self.read_interventions(ride)?;
-        let samples = self.read(ride)?;
-        let gaps = self.read_gaps(ride)?;
-        let connection_log = self.read_connection_log(ride)?;
-        let plan = self.read_plan(ride, &header)?;
-        Ok(Some(RideRecord {
-            header,
-            interventions,
-            samples,
-            gaps,
-            connection_log,
-            plan,
-        }))
+        self.read_record_variant(ride, true)
     }
 
     fn finalisation(&self, ride: &RideId) -> Result<Option<Finalised>, PortError> {
@@ -1645,8 +1703,10 @@ impl RideLogPort for SqliteStore {
             .map(|since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX))
             .unwrap_or(0);
         let row = finalisation_row(&record, now_ms);
+        let zone_times = hr_zone_time_rows(&record)?;
         let tx = self.conn().unchecked_transaction().map_err(db_error)?;
         insert_finalisation(&tx, &row)?;
+        insert_hr_zone_times(&tx, ride, &zone_times)?;
         let stored = read_finalisation(&tx, ride)?.ok_or_else(|| {
             PortError::Store(format!(
                 "ride {ride} has no finalisation row after the insert"
@@ -1654,6 +1714,34 @@ impl RideLogPort for SqliteStore {
         })?;
         tx.commit().map_err(db_error)?;
         Ok(stored)
+    }
+
+    fn hr_zone_times(&self, ride: &RideId) -> Result<Vec<HrZoneTime>, PortError> {
+        let mut stmt = self
+            .conn()
+            .prepare(SELECT_HR_ZONE_TIMES)
+            .map_err(db_error)?;
+        let rows = stmt
+            .query_map([ride.as_str()], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?))
+            })
+            .map_err(db_error)?;
+        let mut times = Vec::new();
+        for row in rows {
+            let (index, duration_ms) = row.map_err(db_error)?;
+            let index = u8::try_from(index)
+                .ok()
+                .filter(|index| (1..=5).contains(index))
+                .ok_or_else(|| corrupt("ride_hr_zone_times.zone_index", index))?;
+            if duration_ms < 0 {
+                return Err(corrupt("ride_hr_zone_times.duration_ms", duration_ms));
+            }
+            if times.iter().any(|time: &HrZoneTime| time.index == index) {
+                return Err(corrupt("ride_hr_zone_times.zone_index", index));
+            }
+            times.push(HrZoneTime { index, duration_ms });
+        }
+        Ok(times)
     }
 }
 
@@ -1692,6 +1780,48 @@ fn insert_finalisation(tx: &Transaction<'_>, row: &Finalised) -> Result<(), Port
         ],
     )
     .map_err(db_error)?;
+    Ok(())
+}
+
+/// The HR-zone rows a ride's first finalise stores (Q35 = b, BE-39): the five
+/// band times of BE-30's `hr_zone_times` over the ride's **resolved**
+/// heart-rate series (the export model's resolved series, BE-31) against the
+/// ride's own stored max HR. A ride without a max HR has no rows; a ride with
+/// a max HR but no resolved heart-rate sample has the five zero-duration rows.
+fn hr_zone_time_rows(record: &RideRecord) -> Result<Vec<HrZoneTime>, PortError> {
+    let Some(max_hr_bpm) = record.header.max_hr_bpm else {
+        return Ok(Vec::new());
+    };
+    let model = ride_export(record);
+    let samples: Vec<HrSample> = model
+        .series(Metric::HeartRate)
+        .iter()
+        .map(|point| {
+            let bpm = u8::try_from(point.value)
+                .map_err(|_| corrupt("export model heart-rate series", point.value))?;
+            Ok(HrSample {
+                at: Millis::from_millis(point.t_ms),
+                bpm,
+            })
+        })
+        .collect::<Result<Vec<_>, PortError>>()?;
+    Ok(ride_hr_zone_times(&samples, Some(u16::from(max_hr_bpm))))
+}
+
+fn insert_hr_zone_times(
+    tx: &Transaction<'_>,
+    ride: &RideId,
+    times: &[HrZoneTime],
+) -> Result<(), PortError> {
+    let mut stmt = tx.prepare(INSERT_HR_ZONE_TIME).map_err(db_error)?;
+    for time in times {
+        stmt.execute(params![
+            ride.as_str(),
+            i64::from(time.index),
+            time.duration_ms
+        ])
+        .map_err(db_error)?;
+    }
     Ok(())
 }
 
@@ -1744,6 +1874,31 @@ fn read_finalisation(conn: &Connection, ride: &RideId) -> Result<Option<Finalise
 }
 
 impl SqliteStore {
+    /// The record reader with the migration-15 variant: `with_max_hr_source`
+    /// false reads the header before migration 16 has added the column.
+    fn read_record_variant(
+        &self,
+        ride: &RideId,
+        with_max_hr_source: bool,
+    ) -> Result<Option<RideRecord>, PortError> {
+        let Some(header) = self.read_header_variant(ride, with_max_hr_source)? else {
+            return Ok(None);
+        };
+        let interventions = self.read_interventions(ride)?;
+        let samples = self.read(ride)?;
+        let gaps = self.read_gaps(ride)?;
+        let connection_log = self.read_connection_log(ride)?;
+        let plan = self.read_plan(ride, &header)?;
+        Ok(Some(RideRecord {
+            header,
+            interventions,
+            samples,
+            gaps,
+            connection_log,
+            plan,
+        }))
+    }
+
     /// The migration-15 backfill (BE-32): one finalisation index row for every
     /// stored ride that carries an `ended_by` intervention, computed from the
     /// stored record with `plan` absent from the caller and the ride's own end
@@ -1765,11 +1920,43 @@ impl SqliteStore {
             let ride =
                 RideId::new(raw.clone()).map_err(|error| corrupt("ride_headers.ride_id", error))?;
             let record = self
-                .read_record(&ride)?
+                .read_record_variant(&ride, false)?
                 .ok_or_else(|| corrupt("ride_headers.ride_id", &raw))?;
             let mut row = finalisation_row(&record, 0);
             row.finalised_at_ms = row.ended_at_ms;
             insert_finalisation(tx, &row)?;
+        }
+        Ok(())
+    }
+
+    /// The migration-16 backfill (BE-39, Q35 = b): for every ride already in
+    /// the finalisation index whose header carries a max HR, writes the five
+    /// `ride_hr_zone_times` rows computed exactly as `finalise` computes them
+    /// (BE-30's band times over the stored record's resolved heart-rate
+    /// series). A ride without a max HR gets no rows. Runs inside the
+    /// migration transaction.
+    pub(crate) fn backfill_hr_zone_times(&self, tx: &Transaction<'_>) -> Result<(), PortError> {
+        let ids: Vec<String> = {
+            let mut stmt = tx
+                .prepare(SELECT_FINALISED_RIDES_WITH_MAX_HR)
+                .map_err(db_error)?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(db_error)?;
+            let mut ids = Vec::new();
+            for row in rows {
+                ids.push(row.map_err(db_error)?);
+            }
+            ids
+        };
+        for raw in ids {
+            let ride =
+                RideId::new(raw.clone()).map_err(|error| corrupt("ride_headers.ride_id", error))?;
+            let record = self
+                .read_record(&ride)?
+                .ok_or_else(|| corrupt("ride_headers.ride_id", &raw))?;
+            let rows = hr_zone_time_rows(&record)?;
+            insert_hr_zone_times(tx, &ride, &rows)?;
         }
         Ok(())
     }

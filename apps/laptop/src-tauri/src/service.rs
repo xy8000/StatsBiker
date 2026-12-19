@@ -204,6 +204,7 @@ fn session_settings(settings: &AthleteSettings, priority: &SourcePriority) -> Se
         .with_control_mode(settings.control_mode)
         .with_audio_notice(settings.audio_categories.notice)
         .with_source_priority(priority.clone())
+        .with_max_hr(settings.max_hr)
 }
 
 impl ShellInner {

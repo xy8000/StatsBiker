@@ -28,7 +28,10 @@
 //! replaces the finalisation marker with the finalisation index history reads
 //! (`ended_at_ms`, `duration_ms`, `work_kj`, `avg_power_w`, `finalised_seq`,
 //! `content_hash`, `finalised_at_ms`), backfilling the ended rides at upgrade
-//! time (BE-32, DATA-02, DATA-03). Each is a new numbered
+//! time (BE-32, DATA-02, DATA-03); migration 16 adds the athlete's max HR and
+//! its source, the ride header's max-HR source and the insert-only
+//! `ride_hr_zone_times` table (BE-39, ANA-12, Q35 = b), backfilling the rows
+//! for finalised rides whose header carries a max HR. Each is a new numbered
 //! `migrations/NNNN_*.sql` file plus an entry in [`MIGRATIONS`]. A shipped
 //! migration is never edited.
 //!
@@ -51,7 +54,9 @@ type MigrationBackfill = fn(&SqliteStore, &rusqlite::Transaction<'_>) -> Result<
 /// schema and cannot run a migration the build did not ship. `backfill` is an
 /// optional Rust step that runs inside the same transaction after the SQL —
 /// migration 15 uses it to compute the finalisation index rows with
-/// `summarize_ride`, which plain SQL cannot do faithfully (BE-32).
+/// `summarize_ride`, which plain SQL cannot do faithfully (BE-32), and
+/// migration 16 to compute the HR-zone times of the rides already finalised
+/// (BE-39, Q35 = b).
 struct Migration {
     version: u32,
     sql: &'static str,
@@ -135,6 +140,11 @@ const MIGRATIONS: &[Migration] = &[
         version: 15,
         sql: include_str!("../migrations/0015_ride_plan_and_finalisation_index.sql"),
         backfill: Some(SqliteStore::backfill_finalisations),
+    },
+    Migration {
+        version: 16,
+        sql: include_str!("../migrations/0016_max_hr_and_hr_zone_times.sql"),
+        backfill: Some(SqliteStore::backfill_hr_zone_times),
     },
 ];
 

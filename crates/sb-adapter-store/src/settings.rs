@@ -1,13 +1,18 @@
-//! The SQLite settings adapter (BE-01, PLT-17, WKT-16, WKT-17, WKT-19, WKT-21).
+//! The SQLite settings adapter (BE-01, PLT-17, WKT-16, WKT-17, WKT-19, WKT-21,
+//! ANA-12, BE-39).
 //!
 //! Reads and writes the single row of the typed `settings` table created by
-//! migration 1. A write is one SQLite transaction and returns only after
-//! commit (NFR-32, NFR-33); reading a value the domain cannot accept — an
-//! out-of-range FTP, an unknown mode word, a flag that is not 0/1 — is a loud
-//! [`PortError::Store`], never a silent default (PLT-09).
+//! migration 1 and extended by migration 16 (the max HR pair). A write is one
+//! SQLite transaction and returns only after commit (NFR-32, NFR-33); reading
+//! a value the domain cannot accept — an out-of-range FTP, an unknown mode
+//! word, a flag that is not 0/1, a corrupt max-HR source word or a half-set
+//! max-HR pair — is a loud [`PortError::Store`], never a silent default
+//! (PLT-09).
 
 use rusqlite::{OptionalExtension, params};
-use sb_domain::{DeviceId, Metric, SCALE_MAX_N, SCALE_MIN_N, SourcePriority, Watt};
+use sb_domain::{
+    DeviceId, MaxHr, MaxHrSource, Metric, SCALE_MAX_N, SCALE_MIN_N, SourcePriority, Watt,
+};
 use sb_ports::{
     AthleteSettings, AudioCategories, ControlMode, PortError, SettingsPatch, SettingsPort,
 };
@@ -15,7 +20,8 @@ use sb_ports::{
 use crate::db::{SqliteStore, db_error};
 
 const SELECT_SETTINGS: &str = "SELECT ftp_w, ftp_is_default, start_scale_n, control_mode, \
-     audio_countdown, audio_workout_end, audio_notice FROM settings WHERE id = 1";
+     audio_countdown, audio_workout_end, audio_notice, max_hr_bpm, max_hr_source \
+     FROM settings WHERE id = 1";
 
 const UPDATE_SETTINGS: &str = "UPDATE settings SET \
      ftp_w = COALESCE(?1, ftp_w), \
@@ -24,7 +30,9 @@ const UPDATE_SETTINGS: &str = "UPDATE settings SET \
      control_mode = COALESCE(?3, control_mode), \
      audio_countdown = COALESCE(?4, audio_countdown), \
      audio_workout_end = COALESCE(?5, audio_workout_end), \
-     audio_notice = COALESCE(?6, audio_notice) \
+     audio_notice = COALESCE(?6, audio_notice), \
+     max_hr_bpm = COALESCE(?7, max_hr_bpm), \
+     max_hr_source = COALESCE(?8, max_hr_source) \
      WHERE id = 1";
 
 /// The raw row as SQLite returns it, before domain validation.
@@ -36,6 +44,8 @@ struct RawSettings {
     audio_countdown: i64,
     audio_workout_end: i64,
     audio_notice: i64,
+    max_hr_bpm: Option<i64>,
+    max_hr_source: Option<String>,
 }
 
 impl RawSettings {
@@ -60,12 +70,34 @@ impl RawSettings {
             workout_end: flag("audio_workout_end", self.audio_workout_end)?,
             notice: flag("audio_notice", self.audio_notice)?,
         };
+        let max_hr = match (self.max_hr_bpm, self.max_hr_source) {
+            (None, None) => None,
+            (Some(bpm), Some(word)) => {
+                let bpm = u16::try_from(bpm).map_err(|_| corrupt("max_hr_bpm", bpm.to_string()))?;
+                let source = MaxHrSource::parse(&word).ok_or_else(|| {
+                    corrupt(
+                        "max_hr_source",
+                        format!("{word:?} (expected \"measured\" or \"estimated\")"),
+                    )
+                })?;
+                let value =
+                    MaxHr::new(bpm, source).map_err(|_| corrupt("max_hr_bpm", bpm.to_string()))?;
+                Some(value)
+            }
+            (bpm, source) => {
+                return Err(corrupt(
+                    "max_hr",
+                    format!("max_hr_bpm = {bpm:?} and max_hr_source = {source:?} are not a pair"),
+                ));
+            }
+        };
         Ok(AthleteSettings {
             ftp_w,
             ftp_is_default,
             start_scale_n,
             control_mode,
             audio_categories,
+            max_hr,
         })
     }
 }
@@ -83,6 +115,8 @@ impl SettingsPort for SqliteStore {
                     audio_countdown: row.get(4)?,
                     audio_workout_end: row.get(5)?,
                     audio_notice: row.get(6)?,
+                    max_hr_bpm: row.get(7)?,
+                    max_hr_source: row.get(8)?,
                 })
             })
             .optional()
@@ -113,6 +147,8 @@ impl SettingsPort for SqliteStore {
                     audio.map(|a| a.countdown),
                     audio.map(|a| a.workout_end),
                     audio.map(|a| a.notice),
+                    patch.max_hr.map(|hr| i64::from(hr.bpm())),
+                    patch.max_hr.map(|hr| hr.source().word()),
                 ],
             )
             .map_err(db_error)?;

@@ -148,8 +148,8 @@ fn the_planned_list_tables_are_typed_strict_columns_and_no_json_blob() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 15,
-        "migrations 1 to 15 are recorded in user_version"
+        version, 16,
+        "migrations 1 to 16 are recorded in user_version"
     );
 
     let columns = [
@@ -263,11 +263,13 @@ fn a_corrupt_planned_row_is_a_loud_store_error() {
     );
 }
 
-/// The migration 10 -> 14 upgrade adds the planned-list tables, the plan
-/// checksum column, the finalisation marker and the stored executed plan to an
-/// existing store (a database that stopped at user_version 10 opens at 14:
-/// migration 11 planned entries, migration 12 plan checksum, migration 13
-/// restart recovery, migration 14 the stored plan).
+/// The migration 10 -> 16 upgrade adds the planned-list tables, the plan
+/// checksum column, the finalisation marker, the stored executed plan, the
+/// finalisation index and the max-HR columns with the HR-zone times table to
+/// an existing store (a database that stopped at user_version 10 opens at the
+/// current schema: migration 11 planned entries, migration 12 plan checksum,
+/// migration 13 restart recovery, migration 14 the stored plan, migration 15
+/// the finalisation index, migration 16 the max-HR pair and HR-zone times).
 #[test]
 fn opening_a_migration_10_database_adds_the_planned_list() {
     let dir = TempDir::new("upgrade");
@@ -277,11 +279,14 @@ fn opening_a_migration_10_database_adds_the_planned_list() {
     }
     {
         let raw = Connection::open(&path).unwrap();
-        // Rewind to a database written before BE-24, BE-25, BE-27 and the
-        // BE-27 follow-up: none of migrations 11, 12, 13 and 14 has run.
+        // Rewind to a database written before BE-24, BE-25, BE-27, the
+        // BE-27 follow-up and BE-39: none of migrations 11 to 16 has run.
         raw.execute_batch(
             "DROP TABLE last_ridden; DROP TABLE planned_entries; \
              DROP TABLE ride_plan_blocks; DROP TABLE ride_plans; \
+             DROP TABLE ride_hr_zone_times; \
+             DROP TRIGGER ride_headers_max_hr_pair_insert; \
+             ALTER TABLE ride_headers DROP COLUMN max_hr_source; \
              DROP TABLE ride_finalisations; \
              ALTER TABLE ride_headers DROP COLUMN plan_checksum;",
         )
@@ -303,5 +308,5 @@ fn opening_a_migration_10_database_adds_the_planned_list() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 15);
+    assert_eq!(version, 16);
 }

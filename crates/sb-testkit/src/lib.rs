@@ -19,10 +19,11 @@ pub mod trainer;
 use std::collections::VecDeque;
 
 use sb_domain::{
-    ConnectionLogEntry, RideGap, RideHeader, RideId, RideIntervention, RidePlanSnapshot,
-    RideRecord, Sample, summarize_ride,
+    ConnectionLogEntry, HrSample, HrZoneTime, Metric, Millis, RideGap, RideHeader, RideId,
+    RideIntervention, RidePlanSnapshot, RideRecord, Sample, ride_export, ride_hr_zone_times,
+    summarize_ride,
 };
-use sb_domain::{DeviceId, DeviceState, Millis, ResistancePercent, SourceId, Watt};
+use sb_domain::{DeviceId, DeviceState, ResistancePercent, SourceId, Watt};
 use sb_ports::{
     Ack, Capabilities, ClockPort, Committed, DiscoveredTrainer, Finalised, MissingCharacteristic,
     MissingCharacteristics, PortError, READ_ONLY_TRAINER_REASON, RideLogPort, SampleTick,
@@ -278,6 +279,9 @@ pub struct InMemoryLog {
     /// The finalisation index rows written once per finalised ride (BE-32):
     /// a repeat finalise returns the stored value unchanged.
     pub finalisations: Vec<(RideId, Finalised)>,
+    /// The HR-zone time rows written once by the first finalise for a ride
+    /// whose header carries a max HR (Q35 = b, BE-39).
+    pub hr_zone_times: Vec<(RideId, Vec<HrZoneTime>)>,
 }
 
 impl InMemoryLog {
@@ -517,7 +521,34 @@ impl RideLogPort for InMemoryLog {
         };
         self.finalised.push(ride.clone());
         self.finalisations.push((ride.clone(), finalised.clone()));
+        // Q35 = b (BE-39): the five band times of the resolved heart-rate
+        // series when the header carries a max HR; none otherwise.
+        if let Some(max_hr_bpm) = record.header.max_hr_bpm {
+            let model = ride_export(&record);
+            let samples: Vec<HrSample> = model
+                .series(Metric::HeartRate)
+                .iter()
+                .filter_map(|point| {
+                    u8::try_from(point.value).ok().map(|bpm| HrSample {
+                        at: Millis::from_millis(point.t_ms),
+                        bpm,
+                    })
+                })
+                .collect();
+            let rows = ride_hr_zone_times(&samples, Some(u16::from(max_hr_bpm)));
+            if !rows.is_empty() {
+                self.hr_zone_times.push((ride.clone(), rows));
+            }
+        }
         Ok(finalised)
+    }
+
+    fn hr_zone_times(&self, ride: &RideId) -> Result<Vec<HrZoneTime>, PortError> {
+        Ok(self
+            .hr_zone_times
+            .iter()
+            .find(|(id, _)| id == ride)
+            .map_or_else(Vec::new, |(_, rows)| rows.clone()))
     }
 }
 

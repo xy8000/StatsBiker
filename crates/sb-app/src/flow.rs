@@ -33,7 +33,7 @@
 use sb_domain::{
     Block, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, DeviceState, DomainError,
     EndedBy, ErgPolicy, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Fault, FaultClass, FaultContext,
-    FaultDetection, FaultEvent, FtpScale, InterventionKind, Metric, Millis, Notice,
+    FaultDetection, FaultEvent, FtpScale, InterventionKind, MaxHr, Metric, Millis, Notice,
     NoticeAcknowledgedBy, NoticeAction, NoticeBook, NoticeLogEntry, NoticePhase, NoticeSeverity,
     NoticeSpec, PauseEvent, Plan, RESISTANCE_DEFAULT_PERCENT, RESUME_LEAD_IN, ReconnectAttempt,
     ReconnectLadder, ReconnectOutcome, ResistancePercent, RideDevice, RideGap, RideHeader, RideId,
@@ -134,6 +134,10 @@ pub struct SessionSettings {
     pub audio_notice: bool,
     /// The operator's per-metric source priority (DEV-04, BE-16).
     pub source_priority: SourcePriority,
+    /// The athlete's max HR and its source in force at Start (ANA-12, BE-39):
+    /// copied into the ride header; `None` on a fresh store — there is no
+    /// default.
+    pub max_hr: Option<MaxHr>,
 }
 
 impl SessionSettings {
@@ -144,7 +148,15 @@ impl SessionSettings {
             control_mode: ControlMode::Erg,
             audio_notice: true,
             source_priority: SourcePriority::new(),
+            max_hr: None,
         }
+    }
+
+    /// Carry the athlete's stored max HR and its source into the ride header
+    /// at Start (ANA-12, BE-39).
+    pub fn with_max_hr(mut self, max_hr: Option<MaxHr>) -> Self {
+        self.max_hr = max_hr;
+        self
     }
 
     /// Start the next ride in `mode` (used by the pre-start override of
@@ -2092,6 +2104,7 @@ impl SessionHost {
                     start_mode,
                     start_mode_source,
                 )
+                .with_max_hr(self.settings.max_hr)
                 .with_plan_checksum(executed_checksum)
                 .with_devices(self.ride_devices());
                 // The header and the executed plan snapshot are one
@@ -2216,6 +2229,7 @@ impl SessionHost {
             ControlMode::Sim,
             StartModeSource::Override,
         )
+        .with_max_hr(self.settings.max_hr)
         .with_free_ride()
         .with_devices(self.ride_devices());
         // A free ride writes no plan snapshot (BE-33, Q31 = a): the record

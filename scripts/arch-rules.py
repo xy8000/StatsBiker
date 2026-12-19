@@ -106,9 +106,9 @@ TABLE: dict[str, dict] = {
     "sb-adapter-export": {
         "layer": 3,
         "internal": {"sb-domain", "sb-ports"},
-        "external": set(),
+        "external": {"rustyfit", "embedded-io"},
         "banned": ["btleplug", "tauri", "reqwest"],
-        "why": "exports are derived and read-only; no store, no network (W4)",
+        "why": "exports are derived and read-only; no store, no network (W4); the FIT writer uses the `rustyfit` encoder with a local `embedded-io` sink (BE-37)",
     },
     "sb-shell-laptop": {
         "layer": 4,
@@ -128,6 +128,11 @@ RADIO_NAMES = {"btleplug", "bluez-async", "bluez", "corebluetooth", "btle", "ant
 
 # Externals a dev-dependency may add beyond the crate's own allowlist.
 DEV_EXTERNAL_ALLOW = {"thiserror", "serde", "serde_json", "tempfile"}
+
+# Externals a dev-dependency may add for one crate only (R4, NFR-64).
+# `fitparser` is the independent FIT decoder of the BE-37 round-trip test; it
+# is never linked into the product.
+DEV_EXTERNAL_CRATE_ALLOW = {"sb-adapter-export": {"fitparser"}}
 
 
 def _fmt(names) -> str:
@@ -308,7 +313,11 @@ def check_graph(ws: Workspace) -> None:
         for name, _ in ws.deps(crate, kind="dev"):
             if name in member_names and name != "sb-testkit":
                 ws.fail("R4", f"{crate} dev-depends on {name}; dev edges may only point at sb-testkit")
-            if name not in member_names and name not in DEV_EXTERNAL_ALLOW | allowed_external:
+            if name not in member_names and name not in (
+                DEV_EXTERNAL_ALLOW
+                | DEV_EXTERNAL_CRATE_ALLOW.get(crate, set())
+                | allowed_external
+            ):
                 ws.fail("R4", f"{crate}: dev-dependency '{name}' is not allowed")
 
         # R6 for the reverse hole: a radio crate may not be a dev edge elsewhere.
