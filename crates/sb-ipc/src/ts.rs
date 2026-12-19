@@ -21,6 +21,7 @@ use crate::{
     SummaryIntervalDto, SweetSpotDto, SyncStateDto, TargetDto, TargetValueDto, WorkoutLibraryDto,
     WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
 };
+use crate::{ExportFormatDto, ExportPreviewDto, ExportResultDto, HrZoneTimeDto};
 
 /// Header of the generated file. No timestamp: the output is deterministic so
 /// regeneration produces no diff.
@@ -37,6 +38,10 @@ pub fn typescript() -> String {
     let cfg = Config::new().with_large_int("number");
     let decls = [
         SampleDto::decl(&cfg),
+        HrZoneTimeDto::decl(&cfg),
+        ExportFormatDto::decl(&cfg),
+        ExportPreviewDto::decl(&cfg),
+        ExportResultDto::decl(&cfg),
         RideStateDto::decl(&cfg),
         ErrorDto::decl(&cfg),
         CapabilitiesDto::decl(&cfg),

@@ -1023,6 +1023,13 @@ pub struct SyncStateDto {
 /// snapshot and scale (DATA-13), over the whole ride including warm-up and
 /// cool-down. The summary carries no load figure (Q18 = a), no NP/IF/TSS
 /// (DATA-14) and no gap list (WKT-23).
+///
+/// RC-05 extends the same DTO for the ride detail and the export flow: the
+/// ride's own snapshot (`baseFtpW` … `planChecksum`), the executed plan's
+/// `workoutName`, the resolved export series length `sampleCount` and the
+/// five-band HR-zone time block `hrZoneTimes` (Q35 = b). All snapshot values
+/// come from the ride's immutable header — never from today's settings
+/// (DATA-13, ANA-10).
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -1063,6 +1070,73 @@ pub struct SummaryDto {
     pub devices: Vec<DeviceLineDto>,
     /// The sync state per destination (WKT-23, SYNC-07); `notConfigured` in v0.1.
     pub sync: Vec<SyncStateDto>,
+    /// The executed plan's workout name (WKT-10); `null` for a free ride and
+    /// for a plan-less (pre-v0.2, Q31 = a) ride, which UI-27 prints `—`.
+    pub workout_name: Option<String>,
+    /// The ride's own base FTP in watts from its header snapshot (DATA-13,
+    /// ANA-10) — never today's settings. UI-27's snapshot line.
+    pub base_ftp_w: u16,
+    /// The ride's own stored start scale `n0` in 1 % steps (100 % + n0 is
+    /// the percent, e.g. `n = 0` is 100 %). UI-27's snapshot line.
+    pub start_scale_n: i16,
+    /// The steps `d` this ride took at its header snapshot; UI-27's snapshot
+    /// line prints it as `scale … (n = …)`.
+    pub step_count: i16,
+    /// The ride's own effective FTP in watts (`baseFtpW` at `n0 + d`,
+    /// WKT-19, DATA-13). UI-27's snapshot line.
+    pub effective_ftp_w: u16,
+    /// The max HR in force for this ride's HR zones; `null` when unset —
+    /// UI-27 prints `HR max not set`. Never today's settings (ANA-10).
+    pub max_hr_bpm: Option<u8>,
+    /// The source word of `maxHrBpm`: `measured` or `estimated`; `null`
+    /// together with `maxHrBpm` (ANA-12). UI-27 shows it beside the max HR.
+    pub max_hr_source: Option<&'static str>,
+    /// The power zone model the ride was scored with (ANA-11, DATA-13);
+    /// UI-27's snapshot line (`zones FTP Z1–Z7`).
+    pub zone_model: String,
+    /// The executed plan's checksum (WKT-10, BE-25) in its wire form
+    /// `fnv1a64:<16 hex>`; `null` on a free ride and on a plan-less record.
+    /// UI-27 shows the snapshot as recorded, not recomputed.
+    pub plan_checksum: Option<String>,
+    /// The length of the ride's resolved export series — the sample count
+    /// the export contents line (UI-29) and UI-27's export entry show
+    /// (`2,997 samples`), never the raw multi-source row count.
+    pub sample_count: usize,
+    /// The five HR-zone bands with their stored time (Q35 = b), so the UI
+    /// does no zone arithmetic: five rows when the ride's header carried a
+    /// max HR, empty otherwise and always empty on the live `summary`.
+    /// UI-27's five-band HR-zone time block; UI-28 never renders it.
+    pub hr_zone_times: Vec<HrZoneTimeDto>,
+}
+
+/// One row of the ride detail's five-band HR-zone time block (Q35 = b;
+/// UI-27). The band bounds are the ride's own max-HR bands (50–60 / 60–70 /
+/// 70–80 / 80–90 / 90–100 % of the max HR the header carried), carried with
+/// the stored time so the screen prints them and does no zone arithmetic
+/// (ADR-0006).
+///
+/// Five rows when the ride's header carried a max HR, empty otherwise and
+/// always empty on the live `summary` — the live 05 Summary keeps the one
+/// power-zone model and shows no HR-zone time (UI-28).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct HrZoneTimeDto {
+    /// The band index `1` … `5` (50–60 % is 1, 90–100 % is 5); UI-27 prints
+    /// the neutral chip from it.
+    pub index: u8,
+    /// The band's lower edge in percent of max HR (50, 60, 70, 80, 90).
+    pub low_percent: u8,
+    /// The band's upper edge in percent of max HR (60, 70, 80, 90, 100).
+    pub high_percent: u8,
+    /// The band's lower edge in bpm, derived from the ride's own max HR
+    /// (UI-27's `lowBpm`–`highBpm` range).
+    pub low_bpm: u16,
+    /// The band's upper edge in bpm; the top band ends at the stored max HR.
+    pub high_bpm: u16,
+    /// Time the ride's resolved heart-rate series spent in this band,
+    /// milliseconds (UI-27 formats it `mm:ss`).
+    pub duration_ms: i64,
 }
 
 /// The post-ride summary as the UI contract carries it (RC-03, WKT-23):
@@ -1136,6 +1210,24 @@ pub fn summary_dto(summary: &RideSummary) -> SummaryDto {
             destination: "Intervals.icu".to_owned(),
             state: "notConfigured",
         }],
+        workout_name: summary.workout_name.clone(),
+        base_ftp_w: summary.base_ftp_w.value(),
+        start_scale_n: summary.start_scale_n,
+        step_count: summary.step_count,
+        effective_ftp_w: summary.effective_ftp_w.value(),
+        max_hr_bpm: summary.max_hr_bpm,
+        // The header has no source word until BE-39 adds it (max-HR
+        // settings); BE-40's ride-detail mapping fills it beside maxHrBpm.
+        max_hr_source: None,
+        zone_model: summary.zone_model.clone(),
+        plan_checksum: summary.plan_checksum.map(|checksum| checksum.to_string()),
+        // The resolved export series length comes from BE-31's export model
+        // and is filled by BE-35's ride-detail mapper; the live summary
+        // carries no export.
+        sample_count: 0,
+        // Q35 = b: the live summary shows no HR-zone time; BE-40 fills the
+        // five bands for ride_detail only.
+        hr_zone_times: Vec::new(),
     }
 }
 
@@ -1177,6 +1269,77 @@ fn device_role_word(role: DeviceRole) -> &'static str {
         DeviceRole::HeartRate => "heartRate",
         DeviceRole::Speed => "speed",
     }
+}
+
+// --- Ride detail and export contract (RC-05, DATA-05, DATA-13) --------------
+
+/// The three export formats of DATA-05: `fit` (primary), `tcx` and `csv`.
+/// Serialises as the lower-case word; UI-29's `FORMAT` segment and its
+/// `Export FIT`/`TCX`/`CSV` action read it, and the export commands of BE-38
+/// (`export_preview`, `pick_export_destination`, `export_ride`) speak it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(rename_all = "lowercase")]
+pub enum ExportFormatDto {
+    Fit,
+    Tcx,
+    Csv,
+}
+
+/// What the export flow's choice state renders (UI-29) and what the native
+/// save dialog's default name is built from (Q32 = c): the ride's export
+/// preview numbers, all from the export model (BE-31) over the stored
+/// record's own snapshot — never today's settings (ANA-10).
+///
+/// Q32 = c: there is no export job and no progress type — the export is a
+/// synchronous write to the path the athlete chose in the OS save dialog.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ExportPreviewDto {
+    /// The format the preview was requested for (UI-29's `FORMAT` segment).
+    pub format: ExportFormatDto,
+    /// The ride's duration, milliseconds; UI-29's contents line (`50:00`).
+    pub duration_ms: i64,
+    /// The resolved export series length — not the raw multi-source row
+    /// count (BE-31); UI-29's contents line (`2,997 samples`).
+    pub sample_count: usize,
+    /// The number of planned laps the export carries (0 on a free ride and
+    /// on a plan-less ride, Q31 = a); UI-29's contents line (`6 laps`).
+    pub interval_count: usize,
+    /// The ride's own effective FTP in watts (DATA-13) — the value the FIT
+    /// writer stamps as `threshold_power`; UI-29's contents line (`FTP 225 W`).
+    pub ftp_w: u16,
+    /// The ride's own max HR in bpm; `null` when the ride carried none —
+    /// UI-29 omits the `HR max` part of the contents line.
+    pub max_hr_bpm: Option<u8>,
+    /// The default file name for the OS save dialog (Q32 = c), computed by
+    /// the core: `YYYY-MM-DD_HHMM_<workout-slug>.<fit|tcx|csv>`, `free-ride`
+    /// for a free ride and `ride-<id>` for a plan-less legacy ride. Differs
+    /// per format; UI-29 passes it to `pick_export_destination` and the
+    /// athlete may rename it in the dialog.
+    pub suggested_file_name: String,
+}
+
+/// The written-state answer of `export_ride` (UI-29): what was written,
+/// where, how big and how many samples — so the screen prints the written
+/// state without path arithmetic.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct ExportResultDto {
+    /// The format that was written (UI-29's written state).
+    pub format: ExportFormatDto,
+    /// The file's name — the last component of `place` (UI-29's written state).
+    pub file_name: String,
+    /// The file's size in bytes (UI-29's written state prints the size).
+    pub byte_count: u64,
+    /// The resolved export series length, equal to the preview's
+    /// `sampleCount`; UI-29's written state (`2,997 samples`).
+    pub sample_count: usize,
+    /// The full path actually written — the path the athlete chose in the OS
+    /// save dialog; UI-29's written state names it.
+    pub place: String,
 }
 
 impl From<&RepeatControl> for RepeatControlDto {
