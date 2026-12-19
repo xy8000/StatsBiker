@@ -28,7 +28,7 @@ import { SegmentedControl } from "../components/SegmentedControl";
 import { t } from "../copy/strings";
 import type { NoticeDto, SessionStateDto, SignalDto } from "../ipc";
 import { Gauge } from "../ride/Gauge";
-import { RideGraph } from "../ride/RideGraph";
+import { RideGraph, planSegments } from "../ride/RideGraph";
 import { RideHeader } from "../ride/RideHeader";
 import { ZoneProgressBar } from "../ride/ZoneProgressBar";
 import {
@@ -60,6 +60,7 @@ import {
   noticeSummary,
   noticeTone,
   pauseContext,
+  planTotalMs,
   resumeSeconds,
   standingNotice,
   targetReadoutW,
@@ -1396,6 +1397,34 @@ describe("04 Workout screen — helpers", () => {
     // No plan / no DTO: an empty clock, never NaN.
     expect(workoutClock(freeRideDto())).toEqual({ elapsedMs: 0, totalMs: 0, progressPermille: 0 });
     expect(workoutClock(null)).toEqual({ elapsedMs: 0, totalMs: 0, progressPermille: 0 });
+
+    // Invalid block durations contribute 0, a NaN remaining time reads as the
+    // block start, and a missing/non-finite block index falls back to block 0.
+    const mixed = fixtureDto();
+    mixed.blockIndex = 0;
+    if (mixed.live !== null) {
+      mixed.live.overview = [
+        { ...mixed.live.overview[0]!, durationS: 0 },
+        { ...mixed.live.overview[1]!, durationS: Number.NaN },
+        { ...mixed.live.overview[2]! }
+      ];
+      mixed.live.blockRemainingMs = Number.NaN;
+    }
+    expect(workoutClock(mixed)).toEqual({ elapsedMs: 0, totalMs: 120_000, progressPermille: 0 });
+    expect(workoutClock({ ...fixtureDto(), blockIndex: null }).elapsedMs).toBe(210_000);
+    expect(workoutClock({ ...fixtureDto(), blockIndex: Number.NaN }).elapsedMs).toBe(210_000);
+  });
+
+  it("reports the plan length from the plan DTO, else the last segment, else 0", () => {
+    const dto = fixtureDto();
+    const plan = planSegments(dto.live?.overview ?? []);
+    expect(planTotalMs(dto, plan)).toBe(3_000_000);
+    expect(
+      planTotalMs({ ...dto, plan: null }, [
+        { tStartMs: 0, tEndMs: 60_000, targetW: 100, zone: "z1" }
+      ])
+    ).toBe(60_000);
+    expect(planTotalMs({ ...dto, plan: null }, [])).toBe(0);
   });
 
   it("reads the tolerance band from the live DTO and rejects a non-positive figure", () => {

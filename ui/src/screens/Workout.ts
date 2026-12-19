@@ -569,10 +569,10 @@ export function workoutClock(dto: SessionStateDto | null): WorkoutClock {
     typeof rawIndex === "number" && Number.isFinite(rawIndex) ? Math.floor(rawIndex) : 0;
   const index = Math.min(Math.max(requested, 0), durationsMs.length - 1);
   let completedBefore = 0;
-  for (let position = 0; position < index; position += 1) {
-    completedBefore += durationsMs[position] ?? 0;
+  for (const duration of durationsMs.slice(0, index)) {
+    completedBefore += duration;
   }
-  const blockMs = durationsMs[index] ?? 0;
+  const blockMs = durationsMs.slice(index, index + 1).reduce((sum, value) => sum + value, 0);
   const remaining = live?.blockRemainingMs;
   const remainingMs =
     typeof remaining === "number" && Number.isFinite(remaining)

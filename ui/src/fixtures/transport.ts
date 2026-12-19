@@ -165,28 +165,27 @@ export function isFixtureSetName(value: string): value is FixtureSetName {
  * The last block (or a session without an overview) answers unchanged, as the
  * core refuses a Next there.
  */
-function nextBlockAnswer(session: unknown): SessionStateDto {
+export function nextBlockAnswer(session: unknown): SessionStateDto {
   const snapshot = structuredClone(session) as SessionStateDto;
-  const overview = snapshot.live?.overview ?? [];
+  const live = snapshot.live;
+  if (live === null) return snapshot;
+  const overview = live.overview;
   const current = snapshot.blockIndex;
   if (typeof current !== "number" || current < 0 || current + 1 >= overview.length) return snapshot;
   const next = current + 1;
   snapshot.blockIndex = next;
-  if (snapshot.live === null) return snapshot;
   const block = overview[next];
   const durationMs = Number(block?.durationS) * 1000;
-  if (Number.isFinite(durationMs) && durationMs > 0) snapshot.live.blockRemainingMs = durationMs;
+  if (Number.isFinite(durationMs) && durationMs > 0) live.blockRemainingMs = durationMs;
   const targetW = Number(block?.targetW);
   if (Number.isFinite(targetW)) snapshot.targetW = targetW;
-  let completedMs = 0;
-  let totalMs = 0;
-  overview.forEach((entry, index) => {
+  const durations = overview.map((entry) => {
     const duration = Number(entry?.durationS) * 1000;
-    if (!Number.isFinite(duration) || duration <= 0) return;
-    totalMs += duration;
-    if (index < next) completedMs += duration;
+    return Number.isFinite(duration) && duration > 0 ? duration : 0;
   });
-  if (totalMs > 0) snapshot.live.progressPermille = (completedMs / totalMs) * 1000;
+  const totalMs = durations.reduce((sum, value) => sum + value, 0);
+  const completedMs = durations.slice(0, next).reduce((sum, value) => sum + value, 0);
+  if (totalMs > 0) live.progressPermille = (completedMs / totalMs) * 1000;
   return snapshot;
 }
 
