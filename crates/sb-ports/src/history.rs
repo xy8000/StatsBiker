@@ -26,6 +26,7 @@
 
 use sb_domain::{RideId, Watt, WorkoutId};
 
+use crate::duplicates::MergedSources;
 use crate::error::PortError;
 
 /// The date window of the history list (Q33 = a): the 30-day preset or every
@@ -162,7 +163,9 @@ pub struct HistoryRide {
     /// The ride carries an executed plan (Q31 = a: `false` for a plan-less
     /// pre-v0.2 ride and for a free ride).
     pub has_plan: bool,
-    /// Duplicate ride ids merged into this row (DATA-07); empty until BE-41.
+    /// Duplicate ride ids merged into this row (DATA-07, BE-41): empty unless
+    /// a merge folded duplicates under this ride; UI-26's merged row names
+    /// both sources.
     pub merged_from: Vec<String>,
 }
 
@@ -188,10 +191,21 @@ pub trait HistoryPort {
     /// under `All` with no template filter and `workout_name == None`.
     /// `Days30` compares the finalisation row's `ended_at_ms` against the
     /// cutoff the use case passed; a missing cutoff is a loud store error.
+    ///
+    /// A ride merged under a primary (BE-41, DATA-07) is hidden from the
+    /// listing; the primary stays and carries the duplicate ids in its
+    /// `merged_from`.
     fn list_rides(&self, query: &RideHistoryQuery) -> Result<Vec<HistoryRide>, PortError>;
 
     /// The distinct templates over the finalised rides, ordered by
     /// `workout_name` then `workout_id`. A template that only exists on an
-    /// unfinished ride is not offered.
+    /// unfinished ride is not offered. Duplicates hidden by a merge (BE-41)
+    /// are not offered either.
     fn list_workouts(&self) -> Result<Vec<HistoryWorkout>, PortError>;
+
+    /// The merge rows naming `ride` (BE-41, DATA-07): the duplicate ids merged
+    /// into it and, when it is itself a duplicate, the primary it was merged
+    /// into. Both sides of a merge therefore name the other source; an
+    /// unmerged ride answers the empty value.
+    fn merged_sources(&self, ride: &RideId) -> Result<MergedSources, PortError>;
 }

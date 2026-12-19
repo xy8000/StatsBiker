@@ -19,6 +19,7 @@
 #![forbid(unsafe_code)]
 
 pub mod clock;
+pub mod duplicates;
 pub mod error;
 pub mod history;
 pub mod library;
@@ -29,6 +30,11 @@ pub mod settings;
 pub mod trainer;
 
 pub use clock::ClockPort;
+pub use duplicates::{
+    DUPLICATE_REASON_SAME_CONTENT_HASH, DUPLICATE_REASON_SAME_START_AND_DEVICES,
+    DuplicateCandidate, DuplicateEvidence, DuplicateReason, DuplicatesPort, MergedSources,
+    RideMerge, detect_duplicate_candidates,
+};
 pub use error::PortError;
 pub use history::{
     HistoryPort, HistoryRange, HistoryRide, HistorySort, HistoryWorkout, RideHistoryQuery,

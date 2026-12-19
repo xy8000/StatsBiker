@@ -15,9 +15,9 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use sb_app::{
-    Capabilities, HistoryListing, HistoryRide, HistoryWorkout, LibraryListing, LiveReadout,
-    PlannedRow, PreRideView, READ_ONLY_TRAINER_REASON, RepeatControl, RideDetail, RideSignal,
-    SessionSnapshot, WorkoutLibrary, WorkoutRow,
+    Capabilities, DuplicateCandidate, HistoryListing, HistoryRide, HistoryWorkout, LibraryListing,
+    LiveReadout, PlannedRow, PreRideView, READ_ONLY_TRAINER_REASON, RepeatControl, RideDetail,
+    RideMerge, RideSignal, SessionSnapshot, WorkoutLibrary, WorkoutRow,
 };
 use sb_domain::{
     Block, DeviceRole, Plan, RideDevice, RideSummary, Target, TargetSpec, TemplatePart, Watt,
@@ -1922,20 +1922,21 @@ pub struct DuplicateCandidateDto {
     /// enum object. Q36 = b: no v0.2 screen reads the word; the v0.4 dialog
     /// prints the evidence line.
     pub reason: &'static str,
-    /// Wall-clock start of both rides, epoch milliseconds — the shared start
-    /// of the `sameStartAndDevices` evidence (the same instant on both rides
-    /// by definition of the candidate).
+    /// Wall-clock start of the primary ride, epoch milliseconds — the shared
+    /// start of the `sameStartAndDevices` evidence (equal on both rides for
+    /// that reason; the primary's start for `sameContentHash`).
     pub started_at_epoch_ms: i64,
-    /// The device ids of the rides' recorded devices, sorted — the device set
-    /// both rides share in `sameStartAndDevices`.
+    /// The primary ride's recorded device ids, sorted ascending — the device
+    /// set both rides share in `sameStartAndDevices`, the primary's set for
+    /// `sameContentHash`.
     pub device_ids: Vec<String>,
     /// The primary ride's raw sample row count — the `both sample counts`
     /// evidence of DATA-07, never the resolved export series count.
     pub primary_sample_count: usize,
     /// The duplicate ride's raw sample row count.
     pub duplicate_sample_count: usize,
-    /// The content hash over the stored record (BE-32/BE-41): the evidence
-    /// for `sameContentHash` and what the delete tombstone records.
+    /// The primary ride's content hash over the stored record (BE-41): the
+    /// evidence for `sameContentHash` and what the delete tombstone records.
     pub content_hash: String,
 }
 
@@ -2082,5 +2083,39 @@ fn history_workout_dto(workout: &HistoryWorkout) -> HistoryWorkoutDto {
     HistoryWorkoutDto {
         workout_id: workout.workout_id.as_str().to_owned(),
         workout_name: workout.workout_name.clone(),
+    }
+}
+
+/// One duplicate candidate as the RC-07 wire type (BE-41, DATA-07, Q36 = b):
+/// the evidence BE-41's `duplicate_candidates()` produces for the v0.4
+/// duplicate dialog. No v0.2 screen renders it and no v0.2 command is bound
+/// to it.
+pub fn duplicate_candidate_dto(candidate: &DuplicateCandidate) -> DuplicateCandidateDto {
+    DuplicateCandidateDto {
+        primary_ride_id: candidate.primary_ride_id.as_str().to_owned(),
+        duplicate_ride_id: candidate.duplicate_ride_id.as_str().to_owned(),
+        reason: candidate.reason.word(),
+        started_at_epoch_ms: i64::try_from(candidate.started_at_epoch_ms).unwrap_or(i64::MAX),
+        device_ids: candidate.device_ids.clone(),
+        primary_sample_count: candidate.primary_sample_count,
+        duplicate_sample_count: candidate.duplicate_sample_count,
+        content_hash: candidate.content_hash.clone(),
+    }
+}
+
+/// The candidate list of `duplicate_candidates()` mapped to the RC-07 wire
+/// types (BE-41, Q36 = b).
+pub fn duplicate_candidates_dto(candidates: &[DuplicateCandidate]) -> Vec<DuplicateCandidateDto> {
+    candidates.iter().map(duplicate_candidate_dto).collect()
+}
+
+/// The answer of `merge_rides` as the RC-07 wire type (BE-41, DATA-07,
+/// Q36 = b): the stored `ride_merges` row as the caller named it plus the
+/// merge instant.
+pub fn merge_result_dto(merge: &RideMerge) -> MergeResultDto {
+    MergeResultDto {
+        primary_ride_id: merge.merged_into.as_str().to_owned(),
+        duplicate_ride_id: merge.ride_id.as_str().to_owned(),
+        merged_at_epoch_ms: i64::try_from(merge.merged_at_ms).unwrap_or(i64::MAX),
     }
 }

@@ -26,6 +26,7 @@
 
 pub mod detail;
 pub mod devices;
+pub mod duplicates;
 pub mod error;
 pub mod flow;
 pub mod history;
@@ -44,6 +45,7 @@ pub use detail::{RideDetail, ride_detail};
 pub use devices::{
     DeviceEntry, DeviceRegistry, DeviceTransition, NO_DEVICE_REASON, ResolvedSources,
 };
+pub use duplicates::{duplicate_candidates, merge_rides};
 pub use error::AppError;
 pub use flow::{
     PreRideView, SIM_UNSUPPORTED_REASON, SessionHost, SessionPorts, SessionSettings,
@@ -65,8 +67,9 @@ pub use pairing::{Paired, pair};
 pub use planned::{PlannedRow, planned_from, preselect_workout, record_last_ridden};
 pub use recovery::{RecoveredRide, recover_unfinished_ride};
 pub use sb_ports::{
-    Capabilities, HistoryRange, HistoryRide, HistorySort, HistoryWorkout, MissingCharacteristic,
-    MissingCharacteristics, READ_ONLY_TRAINER_REASON, RideSyncState,
+    Capabilities, DuplicateCandidate, DuplicateReason, HistoryRange, HistoryRide, HistorySort,
+    HistoryWorkout, MergedSources, MissingCharacteristic, MissingCharacteristics,
+    READ_ONLY_TRAINER_REASON, RideMerge, RideSyncState,
 };
 pub use session::{RideCore, RideSession, TargetWriteOutcome};
 pub use settings::Settings;

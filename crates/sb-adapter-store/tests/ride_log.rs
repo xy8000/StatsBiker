@@ -449,8 +449,8 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 16,
-        "migrations 1 to 16 are recorded in user_version"
+        version, 17,
+        "migrations 1 to 17 are recorded in user_version"
     );
 
     let expected_headers = [
@@ -526,6 +526,11 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
         ("zone_index", "INTEGER"),
         ("duration_ms", "INTEGER"),
     ];
+    let expected_merges = [
+        ("ride_id", "TEXT"),
+        ("merged_into", "TEXT"),
+        ("merged_at_ms", "INTEGER"),
+    ];
     for (table, expected) in [
         ("ride_headers", &expected_headers[..]),
         ("ride_samples", &expected_samples[..]),
@@ -534,6 +539,7 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
         ("ride_plans", &expected_plans[..]),
         ("ride_plan_blocks", &expected_plan_blocks[..]),
         ("ride_hr_zone_times", &expected_hr_zone_times[..]),
+        ("ride_merges", &expected_merges[..]),
     ] {
         let mut stmt = raw.prepare(&format!("PRAGMA table_info({table})")).unwrap();
         let columns: Vec<(String, String)> = stmt
@@ -792,7 +798,7 @@ fn migration_3_widens_the_check_and_preserves_rows_index_and_triggers() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 16,
+        version, 17,
         "the migration-2 database was carried past 3 to the current schema"
     );
     let index: i64 = raw
@@ -907,7 +913,7 @@ fn migration_4_adds_the_speed_column_and_keeps_existing_rows() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 16);
+    assert_eq!(version, 17);
     let err = raw
         .execute(
             "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, speed_kmh) \
@@ -1086,7 +1092,7 @@ fn migration_5_adds_source_priority_and_the_source_switch_kind() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 16);
+    assert_eq!(version, 17);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1341,7 +1347,7 @@ fn migration_7_adds_the_insert_only_ride_gaps_table() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 16);
+    assert_eq!(version, 17);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1462,7 +1468,7 @@ fn migration_8_adds_the_insert_only_ride_connection_log_table() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 16);
+    assert_eq!(version, 17);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1751,7 +1757,7 @@ fn migration_13_adds_the_finalisation_marker_and_the_app_restart_cause() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 16);
+    assert_eq!(version, 17);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -2332,7 +2338,7 @@ fn migration_15_backfills_ended_rides_and_rebuilds_the_plan_record() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 16);
+    assert_eq!(version, 17);
     let rows: Vec<String> = raw
         .prepare("SELECT ride_id FROM ride_finalisations ORDER BY ride_id")
         .unwrap()
@@ -2775,7 +2781,7 @@ fn migration_16_backfills_hr_zone_times_for_finalised_rides_with_max_hr() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 16);
+    assert_eq!(version, 17);
 
     let rows = store.hr_zone_times(&with_hr).unwrap();
     assert_eq!(

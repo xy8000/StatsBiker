@@ -148,8 +148,8 @@ fn the_planned_list_tables_are_typed_strict_columns_and_no_json_blob() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 16,
-        "migrations 1 to 16 are recorded in user_version"
+        version, 17,
+        "migrations 1 to 17 are recorded in user_version"
     );
 
     let columns = [
@@ -280,9 +280,11 @@ fn opening_a_migration_10_database_adds_the_planned_list() {
     {
         let raw = Connection::open(&path).unwrap();
         // Rewind to a database written before BE-24, BE-25, BE-27, the
-        // BE-27 follow-up and BE-39: none of migrations 11 to 16 has run.
+        // BE-27 follow-up, BE-39 and BE-41: none of migrations 11 to 17 has
+        // run.
         raw.execute_batch(
-            "DROP TABLE last_ridden; DROP TABLE planned_entries; \
+            "DROP TABLE ride_merges; \
+             DROP TABLE last_ridden; DROP TABLE planned_entries; \
              DROP TABLE ride_plan_blocks; DROP TABLE ride_plans; \
              DROP TABLE ride_hr_zone_times; \
              DROP TRIGGER ride_headers_max_hr_pair_insert; \
@@ -308,5 +310,5 @@ fn opening_a_migration_10_database_adds_the_planned_list() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 16);
+    assert_eq!(version, 17);
 }

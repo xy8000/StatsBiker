@@ -13,8 +13,8 @@ use sb_domain::{
     WorkoutTemplate, build_plan, starter_templates,
 };
 use sb_ports::{
-    Finalised, HistoryPort, HistoryRange, HistoryRide, HistorySort, HistoryWorkout, PortError,
-    RideHistoryQuery, RideLogPort, RideSyncState,
+    Finalised, HistoryPort, HistoryRange, HistoryRide, HistorySort, HistoryWorkout, MergedSources,
+    PortError, RideHistoryQuery, RideLogPort, RideSyncState,
 };
 
 use crate::InMemoryLog;
@@ -24,6 +24,9 @@ impl HistoryPort for InMemoryLog {
         let cutoff = query.resolved_cutoff()?;
         let mut rides: Vec<HistoryRide> = Vec::new();
         for (ride, fin) in &self.finalisations {
+            if self.merges.iter().any(|merge| merge.ride_id == *ride) {
+                continue;
+            }
             if cutoff.is_some_and(|bound| fin.ended_at_ms < bound) {
                 continue;
             }
@@ -55,7 +58,7 @@ impl HistoryPort for InMemoryLog {
                 sync_state: RideSyncState::LocalOnly,
                 free_ride: header.free_ride,
                 has_plan: plan.is_some(),
-                merged_from: Vec::new(),
+                merged_from: self.merged_from(ride),
             });
         }
         rides.sort_by(|a, b| {
@@ -74,6 +77,9 @@ impl HistoryPort for InMemoryLog {
     fn list_workouts(&self) -> Result<Vec<HistoryWorkout>, PortError> {
         let mut pairs: Vec<(String, String)> = Vec::new();
         for (ride, _) in &self.finalisations {
+            if self.merges.iter().any(|merge| merge.ride_id == *ride) {
+                continue;
+            }
             if let Some((_, plan)) = self.plans.iter().find(|(id, _)| id == ride) {
                 let pair = (
                     plan.workout_name.clone(),
@@ -95,6 +101,52 @@ impl HistoryPort for InMemoryLog {
                     workout_name,
                 })
             })
+            .collect()
+    }
+
+    fn merged_sources(&self, ride: &RideId) -> Result<MergedSources, PortError> {
+        let merged_into = self
+            .merges
+            .iter()
+            .find(|merge| merge.ride_id == *ride)
+            .map(|merge| merge.merged_into.clone());
+        let mut merges: Vec<&sb_ports::RideMerge> = self
+            .merges
+            .iter()
+            .filter(|merge| merge.merged_into == *ride)
+            .collect();
+        merges.sort_by(|a, b| {
+            a.merged_at_ms
+                .cmp(&b.merged_at_ms)
+                .then_with(|| a.ride_id.as_str().cmp(b.ride_id.as_str()))
+        });
+        Ok(MergedSources {
+            merged_from: merges
+                .into_iter()
+                .map(|merge| merge.ride_id.clone())
+                .collect(),
+            merged_into,
+        })
+    }
+}
+
+impl InMemoryLog {
+    /// The duplicates merged into `ride`, in merge order (then ride id) — the
+    /// `mergedFrom` of the primary's history row (BE-41, DATA-07).
+    fn merged_from(&self, ride: &RideId) -> Vec<String> {
+        let mut merges: Vec<&sb_ports::RideMerge> = self
+            .merges
+            .iter()
+            .filter(|merge| merge.merged_into == *ride)
+            .collect();
+        merges.sort_by(|a, b| {
+            a.merged_at_ms
+                .cmp(&b.merged_at_ms)
+                .then_with(|| a.ride_id.as_str().cmp(b.ride_id.as_str()))
+        });
+        merges
+            .into_iter()
+            .map(|merge| merge.ride_id.as_str().to_owned())
             .collect()
     }
 }

@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod duplicates;
 pub mod history;
 pub mod library;
 pub mod planned;
@@ -26,10 +27,11 @@ use sb_domain::{
 use sb_domain::{DeviceId, DeviceState, ResistancePercent, SourceId, Watt};
 use sb_ports::{
     Ack, Capabilities, ClockPort, Committed, DiscoveredTrainer, Finalised, MissingCharacteristic,
-    MissingCharacteristics, PortError, READ_ONLY_TRAINER_REASON, RideLogPort, SampleTick,
-    TrainerPort,
+    MissingCharacteristics, PortError, READ_ONLY_TRAINER_REASON, RideLogPort, RideMerge,
+    SampleTick, TrainerPort,
 };
 
+pub use duplicates::duplicates_port_contract;
 pub use history::history_port_contract;
 pub use library::InMemoryLibrary;
 pub use planned::{InMemoryPlanned, planned_entry_port_contract};
@@ -282,6 +284,9 @@ pub struct InMemoryLog {
     /// The HR-zone time rows written once by the first finalise for a ride
     /// whose header carries a max HR (Q35 = b, BE-39).
     pub hr_zone_times: Vec<(RideId, Vec<HrZoneTime>)>,
+    /// The insert-only `ride_merges` rows written by `DuplicatesPort::merge_rides`
+    /// (BE-41, DATA-07), in merge order.
+    pub merges: Vec<RideMerge>,
 }
 
 impl InMemoryLog {
@@ -508,11 +513,10 @@ impl RideLogPort for InMemoryLog {
             .read_record(ride)?
             .ok_or_else(|| PortError::Store(format!("ride {ride} is not stored")))?;
         let summary = summarize_ride(&record, None, true);
-        let intervention_count = record.interventions.len();
         let finalised = Finalised {
             ride: ride.clone(),
             last_seq,
-            content_hash: format!("in-memory:{last_seq}:{intervention_count}"),
+            content_hash: sb_domain::content_hash(&record),
             ended_at_ms: summary.ended_at_epoch_ms,
             duration_ms: u64::try_from(summary.duration_ms.max(0)).unwrap_or(0),
             work_kj: summary.work_kj,

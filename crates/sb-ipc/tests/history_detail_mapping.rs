@@ -127,6 +127,7 @@ fn the_ride_detail_mapper_fills_sample_count_and_keeps_the_summary_mapping() {
     let detail = RideDetail {
         summary: summary.clone(),
         sample_count: 2,
+        merged_sources: Default::default(),
     };
     let mapped = ride_detail_dto(&detail);
     assert_eq!(mapped.sample_count, 2, "the resolved export series length");

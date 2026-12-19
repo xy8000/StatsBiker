@@ -31,7 +31,9 @@
 //! time (BE-32, DATA-02, DATA-03); migration 16 adds the athlete's max HR and
 //! its source, the ride header's max-HR source and the insert-only
 //! `ride_hr_zone_times` table (BE-39, ANA-12, Q35 = b), backfilling the rows
-//! for finalised rides whose header carries a max HR. Each is a new numbered
+//! for finalised rides whose header carries a max HR; migration 17 adds the
+//! insert-only `ride_merges` table behind duplicate detection and merge
+//! (BE-41, DATA-07, Q36 = b). Each is a new numbered
 //! `migrations/NNNN_*.sql` file plus an entry in [`MIGRATIONS`]. A shipped
 //! migration is never edited.
 //!
@@ -145,6 +147,11 @@ const MIGRATIONS: &[Migration] = &[
         version: 16,
         sql: include_str!("../migrations/0016_max_hr_and_hr_zone_times.sql"),
         backfill: Some(SqliteStore::backfill_hr_zone_times),
+    },
+    Migration {
+        version: 17,
+        sql: include_str!("../migrations/0017_ride_merges.sql"),
+        backfill: None,
     },
 ];
 
