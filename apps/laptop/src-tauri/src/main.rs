@@ -30,6 +30,7 @@ fn main() {
     use tauri::Manager;
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let data_dir = app
                 .path()
@@ -63,7 +64,13 @@ fn main() {
             sb_shell_laptop::commands::ride_summary,
             sb_shell_laptop::commands::ride_history,
             sb_shell_laptop::commands::ride_detail,
+            sb_shell_laptop::commands::export_preview,
+            sb_shell_laptop::commands::export_ride,
+            sb_shell_laptop::commands::pick_export_destination,
             sb_shell_laptop::commands::save_settings,
+            sb_shell_laptop::commands::athlete_settings,
+            sb_shell_laptop::commands::save_max_hr,
+            sb_shell_laptop::commands::estimate_max_hr,
             sb_shell_laptop::commands::set_ftp,
             sb_shell_laptop::commands::set_source_priority,
             sb_shell_laptop::commands::set_device_role,

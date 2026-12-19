@@ -11,8 +11,9 @@
 //! forwarders hold no behaviour of their own.
 
 use sb_ipc::{
-    CapabilitiesDto, ErrorDto, HistoryDto, HistoryQueryDto, HomeDto, PairedDto, PreRideDto,
-    SaveSettingsDto, SessionStateDto, SummaryDto, WorkoutLibraryDto,
+    AthleteSettingsDto, CapabilitiesDto, ErrorDto, EstimateMaxHrDto, ExportFormatDto,
+    ExportPreviewDto, ExportResultDto, HistoryDto, HistoryQueryDto, HomeDto, PairedDto, PreRideDto,
+    SaveMaxHrDto, SaveSettingsDto, SessionStateDto, SummaryDto, WorkoutLibraryDto,
 };
 use tauri::State;
 
@@ -178,6 +179,57 @@ pub fn ride_detail(state: State<'_, AppState>, ride_id: String) -> Result<Summar
     state.0.ride_detail(&ride_id)
 }
 
+/// The export choice state's preview of any finalised ride (DATA-05, RC-05,
+/// Q32 = c, BE-38): the export numbers from the BE-31 export model and the
+/// save dialog's suggested file name. The JS payload is `{ rideId, format }`
+/// — `format` is the RC-05 `ExportFormatDto` word (`fit`/`tcx`/`csv`); an
+/// unknown or unfinished ride answers a non-retryable `ErrorDto`.
+#[tauri::command]
+pub fn export_preview(
+    state: State<'_, AppState>,
+    ride_id: String,
+    format: ExportFormatDto,
+) -> Result<ExportPreviewDto, ErrorDto> {
+    state.0.export_preview(&ride_id, format)
+}
+
+/// Render the ride's export and write it synchronously to the path the
+/// athlete chose (DATA-05, RC-05, Q32 = c, BE-38). The JS payload is
+/// `{ rideId, format, destinationPath }` (Tauri maps them to the snake-case
+/// parameters). The write is atomic — a temp file beside the target, then a
+/// rename — and answers with what was written (file name, size, sample
+/// count, full path as `place`). No job, no progress and no
+/// cancel-while-writing; every refusal is a non-retryable `ErrorDto`.
+#[tauri::command]
+pub fn export_ride(
+    state: State<'_, AppState>,
+    ride_id: String,
+    format: ExportFormatDto,
+    destination_path: String,
+) -> Result<ExportResultDto, ErrorDto> {
+    state.0.export_ride(&ride_id, format, &destination_path)
+}
+
+/// Open the native OS save dialog with `suggested_file_name` as its default
+/// (DATA-05, Q32 = c, BE-38): returns the path the athlete chose, or `None`
+/// when the dialog was cancelled — a cancelled dialog writes nothing and is
+/// not an error. The command body exists only in the `shell` build
+/// (`tauri-plugin-dialog`, registered in `main.rs`); the `sim` build has no
+/// dialog command and the service takes the path directly.
+#[cfg(feature = "shell")]
+#[tauri::command]
+pub async fn pick_export_destination(
+    app: tauri::AppHandle,
+    suggested_file_name: String,
+) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    app.dialog()
+        .file()
+        .set_file_name(suggested_file_name)
+        .blocking_save_file()
+        .map(|path| path.to_string())
+}
+
 /// Continue the ride a crash or kill left unfinished (DATA-01, BE-27): the
 /// home banner's `Resume`. The JS payload is `{ rideId }` (Tauri maps it to
 /// `ride_id`); the answer is the running snapshot of the same ride id.
@@ -203,6 +255,38 @@ pub fn save_settings(
     patch: SaveSettingsDto,
 ) -> Result<PreRideDto, ErrorDto> {
     state.0.save_settings(&patch)
+}
+
+/// The athlete settings read behind the minimal settings route (BE-40, RC-06,
+/// UI-30, ANA-12): the stored FTP/start scale/mode/audio values, the athlete's
+/// max HR with its source word and the five heart-rate bands derived from it
+/// (empty when max HR is unset). The JS payload is empty `{}`.
+#[tauri::command]
+pub fn athlete_settings(state: State<'_, AppState>) -> Result<AthleteSettingsDto, ErrorDto> {
+    state.0.athlete_settings()
+}
+
+/// Store the measured max HR typed or stepped on the settings screen (BE-40,
+/// RC-06, UI-30): answers the rebuilt [`AthleteSettingsDto`]. The JS payload
+/// is `{ request: { bpm } }` (the `SaveMaxHrDto` shape).
+#[tauri::command]
+pub fn save_max_hr(
+    state: State<'_, AppState>,
+    request: SaveMaxHrDto,
+) -> Result<AthleteSettingsDto, ErrorDto> {
+    state.0.save_max_hr(&request)
+}
+
+/// Estimate max HR from the athlete's age (`220 − age`, stored as
+/// `estimated`, BE-40, RC-06, UI-30) and answer the rebuilt
+/// [`AthleteSettingsDto`]. The JS payload is `{ request: { age } }` (the
+/// `EstimateMaxHrDto` shape).
+#[tauri::command]
+pub fn estimate_max_hr(
+    state: State<'_, AppState>,
+    request: EstimateMaxHrDto,
+) -> Result<AthleteSettingsDto, ErrorDto> {
+    state.0.estimate_max_hr(&request)
 }
 
 /// Confirm a new base FTP at any point of a session (WKT-16, NFR-33, BE-26):

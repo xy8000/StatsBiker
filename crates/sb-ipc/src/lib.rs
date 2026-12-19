@@ -15,14 +15,15 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use sb_app::{
-    Capabilities, DuplicateCandidate, HistoryListing, HistoryRide, HistoryWorkout, LibraryListing,
-    LiveReadout, PlannedRow, PreRideView, READ_ONLY_TRAINER_REASON, RepeatControl, RetentionPolicy,
-    RetentionPreview, RideDeletion, RideDetail, RideMerge, RideSignal, SessionSnapshot,
-    WorkoutLibrary, WorkoutRow,
+    AthleteSettingsView, Capabilities, DuplicateCandidate, ExportPreview, HistoryListing,
+    HistoryRide, HistoryWorkout, LibraryListing, LiveReadout, PlannedRow, PreRideView,
+    READ_ONLY_TRAINER_REASON, RepeatControl, RetentionPolicy, RetentionPreview, RideDeletion,
+    RideDetail, RideMerge, RideSignal, SessionSnapshot, WorkoutLibrary, WorkoutRow,
 };
 use sb_domain::{
-    Block, DeviceRole, Plan, RideDevice, RideSummary, Target, TargetSpec, TemplatePart, Watt,
-    WorkoutId, WorkoutTemplate, Zone, zone_of_permille,
+    Block, DeviceRole, ExportFormat, HrZoneBand, MaxHrSource, Plan, RideDevice, RideSummary,
+    Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate, Zone, hr_zones,
+    zone_of_permille,
 };
 
 /// One row the live view plots (W2). Numeric fields are optional because a
@@ -1218,9 +1219,7 @@ pub fn summary_dto(summary: &RideSummary) -> SummaryDto {
         step_count: summary.step_count,
         effective_ftp_w: summary.effective_ftp_w.value(),
         max_hr_bpm: summary.max_hr_bpm,
-        // The header has no source word until BE-39 adds it (max-HR
-        // settings); BE-40's ride-detail mapping fills it beside maxHrBpm.
-        max_hr_source: None,
+        max_hr_source: summary.max_hr_source.map(MaxHrSource::word),
         zone_model: summary.zone_model.clone(),
         plan_checksum: summary.plan_checksum.map(|checksum| checksum.to_string()),
         // The resolved export series length comes from BE-31's export model
@@ -1233,18 +1232,52 @@ pub fn summary_dto(summary: &RideSummary) -> SummaryDto {
     }
 }
 
-/// The ride detail's [`SummaryDto`] (RC-05, DATA-04, BE-35): the same mapping
-/// as the live `summary` — every snapshot value of the ride's own header, the
-/// executed plan's `workoutName` and the stored plan's interval table — plus
-/// the resolved export series length `sampleCount` from BE-31's export model
-/// (`RideDetail.sample_count`), so the detail and the export contents line
-/// print the same count. The live `summary`/`ride_summary` keep
-/// `sampleCount: 0` and carry no export.
+/// The ride detail's [`SummaryDto`] (RC-05, DATA-04, BE-35, BE-40): the same
+/// mapping as the live `summary` — every snapshot value of the ride's own
+/// header (including `maxHrSource`), the executed plan's `workoutName` and the
+/// stored plan's interval table — plus the resolved export series length
+/// `sampleCount` from BE-31's export model (`RideDetail.sample_count`) and,
+/// for Q35 = b, the five-band HR-zone time block `hrZoneTimes` joined from
+/// the stored `ride_hr_zone_times` rows (BE-39) with the ride's own max-HR
+/// bands (BE-30). The live `summary`/`ride_summary` keep `sampleCount: 0` and
+/// always carry an empty `hrZoneTimes`.
 pub fn ride_detail_dto(detail: &RideDetail) -> SummaryDto {
     SummaryDto {
         sample_count: detail.sample_count,
+        hr_zone_times: hr_zone_time_dtos(detail),
         ..summary_dto(&detail.summary)
     }
+}
+
+/// Join the stored `ride_hr_zone_times` rows (BE-39) with the ride's own
+/// max-HR bands (BE-30, from the header's `maxHrBpm`) for the ride-detail
+/// HR-zone time block (Q35 = b). Empty when the ride had no max HR or no
+/// stored rows; five rows in band order otherwise, each carrying the band's
+/// percent and bpm bounds with its stored `durationMs`.
+fn hr_zone_time_dtos(detail: &RideDetail) -> Vec<HrZoneTimeDto> {
+    if detail.hr_zone_times.is_empty() {
+        return Vec::new();
+    }
+    let Some(bands) = hr_zones(detail.summary.max_hr_bpm.map(u16::from)) else {
+        return Vec::new();
+    };
+    bands
+        .iter()
+        .filter_map(|band| {
+            let stored = detail
+                .hr_zone_times
+                .iter()
+                .find(|time| time.index == band.index)?;
+            Some(HrZoneTimeDto {
+                index: band.index,
+                low_percent: band.low_percent,
+                high_percent: band.high_percent,
+                low_bpm: band.low_bpm,
+                high_bpm: band.high_bpm,
+                duration_ms: stored.duration_ms,
+            })
+        })
+        .collect()
 }
 
 /// One ride-header device as the summary's device line (WKT-23, DEV-04,
@@ -1358,6 +1391,61 @@ pub struct ExportResultDto {
     pub place: String,
 }
 
+impl From<ExportFormat> for ExportFormatDto {
+    fn from(format: ExportFormat) -> Self {
+        match format {
+            ExportFormat::Fit => Self::Fit,
+            ExportFormat::Tcx => Self::Tcx,
+            ExportFormat::Csv => Self::Csv,
+        }
+    }
+}
+
+impl From<ExportFormatDto> for ExportFormat {
+    fn from(format: ExportFormatDto) -> Self {
+        match format {
+            ExportFormatDto::Fit => Self::Fit,
+            ExportFormatDto::Tcx => Self::Tcx,
+            ExportFormatDto::Csv => Self::Csv,
+        }
+    }
+}
+
+/// The export choice state's [`ExportPreviewDto`] (RC-05, BE-38): the export
+/// use case's preview — the export model's own numbers and the core's
+/// suggested file name — mapped to the contract the UI reads.
+pub fn export_preview_dto(preview: &ExportPreview) -> ExportPreviewDto {
+    ExportPreviewDto {
+        format: preview.format.into(),
+        duration_ms: preview.duration_ms,
+        sample_count: preview.sample_count,
+        interval_count: preview.interval_count,
+        ftp_w: preview.ftp_w,
+        max_hr_bpm: preview.max_hr_bpm,
+        suggested_file_name: preview.suggested_file_name.clone(),
+    }
+}
+
+/// The written-state [`ExportResultDto`] (RC-05, BE-38): what `export_ride`
+/// wrote — the format, the file's name (the last component of `place`), its
+/// size in bytes, the resolved export series length (equal to the preview's
+/// `sampleCount`) and the full path written.
+pub fn export_result_dto(
+    format: ExportFormat,
+    file_name: &str,
+    byte_count: u64,
+    sample_count: usize,
+    place: &str,
+) -> ExportResultDto {
+    ExportResultDto {
+        format: format.into(),
+        file_name: file_name.to_owned(),
+        byte_count,
+        sample_count,
+        place: place.to_owned(),
+    }
+}
+
 // --- Athlete settings: max HR and the five HR zones (RC-06, ANA-12) --------
 
 /// The athlete settings read behind the minimal `settings` route (UI-30,
@@ -1373,8 +1461,9 @@ pub struct ExportResultDto {
 /// (never the power-zone palette) and the same five bands UI-27's HR-zone
 /// time block uses (Q35 = b).
 ///
-/// RC-06 is types only: the builder and the `athlete_settings`,
-/// `save_max_hr` and `estimate_max_hr` commands land with BE-39/BE-40.
+/// RC-06 is the contract; the builder is [`athlete_settings_dto`] and the
+/// `athlete_settings`, `save_max_hr` and `estimate_max_hr` commands land in
+/// BE-40.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -1468,6 +1557,37 @@ pub struct SaveMaxHrDto {
 pub struct EstimateMaxHrDto {
     /// The athlete's age in whole years.
     pub age: u8,
+}
+
+/// The [`AthleteSettingsDto`] of the `athlete_settings`, `save_max_hr` and
+/// `estimate_max_hr` commands (BE-40, UI-30): the use case's read model
+/// mapped one-to-one, with the five HR bands in index order and empty when
+/// the athlete has no max HR.
+pub fn athlete_settings_dto(view: &AthleteSettingsView) -> AthleteSettingsDto {
+    AthleteSettingsDto {
+        ftp_w: view.ftp_w,
+        ftp_is_default: view.ftp_is_default,
+        start_scale_percent: view.start_scale_percent,
+        effective_ftp_w: view.effective_ftp_w,
+        control_mode: view.control_mode,
+        audio_countdown: view.audio_countdown,
+        audio_workout_end: view.audio_workout_end,
+        audio_notice: view.audio_notice,
+        max_hr_bpm: view.max_hr_bpm,
+        max_hr_source: view.max_hr_source,
+        hr_zones: view.hr_zones.iter().map(heart_rate_zone_dto).collect(),
+    }
+}
+
+/// One heart-rate band of [`AthleteSettingsDto::hr_zones`] from BE-30's band.
+fn heart_rate_zone_dto(band: &HrZoneBand) -> HeartRateZoneDto {
+    HeartRateZoneDto {
+        index: band.index,
+        low_percent: band.low_percent,
+        high_percent: band.high_percent,
+        low_bpm: band.low_bpm,
+        high_bpm: band.high_bpm,
+    }
 }
 
 impl From<&RepeatControl> for RepeatControlDto {

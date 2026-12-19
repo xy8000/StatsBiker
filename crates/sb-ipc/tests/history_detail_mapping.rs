@@ -5,7 +5,7 @@
 
 use sb_app::{HistoryListing, HistoryRide, HistoryWorkout, RideDetail, RideSyncState};
 use sb_domain::{
-    ControlMode, DeviceId, DeviceRole, EndedBy, Millis, RideDevice, RideHeader, RideId,
+    ControlMode, DeviceId, DeviceRole, EndedBy, HrZoneTime, Millis, RideDevice, RideHeader, RideId,
     RideIntervention, RideRecord, Sample, SourceId, StartModeSource, Watt, WorkoutId,
     summarize_ride,
 };
@@ -127,6 +127,7 @@ fn the_ride_detail_mapper_fills_sample_count_and_keeps_the_summary_mapping() {
     let detail = RideDetail {
         summary: summary.clone(),
         sample_count: 2,
+        hr_zone_times: Vec::new(),
         merged_sources: Default::default(),
     };
     let mapped = ride_detail_dto(&detail);
@@ -137,12 +138,17 @@ fn the_ride_detail_mapper_fills_sample_count_and_keeps_the_summary_mapping() {
             sample_count: 2,
             ..summary_dto(&summary)
         },
-        "every other field is the summary mapping unchanged"
+        "every other field is the summary mapping unchanged when no HR-zone rows are stored"
     );
     assert_eq!(
         mapped.max_hr_bpm,
         Some(185),
         "the ride's own header max HR reaches SummaryDto"
+    );
+    assert_eq!(
+        mapped.max_hr_source,
+        Some("measured"),
+        "the ride's own header max-HR source word reaches SummaryDto (BE-40)"
     );
     assert_eq!(mapped.base_ftp_w, 225);
     assert_eq!(mapped.effective_ftp_w, 225);
@@ -150,8 +156,93 @@ fn the_ride_detail_mapper_fills_sample_count_and_keeps_the_summary_mapping() {
     assert!(mapped.intervals.is_empty());
     assert!(
         mapped.hr_zone_times.is_empty(),
-        "BE-40 fills the HR-zone time block; BE-35 leaves it empty"
+        "no stored ride_hr_zone_times rows => an empty hrZoneTimes list"
     );
     let live = summary_dto(&summary);
     assert_eq!(live.sample_count, 0, "the live summary carries no export");
+    assert!(
+        live.hr_zone_times.is_empty(),
+        "Q35 = b: the live summary always carries an empty hrZoneTimes"
+    );
+}
+
+/// Q35 = b / BE-40: the ride detail joins the stored `ride_hr_zone_times`
+/// rows with the ride's own max-HR bands, while the live summary never shows
+/// an HR-zone time.
+#[test]
+fn the_ride_detail_mapper_joins_stored_hr_zone_times_with_the_ride_bands() {
+    let record = stored_record();
+    let summary = summarize_ride(&record, None, true);
+    let rows = vec![
+        HrZoneTime {
+            index: 1,
+            duration_ms: 0,
+        },
+        HrZoneTime {
+            index: 2,
+            duration_ms: 0,
+        },
+        HrZoneTime {
+            index: 3,
+            duration_ms: 0,
+        },
+        HrZoneTime {
+            index: 4,
+            duration_ms: 1_000,
+        },
+        HrZoneTime {
+            index: 5,
+            duration_ms: 0,
+        },
+    ];
+    let detail = RideDetail {
+        summary: summary.clone(),
+        sample_count: 2,
+        hr_zone_times: rows,
+        merged_sources: Default::default(),
+    };
+    let mapped = ride_detail_dto(&detail);
+    assert_eq!(mapped.hr_zone_times.len(), 5, "five bands at max HR 185");
+    let expected = [
+        (1u8, 50u8, 60u8, 93u16, 111u16, 0i64),
+        (2, 60, 70, 111, 130, 0),
+        (3, 70, 80, 130, 148, 0),
+        (4, 80, 90, 148, 167, 1_000),
+        (5, 90, 100, 167, 185, 0),
+    ];
+    for (row, (index, low_percent, high_percent, low_bpm, high_bpm, duration_ms)) in
+        mapped.hr_zone_times.iter().zip(expected)
+    {
+        assert_eq!(
+            (
+                row.index,
+                row.low_percent,
+                row.high_percent,
+                row.low_bpm,
+                row.high_bpm,
+                row.duration_ms
+            ),
+            (
+                index,
+                low_percent,
+                high_percent,
+                low_bpm,
+                high_bpm,
+                duration_ms
+            ),
+            "band {index} carries its percent and bpm bounds with the stored time"
+        );
+    }
+    assert!(
+        summary_dto(&summary).hr_zone_times.is_empty(),
+        "the live summary never carries HR-zone time (Q35 = b)"
+    );
+    // No max HR on the ride: no bands, so an empty list even if rows existed.
+    let mut without_hr = detail.clone();
+    without_hr.summary.max_hr_bpm = None;
+    assert!(ride_detail_dto(&without_hr).hr_zone_times.is_empty());
+    // A ride with no stored rows: an empty list.
+    let mut without_rows = detail;
+    without_rows.hr_zone_times = Vec::new();
+    assert!(ride_detail_dto(&without_rows).hr_zone_times.is_empty());
 }

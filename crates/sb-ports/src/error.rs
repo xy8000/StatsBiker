@@ -41,6 +41,14 @@ pub enum PortError {
     /// ADR-0007).
     #[error("store error: {0}")]
     Store(String),
+
+    /// The export file could not be written where the athlete chose (BE-38,
+    /// Q32 = c): an empty path, a missing or read-only destination directory,
+    /// or a rename that failed after the temp file was written. Permanent —
+    /// the same path cannot succeed on a retry — and never a partial file
+    /// (the temp file is removed before the error is returned).
+    #[error("could not write the export file: {0}")]
+    ExportWrite(String),
 }
 
 impl PortError {
@@ -51,7 +59,8 @@ impl PortError {
             PortError::Unsupported(_)
             | PortError::Unavailable(_)
             | PortError::NotFound(_)
-            | PortError::Store(_) => true,
+            | PortError::Store(_)
+            | PortError::ExportWrite(_) => true,
             _ => false,
         }
     }

@@ -162,6 +162,11 @@ fn the_detail_uses_the_stored_plan_and_counts_the_resolved_export_series() {
     assert_eq!(detail.summary.base_ftp_w, watts(225));
     assert_eq!(detail.summary.effective_ftp_w, watts(225));
     assert_eq!(detail.summary.max_hr_bpm, Some(185));
+    assert_eq!(
+        detail.summary.max_hr_source,
+        Some(sb_domain::MaxHrSource::Measured),
+        "the header's max-HR source word reaches the summary read model (BE-40)"
+    );
     assert_eq!(detail.summary.zones.len(), 7);
     assert!(
         detail
@@ -171,6 +176,12 @@ fn the_detail_uses_the_stored_plan_and_counts_the_resolved_export_series() {
             .is_some_and(|sweet_spot| sweet_spot.seconds > 0),
         "200 W is the Sweet Spot band of a 225 W ride"
     );
+    assert_eq!(
+        detail.hr_zone_times,
+        log.hr_zone_times(&ride).unwrap(),
+        "the detail carries the stored ride_hr_zone_times rows (Q35 = b)"
+    );
+    assert_eq!(detail.hr_zone_times.len(), 5);
 
     // The export model counts the resolved series rows: three timestamps from
     // the header's trainer, never the five stored rows of both meters.
@@ -243,4 +254,22 @@ fn a_plan_less_and_a_free_ride_detail_without_intervals_or_workout_name() {
     assert_eq!(detail.summary.sweet_spot, None);
     assert_eq!(detail.summary.workout_name, None);
     assert_eq!(detail.sample_count, 2);
+}
+
+#[test]
+fn a_finalisation_row_without_a_ride_record_is_the_same_non_retryable_not_found() {
+    let mut log = InMemoryLog::default();
+    let ride = seed_planned(&mut log, "ride-orphan");
+    log.finalise(&ride).unwrap();
+
+    // The finalisation index row is present but the record it indexes is gone
+    // (a tombstoned or damaged store): never half a summary, the same answer
+    // as an unknown ride.
+    log.headers.clear();
+    log.samples.clear();
+    log.plans.clear();
+
+    let error = ride_detail(&log, &log, ride.as_str()).expect_err("an orphan index row is refused");
+    assert!(matches!(error, AppError::RideNotFound(_)), "{error}");
+    assert!(!error.is_retryable(), "the refusal is never retryable");
 }

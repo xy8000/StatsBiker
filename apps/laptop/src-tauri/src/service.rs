@@ -33,18 +33,20 @@ use sb_app::{
     reconnect_order, record_last_ridden,
 };
 use sb_domain::{
-    CalendarDate, ControlMode, DeviceId, DeviceRole, Metric, NoticeAction, RideId, SourcePriority,
-    summarize_ride,
+    CalendarDate, ControlMode, DeviceId, DeviceRole, ExportFormat, Metric, NoticeAction, RideId,
+    SourcePriority, summarize_ride,
 };
 use sb_ipc::{
-    DeviceLineDto, ErrorDto, HistoryDto, HistoryQueryDto, HomeDto, PairedDto, PreRideContext,
-    PreRideDto, SaveSettingsDto, SessionStateDto, SummaryDto, WorkoutLibraryDto, device_entry_line,
-    history_dto, library_dto, planned_entry_dto, pre_ride_dto, ride_detail_dto, session_state,
-    summary_dto,
+    AthleteSettingsDto, DeviceLineDto, ErrorDto, EstimateMaxHrDto, ExportFormatDto,
+    ExportPreviewDto, ExportResultDto, HistoryDto, HistoryQueryDto, HomeDto, PairedDto,
+    PreRideContext, PreRideDto, SaveMaxHrDto, SaveSettingsDto, SessionStateDto, SummaryDto,
+    WorkoutLibraryDto, athlete_settings_dto, device_entry_line, export_preview_dto,
+    export_result_dto, history_dto, library_dto, planned_entry_dto, pre_ride_dto, ride_detail_dto,
+    session_state, summary_dto,
 };
 use sb_ports::{AthleteSettings, HistoryRange, HistorySort, PortError, RideLogPort};
 
-use crate::clock::local_date;
+use crate::clock::{local_date, local_stamp};
 use crate::wire::{Runtime, wire};
 
 /// The production tick period: 1 Hz (NFR-09, plan §2.4).
@@ -354,6 +356,32 @@ impl ShellInner {
             self.rebuild_host();
         }
         Ok(stored)
+    }
+
+    /// Persist one max-HR write through the use case's BE-39 setters and
+    /// apply it to the host unless a ride is running: a running ride keeps
+    /// the header snapshot it wrote at Start (ANA-10), while the next ride
+    /// (and the pre-ride check) sees the new value. Answers the rebuilt
+    /// [`AthleteSettingsDto`] read model.
+    fn write_max_hr(
+        &mut self,
+        write: impl FnOnce(&mut Settings<'_>) -> Result<AthleteSettings, AppError>,
+    ) -> Result<AthleteSettingsDto, ErrorDto> {
+        let stored = {
+            let mut usecase = Settings::new(&mut self.runtime.log);
+            write(&mut usecase).map_err(|error| to_error(&error))?
+        };
+        self.settings = stored;
+        if self.host.state() != SessionState::Running {
+            self.rebuild_host();
+        }
+        let view = {
+            let usecase = Settings::new(&mut self.runtime.log);
+            usecase
+                .athlete_settings()
+                .map_err(|error| to_error(&error))?
+        };
+        Ok(athlete_settings_dto(&view))
     }
 }
 
@@ -684,6 +712,72 @@ impl Shell {
         let detail = sb_app::ride_detail(&inner.runtime.log, &inner.runtime.log, ride_id)
             .map_err(|error| to_error(&error))?;
         Ok(ride_detail_dto(&detail))
+    }
+
+    // --- Export -------------------------------------------------------------
+
+    /// `export_preview` (DATA-05, RC-05, Q32 = c, BE-38): the export choice
+    /// state's numbers and the OS save dialog's suggested file name for any
+    /// finalised ride, all from the one BE-31 export model over the stored
+    /// record. The suggested name's date and wall-clock minute are the ride's
+    /// local start, read here at the shell edge (`local_stamp`); the stem, the
+    /// workout slug and the format's extension are computed by the core
+    /// (`sb_app::export_preview`). An unknown, unfinished or tombstoned ride
+    /// is a non-retryable `ErrorDto`.
+    pub fn export_preview(
+        &self,
+        ride_id: &str,
+        format: ExportFormatDto,
+    ) -> Result<ExportPreviewDto, ErrorDto> {
+        let format: ExportFormat = format.into();
+        let inner = self.lock();
+        let stored = sb_app::read_for_export(&inner.runtime.log, ride_id)
+            .map_err(|error| to_error(&error))?;
+        let started_local = local_stamp(stored.model.started_at_epoch_ms)
+            .ok_or_else(|| message_error("the ride's start time is outside the calendar range"))?;
+        Ok(export_preview_dto(&sb_app::export_preview(
+            &stored,
+            format,
+            started_local,
+        )))
+    }
+
+    /// `export_ride` (DATA-05, RC-05, Q32 = c, BE-38): render the ride in
+    /// `format` and write it synchronously to exactly `destination_path` — the
+    /// path the athlete chose in the OS save dialog (the suggested name is
+    /// only that dialog's default; the athlete may rename it). The write is
+    /// atomic: a temp file in the destination's own directory, renamed over
+    /// the target, so a failed write leaves no temp or partial file and a
+    /// previous export at that path stays whole. Answers with the full path
+    /// written as `place`. Non-retryable refusals: an unknown, unfinished or
+    /// tombstoned ride, an empty path, a destination whose directory cannot be
+    /// written. There is no job, no progress and no cancel-while-writing
+    /// (Q32 = c); the `sim` build has no save dialog — this service takes the
+    /// path directly. An export reads the stored record and never writes into
+    /// the store or mutates the ride.
+    pub fn export_ride(
+        &self,
+        ride_id: &str,
+        format: ExportFormatDto,
+        destination_path: &str,
+    ) -> Result<ExportResultDto, ErrorDto> {
+        let format: ExportFormat = format.into();
+        if destination_path.trim().is_empty() {
+            return Err(message_error("the export destination path is empty"));
+        }
+        let inner = self.lock();
+        let stored = sb_app::read_for_export(&inner.runtime.log, ride_id)
+            .map_err(|error| to_error(&error))?;
+        let written =
+            sb_adapter_export::write_export(&stored.model, format, Path::new(destination_path))
+                .map_err(|error| to_error(&AppError::Port(error)))?;
+        Ok(export_result_dto(
+            format,
+            &written.file_name,
+            written.byte_count,
+            stored.model.sample_count,
+            &written.place,
+        ))
     }
 
     // --- Pairing -----------------------------------------------------------
@@ -1168,6 +1262,8 @@ impl Shell {
     /// no value set, or one sent without a selected workout, is refused and
     /// changes nothing. The pre-ride stepper is the one edit surface of the
     /// screen; an FTP confirmed while a ride runs goes through [`Self::set_ftp`].
+    /// BE-40: the patch still names only FTP and start scale — the stored
+    /// max HR and its source are untouched by a `save_settings` write.
     pub fn save_settings(&self, patch: &SaveSettingsDto) -> Result<PreRideDto, ErrorDto> {
         if patch.ftp_w.is_none() && patch.start_scale_percent.is_none() {
             return Err(message_error(
@@ -1193,6 +1289,46 @@ impl Shell {
             .pre_ride()
             .ok_or_else(|| message_error("no workout is selected"))?;
         Ok(inner.pre_ride_dto(&view))
+    }
+
+    /// `athlete_settings` (BE-40, RC-06, UI-30, ANA-12): the stored athlete
+    /// settings read — FTP, default flag, start scale, effective FTP, control
+    /// mode, the three audio flags, the athlete's max HR with its source word
+    /// and the five heart-rate bands derived from it (empty when max HR is
+    /// unset — no default). Nothing is written.
+    pub fn athlete_settings(&self) -> Result<AthleteSettingsDto, ErrorDto> {
+        let mut inner = self.lock();
+        let view = {
+            let usecase = Settings::new(&mut inner.runtime.log);
+            usecase
+                .athlete_settings()
+                .map_err(|error| to_error(&error))?
+        };
+        Ok(athlete_settings_dto(&view))
+    }
+
+    /// `save_max_hr` (BE-40, RC-06, UI-30, ANA-12): store the measured max HR
+    /// the athlete typed or stepped (`1…=255` bpm, source `measured`) and
+    /// answer with the rebuilt [`AthleteSettingsDto`] carrying the five bands
+    /// of the new value. Out of range (`0` or above 255 bpm) is refused
+    /// non-retryable before anything is written; a value already stored is
+    /// replaced with source `measured`.
+    pub fn save_max_hr(&self, request: &SaveMaxHrDto) -> Result<AthleteSettingsDto, ErrorDto> {
+        let mut inner = self.lock();
+        inner.write_max_hr(|usecase| usecase.set_max_hr_measured(u16::from(request.bpm)))
+    }
+
+    /// `estimate_max_hr` (BE-40, RC-06, UI-30, ANA-12): derive max HR from
+    /// age with `220 − age` (age 20…=90) and store it as `estimated` — never
+    /// as a measurement — answering with the rebuilt [`AthleteSettingsDto`].
+    /// An age outside 20…=90 is refused with a non-retryable message and
+    /// changes nothing.
+    pub fn estimate_max_hr(
+        &self,
+        request: &EstimateMaxHrDto,
+    ) -> Result<AthleteSettingsDto, ErrorDto> {
+        let mut inner = self.lock();
+        inner.write_max_hr(|usecase| usecase.set_max_hr_estimate_from_age(request.age))
     }
 
     /// The operator's per-metric source priority in force (DEV-04, BE-16).

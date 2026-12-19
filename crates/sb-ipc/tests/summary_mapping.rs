@@ -5,9 +5,9 @@
 
 use sb_domain::{
     ControlMode, DeviceId, DeviceRole, EndedBy, GraphPoint, IntervalSummary, InterventionKind,
-    Millis, PlanChecksum, RideDevice, RideGraph, RideHeader, RideId, RideIntervention, RideRecord,
-    RideSummary, Segment, SegmentKind, StartModeSource, SweetSpotSummary, TargetSpec, TemplatePart,
-    Watt, WorkoutId, WorkoutTemplate, Zone, ZoneSummary, build_plan, summarize_ride,
+    MaxHrSource, Millis, PlanChecksum, RideDevice, RideGraph, RideHeader, RideId, RideIntervention,
+    RideRecord, RideSummary, Segment, SegmentKind, StartModeSource, SweetSpotSummary, TargetSpec,
+    TemplatePart, Watt, WorkoutId, WorkoutTemplate, Zone, ZoneSummary, build_plan, summarize_ride,
 };
 use sb_ipc::summary_dto;
 
@@ -115,6 +115,7 @@ fn full_summary() -> RideSummary {
         step_count: 0,
         effective_ftp_w: watts(225),
         max_hr_bpm: Some(185),
+        max_hr_source: Some(MaxHrSource::Measured),
         zone_model: "zone model Z1–Z7 v1".into(),
         plan_checksum: Some(PlanChecksum::parse("fnv1a64:0123456789abcdef").unwrap()),
     }
@@ -202,7 +203,7 @@ fn summary_dto_maps_every_field_of_the_read_model_one_to_one() {
             "stepCount": 0,
             "effectiveFtpW": 225,
             "maxHrBpm": 185,
-            "maxHrSource": null,
+            "maxHrSource": "measured",
             "zoneModel": "zone model Z1–Z7 v1",
             "planChecksum": "fnv1a64:0123456789abcdef",
             "sampleCount": 0,
@@ -416,7 +417,7 @@ fn the_snapshot_fields_are_the_ride_s_own_header_values() {
     assert_eq!(dto.max_hr_bpm, Some(185));
     assert_eq!(
         dto.max_hr_source, None,
-        "the header has no source word yet (BE-39/BE-40 fill it)"
+        "an older header with no source word maps null, never an invented word"
     );
     assert_eq!(dto.zone_model, sb_domain::ZONE_MODEL);
     assert_eq!(
