@@ -144,6 +144,30 @@ regression. All four frames were exported before and after the conversion and ar
 - **No format explanation paragraph.** One caption line under the segment; the formats are known
   names and the requirement is the primary one, not a comparison table.
 
+## v0.2 deviation — Q32 = c (recorded 2026-12-18)
+
+The operator answered Q32 as **(c)**: the export goes through the **native OS save dialog**
+(`tauri-plugin-dialog` in the laptop shell), followed by the synchronous write of option (a).
+Operator's words: *"Hier würde ich eigentlich gerne in den Share-Dialog des Betriebssystems fallen."*
+The states above stay as the design record; the v0.2 build differs from them here:
+
+- **The destination is chosen in the OS save dialog, not fixed.** `Files › Downloads` is replaced by
+  the shell's save dialog, opened with the suggested name
+  `YYYY-MM-DD_HHMM_<workout-slug>.<fit|tcx|csv>` (computed in the core,
+  `ExportPreviewDto.suggestedFileName`); cancelling the dialog writes nothing and is not an error
+  state.
+- **No `Exporting … 62 %` state and no `Cancel export` while writing.** The write is synchronous and
+  finishes in milliseconds; the export action is disabled while it runs. No percentage is drawn.
+- **No `Share` and no `Show in folder` buttons.** The written state shows the success notice, the
+  file name, size, sample count, the full path the athlete chose (`place`) and `Done`. The OS
+  share sheet the operator named is not part of v0.2; the save dialog is the system surface the
+  export goes through.
+- **The failed state is kept as drawn** (`Retry` / `Cancel`, one-line reason,
+  `Nothing was written · the ride is unchanged`); `Retry` re-opens the save dialog so another place
+  can be chosen.
+- The rest of the record stands: one export entry (the ride detail), three formats from one model,
+  FIT primary, the contents line, the caption and the `DSN-11 · File` contract sheet.
+
 ## Open items (reported, not silently changed)
 
 - **Phone in-place export is resolved** (2026-12-13): the header `⋯` opens the overflow menu
