@@ -2241,9 +2241,11 @@ holds no export or zip action.
 Tests: `src/screens/Settings.test.ts` (helpers and copy, fresh keepForever with
 `0 rides · nothing to delete` and a disabled delete action, picking 12 / 6
 months re-querying the preview count, `Apply retention` persisting and surviving
-a re-open, failed read / preview / apply / delete, wide composition, the
+a re-open, failed read / preview / apply / delete and the failed state re-read
+after deleting, wide composition, the
 confirmation's title, requirement line, Cancel, scrim, confirm deleting the
 eligible rides and refreshing the state, singular wording, refused delete),
-`src/fixtures/transport.test.ts` (the session retention state) and
+`src/fixtures/transport.test.ts` (the session retention state and the policy
+fallback) and
 `e2e/settings.spec.ts` (compact 390 and wide 1440: policy rows, consequence,
 Apply over a re-open, the confirmation and Cancel with the NFR-63 layout gate).

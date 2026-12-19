@@ -42,7 +42,7 @@ import sessionStateTonesFixture from "../../tests/fixtures/session-state-tones.j
 import setRepeatsFixture from "../../tests/fixtures/set-repeats.json";
 import summaryFixture from "../../tests/fixtures/summary.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
-import type { ErrorDto, SessionStateDto, Transport } from "../ipc";
+import type { ErrorDto, RetentionPolicyDto, SessionStateDto, Transport } from "../ipc";
 
 /** The fixture sets a `?fixture=` value may name. */
 export const FIXTURE_SETS = ["default", "notice", "standing", "paused", "resuming", "tones", "free"] as const;
@@ -181,6 +181,12 @@ function reopenNoticeAnswer(session: unknown, args?: Record<string, unknown>): S
   return snapshot;
 }
 
+/** The retention policy stored in a fixture set's `retention_state` (UI-31):
+ * anything but the three RC-07 wire words falls back to `keepForever`. */
+export function fixtureRetentionPolicy(value: unknown): RetentionPolicyDto {
+  return value === "months12" || value === "months6" ? value : "keepForever";
+}
+
 /**
  * Build the transport that answers one fixture set. An unknown set name
  * throws, so the shell can surface it as its error state.
@@ -195,11 +201,9 @@ export function createFixtureTransport(name: string): Transport {
   // and answers `retention_preview` / `save_retention_policy` for the policy
   // that was asked for (the fixture counts only the non-keepForever windows —
   // the harness does not simulate calendar months).
-  let retentionPolicy: string =
-    String((table.retention_state as { policy?: unknown } | undefined)?.policy ?? "keepForever");
-  if (retentionPolicy !== "keepForever" && retentionPolicy !== "months12" && retentionPolicy !== "months6") {
-    retentionPolicy = "keepForever";
-  }
+  let retentionPolicy = fixtureRetentionPolicy(
+    (table.retention_state as { policy?: unknown } | undefined)?.policy
+  );
   const previewFor = (policy: string) => {
     const base = table.retention_preview as { rideCount?: number } | undefined;
     const rideCount = policy === "keepForever" ? 0 : (base?.rideCount ?? 0);

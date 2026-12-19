@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   FIXTURE_SETS,
   createFixtureTransport,
+  fixtureRetentionPolicy,
   isFixtureSetName
 } from "./transport";
 import { capabilities, setTransport, type AthleteSettingsDto, type CapabilitiesDto, type DeleteRideResultDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PairedDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type SessionStateDto, type SummaryDto, type WorkoutLibraryDto } from "../ipc";
@@ -431,6 +432,14 @@ describe("fixture transport", () => {
     const reset = (await transport("save_retention_policy", { policy: "keepForever" })) as RetentionStateDto;
     expect(reset.policy).toBe("keepForever");
     expect(reset.preview.rideCount).toBe(0);
+  });
+
+  it("falls back to keepForever for a retention policy the fixture set does not name (UI-31)", () => {
+    expect(fixtureRetentionPolicy("months12")).toBe("months12");
+    expect(fixtureRetentionPolicy("months6")).toBe("months6");
+    expect(fixtureRetentionPolicy("keepForever")).toBe("keepForever");
+    expect(fixtureRetentionPolicy("forever")).toBe("keepForever");
+    expect(fixtureRetentionPolicy(undefined)).toBe("keepForever");
   });
 
   it("rejects a command without a fixture as a non-retryable ErrorDto", async () => {

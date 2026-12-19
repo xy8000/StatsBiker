@@ -677,6 +677,7 @@ function mountRetention(
     rides?: string[];
     eligible?: Partial<Record<RetentionPolicyDto, string[]>>;
     failRead?: boolean;
+    failRefresh?: string;
     failPreview?: string;
     failSave?: string;
     failDelete?: string;
@@ -702,14 +703,20 @@ function mountRetention(
   });
   const stateDto = (): RetentionStateDto => ({ policy: state.policy, preview: preview(state.policy) });
   const inner = createFixtureTransport("default");
+  let retentionReads = 0;
   const transport: Transport = (command, args) => {
     state.calls.push({ command, args });
     switch (command) {
       case "athlete_settings":
         return Promise.resolve(structuredClone(freshDto()) as unknown as AthleteSettingsDto);
-      case "retention_state":
+      case "retention_state": {
+        retentionReads += 1;
         if (options.failRead === true) return Promise.reject({ message: "store locked", retryable: true });
+        if (options.failRefresh !== undefined && retentionReads >= 2) {
+          return Promise.reject({ message: options.failRefresh, retryable: false });
+        }
         return Promise.resolve(structuredClone(stateDto()));
+      }
       case "retention_preview": {
         if (options.failPreview !== undefined) {
           return Promise.reject({ message: options.failPreview, retryable: false });
@@ -1072,6 +1079,27 @@ describe("Settings delete-old-rides confirmation (UI-31)", () => {
       "Could not delete the old rides (ride is busy)"
     );
     expect(mounted.rides).toEqual(["ride-old-1", "ride-old-2", "ride-new-3"]);
+  });
+
+  it("shows the inline error when the stored state re-read after deleting fails", async () => {
+    const mounted = mountRetention({ failRefresh: "store busy" });
+    await flush();
+    const screen = mounted.screen;
+    click(policyRow(screen, "months12"));
+    await flush();
+    click(screen.querySelector(".sb-screen-settings__delete-old"));
+    await flush();
+    click(dialogOf(screen).querySelector("sb-button-primary"));
+    await flush();
+
+    // The rides were deleted and the dialog closed; the failed re-read is inline.
+    expect(mounted.rides).toEqual(["ride-new-3"]);
+    expect(screen.deleteDialogOpen).toBe(false);
+    expect(screen.querySelector("sb-dialog-danger")).toBeNull();
+    expect(screen.retentionError).toBe("Could not count the old rides (store busy)");
+    expect(text(screen, ".sb-screen-settings__retention-error")).toBe(
+      "Could not count the old rides (store busy)"
+    );
   });
 
   it("dismissing the scrim closes the confirmation without deleting", async () => {

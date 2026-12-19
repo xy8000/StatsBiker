@@ -1181,12 +1181,8 @@ export class ScreenSettings extends SbElement {
    */
   private confirmDeleteOld(): void {
     if (!this.#deleteOpen || this.#deleteBusy) return;
+    // The dialog opens only with a positive preview count (`openDeleteDialog`).
     const count = this.#deleteCount;
-    if (count <= 0) {
-      this.#deleteOpen = false;
-      this.requestRender();
-      return;
-    }
     const token = ++this.#deleteToken;
     this.#deleteBusy = true;
     this.#deleteError = null;
