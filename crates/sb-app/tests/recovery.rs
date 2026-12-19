@@ -10,8 +10,8 @@ use sb_app::{
 };
 use sb_domain::{
     ControlMode, DeviceId, EndedBy, GapCause, InterventionKind, Metric, Millis, PlanChecksum,
-    RideGap, RideHeader, RideId, Sample, SourceId, StartModeSource, Watt, build_plan,
-    starter_templates,
+    RideGap, RideHeader, RideId, RidePlanSnapshot, Sample, SourceId, StartModeSource, Watt,
+    build_plan, starter_templates,
 };
 use sb_ports::{Capabilities, Finalised, RideLogPort};
 use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
@@ -89,9 +89,13 @@ fn a_crashed_ride_is_recovered_with_its_restart_gap_and_offered() {
             .plan
             .as_ref()
             .expect("a planned ride stores the plan it executes");
-        assert_eq!(stored, &plan, "the stored plan is the executed plan object");
         assert_eq!(
-            Some(stored.checksum()),
+            stored,
+            &RidePlanSnapshot::from_plan(&plan),
+            "the stored plan is the snapshot of the executed plan object"
+        );
+        assert_eq!(
+            Some(stored.plan_checksum),
             record.header.plan_checksum,
             "the stored plan and the header's plan checksum agree"
         );
@@ -747,7 +751,7 @@ fn a_resumed_planned_ride_follows_the_recorded_next_and_scale_step() {
     );
     assert_eq!(
         log.read_record(&ride_id).unwrap().unwrap().plan,
-        Some(vo2max_plan()),
+        Some(RidePlanSnapshot::from_plan(&vo2max_plan())),
         "the stored plan is unchanged by the resume"
     );
 }

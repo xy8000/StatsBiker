@@ -322,12 +322,11 @@ impl ShellInner {
                     finished.ride.as_str()
                 )))
             })?;
-        // The stored record now carries the executed plan of a planned ride
-        // (BE-27 follow-up, migration 14): use the caller's plan when it has
-        // one (the session that just finished) and the record's plan otherwise
-        // (e.g. Start fresh on a recovered ride).
-        let plan = finished.plan.as_ref().or(record.plan.as_ref());
-        let summary = summarize_ride(&record, plan, finished.finalised);
+        // The record carries the snapshot of the executed plan (BE-29) and
+        // `summarize_ride` reads it first; the plan the session still holds in
+        // memory (the ride that just finished) is only a fallback for a record
+        // that carries none until BE-33 drops it.
+        let summary = summarize_ride(&record, finished.plan.as_ref(), finished.finalised);
         Ok(summary_dto(&summary))
     }
 

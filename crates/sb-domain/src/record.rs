@@ -13,7 +13,8 @@
 
 use crate::device::DeviceId;
 use crate::mode::ControlMode;
-use crate::plan::{Plan, PlanChecksum};
+use crate::plan::PlanChecksum;
+use crate::plan_snapshot::RidePlanSnapshot;
 use crate::ride::{Millis, RideId, Sample};
 use crate::scale::{SCALE_MAX_N, SCALE_MIN_N, clamp_scale_n};
 use crate::workout::Watt;
@@ -361,10 +362,13 @@ pub struct RideRecord {
     /// reconnect attempts, in stored order. Empty for a ride with no logged
     /// event and for a record written before migration 8.
     pub connection_log: Vec<crate::connection_log::ConnectionLogEntry>,
-    /// The executed plan of a planned ride (BE-27 follow-up, DATA-01, WKT-10):
-    /// the adjusted plan object the preview showed and the session ran, whose
-    /// checksum equals the header's `plan_checksum`. `None` on a free ride
-    /// (WKT-26) and on a ride stored before the plan was persisted — a
-    /// pre-migration ride still recovers and finalises as before.
-    pub plan: Option<Plan>,
+    /// The executed plan of a planned ride (BE-29, BE-27, DATA-01, DATA-02,
+    /// WKT-10, Q31 = a): the immutable snapshot of the adjusted plan the
+    /// preview showed and the session ran, whose [`RidePlanSnapshot::plan_checksum`]
+    /// equals the header's `plan_checksum`. It is what the summary's interval
+    /// table and workout name are computed from — the record, not the shell,
+    /// is the source of truth (DATA-06, DATA-13). `None` on a free ride
+    /// (WKT-26) and on a ride stored before the plan was persisted, which
+    /// yields no interval rows and no workout name.
+    pub plan: Option<RidePlanSnapshot>,
 }

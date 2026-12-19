@@ -37,9 +37,9 @@ use sb_domain::{
     NoticeAcknowledgedBy, NoticeAction, NoticeBook, NoticeLogEntry, NoticePhase, NoticeSeverity,
     NoticeSpec, PauseEvent, Plan, RESISTANCE_DEFAULT_PERCENT, RESUME_LEAD_IN, ReconnectAttempt,
     ReconnectLadder, ReconnectOutcome, ResistancePercent, RideDevice, RideGap, RideHeader, RideId,
-    RideIntervention, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt, SetpointState,
-    SourcePriority, StartModeSource, Watt, WorkoutId, WorkoutTemplate, advance_block,
-    block_elapsed_ms, build_plan, clamp_scale_n, momentary_target, notice_phase,
+    RideIntervention, RidePlanSnapshot, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt,
+    SetpointState, SourcePriority, StartModeSource, Watt, WorkoutId, WorkoutTemplate,
+    advance_block, block_elapsed_ms, build_plan, clamp_scale_n, momentary_target, notice_phase,
     reconnect_delay_ms, resume_execution,
 };
 use sb_ports::{
@@ -1772,10 +1772,14 @@ impl SessionHost {
         })?;
         let header = record.header.clone();
         let restart_at = Millis::from_millis(recovered.restart_at_ms);
+        // The ride's executed plan (BE-29): the record carries the snapshot,
+        // and a resumed ride rebuilds the executing plan from it (BE-27).
+        // `None` for a record stored before the plan was persisted and for a
+        // free ride.
+        let plan = record.plan.as_ref().map(RidePlanSnapshot::to_plan);
         // The plan executor's state at the restart: the stored plan plus the
-        // interventions up to the restart. `None` for a record stored before
-        // the plan was persisted and for a free ride.
-        let execution = record.plan.as_ref().map(|plan| {
+        // interventions up to the restart.
+        let execution = plan.as_ref().map(|plan| {
             resume_execution(
                 plan,
                 header.start_mode,
@@ -1828,7 +1832,7 @@ impl SessionHost {
         // write it twice. In SIM it is the displayed reference only.
         let mut last_executed = None;
         let mut last_written = None;
-        if let (Some(plan), Some(execution)) = (record.plan.as_ref(), execution) {
+        if let (Some(plan), Some(execution)) = (plan.as_ref(), execution) {
             if let Some(block) = plan.block(execution.block_index) {
                 let elapsed = block_elapsed_ms(
                     block,
@@ -1852,7 +1856,6 @@ impl SessionHost {
         }
         let audio_notice = self.settings.audio_notice;
         self.selected = None;
-        let plan = record.plan;
         let workout_id = plan.as_ref().map(|plan| plan.workout_id.clone());
         let name = plan.as_ref().map(|plan| plan.name.clone());
         let repeat = plan

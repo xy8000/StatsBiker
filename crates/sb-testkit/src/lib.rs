@@ -18,7 +18,8 @@ pub mod trainer;
 use std::collections::VecDeque;
 
 use sb_domain::{
-    ConnectionLogEntry, Plan, RideGap, RideHeader, RideId, RideIntervention, RideRecord, Sample,
+    ConnectionLogEntry, Plan, RideGap, RideHeader, RideId, RideIntervention, RidePlanSnapshot,
+    RideRecord, Sample,
 };
 use sb_domain::{DeviceId, DeviceState, Millis, ResistancePercent, SourceId, Watt};
 use sb_ports::{
@@ -463,7 +464,7 @@ impl RideLogPort for InMemoryLog {
             .plans
             .iter()
             .find(|(id, _)| id == ride)
-            .map(|(_, plan)| plan.clone());
+            .map(|(_, plan)| RidePlanSnapshot::from_plan(plan));
         Ok(Some(RideRecord {
             header: header.clone(),
             interventions,

@@ -1,0 +1,10 @@
+{
+  "primaryRideId": "ride-7f3a",
+  "duplicateRideId": "ride-6c21",
+  "reason": "sameStartAndDevices",
+  "startedAtEpochMs": 1797444000000,
+  "deviceIds": ["hrm-4c9a", "trainer-1b02"],
+  "primarySampleCount": 2997,
+  "duplicateSampleCount": 2997,
+  "contentHash": "9f2c4a1e7b0d5c68a3e1f4b2d9c7a0e6b5d4c3a2f1e0d9c8b7a6f5e4d3c2b1a0"
+}
