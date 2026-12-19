@@ -45,6 +45,8 @@ import {
   ScreenWorkout,
   WORKOUT_ACTIONS,
   activeAnnouncement,
+  blockDurationMs,
+  blockProgressPermille,
   headerBlockName,
   headerTargetLabel,
   isActiveNotice,
@@ -61,6 +63,7 @@ import {
   noticeTone,
   pauseContext,
   planTotalMs,
+  powerDeltaLine,
   resumeSeconds,
   standingNotice,
   targetReadoutW,
@@ -1439,6 +1442,32 @@ describe("04 Workout screen — helpers", () => {
     expect(liveToleranceW({ ...live, toleranceW: Number.NaN })).toBeNull();
   });
 
+  it("drops the power delta's FTP suffix when no effective FTP is known", () => {
+    expect(powerDeltaLine(218, 203, 225)).toBe("+15 W · effective FTP 225 W");
+    expect(powerDeltaLine(218, 203, null)).toBe("+15 W");
+    expect(powerDeltaLine(218, 203, 0)).toBe("+15 W");
+    expect(powerDeltaLine(218, 203, Number.NaN)).toBe("+15 W");
+    expect(powerDeltaLine(null, 203, 225)).toBe("");
+    expect(powerDeltaLine(218, null, 225)).toBe("");
+  });
+
+  it("reports no block duration or progress without a finite positive durationS", () => {
+    const dto = fixtureDto();
+    dto.blockIndex = 0;
+    const live = dto.live!;
+    expect(blockDurationMs(dto, live)).toBe(600_000);
+    expect(
+      blockDurationMs(dto, { ...live, overview: [{ ...live.overview[0]!, durationS: 0 }] })
+    ).toBeNull();
+    expect(
+      blockDurationMs(dto, { ...live, overview: [{ ...live.overview[0]!, durationS: Number.NaN }] })
+    ).toBeNull();
+    expect(blockDurationMs({ ...dto, blockIndex: 9 }, live)).toBeNull();
+    expect(blockDurationMs(null, live)).toBeNull();
+    expect(blockProgressPermille(dto, { ...live, blockRemainingMs: Number.NaN })).toBeNull();
+    expect(blockProgressPermille(dto, { ...live, blockRemainingMs: 150_000 })).toBe(750);
+  });
+
   it("names the header block from the running block, else the workout", () => {
     const dto = fixtureDto();
     expect(headerBlockName(dto)).toBe("10 min at 90 %");
@@ -2253,5 +2282,83 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect(screen.querySelector("sb-ride-topbar")).not.toBeNull();
     expect(screen.querySelector("sb-chart-panel")).not.toBeNull();
     Workout.unmount();
+  });
+
+  it("keeps the wide L03 elements across a repeated update — the poll does not rebuild the layout", async () => {
+    const screen = await renderWideScreen(fixtureDto());
+    const topbar = screen.querySelector("sb-ride-topbar");
+    const stats = screen.querySelector(".sb-screen-workout__wide-stats");
+    const statsChildren = [...(stats?.children ?? [])];
+    const chart = screen.querySelector(".sb-screen-workout__wide-chart");
+    const chartChildren = [...(chart?.children ?? [])];
+    const rail = screen.querySelector(".sb-screen-workout__rail");
+    expect(statsChildren).toHaveLength(4);
+    expect(chartChildren).toHaveLength(2);
+    expect(rail).not.toBeNull();
+
+    // The next poll delivers the same layout again: the children keep their
+    // identities instead of being replaced, and the graph stays where the
+    // first render put it (inside the chart panel's plot slot).
+    screen.dto = fixtureDto();
+    await flush();
+
+    expect(screen.querySelector("sb-ride-topbar")).toBe(topbar);
+    expect(screen.querySelector(".sb-screen-workout__wide-stats")).toBe(stats);
+    expect([...(stats?.children ?? [])]).toEqual(statsChildren);
+    expect([...(chart?.children ?? [])]).toEqual(chartChildren);
+    expect(screen.querySelector(".sb-screen-workout__rail")).toBe(rail);
+    expect(screen.querySelector("sb-chart-panel sb-ride-graph")).not.toBeNull();
+    expect(screen.querySelectorAll("sb-ride-graph")).toHaveLength(1);
+  });
+
+  it("keeps the wide free-ride layout across a repeated update (WKT-26)", async () => {
+    const screen = await renderWideScreen(freeRideDto());
+    const stats = screen.querySelector(".sb-screen-workout__wide-stats");
+    const statsChildren = [...(stats?.children ?? [])];
+    const chartChildren = [
+      ...(screen.querySelector(".sb-screen-workout__wide-chart")?.children ?? [])
+    ];
+    expect(statsChildren).toHaveLength(2);
+    expect(chartChildren).toHaveLength(1);
+
+    screen.dto = freeRideDto();
+    await flush();
+
+    expect([...(stats?.children ?? [])]).toEqual(statsChildren);
+    expect([
+      ...(screen.querySelector(".sb-screen-workout__wide-chart")?.children ?? [])
+    ]).toEqual(chartChildren);
+    expect(screen.querySelector("sb-chart-panel")).toBeNull();
+    expect(screen.querySelector(".sb-screen-workout__wide-free-value")?.textContent).toBe("12:41");
+  });
+
+  it("keeps the wide bar and the chart rail in place when the first poll turns the empty screen into a free ride", async () => {
+    // The shell mounts the screen before the first poll answers (`dto` null):
+    // that render already lays out the wide planned composition, so the poll's
+    // first free-ride DTO changes the stats and the chart but must reuse the
+    // identical bar children and leave the graph and its rail slot where they
+    // are (no rebuild, no second graph).
+    const screen = document.createElement("sb-screen-workout") as ScreenWorkout;
+    screen.wide = true;
+    document.body.appendChild(screen);
+    await flush();
+    const bar = screen.querySelector(".sb-screen-workout__wide-bar");
+    const barChildren = [...(bar?.children ?? [])];
+    const graph = screen.querySelector("sb-ride-graph");
+    const rail = screen.querySelector(".sb-screen-workout__rail");
+    expect(barChildren).toHaveLength(2);
+    expect(graph).not.toBeNull();
+    expect(rail).not.toBeNull();
+    expect(graph?.contains(rail)).toBe(true);
+
+    screen.dto = freeRideDto();
+    await flush();
+
+    expect(screen.querySelector(".sb-screen-workout__wide-bar")).toBe(bar);
+    expect([...(bar?.children ?? [])]).toEqual(barChildren);
+    // The one graph and its rail content stay attached to each other.
+    expect(graph?.contains(rail)).toBe(true);
+    expect(screen.querySelector("sb-chart-panel")).toBeNull();
+    expect(screen.querySelector(".sb-screen-workout__wide-free-value")?.textContent).toBe("12:41");
   });
 });

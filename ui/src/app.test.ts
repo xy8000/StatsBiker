@@ -426,6 +426,19 @@ describe("app shell routes", () => {
     expect(calls.filter((command) => command === "go")).toHaveLength(startsAfterGo);
     expect(calls).not.toContain("start_free_ride");
   });
+
+  it("leaves the shell on its route for a nav item without a v0.2 surface (devices)", async () => {
+    const shell = createShell({ fixture: "default" });
+    await flush();
+    expect(shell.route).toBe("home");
+
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: "nav", item: "devices" }, bubbles: true })
+    );
+    await flush();
+    expect(shell.route).toBe("home");
+    expect(shell.querySelector("sb-screen-home")).not.toBeNull();
+  });
 });
 
 describe("app shell session_state poll", () => {
