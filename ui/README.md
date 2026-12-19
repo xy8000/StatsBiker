@@ -2312,3 +2312,78 @@ cancel / invalid entries / unchanged value / failed save fallback),
 `tests/settings-css.test.ts` (card shape, FTP field floor, version footer,
 wide two-card grid) and `e2e/settings.spec.ts` (compact + wide FTP value,
 click-to-edit save and invalid message, version footer, NFR-63 layout).
+
+## One ride screen: Ride complete = Ride details (v0.1.3)
+
+Operator report 2026-12-19 (v0.1.3): "Ride complete" (`Summary.ts`) and "Ride
+Details" (`RideDetail.ts`) become one — the ride-complete screen looks like the
+details screen, the separate details screen is gone, and a click on a
+completed ride in History opens the ride-complete screen with the title
+`Ride details` at the top. `ui/src/screens/RideDetail.ts` + `RideDetail.css`
+are deleted; `ui/src/screens/Summary.ts` is the one ride screen. The `detail`
+route is gone from `ROUTE_TABLE`, `SCREENS`, `WIDE_ROUTES`, `WIDE_NAV_BY_ROUTE`,
+`WIDE_TITLE_KEYS` and `WIDE_BACK_ROUTES`, and `RouteName` (`screens/screen.ts`)
+loses it.
+
+| Piece | What it is |
+|---|---|
+| modes | `live` (`data-mode="live"`, no ride id): read `ride_summary`, header `Ride complete`, `Quit` (header text action) + `Done` (one primary) only once the ride is finalised. `historical` (`data-mode="historical"`, `ScreenContext.rideId` from a History row, compact **and** wide now): read `ride_detail { rideId }`, header `Ride details`, `Quit` / `Done` gone, the screen returns to History |
+| History entry | a compact or L12 row emits `{ name: "openRide", route: "summary", rideId, mergedFrom? }` (the wide row's `route: "detail"` is gone); the shell keeps `#rideContext` for the `summary` route only, drops it when the route is left, draws the wide back chevron for the stored ride and `backTarget()` walks it to `history` |
+| summary blocks | kept in both layouts: six statistics (compact list / L04 368 px tiles), the power-zone distribution (static bar, `ZoneLegendItem` key, `ZoneRow` cards or the five-column L04 table, SS "of which" line), the six-column interval table, the compact uPlot graph / the wide RideGraph in its ChartPanel, the `DeviceChip` line and the `StatusChip` sync rows |
+| ride-details block | new in both layouts (`__details`): the merged ride's sources line (Q36 = b, only when the row named duplicates), the RC-05 snapshot line (DATA-13), the ANA-10 rule line and the five-band HR-zone time block (Q35 = b, neutral tokens only) |
+| graph | compact: the phone uPlot card (164 px) unchanged; wide: `<sb-ride-graph variant="detail">` — 1152 x 520, hover cursor — inside the ChartPanel. The former `summary` variant (340 px, no cursor) is removed from `RideGraph` (two faces left: `live`, `detail`) |
+| laptop actions | `Delete…` (Q29 = a, the `DialogDanger` in a `DialogShell`, body `export in the ride detail first`, confirm calls `delete_ride { rideId, confirmed: true }` and routes `{ name: "deleted", route: "history" }`) and `Export` (`ButtonSecondary`, 200 x 44) sit in the wide action row beside `Done` on a live finalised ride, and alone on the stored ride. They replace the `Details ›` header link, which is gone (`SUMMARY_ACTIONS.details` removed) |
+| phone actions | unchanged: `Quit` / `⋯` menu (`Export ride · FIT` → the export flow sheet) / `Done`, and `Back` on the stored ride; deletion stays on the 13 History row sheet (DATA-09) |
+
+**Recorded decisions**
+
+- **The merge is additive: no summary block was dropped.** The six statistics,
+  the power-zone distribution and the interval table were the 05 Summary /
+  L04 master's blocks and stay; the ride-details block brings the L11
+  content. The screen now orders the wide content column as the chart → the
+  ride-details block → the zones → the intervals, with the stats, devices and
+  sync column beside it.
+- **No facts line.** L11's one-line facts row printed the same seven figures
+  as the six statistics plus the `of which SS` line; rendering both would show
+  every figure twice. `formatRideDetailFacts` and the L11 devices/sync text
+  line (`formatRideDetailDevices`, `rideDetailSyncWord`) went with
+  `RideDetail.ts` — the screen already draws devices as `DeviceChip` and sync
+  as `StatusChip` rows in both layouts. Their strings were removed from the
+  catalogue.
+- **The HR-zone block follows what the read carries.** `ride_summary` returns
+  an empty `hrZoneTimes` (BE-40 fills the five bands for `ride_detail` only),
+  so the live post-ride screen omits the block; the stored ride always shows
+  it — the five rows, or `HR max not set` when the list is empty (Q35 = b).
+- **The phone header keeps its title alone.** Adding the ride meta subtitle
+  beside `Quit` and the `⋯` button broke `Ride complete` mid-word at 390 px;
+  the meta is the laptop shell header's subtitle in both modes.
+- **`summary.json` carries the RC-05 tail** (`workoutName` … `planChecksum`,
+  `sampleCount: 0`, `hrZoneTimes: []`) like `summary_dto` does for the live
+  read, so the fixture harness and the tests see the snapshot line the core
+  sends.
+- **The shell's header-link slot stays** (`ScreenHeader` `link-label` /
+  `link-name`, `LaptopShell`, `ScreenContext.setHeaderLink`): no screen uses
+  it since the details merged in, and the contract-component tests still
+  cover it.
+- **Coveralls**: merging removed `RideDetail.ts`'s duplicated screen plumbing
+  (−333 covered lines, −179 branched); `SummaryEdge.test.ts` covers the merged
+  screen's defensive paths (malformed DTO shapes, layout switches, wide error
+  states, action guards) and offsets the dip.
+
+Tests: `src/screens/Summary.test.ts` (historical `ride_detail` read, the
+`Ride details` title, the wide header title + meta, the gone Details link and
+`details` action, the wide action row Delete…/Export/Done, the HR-zone block
+rule in both layouts), `src/screens/SummaryDetails.test.ts` (the L11 blocks on
+the merged screen: snapshot/sources/rule helpers, the detail graph face on the
+wide screen, five HR rows and `HR max not set`, Export and the wide export
+dialog, the delete confirmation and `delete_ride`, error / retry / lifecycle),
+`src/screens/SummaryEdge.test.ts` (defensive branches), `src/app.test.ts` +
+`src/app-wide.test.ts` (seven routes, no `detail` route, the History row
+opening the summary as Ride details with the back chevron to History),
+`src/screens/History.test.ts` (both rows emit `route: "summary"`),
+`src/ride/RideGraph.test.ts` (two faces), `tests/summary-screen-css.test.ts`
+(the ride-details block and L11 action floor, the 520 px detail plot) and
+`e2e/summary.spec.ts`, `e2e/history.spec.ts`, `e2e/routes.spec.ts`,
+`e2e/export-flow.spec.ts`, `e2e/wide.spec.ts`, `e2e/smoke.spec.ts` (History
+row → summary in historical mode titled `Ride details`, the merged blocks and
+the NFR-63 gate).

@@ -1,20 +1,27 @@
-/* <sb-screen-summary> — 05 Summary (plan §3 order 19, UI-15; WKT-23, PLT-16,
- * ANA-11).
+/* <sb-screen-summary> — 05 Summary / Ride complete = Ride details (plan §3
+ * orders 19, 20 and 23, UI-15, UI-16, UI-21, UI-27, UI-28; WKT-23, PLT-16,
+ * ANA-10, ANA-11, DATA-04, DATA-05, DATA-09).
  *
- * The compact/medium composition: the contract ScreenHeaderPhone (`Ride
- * complete` + the `Quit` text action once the ride is finalised), the six
- * statistics one under another, the zone distribution (static
- * <sb-zone-progress-bar>, the <sb-zone-legend-item> key, one contract
- * ZoneRow per zone and the Sweet Spot "of which" line), the interval table
- * (six columns, no deviation column) and the one primary `Done`. After
- * finalise every value on this screen is read-only text.
+ * ONE screen for both faces of a finished ride (operator report 2026-12-19,
+ * v0.1.3): the post-ride `Ride complete` summary and the stored `Ride details`
+ * opened from History. The compact/medium composition is the contract
+ * ScreenHeaderPhone (the mode's title + the `Quit` text action once the live
+ * ride is finalised), the six statistics one under
+ * another, the zone distribution (static <sb-zone-progress-bar>, the
+ * <sb-zone-legend-item> key, one contract ZoneRow per zone and the Sweet Spot
+ * "of which" line), the interval table (six columns, no deviation column), the
+ * compact graph card, the devices and sync blocks, the L11 ride-details block
+ * (sources line, RC-05 snapshot line, ANA-10 rule, five-band HR-zone times)
+ * and the one primary `Done` (or the one `Back` control of the past ride).
+ * After finalise every value on this screen is read-only text.
  *
  * Layout only: every colour, type step, radius and spacing resolves from the
- * token layer; the header, rows, legend items, bar, labels, button and empty
- * state are the contract components. Fluid width (NFR-63) — the inset is the
- * base theme's grid margin, never a typed page width, and the breakpoints
- * live only in theme/base.css. The screen scrolls vertically on a phone: the
- * body grows from the header down and the footer keeps the 56 px primary.
+ * token layer; the header, rows, legend items, bar, labels, button, dialog
+ * and empty state are the contract components. Fluid width (NFR-63) — the
+ * inset is the base theme's grid margin, never a typed page width, and the
+ * breakpoints live only in theme/base.css. The screen scrolls vertically on a
+ * phone: the body grows from the header down and the footer keeps the 56 px
+ * primary.
  *
  * [hidden] is honoured explicitly: the author display rules below would
  * otherwise override the user-agent default for the hidden attribute.
@@ -492,4 +499,153 @@
 .sb-screen-summary__wide-zone-table tbody td {
   text-align: end;
   font-variant-numeric: tabular-nums;
+}
+
+/* ---- the ride-details block (L11, UI-27) in both compositions ------------
+ * The ride screen IS the ride details (operator report 2026-12-19, v0.1.3):
+ * the merged sources line (Q36 = b), the RC-05 snapshot line (DATA-13), the
+ * ANA-10 rule line and the five-band HR-zone time block (Q35 = b) travel
+ * with the summary blocks in both layouts. Geometry from `L11 Summary
+ * details` (responsive.md L11: lines 13/12, hr-zone rows 900 wide at 20 px
+ * pitch); every colour resolves from the token layer.
+ */
+
+.sb-screen-summary__details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-summary__sources,
+.sb-screen-summary__snapshot,
+.sb-screen-summary__rule {
+  margin: 0;
+  font-size: var(--type-label);
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-summary__hr-zones {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sb-screen-summary__hr-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-inline-size: 900px;
+}
+
+/* One cmp / hr-zone-row: neutral 4 x 14 chip, band `50–60 %`, bpm range,
+ * stored time 13/600 in color.text.primary (frame: chip #A7B1C0, range
+ * #A7B1C0, name/time #F2F5F9). No power-zone colour token appears here. */
+.sb-screen-summary__hr-zone {
+  display: grid;
+  grid-template-columns: 4px minmax(82px, 112px) minmax(110px, 168px) minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-3);
+  min-inline-size: 0;
+  min-block-size: 20px;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+}
+
+.sb-screen-summary__hr-chip {
+  inline-size: 4px;
+  block-size: 14px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-text-secondary);
+}
+
+.sb-screen-summary__hr-name,
+.sb-screen-summary__hr-range,
+.sb-screen-summary__hr-time {
+  min-inline-size: 0;
+  white-space: nowrap;
+}
+
+.sb-screen-summary__hr-range {
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-summary__hr-time {
+  font-weight: 600;
+}
+
+.sb-screen-summary__hr-empty {
+  margin: 0;
+  font-size: var(--type-body-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+}
+
+/* ---- the L11 laptop actions (UI-27, Q29 = a) ------------------------------ */
+
+/* `Delete…`: the destructive text action left of Export; 13/600 in
+ * color.status.danger on a native button at the 44 px target floor. */
+.sb-screen-summary__delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-inline-size: var(--density-target-min);
+  min-block-size: var(--density-target-min);
+  padding-inline: var(--space-3);
+  background-color: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--color-status-danger);
+  font-family: inherit;
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: 1.3846;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* `Export`: cmp / button-secondary at its 200 x 40 box, stretched to the
+ * NFR-63 44 px floor (recorded conflict with the frame's 40). */
+.sb-screen-summary__export {
+  flex: 0 0 auto;
+  min-inline-size: 200px;
+  min-block-size: var(--density-target-min);
+}
+
+/* The child combinator outranks the shared .sb-button box (min-width 0 /
+ * min-height density-control-height) whatever the stylesheet order is. */
+.sb-screen-summary__wide-actions > .sb-screen-summary__footer > .sb-screen-summary__export {
+  inline-size: auto;
+  min-inline-size: 200px;
+  min-block-size: var(--density-target-min);
+}
+
+.sb-screen-summary__delete-error {
+  margin: var(--space-2) 0 0;
+  font-size: var(--type-body-small);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-status-danger);
+}
+
+/* The wide actions band (L11): `Delete…` and `Export` sit left of `Done` at
+ * the right edge of the 1152 column, all at the 44 px target floor. */
+.sb-screen-summary[data-layout="wide"] .sb-screen-summary__wide-actions > .sb-screen-summary__footer {
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-4);
+}
+
+.sb-screen-summary[data-layout="wide"] .sb-screen-summary__details {
+  gap: var(--space-1);
+  margin-block-start: var(--space-4);
 }

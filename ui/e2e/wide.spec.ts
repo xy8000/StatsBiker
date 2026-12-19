@@ -310,18 +310,33 @@ test("summary at 1440 px renders L04 Summary: two columns, wide graph, Done and 
     side.locator(".sb-screen-summary__sync-row sb-status-chip .sb-status-chip__label")
   ).toHaveText("Not configured");
 
-  // The content column: the full-width graph in ChartPanel (Wide) on the wide
-  // RideGraph summary variant (no notice rail, no window switch, two y axes).
+  // The content column: the full-width graph in ChartPanel (Wide) on the
+  // detail face of the ride graph (the ride details merged into the summary,
+  // v0.1.3: 520 px, hover cursor, no notice rail, no window switch, two y
+  // axes), then the ride-details block.
   const main = page.locator(".sb-screen-summary__wide-main");
   await expect(main.locator("sb-chart-panel")).toHaveAttribute("data-bp", "wide");
   await expect(main.locator(".sb-chart-panel__label")).toHaveText("Ride graph");
   await expect(main.locator(".sb-chart-panel__meta")).toHaveText("WHOLE RIDE · 00:00 – 50:00");
   await expect(main.locator(".sb-chart-panel__axis-unit")).toHaveText("Power (W)");
-  await expect(main.locator("sb-ride-graph")).toHaveAttribute("data-variant", "summary");
+  await expect(main.locator("sb-ride-graph")).toHaveAttribute("data-variant", "detail");
   expect(await page.locator("sb-ride-graph .sb-ride-graph__band").count()).toBe(0);
   expect(await page.locator("sb-ride-graph .sb-ride-graph__window-button").count()).toBe(0);
   await expect(main.locator("sb-ride-graph canvas").first()).toBeVisible();
   await expect(main.locator("sb-ride-graph .u-axis")).toHaveCount(3);
+  const graphBox = await main.locator("sb-ride-graph").boundingBox();
+  if (graphBox === null) throw new Error("wide graph has no box");
+  expect(Math.round(graphBox.height)).toBe(520);
+  // The ride-details block travels with the summary blocks: the RC-05
+  // snapshot line, the ANA-10 rule and the HR-zone block (the live read
+  // carries no bands, so the HR block is not attached there).
+  await expect(main.locator(".sb-screen-summary__snapshot")).toContainText(
+    "Snapshot in this ride · FTP 225 W · scale 100 % (n = 0, d = 0) · effective 225 W"
+  );
+  await expect(main.locator(".sb-screen-summary__rule")).toContainText(
+    "cannot rewrite a finished ride."
+  );
+  expect(await main.locator(".sb-screen-summary__hr-zones").count()).toBe(0);
   // The five-column L04 zone table: header row ZONE / TIME / SHARE / AVG W /
   // AVG HR, seven rows, the averages as bare numbers right-aligned over their
   // columns — no compact ZoneRow in the wide composition.

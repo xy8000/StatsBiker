@@ -1,89 +1,110 @@
-// <sb-screen-summary> — 05 Summary (plan §3 orders 19, 20 and 25; UI-15,
-// UI-16, UI-21; WKT-23, PLT-16, ANA-11, DATA-02).
+// <sb-screen-summary> — 05 Summary / Ride complete = Ride details (plan §3
+// orders 19, 20, 23 and 25; UI-15, UI-16, UI-21, UI-27, UI-28; WKT-23, PLT-16,
+// ANA-10, ANA-11, ANA-12, DATA-02, DATA-03, DATA-04, DATA-05, DATA-09,
+// DATA-13; Q29 = a, Q30 = a, Q31 = a, Q32 = c, Q35 = b, Q36 = b).
 //
-// What the screen renders from the one ride summary read (`ride_summary`):
-//   - the contract ScreenHeaderPhone (`Ride complete`, no back) with the
-//     `Quit` text action in its trailing slot — present only once the ride is
-//     finalised (PLT-16, DATA-02); the action passes the word as the glyph
-//     (screen-header-phone: "a text action (the summary's Quit) passes the
-//     word as the glyph");
-//   - the statistic list one under another (WKT-23): duration, average power,
-//     max power, work kJ, cadence, heart rate — `N.A.` when the source was
-//     absent (the formatters render N.A. for null, never 0);
+// The ONE ride screen of the app (operator report 2026-12-19, v0.1.3: "Ride
+// complete" and "Ride details" become one — the ride-complete screen looks
+// like the details screen, the separate details screen is gone, and a click
+// on a completed ride in History opens this screen titled "Ride details").
+// It has two modes, one composition per layout, and reads one ride:
+//
+//   - live (`historical` false): the post-ride screen, read from
+//     `ride_summary`. Header `Ride complete`; `Quit` as the header text
+//     action and `Done` as the one primary exist only once the ride is
+//     finalised (PLT-16, DATA-02); on the wide composition `Quit` is the
+//     LaptopShell header's text action (setHeaderAction);
+//   - historical (`historical` true, `rideId` given from a History row —
+//     compact AND wide now, UI-27/UI-28): the stored ride, read from
+//     `ride_detail { rideId }`. Header `Ride details`; on the laptop the ride
+//     meta (`15 Dec 2026 · Sweet Spot 3 × 10`) is the shell header's subtitle
+//     (the phone header keeps its title alone — its row also carries the `⋯`
+//     button); `Quit` and `Done` are gone and the screen returns to History —
+//     the compact footer `Back` control (132 px, `05 Summary — past ride`) or
+//     the wide LaptopShell back chevron, and the merged ride names both
+//     sources (Q36 = b, `mergedFrom` travels through ScreenContext).
+//
+// What the screen renders from the one read (every value read-only text):
+//   - the six statistics one under another on the phone (WKT-23) / the six
+//     L04 stat tiles beside the content column on the laptop: duration,
+//     average power, max power, work kJ, cadence, heart rate — `N.A.` when
+//     the source was absent (the formatters render N.A. for null, never 0);
 //   - the zone distribution: the static `ZoneProgressBar` (one segment per
 //     zone Z1 → Z7, 2 px gaps, never under 2 px — style-guide §13 rule 4),
 //     the `ZoneLegendItem` key of the bar, one contract `ZoneRow` per zone
-//     (`zone · time · share`) and the Sweet Spot "of which" line under the
+//     (`zone · time · share`) / the five-column L04 zone table (ZONE / TIME /
+//     SHARE / AVG W / AVG HR) and the Sweet Spot "of which" line under the
 //     table (`of which SS · mm:ss · nn %`, style-guide §13 rule 9) — never
 //     an eighth segment; the line is not attached when `sweetSpot` is null;
 //   - the interval table (WKT-23): exactly six columns — Block, Duration,
 //     Target W, Avg W, Avg cadence, Avg HR — and NO deviation column; the
 //     block is not attached on a free ride (no intervals);
-//   - the ride graph (UI-16, WKT-23, Q25 = a): the compact uPlot plot through
-//     `ui/src/ride/uplot.ts` — left axis `Power (W)` from 0 W, right axis
-//     `Heart rate (bpm)` over the observed HR range, horizontal gridlines on
-//     the power axis only, no third axis and no cadence trace (style-guide
-//     §13). A graph without a heart-rate series draws the power trace only;
+//   - the ride graph (UI-16, UI-21, UI-27, WKT-23, Q25 = a): the compact
+//     uPlot plot through `ui/src/ride/uplot.ts` on the phone, and the wide
+//     `<sb-ride-graph variant="detail">` (1152 x 520, hover cursor, whole
+//     ride) inside the contract ChartPanel on the laptop — left axis
+//     `Power (W)` from 0 W, right axis `Heart rate (bpm)` over the observed
+//     HR range, gridlines on the power axis only, no third axis and no
+//     cadence trace (style-guide §13). A graph without a heart-rate series
+//     draws the power trace only; a graph with no trace is not attached;
 //   - the devices used line (UI-16): one contract `DeviceChip` per device of
 //     the summary (`role · name`), and the sync state rows (UI-16): one
 //     `StatusChip` per destination — `Not configured` is the only v0.1 state
 //     and is never an error (WKT-23, SYNC-07);
-//   - `Done` (ButtonPrimary) as the one primary action in the footer — only
-//     once the ride is finalised. `Quit` and `Done` both route to `home`
-//     and discard nothing: the ride is already saved (WKT-23).
+//   - the ride-details block (L11, UI-27) in both layouts: the merged ride's
+//     sources line (Q36 = b, only when the row named duplicates), the snapshot
+//     line from the ride's own RC-05 fields (DATA-13: `Snapshot in this ride ·
+//     FTP 225 W · scale 100 % (n = 0, d = 0) · effective 225 W · HR max 185
+//     (measured) · zones <zoneModel> · plan <checksum> · 2,997 samples`,
+//     `HR max not set` when null), the ANA-10 rule line and the five-band
+//     HR-zone time block (Q35 = b: one row per `hrZoneTimes` entry — neutral
+//     chip, band `<low>–<high> %`, `<low>–<high> bpm` range, stored time as
+//     `mm:ss` — in neutral tokens only, never a power-zone colour token;
+//     `HR max not set` when the list is empty). The screen no longer draws
+//     the L11 one-line facts row: its seven figures are the six statistics
+//     plus the Sweet Spot "of which" line, which this screen keeps rendering
+//     (recorded in the PR body — rendering both would print every figure
+//     twice);
+//   - the actions: live and finalised — `Done` (the one primary, compact
+//     footer / wide bottom right), `Quit` (header text action) and, on the
+//     laptop, the L11 `Delete…` (Q29 = a: the contract destructive
+//     `DialogDanger` in a `DialogShell` whose body is the requirement wording
+//     `export in the ride detail first`; confirming calls `delete_ride
+//     { rideId, confirmed: true }` and routes back to History with the
+//     tombstone's answer) and `Export` (contract `ButtonSecondary` 200 x 44
+//     emitting `sb-action { name: "export", rideId }`; the flow is UI-29).
+//     Historical: the laptop offers `Delete…` and `Export`, the phone keeps
+//     the `⋯` overflow menu (UI-28: `MenuButton` + `ui/src/lib/menu.ts`
+//     carrying the one row `Export ride · FIT`, DATA-05, Q32 = c) — phone
+//     deletion lives on the History row sheet (DATA-09). Export on the phone
+//     opens the shared flow as the bottom sheet, on the laptop as the dialog;
+//   - the compact footer loses its `Done` / `Back` slots to nothing before a
+//     ride is finalised, and `Quit` / `Done` both route to `home` and discard
+//     nothing (the ride is already saved, WKT-23).
 //
-// Historical mode (UI-28; DATA-03, DATA-04, DATA-05 entry): the same screen
-// opened from 13 History with a ride id (`ScreenContext.rideId`, compact):
-//   - the one read is `ride_detail` (the stored ride's own summary) instead
-//     of `ride_summary`; the blocks are the same summary blocks, read-only;
-//   - `Quit` and `Done` are replaced by ONE `Back` control (`sb-button-secondary`
-//     132 px at the left of the footer band, `05 Summary — past ride`) that
-//     routes back to History; the header action slot stays empty;
-//   - the graph, the power-zone distribution, the interval table, the devices
-//     taken line and the sync rows are kept as they are.
-// The live post-ride path is unchanged: `Done` / `Quit` exist only once the
-// ride is finalised (PLT-16, DATA-02). Neither mode renders an HR-zone time
-// block (Q35 = b: the summary keeps the single power-zone model; the five
-// neutral bands live on L11, UI-27).
-//
-// The phone's one export entry (DATA-05, Q32 = c): the header's `⋯` menu
-// (`MenuButton` + `ui/src/lib/menu.ts`, per `menu-overlay.md`) carries the one
-// row `Export ride · FIT`. The row emits `sb-action { name: "export", rideId }`
-// which UI-29's export flow answers (the native OS save dialog opens through
-// `ipc.ts` there). There is no export action on any action band and none on a
-// History row.
-//
-// There is no load / NP / TSS / gap figure (Q18 = a, DATA-14, WKT-23).
-//
-// The wide L04 Summary composition (UI-21; `data-layout="wide"` when
-// ScreenContext.wide, inside the LaptopShell at >= 1200 px): the same DTO and
-// the same actions in the two-column L04 block —
-//   - the stats column (368 px at the 1152 column): the six 32/600 stat tiles
-//     (the L04 368 x 96 cards), then the devices used line and the sync rows;
-//   - the content column: the full-width ride graph on the wide RideGraph
-//     (`variant="summary"`) inside the contract ChartPanel (Wide), then the
-//     zone distribution (static bar + legend key + the five-column L04 zone
-//     table — ZONE / TIME / SHARE / AVG W / AVG HR — and the SS line) and
-//     the interval table — the compact blocks, moved not copied;
-//   - `Done` as the one primary at the bottom right of the content column and
-//     `Quit` as the LaptopShell header's text action (setHeaderAction; the
-//     shell hands the emitted action to this screen), both only once the ride
-//     is finalised and both routing to `home` exactly as on the phone.
-// The phone header, the compact graph card and the six-row stat list are not
-// attached in the wide composition (one block per DTO field, never a copy).
+// Wide (>= 1200 px) is the L04 Summary block inside the LaptopShell: the
+// stats column (368 px: six L04 stat tiles, devices, sync rows) beside the
+// content column (760 px: the 1152 x 520 ride graph in its ChartPanel, the
+// ride-details block, the zone distribution and the interval table) — the
+// same blocks as the compact composition, moved not copied. There is no
+// load / NP / TSS / gap figure (Q18 = a, DATA-14).
 //
 // State lives in the module: `mount(root, ctx)` creates the element, fills it
-// from `rideSummary()` and keeps the one read per mount; `update(dto)`
-// accepts a SummaryDto the shell or a test delivers; `unmount()` drops the
-// element and ignores a late answer. The screen never computes a domain
-// figure (ADR-0006) — it formats the DTO and composes contract components.
+// from `rideSummary()` (live) or `rideDetail(rideId)` (historical) and keeps
+// the one read per mount; `update(dto)` accepts a SummaryDto the shell or a
+// test delivers; `unmount()` drops the element and ignores a late answer. The
+// screen never computes a domain figure (ADR-0006) — it formats the DTO and
+// composes contract components.
 
 import "./Summary.css";
 import { ButtonPrimary } from "../components/ButtonPrimary";
 import { ButtonSecondary } from "../components/ButtonSecondary";
 import { ChartPanel } from "../components/ChartPanel";
 import { DeviceChip } from "../components/DeviceChip";
+import { DialogDanger } from "../components/DialogDanger";
+import { DialogShell } from "../components/DialogShell";
 import { EmptyState } from "../components/EmptyState";
+import { hrBandBpmRange, hrBandPercentRange } from "../components/HrZoneRow";
 import { MenuButton } from "../components/MenuButton";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { SectionLabel } from "../components/SectionLabel";
@@ -92,11 +113,13 @@ import { ZoneLegendItem } from "../components/ZoneLegendItem";
 import { ZoneRow } from "../components/ZoneRow";
 import { t, type StringKey } from "../copy/strings";
 import {
+  deleteRide,
   rideDetail,
   rideSummary,
   toErrorDto,
   type DeviceLineDto,
   type ErrorDto,
+  type HrZoneTimeDto,
   type RideGraphDto,
   type SummaryDto,
   type SummaryIntervalDto,
@@ -119,6 +142,7 @@ import { MENU_CLOSE_ACTION, SbMenu } from "../lib/menu";
 import { ZoneProgressBar, type ZoneSegmentInput } from "../ride/ZoneProgressBar";
 import { RideGraph, type LiveSample } from "../ride/RideGraph";
 import { EXPORT_FLOW_ACTIONS, ExportFlow } from "./ExportFlow";
+import { formatHistoryWideDate } from "./History";
 import {
   createPlot,
   plotTheme,
@@ -136,10 +160,9 @@ import type { ScreenContext } from "./screen";
 export const SUMMARY_ACTIONS = {
   done: "done",
   quit: "quit",
-  details: "details",
   /** The header `⋯` MenuButton (compact): toggles the overflow menu (UI-28). */
   menu: "menu",
-  /** The overflow menu's one row `Export ride · FIT`: re-emits with the ride id. */
+  /** The export entry (the `⋯` row on the phone, the `Export` button wide). */
   export: "export",
   /**
    * Historical mode's one control (UI-28): the footer Back button's own
@@ -150,7 +173,13 @@ export const SUMMARY_ACTIONS = {
   backControl: "summaryBack",
   /** The routed action the Back control emits: back to 13 History. */
   back: "back",
-  retry: "retry"
+  retry: "retry",
+  /** `Delete…` (L11, Q29 = a): asks the shell about the ride and opens the dialog. */
+  delete: "delete",
+  deleteConfirm: "deleteConfirm",
+  deleteCancel: "deleteCancel",
+  /** The routed action a confirmed delete emits: back to 13 History. */
+  deleted: "deleted"
 } as const;
 
 /**
@@ -340,6 +369,12 @@ const SYNC_STATE_KEYS: Readonly<Record<string, StringKey>> = {
   failed: "screens.summary.syncState.failed"
 };
 
+/** The `HR max` source words of the snapshot line (DATA-13, ANA-10). */
+const HR_SOURCE_KEYS: Readonly<Record<string, StringKey>> = {
+  measured: "screens.rideDetail.snapshot.source.measured",
+  estimated: "screens.rideDetail.snapshot.source.estimated"
+};
+
 /** The catalogue label of a DEV-04 role word on the summary; unknown words print as-is. */
 export function summaryDeviceRoleLabel(role: string): string {
   const key = DEVICE_ROLE_KEYS[role];
@@ -360,8 +395,102 @@ export function syncStateLabel(state: string): string {
   return key === undefined ? state : t(key);
 }
 
+/** The catalogue word of a stored max HR source; an unknown word prints as-is. */
+export function maxHrSourceWord(source: string | null | undefined): string {
+  if (source === null || source === undefined || source === "") return "";
+  const key = HR_SOURCE_KEYS[source];
+  return key === undefined ? source : t(key);
+}
+
 /**
- * The summary graph's samples for the wide RideGraph (`variant="summary"`):
+ * The ride meta line (the wide header's subtitle — the compact header keeps
+ * its title alone): `02 Dec 2026 · Sweet Spot 3 × 10` — the L12 date format
+ * and the workout name, `—` for a plan-less or free ride (Q31 = a).
+ */
+export function formatRideDetailMeta(dto: SummaryDto): string {
+  const date = formatHistoryWideDate(dto.startedAtEpochMs);
+  const workout =
+    typeof dto.workoutName === "string" && dto.workoutName.trim() !== ""
+      ? dto.workoutName
+      : t("screens.rideDetail.noWorkout");
+  return date === "" ? workout : `${date}${t("screens.rideDetail.dot")}${workout}`;
+}
+
+/**
+ * The snapshot line from the ride's own RC-05 fields (DATA-13, ANA-10):
+ * `Snapshot in this ride · FTP 225 W · scale 100 % (n = 0, d = 0) ·
+ * effective 225 W · HR max 185 (measured) · zones FTP Z1–Z7 · plan
+ * fnv1a64:… · 2,997 samples`. `HR max not set` when the ride carried none;
+ * every RC-05 field is rendered, never today's settings.
+ */
+export function formatRideDetailSnapshot(dto: SummaryDto): string {
+  const dot = t("screens.rideDetail.dot");
+  const baseFtpW = finiteOrNull(dto.baseFtpW);
+  const effectiveFtpW = finiteOrNull(dto.effectiveFtpW);
+  const startScaleN = finiteOrNull(dto.startScaleN) ?? 0;
+  const stepCount = finiteOrNull(dto.stepCount) ?? 0;
+  const maxHrBpm = finiteOrNull(dto.maxHrBpm);
+  const scalePercent = 100 + startScaleN;
+  const hrPart =
+    maxHrBpm === null
+      ? t("screens.rideDetail.snapshot.hrMaxNotSet")
+      : (() => {
+          const source = maxHrSourceWord(dto.maxHrSource);
+          const value = `${t("screens.rideDetail.snapshot.hrMax")} ${maxHrBpm}`;
+          return source === ""
+            ? value
+            : `${value} ${t("screens.rideDetail.snapshot.valueOpen")}${source}${t("screens.rideDetail.snapshot.close")}`;
+        })();
+
+  const ftp = baseFtpW === null ? t("common.notAvailable") : `${baseFtpW} W`;
+  const effective =
+    effectiveFtpW === null ? t("common.notAvailable") : `${effectiveFtpW} W`;
+  const parts: string[] = [
+    t("screens.rideDetail.snapshot.prefix"),
+    `${t("screens.rideDetail.snapshot.ftp")} ${ftp}`,
+    `${t("screens.rideDetail.snapshot.scale")} ${scalePercent} % ${t("screens.rideDetail.snapshot.nOpen")}${startScaleN}${t("screens.rideDetail.snapshot.dSep")}${stepCount}${t("screens.rideDetail.snapshot.close")}`,
+    `${t("screens.rideDetail.snapshot.effective")} ${effective}`,
+    hrPart,
+    `${t("screens.rideDetail.snapshot.zones")} ${dto.zoneModel}`
+  ];
+  const checksum = typeof dto.planChecksum === "string" ? dto.planChecksum.trim() : "";
+  if (checksum !== "") {
+    parts.push(`${t("screens.rideDetail.snapshot.plan")} ${checksum}`);
+  }
+  const samples = finiteOrNull(dto.sampleCount) ?? 0;
+  parts.push(`${samples} ${t("screens.rideDetail.snapshot.samples")}`);
+  return parts.join(dot);
+}
+
+/** The merged ride's sources line, or "" for an unmerged ride (Q36 = b). */
+export function formatRideDetailSources(rideId: string, mergedFrom: readonly string[]): string {
+  const merged = mergedFrom.filter((value) => typeof value === "string" && value !== "");
+  if (merged.length === 0) return "";
+  const dot = t("screens.rideDetail.dot");
+  return [
+    t("screens.rideDetail.sources.prefix"),
+    [rideId, ...merged].join(" + "),
+    t("screens.rideDetail.sources.kept")
+  ].join(dot);
+}
+
+/** One HR band's percent label: `50–60 %` (the neutral HrZoneRow band, Q35 = b). */
+export function hrZoneBandLabel(zone: HrZoneTimeDto): string {
+  return hrBandPercentRange(zone.lowPercent, zone.highPercent);
+}
+
+/** One HR band's bpm range: `93–111 bpm`. */
+export function hrZoneBpmRange(zone: HrZoneTimeDto): string {
+  return hrBandBpmRange(zone.lowBpm, zone.highBpm);
+}
+
+/** One HR band's stored time as the block prints it: `mm:ss`. */
+export function hrZoneTime(zone: HrZoneTimeDto): string {
+  return formatDuration(zone.durationMs);
+}
+
+/**
+ * The summary graph's samples for the wide RideGraph (`variant="detail"`):
  * the decimated DTO points as ride-relative time plus power and heart-rate
  * readings. Cadence is never part of the graph (style-guide §13, UI-16/UI-20).
  */
@@ -594,6 +723,15 @@ interface SummaryParts {
   intervalBody: HTMLTableSectionElement;
   graph: HTMLElement;
   plot: HTMLDivElement;
+  /** The ride-details block (L11): sources, snapshot, rule and HR-zone times. */
+  details: HTMLDivElement;
+  sources: HTMLParagraphElement;
+  snapshot: HTMLParagraphElement;
+  rule: HTMLParagraphElement;
+  hrZones: HTMLElement;
+  hrLabel: SectionLabel;
+  hrList: HTMLUListElement;
+  hrEmpty: HTMLParagraphElement;
   devices: HTMLElement;
   devicesList: HTMLUListElement;
   sync: HTMLElement;
@@ -602,7 +740,14 @@ interface SummaryParts {
   done: ButtonPrimary;
   /** Historical mode's one control (UI-28): `Back` to History. */
   back: ButtonSecondary;
+  /** The wide `Delete…` text action (L11, Q29 = a). */
+  deleteButton: HTMLButtonElement;
+  /** The wide `Export` secondary action (L11, DATA-05). */
+  exportButton: ButtonSecondary;
   errorView: EmptyState;
+  deleteShell: DialogShell;
+  deleteDialog: DialogDanger;
+  deleteError: HTMLParagraphElement;
 }
 
 /** The wide L04 Summary elements (UI-21): the two-column block inside the LaptopShell. */
@@ -647,24 +792,29 @@ export class ScreenSummary extends SbElement {
   #wideParts: WideParts | null = null;
   #historical = false;
   #rideId = "";
+  #mergedFrom: readonly string[] = [];
   #menuOpen = false;
   #exportFlow: ExportFlow | null = null;
+  #deleteOpen = false;
+  #deleteBusy = false;
+  #deleteError: string | null = null;
 
   /** Called when the error state's Retry action is pressed (set by mount). */
   retry: (() => void) | null = null;
 
   /**
-   * Report the wide shell header's text action (L04 `Quit`; set by mount from
-   * ScreenContext.setHeaderAction; null in compact). The shell forwards the
-   * emitted action back to this screen's own `sb-action` listener.
+   * Report the wide shell header copy (title + the ride meta subtitle; set by
+   * mount from ScreenContext.setHeader; null in compact). The shell header
+   * carries the title in both modes (`Ride complete` / `Ride details`).
    */
-  public setHeaderAction: ((label: string, actionName: string) => void) | null = null;
+  public setHeader: ((title: string, subtitle: string) => void) | null = null;
 
   /**
-   * Report the wide shell header's secondary text action (L04 `Details ›`,
-   * UI-27; set by mount from ScreenContext.setHeaderLink; null in compact).
+   * Report the wide shell header's text action (live `Quit`; set by mount
+   * from ScreenContext.setHeaderAction; null in compact). The shell forwards
+   * the emitted action back to this screen's own `sb-action` listener.
    */
-  public setHeaderLink: ((label: string, actionName: string) => void) | null = null;
+  public setHeaderAction: ((label: string, actionName: string) => void) | null = null;
 
   constructor() {
     super();
@@ -685,7 +835,7 @@ export class ScreenSummary extends SbElement {
     this.requestRender();
   }
 
-  /** True when the screen is the past-ride summary opened from History (UI-28). */
+  /** True when the screen is the past ride opened from History (Ride details). */
   get historical(): boolean {
     return this.#historical;
   }
@@ -713,6 +863,15 @@ export class ScreenSummary extends SbElement {
     this.requestRender();
   }
 
+  /** The duplicate ride ids a merged History row named (Q36 = b). */
+  get mergedFrom(): readonly string[] {
+    return this.#mergedFrom;
+  }
+
+  set mergedFrom(value: readonly string[] | null) {
+    this.#mergedFrom = Array.isArray(value) ? value : [];
+  }
+
   /** True while the phone header's `⋯` overflow menu is open (UI-28). */
   get menuOpen(): boolean {
     return this.#menuOpen;
@@ -729,7 +888,7 @@ export class ScreenSummary extends SbElement {
     this.requestRender();
   }
 
-  /** The failed summary read, or null. */
+  /** The failed read, or null. */
   get error(): ErrorDto | null {
     return this.#error;
   }
@@ -737,6 +896,11 @@ export class ScreenSummary extends SbElement {
   set error(value: ErrorDto | null) {
     this.#error = value;
     this.requestRender();
+  }
+
+  /** The header title of the mode: `Ride complete` live, `Ride details` from History. */
+  private get heading(): string {
+    return t(this.#historical ? "screens.rideDetail.title" : "screens.summary.title");
   }
 
   protected render(): void {
@@ -764,8 +928,8 @@ export class ScreenSummary extends SbElement {
         actionLabel: t("app.error.retry"),
         actionName: SUMMARY_ACTIONS.retry
       });
-      this.setHeaderAction?.("", "");
-      this.setHeaderLink?.("", "");
+      this.reportHeader("");
+      this.renderDeleteDialog(parts);
       return;
     }
 
@@ -777,8 +941,8 @@ export class ScreenSummary extends SbElement {
       parts.footer.hidden = true;
       this.applyMenu(false, false);
       if (this.#wide) this.ensureWideParts().layout.hidden = true;
-      this.setHeaderAction?.("", "");
-      this.setHeaderLink?.("", "");
+      this.reportHeader("");
+      this.renderDeleteDialog(parts);
       return;
     }
     if (this.#wide) {
@@ -788,12 +952,47 @@ export class ScreenSummary extends SbElement {
       parts.body.hidden = false;
     }
     this.renderDto(parts, dto);
+    this.renderDeleteDialog(parts);
+  }
+
+  /** Report the header copy for a DTO (or the empty subtitle without one). */
+  private reportHeader(meta: string): void {
+    const parts = this.#parts;
+    if (parts === null) return;
+    const dto = this.#dto;
+    const historical = this.#historical;
+    const finalised = dto?.finalised === true;
+    const quit = t("screens.summary.quit");
+    const showQuit = finalised && !historical;
+    parts.header.applyProps({
+      title: this.heading,
+      // The phone header keeps the title alone (its row carries Quit and the
+      // `⋯` button too — the meta would break the title mid-word); the ride
+      // meta is the laptop shell header's subtitle.
+      subtitle: "",
+      back: false,
+      actionLabel: showQuit ? quit : "",
+      actionGlyph: showQuit ? quit : "",
+      actionName: SUMMARY_ACTIONS.quit
+    });
+    if (this.#wide) {
+      this.setHeader?.(this.heading, meta);
+      this.setHeaderAction?.(showQuit ? quit : "", showQuit ? SUMMARY_ACTIONS.quit : "");
+    }
   }
 
   private renderDto(parts: SummaryParts, dto: SummaryDto): void {
     const freeRide = dto.freeRide === true;
     const zones = !freeRide && Array.isArray(dto.zones) ? dto.zones : [];
     const intervals = Array.isArray(dto.intervals) ? dto.intervals : [];
+    const historical = this.#historical;
+    const finalised = dto.finalised === true;
+
+    // 0. The header: the mode's title, the ride meta subtitle on the laptop
+    //    and `Quit` on the live finalised ride only (the wide header is the
+    //    LaptopShell's).
+    this.reportHeader(formatRideDetailMeta(dto));
+    if (dto.rideId !== "" && this.#rideId === "") this.setAttribute("data-ride-id", dto.rideId);
 
     // 1. The six statistics one under another (WKT-23).
     parts.stats.replaceChildren(...summaryStats(dto).map((stat) => this.createStat(stat)));
@@ -831,13 +1030,40 @@ export class ScreenSummary extends SbElement {
       ...intervals.map((interval) => this.createIntervalRow(interval))
     );
 
-    // 4. The ride graph (UI-16): attached only when it carries a trace, and
+    // 4. The ride-details block (L11, UI-27): the merged sources line, the
+    //    RC-05 snapshot line, the ANA-10 rule and the five-band HR-zone times.
+    //    The live `ride_summary` read carries no bands (BE-40 fills them for
+    //    `ride_detail` only), so the HR-zone block is attached there only
+    //    when the read actually carries them; the stored ride always shows it
+    //    — rows, or `HR max not set` when the list is empty (Q35 = b).
+    const sourcesText = formatRideDetailSources(dto.rideId ?? "", this.#mergedFrom);
+    parts.sources.textContent = sourcesText;
+    parts.sources.hidden = sourcesText === "";
+    parts.snapshot.textContent = formatRideDetailSnapshot(dto);
+    parts.rule.textContent = t("screens.rideDetail.rule");
+    const hrBands = Array.isArray(dto.hrZoneTimes) ? dto.hrZoneTimes : [];
+    if (hrBands.length === 0) {
+      parts.hrList.replaceChildren();
+      parts.hrList.hidden = true;
+      parts.hrEmpty.textContent = t("screens.rideDetail.hrZones.empty");
+      parts.hrEmpty.hidden = false;
+    } else {
+      parts.hrList.replaceChildren(...hrBands.map((zone) => this.createHrZoneRow(zone)));
+      parts.hrList.hidden = false;
+      parts.hrEmpty.hidden = true;
+      parts.hrEmpty.textContent = "";
+    }
+    const detailBlocks: HTMLElement[] = [parts.sources, parts.snapshot, parts.rule];
+    if (hrBands.length > 0 || historical) detailBlocks.push(parts.hrZones);
+    ensureChildren(parts.details, detailBlocks);
+
+    // 5. The ride graph (UI-16): attached only when it carries a trace, and
     //    mounted after the block is in the DOM so it can measure its width.
     const graph = dto.graph ?? null;
     const graphPresence = summaryGraphPresence(graph);
     const graphAvailable = graph !== null && (graphPresence.power || graphPresence.heartRate);
 
-    // 5. The devices used line and the sync state rows (UI-16): each block is
+    // 6. The devices used line and the sync state rows (UI-16): each block is
     //    attached only when the summary carries an entry, never as an empty
     //    list.
     const devices = Array.isArray(dto.devices) ? dto.devices : [];
@@ -853,13 +1079,38 @@ export class ScreenSummary extends SbElement {
     if (!freeRide) bodyBlocks.push(parts.zones);
     if (intervals.length > 0) bodyBlocks.push(parts.intervals);
     if (graphAvailable) bodyBlocks.push(parts.graph);
+    // The ride-details block follows the graph, as on the wide screen and in
+    // the L11 master (lines under the chart); the devices and sync rows close
+    // the phone body.
+    bodyBlocks.push(parts.details);
     if (devices.length > 0) bodyBlocks.push(parts.devices);
     if (sync.length > 0) bodyBlocks.push(parts.sync);
 
+    // 7. The actions. Live and finalised: `Quit` in the header, `Done` as the
+    //    one primary and — on the laptop — `Delete…` and `Export` beside it
+    //    (the L11 actions, UI-27). Historical: the laptop offers `Delete…` and
+    //    `Export`, the phone's footer holds the one `Back` control (UI-28).
+    const footerChildren: HTMLElement[] = [];
+    if (historical) {
+      if (this.#wide) footerChildren.push(parts.deleteButton, parts.exportButton);
+      else footerChildren.push(parts.back);
+    } else if (finalised) {
+      if (this.#wide) footerChildren.push(parts.deleteButton, parts.exportButton);
+      footerChildren.push(parts.done);
+    }
+    ensureChildren(parts.footer, footerChildren);
+    parts.footer.hidden = footerChildren.length === 0;
+    parts.exportButton.applyProps({
+      label: t("screens.rideDetail.export"),
+      action: SUMMARY_ACTIONS.export
+    });
+    parts.deleteButton.textContent = t("screens.rideDetail.deleteAction");
+
     if (this.#wide) {
       // Wide L04 Summary (UI-21): the same blocks in two columns — the stats
-      // column (six tiles, devices, sync) and the content column (graph,
-      // zones, intervals). The compact graph card is never mounted.
+      // column (six tiles, devices, sync) and the content column (graph, the
+      // ride-details block, zones, intervals). The compact graph card is
+      // never mounted.
       const wide = this.ensureWideParts();
       const sideBlocks: HTMLElement[] = [parts.stats];
       if (devices.length > 0) sideBlocks.push(parts.devices);
@@ -870,7 +1121,7 @@ export class ScreenSummary extends SbElement {
       if (graphAvailable && graph !== null) {
         const totalMs = summaryGraphTotalMs(graph, dto.durationMs);
         wide.graph.applyProps({
-          variant: "summary",
+          variant: "detail",
           samples: summaryGraphSamples(graph),
           totalMs
         });
@@ -882,6 +1133,7 @@ export class ScreenSummary extends SbElement {
         });
         mainBlocks.push(wide.chart);
       }
+      mainBlocks.push(parts.details);
       if (!freeRide) mainBlocks.push(parts.zones);
       if (intervals.length > 0) mainBlocks.push(parts.intervals);
       ensureChildren(wide.main, mainBlocks);
@@ -892,48 +1144,11 @@ export class ScreenSummary extends SbElement {
     this.disposePlot();
     if (!this.#wide && graphAvailable && graph !== null) this.mountGraph(parts, graph);
 
-    // 6. The actions. Live: `Quit` (header text action) and `Done` (the one
-    //    primary) exist only once the ride is finalised (PLT-16, DATA-02) and
-    //    on the wide composition `Quit` is the LaptopShell header's action
-    //    (UI-21). Historical (UI-28): both are gone, the header action slot
-    //    stays empty and one `Back` control returns to History.
-    const historical = this.#historical;
-    const finalised = dto.finalised === true;
-    const quit = t("screens.summary.quit");
-    parts.header.applyProps({
-      title: t("screens.summary.title"),
-      back: false,
-      actionLabel: finalised && !historical ? quit : "",
-      actionGlyph: finalised && !historical ? quit : "",
-      actionName: SUMMARY_ACTIONS.quit
-    });
-    if (this.#wide) {
-      this.setHeaderAction?.(
-        finalised ? quit : "",
-        finalised ? SUMMARY_ACTIONS.quit : ""
-      );
-      // L04's secondary header action (UI-27): `Details ›` opens L11 Ride
-      // details for this finished ride only.
-      this.setHeaderLink?.(
-        finalised ? t("screens.summary.details") : "",
-        finalised ? SUMMARY_ACTIONS.details : ""
-      );
-    }
     // The phone header's `⋯` menu (UI-28): only a finalised ride has an
     // export, and the wide L04 has no `⋯` menu (the LaptopShell header owns
     // that surface).
     const menuAvailable = finalised && !this.#wide;
     this.applyMenu(menuAvailable && this.#menuOpen, menuAvailable);
-    if (historical) {
-      ensureChildren(parts.footer, [parts.back]);
-      parts.footer.hidden = false;
-    } else if (finalised) {
-      ensureChildren(parts.footer, [parts.done]);
-      parts.footer.hidden = false;
-    } else {
-      parts.footer.replaceChildren();
-      parts.footer.hidden = true;
-    }
   }
 
   /** Show or hide the `⋯` button and open or close the menu surface. */
@@ -986,9 +1201,10 @@ export class ScreenSummary extends SbElement {
     const panel = document.createElement("sb-chart-panel") as ChartPanel;
     panel.classList.add("sb-screen-summary__wide-panel");
 
+    // The L11 whole-ride graph (UI-27): 1152 x 520 with the hover cursor.
     const graph = document.createElement("sb-ride-graph") as RideGraph;
     graph.classList.add("sb-screen-summary__wide-graph");
-    graph.applyProps({ variant: "summary" });
+    graph.applyProps({ variant: "detail" });
     panel.plotSlot.append(graph);
 
     const actions = document.createElement("div");
@@ -1102,6 +1318,32 @@ export class ScreenSummary extends SbElement {
       row.append(cell);
     }
     return row;
+  }
+
+  /** One HR-zone time row: neutral chip, band, bpm range, stored time (Q35 = b). */
+  private createHrZoneRow(zone: HrZoneTimeDto): HTMLLIElement {
+    const item = document.createElement("li");
+    item.className = "sb-screen-summary__hr-zone";
+    item.setAttribute("data-zone-index", String(zone.index));
+
+    const chip = document.createElement("span");
+    chip.className = "sb-screen-summary__hr-chip";
+    chip.setAttribute("aria-hidden", "true");
+
+    const name = document.createElement("span");
+    name.className = "sb-screen-summary__hr-name";
+    name.textContent = hrZoneBandLabel(zone);
+
+    const range = document.createElement("span");
+    range.className = "sb-screen-summary__hr-range";
+    range.textContent = hrZoneBpmRange(zone);
+
+    const time = document.createElement("span");
+    time.className = "sb-screen-summary__hr-time";
+    time.textContent = hrZoneTime(zone);
+
+    item.append(chip, name, range, time);
+    return item;
   }
 
   private createDeviceItem(device: DeviceLineDto): HTMLLIElement {
@@ -1290,6 +1532,37 @@ export class ScreenSummary extends SbElement {
     plot.setAttribute("aria-label", t("screens.summary.graph.label"));
     graph.append(plot);
 
+    // The ride-details block (L11, UI-27): the merged sources line, the RC-05
+    // snapshot line, the ANA-10 rule and the five-band HR-zone time block.
+    const details = document.createElement("div");
+    details.className = "sb-screen-summary__details";
+
+    const sources = document.createElement("p");
+    sources.className = "sb-screen-summary__sources";
+    sources.hidden = true;
+
+    const snapshot = document.createElement("p");
+    snapshot.className = "sb-screen-summary__snapshot";
+
+    const rule = document.createElement("p");
+    rule.className = "sb-screen-summary__rule";
+
+    const hrZones = document.createElement("section");
+    hrZones.className = "sb-screen-summary__hr-zones";
+
+    const hrLabel = document.createElement("sb-section-label") as SectionLabel;
+    hrLabel.applyProps({ label: t("screens.rideDetail.hrZones.label") });
+
+    const hrList = document.createElement("ul");
+    hrList.className = "sb-screen-summary__hr-list";
+
+    const hrEmpty = document.createElement("p");
+    hrEmpty.className = "sb-screen-summary__hr-empty";
+    hrEmpty.hidden = true;
+
+    hrZones.append(hrLabel, hrList, hrEmpty);
+    details.append(sources, snapshot, rule, hrZones);
+
     // The devices used line (UI-16): one DeviceChip per device.
     const devices = document.createElement("section");
     devices.className = "sb-screen-summary__devices";
@@ -1306,8 +1579,9 @@ export class ScreenSummary extends SbElement {
     syncList.className = "sb-screen-summary__sync-list";
     sync.append(syncList);
 
-    // The footer: one primary `Done`; the button is attached only when the
-    // ride is finalised (renderDto), never merely hidden.
+    // The actions band: `Done` / `Back` on the phone, `Delete…` + `Export` +
+    // `Done` on the laptop. The buttons are attached only when the mode and
+    // the ride's finalised state allow them (renderDto), never merely hidden.
     const footer = document.createElement("div");
     footer.className = "sb-screen-summary__footer";
     footer.hidden = true;
@@ -1321,9 +1595,47 @@ export class ScreenSummary extends SbElement {
     const back = document.createElement("sb-button-secondary") as ButtonSecondary;
     back.applyProps({ label: t("screens.summary.back"), action: SUMMARY_ACTIONS.backControl });
 
+    // The L11 laptop actions (UI-27, Q29 = a): `Delete…` (a danger text action
+    // left of Export) and `Export` (ButtonSecondary), both at the 44 px floor.
+    const deleteButton = document.createElement("button");
+    deleteButton.type = "button";
+    deleteButton.className = "sb-screen-summary__delete";
+    deleteButton.textContent = t("screens.rideDetail.deleteAction");
+    deleteButton.addEventListener("click", this.onDeleteRequested);
+
+    const exportButton = document.createElement("sb-button-secondary") as ButtonSecondary;
+    exportButton.classList.add("sb-screen-summary__export");
+    exportButton.applyProps({
+      label: t("screens.rideDetail.export"),
+      action: SUMMARY_ACTIONS.export
+    });
+
     const errorView = document.createElement("sb-empty-state") as EmptyState;
     errorView.classList.add("sb-screen-summary__error");
     errorView.hidden = true;
+
+    // The explicit destructive confirmation (Q29 = a): the requirement's
+    // DialogDanger inside the contract DialogShell (the shell is the scrim).
+    const deleteShell = document.createElement("sb-dialog-shell") as DialogShell;
+    deleteShell.classList.add("sb-screen-summary__delete-shell");
+    deleteShell.dismissName = SUMMARY_ACTIONS.deleteCancel;
+
+    const deleteDialog = document.createElement("sb-dialog-danger") as DialogDanger;
+    deleteDialog.applyProps({
+      title: t("screens.rideDetail.delete.title"),
+      body: t("screens.rideDetail.delete.body"),
+      primaryLabel: t("screens.rideDetail.delete.primary"),
+      primaryName: SUMMARY_ACTIONS.deleteConfirm,
+      secondaryLabel: t("screens.rideDetail.delete.secondary"),
+      secondaryName: SUMMARY_ACTIONS.deleteCancel
+    });
+
+    const deleteError = document.createElement("p");
+    deleteError.className = "sb-screen-summary__delete-error";
+    deleteError.setAttribute("role", "alert");
+    deleteError.hidden = true;
+
+    deleteShell.cardSlot.append(deleteDialog, deleteError);
 
     this.replaceChildren(headerRow, body, footer, errorView);
     this.#parts = {
@@ -1346,6 +1658,14 @@ export class ScreenSummary extends SbElement {
       intervalBody,
       graph,
       plot,
+      details,
+      sources,
+      snapshot,
+      rule,
+      hrZones,
+      hrLabel,
+      hrList,
+      hrEmpty,
       devices,
       devicesList,
       sync,
@@ -1353,16 +1673,76 @@ export class ScreenSummary extends SbElement {
       footer,
       done,
       back,
-      errorView
+      deleteButton,
+      exportButton,
+      errorView,
+      deleteShell,
+      deleteDialog,
+      deleteError
     };
     return this.#parts;
+  }
+
+  private renderDeleteDialog(parts: SummaryParts): void {
+    if (!this.#deleteOpen || this.#dto === null) {
+      parts.deleteShell.remove();
+      return;
+    }
+    parts.deleteError.hidden = this.#deleteError === null;
+    parts.deleteError.textContent = this.#deleteError ?? "";
+    if (parts.deleteShell.parentElement !== this) this.append(parts.deleteShell);
+  }
+
+  private readonly onDeleteRequested = (): void => {
+    this.requestDelete();
+  };
+
+  /** `Delete…`: emit the action, then open the confirmation over the screen. */
+  private requestDelete(): void {
+    const rideId = this.#dto?.rideId ?? "";
+    if (rideId === "") return;
+    this.emit("sb-action", { name: SUMMARY_ACTIONS.delete, rideId });
+    this.#deleteError = null;
+    this.#deleteOpen = true;
+    this.requestRender();
+  }
+
+  private cancelDelete(): void {
+    if (this.#deleteBusy || !this.#deleteOpen) return;
+    this.#deleteOpen = false;
+    this.#deleteError = null;
+    this.requestRender();
+  }
+
+  /** Delete only on the confirmation: `delete_ride { rideId, confirmed: true }`. */
+  private confirmDelete(): void {
+    const rideId = this.#dto?.rideId ?? "";
+    if (rideId === "" || this.#deleteBusy || !this.#deleteOpen) return;
+    this.#deleteBusy = true;
+    deleteRide(rideId, true).then(
+      () => {
+        this.#deleteBusy = false;
+        if (!this.isConnected) return;
+        this.#deleteOpen = false;
+        this.#deleteError = null;
+        this.emit("sb-action", { name: SUMMARY_ACTIONS.deleted, route: "history" });
+      },
+      (error: unknown) => {
+        this.#deleteBusy = false;
+        if (!this.isConnected) return;
+        this.#deleteError = toErrorDto(error).message;
+        this.requestRender();
+      }
+    );
   }
 
   private openExportFlow(rideId: string): void {
     if (this.#exportFlow !== null) return;
     const flow = document.createElement("sb-export-flow") as ExportFlow;
     flow.classList.add("sb-screen-summary__export-flow");
-    flow.applyProps({ rideId, layout: "sheet" });
+    // The phone opens the shared flow as its bottom sheet (DSN-11), the
+    // laptop as the 406 px dialog (L11's `Export`).
+    flow.applyProps({ rideId, layout: this.#wide ? "dialog" : "sheet" });
     this.#exportFlow = flow;
     this.append(flow);
   }
@@ -1370,10 +1750,11 @@ export class ScreenSummary extends SbElement {
   private readonly onAction = (event: Event): void => {
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== "object" || detail === null) return;
-    // Our own re-emit (the route-carrying done / quit action) bubbles back to
-    // the host; ignore it so the screen never answers itself. An action the
-    // shell hands over from the wide header (Quit, no route yet) arrives on
-    // this element and is answered like a child component's action.
+    // Our own re-emit (the route-carrying done / quit / deleted action)
+    // bubbles back to the host; ignore it so the screen never answers itself.
+    // An action the shell hands over from the wide header (Quit, no route
+    // yet) arrives on this element and is answered like a child component's
+    // action.
     if (event.target === this && "route" in detail) return;
     const name = (detail as { name?: unknown }).name;
 
@@ -1392,11 +1773,11 @@ export class ScreenSummary extends SbElement {
         this.requestRender();
         break;
       case SUMMARY_ACTIONS.export: {
-        // The overflow menu's one row (DATA-05, Q32 = c): re-emit with the
-        // ride id so UI-29's export flow can open the native save dialog
-        // through ipc.ts. Never on the wide composition.
+        // The phone `⋯` row and the laptop `Export` button (DATA-05, Q32 = c):
+        // re-emit with the ride id so UI-29's export flow can open the native
+        // save dialog through ipc.ts.
         if (event.target === this) break;
-        if (this.#wide || this.#dto?.finalised !== true) break;
+        if (this.#dto?.finalised !== true) break;
         const rideId =
           this.#historical && this.#rideId !== "" ? this.#rideId : this.#dto.rideId ?? "";
         if (rideId === "") break;
@@ -1404,7 +1785,7 @@ export class ScreenSummary extends SbElement {
         this.requestRender();
         this.emit("sb-action", { name: SUMMARY_ACTIONS.export, rideId });
         // The export flow (UI-29, DSN-11): the shared surface as the phone's
-        // bottom sheet over 05 Summary.
+        // bottom sheet or the laptop's dialog over the ride screen.
         this.openExportFlow(rideId);
         break;
       }
@@ -1418,14 +1799,13 @@ export class ScreenSummary extends SbElement {
         if (!this.#historical) break;
         this.emit("sb-action", { name: SUMMARY_ACTIONS.back, route: "history" });
         break;
-      case SUMMARY_ACTIONS.details:
-        // L04 `Details ›` (UI-27): only the finished live ride has a detail view.
-        if (this.#historical || this.#dto?.finalised !== true) break;
-        this.emit("sb-action", {
-          name: SUMMARY_ACTIONS.details,
-          route: "detail",
-          rideId: this.#dto.rideId
-        });
+      case SUMMARY_ACTIONS.deleteConfirm:
+        if (event.target === this) break;
+        this.confirmDelete();
+        break;
+      case SUMMARY_ACTIONS.deleteCancel:
+        if (event.target === this) break;
+        this.cancelDelete();
         break;
       case SUMMARY_ACTIONS.done:
       case SUMMARY_ACTIONS.quit:
@@ -1455,8 +1835,8 @@ if (!customElements.get("sb-screen-summary")) {
 let active: ScreenSummary | null = null;
 
 function load(screen: ScreenSummary): void {
-  // Historical mode (UI-28) reads the stored ride (`ride_detail`); the live
-  // post-ride summary keeps reading `ride_summary`.
+  // Historical mode (the ride opened from History) reads the stored ride
+  // (`ride_detail`); the live post-ride summary keeps reading `ride_summary`.
   const pending =
     screen.historical && screen.rideId !== "" ? rideDetail(screen.rideId) : rideSummary();
   pending.then(
@@ -1477,13 +1857,14 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   screen.className = "sb-screen sb-screen-summary";
   screen.setAttribute("data-route", ctx.route);
   screen.retry = () => load(screen);
+  screen.setHeader = wide ? (ctx.setHeader ?? null) : null;
   screen.setHeaderAction = ctx.setHeaderAction ?? null;
-  screen.setHeaderLink = ctx.setHeaderLink ?? null;
+  screen.mergedFrom = ctx.mergedFrom ?? [];
   screen.wide = wide;
   screen.rideId = rideId;
-  // A ride id on the compact route is the past-ride summary (13 History's
-  // row, UI-28); the laptop opens L11 for the same row.
-  screen.historical = !wide && rideId !== "";
+  // A ride id opens the finished ride as `Ride details` in both layouts; an
+  // id-less mount is the live `Ride complete` summary.
+  screen.historical = rideId !== "";
   active = screen;
   root.replaceChildren(screen);
   load(screen);
@@ -1499,8 +1880,8 @@ export function update(dto: unknown): void {
 export function unmount(): void {
   if (active === null) return;
   active.retry = null;
+  active.setHeader = null;
   active.setHeaderAction = null;
-  active.setHeaderLink = null;
   active.remove();
   active = null;
 }

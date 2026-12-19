@@ -727,10 +727,7 @@ export const strings = {
         synced: "Synced",
         conflict: "Conflict",
         failed: "Failed"
-      },
-      // The wide L04 header's secondary text action left of `Quit` (UI-27):
-      // opens L11 Ride details for the finished ride (frame action-details).
-      details: "Details ›"
+      }
     },
     // 13 History (UI-25): the phone list, the filter row (`30 days | All` +
     // template chip), the month header line, the two empty states, the row
@@ -842,36 +839,15 @@ export const strings = {
         mergedFrom: "merged from"
       }
     },
-    // L11 Ride details (UI-27): the laptop ride detail as a graph (DATA-04),
-    // the facts/devices/snapshot lines, the Q35 = b HR-zone time block (the
-    // same neutral bands UI-30 draws), the export entry (DATA-05) and the
-    // laptop delete with its explicit confirmation (Q29 = a, DATA-09).
+    // The ride-details block of the one ride screen (UI-27, merged into the
+    // summary in v0.1.3): the read is `ride_detail { rideId }`; the block
+    // owns the RC-05 snapshot line (DATA-13), the ANA-10 rule, the sources
+    // line of a merged ride (Q36 = b), the Q35 = b HR-zone time block (the
+    // same neutral bands UI-30 draws), `Export` (DATA-05) and the laptop
+    // `Delete…` with its explicit confirmation (Q29 = a, DATA-09).
     rideDetail: {
       title: "Ride details",
       dot: " · ",
-      // The facts line (laptop-screens.md L11): duration, average and maximum
-      // power, work, the Sweet Spot time, cadence and heart rate — `N.A.`
-      // through the shared formatters for a null stat.
-      facts: {
-        avgSuffix: "avg",
-        maxSuffix: "max",
-        sweetSpot: "SS",
-        join: " · "
-      },
-      // The devices + sync line: `Trainer · Kickr · Heart rate · Garmin HRM ·
-      // Intervals.icu not configured` (one segment per device, then one per
-      // sync destination with its state word).
-      devices: {
-        noDevices: "No devices recorded",
-        syncState: {
-          notConfigured: "not configured",
-          queued: "queued",
-          uploading: "uploading",
-          synced: "synced",
-          conflict: "conflict",
-          failed: "failed"
-        }
-      },
       // The snapshot line from the ride's own RC-05 fields (DATA-13, ANA-10).
       snapshot: {
         prefix: "Snapshot in this ride",
@@ -916,13 +892,7 @@ export const strings = {
         primary: "Delete",
         secondary: "Cancel"
       },
-      noWorkout: "—",
-      empty: {
-        noRides: {
-          title: "No rides yet",
-          body: "Finished rides appear here."
-        }
-      }
+      noWorkout: "—"
     },
     // The export flow (UI-29, DATA-05, Q32 = c, DSN-11): the shared dialog
     // (L11) and bottom sheet (05 Summary) — the contents line, the three

@@ -13,11 +13,11 @@
 //     interval;
 //   - Quit is a reachable header text action and Done the one primary, and a
 //     tap on Done closes the summary onto Home (PLT-16, WKT-23);
-//   - UI-28: the phone header `⋯` menu carries the one row `Export ride · FIT`
-//     (closed the menu renders nothing; Escape and the scrim close it) and a
-//     13 History row opens the same screen as a past ride at compact and
-//     medium width: Back as the one control, no Quit / Done, the same blocks,
-//     no HR-zone time block.
+//   - UI-28 / UI-27 merged (v0.1.3): the phone header `⋯` menu carries the
+//     one row `Export ride · FIT`; a 13 History row opens the same screen as
+//     the past ride — titled `Ride details` — at compact and medium width:
+//     Back as the one control, no Quit / Done, the same blocks plus the
+//     ride-details block (snapshot, rule and the five HR-zone rows).
 //
 // The six-width NFR-63 layout gate for this route runs in e2e/smoke.spec.ts;
 // this spec adds the measurements the DOM runner cannot make. The harness
@@ -25,7 +25,7 @@
 // no colour literal and no custom-property reference.
 
 import { expect, test, type Page } from "@playwright/test";
-import { collectLayoutViolations } from "./layout";
+import { collectLayoutViolations, formatViolations } from "./layout";
 
 const SCREEN = "sb-app-shell .sb-app-shell__screen > sb-screen-summary";
 const PHONE = { width: 390, height: 900 };
@@ -339,8 +339,10 @@ test("a History row opens 05 Summary as a past ride at compact and medium width 
     await expect(screen).toHaveAttribute("data-mode", "historical");
     await expect(screen).toHaveAttribute("data-ride-id", "ride-7f3a");
     await expect(page.locator("sb-app-shell")).toHaveAttribute("route", "summary");
+    // The one ride screen opened from History is titled `Ride details`.
+    await expect(screen.locator("sb-screen-header-phone h1")).toHaveText("Ride details");
 
-    // The same summary blocks, read-only.
+    // The same summary blocks, read-only, plus the ride-details block.
     await expect(screen.locator(".sb-screen-summary__stat")).toHaveCount(6);
     await expect(screen.locator(".sb-screen-summary__stat-value").first()).toHaveText("50:00");
     await expect(screen.locator("sb-zone-row")).toHaveCount(7);
@@ -348,6 +350,17 @@ test("a History row opens 05 Summary as a past ride at compact and medium width 
     await expect(screen.locator(".sb-screen-summary__plot canvas")).toHaveCount(1);
     await expect(screen.locator("sb-device-chip")).toHaveCount(2);
     await expect(screen.locator(".sb-screen-summary__sync-row")).toHaveCount(1);
+    await expect(screen.locator(".sb-screen-summary__snapshot")).toContainText(
+      "Snapshot in this ride · FTP 225 W"
+    );
+    await expect(screen.locator(".sb-screen-summary__hr-zone")).toHaveCount(5);
+    await expect(screen.locator(".sb-screen-summary__hr-name")).toHaveText([
+      "50–60 %",
+      "60–70 %",
+      "70–80 %",
+      "80–90 %",
+      "90–100 %"
+    ]);
 
     // No Quit / Done: Back is the one control and the header action is hidden.
     await expect(screen.locator("sb-screen-header-phone .sb-screen-header-phone__action")).toBeHidden();
@@ -360,14 +373,8 @@ test("a History row opens 05 Summary as a past ride at compact and medium width 
     if (backBox === null) throw new Error("Back has no box");
     expect(backBox.height).toBeGreaterThanOrEqual(44);
 
-    // No HR-zone time block on the summary (Q35 = b).
-    await expect(screen.locator(".sb-screen-ride-detail__hr-zones")).toHaveCount(0);
-    const text = (await screen.textContent()) ?? "";
-    expect(text).not.toContain("50–60 %");
-    expect(text).not.toContain("TIME IN HEART-RATE ZONES");
-
     const violations = await collectLayoutViolations(page);
-    expect(violations).toEqual([]);
+    expect(violations, formatViolations("past ride", violations)).toEqual([]);
 
     await back.click();
     await expect(page.locator("sb-screen-history")).toBeVisible();

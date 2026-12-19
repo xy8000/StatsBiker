@@ -196,7 +196,11 @@ describe("summary statistics (WKT-23)", () => {
 
   it("has no load, NP, IF, TSS or gap figure anywhere", async () => {
     const screen = await renderDto(fixtureDto());
-    const text = screen.textContent ?? "";
+    // The ANA-10 rule sentence names "normalised power" ("computed from this
+    // snapshot"); it is a rule line, not a figure, so it is excluded here.
+    const rule = screen.querySelector(".sb-screen-summary__rule")?.textContent ?? "";
+    expect(rule).toBe(t("screens.rideDetail.rule"));
+    const text = (screen.textContent ?? "").replace(rule, "");
     const words = text.toLowerCase().split(/\s+/);
     for (const word of ["load", "tss", "if", "np", "gap"]) {
       expect(words, word).not.toContain(word);
@@ -948,10 +952,9 @@ describe("phone overflow menu (UI-28, menu-overlay.md, DATA-05 entry)", () => {
     ).toEqual([]);
   });
 
-  it("keeps the ⋯ menu off the wide L04 Summary (UI-21: Quit, Details › and Done only)", async () => {
+  it("keeps the ⋯ menu off the wide L04 Summary (UI-21: Quit, Delete…, Export and Done only)", async () => {
     const screen = document.createElement("sb-screen-summary") as ScreenSummary;
     screen.setHeaderAction = vi.fn();
-    screen.setHeaderLink = vi.fn();
     screen.wide = true;
     document.body.append(screen);
     screen.dto = fixtureDto();
@@ -1000,7 +1003,7 @@ describe("historical summary — 05 Summary as a past ride (UI-28, DATA-03/04)",
     return { root, screen, routed, own, calls };
   }
 
-  it("reads ride_detail for the requested ride id and renders the same summary blocks", async () => {
+  it("reads ride_detail for the requested ride id and renders the same summary blocks as Ride details", async () => {
     const { screen, calls } = mountHistorical();
     await flush();
 
@@ -1013,10 +1016,15 @@ describe("historical summary — 05 Summary as a past ride (UI-28, DATA-03/04)",
     expect(screen.getAttribute("data-mode")).toBe("historical");
     expect(screen.getAttribute("data-ride-id")).toBe("ride-7f3a");
     expect(screen.getAttribute("data-route")).toBe("summary");
-    expect(screen.querySelector("sb-screen-header-phone h1")?.textContent).toBe("Ride complete");
+    // The one ride screen: opened from History it is titled `Ride details`.
+    expect(screen.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
+      t("screens.rideDetail.title")
+    );
+    // The phone header keeps the title alone; the meta is the laptop header's.
+    expect(screen.querySelector(".sb-screen-header-phone__subtitle")?.textContent ?? "").toBe("");
 
     // The same blocks read-only: six stats, seven zones, the interval table,
-    // the graph, the devices and the sync row.
+    // the graph, the devices, the sync row and the ride-details block.
     expect(
       [...screen.querySelectorAll(".sb-screen-summary__stat-value")].map((node) => node.textContent)
     ).toEqual(["50:00", "171 W", "207 W", "512 kJ", "87 rpm", "142 bpm"]);
@@ -1030,6 +1038,13 @@ describe("historical summary — 05 Summary as a past ride (UI-28, DATA-03/04)",
       )
     ).toEqual(["Trainer · Wahoo Kickr", "Heart rate · Garmin HRM"]);
     expect(screen.querySelectorAll(".sb-screen-summary__sync-row")).toHaveLength(1);
+    expect(screen.querySelector(".sb-screen-summary__snapshot")?.textContent).toContain(
+      "Snapshot in this ride · FTP 225 W · scale 100 % (n = 0, d = 0) · effective 225 W"
+    );
+    expect(screen.querySelector(".sb-screen-summary__rule")?.textContent).toBe(
+      t("screens.rideDetail.rule")
+    );
+    expect(screen.querySelectorAll(".sb-screen-summary__hr-zone")).toHaveLength(5);
   });
 
   it("shows Back as the one control — no Quit, no Done — and routes it to History", async () => {
@@ -1057,12 +1072,8 @@ describe("historical summary — 05 Summary as a past ride (UI-28, DATA-03/04)",
       { name: SUMMARY_ACTIONS.back, route: "history", target: screen }
     ]);
 
-    // Quit/Done/Details mean nothing in historical mode even on a finalised ride.
-    for (const name of [
-      SUMMARY_ACTIONS.done,
-      SUMMARY_ACTIONS.quit,
-      SUMMARY_ACTIONS.details
-    ]) {
+    // Quit/Done/delete mean nothing in historical mode even on a finalised ride.
+    for (const name of [SUMMARY_ACTIONS.done, SUMMARY_ACTIONS.quit, SUMMARY_ACTIONS.delete]) {
       screen.dispatchEvent(new CustomEvent("sb-action", { detail: { name }, bubbles: true }));
     }
     await flush();
@@ -1090,16 +1101,20 @@ describe("historical summary — 05 Summary as a past ride (UI-28, DATA-03/04)",
     ]);
   });
 
-  it("renders no HR-zone time block and no hrZoneTimes value (Q35 = b)", async () => {
+  it("renders the HR-zone time block of the stored ride (Q35 = b, UI-27)", async () => {
     const { screen } = mountHistorical();
     await flush();
 
     const text = screen.textContent ?? "";
-    expect(screen.querySelector(".sb-screen-ride-detail__hr-zones")).toBeNull();
-    expect(screen.querySelector("[data-zone-index]")).toBeNull();
-    expect(text).not.toContain("50–60 %");
-    expect(text).not.toContain("93–111");
-    expect(text).not.toContain("TIME IN HEART-RATE ZONES");
+    expect(screen.querySelector(".sb-screen-summary__hr-zones")).not.toBeNull();
+    expect(screen.querySelectorAll(".sb-screen-summary__hr-zone")).toHaveLength(5);
+    expect(text).toContain("50–60 %");
+    expect(text).toContain("93–111 bpm");
+    expect(text).toContain("Time in heart-rate zones");
+    // The live summary read carries no bands: the block is not attached there.
+    const liveScreen = await renderDto(fixtureDto());
+    expect(liveScreen.querySelector(".sb-screen-summary__hr-zones")).toBeNull();
+    expect(liveScreen.querySelector("[data-zone-index]")).toBeNull();
   });
 
   it("renders the error state and retries ride_detail from its Retry action", async () => {
@@ -1432,16 +1447,19 @@ describe("wide L04 Summary (UI-21)", () => {
     screen: ScreenSummary;
     routed: Array<Record<string, unknown>>;
     headerActions: Array<[string, string]>;
+    headers: Array<[string, string]>;
   }
 
   function mountWide(): WideMount {
     const root = document.createElement("div");
     document.body.append(root);
     const headerActions: Array<[string, string]> = [];
+    const headers: Array<[string, string]> = [];
     const ctx: ScreenContext = {
       route: "summary",
       navigate: vi.fn(),
       wide: true,
+      setHeader: (title, subtitle) => headers.push([title, subtitle]),
       setHeaderAction: (label, actionName) => headerActions.push([label, actionName])
     };
     Summary.mount(root, ctx);
@@ -1452,26 +1470,34 @@ describe("wide L04 Summary (UI-21)", () => {
       if (detail === null || typeof detail !== "object") return;
       if ("route" in detail) routed.push({ ...detail, target: event.target });
     });
-    return { screen, routed, headerActions };
+    return { screen, routed, headerActions, headers };
   }
 
   async function renderWideDto(
     dto: SummaryDto
-  ): Promise<{ screen: ScreenSummary; routed: Array<Record<string, unknown>>; headerActions: Array<[string, string]> }> {
+  ): Promise<{
+    screen: ScreenSummary;
+    routed: Array<Record<string, unknown>>;
+    headerActions: Array<[string, string]>;
+    headers: Array<[string, string]>;
+  }> {
     const screen = document.createElement("sb-screen-summary") as ScreenSummary;
     const headerActions: Array<[string, string]> = [];
+    const headers: Array<[string, string]> = [];
+    screen.setHeader = (title, subtitle) => headers.push([title, subtitle]);
     screen.setHeaderAction = (label, actionName) => headerActions.push([label, actionName]);
     screen.wide = true;
     document.body.append(screen);
     const routed: Array<Record<string, unknown>> = [];
     screen.addEventListener("sb-action", (event) => {
       const detail = (event as CustomEvent<Record<string, unknown>>).detail;
-      if (detail === null || typeof detail !== "object") return;
-      if ("route" in detail) routed.push({ ...detail });
+      if (detail !== null && typeof detail === "object" && "route" in detail) {
+        routed.push({ ...detail });
+      }
     });
     screen.dto = dto;
     await flush();
-    return { screen, routed, headerActions };
+    return { screen, routed, headerActions, headers };
   }
 
   it("draws the two-column L04 composition with every SummaryDto field exactly once", async () => {
@@ -1503,8 +1529,8 @@ describe("wide L04 Summary (UI-21)", () => {
     expect(side?.querySelectorAll("sb-device-chip")).toHaveLength(2);
     expect(side?.querySelectorAll(".sb-screen-summary__sync-row")).toHaveLength(1);
 
-    // Content column: the wide graph in ChartPanel (Wide), the zone block and
-    // the interval table.
+    // Content column: the wide graph in ChartPanel (Wide) in its detail face
+    // (UI-27), the ride-details block, the zone block and the interval table.
     const panel = main?.querySelector("sb-chart-panel");
     expect(panel?.getAttribute("data-bp")).toBe("wide");
     expect(panel?.querySelector(".sb-chart-panel__label")?.textContent).toBe("Ride graph");
@@ -1513,9 +1539,18 @@ describe("wide L04 Summary (UI-21)", () => {
     );
     expect(panel?.querySelector(".sb-chart-panel__axis-unit")?.textContent).toBe("Power (W)");
     const graph = panel?.querySelector("sb-ride-graph") as HTMLElement | null;
-    expect(graph?.getAttribute("data-variant")).toBe("summary");
+    expect(graph?.getAttribute("data-variant")).toBe("detail");
     expect(graph?.querySelector(".sb-ride-graph__band")).toBeNull();
     expect(graph?.querySelectorAll(".sb-ride-graph__window-button")).toHaveLength(0);
+
+    // The ride-details block travels with the summary blocks (L11, UI-27).
+    expect(main?.querySelector(".sb-screen-summary__details .sb-screen-summary__snapshot")?.textContent).toContain(
+      "Snapshot in this ride · FTP 225 W"
+    );
+    expect(main?.querySelector(".sb-screen-summary__details .sb-screen-summary__rule")?.textContent).toBe(
+      t("screens.rideDetail.rule")
+    );
+    expect(main?.querySelector(".sb-screen-summary__details")).not.toBeNull();
 
     expect(main?.querySelectorAll("sb-zone-row")).toHaveLength(0);
     expect(main?.querySelectorAll(".sb-screen-summary__wide-zone-row")).toHaveLength(7);
@@ -1538,18 +1573,29 @@ describe("wide L04 Summary (UI-21)", () => {
 
   it("shows Done as the one primary, reports Quit to the shell header and routes both home", async () => {
     setTransport(createFixtureTransport("default"));
-    const { screen, routed, headerActions } = mountWide();
+    const { screen, routed, headerActions, headers } = mountWide();
     await flush();
 
-    // The wide header action is reported to the shell (LaptopShell's ScreenHeader).
+    // The wide header carries the live title and the ride meta subtitle, and
+    // reports Quit to the shell (LaptopShell's ScreenHeader).
+    expect(headers[headers.length - 1]).toEqual([
+      "Ride complete",
+      "15 Dec 2026 · Sweet Spot 3 × 10"
+    ]);
     expect(headerActions[headerActions.length - 1]).toEqual(["Quit", "quit"]);
 
-    // Done is the one primary in the wide action row.
+    // Done is the one primary in the wide action row, beside the L11 `Delete…`
+    // text action and the `Export` secondary (UI-27).
     const primaries = [...screen.querySelectorAll("sb-button-primary")];
     expect(primaries).toHaveLength(1);
     expect(primaries[0]?.textContent?.trim()).toBe("Done");
-    expect(screen.querySelectorAll("sb-button-secondary")).toHaveLength(0);
+    const secondaries = [...screen.querySelectorAll("sb-button-secondary")];
+    expect(secondaries).toHaveLength(1);
+    expect(secondaries[0]?.textContent?.trim()).toBe("Export");
+    expect(screen.querySelector(".sb-screen-summary__delete")?.textContent).toBe("Delete…");
     expect(screen.querySelector(".sb-screen-summary__wide-actions sb-button-primary")).not.toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__wide-actions .sb-screen-summary__delete")).not.toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__wide-actions .sb-screen-summary__export")).not.toBeNull();
 
     click(primaries[0]);
     await flush();
@@ -1567,11 +1613,21 @@ describe("wide L04 Summary (UI-21)", () => {
   });
 
   it("shows no Done and reports no header Quit before the ride is finalised", async () => {
-    const { screen, routed, headerActions } = await renderWideDto(withDto({ finalised: false }));
+    const { screen, routed, headerActions, headers } = await renderWideDto(
+      withDto({ finalised: false })
+    );
 
     expect(headerActions[headerActions.length - 1]).toEqual(["", ""]);
+    expect(headers[headers.length - 1]).toEqual([
+      "Ride complete",
+      "15 Dec 2026 · Sweet Spot 3 × 10"
+    ]);
     expect(screen.querySelector("sb-button-primary")).toBeNull();
     expect(screen.querySelector(".sb-screen-summary__wide-actions sb-button-primary")).toBeNull();
+    // The L11 actions (Delete…, Export) are live/finalised only too.
+    expect(screen.querySelector(".sb-screen-summary__delete")).toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__export")).toBeNull();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-summary__footer")?.hidden).toBe(true);
 
     // A forwarded Quit is ignored before finalise (PLT-16, DATA-02).
     screen.dispatchEvent(
@@ -1701,57 +1757,86 @@ describe("wide L04 Summary (UI-21)", () => {
     expect(summaryGraphSpanText(0)).toBe("WHOLE RIDE · 00:00 – 00:00");
   });
 
-  it("reports the L04 Details link and routes it to the detail route with the ride id (UI-27)", async () => {
+  it("reports the mode's title and the ride meta to the wide header — Ride details from History, no Details link", async () => {
     setTransport(createFixtureTransport("default"));
-    const links: Array<[string, string]> = [];
-    const screen = document.createElement("sb-screen-summary") as ScreenSummary;
-    screen.setHeaderAction = vi.fn();
-    screen.setHeaderLink = (label, actionName) => links.push([label, actionName]);
-    screen.wide = true;
-    document.body.append(screen);
-    const routed: Array<Record<string, unknown>> = [];
-    screen.addEventListener("sb-action", (event) => {
-      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
-      if (detail !== null && typeof detail === "object" && "route" in detail) {
-        routed.push({ ...detail });
-      }
-    });
-    screen.dto = fixtureDto();
+    const root = document.createElement("div");
+    document.body.append(root);
+    const headers: Array<[string, string]> = [];
+    const headerActions: Array<[string, string]> = [];
+    const ctx: ScreenContext = {
+      route: "summary",
+      navigate: vi.fn(),
+      wide: true,
+      rideId: "ride-7f3a",
+      mergedFrom: ["ride-0b0e"],
+      setHeader: (title, subtitle) => headers.push([title, subtitle]),
+      setHeaderAction: (label, actionName) => headerActions.push([label, actionName])
+    };
+    Summary.mount(root, ctx);
     await flush();
+    const screen = root.querySelector("sb-screen-summary") as ScreenSummary;
 
-    expect(links[links.length - 1]).toEqual(["Details ›", SUMMARY_ACTIONS.details]);
-
-    // The shell hands the header's link action to the screen element.
-    screen.dispatchEvent(
-      new CustomEvent("sb-action", { detail: { name: SUMMARY_ACTIONS.details }, bubbles: true })
-    );
-    await flush();
-    expect(routed).toEqual([
-      { name: SUMMARY_ACTIONS.details, route: "detail", rideId: fixtureDto().rideId }
+    // The wide stored ride: titled `Ride details`, the meta as subtitle, no
+    // Quit and no Details link (the screen IS the details now).
+    expect(screen.historical).toBe(true);
+    expect(headers[headers.length - 1]).toEqual([
+      t("screens.rideDetail.title"),
+      "15 Dec 2026 · Sweet Spot 3 × 10"
     ]);
-
-    // An unfinished ride reports no Details link and ignores the action.
-    const { screen: unfinished, routed: routedUnfinished, headerActions } =
-      await renderWideDto(withDto({ finalised: false }));
     expect(headerActions[headerActions.length - 1]).toEqual(["", ""]);
-    const bareLinks: Array<[string, string]> = [];
-    const bare = document.createElement("sb-screen-summary") as ScreenSummary;
-    bare.setHeaderAction = vi.fn();
-    bare.setHeaderLink = (label, actionName) => bareLinks.push([label, actionName]);
-    bare.wide = true;
-    document.body.append(bare);
-    bare.dto = withDto({ finalised: false });
-    await flush();
-    expect(bareLinks[bareLinks.length - 1]).toEqual(["", ""]);
-    unfinished.dispatchEvent(
-      new CustomEvent("sb-action", { detail: { name: SUMMARY_ACTIONS.details }, bubbles: true })
+    expect("details" in SUMMARY_ACTIONS).toBe(false);
+    // No Quit / Done on the historical wide screen; Delete… and Export only.
+    expect(screen.querySelector("sb-button-primary")).toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__delete")).not.toBeNull();
+    expect(screen.querySelector(".sb-screen-summary__export")).not.toBeNull();
+    // The merged row names both sources on the one ride screen (Q36 = b).
+    const sources = screen.querySelector<HTMLElement>(".sb-screen-summary__sources");
+    expect(sources?.hidden).toBe(false);
+    expect(sources?.textContent).toBe(
+      "Sources · ride-7f3a + ride-0b0e · both raw logs kept, nothing resampled"
     );
+
+    // The delete confirmation and Export work from the wide stored ride too.
+    const own: Array<Record<string, unknown>> = [];
+    root.addEventListener("sb-action", (event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (detail !== null && typeof detail === "object") own.push({ ...detail });
+    });
+    click(screen.querySelector(".sb-screen-summary__delete"));
     await flush();
-    expect(routedUnfinished).toEqual([]);
+    expect(screen.querySelector("sb-dialog-danger")?.textContent).toContain(
+      "export in the ride detail first"
+    );
+    click(screen.querySelector("sb-dialog-danger .sb-button-secondary"));
+    await flush();
+    expect(screen.querySelector("sb-dialog-danger")).toBeNull();
+    expect(own.map((event) => event.name)).toContain(SUMMARY_ACTIONS.delete);
   });
 
-  it("renders no HR-zone time block on the summary in either mode (Q35 = b, UI-27)", async () => {
-    const dto = withDto({
+  it("renders the HR-zone time block on the wide summary when the read carries bands (Q35 = b, UI-27)", async () => {
+    setTransport(createFixtureTransport("default"));
+    const root = document.createElement("div");
+    document.body.append(root);
+    Summary.mount(root, { route: "summary", navigate: vi.fn(), wide: true, rideId: "ride-7f3a" });
+    await flush();
+    const wide = root.querySelector("sb-screen-summary") as ScreenSummary;
+    expect(wide.querySelectorAll(".sb-screen-summary__hr-zone")).toHaveLength(5);
+    expect(wide.textContent).toContain("50–60 %");
+    expect(wide.textContent).toContain("Time in heart-rate zones");
+
+    // The live wide composition reads no bands: its HR block is not attached.
+    const { screen } = await renderWideDto(withDto({ hrZoneTimes: [] }));
+    expect(screen.querySelector(".sb-screen-summary__hr-zones")).toBeNull();
+    expect(screen.querySelector("[data-zone-index]")).toBeNull();
+
+    // Compact in both modes: the block follows the same rule.
+    const compact = document.createElement("sb-screen-summary") as ScreenSummary;
+    document.body.append(compact);
+    compact.dto = fixtureDto();
+    await flush();
+    expect(compact.querySelector(".sb-screen-summary__hr-zones")).toBeNull();
+    compact.historical = true;
+    compact.dto = withDto({
       hrZoneTimes: [
         {
           index: 1,
@@ -1763,22 +1848,16 @@ describe("wide L04 Summary (UI-21)", () => {
         }
       ]
     });
-    const { screen } = await renderWideDto(dto);
-    expect(screen.querySelector(".sb-screen-ride-detail__hr-zones")).toBeNull();
-    expect(screen.querySelector("[data-zone-index]")).toBeNull();
-    expect(screen.textContent).not.toContain("50–60 %");
-    expect(screen.textContent).not.toContain("TIME IN HEART-RATE ZONES");
-
-    // Compact 05 Summary likewise shows no HR-zone time.
-    setTransport(createFixtureTransport("default"));
-    const root = document.createElement("div");
-    document.body.append(root);
-    const compact = document.createElement("sb-screen-summary") as ScreenSummary;
-    compact.dto = dto;
-    document.body.append(compact);
     await flush();
-    expect(compact.querySelector("[data-zone-index]")).toBeNull();
-    expect(compact.textContent).not.toContain("50–60 %");
+    expect(compact.querySelectorAll(".sb-screen-summary__hr-zone")).toHaveLength(1);
+    expect(compact.textContent).toContain("93–111 bpm");
+    // A stored ride whose list is empty reads `HR max not set`.
+    compact.dto = withDto({ hrZoneTimes: [] });
+    await flush();
+    expect(compact.querySelectorAll(".sb-screen-summary__hr-zone")).toHaveLength(0);
+    const empty = compact.querySelector<HTMLElement>(".sb-screen-summary__hr-empty");
+    expect(empty?.hidden).toBe(false);
+    expect(empty?.textContent).toBe("HR max not set");
   });
 });
 

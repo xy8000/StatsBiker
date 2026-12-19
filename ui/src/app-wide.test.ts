@@ -61,7 +61,7 @@ afterEach(() => {
 });
 
 describe("wide shell composition (UI-18)", () => {
-  it("declares the eight routes as the wide routes at the 1200 px query", () => {
+  it("declares the seven routes as the wide routes at the 1200 px query", () => {
     expect(WIDE_MEDIA_QUERY).toBe("(min-width: 1200px)");
     expect([...WIDE_ROUTES]).toEqual([
       "home",
@@ -70,12 +70,13 @@ describe("wide shell composition (UI-18)", () => {
       "workout",
       "summary",
       "history",
-      "detail",
       "settings"
     ]);
     // L03 Ride is full bleed: no nav rail, no ScreenHeader (UI-20).
     expect([...WIDE_FULL_BLEED_ROUTES]).toEqual(["workout"]);
     expect(isRoute("home")).toBe(true);
+    // The ride details share the summary route (v0.1.3): no detail route.
+    expect(isRoute("detail")).toBe(false);
   });
 
   it("boots home at 1440 px into the LaptopShell with the nav rail, header and L01 rows", async () => {
@@ -355,28 +356,8 @@ describe("wide shell composition (UI-18)", () => {
     expect(shell.querySelector("sb-nav-rail")).toBeNull();
   });
 
-  it("renders the detail and settings placeholders wide with History / Settings active", async () => {
+  it("renders the settings route wide with Settings active", async () => {
     setViewportWidth(1440);
-
-    const detailShell = createShell({ fixture: "default", route: "detail" });
-    await flush();
-    expect(detailShell.getAttribute("data-layout")).toBe("wide");
-    expect(detailShell.querySelector("sb-laptop-shell sb-screen-ride-detail")).not.toBeNull();
-    expect(detailShell.querySelector("sb-laptop-shell sb-screen-header h1")?.textContent).toBe(
-      "Ride details"
-    );
-    expect(
-      detailShell.querySelector(".sb-nav-rail__button[data-item='history']")?.getAttribute("aria-current")
-    ).toBe("page");
-    // L11 shows the wide header's back chevron; it walks detail → history.
-    const detailBack = detailShell.querySelector<HTMLButtonElement>(".sb-screen-header__back");
-    expect(detailBack?.hidden).toBe(false);
-    click(detailBack);
-    await flush();
-    expect(detailShell.route).toBe("history");
-    expect(detailShell.querySelector("sb-laptop-shell sb-screen-history")).not.toBeNull();
-    detailShell.remove();
-    await flush();
 
     const settingsShell = createShell({ fixture: "default", route: "settings" });
     await flush();
@@ -394,7 +375,7 @@ describe("wide shell composition (UI-18)", () => {
     );
   });
 
-  it("opens L11 from a History row with its ride id and names both sources on a merged ride (UI-27)", async () => {
+  it("opens the summary as Ride details from a History row with its ride id and names both sources (UI-27, UI-28)", async () => {
     setViewportWidth(1440);
     const shell = createShell({ fixture: "default", route: "history" });
     await flush();
@@ -407,10 +388,12 @@ describe("wide shell composition (UI-18)", () => {
     await flush();
     await flush();
 
-    expect(shell.route).toBe("detail");
+    // The one ride screen: the summary route in its historical mode.
+    expect(shell.route).toBe("summary");
     expect(shell.getAttribute("data-layout")).toBe("wide");
-    const screen = shell.querySelector("sb-laptop-shell sb-screen-ride-detail");
+    const screen = shell.querySelector("sb-laptop-shell sb-screen-summary");
     expect(screen).not.toBeNull();
+    expect(screen?.getAttribute("data-mode")).toBe("historical");
     expect(screen?.getAttribute("data-ride-id")).toBe("ride-7f3a");
     expect(shell.querySelector("sb-laptop-shell sb-screen-header h1")?.textContent).toBe(
       "Ride details"
@@ -418,40 +401,43 @@ describe("wide shell composition (UI-18)", () => {
     expect(
       shell.querySelector("sb-laptop-shell .sb-screen-header__subtitle")?.textContent
     ).toBe("15 Dec 2026 · Sweet Spot 3 × 10");
-    const sources = shell.querySelector<HTMLElement>(".sb-screen-ride-detail__sources");
+    const sources = shell.querySelector<HTMLElement>(".sb-screen-summary__sources");
     expect(sources?.hidden).toBe(false);
     expect(sources?.textContent).toContain("ride-7f3a + ride-0b0e");
     expect(shell.querySelector("sb-laptop-shell sb-ride-graph")?.getAttribute("data-variant")).toBe(
       "detail"
     );
-    // L11 carries no power-zone table and no interval table.
-    expect(shell.querySelectorAll("sb-screen-ride-detail sb-zone-row")).toHaveLength(0);
-    expect(shell.querySelector(".sb-screen-ride-detail__hr-zones")).not.toBeNull();
+    // The summary blocks and the ride-details block live on the one screen.
+    expect(shell.querySelector(".sb-screen-summary__hr-zones")).not.toBeNull();
+    expect(shell.querySelectorAll("sb-screen-summary .sb-screen-summary__wide-zone-row")).toHaveLength(7);
+    expect(
+      shell.querySelector(".sb-nav-rail__button[data-item='history']")?.getAttribute("aria-current")
+    ).toBe("page");
+
+    // The wide header carries the back chevron; it walks back to History.
+    const back = shell.querySelector<HTMLButtonElement>(".sb-screen-header__back");
+    expect(back?.hidden).toBe(false);
+    click(back);
+    await flush();
+    await flush();
+    expect(shell.route).toBe("history");
+    expect(shell.querySelector("sb-laptop-shell sb-screen-history")).not.toBeNull();
     shell.remove();
     await flush();
   });
 
-  it("opens L11 from the wide L04 Details link (UI-27)", async () => {
+  it("keeps the live wide summary on its own title and shows no Details link (UI-27 merged away)", async () => {
     setViewportWidth(1440);
     const shell = createShell({ fixture: "default", route: "summary" });
     await flush();
     await flush();
 
-    const link = shell.querySelector<HTMLButtonElement>(".sb-screen-header__link");
-    expect(link).not.toBeNull();
-    expect(link?.textContent).toBe("Details ›");
-    click(link);
-    await flush();
-    await flush();
-    await flush();
-
-    expect(shell.route).toBe("detail");
-    expect(shell.querySelector("sb-laptop-shell sb-screen-ride-detail")).not.toBeNull();
-    expect(shell.querySelector("sb-laptop-shell sb-screen-header h1")?.textContent).toBe(
-      "Ride details"
-    );
-    // The detail link is gone on L11 (it is L04's action).
+    // No Details link and no back chevron on the live post-ride summary.
     expect(shell.querySelector(".sb-screen-header__link")).toBeNull();
+    expect(shell.querySelector<HTMLButtonElement>(".sb-screen-header__back")?.hidden).toBe(true);
+    expect(shell.querySelector("sb-laptop-shell sb-screen-header h1")?.textContent).toBe(
+      "Ride complete"
+    );
     shell.remove();
     await flush();
   });
@@ -468,9 +454,10 @@ describe("wide shell composition (UI-18)", () => {
     expect(laptop).not.toBeNull();
     // The header lives in the shell: Ride complete + the Quit text action.
     expect(laptop?.querySelector("sb-screen-header h1")?.textContent).toBe("Ride complete");
+    // The ride-details merged in (v0.1.3): the header carries the ride meta.
     expect(
       laptop?.querySelector(".sb-screen-header__subtitle")?.textContent
-    ).toBe("");
+    ).toBe("15 Dec 2026 · Sweet Spot 3 × 10");
     // The rail returns on L04 with History active (dsn-alignment.md).
     expect(
       laptop?.querySelector(".sb-nav-rail__button[data-item='history']")?.getAttribute("aria-current")
@@ -485,12 +472,14 @@ describe("wide shell composition (UI-18)", () => {
     expect(screen?.querySelector("sb-screen-header-phone")).toBeNull();
     expect(screen?.querySelector(".sb-screen-summary__wide-grid")).not.toBeNull();
 
-    // The graph is the wide RideGraph (summary variant) in the ChartPanel (Wide).
+    // The graph is the wide RideGraph in its detail face (UI-27) in the
+    // ChartPanel (Wide); the ride-details block sits under it.
     const panel = screen?.querySelector("sb-chart-panel");
     expect(panel?.getAttribute("data-bp")).toBe("wide");
     const graph = screen?.querySelector("sb-chart-panel sb-ride-graph");
-    expect(graph?.getAttribute("data-variant")).toBe("summary");
+    expect(graph?.getAttribute("data-variant")).toBe("detail");
     expect(graph?.querySelector(".sb-ride-graph__band")).toBeNull();
+    expect(screen?.querySelector(".sb-screen-summary__details")).not.toBeNull();
     // The compact graph card is not attached.
     expect(screen?.querySelector(".sb-screen-summary__plot")).toBeNull();
 

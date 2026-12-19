@@ -11,9 +11,10 @@
 
 /**
  * The routes of the in-memory route table: the v0.1 flow home → choose →
- * preRide → workout → summary, then the v0.2 surfaces history → detail and
- * settings (UI-24). `detail` is the L11 ride detail; the phone's past-ride
- * view is 05 Summary in historical mode (UI-28), not this route.
+ * preRide → workout → summary, then the v0.2 surfaces history and settings
+ * (UI-24). `summary` also carries the stored ride opened from a History row
+ * (`Ride details`, operator report 2026-12-19, v0.1.3: Ride complete = Ride
+ * details) — there is no separate detail route.
  */
 export type RouteName =
   | "home"
@@ -22,7 +23,6 @@ export type RouteName =
   | "workout"
   | "summary"
   | "history"
-  | "detail"
   | "settings";
 
 export interface ScreenContext {
@@ -51,16 +51,17 @@ export interface ScreenContext {
   setHeaderAction?(label: string, actionName: string): void;
   /**
    * Set (or clear, with an empty label) the wide shell header's secondary
-   * text action left of the trailing action — L04 Summary's `Details ›`
-   * (UI-27). Emits `sb-action { name: actionName }` from the header, handed
-   * to the mounted screen exactly like the header action.
+   * text action left of the trailing action. No screen uses it since the
+   * ride details merged into the summary (v0.1.3); the shell keeps the slot
+   * for a later wide screen. Emits `sb-action { name: actionName }` from the
+   * header, handed to the mounted screen exactly like the header action.
    */
   setHeaderLink?(label: string, actionName: string): void;
   /**
-   * The ride id the shell was opened with (the `detail` route, UI-27): set
-   * from an `sb-action` whose detail carried `{ route: "detail", rideId }`
-   * (a History row, L04's `Details ›`). Absent on a direct route mount — the
-   * screen then falls back to the newest ride.
+   * The ride id the shell was opened with (the `summary` route, UI-27/
+   * UI-28): set from an `sb-action` whose detail carried
+   * `{ route: "summary", rideId }` (a History row). Absent on the live
+   * post-ride summary.
    */
   readonly rideId?: string;
   /** The duplicate ride ids a merged row named (Q36 = b), when opened from it. */

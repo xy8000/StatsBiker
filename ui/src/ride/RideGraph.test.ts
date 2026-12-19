@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import sessionFixture from "../../tests/fixtures/session-state.json";
 import type { LiveSampleDto, SessionStateDto } from "../ipc";
 import {
+  DETAIL_GRAPH_HEIGHT,
   HR_AXIS_INCRS,
   MAX_TIME_TICKS,
   RIDE_GRAPH_ACTION,
@@ -21,6 +22,7 @@ import {
   ROLLING_WINDOW_S,
   RideGraph,
   ZONE_FILL_TOKENS,
+  detailGraphScene,
   heartRateRange,
   liveGraphRange,
   liveGraphScene,
@@ -32,7 +34,6 @@ import {
   planSegments,
   rollingWindowS,
   summaryGraphRange,
-  summaryGraphScene,
   timeAxisSplits,
   windowLabel,
   type LiveGraphInput
@@ -428,7 +429,7 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
   });
 });
 
-describe("summaryGraphScene — the L04 summary graph (UI-21)", () => {
+describe("detailGraphScene — the finished ride's graph (UI-27, UI-21)", () => {
   const ride: LiveSampleDto[] = [
     { tMs: 0, powerW: 142, heartRateBpm: 121 },
     { tMs: 600_000, powerW: 204, heartRateBpm: 146 },
@@ -447,7 +448,7 @@ describe("summaryGraphScene — the L04 summary graph (UI-21)", () => {
   });
 
   it("configures exactly two y axes — Power (W) from 0, Heart rate (bpm) observed — and no plan", () => {
-    const scene = summaryGraphScene({ samples: ride, totalMs: 3_000_000 }, RIDE_GRAPH_FALLBACK_WIDTH);
+    const scene = detailGraphScene({ samples: ride, totalMs: 3_000_000 }, RIDE_GRAPH_FALLBACK_WIDTH);
     const scales = scene.options.scales ?? {};
     expect(Object.keys(scales).sort()).toEqual(["hr", "power", "x"]);
     expect(scales.x?.range).toEqual([0, 3000]);
@@ -464,9 +465,10 @@ describe("summaryGraphScene — the L04 summary graph (UI-21)", () => {
     expect(yAxes[0]?.grid?.show).toBe(true);
     expect(yAxes[1]?.grid?.show).toBe(false);
     expect(yAxes[1]?.incrs).toEqual([1, 2, 5, 10, 20, 40, 60]);
-    expect(scene.options.height).toBe(RIDE_GRAPH_HEIGHT);
+    expect(scene.options.height).toBe(DETAIL_GRAPH_HEIGHT);
+    expect(scene.options.cursor?.show).toBe(true);
 
-    // The summary carries no plan: power solid + heart rate, no fill, no target line.
+    // The finish graph carries no plan: power solid + heart rate, no fill, no target line.
     const series = scene.options.series ?? [];
     expect(series).toHaveLength(3);
     expect(series.map((entry) => entry.label)).toEqual([
@@ -487,7 +489,7 @@ describe("summaryGraphScene — the L04 summary graph (UI-21)", () => {
   });
 
   it("labels the whole-ride x axis with the six master splits (0:00 … 50:00)", () => {
-    const scene = summaryGraphScene({ samples: ride, totalMs: 3_000_000 }, RIDE_GRAPH_FALLBACK_WIDTH);
+    const scene = detailGraphScene({ samples: ride, totalMs: 3_000_000 }, RIDE_GRAPH_FALLBACK_WIDTH);
     const xAxis = scene.options.axes?.[0];
     const splitsFn = xAxis?.splits as (
       self: never,
@@ -515,7 +517,7 @@ describe("summaryGraphScene — the L04 summary graph (UI-21)", () => {
 
   it("draws the power trace alone when the ride has no heart-rate series", () => {
     const noHr: LiveSampleDto[] = ride.map((sample) => ({ ...sample, heartRateBpm: null }));
-    const scene = summaryGraphScene({ samples: noHr, totalMs: 3_000_000 }, RIDE_GRAPH_FALLBACK_WIDTH);
+    const scene = detailGraphScene({ samples: noHr, totalMs: 3_000_000 }, RIDE_GRAPH_FALLBACK_WIDTH);
     const axes = scene.options.axes ?? [];
     expect(axes.map((axis) => axis.scale)).toEqual(["x", "power"]);
     const series = scene.options.series ?? [];
@@ -526,7 +528,7 @@ describe("summaryGraphScene — the L04 summary graph (UI-21)", () => {
   });
 
   it("keeps its own summary samples and drops cadence — only time, power and heart rate enter", () => {
-    const scene = summaryGraphScene({ samples: ride, totalMs: 3_000_000 }, RIDE_GRAPH_FALLBACK_WIDTH);
+    const scene = detailGraphScene({ samples: ride, totalMs: 3_000_000 }, RIDE_GRAPH_FALLBACK_WIDTH);
     expect(scene.data[0]).toHaveLength(4);
     expect(scene.data).toHaveLength(3);
     // Points with a non-finite or negative time are dropped; only time, power
@@ -536,7 +538,7 @@ describe("summaryGraphScene — the L04 summary graph (UI-21)", () => {
       { tMs: -5, powerW: 1, heartRateBpm: null },
       { tMs: 1_000, powerW: 150, heartRateBpm: 130 }
     ];
-    const clean = summaryGraphScene({ samples: dirty, totalMs: 60_000 }, RIDE_GRAPH_FALLBACK_WIDTH);
+    const clean = detailGraphScene({ samples: dirty, totalMs: 60_000 }, RIDE_GRAPH_FALLBACK_WIDTH);
     expect(clean.data[0]).toEqual([1]);
     expect(clean.data[1]).toEqual([150]);
     expect(clean.data[2]).toEqual([130]);
@@ -656,25 +658,25 @@ describe("<sb-ride-graph> element", () => {
     expect(resolved).toEqual([0, 480]);
   });
 
-  it("stands the playhead at the right edge when the rolling window is full, and never draws one on the summary graph", async () => {
+  it("stands the playhead at the right edge when the rolling window is full, and never draws one on the detail graph", async () => {
     const graph = createGraph({ mode: "10min", elapsedMs: 600_000 });
     await flush();
     // Exactly one window length of elapsed time: the window is 0:00 … 10:00 and
     // the playhead stands at its right edge (now).
     expect(graph.getAttribute("data-playhead")).toBe("100");
 
-    // The summary variant has no playhead marker at all.
-    const summary = document.createElement("sb-ride-graph") as RideGraph;
-    summary.applyProps({
-      variant: "summary",
+    // The detail face has no playhead marker at all.
+    const detail = document.createElement("sb-ride-graph") as RideGraph;
+    detail.applyProps({
+      variant: "detail",
       samples: samples([0, 60]),
       totalMs: 60_000,
       elapsedMs: 30_000
     });
-    document.body.appendChild(summary);
+    document.body.appendChild(detail);
     await flush();
-    expect(summary.querySelector(".sb-ride-graph__playhead")).toBeNull();
-    expect(summary.hasAttribute("data-playhead")).toBe(false);
+    expect(detail.querySelector(".sb-ride-graph__playhead")).toBeNull();
+    expect(detail.hasAttribute("data-playhead")).toBe(false);
   });
 
   it("re-renders with the measured plot width and height when the plot box resizes", async () => {
@@ -754,11 +756,11 @@ describe("<sb-ride-graph> element", () => {
   });
 });
 
-describe("<sb-ride-graph> summary variant (UI-21)", () => {
-  function createSummaryGraph(props: Record<string, unknown> = {}): RideGraph {
+describe("<sb-ride-graph> detail variant (UI-27, UI-21)", () => {
+  function createDetailGraph(props: Record<string, unknown> = {}): RideGraph {
     const graph = document.createElement("sb-ride-graph") as RideGraph;
     graph.applyProps({
-      variant: "summary",
+      variant: "detail",
       samples: [
         { tMs: 0, powerW: 142, heartRateBpm: 121 },
         { tMs: 1_500_000, powerW: 207, heartRateBpm: 151 },
@@ -772,11 +774,11 @@ describe("<sb-ride-graph> summary variant (UI-21)", () => {
   }
 
   it("mounts the plot alone — no reserved notice rail and no window switch", async () => {
-    const graph = createSummaryGraph();
+    const graph = createDetailGraph();
     await flush();
 
-    expect(graph.variant).toBe("summary");
-    expect(graph.getAttribute("data-variant")).toBe("summary");
+    expect(graph.variant).toBe("detail");
+    expect(graph.getAttribute("data-variant")).toBe("detail");
     expect(graph.hasAttribute("data-rail")).toBe(false);
     expect(graph.hasAttribute("data-mode")).toBe(false);
     expect(graph.querySelector(".sb-ride-graph__band")).toBeNull();
@@ -795,7 +797,7 @@ describe("<sb-ride-graph> summary variant (UI-21)", () => {
   });
 
   it("rebuilds the plot when the heart-rate series disappears, and setData keeps one plot otherwise", async () => {
-    const graph = createSummaryGraph();
+    const graph = createDetailGraph();
     await flush();
     expect(plots).toHaveLength(1);
 
@@ -822,15 +824,15 @@ describe("<sb-ride-graph> summary variant (UI-21)", () => {
     expect(plots[1]?.options.axes).toHaveLength(2);
   });
 
-  it("switches between the live and summary faces and rebuilds the plot", async () => {
-    const graph = createSummaryGraph({ variant: "live", plan: fixturePlan(), elapsedMs: 2_250_000 });
+  it("switches between the live and detail faces and rebuilds the plot", async () => {
+    const graph = createDetailGraph({ variant: "live", plan: fixturePlan(), elapsedMs: 2_250_000 });
     await flush();
     expect(graph.getAttribute("data-variant")).toBe("live");
     expect(graph.querySelector(".sb-ride-graph__band")).not.toBeNull();
     expect(graph.querySelectorAll(".sb-ride-graph__window-button")).toHaveLength(2);
     expect(plots).toHaveLength(1);
 
-    graph.variant = "summary";
+    graph.variant = "detail";
     await flush();
     expect(graph.querySelector(".sb-ride-graph__band")).toBeNull();
     expect(graph.querySelectorAll(".sb-ride-graph__window-button")).toHaveLength(0);

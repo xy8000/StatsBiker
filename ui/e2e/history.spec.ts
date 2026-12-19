@@ -231,10 +231,11 @@ test("L12 History renders the wide table, merged row and filter row at 1440 px",
   expect(violations).toEqual([]);
   expect(errors).toEqual([]);
 
-  // The merged row opens the primary ride on the detail route.
+  // The merged row opens the primary ride on the summary route as Ride details.
   await screen.locator(".sb-screen-history__wide-row").first().click();
-  await expect(page.locator("sb-app-shell")).toHaveAttribute("route", "detail");
-  await expect(page.locator("sb-screen-ride-detail")).toBeVisible();
+  await expect(page.locator("sb-app-shell")).toHaveAttribute("route", "summary");
+  await expect(page.locator("sb-screen-summary")).toHaveAttribute("data-mode", "historical");
+  await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Ride details");
   expect(errors).toEqual([]);
 });
 
@@ -255,8 +256,9 @@ test("L12 History keyboard navigation moves the selected row and Enter opens it"
   await page.keyboard.press("ArrowUp");
   await expect(rows.first()).toHaveAttribute("data-selected", "true");
   await page.keyboard.press("Enter");
-  await expect(page.locator("sb-app-shell")).toHaveAttribute("route", "detail");
-  await expect(page.locator("sb-screen-ride-detail")).toBeVisible();
+  await expect(page.locator("sb-app-shell")).toHaveAttribute("route", "summary");
+  await expect(page.locator("sb-screen-summary")).toHaveAttribute("data-mode", "historical");
+  await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Ride details");
 
   const violations = await collectLayoutViolations(page);
   expect(violations).toEqual([]);
