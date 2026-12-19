@@ -593,6 +593,7 @@ impl RawHeader {
             effective_ftp_w,
             zone_model: self.zone_model,
             max_hr_bpm,
+            max_hr_source: None,
             start_mode,
             start_mode_source,
             free_ride,
