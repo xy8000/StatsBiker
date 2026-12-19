@@ -25,6 +25,14 @@ name: ci
 #           from it (--check) and scripts/release-version.py and
 #           scripts/release-notes.py carry the release rules and the notes
 #           generator, both self-tested here.
+#   SonarCloud (operator 2026-12-19, 80 % coverage target, replaces the Codecov
+#           setup of PR #128): the `sonar` job measures the same workspace tests
+#           with cargo-llvm-cov, runs the UI DOM tests with the v8 coverage
+#           collector and scans once from the repository root with both lcov
+#           reports (sonar-project.properties: Rust lcov + JS/TS lcov). The
+#           Rust analyzer and coverage import exist only in CI-based analysis,
+#           so Automatic Analysis on SonarCloud must be OFF; the scan needs the
+#           SONAR_TOKEN secret and is skipped with a warning while it is unset.
 
 on:
   pull_request:
@@ -169,3 +177,68 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Three-tap path — Start workout -> Choose -> GO -> ride -> finish -> summary
         run: cargo test -p sb-shell-laptop --features sim --test three_tap
+
+  # SonarCloud (operator 2026-12-19, 80 % target in the "Sonar way" quality
+  # gate on new code; sonar-project.properties): the same workspace test set as
+  # architecture.yml's `test` job measured with cargo-llvm-cov, the UI DOM tests
+  # with the v8 coverage collector, then ONE scan from the repository root with
+  # lcov-rust.info and ui/coverage/lcov.info in place. The Rust analyzer runs
+  # Clippy itself, hence the clippy component. Until the operator adds the
+  # SONAR_TOKEN secret (SonarCloud -> My Account -> Security) the scan step is
+  # skipped with a warning and the "SonarCloud Code Analysis" check, posted by
+  # the SonarCloud GitHub App, does not appear.
+  sonar:
+    name: sonar (coverage + SonarCloud scan)
+    runs-on: ubuntu-latest
+    env:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # SonarCloud blames new code against the target branch.
+          fetch-depth: 0
+
+      - name: Install Rust with LLVM coverage tools and Clippy (Sonar Rust analyzer)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: taiki-e/install-action@cargo-llvm-cov
+
+      - name: Workspace tests with coverage (cargo llvm-cov -> lcov-rust.info)
+        run: cargo llvm-cov --workspace --lcov --output-path lcov-rust.info
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install UI dependencies
+        working-directory: ui
+        run: npm ci
+
+      - name: UI DOM tests with coverage (Vitest v8 -> ui/coverage/lcov.info)
+        working-directory: ui
+        run: npm run coverage
+
+      - name: Both coverage reports exist and are non-empty
+        run: |
+          test -s lcov-rust.info
+          test -s ui/coverage/lcov.info
+
+      - name: SonarCloud scan (sonar-project.properties)
+        if: ${{ env.SONAR_TOKEN != '' }}
+        uses: SonarSource/sonarqube-scan-action@v9
+
+      - name: SONAR_TOKEN secret missing — SonarCloud scan skipped
+        if: ${{ env.SONAR_TOKEN == '' }}
+        run: |
+          echo "::warning::SONAR_TOKEN is not set: add the repo secret (SonarCloud -> My Account -> Security) and switch Automatic Analysis OFF in Administration -> Analysis Method; the SonarCloud scan did not run."
+          {
+            echo "### SonarCloud scan skipped"
+            echo "The \`SONAR_TOKEN\` repository secret is not set, so the scan did not run."
+            echo "Add the token and switch Automatic Analysis OFF (Administration → Analysis Method)."
+          } >> "$GITHUB_STEP_SUMMARY"

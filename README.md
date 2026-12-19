@@ -291,6 +291,40 @@ architecture note is [ADR-0017](docs/architecture/adr/0017-workout-template-file
   and `scripts/release-notes.py --self-test` run in the `design` job of
   `.github/workflows/ci.yml` on every pull request.
 
+## Coverage
+
+Code coverage is measured on every pull request and scanned by
+[SonarQube Cloud (SonarCloud)](https://sonarcloud.io/project/overview?id=xy8000_StatsBiker)
+for the project `xy8000_StatsBiker` in organization `xy8000`; the analysis
+configuration lives in [`sonar-project.properties`](sonar-project.properties).
+
+- **Target:** 80 % coverage on new code — the SonarCloud default quality gate
+  **"Sonar way"** requires `Coverage on New Code ≥ 80%`. Tests are never
+  weakened to reach it.
+- **Rust** — the `sonar` job of `.github/workflows/ci.yml` runs the same
+  workspace test set as `cargo test --workspace`:
+  `cargo llvm-cov --workspace --lcov --output-path lcov-rust.info`
+  (`llvm-tools-preview` via `dtolnay/rust-toolchain`, `cargo-llvm-cov` via
+  `taiki-e/install-action`).
+- **UI** — the same job runs `npm run coverage` in `ui/`
+  (`vitest run --coverage`, v8 provider, `@vitest/coverage-v8`) and writes
+  `ui/coverage/lcov.info`. `ui/vite.config.ts` relativizes the lcov paths
+  against the repository root (`ui/src/...`) so SonarCloud can match them.
+  Locally: `cd ui && npm run coverage`.
+- **Ignored:** generated files (`ui/src/ipc.generated.ts`,
+  `ui/src/version.generated.ts`, `ui/src/theme/*.generated.css`), tests and
+  fixtures (`**/tests/**`, `**/*.test.ts`, `ui/e2e/**`) and the test-double
+  crate `crates/sb-testkit/`. `ui/src/fixtures/transport.ts` stays in scope:
+  `app.ts` imports it for the `?fixture=` dev harness.
+- **Analysis method:** SonarCloud's **Automatic Analysis must be OFF**
+  (Administration → Analysis Method) — the Rust analyzer and every coverage
+  import exist only in CI-based analysis. The scan needs the repository secret
+  `SONAR_TOKEN` (SonarCloud → My Account → Security); without it the `sonar`
+  job skips the scan with a warning.
+- **When it gates:** the `SonarCloud Code Analysis` check (posted by the
+  SonarCloud GitHub App) blocks a merge once the quality gate "Sonar way" is
+  assigned to the project and the check is marked **required** on `main`.
+
 ## Deliberately out of scope
 
 Maps, routes, 3D worlds, racing, social feeds. See
