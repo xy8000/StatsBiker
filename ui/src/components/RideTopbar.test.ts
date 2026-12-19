@@ -85,6 +85,14 @@ describe("RideTopbar rendering", () => {
     await flush();
     expect(el.querySelector<HTMLElement>(".sb-ride-topbar__scale")?.hidden).toBe(true);
     expect(el.hasAttribute("scale-hidden")).toBe(true);
+
+    // Clearing a bound flag drops its reflected attribute — no stale bound.
+    expect(el.hasAttribute("scale-can-decrease")).toBe(true);
+    el.scaleCanDecrease = null;
+    el.scaleCanIncrease = null;
+    await flush();
+    expect(el.hasAttribute("scale-can-decrease")).toBe(false);
+    expect(el.hasAttribute("scale-can-increase")).toBe(false);
   });
 
   it("reflects the name and exit label and hides an empty name", async () => {
