@@ -200,7 +200,11 @@ jobs:
     name: build, package and verify (linux x86_64)
     needs: version
     if: ${{ !cancelled() && (needs.version.result == 'success' || needs.version.result == 'skipped') }}
-    runs-on: ubuntu-latest
+    # Pinned to the oldest supported base (Tauri v2 docs: build on Ubuntu 22.04 /
+    # Debian 12, which still ship libwebkit2gtk-4.1). ubuntu-latest (26.04,
+    # glibc 2.43) produced an AppImage bundling webkit libs that need GLIBC_2.43
+    # and failed on Ubuntu 24.04 with "version `GLIBC_2.43' not found".
+    runs-on: ubuntu-22.04
     timeout-minutes: 60
     permissions:
       contents: read
@@ -318,7 +322,7 @@ jobs:
       # --config, which the Tauri v2 CLI merges over tauri.conf.json at build
       # time (RFC 7396 JSON Merge Patch). `cargo tauri build` also enables
       # tauri/custom-protocol itself, so the AppImage embeds ui/dist, and its
-      # Linux bundler downloads linuxdeploy at bundle time (ubuntu-latest has
+      # Linux bundler downloads linuxdeploy at bundle time (the runner has
       # network). Output: <productName>_<version>_amd64.AppImage directly in
       # target/release/bundle/appimage/ (its tools/ subdir holds linuxdeploy).
       - name: Build the Linux AppImage (Tauri v2 bundler)
