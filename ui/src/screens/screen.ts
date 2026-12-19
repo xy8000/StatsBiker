@@ -49,6 +49,22 @@ export interface ScreenContext {
    * owns what the action means and whether it is allowed.
    */
   setHeaderAction?(label: string, actionName: string): void;
+  /**
+   * Set (or clear, with an empty label) the wide shell header's secondary
+   * text action left of the trailing action — L04 Summary's `Details ›`
+   * (UI-27). Emits `sb-action { name: actionName }` from the header, handed
+   * to the mounted screen exactly like the header action.
+   */
+  setHeaderLink?(label: string, actionName: string): void;
+  /**
+   * The ride id the shell was opened with (the `detail` route, UI-27): set
+   * from an `sb-action` whose detail carried `{ route: "detail", rideId }`
+   * (a History row, L04's `Details ›`). Absent on a direct route mount — the
+   * screen then falls back to the newest ride.
+   */
+  readonly rideId?: string;
+  /** The duplicate ride ids a merged row named (Q36 = b), when opened from it. */
+  readonly mergedFrom?: readonly string[];
 }
 
 export interface Screen {

@@ -177,6 +177,31 @@ describe("LaptopShell structure", () => {
     await flush();
     expect(action()?.hidden).toBe(true);
   });
+
+  it("passes the wide header link action through to the ScreenHeader (UI-27)", async () => {
+    resize(1440);
+    const el = create();
+    await flush();
+    const header = el.querySelector("sb-screen-header") as ScreenHeader;
+    expect(el.querySelector(".sb-screen-header__link")).toBeNull();
+
+    el.linkLabel = "Details ›";
+    el.linkName = "details";
+    await flush();
+    expect(el.getAttribute("link-label")).toBe("Details ›");
+    expect(el.getAttribute("link-name")).toBe("details");
+    expect(header.linkLabel).toBe("Details ›");
+    expect(header.linkName).toBe("details");
+
+    const events: unknown[] = [];
+    el.addEventListener("sb-action", (event) => events.push((event as CustomEvent).detail));
+    el.querySelector<HTMLButtonElement>(".sb-screen-header__link")?.click();
+    expect(events).toEqual([{ name: "details" }]);
+
+    el.linkLabel = "";
+    await flush();
+    expect(el.querySelector(".sb-screen-header__link")).toBeNull();
+  });
 });
 
 describe("LaptopShell rail collapse", () => {

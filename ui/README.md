@@ -1968,3 +1968,68 @@ renders inside the `LaptopShell` with the count subtitle), `tests/history-css.te
 sync dot), and `e2e/history.spec.ts` (L12 at 1440 px: six-width gate, columns,
 merged row, sort chip, template → Clear filters, keyboard navigation and the
 row click to `detail`).
+
+## L11 Ride details — graph, facts, snapshot line, Export and Delete (UI-27)
+
+`src/screens/RideDetail.ts` + `RideDetail.css` replace the UI-24 placeholder
+of the `detail` route with L11 Ride details (`laptop-screens.md` §L11,
+`responsive.md` L11, `coverage-matrix.md` DATA-04 / DATA-13 / ANA-10 /
+ANA-12, Q29 = a, Q35 = b). The read is `ride_detail { rideId }` (RC-05
+`SummaryDto`); the shell hands the ride id opened from an L12 History row or
+L04's `Details ›` through `ScreenContext.rideId` (a merged row's duplicate ids
+too, `ScreenContext.mergedFrom`); a direct route mount falls back to the
+newest ride of `ride_history`.
+
+| Piece | What it is |
+|---|---|
+| graph | `<sb-ride-graph variant="detail">` — the whole-ride two-axis scene of the summary graph at 1152 x 520 (`DETAIL_GRAPH_HEIGHT`) with the hover cursor enabled: left `Power (W)` from 0 W, right `Heart rate (bpm)` at its observed range, one time axis, no legend, no plan fill, no cadence series |
+| facts line | `50:00 · 171 W avg · 207 W max · 512 kJ · SS 20:30 · 87 rpm · 142 bpm` — `formatDuration` / `formatWatts` / `formatKj` / `formatCadence` / `formatHeartRate`, `N.A.` for a null stat; the DTO has no separate recorded duration, so `durationMs` prints once |
+| sources line | only on a merged ride opened from History: `Sources · <primary> + <duplicate>… · both raw logs kept, nothing resampled` (Q36 = b) |
+| devices + sync line | one `role · name` per device, then one segment per destination with its state word (`Intervals.icu not configured`); `No devices recorded` when empty |
+| snapshot line | the RC-05 fields: `Snapshot in this ride · FTP 225 W · scale 100 % (n = 0, d = 0) · effective 225 W · HR max 185 (measured) · zones <zoneModel> · plan <checksum> · 2997 samples`; `HR max not set` when `maxHrBpm` is null; `scale` is `100 + startScaleN` |
+| rule line | `Zones and normalised power are computed from this snapshot, not from today’s FTP — a later FTP change cannot rewrite a finished ride.` |
+| HR-zone time | the five `hrZoneTimes` rows: neutral 4 x 14 chip (`color.text.secondary`), band `<low>–<high> %`, `<low>–<high> bpm`, time `mm:ss` 13/600; `HR max not set` when the list is empty; no power-zone colour token |
+| Export | contract `ButtonSecondary` 200 x 40 (stretched to the 44 px NFR-63 floor), bottom right, emits `sb-action { name: "export", rideId }` (the flow is UI-29) |
+| Delete… | Q29 = a: opens the contract `DialogDanger` in a `DialogShell` with the body `export in the ride detail first`; Cancel closes without a call, confirm calls `delete_ride { rideId, confirmed: true }` and routes back to History (`{ name: "deleted", route: "history" }`); failure shows the reason line |
+| L04 entry | the wide L04 Summary reports `Details ›` through the new `ScreenContext.setHeaderLink` (a second header text action on `ScreenHeader`, `link-label` / `link-name`); it routes `{ name: "details", route: "detail", rideId }` for a finalised ride only |
+
+**Recorded conflicts / decisions**
+
+- **No power-zone table, no interval table on L11.** The card fixes the
+  HR-zone time block as L11's only zone display; 05 Summary keeps the
+  power-zone model and renders no HR-zone time (asserted in `Summary.test.ts`).
+- **Facts line has no `50:00 recorded` slot.** `SummaryDto` carries one
+  `durationMs` (end − start); the frame's `1:04:12 · 50:00 recorded` split has
+  no DTO field, so the line prints `durationMs` once.
+- **Merged sources line carries ids only.** `SummaryDto` has no merge fields;
+  the duplicate ids travel from the clicked History row via
+  `ScreenContext.mergedFrom`, so the line names `<primary> + <duplicate>…`
+  and the kept-logs sentence without per-source sample counts.
+- **Axis plan fills / interval boundaries.** The frame's L11 chart draws zone
+  bands and dashed interval boundaries, but `SummaryDto.graph` is the
+  decimated power/HR series only (the interval targets carry no zone word, and
+  ADR-0006 keeps zone classification out of the UI); the detail variant draws
+  the two traces with the hover cursor and no fill, like L04.
+- **Export at the 44 px floor.** Frame 200 x 40, NFR-63 floor 44 → the button
+  is 200 x 44 (UI-13/UI-25/UI-26 precedent); `Delete…` is a danger text
+  action at the same floor, left of Export.
+- **Compact `detail` composition.** L11 is a laptop frame; below 1200 px the
+  route keeps the contract `ScreenHeaderPhone` (back + `Ride details` + the
+  ride meta as subtitle) and stacks the same blocks in one column (the phone's
+  past-ride surface is UI-28's 05 Summary historical mode).
+- **Header subtitle.** The ride meta (`15 Dec 2026 · Sweet Spot 3 × 10`) is
+  reported through `ScreenContext.setHeader`; the L11 frame ships the subtitle
+  hidden, the card asks for the ride meta beside the title.
+
+Tests: `src/screens/RideDetail.test.ts` (formation helpers, fixture read,
+graph axes/cursor/no cadence, N.A. and `HR max not set`, five HR rows and the
+empty block, merged sources, newest-ride fallback, Export / Delete… actions
+and confirmation, `delete_ride { confirmed: true }`, error + retry, wide
+layout), `tests/ride-detail-css.test.ts` (tokens only, 1152 column, 44 px
+actions, neutral HR block with no power-zone token, 520 px detail plot),
+`src/components/ScreenHeader.test.ts` + `LaptopShell.test.ts` (link slot),
+`src/screens/Summary.test.ts` (L04 Details link + no HR-zone time),
+`src/app-wide.test.ts` (History row → L11 with ride id and sources, Details ›
+→ L11), and `e2e/ride-detail.spec.ts` (wide graph box, lines, HR rows,
+actions, delete dialog, L04/History entries, compact composition, NFR-63 at
+1200/1440/1920).

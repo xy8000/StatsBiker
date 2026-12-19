@@ -188,6 +188,58 @@ describe("ScreenHeader menu slot", () => {
   });
 });
 
+describe("ScreenHeader link slot (UI-27)", () => {
+  it("leaves no link button attached until link-label is set, then slots it before the action", async () => {
+    const el = create({ actionLabel: "Quit", actionName: "quit" });
+    await flush();
+    expect(el.querySelector(".sb-screen-header__link")).toBeNull();
+
+    el.linkLabel = "Details ›";
+    el.linkName = "details";
+    await flush();
+    const link = el.querySelector<HTMLButtonElement>(".sb-screen-header__link");
+    expect(link?.tagName).toBe("BUTTON");
+    expect(link?.getAttribute("type")).toBe("button");
+    expect(link?.textContent).toBe("Details ›");
+    expect(link?.getAttribute("aria-label")).toBe("Details ›");
+    const classes = [...el.children].map((child) => child.className);
+    expect(classes).toEqual([
+      "sb-icon-button sb-screen-header__back",
+      "sb-screen-header__titles",
+      "sb-screen-header__link",
+      "sb-icon-button sb-screen-header__action",
+      "sb-screen-header__menu-slot"
+    ]);
+
+    el.linkLabel = "";
+    await flush();
+    expect(el.querySelector(".sb-screen-header__link")).toBeNull();
+  });
+
+  it("emits one bubbling sb-action named by link-name from the link slot", async () => {
+    const el = create({ linkLabel: "Details ›", linkName: "details" });
+    await flush();
+    const { events } = listen(el.parentElement ?? el);
+
+    el.querySelector<HTMLButtonElement>(".sb-screen-header__link")?.click();
+
+    expect(events).toHaveLength(1);
+    expect(events[0]?.detail).toEqual({ name: "details" });
+    expect(events[0]?.bubbles).toBe(true);
+    expect(events[0]?.target).toBe(el);
+  });
+
+  it("defaults the link action name to `link` and reflects the attributes", async () => {
+    const el = create({ linkLabel: "Details ›" });
+    await flush();
+    expect(el.linkName).toBe("link");
+    expect(el.getAttribute("link-label")).toBe("Details ›");
+    el.setAttribute("link-name", "");
+    await flush();
+    expect(el.linkName).toBe("link");
+  });
+});
+
 describe("ScreenHeader action slot (UI-21)", () => {
   it("keeps the wide header action hidden until action-label is set", async () => {
     const el = create(screenHeaderFixture);

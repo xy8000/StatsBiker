@@ -1,0 +1,249 @@
+/* <sb-screen-ride-detail> — L11 Ride details (UI-27, plan §3 order 23).
+ *
+ * The laptop detail screen drawn after `L11 Summary details` (1440 x 900):
+ * the whole-ride graph (1152 x 520), the facts line, the devices + sync line,
+ * the snapshot line and the ANA-10 rule, the five-band HR-zone time block
+ * (Q35 = b, neutral bands only — never a power-zone colour token) and the
+ * bottom-right actions (`Export` 200 x 40 + `Delete…`). One 1152 column
+ * (responsive.md R2 cap) inside the LaptopShell; compact/medium stacks the
+ * same blocks in one column under the contract ScreenHeaderPhone.
+ *
+ * Geometry taken from the frame (responsive.md L11: chart-local 64 px left
+ * gutter, facts / devices / snapshot / rule lines at 13/12 in the frame's
+ * type steps, hr-zone rows 900 wide at 20 px pitch, export button at the
+ * bottom-right 48 px above the frame bottom) is carried here as layout
+ * constants where no token step exists; every colour, type step, radius and
+ * spacing resolves from the token layer. The NFR-63 floor is 44 px, so the
+ * actions stretch to --density-target-min although the frame draws 40.
+ *
+ * No width media query lives here; [hidden] is honoured explicitly.
+ */
+
+.sb-screen-ride-detail {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  inline-size: 100%;
+  min-inline-size: 0;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-ride-detail [hidden] {
+  display: none;
+}
+
+.sb-screen-ride-detail__header {
+  padding-block-start: var(--space-4);
+  padding-inline: var(--grid-margin);
+}
+
+.sb-screen-ride-detail__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding-block: var(--space-3) var(--space-5);
+  padding-inline: var(--grid-margin);
+}
+
+/* ---- the whole-ride graph ------------------------------------------------ */
+
+.sb-screen-ride-detail__graph {
+  display: block;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+/* ---- the text lines ------------------------------------------------------ */
+
+.sb-screen-ride-detail__facts {
+  margin: 0;
+  font-size: var(--type-body-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-ride-detail__sources,
+.sb-screen-ride-detail__devices,
+.sb-screen-ride-detail__snapshot,
+.sb-screen-ride-detail__rule {
+  margin: 0;
+  font-size: var(--type-label);
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* ---- the five-band HR-zone time block (Q35 = b) -------------------------- */
+
+.sb-screen-ride-detail__hr-zones {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sb-screen-ride-detail__hr-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-inline-size: 900px;
+}
+
+/* One cmp / hr-zone-row: neutral 4 x 14 chip, band `50–60 %`, bpm range,
+ * stored time 13/600 in color.text.primary (frame: chip #A7B1C0, range
+ * #A7B1C0, name/time #F2F5F9). No power-zone colour token appears here. */
+.sb-screen-ride-detail__hr-zone {
+  display: grid;
+  grid-template-columns: 4px minmax(82px, 112px) minmax(110px, 168px) minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--space-3);
+  min-inline-size: 0;
+  min-block-size: 20px;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+}
+
+.sb-screen-ride-detail__hr-chip {
+  inline-size: 4px;
+  block-size: 14px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-text-secondary);
+}
+
+.sb-screen-ride-detail__hr-name,
+.sb-screen-ride-detail__hr-range,
+.sb-screen-ride-detail__hr-time {
+  min-inline-size: 0;
+  white-space: nowrap;
+}
+
+.sb-screen-ride-detail__hr-range {
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-ride-detail__hr-time {
+  font-weight: 600;
+}
+
+.sb-screen-ride-detail__hr-empty {
+  margin: 0;
+  font-size: var(--type-body-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+}
+
+/* ---- the actions --------------------------------------------------------- */
+
+.sb-screen-ride-detail__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  min-inline-size: 0;
+  padding-block-start: var(--space-4);
+}
+
+/* `Delete…` (Q29 = a): the destructive text action left of Export; 13/600 in
+ * color.status.danger on a native button at the 44 px target floor. */
+.sb-screen-ride-detail__delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-inline-size: var(--density-target-min);
+  min-block-size: var(--density-target-min);
+  padding-inline: var(--space-3);
+  background-color: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--color-status-danger);
+  font-family: inherit;
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: 1.3846;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* `Export`: cmp / button-secondary at its 200 x 40 box, stretched to the
+ * NFR-63 44 px floor (recorded conflict with the frame's 40). */
+.sb-screen-ride-detail__export {
+  flex: 0 0 auto;
+  min-inline-size: 200px;
+  min-block-size: var(--density-target-min);
+}
+
+/* The child combinator outranks the shared .sb-button box (min-width 0 /
+ * min-height density-control-height) whatever the stylesheet order is. */
+.sb-screen-ride-detail__actions > .sb-screen-ride-detail__export {
+  min-inline-size: 200px;
+  min-block-size: var(--density-target-min);
+}
+
+.sb-screen-ride-detail__delete-error {
+  margin: var(--space-2) 0 0;
+  font-size: var(--type-body-small);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-status-danger);
+}
+
+.sb-screen-ride-detail__error {
+  padding-block: var(--space-5);
+  padding-inline: var(--grid-margin);
+}
+
+/* ---- wide L11 composition (UI-27) ---------------------------------------- */
+
+.sb-screen-ride-detail[data-layout="wide"] .sb-screen-ride-detail__body {
+  position: relative;
+  flex: 1 1 auto;
+  inline-size: 100%;
+  max-inline-size: 1152px;
+  margin-inline: auto;
+  gap: 0;
+  /* The content slot starts at the frame's chart y 104 (header 64 + the shell
+   * gap); the actions carry the frame's 48 px bottom inset themselves. */
+  padding-block: 0;
+  padding-inline: 0;
+}
+
+.sb-screen-ride-detail[data-layout="wide"] .sb-screen-ride-detail__facts {
+  margin-block-start: var(--space-5);
+  line-height: 1.8462;
+}
+
+.sb-screen-ride-detail[data-layout="wide"] .sb-screen-ride-detail__devices {
+  margin-block-start: var(--space-2);
+  line-height: 1.6667;
+}
+
+.sb-screen-ride-detail[data-layout="wide"] .sb-screen-ride-detail__snapshot,
+.sb-screen-ride-detail[data-layout="wide"] .sb-screen-ride-detail__rule {
+  margin-block-start: var(--space-1);
+  line-height: 1.5;
+}
+
+.sb-screen-ride-detail[data-layout="wide"] .sb-screen-ride-detail__hr-zones {
+  gap: var(--space-1);
+  margin-block-start: var(--space-1);
+}
+
+/* The frame places `Export` at the bottom right beside the HR-zone rows
+ * (1216, 812 — 48 px above the 900 frame bottom); the actions are pinned to
+ * the body's bottom-right corner so the L11 screen needs no scroll at 900. */
+.sb-screen-ride-detail[data-layout="wide"] .sb-screen-ride-detail__actions {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: var(--space-7);
+  padding-block-start: 0;
+}

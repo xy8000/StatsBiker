@@ -394,6 +394,68 @@ describe("wide shell composition (UI-18)", () => {
     );
   });
 
+  it("opens L11 from a History row with its ride id and names both sources on a merged ride (UI-27)", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default", route: "history" });
+    await flush();
+    await flush();
+
+    const row = shell.querySelector<HTMLElement>(".sb-screen-history__wide-row[data-ride-id='ride-7f3a']");
+    expect(row).not.toBeNull();
+    click(row);
+    await flush();
+    await flush();
+    await flush();
+
+    expect(shell.route).toBe("detail");
+    expect(shell.getAttribute("data-layout")).toBe("wide");
+    const screen = shell.querySelector("sb-laptop-shell sb-screen-ride-detail");
+    expect(screen).not.toBeNull();
+    expect(screen?.getAttribute("data-ride-id")).toBe("ride-7f3a");
+    expect(shell.querySelector("sb-laptop-shell sb-screen-header h1")?.textContent).toBe(
+      "Ride details"
+    );
+    expect(
+      shell.querySelector("sb-laptop-shell .sb-screen-header__subtitle")?.textContent
+    ).toBe("15 Dec 2026 · Sweet Spot 3 × 10");
+    const sources = shell.querySelector<HTMLElement>(".sb-screen-ride-detail__sources");
+    expect(sources?.hidden).toBe(false);
+    expect(sources?.textContent).toContain("ride-7f3a + ride-0b0e");
+    expect(shell.querySelector("sb-laptop-shell sb-ride-graph")?.getAttribute("data-variant")).toBe(
+      "detail"
+    );
+    // L11 carries no power-zone table and no interval table.
+    expect(shell.querySelectorAll("sb-screen-ride-detail sb-zone-row")).toHaveLength(0);
+    expect(shell.querySelector(".sb-screen-ride-detail__hr-zones")).not.toBeNull();
+    shell.remove();
+    await flush();
+  });
+
+  it("opens L11 from the wide L04 Details link (UI-27)", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default", route: "summary" });
+    await flush();
+    await flush();
+
+    const link = shell.querySelector<HTMLButtonElement>(".sb-screen-header__link");
+    expect(link).not.toBeNull();
+    expect(link?.textContent).toBe("Details ›");
+    click(link);
+    await flush();
+    await flush();
+    await flush();
+
+    expect(shell.route).toBe("detail");
+    expect(shell.querySelector("sb-laptop-shell sb-screen-ride-detail")).not.toBeNull();
+    expect(shell.querySelector("sb-laptop-shell sb-screen-header h1")?.textContent).toBe(
+      "Ride details"
+    );
+    // The detail link is gone on L11 (it is L04's action).
+    expect(shell.querySelector(".sb-screen-header__link")).toBeNull();
+    shell.remove();
+    await flush();
+  });
+
   it("renders the summary route as the wide L04 Summary inside the LaptopShell (UI-21)", async () => {
     setViewportWidth(1440);
     const shell = createShell({ fixture: "default", route: "summary" });

@@ -81,3 +81,31 @@
   font-weight: 600;
   line-height: 1.3846;
 }
+
+/* The secondary header text action (L04 Summary's `Details ›`, UI-27): the
+ * frame's action-details box is 120 x 44, text 13/600 in color.text.secondary.
+ * A native button sized to the NFR-63 density floor; the word is its label. */
+.sb-screen-header__link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  inline-size: auto;
+  min-inline-size: var(--density-target-min);
+  min-block-size: var(--density-target-min);
+  padding-inline: var(--space-3);
+  background-color: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: var(--type-body-small);
+  font-weight: 600;
+  line-height: 1.3846;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sb-screen-header__link:hover {
+  color: var(--color-text-primary);
+}

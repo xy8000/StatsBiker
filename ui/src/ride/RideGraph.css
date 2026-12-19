@@ -114,3 +114,10 @@
   block-size: 340px;
   min-block-size: 340px;
 }
+
+/* L11 Ride details graph (UI-27): the chart is 1152 x 520 on the frame, so
+ * the detail variant's plot box is 520 high (DETAIL_GRAPH_HEIGHT). */
+.sb-ride-graph[data-variant="detail"] .sb-ride-graph__plot {
+  block-size: 520px;
+  min-block-size: 520px;
+}

@@ -111,6 +111,7 @@ import type { ScreenContext } from "./screen";
 export const SUMMARY_ACTIONS = {
   done: "done",
   quit: "quit",
+  details: "details",
   retry: "retry"
 } as const;
 
@@ -611,6 +612,12 @@ export class ScreenSummary extends SbElement {
    */
   public setHeaderAction: ((label: string, actionName: string) => void) | null = null;
 
+  /**
+   * Report the wide shell header's secondary text action (L04 `Details ›`,
+   * UI-27; set by mount from ScreenContext.setHeaderLink; null in compact).
+   */
+  public setHeaderLink: ((label: string, actionName: string) => void) | null = null;
+
   constructor() {
     super();
     this.addEventListener("sb-action", this.onAction);
@@ -669,6 +676,7 @@ export class ScreenSummary extends SbElement {
         actionName: SUMMARY_ACTIONS.retry
       });
       this.setHeaderAction?.("", "");
+      this.setHeaderLink?.("", "");
       return;
     }
 
@@ -680,6 +688,7 @@ export class ScreenSummary extends SbElement {
       parts.footer.hidden = true;
       if (this.#wide) this.ensureWideParts().layout.hidden = true;
       this.setHeaderAction?.("", "");
+      this.setHeaderLink?.("", "");
       return;
     }
     if (this.#wide) {
@@ -808,6 +817,12 @@ export class ScreenSummary extends SbElement {
       this.setHeaderAction?.(
         dto.finalised ? quit : "",
         dto.finalised ? SUMMARY_ACTIONS.quit : ""
+      );
+      // L04's secondary header action (UI-27): `Details ›` opens L11 Ride
+      // details for this finished ride only.
+      this.setHeaderLink?.(
+        dto.finalised ? t("screens.summary.details") : "",
+        dto.finalised ? SUMMARY_ACTIONS.details : ""
       );
     }
     if (dto.finalised) {
@@ -1214,6 +1229,15 @@ export class ScreenSummary extends SbElement {
     const name = (detail as { name?: unknown }).name;
 
     switch (name) {
+      case SUMMARY_ACTIONS.details:
+        // L04 `Details ›` (UI-27): only the finished ride has a detail view.
+        if (this.#dto?.finalised !== true) break;
+        this.emit("sb-action", {
+          name: SUMMARY_ACTIONS.details,
+          route: "detail",
+          rideId: this.#dto.rideId
+        });
+        break;
       case SUMMARY_ACTIONS.done:
       case SUMMARY_ACTIONS.quit:
         // Both close the summary and route home without discarding anything
@@ -1258,6 +1282,7 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
   screen.setAttribute("data-route", ctx.route);
   screen.retry = () => load(screen);
   screen.setHeaderAction = ctx.setHeaderAction ?? null;
+  screen.setHeaderLink = ctx.setHeaderLink ?? null;
   screen.wide = ctx.wide === true;
   active = screen;
   root.replaceChildren(screen);
@@ -1275,6 +1300,7 @@ export function unmount(): void {
   if (active === null) return;
   active.retry = null;
   active.setHeaderAction = null;
+  active.setHeaderLink = null;
   active.remove();
   active = null;
 }

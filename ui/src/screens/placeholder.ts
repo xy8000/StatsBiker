@@ -1,11 +1,11 @@
-// Shared placeholder screen for the two v0.2 routes still unfilled (UI-24).
+// Shared placeholder screen for the one v0.2 route still unfilled (UI-24).
 //
-// The shell routes `detail` and `settings` exist before their screens land:
-// UI-27 fills RideDetail (L11) and UI-30/UI-31 fill Settings. Until then each
-// screen module delegates mount/update/unmount here so the routes boot in the
-// fixture harness at the six NFR-63 widths and the navigation wiring is
-// testable. (`history` was the third until UI-25 replaced its compact block;
-// its `tab` option — the phone tab bar History carried — went with it.)
+// The `settings` route exists before its screens land: UI-30/UI-31 fill
+// Settings. Until then the screen module delegates mount/update/unmount here
+// so the route boots in the fixture harness at the six NFR-63 widths and the
+// navigation wiring is testable. (`history` was filled by UI-25/UI-26 and
+// `detail` by UI-27; the placeholder's `tab` option and empty wide body went
+// with them.)
 //
 // Compact/medium: the contract ScreenHeaderPhone (title, back on the routes
 // with a parent in the route table) and an empty placeholder body.
