@@ -22,9 +22,10 @@ name: ci
 #           build, no BLE; a merge gate like every other job (NFR-64).
 #   Release (2026-12-16): the root Cargo.toml `[workspace.package] version` is
 #           the ONE app version source; ui/src/version.generated.ts is exported
-#           from it (--check) and scripts/release-version.py and
-#           scripts/release-notes.py carry the release rules and the notes
-#           generator, both self-tested here.
+#           from it (--check) and scripts/release-version.py,
+#           scripts/release-notes.py and scripts/release-pr.py carry the release
+#           rules, the notes generator and the signed release-PR step, all
+#           self-tested here.
 #   Coverage (operator 2026-12-19): 80 % line coverage is enforced by GitHub
 #           Actions itself in the `coverage` job — no Codecov, no SonarCloud
 #           coverage (PRs #128 and #129 were the rejected external-service
@@ -88,6 +89,9 @@ jobs:
         run: |
           python3 scripts/release-version.py --self-test
           python3 scripts/release-notes.py --self-test
+
+      - name: Release PR self-test — signed GraphQL commit + PR payload against a local fake API
+        run: python3 scripts/release-pr.py --self-test
 
       - name: OpenProject mirror regenerates to no diff and Subjects skip migration notes
         run: |
