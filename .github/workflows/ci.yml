@@ -81,6 +81,11 @@ jobs:
           python3 scripts/release-version.py --self-test
           python3 scripts/release-notes.py --self-test
 
+      - name: OpenProject mirror regenerates to no diff and Subjects skip migration notes
+        run: |
+          python3 scripts/export-openproject.py --check
+          python3 scripts/export-openproject.py --self-test
+
       - name: Desktop build config — frontendDist, dev loop, shell job, one bundle path (BE-28)
         run: |
           python3 scripts/check-desktop-build.py
