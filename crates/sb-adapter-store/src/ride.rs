@@ -15,8 +15,9 @@ use sb_domain::{
     Block, CADENCE_MAX_RPM, CADENCE_MIN_RPM, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole,
     EndedBy, GapCause, InterventionKind, MAX_REPEATS, MIN_REPEATS, Metric, Millis, Plan,
     PlanChecksum, RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap, RideHeader, RideId,
-    RideIntervention, RideRecord, SCALE_MAX_N, SCALE_MIN_N, SCALE_STEP_MAX_D, SCALE_STEP_MIN_D,
-    Sample, SegmentKind, SourceId, StartModeSource, Target, TargetSpec, Watt, WorkoutId,
+    RideIntervention, RidePlanSnapshot, RideRecord, SCALE_MAX_N, SCALE_MIN_N, SCALE_STEP_MAX_D,
+    SCALE_STEP_MIN_D, Sample, SegmentKind, SourceId, StartModeSource, Target, TargetSpec, Watt,
+    WorkoutId,
 };
 use sb_ports::{Committed, Finalised, PortError, RideLogPort};
 
@@ -331,13 +332,17 @@ impl SqliteStore {
         Ok(out)
     }
 
-    /// Read the stored executed plan of a ride (BE-27 follow-up, DATA-01): the
-    /// plan object and its block queue, rebuilt from the typed tables. `None`
-    /// for a free ride and for a record written before the plan was persisted.
-    /// A stored plan whose checksum does not equal the header's
-    /// `plan_checksum` — or a corrupt block row — is a loud store error, never
-    /// a best-effort read.
-    fn read_plan(&self, ride: &RideId, header: &RideHeader) -> Result<Option<Plan>, PortError> {
+    /// Read the stored executed plan of a ride (BE-29, BE-27, DATA-01): the
+    /// snapshot of the plan and its block queue, rebuilt from the typed
+    /// tables. `None` for a free ride and for a record written before the plan
+    /// was persisted (Q31 = a). A stored plan whose checksum does not equal the
+    /// header's `plan_checksum`, a corrupt block row or a snapshot that fails
+    /// its own validation is a loud store error, never a best-effort read.
+    fn read_plan(
+        &self,
+        ride: &RideId,
+        header: &RideHeader,
+    ) -> Result<Option<RidePlanSnapshot>, PortError> {
         let raw = self
             .conn()
             .query_row(SELECT_PLAN, [ride.as_str()], |row| {
@@ -423,7 +428,13 @@ impl SqliteStore {
                 ),
             ));
         }
-        Ok(Some(plan))
+        Ok(Some({
+            let snapshot = RidePlanSnapshot::from_plan(&plan);
+            snapshot
+                .validate()
+                .map_err(|error| corrupt("ride_plans", error))?;
+            snapshot
+        }))
     }
 }
 
@@ -998,7 +1009,7 @@ fn record_hash(record: &RideRecord) -> String {
         Some(plan) => {
             h.str("plan", "present");
             h.str("plan_workout_id", plan.workout_id.as_str());
-            h.str("plan_name", &plan.name);
+            h.str("plan_name", &plan.workout_name);
             match plan.repeat_count {
                 None => h.str("plan_repeat", "-"),
                 Some(count) => {
@@ -1009,7 +1020,7 @@ fn record_hash(record: &RideRecord) -> String {
             h.u64("plan_total_duration", u64::from(plan.total_duration_s));
             h.u64("plan_block_count", plan.blocks.len() as u64);
             for block in &plan.blocks {
-                h.u64("plan_block_index", block.index as u64);
+                h.u64("plan_block_index", u64::from(block.ordinal));
                 h.str("plan_block_label", &block.label);
                 h.str("plan_block_kind", block.kind.as_str());
                 h.u64("plan_block_duration", u64::from(block.duration_s));
