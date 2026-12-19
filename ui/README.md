@@ -2142,3 +2142,49 @@ formatting helpers), `src/components/SegmentedControlThree.test.ts`,
 re-open), `src/screens/Summary.test.ts` (⋯ row opens the sheet, Cancel
 closes), `tests/export-flow-css.test.ts` (tokens, no media query, 406 / 390
 cards, floor) and `e2e/export-flow.spec.ts`.
+
+## Minimal v0.2 Settings — athlete block, max HR and heart-rate zones (UI-30)
+
+`src/screens/Settings.ts` + `Settings.css` fills the `settings` route (Q28 = a,
+Q35 = b, ANA-12, DSN-08) with **only** the v0.2 athlete block — no
+permissions, signals, sync, backup or restore row (v0.4). Both compositions
+read `athlete_settings` once on mount and render the returned
+`AthleteSettingsDto`; the screen computes nothing (ADR-0006).
+
+| Piece | What it is |
+|---|---|
+| FTP | `Athlete` SectionLabel, the FTP control (compact: read-only `PrefRow` with `FTP · defaults to 200 W` while `ftpIsDefault`; wide: the contract `Stepper`, 150…300 W in 5 W steps, each step one `save_settings { ftpW }` patch re-rendering the answer; a failed save falls back to the stored value), the inline boundary caption `Applies from the next segment boundary` under the control (DSN-08 decision 4), and the scale (`100 % · effective FTP 225 W`) / control-mode (`ERG` / `SIM`) read-outs |
+| Max heart rate | no default (ANA-12): `not set` while `maxHrBpm` is null and no band row exists; a typed value + `Save` (or Enter) calls `save_max_hr { bpm }`; `Age · 220 − age` + `Estimate from age` calls `estimate_max_hr { age }`; the answer re-renders `185 bpm · measured` or `186 bpm · estimated` with the `±10–12 bpm typical — an estimate is stored as an estimate` note; an invalid entry shows an inline message and sends no command |
+| Heart-rate zones | the `Heart-rate zones` SectionLabel and the five bands from `hrZones`: compact as the contract `HrZoneRow` rows (`cmp / hr-zone-row`, 358 × 44, neutral 4 × 14 chip, `Z1` … `Z5`, bpm range, `50–60 %` … `90–100 %`), wide as the L07 table (`Zone` / `% max HR` / `BPM`); an empty `hrZones` shows the `Set a max heart rate to see the five heart-rate zones.` caption instead |
+
+**Recorded decisions**
+
+- **`HrZoneRow` is the contract `cmp / hr-zone-row`** (baseline entry removed).
+  Its palette is the neutral `color.text.primary` / `color.text.secondary` only —
+  no `zone-z*` token anywhere: ANA-12 forbids the power and HR models sharing a
+  palette meaning (Q35 = b).
+- **One band definition (Q35 = b).** `hrBandTag`, `hrBandPercentRange` and
+  `hrBandBpmRange` live in `src/components/HrZoneRow.ts`; L11's HR-zone time
+  block (UI-27, `RideDetail.ts`) imports the same two range formatters instead
+  of its own copies. Settings shows no per-ride times.
+- **`AthleteSettingsDto` carries no FTP bounds** (`ftpMinW` / `ftpMaxW` are on
+  `PreRideDto`): the wide stepper uses sb-domain's `FTP_MIN_W` / `FTP_MAX_W`
+  (150 / 300) as local exports, recorded for a follow-up card.
+- **`save_settings` answers the rebuilt `PreRideDto`** (not a settings DTO), so
+  Settings merges `ftpW` / `ftpIsDefault` / `startScalePercent` /
+  `effectiveFtpW` from that answer into its DTO.
+- **The `settings` placeholder stylesheet went with this card**: the last
+  placeholder route is filled, `screens/placeholder.ts` / `.css` are deleted and
+  `tests/nav-css.test.ts` now checks the tab bar stylesheet alone.
+- **No `MAX HR` row on 03 Pre-ride check** (Q19) still holds — settings is the
+  only edit surface besides the laptop FTP stepper.
+
+Tests: `src/components/HrZoneRow.test.ts` (master regions, catalogue defaults,
+attribute/property reflection, cleared cells, neutral-chip stylesheet
+contract), `src/screens/Settings.test.ts` (fresh store `not set` + empty zones
++ enabled estimate, `save_max_hr` and `estimate_max_hr` payloads and
+re-renders, invalid entry, refusal message, wide stepper through
+`save_settings` with the failure fallback, wide band table, one stored value on
+both compositions, error/Retry, lifecycle, no v0.4 row) and
+`e2e/settings.spec.ts` (compact 390 and wide 1200 / 1440 / 1920 with the
+NFR-63 layout gate, plus the six-width gate in `e2e/smoke.spec.ts`).
