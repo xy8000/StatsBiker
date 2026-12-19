@@ -214,6 +214,15 @@ describe("ScreenHeader link slot (UI-27)", () => {
     el.linkLabel = "";
     await flush();
     expect(el.querySelector(".sb-screen-header__link")).toBeNull();
+
+    // An absent label attribute clears the slot like the empty word.
+    el.setAttribute("link-label", "Details ›");
+    await flush();
+    expect(el.querySelector(".sb-screen-header__link")).not.toBeNull();
+    el.linkLabel = null as unknown as string;
+    await flush();
+    expect(el.linkLabel).toBe("");
+    expect(el.querySelector(".sb-screen-header__link")).toBeNull();
   });
 
   it("emits one bubbling sb-action named by link-name from the link slot", async () => {
