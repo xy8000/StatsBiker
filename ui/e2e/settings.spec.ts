@@ -1,0 +1,190 @@
+// UI-30 — Settings (athlete block, max HR and heart-rate zones) in the
+// browser harness (PW-01, Q28 = a, Q35 = b, ANA-12, DSN-08, NFR-63).
+//
+// Runs over the BUILT ui/dist through the `?route=settings&fixture=default`
+// harness (the fixture store is a fresh one: `maxHrBpm: null`, no bands):
+//   - compact at 390 px: the athlete block (read-only FTP row with the
+//     `defaults to 200 W` label, the boundary caption, the scale and control
+//     mode read-outs), `not set` max HR, no band row and the enabled
+//     `Estimate from age` action; no v0.4 settings row exists;
+//   - typing 185 and pressing Save calls `save_max_hr` (the fixture answer)
+//     and re-renders `185 bpm · measured` with the five neutral band rows;
+//   - estimating from age 34 calls `estimate_max_hr` and shows `estimated`
+//     with the ±10–12 bpm note;
+//   - wide at 1200 / 1440 / 1920 px: the L07 block inside the LaptopShell —
+//     the FTP stepper, the boundary caption and the five-row ZONE / % MAX HR /
+//     BPM table — and the same stored value on both compositions;
+//   - the three NFR-63 conditions hold at every checked width.
+//
+// The six-width NFR-63 gate for this route also runs in e2e/smoke.spec.ts.
+// The harness sits outside ui/src, so the token lint does not scan it — it
+// still carries no colour literal and no custom-property reference.
+
+import { expect, test, type Page } from "@playwright/test";
+import { collectLayoutViolations, formatViolations } from "./layout";
+
+const WIDE_WIDTHS = [1200, 1440, 1920] as const;
+const VIEWPORT_HEIGHT = 900;
+
+async function openSettings(page: Page, width: number): Promise<void> {
+  await page.setViewportSize({ width, height: VIEWPORT_HEIGHT });
+  await page.goto("/?route=settings&fixture=default");
+  await expect(page.locator(".sb-screen-settings__athlete")).toBeVisible();
+}
+
+async function saveMeasured(page: Page, bpm: string): Promise<void> {
+  const inputs = page.locator(".sb-screen-settings__input");
+  await inputs.first().fill(bpm);
+  await page.locator(".sb-screen-settings__entry-action").first().click();
+}
+
+test("the compact Settings shows the fresh store: no max HR, no band row, Estimate from age enabled", async ({
+  page
+}) => {
+  await openSettings(page, 390);
+
+  await expect(page.locator("sb-screen-header-phone h1")).toHaveText("Settings");
+  const athlete = page.locator(".sb-screen-settings__athlete");
+  await expect(athlete.locator("sb-section-label")).toHaveText("Athlete");
+  await expect(athlete.locator(".sb-pref-row__label").first()).toHaveText(
+    "FTP · defaults to 200 W"
+  );
+  await expect(athlete.locator(".sb-pref-row__value").first()).toHaveText("200 W");
+  await expect(page.locator(".sb-screen-settings__boundary")).toHaveText(
+    "Applies from the next segment boundary"
+  );
+  await expect(page.locator(".sb-screen-settings__scale .sb-pref-row__value")).toHaveText(
+    "100 % · effective FTP 200 W"
+  );
+  await expect(page.locator(".sb-screen-settings__mode .sb-pref-row__value")).toHaveText("ERG");
+
+  await expect(page.locator(".sb-screen-settings__maxhr-value")).toHaveText("not set");
+  await expect(page.locator(".sb-screen-settings__maxhr-value")).toHaveAttribute(
+    "data-state",
+    "unset"
+  );
+  await expect(page.locator(".sb-screen-settings__zones-empty")).toBeVisible();
+  await expect(page.locator("sb-hr-zone-row")).toHaveCount(0);
+
+  const actions = page.locator(".sb-screen-settings__entry-action");
+  await expect(actions).toHaveCount(2);
+  await expect(actions.nth(1)).toBeEnabled();
+
+  // No v0.4 settings row exists on the v0.2 athlete block (Q28 = a).
+  const text = (await page.locator("sb-screen-settings").innerText()).toLowerCase();
+  for (const word of ["devices", "signals", "sync", "backup", "restore", "permissions", "privacy", "retention"]) {
+    expect(text).not.toContain(word);
+  }
+
+  const violations = await collectLayoutViolations(page);
+  expect(violations, formatViolations("Settings compact at 390", violations)).toEqual([]);
+});
+
+test("typing 185 and pressing Save renders 185 bpm measured with the five band rows", async ({
+  page
+}) => {
+  await openSettings(page, 390);
+  await saveMeasured(page, "185");
+
+  await expect(page.locator(".sb-screen-settings__maxhr-value")).toHaveText("185 bpm");
+  await expect(page.locator(".sb-screen-settings__maxhr-value")).toHaveAttribute(
+    "data-state",
+    "set"
+  );
+  await expect(page.locator(".sb-screen-settings__maxhr-source")).toHaveText("measured");
+  await expect(page.locator(".sb-screen-settings__maxhr-note")).toBeHidden();
+
+  await expect(page.locator("sb-hr-zone-row")).toHaveCount(5);
+  await expect(page.locator(".sb-hr-zone-row__name")).toHaveText(["Z1", "Z2", "Z3", "Z4", "Z5"]);
+  await expect(page.locator(".sb-hr-zone-row__pct")).toHaveText([
+    "50–60 %",
+    "60–70 %",
+    "70–80 %",
+    "80–90 %",
+    "90–100 %"
+  ]);
+  await expect(page.locator(".sb-hr-zone-row__range").first()).toHaveText("93–111 bpm");
+  await expect(page.locator(".sb-screen-settings__zones-empty")).toBeHidden();
+
+  const violations = await collectLayoutViolations(page);
+  expect(violations, formatViolations("Settings compact filled at 390", violations)).toEqual([]);
+});
+
+test("Estimate from age 34 renders 186 bpm estimated with the deviation note", async ({ page }) => {
+  await openSettings(page, 390);
+
+  const inputs = page.locator(".sb-screen-settings__input");
+  await inputs.nth(1).fill("34");
+  await page.locator(".sb-screen-settings__entry-action").nth(1).click();
+
+  await expect(page.locator(".sb-screen-settings__maxhr-value")).toHaveText("186 bpm");
+  await expect(page.locator(".sb-screen-settings__maxhr-source")).toHaveText("estimated");
+  await expect(page.locator(".sb-screen-settings__maxhr-note")).toHaveText(
+    "±10–12 bpm typical — an estimate is stored as an estimate"
+  );
+  await expect(page.locator("sb-hr-zone-row")).toHaveCount(5);
+  await expect(inputs.nth(1)).toHaveValue("");
+
+  const violations = await collectLayoutViolations(page);
+  expect(violations, formatViolations("Settings estimated at 390", violations)).toEqual([]);
+});
+
+test("the wide L07 Settings carries the FTP stepper and the five-row band table", async ({
+  page
+}) => {
+  await openSettings(page, 1440);
+
+  await expect(page.locator("sb-laptop-shell sb-screen-settings")).toBeVisible();
+  await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Settings");
+
+  const stepper = page.locator(".sb-screen-settings__ftp sb-stepper");
+  await expect(stepper.locator(".sb-stepper__label")).toHaveText("FTP · defaults to 200 W");
+  await expect(stepper.locator(".sb-stepper__value")).toHaveText("200");
+  await expect(page.locator(".sb-screen-settings__boundary")).toHaveText(
+    "Applies from the next segment boundary"
+  );
+
+  await saveMeasured(page, "185");
+
+  await expect(page.locator(".sb-screen-settings__maxhr-value")).toHaveText("185 bpm");
+  await expect(page.locator("sb-hr-zone-row")).toHaveCount(0);
+  const table = page.locator(".sb-screen-settings__zone-table");
+  await expect(table).toBeVisible();
+  await expect(table.locator("thead th")).toHaveText(["Zone", "% max HR", "BPM"]);
+  const rows = table.locator(".sb-screen-settings__zone-row");
+  await expect(rows).toHaveCount(5);
+  await expect(rows.locator('th[data-column="zone"]')).toHaveText(["Z1", "Z2", "Z3", "Z4", "Z5"]);
+  await expect(rows.locator('td[data-column="percent"]')).toHaveText([
+    "50–60 %",
+    "60–70 %",
+    "70–80 %",
+    "80–90 %",
+    "90–100 %"
+  ]);
+  await expect(rows.locator('td[data-column="bpm"]').first()).toHaveText("93–111 bpm");
+
+  const violations = await collectLayoutViolations(page);
+  expect(violations, formatViolations("Settings wide at 1440", violations)).toEqual([]);
+});
+
+for (const width of WIDE_WIDTHS) {
+  test(`the wide Settings holds the NFR-63 layout at ${width} px`, async ({ page }) => {
+    await openSettings(page, width);
+    const violations = await collectLayoutViolations(page);
+    expect(violations, formatViolations(`Settings wide at ${width}`, violations)).toEqual([]);
+  });
+}
+
+test("one stored value is shown on both compositions", async ({ page }) => {
+  await openSettings(page, 390);
+  await saveMeasured(page, "185");
+  await expect(page.locator(".sb-screen-settings__maxhr-value")).toHaveText("185 bpm");
+  await expect(page.locator(".sb-screen-settings__maxhr-source")).toHaveText("measured");
+  await expect(page.locator("sb-hr-zone-row")).toHaveCount(5);
+
+  await openSettings(page, 1440);
+  await saveMeasured(page, "185");
+  await expect(page.locator(".sb-screen-settings__maxhr-value")).toHaveText("185 bpm");
+  await expect(page.locator(".sb-screen-settings__maxhr-source")).toHaveText("measured");
+  await expect(page.locator(".sb-screen-settings__zone-row")).toHaveCount(5);
+});

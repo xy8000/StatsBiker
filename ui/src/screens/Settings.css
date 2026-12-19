@@ -1,0 +1,376 @@
+/* <sb-screen-settings> — Settings (UI-30, plan §3 order 26; Q28 = a, Q35 = b,
+ * ANA-12, DSN-08).
+ *
+ * The compact/medium composition drawn after `09 Settings — v0.2` and the wide
+ * L07 block inside the LaptopShell: the athlete block only — the SectionLabel,
+ * the FTP control (read-only PrefRow compact, contract Stepper wide), the
+ * boundary caption, the scale / control-mode read-outs, the max-HR block
+ * (`not set` until entered, the measured entry and the age estimate), and the
+ * five heart-rate bands (contract HrZoneRow rows compact, the ZONE / % MAX HR /
+ * BPM table wide). No v0.4 settings row (permissions, signals, sync, backup,
+ * restore) exists here.
+ *
+ * Layout only: every colour, type step, radius and spacing comes from the
+ * token layer. The neutral HR-band palette is the HrZoneRow component's
+ * (color.text.primary / color.text.secondary) — no zone colour token appears
+ * in this file (Q35 = b, ANA-12: power and HR zones never share a palette
+ * meaning).
+ *
+ * Geometry taken from the frames: the 560 px athlete column and the 1152 px
+ * zones table of `L07 Settings — v0.2` (responsive.md R2 cap), the 40 px
+ * header band and the 44 px rows of the HR table. The native inputs and the
+ * entry actions keep the NFR-63 --density-target-min floor although the
+ * frames draw the controls at the analysis density height (40 px).
+ *
+ * Fluid width (NFR-63): the inset is the base theme's grid margin, never a
+ * typed page width, and the breakpoints live only in theme/base.css.
+ *
+ * [hidden] is honoured explicitly: the author display rules below would
+ * otherwise override the user-agent default for the hidden attribute.
+ */
+
+.sb-screen-settings {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  inline-size: 100%;
+  min-inline-size: 0;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-settings [hidden] {
+  display: none;
+}
+
+/* The header sits on the screen inset like the body below it. */
+.sb-screen-settings__header {
+  padding-block-start: var(--space-4);
+  padding-inline: var(--grid-margin);
+}
+
+.sb-screen-settings__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-inline-size: 0;
+  padding-block: var(--space-4) var(--space-5);
+  padding-inline: var(--grid-margin);
+}
+
+/* ---- the athlete block ---------------------------------------------------- */
+
+.sb-screen-settings__athlete {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-settings__ftp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+/* The frame's FTP caption (`FTP · DEFAULTS TO 200 W`): the stepper labels the
+ * control itself; the PrefRow of the compact composition keeps its own
+ * label/value pair. */
+.sb-screen-settings__ftp-row {
+  inline-size: 100%;
+}
+
+.sb-screen-settings__ftp-stepper {
+  inline-size: 100%;
+}
+
+/* L02 stretches the wide stepper across its column: − and + at the edges,
+ * the value slot centred (the same rule UI-19 recorded). */
+.sb-screen-settings[data-layout="wide"] .sb-screen-settings__ftp-stepper .sb-stepper__controls {
+  display: flex;
+  inline-size: 100%;
+  justify-content: space-between;
+}
+
+/* `Applies from the next segment boundary` (DSN-08 decision 4): the inline
+ * caption under the FTP control, 13/400 in color.text.secondary. */
+.sb-screen-settings__boundary {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-settings__save-error {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-status-danger);
+  overflow-wrap: anywhere;
+}
+
+/* ---- max heart rate ------------------------------------------------------- */
+
+.sb-screen-settings__max-hr {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+/* The frame's `MAX HEART RATE` caption: the stepper label's 11 px step in
+ * color.text.secondary, uppercased by CSS. */
+.sb-screen-settings__maxhr-label {
+  margin: 0;
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* `185 bpm` at the metric-medium step; `not set` (no default max HR, ANA-12)
+ * falls back to the body step in color.text.secondary. */
+.sb-screen-settings__maxhr-value {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: var(--type-metric-medium);
+  font-weight: 600;
+  /* type.metric.medium 32/600 line box 36 (style-guide §3). */
+  line-height: 1.125;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-settings__maxhr-value[data-state="unset"] {
+  font-size: var(--type-body);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-settings__maxhr-number {
+  min-inline-size: 0;
+}
+
+.sb-screen-settings__maxhr-unit {
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1;
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-settings__maxhr-source,
+.sb-screen-settings__maxhr-note {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-settings__maxhr-source {
+  color: var(--color-text-primary);
+}
+
+/* The two typed entries (`Type a measured value`, `Age · 220 − age`). */
+.sb-screen-settings__entry {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sb-screen-settings__entry-label {
+  margin: 0;
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-settings__entry-hint {
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.sb-screen-settings__entry-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* The native number field: bg.raised, the 1 px border.strong outline, 15/600
+ * in color.text.primary, at the NFR-63 target floor. */
+.sb-screen-settings__input {
+  flex: 0 0 auto;
+  inline-size: 96px;
+  min-inline-size: 0;
+  min-block-size: var(--density-target-min);
+  padding-inline: var(--space-2);
+  background-color: var(--color-bg-raised);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.4667;
+  text-align: end;
+}
+
+.sb-screen-settings__entry-action {
+  flex: 0 0 auto;
+}
+
+/* The entry actions reach the NFR-63 floor at analysis density too (the
+ * shared button box follows --density-control-height, 40 px wide). */
+.sb-screen-settings__entry-row > .sb-screen-settings__entry-action {
+  min-block-size: var(--density-target-min);
+}
+
+.sb-screen-settings__entry-error {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-status-danger);
+  overflow-wrap: anywhere;
+}
+
+/* ---- heart-rate zones (neutral bands only) -------------------------------- */
+
+.sb-screen-settings__zones {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-settings__zone-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-inline-size: 0;
+}
+
+.sb-screen-settings__zone-item {
+  min-inline-size: 0;
+}
+
+.sb-screen-settings__zones-empty {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The L07 five-row table: 40 px header band on bg.subtle with the 1 px
+ * border.subtle rule, 44 px rows, ZONE 13/600, % MAX HR in color.text.secondary,
+ * BPM right-aligned 13/600. */
+.sb-screen-settings__zone-table {
+  inline-size: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  margin: 0;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-screen-settings__zone-table thead th {
+  block-size: 40px;
+  box-sizing: border-box;
+  padding: 0;
+  background-color: var(--color-bg-subtle);
+  border-block-end: 1px solid var(--color-border-subtle);
+  color: var(--color-text-secondary);
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  text-align: start;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sb-screen-settings__zone-table thead th[data-column="bpm"] {
+  text-align: end;
+}
+
+.sb-screen-settings__zone-row th,
+.sb-screen-settings__zone-row td {
+  block-size: 44px;
+  box-sizing: border-box;
+  padding: 0;
+  vertical-align: middle;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  text-align: start;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sb-screen-settings__zone-row:not(:last-child) th,
+.sb-screen-settings__zone-row:not(:last-child) td {
+  box-shadow: inset 0 -1px 0 var(--color-border-subtle);
+}
+
+.sb-screen-settings__zone-row th[data-column="zone"] {
+  font-weight: 600;
+}
+
+.sb-screen-settings__zone-row td[data-column="percent"] {
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-settings__zone-row td[data-column="bpm"] {
+  font-weight: 600;
+  text-align: end;
+}
+
+/* ---- wide L07 composition (UI-30) -----------------------------------------
+ * The laptop block inside the LaptopShell: one 1152 column (responsive.md R2
+ * cap), the athlete column capped at the frame's 560 px, the zones table
+ * across the full column. */
+.sb-screen-settings[data-layout="wide"] .sb-screen-settings__body {
+  inline-size: 100%;
+  max-inline-size: 1152px;
+  margin-inline: auto;
+  gap: var(--space-6);
+  padding-block: var(--space-2) var(--space-5);
+  padding-inline: 0;
+}
+
+.sb-screen-settings[data-layout="wide"] .sb-screen-settings__athlete {
+  max-inline-size: 560px;
+}
+
+.sb-screen-settings__error {
+  padding-block: var(--space-5);
+  padding-inline: var(--grid-margin);
+}

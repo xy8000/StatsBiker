@@ -1,0 +1,55 @@
+/* cmp / hr-zone-row -> HrZoneRow (UI-30, ANA-12, Q35 = b, DSN-08)
+ *
+ * Master 358 x 44: the neutral 4 x 14 chip, the band tag (`Z1`), the bpm
+ * range (`93–111 bpm`) and the percent range (`50–60 %`, right-aligned at the
+ * row end), all 13/400. The chip is color.text.secondary: the Z1–Z7 colours
+ * belong to the power palette and ANA-12 forbids the two models sharing a
+ * palette meaning — so no zone colour appears in this file.
+ *
+ * Columns follow the master's boxes at 320 (chip 4, name box 98 … 150, range
+ * box 72 … 104, pct box 84 right-aligned): the pct cell keeps its 84 px and
+ * right edge, the name takes the remaining room, the range keeps its text
+ * width so `93–111 bpm` never truncates. 13/400 on the body-small 18 px line.
+ *
+ * Fluid width (NFR-63): 358 is the master board, the row stretches to its
+ * column. [hidden] is honoured explicitly for a cleared cell.
+ */
+
+.sb-hr-zone-row {
+  display: grid;
+  grid-template-columns: 4px minmax(0, 1fr) auto 84px;
+  align-items: center;
+  column-gap: var(--space-3);
+  min-inline-size: 0;
+  min-block-size: 44px;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+}
+
+.sb-hr-zone-row [hidden] {
+  display: none;
+}
+
+.sb-hr-zone-row__chip {
+  inline-size: 4px;
+  block-size: 14px;
+  border-radius: var(--radius-sm);
+  background-color: var(--color-text-secondary);
+}
+
+.sb-hr-zone-row__name,
+.sb-hr-zone-row__range,
+.sb-hr-zone-row__pct {
+  min-inline-size: 0;
+  white-space: nowrap;
+}
+
+.sb-hr-zone-row__range {
+  color: var(--color-text-secondary);
+}
+
+.sb-hr-zone-row__pct {
+  text-align: end;
+}
