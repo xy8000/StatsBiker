@@ -86,4 +86,15 @@ pub enum DomainError {
     /// (WKT-20, BE-24).
     #[error("invalid calendar date {0:?} (expected YYYY-MM-DD)")]
     InvalidCalendarDate(String),
+
+    /// A max HR is outside the accepted `1…=255` bpm range (ANA-12, BE-30).
+    /// Max HR has no default; zero and over-255 are refused loudly.
+    #[error("max HR {0} bpm is outside 1..=255 bpm")]
+    MaxHrOutOfRange(u16),
+
+    /// An age for the `220 − age` max-HR estimate is outside `20…=90` years
+    /// (ANA-12, BE-30). The requirement names only the formula; outside the
+    /// range the estimate is refused rather than silently clamped.
+    #[error("age {0} is outside 20..=90 years for an estimated max HR")]
+    MaxHrAgeOutOfRange(u8),
 }

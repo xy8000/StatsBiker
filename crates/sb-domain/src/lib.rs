@@ -21,6 +21,7 @@ pub mod error;
 pub mod execution;
 pub mod fault;
 pub mod gap;
+pub mod hr_zone;
 pub mod mode;
 pub mod notice;
 pub mod pause;
@@ -53,6 +54,12 @@ pub use fault::{
 };
 pub use gap::{
     EXPECTED_SAMPLE_PERIOD_MS, GAP_AFTER_MS, GapCause, GapTracker, RideGap, restart_gaps,
+};
+pub use hr_zone::{
+    HR_ZONE_BAND_COUNT, HR_ZONE_PERCENT_EDGES, HrSample, HrZoneBand, HrZoneTime,
+    MAX_HR_ESTIMATE_MAX_AGE, MAX_HR_ESTIMATE_MIN_AGE, MAX_HR_MAX_BPM, MAX_HR_MIN_BPM,
+    MAX_HR_TYPICAL_DEVIATION, MaxHr, MaxHrSource, estimate_max_hr, hr_zone_times, hr_zones,
+    ride_hr_zone_times,
 };
 pub use mode::ControlMode;
 pub use notice::{
