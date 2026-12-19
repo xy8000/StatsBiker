@@ -5,9 +5,9 @@
 
 use sb_domain::{
     ControlMode, DeviceId, DeviceRole, EndedBy, GraphPoint, IntervalSummary, InterventionKind,
-    Millis, RideDevice, RideGraph, RideHeader, RideId, RideIntervention, RideRecord, RideSummary,
-    Segment, SegmentKind, StartModeSource, SweetSpotSummary, TargetSpec, TemplatePart, Watt,
-    WorkoutId, WorkoutTemplate, Zone, ZoneSummary, build_plan, summarize_ride,
+    Millis, PlanChecksum, RideDevice, RideGraph, RideHeader, RideId, RideIntervention, RideRecord,
+    RideSummary, Segment, SegmentKind, StartModeSource, SweetSpotSummary, TargetSpec, TemplatePart,
+    Watt, WorkoutId, WorkoutTemplate, Zone, ZoneSummary, build_plan, summarize_ride,
 };
 use sb_ipc::summary_dto;
 
@@ -109,6 +109,14 @@ fn full_summary() -> RideSummary {
                 [DeviceRole::HeartRate],
             ),
         ],
+        workout_name: Some("Sweet Spot 60".into()),
+        base_ftp_w: watts(225),
+        start_scale_n: 0,
+        step_count: 0,
+        effective_ftp_w: watts(225),
+        max_hr_bpm: Some(185),
+        zone_model: "zone model Z1–Z7 v1".into(),
+        plan_checksum: Some(PlanChecksum::parse("fnv1a64:0123456789abcdef").unwrap()),
     }
 }
 
@@ -188,6 +196,17 @@ fn summary_dto_maps_every_field_of_the_read_model_one_to_one() {
                 },
             ],
             "sync": [{"destination": "Intervals.icu", "state": "notConfigured"}],
+            "workoutName": "Sweet Spot 60",
+            "baseFtpW": 225,
+            "startScaleN": 0,
+            "stepCount": 0,
+            "effectiveFtpW": 225,
+            "maxHrBpm": 185,
+            "maxHrSource": null,
+            "zoneModel": "zone model Z1–Z7 v1",
+            "planChecksum": "fnv1a64:0123456789abcdef",
+            "sampleCount": 0,
+            "hrZoneTimes": [],
         })
     );
 }
@@ -237,6 +256,15 @@ fn a_free_ride_summary_has_no_zones_or_intervals_and_says_so() {
     assert_eq!(dto.avg_cadence_rpm, Some(90));
     assert_eq!(dto.avg_heart_rate_bpm, Some(140));
     assert_eq!(dto.duration_ms, 60_000);
+    assert_eq!(dto.workout_name, None, "a free ride has no plan name");
+    assert_eq!(dto.max_hr_bpm, None);
+    assert_eq!(dto.plan_checksum, None, "a free ride has no plan checksum");
+    assert_eq!(dto.base_ftp_w, 200, "the header's own base FTP");
+    assert_eq!(dto.effective_ftp_w, 200);
+    assert!(
+        dto.hr_zone_times.is_empty(),
+        "Q35 = b: the live summary shows no HR-zone time"
+    );
     assert!(
         !dto.graph.points.is_empty(),
         "the graph comes from the record"
@@ -315,6 +343,15 @@ fn a_ride_without_sources_maps_null_never_zero() {
         dto.ended_at_epoch_ms - dto.started_at_epoch_ms,
         dto.duration_ms
     );
+    assert_eq!(dto.workout_name.as_deref(), Some("One block"));
+    assert_eq!(dto.base_ftp_w, 200);
+    assert_eq!(dto.start_scale_n, 0);
+    assert_eq!(dto.step_count, 0);
+    assert_eq!(dto.effective_ftp_w, 200);
+    assert_eq!(dto.max_hr_bpm, None);
+    assert_eq!(dto.zone_model, sb_domain::ZONE_MODEL);
+    assert_eq!(dto.plan_checksum, None);
+    assert!(dto.hr_zone_times.is_empty());
 
     let json = serde_json::to_value(dto).unwrap();
     for field in [
@@ -336,4 +373,70 @@ fn a_ride_without_sources_maps_null_never_zero() {
         json["sync"],
         serde_json::json!([{"destination": "Intervals.icu", "state": "notConfigured"}])
     );
+}
+
+/// DATA-13 / ANA-10 (RC-05): the snapshot fields are the ride's own header
+/// values — never today's settings. The header below carries 225 W base FTP
+/// (the constant default is 200 W) and a 110 % start scale with two steps,
+/// so the DTO can only show 225 / 10 / 2 / 252 by reading the ride itself.
+#[test]
+fn the_snapshot_fields_are_the_ride_s_own_header_values() {
+    let mut ride_header = RideHeader::at_start(
+        RideId::new("ride-225").unwrap(),
+        1_797_444_000_000,
+        watts(225),
+        10,
+        ControlMode::Erg,
+        StartModeSource::Carried,
+    );
+    ride_header.step_count = 2;
+    ride_header.effective_ftp_w = watts(252); // 225 W × 112 %
+    ride_header.max_hr_bpm = Some(185);
+    ride_header.plan_checksum = Some(PlanChecksum::parse("fnv1a64:0123456789abcdef").unwrap());
+    let plan = one_block_plan();
+    let record = RideRecord {
+        header: ride_header,
+        interventions: vec![RideIntervention::new(
+            Millis::from_millis(60_000),
+            0,
+            InterventionKind::EndedBy(EndedBy::WorkoutComplete),
+        )],
+        samples: Vec::new(),
+        gaps: Vec::new(),
+        connection_log: Vec::new(),
+        plan: None,
+    };
+
+    let dto = summary_dto(&summarize_ride(&record, Some(&plan), true));
+    assert_eq!(dto.workout_name.as_deref(), Some("One block"));
+    assert_eq!(dto.base_ftp_w, 225);
+    assert_eq!(dto.start_scale_n, 10);
+    assert_eq!(dto.step_count, 2);
+    assert_eq!(dto.effective_ftp_w, 252);
+    assert_eq!(dto.max_hr_bpm, Some(185));
+    assert_eq!(
+        dto.max_hr_source, None,
+        "the header has no source word yet (BE-39/BE-40 fill it)"
+    );
+    assert_eq!(dto.zone_model, sb_domain::ZONE_MODEL);
+    assert_eq!(
+        dto.plan_checksum.as_deref(),
+        Some("fnv1a64:0123456789abcdef")
+    );
+    assert!(
+        dto.hr_zone_times.is_empty(),
+        "Q35 = b: the live summary shows no HR-zone time"
+    );
+    // The ride's snapshot is not the athlete default: FTP_DEFAULT_W is 200.
+    assert_eq!(sb_domain::FTP_DEFAULT_W, 200);
+    assert_ne!(dto.base_ftp_w, sb_domain::FTP_DEFAULT_W);
+
+    let json = serde_json::to_value(&dto).unwrap();
+    assert_eq!(json["workoutName"], "One block");
+    assert_eq!(json["baseFtpW"], 225);
+    assert_eq!(json["startScaleN"], 10);
+    assert_eq!(json["stepCount"], 2);
+    assert_eq!(json["effectiveFtpW"], 252);
+    assert_eq!(json["maxHrBpm"], 185);
+    assert_eq!(json["hrZoneTimes"], serde_json::json!([]));
 }

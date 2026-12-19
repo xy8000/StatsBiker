@@ -168,5 +168,57 @@
       "destination": "Intervals.icu",
       "state": "notConfigured"
     }
+  ],
+  "workoutName": "Sweet Spot 60",
+  "baseFtpW": 225,
+  "startScaleN": 0,
+  "stepCount": 0,
+  "effectiveFtpW": 225,
+  "maxHrBpm": 185,
+  "maxHrSource": "measured",
+  "zoneModel": "zone model Z1–Z7 v1",
+  "planChecksum": "fnv1a64:0123456789abcdef",
+  "sampleCount": 1200,
+  "hrZoneTimes": [
+    {
+      "index": 1,
+      "lowPercent": 50,
+      "highPercent": 60,
+      "lowBpm": 93,
+      "highBpm": 111,
+      "durationMs": 120000
+    },
+    {
+      "index": 2,
+      "lowPercent": 60,
+      "highPercent": 70,
+      "lowBpm": 111,
+      "highBpm": 130,
+      "durationMs": 300000
+    },
+    {
+      "index": 3,
+      "lowPercent": 70,
+      "highPercent": 80,
+      "lowBpm": 130,
+      "highBpm": 148,
+      "durationMs": 420000
+    },
+    {
+      "index": 4,
+      "lowPercent": 80,
+      "highPercent": 90,
+      "lowBpm": 148,
+      "highBpm": 167,
+      "durationMs": 240000
+    },
+    {
+      "index": 5,
+      "lowPercent": 90,
+      "highPercent": 100,
+      "lowBpm": 167,
+      "highBpm": 185,
+      "durationMs": 60000
+    }
   ]
 }

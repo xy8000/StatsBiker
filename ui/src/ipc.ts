@@ -21,6 +21,13 @@ import type {
 } from "./ipc.generated";
 
 export type {
+  ExportFormatDto,
+  ExportPreviewDto,
+  ExportResultDto,
+  HrZoneTimeDto,
+} from "./ipc.generated";
+
+export type {
   BlockDto,
   CapabilitiesDto,
   DeviceLineDto,

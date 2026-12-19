@@ -6,6 +6,99 @@
 
 export type SampleDto = { seq: number, tMs: number, powerW: number | null, cadenceRpm: number | null, heartRateBpm: number | null, };
 
+export type HrZoneTimeDto = { 
+/**
+ * The band index `1` … `5` (50–60 % is 1, 90–100 % is 5); UI-27 prints
+ * the neutral chip from it.
+ */
+index: number, 
+/**
+ * The band's lower edge in percent of max HR (50, 60, 70, 80, 90).
+ */
+lowPercent: number, 
+/**
+ * The band's upper edge in percent of max HR (60, 70, 80, 90, 100).
+ */
+highPercent: number, 
+/**
+ * The band's lower edge in bpm, derived from the ride's own max HR
+ * (UI-27's `lowBpm`–`highBpm` range).
+ */
+lowBpm: number, 
+/**
+ * The band's upper edge in bpm; the top band ends at the stored max HR.
+ */
+highBpm: number, 
+/**
+ * Time the ride's resolved heart-rate series spent in this band,
+ * milliseconds (UI-27 formats it `mm:ss`).
+ */
+durationMs: number, };
+
+export type ExportFormatDto = "fit" | "tcx" | "csv";
+
+export type ExportPreviewDto = { 
+/**
+ * The format the preview was requested for (UI-29's `FORMAT` segment).
+ */
+format: ExportFormatDto, 
+/**
+ * The ride's duration, milliseconds; UI-29's contents line (`50:00`).
+ */
+durationMs: number, 
+/**
+ * The resolved export series length — not the raw multi-source row
+ * count (BE-31); UI-29's contents line (`2,997 samples`).
+ */
+sampleCount: number, 
+/**
+ * The number of planned laps the export carries (0 on a free ride and
+ * on a plan-less ride, Q31 = a); UI-29's contents line (`6 laps`).
+ */
+intervalCount: number, 
+/**
+ * The ride's own effective FTP in watts (DATA-13) — the value the FIT
+ * writer stamps as `threshold_power`; UI-29's contents line (`FTP 225 W`).
+ */
+ftpW: number, 
+/**
+ * The ride's own max HR in bpm; `null` when the ride carried none —
+ * UI-29 omits the `HR max` part of the contents line.
+ */
+maxHrBpm: number | null, 
+/**
+ * The default file name for the OS save dialog (Q32 = c), computed by
+ * the core: `YYYY-MM-DD_HHMM_<workout-slug>.<fit|tcx|csv>`, `free-ride`
+ * for a free ride and `ride-<id>` for a plan-less legacy ride. Differs
+ * per format; UI-29 passes it to `pick_export_destination` and the
+ * athlete may rename it in the dialog.
+ */
+suggestedFileName: string, };
+
+export type ExportResultDto = { 
+/**
+ * The format that was written (UI-29's written state).
+ */
+format: ExportFormatDto, 
+/**
+ * The file's name — the last component of `place` (UI-29's written state).
+ */
+fileName: string, 
+/**
+ * The file's size in bytes (UI-29's written state prints the size).
+ */
+byteCount: number, 
+/**
+ * The resolved export series length, equal to the preview's
+ * `sampleCount`; UI-29's written state (`2,997 samples`).
+ */
+sampleCount: number, 
+/**
+ * The full path actually written — the path the athlete chose in the OS
+ * save dialog; UI-29's written state names it.
+ */
+place: string, };
+
 export type RideStateDto = { rideId: string, elapsedMs: number, targetW: number | null, 
 /**
  * §9.2 state name, lower-case, as the UI's status strip shows it.
@@ -500,4 +593,63 @@ devices: Array<DeviceLineDto>,
 /**
  * The sync state per destination (WKT-23, SYNC-07); `notConfigured` in v0.1.
  */
-sync: Array<SyncStateDto>, };
+sync: Array<SyncStateDto>, 
+/**
+ * The executed plan's workout name (WKT-10); `null` for a free ride and
+ * for a plan-less (pre-v0.2, Q31 = a) ride, which UI-27 prints `—`.
+ */
+workoutName: string | null, 
+/**
+ * The ride's own base FTP in watts from its header snapshot (DATA-13,
+ * ANA-10) — never today's settings. UI-27's snapshot line.
+ */
+baseFtpW: number, 
+/**
+ * The ride's own stored start scale `n0` in 1 % steps (100 % + n0 is
+ * the percent, e.g. `n = 0` is 100 %). UI-27's snapshot line.
+ */
+startScaleN: number, 
+/**
+ * The steps `d` this ride took at its header snapshot; UI-27's snapshot
+ * line prints it as `scale … (n = …)`.
+ */
+stepCount: number, 
+/**
+ * The ride's own effective FTP in watts (`baseFtpW` at `n0 + d`,
+ * WKT-19, DATA-13). UI-27's snapshot line.
+ */
+effectiveFtpW: number, 
+/**
+ * The max HR in force for this ride's HR zones; `null` when unset —
+ * UI-27 prints `HR max not set`. Never today's settings (ANA-10).
+ */
+maxHrBpm: number | null, 
+/**
+ * The source word of `maxHrBpm`: `measured` or `estimated`; `null`
+ * together with `maxHrBpm` (ANA-12). UI-27 shows it beside the max HR.
+ */
+maxHrSource: string | null, 
+/**
+ * The power zone model the ride was scored with (ANA-11, DATA-13);
+ * UI-27's snapshot line (`zones FTP Z1–Z7`).
+ */
+zoneModel: string, 
+/**
+ * The executed plan's checksum (WKT-10, BE-25) in its wire form
+ * `fnv1a64:<16 hex>`; `null` on a free ride and on a plan-less record.
+ * UI-27 shows the snapshot as recorded, not recomputed.
+ */
+planChecksum: string | null, 
+/**
+ * The length of the ride's resolved export series — the sample count
+ * the export contents line (UI-29) and UI-27's export entry show
+ * (`2,997 samples`), never the raw multi-source row count.
+ */
+sampleCount: number, 
+/**
+ * The five HR-zone bands with their stored time (Q35 = b), so the UI
+ * does no zone arithmetic: five rows when the ride's header carried a
+ * max HR, empty otherwise and always empty on the live `summary`.
+ * UI-27's five-band HR-zone time block; UI-28 never renders it.
+ */
+hrZoneTimes: Array<HrZoneTimeDto>, };
