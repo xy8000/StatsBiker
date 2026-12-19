@@ -67,6 +67,13 @@ fn every_dto_is_present() {
         "AthleteSettingsDto",
         "SaveMaxHrDto",
         "EstimateMaxHrDto",
+        "DuplicateCandidateDto",
+        "MergeRidesDto",
+        "MergeResultDto",
+        "RetentionPolicyDto",
+        "RetentionPreviewDto",
+        "RetentionStateDto",
+        "DeleteRideResultDto",
     ] {
         assert!(
             COMMITTED.contains(&format!("export type {name} = ")),

@@ -1879,3 +1879,153 @@ pub struct HistoryDto {
     /// in v0.2, so this is `rides.len()`.
     pub matched_count: usize,
 }
+
+// --- Data actions: duplicates, retention and delete (RC-07, DATA-07, DATA-09) ---
+
+/// One detected duplicate pair of finalised rides (DATA-07, Q36 = b): the
+/// evidence BE-41's `duplicate_candidates()` answers with, so the v0.4
+/// duplicate dialog (DSN-06, deferred with import/sync) can name the start,
+/// the device set, the content hash and both sample counts without
+/// recomputing anything itself.
+///
+/// **Q36 = b: v0.2 has no duplicate dialog and no UI surface for a merge.**
+/// No screen in UI-25, UI-26, UI-27 or UI-31 renders this type; the fields
+/// are carried because RC-07's card lists them and BE-41's detection tests
+/// assert them (recorded in the RC-07 PR as a card/answer conflict).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct DuplicateCandidateDto {
+    /// The ride kept visible in history — the primary of the pair.
+    pub primary_ride_id: String,
+    /// The duplicate ride hidden from default history by the merge; it stays
+    /// addressable and exportable by id (BE-41).
+    pub duplicate_ride_id: String,
+    /// Why the pair is a candidate: `sameStartAndDevices` (equal start and
+    /// equal device-id set) or `sameContentHash` (equal content hash over the
+    /// stored record) — camelCase string literals like `setpoint`, never an
+    /// enum object. Q36 = b: no v0.2 screen reads the word; the v0.4 dialog
+    /// prints the evidence line.
+    pub reason: &'static str,
+    /// Wall-clock start of both rides, epoch milliseconds — the shared start
+    /// of the `sameStartAndDevices` evidence (the same instant on both rides
+    /// by definition of the candidate).
+    pub started_at_epoch_ms: i64,
+    /// The device ids of the rides' recorded devices, sorted — the device set
+    /// both rides share in `sameStartAndDevices`.
+    pub device_ids: Vec<String>,
+    /// The primary ride's raw sample row count — the `both sample counts`
+    /// evidence of DATA-07, never the resolved export series count.
+    pub primary_sample_count: usize,
+    /// The duplicate ride's raw sample row count.
+    pub duplicate_sample_count: usize,
+    /// The content hash over the stored record (BE-32/BE-41): the evidence
+    /// for `sameContentHash` and what the delete tombstone records.
+    pub content_hash: String,
+}
+
+/// The request of `merge_rides` (DATA-07, Q36 = b, BE-41): the primary ride to
+/// keep visible and the duplicate ride to fold under it. The core writes one
+/// insert-only `ride_merges` row without deleting, copying or resampling
+/// either raw log; both records stay readable byte-identical.
+///
+/// **Q36 = b: no v0.2 screen sends this request** — the merge command has no
+/// shell surface until the v0.4 import/sync dialog; BE-41's tests drive it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct MergeRidesDto {
+    /// The ride that stays listed in history and names the duplicate in
+    /// `HistoryRideDto.mergedFrom`.
+    pub primary_ride_id: String,
+    /// The ride hidden from default history but still addressable/exportable
+    /// by id.
+    pub duplicate_ride_id: String,
+}
+
+/// The answer of `merge_rides` (DATA-07, Q36 = b): the stored `ride_merges`
+/// row as the caller named it plus the merge instant — the command's
+/// confirmation that the pair is now one history row.
+///
+/// **Q36 = b: no v0.2 screen reads this answer**; the v0.4 dialog and
+/// BE-41's tests do.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct MergeResultDto {
+    /// The primary ride the merge kept visible.
+    pub primary_ride_id: String,
+    /// The duplicate ride the merge hid from default history.
+    pub duplicate_ride_id: String,
+    /// When the merge row was written, epoch milliseconds (the stored
+    /// `merged_at_ms`).
+    pub merged_at_epoch_ms: i64,
+}
+
+/// The retention policy of DATA-09 (Q29 = a): the words `keepForever` (the
+/// default — nothing is ever deleted, NFR-15), `months12` and `months6`,
+/// serialised as the camelCase string literals the settings table stores and
+/// UI-31's policy rows offer. No other value is in the contract.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub enum RetentionPolicyDto {
+    KeepForever,
+    Months12,
+    Months6,
+}
+
+/// The consequence of a retention policy for the stored store (DATA-09,
+/// Q29 = a): UI-31's consequence line (`N rides older than 12 months`) and
+/// the number its `Delete old rides…` dialog names — **a count only**, never
+/// bytes (the store has no per-ride byte measure, §6.6, design gap 6).
+///
+/// Counting never deletes anything: NFR-15 keeps `keepForever` the default
+/// and every deletion behind the explicit confirmation.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct RetentionPreviewDto {
+    /// The policy this count was computed for (UI-31's selected policy row).
+    pub policy: RetentionPolicyDto,
+    /// How many finalised rides are older than the policy's window: 0 for
+    /// `keepForever`, the rides older than 12 or 6 months for `months12` /
+    /// `months6`. UI-31 prints the count in its consequence line and in the
+    /// `Delete old rides…` confirmation dialog.
+    pub ride_count: usize,
+}
+
+/// The stored retention settings as the settings route reads them (DATA-09,
+/// Q29 = a): the durable policy and its preview for the stored policy, so
+/// UI-31's `PRIVACY & DATA` block renders both without a second call.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct RetentionStateDto {
+    /// The durable policy the settings table stores (UI-31's three policy
+    /// rows, `Keep raw forever` selected on a fresh store).
+    pub policy: RetentionPolicyDto,
+    /// The consequence preview for `policy` (UI-31's consequence line).
+    pub preview: RetentionPreviewDto,
+}
+
+/// The answer of the confirmed `delete_ride` (DATA-09, Q29 = a, Q30 = a):
+/// the tombstone the core wrote in the same transaction that removed the
+/// ride's rows. UI-25 (phone History) and UI-27 (laptop ride detail) drop
+/// the row and refresh on it.
+///
+/// The answer **never carries an export file** (Q29 = a): the delete path
+/// offers no export, zip or file — the export lives in the ride detail only
+/// and the dialog says `export in the ride detail first`.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct DeleteRideResultDto {
+    /// The ride that was tombstoned and deleted (UI-25 removes this row,
+    /// UI-27 closes this ride's detail).
+    pub ride_id: String,
+    /// When the tombstone row was written, epoch milliseconds (the stored
+    /// `deleted_at_ms`) — UI-25/UI-27 use it as the confirmation of the
+    /// deletion and drop the row from their list.
+    pub deleted_at_epoch_ms: i64,
+}

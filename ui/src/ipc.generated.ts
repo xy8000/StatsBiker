@@ -851,3 +851,113 @@ export type EstimateMaxHrDto = {
  * The athlete's age in whole years.
  */
 age: number, };
+
+export type DuplicateCandidateDto = { 
+/**
+ * The ride kept visible in history — the primary of the pair.
+ */
+primaryRideId: string, 
+/**
+ * The duplicate ride hidden from default history by the merge; it stays
+ * addressable and exportable by id (BE-41).
+ */
+duplicateRideId: string, 
+/**
+ * Why the pair is a candidate: `sameStartAndDevices` (equal start and
+ * equal device-id set) or `sameContentHash` (equal content hash over the
+ * stored record) — camelCase string literals like `setpoint`, never an
+ * enum object. Q36 = b: no v0.2 screen reads the word; the v0.4 dialog
+ * prints the evidence line.
+ */
+reason: string, 
+/**
+ * Wall-clock start of both rides, epoch milliseconds — the shared start
+ * of the `sameStartAndDevices` evidence (the same instant on both rides
+ * by definition of the candidate).
+ */
+startedAtEpochMs: number, 
+/**
+ * The device ids of the rides' recorded devices, sorted — the device set
+ * both rides share in `sameStartAndDevices`.
+ */
+deviceIds: Array<string>, 
+/**
+ * The primary ride's raw sample row count — the `both sample counts`
+ * evidence of DATA-07, never the resolved export series count.
+ */
+primarySampleCount: number, 
+/**
+ * The duplicate ride's raw sample row count.
+ */
+duplicateSampleCount: number, 
+/**
+ * The content hash over the stored record (BE-32/BE-41): the evidence
+ * for `sameContentHash` and what the delete tombstone records.
+ */
+contentHash: string, };
+
+export type MergeRidesDto = { 
+/**
+ * The ride that stays listed in history and names the duplicate in
+ * `HistoryRideDto.mergedFrom`.
+ */
+primaryRideId: string, 
+/**
+ * The ride hidden from default history but still addressable/exportable
+ * by id.
+ */
+duplicateRideId: string, };
+
+export type MergeResultDto = { 
+/**
+ * The primary ride the merge kept visible.
+ */
+primaryRideId: string, 
+/**
+ * The duplicate ride the merge hid from default history.
+ */
+duplicateRideId: string, 
+/**
+ * When the merge row was written, epoch milliseconds (the stored
+ * `merged_at_ms`).
+ */
+mergedAtEpochMs: number, };
+
+export type RetentionPolicyDto = "keepForever" | "months12" | "months6";
+
+export type RetentionPreviewDto = { 
+/**
+ * The policy this count was computed for (UI-31's selected policy row).
+ */
+policy: RetentionPolicyDto, 
+/**
+ * How many finalised rides are older than the policy's window: 0 for
+ * `keepForever`, the rides older than 12 or 6 months for `months12` /
+ * `months6`. UI-31 prints the count in its consequence line and in the
+ * `Delete old rides…` confirmation dialog.
+ */
+rideCount: number, };
+
+export type RetentionStateDto = { 
+/**
+ * The durable policy the settings table stores (UI-31's three policy
+ * rows, `Keep raw forever` selected on a fresh store).
+ */
+policy: RetentionPolicyDto, 
+/**
+ * The consequence preview for `policy` (UI-31's consequence line).
+ */
+preview: RetentionPreviewDto, };
+
+export type DeleteRideResultDto = { 
+/**
+ * The ride that was tombstoned and deleted (UI-25 removes this row,
+ * UI-27 closes this ride's detail).
+ */
+rideId: string, 
+/**
+ * When the tombstone row was written, epoch milliseconds (the stored
+ * `deleted_at_ms`) — UI-25/UI-27 use it as the confirmation of the
+ * deletion and drop the row from their list.
+ */
+deletedAtEpochMs: number, };
