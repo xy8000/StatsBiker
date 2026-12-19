@@ -269,3 +269,49 @@ fn max_hr_measured_and_estimated_are_stored_with_their_source() {
         "every refused write left the stored max HR untouched"
     );
 }
+
+/// BE-40: the athlete-settings read model — derived effective FTP and the
+/// five heart-rate bands when max HR is set, empty when it is not.
+#[test]
+fn the_athlete_settings_view_carries_effective_ftp_and_hr_zones() {
+    let mut port = InMemorySettings::new();
+    let mut settings = Settings::new(&mut port);
+
+    let fresh = settings.athlete_settings().unwrap();
+    assert_eq!(fresh.ftp_w, 200);
+    assert!(fresh.ftp_is_default);
+    assert_eq!(fresh.start_scale_percent, 100);
+    assert_eq!(fresh.effective_ftp_w, 200);
+    assert_eq!(fresh.control_mode, "erg");
+    assert!(fresh.audio_countdown && fresh.audio_workout_end && fresh.audio_notice);
+    assert_eq!(fresh.max_hr_bpm, None);
+    assert_eq!(fresh.max_hr_source, None);
+    assert!(fresh.hr_zones.is_empty(), "no max HR => no bands");
+
+    settings.set_ftp(Watt::new(225).unwrap()).unwrap();
+    settings.set_start_scale_percent(110).unwrap();
+    settings.set_max_hr_measured(185).unwrap();
+    let measured = settings.athlete_settings().unwrap();
+    assert_eq!(measured.ftp_w, 225);
+    assert!(!measured.ftp_is_default);
+    assert_eq!(measured.start_scale_percent, 110);
+    assert_eq!(measured.effective_ftp_w, 248, "225 W at 110 %");
+    assert_eq!(measured.max_hr_bpm, Some(185));
+    assert_eq!(measured.max_hr_source, Some("measured"));
+    assert_eq!(
+        measured.hr_zones,
+        sb_domain::hr_zones(Some(185)).unwrap().to_vec(),
+        "the five bands are BE-30's hr_zones of the stored max HR"
+    );
+    assert_eq!(measured.hr_zones.len(), 5);
+
+    settings.set_max_hr_estimate_from_age(34).unwrap();
+    let estimated = settings.athlete_settings().unwrap();
+    assert_eq!(estimated.max_hr_bpm, Some(186));
+    assert_eq!(estimated.max_hr_source, Some("estimated"));
+    assert_eq!(estimated.hr_zones[4].high_bpm, 186);
+    assert_eq!(
+        estimated.hr_zones,
+        sb_domain::hr_zones(Some(186)).unwrap().to_vec()
+    );
+}
