@@ -243,3 +243,21 @@ fn a_plan_less_and_a_free_ride_detail_without_intervals_or_workout_name() {
     assert_eq!(detail.summary.workout_name, None);
     assert_eq!(detail.sample_count, 2);
 }
+
+#[test]
+fn a_finalisation_row_without_a_ride_record_is_the_same_non_retryable_not_found() {
+    let mut log = InMemoryLog::default();
+    let ride = seed_planned(&mut log, "ride-orphan");
+    log.finalise(&ride).unwrap();
+
+    // The finalisation index row is present but the record it indexes is gone
+    // (a tombstoned or damaged store): never half a summary, the same answer
+    // as an unknown ride.
+    log.headers.clear();
+    log.samples.clear();
+    log.plans.clear();
+
+    let error = ride_detail(&log, ride.as_str()).expect_err("an orphan index row is refused");
+    assert!(matches!(error, AppError::RideNotFound(_)), "{error}");
+    assert!(!error.is_retryable(), "the refusal is never retryable");
+}
