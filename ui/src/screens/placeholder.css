@@ -4,7 +4,6 @@
  * the LaptopShell header (wide) over an empty body with the grid inset. Fluid
  * width, no page width (NFR-63). */
 
-.sb-screen-ride-detail,
 .sb-screen-settings {
   display: flex;
   flex: 1 1 auto;

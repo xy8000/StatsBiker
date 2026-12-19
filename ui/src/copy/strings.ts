@@ -695,7 +695,10 @@ export const strings = {
         synced: "Synced",
         conflict: "Conflict",
         failed: "Failed"
-      }
+      },
+      // The wide L04 header's secondary text action left of `Quit` (UI-27):
+      // opens L11 Ride details for the finished ride (frame action-details).
+      details: "Details ›"
     },
     // 13 History (UI-25): the phone list, the filter row (`30 days | All` +
     // template chip), the month header line, the two empty states, the row
@@ -807,9 +810,87 @@ export const strings = {
         mergedFrom: "merged from"
       }
     },
-    // L11 Ride details (UI-27): the screen title of the `detail` route.
+    // L11 Ride details (UI-27): the laptop ride detail as a graph (DATA-04),
+    // the facts/devices/snapshot lines, the Q35 = b HR-zone time block (the
+    // same neutral bands UI-30 draws), the export entry (DATA-05) and the
+    // laptop delete with its explicit confirmation (Q29 = a, DATA-09).
     rideDetail: {
-      title: "Ride details"
+      title: "Ride details",
+      dot: " · ",
+      // The facts line (laptop-screens.md L11): duration, average and maximum
+      // power, work, the Sweet Spot time, cadence and heart rate — `N.A.`
+      // through the shared formatters for a null stat.
+      facts: {
+        avgSuffix: "avg",
+        maxSuffix: "max",
+        sweetSpot: "SS",
+        join: " · "
+      },
+      // The devices + sync line: `Trainer · Kickr · Heart rate · Garmin HRM ·
+      // Intervals.icu not configured` (one segment per device, then one per
+      // sync destination with its state word).
+      devices: {
+        noDevices: "No devices recorded",
+        syncState: {
+          notConfigured: "not configured",
+          queued: "queued",
+          uploading: "uploading",
+          synced: "synced",
+          conflict: "conflict",
+          failed: "failed"
+        }
+      },
+      // The snapshot line from the ride's own RC-05 fields (DATA-13, ANA-10).
+      snapshot: {
+        prefix: "Snapshot in this ride",
+        ftp: "FTP",
+        scale: "scale",
+        effective: "effective",
+        hrMax: "HR max",
+        hrMaxNotSet: "HR max not set",
+        zones: "zones",
+        plan: "plan",
+        samples: "samples",
+        nOpen: "(n = ",
+        dSep: ", d = ",
+        close: ")",
+        valueOpen: "(",
+        source: {
+          measured: "measured",
+          estimated: "estimated"
+        }
+      },
+      // The ANA-10 rule line under the snapshot (fixes-2026-12-16-l11-snapshot-rule.md).
+      rule: "Zones and normalised power are computed from this snapshot, not from today’s FTP — a later FTP change cannot rewrite a finished ride.",
+      // A merged ride opened from History names both sources (Q36 = b).
+      sources: {
+        prefix: "Sources",
+        kept: "both raw logs kept, nothing resampled"
+      },
+      // The five-band HR-zone time block (Q35 = b): neutral bands, labels from
+      // the DTO's percent bounds / bpm range, time mm:ss.
+      hrZones: {
+        label: "Time in heart-rate zones",
+        empty: "HR max not set",
+        enDash: "–",
+        percentSuffix: " %",
+        bpmSuffix: " bpm"
+      },
+      export: "Export",
+      deleteAction: "Delete…",
+      delete: {
+        title: "Delete this ride?",
+        body: "export in the ride detail first",
+        primary: "Delete",
+        secondary: "Cancel"
+      },
+      noWorkout: "—",
+      empty: {
+        noRides: {
+          title: "No rides yet",
+          body: "Finished rides appear here."
+        }
+      }
     },
     // Minimal v0.2 Settings (UI-30, UI-31, Q28 = a): the screen title of the
     // `settings` route.

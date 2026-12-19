@@ -15,6 +15,12 @@
 //   - title  — `title` prop, falls back to the master sample; `subtitle`
 //              prop; empty → its line is hidden (the contract notes the
 //              subtitle is hidden on most frames, so it has no fallback).
+//   - link   — `link-label` adds a second, quieter text action left of the
+//              trailing action (L04 Summary's `Details ›`, UI-27): a native
+//              <button type="button"> 13/600 in color.text.secondary that
+//              emits `sb-action { name: linkName }` (default `link`). Empty →
+//              the button is not attached at all (the slot column stays as
+//              drawn when a screen has no link action).
 //   - action — `action-label` gives the wide header's trailing text action
 //              (L04 Summary's `Quit`) its word and turns it on; empty →
 //              hidden (style-guide §19: "screen actions on the right").
@@ -38,15 +44,20 @@ interface ScreenHeaderParts {
   back: IconButton;
   title: HTMLHeadingElement;
   subtitle: HTMLParagraphElement;
+  link: HTMLButtonElement;
   action: IconButton;
   menu: MenuButton;
 }
+
+const DEFAULT_LINK_NAME = "link";
 
 export class ScreenHeader extends SbElement {
   static observedAttributes = [
     "title",
     "subtitle",
     "back",
+    "link-label",
+    "link-name",
     "action-label",
     "action-name"
   ];
@@ -55,6 +66,8 @@ export class ScreenHeader extends SbElement {
   #title = "";
   #subtitle = "";
   #back = false;
+  #linkLabel = "";
+  #linkName = DEFAULT_LINK_NAME;
   #actionLabel = "";
   #actionName = DEFAULT_ACTION_NAME;
   #parts: ScreenHeaderParts | null = null;
@@ -100,6 +113,32 @@ export class ScreenHeader extends SbElement {
     return this.#title || t("components.screenHeader.title");
   }
 
+  /** The secondary text action's word (`Details ›`; "" leaves it unattached). */
+  get linkLabel(): string {
+    return this.#linkLabel;
+  }
+
+  set linkLabel(value: string) {
+    const next = value ?? "";
+    if (next === this.#linkLabel) return;
+    this.#linkLabel = next;
+    this.reflectString("link-label", next);
+    this.requestRender();
+  }
+
+  /** The sb-action name the link action emits. */
+  get linkName(): string {
+    return this.#linkName;
+  }
+
+  set linkName(value: string) {
+    const next = value && value.trim() !== "" ? value : DEFAULT_LINK_NAME;
+    if (next === this.#linkName) return;
+    this.#linkName = next;
+    this.reflectString("link-name", next);
+    this.requestRender();
+  }
+
   /** The wide header text action's word ("" hides the action). */
   get actionLabel(): string {
     return this.#actionLabel;
@@ -137,6 +176,16 @@ export class ScreenHeader extends SbElement {
     parts.action.button.hidden = this.#actionLabel === "";
     parts.action.button.setAttribute("aria-label", this.#actionLabel);
     parts.action.glyph.textContent = this.#actionLabel;
+
+    // The secondary text action is attached only while it has a word: a
+    // header without one keeps the four-slot anatomy of the master.
+    if (this.#linkLabel === "") {
+      parts.link.remove();
+    } else {
+      parts.link.textContent = this.#linkLabel;
+      parts.link.setAttribute("aria-label", this.#linkLabel);
+      if (parts.link.parentElement !== this) this.insertBefore(parts.link, parts.action.button);
+    }
   }
 
   private ensureParts(): ScreenHeaderParts {
@@ -166,18 +215,27 @@ export class ScreenHeader extends SbElement {
     );
     action.button.addEventListener("click", this.onAction);
 
+    const link = document.createElement("button");
+    link.type = "button";
+    link.className = "sb-screen-header__link";
+    link.addEventListener("click", this.onLink);
+
     const menuSlot = document.createElement("div");
     menuSlot.className = "sb-screen-header__menu-slot";
     const menu = document.createElement("sb-menu-button") as MenuButton;
     menuSlot.replaceChildren(menu);
 
     this.replaceChildren(back.button, titles, action.button, menuSlot);
-    this.#parts = { back, title, subtitle, action, menu };
+    this.#parts = { back, title, subtitle, link, action, menu };
     return this.#parts;
   }
 
   private readonly onBack = (): void => {
     this.emit("sb-action", { name: BACK_ACTION });
+  };
+
+  private readonly onLink = (): void => {
+    this.emit("sb-action", { name: this.#linkName });
   };
 
   private readonly onAction = (): void => {

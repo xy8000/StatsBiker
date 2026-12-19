@@ -1141,7 +1141,9 @@ describe("L12 History wide table (UI-26)", () => {
     expect(actions).toContainEqual({
       name: HISTORY_ACTIONS.openRide,
       route: "detail",
-      rideId: "ride-dec-02"
+      rideId: "ride-dec-02",
+      // The duplicate ids travel on to L11 so a merged ride names both sources (UI-27).
+      mergedFrom: ["ride-dup-2"]
     });
 
     // Q36 = b: no duplicate dialog and none of its actions exist in v0.2.

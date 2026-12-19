@@ -17,6 +17,12 @@
 //     window switch (the summary never changes its x-range and shows no
 //     notices). Built by `summaryGraphScene`; the screen feeds the decimated
 //     `SummaryDto.graph.points` in as `samples`.
+//   - `detail` — the L11 Ride details graph (UI-27, DATA-04): the same
+//     whole-ride scene as `summary` at 1152 x 520 with the **hover cursor
+//     enabled** (uPlot draws the vertical hairline the athlete reads the ride
+//     with), still exactly two axes on one time axis, power from 0 W and heart
+//     rate over its observed range, no cadence trace, no legend. Built by
+//     `detailGraphScene`; the RideDetail screen feeds `SummaryDto.graph`.
 //
 // What the plot is (LIVE-02, LIVE-03, style-guide §13):
 //   - exactly two y-axes on one time axis: left `Power (W)` starting at 0 W
@@ -98,6 +104,9 @@ export const ROLLING_WINDOW_S = 600;
 
 /** The plot height of the L03 graph inside the 428 px chart card. */
 export const RIDE_GRAPH_HEIGHT = 340;
+
+/** The L11 Ride details graph height (laptop-screens.md L11: chart 1152 x 520). */
+export const DETAIL_GRAPH_HEIGHT = 520;
 
 /** Fallback plot width for a container without layout (happy-dom). */
 export const RIDE_GRAPH_FALLBACK_WIDTH = 904;
@@ -495,8 +504,8 @@ export function liveGraphScene(input: LiveGraphInput, width: number): LiveGraphS
   return { options, data, range, runCount: runs.length };
 }
 
-/** The two faces of <sb-ride-graph>: the L03 live graph and the L04 summary graph (UI-21). */
-export type RideGraphVariant = "live" | "summary";
+/** The three faces of <sb-ride-graph>: L03 live, L04 summary and L11 detail (UI-27). */
+export type RideGraphVariant = "live" | "summary" | "detail";
 
 /**
  * The summary graph's whole-ride x-range (UI-21): 0:00 to the recorded
@@ -532,6 +541,26 @@ export interface SummaryGraphInput {
  * its trace are dropped).
  */
 export function summaryGraphScene(input: SummaryGraphInput, width: number): LiveGraphScene {
+  return wholeRideGraphScene(input, width, RIDE_GRAPH_HEIGHT, false);
+}
+
+/**
+ * Build the uPlot options and aligned data of the L11 Ride details graph
+ * (UI-27, DATA-04): the whole-ride two-axis scene of `summaryGraphScene` at
+ * 1152 x 520 with the hover cursor enabled (options.cursor.show = true). The
+ * cursor is the one interaction the frame draws on the chart; no legend, no
+ * plan fill, no third axis and no cadence series exist in either variant.
+ */
+export function detailGraphScene(input: SummaryGraphInput, width: number): LiveGraphScene {
+  return wholeRideGraphScene(input, width, DETAIL_GRAPH_HEIGHT, true);
+}
+
+function wholeRideGraphScene(
+  input: SummaryGraphInput,
+  width: number,
+  height: number,
+  cursor: boolean
+): LiveGraphScene {
   const range = summaryGraphRange(input.samples, input.totalMs);
   const maxMs = Math.round(range.maxS * 1000);
 
@@ -625,11 +654,11 @@ export function summaryGraphScene(input: SummaryGraphInput, width: number): Live
 
   const options: PlotOptions = {
     width: Math.max(1, Math.floor(width)),
-    height: RIDE_GRAPH_HEIGHT,
+    height,
     // A right gutter for the rotated `Heart rate (bpm)` title, as on the live graph.
     padding: [8, 12, 0, 0],
     legend: { show: false },
-    cursor: { show: false },
+    cursor: { show: cursor },
     scales,
     axes,
     series
@@ -657,7 +686,10 @@ function normaliseMode(value: string | null | undefined): GraphWindowMode {
 }
 
 function normaliseVariant(value: string | null | undefined): RideGraphVariant {
-  return String(value ?? "").trim().toLowerCase() === "summary" ? "summary" : "live";
+  const word = String(value ?? "").trim().toLowerCase();
+  if (word === "summary") return "summary";
+  if (word === "detail") return "detail";
+  return "live";
 }
 
 /** The summary graph's series structure (power / heart rate present): a change rebuilds the plot. */
@@ -804,10 +836,12 @@ export class RideGraph extends SbElement {
   protected render(): void {
     this.classList.add("sb-ride-graph");
     const summary = this.#variant === "summary";
+    const detail = this.#variant === "detail";
+    const whole = summary || detail;
     this.setAttribute("data-variant", this.#variant);
     const parts = this.ensureParts();
 
-    if (summary) {
+    if (whole) {
       this.removeAttribute("data-rail");
       this.removeAttribute("data-mode");
     } else {
@@ -830,29 +864,31 @@ export class RideGraph extends SbElement {
     if (this.#appliedVariant !== this.#variant) {
       this.#appliedVariant = this.#variant;
       this.disposePlot();
-      if (summary) this.replaceChildren(parts.plot);
+      if (whole) this.replaceChildren(parts.plot);
       else this.replaceChildren(parts.band, parts.plot);
     }
 
     parts.plot.setAttribute(
       "aria-label",
-      summary ? t("screens.summary.graph.label") : t("screens.workout.wide.chartLabel")
+      whole ? t("screens.summary.graph.label") : t("screens.workout.wide.chartLabel")
     );
 
     const width =
       parts.plot.clientWidth > 0 ? Math.floor(parts.plot.clientWidth) : RIDE_GRAPH_FALLBACK_WIDTH;
-    const scene = summary
-      ? summaryGraphScene({ samples: this.#samples, totalMs: this.#totalMs }, width)
-      : liveGraphScene(
-          {
-            mode: this.#mode,
-            samples: this.#samples,
-            plan: this.#plan,
-            elapsedMs: this.#elapsedMs,
-            totalMs: this.#totalMs
-          },
-          width
-        );
+    const scene = detail
+      ? detailGraphScene({ samples: this.#samples, totalMs: this.#totalMs }, width)
+      : summary
+        ? summaryGraphScene({ samples: this.#samples, totalMs: this.#totalMs }, width)
+        : liveGraphScene(
+            {
+              mode: this.#mode,
+              samples: this.#samples,
+              plan: this.#plan,
+              elapsedMs: this.#elapsedMs,
+              totalMs: this.#totalMs
+            },
+            width
+          );
 
     // The visible x-range moves with every sample (the 10-minute window ends at
     // the newest sample), so the scale reads the current range on each redraw
@@ -863,11 +899,19 @@ export class RideGraph extends SbElement {
       options.scales.x.range = () => [this.#range.minS, this.#range.maxS];
     }
 
-    const signature = summary ? summarySeriesSignature(this.#samples) : seriesSignature(this.#plan);
-    // A summary graph with no trace yet has nothing to draw: no plot exists
+    const signature = detail
+      ? `detail:${summarySeriesSignature(this.#samples)}`
+      : summary
+        ? summarySeriesSignature(this.#samples)
+        : seriesSignature(this.#plan);
+    // A whole-ride graph with no trace yet has nothing to draw: no plot exists
     // until the first sample arrives (the screen attaches the chart only when
-    // the summary graph carries a trace at all).
+    // the graph carries a trace at all).
     if (summary && signature === "summary:") {
+      this.disposePlot();
+      return;
+    }
+    if (detail && signature === "detail:summary:") {
       this.disposePlot();
       return;
     }
@@ -878,8 +922,13 @@ export class RideGraph extends SbElement {
       this.observeResize(parts.plot);
       return;
     }
-    this.#plot.setSize(options.width ?? width, RIDE_GRAPH_HEIGHT);
+    this.#plot.setSize(options.width ?? width, this.plotHeight);
     this.#plot.setData(scene.data);
+  }
+
+  /** The canvas height of the current variant (340 live/summary, 520 detail). */
+  private get plotHeight(): number {
+    return this.#variant === "detail" ? DETAIL_GRAPH_HEIGHT : RIDE_GRAPH_HEIGHT;
   }
 
   disconnectedCallback(): void {
@@ -891,7 +940,7 @@ export class RideGraph extends SbElement {
     this.#plotResize = new ResizeObserver(() => {
       const width = target.clientWidth;
       if (width > 0 && this.#plot !== null) {
-        this.#plot.setSize(Math.floor(width), RIDE_GRAPH_HEIGHT);
+        this.#plot.setSize(Math.floor(width), this.plotHeight);
       }
     });
     this.#plotResize.observe(target);

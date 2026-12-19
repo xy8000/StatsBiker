@@ -639,10 +639,14 @@ export class ScreenHistory extends SbElement {
 
   private openWideRide(rideId: string): void {
     this.selectWideRide(rideId, false);
+    const ride = this.#dto?.rides.find((entry) => entry.rideId === rideId) ?? null;
+    const mergedFrom = Array.isArray(ride?.mergedFrom) ? ride.mergedFrom : [];
     this.emit("sb-action", {
       name: HISTORY_ACTIONS.openRide,
       route: "detail",
-      rideId
+      rideId,
+      // A merged row names both sources on the opened detail (Q36 = b, UI-27).
+      ...(mergedFrom.length === 0 ? {} : { mergedFrom })
     });
   }
 
@@ -1271,10 +1275,14 @@ export class ScreenHistory extends SbElement {
 
     const row = this.rowOf(target);
     if (row !== null) {
+      const rideId = row.getAttribute("data-ride-id");
+      const ride = this.#dto?.rides.find((entry) => entry.rideId === rideId) ?? null;
+      const mergedFrom = Array.isArray(ride?.mergedFrom) ? ride.mergedFrom : [];
       this.emit("sb-action", {
         name: HISTORY_ACTIONS.openRide,
         route: "detail",
-        rideId: row.getAttribute("data-ride-id")
+        rideId,
+        ...(mergedFrom.length === 0 ? {} : { mergedFrom })
       });
       return;
     }

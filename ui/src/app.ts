@@ -246,8 +246,14 @@ export class SbAppShell extends SbElement {
   #parts: ShellParts | null = null;
   #laptopShell: LaptopShell | null = null;
   #wideSubtitle = "";
+  #wideLinkLabel = "";
+  #wideLinkName = "";
   #wideActionLabel = "";
   #wideActionName = "";
+  // The ride the `detail` route was opened for (UI-27): the History row /
+  // L04 `Details ›` action carries the ride id (and a merged row its other
+  // sources); the screen reads it from ScreenContext.
+  #rideContext: { readonly rideId: string; readonly mergedFrom: readonly string[] } | null = null;
   #pollTimer: ReturnType<typeof setInterval> | null = null;
   #pollInFlight = false;
   #pollGeneration = 0;
@@ -285,8 +291,11 @@ export class SbAppShell extends SbElement {
     // it from history too, UI-30 from anywhere); leaving and re-entering
     // refreshes the origin.
     if (next === "settings" && isRoute(this.#route)) this.#settingsOrigin = this.#route;
+    if (this.#route === "detail" && next !== "detail") this.#rideContext = null;
     this.#route = next;
     this.#wideSubtitle = "";
+    this.#wideLinkLabel = "";
+    this.#wideLinkName = "";
     this.#wideActionLabel = "";
     this.#wideActionName = "";
     this.reflectString("route", next);
@@ -515,6 +524,8 @@ export class SbAppShell extends SbElement {
         subtitle: this.#wideSubtitle,
         activeNav: WIDE_NAV_BY_ROUTE[route] ?? WIDE_NAV_ITEM,
         back: WIDE_BACK_ROUTES.includes(route),
+        linkLabel: this.#wideLinkLabel,
+        linkName: this.#wideLinkName || undefined,
         actionLabel: this.#wideActionLabel,
         actionName: this.#wideActionName
       });
@@ -600,9 +611,20 @@ export class SbAppShell extends SbElement {
           wide: true,
           setHeader: (title, subtitle) => this.#setWideHeader(title, subtitle),
           setHeaderAction: (label, actionName) =>
-            this.#setWideHeaderAction(label, actionName)
+            this.#setWideHeaderAction(label, actionName),
+          setHeaderLink: (label, actionName) => this.#setWideHeaderLink(label, actionName),
+          ...(this.#rideContext === null
+            ? {}
+            : { rideId: this.#rideContext.rideId, mergedFrom: this.#rideContext.mergedFrom })
         }
-      : { route, navigate: (next) => this.navigate(next), wide: false };
+      : {
+          route,
+          navigate: (next) => this.navigate(next),
+          wide: false,
+          ...(this.#rideContext === null
+            ? {}
+            : { rideId: this.#rideContext.rideId, mergedFrom: this.#rideContext.mergedFrom })
+        };
     module.mount(host, ctx);
     this.#mounted = route;
     this.#mountedWide = wide;
@@ -630,6 +652,16 @@ export class SbAppShell extends SbElement {
     this.#laptopShell?.applyProps({
       actionLabel: this.#wideActionLabel,
       actionName: this.#wideActionName
+    });
+  }
+
+  /** Update the wide LaptopShell header's secondary text action (L04 `Details ›`). */
+  #setWideHeaderLink(label: string, actionName: string): void {
+    this.#wideLinkLabel = label ?? "";
+    this.#wideLinkName = actionName ?? "";
+    this.#laptopShell?.applyProps({
+      linkLabel: this.#wideLinkLabel,
+      linkName: this.#wideLinkName || undefined
     });
   }
 
@@ -935,16 +967,18 @@ export class SbAppShell extends SbElement {
   private readonly onAction = (event: Event): void => {
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== "object" || detail === null) return;
-    const { name, route, item, controlMode, mode, delta, noticeId, rideId } = detail as {
-      name?: unknown;
-      route?: unknown;
-      item?: unknown;
-      controlMode?: unknown;
-      mode?: unknown;
-      delta?: unknown;
-      noticeId?: unknown;
-      rideId?: unknown;
-    };
+    const { name, route, item, controlMode, mode, delta, noticeId, rideId, mergedFrom } =
+      detail as {
+        name?: unknown;
+        route?: unknown;
+        item?: unknown;
+        controlMode?: unknown;
+        mode?: unknown;
+        delta?: unknown;
+        noticeId?: unknown;
+        rideId?: unknown;
+        mergedFrom?: unknown;
+      };
     // The home banner's unfinished ride (DATA-01, BE-27): `Resume` carries
     // the ride id it offers; the pause-resume action of the ride screen
     // carries none, so this interception never swallows it.
@@ -1006,6 +1040,14 @@ export class SbAppShell extends SbElement {
     }
 
     if (typeof route === "string" && isRoute(route)) {
+      // The `detail` route (L11, UI-27) opens one ride: a row or `Details ›`
+      // carries its ride id (and a merged row the duplicate ids it names).
+      if (route === "detail" && unfinishedRideId !== null) {
+        const duplicates = Array.isArray(mergedFrom)
+          ? mergedFrom.filter((value): value is string => typeof value === "string")
+          : [];
+        this.#rideContext = { rideId: unfinishedRideId, mergedFrom: duplicates };
+      }
       this.navigate(route);
       return;
     }

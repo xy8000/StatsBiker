@@ -21,6 +21,10 @@
 //              visible active-bar; the shell sets `workouts` on L01).
 //   devices    rail-foot device lines, passed through to the NavRail.
 //   athlete    rail-foot athlete name, passed through to the NavRail.
+//   linkLabel    optional secondary wide header text action (L04 Summary's
+//                `Details ›`, UI-27), passed through to the ScreenHeader; ""
+//                leaves the slot unattached.
+//   linkName     the sb-action name the link action emits.
 //   actionLabel  optional wide header text action (L04 Summary's `Quit`),
 //                passed through to the ScreenHeader; "" hides it.
 //   actionName   the sb-action name the header action emits.
@@ -57,6 +61,8 @@ export class LaptopShell extends SbElement {
     "active-nav",
     "athlete",
     "back",
+    "link-label",
+    "link-name",
     "action-label",
     "action-name"
   ];
@@ -68,6 +74,8 @@ export class LaptopShell extends SbElement {
   #athlete = t("components.navRail.athlete");
   #devices: string[] | null = null;
   #back = false;
+  #linkLabel = "";
+  #linkName = "";
   #actionLabel = "";
   #actionName = "";
   #expanded = true;
@@ -144,6 +152,32 @@ export class LaptopShell extends SbElement {
     this.requestRender();
   }
 
+  /** Optional secondary wide header text action (L04 `Details ›`); "" none. */
+  get linkLabel(): string {
+    return this.#linkLabel;
+  }
+
+  set linkLabel(value: string) {
+    const next = value ?? "";
+    if (next === this.#linkLabel) return;
+    this.#linkLabel = next;
+    this.reflectString("link-label", next);
+    this.requestRender();
+  }
+
+  /** The sb-action name the wide header link action emits. */
+  get linkName(): string {
+    return this.#linkName;
+  }
+
+  set linkName(value: string) {
+    const next = value ?? "";
+    if (next === this.#linkName) return;
+    this.#linkName = next;
+    this.reflectString("link-name", next);
+    this.requestRender();
+  }
+
   /** Optional wide header text action (L04 Summary's `Quit`); "" hides it. */
   get actionLabel(): string {
     return this.#actionLabel;
@@ -211,6 +245,8 @@ export class LaptopShell extends SbElement {
       title: this.#title,
       subtitle: this.#subtitle,
       back: this.#back,
+      linkLabel: this.#linkLabel,
+      linkName: this.#linkName || undefined,
       actionLabel: this.#actionLabel,
       actionName: this.#actionName
     });

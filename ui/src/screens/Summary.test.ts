@@ -1359,6 +1359,86 @@ describe("wide L04 Summary (UI-21)", () => {
     expect(summaryGraphSpanText(3000000)).toBe("WHOLE RIDE · 00:00 – 50:00");
     expect(summaryGraphSpanText(0)).toBe("WHOLE RIDE · 00:00 – 00:00");
   });
+
+  it("reports the L04 Details link and routes it to the detail route with the ride id (UI-27)", async () => {
+    setTransport(createFixtureTransport("default"));
+    const links: Array<[string, string]> = [];
+    const screen = document.createElement("sb-screen-summary") as ScreenSummary;
+    screen.setHeaderAction = vi.fn();
+    screen.setHeaderLink = (label, actionName) => links.push([label, actionName]);
+    screen.wide = true;
+    document.body.append(screen);
+    const routed: Array<Record<string, unknown>> = [];
+    screen.addEventListener("sb-action", (event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (detail !== null && typeof detail === "object" && "route" in detail) {
+        routed.push({ ...detail });
+      }
+    });
+    screen.dto = fixtureDto();
+    await flush();
+
+    expect(links[links.length - 1]).toEqual(["Details ›", SUMMARY_ACTIONS.details]);
+
+    // The shell hands the header's link action to the screen element.
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: SUMMARY_ACTIONS.details }, bubbles: true })
+    );
+    await flush();
+    expect(routed).toEqual([
+      { name: SUMMARY_ACTIONS.details, route: "detail", rideId: fixtureDto().rideId }
+    ]);
+
+    // An unfinished ride reports no Details link and ignores the action.
+    const { screen: unfinished, routed: routedUnfinished, headerActions } =
+      await renderWideDto(withDto({ finalised: false }));
+    expect(headerActions[headerActions.length - 1]).toEqual(["", ""]);
+    const bareLinks: Array<[string, string]> = [];
+    const bare = document.createElement("sb-screen-summary") as ScreenSummary;
+    bare.setHeaderAction = vi.fn();
+    bare.setHeaderLink = (label, actionName) => bareLinks.push([label, actionName]);
+    bare.wide = true;
+    document.body.append(bare);
+    bare.dto = withDto({ finalised: false });
+    await flush();
+    expect(bareLinks[bareLinks.length - 1]).toEqual(["", ""]);
+    unfinished.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: SUMMARY_ACTIONS.details }, bubbles: true })
+    );
+    await flush();
+    expect(routedUnfinished).toEqual([]);
+  });
+
+  it("renders no HR-zone time block on the summary in either mode (Q35 = b, UI-27)", async () => {
+    const dto = withDto({
+      hrZoneTimes: [
+        {
+          index: 1,
+          lowPercent: 50,
+          highPercent: 60,
+          lowBpm: 93,
+          highBpm: 111,
+          durationMs: 120000
+        }
+      ]
+    });
+    const { screen } = await renderWideDto(dto);
+    expect(screen.querySelector(".sb-screen-ride-detail__hr-zones")).toBeNull();
+    expect(screen.querySelector("[data-zone-index]")).toBeNull();
+    expect(screen.textContent).not.toContain("50–60 %");
+    expect(screen.textContent).not.toContain("TIME IN HEART-RATE ZONES");
+
+    // Compact 05 Summary likewise shows no HR-zone time.
+    setTransport(createFixtureTransport("default"));
+    const root = document.createElement("div");
+    document.body.append(root);
+    const compact = document.createElement("sb-screen-summary") as ScreenSummary;
+    compact.dto = dto;
+    document.body.append(compact);
+    await flush();
+    expect(compact.querySelector("[data-zone-index]")).toBeNull();
+    expect(compact.textContent).not.toContain("50–60 %");
+  });
 });
 
 describe("summary read failure", () => {
