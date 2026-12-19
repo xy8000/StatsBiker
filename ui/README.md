@@ -2033,3 +2033,158 @@ actions, neutral HR block with no power-zone token, 520 px detail plot),
 → L11), and `e2e/ride-detail.spec.ts` (wide graph box, lines, HR rows,
 actions, delete dialog, L04/History entries, compact composition, NFR-63 at
 1200/1440/1920).
+
+## 05 Summary as a past ride and the phone export entry (UI-28)
+
+`src/screens/Summary.ts` gains a **historical mode** opened from a phone
+13 History row, and the phone header gains the `⋯` overflow menu that carries
+the one export row (`menu-overlay.md`, `fixes-2026-12-19-v02-gaps.md` §2,
+DATA-03 / DATA-04 / DATA-05 entry, Q32 = c, Q35 = b). The live post-ride
+summary path is unchanged: `ride_summary`, `Quit` (header text action) and
+`Done` (the one primary) only once the ride is finalised.
+
+| Piece | What it is |
+|---|---|
+| historical read | `ScreenContext.rideId` on the compact `summary` route (`data-mode="historical"`, `data-ride-id`): `mount` reads `ride_detail { rideId }` instead of `ride_summary`; a phone History row emits `{ name: "openRide", route: "summary", rideId }` (the wide L12 row still opens L11 `detail`) |
+| blocks | the same six statistics, power-zone distribution (bar, key, ZoneRow table, SS line), interval table, compact graph, devices and sync rows — read-only, no HR-zone time block (`hrZoneTimes` is never rendered on the summary) |
+| Back | `05 Summary — past ride`: `Quit` / `Done` are gone, the header action slot is empty and the footer band holds ONE `sb-button-secondary` `Back` (132 px, the frame's secondary slot) emitting `{ name: "back", route: "history" }`; the button's own action name is `summaryBack` so the routed re-emit is the only `back` the shell sees (a bare `back` would follow the summary's `home` edge) |
+| `⋯` menu | contract `MenuButton` (label `Ride menu`) in the compact header row + the new non-contract `<sb-menu>` surface in `src/lib/menu.ts` / `menu.css`: fixed scrim (`--color-overlay-scrim`) and the 190 px card right-aligned under the slot (`inset-block-start: 66px`, `inset-inline-end: var(--grid-margin)`), `bg.raised`, `radius.md`, `elevation.2`; one native `role="menuitem"` button `Export ride · FIT`, row height at `--density-target-min`; scrim tap or Escape closes it (`MENU_CLOSE_ACTION`) |
+| export action | the row emits `{ name: "export", rideId }` — the requested `rideId` in historical mode, `dto.rideId` on the live summary; UI-29 builds the flow (native save dialog through `ipc.ts`). There is no export action on any action band and none on a History row; the `⋯` and the menu exist only on the compact finalised summary (not on the wide L04) |
+
+**Recorded conflicts / decisions**
+
+- **`⋯` beside `Quit`, not instead of it.** The drawn `05 Summary` puts the
+  `⋯` in the header action slot and `Quit` in the bottom bar; UI-15's ruling
+  made `Quit` the `ScreenHeaderPhone` text action and UI-28 keeps the live
+  path unchanged, so the header row is `ScreenHeaderPhone` + the `MenuButton`
+  at the trailing edge. In historical mode the action slot is empty and the
+  `⋯` sits at the frame's slot position.
+- **Row and card height at the NFR-63 floor.** The overlay's rows are 40 px in
+  the record; the phone row takes `--density-target-min` (56) and the 6 px
+  row radius folds onto `radius.md` (8) — no 6 px token exists. The one-row
+  card is therefore 190 x 72 at phone density (the written 190 x 56 popover
+  was the 40 px row).
+- **Menu card on the compact grid.** `inset-inline-end: var(--grid-margin)` is
+  16 px at compact (the frame's 374 right edge) and 24 px on the medium grid;
+  the vertical 66 px is the frame's slot geometry (header slot y 18 + 44 + 4).
+- **Menu is phone only.** L04 keeps `Quit`, `Details ›` and `Done`; the wide
+  summary renders no `⋯` menu (the LaptopShell header owns its menu slot).
+- **No merged-sources line on the past-ride summary.** `SummaryDto` carries no
+  merge fields and 05 has no sources block; the History row still passes its
+  `mergedFrom` through the shell but the summary does not render it (L11 does).
+
+Tests: `src/screens/Summary.test.ts` (historical read with `ride_detail` and
+not `ride_summary`, same blocks, Back routing to History with no Quit / Done,
+export with the requested ride id, no HR-zone time block, error + retry; menu
+open / one row / export / scrim / Escape / unfinished ride / wide),
+`src/lib/menu.test.ts` (closed renders nothing, card and rows, row action and
+close action, label/rows updates), `src/screens/History.test.ts` (phone row →
+`route: "summary"`), `src/app.test.ts` (phone History row → past-ride summary
+→ Back → History, ride context dropped for the live summary),
+`src/app-live.test.ts` (after `finish_ride` the live summary still shows Quit
+and Done), `tests/menu-css.test.ts` (tokens only, scrim + 190 px card, row
+floor, header row and Back width), and `e2e/summary.spec.ts` (390 px menu
+open/Escape/scrim/row, History row → past ride at 390 and 768 px with the
+layout gate).
+
+## Export flow — choice, written / failed states, Cancel / Retry (UI-29)
+
+`src/screens/ExportFlow.ts` + `ExportFlow.css` is the one shared export flow
+(DATA-05, Q32 = c, DSN-11): the laptop dialog opened from L11's `Export` and
+the phone's bottom sheet opened from 05 Summary's `⋯` row `Export ride · FIT`.
+The owner appends `<sb-export-flow>` with the `rideId` and the `layout`
+(`dialog` | `sheet`); the flow removes itself and emits
+`{ name: "exportFlowClose" }` when it closes.
+
+| Piece | What it is |
+|---|---|
+| choice read | `export_preview { rideId, format }` on open and on every FORMAT change (the preview carries the per-format `suggestedFileName`); the contents line `50:00 · 2,997 samples · 6 laps · FTP 225 W · HR max 185` (HR max omitted when null) |
+| FORMAT | the contract `SegmentedControlThree` (`cmp / segmented-3`, new module `src/components/SegmentedControlThree.ts`, baseline entry removed): FIT / TCX / CSV, FIT active, one caption per format (`FIT · primary — laps carry target power, gaps stay events`) and the action `Export FIT` / `Export TCX` / `Export CSV` |
+| destination | the state line `Native save dialog · <suggestedFileName>` (fixes-2026-12-19 §9); pressing the action first calls `pickExportDestination(suggestedFileName)`, then `exportRide(rideId, format, path)` only with a returned path — a cancelled dialog (`null`) stays in the choice state, writes nothing and is no error |
+| in flight | the action is disabled (and Cancel / ✕); no progress bar, no percentage and no `Cancel export` while writing |
+| written | success `Notice` (`FIT file written` / `47 KB · 2,997 samples`), file name, full path (`place`) and `Done`; no `Share` and no `Show in folder` |
+| failed | danger `Notice` (`Could not write the file` / one-line reason), `Nothing was written · the ride is unchanged`, `Retry` (re-opens the save dialog with the same name and format) and `Cancel`; a failed preview read uses the same state and Retry re-reads the preview |
+| compositions | `<sb-export-flow data-layout="dialog">` = 406 px centred card (Cancel + Export in the actions); `data-layout="sheet"` = 390 px bottom sheet (Cancel beside the ✕ in the header, full-width Export) — same module, same render path |
+
+**Recorded conflicts / decisions**
+
+- **`segmented-3` is the contract `SegmentedControlThree`** (358 × 40, 12/600,
+  three equal options); the baseline entry is removed. `Sheet` / `SheetShell`
+  stay pending — the card asks for one shared flow module, so the sheet
+  composition lives in `ExportFlow`, like the phone tab bar and the overflow
+  menu before it.
+- **TCX / CSV captions are not drawn in DSN-11.** The FIT caption is the
+  recorded one; the other two are set in the catalogue as
+  `TCX · legacy XML — same samples and timestamps` and
+  `CSV · one row per sample — same timestamps and values` (DATA-05's round-trip
+  wording).
+- **The phone sheet's choice state seats `Cancel` beside the ✕** (DSN-11's
+  table); the laptop dialog keeps Cancel in the action row. The failed state
+  carries `Retry` + `Cancel` in the actions on both compositions.
+- **The dialog's FORMAT track is 46 px at analysis density** (options 44) so
+  the NFR-63 layout gate holds with the dialog open; the phone sheet keeps the
+  workout density (56).
+- **The file size is whole KB** (`byteCount / 1024`, rounded, at least 1 KB):
+  the 48 213-byte fixture exports as `47 KB`.
+- **"Playwright open-state capture"** is `e2e/export-flow.spec.ts`: the wide
+  dialog and the phone sheet are opened over the fixture harness, measured
+  (406 px card / bottom-anchored 390 px sheet) and run through
+  `collectLayoutViolations`, plus the written state through the fixture
+  `export_ride` answer.
+
+Tests: `src/screens/ExportFlow.test.ts` (choice read and contents, format
+change re-reading the preview and the dialog/export payloads, cancelled
+dialog, written state, failed state with Retry re-opening the dialog, the
+in-flight disable with no progress / percentage / Cancel while writing,
+Cancel / Escape / scrim closing without writing, both compositions, the
+formatting helpers), `src/components/SegmentedControlThree.test.ts`,
+`src/screens/RideDetail.test.ts` (export opens the dialog, Cancel closes,
+re-open), `src/screens/Summary.test.ts` (⋯ row opens the sheet, Cancel
+closes), `tests/export-flow-css.test.ts` (tokens, no media query, 406 / 390
+cards, floor) and `e2e/export-flow.spec.ts`.
+
+## Minimal v0.2 Settings — athlete block, max HR and heart-rate zones (UI-30)
+
+`src/screens/Settings.ts` + `Settings.css` fills the `settings` route (Q28 = a,
+Q35 = b, ANA-12, DSN-08) with **only** the v0.2 athlete block — no
+permissions, signals, sync, backup or restore row (v0.4). Both compositions
+read `athlete_settings` once on mount and render the returned
+`AthleteSettingsDto`; the screen computes nothing (ADR-0006).
+
+| Piece | What it is |
+|---|---|
+| FTP | `Athlete` SectionLabel, the FTP control (compact: read-only `PrefRow` with `FTP · defaults to 200 W` while `ftpIsDefault`; wide: the contract `Stepper`, 150…300 W in 5 W steps, each step one `save_settings { ftpW }` patch re-rendering the answer; a failed save falls back to the stored value), the inline boundary caption `Applies from the next segment boundary` under the control (DSN-08 decision 4), and the scale (`100 % · effective FTP 225 W`) / control-mode (`ERG` / `SIM`) read-outs |
+| Max heart rate | no default (ANA-12): `not set` while `maxHrBpm` is null and no band row exists; a typed value + `Save` (or Enter) calls `save_max_hr { bpm }`; `Age · 220 − age` + `Estimate from age` calls `estimate_max_hr { age }`; the answer re-renders `185 bpm · measured` or `186 bpm · estimated` with the `±10–12 bpm typical — an estimate is stored as an estimate` note; an invalid entry shows an inline message and sends no command |
+| Heart-rate zones | the `Heart-rate zones` SectionLabel and the five bands from `hrZones`: compact as the contract `HrZoneRow` rows (`cmp / hr-zone-row`, 358 × 44, neutral 4 × 14 chip, `Z1` … `Z5`, bpm range, `50–60 %` … `90–100 %`), wide as the L07 table (`Zone` / `% max HR` / `BPM`); an empty `hrZones` shows the `Set a max heart rate to see the five heart-rate zones.` caption instead |
+
+**Recorded decisions**
+
+- **`HrZoneRow` is the contract `cmp / hr-zone-row`** (baseline entry removed).
+  Its palette is the neutral `color.text.primary` / `color.text.secondary` only —
+  no `zone-z*` token anywhere: ANA-12 forbids the power and HR models sharing a
+  palette meaning (Q35 = b).
+- **One band definition (Q35 = b).** `hrBandTag`, `hrBandPercentRange` and
+  `hrBandBpmRange` live in `src/components/HrZoneRow.ts`; L11's HR-zone time
+  block (UI-27, `RideDetail.ts`) imports the same two range formatters instead
+  of its own copies. Settings shows no per-ride times.
+- **`AthleteSettingsDto` carries no FTP bounds** (`ftpMinW` / `ftpMaxW` are on
+  `PreRideDto`): the wide stepper uses sb-domain's `FTP_MIN_W` / `FTP_MAX_W`
+  (150 / 300) as local exports, recorded for a follow-up card.
+- **`save_settings` answers the rebuilt `PreRideDto`** (not a settings DTO), so
+  Settings merges `ftpW` / `ftpIsDefault` / `startScalePercent` /
+  `effectiveFtpW` from that answer into its DTO.
+- **The `settings` placeholder stylesheet went with this card**: the last
+  placeholder route is filled, `screens/placeholder.ts` / `.css` are deleted and
+  `tests/nav-css.test.ts` now checks the tab bar stylesheet alone.
+- **No `MAX HR` row on 03 Pre-ride check** (Q19) still holds — settings is the
+  only edit surface besides the laptop FTP stepper.
+
+Tests: `src/components/HrZoneRow.test.ts` (master regions, catalogue defaults,
+attribute/property reflection, cleared cells, neutral-chip stylesheet
+contract), `src/screens/Settings.test.ts` (fresh store `not set` + empty zones
++ enabled estimate, `save_max_hr` and `estimate_max_hr` payloads and
+re-renders, invalid entry, refusal message, wide stepper through
+`save_settings` with the failure fallback, wide band table, one stored value on
+both compositions, error/Retry, lifecycle, no v0.4 row) and
+`e2e/settings.spec.ts` (compact 390 and wide 1200 / 1440 / 1920 with the
+NFR-63 layout gate, plus the six-width gate in `e2e/smoke.spec.ts`).

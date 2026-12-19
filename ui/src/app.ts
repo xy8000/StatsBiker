@@ -250,10 +250,14 @@ export class SbAppShell extends SbElement {
   #wideLinkName = "";
   #wideActionLabel = "";
   #wideActionName = "";
-  // The ride the `detail` route was opened for (UI-27): the History row /
-  // L04 `Details ›` action carries the ride id (and a merged row its other
-  // sources); the screen reads it from ScreenContext.
-  #rideContext: { readonly rideId: string; readonly mergedFrom: readonly string[] } | null = null;
+  // The ride the `detail` (L11) or `summary` (05 Summary — past ride, UI-28)
+  // route was opened for: the History row action carries the ride id (and a
+  // merged row its other sources); the screen reads it from ScreenContext.
+  #rideContext: {
+    readonly route: RouteName;
+    readonly rideId: string;
+    readonly mergedFrom: readonly string[];
+  } | null = null;
   #pollTimer: ReturnType<typeof setInterval> | null = null;
   #pollInFlight = false;
   #pollGeneration = 0;
@@ -291,7 +295,12 @@ export class SbAppShell extends SbElement {
     // it from history too, UI-30 from anywhere); leaving and re-entering
     // refreshes the origin.
     if (next === "settings" && isRoute(this.#route)) this.#settingsOrigin = this.#route;
-    if (this.#route === "detail" && next !== "detail") this.#rideContext = null;
+    // The opened ride belongs to one route (L11 detail or the past-ride
+    // summary): leaving that route drops it so the live summary never
+    // inherits a ride id (UI-27, UI-28).
+    if (this.#rideContext !== null && next !== this.#rideContext.route) {
+      this.#rideContext = null;
+    }
     this.#route = next;
     this.#wideSubtitle = "";
     this.#wideLinkLabel = "";
@@ -1040,13 +1049,14 @@ export class SbAppShell extends SbElement {
     }
 
     if (typeof route === "string" && isRoute(route)) {
-      // The `detail` route (L11, UI-27) opens one ride: a row or `Details ›`
-      // carries its ride id (and a merged row the duplicate ids it names).
-      if (route === "detail" && unfinishedRideId !== null) {
+      // The `detail` route (L11, UI-27) and the `summary` route opened from a
+      // History row (05 Summary — past ride, UI-28) each open one ride: the
+      // action carries its ride id (a merged row also the duplicate ids).
+      if ((route === "detail" || route === "summary") && unfinishedRideId !== null) {
         const duplicates = Array.isArray(mergedFrom)
           ? mergedFrom.filter((value): value is string => typeof value === "string")
           : [];
-        this.#rideContext = { rideId: unfinishedRideId, mergedFrom: duplicates };
+        this.#rideContext = { route, rideId: unfinishedRideId, mergedFrom: duplicates };
       }
       this.navigate(route);
       return;

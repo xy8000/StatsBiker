@@ -1,0 +1,201 @@
+/* <sb-export-flow> — the export flow (UI-29, DSN-11, Q32 = c).
+ *
+ * One surface, two compositions: `data-layout="dialog"` is the laptop dialog
+ * (a 406 px card centred on the dialog family's scrim, bg.raised, radius.lg,
+ * 1 px border.subtle, elevation.2) and `data-layout="sheet"` is the phone's
+ * bottom sheet (a full-width card capped at the 390 px frame, anchored at the
+ * bottom). Both keep the DSN-11 order: title + close (and the phone's Cancel),
+ * contents line, FORMAT label, three-segment control, caption, native save
+ * dialog line, rule, actions.
+ *
+ * Both hosts are fixed overlays out of the document flow (NFR-27: nothing
+ * behind moves when the flow opens). The 406 / 390 widths are the contract
+ * card boxes; the 2 px focus ring comes from base.css. No width media query —
+ * the layout is chosen by the screen that opens the flow.
+ */
+
+.sb-export-flow {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  box-sizing: border-box;
+  padding: var(--space-4);
+  align-items: center;
+  justify-content: center;
+}
+
+.sb-export-flow[data-layout="sheet"] {
+  padding: 0;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.sb-export-flow[hidden],
+.sb-export-flow [hidden] {
+  display: none;
+}
+
+.sb-export-flow__scrim {
+  position: absolute;
+  inset: 0;
+  background-color: var(--color-overlay-scrim);
+}
+
+.sb-export-flow__card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  max-inline-size: 406px;
+  max-block-size: 100%;
+  overflow-y: auto;
+  padding: var(--space-5);
+  background-color: var(--color-bg-raised);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--elevation-2);
+}
+
+.sb-export-flow[data-layout="sheet"] .sb-export-flow__card {
+  max-inline-size: 390px;
+  padding: var(--space-4) var(--space-4) var(--space-5);
+  border-end-start-radius: var(--radius-none);
+  border-end-end-radius: var(--radius-none);
+}
+
+.sb-export-flow__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-export-flow__title {
+  margin: 0;
+  /* type.title.section 18/600, the dialog title step. */
+  font-size: var(--type-title-section);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-export-flow__header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: 0 0 auto;
+}
+
+.sb-export-flow__header-cancel,
+.sb-export-flow__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--density-target-min);
+  min-block-size: var(--density-target-min);
+  padding-inline: var(--space-2);
+  background-color: transparent;
+  border: 0;
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.sb-export-flow__header-cancel {
+  /* type.body.small 13/600. */
+  font-size: var(--type-body-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+}
+
+.sb-export-flow__close {
+  /* The master's ✕ glyph at 15/400. */
+  font-size: var(--type-body);
+  font-weight: 400;
+  line-height: 1.3334;
+}
+
+.sb-export-flow__header-cancel:disabled,
+.sb-export-flow__close:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.sb-export-flow__contents,
+.sb-export-flow__caption,
+.sb-export-flow__destination,
+.sb-export-flow__reassurance,
+.sb-export-flow__file-name,
+.sb-export-flow__place {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.sb-export-flow__contents,
+.sb-export-flow__caption,
+.sb-export-flow__destination,
+.sb-export-flow__reassurance {
+  /* type.caption 11/400. */
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.3334;
+  color: var(--color-text-secondary);
+}
+
+.sb-export-flow__file-name {
+  font-size: var(--type-body-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+}
+
+.sb-export-flow__place {
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.3334;
+  color: var(--color-text-secondary);
+}
+
+.sb-export-flow__format-label {
+  margin-block-start: var(--space-1);
+}
+
+/* The three-segment FORMAT track reaches the NFR-63 floor in the dialog
+ * (analysis density: the master's 40 px track raised so the 1 px borders
+ * leave the 44 px options). The phone sheet keeps the workout density. */
+.sb-export-flow[data-layout="dialog"] .sb-export-flow__format {
+  min-block-size: calc(var(--density-target-min) + 2px);
+}
+
+.sb-export-flow__rule {
+  inline-size: 100%;
+  block-size: 1px;
+  background-color: var(--color-border-subtle);
+}
+
+.sb-export-flow__actions {
+  display: flex;
+  gap: var(--space-3);
+  margin-block-start: var(--space-2);
+}
+
+.sb-export-flow__actions > sb-button-primary,
+.sb-export-flow__actions > sb-button-secondary {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  min-block-size: var(--density-target-min);
+}
+
+.sb-export-flow[data-layout="sheet"] .sb-export-flow__actions {
+  flex-direction: column;
+}
+
+.sb-export-flow__notice {
+  display: block;
+}

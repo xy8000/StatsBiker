@@ -195,6 +195,15 @@ export const strings = {
       erg: "ERG",
       sim: "SIM"
     },
+    // cmp / segmented-3 — the three-option master's sample labels
+    // (Off / Download / Two-way) and its accessible group name (UI-29's
+    // FORMAT control overrides all three).
+    segmentedControlThree: {
+      label: "Options",
+      first: "Off",
+      second: "Download",
+      third: "Two-way"
+    },
     // cmp / device-row — the master's sample name, meta line and state word.
     deviceRow: {
       name: "Wahoo Kickr V5",
@@ -312,6 +321,21 @@ export const strings = {
       name: "Z1 Active recovery",
       time: "05:00",
       pct: "10 %"
+    },
+    // cmp / hr-zone-row — the heart-rate band rows of Settings (UI-30, ANA-12,
+    // Q35 = b, DSN-08). The master's sample band is Z1 / 50–60 % /
+    // 93–111 bpm; `name` is the band tag (the screen overrides it to the
+    // DTO's `index` so the percent is not printed twice), `range` the bpm
+    // range and `pct` the percent range. The three suffixes are the one band
+    // formatter both Settings and L11's HR-zone time block use.
+    hrZoneRow: {
+      tagPrefix: "Z",
+      enDash: "–",
+      percentSuffix: " %",
+      bpmSuffix: " bpm",
+      name: "Z1",
+      range: "93–111 bpm",
+      pct: "50–60 %"
     },
     // cmp / zone-legend-item — the chart key of the zone colours (UI-15): the
     // master's label sample is the placeholder `Z1 Recovery`; the canonical
@@ -614,6 +638,16 @@ export const strings = {
       title: "Ride complete",
       done: "Done",
       quit: "Quit",
+      // Historical mode's one control (UI-28, `05 Summary — past ride`): the
+      // bottom band's secondary slot relabelled Back, routing to 13 History.
+      back: "Back",
+      // The phone header's `⋯` overflow menu (UI-28, menu-overlay.md): the
+      // surface's accessible name and its one row, the phone's export entry
+      // (DATA-05, Q32 = c; UI-29 builds the flow the row opens).
+      menu: {
+        label: "Ride menu",
+        export: "Export ride · FIT"
+      },
       // The two block overlines (SectionLabel uppercases them).
       zonesLabel: "Zones",
       intervalsLabel: "Intervals",
@@ -892,10 +926,92 @@ export const strings = {
         }
       }
     },
+    // The export flow (UI-29, DATA-05, Q32 = c, DSN-11): the shared dialog
+    // (L11) and bottom sheet (05 Summary) — the contents line, the three
+    // formats with their one caption each, the native save dialog state line,
+    // and the written / failed states. No progress percentage and no Cancel
+    // while writing; no Share and no Show in folder.
+    exportFlow: {
+      title: "Export ride",
+      close: "Close",
+      formatLabel: "Format",
+      format: {
+        fit: "FIT",
+        tcx: "TCX",
+        csv: "CSV"
+      },
+      caption: {
+        fit: "FIT · primary — laps carry target power, gaps stay events",
+        tcx: "TCX · legacy XML — same samples and timestamps",
+        csv: "CSV · one row per sample — same timestamps and values"
+      },
+      destination: "Native save dialog",
+      exportAction: "Export",
+      dot: " · ",
+      samples: "samples",
+      laps: "laps",
+      ftp: "FTP",
+      hrMax: "HR max",
+      watts: " W",
+      fileWritten: "file written",
+      done: "Done",
+      failed: {
+        title: "Could not write the file",
+        reassurance: "Nothing was written · the ride is unchanged",
+        retry: "Retry",
+        cancel: "Cancel"
+      }
+    },
     // Minimal v0.2 Settings (UI-30, UI-31, Q28 = a): the screen title of the
-    // `settings` route.
+    // `settings` route and the athlete block — the FTP / scale / control-mode
+    // read-outs, the boundary caption, max HR (no default: `not set` until
+    // entered) with the measured entry, the age estimate and its deviation
+    // note, and the five heart-rate bands (ANA-12, Q35 = b, DSN-08). No
+    // permissions, signals, sync, backup or restore row (v0.4).
     settings: {
-      title: "Settings"
+      title: "Settings",
+      athlete: {
+        section: "Athlete",
+        ftp: "FTP",
+        // WKT-16: the FTP row names the 200 W default while ftpIsDefault.
+        defaultsTo: "defaults to",
+        scale: "Scale",
+        effectiveFtp: "effective FTP",
+        // WKT-17: the remembered control mode word of the athlete block.
+        controlMode: "Control mode",
+        modeErg: "ERG",
+        modeSim: "SIM",
+        // DSN-08 decision 4: the inline boundary caption under the FTP control.
+        boundary: "Applies from the next segment boundary",
+        saveFailed: "Could not save the setting",
+        maxHr: {
+          label: "Max heart rate",
+          notSet: "not set",
+          unit: "bpm",
+          source: {
+            measured: "measured",
+            estimated: "estimated"
+          },
+          // The ±10–12 bpm pair is sb-domain's MAX_HR_TYPICAL_DEVIATION (BE-30,
+          // ANA-12); the DTO carries no numbers, so the copy states them.
+          estimateNote: "±10–12 bpm typical — an estimate is stored as an estimate",
+          measuredLabel: "Type a measured value",
+          measuredAria: "Max heart rate in bpm",
+          ageLabel: "Age",
+          ageHint: "220 − age",
+          ageAria: "Age in years",
+          estimate: "Estimate from age",
+          invalidBpm: "Enter the max heart rate in whole bpm.",
+          invalidAge: "Enter the age in whole years."
+        },
+        zones: {
+          section: "Heart-rate zones",
+          empty: "Set a max heart rate to see the five heart-rate zones.",
+          columnZone: "Zone",
+          columnPercent: "% max HR",
+          columnBpm: "BPM"
+        }
+      }
     }
   }
 } as const;

@@ -33,9 +33,24 @@
   display: none;
 }
 
+/* The compact header row (UI-28): the contract ScreenHeaderPhone followed by
+ * the `⋯` MenuButton of the phone overflow menu; the menu surface itself is
+ * `ui/src/lib/menu.ts` (position: fixed, no flow space). */
 .sb-screen-summary__header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   padding-block-start: var(--space-4);
   padding-inline: var(--grid-margin);
+}
+
+.sb-screen-summary__header > sb-screen-header-phone {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.sb-screen-summary__header > sb-menu-button {
+  flex: 0 0 auto;
 }
 
 .sb-screen-summary__body {
@@ -228,6 +243,13 @@
 
 .sb-screen-summary__footer > sb-button-primary {
   inline-size: 100%;
+}
+
+/* Historical mode's one control (UI-28): `05 Summary — past ride` keeps the
+ * bottom band's secondary slot — Back at the left, 132 px in the 390 frame —
+ * with the primary slot hidden. */
+.sb-screen-summary__footer > sb-button-secondary {
+  inline-size: 132px;
 }
 
 .sb-screen-summary__error {

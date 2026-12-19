@@ -24,9 +24,11 @@
 //   - the two empty states: `No rides match` + `Clear filters` when a filter
 //     hides every ride, `No rides yet` when the unfiltered read (`All`, no
 //     template) is empty;
-//   - the row tap opens the ride: `sb-action { name: "openRide", route:
-//     "detail", rideId }` (the shell routes `detail`, the history detail
-//     route; UI-27 fills L11 and UI-28 the past-ride summary);
+//   - the row tap opens the ride: on the phone that is 05 Summary in
+//     historical mode (UI-28): `sb-action { name: "openRide", route:
+//     "summary", rideId }` — the shell keeps the ride id and the summary
+//     reads `ride_detail`; the wide L12 row opens L11 instead (`route:
+//     "detail"`, UI-27);
 //   - the row action sheet (`DSN-06 · Ride actions — phone`, `cmp / sheet`:
 //     `This ride`, the ride's identity line, `Delete…` as its one row) and,
 //     behind it, the explicit destructive `DialogDanger` confirmation whose
@@ -638,6 +640,8 @@ export class ScreenHistory extends SbElement {
   }
 
   private openWideRide(rideId: string): void {
+    // L12 opens L11 Ride details (UI-27); the phone's past-ride summary is
+    // the compact row's target (UI-28).
     this.selectWideRide(rideId, false);
     const ride = this.#dto?.rides.find((entry) => entry.rideId === rideId) ?? null;
     const mergedFrom = Array.isArray(ride?.mergedFrom) ? ride.mergedFrom : [];
@@ -1278,9 +1282,10 @@ export class ScreenHistory extends SbElement {
       const rideId = row.getAttribute("data-ride-id");
       const ride = this.#dto?.rides.find((entry) => entry.rideId === rideId) ?? null;
       const mergedFrom = Array.isArray(ride?.mergedFrom) ? ride.mergedFrom : [];
+      // The phone has no L11: a row opens 05 Summary as a past ride (UI-28).
       this.emit("sb-action", {
         name: HISTORY_ACTIONS.openRide,
-        route: "detail",
+        route: "summary",
         rideId,
         ...(mergedFrom.length === 0 ? {} : { mergedFrom })
       });

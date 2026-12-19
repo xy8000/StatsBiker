@@ -512,7 +512,7 @@ describe("history empty states", () => {
 });
 
 describe("history row tap and action sheet", () => {
-  it("opens the detail route with the ride id on a row tap", async () => {
+  it("opens the past-ride summary route with the ride id on a phone row tap (UI-28)", async () => {
     setTransport(historyTransport(historyDto()).transport);
     const { screen, actions } = mountHistory();
     await flush();
@@ -520,9 +520,10 @@ describe("history row tap and action sheet", () => {
     click(rows(screen)[1] ?? null);
     await flush();
 
+    // The phone has no L11: a row opens 05 Summary in historical mode.
     expect(actions).toContainEqual({
       name: HISTORY_ACTIONS.openRide,
-      route: "detail",
+      route: "summary",
       rideId: "ride-dec-01"
     });
   });

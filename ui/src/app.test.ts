@@ -292,6 +292,54 @@ describe("app shell routes", () => {
     expect(shell.route).toBe("home");
   });
 
+  it("opens 05 Summary as a past ride from a phone History row and returns to History (UI-28)", async () => {
+    const { calls, transport } = spyTransport();
+    setTransport(transport);
+    const shell = createShell({ route: "history" });
+    await flush();
+    await flush();
+
+    const row = shell.querySelector<HTMLElement>(".sb-screen-history__row[data-ride-id]");
+    expect(row).not.toBeNull();
+    const rideId = row?.getAttribute("data-ride-id") ?? "";
+    expect(rideId).not.toBe("");
+    click(row);
+    await flush();
+    await flush();
+    await flush();
+
+    expect(shell.route).toBe("summary");
+    const past = shell.querySelector("sb-screen-summary");
+    expect(past?.getAttribute("data-mode")).toBe("historical");
+    expect(past?.getAttribute("data-ride-id")).toBe(rideId);
+    expect(past?.getAttribute("data-route")).toBe("summary");
+    expect(calls).toContain("ride_detail");
+    expect(calls).not.toContain("ride_summary");
+    // No Quit / Done band on the past ride: Back is the one control.
+    expect(past?.querySelector("sb-button-primary")).toBeNull();
+    expect(past?.querySelector("sb-button-secondary")?.textContent?.trim()).toBe("Back");
+
+    click(past?.querySelector("sb-button-secondary") ?? null);
+    await flush();
+    await flush();
+    expect(shell.route).toBe("history");
+    expect(shell.querySelector("sb-screen-history")).not.toBeNull();
+
+    // The live summary keeps reading ride_summary: the ride context is
+    // dropped when the past-ride route is left.
+    const before = calls.length;
+    shell.navigate("summary");
+    await flush();
+    await flush();
+    const live = shell.querySelector("sb-screen-summary");
+    expect(live?.getAttribute("data-mode")).toBe("live");
+    expect(live?.querySelector("sb-button-primary")?.textContent?.trim()).toBe("Done");
+    expect(calls.slice(before)).toContain("ride_summary");
+    expect(calls.slice(before)).not.toContain("ride_detail");
+    shell.remove();
+    await flush();
+  });
+
   it("renders the phone tab bar on Home (home active) and History (history active)", async () => {
     const homeShell = createShell({ fixture: "default" });
     await flush();

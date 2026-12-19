@@ -334,6 +334,36 @@ describe("RideDetail screen (UI-27)", () => {
     expect(screen.querySelector("sb-dialog-danger")).toBeNull();
   });
 
+  it("opens the export flow dialog for the ride and closes it without writing (UI-29)", async () => {
+    const { screen, calls } = mountScreen({ rideId: "ride-7f3a", wide: true });
+    await flush();
+
+    click(screen.querySelector(".sb-screen-ride-detail__export"));
+    await flush();
+
+    const flow = screen.querySelector("sb-export-flow");
+    expect(flow).not.toBeNull();
+    expect(flow?.getAttribute("data-layout")).toBe("dialog");
+    expect(flow?.querySelector(".sb-export-flow__title")?.textContent).toBe("Export ride");
+    expect(flow?.querySelector(".sb-export-flow__contents")?.textContent).toBe(
+      "50:00 · 2,997 samples · 6 laps · FTP 225 W · HR max 185"
+    );
+    expect(calls.find((call) => call.command === "export_preview")?.args).toEqual({
+      rideId: "ride-7f3a",
+      format: "fit"
+    });
+
+    click(flow?.querySelector(".sb-export-flow__cancel"));
+    await flush();
+    expect(screen.querySelector("sb-export-flow")).toBeNull();
+    expect(calls.some((call) => call.command === "pick_export_destination")).toBe(false);
+
+    // Re-opening appends a fresh flow.
+    click(screen.querySelector(".sb-screen-ride-detail__export"));
+    await flush();
+    expect(screen.querySelector("sb-export-flow")).not.toBeNull();
+  });
+
   it("deletes only on the confirmation and routes back to History", async () => {
     const { screen, own, calls } = mountScreen({ rideId: "ride-7f3a" });
     await flush();
@@ -378,6 +408,73 @@ describe("RideDetail screen (UI-27)", () => {
     expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
     expect(screen.querySelector(".sb-screen-ride-detail__body")).not.toBeNull();
     expect(screen.querySelector("sb-ride-graph")?.getAttribute("data-variant")).toBe("detail");
+  });
+
+  it("renders the no-rides empty state and the wide header when a direct mount finds no ride", async () => {
+    const fixture = createFixtureTransport("default");
+    setTransport((command, args) =>
+      command === "ride_history" ? Promise.resolve({ rides: [] }) : fixture(command, args)
+    );
+    const root = document.createElement("div");
+    document.body.append(root);
+    const setHeader = vi.fn();
+    RideDetail.mount(root, { route: "detail", navigate: vi.fn(), wide: true, setHeader });
+    const screen = root.querySelector("sb-screen-ride-detail") as ScreenRideDetail;
+    await flush();
+
+    expect(screen.noRides).toBe(true);
+    const empty = screen.querySelector("sb-empty-state");
+    expect(empty?.getAttribute("title")).toBe(t("screens.rideDetail.empty.noRides.title"));
+    expect(empty?.getAttribute("body")).toBe(t("screens.rideDetail.empty.noRides.body"));
+    expect(empty?.querySelector<HTMLButtonElement>(".sb-empty-state__action")?.hidden).toBe(true);
+    expect(setHeader).toHaveBeenCalledWith(t("screens.rideDetail.title"), "");
+  });
+
+  it("re-reads the ride when the error state's Retry action fires", async () => {
+    const fixture = createFixtureTransport("default");
+    let detailCalls = 0;
+    const transport: Transport = (command, args) => {
+      if (command === "ride_detail") {
+        detailCalls += 1;
+        if (detailCalls === 1) {
+          return Promise.reject({ message: "ride not found", retryable: true });
+        }
+      }
+      return fixture(command, args);
+    };
+    setTransport(transport);
+    const root = document.createElement("div");
+    document.body.append(root);
+    RideDetail.mount(root, { route: "detail", navigate: vi.fn(), rideId: "ride-7f3a" });
+    const screen = root.querySelector("sb-screen-ride-detail") as ScreenRideDetail;
+    await flush();
+    expect(screen.error?.message).toBe("ride not found");
+
+    click(screen.querySelector(".sb-empty-state__action"));
+    await flush();
+
+    expect(detailCalls).toBe(2);
+    expect(screen.error).toBeNull();
+    expect(screen.dto?.rideId).toBe("ride-7f3a");
+  });
+
+  it("accepts a dto through update() and ignores one after unmount()", async () => {
+    const { screen } = mountScreen({ rideId: "ride-7f3a" });
+    await flush();
+
+    RideDetail.update(withDto({ rideId: "ride-7f3a", workoutName: "Updated plan" }));
+    await flush();
+    expect(screen.dto?.workoutName).toBe("Updated plan");
+
+    RideDetail.update("not a dto");
+    await flush();
+    expect(screen.dto?.workoutName).toBe("Updated plan");
+
+    RideDetail.unmount();
+    RideDetail.update({ rideId: "ride-after-unmount" });
+    await flush();
+    expect(screen.dto?.rideId).toBe("ride-7f3a");
+    expect(document.body.querySelector("sb-screen-ride-detail")).toBeNull();
   });
 });
 

@@ -480,6 +480,16 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     expect(shell.querySelector("sb-screen-summary")?.textContent).toContain(
       t("screens.summary.title")
     );
+    // The live post-ride summary keeps Quit (header text action) and Done (the
+    // one primary) — only the finalised ride has them (PLT-16, UI-28).
+    const quit = shell.querySelector<HTMLButtonElement>(
+      "sb-screen-summary sb-screen-header-phone .sb-screen-header-phone__action"
+    );
+    expect(quit?.hidden).toBe(false);
+    expect(quit?.getAttribute("aria-label")).toBe("Quit");
+    expect(shell.querySelector("sb-screen-summary sb-button-primary")?.textContent?.trim()).toBe(
+      "Done"
+    );
     click(shell.querySelector("sb-screen-summary sb-button-primary"));
     await flush();
     expect(shell.querySelector("sb-screen-summary")).toBeNull();
