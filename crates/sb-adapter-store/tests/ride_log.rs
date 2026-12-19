@@ -373,7 +373,7 @@ fn recorded_rides_refuse_update_and_delete() {
         );
         let message = result.unwrap_err().to_string();
         assert!(
-            message.contains("insert-only"),
+            message.contains("ADR-0004"),
             "{sql}: the error names the append-only rule: {message}"
         );
     }
@@ -449,8 +449,8 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 16,
-        "migrations 1 to 16 are recorded in user_version"
+        version, 18,
+        "migrations 1 to 18 are recorded in user_version"
     );
 
     let expected_headers = [
@@ -526,6 +526,11 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
         ("zone_index", "INTEGER"),
         ("duration_ms", "INTEGER"),
     ];
+    let expected_merges = [
+        ("ride_id", "TEXT"),
+        ("merged_into", "TEXT"),
+        ("merged_at_ms", "INTEGER"),
+    ];
     for (table, expected) in [
         ("ride_headers", &expected_headers[..]),
         ("ride_samples", &expected_samples[..]),
@@ -534,6 +539,7 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
         ("ride_plans", &expected_plans[..]),
         ("ride_plan_blocks", &expected_plan_blocks[..]),
         ("ride_hr_zone_times", &expected_hr_zone_times[..]),
+        ("ride_merges", &expected_merges[..]),
     ] {
         let mut stmt = raw.prepare(&format!("PRAGMA table_info({table})")).unwrap();
         let columns: Vec<(String, String)> = stmt
@@ -792,7 +798,7 @@ fn migration_3_widens_the_check_and_preserves_rows_index_and_triggers() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 16,
+        version, 18,
         "the migration-2 database was carried past 3 to the current schema"
     );
     let index: i64 = raw
@@ -829,7 +835,7 @@ fn migration_3_widens_the_check_and_preserves_rows_index_and_triggers() {
             [ride.as_str()],
         )
         .expect_err("mutation must still be refused");
-    assert!(err.to_string().contains("insert-only"), "{err}");
+    assert!(err.to_string().contains("ADR-0004"), "{err}");
     // The next AUTOINCREMENT row continues past the copied ids.
     let next_id: i64 = raw
         .query_row(
@@ -907,7 +913,7 @@ fn migration_4_adds_the_speed_column_and_keeps_existing_rows() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 16);
+    assert_eq!(version, 18);
     let err = raw
         .execute(
             "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, speed_kmh) \
@@ -922,7 +928,7 @@ fn migration_4_adds_the_speed_column_and_keeps_existing_rows() {
             [ride.as_str()],
         )
         .expect_err("the insert-only trigger is still on the table");
-    assert!(err.to_string().contains("insert-only"), "{err}");
+    assert!(err.to_string().contains("ADR-0004"), "{err}");
 }
 
 /// BE-16: a `SourceSwitch` failover marker round-trips through the store with
@@ -1086,7 +1092,7 @@ fn migration_5_adds_source_priority_and_the_source_switch_kind() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 16);
+    assert_eq!(version, 18);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1341,7 +1347,7 @@ fn migration_7_adds_the_insert_only_ride_gaps_table() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 16);
+    assert_eq!(version, 18);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1462,7 +1468,7 @@ fn migration_8_adds_the_insert_only_ride_connection_log_table() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 16);
+    assert_eq!(version, 18);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1514,7 +1520,7 @@ fn migration_8_adds_the_insert_only_ride_connection_log_table() {
             [ride.as_str()],
         )
         .expect_err("a delete is refused by the trigger");
-    assert!(err.to_string().contains("insert-only"), "{err}");
+    assert!(err.to_string().contains("ADR-0004"), "{err}");
 }
 
 /// Migration 9 / BE-22: the header's `free_ride` flag round-trips through the
@@ -1751,7 +1757,7 @@ fn migration_13_adds_the_finalisation_marker_and_the_app_restart_cause() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 16);
+    assert_eq!(version, 18);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1835,7 +1841,7 @@ fn migration_13_adds_the_finalisation_marker_and_the_app_restart_cause() {
             [ride.as_str()],
         )
         .expect_err("a finalisation row is insert-only");
-    assert!(err.to_string().contains("insert-only"), "{err}");
+    assert!(err.to_string().contains("ADR-0004"), "{err}");
 }
 
 /// BE-27, DATA-01: an opened ride is offered as the unfinished ride until it
@@ -2332,7 +2338,7 @@ fn migration_15_backfills_ended_rides_and_rebuilds_the_plan_record() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 16);
+    assert_eq!(version, 18);
     let rows: Vec<String> = raw
         .prepare("SELECT ride_id FROM ride_finalisations ORDER BY ride_id")
         .unwrap()
@@ -2393,7 +2399,7 @@ fn migration_15_backfills_ended_rides_and_rebuilds_the_plan_record() {
             [ended_ride.as_str()],
         )
         .expect_err("the finalisation index stays insert-only");
-    assert!(err.to_string().contains("insert-only"), "{err}");
+    assert!(err.to_string().contains("ADR-0004"), "{err}");
     // A repeat finalise on the backfilled ride answers the stored row.
     let stored = store.finalise(&ended_ride).unwrap();
     assert_eq!(stored.last_seq, 2);
@@ -2657,7 +2663,7 @@ fn finalise_stores_five_hr_zone_time_rows_for_a_ride_with_max_hr() {
             [ride.as_str()],
         )
         .expect_err("DELETE on ride_hr_zone_times must abort");
-    assert!(err.to_string().contains("insert-only"), "{err}");
+    assert!(err.to_string().contains("ADR-0004"), "{err}");
 }
 
 /// Q35 = b / BE-39: migration 16 backfills the five `ride_hr_zone_times` rows
@@ -2775,7 +2781,7 @@ fn migration_16_backfills_hr_zone_times_for_finalised_rides_with_max_hr() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 16);
+    assert_eq!(version, 18);
 
     let rows = store.hr_zone_times(&with_hr).unwrap();
     assert_eq!(

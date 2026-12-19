@@ -2,8 +2,8 @@
 // transport, the planned-today entry and its preselect marker, the device
 // status lines and the §8.6 missing-device sentence, the unfinished-ride
 // banner, the three entry actions (Start workout → choose, Free ride →
-// workout + freeRide, planned entry → choose), the non-functional settings
-// slot and the read's error / retry path.
+// workout + freeRide, planned entry → choose), the settings gear (→ settings,
+// UI-24), the phone tab bar (UI-24) and the read's error / retry path.
 //
 // The token lint scans this file too (it sits under ui/src), so it carries no
 // colour literal and no custom-property reference.
@@ -211,7 +211,7 @@ describe("home screen actions", () => {
     ]);
   });
 
-  it("keeps the settings glyph as a non-functional slot (one tap, no route)", async () => {
+  it("opens the settings route from the header gear (UI-24)", async () => {
     const screen = await renderDto(fixtureDto());
 
     const header = screen.querySelector("sb-screen-header-phone");
@@ -232,10 +232,30 @@ describe("home screen actions", () => {
 
     click(slot);
     await flush();
-    expect(routed).toEqual([]);
+    expect(routed).toEqual([{ name: "settings", route: "settings" }]);
     expect(screen.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
       t("screens.home.title")
     );
+  });
+
+  it("mounts the phone tab bar with Home active (UI-24, Q27)", async () => {
+    const screen = await renderDto(fixtureDto());
+
+    const bar = screen.querySelector("sb-tab-bar");
+    expect(bar).not.toBeNull();
+    expect(bar?.getAttribute("active")).toBe("home");
+    const slots = [...screen.querySelectorAll("sb-tab-bar .sb-tab-bar__slot")];
+    expect(slots.map((slot) => slot.getAttribute("data-item"))).toEqual([
+      "home",
+      "workouts",
+      "ride",
+      "history"
+    ]);
+    expect(
+      screen.querySelector("sb-tab-bar .sb-tab-bar__slot[data-item='home']")?.getAttribute("aria-current")
+    ).toBe("page");
+    // The bar is the last child of the screen, below the body block.
+    expect(screen.lastElementChild?.tagName.toLowerCase()).toBe("sb-tab-bar");
   });
 });
 

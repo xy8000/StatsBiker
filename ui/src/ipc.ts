@@ -9,11 +9,24 @@
 // ErrorDto (`message`, `retryable`) for the screens.
 
 import type {
+  AthleteSettingsDto,
   CapabilitiesDto,
+  DeleteRideResultDto,
+  DuplicateCandidateDto,
   ErrorDto,
+  ExportFormatDto,
+  ExportPreviewDto,
+  ExportResultDto,
+  HistoryDto,
+  HistoryQueryDto,
   HomeDto,
+  MergeResultDto,
+  MergeRidesDto,
   PairedDto,
   PreRideDto,
+  RetentionPolicyDto,
+  RetentionPreviewDto,
+  RetentionStateDto,
   SaveSettingsDto,
   SessionStateDto,
   SummaryDto,
@@ -354,3 +367,140 @@ export const resumeUnfinishedRide = (rideId: string) =>
  * stored record.
  */
 export const startFresh = () => invoke<SummaryDto>("start_fresh");
+
+// ---- v0.2 read and data-action wrappers (UI-24; RC-04 … RC-07) -------------
+//
+// The screens of UI-25 … UI-31 call these wrappers; every command name and
+// payload key below is the one the shell surface fixes (BE-35 `ride_history`,
+// `ride_detail`; BE-38 `export_preview`, `pick_export_destination`,
+// `export_ride`; BE-40 `athlete_settings`, `save_max_hr`, `estimate_max_hr`).
+// The data-action commands (duplicates, retention, delete) have no shell
+// handler on this branch yet — the wrappers and fixture answers are the
+// client half that UI-25/UI-26/UI-27/UI-31 build on.
+
+/**
+ * The history read (DATA-03, RC-04, BE-35; UI-25 phone list, UI-26 L12
+ * table): the core applies the range, the template filter and the sort, so
+ * the query is sent verbatim and nothing is filtered or sorted in the UI
+ * (ADR-0006). The Tauri command's parameter is `query`, so the invoke payload
+ * is `{ query }`.
+ */
+export const rideHistory = (query: HistoryQueryDto) =>
+  invoke<HistoryDto>("ride_history", { query });
+
+/**
+ * The detail of any finalised ride (DATA-04, RC-05, BE-35; UI-27 L11): the
+ * summary recomputed from the stored record, with the ride's own snapshot
+ * fields and the five HR-zone time rows. The Tauri command's parameter is
+ * `ride_id`, so the invoke payload is `{ rideId }`.
+ */
+export const rideDetail = (rideId: string) =>
+  invoke<SummaryDto>("ride_detail", { rideId });
+
+/**
+ * The export contents preview (DATA-05, RC-05, Q32 = c, BE-38; UI-29): the
+ * format, duration, resolved sample count, lap count, the ride's own FTP and
+ * max HR and the suggested file name the OS save dialog opens with. Payload
+ * `{ rideId, format }`.
+ */
+export const exportPreview = (rideId: string, format: ExportFormatDto) =>
+  invoke<ExportPreviewDto>("export_preview", { rideId, format });
+
+/**
+ * Open the native OS save dialog with the suggested file name (Q32 = c,
+ * BE-38; UI-29): resolves to the chosen path or `null` when the athlete
+ * cancelled (a cancel writes nothing and is not an error). No UI module
+ * imports a dialog plugin or touches the Tauri global — this wrapper is the
+ * one entry. Payload `{ suggestedFileName }`.
+ */
+export const pickExportDestination = (suggestedFileName: string) =>
+  invoke<string | null>("pick_export_destination", { suggestedFileName });
+
+/**
+ * Render and write the ride's export synchronously to the chosen path
+ * (DATA-05, RC-05, Q32 = c, BE-38; UI-29): atomic — a temp file beside the
+ * target, then a rename — and answers with what was written. No progress
+ * percentage and no cancel while writing. Payload `{ rideId, format,
+ * destinationPath }`.
+ */
+export const exportRide = (
+  rideId: string,
+  format: ExportFormatDto,
+  destinationPath: string
+) => invoke<ExportResultDto>("export_ride", { rideId, format, destinationPath });
+
+/**
+ * The athlete settings read (ANA-12, RC-06, BE-40; UI-30): FTP, default
+ * flag, start scale, effective FTP, control mode, audio flags, the stored max
+ * HR with its source word and the five heart-rate bands (empty when unset).
+ */
+export const athleteSettings = () => invoke<AthleteSettingsDto>("athlete_settings");
+
+/**
+ * Store the measured max HR typed or stepped on Settings (ANA-12, RC-06,
+ * BE-40; UI-30) and answer the rebuilt athlete settings. The Tauri command's
+ * parameter is `request` (the `SaveMaxHrDto` shape), so the payload is
+ * `{ request: { bpm } }`.
+ */
+export const saveMaxHr = (bpm: number) =>
+  invoke<AthleteSettingsDto>("save_max_hr", { request: { bpm } });
+
+/**
+ * Estimate max HR from the athlete's age (`220 − age`, stored as
+ * `estimated`, ANA-12, RC-06, BE-40; UI-30) and answer the rebuilt athlete
+ * settings. Payload `{ request: { age } }`.
+ */
+export const estimateMaxHr = (age: number) =>
+  invoke<AthleteSettingsDto>("estimate_max_hr", { request: { age } });
+
+/**
+ * The duplicate candidate evidence (DATA-07, RC-07, Q36 = b, BE-41). No v0.2
+ * screen calls this — the duplicate dialog is deferred to v0.4 — and the
+ * candidate DTO carries no v0.2 UI reader; the wrapper exists for the shell
+ * surface of the RC-07 contract.
+ */
+export const duplicateCandidates = () =>
+  invoke<DuplicateCandidateDto[]>("duplicate_candidates");
+
+/**
+ * Merge one duplicate into its primary without discarding either raw log
+ * (DATA-07, RC-07, Q36 = b, BE-41): one insert-only `ride_merges` row.
+ * Payload `{ request: MergeRidesDto }`.
+ */
+export const mergeRides = (request: MergeRidesDto) =>
+  invoke<MergeResultDto>("merge_rides", { request });
+
+/**
+ * The stored retention settings as the minimal Settings route reads them
+ * (DATA-09, RC-07, Q29 = a, BE-42; UI-31): the durable policy and its
+ * consequence preview in one call.
+ */
+export const retentionState = () => invoke<RetentionStateDto>("retention_state");
+
+/**
+ * The consequence count for one retention policy (DATA-09, RC-07, Q29 = a;
+ * UI-31): a count only, never bytes; counting never deletes anything
+ * (NFR-15). Payload `{ policy }`.
+ */
+export const retentionPreview = (policy: RetentionPolicyDto) =>
+  invoke<RetentionPreviewDto>("retention_preview", { policy });
+
+/**
+ * Persist the chosen retention policy and answer the stored state (DATA-09,
+ * RC-07, Q29 = a; UI-31 `Apply retention`): writing a policy deletes nothing
+ * — deletion is the explicit confirmed `delete_ride` path. Payload
+ * `{ policy }`.
+ */
+export const saveRetentionPolicy = (policy: RetentionPolicyDto) =>
+  invoke<RetentionStateDto>("save_retention_policy", { policy });
+
+/**
+ * Delete one ride after the explicit confirmation (DATA-09, RC-07, Q29 = a,
+ * Q30 = a, BE-42; UI-25 phone History, UI-27 L11): the core writes the
+ * tombstone and removes the ride's rows in one transaction and answers the
+ * tombstone; without `confirmed: true` the call is refused and nothing
+ * changes. The answer never carries an export file. Payload `{ rideId,
+ * confirmed }`.
+ */
+export const deleteRide = (rideId: string, confirmed: boolean) =>
+  invoke<DeleteRideResultDto>("delete_ride", { rideId, confirmed });

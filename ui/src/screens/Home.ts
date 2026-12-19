@@ -2,9 +2,7 @@
 //
 // What the screen renders (from the one HomeDto read of RC-01):
 //   - the contract ScreenHeaderPhone with the title and the settings glyph in
-//     its trailing slot — a non-functional placeholder in v0.1 (there is no
-//     settings screen), so a tap emits `sb-action { name: "settings" }` and
-//     nothing listens;
+//     its trailing slot — the gear opens the `settings` route (UI-24, Q27 = a);
 //   - `Start workout` (ButtonPrimary, tap 1) and `Free ride` (ButtonSecondary,
 //     only when the DTO offers it) — each emits one `sb-action` whose detail
 //     carries the route: `choose` for Start workout, `workout` with
@@ -20,7 +18,10 @@
 //     heartRate, in that order);
 //   - the unfinished-ride banner (DATA-01) only when `unfinishedRideId` is
 //     set: `Resume` (route `workout`, the ride id in the detail) and
-//     `Start fresh` (route `choose`, the workout stays pre-selected, §8.6).
+//     `Start fresh` (route `choose`, the workout stays pre-selected, §8.6);
+//   - the phone tab bar (UI-24, Q27 = a) as the last block of the compact
+//     composition, with Home active: the non-contract `<sb-tab-bar>` module
+//     of `ui/src/lib/tabBar.ts`, also drawn on `history`.
 //
 // State lives in the module: `mount(root, ctx)` creates the `<sb-screen-home>`
 // element, fills it from `homeState()` and keeps the one read per mount;
@@ -46,6 +47,7 @@ import {
 } from "../ipc";
 import { SbElement } from "../lib/element";
 import { formatDuration } from "../lib/format";
+import { SbTabBar } from "../lib/tabBar";
 import type { ScreenContext } from "./screen";
 
 /** The sb-action names the home screen handles (and the shell may observe). */
@@ -363,7 +365,12 @@ export class ScreenHome extends SbElement {
     errorView.classList.add("sb-screen-home__error");
     errorView.hidden = true;
 
-    this.replaceChildren(header, body, errorView);
+    // The phone tab bar (UI-24, Q27 = a): the four-slot non-contract bar at
+    // the bottom of the compact composition, Home active.
+    const tabBar = document.createElement("sb-tab-bar") as SbTabBar;
+    tabBar.active = "home";
+
+    this.replaceChildren(header, body, errorView, tabBar);
     this.#parts = {
       header,
       body,
@@ -424,8 +431,11 @@ export class ScreenHome extends SbElement {
       case HOME_ACTIONS.retry:
         this.retry?.();
         break;
+      case SETTINGS_ACTION:
+        // The header gear opens the settings route (UI-24, Q27 = a).
+        this.emit("sb-action", { name: SETTINGS_ACTION, route: "settings" });
+        break;
       default:
-        // The settings glyph and anything else is not wired in v0.1.
         break;
     }
   };

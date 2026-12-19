@@ -1,0 +1,550 @@
+//! The full-store dump adapter (BE-43, DATA-12, Q34 = a).
+//!
+//! [`FullStoreExport`] implements [`StoreExportPort`] over the two halves of
+//! the store this crate owns: the SQLite database ([`SqliteStore`]) and the
+//! template folder `<data-dir>/workouts/` ([`TemplateFolder`]). One
+//! `export_store` call renders the documented full-store JSON document
+//! (`docs/architecture/full-store-export.md`): a `format_version` and a
+//! section for every stored table plus the raw template files.
+//!
+//! **Read-only.** The dump runs inside one deferred read transaction (a
+//! consistent snapshot of the database), executes `SELECT`s only, and never
+//! touches a template file. No restore path, no delete, no network — v0.2 only
+//! reads the store out (the restore half is DATA-10, v0.4).
+//!
+//! **Deterministic.** Every section has a fixed row order and every JSON
+//! object carries its keys in the deterministic map order of the writer, so
+//! two dumps of an unchanged store are byte-identical. The format — every
+//! section, every field, the orders — is specified in
+//! `docs/architecture/full-store-export.md`, which is the contract the v0.4
+//! restore will read.
+
+use std::fs;
+use std::path::PathBuf;
+
+use rusqlite::{Connection, ToSql, params};
+use sb_ports::{FULL_STORE_FORMAT_VERSION, PortError, StoreExportPort};
+use serde_json::{Map, Value, json};
+
+use crate::db::{SqliteStore, db_error};
+use crate::templates::{TemplateFolder, is_template_file};
+
+/// The full-store dump over the database and the template folder (BE-43,
+/// DATA-12, Q34 = a).
+///
+/// Holds the two store halves for the duration of the dump; nothing is copied
+/// or cached, so a dump always reflects the store as it is at the call.
+pub struct FullStoreExport<'a> {
+    store: &'a SqliteStore,
+    templates: &'a TemplateFolder,
+}
+
+impl<'a> FullStoreExport<'a> {
+    /// Dump `store`'s database together with `templates`' folder.
+    pub fn new(store: &'a SqliteStore, templates: &'a TemplateFolder) -> Self {
+        Self { store, templates }
+    }
+}
+
+impl StoreExportPort for FullStoreExport<'_> {
+    fn export_store(&self) -> Result<String, PortError> {
+        // One deferred read transaction: every SELECT below sees the same
+        // snapshot, and the transaction is rolled back on drop — the dump
+        // writes nothing.
+        let tx = self
+            .store
+            .conn()
+            .unchecked_transaction()
+            .map_err(db_error)?;
+        let mut doc = Map::new();
+        doc.insert(
+            "format_version".to_string(),
+            json!(FULL_STORE_FORMAT_VERSION),
+        );
+        doc.insert("settings".to_string(), export_settings(&tx)?);
+        doc.insert("source_priority".to_string(), export_source_priority(&tx)?);
+        doc.insert(
+            "remembered_devices".to_string(),
+            export_remembered_devices(&tx)?,
+        );
+        doc.insert("library_seed".to_string(), export_library_seed(&tx)?);
+        doc.insert("planned_entries".to_string(), export_planned_entries(&tx)?);
+        doc.insert("last_ridden".to_string(), export_last_ridden(&tx)?);
+        doc.insert("rides".to_string(), export_rides(&tx)?);
+        doc.insert("ride_merges".to_string(), export_ride_merges(&tx)?);
+        doc.insert("ride_deletions".to_string(), export_ride_deletions(&tx)?);
+        doc.insert("templates".to_string(), export_templates(self.templates)?);
+        drop(tx);
+
+        let mut text = serde_json::to_string_pretty(&Value::Object(doc))
+            .map_err(|error| PortError::Store(format!("full-store dump: {error}")))?;
+        text.push('\n');
+        Ok(text)
+    }
+}
+
+// --- the typed column reader ------------------------------------------------ #
+
+/// One column of a `SELECT`: the JSON key and how the SQLite value is read.
+struct Col {
+    key: &'static str,
+    kind: Kind,
+}
+
+/// The JSON type of one column. `Bool` reads the 0/1 INTEGER flags of the
+/// schema as JSON booleans; `Opt*` reads a nullable column as `null`.
+#[derive(Clone, Copy)]
+enum Kind {
+    Int,
+    OptInt,
+    Bool,
+    Text,
+    OptText,
+}
+
+fn col(key: &'static str, kind: Kind) -> Col {
+    Col { key, kind }
+}
+
+/// Run `sql` with `params` and read every row as an object with the columns
+/// of `cols`, in the order the query returns them.
+fn rows(
+    conn: &Connection,
+    sql: &str,
+    params: &[&dyn ToSql],
+    cols: &[Col],
+) -> Result<Vec<Value>, PortError> {
+    let mut stmt = conn.prepare(sql).map_err(db_error)?;
+    let mut cursor = stmt.query(params).map_err(db_error)?;
+    let mut out = Vec::new();
+    while let Some(row) = cursor.next().map_err(db_error)? {
+        let mut map = Map::new();
+        for (index, column) in cols.iter().enumerate() {
+            let value = match column.kind {
+                Kind::Int => json!(row.get::<_, i64>(index).map_err(db_error)?),
+                Kind::OptInt => match row.get::<_, Option<i64>>(index).map_err(db_error)? {
+                    Some(value) => json!(value),
+                    None => Value::Null,
+                },
+                Kind::Bool => json!(row.get::<_, i64>(index).map_err(db_error)? != 0),
+                Kind::Text => json!(row.get::<_, String>(index).map_err(db_error)?),
+                Kind::OptText => match row.get::<_, Option<String>>(index).map_err(db_error)? {
+                    Some(value) => json!(value),
+                    None => Value::Null,
+                },
+            };
+            map.insert(column.key.to_string(), value);
+        }
+        out.push(Value::Object(map));
+    }
+    Ok(out)
+}
+
+/// The first row of `sql`, or `None` when the query returns no row (the
+/// one-row tables of the settings database).
+fn opt_row(
+    conn: &Connection,
+    sql: &str,
+    params: &[&dyn ToSql],
+    cols: &[Col],
+) -> Result<Option<Value>, PortError> {
+    let mut found = rows(conn, sql, params, cols)?;
+    Ok(found.drain(..).next())
+}
+
+// --- the sections ----------------------------------------------------------- #
+
+fn export_settings(conn: &Connection) -> Result<Value, PortError> {
+    let settings = opt_row(
+        conn,
+        "SELECT id, ftp_w, ftp_is_default, start_scale_n, control_mode, \
+                audio_countdown, audio_workout_end, audio_notice, max_hr_bpm, \
+                max_hr_source, retention_policy FROM settings WHERE id = 1",
+        &[],
+        &[
+            col("id", Kind::Int),
+            col("ftp_w", Kind::Int),
+            col("ftp_is_default", Kind::Bool),
+            col("start_scale_n", Kind::Int),
+            col("control_mode", Kind::Text),
+            col("audio_countdown", Kind::Bool),
+            col("audio_workout_end", Kind::Bool),
+            col("audio_notice", Kind::Bool),
+            col("max_hr_bpm", Kind::OptInt),
+            col("max_hr_source", Kind::OptText),
+            col("retention_policy", Kind::Text),
+        ],
+    )?;
+    // The settings table always carries its one row (migration 1 inserts it
+    // and nothing deletes it); a missing row is a corrupt store, never a
+    // silently invented default (PLT-09).
+    settings.ok_or_else(|| PortError::Store("full-store dump: the settings row is missing".into()))
+}
+
+fn export_source_priority(conn: &Connection) -> Result<Value, PortError> {
+    Ok(Value::Array(rows(
+        conn,
+        "SELECT metric, device_id, rank FROM source_priority ORDER BY metric ASC, rank ASC",
+        &[],
+        &[
+            col("metric", Kind::Text),
+            col("device_id", Kind::Text),
+            col("rank", Kind::Int),
+        ],
+    )?))
+}
+
+fn export_remembered_devices(conn: &Connection) -> Result<Value, PortError> {
+    Ok(Value::Array(rows(
+        conn,
+        "SELECT position, device_id, name, role FROM remembered_devices ORDER BY position ASC",
+        &[],
+        &[
+            col("position", Kind::Int),
+            col("device_id", Kind::Text),
+            col("name", Kind::Text),
+            col("role", Kind::Text),
+        ],
+    )?))
+}
+
+fn export_library_seed(conn: &Connection) -> Result<Value, PortError> {
+    Ok(opt_row(
+        conn,
+        "SELECT id FROM library_seed WHERE id = 1",
+        &[],
+        &[col("id", Kind::Int)],
+    )?
+    .unwrap_or(Value::Null))
+}
+
+fn export_planned_entries(conn: &Connection) -> Result<Value, PortError> {
+    Ok(Value::Array(rows(
+        conn,
+        "SELECT id, workout_id, planned_on FROM planned_entries \
+         ORDER BY planned_on ASC, id ASC",
+        &[],
+        &[
+            col("id", Kind::Int),
+            col("workout_id", Kind::Text),
+            col("planned_on", Kind::Text),
+        ],
+    )?))
+}
+
+fn export_last_ridden(conn: &Connection) -> Result<Value, PortError> {
+    Ok(opt_row(
+        conn,
+        "SELECT id, workout_id FROM last_ridden WHERE id = 1",
+        &[],
+        &[col("id", Kind::Int), col("workout_id", Kind::Text)],
+    )?
+    .unwrap_or(Value::Null))
+}
+
+fn export_rides(conn: &Connection) -> Result<Value, PortError> {
+    let headers = rows(
+        conn,
+        "SELECT ride_id, schema_version, started_at_ms, base_ftp_w, start_scale_n, \
+                step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
+                start_mode_source, max_hr_source, free_ride, plan_checksum \
+         FROM ride_headers ORDER BY started_at_ms ASC, ride_id ASC",
+        &[],
+        &[
+            col("ride_id", Kind::Text),
+            col("schema_version", Kind::Int),
+            col("started_at_ms", Kind::Int),
+            col("base_ftp_w", Kind::Int),
+            col("start_scale_n", Kind::Int),
+            col("step_count", Kind::Int),
+            col("effective_ftp_w", Kind::Int),
+            col("zone_model", Kind::Text),
+            col("max_hr_bpm", Kind::OptInt),
+            col("start_mode", Kind::Text),
+            col("start_mode_source", Kind::Text),
+            col("max_hr_source", Kind::OptText),
+            col("free_ride", Kind::Bool),
+            col("plan_checksum", Kind::OptText),
+        ],
+    )?;
+
+    let mut rides = Vec::with_capacity(headers.len());
+    for header in headers {
+        let ride_id = header
+            .get("ride_id")
+            .and_then(Value::as_str)
+            .expect("the header row carries its ride_id")
+            .to_string();
+        let mut ride = Map::new();
+        ride.insert("header".to_string(), header);
+        ride.insert(
+            "devices".to_string(),
+            Value::Array(rows(
+                conn,
+                "SELECT ride_id, ordinal, device_id, device_name FROM ride_devices \
+                 WHERE ride_id = ?1 ORDER BY ordinal ASC",
+                params![ride_id],
+                &[
+                    col("ride_id", Kind::Text),
+                    col("ordinal", Kind::Int),
+                    col("device_id", Kind::Text),
+                    col("device_name", Kind::Text),
+                ],
+            )?),
+        );
+        ride.insert(
+            "device_roles".to_string(),
+            Value::Array(rows(
+                conn,
+                "SELECT ride_id, device_id, ordinal, role FROM ride_device_roles \
+                 WHERE ride_id = ?1 ORDER BY device_id ASC, ordinal ASC, role ASC",
+                params![ride_id],
+                &[
+                    col("ride_id", Kind::Text),
+                    col("device_id", Kind::Text),
+                    col("ordinal", Kind::Int),
+                    col("role", Kind::Text),
+                ],
+            )?),
+        );
+        ride.insert(
+            "interventions".to_string(),
+            Value::Array(rows(
+                conn,
+                "SELECT id, ride_id, at_ms, block_index, kind, lead_in_ms, to_mode, \
+                        step_count, effective_ftp_w, ended_by, source_metric, \
+                        from_device_id, to_device_id \
+                 FROM ride_interventions WHERE ride_id = ?1 ORDER BY id ASC",
+                params![ride_id],
+                &[
+                    col("id", Kind::Int),
+                    col("ride_id", Kind::Text),
+                    col("at_ms", Kind::Int),
+                    col("block_index", Kind::Int),
+                    col("kind", Kind::Text),
+                    col("lead_in_ms", Kind::OptInt),
+                    col("to_mode", Kind::OptText),
+                    col("step_count", Kind::OptInt),
+                    col("effective_ftp_w", Kind::OptInt),
+                    col("ended_by", Kind::OptText),
+                    col("source_metric", Kind::OptText),
+                    col("from_device_id", Kind::OptText),
+                    col("to_device_id", Kind::OptText),
+                ],
+            )?),
+        );
+        ride.insert(
+            "samples".to_string(),
+            Value::Array(rows(
+                conn,
+                "SELECT ride_id, seq, at_ms, device_id, metric, power_w, cadence_rpm, \
+                        heart_rate_bpm, speed_kmh \
+                 FROM ride_samples WHERE ride_id = ?1 ORDER BY seq ASC",
+                params![ride_id],
+                &[
+                    col("ride_id", Kind::Text),
+                    col("seq", Kind::Int),
+                    col("at_ms", Kind::Int),
+                    col("device_id", Kind::Text),
+                    col("metric", Kind::Text),
+                    col("power_w", Kind::OptInt),
+                    col("cadence_rpm", Kind::OptInt),
+                    col("heart_rate_bpm", Kind::OptInt),
+                    col("speed_kmh", Kind::OptInt),
+                ],
+            )?),
+        );
+        ride.insert(
+            "gaps".to_string(),
+            Value::Array(rows(
+                conn,
+                "SELECT id, ride_id, source_device_id, source_metric, start_ms, end_ms, \
+                        cause, expected_period_ms \
+                 FROM ride_gaps WHERE ride_id = ?1 ORDER BY id ASC",
+                params![ride_id],
+                &[
+                    col("id", Kind::Int),
+                    col("ride_id", Kind::Text),
+                    col("source_device_id", Kind::Text),
+                    col("source_metric", Kind::Text),
+                    col("start_ms", Kind::Int),
+                    col("end_ms", Kind::Int),
+                    col("cause", Kind::Text),
+                    col("expected_period_ms", Kind::Int),
+                ],
+            )?),
+        );
+        ride.insert(
+            "connection_log".to_string(),
+            Value::Array(rows(
+                conn,
+                "SELECT id, ride_id, at_ms, kind, fields FROM ride_connection_log \
+                 WHERE ride_id = ?1 ORDER BY id ASC",
+                params![ride_id],
+                &[
+                    col("id", Kind::Int),
+                    col("ride_id", Kind::Text),
+                    col("at_ms", Kind::Int),
+                    col("kind", Kind::Text),
+                    col("fields", Kind::Text),
+                ],
+            )?),
+        );
+        ride.insert("plan".to_string(), export_ride_plan(conn, &ride_id)?);
+        ride.insert(
+            "finalisation".to_string(),
+            export_finalisation(conn, &ride_id)?,
+        );
+        ride.insert(
+            "hr_zone_times".to_string(),
+            Value::Array(rows(
+                conn,
+                "SELECT ride_id, zone_index, duration_ms FROM ride_hr_zone_times \
+                 WHERE ride_id = ?1 ORDER BY zone_index ASC",
+                params![ride_id],
+                &[
+                    col("ride_id", Kind::Text),
+                    col("zone_index", Kind::Int),
+                    col("duration_ms", Kind::Int),
+                ],
+            )?),
+        );
+        rides.push(Value::Object(ride));
+    }
+    Ok(Value::Array(rides))
+}
+
+fn export_ride_plan(conn: &Connection, ride_id: &str) -> Result<Value, PortError> {
+    let plan = opt_row(
+        conn,
+        "SELECT ride_id, workout_id, workout_name, repeat_count, total_duration_s, \
+                plan_checksum FROM ride_plans WHERE ride_id = ?1",
+        params![ride_id],
+        &[
+            col("ride_id", Kind::Text),
+            col("workout_id", Kind::Text),
+            col("workout_name", Kind::Text),
+            col("repeat_count", Kind::OptInt),
+            col("total_duration_s", Kind::Int),
+            col("plan_checksum", Kind::Text),
+        ],
+    )?;
+    match plan {
+        None => Ok(Value::Null),
+        Some(Value::Object(mut plan)) => {
+            let blocks = rows(
+                conn,
+                "SELECT ride_id, ordinal, label, kind, duration_s, target_kind, \
+                        from_kind, from_value, to_kind, to_value, cadence_rpm \
+                 FROM ride_plan_blocks WHERE ride_id = ?1 ORDER BY ordinal ASC",
+                params![ride_id],
+                &[
+                    col("ride_id", Kind::Text),
+                    col("ordinal", Kind::Int),
+                    col("label", Kind::Text),
+                    col("kind", Kind::Text),
+                    col("duration_s", Kind::Int),
+                    col("target_kind", Kind::Text),
+                    col("from_kind", Kind::Text),
+                    col("from_value", Kind::Int),
+                    col("to_kind", Kind::OptText),
+                    col("to_value", Kind::OptInt),
+                    col("cadence_rpm", Kind::OptInt),
+                ],
+            )?;
+            plan.insert("blocks".to_string(), Value::Array(blocks));
+            Ok(Value::Object(plan))
+        }
+        Some(_) => unreachable!("a plan row is an object"),
+    }
+}
+
+fn export_finalisation(conn: &Connection, ride_id: &str) -> Result<Value, PortError> {
+    Ok(opt_row(
+        conn,
+        "SELECT ride_id, ended_at_ms, duration_ms, work_kj, avg_power_w, finalised_seq, \
+                content_hash, finalised_at_ms FROM ride_finalisations WHERE ride_id = ?1",
+        params![ride_id],
+        &[
+            col("ride_id", Kind::Text),
+            col("ended_at_ms", Kind::Int),
+            col("duration_ms", Kind::Int),
+            col("work_kj", Kind::OptInt),
+            col("avg_power_w", Kind::OptInt),
+            col("finalised_seq", Kind::Int),
+            col("content_hash", Kind::Text),
+            col("finalised_at_ms", Kind::Int),
+        ],
+    )?
+    .unwrap_or(Value::Null))
+}
+
+fn export_ride_merges(conn: &Connection) -> Result<Value, PortError> {
+    Ok(Value::Array(rows(
+        conn,
+        "SELECT ride_id, merged_into, merged_at_ms FROM ride_merges ORDER BY ride_id ASC",
+        &[],
+        &[
+            col("ride_id", Kind::Text),
+            col("merged_into", Kind::Text),
+            col("merged_at_ms", Kind::Int),
+        ],
+    )?))
+}
+
+fn export_ride_deletions(conn: &Connection) -> Result<Value, PortError> {
+    Ok(Value::Array(rows(
+        conn,
+        "SELECT ride_id, deleted_at_ms, reason, content_hash FROM ride_deletions \
+         ORDER BY deleted_at_ms ASC, ride_id ASC",
+        &[],
+        &[
+            col("ride_id", Kind::Text),
+            col("deleted_at_ms", Kind::Int),
+            col("reason", Kind::Text),
+            col("content_hash", Kind::Text),
+        ],
+    )?))
+}
+
+/// The raw template files of `<data-dir>/workouts/`, sorted by file name
+/// (WKT-01: only `.json` files are template files; anything else is ignored).
+/// A missing folder holds no template — like the library load, an empty list,
+/// not an error. An unreadable file is a loud store error (PLT-09).
+fn export_templates(folder: &TemplateFolder) -> Result<Value, PortError> {
+    let entries = match fs::read_dir(folder.dir()) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(Value::Array(Vec::new()));
+        }
+        Err(error) => return Err(PortError::Store(format!("template folder: {error}"))),
+    };
+    let mut files: Vec<(String, PathBuf)> = Vec::new();
+    for entry in entries {
+        let path = entry
+            .map_err(|error| PortError::Store(format!("template folder: {error}")))?
+            .path();
+        if path.is_file() && is_template_file(&path) {
+            let name = path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or_else(|| {
+                    PortError::Store(format!(
+                        "template folder: unreadable file name {}",
+                        path.display()
+                    ))
+                })?
+                .to_string();
+            files.push((name, path));
+        }
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut templates = Vec::with_capacity(files.len());
+    for (file_name, path) in files {
+        let content = fs::read_to_string(&path)
+            .map_err(|error| PortError::Store(format!("template folder: {file_name}: {error}")))?;
+        templates.push(json!({ "file_name": file_name, "content": content }));
+    }
+    Ok(Value::Array(templates))
+}

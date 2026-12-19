@@ -1,0 +1,13 @@
+{
+  "ftpW": 200,
+  "ftpIsDefault": true,
+  "startScalePercent": 100,
+  "effectiveFtpW": 200,
+  "controlMode": "erg",
+  "audioCountdown": true,
+  "audioWorkoutEnd": true,
+  "audioNotice": true,
+  "maxHrBpm": null,
+  "maxHrSource": null,
+  "hrZones": []
+}

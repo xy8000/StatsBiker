@@ -69,6 +69,9 @@ import "./ride/RideHeader";
 // The live graph of L03 Ride (UI-20, LIVE-02/03): the uPlot-backed chart the
 // wide 04 Workout screen mounts.
 import "./ride/RideGraph";
+// The phone tab bar (UI-24, Q27 = a): the non-contract <sb-tab-bar> module
+// under src/lib/, mounted by the Home and History screens.
+import "./lib/tabBar";
 import { SbAppShell, parseHarness } from "./app";
 
 export function mount(root: HTMLElement = document.body): void {

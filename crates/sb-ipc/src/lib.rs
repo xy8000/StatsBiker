@@ -15,9 +15,10 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use sb_app::{
-    AthleteSettingsView, Capabilities, ExportPreview, HistoryListing, HistoryRide, HistoryWorkout,
-    LibraryListing, LiveReadout, PlannedRow, PreRideView, READ_ONLY_TRAINER_REASON, RepeatControl,
-    RideDetail, RideSignal, SessionSnapshot, WorkoutLibrary, WorkoutRow,
+    AthleteSettingsView, Capabilities, DuplicateCandidate, ExportPreview, HistoryListing,
+    HistoryRide, HistoryWorkout, LibraryListing, LiveReadout, PlannedRow, PreRideView,
+    READ_ONLY_TRAINER_REASON, RepeatControl, RetentionPolicy, RetentionPreview, RideDeletion,
+    RideDetail, RideMerge, RideSignal, SessionSnapshot, WorkoutLibrary, WorkoutRow,
 };
 use sb_domain::{
     Block, DeviceRole, ExportFormat, HrZoneBand, MaxHrSource, Plan, RideDevice, RideSummary,
@@ -2042,20 +2043,21 @@ pub struct DuplicateCandidateDto {
     /// enum object. Q36 = b: no v0.2 screen reads the word; the v0.4 dialog
     /// prints the evidence line.
     pub reason: &'static str,
-    /// Wall-clock start of both rides, epoch milliseconds — the shared start
-    /// of the `sameStartAndDevices` evidence (the same instant on both rides
-    /// by definition of the candidate).
+    /// Wall-clock start of the primary ride, epoch milliseconds — the shared
+    /// start of the `sameStartAndDevices` evidence (equal on both rides for
+    /// that reason; the primary's start for `sameContentHash`).
     pub started_at_epoch_ms: i64,
-    /// The device ids of the rides' recorded devices, sorted — the device set
-    /// both rides share in `sameStartAndDevices`.
+    /// The primary ride's recorded device ids, sorted ascending — the device
+    /// set both rides share in `sameStartAndDevices`, the primary's set for
+    /// `sameContentHash`.
     pub device_ids: Vec<String>,
     /// The primary ride's raw sample row count — the `both sample counts`
     /// evidence of DATA-07, never the resolved export series count.
     pub primary_sample_count: usize,
     /// The duplicate ride's raw sample row count.
     pub duplicate_sample_count: usize,
-    /// The content hash over the stored record (BE-32/BE-41): the evidence
-    /// for `sameContentHash` and what the delete tombstone records.
+    /// The primary ride's content hash over the stored record (BE-41): the
+    /// evidence for `sameContentHash` and what the delete tombstone records.
     pub content_hash: String,
 }
 
@@ -2202,5 +2204,84 @@ fn history_workout_dto(workout: &HistoryWorkout) -> HistoryWorkoutDto {
     HistoryWorkoutDto {
         workout_id: workout.workout_id.as_str().to_owned(),
         workout_name: workout.workout_name.clone(),
+    }
+}
+
+/// One duplicate candidate as the RC-07 wire type (BE-41, DATA-07, Q36 = b):
+/// the evidence BE-41's `duplicate_candidates()` produces for the v0.4
+/// duplicate dialog. No v0.2 screen renders it and no v0.2 command is bound
+/// to it.
+pub fn duplicate_candidate_dto(candidate: &DuplicateCandidate) -> DuplicateCandidateDto {
+    DuplicateCandidateDto {
+        primary_ride_id: candidate.primary_ride_id.as_str().to_owned(),
+        duplicate_ride_id: candidate.duplicate_ride_id.as_str().to_owned(),
+        reason: candidate.reason.word(),
+        started_at_epoch_ms: i64::try_from(candidate.started_at_epoch_ms).unwrap_or(i64::MAX),
+        device_ids: candidate.device_ids.clone(),
+        primary_sample_count: candidate.primary_sample_count,
+        duplicate_sample_count: candidate.duplicate_sample_count,
+        content_hash: candidate.content_hash.clone(),
+    }
+}
+
+/// The candidate list of `duplicate_candidates()` mapped to the RC-07 wire
+/// types (BE-41, Q36 = b).
+pub fn duplicate_candidates_dto(candidates: &[DuplicateCandidate]) -> Vec<DuplicateCandidateDto> {
+    candidates.iter().map(duplicate_candidate_dto).collect()
+}
+
+/// The answer of `merge_rides` as the RC-07 wire type (BE-41, DATA-07,
+/// Q36 = b): the stored `ride_merges` row as the caller named it plus the
+/// merge instant.
+pub fn merge_result_dto(merge: &RideMerge) -> MergeResultDto {
+    MergeResultDto {
+        primary_ride_id: merge.merged_into.as_str().to_owned(),
+        duplicate_ride_id: merge.ride_id.as_str().to_owned(),
+        merged_at_epoch_ms: i64::try_from(merge.merged_at_ms).unwrap_or(i64::MAX),
+    }
+}
+
+/// The retention policy setting as the RC-07 wire word (BE-42, DATA-09,
+/// Q29 = a): `keepForever`, `months12` or `months6` — the same literal the
+/// settings table stores and `RetentionPolicyDto` serialises.
+pub fn retention_policy_dto(policy: RetentionPolicy) -> RetentionPolicyDto {
+    match policy {
+        RetentionPolicy::KeepForever => RetentionPolicyDto::KeepForever,
+        RetentionPolicy::Months12 => RetentionPolicyDto::Months12,
+        RetentionPolicy::Months6 => RetentionPolicyDto::Months6,
+    }
+}
+
+/// The consequence preview of `retention_preview(policy)` as the RC-07 wire
+/// type (BE-42, DATA-09): the policy plus the **count only** — never bytes
+/// (§6.6, design gap 6).
+pub fn retention_preview_dto(preview: &RetentionPreview) -> RetentionPreviewDto {
+    RetentionPreviewDto {
+        policy: retention_policy_dto(preview.policy),
+        ride_count: preview.ride_count(),
+    }
+}
+
+/// The stored retention state as the RC-07 wire type (BE-42, DATA-09,
+/// Q29 = a): the durable policy word (`Settings::load().retention_policy`)
+/// and the preview computed for it, so UI-31 renders both from one answer.
+pub fn retention_state_dto(
+    policy: RetentionPolicy,
+    preview: &RetentionPreview,
+) -> RetentionStateDto {
+    RetentionStateDto {
+        policy: retention_policy_dto(policy),
+        preview: retention_preview_dto(preview),
+    }
+}
+
+/// The answer of the confirmed `delete_ride` as the RC-07 wire type (BE-42,
+/// DATA-09, Q29 = a, Q30 = a): the ride id and the tombstone's
+/// `deleted_at_epoch_ms`. It never carries an export file — the delete path
+/// offers no export, zip or file.
+pub fn delete_ride_result_dto(deletion: &RideDeletion) -> DeleteRideResultDto {
+    DeleteRideResultDto {
+        ride_id: deletion.ride_id.as_str().to_owned(),
+        deleted_at_epoch_ms: i64::try_from(deletion.deleted_at_ms).unwrap_or(i64::MAX),
     }
 }

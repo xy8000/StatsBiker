@@ -128,6 +128,7 @@ fn the_ride_detail_mapper_fills_sample_count_and_keeps_the_summary_mapping() {
         summary: summary.clone(),
         sample_count: 2,
         hr_zone_times: Vec::new(),
+        merged_sources: Default::default(),
     };
     let mapped = ride_detail_dto(&detail);
     assert_eq!(mapped.sample_count, 2, "the resolved export series length");
@@ -198,6 +199,7 @@ fn the_ride_detail_mapper_joins_stored_hr_zone_times_with_the_ride_bands() {
         summary: summary.clone(),
         sample_count: 2,
         hr_zone_times: rows,
+        merged_sources: Default::default(),
     };
     let mapped = ride_detail_dto(&detail);
     assert_eq!(mapped.hr_zone_times.len(), 5, "five bands at max HR 185");

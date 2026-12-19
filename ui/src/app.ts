@@ -32,7 +32,7 @@ import "./app.css";
 import { EmptyState } from "./components/EmptyState";
 import { LaptopShell } from "./components/LaptopShell";
 import { NAV_RAIL_ACTION } from "./components/NavRail";
-import { t } from "./copy/strings";
+import { t, type StringKey } from "./copy/strings";
 import { createFixtureTransport } from "./fixtures/transport";
 import {
   capabilities,
@@ -60,14 +60,23 @@ import {
 } from "./ipc";
 import { SbElement } from "./lib/element";
 import * as ChooseWorkout from "./screens/ChooseWorkout";
+import * as History from "./screens/History";
 import * as Home from "./screens/Home";
 import * as PreRideCheck from "./screens/PreRideCheck";
+import * as RideDetail from "./screens/RideDetail";
 import type { RouteName, Screen, ScreenContext } from "./screens/screen";
+import * as Settings from "./screens/Settings";
 import * as Summary from "./screens/Summary";
 import * as Workout from "./screens/Workout";
 import { APP_VERSION } from "./version.generated";
 
-/** The route table in flow order: each route and its back edge. */
+/**
+ * The route table: each route and its static back edge. `settings` has no
+ * fixed back edge (`null`): it is entered from Home's gear, the wide rail or
+ * a later card's flow, so the shell resolves its back to the route settings
+ * was entered from (`#settingsOrigin`, home when unknown) — "settings → back
+ * where entered from".
+ */
 export const ROUTE_TABLE: readonly {
   readonly name: RouteName;
   readonly back: RouteName | null;
@@ -76,18 +85,24 @@ export const ROUTE_TABLE: readonly {
   { name: "choose", back: "home" },
   { name: "preRide", back: "choose" },
   { name: "workout", back: "preRide" },
-  { name: "summary", back: "home" }
+  { name: "summary", back: "home" },
+  { name: "history", back: "home" },
+  { name: "detail", back: "history" },
+  { name: "settings", back: null }
 ];
 
 export const ROUTES: readonly RouteName[] = ROUTE_TABLE.map((spec) => spec.name);
 
-/** The screen registry — one screen module per route (UI-07 … UI-16). */
+/** The screen registry — one screen module per route (UI-07 … UI-24). */
 export const SCREENS: Record<RouteName, Screen> = {
   home: Home,
   choose: ChooseWorkout,
   preRide: PreRideCheck,
   workout: Workout,
-  summary: Summary
+  summary: Summary,
+  history: History,
+  detail: RideDetail,
+  settings: Settings
 };
 
 /** The poll cadence on the workout route (NFR-09: ≤ 200 ms sample-to-screen). */
@@ -97,20 +112,25 @@ export const POLL_INTERVAL_MS = 100;
 export const WIDE_MEDIA_QUERY = "(min-width: 1200px)";
 
 /**
- * The routes that have a wide (laptop) block (UI-18…UI-21). UI-18 lands L01
+ * The routes that have a wide (laptop) block (UI-18…UI-24). UI-18 lands L01
  * Workouts on `home` and `choose`: the laptop has no Home, the library is the
  * entry (Q15 = a), so both routes mount the choose screen's wide block inside
  * the LaptopShell. UI-19 adds L02 Ready to ride on `preRide`. UI-20 adds L03
  * Ride on `workout` (the full-screen ride, see WIDE_FULL_BLEED_ROUTES). UI-21
  * adds L04 Summary on `summary` — inside the LaptopShell; the rail returns on
- * L04.
+ * L04. UI-24 adds the three v0.2 routes: `history` (L12, UI-25/UI-26),
+ * `detail` (L11, UI-27) and `settings` (L07, UI-30/UI-31) — all inside the
+ * LaptopShell for now; a later card may move one to the full-bleed set.
  */
 export const WIDE_ROUTES: readonly RouteName[] = [
   "home",
   "choose",
   "preRide",
   "workout",
-  "summary"
+  "summary",
+  "history",
+  "detail",
+  "settings"
 ];
 
 /**
@@ -124,16 +144,44 @@ export const WIDE_FULL_BLEED_ROUTES: readonly RouteName[] = ["workout"];
 /** The active nav item of the wide library (L01 Workouts). */
 const WIDE_NAV_ITEM = "workouts";
 
-/** The active nav item per wide route (L01: Workouts; L02: Ride; L04: History). */
+/**
+ * The active nav item per wide route: L01 Workouts; L02 Ride; L03 Ride;
+ * L04 / L12 History, L11 Ride details → History (UI-24: `detail → history`);
+ * L07 Settings.
+ */
 const WIDE_NAV_BY_ROUTE: Partial<Record<RouteName, string>> = {
   home: WIDE_NAV_ITEM,
   choose: WIDE_NAV_ITEM,
   preRide: "ride",
-  summary: "history"
+  workout: "ride",
+  summary: "history",
+  history: "history",
+  detail: "history",
+  settings: "settings"
 };
 
-/** The wide routes that show the ScreenHeader back chevron (L02 Ready to ride). */
-const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide"];
+/**
+ * The wide ScreenHeader title per route: the LaptopShell header carries the
+ * copy instead of the compact ScreenHeaderPhone. The three v0.2 routes use
+ * their compact titles until their cards derive the subtitle from the DTO.
+ */
+const WIDE_TITLE_KEYS: Readonly<Record<RouteName, StringKey>> = {
+  home: "screens.workouts.title",
+  choose: "screens.workouts.title",
+  preRide: "screens.preRideCheck.title",
+  workout: "screens.workouts.title",
+  summary: "screens.summary.title",
+  history: "screens.history.title",
+  detail: "screens.rideDetail.title",
+  settings: "screens.settings.title"
+};
+
+/**
+ * The wide routes that show the ScreenHeader back chevron: L02 Ready to ride
+ * and L11 Ride details (its compact twin carries `‹ Back` to History; the
+ * route table's detail → history edge resolves it).
+ */
+const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide", "detail"];
 
 const SESSION_RUNNING = "running";
 const BACK_ACTION = "back";
@@ -206,6 +254,12 @@ export class SbAppShell extends SbElement {
   // One command of the BE-06 surface in flight at a time (UI-22): a second
   // tap on the same control neither duplicates the command nor races it.
   #commandBusy = false;
+  // Settings' back edge is where it was entered from (UI-24).
+  #settingsOrigin: RouteName | null = null;
+  // True while this shell started a ride that has not finished yet (UI-24):
+  // the Ride nav item / tab returns to that ride instead of starting a new
+  // free ride.
+  #rideActive = false;
 
   #connected = false;
   #fixtureInstalled = false;
@@ -227,6 +281,10 @@ export class SbAppShell extends SbElement {
     // A booted shell refuses an unknown route (navigate() only takes
     // RouteName); before boot the value is kept so boot can report it.
     if (this.#booted && !isRoute(next)) return;
+    // Entering settings remembers where from (UI-24: a later card can enter
+    // it from history too, UI-30 from anywhere); leaving and re-entering
+    // refreshes the origin.
+    if (next === "settings" && isRoute(this.#route)) this.#settingsOrigin = this.#route;
     this.#route = next;
     this.#wideSubtitle = "";
     this.#wideActionLabel = "";
@@ -302,6 +360,8 @@ export class SbAppShell extends SbElement {
     this.#bootToken += 1;
     this.#booted = false;
     this.#error = null;
+    this.#rideActive = false;
+    this.#settingsOrigin = null;
     this.#stopPoll();
     this.#unmountScreen();
     this.#restoreTransport();
@@ -360,6 +420,52 @@ export class SbAppShell extends SbElement {
     this.route = route;
   }
 
+  /**
+   * The back target for the current route (UI-24): the route table's static
+   * edge, except on `settings`, which returns to the route it was entered
+   * from — `home` when the shell was booted straight into settings (dev
+   * harness) and no origin is known.
+   */
+  private backTarget(): RouteName | null {
+    if (this.#route === "settings") return this.#settingsOrigin ?? "home";
+    return backRouteOf(this.#route);
+  }
+
+  /**
+   * Route one NavRail / phone-tab-bar item (`sb-action { name: "nav", item }`,
+   * UI-24): workouts → choose, history → history, settings → settings,
+   * home → home, ride → the active ride or a new free ride (Q27 = a).
+   */
+  private handleNavItem(item: string): void {
+    switch (item) {
+      case "home":
+        this.navigate("home");
+        return;
+      case "workouts":
+        this.navigate("choose");
+        return;
+      case "history":
+        this.navigate("history");
+        return;
+      case "settings":
+        this.navigate("settings");
+        return;
+      case "ride":
+        // The Ride slot (phone bar and rail): an active ride returns to the
+        // 04 Workout route; otherwise it starts a free ride (WKT-26) through
+        // the same command as Home's Free ride entry.
+        if (this.#rideActive) {
+          this.navigate("workout");
+          return;
+        }
+        if (this.#error === null) void this.runStartFreeRide();
+        return;
+      default:
+        // `devices` has no v0.2 surface; an unknown item is inert.
+        return;
+    }
+  }
+
   // ---- render ------------------------------------------------------------
 
   protected render(): void {
@@ -405,12 +511,7 @@ export class SbAppShell extends SbElement {
       }
       const laptop = this.ensureLaptopShell();
       laptop.applyProps({
-        title:
-          route === "preRide"
-            ? t("screens.preRideCheck.title")
-            : route === "summary"
-              ? t("screens.summary.title")
-              : t("screens.workouts.title"),
+        title: t(WIDE_TITLE_KEYS[route]),
         subtitle: this.#wideSubtitle,
         activeNav: WIDE_NAV_BY_ROUTE[route] ?? WIDE_NAV_ITEM,
         back: WIDE_BACK_ROUTES.includes(route),
@@ -602,6 +703,7 @@ export class SbAppShell extends SbElement {
     try {
       const snapshot = await go(controlMode);
       if (token !== this.#bootToken || !this.#connected) return;
+      this.#rideActive = true;
       this.navigate("workout");
       // The route mount happens on the render microtask; seed the screen with
       // the returned snapshot so the first paint is already the running ride.
@@ -629,6 +731,7 @@ export class SbAppShell extends SbElement {
     try {
       const snapshot = await startFreeRide();
       if (token !== this.#bootToken || !this.#connected) return;
+      this.#rideActive = true;
       this.navigate("workout");
       await Promise.resolve();
       if (token === this.#bootToken && this.#mounted === "workout") {
@@ -654,6 +757,7 @@ export class SbAppShell extends SbElement {
     try {
       const snapshot = await resumeUnfinishedRide(rideId);
       if (token !== this.#bootToken || !this.#connected) return;
+      this.#rideActive = true;
       this.navigate("workout");
       await Promise.resolve();
       if (token === this.#bootToken && this.#mounted === "workout") {
@@ -678,6 +782,7 @@ export class SbAppShell extends SbElement {
     try {
       await startFresh();
       if (token !== this.#bootToken || !this.#connected) return;
+      this.#rideActive = false;
       this.navigate("choose");
     } catch (error: unknown) {
       if (token === this.#bootToken) this.#fail(token, toErrorDto(error));
@@ -721,6 +826,7 @@ export class SbAppShell extends SbElement {
       const summary = await finishRide();
       if (token !== this.#bootToken || !this.#connected) return;
       this.#stopPoll();
+      this.#rideActive = false;
       this.navigate("summary");
       await Promise.resolve();
       if (token === this.#bootToken && this.#mounted === "summary") {
@@ -749,6 +855,7 @@ export class SbAppShell extends SbElement {
     }
     if (token !== this.#bootToken || !this.#connected) return;
     if (!this.#mountedOn("workout") || this.#error !== null) return;
+    this.#rideActive = false;
     this.navigate("summary");
     await Promise.resolve();
     if (token === this.#bootToken && this.#mountedOn("summary")) {
@@ -913,7 +1020,7 @@ export class SbAppShell extends SbElement {
       ) {
         return;
       }
-      const back = backRouteOf(this.#route);
+      const back = this.backTarget();
       if (back !== null) this.navigate(back);
       return;
     }
@@ -921,11 +1028,12 @@ export class SbAppShell extends SbElement {
       void this.boot();
       return;
     }
-    // The wide NavRail emits `{ name: "nav", item }`: only Workouts has a
-    // v0.1 surface (the library, route `choose`); the other items are inert
-    // until their screens exist.
-    if (name === NAV_RAIL_ACTION && item === WIDE_NAV_ITEM) {
-      this.navigate("choose");
+    // The wide NavRail and the phone tab bar both emit `{ name: "nav", item }`:
+    // UI-24 routes every item that has a v0.2 surface (workouts → choose,
+    // history → history, settings → settings, ride → the active ride or a
+    // free ride, home → home); `devices` has no surface yet and stays inert.
+    if (name === NAV_RAIL_ACTION && typeof item === "string") {
+      this.handleNavItem(item);
       return;
     }
     // A wide header action (the LaptopShell's ScreenHeader, L04 Summary's

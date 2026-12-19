@@ -26,8 +26,12 @@
 }
 
 .sb-app-shell__screen {
-  display: block;
+  /* The screen host is the one flex column the compact screens fill: a
+   * screen with a bottom tab bar (UI-24) grows into it and pins the bar to
+   * the bottom of the composition. */
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
   min-inline-size: 0;
 }
 

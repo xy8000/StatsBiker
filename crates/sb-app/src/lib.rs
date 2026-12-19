@@ -26,6 +26,7 @@
 
 pub mod detail;
 pub mod devices;
+pub mod duplicates;
 pub mod error;
 pub mod export;
 pub mod flow;
@@ -37,6 +38,7 @@ pub mod notices;
 pub mod pairing;
 pub mod planned;
 pub mod recovery;
+pub mod retention;
 pub mod session;
 pub mod settings;
 pub mod signals;
@@ -45,6 +47,7 @@ pub use detail::{RideDetail, ride_detail};
 pub use devices::{
     DeviceEntry, DeviceRegistry, DeviceTransition, NO_DEVICE_REASON, ResolvedSources,
 };
+pub use duplicates::{duplicate_candidates, merge_rides};
 pub use error::AppError;
 pub use export::{
     ExportPreview, StoredExport, export_preview, read_for_export, suggested_file_name,
@@ -68,9 +71,14 @@ pub use notices::{NoticeView, notice_body, notice_title};
 pub use pairing::{Paired, pair};
 pub use planned::{PlannedRow, planned_from, preselect_workout, record_last_ridden};
 pub use recovery::{RecoveredRide, recover_unfinished_ride};
+pub use retention::{
+    delete_ride, delete_ride_with_reason, retention_cutoff_epoch_ms, retention_preview,
+};
 pub use sb_ports::{
-    Capabilities, HistoryRange, HistoryRide, HistorySort, HistoryWorkout, MissingCharacteristic,
-    MissingCharacteristics, READ_ONLY_TRAINER_REASON, RideSyncState,
+    Capabilities, DeletionReason, DuplicateCandidate, DuplicateReason, HistoryRange, HistoryRide,
+    HistorySort, HistoryWorkout, MergedSources, MissingCharacteristic, MissingCharacteristics,
+    READ_ONLY_TRAINER_REASON, RetentionPolicy, RetentionPreview, RideDeletion, RideMerge,
+    RideSyncState,
 };
 pub use session::{RideCore, RideSession, TargetWriteOutcome};
 pub use settings::{AthleteSettingsView, Settings, athlete_settings_view};

@@ -117,5 +117,8 @@ mod tests {
             "the export stamp is the local date and wall-clock minute"
         );
         assert_eq!(local_stamp(u64::MAX), None);
+        // An instant chrono can represent but the domain calendar cannot (a
+        // year past 9999) has no export stamp either.
+        assert_eq!(local_stamp(700_000_000_000_000), None);
     }
 }

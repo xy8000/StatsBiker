@@ -341,3 +341,39 @@ fn a_free_ride_and_a_plan_less_ride_preview_zero_laps_and_own_numbers() {
         "a free ride keeps the free-ride stem"
     );
 }
+
+#[test]
+fn a_finalisation_row_without_a_record_is_the_same_non_retryable_not_found() {
+    let mut log = InMemoryLog::default();
+    let ride = seed_planned(&mut log, "ride-orphan");
+    log.finalise(&ride).unwrap();
+
+    // The finalisation index row is present but the record it indexes is gone
+    // (a tombstoned or damaged store): never a half export, the same answer as
+    // an unknown ride.
+    log.headers.clear();
+    log.samples.clear();
+    log.plans.clear();
+
+    let error = read_for_export(&log, ride.as_str()).expect_err("an orphan index row is refused");
+    assert!(matches!(error, AppError::RideNotFound(_)), "{error}");
+    assert!(!error.is_retryable(), "the refusal is never retryable");
+}
+
+#[test]
+fn a_plan_less_ride_whose_id_has_no_slug_characters_keeps_the_plain_ride_stem() {
+    let mut log = InMemoryLog::default();
+    let ride = RideId::new("----").unwrap();
+    let placeholder = sb_domain::PlanChecksum::parse("fnv1a64:0123456789abcdef").unwrap();
+    log.open_ride(&header(&ride, false).with_plan_checksum(placeholder))
+        .unwrap();
+    log.append(&ride, &[sample(1, 0, 180, "kickr")]).unwrap();
+    end_and_finalise(&mut log, &ride, 1_000);
+
+    let stored = read_for_export(&log, ride.as_str()).unwrap();
+    assert_eq!(
+        suggested_file_name(ExportFormat::Csv, &stored.model, false, stamp()),
+        "2026-12-16_1800_ride.csv",
+        "an id with no slug characters falls back to the bare `ride` stem"
+    );
+}

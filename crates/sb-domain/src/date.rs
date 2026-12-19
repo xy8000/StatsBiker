@@ -91,6 +91,90 @@ fn is_leap_year(year: u16) -> bool {
     year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
 }
 
+/// One UTC day in milliseconds.
+const MS_PER_DAY: u64 = 86_400_000;
+
+/// The instant `months` calendar months before `now_ms`, in UTC epoch
+/// milliseconds (DATA-09, BE-42).
+///
+/// The retention policy of DATA-09 speaks of rides "older than 12 months" (or
+/// six); this is the one pure calendar rule that turns that into an
+/// epoch-millisecond bound the store compares against, with no clock read and
+/// no timezone:
+///
+/// * the day of the month stays the same where the target month has it
+///   (`2026-12-19` − 12 months = `2025-12-19`);
+/// * where the target month is shorter the day clamps to its last day
+///   (`2026-08-31` − 6 months = `2026-02-28`; in a leap year `2028-02-29`);
+/// * the UTC time of day is kept;
+/// * a result before the epoch saturates at `0` (nothing is older than
+///   1970-01-01 in epoch milliseconds).
+///
+/// Pure: no I/O, no clock. The `sb-app` retention use case calls it with
+/// `ClockPort::epoch_millis`; the store only compares stored instants against
+/// the bound it is handed.
+pub fn months_before_epoch_ms(now_ms: u64, months: u32) -> u64 {
+    let days = (now_ms / MS_PER_DAY) as i64;
+    let time_of_day = now_ms % MS_PER_DAY;
+    let (year, month, day) = civil_from_days(days);
+    let total_months = year * 12 + (month - 1) - i64::from(months);
+    if total_months < 0 {
+        return 0;
+    }
+    let target_year = total_months / 12;
+    let target_month = total_months % 12 + 1;
+    let target_day = day.min(days_in_month_wide(target_year, target_month));
+    let shifted = days_from_civil(target_year, target_month, target_day);
+    if shifted < 0 {
+        return 0;
+    }
+    (shifted as u64)
+        .saturating_mul(MS_PER_DAY)
+        .saturating_add(time_of_day)
+}
+
+/// The day count since 1970-01-01 of a proleptic Gregorian date (Howard
+/// Hinnant's `days_from_civil`; months are 1..=12).
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = if year >= 0 { year } else { year - 399 } / 400;
+    let year_of_era = year - era * 400;
+    let day_of_year = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
+}
+
+/// The proleptic Gregorian `(year, month, day)` of a day count since
+/// 1970-01-01 (Howard Hinnant's `civil_from_days`).
+fn civil_from_days(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let day_of_era = z - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year = year_of_era + era * 400;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = if month_prime < 10 {
+        month_prime + 3
+    } else {
+        month_prime - 9
+    };
+    let year = if month <= 2 { year + 1 } else { year };
+    (year, month, day)
+}
+
+fn days_in_month_wide(year: i64, month: i64) -> i64 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 => 29,
+        2 => 28,
+        _ => 0,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,6 +191,83 @@ mod tests {
         let earlier = CalendarDate::parse("2026-12-16").unwrap();
         let later = CalendarDate::parse("2027-01-02").unwrap();
         assert!(earlier < later);
+    }
+
+    /// 2026-12-19T12:00:00Z and its earlier same-day counterparts.
+    const DEC_2026_NOON_MS: u64 = 1_797_681_600_000;
+    const DEC_2025_NOON_MS: u64 = 1_766_145_600_000;
+    const JUN_2026_NOON_MS: u64 = 1_781_870_400_000;
+    const APR_2026_NOON_MS: u64 = 1_776_600_000_000;
+
+    #[test]
+    fn months_before_keeps_the_day_and_the_utc_time_of_day() {
+        assert_eq!(
+            months_before_epoch_ms(DEC_2026_NOON_MS, 12),
+            DEC_2025_NOON_MS,
+            "2026-12-19T12:00:00Z minus 12 months is 2025-12-19T12:00:00Z"
+        );
+        assert_eq!(
+            months_before_epoch_ms(DEC_2026_NOON_MS, 6),
+            JUN_2026_NOON_MS
+        );
+        assert_eq!(
+            months_before_epoch_ms(DEC_2026_NOON_MS, 8),
+            APR_2026_NOON_MS,
+            "the time of day survives the month shift"
+        );
+        assert_eq!(
+            months_before_epoch_ms(DEC_2026_NOON_MS, 0),
+            DEC_2026_NOON_MS
+        );
+    }
+
+    #[test]
+    fn months_before_clamps_to_the_last_day_of_a_shorter_month() {
+        // 2026-08-31T00:00:00Z minus 6 months: February 2026 has 28 days.
+        assert_eq!(
+            months_before_epoch_ms(1_788_134_400_000, 6),
+            1_772_236_800_000
+        );
+        // 2028-08-31T00:00:00Z minus 6 months: leap year, 29 February.
+        assert_eq!(
+            months_before_epoch_ms(1_851_292_800_000, 6),
+            1_835_395_200_000
+        );
+        // 2026-03-31T00:00:00Z minus 1 month.
+        assert_eq!(
+            months_before_epoch_ms(1_774_915_200_000, 1),
+            1_772_236_800_000
+        );
+    }
+
+    #[test]
+    fn months_before_crosses_the_year_boundary_and_saturates_at_the_epoch() {
+        // 2026-01-15T00:00:00Z minus 12 months is 2025-01-15T00:00:00Z.
+        assert_eq!(
+            months_before_epoch_ms(1_768_435_200_000, 12),
+            1_736_899_200_000
+        );
+        assert_eq!(months_before_epoch_ms(0, 12), 0);
+        assert_eq!(
+            months_before_epoch_ms(1_209_600_000, 1),
+            0,
+            "1970-01-15 minus one month lies before the epoch and saturates at 0"
+        );
+        assert_eq!(months_before_epoch_ms(1_209_600_000, 0), 1_209_600_000);
+    }
+
+    #[test]
+    fn the_civil_day_conversions_are_inverse() {
+        for days in [-1, 0, 1, 19_000, 20_000, 21_000, 100_000] {
+            let (year, month, day) = civil_from_days(days);
+            assert_eq!(
+                days_from_civil(year, month, day),
+                days,
+                "{year}-{month}-{day}"
+            );
+        }
+        assert_eq!(civil_from_days(0), (1970, 1, 1));
+        assert_eq!(days_from_civil(2026, 12, 19), 20_806);
     }
 
     #[test]

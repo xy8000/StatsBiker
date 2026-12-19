@@ -61,9 +61,18 @@ afterEach(() => {
 });
 
 describe("wide shell composition (UI-18)", () => {
-  it("declares home, choose, preRide, workout and summary as the wide routes at the 1200 px query", () => {
+  it("declares the eight routes as the wide routes at the 1200 px query", () => {
     expect(WIDE_MEDIA_QUERY).toBe("(min-width: 1200px)");
-    expect([...WIDE_ROUTES]).toEqual(["home", "choose", "preRide", "workout", "summary"]);
+    expect([...WIDE_ROUTES]).toEqual([
+      "home",
+      "choose",
+      "preRide",
+      "workout",
+      "summary",
+      "history",
+      "detail",
+      "settings"
+    ]);
     // L03 Ride is full bleed: no nav rail, no ScreenHeader (UI-20).
     expect([...WIDE_FULL_BLEED_ROUTES]).toEqual(["workout"]);
     expect(isRoute("home")).toBe(true);
@@ -278,7 +287,7 @@ describe("wide shell composition (UI-18)", () => {
     expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
   });
 
-  it("navigates to the library route from the Workouts nav item", async () => {
+  it("routes every rail item with a v0.2 surface to its route (UI-24)", async () => {
     setViewportWidth(1440);
     const shell = createShell({ fixture: "default" });
     await flush();
@@ -288,11 +297,92 @@ describe("wide shell composition (UI-18)", () => {
     expect(shell.route).toBe("choose");
     expect(shell.querySelector("sb-screen-choose-workout")?.getAttribute("data-route")).toBe("choose");
 
-    // An item without a v0.1 surface emits its action but changes nothing.
-    const before = shell.route;
+    // History opens the wide L12 route inside the LaptopShell with History
+    // active in the rail.
     click(shell.querySelector("sb-nav-rail .sb-nav-rail__button[data-item='history']"));
     await flush();
-    expect(shell.route).toBe(before);
+    expect(shell.route).toBe("history");
+    expect(shell.querySelector("sb-laptop-shell sb-screen-history")).not.toBeNull();
+    expect(
+      shell.querySelector(".sb-nav-rail__button[data-item='history']")?.getAttribute("aria-current")
+    ).toBe("page");
+    expect(shell.querySelector("sb-laptop-shell sb-screen-header h1")?.textContent).toBe("History");
+
+    // Settings opens the wide L07 placeholder with Settings active.
+    click(shell.querySelector("sb-nav-rail .sb-nav-rail__button[data-item='settings']"));
+    await flush();
+    expect(shell.route).toBe("settings");
+    expect(shell.querySelector("sb-laptop-shell sb-screen-settings")).not.toBeNull();
+    expect(
+      shell.querySelector(".sb-nav-rail__button[data-item='settings']")?.getAttribute("aria-current")
+    ).toBe("page");
+    expect(shell.querySelector("sb-laptop-shell sb-screen-header h1")?.textContent).toBe("Settings");
+
+    // Ride starts a free ride when no ride is active (Q27 = a) and enters the
+    // full-bleed L03 workout route.
+    click(shell.querySelector("sb-nav-rail .sb-nav-rail__button[data-item='ride']"));
+    await flush();
+    await flush();
+    expect(shell.route).toBe("workout");
+    expect(shell.querySelector("sb-screen-workout")?.getAttribute("data-layout")).toBe("wide");
+    expect(shell.querySelector("sb-laptop-shell")).toBeNull();
+  });
+
+  it("hands the nav action of the phone bar items to the same routes and keeps the active slot", async () => {
+    setViewportWidth(1024);
+    const shell = createShell({ fixture: "default" });
+    await flush();
+
+    const bar = shell.querySelector("sb-screen-home sb-tab-bar");
+    expect(bar?.getAttribute("active")).toBe("home");
+    expect(shell.querySelector("sb-laptop-shell")).toBeNull();
+
+    click(shell.querySelector("sb-screen-home sb-tab-bar .sb-tab-bar__slot[data-item='history']"));
+    await flush();
+    expect(shell.route).toBe("history");
+    expect(shell.querySelector("sb-screen-history sb-tab-bar")?.getAttribute("active")).toBe("history");
+    expect(shell.querySelector("sb-screen-header-phone h1")?.textContent).toBe("History");
+    // The compact/medium composition stays phone-width; no rail appears.
+    expect(shell.querySelector("sb-nav-rail")).toBeNull();
+  });
+
+  it("renders the detail and settings placeholders wide with History / Settings active", async () => {
+    setViewportWidth(1440);
+
+    const detailShell = createShell({ fixture: "default", route: "detail" });
+    await flush();
+    expect(detailShell.getAttribute("data-layout")).toBe("wide");
+    expect(detailShell.querySelector("sb-laptop-shell sb-screen-ride-detail")).not.toBeNull();
+    expect(detailShell.querySelector("sb-laptop-shell sb-screen-header h1")?.textContent).toBe(
+      "Ride details"
+    );
+    expect(
+      detailShell.querySelector(".sb-nav-rail__button[data-item='history']")?.getAttribute("aria-current")
+    ).toBe("page");
+    // L11 shows the wide header's back chevron; it walks detail → history.
+    const detailBack = detailShell.querySelector<HTMLButtonElement>(".sb-screen-header__back");
+    expect(detailBack?.hidden).toBe(false);
+    click(detailBack);
+    await flush();
+    expect(detailShell.route).toBe("history");
+    expect(detailShell.querySelector("sb-laptop-shell sb-screen-history")).not.toBeNull();
+    detailShell.remove();
+    await flush();
+
+    const settingsShell = createShell({ fixture: "default", route: "settings" });
+    await flush();
+    expect(settingsShell.getAttribute("data-layout")).toBe("wide");
+    expect(settingsShell.querySelector("sb-laptop-shell sb-screen-settings")).not.toBeNull();
+    expect(settingsShell.querySelector("sb-laptop-shell sb-screen-header h1")?.textContent).toBe(
+      "Settings"
+    );
+    expect(
+      settingsShell.querySelector(".sb-nav-rail__button[data-item='settings']")?.getAttribute("aria-current")
+    ).toBe("page");
+    // L07 has no wide back chevron (the compact 09 header carries the back).
+    expect(settingsShell.querySelector<HTMLButtonElement>(".sb-screen-header__back")?.hidden).toBe(
+      true
+    );
   });
 
   it("renders the summary route as the wide L04 Summary inside the LaptopShell (UI-21)", async () => {
