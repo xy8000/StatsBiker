@@ -25,6 +25,9 @@ import {
   formatHistorySheetLine,
   formatHistoryWhen,
   formatHistoryDuration,
+  formatHistoryMergedMarker,
+  formatHistorySubtitle,
+  formatHistoryWideDate,
   historySyncWord
 } from "./History";
 import * as History from "./History";
@@ -144,10 +147,17 @@ interface Mounted {
   actions: Array<Record<string, unknown>>;
 }
 
-function mountHistory(options: { wide?: boolean } = {}): Mounted {
+function mountHistory(
+  options: { wide?: boolean; setHeader?: (title: string, subtitle: string) => void } = {}
+): Mounted {
   const root = document.createElement("div");
   document.body.append(root);
-  const ctx: ScreenContext = { route: "history", navigate: vi.fn(), wide: options.wide === true };
+  const ctx: ScreenContext = {
+    route: "history",
+    navigate: vi.fn(),
+    wide: options.wide === true,
+    ...(options.setHeader === undefined ? {} : { setHeader: options.setHeader })
+  };
   History.mount(root, ctx);
   const screen = root.querySelector("sb-screen-history") as ScreenHistory;
   const actions: Array<Record<string, unknown>> = [];
@@ -170,6 +180,18 @@ function rows(screen: Element): HTMLButtonElement[] {
 
 function rowIds(screen: Element): string[] {
   return rows(screen).map((row) => row.getAttribute("data-ride-id") ?? "");
+}
+
+function wideRows(screen: Element): HTMLTableRowElement[] {
+  return [...screen.querySelectorAll<HTMLTableRowElement>(".sb-screen-history__wide-row")];
+}
+
+function wideCell(row: Element, column: string): HTMLTableCellElement | null {
+  return row.querySelector<HTMLTableCellElement>(`td[data-column='${column}']`);
+}
+
+function wideIds(screen: Element): string[] {
+  return wideRows(screen).map((row) => row.getAttribute("data-ride-id") ?? "");
 }
 
 function historyCalls(calls: readonly Call[]): Array<HistoryQueryDto | undefined> {
@@ -720,17 +742,19 @@ describe("history read states and wide placeholder", () => {
     expect(rowIds(screen)).toEqual(["ride-delivered"]);
   });
 
-  it("keeps the empty wide placeholder body for L12 History (UI-26)", async () => {
+  it("renders the L12 wide composition with the table instead of the phone chrome (UI-26)", async () => {
     setTransport(historyTransport(historyDto()).transport);
     const { root } = mountHistory({ wide: true });
     await flush();
 
     const screen = root.querySelector("sb-screen-history");
     expect(screen?.getAttribute("data-layout")).toBe("wide");
-    expect(screen?.querySelector(".sb-screen-history__wide-placeholder")).not.toBeNull();
-    // No phone header and no tab bar in the laptop composition.
+    expect(screen?.querySelector(".sb-screen-history__wide-layout")).not.toBeNull();
+    expect(screen?.querySelector(".sb-screen-history__wide-table")).not.toBeNull();
+    // No phone header, tab bar or action sheet in the laptop composition.
     expect(screen?.querySelector("sb-screen-header-phone")).toBeNull();
     expect(screen?.querySelector("sb-tab-bar")).toBeNull();
+    expect(screen?.querySelector(".sb-screen-history__sheet-layer")).toBeNull();
   });
 
   it("ignores an update() delivered when no history screen is mounted", async () => {
@@ -874,7 +898,369 @@ describe("history interaction edges", () => {
   });
 });
 
+describe("L12 History wide table (UI-26)", () => {
+  it("reads ride_history on mount, reports History + count subtitle and the six columns", async () => {
+    const stub = historyTransport(historyDto());
+    setTransport(stub.transport);
+    const headers: Array<{ title: string; subtitle: string }> = [];
+    const { root } = mountHistory({
+      wide: true,
+      setHeader: (title, subtitle) => headers.push({ title, subtitle })
+    });
+    await flush();
+
+    const screen = root.querySelector("sb-screen-history") as ScreenHistory;
+    expect(historyCalls(stub.calls)[0]).toEqual({ range: "30d", workoutId: null, sort: "newest" });
+    expect(headers.at(-1)).toEqual({ title: "History", subtitle: "3 rides · local only" });
+
+    const heads = [
+      ...(screen.querySelectorAll(
+        ".sb-screen-history__wide-table thead th:not([aria-hidden])"
+      ) ?? [])
+    ].map((heading) => heading.textContent);
+    expect(heads).toEqual(["DATE", "WORKOUT", "DURATION", "AVG W", "WORK", "SYNC"]);
+    expect(screen.querySelector(".sb-screen-history__wide-table")?.getAttribute("aria-label")).toBe(
+      "Rides"
+    );
+  });
+
+  it("renders every column from HistoryDto, N.A. for null avgPowerW / workKj, first row selected", async () => {
+    setTransport(historyTransport(historyDto()).transport);
+    const { root } = mountHistory({ wide: true });
+    await flush();
+    const screen = root.querySelector("sb-screen-history") as ScreenHistory;
+
+    const rows = wideRows(screen);
+    expect(rows.map((row) => row.getAttribute("data-ride-id"))).toEqual([
+      "ride-dec-02",
+      "ride-dec-01",
+      "ride-nov-28"
+    ]);
+    expect(rows.map((row) => row.getAttribute("data-selected"))).toEqual(["true", "false", "false"]);
+    expect(rows.map((row) => row.getAttribute("data-sync"))).toEqual([
+      "localOnly",
+      "localOnly",
+      "localOnly"
+    ]);
+
+    const first = rows[0] as HTMLTableRowElement;
+    expect(wideCell(first, "date")?.textContent).toBe("02 Dec 2026");
+    expect(wideCell(first, "workout")?.textContent).toBe("Sweet Spot 3 × 20");
+    expect(wideCell(first, "duration")?.textContent).toBe("1:04:12");
+    expect(wideCell(first, "avgPower")?.textContent).toBe("171 W");
+    expect(wideCell(first, "work")?.textContent).toBe("512 kJ");
+    expect(wideCell(first, "sync")?.textContent).toBe("local only");
+    expect(wideCell(first, "chevron")?.textContent).toBe("›");
+
+    // The plan-less ride with no power source prints `—` and `N.A.` in the
+    // same columns its values would have taken (Q31 = a).
+    const planless = rows[2] as HTMLTableRowElement;
+    expect(wideCell(planless, "workout")?.textContent).toBe("—");
+    expect(wideCell(planless, "avgPower")?.textContent).toBe("N.A.");
+    expect(wideCell(planless, "work")?.textContent).toBe("N.A.");
+
+    // No export control on any row (DATA-05 lives on the ride detail).
+    for (const row of rows) {
+      expect(row.querySelectorAll("button").length).toBe(0);
+    }
+    expect(screen.querySelector(".sb-screen-history__wide-table")?.textContent ?? "").not.toContain(
+      "Export"
+    );
+  });
+
+  it("toggles the sort chip newest ↔ oldest and re-queries with the other filters kept", async () => {
+    const stub = historyTransport(historyDto());
+    setTransport(stub.transport);
+    const { root } = mountHistory({ wide: true });
+    await flush();
+    const screen = root.querySelector("sb-screen-history") as ScreenHistory;
+
+    const sortChip = screen.querySelector<HTMLButtonElement>(".sb-screen-history__sort-chip");
+    expect(sortChip?.textContent).toBe("SORT: NEWEST");
+    expect(sortChip?.getAttribute("data-sort")).toBe("newest");
+
+    // Keep a template filter across the sort toggle: the range + template stay.
+    click(screen.querySelector(".sb-screen-history__chip"));
+    await flush();
+    click(
+      screen.querySelector(".sb-screen-history__template-option[data-workout-id='threshold-2x20']")
+    );
+    await flush();
+    expect(historyCalls(stub.calls).at(-1)).toEqual({
+      range: "30d",
+      workoutId: "threshold-2x20",
+      sort: "newest"
+    });
+
+    click(sortChip);
+    await flush();
+    expect(historyCalls(stub.calls).at(-1)).toEqual({
+      range: "30d",
+      workoutId: "threshold-2x20",
+      sort: "oldest"
+    });
+    expect(screen.querySelector(".sb-screen-history__sort-chip")?.textContent).toBe("SORT: OLDEST");
+    expect(screen.sort).toBe("oldest");
+
+    click(screen.querySelector(".sb-screen-history__sort-chip"));
+    await flush();
+    expect(historyCalls(stub.calls).at(-1)).toEqual({
+      range: "30d",
+      workoutId: "threshold-2x20",
+      sort: "newest"
+    });
+    expect(screen.querySelector(".sb-screen-history__sort-chip")?.textContent).toBe("SORT: NEWEST");
+  });
+
+  it("narrows through the wide filter row, keeps the other filter and shows Clear filters only while narrowed", async () => {
+    const stub = historyTransport(historyDto());
+    setTransport(stub.transport);
+    const { root } = mountHistory({ wide: true });
+    await flush();
+    const screen = root.querySelector("sb-screen-history") as ScreenHistory;
+
+    const clear = () => screen.querySelector<HTMLButtonElement>(".sb-screen-history__clear");
+    expect(clear()?.hidden).toBe(true);
+
+    click(screen.querySelector(".sb-screen-history__chip"));
+    await flush();
+    expect(screen.querySelector(".sb-screen-history__template-option")).not.toBeNull();
+    expect(screen.querySelector(".sb-screen-history__template-menu")?.hasAttribute("hidden")).toBe(
+      false
+    );
+    click(
+      screen.querySelector(".sb-screen-history__template-option[data-workout-id='threshold-2x20']")
+    );
+    await flush();
+    expect(clear()?.hidden).toBe(false);
+    expect(wideIds(screen)).toEqual(["ride-dec-01"]);
+
+    // Widening the range keeps the template and Clear filters stays visible.
+    click(screen.querySelector(".sb-segmented-control__option-sim"));
+    await flush();
+    expect(historyCalls(stub.calls).at(-1)).toEqual({
+      range: "all",
+      workoutId: "threshold-2x20",
+      sort: "newest"
+    });
+    expect(clear()?.hidden).toBe(false);
+    expect(screen.querySelector(".sb-segmented-control")?.getAttribute("data-mode")).toBe("sim");
+
+    // Clear filters resets both controls to All + every template.
+    click(clear());
+    await flush();
+    expect(historyCalls(stub.calls).at(-1)).toEqual({
+      range: "all",
+      workoutId: null,
+      sort: "newest"
+    });
+    expect(clear()?.hidden).toBe(true);
+    expect(screen.querySelector(".sb-screen-history__chip-label")?.textContent).toBe(
+      "ALL TEMPLATES"
+    );
+    expect(wideIds(screen)).toEqual(["ride-dec-02", "ride-dec-01", "ride-nov-28"]);
+  });
+
+  it("opens a ride on row click and with ↑ / ↓ + Enter, the keyboard reaching every row", async () => {
+    setTransport(historyTransport(historyDto()).transport);
+    const { root, actions } = mountHistory({ wide: true });
+    await flush();
+    const screen = root.querySelector("sb-screen-history") as ScreenHistory;
+
+    // A row click emits the detail route with the ride id.
+    click(wideRows(screen)[1] ?? null);
+    await flush();
+    expect(actions).toContainEqual({
+      name: HISTORY_ACTIONS.openRide,
+      route: "detail",
+      rideId: "ride-dec-01"
+    });
+    expect(screen.selectedRideId).toBe("ride-dec-01");
+    expect(wideRows(screen)[1]?.getAttribute("data-selected")).toBe("true");
+
+    // Every row is focusable, so Tab reaches all of them.
+    for (const row of wideRows(screen)) expect(row.getAttribute("tabindex")).toBe("0");
+
+    // Start from the first row: ArrowUp clamps, ArrowDown walks to the end.
+    const first = wideRows(screen)[0] as HTMLTableRowElement;
+    first.focus();
+    const key = (target: Element, name: string): void => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }));
+    };
+    key(wideRows(screen)[0] as HTMLTableRowElement, "ArrowUp");
+    expect(wideRows(screen)[0]?.getAttribute("data-selected")).toBe("true");
+    key(wideRows(screen)[0] as HTMLTableRowElement, "ArrowDown");
+    expect(screen.selectedRideId).toBe("ride-dec-01");
+    key(wideRows(screen)[1] as HTMLTableRowElement, "ArrowDown");
+    expect(screen.selectedRideId).toBe("ride-nov-28");
+    key(wideRows(screen)[2] as HTMLTableRowElement, "ArrowDown");
+    expect(screen.selectedRideId).toBe("ride-nov-28");
+    key(wideRows(screen)[2] as HTMLTableRowElement, "ArrowUp");
+    expect(screen.selectedRideId).toBe("ride-dec-01");
+
+    // Enter opens the selected row; the arrow keys inside the filter row do
+    // not navigate the table and Enter on a filter never opens a ride.
+    const before = actions.filter((action) => action.name === HISTORY_ACTIONS.openRide).length;
+    key(screen.querySelector(".sb-screen-history__sort-chip") as Element, "Enter");
+    await flush();
+    expect(actions.filter((action) => action.name === HISTORY_ACTIONS.openRide)).toHaveLength(
+      before
+    );
+
+    key(wideRows(screen)[1] as HTMLTableRowElement, "Enter");
+    await flush();
+    expect(actions).toContainEqual({
+      name: HISTORY_ACTIONS.openRide,
+      route: "detail",
+      rideId: "ride-dec-01"
+    });
+  });
+
+  it("names both sources on a merged row and opens the primary ride with no duplicate dialog", async () => {
+    const dto = historyDto();
+    const merged = dto.rides[0] as HistoryRideDto;
+    merged.mergedFrom = ["ride-dup-2"];
+    setTransport(historyTransport(dto).transport);
+    const { root, actions } = mountHistory({ wide: true });
+    await flush();
+    const screen = root.querySelector("sb-screen-history") as ScreenHistory;
+
+    const first = wideRows(screen)[0] as HTMLTableRowElement;
+    const marker = first.querySelector(".sb-screen-history__merged");
+    expect(marker?.textContent).toBe("merged from ride-dec-02 + ride-dup-2");
+    expect(marker?.textContent ?? "").toContain("merged from");
+    expect(marker?.textContent ?? "").toContain("ride-dec-02");
+    expect(marker?.textContent ?? "").toContain("ride-dup-2");
+
+    // The other rows carry no merged marker.
+    expect(wideRows(screen)[1]?.querySelector(".sb-screen-history__merged")).toBeNull();
+
+    // Clicking the merged row opens the primary ride (the row's own id).
+    click(first);
+    await flush();
+    expect(actions).toContainEqual({
+      name: HISTORY_ACTIONS.openRide,
+      route: "detail",
+      rideId: "ride-dec-02"
+    });
+
+    // Q36 = b: no duplicate dialog and none of its actions exist in v0.2.
+    expect(screen.querySelector("sb-dialog-danger")).toBeNull();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+    expect(screen.querySelector("dialog")).toBeNull();
+    const text = screen.textContent ?? "";
+    expect(text).not.toContain("Duplicate ride");
+    expect(text).not.toContain("Keep both");
+    expect(text).not.toContain("Merge into one");
+  });
+
+  it("shows the EmptyState with Clear filters when the wide read matches nothing", async () => {
+    const base = historyDto();
+    base.rides = base.rides.filter((entry) => entry.workoutId !== "threshold-2x20");
+    base.matchedCount = base.rides.length;
+    const stub = historyTransport(base);
+    setTransport(stub.transport);
+    const { root } = mountHistory({ wide: true });
+    await flush();
+    const screen = root.querySelector("sb-screen-history") as ScreenHistory;
+
+    click(screen.querySelector(".sb-screen-history__chip"));
+    await flush();
+    click(
+      screen.querySelector(".sb-screen-history__template-option[data-workout-id='threshold-2x20']")
+    );
+    await flush();
+
+    expect(wideRows(screen)).toHaveLength(0);
+    const empty = screen.querySelector("sb-empty-state.sb-screen-history__empty");
+    expect(empty?.hasAttribute("hidden")).toBe(false);
+    expect(empty?.querySelector(".sb-empty-state__title")?.textContent).toBe("No rides match");
+    expect(empty?.querySelector(".sb-empty-state__body")?.textContent).toBe(
+      "No ride in this range used that template."
+    );
+    const action = empty?.querySelector<HTMLButtonElement>(".sb-empty-state__action");
+    expect(action?.textContent).toBe("Clear filters");
+    expect(action?.hidden).toBe(false);
+
+    click(action);
+    await flush();
+    expect(wideIds(screen)).toEqual(["ride-dec-02", "ride-nov-28"]);
+    expect(wideRows(screen)).toHaveLength(2);
+  });
+
+  it("shows the error EmptyState with Retry in the wide composition and retries on demand", async () => {
+    let fail = true;
+    const dto = historyDto();
+    const calls: string[] = [];
+    const transport: Transport = (command) => {
+      calls.push(command);
+      if (command === "ride_history") {
+        if (fail) return Promise.reject({ message: "store locked", retryable: true });
+        return Promise.resolve(dto);
+      }
+      return Promise.reject({ message: "unexpected", retryable: false });
+    };
+    setTransport(transport);
+    const { root } = mountHistory({ wide: true });
+    await flush();
+    const screen = root.querySelector("sb-screen-history") as ScreenHistory;
+
+    const errorView = screen.querySelector("sb-empty-state.sb-screen-history__error");
+    expect(errorView?.hasAttribute("hidden")).toBe(false);
+    expect(errorView?.querySelector(".sb-empty-state__body")?.textContent).toBe(
+      `${t("app.error.body")} (store locked)`
+    );
+    expect(screen.querySelector(".sb-screen-history__wide-table")).toBeNull();
+
+    fail = false;
+    click(errorView?.querySelector<HTMLButtonElement>(".sb-empty-state__action"));
+    await flush();
+    expect(calls.filter((command) => command === "ride_history")).toHaveLength(2);
+    expect(errorView?.hasAttribute("hidden")).toBe(true);
+    expect(wideRows(screen)).toHaveLength(3);
+  });
+
+  it("accepts a delivered HistoryDto in the wide composition through update()", async () => {
+    setTransport(historyTransport(historyDto()).transport);
+    const { root } = mountHistory({ wide: true });
+    await flush();
+    const screen = root.querySelector("sb-screen-history") as ScreenHistory;
+
+    History.update({
+      rides: [ride({ rideId: "ride-delivered", mergedFrom: [] })],
+      workouts: [{ workoutId: "starter-sweet-spot-3x20", workoutName: "Sweet Spot 3 × 20" }],
+      matchedCount: 1
+    });
+    await flush();
+    expect(wideIds(screen)).toEqual(["ride-delivered"]);
+  });
+});
+
 describe("history formatting helpers", () => {
+  it("formats the L12 date column, the merged marker and the header subtitle", () => {
+    expect(formatHistoryWideDate(localEpoch(2026, 12, 2, 8, 12))).toBe("02 Dec 2026");
+    expect(formatHistoryWideDate(Number.NaN)).toBe("");
+    expect(formatHistoryMergedMarker(ride({ mergedFrom: [] }))).toBe("");
+    expect(formatHistoryMergedMarker(ride({ rideId: "r-2", mergedFrom: ["r-1", "r-0"] }))).toBe(
+      "merged from r-2 + r-1 + r-0"
+    );
+
+    const synced = historyDto();
+    for (const entry of synced.rides) entry.syncState = "synced";
+    expect(formatHistorySubtitle(synced)).toBe("3 rides · all synced");
+
+    const local = historyDto();
+    local.rides = [ride({ rideId: "r-1", syncState: "localOnly" })];
+    local.matchedCount = 1;
+    expect(formatHistorySubtitle(local)).toBe("1 ride · local only");
+
+    const mixed = historyDto();
+    mixed.rides[0]!.syncState = "synced";
+    expect(formatHistorySubtitle(mixed)).toBe("3 rides");
+    expect(formatHistorySubtitle({ rides: [], workouts: [], matchedCount: Number.NaN })).toBe(
+      "0 rides"
+    );
+  });
   it("formats the date line, the month header and the sheet identity line", () => {
     expect(formatHistoryWhen(localEpoch(2026, 12, 2, 8, 12))).toBe("2 Dec · 08:12");
     expect(formatHistoryWhen(localEpoch(2026, 1, 9, 7, 5))).toBe("9 Jan · 07:05");

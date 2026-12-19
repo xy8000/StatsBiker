@@ -1836,8 +1836,8 @@ routing, six-width gate on all three placeholder routes).
 ## 13 History — phone list, filters, empty states and delete (UI-25)
 
 `src/screens/History.ts` + `History.css` replace the shared placeholder on the
-compact/medium composition of the `history` route (the wide body stays the
-empty placeholder — L12 History is UI-26; `RideDetail` and `Settings` still
+compact/medium composition of the `history` route (the wide body was the empty
+placeholder until UI-26 filled L12 History; `RideDetail` and `Settings` still
 delegate to `screens/placeholder.ts`, whose now-unused `tab` option and
 `.sb-screen-history` rule went with History). Drawn after `13 History`,
 `DSN-06 · Rides filtered — phone`, `DSN-06 · No rides match — phone` and
@@ -1897,7 +1897,8 @@ clears both controls to `All` + every template rather than restoring the
   2026-12-19 pass the rows open the past-ride summary, so the sheet hangs on
   the row's context action (`contextmenu` + long-press) — the phone's standard
   per-row action gesture and reachable from the keyboard through the menu key.
-- **No `⋯` on the wide placeholder** and no wide block: L12 is UI-26.
+- **No `⋯` on the wide block** (UI-26 fills L12 on the `history` route and
+  this card's wide placeholder is gone).
 
 Tests: `src/screens/History.test.ts` (the read on mount with the default
 query, rows and month grouping, filter state kept across responses, plan-less
@@ -1909,3 +1910,61 @@ no width query, the 72 px row master, the density-height controls, the
 destructive sheet row, the 44 px floor), and `e2e/history.spec.ts` (six-width
 gate incl. wide, fixture rows, chip → listbox → `Clear filters`, the sheet →
 confirmation → row removal, `collectLayoutViolations` empty in every state).
+
+## L12 History — laptop table, filters, sort and merged row (UI-26)
+
+`src/screens/History.ts` + `History.css` fill the wide (`data-layout="wide"`,
+≥ 1200 px) block of the `history` route inside the `LaptopShell`; the compact
+13 History composition of UI-25 is unchanged. Drawn after `L12 History`
+(`responsive.md` L12, `laptop-screens.md` §L12) and the 2026-12-19 design pass
+(`fixes-2026-12-19-v02-gaps.md` §4/§8).
+
+| Piece | What it is |
+|---|---|
+| header | the `LaptopShell` `ScreenHeader` carries the title `History`; the screen reports the subtitle through `ScreenContext.setHeader` — `<n> rides · all synced` when every ride is synced (the drawn `6 rides · all synced`), `<n> rides · local only` on the all-local v0.2 read, otherwise the plain count |
+| filter row | the same state as the phone: contract `SegmentedControl` `30 days \| All` (176 px), the template chip + listbox, the `SORT: NEWEST` / `SORT: OLDEST` chip toggling `newest ↔ oldest` (Q33 = a) and `Clear filters` hidden until a template narrows the set; every change re-sends the whole `HistoryQueryDto` with the other filter untouched and the core applies range/template/sort |
+| table | the six columns `DATE / WORKOUT / DURATION / AVG W / WORK / SYNC` over the frame's `160 / 360 / 160 / 140 / 124 / 30 / 150 / 28` plan (1152 px table, `table-layout: fixed`, colgroup percentages set inline from `History.ts`): 40 px header band on `bg.subtle`, 56 px rows, 1 px `border.subtle` dividers (inset shadows), the selected row a square 1 px `accent.brand` inset outline; `N.A.` for a null `avgPowerW`/`workKj`, `—` for a plan-less workout (Q31 = a), 6 px sync dot + sync word per row |
+| merged row | a non-empty `mergedFrom` marks the row with `merged from <primary> + <duplicate>…` on its own line under the workout name (both sources named, DATA-07); the row click/Enter opens the primary ride (`rideId` of the row). Q36 = b: no duplicate dialog, no `Keep both` / `Merge into one` control exists in v0.2 |
+| empty / error | contract `EmptyState`: `No rides match` + `Clear filters` while a filter hides the rides, `No rides yet` on the unfiltered empty read, `app.error.*` + `Retry` for a failed read |
+| navigation | every row is focusable (`tabindex="0"`, so Tab reaches all of them); `↑` / `↓` move the selected row and focus it, Enter opens the selected row on `detail` (`sb-action { name: "openRide", route: "detail", rideId }`); no export control on any row (DATA-05) and no row action sheet in the laptop composition |
+
+**Recorded conflicts / decisions**
+
+- **Analysis-density controls at the 44 px floor.** The frame draws the filter
+  strip 40 px high; at analysis density the contract `SegmentedControl` and
+  the chips are 40 px and the NFR-63 gate measures 44, so the wide filter row
+  stretches the range control, both chips and `Clear filters` to
+  `--density-target-min` (44 px) — the UI-25 / UI-13 call, recorded again.
+- **Merged marker copy.** The 2026-12-19 frame draws `Sweet Spot 3 × 10 ·
+  merged from r-2431` while the card asks the marker to name both sources:
+  the marker prints `merged from <primary> + <duplicate>…` (primary first),
+  matching the merged ride's `Sources · r-2432 … + r-2431 …` line.
+- **DATE column format.** The card asks the DATE column from the DTO and the
+  frame draws `02 Dec 2026` (zero-padded day, short month, year); the phone's
+  `2 Dec · 08:12` line is unchanged.
+- **Duration column.** The frame prints mixed prose (`42 min`, `1 h 30 min`);
+  the table uses the shared `formatDuration` formatter (`42:00`, `1:30:00`)
+  like every other screen (PLT-19/NFR-57, no locale formatter).
+- **Header subtitle.** The count/sync subtitle is derived from the read
+  (`all synced` only when every row is synced; the v0.2 local read prints
+  `local only`), not the frame's static `6 rides · all synced`.
+- **Sort chip state is not part of `Clear filters`.** Clear resets the range
+  and template to `All` + every template like the phone; the sort word stays
+  as chosen (it is not a filter).
+- **No delete on L12.** Q29 = a puts per-ride delete on the phone action sheet
+  and on the ride detail (UI-27); the laptop table rows carry no action sheet
+  and no export or delete control.
+- **Table width at 1200 px.** The wide column is capped at 1152 px and fluid
+  below it; the colgroup percentages shrink the whole table at 1200 px
+  (matching the frame's proportional column scale) without overflow.
+
+Tests: `src/screens/History.test.ts` (L12 wide read + header copy, six
+columns, N.A. cells, sort toggle with the other filters kept, wide filter
+state and `Clear filters`, row click + `↑/↓`/Enter with every row focusable,
+merged marker naming both sources + primary ride + no duplicate dialog, wide
+empty and error states, `update()` in wide mode), `src/app-wide.test.ts` (L12
+renders inside the `LaptopShell` with the count subtitle), `tests/history-css.test.ts`
+(wide table geometry, selected outline, sort chip, 44 px floor, merged marker,
+sync dot), and `e2e/history.spec.ts` (L12 at 1440 px: six-width gate, columns,
+merged row, sort chip, template → Clear filters, keyboard navigation and the
+row click to `detail`).
