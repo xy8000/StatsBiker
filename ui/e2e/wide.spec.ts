@@ -88,12 +88,21 @@ test("home at 1440 px boots into the LaptopShell with the rail, header and L01 r
     page.locator("sb-nav-rail .sb-nav-rail__button[data-item='workouts']")
   ).toHaveAttribute("aria-current", "page");
 
-  // L01 rows are 56 px high (card text) as a minimum.
+  // L01 rows are 72 px high since v0.1.3 (56 px before) so the thumbnail
+  // renders at the profile's own 326 x 72 aspect: 240 x 53, not a 40 px strip.
   const rowHeight = await page
     .locator(".sb-screen-choose-workout__wide-row")
     .first()
     .evaluate((element) => Math.round(element.getBoundingClientRect().height));
-  expect(rowHeight).toBeGreaterThanOrEqual(56);
+  expect(rowHeight).toBeGreaterThanOrEqual(72);
+  const thumbBox = await page
+    .locator(".sb-screen-choose-workout__wide-row")
+    .first()
+    .locator("sb-workout-profile")
+    .boundingBox();
+  if (thumbBox === null) throw new Error("no box for the wide thumbnail");
+  expect(Math.round(thumbBox.width)).toBe(240);
+  expect(Math.round(thumbBox.height)).toBe(53);
 
   const violations = await collectLayoutViolations(page);
   expect(violations, formatViolations("wide library at 1440", violations)).toEqual([]);

@@ -66,9 +66,22 @@ describe("choose workout screen stylesheet", () => {
     expect(css).toContain("grid-template-columns: minmax(0, 640fr) minmax(0, 488fr)");
     expect(css).toContain("max-inline-size: 1152px");
     expect(css).toContain("margin-inline: auto");
-    expect(css).toContain("min-block-size: 56px");
+    // The row carries 72 px (v0.1.3: 56 px before) so the thumbnail can sit
+    // at the profile's own 326 x 72 aspect instead of a 40 px strip.
+    expect(css).toContain("min-block-size: 72px");
     // The analysis 40 px primary grows to the 44 px NFR-63 target floor in
     // the wide detail panel (the PW-01 gate measures the button rect).
     expect(css).toContain("min-block-size: var(--density-target-min)");
+  });
+
+  it(`${PATH} sizes the wide L01 thumbnail at the profile's own 326 x 72 aspect`, () => {
+    const css = stripComments(readCss(PATH));
+    const rule = css.slice(css.indexOf(".sb-screen-choose-workout__wide-thumb {"));
+    expect(rule).toContain("inline-size: 240px");
+    expect(rule).toContain("block-size: auto");
+    expect(rule).toContain("aspect-ratio: 326 / 72");
+    // The fixed 40 px strip that letterboxed the 326 x 72 scene to 181 x 40
+    // is gone.
+    expect(rule.slice(0, rule.indexOf("}"))).not.toContain("block-size: 40px");
   });
 });
