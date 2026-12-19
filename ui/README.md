@@ -2174,6 +2174,11 @@ read `athlete_settings` once on mount and render the returned
 - **`AthleteSettingsDto` carries no FTP bounds** (`ftpMinW` / `ftpMaxW` are on
   `PreRideDto`): the wide stepper uses sb-domain's `FTP_MIN_W` / `FTP_MAX_W`
   (150 / 300) as local exports, recorded for a follow-up card.
+- **`AthleteSettingsDto` carries no audio-category fields** (operator decision
+  2026-12-19): the three WKT-21 categories stay stored athlete values
+  (`sb-ports::AudioCategories`), but Q28 = a draws no signals row on the v0.2
+  settings screen, so the contract omits them until a v0.4 settings screen
+  reads them.
 - **`save_settings` answers the rebuilt `PreRideDto`** (not a settings DTO), so
   Settings merges `ftpW` / `ftpIsDefault` / `startScalePercent` /
   `effectiveFtpW` from that answer into its DTO.
