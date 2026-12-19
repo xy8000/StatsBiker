@@ -4,9 +4,6 @@
   "startScalePercent": 100,
   "effectiveFtpW": 200,
   "controlMode": "erg",
-  "audioCountdown": true,
-  "audioWorkoutEnd": true,
-  "audioNotice": true,
   "maxHrBpm": null,
   "maxHrSource": null,
   "hrZones": []

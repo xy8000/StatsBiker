@@ -39,7 +39,9 @@ use crate::error::AppError;
 /// screen prints — the effective FTP at the stored start scale, the max-HR
 /// source word and the five heart-rate bands derived from the stored max HR
 /// (empty when max HR is unset). Built here in the use case so the shell and
-/// the wire mapper do no domain arithmetic (ADR-0006).
+/// the wire mapper do no domain arithmetic (ADR-0006). The three WKT-21 audio
+/// categories stay stored values of [`AudioCategories`] but are not part of
+/// this read model: no v0.2 screen reads them (operator decision 2026-12-19).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AthleteSettingsView {
     pub ftp_w: u16,
@@ -47,9 +49,6 @@ pub struct AthleteSettingsView {
     pub start_scale_percent: u16,
     pub effective_ftp_w: u16,
     pub control_mode: &'static str,
-    pub audio_countdown: bool,
-    pub audio_workout_end: bool,
-    pub audio_notice: bool,
     pub max_hr_bpm: Option<u8>,
     pub max_hr_source: Option<&'static str>,
     pub hr_zones: Vec<HrZoneBand>,
@@ -66,9 +65,6 @@ pub fn athlete_settings_view(settings: &AthleteSettings) -> AthleteSettingsView 
         start_scale_percent: scale.start_percent(),
         effective_ftp_w: scale.effective_ftp().value(),
         control_mode: settings.control_mode.as_str(),
-        audio_countdown: settings.audio_categories.countdown,
-        audio_workout_end: settings.audio_categories.workout_end,
-        audio_notice: settings.audio_categories.notice,
         max_hr_bpm: settings.max_hr.map(MaxHr::bpm),
         max_hr_source: settings.max_hr.map(|max_hr| max_hr.source().word()),
         hr_zones: settings

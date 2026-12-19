@@ -84,9 +84,6 @@ fn settings_with_max_hr() -> AthleteSettingsDto {
         start_scale_percent: 100,
         effective_ftp_w: 225,
         control_mode: "erg",
-        audio_countdown: true,
-        audio_workout_end: true,
-        audio_notice: true,
         max_hr_bpm: Some(185),
         max_hr_source: Some("measured"),
         hr_zones: hr_zones_at_185(),
@@ -102,9 +99,6 @@ fn settings_fresh_store() -> AthleteSettingsDto {
         start_scale_percent: 100,
         effective_ftp_w: 200,
         control_mode: "erg",
-        audio_countdown: true,
-        audio_workout_end: true,
-        audio_notice: true,
         max_hr_bpm: None,
         max_hr_source: None,
         hr_zones: Vec::new(),
@@ -122,9 +116,6 @@ fn athlete_settings_dto_golden() {
     assert_eq!(
         sorted_keys(&serde_json::to_value(settings_with_max_hr()).unwrap()),
         [
-            "audioCountdown",
-            "audioNotice",
-            "audioWorkoutEnd",
             "controlMode",
             "effectiveFtpW",
             "ftpIsDefault",
@@ -322,4 +313,24 @@ fn generated_ipc_types_cover_the_athlete_settings_contract() {
         GENERATED_TS.contains("UI-30"),
         "the generated JSDoc names the settings screen that reads the DTO"
     );
+}
+
+#[test]
+fn the_athlete_settings_contract_carries_no_audio_category_field() {
+    // Operator decision 2026-12-19: the three WKT-21 audio categories stay
+    // stored athlete values (`sb-ports::AudioCategories`) and are not part of
+    // the v0.2 settings contract — no v0.2 screen reads them (Q28 = a). They
+    // return with the v0.4 settings screen, so a reintroduced field must fail
+    // here first.
+    for field in ["audioCountdown", "audioWorkoutEnd", "audioNotice"] {
+        assert!(
+            !GENERATED_TS.contains(field),
+            "the v0.2 AthleteSettingsDto must not carry {field}"
+        );
+        let json = serde_json::to_value(settings_with_max_hr()).unwrap();
+        assert!(
+            json.get(field).is_none(),
+            "the golden shape must not carry {field}"
+        );
+    }
 }

@@ -1451,8 +1451,15 @@ pub fn export_result_dto(
 /// The athlete settings read behind the minimal `settings` route (UI-30,
 /// Q28 = a; PLT-17, ANA-12): the base FTP with its default flag, the stored
 /// start scale as a percentage, the effective FTP, the remembered control
-/// mode, the three audio categories and — new with ANA-12 — the athlete's max
-/// HR, its source word and the five heart-rate bands derived from it.
+/// mode and — new with ANA-12 — the athlete's max HR, its source word and the
+/// five heart-rate bands derived from it.
+///
+/// The three WKT-21 audio categories (`audioCountdown`, `audioWorkoutEnd`,
+/// `audioNotice`) are **not** part of this contract (operator decision
+/// 2026-12-19): they stay the stored athlete values of `sb-ports`'s
+/// `AudioCategories`, but no v0.2 screen has a row for them (Q28 = a draws
+/// only the athlete and heart-rate-zone block), so they return with the v0.4
+/// settings screen that reads them.
 ///
 /// Max HR is an athlete value like FTP with **no default** (ANA-12): a fresh
 /// store answers `maxHrBpm: null`, `maxHrSource: null` and an empty
@@ -1482,16 +1489,6 @@ pub struct AthleteSettingsDto {
     /// The remembered control mode: `erg` or `sim` (WKT-17); the mode word of
     /// the athlete block UI-30 renders.
     pub control_mode: &'static str,
-    /// The interval-countdown audio category is on (WKT-21) — a stored
-    /// athlete setting beside FTP and start scale. Q28 = a leaves a signals
-    /// row off UI-30's minimal block in v0.2, so no screen reads this yet.
-    pub audio_countdown: bool,
-    /// The workout-end audio category is on (WKT-21); stored with the other
-    /// athlete values, not on UI-30's v0.2 block (Q28 = a).
-    pub audio_workout_end: bool,
-    /// The notice audio category is on (WKT-21); stored with the other
-    /// athlete values, not on UI-30's v0.2 block (Q28 = a).
-    pub audio_notice: bool,
     /// The athlete's max HR in bpm (`1…=255`); `null` on a fresh store and
     /// until the athlete types or steps it or estimates it from age — never a
     /// default (ANA-12). UI-30's `MAX HEART RATE` row prints `not set` while
@@ -1570,9 +1567,6 @@ pub fn athlete_settings_dto(view: &AthleteSettingsView) -> AthleteSettingsDto {
         start_scale_percent: view.start_scale_percent,
         effective_ftp_w: view.effective_ftp_w,
         control_mode: view.control_mode,
-        audio_countdown: view.audio_countdown,
-        audio_workout_end: view.audio_workout_end,
-        audio_notice: view.audio_notice,
         max_hr_bpm: view.max_hr_bpm,
         max_hr_source: view.max_hr_source,
         hr_zones: view.hr_zones.iter().map(heart_rate_zone_dto).collect(),

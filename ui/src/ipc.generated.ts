@@ -802,22 +802,6 @@ effectiveFtpW: number,
  */
 controlMode: string, 
 /**
- * The interval-countdown audio category is on (WKT-21) — a stored
- * athlete setting beside FTP and start scale. Q28 = a leaves a signals
- * row off UI-30's minimal block in v0.2, so no screen reads this yet.
- */
-audioCountdown: boolean, 
-/**
- * The workout-end audio category is on (WKT-21); stored with the other
- * athlete values, not on UI-30's v0.2 block (Q28 = a).
- */
-audioWorkoutEnd: boolean, 
-/**
- * The notice audio category is on (WKT-21); stored with the other
- * athlete values, not on UI-30's v0.2 block (Q28 = a).
- */
-audioNotice: boolean, 
-/**
  * The athlete's max HR in bpm (`1…=255`); `null` on a fresh store and
  * until the athlete types or steps it or estimates it from age — never a
  * default (ANA-12). UI-30's `MAX HEART RATE` row prints `not set` while

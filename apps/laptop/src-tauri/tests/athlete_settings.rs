@@ -163,7 +163,6 @@ fn athlete_settings_round_trips_measured_and_estimate_over_a_temp_store() {
         assert_eq!(fresh.start_scale_percent, 100);
         assert_eq!(fresh.effective_ftp_w, 200);
         assert_eq!(fresh.control_mode, "erg");
-        assert!(fresh.audio_countdown && fresh.audio_workout_end && fresh.audio_notice);
         assert_eq!(fresh.max_hr_bpm, None, "ANA-12: no default max HR");
         assert_eq!(fresh.max_hr_source, None);
         assert!(fresh.hr_zones.is_empty(), "no max HR => empty hrZones");
