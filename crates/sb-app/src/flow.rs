@@ -271,6 +271,14 @@ struct RunningWorkout {
     /// The executed plan; `None` on a free ride.
     plan: Option<Plan>,
     scale: FtpScale,
+    /// A confirmed FTP edit that has not taken effect yet (WKT-16, NFR-33, BE-26).
+    /// While a planned workout runs, the new base FTP applies **from the next
+    /// segment boundary**: the running block keeps the target it started with
+    /// and no written setpoint is recomputed, so `scale` stays on the old base
+    /// until a boundary (automatic or `Next`) lands. `n = n0 + d` carries over
+    /// to the new base (§8.9). A free ride has no boundary and no target: the
+    /// host re-bases its scale at once instead of parking it here.
+    pending_base_ftp: Option<Watt>,
     block_index: usize,
     /// Ride time the executing block began: 0 for block 0, the ride time of
     /// the manual `Next` otherwise (WKT-12).
@@ -322,6 +330,29 @@ impl RunningWorkout {
     /// Whether this ride is a free ride (WKT-26, BE-22): no plan.
     fn is_free_ride(&self) -> bool {
         self.plan.is_none()
+    }
+
+    /// Let a confirmed FTP edit take over (WKT-16, NFR-33, BE-26): re-base the
+    /// ride's scale on the new base FTP, keeping `n = n0 + d` (§8.9). Called at
+    /// a segment boundary only — the block that just ended keeps every watt it
+    /// was ridden at, and nothing already written to the trainer is recomputed.
+    fn apply_pending_ftp(&mut self) {
+        if let Some(base) = self.pending_base_ftp.take() {
+            self.scale = self.scale.with_base(base);
+        }
+    }
+
+    /// The scale this ride will execute the next segment on: the one in force
+    /// with a confirmed FTP edit already applied (WKT-16, BE-26) — the same
+    /// scale when no edit is waiting. Used by `Next`, which starts the next
+    /// segment now and so resolves its target on the new base; the caller
+    /// commits it only once the target was taken, so a refused `Next` moves
+    /// nothing.
+    fn next_segment_scale(&self) -> FtpScale {
+        match self.pending_base_ftp {
+            Some(base) => self.scale.with_base(base),
+            None => self.scale,
+        }
     }
 
     /// The momentary target of the executing block at `ride_time` (WKT-11):
@@ -377,9 +408,21 @@ impl RunningWorkout {
         if crossed_boundary {
             self.block_index = cursor.index;
             self.block_started_at_ms = cursor.started_at_ms;
+            // WKT-16, BE-26: a confirmed FTP edit applies from this boundary
+            // on. The block that just ended kept its target; this block
+            // resolves against the new base FTP with `n = n0 + d` carried over
+            // (§8.9). The re-base is committed here, at the boundary, so the
+            // write below and every later snapshot read the new base.
+            self.apply_pending_ftp();
         }
 
-        let Some(block) = plan.block(self.block_index) else {
+        // `plan` is re-borrowed below: the FTP re-base is a `&mut self` and the
+        // reference taken before the boundary does not outlive it.
+        let Some(block) = self
+            .plan
+            .as_ref()
+            .and_then(|plan| plan.block(self.block_index))
+        else {
             return;
         };
         let elapsed = block_elapsed_ms(block, self.block_started_at_ms, now.as_millis());
@@ -1757,6 +1800,7 @@ impl SessionHost {
                     ride,
                     plan: Some(selected.plan),
                     scale: selected.scale,
+                    pending_base_ftp: None,
                     block_index: 0,
                     block_started_at_ms,
                     signal_tracker: SignalTracker::new(),
@@ -1860,6 +1904,7 @@ impl SessionHost {
             ride,
             plan: None,
             scale,
+            pending_base_ftp: None,
             block_index: 0,
             block_started_at_ms,
             signal_tracker: SignalTracker::new(),
@@ -2296,7 +2341,13 @@ impl SessionHost {
         else {
             return Err(AppError::NoNextBlock);
         };
-        let target = running.scale.resolve_spec(&block.target)?.start();
+        // WKT-16, BE-26: `Next` starts the next segment right now, so it is
+        // the next segment boundary — a confirmed FTP edit waiting for one
+        // applies here and the target resolves on the new base. The re-base is
+        // committed only after the write was taken: a refused `Next` leaves
+        // the running block's scale and target untouched.
+        let scale = running.next_segment_scale();
+        let target = scale.resolve_spec(&block.target)?.start();
         let ride_time = running.ride.ride_time(ports.clock);
         if running.ride.mode() == ControlMode::Erg && running.ride.control_enabled() {
             running
@@ -2304,6 +2355,8 @@ impl SessionHost {
                 .write_target(ports.trainer, target, ride_time)?;
         }
         running.block_index = next_index;
+        running.scale = scale;
+        running.pending_base_ftp = None;
         // A manual skip starts the next interval at its beginning on the ride
         // clock and sounds no boundary beep for the interval left behind.
         running.block_started_at_ms = ride_time.as_millis();
@@ -2397,6 +2450,61 @@ impl SessionHost {
         let snapshot = self.snapshot(ports);
         self.sync_connection_log(ports)?;
         Ok(snapshot)
+    }
+
+    /// Confirm a new base FTP while the host lives (WKT-16, NFR-33, BE-26).
+    ///
+    /// The durable write is the caller's (`SettingsPort` in the shell) and
+    /// returns before this call: the value is stored the moment the athlete
+    /// confirms it. This is the session half — what the edit does to the flow.
+    /// It never recomputes a setpoint that was already written and never opens
+    /// a second ride:
+    ///
+    /// * **Idle**: the host remembers the new base; the next `choose` builds
+    ///   the pre-ride check on it.
+    /// * **Selected**: the selection is re-priced at once — `effectiveFtpW`
+    ///   and the estimates (duration, total work kJ, WKT-09) recompute on the
+    ///   new base with the stored `n0` unchanged (Q18 = a: there is no load
+    ///   figure).
+    /// * **Running, planned workout**: the new base applies **from the next
+    ///   segment boundary** (§8.9 "Interaction with an FTP change"). The
+    ///   running block keeps the target it started with and no written setpoint
+    ///   is recomputed; `n = n0 + d` carries over, so the next block resolves
+    ///   `percentage × new base × (1 + n/100)`. Until that boundary the
+    ///   snapshot keeps reporting the scale in force — the ride's own base
+    ///   (DATA-13). A confirmation back to the base in force clears the
+    ///   pending edit. A free ride has no plan, no target and no boundary: its
+    ///   scale follows the new base at once.
+    ///
+    /// An unconfirmed edit never reaches this call: an explicit cancel before
+    /// confirmation discards it without a store write (WKT-16, UI-19).
+    pub fn set_ftp(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        ftp: Watt,
+    ) -> Result<SessionSnapshot, AppError> {
+        self.settings.ftp = ftp;
+        match self.state {
+            SessionState::Idle => {}
+            SessionState::Selected => {
+                if let Some(selected) = self.selected.as_mut() {
+                    selected.scale = selected.scale.with_base(ftp);
+                }
+            }
+            SessionState::Running => {
+                if let Some(running) = self.running.as_mut() {
+                    if running.is_free_ride() {
+                        running.scale = running.scale.with_base(ftp);
+                        running.pending_base_ftp = None;
+                    } else if running.scale.base() == ftp {
+                        running.pending_base_ftp = None;
+                    } else {
+                        running.pending_base_ftp = Some(ftp);
+                    }
+                }
+            }
+        }
+        Ok(self.snapshot(ports))
     }
 
     pub fn pump(&mut self, ports: &mut SessionPorts<'_>, max: usize) -> Result<usize, AppError> {
@@ -2855,6 +2963,13 @@ impl<'a> WorkoutFlow<'a> {
     /// (WKT-18, §8.8).
     pub fn set_control_mode(&mut self, mode: ControlMode) -> Result<SessionSnapshot, AppError> {
         self.host.set_control_mode(&mut self.ports, mode)
+    }
+
+    /// See [`SessionHost::set_ftp`]: a confirmed FTP edit — re-prices a
+    /// selection, applies from the next boundary while a ride runs (WKT-16,
+    /// NFR-33, BE-26).
+    pub fn set_ftp(&mut self, ftp: Watt) -> Result<SessionSnapshot, AppError> {
+        self.host.set_ftp(&mut self.ports, ftp)
     }
 
     pub fn pump(&mut self, max: usize) -> Result<usize, AppError> {
