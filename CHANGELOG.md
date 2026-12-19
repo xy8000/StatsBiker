@@ -8,6 +8,18 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.4 — 2026-12-19
+
+### Fixes
+
+- **ui**: more height per workout row so the L01 thumbnails render (v0.1.3) (`6293e4a`)
+- **ui**: one ride screen — Ride complete is Ride details (v0.1.3) (`3e2e000`)
+- **ui**: redesign Settings with cards, edit-in-place FTP and version footer (`d81bc2d`)
+- **ui**: live ride screen fills the window, playhead, target line gone, workout-derived window and minute scale (`deb45fe`)
+
+### Tests
+
+- **ui**: cover the FTP editor's closed and error-state guards (`24dec1f`)
 ## v0.1.3 — 2026-12-19
 
 ### Features
