@@ -12,7 +12,7 @@ use sb_domain::{
     Fault, FaultClass, FaultEvent, GapCause, InterventionKind, Metric, Millis, NoticeLogEntry,
     NoticeLogEvent, PlanChecksum, RIDE_RECORD_SCHEMA_VERSION, ReconnectAttempt, ReconnectOutcome,
     ResolutionBy, RideDevice, RideGap, RideHeader, RideId, RideIntervention, Sample,
-    SetpointAttempt, SourceId, StartModeSource, Watt, ZONE_MODEL,
+    SetpointAttempt, SourceId, StartModeSource, Watt, ZONE_MODEL, build_plan, starter_templates,
 };
 use sb_ports::{PortError, RideLogPort};
 
@@ -477,6 +477,77 @@ pub fn ride_log_port_contract(mut fresh: impl FnMut() -> Box<dyn RideLogPort>) {
         );
         log.finalise(&second_id).unwrap();
         assert_eq!(log.unfinished_ride().unwrap(), None);
+    }
+
+    // 9. A planned ride stores its executed plan with the header in one
+    //    transaction (BE-27 follow-up, DATA-01, WKT-10): the plan object
+    //    round-trips unchanged, its checksum equals the header's
+    //    `plan_checksum`, a mismatching plan is refused and opens no ride, a
+    //    free ride cannot store a plan, and a ride opened without a plan (a
+    //    free ride or a pre-migration record) reads `plan: None`.
+    {
+        let mut log = fresh();
+        let templates = starter_templates();
+        let plan = build_plan(&templates[0], None).unwrap();
+        let other_plan = build_plan(&templates[1], None).unwrap();
+        assert_ne!(plan.checksum(), other_plan.checksum());
+
+        let ride = RideId::new("ride-0003").unwrap();
+        let mut planned = header();
+        planned.ride_id = ride.clone();
+        planned.started_at_epoch_ms += 120_000;
+        planned.plan_checksum = Some(plan.checksum());
+        log.open_planned_ride(&planned, &plan)
+            .expect("a planned ride opens with its plan");
+        let record = log.read_record(&ride).unwrap().expect("stored record");
+        assert_eq!(
+            record.plan.as_ref(),
+            Some(&plan),
+            "the executed plan round-trips with every block and target"
+        );
+        assert_eq!(
+            record.plan.as_ref().map(|stored| stored.checksum()),
+            record.header.plan_checksum,
+            "the stored plan and the header's plan checksum agree"
+        );
+
+        // A plan whose checksum does not match the header is refused before
+        // anything is written.
+        let mut mismatched = planned.clone();
+        mismatched.ride_id = RideId::new("ride-0004").unwrap();
+        mismatched.started_at_epoch_ms += 60_000;
+        mismatched.plan_checksum = Some(other_plan.checksum());
+        assert_store_error(
+            log.open_planned_ride(&mismatched, &plan),
+            "a plan that does not match the header checksum",
+        );
+        assert!(
+            log.read_record(&mismatched.ride_id).unwrap().is_none(),
+            "the refused plan opened no ride"
+        );
+
+        // A free ride carries no plan; a planned header without a checksum is
+        // refused as the header contract already demands.
+        let free = RideHeader::at_start(
+            RideId::new("ride-0005").unwrap(),
+            1_766_000_000_000,
+            watts(250),
+            0,
+            ControlMode::Sim,
+            StartModeSource::Override,
+        )
+        .with_free_ride();
+        assert_store_error(log.open_planned_ride(&free, &plan), "a plan on a free ride");
+
+        // A ride opened through open_ride (a free ride, a pre-migration
+        // record) carries no plan and still reads back as before.
+        let bare = header();
+        log.open_ride(&bare).unwrap();
+        assert_eq!(
+            log.read_record(&bare.ride_id).unwrap().unwrap().plan,
+            None,
+            "a ride without a stored plan reads plan: None"
+        );
     }
 }
 

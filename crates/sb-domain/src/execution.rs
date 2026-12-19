@@ -22,7 +22,9 @@
 //!   is decided (§9.3).
 
 use crate::error::DomainError;
+use crate::mode::ControlMode;
 use crate::plan::{Block, Plan};
+use crate::record::{InterventionKind, RideIntervention};
 use crate::scale::{FtpScale, ResolvedTarget};
 use crate::workout::Watt;
 
@@ -205,6 +207,122 @@ pub fn advance_block(
     }
 }
 
+/// Where a stored plan stood when the app came back after a restart (BE-27
+/// follow-up, DATA-01, ADR-0021): the executing block and the ride time it
+/// began, the control mode in force, the ride's scale step count and the ride
+/// time an `EndedBy` mark stopped execution, if one was recorded.
+///
+/// Everything here is a pure derivation from the stored plan and the
+/// intervention log — the same rules the live path applies at every tick, not
+/// a second executor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResumedExecution {
+    pub block_index: usize,
+    pub block_started_at_ms: i64,
+    pub mode: ControlMode,
+    /// The ride's own step count `d` of the last `ScaleStep` recorded, `0`
+    /// when no scale step was taken.
+    pub step_count: i16,
+    /// The ride time of an `EndedBy` mark: execution stopped there, so a
+    /// resumed ride keeps its position at that moment and writes no further
+    /// setpoint. `None` while the ride is still meant to execute.
+    pub ended_at_ms: Option<i64>,
+}
+
+impl ResumedExecution {
+    /// Whether the record carries an `EndedBy` mark — the ride had ended
+    /// before the crash, so resuming records on without re-executing the plan.
+    pub fn execution_ended(&self) -> bool {
+        self.ended_at_ms.is_some()
+    }
+
+    /// The ride time whose plan position governs the resume: the moment the
+    /// ride ended when an `EndedBy` mark is on record, the restart time
+    /// otherwise.
+    pub fn execution_at_ms(&self, restart_at_ms: i64) -> i64 {
+        self.ended_at_ms.unwrap_or(restart_at_ms)
+    }
+}
+
+/// Rebuild the plan executor's state at a restart from the stored plan and the
+/// intervention log (BE-27 follow-up, WKT-12, WKT-18, WKT-19).
+///
+/// The rules are the live path's own:
+///
+/// * natural block boundaries advance the block cursor by the plan's
+///   durations on the ride clock (`advance_block`), so a restart after a
+///   downtime lands on the block that is executing at `restart_at_ms` — the
+///   boundaries crossed while the app was gone wrote no target and are not
+///   replayed one by one (WKT-11, §9.2 rule 1);
+/// * a `NextBlock` row moves the cursor to the destination block index it
+///   carries and starts that block at the intervention's ride time (WKT-12);
+/// * a `ScaleStep` row restores the ride's step count `d` (WKT-19, §8.9);
+/// * a `ModeSwitch` row restores the control mode in force (WKT-18, §8.8);
+/// * an `EndedBy` row stops execution at its ride time (WKT-22): later
+///   interventions and the restart gap do not move the cursor.
+///
+/// `Pause`, `Resume` and `SourceSwitch` do not move the block cursor: pause
+/// freezes the ride clock itself, so the recovered samples' ride times already
+/// carry the frozen span, and a source switch changes no target. Interventions
+/// recorded after `restart_at_ms` are ignored; stored rows are normally all
+/// before it. `mode` starts at the header's start mode; the step count starts
+/// at 0 (the header snapshots the state at start).
+pub fn resume_execution(
+    plan: &Plan,
+    start_mode: ControlMode,
+    interventions: &[RideIntervention],
+    restart_at_ms: i64,
+) -> ResumedExecution {
+    let restart_at_ms = restart_at_ms.max(0);
+    let mut index = 0usize;
+    let mut started = 0i64;
+    let mut mode = start_mode;
+    let mut steps = 0i16;
+    let mut ended_at: Option<i64> = None;
+    for intervention in interventions {
+        let at = intervention.at.as_millis().max(0);
+        if at > restart_at_ms {
+            break;
+        }
+        match &intervention.kind {
+            InterventionKind::Pause
+            | InterventionKind::Resume { .. }
+            | InterventionKind::SourceSwitch { .. } => {}
+            InterventionKind::NextBlock => {
+                let cursor = advance_block(plan, index, started, at);
+                let destination = usize::try_from(intervention.block_index)
+                    .unwrap_or(usize::MAX)
+                    .min(plan.blocks.len().saturating_sub(1));
+                if destination >= cursor.index {
+                    index = destination;
+                    started = at;
+                } else {
+                    index = cursor.index;
+                    started = cursor.started_at_ms;
+                }
+            }
+            InterventionKind::ScaleStep { step_count, .. } => steps = *step_count,
+            InterventionKind::ModeSwitch { to } => mode = *to,
+            InterventionKind::EndedBy(_) => {
+                let cursor = advance_block(plan, index, started, at);
+                index = cursor.index;
+                started = cursor.started_at_ms;
+                ended_at = Some(at);
+                break;
+            }
+        }
+    }
+    let at = ended_at.unwrap_or(restart_at_ms);
+    let cursor = advance_block(plan, index, started, at);
+    ResumedExecution {
+        block_index: cursor.index,
+        block_started_at_ms: cursor.started_at_ms,
+        mode,
+        step_count: steps,
+        ended_at_ms: ended_at,
+    }
+}
+
 /// Milliseconds into the executing block, clamped to the block's duration:
 /// before the start is 0 and past the end is the full duration (a ramp holds
 /// its end target while the ride keeps recording).
@@ -257,6 +375,8 @@ mod tests {
     use super::*;
     use crate::plan::build_plan;
     use crate::plan::{Segment, SegmentKind, TargetSpec, TemplatePart, WorkoutId, WorkoutTemplate};
+    use crate::record::EndedBy;
+    use crate::ride::Millis;
     use crate::workout::Target;
 
     fn watts(value: u16) -> Watt {
@@ -464,5 +584,114 @@ mod tests {
         assert_eq!(policy.smoothing.window_seconds(), 3);
         assert_eq!(policy.cadence_window, CadenceWindow::default());
         assert_eq!(policy.boundary_write_bound_ms, 1_000);
+    }
+
+    fn three_block_plan() -> Plan {
+        plan_of(vec![
+            segment(10, TargetSpec::Power(Target::PercentFtp(50))),
+            segment(10, TargetSpec::Power(Target::PercentFtp(100))),
+            segment(20, TargetSpec::Power(Target::PercentFtp(75))),
+        ])
+    }
+
+    fn at(ms: i64, block_index: u32, kind: InterventionKind) -> RideIntervention {
+        RideIntervention::new(Millis::from_millis(ms), block_index, kind)
+    }
+
+    #[test]
+    fn a_resumed_plan_lands_on_the_block_executing_at_the_restart() {
+        let plan = three_block_plan();
+        let inside_first = resume_execution(&plan, ControlMode::Erg, &[], 5_000);
+        assert_eq!(inside_first.block_index, 0);
+        assert_eq!(inside_first.block_started_at_ms, 0);
+        assert_eq!(inside_first.mode, ControlMode::Erg);
+        assert_eq!(inside_first.step_count, 0);
+        assert!(!inside_first.execution_ended());
+
+        // The downtime crossed the block 0 boundary (10 s): the cursor lands on
+        // block 1 as of its boundary, not one tick later and never on block 0.
+        let on_boundary = resume_execution(&plan, ControlMode::Erg, &[], 10_000);
+        assert_eq!(on_boundary.block_index, 1);
+        assert_eq!(on_boundary.block_started_at_ms, 10_000);
+        // A jump over two boundaries lands on the third block, which started
+        // at 20 s; the crossed boundaries are not replayed.
+        let jumped = resume_execution(&plan, ControlMode::Erg, &[], 25_000);
+        assert_eq!(jumped.block_index, 2);
+        assert_eq!(jumped.block_started_at_ms, 20_000);
+        // Past the last block the plan holds its last block (WKT-11).
+        let past_end = resume_execution(&plan, ControlMode::Erg, &[], 99_000);
+        assert_eq!(past_end.block_index, 2);
+        assert_eq!(past_end.block_started_at_ms, 20_000);
+    }
+
+    #[test]
+    fn a_resumed_plan_follows_next_scale_and_mode_interventions() {
+        let plan = three_block_plan();
+        let interventions = vec![
+            at(3_000, 1, InterventionKind::NextBlock),
+            at(
+                4_000,
+                1,
+                InterventionKind::ScaleStep {
+                    step_count: 5,
+                    effective_ftp_w: watts(210),
+                },
+            ),
+            at(
+                6_000,
+                1,
+                InterventionKind::ModeSwitch {
+                    to: ControlMode::Sim,
+                },
+            ),
+            at(7_000, 1, InterventionKind::Pause),
+            at(8_000, 1, InterventionKind::Resume { lead_in_ms: 5_000 }),
+        ];
+        let resumed = resume_execution(&plan, ControlMode::Erg, &interventions, 9_000);
+        assert_eq!(
+            resumed.block_index, 1,
+            "Next moved to the destination block"
+        );
+        assert_eq!(
+            resumed.block_started_at_ms, 3_000,
+            "the manual Next restarts its block at the intervention time"
+        );
+        assert_eq!(
+            resumed.step_count, 5,
+            "the last ScaleStep carries the count d"
+        );
+        assert_eq!(resumed.mode, ControlMode::Sim, "the last ModeSwitch rules");
+        assert!(!resumed.execution_ended());
+
+        // A natural boundary after a manual Next still moves on from the
+        // manual start: block 1 ends 10 s after Next, so 13 s is block 2.
+        let after_boundary = resume_execution(&plan, ControlMode::Erg, &interventions, 13_000);
+        assert_eq!(after_boundary.block_index, 2);
+        assert_eq!(after_boundary.block_started_at_ms, 13_000);
+
+        // Interventions recorded after the restart are ignored.
+        let earlier = resume_execution(&plan, ControlMode::Erg, &interventions, 2_000);
+        assert_eq!(earlier.block_index, 0);
+        assert_eq!(earlier.mode, ControlMode::Erg);
+        assert_eq!(earlier.step_count, 0);
+    }
+
+    #[test]
+    fn an_ended_by_mark_stops_plan_execution_at_its_own_time() {
+        let plan = three_block_plan();
+        let interventions = vec![
+            at(4_000, 0, InterventionKind::Pause),
+            at(12_000, 1, InterventionKind::EndedBy(EndedBy::Athlete)),
+            at(15_000, 2, InterventionKind::NextBlock),
+        ];
+        let resumed = resume_execution(&plan, ControlMode::Erg, &interventions, 60_000);
+        assert!(resumed.execution_ended());
+        assert_eq!(resumed.ended_at_ms, Some(12_000));
+        assert_eq!(resumed.execution_at_ms(60_000), 12_000);
+        assert_eq!(
+            resumed.block_index, 1,
+            "position is where the ride ended, not where the app came back"
+        );
+        assert_eq!(resumed.block_started_at_ms, 10_000);
     }
 }

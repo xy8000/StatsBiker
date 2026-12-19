@@ -9,8 +9,9 @@ use sb_app::{
     SessionState, WorkoutLibrary,
 };
 use sb_domain::{
-    ControlMode, DeviceId, EndedBy, GapCause, InterventionKind, Metric, Millis, RideGap, RideId,
-    SourceId,
+    ControlMode, DeviceId, EndedBy, GapCause, InterventionKind, Metric, Millis, PlanChecksum,
+    RideGap, RideHeader, RideId, Sample, SourceId, StartModeSource, Watt, build_plan,
+    starter_templates,
 };
 use sb_ports::{Capabilities, Finalised, RideLogPort};
 use sb_testkit::{FakeTrainer, InMemoryLog, ManualClock};
@@ -39,6 +40,16 @@ fn host() -> SessionHost {
 
 fn power_source() -> SourceId {
     SourceId::new(DeviceId::new("fake-kickr"), Metric::Power)
+}
+
+fn watts(value: u16) -> Watt {
+    Watt::new(value).expect("in range")
+}
+
+/// The plan of the first starter (VO₂max 30/15): 5 min warm-up ramp 55→65 %
+/// at 200 W base FTP (110→130 W), then 30 s at 125 % (250 W) ...
+fn vo2max_plan() -> sb_domain::Plan {
+    build_plan(&starter_templates()[0], None).expect("the starter plan builds")
 }
 
 /// One process: GO, `samples` committed 1 Hz samples (at 0, 1 000, … ms), then
@@ -71,6 +82,20 @@ fn a_crashed_ride_is_recovered_with_its_restart_gap_and_offered() {
     let mut log = InMemoryLog::default();
     let clock = ManualClock::new(EPOCH_MS);
     let ride_id = crashed_ride(&mut host(), &mut trainer, &mut log, &clock, 3);
+    let plan = vo2max_plan();
+    {
+        let record = log.read_record(&ride_id).unwrap().unwrap();
+        let stored = record
+            .plan
+            .as_ref()
+            .expect("a planned ride stores the plan it executes");
+        assert_eq!(stored, &plan, "the stored plan is the executed plan object");
+        assert_eq!(
+            Some(stored.checksum()),
+            record.header.plan_checksum,
+            "the stored plan and the header's plan checksum agree"
+        );
+    }
     let last_sample_at = Millis::from_millis(2_000);
     assert_eq!(
         log.read(&ride_id).unwrap().last().map(|s| s.at),
@@ -174,20 +199,45 @@ fn a_crashed_ride_is_recovered_with_its_restart_gap_and_offered() {
     assert_eq!(resumed.state, SessionState::Running);
     assert_eq!(resumed.ride_id.as_ref(), Some(&ride_id));
     assert_eq!(resumed.samples, 3);
-    assert_eq!(resumed.workout_id, None, "the record holds no plan");
-    assert_eq!(resumed.plan, None);
-    assert_eq!(resumed.target_w, None);
-    assert_eq!(resumed.block_index, None);
+    assert_eq!(
+        resumed.workout_id,
+        Some(plan.workout_id.clone()),
+        "Resume of a planned ride restores the stored plan's workout"
+    );
+    assert_eq!(resumed.name.as_deref(), Some(plan.name.as_str()));
+    assert_eq!(resumed.plan, Some(plan.clone()));
+    assert_eq!(resumed.block_index, Some(0), "still in the 5 min warm-up");
+    assert_eq!(resumed.block_count, plan.len());
+    assert_eq!(
+        resumed.target_w,
+        Some(watts(111)),
+        "the ramp is 10 s in: 55 % + 10/300 of 55→65 % of 200 W = 110.67 → 111 W"
+    );
+    assert_eq!(
+        resumed.written_target_w,
+        Some(watts(111)),
+        "the ERG setpoint is written at resume as the live path would"
+    );
     assert_eq!(resumed.elapsed_ms, RESTART_AT_MS);
+    let live = resumed
+        .live
+        .as_ref()
+        .expect("a resumed planned ride has a live readout");
+    assert_eq!(live.block_remaining_ms, 290_000, "300 s block, 10 s done");
+    assert_eq!(
+        live.workout_remaining_ms, 1_790_000,
+        "1 800 s plan, 10 s of ride time"
+    );
+    assert!(!live.overview.is_empty(), "the interval queue is restored");
     assert_eq!(
         restarted.unfinished_ride_id(),
         None,
         "the offer is resolved once the ride runs"
     );
     assert_eq!(
-        trainer.writes.len(),
-        1,
-        "only the original GO write: the resumed planned ride executes no target"
+        &trainer.writes[..],
+        &[watts(110), watts(111)],
+        "GO wrote the ramp start (110 W); Resume writes where the plan stands now (111 W)"
     );
 
     // The next sample follows the restart gap on the same ride.
@@ -212,7 +262,8 @@ fn a_crashed_ride_is_recovered_with_its_restart_gap_and_offered() {
         );
     }
 
-    // Pausing a continuation with no target in force still freezes the clock.
+    // Pausing the resumed planned ride still freezes the clock and steps the
+    // ERG target down; the full target stays on the snapshot for the resume.
     let paused = restarted
         .pause(&mut SessionPorts::new(
             &mut trainer,
@@ -222,7 +273,18 @@ fn a_crashed_ride_is_recovered_with_its_restart_gap_and_offered() {
         .expect("pause freezes the clock");
     assert!(paused.paused);
     assert_eq!(paused.elapsed_ms, RESTART_AT_MS + 1_000);
-    assert_eq!(paused.written_target_w, None, "nothing was stepped down");
+    assert_eq!(
+        paused.target_w,
+        Some(watts(111)),
+        "the full target stays on the snapshot while paused"
+    );
+    assert_eq!(
+        paused.written_target_w,
+        paused
+            .target_w
+            .map(|target| Watt::saturating(target.value() / 5)),
+        "the paused write is 20 % of the target"
+    );
     restart_clock.advance_ms(2_000);
     let frozen = restarted.snapshot(&mut SessionPorts::new(
         &mut trainer,
@@ -242,6 +304,11 @@ fn a_crashed_ride_is_recovered_with_its_restart_gap_and_offered() {
         ))
         .expect("resume starts the lead-in");
     assert!(resuming.in_lead_in);
+    assert_eq!(
+        resuming.written_target_w,
+        Some(watts(111)),
+        "the resumed write is the full plan target"
+    );
     restart_clock.advance_ms(5_000);
     assert_eq!(
         restarted
@@ -451,6 +518,14 @@ fn a_free_ride_resumes_in_sim_on_the_same_ride_with_one_release() {
         .expect("Resume continues the free ride");
     assert_eq!(resumed.ride_id.as_ref(), Some(&ride_id));
     assert_eq!(resumed.control_mode, ControlMode::Sim);
+    assert_eq!(resumed.workout_id, None, "a free ride carries no plan");
+    assert_eq!(resumed.plan, None);
+    assert_eq!(resumed.block_index, None);
+    assert_eq!(resumed.written_target_w, None);
+    assert!(
+        trainer.writes.is_empty(),
+        "a free ride writes no setpoint at start or at resume"
+    );
     assert_eq!(
         trainer.releases,
         releases_before + 1,
@@ -532,4 +607,341 @@ fn recovery_reads_the_ride_record_back_with_header_and_samples() {
     assert_eq!(record.header.base_ftp_w.value(), 200);
     assert_eq!(record.gaps.len(), 1, "the single app_restart gap");
     assert_eq!(record.gaps[0].cause, GapCause::AppRestart);
+}
+
+/// The restart crosses the 5 min warm-up of VO₂max 30/15: `Resume` lands on
+/// block 1 (30 s at 125 %), writes that steady target and shows the remaining
+/// block and workout time from the stored plan and the restart time.
+#[test]
+fn a_resumed_planned_ride_restores_the_block_target_and_remaining_time() {
+    let mut trainer = trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    let _ride_id = crashed_ride(&mut host(), &mut trainer, &mut log, &clock, 3);
+    let plan = vo2max_plan();
+
+    // 310 s of wall clock since the header start: block 0 ended at 300 s,
+    // block 1 (30 s) is 10 s in. The 3 recovered samples end at 2 s, so the
+    // 308 s silence is one app_restart gap.
+    let restart_clock = ManualClock::new(EPOCH_MS + 310_000);
+    let mut restarted = host();
+    let recovered = restarted
+        .recover(&mut SessionPorts::new(
+            &mut trainer,
+            &mut log,
+            &restart_clock,
+        ))
+        .unwrap()
+        .expect("the crashed ride is recovered");
+    assert_eq!(recovered.restart_at_ms, 310_000);
+
+    let writes_before = trainer.writes.len();
+    let resumed = restarted
+        .resume_unfinished_ride(&mut SessionPorts::new(
+            &mut trainer,
+            &mut log,
+            &restart_clock,
+        ))
+        .expect("Resume continues the planned ride");
+    assert_eq!(resumed.block_index, Some(1), "block 0 (300 s) is behind");
+    assert_eq!(resumed.block_count, plan.len());
+    assert_eq!(resumed.plan, Some(plan.clone()));
+    assert_eq!(resumed.target_w, Some(watts(250)), "30 s at 125 % of 200 W");
+    assert_eq!(
+        resumed.written_target_w,
+        Some(watts(250)),
+        "the first resumed write matches where the plan stands at the restart"
+    );
+    assert_eq!(
+        &trainer.writes[writes_before..],
+        &[watts(250)],
+        "Resume writes the target of the block executing at 310 s"
+    );
+    let live = resumed.live.as_ref().expect("a live readout");
+    assert_eq!(
+        live.block_remaining_ms, 20_000,
+        "10 s of the 30 s block are done, 20 s remain"
+    );
+    assert_eq!(
+        live.workout_remaining_ms, 1_490_000,
+        "1 800 s plan minus 310 s of ride time"
+    );
+
+    // The next tick does not write the same target twice.
+    restart_clock.advance_ms(1_000);
+    let mut ports = SessionPorts::new(&mut trainer, &mut log, &restart_clock);
+    restarted.tick(&mut ports).unwrap();
+    assert_eq!(
+        trainer.writes.len(),
+        writes_before + 1,
+        "the steady block writes once at resume"
+    );
+}
+
+/// A resumed planned ride follows the interventions on record: the manual
+/// `Next` moved the block cursor (and restarted its interval), the `ScaleStep`
+/// restored the ride's step count, and the mode switch is in force.
+#[test]
+fn a_resumed_planned_ride_follows_the_recorded_next_and_scale_step() {
+    let mut trainer = trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    let ride_id = {
+        let mut host = host();
+        host.choose("starter-vo2max-30-15").unwrap();
+        let mut ports = SessionPorts::new(&mut trainer, &mut log, &clock);
+        let running = host.go(&mut ports).expect("GO opens the ride");
+        let ride_id = running.ride_id.clone().expect("GO mints a ride id");
+        assert_eq!(host.pump(&mut ports, 1).unwrap(), 1);
+        clock.advance_ms(1_000);
+        let next = host.next_block(&mut ports).expect("Next moves to block 1");
+        assert_eq!(next.block_index, Some(1));
+        clock.advance_ms(1_000);
+        let stepped = host.step_scale(&mut ports, 1).expect("one scale step");
+        assert_eq!(stepped.scale_percent, 101);
+        assert_eq!(stepped.effective_ftp, watts(202));
+        ride_id
+    };
+
+    // Restart 6 s into the ride: block 1 began with Next at 1 s, so 5 s of its
+    // 30 s are done; the scale is still 101 % (d = 1).
+    let restart_clock = ManualClock::new(EPOCH_MS + 6_000);
+    let mut restarted = host();
+    restarted
+        .recover(&mut SessionPorts::new(
+            &mut trainer,
+            &mut log,
+            &restart_clock,
+        ))
+        .unwrap()
+        .expect("the crashed ride is recovered");
+    let resumed = restarted
+        .resume_unfinished_ride(&mut SessionPorts::new(
+            &mut trainer,
+            &mut log,
+            &restart_clock,
+        ))
+        .expect("Resume continues the planned ride");
+    assert_eq!(resumed.block_index, Some(1), "Next moved to block 1");
+    assert_eq!(resumed.scale_percent, 101, "the ride's step count d = 1");
+    assert_eq!(resumed.effective_ftp, watts(202));
+    assert_eq!(
+        resumed.target_w,
+        Some(watts(253)),
+        "125 % of 202 W, the target of block 1 at the restored scale"
+    );
+    assert_eq!(resumed.written_target_w, Some(watts(253)));
+    assert_eq!(
+        trainer.writes.last(),
+        Some(&watts(253)),
+        "the first resumed write uses the restored block and scale"
+    );
+    let live = resumed.live.as_ref().expect("a live readout");
+    assert_eq!(
+        live.block_remaining_ms, 25_000,
+        "block 1 began at 1 s; at 6 s, 5 s of 30 s are done"
+    );
+    assert_eq!(
+        live.workout_remaining_ms, 1_495_000,
+        "the skipped 300 s warm-up is behind: 1 500 s from block 1 minus 5 s"
+    );
+    assert_eq!(
+        log.read_record(&ride_id).unwrap().unwrap().plan,
+        Some(vo2max_plan()),
+        "the stored plan is unchanged by the resume"
+    );
+}
+
+/// A mode switch to SIM before the crash is restored: the resumed ride stays
+/// in SIM, shows the plan target as a reference and writes no ERG setpoint.
+#[test]
+fn a_resumed_planned_ride_in_sim_restores_the_mode_without_a_write() {
+    let mut trainer = trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    let ride_id = {
+        let mut host = host();
+        host.choose("starter-vo2max-30-15").unwrap();
+        let mut ports = SessionPorts::new(&mut trainer, &mut log, &clock);
+        let running = host.go(&mut ports).expect("GO opens the ride");
+        let ride_id = running.ride_id.clone().expect("GO mints a ride id");
+        assert_eq!(host.pump(&mut ports, 1).unwrap(), 1);
+        clock.advance_ms(1_000);
+        let sim = host
+            .set_control_mode(&mut ports, ControlMode::Sim)
+            .expect("switch to SIM");
+        assert_eq!(sim.control_mode, ControlMode::Sim);
+        ride_id
+    };
+    let writes_before = trainer.writes.len();
+
+    let restart_clock = ManualClock::new(EPOCH_MS + 10_000);
+    let mut restarted = host();
+    restarted
+        .recover(&mut SessionPorts::new(
+            &mut trainer,
+            &mut log,
+            &restart_clock,
+        ))
+        .unwrap()
+        .expect("the crashed ride is recovered");
+    let resumed = restarted
+        .resume_unfinished_ride(&mut SessionPorts::new(
+            &mut trainer,
+            &mut log,
+            &restart_clock,
+        ))
+        .expect("Resume continues the planned ride");
+    assert_eq!(resumed.control_mode, ControlMode::Sim);
+    assert_eq!(resumed.block_index, Some(0));
+    assert_eq!(
+        resumed.target_w,
+        Some(watts(111)),
+        "the plan target stays on the snapshot as a reference"
+    );
+    assert_eq!(resumed.written_target_w, None);
+    assert_eq!(
+        trainer.writes.len(),
+        writes_before,
+        "Resume in SIM writes no ERG setpoint"
+    );
+    assert!(log.read_record(&ride_id).unwrap().unwrap().plan.is_some());
+}
+
+/// A record that carries an `EndedBy` mark (the ride ended before the crash,
+/// the finalisation never landed) resumes without re-executing the plan: the
+/// displayed target and remaining times stay where the ride ended and no
+/// setpoint is written.
+#[test]
+fn a_resumed_ride_with_an_ended_by_mark_writes_no_target_and_keeps_its_position() {
+    let mut trainer = trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    let ride_id = crashed_ride(&mut host(), &mut trainer, &mut log, &clock, 3);
+    log.append_intervention(
+        &ride_id,
+        &sb_domain::RideIntervention::new(
+            Millis::from_millis(2_000),
+            0,
+            InterventionKind::EndedBy(EndedBy::WorkoutComplete),
+        ),
+    )
+    .unwrap();
+    let writes_before = trainer.writes.len();
+
+    let restart_clock = ManualClock::new(RESTART_EPOCH_MS);
+    let mut restarted = host();
+    restarted
+        .recover(&mut SessionPorts::new(
+            &mut trainer,
+            &mut log,
+            &restart_clock,
+        ))
+        .unwrap()
+        .expect("the crashed ride is recovered");
+    let resumed = restarted
+        .resume_unfinished_ride(&mut SessionPorts::new(
+            &mut trainer,
+            &mut log,
+            &restart_clock,
+        ))
+        .expect("Resume continues the ride");
+    assert_eq!(resumed.block_index, Some(0));
+    assert_eq!(
+        resumed.target_w,
+        Some(watts(110)),
+        "the ramp position at the EndedBy moment (2 s), not at the restart"
+    );
+    assert_eq!(resumed.written_target_w, None);
+    assert_eq!(
+        trainer.writes.len(),
+        writes_before,
+        "no target is written after an EndedBy mark"
+    );
+    let live = resumed.live.as_ref().expect("a live readout");
+    assert_eq!(live.block_remaining_ms, 298_000, "300 s block, 2 s done");
+    assert_eq!(
+        live.workout_remaining_ms, 1_798_000,
+        "1 800 s plan, 2 s done"
+    );
+
+    // Ticks after the resume still write nothing and move no block.
+    restart_clock.advance_ms(1_000);
+    let after = {
+        let mut ports = SessionPorts::new(&mut trainer, &mut log, &restart_clock);
+        restarted.tick(&mut ports).unwrap();
+        restarted.snapshot(&mut ports)
+    };
+    assert_eq!(trainer.writes.len(), writes_before);
+    assert_eq!(after.block_index, Some(0));
+    assert_eq!(after.target_w, Some(watts(110)));
+}
+
+/// A planned ride stored before the plan was persisted (migration 14) has
+/// `plan: None` in its record and resumes exactly as BE-27 shipped it:
+/// recording continues, no plan is restored and no target is written.
+#[test]
+fn a_pre_migration_ride_without_a_stored_plan_resumes_as_before() {
+    let mut trainer = trainer();
+    let mut log = InMemoryLog::default();
+    let ride_id = RideId::new(format!("ride-{EPOCH_MS}")).unwrap();
+    let plan = vo2max_plan();
+    let header = RideHeader::at_start(
+        ride_id.clone(),
+        EPOCH_MS,
+        watts(200),
+        0,
+        ControlMode::Erg,
+        StartModeSource::Carried,
+    )
+    .with_plan_checksum(PlanChecksum::parse(&plan.checksum().to_string()).unwrap());
+    log.open_ride(&header).expect("a pre-migration ride opens");
+    for seq in 1..=3u64 {
+        let sample = Sample {
+            seq,
+            at: Millis::from_millis((seq as i64 - 1) * 1_000),
+            source: power_source(),
+            power: Some(watts(110)),
+            cadence_rpm: Some(90),
+            heart_rate_bpm: Some(140),
+            speed_kmh: None,
+        };
+        log.append(&ride_id, &[sample]).unwrap();
+    }
+    assert_eq!(
+        log.read_record(&ride_id).unwrap().unwrap().plan,
+        None,
+        "the record carries no stored plan"
+    );
+
+    let restart_clock = ManualClock::new(RESTART_EPOCH_MS);
+    let mut restarted = host();
+    let recovered = restarted
+        .recover(&mut SessionPorts::new(
+            &mut trainer,
+            &mut log,
+            &restart_clock,
+        ))
+        .unwrap()
+        .expect("a plan-less unfinished ride is still recovered");
+    assert!(!recovered.free_ride);
+    assert_eq!(log.read_record(&ride_id).unwrap().unwrap().gaps.len(), 1);
+
+    let resumed = restarted
+        .resume_unfinished_ride(&mut SessionPorts::new(
+            &mut trainer,
+            &mut log,
+            &restart_clock,
+        ))
+        .expect("Resume continues the plan-less ride");
+    assert_eq!(resumed.ride_id.as_ref(), Some(&ride_id));
+    assert_eq!(resumed.workout_id, None);
+    assert_eq!(resumed.plan, None);
+    assert_eq!(resumed.target_w, None);
+    assert_eq!(resumed.block_index, None);
+    assert_eq!(resumed.written_target_w, None);
+    assert!(
+        trainer.writes.is_empty(),
+        "a pre-migration ride writes no target on resume"
+    );
 }

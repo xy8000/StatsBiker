@@ -41,8 +41,9 @@ pub use date::CalendarDate;
 pub use device::{DeviceId, DeviceState, Metric, SourceId, SourcePriority, resolve_source};
 pub use error::DomainError;
 pub use execution::{
-    BOUNDARY_WRITE_BOUND_MS, BlockCursor, CadenceWindow, ErgPolicy, RampPolicy,
+    BOUNDARY_WRITE_BOUND_MS, BlockCursor, CadenceWindow, ErgPolicy, RampPolicy, ResumedExecution,
     SMOOTHING_WINDOWS_S, SmoothingPolicy, advance_block, block_elapsed_ms, momentary_target,
+    resume_execution,
 };
 pub use fault::{
     AUTO_ACK_DEADLINE_MS, FaultContext, FaultDetection, FaultEvent, FaultMonitor, FaultResolution,

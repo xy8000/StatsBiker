@@ -327,6 +327,21 @@ fn recorded_rides_refuse_update_and_delete() {
     store.finalise(&ride).unwrap();
 
     let raw = Connection::open(&path).unwrap();
+    // Plant one plan row and one block row for ride-0001 so the insert-only
+    // triggers of migration 14 have a row to refuse an UPDATE/DELETE on.
+    raw.execute(
+        "INSERT INTO ride_plans (ride_id, workout_id, plan_name, repeat_count, total_duration_s) \
+         VALUES ('ride-0001', 'starter-test', 'Test', NULL, 60)",
+        [],
+    )
+    .unwrap();
+    raw.execute(
+        "INSERT INTO ride_plan_blocks (ride_id, block_index, label, kind, duration_s, \
+         target_kind, from_kind, from_value, to_kind, to_value, cadence_rpm) \
+         VALUES ('ride-0001', 0, 'Warm-up', 'warmup', 60, 'power', 'percent_ftp', 50, NULL, NULL, NULL)",
+        [],
+    )
+    .unwrap();
     let mutations = [
         "UPDATE ride_headers SET base_ftp_w = 300 WHERE ride_id = 'ride-0001'",
         "DELETE FROM ride_headers WHERE ride_id = 'ride-0001'",
@@ -342,6 +357,10 @@ fn recorded_rides_refuse_update_and_delete() {
         "DELETE FROM ride_gaps WHERE ride_id = 'ride-0001'",
         "UPDATE ride_finalisations SET last_seq = 9 WHERE ride_id = 'ride-0001'",
         "DELETE FROM ride_finalisations WHERE ride_id = 'ride-0001'",
+        "UPDATE ride_plans SET plan_name = 'other' WHERE ride_id = 'ride-0001'",
+        "DELETE FROM ride_plans WHERE ride_id = 'ride-0001'",
+        "UPDATE ride_plan_blocks SET duration_s = 99 WHERE ride_id = 'ride-0001'",
+        "DELETE FROM ride_plan_blocks WHERE ride_id = 'ride-0001'",
     ];
     for sql in mutations {
         let result = raw.execute(sql, []);
@@ -427,8 +446,8 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 13,
-        "migrations 1 to 13 are recorded in user_version"
+        version, 14,
+        "migrations 1 to 14 are recorded in user_version"
     );
 
     let expected_headers = [
@@ -468,11 +487,33 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
         ("expected_period_ms", "INTEGER"),
     ];
     let expected_finalisations = [("ride_id", "TEXT"), ("last_seq", "INTEGER")];
+    let expected_plans = [
+        ("ride_id", "TEXT"),
+        ("workout_id", "TEXT"),
+        ("plan_name", "TEXT"),
+        ("repeat_count", "INTEGER"),
+        ("total_duration_s", "INTEGER"),
+    ];
+    let expected_plan_blocks = [
+        ("ride_id", "TEXT"),
+        ("block_index", "INTEGER"),
+        ("label", "TEXT"),
+        ("kind", "TEXT"),
+        ("duration_s", "INTEGER"),
+        ("target_kind", "TEXT"),
+        ("from_kind", "TEXT"),
+        ("from_value", "INTEGER"),
+        ("to_kind", "TEXT"),
+        ("to_value", "INTEGER"),
+        ("cadence_rpm", "INTEGER"),
+    ];
     for (table, expected) in [
         ("ride_headers", &expected_headers[..]),
         ("ride_samples", &expected_samples[..]),
         ("ride_gaps", &expected_gaps[..]),
         ("ride_finalisations", &expected_finalisations[..]),
+        ("ride_plans", &expected_plans[..]),
+        ("ride_plan_blocks", &expected_plan_blocks[..]),
     ] {
         let mut stmt = raw.prepare(&format!("PRAGMA table_info({table})")).unwrap();
         let columns: Vec<(String, String)> = stmt
@@ -731,7 +772,7 @@ fn migration_3_widens_the_check_and_preserves_rows_index_and_triggers() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 13,
+        version, 14,
         "the migration-2 database was carried past 3 to the current schema"
     );
     let index: i64 = raw
@@ -846,7 +887,7 @@ fn migration_4_adds_the_speed_column_and_keeps_existing_rows() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 13);
+    assert_eq!(version, 14);
     let err = raw
         .execute(
             "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, speed_kmh) \
@@ -1025,7 +1066,7 @@ fn migration_5_adds_source_priority_and_the_source_switch_kind() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 13);
+    assert_eq!(version, 14);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1278,7 +1319,7 @@ fn migration_7_adds_the_insert_only_ride_gaps_table() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 13);
+    assert_eq!(version, 14);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1399,7 +1440,7 @@ fn migration_8_adds_the_insert_only_ride_connection_log_table() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 13);
+    assert_eq!(version, 14);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1670,7 +1711,7 @@ fn migration_13_adds_the_finalisation_marker_and_the_app_restart_cause() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 13);
+    assert_eq!(version, 14);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \

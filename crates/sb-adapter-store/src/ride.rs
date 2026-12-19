@@ -12,10 +12,11 @@
 
 use rusqlite::{OptionalExtension, Transaction, params};
 use sb_domain::{
-    ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, EndedBy, GapCause, InterventionKind,
-    Metric, Millis, PlanChecksum, RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap, RideHeader,
-    RideId, RideIntervention, RideRecord, SCALE_MAX_N, SCALE_MIN_N, SCALE_STEP_MAX_D,
-    SCALE_STEP_MIN_D, Sample, SourceId, StartModeSource, Watt,
+    Block, CADENCE_MAX_RPM, CADENCE_MIN_RPM, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole,
+    EndedBy, GapCause, InterventionKind, MAX_REPEATS, MIN_REPEATS, Metric, Millis, Plan,
+    PlanChecksum, RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap, RideHeader, RideId,
+    RideIntervention, RideRecord, SCALE_MAX_N, SCALE_MIN_N, SCALE_STEP_MAX_D, SCALE_STEP_MIN_D,
+    Sample, SegmentKind, SourceId, StartModeSource, Target, TargetSpec, Watt, WorkoutId,
 };
 use sb_ports::{Committed, Finalised, PortError, RideLogPort};
 
@@ -71,6 +72,20 @@ const SELECT_UNFINISHED_RIDE: &str = "SELECT h.ride_id FROM ride_headers h \
 
 const INSERT_FINALISATION: &str = "INSERT INTO ride_finalisations (ride_id, last_seq) VALUES (?1, ?2) \
      ON CONFLICT (ride_id) DO NOTHING";
+
+const INSERT_PLAN: &str = "INSERT INTO ride_plans (ride_id, workout_id, plan_name, repeat_count, \
+     total_duration_s) VALUES (?1, ?2, ?3, ?4, ?5)";
+
+const INSERT_PLAN_BLOCK: &str = "INSERT INTO ride_plan_blocks (ride_id, block_index, label, kind, \
+     duration_s, target_kind, from_kind, from_value, to_kind, to_value, cadence_rpm) \
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)";
+
+const SELECT_PLAN: &str = "SELECT workout_id, plan_name, repeat_count, total_duration_s \
+     FROM ride_plans WHERE ride_id = ?1";
+
+const SELECT_PLAN_BLOCKS: &str = "SELECT block_index, label, kind, duration_s, target_kind, \
+     from_kind, from_value, to_kind, to_value, cadence_rpm \
+     FROM ride_plan_blocks WHERE ride_id = ?1 ORDER BY block_index";
 
 fn corrupt(column: &str, value: impl std::fmt::Display) -> PortError {
     PortError::Store(format!("corrupt ride record {column}: {value}"))
@@ -314,6 +329,191 @@ impl SqliteStore {
             out.push(entry);
         }
         Ok(out)
+    }
+
+    /// Read the stored executed plan of a ride (BE-27 follow-up, DATA-01): the
+    /// plan object and its block queue, rebuilt from the typed tables. `None`
+    /// for a free ride and for a record written before the plan was persisted.
+    /// A stored plan whose checksum does not equal the header's
+    /// `plan_checksum` — or a corrupt block row — is a loud store error, never
+    /// a best-effort read.
+    fn read_plan(&self, ride: &RideId, header: &RideHeader) -> Result<Option<Plan>, PortError> {
+        let raw = self
+            .conn()
+            .query_row(SELECT_PLAN, [ride.as_str()], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Option<i64>>(2)?,
+                    row.get::<_, i64>(3)?,
+                ))
+            })
+            .optional()
+            .map_err(db_error)?;
+        let Some((workout_id, name, repeat_count, total_duration_s)) = raw else {
+            return Ok(None);
+        };
+        let header_checksum = header.plan_checksum.ok_or_else(|| {
+            corrupt(
+                "ride_plans",
+                "a plan is stored for a header without plan_checksum",
+            )
+        })?;
+        if header.free_ride {
+            return Err(corrupt("ride_plans", "a free ride carries no plan"));
+        }
+        let workout_id = WorkoutId::new(workout_id.clone())
+            .map_err(|_| corrupt("ride_plans.workout_id", &workout_id))?;
+        let repeat_count = repeat_count
+            .map(|value| {
+                let count =
+                    u16::try_from(value).map_err(|_| corrupt("ride_plans.repeat_count", value))?;
+                if !(MIN_REPEATS..=MAX_REPEATS).contains(&count) {
+                    return Err(corrupt("ride_plans.repeat_count", value));
+                }
+                Ok(count)
+            })
+            .transpose()?;
+        let total_duration_s = u32::try_from(total_duration_s)
+            .map_err(|_| corrupt("ride_plans.total_duration_s", total_duration_s))?;
+
+        let mut stmt = self.conn().prepare(SELECT_PLAN_BLOCKS).map_err(db_error)?;
+        let rows = stmt
+            .query_map([ride.as_str()], |row| {
+                Ok(RawPlanBlock {
+                    block_index: row.get(0)?,
+                    label: row.get(1)?,
+                    kind: row.get(2)?,
+                    duration_s: row.get(3)?,
+                    target_kind: row.get(4)?,
+                    from_kind: row.get(5)?,
+                    from_value: row.get(6)?,
+                    to_kind: row.get(7)?,
+                    to_value: row.get(8)?,
+                    cadence_rpm: row.get(9)?,
+                })
+            })
+            .map_err(db_error)?;
+        let mut blocks = Vec::new();
+        for row in rows {
+            let raw = row.map_err(db_error)?;
+            let position = blocks.len();
+            blocks.push(raw.into_block(position)?);
+        }
+        let derived_duration_s: u32 = blocks.iter().map(|block| block.duration_s).sum();
+        if derived_duration_s != total_duration_s {
+            return Err(corrupt(
+                "ride_plans.total_duration_s",
+                format!("{total_duration_s} != sum of blocks {derived_duration_s}"),
+            ));
+        }
+        let plan = Plan {
+            workout_id,
+            name,
+            repeat_count,
+            blocks,
+            total_duration_s,
+        };
+        if plan.checksum() != header_checksum {
+            return Err(corrupt(
+                "ride_plans",
+                format!(
+                    "plan checksum {} does not match header plan_checksum {header_checksum}",
+                    plan.checksum()
+                ),
+            ));
+        }
+        Ok(Some(plan))
+    }
+}
+
+/// One `ride_plan_blocks` row as read.
+struct RawPlanBlock {
+    block_index: i64,
+    label: String,
+    kind: String,
+    duration_s: i64,
+    target_kind: String,
+    from_kind: String,
+    from_value: i64,
+    to_kind: Option<String>,
+    to_value: Option<i64>,
+    cadence_rpm: Option<i64>,
+}
+
+impl RawPlanBlock {
+    fn into_block(self, position: usize) -> Result<Block, PortError> {
+        let index = usize::try_from(self.block_index)
+            .map_err(|_| corrupt("ride_plan_blocks.block_index", self.block_index))?;
+        if index != position {
+            return Err(corrupt(
+                "ride_plan_blocks.block_index",
+                format!("expected {position}, got {index}"),
+            ));
+        }
+        let kind = parse_segment_kind(&self.kind)
+            .ok_or_else(|| corrupt("ride_plan_blocks.kind", &self.kind))?;
+        let duration_s = u32::try_from(self.duration_s)
+            .ok()
+            .filter(|seconds| *seconds > 0)
+            .ok_or_else(|| corrupt("ride_plan_blocks.duration_s", self.duration_s))?;
+        let from = parse_plan_target(
+            "ride_plan_blocks.from_value",
+            &self.from_kind,
+            self.from_value,
+        )?;
+        let target = match (self.target_kind.as_str(), self.to_kind, self.to_value) {
+            ("power", None, None) => TargetSpec::Power(from),
+            ("ramp", Some(to_kind), Some(to_value)) => TargetSpec::Ramp {
+                from,
+                to: parse_plan_target("ride_plan_blocks.to_value", &to_kind, to_value)?,
+            },
+            (other, _, _) => return Err(corrupt("ride_plan_blocks.target_kind", other)),
+        };
+        let cadence_rpm = self
+            .cadence_rpm
+            .map(|value| {
+                let rpm = u8::try_from(value)
+                    .map_err(|_| corrupt("ride_plan_blocks.cadence_rpm", value))?;
+                if !(CADENCE_MIN_RPM..=CADENCE_MAX_RPM).contains(&rpm) {
+                    return Err(corrupt("ride_plan_blocks.cadence_rpm", value));
+                }
+                Ok(rpm)
+            })
+            .transpose()?;
+        Ok(Block {
+            index: position,
+            label: self.label,
+            kind,
+            duration_s,
+            target,
+            cadence_rpm,
+        })
+    }
+}
+
+fn parse_segment_kind(value: &str) -> Option<SegmentKind> {
+    match value {
+        "warmup" => Some(SegmentKind::Warmup),
+        "work" => Some(SegmentKind::Work),
+        "recovery" => Some(SegmentKind::Recovery),
+        "steady" => Some(SegmentKind::Steady),
+        "cooldown" => Some(SegmentKind::Cooldown),
+        _ => None,
+    }
+}
+
+fn parse_plan_target(column: &str, kind: &str, value: i64) -> Result<Target, PortError> {
+    match kind {
+        "absolute" => watt_from_i64(column, value).map(Target::Absolute),
+        "percent_ftp" => {
+            let percent = u16::try_from(value).map_err(|_| corrupt(column, value))?;
+            if percent > 250 {
+                return Err(corrupt(column, value));
+            }
+            Ok(Target::PercentFtp(percent))
+        }
+        other => Err(corrupt(column, format!("unknown target kind {other}"))),
     }
 }
 
@@ -793,6 +993,41 @@ fn record_hash(record: &RideRecord) -> String {
         Some(checksum) => h.str("plan_checksum", &checksum.to_string()),
         None => h.str("plan_checksum", "-"),
     }
+    match &record.plan {
+        None => h.str("plan", "-"),
+        Some(plan) => {
+            h.str("plan", "present");
+            h.str("plan_workout_id", plan.workout_id.as_str());
+            h.str("plan_name", &plan.name);
+            match plan.repeat_count {
+                None => h.str("plan_repeat", "-"),
+                Some(count) => {
+                    h.str("plan_repeat", "some");
+                    h.u64("plan_repeat_count", u64::from(count));
+                }
+            }
+            h.u64("plan_total_duration", u64::from(plan.total_duration_s));
+            h.u64("plan_block_count", plan.blocks.len() as u64);
+            for block in &plan.blocks {
+                h.u64("plan_block_index", block.index as u64);
+                h.str("plan_block_label", &block.label);
+                h.str("plan_block_kind", block.kind.as_str());
+                h.u64("plan_block_duration", u64::from(block.duration_s));
+                match &block.target {
+                    TargetSpec::Power(target) => {
+                        h.str("plan_target", "power");
+                        hash_target(&mut h, "plan_from", *target);
+                    }
+                    TargetSpec::Ramp { from, to } => {
+                        h.str("plan_target", "ramp");
+                        hash_target(&mut h, "plan_from", *from);
+                        hash_target(&mut h, "plan_to", *to);
+                    }
+                }
+                h.opt_u8("plan_cadence", block.cadence_rpm);
+            }
+        }
+    }
     h.u64("device_count", header.devices.len() as u64);
     for device in &header.devices {
         h.str("device_id", device.device.as_str());
@@ -876,6 +1111,19 @@ struct Hasher {
     hash: u64,
 }
 
+fn hash_target(h: &mut Hasher, tag: &str, target: Target) {
+    match target {
+        Target::Absolute(watts) => {
+            h.str(tag, "absolute");
+            h.u64("value", u64::from(watts.value()));
+        }
+        Target::PercentFtp(percent) => {
+            h.str(tag, "percent_ftp");
+            h.u64("value", u64::from(percent));
+        }
+    }
+}
+
 impl Hasher {
     fn new() -> Self {
         Self {
@@ -940,6 +1188,149 @@ impl Hasher {
     fn finish(&self) -> u64 {
         self.hash
     }
+}
+
+fn insert_plan(tx: &Transaction<'_>, ride: &RideId, plan: &Plan) -> Result<(), PortError> {
+    tx.execute(
+        INSERT_PLAN,
+        params![
+            ride.as_str(),
+            plan.workout_id.as_str(),
+            plan.name.as_str(),
+            plan.repeat_count.map(i64::from),
+            i64::from(plan.total_duration_s),
+        ],
+    )
+    .map_err(db_error)?;
+    let mut stmt = tx.prepare(INSERT_PLAN_BLOCK).map_err(db_error)?;
+    for block in &plan.blocks {
+        let index = i64::try_from(block.index)
+            .map_err(|_| PortError::Store("too many plan blocks".to_string()))?;
+        let (target_kind, from_kind, from_value, to_kind, to_value) =
+            encode_block_target(&block.target);
+        stmt.execute(params![
+            ride.as_str(),
+            index,
+            block.label.as_str(),
+            block.kind.as_str(),
+            i64::from(block.duration_s),
+            target_kind,
+            from_kind,
+            from_value,
+            to_kind,
+            to_value,
+            block.cadence_rpm.map(i64::from),
+        ])
+        .map_err(db_error)?;
+    }
+    Ok(())
+}
+
+fn encode_target_parts(target: Target) -> (&'static str, i64) {
+    match target {
+        Target::Absolute(watts) => ("absolute", i64::from(watts.value())),
+        Target::PercentFtp(percent) => ("percent_ftp", i64::from(percent)),
+    }
+}
+
+fn encode_block_target(
+    target: &TargetSpec,
+) -> (
+    &'static str,
+    &'static str,
+    i64,
+    Option<&'static str>,
+    Option<i64>,
+) {
+    match target {
+        TargetSpec::Power(power) => {
+            let (kind, value) = encode_target_parts(*power);
+            ("power", kind, value, None, None)
+        }
+        TargetSpec::Ramp { from, to } => {
+            let (from_kind, from_value) = encode_target_parts(*from);
+            let (to_kind, to_value) = encode_target_parts(*to);
+            ("ramp", from_kind, from_value, Some(to_kind), Some(to_value))
+        }
+    }
+}
+
+fn validate_plan(header: &RideHeader, plan: &Plan) -> Result<(), PortError> {
+    if header.free_ride {
+        return Err(PortError::Store(
+            "invalid ride plan: a free ride carries no plan".to_string(),
+        ));
+    }
+    let Some(expected) = header.plan_checksum else {
+        return Err(PortError::Store(
+            "invalid ride plan: a planned ride header must carry the plan checksum".to_string(),
+        ));
+    };
+    let got = plan.checksum();
+    if got != expected {
+        return Err(PortError::Store(format!(
+            "invalid ride plan: plan checksum {got} does not match header plan_checksum {expected}"
+        )));
+    }
+    if plan.blocks.is_empty() {
+        return Err(PortError::Store(
+            "invalid ride plan: the plan has no block".to_string(),
+        ));
+    }
+    let derived_duration_s: u32 = plan.blocks.iter().map(|block| block.duration_s).sum();
+    if derived_duration_s != plan.total_duration_s {
+        return Err(PortError::Store(format!(
+            "invalid ride plan: total_duration_s {} does not equal the sum of its blocks \
+             {derived_duration_s}",
+            plan.total_duration_s
+        )));
+    }
+    for (position, block) in plan.blocks.iter().enumerate() {
+        if block.index != position {
+            return Err(PortError::Store(format!(
+                "invalid ride plan: block {} carries index {}",
+                position, block.index
+            )));
+        }
+        if block.duration_s == 0 {
+            return Err(PortError::Store(format!(
+                "invalid ride plan: block {position} has zero duration"
+            )));
+        }
+        if let Some(rpm) = block
+            .cadence_rpm
+            .filter(|rpm| !(CADENCE_MIN_RPM..=CADENCE_MAX_RPM).contains(rpm))
+        {
+            return Err(PortError::Store(format!(
+                "invalid ride plan: block {position} cadence {rpm} is outside \
+                 {CADENCE_MIN_RPM}..={CADENCE_MAX_RPM}"
+            )));
+        }
+        let (from, to) = match &block.target {
+            TargetSpec::Power(target) => (*target, None),
+            TargetSpec::Ramp { from, to } => (*from, Some(*to)),
+        };
+        for target in std::iter::once(from).chain(to) {
+            match target {
+                Target::Absolute(watts) => {
+                    Watt::new(watts.value()).map_err(|_| {
+                        PortError::Store(format!(
+                            "invalid ride plan: block {position} absolute target is out of range"
+                        ))
+                    })?;
+                }
+                Target::PercentFtp(percent) => {
+                    if percent > 250 {
+                        return Err(PortError::Store(format!(
+                            "invalid ride plan: block {position} percent target {percent} is \
+                             above 250"
+                        )));
+                    }
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn not_opened(ride: &RideId) -> PortError {
@@ -1038,6 +1429,16 @@ impl RideLogPort for SqliteStore {
         validate_header(header)?;
         let tx = self.conn_mut().transaction().map_err(db_error)?;
         insert_header(&tx, header)?;
+        tx.commit().map_err(db_error)?;
+        Ok(())
+    }
+
+    fn open_planned_ride(&mut self, header: &RideHeader, plan: &Plan) -> Result<(), PortError> {
+        validate_header(header)?;
+        validate_plan(header, plan)?;
+        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        insert_header(&tx, header)?;
+        insert_plan(&tx, &header.ride_id, plan)?;
         tx.commit().map_err(db_error)?;
         Ok(())
     }
@@ -1229,12 +1630,14 @@ impl RideLogPort for SqliteStore {
         let samples = self.read(ride)?;
         let gaps = self.read_gaps(ride)?;
         let connection_log = self.read_connection_log(ride)?;
+        let plan = self.read_plan(ride, &header)?;
         Ok(Some(RideRecord {
             header,
             interventions,
             samples,
             gaps,
             connection_log,
+            plan,
         }))
     }
 
