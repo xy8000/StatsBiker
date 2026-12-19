@@ -2021,7 +2021,8 @@ pub struct HistoryDto {
 /// **Q36 = b: v0.2 has no duplicate dialog and no UI surface for a merge.**
 /// No screen in UI-25, UI-26, UI-27 or UI-31 renders this type; the fields
 /// are carried because RC-07's card lists them and BE-41's detection tests
-/// assert them (recorded in the RC-07 PR as a card/answer conflict).
+/// assert them — kept in the v0.2 contract as the BE-41 command interface
+/// (operator decision, 2026-12-19, option a).
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
