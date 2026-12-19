@@ -28,6 +28,13 @@ export type {
 } from "./ipc.generated";
 
 export type {
+  AthleteSettingsDto,
+  EstimateMaxHrDto,
+  HeartRateZoneDto,
+  SaveMaxHrDto,
+} from "./ipc.generated";
+
+export type {
   BlockDto,
   CapabilitiesDto,
   DeleteRideResultDto,

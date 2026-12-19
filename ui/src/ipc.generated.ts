@@ -752,6 +752,106 @@ workouts: Array<HistoryWorkoutDto>,
  */
 matchedCount: number, };
 
+export type HeartRateZoneDto = { 
+/**
+ * The band index `1` … `5` (50–60 % is 1, 90–100 % is 5); UI-30 prints
+ * the neutral chip from it.
+ */
+index: number, 
+/**
+ * The band's lower edge in percent of max HR (50, 60, 70, 80, 90).
+ */
+lowPercent: number, 
+/**
+ * The band's upper edge in percent of max HR (60, 70, 80, 90, 100).
+ */
+highPercent: number, 
+/**
+ * The band's lower edge in bpm, derived from the stored max HR; UI-30's
+ * `lowBpm`–`highBpm` range.
+ */
+lowBpm: number, 
+/**
+ * The band's upper edge in bpm; the top band ends at the stored max HR.
+ */
+highBpm: number, };
+
+export type AthleteSettingsDto = { 
+/**
+ * The base FTP in whole watts (WKT-16); UI-30's `FTP` row value.
+ */
+ftpW: number, 
+/**
+ * `true` until an FTP is confirmed for the first time (WKT-16); UI-30
+ * shows its default label while true and clears it after a write.
+ */
+ftpIsDefault: boolean, 
+/**
+ * The stored start scale as an integer percentage (100 = base FTP,
+ * 50–200, WKT-19); UI-30 shows it beside the FTP.
+ */
+startScalePercent: number, 
+/**
+ * The base FTP at the stored start scale, whole watts (WKT-19); UI-30's
+ * FTP block shows it beside the base FTP as the L02 check does.
+ */
+effectiveFtpW: number, 
+/**
+ * The remembered control mode: `erg` or `sim` (WKT-17); the mode word of
+ * the athlete block UI-30 renders.
+ */
+controlMode: string, 
+/**
+ * The interval-countdown audio category is on (WKT-21) — a stored
+ * athlete setting beside FTP and start scale. Q28 = a leaves a signals
+ * row off UI-30's minimal block in v0.2, so no screen reads this yet.
+ */
+audioCountdown: boolean, 
+/**
+ * The workout-end audio category is on (WKT-21); stored with the other
+ * athlete values, not on UI-30's v0.2 block (Q28 = a).
+ */
+audioWorkoutEnd: boolean, 
+/**
+ * The notice audio category is on (WKT-21); stored with the other
+ * athlete values, not on UI-30's v0.2 block (Q28 = a).
+ */
+audioNotice: boolean, 
+/**
+ * The athlete's max HR in bpm (`1…=255`); `null` on a fresh store and
+ * until the athlete types or steps it or estimates it from age — never a
+ * default (ANA-12). UI-30's `MAX HEART RATE` row prints `not set` while
+ * null.
+ */
+maxHrBpm: number | null, 
+/**
+ * The source word of `maxHrBpm`: `measured` when typed or stepped,
+ * `estimated` after `Estimate from age`; `null` together with
+ * `maxHrBpm` (ANA-12). UI-30 labels `estimated` as an estimate with the
+ * ±10–12 bpm typical-deviation note.
+ */
+maxHrSource: string | null, 
+/**
+ * The five heart-rate bands in index order (ANA-12, Q35 = b): **empty**
+ * when `maxHrBpm` is `null` and **five** bands otherwise, each with its
+ * percent and bpm range so UI-30 prints the rows and does no zone
+ * arithmetic (ADR-0006). The same band definition as UI-27's HR-zone
+ * time block.
+ */
+hrZones: Array<HeartRateZoneDto>, };
+
+export type SaveMaxHrDto = { 
+/**
+ * The measured max HR in beats per minute.
+ */
+bpm: number, };
+
+export type EstimateMaxHrDto = { 
+/**
+ * The athlete's age in whole years.
+ */
+age: number, };
+
 export type DuplicateCandidateDto = { 
 /**
  * The ride kept visible in history — the primary of the pair.
