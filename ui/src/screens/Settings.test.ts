@@ -720,6 +720,48 @@ describe("Settings FTP edit-in-place", () => {
       false
     );
   });
+
+  it("ignores an FTP value click before the settings read has answered", async () => {
+    const mounted = mountScreen({ failRead: true });
+    await flush();
+    const screen = mounted.screen;
+
+    expect(screen.dto).toBeNull();
+    const value = screen.querySelector<HTMLButtonElement>(".sb-screen-settings__ftp-value");
+    expect(value).not.toBeNull();
+    click(value);
+    await flush();
+    expect(screen.ftpEditing).toBe(false);
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
+  });
+
+  it("ignores a non-commit key and a cancel while closed, and the focus callback when the editor closed first", async () => {
+    const mounted = mountScreen({ store: freshDto() });
+    await flush();
+    const screen = mounted.screen;
+    const input = ftpInputOf(screen);
+
+    // Escape while not editing is a no-op.
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flush();
+    expect(screen.ftpEditing).toBe(false);
+
+    // Click then Escape in the same tick: the queued focus callback finds the input hidden.
+    click(ftpValueButton(screen));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flush();
+    expect(screen.ftpEditing).toBe(false);
+    expect(input.hidden).toBe(true);
+
+    // A key that is neither Enter nor Escape leaves the editor open.
+    click(ftpValueButton(screen));
+    await flush();
+    expect(screen.ftpEditing).toBe(true);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+    await flush();
+    expect(screen.ftpEditing).toBe(true);
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
+  });
 });
 
 describe("Settings read error and lifecycle", () => {
