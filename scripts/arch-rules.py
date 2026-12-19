@@ -131,8 +131,13 @@ DEV_EXTERNAL_ALLOW = {"thiserror", "serde", "serde_json", "tempfile"}
 
 # Externals a dev-dependency may add for one crate only (R4, NFR-64).
 # `fitparser` is the independent FIT decoder of the BE-37 round-trip test; it
-# is never linked into the product.
-DEV_EXTERNAL_CRATE_ALLOW = {"sb-adapter-export": {"fitparser"}}
+# is never linked into the product. `rustyfit` is the same pattern's decoder
+# for the BE-44 end-to-end rehearsal in the shell (its FIT export is decoded
+# and CRC-checked inside `tests/history_export.rs`).
+DEV_EXTERNAL_CRATE_ALLOW = {
+    "sb-adapter-export": {"fitparser"},
+    "sb-shell-laptop": {"rustyfit"},
+}
 
 
 def _fmt(names) -> str:
