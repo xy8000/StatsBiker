@@ -39,8 +39,15 @@ jobs:
   android:
     name: android (check, aarch64-linux-android)
     runs-on: ubuntu-latest
+    env:
+      # Android API level the NDK clang wrapper targets (Tauri v2 minSdk is 24).
+      ANDROID_API: 24
     steps:
       - uses: actions/checkout@v4
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r27d
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
@@ -49,4 +56,22 @@ jobs:
       # yet; until it lands this checks the whole workspace for the Android
       # target. The phone card (PLT-01) switches this job to the phone shell
       # with the Android SDK/NDK and a Tauri Android build.
-      - run: cargo check --workspace --all-targets --target aarch64-linux-android --locked
+      #
+      # The NDK is installed here because libsqlite3-sys (rusqlite "bundled")
+      # compiles sqlite3.c through cc-rs; without a cross compiler cc-rs dies
+      # on the missing "aarch64-linux-android-clang". Point cc-rs and the
+      # linker at the NDK's API-level clang wrapper and its binutils.
+      - name: cargo check (aarch64-linux-android)
+        env:
+          NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          NDK_BIN="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          CC_TARGET="$NDK_BIN/aarch64-linux-android${ANDROID_API}-clang"
+          test -x "$CC_TARGET"
+          test -x "$NDK_BIN/aarch64-linux-android${ANDROID_API}-clang++"
+          export CC_aarch64_linux_android="$CC_TARGET"
+          export CXX_aarch64_linux_android="$NDK_BIN/aarch64-linux-android${ANDROID_API}-clang++"
+          export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
+          export RANLIB_aarch64_linux_android="$NDK_BIN/llvm-ranlib"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_TARGET"
+          cargo check --workspace --all-targets --target aarch64-linux-android --locked

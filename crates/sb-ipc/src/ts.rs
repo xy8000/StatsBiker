@@ -14,12 +14,13 @@ use ts_rs::{Config, TS};
 
 use crate::{AthleteSettingsDto, EstimateMaxHrDto, HeartRateZoneDto, SaveMaxHrDto};
 use crate::{
-    BlockDto, CapabilitiesDto, DeviceLineDto, ErrorDto, GraphPointDto, HomeDto, IntervalAvgDto,
-    LibrarySlotDto, LiveGraphDto, LiveReadoutDto, LiveSampleDto, NoticeDto, OverviewBlockDto,
-    PairedDto, PlanDto, PlannedEntryDto, PreRideDto, ProfileBlockDto, ProfileRepeatDto,
-    RepeatControlDto, RideGraphDto, RideStateDto, SampleDto, SaveSettingsDto, SessionStateDto,
-    SignalDto, SummaryDto, SummaryIntervalDto, SweetSpotDto, SyncStateDto, TargetDto,
-    TargetValueDto, WorkoutLibraryDto, WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
+    BlockDto, CapabilitiesDto, DeviceLineDto, ErrorDto, GraphPointDto, HistoryDto, HistoryQueryDto,
+    HistoryRideDto, HistoryWorkoutDto, HomeDto, IntervalAvgDto, LibrarySlotDto, LiveGraphDto,
+    LiveReadoutDto, LiveSampleDto, NoticeDto, OverviewBlockDto, PairedDto, PlanDto,
+    PlannedEntryDto, PreRideDto, ProfileBlockDto, ProfileRepeatDto, RepeatControlDto, RideGraphDto,
+    RideStateDto, SampleDto, SaveSettingsDto, SessionStateDto, SignalDto, SummaryDto,
+    SummaryIntervalDto, SweetSpotDto, SyncStateDto, TargetDto, TargetValueDto, WorkoutLibraryDto,
+    WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
 };
 use crate::{ExportFormatDto, ExportPreviewDto, ExportResultDto, HrZoneTimeDto};
 
@@ -77,6 +78,10 @@ pub fn typescript() -> String {
         RideGraphDto::decl(&cfg),
         SyncStateDto::decl(&cfg),
         SummaryDto::decl(&cfg),
+        HistoryQueryDto::decl(&cfg),
+        HistoryRideDto::decl(&cfg),
+        HistoryWorkoutDto::decl(&cfg),
+        HistoryDto::decl(&cfg),
         HeartRateZoneDto::decl(&cfg),
         AthleteSettingsDto::decl(&cfg),
         SaveMaxHrDto::decl(&cfg),

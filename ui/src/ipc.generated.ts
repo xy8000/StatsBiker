@@ -654,6 +654,104 @@ sampleCount: number,
  */
 hrZoneTimes: Array<HrZoneTimeDto>, };
 
+export type HistoryQueryDto = { 
+/**
+ * `30d` (the 30-day window) or `all` (Q33 = a).
+ */
+range: string, 
+/**
+ * The template filter: a `workoutId`, or `null` for every template.
+ */
+workoutId: string | null, 
+/**
+ * `newest` or `oldest` (Q33 = a).
+ */
+sort: string, };
+
+export type HistoryRideDto = { 
+/**
+ * The ride id: UI-25 opens this ride's 05 Summary from it, UI-26 opens L11.
+ */
+rideId: string, 
+/**
+ * Wall-clock start of the ride, epoch milliseconds: UI-25's month header
+ * and date line, UI-26's DATE column.
+ */
+startedAtEpochMs: number, 
+/**
+ * The executed plan's workout id; `null` on a plan-less ride (Q31 = a).
+ */
+workoutId: string | null, 
+/**
+ * The executed plan's workout name; `null` on a plan-less ride, printed
+ * `—` (UI-25 row line, UI-26 WORKOUT column).
+ */
+workoutName: string | null, 
+/**
+ * The ride's duration, milliseconds (UI-25 row line, UI-26 DURATION column).
+ */
+durationMs: number, 
+/**
+ * Work over the ride, kJ; `null` with no power source (`N.A.`), never 0
+ * (UI-25 row line, UI-26 WORK column).
+ */
+workKj: number | null, 
+/**
+ * Average power over the ride, watts; `null` with no power source
+ * (`N.A.`), never 0 (UI-26 AVG W column).
+ */
+avgPowerW: number | null, 
+/**
+ * The ride's own sync state: `localOnly` in v0.2 (PLT-05; UI-25's
+ * `local only` row word, UI-26's SYNC column) — never the summary's
+ * destination [`SyncStateDto`].
+ */
+syncState: string, 
+/**
+ * The ride was a free ride (WKT-26): no plan and no template.
+ */
+freeRide: boolean, 
+/**
+ * Whether the ride carries an executed plan (Q31 = a: `false` for a
+ * pre-v0.2 plan-less ride and for a free ride); UI-25 and UI-26 read it
+ * beside `freeRide` to show the template or `—`.
+ */
+hasPlan: boolean, 
+/**
+ * The duplicate ride ids merged into this row (DATA-07); empty unless
+ * merged (BE-41 fills it) — UI-26's merged row names both sources.
+ */
+mergedFrom: Array<string>, };
+
+export type HistoryWorkoutDto = { 
+/**
+ * The template's workout id — the value a `HistoryQueryDto.workoutId`
+ * filter sends (UI-25 and UI-26 template chip).
+ */
+workoutId: string, 
+/**
+ * The template's workout name as the chip prints it (UI-25, UI-26).
+ */
+workoutName: string, };
+
+export type HistoryDto = { 
+/**
+ * The matched rows in the query's sort order (UI-25 list, UI-26 table);
+ * empty when nothing matches.
+ */
+rides: Array<HistoryRideDto>, 
+/**
+ * The templates the filter chip offers (UI-25 and UI-26 template chip):
+ * distinct over the finalised rides.
+ */
+workouts: Array<HistoryWorkoutDto>, 
+/**
+ * How many rides the query matched: UI-25 and UI-26 turn their
+ * `No rides match` empty state and list on it. The list is unpaginated
+ * in v0.2, so this is `rides.len()`.
+ */
+matchedCount: number, };
+
 export type HeartRateZoneDto = { 
 /**
  * The band index `1` … `5` (50–60 % is 1, 90–100 % is 5); UI-30 prints

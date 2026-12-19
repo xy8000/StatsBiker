@@ -342,6 +342,34 @@ Maps, routes, 3D worlds, racing, social feeds. See
 Everything lands through a pull request; `main` is never pushed to directly.
 Commits are signed and use conventional messages.
 
-The one exception is the release commit (`chore(release): vX.Y.Z`): the release
-workflow writes it to `main` itself — it only bumps the version source, the
-files derived from it and `CHANGELOG.md`, and tags it.
+`main` is protected by branch protection (card t_48f576ac):
+
+- **Pull request required** — no direct pushes. The repository has one account,
+  so the PR gate itself requires no approving review
+  (`required_approving_review_count: 0`).
+- **Required status checks, strictly up to date** — every check below must be
+  green and the PR branch must be up to date with `main` (`strict: true`):
+  - `.github/workflows/ci.yml` — `design and generated-contract gates`,
+    `ui (types, DOM tests, build)`,
+    `browser (Playwright, six-width layout gate)`, `e2e (three-tap over sim)`,
+    `coverage (80 % line gate)`
+  - `.github/workflows/architecture.yml` — `hexagon gate`, `workspace tests`,
+    `ble adapter (btleplug)`, `shell sim (no radio)`,
+    `tauri shell (sb-shell-laptop)`
+  - `.github/workflows/licences.yml` — `licence files and dependency inventory`
+  - `.github/workflows/platforms.yml` — `linux (check)`, `windows (check)`,
+    `android (check, aarch64-linux-android)`
+- **Signed commits** — `required_signatures` is enabled; every commit on
+  `main` must carry a verified signature.
+- `enforce_admins` stays `false`, so the operator can still bypass the gate
+  when needed.
+
+The local bundle automation (`statsbiker_bundle_merge.sh`) collects the open,
+conflict-free PRs into one bundle PR and merges it with plain
+`gh pr merge --merge` only after `gh pr checks --watch` reports every check
+green — no `--admin` and no direct push to `main`.
+
+The release workflow (`release.yml`) still pushes its release commit
+(`chore(release): vX.Y.Z`) to `main` directly; that push is rejected by the
+rules on `main` (verified signatures, and the PR gate), so the release step
+needs a pull request or an explicit bypass.
