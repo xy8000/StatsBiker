@@ -11,8 +11,9 @@ use sb_domain::{
     AttemptOutcome, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, DeviceState, EndedBy,
     Fault, FaultClass, FaultEvent, GapCause, InterventionKind, Metric, Millis, NoticeLogEntry,
     NoticeLogEvent, PlanChecksum, RIDE_RECORD_SCHEMA_VERSION, ReconnectAttempt, ReconnectOutcome,
-    ResolutionBy, RideDevice, RideGap, RideHeader, RideId, RideIntervention, Sample,
-    SetpointAttempt, SourceId, StartModeSource, Watt, ZONE_MODEL, build_plan, starter_templates,
+    ResolutionBy, RideDevice, RideGap, RideHeader, RideId, RideIntervention, RidePlanSnapshot,
+    Sample, SetpointAttempt, SourceId, StartModeSource, Watt, ZONE_MODEL, build_plan,
+    starter_templates,
 };
 use sb_ports::{PortError, RideLogPort};
 
@@ -500,13 +501,14 @@ pub fn ride_log_port_contract(mut fresh: impl FnMut() -> Box<dyn RideLogPort>) {
         log.open_planned_ride(&planned, &plan)
             .expect("a planned ride opens with its plan");
         let record = log.read_record(&ride).unwrap().expect("stored record");
+        let snapshot = RidePlanSnapshot::from_plan(&plan);
         assert_eq!(
             record.plan.as_ref(),
-            Some(&plan),
-            "the executed plan round-trips with every block and target"
+            Some(&snapshot),
+            "the executed plan snapshot round-trips with every block and target"
         );
         assert_eq!(
-            record.plan.as_ref().map(|stored| stored.checksum()),
+            record.plan.as_ref().map(|stored| stored.plan_checksum),
             record.header.plan_checksum,
             "the stored plan and the header's plan checksum agree"
         );

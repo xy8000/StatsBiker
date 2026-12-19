@@ -103,7 +103,7 @@ impl TargetSpec {
         }
     }
 
-    fn validate(self) -> Result<(), DomainError> {
+    pub(crate) fn validate(self) -> Result<(), DomainError> {
         for target in self.endpoints() {
             if let Target::PercentFtp(percent) = target {
                 if percent > 250 {

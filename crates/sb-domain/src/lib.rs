@@ -26,6 +26,7 @@ pub mod mode;
 pub mod notice;
 pub mod pause;
 pub mod plan;
+pub mod plan_snapshot;
 pub mod reconnect;
 pub mod record;
 pub mod resistance;
@@ -74,6 +75,7 @@ pub use plan::{
     RepeatGroup, Segment, SegmentKind, TargetSpec, TemplatePart, WorkoutId, WorkoutTemplate,
     build_plan, resolve_block,
 };
+pub use plan_snapshot::{PlanSnapshotBlock, RidePlanSnapshot};
 pub use reconnect::{
     RECONNECT_BACKOFF_CAP_MS, RECONNECT_INITIAL_BACKOFF_MS, ReconnectAttempt, ReconnectLadder,
     ReconnectOutcome, reconnect_delay_ms,
