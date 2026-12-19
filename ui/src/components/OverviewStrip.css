@@ -3,10 +3,11 @@
  * Single master 984 x 64 (component-inventory 2026-12-12): one time-
  * proportional block per plan segment (`block-0…6`), its 11/400 label under it
  * (`ov-label-0…6` at y 36) and the 2 x 28 `position` cursor at the plan
- * progress. The blocks are filled in the block's ANA-11 zone colour at the
- * muted plan-fill opacity of style-guide §10 (18–22 % — 0.22 here), one
- * explicit rule per zone word with a neutral fallback; the labels are
- * color.text.secondary and the cursor is color.text.primary.
+ * progress. The blocks are filled in the block's ANA-11 zone colour (one
+ * explicit rule per zone word with a neutral fallback), the labels are
+ * color.text.secondary and the cursor is color.text.secondary — the same grey
+ * as the graph playhead and axis labels (operator report 2026-12-19: the
+ * indicator was far too bright, and the strip fills read grey).
  *
  * No gap between blocks: the master's widths close exactly (196.8 + 196.8 +
  * 59.04 + 196.8 + 59.04 + 196.8 + 78.72 = 984). Fluid width (NFR-63): the
@@ -40,12 +41,13 @@
   min-inline-size: 0;
 }
 
-/* 24 px plan-fill band; the muted tint is the opacity below. */
+/* 24 px plan-fill band; the tint is the opacity below (stronger contrast,
+ * operator report 2026-12-19 — matching the live graph's zone fill). */
 .sb-overview-strip__block {
   display: block;
   block-size: 24px;
   background-color: var(--color-border-strong);
-  opacity: 0.22;
+  opacity: 0.35;
 }
 
 .sb-overview-strip__item[data-zone="z1"] .sb-overview-strip__block {
@@ -90,11 +92,12 @@
   text-overflow: ellipsis;
 }
 
-/* 2 x 28 position cursor at y 8 of the 64 px strip. */
+/* 2 x 28 position cursor at y 8 of the 64 px strip — the same grey tone as
+ * the graph playhead (operator report 2026-12-19). */
 .sb-overview-strip__cursor {
   position: absolute;
   inset-block-start: 8px;
   inline-size: 2px;
   block-size: 28px;
-  background-color: var(--color-text-primary);
+  background-color: var(--color-text-secondary);
 }

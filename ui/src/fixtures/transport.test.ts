@@ -10,7 +10,8 @@ import {
   FIXTURE_SETS,
   createFixtureTransport,
   fixtureRetentionPolicy,
-  isFixtureSetName
+  isFixtureSetName,
+  nextBlockAnswer
 } from "./transport";
 import { capabilities, setTransport, type AthleteSettingsDto, type CapabilitiesDto, type DeleteRideResultDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PairedDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type SessionStateDto, type SummaryDto, type WorkoutLibraryDto } from "../ipc";
 
@@ -322,13 +323,76 @@ describe("fixture transport", () => {
       "go",
       "pause",
       "resume",
-      "next_block",
       "step_scale",
       "set_control_mode"
     ]) {
       const snapshot = (await transport(command, { mode: "sim" })) as SessionStateDto;
       expect(snapshot, command).toEqual(session);
     }
+
+    // Next advances the snapshot to the next plan block (operator report
+    // 2026-12-19): the block cursor, its full duration, its target and the
+    // plan position move; the ride clock stays where the skip happened.
+    const skipped = (await transport("next_block")) as SessionStateDto;
+    expect(skipped.blockIndex).toBe((session.blockIndex ?? 0) + 1);
+    expect(skipped.elapsedMs).toBe(session.elapsedMs);
+    expect(skipped.targetW).toBe(session.live?.overview[skipped.blockIndex ?? 0]?.targetW);
+    expect(skipped.live?.blockRemainingMs).toBe(
+      (session.live?.overview[skipped.blockIndex ?? 0]?.durationS ?? 0) * 1000
+    );
+    expect(skipped.live?.progressPermille).toBeGreaterThan(session.live?.progressPermille ?? 0);
+    // The session itself is untouched: the poll still answers the snapshot.
+    expect((await transport("session_state")) as SessionStateDto).toEqual(session);
+
+    // The fixture answer stays safe when the core would refuse or the snapshot
+    // carries no usable block: unchanged on no live readout / no cursor / the
+    // last block, and never a NaN in the DTO when durations are broken.
+    const noLive = { ...structuredClone(session), live: null };
+    expect(nextBlockAnswer(noLive)).toEqual(noLive);
+    expect(nextBlockAnswer({ ...structuredClone(session), blockIndex: null })).toMatchObject({
+      blockIndex: null
+    });
+    expect(nextBlockAnswer({ ...structuredClone(session), blockIndex: -1 })).toMatchObject({
+      blockIndex: -1
+    });
+    const last = structuredClone(session);
+    last.blockIndex = (last.live?.overview.length ?? 0) - 1;
+    expect(nextBlockAnswer(last)).toEqual(last);
+
+    const brokenNext = structuredClone(session);
+    brokenNext.blockIndex = 0;
+    const brokenOverview = brokenNext.live?.overview ?? [];
+    brokenOverview[1] = {
+      ...brokenOverview[1]!,
+      durationS: Number.NaN,
+      targetW: Number.NaN
+    };
+    const broken = nextBlockAnswer(brokenNext);
+    expect(broken.blockIndex).toBe(1);
+    expect(broken.live?.blockRemainingMs).toBe(session.live?.blockRemainingMs);
+    expect(broken.targetW).toBe(session.targetW);
+    expect(Number.isFinite(broken.live?.progressPermille ?? Number.NaN)).toBe(true);
+
+    const zeroNext = structuredClone(session);
+    zeroNext.blockIndex = 0;
+    const zeroOverview = zeroNext.live?.overview ?? [];
+    zeroOverview[1] = { ...zeroOverview[1]!, durationS: 0 };
+    const zero = nextBlockAnswer(zeroNext);
+    expect(zero.blockIndex).toBe(1);
+    expect(zero.live?.progressPermille).toBeCloseTo(
+      (zeroOverview[0]!.durationS / zeroOverview.reduce((sum, entry) => sum + entry.durationS, 0)) * 1000,
+      5
+    );
+
+    const allZero = structuredClone(session);
+    allZero.blockIndex = 0;
+    if (allZero.live !== null) {
+      for (const entry of allZero.live.overview) entry.durationS = 0;
+      allZero.live.progressPermille = 424;
+    }
+    const unchanged = nextBlockAnswer(allZero);
+    expect(unchanged.blockIndex).toBe(1);
+    expect(unchanged.live?.progressPermille).toBe(424);
 
     const paused = createFixtureTransport("paused");
     const pausedSession = (await paused("pause")) as SessionStateDto;

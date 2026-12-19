@@ -538,6 +538,55 @@ export function planTotalMs(
 }
 
 /**
+ * The one workout clock of the live ride (operator report 2026-12-19): where
+ * the athlete stands inside the workout plan. It is derived from the single
+ * DTO state the core's plan clock already carries (`blockIndex`,
+ * `live.blockRemainingMs` and the overview durations) — the graph playhead and
+ * the overview strip cursor both read this one value, so they can never
+ * disagree. After a skip the plan position jumps to the next block while the
+ * ride clock keeps counting from the start.
+ */
+export interface WorkoutClock {
+  /** Time inside the workout plan (0 ... totalMs), not the ride clock. */
+  readonly elapsedMs: number;
+  /** The plan's full length in ms. */
+  readonly totalMs: number;
+  /** The plan position in per-mille (0 ... 1000) of `totalMs`. */
+  readonly progressPermille: number;
+}
+
+export function workoutClock(dto: SessionStateDto | null): WorkoutClock {
+  const live = dto?.live ?? null;
+  const blocks = live?.overview ?? [];
+  const durationsMs = blocks.map((block) => {
+    const duration = Number(block?.durationS);
+    return Number.isFinite(duration) && duration > 0 ? duration * 1000 : 0;
+  });
+  const totalMs = durationsMs.reduce((sum, value) => sum + value, 0);
+  if (totalMs <= 0) return { elapsedMs: 0, totalMs: 0, progressPermille: 0 };
+  const rawIndex = dto?.blockIndex;
+  const requested =
+    typeof rawIndex === "number" && Number.isFinite(rawIndex) ? Math.floor(rawIndex) : 0;
+  const index = Math.min(Math.max(requested, 0), durationsMs.length - 1);
+  let completedBefore = 0;
+  for (const duration of durationsMs.slice(0, index)) {
+    completedBefore += duration;
+  }
+  const blockMs = durationsMs.slice(index, index + 1).reduce((sum, value) => sum + value, 0);
+  const remaining = live?.blockRemainingMs;
+  const remainingMs =
+    typeof remaining === "number" && Number.isFinite(remaining)
+      ? Math.min(Math.max(remaining, 0), blockMs)
+      : blockMs;
+  const positionMs = Math.min(Math.max(completedBefore + (blockMs - remainingMs), 0), totalMs);
+  return {
+    elapsedMs: positionMs,
+    totalMs,
+    progressPermille: (positionMs / totalMs) * 1000
+  };
+}
+
+/**
  * The control mode in force on the ride (WKT-18): the DTO's `controlMode`
  * word (`erg` or `sim`) when the core carries one, falling back to `enforcing`
  * (ERG while the core enforces the target, SIM when it does not) for a DTO
@@ -966,14 +1015,17 @@ export class ScreenWorkout extends SbElement {
     }
 
     // The zone progress bar directly under the gauge (LIVE-11) — plan rides
-    // only: WKT-26 and UI-13's free-ride variant draw no bar.
+    // only: WKT-26 and UI-13's free-ride variant draw no bar. Its cursor reads
+    // the one workout clock, like the graph playhead. The clock is sampled
+    // once per render pass, so every consumer sees the same position.
+    const clock = workoutClock(dto);
     if (!freeRide) {
       parts.bar.applyProps({
         segments: (live?.overview ?? []).map((block) => ({
           zone: block.zone,
           durationS: block.durationS
         })),
-        progressPermille: live?.progressPermille ?? 0,
+        progressPermille: clock.progressPermille,
         freeRide: false
       });
     }
@@ -1227,19 +1279,26 @@ export class ScreenWorkout extends SbElement {
       wide.freePanelNote.textContent = t("screens.workout.wide.freeRideNote");
     } else {
       const plan = planSegments(live?.overview ?? []);
-      const totalMs = planTotalMs(dto, plan);
-      const elapsedMs = dto?.elapsedMs ?? 0;
+      // One clock for both components (operator report 2026-12-19): the graph
+      // playhead and the overview strip cursor read the same plan position —
+      // the ride-clock `elapsedMs` no longer drives the playhead, so a skip
+      // moves both markers to the next block together.
+      const clock = workoutClock(dto);
       wide.graph.applyProps({
         mode: this.#graphWindow,
         samples: live?.graph?.samples ?? [],
         plan,
-        elapsedMs,
-        totalMs
+        elapsedMs: clock.elapsedMs,
+        totalMs: clock.totalMs
       });
       wide.panel.applyProps({
         bp: "wide",
         label: t("screens.workout.wide.chartLabel"),
-        meta: liveGraphSpanText({ mode: this.#graphWindow, elapsedMs, totalMs }),
+        meta: liveGraphSpanText({
+          mode: this.#graphWindow,
+          elapsedMs: clock.elapsedMs,
+          totalMs: clock.totalMs
+        }),
         // The `Power (W)` caption above the plot is gone (operator report
         // 2026-12-19); the vertical axis titles of the plot stay.
         axisUnit: ""
@@ -1249,7 +1308,7 @@ export class ScreenWorkout extends SbElement {
         zone: block.zone,
         durationS: block.durationS
       }));
-      wide.overview.progressPermille = live?.progressPermille ?? null;
+      wide.overview.progressPermille = clock.progressPermille;
     }
 
     this.renderRail(live?.notices);

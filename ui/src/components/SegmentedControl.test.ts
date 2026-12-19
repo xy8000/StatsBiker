@@ -195,7 +195,7 @@ describe("SegmentedControl stylesheet", () => {
       "--color-accent-brand",
       "--color-accent-on-brand",
       "--color-bg-surface",
-      "--color-border-subtle",
+      "--color-border-surface",
       "--color-text-secondary",
       "--type-small",
       "--radius-md"

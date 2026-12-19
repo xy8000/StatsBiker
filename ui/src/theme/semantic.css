@@ -31,6 +31,14 @@
   /* ---- radii addition (sections 5, 10) ---------------------------------- */
   --radius-full: 999px;
 
+  /* Operator report 2026-12-19: a box carries no highlighted rim — its border
+   * is the box's own fill colour. Surface-filled cards use border-surface,
+   * raised tiles and dialogs use border-raised; only structural rules
+   * (dividers, table rules) keep color.border.subtle and interactive action
+   * outlines keep color.border.strong. */
+  --color-border-surface: var(--color-bg-surface);
+  --color-border-raised: var(--color-bg-raised);
+
   /* The completed part of the workout progress bar is the segment's colour
    * under a white overlay at 85 % (style-guide §15): #FFFFFF at 85 % opacity,
    * the same in both themes. The catalog has no white token. */
@@ -120,20 +128,35 @@
   --action-disabled-weight: 600;
 }
 
-/* ---- zone fills (style-guide §13 rules 6–7, LIVE-03) ---------------------
- * The plan area of the live graph (UI-20) is the block's zone token at 20 %
- * opacity over the surface — "muted, not neon" — broken exactly at a zone
- * boundary. The fill is painted by the chart library on a canvas, which takes
- * resolved colours only, so each zone gets the same hex as zone.zN at 0.2
- * alpha here; the zone palette is identical in both themes. */
-:root {
-  --zone-z1-fill: rgba(110, 122, 138, 0.2);
-  --zone-z2-fill: rgba(93, 158, 153, 0.2);
-  --zone-z3-fill: rgba(123, 167, 107, 0.2);
-  --zone-z4-fill: rgba(196, 165, 95, 0.2);
-  --zone-z5-fill: rgba(197, 138, 99, 0.2);
-  --zone-z6-fill: rgba(181, 103, 100, 0.2);
-  --zone-z7-fill: rgba(140, 123, 189, 0.2);
+/* ---- zone fills (style-guide §13 rules 6–7, LIVE-03; operator report
+ * 2026-12-19: "Graph-Farben: weniger grau / light, gern etwas mehr Kontrast")
+ * ---------------------------------------------------------------------------
+ * The plan area of the live graph (UI-20) is the block's zone token over the
+ * surface — broken exactly at a zone boundary. The fill is painted by the
+ * chart library on a canvas, which takes resolved colours only, so each zone
+ * gets its zone hex at a stronger alpha than the style guide's 18–22 %
+ * (recorded departure: the 20 % fill read as grey, operator report 2026-12-19)
+ * — 35 % in the dark theme, 28 % over the light surface, each theme carrying
+ * its own zone hex (the catalog's light zone tokens differ from the dark ones). */
+:root,
+[data-theme="dark"] {
+  --zone-z1-fill: rgba(110, 122, 138, 0.35);
+  --zone-z2-fill: rgba(93, 158, 153, 0.35);
+  --zone-z3-fill: rgba(123, 167, 107, 0.35);
+  --zone-z4-fill: rgba(196, 165, 95, 0.35);
+  --zone-z5-fill: rgba(197, 138, 99, 0.35);
+  --zone-z6-fill: rgba(181, 103, 100, 0.35);
+  --zone-z7-fill: rgba(140, 123, 189, 0.35);
+}
+
+[data-theme="light"] {
+  --zone-z1-fill: rgba(112, 125, 141, 0.28);
+  --zone-z2-fill: rgba(72, 124, 120, 0.28);
+  --zone-z3-fill: rgba(83, 115, 72, 0.28);
+  --zone-z4-fill: rgba(112, 93, 51, 0.28);
+  --zone-z5-fill: rgba(112, 77, 54, 0.28);
+  --zone-z6-fill: rgba(107, 59, 57, 0.28);
+  --zone-z7-fill: rgba(63, 55, 88, 0.28);
 }
 
 /* ---- theme-scoped semantic colours -------------------------------------- */
@@ -141,15 +164,17 @@
 [data-theme="dark"] {
   /* Charts (section 10): grid line and the Okabe-Ito series the catalog
    * does not carry yet (series.power, series.hr and series.target are
-   * generated from tokens.json). */
-  --color-data-grid: #232A35;
+   * generated from tokens.json). The grid is raised a step (operator report
+   * 2026-12-19: "etwas mehr Kontrast") so the power gridlines read on the
+   * surface without competing with the traces. */
+  --color-data-grid: #2E3947;
   --series-cadence: #38C79A;
   --series-speed: #E39BC1;
   --series-aux: #A79CFF;
 }
 
 [data-theme="light"] {
-  --color-data-grid: #E8EBF0;
+  --color-data-grid: #D9DFE8;
   --series-cadence: #009E73;
   --series-speed: #CC79A7;
   --series-aux: #7A6FF0;

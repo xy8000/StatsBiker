@@ -113,7 +113,9 @@ describe("wide L03 Ride — RideGraph.css (the reserved notice rail)", () => {
   });
 
   it("draws the live playhead with tokens and drops the rail reserve without a window switch", () => {
-    expect(css).toMatch(/\.sb-ride-graph__playhead\s*\{[^}]*background-color:\s*var\(--color-text-primary\)/);
+    expect(css).toMatch(
+      /\.sb-ride-graph__playhead\s*\{[^}]*background-color:\s*var\(--color-text-secondary\)/
+    );
     expect(css).toMatch(/\.sb-ride-graph__playhead::before\s*\{[^}]*border-radius:\s*var\(--radius-full\)/);
     expect(css).toMatch(
       /\.sb-ride-graph\[data-window="off"\] \.sb-ride-graph__rail\s*\{[^}]*margin-inline-end:\s*0/
@@ -137,21 +139,34 @@ describe("zone fills for the live plan (LIVE-03, style-guide §13)", () => {
     expect(varRefs(semantic).filter((name) => name.includes("-fill")).length).toBeLessThanOrEqual(0);
   });
 
-  it("keeps each fill the zone's own hue at 20 % over the surface", () => {
+  it("keeps each fill the zone's own hue at the stronger contrast alpha of each theme", () => {
+    const cases = [
+      { theme: "dark", alpha: 0.35 },
+      { theme: "light", alpha: 0.28 }
+    ] as const;
     const fills: string[] = [];
-    for (let zone = 1; zone <= 7; zone += 1) {
-      const fill = new RegExp(`--zone-z${zone}-fill:\\s*rgba\\(([^)]*)\\)`).exec(semantic)?.[1];
-      const zoneHex = new RegExp(`--zone-z${zone}:\\s*#([0-9a-fA-F]{6})`).exec(generated)?.[1];
-      expect(fill, `--zone-z${zone}-fill`).toBeDefined();
-      expect(zoneHex, `--zone-z${zone}`).toBeDefined();
-      const [r, g, b, alpha] = (fill ?? "").split(",").map((part) => part.trim());
-      expect(Number(r)).toBe(parseInt((zoneHex ?? "000000").slice(0, 2), 16));
-      expect(Number(g)).toBe(parseInt((zoneHex ?? "000000").slice(2, 4), 16));
-      expect(Number(b)).toBe(parseInt((zoneHex ?? "000000").slice(4, 6), 16));
-      expect(Number(alpha)).toBeCloseTo(0.2, 5);
-      fills.push(fill ?? "");
+    for (const { theme, alpha } of cases) {
+      const block =
+        new RegExp(`\\[data-theme="${theme}"\\]\\s*\\{([^}]*--zone-z1-fill[^}]*)\\}`).exec(
+          semantic
+        )?.[1] ?? "";
+      const generatedBlock =
+        new RegExp(`\\[data-theme="${theme}"\\]\\s*\\{([^}]*)\\}`).exec(generated)?.[1] ?? "";
+      expect(block, `${theme} fill block`).not.toBe("");
+      for (let zone = 1; zone <= 7; zone += 1) {
+        const fill = new RegExp(`--zone-z${zone}-fill:\\s*rgba\\(([^)]*)\\)`).exec(block)?.[1];
+        const zoneHex = new RegExp(`--zone-z${zone}:\\s*#([0-9a-fA-F]{6})`).exec(generatedBlock)?.[1];
+        expect(fill, `${theme} --zone-z${zone}-fill`).toBeDefined();
+        expect(zoneHex, `${theme} --zone-z${zone}`).toBeDefined();
+        const [r, g, b, a] = (fill ?? "").split(",").map((part) => part.trim());
+        expect(Number(r)).toBe(parseInt((zoneHex ?? "000000").slice(0, 2), 16));
+        expect(Number(g)).toBe(parseInt((zoneHex ?? "000000").slice(2, 4), 16));
+        expect(Number(b)).toBe(parseInt((zoneHex ?? "000000").slice(4, 6), 16));
+        expect(Number(a ?? ""), `${theme} alpha`).toBeCloseTo(alpha, 5);
+        fills.push(`${theme}:${fill ?? ""}`);
+      }
     }
-    expect(new Set(fills).size).toBe(7);
+    expect(new Set(fills).size).toBe(14);
   });
 });
 

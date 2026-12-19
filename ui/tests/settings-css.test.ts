@@ -68,7 +68,7 @@ describe("settings screen stylesheet (UI-30, UI-31)", () => {
       /\.sb-screen-settings__card\s*\{[^}]*background-color:\s*var\(--color-bg-surface\)/
     );
     expect(css).toMatch(
-      /\.sb-screen-settings__card\s*\{[^}]*border:\s*1px solid var\(--color-border-subtle\)/
+      /\.sb-screen-settings__card\s*\{[^}]*border:\s*1px solid var\(--color-border-surface\)/
     );
     expect(css).toMatch(/\.sb-screen-settings__card\s*\{[^}]*border-radius:\s*var\(--radius-md\)/)
     expect(css).toMatch(/\.sb-screen-settings__card\s*\{[^}]*gap:\s*var\(--space-3\)/)

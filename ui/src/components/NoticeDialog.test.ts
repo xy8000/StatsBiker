@@ -275,7 +275,7 @@ describe("NoticeDialog stylesheet", () => {
   it("resolves the contract tokens, the type steps and elevation.3", () => {
     for (const token of [
       "--color-bg-raised",
-      "--color-border-subtle",
+      "--color-border-raised",
       "--color-text-primary",
       "--color-text-secondary",
       "--color-bg-canvas",

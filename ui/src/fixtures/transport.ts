@@ -157,6 +157,38 @@ export function isFixtureSetName(value: string): value is FixtureSetName {
   return (FIXTURE_SETS as readonly string[]).includes(value);
 }
 
+/**
+ * The `next_block` fixture answer (operator report 2026-12-19): the set's
+ * session snapshot advanced to the next plan block — blockIndex, the block's
+ * full remaining duration, its target and the plan position move, while the
+ * ride clock (elapsedMs) stays where it was, exactly like the core's Next.
+ * The last block (or a session without an overview) answers unchanged, as the
+ * core refuses a Next there.
+ */
+export function nextBlockAnswer(session: unknown): SessionStateDto {
+  const snapshot = structuredClone(session) as SessionStateDto;
+  const live = snapshot.live;
+  if (live === null) return snapshot;
+  const overview = live.overview;
+  const current = snapshot.blockIndex;
+  if (typeof current !== "number" || current < 0 || current + 1 >= overview.length) return snapshot;
+  const next = current + 1;
+  snapshot.blockIndex = next;
+  const block = overview[next];
+  const durationMs = Number(block?.durationS) * 1000;
+  if (Number.isFinite(durationMs) && durationMs > 0) live.blockRemainingMs = durationMs;
+  const targetW = Number(block?.targetW);
+  if (Number.isFinite(targetW)) snapshot.targetW = targetW;
+  const durations = overview.map((entry) => {
+    const duration = Number(entry?.durationS) * 1000;
+    return Number.isFinite(duration) && duration > 0 ? duration : 0;
+  });
+  const totalMs = durations.reduce((sum, value) => sum + value, 0);
+  const completedMs = durations.slice(0, next).reduce((sum, value) => sum + value, 0);
+  if (totalMs > 0) live.progressPermille = (completedMs / totalMs) * 1000;
+  return snapshot;
+}
+
 /** NTC-01: the announcement's cooldown, fixed at raise time. */
 const NOTICE_COOLDOWN_MS = 8000;
 
@@ -214,6 +246,9 @@ export function createFixtureTransport(name: string): Transport {
   return (command, args) => {
     if (command === "reopen_notice") {
       return Promise.resolve(reopenNoticeAnswer(table.session_state, args));
+    }
+    if (command === "next_block") {
+      return Promise.resolve(nextBlockAnswer(table.session_state));
     }
     if (command === "retention_state") {
       return Promise.resolve({

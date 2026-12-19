@@ -106,7 +106,6 @@ describe("OverviewStrip stylesheet", () => {
   });
 
   it("resolves the contract tokens and all seven zone rules", () => {
-    expect(css).toContain("--color-text-primary");
     expect(css).toContain("--color-text-secondary");
     expect(css).toContain("--color-border-strong");
     for (let zone = 1; zone <= 7; zone += 1) {
@@ -116,11 +115,15 @@ describe("OverviewStrip stylesheet", () => {
     expect(css).not.toContain("@media");
   });
 
-  it("draws the 64-high strip, the 2 x 28 cursor and the muted block fill", () => {
+  it("draws the 64-high strip, the 2 x 28 cursor and the stronger block fill", () => {
     expect(css).toContain("min-block-size: 64px");
     expect(css).toContain("inline-size: 2px");
     expect(css).toContain("block-size: 28px");
-    expect(css).toContain("opacity: 0.22");
+    expect(css).toContain("opacity: 0.35");
+    // The cursor carries the graph's grey tone, never the bright text.primary.
+    expect(css).toMatch(
+      /\.sb-overview-strip__cursor\s*\{[^}]*background-color:\s*var\(--color-text-secondary\)/
+    );
     expect(css).toContain(".sb-overview-strip [hidden]");
   });
 });
