@@ -8,6 +8,54 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.3 — 2026-12-19
+
+### Features
+
+- **shell**: RC-07 data-action forwarders and a backend retention delete (`4d1544f`)
+- **ui**: UI-31 — Settings: retention policy and delete-old-rides confirmation (`60036ee`)
+- **ui**: UI-30 — Settings: athlete block, max HR and heart-rate zones (`5667e50`)
+- **ui**: UI-29 — export flow: choice, written/failed states, Cancel/Retry (`4a74b29`)
+- **ui**: UI-28 — 05 Summary as a past ride and the phone export entry (`52afb55`)
+- **ui**: UI-27 — L11 Ride details: graph, facts, snapshot line, Export and Delete (`86d874b`)
+- **ui**: UI-26 — L12 History: laptop table, filter row, sort and merged row (`63ec7f9`)
+- **ui**: UI-25 — 13 History: phone list, filters, empty states and delete (`98ad72a`)
+- **ui**: UI-24 — routes, phone tab bar and nav wiring for History, ride detail and Settings (`f05c41d`)
+- **store**: BE-43 — read-only full-store dump in one documented JSON format (`1fadf2a`)
+- **store**: BE-42 — retention policy, eligible-ride preview and explicit delete (`8432512`)
+- **store**: BE-41 — duplicate detection and merge without discarding either raw log (`fe78c68`)
+- **app**: BE-40 — athlete settings read, max HR save/estimate commands and snapshot fields (`ee82ea0`)
+- **store**: BE-39 — max HR athlete value, ride-header source and HR-zone times (migration 16) (`c652876`)
+- **app**: BE-38 — export commands, preview, render and write a file (`cb1d0b9`)
+- **export**: BE-37 — FIT writer with threshold_power, lap targets, gap events and failover developer fields (`8278ee7`)
+- **app**: BE-35 — history and ride-detail queries and commands (`e70661c`)
+
+### Fixes
+
+- **sb-ipc**: drop the audio-category fields from the v0.2 AthleteSettingsDto (`7f6211b`)
+- **shell**: enable withGlobalTauri so the UI bridge resolves (`82275db`)
+
+### Documentation
+
+- **plan**: RC-07 — narrow the UI-consumption criterion to the retention and delete types (`8d30254`)
+- **openproject**: regenerate the DSN-06 mirror row (`0ce0506`)
+- **penpot**: record the v0.2 design gaps closed in V01.1 (`3466f51`)
+
+### Tests
+
+- **sb-ipc**: pin the setpoint state words the status strip prints (`e4dd5d0`)
+- **shell**: BE-44 — e2e two rides -> restart -> history -> detail -> three exports over sim (`4e20245`)
+- **ui**: cover the UI-31 state re-read failure and the fixture policy fallback (`a0cebe1`)
+- **ui**: cover the no-rides, retry, update and resize paths (`b2d76e0`)
+- **ui**: UI-27 — cover the Ride detail edge paths and the new shell chrome (`2d716d5`)
+- **ui**: UI-25 follow-up — cover the History interaction edges, tidy the placeholder (`b5ac507`)
+- **app**: cover the BE-38 export commands in the default build (`ee49954`)
+- **app**: cover the BE-35 history and ride-detail service paths (`f0d210e`)
+- **app**: cover the BE-35 history and ride-detail service paths (`f50f4b0`)
+
+### Build and CI
+
+- **release**: version job opens a signed release PR instead of pushing main (`a5932f2`)
 ## v0.1.2 — 2026-12-19
 
 ### Features
