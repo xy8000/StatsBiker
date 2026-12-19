@@ -256,6 +256,15 @@ pub fn ride_log_port_contract(mut fresh: impl FnMut() -> Box<dyn RideLogPort>) {
         assert_eq!(a.ride, ride);
         assert_eq!(a.last_seq, 2);
         assert!(!a.content_hash.is_empty(), "DATA-07: a content hash is set");
+        assert_eq!(
+            a.duration_ms, 2_000,
+            "BE-32: the finalisation row carries the summary's duration"
+        );
+        assert!(
+            a.ended_at_ms >= header().started_at_epoch_ms,
+            "BE-32: the ending epoch time is recorded"
+        );
+        assert!(a.avg_power_w.is_some(), "BE-32: average power is indexed");
     }
 
     // 6. Gap marks round-trip through the record with their source, start, end,
