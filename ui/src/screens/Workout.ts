@@ -1240,7 +1240,9 @@ export class ScreenWorkout extends SbElement {
         bp: "wide",
         label: t("screens.workout.wide.chartLabel"),
         meta: liveGraphSpanText({ mode: this.#graphWindow, elapsedMs, totalMs }),
-        axisUnit: t("screens.workout.wide.axisUnit")
+        // The `Power (W)` caption above the plot is gone (operator report
+        // 2026-12-19); the vertical axis titles of the plot stay.
+        axisUnit: ""
       });
       wide.overview.blocks = (live?.overview ?? []).map((block) => ({
         label: block.label,

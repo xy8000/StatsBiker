@@ -14,6 +14,7 @@ import sessionFixture from "../../tests/fixtures/session-state.json";
 import type { LiveSampleDto, SessionStateDto } from "../ipc";
 import {
   HR_AXIS_INCRS,
+  MAX_TIME_TICKS,
   RIDE_GRAPH_ACTION,
   RIDE_GRAPH_FALLBACK_WIDTH,
   RIDE_GRAPH_HEIGHT,
@@ -24,11 +25,16 @@ import {
   liveGraphRange,
   liveGraphScene,
   liveGraphSpanText,
+  liveGraphWindowOptions,
+  liveTimeAxisSplits,
+  playheadPercent,
   planRuns,
   planSegments,
+  rollingWindowS,
   summaryGraphRange,
   summaryGraphScene,
   timeAxisSplits,
+  windowLabel,
   type LiveGraphInput
 } from "./RideGraph";
 import { setPlotDriver, type PlotData, type PlotOptions } from "./uplot";
@@ -84,6 +90,10 @@ function startRecording(): void {
       const setData = vi.fn();
       const setSize = vi.fn();
       const destroy = vi.fn();
+      // uPlot's plot box: the playhead mounts inside `.u-over`.
+      const over = document.createElement("div");
+      over.className = "u-over";
+      target.append(over);
       plots.push({ target, options, data, setData, setSize, destroy });
       return { setData, setSize, destroy };
     }
@@ -224,13 +234,13 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
     expect(scene.options.height).toBe(RIDE_GRAPH_HEIGHT);
   });
 
-  it("fills the plan once per zone run, with the zone fill colour, and keeps the target dashed", () => {
+  it("fills the plan once per zone run, with the zone fill colour, and draws no dashed target line", () => {
     const scene = liveGraphScene(input(), RIDE_GRAPH_FALLBACK_WIDTH);
     const series = scene.options.series ?? [];
     const runs = planRuns(fixturePlan());
-    // x + one fill column per run + plan target + actual power + heart rate
-    expect(series).toHaveLength(1 + runs.length + 3);
-    expect(scene.data).toHaveLength(1 + runs.length + 3);
+    // x + one fill column per run + actual power + heart rate (no target line)
+    expect(series).toHaveLength(1 + runs.length + 2);
+    expect(scene.data).toHaveLength(1 + runs.length + 2);
 
     const fills = series.slice(1, 1 + runs.length);
     expect(fills.map((entry) => entry.label)).toEqual(["Z2", "Z3", "Z2", "Z3", "Z2", "Z3", "Z1"]);
@@ -240,12 +250,12 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
       expect(fill.width).toBe(0);
     }
 
-    const target = series[1 + runs.length];
-    expect(target?.dash).toEqual([6, 4]);
-    expect(target?.width).toBe(2);
+    // The white dashed target line with dots is gone (operator report 2026-12-19).
+    expect(series.some((entry) => entry.dash !== undefined)).toBe(false);
+    expect(series.map((entry) => entry.label)).not.toContain("Target power");
 
-    const power = series[2 + runs.length];
-    const heartRate = series[3 + runs.length];
+    const power = series[1 + runs.length];
+    const heartRate = series[2 + runs.length];
     expect(power?.scale).toBe("power");
     expect(power?.fill).toBeUndefined();
     expect(heartRate?.scale).toBe("hr");
@@ -273,17 +283,14 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
     expect(run1[index601]).toBe(203);
     expect(run1[index0]).toBeNull();
 
-    // The dashed target line steps: 149 up to 10:00, then 203.
-    const targetLine = columns[runs.length] ?? [];
-    expect(targetLine[index600]).toBe(149);
-    expect(targetLine[index601]).toBe(203);
-
-    // Actual power is drawn only where a sample exists (no interpolation).
-    const actual = columns[runs.length + 1] ?? [];
+    // Actual power is drawn only where a sample exists (no interpolation);
+    // the old plan-target column is gone with the dashed line.
+    const actual = columns[runs.length] ?? [];
     const index2250 = xs.indexOf(2250);
     expect(actual[index2250]).toBe(200);
     expect(actual.filter((value) => value !== null)).toHaveLength(4);
     expect(actual.length).toBeGreaterThan(4);
+    expect(columns).toHaveLength(runs.length + 2);
   });
 
   it("switches the visible x-range with the 10-minute window and the whole-ride mode", () => {
@@ -319,6 +326,88 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
       1650, 1770, 1890, 2010, 2130, 2250
     ]);
     expect(timeAxisSplits(100, 100)).toEqual([100]);
+  });
+
+  it("draws the whole-ride x axis as a round-minute scale derived from the workout, capped at MAX_TIME_TICKS", () => {
+    // 30 minutes: 5-minute steps, seven labels (0:00 5:00 … 30:00).
+    expect(liveTimeAxisSplits(0, 1800)).toEqual([0, 300, 600, 900, 1200, 1500, 1800]);
+    // 50 minutes: 10-minute steps, six labels — the master's rhythm.
+    expect(liveTimeAxisSplits(0, 3000)).toEqual([0, 600, 1200, 1800, 2400, 3000]);
+    // 45 minutes: 15-minute steps, four labels.
+    expect(liveTimeAxisSplits(0, 2700)).toEqual([0, 900, 1800, 2700]);
+    // Never more than MAX_TIME_TICKS labels; a span with no round step falls back.
+    expect(MAX_TIME_TICKS).toBe(7);
+    expect(liveTimeAxisSplits(0, 420)).toEqual(timeAxisSplits(0, 420));
+    expect(liveTimeAxisSplits(1650, 2250)).toEqual(timeAxisSplits(1650, 2250));
+    expect(liveTimeAxisSplits(0, 1800.5)).toEqual(timeAxisSplits(0, 1800.5));
+    expect(liveTimeAxisSplits(0, 0)).toEqual([0]);
+    // The live scene wires the minute scale onto its x axis.
+    const scene = liveGraphScene(input({ elapsedMs: 900_000, totalMs: 1_800_000 }), 800);
+    const splitsFn = scene.options.axes?.[0]?.splits as (
+      self: never,
+      axisIdx: number,
+      scaleMin: number,
+      scaleMax: number,
+      foundIncr: number,
+      foundSpace: number
+    ) => number[];
+    expect(splitsFn(null as never, 0, 0, 1800, 0, 0)).toEqual([0, 300, 600, 900, 1200, 1500, 1800]);
+  });
+
+  it("derives the selector's windows and the rolling span from the current workout", () => {
+    expect(liveGraphWindowOptions(3_000_000)).toEqual({
+      rollingLabel: "10 min",
+      wholeLabel: "50 min",
+      canWindow: true
+    });
+    expect(liveGraphWindowOptions(1_800_000)).toEqual({
+      rollingLabel: "10 min",
+      wholeLabel: "30 min",
+      canWindow: true
+    });
+    // A workout inside the rolling window has one window only: no switch.
+    expect(liveGraphWindowOptions(480_000)).toEqual({
+      rollingLabel: "8 min",
+      wholeLabel: "8 min",
+      canWindow: false
+    });
+    expect(liveGraphWindowOptions(null).canWindow).toBe(false);
+    // The rolling span is min(10 min, workout) — a 5-minute plan windows its own 5:00.
+    expect(rollingWindowS(300_000)).toBe(300);
+    expect(rollingWindowS(3_000_000)).toBe(600);
+    expect(liveGraphRange({ mode: "10min", elapsedMs: 200_000, totalMs: 300_000 })).toEqual({
+      minS: 0,
+      maxS: 300
+    });
+    expect(liveGraphRange({ mode: "10min", elapsedMs: 280_000, totalMs: 300_000 })).toEqual({
+      minS: 0,
+      maxS: 300
+    });
+    expect(liveGraphRange({ mode: "10min", elapsedMs: 320_000, totalMs: 300_000 })).toEqual({
+      minS: 20,
+      maxS: 320
+    });
+    // Whole-minute windows print as minutes; other spans print m:ss.
+    expect(windowLabel(600)).toBe("10 min");
+    expect(windowLabel(2700)).toBe("45 min");
+    expect(windowLabel(90)).toBe("01:30");
+    expect(windowLabel(0)).toBe("00:01");
+  });
+
+  it("places the playhead at the current elapsed time and hides it outside the range", () => {
+    expect(playheadPercent(2_250_000, { minS: 0, maxS: 3000 })).toBe(75);
+    expect(playheadPercent(600_000, { minS: 0, maxS: 3000 })).toBe(20);
+    // In the 10-minute window the playhead sits at the right edge (now).
+    expect(playheadPercent(2_250_000, { minS: 1650, maxS: 2250 })).toBe(100);
+    // Outside the visible range, or without a usable figure: no marker.
+    expect(playheadPercent(600_000, { minS: 1650, maxS: 2250 })).toBeNull();
+    expect(playheadPercent(null, { minS: 0, maxS: 3000 })).toBeNull();
+    expect(playheadPercent(1_000, { minS: 5, maxS: 5 })).toBeNull();
+  });
+
+  it("takes the measured plot height for the live scene, defaulting to RIDE_GRAPH_HEIGHT", () => {
+    expect(liveGraphScene(input(), 800).options.height).toBe(RIDE_GRAPH_HEIGHT);
+    expect(liveGraphScene(input(), 800, 612).options.height).toBe(612);
   });
 
   it("keeps the right axis ticks whole bpm — never a fractional label", () => {
@@ -475,10 +564,11 @@ describe("<sb-ride-graph> element", () => {
 
     expect(plots).toHaveLength(1);
     expect(plots[0]?.target.classList.contains("sb-ride-graph__plot")).toBe(true);
-    // The window switch: two options, `Whole ride` active on the L03 default.
+    // The window switch: both options derive from the current workout (50:00).
     const buttons = [...graph.querySelectorAll<HTMLButtonElement>(".sb-ride-graph__window-button")];
-    expect(buttons.map((button) => button.textContent)).toEqual(["10 min", "Whole ride"]);
+    expect(buttons.map((button) => button.textContent)).toEqual(["10 min", "50 min"]);
     expect(buttons.map((button) => button.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
+    expect(graph.getAttribute("data-window")).toBe("on");
     // The reserved rail exists in the empty state and is never reclaimed.
     expect(graph.querySelector(".sb-ride-graph__band")).not.toBeNull();
     expect(graph.querySelector(".sb-ride-graph__rail")).not.toBeNull();
@@ -519,6 +609,129 @@ describe("<sb-ride-graph> element", () => {
     expect(plots[0]?.setData).toHaveBeenCalledTimes(1);
     const data = plots[0]?.setData.mock.calls[0]?.[0] as number[][];
     expect(data[0]).toContain(2251);
+  });
+
+  it("marks the current position with a playhead inside the plot box, in both windows", async () => {
+    const graph = createGraph();
+    await flush();
+    const head = (): HTMLElement | null =>
+      graph.querySelector<HTMLElement>(".u-over .sb-ride-graph__playhead");
+    // 37:30 on a 50:00 plan = 75 % of the whole-ride range.
+    expect(head()).not.toBeNull();
+    expect(head()?.getAttribute("aria-hidden")).toBe("true");
+    expect(head()?.style.getPropertyValue("left")).toBe("75%");
+    expect(graph.getAttribute("data-playhead")).toBe("75");
+
+    // The playhead follows elapsedMs on the same plot.
+    graph.elapsedMs = 2_400_000;
+    await flush();
+    expect(head()?.style.getPropertyValue("left")).toBe("80%");
+    expect(graph.getAttribute("data-playhead")).toBe("80");
+
+    // In the 10-minute window it stands at the right edge (now).
+    graph.mode = "10min";
+    await flush();
+    expect(head()?.style.getPropertyValue("left")).toBe("100%");
+    expect(graph.getAttribute("data-playhead")).toBe("100");
+  });
+
+  it("hides the window switch when the workout fits in the rolling window and follows the workout length", async () => {
+    const graph = createGraph({ totalMs: 1_800_000, elapsedMs: 900_000 });
+    await flush();
+    expect(
+      [...graph.querySelectorAll<HTMLButtonElement>(".sb-ride-graph__window-button")].map(
+        (button) => button.textContent
+      )
+    ).toEqual(["10 min", "30 min"]);
+
+    const short = createGraph({ totalMs: 480_000, elapsedMs: 120_000, mode: "10min" });
+    await flush();
+    expect(short.getAttribute("data-window")).toBe("off");
+    expect(short.getAttribute("data-mode")).toBe("whole");
+    expect(short.querySelector<HTMLElement>(".sb-ride-graph__window")?.hidden).toBe(true);
+    const range = plots[plots.length - 1]?.options.scales?.x?.range as
+      | (() => [number, number])
+      | [number, number];
+    const resolved = typeof range === "function" ? range() : range;
+    expect(resolved).toEqual([0, 480]);
+  });
+
+  it("stands the playhead at the right edge when the rolling window is full, and never draws one on the summary graph", async () => {
+    const graph = createGraph({ mode: "10min", elapsedMs: 600_000 });
+    await flush();
+    // Exactly one window length of elapsed time: the window is 0:00 … 10:00 and
+    // the playhead stands at its right edge (now).
+    expect(graph.getAttribute("data-playhead")).toBe("100");
+
+    // The summary variant has no playhead marker at all.
+    const summary = document.createElement("sb-ride-graph") as RideGraph;
+    summary.applyProps({
+      variant: "summary",
+      samples: samples([0, 60]),
+      totalMs: 60_000,
+      elapsedMs: 30_000
+    });
+    document.body.appendChild(summary);
+    await flush();
+    expect(summary.querySelector(".sb-ride-graph__playhead")).toBeNull();
+    expect(summary.hasAttribute("data-playhead")).toBe(false);
+  });
+
+  it("re-renders with the measured plot width and height when the plot box resizes", async () => {
+    const callbacks: Array<() => void> = [];
+    const original = (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver;
+    class FakeResizeObserver {
+      constructor(callback: () => void) {
+        callbacks.push(callback);
+      }
+      observe(): void {
+        /* registered via the callback list */
+      }
+      disconnect(): void {
+        /* nothing to release */
+      }
+    }
+    (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver = FakeResizeObserver;
+    try {
+      const graph = createGraph();
+      await flush();
+      expect(callbacks).toHaveLength(1);
+      const plot = graph.querySelector<HTMLElement>(".sb-ride-graph__plot");
+      if (plot === null) throw new Error("missing plot box");
+      Object.defineProperty(plot, "clientWidth", { configurable: true, value: 800 });
+      Object.defineProperty(plot, "clientHeight", { configurable: true, value: 540 });
+
+      callbacks[0]?.();
+      await flush();
+      // The live canvas follows the box height (measured, 340 floor).
+      expect(plots[0]?.setSize).toHaveBeenCalledWith(800, 540);
+
+      // The same box again does not re-render; a zero-width box is ignored.
+      const calls = plots[0]?.setSize.mock.calls.length ?? 0;
+      callbacks[0]?.();
+      await flush();
+      expect(plots[0]?.setSize.mock.calls.length).toBe(calls);
+      Object.defineProperty(plot, "clientWidth", { configurable: true, value: 0 });
+      callbacks[0]?.();
+      await flush();
+      expect(plots[0]?.setSize.mock.calls.length).toBe(calls);
+    } finally {
+      if (original === undefined) {
+        delete (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver;
+      } else {
+        (globalThis as unknown as { ResizeObserver?: unknown }).ResizeObserver = original;
+      }
+    }
+  });
+
+  it("draws no playhead node when the plot driver mounts no plot box (inert happy-dom plot)", async () => {
+    setPlotDriver(null);
+    const graph = createGraph();
+    await flush();
+    // The injected payload reaches the attribute, but without uPlot's `.u-over`
+    // there is no DOM target for the marker.
+    expect(graph.getAttribute("data-playhead")).toBe("75");
+    expect(graph.querySelector(".sb-ride-graph__playhead")).toBeNull();
   });
 
   it("keeps the rail band in every rail state, and destroys the plot on disconnect", async () => {

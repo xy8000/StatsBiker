@@ -67,6 +67,16 @@ describe("wide L03 Ride — Workout.css", () => {
     );
     expect(css).toMatch(/\.sb-screen-workout__rail-notice\s*\{[^}]*max-inline-size:\s*740px/);
   });
+
+  it("lets the chart column and the live graph fill the window height (operator report 2026-12-19)", () => {
+    expect(css).toMatch(/\.sb-screen-workout__wide-body\s*\{[^}]*align-items:\s*stretch/);
+    expect(css).toMatch(/\.sb-screen-workout__wide-stats\s*\{[^}]*align-self:\s*start/);
+    expect(css).toMatch(/\.sb-screen-workout__wide-panel\s*\{[^}]*flex:\s*1 1 0/);
+    expect(css).toMatch(/\.sb-screen-workout__wide-graph\s*\{[^}]*flex:\s*1 1 0/);
+    expect(css).toMatch(
+      /\.sb-screen-workout__wide-graph \.sb-ride-graph__plot\s*\{[^}]*flex:\s*1 1 0/
+    );
+  });
 });
 
 describe("wide L03 Ride — RideGraph.css (the reserved notice rail)", () => {
@@ -100,6 +110,14 @@ describe("wide L03 Ride — RideGraph.css (the reserved notice rail)", () => {
   it("draws the plot 340 px high and has no width media query", () => {
     expect(css).toMatch(/\.sb-ride-graph__plot\s*\{[^}]*block-size:\s*340px/);
     expect(css).not.toMatch(/@media/);
+  });
+
+  it("draws the live playhead with tokens and drops the rail reserve without a window switch", () => {
+    expect(css).toMatch(/\.sb-ride-graph__playhead\s*\{[^}]*background-color:\s*var\(--color-text-primary\)/);
+    expect(css).toMatch(/\.sb-ride-graph__playhead::before\s*\{[^}]*border-radius:\s*var\(--radius-full\)/);
+    expect(css).toMatch(
+      /\.sb-ride-graph\[data-window="off"\] \.sb-ride-graph__rail\s*\{[^}]*margin-inline-end:\s*0/
+    );
   });
 
   it("honours [hidden] explicitly for the rail content", () => {

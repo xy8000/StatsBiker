@@ -602,8 +602,9 @@ export const strings = {
         end: "End ride"
       },
       // The wide L03 Ride composition (UI-20; LIVE-02, LIVE-03, NTC-02): the
-      // laptop power cell label, the chart panel's label and axis unit, the
-      // two-state window switch (`10 min` | `Whole ride`, LIVE-02) with its
+      // laptop power cell label, the chart panel's label and the vertical
+      // power-axis title, the two windows of the switch (derived from the
+      // current workout: `10 min` | `50 min`, LIVE-02) with its
       // span line (`WHOLE RIDE · 0:00 – 50:00` / `10 MIN · 27:30 – 37:30`,
       // live-02-window.md), the reserved notice rail's accessible name and
       // queue word, the current block's `of <duration>` sub line, the `FTP`
@@ -612,11 +613,8 @@ export const strings = {
       wide: {
         powerLabel: "POWER · NOW",
         chartLabel: "Live ride graph",
-        planLabel: "Target power",
         axisUnit: "Power (W)",
         window: "Chart window",
-        window10: "10 min",
-        windowWhole: "Whole ride",
         spanWhole: "WHOLE RIDE",
         span10: "10 MIN",
         spanDot: " · ",

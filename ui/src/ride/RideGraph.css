@@ -107,12 +107,41 @@
   color: var(--color-text-primary);
 }
 
+/* A workout inside the rolling window has no switch (the windows are derived
+ * from the current workout, 2026-12-19): the rail then uses the right edge. */
+.sb-ride-graph[data-window="off"] .sb-ride-graph__rail {
+  margin-inline-end: 0;
+}
+
 /* ---- the plot ------------------------------------------------------------ */
 
 .sb-ride-graph__plot {
   min-inline-size: 0;
   block-size: 340px;
   min-block-size: 340px;
+}
+
+/* The live playhead (operator report 2026-12-19): a 2 px line at the current
+ * elapsed time inside uPlot's own plot box (`.u-over`, absolutely positioned
+ * over the plot area) with a knob at its top. No colour literal: both resolve
+ * from the token layer. */
+.sb-ride-graph__playhead {
+  position: absolute;
+  inset-block: 0;
+  inline-size: 2px;
+  background-color: var(--color-text-primary);
+  pointer-events: none;
+}
+
+.sb-ride-graph__playhead::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: -3px;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: var(--radius-full);
+  background-color: var(--color-text-primary);
 }
 
 /* L11 Ride details graph (UI-27): the chart is 1152 x 520 on the frame, so

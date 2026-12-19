@@ -279,6 +279,17 @@ describe("ScaleStepper stylesheet", () => {
     expect(css).toContain("inline-size: 86px");
   });
 
+  it("centres the value row on the − / + boxes (operator report 2026-12-19)", () => {
+    // A block-level host (no inline line box offset) and a value slot whose
+    // 35 px value box sits 4 px from the top of the 44 px row instead of 8.
+    expect(css).toMatch(/\.sb-scale-stepper\s*\{[^}]*display:\s*flex/);
+    expect(css).not.toContain("display: inline-flex;\n  flex-direction: column");
+    const slot = /\.sb-scale-stepper__value-slot\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(slot).toContain("align-items: baseline");
+    expect(slot).toContain("padding-block-start: var(--space-1)");
+    expect(slot).not.toContain("var(--space-2)");
+  });
+
   it("resolves its colours and type steps from tokens", () => {
     for (const token of [
       "--color-border-strong",

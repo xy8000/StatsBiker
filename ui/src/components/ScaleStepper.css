@@ -21,7 +21,7 @@
  */
 
 .sb-scale-stepper {
-  display: inline-flex;
+  display: flex;
   flex-direction: column;
   align-items: flex-start;
   /* The master's 190 x 56 box: the 12 px label box sits directly on the 44 px
@@ -84,7 +84,10 @@
   line-height: 1;
 }
 
-/* 86 px value slot of the 190 px group: 44 + 8 + 86 + 8 + 44. */
+/* 86 px value slot of the 190 px group: 44 + 8 + 86 + 8 + 44. The value and
+ * its unit sit on one baseline, vertically centred in the 44 px row beside the
+ * − / + boxes (operator report 2026-12-19: the value hung low in the row; the
+ * 35 px line box of the 32 px step leaves 4–5 px above and below). */
 .sb-scale-stepper__value-slot {
   display: inline-flex;
   align-items: baseline;
@@ -92,7 +95,7 @@
   gap: var(--space-1);
   inline-size: 86px;
   min-block-size: 44px;
-  padding-block-start: var(--space-2);
+  padding-block-start: var(--space-1);
 }
 
 .sb-scale-stepper__value {
