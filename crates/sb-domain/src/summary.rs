@@ -765,6 +765,7 @@ mod tests {
             samples,
             gaps: Vec::new(),
             connection_log: Vec::new(),
+            plan: None,
         }
     }
 

@@ -135,6 +135,11 @@ fn a_crashed_ride_is_offered_on_restart_and_resumed_on_the_same_ride_id() {
         3,
         "recovered to the last committed sample"
     );
+    assert_eq!(
+        stored.plan.as_ref().map(|plan| plan.checksum()),
+        stored.header.plan_checksum,
+        "the stored plan and the header's plan checksum agree"
+    );
     assert_eq!(stored.gaps.len(), 1, "one restart gap");
     let gap = &stored.gaps[0];
     assert_eq!(gap.cause, GapCause::AppRestart);
@@ -195,9 +200,41 @@ fn a_crashed_ride_is_offered_on_restart_and_resumed_on_the_same_ride_id() {
         running.elapsed_ms, 10_000,
         "the ride clock continues at the restart"
     );
-    assert_eq!(running.workout_id, None, "the stored record holds no plan");
-    assert_eq!(running.target_w, None);
-    assert_eq!(running.plan, None);
+    assert_eq!(
+        running.workout_id.as_deref(),
+        Some("starter-over-under-3x12"),
+        "Resume restores the stored plan's workout"
+    );
+    let plan = running
+        .plan
+        .as_ref()
+        .expect("the interval queue is restored");
+    assert_eq!(plan.workout_id, "starter-over-under-3x12");
+    assert_eq!(plan.total_duration_s, 3_600);
+    assert_eq!(
+        stored.header.plan_checksum.unwrap().to_string(),
+        plan.checksum,
+        "the resumed plan is the stored plan the header's checksum names"
+    );
+    assert_eq!(running.block_index, Some(0), "still in the 10 min warm-up");
+    assert_eq!(running.block_count, plan.blocks.len());
+    assert_eq!(
+        running.target_w,
+        Some(111),
+        "warm-up ramp 55→70 % at 10 s of 600 s: 110 + 30 × 10/600 = 110.5 → 111 W"
+    );
+    assert_eq!(
+        running.written_target_w,
+        Some(111),
+        "the ERG setpoint is written at resume"
+    );
+    let live = running.live.as_ref().expect("a live readout");
+    assert_eq!(live.block_remaining_ms, 590_000, "600 s block, 10 s done");
+    assert_eq!(live.workout_remaining_ms, 3_590_000);
+    assert!(
+        !live.overview.is_empty(),
+        "the workout screen has its queue"
+    );
     assert!(reopened.tick_thread_running());
     assert_eq!(
         reopened.home_state().unwrap().unfinished_ride_id,

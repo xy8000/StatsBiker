@@ -28,7 +28,7 @@
 //! samples only; [`RideLogPort::read_record`] returns the whole record for the
 //! summary, finalisation and export.
 
-use sb_domain::{Committed as DomainCommitted, RideId, Sample};
+use sb_domain::{Committed as DomainCommitted, Plan, RideId, Sample};
 
 use crate::error::PortError;
 
@@ -55,6 +55,16 @@ pub trait RideLogPort {
     /// assignment in one transaction. Opening the same ride id twice is a loud
     /// error; there is no second header (ADR-0004, ADR-0007).
     fn open_ride(&mut self, header: &RideHeader) -> Result<(), PortError>;
+
+    /// Open a **planned** ride: the immutable header, its devices and role
+    /// assignment and the executed plan object in one transaction (BE-27
+    /// follow-up, DATA-01, WKT-10). The plan is the previewed, adjusted object
+    /// the session executes; its [`Plan::checksum`] must equal the header's
+    /// `plan_checksum` (a planned header always carries one, a free ride never
+    /// does). A free ride opens through [`RideLogPort::open_ride`] and stores
+    /// no plan. Opening the same ride id twice is a loud error and leaves no
+    /// half-written plan behind.
+    fn open_planned_ride(&mut self, header: &RideHeader, plan: &Plan) -> Result<(), PortError>;
 
     /// One durable transaction. `batch` must be contiguous and in sequence for
     /// a ride that has been opened.
@@ -104,8 +114,9 @@ pub trait RideLogPort {
     fn read(&self, ride: &RideId) -> Result<Vec<Sample>, PortError>;
 
     /// Read the complete stored record — header (with devices), interventions,
-    /// samples and gap marks — for finalisation and export. `None` when the
-    /// ride is not stored.
+    /// samples, gap marks, connection log and the executed plan of a planned
+    /// ride (BE-27 follow-up) — for finalisation, recovery and export. `None`
+    /// when the ride is not stored.
     fn read_record(&self, ride: &RideId) -> Result<Option<RideRecord>, PortError>;
 
     /// Finalise once. A second call returns the same `Finalised` rather than

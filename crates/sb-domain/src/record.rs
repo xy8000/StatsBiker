@@ -13,7 +13,7 @@
 
 use crate::device::DeviceId;
 use crate::mode::ControlMode;
-use crate::plan::PlanChecksum;
+use crate::plan::{Plan, PlanChecksum};
 use crate::ride::{Millis, RideId, Sample};
 use crate::scale::{SCALE_MAX_N, SCALE_MIN_N, clamp_scale_n};
 use crate::workout::Watt;
@@ -361,4 +361,10 @@ pub struct RideRecord {
     /// reconnect attempts, in stored order. Empty for a ride with no logged
     /// event and for a record written before migration 8.
     pub connection_log: Vec<crate::connection_log::ConnectionLogEntry>,
+    /// The executed plan of a planned ride (BE-27 follow-up, DATA-01, WKT-10):
+    /// the adjusted plan object the preview showed and the session ran, whose
+    /// checksum equals the header's `plan_checksum`. `None` on a free ride
+    /// (WKT-26) and on a ride stored before the plan was persisted — a
+    /// pre-migration ride still recovers and finalises as before.
+    pub plan: Option<Plan>,
 }
