@@ -1496,3 +1496,111 @@ pub fn session_state(snapshot: &SessionSnapshot) -> SessionStateDto {
         devices: snapshot.devices.iter().map(device_entry_line).collect(),
     }
 }
+
+// --- History: the ride history read contract (RC-04) ------------------------
+
+/// The request of `ride_history` (DATA-03, Q33 = a): the range filter, the
+/// template filter and the sort word, all applied by the core — the UI sends
+/// the words and does no date arithmetic and no sorting itself (ADR-0006).
+///
+/// `range` is `30d` (the 30-day preset) or `all`; `workoutId` names the
+/// template the template chip selects and is `null` for every template (a
+/// plan-less ride only matches the `all` range with no template filter,
+/// Q31 = a); `sort` is `newest` or `oldest` — the laptop's `SORT: NEWEST`
+/// chip toggles between them, the phone always sends `newest`. The words are
+/// the lower-case string literals `30d`, `all`, `newest` and `oldest`, like
+/// `setpoint` — never an enum object; any other value is outside the contract.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct HistoryQueryDto {
+    /// `30d` (the 30-day window) or `all` (Q33 = a).
+    pub range: String,
+    /// The template filter: a `workoutId`, or `null` for every template.
+    pub workout_id: Option<String>,
+    /// `newest` or `oldest` (Q33 = a).
+    pub sort: String,
+}
+
+/// One row of the ride history (DATA-03; UI-25 phone list, UI-26 laptop L12
+/// table).
+///
+/// The row is one finalised ride read from the finalisation index (BE-34), so
+/// listing never recomputes a summary. Every statistic whose source the ride
+/// lacked is `null` — `N.A.` on screen, never a zero (WKT-23). A pre-v0.2
+/// plan-less ride (Q31 = a) carries `workoutId`/`workoutName` `null` (the UI
+/// prints `—`), `hasPlan: false`, and appears only under `all` with no
+/// template filter; a free ride carries no plan either.
+///
+/// `syncState` is the ride's own sync state — `localOnly` is the one v0.2
+/// word (PLT-05) — and deliberately not the summary's destination
+/// [`SyncStateDto`] (that one stays `notConfigured`); `pending`/`synced`
+/// arrive with a sync destination in v0.4.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct HistoryRideDto {
+    /// The ride id: UI-25 opens this ride's 05 Summary from it, UI-26 opens L11.
+    pub ride_id: String,
+    /// Wall-clock start of the ride, epoch milliseconds: UI-25's month header
+    /// and date line, UI-26's DATE column.
+    pub started_at_epoch_ms: i64,
+    /// The executed plan's workout id; `null` on a plan-less ride (Q31 = a).
+    pub workout_id: Option<String>,
+    /// The executed plan's workout name; `null` on a plan-less ride, printed
+    /// `—` (UI-25 row line, UI-26 WORKOUT column).
+    pub workout_name: Option<String>,
+    /// The ride's duration, milliseconds (UI-25 row line, UI-26 DURATION column).
+    pub duration_ms: i64,
+    /// Work over the ride, kJ; `null` with no power source (`N.A.`), never 0
+    /// (UI-25 row line, UI-26 WORK column).
+    pub work_kj: Option<u32>,
+    /// Average power over the ride, watts; `null` with no power source
+    /// (`N.A.`), never 0 (UI-26 AVG W column).
+    pub avg_power_w: Option<u16>,
+    /// The ride's own sync state: `localOnly` in v0.2 (PLT-05; UI-25's
+    /// `local only` row word, UI-26's SYNC column) — never the summary's
+    /// destination [`SyncStateDto`].
+    pub sync_state: &'static str,
+    /// The ride was a free ride (WKT-26): no plan and no template.
+    pub free_ride: bool,
+    /// Whether the ride carries an executed plan (Q31 = a: `false` for a
+    /// pre-v0.2 plan-less ride and for a free ride); UI-25 and UI-26 read it
+    /// beside `freeRide` to show the template or `—`.
+    pub has_plan: bool,
+    /// The duplicate ride ids merged into this row (DATA-07); empty unless
+    /// merged (BE-41 fills it) — UI-26's merged row names both sources.
+    pub merged_from: Vec<String>,
+}
+
+/// One template the history's template chip offers (DATA-03): a distinct
+/// workout id and name over the finalised rides (BE-34's `list_workouts`), so
+/// UI-25 and UI-26 build the chip from the templates that actually have rides.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct HistoryWorkoutDto {
+    /// The template's workout id — the value a `HistoryQueryDto.workoutId`
+    /// filter sends (UI-25 and UI-26 template chip).
+    pub workout_id: String,
+    /// The template's workout name as the chip prints it (UI-25, UI-26).
+    pub workout_name: String,
+}
+
+/// The answer of `ride_history` (DATA-03): the rides matching the query, the
+/// templates the filter chip offers and how many rides matched.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct HistoryDto {
+    /// The matched rows in the query's sort order (UI-25 list, UI-26 table);
+    /// empty when nothing matches.
+    pub rides: Vec<HistoryRideDto>,
+    /// The templates the filter chip offers (UI-25 and UI-26 template chip):
+    /// distinct over the finalised rides.
+    pub workouts: Vec<HistoryWorkoutDto>,
+    /// How many rides the query matched: UI-25 and UI-26 turn their
+    /// `No rides match` empty state and list on it. The list is unpaginated
+    /// in v0.2, so this is `rides.len()`.
+    pub matched_count: usize,
+}

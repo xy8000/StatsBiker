@@ -55,6 +55,10 @@ fn every_dto_is_present() {
         "RideGraphDto",
         "SyncStateDto",
         "SummaryDto",
+        "HistoryQueryDto",
+        "HistoryRideDto",
+        "HistoryWorkoutDto",
+        "HistoryDto",
     ] {
         assert!(
             COMMITTED.contains(&format!("export type {name} = ")),
