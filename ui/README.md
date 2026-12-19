@@ -1340,7 +1340,7 @@ screen's wide block, L01 Workouts, in the shell's content slot.
 |---|---|
 | `NavRail` (`<sb-nav-rail>`, `ui/src/components/NavRail.ts`) | five native-button items `Ride · Workouts · History · Devices · Settings` (icon + label), active = 3 px `accent.brand` leading bar alone + `aria-current="page"`; foot caption, device rows (dot + word), divider, athlete; emits `sb-action { name: "nav", item }`; `collapsed` adds `.sb-nav-rail-collapsed` (64 px icon rail, 240 px expanded) |
 | `LaptopShell` (`<sb-laptop-shell>`, `ui/src/components/LaptopShell.ts`) | nests the `NavRail` and the wide `ScreenHeader` (title, subtitle, menu slot) above its `contentSlot`; collapses the rail below 1440 px from the `(min-width: 1440px)` media query via the rail's class |
-| L01 block (`ui/src/screens/ChooseWorkout.ts`, `data-layout="wide"`) | the library DTO as one 1152 px column of groups (120 min reads `2 hours` as the frame draws it) with 56 px native-button rows (name + meta + description, thumbnail right), and the detail panel beside the list when a row is opened (640 + 488 at 1440) with the same `openWorkout` / repeat stepper / `Choose` actions as UI-09 |
+| L01 block (`ui/src/screens/ChooseWorkout.ts`, `data-layout="wide"`) | the library DTO as one 1152 px column of groups (120 min reads `2 hours` as the frame draws it) with 56 px native-button rows (name + meta + description, thumbnail right; 72 px since v0.1.3), and the detail panel beside the list when a row is opened (640 + 488 at 1440) with the same `openWorkout` / repeat stepper / `Choose` actions as UI-09 |
 
 `ScreenContext.wide` selects the block and `ScreenContext.setHeader` lets the
 wide screen report its header copy (title `Workouts`, subtitle
@@ -2387,3 +2387,35 @@ opening the summary as Ride details with the back chevron to History),
 `e2e/export-flow.spec.ts`, `e2e/wide.spec.ts`, `e2e/smoke.spec.ts` (History
 row → summary in historical mode titled `Ride details`, the merged blocks and
 the NFR-63 gate).
+
+## Workouts list: more height per entry (v0.1.3)
+
+Operator report 2026-12-19 (v0.1.3): "add a bit more height to the workouts to
+let them render better" — the workouts list is the L01 library in
+`ui/src/screens/ChooseWorkout.ts` (the laptop `home`/`choose` route; the
+compact 02 Choose rows already carry the 326 x 72 thumbnail at its own size
+and are unchanged).
+
+| Piece | Before | After |
+|---|---|---|
+| `.sb-screen-choose-workout__wide-row` | `min-block-size: 56px` | `min-block-size: 72px` |
+| `.sb-screen-choose-workout__wide-thumb` | `240 x 40` fixed strip | `inline-size: 240px; block-size: auto; aspect-ratio: 326 / 72` (240 x 53) |
+| rendered profile | the 326 x 72 scene letterboxed (`xMidYMid meet`) into the 40 px box → 181 x 40 | fills the 240 px box at its own aspect → 240 x 53 |
+
+**Recorded decisions**
+
+- **The width stays 240 px; only the height grows.** The 326 x 72 scene at
+  240 px wide is 53 px high, so the thumbnail box drops its fixed `40px`
+  strip and takes the scene's own aspect. A wider thumbnail would squeeze the
+  text column once the detail panel is open (640 + 488 at 1440): the
+  preselected head needs ~405 px and has 352 px at 240 px wide.
+- **Both heights move together.** 72 px = 53 px thumbnail + the row's 2 x 8 px
+  block padding; the two text lines (name/meta over description) fit inside.
+  The L01 frame draws 108 px rows with a 420 x 68 preview — the row is still
+  not the frame's height, just tall enough for the profile to render.
+- **No compact change.** The phone/medium row's `<sb-workout-profile>` already
+  renders 326 x 72 (its master size).
+
+Tests: `tests/choose-workout-css.test.ts` (the 72 px row and the thumbnail's
+326 x 72 aspect rule, no 40 px strip) and `e2e/wide.spec.ts` (the 1440 px
+library: row height >= 72, thumbnail box 240 x 53, NFR-63 layout gate).

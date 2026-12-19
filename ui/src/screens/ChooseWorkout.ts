@@ -424,8 +424,9 @@ export class ScreenChooseWorkout extends SbElement {
 
   /**
    * One L01 row (UI-18): the whole row is a native button (style-guide §19:
-   * 56 px high, name + meta line, description line, generated thumbnail at the
-   * right). It emits the same `openWorkout` sb-action as the compact row.
+   * 72 px high since v0.1.3 so the generated thumbnail renders at its native
+   * aspect, name + meta line, description line, thumbnail at the right). It
+   * emits the same `openWorkout` sb-action as the compact row.
    */
   private createWideRow(summary: WorkoutSummaryDto, preselected: boolean): HTMLButtonElement {
     const button = document.createElement("button");
