@@ -6,9 +6,9 @@
 //! the clock and removes the ride from history, detail and the record reader.
 
 use sb_app::{
-    AppError, DeletionReason, HistoryQuery, RetentionPolicy, Settings, delete_ride,
-    delete_ride_with_reason, retention_cutoff_epoch_ms, retention_preview, ride_detail,
-    ride_history,
+    AppError, DeletionReason, HistoryQuery, RetentionPolicy, Settings, delete_expired_rides,
+    delete_ride, delete_ride_with_reason, retention_cutoff_epoch_ms, retention_preview,
+    ride_detail, ride_history,
 };
 use sb_domain::{
     ControlMode, DeviceId, DeviceRole, EndedBy, InterventionKind, Metric, Millis, RideDevice,
@@ -273,6 +273,67 @@ fn a_confirmed_delete_uses_the_clock_and_removes_detail_history_and_export_sourc
     // An empty ride id is refused by the domain and is not retryable.
     let error = delete_ride(&mut log, &clock, "", true).expect_err("an empty id is refused");
     assert!(!error.is_retryable(), "{error:?}");
+}
+
+#[test]
+fn delete_expired_rides_deletes_the_store_eligible_set_with_the_retention_reason() {
+    let mut log = InMemoryLog::default();
+    // 13 months old (eligible for 12 and 6 months) and 5 months old (not).
+    seed(&mut log, "ride-13m", NOW_MS - 396 * DAY_MS, 60_000);
+    seed(&mut log, "ride-5m", NOW_MS - 152 * DAY_MS, 60_000);
+    let clock = ManualClock::new(NOW_MS);
+
+    // Unconfirmed: refused before anything is read or deleted.
+    let refused = delete_expired_rides(&mut log, &clock, RetentionPolicy::Months12, false)
+        .expect_err("an unconfirmed bulk delete is refused");
+    assert!(
+        matches!(refused, AppError::DeleteRefused { .. }),
+        "got {refused:?}"
+    );
+    assert!(
+        !refused.is_retryable(),
+        "an unconfirmed delete is permanent"
+    );
+    assert_eq!(ride_history(&log, &clock, &query()).unwrap().rides.len(), 2);
+    assert_eq!(log.ride_deletion(&ride_id("ride-13m")).unwrap(), None);
+
+    // Confirmed: only the 13-month-old ride, with the retention reason and
+    // the one clock instant.
+    let deleted = delete_expired_rides(&mut log, &clock, RetentionPolicy::Months12, true).unwrap();
+    assert_eq!(deleted.len(), 1);
+    assert_eq!(deleted[0].ride_id.as_str(), "ride-13m");
+    assert_eq!(deleted[0].reason, DeletionReason::Retention);
+    assert_eq!(deleted[0].deleted_at_ms, NOW_MS);
+    assert_eq!(
+        log.ride_deletion(&ride_id("ride-13m")).unwrap(),
+        Some(deleted[0].clone())
+    );
+    let history = ride_history(&log, &clock, &query()).unwrap();
+    assert_eq!(
+        history
+            .rides
+            .iter()
+            .map(|ride| ride.ride_id.as_str())
+            .collect::<Vec<_>>(),
+        vec!["ride-5m"]
+    );
+    assert_eq!(log.ride_deletion(&ride_id("ride-5m")).unwrap(), None);
+
+    // keepForever names nothing and deletes nothing (NFR-15).
+    assert!(
+        delete_expired_rides(&mut log, &clock, RetentionPolicy::KeepForever, true)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(ride_history(&log, &clock, &query()).unwrap().rides.len(), 1);
+
+    // A second confirmed call finds only the ineligible ride and deletes nothing.
+    assert!(
+        delete_expired_rides(&mut log, &clock, RetentionPolicy::Months12, true)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(ride_history(&log, &clock, &query()).unwrap().rides.len(), 1);
 }
 
 #[test]

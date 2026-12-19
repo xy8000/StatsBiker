@@ -373,10 +373,12 @@ export const startFresh = () => invoke<SummaryDto>("start_fresh");
 // The screens of UI-25 … UI-31 call these wrappers; every command name and
 // payload key below is the one the shell surface fixes (BE-35 `ride_history`,
 // `ride_detail`; BE-38 `export_preview`, `pick_export_destination`,
-// `export_ride`; BE-40 `athlete_settings`, `save_max_hr`, `estimate_max_hr`).
-// The data-action commands (duplicates, retention, delete) have no shell
-// handler on this branch yet — the wrappers and fixture answers are the
-// client half that UI-25/UI-26/UI-27/UI-31 build on.
+// `export_ride`; BE-40 `athlete_settings`, `save_max_hr`, `estimate_max_hr`;
+// BE-41/BE-42 `duplicate_candidates`, `merge_rides`, `retention_state`,
+// `retention_preview`, `save_retention_policy`, `delete_ride`,
+// `delete_expired_rides`). `delete_expired_rides` is the confirmed bulk delete
+// of the store's own retention-eligible set that UI-31's `Delete old rides…`
+// confirms: the UI names the policy and never resolves ride ids itself.
 
 /**
  * The history read (DATA-03, RC-04, BE-35; UI-25 phone list, UI-26 L12
@@ -504,3 +506,16 @@ export const saveRetentionPolicy = (policy: RetentionPolicyDto) =>
  */
 export const deleteRide = (rideId: string, confirmed: boolean) =>
   invoke<DeleteRideResultDto>("delete_ride", { rideId, confirmed });
+
+/**
+ * Delete every ride the store's own retention eligibility query names for
+ * `policy` (DATA-09, Q29 = a, Q30 = a, BE-42; UI-31 `Delete old rides…`):
+ * the core counts and selects the eligible set (its `ended_at_ms` order,
+ * tombstones and merge state included — no UI-side `ride_history` guess),
+ * writes one `retention` tombstone per ride and removes its rows. Without
+ * `confirmed: true` the call is refused and nothing changes (NFR-15).
+ * Payload `{ policy, confirmed }`; the answer is one tombstone per deleted
+ * ride, oldest first.
+ */
+export const deleteExpiredRides = (policy: RetentionPolicyDto, confirmed: boolean) =>
+  invoke<DeleteRideResultDto[]>("delete_expired_rides", { policy, confirmed });

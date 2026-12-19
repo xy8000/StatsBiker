@@ -43,10 +43,10 @@
 //     `DialogDanger`: `Delete N rides?` names the count, the body is the
 //     2026-12-12 requirement wording `export in the ride detail first`,
 //     `Cancel` closes without a call, the destructive confirm calls
-//     `delete_ride { rideId, confirmed: true }` for the eligible rides (the
-//     core's oldest-first count, resolved from `ride_history all / oldest`)
-//     and then re-reads `retention_state`; no export, zip or file exists in
-//     the dialog (Q29 = a).
+//     `delete_expired_rides { policy, confirmed: true }` (the backend deletes
+//     the store's own retention-eligible set with `DeletionReason::Retention`
+//     — the UI never resolves ids) and then re-reads `retention_state`; no
+//     export, zip or file exists in the dialog (Q29 = a).
 //
 // Wide (>= 1200 px) is the L07 block inside the LaptopShell: the athlete
 // column is capped at the frame's 560 px, the zones table runs the 1152
@@ -78,11 +78,10 @@ import { Stepper } from "../components/Stepper";
 import { t } from "../copy/strings";
 import {
   athleteSettings,
-  deleteRide,
+  deleteExpiredRides,
   estimateMaxHr,
   retentionPreview,
   retentionState,
-  rideHistory,
   saveMaxHr,
   saveRetentionPolicy,
   saveSettings,
@@ -1171,23 +1170,22 @@ export class ScreenSettings extends SbElement {
   }
 
   /**
-   * The destructive confirm: delete the eligible rides one by one through
-   * `delete_ride { rideId, confirmed: true }` — the contract's retention
-   * preview carries a count only, so the eligible set is the core's
-   * oldest-first `ride_history` count (no date arithmetic in the UI,
-   * ADR-0006) — then re-read `retention_state`. A failure keeps the dialog
+   * The destructive confirm: delete the store's own eligible set for the
+   * selected policy through `delete_expired_rides { policy, confirmed: true }`
+   * — the backend runs the eligibility query and writes one `retention`
+   * tombstone per ride, so the UI sends no ride ids and no date arithmetic
+   * (ADR-0006) — then re-read `retention_state`. A failure keeps the dialog
    * open with the core's message; NFR-15: nothing is deleted without this
    * confirmation.
    */
   private confirmDeleteOld(): void {
     if (!this.#deleteOpen || this.#deleteBusy) return;
-    // The dialog opens only with a positive preview count (`openDeleteDialog`).
-    const count = this.#deleteCount;
+    const policy = this.#selectedPolicy;
     const token = ++this.#deleteToken;
     this.#deleteBusy = true;
     this.#deleteError = null;
     this.requestRender();
-    this.deleteEligibleRides(count).then(
+    deleteExpiredRides(policy, true).then(
       () => {
         if (token !== this.#deleteToken || !this.isConnected) return;
         this.#deleteBusy = false;
@@ -1202,15 +1200,6 @@ export class ScreenSettings extends SbElement {
         this.requestRender();
       }
     );
-  }
-
-  /** Read the oldest rides and delete the counted ones; resolves when all answered. */
-  private async deleteEligibleRides(count: number): Promise<void> {
-    const history = await rideHistory({ range: "all", workoutId: null, sort: "oldest" });
-    const rides = Array.isArray(history.rides) ? history.rides.slice(0, Math.max(0, count)) : [];
-    for (const ride of rides) {
-      await deleteRide(ride.rideId, true);
-    }
   }
 
   /** Re-read the stored retention state after the confirmation deleted rides. */

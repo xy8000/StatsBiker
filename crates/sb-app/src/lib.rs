@@ -72,7 +72,8 @@ pub use pairing::{Paired, pair};
 pub use planned::{PlannedRow, planned_from, preselect_workout, record_last_ridden};
 pub use recovery::{RecoveredRide, recover_unfinished_ride};
 pub use retention::{
-    delete_ride, delete_ride_with_reason, retention_cutoff_epoch_ms, retention_preview,
+    delete_expired_rides, delete_ride, delete_ride_with_reason, retention_cutoff_epoch_ms,
+    retention_preview,
 };
 pub use sb_ports::{
     Capabilities, DeletionReason, DuplicateCandidate, DuplicateReason, HistoryRange, HistoryRide,

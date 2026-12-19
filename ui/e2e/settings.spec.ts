@@ -269,11 +269,15 @@ test("the delete-old-rides confirmation names the count, carries the requirement
   await expect(page.locator("sb-dialog-danger")).toHaveCount(0);
   await expect(page.locator(".sb-screen-settings__delete-old")).toBeVisible();
 
-  // Confirm deletes the counted rides and closes the dialog.
+  // Confirm deletes the counted rides through delete_expired_rides and closes
+  // the dialog; the refreshed stored state shows nothing left to delete.
   await page.locator(".sb-screen-settings__delete-old").click();
   await expect(page.locator("sb-dialog-danger")).toBeVisible();
   await page.locator("sb-dialog-danger sb-button-primary").click();
   await expect(page.locator("sb-dialog-danger")).toHaveCount(0);
+  await expect(page.locator(".sb-screen-settings__consequence")).toHaveText(
+    "0 rides · nothing to delete"
+  );
 });
 
 test("the wide Settings carries the retention block and its confirmation at 1440 px", async ({ page }) => {
