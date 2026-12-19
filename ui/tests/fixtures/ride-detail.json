@@ -1,0 +1,216 @@
+{
+  "rideId": "ride-7f3a",
+  "startedAtEpochMs": 1797340800000,
+  "endedAtEpochMs": 1797343800000,
+  "durationMs": 3000000,
+  "finalised": true,
+  "freeRide": false,
+  "avgPowerW": 171,
+  "maxPowerW": 207,
+  "workKj": 512,
+  "avgCadenceRpm": 87,
+  "avgHeartRateBpm": 142,
+  "zones": [
+    {
+      "zone": "z1",
+      "name": "Active recovery",
+      "seconds": 360,
+      "sharePermille": 120,
+      "avgPowerW": 118,
+      "avgHeartRateBpm": 114
+    },
+    {
+      "zone": "z2",
+      "name": "Endurance",
+      "seconds": 840,
+      "sharePermille": 280,
+      "avgPowerW": 164,
+      "avgHeartRateBpm": 132
+    },
+    {
+      "zone": "z3",
+      "name": "Tempo",
+      "seconds": 1620,
+      "sharePermille": 540,
+      "avgPowerW": 198,
+      "avgHeartRateBpm": 147
+    },
+    {
+      "zone": "z4",
+      "name": "Threshold",
+      "seconds": 120,
+      "sharePermille": 40,
+      "avgPowerW": 205,
+      "avgHeartRateBpm": 154
+    },
+    {
+      "zone": "z5",
+      "name": "VO₂max",
+      "seconds": 48,
+      "sharePermille": 16,
+      "avgPowerW": 216,
+      "avgHeartRateBpm": 160
+    },
+    {
+      "zone": "z6",
+      "name": "Anaerobic",
+      "seconds": 9,
+      "sharePermille": 3,
+      "avgPowerW": 236,
+      "avgHeartRateBpm": 163
+    },
+    {
+      "zone": "z7",
+      "name": "Neuromuscular",
+      "seconds": 3,
+      "sharePermille": 1,
+      "avgPowerW": 248,
+      "avgHeartRateBpm": 166
+    }
+  ],
+  "sweetSpot": {
+    "seconds": 1230,
+    "sharePermille": 410
+  },
+  "intervals": [
+    {
+      "index": 0,
+      "label": "Warm-up",
+      "durationS": 600,
+      "targetW": 149,
+      "avgPowerW": 150,
+      "avgCadenceRpm": 84,
+      "avgHeartRateBpm": 128
+    },
+    {
+      "index": 1,
+      "label": "10 min at 90 %",
+      "durationS": 600,
+      "targetW": 203,
+      "avgPowerW": 204,
+      "avgCadenceRpm": 90,
+      "avgHeartRateBpm": 146
+    },
+    {
+      "index": 2,
+      "label": "2 min at 60 %",
+      "durationS": 120,
+      "targetW": 135,
+      "avgPowerW": 133,
+      "avgCadenceRpm": 82,
+      "avgHeartRateBpm": 139
+    },
+    {
+      "index": 3,
+      "label": "10 min at 90 %",
+      "durationS": 600,
+      "targetW": 203,
+      "avgPowerW": 206,
+      "avgCadenceRpm": 91,
+      "avgHeartRateBpm": 150
+    },
+    {
+      "index": 4,
+      "label": "2 min at 60 %",
+      "durationS": 120,
+      "targetW": 135,
+      "avgPowerW": 132,
+      "avgCadenceRpm": 83,
+      "avgHeartRateBpm": 141
+    },
+    {
+      "index": 5,
+      "label": "10 min at 90 %",
+      "durationS": 600,
+      "targetW": 203,
+      "avgPowerW": 202,
+      "avgCadenceRpm": 89,
+      "avgHeartRateBpm": 152
+    },
+    {
+      "index": 6,
+      "label": "Cool-down",
+      "durationS": 360,
+      "targetW": 113,
+      "avgPowerW": 112,
+      "avgCadenceRpm": 80,
+      "avgHeartRateBpm": 134
+    }
+  ],
+  "graph": {
+    "points": [
+      { "tMs": 0, "powerW": 142, "heartRateBpm": 121 },
+      { "tMs": 300000, "powerW": 176, "heartRateBpm": 134 },
+      { "tMs": 600000, "powerW": 204, "heartRateBpm": 146 },
+      { "tMs": 900000, "powerW": 201, "heartRateBpm": 149 },
+      { "tMs": 1200000, "powerW": 158, "heartRateBpm": 141 },
+      { "tMs": 1500000, "powerW": 207, "heartRateBpm": 151 },
+      { "tMs": 1800000, "powerW": 198, "heartRateBpm": 150 },
+      { "tMs": 2100000, "powerW": 162, "heartRateBpm": 145 },
+      { "tMs": 2400000, "powerW": 205, "heartRateBpm": 152 },
+      { "tMs": 2700000, "powerW": 131, "heartRateBpm": 138 },
+      { "tMs": 3000000, "powerW": 108, "heartRateBpm": 133 }
+    ],
+    "minPowerW": 108,
+    "maxPowerW": 207,
+    "minHeartRateBpm": 121,
+    "maxHeartRateBpm": 152
+  },
+  "devices": [
+    {
+      "id": "ble:aa:bb:cc:dd:ee:ff",
+      "name": "Wahoo Kickr",
+      "role": "control",
+      "state": "ready",
+      "control": true,
+      "power": true,
+      "cadence": true,
+      "heartRate": false,
+      "simulation": true,
+      "resistance": true,
+      "speed": false,
+      "missingCharacteristics": [],
+      "readOnlyReason": null,
+      "ready": true
+    },
+    {
+      "id": "ble:11:22:33:44:55:66",
+      "name": "Garmin HRM",
+      "role": "heartRate",
+      "state": "ready",
+      "control": false,
+      "power": false,
+      "cadence": false,
+      "heartRate": true,
+      "simulation": false,
+      "resistance": false,
+      "speed": false,
+      "missingCharacteristics": [],
+      "readOnlyReason": null,
+      "ready": true
+    }
+  ],
+  "sync": [
+    {
+      "destination": "Intervals.icu",
+      "state": "notConfigured"
+    }
+  ],
+  "workoutName": "Sweet Spot 3 × 10",
+  "baseFtpW": 225,
+  "startScaleN": 0,
+  "stepCount": 0,
+  "effectiveFtpW": 225,
+  "maxHrBpm": 185,
+  "maxHrSource": "measured",
+  "zoneModel": "zone model Z1–Z7 v1",
+  "planChecksum": "fnv1a64:0123456789abcdef",
+  "sampleCount": 2997,
+  "hrZoneTimes": [
+    { "index": 1, "lowPercent": 50, "highPercent": 60, "lowBpm": 93, "highBpm": 111, "durationMs": 120000 },
+    { "index": 2, "lowPercent": 60, "highPercent": 70, "lowBpm": 111, "highBpm": 130, "durationMs": 300000 },
+    { "index": 3, "lowPercent": 70, "highPercent": 80, "lowBpm": 130, "highBpm": 148, "durationMs": 420000 },
+    { "index": 4, "lowPercent": 80, "highPercent": 90, "lowBpm": 148, "highBpm": 167, "durationMs": 240000 },
+    { "index": 5, "lowPercent": 90, "highPercent": 100, "lowBpm": 167, "highBpm": 185, "durationMs": 60000 }
+  ]
+}

@@ -11,7 +11,7 @@ import {
   createFixtureTransport,
   isFixtureSetName
 } from "./transport";
-import { capabilities, setTransport, type CapabilitiesDto, type HomeDto, type PairedDto, type PreRideDto, type SessionStateDto, type SummaryDto, type WorkoutLibraryDto } from "../ipc";
+import { capabilities, setTransport, type AthleteSettingsDto, type CapabilitiesDto, type DeleteRideResultDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PairedDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type SessionStateDto, type SummaryDto, type WorkoutLibraryDto } from "../ipc";
 
 /** The Tauri command names ipc.ts wraps: every `invoke<Dto>("command"` call. */
 function wrappedCommands(): string[] {
@@ -65,7 +65,21 @@ describe("fixture transport", () => {
       "save_settings",
       "ride_summary",
       "resume_unfinished_ride",
-      "start_fresh"
+      "start_fresh",
+      "ride_history",
+      "ride_detail",
+      "export_preview",
+      "pick_export_destination",
+      "export_ride",
+      "athlete_settings",
+      "save_max_hr",
+      "estimate_max_hr",
+      "duplicate_candidates",
+      "merge_rides",
+      "retention_state",
+      "retention_preview",
+      "save_retention_policy",
+      "delete_ride"
     ]);
 
     const transport = createFixtureTransport("default");
@@ -322,6 +336,85 @@ describe("fixture transport", () => {
     const summary = (await transport("finish_ride")) as SummaryDto;
     expect(summary.finalised).toBe(true);
     expect(summary.rideId).toBe(session.rideId);
+  });
+
+  it("adds the v0.2 read and data-action fixture answers (UI-24, RC-04…RC-07)", async () => {
+    const transport = createFixtureTransport("default");
+
+    const history = (await transport("ride_history", {
+      query: { range: "30d", workoutId: null, sort: "newest" }
+    })) as HistoryDto;
+    expect(history.rides.map((ride) => ride.rideId)).toEqual(["ride-7f3a", "ride-0b0e"]);
+    expect(history.rides[0]?.workoutName).toBe("Sweet Spot 3 × 20");
+    expect(history.rides[1]?.hasPlan).toBe(false);
+    expect(history.workouts).toEqual([{ workoutId: "starter-sweet-spot-3x20", workoutName: "Sweet Spot 3 × 20" }]);
+    expect(history.matchedCount).toBe(2);
+
+    const detail = (await transport("ride_detail", { rideId: "ride-7f3a" })) as SummaryDto;
+    expect(detail.finalised).toBe(true);
+    expect(detail.workoutName).toBe("Sweet Spot 3 × 10");
+    expect(detail.baseFtpW).toBe(225);
+    expect(detail.maxHrBpm).toBe(185);
+    expect(detail.maxHrSource).toBe("measured");
+    expect(detail.sampleCount).toBe(2997);
+    expect(detail.hrZoneTimes).toHaveLength(5);
+    expect(detail.hrZoneTimes.map((band) => band.index)).toEqual([1, 2, 3, 4, 5]);
+    expect(detail.hrZoneTimes[4]).toEqual({
+      index: 5,
+      lowPercent: 90,
+      highPercent: 100,
+      lowBpm: 167,
+      highBpm: 185,
+      durationMs: 60000
+    });
+
+    const preview = (await transport("export_preview", { rideId: "ride-7f3a", format: "fit" })) as ExportPreviewDto;
+    expect(preview.suggestedFileName).toBe("2026-12-16_1800_sweet-spot-60.fit");
+    expect(preview.sampleCount).toBe(2997);
+    const destination = (await transport("pick_export_destination", {
+      suggestedFileName: preview.suggestedFileName
+    })) as string;
+    expect(destination).toContain("2026-12-16_1800_sweet-spot-60.fit");
+    const written = (await transport("export_ride", {
+      rideId: "ride-7f3a",
+      format: "fit",
+      destinationPath: destination
+    })) as ExportResultDto;
+    expect(written.place).toBe(destination);
+    expect(written.byteCount).toBeGreaterThan(0);
+
+    const fresh = (await transport("athlete_settings")) as AthleteSettingsDto;
+    expect(fresh.maxHrBpm).toBeNull();
+    expect(fresh.maxHrSource).toBeNull();
+    expect(fresh.hrZones).toEqual([]);
+    const measured = (await transport("save_max_hr", { request: { bpm: 185 } })) as AthleteSettingsDto;
+    expect(measured.maxHrBpm).toBe(185);
+    expect(measured.maxHrSource).toBe("measured");
+    expect(measured.hrZones).toHaveLength(5);
+    const estimated = (await transport("estimate_max_hr", { request: { age: 34 } })) as AthleteSettingsDto;
+    expect(estimated.maxHrBpm).toBe(186);
+    expect(estimated.maxHrSource).toBe("estimated");
+
+    const candidates = (await transport("duplicate_candidates")) as DuplicateCandidateDto[];
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]?.reason).toBe("sameStartAndDevices");
+    const merged = (await transport("merge_rides", {
+      request: { primaryRideId: "ride-7f3a", duplicateRideId: "ride-6c21" }
+    })) as MergeResultDto;
+    expect(merged.primaryRideId).toBe("ride-7f3a");
+
+    const retention = (await transport("retention_state")) as RetentionStateDto;
+    expect(retention.policy).toBe("keepForever");
+    expect(retention.preview.rideCount).toBe(0);
+    const policyPreview = (await transport("retention_preview", { policy: "months12" })) as RetentionPreviewDto;
+    expect(policyPreview.policy).toBe("months12");
+    expect(policyPreview.rideCount).toBe(2);
+    const saved = (await transport("save_retention_policy", { policy: "months12" })) as RetentionStateDto;
+    expect(saved.policy).toBe("months12");
+    expect(saved.preview.rideCount).toBe(2);
+    const deleted = (await transport("delete_ride", { rideId: "ride-7f3a", confirmed: true })) as DeleteRideResultDto;
+    expect(deleted.rideId).toBe("ride-7f3a");
+    expect(deleted.deletedAtEpochMs).toBeGreaterThan(0);
   });
 
   it("rejects a command without a fixture as a non-retryable ErrorDto", async () => {

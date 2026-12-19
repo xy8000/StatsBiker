@@ -1,0 +1,146 @@
+// UI-24 — the v0.2 routes, the phone tab bar and the nav wiring in the
+// browser harness (Q27 = a, PLT-19, NFR-63).
+//
+// Runs over the BUILT ui/dist through the `?route=…&fixture=default` harness:
+//   - the phone tab bar (Home · Workouts · Ride · History) sits on Home and
+//     History, marks the active slot and routes each slot;
+//   - the Home header gear opens the settings route and the settings back
+//     control returns to the route it was entered from (Home);
+//   - the wide NavRail reaches History (L12 route), Settings (L07 route) and
+//     the full-bleed Ride route, and the wide L11 detail keeps History active
+//     with a back chevron to History;
+//   - the placeholder routes boot with no console error.
+//
+// The six-width layout gate for the three new routes lives in smoke.spec.ts
+// (ROUTES); this file proves the wiring between them.
+
+import { expect, test, type Page } from "@playwright/test";
+
+/** Collect every console error and uncaught page error from now on. */
+function watchErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(`console.error: ${message.text()}`);
+  });
+  page.on("pageerror", (error) => {
+    errors.push(`pageerror: ${error.message}`);
+  });
+  return errors;
+}
+
+const PHONE = { width: 390, height: 844 } as const;
+const WIDE = { width: 1440, height: 900 } as const;
+
+test("the phone tab bar renders four slots and routes Home / Workouts / History", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=home&fixture=default");
+  await expect(page.locator("sb-screen-home")).toBeVisible();
+
+  const bar = page.locator("sb-screen-home sb-tab-bar");
+  await expect(bar).toBeVisible();
+  await expect(bar.locator(".sb-tab-bar__slot")).toHaveCount(4);
+  await expect(bar.locator(".sb-tab-bar__label")).toHaveText(["Home", "Workouts", "Ride", "History"]);
+  await expect(bar.locator(".sb-tab-bar__slot[data-item='home']")).toHaveAttribute(
+    "aria-current",
+    "page"
+  );
+  // 56 px master height (NFR-63 floor 44).
+  const barBox = await bar.boundingBox();
+  if (barBox === null) throw new Error("tab bar has no box");
+  expect(Math.round(barBox.height)).toBe(56);
+
+  await bar.locator(".sb-tab-bar__slot[data-item='history']").click();
+  const history = page.locator("sb-screen-history");
+  await expect(history).toBeVisible();
+  await expect(history.locator("sb-screen-header-phone h1")).toHaveText("History");
+  await expect(
+    history.locator("sb-tab-bar .sb-tab-bar__slot[data-item='history']")
+  ).toHaveAttribute("aria-current", "page");
+
+  await history.locator("sb-tab-bar .sb-tab-bar__slot[data-item='workouts']").click();
+  await expect(page.locator("sb-screen-choose-workout")).toBeVisible();
+
+  await page.goto("/?route=history&fixture=default");
+  await expect(page.locator("sb-screen-history")).toBeVisible();
+  await page.locator("sb-screen-history sb-tab-bar .sb-tab-bar__slot[data-item='home']").click();
+  await expect(page.locator("sb-screen-home")).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
+test("the Ride tab starts a free ride when no ride is active (Q27)", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=home&fixture=default");
+  await expect(page.locator("sb-screen-home")).toBeVisible();
+
+  await page.locator("sb-screen-home sb-tab-bar .sb-tab-bar__slot[data-item='ride']").click();
+  await expect(page.locator("sb-screen-workout")).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
+test("the Home gear opens Settings and back returns to Home", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=home&fixture=default");
+  await expect(page.locator("sb-screen-home")).toBeVisible();
+
+  await page.locator("sb-screen-home .sb-screen-header-phone__action").click();
+  const settings = page.locator("sb-screen-settings");
+  await expect(settings).toBeVisible();
+  await expect(settings.locator("sb-screen-header-phone h1")).toHaveText("Settings");
+
+  await settings.locator(".sb-screen-header-phone__back").click();
+  await expect(page.locator("sb-screen-home")).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
+test("the wide rail reaches History, Settings and the full-bleed Ride route", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(WIDE);
+  await page.goto("/?route=home&fixture=default");
+  await expect(page.locator("sb-laptop-shell sb-screen-choose-workout")).toBeVisible();
+
+  const rail = page.locator("sb-laptop-shell sb-nav-rail");
+
+  await rail.locator(".sb-nav-rail__button[data-item='history']").click();
+  await expect(page.locator("sb-laptop-shell sb-screen-history")).toBeVisible();
+  await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("History");
+  await expect(rail.locator(".sb-nav-rail__button[data-item='history']")).toHaveAttribute(
+    "aria-current",
+    "page"
+  );
+
+  await rail.locator(".sb-nav-rail__button[data-item='settings']").click();
+  await expect(page.locator("sb-laptop-shell sb-screen-settings")).toBeVisible();
+  await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Settings");
+  await expect(rail.locator(".sb-nav-rail__button[data-item='settings']")).toHaveAttribute(
+    "aria-current",
+    "page"
+  );
+
+  // L11 Ride details keeps History active in the rail; its header back
+  // chevron walks detail → history (route table).
+  await page.goto("/?route=detail&fixture=default");
+  await expect(page.locator("sb-laptop-shell sb-screen-ride-detail")).toBeVisible();
+  await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Ride details");
+  await expect(rail.locator(".sb-nav-rail__button[data-item='history']")).toHaveAttribute(
+    "aria-current",
+    "page"
+  );
+  await page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__back").click();
+  await expect(page.locator("sb-laptop-shell sb-screen-history")).toBeVisible();
+
+  // The rail's Ride item starts a free ride when none is active and enters
+  // the full-bleed L03 route.
+  await page.goto("/?route=home&fixture=default");
+  await expect(page.locator("sb-laptop-shell sb-screen-choose-workout")).toBeVisible();
+  await rail.locator(".sb-nav-rail__button[data-item='ride']").click();
+  await expect(page.locator("sb-screen-workout")).toBeVisible();
+  expect(await page.locator("sb-laptop-shell").count()).toBe(0);
+
+  expect(errors).toEqual([]);
+});

@@ -58,13 +58,38 @@ afterEach(() => {
 });
 
 describe("app shell route table and registry", () => {
-  it("lists the five routes in flow order with their back edges", () => {
-    expect(ROUTES).toEqual(["home", "choose", "preRide", "workout", "summary"]);
-    expect(ROUTE_TABLE.map((spec) => spec.back)).toEqual([null, "home", "choose", "preRide", "home"]);
+  it("lists the eight routes with their back edges", () => {
+    expect(ROUTES).toEqual([
+      "home",
+      "choose",
+      "preRide",
+      "workout",
+      "summary",
+      "history",
+      "detail",
+      "settings"
+    ]);
+    expect(ROUTE_TABLE.map((spec) => spec.back)).toEqual([
+      null,
+      "home",
+      "choose",
+      "preRide",
+      "home",
+      "home",
+      "history",
+      null
+    ]);
     expect(backRouteOf("preRide")).toBe("choose");
     expect(backRouteOf("summary")).toBe("home");
+    expect(backRouteOf("history")).toBe("home");
+    expect(backRouteOf("detail")).toBe("history");
+    // settings resolves its back edge from where it was entered (UI-24).
+    expect(backRouteOf("settings")).toBeNull();
     expect(backRouteOf("home")).toBeNull();
     expect(isRoute("choose")).toBe(true);
+    expect(isRoute("history")).toBe(true);
+    expect(isRoute("detail")).toBe(true);
+    expect(isRoute("settings")).toBe(true);
     expect(isRoute("bogus")).toBe(false);
   });
 
@@ -172,7 +197,10 @@ describe("app shell routes", () => {
       // 04 Workout's h1 is the ride header's block name (UI-12, LIVE-04): the
       // fixture session runs the Sweet Spot work block at blockIndex 5.
       ["workout", "sb-screen-workout", "10 min at 90 %"],
-      ["summary", "sb-screen-summary", t("screens.summary.title")]
+      ["summary", "sb-screen-summary", t("screens.summary.title")],
+      ["history", "sb-screen-history", t("screens.history.title")],
+      ["detail", "sb-screen-ride-detail", t("screens.rideDetail.title")],
+      ["settings", "sb-screen-settings", t("screens.settings.title")]
     ] as const;
 
     for (const [route, tag, title] of expected) {
@@ -199,6 +227,127 @@ describe("app shell routes", () => {
     shell.navigate("bogus" as "home");
     await flush();
     expect(shell.querySelector("sb-screen-home")).toBe(home);
+  });
+
+  it("boots every v0.2 route on the fixture transport (UI-24)", async () => {
+    for (const [route, tag] of [
+      ["history", "sb-screen-history"],
+      ["detail", "sb-screen-ride-detail"],
+      ["settings", "sb-screen-settings"]
+    ] as const) {
+      const shell = createShell({ fixture: "default", route });
+      await flush();
+      expect(shell.error, route).toBeNull();
+      const screen = shell.querySelector(tag);
+      expect(screen, route).not.toBeNull();
+      expect(screen?.getAttribute("data-route")).toBe(route);
+      expect(screen?.getAttribute("data-layout")).toBe("compact");
+      shell.remove();
+      await flush();
+    }
+  });
+
+  it("opens settings from the Home gear and returns to Home on back", async () => {
+    const shell = createShell({ fixture: "default" });
+    await flush();
+
+    click(shell.querySelector("sb-screen-home sb-screen-header-phone .sb-screen-header-phone__action"));
+    await flush();
+    expect(shell.route).toBe("settings");
+    expect(shell.querySelector("sb-screen-settings")).not.toBeNull();
+
+    click(shell.querySelector("sb-screen-settings sb-screen-header-phone .sb-screen-header-phone__back"));
+    await flush();
+    expect(shell.route).toBe("home");
+    expect(shell.querySelector("sb-screen-home")).not.toBeNull();
+  });
+
+  it("returns settings' back to the route it was entered from (history)", async () => {
+    const shell = createShell({ fixture: "default", route: "history" });
+    await flush();
+    expect(shell.querySelector("sb-screen-history")).not.toBeNull();
+
+    shell.navigate("settings");
+    await flush();
+    expect(shell.route).toBe("settings");
+
+    shell.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "back" }, bubbles: true }));
+    await flush();
+    expect(shell.route).toBe("history");
+    expect(shell.querySelector("sb-screen-history")).not.toBeNull();
+  });
+
+  it("walks detail back to history through the route table", async () => {
+    const shell = createShell({ fixture: "default", route: "detail" });
+    await flush();
+    expect(shell.querySelector("sb-screen-ride-detail")).not.toBeNull();
+
+    click(shell.querySelector("sb-screen-ride-detail sb-screen-header-phone .sb-screen-header-phone__back"));
+    await flush();
+    expect(shell.route).toBe("history");
+    expect(shell.querySelector("sb-screen-history")).not.toBeNull();
+
+    click(shell.querySelector("sb-screen-history sb-screen-header-phone .sb-screen-header-phone__back"));
+    await flush();
+    expect(shell.route).toBe("home");
+  });
+
+  it("renders the phone tab bar on Home (home active) and History (history active)", async () => {
+    const homeShell = createShell({ fixture: "default" });
+    await flush();
+    const homeBar = homeShell.querySelector("sb-tab-bar");
+    expect(homeBar).not.toBeNull();
+    expect(homeBar?.getAttribute("active")).toBe("home");
+    expect(homeShell.querySelectorAll("sb-tab-bar .sb-tab-bar__slot")).toHaveLength(4);
+    homeShell.remove();
+    await flush();
+
+    const historyShell = createShell({ fixture: "default", route: "history" });
+    await flush();
+    const historyBar = historyShell.querySelector("sb-screen-history sb-tab-bar");
+    expect(historyBar).not.toBeNull();
+    expect(historyBar?.getAttribute("active")).toBe("history");
+    // The laptop composition has no phone tab bar.
+    expect(historyShell.querySelector("sb-screen-settings sb-tab-bar")).toBeNull();
+  });
+
+  it("routes the phone tab bar: History → history, Workouts → choose, Home → home", async () => {
+    const shell = createShell({ fixture: "default" });
+    await flush();
+
+    click(shell.querySelector("sb-tab-bar .sb-tab-bar__slot[data-item='history']"));
+    await flush();
+    expect(shell.route).toBe("history");
+    expect(shell.querySelector("sb-screen-history sb-tab-bar")).not.toBeNull();
+
+    click(shell.querySelector("sb-tab-bar .sb-tab-bar__slot[data-item='workouts']"));
+    await flush();
+    expect(shell.route).toBe("choose");
+    expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
+
+    // Back to Home through the route table, then Home from the bar's history.
+    shell.navigate("home");
+    await flush();
+    click(shell.querySelector("sb-tab-bar .sb-tab-bar__slot[data-item='history']"));
+    await flush();
+    click(shell.querySelector("sb-tab-bar .sb-tab-bar__slot[data-item='home']"));
+    await flush();
+    expect(shell.route).toBe("home");
+    expect(shell.querySelector("sb-screen-home sb-tab-bar")).not.toBeNull();
+  });
+
+  it("starts a free ride from the Ride tab when no ride is active (Q27)", async () => {
+    const { calls, transport } = spyTransport();
+    setTransport(transport);
+    const shell = createShell();
+    await flush();
+    expect(shell.querySelector("sb-screen-home")).not.toBeNull();
+
+    click(shell.querySelector("sb-tab-bar .sb-tab-bar__slot[data-item='ride']"));
+    await flush();
+    expect(calls).toContain("start_free_ride");
+    expect(shell.route).toBe("workout");
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
   });
 });
 
