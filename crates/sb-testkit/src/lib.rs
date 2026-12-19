@@ -19,7 +19,7 @@ use std::collections::VecDeque;
 
 use sb_domain::{
     ConnectionLogEntry, Plan, RideGap, RideHeader, RideId, RideIntervention, RidePlanSnapshot,
-    RideRecord, Sample,
+    RideRecord, Sample, summarize_ride,
 };
 use sb_domain::{DeviceId, DeviceState, Millis, ResistancePercent, SourceId, Watt};
 use sb_ports::{
@@ -273,6 +273,9 @@ pub struct InMemoryLog {
     /// The executed plan of each planned ride opened through
     /// `open_planned_ride` (BE-27 follow-up, DATA-01).
     pub plans: Vec<(RideId, Plan)>,
+    /// The finalisation index rows written once per finalised ride (BE-32):
+    /// a repeat finalise returns the stored value unchanged.
+    pub finalisations: Vec<(RideId, Finalised)>,
 }
 
 impl InMemoryLog {
@@ -476,24 +479,32 @@ impl RideLogPort for InMemoryLog {
     }
 
     fn finalise(&mut self, ride: &RideId) -> Result<Finalised, PortError> {
+        // A repeat finalise answers the stored row (BE-32): the in-memory
+        // double mirrors the SQLite adapter's insert-once semantics.
+        if let Some((_, stored)) = self.finalisations.iter().find(|(id, _)| id == ride) {
+            return Ok(stored.clone());
+        }
         let Some(last_seq) = self.last_seq(ride) else {
             return Err(PortError::Store(format!("ride {ride} is not stored")));
         };
-        // Durable and idempotent (BE-27): the ride is recorded as finalised
-        // once; a second call answers the same value and changes nothing.
-        if !self.finalised.contains(ride) {
-            self.finalised.push(ride.clone());
-        }
-        let intervention_count = self
-            .interventions
-            .iter()
-            .filter(|(id, _)| id == ride)
-            .count();
-        Ok(Finalised {
+        let record = self
+            .read_record(ride)?
+            .ok_or_else(|| PortError::Store(format!("ride {ride} is not stored")))?;
+        let summary = summarize_ride(&record, None, true);
+        let intervention_count = record.interventions.len();
+        let finalised = Finalised {
             ride: ride.clone(),
             last_seq,
             content_hash: format!("in-memory:{last_seq}:{intervention_count}"),
-        })
+            ended_at_ms: summary.ended_at_epoch_ms,
+            duration_ms: u64::try_from(summary.duration_ms.max(0)).unwrap_or(0),
+            work_kj: summary.work_kj,
+            avg_power_w: summary.avg_power_w,
+            finalised_at_ms: summary.ended_at_epoch_ms,
+        };
+        self.finalised.push(ride.clone());
+        self.finalisations.push((ride.clone(), finalised.clone()));
+        Ok(finalised)
     }
 }
 

@@ -23,9 +23,14 @@
 //! `ride_finalisations` marker behind the unfinished-ride recovery of BE-27
 //! and widens the `ride_gaps.cause` CHECK with `app_restart`; migration 14 adds
 //! the insert-only `ride_plans` and `ride_plan_blocks` tables that store the
-//! executed plan of a planned ride (BE-27 follow-up, DATA-01). Each is a new
-//! numbered `migrations/NNNN_*.sql` file plus an entry in [`MIGRATIONS`]. A
-//! shipped migration is never edited.
+//! executed plan of a planned ride (BE-27 follow-up, DATA-01); migration 15
+//! finishes that plan record (`workout_name`, `plan_checksum`, `ordinal`) and
+//! replaces the finalisation marker with the finalisation index history reads
+//! (`ended_at_ms`, `duration_ms`, `work_kj`, `avg_power_w`, `finalised_seq`,
+//! `content_hash`, `finalised_at_ms`), backfilling the ended rides at upgrade
+//! time (BE-32, DATA-02, DATA-03). Each is a new numbered
+//! `migrations/NNNN_*.sql` file plus an entry in [`MIGRATIONS`]. A shipped
+//! migration is never edited.
 //!
 //! PLT-09's full migration surface is v0.4; the runner here is the minimal v0.1
 //! form the operator asked for (Q20): numbered, transactional, version-checked.
@@ -33,17 +38,24 @@
 use std::fs;
 use std::path::Path;
 
-use rusqlite::{Connection, TransactionBehavior};
+use rusqlite::Connection;
 use sb_ports::PortError;
 
 /// The one database file under the application data directory (Q20, §15).
 pub const DATABASE_FILE_NAME: &str = "statsbiker.db";
 
+/// A Rust step that runs inside the migration transaction after its SQL.
+type MigrationBackfill = fn(&SqliteStore, &rusqlite::Transaction<'_>) -> Result<(), PortError>;
+
 /// One numbered migration. The SQL is embedded so the binary carries its
-/// schema and cannot run a migration the build did not ship.
+/// schema and cannot run a migration the build did not ship. `backfill` is an
+/// optional Rust step that runs inside the same transaction after the SQL —
+/// migration 15 uses it to compute the finalisation index rows with
+/// `summarize_ride`, which plain SQL cannot do faithfully (BE-32).
 struct Migration {
     version: u32,
     sql: &'static str,
+    backfill: Option<MigrationBackfill>,
 }
 
 /// The numbered migrations in order. Appending a migration means a new entry
@@ -52,58 +64,77 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
         sql: include_str!("../migrations/0001_settings.sql"),
+        backfill: None,
     },
     Migration {
         version: 2,
         sql: include_str!("../migrations/0002_ride_record.sql"),
+        backfill: None,
     },
     Migration {
         version: 3,
         sql: include_str!("../migrations/0003_intervention_step_count.sql"),
+        backfill: None,
     },
     Migration {
         version: 4,
         sql: include_str!("../migrations/0004_sample_speed.sql"),
+        backfill: None,
     },
     Migration {
         version: 5,
         sql: include_str!("../migrations/0005_source_priority_and_source_switch.sql"),
+        backfill: None,
     },
     Migration {
         version: 6,
         sql: include_str!("../migrations/0006_remembered_devices.sql"),
+        backfill: None,
     },
     Migration {
         version: 7,
         sql: include_str!("../migrations/0007_ride_gaps.sql"),
+        backfill: None,
     },
     Migration {
         version: 8,
         sql: include_str!("../migrations/0008_ride_connection_log.sql"),
+        backfill: None,
     },
     Migration {
         version: 9,
         sql: include_str!("../migrations/0009_ride_header_free_ride.sql"),
+        backfill: None,
     },
     Migration {
         version: 10,
         sql: include_str!("../migrations/0010_library_seed.sql"),
+        backfill: None,
     },
     Migration {
         version: 11,
         sql: include_str!("../migrations/0011_planned_entries.sql"),
+        backfill: None,
     },
     Migration {
         version: 12,
         sql: include_str!("../migrations/0012_ride_header_plan_checksum.sql"),
+        backfill: None,
     },
     Migration {
         version: 13,
         sql: include_str!("../migrations/0013_ride_finalisation_and_restart_gap.sql"),
+        backfill: None,
     },
     Migration {
         version: 14,
         sql: include_str!("../migrations/0014_ride_plan.sql"),
+        backfill: None,
+    },
+    Migration {
+        version: 15,
+        sql: include_str!("../migrations/0015_ride_plan_and_finalisation_index.sql"),
+        backfill: Some(SqliteStore::backfill_finalisations),
     },
 ];
 
@@ -130,15 +161,16 @@ impl SqliteStore {
                 fs::create_dir_all(parent).map_err(db_io_error)?;
             }
         }
-        let mut conn = Connection::open(path).map_err(db_error)?;
+        let conn = Connection::open(path).map_err(db_error)?;
         conn.pragma_update(None, "journal_mode", "WAL")
             .map_err(db_error)?;
         conn.pragma_update(None, "synchronous", "FULL")
             .map_err(db_error)?;
         conn.pragma_update(None, "foreign_keys", "ON")
             .map_err(db_error)?;
-        migrate(&mut conn)?;
-        Ok(Self { conn })
+        let store = Self { conn };
+        store.migrate()?;
+        Ok(store)
     }
 
     /// Open `<data_dir>/statsbiker.db` — the one database of Q20/§15. The
@@ -154,46 +186,53 @@ impl SqliteStore {
     pub(crate) fn conn_mut(&mut self) -> &mut Connection {
         &mut self.conn
     }
-}
 
-/// Apply every migration newer than `PRAGMA user_version`, each in its own
-/// transaction together with the `user_version` bump. Already-migrated files
-/// take the loop's `continue` path, so opening twice runs no SQL twice.
-fn migrate(conn: &mut Connection) -> Result<(), PortError> {
-    let target = MIGRATIONS.last().map_or(0, |m| m.version);
-    let current: i64 = conn
-        .query_row("PRAGMA user_version", [], |row| row.get(0))
-        .map_err(db_error)?;
-    if current < 0 {
-        return Err(PortError::Store(format!(
-            "database schema version {current} is invalid"
-        )));
-    }
-    if current > i64::from(target) {
-        return Err(PortError::Store(format!(
-            "database schema version {current} is newer than supported {target}"
-        )));
-    }
-    let current = current as u32;
-    for (index, migration) in MIGRATIONS.iter().enumerate() {
-        debug_assert_eq!(
-            migration.version,
-            index as u32 + 1,
-            "migrations are numbered from 1 without gaps"
-        );
-        if migration.version <= current {
-            continue;
+    /// Apply every migration newer than `PRAGMA user_version`, each in its own
+    /// transaction together with the `user_version` bump. Already-migrated files
+    /// take the loop's `continue` path, so opening twice runs no SQL twice.
+    ///
+    /// The transaction is an `unchecked_transaction` on `&Connection` so the
+    /// optional Rust backfill can still read the store through `&self` inside
+    /// the same transaction (migration 15, BE-32): a failure rolls the schema
+    /// change and the backfilled rows back together.
+    fn migrate(&self) -> Result<(), PortError> {
+        let conn = self.conn();
+        let target = MIGRATIONS.last().map_or(0, |m| m.version);
+        let current: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .map_err(db_error)?;
+        if current < 0 {
+            return Err(PortError::Store(format!(
+                "database schema version {current} is invalid"
+            )));
         }
-        let tx = conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(db_error)?;
-        tx.execute_batch(migration.sql)
-            .map_err(|e| PortError::Store(format!("migration {}: {e}", migration.version)))?;
-        tx.pragma_update(None, "user_version", i64::from(migration.version))
-            .map_err(db_error)?;
-        tx.commit().map_err(db_error)?;
+        if current > i64::from(target) {
+            return Err(PortError::Store(format!(
+                "database schema version {current} is newer than supported {target}"
+            )));
+        }
+        let current = current as u32;
+        for (index, migration) in MIGRATIONS.iter().enumerate() {
+            debug_assert_eq!(
+                migration.version,
+                index as u32 + 1,
+                "migrations are numbered from 1 without gaps"
+            );
+            if migration.version <= current {
+                continue;
+            }
+            let tx = conn.unchecked_transaction().map_err(db_error)?;
+            tx.execute_batch(migration.sql)
+                .map_err(|e| PortError::Store(format!("migration {}: {e}", migration.version)))?;
+            if let Some(backfill) = migration.backfill {
+                backfill(self, &tx)?;
+            }
+            tx.pragma_update(None, "user_version", i64::from(migration.version))
+                .map_err(db_error)?;
+            tx.commit().map_err(db_error)?;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 pub(crate) fn db_error(e: rusqlite::Error) -> PortError {
