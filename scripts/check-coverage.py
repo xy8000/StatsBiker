@@ -7,9 +7,10 @@ records per file set and for the total, lists the worst files so a gap is
 actionable, and exits non-zero when the total line coverage is below the
 minimum (default 80.0 %, `--min 80`).
 
-No external service, no token: the gate is this script in the `coverage` job of
-.github/workflows/ci.yml. The rejected external-service routes were PR #128
-(Codecov) and PR #129 (SonarCloud coverage).
+The gate is this script in the `coverage` job of .github/workflows/ci.yml: no
+external service decides pass/fail. (Coveralls receives the same lcov reports
+afterwards for reporting only; the rejected gating routes were PR #128 Codecov
+and PR #129 SonarCloud coverage.)
 
 Rules (explicit and minimal):
 

@@ -293,9 +293,8 @@ architecture note is [ADR-0017](docs/architecture/adr/0017-workout-template-file
 
 ## Coverage
 
-The **80 % line coverage** gate runs inside GitHub Actions — no external
-service, no upload, no token. The `coverage` job of
-[`.github/workflows/ci.yml`](.github/workflows/ci.yml) measures the Rust
+The **80 % line coverage** gate runs inside GitHub Actions itself. The
+`coverage` job of [`.github/workflows/ci.yml`](.github/workflows/ci.yml) measures the Rust
 workspace and the UI, then
 [`scripts/check-coverage.py`](scripts/check-coverage.py) sums the `LH`/`LF`
 line records of both LCOV reports and **fails the job below 80.0 % total line
@@ -319,9 +318,16 @@ coverage** (worst files are printed so the gap is actionable):
   `python3 scripts/check-coverage.py --min 80 lcov-rust.info ui/coverage/lcov.info`
   (`--self-test` plants the fixtures). The gate is repeated in the `design`
   job's self-test.
+- **Reporting:** the same job uploads both gated LCOV reports to
+  [Coveralls](https://coveralls.io/) (`coverallsapp/github-action@v2`,
+  `files: lcov-rust.info ui/coverage/lcov.info`) for history, dashboards and
+  PR comments. Coveralls is the reporting side only — the hard **80 % gate**
+  is the `check-coverage.py` step before it, and the public repo needs no
+  `COVERALLS_REPO_TOKEN` secret (the action uses the built-in
+  `GITHUB_TOKEN`).
 - **Rejected routes:** PRs #128 (Codecov) and #129 (SonarCloud coverage) were
-  closed — coverage lives in the workflow itself. SonarCloud's automatic
-  analysis stays as it is; it is not used for coverage.
+  closed — the coverage gate lives in the workflow itself. SonarCloud's
+  automatic analysis stays as it is; it is not used for coverage.
 
 ## Deliberately out of scope
 
