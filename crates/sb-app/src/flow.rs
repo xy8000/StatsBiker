@@ -32,7 +32,7 @@
 
 use sb_domain::{
     Block, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, DeviceState, DomainError,
-    ErgPolicy, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Fault, FaultClass, FaultContext,
+    EndedBy, ErgPolicy, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Fault, FaultClass, FaultContext,
     FaultDetection, FaultEvent, FtpScale, InterventionKind, Metric, Millis, Notice,
     NoticeAcknowledgedBy, NoticeAction, NoticeBook, NoticeLogEntry, NoticePhase, NoticeSeverity,
     NoticeSpec, PauseEvent, Plan, RESISTANCE_DEFAULT_PERCENT, RESUME_LEAD_IN, ReconnectAttempt,
@@ -56,6 +56,7 @@ use crate::live::{
 };
 use crate::notices::NoticeView;
 use crate::pairing::{Paired, pair_registered};
+use crate::recovery::{RecoveredRide, recover_unfinished_ride};
 use crate::session::{RideCore, TargetWriteOutcome};
 use crate::signals::{RideSignal, SignalTick, SignalTracker};
 
@@ -268,8 +269,14 @@ struct SelectedWorkout {
 /// connection log run exactly as in a planned workout.
 struct RunningWorkout {
     ride: RideCore,
-    /// The executed plan; `None` on a free ride.
+    /// The executed plan; `None` on a free ride and on a ride resumed after a
+    /// restart (BE-27: the stored record carries no plan, so the continuation
+    /// records without re-executing the intervals).
     plan: Option<Plan>,
+    /// True for a free ride (WKT-26, BE-22): the snapshot's free-ride shape,
+    /// no plan, SIM with manual resistance. A resumed planned ride keeps the
+    /// header's flag (`false`) even though its `plan` is `None`.
+    free_ride: bool,
     scale: FtpScale,
     /// A confirmed FTP edit that has not taken effect yet (WKT-16, NFR-33, BE-26).
     /// While a planned workout runs, the new base FTP applies **from the next
@@ -327,9 +334,12 @@ struct RunningWorkout {
 }
 
 impl RunningWorkout {
-    /// Whether this ride is a free ride (WKT-26, BE-22): no plan.
+    /// Whether this ride is a free ride (WKT-26, BE-22): no plan, SIM with
+    /// manual resistance. Read from the field, not from `plan.is_none()`: a
+    /// ride resumed after a restart has no plan in memory either (BE-27) but
+    /// is not a free ride.
     fn is_free_ride(&self) -> bool {
-        self.plan.is_none()
+        self.free_ride
     }
 
     /// Let a confirmed FTP edit take over (WKT-16, NFR-33, BE-26): re-base the
@@ -750,6 +760,12 @@ pub struct SessionHost {
     state: SessionState,
     selected: Option<SelectedWorkout>,
     running: Option<RunningWorkout>,
+    /// The ride a crash or kill left unfinished (DATA-01, BE-27), recovered
+    /// from the store. `Some` from `recover` until the athlete resolves it:
+    /// `resume_unfinished_ride` continues the same ride id, `start_fresh`
+    /// finalises it. While it is `Some`, `go` and `start_free_ride` refuse —
+    /// no second ride is created beside an unfinished one.
+    recovered: Option<RecoveredRide>,
     erg_policy: ErgPolicy,
     /// Whether control writes may reach a device (DEV-01, DEV-05).
     control_writes: ControlWrites,
@@ -841,6 +857,7 @@ impl SessionHost {
             state: SessionState::Idle,
             selected: None,
             running: None,
+            recovered: None,
             erg_policy: ErgPolicy::default(),
             control_writes: ControlWrites::Writable,
             simulation_supported: true,
@@ -1643,6 +1660,190 @@ impl SessionHost {
         ))
     }
 
+    // --- Recovery of an unfinished ride (DATA-01, BE-27) -------------------
+
+    /// Recover the ride a crash, kill or power cut left unfinished, if the
+    /// store holds one. The shell calls this once at app start. It records the
+    /// restart gap(s) (see [`recover_unfinished_ride`]) and keeps the ride
+    /// offered — `Resume` continues it, `Start fresh` finalises it — so
+    /// `go` / `start_free_ride` refuse while it waits. Idempotent: a second
+    /// call returns the already recovered ride and writes nothing; a host that
+    /// is not idle has nothing to recover (`None`).
+    pub fn recover(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+    ) -> Result<Option<RecoveredRide>, AppError> {
+        if self.recovered.is_some() {
+            return Ok(self.recovered.clone());
+        }
+        if self.state != SessionState::Idle {
+            return Ok(None);
+        }
+        let recovered = recover_unfinished_ride(ports)?;
+        self.recovered = recovered.clone();
+        Ok(recovered)
+    }
+
+    /// The ride a crash left unfinished, if it is still waiting: the home
+    /// screen's `unfinishedRideId` with `Resume` / `Start fresh` (BE-27).
+    pub fn unfinished_ride(&self) -> Option<&RecoveredRide> {
+        self.recovered.as_ref()
+    }
+
+    /// The unfinished ride's id, `None` when there is none or it was resolved.
+    pub fn unfinished_ride_id(&self) -> Option<&RideId> {
+        self.recovered.as_ref().map(|recovered| &recovered.ride_id)
+    }
+
+    /// Carry a recovered unfinished ride into a rebuilt host: the shell
+    /// rebuilds its host after a settings write or a finish, and the offer
+    /// must survive that (BE-27).
+    pub fn with_unfinished_ride(mut self, recovered: Option<RecoveredRide>) -> Self {
+        self.recovered = recovered;
+        self
+    }
+
+    /// `Resume` (DATA-01, BE-27): continue the unfinished ride — the same ride
+    /// id, the same stored record, the same sample sequence. The recovered
+    /// samples rebuild the ride log, the ride clock continues at the restart
+    /// time (after the `app_restart` gap, which stays on record), and the
+    /// recording carries on exactly as before the crash.
+    ///
+    /// The stored record holds no plan and no template id, so the resumed
+    /// session records without re-executing intervals: no target is written
+    /// for a planned ride, while a free ride re-arms its SIM session with one
+    /// release like its first start. `pause` / `resume` still freeze the clock
+    /// and run the lead-in; nothing is stepped down when no target is in
+    /// force. Refused with [`AppError::NoUnfinishedRide`] when nothing waits
+    /// and with [`AppError::WrongSessionState`] while a ride is already
+    /// running.
+    pub fn resume_unfinished_ride(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+    ) -> Result<SessionSnapshot, AppError> {
+        let Some(recovered) = self.recovered.clone() else {
+            return Err(AppError::NoUnfinishedRide);
+        };
+        if self.state == SessionState::Running {
+            return Err(wrong_state(self.state, "resume the unfinished ride"));
+        }
+        let record = ports.log.read_record(&recovered.ride_id)?.ok_or_else(|| {
+            AppError::Port(sb_ports::PortError::Store(format!(
+                "ride {} is not stored",
+                recovered.ride_id
+            )))
+        })?;
+        let header = record.header.clone();
+        // The ride's own scale snapshot (DATA-13): base FTP and stored start
+        // scale from the header, the ride's step count `d` from its last
+        // recorded ScaleStep.
+        let mut scale = FtpScale::starting_at(header.base_ftp_w, header.start_scale_n);
+        let steps = record
+            .interventions
+            .iter()
+            .rev()
+            .find_map(|intervention| match intervention.kind {
+                InterventionKind::ScaleStep { step_count, .. } => Some(step_count),
+                _ => None,
+            })
+            .unwrap_or(0);
+        if steps != 0 {
+            let _ = scale.step(steps);
+        }
+        let mut ride = RideCore::continue_after(
+            ports.clock,
+            recovered.ride_id.clone(),
+            header.start_mode,
+            &record.samples,
+            &record.gaps,
+            Millis::from_millis(recovered.restart_at_ms),
+        )?;
+        if let Some(reason) = self.control_writes.read_only_reason() {
+            ride = ride.read_only(reason);
+        }
+        if header.free_ride && self.control_writes.accepts_writes() {
+            // A free ride keeps its SIM session (WKT-26): one release re-arms
+            // the trainer's simulation mode, exactly like its first start.
+            ride.start_free_sim(ports.trainer)?;
+        }
+        let audio_notice = self.settings.audio_notice;
+        self.selected = None;
+        self.running = Some(RunningWorkout {
+            ride,
+            plan: None,
+            free_ride: header.free_ride,
+            scale,
+            pending_base_ftp: None,
+            block_index: 0,
+            block_started_at_ms: 0,
+            signal_tracker: SignalTracker::new(),
+            last_executed: None,
+            last_written: None,
+            workout_id: None,
+            name: None,
+            description: None,
+            start_mode: header.start_mode,
+            start_mode_source: header.start_mode_source,
+            resistance_level: None,
+            repeat: None,
+            notice_book: NoticeBook::new(),
+            fault_cursor: 0,
+            open_detection: None,
+            audio_notice,
+            pending_signals: Vec::new(),
+            reconnect: ReconnectLadder::new(),
+            reconnect_device: None,
+            reconnect_attempts: Vec::new(),
+        });
+        self.state = SessionState::Running;
+        self.recovered = None;
+        self.connection_log.clear();
+        self.connection_persisted = 0;
+        self.connection_cursors =
+            ConnectionCursors::at_ride_start(self.devices.transitions().len());
+        let snapshot = self.snapshot(ports);
+        self.sync_connection_log(ports)?;
+        Ok(snapshot)
+    }
+
+    /// `Start fresh` (DATA-01, BE-27): finalise the unfinished ride now so the
+    /// next `go` / `start_free_ride` mints a new ride id. The ride ends where
+    /// the app came back: one `EndedBy(athlete)` mark at the restart moment is
+    /// appended when the record carries none (the restart gap then lies
+    /// inside the ride), and `finalise` records the finalisation once. A
+    /// repeat `finalise` at the store returns the same value; the host forgets
+    /// the recovered ride, so a second `start_fresh` is
+    /// [`AppError::NoUnfinishedRide`].
+    pub fn start_fresh(&mut self, ports: &mut SessionPorts<'_>) -> Result<Finalised, AppError> {
+        let Some(recovered) = self.recovered.clone() else {
+            return Err(AppError::NoUnfinishedRide);
+        };
+        let record = ports.log.read_record(&recovered.ride_id)?.ok_or_else(|| {
+            AppError::Port(sb_ports::PortError::Store(format!(
+                "ride {} is not stored",
+                recovered.ride_id
+            )))
+        })?;
+        let already_ended = record
+            .interventions
+            .iter()
+            .any(|intervention| matches!(intervention.kind, InterventionKind::EndedBy(_)));
+        if !already_ended {
+            let last_sample_at_ms = record.samples.last().map_or(0, |s| s.at.as_millis());
+            let at = Millis::from_millis(recovered.restart_at_ms.max(last_sample_at_ms));
+            let block_index = record
+                .interventions
+                .last()
+                .map_or(0, |intervention| intervention.block_index);
+            let ended =
+                RideIntervention::new(at, block_index, InterventionKind::EndedBy(EndedBy::Athlete));
+            ports.log.append_intervention(&recovered.ride_id, &ended)?;
+        }
+        let finalised = ports.log.finalise(&recovered.ride_id)?;
+        self.recovered = None;
+        Ok(finalised)
+    }
+
     /// Use case 2a — choose a workout and build the session plan. Tap 2 of
     /// PLT-15 moves `Idle -> Selected`; choosing another entry while selected
     /// replaces the plan.
@@ -1707,6 +1908,13 @@ impl SessionHost {
         ports: &mut SessionPorts<'_>,
         override_mode: Option<ControlMode>,
     ) -> Result<SessionSnapshot, AppError> {
+        if let Some(recovered) = &self.recovered {
+            // DATA-01, BE-27: one unfinished ride at a time — a new ride is
+            // never created beside the recovered one.
+            return Err(AppError::UnfinishedRide(
+                recovered.ride_id.as_str().to_owned(),
+            ));
+        }
         let carried = self.settings.control_mode;
         let audio_notice = self.settings.audio_notice;
         let (start_mode, start_mode_source) = match override_mode {
@@ -1799,6 +2007,7 @@ impl SessionHost {
                 self.running = Some(RunningWorkout {
                     ride,
                     plan: Some(selected.plan),
+                    free_ride: false,
                     scale: selected.scale,
                     pending_base_ftp: None,
                     block_index: 0,
@@ -1871,6 +2080,13 @@ impl SessionHost {
         if self.state == SessionState::Running {
             return Err(wrong_state(self.state, "start a free ride"));
         }
+        if let Some(recovered) = &self.recovered {
+            // DATA-01, BE-27: the unfinished ride waits for Resume or Start
+            // fresh; a free ride is no second ride beside it.
+            return Err(AppError::UnfinishedRide(
+                recovered.ride_id.as_str().to_owned(),
+            ));
+        }
         let ride_id = RideId::new(format!("ride-{}", ports.clock.epoch_millis()))?;
         let mut ride = RideCore::open_with_mode(ports.clock, ride_id, ControlMode::Sim);
         if let Some(reason) = self.control_writes.read_only_reason() {
@@ -1903,6 +2119,7 @@ impl SessionHost {
         self.running = Some(RunningWorkout {
             ride,
             plan: None,
+            free_ride: true,
             scale,
             pending_base_ftp: None,
             block_index: 0,
@@ -2075,7 +2292,9 @@ impl SessionHost {
                     erg_regulates_on,
                 );
                 let target_w = running.momentary_target_at(ride_time);
-                let planned = !running.is_free_ride();
+                // A plan in memory is what has blocks and a scale to step; a
+                // free ride and a resumed continuation (BE-27) have none.
+                let planned = running.plan.is_some();
                 SessionSnapshot {
                     state: SessionState::Running,
                     workout_id: running.workout_id.clone(),
@@ -2163,7 +2382,10 @@ impl SessionHost {
         };
         let was_paused = running.ride.is_paused();
         let applied = running.ride.pause(ports.trainer, ports.clock)?;
-        if running.ride.mode() == ControlMode::Erg && running.ride.control_enabled() {
+        if running.ride.mode() == ControlMode::Erg
+            && running.ride.control_enabled()
+            && running.ride.setpoint().target().is_some()
+        {
             running.last_written = Some(applied);
         }
         if !was_paused {
@@ -2189,7 +2411,10 @@ impl SessionHost {
             return Err(wrong_state(state, "resume"));
         };
         let resumed = running.ride.resume(ports.trainer, ports.clock)?;
-        if running.ride.mode() == ControlMode::Erg && running.ride.control_enabled() {
+        if running.ride.mode() == ControlMode::Erg
+            && running.ride.control_enabled()
+            && running.ride.setpoint().target().is_some()
+        {
             running.last_written = Some(resumed.target);
         }
         if running.plan.is_some() {

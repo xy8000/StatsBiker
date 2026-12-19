@@ -65,6 +65,8 @@ fn main() {
             sb_shell_laptop::commands::set_ftp,
             sb_shell_laptop::commands::set_source_priority,
             sb_shell_laptop::commands::set_device_role,
+            sb_shell_laptop::commands::resume_unfinished_ride,
+            sb_shell_laptop::commands::start_fresh,
         ])
         .run(tauri::generate_context!())
         .expect("run StatsBiker");

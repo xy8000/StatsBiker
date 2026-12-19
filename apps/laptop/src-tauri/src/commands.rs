@@ -156,6 +156,25 @@ pub fn ride_summary(state: State<'_, AppState>) -> Result<SummaryDto, ErrorDto> 
     state.0.ride_summary()
 }
 
+/// Continue the ride a crash or kill left unfinished (DATA-01, BE-27): the
+/// home banner's `Resume`. The JS payload is `{ rideId }` (Tauri maps it to
+/// `ride_id`); the answer is the running snapshot of the same ride id.
+#[tauri::command]
+pub fn resume_unfinished_ride(
+    state: State<'_, AppState>,
+    ride_id: String,
+) -> Result<SessionStateDto, ErrorDto> {
+    state.0.resume_unfinished_ride(&ride_id)
+}
+
+/// Finalise the ride a crash or kill left unfinished and let the next ride
+/// start new (DATA-01, BE-27): the home banner's `Start fresh`. Answers with
+/// the summary recomputed from the stored record.
+#[tauri::command]
+pub fn start_fresh(state: State<'_, AppState>) -> Result<SummaryDto, ErrorDto> {
+    state.0.start_fresh()
+}
+
 #[tauri::command]
 pub fn save_settings(
     state: State<'_, AppState>,

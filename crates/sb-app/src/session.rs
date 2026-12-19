@@ -102,6 +102,11 @@ pub struct RideCore {
     setpoint: SetpointMachine,
     pause: Pause,
     started_at_mono: u64,
+    /// Ride-relative time at which this session's clock starts (0 for a fresh
+    /// ride). A ride resumed after a restart (BE-27) continues at the ride
+    /// time the app came back, so the ride clock never restarts at zero and
+    /// its samples keep following the last committed one.
+    time_base_ms: i64,
     /// Set while paused and through the 5 s resume lead-in: the ride clock
     /// stands still (LIVE-12). Holds the ride time it stopped at and the
     /// monotonic reading the pause started at, so the clear can shift the
@@ -150,6 +155,7 @@ impl RideCore {
             setpoint: SetpointMachine::new(),
             pause: Pause::new(),
             started_at_mono: clock.monotonic_millis(),
+            time_base_ms: 0,
             frozen_at: None,
             mode,
             retry_due: None,
@@ -159,6 +165,42 @@ impl RideCore {
             gaps: GapTracker::new(),
             gap_records: Vec::new(),
         }
+    }
+
+    /// Continue a stored ride after a restart (DATA-01, BE-27): the recovered
+    /// samples rebuild the in-memory log so the next append follows the last
+    /// committed sequence and timestamp, `gaps` are the gap marks already on
+    /// record (the restart gap included) and `ride_time` is the ride-relative
+    /// time the app came back — the clock starts there, not at zero, and never
+    /// goes backwards behind the last committed sample.
+    ///
+    /// The gap tracker starts fresh: the silence between the last sample and
+    /// the restart is already on record as an `app_restart` gap, so the first
+    /// resumed sample must not close a second one.
+    pub fn continue_after(
+        clock: &dyn ClockPort,
+        ride: RideId,
+        mode: ControlMode,
+        samples: &[Sample],
+        stored_gaps: &[RideGap],
+        ride_time: Millis,
+    ) -> Result<Self, AppError> {
+        let log = RideLog::restore(ride, samples)?;
+        Ok(Self {
+            ride: log,
+            setpoint: SetpointMachine::new(),
+            pause: Pause::new(),
+            started_at_mono: clock.monotonic_millis(),
+            time_base_ms: ride_time.as_millis().max(0),
+            frozen_at: None,
+            mode,
+            retry_due: None,
+            monitor: FaultMonitor::new(),
+            control_ready: false,
+            read_only_reason: None,
+            gaps: GapTracker::new(),
+            gap_records: stored_gaps.to_vec(),
+        })
     }
 
     /// Make this a record-only ride (DEV-01, BE-14): the trainer is read-only,
@@ -328,7 +370,10 @@ impl RideCore {
         let elapsed = clock
             .monotonic_millis()
             .saturating_sub(self.started_at_mono);
-        Millis::from_millis(elapsed as i64)
+        Millis::from_millis(
+            self.time_base_ms
+                .saturating_add(i64::try_from(elapsed).unwrap_or(i64::MAX)),
+        )
     }
 
     pub fn setpoint(&self) -> &SetpointMachine {
@@ -690,12 +735,17 @@ impl RideCore {
             }
             return Ok(paused.applied);
         }
-        let current = match self.setpoint.target() {
-            Some(target) => target,
-            // A free ride in SIM has no target at all (WKT-26): the clock
-            // freezes and prompts are suppressed with nothing to step down.
-            None if self.mode != ControlMode::Erg => Watt::saturating(0),
-            None => return Err(sb_domain::DomainError::NoActiveTarget.into()),
+        let Some(current) = self.setpoint.target() else {
+            // No target in force at all — a free ride in SIM (WKT-26) or a
+            // resumed recording continuation after a restart (BE-27): the
+            // clock freezes and prompts are suppressed with nothing to step
+            // down and nothing to write.
+            let paused = self.pause.on_pause(Watt::saturating(0));
+            if self.frozen_at.is_none() {
+                let frozen = self.ride_time(clock);
+                self.frozen_at = Some((frozen, clock.monotonic_millis()));
+            }
+            return Ok(paused.applied);
         };
         let mut pause = self.pause.clone();
         let paused = pause.on_pause(current);
@@ -748,9 +798,13 @@ impl RideCore {
         let now = clock.monotonic_millis();
         let mut pause = self.pause.clone();
         let resume = pause.on_resume(Millis::from_millis(now as i64))?;
-        if self.read_only_reason.is_some() || self.mode != ControlMode::Erg {
-            // Record-only / SIM: the lead-in starts on the monotonic clock and
-            // no setpoint is written.
+        if self.read_only_reason.is_some()
+            || self.mode != ControlMode::Erg
+            || self.setpoint.target().is_none()
+        {
+            // Record-only, SIM or a resumed continuation with no target in
+            // force (BE-27): the lead-in starts on the monotonic clock and no
+            // setpoint is written.
             self.pause = pause;
             return Ok(resume);
         }

@@ -43,11 +43,13 @@ import {
   pause,
   reopenNotice,
   resume,
+  resumeUnfinishedRide,
   rideSummary,
   sessionState,
   setControlMode,
   setTransport,
   startFreeRide,
+  startFresh,
   stepScale,
   toErrorDto,
   type ErrorDto,
@@ -640,6 +642,51 @@ export class SbAppShell extends SbElement {
   }
 
   /**
+   * Resume on the unfinished-ride banner (DATA-01, BE-27): `resume_unfinished
+   * _ride` continues the ride a crash left behind — the same ride id — and
+   * answers with the running snapshot, which seeds the 04 Workout screen
+   * exactly like GO.
+   */
+  private async runResumeUnfinishedRide(rideId: string): Promise<void> {
+    if (this.#commandBusy) return;
+    const token = this.#bootToken;
+    this.#commandBusy = true;
+    try {
+      const snapshot = await resumeUnfinishedRide(rideId);
+      if (token !== this.#bootToken || !this.#connected) return;
+      this.navigate("workout");
+      await Promise.resolve();
+      if (token === this.#bootToken && this.#mounted === "workout") {
+        SCREENS.workout.update(snapshot);
+      }
+    } catch (error: unknown) {
+      if (token === this.#bootToken) this.#fail(token, toErrorDto(error));
+    } finally {
+      this.#commandBusy = false;
+    }
+  }
+
+  /**
+   * Start fresh on the unfinished-ride banner (DATA-01, BE-27):
+   * `start_fresh` finalises the recovered ride before anything new can be
+   * minted; the chooser then opens, as the Home action's route asks.
+   */
+  private async runStartFresh(): Promise<void> {
+    if (this.#commandBusy) return;
+    const token = this.#bootToken;
+    this.#commandBusy = true;
+    try {
+      await startFresh();
+      if (token !== this.#bootToken || !this.#connected) return;
+      this.navigate("choose");
+    } catch (error: unknown) {
+      if (token === this.#bootToken) this.#fail(token, toErrorDto(error));
+    } finally {
+      this.#commandBusy = false;
+    }
+  }
+
+  /**
    * Run one ride-state command (`pause`, `resume`, `next_block`, `step_scale`,
    * `reopen_notice`) and hand its snapshot straight to the mounted workout
    * screen; the poll keeps running and its next answer agrees with the
@@ -781,7 +828,7 @@ export class SbAppShell extends SbElement {
   private readonly onAction = (event: Event): void => {
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== "object" || detail === null) return;
-    const { name, route, item, controlMode, mode, delta, noticeId } = detail as {
+    const { name, route, item, controlMode, mode, delta, noticeId, rideId } = detail as {
       name?: unknown;
       route?: unknown;
       item?: unknown;
@@ -789,7 +836,12 @@ export class SbAppShell extends SbElement {
       mode?: unknown;
       delta?: unknown;
       noticeId?: unknown;
+      rideId?: unknown;
     };
+    // The home banner's unfinished ride (DATA-01, BE-27): `Resume` carries
+    // the ride id it offers; the pause-resume action of the ride screen
+    // carries none, so this interception never swallows it.
+    const unfinishedRideId = typeof rideId === "string" ? rideId : null;
 
     // ---- the BE-06 command surface (UI-22) --------------------------------
     // The screens are pure presenters: they emit `sb-action` and the shell,
@@ -810,6 +862,24 @@ export class SbAppShell extends SbElement {
       // with no plan and the workout route renders its snapshot — the Home
       // action's `route: "workout"` is not followed without the command.
       void this.runStartFreeRide();
+      return;
+    }
+    if (
+      this.#error === null &&
+      name === Home.HOME_ACTIONS.resume &&
+      unfinishedRideId !== null
+    ) {
+      // Resume on the unfinished-ride banner (DATA-01, BE-27): `resume_
+      // unfinished_ride` continues the same ride id; the workout route
+      // renders the running snapshot it answers.
+      void this.runResumeUnfinishedRide(unfinishedRideId);
+      return;
+    }
+    if (this.#error === null && name === Home.HOME_ACTIONS.startFresh) {
+      // Start fresh on the unfinished-ride banner (DATA-01, BE-27):
+      // `start_fresh` finalises the recovered ride first, then the chooser
+      // opens — a new ride can only be minted after that.
+      void this.runStartFresh();
       return;
     }
     if (this.#error === null && this.#mounted === "workout") {

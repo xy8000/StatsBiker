@@ -76,6 +76,11 @@ function fixtureSet(session: unknown): Readonly<Record<string, unknown>> {
     // session shape (the harness does not advance state).
     start_free_ride: sessionStateFreeFixture,
     set_resistance: sessionStateFreeFixture,
+    // The crash-recovery commands (DATA-01, BE-27): Resume continues the
+    // set's session snapshot, Start fresh answers the finalised summary (the
+    // harness does not advance state).
+    resume_unfinished_ride: session,
+    start_fresh: summaryFixture,
     finish_ride: summaryFixture
   };
 }

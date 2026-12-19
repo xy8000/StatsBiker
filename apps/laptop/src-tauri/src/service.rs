@@ -268,12 +268,16 @@ impl ShellInner {
             _ => None,
         };
         let devices = self.host.devices().clone();
+        // BE-27: an unfinished ride the store recovered survives the rebuild
+        // (a settings write or a finish must not drop the Resume offer).
+        let recovered = self.host.unfinished_ride().cloned();
         let mut host = SessionHost::new(
             self.runtime.library.clone(),
             session_settings(&self.settings, &self.source_priority),
         )
         .with_preselection(preselection)
-        .with_devices(devices);
+        .with_devices(devices)
+        .with_unfinished_ride(recovered);
         if let Some(paired) = &self.paired {
             // Preserve the paired trainer's capabilities across the rebuild
             // (DEV-01, BE-14): a read-only trainer stays record-only.
@@ -412,6 +416,15 @@ impl Shell {
                 }
             }
         }
+        // DATA-01 (BE-27): a ride a crash or kill left unfinished is recovered
+        // before the first frame. Recovery reads the ride's last committed
+        // batch, records the silence to the restart as an `app_restart` gap
+        // and keeps the ride offered as `unfinishedRideId` until the athlete
+        // resumes it or starts fresh. Opening twice writes nothing twice.
+        {
+            let mut ports = session_ports(&mut runtime);
+            host.recover(&mut ports).map_err(|error| to_error(&error))?;
+        }
         let initial = {
             let mut ports = session_ports(&mut runtime);
             session_state(&host.snapshot(&mut ports))
@@ -527,14 +540,15 @@ impl Shell {
 
     // --- Read side ---------------------------------------------------------
 
-    /// `home_state` (PLT-15, §8.6, WKT-20, DEV-11, WKT-26): the pre-selected
-    /// workout (today's first planned entry, else the last workout ridden,
-    /// else the first template), the planned entries dated today from the
-    /// today-forward list (an entry whose template is gone stays listed with
-    /// `available: false`), the device lines of the registry (DEV-05, BE-15),
-    /// the free-ride entry and the settings facts. The unfinished-ride banner
-    /// arrives with BE-27; a free ride is offered whenever no ride runs
-    /// (WKT-26, BE-22).
+    /// `home_state` (PLT-15, §8.6, WKT-20, DEV-11, WKT-26, DATA-01): the
+    /// pre-selected workout (today's first planned entry, else the last workout
+    /// ridden, else the first template), the planned entries dated today from
+    /// the today-forward list (an entry whose template is gone stays listed
+    /// with `available: false`), the device lines of the registry (DEV-05,
+    /// BE-15), the unfinished-ride offer (`Resume` / `Start fresh`, BE-27) and
+    /// the settings facts. A free ride is offered whenever no ride runs and no
+    /// unfinished ride waits for its `Resume` / `Start fresh` decision (WKT-26,
+    /// BE-22).
     pub fn home_state(&self) -> Result<HomeDto, ErrorDto> {
         let mut inner = self.lock();
         let today = inner.today()?;
@@ -550,8 +564,12 @@ impl Shell {
             preselected_id: inner.host.preselect_id().map(|id| id.as_str().to_owned()),
             planned_today,
             devices: inner.device_lines(),
-            unfinished_ride_id: None,
-            can_free_ride: inner.host.state() != SessionState::Running,
+            unfinished_ride_id: inner
+                .host
+                .unfinished_ride_id()
+                .map(|id| id.as_str().to_owned()),
+            can_free_ride: inner.host.state() != SessionState::Running
+                && inner.host.unfinished_ride_id().is_none(),
             ftp_is_default: inner.settings.ftp_is_default,
         })
     }
@@ -754,6 +772,68 @@ impl Shell {
         self.tick
             .start(Arc::downgrade(&self.inner), Arc::clone(&self.published));
         Ok(published)
+    }
+
+    /// `resume_unfinished_ride` (DATA-01, BE-27): `Resume` on the home banner
+    /// continues the ride the store recovered — the same ride id, the same
+    /// stored record, the same sample sequence — publishes the running
+    /// snapshot and starts the 1 Hz tick thread, exactly like `go`. `ride_id`
+    /// must name the unfinished ride the shell recovered; any other id is
+    /// refused before anything is written or started.
+    pub fn resume_unfinished_ride(&self, ride_id: &str) -> Result<SessionStateDto, ErrorDto> {
+        let mut inner = self.lock();
+        match inner.host.unfinished_ride_id() {
+            Some(unfinished) if unfinished.as_str() == ride_id => {}
+            _ => {
+                return Err(message_error(format!(
+                    "ride {ride_id} is not the unfinished ride"
+                )));
+            }
+        }
+        let snapshot = {
+            let ShellInner {
+                runtime,
+                host,
+                ride_active,
+                ..
+            } = &mut *inner;
+            let mut ports = session_ports(runtime);
+            let snapshot = host
+                .resume_unfinished_ride(&mut ports)
+                .map_err(|error| to_error(&error))?;
+            *ride_active = true;
+            session_state(&snapshot)
+        };
+        drop(inner);
+        let published = self.publish(snapshot);
+        self.tick
+            .start(Arc::downgrade(&self.inner), Arc::clone(&self.published));
+        Ok(published)
+    }
+
+    /// `start_fresh` (DATA-01, BE-27): `Start fresh` finalises the ride the
+    /// store recovered — one `EndedBy(athlete)` mark at the restart moment
+    /// plus the finalisation marker — so the next `go` / `start_free_ride`
+    /// mints a new ride id, and answers with the summary recomputed from the
+    /// raw stored record (DATA-06). Refused when no unfinished ride waits.
+    pub fn start_fresh(&self) -> Result<SummaryDto, ErrorDto> {
+        let mut inner = self.lock();
+        let finalised = {
+            let ShellInner { runtime, host, .. } = &mut *inner;
+            let mut ports = session_ports(runtime);
+            host.start_fresh(&mut ports)
+                .map_err(|error| to_error(&error))?
+        };
+        let finished = FinishedRide {
+            ride: finalised.ride.clone(),
+            plan: None,
+            finalised: true,
+        };
+        let summary = inner
+            .summary_of(&finished)
+            .map_err(|error| to_error(&error))?;
+        inner.last_finished = Some(finished);
+        Ok(summary)
     }
 
     /// `start_free_ride` (WKT-26, BE-22): the Home entry's free ride — no
