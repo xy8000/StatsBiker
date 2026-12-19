@@ -86,4 +86,29 @@ pub enum DomainError {
     /// (WKT-20, BE-24).
     #[error("invalid calendar date {0:?} (expected YYYY-MM-DD)")]
     InvalidCalendarDate(String),
+
+    /// The stored plan snapshot of a ride has no block: an executed plan
+    /// always has at least one block (BE-29, WKT-02).
+    #[error("the executed plan snapshot has no block")]
+    EmptyPlanSnapshot,
+
+    /// A block of the plan snapshot claims a zero duration; every block
+    /// executes for a positive time (BE-29, WKT-02).
+    #[error("plan snapshot block {0} has zero duration")]
+    SnapshotZeroDuration(u32),
+
+    /// The snapshot blocks are not in ordinal order `0..n` (BE-29).
+    #[error("plan snapshot block {expected} carries ordinal {got}")]
+    SnapshotOrdinalMismatch { expected: u32, got: u32 },
+
+    /// The snapshot's total duration is not the sum of its block durations
+    /// (BE-29).
+    #[error("plan snapshot total {total_s} s is not the sum of its blocks {sum_s} s")]
+    SnapshotDurationMismatch { total_s: u32, sum_s: u32 },
+
+    /// The snapshot's checksum does not name the blocks it carries (BE-29,
+    /// WKT-10): a stored plan that no longer hashes to its own checksum is
+    /// corrupt, never silently executed.
+    #[error("the plan snapshot carries checksum {got} but its blocks hash to {expected}")]
+    SnapshotChecksumMismatch { expected: String, got: String },
 }

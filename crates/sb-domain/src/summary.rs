@@ -3,11 +3,14 @@
 //!
 //! Everything here is a pure function of the ride record of BE-03 — the
 //! header's athlete snapshot, the interventions and the raw samples — plus the
-//! plan the ride was ridden against (`None` on a free ride). No derived figure
-//! is stored anywhere: every number is recomputed from the raw log on demand
-//! (DATA-06), and every zone figure is classified against the ride's own FTP
-//! snapshot and scale (DATA-13, ANA-10), never against the athlete's current
-//! settings.
+//! executed plan the ride carries (`record.plan`, BE-29; `None` on a free ride
+//! and on a plan-less record, Q31 = a). A caller may still pass the plan it
+//! holds in memory (the shell does until BE-33 migrates it): the stored
+//! snapshot wins, and the argument is only consulted when the record carries
+//! none. No derived figure is stored anywhere: every number is recomputed from
+//! the raw log on demand (DATA-06), and every zone figure is classified against
+//! the ride's own FTP snapshot and scale (DATA-13, ANA-10), never against the
+//! athlete's current settings.
 //!
 //! # Conventions this module fixes
 //!
@@ -53,6 +56,7 @@
 use std::collections::BTreeMap;
 
 use crate::plan::{Plan, PlanChecksum};
+use crate::plan_snapshot::RidePlanSnapshot;
 use crate::record::{InterventionKind, RideDevice, RideHeader, RideIntervention, RideRecord};
 use crate::ride::{RideId, Sample};
 use crate::scale::FtpScale;
@@ -170,11 +174,17 @@ pub struct RideSummary {
 
 /// Compute the summary of a stored ride from its raw record (DATA-06).
 ///
-/// `plan` is the executed plan (its blocks give the interval table); a free
-/// ride passes `None` and gets no interval rows. The header's own `free_ride`
-/// flag (WKT-26, BE-22) marks a session with no plan: it has **no zone
+/// The executed plan comes from the record's own snapshot (`record.plan`,
+/// BE-29): its blocks give the interval table and its `workout_name` the
+/// ride's name. `plan` is the legacy caller-supplied plan the shell still
+/// holds until BE-33 migrates it: it is consulted **only when the record
+/// carries no snapshot**, and a record that carries one always summarises
+/// from it. A free ride passes no plan and has no snapshot; the header's own
+/// `free_ride` flag (WKT-26, BE-22) marks the session: it has **no zone
 /// distribution, no Sweet Spot line and no interval table**, so even a
-/// summary recomputed without the plan cannot invent zones for it.
+/// summary recomputed without the plan cannot invent zones for it. A record
+/// with `plan: None` (pre-v0.2, Q31 = a) yields no interval rows and no
+/// workout name and does not fail.
 /// `finalised` is the ride's DATA-02 state, which gates `Done` and `Quit` on
 /// screen and changes nothing about the figures (PLT-16).
 pub fn summarize_ride(record: &RideRecord, plan: Option<&Plan>, finalised: bool) -> RideSummary {
@@ -185,6 +195,10 @@ pub fn summarize_ride(record: &RideRecord, plan: Option<&Plan>, finalised: bool)
     let ended_at_epoch_ms =
         started_at_epoch_ms.saturating_add(u64::try_from(duration_ms.max(0)).unwrap_or(0));
     let timeline = ScaleTimeline::new(record);
+    // The stored snapshot is the source of truth (BE-29); the caller's plan
+    // is only a fallback for a record that carries none (until BE-33).
+    let caller_snapshot = plan.map(RidePlanSnapshot::from_plan);
+    let snapshot: Option<&RidePlanSnapshot> = record.plan.as_ref().or(caller_snapshot.as_ref());
 
     let power = readings(&record.samples, |sample| sample.power);
     let cadence = readings(&record.samples, |sample| sample.cadence_rpm);
@@ -204,14 +218,15 @@ pub fn summarize_ride(record: &RideRecord, plan: Option<&Plan>, finalised: bool)
     let intervals = if free_ride {
         Vec::new()
     } else {
-        plan.map(|plan| interval_rows(record, plan, &timeline, duration_ms))
+        snapshot
+            .map(|snapshot| interval_rows(record, snapshot, &timeline, duration_ms))
             .unwrap_or_default()
     };
     let graph = graph_of(&record.samples);
     let workout_name = if free_ride {
         None
     } else {
-        plan.map(|plan| plan.name.clone())
+        snapshot.map(|snapshot| snapshot.workout_name.clone())
     };
 
     RideSummary {
@@ -539,10 +554,10 @@ fn shares_permille(weights: &[u64; 7], total: u64) -> [u32; 7] {
     shares
 }
 
-/// The plan block windows on the ride clock: the plan's own durations, with a
-/// `NextBlock` intervention (its `block_index` is the destination) moving that
-/// block's start and every following block shifting with it.
-fn block_starts(plan: &Plan, interventions: &[RideIntervention]) -> Vec<i64> {
+/// The plan block windows on the ride clock: the snapshot's own durations,
+/// with a `NextBlock` intervention (its `block_index` is the destination)
+/// moving that block's start and every following block shifting with it.
+fn block_starts(plan: &RidePlanSnapshot, interventions: &[RideIntervention]) -> Vec<i64> {
     let mut starts = Vec::with_capacity(plan.blocks.len());
     let mut cursor = 0i64;
     for block in &plan.blocks {
@@ -576,7 +591,7 @@ fn block_starts(plan: &Plan, interventions: &[RideIntervention]) -> Vec<i64> {
 
 fn interval_rows(
     record: &RideRecord,
-    plan: &Plan,
+    plan: &RidePlanSnapshot,
     timeline: &ScaleTimeline<'_>,
     duration_ms: i64,
 ) -> Vec<IntervalSummary> {
@@ -626,7 +641,7 @@ fn interval_rows(
             .map(|resolved| resolved.average())
             .unwrap_or(Watt::ZERO);
         rows.push(IntervalSummary {
-            index: block.index,
+            index: usize::try_from(block.ordinal).unwrap_or(0),
             label: block.label.clone(),
             duration_s: block.duration_s,
             target_w,
@@ -1467,5 +1482,230 @@ mod tests {
         changed.samples[0].power = Some(watts(100));
         let recomputed = summarize_ride(&changed, None, true);
         assert_ne!(recomputed.avg_power_w, first.avg_power_w);
+    }
+
+    /// The record's own snapshot is what the summary is computed from
+    /// (BE-29): a plan → snapshot → summary gives exactly the interval rows
+    /// and workout name the in-memory plan did.
+    #[test]
+    fn a_stored_plan_snapshot_summarises_the_same_as_the_plan_in_memory() {
+        let plan = three_block_plan();
+        let mut samples = Vec::new();
+        for (second, seq) in (0..240u32).zip(1u64..) {
+            let (power, cadence, hr) = if second < 60 {
+                (100u16, 84u8, 118u8)
+            } else if second < 180 {
+                (180, 90, 148)
+            } else {
+                (100, 82, 121)
+            };
+            samples.push(sample(
+                seq,
+                i64::from(second) * 1_000,
+                Some(power),
+                Some(cadence),
+                Some(hr),
+            ));
+        }
+        let without = record(
+            header(200, 0).with_plan_checksum(plan.checksum()),
+            samples,
+            vec![ended_by(240_000)],
+        );
+        let snapshot = RidePlanSnapshot::from_plan(&plan);
+        assert_eq!(snapshot.validate(), Ok(()));
+        let mut stored = without.clone();
+        stored.plan = Some(snapshot);
+
+        // No plan passed in at all: everything comes from the record.
+        let from_record = summarize_ride(&stored, None, true);
+        let from_memory = summarize_ride(&without, Some(&plan), true);
+        assert_eq!(from_record, from_memory);
+        assert_eq!(from_record.workout_name.as_deref(), Some("Three blocks"));
+        assert_eq!(from_record.intervals.len(), 3);
+        assert_eq!(from_record.intervals[0].label, "Warm-up");
+        assert_eq!(from_record.intervals[0].duration_s, 60);
+        assert_eq!(from_record.intervals[0].target_w, watts(100));
+        assert_eq!(from_record.intervals[0].avg_power_w, Some(watts(100)));
+        assert_eq!(from_record.intervals[0].avg_cadence_rpm, Some(84));
+        assert_eq!(from_record.intervals[0].avg_heart_rate_bpm, Some(118));
+        assert_eq!(from_record.intervals[1].index, 1);
+        assert_eq!(from_record.intervals[1].label, "Sweet Spot 1");
+        assert_eq!(from_record.intervals[1].duration_s, 120);
+        assert_eq!(from_record.intervals[1].target_w, watts(180));
+        assert_eq!(from_record.intervals[1].avg_power_w, Some(watts(180)));
+        assert_eq!(from_record.intervals[2].label, "Cool-down");
+        assert_eq!(from_record.intervals[2].target_w, watts(100));
+        assert_eq!(from_record.plan_checksum, Some(plan.checksum()));
+    }
+
+    #[test]
+    fn the_stored_plan_snapshot_wins_over_a_caller_supplied_plan() {
+        let stored_plan = three_block_plan();
+        let other = build_plan(
+            &WorkoutTemplate::new(
+                WorkoutId::new("caller-plan").unwrap(),
+                "Caller plan",
+                "The plan the caller still holds in memory.",
+                false,
+                None,
+                vec![TemplatePart::Segment(Segment {
+                    kind: SegmentKind::Work,
+                    label: "Caller block".into(),
+                    duration_s: 30,
+                    target: TargetSpec::Power(Target::PercentFtp(70)),
+                    cadence_rpm: None,
+                })],
+            )
+            .unwrap(),
+            None,
+        )
+        .unwrap();
+        let mut record = steady_ride(
+            header(200, 0).with_plan_checksum(stored_plan.checksum()),
+            240,
+            150,
+            90,
+            None,
+        );
+        record.plan = Some(RidePlanSnapshot::from_plan(&stored_plan));
+
+        let summary = summarize_ride(&record, Some(&other), true);
+        assert_eq!(
+            summary.workout_name.as_deref(),
+            Some("Three blocks"),
+            "the record's snapshot names the ride, not the caller's argument"
+        );
+        assert_eq!(summary.intervals.len(), 3);
+        assert_eq!(summary.intervals[1].label, "Sweet Spot 1");
+        assert_eq!(summary.plan_checksum, Some(stored_plan.checksum()));
+    }
+
+    #[test]
+    fn a_plan_less_record_has_no_interval_rows_and_no_workout_name() {
+        // A pre-v0.2 ride (Q31 = a): no stored plan, no caller plan either.
+        let record = steady_ride(header(200, 0), 30, 150, 90, Some(130));
+        let summary = summarize_ride(&record, None, true);
+        assert!(summary.intervals.is_empty());
+        assert_eq!(summary.workout_name, None);
+        assert_eq!(summary.plan_checksum, None);
+        // The stats and zones are still computed from the raw log.
+        assert_eq!(summary.avg_power_w, Some(watts(150)));
+        assert_eq!(summary.zones.len(), 7);
+        assert_eq!(
+            summary.zones.iter().map(|zone| zone.seconds).sum::<u32>(),
+            30
+        );
+    }
+
+    #[test]
+    fn a_free_ride_has_no_plan_snapshot_and_no_intervals() {
+        let mut record = steady_ride(header(200, 0).with_free_ride(), 30, 150, 90, None);
+        assert_eq!(record.plan, None);
+        let summary = summarize_ride(&record, None, true);
+        assert!(summary.free_ride);
+        assert!(summary.intervals.is_empty());
+        assert_eq!(summary.workout_name, None);
+        // Even a snapshot handed to the summary on a free ride stays unused.
+        record.plan = Some(RidePlanSnapshot::from_plan(&three_block_plan()));
+        let summary = summarize_ride(&record, None, true);
+        assert!(summary.intervals.is_empty());
+        assert_eq!(summary.workout_name, None);
+    }
+
+    #[test]
+    fn the_stored_snapshot_keeps_the_scale_step_targets_and_next_block_windows() {
+        // Ramp + steady blocks stored as the snapshot; the ride steps the
+        // scale +10 % before block 1: the target in force is the ridden one.
+        let template = WorkoutTemplate::new(
+            WorkoutId::new("test-ramp").unwrap(),
+            "Ramp",
+            "A ramp and a percentage block.",
+            false,
+            None,
+            vec![
+                TemplatePart::Segment(Segment {
+                    kind: SegmentKind::Warmup,
+                    label: "Ramp".into(),
+                    duration_s: 60,
+                    target: TargetSpec::Ramp {
+                        from: Target::PercentFtp(50),
+                        to: Target::PercentFtp(75),
+                    },
+                    cadence_rpm: None,
+                }),
+                TemplatePart::Segment(Segment {
+                    kind: SegmentKind::Work,
+                    label: "Steady".into(),
+                    duration_s: 60,
+                    target: TargetSpec::Power(Target::PercentFtp(90)),
+                    cadence_rpm: None,
+                }),
+            ],
+        )
+        .unwrap();
+        let plan = build_plan(&template, None).unwrap();
+        let interventions = vec![
+            RideIntervention::new(
+                Millis::from_millis(60_000),
+                1,
+                InterventionKind::ScaleStep {
+                    step_count: 10,
+                    effective_ftp_w: watts(220),
+                },
+            ),
+            ended_by(120_000),
+        ];
+        let mut stepped = record(header(200, 0), Vec::new(), interventions);
+        stepped.plan = Some(RidePlanSnapshot::from_plan(&plan));
+        let summary = summarize_ride(&stepped, None, true);
+        assert_eq!(summary.intervals[0].target_w, watts(125));
+        assert_eq!(
+            summary.intervals[1].target_w,
+            watts(198),
+            "the stepped effective FTP 220 W applies to block 1"
+        );
+
+        // A NextBlock at 30 s moves block 1 forward: its window is
+        // [30 s, 150 s), block 2 follows at 150 s.
+        let next_block = vec![
+            RideIntervention::new(Millis::from_millis(30_000), 1, InterventionKind::NextBlock),
+            ended_by(180_000),
+        ];
+        let samples: Vec<Sample> = (0..180u32)
+            .map(|second| {
+                let power = if second < 30 {
+                    100
+                } else if second < 150 {
+                    180
+                } else {
+                    100
+                };
+                sample(
+                    u64::from(second) + 1,
+                    i64::from(second) * 1_000,
+                    Some(power),
+                    None,
+                    None,
+                )
+            })
+            .collect();
+        let mut shortened = record(header(200, 0), samples, next_block);
+        shortened.plan = Some(RidePlanSnapshot::from_plan(&three_block_plan()));
+        let summary = summarize_ride(&shortened, None, true);
+        assert_eq!(summary.intervals.len(), 3);
+        // Warm-up cut to 30 s: samples 0..29 s.
+        assert_eq!(summary.intervals[0].avg_power_w, Some(watts(100)));
+        // Block 1 runs 30 s..149 s (120 samples at 180 W).
+        assert_eq!(summary.intervals[1].avg_power_w, Some(watts(180)));
+        // Cool-down from 150 s to the ride's end: 30 samples at 100 W.
+        assert_eq!(summary.intervals[2].avg_power_w, Some(watts(100)));
+        let mut plain = shortened.clone();
+        plain.interventions = vec![ended_by(180_000)];
+        let without_next = summarize_ride(&plain, None, true);
+        assert_ne!(
+            without_next.intervals[1].avg_power_w, summary.intervals[1].avg_power_w,
+            "without the NextBlock block 1 runs 60 s..179 s and mixes both powers"
+        );
     }
 }
