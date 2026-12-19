@@ -173,12 +173,13 @@ of text, on a screen whose whole job is to let him look at the ride he just did.
 - Devices and sync collapse to a single 24-high text line under the facts
   (`Wahoo Kickr · Assioma pedals · Garmin HRM · synced 12:04`). **No gap list** — sensor
   gaps are recorded but never shown (2026-12-06).
-- Reached from L04's `Details ›`; `‹ Back` in the topbar returns.
+- Reached from L04's `Details ›` and from an `L12 History` row click (the row opens L11 for that ride); `‹ Back` in the topbar returns.
+- Q35 = b adds the five-band HR-zone time block under the snapshot line (`50–60 % … 90–100 %`, bpm range, stored time in neutral chips, no power-zone colour); it is the only zone display on L11. A merged ride opened from History names both sources on its `sources` line.
 
 ## L12 History
 
 - Table of rides: date, name, duration, avg W, NP-free, TSS-free — no invented metrics.
-- Row click opens L04 for that ride; empty state is a single line of text, no illustration.
+- Row click or Enter opens **L11 Ride details** for that ride (aligned on L11, 2026-12-19; L04 stays the post-ride summary); a merged row names both sources and opens the primary ride. Empty state is a single line of text, no illustration.
 - **Bands (2026-12-12).** Header bottom `17 264`, filter strip `16, 17 288` · 1152×40, table `264, 17 344`
   · 1152×376: **24 px** under the header, **16 px** between filter strip and table (was 0 and 0). The
   table moved down 40, so its header band starts at `17 344` and the six rows at `17 384 … 17 720`.

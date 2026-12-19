@@ -175,12 +175,13 @@ The states above stay as the design record; the v0.2 build differs from them her
   190×56 `menu-popover` board on 2026-12-13 — the board is deleted, not hidden. The two-slot bar is
   untouched; a fourth action would still need `bottom-bar-3` (114/114/114), which re-flows `Done` and
   stays ruled out.
-- **The phone sheet's `FORMAT` segment does not match its caption.** In all four phone states the
-  `segmented-3` reads `Off / Download / Two-way` with `Two-way` active, while the caption under it
-  says `FIT · primary` and the action says `Export FIT` — the control was cloned from the sync
-  sheet's mode segment. The laptop dialog correctly reads `FIT / TCX / CSV`. Not changed in this
-  pass (the states were re-staged, the sheet was not rebuilt); it needs the same `segmented-3`
-  content as the laptop dialog.
+- **The phone sheet's `FORMAT` segment — closed 2026-12-19.** The phone sheet now reads
+  `FIT / TCX / CSV` with `FIT` active and the `FIT · primary — laps carry target power, gaps stay
+  events` caption, matching the laptop dialog. Both clients state the native OS save dialog on the
+  choice state (`Native save dialog · 2026-12-02_0812_sweet-spot-3x10.fit`); the `Exporting` frames
+  are removed, the written state shows the full path chosen and a single `Done` (no `Share`, no
+  `Show in folder`), and the failed state keeps `Retry` / `Cancel` with the retry returning to the
+  choice state. See `fixes-2026-12-19-v02-gaps.md`.
 - `13 History` rows are hand-built boards, not `cmp / list-tile` instances, and the per-row `Export`
   text that sat in them (2026-12-10) is gone with the move to the detail; a future row master only
   has to absorb the row anatomy.
