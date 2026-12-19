@@ -417,6 +417,22 @@ describe("fixture transport", () => {
     expect(deleted.deletedAtEpochMs).toBeGreaterThan(0);
   });
 
+  it("keeps the retention policy the harness stored and answers the asked policy (UI-31)", async () => {
+    const transport = createFixtureTransport("default");
+    const saved = (await transport("save_retention_policy", { policy: "months6" })) as RetentionStateDto;
+    expect(saved.policy).toBe("months6");
+    expect(saved.preview).toEqual({ policy: "months6", rideCount: 2 });
+    const state = (await transport("retention_state")) as RetentionStateDto;
+    expect(state.policy).toBe("months6");
+    expect(state.preview).toEqual({ policy: "months6", rideCount: 2 });
+    const keep = (await transport("retention_preview", { policy: "keepForever" })) as RetentionPreviewDto;
+    expect(keep).toEqual({ policy: "keepForever", rideCount: 0 });
+    // Saving keepForever back resets the stored policy.
+    const reset = (await transport("save_retention_policy", { policy: "keepForever" })) as RetentionStateDto;
+    expect(reset.policy).toBe("keepForever");
+    expect(reset.preview.rideCount).toBe(0);
+  });
+
   it("rejects a command without a fixture as a non-retryable ErrorDto", async () => {
     const transport = createFixtureTransport("default");
     await expect(transport("no_such_command")).rejects.toEqual({

@@ -190,9 +190,44 @@ export function createFixtureTransport(name: string): Transport {
     throw new Error(`unknown fixture: ${name}`);
   }
   const table = FIXTURES[name];
+  // The retention session state (UI-31): the harness remembers the policy
+  // `save_retention_policy` stored so a route change and return still shows it,
+  // and answers `retention_preview` / `save_retention_policy` for the policy
+  // that was asked for (the fixture counts only the non-keepForever windows —
+  // the harness does not simulate calendar months).
+  let retentionPolicy: string =
+    String((table.retention_state as { policy?: unknown } | undefined)?.policy ?? "keepForever");
+  if (retentionPolicy !== "keepForever" && retentionPolicy !== "months12" && retentionPolicy !== "months6") {
+    retentionPolicy = "keepForever";
+  }
+  const previewFor = (policy: string) => {
+    const base = table.retention_preview as { rideCount?: number } | undefined;
+    const rideCount = policy === "keepForever" ? 0 : (base?.rideCount ?? 0);
+    return { policy, rideCount };
+  };
   return (command, args) => {
     if (command === "reopen_notice") {
       return Promise.resolve(reopenNoticeAnswer(table.session_state, args));
+    }
+    if (command === "retention_state") {
+      return Promise.resolve({
+        policy: retentionPolicy,
+        preview: previewFor(retentionPolicy)
+      });
+    }
+    if (command === "retention_preview") {
+      const asked = args?.policy;
+      const policy = asked === "months12" || asked === "months6" ? asked : "keepForever";
+      return Promise.resolve(previewFor(policy));
+    }
+    if (command === "save_retention_policy") {
+      const asked = args?.policy;
+      if (asked === "months12" || asked === "months6") retentionPolicy = asked;
+      else if (asked === "keepForever") retentionPolicy = "keepForever";
+      return Promise.resolve({
+        policy: retentionPolicy,
+        preview: previewFor(retentionPolicy)
+      });
     }
     if (!Object.prototype.hasOwnProperty.call(table, command)) {
       const error: ErrorDto = {

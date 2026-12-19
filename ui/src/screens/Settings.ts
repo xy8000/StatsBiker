@@ -27,6 +27,27 @@
 //     same band definition as L11's HR-zone time block, UI-27). An empty
 //     `hrZones` renders no row.
 //
+// UI-31 adds the `PRIVACY & DATA` retention block (DATA-09, Q29 = a,
+// Q30 = a, NFR-15) inside the same minimal route, on both compositions:
+//
+//   - `Retention` (SectionLabel `Privacy & data`): the three policy rows
+//     (`Keep raw forever · the default. Nothing is ever deleted.` / `12
+//     months` / `6 months`) as a radiogroup; picking a row re-reads
+//     `retention_preview { policy }`; the consequence line prints the count
+//     only (`N rides older than 12 months` — never bytes); `Apply retention`
+//     persists the selected policy through `save_retention_policy { policy }`
+//     and re-renders the stored `RetentionStateDto` (writing a policy deletes
+//     nothing, NFR-15); `Delete old rides…` is disabled while the preview
+//     count is 0 (`keepForever`: `0 rides · nothing to delete`);
+//   - the `Delete old rides…` confirmation is the contract `DialogShell` +
+//     `DialogDanger`: `Delete N rides?` names the count, the body is the
+//     2026-12-12 requirement wording `export in the ride detail first`,
+//     `Cancel` closes without a call, the destructive confirm calls
+//     `delete_ride { rideId, confirmed: true }` for the eligible rides (the
+//     core's oldest-first count, resolved from `ride_history all / oldest`)
+//     and then re-reads `retention_state`; no export, zip or file exists in
+//     the dialog (Q29 = a).
+//
 // Wide (>= 1200 px) is the L07 block inside the LaptopShell: the athlete
 // column is capped at the frame's 560 px, the zones table runs the 1152
 // column; the shell header carries `Settings` (no subtitle in v0.2). Compact
@@ -34,12 +55,15 @@
 // back to where settings was entered from).
 //
 // State lives in the module: `mount(root, ctx)` creates the element and reads
-// `athlete_settings` once; `update(dto)` accepts an AthleteSettingsDto the
-// shell or a test delivers; `unmount()` drops the element and ignores a late
-// answer.
+// `athlete_settings` + `retention_state` once; `update(dto)` accepts an
+// AthleteSettingsDto the shell or a test delivers; `unmount()` drops the
+// element and ignores a late answer.
 
 import "./Settings.css";
+import { ButtonPrimary } from "../components/ButtonPrimary";
 import { ButtonSecondary } from "../components/ButtonSecondary";
+import { DialogDanger } from "../components/DialogDanger";
+import { DialogShell } from "../components/DialogShell";
 import { EmptyState } from "../components/EmptyState";
 import {
   HrZoneRow,
@@ -54,13 +78,21 @@ import { Stepper } from "../components/Stepper";
 import { t } from "../copy/strings";
 import {
   athleteSettings,
+  deleteRide,
   estimateMaxHr,
+  retentionPreview,
+  retentionState,
+  rideHistory,
   saveMaxHr,
+  saveRetentionPolicy,
   saveSettings,
   toErrorDto,
   type AthleteSettingsDto,
   type ErrorDto,
-  type HeartRateZoneDto
+  type HeartRateZoneDto,
+  type RetentionPolicyDto,
+  type RetentionPreviewDto,
+  type RetentionStateDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
 import {
@@ -78,8 +110,68 @@ export const SETTINGS_ACTIONS = {
   ftpIncrease: "ftpIncrease",
   saveMaxHr: "saveMaxHr",
   estimateMaxHr: "estimateMaxHr",
+  applyRetention: "applyRetention",
+  deleteOld: "deleteOld",
+  deleteConfirm: "deleteOldConfirm",
+  deleteCancel: "deleteOldCancel",
   retry: "retry"
 } as const;
+
+/** The three DATA-09 retention policies in the drawn row order. */
+export const RETENTION_POLICIES: readonly RetentionPolicyDto[] = [
+  "keepForever",
+  "months12",
+  "months6"
+];
+
+/** The policy row label (`Keep raw forever` / `12 months` / `6 months`). */
+export function retentionPolicyLabel(policy: RetentionPolicyDto): string {
+  if (policy === "months12") return t("screens.settings.privacy.policy.months12");
+  if (policy === "months6") return t("screens.settings.privacy.policy.months6");
+  return t("screens.settings.privacy.policy.keepForever");
+}
+
+/**
+ * The caption under a policy row: only `Keep raw forever` carries one
+ * (`The default. Nothing is ever deleted.` — the drawn DSN-08 copy).
+ */
+export function retentionPolicyCaption(policy: RetentionPolicyDto): string {
+  return policy === "keepForever"
+    ? t("screens.settings.privacy.policy.keepForeverCaption")
+    : "";
+}
+
+/** `N rides older than 12 months` / `1 ride older than 6 months` — count only. */
+export function retentionConsequence(
+  policy: RetentionPolicyDto,
+  rideCount: number
+): string {
+  const count = Number.isFinite(rideCount) ? Math.max(0, Math.trunc(rideCount)) : 0;
+  const ride =
+    count === 1 ? t("screens.settings.privacy.ride.one") : t("screens.settings.privacy.ride.other");
+  if (policy === "keepForever") {
+    return `${count} ${ride}${t("screens.settings.privacy.join")}${t("screens.settings.privacy.nothingToDelete")}`;
+  }
+  const window =
+    policy === "months6"
+      ? t("screens.settings.privacy.olderThan6")
+      : t("screens.settings.privacy.olderThan12");
+  return `${count} ${ride} ${window}`;
+}
+
+/** `Delete N rides?` / `Delete 1 ride?` — the confirmation title. */
+export function retentionDialogTitle(rideCount: number): string {
+  const count = Math.max(0, Math.trunc(rideCount));
+  if (count === 1) return t("screens.settings.privacy.delete.title.one");
+  return `${t("screens.settings.privacy.delete.title.manyPrefix")}${count}${t("screens.settings.privacy.delete.title.manySuffix")}`;
+}
+
+/** `Delete N rides` / `Delete 1 ride` — the destructive confirm label. */
+export function retentionDialogPrimary(rideCount: number): string {
+  const count = Math.max(0, Math.trunc(rideCount));
+  if (count === 1) return t("screens.settings.privacy.delete.primary.one");
+  return `${t("screens.settings.privacy.delete.primary.manyPrefix")}${count}${t("screens.settings.privacy.delete.primary.manySuffix")}`;
+}
 
 /**
  * The FTP bounds of the wide stepper. RC-06's `AthleteSettingsDto` carries no
@@ -180,6 +272,21 @@ interface SettingsParts {
   zonesLabel: SectionLabel;
   zonesHost: HTMLDivElement;
   zonesEmpty: HTMLParagraphElement;
+  privacy: HTMLElement;
+  privacyLabel: SectionLabel;
+  retentionTitle: HTMLParagraphElement;
+  policyGroup: HTMLDivElement;
+  policyRows: HTMLButtonElement[];
+  policyLabels: HTMLSpanElement[];
+  policyCaptions: HTMLSpanElement[];
+  consequence: HTMLParagraphElement;
+  retentionRule: HTMLParagraphElement;
+  applyButton: ButtonPrimary;
+  deleteButton: ButtonSecondary;
+  retentionError: HTMLParagraphElement;
+  deleteShell: DialogShell;
+  deleteDialog: DialogDanger;
+  deleteError: HTMLParagraphElement;
   errorView: EmptyState;
 }
 
@@ -193,6 +300,18 @@ export class ScreenSettings extends SbElement {
   #saveToken = 0;
   #entryError: string | null = null;
   #entryToken = 0;
+  #retention: RetentionStateDto | null = null;
+  #selectedPolicy: RetentionPolicyDto = "keepForever";
+  #preview: RetentionPreviewDto | null = null;
+  #retentionError: string | null = null;
+  #previewToken = 0;
+  #applyBusy = false;
+  #applyToken = 0;
+  #deleteOpen = false;
+  #deleteCount = 0;
+  #deleteError: string | null = null;
+  #deleteBusy = false;
+  #deleteToken = 0;
 
   /** Called when the error state's Retry action is pressed (set by mount). */
   retry: (() => void) | null = null;
@@ -203,6 +322,7 @@ export class ScreenSettings extends SbElement {
   constructor() {
     super();
     this.addEventListener("sb-action", this.onAction);
+    this.addEventListener("click", this.onClick);
   }
 
   /** The AthleteSettingsDto the screen renders, or null while the read is in flight. */
@@ -219,6 +339,47 @@ export class ScreenSettings extends SbElement {
     this.#saveError = null;
     this.#entryError = null;
     this.requestRender();
+  }
+
+  /** The stored retention state the privacy block renders, or null while unloaded. */
+  get retention(): RetentionStateDto | null {
+    return this.#retention;
+  }
+
+  set retention(value: RetentionStateDto | null) {
+    this.#retention = value;
+    if (value !== null) {
+      this.#selectedPolicy = value.policy;
+      this.#preview = value.preview;
+      this.#retentionError = null;
+      this.#previewToken += 1;
+    }
+    this.requestRender();
+  }
+
+  /** The policy row currently selected (pending until `Apply retention`). */
+  get selectedPolicy(): RetentionPolicyDto {
+    return this.#selectedPolicy;
+  }
+
+  /** The consequence preview of the selected policy, or null while it loads. */
+  get preview(): RetentionPreviewDto | null {
+    return this.#preview;
+  }
+
+  /** True while the `Delete N rides?` confirmation is open. */
+  get deleteDialogOpen(): boolean {
+    return this.#deleteOpen;
+  }
+
+  /** The inline error of the retention block, or null. */
+  get retentionError(): string | null {
+    return this.#retentionError;
+  }
+
+  /** The inline error of the delete confirmation, or null. */
+  get deleteError(): string | null {
+    return this.#deleteError;
   }
 
   /** The failed athlete settings read, or null. */
@@ -362,6 +523,81 @@ export class ScreenSettings extends SbElement {
     parts.zonesLabel.applyProps({ label: t("screens.settings.athlete.zones.section") });
     const zones = Array.isArray(dto.hrZones) ? dto.hrZones : [];
     this.renderZones(parts, zones, wide);
+
+    // ---- privacy & data: retention (UI-31) -----------------------------------
+    this.renderRetention(parts);
+  }
+
+  /**
+   * The PRIVACY & DATA retention block (UI-31): the three policy rows, the
+   * consequence line of the selected policy, the rule line, `Apply retention`,
+   * `Delete old rides…` and the confirmation dialog.
+   */
+  private renderRetention(parts: SettingsParts): void {
+    const retention = this.#retention;
+    parts.privacy.hidden = retention === null;
+    if (retention === null) {
+      this.renderDeleteDialog(parts);
+      return;
+    }
+    parts.privacyLabel.applyProps({ label: t("screens.settings.privacy.section") });
+    parts.retentionTitle.textContent = t("screens.settings.privacy.retention");
+    parts.policyGroup.setAttribute("aria-label", t("screens.settings.privacy.policyGroup"));
+    parts.retentionRule.textContent = t("screens.settings.privacy.rule");
+
+    const locked = this.#applyBusy || this.#deleteBusy;
+    for (let index = 0; index < parts.policyRows.length; index += 1) {
+      const row = parts.policyRows[index];
+      const policy = RETENTION_POLICIES[index];
+      if (row === undefined || policy === undefined) continue;
+      const selected = policy === this.#selectedPolicy;
+      row.setAttribute("aria-checked", selected ? "true" : "false");
+      row.setAttribute("data-selected", selected ? "true" : "false");
+      row.disabled = locked;
+    }
+
+    const preview = this.#preview;
+    parts.consequence.textContent =
+      preview === null ? "" : retentionConsequence(this.#selectedPolicy, preview.rideCount);
+    parts.consequence.hidden = preview === null;
+    parts.consequence.setAttribute("data-policy", this.#selectedPolicy);
+    parts.consequence.setAttribute("data-count", String(preview?.rideCount ?? 0));
+
+    parts.applyButton.applyProps({
+      label: t("screens.settings.privacy.apply"),
+      action: SETTINGS_ACTIONS.applyRetention,
+      disabled: locked
+    });
+    const deleteDisabled =
+      preview === null || preview.rideCount <= 0 || this.#deleteBusy || this.#applyBusy;
+    parts.deleteButton.applyProps({
+      label: t("screens.settings.privacy.deleteAction"),
+      action: SETTINGS_ACTIONS.deleteOld,
+      disabled: deleteDisabled
+    });
+
+    parts.retentionError.hidden = this.#retentionError === null;
+    parts.retentionError.textContent = this.#retentionError ?? "";
+
+    this.renderDeleteDialog(parts);
+  }
+
+  private renderDeleteDialog(parts: SettingsParts): void {
+    if (!this.#deleteOpen || this.#retention === null) {
+      if (parts.deleteShell.parentElement === this) parts.deleteShell.remove();
+      return;
+    }
+    parts.deleteDialog.applyProps({
+      title: retentionDialogTitle(this.#deleteCount),
+      body: t("screens.settings.privacy.delete.body"),
+      primaryLabel: retentionDialogPrimary(this.#deleteCount),
+      primaryName: SETTINGS_ACTIONS.deleteConfirm,
+      secondaryLabel: t("screens.settings.privacy.delete.secondary"),
+      secondaryName: SETTINGS_ACTIONS.deleteCancel
+    });
+    parts.deleteError.hidden = this.#deleteError === null;
+    parts.deleteError.textContent = this.#deleteError ?? "";
+    if (parts.deleteShell.parentElement !== this) this.append(parts.deleteShell);
   }
 
   private renderZones(
@@ -607,7 +843,91 @@ export class ScreenSettings extends SbElement {
 
     zones.append(zonesLabel, zonesHost, zonesEmpty);
 
-    body.append(athlete, maxHr, zones);
+    // ---- privacy & data: retention (UI-31) -----------------------------------
+    const privacy = document.createElement("section");
+    privacy.className = "sb-screen-settings__privacy";
+
+    const privacyLabel = document.createElement("sb-section-label") as SectionLabel;
+    privacyLabel.applyProps({ label: t("screens.settings.privacy.section") });
+
+    const retentionTitle = document.createElement("p");
+    retentionTitle.className = "sb-screen-settings__retention-title";
+
+    const policyGroup = document.createElement("div");
+    policyGroup.className = "sb-screen-settings__policy-group";
+    policyGroup.setAttribute("role", "radiogroup");
+    policyGroup.setAttribute("aria-label", t("screens.settings.privacy.policyGroup"));
+
+    const policyRows: HTMLButtonElement[] = [];
+    const policyLabels: HTMLSpanElement[] = [];
+    const policyCaptions: HTMLSpanElement[] = [];
+    for (const policy of RETENTION_POLICIES) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "sb-screen-settings__policy-row";
+      row.setAttribute("role", "radio");
+      row.setAttribute("aria-checked", "false");
+      row.setAttribute("data-policy", policy);
+      row.setAttribute("data-selected", "false");
+      const label = document.createElement("span");
+      label.className = "sb-screen-settings__policy-label";
+      label.textContent = retentionPolicyLabel(policy);
+      const captionText = retentionPolicyCaption(policy);
+      const caption = document.createElement("span");
+      caption.className = "sb-screen-settings__policy-caption";
+      caption.textContent = captionText;
+      caption.hidden = captionText === "";
+      row.append(label, caption);
+      policyGroup.append(row);
+      policyRows.push(row);
+      policyLabels.push(label);
+      policyCaptions.push(caption);
+    }
+
+    const consequence = document.createElement("p");
+    consequence.className = "sb-screen-settings__consequence";
+    consequence.hidden = true;
+
+    const retentionRule = document.createElement("p");
+    retentionRule.className = "sb-screen-settings__retention-rule";
+
+    const retentionActions = document.createElement("div");
+    retentionActions.className = "sb-screen-settings__retention-actions";
+
+    const applyButton = document.createElement("sb-button-primary") as ButtonPrimary;
+    applyButton.classList.add("sb-screen-settings__retention-action");
+    const deleteButton = document.createElement("sb-button-secondary") as ButtonSecondary;
+    deleteButton.classList.add("sb-screen-settings__retention-action");
+    deleteButton.classList.add("sb-screen-settings__delete-old");
+    retentionActions.append(applyButton, deleteButton);
+
+    const retentionError = document.createElement("p");
+    retentionError.className = "sb-screen-settings__retention-error";
+    retentionError.setAttribute("role", "alert");
+    retentionError.hidden = true;
+
+    privacy.append(
+      privacyLabel,
+      retentionTitle,
+      policyGroup,
+      consequence,
+      retentionRule,
+      retentionActions,
+      retentionError
+    );
+
+    // The delete confirmation: contract DialogShell (scrim) + DialogDanger.
+    const deleteShell = document.createElement("sb-dialog-shell") as DialogShell;
+    deleteShell.classList.add("sb-screen-settings__delete-shell");
+    deleteShell.dismissName = SETTINGS_ACTIONS.deleteCancel;
+    const deleteDialog = document.createElement("sb-dialog-danger") as DialogDanger;
+    const deleteError = document.createElement("p");
+    deleteError.className = "sb-screen-settings__delete-error";
+    deleteError.setAttribute("role", "alert");
+    deleteError.hidden = true;
+    deleteShell.cardSlot.append(deleteDialog, deleteError);
+
+    body.append(athlete, maxHr, zones, privacy);
 
     const errorView = document.createElement("sb-empty-state") as EmptyState;
     errorView.classList.add("sb-screen-settings__error");
@@ -646,6 +966,21 @@ export class ScreenSettings extends SbElement {
       zonesLabel,
       zonesHost,
       zonesEmpty,
+      privacy,
+      privacyLabel,
+      retentionTitle,
+      policyGroup,
+      policyRows,
+      policyLabels,
+      policyCaptions,
+      consequence,
+      retentionRule,
+      applyButton,
+      deleteButton,
+      retentionError,
+      deleteShell,
+      deleteDialog,
+      deleteError,
       errorView
     };
     return this.#parts;
@@ -757,6 +1092,161 @@ export class ScreenSettings extends SbElement {
     this.saveMeasured();
   };
 
+  // ---- retention (UI-31) ----------------------------------------------------
+
+  /** Pick one of the three policy rows: re-read the preview unless it is the stored policy. */
+  private selectPolicy(policy: RetentionPolicyDto): void {
+    if (this.#applyBusy || this.#deleteBusy) return;
+    if (policy === this.#selectedPolicy) return;
+    this.#selectedPolicy = policy;
+    this.#retentionError = null;
+    const retention = this.#retention;
+    if (retention !== null && policy === retention.policy) {
+      this.#preview = retention.preview;
+      this.#previewToken += 1;
+      this.requestRender();
+      return;
+    }
+    this.#preview = null;
+    const token = ++this.#previewToken;
+    this.requestRender();
+    retentionPreview(policy).then(
+      (preview) => {
+        if (token !== this.#previewToken || !this.isConnected) return;
+        if (this.#selectedPolicy !== policy) return;
+        this.#preview = preview;
+        this.#retentionError = null;
+        this.requestRender();
+      },
+      (error: unknown) => {
+        if (token !== this.#previewToken || !this.isConnected) return;
+        this.#retentionError = `${t("screens.settings.privacy.previewFailed")} (${toErrorDto(error).message})`;
+        this.requestRender();
+      }
+    );
+  }
+
+  /** `Apply retention`: persist the selected policy (writing deletes nothing, NFR-15). */
+  private applyRetention(): void {
+    if (this.#applyBusy || this.#deleteBusy || this.#retention === null) return;
+    const policy = this.#selectedPolicy;
+    const token = ++this.#applyToken;
+    this.#applyBusy = true;
+    this.#retentionError = null;
+    this.requestRender();
+    saveRetentionPolicy(policy).then(
+      (next) => {
+        if (token !== this.#applyToken || !this.isConnected) return;
+        this.#applyBusy = false;
+        this.#retention = next;
+        this.#selectedPolicy = next.policy;
+        this.#preview = next.preview;
+        this.#retentionError = null;
+        this.requestRender();
+      },
+      (error: unknown) => {
+        if (token !== this.#applyToken || !this.isConnected) return;
+        this.#applyBusy = false;
+        this.#retentionError = `${t("screens.settings.privacy.saveFailed")} (${toErrorDto(error).message})`;
+        this.requestRender();
+      }
+    );
+  }
+
+  /** `Delete old rides…`: open the confirmation for the counted eligible rides. */
+  private openDeleteDialog(): void {
+    const preview = this.#preview;
+    if (preview === null || preview.rideCount <= 0 || this.#deleteBusy) return;
+    this.#deleteOpen = true;
+    this.#deleteCount = preview.rideCount;
+    this.#deleteError = null;
+    this.requestRender();
+  }
+
+  private cancelDeleteOld(): void {
+    if (this.#deleteBusy || !this.#deleteOpen) return;
+    this.#deleteOpen = false;
+    this.#deleteError = null;
+    this.requestRender();
+  }
+
+  /**
+   * The destructive confirm: delete the eligible rides one by one through
+   * `delete_ride { rideId, confirmed: true }` — the contract's retention
+   * preview carries a count only, so the eligible set is the core's
+   * oldest-first `ride_history` count (no date arithmetic in the UI,
+   * ADR-0006) — then re-read `retention_state`. A failure keeps the dialog
+   * open with the core's message; NFR-15: nothing is deleted without this
+   * confirmation.
+   */
+  private confirmDeleteOld(): void {
+    if (!this.#deleteOpen || this.#deleteBusy) return;
+    const count = this.#deleteCount;
+    if (count <= 0) {
+      this.#deleteOpen = false;
+      this.requestRender();
+      return;
+    }
+    const token = ++this.#deleteToken;
+    this.#deleteBusy = true;
+    this.#deleteError = null;
+    this.requestRender();
+    this.deleteEligibleRides(count).then(
+      () => {
+        if (token !== this.#deleteToken || !this.isConnected) return;
+        this.#deleteBusy = false;
+        this.#deleteOpen = false;
+        this.requestRender();
+        this.refreshRetention(token);
+      },
+      (error: unknown) => {
+        if (token !== this.#deleteToken || !this.isConnected) return;
+        this.#deleteBusy = false;
+        this.#deleteError = `${t("screens.settings.privacy.deleteFailed")} (${toErrorDto(error).message})`;
+        this.requestRender();
+      }
+    );
+  }
+
+  /** Read the oldest rides and delete the counted ones; resolves when all answered. */
+  private async deleteEligibleRides(count: number): Promise<void> {
+    const history = await rideHistory({ range: "all", workoutId: null, sort: "oldest" });
+    const rides = Array.isArray(history.rides) ? history.rides.slice(0, Math.max(0, count)) : [];
+    for (const ride of rides) {
+      await deleteRide(ride.rideId, true);
+    }
+  }
+
+  /** Re-read the stored retention state after the confirmation deleted rides. */
+  private refreshRetention(token: number): void {
+    retentionState().then(
+      (next) => {
+        if (token !== this.#deleteToken || !this.isConnected) return;
+        this.#retention = next;
+        this.#selectedPolicy = next.policy;
+        this.#preview = next.preview;
+        this.#retentionError = null;
+        this.requestRender();
+      },
+      (error: unknown) => {
+        if (token !== this.#deleteToken || !this.isConnected) return;
+        this.#retentionError = `${t("screens.settings.privacy.previewFailed")} (${toErrorDto(error).message})`;
+        this.requestRender();
+      }
+    );
+  }
+
+  /** Clicking a policy row selects it (native `<button role="radio">`). */
+  private readonly onClick = (event: Event): void => {
+    const target = event.target as Element | null;
+    if (target === null || typeof target.closest !== "function") return;
+    const row = target.closest<HTMLElement>(".sb-screen-settings__policy-row");
+    if (row === null) return;
+    const policy = row.getAttribute("data-policy");
+    if (policy !== "keepForever" && policy !== "months12" && policy !== "months6") return;
+    this.selectPolicy(policy);
+  };
+
   private readonly onAgeKey = (event: KeyboardEvent): void => {
     if (event.key !== "Enter") return;
     event.preventDefault();
@@ -785,6 +1275,18 @@ export class ScreenSettings extends SbElement {
       case SETTINGS_ACTIONS.estimateMaxHr:
         this.estimateFromAge();
         break;
+      case SETTINGS_ACTIONS.applyRetention:
+        this.applyRetention();
+        break;
+      case SETTINGS_ACTIONS.deleteOld:
+        this.openDeleteDialog();
+        break;
+      case SETTINGS_ACTIONS.deleteConfirm:
+        this.confirmDeleteOld();
+        break;
+      case SETTINGS_ACTIONS.deleteCancel:
+        this.cancelDeleteOld();
+        break;
       case SETTINGS_ACTIONS.retry:
         this.retry?.();
         break;
@@ -806,9 +1308,10 @@ let loadToken = 0;
 
 function load(screen: ScreenSettings): void {
   const token = ++loadToken;
-  athleteSettings().then(
-    (dto) => {
+  Promise.all([athleteSettings(), retentionState()]).then(
+    ([dto, retention]) => {
       if (token !== loadToken || active !== screen) return;
+      screen.retention = retention;
       screen.dto = dto;
     },
     (error: unknown) => {

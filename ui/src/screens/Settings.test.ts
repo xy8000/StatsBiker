@@ -21,17 +21,26 @@ import {
   setTransport,
   type AthleteSettingsDto,
   type PreRideDto,
+  type RetentionPolicyDto,
+  type RetentionPreviewDto,
+  type RetentionStateDto,
   type Transport
 } from "../ipc";
 import {
   FTP_MAX_W,
   FTP_MIN_W,
+  RETENTION_POLICIES,
   SETTINGS_ACTIONS,
   ScreenSettings,
   controlModeWord,
   ftpLabel,
   maxHrSourceWord,
   maxHrValue,
+  retentionConsequence,
+  retentionDialogPrimary,
+  retentionDialogTitle,
+  retentionPolicyCaption,
+  retentionPolicyLabel,
   scaleValue
 } from "./Settings";
 import * as Settings from "./Settings";
@@ -265,8 +274,9 @@ describe("Settings read (fresh store: max HR not set)", () => {
       false
     );
 
-    // No v0.4 settings row exists on the v0.2 athlete block (Q28 = a).
-    for (const word of ["Devices", "Signals", "Sync", "Backup", "Restore", "Permissions", "Privacy", "Retention"]) {
+    // No v0.4 settings row exists on the v0.2 route (Q28 = a): the v0.2
+    // privacy block carries the retention policy only (UI-31).
+    for (const word of ["Devices", "Signals", "Sync", "Backup", "Restore", "Permissions"]) {
       expect(screen.textContent ?? "").not.toContain(word);
     }
   });
@@ -639,5 +649,445 @@ describe("Settings read error and lifecycle", () => {
     await flush();
     expect(own).toEqual([]);
     expect(SETTINGS_ACTIONS.retry).toBe("retry");
+  });
+});
+
+// ---- UI-31: the PRIVACY & DATA retention block ------------------------------
+
+interface RetentionHarness {
+  root: HTMLElement;
+  screen: ScreenSettings;
+  calls: Call[];
+  rides: string[];
+  policy: RetentionPolicyDto;
+  eligible: Record<RetentionPolicyDto, string[]>;
+  headers: Array<{ title: string; subtitle: string }>;
+}
+
+/**
+ * Mount Settings over a transport whose retention state follows the store:
+ * `retention_preview` counts the harness's eligible rides, `save_retention_policy`
+ * stores the policy (so a re-mount reads it back), `ride_history` lists the
+ * rides oldest-first and `delete_ride` removes one from both lists.
+ */
+function mountRetention(
+  options: {
+    wide?: boolean;
+    policy?: RetentionPolicyDto;
+    rides?: string[];
+    eligible?: Partial<Record<RetentionPolicyDto, string[]>>;
+    failRead?: boolean;
+    failPreview?: string;
+    failSave?: string;
+    failDelete?: string;
+  } = {}
+): RetentionHarness {
+  const state: RetentionHarness = {
+    root: document.createElement("div"),
+    screen: null as unknown as ScreenSettings,
+    calls: [],
+    rides: [...(options.rides ?? ["ride-old-1", "ride-old-2", "ride-new-3"])],
+    policy: options.policy ?? "keepForever",
+    eligible: {
+      keepForever: [],
+      months12: [...(options.eligible?.months12 ?? ["ride-old-1", "ride-old-2"])],
+      months6: [...(options.eligible?.months6 ?? ["ride-old-1"])]
+    },
+    headers: []
+  };
+  document.body.append(state.root);
+  const preview = (policy: RetentionPolicyDto): RetentionPreviewDto => ({
+    policy,
+    rideCount: state.eligible[policy].length
+  });
+  const stateDto = (): RetentionStateDto => ({ policy: state.policy, preview: preview(state.policy) });
+  const inner = createFixtureTransport("default");
+  const transport: Transport = (command, args) => {
+    state.calls.push({ command, args });
+    switch (command) {
+      case "athlete_settings":
+        return Promise.resolve(structuredClone(freshDto()) as unknown as AthleteSettingsDto);
+      case "retention_state":
+        if (options.failRead === true) return Promise.reject({ message: "store locked", retryable: true });
+        return Promise.resolve(structuredClone(stateDto()));
+      case "retention_preview": {
+        if (options.failPreview !== undefined) {
+          return Promise.reject({ message: options.failPreview, retryable: false });
+        }
+        const policy = (args?.policy ?? "keepForever") as RetentionPolicyDto;
+        return Promise.resolve(structuredClone(preview(policy)));
+      }
+      case "save_retention_policy": {
+        if (options.failSave !== undefined) {
+          return Promise.reject({ message: options.failSave, retryable: false });
+        }
+        const policy = (args?.policy ?? "keepForever") as RetentionPolicyDto;
+        state.policy = policy;
+        return Promise.resolve(structuredClone(stateDto()));
+      }
+      case "ride_history": {
+        const query = args?.query as { sort?: string } | undefined;
+        const list = query?.sort === "oldest" ? [...state.rides] : [...state.rides].reverse();
+        return Promise.resolve({
+          rides: list.map((rideId) => ({
+            rideId,
+            startedAtEpochMs: 0,
+            workoutId: null,
+            workoutName: null,
+            durationMs: 0,
+            workKj: null,
+            avgPowerW: null,
+            syncState: "localOnly",
+            freeRide: false,
+            hasPlan: false,
+            mergedFrom: []
+          })),
+          workouts: [],
+          matchedCount: list.length
+        });
+      }
+      case "delete_ride": {
+        if (options.failDelete !== undefined) {
+          return Promise.reject({ message: options.failDelete, retryable: false });
+        }
+        const rideId = String(args?.rideId ?? "");
+        state.rides = state.rides.filter((id) => id !== rideId);
+        for (const key of RETENTION_POLICIES) {
+          state.eligible[key] = state.eligible[key].filter((id) => id !== rideId);
+        }
+        return Promise.resolve({ rideId, deletedAtEpochMs: 1797445200000 });
+      }
+      default:
+        return inner(command, args);
+    }
+  };
+  setTransport(transport);
+  const ctx: ScreenContext = {
+    route: "settings",
+    navigate: vi.fn(),
+    wide: options.wide === true,
+    setHeader: (title, subtitle) => state.headers.push({ title, subtitle })
+  };
+  Settings.mount(state.root, ctx);
+  state.screen = state.root.querySelector("sb-screen-settings") as ScreenSettings;
+  return state;
+}
+
+function policyRow(screen: ScreenSettings, policy: RetentionPolicyDto): HTMLButtonElement {
+  const row = screen.querySelector<HTMLButtonElement>(`.sb-screen-settings__policy-row[data-policy="${policy}"]`);
+  if (row === null) throw new Error(`policy row missing: ${policy}`);
+  return row;
+}
+
+function dialogOf(screen: ScreenSettings): HTMLElement {
+  const card = screen.querySelector<HTMLElement>("sb-dialog-danger");
+  if (card === null) throw new Error("DialogDanger missing");
+  return card;
+}
+
+describe("Settings retention formatting helpers (UI-31)", () => {
+  it("labels the three policies, the consequence, the dialog and the labels", () => {
+    expect(RETENTION_POLICIES).toEqual(["keepForever", "months12", "months6"]);
+    expect(retentionPolicyLabel("keepForever")).toBe("Keep raw forever");
+    expect(retentionPolicyLabel("months12")).toBe("12 months");
+    expect(retentionPolicyLabel("months6")).toBe("6 months");
+    expect(retentionPolicyCaption("keepForever")).toBe("The default. Nothing is ever deleted.");
+    expect(retentionPolicyCaption("months12")).toBe("");
+    expect(retentionPolicyCaption("months6")).toBe("");
+    expect(retentionConsequence("keepForever", 0)).toBe("0 rides · nothing to delete");
+    expect(retentionConsequence("months12", 2)).toBe("2 rides older than 12 months");
+    expect(retentionConsequence("months12", 1)).toBe("1 ride older than 12 months");
+    expect(retentionConsequence("months6", 1)).toBe("1 ride older than 6 months");
+    expect(retentionConsequence("months6", -3)).toBe("0 rides older than 6 months");
+    expect(retentionConsequence("months12", Number.NaN)).toBe("0 rides older than 12 months");
+    expect(retentionDialogTitle(0)).toBe("Delete 0 rides?");
+    expect(retentionDialogTitle(1)).toBe("Delete 1 ride?");
+    expect(retentionDialogTitle(30)).toBe("Delete 30 rides?");
+    expect(retentionDialogPrimary(1)).toBe("Delete 1 ride");
+    expect(retentionDialogPrimary(30)).toBe("Delete 30 rides");
+  });
+});
+
+describe("Settings retention block — policy, consequence and Apply (UI-31)", () => {
+  it("shows the fresh store: keepForever selected, 0 rides / nothing to delete and a disabled delete action", async () => {
+    const mounted = mountRetention();
+    await flush();
+    const screen = mounted.screen;
+
+    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__privacy")?.hidden).toBe(false);
+    expect(text(screen, ".sb-screen-settings__privacy sb-section-label")).toBe("Privacy & data");
+    expect(text(screen, ".sb-screen-settings__retention-title")).toBe("Retention");
+
+    const group = screen.querySelector(".sb-screen-settings__policy-group");
+    expect(group?.getAttribute("role")).toBe("radiogroup");
+    expect(group?.getAttribute("aria-label")).toBe("Retention policy");
+    const rows = [...screen.querySelectorAll<HTMLButtonElement>(".sb-screen-settings__policy-row")];
+    expect(rows.map((row) => row.getAttribute("data-policy"))).toEqual([
+      "keepForever",
+      "months12",
+      "months6"
+    ]);
+    expect(rows.map((row) => row.getAttribute("role"))).toEqual(["radio", "radio", "radio"]);
+    expect(rows.map((row) => row.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+    expect(rows.map((row) => row.querySelector(".sb-screen-settings__policy-label")?.textContent)).toEqual([
+      "Keep raw forever",
+      "12 months",
+      "6 months"
+    ]);
+    const captions = [...screen.querySelectorAll<HTMLElement>(".sb-screen-settings__policy-caption")];
+    expect(captions.map((caption) => caption.textContent)).toEqual([
+      "The default. Nothing is ever deleted.",
+      "",
+      ""
+    ]);
+    expect(captions.map((caption) => caption.hidden)).toEqual([false, true, true]);
+
+    expect(text(screen, ".sb-screen-settings__consequence")).toBe("0 rides · nothing to delete");
+    expect(screen.querySelector(".sb-screen-settings__consequence")?.getAttribute("data-count")).toBe("0");
+    expect(text(screen, ".sb-screen-settings__retention-rule")).toBe(
+      "Nothing is deleted automatically."
+    );
+
+    const apply = screen.querySelector("sb-button-primary");
+    expect(apply?.getAttribute("label")).toBe("Apply retention");
+    expect(apply?.hasAttribute("disabled")).toBe(false);
+    const del = screen.querySelector(".sb-screen-settings__delete-old");
+    expect(del?.getAttribute("label")).toBe("Delete old rides…");
+    expect(del?.hasAttribute("disabled")).toBe(true);
+    expect(del?.getAttribute("aria-disabled")).toBe("true");
+
+    expect(mounted.calls.filter((call) => call.command === "retention_state")).toHaveLength(1);
+  });
+
+  it("picking 12 months and 6 months re-queries the preview count; picking the stored policy restores it", async () => {
+    const mounted = mountRetention();
+    await flush();
+    const screen = mounted.screen;
+
+    click(policyRow(screen, "months12"));
+    await flush();
+    expect(
+      mounted.calls.filter((call) => call.command === "retention_preview").map((call) => call.args)
+    ).toEqual([{ policy: "months12" }]);
+    expect(policyRow(screen, "months12").getAttribute("aria-checked")).toBe("true");
+    expect(policyRow(screen, "keepForever").getAttribute("aria-checked")).toBe("false");
+    expect(text(screen, ".sb-screen-settings__consequence")).toBe("2 rides older than 12 months");
+    expect(screen.querySelector(".sb-screen-settings__delete-old")?.hasAttribute("disabled")).toBe(false);
+
+    click(policyRow(screen, "months6"));
+    await flush();
+    expect(
+      mounted.calls.filter((call) => call.command === "retention_preview").map((call) => call.args)
+    ).toEqual([{ policy: "months12" }, { policy: "months6" }]);
+    expect(text(screen, ".sb-screen-settings__consequence")).toBe("1 ride older than 6 months");
+
+    // Picking the stored keepForever again needs no new preview read.
+    click(policyRow(screen, "keepForever"));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "retention_preview")).toHaveLength(2);
+    expect(text(screen, ".sb-screen-settings__consequence")).toBe("0 rides · nothing to delete");
+    expect(screen.querySelector(".sb-screen-settings__delete-old")?.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("Apply retention persists the policy and the stored value survives a re-open", async () => {
+    const first = mountRetention();
+    await flush();
+    click(policyRow(first.screen, "months12"));
+    await flush();
+    click(first.screen.querySelector("sb-button-primary"));
+    await flush();
+
+    const saves = first.calls.filter((call) => call.command === "save_retention_policy");
+    expect(saves).toHaveLength(1);
+    expect(saves[0]?.args).toEqual({ policy: "months12" });
+    expect(first.screen.selectedPolicy).toBe("months12");
+    expect(first.screen.retention?.policy).toBe("months12");
+
+    // Re-open: the same transport answers retention_state with months12.
+    Settings.unmount();
+    const second = mountRetention({ policy: first.policy });
+    await flush();
+    expect(policyRow(second.screen, "months12").getAttribute("aria-checked")).toBe("true");
+    expect(text(second.screen, ".sb-screen-settings__consequence")).toBe("2 rides older than 12 months");
+  });
+
+  it("shows a failed Apply inline and keeps the selected policy", async () => {
+    const mounted = mountRetention({ failSave: "disk full" });
+    await flush();
+    click(policyRow(mounted.screen, "months12"));
+    await flush();
+    click(mounted.screen.querySelector("sb-button-primary"));
+    await flush();
+
+    expect(mounted.screen.retentionError).toBe("Could not save the retention policy (disk full)");
+    expect(text(mounted.screen, ".sb-screen-settings__retention-error")).toBe(
+      "Could not save the retention policy (disk full)"
+    );
+    expect(policyRow(mounted.screen, "months12").getAttribute("aria-checked")).toBe("true");
+    expect(mounted.policy).toBe("keepForever");
+  });
+
+  it("shows a failed preview inline and keeps the delete action disabled", async () => {
+    const mounted = mountRetention({ failPreview: "clock missing" });
+    await flush();
+    click(policyRow(mounted.screen, "months12"));
+    await flush();
+
+    expect(mounted.screen.retentionError).toBe("Could not count the old rides (clock missing)");
+    expect(mounted.screen.preview).toBeNull();
+    expect(mounted.screen.querySelector(".sb-screen-settings__delete-old")?.hasAttribute("disabled")).toBe(
+      true
+    );
+  });
+
+  it("a failed read of the stored retention shows the screen error state", async () => {
+    const mounted = mountRetention({ failRead: true });
+    await flush();
+    expect(mounted.screen.error?.message).toBe("store locked");
+    expect(mounted.screen.querySelector<HTMLElement>(".sb-screen-settings__body")?.hidden).toBe(true);
+  });
+
+  it("renders the same retention block on the wide composition", async () => {
+    const mounted = mountRetention({ wide: true });
+    await flush();
+    const screen = mounted.screen;
+    expect(screen.getAttribute("data-layout")).toBe("wide");
+    expect(text(screen, ".sb-screen-settings__privacy sb-section-label")).toBe("Privacy & data");
+    expect(text(screen, ".sb-screen-settings__consequence")).toBe("0 rides · nothing to delete");
+    click(policyRow(screen, "months12"));
+    await flush();
+    expect(text(screen, ".sb-screen-settings__consequence")).toBe("2 rides older than 12 months");
+    expect(mounted.headers.at(-1)?.title).toBe("Settings");
+  });
+});
+
+describe("Settings delete-old-rides confirmation (UI-31)", () => {
+  it("opens DialogDanger with the count and the requirement line; no export or zip control exists", async () => {
+    const mounted = mountRetention();
+    await flush();
+    const screen = mounted.screen;
+    click(policyRow(screen, "months12"));
+    await flush();
+    click(screen.querySelector(".sb-screen-settings__delete-old"));
+    await flush();
+
+    expect(screen.deleteDialogOpen).toBe(true);
+    const dialog = dialogOf(screen);
+    expect(dialog.querySelector(".sb-dialog-danger__title")?.textContent).toBe("Delete 2 rides?");
+    expect(dialog.querySelector(".sb-dialog-danger__body")?.textContent).toBe(
+      "export in the ride detail first"
+    );
+    const secondary = dialog.querySelector("sb-button-secondary");
+    const primary = dialog.querySelector("sb-button-primary");
+    expect(secondary?.getAttribute("label")).toBe("Cancel");
+    expect(primary?.getAttribute("label")).toBe("Delete 2 rides");
+    // Only the two actions exist: nothing exports, zips or shows a folder.
+    const controls = [...dialog.querySelectorAll("sb-button-primary, sb-button-secondary, button")];
+    expect(controls.map((control) => control.getAttribute("label") ?? control.textContent)).toEqual([
+      "Cancel",
+      "Delete 2 rides"
+    ]);
+    expect((dialog.textContent ?? "").toLowerCase()).not.toContain("zip");
+    expect((dialog.textContent ?? "").toLowerCase()).not.toContain("export,");
+  });
+
+  it("Cancel closes the confirmation without calling delete_ride", async () => {
+    const mounted = mountRetention();
+    await flush();
+    const screen = mounted.screen;
+    click(policyRow(screen, "months12"));
+    await flush();
+    click(screen.querySelector(".sb-screen-settings__delete-old"));
+    await flush();
+    click(dialogOf(screen).querySelector("sb-button-secondary"));
+    await flush();
+
+    expect(screen.deleteDialogOpen).toBe(false);
+    expect(screen.querySelector("sb-dialog-danger")).toBeNull();
+    expect(mounted.calls.filter((call) => call.command === "delete_ride")).toHaveLength(0);
+    expect(mounted.calls.filter((call) => call.command === "ride_history")).toHaveLength(0);
+  });
+
+  it("confirm deletes the eligible rides, drops them from history and refreshes the count", async () => {
+    const mounted = mountRetention();
+    await flush();
+    const screen = mounted.screen;
+    click(policyRow(screen, "months12"));
+    await flush();
+    click(screen.querySelector(".sb-screen-settings__delete-old"));
+    await flush();
+    click(dialogOf(screen).querySelector("sb-button-primary"));
+    await flush();
+
+    const history = mounted.calls.filter((call) => call.command === "ride_history");
+    expect(history).toHaveLength(1);
+    expect(history[0]?.args).toEqual({
+      query: { range: "all", workoutId: null, sort: "oldest" }
+    });
+    const deletes = mounted.calls.filter((call) => call.command === "delete_ride");
+    expect(deletes.map((call) => call.args)).toEqual([
+      { rideId: "ride-old-1", confirmed: true },
+      { rideId: "ride-old-2", confirmed: true }
+    ]);
+    expect(screen.deleteDialogOpen).toBe(false);
+    expect(screen.querySelector("sb-dialog-danger")).toBeNull();
+    // The eligible rides are gone from the store; the newer ride stays.
+    expect(mounted.rides).toEqual(["ride-new-3"]);
+    expect(mounted.eligible.months12).toEqual([]);
+    // History re-read reflects the deletion, and the state was refreshed.
+    expect(mounted.calls.filter((call) => call.command === "retention_state").length).toBeGreaterThanOrEqual(2);
+    expect(screen.selectedPolicy).toBe("keepForever");
+    expect(text(screen, ".sb-screen-settings__consequence")).toBe("0 rides · nothing to delete");
+    expect(screen.querySelector(".sb-screen-settings__delete-old")?.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("names a single old ride in the singular", async () => {
+    const mounted = mountRetention();
+    await flush();
+    const screen = mounted.screen;
+    click(policyRow(screen, "months6"));
+    await flush();
+    expect(text(screen, ".sb-screen-settings__consequence")).toBe("1 ride older than 6 months");
+    click(screen.querySelector(".sb-screen-settings__delete-old"));
+    await flush();
+    const dialog = dialogOf(screen);
+    expect(dialog.querySelector(".sb-dialog-danger__title")?.textContent).toBe("Delete 1 ride?");
+    expect(dialog.querySelector("sb-button-primary")?.getAttribute("label")).toBe("Delete 1 ride");
+  });
+
+  it("keeps the dialog open with the core message when delete_ride refuses", async () => {
+    const mounted = mountRetention({ failDelete: "ride is busy" });
+    await flush();
+    const screen = mounted.screen;
+    click(policyRow(screen, "months12"));
+    await flush();
+    click(screen.querySelector(".sb-screen-settings__delete-old"));
+    await flush();
+    click(dialogOf(screen).querySelector("sb-button-primary"));
+    await flush();
+
+    expect(screen.deleteDialogOpen).toBe(true);
+    expect(screen.deleteError).toBe("Could not delete the old rides (ride is busy)");
+    expect(text(screen, ".sb-screen-settings__delete-error")).toBe(
+      "Could not delete the old rides (ride is busy)"
+    );
+    expect(mounted.rides).toEqual(["ride-old-1", "ride-old-2", "ride-new-3"]);
+  });
+
+  it("dismissing the scrim closes the confirmation without deleting", async () => {
+    const mounted = mountRetention();
+    await flush();
+    const screen = mounted.screen;
+    click(policyRow(screen, "months12"));
+    await flush();
+    click(screen.querySelector(".sb-screen-settings__delete-old"));
+    await flush();
+    const shell = screen.querySelector("sb-dialog-shell");
+    expect(shell).not.toBeNull();
+    shell?.dispatchEvent(new CustomEvent("sb-action", { bubbles: true, detail: { name: SETTINGS_ACTIONS.deleteCancel } }));
+    await flush();
+
+    expect(screen.deleteDialogOpen).toBe(false);
+    expect(mounted.calls.filter((call) => call.command === "delete_ride")).toHaveLength(0);
   });
 });
