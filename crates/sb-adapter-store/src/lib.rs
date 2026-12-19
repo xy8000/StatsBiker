@@ -44,6 +44,7 @@
 #![forbid(unsafe_code)]
 
 mod db;
+mod history;
 mod planned;
 mod remembered;
 mod ride;
