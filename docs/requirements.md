@@ -681,7 +681,7 @@ Approval: operator sign-off required before implementation. Status moves New to 
 
 #### DSN-06 · Design: history list and ride actions
 
-**What must be designed.** History on phone `13` and laptop `L12`: filter by date range and template, sort, a workout column, per-row sync state, and a row action that reopens a ride; export FIT, TCX or CSV is reached from the ride detail only (`DATA-05`); duplicate rides merge without discarding either raw log and the merged row states the already-merged state (`DATA-07`; the duplicate dialog is deferred, Q36 = b); a ride is deleted under the retention policy after an explicit confirmation (`DATA-09`).
+**What must be designed.** History on phone `13` and laptop `L12`: filter by date range and template, sort, a workout column, per-row sync state, and a row action that reopens a ride; export FIT, TCX or CSV is reached from the ride detail only (`DATA-05`); duplicate rides merge without discarding either raw log and the merged row states the already-merged state (`DATA-07`; the duplicate dialog is deferred, Q36 = b); a ride is deleted under the retention policy after an explicit confirmation.
 
 **What the design must decide.** Whether filters are a bar, a sheet or chips; how 200 rides stay scannable; whether the phone reopens a ride in the summary or in the graph detail; how merge presents two candidate rides and what it does to the sync queue; and how destructive actions confirm without putting a dialog on every row.
 
