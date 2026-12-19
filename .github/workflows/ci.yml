@@ -25,6 +25,12 @@ name: ci
 #           from it (--check) and scripts/release-version.py and
 #           scripts/release-notes.py carry the release rules and the notes
 #           generator, both self-tested here.
+#   Coverage (operator 2026-12-19): 80 % line coverage is enforced by GitHub
+#           Actions itself in the `coverage` job — no Codecov, no SonarCloud
+#           coverage, no token (PRs #128 and #129 were the rejected
+#           external-service routes). cargo-llvm-cov and vitest v8 write the
+#           two lcov reports; scripts/check-coverage.py aggregates LH/LF and
+#           fails the job below 80 %.
 
 on:
   pull_request:
@@ -85,6 +91,9 @@ jobs:
         run: |
           python3 scripts/check-desktop-build.py
           python3 scripts/check-desktop-build.py --self-test
+
+      - name: Coverage gate self-test — 80.0 passes, 79.9 fails, ignored roots and generated exclusions
+        run: python3 scripts/check-coverage.py --self-test
 
   # UI-01 (Q23 = a): type gate, DOM tests over happy-dom and the Vite build in
   # one job on every PR. `npm ci` needs the committed ui/package-lock.json.
@@ -169,3 +178,45 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Three-tap path — Start workout -> Choose -> GO -> ride -> finish -> summary
         run: cargo test -p sb-shell-laptop --features sim --test three_tap
+
+  # Operator 2026-12-19: 80 % line coverage is a merge gate enforced in this
+  # workflow — no external service, no token (PRs #128 Codecov and #129
+  # SonarCloud coverage were closed). Rust: the same workspace test set as
+  # architecture.yml's `test` job measured with cargo-llvm-cov. UI: the same
+  # Vitest + happy-dom DOM set as the `ui` job with the v8 coverage collector.
+  # scripts/check-coverage.py sums LH/LF over both lcov reports and exits
+  # non-zero under 80 % total line coverage.
+  coverage:
+    name: coverage (80 % line gate)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust with LLVM coverage tools
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: taiki-e/install-action@cargo-llvm-cov
+
+      - name: Workspace tests with coverage (cargo llvm-cov -> lcov-rust.info)
+        run: cargo llvm-cov --workspace --lcov --output-path lcov-rust.info
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install UI dependencies
+        working-directory: ui
+        run: npm ci
+
+      - name: UI DOM tests with coverage (Vitest v8 -> ui/coverage/lcov.info)
+        working-directory: ui
+        run: npm run coverage
+
+      - name: Coverage gate — 80 % total line coverage (rust + ui)
+        run: python3 scripts/check-coverage.py --min 80 lcov-rust.info ui/coverage/lcov.info
