@@ -15,6 +15,7 @@
 #![forbid(unsafe_code)]
 
 pub mod connection_log;
+pub mod date;
 pub mod device;
 pub mod error;
 pub mod execution;
@@ -36,6 +37,7 @@ pub mod workout;
 pub mod zone;
 
 pub use connection_log::{CONNECTION_LOG_FORMAT_VERSION, ConnectionLogEntry, ConnectionLogEvent};
+pub use date::CalendarDate;
 pub use device::{DeviceId, DeviceState, Metric, SourceId, SourcePriority, resolve_source};
 pub use error::DomainError;
 pub use execution::{
@@ -58,8 +60,9 @@ pub use notice::{
 };
 pub use pause::{PAUSE_STEP_DOWN_PERCENT, Pause, PauseEvent, RESUME_LEAD_IN, Resume, stepped_down};
 pub use plan::{
-    Block, CADENCE_MAX_RPM, CADENCE_MIN_RPM, MAX_REPEATS, MIN_REPEATS, Plan, RepeatGroup, Segment,
-    SegmentKind, TargetSpec, TemplatePart, WorkoutId, WorkoutTemplate, build_plan, resolve_block,
+    Block, CADENCE_MAX_RPM, CADENCE_MIN_RPM, MAX_REPEATS, MIN_REPEATS, Plan, PlanChecksum,
+    RepeatGroup, Segment, SegmentKind, TargetSpec, TemplatePart, WorkoutId, WorkoutTemplate,
+    build_plan, resolve_block,
 };
 pub use reconnect::{
     RECONNECT_BACKOFF_CAP_MS, RECONNECT_INITIAL_BACKOFF_MS, ReconnectAttempt, ReconnectLadder,

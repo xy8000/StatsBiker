@@ -22,7 +22,6 @@
 //!   "name": "Sweet Spot 3 × 20",
 //!   "description": "Three twenty-minute blocks at 90 % FTP.",
 //!   "sport": "bike",
-//!   "ftp_ref_w": 280,
 //!   "starter": true,
 //!   "slot_minutes": 90,
 //!   "segments": [
@@ -43,7 +42,7 @@
 //!   or with a version this build does not know, is invalid like any other
 //!   bad file — a template written for a newer format is never guessed at.
 //! * `name` and `sport` (`bike`) are required; `description`, `starter`,
-//!   `slot_minutes` and `ftp_ref_w` are optional.
+//!   `slot_minutes` are optional.
 //! * a **segment** is `type` (`warmup` | `work` | `recovery` | `steady` |
 //!   `cooldown`), `duration_s` (> 0, whole seconds), `target` and optional
 //!   `label`, `cadence_rpm`.
@@ -293,10 +292,6 @@ fn parse_template(stem: &str, text: &str) -> Result<WorkoutTemplate, TemplateFil
     // `sport` is part of the §8.2 model: the deserialiser lets only `bike`
     // through, and the binding keeps the field read rather than ignored.
     let SportV1::Bike = file.sport;
-    let ftp_ref = match file.ftp_ref_w {
-        Some(watts) => Some(Watt::new(watts).map_err(|_| TemplateFileError::Target)?),
-        None => None,
-    };
     let id = WorkoutId::new(stem).map_err(|_| TemplateFileError::Identity)?;
     let mut parts = Vec::with_capacity(file.segments.len());
     for part in &file.segments {
@@ -313,7 +308,7 @@ fn parse_template(stem: &str, text: &str) -> Result<WorkoutTemplate, TemplateFil
         parts,
     )
     .map_err(|_| TemplateFileError::Invalid)?;
-    Ok(template.with_ftp_ref(ftp_ref))
+    Ok(template)
 }
 
 fn part_from(part: &PartV1) -> Result<TemplatePart, TemplateFileError> {
@@ -403,8 +398,6 @@ struct TemplateFileV1 {
     #[serde(default)]
     description: String,
     sport: SportV1,
-    #[serde(default)]
-    ftp_ref_w: Option<u16>,
     #[serde(default)]
     starter: bool,
     #[serde(default)]
@@ -525,19 +518,17 @@ mod tests {
         assert_eq!(template.description, "");
         assert!(!template.starter);
         assert_eq!(template.slot_minutes, None);
-        assert_eq!(template.ftp_ref, None);
         assert_eq!(template.parts.len(), 1);
         assert_eq!(template.default_plan().unwrap().total_duration_s, 600);
     }
 
     #[test]
-    fn absolute_watts_ramps_cadence_labels_and_ftp_ref_survive_the_parse() {
+    fn absolute_watts_ramps_cadence_and_labels_survive_the_parse() {
         let text = r#"{
             "version": 1,
             "name": "Mixed targets",
             "description": "Absolute watts, a ramp and a cadence target.",
             "sport": "bike",
-            "ftp_ref_w": 280,
             "slot_minutes": 45,
             "segments": [
                 { "type": "warmup", "label": "Warm-up", "duration_s": 300,
@@ -550,7 +541,6 @@ mod tests {
             ]
         }"#;
         let template = parsed(text).expect("mixed targets load");
-        assert_eq!(template.ftp_ref.map(Watt::value), Some(280));
         assert_eq!(template.slot_minutes, Some(45));
         assert_eq!(template.parts.len(), 2);
         match &template.parts[0] {
@@ -611,6 +601,14 @@ mod tests {
         let text =
             minimal(steady()).replace("\"version\": 1,", "\"version\": 1, \"colour\": \"red\",");
         assert_eq!(parsed(&text).unwrap_err(), TemplateFileError::Syntax);
+
+        // §8.2's dropped ftp_ref is not a field of the format: a file carrying
+        // it is refused like any other unknown field.
+        let ftp_ref = minimal(steady()).replace(
+            "\"sport\": \"bike\",",
+            "\"sport\": \"bike\", \"ftp_ref_w\": 280,",
+        );
+        assert_eq!(parsed(&ftp_ref).unwrap_err(), TemplateFileError::Syntax);
 
         // ...at every level: the segment, its target, the repeat group.
         let segment_extra = minimal(

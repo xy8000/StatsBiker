@@ -53,7 +53,7 @@ counts reach the WKT-13 dialog.
 2. **The native format is JSON v1 with a required `version` and
    `deny_unknown_fields` at every level.** One object per file:
    `version` (must be `1`), `name`, `sport` (`bike` — the only sport v0.1
-   knows), `segments`, and the optional `description`, `ftp_ref_w`, `starter`,
+   knows), `segments`, and the optional `description`, `starter`,
    `slot_minutes`. A segment is `type` (`warmup` | `work` | `recovery` |
    `steady` | `cooldown`), `duration_s` (whole seconds), `target` and optional
    `label`, `cadence_rpm`; a repeat group is `repeat`, `block`, optional
@@ -70,9 +70,7 @@ counts reach the WKT-13 dialog.
    `WorkoutTemplate::new`, which runs the domain's `validate`. No §8.2 rule is
    restated in the adapter; the domain gained only what §8.2 names and the
    model lacked — the **target-cadence band 20…=200 rpm**
-   (`CADENCE_MIN_RPM`/`CADENCE_MAX_RPM`, `DomainError::CadenceOutOfRange`) —
-   and §8.2's optional `ftp_ref`, carried on `WorkoutTemplate.ftp_ref` so a
-   §8.2-conformant file loads rather than being refused as an unknown field.
+   (`CADENCE_MIN_RPM`/`CADENCE_MAX_RPM`, `DomainError::CadenceOutOfRange`).
    A file that fails to parse or validate increments `LibraryLoad.failed`; the
    reason (`TemplateFileError`) stays inside the adapter, because WKT-13 shows
    the count only.
@@ -129,11 +127,11 @@ counts reach the WKT-13 dialog.
   the row is the marker); the store tests' `user_version` assertions move to 10.
 - A library is read once at `wire()`; a file added while the app runs appears
   on the next start. There is no file watcher in v0.1 and no import step.
-- §8.2's `ftp_ref` ("% targets resolve against athlete FTP if absent") is
-  parsed and carried but **not consulted**: v0.1 resolves `% FTP` against the
-  athlete's effective FTP only (WKT-16, WKT-19) and no feature row asks for a
-  per-template scale. Applying it (or dropping it from §8.2) is a follow-up
-  card, not silently implemented here.
+- §8.2's `ftp_ref` was dropped by the follow-up decision of 2026-12-18
+  (operator: option 2): it is removed from the §8.2 model, the file schema and
+  the domain template, so a file carrying `ftp_ref_w` fails like any other
+  unknown field (`deny_unknown_fields`) and `% FTP` resolves against the
+  athlete's effective FTP only (WKT-16, WKT-19).
 - **The workouts-folder setting is deferred, not implied.** WKT-01's
   "configured folder" and Q21's answer were amended on 2026-12-18 to mean the
   folder the app configures, fixed to `<data-dir>/workouts/` for v0.1. A

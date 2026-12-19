@@ -987,7 +987,6 @@ A template is a file in the library folder (`<data-dir>/workouts/` in v0.1, WKT-
 version:   1                # format version — required in every template file (WKT-02)
 name:      "4 x 8 threshold"
 sport:     bike
-ftp_ref:   280 W            # optional; % targets resolve against athlete FTP if absent
 segments:
   - { type: warmup,  duration: 600 s, target: { kind: ramp, from: 50%, to: 70% }, cadence: 90 }
   - repeat: 4

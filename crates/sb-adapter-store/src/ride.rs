@@ -11,9 +11,9 @@
 use rusqlite::{OptionalExtension, Transaction, params};
 use sb_domain::{
     ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, EndedBy, GapCause, InterventionKind,
-    Metric, Millis, RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap, RideHeader, RideId,
-    RideIntervention, RideRecord, SCALE_MAX_N, SCALE_MIN_N, SCALE_STEP_MAX_D, SCALE_STEP_MIN_D,
-    Sample, SourceId, StartModeSource, Watt,
+    Metric, Millis, PlanChecksum, RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap, RideHeader,
+    RideId, RideIntervention, RideRecord, SCALE_MAX_N, SCALE_MIN_N, SCALE_STEP_MAX_D,
+    SCALE_STEP_MIN_D, Sample, SourceId, StartModeSource, Watt,
 };
 use sb_ports::{Committed, Finalised, PortError, RideLogPort};
 
@@ -21,11 +21,12 @@ use crate::db::{SqliteStore, db_error};
 
 const SELECT_HEADER: &str = "SELECT ride_id, schema_version, started_at_ms, base_ftp_w, \
      start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
-     start_mode_source, free_ride FROM ride_headers WHERE ride_id = ?1";
+     start_mode_source, free_ride, plan_checksum FROM ride_headers WHERE ride_id = ?1";
 
 const INSERT_HEADER: &str = "INSERT INTO ride_headers (ride_id, schema_version, started_at_ms, \
      base_ftp_w, start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
-     start_mode_source, free_ride) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)";
+     start_mode_source, free_ride, plan_checksum) \
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)";
 
 const INSERT_DEVICE: &str = "INSERT INTO ride_devices (ride_id, ordinal, device_id, device_name) \
      VALUES (?1, ?2, ?3, ?4)";
@@ -171,6 +172,7 @@ impl SqliteStore {
                     start_mode: row.get(9)?,
                     start_mode_source: row.get(10)?,
                     free_ride: row.get(11)?,
+                    plan_checksum: row.get(12)?,
                 })
             })
             .optional()
@@ -318,6 +320,7 @@ struct RawHeader {
     start_mode: String,
     start_mode_source: String,
     free_ride: i64,
+    plan_checksum: Option<String>,
 }
 
 impl RawHeader {
@@ -352,6 +355,13 @@ impl RawHeader {
             1 => true,
             other => return Err(corrupt("free_ride", other)),
         };
+        let plan_checksum = self
+            .plan_checksum
+            .map(|text| {
+                PlanChecksum::parse(&text)
+                    .ok_or_else(|| corrupt("ride_headers.plan_checksum", &text))
+            })
+            .transpose()?;
         Ok(RideHeader {
             schema_version: RIDE_RECORD_SCHEMA_VERSION,
             ride_id,
@@ -365,6 +375,7 @@ impl RawHeader {
             start_mode,
             start_mode_source,
             free_ride,
+            plan_checksum,
             devices: Vec::new(),
         })
     }
@@ -768,6 +779,10 @@ fn record_hash(record: &RideRecord) -> String {
     h.str("start_mode", header.start_mode.as_str());
     h.str("start_mode_source", header.start_mode_source.as_str());
     h.u64("free_ride", if header.free_ride { 1 } else { 0 });
+    match header.plan_checksum {
+        Some(checksum) => h.str("plan_checksum", &checksum.to_string()),
+        None => h.str("plan_checksum", "-"),
+    }
     h.u64("device_count", header.devices.len() as u64);
     for device in &header.devices {
         h.str("device_id", device.device.as_str());
@@ -937,6 +952,7 @@ fn insert_header(tx: &Transaction<'_>, header: &RideHeader) -> Result<(), PortEr
             header.start_mode.as_str(),
             header.start_mode_source.as_str(),
             if header.free_ride { 1 } else { 0 },
+            header.plan_checksum.map(|checksum| checksum.to_string()),
         ],
     )
     .map_err(db_error)?;

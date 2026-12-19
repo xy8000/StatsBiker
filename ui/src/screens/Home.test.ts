@@ -264,6 +264,42 @@ describe("home screen optional blocks", () => {
     expect(tile?.textContent).not.toContain(t("screens.home.preselected"));
   });
 
+  it("lists a planned entry whose template is gone as Unavailable and not choosable", async () => {
+    // WKT-20/BE-24: the template was deleted from the library. The entry stays
+    // listed, marked unavailable, and carries no action at all.
+    const base = fixtureDto().plannedToday[0];
+    if (base === undefined) throw new Error("home fixture carries no planned entry");
+    const unavailable = {
+      ...base,
+      name: base.workoutId,
+      available: false,
+      durationS: 0,
+      blockCount: 0,
+      profile: { ...base.profile, blocks: [], repeat: null }
+    };
+    const screen = await renderDto(
+      withDto({ plannedToday: [unavailable], preselectedId: base.workoutId })
+    );
+
+    const tile = screen.querySelector(".sb-screen-home__planned sb-list-tile");
+    expect(tile?.querySelector(".sb-list-tile__title")?.textContent).toBe(base.workoutId);
+    expect(tile?.querySelector(".sb-list-tile__meta")?.textContent).toBe(t("screens.home.today"));
+    expect(tile?.querySelector(".sb-list-tile__status")?.textContent).toBe(
+      t("screens.home.unavailable")
+    );
+    expect(tile?.textContent).not.toContain(t("screens.home.preselected"));
+    expect(tile?.getAttribute("role")).toBeNull();
+    expect(tile?.hasAttribute("action")).toBe(false);
+
+    const routed: Array<Record<string, unknown>> = [];
+    screen.addEventListener("sb-action", (event) => {
+      routed.push({ ...(event as CustomEvent<Record<string, unknown>>).detail });
+    });
+    click(tile);
+    await flush();
+    expect(routed).toEqual([]);
+  });
+
   it("renders the §8.6 wording for a missing device and keeps its state line", async () => {
     const dto = withDto({
       devices: [
