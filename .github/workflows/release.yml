@@ -217,6 +217,12 @@ jobs:
           ref: ${{ needs.version.outputs.tag || inputs.rebuild_tag || github.ref_name }}
           fetch-depth: 0
 
+      # ubuntu-22.04 ships python 3.10; scripts/release-version.py needs
+      # tomllib (3.11+).
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Tag and the one version source must agree
         id: version
         env:
