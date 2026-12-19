@@ -16,6 +16,7 @@
     "features": ["shell"]
   },
   "app": {
+    "withGlobalTauri": true,
     "windows": [
       {
         "title": "StatsBiker",

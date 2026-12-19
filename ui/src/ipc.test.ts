@@ -186,6 +186,17 @@ describe("ipc.ts owns the Tauri global", () => {
     expect(touches).toHaveLength(1);
   });
 
+  it("keeps app.withGlobalTauri true — the global this transport reads", () => {
+    const confPath = resolve(
+      process.cwd(),
+      "../apps/laptop/src-tauri/tauri.conf.json"
+    );
+    const conf = JSON.parse(readFileSync(confPath, "utf8")) as {
+      app?: { withGlobalTauri?: unknown };
+    };
+    expect(conf.app?.withGlobalTauri).toBe(true);
+  });
+
   it("no other non-test module under src/ names the Tauri global", () => {
     const srcDir = resolve(process.cwd(), "src");
     const offenders: string[] = [];
