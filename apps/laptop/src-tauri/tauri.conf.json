@@ -3,7 +3,17 @@
   "productName": "StatsBiker",
   "identifier": "de.lpeters3.statsbiker",
   "build": {
-    "frontendDist": "../../../ui/dist"
+    "frontendDist": "../../../ui/dist",
+    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": {
+      "script": "npm run dev",
+      "cwd": "../../../ui"
+    },
+    "beforeBuildCommand": {
+      "script": "npm ci && npm run build",
+      "cwd": "../../../ui"
+    },
+    "features": ["shell"]
   },
   "app": {
     "windows": [
