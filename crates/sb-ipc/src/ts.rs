@@ -13,13 +13,15 @@
 use ts_rs::{Config, TS};
 
 use crate::{
-    BlockDto, CapabilitiesDto, DeviceLineDto, ErrorDto, GraphPointDto, HomeDto, IntervalAvgDto,
-    LibrarySlotDto, LiveGraphDto, LiveReadoutDto, LiveSampleDto, NoticeDto, OverviewBlockDto,
-    PairedDto, PlanDto, PlannedEntryDto, PreRideDto, ProfileBlockDto, ProfileRepeatDto,
-    RepeatControlDto, RideGraphDto, RideStateDto, SampleDto, SaveSettingsDto, SessionStateDto,
-    SignalDto, SummaryDto, SummaryIntervalDto, SweetSpotDto, SyncStateDto, TargetDto,
-    TargetValueDto, WorkoutLibraryDto, WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
+    BlockDto, CapabilitiesDto, DeviceLineDto, ErrorDto, GraphPointDto, HistoryDto, HistoryQueryDto,
+    HistoryRideDto, HistoryWorkoutDto, HomeDto, IntervalAvgDto, LibrarySlotDto, LiveGraphDto,
+    LiveReadoutDto, LiveSampleDto, NoticeDto, OverviewBlockDto, PairedDto, PlanDto,
+    PlannedEntryDto, PreRideDto, ProfileBlockDto, ProfileRepeatDto, RepeatControlDto, RideGraphDto,
+    RideStateDto, SampleDto, SaveSettingsDto, SessionStateDto, SignalDto, SummaryDto,
+    SummaryIntervalDto, SweetSpotDto, SyncStateDto, TargetDto, TargetValueDto, WorkoutLibraryDto,
+    WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
 };
+use crate::{ExportFormatDto, ExportPreviewDto, ExportResultDto, HrZoneTimeDto};
 
 /// Header of the generated file. No timestamp: the output is deterministic so
 /// regeneration produces no diff.
@@ -36,6 +38,10 @@ pub fn typescript() -> String {
     let cfg = Config::new().with_large_int("number");
     let decls = [
         SampleDto::decl(&cfg),
+        HrZoneTimeDto::decl(&cfg),
+        ExportFormatDto::decl(&cfg),
+        ExportPreviewDto::decl(&cfg),
+        ExportResultDto::decl(&cfg),
         RideStateDto::decl(&cfg),
         ErrorDto::decl(&cfg),
         CapabilitiesDto::decl(&cfg),
@@ -71,6 +77,10 @@ pub fn typescript() -> String {
         RideGraphDto::decl(&cfg),
         SyncStateDto::decl(&cfg),
         SummaryDto::decl(&cfg),
+        HistoryQueryDto::decl(&cfg),
+        HistoryRideDto::decl(&cfg),
+        HistoryWorkoutDto::decl(&cfg),
+        HistoryDto::decl(&cfg),
     ];
     let mut out = String::from(HEADER);
     out.push('\n');

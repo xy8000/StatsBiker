@@ -52,7 +52,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::plan::Plan;
+use crate::plan::{Plan, PlanChecksum};
 use crate::record::{InterventionKind, RideDevice, RideHeader, RideIntervention, RideRecord};
 use crate::ride::{RideId, Sample};
 use crate::scale::FtpScale;
@@ -145,6 +145,27 @@ pub struct RideSummary {
     pub intervals: Vec<IntervalSummary>,
     pub graph: RideGraph,
     pub devices: Vec<RideDevice>,
+    /// The executed plan's display name (WKT-10, RC-05); `None` on a free
+    /// ride and on a plan-less ride (Q31 = a) — UI-27 prints `—`.
+    pub workout_name: Option<String>,
+    /// The ride's own athlete snapshot (DATA-13, DATA-14, ANA-10): every
+    /// value below comes from the ride's immutable header, never from the
+    /// athlete's current settings, so a later FTP or max-HR change cannot
+    /// rewrite a finished ride. UI-27 renders them in the snapshot line.
+    pub base_ftp_w: Watt,
+    /// The stored start scale `n0` in 1 % steps (100 % + n0 is the percent).
+    pub start_scale_n: i16,
+    /// The steps `d` taken by this ride at the header snapshot.
+    pub step_count: i16,
+    /// `base_ftp_w` scaled by `n0 + d` (WKT-19, DATA-13).
+    pub effective_ftp_w: Watt,
+    /// The max HR in force for the ride's HR zones; `None` when unset.
+    pub max_hr_bpm: Option<u8>,
+    /// The power zone model applied for this ride (ANA-11, DATA-13).
+    pub zone_model: String,
+    /// The executed plan's checksum (WKT-10, BE-25); `None` on a free ride
+    /// and on a plan-less record.
+    pub plan_checksum: Option<PlanChecksum>,
 }
 
 /// Compute the summary of a stored ride from its raw record (DATA-06).
@@ -187,6 +208,11 @@ pub fn summarize_ride(record: &RideRecord, plan: Option<&Plan>, finalised: bool)
             .unwrap_or_default()
     };
     let graph = graph_of(&record.samples);
+    let workout_name = if free_ride {
+        None
+    } else {
+        plan.map(|plan| plan.name.clone())
+    };
 
     RideSummary {
         ride_id: header.ride_id.clone(),
@@ -205,6 +231,14 @@ pub fn summarize_ride(record: &RideRecord, plan: Option<&Plan>, finalised: bool)
         intervals,
         graph,
         devices: header.devices.clone(),
+        workout_name,
+        base_ftp_w: header.base_ftp_w,
+        start_scale_n: header.start_scale_n,
+        step_count: header.step_count,
+        effective_ftp_w: header.effective_ftp_w,
+        max_hr_bpm: header.max_hr_bpm,
+        zone_model: header.zone_model.clone(),
+        plan_checksum: header.plan_checksum,
     }
 }
 

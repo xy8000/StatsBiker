@@ -19,6 +19,10 @@ fn ipc_generated_ts_is_current() {
 #[test]
 fn every_dto_is_present() {
     for name in [
+        "ExportFormatDto",
+        "ExportPreviewDto",
+        "ExportResultDto",
+        "HrZoneTimeDto",
         "SampleDto",
         "RideStateDto",
         "ErrorDto",
@@ -55,6 +59,10 @@ fn every_dto_is_present() {
         "RideGraphDto",
         "SyncStateDto",
         "SummaryDto",
+        "HistoryQueryDto",
+        "HistoryRideDto",
+        "HistoryWorkoutDto",
+        "HistoryDto",
     ] {
         assert!(
             COMMITTED.contains(&format!("export type {name} = ")),

@@ -212,3 +212,23 @@ as the artefact an audit diffs against; the commit that changes it is the commit
 changed the document. It is never the tracker's source of truth — a disagreement
 between the two is resolved by reading `docs/requirements.md`, and the tracker records
 the status it actually holds.
+
+## Status follows the board
+
+Feature status is no longer a constant `New`: `scripts/sync_openproject_progress.py`
+derives it from the execution board and writes it to the tracker. For every feature in
+version `v0.1 — Ride`, its cards come from the §4 coverage table in
+`docs/planning/v0.1-implementation-plan.md` (`main` counts as done; the `UI-xx … UI-xx`
+ranges and "every screen card" are read as the UI cards the plan names) and the Hermes
+board database `/opt/data/kanban/boards/statsbiker/kanban.db` says which of those cards
+are `done`: a feature whose cards are all done is set to `Closed`, one with an open card
+stays `New`, and `Rejected`/`Closed` rows are never touched — only the status field is
+patched, never subject, description, parent, version or priority. A v0.1 feature with no
+row in §4 (the `DSN` design features and the hand-titled design-system umbrella) stays
+`New` and is printed in the run's report. The operator or the agent runs the script after
+a card that completes a feature is merged (and at the latest before a release
+checkpoint): `python3 scripts/sync_openproject_progress.py` is a dry-run that prints the
+counts and the rows it would move, `--apply` writes them under an exclusive lock so only
+one writer runs at a time, and a second `--apply` changes nothing. The CSV's `Status`
+column is not part of this and is never hand-edited — it is generated from
+`docs/requirements.md` by `scripts/export-openproject.py`.

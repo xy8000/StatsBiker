@@ -7,8 +7,8 @@
 //! code too, so the files are read with `include_str!`.
 
 use sb_ipc::{
-    DeviceLineDto, GraphPointDto, RideGraphDto, SummaryDto, SummaryIntervalDto, SweetSpotDto,
-    SyncStateDto, ZoneShareDto,
+    DeviceLineDto, GraphPointDto, HrZoneTimeDto, RideGraphDto, SummaryDto, SummaryIntervalDto,
+    SweetSpotDto, SyncStateDto, ZoneShareDto,
 };
 
 const ZONE_SHARE_GOLDEN: &str = include_str!("golden/zone_share_dto.json");
@@ -175,6 +175,55 @@ fn graph() -> RideGraphDto {
     }
 }
 
+/// The five HR-zone time bands of Q35 = b for the ride's own max HR 185:
+/// 50–60 / 60–70 / 70–80 / 80–90 / 90–100 % of 185 bpm, with the time the
+/// resolved heart-rate series spent in each band (the first 60 s of the
+/// 20-minute ride were below 50 % and belong to no band).
+fn hr_zone_times() -> Vec<HrZoneTimeDto> {
+    vec![
+        HrZoneTimeDto {
+            index: 1,
+            low_percent: 50,
+            high_percent: 60,
+            low_bpm: 93,
+            high_bpm: 111,
+            duration_ms: 120_000,
+        },
+        HrZoneTimeDto {
+            index: 2,
+            low_percent: 60,
+            high_percent: 70,
+            low_bpm: 111,
+            high_bpm: 130,
+            duration_ms: 300_000,
+        },
+        HrZoneTimeDto {
+            index: 3,
+            low_percent: 70,
+            high_percent: 80,
+            low_bpm: 130,
+            high_bpm: 148,
+            duration_ms: 420_000,
+        },
+        HrZoneTimeDto {
+            index: 4,
+            low_percent: 80,
+            high_percent: 90,
+            low_bpm: 148,
+            high_bpm: 167,
+            duration_ms: 240_000,
+        },
+        HrZoneTimeDto {
+            index: 5,
+            low_percent: 90,
+            high_percent: 100,
+            low_bpm: 167,
+            high_bpm: 185,
+            duration_ms: 60_000,
+        },
+    ]
+}
+
 /// A 20-minute ride with a trainer and a strap, 2026-12-16 18:00–18:20 UTC.
 fn summary() -> SummaryDto {
     SummaryDto {
@@ -201,6 +250,19 @@ fn summary() -> SummaryDto {
             destination: "Intervals.icu".into(),
             state: "notConfigured",
         }],
+        workout_name: Some("Sweet Spot 60".into()),
+        base_ftp_w: 225,
+        start_scale_n: 0,
+        step_count: 0,
+        effective_ftp_w: 225,
+        max_hr_bpm: Some(185),
+        max_hr_source: Some("measured"),
+        zone_model: "zone model Z1–Z7 v1".into(),
+        plan_checksum: Some("fnv1a64:0123456789abcdef".into()),
+        // 1 Hz resolved export series of the 20-minute ride; the raw log of
+        // its two devices holds twice as many rows.
+        sample_count: 1_200,
+        hr_zone_times: hr_zone_times(),
     }
 }
 
@@ -249,6 +311,17 @@ fn summary_without_sources() -> SummaryDto {
             destination: "Intervals.icu".into(),
             state: "notConfigured",
         }],
+        workout_name: None,
+        base_ftp_w: 200,
+        start_scale_n: 0,
+        step_count: 0,
+        effective_ftp_w: 200,
+        max_hr_bpm: None,
+        max_hr_source: None,
+        zone_model: "zone model Z1–Z7 v1".into(),
+        plan_checksum: None,
+        sample_count: 0,
+        hr_zone_times: Vec::new(),
     }
 }
 
@@ -311,19 +384,30 @@ fn summary_carries_every_contract_field_and_nothing_else() {
             "avgCadenceRpm",
             "avgHeartRateBpm",
             "avgPowerW",
+            "baseFtpW",
             "devices",
             "durationMs",
+            "effectiveFtpW",
             "endedAtEpochMs",
             "finalised",
             "freeRide",
             "graph",
+            "hrZoneTimes",
             "intervals",
+            "maxHrBpm",
+            "maxHrSource",
             "maxPowerW",
+            "planChecksum",
             "rideId",
+            "sampleCount",
+            "startScaleN",
             "startedAtEpochMs",
+            "stepCount",
             "sweetSpot",
             "sync",
             "workKj",
+            "workoutName",
+            "zoneModel",
             "zones",
         ]
     );
@@ -769,6 +853,29 @@ fn collect_keys<'a>(value: &'a serde_json::Value, keys: &mut Vec<&'a str>) {
         }
         _ => {}
     }
+}
+
+#[test]
+fn sample_count_is_the_resolved_export_series_length_not_the_raw_rows() {
+    // The summary's `sampleCount` is the resolved export series length (RC-05,
+    // BE-31): a 1 Hz 20-minute ride is 1 200 samples even when its raw log
+    // holds one row per device per second. It is a count of the series, not
+    // a duration and not the raw multi-source row count.
+    let json = serde_json::to_value(summary()).unwrap();
+    assert_eq!(json["sampleCount"], 1_200);
+    assert_eq!(json["durationMs"], 1_200_000);
+    assert_eq!(json["sampleCount"].as_u64().unwrap() * 1_000, 1_200_000);
+}
+
+#[test]
+fn a_ride_without_a_max_hr_carries_an_empty_hr_zone_time_list() {
+    let json = serde_json::to_value(summary_without_sources()).unwrap();
+    assert!(json["maxHrBpm"].is_null());
+    assert!(json["maxHrSource"].is_null());
+    assert_eq!(json["hrZoneTimes"], serde_json::json!([]));
+    assert!(json["workoutName"].is_null());
+    assert!(json["planChecksum"].is_null());
+    assert_eq!(json["sampleCount"], 0);
 }
 
 #[test]

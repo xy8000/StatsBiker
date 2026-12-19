@@ -6,6 +6,99 @@
 
 export type SampleDto = { seq: number, tMs: number, powerW: number | null, cadenceRpm: number | null, heartRateBpm: number | null, };
 
+export type HrZoneTimeDto = { 
+/**
+ * The band index `1` … `5` (50–60 % is 1, 90–100 % is 5); UI-27 prints
+ * the neutral chip from it.
+ */
+index: number, 
+/**
+ * The band's lower edge in percent of max HR (50, 60, 70, 80, 90).
+ */
+lowPercent: number, 
+/**
+ * The band's upper edge in percent of max HR (60, 70, 80, 90, 100).
+ */
+highPercent: number, 
+/**
+ * The band's lower edge in bpm, derived from the ride's own max HR
+ * (UI-27's `lowBpm`–`highBpm` range).
+ */
+lowBpm: number, 
+/**
+ * The band's upper edge in bpm; the top band ends at the stored max HR.
+ */
+highBpm: number, 
+/**
+ * Time the ride's resolved heart-rate series spent in this band,
+ * milliseconds (UI-27 formats it `mm:ss`).
+ */
+durationMs: number, };
+
+export type ExportFormatDto = "fit" | "tcx" | "csv";
+
+export type ExportPreviewDto = { 
+/**
+ * The format the preview was requested for (UI-29's `FORMAT` segment).
+ */
+format: ExportFormatDto, 
+/**
+ * The ride's duration, milliseconds; UI-29's contents line (`50:00`).
+ */
+durationMs: number, 
+/**
+ * The resolved export series length — not the raw multi-source row
+ * count (BE-31); UI-29's contents line (`2,997 samples`).
+ */
+sampleCount: number, 
+/**
+ * The number of planned laps the export carries (0 on a free ride and
+ * on a plan-less ride, Q31 = a); UI-29's contents line (`6 laps`).
+ */
+intervalCount: number, 
+/**
+ * The ride's own effective FTP in watts (DATA-13) — the value the FIT
+ * writer stamps as `threshold_power`; UI-29's contents line (`FTP 225 W`).
+ */
+ftpW: number, 
+/**
+ * The ride's own max HR in bpm; `null` when the ride carried none —
+ * UI-29 omits the `HR max` part of the contents line.
+ */
+maxHrBpm: number | null, 
+/**
+ * The default file name for the OS save dialog (Q32 = c), computed by
+ * the core: `YYYY-MM-DD_HHMM_<workout-slug>.<fit|tcx|csv>`, `free-ride`
+ * for a free ride and `ride-<id>` for a plan-less legacy ride. Differs
+ * per format; UI-29 passes it to `pick_export_destination` and the
+ * athlete may rename it in the dialog.
+ */
+suggestedFileName: string, };
+
+export type ExportResultDto = { 
+/**
+ * The format that was written (UI-29's written state).
+ */
+format: ExportFormatDto, 
+/**
+ * The file's name — the last component of `place` (UI-29's written state).
+ */
+fileName: string, 
+/**
+ * The file's size in bytes (UI-29's written state prints the size).
+ */
+byteCount: number, 
+/**
+ * The resolved export series length, equal to the preview's
+ * `sampleCount`; UI-29's written state (`2,997 samples`).
+ */
+sampleCount: number, 
+/**
+ * The full path actually written — the path the athlete chose in the OS
+ * save dialog; UI-29's written state names it.
+ */
+place: string, };
+
 export type RideStateDto = { rideId: string, elapsedMs: number, targetW: number | null, 
 /**
  * §9.2 state name, lower-case, as the UI's status strip shows it.
@@ -500,4 +593,161 @@ devices: Array<DeviceLineDto>,
 /**
  * The sync state per destination (WKT-23, SYNC-07); `notConfigured` in v0.1.
  */
-sync: Array<SyncStateDto>, };
+sync: Array<SyncStateDto>, 
+/**
+ * The executed plan's workout name (WKT-10); `null` for a free ride and
+ * for a plan-less (pre-v0.2, Q31 = a) ride, which UI-27 prints `—`.
+ */
+workoutName: string | null, 
+/**
+ * The ride's own base FTP in watts from its header snapshot (DATA-13,
+ * ANA-10) — never today's settings. UI-27's snapshot line.
+ */
+baseFtpW: number, 
+/**
+ * The ride's own stored start scale `n0` in 1 % steps (100 % + n0 is
+ * the percent, e.g. `n = 0` is 100 %). UI-27's snapshot line.
+ */
+startScaleN: number, 
+/**
+ * The steps `d` this ride took at its header snapshot; UI-27's snapshot
+ * line prints it as `scale … (n = …)`.
+ */
+stepCount: number, 
+/**
+ * The ride's own effective FTP in watts (`baseFtpW` at `n0 + d`,
+ * WKT-19, DATA-13). UI-27's snapshot line.
+ */
+effectiveFtpW: number, 
+/**
+ * The max HR in force for this ride's HR zones; `null` when unset —
+ * UI-27 prints `HR max not set`. Never today's settings (ANA-10).
+ */
+maxHrBpm: number | null, 
+/**
+ * The source word of `maxHrBpm`: `measured` or `estimated`; `null`
+ * together with `maxHrBpm` (ANA-12). UI-27 shows it beside the max HR.
+ */
+maxHrSource: string | null, 
+/**
+ * The power zone model the ride was scored with (ANA-11, DATA-13);
+ * UI-27's snapshot line (`zones FTP Z1–Z7`).
+ */
+zoneModel: string, 
+/**
+ * The executed plan's checksum (WKT-10, BE-25) in its wire form
+ * `fnv1a64:<16 hex>`; `null` on a free ride and on a plan-less record.
+ * UI-27 shows the snapshot as recorded, not recomputed.
+ */
+planChecksum: string | null, 
+/**
+ * The length of the ride's resolved export series — the sample count
+ * the export contents line (UI-29) and UI-27's export entry show
+ * (`2,997 samples`), never the raw multi-source row count.
+ */
+sampleCount: number, 
+/**
+ * The five HR-zone bands with their stored time (Q35 = b), so the UI
+ * does no zone arithmetic: five rows when the ride's header carried a
+ * max HR, empty otherwise and always empty on the live `summary`.
+ * UI-27's five-band HR-zone time block; UI-28 never renders it.
+ */
+hrZoneTimes: Array<HrZoneTimeDto>, };
+
+export type HistoryQueryDto = { 
+/**
+ * `30d` (the 30-day window) or `all` (Q33 = a).
+ */
+range: string, 
+/**
+ * The template filter: a `workoutId`, or `null` for every template.
+ */
+workoutId: string | null, 
+/**
+ * `newest` or `oldest` (Q33 = a).
+ */
+sort: string, };
+
+export type HistoryRideDto = { 
+/**
+ * The ride id: UI-25 opens this ride's 05 Summary from it, UI-26 opens L11.
+ */
+rideId: string, 
+/**
+ * Wall-clock start of the ride, epoch milliseconds: UI-25's month header
+ * and date line, UI-26's DATE column.
+ */
+startedAtEpochMs: number, 
+/**
+ * The executed plan's workout id; `null` on a plan-less ride (Q31 = a).
+ */
+workoutId: string | null, 
+/**
+ * The executed plan's workout name; `null` on a plan-less ride, printed
+ * `—` (UI-25 row line, UI-26 WORKOUT column).
+ */
+workoutName: string | null, 
+/**
+ * The ride's duration, milliseconds (UI-25 row line, UI-26 DURATION column).
+ */
+durationMs: number, 
+/**
+ * Work over the ride, kJ; `null` with no power source (`N.A.`), never 0
+ * (UI-25 row line, UI-26 WORK column).
+ */
+workKj: number | null, 
+/**
+ * Average power over the ride, watts; `null` with no power source
+ * (`N.A.`), never 0 (UI-26 AVG W column).
+ */
+avgPowerW: number | null, 
+/**
+ * The ride's own sync state: `localOnly` in v0.2 (PLT-05; UI-25's
+ * `local only` row word, UI-26's SYNC column) — never the summary's
+ * destination [`SyncStateDto`].
+ */
+syncState: string, 
+/**
+ * The ride was a free ride (WKT-26): no plan and no template.
+ */
+freeRide: boolean, 
+/**
+ * Whether the ride carries an executed plan (Q31 = a: `false` for a
+ * pre-v0.2 plan-less ride and for a free ride); UI-25 and UI-26 read it
+ * beside `freeRide` to show the template or `—`.
+ */
+hasPlan: boolean, 
+/**
+ * The duplicate ride ids merged into this row (DATA-07); empty unless
+ * merged (BE-41 fills it) — UI-26's merged row names both sources.
+ */
+mergedFrom: Array<string>, };
+
+export type HistoryWorkoutDto = { 
+/**
+ * The template's workout id — the value a `HistoryQueryDto.workoutId`
+ * filter sends (UI-25 and UI-26 template chip).
+ */
+workoutId: string, 
+/**
+ * The template's workout name as the chip prints it (UI-25, UI-26).
+ */
+workoutName: string, };
+
+export type HistoryDto = { 
+/**
+ * The matched rows in the query's sort order (UI-25 list, UI-26 table);
+ * empty when nothing matches.
+ */
+rides: Array<HistoryRideDto>, 
+/**
+ * The templates the filter chip offers (UI-25 and UI-26 template chip):
+ * distinct over the finalised rides.
+ */
+workouts: Array<HistoryWorkoutDto>, 
+/**
+ * How many rides the query matched: UI-25 and UI-26 turn their
+ * `No rides match` empty state and list on it. The list is unpaginated
+ * in v0.2, so this is `rides.len()`.
+ */
+matchedCount: number, };
