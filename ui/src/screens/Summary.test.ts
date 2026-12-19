@@ -1734,6 +1734,15 @@ describe("wide L04 Summary (UI-21)", () => {
     const { screen: unfinished, routed: routedUnfinished, headerActions } =
       await renderWideDto(withDto({ finalised: false }));
     expect(headerActions[headerActions.length - 1]).toEqual(["", ""]);
+    const bareLinks: Array<[string, string]> = [];
+    const bare = document.createElement("sb-screen-summary") as ScreenSummary;
+    bare.setHeaderAction = vi.fn();
+    bare.setHeaderLink = (label, actionName) => bareLinks.push([label, actionName]);
+    bare.wide = true;
+    document.body.append(bare);
+    bare.dto = withDto({ finalised: false });
+    await flush();
+    expect(bareLinks[bareLinks.length - 1]).toEqual(["", ""]);
     unfinished.dispatchEvent(
       new CustomEvent("sb-action", { detail: { name: SUMMARY_ACTIONS.details }, bubbles: true })
     );

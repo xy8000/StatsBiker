@@ -1,9 +1,10 @@
 name: release
 
-# Cuts a StatsBiker laptop release: bumps the one version source, tags the
-# release commit vX.Y.Z, builds the Tauri laptop app in release mode on Ubuntu,
-# packages the runnable artifact and attaches it to the GitHub Release named
-# vX.Y.Z with the notes for the commits since the previous tag.
+# Cuts a StatsBiker laptop release: bumps the one version source and opens the
+# release PR vX.Y.Z against the protected main; the signed vX.Y.Z tag then
+# builds the Tauri laptop app in release mode on Ubuntu, packages the runnable
+# artifact and attaches it to the GitHub Release named vX.Y.Z with the notes for
+# the commits since the previous tag.
 #
 # ── Versioning (operator rule, 2026-12-16) ──────────────────────────────────
 # The app starts at 0.0.1 and counts UP patch by patch: 0.0.2, 0.0.3, …
@@ -35,20 +36,51 @@ name: release
 #     scripts/export-version.py and rendered in the shell footer, so the app
 #     shows the number the tag names (v0.0.X ↔ footer "Version 0.0.X").
 # The bump writes Cargo.toml, Cargo.lock, ui/src/version.generated.ts and
-# CHANGELOG.md in ONE commit and puts the tag vX.Y.Z on that commit.
+# CHANGELOG.md in ONE release commit; the tag vX.Y.Z is cut on the merged main
+# commit after the release PR lands.
 #
-# ── main and the release commit ─────────────────────────────────────────────
-# The version job pushes the release commit (`chore(release): vX.Y.Z`) and the
-# tag to main. That is the one automated commit the workflow writes to main;
-# every code change still lands through a pull request. The push uses
-# GITHUB_TOKEN, so it does not re-trigger CI (deliberately: the commit only
-# bumps the version, the regenerated files and the CHANGELOG).
-# If the build fails after the tag was created, fix the cause on main and
+# ── main, the release commit and the release PR ─────────────────────────────
+# main is protected: pull request + required status checks (strict) + the
+# `protect main` ruleset requiring verified commit signatures, with no bypass
+# actor. A direct push of an unsigned `github-actions[bot]` commit is rejected
+# (GH013 "Commits must have verified signatures") and so is any direct push at
+# all (the PR gate).
+#
+# The version job therefore never pushes to main:
+#   • it creates the release commit `chore(release): vX.Y.Z` (Cargo.toml,
+#     Cargo.lock, ui/src/version.generated.ts, CHANGELOG.md) on a
+#     `release/vX.Y.Z` branch through the GitHub GraphQL `createCommitOnBranch`
+#     mutation (scripts/release-pr.py); GitHub signs that commit itself, so it
+#     is a verified commit and satisfies `required_signatures`;
+#   • it opens the pull request `release/vX.Y.Z` → main.
+#   • A PR opened with GITHUB_TOKEN starts its `pull_request` workflow runs in
+#     approval-required state: a user with write access approves the runs in the
+#     merge box, waits for the required checks and merges the PR.
+#   • Prerequisite (a repository setting, not a protection change): Actions
+#     must be allowed to open pull requests — Settings → Actions → General →
+#     Workflow permissions → "Allow GitHub Actions to create and approve pull
+#     requests" (API: PUT /repos/{owner}/{repo}/actions/permissions/workflow
+#     with can_approve_pull_request_reviews=true). While it is off, the PR step
+#     fails naming that setting and the half-made release branch is deleted
+#     again, so a second dispatch is not blocked.
+#   • The tag is NOT created by the version job: the release commit only lands
+#     on main when the PR merges, and the tag has to sit on that merged main
+#     commit. After merging, cut the signed annotated tag locally and push it:
+#         git fetch origin && git tag -s -m "vX.Y.Z" vX.Y.Z origin/main
+#         git push origin refs/tags/vX.Y.Z
+#     The tag push runs only `build` + `release` (the version job is skipped).
+#   • A bump dispatch ends after opening the release PR. `build` and `release`
+#     run for a pushed v* tag or a `rebuild_tag` dispatch.
+# The branch protection and the ruleset are not weakened for this workflow and
+# no bypass actor is assumed. If main moved during the run the release PR is
+# refused; dispatch again (and merge/delete an existing release/vX.Y.Z branch).
+# If the build fails after a tag was created, fix the cause on main and
 # dispatch again with `rebuild_tag: vX.Y.Z` (or re-run the failed jobs of the
 # run): the tag is not created twice.
 #
 # ── Triggers ────────────────────────────────────────────────────────────────
-#   • workflow_dispatch (Actions → release → Run workflow): bump, tag, build,
+#   • workflow_dispatch (Actions → release → Run workflow): bump and open the
+#     release PR; after the PR is merged and the signed tag is pushed, build and
 #     publish. `rebuild_tag` rebuilds and publishes an existing tag without a
 #     version change.
 #   • push of a v* tag: the paperless_scanner pattern — build and publish the
@@ -101,18 +133,24 @@ env:
 
 jobs:
   # Dispatch only: resolve the next version, bump the one source, write the
-  # CHANGELOG entry, commit, tag and push. No Rust toolchain needed — seconds,
-  # not minutes — so a refused MAJOR bump fails before anything is built.
+  # CHANGELOG entry, create the signed release commit on release/vX.Y.Z and
+  # open the release PR against main. No Rust toolchain needed — seconds, not
+  # minutes — so a refused MAJOR bump fails before anything is built.
   version:
-    name: version (bump, changelog, commit, tag)
+    name: version (bump, changelog, release PR)
     if: github.event_name == 'workflow_dispatch' && inputs.rebuild_tag == ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
+      pull-requests: write
     outputs:
       version: ${{ steps.resolve.outputs.version }}
       tag: ${{ steps.resolve.outputs.tag }}
+      branch: ${{ steps.pr.outputs.branch }}
+      commit: ${{ steps.pr.outputs.commit }}
+      pr: ${{ steps.pr.outputs.pr }}
+      pr_url: ${{ steps.pr.outputs.pr_url }}
     steps:
       - name: Releases are cut from main only
         run: |
@@ -127,11 +165,6 @@ jobs:
           # Full history: the tags of every earlier release are the range
           # boundary of the release notes.
           fetch-depth: 0
-
-      - name: Identity of the release commit
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       - name: Resolve the next version (scripts/release-version.py)
         id: resolve
@@ -180,26 +213,60 @@ jobs:
             printf '%s\n' "$unexpected"
             exit 1
           fi
+          if [ -z "$(git diff --name-only HEAD)" ]; then
+            echo "::error::the version bump changed no files"
+            exit 1
+          fi
 
-      - name: Commit, tag and push the release commit
+      # Release notes for the PR body, written outside the checkout so the
+      # working tree stays exactly the four bumped files.
+      - name: Release notes for the release PR
         env:
           TAG: ${{ steps.resolve.outputs.tag }}
         run: |
           set -euo pipefail
-          git commit -m "chore(release): ${TAG}"
-          git tag -a "$TAG" -m "StatsBiker ${TAG}"
-          git --no-pager log --oneline -1
-          # main must be a fast-forward: if it moved since the checkout the push
-          # is rejected and the release is retried, never force-pushed.
-          git push origin "HEAD:refs/heads/main"
-          git push origin "refs/tags/${TAG}"
+          python3 scripts/release-notes.py --tag "$TAG" --out "$RUNNER_TEMP/release-notes.md"
+          cat "$RUNNER_TEMP/release-notes.md"
 
-  # Build the release from the tag (dispatch: the tag the version job just
-  # pushed; a pushed v* tag: that tag; rebuild_tag: that existing tag).
+      # main is protected (PR + required checks + signed commits, no bypass):
+      # create the release commit with GitHub's GraphQL createCommitOnBranch
+      # mutation on release/vX.Y.Z (GitHub signs it — verified) and open the
+      # release PR. The tag is cut locally on the merged main commit afterwards.
+      - name: Open the release PR with a GitHub-signed release commit
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.resolve.outputs.tag }}
+        run: |
+          set -euo pipefail
+          branch="release/${TAG}"
+          if git ls-remote --exit-code origin "refs/heads/${branch}" >/dev/null 2>&1; then
+            echo "::error::branch ${branch} already exists — a release PR for ${TAG} may already be open; merge or delete it before dispatching again"
+            exit 1
+          fi
+          files=()
+          while IFS= read -r path; do
+            files+=(--file "$path")
+          done < <(git diff --name-only HEAD)
+          python3 scripts/release-pr.py \
+            --repo "$GITHUB_REPOSITORY" \
+            --base main \
+            --branch "$branch" \
+            --tag "$TAG" \
+            --main-sha "$(git rev-parse HEAD)" \
+            --notes-file "$RUNNER_TEMP/release-notes.md" \
+            "${files[@]}" \
+            --summary-file "$GITHUB_STEP_SUMMARY" >> "$GITHUB_OUTPUT"
+          echo "Release PR opened; build and release run after it is merged and the signed tag is pushed."
+
+  # Build the release from the tag. Runs only when the version job was skipped:
+  # a pushed v* tag (including the signed tag cut after merging the release PR)
+  # or a workflow_dispatch with rebuild_tag. A bump dispatch stops after
+  # opening the release PR.
   build:
     name: build, package and verify (linux x86_64)
     needs: version
-    if: ${{ !cancelled() && (needs.version.result == 'success' || needs.version.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.version.result == 'skipped' }}
     # Pinned to the oldest supported base (Tauri v2 docs: build on Ubuntu 22.04 /
     # Debian 12, which still ship libwebkit2gtk-4.1). ubuntu-latest (26.04,
     # glibc 2.43) produced an AppImage bundling webkit libs that need GLIBC_2.43
@@ -400,7 +467,7 @@ jobs:
   release:
     name: publish the GitHub release
     needs: [version, build]
-    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.version.result == 'success' || needs.version.result == 'skipped') }}
+    if: ${{ !cancelled() && needs.version.result == 'skipped' && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

@@ -178,6 +178,59 @@ describe("LaptopShell structure", () => {
     expect(action()?.hidden).toBe(true);
   });
 
+  it("reads every prop back, treats equal device lists as no-ops and clears nullish words", async () => {
+    resize(1440);
+    const el = create(laptopShellFixture);
+    await flush();
+
+    el.activeNav = "history";
+    expect(el.activeNav).toBe("history");
+    el.athlete = "B. Rider";
+    expect(el.athlete).toBe("B. Rider");
+    el.linkLabel = "Details ›";
+    el.linkName = "details";
+    expect(el.linkLabel).toBe("Details ›");
+    expect(el.linkName).toBe("details");
+    el.actionLabel = "Quit";
+    el.actionName = "quit";
+    expect(el.actionLabel).toBe("Quit");
+    expect(el.actionName).toBe("quit");
+    await flush();
+
+    el.devices = ["Trainer · Tacx"];
+    expect(el.devices).toEqual(["Trainer · Tacx"]);
+    await flush();
+    // A fresh array with the same contents keeps the rail untouched.
+    el.devices = ["Trainer · Tacx"];
+    await flush();
+    expect([...el.querySelectorAll(".sb-nav-rail__device-label")].map((n) => n.textContent)).toEqual([
+      "Trainer · Tacx"
+    ]);
+    el.devices = null;
+    expect(el.devices).toBeNull();
+    // A second null is the identity no-op.
+    el.devices = null;
+    await flush();
+
+    el.title = null as unknown as string;
+    el.subtitle = null as unknown as string;
+    el.activeNav = null as unknown as string;
+    el.athlete = null as unknown as string;
+    el.linkLabel = null as unknown as string;
+    el.linkName = null as unknown as string;
+    el.actionLabel = null as unknown as string;
+    el.actionName = null as unknown as string;
+    await flush();
+    expect(el.title).toBe("");
+    expect(el.subtitle).toBe("");
+    expect(el.activeNav).toBe("");
+    expect(el.athlete).toBe("");
+    expect(el.linkLabel).toBe("");
+    expect(el.linkName).toBe("");
+    expect(el.actionLabel).toBe("");
+    expect(el.actionName).toBe("");
+  });
+
   it("passes the wide header link action through to the ScreenHeader (UI-27)", async () => {
     resize(1440);
     const el = create();
