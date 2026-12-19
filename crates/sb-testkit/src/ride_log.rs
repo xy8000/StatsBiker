@@ -447,11 +447,21 @@ pub fn ride_log_port_contract(mut fresh: impl FnMut() -> Box<dyn RideLogPort>) {
             "nothing stored, nothing unfinished"
         );
         let ride = ride_id();
+        assert_eq!(
+            log.finalisation(&ride).unwrap(),
+            None,
+            "an unknown ride has no finalisation row (BE-35)"
+        );
         log.open_ride(&header()).unwrap();
         assert_eq!(
             log.unfinished_ride().unwrap(),
             Some(ride.clone()),
             "an opened ride with no finalisation is the unfinished ride"
+        );
+        assert_eq!(
+            log.finalisation(&ride).unwrap(),
+            None,
+            "an opened ride that was never finalised has no finalisation row"
         );
         log.append(&ride, &[sample(1), sample(2)]).unwrap();
         assert_eq!(
@@ -462,6 +472,11 @@ pub fn ride_log_port_contract(mut fresh: impl FnMut() -> Box<dyn RideLogPort>) {
 
         let first = log.finalise(&ride).unwrap();
         assert_eq!(first.last_seq, 2);
+        assert_eq!(
+            log.finalisation(&ride).unwrap(),
+            Some(first.clone()),
+            "the finalisation read answers the index row `finalise` wrote (BE-35)"
+        );
         assert_eq!(
             log.unfinished_ride().unwrap(),
             None,

@@ -481,6 +481,16 @@ impl RideLogPort for InMemoryLog {
         }))
     }
 
+    fn finalisation(&self, ride: &RideId) -> Result<Option<Finalised>, PortError> {
+        // The double's finalisation table mirrors the SQLite index row: absent
+        // until `finalise` wrote it (BE-35).
+        Ok(self
+            .finalisations
+            .iter()
+            .find(|(id, _)| id == ride)
+            .map(|(_, row)| row.clone()))
+    }
+
     fn finalise(&mut self, ride: &RideId) -> Result<Finalised, PortError> {
         // A repeat finalise answers the stored row (BE-32): the in-memory
         // double mirrors the SQLite adapter's insert-once semantics.

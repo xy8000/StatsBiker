@@ -1,0 +1,51 @@
+//! The ride-detail use case (BE-35, DATA-03, DATA-04, ANA-10).
+//!
+//! `ride_detail` answers the summary of **any finalised ride**, not only the
+//! last one: it reads the stored record, prefers the executed plan stored with
+//! it (BE-29, BE-33 — `summarize_ride` reads `record.plan` first and the
+//! caller's plan argument is `None`), and carries the length of the ride's
+//! resolved export series (BE-31) so the export contents line and the detail
+//! print the same sample count.
+//!
+//! The finalisation index is the gate: an unknown ride and a ride without a
+//! finalisation row (an interrupted ride) answer the same non-retryable
+//! [`AppError::RideNotFound`] — never a summary of a ride that never ended.
+//!
+//! Everything the answer shows comes from the stored record — the ride's own
+//! header snapshot (base FTP, start scale, steps, effective FTP, max HR, zone
+//! model), the stored plan and the raw samples — so a later change to the
+//! athlete's settings cannot rewrite a finished ride (ANA-10).
+
+use sb_domain::{RideId, RideSummary, ride_export, summarize_ride};
+use sb_ports::RideLogPort;
+
+use crate::error::AppError;
+
+/// The answer of the ride-detail use case: the summary recomputed from the
+/// stored record and the resolved export series length (RC-05 `sampleCount`,
+/// BE-31) — never the raw multi-source sample row count.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RideDetail {
+    pub summary: RideSummary,
+    pub sample_count: usize,
+}
+
+/// Read the detail of a finalised ride (BE-35, DATA-04, ANA-10).
+///
+/// An unknown id, an empty id and a stored ride that has no finalisation row
+/// (unfinished) are [`AppError::RideNotFound`] — non-retryable. The summary is
+/// recomputed from the stored record with the stored plan, exactly as
+/// `finish_ride` and `ride_summary` compute the last finished ride.
+pub fn ride_detail(log: &dyn RideLogPort, ride_id: &str) -> Result<RideDetail, AppError> {
+    let ride = RideId::new(ride_id)?;
+    if log.finalisation(&ride)?.is_none() {
+        return Err(AppError::RideNotFound(ride_id.to_owned()));
+    }
+    let Some(record) = log.read_record(&ride)? else {
+        return Err(AppError::RideNotFound(ride_id.to_owned()));
+    };
+    Ok(RideDetail {
+        summary: summarize_ride(&record, None, true),
+        sample_count: ride_export(&record).sample_count,
+    })
+}

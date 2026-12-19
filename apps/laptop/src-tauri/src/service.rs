@@ -28,20 +28,21 @@ use std::time::{Duration, Instant};
 
 use sb_adapter_export::connection_log::ConnectionLogFormat;
 use sb_app::{
-    AppError, DeviceEntry, DeviceMemory, Paired, PreRideView, SessionHost, SessionPorts,
-    SessionSettings, SessionState, Settings, planned_from, preselect_workout, reconnect_order,
-    record_last_ridden,
+    AppError, DeviceEntry, DeviceMemory, HistoryQuery, Paired, PreRideView, SessionHost,
+    SessionPorts, SessionSettings, SessionState, Settings, planned_from, preselect_workout,
+    reconnect_order, record_last_ridden,
 };
 use sb_domain::{
     CalendarDate, ControlMode, DeviceId, DeviceRole, Metric, NoticeAction, RideId, SourcePriority,
     summarize_ride,
 };
 use sb_ipc::{
-    DeviceLineDto, ErrorDto, HomeDto, PairedDto, PreRideContext, PreRideDto, SaveSettingsDto,
-    SessionStateDto, SummaryDto, WorkoutLibraryDto, device_entry_line, library_dto,
-    planned_entry_dto, pre_ride_dto, session_state, summary_dto,
+    DeviceLineDto, ErrorDto, HistoryDto, HistoryQueryDto, HomeDto, PairedDto, PreRideContext,
+    PreRideDto, SaveSettingsDto, SessionStateDto, SummaryDto, WorkoutLibraryDto, device_entry_line,
+    history_dto, library_dto, planned_entry_dto, pre_ride_dto, ride_detail_dto, session_state,
+    summary_dto,
 };
-use sb_ports::{AthleteSettings, PortError, RideLogPort};
+use sb_ports::{AthleteSettings, HistoryRange, HistorySort, PortError, RideLogPort};
 
 use crate::clock::local_date;
 use crate::wire::{Runtime, wire};
@@ -637,6 +638,51 @@ impl Shell {
             .as_ref()
             .ok_or_else(|| message_error("no ride has finished yet"))?;
         inner.summary_of(finished).map_err(|error| to_error(&error))
+    }
+
+    /// `ride_history` (DATA-03, RC-04, BE-34 use case, BE-35 command): the
+    /// finalised rides matching the query — the core computes the 30-day
+    /// cutoff from the shell's clock port and applies the template filter and
+    /// the sort through `HistoryPort` — mapped to the wire DTO together with
+    /// the distinct templates for the chip and `matchedCount`. The range and
+    /// sort words are the RC-04 literals (`30d`/`all`, `newest`/`oldest`);
+    /// any other value is refused non-retryable before anything is read.
+    pub fn ride_history(&self, query: &HistoryQueryDto) -> Result<HistoryDto, ErrorDto> {
+        let range = HistoryRange::parse(&query.range).ok_or_else(|| {
+            message_error(format!(
+                "history range must be \"30d\" or \"all\", got \"{}\"",
+                query.range
+            ))
+        })?;
+        let sort = HistorySort::parse(&query.sort).ok_or_else(|| {
+            message_error(format!(
+                "history sort must be \"newest\" or \"oldest\", got \"{}\"",
+                query.sort
+            ))
+        })?;
+        let query = HistoryQuery {
+            range,
+            workout_id: query.workout_id.clone(),
+            sort,
+        };
+        let inner = self.lock();
+        let listing = sb_app::ride_history(&inner.runtime.log, &*inner.runtime.clock, &query)
+            .map_err(|error| to_error(&error))?;
+        Ok(history_dto(&listing))
+    }
+
+    /// `ride_detail` (DATA-04, RC-05, ANA-10, BE-35 command): the summary of
+    /// any finalised ride, not only the last one. The use case reads the
+    /// stored record, prefers the executed plan stored with it (BE-29, BE-33)
+    /// and fills the RC-05 snapshot, workout-name and resolved export
+    /// sample-count fields; `summary`/`ride_summary` for the last finished
+    /// ride stay unchanged. An unknown or unfinished (unfinalised) ride is a
+    /// non-retryable `ErrorDto`.
+    pub fn ride_detail(&self, ride_id: &str) -> Result<SummaryDto, ErrorDto> {
+        let inner = self.lock();
+        let detail =
+            sb_app::ride_detail(&inner.runtime.log, ride_id).map_err(|error| to_error(&error))?;
+        Ok(ride_detail_dto(&detail))
     }
 
     // --- Pairing -----------------------------------------------------------

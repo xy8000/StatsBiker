@@ -61,6 +61,8 @@ fn main() {
             sb_shell_laptop::commands::set_resistance,
             sb_shell_laptop::commands::finish_ride,
             sb_shell_laptop::commands::ride_summary,
+            sb_shell_laptop::commands::ride_history,
+            sb_shell_laptop::commands::ride_detail,
             sb_shell_laptop::commands::save_settings,
             sb_shell_laptop::commands::set_ftp,
             sb_shell_laptop::commands::set_source_priority,

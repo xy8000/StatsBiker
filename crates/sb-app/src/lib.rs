@@ -24,6 +24,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod detail;
 pub mod devices;
 pub mod error;
 pub mod flow;
@@ -39,6 +40,7 @@ pub mod session;
 pub mod settings;
 pub mod signals;
 
+pub use detail::{RideDetail, ride_detail};
 pub use devices::{
     DeviceEntry, DeviceRegistry, DeviceTransition, NO_DEVICE_REASON, ResolvedSources,
 };
@@ -63,7 +65,8 @@ pub use pairing::{Paired, pair};
 pub use planned::{PlannedRow, planned_from, preselect_workout, record_last_ridden};
 pub use recovery::{RecoveredRide, recover_unfinished_ride};
 pub use sb_ports::{
-    Capabilities, MissingCharacteristic, MissingCharacteristics, READ_ONLY_TRAINER_REASON,
+    Capabilities, HistoryRange, HistoryRide, HistorySort, HistoryWorkout, MissingCharacteristic,
+    MissingCharacteristics, READ_ONLY_TRAINER_REASON, RideSyncState,
 };
 pub use session::{RideCore, RideSession, TargetWriteOutcome};
 pub use settings::Settings;
