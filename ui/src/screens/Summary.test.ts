@@ -581,6 +581,36 @@ describe("summary ride graph (UI-16, WKT-23, style-guide §13)", () => {
     expect(screen.querySelectorAll(".sb-screen-summary__stat")).toHaveLength(6);
   });
 
+  it("resizes the plot when its container reports a new width through ResizeObserver", async () => {
+    const callbacks: Array<() => void> = [];
+    class StubResizeObserver {
+      constructor(callback: () => void) {
+        callbacks.push(callback);
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    vi.stubGlobal("ResizeObserver", StubResizeObserver);
+    try {
+      const screen = await renderDto(fixtureDto());
+      const plot = plots[0];
+      const observer = callbacks[0];
+      if (plot === undefined || observer === undefined) {
+        throw new Error("missing plot or observer");
+      }
+      Object.defineProperty(plot.target, "clientWidth", { configurable: true, value: 360 });
+      observer();
+      expect(plot.setSize).toHaveBeenCalledWith(360, SUMMARY_GRAPH_HEIGHT);
+      Object.defineProperty(plot.target, "clientWidth", { configurable: true, value: 0 });
+      observer();
+      expect(plot.setSize).toHaveBeenCalledTimes(1);
+      expect(screen.querySelector(".sb-screen-summary__plot")).not.toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("destroys the plot on re-render and when the screen leaves the DOM", async () => {
     const screen = await renderDto(fixtureDto());
     expect(plots).toHaveLength(1);
