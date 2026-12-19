@@ -12,6 +12,7 @@
 //! serialise it (DATA-12).
 
 use crate::device::DeviceId;
+use crate::hr_zone::{MaxHr, MaxHrSource};
 use crate::mode::ControlMode;
 use crate::plan::PlanChecksum;
 use crate::plan_snapshot::RidePlanSnapshot;
@@ -148,6 +149,11 @@ pub struct RideHeader {
     pub zone_model: String,
     /// The max HR in force for HR zones; `None` until ANA-12 arrives (Q19).
     pub max_hr_bpm: Option<u8>,
+    /// Where `max_hr_bpm` came from (ANA-12, BE-30): `measured` or
+    /// `estimated`. `None` together with an unset max HR, and on a record
+    /// whose source was not yet stored. The export snapshot of BE-31 carries
+    /// the word beside the value; BE-32 persists the column.
+    pub max_hr_source: Option<MaxHrSource>,
     /// The mode the ride started in (WKT-17).
     pub start_mode: ControlMode,
     /// Where the start mode came from (WKT-17).
@@ -190,6 +196,7 @@ impl RideHeader {
             effective_ftp_w,
             zone_model: ZONE_MODEL.to_owned(),
             max_hr_bpm: None,
+            max_hr_source: None,
             start_mode,
             start_mode_source,
             free_ride: false,
@@ -222,6 +229,14 @@ impl RideHeader {
         self
     }
 
+    /// Record the max HR and its source together as a [`MaxHr`] value
+    /// (ANA-12, BE-30): `None` clears both.
+    pub fn with_max_hr(mut self, max_hr: Option<MaxHr>) -> Self {
+        self.max_hr_bpm = max_hr.map(MaxHr::bpm);
+        self.max_hr_source = max_hr.map(MaxHr::source);
+        self
+    }
+
     /// Validate the snapshot fields the store can type-check: the scales in
     /// their documented range, a named zone model and a usable max HR when one
     /// is present. Returns a human-readable reason on violation.
@@ -247,6 +262,9 @@ impl RideHeader {
                 return Err("a planned ride header must carry the plan checksum".to_string());
             }
             _ => {}
+        }
+        if self.max_hr_source.is_some() && self.max_hr_bpm.is_none() {
+            return Err("max_hr_source is set but max_hr_bpm is unset".to_string());
         }
         if let Some(hr) = self.max_hr_bpm {
             if hr == 0 {
@@ -371,4 +389,51 @@ pub struct RideRecord {
     /// (WKT-26) and on a ride stored before the plan was persisted, which
     /// yields no interval rows and no workout name.
     pub plan: Option<RidePlanSnapshot>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mode::ControlMode;
+
+    fn header(base_ftp_w: u16) -> RideHeader {
+        RideHeader::at_start(
+            RideId::new("ride-hdr-1").unwrap(),
+            1_700_000_000_000,
+            Watt::new(base_ftp_w).unwrap(),
+            0,
+            ControlMode::Erg,
+            StartModeSource::Carried,
+        )
+        .with_free_ride()
+    }
+
+    #[test]
+    fn with_max_hr_records_the_value_and_its_source_word() {
+        let measured = header(200).with_max_hr(Some(MaxHr::measured(185).unwrap()));
+        assert_eq!(measured.max_hr_bpm, Some(185));
+        assert_eq!(measured.max_hr_source, Some(MaxHrSource::Measured));
+        assert_eq!(measured.validate_snapshot(), Ok(()));
+
+        let estimated = header(200).with_max_hr(Some(MaxHr::estimated(186).unwrap()));
+        assert_eq!(estimated.max_hr_bpm, Some(186));
+        assert_eq!(estimated.max_hr_source, Some(MaxHrSource::Estimated));
+
+        let cleared = measured.with_max_hr(None);
+        assert_eq!(cleared.max_hr_bpm, None);
+        assert_eq!(cleared.max_hr_source, None);
+    }
+
+    #[test]
+    fn a_max_hr_source_without_a_max_hr_is_refused() {
+        let mut orphan = header(200);
+        orphan.max_hr_source = Some(MaxHrSource::Measured);
+        assert!(orphan.validate_snapshot().is_err());
+
+        // A bpm without a source stays accepted: records written before the
+        // source word was carried have one.
+        let legacy = header(200).with_max_hr_bpm(Some(185));
+        assert_eq!(legacy.max_hr_source, None);
+        assert_eq!(legacy.validate_snapshot(), Ok(()));
+    }
 }

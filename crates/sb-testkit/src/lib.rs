@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod history;
 pub mod library;
 pub mod planned;
 pub mod remembered;
@@ -18,8 +19,8 @@ pub mod trainer;
 use std::collections::VecDeque;
 
 use sb_domain::{
-    ConnectionLogEntry, Plan, RideGap, RideHeader, RideId, RideIntervention, RidePlanSnapshot,
-    RideRecord, Sample,
+    ConnectionLogEntry, RideGap, RideHeader, RideId, RideIntervention, RidePlanSnapshot,
+    RideRecord, Sample, summarize_ride,
 };
 use sb_domain::{DeviceId, DeviceState, Millis, ResistancePercent, SourceId, Watt};
 use sb_ports::{
@@ -28,6 +29,7 @@ use sb_ports::{
     TrainerPort,
 };
 
+pub use history::history_port_contract;
 pub use library::InMemoryLibrary;
 pub use planned::{InMemoryPlanned, planned_entry_port_contract};
 pub use remembered::{InMemoryRememberedDevices, remembered_devices_port_contract};
@@ -270,9 +272,12 @@ pub struct InMemoryLog {
     pub gaps: Vec<(RideId, RideGap)>,
     /// The connection-log rows appended per ride, in append order (BE-20).
     pub connection_entries: Vec<(RideId, ConnectionLogEntry)>,
-    /// The executed plan of each planned ride opened through
-    /// `open_planned_ride` (BE-27 follow-up, DATA-01).
-    pub plans: Vec<(RideId, Plan)>,
+    /// The executed plan snapshot of each planned ride opened through
+    /// `open_planned_ride` (BE-27 follow-up, BE-33, DATA-01).
+    pub plans: Vec<(RideId, RidePlanSnapshot)>,
+    /// The finalisation index rows written once per finalised ride (BE-32):
+    /// a repeat finalise returns the stored value unchanged.
+    pub finalisations: Vec<(RideId, Finalised)>,
 }
 
 impl InMemoryLog {
@@ -307,7 +312,11 @@ impl RideLogPort for InMemoryLog {
         Ok(())
     }
 
-    fn open_planned_ride(&mut self, header: &RideHeader, plan: &Plan) -> Result<(), PortError> {
+    fn open_planned_ride(
+        &mut self,
+        header: &RideHeader,
+        plan: &RidePlanSnapshot,
+    ) -> Result<(), PortError> {
         if header.free_ride {
             return Err(PortError::Store(
                 "invalid ride plan: a free ride carries no plan".to_string(),
@@ -318,17 +327,14 @@ impl RideLogPort for InMemoryLog {
                 "invalid ride plan: a planned ride header must carry the plan checksum".to_string(),
             ));
         };
-        if plan.checksum() != expected {
+        if plan.plan_checksum != expected {
             return Err(PortError::Store(format!(
                 "invalid ride plan: plan checksum {} does not match header plan_checksum {expected}",
-                plan.checksum()
+                plan.plan_checksum
             )));
         }
-        if plan.blocks.is_empty() {
-            return Err(PortError::Store(
-                "invalid ride plan: the plan has no block".to_string(),
-            ));
-        }
+        plan.validate()
+            .map_err(|error| PortError::Store(format!("invalid ride plan: {error}")))?;
         if self.header(&header.ride_id).is_some() {
             return Err(PortError::Store(format!(
                 "ride {} is already stored",
@@ -464,7 +470,7 @@ impl RideLogPort for InMemoryLog {
             .plans
             .iter()
             .find(|(id, _)| id == ride)
-            .map(|(_, plan)| RidePlanSnapshot::from_plan(plan));
+            .map(|(_, plan)| plan.clone());
         Ok(Some(RideRecord {
             header: header.clone(),
             interventions,
@@ -476,24 +482,32 @@ impl RideLogPort for InMemoryLog {
     }
 
     fn finalise(&mut self, ride: &RideId) -> Result<Finalised, PortError> {
+        // A repeat finalise answers the stored row (BE-32): the in-memory
+        // double mirrors the SQLite adapter's insert-once semantics.
+        if let Some((_, stored)) = self.finalisations.iter().find(|(id, _)| id == ride) {
+            return Ok(stored.clone());
+        }
         let Some(last_seq) = self.last_seq(ride) else {
             return Err(PortError::Store(format!("ride {ride} is not stored")));
         };
-        // Durable and idempotent (BE-27): the ride is recorded as finalised
-        // once; a second call answers the same value and changes nothing.
-        if !self.finalised.contains(ride) {
-            self.finalised.push(ride.clone());
-        }
-        let intervention_count = self
-            .interventions
-            .iter()
-            .filter(|(id, _)| id == ride)
-            .count();
-        Ok(Finalised {
+        let record = self
+            .read_record(ride)?
+            .ok_or_else(|| PortError::Store(format!("ride {ride} is not stored")))?;
+        let summary = summarize_ride(&record, None, true);
+        let intervention_count = record.interventions.len();
+        let finalised = Finalised {
             ride: ride.clone(),
             last_seq,
             content_hash: format!("in-memory:{last_seq}:{intervention_count}"),
-        })
+            ended_at_ms: summary.ended_at_epoch_ms,
+            duration_ms: u64::try_from(summary.duration_ms.max(0)).unwrap_or(0),
+            work_kj: summary.work_kj,
+            avg_power_w: summary.avg_power_w,
+            finalised_at_ms: summary.ended_at_epoch_ms,
+        };
+        self.finalised.push(ride.clone());
+        self.finalisations.push((ride.clone(), finalised.clone()));
+        Ok(finalised)
     }
 }
 

@@ -256,6 +256,15 @@ pub fn ride_log_port_contract(mut fresh: impl FnMut() -> Box<dyn RideLogPort>) {
         assert_eq!(a.ride, ride);
         assert_eq!(a.last_seq, 2);
         assert!(!a.content_hash.is_empty(), "DATA-07: a content hash is set");
+        assert_eq!(
+            a.duration_ms, 2_000,
+            "BE-32: the finalisation row carries the summary's duration"
+        );
+        assert!(
+            a.ended_at_ms >= header().started_at_epoch_ms,
+            "BE-32: the ending epoch time is recorded"
+        );
+        assert!(a.avg_power_w.is_some(), "BE-32: average power is indexed");
     }
 
     // 6. Gap marks round-trip through the record with their source, start, end,
@@ -480,28 +489,29 @@ pub fn ride_log_port_contract(mut fresh: impl FnMut() -> Box<dyn RideLogPort>) {
         assert_eq!(log.unfinished_ride().unwrap(), None);
     }
 
-    // 9. A planned ride stores its executed plan with the header in one
-    //    transaction (BE-27 follow-up, DATA-01, WKT-10): the plan object
-    //    round-trips unchanged, its checksum equals the header's
-    //    `plan_checksum`, a mismatching plan is refused and opens no ride, a
-    //    free ride cannot store a plan, and a ride opened without a plan (a
-    //    free ride or a pre-migration record) reads `plan: None`.
+    // 9. A planned ride stores its executed plan snapshot with the header in
+    //    one transaction (BE-27 follow-up, BE-33, DATA-01, WKT-10): the
+    //    snapshot the use case took at Start round-trips unchanged, its
+    //    `plan_checksum` equals the header's `plan_checksum`, a mismatching
+    //    plan is refused and opens no ride, a free ride cannot store a plan,
+    //    and a ride opened without a plan (a free ride or a pre-migration
+    //    record) reads `plan: None`.
     {
         let mut log = fresh();
         let templates = starter_templates();
         let plan = build_plan(&templates[0], None).unwrap();
         let other_plan = build_plan(&templates[1], None).unwrap();
         assert_ne!(plan.checksum(), other_plan.checksum());
+        let snapshot = RidePlanSnapshot::from_plan(&plan);
 
         let ride = RideId::new("ride-0003").unwrap();
         let mut planned = header();
         planned.ride_id = ride.clone();
         planned.started_at_epoch_ms += 120_000;
         planned.plan_checksum = Some(plan.checksum());
-        log.open_planned_ride(&planned, &plan)
+        log.open_planned_ride(&planned, &snapshot)
             .expect("a planned ride opens with its plan");
         let record = log.read_record(&ride).unwrap().expect("stored record");
-        let snapshot = RidePlanSnapshot::from_plan(&plan);
         assert_eq!(
             record.plan.as_ref(),
             Some(&snapshot),
@@ -520,7 +530,7 @@ pub fn ride_log_port_contract(mut fresh: impl FnMut() -> Box<dyn RideLogPort>) {
         mismatched.started_at_epoch_ms += 60_000;
         mismatched.plan_checksum = Some(other_plan.checksum());
         assert_store_error(
-            log.open_planned_ride(&mismatched, &plan),
+            log.open_planned_ride(&mismatched, &snapshot),
             "a plan that does not match the header checksum",
         );
         assert!(
@@ -539,7 +549,10 @@ pub fn ride_log_port_contract(mut fresh: impl FnMut() -> Box<dyn RideLogPort>) {
             StartModeSource::Override,
         )
         .with_free_ride();
-        assert_store_error(log.open_planned_ride(&free, &plan), "a plan on a free ride");
+        assert_store_error(
+            log.open_planned_ride(&free, &snapshot),
+            "a plan on a free ride",
+        );
 
         // A ride opened through open_ride (a free ride, a pre-migration
         // record) carries no plan and still reads back as before.

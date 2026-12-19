@@ -19,8 +19,10 @@ pub mod date;
 pub mod device;
 pub mod error;
 pub mod execution;
+pub mod export;
 pub mod fault;
 pub mod gap;
+pub mod hr_zone;
 pub mod mode;
 pub mod notice;
 pub mod pause;
@@ -46,6 +48,9 @@ pub use execution::{
     SMOOTHING_WINDOWS_S, SmoothingPolicy, advance_block, block_elapsed_ms, momentary_target,
     resume_execution,
 };
+pub use export::{
+    ExportLap, ExportModel, ExportPoint, ExportRow, ExportSnapshot, SourceChange, ride_export,
+};
 pub use fault::{
     AUTO_ACK_DEADLINE_MS, FaultContext, FaultDetection, FaultEvent, FaultMonitor, FaultResolution,
     FaultUpdate, HYSTERESIS_MS, IN_BAND_CONFIRM_MS, MIN_CADENCE_INSIDE_PERCENT,
@@ -54,6 +59,12 @@ pub use fault::{
 };
 pub use gap::{
     EXPECTED_SAMPLE_PERIOD_MS, GAP_AFTER_MS, GapCause, GapTracker, RideGap, restart_gaps,
+};
+pub use hr_zone::{
+    HR_ZONE_BAND_COUNT, HR_ZONE_PERCENT_EDGES, HrSample, HrZoneBand, HrZoneTime,
+    MAX_HR_ESTIMATE_MAX_AGE, MAX_HR_ESTIMATE_MIN_AGE, MAX_HR_MAX_BPM, MAX_HR_MIN_BPM,
+    MAX_HR_TYPICAL_DEVIATION, MaxHr, MaxHrSource, estimate_max_hr, hr_zone_times, hr_zones,
+    ride_hr_zone_times,
 };
 pub use mode::ControlMode;
 pub use notice::{

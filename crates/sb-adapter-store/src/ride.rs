@@ -10,14 +10,16 @@
 //! `unfinished_ride` is the newest header without such a row. A corrupt or
 //! future-versioned header is a loud [`PortError::Store`], never a silent read.
 
-use rusqlite::{OptionalExtension, Transaction, params};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use sb_domain::{
     Block, CADENCE_MAX_RPM, CADENCE_MIN_RPM, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole,
     EndedBy, GapCause, InterventionKind, MAX_REPEATS, MIN_REPEATS, Metric, Millis, Plan,
     PlanChecksum, RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap, RideHeader, RideId,
     RideIntervention, RidePlanSnapshot, RideRecord, SCALE_MAX_N, SCALE_MIN_N, SCALE_STEP_MAX_D,
     SCALE_STEP_MIN_D, Sample, SegmentKind, SourceId, StartModeSource, Target, TargetSpec, Watt,
-    WorkoutId,
+    WorkoutId, summarize_ride,
 };
 use sb_ports::{Committed, Finalised, PortError, RideLogPort};
 
@@ -71,22 +73,30 @@ const SELECT_UNFINISHED_RIDE: &str = "SELECT h.ride_id FROM ride_headers h \
      LEFT JOIN ride_finalisations f ON f.ride_id = h.ride_id \
      WHERE f.ride_id IS NULL ORDER BY h.started_at_ms DESC, h.ride_id DESC LIMIT 1";
 
-const INSERT_FINALISATION: &str = "INSERT INTO ride_finalisations (ride_id, last_seq) VALUES (?1, ?2) \
-     ON CONFLICT (ride_id) DO NOTHING";
+const INSERT_FINALISATION: &str = "INSERT INTO ride_finalisations (ride_id, ended_at_ms, \
+     duration_ms, work_kj, avg_power_w, finalised_seq, content_hash, finalised_at_ms) \
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT (ride_id) DO NOTHING";
 
-const INSERT_PLAN: &str = "INSERT INTO ride_plans (ride_id, workout_id, plan_name, repeat_count, \
-     total_duration_s) VALUES (?1, ?2, ?3, ?4, ?5)";
+const SELECT_FINALISATION: &str = "SELECT ended_at_ms, duration_ms, work_kj, avg_power_w, \
+     finalised_seq, content_hash, finalised_at_ms FROM ride_finalisations WHERE ride_id = ?1";
 
-const INSERT_PLAN_BLOCK: &str = "INSERT INTO ride_plan_blocks (ride_id, block_index, label, kind, \
+const INSERT_PLAN: &str = "INSERT INTO ride_plans (ride_id, workout_id, workout_name, \
+     repeat_count, total_duration_s, plan_checksum) VALUES (?1, ?2, ?3, ?4, ?5, ?6)";
+
+const INSERT_PLAN_BLOCK: &str = "INSERT INTO ride_plan_blocks (ride_id, ordinal, label, kind, \
      duration_s, target_kind, from_kind, from_value, to_kind, to_value, cadence_rpm) \
      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)";
 
-const SELECT_PLAN: &str = "SELECT workout_id, plan_name, repeat_count, total_duration_s \
-     FROM ride_plans WHERE ride_id = ?1";
+const SELECT_PLAN: &str = "SELECT workout_id, workout_name, repeat_count, total_duration_s, \
+     plan_checksum FROM ride_plans WHERE ride_id = ?1";
 
-const SELECT_PLAN_BLOCKS: &str = "SELECT block_index, label, kind, duration_s, target_kind, \
+const SELECT_PLAN_BLOCKS: &str = "SELECT ordinal, label, kind, duration_s, target_kind, \
      from_kind, from_value, to_kind, to_value, cadence_rpm \
-     FROM ride_plan_blocks WHERE ride_id = ?1 ORDER BY block_index";
+     FROM ride_plan_blocks WHERE ride_id = ?1 ORDER BY ordinal";
+
+const SELECT_ENDED_RIDES: &str = "SELECT DISTINCT h.ride_id FROM ride_headers h \
+     JOIN ride_interventions i ON i.ride_id = h.ride_id AND i.kind = 'ended_by' \
+     ORDER BY h.started_at_ms, h.ride_id";
 
 fn corrupt(column: &str, value: impl std::fmt::Display) -> PortError {
     PortError::Store(format!("corrupt ride record {column}: {value}"))
@@ -351,11 +361,12 @@ impl SqliteStore {
                     row.get::<_, String>(1)?,
                     row.get::<_, Option<i64>>(2)?,
                     row.get::<_, i64>(3)?,
+                    row.get::<_, String>(4)?,
                 ))
             })
             .optional()
             .map_err(db_error)?;
-        let Some((workout_id, name, repeat_count, total_duration_s)) = raw else {
+        let Some((workout_id, name, repeat_count, total_duration_s, stored_checksum)) = raw else {
             return Ok(None);
         };
         let header_checksum = header.plan_checksum.ok_or_else(|| {
@@ -364,6 +375,14 @@ impl SqliteStore {
                 "a plan is stored for a header without plan_checksum",
             )
         })?;
+        let stored_checksum = PlanChecksum::parse(&stored_checksum)
+            .ok_or_else(|| corrupt("ride_plans.plan_checksum", &stored_checksum))?;
+        if stored_checksum != header_checksum {
+            return Err(corrupt(
+                "ride_plans.plan_checksum",
+                format!("{stored_checksum} != header plan_checksum {header_checksum}"),
+            ));
+        }
         if header.free_ride {
             return Err(corrupt("ride_plans", "a free ride carries no plan"));
         }
@@ -386,7 +405,7 @@ impl SqliteStore {
         let rows = stmt
             .query_map([ride.as_str()], |row| {
                 Ok(RawPlanBlock {
-                    block_index: row.get(0)?,
+                    ordinal: row.get(0)?,
                     label: row.get(1)?,
                     kind: row.get(2)?,
                     duration_s: row.get(3)?,
@@ -440,7 +459,7 @@ impl SqliteStore {
 
 /// One `ride_plan_blocks` row as read.
 struct RawPlanBlock {
-    block_index: i64,
+    ordinal: i64,
     label: String,
     kind: String,
     duration_s: i64,
@@ -454,11 +473,11 @@ struct RawPlanBlock {
 
 impl RawPlanBlock {
     fn into_block(self, position: usize) -> Result<Block, PortError> {
-        let index = usize::try_from(self.block_index)
-            .map_err(|_| corrupt("ride_plan_blocks.block_index", self.block_index))?;
+        let index = usize::try_from(self.ordinal)
+            .map_err(|_| corrupt("ride_plan_blocks.ordinal", self.ordinal))?;
         if index != position {
             return Err(corrupt(
-                "ride_plan_blocks.block_index",
+                "ride_plan_blocks.ordinal",
                 format!("expected {position}, got {index}"),
             ));
         }
@@ -593,6 +612,7 @@ impl RawHeader {
             effective_ftp_w,
             zone_model: self.zone_model,
             max_hr_bpm,
+            max_hr_source: None,
             start_mode,
             start_mode_source,
             free_ride,
@@ -1201,22 +1221,26 @@ impl Hasher {
     }
 }
 
-fn insert_plan(tx: &Transaction<'_>, ride: &RideId, plan: &Plan) -> Result<(), PortError> {
+fn insert_plan(
+    tx: &Transaction<'_>,
+    ride: &RideId,
+    plan: &RidePlanSnapshot,
+) -> Result<(), PortError> {
     tx.execute(
         INSERT_PLAN,
         params![
             ride.as_str(),
             plan.workout_id.as_str(),
-            plan.name.as_str(),
+            plan.workout_name.as_str(),
             plan.repeat_count.map(i64::from),
             i64::from(plan.total_duration_s),
+            plan.plan_checksum.to_string(),
         ],
     )
     .map_err(db_error)?;
     let mut stmt = tx.prepare(INSERT_PLAN_BLOCK).map_err(db_error)?;
     for block in &plan.blocks {
-        let index = i64::try_from(block.index)
-            .map_err(|_| PortError::Store("too many plan blocks".to_string()))?;
+        let index = i64::from(block.ordinal);
         let (target_kind, from_kind, from_value, to_kind, to_value) =
             encode_block_target(&block.target);
         stmt.execute(params![
@@ -1266,7 +1290,7 @@ fn encode_block_target(
     }
 }
 
-fn validate_plan(header: &RideHeader, plan: &Plan) -> Result<(), PortError> {
+fn validate_plan(header: &RideHeader, plan: &RidePlanSnapshot) -> Result<(), PortError> {
     if header.free_ride {
         return Err(PortError::Store(
             "invalid ride plan: a free ride carries no plan".to_string(),
@@ -1277,71 +1301,14 @@ fn validate_plan(header: &RideHeader, plan: &Plan) -> Result<(), PortError> {
             "invalid ride plan: a planned ride header must carry the plan checksum".to_string(),
         ));
     };
-    let got = plan.checksum();
-    if got != expected {
+    if plan.plan_checksum != expected {
         return Err(PortError::Store(format!(
-            "invalid ride plan: plan checksum {got} does not match header plan_checksum {expected}"
+            "invalid ride plan: plan checksum {} does not match header plan_checksum {expected}",
+            plan.plan_checksum
         )));
     }
-    if plan.blocks.is_empty() {
-        return Err(PortError::Store(
-            "invalid ride plan: the plan has no block".to_string(),
-        ));
-    }
-    let derived_duration_s: u32 = plan.blocks.iter().map(|block| block.duration_s).sum();
-    if derived_duration_s != plan.total_duration_s {
-        return Err(PortError::Store(format!(
-            "invalid ride plan: total_duration_s {} does not equal the sum of its blocks \
-             {derived_duration_s}",
-            plan.total_duration_s
-        )));
-    }
-    for (position, block) in plan.blocks.iter().enumerate() {
-        if block.index != position {
-            return Err(PortError::Store(format!(
-                "invalid ride plan: block {} carries index {}",
-                position, block.index
-            )));
-        }
-        if block.duration_s == 0 {
-            return Err(PortError::Store(format!(
-                "invalid ride plan: block {position} has zero duration"
-            )));
-        }
-        if let Some(rpm) = block
-            .cadence_rpm
-            .filter(|rpm| !(CADENCE_MIN_RPM..=CADENCE_MAX_RPM).contains(rpm))
-        {
-            return Err(PortError::Store(format!(
-                "invalid ride plan: block {position} cadence {rpm} is outside \
-                 {CADENCE_MIN_RPM}..={CADENCE_MAX_RPM}"
-            )));
-        }
-        let (from, to) = match &block.target {
-            TargetSpec::Power(target) => (*target, None),
-            TargetSpec::Ramp { from, to } => (*from, Some(*to)),
-        };
-        for target in std::iter::once(from).chain(to) {
-            match target {
-                Target::Absolute(watts) => {
-                    Watt::new(watts.value()).map_err(|_| {
-                        PortError::Store(format!(
-                            "invalid ride plan: block {position} absolute target is out of range"
-                        ))
-                    })?;
-                }
-                Target::PercentFtp(percent) => {
-                    if percent > 250 {
-                        return Err(PortError::Store(format!(
-                            "invalid ride plan: block {position} percent target {percent} is \
-                             above 250"
-                        )));
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
+    plan.validate()
+        .map_err(|error| PortError::Store(format!("invalid ride plan: {error}")))
 }
 
 fn not_opened(ride: &RideId) -> PortError {
@@ -1444,7 +1411,11 @@ impl RideLogPort for SqliteStore {
         Ok(())
     }
 
-    fn open_planned_ride(&mut self, header: &RideHeader, plan: &Plan) -> Result<(), PortError> {
+    fn open_planned_ride(
+        &mut self,
+        header: &RideHeader,
+        plan: &RidePlanSnapshot,
+    ) -> Result<(), PortError> {
         validate_header(header)?;
         validate_plan(header, plan)?;
         let tx = self.conn_mut().transaction().map_err(db_error)?;
@@ -1653,23 +1624,147 @@ impl RideLogPort for SqliteStore {
     }
 
     fn finalise(&mut self, ride: &RideId) -> Result<Finalised, PortError> {
+        // A repeat finalise answers the stored row (BE-32, DATA-02): the first
+        // call wrote the finalisation index row and the ride record is
+        // immutable after it, so a second call neither recomputes the row nor
+        // inserts a second one.
+        if let Some(stored) = read_finalisation(self.conn(), ride)? {
+            return Ok(stored);
+        }
         let record = self
             .read_record(ride)?
             .ok_or_else(|| PortError::Store(format!("ride {ride} is not stored")))?;
-        let last_seq = record.samples.last().map_or(0, |sample| sample.seq);
-        let content_hash = record_hash(&record);
-        // The durable finalisation marker (BE-27, DATA-02): the first call
-        // inserts it in its own transaction; a later call keeps the stored row
-        // and returns the same value. The ride record is immutable after a
-        // finalise, so the recomputed hash is the one that was recorded.
-        let tx = self.conn_mut().transaction().map_err(db_error)?;
-        tx.execute(INSERT_FINALISATION, params![ride.as_str(), last_seq as i64])
-            .map_err(db_error)?;
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX))
+            .unwrap_or(0);
+        let row = finalisation_row(&record, now_ms);
+        let tx = self.conn().unchecked_transaction().map_err(db_error)?;
+        insert_finalisation(&tx, &row)?;
+        let stored = read_finalisation(&tx, ride)?.ok_or_else(|| {
+            PortError::Store(format!(
+                "ride {ride} has no finalisation row after the insert"
+            ))
+        })?;
         tx.commit().map_err(db_error)?;
-        Ok(Finalised {
-            ride: ride.clone(),
-            last_seq,
-            content_hash,
+        Ok(stored)
+    }
+}
+
+/// Build the finalisation index row from the stored record (BE-32): the
+/// summary's `duration_ms`, `work_kj` and `avg_power_w` come from the same
+/// [`summarize_ride`] the summary uses, the content hash from the stored record
+/// values (ADR-0007 point 6) and `finalised_at_ms` is the wall-clock time the
+/// row is written.
+fn finalisation_row(record: &RideRecord, finalised_at_ms: u64) -> Finalised {
+    let summary = summarize_ride(record, None, true);
+    let duration_ms = u64::try_from(summary.duration_ms.max(0)).unwrap_or(0);
+    Finalised {
+        ride: record.header.ride_id.clone(),
+        last_seq: record.samples.last().map_or(0, |sample| sample.seq),
+        content_hash: record_hash(record),
+        ended_at_ms: summary.ended_at_epoch_ms,
+        duration_ms,
+        work_kj: summary.work_kj,
+        avg_power_w: summary.avg_power_w,
+        finalised_at_ms,
+    }
+}
+
+fn insert_finalisation(tx: &Transaction<'_>, row: &Finalised) -> Result<(), PortError> {
+    tx.execute(
+        INSERT_FINALISATION,
+        params![
+            row.ride.as_str(),
+            u64_to_i64(row.ended_at_ms, "ride_finalisations.ended_at_ms")?,
+            u64_to_i64(row.duration_ms, "ride_finalisations.duration_ms")?,
+            row.work_kj.map(i64::from),
+            row.avg_power_w.map(|watts| i64::from(watts.value())),
+            u64_to_i64(row.last_seq, "ride_finalisations.finalised_seq")?,
+            row.content_hash.as_str(),
+            u64_to_i64(row.finalised_at_ms, "ride_finalisations.finalised_at_ms")?,
+        ],
+    )
+    .map_err(db_error)?;
+    Ok(())
+}
+
+fn read_finalisation(conn: &Connection, ride: &RideId) -> Result<Option<Finalised>, PortError> {
+    let raw = conn
+        .query_row(SELECT_FINALISATION, [ride.as_str()], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?,
+                row.get::<_, Option<i64>>(2)?,
+                row.get::<_, Option<i64>>(3)?,
+                row.get::<_, i64>(4)?,
+                row.get::<_, String>(5)?,
+                row.get::<_, i64>(6)?,
+            ))
         })
+        .optional()
+        .map_err(db_error)?;
+    let Some((ended, duration, work, avg_power, seq, content_hash, at)) = raw else {
+        return Ok(None);
+    };
+    let ended_at_ms =
+        u64::try_from(ended).map_err(|_| corrupt("ride_finalisations.ended_at_ms", ended))?;
+    let duration_ms =
+        u64::try_from(duration).map_err(|_| corrupt("ride_finalisations.duration_ms", duration))?;
+    let work_kj = work
+        .map(|value| u32::try_from(value).map_err(|_| corrupt("ride_finalisations.work_kj", value)))
+        .transpose()?;
+    let avg_power_w = avg_power
+        .map(|value| {
+            let watts = u16::try_from(value)
+                .map_err(|_| corrupt("ride_finalisations.avg_power_w", value))?;
+            Watt::new(watts).map_err(|error| corrupt("ride_finalisations.avg_power_w", error))
+        })
+        .transpose()?;
+    let finalised_seq =
+        u64::try_from(seq).map_err(|_| corrupt("ride_finalisations.finalised_seq", seq))?;
+    let finalised_at_ms =
+        u64::try_from(at).map_err(|_| corrupt("ride_finalisations.finalised_at_ms", at))?;
+    Ok(Some(Finalised {
+        ride: ride.clone(),
+        last_seq: finalised_seq,
+        content_hash,
+        ended_at_ms,
+        duration_ms,
+        work_kj,
+        avg_power_w,
+        finalised_at_ms,
+    }))
+}
+
+impl SqliteStore {
+    /// The migration-15 backfill (BE-32): one finalisation index row for every
+    /// stored ride that carries an `ended_by` intervention, computed from the
+    /// stored record with `plan` absent from the caller and the ride's own end
+    /// as its finalisation time. Unfinished rides get no row and stay offered
+    /// as unfinished. Runs inside the migration transaction.
+    pub(crate) fn backfill_finalisations(&self, tx: &Transaction<'_>) -> Result<(), PortError> {
+        let ids: Vec<String> = {
+            let mut stmt = tx.prepare(SELECT_ENDED_RIDES).map_err(db_error)?;
+            let rows = stmt
+                .query_map([], |row| row.get::<_, String>(0))
+                .map_err(db_error)?;
+            let mut ids = Vec::new();
+            for row in rows {
+                ids.push(row.map_err(db_error)?);
+            }
+            ids
+        };
+        for raw in ids {
+            let ride =
+                RideId::new(raw.clone()).map_err(|error| corrupt("ride_headers.ride_id", error))?;
+            let record = self
+                .read_record(&ride)?
+                .ok_or_else(|| corrupt("ride_headers.ride_id", &raw))?;
+            let mut row = finalisation_row(&record, 0);
+            row.finalised_at_ms = row.ended_at_ms;
+            insert_finalisation(tx, &row)?;
+        }
+        Ok(())
     }
 }

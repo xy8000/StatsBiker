@@ -176,10 +176,11 @@ pub struct RideSummary {
 ///
 /// The executed plan comes from the record's own snapshot (`record.plan`,
 /// BE-29): its blocks give the interval table and its `workout_name` the
-/// ride's name. `plan` is the legacy caller-supplied plan the shell still
-/// holds until BE-33 migrates it: it is consulted **only when the record
-/// carries no snapshot**, and a record that carries one always summarises
-/// from it. A free ride passes no plan and has no snapshot; the header's own
+/// ride's name. `plan` is the legacy caller-supplied plan of the pre-BE-33
+/// API: it is consulted **only when the record carries no snapshot**, and a
+/// record that carries one always summarises from it — the shell passes
+/// `None` (BE-33), the stored record is the source. A free ride passes no
+/// plan and has no snapshot; the header's own
 /// `free_ride` flag (WKT-26, BE-22) marks the session: it has **no zone
 /// distribution, no Sweet Spot line and no interval table**, so even a
 /// summary recomputed without the plan cannot invent zones for it. A record
@@ -280,7 +281,9 @@ fn readings<T: Copy>(samples: &[Sample], pick: impl Fn(&Sample) -> Option<T>) ->
 
 /// The ride's duration in milliseconds: the ride-relative time of its end
 /// marker, or of its last sample when no `EndedBy` intervention was stored.
-fn ride_duration_ms(record: &RideRecord) -> i64 {
+/// Shared with the export model (BE-31), so a ride's last lap ends where the
+/// summary's last interval row ends.
+pub(crate) fn ride_duration_ms(record: &RideRecord) -> i64 {
     record
         .interventions
         .iter()
@@ -369,13 +372,16 @@ fn work_kj(power: &[Reading<Watt>], duration_ms: i64) -> Option<u32> {
 
 /// The ride's own FTP scale over ride time: the header snapshot plus every
 /// `ScaleStep` intervention at or before the queried time (DATA-13).
-struct ScaleTimeline<'a> {
+///
+/// Shared with the export model (BE-31), so the interval table and the export
+/// laps resolve a target against the same scale timeline.
+pub(crate) struct ScaleTimeline<'a> {
     header: &'a RideHeader,
     steps: Vec<(i64, i16)>,
 }
 
 impl<'a> ScaleTimeline<'a> {
-    fn new(record: &'a RideRecord) -> Self {
+    pub(crate) fn new(record: &'a RideRecord) -> Self {
         let mut steps: Vec<(i64, i16)> = record
             .interventions
             .iter()
@@ -393,7 +399,7 @@ impl<'a> ScaleTimeline<'a> {
         }
     }
 
-    fn at(&self, t_ms: i64) -> FtpScale {
+    pub(crate) fn at(&self, t_ms: i64) -> FtpScale {
         let mut scale = FtpScale::starting_at(self.header.base_ftp_w, self.header.start_scale_n);
         if self.header.step_count != 0 {
             scale.step(self.header.step_count);
@@ -557,7 +563,12 @@ fn shares_permille(weights: &[u64; 7], total: u64) -> [u32; 7] {
 /// The plan block windows on the ride clock: the snapshot's own durations,
 /// with a `NextBlock` intervention (its `block_index` is the destination)
 /// moving that block's start and every following block shifting with it.
-fn block_starts(plan: &RidePlanSnapshot, interventions: &[RideIntervention]) -> Vec<i64> {
+/// Shared with the export model (BE-31), so the laps are the interval rows'
+/// windows.
+pub(crate) fn block_starts(
+    plan: &RidePlanSnapshot,
+    interventions: &[RideIntervention],
+) -> Vec<i64> {
     let mut starts = Vec::with_capacity(plan.blocks.len());
     let mut cursor = 0i64;
     for block in &plan.blocks {

@@ -360,16 +360,17 @@ impl RideCore {
         Ok(())
     }
 
-    /// Write the immutable header row **and** the executed plan of a planned
-    /// ride in one transaction (BE-27 follow-up, DATA-01, WKT-10): the stored
-    /// record carries the plan object whose checksum the header names, so a
-    /// resumed ride can rebuild the executor. The ride id must match this
-    /// session's ride, like [`Self::open_record`].
+    /// Write the immutable header row **and** the executed plan snapshot of a
+    /// planned ride in one transaction (BE-27 follow-up, BE-33, DATA-01,
+    /// WKT-10): the stored record carries the snapshot whose checksum the
+    /// header names, so a resumed ride can rebuild the executor and the
+    /// summary reads its interval table from the record. The ride id must
+    /// match this session's ride, like [`Self::open_record`].
     pub fn open_planned_record(
         &mut self,
         log: &mut dyn RideLogPort,
         header: &RideHeader,
-        plan: &sb_domain::Plan,
+        plan: &sb_domain::RidePlanSnapshot,
     ) -> Result<(), AppError> {
         if header.ride_id.as_str() != self.ride.ride().as_str() {
             return Err(sb_domain::DomainError::RideHeaderMismatch {
@@ -1042,12 +1043,12 @@ impl<'a> RideSession<'a> {
         self.core.open_record(self.log, header)
     }
 
-    /// Write the ride's immutable header row and its executed plan in one
-    /// transaction (see [`RideCore::open_planned_record`]).
+    /// Write the ride's immutable header row and its executed plan snapshot in
+    /// one transaction (see [`RideCore::open_planned_record`]).
     pub fn open_planned_record(
         &mut self,
         header: &RideHeader,
-        plan: &sb_domain::Plan,
+        plan: &sb_domain::RidePlanSnapshot,
     ) -> Result<(), AppError> {
         self.core.open_planned_record(self.log, header, plan)
     }

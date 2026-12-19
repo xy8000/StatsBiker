@@ -28,7 +28,7 @@
 //! samples only; [`RideLogPort::read_record`] returns the whole record for the
 //! summary, finalisation and export.
 
-use sb_domain::{Committed as DomainCommitted, Plan, RideId, Sample};
+use sb_domain::{Committed as DomainCommitted, RideId, RidePlanSnapshot, Sample, Watt};
 
 use crate::error::PortError;
 
@@ -40,7 +40,12 @@ pub use sb_domain::{
 /// Durable acknowledgement of an append. Aliased so a caller imports one name.
 pub type Committed = DomainCommitted;
 
-/// The result of finalising a ride exactly once (DATA-02).
+/// The result of finalising a ride exactly once (DATA-02, BE-32).
+///
+/// The values are the stored finalisation index row — the same `summarize_ride`
+/// figures the summary shows (duration, work, average power) plus the content
+/// hash — so a second `finalise` returns the row that was written instead of a
+/// recomputation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Finalised {
     pub ride: RideId,
@@ -48,6 +53,18 @@ pub struct Finalised {
     /// Content hash over the stored record values, used for duplicate
     /// detection (DATA-07) and for the parity contract (PLT-03).
     pub content_hash: String,
+    /// Wall-clock epoch milliseconds of the ride's end
+    /// (`header.started_at_epoch_ms + duration_ms`).
+    pub ended_at_ms: u64,
+    /// Ride duration in milliseconds, the summary's `duration_ms`.
+    pub duration_ms: u64,
+    /// Work over the ride in kilojoules, `None` when no power was stored.
+    pub work_kj: Option<u32>,
+    /// Average power over the ride, `None` when no power was stored.
+    pub avg_power_w: Option<Watt>,
+    /// Wall-clock epoch milliseconds at which the finalisation row was first
+    /// written; a repeat call returns the stored value.
+    pub finalised_at_ms: u64,
 }
 
 pub trait RideLogPort {
@@ -57,14 +74,19 @@ pub trait RideLogPort {
     fn open_ride(&mut self, header: &RideHeader) -> Result<(), PortError>;
 
     /// Open a **planned** ride: the immutable header, its devices and role
-    /// assignment and the executed plan object in one transaction (BE-27
-    /// follow-up, DATA-01, WKT-10). The plan is the previewed, adjusted object
-    /// the session executes; its [`Plan::checksum`] must equal the header's
-    /// `plan_checksum` (a planned header always carries one, a free ride never
-    /// does). A free ride opens through [`RideLogPort::open_ride`] and stores
-    /// no plan. Opening the same ride id twice is a loud error and leaves no
-    /// half-written plan behind.
-    fn open_planned_ride(&mut self, header: &RideHeader, plan: &Plan) -> Result<(), PortError>;
+    /// assignment and the executed plan snapshot in one transaction (BE-27
+    /// follow-up, BE-33, DATA-01, WKT-10). The snapshot is what the use case
+    /// took at Start from the previewed, adjusted plan
+    /// ([`RidePlanSnapshot::from_plan`]); its `plan_checksum` must equal the
+    /// header's `plan_checksum` (a planned header always carries one, a free
+    /// ride never does). A free ride opens through [`RideLogPort::open_ride`]
+    /// and stores no plan. Opening the same ride id twice is a loud error and
+    /// leaves no half-written plan behind.
+    fn open_planned_ride(
+        &mut self,
+        header: &RideHeader,
+        plan: &RidePlanSnapshot,
+    ) -> Result<(), PortError>;
 
     /// One durable transaction. `batch` must be contiguous and in sequence for
     /// a ride that has been opened.

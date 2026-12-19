@@ -20,6 +20,7 @@
 
 pub mod clock;
 pub mod error;
+pub mod history;
 pub mod library;
 pub mod planned;
 pub mod remembered;
@@ -29,6 +30,10 @@ pub mod trainer;
 
 pub use clock::ClockPort;
 pub use error::PortError;
+pub use history::{
+    HistoryPort, HistoryRange, HistoryRide, HistorySort, HistoryWorkout, RideHistoryQuery,
+    RideSyncState,
+};
 pub use library::{LibraryLoad, LibrarySourcePort};
 pub use planned::{PlannedEntry, PlannedEntryPort};
 pub use remembered::{RememberedDevice, RememberedDevicesPort};

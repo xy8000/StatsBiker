@@ -147,6 +147,21 @@ ride clock restarted at zero for any new process.
 - Pre-migration rides count as finalised; a ride a pre-BE-27 build left
   unfinished is not offered. The migration records this explicitly.
 
+## Amendment — BE-32 (migration 15)
+
+BE-32 finishes the record shape and supersedes the "every pre-migration ride
+counts as finalised" backfill: migration 15 rebuilds `ride_finalisations` into
+the finalisation index (`ended_at_ms`, `duration_ms`, `work_kj`, `avg_power_w`,
+`finalised_seq`, `content_hash`, `finalised_at_ms`, indexed by the finalisation
+time) and fills it in the same transaction with `summarize_ride` for exactly
+the stored rides that carry an `ended_by` intervention; a stored ride without
+one is unfinished and stays offered for `Resume`. `finalise` writes the row
+once and returns the stored row on every repeat call. `ride_plans` gains its
+own `plan_checksum` and `workout_name` (renamed from `plan_name`),
+`ride_plan_blocks` numbers its blocks `ordinal` (renamed from `block_index`,
+BE-29's snapshot ordinal) and keeps its typed target endpoints; all three
+tables stay insert-only.
+
 ## References
 
 DATA-01, DATA-02, NFR-02, PLT-15 §8.6, WKT-10, WKT-22, WKT-26; ADR-0004,

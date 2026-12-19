@@ -33,8 +33,8 @@ use sb_app::{
     record_last_ridden,
 };
 use sb_domain::{
-    CalendarDate, ControlMode, DeviceId, DeviceRole, Metric, NoticeAction, Plan, RideId,
-    SourcePriority, summarize_ride,
+    CalendarDate, ControlMode, DeviceId, DeviceRole, Metric, NoticeAction, RideId, SourcePriority,
+    summarize_ride,
 };
 use sb_ipc::{
     DeviceLineDto, ErrorDto, HomeDto, PairedDto, PreRideContext, PreRideDto, SaveSettingsDto,
@@ -55,12 +55,12 @@ const SAMPLES_PER_TICK: usize = 1;
 
 /// The last ride that finished, kept so both `finish_ride` (a second tap
 /// returns the same finalisation, DATA-02) and `ride_summary` recompute its
-/// summary from the raw record (DATA-06).
+/// summary from the raw record (DATA-06). Only the ride id and the
+/// finalisation state live here: the executed plan, stats, zones, interval
+/// rows and graph all come from the stored record (BE-33), never from a plan
+/// carried in shell memory.
 struct FinishedRide {
     ride: RideId,
-    /// The executed plan; `None` for a free ride. The stored record carries
-    /// no plan, so the shell hands the one it ran to `summarize_ride`.
-    plan: Option<Plan>,
     finalised: bool,
 }
 
@@ -322,11 +322,11 @@ impl ShellInner {
                     finished.ride.as_str()
                 )))
             })?;
-        // The record carries the snapshot of the executed plan (BE-29) and
-        // `summarize_ride` reads it first; the plan the session still holds in
-        // memory (the ride that just finished) is only a fallback for a record
-        // that carries none until BE-33 drops it.
-        let summary = summarize_ride(&record, finished.plan.as_ref(), finished.finalised);
+        // The record carries the snapshot of the executed plan written at
+        // Start (BE-29, BE-33) and `summarize_ride` reads it first: the
+        // summary — stats, zones, interval rows, workout name and graph — comes
+        // from the stored record alone, with no plan carried in memory.
+        let summary = summarize_ride(&record, None, finished.finalised);
         Ok(summary_dto(&summary))
     }
 
@@ -830,7 +830,6 @@ impl Shell {
         };
         let finished = FinishedRide {
             ride: finalised.ride.clone(),
-            plan: None,
             finalised: true,
         };
         let summary = inner
@@ -1012,7 +1011,6 @@ impl Shell {
                 return inner.summary_of(finished).map_err(|error| to_error(&error));
             }
         }
-        let plan = inner.host.current_plan().cloned();
         let finalised = {
             let ShellInner { runtime, host, .. } = &mut *inner;
             let mut ports = session_ports(runtime);
@@ -1020,7 +1018,6 @@ impl Shell {
         };
         let finished = FinishedRide {
             ride: finalised.ride.clone(),
-            plan,
             finalised: true,
         };
         let summary = inner
