@@ -16,12 +16,18 @@ npm ci              # install from package-lock.json
 npm run check       # tsc --noEmit (strict, DOM lib, no framework)
 npm test            # Vitest + happy-dom, src/**/*.test.ts + tests/**/*.test.ts
 npm run build       # type check + vite build -> dist/index.html + hashed assets
-npm run dev         # Vite dev server
+npm run dev         # Vite dev server on http://localhost:5173 (strictPort)
 ```
 
-`dist/` is ignored by git and is rebuilt, never committed. The shell loads it
-through `frontendDist` in `apps/laptop/src-tauri/tauri.conf.json`. CI runs the
-same four commands in the `ui` job.
+`dist/` is the one bundle path and is ignored by git, rebuilt, never committed.
+The shell embeds it through `frontendDist` (`../../../ui/dist`) in
+`apps/laptop/src-tauri/tauri.conf.json`; `cargo tauri build` builds it through
+`beforeBuildCommand` (`npm ci && npm run build`), and `cargo tauri dev
+--features sim` starts `npm run dev` through `beforeDevCommand` and loads
+`devUrl` `http://localhost:5173` — the port `vite.config.ts` fixes with
+`strictPort`. CI runs the same commands in the `ui` job; the `browser` and
+`shell` jobs build `ui/dist` on their own runners too, each from the same
+commands, so no job shares a mutable bundle with another.
 
 ## Rules that hold from the first commit
 

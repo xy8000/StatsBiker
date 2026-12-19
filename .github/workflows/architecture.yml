@@ -145,13 +145,17 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: ui/package-lock.json
-      # generate_context! reads frontendDist (ui/dist) at compile time; the
-      # placeholder is gone since UI-01, so the real UI build provides it.
+      # generate_context! reads frontendDist (../../../ui/dist) at compile time.
+      # ui/dist is the one bundle path (gitignored, never committed); this job
+      # builds it on its own runner from the same commands as the ci.yml `ui`
+      # and `browser` jobs, so no job consumes another runner's bundle.
       - name: Build ui/dist (the shell's frontendDist)
         working-directory: ui
         run: |
           npm ci
           npm run build
+      - name: The built bundle is in place for frontendDist
+        run: test -s ui/dist/index.html
       - run: cargo check -p ${{ matrix.package }} --features shell
       # The window and the simulator together: the build the three-tap e2e
       # (NFR-64) will drive, proving the two features compose.

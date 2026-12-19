@@ -81,6 +81,11 @@ jobs:
           python3 scripts/release-version.py --self-test
           python3 scripts/release-notes.py --self-test
 
+      - name: Desktop build config — frontendDist, dev loop, shell job, one bundle path (BE-28)
+        run: |
+          python3 scripts/check-desktop-build.py
+          python3 scripts/check-desktop-build.py --self-test
+
   # UI-01 (Q23 = a): type gate, DOM tests over happy-dom and the Vite build in
   # one job on every PR. `npm ci` needs the committed ui/package-lock.json.
   ui:
@@ -108,6 +113,8 @@ jobs:
         run: npm test
 
       - name: Build (ui/dist/index.html + hashed assets)
+        # The one bundle path: the shell's `shell` job and the release build
+        # each run the same commands on their own runner (never shared).
         run: npm run build
 
   # PW-01, Q24 = Playwright mandatory (NFR-63, NFR-27, NFR-64): the browser

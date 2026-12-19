@@ -87,21 +87,86 @@ machine.
 ### Build and run from source
 
 Prerequisites (Debian/Ubuntu names): Rust stable, Node >= 22.12 (CI uses 24),
-and the Tauri v2 system libraries:
+the Tauri v2 system libraries, and the Tauri CLI (`cargo install tauri-cli
+--version "^2" --locked`, which provides `cargo tauri`):
 
 ```sh
 sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev \
   libayatana-appindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev pkg-config
+cargo install tauri-cli --version "^2" --locked
 ```
 
-```sh
-# 1. the web UI — ui/dist is the shell's frontendDist, read at compile time
-(cd ui && npm ci && npm run build)
+The shell's Tauri CLI configuration is
+[`apps/laptop/src-tauri/tauri.conf.json`](apps/laptop/src-tauri/tauri.conf.json):
 
-# 2. the laptop app: the window plus the real BLE trainer
+| Setting | Value | Meaning |
+|---|---|---|
+| `build.frontendDist` | `../../../ui/dist` | the built UI bundle the window embeds, read at compile time |
+| `build.devUrl` | `http://localhost:5173` | the `ui/` Vite dev server (`strictPort` is fixed in `ui/vite.config.ts`) |
+| `build.beforeDevCommand` | `npm run dev` with `cwd: ../../../ui` | `cargo tauri dev` starts the UI dev server |
+| `build.beforeBuildCommand` | `npm ci && npm run build` with `cwd: ../../../ui` | `cargo tauri build` builds the UI bundle first |
+| `build.features` | `["shell"]` | every Tauri CLI cargo call builds the window; `sim` / `ble` are added per command |
+| `bundle.active` | `false` | no `.deb` / `.rpm` / `.AppImage` packages; the runnable binary is the artifact |
+
+Build the Linux desktop binary with the built UI (from the shell crate; the
+workspace binary lands in `target/release/`):
+
+```sh
+cd apps/laptop/src-tauri
+
+# the release build: window + the real BLE trainer -> target/release/sb-shell-laptop
+cargo tauri build --features ble
+
+# device-free build: window + the deterministic simulator
+cargo tauri build --features sim
+```
+
+`cargo tauri build` alone builds the window with no trainer adapter (every
+trainer call reports `Unavailable`). With `bundle.active: false` the bundling
+step is skipped: `target/release/sb-shell-laptop` is the runnable artifact
+(`--version` prints `StatsBiker <version>`). The equivalent plain-cargo build —
+the path `.github/workflows/release.yml` packages as the release tarball — is:
+
+```sh
+(cd ui && npm ci && npm run build)
 cargo build --release -p sb-shell-laptop --features shell,ble
 ./target/release/sb-shell-laptop
 ```
+
+**Dev loop** — the `ui` dev server plus `cargo tauri dev` with the `sim`
+feature for a device-free run:
+
+```sh
+cd apps/laptop/src-tauri
+(cd ../../../ui && npm ci)         # once: installs Vite and the UI dependencies
+cargo tauri dev --features sim     # starts `npm run dev` on :5173, the window loads devUrl
+```
+
+`beforeDevCommand` starts the dev server and Tauri waits for `devUrl`
+(`http://localhost:5173`) before opening the window. Without `sim`,
+`cargo tauri dev` runs with no trainer (`Unavailable`); `--features ble` needs
+the BlueZ D-Bus headers and a radio. The UI's fixture harness
+(`http://localhost:5173/?route=…&fixture=…`) is documented in
+[`ui/README.md`](ui/README.md).
+
+**One bundle path.** `ui/dist` is the only place the web bundle is built, by
+`npm run build` (`outDir: "dist"` in `ui/vite.config.ts`); it is gitignored and
+never committed. `cargo tauri build` produces it through `beforeBuildCommand`;
+the `ui`, `browser` and `shell` CI jobs and the release build each run
+`npm ci && npm run build` in `ui/` on their own runner, so no job consumes or
+overwrites another job's bundle. `cargo check -p sb-shell-laptop --features
+shell` (the `shell` job) embeds the `ui/dist` of the same checkout at compile
+time.
+
+**Manual check of the Linux desktop build (PLT-02).** Build the device-free
+binary (`cargo tauri build --features sim`), start
+`target/release/sb-shell-laptop` with no arguments and confirm the cold start
+reaches the app's start surface with no setup screen and no error state: the
+`L01 Workouts` laptop library in the default 1440 px window (the laptop has no
+Home — the library is the entry, Q15 = a) and `01 Home` once the window is
+narrowed below 1200 px; `--version` prints `StatsBiker <version>`. CI checks
+the shell features against the built bundle on ubuntu-latest but cannot open a
+webview window.
 
 Feature switches of `sb-shell-laptop` (`apps/laptop/src-tauri/Cargo.toml`):
 
@@ -111,9 +176,6 @@ Feature switches of `sb-shell-laptop` (`apps/laptop/src-tauri/Cargo.toml`):
 | `--features shell,sim` | window + deterministic simulator, no radio — a device-free run |
 | `--features shell` | window only; every trainer call reports `Unavailable` |
 | no features | no window at all: builds and prints a note, which is what `cargo test` uses |
-
-`ui/` has its own dev loop (`npm run dev`) documented in
-[`ui/README.md`](ui/README.md).
 
 ## Workout template files
 
