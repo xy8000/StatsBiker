@@ -1,5 +1,8 @@
 # StatsBiker
 
+[![Coverage Status](https://coveralls.io/repos/github/xy8000/StatsBiker/badge.svg)](https://coveralls.io/github/xy8000/StatsBiker)
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=xy8000_StatsBiker&metric=alert_status)](https://sonarcloud.io/dashboard?id=xy8000_StatsBiker)
+
 Self-hosted home-trainer application for one athlete: a robust connection to
 smart trainers and sensors, the ride as a graph over time, folder-based workouts,
 and sync to the services you already use — without maps, routes or virtual
