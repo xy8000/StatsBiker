@@ -681,11 +681,11 @@ Approval: operator sign-off required before implementation. Status moves New to 
 
 #### DSN-06 · Design: history list and ride actions
 
-**What must be designed.** History on phone `13` and laptop `L12`: filter by date range and template, sort, a workout column, per-row sync state, and a row action that reopens a ride; then rename, trim or annotate as a new revision, merge duplicate rides with the already-merged state, export FIT, TCX or CSV, and delete under the retention policy.
+**What must be designed.** History on phone `13` and laptop `L12`: filter by date range and template, sort, a workout column, per-row sync state, and a row action that reopens a ride; export FIT, TCX or CSV is reached from the ride detail only (`DATA-05`); duplicate rides merge without discarding either raw log and the merged row states the already-merged state (`DATA-07`; the duplicate dialog is deferred, Q36 = b); a ride is deleted under the retention policy after an explicit confirmation.
 
 **What the design must decide.** Whether filters are a bar, a sheet or chips; how 200 rides stay scannable; whether the phone reopens a ride in the summary or in the graph detail; how merge presents two candidate rides and what it does to the sync queue; and how destructive actions confirm without putting a dialog on every row.
 
-**Acceptance.** With 200 rides a tester narrows to one month and one template in two actions, reopens a ride from the phone, renames it, merges a duplicate pair with one confirmation and exports a FIT; the list states the result of each action, and no ride is overwritten silently.
+**Acceptance.** With 200 rides a tester narrows to one month and one template in two actions, reopens a ride from the phone, exports a FIT from that ride's detail, deletes one ride after an explicit confirmation, and merges a duplicate pair so one row names both sources; the list states the result of each action, and no ride is overwritten silently.
 
 Approval: operator sign-off required before implementation. Status moves New to Specified only after approval.
 
