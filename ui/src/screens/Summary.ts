@@ -32,8 +32,28 @@
 //     once the ride is finalised. `Quit` and `Done` both route to `home`
 //     and discard nothing: the ride is already saved (WKT-23).
 //
-// There is NO export action anywhere on 05 (DATA-05 is v0.2) and no load / NP
-// / TSS / gap figure (Q18 = a, DATA-14, WKT-23).
+// Historical mode (UI-28; DATA-03, DATA-04, DATA-05 entry): the same screen
+// opened from 13 History with a ride id (`ScreenContext.rideId`, compact):
+//   - the one read is `ride_detail` (the stored ride's own summary) instead
+//     of `ride_summary`; the blocks are the same summary blocks, read-only;
+//   - `Quit` and `Done` are replaced by ONE `Back` control (`sb-button-secondary`
+//     132 px at the left of the footer band, `05 Summary — past ride`) that
+//     routes back to History; the header action slot stays empty;
+//   - the graph, the power-zone distribution, the interval table, the devices
+//     taken line and the sync rows are kept as they are.
+// The live post-ride path is unchanged: `Done` / `Quit` exist only once the
+// ride is finalised (PLT-16, DATA-02). Neither mode renders an HR-zone time
+// block (Q35 = b: the summary keeps the single power-zone model; the five
+// neutral bands live on L11, UI-27).
+//
+// The phone's one export entry (DATA-05, Q32 = c): the header's `⋯` menu
+// (`MenuButton` + `ui/src/lib/menu.ts`, per `menu-overlay.md`) carries the one
+// row `Export ride · FIT`. The row emits `sb-action { name: "export", rideId }`
+// which UI-29's export flow answers (the native OS save dialog opens through
+// `ipc.ts` there). There is no export action on any action band and none on a
+// History row.
+//
+// There is no load / NP / TSS / gap figure (Q18 = a, DATA-14, WKT-23).
 //
 // The wide L04 Summary composition (UI-21; `data-layout="wide"` when
 // ScreenContext.wide, inside the LaptopShell at >= 1200 px): the same DTO and
@@ -60,9 +80,11 @@
 
 import "./Summary.css";
 import { ButtonPrimary } from "../components/ButtonPrimary";
+import { ButtonSecondary } from "../components/ButtonSecondary";
 import { ChartPanel } from "../components/ChartPanel";
 import { DeviceChip } from "../components/DeviceChip";
 import { EmptyState } from "../components/EmptyState";
+import { MenuButton } from "../components/MenuButton";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { SectionLabel } from "../components/SectionLabel";
 import { StatusChip } from "../components/StatusChip";
@@ -70,6 +92,7 @@ import { ZoneLegendItem } from "../components/ZoneLegendItem";
 import { ZoneRow } from "../components/ZoneRow";
 import { t, type StringKey } from "../copy/strings";
 import {
+  rideDetail,
   rideSummary,
   toErrorDto,
   type DeviceLineDto,
@@ -92,6 +115,7 @@ import {
   formatWatts,
   formatZoneLabel
 } from "../lib/format";
+import { MENU_CLOSE_ACTION, SbMenu } from "../lib/menu";
 import { ZoneProgressBar, type ZoneSegmentInput } from "../ride/ZoneProgressBar";
 import { RideGraph, type LiveSample } from "../ride/RideGraph";
 import {
@@ -112,6 +136,19 @@ export const SUMMARY_ACTIONS = {
   done: "done",
   quit: "quit",
   details: "details",
+  /** The header `⋯` MenuButton (compact): toggles the overflow menu (UI-28). */
+  menu: "menu",
+  /** The overflow menu's one row `Export ride · FIT`: re-emits with the ride id. */
+  export: "export",
+  /**
+   * Historical mode's one control (UI-28): the footer Back button's own
+   * action name — distinct from `back` so the routed re-emit below is the
+   * only `back` the shell sees (a bare `back` would follow the summary's
+   * `home` edge, not History).
+   */
+  backControl: "summaryBack",
+  /** The routed action the Back control emits: back to 13 History. */
+  back: "back",
   retry: "retry"
 } as const;
 
@@ -536,7 +573,11 @@ export function intervalCells(interval: SummaryIntervalDto): Record<IntervalColu
 }
 
 interface SummaryParts {
+  /** The compact header row: ScreenHeaderPhone + the `⋯` MenuButton + menu. */
+  headerRow: HTMLDivElement;
   header: ScreenHeaderPhone;
+  menuButton: MenuButton;
+  menu: SbMenu;
   body: HTMLDivElement;
   stats: HTMLUListElement;
   zones: HTMLElement;
@@ -558,6 +599,8 @@ interface SummaryParts {
   syncList: HTMLUListElement;
   footer: HTMLDivElement;
   done: ButtonPrimary;
+  /** Historical mode's one control (UI-28): `Back` to History. */
+  back: ButtonSecondary;
   errorView: EmptyState;
 }
 
@@ -590,8 +633,8 @@ function ensureChildren(host: HTMLElement, children: readonly HTMLElement[]): vo
 }
 
 export class ScreenSummary extends SbElement {
-  static observedAttributes = ["wide"];
-  static override booleanAttributes = ["wide"];
+  static observedAttributes = ["wide", "historical"];
+  static override booleanAttributes = ["wide", "historical"];
 
   #dto: SummaryDto | null = null;
   #error: ErrorDto | null = null;
@@ -601,6 +644,9 @@ export class ScreenSummary extends SbElement {
   #wide = false;
   #appliedWide: boolean | null = null;
   #wideParts: WideParts | null = null;
+  #historical = false;
+  #rideId = "";
+  #menuOpen = false;
 
   /** Called when the error state's Retry action is pressed (set by mount). */
   retry: (() => void) | null = null;
@@ -633,7 +679,41 @@ export class ScreenSummary extends SbElement {
     if (next === this.#wide) return;
     this.#wide = next;
     this.reflectBoolean("wide", next);
+    if (next) this.#menuOpen = false;
     this.requestRender();
+  }
+
+  /** True when the screen is the past-ride summary opened from History (UI-28). */
+  get historical(): boolean {
+    return this.#historical;
+  }
+
+  set historical(value: boolean) {
+    const next = Boolean(value);
+    if (next === this.#historical) return;
+    this.#historical = next;
+    this.reflectBoolean("historical", next);
+    if (next) this.#menuOpen = false;
+    this.requestRender();
+  }
+
+  /** The ride id the historical mode was opened for (also `data-ride-id`). */
+  get rideId(): string {
+    return this.#rideId;
+  }
+
+  set rideId(value: string) {
+    const next = value ?? "";
+    if (next === this.#rideId) return;
+    this.#rideId = next;
+    if (next === "") this.removeAttribute("data-ride-id");
+    else this.reflectString("data-ride-id", next);
+    this.requestRender();
+  }
+
+  /** True while the phone header's `⋯` overflow menu is open (UI-28). */
+  get menuOpen(): boolean {
+    return this.#menuOpen;
   }
 
   /** The SummaryDto the screen renders, or null while the read is in flight. */
@@ -660,6 +740,7 @@ export class ScreenSummary extends SbElement {
   protected render(): void {
     this.classList.add("sb-screen-summary");
     this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
+    this.setAttribute("data-mode", this.#historical ? "historical" : "live");
     const parts = this.ensureParts();
     this.applyLayout(parts);
 
@@ -667,6 +748,7 @@ export class ScreenSummary extends SbElement {
       this.disposePlot();
       parts.body.hidden = true;
       parts.footer.hidden = true;
+      this.applyMenu(false, false);
       if (this.#wide) this.ensureWideParts().layout.hidden = true;
       parts.errorView.hidden = false;
       parts.errorView.applyProps({
@@ -686,6 +768,7 @@ export class ScreenSummary extends SbElement {
       this.disposePlot();
       parts.body.hidden = true;
       parts.footer.hidden = true;
+      this.applyMenu(false, false);
       if (this.#wide) this.ensureWideParts().layout.hidden = true;
       this.setHeaderAction?.("", "");
       this.setHeaderLink?.("", "");
@@ -802,36 +885,57 @@ export class ScreenSummary extends SbElement {
     this.disposePlot();
     if (!this.#wide && graphAvailable && graph !== null) this.mountGraph(parts, graph);
 
-    // 6. `Quit` (header text action) and `Done` (the one primary) exist only
-    //    once the ride is finalised (PLT-16, DATA-02). On the wide composition
-    //    `Quit` is the LaptopShell header's text action (UI-21).
+    // 6. The actions. Live: `Quit` (header text action) and `Done` (the one
+    //    primary) exist only once the ride is finalised (PLT-16, DATA-02) and
+    //    on the wide composition `Quit` is the LaptopShell header's action
+    //    (UI-21). Historical (UI-28): both are gone, the header action slot
+    //    stays empty and one `Back` control returns to History.
+    const historical = this.#historical;
+    const finalised = dto.finalised === true;
     const quit = t("screens.summary.quit");
     parts.header.applyProps({
       title: t("screens.summary.title"),
       back: false,
-      actionLabel: dto.finalised ? quit : "",
-      actionGlyph: dto.finalised ? quit : "",
+      actionLabel: finalised && !historical ? quit : "",
+      actionGlyph: finalised && !historical ? quit : "",
       actionName: SUMMARY_ACTIONS.quit
     });
     if (this.#wide) {
       this.setHeaderAction?.(
-        dto.finalised ? quit : "",
-        dto.finalised ? SUMMARY_ACTIONS.quit : ""
+        finalised ? quit : "",
+        finalised ? SUMMARY_ACTIONS.quit : ""
       );
       // L04's secondary header action (UI-27): `Details ›` opens L11 Ride
       // details for this finished ride only.
       this.setHeaderLink?.(
-        dto.finalised ? t("screens.summary.details") : "",
-        dto.finalised ? SUMMARY_ACTIONS.details : ""
+        finalised ? t("screens.summary.details") : "",
+        finalised ? SUMMARY_ACTIONS.details : ""
       );
     }
-    if (dto.finalised) {
+    // The phone header's `⋯` menu (UI-28): only a finalised ride has an
+    // export, and the wide L04 has no `⋯` menu (the LaptopShell header owns
+    // that surface).
+    const menuAvailable = finalised && !this.#wide;
+    this.applyMenu(menuAvailable && this.#menuOpen, menuAvailable);
+    if (historical) {
+      ensureChildren(parts.footer, [parts.back]);
+      parts.footer.hidden = false;
+    } else if (finalised) {
       ensureChildren(parts.footer, [parts.done]);
       parts.footer.hidden = false;
     } else {
       parts.footer.replaceChildren();
       parts.footer.hidden = true;
     }
+  }
+
+  /** Show or hide the `⋯` button and open or close the menu surface. */
+  private applyMenu(open: boolean, visible: boolean): void {
+    this.#menuOpen = open;
+    const parts = this.#parts;
+    if (parts === null) return;
+    parts.menuButton.hidden = !visible;
+    parts.menu.open = open;
   }
 
   /** Put the compact body or the wide L04 layout under the host. */
@@ -847,7 +951,7 @@ export class ScreenSummary extends SbElement {
       parts.body.replaceChildren();
       this.replaceChildren(wide.layout, parts.errorView);
     } else {
-      this.replaceChildren(parts.header, parts.body, parts.footer, parts.errorView);
+      this.replaceChildren(parts.headerRow, parts.body, parts.footer, parts.errorView);
     }
     this.#appliedWide = this.#wide;
   }
@@ -1069,9 +1173,28 @@ export class ScreenSummary extends SbElement {
   private ensureParts(): SummaryParts {
     if (this.#parts !== null) return this.#parts;
 
+    const headerRow = document.createElement("div");
+    headerRow.className = "sb-screen-summary__header";
+
     const header = document.createElement("sb-screen-header-phone") as ScreenHeaderPhone;
-    header.classList.add("sb-screen-summary__header");
     header.applyProps({ title: t("screens.summary.title"), back: false });
+
+    // The phone's `⋯` overflow menu (UI-28): the contract MenuButton opening
+    // the non-contract surface of ui/src/lib/menu.ts with its one export row.
+    const menuButton = document.createElement("sb-menu-button") as MenuButton;
+    menuButton.applyProps({
+      label: t("screens.summary.menu.label"),
+      action: SUMMARY_ACTIONS.menu
+    });
+
+    const menu = document.createElement("sb-menu") as SbMenu;
+    menu.applyProps({
+      label: t("screens.summary.menu.label"),
+      rows: [{ action: SUMMARY_ACTIONS.export, label: t("screens.summary.menu.export") }]
+    });
+    menu.hidden = true;
+
+    headerRow.append(header, menuButton, menu);
 
     const body = document.createElement("div");
     body.className = "sb-screen-summary__body";
@@ -1185,13 +1308,22 @@ export class ScreenSummary extends SbElement {
     const done = document.createElement("sb-button-primary") as ButtonPrimary;
     done.applyProps({ label: t("screens.summary.done"), action: SUMMARY_ACTIONS.done });
 
+    // Historical mode's one control (UI-28, `05 Summary — past ride`: the
+    // bottom band's secondary slot relabelled `Back` to History): attached
+    // only in historical mode, never beside Done.
+    const back = document.createElement("sb-button-secondary") as ButtonSecondary;
+    back.applyProps({ label: t("screens.summary.back"), action: SUMMARY_ACTIONS.backControl });
+
     const errorView = document.createElement("sb-empty-state") as EmptyState;
     errorView.classList.add("sb-screen-summary__error");
     errorView.hidden = true;
 
-    this.replaceChildren(header, body, footer, errorView);
+    this.replaceChildren(headerRow, body, footer, errorView);
     this.#parts = {
+      headerRow,
       header,
+      menuButton,
+      menu,
       body,
       stats,
       zones,
@@ -1213,6 +1345,7 @@ export class ScreenSummary extends SbElement {
       syncList,
       footer,
       done,
+      back,
       errorView
     };
     return this.#parts;
@@ -1229,9 +1362,43 @@ export class ScreenSummary extends SbElement {
     const name = (detail as { name?: unknown }).name;
 
     switch (name) {
+      case SUMMARY_ACTIONS.menu:
+        // The phone header's `⋯` (UI-28): toggles the overflow menu surface.
+        if (event.target === this) break;
+        if (this.#wide || this.#dto?.finalised !== true) break;
+        this.#menuOpen = !this.#menuOpen;
+        this.requestRender();
+        break;
+      case MENU_CLOSE_ACTION:
+        // Scrim tap or Escape: the owner closes the menu (nothing navigates).
+        if (!this.#menuOpen) break;
+        this.#menuOpen = false;
+        this.requestRender();
+        break;
+      case SUMMARY_ACTIONS.export: {
+        // The overflow menu's one row (DATA-05, Q32 = c): re-emit with the
+        // ride id so UI-29's export flow can open the native save dialog
+        // through ipc.ts. Never on the wide composition.
+        if (event.target === this) break;
+        if (this.#wide || this.#dto?.finalised !== true) break;
+        const rideId =
+          this.#historical && this.#rideId !== "" ? this.#rideId : this.#dto.rideId ?? "";
+        if (rideId === "") break;
+        this.#menuOpen = false;
+        this.requestRender();
+        this.emit("sb-action", { name: SUMMARY_ACTIONS.export, rideId });
+        break;
+      }
+      case SUMMARY_ACTIONS.backControl:
+        // Historical mode's one control (UI-28): back to 13 History. The
+        // routed re-emit is the only `back` that reaches the shell.
+        if (event.target === this) break;
+        if (!this.#historical) break;
+        this.emit("sb-action", { name: SUMMARY_ACTIONS.back, route: "history" });
+        break;
       case SUMMARY_ACTIONS.details:
-        // L04 `Details ›` (UI-27): only the finished ride has a detail view.
-        if (this.#dto?.finalised !== true) break;
+        // L04 `Details ›` (UI-27): only the finished live ride has a detail view.
+        if (this.#historical || this.#dto?.finalised !== true) break;
         this.emit("sb-action", {
           name: SUMMARY_ACTIONS.details,
           route: "detail",
@@ -1242,8 +1409,9 @@ export class ScreenSummary extends SbElement {
       case SUMMARY_ACTIONS.quit:
         // Both close the summary and route home without discarding anything
         // (WKT-23): the ride is already saved. They exist only once the ride
-        // is finalised (PLT-16, DATA-02).
-        if (this.#dto?.finalised !== true) break;
+        // is finalised (PLT-16, DATA-02) and never in historical mode, where
+        // `Back` is the one control (UI-28).
+        if (this.#historical || this.#dto?.finalised !== true) break;
         this.emit("sb-action", { name, route: "home" });
         break;
       case SUMMARY_ACTIONS.retry:
@@ -1265,7 +1433,11 @@ if (!customElements.get("sb-screen-summary")) {
 let active: ScreenSummary | null = null;
 
 function load(screen: ScreenSummary): void {
-  rideSummary().then(
+  // Historical mode (UI-28) reads the stored ride (`ride_detail`); the live
+  // post-ride summary keeps reading `ride_summary`.
+  const pending =
+    screen.historical && screen.rideId !== "" ? rideDetail(screen.rideId) : rideSummary();
+  pending.then(
     (dto) => {
       if (active === screen) screen.dto = dto;
     },
@@ -1277,13 +1449,19 @@ function load(screen: ScreenSummary): void {
 
 /** Render the summary screen into the shell's screen host and fetch its read. */
 export function mount(root: HTMLElement, ctx: ScreenContext): void {
+  const wide = ctx.wide === true;
+  const rideId = typeof ctx.rideId === "string" ? ctx.rideId : "";
   const screen = document.createElement("sb-screen-summary") as ScreenSummary;
   screen.className = "sb-screen sb-screen-summary";
   screen.setAttribute("data-route", ctx.route);
   screen.retry = () => load(screen);
   screen.setHeaderAction = ctx.setHeaderAction ?? null;
   screen.setHeaderLink = ctx.setHeaderLink ?? null;
-  screen.wide = ctx.wide === true;
+  screen.wide = wide;
+  screen.rideId = rideId;
+  // A ride id on the compact route is the past-ride summary (13 History's
+  // row, UI-28); the laptop opens L11 for the same row.
+  screen.historical = !wide && rideId !== "";
   active = screen;
   root.replaceChildren(screen);
   load(screen);

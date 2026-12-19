@@ -1,0 +1,80 @@
+/* <sb-menu> — the phone overflow menu (UI-28; docs/penpot/menu-overlay.md).
+ *
+ * The overlay surface: a scrim over the screen in the dialog family's scrim
+ * token (black at 0.6 on dark -> --color-overlay-scrim) and the 190 px card
+ * right-aligned under the header's `⋯` slot — 16 px from the right edge
+ * (--grid-margin on the compact grid), 66 px from the top (the slot at frame
+ * y 18 + its 44 px box + 4 px). The card is bg.raised, radius.md (8 px) with
+ * the 1 px border.subtle rule and the raised elevation.
+ *
+ * Row: the design's 174 x 40 r6 transparent row with its 13/600 label; the
+ * phone row takes the 56 px workout density control height and the 44 px
+ * target floor instead of 40 (NFR-63, the filter-row precedent of UI-25),
+ * and the 6 px row radius folds onto the nearest radius step (radius.md 8 —
+ * there is no 6 px token).
+ *
+ * The host is position: fixed; a closed menu carries `hidden` and is removed
+ * from hit-testing explicitly (the author position rule never overrides the
+ * user-agent `hidden`, but the rule is stated like the dialog shell's).
+ * No width media query: the surface is the phone composition only.
+ */
+
+.sb-menu {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+}
+
+.sb-menu[hidden],
+.sb-menu [hidden] {
+  display: none;
+}
+
+.sb-menu__scrim {
+  position: absolute;
+  inset: 0;
+  background-color: var(--color-overlay-scrim);
+}
+
+.sb-menu__card {
+  position: absolute;
+  /* Header slot (y 18 + 44) + 4 px; right edge at the 16 px grid margin. */
+  inset-block-start: 66px;
+  inset-inline-end: var(--grid-margin);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  /* Master menu-card 190 px wide (the one-row card is 190 x 56 in the record). */
+  inline-size: 190px;
+  box-sizing: border-box;
+  padding: var(--space-2);
+  background-color: var(--color-bg-raised);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--elevation-2);
+}
+
+.sb-menu__row {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+  /* 40 px in the master, raised to the NFR-63 floor at phone density. */
+  min-block-size: var(--density-target-min);
+  padding-block: 0;
+  padding-inline: var(--space-3);
+  background-color: transparent;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  /* type.body.small 13/600 (the master's row label). */
+  font-size: var(--type-body-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  text-align: start;
+  cursor: pointer;
+}
+
+.sb-menu__row:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}

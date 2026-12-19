@@ -12,7 +12,12 @@
 //   - the interval table carries exactly the six named columns and a row per
 //     interval;
 //   - Quit is a reachable header text action and Done the one primary, and a
-//     tap on Done closes the summary onto Home (PLT-16, WKT-23).
+//     tap on Done closes the summary onto Home (PLT-16, WKT-23);
+//   - UI-28: the phone header `⋯` menu carries the one row `Export ride · FIT`
+//     (closed the menu renders nothing; Escape and the scrim close it) and a
+//     13 History row opens the same screen as a past ride at compact and
+//     medium width: Back as the one control, no Quit / Done, the same blocks,
+//     no HR-zone time block.
 //
 // The six-width NFR-63 layout gate for this route runs in e2e/smoke.spec.ts;
 // this spec adds the measurements the DOM runner cannot make. The harness
@@ -20,6 +25,7 @@
 // no colour literal and no custom-property reference.
 
 import { expect, test, type Page } from "@playwright/test";
+import { collectLayoutViolations } from "./layout";
 
 const SCREEN = "sb-app-shell .sb-app-shell__screen > sb-screen-summary";
 const PHONE = { width: 390, height: 900 };
@@ -178,9 +184,11 @@ test("the interval table has exactly the six named columns and no deviation colu
 
   const tableText = (await page.locator(".sb-screen-summary__interval-table").textContent()) ?? "";
   expect(tableText.toLowerCase()).not.toContain("deviation");
-  // No export action anywhere on 05 (DATA-05 is v0.2).
+  // No export action on the action band; the one export entry is the header
+  // `⋯` menu (UI-28), which stays closed and renders nothing until it opens.
   const screenText = (await page.locator(SCREEN).textContent()) ?? "";
   expect(screenText.toLowerCase()).not.toContain("export");
+  await expect(page.locator("sb-screen-summary .sb-menu__row")).toHaveCount(0);
 });
 
 test("Quit is a header text action, Done the one primary, and Done closes onto Home", async ({
@@ -253,6 +261,111 @@ test("the ride graph, devices line and sync row render (UI-16, WKT-23)", async (
   const syncText = ((await syncRow.textContent()) ?? "").toLowerCase();
   expect(syncText).toContain("not configured");
   expect(syncText).not.toContain("error");
+
+  expect(errors).toEqual([]);
+});
+
+test("the phone ⋯ menu carries the one row Export ride · FIT (UI-28)", async ({ page }) => {
+  await openSummary(page);
+
+  const trigger = page.locator("sb-screen-summary .sb-screen-summary__header > sb-menu-button");
+  await expect(trigger).toBeVisible();
+  await expect(trigger).toHaveAttribute("aria-label", "Ride menu");
+  const triggerBox = await trigger.boundingBox();
+  if (triggerBox === null) throw new Error("menu trigger has no box");
+  expect(triggerBox.height).toBeGreaterThanOrEqual(44);
+  expect(triggerBox.width).toBeGreaterThanOrEqual(44);
+  await expect(page.locator("sb-screen-summary sb-menu .sb-menu__row")).toHaveCount(0);
+
+  await trigger.click();
+  const rows = page.locator("sb-screen-summary sb-menu .sb-menu__row");
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toHaveText("Export ride · FIT");
+  const card = await page.locator("sb-screen-summary sb-menu .sb-menu__card").boundingBox();
+  if (card === null) throw new Error("menu card has no box");
+  expect(Math.round(card.width)).toBe(190);
+  const rowBox = await rows.first().boundingBox();
+  if (rowBox === null) throw new Error("menu row has no box");
+  expect(rowBox.height).toBeGreaterThanOrEqual(44);
+
+  // Nothing behind the scrim can be reached; Escape closes the surface.
+  await page.keyboard.press("Escape");
+  await expect(rows).toHaveCount(0);
+
+  // The scrim closes it too, and the row closes it (the export flow is UI-29).
+  await trigger.click();
+  await expect(rows).toHaveCount(1);
+  await page.locator("sb-screen-summary sb-menu .sb-menu__scrim").click({
+    position: { x: 20, y: 700 }
+  });
+  await expect(rows).toHaveCount(0);
+  await trigger.click();
+  await rows.first().click();
+  await expect(rows).toHaveCount(0);
+  await expect(page.locator(SCREEN)).toBeVisible();
+
+  // Done stays the one primary; the export lives only in the menu.
+  await expect(page.locator("sb-screen-summary sb-button-primary")).toHaveCount(1);
+});
+
+test("a History row opens 05 Summary as a past ride at compact and medium width (UI-28)", async ({
+  page
+}) => {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(`console.error: ${message.text()}`);
+  });
+  page.on("pageerror", (error) => errors.push(`pageerror: ${error.message}`));
+
+  for (const viewport of [
+    { width: 390, height: 900 },
+    { width: 768, height: 900 }
+  ]) {
+    await page.setViewportSize(viewport);
+    await page.goto("/?route=history&fixture=default");
+    const row = page.locator("sb-screen-history .sb-screen-history__row").first();
+    await row.waitFor({ state: "visible" });
+    await row.click();
+
+    const screen = page.locator(SCREEN);
+    await expect(screen).toBeVisible();
+    await expect(screen).toHaveAttribute("data-mode", "historical");
+    await expect(screen).toHaveAttribute("data-ride-id", "ride-7f3a");
+    await expect(page.locator("sb-app-shell")).toHaveAttribute("route", "summary");
+
+    // The same summary blocks, read-only.
+    await expect(screen.locator(".sb-screen-summary__stat")).toHaveCount(6);
+    await expect(screen.locator(".sb-screen-summary__stat-value").first()).toHaveText("50:00");
+    await expect(screen.locator("sb-zone-row")).toHaveCount(7);
+    await expect(screen.locator(".sb-screen-summary__interval-row")).toHaveCount(7);
+    await expect(screen.locator(".sb-screen-summary__plot canvas")).toHaveCount(1);
+    await expect(screen.locator("sb-device-chip")).toHaveCount(2);
+    await expect(screen.locator(".sb-screen-summary__sync-row")).toHaveCount(1);
+
+    // No Quit / Done: Back is the one control and the header action is hidden.
+    await expect(screen.locator("sb-screen-header-phone .sb-screen-header-phone__action")).toBeHidden();
+    await expect(screen.locator("sb-button-primary")).toHaveCount(0);
+    await expect(screen.getByText("Quit")).toHaveCount(0);
+    await expect(screen.getByText("Done")).toHaveCount(0);
+    const back = screen.locator("sb-button-secondary");
+    await expect(back).toHaveText("Back");
+    const backBox = await back.boundingBox();
+    if (backBox === null) throw new Error("Back has no box");
+    expect(backBox.height).toBeGreaterThanOrEqual(44);
+
+    // No HR-zone time block on the summary (Q35 = b).
+    await expect(screen.locator(".sb-screen-ride-detail__hr-zones")).toHaveCount(0);
+    const text = (await screen.textContent()) ?? "";
+    expect(text).not.toContain("50–60 %");
+    expect(text).not.toContain("TIME IN HEART-RATE ZONES");
+
+    const violations = await collectLayoutViolations(page);
+    expect(violations).toEqual([]);
+
+    await back.click();
+    await expect(page.locator("sb-screen-history")).toBeVisible();
+    await expect(page.locator("sb-app-shell")).toHaveAttribute("route", "history");
+  }
 
   expect(errors).toEqual([]);
 });

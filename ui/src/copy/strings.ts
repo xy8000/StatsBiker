@@ -614,6 +614,16 @@ export const strings = {
       title: "Ride complete",
       done: "Done",
       quit: "Quit",
+      // Historical mode's one control (UI-28, `05 Summary — past ride`): the
+      // bottom band's secondary slot relabelled Back, routing to 13 History.
+      back: "Back",
+      // The phone header's `⋯` overflow menu (UI-28, menu-overlay.md): the
+      // surface's accessible name and its one row, the phone's export entry
+      // (DATA-05, Q32 = c; UI-29 builds the flow the row opens).
+      menu: {
+        label: "Ride menu",
+        export: "Export ride · FIT"
+      },
       // The two block overlines (SectionLabel uppercases them).
       zonesLabel: "Zones",
       intervalsLabel: "Intervals",

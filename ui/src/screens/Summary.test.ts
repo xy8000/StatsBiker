@@ -44,6 +44,7 @@ import {
 } from "./Summary";
 import * as Summary from "./Summary";
 import type { ScreenContext } from "./screen";
+import { SbMenu } from "../lib/menu";
 import { setPlotDriver, type PlotData, type PlotOptions } from "../ride/uplot";
 
 const flush = async (turns = 20): Promise<void> => {
@@ -776,11 +777,12 @@ describe("summary Quit and Done (PLT-16, DATA-02, WKT-23)", () => {
     expect(screen.querySelector<HTMLElement>(".sb-screen-summary__footer")?.hidden).toBe(false);
   });
 
-  it("offers no export action anywhere on 05 (DATA-05 is v0.2)", async () => {
+  it("offers no export on any band: the header ⋯ is the one entry and its menu starts closed (UI-28)", async () => {
     setTransport(createFixtureTransport("default"));
     const { screen } = mountScreen();
     await flush();
 
+    // No export affordance is rendered on the screen while the menu is closed.
     const text = (screen.textContent ?? "").toLowerCase();
     expect(text).not.toContain("export");
     expect(screen.querySelectorAll("[data-action=\"export\"]")).toHaveLength(0);
@@ -791,6 +793,289 @@ describe("summary Quit and Done (PLT-16, DATA-02, WKT-23)", () => {
     );
     expect(visibleButtons).toHaveLength(1);
     expect(screen.querySelectorAll("sb-button-primary")).toHaveLength(1);
+
+    // The ⋯ sits in the header row right of the ScreenHeaderPhone (UI-28).
+    const trigger = screen.querySelector(".sb-screen-summary__header > sb-menu-button");
+    expect(trigger).not.toBeNull();
+    expect(trigger?.getAttribute("aria-label")).toBe(t("screens.summary.menu.label"));
+    expect(screen.querySelector("sb-menu")?.hasAttribute("open")).toBe(false);
+  });
+});
+
+describe("phone overflow menu (UI-28, menu-overlay.md, DATA-05 entry)", () => {
+  it("opens from the ⋯ with the one row Export ride · FIT and emits export with the ride id", async () => {
+    setTransport(createFixtureTransport("default"));
+    const { screen, own } = mountScreen();
+    await flush();
+
+    const trigger = screen.querySelector<HTMLElement>(".sb-screen-summary__header > sb-menu-button");
+    const menu = screen.querySelector("sb-menu") as SbMenu;
+    if (trigger === null || menu === null) throw new Error("menu trigger missing");
+    expect(menu.open).toBe(false);
+
+    click(trigger);
+    await flush();
+    expect(menu.open).toBe(true);
+    expect(screen.menuOpen).toBe(true);
+    const rows = [...screen.querySelectorAll(".sb-menu__row")];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.textContent).toBe("Export ride · FIT");
+    expect(rows[0]?.getAttribute("data-action")).toBe(SUMMARY_ACTIONS.export);
+    expect(rows[0]?.getAttribute("role")).toBe("menuitem");
+    expect(menu.querySelector(".sb-menu__card")?.getAttribute("aria-label")).toBe(
+      t("screens.summary.menu.label")
+    );
+
+    click(rows[0]);
+    await flush();
+    expect(menu.open).toBe(false);
+    expect(screen.menuOpen).toBe(false);
+    const exports = own.filter((action) => action.name === SUMMARY_ACTIONS.export);
+    expect(exports).toEqual([
+      { name: SUMMARY_ACTIONS.export, rideId: fixtureDto().rideId }
+    ]);
+  });
+
+  it("closes on the scrim tap and on Escape without emitting export", async () => {
+    setTransport(createFixtureTransport("default"));
+    const { screen, own } = mountScreen();
+    await flush();
+
+    const trigger = screen.querySelector<HTMLElement>(".sb-screen-summary__header > sb-menu-button");
+    const menu = screen.querySelector("sb-menu") as SbMenu;
+    if (trigger === null || menu === null) throw new Error("menu trigger missing");
+
+    click(trigger);
+    await flush();
+    expect(menu.open).toBe(true);
+    click(menu.querySelector(".sb-menu__scrim"));
+    await flush();
+    expect(menu.open).toBe(false);
+    expect(screen.querySelectorAll(".sb-menu__row")).toHaveLength(0);
+
+    click(trigger);
+    await flush();
+    expect(menu.open).toBe(true);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flush();
+    expect(menu.open).toBe(false);
+
+    expect(own.filter((action) => action.name === SUMMARY_ACTIONS.export)).toEqual([]);
+  });
+
+  it("hides the ⋯ on an unfinished ride and ignores stray menu and export actions", async () => {
+    const screen = await renderDto(withDto({ finalised: false }));
+
+    const trigger = screen.querySelector<HTMLElement>(".sb-screen-summary__header > sb-menu-button");
+    expect(trigger?.hidden).toBe(true);
+    const menu = screen.querySelector("sb-menu") as SbMenu;
+    expect(menu.open).toBe(false);
+
+    const own: Array<Record<string, unknown>> = [];
+    screen.addEventListener("sb-action", (event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (detail !== null && typeof detail === "object" && event.target === screen) {
+        own.push({ ...detail });
+      }
+    });
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: SUMMARY_ACTIONS.menu }, bubbles: true })
+    );
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: SUMMARY_ACTIONS.export }, bubbles: true })
+    );
+    await flush();
+    expect(menu.open).toBe(false);
+    // No re-emitted export with a ride id (the dispatched ones carry none).
+    expect(
+      own.filter((action) => action.name === SUMMARY_ACTIONS.export && "rideId" in action)
+    ).toEqual([]);
+  });
+
+  it("keeps the ⋯ menu off the wide L04 Summary (UI-21: Quit, Details › and Done only)", async () => {
+    const screen = document.createElement("sb-screen-summary") as ScreenSummary;
+    screen.setHeaderAction = vi.fn();
+    screen.setHeaderLink = vi.fn();
+    screen.wide = true;
+    document.body.append(screen);
+    screen.dto = fixtureDto();
+    await flush();
+
+    expect(screen.querySelector("sb-menu-button")).toBeNull();
+    expect(screen.querySelector("sb-menu")).toBeNull();
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: SUMMARY_ACTIONS.menu }, bubbles: true })
+    );
+    await flush();
+    expect(screen.menuOpen).toBe(false);
+    expect(screen.querySelectorAll(".sb-menu__row")).toHaveLength(0);
+  });
+});
+
+describe("historical summary — 05 Summary as a past ride (UI-28, DATA-03/04)", () => {
+  interface HistoricalMount {
+    root: HTMLElement;
+    screen: ScreenSummary;
+    routed: Array<Record<string, unknown>>;
+    own: Array<Record<string, unknown>>;
+    calls: Array<{ command: string; args: unknown }>;
+  }
+
+  function mountHistorical(rideId = "ride-7f3a"): HistoricalMount {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const calls: Array<{ command: string; args: unknown }> = [];
+    const fixture = createFixtureTransport("default");
+    setTransport((command, args) => {
+      calls.push({ command, args });
+      return fixture(command, args);
+    });
+    const ctx: ScreenContext = { route: "summary", navigate: vi.fn(), rideId };
+    Summary.mount(root, ctx);
+    const screen = root.querySelector("sb-screen-summary") as ScreenSummary;
+    const routed: Array<Record<string, unknown>> = [];
+    const own: Array<Record<string, unknown>> = [];
+    root.addEventListener("sb-action", (event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (detail === null || typeof detail !== "object") return;
+      if ("route" in detail) routed.push({ ...detail, target: event.target });
+      if (event.target === screen) own.push({ ...detail });
+    });
+    return { root, screen, routed, own, calls };
+  }
+
+  it("reads ride_detail for the requested ride id and renders the same summary blocks", async () => {
+    const { screen, calls } = mountHistorical();
+    await flush();
+
+    const details = calls.filter((call) => call.command === "ride_detail");
+    expect(details).toHaveLength(1);
+    expect(details[0]?.args).toEqual({ rideId: "ride-7f3a" });
+    expect(calls.filter((call) => call.command === "ride_summary")).toHaveLength(0);
+
+    expect(screen.historical).toBe(true);
+    expect(screen.getAttribute("data-mode")).toBe("historical");
+    expect(screen.getAttribute("data-ride-id")).toBe("ride-7f3a");
+    expect(screen.getAttribute("data-route")).toBe("summary");
+    expect(screen.querySelector("sb-screen-header-phone h1")?.textContent).toBe("Ride complete");
+
+    // The same blocks read-only: six stats, seven zones, the interval table,
+    // the graph, the devices and the sync row.
+    expect(
+      [...screen.querySelectorAll(".sb-screen-summary__stat-value")].map((node) => node.textContent)
+    ).toEqual(["50:00", "171 W", "207 W", "512 kJ", "87 rpm", "142 bpm"]);
+    expect(screen.querySelectorAll("sb-zone-row")).toHaveLength(7);
+    expect(screen.querySelectorAll(".sb-screen-summary__interval-row")).toHaveLength(7);
+    expect(screen.querySelectorAll(".sb-screen-summary__plot")).toHaveLength(1);
+    expect(plots).toHaveLength(1);
+    expect(
+      [...screen.querySelectorAll("sb-device-chip .sb-device-chip__label")].map(
+        (node) => node.textContent
+      )
+    ).toEqual(["Trainer · Wahoo Kickr", "Heart rate · Garmin HRM"]);
+    expect(screen.querySelectorAll(".sb-screen-summary__sync-row")).toHaveLength(1);
+  });
+
+  it("shows Back as the one control — no Quit, no Done — and routes it to History", async () => {
+    const { screen, routed } = mountHistorical();
+    await flush();
+
+    // The header action slot stays empty: no Quit in historical mode.
+    const action = screen.querySelector<HTMLButtonElement>(
+      "sb-screen-header-phone .sb-screen-header-phone__action"
+    );
+    expect(action?.hidden).toBe(true);
+    expect(screen.textContent).not.toContain("Quit");
+
+    // Done is gone; Back is the one control in the footer band.
+    expect(screen.querySelectorAll("sb-button-primary")).toHaveLength(0);
+    const backs = [...screen.querySelectorAll("sb-button-secondary")];
+    expect(backs).toHaveLength(1);
+    expect(backs[0]?.textContent?.trim()).toBe("Back");
+    expect(screen.querySelector<HTMLElement>(".sb-screen-summary__footer")?.hidden).toBe(false);
+    expect(screen.textContent).not.toContain("Done");
+
+    click(backs[0]);
+    await flush();
+    expect(routed).toEqual([
+      { name: SUMMARY_ACTIONS.back, route: "history", target: screen }
+    ]);
+
+    // Quit/Done/Details mean nothing in historical mode even on a finalised ride.
+    for (const name of [
+      SUMMARY_ACTIONS.done,
+      SUMMARY_ACTIONS.quit,
+      SUMMARY_ACTIONS.details
+    ]) {
+      screen.dispatchEvent(new CustomEvent("sb-action", { detail: { name }, bubbles: true }));
+    }
+    await flush();
+    expect(routed).toHaveLength(1);
+  });
+
+  it("emits export with the requested ride id from the ⋯ menu", async () => {
+    const { screen, own } = mountHistorical("ride-from-history");
+    await flush();
+
+    expect(screen.getAttribute("data-ride-id")).toBe("ride-from-history");
+    const trigger = screen.querySelector<HTMLElement>(".sb-screen-summary__header > sb-menu-button");
+    if (trigger === null) throw new Error("menu trigger missing");
+    expect(trigger.hidden).toBe(false);
+    click(trigger);
+    await flush();
+    const rows = [...screen.querySelectorAll(".sb-menu__row")];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.textContent).toBe("Export ride · FIT");
+
+    click(rows[0]);
+    await flush();
+    expect(own.filter((action) => action.name === SUMMARY_ACTIONS.export)).toEqual([
+      { name: SUMMARY_ACTIONS.export, rideId: "ride-from-history" }
+    ]);
+  });
+
+  it("renders no HR-zone time block and no hrZoneTimes value (Q35 = b)", async () => {
+    const { screen } = mountHistorical();
+    await flush();
+
+    const text = screen.textContent ?? "";
+    expect(screen.querySelector(".sb-screen-ride-detail__hr-zones")).toBeNull();
+    expect(screen.querySelector("[data-zone-index]")).toBeNull();
+    expect(text).not.toContain("50–60 %");
+    expect(text).not.toContain("93–111");
+    expect(text).not.toContain("TIME IN HEART-RATE ZONES");
+  });
+
+  it("renders the error state and retries ride_detail from its Retry action", async () => {
+    const fixture = createFixtureTransport("default");
+    let calls = 0;
+    const transport: Transport = (command, args) => {
+      if (command === "ride_detail") {
+        calls += 1;
+        if (calls === 1) {
+          return Promise.reject({ message: "detail read failed", retryable: true });
+        }
+      }
+      return fixture(command, args);
+    };
+    setTransport(transport);
+
+    const root = document.createElement("div");
+    document.body.append(root);
+    Summary.mount(root, { route: "summary", navigate: vi.fn(), rideId: "ride-7f3a" });
+    await flush();
+    const screen = root.querySelector("sb-screen-summary") as ScreenSummary;
+
+    expect(screen.querySelector<HTMLElement>(".sb-screen-summary__body")?.hidden).toBe(true);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-summary__footer")?.hidden).toBe(true);
+    const errorView = root.querySelector("sb-empty-state");
+    expect(errorView?.textContent).toContain("detail read failed");
+
+    click(root.querySelector(".sb-empty-state__action"));
+    await flush();
+    expect(calls).toBe(2);
+    expect(screen.querySelector(".sb-screen-summary__stat-value")?.textContent).toBe("50:00");
+    expect(screen.querySelector("sb-button-secondary")?.textContent?.trim()).toBe("Back");
   });
 });
 

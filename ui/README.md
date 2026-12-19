@@ -2033,3 +2033,56 @@ actions, neutral HR block with no power-zone token, 520 px detail plot),
 → L11), and `e2e/ride-detail.spec.ts` (wide graph box, lines, HR rows,
 actions, delete dialog, L04/History entries, compact composition, NFR-63 at
 1200/1440/1920).
+
+## 05 Summary as a past ride and the phone export entry (UI-28)
+
+`src/screens/Summary.ts` gains a **historical mode** opened from a phone
+13 History row, and the phone header gains the `⋯` overflow menu that carries
+the one export row (`menu-overlay.md`, `fixes-2026-12-19-v02-gaps.md` §2,
+DATA-03 / DATA-04 / DATA-05 entry, Q32 = c, Q35 = b). The live post-ride
+summary path is unchanged: `ride_summary`, `Quit` (header text action) and
+`Done` (the one primary) only once the ride is finalised.
+
+| Piece | What it is |
+|---|---|
+| historical read | `ScreenContext.rideId` on the compact `summary` route (`data-mode="historical"`, `data-ride-id`): `mount` reads `ride_detail { rideId }` instead of `ride_summary`; a phone History row emits `{ name: "openRide", route: "summary", rideId }` (the wide L12 row still opens L11 `detail`) |
+| blocks | the same six statistics, power-zone distribution (bar, key, ZoneRow table, SS line), interval table, compact graph, devices and sync rows — read-only, no HR-zone time block (`hrZoneTimes` is never rendered on the summary) |
+| Back | `05 Summary — past ride`: `Quit` / `Done` are gone, the header action slot is empty and the footer band holds ONE `sb-button-secondary` `Back` (132 px, the frame's secondary slot) emitting `{ name: "back", route: "history" }`; the button's own action name is `summaryBack` so the routed re-emit is the only `back` the shell sees (a bare `back` would follow the summary's `home` edge) |
+| `⋯` menu | contract `MenuButton` (label `Ride menu`) in the compact header row + the new non-contract `<sb-menu>` surface in `src/lib/menu.ts` / `menu.css`: fixed scrim (`--color-overlay-scrim`) and the 190 px card right-aligned under the slot (`inset-block-start: 66px`, `inset-inline-end: var(--grid-margin)`), `bg.raised`, `radius.md`, `elevation.2`; one native `role="menuitem"` button `Export ride · FIT`, row height at `--density-target-min`; scrim tap or Escape closes it (`MENU_CLOSE_ACTION`) |
+| export action | the row emits `{ name: "export", rideId }` — the requested `rideId` in historical mode, `dto.rideId` on the live summary; UI-29 builds the flow (native save dialog through `ipc.ts`). There is no export action on any action band and none on a History row; the `⋯` and the menu exist only on the compact finalised summary (not on the wide L04) |
+
+**Recorded conflicts / decisions**
+
+- **`⋯` beside `Quit`, not instead of it.** The drawn `05 Summary` puts the
+  `⋯` in the header action slot and `Quit` in the bottom bar; UI-15's ruling
+  made `Quit` the `ScreenHeaderPhone` text action and UI-28 keeps the live
+  path unchanged, so the header row is `ScreenHeaderPhone` + the `MenuButton`
+  at the trailing edge. In historical mode the action slot is empty and the
+  `⋯` sits at the frame's slot position.
+- **Row and card height at the NFR-63 floor.** The overlay's rows are 40 px in
+  the record; the phone row takes `--density-target-min` (56) and the 6 px
+  row radius folds onto `radius.md` (8) — no 6 px token exists. The one-row
+  card is therefore 190 x 72 at phone density (the written 190 x 56 popover
+  was the 40 px row).
+- **Menu card on the compact grid.** `inset-inline-end: var(--grid-margin)` is
+  16 px at compact (the frame's 374 right edge) and 24 px on the medium grid;
+  the vertical 66 px is the frame's slot geometry (header slot y 18 + 44 + 4).
+- **Menu is phone only.** L04 keeps `Quit`, `Details ›` and `Done`; the wide
+  summary renders no `⋯` menu (the LaptopShell header owns its menu slot).
+- **No merged-sources line on the past-ride summary.** `SummaryDto` carries no
+  merge fields and 05 has no sources block; the History row still passes its
+  `mergedFrom` through the shell but the summary does not render it (L11 does).
+
+Tests: `src/screens/Summary.test.ts` (historical read with `ride_detail` and
+not `ride_summary`, same blocks, Back routing to History with no Quit / Done,
+export with the requested ride id, no HR-zone time block, error + retry; menu
+open / one row / export / scrim / Escape / unfinished ride / wide),
+`src/lib/menu.test.ts` (closed renders nothing, card and rows, row action and
+close action, label/rows updates), `src/screens/History.test.ts` (phone row →
+`route: "summary"`), `src/app.test.ts` (phone History row → past-ride summary
+→ Back → History, ride context dropped for the live summary),
+`src/app-live.test.ts` (after `finish_ride` the live summary still shows Quit
+and Done), `tests/menu-css.test.ts` (tokens only, scrim + 190 px card, row
+floor, header row and Back width), and `e2e/summary.spec.ts` (390 px menu
+open/Escape/scrim/row, History row → past ride at 390 and 768 px with the
+layout gate).
