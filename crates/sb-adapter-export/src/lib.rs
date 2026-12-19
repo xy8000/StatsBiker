@@ -1,20 +1,39 @@
-//! Export adapter (DATA-05, W4). An export is derived, never canonical
-//! (ADR-0004): it reads committed samples and writes bytes, and nothing reads
-//! it back.
+//! Export adapter (DATA-05, BE-36). An export is derived, never canonical
+//! (ADR-0004): it reads the stored record through the domain export model and
+//! writes bytes, and nothing reads it back.
 //!
-//! At baseline the CSV writer is real and tested; FIT and TCX return
-//! `PortError::Unavailable` with the wave that lands them, so no caller can
-//! mistake a placeholder for a feature. The rule that matters now is the one
-//! this module already obeys: **one resolved series per metric leaves the app**
-//! — the log keeps every source, the export carries the resolved one.
+//! Every DATA-05 writer consumes the one [`sb_domain::ExportModel`] of BE-31 —
+//! one resolved series per metric, the recorded gaps, the source changes, the
+//! plan laps and the ride's own snapshot — so the formats cannot disagree
+//! about a timestamp or a stored reading:
+//!
+//! * **CSV** ([`csv`], [`to_csv`]) writes one row per resolved export row:
+//!   `t_ms,power_w,cadence_rpm,heart_rate_bpm,speed_kmh`, empty cells for a
+//!   metric the ride carried nothing for.
+//! * **TCX** ([`tcx`], [`to_tcx`]) writes a `TrainingCenterDatabase` activity:
+//!   the ride's start as `Id`, one `Lap` per plan block (none for a free ride
+//!   or a plan-less legacy ride, Q31 = a) and one trackpoint per resolved
+//!   export row with HR, cadence and the `TPX` Watts/Speed extension where
+//!   present, no `Position` and no invented zero.
+//! * **FIT** lands with BE-37; until then [`export`] answers
+//!   `PortError::Unavailable` for it, so no caller can mistake a placeholder
+//!   for a feature.
+//!
+//! The connection-log exports of DEV-10 live in [`connection_log`].
 
 #![forbid(unsafe_code)]
 
 pub mod connection_log;
+pub mod csv;
+pub mod tcx;
 
-use sb_domain::{Metric, Sample};
+pub use csv::to_csv;
+pub use tcx::to_tcx;
+
+use sb_domain::ExportModel;
 use sb_ports::PortError;
 
+/// The three export formats of DATA-05.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Format {
     Csv,
@@ -22,95 +41,62 @@ pub enum Format {
     Tcx,
 }
 
-/// Render committed samples in `format`.
-pub fn export(samples: &[Sample], format: Format) -> Result<String, PortError> {
+/// Render the ride's export model in `format`.
+pub fn export(model: &ExportModel, format: Format) -> Result<String, PortError> {
     match format {
-        Format::Csv => Ok(to_csv(samples)),
-        Format::Fit => Err(PortError::Unavailable("FIT export lands with W4")),
-        Format::Tcx => Err(PortError::Unavailable("TCX export lands with W4")),
+        Format::Csv => Ok(to_csv(model)),
+        Format::Tcx => Ok(to_tcx(model)),
+        Format::Fit => Err(PortError::Unavailable("FIT export lands with BE-37")),
     }
-}
-
-/// `t_ms,power_w,cadence_rpm,heart_rate_bpm,speed_kmh`, one line per stored
-/// sample, no resampling (DATA-05). Empty cells stay empty: a missing strap is
-/// not a 0, and a power or heart-rate sample carries no speed (ADR-0009).
-pub fn to_csv(samples: &[Sample]) -> String {
-    let mut out = String::from("t_ms,power_w,cadence_rpm,heart_rate_bpm,speed_kmh\n");
-    for s in samples {
-        out.push_str(&format!(
-            "{},{},{},{},{}\n",
-            s.at.as_millis(),
-            s.power.map_or(String::new(), |w| w.value().to_string()),
-            s.cadence_rpm.map_or(String::new(), |c| c.to_string()),
-            s.heart_rate_bpm.map_or(String::new(), |h| h.to_string()),
-            s.speed_kmh.map_or(String::new(), |v| v.to_string()),
-        ));
-    }
-    out
-}
-
-/// The metric a source contributes, used to pick the resolved series when a
-/// ride recorded two power meters (DEV-04, DATA-05).
-pub fn metric_of(sample: &Sample) -> Metric {
-    sample.source.metric
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sb_domain::{DeviceId, Millis, SourceId, Watt};
+    use sb_domain::{
+        ControlMode, DeviceId, DeviceRole, RideDevice, RideHeader, RideId, RideRecord,
+        StartModeSource, Watt, ride_export,
+    };
 
-    fn sample(seq: u64, power: Option<u16>, hr: Option<u8>) -> Sample {
-        Sample {
-            seq,
-            at: Millis::from_millis(seq as i64 * 1_000),
-            source: SourceId::new(DeviceId::new("kickr"), Metric::Power),
-            power: power.map(|p| Watt::new(p).unwrap()),
-            cadence_rpm: Some(90),
-            heart_rate_bpm: hr,
-            speed_kmh: None,
-        }
-    }
-
-    #[test]
-    fn csv_has_one_row_per_sample_and_no_invented_values() {
-        let csv = to_csv(&[sample(1, Some(200), None), sample(2, Some(210), Some(150))]);
-        let lines: Vec<_> = csv.lines().collect();
-        assert_eq!(
-            lines[0],
-            "t_ms,power_w,cadence_rpm,heart_rate_bpm,speed_kmh"
-        );
-        assert_eq!(lines[1], "1000,200,90,,");
-        assert_eq!(lines[2], "2000,210,90,150,");
-    }
-
-    /// A speed reading is a stored sample like any other; the CSV reproduces
-    /// its value and leaves the other metric cells empty (DATA-01, DATA-05,
-    /// ADR-0009).
-    #[test]
-    fn csv_carries_a_speed_sample_with_its_value() {
-        let speed = Sample {
-            seq: 3,
-            at: Millis::from_millis(3_000),
-            source: SourceId::new(DeviceId::new("csc"), Metric::Speed),
-            power: None,
-            cadence_rpm: None,
-            heart_rate_bpm: None,
-            speed_kmh: Some(34),
+    fn empty_model() -> ExportModel {
+        let header = RideHeader::at_start(
+            RideId::new("ride-empty").unwrap(),
+            1_700_000_000_000,
+            Watt::new(200).unwrap(),
+            0,
+            ControlMode::Erg,
+            StartModeSource::Carried,
+        )
+        .with_devices(vec![RideDevice::new(
+            DeviceId::new("kickr"),
+            "Kickr",
+            [DeviceRole::Control, DeviceRole::Power],
+        )]);
+        let record = RideRecord {
+            header,
+            interventions: Vec::new(),
+            samples: Vec::new(),
+            gaps: Vec::new(),
+            connection_log: Vec::new(),
+            plan: None,
         };
-        let csv = to_csv(&[speed]);
-        let lines: Vec<_> = csv.lines().collect();
-        assert_eq!(lines[1], "3000,,,,34");
+        ride_export(&record)
     }
 
     #[test]
-    fn fit_and_tcx_are_explicitly_absent() {
+    fn csv_and_tcx_are_implemented_and_fit_is_explicitly_absent() {
+        let model = empty_model();
+        assert_eq!(
+            export(&model, Format::Csv).unwrap(),
+            "t_ms,power_w,cadence_rpm,heart_rate_bpm,speed_kmh\n"
+        );
+        assert!(
+            export(&model, Format::Tcx)
+                .unwrap()
+                .contains("<Activities>")
+        );
         assert!(matches!(
-            export(&[], Format::Fit),
-            Err(PortError::Unavailable(_))
-        ));
-        assert!(matches!(
-            export(&[], Format::Tcx),
+            export(&model, Format::Fit),
             Err(PortError::Unavailable(_))
         ));
     }
