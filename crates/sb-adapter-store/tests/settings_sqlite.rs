@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use rusqlite::Connection;
 use sb_adapter_store::{DATABASE_FILE_NAME, SqliteStore};
-use sb_domain::Watt;
+use sb_domain::{MaxHr, MaxHrSource, Watt};
 use sb_ports::{
     AthleteSettings, AudioCategories, ControlMode, PortError, SettingsPatch, SettingsPort,
 };
@@ -47,6 +47,7 @@ fn full_patch() -> SettingsPatch {
             workout_end: true,
             notice: false,
         }),
+        max_hr: None,
     }
 }
 
@@ -133,7 +134,7 @@ fn the_migration_runner_is_idempotent_on_an_already_migrated_file() {
             .unwrap();
     }
 
-    // Opening twice more sees user_version = 15 and applies no migration again.
+    // Opening twice more sees user_version = 16 and applies no migration again.
     for _ in 0..2 {
         let store = SqliteStore::open(&path).unwrap();
         let settings = store.load().unwrap();
@@ -146,8 +147,8 @@ fn the_migration_runner_is_idempotent_on_an_already_migrated_file() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 15,
-        "migrations 1 to 15 are recorded in user_version"
+        version, 16,
+        "migrations 1 to 16 are recorded in user_version"
     );
     let rows: i64 = raw
         .query_row("SELECT COUNT(*) FROM settings", [], |row| row.get(0))
@@ -284,6 +285,8 @@ fn the_settings_table_has_typed_columns_and_no_json_blob() {
         ("audio_countdown", "INTEGER"),
         ("audio_workout_end", "INTEGER"),
         ("audio_notice", "INTEGER"),
+        ("max_hr_bpm", "INTEGER"),
+        ("max_hr_source", "TEXT"),
     ];
     assert_eq!(
         columns,
@@ -308,7 +311,7 @@ fn the_settings_table_has_typed_columns_and_no_json_blob() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 15);
+    assert_eq!(version, 16);
 }
 
 #[test]
@@ -412,4 +415,132 @@ fn source_priority_survives_reopening_and_keeps_other_metrics() {
         .expect_err("a corrupt priority metric word must be a loud error");
     assert!(matches!(err, PortError::Store(_)), "got {err:?}");
     assert!(err.to_string().contains("source_priority.metric"), "{err}");
+}
+
+/// ANA-12 / BE-39: a fresh store has no max HR; a measured 185 survives a
+/// reopen with the source `measured`; an estimate is stored as `estimated`;
+/// another patch keeps the pair.
+#[test]
+fn max_hr_survives_reopening_with_its_source_and_no_default_exists() {
+    let dir = TempDir::new("max-hr-reopen");
+    let path = db_path(&dir);
+    {
+        let mut store = SqliteStore::open(&path).unwrap();
+        assert_eq!(
+            store.load().unwrap().max_hr,
+            None,
+            "ANA-12: no default max HR on a fresh store"
+        );
+        let saved = store
+            .save(&SettingsPatch {
+                max_hr: Some(MaxHr::measured(185).unwrap()),
+                ..SettingsPatch::default()
+            })
+            .unwrap();
+        assert_eq!(saved.max_hr, Some(MaxHr::measured(185).unwrap()));
+        assert_eq!(saved.max_hr.unwrap().source(), MaxHrSource::Measured);
+    }
+
+    let reopened = SqliteStore::open(&path).unwrap();
+    let loaded = reopened.load().unwrap();
+    assert_eq!(
+        loaded.max_hr,
+        Some(MaxHr::measured(185).unwrap()),
+        "the measured max HR survives a reopen with its source"
+    );
+    assert_eq!(loaded.max_hr.unwrap().source(), MaxHrSource::Measured);
+
+    let mut reopened = reopened;
+    let kept = reopened
+        .save(&SettingsPatch {
+            ftp_w: Some(Watt::new(240).unwrap()),
+            ..SettingsPatch::default()
+        })
+        .unwrap();
+    assert_eq!(
+        kept.max_hr,
+        Some(MaxHr::measured(185).unwrap()),
+        "every other SettingsPatch write keeps the stored max HR"
+    );
+
+    let estimated = reopened
+        .save(&SettingsPatch {
+            max_hr: Some(MaxHr::estimated(186).unwrap()),
+            ..SettingsPatch::default()
+        })
+        .unwrap();
+    assert_eq!(estimated.max_hr, Some(MaxHr::estimated(186).unwrap()));
+    assert_eq!(estimated.max_hr.unwrap().source(), MaxHrSource::Estimated);
+
+    let raw = Connection::open(&path).unwrap();
+    let (bpm, source): (i64, String) = raw
+        .query_row(
+            "SELECT max_hr_bpm, max_hr_source FROM settings WHERE id = 1",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(bpm, 186);
+    assert_eq!(source, "estimated", "the estimate is stored as an estimate");
+}
+
+/// ANA-12 / BE-39: the settings table keeps the max-HR pair consistent — a
+/// bare `max_hr_bpm` without its source (or the reverse) is refused by the
+/// table's own CHECK, not merely by adapter discipline.
+#[test]
+fn the_settings_table_refuses_a_half_set_max_hr_pair() {
+    let dir = TempDir::new("max-hr-pair-check");
+    let path = db_path(&dir);
+    drop(SqliteStore::open(&path).unwrap());
+    let raw = Connection::open(&path).unwrap();
+    let err = raw
+        .execute("UPDATE settings SET max_hr_bpm = 185 WHERE id = 1", [])
+        .expect_err("a bpm without its source must be refused");
+    assert!(err.to_string().contains("CHECK"), "{err}");
+    let err = raw
+        .execute(
+            "UPDATE settings SET max_hr_source = 'measured' WHERE id = 1",
+            [],
+        )
+        .expect_err("a source without its bpm must be refused");
+    assert!(err.to_string().contains("CHECK"), "{err}");
+}
+
+/// ANA-12 / BE-39: a stored max HR outside 1…=255 bpm, a corrupt source word
+/// or a half-set pair is a loud, permanent `PortError::Store` on read.
+#[test]
+fn a_corrupt_max_hr_is_a_loud_read_error_not_a_default() {
+    let cases = [
+        ("max_hr_bpm = 0, max_hr_source = 'measured'", "max_hr_bpm"),
+        ("max_hr_bpm = 256, max_hr_source = 'measured'", "max_hr_bpm"),
+        ("max_hr_bpm = 185, max_hr_source = 'auto'", "max_hr_source"),
+        ("max_hr_bpm = 185, max_hr_source = NULL", "max_hr"),
+        ("max_hr_bpm = NULL, max_hr_source = 'measured'", "max_hr"),
+    ];
+    for (update, column) in cases {
+        let dir = TempDir::new("max-hr-corrupt");
+        let path = db_path(&dir);
+        drop(SqliteStore::open(&path).unwrap());
+        {
+            let raw = Connection::open(&path).unwrap();
+            raw.execute_batch("PRAGMA ignore_check_constraints = ON;")
+                .unwrap();
+            raw.execute_batch(&format!("UPDATE settings SET {update} WHERE id = 1;"))
+                .unwrap_or_else(|e| panic!("plant {update}: {e}"));
+        }
+        let store = SqliteStore::open(&path).unwrap();
+        let err = store
+            .load()
+            .expect_err(&format!("corrupt {update} must be a loud read error"));
+        assert!(
+            matches!(err, PortError::Store(_)),
+            "{update}: expected a store error, got {err:?}"
+        );
+        assert!(err.is_permanent(), "{update}: not retryable");
+        let message = err.to_string();
+        assert!(
+            message.contains("max_hr") && message.contains(column),
+            "{update}: the error names the field {column}: {message}"
+        );
+    }
 }

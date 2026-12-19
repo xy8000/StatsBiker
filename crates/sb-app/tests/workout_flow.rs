@@ -256,9 +256,59 @@ fn three_tap_moves_idle_to_selected_to_running_and_writes_the_first_target() {
     assert_eq!(header.step_count, 0);
     assert_eq!(header.effective_ftp_w, watts(200));
     assert_eq!(header.zone_model, ZONE_MODEL);
-    assert_eq!(header.max_hr_bpm, None, "Q19: max HR is not in v0.1");
+    assert_eq!(
+        header.max_hr_bpm, None,
+        "Q19: no default max HR in the header"
+    );
+    assert_eq!(header.max_hr_source, None, "no max HR, no source");
     assert_eq!(header.start_mode, ControlMode::Erg);
     assert_eq!(header.start_mode_source, StartModeSource::Carried);
+}
+
+/// ANA-12 / BE-39: the ride header written at Start copies the athlete's
+/// stored max HR and its source; with no max HR stored both stay null.
+#[test]
+fn go_copies_the_stored_max_hr_and_source_into_the_ride_header() {
+    let mut ride_trainer = trainer();
+    let mut ride_log = InMemoryLog::default();
+    let clock = ManualClock::new(1_766_000_000_000);
+    let settings =
+        SessionSettings::default().with_max_hr(Some(sb_domain::MaxHr::measured(185).unwrap()));
+    let mut ride_flow = flow(
+        &mut ride_trainer,
+        &mut ride_log,
+        &clock,
+        WorkoutLibrary::starter(),
+        settings,
+    );
+    ride_flow.choose("starter-sweet-spot-3x20").unwrap();
+    ride_flow.go().unwrap();
+    drop(ride_flow);
+
+    let header = &ride_log.headers[0];
+    assert_eq!(header.max_hr_bpm, Some(185));
+    assert_eq!(
+        header.max_hr_source,
+        Some(sb_domain::MaxHrSource::Measured),
+        "the header carries the source beside the value"
+    );
+
+    // With no max HR in the settings the header stores nulls.
+    let mut plain_trainer = trainer();
+    let mut plain_log = InMemoryLog::default();
+    let mut plain_flow = flow(
+        &mut plain_trainer,
+        &mut plain_log,
+        &clock,
+        WorkoutLibrary::starter(),
+        SessionSettings::default(),
+    );
+    plain_flow.choose("starter-sweet-spot-3x20").unwrap();
+    plain_flow.go().unwrap();
+    drop(plain_flow);
+    let header = &plain_log.headers[0];
+    assert_eq!(header.max_hr_bpm, None);
+    assert_eq!(header.max_hr_source, None);
 }
 
 #[test]

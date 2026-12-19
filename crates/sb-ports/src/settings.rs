@@ -4,9 +4,10 @@
 //! readable and writable with no other device present: the base FTP (with the
 //! WKT-16 flag that it is still the 200 W default), the stored start scale
 //! `n0` (WKT-19, additive percent offset), the remembered control mode
-//! (WKT-17) and the three audio categories (WKT-21). `max_hr_bpm` is
-//! deliberately absent — Q19 = a leaves it to ANA-12 (v0.4), where it arrives
-//! with its own migration.
+//! (WKT-17), the three audio categories (WKT-21) and the athlete's max HR with
+//! its source (`Option<MaxHr>`, ANA-12, BE-39). Max HR has **no default**:
+//! a fresh store reads `None` until the athlete enters one or estimates it
+//! from age, and every patch that does not name it keeps the stored pair.
 //!
 //! **Transaction boundary (NFR-32, NFR-33).** One [`SettingsPort::save`] call
 //! is one unit of work: the adapter writes every field of the patch in a
@@ -18,7 +19,7 @@
 //! a loud [`PortError`], never a silent default (PLT-09).
 
 pub use sb_domain::ControlMode;
-use sb_domain::{DeviceId, Metric, SCALE_DEFAULT_N, SourcePriority, Watt};
+use sb_domain::{DeviceId, MaxHr, Metric, SCALE_DEFAULT_N, SourcePriority, Watt};
 
 use crate::error::PortError;
 
@@ -60,6 +61,9 @@ pub struct AthleteSettings {
     pub control_mode: ControlMode,
     /// The interval-signal categories (WKT-21).
     pub audio_categories: AudioCategories,
+    /// The athlete's max HR and where it came from (ANA-12, BE-39): `None` on
+    /// a fresh store — there is no default.
+    pub max_hr: Option<MaxHr>,
 }
 
 impl Default for AthleteSettings {
@@ -73,18 +77,22 @@ impl Default for AthleteSettings {
             start_scale_n: SCALE_DEFAULT_N,
             control_mode: ControlMode::Erg,
             audio_categories: AudioCategories::ALL_ON,
+            max_hr: None,
         }
     }
 }
 
 /// A partial write: `None` leaves the stored value untouched. Writing `ftp_w`
-/// clears `ftp_is_default` (WKT-16).
+/// clears `ftp_is_default` (WKT-16); writing `max_hr` stores the value and its
+/// source together (ANA-12, BE-39), a patch that leaves it `None` keeps the
+/// stored max HR.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SettingsPatch {
     pub ftp_w: Option<Watt>,
     pub start_scale_n: Option<i16>,
     pub control_mode: Option<ControlMode>,
     pub audio_categories: Option<AudioCategories>,
+    pub max_hr: Option<MaxHr>,
 }
 
 pub trait SettingsPort {

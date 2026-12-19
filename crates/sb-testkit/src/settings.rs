@@ -5,7 +5,9 @@
 //! test at the bottom runs the same suite against [`InMemorySettings`], so the
 //! double and the adapter cannot drift apart without failing a test.
 
-use sb_domain::{DeviceId, Metric, SCALE_MAX_N, SCALE_MIN_N, SourcePriority, Watt};
+use sb_domain::{
+    DeviceId, MaxHr, MaxHrSource, Metric, SCALE_MAX_N, SCALE_MIN_N, SourcePriority, Watt,
+};
 use sb_ports::{
     AthleteSettings, AudioCategories, ControlMode, PortError, SettingsPatch, SettingsPort,
 };
@@ -51,6 +53,9 @@ impl SettingsPort for InMemorySettings {
         }
         if let Some(audio) = patch.audio_categories {
             self.settings.audio_categories = audio;
+        }
+        if let Some(max_hr) = patch.max_hr {
+            self.settings.max_hr = Some(max_hr);
         }
         Ok(self.settings)
     }
@@ -105,6 +110,10 @@ pub fn settings_port_contract(mut fresh: impl FnMut() -> Box<dyn SettingsPort>) 
             },
             "WKT-21: all three audio categories default on"
         );
+        assert_eq!(
+            defaults.max_hr, None,
+            "ANA-12: max HR has no default on a fresh store"
+        );
         assert_eq!(defaults, AthleteSettings::default());
     }
 
@@ -121,6 +130,7 @@ pub fn settings_port_contract(mut fresh: impl FnMut() -> Box<dyn SettingsPort>) 
             start_scale_n: Some(-12),
             control_mode: Some(ControlMode::Sim),
             audio_categories: Some(audio),
+            max_hr: None,
         };
         let saved = port.save(&patch).expect("save all fields");
         assert_eq!(saved.ftp_w.value(), 250);
@@ -330,6 +340,58 @@ pub fn settings_port_contract(mut fresh: impl FnMut() -> Box<dyn SettingsPort>) 
             port.load_source_priority().expect("load after refusal"),
             before,
             "a refused priority write changes nothing"
+        );
+    }
+
+    // 8. Max HR (ANA-12, BE-39): a measured value round-trips with its source,
+    //    an estimate keeps the `estimated` source, and a patch that does not
+    //    name max HR keeps the stored pair.
+    {
+        let mut port = fresh();
+        let measured = MaxHr::measured(185).unwrap();
+        let saved = port
+            .save(&SettingsPatch {
+                max_hr: Some(measured),
+                ..SettingsPatch::default()
+            })
+            .expect("save measured max HR");
+        assert_eq!(saved.max_hr, Some(measured));
+        assert_eq!(saved.max_hr.unwrap().bpm(), 185);
+        assert_eq!(saved.max_hr.unwrap().source(), MaxHrSource::Measured);
+        assert_eq!(
+            port.load().expect("reload after max HR write").max_hr,
+            Some(measured),
+            "the max HR survives a reload"
+        );
+
+        let other = port
+            .save(&SettingsPatch {
+                ftp_w: Some(Watt::new(230).unwrap()),
+                ..SettingsPatch::default()
+            })
+            .expect("save another setting");
+        assert_eq!(
+            other.max_hr,
+            Some(measured),
+            "a patch that does not name max HR keeps it"
+        );
+
+        let estimated = MaxHr::estimated(186).unwrap();
+        let saved = port
+            .save(&SettingsPatch {
+                max_hr: Some(estimated),
+                ..SettingsPatch::default()
+            })
+            .expect("save estimated max HR");
+        assert_eq!(saved.max_hr, Some(estimated));
+        assert_eq!(
+            saved.max_hr.unwrap().source(),
+            MaxHrSource::Estimated,
+            "an estimate is stored as an estimate"
+        );
+        assert_eq!(
+            port.load().expect("reload after estimate").max_hr,
+            Some(estimated)
         );
     }
 }

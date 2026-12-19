@@ -9,12 +9,12 @@ use rusqlite::{Connection, params};
 use sb_adapter_store::{DATABASE_FILE_NAME, SqliteStore};
 use sb_domain::{
     AttemptOutcome, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, EndedBy, GapCause,
-    InterventionKind, Metric, Millis, PlanChecksum, RIDE_RECORD_SCHEMA_VERSION, RideDevice,
-    RideGap, RideHeader, RideId, RideIntervention, RidePlanSnapshot, Sample, SetpointAttempt,
-    SourceId, StartModeSource, Target, TargetSpec, Watt, ZONE_MODEL, build_plan, starter_templates,
-    summarize_ride,
+    HrZoneTime, InterventionKind, MaxHr, MaxHrSource, Metric, Millis, PlanChecksum,
+    RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap, RideHeader, RideId, RideIntervention,
+    RidePlanSnapshot, Sample, SetpointAttempt, SourceId, StartModeSource, Target, TargetSpec, Watt,
+    ZONE_MODEL, build_plan, starter_templates, summarize_ride,
 };
-use sb_ports::{PortError, RideLogPort};
+use sb_ports::{PortError, RideLogPort, SettingsPatch, SettingsPort};
 use sb_testkit::ride_log_port_contract;
 
 struct TempDir(PathBuf);
@@ -449,8 +449,8 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 15,
-        "migrations 1 to 15 are recorded in user_version"
+        version, 16,
+        "migrations 1 to 16 are recorded in user_version"
     );
 
     let expected_headers = [
@@ -467,6 +467,7 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
         ("start_mode_source", "TEXT"),
         ("free_ride", "INTEGER"),
         ("plan_checksum", "TEXT"),
+        ("max_hr_source", "TEXT"),
     ];
     let expected_samples = [
         ("ride_id", "TEXT"),
@@ -520,6 +521,11 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
         ("to_value", "INTEGER"),
         ("cadence_rpm", "INTEGER"),
     ];
+    let expected_hr_zone_times = [
+        ("ride_id", "TEXT"),
+        ("zone_index", "INTEGER"),
+        ("duration_ms", "INTEGER"),
+    ];
     for (table, expected) in [
         ("ride_headers", &expected_headers[..]),
         ("ride_samples", &expected_samples[..]),
@@ -527,6 +533,7 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
         ("ride_finalisations", &expected_finalisations[..]),
         ("ride_plans", &expected_plans[..]),
         ("ride_plan_blocks", &expected_plan_blocks[..]),
+        ("ride_hr_zone_times", &expected_hr_zone_times[..]),
     ] {
         let mut stmt = raw.prepare(&format!("PRAGMA table_info({table})")).unwrap();
         let columns: Vec<(String, String)> = stmt
@@ -785,7 +792,7 @@ fn migration_3_widens_the_check_and_preserves_rows_index_and_triggers() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 15,
+        version, 16,
         "the migration-2 database was carried past 3 to the current schema"
     );
     let index: i64 = raw
@@ -900,7 +907,7 @@ fn migration_4_adds_the_speed_column_and_keeps_existing_rows() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 15);
+    assert_eq!(version, 16);
     let err = raw
         .execute(
             "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, speed_kmh) \
@@ -1079,7 +1086,7 @@ fn migration_5_adds_source_priority_and_the_source_switch_kind() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 15);
+    assert_eq!(version, 16);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1334,7 +1341,7 @@ fn migration_7_adds_the_insert_only_ride_gaps_table() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 15);
+    assert_eq!(version, 16);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1455,7 +1462,7 @@ fn migration_8_adds_the_insert_only_ride_connection_log_table() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 15);
+    assert_eq!(version, 16);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1744,7 +1751,7 @@ fn migration_13_adds_the_finalisation_marker_and_the_app_restart_cause() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 15);
+    assert_eq!(version, 16);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -2325,7 +2332,7 @@ fn migration_15_backfills_ended_rides_and_rebuilds_the_plan_record() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 15);
+    assert_eq!(version, 16);
     let rows: Vec<String> = raw
         .prepare("SELECT ride_id FROM ride_finalisations ORDER BY ride_id")
         .unwrap()
@@ -2398,4 +2405,411 @@ fn target_parts(target: Target) -> (&'static str, i64) {
         Target::Absolute(watts) => ("absolute", i64::from(watts.value())),
         Target::PercentFtp(percent) => ("percent_ftp", i64::from(percent)),
     }
+}
+
+/// ANA-12 / BE-39: the ride header copies the stored max HR and its source at
+/// Start; a ride opened without a max HR stores nulls; changing the athlete's
+/// max HR after the ride leaves that ride's header untouched; an invalid bpm
+/// and a half-set pair are loud store errors.
+#[test]
+fn the_ride_header_carries_max_hr_and_source_immutably() {
+    let dir = TempDir::new("header-max-hr");
+    let path = db_path(&dir);
+    let with_hr = RideId::new("ride-0101").unwrap();
+    let without_hr = RideId::new("ride-0102").unwrap();
+    let invalid = RideId::new("ride-0103").unwrap();
+
+    {
+        let mut store = SqliteStore::open(&path).unwrap();
+        let mut measured = header();
+        measured.ride_id = with_hr.clone();
+        measured.started_at_epoch_ms += 1_000;
+        let measured = measured.with_max_hr(Some(MaxHr::measured(185).unwrap()));
+        store.open_ride(&measured).unwrap();
+
+        let mut plain = header();
+        plain.ride_id = without_hr.clone();
+        plain.started_at_epoch_ms += 2_000;
+        store.open_ride(&plain).unwrap();
+
+        // 0 bpm is outside 1…=255: refused before any row is written.
+        let mut bad = header();
+        bad.ride_id = invalid.clone();
+        bad.started_at_epoch_ms += 3_000;
+        bad.max_hr_bpm = Some(0);
+        bad.max_hr_source = Some(MaxHrSource::Measured);
+        let err = store
+            .open_ride(&bad)
+            .expect_err("a 0 bpm max HR must be refused");
+        assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+        assert!(err.is_permanent());
+        assert!(
+            store.read_record(&invalid).unwrap().is_none(),
+            "the refused header wrote no ride"
+        );
+    }
+
+    let mut store = SqliteStore::open(&path).unwrap();
+    let record = store.read_record(&with_hr).unwrap().expect("ride kept");
+    assert_eq!(record.header.max_hr_bpm, Some(185));
+    assert_eq!(record.header.max_hr_source, Some(MaxHrSource::Measured));
+    let plain = store.read_record(&without_hr).unwrap().expect("ride kept");
+    assert_eq!(plain.header.max_hr_bpm, None);
+    assert_eq!(plain.header.max_hr_source, None);
+
+    // Changing the athlete's max HR afterwards touches no ride header.
+    store
+        .save(&SettingsPatch {
+            max_hr: Some(MaxHr::estimated(200).unwrap()),
+            ..SettingsPatch::default()
+        })
+        .unwrap();
+    let after = store.read_record(&with_hr).unwrap().expect("ride kept");
+    assert_eq!(after.header.max_hr_bpm, Some(185));
+    assert_eq!(after.header.max_hr_source, Some(MaxHrSource::Measured));
+    assert_eq!(
+        after.header, record.header,
+        "the finished ride's header is immutable"
+    );
+
+    // A corrupt source word in the stored header is a loud read error.
+    let raw = Connection::open(&path).unwrap();
+    raw.execute_batch("DROP TRIGGER ride_headers_no_update; PRAGMA ignore_check_constraints = ON;")
+        .unwrap();
+    raw.execute_batch(&format!(
+        "UPDATE ride_headers SET max_hr_source = 'auto' WHERE ride_id = '{}';",
+        with_hr.as_str()
+    ))
+    .unwrap();
+    let err = store
+        .read_record(&with_hr)
+        .expect_err("a corrupt max_hr_source word must be a loud error");
+    assert!(matches!(err, PortError::Store(_)), "got {err:?}");
+    assert!(err.to_string().contains("max_hr_source"), "{err}");
+
+    // The schema's insert trigger refuses a half-set max-HR pair on a new
+    // header even when a raw INSERT bypasses the adapter.
+    let refused = raw.execute(
+        "INSERT INTO ride_headers (ride_id, schema_version, started_at_ms, base_ftp_w, \
+         start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, max_hr_source, \
+         start_mode, start_mode_source, free_ride, plan_checksum) VALUES \
+         ('ride-raw', 1, 1766000000000, 250, 5, 0, 255, ?1, 185, NULL, 'sim', 'override', \
+         0, 'fnv1a64:0123456789abcdef')",
+        [ZONE_MODEL],
+    );
+    let err = refused.expect_err("a half-set max-HR pair must be refused");
+    assert!(err.to_string().contains("together"), "{err}");
+}
+
+/// ANA-12 / Q35 = b (BE-39): a ride finalised with max HR 185 stores five
+/// `ride_hr_zone_times` rows whose durations equal BE-30's computation over
+/// the resolved heart-rate series; the values survive a reopen; a second
+/// finalise writes no second set; UPDATE and DELETE abort by trigger.
+#[test]
+fn finalise_stores_five_hr_zone_time_rows_for_a_ride_with_max_hr() {
+    let dir = TempDir::new("hr-zone-times");
+    let path = db_path(&dir);
+    let ride = RideId::new("ride-0201").unwrap();
+    let no_hr = RideId::new("ride-0202").unwrap();
+    let hr_sample = |seq: u64, at_ms: i64, bpm: u8| Sample {
+        seq,
+        at: Millis::from_millis(at_ms),
+        source: SourceId::new(DeviceId::new("strap-a"), Metric::HeartRate),
+        power: None,
+        cadence_rpm: None,
+        heart_rate_bpm: Some(bpm),
+        speed_kmh: None,
+    };
+
+    {
+        let mut store = SqliteStore::open(&path).unwrap();
+        let mut with_hr = header();
+        with_hr.ride_id = ride.clone();
+        with_hr.started_at_epoch_ms += 10_000;
+        let with_hr = with_hr.with_max_hr(Some(MaxHr::measured(185).unwrap()));
+        store.open_ride(&with_hr).unwrap();
+        // At 185 bpm the bands are 93–111 / 111–130 / 130–148 / 148–167 / 167–185.
+        store
+            .append(
+                &ride,
+                &[
+                    hr_sample(1, 0, 100),
+                    hr_sample(2, 1_000, 100),
+                    hr_sample(3, 2_000, 120),
+                    hr_sample(4, 3_000, 140),
+                    hr_sample(5, 4_000, 170),
+                    hr_sample(6, 5_000, 170),
+                ],
+            )
+            .unwrap();
+        assert!(
+            store.hr_zone_times(&ride).unwrap().is_empty(),
+            "no HR-zone rows before finalise"
+        );
+
+        let finalised = store.finalise(&ride).unwrap();
+        let expected = vec![
+            HrZoneTime {
+                index: 1,
+                duration_ms: 2_000,
+            },
+            HrZoneTime {
+                index: 2,
+                duration_ms: 1_000,
+            },
+            HrZoneTime {
+                index: 3,
+                duration_ms: 1_000,
+            },
+            HrZoneTime {
+                index: 4,
+                duration_ms: 0,
+            },
+            HrZoneTime {
+                index: 5,
+                duration_ms: 1_000,
+            },
+        ];
+        assert_eq!(store.hr_zone_times(&ride).unwrap(), expected);
+        assert_eq!(
+            store
+                .hr_zone_times(&ride)
+                .unwrap()
+                .iter()
+                .map(|row| row.duration_ms)
+                .sum::<i64>(),
+            5_000,
+            "the 1 Hz series' five one-second intervals are all attributed"
+        );
+
+        // A second finalise returns the same index row and adds no second set.
+        assert_eq!(store.finalise(&ride).unwrap(), finalised);
+        assert_eq!(store.hr_zone_times(&ride).unwrap(), expected);
+
+        // A ride finalised without a max HR stores zero rows.
+        let mut plain = header();
+        plain.ride_id = no_hr.clone();
+        plain.started_at_epoch_ms += 20_000;
+        store.open_ride(&plain).unwrap();
+        store
+            .append(&no_hr, &[hr_sample(1, 0, 100), hr_sample(2, 1_000, 100)])
+            .unwrap();
+        store.finalise(&no_hr).unwrap();
+        assert!(store.hr_zone_times(&no_hr).unwrap().is_empty());
+    }
+
+    let store = SqliteStore::open(&path).unwrap();
+    assert_eq!(
+        store.hr_zone_times(&ride).unwrap(),
+        vec![
+            HrZoneTime {
+                index: 1,
+                duration_ms: 2_000,
+            },
+            HrZoneTime {
+                index: 2,
+                duration_ms: 1_000,
+            },
+            HrZoneTime {
+                index: 3,
+                duration_ms: 1_000,
+            },
+            HrZoneTime {
+                index: 4,
+                duration_ms: 0,
+            },
+            HrZoneTime {
+                index: 5,
+                duration_ms: 1_000,
+            },
+        ],
+        "the five band times survive a reopen unchanged"
+    );
+
+    let raw = Connection::open(&path).unwrap();
+    let count: i64 = raw
+        .query_row(
+            "SELECT COUNT(*) FROM ride_hr_zone_times WHERE ride_id = ?1",
+            [ride.as_str()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 5, "exactly five rows, one per band (no second set)");
+    let other: i64 = raw
+        .query_row(
+            "SELECT COUNT(*) FROM ride_hr_zone_times WHERE ride_id = ?1",
+            [no_hr.as_str()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(other, 0, "no zone rows for a ride without a max HR");
+
+    let err = raw
+        .execute(
+            "UPDATE ride_hr_zone_times SET duration_ms = 0 WHERE ride_id = ?1",
+            [ride.as_str()],
+        )
+        .expect_err("UPDATE on ride_hr_zone_times must abort");
+    assert!(err.to_string().contains("insert-only"), "{err}");
+    let err = raw
+        .execute(
+            "DELETE FROM ride_hr_zone_times WHERE ride_id = ?1",
+            [ride.as_str()],
+        )
+        .expect_err("DELETE on ride_hr_zone_times must abort");
+    assert!(err.to_string().contains("insert-only"), "{err}");
+}
+
+/// Q35 = b / BE-39: migration 16 backfills the five `ride_hr_zone_times` rows
+/// for a ride already in the finalisation index whose header carries a stored
+/// `max_hr_bpm`, and writes none for a finalised ride whose header has none.
+#[test]
+fn migration_16_backfills_hr_zone_times_for_finalised_rides_with_max_hr() {
+    let dir = TempDir::new("migration-16-backfill");
+    let path = db_path(&dir);
+    let with_hr = RideId::new("ride-0301").unwrap();
+    let without_hr = RideId::new("ride-0302").unwrap();
+    let unfinished = RideId::new("ride-0303").unwrap();
+
+    {
+        let raw = Connection::open(&path).unwrap();
+        raw.execute_batch(concat!(
+            include_str!("../migrations/0001_settings.sql"),
+            "\n",
+            include_str!("../migrations/0002_ride_record.sql"),
+            "\n",
+            include_str!("../migrations/0003_intervention_step_count.sql"),
+            "\n",
+            include_str!("../migrations/0004_sample_speed.sql"),
+            "\n",
+            include_str!("../migrations/0005_source_priority_and_source_switch.sql"),
+            "\n",
+            include_str!("../migrations/0006_remembered_devices.sql"),
+            "\n",
+            include_str!("../migrations/0007_ride_gaps.sql"),
+            "\n",
+            include_str!("../migrations/0008_ride_connection_log.sql"),
+            "\n",
+            include_str!("../migrations/0009_ride_header_free_ride.sql"),
+            "\n",
+            include_str!("../migrations/0010_library_seed.sql"),
+            "\n",
+            include_str!("../migrations/0011_planned_entries.sql"),
+            "\n",
+            include_str!("../migrations/0012_ride_header_plan_checksum.sql"),
+            "\n",
+            include_str!("../migrations/0013_ride_finalisation_and_restart_gap.sql"),
+            "\n",
+            include_str!("../migrations/0014_ride_plan.sql"),
+            "\n",
+            include_str!("../migrations/0015_ride_plan_and_finalisation_index.sql"),
+        ))
+        .unwrap();
+
+        let insert_header = |ride: &RideId, started_ms: i64, max_hr: Option<i64>| {
+            raw.execute(
+                "INSERT INTO ride_headers (ride_id, schema_version, started_at_ms, base_ftp_w, \
+                 start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
+                 start_mode_source, free_ride, plan_checksum) VALUES (?1, 1, ?2, 250, 0, 0, 250, \
+                 ?3, ?4, 'sim', 'override', 1, NULL)",
+                params![ride.as_str(), started_ms, ZONE_MODEL, max_hr],
+            )
+            .unwrap();
+        };
+        insert_header(&with_hr, 1_766_000_000_000, Some(185));
+        insert_header(&without_hr, 1_766_000_060_000, None);
+        insert_header(&unfinished, 1_766_000_120_000, Some(190));
+
+        // The resolved heart-rate source of the ride with a max HR: one strap
+        // holding the heart_rate role, five 1 Hz readings.
+        raw.execute(
+            "INSERT INTO ride_devices (ride_id, ordinal, device_id, device_name) \
+             VALUES (?1, 0, 'strap-a', 'Garmin HR strap')",
+            [with_hr.as_str()],
+        )
+        .unwrap();
+        raw.execute(
+            "INSERT INTO ride_device_roles (ride_id, device_id, ordinal, role) \
+             VALUES (?1, 'strap-a', 0, 'heart_rate')",
+            [with_hr.as_str()],
+        )
+        .unwrap();
+        for (seq, at_ms, bpm) in [
+            (1, 0, 100),
+            (2, 1_000, 100),
+            (3, 2_000, 120),
+            (4, 3_000, 140),
+            (5, 4_000, 140),
+        ] {
+            raw.execute(
+                "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, \
+                 heart_rate_bpm) VALUES (?1, ?2, ?3, 'strap-a', 'heart_rate', ?4)",
+                params![with_hr.as_str(), seq, at_ms, bpm],
+            )
+            .unwrap();
+        }
+        raw.execute(
+            "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, \
+             heart_rate_bpm) VALUES (?1, 1, 0, 'kickr', 'power', 150)",
+            [without_hr.as_str()],
+        )
+        .unwrap();
+
+        let insert_finalisation = |ride: &RideId, at_ms: i64| {
+            raw.execute(
+                "INSERT INTO ride_finalisations (ride_id, ended_at_ms, duration_ms, work_kj, \
+                 avg_power_w, finalised_seq, content_hash, finalised_at_ms) \
+                 VALUES (?1, ?2, 3000, NULL, NULL, 5, 'fnv1a64:0123456789abcdef', ?2)",
+                params![ride.as_str(), at_ms],
+            )
+            .unwrap();
+        };
+        insert_finalisation(&with_hr, 1_766_000_003_000);
+        insert_finalisation(&without_hr, 1_766_000_061_000);
+
+        raw.pragma_update(None, "user_version", 15).unwrap();
+    }
+
+    let store = SqliteStore::open(&path).unwrap();
+    let version: i64 = Connection::open(&path)
+        .unwrap()
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 16);
+
+    let rows = store.hr_zone_times(&with_hr).unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            HrZoneTime {
+                index: 1,
+                duration_ms: 2_000,
+            },
+            HrZoneTime {
+                index: 2,
+                duration_ms: 1_000,
+            },
+            HrZoneTime {
+                index: 3,
+                duration_ms: 1_000,
+            },
+            HrZoneTime {
+                index: 4,
+                duration_ms: 0,
+            },
+            HrZoneTime {
+                index: 5,
+                duration_ms: 0,
+            },
+        ],
+        "the backfill writes the five band times for a finalised ride with max HR 185"
+    );
+    assert!(
+        store.hr_zone_times(&without_hr).unwrap().is_empty(),
+        "a finalised ride without a max HR gets no zone rows"
+    );
+    assert!(
+        store.hr_zone_times(&unfinished).unwrap().is_empty(),
+        "an unfinalised ride gets no zone rows"
+    );
 }
