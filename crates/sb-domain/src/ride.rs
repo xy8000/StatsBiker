@@ -103,6 +103,20 @@ impl RideLog {
         }
     }
 
+    /// Rebuild the in-memory log of an already recorded ride from its stored
+    /// samples (DATA-01, BE-27): a recovered ride that is resumed continues
+    /// the same sequence and the same non-decreasing ride time, so the next
+    /// append follows the last committed sample instead of starting over.
+    /// The stored samples go through [`RideLog::append`], so a corrupt
+    /// sequence or a backwards timestamp is refused here, not written later.
+    pub fn restore(ride: RideId, samples: &[Sample]) -> Result<Self, DomainError> {
+        let mut log = Self::open(ride);
+        for sample in samples {
+            log.append(sample.clone())?;
+        }
+        Ok(log)
+    }
+
     pub fn ride(&self) -> &RideId {
         &self.ride
     }
@@ -234,5 +248,27 @@ mod tests {
     #[test]
     fn an_empty_ride_id_is_refused() {
         assert_eq!(RideId::new("  ").unwrap_err(), DomainError::EmptyRideId);
+    }
+
+    #[test]
+    fn a_restored_log_continues_the_stored_sequence_and_refuses_a_gap() {
+        let stored = vec![sample(1, 0), sample(2, 1_000), sample(3, 2_000)];
+        let mut log = RideLog::restore(RideId::new("r1").unwrap(), &stored).unwrap();
+        assert_eq!(log.len(), 3);
+        assert_eq!(log.last_seq(), 3);
+        log.append(sample(4, 3_000)).unwrap();
+        assert_eq!(log.last_seq(), 4);
+        assert_eq!(
+            RideLog::restore(
+                RideId::new("r1").unwrap(),
+                &[sample(1, 0), sample(3, 1_000)]
+            )
+            .unwrap_err(),
+            DomainError::NonMonotonicSequence {
+                expected: 2,
+                got: 3
+            },
+            "a corrupt stored sequence is refused when the ride is restored"
+        );
     }
 }

@@ -1,12 +1,14 @@
 //! The SQLite ride-record adapter (BE-03, Q20, ADR-0004, ADR-0007).
 //!
 //! One ride is one header row plus its device list, role assignment,
-//! intervention rows and sample rows (migration 2). The tables are insert-only
-//! — the schema's triggers refuse every UPDATE and DELETE — and one
-//! `RideLogPort::append`, `open_ride` or `append_intervention` call is one
-//! SQLite transaction that returns after commit (`synchronous = FULL`). A
-//! corrupt or future-versioned header is a loud [`PortError::Store`], never a
-//! silent read.
+//! intervention rows, gap marks, connection-log rows and sample rows
+//! (migration 2 on). The tables are insert-only — the schema's triggers refuse
+//! every UPDATE and DELETE — and one `RideLogPort::append`, `open_ride` or
+//! `append_intervention` call is one SQLite transaction that returns after
+//! commit (`synchronous = FULL`). `finalise` records the ride in the
+//! insert-only `ride_finalisations` table (migration 13, BE-27) once and
+//! `unfinished_ride` is the newest header without such a row. A corrupt or
+//! future-versioned header is a loud [`PortError::Store`], never a silent read.
 
 use rusqlite::{OptionalExtension, Transaction, params};
 use sb_domain::{
@@ -61,6 +63,14 @@ const INSERT_CONNECTION_ENTRY: &str =
 
 const SELECT_CONNECTION_ENTRY: &str =
     "SELECT at_ms, kind, fields FROM ride_connection_log WHERE ride_id = ?1 ORDER BY id";
+
+/// The unfinished ride (BE-27): the newest header without a finalisation row.
+const SELECT_UNFINISHED_RIDE: &str = "SELECT h.ride_id FROM ride_headers h \
+     LEFT JOIN ride_finalisations f ON f.ride_id = h.ride_id \
+     WHERE f.ride_id IS NULL ORDER BY h.started_at_ms DESC, h.ride_id DESC LIMIT 1";
+
+const INSERT_FINALISATION: &str = "INSERT INTO ride_finalisations (ride_id, last_seq) VALUES (?1, ?2) \
+     ON CONFLICT (ride_id) DO NOTHING";
 
 fn corrupt(column: &str, value: impl std::fmt::Display) -> PortError {
     PortError::Store(format!("corrupt ride record {column}: {value}"))
@@ -1146,6 +1156,19 @@ impl RideLogPort for SqliteStore {
         Ok(())
     }
 
+    fn unfinished_ride(&self) -> Result<Option<RideId>, PortError> {
+        let found: Option<String> = self
+            .conn()
+            .query_row(SELECT_UNFINISHED_RIDE, [], |row| row.get(0))
+            .optional()
+            .map_err(db_error)?;
+        found
+            .map(|id| {
+                RideId::new(id).map_err(|e| PortError::Store(format!("corrupt ride id: {e}")))
+            })
+            .transpose()
+    }
+
     fn last_committed(&self, ride: &RideId) -> Result<Option<u64>, PortError> {
         let opened = self
             .conn()
@@ -1220,10 +1243,19 @@ impl RideLogPort for SqliteStore {
             .read_record(ride)?
             .ok_or_else(|| PortError::Store(format!("ride {ride} is not stored")))?;
         let last_seq = record.samples.last().map_or(0, |sample| sample.seq);
+        let content_hash = record_hash(&record);
+        // The durable finalisation marker (BE-27, DATA-02): the first call
+        // inserts it in its own transaction; a later call keeps the stored row
+        // and returns the same value. The ride record is immutable after a
+        // finalise, so the recomputed hash is the one that was recorded.
+        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        tx.execute(INSERT_FINALISATION, params![ride.as_str(), last_seq as i64])
+            .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
         Ok(Finalised {
             ride: ride.clone(),
             last_seq,
-            content_hash: record_hash(&record),
+            content_hash,
         })
     }
 }

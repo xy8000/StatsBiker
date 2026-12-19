@@ -424,6 +424,60 @@ pub fn ride_log_port_contract(mut fresh: impl FnMut() -> Box<dyn RideLogPort>) {
             "the refused row wrote nothing"
         );
     }
+
+    // 8. An opened ride is unfinished until it is finalised; the finalisation
+    //    is durable and idempotent, and a finalised ride is never offered
+    //    again (DATA-01, DATA-02, BE-27).
+    {
+        let mut log = fresh();
+        assert_eq!(
+            log.unfinished_ride()
+                .expect("an empty store is not an error"),
+            None,
+            "nothing stored, nothing unfinished"
+        );
+        let ride = ride_id();
+        log.open_ride(&header()).unwrap();
+        assert_eq!(
+            log.unfinished_ride().unwrap(),
+            Some(ride.clone()),
+            "an opened ride with no finalisation is the unfinished ride"
+        );
+        log.append(&ride, &[sample(1), sample(2)]).unwrap();
+        assert_eq!(
+            log.unfinished_ride().unwrap(),
+            Some(ride.clone()),
+            "samples alone do not finish a ride"
+        );
+
+        let first = log.finalise(&ride).unwrap();
+        assert_eq!(first.last_seq, 2);
+        assert_eq!(
+            log.unfinished_ride().unwrap(),
+            None,
+            "a finalised ride is no longer unfinished"
+        );
+        assert_eq!(
+            log.finalise(&ride).unwrap(),
+            first,
+            "the second finalise returns the same value (DATA-02)"
+        );
+
+        // A second ride opened later is the unfinished one; finalising it too
+        // leaves nothing unfinished.
+        let second_id = RideId::new("ride-0002").unwrap();
+        let mut second_header = header();
+        second_header.ride_id = second_id.clone();
+        second_header.started_at_epoch_ms += 60_000;
+        log.open_ride(&second_header).unwrap();
+        assert_eq!(
+            log.unfinished_ride().unwrap(),
+            Some(second_id.clone()),
+            "the newest unfinalised ride is offered"
+        );
+        log.finalise(&second_id).unwrap();
+        assert_eq!(log.unfinished_ride().unwrap(), None);
+    }
 }
 
 #[cfg(test)]

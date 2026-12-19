@@ -19,8 +19,11 @@
 //! migration 11 adds the `planned_entries` table and the one-row
 //! `last_ridden` value behind the planned list of BE-24 (WKT-20); migration
 //! 12 adds `ride_headers.plan_checksum`, the checksum of the plan the ride
-//! executed (BE-25, WKT-10). Each is a new numbered `migrations/NNNN_*.sql`
-//! file plus an entry in [`MIGRATIONS`]. A shipped migration is never edited.
+//! executed (BE-25, WKT-10); migration 13 adds the insert-only
+//! `ride_finalisations` marker behind the unfinished-ride recovery of BE-27
+//! and widens the `ride_gaps.cause` CHECK with `app_restart`. Each is a new
+//! numbered `migrations/NNNN_*.sql` file plus an entry in [`MIGRATIONS`]. A
+//! shipped migration is never edited.
 //!
 //! PLT-09's full migration surface is v0.4; the runner here is the minimal v0.1
 //! form the operator asked for (Q20): numbered, transactional, version-checked.
@@ -91,6 +94,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 12,
         sql: include_str!("../migrations/0012_ride_header_plan_checksum.sql"),
+    },
+    Migration {
+        version: 13,
+        sql: include_str!("../migrations/0013_ride_finalisation_and_restart_gap.sql"),
     },
 ];
 

@@ -50,7 +50,9 @@ pub use fault::{
     NO_RESPONSE_AFTER_MS, NO_RESPONSE_MAX_SHIFT_W, NO_RESPONSE_MIN_CHANGE_W, PowerSample,
     ResolutionBy, SETTLING_MS, WINDOW_MS, inside_band, outside_band,
 };
-pub use gap::{EXPECTED_SAMPLE_PERIOD_MS, GAP_AFTER_MS, GapCause, GapTracker, RideGap};
+pub use gap::{
+    EXPECTED_SAMPLE_PERIOD_MS, GAP_AFTER_MS, GapCause, GapTracker, RideGap, restart_gaps,
+};
 pub use mode::ControlMode;
 pub use notice::{
     NOTICE_COOLDOWN_MS, NOTICE_PRIMARY_ACTION, NOTICE_SECONDARY_ACTION, Notice,

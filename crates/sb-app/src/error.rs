@@ -65,6 +65,17 @@ pub enum AppError {
         device: sb_domain::DeviceId,
         reason: &'static str,
     },
+
+    /// DATA-01 (BE-27): the ride a crash or kill left unfinished is still
+    /// waiting — the athlete must resume it or start fresh before a new ride
+    /// can be created, so a second ride is never opened beside it.
+    #[error("an unfinished ride ({0}) is waiting: resume it or start fresh")]
+    UnfinishedRide(String),
+
+    /// No ride was left unfinished: there is nothing to resume or to finalise
+    /// as a fresh start (BE-27).
+    #[error("there is no unfinished ride")]
+    NoUnfinishedRide,
 }
 
 impl AppError {
@@ -83,7 +94,9 @@ impl AppError {
             | AppError::UnknownDevice(_)
             | AppError::RoleRefused { .. }
             | AppError::FreeRideHasNoPlan(_)
-            | AppError::NotAFreeRide => false,
+            | AppError::NotAFreeRide
+            | AppError::UnfinishedRide(_)
+            | AppError::NoUnfinishedRide => false,
         }
     }
 }

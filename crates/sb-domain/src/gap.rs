@@ -24,8 +24,10 @@
 //! `link_lost` — the device's link was lost and is reconnecting (DEV-07);
 //! `os_suspended` — the app, the screen or the OS suspended the BLE stack
 //! (PLT-22), which is stated explicitly instead of showing stale values as
-//! live. A suspension outranks a link loss: when the OS took the stack down,
-//! that is the honest cause.
+//! live; `app_restart` — the app was not running (a crash, a kill, a power
+//! cut) and came back at the restart (DATA-01, BE-27), the gap
+//! [`restart_gaps`] records for an unfinished ride. A suspension outranks a
+//! link loss: when the OS took the stack down, that is the honest cause.
 //!
 //! **Sources gap independently.** Every `SourceId` has its own last sample and
 //! its own open gap: a silent heart-rate strap gaps while the trainer's power
@@ -35,7 +37,7 @@
 //! clock reading the use case passes in, and it owns no clock of its own.
 
 use crate::device::{DeviceId, SourceId};
-use crate::ride::Millis;
+use crate::ride::{Millis, Sample};
 
 /// The period a v0.1 sample source is expected to deliver at: the 1 Hz stream
 /// of DATA-14 and NFR-01.
@@ -58,6 +60,11 @@ pub enum GapCause {
     /// The OS suspended the app or the BLE stack (a locked screen, a
     /// backgrounded app, a system-suspended radio — PLT-22).
     OsSuspended,
+    /// The app was not running: it crashed, was killed or the machine lost
+    /// power, and came back at the restart (DATA-01, BE-27). The silence runs
+    /// from the last committed sample of a source to the ride-relative time
+    /// the app came back.
+    AppRestart,
 }
 
 impl GapCause {
@@ -67,6 +74,7 @@ impl GapCause {
             GapCause::NoSample => "no_sample",
             GapCause::LinkLost => "link_lost",
             GapCause::OsSuspended => "os_suspended",
+            GapCause::AppRestart => "app_restart",
         }
     }
 
@@ -77,6 +85,7 @@ impl GapCause {
             "no_sample" => Some(GapCause::NoSample),
             "link_lost" => Some(GapCause::LinkLost),
             "os_suspended" => Some(GapCause::OsSuspended),
+            "app_restart" => Some(GapCause::AppRestart),
             _ => None,
         }
     }
@@ -196,6 +205,49 @@ impl RideGap {
         }
         Ok(())
     }
+}
+
+/// The gap a crash, power cut or kill left behind (DATA-01, BE-27).
+///
+/// Every source that delivered samples before the app went away is silent
+/// from its last committed sample to `restart_at` — the ride-relative time at
+/// which the app came back — with cause [`GapCause::AppRestart`]. `existing`
+/// are the ride's already stored gap marks: a source whose silence from that
+/// same last sample is already recorded as an `app_restart` gap yields
+/// nothing, so recovering the same unfinished ride twice writes no second
+/// gap. A silence that missed no expected tick is no gap and yields nothing.
+///
+/// The returned gaps are marks beside the samples: no synthetic sample is
+/// inserted and the sequence numbers stay contiguous (DEV-06, DATA-14).
+pub fn restart_gaps(
+    samples: &[Sample],
+    existing: &[RideGap],
+    restart_at: Millis,
+    expected_period_ms: i64,
+) -> Vec<RideGap> {
+    let mut last: Vec<(SourceId, Millis)> = Vec::new();
+    for sample in samples {
+        match last.iter_mut().find(|(source, _)| *source == sample.source) {
+            Some((_, at)) => {
+                if sample.at > *at {
+                    *at = sample.at;
+                }
+            }
+            None => last.push((sample.source.clone(), sample.at)),
+        }
+    }
+    let period = expected_period_ms.max(1);
+    last.into_iter()
+        .filter(|(source, start)| {
+            !existing.iter().any(|gap| {
+                gap.cause == GapCause::AppRestart && gap.source == *source && gap.start == *start
+            })
+        })
+        .filter_map(|(source, start)| {
+            let gap = RideGap::new(source, start, restart_at, GapCause::AppRestart, period);
+            (gap.missed_count() > 0).then_some(gap)
+        })
+        .collect()
 }
 
 /// One source's gap state: its last sample, whether its link is known lost,
@@ -677,6 +729,103 @@ mod tests {
             RideGap::new(power(), ms(0), ms(5_000), GapCause::NoSample, 1_000)
                 .validate()
                 .is_ok()
+        );
+    }
+
+    fn sample(seq: u64, at_ms: i64, source: &SourceId) -> Sample {
+        Sample {
+            seq,
+            at: ms(at_ms),
+            source: source.clone(),
+            power: Some(crate::workout::Watt::new(200).unwrap()),
+            cadence_rpm: Some(90),
+            heart_rate_bpm: Some(140),
+            speed_kmh: None,
+        }
+    }
+
+    #[test]
+    fn a_restart_gap_runs_from_each_sources_last_sample_to_the_restart() {
+        let samples = vec![
+            sample(1, 0, &power()),
+            sample(2, 1_000, &power()),
+            sample(3, 2_000, &power()),
+            sample(4, 1_000, &heart()),
+        ];
+        let gaps = restart_gaps(&samples, &[], ms(9_000), 1_000);
+        assert_eq!(
+            gaps,
+            vec![
+                RideGap::new(power(), ms(2_000), ms(9_000), GapCause::AppRestart, 1_000),
+                RideGap::new(heart(), ms(1_000), ms(9_000), GapCause::AppRestart, 1_000),
+            ],
+            "each source gaps from its own last committed sample"
+        );
+        assert_eq!(gaps[0].missed_count(), 6);
+        assert_eq!(
+            gaps[0].missed_samples(),
+            vec![
+                ms(3_000),
+                ms(4_000),
+                ms(5_000),
+                ms(6_000),
+                ms(7_000),
+                ms(8_000)
+            ]
+        );
+        assert!(gaps.iter().all(|gap| gap.validate().is_ok()));
+        assert_eq!(
+            GapCause::parse(GapCause::AppRestart.word()),
+            Some(GapCause::AppRestart)
+        );
+    }
+
+    #[test]
+    fn a_restart_recorded_twice_writes_no_second_gap() {
+        let samples = vec![
+            sample(1, 0, &power()),
+            sample(2, 1_000, &power()),
+            sample(3, 2_000, &power()),
+        ];
+        let first = restart_gaps(&samples, &[], ms(9_000), 1_000);
+        assert_eq!(first.len(), 1);
+        let second = restart_gaps(&samples, &first, ms(20_000), 1_000);
+        assert!(
+            second.is_empty(),
+            "the silence from the same last sample is already on record"
+        );
+        // A later crash with new samples after the first restart is a new gap.
+        let mut more = samples.clone();
+        more.push(sample(4, 9_000, &power()));
+        more.push(sample(5, 10_000, &power()));
+        let third = restart_gaps(&more, &first, ms(30_000), 1_000);
+        assert_eq!(
+            third,
+            vec![RideGap::new(
+                power(),
+                ms(10_000),
+                ms(30_000),
+                GapCause::AppRestart,
+                1_000
+            )],
+            "a second crash gaps from the newer last sample"
+        );
+    }
+
+    #[test]
+    fn a_restart_that_missed_no_expected_sample_records_no_gap() {
+        let samples = vec![sample(1, 2_000, &power()), sample(2, 3_000, &power())];
+        assert!(
+            restart_gaps(&samples, &[], ms(3_500), 1_000).is_empty(),
+            "less than twice the expected period: no gap"
+        );
+        assert!(
+            restart_gaps(&samples, &[], ms(3_000), 1_000).is_empty(),
+            "the restart at the last sample: no gap"
+        );
+        assert!(
+            restart_gaps(&[], &[], ms(5_000), 1_000).is_empty(),
+            "a ride with no committed sample has nothing to mark"
         );
     }
 }

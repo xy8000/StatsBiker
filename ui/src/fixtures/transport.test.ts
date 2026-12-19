@@ -63,7 +63,9 @@ describe("fixture transport", () => {
       "notice_action",
       "finish_ride",
       "save_settings",
-      "ride_summary"
+      "ride_summary",
+      "resume_unfinished_ride",
+      "start_fresh"
     ]);
 
     const transport = createFixtureTransport("default");

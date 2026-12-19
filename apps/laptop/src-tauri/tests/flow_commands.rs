@@ -2294,6 +2294,25 @@ fn a_kill_after_the_confirmation_keeps_the_new_ftp_and_the_next_ride_records_it(
         !home.ftp_is_default,
         "the confirmed value survived the kill — it is no longer the default"
     );
+    // DATA-01/BE-27: the killed ride is offered as the unfinished ride and
+    // must be resolved before anything new can start. Start fresh finalises
+    // it on the same ride id; the stored FTP is not touched by that.
+    assert_eq!(
+        home.unfinished_ride_id.as_deref(),
+        Some(killed_ride.as_str()),
+        "the killed ride is recovered unfinished"
+    );
+    let recovered_summary = reopened
+        .start_fresh()
+        .expect("Start fresh finalises the killed ride");
+    assert_eq!(recovered_summary.ride_id, killed_ride.as_str());
+    assert_eq!(
+        reopened
+            .home_state()
+            .expect("home reads")
+            .unfinished_ride_id,
+        None
+    );
     let chosen = reopened
         .choose_workout("test-ftp-boundary")
         .expect("choose after the restart");

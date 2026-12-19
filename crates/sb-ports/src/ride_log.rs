@@ -92,6 +92,14 @@ pub trait RideLogPort {
     /// recover after a crash without creating a second ride (DATA-01).
     fn last_committed(&self, ride: &RideId) -> Result<Option<u64>, PortError>;
 
+    /// The ride a crash, kill or power cut left unfinished (DATA-01, BE-27):
+    /// the most recently started stored ride that was never finalised, or
+    /// `None` when every stored ride is finalised. A ride is finished by
+    /// [`RideLogPort::finalise`]; opening a new ride never finalises the old
+    /// one, so an unfinished ride stays offered across restarts until the
+    /// athlete resumes it (and finishes it) or starts fresh.
+    fn unfinished_ride(&self) -> Result<Option<RideId>, PortError>;
+
     /// Read back committed samples for the summary and for the export (DATA-05).
     fn read(&self, ride: &RideId) -> Result<Vec<Sample>, PortError>;
 
@@ -101,6 +109,9 @@ pub trait RideLogPort {
     fn read_record(&self, ride: &RideId) -> Result<Option<RideRecord>, PortError>;
 
     /// Finalise once. A second call returns the same `Finalised` rather than
-    /// an error: the athlete may tap `End` twice.
+    /// an error: the athlete may tap `End` twice. The finalisation is
+    /// durable and idempotent (DATA-02, BE-27): the first call records the
+    /// ride as finished, later calls return the same value, and a finalised
+    /// ride is no longer offered by [`RideLogPort::unfinished_ride`].
     fn finalise(&mut self, ride: &RideId) -> Result<Finalised, PortError>;
 }

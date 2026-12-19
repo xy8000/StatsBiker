@@ -309,3 +309,23 @@ export const saveSettings = (patch: SaveSettingsDto) =>
  * on mount.
  */
 export const rideSummary = () => invoke<SummaryDto>("ride_summary");
+
+/**
+ * Resume the ride a crash or kill left unfinished (DATA-01, BE-27): the home
+ * banner's `Resume`. `rideId` is the `unfinishedRideId` the home DTO offered;
+ * the shell continues the same ride id — the recovered samples, the clock at
+ * the restart — answers with the running snapshot and starts its tick thread,
+ * exactly like `go`. The Tauri command's parameter is `ride_id`, so the
+ * invoke payload is `{ rideId }`.
+ */
+export const resumeUnfinishedRide = (rideId: string) =>
+  invoke<SessionStateDto>("resume_unfinished_ride", { rideId });
+
+/**
+ * Start fresh after a crash (DATA-01, BE-27): the home banner's
+ * `Start fresh`. The shell finalises the recovered ride — one ended-by mark at
+ * the restart moment plus the finalisation marker — so the next `go` or free
+ * ride mints a new ride id, and answers with the summary recomputed from the
+ * stored record.
+ */
+export const startFresh = () => invoke<SummaryDto>("start_fresh");

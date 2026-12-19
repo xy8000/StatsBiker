@@ -374,6 +374,27 @@ impl RideLogPort for InMemoryLog {
         Ok(self.last_seq(ride))
     }
 
+    fn unfinished_ride(&self) -> Result<Option<RideId>, PortError> {
+        // The newest stored ride that was never finalised (BE-27).
+        let mut newest: Option<&RideHeader> = None;
+        for header in &self.headers {
+            if self.finalised.contains(&header.ride_id) {
+                continue;
+            }
+            let newer = match newest {
+                Some(current) => {
+                    (header.started_at_epoch_ms, header.ride_id.as_str())
+                        > (current.started_at_epoch_ms, current.ride_id.as_str())
+                }
+                None => true,
+            };
+            if newer {
+                newest = Some(header);
+            }
+        }
+        Ok(newest.map(|header| header.ride_id.clone()))
+    }
+
     fn read(&self, ride: &RideId) -> Result<Vec<Sample>, PortError> {
         Ok(self.ride_samples(ride).to_vec())
     }
@@ -413,7 +434,11 @@ impl RideLogPort for InMemoryLog {
         let Some(last_seq) = self.last_seq(ride) else {
             return Err(PortError::Store(format!("ride {ride} is not stored")));
         };
-        self.finalised.push(ride.clone());
+        // Durable and idempotent (BE-27): the ride is recorded as finalised
+        // once; a second call answers the same value and changes nothing.
+        if !self.finalised.contains(ride) {
+            self.finalised.push(ride.clone());
+        }
         let intervention_count = self
             .interventions
             .iter()

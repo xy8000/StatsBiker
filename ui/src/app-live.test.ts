@@ -46,6 +46,8 @@ interface Call {
 interface LiveBackend {
   calls: Call[];
   transport: Transport;
+  /** The home DTO `home_state` answers with; the unfinished-ride offer is mutable. */
+  home: HomeDto;
   /** The snapshot `session_state` (and the ride commands) answer with. */
   session: SessionStateDto;
   /** Set when `finish_ride` ran; `ride_summary` rejects before that. */
@@ -60,6 +62,7 @@ interface LiveBackend {
 function liveBackend(): LiveBackend {
   const backend: LiveBackend = {
     calls: [],
+    home: structuredClone(homeFixture) as unknown as HomeDto,
     session: structuredClone(sessionFixture) as unknown as SessionStateDto,
     finished: null,
     transport: undefined as unknown as Transport
@@ -70,7 +73,7 @@ function liveBackend(): LiveBackend {
       case "capabilities":
         return Promise.resolve({ ble: false, ant: false, platform: "linux" } as CapabilitiesDto);
       case "home_state":
-        return Promise.resolve(structuredClone(homeFixture) as unknown as HomeDto);
+        return Promise.resolve(structuredClone(backend.home));
       case "pair_trainer":
         return Promise.resolve({
           deviceId: "sim-trainer",
@@ -223,6 +226,20 @@ function liveBackend(): LiveBackend {
         backend.session = { ...backend.session, state: "idle", paused: false, inLeadIn: false };
         return Promise.resolve(structuredClone(backend.finished));
       }
+      case "resume_unfinished_ride": {
+        // Resume continues the same ride id (DATA-01, BE-27): the session is
+        // running again on the id the home banner offered.
+        const rideId = typeof args?.rideId === "string" ? args.rideId : "";
+        backend.home.unfinishedRideId = null;
+        backend.session = { ...backend.session, state: "running", rideId };
+        return Promise.resolve(structuredClone(backend.session));
+      }
+      case "start_fresh": {
+        // Start fresh finalises the recovered ride and answers its summary.
+        backend.home.unfinishedRideId = null;
+        backend.finished = structuredClone(summaryFixture) as unknown as SummaryDto;
+        return Promise.resolve(structuredClone(backend.finished));
+      }
       case "ride_summary": {
         if (backend.finished === null) {
           return Promise.reject({ message: "no ride has finished yet", retryable: false });
@@ -297,6 +314,54 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     );
     expect(shell.querySelector("sb-screen-workout")?.textContent).toContain("42");
     expect(shell.querySelector("sb-screen-workout .sb-bottom-bar-two-action__slot-secondary")?.hasAttribute("hidden")).toBe(true);
+  });
+
+  it("resumes the ride a crash left unfinished from the home banner (DATA-01, BE-27)", async () => {
+    const backend = liveBackend();
+    backend.home.unfinishedRideId = "ride-2026-12-15-01";
+    setTransport(backend.transport);
+    const shell = createShell();
+    await flush();
+
+    // The banner renders and its Resume button calls `resume_unfinished_ride`
+    // with the ride id the home DTO offered — never a bare route change.
+    const banner = shell.querySelector(".sb-screen-home__unfinished");
+    expect(banner).not.toBeNull();
+    const buttons = shell.querySelectorAll(
+      ".sb-screen-home__unfinished-actions > sb-button-secondary"
+    );
+    expect(buttons.length).toBe(2);
+    click(buttons[0] ?? null);
+    await flush();
+
+    const call = backend.calls.find((entry) => entry.command === "resume_unfinished_ride");
+    expect(call).toBeDefined();
+    expect(call?.args).toEqual({ rideId: "ride-2026-12-15-01" });
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+    const calls = commands(backend.calls);
+    expect(calls.indexOf("resume_unfinished_ride")).toBeLessThan(calls.indexOf("session_state"));
+  });
+
+  it("starts fresh from the home banner by finalising the recovered ride first (DATA-01, BE-27)", async () => {
+    const backend = liveBackend();
+    backend.home.unfinishedRideId = "ride-2026-12-15-01";
+    setTransport(backend.transport);
+    const shell = createShell();
+    await flush();
+
+    const buttons = shell.querySelectorAll(
+      ".sb-screen-home__unfinished-actions > sb-button-secondary"
+    );
+    expect(buttons.length).toBe(2);
+    click(buttons[1] ?? null);
+    await flush();
+
+    // `start_fresh` runs before the chooser opens: a new ride can only be
+    // minted after the recovered one is finalised.
+    const calls = commands(backend.calls);
+    expect(calls).toContain("start_fresh");
+    expect(calls.indexOf("start_fresh")).toBeLessThan(calls.indexOf("workout_library"));
+    expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
   });
 
   it("renders the routes from the live command answers in sequence and wires every ride control", async () => {

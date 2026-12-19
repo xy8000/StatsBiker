@@ -324,6 +324,7 @@ fn recorded_rides_refuse_update_and_delete() {
             ),
         )
         .unwrap();
+    store.finalise(&ride).unwrap();
 
     let raw = Connection::open(&path).unwrap();
     let mutations = [
@@ -339,6 +340,8 @@ fn recorded_rides_refuse_update_and_delete() {
         "DELETE FROM ride_samples WHERE ride_id = 'ride-0001'",
         "UPDATE ride_gaps SET cause = 'link_lost' WHERE ride_id = 'ride-0001'",
         "DELETE FROM ride_gaps WHERE ride_id = 'ride-0001'",
+        "UPDATE ride_finalisations SET last_seq = 9 WHERE ride_id = 'ride-0001'",
+        "DELETE FROM ride_finalisations WHERE ride_id = 'ride-0001'",
     ];
     for sql in mutations {
         let result = raw.execute(sql, []);
@@ -424,8 +427,8 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 12,
-        "migrations 1 to 12 are recorded in user_version"
+        version, 13,
+        "migrations 1 to 13 are recorded in user_version"
     );
 
     let expected_headers = [
@@ -464,10 +467,12 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
         ("cause", "TEXT"),
         ("expected_period_ms", "INTEGER"),
     ];
+    let expected_finalisations = [("ride_id", "TEXT"), ("last_seq", "INTEGER")];
     for (table, expected) in [
         ("ride_headers", &expected_headers[..]),
         ("ride_samples", &expected_samples[..]),
         ("ride_gaps", &expected_gaps[..]),
+        ("ride_finalisations", &expected_finalisations[..]),
     ] {
         let mut stmt = raw.prepare(&format!("PRAGMA table_info({table})")).unwrap();
         let columns: Vec<(String, String)> = stmt
@@ -726,7 +731,7 @@ fn migration_3_widens_the_check_and_preserves_rows_index_and_triggers() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 12,
+        version, 13,
         "the migration-2 database was carried past 3 to the current schema"
     );
     let index: i64 = raw
@@ -841,7 +846,7 @@ fn migration_4_adds_the_speed_column_and_keeps_existing_rows() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 12);
+    assert_eq!(version, 13);
     let err = raw
         .execute(
             "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, speed_kmh) \
@@ -1020,7 +1025,7 @@ fn migration_5_adds_source_priority_and_the_source_switch_kind() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 12);
+    assert_eq!(version, 13);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1273,7 +1278,7 @@ fn migration_7_adds_the_insert_only_ride_gaps_table() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 12);
+    assert_eq!(version, 13);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1394,7 +1399,7 @@ fn migration_8_adds_the_insert_only_ride_connection_log_table() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 12);
+    assert_eq!(version, 13);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1571,4 +1576,281 @@ fn the_plan_checksum_round_trips_and_is_validated_in_the_header() {
         )
         .expect_err("the column CHECK refuses a malformed checksum");
     assert!(err.to_string().contains("CHECK"), "{err}");
+}
+
+/// BE-27, DATA-01: migration 13 adds the insert-only finalisation marker and
+/// widens the gap cause CHECK with `app_restart`. A database written before
+/// it keeps its ride and gap rows, its existing rides count as finalised (an
+/// upgrade cannot tell an old finished ride from a crashed one), the rebuilt
+/// `ride_gaps` keeps its index and triggers, and an `app_restart` gap is
+/// admitted afterwards.
+#[test]
+fn migration_13_adds_the_finalisation_marker_and_the_app_restart_cause() {
+    let dir = TempDir::new("mig13");
+    let path = db_path(&dir);
+    let ride = ride_id();
+    {
+        let raw = Connection::open(&path).unwrap();
+        raw.execute_batch(concat!(
+            include_str!("../migrations/0001_settings.sql"),
+            "\n",
+            include_str!("../migrations/0002_ride_record.sql"),
+            "\n",
+            include_str!("../migrations/0003_intervention_step_count.sql"),
+            "\n",
+            include_str!("../migrations/0004_sample_speed.sql"),
+            "\n",
+            include_str!("../migrations/0005_source_priority_and_source_switch.sql"),
+            "\n",
+            include_str!("../migrations/0006_remembered_devices.sql"),
+            "\n",
+            include_str!("../migrations/0007_ride_gaps.sql"),
+            "\n",
+            include_str!("../migrations/0008_ride_connection_log.sql"),
+            "\n",
+            include_str!("../migrations/0009_ride_header_free_ride.sql"),
+            "\n",
+            include_str!("../migrations/0010_library_seed.sql"),
+            "\n",
+            include_str!("../migrations/0011_planned_entries.sql"),
+            "\n",
+            include_str!("../migrations/0012_ride_header_plan_checksum.sql"),
+        ))
+        .unwrap();
+        raw.execute(
+            "INSERT INTO ride_headers (ride_id, schema_version, started_at_ms, base_ftp_w, \
+             start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
+             start_mode_source, plan_checksum) VALUES (?1, 1, 1766000000000, 250, 5, 0, 255, ?2, NULL, 'sim', \
+             'override', 'fnv1a64:0123456789abcdef')",
+            params![ride.as_str(), ZONE_MODEL],
+        )
+        .unwrap();
+        raw.execute(
+            "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, power_w, \
+             cadence_rpm, heart_rate_bpm) VALUES (?1, 1, 0, 'kickr', 'power', 200, 90, 150)",
+            [ride.as_str()],
+        )
+        .unwrap();
+        raw.execute(
+            "INSERT INTO ride_gaps (ride_id, source_device_id, source_metric, start_ms, end_ms, \
+             cause, expected_period_ms) VALUES (?1, 'kickr', 'power', 0, 3000, 'no_sample', 1000)",
+            [ride.as_str()],
+        )
+        .unwrap();
+        raw.pragma_update(None, "user_version", 12).unwrap();
+    }
+
+    let mut store = SqliteStore::open(&path).unwrap();
+    let record = store.read_record(&ride).unwrap().expect("ride kept");
+    assert_eq!(record.samples.len(), 1);
+    assert_eq!(record.gaps.len(), 1, "the existing gap row survives");
+    assert_eq!(record.gaps[0].cause, GapCause::NoSample);
+    assert_eq!(
+        store.unfinished_ride().unwrap(),
+        None,
+        "a pre-migration ride counts as finalised, never as a spurious Resume"
+    );
+
+    // An app_restart gap is admitted after the rebuild and round-trips.
+    let restart = RideGap::new(
+        SourceId::new(DeviceId::new("kickr"), Metric::Power),
+        Millis::from_millis(1_000),
+        Millis::from_millis(6_000),
+        GapCause::AppRestart,
+        1_000,
+    );
+    store.append_gap(&ride, &restart).unwrap();
+    assert_eq!(
+        store.read_record(&ride).unwrap().unwrap().gaps,
+        vec![record.gaps[0].clone(), restart],
+        "a restart gap appends after the migration"
+    );
+
+    let raw = Connection::open(&path).unwrap();
+    let version: i64 = raw
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 13);
+    let index: i64 = raw
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
+             AND name = 'ride_gaps_by_ride' AND tbl_name = 'ride_gaps'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(index, 1, "the by-ride gap index is recreated");
+    let mut stmt = raw
+        .prepare(
+            "SELECT name FROM sqlite_schema WHERE type = 'trigger' \
+             AND tbl_name = 'ride_gaps' ORDER BY name",
+        )
+        .unwrap();
+    let triggers: Vec<String> = stmt
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(|row| row.unwrap())
+        .collect();
+    assert_eq!(
+        triggers,
+        vec![
+            "ride_gaps_no_delete".to_string(),
+            "ride_gaps_no_update".to_string(),
+        ],
+        "the gap marks stay insert-only after the rebuild"
+    );
+    let mut stmt = raw
+        .prepare("PRAGMA table_info(ride_finalisations)")
+        .unwrap();
+    let columns: Vec<(String, String)> = stmt
+        .query_map([], |row| Ok((row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .map(|row| row.unwrap())
+        .collect();
+    assert_eq!(
+        columns,
+        vec![
+            ("ride_id".to_string(), "TEXT".to_string()),
+            ("last_seq".to_string(), "INTEGER".to_string()),
+        ],
+        "the finalisation marker is typed, no JSON blob"
+    );
+    let seeded: i64 = raw
+        .query_row(
+            "SELECT last_seq FROM ride_finalisations WHERE ride_id = ?1",
+            [ride.as_str()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        seeded, 1,
+        "the backfill records the ride's last committed seq"
+    );
+
+    // The rewritten CHECK still refuses an unknown cause and a span naming no
+    // missed sample.
+    let err = raw
+        .execute(
+            "INSERT INTO ride_gaps (ride_id, source_device_id, source_metric, start_ms, end_ms, \
+             cause, expected_period_ms) VALUES (?1, 'kickr', 'power', 1000, 5000, 'cosmic', 1000)",
+            [ride.as_str()],
+        )
+        .expect_err("an unknown cause is refused by the CHECK");
+    assert!(err.to_string().contains("CHECK constraint failed"), "{err}");
+    let err = raw
+        .execute(
+            "INSERT INTO ride_gaps (ride_id, source_device_id, source_metric, start_ms, end_ms, \
+             cause, expected_period_ms) VALUES (?1, 'kickr', 'power', 1000, 1500, 'app_restart', 1000)",
+            [ride.as_str()],
+        )
+        .expect_err("a span naming no missed sample is refused by the CHECK");
+    assert!(err.to_string().contains("CHECK constraint failed"), "{err}");
+    let err = raw
+        .execute(
+            "DELETE FROM ride_finalisations WHERE ride_id = ?1",
+            [ride.as_str()],
+        )
+        .expect_err("a finalisation row is insert-only");
+    assert!(err.to_string().contains("insert-only"), "{err}");
+}
+
+/// BE-27, DATA-01: an opened ride is offered as the unfinished ride until it
+/// is finalised — across a reopen, with the finalisation durable and
+/// idempotent, and with a later ride taking the offer over.
+#[test]
+fn an_unfinished_ride_survives_a_reopen_until_it_is_finalised() {
+    let dir = TempDir::new("unfinished");
+    let path = db_path(&dir);
+    let ride = ride_id();
+    {
+        let mut store = SqliteStore::open(&path).unwrap();
+        assert_eq!(store.unfinished_ride().unwrap(), None);
+        store.open_ride(&header()).unwrap();
+        store.append(&ride, &[sample(1), sample(2)]).unwrap();
+        assert_eq!(
+            store.unfinished_ride().unwrap(),
+            Some(ride.clone()),
+            "an opened, unfinalised ride is the unfinished ride"
+        );
+    }
+
+    // A restart: the same ride is still offered, no second ride exists.
+    let mut reopened = SqliteStore::open(&path).unwrap();
+    assert_eq!(reopened.unfinished_ride().unwrap(), Some(ride.clone()));
+    assert_eq!(
+        reopened.read(&ride).unwrap(),
+        vec![sample(1), sample(2)],
+        "the last committed batch is what survives the restart"
+    );
+    let first = reopened.finalise(&ride).unwrap();
+    assert_eq!(first.last_seq, 2);
+    assert_eq!(
+        reopened.unfinished_ride().unwrap(),
+        None,
+        "a finalised ride is no longer offered"
+    );
+    assert_eq!(
+        reopened.finalise(&ride).unwrap(),
+        first,
+        "the recovered ride finalises once; a repeat returns the same value"
+    );
+
+    // A ride opened after that is the unfinished one instead.
+    let second = RideId::new("ride-0002").unwrap();
+    let mut second_header = header();
+    second_header.ride_id = second.clone();
+    second_header.started_at_epoch_ms += 60_000;
+    reopened.open_ride(&second_header).unwrap();
+    reopened.append(&second, &[sample(1)]).unwrap();
+    assert_eq!(reopened.unfinished_ride().unwrap(), Some(second.clone()));
+    reopened.finalise(&second).unwrap();
+    assert_eq!(reopened.unfinished_ride().unwrap(), None);
+}
+
+/// BE-27, DATA-01, NFR-02: a crashed writer reopens unfinished to its last
+/// committed batch — the uncommitted transaction is rolled back, the ride
+/// reads back with header and samples, and its recovered finalise is
+/// idempotent.
+#[test]
+fn a_crashed_ride_reopens_unfinished_to_its_last_committed_batch() {
+    let dir = TempDir::new("crash");
+    let path = db_path(&dir);
+    let ride = ride_id();
+    {
+        let mut store = SqliteStore::open(&path).unwrap();
+        store.open_ride(&header()).unwrap();
+        store.append(&ride, &[sample(1), sample(2)]).unwrap();
+    }
+    // A writer inserts a third sample and dies before committing.
+    let writer = Connection::open(&path).unwrap();
+    writer.execute_batch("BEGIN IMMEDIATE;").unwrap();
+    writer
+        .execute(
+            "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, power_w, \
+             cadence_rpm, heart_rate_bpm) VALUES (?1, 3, 3000, 'kickr', 'power', 203, 90, 150)",
+            [ride.as_str()],
+        )
+        .unwrap();
+    drop(writer);
+
+    // The restarted process opens the same database.
+    let mut reopened = SqliteStore::open_in_data_dir(&dir.0).unwrap();
+    assert_eq!(
+        reopened.unfinished_ride().unwrap(),
+        Some(ride.clone()),
+        "the crashed ride is the unfinished ride"
+    );
+    let record = reopened.read_record(&ride).unwrap().expect("header back");
+    assert_eq!(record.header, header());
+    assert_eq!(
+        record.samples,
+        vec![sample(1), sample(2)],
+        "the uncommitted batch rolled back: no partial ride"
+    );
+    assert_eq!(reopened.last_committed(&ride).unwrap(), Some(2));
+    let first = reopened.finalise(&ride).unwrap();
+    assert_eq!(first.last_seq, 2);
+    let second = reopened.finalise(&ride).unwrap();
+    assert_eq!(second, first, "the recovered ride's finalise is idempotent");
+    assert_eq!(reopened.unfinished_ride().unwrap(), None);
 }
