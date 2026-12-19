@@ -21,11 +21,57 @@
 //!   `estimated`. There is no default; a fresh store has no max HR.
 
 use sb_domain::{
-    MaxHr, SCALE_MAX_N, SCALE_MIN_N, SourcePriority, Watt, clamp_scale_n, estimate_max_hr,
+    FtpScale, HrZoneBand, MaxHr, SCALE_MAX_N, SCALE_MIN_N, SourcePriority, Watt, clamp_scale_n,
+    estimate_max_hr,
 };
 use sb_ports::{AthleteSettings, AudioCategories, ControlMode, SettingsPatch, SettingsPort};
 
 use crate::error::AppError;
+
+/// The athlete-settings read model behind the `athlete_settings` command
+/// (BE-40, UI-30, ANA-12): the stored values with the derived values the
+/// screen prints — the effective FTP at the stored start scale, the max-HR
+/// source word and the five heart-rate bands derived from the stored max HR
+/// (empty when max HR is unset). Built here in the use case so the shell and
+/// the wire mapper do no domain arithmetic (ADR-0006).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AthleteSettingsView {
+    pub ftp_w: u16,
+    pub ftp_is_default: bool,
+    pub start_scale_percent: u16,
+    pub effective_ftp_w: u16,
+    pub control_mode: &'static str,
+    pub audio_countdown: bool,
+    pub audio_workout_end: bool,
+    pub audio_notice: bool,
+    pub max_hr_bpm: Option<u8>,
+    pub max_hr_source: Option<&'static str>,
+    pub hr_zones: Vec<HrZoneBand>,
+}
+
+/// Project one stored [`AthleteSettings`] record into the read model: the
+/// effective FTP is the base FTP at the stored start scale and the five bands
+/// are BE-30's `hr_zones` of the stored max HR (never a default band set).
+pub fn athlete_settings_view(settings: &AthleteSettings) -> AthleteSettingsView {
+    let scale = FtpScale::starting_at(settings.ftp_w, settings.start_scale_n);
+    AthleteSettingsView {
+        ftp_w: settings.ftp_w.value(),
+        ftp_is_default: settings.ftp_is_default,
+        start_scale_percent: scale.start_percent(),
+        effective_ftp_w: scale.effective_ftp().value(),
+        control_mode: settings.control_mode.as_str(),
+        audio_countdown: settings.audio_categories.countdown,
+        audio_workout_end: settings.audio_categories.workout_end,
+        audio_notice: settings.audio_categories.notice,
+        max_hr_bpm: settings.max_hr.map(MaxHr::bpm),
+        max_hr_source: settings.max_hr.map(|max_hr| max_hr.source().word()),
+        hr_zones: settings
+            .max_hr
+            .and_then(MaxHr::zones)
+            .map(|bands| bands.to_vec())
+            .unwrap_or_default(),
+    }
+}
 
 /// The athlete-settings use case over one [`SettingsPort`].
 pub struct Settings<'a> {
@@ -41,6 +87,13 @@ impl<'a> Settings<'a> {
     /// the future) propagate unchanged; the UI never sees a silent default.
     pub fn load(&self) -> Result<AthleteSettings, AppError> {
         Ok(self.port.load()?)
+    }
+
+    /// Read the athlete settings for the settings screen (BE-40, UI-30): the
+    /// stored values plus the effective FTP and the five heart-rate bands of
+    /// the stored max HR (empty when max HR is unset). Nothing is written.
+    pub fn athlete_settings(&self) -> Result<AthleteSettingsView, AppError> {
+        Ok(athlete_settings_view(&self.port.load()?))
     }
 
     /// Apply a partial write in one port call (one transaction, NFR-33). The

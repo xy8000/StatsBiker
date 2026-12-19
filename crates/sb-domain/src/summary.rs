@@ -55,6 +55,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::hr_zone::MaxHrSource;
 use crate::plan::{Plan, PlanChecksum};
 use crate::plan_snapshot::RidePlanSnapshot;
 use crate::record::{InterventionKind, RideDevice, RideHeader, RideIntervention, RideRecord};
@@ -165,6 +166,10 @@ pub struct RideSummary {
     pub effective_ftp_w: Watt,
     /// The max HR in force for the ride's HR zones; `None` when unset.
     pub max_hr_bpm: Option<u8>,
+    /// Where the ride's `max_hr_bpm` came from (`measured` / `estimated`,
+    /// ANA-12, BE-40); `None` when unset or on a legacy header written before
+    /// the source column existed.
+    pub max_hr_source: Option<MaxHrSource>,
     /// The power zone model applied for this ride (ANA-11, DATA-13).
     pub zone_model: String,
     /// The executed plan's checksum (WKT-10, BE-25); `None` on a free ride
@@ -253,6 +258,7 @@ pub fn summarize_ride(record: &RideRecord, plan: Option<&Plan>, finalised: bool)
         step_count: header.step_count,
         effective_ftp_w: header.effective_ftp_w,
         max_hr_bpm: header.max_hr_bpm,
+        max_hr_source: header.max_hr_source,
         zone_model: header.zone_model.clone(),
         plan_checksum: header.plan_checksum,
     }

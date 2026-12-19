@@ -73,7 +73,7 @@ pub use sb_ports::{
     MissingCharacteristics, READ_ONLY_TRAINER_REASON, RideSyncState,
 };
 pub use session::{RideCore, RideSession, TargetWriteOutcome};
-pub use settings::Settings;
+pub use settings::{AthleteSettingsView, Settings, athlete_settings_view};
 pub use signals::{
     BEEP_INTERVAL_MS, COUNTDOWN_MS, RideSignal, SHORT_INTERVAL_MAX_S, SignalKind, SignalTick,
     SignalTracker, observe_plan_block,

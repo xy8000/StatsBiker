@@ -161,6 +161,11 @@ fn the_detail_uses_the_stored_plan_and_counts_the_resolved_export_series() {
     assert_eq!(detail.summary.base_ftp_w, watts(225));
     assert_eq!(detail.summary.effective_ftp_w, watts(225));
     assert_eq!(detail.summary.max_hr_bpm, Some(185));
+    assert_eq!(
+        detail.summary.max_hr_source,
+        Some(sb_domain::MaxHrSource::Measured),
+        "the header's max-HR source word reaches the summary read model (BE-40)"
+    );
     assert_eq!(detail.summary.zones.len(), 7);
     assert!(
         detail
@@ -170,6 +175,12 @@ fn the_detail_uses_the_stored_plan_and_counts_the_resolved_export_series() {
             .is_some_and(|sweet_spot| sweet_spot.seconds > 0),
         "200 W is the Sweet Spot band of a 225 W ride"
     );
+    assert_eq!(
+        detail.hr_zone_times,
+        log.hr_zone_times(&ride).unwrap(),
+        "the detail carries the stored ride_hr_zone_times rows (Q35 = b)"
+    );
+    assert_eq!(detail.hr_zone_times.len(), 5);
 
     // The export model counts the resolved series rows: three timestamps from
     // the header's trainer, never the five stored rows of both meters.

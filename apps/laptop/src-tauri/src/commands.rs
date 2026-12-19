@@ -11,9 +11,9 @@
 //! forwarders hold no behaviour of their own.
 
 use sb_ipc::{
-    CapabilitiesDto, ErrorDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
-    HistoryQueryDto, HomeDto, PairedDto, PreRideDto, SaveSettingsDto, SessionStateDto, SummaryDto,
-    WorkoutLibraryDto,
+    AthleteSettingsDto, CapabilitiesDto, ErrorDto, EstimateMaxHrDto, ExportFormatDto,
+    ExportPreviewDto, ExportResultDto, HistoryDto, HistoryQueryDto, HomeDto, PairedDto, PreRideDto,
+    SaveMaxHrDto, SaveSettingsDto, SessionStateDto, SummaryDto, WorkoutLibraryDto,
 };
 use tauri::State;
 
@@ -255,6 +255,38 @@ pub fn save_settings(
     patch: SaveSettingsDto,
 ) -> Result<PreRideDto, ErrorDto> {
     state.0.save_settings(&patch)
+}
+
+/// The athlete settings read behind the minimal settings route (BE-40, RC-06,
+/// UI-30, ANA-12): the stored FTP/start scale/mode/audio values, the athlete's
+/// max HR with its source word and the five heart-rate bands derived from it
+/// (empty when max HR is unset). The JS payload is empty `{}`.
+#[tauri::command]
+pub fn athlete_settings(state: State<'_, AppState>) -> Result<AthleteSettingsDto, ErrorDto> {
+    state.0.athlete_settings()
+}
+
+/// Store the measured max HR typed or stepped on the settings screen (BE-40,
+/// RC-06, UI-30): answers the rebuilt [`AthleteSettingsDto`]. The JS payload
+/// is `{ request: { bpm } }` (the `SaveMaxHrDto` shape).
+#[tauri::command]
+pub fn save_max_hr(
+    state: State<'_, AppState>,
+    request: SaveMaxHrDto,
+) -> Result<AthleteSettingsDto, ErrorDto> {
+    state.0.save_max_hr(&request)
+}
+
+/// Estimate max HR from the athlete's age (`220 − age`, stored as
+/// `estimated`, BE-40, RC-06, UI-30) and answer the rebuilt
+/// [`AthleteSettingsDto`]. The JS payload is `{ request: { age } }` (the
+/// `EstimateMaxHrDto` shape).
+#[tauri::command]
+pub fn estimate_max_hr(
+    state: State<'_, AppState>,
+    request: EstimateMaxHrDto,
+) -> Result<AthleteSettingsDto, ErrorDto> {
+    state.0.estimate_max_hr(&request)
 }
 
 /// Confirm a new base FTP at any point of a session (WKT-16, NFR-33, BE-26):
