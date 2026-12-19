@@ -1,0 +1,161 @@
+// UI-25 — 13 History in the browser harness (NFR-63, DATA-03, DATA-09).
+//
+// Runs over the BUILT ui/dist through the `?route=history&fixture=default`
+// harness:
+//   - the route loads at the six NFR-63 widths (compact list at 390/600/768,
+//     the wide placeholder body of L12 at 1200+) with no overflow, no clipped
+//     text and no control under 44 px;
+//   - the fixture rides render with their date line, duration · work, workout,
+//     sync word, month header and the phone tab bar (History active);
+//   - the template chip opens its listbox, narrows the chip and brings up
+//     `Clear filters`, which clears both controls;
+//   - the row's context action opens the action sheet, `Delete…` asks for the
+//     explicit confirmation with `export in the ride detail first`, Cancel
+//     deletes nothing and the confirmation removes the row.
+
+import { expect, test, type Page } from "@playwright/test";
+import { assertRouteAtSixWidths, collectLayoutViolations } from "./layout";
+
+/** Collect every console error and uncaught page error from now on. */
+function watchErrors(page: Page): string[] {
+  const errors: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(`console.error: ${message.text()}`);
+  });
+  page.on("pageerror", (error) => {
+    errors.push(`pageerror: ${error.message}`);
+  });
+  return errors;
+}
+
+const PHONE = { width: 390, height: 844 } as const;
+const READY = "sb-app-shell .sb-app-shell__screen > sb-screen-history";
+
+test("the History route loads at the six NFR-63 widths", async ({ page }) => {
+  const errors = watchErrors(page);
+  await assertRouteAtSixWidths(page, "history", { readySelector: READY });
+  expect(errors).toEqual([]);
+});
+
+test("13 History renders the fixture rides, the month line and the tab bar", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=history&fixture=default");
+
+  const screen = page.locator("sb-screen-history");
+  await expect(screen).toBeVisible();
+  await expect(screen.locator("sb-screen-header-phone h1")).toHaveText("History");
+
+  // Two fixture rides: one planned, one plan-less (`—` and N.A. work).
+  const rows = screen.locator(".sb-screen-history__row");
+  await expect(rows).toHaveCount(2);
+  await expect(screen.locator(".sb-screen-history__month").first()).toHaveText(/^[A-Z]+ \d{4}$/);
+  await expect(screen.locator(".sb-screen-history__workout").first()).toHaveText(
+    "Sweet Spot 3 × 20"
+  );
+  await expect(screen.locator(".sb-screen-history__duration").first()).toContainText(" · 235 kJ");
+  await expect(screen.locator(".sb-screen-history__sync-word").first()).toHaveText("local only");
+  await expect(screen.locator(".sb-screen-history__workout").nth(1)).toHaveText("—");
+  await expect(screen.locator(".sb-screen-history__duration").nth(1)).toContainText("N.A.");
+
+  // No export control on any row (DATA-05 lives on the ride detail).
+  await expect(screen.locator(".sb-screen-history__list")).not.toContainText("Export");
+
+  // The filter row and the 72 px tile row are laid out as drawn.
+  const rowBox = await rows.first().boundingBox();
+  if (rowBox === null) throw new Error("history row has no box");
+  expect(Math.round(rowBox.height)).toBe(72);
+
+  const bar = screen.locator("sb-tab-bar");
+  await expect(bar).toBeVisible();
+  await expect(bar.locator(".sb-tab-bar__slot[data-item='history']")).toHaveAttribute(
+    "aria-current",
+    "page"
+  );
+
+  // Nothing is filtered yet: no Clear filters action on the month line.
+  await expect(screen.locator(".sb-screen-history__clear")).toBeHidden();
+
+  const violations = await collectLayoutViolations(page);
+  expect(violations).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("the template chip filters, brings up Clear filters and clears both controls", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=history&fixture=default");
+  const screen = page.locator("sb-screen-history");
+  await expect(screen.locator(".sb-screen-history__row")).toHaveCount(2);
+
+  await screen.locator(".sb-screen-history__chip").click();
+  const options = screen.locator(".sb-screen-history__template-option");
+  await expect(options).toHaveCount(2);
+  await expect(options.first()).toHaveText("ALL TEMPLATES");
+  await expect(options.nth(1)).toHaveText("Sweet Spot 3 × 20");
+
+  await options.nth(1).click();
+  await expect(screen.locator(".sb-screen-history__chip-label")).toHaveText("Sweet Spot 3 × 20");
+  await expect(screen.locator(".sb-screen-history__template-menu")).toBeHidden();
+  await expect(screen.locator(".sb-screen-history__clear")).toBeVisible();
+
+  // The range control still reads 30 days: the other filter is kept.
+  await expect(screen.locator(".sb-segmented-control")).toHaveAttribute("data-mode", "erg");
+
+  await screen.locator(".sb-screen-history__clear").click();
+  await expect(screen.locator(".sb-screen-history__chip-label")).toHaveText("ALL TEMPLATES");
+  await expect(screen.locator(".sb-screen-history__clear")).toBeHidden();
+  await expect(screen.locator(".sb-segmented-control")).toHaveAttribute("data-mode", "sim");
+
+  const violations = await collectLayoutViolations(page);
+  expect(violations).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("the row action sheet and the delete confirmation", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=history&fixture=default");
+  const screen = page.locator("sb-screen-history");
+  await expect(screen.locator(".sb-screen-history__row")).toHaveCount(2);
+
+  // No sheet until the row's context action asks for it.
+  await expect(screen.locator(".sb-screen-history__sheet-layer")).toHaveCount(0);
+
+  const row = screen.locator(".sb-screen-history__row").first();
+  await row.click({ button: "right" });
+
+  const sheet = screen.locator(".sb-screen-history__sheet");
+  await expect(sheet).toBeVisible();
+  await expect(sheet.locator(".sb-screen-history__sheet-title")).toHaveText("This ride");
+  await expect(sheet.locator(".sb-screen-history__sheet-line")).toContainText("Sweet Spot 3 × 20");
+  await expect(sheet.locator(".sb-screen-history__sheet-row-label")).toHaveText("Delete…");
+  await expect(sheet.locator(".sb-screen-history__sheet-row-label")).toHaveCount(1);
+
+  // Delete… asks first — the requirement wording is on the dialog.
+  await sheet.locator(".sb-screen-history__sheet-row").click();
+  const dialog = page.locator("sb-dialog-danger");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator(".sb-dialog-danger__title")).toHaveText("Delete this ride?");
+  await expect(dialog.locator(".sb-dialog-danger__body")).toHaveText(
+    "export in the ride detail first"
+  );
+
+  // Cancel deletes nothing.
+  await dialog.locator("sb-button-secondary").click();
+  await expect(page.locator("sb-dialog-danger")).toHaveCount(0);
+  await expect(screen.locator(".sb-screen-history__row")).toHaveCount(2);
+
+  // Confirming deletes the ride and drops its row.
+  await row.click({ button: "right" });
+  await screen.locator(".sb-screen-history__sheet-row").click();
+  await page.locator("sb-dialog-danger sb-button-primary").click();
+  await expect(page.locator("sb-dialog-danger")).toHaveCount(0);
+  await expect(screen.locator(".sb-screen-history__row")).toHaveCount(1);
+
+  const violations = await collectLayoutViolations(page);
+  expect(violations).toEqual([]);
+  expect(errors).toEqual([]);
+});

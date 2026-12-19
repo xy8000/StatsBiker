@@ -697,10 +697,95 @@ export const strings = {
         failed: "Failed"
       }
     },
-    // 13 History (UI-25) and L12 History (UI-26): the screen title. The route
-    // exists from UI-24 (placeholder until UI-25/UI-26 fill the blocks).
+    // 13 History (UI-25): the phone list, the filter row (`30 days | All` +
+    // template chip), the month header line, the two empty states, the row
+    // action sheet (`This ride` / `Delete…`) and the delete confirmation
+    // (Q29 = a, DATA-09). L12 History (UI-26) fills the wide block from the
+    // same catalogue group.
     history: {
-      title: "History"
+      title: "History",
+      // The header's trailing gear opens the settings route (Q27 = a).
+      settings: "Settings",
+      filters: {
+        // Accessible names of the two filter controls.
+        range: "Date range",
+        template: "Template",
+        range30d: "30 days",
+        rangeAll: "All",
+        allTemplates: "ALL TEMPLATES",
+        caret: "▾"
+      },
+      clearFilters: "Clear filters",
+      // The month header line and the date line are formatted without a
+      // locale formatter (PLT-19, NFR-57), so the names live in the catalogue.
+      // The month header prints `DECEMBER 2026`; the date line `2 Dec · 08:12`.
+      months: {
+        short: {
+          jan: "Jan",
+          feb: "Feb",
+          mar: "Mar",
+          apr: "Apr",
+          may: "May",
+          jun: "Jun",
+          jul: "Jul",
+          aug: "Aug",
+          sep: "Sep",
+          oct: "Oct",
+          nov: "Nov",
+          dec: "Dec"
+        },
+        long: {
+          january: "January",
+          february: "February",
+          march: "March",
+          april: "April",
+          may: "May",
+          june: "June",
+          july: "July",
+          august: "August",
+          september: "September",
+          october: "October",
+          november: "November",
+          december: "December"
+        }
+      },
+      // The ride row (cmp / history-row): the sync word per ride sync state
+      // (PLT-05; v0.2 ships `localOnly`) and the trailing chevron glyph.
+      sync: {
+        localOnly: "local only",
+        synced: "synced",
+        notSynced: "not synced"
+      },
+      chevron: "›",
+      // A plan-less ride prints the em dash for its workout (Q31 = a).
+      noWorkout: "—",
+      empty: {
+        noMatch: {
+          title: "No rides match",
+          body: "No ride in this range used that template."
+        },
+        noRides: {
+          title: "No rides yet",
+          body: "Finished rides appear here."
+        }
+      },
+      // The row action sheet (DSN-06 · Ride actions — phone): the ride's own
+      // identity line and the one row left after DATA-08 was withdrawn.
+      sheet: {
+        title: "This ride",
+        close: "✕",
+        closeLabel: "Close",
+        delete: "Delete…",
+        chevron: "›"
+      },
+      // The explicit destructive confirmation (Q29 = a, DATA-09): the body is
+      // the requirement wording of the 2026-12-12 revision verbatim.
+      delete: {
+        title: "Delete this ride?",
+        body: "export in the ride detail first",
+        primary: "Delete",
+        secondary: "Cancel"
+      }
     },
     // L11 Ride details (UI-27): the screen title of the `detail` route.
     rideDetail: {

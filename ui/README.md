@@ -1832,3 +1832,79 @@ and every new fixture answer), `tests/nav-css.test.ts` (token/var contract of
 the tab bar and placeholder stylesheets, 56 px bar) and `e2e/routes.spec.ts` +
 `e2e/smoke.spec.ts` (tab bar routing, Home gear → Settings → back, wide rail
 routing, six-width gate on all three placeholder routes).
+
+## 13 History — phone list, filters, empty states and delete (UI-25)
+
+`src/screens/History.ts` + `History.css` replace the shared placeholder on the
+compact/medium composition of the `history` route (the wide body stays the
+empty placeholder — L12 History is UI-26; `RideDetail` and `Settings` still
+delegate to `screens/placeholder.ts`). Drawn after `13 History`,
+`DSN-06 · Rides filtered — phone`, `DSN-06 · No rides match — phone` and
+`DSN-06 · Ride actions — phone`, with the 2026-12-19 Penpot pass
+(`cmp / history-row`, the rebuilt `cmp / tab-bar`).
+
+| Piece | What it is |
+|---|---|
+| header | contract `ScreenHeaderPhone` `History`, no back control; its trailing gear emits `{ name: "settings", route: "settings" }` (Q27 = a) |
+| filter row | contract `SegmentedControl` with the drawn text override `30 days` / `All` (13/600, `erg` = 30 days active by default) + the template chip (`cmp / interval-chip` anatomy + caret) whose listbox lists `ALL TEMPLATES` and every `workouts` entry of the read |
+| month line | `DECEMBER 2026` (type.caption) per month bucket of `startedAtEpochMs`, with `Clear filters` at its right end — hidden until a template filter narrows the set |
+| row (`cmp / history-row`) | 72 px, `bg.surface`, radius 8: `2 Dec · 08:12` 13/400, `duration · work kJ` 15/600, workout name or `—`, the sync dot + word (`local only` 11/400), the `›` chevron; 1 px `border.subtle` dividers in the 8 px gap between rows |
+| empty states | `No rides match` / `No ride in this range used that template.` + `Clear filters` while a filter hides the rows; `No rides yet` / `Finished rides appear here.` when the unfiltered read (`All`, no template) is empty and offers no action |
+| row tap | emits `{ name: "openRide", route: "detail", rideId }` — the shell routes `detail` (UI-27 fills L11, UI-28 the phone's past-ride summary) |
+| action sheet | `This ride`, the ride identity line (`2 Dec 08:12 · Sweet Spot 3 × 20 · 1:04:12`), the 1 px rule and one row `Delete…` (15/600 `status.danger`, 48 px) over `color.overlay.scrim`; opened by the row's `contextmenu` (right-click, the keyboard menu key, the platform long-press) or a 500 ms press held on the row |
+| delete confirmation | contract `DialogShell` + `DialogDanger`: `Delete this ride?` over the requirement wording `export in the ride detail first` (Q29 = a, DATA-09) with `Cancel` / `Delete`; confirming calls `delete_ride { rideId, confirmed: true }` and drops the row the tombstone answers; a refusal keeps the dialog open and shows the core's message under the card |
+| loading / error | the body stays hidden until the first read lands; a failed read is the contract `EmptyState` with `app.error.*` and `Retry` (re-sends the query with the filter state in force) |
+
+**Filter state (Q33 = a).** `#range` (`30d` default, `all`) and `#workoutId`
+live in the screen across responses; every change re-sends the whole
+`HistoryQueryDto` (`{ range, workoutId, sort: "newest" }`) with the other
+filter untouched — the core applies range, template and sort (ADR-0006), the
+phone has no sort control, and a late answer of an abandoned query is dropped
+by its token. `Clear filters` appears only while a template narrows the set
+(the drawn 13 History carries no Clear action at its default `30 days`) and
+clears both controls to `All` + every template rather than restoring the
+30-day default (the design note of 2026-12-12).
+
+**Recorded conflicts / decisions**
+
+- **Header gear vs the drawn `⋯`.** `13 History` draws `cmp / menu` (`⋯`,
+  `open-overlay` → `menu / Overflow — phone`) over the header's trailing slot
+  and links the slot to `09 Settings`; the 2026-12-19 pass wires the gear to
+  `09 Settings — v0.2`. `ScreenHeaderPhone` has one trailing slot and the
+  overflow menu surface (`ui/src/lib/menu.ts`) is UI-28's, with no v0.2 row
+  that applies to a ride-less History list — this card carries the gear
+  (`settings`) and no dead control.
+- **Filter-row control height.** The frames draw 40 px controls; the contract
+  SegmentedControl follows the phone density (`--density-control-height`,
+  56 px) and the NFR-63 floor is 44 px, so the filter row is 56 px tall and
+  the list starts 16 px lower than the frame (the same call UI-13 recorded on
+  04 Workout). The chip is `min-inline-size: 140px` rather than fixed 140: the
+  drawn 96 px label box fits `ALL TEMPLATES` in the Penpot font and Chromium
+  sets it 2 px wider.
+- **`Clear filters` copy.** The filtered frame draws the word `CLEAR`
+  (13/600 `accent.brand`); the card, `DSN-06 · No rides match — phone` and
+  L12 all name the action `Clear filters`, which is the label used on the
+  month line and in the empty state.
+- **Sheet close control.** The master draws `✕` 15/400 in a 38 × 22 box; the
+  control is 44 × 44 (NFR-63 floor). The sheet's OS home indicator is not
+  drawn; the bottom 16 px inset is.
+- **Sync dot of `local only`.** The frame paints it a neutral grey that is not
+  a semantic token; it uses `color.text.secondary` (synced = `status.success`,
+  not synced = `status.warning`), and the word beside it carries the state
+  (style-guide §9 / §20 rule 3).
+- **The action sheet has no dedicated trigger in the drawing.** After the
+  2026-12-19 pass the rows open the past-ride summary, so the sheet hangs on
+  the row's context action (`contextmenu` + long-press) — the phone's standard
+  per-row action gesture and reachable from the keyboard through the menu key.
+- **No `⋯` on the wide placeholder** and no wide block: L12 is UI-26.
+
+Tests: `src/screens/History.test.ts` (the read on mount with the default
+query, rows and month grouping, filter state kept across responses, plan-less
+rows, `Clear filters` visibility and effect, both empty states, the row tap,
+the action sheet from `contextmenu` and from the long press, the confirmation
+and `delete_ride` with `confirmed: true`, a refused delete, the error/retry
+path, the wide placeholder), `tests/history-css.test.ts` (token/var contract,
+no width query, the 72 px row master, the density-height controls, the
+destructive sheet row, the 44 px floor), and `e2e/history.spec.ts` (six-width
+gate incl. wide, fixture rows, chip → listbox → `Clear filters`, the sheet →
+confirmation → row removal, `collectLayoutViolations` empty in every state).

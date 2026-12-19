@@ -1,0 +1,521 @@
+/* <sb-screen-history> — 13 History (UI-25, plan §3 order 21).
+ *
+ * The compact/medium composition of the phone history list, drawn after the
+ * `13 History` frame and the `cmp / history-row` master (358 x 72, radius 8):
+ * the ScreenHeaderPhone, the filter row (contract SegmentedControl + the
+ * template chip), the month header line with the hidden-until-narrowed
+ * `Clear filters` action, the ride rows, the two empty states, the row action
+ * sheet over a scrim and the destructive confirmation (contract DialogShell +
+ * DialogDanger).
+ *
+ * Layout only: every colour, type step, radius and spacing comes from the
+ * token layer; the rows and the chip are hand-built screen parts (the models
+ * 13 History draws them from, `cmp / history-row` and the chip with its caret).
+ *
+ * Geometry taken from the master (V01.1, 2026-12-19): the 14 px left inset of
+ * a row, the 36 x 4 grabber, the 8 px sync dot, the 18 px chevron and the
+ * 48 px sheet row are the drawn figures. The filter row controls keep the
+ * phone density height (--density-control-height, 56 px) instead of the
+ * frame's 40 px: the contract SegmentedControl follows the active density and
+ * the NFR-63 floor is 44 px (the same call UI-13 recorded on 04 Workout).
+ * `Clear filters` and the sheet's close control reach the 44 px floor
+ * (--density-target-min) although the frame draws a 16 px label line / a
+ * 38 x 22 box.
+ *
+ * Fluid width (NFR-63): the inset is the base theme's grid margin, never a
+ * typed page width, and the breakpoints live only in theme/base.css.
+ *
+ * [hidden] is honoured explicitly: the author display rules below would
+ * otherwise override the user-agent default for the hidden attribute.
+ */
+
+.sb-screen-history {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  inline-size: 100%;
+  min-inline-size: 0;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-history [hidden] {
+  display: none;
+}
+
+/* Wide (≥ 1200 px) is L12 History — UI-26 fills it. Until then the route
+ * keeps the empty body the UI-24 placeholder drew. */
+.sb-screen-history[data-layout="wide"] {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+
+.sb-screen-history__wide-placeholder {
+  flex: 1 1 auto;
+}
+
+/* The header sits on the screen inset like the body below it. */
+.sb-screen-history__header {
+  padding-block-start: var(--space-4);
+  padding-inline: var(--grid-margin);
+}
+
+.sb-screen-history__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding-block: var(--space-2) var(--space-5);
+  padding-inline: var(--grid-margin);
+}
+
+/* ---- the filter row ------------------------------------------------------ */
+
+.sb-screen-history__filters {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+
+/* The range control fills up to the master's 176 px and gives way below 390
+ * (the filters row was measured at 320: the control absorbs the deficit). The
+ * child selector outranks the component's own `max-inline-size: 100%`. */
+.sb-screen-history__filters > .sb-screen-history__range {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 176px;
+}
+
+/* Below 390 px the range control gives way (measured on the 13 History frame
+ * at 320: two 53-wide options with `30 days` on one line) — the segment's own
+ * 8 px inset is what makes the label wrap there. */
+.sb-screen-history__filters > .sb-screen-history__range .sb-segmented-control__option {
+  padding-inline: var(--space-1);
+}
+
+.sb-screen-history__template {
+  position: relative;
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+/* cmp / interval-chip overridden to the template filter: 140 x 40 in the
+ * master, 8 px inset + label + 8 px + 20 px caret + 8 px, bg.raised with a
+ * 1 px border.subtle outline, label 13/600 text.secondary. The 140 is a
+ * minimum here: the drawn label box (96 px) fits `ALL TEMPLATES` in the Penpot
+ * font and Chromium sets it a few pixels wider; a long template name still
+ * shrinks into the ellipsis. */
+.sb-screen-history__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 140px;
+  max-inline-size: 100%;
+  min-block-size: var(--density-control-height);
+  padding-inline: var(--space-2);
+  background-color: var(--color-bg-raised);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  text-align: start;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.sb-screen-history__chip-label {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-screen-history__chip-caret {
+  flex: 0 0 auto;
+  margin-inline-start: auto;
+  inline-size: 20px;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  text-align: center;
+}
+
+/* The template listbox: the overflow menu's card anatomy (bg.raised, r8,
+ * 8 px padding, 190 px min width, elevation-2) anchored under the chip. */
+.sb-screen-history__template-menu {
+  position: absolute;
+  inset-block-start: calc(100% + var(--space-1));
+  inset-inline-end: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 190px;
+  max-inline-size: 320px;
+  padding: var(--space-2);
+  background-color: var(--color-bg-raised);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--elevation-2);
+}
+
+.sb-screen-history__template-option {
+  display: flex;
+  align-items: center;
+  min-block-size: var(--density-target-min);
+  padding-inline: var(--space-3);
+  background-color: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  text-align: start;
+  text-transform: uppercase;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-history__template-option[aria-selected="true"] {
+  color: var(--color-accent-brand);
+}
+
+/* ---- month line and the Clear filters action ----------------------------- */
+
+.sb-screen-history__month-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-block-size: var(--space-4);
+}
+
+/* type.caption: 11 / 400 / 14, tracking +1 % (style-guide §3). */
+.sb-screen-history__month {
+  margin: 0;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+/* The drawn CLEAR action is a 16 px label line at the right end of the month
+ * line; 13/600 accent.brand (style guide §8: text action). */
+.sb-screen-history__clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: var(--density-target-min);
+  min-block-size: var(--density-target-min);
+  padding-inline: var(--space-2);
+  background-color: transparent;
+  border: none;
+  color: var(--color-accent-brand);
+  font-family: inherit;
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  cursor: pointer;
+}
+
+/* ---- the list ------------------------------------------------------------ */
+
+.sb-screen-history__list {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+
+/* 1 px border.subtle divider in the 8 px gap between two rows (the drawn 4 px
+ * above and below it; the extra pixel over the 80 px pitch is the rule). */
+.sb-screen-history__divider {
+  flex: 0 0 auto;
+  block-size: 1px;
+  margin-block: var(--space-1);
+  background-color: var(--color-border-subtle);
+}
+
+/* cmp / history-row — 358 x 72, bg.surface card, radius 8 (radius.md).
+ * Grid: the three text lines on the left, the sync mark and the chevron on
+ * the right, the sync mark on the duration line's band. */
+.sb-screen-history__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 102px 18px;
+  grid-template-areas:
+    "when sync chevron"
+    "duration sync chevron"
+    "workout sync chevron";
+  align-items: center;
+  column-gap: var(--space-2);
+  inline-size: 100%;
+  min-inline-size: 0;
+  /* Master row 358 x 72. */
+  min-block-size: 72px;
+  padding-block: var(--space-2);
+  /* The master's 14 px left inset (between space-3 and space-4). */
+  padding-inline: 14px 0;
+  background-color: var(--color-bg-surface);
+  border: none;
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sb-screen-history__when {
+  grid-area: when;
+  min-inline-size: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  /* type.body.small 13 / 18 (style-guide §3). */
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+}
+
+.sb-screen-history__duration {
+  grid-area: duration;
+  min-inline-size: 0;
+  font-size: var(--type-body);
+  font-weight: 600;
+  /* type.body 15 / 22 (style-guide §3). */
+  line-height: 1.4667;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-screen-history__workout {
+  grid-area: workout;
+  justify-self: start;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-screen-history__sync {
+  grid-area: sync;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+}
+
+/* 8 px sync dot (the master's ellipse; no token step between 4 and 8). */
+.sb-screen-history__sync-dot {
+  flex: 0 0 auto;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: var(--radius-pill);
+  /* `local only` (PLT-05, the v0.2 state): a neutral dot — nothing has been
+   * synced and nothing is wrong. The word beside it carries the meaning. */
+  background-color: var(--color-text-secondary);
+}
+
+.sb-screen-history__sync-word {
+  min-inline-size: 0;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-screen-history__row[data-sync="synced"] .sb-screen-history__sync-dot {
+  background-color: var(--color-status-success);
+}
+
+.sb-screen-history__row[data-sync="notSynced"] .sb-screen-history__sync-dot {
+  background-color: var(--color-status-warning);
+}
+
+/* The chevron glyph: the master draws › at 16/400; --type-body (15) is the
+ * nearest ramp step below 18. The 18 px column is the drawn box. */
+.sb-screen-history__chevron {
+  grid-area: chevron;
+  inline-size: 18px;
+  font-size: var(--type-body);
+  font-weight: 400;
+  line-height: 1;
+  text-align: center;
+  color: var(--color-text-secondary);
+}
+
+/* ---- empty and error states ---------------------------------------------- */
+
+.sb-screen-history__empty,
+.sb-screen-history__error {
+  padding-block-start: var(--space-2);
+}
+
+/* ---- the row action sheet (DSN-06 · Ride actions — phone) ---------------- */
+
+.sb-screen-history__sheet-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.sb-screen-history__scrim {
+  position: absolute;
+  inset: 0;
+  background-color: var(--color-overlay-scrim);
+}
+
+/* cmp / sheet — 390 x 152 at the bottom of the phone frame, bg.surface with
+ * the two top corners rounded; capped at 480 so the sheet stays a sheet on
+ * the medium widths. */
+.sb-screen-history__sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  max-inline-size: 480px;
+  min-inline-size: 0;
+  padding: var(--space-4) var(--space-4) var(--space-4);
+  background-color: var(--color-bg-surface);
+  border-start-start-radius: var(--radius-lg);
+  border-start-end-radius: var(--radius-lg);
+  color: var(--color-text-primary);
+}
+
+/* 36 x 4 grabber, centred (--radius-pill). */
+.sb-screen-history__sheet-grabber {
+  align-self: center;
+  inline-size: 36px;
+  block-size: 4px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-border-subtle);
+}
+
+.sb-screen-history__sheet-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  margin-block-start: 6px;
+}
+
+.sb-screen-history__sheet-title {
+  flex: 1 1 auto;
+  margin: 0;
+  min-inline-size: 0;
+  font-size: var(--type-title-section);
+  font-weight: 600;
+  /* type.title.section 18 / 24 (style-guide §3). */
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+}
+
+/* The close control: the master draws ✕ 15/400 in a 38 x 22 box; the NFR-63
+ * floor makes the control 44 x 44. */
+.sb-screen-history__sheet-close {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--density-target-min);
+  block-size: var(--density-target-min);
+  margin-block-start: calc(var(--space-2) * -1);
+  margin-inline-end: calc(var(--space-2) * -1);
+  padding: 0;
+  background-color: transparent;
+  border: none;
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: var(--type-body);
+  font-weight: 400;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* The identity line: the master draws it at 12/400 text.secondary; 12 px is
+ * type.label's size, set at 400 here (the drawn weight). */
+.sb-screen-history__sheet-line {
+  margin: 6px 0 0;
+  min-inline-size: 0;
+  font-size: var(--type-label);
+  font-weight: 400;
+  line-height: 1.3334;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-history__sheet-rule {
+  block-size: 1px;
+  margin: 0;
+  background-color: var(--color-border-subtle);
+}
+
+/* cmp / pref-row-phone overridden to the destructive variant: label 15/600
+ * status.danger, the chevron 16/400 text.secondary, 48 px row. */
+.sb-screen-history__sheet-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 48px;
+  margin-block-start: var(--space-3);
+  padding: 0;
+  background-color: transparent;
+  border: none;
+  color: var(--color-status-danger);
+  font-family: inherit;
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.4667;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sb-screen-history__sheet-row-label {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.sb-screen-history__sheet-row-chevron {
+  flex: 0 0 auto;
+  inline-size: 22px;
+  font-size: var(--type-body);
+  font-weight: 400;
+  line-height: 1;
+  text-align: center;
+  color: var(--color-text-secondary);
+}
+
+/* ---- the delete confirmation --------------------------------------------- */
+
+/* A refused `delete_ride` (the error state of the confirmation): the card
+ * stays open, the core's message sits under the DialogDanger. */
+.sb-screen-history__delete-error {
+  margin: var(--space-2) 0 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-status-danger);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
