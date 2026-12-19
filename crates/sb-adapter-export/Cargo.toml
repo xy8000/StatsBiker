@@ -1,6 +1,6 @@
 [package]
 name = "sb-adapter-export"
-description = "Ride export: CSV today, FIT and TCX with W4. One resolved series per metric leaves the app."
+description = "Ride export: CSV, TCX and FIT over one resolved series per metric."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,6 +10,9 @@ publish.workspace = true
 [dependencies]
 sb-domain = { workspace = true }
 sb-ports = { workspace = true }
+rustyfit = { workspace = true }
+embedded-io = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+fitparser = { workspace = true }

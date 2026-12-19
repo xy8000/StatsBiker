@@ -1,6 +1,6 @@
-//! Export adapter (DATA-05, BE-36). An export is derived, never canonical
-//! (ADR-0004): it reads the stored record through the domain export model and
-//! writes bytes, and nothing reads it back.
+//! Export adapter (DATA-05, BE-36, BE-37). An export is derived, never
+//! canonical (ADR-0004): it reads the stored record through the domain export
+//! model and writes bytes, and nothing reads it back.
 //!
 //! Every DATA-05 writer consumes the one [`sb_domain::ExportModel`] of BE-31 —
 //! one resolved series per metric, the recorded gaps, the source changes, the
@@ -15,9 +15,15 @@
 //!   or a plan-less legacy ride, Q31 = a) and one trackpoint per resolved
 //!   export row with HR, cadence and the `TPX` Watts/Speed extension where
 //!   present, no `Position` and no invented zero.
-//! * **FIT** lands with BE-37; until then [`export`] answers
-//!   `PortError::Unavailable` for it, so no caller can mistake a placeholder
-//!   for a feature.
+//! * **FIT** ([`fit`], [`to_fit`]) writes a FIT Protocol 2.0 activity file:
+//!   one `record` per resolved export row, `threshold_power` =
+//!   `effective_ftp_w` in the session, one `lap` per plan block with target
+//!   power in a developer field, gap events, failover events with developer
+//!   fields naming both devices and the time, and the snapshot developer
+//!   fields.
+//!
+//! [`export`] dispatches all three formats to bytes — CSV and TCX as UTF-8
+//! text, FIT as its binary file.
 //!
 //! The connection-log exports of DEV-10 live in [`connection_log`].
 
@@ -25,9 +31,11 @@
 
 pub mod connection_log;
 pub mod csv;
+pub mod fit;
 pub mod tcx;
 
 pub use csv::to_csv;
+pub use fit::to_fit;
 pub use tcx::to_tcx;
 
 use sb_domain::ExportModel;
@@ -42,11 +50,14 @@ pub enum Format {
 }
 
 /// Render the ride's export model in `format`.
-pub fn export(model: &ExportModel, format: Format) -> Result<String, PortError> {
+///
+/// CSV and TCX return their UTF-8 text as bytes; FIT returns the binary FIT
+/// activity file (see [`fit`]).
+pub fn export(model: &ExportModel, format: Format) -> Result<Vec<u8>, PortError> {
     match format {
-        Format::Csv => Ok(to_csv(model)),
-        Format::Tcx => Ok(to_tcx(model)),
-        Format::Fit => Err(PortError::Unavailable("FIT export lands with BE-37")),
+        Format::Csv => Ok(to_csv(model).into_bytes()),
+        Format::Tcx => Ok(to_tcx(model).into_bytes()),
+        Format::Fit => to_fit(model),
     }
 }
 
@@ -84,20 +95,16 @@ mod tests {
     }
 
     #[test]
-    fn csv_and_tcx_are_implemented_and_fit_is_explicitly_absent() {
+    fn all_three_formats_are_implemented_over_the_one_export_model() {
         let model = empty_model();
         assert_eq!(
             export(&model, Format::Csv).unwrap(),
-            "t_ms,power_w,cadence_rpm,heart_rate_bpm,speed_kmh\n"
+            b"t_ms,power_w,cadence_rpm,heart_rate_bpm,speed_kmh\n"
         );
-        assert!(
-            export(&model, Format::Tcx)
-                .unwrap()
-                .contains("<Activities>")
-        );
-        assert!(matches!(
-            export(&model, Format::Fit),
-            Err(PortError::Unavailable(_))
-        ));
+        let tcx = String::from_utf8(export(&model, Format::Tcx).unwrap()).unwrap();
+        assert!(tcx.contains("<Activities>"));
+        let fit = export(&model, Format::Fit).unwrap();
+        assert_eq!(&fit[8..12], b".FIT", "a FIT file carries the .FIT marker");
+        assert_eq!(fit, to_fit(&model).unwrap());
     }
 }

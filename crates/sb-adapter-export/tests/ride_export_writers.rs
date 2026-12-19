@@ -424,7 +424,10 @@ fn csv_has_one_row_per_resolved_series_timestamp_not_per_raw_sample() {
         !csv.contains("260") && !csv.contains("265") && !csv.contains("270"),
         "the second power meter never enters the CSV"
     );
-    assert_eq!(to_csv(&model), export(&model, Format::Csv).unwrap());
+    assert_eq!(
+        to_csv(&model).as_bytes(),
+        export(&model, Format::Csv).unwrap().as_slice()
+    );
 }
 
 #[test]
