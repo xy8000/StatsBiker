@@ -25,6 +25,12 @@ name: ci
 #           from it (--check) and scripts/release-version.py and
 #           scripts/release-notes.py carry the release rules and the notes
 #           generator, both self-tested here.
+#   Codecov (operator 2026-12-19): the `coverage` job measures the workspace
+#           tests with cargo-llvm-cov; the `ui` job runs `npm run coverage`.
+#           Both upload to Codecov under their own flag (codecov.yml: 80 %
+#           project + patch target, flags `rust` and `ui`). The checks gate a
+#           merge only once the repository is activated on codecov.io and the
+#           Codecov checks are required in the "protect main" ruleset.
 
 on:
   pull_request:
@@ -109,13 +115,57 @@ jobs:
       - name: Type check (tsc --noEmit)
         run: npm run check
 
-      - name: DOM tests (Vitest + happy-dom)
-        run: npm test
+      # `npm run coverage` is the same DOM test run with the v8 coverage
+      # collector: text table in the log plus ui/coverage/lcov.info.
+      - name: DOM tests with coverage (Vitest + happy-dom, v8)
+        run: npm run coverage
+
+      - name: Upload UI coverage to Codecov — flag ui
+        uses: codecov/codecov-action@v5
+        with:
+          files: ui/coverage/lcov.info
+          flags: ui
+          disable_search: true
+          fail_ci_if_error: true
+          token: ${{ secrets.CODECOV_TOKEN }}
 
       - name: Build (ui/dist/index.html + hashed assets)
         # The one bundle path: the shell's `shell` job and the release build
         # each run the same commands on their own runner (never shared).
         run: npm run build
+
+  # Codecov (operator 2026-12-19, 80 % project + patch target in codecov.yml):
+  # the same workspace test set as the `test` job in architecture.yml — fmt,
+  # clippy and the radio/shell feature builds stay in their own jobs — measured
+  # with cargo-llvm-cov and uploaded under the `rust` flag. The upload fails the
+  # job on error (fail_ci_if_error); the gate itself is the Codecov status
+  # check, live once the repository is activated on codecov.io.
+  coverage:
+    name: workspace coverage (cargo-llvm-cov)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust with LLVM coverage tools
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+
+      - uses: Swatinem/rust-cache@v2
+
+      - uses: taiki-e/install-action@cargo-llvm-cov
+
+      - name: Workspace tests with coverage (cargo llvm-cov -> lcov.info)
+        run: cargo llvm-cov --workspace --lcov --output-path lcov.info
+
+      - name: Upload Rust coverage to Codecov — flag rust
+        uses: codecov/codecov-action@v5
+        with:
+          files: lcov.info
+          flags: rust
+          disable_search: true
+          fail_ci_if_error: true
+          token: ${{ secrets.CODECOV_TOKEN }}
 
   # PW-01, Q24 = Playwright mandatory (NFR-63, NFR-27, NFR-64): the browser
   # harness over the built ui/dist — Chromium only, no Tauri, no Rust build, no

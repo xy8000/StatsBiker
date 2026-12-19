@@ -230,7 +230,15 @@ def check_workflows(arch: str, ci: str, errors: list[str]) -> None:
     else:
         if "working-directory: ui" not in ui_job:
             errors.append("ci.yml: ui job must run in ui/")
-        for command in ("npm ci", "npm run check", "npm test", "npm run build"):
+        # The DOM tests run either bare (`npm test`) or with the coverage
+        # collector (`npm run coverage` = `vitest run --coverage`, the Codecov
+        # `ui` flag) — the latter is the same Vitest suite.
+        if not any(command in ui_job for command in ("npm test", "npm run coverage")):
+            errors.append(
+                "ci.yml: ui job lost the DOM tests (`npm test` or `npm run coverage`) "
+                "(the one ui/dist bundle)"
+            )
+        for command in ("npm ci", "npm run check", "npm run build"):
             if command not in ui_job:
                 errors.append(f"ci.yml: ui job lost `{command}` (the one ui/dist bundle)")
 
@@ -504,6 +512,11 @@ def self_test() -> list[str]:
         "ui job lost",
     )
     plant(
+        "ui job without the DOM tests",
+        lambda s: s.__setitem__("ci", s["ci"].replace("      - run: npm test\n", "", 1)),
+        "ui job lost the DOM tests",
+    )
+    plant(
         "tracked ui/dist file",
         lambda s: s.__setitem__("tracked_ui_dist", ["ui/dist/index.html"]),
         "ui/dist is tracked",
@@ -563,7 +576,7 @@ def main(argv: list[str]) -> int:
                 print(f"FAIL  check-desktop-build --self-test: {failure}")
             return 1
         print(
-            "PASS  check-desktop-build --self-test: 21 planted faults caught, clean fixture accepted"
+            "PASS  check-desktop-build --self-test: 22 planted faults caught, clean fixture accepted"
         )
         return 0
 

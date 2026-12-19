@@ -291,6 +291,32 @@ architecture note is [ADR-0017](docs/architecture/adr/0017-workout-template-file
   and `scripts/release-notes.py --self-test` run in the `design` job of
   `.github/workflows/ci.yml` on every pull request.
 
+## Coverage
+
+Code coverage is measured on every pull request and uploaded to
+[Codecov](https://codecov.io/gh/xy8000/StatsBiker) under two flags; the
+configuration lives in [`codecov.yml`](codecov.yml).
+
+- **Target:** 80 % for the project and 80 % for the patch, 1 % threshold
+  (`codecov/project`, `codecov/patch`). Tests are never weakened to reach it.
+- **`rust` flag** — the `coverage` job of `.github/workflows/ci.yml` runs the
+  same workspace test set as `cargo test --workspace`:
+  `cargo llvm-cov --workspace --lcov --output-path lcov.info`.
+- **`ui` flag** — the `ui` job runs `npm run coverage`
+  (`vitest run --coverage`, v8 provider, see `ui/vite.config.ts`) and uploads
+  `ui/coverage/lcov.info`. Locally: `cd ui && npm run coverage`.
+- **Ignored:** generated files (`ui/src/ipc.generated.ts`,
+  `ui/src/version.generated.ts`, `ui/src/theme/*.generated.css`), tests and
+  fixtures (`**/tests/**`, `ui/src/**/*.test.ts`) and the test-doubles crate
+  `crates/sb-testkit/`. Vitest re-roots its `src/...` lcov paths to `ui/src/`
+  via the `fixes:` entry.
+- **When it gates:** the uploads fail the job on error (`fail_ci_if_error`),
+  but the 80 % target blocks a merge only once the repository is **activated on
+  codecov.io** (GitHub login; for a public repository tokenless uploads work
+  once token authentication is off for the org, otherwise add the repository
+  upload token as the `CODECOV_TOKEN` secret) **and** the `codecov/project` and
+  `codecov/patch` checks are marked **required** in the `protect main` ruleset.
+
 ## Deliberately out of scope
 
 Maps, routes, 3D worlds, racing, social feeds. See

@@ -1,0 +1,79 @@
+# Codecov configuration — xy8000/StatsBiker
+#
+# Operator 2026-12-19: 80 % target ("priorisiert ... 80% target").
+#
+# Two uploads, one flag each, both from `.github/workflows/ci.yml`:
+#   rust — `cargo llvm-cov --workspace --lcov` over the workspace tests (lcov.info)
+#   ui   — `vitest run --coverage` in ui/ (ui/coverage/lcov.info)
+#
+# The 80 % project and patch targets are the `codecov/project` and
+# `codecov/patch` statuses Codecov posts on every pull request. They gate a
+# merge only after the operator
+#   (a) activated this repository on codecov.io (and added the CODECOV_TOKEN
+#       repository secret if the upload is not tokenless), and
+#   (b) marked both Codecov checks required in the "protect main" ruleset.
+# Until then the uploads and these statuses are live, but nothing blocks.
+
+codecov:
+  require_ci_to_pass: true
+  notify:
+    # `rust` and `ui` arrive from the same ci.yml run; wait for both before
+    # posting the statuses so a partial upload is never scored.
+    after_n_builds: 2
+    wait_for_ci: true
+
+coverage:
+  precision: 2
+  round: down
+  range: "80...100"
+  status:
+    project:
+      default:
+        target: 80%
+        threshold: 1%
+        flags:
+          - rust
+          - ui
+        if_ci_failed: error
+    patch:
+      default:
+        target: 80%
+        threshold: 1%
+        flags:
+          - rust
+          - ui
+        if_ci_failed: error
+
+flags:
+  rust:
+    paths:
+      - crates/
+      - apps/
+    carryforward: false
+  ui:
+    paths:
+      - ui/src/
+    carryforward: false
+
+# vitest's v8 provider writes paths relative to ui/ (SF:src/app.ts) while the
+# flag, the diff and every ignore glob below are repo-relative (ui/src/...).
+# Re-root only the `src/` prefix: the Rust lcov carries absolute runner paths
+# (…/crates/…), so it never matches.
+fixes:
+  - "src/::ui/src/"
+
+ignore:
+  # generated — never edited by hand
+  - "ui/src/ipc.generated.ts"
+  - "ui/src/version.generated.ts"
+  - "ui/src/theme/*.generated.css"
+  # tests, fixtures and test doubles — not product code (a diff in a file with
+  # no coverage record would otherwise score 0 % on patch)
+  - "**/tests/**"
+  - "ui/src/**/*.test.ts"
+  - "ui/src/*.test.ts"
+  - "crates/sb-testkit/**"
+
+comment:
+  layout: "diff, flags, files"
+  require_changes: false

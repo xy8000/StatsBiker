@@ -17,6 +17,17 @@ export default defineConfig({
   },
   test: {
     environment: "happy-dom",
-    include: ["src/**/*.test.ts", "tests/**/*.test.ts"]
+    include: ["src/**/*.test.ts", "tests/**/*.test.ts"],
+    // `npm run coverage` (ci.yml, flag `ui`): v8 line coverage of the product
+    // sources, written as lcov for Codecov plus the text table in the log.
+    // Generated files and tests are not product code — codecov.yml ignores the
+    // same set on its side.
+    coverage: {
+      provider: "v8",
+      reporter: ["text", "lcov"],
+      reportsDirectory: "coverage",
+      include: ["src/**/*.ts"],
+      exclude: ["src/**/*.test.ts", "src/**/*.generated.ts"]
+    }
   }
 });
