@@ -29,19 +29,21 @@ use std::time::{Duration, Instant};
 use sb_adapter_export::connection_log::ConnectionLogFormat;
 use sb_app::{
     AppError, DeviceEntry, DeviceMemory, Paired, PreRideView, SessionHost, SessionPorts,
-    SessionSettings, SessionState, Settings, reconnect_order,
+    SessionSettings, SessionState, Settings, planned_from, preselect_workout, reconnect_order,
+    record_last_ridden,
 };
 use sb_domain::{
-    ControlMode, DeviceId, DeviceRole, Metric, NoticeAction, Plan, RideId, SourcePriority,
-    summarize_ride,
+    CalendarDate, ControlMode, DeviceId, DeviceRole, Metric, NoticeAction, Plan, RideId,
+    SourcePriority, summarize_ride,
 };
 use sb_ipc::{
     DeviceLineDto, ErrorDto, HomeDto, PairedDto, PreRideContext, PreRideDto, SaveSettingsDto,
-    SessionStateDto, SummaryDto, WorkoutLibraryDto, device_entry_line, library_dto, pre_ride_dto,
-    session_state, summary_dto,
+    SessionStateDto, SummaryDto, WorkoutLibraryDto, device_entry_line, library_dto,
+    planned_entry_dto, pre_ride_dto, session_state, summary_dto,
 };
 use sb_ports::{AthleteSettings, PortError, RideLogPort};
 
+use crate::clock::local_date;
 use crate::wire::{Runtime, wire};
 
 /// The production tick period: 1 Hz (NFR-09, plan §2.4).
@@ -204,6 +206,24 @@ fn session_settings(settings: &AthleteSettings, priority: &SourcePriority) -> Se
 }
 
 impl ShellInner {
+    /// The local calendar date of "today" from the injected clock (WKT-20,
+    /// §8.10, BE-24): the shell is the edge that reads the wall clock and the
+    /// machine's timezone, every use case receives the date it compares with.
+    fn today(&self) -> Result<CalendarDate, ErrorDto> {
+        local_date(self.runtime.clock.epoch_millis())
+            .ok_or_else(|| message_error("the system clock is outside the calendar range"))
+    }
+
+    /// Recompute the §8.6/§8.10 pre-selection from the planned list and the
+    /// last workout ridden (WKT-20, BE-24): today's first available entry,
+    /// else the last workout ridden, else the first template of the library.
+    fn refresh_preselection(&mut self, today: &CalendarDate) -> Result<(), ErrorDto> {
+        let preselected = preselect_workout(&self.runtime.log, &self.runtime.library, today)
+            .map_err(|error| to_error(&error))?;
+        self.host.set_preselection(preselected);
+        Ok(())
+    }
+
     /// Remember a connected device with the role it holds right now (DEV-11,
     /// BE-17): called after a pairing, a sensor connect or an accepted role
     /// assignment, so the last successful role assignment is the one stored.
@@ -363,6 +383,15 @@ impl Shell {
         // one, GO starts a record-only ride.
         host.set_no_device();
 
+        // WKT-20, §8.6: the chooser opens on today's first planned entry, else
+        // the last workout ridden, else the first template — read from the
+        // store before the first tap (BE-24).
+        let today = local_date(runtime.clock.epoch_millis())
+            .ok_or_else(|| message_error("the system clock is outside the calendar range"))?;
+        let preselected = preselect_workout(&runtime.log, &runtime.library, &today)
+            .map_err(|error| to_error(&error))?;
+        host.set_preselection(preselected);
+
         // DEV-11 (BE-17): reconnect the remembered devices at app start,
         // before the first tap, so they are `ready` rather than `scanning`
         // and the home/pre-ride DTOs carry their states. A device that does
@@ -499,15 +528,27 @@ impl Shell {
     // --- Read side ---------------------------------------------------------
 
     /// `home_state` (PLT-15, §8.6, WKT-20, DEV-11, WKT-26): the pre-selected
-    /// workout, the device lines of the registry (DEV-05, BE-15), the
-    /// free-ride entry and the settings facts. Planned entries arrive with
-    /// BE-24 and the unfinished-ride banner with BE-27; a free ride is offered
-    /// whenever no ride runs (WKT-26, BE-22).
+    /// workout (today's first planned entry, else the last workout ridden,
+    /// else the first template), the planned entries dated today from the
+    /// today-forward list (an entry whose template is gone stays listed with
+    /// `available: false`), the device lines of the registry (DEV-05, BE-15),
+    /// the free-ride entry and the settings facts. The unfinished-ride banner
+    /// arrives with BE-27; a free ride is offered whenever no ride runs
+    /// (WKT-26, BE-22).
     pub fn home_state(&self) -> Result<HomeDto, ErrorDto> {
-        let inner = self.lock();
+        let mut inner = self.lock();
+        let today = inner.today()?;
+        inner.refresh_preselection(&today)?;
+        let planned = planned_from(&inner.runtime.log, &inner.runtime.library, &today)
+            .map_err(|error| to_error(&error))?;
+        let planned_today = planned
+            .iter()
+            .filter(|row| row.date == today)
+            .map(|row| planned_entry_dto(row, &inner.runtime.library, inner.settings.ftp_w))
+            .collect();
         Ok(HomeDto {
             preselected_id: inner.host.preselect_id().map(|id| id.as_str().to_owned()),
-            planned_today: Vec::new(),
+            planned_today,
             devices: inner.device_lines(),
             unfinished_ride_id: None,
             can_free_ride: inner.host.state() != SessionState::Running,
@@ -518,7 +559,9 @@ impl Shell {
     /// `workout_library` (UI-09, tap 1): the four slots, user workouts and
     /// the pre-selected row, each with its thumbnail profile.
     pub fn workout_library(&self) -> Result<WorkoutLibraryDto, ErrorDto> {
-        let inner = self.lock();
+        let mut inner = self.lock();
+        let today = inner.today()?;
+        inner.refresh_preselection(&today)?;
         let preselected = inner.host.preselect_id();
         Ok(library_dto(
             inner.host.library(),
@@ -653,9 +696,11 @@ impl Shell {
     /// The mode the ride started in and its source are written to the ride
     /// header once, at start, and the same start mode is written to the store
     /// as the mode memory at that moment (WKT-17: written at Start, not at
-    /// ride end and never by a mid-workout switch). An unknown word is refused
-    /// before anything is written and leaves the selection in place for a
-    /// retry.
+    /// ride end and never by a mid-workout switch). The workout that starts is
+    /// also recorded as the **last workout ridden** (WKT-20, §8.6, BE-24), the
+    /// fallback the chooser pre-selects when nothing is planned for today. An
+    /// unknown word is refused before anything is written and leaves the
+    /// selection in place for a retry.
     pub fn go(&self, control_mode: Option<&str>) -> Result<SessionStateDto, ErrorDto> {
         let requested = match control_mode {
             Some(word) => Some(ControlMode::parse(word).ok_or_else(|| {
@@ -692,6 +737,14 @@ impl Shell {
                     .set_control_mode(start_mode)
                     .map_err(|error| to_error(&error))?;
                 *settings = stored;
+            }
+            // WKT-20, §8.6: the workout that just started is the last workout
+            // ridden, written once at Start — before the first ride tick — so
+            // the next chooser falls back to it when nothing is planned for
+            // today. A free ride has no workout id and never writes it.
+            if let Some(workout_id) = snapshot.workout_id.clone() {
+                record_last_ridden(&mut runtime.log, &workout_id)
+                    .map_err(|error| to_error(&error))?;
             }
             *ride_active = true;
             session_state(&snapshot)
@@ -892,6 +945,11 @@ impl Shell {
         inner.last_finished = Some(finished);
         inner.ride_active = false;
         inner.rebuild_host();
+        // WKT-20, §8.6: back at Idle, the chooser pre-selects today's first
+        // planned entry, else the last workout ridden (the one that just
+        // ended), else the first template.
+        let today = inner.today()?;
+        inner.refresh_preselection(&today)?;
         let idle = {
             let ShellInner { runtime, host, .. } = &mut *inner;
             let mut ports = session_ports(runtime);

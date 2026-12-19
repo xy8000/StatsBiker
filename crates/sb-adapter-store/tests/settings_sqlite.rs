@@ -133,7 +133,7 @@ fn the_migration_runner_is_idempotent_on_an_already_migrated_file() {
             .unwrap();
     }
 
-    // Opening twice more sees user_version = 9 and applies no migration again.
+    // Opening twice more sees user_version = 11 and applies no migration again.
     for _ in 0..2 {
         let store = SqliteStore::open(&path).unwrap();
         let settings = store.load().unwrap();
@@ -146,8 +146,8 @@ fn the_migration_runner_is_idempotent_on_an_already_migrated_file() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 10,
-        "migrations 1 to 10 are recorded in user_version"
+        version, 11,
+        "migrations 1 to 11 are recorded in user_version"
     );
     let rows: i64 = raw
         .query_row("SELECT COUNT(*) FROM settings", [], |row| row.get(0))
@@ -308,7 +308,7 @@ fn the_settings_table_has_typed_columns_and_no_json_blob() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 10);
+    assert_eq!(version, 11);
 }
 
 #[test]

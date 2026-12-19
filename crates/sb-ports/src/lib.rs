@@ -21,6 +21,7 @@
 pub mod clock;
 pub mod error;
 pub mod library;
+pub mod planned;
 pub mod remembered;
 pub mod ride_log;
 pub mod settings;
@@ -29,6 +30,7 @@ pub mod trainer;
 pub use clock::ClockPort;
 pub use error::PortError;
 pub use library::{LibraryLoad, LibrarySourcePort};
+pub use planned::{PlannedEntry, PlannedEntryPort};
 pub use remembered::{RememberedDevice, RememberedDevicesPort};
 pub use ride_log::{
     Committed, DeviceRole, EndedBy, Finalised, InterventionKind, RIDE_RECORD_SCHEMA_VERSION,

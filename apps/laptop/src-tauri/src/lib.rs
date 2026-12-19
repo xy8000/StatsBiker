@@ -27,7 +27,7 @@ pub use sb_ipc::{
     SessionStateDto, SummaryDto, WorkoutLibraryDto,
 };
 
-pub use clock::SystemClock;
+pub use clock::{SystemClock, local_date};
 pub use service::{Shell, TICK_PERIOD};
 pub use wire::{Runtime, wire};
 
