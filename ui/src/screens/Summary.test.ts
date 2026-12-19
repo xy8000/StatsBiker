@@ -581,6 +581,36 @@ describe("summary ride graph (UI-16, WKT-23, style-guide §13)", () => {
     expect(screen.querySelectorAll(".sb-screen-summary__stat")).toHaveLength(6);
   });
 
+  it("resizes the plot when its container reports a new width through ResizeObserver", async () => {
+    const callbacks: Array<() => void> = [];
+    class StubResizeObserver {
+      constructor(callback: () => void) {
+        callbacks.push(callback);
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    vi.stubGlobal("ResizeObserver", StubResizeObserver);
+    try {
+      const screen = await renderDto(fixtureDto());
+      const plot = plots[0];
+      const observer = callbacks[0];
+      if (plot === undefined || observer === undefined) {
+        throw new Error("missing plot or observer");
+      }
+      Object.defineProperty(plot.target, "clientWidth", { configurable: true, value: 360 });
+      observer();
+      expect(plot.setSize).toHaveBeenCalledWith(360, SUMMARY_GRAPH_HEIGHT);
+      Object.defineProperty(plot.target, "clientWidth", { configurable: true, value: 0 });
+      observer();
+      expect(plot.setSize).toHaveBeenCalledTimes(1);
+      expect(screen.querySelector(".sb-screen-summary__plot")).not.toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("destroys the plot on re-render and when the screen leaves the DOM", async () => {
     const screen = await renderDto(fixtureDto());
     expect(plots).toHaveLength(1);
@@ -834,6 +864,32 @@ describe("phone overflow menu (UI-28, menu-overlay.md, DATA-05 entry)", () => {
     expect(exports).toEqual([
       { name: SUMMARY_ACTIONS.export, rideId: fixtureDto().rideId }
     ]);
+  });
+
+  it("opens the export flow as the phone bottom sheet from the ⋯ row and closes it on Cancel (UI-29)", async () => {
+    setTransport(createFixtureTransport("default"));
+    const { screen, own } = mountScreen();
+    await flush();
+
+    click(screen.querySelector(".sb-screen-summary__header > sb-menu-button"));
+    await flush();
+    click(screen.querySelector(".sb-menu__row"));
+    await flush();
+
+    expect(own.filter((action) => action.name === SUMMARY_ACTIONS.export)).toEqual([
+      { name: SUMMARY_ACTIONS.export, rideId: fixtureDto().rideId }
+    ]);
+    const flow = screen.querySelector("sb-export-flow");
+    expect(flow).not.toBeNull();
+    expect(flow?.getAttribute("data-layout")).toBe("sheet");
+    expect(flow?.querySelector(".sb-export-flow__contents")?.textContent).toBe(
+      "50:00 · 2,997 samples · 6 laps · FTP 225 W · HR max 185"
+    );
+    expect(flow?.querySelector(".sb-export-flow__submit")?.textContent).toBe("Export FIT");
+
+    click(flow?.querySelector(".sb-export-flow__header-cancel"));
+    await flush();
+    expect(screen.querySelector("sb-export-flow")).toBeNull();
   });
 
   it("closes on the scrim tap and on Escape without emitting export", async () => {
@@ -1678,6 +1734,15 @@ describe("wide L04 Summary (UI-21)", () => {
     const { screen: unfinished, routed: routedUnfinished, headerActions } =
       await renderWideDto(withDto({ finalised: false }));
     expect(headerActions[headerActions.length - 1]).toEqual(["", ""]);
+    const bareLinks: Array<[string, string]> = [];
+    const bare = document.createElement("sb-screen-summary") as ScreenSummary;
+    bare.setHeaderAction = vi.fn();
+    bare.setHeaderLink = (label, actionName) => bareLinks.push([label, actionName]);
+    bare.wide = true;
+    document.body.append(bare);
+    bare.dto = withDto({ finalised: false });
+    await flush();
+    expect(bareLinks[bareLinks.length - 1]).toEqual(["", ""]);
     unfinished.dispatchEvent(
       new CustomEvent("sb-action", { detail: { name: SUMMARY_ACTIONS.details }, bubbles: true })
     );

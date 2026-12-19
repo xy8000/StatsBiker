@@ -1,14 +1,15 @@
-// Stylesheet contract for the UI-24 phone tab bar and the placeholder screens
-// (Q27 = a): no colour literal, every var() resolves in the token set, no
-// width media query, no physical width property (inline-size only, NFR-63),
-// and the 56 px master height of the bar.
+// Stylesheet contract for the UI-24 phone tab bar (Q27 = a): no colour
+// literal, every var() resolves in the token set, no width media query, no
+// physical width property (inline-size only, NFR-63), and the 56 px master
+// height of the bar. (The shared placeholder stylesheet of UI-24 went with
+// UI-30, the card that filled the last placeholder route, `settings`.)
 
 import { describe, expect, it } from "vitest";
 import { colourLiterals, readCss, stripComments, unresolvedVars } from "./css-contract";
 
-const STYLESHEETS = ["src/lib/tabBar.css", "src/screens/placeholder.css"];
+const STYLESHEETS = ["src/lib/tabBar.css"];
 
-describe("tab bar and placeholder stylesheets (UI-24)", () => {
+describe("tab bar stylesheet (UI-24)", () => {
   for (const path of STYLESHEETS) {
     it(`${path} carries no colour literal and every var() resolves`, () => {
       const css = stripComments(readCss(path));

@@ -1,0 +1,69 @@
+/* cmp / segmented-3 -> SegmentedControlThree
+ *
+ * Master 358 x 40, three equal segments (119 / 119 / 120 in the record): the
+ * track is color.bg.surface with a 1 px color.border.subtle outline and
+ * radius 8, the active segment fills color.accent.brand with the
+ * color.accent.on-brand label (12/600, type.label), the idle segments stay
+ * transparent with the color.text.secondary label. Fluid width: 358 is the
+ * master's column, a screen stretches the control to its own column.
+ *
+ * The height follows the active density like the action buttons (NFR-63:
+ * 56 px workout, 40 px pointer analysis) and the analysis 40 px track reaches
+ * the 44 px hit-target floor through the clickable pseudo-element.
+ *
+ * The focus ring is the global :focus-visible rule in base.css.
+ */
+
+.sb-segmented-control-three {
+  display: inline-flex;
+  align-items: stretch;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--density-control-height);
+  padding: 0;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-surface);
+  overflow: hidden;
+}
+
+.sb-segmented-control-three__option {
+  position: relative;
+  display: inline-flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 0;
+  padding-inline: var(--space-2);
+  background-color: transparent;
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color var(--motion-fast) var(--easing-standard),
+    color var(--motion-fast) var(--easing-standard);
+}
+
+/* NFR-63 hit-target floor: the 40 px analysis track reaches the 44 px minimum
+ * through the clickable pseudo-element; in workout density the track is
+ * already 56 px and the expansion is 0. */
+.sb-segmented-control-three__option::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  inset-block: calc((var(--density-control-height) - var(--density-target-min)) / 2);
+}
+
+.sb-segmented-control-three__option-active {
+  background-color: var(--color-accent-brand);
+  color: var(--color-accent-on-brand);
+}
+
+.sb-segmented-control-three__label {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}

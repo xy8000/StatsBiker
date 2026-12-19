@@ -118,6 +118,7 @@ import {
 import { MENU_CLOSE_ACTION, SbMenu } from "../lib/menu";
 import { ZoneProgressBar, type ZoneSegmentInput } from "../ride/ZoneProgressBar";
 import { RideGraph, type LiveSample } from "../ride/RideGraph";
+import { EXPORT_FLOW_ACTIONS, ExportFlow } from "./ExportFlow";
 import {
   createPlot,
   plotTheme,
@@ -647,6 +648,7 @@ export class ScreenSummary extends SbElement {
   #historical = false;
   #rideId = "";
   #menuOpen = false;
+  #exportFlow: ExportFlow | null = null;
 
   /** Called when the error state's Retry action is pressed (set by mount). */
   retry: (() => void) | null = null;
@@ -743,6 +745,11 @@ export class ScreenSummary extends SbElement {
     this.setAttribute("data-mode", this.#historical ? "historical" : "live");
     const parts = this.ensureParts();
     this.applyLayout(parts);
+    // The export flow's fixed overlay stays a child of the screen across a
+    // layout switch (applyLayout replaces the screen's children).
+    if (this.#exportFlow !== null && this.#exportFlow.parentElement !== this) {
+      this.append(this.#exportFlow);
+    }
 
     if (this.#error !== null) {
       this.disposePlot();
@@ -1351,6 +1358,15 @@ export class ScreenSummary extends SbElement {
     return this.#parts;
   }
 
+  private openExportFlow(rideId: string): void {
+    if (this.#exportFlow !== null) return;
+    const flow = document.createElement("sb-export-flow") as ExportFlow;
+    flow.classList.add("sb-screen-summary__export-flow");
+    flow.applyProps({ rideId, layout: "sheet" });
+    this.#exportFlow = flow;
+    this.append(flow);
+  }
+
   private readonly onAction = (event: Event): void => {
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== "object" || detail === null) return;
@@ -1387,8 +1403,14 @@ export class ScreenSummary extends SbElement {
         this.#menuOpen = false;
         this.requestRender();
         this.emit("sb-action", { name: SUMMARY_ACTIONS.export, rideId });
+        // The export flow (UI-29, DSN-11): the shared surface as the phone's
+        // bottom sheet over 05 Summary.
+        this.openExportFlow(rideId);
         break;
       }
+      case EXPORT_FLOW_ACTIONS.close:
+        this.#exportFlow = null;
+        break;
       case SUMMARY_ACTIONS.backControl:
         // Historical mode's one control (UI-28): back to 13 History. The
         // routed re-emit is the only `back` that reaches the shell.

@@ -94,6 +94,7 @@ describe("SbMenu", () => {
     ];
     el.label = "Ride actions";
     await flush();
+    expect(el.label).toBe("Ride actions");
     expect(el.querySelectorAll(".sb-menu__row")).toHaveLength(2);
     expect(el.querySelector(".sb-menu__card")?.getAttribute("aria-label")).toBe("Ride actions");
 

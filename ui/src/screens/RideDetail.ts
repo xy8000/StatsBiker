@@ -58,6 +58,7 @@ import { ButtonSecondary } from "../components/ButtonSecondary";
 import { DialogDanger } from "../components/DialogDanger";
 import { DialogShell } from "../components/DialogShell";
 import { EmptyState } from "../components/EmptyState";
+import { hrBandBpmRange, hrBandPercentRange } from "../components/HrZoneRow";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { SectionLabel } from "../components/SectionLabel";
 import { t, type StringKey } from "../copy/strings";
@@ -79,6 +80,7 @@ import {
   formatWatts
 } from "../lib/format";
 import { RideGraph } from "../ride/RideGraph";
+import { EXPORT_FLOW_ACTIONS, ExportFlow } from "./ExportFlow";
 import { formatHistoryWideDate } from "./History";
 import {
   deviceChipLabel,
@@ -247,16 +249,16 @@ export function formatRideDetailSources(rideId: string, mergedFrom: readonly str
   ].join(dot);
 }
 
-/** One HR band's percent label: `50–60 %` (from the DTO's own bounds). */
+/** Both HR-band formatters live in the HrZoneRow contract module (UI-30,
+ * Q35 = b): Settings' five band rows and L11's HR-zone time block print the
+ * same band definition, so the labels come from one place. */
 export function hrZoneBandLabel(zone: HrZoneTimeDto): string {
-  const dash = t("screens.rideDetail.hrZones.enDash");
-  return `${zone.lowPercent}${dash}${zone.highPercent}${t("screens.rideDetail.hrZones.percentSuffix")}`;
+  return hrBandPercentRange(zone.lowPercent, zone.highPercent);
 }
 
 /** One HR band's bpm range: `93–111 bpm`. */
 export function hrZoneBpmRange(zone: HrZoneTimeDto): string {
-  const dash = t("screens.rideDetail.hrZones.enDash");
-  return `${zone.lowBpm}${dash}${zone.highBpm}${t("screens.rideDetail.hrZones.bpmSuffix")}`;
+  return hrBandBpmRange(zone.lowBpm, zone.highBpm);
 }
 
 /** One HR band's stored time as the block prints it: `mm:ss`. */
@@ -300,6 +302,7 @@ export class ScreenRideDetail extends SbElement {
   #deleteError: string | null = null;
   #mergedFrom: readonly string[] = [];
   #requestedRideId = "";
+  #exportFlow: ExportFlow | null = null;
 
   /** Called when the error state's Retry action is pressed (set by mount). */
   retry: (() => void) | null = null;
@@ -695,6 +698,15 @@ export class ScreenRideDetail extends SbElement {
     );
   }
 
+  private openExportFlow(rideId: string): void {
+    if (this.#exportFlow !== null) return;
+    const flow = document.createElement("sb-export-flow") as ExportFlow;
+    flow.classList.add("sb-screen-ride-detail__export-flow");
+    flow.applyProps({ rideId, layout: "dialog" });
+    this.#exportFlow = flow;
+    this.append(flow);
+  }
+
   private readonly onAction = (event: Event): void => {
     // Our own re-emits bubble back to the host; ignore them so the screen
     // never answers itself.
@@ -707,8 +719,13 @@ export class ScreenRideDetail extends SbElement {
         const rideId = this.#dto?.rideId ?? "";
         if (rideId === "") break;
         this.emit("sb-action", { name: RIDE_DETAIL_ACTIONS.export, rideId });
+        // The export flow (UI-29, DSN-11): the shared dialog over the detail.
+        this.openExportFlow(rideId);
         break;
       }
+      case EXPORT_FLOW_ACTIONS.close:
+        this.#exportFlow = null;
+        break;
       case RIDE_DETAIL_ACTIONS.deleteConfirm:
         this.confirmDelete();
         break;
