@@ -94,6 +94,9 @@ jobs:
           python3 scripts/export-openproject.py --check
           python3 scripts/export-openproject.py --self-test
 
+      - name: OpenProject progress sync self-test — §4 coverage table parses (no network)
+        run: python3 scripts/sync_openproject_progress.py --self-test
+
       - name: Desktop build config — frontendDist, dev loop, shell job, one bundle path (BE-28)
         run: |
           python3 scripts/check-desktop-build.py
