@@ -19,6 +19,7 @@ pub mod date;
 pub mod device;
 pub mod error;
 pub mod execution;
+pub mod export;
 pub mod fault;
 pub mod gap;
 pub mod hr_zone;
@@ -46,6 +47,9 @@ pub use execution::{
     BOUNDARY_WRITE_BOUND_MS, BlockCursor, CadenceWindow, ErgPolicy, RampPolicy, ResumedExecution,
     SMOOTHING_WINDOWS_S, SmoothingPolicy, advance_block, block_elapsed_ms, momentary_target,
     resume_execution,
+};
+pub use export::{
+    ExportLap, ExportModel, ExportPoint, ExportRow, ExportSnapshot, SourceChange, ride_export,
 };
 pub use fault::{
     AUTO_ACK_DEADLINE_MS, FaultContext, FaultDetection, FaultEvent, FaultMonitor, FaultResolution,
