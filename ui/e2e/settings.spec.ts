@@ -3,17 +3,19 @@
 //
 // Runs over the BUILT ui/dist through the `?route=settings&fixture=default`
 // harness (the fixture store is a fresh one: `maxHrBpm: null`, no bands):
-//   - compact at 390 px: the athlete block (read-only FTP row with the
-//     `defaults to 200 W` label, the boundary caption, the scale and control
-//     mode read-outs), `not set` max HR, no band row and the enabled
-//     `Estimate from age` action; no v0.4 settings row exists;
+//   - compact at 390 px: the athlete block (the edit-in-place FTP value with
+//     the `defaults to 200 W` label, the boundary caption, the scale and
+//     control mode read-outs), `not set` max HR, no band row and the enabled
+//     `Estimate from age` action; no v0.4 settings row exists; the version
+//     line closes the screen;
 //   - typing 185 and pressing Save calls `save_max_hr` (the fixture answer)
 //     and re-renders `185 bpm · measured` with the five neutral band rows;
 //   - estimating from age 34 calls `estimate_max_hr` and shows `estimated`
 //     with the ±10–12 bpm note;
 //   - wide at 1200 / 1440 / 1920 px: the L07 block inside the LaptopShell —
-//     the FTP stepper, the boundary caption and the five-row ZONE / % MAX HR /
-//     BPM table — and the same stored value on both compositions;
+//     the same edit-in-place FTP value, the boundary caption and the five-row
+//     ZONE / % MAX HR / BPM table — and the same stored value on both
+//     compositions;
 //   - the three NFR-63 conditions hold at every checked width.
 //
 // The six-width NFR-63 gate for this route also runs in e2e/smoke.spec.ts.
@@ -21,6 +23,7 @@
 // still carries no colour literal and no custom-property reference.
 
 import { expect, test, type Page } from "@playwright/test";
+import { APP_VERSION } from "../src/version.generated";
 import { collectLayoutViolations, formatViolations } from "./layout";
 
 const WIDE_WIDTHS = [1200, 1440, 1920] as const;
@@ -46,10 +49,12 @@ test("the compact Settings shows the fresh store: no max HR, no band row, Estima
   await expect(page.locator("sb-screen-header-phone h1")).toHaveText("Settings");
   const athlete = page.locator(".sb-screen-settings__athlete");
   await expect(athlete.locator("sb-section-label")).toHaveText("Athlete");
-  await expect(athlete.locator(".sb-pref-row__label").first()).toHaveText(
+  await expect(athlete.locator(".sb-screen-settings__ftp-label")).toHaveText(
     "FTP · defaults to 200 W"
   );
-  await expect(athlete.locator(".sb-pref-row__value").first()).toHaveText("200 W");
+  await expect(athlete.locator(".sb-screen-settings__ftp-value")).toHaveText("200 W");
+  await expect(athlete.locator(".sb-screen-settings__ftp-bounds")).toHaveText("150 – 300 W");
+  await expect(athlete.locator("sb-stepper")).toHaveCount(0);
   await expect(page.locator(".sb-screen-settings__boundary")).toHaveText(
     "Applies from the next segment boundary"
   );
@@ -77,8 +82,53 @@ test("the compact Settings shows the fresh store: no max HR, no band row, Estima
     expect(text).not.toContain(word);
   }
 
+  // The version line closes the Settings screen (not a shell footer).
+  const footer = page.locator(".sb-screen-settings__footer");
+  await expect(footer).toHaveText(`StatsBiker Version ${APP_VERSION}`);
+  await expect(page.locator(".sb-app-shell__footer")).toHaveCount(0);
+
   const violations = await collectLayoutViolations(page);
   expect(violations, formatViolations("Settings compact at 390", violations)).toEqual([]);
+});
+
+test("the FTP value is clickable, accepts a typed wattage and saves through save_settings", async ({
+  page
+}) => {
+  await openSettings(page, 390);
+  const value = page.locator(".sb-screen-settings__ftp-value");
+  const input = page.locator(".sb-screen-settings__ftp-input");
+
+  await value.click();
+  await expect(input).toBeVisible();
+  await expect(input).toHaveValue("200");
+  await expect(value).toBeHidden();
+
+  // Out-of-bounds text shows the inline message and sends nothing.
+  await input.fill("999");
+  await input.press("Enter");
+  await expect(page.locator(".sb-screen-settings__ftp-error")).toHaveText(
+    "Enter a whole number from 150 to 300 W."
+  );
+  await expect(input).toBeVisible();
+
+  // A valid whole watt goes through save_settings (fixture answer: 230 W).
+  await input.fill("235");
+  await input.press("Enter");
+  await expect(value).toBeVisible();
+  await expect(value).toHaveText("230 W");
+  await expect(page.locator(".sb-screen-settings__scale .sb-pref-row__value")).toHaveText(
+    "105 % · effective FTP 242 W"
+  );
+  await expect(page.locator(".sb-screen-settings__ftp-error")).toBeHidden();
+
+  // Escape closes a fresh edit without changing the stored value.
+  await value.click();
+  await input.fill("280");
+  await input.press("Escape");
+  await expect(value).toHaveText("230 W");
+
+  const violations = await collectLayoutViolations(page);
+  expect(violations, formatViolations("Settings FTP edit at 390", violations)).toEqual([]);
 });
 
 test("typing 185 and pressing Save renders 185 bpm measured with the five band rows", async ({
@@ -130,7 +180,7 @@ test("Estimate from age 34 renders 186 bpm estimated with the deviation note", a
   expect(violations, formatViolations("Settings estimated at 390", violations)).toEqual([]);
 });
 
-test("the wide L07 Settings carries the FTP stepper and the five-row band table", async ({
+test("the wide L07 Settings carries the edit-in-place FTP and the five-row band table", async ({
   page
 }) => {
   await openSettings(page, 1440);
@@ -138,9 +188,11 @@ test("the wide L07 Settings carries the FTP stepper and the five-row band table"
   await expect(page.locator("sb-laptop-shell sb-screen-settings")).toBeVisible();
   await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Settings");
 
-  const stepper = page.locator(".sb-screen-settings__ftp sb-stepper");
-  await expect(stepper.locator(".sb-stepper__label")).toHaveText("FTP · defaults to 200 W");
-  await expect(stepper.locator(".sb-stepper__value")).toHaveText("200");
+  await expect(page.locator(".sb-screen-settings__ftp-label")).toHaveText(
+    "FTP · defaults to 200 W"
+  );
+  await expect(page.locator(".sb-screen-settings__ftp-value")).toHaveText("200 W");
+  await expect(page.locator(".sb-screen-settings__ftp sb-stepper")).toHaveCount(0);
   await expect(page.locator(".sb-screen-settings__boundary")).toHaveText(
     "Applies from the next segment boundary"
   );

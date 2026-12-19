@@ -68,7 +68,6 @@ import type { RouteName, Screen, ScreenContext } from "./screens/screen";
 import * as Settings from "./screens/Settings";
 import * as Summary from "./screens/Summary";
 import * as Workout from "./screens/Workout";
-import { APP_VERSION } from "./version.generated";
 
 /**
  * The route table: each route and its static back edge. `settings` has no
@@ -225,7 +224,6 @@ export function backRouteOf(route: string): RouteName | null {
 interface ShellParts {
   screenHost: HTMLElement;
   errorView: EmptyState;
-  footer: HTMLElement;
 }
 
 export class SbAppShell extends SbElement {
@@ -512,17 +510,18 @@ export class SbAppShell extends SbElement {
   }
 
   /**
-   * Compact/medium: the screen host, error view and footer stack directly in
-   * the shell (UI-06). Wide (≥ 1200 px and a wide route): they move into the
+   * Compact/medium: the screen host and error view stack directly in the
+   * shell (UI-06). Wide (≥ 1200 px and a wide route): they move into the
    * content slot of the LaptopShell (nav rail + ScreenHeader + content) — or,
    * on a full-bleed ride route (L03, UI-20), the screen host fills the shell
-   * alone.
+   * alone. The version line lives at the bottom of the Settings screen
+   * (v0.1.3), not in a shell footer.
    */
   private applyLayout(wide: boolean, parts: ShellParts): void {
     if (wide) {
       const route: RouteName = isRoute(this.#route) ? this.#route : "home";
       if (WIDE_FULL_BLEED_ROUTES.includes(route)) {
-        if (this.firstElementChild !== parts.screenHost || parts.footer.parentElement !== null) {
+        if (this.firstElementChild !== parts.screenHost) {
           this.replaceChildren(parts.screenHost, parts.errorView);
         }
         return;
@@ -542,11 +541,10 @@ export class SbAppShell extends SbElement {
       const slot = laptop.contentSlot;
       if (parts.screenHost.parentElement !== slot) slot.append(parts.screenHost);
       if (parts.errorView.parentElement !== slot) slot.append(parts.errorView);
-      if (parts.footer.parentElement !== slot) slot.append(parts.footer);
       return;
     }
-    if (parts.screenHost.parentElement !== this || parts.footer.parentElement !== this) {
-      this.replaceChildren(parts.screenHost, parts.errorView, parts.footer);
+    if (parts.screenHost.parentElement !== this) {
+      this.replaceChildren(parts.screenHost, parts.errorView);
     }
   }
 
@@ -570,30 +568,9 @@ export class SbAppShell extends SbElement {
     const errorView = document.createElement("sb-empty-state") as EmptyState;
     errorView.classList.add("sb-app-shell__error");
     errorView.hidden = true;
-    const footer = this.#buildFooter();
-    this.replaceChildren(screenHost, errorView, footer);
-    this.#parts = { screenHost, errorView, footer };
+    this.replaceChildren(screenHost, errorView);
+    this.#parts = { screenHost, errorView };
     return this.#parts;
-  }
-
-  /**
-   * The shell footer: the app name and the version the build was cut from.
-   * The version is never a literal here — `APP_VERSION` is exported from the
-   * one version source (the root Cargo.toml `[workspace.package] version`) by
-   * scripts/export-version.py, so the footer shows exactly the number the
-   * release tag v<version> names.
-   */
-  #buildFooter(): HTMLElement {
-    const footer = document.createElement("footer");
-    footer.className = "sb-app-shell__footer";
-    const name = document.createElement("span");
-    name.className = "sb-app-shell__name";
-    name.textContent = t("app.name");
-    const version = document.createElement("span");
-    version.className = "sb-app-shell__version";
-    version.textContent = `${t("app.footer.version")} ${APP_VERSION}`;
-    footer.append(name, version);
-    return footer;
   }
 
   #syncScreen(wide: boolean): void {

@@ -4,14 +4,13 @@
 // The minimal v0.2 `settings` route on both compositions — ONLY the athlete
 // block (no permissions, signals, sync, backup or restore rows: v0.4, Q28):
 //
-//   - `Athlete` (SectionLabel): the FTP control, the boundary caption
-//     `Applies from the next segment boundary` (DSN-08 decision 4), and the
-//     stored scale / effective FTP and remembered control-mode read-outs.
-//     Compact draws the FTP as the read-only `PrefRow` (the laptop check L02
-//     is the one edit surface, PLT-15 / UI-19); wide draws the contract
-//     `Stepper` and writes through `save_settings` exactly like L02 does
-//     (one step = one patch, the answer re-renders `ftpW` / `ftpIsDefault` /
-//     `effectiveFtpW`, a failed save falls back to the stored value);
+//   - `Athlete` (SectionLabel): the edit-in-place FTP control (the value is a
+//     button; a click opens the numeric field, Enter / blur saves through
+//     `save_settings` exactly like L02 does — one patch, the answer
+//     re-renders `ftpW` / `ftpIsDefault` / `effectiveFtpW`, a failed save
+//     falls back to the stored value), the boundary caption `Applies from the
+//     next segment boundary` (DSN-08 decision 4), and the stored scale /
+//     effective FTP and remembered control-mode read-outs;
 //   - `Max heart rate`: no default (ANA-12) — `not set` while `maxHrBpm` is
 //     null. A typed measured value (number field + `Save`) calls
 //     `save_max_hr { bpm }`; `Estimate from age` (age field + action) calls
@@ -58,6 +57,17 @@
 // `athlete_settings` + `retention_state` once; `update(dto)` accepts an
 // AthleteSettingsDto the shell or a test delivers; `unmount()` drops the
 // element and ignores a late answer.
+//
+// v0.1.3 redesign (operator report): the four settings blocks are cards of
+// one shape (`.sb-screen-settings__card`: bg.surface, 1 px border.subtle,
+// radius.md, space-4 padding, one SectionLabel each), the wide composition
+// lays the cards out in a two-column grid under the full 1152 column, the FTP
+// value is one edit-in-place control on both compositions (click the value,
+// type a whole watt inside 150–300 W, Enter / blur saves, Escape cancels —
+// the wide Stepper and the compact read-only PrefRow are gone), and the
+// version line `StatsBiker Version <version>` closes the bottom of the screen
+// (moved out of the app shell footer so the version appears once, where the
+// 09 Settings frame draws it).
 
 import "./Settings.css";
 import { ButtonPrimary } from "../components/ButtonPrimary";
@@ -74,7 +84,6 @@ import {
 import { PrefRow } from "../components/PrefRow";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { SectionLabel } from "../components/SectionLabel";
-import { Stepper } from "../components/Stepper";
 import { t } from "../copy/strings";
 import {
   athleteSettings,
@@ -100,13 +109,11 @@ import {
   formatPercent,
   formatWatts
 } from "../lib/format";
-import { FTP_STEP_W } from "./PreRideCheck";
+import { APP_VERSION } from "../version.generated";
 import type { ScreenContext } from "./screen";
 
 /** The sb-action names the settings screen handles (and the shell may observe). */
 export const SETTINGS_ACTIONS = {
-  ftpDecrease: "ftpDecrease",
-  ftpIncrease: "ftpIncrease",
   saveMaxHr: "saveMaxHr",
   estimateMaxHr: "estimateMaxHr",
   applyRetention: "applyRetention",
@@ -227,10 +234,6 @@ export function maxHrValue(dto: Pick<AthleteSettingsDto, "maxHrBpm">): string {
   return bpm === null ? t("screens.settings.athlete.maxHr.notSet") : formatHeartRate(bpm);
 }
 
-function clampValue(value: number, min: number, max: number): number {
-  return Math.min(max, Math.max(min, value));
-}
-
 /** A whole-number entry (digits only) from a text/number field, else null. */
 function wholeNumber(value: string): number | null {
   const text = value.trim();
@@ -239,20 +242,35 @@ function wholeNumber(value: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+/**
+ * The typed FTP value: a whole watt inside the sb-domain bounds
+ * (`FTP_MIN_W` … `FTP_MAX_W`), else null (inline error, no command).
+ */
+export function parseFtpW(value: string): number | null {
+  const ftpW = wholeNumber(value);
+  if (ftpW === null || ftpW < FTP_MIN_W || ftpW > FTP_MAX_W) return null;
+  return ftpW;
+}
+
 interface SettingsParts {
   header: ScreenHeaderPhone;
   body: HTMLDivElement;
+  sections: HTMLDivElement;
+  footer: HTMLElement;
   athlete: HTMLElement;
   athleteLabel: SectionLabel;
   ftpSlot: HTMLDivElement;
-  ftpRow: PrefRow;
-  ftpStepper: Stepper;
+  ftpLabel: HTMLSpanElement;
+  ftpValue: HTMLButtonElement;
+  ftpInput: HTMLInputElement;
+  ftpBounds: HTMLSpanElement;
+  ftpError: HTMLParagraphElement;
   boundary: HTMLParagraphElement;
   scaleRow: PrefRow;
   modeRow: PrefRow;
   saveError: HTMLParagraphElement;
   maxHr: HTMLElement;
-  maxHrLabel: HTMLParagraphElement;
+  maxHrLabel: SectionLabel;
   maxHrValue: HTMLParagraphElement;
   maxHrNumber: HTMLSpanElement;
   maxHrUnit: HTMLSpanElement;
@@ -296,6 +314,8 @@ export class ScreenSettings extends SbElement {
   #appliedWide: boolean | null = null;
   #pendingFtp: number | null = null;
   #saveError: ErrorDto | null = null;
+  #ftpEditing = false;
+  #ftpError: string | null = null;
   #saveToken = 0;
   #entryError: string | null = null;
   #entryToken = 0;
@@ -336,6 +356,8 @@ export class ScreenSettings extends SbElement {
     this.#saveToken += 1;
     this.#pendingFtp = null;
     this.#saveError = null;
+    this.#ftpEditing = false;
+    this.#ftpError = null;
     this.#entryError = null;
     this.requestRender();
   }
@@ -406,6 +428,16 @@ export class ScreenSettings extends SbElement {
     return this.#saveError;
   }
 
+  /** True while the FTP value is open for direct typing. */
+  get ftpEditing(): boolean {
+    return this.#ftpEditing;
+  }
+
+  /** The inline message of the last FTP entry, or null. */
+  get ftpEntryError(): string | null {
+    return this.#ftpError;
+  }
+
   /** The inline message of the last max-HR entry, or null. */
   get entryError(): string | null {
     return this.#entryError;
@@ -449,20 +481,17 @@ export class ScreenSettings extends SbElement {
     parts.header.applyProps({ title: t("screens.settings.title"), back: true });
 
     const wattUnit = t("components.stepper.unit");
-    parts.ftpRow.applyProps({ label: ftpLabel(dto), value: formatWatts(dto.ftpW) });
-    parts.ftpStepper.applyProps({
-      label: ftpLabel(dto),
-      value: this.#pendingFtp ?? dto.ftpW,
-      unit: wattUnit,
-      bounds: `${FTP_MIN_W} – ${FTP_MAX_W} ${wattUnit}`,
-      min: FTP_MIN_W,
-      max: FTP_MAX_W,
-      step: FTP_STEP_W,
-      decreaseName: SETTINGS_ACTIONS.ftpDecrease,
-      increaseName: SETTINGS_ACTIONS.ftpIncrease
-    });
-    const ftpControl: HTMLElement = wide ? parts.ftpStepper : parts.ftpRow;
-    if (parts.ftpSlot.firstElementChild !== ftpControl) parts.ftpSlot.replaceChildren(ftpControl);
+    parts.ftpLabel.textContent = ftpLabel(dto);
+    const shownFtp = this.#pendingFtp ?? dto.ftpW;
+    parts.ftpValue.textContent = formatWatts(shownFtp);
+    parts.ftpValue.setAttribute("aria-label", t("screens.settings.athlete.ftpEdit"));
+    parts.ftpValue.hidden = this.#ftpEditing;
+    const ftpInputWasHidden = parts.ftpInput.hidden;
+    parts.ftpInput.hidden = !this.#ftpEditing;
+    if (this.#ftpEditing && ftpInputWasHidden) parts.ftpInput.value = String(shownFtp);
+    parts.ftpBounds.textContent = `${FTP_MIN_W} – ${FTP_MAX_W} ${wattUnit}`;
+    parts.ftpError.hidden = this.#ftpError === null;
+    parts.ftpError.textContent = this.#ftpError ?? "";
 
     parts.boundary.textContent = t("screens.settings.athlete.boundary");
     parts.scaleRow.applyProps({
@@ -481,7 +510,7 @@ export class ScreenSettings extends SbElement {
 
     // ---- max heart rate (no default: `not set` until entered) ---------------
     const bpm = finiteBpm(dto.maxHrBpm);
-    parts.maxHrLabel.textContent = t("screens.settings.athlete.maxHr.label");
+    parts.maxHrLabel.applyProps({ label: t("screens.settings.athlete.maxHr.label") });
     parts.maxHrValue.setAttribute("data-state", bpm === null ? "unset" : "set");
     parts.maxHrNumber.textContent =
       bpm === null ? t("screens.settings.athlete.maxHr.notSet") : formatMetricValue(bpm);
@@ -712,10 +741,12 @@ export class ScreenSettings extends SbElement {
 
     const body = document.createElement("div");
     body.className = "sb-screen-settings__body";
+    const sections = document.createElement("div");
+    sections.className = "sb-screen-settings__sections";
 
     // ---- athlete block ------------------------------------------------------
     const athlete = document.createElement("section");
-    athlete.className = "sb-screen-settings__athlete";
+    athlete.className = "sb-screen-settings__card sb-screen-settings__athlete";
 
     const athleteLabel = document.createElement("sb-section-label") as SectionLabel;
     athleteLabel.applyProps({ label: t("screens.settings.athlete.section") });
@@ -723,12 +754,40 @@ export class ScreenSettings extends SbElement {
     const ftpSlot = document.createElement("div");
     ftpSlot.className = "sb-screen-settings__ftp";
 
-    const ftpRow = document.createElement("sb-pref-row") as PrefRow;
-    ftpRow.classList.add("sb-screen-settings__ftp-row");
+    const ftpLabel = document.createElement("span");
+    ftpLabel.className = "sb-screen-settings__ftp-label";
 
-    const ftpStepper = document.createElement("sb-stepper") as Stepper;
-    ftpStepper.classList.add("sb-screen-settings__ftp-stepper");
-    ftpSlot.append(ftpRow);
+    const ftpControl = document.createElement("div");
+    ftpControl.className = "sb-screen-settings__ftp-control";
+
+    const ftpValue = document.createElement("button");
+    ftpValue.type = "button";
+    ftpValue.className = "sb-screen-settings__ftp-value";
+
+    const ftpInput = document.createElement("input");
+    ftpInput.className = "sb-screen-settings__ftp-input";
+    ftpInput.type = "number";
+    ftpInput.inputMode = "numeric";
+    ftpInput.min = String(FTP_MIN_W);
+    ftpInput.max = String(FTP_MAX_W);
+    ftpInput.step = "1";
+    ftpInput.autocomplete = "off";
+    ftpInput.hidden = true;
+    ftpInput.setAttribute("aria-label", t("screens.settings.athlete.ftpAria"));
+    ftpInput.addEventListener("keydown", this.onFtpKey);
+    ftpInput.addEventListener("blur", this.onFtpBlur);
+
+    const ftpBounds = document.createElement("span");
+    ftpBounds.className = "sb-screen-settings__ftp-bounds";
+
+    ftpControl.append(ftpValue, ftpInput, ftpBounds);
+
+    const ftpError = document.createElement("p");
+    ftpError.className = "sb-screen-settings__ftp-error";
+    ftpError.setAttribute("role", "alert");
+    ftpError.hidden = true;
+
+    ftpSlot.append(ftpLabel, ftpControl, ftpError);
 
     const boundary = document.createElement("p");
     boundary.className = "sb-screen-settings__boundary";
@@ -747,10 +806,10 @@ export class ScreenSettings extends SbElement {
 
     // ---- max heart rate ------------------------------------------------------
     const maxHr = document.createElement("section");
-    maxHr.className = "sb-screen-settings__max-hr";
+    maxHr.className = "sb-screen-settings__card sb-screen-settings__max-hr";
 
-    const maxHrLabel = document.createElement("p");
-    maxHrLabel.className = "sb-screen-settings__maxhr-label";
+    const maxHrLabel = document.createElement("sb-section-label") as SectionLabel;
+    maxHrLabel.applyProps({ label: t("screens.settings.athlete.maxHr.label") });
 
     const maxHrValue = document.createElement("p");
     maxHrValue.className = "sb-screen-settings__maxhr-value";
@@ -828,7 +887,7 @@ export class ScreenSettings extends SbElement {
 
     // ---- heart-rate zones ----------------------------------------------------
     const zones = document.createElement("section");
-    zones.className = "sb-screen-settings__zones";
+    zones.className = "sb-screen-settings__card sb-screen-settings__zones";
 
     const zonesLabel = document.createElement("sb-section-label") as SectionLabel;
     zonesLabel.applyProps({ label: t("screens.settings.athlete.zones.section") });
@@ -844,7 +903,7 @@ export class ScreenSettings extends SbElement {
 
     // ---- privacy & data: retention (UI-31) -----------------------------------
     const privacy = document.createElement("section");
-    privacy.className = "sb-screen-settings__privacy";
+    privacy.className = "sb-screen-settings__card sb-screen-settings__privacy";
 
     const privacyLabel = document.createElement("sb-section-label") as SectionLabel;
     privacyLabel.applyProps({ label: t("screens.settings.privacy.section") });
@@ -926,7 +985,18 @@ export class ScreenSettings extends SbElement {
     deleteError.hidden = true;
     deleteShell.cardSlot.append(deleteDialog, deleteError);
 
-    body.append(athlete, maxHr, zones, privacy);
+    const footer = document.createElement("footer");
+    footer.className = "sb-screen-settings__footer";
+    const appName = document.createElement("span");
+    appName.className = "sb-screen-settings__app-name";
+    appName.textContent = t("app.name");
+    const version = document.createElement("span");
+    version.className = "sb-screen-settings__version";
+    version.textContent = `${t("app.footer.version")} ${APP_VERSION}`;
+    footer.append(appName, document.createTextNode(" "), version);
+
+    sections.append(athlete, maxHr, zones, privacy);
+    body.append(sections, footer);
 
     const errorView = document.createElement("sb-empty-state") as EmptyState;
     errorView.classList.add("sb-screen-settings__error");
@@ -936,11 +1006,16 @@ export class ScreenSettings extends SbElement {
     this.#parts = {
       header,
       body,
+      sections,
+      footer,
       athlete,
       athleteLabel,
       ftpSlot,
-      ftpRow,
-      ftpStepper,
+      ftpLabel,
+      ftpValue,
+      ftpInput,
+      ftpBounds,
+      ftpError,
       boundary,
       scaleRow,
       modeRow,
@@ -1018,17 +1093,69 @@ export class ScreenSettings extends SbElement {
     );
   }
 
-  private changeFtp(delta: number): void {
+  /** Open the FTP value for direct typing (edit-in-place). */
+  private beginFtpEdit(): void {
+    if (this.#dto === null) return;
+    this.#ftpEditing = true;
+    this.#ftpError = null;
+    this.requestRender();
+    queueMicrotask(() => {
+      const input = this.#parts?.ftpInput;
+      if (input === undefined || input.hidden) return;
+      input.focus();
+      input.select();
+    });
+  }
+
+  /** Escape or a fresh read closes the editor without a command. */
+  private cancelFtpEdit(): void {
+    if (!this.#ftpEditing) return;
+    this.#ftpEditing = false;
+    this.#ftpError = null;
+    this.requestRender();
+  }
+
+  /**
+   * Enter / blur commits the typed FTP: a whole watt inside the bounds goes
+   * through `save_settings { ftpW }`; anything else stays open with the inline
+   * message and sends nothing (the max-HR entries' rule).
+   */
+  private commitFtpEdit(): void {
+    if (!this.#ftpEditing) return;
     const dto = this.#dto;
-    if (dto === null || !this.wideMode) return;
-    const current = this.#pendingFtp ?? dto.ftpW;
-    const next = clampValue(current + delta, FTP_MIN_W, FTP_MAX_W);
-    if (next === current) return;
-    this.#pendingFtp = next;
+    const input = this.#parts?.ftpInput;
+    if (dto === null || input === undefined) return;
+    const ftpW = parseFtpW(input.value);
+    if (ftpW === null) {
+      this.#ftpError = t("screens.settings.athlete.ftpInvalid");
+      this.requestRender();
+      return;
+    }
+    this.#ftpEditing = false;
+    this.#ftpError = null;
+    if (ftpW === (this.#pendingFtp ?? dto.ftpW)) {
+      this.requestRender();
+      return;
+    }
+    this.#pendingFtp = ftpW;
     this.#saveError = null;
     this.requestRender();
-    this.saveFtp(next);
+    this.saveFtp(ftpW);
   }
+
+  private readonly onFtpKey = (event: KeyboardEvent): void => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      this.commitFtpEdit();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      this.cancelFtpEdit();
+    }
+  };
+
+  private readonly onFtpBlur = (): void => {
+    this.commitFtpEdit();
+  };
 
   /** The typed measured max HR: `save_max_hr { bpm }` and re-render its answer. */
   private saveMeasured(): void {
@@ -1221,10 +1348,14 @@ export class ScreenSettings extends SbElement {
     );
   }
 
-  /** Clicking a policy row selects it (native `<button role="radio">`). */
+  /** Clicking the FTP value opens the editor; a policy row selects it. */
   private readonly onClick = (event: Event): void => {
     const target = event.target as Element | null;
     if (target === null || typeof target.closest !== "function") return;
+    if (target.closest(".sb-screen-settings__ftp-value") !== null) {
+      this.beginFtpEdit();
+      return;
+    }
     const row = target.closest<HTMLElement>(".sb-screen-settings__policy-row");
     if (row === null) return;
     const policy = row.getAttribute("data-policy");
@@ -1245,15 +1376,8 @@ export class ScreenSettings extends SbElement {
     const detail = (event as CustomEvent<unknown>).detail;
     if (typeof detail !== "object" || detail === null) return;
     const name = (detail as { name?: unknown }).name;
-    const delta = (detail as { delta?: unknown }).delta;
 
     switch (name) {
-      case SETTINGS_ACTIONS.ftpDecrease:
-        this.changeFtp(typeof delta === "number" && Number.isFinite(delta) ? delta : -FTP_STEP_W);
-        break;
-      case SETTINGS_ACTIONS.ftpIncrease:
-        this.changeFtp(typeof delta === "number" && Number.isFinite(delta) ? delta : FTP_STEP_W);
-        break;
       case SETTINGS_ACTIONS.saveMaxHr:
         this.saveMeasured();
         break;

@@ -41,10 +41,12 @@ import {
   retentionDialogTitle,
   retentionPolicyCaption,
   retentionPolicyLabel,
+  parseFtpW,
   scaleValue
 } from "./Settings";
 import * as Settings from "./Settings";
 import type { ScreenContext } from "./screen";
+import { APP_VERSION } from "../version.generated";
 
 const flush = async (turns = 40): Promise<void> => {
   for (let i = 0; i < turns; i += 1) await Promise.resolve();
@@ -188,6 +190,15 @@ describe("Settings formatting helpers", () => {
     expect(maxHrSourceWord("derived")).toBe("derived");
     expect(FTP_MIN_W).toBe(150);
     expect(FTP_MAX_W).toBe(300);
+    // The edit-in-place FTP entry: whole watts inside the sb-domain bounds.
+    expect(parseFtpW("200")).toBe(200);
+    expect(parseFtpW(" 150 ")).toBe(150);
+    expect(parseFtpW("300")).toBe(300);
+    expect(parseFtpW("149")).toBeNull();
+    expect(parseFtpW("301")).toBeNull();
+    expect(parseFtpW("200.5")).toBeNull();
+    expect(parseFtpW("")).toBeNull();
+    expect(parseFtpW("abc")).toBeNull();
   });
 });
 
@@ -211,12 +222,21 @@ describe("Settings read (fresh store: max HR not set)", () => {
       header?.querySelector<HTMLButtonElement>(".sb-screen-header-phone__action")?.hidden
     ).toBe(true);
 
-    // Athlete section: the read-only FTP row, the caption, scale and mode.
+    // Athlete section: the edit-in-place FTP control, the caption, scale and mode.
     expect(text(screen, ".sb-screen-settings__athlete sb-section-label")).toBe("Athlete");
     const ftp = screen.querySelector(".sb-screen-settings__ftp");
-    expect(ftp?.querySelector(".sb-pref-row__label")?.textContent).toBe("FTP · defaults to 200 W");
-    expect(ftp?.querySelector(".sb-pref-row__value")?.textContent).toBe("200 W");
+    expect(ftp?.querySelector(".sb-screen-settings__ftp-label")?.textContent).toBe(
+      "FTP · defaults to 200 W"
+    );
+    expect(ftp?.querySelector(".sb-screen-settings__ftp-value")?.textContent).toBe("200 W");
     expect(ftp?.querySelector("sb-stepper")).toBeNull();
+    expect(ftp?.querySelector(".sb-screen-settings__ftp-bounds")?.textContent).toBe("150 – 300 W");
+    const ftpInput = ftp?.querySelector<HTMLInputElement>(".sb-screen-settings__ftp-input");
+    expect(ftpInput?.hidden).toBe(true);
+    expect(ftpInput?.getAttribute("type")).toBe("number");
+    expect(ftpInput?.getAttribute("aria-label")).toBe("FTP in watts");
+    expect(ftpInput?.getAttribute("min")).toBe("150");
+    expect(ftpInput?.getAttribute("max")).toBe("300");
     expect(text(screen, ".sb-screen-settings__boundary")).toBe(
       "Applies from the next segment boundary"
     );
@@ -231,7 +251,7 @@ describe("Settings read (fresh store: max HR not set)", () => {
     ).toBe("ERG");
 
     // Max HR: `not set`, no source word, no note; the inputs are usable.
-    expect(text(screen, ".sb-screen-settings__maxhr-label")).toBe("Max heart rate");
+    expect(text(screen, ".sb-screen-settings__max-hr sb-section-label")).toBe("Max heart rate");
     expect(text(screen, ".sb-screen-settings__maxhr-value")).toBe("not set");
     expect(screen.querySelector(".sb-screen-settings__maxhr-value")?.getAttribute("data-state")).toBe(
       "unset"
@@ -279,6 +299,19 @@ describe("Settings read (fresh store: max HR not set)", () => {
     for (const word of ["Devices", "Signals", "Sync", "Backup", "Restore", "Permissions"]) {
       expect(screen.textContent ?? "").not.toContain(word);
     }
+
+    // The four blocks are one card shape; the version line closes the screen.
+    expect(screen.querySelectorAll(".sb-screen-settings__card")).toHaveLength(4);
+    const footer = screen.querySelector<HTMLElement>(".sb-screen-settings__footer");
+    expect(footer).not.toBeNull();
+    expect(footer?.tagName).toBe("FOOTER");
+    expect(footer?.querySelector(".sb-screen-settings__app-name")?.textContent).toBe("StatsBiker");
+    expect(footer?.querySelector(".sb-screen-settings__version")?.textContent).toBe(
+      `${t("app.footer.version")} ${APP_VERSION}`
+    );
+    expect(footer?.textContent).toBe(`StatsBiker ${t("app.footer.version")} ${APP_VERSION}`);
+    const body = screen.querySelector(".sb-screen-settings__body");
+    expect(body?.lastElementChild).toBe(footer);
   });
 });
 
@@ -467,7 +500,7 @@ describe("Settings max HR — typed measured value and age estimate", () => {
 });
 
 describe("Settings wide L07 composition", () => {
-  it("renders the FTP stepper on the wide block and reports the shell header", async () => {
+  it("renders the edit-in-place FTP on the wide block and reports the shell header", async () => {
     const mounted = mountScreen({ wide: true, store: measuredDto() });
     await flush();
     const screen = mounted.screen;
@@ -477,14 +510,12 @@ describe("Settings wide L07 composition", () => {
     expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
     expect(mounted.headers).toContainEqual({ title: "Settings", subtitle: "" });
 
-    const stepper = screen.querySelector(".sb-screen-settings__ftp sb-stepper");
-    expect(stepper).not.toBeNull();
-    expect(stepper?.querySelector(".sb-stepper__label")?.textContent).toBe("FTP");
-    expect(stepper?.querySelector(".sb-stepper__value")?.textContent).toBe("225");
-    expect(stepper?.querySelector(".sb-stepper__unit")?.textContent).toBe("W");
-    expect(stepper?.querySelector(".sb-stepper__bounds")?.textContent).toBe("150 – 300 W");
-    // The compact PrefRow FTP is not drawn inside the wide column.
-    expect(screen.querySelector(".sb-screen-settings__ftp sb-pref-row")).toBeNull();
+    // One FTP control on both compositions: the compact stepper is gone too.
+    expect(screen.querySelector(".sb-screen-settings__ftp sb-stepper")).toBeNull();
+    const ftp = screen.querySelector(".sb-screen-settings__ftp");
+    expect(ftp?.querySelector(".sb-screen-settings__ftp-label")?.textContent).toBe("FTP");
+    expect(ftp?.querySelector(".sb-screen-settings__ftp-value")?.textContent).toBe("225 W");
+    expect(ftp?.querySelector(".sb-screen-settings__ftp-bounds")?.textContent).toBe("150 – 300 W");
     expect(text(screen, ".sb-screen-settings__boundary")).toBe(
       "Applies from the next segment boundary"
     );
@@ -527,23 +558,53 @@ describe("Settings wide L07 composition", () => {
       "±10–12 bpm typical — an estimate is stored as an estimate"
     );
   });
+});
 
-  it("steps the wide FTP stepper through save_settings and re-renders the answer", async () => {
-    const mounted = mountScreen({ wide: true, store: freshDto() });
+describe("Settings FTP edit-in-place", () => {
+  function ftpValueButton(screen: ScreenSettings): HTMLButtonElement {
+    const button = screen.querySelector<HTMLButtonElement>(".sb-screen-settings__ftp-value");
+    if (button === null) throw new Error("FTP value button missing");
+    return button;
+  }
+
+  function ftpInputOf(screen: ScreenSettings): HTMLInputElement {
+    const input = screen.querySelector<HTMLInputElement>(".sb-screen-settings__ftp-input");
+    if (input === null) throw new Error("FTP input missing");
+    return input;
+  }
+
+  it("opens the editor on a click, saves a typed value on Enter and re-renders the answer", async () => {
+    const mounted = mountScreen({ store: freshDto() });
     await flush();
     const screen = mounted.screen;
-    const stepper = screen.querySelector(".sb-screen-settings__ftp sb-stepper");
-    const plus = stepper?.querySelector<HTMLButtonElement>(".sb-stepper__button-plus");
-    click(plus);
+
+    expect(screen.ftpEditing).toBe(false);
+    click(ftpValueButton(screen));
+    await flush();
+    expect(screen.ftpEditing).toBe(true);
+    const input = ftpInputOf(screen);
+    expect(input.hidden).toBe(false);
+    expect(ftpValueButton(screen).hidden).toBe(true);
+    expect(input.value).toBe("200");
+    expect(document.activeElement).toBe(input);
+
+    setInput(input, "235");
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })
+    );
     await flush();
 
     const saves = mounted.calls.filter((call) => call.command === "save_settings");
     expect(saves).toHaveLength(1);
-    expect(saves[0]?.args).toEqual({ patch: { ftpW: 205 } });
+    expect(saves[0]?.args).toEqual({ patch: { ftpW: 235 } });
 
     // The fixture answer: FTP 230 W, scale 105 %, effective 242 W, not default.
-    expect(stepper?.querySelector(".sb-stepper__value")?.textContent).toBe("230");
-    expect(stepper?.querySelector(".sb-stepper__label")?.textContent).toBe("FTP");
+    expect(screen.ftpEditing).toBe(false);
+    expect(screen.ftpEntryError).toBeNull();
+    expect(input.hidden).toBe(true);
+    expect(ftpValueButton(screen).hidden).toBe(false);
+    expect(ftpValueButton(screen).textContent).toBe("230 W");
+    expect(screen.querySelector(".sb-screen-settings__ftp-label")?.textContent).toBe("FTP");
     expect(
       screen.querySelector(".sb-screen-settings__scale .sb-pref-row__value")?.textContent
     ).toBe("105 % · effective FTP 242 W");
@@ -551,19 +612,106 @@ describe("Settings wide L07 composition", () => {
     expect(screen.saveError).toBeNull();
   });
 
-  it("falls back to the stored FTP when save_settings fails", async () => {
-    const mounted = mountScreen({
-      wide: true,
-      store: freshDto(),
-      failSaveSettings: true
-    });
+  it("works on the wide composition too and commits on blur", async () => {
+    const mounted = mountScreen({ wide: true, store: freshDto() });
     await flush();
     const screen = mounted.screen;
-    const stepper = screen.querySelector(".sb-screen-settings__ftp sb-stepper");
-    click(stepper?.querySelector(".sb-stepper__button-minus"));
+
+    click(ftpValueButton(screen));
+    await flush();
+    const input = ftpInputOf(screen);
+    expect(input.value).toBe("200");
+    setInput(input, "215");
+    input.dispatchEvent(new Event("blur"));
     await flush();
 
-    expect(stepper?.querySelector(".sb-stepper__value")?.textContent).toBe("200");
+    const saves = mounted.calls.filter((call) => call.command === "save_settings");
+    expect(saves).toHaveLength(1);
+    expect(saves[0]?.args).toEqual({ patch: { ftpW: 215 } });
+    expect(ftpValueButton(screen).textContent).toBe("230 W");
+  });
+
+  it("cancels on Escape without a command and keeps the stored value", async () => {
+    const mounted = mountScreen({ store: freshDto() });
+    await flush();
+    const screen = mounted.screen;
+
+    click(ftpValueButton(screen));
+    await flush();
+    const input = ftpInputOf(screen);
+    setInput(input, "250");
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flush();
+
+    expect(screen.ftpEditing).toBe(false);
+    expect(ftpValueButton(screen).hidden).toBe(false);
+    expect(ftpValueButton(screen).textContent).toBe("200 W");
+    expect(screen.ftpEntryError).toBeNull();
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
+    // A late blur after Escape must not commit the abandoned text.
+    input.dispatchEvent(new Event("blur"));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
+  });
+
+  it("refuses empty, non-whole and out-of-bounds entries with the inline message and sends nothing", async () => {
+    const mounted = mountScreen({ store: freshDto() });
+    await flush();
+    const screen = mounted.screen;
+    click(ftpValueButton(screen));
+    await flush();
+    const input = ftpInputOf(screen);
+
+    for (const invalid of ["", "149", "301", "200.5", "0"]) {
+      setInput(input, invalid);
+      input.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })
+      );
+      await flush();
+      expect(screen.ftpEditing).toBe(true);
+      expect(screen.ftpEntryError).toBe(t("screens.settings.athlete.ftpInvalid"));
+      const error = screen.querySelector<HTMLElement>(".sb-screen-settings__ftp-error");
+      expect(error?.hidden).toBe(false);
+      expect(error?.textContent).toBe(t("screens.settings.athlete.ftpInvalid"));
+    }
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
+
+    // Escape closes the editor and clears the message.
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flush();
+    expect(screen.ftpEditing).toBe(false);
+    expect(screen.ftpEntryError).toBeNull();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__ftp-error")?.hidden).toBe(true);
+  });
+
+  it("closes without a command when the typed value equals the stored FTP", async () => {
+    const mounted = mountScreen({ store: freshDto() });
+    await flush();
+    const screen = mounted.screen;
+    click(ftpValueButton(screen));
+    await flush();
+    const input = ftpInputOf(screen);
+    setInput(input, "200");
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await flush();
+    expect(screen.ftpEditing).toBe(false);
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
+    expect(ftpValueButton(screen).textContent).toBe("200 W");
+  });
+
+  it("falls back to the stored FTP and shows the core's message when save_settings fails", async () => {
+    const mounted = mountScreen({ store: freshDto(), failSaveSettings: true });
+    await flush();
+    const screen = mounted.screen;
+    click(ftpValueButton(screen));
+    await flush();
+    const input = ftpInputOf(screen);
+    setInput(input, "225");
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    await flush();
+
+    expect(ftpValueButton(screen).textContent).toBe("200 W");
+    expect(screen.pendingFtp).toBeNull();
     expect(screen.saveError?.message).toBe("disk full");
     expect(text(screen, ".sb-screen-settings__save-error")).toBe(
       "Could not save the setting (disk full)"
@@ -571,6 +719,48 @@ describe("Settings wide L07 composition", () => {
     expect(screen.querySelector<HTMLElement>(".sb-screen-settings__save-error")?.hidden).toBe(
       false
     );
+  });
+
+  it("ignores an FTP value click before the settings read has answered", async () => {
+    const mounted = mountScreen({ failRead: true });
+    await flush();
+    const screen = mounted.screen;
+
+    expect(screen.dto).toBeNull();
+    const value = screen.querySelector<HTMLButtonElement>(".sb-screen-settings__ftp-value");
+    expect(value).not.toBeNull();
+    click(value);
+    await flush();
+    expect(screen.ftpEditing).toBe(false);
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
+  });
+
+  it("ignores a non-commit key and a cancel while closed, and the focus callback when the editor closed first", async () => {
+    const mounted = mountScreen({ store: freshDto() });
+    await flush();
+    const screen = mounted.screen;
+    const input = ftpInputOf(screen);
+
+    // Escape while not editing is a no-op.
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flush();
+    expect(screen.ftpEditing).toBe(false);
+
+    // Click then Escape in the same tick: the queued focus callback finds the input hidden.
+    click(ftpValueButton(screen));
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flush();
+    expect(screen.ftpEditing).toBe(false);
+    expect(input.hidden).toBe(true);
+
+    // A key that is neither Enter nor Escape leaves the editor open.
+    click(ftpValueButton(screen));
+    await flush();
+    expect(screen.ftpEditing).toBe(true);
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+    await flush();
+    expect(screen.ftpEditing).toBe(true);
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
   });
 });
 

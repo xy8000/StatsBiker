@@ -1,20 +1,17 @@
 /* <sb-app-shell> — the app shell box (UI-06).
  *
  * The shell is the canvas: full viewport height, canvas fill, one screen
- * region, one error region and the footer. No fixed page width (NFR-63) — the
- * screen modules and the contract components own the column grid (.sb-grid)
- * and the shell only gives them the height to fill.
+ * region and one error region. No fixed page width (NFR-63) — the screen
+ * modules and the contract components own the column grid (.sb-grid) and the
+ * shell only gives them the height to fill.
  *
  * The error region is the contract EmptyState; its host toggles `hidden`, and
  * an author display rule beats the user-agent [hidden] default, so [hidden]
  * is honoured explicitly here.
  *
- * The footer (release card) is the app's "about" line: the app name and the
- * version the build was cut from. The version is the one version source, the
- * root Cargo.toml, exported to ui/src/version.generated.ts — never a literal
- * in this stylesheet or in the markup. It sits in the flow after the screen
- * region (flex column, screen grows) so it is visible on every route without
- * covering a screen's own content.
+ * The app version is no longer a shell footer (v0.1.3): the Settings screen
+ * closes with `StatsBiker Version <version>` at its bottom (version.generated
+ * stays the one version source).
  */
 
 .sb-app-shell {
@@ -38,31 +35,6 @@
 .sb-app-shell .sb-app-shell__error {
   padding-block: var(--space-6);
   padding-inline: var(--grid-margin);
-}
-
-.sb-app-shell__footer {
-  display: flex;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2);
-  padding-block: var(--space-3);
-  padding-inline: var(--grid-margin);
-  color: var(--color-text-secondary);
-  /* type.caption: 11 / 400 / 14 (style-guide §3). */
-  font-size: var(--type-caption);
-  font-weight: 400;
-  line-height: 1.2728;
-  letter-spacing: 0.01em;
-}
-
-.sb-app-shell__name {
-  font-weight: 600;
-  color: var(--color-text-secondary);
-}
-
-.sb-app-shell__version {
-  font-variant-numeric: tabular-nums;
 }
 
 .sb-app-shell [hidden] {
