@@ -33,8 +33,9 @@ use sb_domain::{Committed as DomainCommitted, RideId, RidePlanSnapshot, Sample, 
 use crate::error::PortError;
 
 pub use sb_domain::{
-    ConnectionLogEntry, DeviceRole, EndedBy, InterventionKind, RIDE_RECORD_SCHEMA_VERSION,
-    RideDevice, RideGap, RideHeader, RideIntervention, RideRecord, StartModeSource,
+    ConnectionLogEntry, DeviceRole, EndedBy, HrZoneTime, InterventionKind,
+    RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap, RideHeader, RideIntervention, RideRecord,
+    StartModeSource,
 };
 
 /// Durable acknowledgement of an append. Aliased so a caller imports one name.
@@ -146,5 +147,18 @@ pub trait RideLogPort {
     /// durable and idempotent (DATA-02, BE-27): the first call records the
     /// ride as finished, later calls return the same value, and a finalised
     /// ride is no longer offered by [`RideLogPort::unfinished_ride`].
+    ///
+    /// With a max HR in the ride header the first finalise also stores the
+    /// time the ride's resolved heart-rate series spent in each of the five
+    /// HR-zone bands of ANA-12 (Q35 = b, BE-39) in the same transaction as the
+    /// finalisation row, readable through [`RideLogPort::hr_zone_times`]; a
+    /// ride without a max HR stores no zone rows.
     fn finalise(&mut self, ride: &RideId) -> Result<Finalised, PortError>;
+
+    /// The stored per-band HR-zone times of a finalised ride (Q35 = b,
+    /// BE-39): the five rows written by the first [`RideLogPort::finalise`]
+    /// in band order `1..=5`, or an empty list when the ride was not
+    /// finalised with a max HR (and for an unknown ride). Read-only: the
+    /// table is insert-only (ADR-0004).
+    fn hr_zone_times(&self, ride: &RideId) -> Result<Vec<HrZoneTime>, PortError>;
 }

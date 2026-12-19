@@ -2,7 +2,7 @@
 //! no SQL, no file I/O above the port.
 
 use sb_app::{AppError, Settings};
-use sb_domain::{SCALE_MAX_N, SCALE_MIN_N, Watt};
+use sb_domain::{DomainError, MaxHr, MaxHrSource, SCALE_MAX_N, SCALE_MIN_N, Watt};
 use sb_ports::{
     AthleteSettings, AudioCategories, ControlMode, PortError, SettingsPatch, SettingsPort,
 };
@@ -206,5 +206,66 @@ fn source_priority_round_trips_through_the_use_case_and_refuses_duplicates() {
             .order(Metric::Power),
         &[pedals, DeviceId::new("kickr")],
         "a refused order leaves the stored priority untouched"
+    );
+}
+
+/// ANA-12 / BE-39: the max HR has no default; a measured value is stored with
+/// `measured`, an estimate from age 34 with `220 − age = 186` and `estimated`;
+/// invalid bpm and out-of-range ages are refused loudly and write nothing.
+#[test]
+fn max_hr_measured_and_estimated_are_stored_with_their_source() {
+    let mut port = InMemorySettings::new();
+    let mut settings = Settings::new(&mut port);
+    assert_eq!(
+        settings.load().unwrap().max_hr,
+        None,
+        "ANA-12: a fresh store has no max HR"
+    );
+
+    let saved = settings.set_max_hr_measured(185).unwrap();
+    assert_eq!(saved.max_hr, Some(MaxHr::measured(185).unwrap()));
+    assert_eq!(saved.max_hr.unwrap().bpm(), 185);
+    assert_eq!(saved.max_hr.unwrap().source(), MaxHrSource::Measured);
+    assert_eq!(
+        settings.load().unwrap().max_hr,
+        Some(MaxHr::measured(185).unwrap())
+    );
+
+    let estimated = settings.set_max_hr_estimate_from_age(34).unwrap();
+    assert_eq!(
+        estimated.max_hr,
+        Some(MaxHr::estimated(186).unwrap()),
+        "220 - 34 = 186 bpm, stored as an estimate"
+    );
+    assert_eq!(estimated.max_hr.unwrap().source(), MaxHrSource::Estimated);
+    assert_eq!(
+        settings.load().unwrap().max_hr,
+        Some(MaxHr::estimated(186).unwrap())
+    );
+
+    // Every other settings write keeps the stored max HR.
+    let mode = settings.set_control_mode(ControlMode::Sim).unwrap();
+    assert_eq!(mode.max_hr, Some(MaxHr::estimated(186).unwrap()));
+
+    // Out-of-range bpm is refused and leaves the stored value untouched.
+    for bpm in [0u16, 256, 1000] {
+        let err = settings
+            .set_max_hr_measured(bpm)
+            .expect_err("bpm outside 1..=255 must be refused");
+        assert_eq!(err, AppError::Domain(DomainError::MaxHrOutOfRange(bpm)));
+        assert!(!err.is_retryable(), "a refused max HR is not retryable");
+    }
+    // Out-of-range age is refused and leaves the stored value untouched.
+    for age in [0u8, 19, 91, 255] {
+        let err = settings
+            .set_max_hr_estimate_from_age(age)
+            .expect_err("age outside 20..=90 must be refused");
+        assert_eq!(err, AppError::Domain(DomainError::MaxHrAgeOutOfRange(age)));
+        assert!(!err.is_retryable());
+    }
+    assert_eq!(
+        settings.load().unwrap().max_hr,
+        Some(MaxHr::estimated(186).unwrap()),
+        "every refused write left the stored max HR untouched"
     );
 }
