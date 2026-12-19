@@ -2567,7 +2567,7 @@ dependencies = [
 
 [[package]]
 name = "sb-adapter-ble"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "btleplug",
  "sb-domain",
@@ -2580,7 +2580,7 @@ dependencies = [
 
 [[package]]
 name = "sb-adapter-export"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "sb-domain",
  "sb-ports",
@@ -2589,7 +2589,7 @@ dependencies = [
 
 [[package]]
 name = "sb-adapter-sim"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "sb-domain",
  "sb-ports",
@@ -2598,7 +2598,7 @@ dependencies = [
 
 [[package]]
 name = "sb-adapter-store"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "rusqlite",
  "sb-domain",
@@ -2610,14 +2610,14 @@ dependencies = [
 
 [[package]]
 name = "sb-adapter-sync"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "sb-domain",
 ]
 
 [[package]]
 name = "sb-app"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "sb-domain",
  "sb-ports",
@@ -2627,14 +2627,14 @@ dependencies = [
 
 [[package]]
 name = "sb-domain"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "sb-ipc"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "sb-app",
  "sb-domain",
@@ -2646,7 +2646,7 @@ dependencies = [
 
 [[package]]
 name = "sb-ports"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "sb-domain",
  "thiserror 2.0.21",
@@ -2654,7 +2654,7 @@ dependencies = [
 
 [[package]]
 name = "sb-shell-laptop"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "chrono",
  "sb-adapter-ble",
@@ -2673,7 +2673,7 @@ dependencies = [
 
 [[package]]
 name = "sb-testkit"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "sb-domain",
  "sb-ports",
