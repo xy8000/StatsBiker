@@ -176,10 +176,11 @@ pub struct RideSummary {
 ///
 /// The executed plan comes from the record's own snapshot (`record.plan`,
 /// BE-29): its blocks give the interval table and its `workout_name` the
-/// ride's name. `plan` is the legacy caller-supplied plan the shell still
-/// holds until BE-33 migrates it: it is consulted **only when the record
-/// carries no snapshot**, and a record that carries one always summarises
-/// from it. A free ride passes no plan and has no snapshot; the header's own
+/// ride's name. `plan` is the legacy caller-supplied plan of the pre-BE-33
+/// API: it is consulted **only when the record carries no snapshot**, and a
+/// record that carries one always summarises from it — the shell passes
+/// `None` (BE-33), the stored record is the source. A free ride passes no
+/// plan and has no snapshot; the header's own
 /// `free_ride` flag (WKT-26, BE-22) marks the session: it has **no zone
 /// distribution, no Sweet Spot line and no interval table**, so even a
 /// summary recomputed without the plan cannot invent zones for it. A record

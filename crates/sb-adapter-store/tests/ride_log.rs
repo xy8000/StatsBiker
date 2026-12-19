@@ -1946,7 +1946,9 @@ fn a_planned_ride_stores_its_plan_and_summarizes_from_the_record_after_reopen() 
     let ride = planned.ride_id.clone();
     {
         let mut store = SqliteStore::open(&path).unwrap();
-        store.open_planned_ride(&planned, &plan).unwrap();
+        store
+            .open_planned_ride(&planned, &RidePlanSnapshot::from_plan(&plan))
+            .unwrap();
         store
             .append(&ride, &[sample(1), sample(2), sample(3)])
             .unwrap();

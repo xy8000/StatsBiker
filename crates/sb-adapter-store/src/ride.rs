@@ -1221,23 +1221,26 @@ impl Hasher {
     }
 }
 
-fn insert_plan(tx: &Transaction<'_>, ride: &RideId, plan: &Plan) -> Result<(), PortError> {
+fn insert_plan(
+    tx: &Transaction<'_>,
+    ride: &RideId,
+    plan: &RidePlanSnapshot,
+) -> Result<(), PortError> {
     tx.execute(
         INSERT_PLAN,
         params![
             ride.as_str(),
             plan.workout_id.as_str(),
-            plan.name.as_str(),
+            plan.workout_name.as_str(),
             plan.repeat_count.map(i64::from),
             i64::from(plan.total_duration_s),
-            plan.checksum().to_string(),
+            plan.plan_checksum.to_string(),
         ],
     )
     .map_err(db_error)?;
     let mut stmt = tx.prepare(INSERT_PLAN_BLOCK).map_err(db_error)?;
     for block in &plan.blocks {
-        let index = i64::try_from(block.index)
-            .map_err(|_| PortError::Store("too many plan blocks".to_string()))?;
+        let index = i64::from(block.ordinal);
         let (target_kind, from_kind, from_value, to_kind, to_value) =
             encode_block_target(&block.target);
         stmt.execute(params![
@@ -1287,7 +1290,7 @@ fn encode_block_target(
     }
 }
 
-fn validate_plan(header: &RideHeader, plan: &Plan) -> Result<(), PortError> {
+fn validate_plan(header: &RideHeader, plan: &RidePlanSnapshot) -> Result<(), PortError> {
     if header.free_ride {
         return Err(PortError::Store(
             "invalid ride plan: a free ride carries no plan".to_string(),
@@ -1298,71 +1301,14 @@ fn validate_plan(header: &RideHeader, plan: &Plan) -> Result<(), PortError> {
             "invalid ride plan: a planned ride header must carry the plan checksum".to_string(),
         ));
     };
-    let got = plan.checksum();
-    if got != expected {
+    if plan.plan_checksum != expected {
         return Err(PortError::Store(format!(
-            "invalid ride plan: plan checksum {got} does not match header plan_checksum {expected}"
+            "invalid ride plan: plan checksum {} does not match header plan_checksum {expected}",
+            plan.plan_checksum
         )));
     }
-    if plan.blocks.is_empty() {
-        return Err(PortError::Store(
-            "invalid ride plan: the plan has no block".to_string(),
-        ));
-    }
-    let derived_duration_s: u32 = plan.blocks.iter().map(|block| block.duration_s).sum();
-    if derived_duration_s != plan.total_duration_s {
-        return Err(PortError::Store(format!(
-            "invalid ride plan: total_duration_s {} does not equal the sum of its blocks \
-             {derived_duration_s}",
-            plan.total_duration_s
-        )));
-    }
-    for (position, block) in plan.blocks.iter().enumerate() {
-        if block.index != position {
-            return Err(PortError::Store(format!(
-                "invalid ride plan: block {} carries index {}",
-                position, block.index
-            )));
-        }
-        if block.duration_s == 0 {
-            return Err(PortError::Store(format!(
-                "invalid ride plan: block {position} has zero duration"
-            )));
-        }
-        if let Some(rpm) = block
-            .cadence_rpm
-            .filter(|rpm| !(CADENCE_MIN_RPM..=CADENCE_MAX_RPM).contains(rpm))
-        {
-            return Err(PortError::Store(format!(
-                "invalid ride plan: block {position} cadence {rpm} is outside \
-                 {CADENCE_MIN_RPM}..={CADENCE_MAX_RPM}"
-            )));
-        }
-        let (from, to) = match &block.target {
-            TargetSpec::Power(target) => (*target, None),
-            TargetSpec::Ramp { from, to } => (*from, Some(*to)),
-        };
-        for target in std::iter::once(from).chain(to) {
-            match target {
-                Target::Absolute(watts) => {
-                    Watt::new(watts.value()).map_err(|_| {
-                        PortError::Store(format!(
-                            "invalid ride plan: block {position} absolute target is out of range"
-                        ))
-                    })?;
-                }
-                Target::PercentFtp(percent) => {
-                    if percent > 250 {
-                        return Err(PortError::Store(format!(
-                            "invalid ride plan: block {position} percent target {percent} is \
-                             above 250"
-                        )));
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
+    plan.validate()
+        .map_err(|error| PortError::Store(format!("invalid ride plan: {error}")))
 }
 
 fn not_opened(ride: &RideId) -> PortError {
@@ -1465,7 +1411,11 @@ impl RideLogPort for SqliteStore {
         Ok(())
     }
 
-    fn open_planned_ride(&mut self, header: &RideHeader, plan: &Plan) -> Result<(), PortError> {
+    fn open_planned_ride(
+        &mut self,
+        header: &RideHeader,
+        plan: &RidePlanSnapshot,
+    ) -> Result<(), PortError> {
         validate_header(header)?;
         validate_plan(header, plan)?;
         let tx = self.conn_mut().transaction().map_err(db_error)?;

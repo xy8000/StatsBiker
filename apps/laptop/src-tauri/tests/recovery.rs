@@ -22,7 +22,8 @@ use std::time::Duration;
 use sb_adapter_sim::SimTrainer;
 use sb_adapter_store::SqliteStore;
 use sb_app::WorkoutLibrary;
-use sb_domain::{EndedBy, GapCause, InterventionKind, RideId};
+use sb_domain::{EndedBy, GapCause, InterventionKind, RideId, summarize_ride};
+use sb_ipc::summary_dto;
 use sb_ports::{ClockPort, RideLogPort};
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::ManualClock;
@@ -264,7 +265,9 @@ fn a_crashed_ride_is_offered_on_restart_and_resumed_on_the_same_ride_id() {
 
     // Finish finalises the same ride; the summary is recomputed from the raw
     // log — the recovered samples included — and a third process is offered
-    // nothing.
+    // nothing. The interval table and workout name come from the stored plan
+    // snapshot (BE-33): the resumed ride carried it in memory and the record
+    // carries it after the service is gone.
     let summary = reopened.finish_ride().expect("the resumed ride ends");
     assert_eq!(summary.ride_id, ride_id);
     assert!(summary.finalised);
@@ -274,6 +277,16 @@ fn a_crashed_ride_is_offered_on_restart_and_resumed_on_the_same_ride_id() {
         "the summary is recomputed from the raw log (3 recovered + 1 resumed)"
     );
     assert_eq!(summary.avg_power_w, Some(110), "55 % of 200 W, the warm-up");
+    assert_eq!(
+        summary.intervals.len(),
+        plan.blocks.len(),
+        "restart recovery of an interrupted planned ride returns its interval table"
+    );
+    assert!(!summary.intervals.is_empty());
+    assert_eq!(
+        summary.workout_name, running.name,
+        "the workout name comes from the stored plan"
+    );
     reopened.shutdown();
     drop(reopened);
 
@@ -286,6 +299,12 @@ fn a_crashed_ride_is_offered_on_restart_and_resumed_on_the_same_ride_id() {
     assert!(home.can_free_ride);
     let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
     assert_eq!(store.unfinished_ride().unwrap(), None);
+    let record = store.read_record(&ride).unwrap().unwrap();
+    assert_eq!(
+        summary_dto(&summarize_ride(&record, None, true)),
+        summary,
+        "the reopened store summarizes the resumed ride identically with no in-memory plan"
+    );
     third.shutdown();
 }
 
@@ -315,6 +334,24 @@ fn start_fresh_finalises_the_recovered_ride_before_a_new_ride_is_minted() {
     {
         let mut store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
         let record = store.read_record(&ride).unwrap().unwrap();
+        let plan = record
+            .plan
+            .as_ref()
+            .expect("the interrupted planned ride stored its plan snapshot at Start");
+        assert!(
+            !summary.intervals.is_empty(),
+            "Start fresh returns the interval table of the stored plan"
+        );
+        assert_eq!(
+            summary.intervals.len(),
+            plan.blocks.len(),
+            "one interval row per stored plan block"
+        );
+        assert_eq!(
+            summary.workout_name.as_deref(),
+            Some(plan.workout_name.as_str()),
+            "the workout name comes from the stored plan"
+        );
         assert_eq!(
             record
                 .interventions
