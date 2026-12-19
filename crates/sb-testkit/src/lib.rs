@@ -18,7 +18,7 @@ pub mod trainer;
 use std::collections::VecDeque;
 
 use sb_domain::{
-    ConnectionLogEntry, Plan, RideGap, RideHeader, RideId, RideIntervention, RidePlanSnapshot,
+    ConnectionLogEntry, RideGap, RideHeader, RideId, RideIntervention, RidePlanSnapshot,
     RideRecord, Sample, summarize_ride,
 };
 use sb_domain::{DeviceId, DeviceState, Millis, ResistancePercent, SourceId, Watt};
@@ -270,9 +270,9 @@ pub struct InMemoryLog {
     pub gaps: Vec<(RideId, RideGap)>,
     /// The connection-log rows appended per ride, in append order (BE-20).
     pub connection_entries: Vec<(RideId, ConnectionLogEntry)>,
-    /// The executed plan of each planned ride opened through
-    /// `open_planned_ride` (BE-27 follow-up, DATA-01).
-    pub plans: Vec<(RideId, Plan)>,
+    /// The executed plan snapshot of each planned ride opened through
+    /// `open_planned_ride` (BE-27 follow-up, BE-33, DATA-01).
+    pub plans: Vec<(RideId, RidePlanSnapshot)>,
     /// The finalisation index rows written once per finalised ride (BE-32):
     /// a repeat finalise returns the stored value unchanged.
     pub finalisations: Vec<(RideId, Finalised)>,
@@ -310,7 +310,11 @@ impl RideLogPort for InMemoryLog {
         Ok(())
     }
 
-    fn open_planned_ride(&mut self, header: &RideHeader, plan: &Plan) -> Result<(), PortError> {
+    fn open_planned_ride(
+        &mut self,
+        header: &RideHeader,
+        plan: &RidePlanSnapshot,
+    ) -> Result<(), PortError> {
         if header.free_ride {
             return Err(PortError::Store(
                 "invalid ride plan: a free ride carries no plan".to_string(),
@@ -321,17 +325,14 @@ impl RideLogPort for InMemoryLog {
                 "invalid ride plan: a planned ride header must carry the plan checksum".to_string(),
             ));
         };
-        if plan.checksum() != expected {
+        if plan.plan_checksum != expected {
             return Err(PortError::Store(format!(
                 "invalid ride plan: plan checksum {} does not match header plan_checksum {expected}",
-                plan.checksum()
+                plan.plan_checksum
             )));
         }
-        if plan.blocks.is_empty() {
-            return Err(PortError::Store(
-                "invalid ride plan: the plan has no block".to_string(),
-            ));
-        }
+        plan.validate()
+            .map_err(|error| PortError::Store(format!("invalid ride plan: {error}")))?;
         if self.header(&header.ride_id).is_some() {
             return Err(PortError::Store(format!(
                 "ride {} is already stored",
@@ -467,7 +468,7 @@ impl RideLogPort for InMemoryLog {
             .plans
             .iter()
             .find(|(id, _)| id == ride)
-            .map(|(_, plan)| RidePlanSnapshot::from_plan(plan));
+            .map(|(_, plan)| plan.clone());
         Ok(Some(RideRecord {
             header: header.clone(),
             interventions,

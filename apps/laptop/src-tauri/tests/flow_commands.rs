@@ -2048,6 +2048,7 @@ fn a_free_ride_records_and_finalises_once_and_a_workout_after_it_is_a_new_ride()
     assert_eq!(record.header.start_mode, ControlMode::Sim);
     assert_eq!(record.header.start_mode_source, StartModeSource::Override);
     assert_eq!(record.samples.len(), 2);
+    assert_eq!(record.plan, None, "a free ride stores no plan row");
     drop(shell);
 
     // A restart: the mode memory is untouched (still ERG — a free ride is not

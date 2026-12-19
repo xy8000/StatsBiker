@@ -28,7 +28,7 @@
 //! samples only; [`RideLogPort::read_record`] returns the whole record for the
 //! summary, finalisation and export.
 
-use sb_domain::{Committed as DomainCommitted, Plan, RideId, Sample, Watt};
+use sb_domain::{Committed as DomainCommitted, RideId, RidePlanSnapshot, Sample, Watt};
 
 use crate::error::PortError;
 
@@ -74,14 +74,19 @@ pub trait RideLogPort {
     fn open_ride(&mut self, header: &RideHeader) -> Result<(), PortError>;
 
     /// Open a **planned** ride: the immutable header, its devices and role
-    /// assignment and the executed plan object in one transaction (BE-27
-    /// follow-up, DATA-01, WKT-10). The plan is the previewed, adjusted object
-    /// the session executes; its [`Plan::checksum`] must equal the header's
-    /// `plan_checksum` (a planned header always carries one, a free ride never
-    /// does). A free ride opens through [`RideLogPort::open_ride`] and stores
-    /// no plan. Opening the same ride id twice is a loud error and leaves no
-    /// half-written plan behind.
-    fn open_planned_ride(&mut self, header: &RideHeader, plan: &Plan) -> Result<(), PortError>;
+    /// assignment and the executed plan snapshot in one transaction (BE-27
+    /// follow-up, BE-33, DATA-01, WKT-10). The snapshot is what the use case
+    /// took at Start from the previewed, adjusted plan
+    /// ([`RidePlanSnapshot::from_plan`]); its `plan_checksum` must equal the
+    /// header's `plan_checksum` (a planned header always carries one, a free
+    /// ride never does). A free ride opens through [`RideLogPort::open_ride`]
+    /// and stores no plan. Opening the same ride id twice is a loud error and
+    /// leaves no half-written plan behind.
+    fn open_planned_ride(
+        &mut self,
+        header: &RideHeader,
+        plan: &RidePlanSnapshot,
+    ) -> Result<(), PortError>;
 
     /// One durable transaction. `batch` must be contiguous and in sequence for
     /// a ride that has been opened.

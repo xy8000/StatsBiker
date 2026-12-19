@@ -2077,6 +2077,13 @@ impl SessionHost {
                 // acknowledged (or the trainer is read-only), so the immutable
                 // header row is written now. A refused first write above
                 // leaves no ride record behind.
+                //
+                // The executed plan as a snapshot, taken at Start (BE-33,
+                // BE-29): the stored record carries the immutable snapshot of
+                // the plan the preview showed, so the summary of a finished or
+                // recovered ride reads its interval table and workout name
+                // from the record, not from session memory.
+                let plan_snapshot = RidePlanSnapshot::from_plan(&selected.plan);
                 let header = RideHeader::at_start(
                     ride.ride().clone(),
                     ports.clock.epoch_millis(),
@@ -2087,10 +2094,11 @@ impl SessionHost {
                 )
                 .with_plan_checksum(executed_checksum)
                 .with_devices(self.ride_devices());
-                // The header and the executed plan are one transaction (BE-27
-                // follow-up, DATA-01): the stored record carries the plan the
-                // preview showed, so a resumed ride can rebuild its executor.
-                if let Err(error) = ride.open_planned_record(ports.log, &header, &selected.plan) {
+                // The header and the executed plan snapshot are one
+                // transaction (BE-27 follow-up, DATA-01): the stored record
+                // carries the plan the preview showed, so a resumed ride can
+                // rebuild its executor.
+                if let Err(error) = ride.open_planned_record(ports.log, &header, &plan_snapshot) {
                     self.selected = Some(selected);
                     return Err(error);
                 }
@@ -2210,6 +2218,8 @@ impl SessionHost {
         )
         .with_free_ride()
         .with_devices(self.ride_devices());
+        // A free ride writes no plan snapshot (BE-33, Q31 = a): the record
+        // carries `plan: None` and the summary has no intervals.
         ride.open_record(ports.log, &header)?;
         let scale = FtpScale::starting_at(self.settings.ftp, self.settings.start_scale_n);
         let block_started_at_ms = ride.ride_time(ports.clock).as_millis();
