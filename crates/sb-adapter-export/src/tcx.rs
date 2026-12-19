@@ -5,7 +5,7 @@
 //! are the planned blocks of the export model (a free ride and a plan-less
 //! legacy ride carry **no `Lap` element**, Q31 = a) and every trackpoint is
 //! one resolved export row — the same rows the CSV writer emits and the FIT
-//! writer will emit.
+//! writer writes.
 //!
 //! Per trackpoint:
 //!
