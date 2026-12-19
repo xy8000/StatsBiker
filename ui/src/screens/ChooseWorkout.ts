@@ -34,13 +34,11 @@
 // still-visible library; it carries the count only: `Could not load N files`
 // over `N of M templates` and one `OK`, never a per-file reason.
 //
-// Recorded contract conflict — the library counts: WKT-13's dialog needs the
-// number of failed files and the template total, but RC-01's
-// `WorkoutLibraryDto` carries only `yourWorkouts`, `slots` and
-// `preselectedId`; BE-23's card promises `loadedCount`/`failedCount` on that
-// DTO. The screen exposes them as its `libraryError` property (the future
-// source is BE-23's DTO) and a follow-up card tracks adding the fields and
-// wiring the screen to them; until then `mount` leaves it null.
+// WKT-13's counts come from the `workout_library` DTO itself (BE-23): when
+// `failedCount > 0` the screen derives `libraryError = { failedCount,
+// loadedCount }` and draws the dialog; `failedCount === 0` leaves it null, so
+// a clean library never shows a scrim. `OK` dismisses the dialog until the
+// next DTO arrives.
 //
 // The render-ready profile travels on the `PreRideDto` (`profile`, production
 // by sb-ipc's `profile_dto`): the screen draws it as returned after every
@@ -95,12 +93,21 @@ const SLOT_KEYS: Readonly<Record<number, StringKey>> = {
 /**
  * The count a template file failed validation with (WKT-13): `failedCount`
  * files could not be loaded, `loadedCount` templates loaded. `M` in the
- * dialog's `N of M templates` is the sum of the two. The fields are BE-23's
- * names for the DTO extension recorded in the header comment.
+ * dialog's `N of M templates` is the sum of the two. The field names are the
+ * `workout_library` DTO's (`WorkoutLibraryDto.loadedCount` / `failedCount`).
  */
 export interface LibraryError {
   readonly failedCount: number;
   readonly loadedCount: number;
+}
+
+/**
+ * The WKT-13 dialog input a `workout_library` DTO yields: a failed file shows
+ * the dialog with the DTO's two counts, an all-clean library shows no dialog.
+ */
+export function libraryErrorOf(dto: WorkoutLibraryDto): LibraryError | null {
+  if (dto.failedCount <= 0) return null;
+  return { failedCount: dto.failedCount, loadedCount: dto.loadedCount };
 }
 
 /** The group heading of a slot, `30 minutes` … `120 minutes` (uppercased by CSS). */
@@ -267,6 +274,7 @@ export class ScreenChooseWorkout extends SbElement {
   set dto(value: WorkoutLibraryDto | null) {
     this.#dto = value;
     if (value !== null) this.#error = null;
+    this.#libraryError = value === null ? null : libraryErrorOf(value);
     this.requestRender();
   }
 
@@ -280,14 +288,12 @@ export class ScreenChooseWorkout extends SbElement {
     this.requestRender();
   }
 
-  /** The WKT-13 count the library-error dialog shows, or null (no dialog). */
+  /**
+   * The WKT-13 count the library-error dialog shows, or null (no dialog).
+   * Derived from the `workout_library` DTO on every DTO assignment.
+   */
   get libraryError(): LibraryError | null {
     return this.#libraryError;
-  }
-
-  set libraryError(value: LibraryError | null) {
-    this.#libraryError = value;
-    this.requestRender();
   }
 
   /** The row whose detail block is open, or null. */

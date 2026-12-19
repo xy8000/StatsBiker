@@ -540,10 +540,10 @@ describe("choose screen actions", () => {
 
   it("the library-error dialog shows the count only and leaves the library visible (WKT-13)", async () => {
     installTransport();
-    const screen = await renderDto(libraryFixture());
-
-    screen.libraryError = { failedCount: 4, loadedCount: 4 };
-    await flush();
+    const dto = libraryFixture();
+    dto.failedCount = 4;
+    dto.loadedCount = 4;
+    const screen = await renderDto(dto);
 
     const scrim = screen.querySelector<HTMLElement>(".sb-screen-choose-workout__scrim");
     expect(scrim?.hidden).toBe(false);
@@ -563,6 +563,51 @@ describe("choose screen actions", () => {
 
     click(dialog?.querySelector("sb-button-primary"));
     await flush();
+    expect(scrim?.hidden).toBe(true);
+    expect(rows(screen)).toHaveLength(5);
+  });
+
+  it("derives the library-error dialog from the workout_library DTO counts (WKT-13)", async () => {
+    const dto = libraryFixture();
+    dto.loadedCount = 5;
+    dto.failedCount = 2;
+    installTransport({ library: () => Promise.resolve(dto) });
+    const { screen } = mountScreen();
+    await flush();
+
+    expect(screen.libraryError).toEqual({ failedCount: 2, loadedCount: 5 });
+    const scrim = screen.querySelector<HTMLElement>(".sb-screen-choose-workout__scrim");
+    expect(scrim?.hidden).toBe(false);
+    const dialog = scrim?.querySelector("sb-dialog-form");
+    expect(dialog?.querySelector(".sb-dialog-form__title")?.textContent).toBe(
+      "Could not load 2 files"
+    );
+    expect(dialog?.querySelector(".sb-dialog-form__body")?.textContent).toBe("2 of 7 templates");
+    expect(dialog?.querySelector("sb-button-primary")?.textContent).toBe("OK");
+    expect(dialog?.querySelector<HTMLElement>("sb-button-secondary")?.hidden).toBe(true);
+    expect(dialog?.querySelector<HTMLElement>(".sb-dialog-form__close")?.hidden).toBe(true);
+
+    // The library grid stays visible behind the scrim; no file is described.
+    const body = screen.querySelector<HTMLElement>(".sb-screen-choose-workout__body");
+    expect(body?.hidden).toBe(false);
+    expect(rows(screen)).toHaveLength(5);
+
+    click(dialog?.querySelector("sb-button-primary"));
+    await flush();
+    expect(screen.libraryError).toBeNull();
+    expect(scrim?.hidden).toBe(true);
+  });
+
+  it("renders no library-error dialog when the workout_library DTO has failedCount === 0", async () => {
+    const dto = libraryFixture();
+    dto.loadedCount = 5;
+    dto.failedCount = 0;
+    installTransport({ library: () => Promise.resolve(dto) });
+    const { screen } = mountScreen();
+    await flush();
+
+    expect(screen.libraryError).toBeNull();
+    const scrim = screen.querySelector<HTMLElement>(".sb-screen-choose-workout__scrim");
     expect(scrim?.hidden).toBe(true);
     expect(rows(screen)).toHaveLength(5);
   });
