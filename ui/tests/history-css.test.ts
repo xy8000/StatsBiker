@@ -1,0 +1,90 @@
+// Stylesheet contract for the 13 History screen (UI-25): no colour literal,
+// every var() resolves in the code token set, no width media query in a screen
+// stylesheet (NFR-63: the breakpoints live only in theme/base.css), no
+// physical width property, no font-size literal — plus the drawn geometry the
+// card pins (the 72 px row rhythm, the sync dot colours, the destructive
+// sheet row).
+//
+// Tests under ui/tests/ live outside src/, so the token lint does not scan
+// this file (fixtures rule of the plan §2.4).
+
+import { describe, expect, it } from "vitest";
+import { colourLiterals, readCss, stripComments, unresolvedVars } from "./css-contract";
+
+const PATH = "src/screens/History.css";
+
+describe("history screen stylesheet (UI-25)", () => {
+  it(`${PATH} carries no colour literal and every var() resolves`, () => {
+    const css = stripComments(readCss(PATH));
+    expect(colourLiterals(css)).toEqual([]);
+    expect(unresolvedVars(css)).toEqual([]);
+  });
+
+  it(`${PATH} has no width media query and no physical width property`, () => {
+    const css = stripComments(readCss(PATH));
+    expect(css).not.toMatch(/@media/);
+    expect(css).not.toMatch(/(?:^|[;{\s])(?:width|min-width|max-width)\s*:/);
+  });
+
+  it(`${PATH} has no font-size literal`, () => {
+    const css = stripComments(readCss(PATH));
+    for (const match of css.matchAll(/font-size\s*:\s*([^;]+)/g)) {
+      expect(match[1], "font-size").toContain("var(--type-");
+    }
+  });
+
+  it(`${PATH} honours [hidden] explicitly for its own display rules`, () => {
+    const css = stripComments(readCss(PATH));
+    expect(css).toContain(".sb-screen-history [hidden]");
+    expect(css).toMatch(/display\s*:\s*none/);
+  });
+
+  it(`${PATH} keeps the 72 px row master and the 72 px tile rhythm`, () => {
+    const css = stripComments(readCss(PATH));
+    expect(css).toContain("min-block-size: 72px");
+    expect(css).toContain("border-radius: var(--radius-md)");
+    expect(css).toContain("background-color: var(--color-bg-surface)");
+    // The row grid: text lines left, the sync mark and the chevron right.
+    expect(css).toContain('"duration sync chevron"');
+    // The 1 px divider in the gap between rows.
+    expect(css).toContain("block-size: 1px");
+    expect(css).toContain("background-color: var(--color-border-subtle)");
+  });
+
+  it(`${PATH} keeps the filter controls at the phone density height, not the frame's 40 px`, () => {
+    const css = stripComments(readCss(PATH));
+    const chip = /\.sb-screen-history__chip\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
+    expect(chip).toContain("min-block-size: var(--density-control-height)");
+    expect(css).toContain("max-inline-size: 176px");
+    expect(css).toContain("min-inline-size: 140px");
+  });
+
+  it(`${PATH} draws the sync dot per ride state beside the word`, () => {
+    const css = stripComments(readCss(PATH));
+    expect(css).toContain('.sb-screen-history__row[data-sync="synced"] .sb-screen-history__sync-dot');
+    expect(css).toContain("var(--color-status-success)");
+    expect(css).toContain("var(--color-status-warning)");
+    expect(css).toContain("inline-size: 8px");
+    expect(css).toContain("block-size: 8px");
+  });
+
+  it(`${PATH} keeps the destructive sheet row and the 44 px control floor`, () => {
+    const css = stripComments(readCss(PATH));
+    const sheetRow = /\.sb-screen-history__sheet-row\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
+    expect(sheetRow).toContain("min-block-size: 48px");
+    expect(sheetRow).toContain("color: var(--color-status-danger)");
+    expect(sheetRow).not.toContain("var(--color-accent-brand)");
+    expect(css).toContain("background-color: var(--color-overlay-scrim)");
+    // Clear filters and the sheet's close control reach the NFR-63 floor.
+    expect(css).toMatch(/\.sb-screen-history__clear\s*\{[^}]*min-block-size: var\(--density-target-min\)/);
+    expect(css).toMatch(
+      /\.sb-screen-history__sheet-close\s*\{[^}]*block-size: var\(--density-target-min\)/
+    );
+  });
+
+  it(`${PATH} keeps the empty wide body for L12 History (UI-26)`, () => {
+    const css = stripComments(readCss(PATH));
+    expect(css).toContain('.sb-screen-history[data-layout="wide"]');
+    expect(css).toContain(".sb-screen-history__wide-placeholder");
+  });
+});

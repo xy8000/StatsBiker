@@ -1,9 +1,9 @@
-/* Placeholder screens (UI-24) — the `history`, `detail` and `settings` routes
- * until UI-25/UI-27/UI-30 fill them. Same shell as the UI-06 placeholders: the
- * contract ScreenHeaderPhone (compact) or the LaptopShell header (wide) over
- * an empty body with the grid inset. Fluid width, no page width (NFR-63). */
+/* Placeholder screens (UI-24) — the `detail` and `settings` routes until
+ * UI-27/UI-30 fill them (UI-25's History carries its own stylesheet). Same
+ * shell as the UI-06 placeholders: the contract ScreenHeaderPhone (compact) or
+ * the LaptopShell header (wide) over an empty body with the grid inset. Fluid
+ * width, no page width (NFR-63). */
 
-.sb-screen-history,
 .sb-screen-ride-detail,
 .sb-screen-settings {
   display: flex;
