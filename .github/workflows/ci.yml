@@ -192,6 +192,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Three-tap path — Start workout -> Choose -> GO -> ride -> finish -> summary
         run: cargo test -p sb-shell-laptop --features sim --test three_tap
+      - name: End-to-end rehearsal (BE-44) — two rides -> restart -> history -> detail -> three exports -> delete
+        run: cargo test -p sb-shell-laptop --features sim --test history_export
 
   # Operator 2026-12-19: 80 % line coverage is a merge gate enforced in this
   # workflow (PRs #128 Codecov and #129 SonarCloud coverage were closed).

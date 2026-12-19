@@ -2720,6 +2720,7 @@ name = "sb-shell-laptop"
 version = "0.1.2"
 dependencies = [
  "chrono",
+ "rustyfit",
  "sb-adapter-ble",
  "sb-adapter-export",
  "sb-adapter-sim",
