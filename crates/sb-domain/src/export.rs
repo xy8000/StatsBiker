@@ -57,8 +57,11 @@
 //! the athlete's settings cannot rewrite an exported ride (DATA-13, ANA-10).
 
 use std::collections::BTreeMap;
+use std::fmt;
 
+use crate::date::CalendarDate;
 use crate::device::{DeviceId, Metric};
+use crate::error::DomainError;
 use crate::gap::RideGap;
 use crate::hr_zone::MaxHrSource;
 use crate::record::{InterventionKind, RideHeader, RideRecord};
@@ -69,6 +72,76 @@ use crate::workout::Watt;
 /// The fixed order of the four resolved metric series: power, cadence, heart
 /// rate, speed (`Metric::ALL`).
 const SERIES_METRICS: [Metric; 4] = Metric::ALL;
+
+/// The three export formats of DATA-05 (BE-36, BE-37, BE-38): FIT (primary),
+/// TCX and CSV. One vocabulary for the writers, the export use case and the
+/// wire contract, so the format word cannot drift between them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ExportFormat {
+    Fit,
+    Tcx,
+    Csv,
+}
+
+impl ExportFormat {
+    /// Parse the lower-case wire word (`fit`, `tcx`, `csv`). Any other word is
+    /// outside the contract and refused.
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "fit" => Some(Self::Fit),
+            "tcx" => Some(Self::Tcx),
+            "csv" => Some(Self::Csv),
+            _ => None,
+        }
+    }
+
+    /// The lower-case word of the wire contract (RC-05 `ExportFormatDto`).
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Fit => "fit",
+            Self::Tcx => "tcx",
+            Self::Csv => "csv",
+        }
+    }
+
+    /// The file extension of the format, the one dot of a suggested export
+    /// file name (Q32 = c): `fit`, `tcx` or `csv`.
+    pub fn extension(self) -> &'static str {
+        self.word()
+    }
+}
+
+/// The local start stamp of a ride for the suggested export file name
+/// (Q32 = c, BE-38): the local calendar date and wall-clock minute of the
+/// ride's `started_at_epoch_ms`. The domain reads no clock — the shell edge
+/// formats the wall-clock instant into its local zone and passes the stamp
+/// in. Displays as `YYYY-MM-DD_HHMM`, the date-and-time prefix of
+/// `suggestedFileName`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ExportStamp {
+    pub date: CalendarDate,
+    pub hour: u8,
+    pub minute: u8,
+}
+
+impl ExportStamp {
+    /// Build a stamp from a local date and wall-clock time; an hour outside
+    /// `0..=23` or a minute outside `0..=59` is refused.
+    pub fn new(date: CalendarDate, hour: u8, minute: u8) -> Result<Self, DomainError> {
+        if hour > 23 || minute > 59 {
+            return Err(DomainError::InvalidExportStamp(format!(
+                "{date} {hour:02}:{minute:02}"
+            )));
+        }
+        Ok(Self { date, hour, minute })
+    }
+}
+
+impl fmt::Display for ExportStamp {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}_{:02}{:02}", self.date, self.hour, self.minute)
+    }
+}
 
 /// One resolved reading of a metric series: ride-relative time and the value
 /// in the metric's own unit — watts for `power_w`, rpm for `cadence_rpm`, bpm
@@ -1268,5 +1341,27 @@ mod tests {
         let second = ride_export(&rec);
         assert_eq!(first, second);
         assert_eq!(first.rows(), second.rows());
+    }
+
+    #[test]
+    fn the_export_format_words_are_the_three_lowercase_contract_words() {
+        assert_eq!(ExportFormat::parse("fit"), Some(ExportFormat::Fit));
+        assert_eq!(ExportFormat::parse("tcx"), Some(ExportFormat::Tcx));
+        assert_eq!(ExportFormat::parse("csv"), Some(ExportFormat::Csv));
+        assert_eq!(ExportFormat::parse("gpx"), None);
+        assert_eq!(ExportFormat::parse("FIT"), None);
+        for format in [ExportFormat::Fit, ExportFormat::Tcx, ExportFormat::Csv] {
+            assert_eq!(ExportFormat::parse(format.word()), Some(format));
+            assert_eq!(format.extension(), format.word());
+        }
+    }
+
+    #[test]
+    fn an_export_stamp_formats_as_the_date_and_wall_clock_minute() {
+        let date = CalendarDate::new(2026, 12, 16).unwrap();
+        let stamp = ExportStamp::new(date, 18, 5).unwrap();
+        assert_eq!(stamp.to_string(), "2026-12-16_1805");
+        assert!(ExportStamp::new(date, 24, 0).is_err());
+        assert!(ExportStamp::new(date, 12, 60).is_err());
     }
 }

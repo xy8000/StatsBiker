@@ -18,6 +18,19 @@ snapshot — so timestamps and values cannot drift between them.
 `export(&ExportModel, Format)` dispatches all three formats to bytes: CSV and
 TCX as UTF-8 text (`to_csv`, `to_tcx`), FIT as the binary file (`to_fit`).
 
+## Export file write (BE-38)
+
+`write` is the Q32 = c export destination: `write_export(&ExportModel, Format, &Path)`
+renders the model and writes the bytes synchronously and atomically to exactly
+the path the athlete chose in the OS save dialog — a temp file
+(`.<name>.sb-export-<pid>-<n>.tmp`) in the destination's own directory, flushed
+and synced, then renamed over the target. A re-export replaces the file in one
+rename; a failed write removes the temp file and returns the permanent
+`PortError::ExportWrite`, so no temp or partial file is ever left behind and a
+previous export at that path stays whole. `WrittenExport` reports the file's
+name, its size in bytes and the full path written (`place`). The fixed
+`<data-dir>/exports/` destination is gone.
+
 The writers are pure functions: no I/O, no clock, no file access. CSV and TCX
 are written by hand (no external XML or date crate; TCX timestamps from Unix
 epoch milliseconds with the proleptic Gregorian calendar), and stored integer

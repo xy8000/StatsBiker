@@ -18,6 +18,11 @@ pub enum DomainError {
     #[error("a ride cannot be appended to after it was finalised")]
     RideAlreadyFinalised,
 
+    /// The local start stamp of an export file name (BE-38, Q32 = c) has an
+    /// hour or minute outside the wall clock.
+    #[error("export stamp {0} is outside the wall clock")]
+    InvalidExportStamp(String),
+
     #[error("the ride header names ride {got}, not {expected}")]
     RideHeaderMismatch { expected: String, got: String },
 

@@ -33,18 +33,19 @@ use sb_app::{
     reconnect_order, record_last_ridden,
 };
 use sb_domain::{
-    CalendarDate, ControlMode, DeviceId, DeviceRole, Metric, NoticeAction, RideId, SourcePriority,
-    summarize_ride,
+    CalendarDate, ControlMode, DeviceId, DeviceRole, ExportFormat, Metric, NoticeAction, RideId,
+    SourcePriority, summarize_ride,
 };
 use sb_ipc::{
-    DeviceLineDto, ErrorDto, HistoryDto, HistoryQueryDto, HomeDto, PairedDto, PreRideContext,
-    PreRideDto, SaveSettingsDto, SessionStateDto, SummaryDto, WorkoutLibraryDto, device_entry_line,
-    history_dto, library_dto, planned_entry_dto, pre_ride_dto, ride_detail_dto, session_state,
-    summary_dto,
+    DeviceLineDto, ErrorDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
+    HistoryQueryDto, HomeDto, PairedDto, PreRideContext, PreRideDto, SaveSettingsDto,
+    SessionStateDto, SummaryDto, WorkoutLibraryDto, device_entry_line, export_preview_dto,
+    export_result_dto, history_dto, library_dto, planned_entry_dto, pre_ride_dto, ride_detail_dto,
+    session_state, summary_dto,
 };
 use sb_ports::{AthleteSettings, HistoryRange, HistorySort, PortError, RideLogPort};
 
-use crate::clock::local_date;
+use crate::clock::{local_date, local_stamp};
 use crate::wire::{Runtime, wire};
 
 /// The production tick period: 1 Hz (NFR-09, plan §2.4).
@@ -683,6 +684,72 @@ impl Shell {
         let detail =
             sb_app::ride_detail(&inner.runtime.log, ride_id).map_err(|error| to_error(&error))?;
         Ok(ride_detail_dto(&detail))
+    }
+
+    // --- Export -------------------------------------------------------------
+
+    /// `export_preview` (DATA-05, RC-05, Q32 = c, BE-38): the export choice
+    /// state's numbers and the OS save dialog's suggested file name for any
+    /// finalised ride, all from the one BE-31 export model over the stored
+    /// record. The suggested name's date and wall-clock minute are the ride's
+    /// local start, read here at the shell edge (`local_stamp`); the stem, the
+    /// workout slug and the format's extension are computed by the core
+    /// (`sb_app::export_preview`). An unknown, unfinished or tombstoned ride
+    /// is a non-retryable `ErrorDto`.
+    pub fn export_preview(
+        &self,
+        ride_id: &str,
+        format: ExportFormatDto,
+    ) -> Result<ExportPreviewDto, ErrorDto> {
+        let format: ExportFormat = format.into();
+        let inner = self.lock();
+        let stored = sb_app::read_for_export(&inner.runtime.log, ride_id)
+            .map_err(|error| to_error(&error))?;
+        let started_local = local_stamp(stored.model.started_at_epoch_ms)
+            .ok_or_else(|| message_error("the ride's start time is outside the calendar range"))?;
+        Ok(export_preview_dto(&sb_app::export_preview(
+            &stored,
+            format,
+            started_local,
+        )))
+    }
+
+    /// `export_ride` (DATA-05, RC-05, Q32 = c, BE-38): render the ride in
+    /// `format` and write it synchronously to exactly `destination_path` — the
+    /// path the athlete chose in the OS save dialog (the suggested name is
+    /// only that dialog's default; the athlete may rename it). The write is
+    /// atomic: a temp file in the destination's own directory, renamed over
+    /// the target, so a failed write leaves no temp or partial file and a
+    /// previous export at that path stays whole. Answers with the full path
+    /// written as `place`. Non-retryable refusals: an unknown, unfinished or
+    /// tombstoned ride, an empty path, a destination whose directory cannot be
+    /// written. There is no job, no progress and no cancel-while-writing
+    /// (Q32 = c); the `sim` build has no save dialog — this service takes the
+    /// path directly. An export reads the stored record and never writes into
+    /// the store or mutates the ride.
+    pub fn export_ride(
+        &self,
+        ride_id: &str,
+        format: ExportFormatDto,
+        destination_path: &str,
+    ) -> Result<ExportResultDto, ErrorDto> {
+        let format: ExportFormat = format.into();
+        if destination_path.trim().is_empty() {
+            return Err(message_error("the export destination path is empty"));
+        }
+        let inner = self.lock();
+        let stored = sb_app::read_for_export(&inner.runtime.log, ride_id)
+            .map_err(|error| to_error(&error))?;
+        let written =
+            sb_adapter_export::write_export(&stored.model, format, Path::new(destination_path))
+                .map_err(|error| to_error(&AppError::Port(error)))?;
+        Ok(export_result_dto(
+            format,
+            &written.file_name,
+            written.byte_count,
+            stored.model.sample_count,
+            &written.place,
+        ))
     }
 
     // --- Pairing -----------------------------------------------------------

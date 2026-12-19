@@ -15,13 +15,13 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use sb_app::{
-    Capabilities, HistoryListing, HistoryRide, HistoryWorkout, LibraryListing, LiveReadout,
-    PlannedRow, PreRideView, READ_ONLY_TRAINER_REASON, RepeatControl, RideDetail, RideSignal,
-    SessionSnapshot, WorkoutLibrary, WorkoutRow,
+    Capabilities, ExportPreview, HistoryListing, HistoryRide, HistoryWorkout, LibraryListing,
+    LiveReadout, PlannedRow, PreRideView, READ_ONLY_TRAINER_REASON, RepeatControl, RideDetail,
+    RideSignal, SessionSnapshot, WorkoutLibrary, WorkoutRow,
 };
 use sb_domain::{
-    Block, DeviceRole, Plan, RideDevice, RideSummary, Target, TargetSpec, TemplatePart, Watt,
-    WorkoutId, WorkoutTemplate, Zone, zone_of_permille,
+    Block, DeviceRole, ExportFormat, Plan, RideDevice, RideSummary, Target, TargetSpec,
+    TemplatePart, Watt, WorkoutId, WorkoutTemplate, Zone, zone_of_permille,
 };
 
 /// One row the live view plots (W2). Numeric fields are optional because a
@@ -1355,6 +1355,61 @@ pub struct ExportResultDto {
     /// The full path actually written — the path the athlete chose in the OS
     /// save dialog; UI-29's written state names it.
     pub place: String,
+}
+
+impl From<ExportFormat> for ExportFormatDto {
+    fn from(format: ExportFormat) -> Self {
+        match format {
+            ExportFormat::Fit => Self::Fit,
+            ExportFormat::Tcx => Self::Tcx,
+            ExportFormat::Csv => Self::Csv,
+        }
+    }
+}
+
+impl From<ExportFormatDto> for ExportFormat {
+    fn from(format: ExportFormatDto) -> Self {
+        match format {
+            ExportFormatDto::Fit => Self::Fit,
+            ExportFormatDto::Tcx => Self::Tcx,
+            ExportFormatDto::Csv => Self::Csv,
+        }
+    }
+}
+
+/// The export choice state's [`ExportPreviewDto`] (RC-05, BE-38): the export
+/// use case's preview — the export model's own numbers and the core's
+/// suggested file name — mapped to the contract the UI reads.
+pub fn export_preview_dto(preview: &ExportPreview) -> ExportPreviewDto {
+    ExportPreviewDto {
+        format: preview.format.into(),
+        duration_ms: preview.duration_ms,
+        sample_count: preview.sample_count,
+        interval_count: preview.interval_count,
+        ftp_w: preview.ftp_w,
+        max_hr_bpm: preview.max_hr_bpm,
+        suggested_file_name: preview.suggested_file_name.clone(),
+    }
+}
+
+/// The written-state [`ExportResultDto`] (RC-05, BE-38): what `export_ride`
+/// wrote — the format, the file's name (the last component of `place`), its
+/// size in bytes, the resolved export series length (equal to the preview's
+/// `sampleCount`) and the full path written.
+pub fn export_result_dto(
+    format: ExportFormat,
+    file_name: &str,
+    byte_count: u64,
+    sample_count: usize,
+    place: &str,
+) -> ExportResultDto {
+    ExportResultDto {
+        format: format.into(),
+        file_name: file_name.to_owned(),
+        byte_count,
+        sample_count,
+        place: place.to_owned(),
+    }
 }
 
 // --- Athlete settings: max HR and the five HR zones (RC-06, ANA-12) --------

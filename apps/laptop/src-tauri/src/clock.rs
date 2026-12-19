@@ -4,8 +4,8 @@
 
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use chrono::{Datelike, Local};
-use sb_domain::CalendarDate;
+use chrono::{Datelike, Local, Timelike};
+use sb_domain::{CalendarDate, ExportStamp};
 use sb_ports::ClockPort;
 
 pub struct SystemClock {
@@ -59,6 +59,25 @@ pub fn local_date(epoch_ms: u64) -> Option<CalendarDate> {
     .ok()
 }
 
+/// The **local start stamp** of a ride for the suggested export file name
+/// (Q32 = c, BE-38): the local calendar date and wall-clock minute of the
+/// ride's stored `started_at_epoch_ms`. Like [`local_date`], the timezone is
+/// read here at the edge; the domain and the export use case receive the
+/// stamp and compute the file name from it. `None` only for an instant
+/// outside the representable calendar range.
+pub fn local_stamp(epoch_ms: u64) -> Option<ExportStamp> {
+    let millis = i64::try_from(epoch_ms).ok()?;
+    let local = chrono::DateTime::from_timestamp_millis(millis)?.with_timezone(&Local);
+    let date = local.date_naive();
+    let date = CalendarDate::new(
+        u16::try_from(date.year()).ok()?,
+        u8::try_from(date.month()).ok()?,
+        u8::try_from(date.day()).ok()?,
+    )
+    .ok()?;
+    ExportStamp::new(date, local.hour() as u8, local.minute() as u8).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,5 +100,22 @@ mod tests {
     #[test]
     fn an_out_of_range_instant_has_no_calendar_date() {
         assert_eq!(local_date(u64::MAX), None);
+    }
+
+    #[test]
+    fn a_wall_clock_instant_maps_to_its_local_date_and_minute_stamp() {
+        let millis = 1_797_444_000_000_i64;
+        let expected = chrono::DateTime::from_timestamp_millis(millis)
+            .unwrap()
+            .with_timezone(&Local)
+            .format("%Y-%m-%d_%H%M")
+            .to_string();
+        let stamp = local_stamp(millis as u64).expect("the test instant is in range");
+        assert_eq!(
+            stamp.to_string(),
+            expected,
+            "the export stamp is the local date and wall-clock minute"
+        );
+        assert_eq!(local_stamp(u64::MAX), None);
     }
 }
