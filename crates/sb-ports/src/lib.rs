@@ -28,6 +28,7 @@ pub mod remembered;
 pub mod retention;
 pub mod ride_log;
 pub mod settings;
+pub mod store_export;
 pub mod trainer;
 
 pub use clock::ClockPort;
@@ -56,6 +57,7 @@ pub use sb_domain::Plan;
 pub use settings::{
     AthleteSettings, AudioCategories, ControlMode, RetentionPolicy, SettingsPatch, SettingsPort,
 };
+pub use store_export::{FULL_STORE_FORMAT_VERSION, StoreExportPort};
 pub use trainer::{
     Ack, Capabilities, DiscoveredTrainer, MissingCharacteristic, MissingCharacteristics,
     READ_ONLY_TRAINER_REASON, SampleTick, TrainerPort,
