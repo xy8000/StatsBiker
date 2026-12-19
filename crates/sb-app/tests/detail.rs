@@ -258,7 +258,7 @@ fn a_finalisation_row_without_a_ride_record_is_the_same_non_retryable_not_found(
     log.samples.clear();
     log.plans.clear();
 
-    let error = ride_detail(&log, ride.as_str()).expect_err("an orphan index row is refused");
+    let error = ride_detail(&log, &log, ride.as_str()).expect_err("an orphan index row is refused");
     assert!(matches!(error, AppError::RideNotFound(_)), "{error}");
     assert!(!error.is_retryable(), "the refusal is never retryable");
 }

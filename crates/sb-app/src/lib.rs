@@ -28,6 +28,7 @@ pub mod detail;
 pub mod devices;
 pub mod duplicates;
 pub mod error;
+pub mod export;
 pub mod flow;
 pub mod history;
 pub mod library;
@@ -48,6 +49,9 @@ pub use devices::{
 };
 pub use duplicates::{duplicate_candidates, merge_rides};
 pub use error::AppError;
+pub use export::{
+    ExportPreview, StoredExport, export_preview, read_for_export, suggested_file_name,
+};
 pub use flow::{
     PreRideView, SIM_UNSUPPORTED_REASON, SessionHost, SessionPorts, SessionSettings,
     SessionSnapshot, SessionState, WorkoutFlow,

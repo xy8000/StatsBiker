@@ -11,8 +11,9 @@
 //! forwarders hold no behaviour of their own.
 
 use sb_ipc::{
-    CapabilitiesDto, ErrorDto, HistoryDto, HistoryQueryDto, HomeDto, PairedDto, PreRideDto,
-    SaveSettingsDto, SessionStateDto, SummaryDto, WorkoutLibraryDto,
+    CapabilitiesDto, ErrorDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
+    HistoryQueryDto, HomeDto, PairedDto, PreRideDto, SaveSettingsDto, SessionStateDto, SummaryDto,
+    WorkoutLibraryDto,
 };
 use tauri::State;
 
@@ -176,6 +177,57 @@ pub fn ride_history(
 #[tauri::command]
 pub fn ride_detail(state: State<'_, AppState>, ride_id: String) -> Result<SummaryDto, ErrorDto> {
     state.0.ride_detail(&ride_id)
+}
+
+/// The export choice state's preview of any finalised ride (DATA-05, RC-05,
+/// Q32 = c, BE-38): the export numbers from the BE-31 export model and the
+/// save dialog's suggested file name. The JS payload is `{ rideId, format }`
+/// — `format` is the RC-05 `ExportFormatDto` word (`fit`/`tcx`/`csv`); an
+/// unknown or unfinished ride answers a non-retryable `ErrorDto`.
+#[tauri::command]
+pub fn export_preview(
+    state: State<'_, AppState>,
+    ride_id: String,
+    format: ExportFormatDto,
+) -> Result<ExportPreviewDto, ErrorDto> {
+    state.0.export_preview(&ride_id, format)
+}
+
+/// Render the ride's export and write it synchronously to the path the
+/// athlete chose (DATA-05, RC-05, Q32 = c, BE-38). The JS payload is
+/// `{ rideId, format, destinationPath }` (Tauri maps them to the snake-case
+/// parameters). The write is atomic — a temp file beside the target, then a
+/// rename — and answers with what was written (file name, size, sample
+/// count, full path as `place`). No job, no progress and no
+/// cancel-while-writing; every refusal is a non-retryable `ErrorDto`.
+#[tauri::command]
+pub fn export_ride(
+    state: State<'_, AppState>,
+    ride_id: String,
+    format: ExportFormatDto,
+    destination_path: String,
+) -> Result<ExportResultDto, ErrorDto> {
+    state.0.export_ride(&ride_id, format, &destination_path)
+}
+
+/// Open the native OS save dialog with `suggested_file_name` as its default
+/// (DATA-05, Q32 = c, BE-38): returns the path the athlete chose, or `None`
+/// when the dialog was cancelled — a cancelled dialog writes nothing and is
+/// not an error. The command body exists only in the `shell` build
+/// (`tauri-plugin-dialog`, registered in `main.rs`); the `sim` build has no
+/// dialog command and the service takes the path directly.
+#[cfg(feature = "shell")]
+#[tauri::command]
+pub async fn pick_export_destination(
+    app: tauri::AppHandle,
+    suggested_file_name: String,
+) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    app.dialog()
+        .file()
+        .set_file_name(suggested_file_name)
+        .blocking_save_file()
+        .map(|path| path.to_string())
 }
 
 /// Continue the ride a crash or kill left unfinished (DATA-01, BE-27): the

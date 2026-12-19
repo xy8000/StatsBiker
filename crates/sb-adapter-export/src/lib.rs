@@ -25,6 +25,13 @@
 //! [`export`] dispatches all three formats to bytes — CSV and TCX as UTF-8
 //! text, FIT as its binary file.
 //!
+//! [`write`] is the export file write of BE-38 (Q32 = c): [`write_export`]
+//! renders the model in the chosen format and writes it **synchronously and
+//! atomically** to exactly the path the athlete chose in the OS save dialog —
+//! a temp file in the destination's own directory, then a rename over the
+//! target. A failed write removes the temp file and leaves no partial file;
+//! the destination's previous file stays whole.
+//!
 //! The connection-log exports of DEV-10 live in [`connection_log`].
 
 #![forbid(unsafe_code)]
@@ -33,21 +40,20 @@ pub mod connection_log;
 pub mod csv;
 pub mod fit;
 pub mod tcx;
+pub mod write;
 
 pub use csv::to_csv;
 pub use fit::to_fit;
 pub use tcx::to_tcx;
+pub use write::{WrittenExport, write_export, write_export_file};
 
 use sb_domain::ExportModel;
 use sb_ports::PortError;
 
-/// The three export formats of DATA-05.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Format {
-    Csv,
-    Fit,
-    Tcx,
-}
+/// The three export formats of DATA-05, the domain's one format vocabulary
+/// (BE-38: `sb_domain::ExportFormat`, re-exported here under the name the
+/// writers were published with).
+pub use sb_domain::ExportFormat as Format;
 
 /// Render the ride's export model in `format`.
 ///
