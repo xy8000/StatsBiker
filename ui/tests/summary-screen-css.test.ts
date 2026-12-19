@@ -223,3 +223,40 @@ describe("zone distribution bar — static mode class contract (UI-15)", () => {
     expect(css).toMatch(/border-radius:\s*var\(--radius-sm\)/);
   });
 });
+
+describe("ride-details block and L11 actions on the one ride screen (UI-27, v0.1.3)", () => {
+  const css = stripComments(readCss(SUMMARY_CSS));
+
+  it("draws the HR-zone block in neutral tokens only (no power-zone colour)", () => {
+    const details = css.slice(css.indexOf(".sb-screen-summary__details {"));
+    expect(details).toContain(".sb-screen-summary__details {");
+    expect(details).not.toContain("--zone-");
+    expect(details).not.toContain("--color-accent-brand");
+    const chip = /\.sb-screen-summary__hr-chip\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
+    expect(chip).toContain("background-color: var(--color-text-secondary)");
+    expect(chip).toContain("inline-size: 4px");
+    expect(chip).toContain("block-size: 14px");
+    expect(css).toMatch(/\.sb-screen-summary__hr-time\s*\{[^}]*font-weight:\s*600/);
+    expect(css).toContain("color: var(--color-status-danger)");
+  });
+
+  it("keeps the L11 action floor: Export 200 px and Delete… at the 44 px target minimum", () => {
+    expect(css).toMatch(/\.sb-screen-summary__export\s*\{[^}]*min-inline-size:\s*200px/);
+    expect(css).toMatch(
+      /\.sb-screen-summary__export\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__delete\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-summary__wide-actions > \.sb-screen-summary__footer > \.sb-screen-summary__export\s*\{[^}]*min-inline-size:\s*200px/
+    );
+  });
+
+  it("mounts the detail graph at the frame's 520 px on the wide ride screen", () => {
+    const graphCss = stripComments(readCss("src/ride/RideGraph.css"));
+    expect(graphCss).toMatch(
+      /\.sb-ride-graph\[data-variant="detail"\]\s+\.sb-ride-graph__plot\s*\{[^}]*block-size:\s*520px/
+    );
+  });
+});

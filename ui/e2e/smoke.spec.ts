@@ -58,9 +58,9 @@ const ROUTES: readonly RouteCase[] = [
   },
   { route: "summary", screen: "sb-screen-summary", header: "sb-screen-header-phone h1", title: "Ride complete" },
   // The v0.2 routes exist from UI-24 as placeholders; UI-25/UI-27/UI-30 fill
-  // their blocks (the six-width gate runs on both compositions for each).
+  // their blocks (the six-width gate runs on both compositions for each). The
+  // ride details opened from History live on the summary route (v0.1.3).
   { route: "history", screen: "sb-screen-history", header: "sb-screen-header-phone h1", title: "History" },
-  { route: "detail", screen: "sb-screen-ride-detail", header: "sb-screen-header-phone h1", title: "Ride details" },
   { route: "settings", screen: "sb-screen-settings", header: "sb-screen-header-phone h1", title: "Settings" }
 ];
 

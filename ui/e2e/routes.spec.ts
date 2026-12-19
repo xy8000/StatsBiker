@@ -7,8 +7,8 @@
 //   - the Home header gear opens the settings route and the settings back
 //     control returns to the route it was entered from (Home);
 //   - the wide NavRail reaches History (L12 route), Settings (L07 route) and
-//     the full-bleed Ride route, and the wide L11 detail keeps History active
-//     with a back chevron to History;
+//     the full-bleed Ride route, and a History row opens the ride details on
+//     the summary route, keeping History active with a back chevron;
 //   - the placeholder routes boot with no console error.
 //
 // The six-width layout gate for the three new routes lives in smoke.spec.ts
@@ -122,10 +122,18 @@ test("the wide rail reaches History, Settings and the full-bleed Ride route", as
     "page"
   );
 
-  // L11 Ride details keeps History active in the rail; its header back
-  // chevron walks detail → history (route table).
-  await page.goto("/?route=detail&fixture=default");
-  await expect(page.locator("sb-laptop-shell sb-screen-ride-detail")).toBeVisible();
+  // A History row opens the summary route as `Ride details`: it keeps History
+  // active in the rail and its header back chevron walks back to History
+  // (v0.1.3: the ride details share the summary route — no separate detail
+  // route).
+  await page.goto("/?route=history&fixture=default");
+  await expect(page.locator(".sb-screen-history__wide-row").first()).toBeVisible();
+  await page.locator(".sb-screen-history__wide-row[data-ride-id='ride-7f3a']").click();
+  await expect(page.locator("sb-laptop-shell sb-screen-summary")).toBeVisible();
+  await expect(page.locator("sb-laptop-shell sb-screen-summary")).toHaveAttribute(
+    "data-mode",
+    "historical"
+  );
   await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Ride details");
   await expect(rail.locator(".sb-nav-rail__button[data-item='history']")).toHaveAttribute(
     "aria-current",

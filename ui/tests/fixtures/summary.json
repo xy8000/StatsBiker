@@ -195,5 +195,16 @@
       "destination": "Intervals.icu",
       "state": "notConfigured"
     }
-  ]
+  ],
+  "workoutName": "Sweet Spot 3 × 10",
+  "baseFtpW": 225,
+  "startScaleN": 0,
+  "stepCount": 0,
+  "effectiveFtpW": 225,
+  "maxHrBpm": 185,
+  "maxHrSource": "measured",
+  "zoneModel": "zone model Z1–Z7 v1",
+  "planChecksum": "fnv1a64:0123456789abcdef",
+  "sampleCount": 0,
+  "hrZoneTimes": []
 }

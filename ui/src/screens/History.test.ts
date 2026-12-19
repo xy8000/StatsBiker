@@ -1068,12 +1068,12 @@ describe("L12 History wide table (UI-26)", () => {
     await flush();
     const screen = root.querySelector("sb-screen-history") as ScreenHistory;
 
-    // A row click emits the detail route with the ride id.
+    // A row click emits the summary route with the ride id.
     click(wideRows(screen)[1] ?? null);
     await flush();
     expect(actions).toContainEqual({
       name: HISTORY_ACTIONS.openRide,
-      route: "detail",
+      route: "summary",
       rideId: "ride-dec-01"
     });
     expect(screen.selectedRideId).toBe("ride-dec-01");
@@ -1112,7 +1112,7 @@ describe("L12 History wide table (UI-26)", () => {
     await flush();
     expect(actions).toContainEqual({
       name: HISTORY_ACTIONS.openRide,
-      route: "detail",
+      route: "summary",
       rideId: "ride-dec-01"
     });
   });
@@ -1141,9 +1141,9 @@ describe("L12 History wide table (UI-26)", () => {
     await flush();
     expect(actions).toContainEqual({
       name: HISTORY_ACTIONS.openRide,
-      route: "detail",
+      route: "summary",
       rideId: "ride-dec-02",
-      // The duplicate ids travel on to L11 so a merged ride names both sources (UI-27).
+      // The duplicate ids travel on to the ride screen so a merged ride names both sources (Q36 = b).
       mergedFrom: ["ride-dup-2"]
     });
 

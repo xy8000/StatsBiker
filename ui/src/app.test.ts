@@ -58,7 +58,7 @@ afterEach(() => {
 });
 
 describe("app shell route table and registry", () => {
-  it("lists the eight routes with their back edges", () => {
+  it("lists the seven routes with their back edges", () => {
     expect(ROUTES).toEqual([
       "home",
       "choose",
@@ -66,7 +66,6 @@ describe("app shell route table and registry", () => {
       "workout",
       "summary",
       "history",
-      "detail",
       "settings"
     ]);
     expect(ROUTE_TABLE.map((spec) => spec.back)).toEqual([
@@ -76,19 +75,19 @@ describe("app shell route table and registry", () => {
       "preRide",
       "home",
       "home",
-      "history",
       null
     ]);
     expect(backRouteOf("preRide")).toBe("choose");
     expect(backRouteOf("summary")).toBe("home");
     expect(backRouteOf("history")).toBe("home");
-    expect(backRouteOf("detail")).toBe("history");
+    // What was the separate `detail` route is the summary screen's stored-ride
+    // mode now (v0.1.3: Ride complete = Ride details).
+    expect(isRoute("detail")).toBe(false);
     // settings resolves its back edge from where it was entered (UI-24).
     expect(backRouteOf("settings")).toBeNull();
     expect(backRouteOf("home")).toBeNull();
     expect(isRoute("choose")).toBe(true);
     expect(isRoute("history")).toBe(true);
-    expect(isRoute("detail")).toBe(true);
     expect(isRoute("settings")).toBe(true);
     expect(isRoute("bogus")).toBe(false);
   });
@@ -199,7 +198,6 @@ describe("app shell routes", () => {
       ["workout", "sb-screen-workout", "10 min at 90 %"],
       ["summary", "sb-screen-summary", t("screens.summary.title")],
       ["history", "sb-screen-history", t("screens.history.title")],
-      ["detail", "sb-screen-ride-detail", t("screens.rideDetail.title")],
       ["settings", "sb-screen-settings", t("screens.settings.title")]
     ] as const;
 
@@ -232,7 +230,6 @@ describe("app shell routes", () => {
   it("boots every v0.2 route on the fixture transport (UI-24)", async () => {
     for (const [route, tag] of [
       ["history", "sb-screen-history"],
-      ["detail", "sb-screen-ride-detail"],
       ["settings", "sb-screen-settings"]
     ] as const) {
       const shell = createShell({ fixture: "default", route });
@@ -277,19 +274,17 @@ describe("app shell routes", () => {
     expect(shell.querySelector("sb-screen-history")).not.toBeNull();
   });
 
-  it("walks detail back to history through the route table", async () => {
-    const shell = createShell({ fixture: "default", route: "detail" });
+  it("drops the separate detail route: the viewport keeps no detail path", async () => {
+    // A stored ride is opened on the summary route (see the History-row tests
+    // above and below); the former `detail` route is not a route any more.
+    const shell = createShell({ fixture: "default" });
     await flush();
-    expect(shell.querySelector("sb-screen-ride-detail")).not.toBeNull();
-
-    click(shell.querySelector("sb-screen-ride-detail sb-screen-header-phone .sb-screen-header-phone__back"));
-    await flush();
-    expect(shell.route).toBe("history");
-    expect(shell.querySelector("sb-screen-history")).not.toBeNull();
-
-    click(shell.querySelector("sb-screen-history sb-screen-header-phone .sb-screen-header-phone__back"));
+    shell.navigate("detail" as "home");
     await flush();
     expect(shell.route).toBe("home");
+    expect(shell.querySelector("sb-screen-ride-detail")).toBeNull();
+    shell.remove();
+    await flush();
   });
 
   it("opens 05 Summary as a past ride from a phone History row and returns to History (UI-28)", async () => {

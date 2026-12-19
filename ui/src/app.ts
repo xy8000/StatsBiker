@@ -63,7 +63,6 @@ import * as ChooseWorkout from "./screens/ChooseWorkout";
 import * as History from "./screens/History";
 import * as Home from "./screens/Home";
 import * as PreRideCheck from "./screens/PreRideCheck";
-import * as RideDetail from "./screens/RideDetail";
 import type { RouteName, Screen, ScreenContext } from "./screens/screen";
 import * as Settings from "./screens/Settings";
 import * as Summary from "./screens/Summary";
@@ -86,7 +85,6 @@ export const ROUTE_TABLE: readonly {
   { name: "workout", back: "preRide" },
   { name: "summary", back: "home" },
   { name: "history", back: "home" },
-  { name: "detail", back: "history" },
   { name: "settings", back: null }
 ];
 
@@ -100,7 +98,6 @@ export const SCREENS: Record<RouteName, Screen> = {
   workout: Workout,
   summary: Summary,
   history: History,
-  detail: RideDetail,
   settings: Settings
 };
 
@@ -117,9 +114,11 @@ export const WIDE_MEDIA_QUERY = "(min-width: 1200px)";
  * the LaptopShell. UI-19 adds L02 Ready to ride on `preRide`. UI-20 adds L03
  * Ride on `workout` (the full-screen ride, see WIDE_FULL_BLEED_ROUTES). UI-21
  * adds L04 Summary on `summary` — inside the LaptopShell; the rail returns on
- * L04. UI-24 adds the three v0.2 routes: `history` (L12, UI-25/UI-26),
- * `detail` (L11, UI-27) and `settings` (L07, UI-30/UI-31) — all inside the
- * LaptopShell for now; a later card may move one to the full-bleed set.
+ * L04. UI-24 adds the v0.2 routes: `history` (L12, UI-25/UI-26) and
+ * `settings` (L07, UI-30/UI-31) — inside the LaptopShell for now. The ride
+ * details opened from a History row share the `summary` route (operator
+ * report 2026-12-19, v0.1.3: Ride complete = Ride details) — there is no
+ * separate `detail` route.
  */
 export const WIDE_ROUTES: readonly RouteName[] = [
   "home",
@@ -128,7 +127,6 @@ export const WIDE_ROUTES: readonly RouteName[] = [
   "workout",
   "summary",
   "history",
-  "detail",
   "settings"
 ];
 
@@ -145,8 +143,8 @@ const WIDE_NAV_ITEM = "workouts";
 
 /**
  * The active nav item per wide route: L01 Workouts; L02 Ride; L03 Ride;
- * L04 / L12 History, L11 Ride details → History (UI-24: `detail → history`);
- * L07 Settings.
+ * L04 Summary and the ride details it opens on `summary` → History (UI-24:
+ * the opened ride keeps the History rail item); L12 History; L07 Settings.
  */
 const WIDE_NAV_BY_ROUTE: Partial<Record<RouteName, string>> = {
   home: WIDE_NAV_ITEM,
@@ -155,14 +153,13 @@ const WIDE_NAV_BY_ROUTE: Partial<Record<RouteName, string>> = {
   workout: "ride",
   summary: "history",
   history: "history",
-  detail: "history",
   settings: "settings"
 };
 
 /**
  * The wide ScreenHeader title per route: the LaptopShell header carries the
- * copy instead of the compact ScreenHeaderPhone. The three v0.2 routes use
- * their compact titles until their cards derive the subtitle from the DTO.
+ * copy instead of the compact ScreenHeaderPhone. The summary screen reports
+ * its own title (Ride complete / Ride details) through ScreenContext.setHeader.
  */
 const WIDE_TITLE_KEYS: Readonly<Record<RouteName, StringKey>> = {
   home: "screens.workouts.title",
@@ -171,16 +168,15 @@ const WIDE_TITLE_KEYS: Readonly<Record<RouteName, StringKey>> = {
   workout: "screens.workouts.title",
   summary: "screens.summary.title",
   history: "screens.history.title",
-  detail: "screens.rideDetail.title",
   settings: "screens.settings.title"
 };
 
 /**
- * The wide routes that show the ScreenHeader back chevron: L02 Ready to ride
- * and L11 Ride details (its compact twin carries `‹ Back` to History; the
- * route table's detail → history edge resolves it).
+ * The wide routes that show the ScreenHeader back chevron: L02 Ready to ride.
+ * The summary route adds it only when it shows a stored ride opened from
+ * History (the `#rideContext` below) — the live `Ride complete` has no back.
  */
-const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide", "detail"];
+const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide"];
 
 const SESSION_RUNNING = "running";
 const BACK_ACTION = "back";
@@ -248,9 +244,10 @@ export class SbAppShell extends SbElement {
   #wideLinkName = "";
   #wideActionLabel = "";
   #wideActionName = "";
-  // The ride the `detail` (L11) or `summary` (05 Summary — past ride, UI-28)
-  // route was opened for: the History row action carries the ride id (and a
-  // merged row its other sources); the screen reads it from ScreenContext.
+  // The ride the `summary` route was opened for (History row, UI-27/UI-28):
+  // the screen then renders that stored ride as `Ride details`. The row
+  // action carries the ride id (and a merged row its other sources); the
+  // screen reads it from ScreenContext.
   #rideContext: {
     readonly route: RouteName;
     readonly rideId: string;
@@ -293,9 +290,8 @@ export class SbAppShell extends SbElement {
     // it from history too, UI-30 from anywhere); leaving and re-entering
     // refreshes the origin.
     if (next === "settings" && isRoute(this.#route)) this.#settingsOrigin = this.#route;
-    // The opened ride belongs to one route (L11 detail or the past-ride
-    // summary): leaving that route drops it so the live summary never
-    // inherits a ride id (UI-27, UI-28).
+    // The opened ride belongs to the summary route: leaving that route drops
+    // it so the live summary never inherits a ride id (UI-27, UI-28).
     if (this.#rideContext !== null && next !== this.#rideContext.route) {
       this.#rideContext = null;
     }
@@ -440,10 +436,12 @@ export class SbAppShell extends SbElement {
    * The back target for the current route (UI-24): the route table's static
    * edge, except on `settings`, which returns to the route it was entered
    * from — `home` when the shell was booted straight into settings (dev
-   * harness) and no origin is known.
+   * harness) and no origin is known — and on the `summary` route showing a
+   * stored ride, where the L11 back chevron walks back to History.
    */
   private backTarget(): RouteName | null {
     if (this.#route === "settings") return this.#settingsOrigin ?? "home";
+    if (this.#route === "summary" && this.#rideContext?.route === "summary") return "history";
     return backRouteOf(this.#route);
   }
 
@@ -527,11 +525,12 @@ export class SbAppShell extends SbElement {
         return;
       }
       const laptop = this.ensureLaptopShell();
+      const openedRide = this.#rideContext?.route === "summary";
       laptop.applyProps({
         title: t(WIDE_TITLE_KEYS[route]),
         subtitle: this.#wideSubtitle,
         activeNav: WIDE_NAV_BY_ROUTE[route] ?? WIDE_NAV_ITEM,
-        back: WIDE_BACK_ROUTES.includes(route),
+        back: WIDE_BACK_ROUTES.includes(route) || (route === "summary" && openedRide),
         linkLabel: this.#wideLinkLabel,
         linkName: this.#wideLinkName || undefined,
         actionLabel: this.#wideActionLabel,
@@ -1026,10 +1025,10 @@ export class SbAppShell extends SbElement {
     }
 
     if (typeof route === "string" && isRoute(route)) {
-      // The `detail` route (L11, UI-27) and the `summary` route opened from a
-      // History row (05 Summary — past ride, UI-28) each open one ride: the
-      // action carries its ride id (a merged row also the duplicate ids).
-      if ((route === "detail" || route === "summary") && unfinishedRideId !== null) {
+      // The `summary` route opened from a History row (Ride details, UI-27 /
+      // UI-28) opens one ride: the action carries its ride id (a merged row
+      // also the duplicate ids). There is no separate detail route.
+      if (route === "summary" && unfinishedRideId !== null) {
         const duplicates = Array.isArray(mergedFrom)
           ? mergedFrom.filter((value): value is string => typeof value === "string")
           : [];

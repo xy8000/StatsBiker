@@ -2,11 +2,11 @@
 // mandatory; DATA-05, Q32 = c, DSN-11, NFR-63, PLT-19).
 //
 // Runs over the BUILT ui/dist through the fixture harness:
-//   - the wide L11 `Export` opens the shared flow as the 406 px dialog: title
-//     `Export ride`, the contents line, the FORMAT FIT / TCX / CSV segment,
-//     the FIT caption, the native save dialog line and Cancel / Export FIT —
-//     and the NFR-63 gate holds with the dialog open;
-//   - Cancel returns to L11 with nothing written;
+//   - the wide ride screen's `Export` opens the shared flow as the 406 px
+//     dialog: title `Export ride`, the contents line, the FORMAT FIT / TCX /
+//     CSV segment, the FIT caption, the native save dialog line and Cancel /
+//     Export FIT — and the NFR-63 gate holds with the dialog open;
+//   - Cancel returns to the ride screen with nothing written;
 //   - `Export FIT` shows the written state (success notice, file name, size,
 //     sample count, the full path and Done) and Done closes the flow;
 //   - the phone 05 Summary `⋯` row opens the same module as the bottom sheet
@@ -25,16 +25,17 @@ const CAPTION = "FIT · primary — laps carry target power, gaps stay events";
 
 async function openDetail(page: Page): Promise<void> {
   await page.setViewportSize(WIDE);
-  await page.goto("/?route=detail&fixture=default");
-  await expect(page.locator(".sb-screen-ride-detail__facts")).toBeVisible();
+  await page.goto("/?route=summary&fixture=default");
+  await expect(page.locator("sb-laptop-shell sb-screen-summary")).toBeVisible();
+  await expect(page.locator(".sb-screen-summary__export")).toBeVisible();
 }
 
-test("the wide L11 Export opens the shared flow dialog with the FIT choice state", async ({
+test("the wide ride screen Export opens the shared flow dialog with the FIT choice state", async ({
   page
 }) => {
   await openDetail(page);
 
-  await page.locator(".sb-screen-ride-detail__export").click();
+  await page.locator(".sb-screen-summary__export").click();
   const flow = page.locator("sb-export-flow");
   await expect(flow).toBeVisible();
   await expect(flow).toHaveAttribute("data-layout", "dialog");
@@ -65,16 +66,16 @@ test("the wide L11 Export opens the shared flow dialog with the FIT choice state
   const violations = await collectLayoutViolations(page);
   expect(violations, formatViolations("export dialog at 1440", violations)).toEqual([]);
 
-  // Cancel closes the dialog and returns to L11.
+  // Cancel closes the dialog and returns to the ride screen.
   await flow.locator(".sb-export-flow__cancel").click();
   await expect(flow).toHaveCount(0);
-  await expect(page.locator(".sb-screen-ride-detail__facts")).toBeVisible();
+  await expect(page.locator(".sb-screen-summary__export")).toBeVisible();
 });
 
 test("Export FIT writes the file and Done closes the written state", async ({ page }) => {
   await openDetail(page);
 
-  await page.locator(".sb-screen-ride-detail__export").click();
+  await page.locator(".sb-screen-summary__export").click();
   const flow = page.locator("sb-export-flow");
   await expect(flow).toHaveAttribute("data-state", "choice");
   await flow.locator(".sb-export-flow__submit").click();
