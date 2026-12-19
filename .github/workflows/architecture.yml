@@ -72,6 +72,14 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
+      # Tauri rejects an invoke whose command is missing from
+      # generate_handler! only at runtime, and the sim tests call the Shell
+      # methods directly (BE-22's start_free_ride / set_resistance vanished
+      # that way). Source-level gate: no webkit2gtk needed.
+      - name: Tauri commands in commands.rs are all in generate_handler!
+        run: |
+          python3 scripts/check-command-registry.py
+          python3 scripts/check-command-registry.py --self-test
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
