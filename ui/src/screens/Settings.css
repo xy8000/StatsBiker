@@ -353,7 +353,143 @@
   text-align: end;
 }
 
-/* ---- wide L07 composition (UI-30) -----------------------------------------
+/* ---- privacy & data: retention (UI-31) ----------------------------------- */
+
+.sb-screen-settings__privacy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding-block-start: var(--space-4);
+  border-block-start: 1px solid var(--color-border-subtle);
+}
+
+.sb-screen-settings__retention-title {
+  margin: 0;
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.4667;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+/* The three policy rows: the card's `opt` rows drawn as a radiogroup — label
+ * 15/600, the keepForever caption 13/400 in color.text.secondary, the 1 px
+ * border.subtle outline and the brand outline while selected. */
+.sb-screen-settings__policy-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-settings__policy-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--space-1);
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--density-target-min);
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-3);
+  background-color: transparent;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sb-screen-settings__policy-row[data-selected="true"] {
+  border-color: var(--color-accent-brand);
+}
+
+.sb-screen-settings__policy-row:disabled {
+  cursor: default;
+}
+
+.sb-screen-settings__policy-label {
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.4667;
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-settings__policy-caption {
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The consequence line: count only (`N rides older than 12 months`), 13/600
+ * in color.text.primary; the rule `Nothing is deleted automatically.` sits
+ * under it in color.text.secondary. */
+.sb-screen-settings__consequence {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-settings__retention-rule {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-settings__retention-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* The two retention actions reach the NFR-63 floor at analysis density too
+ * (the shared button box follows --density-control-height, 40 px wide). */
+.sb-screen-settings__retention-actions > .sb-screen-settings__retention-action {
+  min-block-size: var(--density-target-min);
+}
+
+/* The destructive `Delete old rides…` carries status.danger, never the brand
+ * accent (the drawn destructive emphasis of the retention screen). */
+.sb-screen-settings__retention-actions > .sb-screen-settings__delete-old {
+  color: var(--color-status-danger);
+}
+
+.sb-screen-settings__retention-error {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-status-danger);
+  overflow-wrap: anywhere;
+}
+
+/* The refused / failed confirmation keeps the card open; the core's message
+ * sits under the DialogDanger card (the History pattern). The overlay itself
+ * is the contract DialogShell (DialogShell.css). */
+.sb-screen-settings__delete-error {
+  margin: var(--space-2) 0 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-status-danger);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* ---- wide L07 composition (UI-30, UI-31) ----------------------------------
  * The laptop block inside the LaptopShell: one 1152 column (responsive.md R2
  * cap), the athlete column capped at the frame's 560 px, the zones table
  * across the full column. */
@@ -366,7 +502,8 @@
   padding-inline: 0;
 }
 
-.sb-screen-settings[data-layout="wide"] .sb-screen-settings__athlete {
+.sb-screen-settings[data-layout="wide"] .sb-screen-settings__athlete,
+.sb-screen-settings[data-layout="wide"] .sb-screen-settings__privacy {
   max-inline-size: 560px;
 }
 

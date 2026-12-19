@@ -70,9 +70,10 @@ test("the compact Settings shows the fresh store: no max HR, no band row, Estima
   await expect(actions).toHaveCount(2);
   await expect(actions.nth(1)).toBeEnabled();
 
-  // No v0.4 settings row exists on the v0.2 athlete block (Q28 = a).
+  // No v0.4 settings row exists on the v0.2 route (Q28 = a): the retention
+  // block of UI-31 is the only privacy & data content.
   const text = (await page.locator("sb-screen-settings").innerText()).toLowerCase();
-  for (const word of ["devices", "signals", "sync", "backup", "restore", "permissions", "privacy", "retention"]) {
+  for (const word of ["devices", "signals", "sync", "backup", "restore", "permissions"]) {
     expect(text).not.toContain(word);
   }
 
@@ -187,4 +188,111 @@ test("one stored value is shown on both compositions", async ({ page }) => {
   await expect(page.locator(".sb-screen-settings__maxhr-value")).toHaveText("185 bpm");
   await expect(page.locator(".sb-screen-settings__maxhr-source")).toHaveText("measured");
   await expect(page.locator(".sb-screen-settings__zone-row")).toHaveCount(5);
+});
+
+// ---- UI-31: retention policy and delete-old-rides confirmation --------------
+
+async function pickPolicy(page: Page, policy: "keepForever" | "months12" | "months6"): Promise<void> {
+  await page.locator(`.sb-screen-settings__policy-row[data-policy="${policy}"]`).click();
+}
+
+test("the compact retention block: fresh keepForever, 12 months preview and Apply persisting over a re-open", async ({
+  page
+}) => {
+  await openSettings(page, 390);
+  const privacy = page.locator(".sb-screen-settings__privacy");
+  await expect(privacy).toBeVisible();
+  await expect(privacy.locator("sb-section-label")).toHaveText("Privacy & data");
+  await expect(privacy.locator(".sb-screen-settings__retention-title")).toHaveText("Retention");
+
+  const rows = page.locator(".sb-screen-settings__policy-row");
+  await expect(rows).toHaveCount(3);
+  await expect(rows.locator(".sb-screen-settings__policy-label")).toHaveText([
+    "Keep raw forever",
+    "12 months",
+    "6 months"
+  ]);
+  await expect(page.locator('.sb-screen-settings__policy-row[data-policy="keepForever"]')).toHaveAttribute(
+    "aria-checked",
+    "true"
+  );
+  await expect(
+    page.locator('.sb-screen-settings__policy-row[data-policy="keepForever"] .sb-screen-settings__policy-caption')
+  ).toHaveText("The default. Nothing is ever deleted.");
+  await expect(page.locator(".sb-screen-settings__consequence")).toHaveText("0 rides · nothing to delete");
+  await expect(page.locator(".sb-screen-settings__retention-rule")).toHaveText(
+    "Nothing is deleted automatically."
+  );
+  await expect(page.locator(".sb-screen-settings__delete-old")).toHaveAttribute("aria-disabled", "true");
+
+  await pickPolicy(page, "months12");
+  await expect(page.locator(".sb-screen-settings__consequence")).toHaveText("2 rides older than 12 months");
+  await expect(page.locator(".sb-screen-settings__delete-old")).not.toHaveAttribute("aria-disabled", "true");
+
+  await page.locator(".sb-screen-settings__retention-actions > sb-button-primary").click();
+  await expect(
+    page.locator('.sb-screen-settings__policy-row[data-policy="months12"]')
+  ).toHaveAttribute("aria-checked", "true");
+
+  // Back to Home and into Settings again: the harness kept the stored policy.
+  await page.locator(".sb-screen-settings .sb-screen-header-phone__back").click();
+  await expect(page.locator("sb-screen-home")).toBeVisible();
+  await page.locator("sb-screen-home .sb-screen-header-phone__action").click();
+  await expect(page.locator(".sb-screen-settings__privacy")).toBeVisible();
+  await expect(
+    page.locator('.sb-screen-settings__policy-row[data-policy="months12"]')
+  ).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator(".sb-screen-settings__consequence")).toHaveText("2 rides older than 12 months");
+
+  const violations = await collectLayoutViolations(page);
+  expect(violations, formatViolations("Settings retention compact at 390", violations)).toEqual([]);
+});
+
+test("the delete-old-rides confirmation names the count, carries the requirement line and deletes on confirm", async ({
+  page
+}) => {
+  await openSettings(page, 390);
+  await pickPolicy(page, "months12");
+  await page.locator(".sb-screen-settings__delete-old").click();
+
+  const dialog = page.locator("sb-dialog-danger");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator(".sb-dialog-danger__title")).toHaveText("Delete 2 rides?");
+  await expect(dialog.locator(".sb-dialog-danger__body")).toHaveText("export in the ride detail first");
+  await expect(dialog.locator("sb-button-secondary")).toHaveAttribute("label", "Cancel");
+  await expect(dialog.locator("sb-button-primary")).toHaveAttribute("label", "Delete 2 rides");
+  // No export or zip control exists in the delete dialog (Q29 = a).
+  await expect(dialog.locator("sb-button-primary, sb-button-secondary, button")).toHaveCount(2);
+
+  // Cancel changes nothing.
+  await dialog.locator("sb-button-secondary").click();
+  await expect(page.locator("sb-dialog-danger")).toHaveCount(0);
+  await expect(page.locator(".sb-screen-settings__delete-old")).toBeVisible();
+
+  // Confirm deletes the counted rides and closes the dialog.
+  await page.locator(".sb-screen-settings__delete-old").click();
+  await expect(page.locator("sb-dialog-danger")).toBeVisible();
+  await page.locator("sb-dialog-danger sb-button-primary").click();
+  await expect(page.locator("sb-dialog-danger")).toHaveCount(0);
+});
+
+test("the wide Settings carries the retention block and its confirmation at 1440 px", async ({ page }) => {
+  await openSettings(page, 1440);
+  const privacy = page.locator(".sb-screen-settings__privacy");
+  await expect(privacy).toBeVisible();
+  await expect(privacy.locator("sb-section-label")).toHaveText("Privacy & data");
+  await expect(page.locator(".sb-screen-settings__consequence")).toHaveText("0 rides · nothing to delete");
+
+  await pickPolicy(page, "months12");
+  await expect(page.locator(".sb-screen-settings__consequence")).toHaveText("2 rides older than 12 months");
+  await page.locator(".sb-screen-settings__delete-old").click();
+  const dialog = page.locator("sb-dialog-danger");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator(".sb-dialog-danger__title")).toHaveText("Delete 2 rides?");
+  await expect(dialog.locator(".sb-dialog-danger__body")).toHaveText("export in the ride detail first");
+  await dialog.locator("sb-button-secondary").click();
+  await expect(page.locator("sb-dialog-danger")).toHaveCount(0);
+
+  const violations = await collectLayoutViolations(page);
+  expect(violations, formatViolations("Settings retention wide at 1440", violations)).toEqual([]);
 });
