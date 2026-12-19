@@ -871,14 +871,15 @@ duplicateRideId: string,
  */
 reason: string, 
 /**
- * Wall-clock start of both rides, epoch milliseconds — the shared start
- * of the `sameStartAndDevices` evidence (the same instant on both rides
- * by definition of the candidate).
+ * Wall-clock start of the primary ride, epoch milliseconds — the shared
+ * start of the `sameStartAndDevices` evidence (equal on both rides for
+ * that reason; the primary's start for `sameContentHash`).
  */
 startedAtEpochMs: number, 
 /**
- * The device ids of the rides' recorded devices, sorted — the device set
- * both rides share in `sameStartAndDevices`.
+ * The primary ride's recorded device ids, sorted ascending — the device
+ * set both rides share in `sameStartAndDevices`, the primary's set for
+ * `sameContentHash`.
  */
 deviceIds: Array<string>, 
 /**
@@ -891,8 +892,8 @@ primarySampleCount: number,
  */
 duplicateSampleCount: number, 
 /**
- * The content hash over the stored record (BE-32/BE-41): the evidence
- * for `sameContentHash` and what the delete tombstone records.
+ * The primary ride's content hash over the stored record (BE-41): the
+ * evidence for `sameContentHash` and what the delete tombstone records.
  */
 contentHash: string, };
 

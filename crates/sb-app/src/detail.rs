@@ -15,19 +15,30 @@
 //! header snapshot (base FTP, start scale, steps, effective FTP, max HR, zone
 //! model), the stored plan and the raw samples — so a later change to the
 //! athlete's settings cannot rewrite a finished ride (ANA-10).
+//!
+//! **Merged rides (BE-41, DATA-07).** A detail of either source of a merge
+//! names both: the primary's `merged_sources.merged_from` lists the duplicates
+//! merged into it, the duplicate's `merged_sources.merged_into` names the
+//! primary. Neither read hides or alters the stored record: the duplicate
+//! stays addressable and exportable by its id.
 
 use sb_domain::{RideId, RideSummary, ride_export, summarize_ride};
-use sb_ports::RideLogPort;
+use sb_ports::{HistoryPort, MergedSources, RideLogPort};
 
 use crate::error::AppError;
 
 /// The answer of the ride-detail use case: the summary recomputed from the
 /// stored record and the resolved export series length (RC-05 `sampleCount`,
-/// BE-31) — never the raw multi-source sample row count.
+/// BE-31) — never the raw multi-source sample row count — plus the merge rows
+/// naming the ride (BE-41, DATA-07).
 #[derive(Debug, Clone, PartialEq)]
 pub struct RideDetail {
     pub summary: RideSummary,
     pub sample_count: usize,
+    /// The duplicates merged into this ride and, when it is itself a
+    /// duplicate, the primary it was merged into; both empty/`None` for an
+    /// unmerged ride.
+    pub merged_sources: MergedSources,
 }
 
 /// Read the detail of a finalised ride (BE-35, DATA-04, ANA-10).
@@ -35,8 +46,13 @@ pub struct RideDetail {
 /// An unknown id, an empty id and a stored ride that has no finalisation row
 /// (unfinished) are [`AppError::RideNotFound`] — non-retryable. The summary is
 /// recomputed from the stored record with the stored plan, exactly as
-/// `finish_ride` and `ride_summary` compute the last finished ride.
-pub fn ride_detail(log: &dyn RideLogPort, ride_id: &str) -> Result<RideDetail, AppError> {
+/// `finish_ride` and `ride_summary` compute the last finished ride. The merge
+/// rows come from the history read port ([`HistoryPort::merged_sources`]).
+pub fn ride_detail(
+    log: &dyn RideLogPort,
+    history: &dyn HistoryPort,
+    ride_id: &str,
+) -> Result<RideDetail, AppError> {
     let ride = RideId::new(ride_id)?;
     if log.finalisation(&ride)?.is_none() {
         return Err(AppError::RideNotFound(ride_id.to_owned()));
@@ -44,8 +60,10 @@ pub fn ride_detail(log: &dyn RideLogPort, ride_id: &str) -> Result<RideDetail, A
     let Some(record) = log.read_record(&ride)? else {
         return Err(AppError::RideNotFound(ride_id.to_owned()));
     };
+    let merged_sources = history.merged_sources(&ride)?;
     Ok(RideDetail {
         summary: summarize_ride(&record, None, true),
         sample_count: ride_export(&record).sample_count,
+        merged_sources,
     })
 }

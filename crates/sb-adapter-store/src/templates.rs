@@ -250,7 +250,7 @@ impl SqliteStore {
 }
 
 /// Whether a path is a template file: a `.json` file (WKT-01, Q21 = a).
-fn is_template_file(path: &Path) -> bool {
+pub(crate) fn is_template_file(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| extension.eq_ignore_ascii_case("json"))

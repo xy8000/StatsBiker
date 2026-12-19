@@ -9,10 +9,11 @@
 
 use sb_domain::{
     AttemptOutcome, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, DeviceState, EndedBy,
-    Fault, FaultClass, FaultEvent, GapCause, InterventionKind, Metric, Millis, NoticeLogEntry,
-    NoticeLogEvent, PlanChecksum, RIDE_RECORD_SCHEMA_VERSION, ReconnectAttempt, ReconnectOutcome,
-    ResolutionBy, RideDevice, RideGap, RideHeader, RideId, RideIntervention, RidePlanSnapshot,
-    Sample, SetpointAttempt, SourceId, StartModeSource, Watt, ZONE_MODEL, build_plan,
+    Fault, FaultClass, FaultEvent, GapCause, HrSample, HrZoneTime, InterventionKind, MaxHr,
+    MaxHrSource, Metric, Millis, NoticeLogEntry, NoticeLogEvent, PlanChecksum,
+    RIDE_RECORD_SCHEMA_VERSION, ReconnectAttempt, ReconnectOutcome, ResolutionBy, RideDevice,
+    RideGap, RideHeader, RideId, RideIntervention, RidePlanSnapshot, Sample, SetpointAttempt,
+    SourceId, StartModeSource, Watt, ZONE_MODEL, build_plan, hr_zone_times, hr_zones,
     starter_templates,
 };
 use sb_ports::{PortError, RideLogPort};
@@ -577,6 +578,153 @@ pub fn ride_log_port_contract(mut fresh: impl FnMut() -> Box<dyn RideLogPort>) {
             log.read_record(&bare.ride_id).unwrap().unwrap().plan,
             None,
             "a ride without a stored plan reads plan: None"
+        );
+    }
+
+    // 10. Max HR and its source on the ride header, and the per-ride HR-zone
+    //     times of Q35 = b (ANA-12, BE-39): a header opened with a stored
+    //     max HR and source round-trips both; a ride opened without a max HR
+    //     stores nulls; the first finalise stores the five band times of
+    //     BE-30's `hr_zone_times` over the resolved heart-rate series, none
+    //     for a ride without a max HR, and a second finalise adds no second
+    //     set.
+    {
+        let mut log = fresh();
+        let ride = RideId::new("ride-0006").unwrap();
+        let max_hr = MaxHr::measured(185).unwrap();
+        let mut with_hr = header();
+        with_hr.ride_id = ride.clone();
+        with_hr.started_at_epoch_ms += 300_000;
+        with_hr = with_hr.with_max_hr(Some(max_hr));
+        log.open_ride(&with_hr).unwrap();
+
+        let stored = log.read_record(&ride).unwrap().expect("stored ride");
+        assert_eq!(
+            stored.header.max_hr_bpm,
+            Some(185),
+            "the header copies the max HR at Start"
+        );
+        assert_eq!(
+            stored.header.max_hr_source,
+            Some(MaxHrSource::Measured),
+            "the header copies the source at Start"
+        );
+
+        let hr_sample = |seq: u64, at_ms: i64, bpm: u8| Sample {
+            seq,
+            at: Millis::from_millis(at_ms),
+            source: SourceId::new(DeviceId::new("strap-a"), Metric::HeartRate),
+            power: None,
+            cadence_rpm: None,
+            heart_rate_bpm: Some(bpm),
+            speed_kmh: None,
+        };
+        // Five 1 Hz readings on the resolved heart-rate source (strap-a):
+        // 100, 100 (band 1 at 185: 93–111), 120 (band 2), 140 (band 3),
+        // 140 (owns nothing).
+        log.append(
+            &ride,
+            &[
+                hr_sample(1, 0, 100),
+                hr_sample(2, 1_000, 100),
+                hr_sample(3, 2_000, 120),
+                hr_sample(4, 3_000, 140),
+                hr_sample(5, 4_000, 140),
+            ],
+        )
+        .unwrap();
+        assert!(
+            log.hr_zone_times(&ride).unwrap().is_empty(),
+            "no HR-zone rows before the ride is finalised"
+        );
+
+        log.finalise(&ride).unwrap();
+        let expected_zones = hr_zones(Some(185)).unwrap();
+        let expected: Vec<HrZoneTime> = hr_zone_times(
+            &[
+                HrSample {
+                    at: Millis::from_millis(0),
+                    bpm: 100,
+                },
+                HrSample {
+                    at: Millis::from_millis(1_000),
+                    bpm: 100,
+                },
+                HrSample {
+                    at: Millis::from_millis(2_000),
+                    bpm: 120,
+                },
+                HrSample {
+                    at: Millis::from_millis(3_000),
+                    bpm: 140,
+                },
+                HrSample {
+                    at: Millis::from_millis(4_000),
+                    bpm: 140,
+                },
+            ],
+            &expected_zones,
+        )
+        .to_vec();
+        let rows = log.hr_zone_times(&ride).unwrap();
+        assert_eq!(
+            rows, expected,
+            "the finalise stores BE-30's five band times over the resolved HR series"
+        );
+        assert_eq!(rows.len(), 5);
+        assert_eq!(
+            rows.iter().map(|row| row.duration_ms).sum::<i64>(),
+            4_000,
+            "the one-Hz series' elapsed time is fully attributed"
+        );
+        assert_eq!(
+            rows,
+            vec![
+                HrZoneTime {
+                    index: 1,
+                    duration_ms: 2_000
+                },
+                HrZoneTime {
+                    index: 2,
+                    duration_ms: 1_000
+                },
+                HrZoneTime {
+                    index: 3,
+                    duration_ms: 1_000
+                },
+                HrZoneTime {
+                    index: 4,
+                    duration_ms: 0
+                },
+                HrZoneTime {
+                    index: 5,
+                    duration_ms: 0
+                },
+            ]
+        );
+
+        // A second finalise writes no second set (and no second index row).
+        log.finalise(&ride).unwrap();
+        assert_eq!(
+            log.hr_zone_times(&ride).unwrap(),
+            expected,
+            "a second finalise leaves the stored band times alone"
+        );
+
+        // A header written without a max HR stores nulls and no zone rows.
+        let no_hr = RideId::new("ride-0007").unwrap();
+        let mut plain = header();
+        plain.ride_id = no_hr.clone();
+        plain.started_at_epoch_ms += 600_000;
+        log.open_ride(&plain).unwrap();
+        let stored = log.read_record(&no_hr).unwrap().expect("stored ride");
+        assert_eq!(stored.header.max_hr_bpm, None);
+        assert_eq!(stored.header.max_hr_source, None, "no max HR, no source");
+        log.append(&no_hr, &[sample(1), sample(2)]).unwrap();
+        log.finalise(&no_hr).unwrap();
+        assert!(
+            log.hr_zone_times(&no_hr).unwrap().is_empty(),
+            "a ride finalised with no max HR stores zero HR-zone rows"
         );
     }
 }

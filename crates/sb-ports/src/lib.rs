@@ -19,16 +19,24 @@
 #![forbid(unsafe_code)]
 
 pub mod clock;
+pub mod duplicates;
 pub mod error;
 pub mod history;
 pub mod library;
 pub mod planned;
 pub mod remembered;
+pub mod retention;
 pub mod ride_log;
 pub mod settings;
+pub mod store_export;
 pub mod trainer;
 
 pub use clock::ClockPort;
+pub use duplicates::{
+    DUPLICATE_REASON_SAME_CONTENT_HASH, DUPLICATE_REASON_SAME_START_AND_DEVICES,
+    DuplicateCandidate, DuplicateEvidence, DuplicateReason, DuplicatesPort, MergedSources,
+    RideMerge, detect_duplicate_candidates,
+};
 pub use error::PortError;
 pub use history::{
     HistoryPort, HistoryRange, HistoryRide, HistorySort, HistoryWorkout, RideHistoryQuery,
@@ -37,12 +45,19 @@ pub use history::{
 pub use library::{LibraryLoad, LibrarySourcePort};
 pub use planned::{PlannedEntry, PlannedEntryPort};
 pub use remembered::{RememberedDevice, RememberedDevicesPort};
+pub use retention::{
+    DELETION_REASON_ATHLETE, DELETION_REASON_RETENTION, DeletionReason, RetentionPort,
+    RetentionPreview, RetentionPreviewQuery, RideDeletion,
+};
 pub use ride_log::{
     Committed, DeviceRole, EndedBy, Finalised, InterventionKind, RIDE_RECORD_SCHEMA_VERSION,
     RideDevice, RideGap, RideHeader, RideIntervention, RideLogPort, RideRecord, StartModeSource,
 };
 pub use sb_domain::Plan;
-pub use settings::{AthleteSettings, AudioCategories, ControlMode, SettingsPatch, SettingsPort};
+pub use settings::{
+    AthleteSettings, AudioCategories, ControlMode, RetentionPolicy, SettingsPatch, SettingsPort,
+};
+pub use store_export::{FULL_STORE_FORMAT_VERSION, StoreExportPort};
 pub use trainer::{
     Ack, Capabilities, DiscoveredTrainer, MissingCharacteristic, MissingCharacteristics,
     READ_ONLY_TRAINER_REASON, SampleTick, TrainerPort,

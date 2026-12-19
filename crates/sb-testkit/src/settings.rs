@@ -5,9 +5,12 @@
 //! test at the bottom runs the same suite against [`InMemorySettings`], so the
 //! double and the adapter cannot drift apart without failing a test.
 
-use sb_domain::{DeviceId, Metric, SCALE_MAX_N, SCALE_MIN_N, SourcePriority, Watt};
+use sb_domain::{
+    DeviceId, MaxHr, MaxHrSource, Metric, SCALE_MAX_N, SCALE_MIN_N, SourcePriority, Watt,
+};
 use sb_ports::{
-    AthleteSettings, AudioCategories, ControlMode, PortError, SettingsPatch, SettingsPort,
+    AthleteSettings, AudioCategories, ControlMode, PortError, RetentionPolicy, SettingsPatch,
+    SettingsPort,
 };
 
 /// In-memory `SettingsPort` double: the same defaults and patch semantics as
@@ -51,6 +54,12 @@ impl SettingsPort for InMemorySettings {
         }
         if let Some(audio) = patch.audio_categories {
             self.settings.audio_categories = audio;
+        }
+        if let Some(max_hr) = patch.max_hr {
+            self.settings.max_hr = Some(max_hr);
+        }
+        if let Some(policy) = patch.retention_policy {
+            self.settings.retention_policy = policy;
         }
         Ok(self.settings)
     }
@@ -105,6 +114,15 @@ pub fn settings_port_contract(mut fresh: impl FnMut() -> Box<dyn SettingsPort>) 
             },
             "WKT-21: all three audio categories default on"
         );
+        assert_eq!(
+            defaults.max_hr, None,
+            "ANA-12: max HR has no default on a fresh store"
+        );
+        assert_eq!(
+            defaults.retention_policy,
+            RetentionPolicy::KeepForever,
+            "NFR-15: a fresh store keeps the raw log forever"
+        );
         assert_eq!(defaults, AthleteSettings::default());
     }
 
@@ -121,6 +139,8 @@ pub fn settings_port_contract(mut fresh: impl FnMut() -> Box<dyn SettingsPort>) 
             start_scale_n: Some(-12),
             control_mode: Some(ControlMode::Sim),
             audio_categories: Some(audio),
+            max_hr: None,
+            retention_policy: Some(RetentionPolicy::Months12),
         };
         let saved = port.save(&patch).expect("save all fields");
         assert_eq!(saved.ftp_w.value(), 250);
@@ -131,6 +151,7 @@ pub fn settings_port_contract(mut fresh: impl FnMut() -> Box<dyn SettingsPort>) 
         assert_eq!(saved.start_scale_n, -12);
         assert_eq!(saved.control_mode, ControlMode::Sim);
         assert_eq!(saved.audio_categories, audio);
+        assert_eq!(saved.retention_policy, RetentionPolicy::Months12);
         assert_eq!(port.load().expect("reload after write"), saved);
     }
 
@@ -330,6 +351,92 @@ pub fn settings_port_contract(mut fresh: impl FnMut() -> Box<dyn SettingsPort>) 
             port.load_source_priority().expect("load after refusal"),
             before,
             "a refused priority write changes nothing"
+        );
+    }
+
+    // 8. Max HR (ANA-12, BE-39): a measured value round-trips with its source,
+    //    an estimate keeps the `estimated` source, and a patch that does not
+    //    name max HR keeps the stored pair.
+    {
+        let mut port = fresh();
+        let measured = MaxHr::measured(185).unwrap();
+        let saved = port
+            .save(&SettingsPatch {
+                max_hr: Some(measured),
+                ..SettingsPatch::default()
+            })
+            .expect("save measured max HR");
+        assert_eq!(saved.max_hr, Some(measured));
+        assert_eq!(saved.max_hr.unwrap().bpm(), 185);
+        assert_eq!(saved.max_hr.unwrap().source(), MaxHrSource::Measured);
+        assert_eq!(
+            port.load().expect("reload after max HR write").max_hr,
+            Some(measured),
+            "the max HR survives a reload"
+        );
+
+        let other = port
+            .save(&SettingsPatch {
+                ftp_w: Some(Watt::new(230).unwrap()),
+                ..SettingsPatch::default()
+            })
+            .expect("save another setting");
+        assert_eq!(
+            other.max_hr,
+            Some(measured),
+            "a patch that does not name max HR keeps it"
+        );
+
+        let estimated = MaxHr::estimated(186).unwrap();
+        let saved = port
+            .save(&SettingsPatch {
+                max_hr: Some(estimated),
+                ..SettingsPatch::default()
+            })
+            .expect("save estimated max HR");
+        assert_eq!(saved.max_hr, Some(estimated));
+        assert_eq!(
+            saved.max_hr.unwrap().source(),
+            MaxHrSource::Estimated,
+            "an estimate is stored as an estimate"
+        );
+        assert_eq!(
+            port.load().expect("reload after estimate").max_hr,
+            Some(estimated)
+        );
+    }
+
+    // 9. The retention policy (DATA-09, BE-42): a setting, not an action —
+    //    each of the three words round-trips, and a patch that does not name
+    //    it keeps the stored policy.
+    {
+        let mut port = fresh();
+        for policy in RetentionPolicy::ALL {
+            let saved = port
+                .save(&SettingsPatch {
+                    retention_policy: Some(policy),
+                    ..SettingsPatch::default()
+                })
+                .expect("save retention policy");
+            assert_eq!(saved.retention_policy, policy);
+            assert_eq!(saved.retention_policy.word(), policy.word());
+            assert_eq!(
+                port.load()
+                    .expect("reload retention policy")
+                    .retention_policy,
+                policy
+            );
+        }
+        let other = port
+            .save(&SettingsPatch {
+                ftp_w: Some(Watt::new(240).unwrap()),
+                ..SettingsPatch::default()
+            })
+            .expect("save another setting");
+        assert_eq!(
+            other.retention_policy,
+            RetentionPolicy::Months6,
+            "a patch that does not name the policy keeps the stored one"
         );
     }
 }

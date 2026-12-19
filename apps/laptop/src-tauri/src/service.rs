@@ -205,6 +205,7 @@ fn session_settings(settings: &AthleteSettings, priority: &SourcePriority) -> Se
         .with_control_mode(settings.control_mode)
         .with_audio_notice(settings.audio_categories.notice)
         .with_source_priority(priority.clone())
+        .with_max_hr(settings.max_hr)
 }
 
 impl ShellInner {
@@ -681,8 +682,8 @@ impl Shell {
     /// non-retryable `ErrorDto`.
     pub fn ride_detail(&self, ride_id: &str) -> Result<SummaryDto, ErrorDto> {
         let inner = self.lock();
-        let detail =
-            sb_app::ride_detail(&inner.runtime.log, ride_id).map_err(|error| to_error(&error))?;
+        let detail = sb_app::ride_detail(&inner.runtime.log, &inner.runtime.log, ride_id)
+            .map_err(|error| to_error(&error))?;
         Ok(ride_detail_dto(&detail))
     }
 

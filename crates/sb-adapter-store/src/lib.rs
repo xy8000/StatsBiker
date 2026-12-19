@@ -35,21 +35,29 @@
 //! [`LibrarySourcePort`](sb_ports::LibrarySourcePort) (BE-23).
 //!
 //! The on-disk format is the adapter's private business: nothing above this
-//! crate can name the SQL schema, and DATA-12's "serialisable into a documented
-//! format" is satisfied by the fact that the only on-disk representation *is*
-//! a documented relational schema — not a JSON blob (Q20). The one file format
-//! this adapter does own is the template file of WKT-02 (JSON v1), documented
-//! on the adapter's `templates` module and in the README.
+//! crate can name the SQL schema, and the only on-disk representation *is* a
+//! documented relational schema — not a JSON blob (Q20). DATA-12's
+//! "serialisable into a documented format" is met by the read-only full-store
+//! dump of [`FullStoreExport`] (BE-43, Q34 = a): one deterministic JSON
+//! document covering every stored table and the raw template files behind
+//! [`StoreExportPort`](sb_ports::StoreExportPort), specified field by field in
+//! `docs/architecture/full-store-export.md`. The other file format this
+//! adapter owns is the template file of WKT-02 (JSON v1), documented on the
+//! adapter's `templates` module and in the README.
 
 #![forbid(unsafe_code)]
 
 mod db;
+mod duplicates;
+mod export;
 mod history;
 mod planned;
 mod remembered;
+mod retention;
 mod ride;
 mod settings;
 mod templates;
 
 pub use db::{DATABASE_FILE_NAME, SqliteStore};
+pub use export::FullStoreExport;
 pub use templates::{STARTER_SEEDS, TEMPLATE_FORMAT_VERSION, TemplateFolder, WORKOUTS_DIR_NAME};

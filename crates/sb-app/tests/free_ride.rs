@@ -582,3 +582,23 @@ fn a_workout_started_after_a_free_ride_gets_a_new_ride_id() {
     assert_eq!(log.read(&free_ride_id).unwrap().len(), 2);
     assert_eq!(log.read(&workout_id).unwrap().len(), 0);
 }
+
+/// ANA-12 / BE-39: a free ride's header copies the stored max HR and its
+/// source at Start, exactly like a planned ride.
+#[test]
+fn a_free_ride_header_copies_the_max_hr_and_its_source() {
+    let mut host = SessionHost::new(
+        WorkoutLibrary::new([steady_template()]).unwrap(),
+        SessionSettings::default().with_max_hr(Some(sb_domain::MaxHr::measured(185).unwrap())),
+    );
+    let mut trainer = free_ride_trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+
+    start_free_ride(&mut host, &mut trainer, &mut log, &clock);
+
+    let header = &log.headers[0];
+    assert!(header.free_ride);
+    assert_eq!(header.max_hr_bpm, Some(185));
+    assert_eq!(header.max_hr_source, Some(sb_domain::MaxHrSource::Measured));
+}
