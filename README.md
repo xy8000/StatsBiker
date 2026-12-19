@@ -273,16 +273,34 @@ architecture note is [ADR-0017](docs/architecture/adr/0017-workout-template-file
   1. resolves the next version with `scripts/release-version.py`;
   2. writes `Cargo.toml`, `Cargo.lock`, `ui/src/version.generated.ts` and the
      new `CHANGELOG.md` entry (from the conventional commits since the previous
-     tag, `scripts/release-notes.py`) in one commit;
-  3. commits `chore(release): vX.Y.Z`, tags that commit `vX.Y.Z` and pushes
-     `main` and the tag;
-  4. builds the Tauri app in release mode (`--features shell,ble,custom-protocol`,
-     so the window embeds `ui/dist` and does not ask for a dev server) on
-     Ubuntu, packages `statsbiker-<version>-linux-x86_64.tar.gz` plus its
-     `.sha256`, and checks that the packaged binary's `--version` names the
-     tag's version;
-  5. publishes the GitHub Release `vX.Y.Z` with those files and the generated
-     notes.
+     tag, `scripts/release-notes.py`);
+  3. creates the release commit `chore(release): vX.Y.Z` on a
+     `release/vX.Y.Z` branch through GitHub's GraphQL `createCommitOnBranch`
+     mutation (`scripts/release-pr.py`) — GitHub signs the commit, so it is a
+     verified commit — and opens the release PR against `main` (main is
+     protected; an unsigned bot push or any direct push is rejected);
+  4. the PR's workflow runs start in *approval-required* state (a PR opened
+     with `GITHUB_TOKEN` is not auto-run): a user with write access approves
+     the runs in the merge box, waits for the required checks and merges the
+     PR;
+     *Prerequisite:* the repository must allow Actions to open pull requests
+     (Settings → Actions → General → Workflow permissions → **Allow GitHub
+     Actions to create and approve pull requests**; API:
+     `PUT /repos/{owner}/{repo}/actions/permissions/workflow` with
+     `can_approve_pull_request_reviews=true`). It is an Actions setting, not a
+     change to the branch protection or the ruleset; while it is off the PR
+     step fails naming that setting and deletes the half-made branch;
+  5. after the merge, cuts nothing itself — cut the signed annotated tag on the
+     merged `main` commit locally and push it
+     (`git fetch origin && git tag -s -m "vX.Y.Z" vX.Y.Z origin/main && git push origin refs/tags/vX.Y.Z`);
+     the tag push runs the `build` and `release` jobs (the `version` job is
+     skipped). `build` builds the Tauri app in release mode
+     (`--features shell,ble,custom-protocol`, so the window embeds `ui/dist`
+     and does not ask for a dev server) on Ubuntu, packages
+     `statsbiker-<version>-linux-x86_64.tar.gz` plus its `.sha256` and the
+     AppImage, and checks that the packaged binaries report the tag's version;
+     `release` publishes the GitHub Release `vX.Y.Z` with those files and the
+     generated notes.
 - **Dispatch inputs:** `bump` (`patch` default, `minor`, `major`), `version`
   (explicit `X.Y.Z` for a manual minor/major), `approve_major` (the operator
   approval a major bump needs), `rebuild_tag` (rebuild and publish an existing
@@ -290,9 +308,9 @@ architecture note is [ADR-0017](docs/architecture/adr/0017-workout-template-file
 - **Tag-driven rebuild:** pushing a `v*` tag runs the build and publish jobs
   for that tag (the `paperless_scanner` pattern); the build refuses a tag whose
   name is not the version in `Cargo.toml`, so tag and source cannot disagree.
-- `scripts/export-version.py --check`, `scripts/release-version.py --self-test`
-  and `scripts/release-notes.py --self-test` run in the `design` job of
-  `.github/workflows/ci.yml` on every pull request.
+- `scripts/export-version.py --check`, `scripts/release-version.py --self-test`,
+  `scripts/release-notes.py --self-test` and `scripts/release-pr.py --self-test`
+  run in the `design` job of `.github/workflows/ci.yml` on every pull request.
 
 ## Coverage
 
@@ -369,7 +387,12 @@ conflict-free PRs into one bundle PR and merges it with plain
 `gh pr merge --merge` only after `gh pr checks --watch` reports every check
 green — no `--admin` and no direct push to `main`.
 
-The release workflow (`release.yml`) still pushes its release commit
-(`chore(release): vX.Y.Z`) to `main` directly; that push is rejected by the
-rules on `main` (verified signatures, and the PR gate), so the release step
-needs a pull request or an explicit bypass.
+The release workflow (`release.yml`) does not push its release commit
+(`chore(release): vX.Y.Z`) to `main`: a bump dispatch creates the release
+commit on `release/vX.Y.Z` through the GitHub GraphQL `createCommitOnBranch`
+mutation (GitHub signs it, so `required_signatures` accepts it) and opens a
+release PR. The PR's workflow runs need a write-access user to approve them
+(`GITHUB_TOKEN`-opened PRs start in approval-required state); after merging,
+the signed tag is cut locally on the merged `main` commit and its push runs
+only `build` and `release`. No bypass actor is added to the protection or the
+ruleset.
