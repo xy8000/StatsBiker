@@ -71,7 +71,8 @@ pub fn wire(data_dir: impl AsRef<Path>) -> Result<Runtime, PortError> {
     // The folder beside it is the library (WKT-01, Q21 = a): it is opened —
     // the four starter files are written once on a fresh store (WKT-24,
     // Q22 = a) — and every valid template file is loaded; invalid files are
-    // counted, never shown one by one (WKT-13).
+    // counted, never shown one by one (WKT-13). v0.1 fixes the folder to
+    // `<data-dir>/workouts/`; a stored workouts-folder setting is deferred.
     let source = TemplateFolder::open_in_data_dir(data_dir, &log)?;
     let library = WorkoutLibrary::load(&source).map_err(library_error)?;
     Ok(Runtime {

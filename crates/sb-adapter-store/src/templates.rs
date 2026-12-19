@@ -7,7 +7,10 @@
 //! template id (`starter-sweet-spot-3x20.json` → `starter-sweet-spot-3x20`),
 //! so a template's identity survives an edit of its display name. Only files
 //! whose name ends in `.json` are template files; anything else in the folder
-//! is ignored.
+//! is ignored. v0.1 fixes the folder to `<data-dir>/workouts/`: "configured
+//! folder" means the folder the app configures, and an athlete-facing setting
+//! to point the library elsewhere is deferred (WKT-01, amended 2026-12-18) —
+//! no path crosses the port.
 //!
 //! # The native format — JSON v1
 //!

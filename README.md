@@ -119,10 +119,12 @@ Feature switches of `sb-shell-laptop` (`apps/laptop/src-tauri/Cargo.toml`):
 
 The folder `<data-dir>/workouts/` **is** the workout library (WKT-01, WKT-02):
 one template per `.json` file, every valid file appears without an import step,
-and deleting a file removes its workout without touching ride history. A file
-whose name ends in `.json` is a template; other files and subdirectories are
-ignored. The **file name is the template's id** — `my-threshold-4x8.json` is
-the workout `my-threshold-4x8`.
+and deleting a file removes its workout without touching ride history. The
+folder is fixed to `<data-dir>/workouts/` in v0.1 — it is the folder the app
+configures; a setting to point the library at another folder is deferred and
+does not exist yet. A file whose name ends in `.json` is a template; other
+files and subdirectories are ignored. The **file name is the template's id** —
+`my-threshold-4x8.json` is the workout `my-threshold-4x8`.
 
 On the first start of a fresh data store the four starter sessions are written
 into the folder once as ordinary files, so a fresh install is never empty
