@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod history;
 pub mod library;
 pub mod planned;
 pub mod remembered;
@@ -28,6 +29,7 @@ use sb_ports::{
     TrainerPort,
 };
 
+pub use history::history_port_contract;
 pub use library::InMemoryLibrary;
 pub use planned::{InMemoryPlanned, planned_entry_port_contract};
 pub use remembered::{InMemoryRememberedDevices, remembered_devices_port_contract};

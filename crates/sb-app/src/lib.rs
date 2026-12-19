@@ -27,6 +27,7 @@
 pub mod devices;
 pub mod error;
 pub mod flow;
+pub mod history;
 pub mod library;
 pub mod live;
 pub mod memory;
@@ -45,6 +46,9 @@ pub use error::AppError;
 pub use flow::{
     PreRideView, SIM_UNSUPPORTED_REASON, SessionHost, SessionPorts, SessionSettings,
     SessionSnapshot, SessionState, WorkoutFlow,
+};
+pub use history::{
+    HISTORY_WINDOW_30_DAYS_MS, HistoryListing, HistoryQuery, history_cutoff_epoch_ms, ride_history,
 };
 pub use library::{
     LibraryListing, LibrarySlot, RepeatControl, SLOT_MINUTES, WorkoutLibrary, WorkoutRow,
