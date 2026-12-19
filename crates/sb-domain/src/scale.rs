@@ -126,6 +126,17 @@ impl FtpScale {
         (100 + self.start_n) as u16
     }
 
+    /// Re-base the scale on a confirmed FTP edit (WKT-16, §8.9 "Interaction
+    /// with an FTP change"): `baseFTP` moves to `base` and `n = n0 + d`
+    /// carries over unchanged, so the effective FTP and every `% FTP` target
+    /// resolve on the new base at the current scale. The step count `d` is the
+    /// ride's own and is never reset by an FTP edit; the stored `n0` is
+    /// untouched. The caller decides *when* the new base takes over — the next
+    /// segment boundary for a running planned ride — this is pure arithmetic.
+    pub fn with_base(self, base: Watt) -> Self {
+        Self { base, ..self }
+    }
+
     /// The effective FTP in tenths of a watt, so a 105 % start on 250 W reads
     /// 262.5 W rather than a rounded 263 W.
     pub fn effective_ftp_tenths(&self) -> u32 {
@@ -266,5 +277,37 @@ mod tests {
         assert_eq!(scale.resolve(Target::PercentFtp(80)).unwrap().value(), 210);
         let absolute = Target::Absolute(watts(180));
         assert_eq!(scale.resolve(absolute).unwrap().value(), 180);
+    }
+
+    #[test]
+    fn an_ftp_edit_rebases_the_scale_and_carries_n_over() {
+        // §8.9 "Interaction with an FTP change": baseFTP moves to the new
+        // value, `n = n0 + d` carries over and the effective FTP is recomputed
+        // on the new base. The stored start scale and the ride's own steps are
+        // untouched by the edit.
+        let mut scale = FtpScale::starting_at(watts(250), 5);
+        scale.step(5);
+        assert_eq!(scale.n(), 10);
+        let edited = scale.with_base(watts(300));
+        assert_eq!(edited.base().value(), 300);
+        assert_eq!(edited.n(), 10, "n = n0 + d carries over");
+        assert_eq!(edited.start_n(), 5, "the stored start scale is untouched");
+        assert_eq!(edited.steps(), 5, "the ride's own steps carry over");
+        assert_eq!(edited.effective_ftp_tenths(), 3300, "300 W at 110 %");
+        assert_eq!(edited.effective_ftp().value(), 330);
+        assert_eq!(
+            edited.resolve(Target::PercentFtp(80)).unwrap().value(),
+            264,
+            "80 % of 330 W on the new base"
+        );
+        assert_eq!(
+            edited
+                .resolve(Target::Absolute(watts(180)))
+                .unwrap()
+                .value(),
+            180,
+            "an absolute target is never scaled"
+        );
+        assert_eq!(scale.base().value(), 250, "the old scale is untouched");
     }
 }
