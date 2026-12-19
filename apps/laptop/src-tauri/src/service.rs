@@ -322,7 +322,12 @@ impl ShellInner {
                     finished.ride.as_str()
                 )))
             })?;
-        let summary = summarize_ride(&record, finished.plan.as_ref(), finished.finalised);
+        // The stored record now carries the executed plan of a planned ride
+        // (BE-27 follow-up, migration 14): use the caller's plan when it has
+        // one (the session that just finished) and the record's plan otherwise
+        // (e.g. Start fresh on a recovered ride).
+        let plan = finished.plan.as_ref().or(record.plan.as_ref());
+        let summary = summarize_ride(&record, plan, finished.finalised);
         Ok(summary_dto(&summary))
     }
 

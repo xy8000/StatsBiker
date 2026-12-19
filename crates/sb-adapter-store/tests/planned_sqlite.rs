@@ -148,8 +148,8 @@ fn the_planned_list_tables_are_typed_strict_columns_and_no_json_blob() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 13,
-        "migrations 1 to 13 are recorded in user_version"
+        version, 14,
+        "migrations 1 to 14 are recorded in user_version"
     );
 
     let columns = [
@@ -263,10 +263,11 @@ fn a_corrupt_planned_row_is_a_loud_store_error() {
     );
 }
 
-/// The migration 10 -> 13 upgrade adds the planned-list tables, the plan
-/// checksum column and the finalisation marker to an existing store (a
-/// database that stopped at user_version 10 opens at 13: migration 11 planned
-/// entries, migration 12 plan checksum, migration 13 restart recovery).
+/// The migration 10 -> 14 upgrade adds the planned-list tables, the plan
+/// checksum column, the finalisation marker and the stored executed plan to an
+/// existing store (a database that stopped at user_version 10 opens at 14:
+/// migration 11 planned entries, migration 12 plan checksum, migration 13
+/// restart recovery, migration 14 the stored plan).
 #[test]
 fn opening_a_migration_10_database_adds_the_planned_list() {
     let dir = TempDir::new("upgrade");
@@ -276,10 +277,11 @@ fn opening_a_migration_10_database_adds_the_planned_list() {
     }
     {
         let raw = Connection::open(&path).unwrap();
-        // Rewind to a database written before BE-24, BE-25 and BE-27: none of
-        // migrations 11, 12 and 13 has run.
+        // Rewind to a database written before BE-24, BE-25, BE-27 and the
+        // BE-27 follow-up: none of migrations 11, 12, 13 and 14 has run.
         raw.execute_batch(
             "DROP TABLE last_ridden; DROP TABLE planned_entries; \
+             DROP TABLE ride_plan_blocks; DROP TABLE ride_plans; \
              DROP TABLE ride_finalisations; \
              ALTER TABLE ride_headers DROP COLUMN plan_checksum;",
         )
@@ -301,5 +303,5 @@ fn opening_a_migration_10_database_adds_the_planned_list() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 13);
+    assert_eq!(version, 14);
 }

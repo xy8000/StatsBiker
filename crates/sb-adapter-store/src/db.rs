@@ -21,7 +21,9 @@
 //! 12 adds `ride_headers.plan_checksum`, the checksum of the plan the ride
 //! executed (BE-25, WKT-10); migration 13 adds the insert-only
 //! `ride_finalisations` marker behind the unfinished-ride recovery of BE-27
-//! and widens the `ride_gaps.cause` CHECK with `app_restart`. Each is a new
+//! and widens the `ride_gaps.cause` CHECK with `app_restart`; migration 14 adds
+//! the insert-only `ride_plans` and `ride_plan_blocks` tables that store the
+//! executed plan of a planned ride (BE-27 follow-up, DATA-01). Each is a new
 //! numbered `migrations/NNNN_*.sql` file plus an entry in [`MIGRATIONS`]. A
 //! shipped migration is never edited.
 //!
@@ -98,6 +100,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 13,
         sql: include_str!("../migrations/0013_ride_finalisation_and_restart_gap.sql"),
+    },
+    Migration {
+        version: 14,
+        sql: include_str!("../migrations/0014_ride_plan.sql"),
     },
 ];
 

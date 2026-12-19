@@ -226,6 +226,7 @@ fn a_free_ride_summary_has_no_zones_or_intervals_and_says_so() {
         }],
         gaps: Vec::new(),
         connection_log: Vec::new(),
+        plan: None,
     };
     let dto = summary_dto(&summarize_ride(&record, None, true));
     assert!(dto.free_ride, "the DTO says the ride was a free ride");
@@ -279,6 +280,7 @@ fn a_ride_without_sources_maps_null_never_zero() {
         samples: Vec::new(),
         gaps: Vec::new(),
         connection_log: Vec::new(),
+        plan: None,
     };
     let plan = one_block_plan();
     let summary = summarize_ride(&record, Some(&plan), true);

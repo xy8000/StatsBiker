@@ -36,6 +36,7 @@ pub use ride_log::{
     Committed, DeviceRole, EndedBy, Finalised, InterventionKind, RIDE_RECORD_SCHEMA_VERSION,
     RideDevice, RideGap, RideHeader, RideIntervention, RideLogPort, RideRecord, StartModeSource,
 };
+pub use sb_domain::Plan;
 pub use settings::{AthleteSettings, AudioCategories, ControlMode, SettingsPatch, SettingsPort};
 pub use trainer::{
     Ack, Capabilities, DiscoveredTrainer, MissingCharacteristic, MissingCharacteristics,

@@ -40,7 +40,7 @@ use sb_domain::{
     RideIntervention, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt, SetpointState,
     SourcePriority, StartModeSource, Watt, WorkoutId, WorkoutTemplate, advance_block,
     block_elapsed_ms, build_plan, clamp_scale_n, momentary_target, notice_phase,
-    reconnect_delay_ms,
+    reconnect_delay_ms, resume_execution,
 };
 use sb_ports::{
     Capabilities, ClockPort, Finalised, READ_ONLY_TRAINER_REASON, RememberedDevice, RideLogPort,
@@ -269,14 +269,23 @@ struct SelectedWorkout {
 /// connection log run exactly as in a planned workout.
 struct RunningWorkout {
     ride: RideCore,
-    /// The executed plan; `None` on a free ride and on a ride resumed after a
-    /// restart (BE-27: the stored record carries no plan, so the continuation
-    /// records without re-executing the intervals).
+    /// The executed plan: `Some` on a planned ride, restored from the stored
+    /// record when an unfinished planned ride is resumed (BE-27 follow-up,
+    /// migration 14) so Resume keeps executing its intervals. `None` on a free
+    /// ride and on a pre-migration ride whose record carries no plan (BE-27:
+    /// that continuation records without re-executing intervals).
     plan: Option<Plan>,
     /// True for a free ride (WKT-26, BE-22): the snapshot's free-ride shape,
     /// no plan, SIM with manual resistance. A resumed planned ride keeps the
-    /// header's flag (`false`) even though its `plan` is `None`.
+    /// header's flag (`false`) even when a pre-migration record carries no
+    /// plan to restore.
     free_ride: bool,
+    /// The ride time of an `EndedBy` mark recovered from the record, if one was
+    /// found (BE-27 follow-up, WKT-22): the ride had ended before the crash, so
+    /// the resumed session records on without re-executing the plan — no
+    /// boundary, no target write — and the plan's displayed target and
+    /// remaining times stay where the ride ended.
+    execution_ended_at_ms: Option<i64>,
     scale: FtpScale,
     /// A confirmed FTP edit that has not taken effect yet (WKT-16, NFR-33, BE-26).
     /// While a planned workout runs, the new base FTP applies **from the next
@@ -336,8 +345,8 @@ struct RunningWorkout {
 impl RunningWorkout {
     /// Whether this ride is a free ride (WKT-26, BE-22): no plan, SIM with
     /// manual resistance. Read from the field, not from `plan.is_none()`: a
-    /// ride resumed after a restart has no plan in memory either (BE-27) but
-    /// is not a free ride.
+    /// pre-migration ride resumed after a restart has no plan in memory (BE-27)
+    /// but is not a free ride.
     fn is_free_ride(&self) -> bool {
         self.free_ride
     }
@@ -365,12 +374,23 @@ impl RunningWorkout {
         }
     }
 
+    /// The ride time whose plan position governs the display, execution and
+    /// boundaries: the ride time normally, the `EndedBy` moment when the ride
+    /// ended before the crash (BE-27 follow-up).
+    fn plan_time_ms(&self, ride_time: Millis) -> i64 {
+        self.execution_ended_at_ms.unwrap_or(ride_time.as_millis())
+    }
+
     /// The momentary target of the executing block at `ride_time` (WKT-11):
     /// steady blocks hold their resolved target, ramps travel. `None` on a
     /// free ride, which has no plan and no target.
     fn momentary_target_at(&self, ride_time: Millis) -> Option<Watt> {
         let block = self.plan.as_ref()?.block(self.block_index)?;
-        let elapsed = block_elapsed_ms(block, self.block_started_at_ms, ride_time.as_millis());
+        let elapsed = block_elapsed_ms(
+            block,
+            self.block_started_at_ms,
+            self.plan_time_ms(ride_time),
+        );
         momentary_target(block, &self.scale, elapsed).ok()
     }
 
@@ -396,10 +416,15 @@ impl RunningWorkout {
     /// written (WKT-18).
     fn execute(&mut self, ports: &mut SessionPorts<'_>, policy: &ErgPolicy) {
         // A free ride has no plan: no boundary, no target and therefore no
-        // setpoint write ever (WKT-26, BE-22).
+        // setpoint write ever (WKT-26, BE-22). A resumed ride whose record
+        // already carries an `EndedBy` mark records on without re-executing
+        // the plan (BE-27 follow-up).
         let Some(plan) = self.plan.as_ref() else {
             return;
         };
+        if self.execution_ended_at_ms.is_some() {
+            return;
+        }
         // The policy carries the WKT-11 parameters; the ramp policy is the
         // sole resolution rule today and the cadence window feeds BE-10.
         debug_assert_eq!(policy.ramp, sb_domain::RampPolicy::LinearMomentary);
@@ -630,6 +655,7 @@ impl RunningWorkout {
         erg_regulates_on: Option<DeviceId>,
     ) -> LiveReadout {
         let now_ms = ride_time.as_millis();
+        let plan_now_ms = self.plan_time_ms(ride_time);
         let samples = self.ride.samples();
         let free_ride = self.is_free_ride();
         // A free ride has no plan: no remaining times, no progress, no
@@ -638,7 +664,12 @@ impl RunningWorkout {
         let (block_remaining_ms, workout_remaining_ms, progress_permille) = match self.plan.as_ref()
         {
             Some(plan) => {
-                let clock = plan_clock(plan, self.block_index, self.block_started_at_ms, now_ms);
+                let clock = plan_clock(
+                    plan,
+                    self.block_index,
+                    self.block_started_at_ms,
+                    plan_now_ms,
+                );
                 (
                     clock.block_remaining_ms,
                     clock.workout_remaining_ms,
@@ -728,8 +759,8 @@ impl RunningWorkout {
         let Some(block) = plan.block(self.block_index) else {
             return Vec::new();
         };
-        let elapsed_in_block = ride_time
-            .as_millis()
+        let elapsed_in_block = self
+            .plan_time_ms(ride_time)
             .saturating_sub(self.block_started_at_ms);
         let remaining_ms = (i64::from(block.duration_s) * 1_000).saturating_sub(elapsed_in_block);
         self.signal_tracker.observe(SignalTick {
@@ -1703,20 +1734,26 @@ impl SessionHost {
         self
     }
 
-    /// `Resume` (DATA-01, BE-27): continue the unfinished ride — the same ride
-    /// id, the same stored record, the same sample sequence. The recovered
-    /// samples rebuild the ride log, the ride clock continues at the restart
-    /// time (after the `app_restart` gap, which stays on record), and the
-    /// recording carries on exactly as before the crash.
+    /// `Resume` (DATA-01, BE-27, BE-27 follow-up): continue the unfinished ride
+    /// — the same ride id, the same stored record, the same sample sequence.
+    /// The recovered samples rebuild the ride log and the ride clock continues
+    /// at the restart time (after the `app_restart` gap, which stays on record).
     ///
-    /// The stored record holds no plan and no template id, so the resumed
-    /// session records without re-executing intervals: no target is written
-    /// for a planned ride, while a free ride re-arms its SIM session with one
-    /// release like its first start. `pause` / `resume` still freeze the clock
-    /// and run the lead-in; nothing is stepped down when no target is in
-    /// force. Refused with [`AppError::NoUnfinishedRide`] when nothing waits
-    /// and with [`AppError::WrongSessionState`] while a ride is already
-    /// running.
+    /// A planned ride whose record stores its executed plan (migration 14)
+    /// rebuilds the plan executor from that plan and the intervention log
+    /// (`sb_domain::resume_execution`): the running block, the ride time it
+    /// began, the target in force — against the restored scale — and the
+    /// remaining interval/block time follow from the stored plan at the
+    /// restart, and the ERG setpoint is written at once, as the live path does
+    /// at a boundary (never in SIM, never on a read-only trainer, never after
+    /// an `EndedBy` mark). The scale is the header's base FTP and start scale
+    /// plus the last `ScaleStep` on record; the control mode is the last
+    /// `ModeSwitch` (the header's start mode when none was recorded). A
+    /// pre-migration record carries no plan and resumes as before: it records
+    /// without re-executing intervals. A free ride re-arms its SIM session
+    /// with one release like its first start. Refused with
+    /// [`AppError::NoUnfinishedRide`] when nothing waits and with
+    /// [`AppError::WrongSessionState`] while a ride is already running.
     pub fn resume_unfinished_ride(
         &mut self,
         ports: &mut SessionPorts<'_>,
@@ -1734,29 +1771,47 @@ impl SessionHost {
             )))
         })?;
         let header = record.header.clone();
+        let restart_at = Millis::from_millis(recovered.restart_at_ms);
+        // The plan executor's state at the restart: the stored plan plus the
+        // interventions up to the restart. `None` for a record stored before
+        // the plan was persisted and for a free ride.
+        let execution = record.plan.as_ref().map(|plan| {
+            resume_execution(
+                plan,
+                header.start_mode,
+                &record.interventions,
+                recovered.restart_at_ms,
+            )
+        });
+        let mode = execution.map_or(header.start_mode, |execution| execution.mode);
         // The ride's own scale snapshot (DATA-13): base FTP and stored start
-        // scale from the header, the ride's step count `d` from its last
-        // recorded ScaleStep.
+        // scale from the header, the ride's step count `d` from the last
+        // recorded ScaleStep (the same rows the executor derivation read).
+        let steps = execution.map_or_else(
+            || {
+                record
+                    .interventions
+                    .iter()
+                    .rev()
+                    .find_map(|intervention| match intervention.kind {
+                        InterventionKind::ScaleStep { step_count, .. } => Some(step_count),
+                        _ => None,
+                    })
+                    .unwrap_or(0)
+            },
+            |execution| execution.step_count,
+        );
         let mut scale = FtpScale::starting_at(header.base_ftp_w, header.start_scale_n);
-        let steps = record
-            .interventions
-            .iter()
-            .rev()
-            .find_map(|intervention| match intervention.kind {
-                InterventionKind::ScaleStep { step_count, .. } => Some(step_count),
-                _ => None,
-            })
-            .unwrap_or(0);
         if steps != 0 {
             let _ = scale.step(steps);
         }
         let mut ride = RideCore::continue_after(
             ports.clock,
             recovered.ride_id.clone(),
-            header.start_mode,
+            mode,
             &record.samples,
             &record.gaps,
-            Millis::from_millis(recovered.restart_at_ms),
+            restart_at,
         )?;
         if let Some(reason) = self.control_writes.read_only_reason() {
             ride = ride.read_only(reason);
@@ -1766,26 +1821,63 @@ impl SessionHost {
             // the trainer's simulation mode, exactly like its first start.
             ride.start_free_sim(ports.trainer)?;
         }
+        // The target the plan calls for at the restart — the momentary ramp
+        // value or the block's resolved target — is written at once in ERG,
+        // the write the boundary tick would make (WKT-11, §9.2 rule 1), and
+        // becomes `last_executed`/`last_written` so the next tick does not
+        // write it twice. In SIM it is the displayed reference only.
+        let mut last_executed = None;
+        let mut last_written = None;
+        if let (Some(plan), Some(execution)) = (record.plan.as_ref(), execution) {
+            if let Some(block) = plan.block(execution.block_index) {
+                let elapsed = block_elapsed_ms(
+                    block,
+                    execution.block_started_at_ms,
+                    execution.execution_at_ms(recovered.restart_at_ms),
+                );
+                if let Ok(target) = momentary_target(block, &scale, elapsed) {
+                    last_executed = Some(target);
+                    if execution.mode == ControlMode::Erg
+                        && !execution.execution_ended()
+                        && self.control_writes.accepts_writes()
+                    {
+                        if let TargetWriteOutcome::Acknowledged =
+                            ride.execute_target(ports.trainer, target, restart_at)
+                        {
+                            last_written = Some(target);
+                        }
+                    }
+                }
+            }
+        }
         let audio_notice = self.settings.audio_notice;
         self.selected = None;
+        let plan = record.plan;
+        let workout_id = plan.as_ref().map(|plan| plan.workout_id.clone());
+        let name = plan.as_ref().map(|plan| plan.name.clone());
+        let repeat = plan
+            .as_ref()
+            .and_then(|plan| plan.repeat_count)
+            .map(RepeatControl::new);
         self.running = Some(RunningWorkout {
             ride,
-            plan: None,
+            plan,
             free_ride: header.free_ride,
+            execution_ended_at_ms: execution.and_then(|execution| execution.ended_at_ms),
             scale,
             pending_base_ftp: None,
-            block_index: 0,
-            block_started_at_ms: 0,
+            block_index: execution.map_or(0, |execution| execution.block_index),
+            block_started_at_ms: execution.map_or(0, |execution| execution.block_started_at_ms),
             signal_tracker: SignalTracker::new(),
-            last_executed: None,
-            last_written: None,
-            workout_id: None,
-            name: None,
+            last_executed,
+            last_written,
+            workout_id,
+            name,
             description: None,
             start_mode: header.start_mode,
             start_mode_source: header.start_mode_source,
             resistance_level: None,
-            repeat: None,
+            repeat,
             notice_book: NoticeBook::new(),
             fault_cursor: 0,
             open_detection: None,
@@ -1992,7 +2084,10 @@ impl SessionHost {
                 )
                 .with_plan_checksum(executed_checksum)
                 .with_devices(self.ride_devices());
-                if let Err(error) = ride.open_record(ports.log, &header) {
+                // The header and the executed plan are one transaction (BE-27
+                // follow-up, DATA-01): the stored record carries the plan the
+                // preview showed, so a resumed ride can rebuild its executor.
+                if let Err(error) = ride.open_planned_record(ports.log, &header, &selected.plan) {
                     self.selected = Some(selected);
                     return Err(error);
                 }
@@ -2008,6 +2103,7 @@ impl SessionHost {
                     ride,
                     plan: Some(selected.plan),
                     free_ride: false,
+                    execution_ended_at_ms: None,
                     scale: selected.scale,
                     pending_base_ftp: None,
                     block_index: 0,
@@ -2120,6 +2216,7 @@ impl SessionHost {
             ride,
             plan: None,
             free_ride: true,
+            execution_ended_at_ms: None,
             scale,
             pending_base_ftp: None,
             block_index: 0,
@@ -2293,7 +2390,8 @@ impl SessionHost {
                 );
                 let target_w = running.momentary_target_at(ride_time);
                 // A plan in memory is what has blocks and a scale to step; a
-                // free ride and a resumed continuation (BE-27) have none.
+                // free ride and a pre-migration resumed continuation (BE-27)
+                // whose record carries no plan have none.
                 let planned = running.plan.is_some();
                 SessionSnapshot {
                     state: SessionState::Running,
