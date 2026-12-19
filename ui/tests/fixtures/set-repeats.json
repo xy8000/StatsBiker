@@ -135,7 +135,8 @@
       }
     ],
     "totalDurationS": 3720,
-    "totalWorkKj": 653
+    "totalWorkKj": 653,
+    "checksum": "fnv1a64:0123456789abcdef"
   },
   "profile": {
     "blocks": [

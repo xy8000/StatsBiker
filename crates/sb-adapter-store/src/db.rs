@@ -17,9 +17,10 @@
 //! `ride_headers.free_ride` flag of BE-22); migration 10 adds the one-row
 //! `library_seed` marker behind the starter-template seeding of BE-23;
 //! migration 11 adds the `planned_entries` table and the one-row
-//! `last_ridden` value behind the planned list of BE-24 (WKT-20). Each is a
-//! new numbered `migrations/NNNN_*.sql` file plus an entry in [`MIGRATIONS`].
-//! A shipped migration is never edited.
+//! `last_ridden` value behind the planned list of BE-24 (WKT-20); migration
+//! 12 adds `ride_headers.plan_checksum`, the checksum of the plan the ride
+//! executed (BE-25, WKT-10). Each is a new numbered `migrations/NNNN_*.sql`
+//! file plus an entry in [`MIGRATIONS`]. A shipped migration is never edited.
 //!
 //! PLT-09's full migration surface is v0.4; the runner here is the minimal v0.1
 //! form the operator asked for (Q20): numbered, transactional, version-checked.
@@ -86,6 +87,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 11,
         sql: include_str!("../migrations/0011_planned_entries.sql"),
+    },
+    Migration {
+        version: 12,
+        sql: include_str!("../migrations/0012_ride_header_plan_checksum.sql"),
     },
 ];
 

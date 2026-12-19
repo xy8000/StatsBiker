@@ -124,7 +124,7 @@ export type TargetDto = { "kind": "power", value: TargetValueDto, } | { "kind": 
 
 export type BlockDto = { index: number, label: string, kind: string, durationS: number, target: TargetDto, cadenceRpm: number | null, };
 
-export type PlanDto = { workoutId: string, name: string, repeatCount: number | null, blocks: Array<BlockDto>, totalDurationS: number, totalWorkKj: number, };
+export type PlanDto = { workoutId: string, name: string, repeatCount: number | null, blocks: Array<BlockDto>, totalDurationS: number, totalWorkKj: number, checksum: string, };
 
 export type PreRideDto = { workoutId: string, name: string, description: string, plan: PlanDto, profile: WorkoutProfileDto, repeat: RepeatControlDto | null, ftpW: number, ftpMinW: number, ftpMaxW: number, startScalePercent: number, effectiveFtpW: number, scaleMinPercent: number, scaleMaxPercent: number, 
 /**

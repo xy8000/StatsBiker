@@ -148,8 +148,8 @@ fn the_planned_list_tables_are_typed_strict_columns_and_no_json_blob() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 11,
-        "migrations 1 to 11 are recorded in user_version"
+        version, 12,
+        "migrations 1 to 12 are recorded in user_version"
     );
 
     let columns = [
@@ -263,8 +263,10 @@ fn a_corrupt_planned_row_is_a_loud_store_error() {
     );
 }
 
-/// The migration 10 -> 11 upgrade adds the planned-list tables to an existing
-/// store (a database that stopped at user_version 10 opens at 11).
+/// The migration 10 -> 12 upgrade adds the planned-list tables and the plan
+/// checksum column to an existing store (a database that stopped at
+/// user_version 10 opens at 12: migration 11 planned entries, migration 12
+/// plan checksum).
 #[test]
 fn opening_a_migration_10_database_adds_the_planned_list() {
     let dir = TempDir::new("upgrade");
@@ -274,9 +276,13 @@ fn opening_a_migration_10_database_adds_the_planned_list() {
     }
     {
         let raw = Connection::open(&path).unwrap();
-        // Rewind to a database written before BE-24: migration 11 has not run.
-        raw.execute_batch("DROP TABLE last_ridden; DROP TABLE planned_entries;")
-            .unwrap();
+        // Rewind to a database written before BE-24 and BE-25: neither
+        // migration 11 nor migration 12 has run.
+        raw.execute_batch(
+            "DROP TABLE last_ridden; DROP TABLE planned_entries; \
+             ALTER TABLE ride_headers DROP COLUMN plan_checksum;",
+        )
+        .unwrap();
         raw.pragma_update(None, "user_version", 10).unwrap();
     }
 
@@ -294,5 +300,5 @@ fn opening_a_migration_10_database_adds_the_planned_list() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 11);
+    assert_eq!(version, 12);
 }

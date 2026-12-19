@@ -9,8 +9,9 @@ use rusqlite::{Connection, params};
 use sb_adapter_store::{DATABASE_FILE_NAME, SqliteStore};
 use sb_domain::{
     AttemptOutcome, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, EndedBy, GapCause,
-    InterventionKind, Metric, Millis, RIDE_RECORD_SCHEMA_VERSION, RideDevice, RideGap, RideHeader,
-    RideId, RideIntervention, Sample, SetpointAttempt, SourceId, StartModeSource, Watt, ZONE_MODEL,
+    InterventionKind, Metric, Millis, PlanChecksum, RIDE_RECORD_SCHEMA_VERSION, RideDevice,
+    RideGap, RideHeader, RideId, RideIntervention, Sample, SetpointAttempt, SourceId,
+    StartModeSource, Watt, ZONE_MODEL,
 };
 use sb_ports::{PortError, RideLogPort};
 use sb_testkit::ride_log_port_contract;
@@ -71,6 +72,7 @@ fn header() -> RideHeader {
         ControlMode::Sim,
         StartModeSource::Override,
     )
+    .with_plan_checksum(PlanChecksum::parse("fnv1a64:0123456789abcdef").unwrap())
     .with_devices(vec![
         RideDevice::new(
             DeviceId::new("kickr"),
@@ -422,8 +424,8 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 11,
-        "migrations 1 to 11 are recorded in user_version"
+        version, 12,
+        "migrations 1 to 12 are recorded in user_version"
     );
 
     let expected_headers = [
@@ -439,6 +441,7 @@ fn the_ride_tables_are_typed_strict_columns_and_no_json_blob() {
         ("start_mode", "TEXT"),
         ("start_mode_source", "TEXT"),
         ("free_ride", "INTEGER"),
+        ("plan_checksum", "TEXT"),
     ];
     let expected_samples = [
         ("ride_id", "TEXT"),
@@ -723,7 +726,7 @@ fn migration_3_widens_the_check_and_preserves_rows_index_and_triggers() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 11,
+        version, 12,
         "the migration-2 database was carried past 3 to the current schema"
     );
     let index: i64 = raw
@@ -838,7 +841,7 @@ fn migration_4_adds_the_speed_column_and_keeps_existing_rows() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 11);
+    assert_eq!(version, 12);
     let err = raw
         .execute(
             "INSERT INTO ride_samples (ride_id, seq, at_ms, device_id, metric, speed_kmh) \
@@ -1017,7 +1020,7 @@ fn migration_5_adds_source_priority_and_the_source_switch_kind() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 11);
+    assert_eq!(version, 12);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1270,7 +1273,7 @@ fn migration_7_adds_the_insert_only_ride_gaps_table() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 11);
+    assert_eq!(version, 12);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1391,7 +1394,7 @@ fn migration_8_adds_the_insert_only_ride_connection_log_table() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 11);
+    assert_eq!(version, 12);
     let index: i64 = raw
         .query_row(
             "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'index' \
@@ -1493,4 +1496,79 @@ fn the_free_ride_flag_round_trips_and_defaults_to_a_planned_ride() {
         err.to_string().contains("insert-only") || err.to_string().contains("CHECK"),
         "{err}"
     );
+}
+
+/// Migration 12 / BE-25 (WKT-10): the header's plan checksum round-trips,
+/// a planned header without one is refused at the port, a free ride may not
+/// carry one, and the column's CHECK refuses malformed text.
+#[test]
+fn the_plan_checksum_round_trips_and_is_validated_in_the_header() {
+    let dir = TempDir::new("plan-checksum");
+    let path = db_path(&dir);
+    let checksum = PlanChecksum::parse("fnv1a64:fedcba9876543210").unwrap();
+    let planned = header().with_plan_checksum(checksum);
+    let free = RideHeader::at_start(
+        RideId::new("ride-free-0002").unwrap(),
+        1_766_000_000_000,
+        watts(250),
+        0,
+        ControlMode::Sim,
+        StartModeSource::Override,
+    )
+    .with_free_ride();
+    let without = RideHeader::at_start(
+        RideId::new("ride-no-checksum").unwrap(),
+        1_766_000_000_000,
+        watts(250),
+        0,
+        ControlMode::Erg,
+        StartModeSource::Carried,
+    );
+    let contradictory = RideHeader::at_start(
+        RideId::new("ride-free-with-checksum").unwrap(),
+        1_766_000_000_000,
+        watts(250),
+        0,
+        ControlMode::Sim,
+        StartModeSource::Override,
+    )
+    .with_free_ride()
+    .with_plan_checksum(checksum);
+    {
+        let mut store = SqliteStore::open(&path).unwrap();
+        store.open_ride(&planned).unwrap();
+        store.open_ride(&free).unwrap();
+        let err = store.open_ride(&without).unwrap_err();
+        assert!(
+            matches!(err, PortError::Store(_)),
+            "a planned header without a checksum is refused: {err:?}"
+        );
+        let err = store.open_ride(&contradictory).unwrap_err();
+        assert!(
+            matches!(err, PortError::Store(_)),
+            "a free ride with a checksum is refused: {err:?}"
+        );
+    }
+    let store = SqliteStore::open(&path).unwrap();
+    let read_planned = store.read_record(&planned.ride_id).unwrap().unwrap();
+    assert_eq!(read_planned.header.plan_checksum, Some(checksum));
+    let read_free = store.read_record(&free.ride_id).unwrap().unwrap();
+    assert_eq!(
+        read_free.header.plan_checksum, None,
+        "a free ride has no plan checksum"
+    );
+
+    // Malformed text never enters the table: the column CHECK refuses it.
+    let raw = Connection::open(&path).unwrap();
+    let err = raw
+        .execute(
+            "INSERT INTO ride_headers (ride_id, schema_version, started_at_ms, base_ftp_w, \
+             start_scale_n, step_count, effective_ftp_w, zone_model, max_hr_bpm, start_mode, \
+             start_mode_source, free_ride, plan_checksum) VALUES \
+             ('ride-bad-checksum', 1, 1766000000000, 250, 0, 0, 250, ?1, NULL, 'erg', 'carried', \
+             0, 'fnv1a64:not-hex-at-all')",
+            params![ZONE_MODEL],
+        )
+        .expect_err("the column CHECK refuses a malformed checksum");
+    assert!(err.to_string().contains("CHECK"), "{err}");
 }

@@ -454,6 +454,9 @@ pub struct BlockDto {
 
 /// The adjusted plan: the block queue the session executes, with the repeat
 /// count applied and the derived duration/work estimates (WKT-07…WKT-10).
+/// `checksum` is the deterministic digest of the adjusted plan (WKT-10,
+/// BE-25): the value the pre-ride check shows is the one Start compares the
+/// executed plan against and the one the ride header records.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -464,6 +467,7 @@ pub struct PlanDto {
     pub blocks: Vec<BlockDto>,
     pub total_duration_s: u32,
     pub total_work_kj: u32,
+    pub checksum: String,
 }
 
 /// The pre-ride check after `Choose` (tap 2, PLT-15): the plan plus its
@@ -1378,6 +1382,7 @@ fn plan_dto(plan: &Plan, total_work_kj: u32) -> PlanDto {
         blocks: plan.blocks.iter().map(block_dto).collect(),
         total_duration_s: plan.total_duration_s,
         total_work_kj,
+        checksum: plan.checksum().to_string(),
     }
 }
 

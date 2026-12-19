@@ -25,7 +25,10 @@
 //!   one-time seeding of the starter template files (BE-23, WKT-24, Q22 = a);
 //! * **migration 11** adds the typed `planned_entries` table and the one-row
 //!   `last_ridden` value behind
-//!   [`PlannedEntryPort`](sb_ports::PlannedEntryPort) (BE-24, WKT-20, §8.10).
+//!   [`PlannedEntryPort`](sb_ports::PlannedEntryPort) (BE-24, WKT-20, §8.10);
+//! * **migration 12** adds the nullable `ride_headers.plan_checksum` column
+//!   that records the adjusted plan's checksum on the immutable ride header
+//!   (BE-25, WKT-10, ADR-0019).
 //!
 //! The template folder lives beside the database: `<data-dir>/workouts/*.json`
 //! is the library (WKT-01, Q21 = a) and [`TemplateFolder`] reads it behind

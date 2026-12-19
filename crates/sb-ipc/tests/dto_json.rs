@@ -132,6 +132,33 @@ fn pre_ride_dto_carries_the_plan_and_the_start_scale() {
     assert_eq!(json["profile"]["repeat"]["times"], 3);
 }
 
+#[test]
+fn the_plan_dto_carries_the_plan_checksum_and_follows_the_repeat_adjustment() {
+    let library = WorkoutLibrary::starter();
+    let template = library.get("starter-over-under-3x12").unwrap();
+    let ftp = Watt::saturating(200);
+
+    let plan = build_plan(template, None).unwrap();
+    let dto = pre_ride_dto(
+        &pre_ride_view_with(template, plan.clone(), ftp, None),
+        pre_ride_context(),
+    );
+    assert_eq!(dto.plan.checksum, plan.checksum().to_string());
+    assert!(dto.plan.checksum.starts_with("fnv1a64:"));
+
+    let adjusted = build_plan(template, Some(5)).unwrap();
+    let dto = pre_ride_dto(
+        &pre_ride_view_with(template, adjusted.clone(), ftp, Some(5)),
+        pre_ride_context(),
+    );
+    assert_eq!(dto.plan.checksum, adjusted.checksum().to_string());
+    assert_ne!(
+        dto.plan.checksum,
+        build_plan(template, None).unwrap().checksum().to_string(),
+        "a repeat adjustment changes the DTO's plan checksum"
+    );
+}
+
 fn segment(kind: SegmentKind, label: &str, duration_s: u32, target: TargetSpec) -> Segment {
     Segment {
         kind,
