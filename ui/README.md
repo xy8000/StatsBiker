@@ -504,7 +504,8 @@ failed `session_state` poll.
 ### Catalogue additions — `src/copy/strings.ts`
 
 `app.error.{title, body, retry}` for the error state, `app.footer.version` for
-the shell footer, and the screen titles `screens.home.title`,
+the Settings version line (since v0.1.3; it was the shell footer before), and
+the screen titles `screens.home.title`,
 `screens.workout.title`, `screens.summary.title` (`Ride complete`),
 `screens.chooseWorkout.choose` used by the placeholders.
 
@@ -1255,7 +1256,10 @@ must keep 0 px movement (NFR-27).
   `expect` — the Playwright config keeps `retries: 0`.
 ### The version in the footer — `src/version.generated.ts`
 
-The shell footer shows the app name and the version the build was cut from.
+The Settings screen footer shows the app name and the version the build was cut
+from (`StatsBiker Version <version>`, v0.1.3: it was the app shell footer on
+every route before and now closes the Settings screen only, where the
+`09 Settings` frame draws it).
 The version is **never** typed in the UI: it comes from the one version source,
 `[workspace.package] version` in the root `Cargo.toml`, via
 `ui/src/version.generated.ts` — a generated file (never hand-edit it) written by
@@ -1419,7 +1423,7 @@ answer), `src/app-wide.test.ts` (L02 in the shell, header, rail, back),
 
 `workout` joins `WIDE_ROUTES` and is the first **full-bleed** route
 (`WIDE_FULL_BLEED_ROUTES`): at ≥ 1200 px the ride owns the canvas — no
-`LaptopShell`, no `NavRail`, no `ScreenHeader`, no app footer — and the same
+`LaptopShell`, no `NavRail`, no `ScreenHeader` — and the same
 `<sb-screen-workout>` draws its L03 composition (`data-layout="wide"`) with
 its own `RideTopbar` under `data-density="analysis"`. Below 1200 px the compact
 `04` gauge screen is unchanged and carries **no chart element at all**
@@ -2270,3 +2274,41 @@ round trip and refreshing the state, singular wording, refused delete),
 fallback) and
 `e2e/settings.spec.ts` (compact 390 and wide 1440: policy rows, consequence,
 Apply over a re-open, the confirmation and Cancel with the NFR-63 layout gate).
+
+## v0.1.3 Settings redesign — cards, edit-in-place FTP, version footer
+
+Operator report 2026-12-19 (v0.1.3): the Settings page is redesigned around
+four cards of one shape, the FTP value is clickable and typed directly, and
+`StatsBiker Version <version>` closes the bottom of the screen.
+
+| Piece | What it is |
+|---|---|
+| Cards | `.sb-screen-settings__card` — bg.surface, 1 px border.subtle, radius.md, space-4 padding, space-3 gap — on all four sections (Athlete, Max heart rate, Heart-rate zones, Privacy & data); every section heading is the contract `SectionLabel` (the hand-built uppercase `MAX HEART RATE` paragraph is gone). Wide (≥ 1200 px) lays the cards out in a two-column grid inside the same 1152 column (each column ~568 px, the L07 athlete column's width) instead of a 560 px strip beside 592 px of empty space |
+| FTP edit-in-place | one control on both compositions: the label (`FTP` / `FTP · defaults to 200 W`), a native `<button class="sb-screen-settings__ftp-value">` with the field box (`200 W`), the bounds caption `150 – 300 W`, a `<input type="number" inputmode="numeric" class="sb-screen-settings__ftp-input">` and an inline `role="alert"` message. Clicking the value opens the editor with the value focused; Enter or blur commits, Escape cancels. A whole watt in `150 … 300` writes `save_settings { ftpW }` (one patch, the answer re-renders FTP / scale / effective FTP; a failed save falls back to the stored value). Empty, fractional and out-of-bounds text shows `Enter a whole number from 150 to 300 W.` and sends nothing (the max-HR entry rule). The compact read-only `PrefRow` and the wide `Stepper` are both gone |
+| Version footer | `<footer class="sb-screen-settings__footer">` at the bottom of the settings body (`margin-block-start: auto`): `StatsBiker` 600 + `Version <APP_VERSION>` tabular, caption step, 1 px border.subtle rule. `APP_VERSION` stays `src/version.generated.ts` (one version source); the app shell no longer renders a footer on every route |
+| Shared text roles | captions (`__boundary`, `__maxhr-source`, `__maxhr-note`, `__zones-empty`, `__retention-rule`) and errors (`__ftp-error`, `__save-error`, `__entry-error`, `__retention-error`) use one rule each instead of per-section copies; the entry labels use the `--type-label` step (12/600 uppercase) like `SectionLabel` |
+
+**Recorded decisions**
+
+- **The shell footer moved into Settings** (operator: the version text belongs
+  at the bottom of the Settings page; the `09 Settings` frame keeps
+  `Version 0.1.0` while the laptop L07 frame draws none). One version line,
+  rendered only there; the error state carries no version.
+- **FTP typing accepts any whole watt in the sb-domain bounds** (`FTP_MIN_W` /
+  `FTP_MAX_W` 150 / 300 W), not only multiples of the 5 W stepper step; the
+  bounds message is the card's validation copy like `invalidBpm` /
+  `invalidAge`. `parseFtpW` is exported and unit-tested.
+- **The wide L07 560 px cap is superseded** by the two-column card grid; the
+  cards are ~568 px wide, close to the frame's 560 px column, and the right
+  half of the 1152 column is no longer empty.
+- **Strings added** (`screens.settings.athlete`): `ftpEdit: "Edit FTP"` (value
+  button accessible name), `ftpAria: "FTP in watts"` (input accessible name),
+  `ftpInvalid: "Enter a whole number from 150 to 300 W."`.
+
+Tests: `src/screens/Settings.test.ts` (`parseFtpW` bounds, the card count and
+version footer, edit-in-place open / Enter save / blur save on wide / Escape
+cancel / invalid entries / unchanged value / failed save fallback),
+`src/app.test.ts` (no shell footer; Settings footer version),
+`tests/settings-css.test.ts` (card shape, FTP field floor, version footer,
+wide two-card grid) and `e2e/settings.spec.ts` (compact + wide FTP value,
+click-to-edit save and invalid message, version footer, NFR-63 layout).

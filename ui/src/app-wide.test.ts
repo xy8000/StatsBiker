@@ -225,7 +225,7 @@ describe("wide shell composition (UI-18)", () => {
     await flush();
     await flush();
 
-    // Full bleed: no LaptopShell, no footer, the ride's own topbar.
+    // Full bleed: no LaptopShell, the ride's own topbar.
     expect(shell.getAttribute("data-layout")).toBe("wide");
     expect(shell.querySelector("sb-laptop-shell")).toBeNull();
     expect(shell.querySelector(".sb-app-shell__footer")).toBeNull();
@@ -237,7 +237,7 @@ describe("wide shell composition (UI-18)", () => {
     expect(document.documentElement.getAttribute("data-density")).toBe("analysis");
 
     // Below the breakpoint the same screen renders the compact 04 composition
-    // and the shell brings its footer back.
+    // and the shell drops back to compact.
     resize(1024);
     await flush();
     expect(shell.getAttribute("data-layout")).toBeNull();
@@ -246,7 +246,7 @@ describe("wide shell composition (UI-18)", () => {
     expect(compact?.getAttribute("data-layout")).toBe("compact");
     expect(compact?.querySelector("sb-gauge")).not.toBeNull();
     expect(compact?.querySelector("sb-ride-topbar")).toBeNull();
-    expect(shell.querySelector(".sb-app-shell__footer")).not.toBeNull();
+    expect(shell.querySelector(".sb-app-shell__footer")).toBeNull();
   });
 
   it("renders the preRide route as the wide L02 check inside the LaptopShell (UI-19)", async () => {

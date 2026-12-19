@@ -614,25 +614,28 @@ describe("app shell error state", () => {
   });
 });
 
-describe("app shell footer (version)", () => {
-  it("shows the app name and the version exported from the one version source", async () => {
+describe("app version placement (v0.1.3)", () => {
+  it("renders no shell footer and puts the version line at the bottom of Settings", async () => {
     const shell = createShell({ fixture: "default" });
     await flush();
 
-    const footer = shell.querySelector<HTMLElement>("footer.sb-app-shell__footer");
+    expect(shell.querySelector("footer.sb-app-shell__footer")).toBeNull();
+    expect(shell.querySelector(".sb-app-shell__version")).toBeNull();
+
+    shell.navigate("settings");
+    await flush();
+    const footer = shell.querySelector<HTMLElement>(".sb-screen-settings__footer");
     expect(footer).not.toBeNull();
-    expect(footer?.querySelector(".sb-app-shell__name")?.textContent).toBe(t("app.name"));
-    expect(footer?.querySelector(".sb-app-shell__version")?.textContent).toBe(
-      `${t("app.footer.version")} ${APP_VERSION}`
-    );
+    expect(footer?.textContent).toBe(`${t("app.name")} ${t("app.footer.version")} ${APP_VERSION}`);
   });
 
-  it("stays visible in the error state (no bridge and no fixture)", async () => {
+  it("shows no version line in the error state (no bridge and no fixture)", async () => {
     const shell = createShell();
     await flush();
 
     expect(shell.error).not.toBeNull();
-    expect(shell.querySelector("footer.sb-app-shell__footer")?.textContent).toContain(APP_VERSION);
+    expect(shell.querySelector(".sb-app-shell__version")).toBeNull();
+    expect(shell.querySelector(".sb-screen-settings__version")).toBeNull();
   });
 });
 

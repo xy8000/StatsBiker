@@ -63,11 +63,53 @@ describe("settings screen stylesheet (UI-30, UI-31)", () => {
     expect(css).not.toContain('--zone-');
   });
 
-  it(`${PATH} keeps the wide L07 column and the 560 px athlete / privacy cap`, () => {
+  it(`${PATH} gives all four sections the one card shape`, () => {
+    expect(css).toMatch(
+      /\.sb-screen-settings__card\s*\{[^}]*background-color:\s*var\(--color-bg-surface\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-settings__card\s*\{[^}]*border:\s*1px solid var\(--color-border-subtle\)/
+    );
+    expect(css).toMatch(/\.sb-screen-settings__card\s*\{[^}]*border-radius:\s*var\(--radius-md\)/)
+    expect(css).toMatch(/\.sb-screen-settings__card\s*\{[^}]*gap:\s*var\(--space-3\)/)
+    expect(css).toMatch(/\.sb-screen-settings__card\s*\{[^}]*padding:\s*var\(--space-4\)/)
+  });
+
+  it(`${PATH} styles the FTP value button and its input at the NFR-63 floor`, () => {
+    expect(css).toMatch(
+      /\.sb-screen-settings__ftp-value\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-settings__ftp-value\s*\{[^}]*min-inline-size:\s*96px/
+    );
+    expect(css).toContain(".sb-screen-settings__ftp-input");
+    expect(css).toMatch(
+      /\.sb-screen-settings__input,\s*\.sb-screen-settings__ftp-input\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
+    );
+    expect(css).toContain(".sb-screen-settings__ftp-error");
+    expect(css).toContain(".sb-screen-settings__ftp-bounds");
+  });
+
+  it(`${PATH} closes the screen with the version footer`, () => {
+    expect(css).toContain(".sb-screen-settings__footer");
+    expect(css).toMatch(
+      /\.sb-screen-settings__footer\s*\{[^}]*margin-block-start:\s*auto/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-settings__footer\s*\{[^}]*border-block-start:\s*1px solid var\(--color-border-subtle\)/
+    );
+    expect(css).toContain(".sb-screen-settings__app-name");
+    expect(css).toContain(".sb-screen-settings__version");
+  });
+
+  it(`${PATH} keeps the wide L07 column and its two-card grid`, () => {
     expect(css).toContain('.sb-screen-settings[data-layout="wide"] .sb-screen-settings__body');
     expect(css).toContain("max-inline-size: 1152px");
     expect(css).toMatch(
-      /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__athlete,\s*\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__privacy\s*\{\s*max-inline-size:\s*560px/
+      /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__sections\s*\{[^}]*display:\s*grid/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__sections\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/
     );
   });
 });

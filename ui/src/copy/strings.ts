@@ -973,6 +973,10 @@ export const strings = {
         ftp: "FTP",
         // WKT-16: the FTP row names the 200 W default while ftpIsDefault.
         defaultsTo: "defaults to",
+        // Edit-in-place: the value is a button, the typing input names its unit.
+        ftpEdit: "Edit FTP",
+        ftpAria: "FTP in watts",
+        ftpInvalid: "Enter a whole number from 150 to 300 W.",
         scale: "Scale",
         effectiveFtp: "effective FTP",
         // WKT-17: the remembered control mode word of the athlete block.
