@@ -667,8 +667,8 @@ interface RetentionHarness {
 /**
  * Mount Settings over a transport whose retention state follows the store:
  * `retention_preview` counts the harness's eligible rides, `save_retention_policy`
- * stores the policy (so a re-mount reads it back), `ride_history` lists the
- * rides oldest-first and `delete_ride` removes one from both lists.
+ * stores the policy (so a re-mount reads it back) and `delete_expired_rides`
+ * removes the policy's eligible rides from both lists.
  */
 function mountRetention(
   options: {
@@ -732,37 +732,25 @@ function mountRetention(
         state.policy = policy;
         return Promise.resolve(structuredClone(stateDto()));
       }
-      case "ride_history": {
-        const query = args?.query as { sort?: string } | undefined;
-        const list = query?.sort === "oldest" ? [...state.rides] : [...state.rides].reverse();
-        return Promise.resolve({
-          rides: list.map((rideId) => ({
-            rideId,
-            startedAtEpochMs: 0,
-            workoutId: null,
-            workoutName: null,
-            durationMs: 0,
-            workKj: null,
-            avgPowerW: null,
-            syncState: "localOnly",
-            freeRide: false,
-            hasPlan: false,
-            mergedFrom: []
-          })),
-          workouts: [],
-          matchedCount: list.length
-        });
-      }
-      case "delete_ride": {
+      case "delete_expired_rides": {
         if (options.failDelete !== undefined) {
           return Promise.reject({ message: options.failDelete, retryable: false });
         }
-        const rideId = String(args?.rideId ?? "");
-        state.rides = state.rides.filter((id) => id !== rideId);
-        for (const key of RETENTION_POLICIES) {
-          state.eligible[key] = state.eligible[key].filter((id) => id !== rideId);
+        const policy = (args?.policy ?? "keepForever") as RetentionPolicyDto;
+        if (args?.confirmed !== true) {
+          return Promise.reject({
+            message: "rides are deleted only after the explicit confirmation",
+            retryable: false
+          });
         }
-        return Promise.resolve({ rideId, deletedAtEpochMs: 1797445200000 });
+        const ids = [...state.eligible[policy]];
+        for (const key of RETENTION_POLICIES) {
+          state.eligible[key] = state.eligible[key].filter((id) => !ids.includes(id));
+        }
+        state.rides = state.rides.filter((id) => !ids.includes(id));
+        return Promise.resolve(
+          ids.map((rideId) => ({ rideId, deletedAtEpochMs: 1797445200000 }))
+        );
       }
       default:
         return inner(command, args);
@@ -998,7 +986,7 @@ describe("Settings delete-old-rides confirmation (UI-31)", () => {
     expect((dialog.textContent ?? "").toLowerCase()).not.toContain("export,");
   });
 
-  it("Cancel closes the confirmation without calling delete_ride", async () => {
+  it("Cancel closes the confirmation without calling delete_expired_rides", async () => {
     const mounted = mountRetention();
     await flush();
     const screen = mounted.screen;
@@ -1011,11 +999,11 @@ describe("Settings delete-old-rides confirmation (UI-31)", () => {
 
     expect(screen.deleteDialogOpen).toBe(false);
     expect(screen.querySelector("sb-dialog-danger")).toBeNull();
+    expect(mounted.calls.filter((call) => call.command === "delete_expired_rides")).toHaveLength(0);
     expect(mounted.calls.filter((call) => call.command === "delete_ride")).toHaveLength(0);
-    expect(mounted.calls.filter((call) => call.command === "ride_history")).toHaveLength(0);
   });
 
-  it("confirm deletes the eligible rides, drops them from history and refreshes the count", async () => {
+  it("confirm deletes the store's eligible set for the selected policy and refreshes the count", async () => {
     const mounted = mountRetention();
     await flush();
     const screen = mounted.screen;
@@ -1026,16 +1014,11 @@ describe("Settings delete-old-rides confirmation (UI-31)", () => {
     click(dialogOf(screen).querySelector("sb-button-primary"));
     await flush();
 
-    const history = mounted.calls.filter((call) => call.command === "ride_history");
-    expect(history).toHaveLength(1);
-    expect(history[0]?.args).toEqual({
-      query: { range: "all", workoutId: null, sort: "oldest" }
-    });
-    const deletes = mounted.calls.filter((call) => call.command === "delete_ride");
-    expect(deletes.map((call) => call.args)).toEqual([
-      { rideId: "ride-old-1", confirmed: true },
-      { rideId: "ride-old-2", confirmed: true }
-    ]);
+    const bulk = mounted.calls.filter((call) => call.command === "delete_expired_rides");
+    expect(bulk.map((call) => call.args)).toEqual([{ policy: "months12", confirmed: true }]);
+    // The UI names the policy only: no ride_history guess and no per-ride calls.
+    expect(mounted.calls.filter((call) => call.command === "ride_history")).toHaveLength(0);
+    expect(mounted.calls.filter((call) => call.command === "delete_ride")).toHaveLength(0);
     expect(screen.deleteDialogOpen).toBe(false);
     expect(screen.querySelector("sb-dialog-danger")).toBeNull();
     // The eligible rides are gone from the store; the newer ride stays.
@@ -1062,7 +1045,7 @@ describe("Settings delete-old-rides confirmation (UI-31)", () => {
     expect(dialog.querySelector("sb-button-primary")?.getAttribute("label")).toBe("Delete 1 ride");
   });
 
-  it("keeps the dialog open with the core message when delete_ride refuses", async () => {
+  it("keeps the dialog open with the core message when delete_expired_rides refuses", async () => {
     const mounted = mountRetention({ failDelete: "ride is busy" });
     await flush();
     const screen = mounted.screen;
@@ -1116,6 +1099,6 @@ describe("Settings delete-old-rides confirmation (UI-31)", () => {
     await flush();
 
     expect(screen.deleteDialogOpen).toBe(false);
-    expect(mounted.calls.filter((call) => call.command === "delete_ride")).toHaveLength(0);
+    expect(mounted.calls.filter((call) => call.command === "delete_expired_rides")).toHaveLength(0);
   });
 });

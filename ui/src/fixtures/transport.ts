@@ -16,6 +16,7 @@
 import capabilitiesFixture from "../../tests/fixtures/capabilities.json";
 import athleteSettingsFixture from "../../tests/fixtures/athlete-settings.json";
 import chooseWorkoutFixture from "../../tests/fixtures/choose-workout.json";
+import deleteExpiredRidesFixture from "../../tests/fixtures/delete-expired-rides.json";
 import deleteRideFixture from "../../tests/fixtures/delete-ride.json";
 import duplicateCandidatesFixture from "../../tests/fixtures/duplicate-candidates.json";
 import estimateMaxHrFixture from "../../tests/fixtures/estimate-max-hr.json";
@@ -84,7 +85,8 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   retention_state: retentionStateFixture,
   retention_preview: retentionPreviewFixture,
   save_retention_policy: saveRetentionPolicyFixture,
-  delete_ride: deleteRideFixture
+  delete_ride: deleteRideFixture,
+  delete_expired_rides: deleteExpiredRidesFixture
 };
 
 /**

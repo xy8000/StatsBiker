@@ -80,7 +80,8 @@ describe("fixture transport", () => {
       "retention_state",
       "retention_preview",
       "save_retention_policy",
-      "delete_ride"
+      "delete_ride",
+      "delete_expired_rides"
     ]);
 
     const transport = createFixtureTransport("default");
@@ -416,6 +417,13 @@ describe("fixture transport", () => {
     const deleted = (await transport("delete_ride", { rideId: "ride-7f3a", confirmed: true })) as DeleteRideResultDto;
     expect(deleted.rideId).toBe("ride-7f3a");
     expect(deleted.deletedAtEpochMs).toBeGreaterThan(0);
+    const expired = (await transport("delete_expired_rides", {
+      policy: "months12",
+      confirmed: true
+    })) as DeleteRideResultDto[];
+    expect(expired).toHaveLength(2);
+    expect(expired[0]?.rideId).toBe("ride-7f3a");
+    expect(expired.every((entry) => entry.deletedAtEpochMs > 0)).toBe(true);
   });
 
   it("keeps the retention policy the harness stored and answers the asked policy (UI-31)", async () => {
