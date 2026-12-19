@@ -2112,6 +2112,20 @@ pub enum RetentionPolicyDto {
     Months6,
 }
 
+/// The wire word back to the port's policy enum: [`RetentionPolicyDto`] is the
+/// exact three-literal mirror of `sb_ports::RetentionPolicy` (RC-07, BE-42), so
+/// the shell's forwarders take the contract word and hand the core its type
+/// without a second parse table.
+impl From<RetentionPolicyDto> for RetentionPolicy {
+    fn from(policy: RetentionPolicyDto) -> Self {
+        match policy {
+            RetentionPolicyDto::KeepForever => Self::KeepForever,
+            RetentionPolicyDto::Months12 => Self::Months12,
+            RetentionPolicyDto::Months6 => Self::Months6,
+        }
+    }
+}
+
 /// The consequence of a retention policy for the stored store (DATA-09,
 /// Q29 = a): UI-31's consequence line (`N rides older than 12 months`) and
 /// the number its `Delete old rides…` dialog names — **a count only**, never

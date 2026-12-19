@@ -11,9 +11,11 @@
 //! forwarders hold no behaviour of their own.
 
 use sb_ipc::{
-    AthleteSettingsDto, CapabilitiesDto, ErrorDto, EstimateMaxHrDto, ExportFormatDto,
-    ExportPreviewDto, ExportResultDto, HistoryDto, HistoryQueryDto, HomeDto, PairedDto, PreRideDto,
-    SaveMaxHrDto, SaveSettingsDto, SessionStateDto, SummaryDto, WorkoutLibraryDto,
+    AthleteSettingsDto, CapabilitiesDto, DeleteRideResultDto, DuplicateCandidateDto, ErrorDto,
+    EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
+    HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PairedDto, PreRideDto,
+    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, SaveMaxHrDto, SaveSettingsDto,
+    SessionStateDto, SummaryDto, WorkoutLibraryDto,
 };
 use tauri::State;
 
@@ -287,6 +289,88 @@ pub fn estimate_max_hr(
     request: EstimateMaxHrDto,
 ) -> Result<AthleteSettingsDto, ErrorDto> {
     state.0.estimate_max_hr(&request)
+}
+
+/// The stored retention settings (DATA-09, RC-07, Q29 = a, BE-42; UI-31):
+/// the durable policy word and its consequence preview in one read. The JS
+/// payload is empty `{}`; reading writes nothing and deletes nothing (NFR-15).
+#[tauri::command]
+pub fn retention_state(state: State<'_, AppState>) -> Result<RetentionStateDto, ErrorDto> {
+    state.0.retention_state()
+}
+
+/// The consequence count for one retention policy (DATA-09, RC-07, Q29 = a,
+/// BE-42; UI-31): a count only, never bytes, and it deletes nothing (NFR-15).
+/// The JS payload is `{ policy }` (the RC-07 `RetentionPolicyDto` word).
+#[tauri::command]
+pub fn retention_preview(
+    state: State<'_, AppState>,
+    policy: RetentionPolicyDto,
+) -> Result<RetentionPreviewDto, ErrorDto> {
+    state.0.retention_preview(policy)
+}
+
+/// Persist the chosen retention policy (DATA-09, RC-07, Q29 = a, BE-42;
+/// UI-31 `Apply retention`) and answer the stored state. A setting, not an
+/// action: writing a policy deletes nothing (NFR-15). The JS payload is
+/// `{ policy }`.
+#[tauri::command]
+pub fn save_retention_policy(
+    state: State<'_, AppState>,
+    policy: RetentionPolicyDto,
+) -> Result<RetentionStateDto, ErrorDto> {
+    state.0.save_retention_policy(policy)
+}
+
+/// Delete one ride after the explicit confirmation (DATA-09, RC-07, Q29 = a,
+/// Q30 = a, BE-42; UI-25, UI-27): the store writes the `athlete` tombstone
+/// and removes the ride's rows in one transaction. The JS payload is
+/// `{ rideId, confirmed }`; without `confirmed: true` the command refuses and
+/// nothing changes. The answer never carries an export file.
+#[tauri::command]
+pub fn delete_ride(
+    state: State<'_, AppState>,
+    ride_id: String,
+    confirmed: bool,
+) -> Result<DeleteRideResultDto, ErrorDto> {
+    state.0.delete_ride(&ride_id, confirmed)
+}
+
+/// Delete every ride the store's own retention eligibility query names for
+/// `policy` (DATA-09, Q29 = a, Q30 = a, BE-42; UI-31 `Delete old rides…`),
+/// through the explicit confirmed path with `DeletionReason::Retention`. The
+/// JS payload is `{ policy, confirmed }`; without `confirmed: true` the
+/// command refuses and nothing changes. Answers one tombstone per deleted
+/// ride, oldest first, and never carries an export file.
+#[tauri::command]
+pub fn delete_expired_rides(
+    state: State<'_, AppState>,
+    policy: RetentionPolicyDto,
+    confirmed: bool,
+) -> Result<Vec<DeleteRideResultDto>, ErrorDto> {
+    state.0.delete_expired_rides(policy, confirmed)
+}
+
+/// The detected duplicate candidate pairs (DATA-07, RC-07, Q36 = b, BE-41).
+/// No v0.2 screen calls this — the duplicate dialog is deferred to v0.4 —
+/// and nothing is written. The JS payload is empty `{}`.
+#[tauri::command]
+pub fn duplicate_candidates(
+    state: State<'_, AppState>,
+) -> Result<Vec<DuplicateCandidateDto>, ErrorDto> {
+    state.0.duplicate_candidates()
+}
+
+/// Merge one duplicate ride into its primary (DATA-07, RC-07, Q36 = b,
+/// BE-41): one insert-only `ride_merges` row, neither raw log touched. The JS
+/// payload is `{ request }` (the `MergeRidesDto` shape: `primaryRideId`,
+/// `duplicateRideId`).
+#[tauri::command]
+pub fn merge_rides(
+    state: State<'_, AppState>,
+    request: MergeRidesDto,
+) -> Result<MergeResultDto, ErrorDto> {
+    state.0.merge_rides(&request)
 }
 
 /// Confirm a new base FTP at any point of a session (WKT-16, NFR-33, BE-26):

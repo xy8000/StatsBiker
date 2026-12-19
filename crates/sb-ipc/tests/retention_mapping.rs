@@ -7,7 +7,8 @@
 use sb_app::{DeletionReason, RetentionPolicy, RetentionPreview, RideDeletion};
 use sb_domain::RideId;
 use sb_ipc::{
-    delete_ride_result_dto, retention_policy_dto, retention_preview_dto, retention_state_dto,
+    RetentionPolicyDto, delete_ride_result_dto, retention_policy_dto, retention_preview_dto,
+    retention_state_dto,
 };
 
 fn preview(policy: RetentionPolicy, count: usize) -> RetentionPreview {
@@ -29,6 +30,21 @@ fn the_three_policy_words_map_to_the_rc07_literals() {
         assert_eq!(policy.word(), word);
         let dto = retention_policy_dto(policy);
         assert_eq!(serde_json::to_value(dto).unwrap(), serde_json::json!(word));
+    }
+}
+
+#[test]
+fn the_rc07_policy_word_converts_back_to_the_port_policy() {
+    for (policy, dto) in [
+        (
+            RetentionPolicy::KeepForever,
+            RetentionPolicyDto::KeepForever,
+        ),
+        (RetentionPolicy::Months12, RetentionPolicyDto::Months12),
+        (RetentionPolicy::Months6, RetentionPolicyDto::Months6),
+    ] {
+        assert_eq!(RetentionPolicy::from(dto), policy);
+        assert_eq!(retention_policy_dto(RetentionPolicy::from(dto)), dto);
     }
 }
 

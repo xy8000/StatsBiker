@@ -37,12 +37,14 @@ use sb_domain::{
     SourcePriority, summarize_ride,
 };
 use sb_ipc::{
-    AthleteSettingsDto, DeviceLineDto, ErrorDto, EstimateMaxHrDto, ExportFormatDto,
-    ExportPreviewDto, ExportResultDto, HistoryDto, HistoryQueryDto, HomeDto, PairedDto,
-    PreRideContext, PreRideDto, SaveMaxHrDto, SaveSettingsDto, SessionStateDto, SummaryDto,
-    WorkoutLibraryDto, athlete_settings_dto, device_entry_line, export_preview_dto,
-    export_result_dto, history_dto, library_dto, planned_entry_dto, pre_ride_dto, ride_detail_dto,
-    session_state, summary_dto,
+    AthleteSettingsDto, DeleteRideResultDto, DeviceLineDto, DuplicateCandidateDto, ErrorDto,
+    EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
+    HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PairedDto, PreRideContext, PreRideDto,
+    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, SaveMaxHrDto, SaveSettingsDto,
+    SessionStateDto, SummaryDto, WorkoutLibraryDto, athlete_settings_dto, delete_ride_result_dto,
+    device_entry_line, duplicate_candidates_dto, export_preview_dto, export_result_dto,
+    history_dto, library_dto, merge_result_dto, planned_entry_dto, pre_ride_dto,
+    retention_preview_dto, retention_state_dto, ride_detail_dto, session_state, summary_dto,
 };
 use sb_ports::{AthleteSettings, HistoryRange, HistorySort, PortError, RideLogPort};
 
@@ -712,6 +714,142 @@ impl Shell {
         let detail = sb_app::ride_detail(&inner.runtime.log, &inner.runtime.log, ride_id)
             .map_err(|error| to_error(&error))?;
         Ok(ride_detail_dto(&detail))
+    }
+
+    // --- Data actions: duplicates, retention and delete (RC-07, BE-41, BE-42) ---
+
+    /// `retention_state` (DATA-09, RC-07, Q29 = a, BE-42; UI-31): the durable
+    /// retention policy word the settings table stores
+    /// (`Settings::load().retention_policy`) and the consequence preview for
+    /// that stored policy — the count the Settings route prints, never bytes.
+    /// Reading writes nothing and deletes nothing (NFR-15).
+    pub fn retention_state(&self) -> Result<RetentionStateDto, ErrorDto> {
+        let mut inner = self.lock();
+        let policy = {
+            let usecase = Settings::new(&mut inner.runtime.log);
+            usecase
+                .load()
+                .map_err(|error| to_error(&error))?
+                .retention_policy
+        };
+        let preview = sb_app::retention_preview(&inner.runtime.log, &*inner.runtime.clock, policy)
+            .map_err(|error| to_error(&error))?;
+        Ok(retention_state_dto(policy, &preview))
+    }
+
+    /// `retention_preview` (DATA-09, RC-07, Q29 = a, BE-42; UI-31): the
+    /// consequence count for one policy — the core computes the calendar-month
+    /// cutoff from the shell's clock port and the store counts the finalised
+    /// rides older than it. A count only, never bytes, and it deletes nothing
+    /// (NFR-15).
+    pub fn retention_preview(
+        &self,
+        policy: RetentionPolicyDto,
+    ) -> Result<RetentionPreviewDto, ErrorDto> {
+        let policy: sb_app::RetentionPolicy = policy.into();
+        let inner = self.lock();
+        let preview = sb_app::retention_preview(&inner.runtime.log, &*inner.runtime.clock, policy)
+            .map_err(|error| to_error(&error))?;
+        Ok(retention_preview_dto(&preview))
+    }
+
+    /// `save_retention_policy` (DATA-09, RC-07, Q29 = a, BE-42; UI-31
+    /// `Apply retention`): store the policy durably through the settings use
+    /// case and answer the stored state. A setting, not an action — writing
+    /// `months12` or `months6` deletes nothing (NFR-15).
+    pub fn save_retention_policy(
+        &self,
+        policy: RetentionPolicyDto,
+    ) -> Result<RetentionStateDto, ErrorDto> {
+        let policy: sb_app::RetentionPolicy = policy.into();
+        let mut inner = self.lock();
+        let stored = {
+            let mut usecase = Settings::new(&mut inner.runtime.log);
+            usecase
+                .set_retention_policy(policy)
+                .map_err(|error| to_error(&error))?
+        };
+        inner.settings = stored;
+        let preview = sb_app::retention_preview(
+            &inner.runtime.log,
+            &*inner.runtime.clock,
+            stored.retention_policy,
+        )
+        .map_err(|error| to_error(&error))?;
+        Ok(retention_state_dto(stored.retention_policy, &preview))
+    }
+
+    /// `delete_ride` (DATA-09, RC-07, Q29 = a, Q30 = a, BE-42; UI-25, UI-27):
+    /// delete one ride through the explicit confirmed path. `confirmed: false`
+    /// is refused non-retryable before anything is read or written; with the
+    /// confirmation the store writes the `athlete` tombstone and removes the
+    /// ride's rows in one transaction at the shell clock's instant. The answer
+    /// is the tombstone and never carries an export file.
+    pub fn delete_ride(
+        &self,
+        ride_id: &str,
+        confirmed: bool,
+    ) -> Result<DeleteRideResultDto, ErrorDto> {
+        let mut inner = self.lock();
+        let deleted = {
+            let ShellInner { runtime, .. } = &mut *inner;
+            sb_app::delete_ride(&mut runtime.log, &*runtime.clock, ride_id, confirmed)
+                .map_err(|error| to_error(&error))?
+        };
+        Ok(delete_ride_result_dto(&deleted))
+    }
+
+    /// `delete_expired_rides` (DATA-09, Q29 = a, Q30 = a, BE-42; UI-31
+    /// `Delete old rides…`): delete every ride the store's own retention
+    /// eligibility query names for `policy`, through the explicit confirmed
+    /// path with `DeletionReason::Retention` at one clock instant. The ids are
+    /// the store's (its `ended_at_ms` order, tombstones and merge state), not
+    /// a UI-side guess. `confirmed: false` is refused and changes nothing;
+    /// `keepForever` names no ride and deletes nothing (NFR-15). Answers one
+    /// tombstone per deleted ride in the store's oldest-first order.
+    pub fn delete_expired_rides(
+        &self,
+        policy: RetentionPolicyDto,
+        confirmed: bool,
+    ) -> Result<Vec<DeleteRideResultDto>, ErrorDto> {
+        let policy: sb_app::RetentionPolicy = policy.into();
+        let mut inner = self.lock();
+        let deleted = {
+            let ShellInner { runtime, .. } = &mut *inner;
+            sb_app::delete_expired_rides(&mut runtime.log, &*runtime.clock, policy, confirmed)
+                .map_err(|error| to_error(&error))?
+        };
+        Ok(deleted.iter().map(delete_ride_result_dto).collect())
+    }
+
+    /// `duplicate_candidates` (DATA-07, RC-07, Q36 = b, BE-41): the detected
+    /// duplicate pair evidence over the finalised rides. No v0.2 screen calls
+    /// this — the duplicate dialog is deferred to v0.4 — and nothing is
+    /// written.
+    pub fn duplicate_candidates(&self) -> Result<Vec<DuplicateCandidateDto>, ErrorDto> {
+        let inner = self.lock();
+        let candidates =
+            sb_app::duplicate_candidates(&inner.runtime.log).map_err(|error| to_error(&error))?;
+        Ok(duplicate_candidates_dto(&candidates))
+    }
+
+    /// `merge_rides` (DATA-07, RC-07, Q36 = b, BE-41): fold one duplicate
+    /// ride into its primary through the one insert-only `ride_merges` row at
+    /// the shell clock's instant — neither raw log is deleted, copied or
+    /// resampled. The same ride named twice is refused non-retryable.
+    pub fn merge_rides(&self, request: &MergeRidesDto) -> Result<MergeResultDto, ErrorDto> {
+        let mut inner = self.lock();
+        let merge = {
+            let ShellInner { runtime, .. } = &mut *inner;
+            sb_app::merge_rides(
+                &mut runtime.log,
+                &*runtime.clock,
+                &request.primary_ride_id,
+                &request.duplicate_ride_id,
+            )
+            .map_err(|error| to_error(&error))?
+        };
+        Ok(merge_result_dto(&merge))
     }
 
     // --- Export -------------------------------------------------------------

@@ -1791,19 +1791,23 @@ navigation surfaces to them (Q27 = a):
   `export_preview`, `pick_export_destination`, `export_ride`,
   `athlete_settings`, `save_max_hr`, `estimate_max_hr`, `duplicate_candidates`,
   `merge_rides`, `retention_state`, `retention_preview`, `save_retention_policy`,
-  `delete_ride` — with the payload keys the shell fixes (`{ query }`,
-  `{ rideId }`, `{ request: { bpm } }`, `{ request: { age } }`, `{ policy }`,
-  `{ rideId, confirmed }`, …). The `src/fixtures/transport.ts` default table
-  answers all fourteen from new JSON fixtures (`history.json`,
+  `delete_ride`, `delete_expired_rides` — with the payload keys the shell fixes
+  (`{ query }`, `{ rideId }`, `{ request: { bpm } }`, `{ request: { age } }`,
+  `{ policy }`, `{ rideId, confirmed }`, `{ policy, confirmed }`, …). The
+  `src/fixtures/transport.ts` default table
+  answers all fifteen from new JSON fixtures (`history.json`,
   `ride-detail.json` with the RC-05 snapshot fields and five `hrZoneTimes`,
   `export-preview.json`, `export-result.json`, `athlete-settings.json` fresh
   with `maxHrBpm: null`, `save-max-hr.json` 185 measured,
   `estimate-max-hr.json` 186 estimated, `duplicate-candidates.json`,
   `merge-rides.json`, `retention-state.json`, `retention-preview.json`,
-  `save-retention-policy.json`, `delete-ride.json`), plus a const path for
-  `pick_export_destination`. The data-action commands (duplicates, retention,
-  delete) have no Tauri handler on this branch yet — the client half is what
-  UI-25/UI-27/UI-31 build on.
+  `save-retention-policy.json`, `delete-ride.json`,
+  `delete-expired-rides.json`), plus a const path for
+  `pick_export_destination`. The RC-07 data-action commands have their Tauri
+  forwarders in `apps/laptop/src-tauri/src/commands.rs`, registered in
+  `main.rs` and served by `service.rs`; `delete_expired_rides { policy,
+  confirmed }` is the backend's own eligible-set delete
+  (`DeletionReason::Retention`) UI-31 confirms.
 - Layout: `.sb-app-shell__screen` is now the one flex column the compact
   screens fill, so a screen with a bottom tab bar (Home, History) pins the bar
   to the bottom of the composition (`.sb-tab-bar { margin-block-start: auto }`).
@@ -2188,3 +2192,64 @@ re-renders, invalid entry, refusal message, wide stepper through
 both compositions, error/Retry, lifecycle, no v0.4 row) and
 `e2e/settings.spec.ts` (compact 390 and wide 1200 / 1440 / 1920 with the
 NFR-63 layout gate, plus the six-width gate in `e2e/smoke.spec.ts`).
+
+## Minimal v0.2 Settings — retention policy and delete-old-rides confirmation (UI-31)
+
+The `PRIVACY & DATA` block fills the rest of the same minimal `settings` route
+(Q28 = a, Q29 = a, Q30 = a, DATA-09, NFR-15) on both compositions. `mount`
+reads `athlete_settings` and `retention_state` together; `update()` still
+carries only the athlete DTO. Nothing is deleted automatically and the block
+holds no export or zip action.
+
+| Piece | What it is |
+|---|---|
+| Retention policy | `Privacy & data` `SectionLabel` + `Retention` title and a `role="radiogroup"` (`Retention policy`) of three native `<button role="radio">` rows: `Keep raw forever` with the caption `The default. Nothing is ever deleted.`, `12 months`, `6 months`. The stored policy is selected; picking another row calls `retention_preview { policy }` for that policy, picking the stored policy again reuses the stored preview without a call |
+| Consequence line | the `retention_preview` count only — `N rides older than 12 months` / `older than 6 months`, singular `1 ride`, and `N rides · nothing to delete` for `keepForever` (no bytes anywhere, §6.6/§6.13) |
+| Rule + Apply | the rule line `Nothing is deleted automatically.` and the `Apply retention` `ButtonPrimary` calling `save_retention_policy { policy }` (writing the policy deletes nothing, NFR-15); the answer re-renders the stored state. The selected policy row carries the `accent.brand` outline |
+| `Delete old rides…` | a `ButtonSecondary` in `status.danger` text, disabled while the preview count is 0 or the preview is missing. It opens the contract `DialogShell` + `DialogDanger`: title `Delete N rides?` (`Delete 1 ride?`), body is the 2026-12-12 requirement wording `export in the ride detail first`, `Cancel` / destructive `Delete N rides`. `Cancel` and the scrim close it without a call; the confirm calls `delete_expired_rides { policy, confirmed: true }` — the backend runs its own eligibility query and deletes that set with `DeletionReason::Retention` (the UI sends no ride ids and does no date arithmetic, ADR-0006) — and then re-reads `retention_state`; a refused delete keeps the dialog open with the core's message |
+
+**Recorded decisions**
+
+- **The preview returns a count only** (RC-07, §6.13), so the delete uses the
+  backend's own eligible set: `delete_expired_rides { policy, confirmed: true }`
+  asks the store's eligibility query (`ended_at_ms` order, tombstones and
+  merged-away duplicates included) and deletes each ride with
+  `DeletionReason::Retention` at one clock instant. No `ride_history`
+  round trip, no id list from the UI and no date comparison in the UI
+  (ADR-0006).
+- **No export or zip control in the delete path** (Q29 = a): the dialog holds
+  exactly `Cancel` and the destructive confirm; the requirement wording
+  `export in the ride detail first` is the body verbatim.
+- **A failed `retention_state` read is the screen error state** with Retry (the
+  one read the route needs); a failed preview, apply or delete is inline: the
+  preview failure keeps `Delete old rides…` disabled and the apply/delete failure
+  shows the core's message in `role="alert"` copy.
+- **The RC-07 data-action commands are live shell commands**: `retention_state`,
+  `retention_preview`, `save_retention_policy`, `delete_ride`,
+  `delete_expired_rides`, `duplicate_candidates` and `merge_rides` have Tauri
+  forwarders in `apps/laptop/src-tauri/src/commands.rs`, are registered in
+  `main.rs` and served by `service.rs` over the BE-41/BE-42 `sb-app` use cases.
+  The fixture transport still answers them for the browser harness.
+- **The fixture transport keeps the stored policy** for the session (so a route
+  change and return shows the applied policy) and answers `retention_preview` /
+  `save_retention_policy` for the policy asked for; `keepForever` always counts
+  0 and the non-keepForever windows answer the `retention-preview.json` count
+  (2) — the harness does not simulate calendar months. `delete_expired_rides`
+  answers `delete-expired-rides.json` statically.
+- **No v0.4 settings row was added** (Q28 = a): devices, signals, sync, backup,
+  restore and permissions stay absent; `Privacy` / `Retention` now exist because
+  they are the DATA-09 surface.
+
+Tests: `src/screens/Settings.test.ts` (helpers and copy, fresh keepForever with
+`0 rides · nothing to delete` and a disabled delete action, picking 12 / 6
+months re-querying the preview count, `Apply retention` persisting and surviving
+a re-open, failed read / preview / apply / delete and the failed state re-read
+after deleting, wide composition, the
+confirmation's title, requirement line, Cancel, scrim, confirm calling
+`delete_expired_rides { policy, confirmed: true }` with no `ride_history`
+round trip and refreshing the state, singular wording, refused delete),
+`src/fixtures/transport.test.ts` (the session retention state, the
+`delete_expired_rides` fixture answer and the policy
+fallback) and
+`e2e/settings.spec.ts` (compact 390 and wide 1440: policy rows, consequence,
+Apply over a re-open, the confirmation and Cancel with the NFR-63 layout gate).

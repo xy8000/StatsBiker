@@ -16,6 +16,7 @@
 import capabilitiesFixture from "../../tests/fixtures/capabilities.json";
 import athleteSettingsFixture from "../../tests/fixtures/athlete-settings.json";
 import chooseWorkoutFixture from "../../tests/fixtures/choose-workout.json";
+import deleteExpiredRidesFixture from "../../tests/fixtures/delete-expired-rides.json";
 import deleteRideFixture from "../../tests/fixtures/delete-ride.json";
 import duplicateCandidatesFixture from "../../tests/fixtures/duplicate-candidates.json";
 import estimateMaxHrFixture from "../../tests/fixtures/estimate-max-hr.json";
@@ -42,7 +43,7 @@ import sessionStateTonesFixture from "../../tests/fixtures/session-state-tones.j
 import setRepeatsFixture from "../../tests/fixtures/set-repeats.json";
 import summaryFixture from "../../tests/fixtures/summary.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
-import type { ErrorDto, SessionStateDto, Transport } from "../ipc";
+import type { ErrorDto, RetentionPolicyDto, SessionStateDto, Transport } from "../ipc";
 
 /** The fixture sets a `?fixture=` value may name. */
 export const FIXTURE_SETS = ["default", "notice", "standing", "paused", "resuming", "tones", "free"] as const;
@@ -84,7 +85,8 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   retention_state: retentionStateFixture,
   retention_preview: retentionPreviewFixture,
   save_retention_policy: saveRetentionPolicyFixture,
-  delete_ride: deleteRideFixture
+  delete_ride: deleteRideFixture,
+  delete_expired_rides: deleteExpiredRidesFixture
 };
 
 /**
@@ -181,6 +183,12 @@ function reopenNoticeAnswer(session: unknown, args?: Record<string, unknown>): S
   return snapshot;
 }
 
+/** The retention policy stored in a fixture set's `retention_state` (UI-31):
+ * anything but the three RC-07 wire words falls back to `keepForever`. */
+export function fixtureRetentionPolicy(value: unknown): RetentionPolicyDto {
+  return value === "months12" || value === "months6" ? value : "keepForever";
+}
+
 /**
  * Build the transport that answers one fixture set. An unknown set name
  * throws, so the shell can surface it as its error state.
@@ -190,9 +198,42 @@ export function createFixtureTransport(name: string): Transport {
     throw new Error(`unknown fixture: ${name}`);
   }
   const table = FIXTURES[name];
+  // The retention session state (UI-31): the harness remembers the policy
+  // `save_retention_policy` stored so a route change and return still shows it,
+  // and answers `retention_preview` / `save_retention_policy` for the policy
+  // that was asked for (the fixture counts only the non-keepForever windows —
+  // the harness does not simulate calendar months).
+  let retentionPolicy = fixtureRetentionPolicy(
+    (table.retention_state as { policy?: unknown } | undefined)?.policy
+  );
+  const previewFor = (policy: string) => {
+    const base = table.retention_preview as { rideCount?: number } | undefined;
+    const rideCount = policy === "keepForever" ? 0 : (base?.rideCount ?? 0);
+    return { policy, rideCount };
+  };
   return (command, args) => {
     if (command === "reopen_notice") {
       return Promise.resolve(reopenNoticeAnswer(table.session_state, args));
+    }
+    if (command === "retention_state") {
+      return Promise.resolve({
+        policy: retentionPolicy,
+        preview: previewFor(retentionPolicy)
+      });
+    }
+    if (command === "retention_preview") {
+      const asked = args?.policy;
+      const policy = asked === "months12" || asked === "months6" ? asked : "keepForever";
+      return Promise.resolve(previewFor(policy));
+    }
+    if (command === "save_retention_policy") {
+      const asked = args?.policy;
+      if (asked === "months12" || asked === "months6") retentionPolicy = asked;
+      else if (asked === "keepForever") retentionPolicy = "keepForever";
+      return Promise.resolve({
+        policy: retentionPolicy,
+        preview: previewFor(retentionPolicy)
+      });
     }
     if (!Object.prototype.hasOwnProperty.call(table, command)) {
       const error: ErrorDto = {

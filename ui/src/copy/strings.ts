@@ -1011,6 +1011,53 @@ export const strings = {
           columnPercent: "% max HR",
           columnBpm: "BPM"
         }
+      },
+      // The PRIVACY & DATA retention block (UI-31, DATA-09, Q29 = a, Q30 = a,
+      // NFR-15): the three policy rows, the consequence line from
+      // `retention_preview` (a count only — never bytes), `Apply retention`
+      // and the explicit `Delete old rides…` confirmation. The delete dialog
+      // body is the 2026-12-12 requirement wording verbatim; no export, zip or
+      // automatic deletion anywhere in this block.
+      privacy: {
+        section: "Privacy & data",
+        retention: "Retention",
+        policyGroup: "Retention policy",
+        policy: {
+          keepForever: "Keep raw forever",
+          keepForeverCaption: "The default. Nothing is ever deleted.",
+          months12: "12 months",
+          months6: "6 months"
+        },
+        // Singular/plural pair the screens compose the consequence and the
+        // confirmation copy from (no interpolated catalogue entries).
+        ride: {
+          one: "ride",
+          other: "rides"
+        },
+        join: " · ",
+        olderThan12: "older than 12 months",
+        olderThan6: "older than 6 months",
+        nothingToDelete: "nothing to delete",
+        rule: "Nothing is deleted automatically.",
+        apply: "Apply retention",
+        deleteAction: "Delete old rides…",
+        delete: {
+          title: {
+            one: "Delete 1 ride?",
+            manyPrefix: "Delete ",
+            manySuffix: " rides?"
+          },
+          body: "export in the ride detail first",
+          primary: {
+            one: "Delete 1 ride",
+            manyPrefix: "Delete ",
+            manySuffix: " rides"
+          },
+          secondary: "Cancel"
+        },
+        saveFailed: "Could not save the retention policy",
+        previewFailed: "Could not count the old rides",
+        deleteFailed: "Could not delete the old rides"
       }
     }
   }

@@ -80,6 +80,43 @@ pub fn delete_ride(
     )
 }
 
+/// The explicit, confirmed delete of every ride the store's own retention
+/// eligibility query names for `policy` (DATA-09, Q29 = a, Q30 = a, UI-31):
+/// `confirmed: false` is refused non-retryable ([`AppError::DeleteRefused`])
+/// before anything is read or written.
+///
+/// With the confirmation the use case asks [`RetentionPort::retention_preview`]
+/// for the eligible ids (the store's `ended_at_ms` order, tombstones and merge
+/// state included — the same set the preview counted, no UI-side guess) and
+/// deletes each one through [`delete_ride_with_reason`] with
+/// [`DeletionReason::Retention`] at this one clock instant. `keepForever`
+/// names no ride and deletes nothing (NFR-15). A store failure on one ride
+/// stops the loop and leaves the rides already deleted tombstoned: the next
+/// preview counts only what is left.
+pub fn delete_expired_rides(
+    retention: &mut dyn RetentionPort,
+    clock: &dyn ClockPort,
+    policy: RetentionPolicy,
+    confirmed: bool,
+) -> Result<Vec<RideDeletion>, AppError> {
+    if !confirmed {
+        return Err(AppError::DeleteRefused {
+            reason: "rides are deleted only after the explicit confirmation",
+        });
+    }
+    let now = clock.epoch_millis();
+    let query = RetentionPreviewQuery {
+        policy,
+        cutoff_epoch_ms: retention_cutoff_epoch_ms(policy, now),
+    };
+    let preview = retention.retention_preview(&query)?;
+    let mut deleted = Vec::with_capacity(preview.eligible.len());
+    for ride in &preview.eligible {
+        deleted.push(retention.delete_ride(ride, true, DeletionReason::Retention, now)?);
+    }
+    Ok(deleted)
+}
+
 /// [`delete_ride`] with an explicit reason word: the athlete's own delete
 /// (`DeletionReason::Athlete`, UI-25 / UI-27) or a ride deleted through the
 /// retention policy's explicit confirmation (`DeletionReason::Retention`,
