@@ -1,0 +1,37 @@
+{
+  "rides": [
+    {
+      "rideId": "ride-7f3a",
+      "startedAtEpochMs": 1797444000000,
+      "workoutId": "starter-sweet-spot-3x20",
+      "workoutName": "Sweet Spot 3 × 20",
+      "durationMs": 1200000,
+      "workKj": 235,
+      "avgPowerW": 196,
+      "syncState": "localOnly",
+      "freeRide": false,
+      "hasPlan": true,
+      "mergedFrom": []
+    },
+    {
+      "rideId": "ride-0b0e",
+      "startedAtEpochMs": 1797357600000,
+      "workoutId": null,
+      "workoutName": null,
+      "durationMs": 600000,
+      "workKj": null,
+      "avgPowerW": null,
+      "syncState": "localOnly",
+      "freeRide": false,
+      "hasPlan": false,
+      "mergedFrom": []
+    }
+  ],
+  "workouts": [
+    {
+      "workoutId": "starter-sweet-spot-3x20",
+      "workoutName": "Sweet Spot 3 × 20"
+    }
+  ],
+  "matchedCount": 2
+}

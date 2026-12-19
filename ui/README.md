@@ -1745,3 +1745,90 @@ kept as reference, interventions, paused switch, SIM start),
 `apps/laptop/src-tauri/tests/flow_commands.rs` (`set_control_mode` and
 `notice_action` over `sb-adapter-sim`, persisted interventions, the
 non-retryable refusals).
+
+## Routes, phone tab bar and nav wiring (UI-24)
+
+The shell gains the three v0.2 routes as placeholders and wires both
+navigation surfaces to them (Q27 = a):
+
+- `RouteName` (`src/screens/screen.ts`) gains `history`, `detail` and
+  `settings`. `ROUTE_TABLE` adds `history → home` (back `home`),
+  `detail → history` (back `history`) and `settings` with no static back edge:
+  the shell resolves settings' back to the route it was entered from
+  (`#settingsOrigin`, home when booted straight into settings). `SCREENS`
+  registers `screens/History.ts`, `screens/RideDetail.ts` and
+  `screens/Settings.ts` — shared `screens/placeholder.ts` + `placeholder.css`
+  until UI-25/UI-27/UI-30 fill them (compact: contract ScreenHeaderPhone +
+  empty body, phone tab bar on `history`; wide: `data-layout="wide"` and the
+  empty body inside the LaptopShell, the header title in the shell).
+- Wide route map: the three routes join `WIDE_ROUTES` (inside the
+  LaptopShell, not full-bleed); the active rail item is `history` on both
+  `history` and `detail`, `settings` on `settings`; `detail` joins
+  `WIDE_BACK_ROUTES` (L11's back chevron walks detail → history); the wide
+  header title comes from `WIDE_TITLE_KEYS` with the same catalogue titles as
+  the compact header.
+- `NavRail` (`nav` action `{ item }`) and the phone tab bar share one handler:
+  `workouts → choose`, `history → history`, `settings → settings`,
+  `home → home`, `ride` → the active ride of this shell when one was started
+  (`#rideActive`) and otherwise a free ride through `start_free_ride` +
+  `workout` (WKT-26, Q27's "Ride → free ride / active ride"); `devices` stays
+  inert (no v0.2 surface).
+- The Home header gear now emits `sb-action { name: "settings", route:
+  "settings" }`: the shell's generic route handler opens `settings` and its
+  back returns to Home.
+- `ui/src/lib/tabBar.ts` + `tabBar.css` is the non-contract phone tab bar
+  (`<sb-tab-bar>`, `role="navigation"`, `active` prop): four native buttons in
+  the master's fixed order Home · Workouts · Ride · History, 56 px tall with a
+  1 px border.subtle top rule over bg.surface, the glyph (aria-hidden) over the
+  11/400 caption label; the active slot is accent.brand on glyph and label with
+  the label at 600 plus `aria-current="page"`. Each slot emits
+  `sb-action { name: "nav", item }`. It is mounted on Home and on History only
+  (never on the laptop composition; the wide LaptopShell has the NavRail), and
+  follows the context-change card's placeholder (UI-06/UI-15) pattern: the
+  contract's `cmp / tab-bar` master stays in `component-coverage-baseline.json`
+  untouched because Q27 = a explicitly builds it as a non-contract lib module.
+- `src/ipc.ts` wraps every RC-04 … RC-07 command — `ride_history`, `ride_detail`,
+  `export_preview`, `pick_export_destination`, `export_ride`,
+  `athlete_settings`, `save_max_hr`, `estimate_max_hr`, `duplicate_candidates`,
+  `merge_rides`, `retention_state`, `retention_preview`, `save_retention_policy`,
+  `delete_ride` — with the payload keys the shell fixes (`{ query }`,
+  `{ rideId }`, `{ request: { bpm } }`, `{ request: { age } }`, `{ policy }`,
+  `{ rideId, confirmed }`, …). The `src/fixtures/transport.ts` default table
+  answers all fourteen from new JSON fixtures (`history.json`,
+  `ride-detail.json` with the RC-05 snapshot fields and five `hrZoneTimes`,
+  `export-preview.json`, `export-result.json`, `athlete-settings.json` fresh
+  with `maxHrBpm: null`, `save-max-hr.json` 185 measured,
+  `estimate-max-hr.json` 186 estimated, `duplicate-candidates.json`,
+  `merge-rides.json`, `retention-state.json`, `retention-preview.json`,
+  `save-retention-policy.json`, `delete-ride.json`), plus a const path for
+  `pick_export_destination`. The data-action commands (duplicates, retention,
+  delete) have no Tauri handler on this branch yet — the client half is what
+  UI-25/UI-27/UI-31 build on.
+- Layout: `.sb-app-shell__screen` is now the one flex column the compact
+  screens fill, so a screen with a bottom tab bar (Home, History) pins the bar
+  to the bottom of the composition (`.sb-tab-bar { margin-block-start: auto }`).
+
+Recorded conflicts / gaps (PR body): the tab-bar master in
+`docs/design-system/component-contract.md` lists 11/400 labels while
+style-guide §3's `type.label` (12/600) names the tab bar, and audit P2 asks for
+the active tab not being colour alone; the non-contract bar follows the drawn
+frame (11/400 captions, 1 px top rule, four equal slots) and adds the 600
+weight + `aria-current` on the active slot. The `cmp / tab-bar` contract entry
+is deliberately left pending (Q27 = a builds the bar under `ui/src/lib/`).
+The wide L11 back chevron lives in the LaptopShell ScreenHeader
+(`WIDE_BACK_ROUTES`) until UI-27 draws L11's own 40 px topbar.
+
+Tests: `src/lib/tabBar.test.ts` (slot order, glyph/label copy, active
+`data-active`/`aria-current`, one bubbling `nav` action per click, never a
+route), `src/screens/Home.test.ts` (gear → `{ name: "settings", route:
+"settings" }`, tab bar mounted with Home active), `src/app.test.ts` (route
+table/back edges, booting all three routes, settings origin back to home and
+history, detail → history, tab bar on Home and History, tab-bar routing and
+the free-ride Ride tab), `src/app-wide.test.ts` (rail routing for
+workouts/history/settings/ride, active rail item, wide header titles, L11
+detail back, compact bar below 1200 px), `src/ipc.test.ts` (all fourteen
+wrapper payload shapes), `src/fixtures/transport.test.ts` (wrapped command list
+and every new fixture answer), `tests/nav-css.test.ts` (token/var contract of
+the tab bar and placeholder stylesheets, 56 px bar) and `e2e/routes.spec.ts` +
+`e2e/smoke.spec.ts` (tab bar routing, Home gear → Settings → back, wide rail
+routing, six-width gate on all three placeholder routes).

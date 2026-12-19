@@ -6,8 +6,22 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  athleteSettings,
   capabilities,
+  deleteRide,
+  duplicateCandidates,
+  estimateMaxHr,
+  exportPreview,
+  exportRide,
+  mergeRides,
   pairTrainer,
+  pickExportDestination,
+  retentionPreview,
+  retentionState,
+  rideDetail,
+  rideHistory,
+  saveMaxHr,
+  saveRetentionPolicy,
   setTransport,
   toErrorDto,
   type PairedDto
@@ -101,6 +115,64 @@ describe("ipc transport seam", () => {
     expect(toErrorDto({ message: "x" })).toEqual({ message: "x", retryable: false });
     expect(toErrorDto(new Error("boom"))).toEqual({ message: "boom", retryable: false });
     expect(toErrorDto("plain")).toEqual({ message: "plain", retryable: false });
+  });
+});
+
+describe("v0.2 command wrappers (UI-24)", () => {
+  it("wraps every RC-04…RC-07 command with the shell's payload shape", async () => {
+    const calls: Array<{ command: string; args?: Record<string, unknown> | undefined }> = [];
+    setTransport(async (command, args) => {
+      calls.push({ command, args });
+      return null;
+    });
+
+    await rideHistory({ range: "30d", workoutId: null, sort: "newest" });
+    await rideDetail("ride-7f3a");
+    await exportPreview("ride-7f3a", "fit");
+    await pickExportDestination("2026-12-16_1800_sweet-spot-60.fit");
+    await exportRide("ride-7f3a", "tcx", "/home/athlete/Downloads/ride.tcx");
+    await athleteSettings();
+    await saveMaxHr(185);
+    await estimateMaxHr(34);
+    await duplicateCandidates();
+    await mergeRides({ primaryRideId: "ride-7f3a", duplicateRideId: "ride-6c21" });
+    await retentionState();
+    await retentionPreview("months12");
+    await saveRetentionPolicy("months6");
+    await deleteRide("ride-7f3a", true);
+
+    expect(calls).toEqual([
+      {
+        command: "ride_history",
+        args: { query: { range: "30d", workoutId: null, sort: "newest" } }
+      },
+      { command: "ride_detail", args: { rideId: "ride-7f3a" } },
+      { command: "export_preview", args: { rideId: "ride-7f3a", format: "fit" } },
+      {
+        command: "pick_export_destination",
+        args: { suggestedFileName: "2026-12-16_1800_sweet-spot-60.fit" }
+      },
+      {
+        command: "export_ride",
+        args: {
+          rideId: "ride-7f3a",
+          format: "tcx",
+          destinationPath: "/home/athlete/Downloads/ride.tcx"
+        }
+      },
+      { command: "athlete_settings", args: undefined },
+      { command: "save_max_hr", args: { request: { bpm: 185 } } },
+      { command: "estimate_max_hr", args: { request: { age: 34 } } },
+      { command: "duplicate_candidates", args: undefined },
+      {
+        command: "merge_rides",
+        args: { request: { primaryRideId: "ride-7f3a", duplicateRideId: "ride-6c21" } }
+      },
+      { command: "retention_state", args: undefined },
+      { command: "retention_preview", args: { policy: "months12" } },
+      { command: "save_retention_policy", args: { policy: "months6" } },
+      { command: "delete_ride", args: { rideId: "ride-7f3a", confirmed: true } }
+    ]);
   });
 });
 

@@ -9,8 +9,21 @@
 // (components emit the action, the screen decides the flow) or through
 // ctx.navigate(route) for flow logic it owns itself.
 
-/** The five routes of the in-memory route table: home → choose → preRide → workout → summary. */
-export type RouteName = "home" | "choose" | "preRide" | "workout" | "summary";
+/**
+ * The routes of the in-memory route table: the v0.1 flow home → choose →
+ * preRide → workout → summary, then the v0.2 surfaces history → detail and
+ * settings (UI-24). `detail` is the L11 ride detail; the phone's past-ride
+ * view is 05 Summary in historical mode (UI-28), not this route.
+ */
+export type RouteName =
+  | "home"
+  | "choose"
+  | "preRide"
+  | "workout"
+  | "summary"
+  | "history"
+  | "detail"
+  | "settings";
 
 export interface ScreenContext {
   /** The route this screen is mounted for. */

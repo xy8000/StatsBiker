@@ -56,7 +56,12 @@ const ROUTES: readonly RouteCase[] = [
     header: "sb-ride-header h1",
     title: "10 min at 90 %"
   },
-  { route: "summary", screen: "sb-screen-summary", header: "sb-screen-header-phone h1", title: "Ride complete" }
+  { route: "summary", screen: "sb-screen-summary", header: "sb-screen-header-phone h1", title: "Ride complete" },
+  // The v0.2 routes exist from UI-24 as placeholders; UI-25/UI-27/UI-30 fill
+  // their blocks (the six-width gate runs on both compositions for each).
+  { route: "history", screen: "sb-screen-history", header: "sb-screen-header-phone h1", title: "History" },
+  { route: "detail", screen: "sb-screen-ride-detail", header: "sb-screen-header-phone h1", title: "Ride details" },
+  { route: "settings", screen: "sb-screen-settings", header: "sb-screen-header-phone h1", title: "Settings" }
 ];
 
 /** Collect every console error and uncaught page error from now on. */

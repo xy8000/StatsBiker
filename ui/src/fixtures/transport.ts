@@ -14,10 +14,23 @@
 // the next poll.
 
 import capabilitiesFixture from "../../tests/fixtures/capabilities.json";
+import athleteSettingsFixture from "../../tests/fixtures/athlete-settings.json";
 import chooseWorkoutFixture from "../../tests/fixtures/choose-workout.json";
+import deleteRideFixture from "../../tests/fixtures/delete-ride.json";
+import duplicateCandidatesFixture from "../../tests/fixtures/duplicate-candidates.json";
+import estimateMaxHrFixture from "../../tests/fixtures/estimate-max-hr.json";
+import exportPreviewFixture from "../../tests/fixtures/export-preview.json";
+import exportResultFixture from "../../tests/fixtures/export-result.json";
+import historyFixture from "../../tests/fixtures/history.json";
 import homeStateFixture from "../../tests/fixtures/home-state.json";
+import mergeRidesFixture from "../../tests/fixtures/merge-rides.json";
 import pairedFixture from "../../tests/fixtures/paired.json";
 import preRideCheckFixture from "../../tests/fixtures/pre-ride-check.json";
+import retentionPreviewFixture from "../../tests/fixtures/retention-preview.json";
+import retentionStateFixture from "../../tests/fixtures/retention-state.json";
+import rideDetailFixture from "../../tests/fixtures/ride-detail.json";
+import saveMaxHrFixture from "../../tests/fixtures/save-max-hr.json";
+import saveRetentionPolicyFixture from "../../tests/fixtures/save-retention-policy.json";
 import saveSettingsFixture from "../../tests/fixtures/save-settings.json";
 import sessionStateFixture from "../../tests/fixtures/session-state.json";
 import sessionStateFreeFixture from "../../tests/fixtures/session-state-free.json";
@@ -36,6 +49,10 @@ export const FIXTURE_SETS = ["default", "notice", "standing", "paused", "resumin
 
 export type FixtureSetName = (typeof FIXTURE_SETS)[number];
 
+/** The path the fixture save dialog "returns" (Q32 = c: a chosen path). */
+const EXPORT_DESTINATION_FIXTURE =
+  "/home/athlete/Downloads/2026-12-16_1800_sweet-spot-60.fit";
+
 const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   capabilities: capabilitiesFixture,
   home_state: homeStateFixture,
@@ -48,7 +65,26 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   // The answer of the laptop L02 save (UI-19): the same plan re-derived from
   // the stored FTP 230 W and start scale 105 % (effective FTP 242 W).
   save_settings: saveSettingsFixture,
-  ride_summary: summaryFixture
+  ride_summary: summaryFixture,
+  // The v0.2 read and data-action commands (UI-24, RC-04 … RC-07): the
+  // history read, the ride detail, the export preview/write (and the path an
+  // OS save dialog would return), the athlete settings with max HR
+  // save/estimate, duplicates/merge and retention/delete. The static answers
+  // cannot advance state — DOM tests install their own transport for that.
+  ride_history: historyFixture,
+  ride_detail: rideDetailFixture,
+  export_preview: exportPreviewFixture,
+  pick_export_destination: EXPORT_DESTINATION_FIXTURE,
+  export_ride: exportResultFixture,
+  athlete_settings: athleteSettingsFixture,
+  save_max_hr: saveMaxHrFixture,
+  estimate_max_hr: estimateMaxHrFixture,
+  duplicate_candidates: duplicateCandidatesFixture,
+  merge_rides: mergeRidesFixture,
+  retention_state: retentionStateFixture,
+  retention_preview: retentionPreviewFixture,
+  save_retention_policy: saveRetentionPolicyFixture,
+  delete_ride: deleteRideFixture
 };
 
 /**

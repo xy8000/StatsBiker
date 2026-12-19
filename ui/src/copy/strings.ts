@@ -318,6 +318,19 @@ export const strings = {
     // zone name is the default (master-gaps: Zone legend).
     zoneLegendItem: {
       label: "Z1 Active recovery"
+    },
+    // The phone tab bar (UI-24, Q27 = a): a non-contract module under
+    // ui/src/lib/ (the contract has no adopted tab-bar master). The four
+    // slots of 01 Home / 13 History in the master's fixed order; the glyphs
+    // are the frame's shapes, so they carry no accessible name (aria-hidden).
+    tabBar: {
+      label: "Navigation",
+      items: {
+        home: { icon: "⌂", label: "Home" },
+        workouts: { icon: "☰", label: "Workouts" },
+        ride: { icon: "◎", label: "Ride" },
+        history: { icon: "◷", label: "History" }
+      }
     }
   },
   screens: {
@@ -683,6 +696,20 @@ export const strings = {
         conflict: "Conflict",
         failed: "Failed"
       }
+    },
+    // 13 History (UI-25) and L12 History (UI-26): the screen title. The route
+    // exists from UI-24 (placeholder until UI-25/UI-26 fill the blocks).
+    history: {
+      title: "History"
+    },
+    // L11 Ride details (UI-27): the screen title of the `detail` route.
+    rideDetail: {
+      title: "Ride details"
+    },
+    // Minimal v0.2 Settings (UI-30, UI-31, Q28 = a): the screen title of the
+    // `settings` route.
+    settings: {
+      title: "Settings"
     }
   }
 } as const;
