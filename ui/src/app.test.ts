@@ -379,7 +379,7 @@ describe("app shell routes", () => {
     expect(shell.querySelector("sb-screen-home sb-tab-bar")).not.toBeNull();
   });
 
-  it("starts a free ride from the Ride tab when no ride is active (Q27)", async () => {
+  it("opens the workout chooser from the Ride tab when no ride is active — no ride starts without GO", async () => {
     const { calls, transport } = spyTransport();
     setTransport(transport);
     const shell = createShell();
@@ -388,9 +388,43 @@ describe("app shell routes", () => {
 
     click(shell.querySelector("sb-tab-bar .sb-tab-bar__slot[data-item='ride']"));
     await flush();
-    expect(calls).toContain("start_free_ride");
+    // No start command runs: the Ride slot opens the library (L01 Workouts)
+    // and the ride starts only on the GO confirmation at 02 Ready to ride.
+    expect(calls).not.toContain("start_free_ride");
+    expect(calls).not.toContain("go");
+    expect(shell.route).toBe("choose");
+    expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
+    expect(shell.querySelector("sb-screen-workout")).toBeNull();
+  });
+
+  it("returns to the running ride from the Ride tab once a ride is active", async () => {
+    const { calls, transport } = spyTransport();
+    setTransport(transport);
+    const shell = createShell();
+    await flush();
+
+    // Start the ride the only way there is: chooser → preRide → GO.
+    click(shell.querySelector("sb-screen-home sb-button-primary"));
+    await flush();
+    click(shell.querySelector("sb-screen-choose-workout .sb-screen-choose-workout__row sb-list-tile"));
+    await flush();
+    click(shell.querySelector("sb-screen-choose-workout .sb-screen-choose-workout__detail-content > sb-button-primary"));
+    await flush();
+    click(shell.querySelector("sb-screen-pre-ride-check sb-button-primary"));
+    await flush();
+    expect(shell.route).toBe("workout");
+    const startsAfterGo = calls.filter((command) => command === "go").length;
+    expect(startsAfterGo).toBe(1);
+
+    shell.navigate("home");
+    await flush();
+    click(shell.querySelector("sb-tab-bar .sb-tab-bar__slot[data-item='ride']"));
+    await flush();
+    // The active ride is reopened without a second start command.
     expect(shell.route).toBe("workout");
     expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+    expect(calls.filter((command) => command === "go")).toHaveLength(startsAfterGo);
+    expect(calls).not.toContain("start_free_ride");
   });
 });
 

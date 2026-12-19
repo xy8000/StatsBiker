@@ -448,7 +448,9 @@ export class SbAppShell extends SbElement {
   /**
    * Route one NavRail / phone-tab-bar item (`sb-action { name: "nav", item }`,
    * UI-24): workouts → choose, history → history, settings → settings,
-   * home → home, ride → the active ride or a new free ride (Q27 = a).
+   * home → home, ride → the active ride or the workout chooser. A tap on Ride
+   * never starts a ride: the only start is the GO confirmation on 02 Ready to
+   * ride.
    */
   private handleNavItem(item: string): void {
     switch (item) {
@@ -466,13 +468,10 @@ export class SbAppShell extends SbElement {
         return;
       case "ride":
         // The Ride slot (phone bar and rail): an active ride returns to the
-        // 04 Workout route; otherwise it starts a free ride (WKT-26) through
-        // the same command as Home's Free ride entry.
-        if (this.#rideActive) {
-          this.navigate("workout");
-          return;
-        }
-        if (this.#error === null) void this.runStartFreeRide();
+        // 04 Workout route; with no ride the chooser opens (L01 Workouts) —
+        // nothing starts here (operator report 2026-12-19: the tap started a
+        // free ride at once). The ride starts only on GO at 02 Ready to ride.
+        this.navigate(this.#rideActive ? "workout" : "choose");
         return;
       default:
         // `devices` has no v0.2 surface; an unknown item is inert.
@@ -1058,8 +1057,8 @@ export class SbAppShell extends SbElement {
     }
     // The wide NavRail and the phone tab bar both emit `{ name: "nav", item }`:
     // UI-24 routes every item that has a v0.2 surface (workouts → choose,
-    // history → history, settings → settings, ride → the active ride or a
-    // free ride, home → home); `devices` has no surface yet and stays inert.
+    // history → history, settings → settings, ride → the active ride or the
+    // chooser, home → home); `devices` has no surface yet and stays inert.
     if (name === NAV_RAIL_ACTION && typeof item === "string") {
       this.handleNavItem(item);
       return;

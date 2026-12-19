@@ -328,14 +328,15 @@ describe("wide shell composition (UI-18)", () => {
     ).toBe("page");
     expect(shell.querySelector("sb-laptop-shell sb-screen-header h1")?.textContent).toBe("Settings");
 
-    // Ride starts a free ride when no ride is active (Q27 = a) and enters the
-    // full-bleed L03 workout route.
+    // The Ride item never starts a ride: with no ride active it opens the
+    // library (L01 Workouts); the ride starts only on the GO confirmation at
+    // L02 Ready to ride.
     click(shell.querySelector("sb-nav-rail .sb-nav-rail__button[data-item='ride']"));
     await flush();
     await flush();
-    expect(shell.route).toBe("workout");
-    expect(shell.querySelector("sb-screen-workout")?.getAttribute("data-layout")).toBe("wide");
-    expect(shell.querySelector("sb-laptop-shell")).toBeNull();
+    expect(shell.route).toBe("choose");
+    expect(shell.querySelector("sb-laptop-shell sb-screen-choose-workout")).not.toBeNull();
+    expect(shell.querySelector("sb-screen-workout")).toBeNull();
   });
 
   it("hands the nav action of the phone bar items to the same routes and keeps the active slot", async () => {

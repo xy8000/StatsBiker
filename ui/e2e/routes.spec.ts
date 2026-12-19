@@ -69,14 +69,15 @@ test("the phone tab bar renders four slots and routes Home / Workouts / History"
   expect(errors).toEqual([]);
 });
 
-test("the Ride tab starts a free ride when no ride is active (Q27)", async ({ page }) => {
+test("the Ride tab opens the workout library — no ride starts without GO", async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize(PHONE);
   await page.goto("/?route=home&fixture=default");
   await expect(page.locator("sb-screen-home")).toBeVisible();
 
   await page.locator("sb-screen-home sb-tab-bar .sb-tab-bar__slot[data-item='ride']").click();
-  await expect(page.locator("sb-screen-workout")).toBeVisible();
+  await expect(page.locator("sb-screen-choose-workout")).toBeVisible();
+  expect(await page.locator("sb-screen-workout").count()).toBe(0);
 
   expect(errors).toEqual([]);
 });
@@ -98,7 +99,7 @@ test("the Home gear opens Settings and back returns to Home", async ({ page }) =
   expect(errors).toEqual([]);
 });
 
-test("the wide rail reaches History, Settings and the full-bleed Ride route", async ({ page }) => {
+test("the wide rail reaches History and Settings and opens the library from Ride", async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize(WIDE);
   await page.goto("/?route=home&fixture=default");
@@ -142,13 +143,14 @@ test("the wide rail reaches History, Settings and the full-bleed Ride route", as
   await page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__back").click();
   await expect(page.locator("sb-laptop-shell sb-screen-history")).toBeVisible();
 
-  // The rail's Ride item starts a free ride when none is active and enters
-  // the full-bleed L03 route.
+  // The rail's Ride item never starts a ride: with none active it opens the
+  // library (L01 Workouts); the ride starts only on the GO confirmation at
+  // L02 Ready to ride.
   await page.goto("/?route=home&fixture=default");
   await expect(page.locator("sb-laptop-shell sb-screen-choose-workout")).toBeVisible();
   await rail.locator(".sb-nav-rail__button[data-item='ride']").click();
-  await expect(page.locator("sb-screen-workout")).toBeVisible();
-  expect(await page.locator("sb-laptop-shell").count()).toBe(0);
+  await expect(page.locator("sb-laptop-shell sb-screen-choose-workout")).toBeVisible();
+  expect(await page.locator("sb-screen-workout").count()).toBe(0);
 
   expect(errors).toEqual([]);
 });
