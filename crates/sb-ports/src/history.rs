@@ -39,12 +39,51 @@ pub enum HistoryRange {
     All,
 }
 
+impl HistoryRange {
+    /// The wire word of the range preset (RC-04, Q33 = a): `30d` or `all`.
+    pub const fn word(self) -> &'static str {
+        match self {
+            HistoryRange::Days30 => "30d",
+            HistoryRange::All => "all",
+        }
+    }
+
+    /// Parse the wire word back; any other value is `None` (outside the
+    /// contract, refused by the shell before the use case runs).
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "30d" => Some(HistoryRange::Days30),
+            "all" => Some(HistoryRange::All),
+            _ => None,
+        }
+    }
+}
+
 /// The order of the history rows (Q33 = a): newest first (the phone's fixed
 /// order and the laptop's default) or oldest first (the laptop sort chip).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HistorySort {
     Newest,
     Oldest,
+}
+
+impl HistorySort {
+    /// The wire word of the sort (RC-04, Q33 = a): `newest` or `oldest`.
+    pub const fn word(self) -> &'static str {
+        match self {
+            HistorySort::Newest => "newest",
+            HistorySort::Oldest => "oldest",
+        }
+    }
+
+    /// Parse the wire word back; any other value is `None`.
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "newest" => Some(HistorySort::Newest),
+            "oldest" => Some(HistorySort::Oldest),
+            _ => None,
+        }
+    }
 }
 
 /// The ride's own sync state word (PLT-05): `localOnly` is the one v0.2 value;

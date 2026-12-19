@@ -142,6 +142,13 @@ pub trait RideLogPort {
     /// when the ride is not stored.
     fn read_record(&self, ride: &RideId) -> Result<Option<RideRecord>, PortError>;
 
+    /// The finalisation index row of `ride`, or `None` when the ride has no
+    /// finalisation row — never finalised, still running, or unknown. This is
+    /// how `ride_detail` (BE-35) tells a finalised ride from an unfinished or
+    /// unknown one without inferring it from the intervention log: the same
+    /// row the history list reads (BE-34).
+    fn finalisation(&self, ride: &RideId) -> Result<Option<Finalised>, PortError>;
+
     /// Finalise once. A second call returns the same `Finalised` rather than
     /// an error: the athlete may tap `End` twice. The finalisation is
     /// durable and idempotent (DATA-02, BE-27): the first call records the

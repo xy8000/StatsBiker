@@ -23,8 +23,8 @@ pub use sb_app::{
     PreRideView, SessionSettings, SessionSnapshot, SessionState, WorkoutFlow, WorkoutLibrary,
 };
 pub use sb_ipc::{
-    CapabilitiesDto, ErrorDto, HomeDto, PairedDto, PlanDto, PreRideDto, SaveSettingsDto,
-    SessionStateDto, SummaryDto, WorkoutLibraryDto,
+    CapabilitiesDto, ErrorDto, HistoryDto, HistoryQueryDto, HomeDto, PairedDto, PlanDto,
+    PreRideDto, SaveSettingsDto, SessionStateDto, SummaryDto, WorkoutLibraryDto,
 };
 
 pub use clock::{SystemClock, local_date};

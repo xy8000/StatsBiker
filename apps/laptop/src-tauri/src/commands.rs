@@ -11,8 +11,8 @@
 //! forwarders hold no behaviour of their own.
 
 use sb_ipc::{
-    CapabilitiesDto, ErrorDto, HomeDto, PairedDto, PreRideDto, SaveSettingsDto, SessionStateDto,
-    SummaryDto, WorkoutLibraryDto,
+    CapabilitiesDto, ErrorDto, HistoryDto, HistoryQueryDto, HomeDto, PairedDto, PreRideDto,
+    SaveSettingsDto, SessionStateDto, SummaryDto, WorkoutLibraryDto,
 };
 use tauri::State;
 
@@ -154,6 +154,28 @@ pub fn finish_ride(state: State<'_, AppState>) -> Result<SummaryDto, ErrorDto> {
 #[tauri::command]
 pub fn ride_summary(state: State<'_, AppState>) -> Result<SummaryDto, ErrorDto> {
     state.0.ride_summary()
+}
+
+/// The ride history (DATA-03, RC-04, BE-35): the finalised rides matching the
+/// query's range, template filter and sort, with the templates for the chip.
+/// The JS payload is `{ query }` (`HistoryQueryDto`); the range and sort
+/// words are validated by the service before anything is read.
+#[tauri::command]
+pub fn ride_history(
+    state: State<'_, AppState>,
+    query: HistoryQueryDto,
+) -> Result<HistoryDto, ErrorDto> {
+    state.0.ride_history(&query)
+}
+
+/// The detail of any finalised ride (DATA-04, RC-05, BE-35): the summary
+/// recomputed from the stored record with the stored plan, its snapshot fields
+/// and the export's sample count. The JS payload is `{ rideId }` (Tauri maps
+/// it to `ride_id`); an unknown or unfinished ride answers a non-retryable
+/// `ErrorDto`.
+#[tauri::command]
+pub fn ride_detail(state: State<'_, AppState>, ride_id: String) -> Result<SummaryDto, ErrorDto> {
+    state.0.ride_detail(&ride_id)
 }
 
 /// Continue the ride a crash or kill left unfinished (DATA-01, BE-27): the
