@@ -1342,6 +1342,118 @@ pub struct ExportResultDto {
     pub place: String,
 }
 
+// --- Athlete settings: max HR and the five HR zones (RC-06, ANA-12) --------
+
+/// The athlete settings read behind the minimal `settings` route (UI-30,
+/// Q28 = a; PLT-17, ANA-12): the base FTP with its default flag, the stored
+/// start scale as a percentage, the effective FTP, the remembered control
+/// mode, the three audio categories and — new with ANA-12 — the athlete's max
+/// HR, its source word and the five heart-rate bands derived from it.
+///
+/// Max HR is an athlete value like FTP with **no default** (ANA-12): a fresh
+/// store answers `maxHrBpm: null`, `maxHrSource: null` and an empty
+/// `hrZones` — UI-30 prints `not set` and lists no band — and five bands
+/// only once a max HR is stored. The bands are ANA-12's neutral HR bands
+/// (never the power-zone palette) and the same five bands UI-27's HR-zone
+/// time block uses (Q35 = b).
+///
+/// RC-06 is types only: the builder and the `athlete_settings`,
+/// `save_max_hr` and `estimate_max_hr` commands land with BE-39/BE-40.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct AthleteSettingsDto {
+    /// The base FTP in whole watts (WKT-16); UI-30's `FTP` row value.
+    pub ftp_w: u16,
+    /// `true` until an FTP is confirmed for the first time (WKT-16); UI-30
+    /// shows its default label while true and clears it after a write.
+    pub ftp_is_default: bool,
+    /// The stored start scale as an integer percentage (100 = base FTP,
+    /// 50–200, WKT-19); UI-30 shows it beside the FTP.
+    pub start_scale_percent: u16,
+    /// The base FTP at the stored start scale, whole watts (WKT-19); UI-30's
+    /// FTP block shows it beside the base FTP as the L02 check does.
+    pub effective_ftp_w: u16,
+    /// The remembered control mode: `erg` or `sim` (WKT-17); the mode word of
+    /// the athlete block UI-30 renders.
+    pub control_mode: &'static str,
+    /// The interval-countdown audio category is on (WKT-21) — a stored
+    /// athlete setting beside FTP and start scale. Q28 = a leaves a signals
+    /// row off UI-30's minimal block in v0.2, so no screen reads this yet.
+    pub audio_countdown: bool,
+    /// The workout-end audio category is on (WKT-21); stored with the other
+    /// athlete values, not on UI-30's v0.2 block (Q28 = a).
+    pub audio_workout_end: bool,
+    /// The notice audio category is on (WKT-21); stored with the other
+    /// athlete values, not on UI-30's v0.2 block (Q28 = a).
+    pub audio_notice: bool,
+    /// The athlete's max HR in bpm (`1…=255`); `null` on a fresh store and
+    /// until the athlete types or steps it or estimates it from age — never a
+    /// default (ANA-12). UI-30's `MAX HEART RATE` row prints `not set` while
+    /// null.
+    pub max_hr_bpm: Option<u8>,
+    /// The source word of `maxHrBpm`: `measured` when typed or stepped,
+    /// `estimated` after `Estimate from age`; `null` together with
+    /// `maxHrBpm` (ANA-12). UI-30 labels `estimated` as an estimate with the
+    /// ±10–12 bpm typical-deviation note.
+    pub max_hr_source: Option<&'static str>,
+    /// The five heart-rate bands in index order (ANA-12, Q35 = b): **empty**
+    /// when `maxHrBpm` is `null` and **five** bands otherwise, each with its
+    /// percent and bpm range so UI-30 prints the rows and does no zone
+    /// arithmetic (ADR-0006). The same band definition as UI-27's HR-zone
+    /// time block.
+    pub hr_zones: Vec<HeartRateZoneDto>,
+}
+
+/// One heart-rate band of [`AthleteSettingsDto`]'s `hrZones` (ANA-12,
+/// Q35 = b): 50–60 / 60–70 / 70–80 / 80–90 / 90–100 % of the athlete's max
+/// HR, with the bpm bounds it maps to. UI-30's five `Heart-rate zones` rows
+/// print the percent range with the bpm range in the neutral HR-band chips
+/// (never the power-zone palette).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct HeartRateZoneDto {
+    /// The band index `1` … `5` (50–60 % is 1, 90–100 % is 5); UI-30 prints
+    /// the neutral chip from it.
+    pub index: u8,
+    /// The band's lower edge in percent of max HR (50, 60, 70, 80, 90).
+    pub low_percent: u8,
+    /// The band's upper edge in percent of max HR (60, 70, 80, 90, 100).
+    pub high_percent: u8,
+    /// The band's lower edge in bpm, derived from the stored max HR; UI-30's
+    /// `lowBpm`–`highBpm` range.
+    pub low_bpm: u16,
+    /// The band's upper edge in bpm; the top band ends at the stored max HR.
+    pub high_bpm: u16,
+}
+
+/// The request of `save_max_hr` (BE-40): the measured max HR the athlete
+/// types or steps on UI-30's `MAX HEART RATE` row. The core stores it with
+/// source `measured` — never `estimated` — and answers with the rebuilt
+/// [`AthleteSettingsDto`]. `1…=255` bpm; the bounds are the core's check, not
+/// a UI rule, and a fresh store has no value to fall back to (ANA-12).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct SaveMaxHrDto {
+    /// The measured max HR in beats per minute.
+    pub bpm: u8,
+}
+
+/// The request of `estimate_max_hr` (BE-40): the athlete's age in whole years
+/// from UI-30's `Estimate from age` action. The core derives `220 − age`
+/// (ANA-12), stores it with source `estimated` — never as a measurement — and
+/// answers with the rebuilt [`AthleteSettingsDto`]; the age itself is not
+/// stored and the valid age range is the core's rule (BE-30).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct EstimateMaxHrDto {
+    /// The athlete's age in whole years.
+    pub age: u8,
+}
+
 impl From<&RepeatControl> for RepeatControlDto {
     fn from(control: &RepeatControl) -> Self {
         Self {

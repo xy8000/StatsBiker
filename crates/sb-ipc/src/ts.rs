@@ -12,6 +12,7 @@
 
 use ts_rs::{Config, TS};
 
+use crate::{AthleteSettingsDto, EstimateMaxHrDto, HeartRateZoneDto, SaveMaxHrDto};
 use crate::{
     BlockDto, CapabilitiesDto, DeviceLineDto, ErrorDto, GraphPointDto, HistoryDto, HistoryQueryDto,
     HistoryRideDto, HistoryWorkoutDto, HomeDto, IntervalAvgDto, LibrarySlotDto, LiveGraphDto,
@@ -81,6 +82,10 @@ pub fn typescript() -> String {
         HistoryRideDto::decl(&cfg),
         HistoryWorkoutDto::decl(&cfg),
         HistoryDto::decl(&cfg),
+        HeartRateZoneDto::decl(&cfg),
+        AthleteSettingsDto::decl(&cfg),
+        SaveMaxHrDto::decl(&cfg),
+        EstimateMaxHrDto::decl(&cfg),
     ];
     let mut out = String::from(HEADER);
     out.push('\n');
