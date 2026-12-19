@@ -595,15 +595,7 @@ and `set-repeats.json` (`PreRideDto`, repeat 4, 1:02:00 / 653 kJ).
 | Row | `WorkoutSummaryDto` | a surface card with a contract `ListTile` (name, meta line = real duration · block count · repeat count, `Preselected` marker on `preselectedId`) and `<sb-workout-profile mode="thumbnail">` (WKT-03/05, no stored image). The pre-selected row also carries the 3 px accent bar (`data-preselected="true"`) |
 | Detail | `PreRideDto` from `chooseWorkout(id)` (`choose_workout`) | opened in place under the tapped row (tap again closes): full profile (`PreRideDto.profile`), the repeat `Stepper`, the derived duration with the `from the repeat count` caption (WKT-07 — no duration control), the estimate block (duration + work kJ only — **no load figure**, Q18 = a; WKT-09) and `Choose` (tap 2 → one routed `sb-action` `{ name: "choose", route: "preRide", workoutId }`) |
 | Repeat stepper | `PreRideDto.repeat` (`count`, `min`, `max`) | one whole block per press (`step: 1`), disabled at `min` (1) and `max` (99) with no error text (WKT-08); every press calls `setRepeats(count + delta)` → `set_repeats` and the returned DTO re-renders the detail in one pass (WKT-10 asserted as `render()` called once per change). A template without a repeat group shows no stepper |
-| Library-error dialog | `screen.libraryError` | `DialogForm` on a `var(--color-overlay-scrim)` scrim over the still-visible library: title `Could not load N files`, body `N of M templates`, one `OK` (WKT-13) — no per-file reason, no close control |
-
-**Recorded contract conflict — the library counts.** WKT-13's dialog needs N
-(failed files) and M (templates); RC-01's `WorkoutLibraryDto` carries only
-`yourWorkouts`, `slots`, `preselectedId`, and BE-23's card promises
-`loadedCount`/`failedCount` on that DTO. The screen exposes the two numbers as
-its `libraryError` property (`{ failedCount, loadedCount }`) and `mount` leaves
-it null until the DTO carries them; a follow-up card tracks the fields and the
-wiring.
+| Library-error dialog | `WorkoutLibraryDto.failedCount` / `loadedCount` (the screen derives its `libraryError` from them) | `DialogForm` on a `var(--color-overlay-scrim)` scrim over the still-visible library, shown when `failedCount > 0`: title `Could not load N files`, body `N of M templates`, one `OK` (WKT-13) — no per-file reason, no close control |
 
 **Pre-ride profile on the DTO (RC-02 follow-up).** `PreRideDto` carries
 `profile: WorkoutProfileDto` beside `plan`, built by `sb-ipc`'s `profile_dto`
