@@ -836,6 +836,32 @@ describe("phone overflow menu (UI-28, menu-overlay.md, DATA-05 entry)", () => {
     ]);
   });
 
+  it("opens the export flow as the phone bottom sheet from the ⋯ row and closes it on Cancel (UI-29)", async () => {
+    setTransport(createFixtureTransport("default"));
+    const { screen, own } = mountScreen();
+    await flush();
+
+    click(screen.querySelector(".sb-screen-summary__header > sb-menu-button"));
+    await flush();
+    click(screen.querySelector(".sb-menu__row"));
+    await flush();
+
+    expect(own.filter((action) => action.name === SUMMARY_ACTIONS.export)).toEqual([
+      { name: SUMMARY_ACTIONS.export, rideId: fixtureDto().rideId }
+    ]);
+    const flow = screen.querySelector("sb-export-flow");
+    expect(flow).not.toBeNull();
+    expect(flow?.getAttribute("data-layout")).toBe("sheet");
+    expect(flow?.querySelector(".sb-export-flow__contents")?.textContent).toBe(
+      "50:00 · 2,997 samples · 6 laps · FTP 225 W · HR max 185"
+    );
+    expect(flow?.querySelector(".sb-export-flow__submit")?.textContent).toBe("Export FIT");
+
+    click(flow?.querySelector(".sb-export-flow__header-cancel"));
+    await flush();
+    expect(screen.querySelector("sb-export-flow")).toBeNull();
+  });
+
   it("closes on the scrim tap and on Escape without emitting export", async () => {
     setTransport(createFixtureTransport("default"));
     const { screen, own } = mountScreen();

@@ -303,6 +303,13 @@ test("the phone ⋯ menu carries the one row Export ride · FIT (UI-28)", async 
   await rows.first().click();
   await expect(rows).toHaveCount(0);
   await expect(page.locator(SCREEN)).toBeVisible();
+  // UI-29: the row opens the shared export flow as the phone bottom sheet;
+  // Cancel returns to the summary with Done as the one primary again.
+  const flow = page.locator("sb-export-flow");
+  await expect(flow).toHaveAttribute("data-layout", "sheet");
+  await expect(flow.locator(".sb-export-flow__title")).toHaveText("Export ride");
+  await flow.locator(".sb-export-flow__header-cancel").click();
+  await expect(flow).toHaveCount(0);
 
   // Done stays the one primary; the export lives only in the menu.
   await expect(page.locator("sb-screen-summary sb-button-primary")).toHaveCount(1);

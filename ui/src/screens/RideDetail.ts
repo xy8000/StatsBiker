@@ -79,6 +79,7 @@ import {
   formatWatts
 } from "../lib/format";
 import { RideGraph } from "../ride/RideGraph";
+import { EXPORT_FLOW_ACTIONS, ExportFlow } from "./ExportFlow";
 import { formatHistoryWideDate } from "./History";
 import {
   deviceChipLabel,
@@ -300,6 +301,7 @@ export class ScreenRideDetail extends SbElement {
   #deleteError: string | null = null;
   #mergedFrom: readonly string[] = [];
   #requestedRideId = "";
+  #exportFlow: ExportFlow | null = null;
 
   /** Called when the error state's Retry action is pressed (set by mount). */
   retry: (() => void) | null = null;
@@ -695,6 +697,15 @@ export class ScreenRideDetail extends SbElement {
     );
   }
 
+  private openExportFlow(rideId: string): void {
+    if (this.#exportFlow !== null) return;
+    const flow = document.createElement("sb-export-flow") as ExportFlow;
+    flow.classList.add("sb-screen-ride-detail__export-flow");
+    flow.applyProps({ rideId, layout: "dialog" });
+    this.#exportFlow = flow;
+    this.append(flow);
+  }
+
   private readonly onAction = (event: Event): void => {
     // Our own re-emits bubble back to the host; ignore them so the screen
     // never answers itself.
@@ -707,8 +718,13 @@ export class ScreenRideDetail extends SbElement {
         const rideId = this.#dto?.rideId ?? "";
         if (rideId === "") break;
         this.emit("sb-action", { name: RIDE_DETAIL_ACTIONS.export, rideId });
+        // The export flow (UI-29, DSN-11): the shared dialog over the detail.
+        this.openExportFlow(rideId);
         break;
       }
+      case EXPORT_FLOW_ACTIONS.close:
+        this.#exportFlow = null;
+        break;
       case RIDE_DETAIL_ACTIONS.deleteConfirm:
         this.confirmDelete();
         break;

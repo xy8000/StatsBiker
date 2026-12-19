@@ -328,6 +328,36 @@ describe("RideDetail screen (UI-27)", () => {
     expect(screen.querySelector("sb-dialog-danger")).toBeNull();
   });
 
+  it("opens the export flow dialog for the ride and closes it without writing (UI-29)", async () => {
+    const { screen, calls } = mountScreen({ rideId: "ride-7f3a", wide: true });
+    await flush();
+
+    click(screen.querySelector(".sb-screen-ride-detail__export"));
+    await flush();
+
+    const flow = screen.querySelector("sb-export-flow");
+    expect(flow).not.toBeNull();
+    expect(flow?.getAttribute("data-layout")).toBe("dialog");
+    expect(flow?.querySelector(".sb-export-flow__title")?.textContent).toBe("Export ride");
+    expect(flow?.querySelector(".sb-export-flow__contents")?.textContent).toBe(
+      "50:00 · 2,997 samples · 6 laps · FTP 225 W · HR max 185"
+    );
+    expect(calls.find((call) => call.command === "export_preview")?.args).toEqual({
+      rideId: "ride-7f3a",
+      format: "fit"
+    });
+
+    click(flow?.querySelector(".sb-export-flow__cancel"));
+    await flush();
+    expect(screen.querySelector("sb-export-flow")).toBeNull();
+    expect(calls.some((call) => call.command === "pick_export_destination")).toBe(false);
+
+    // Re-opening appends a fresh flow.
+    click(screen.querySelector(".sb-screen-ride-detail__export"));
+    await flush();
+    expect(screen.querySelector("sb-export-flow")).not.toBeNull();
+  });
+
   it("deletes only on the confirmation and routes back to History", async () => {
     const { screen, own, calls } = mountScreen({ rideId: "ride-7f3a" });
     await flush();

@@ -195,6 +195,15 @@ export const strings = {
       erg: "ERG",
       sim: "SIM"
     },
+    // cmp / segmented-3 — the three-option master's sample labels
+    // (Off / Download / Two-way) and its accessible group name (UI-29's
+    // FORMAT control overrides all three).
+    segmentedControlThree: {
+      label: "Options",
+      first: "Off",
+      second: "Download",
+      third: "Two-way"
+    },
     // cmp / device-row — the master's sample name, meta line and state word.
     deviceRow: {
       name: "Wahoo Kickr V5",
@@ -900,6 +909,42 @@ export const strings = {
           title: "No rides yet",
           body: "Finished rides appear here."
         }
+      }
+    },
+    // The export flow (UI-29, DATA-05, Q32 = c, DSN-11): the shared dialog
+    // (L11) and bottom sheet (05 Summary) — the contents line, the three
+    // formats with their one caption each, the native save dialog state line,
+    // and the written / failed states. No progress percentage and no Cancel
+    // while writing; no Share and no Show in folder.
+    exportFlow: {
+      title: "Export ride",
+      close: "Close",
+      formatLabel: "Format",
+      format: {
+        fit: "FIT",
+        tcx: "TCX",
+        csv: "CSV"
+      },
+      caption: {
+        fit: "FIT · primary — laps carry target power, gaps stay events",
+        tcx: "TCX · legacy XML — same samples and timestamps",
+        csv: "CSV · one row per sample — same timestamps and values"
+      },
+      destination: "Native save dialog",
+      exportAction: "Export",
+      dot: " · ",
+      samples: "samples",
+      laps: "laps",
+      ftp: "FTP",
+      hrMax: "HR max",
+      watts: " W",
+      fileWritten: "file written",
+      done: "Done",
+      failed: {
+        title: "Could not write the file",
+        reassurance: "Nothing was written · the ride is unchanged",
+        retry: "Retry",
+        cancel: "Cancel"
       }
     },
     // Minimal v0.2 Settings (UI-30, UI-31, Q28 = a): the screen title of the

@@ -2086,3 +2086,59 @@ and Done), `tests/menu-css.test.ts` (tokens only, scrim + 190 px card, row
 floor, header row and Back width), and `e2e/summary.spec.ts` (390 px menu
 open/Escape/scrim/row, History row → past ride at 390 and 768 px with the
 layout gate).
+
+## Export flow — choice, written / failed states, Cancel / Retry (UI-29)
+
+`src/screens/ExportFlow.ts` + `ExportFlow.css` is the one shared export flow
+(DATA-05, Q32 = c, DSN-11): the laptop dialog opened from L11's `Export` and
+the phone's bottom sheet opened from 05 Summary's `⋯` row `Export ride · FIT`.
+The owner appends `<sb-export-flow>` with the `rideId` and the `layout`
+(`dialog` | `sheet`); the flow removes itself and emits
+`{ name: "exportFlowClose" }` when it closes.
+
+| Piece | What it is |
+|---|---|
+| choice read | `export_preview { rideId, format }` on open and on every FORMAT change (the preview carries the per-format `suggestedFileName`); the contents line `50:00 · 2,997 samples · 6 laps · FTP 225 W · HR max 185` (HR max omitted when null) |
+| FORMAT | the contract `SegmentedControlThree` (`cmp / segmented-3`, new module `src/components/SegmentedControlThree.ts`, baseline entry removed): FIT / TCX / CSV, FIT active, one caption per format (`FIT · primary — laps carry target power, gaps stay events`) and the action `Export FIT` / `Export TCX` / `Export CSV` |
+| destination | the state line `Native save dialog · <suggestedFileName>` (fixes-2026-12-19 §9); pressing the action first calls `pickExportDestination(suggestedFileName)`, then `exportRide(rideId, format, path)` only with a returned path — a cancelled dialog (`null`) stays in the choice state, writes nothing and is no error |
+| in flight | the action is disabled (and Cancel / ✕); no progress bar, no percentage and no `Cancel export` while writing |
+| written | success `Notice` (`FIT file written` / `47 KB · 2,997 samples`), file name, full path (`place`) and `Done`; no `Share` and no `Show in folder` |
+| failed | danger `Notice` (`Could not write the file` / one-line reason), `Nothing was written · the ride is unchanged`, `Retry` (re-opens the save dialog with the same name and format) and `Cancel`; a failed preview read uses the same state and Retry re-reads the preview |
+| compositions | `<sb-export-flow data-layout="dialog">` = 406 px centred card (Cancel + Export in the actions); `data-layout="sheet"` = 390 px bottom sheet (Cancel beside the ✕ in the header, full-width Export) — same module, same render path |
+
+**Recorded conflicts / decisions**
+
+- **`segmented-3` is the contract `SegmentedControlThree`** (358 × 40, 12/600,
+  three equal options); the baseline entry is removed. `Sheet` / `SheetShell`
+  stay pending — the card asks for one shared flow module, so the sheet
+  composition lives in `ExportFlow`, like the phone tab bar and the overflow
+  menu before it.
+- **TCX / CSV captions are not drawn in DSN-11.** The FIT caption is the
+  recorded one; the other two are set in the catalogue as
+  `TCX · legacy XML — same samples and timestamps` and
+  `CSV · one row per sample — same timestamps and values` (DATA-05's round-trip
+  wording).
+- **The phone sheet's choice state seats `Cancel` beside the ✕** (DSN-11's
+  table); the laptop dialog keeps Cancel in the action row. The failed state
+  carries `Retry` + `Cancel` in the actions on both compositions.
+- **The dialog's FORMAT track is 46 px at analysis density** (options 44) so
+  the NFR-63 layout gate holds with the dialog open; the phone sheet keeps the
+  workout density (56).
+- **The file size is whole KB** (`byteCount / 1024`, rounded, at least 1 KB):
+  the 48 213-byte fixture exports as `47 KB`.
+- **"Playwright open-state capture"** is `e2e/export-flow.spec.ts`: the wide
+  dialog and the phone sheet are opened over the fixture harness, measured
+  (406 px card / bottom-anchored 390 px sheet) and run through
+  `collectLayoutViolations`, plus the written state through the fixture
+  `export_ride` answer.
+
+Tests: `src/screens/ExportFlow.test.ts` (choice read and contents, format
+change re-reading the preview and the dialog/export payloads, cancelled
+dialog, written state, failed state with Retry re-opening the dialog, the
+in-flight disable with no progress / percentage / Cancel while writing,
+Cancel / Escape / scrim closing without writing, both compositions, the
+formatting helpers), `src/components/SegmentedControlThree.test.ts`,
+`src/screens/RideDetail.test.ts` (export opens the dialog, Cancel closes,
+re-open), `src/screens/Summary.test.ts` (⋯ row opens the sheet, Cancel
+closes), `tests/export-flow-css.test.ts` (tokens, no media query, 406 / 390
+cards, floor) and `e2e/export-flow.spec.ts`.
