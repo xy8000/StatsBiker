@@ -24,29 +24,47 @@
 //     rate over its observed range, no cadence trace, no legend. Built by
 //     `detailGraphScene`; the RideDetail screen feeds `SummaryDto.graph`.
 //
-// What the plot is (LIVE-02, LIVE-03, style-guide §13):
+// What the plot is (LIVE-02, LIVE-03, style-guide §13, operator report
+// 2026-12-19 on v0.1.3):
 //   - exactly two y-axes on one time axis: left `Power (W)` starting at 0 W
 //     with horizontal gridlines only, right `Heart rate (bpm)` with ticks and
 //     labels but NO gridlines; no third axis and no cadence trace (LIVE-10:
 //     cadence is a number in the stats column, never a plot);
-//   - actual power is a solid trace (`series.power`), the plan/target is the
-//     dashed trace (`series.target`) — never reversed (LIVE-03);
-//   - the plan is a filled area below the target line, tinted in the zone
-//     colour of the plan at that moment (token `--zone-zN-fill`, the zone
-//     colour at 20 % over the surface — style-guide §13 rules 6–7), broken
-//     exactly at a zone boundary and nowhere else: one fill series per
-//     contiguous same-zone run;
-//   - the x-range is the 10-minute rolling window ending at the newest
-//     sample (LIVE-02 "rolling window of at least 10 minutes") or the whole
-//     ride, switched by the two-state window control in the chart's band
-//     (live-02-window.md: `10 min` | `Whole ride`, 216 px, top right). The
-//     screen owns the mode; the element is stateless and emits one bubbling
-//     `sb-action { name: "window", mode }` (the SegmentedControl convention);
+//   - actual power is a solid trace (`series.power`); the plan is the filled
+//     area alone — tinted in the zone colour of the plan at that moment (token
+//     `--zone-zN-fill`, the zone colour at 20 % over the surface — style-guide
+//     §13 rules 6–7), broken exactly at a zone boundary and nowhere else: one
+//     fill series per contiguous same-zone run. The white dashed target line
+//     with its dots is gone at the operator's request (2026-12-19: "Die weisse
+//     gestrichelte Linie mit Punkten auf dem Graph (Ziel-Linie) ist nicht
+//     erwuenscht") — a recorded departure from LIVE-03's dashed plan trace;
+//     the plan's shape still reads through the zone fill, and the target
+//     numbers live in the stats column;
+//   - the current state is a playhead: a 2 px vertical line with a knob at the
+//     current elapsed time inside uPlot's plot box (`.u-over`), drawn from the
+//     same `elapsedMs` the panel span line reads;
+//   - the x-range is the rolling window ending at the newest sample (LIVE-02
+//     "rolling window of at least 10 minutes") or the whole ride, switched by
+//     the two-state window control in the chart's band (live-02-window.md:
+//     `10 min` | whole ride, 216 px, top right). Both windows are derived from
+//     the current workout (2026-12-19): the rolling window is min(10 min,
+//     workout), the whole-ride option prints the workout's own length (`50
+//     min`) instead of a fixed word, and a workout no longer than the rolling
+//     window carries one window only (no switch). The screen owns the mode;
+//     the element is stateless and emits one bubbling `sb-action { name:
+//     "window", mode }` (the SegmentedControl convention);
+//   - the x axis of the whole ride is a round-minute scale derived from the
+//     current workout (`0:00 5:00 10:00 …` on a 30-minute plan), never more
+//     than MAX_TIME_TICKS ticks ("do not add too many", 2026-12-19); the
+//     rolling window keeps the six even splits of live-02-window.md;
 //   - the newest sample is drawn as soon as the poll delivers it — the series
 //     is the read DTO's bounded `live.graph.samples` (`LiveSampleDto`, already
 //     decimated and windowed to the plan span by the core; NFR-09's ≤ 200 ms
 //     is the shell's poll). The screen keeps no trace buffer of its own, so a
 //     missed poll or a reload leaves no hole the DTO does not already carry.
+//   - the plot height follows its container in the live variant (the wide L03
+//     screen fills the window height, 2026-12-19); RIDE_GRAPH_HEIGHT is the
+//     floor and the happy-dom fallback.
 //
 // The reserved notice rail (§9.6, NTC-02): the chart's top band IS the
 // laptop's reserved 56 px rail (`railSlot`). It exists at every moment — empty
@@ -180,6 +198,14 @@ const DEFAULT_HR_RANGE: PlotRange = [60, 200];
 /** The x axis' label count (live-02-window.md: six labels at a 166.4 px pitch). */
 export const X_AXIS_LABELS = 6;
 
+/** The most ticks the live graph's minute scale draws ("do not add too many"). */
+export const MAX_TIME_TICKS = 7;
+
+/** Round-minute tick steps (seconds) of the live graph's whole-ride x axis. */
+export const MINUTE_TICK_STEPS_S: readonly number[] = [
+  60, 120, 300, 600, 900, 1200, 1800, 3600, 7200
+];
+
 /** Whole-bpm tick increments only: a heart rate is never labelled 142.25 (style-guide §13 rule 9). */
 export const HR_AXIS_INCRS: readonly number[] = [1, 2, 5, 10, 20, 40, 60];
 
@@ -196,6 +222,36 @@ export function timeAxisSplits(scaleMin: number, scaleMax: number): number[] {
     splits.push(scaleMin + (span * index) / (X_AXIS_LABELS - 1));
   }
   return splits;
+}
+
+/**
+ * The x splits of the live graph — a round-minute scale derived from the
+ * current workout (2026-12-19). A whole ride starting at 0:00 picks the
+ * smallest minute step that divides its length and stays within
+ * MAX_TIME_TICKS labels (`0:00 5:00 … 30:00` for a 30-minute plan, `0:00 10:00
+ * … 50:00` for 50 minutes); anything else (a rolling window anchored at now,
+ * a span that is not whole minutes, a length without a fitting step) falls
+ * back to the six even splits.
+ */
+export function liveTimeAxisSplits(scaleMin: number, scaleMax: number): number[] {
+  const span = scaleMax - scaleMin;
+  if (!Number.isFinite(span) || span <= 0) return [scaleMin];
+  if (scaleMin > 0) return timeAxisSplits(scaleMin, scaleMax);
+  const spanSeconds = Math.abs(span - Math.round(span)) < 1e-6 ? Math.round(span) : span;
+  if (spanSeconds % 60 !== 0) return timeAxisSplits(scaleMin, scaleMax);
+  const minutes = spanSeconds / 60;
+  if (minutes < 2) return timeAxisSplits(scaleMin, scaleMax);
+  for (const stepS of MINUTE_TICK_STEPS_S) {
+    const stepMin = stepS / 60;
+    if (stepMin > minutes) break;
+    if (minutes % stepMin !== 0) continue;
+    const count = minutes / stepMin + 1;
+    if (count < 2 || count > MAX_TIME_TICKS) continue;
+    const splits: number[] = [];
+    for (let minute = 0; minute <= minutes; minute += stepMin) splits.push(minute * 60);
+    return splits;
+  }
+  return timeAxisSplits(scaleMin, scaleMax);
 }
 
 function finiteOrNull(value: number | null | undefined): number | null {
@@ -266,11 +322,49 @@ export function zoneFillColour(zone: string): string {
   return token === undefined ? "transparent" : cssToken(token, "transparent");
 }
 
+/** The rolling window's length for a workout: its full length when shorter than the 10:00 window. */
+export function rollingWindowS(totalMs: number | null | undefined): number {
+  const totalS = Math.max(1, Math.round((finiteOrNull(totalMs) ?? 0) / 1000));
+  return Math.min(ROLLING_WINDOW_S, totalS);
+}
+
+/** A window length as the selector prints it: whole minutes as `N min`, else `m:ss`. */
+export function windowLabel(seconds: number): string {
+  const value = Math.max(1, Math.round(seconds));
+  return value % 60 === 0 ? `${value / 60} min` : formatDuration(value * 1000);
+}
+
+/** The two windows of the live graph's switch, derived from the current workout. */
+export interface LiveWindowOptions {
+  readonly rollingLabel: string;
+  readonly wholeLabel: string;
+  /** False when the workout fits in the rolling window: one window, no switch. */
+  readonly canWindow: boolean;
+}
+
+/**
+ * The selector's two labels and whether it exists at all, derived from the
+ * current workout (operator report 2026-12-19: "Der Zeit-Selektor zeigt immer
+ * '10 min' und folgt nicht dem aktuellen Workout"): the rolling window is
+ * min(10 min, workout) and the whole-ride option carries the workout's own
+ * length (`50 min`, `30 min`); a workout of 10 minutes or less has a single
+ * window and no switch.
+ */
+export function liveGraphWindowOptions(totalMs: number | null | undefined): LiveWindowOptions {
+  const totalS = Math.max(1, Math.round((finiteOrNull(totalMs) ?? 0) / 1000));
+  return {
+    rollingLabel: windowLabel(rollingWindowS(totalMs)),
+    wholeLabel: windowLabel(totalS),
+    canWindow: totalS > ROLLING_WINDOW_S
+  };
+}
+
 /**
  * The visible x-range of the plot in seconds (LIVE-02).
- *   - `10min`: 10:00 ending at the newest sample — `27:30 – 37:30` on a ride
- *     at 37:30 (live-02-window.md); before the tenth minute the axis holds
- *     the fixed 10:00 span from 0:00 so it never grows from empty.
+ *   - `10min`: the rolling window ending at the newest sample — `27:30 – 37:30`
+ *     on a ride at 37:30 (live-02-window.md); before the window is full the
+ *     axis holds the fixed span from 0:00 so it never grows from empty. The
+ *     span is min(10 min, workout) — derived from the current workout.
  *   - `whole`: 0:00 to the plan's end (or now, if the ride ran past it).
  */
 export function liveGraphRange(time: {
@@ -281,12 +375,29 @@ export function liveGraphRange(time: {
   const totalS = Math.max(1, (finiteOrNull(time.totalMs) ?? 0) / 1000);
   const elapsedS = Math.max(0, (finiteOrNull(time.elapsedMs) ?? 0) / 1000);
   if (time.mode === "10min") {
-    if (elapsedS >= ROLLING_WINDOW_S) {
-      return { minS: elapsedS - ROLLING_WINDOW_S, maxS: elapsedS };
+    const windowS = rollingWindowS(time.totalMs);
+    if (elapsedS >= windowS) {
+      return { minS: elapsedS - windowS, maxS: elapsedS };
     }
-    return { minS: 0, maxS: ROLLING_WINDOW_S };
+    return { minS: 0, maxS: windowS };
   }
   return { minS: 0, maxS: Math.max(totalS, elapsedS) };
+}
+
+/**
+ * Where the current position stands on the visible x range, in percent of the
+ * plot width (0 … 100); null when the elapsed time lies outside the range.
+ */
+export function playheadPercent(
+  elapsedMs: number | null | undefined,
+  range: GraphTimeRange
+): number | null {
+  const elapsed = finiteOrNull(elapsedMs);
+  if (elapsed === null) return null;
+  if (!(range.maxS > range.minS)) return null;
+  const elapsedS = elapsed / 1000;
+  if (elapsedS < range.minS || elapsedS > range.maxS) return null;
+  return ((elapsedS - range.minS) / (range.maxS - range.minS)) * 100;
 }
 
 /** The window span line of the chart panel: `WHOLE RIDE · 0:00 – 50:00`. */
@@ -337,13 +448,20 @@ export interface LiveGraphScene {
  * Build the uPlot options and aligned data of the live graph.
  *
  * Data columns follow the series order: x, one column per zone run (the
- * plan fill), the plan target line (dashed), actual power (solid), heart rate
- * (solid). At a block boundary the shared x grid carries the boundary time
- * (where the previous target still holds) and the boundary + 0.001 s (where
- * the next block's target takes over), so the target steps and the fill
- * changes only at a zone boundary.
+ * plan fill), actual power (solid), heart rate (solid). At a block boundary
+ * the shared x grid carries the boundary time (where the previous plan block
+ * still holds) and the boundary + 0.001 s (where the next block's target takes
+ * over), so the zone fill changes only at a zone boundary.
+ *
+ * `height` is the plot's canvas height: the wide live screen hands the measured
+ * height of its plot box (filling the window, 2026-12-19); RIDE_GRAPH_HEIGHT is
+ * the default (340 px).
  */
-export function liveGraphScene(input: LiveGraphInput, width: number): LiveGraphScene {
+export function liveGraphScene(
+  input: LiveGraphInput,
+  width: number,
+  height: number = RIDE_GRAPH_HEIGHT
+): LiveGraphScene {
   const segments = input.plan.filter((segment) => segment.tEndMs > segment.tStartMs);
   const runs = planRuns(segments);
   const range = liveGraphRange({
@@ -384,13 +502,6 @@ export function liveGraphScene(input: LiveGraphInput, width: number): LiveGraphS
 
   // First match wins: at a shared boundary time the previous block still holds
   // (the step's top plateau); the next block takes over at boundary + 1 ms.
-  const planValueAt = (xMs: number): number | null => {
-    for (const segment of segments) {
-      if (xMs >= segment.tStartMs && xMs <= segment.tEndMs) return segment.targetW;
-    }
-    return null;
-  };
-
   const runValueAt = (run: PlanRun, xMs: number): number | null => {
     if (xMs < run.tStartMs || xMs > run.tEndMs) return null;
     for (const segment of run.segments) {
@@ -401,7 +512,6 @@ export function liveGraphScene(input: LiveGraphInput, width: number): LiveGraphS
 
   const columns: Array<Array<number | null>> = [];
   for (const run of runs) columns.push(xsMs.map((xMs) => runValueAt(run, xMs)));
-  columns.push(xsMs.map((xMs) => planValueAt(xMs)));
   columns.push(xsMs.map((xMs) => finiteOrNull(sampleAt.get(xMs)?.powerW)));
   columns.push(xsMs.map((xMs) => finiteOrNull(sampleAt.get(xMs)?.heartRateBpm)));
 
@@ -419,14 +529,6 @@ export function liveGraphScene(input: LiveGraphInput, width: number): LiveGraphS
       points: { show: false }
     });
   }
-  series.push({
-    label: t("screens.workout.wide.planLabel"),
-    scale: "power",
-    stroke: theme.target,
-    width: 2,
-    dash: [6, 4],
-    points: { show: false }
-  });
   series.push({
     label: t("screens.summary.graph.powerAxis"),
     scale: "power",
@@ -458,7 +560,7 @@ export function liveGraphScene(input: LiveGraphInput, width: number): LiveGraphS
       grid: { show: false },
       ticks: { show: true, stroke: theme.axis, width: 1 },
       border: { show: true, stroke: theme.axis },
-      splits: (_self, _axisIdx, scaleMin, scaleMax) => timeAxisSplits(scaleMin, scaleMax),
+      splits: (_self, _axisIdx, scaleMin, scaleMax) => liveTimeAxisSplits(scaleMin, scaleMax),
       values: (_self, splits) => splits.map((value) => formatDuration(value * 1000))
     },
     {
@@ -490,7 +592,7 @@ export function liveGraphScene(input: LiveGraphInput, width: number): LiveGraphS
 
   const options: PlotOptions = {
     width: Math.max(1, Math.floor(width)),
-    height: RIDE_GRAPH_HEIGHT,
+    height: Math.max(1, Math.floor(height)),
     // A right gutter for the rotated `Heart rate (bpm)` title (uPlot draws the
     // right axis title inside the canvas, flush with its right edge).
     padding: [8, 12, 0, 0],
@@ -724,6 +826,9 @@ export class RideGraph extends SbElement {
   #plotResize: ResizeObserver | null = null;
   #signature: string | null = null;
   #range: GraphTimeRange = { minS: 0, maxS: 1 };
+  #plotHeight = RIDE_GRAPH_HEIGHT;
+  #playhead: HTMLDivElement | null = null;
+  #observedSize = "";
 
   constructor() {
     super();
@@ -844,11 +949,24 @@ export class RideGraph extends SbElement {
     if (whole) {
       this.removeAttribute("data-rail");
       this.removeAttribute("data-mode");
+      this.removeAttribute("data-window");
     } else {
+      // The selector's two windows come from the current workout: the whole-ride
+      // option prints its length and a workout inside the rolling window has no
+      // switch at all (2026-12-19).
+      const windows = liveGraphWindowOptions(this.#totalMs);
+      const mode: GraphWindowMode = windows.canWindow ? this.#mode : "whole";
       this.setAttribute("data-rail", this.#railState);
-      this.setAttribute("data-mode", this.#mode);
+      this.setAttribute("data-mode", mode);
+      this.setAttribute("data-window", windows.canWindow ? "on" : "off");
 
-      const tenActive = this.#mode === "10min";
+      parts.btn10.textContent = windows.rollingLabel;
+      parts.btnWhole.textContent = windows.wholeLabel;
+      parts.btn10.hidden = !windows.canWindow;
+      parts.btnWhole.hidden = !windows.canWindow;
+      parts.switchHost.hidden = !windows.canWindow;
+
+      const tenActive = mode === "10min";
       parts.btn10.setAttribute("aria-pressed", tenActive ? "true" : "false");
       parts.btnWhole.setAttribute("aria-pressed", tenActive ? "false" : "true");
       parts.btn10.classList.toggle("sb-ride-graph__window-button-active", tenActive);
@@ -875,19 +993,33 @@ export class RideGraph extends SbElement {
 
     const width =
       parts.plot.clientWidth > 0 ? Math.floor(parts.plot.clientWidth) : RIDE_GRAPH_FALLBACK_WIDTH;
+    // The live variant fills the height of its box (the wide L03 screen fills
+    // the window, 2026-12-19); RIDE_GRAPH_HEIGHT is its floor and the
+    // happy-dom fallback. Summary and detail keep their fixed heights.
+    const measuredHeight = Math.floor(parts.plot.clientHeight);
+    const height = detail
+      ? DETAIL_GRAPH_HEIGHT
+      : summary
+        ? RIDE_GRAPH_HEIGHT
+        : Math.max(RIDE_GRAPH_HEIGHT, measuredHeight > 0 ? measuredHeight : RIDE_GRAPH_HEIGHT);
+    this.#plotHeight = height;
+    this.#observedSize = `${width}x${parts.plot.clientHeight}`;
+    const windows = liveGraphWindowOptions(this.#totalMs);
+    const mode: GraphWindowMode = whole || !windows.canWindow ? "whole" : this.#mode;
     const scene = detail
       ? detailGraphScene({ samples: this.#samples, totalMs: this.#totalMs }, width)
       : summary
         ? summaryGraphScene({ samples: this.#samples, totalMs: this.#totalMs }, width)
         : liveGraphScene(
             {
-              mode: this.#mode,
+              mode,
               samples: this.#samples,
               plan: this.#plan,
               elapsedMs: this.#elapsedMs,
               totalMs: this.#totalMs
             },
-            width
+            width,
+            height
           );
 
     // The visible x-range moves with every sample (the 10-minute window ends at
@@ -920,15 +1052,41 @@ export class RideGraph extends SbElement {
       this.#plot = createPlot(parts.plot, options, scene.data);
       this.#signature = signature;
       this.observeResize(parts.plot);
+      this.syncPlayhead(scene.range);
       return;
     }
-    this.#plot.setSize(options.width ?? width, this.plotHeight);
+    this.#plot.setSize(options.width ?? width, this.#plotHeight);
     this.#plot.setData(scene.data);
+    this.syncPlayhead(scene.range);
   }
 
-  /** The canvas height of the current variant (340 live/summary, 520 detail). */
-  private get plotHeight(): number {
-    return this.#variant === "detail" ? DETAIL_GRAPH_HEIGHT : RIDE_GRAPH_HEIGHT;
+  /**
+   * The playhead of the live graph: a 2 px line with a knob at the current
+   * elapsed time, mounted inside uPlot's own plot box (`.u-over`, positioned
+   * absolutely over the plot area). Outside the visible range — or in a
+   * whole-ride variant — there is no marker and no DOM node.
+   */
+  private syncPlayhead(range: GraphTimeRange): void {
+    const plot = this.#parts?.plot ?? null;
+    const percent = this.#variant === "live" ? playheadPercent(this.#elapsedMs, range) : null;
+    if (this.#playhead !== null) {
+      this.#playhead.remove();
+      this.#playhead = null;
+    }
+    if (percent === null) {
+      this.removeAttribute("data-playhead");
+      return;
+    }
+    const clamped = Math.min(100, Math.max(0, percent));
+    this.setAttribute("data-playhead", String(Math.round(clamped)));
+    const over = plot === null ? null : plot.querySelector<HTMLElement>(".u-over");
+    if (over === null) return;
+    const playhead = document.createElement("div");
+    playhead.className = "sb-ride-graph__playhead";
+    playhead.setAttribute("aria-hidden", "true");
+    playhead.style.setProperty("left", `${clamped}%`);
+    over.append(playhead);
+    this.#playhead = playhead;
   }
 
   disconnectedCallback(): void {
@@ -938,10 +1096,14 @@ export class RideGraph extends SbElement {
   private observeResize(target: HTMLElement): void {
     if (typeof ResizeObserver === "undefined") return;
     this.#plotResize = new ResizeObserver(() => {
-      const width = target.clientWidth;
-      if (width > 0 && this.#plot !== null) {
-        this.#plot.setSize(Math.floor(width), this.plotHeight);
-      }
+      const width = Math.floor(target.clientWidth);
+      const height = Math.floor(target.clientHeight);
+      if (width <= 0) return;
+      const size = `${width}x${height}`;
+      if (size === this.#observedSize) return;
+      // The canvas height follows the plot box (the wide screen fills the
+      // window), so a resize re-renders with the new width and height.
+      this.requestRender();
     });
     this.#plotResize.observe(target);
   }
@@ -955,6 +1117,8 @@ export class RideGraph extends SbElement {
       this.#plot.destroy();
       this.#plot = null;
     }
+    this.#playhead = null;
+    this.#observedSize = "";
     this.#signature = null;
   }
 
@@ -975,13 +1139,11 @@ export class RideGraph extends SbElement {
     btn10.type = "button";
     btn10.className = "sb-ride-graph__window-button";
     btn10.setAttribute("data-mode", "10min");
-    btn10.textContent = t("screens.workout.wide.window10");
 
     const btnWhole = document.createElement("button");
     btnWhole.type = "button";
     btnWhole.className = "sb-ride-graph__window-button";
     btnWhole.setAttribute("data-mode", "whole");
-    btnWhole.textContent = t("screens.workout.wide.windowWhole");
 
     switchHost.append(btn10, btnWhole);
     band.append(rail, switchHost);

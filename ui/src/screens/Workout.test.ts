@@ -1870,11 +1870,17 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect(panel?.querySelector(".sb-chart-panel__meta")?.textContent).toBe(
       "WHOLE RIDE · 00:00 – 50:00"
     );
-    expect(panel?.querySelector(".sb-chart-panel__axis-unit")?.textContent).toBe("Power (W)");
+    // The `Power (W)` caption above the plot is gone (operator report 2026-12-19);
+    // the vertical axis titles stay on the plot itself.
+    const axisUnit = panel?.querySelector<HTMLElement>(".sb-chart-panel__axis-unit");
+    expect(axisUnit?.hidden).toBe(true);
+    expect(axisUnit?.textContent).toBe("");
     expect(panel?.querySelector("sb-ride-graph")).not.toBeNull();
     const overview = screen.querySelector(".sb-screen-workout__wide-overview");
     expect(overview?.querySelectorAll(".sb-overview-strip__item")).toHaveLength(7);
     expect(overview?.querySelector(".sb-overview-strip__cursor")).not.toBeNull();
+    // The overview strip carries no minute scale — only the block labels.
+    expect(overview?.textContent ?? "").not.toMatch(/\d+:\d{2}/);
 
     // The bottom bar carries the one mode switch and the Next | Pause bar.
     expect(screen.querySelectorAll("sb-segmented-control")).toHaveLength(1);
@@ -1984,6 +1990,8 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect(wideGraph(screen).mode).toBe("10min");
     expect(panelMeta()).toBe("10 MIN · 27:30 – 37:30");
     expect(own).toEqual([{ name: WORKOUT_ACTIONS.window, mode: "10min" }]);
+    // The selector's options are derived from the current workout (50:00).
+    expect(wideGraph(screen).querySelector('[data-mode="whole"]')?.textContent).toBe("50 min");
 
     click(wideGraph(screen).querySelector('[data-mode="whole"]'));
     await flush();

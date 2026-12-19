@@ -21,8 +21,9 @@
 //   - the workout route renders L03 Ride full screen (UI-20): the RideTopbar,
 //     the 360 | 984 stats + chart columns, the ChartPanel(Wide) with the live
 //     RideGraph, the 56 px reserved notice rail (no dialog on the laptop,
-//     NTC-02), the 10 min | Whole ride switch, the DSN-14 laptop paused card
-//     and the NFR-27 box stability across the rail states.
+//     NTC-02), the window switch (derived from the current workout), the playhead,
+//     the full-height chart, the DSN-14 laptop paused card and the NFR-27 box
+//     stability across the rail states.
 //
 // The six-width route gate also runs in e2e/smoke.spec.ts. The harness sits
 // outside ui/src, so the token lint does not scan it — it still carries no
@@ -497,8 +498,19 @@ test("workout at 1440 px renders L03 Ride full screen: topbar, stats column, cha
   await expect(page.locator("sb-chart-panel")).toHaveAttribute("data-bp", "wide");
   await expect(page.locator(".sb-chart-panel__label")).toHaveText("Live ride graph");
   await expect(page.locator(".sb-chart-panel__meta")).toHaveText("WHOLE RIDE · 00:00 – 50:00");
-  await expect(page.locator(".sb-chart-panel__axis-unit")).toHaveText("Power (W)");
+  // The `Power (W)` caption above the plot is gone (operator report 2026-12-19).
+  await expect(page.locator(".sb-chart-panel__axis-unit")).toBeHidden();
   expect(await page.locator("sb-ride-graph canvas").count()).toBeGreaterThan(0);
+  // The live graph fills the window height (only the upper half was used before).
+  const plotHeight = await page
+    .locator(".sb-ride-graph__plot")
+    .evaluate((element) => Math.round(element.getBoundingClientRect().height));
+  expect(plotHeight).toBeGreaterThanOrEqual(480);
+  // The playhead marks the current position (37:30 on the 50:00 plan = 75 %).
+  await expect(page.locator("sb-ride-graph .sb-ride-graph__playhead")).toBeVisible();
+  await expect(page.locator("sb-ride-graph")).toHaveAttribute("data-playhead", "75");
+  // The selector's windows follow the current workout (50:00).
+  await expect(page.locator(".sb-ride-graph__window-button")).toHaveText(["10 min", "50 min"]);
   // The reserved notice rail: 56 px high, present with no notice (NFR-27).
   await expect(page.locator(".sb-ride-graph__band")).toBeVisible();
   const railHeight = await page

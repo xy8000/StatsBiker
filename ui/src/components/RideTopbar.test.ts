@@ -116,4 +116,11 @@ describe("RideTopbar stylesheet", () => {
     expect(css).toContain(".sb-ride-topbar [hidden]");
     expect(css).not.toContain("@media");
   });
+
+  it("centres the nested scale control on the bar's grid (operator report 2026-12-19)", () => {
+    const host = /\.sb-ride-topbar__scale\s*\{([^}]*)\}/.exec(css)?.[1] ?? "";
+    expect(host).toContain("display: flex");
+    expect(host).toContain("align-items: center");
+    expect(host).toContain("margin-inline-start: auto");
+  });
 });

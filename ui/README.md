@@ -1431,8 +1431,8 @@ emit the same `sb-action`s (`pause`, `resume`, `next`, `end`, `scaleDown`,
 |---|---|
 | `RideTopbar` (`<sb-ride-topbar>`, `ui/src/components/RideTopbar.ts`) | the laptop ride header: exit glyph button (`aria-label`, emits `sb-action { name: exit }` — never navigates itself), the workout name as the `h1`, the nested contract `ScaleStepper` (hidden on a free ride, WKT-29). No clock lives in the topbar (style-guide §19) |
 | stats column (`__wide-stats`, 360) | `StatPower` (64/700 power + the delta line `+15 W · effective FTP 225 W`), `StatTarget` (`TARGET · Z3 · ENFORCED IN ERG` / `20 % HOLD` over `writtenTargetW`, zone chip), `StatTrio` (HR · CADENCE · INTERVAL LEFT with `of 10:00`; free ride: RESISTANCE), `CurrentBlock` (name, `203 W · 90 % FTP`, 2 px progress). No target / block on a free ride |
-| chart column (`__wide-chart`, 984) | contract `ChartPanel` (`BP = wide`, label `Live ride graph`, meta = the window span line, axis unit `Power (W)`) wrapping `<sb-ride-graph>`, then `OverviewStrip` under it. A free ride shows the neutral elapsed panel instead — no graph (WKT-26) |
-| `RideGraph` (`<sb-ride-graph>`, `ui/src/ride/RideGraph.ts`) | uPlot through `ui/src/ride/uplot.ts` only: **exactly two y axes** — left `Power (W)` from 0 W with horizontal gridlines (actual solid `series.power`, plan dashed `series.target`), right `Heart rate (bpm)` with ticks only and no gridlines; no third axis, cadence never plotted (LIVE-02, LIVE-10). The plan area is one fill series per contiguous same-zone run, tinted `--zone-zN-fill` (the zone token at 20 % over the surface, style-guide §13 rule 6) and broken exactly at zone boundaries (LIVE-03). The window switch is the two-state `10 min` \| `Whole ride` control in the band's right end; the screen owns the mode and the graph is stateless |
+| chart column (`__wide-chart`, 984) | contract `ChartPanel` (`BP = wide`, label `Live ride graph`, meta = the window span line; the `Power (W)` caption is hidden — the plot's own vertical axis titles carry the unit) wrapping `<sb-ride-graph>`, then `OverviewStrip` under it. The column and the card fill the window height (the plot's height is measured, 340 px floor). A free ride shows the neutral elapsed panel instead — no graph (WKT-26) |
+| `RideGraph` (`<sb-ride-graph>`, `ui/src/ride/RideGraph.ts`) | uPlot through `ui/src/ride/uplot.ts` only: **exactly two y axes** — left `Power (W)` from 0 W with horizontal gridlines (actual power solid), right `Heart rate (bpm)` with ticks only and no gridlines; no third axis, cadence never plotted (LIVE-02, LIVE-10). The plan area is one fill series per contiguous same-zone run, tinted `--zone-zN-fill` (the zone token at 20 % over the surface, style-guide §13 rule 6) and broken exactly at zone boundaries (LIVE-03); the white dashed target line was removed at the operator's request (2026-12-19, recorded departure from LIVE-03). The live playhead marks the current elapsed time inside uPlot's plot box (`.u-over`): a 2 px line with a knob, also at the right edge of the rolling window. The window switch at the band's right end is derived from the current workout: `min(10 min, workout)` vs the workout's own length (`10 min` \| `50 min`), and a workout within the rolling window has no switch at all. The whole-ride x axis is a round-minute scale capped at 7 ticks (`0:00 5:00 … 30:00` for a 30-minute plan, `0:00 10:00 … 50:00` for 50 minutes; `do not add too many`); a rolling window anchored at now, a span that is not whole minutes or one without a fitting step falls back to six even splits |
 | reserved notice rail | the chart's 56 px top band is reserved in every state and filled by the screen through `railSlot()` (`railSlot` / `ChartPanel.plotSlot` pattern — render() never clears it): one `Notice` row (standing notice first), an `N open` queue count and the two fixed slots Pause then Sim only while actionable; **no dialog on the laptop** (NTC-02). The band never changes height, so the stats column and the chart keep their boxes across the five rail states and the paused overlay (NFR-27) |
 | `ChartPanel` (`<sb-chart-panel>`, `ui/src/components/ChartPanel.ts`) | variant family `BP = compact \| medium \| wide` (`data-bp`), `label` / `meta` / `axis-unit` text lines with `""` hiding each, and the `plotSlot()` the calling screen mounts its chart into (contract note: no plot layer of its own) |
 | bottom bar (`__wide-bar`) | the one ERG\|SIM `SegmentedControl` (style-guide §20 rule 2) at the right end beside the two-slot bar: `Pause` (primary) leads at the left edge, `Next` beside it |
@@ -1448,9 +1448,19 @@ core computes each block's watts against the ride's effective FTP; a ramp's
 target is the endpoint mean) and the `CurrentBlock` line reads the same field
 (`203 W · 90 % FTP`, where `90 %` is `heightPermille / 10`, a display
 conversion of the DTO's own per-mille). The screen multiplies by no FTP
-(ADR-0006). The x axis draws six evenly spaced labels (`0:00 … 50:00` /
-`27:30 … 37:30`, live-02-window.md) and the heart-rate axis steps in whole
-bpm only.
+(ADR-0006). The x axis of the whole ride draws round-minute labels derived from
+the workout (capped at seven; the rolling window keeps six even splits,
+live-02-window.md) and the heart-rate axis steps in whole bpm only.
+
+Operator report 2026-12-19 (v0.1.3, live ride): the chart column and the live
+graph now fill the window height (the plot height is measured from its box,
+340 px floor, and re-measured on resize), the current state is marked by a
+playhead at the elapsed time, the white dashed target line is removed, the
+window switch derives its two labels from the running workout (no switch when
+the workout fits the rolling window), the `Power (W)` caption above the plot is
+hidden (the vertical axis titles stay and the overview strip gains no minute
+scale), and the nested scale control is centred on the topbar's grid
+(`ScaleStepper` block-level host, 4 px value-slot offset).
 
 Recorded conflicts / gaps (PR body): style-guide §21 (2026-12-06) still says
 "the whole workout is on screen, always … never a moving window" — LIVE-02
@@ -1473,9 +1483,11 @@ watts — was closed by the follow-up card below (`LiveGraphDto` on the read,
 
 Tests: `src/ride/RideGraph.test.ts` (two scales / two y axes, labels
 `Power (W)` and `Heart rate (bpm)`, left axis at 0, one fill series per zone
-run with the zone fill colour, fill/step at zone boundaries only, 10-minute and
-whole-ride x-ranges, six x splits, whole-bpm HR ticks, rail band in all five
-states, plot destroyed on disconnect), `src/components/ChartPanel.test.ts`,
+run with the zone fill colour, no dashed target line, fill/step at zone
+boundaries only, 10-minute and whole-ride x-ranges, round-minute x splits
+capped at seven, whole-bpm HR ticks, the playhead and its percent helper, the
+selector labels derived from the workout, rail band in all five states, plot
+destroyed on disconnect), `src/components/ChartPanel.test.ts`,
 `src/components/RideTopbar.test.ts`, the UI-20 groups in
 `src/screens/Workout.test.ts` (wide layout, rail at 0/1/2 notices, window
 switch, the DTO's graph series without a buffer, paused card, free ride),
