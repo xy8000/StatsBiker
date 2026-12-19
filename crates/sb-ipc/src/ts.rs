@@ -12,6 +12,7 @@
 
 use ts_rs::{Config, TS};
 
+use crate::{AthleteSettingsDto, EstimateMaxHrDto, HeartRateZoneDto, SaveMaxHrDto};
 use crate::{
     BlockDto, CapabilitiesDto, DeviceLineDto, ErrorDto, GraphPointDto, HistoryDto, HistoryQueryDto,
     HistoryRideDto, HistoryWorkoutDto, HomeDto, IntervalAvgDto, LibrarySlotDto, LiveGraphDto,
@@ -21,7 +22,11 @@ use crate::{
     SummaryIntervalDto, SweetSpotDto, SyncStateDto, TargetDto, TargetValueDto, WorkoutLibraryDto,
     WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
 };
-use crate::{ExportFormatDto, ExportPreviewDto, ExportResultDto, HrZoneTimeDto};
+use crate::{
+    DeleteRideResultDto, DuplicateCandidateDto, ExportFormatDto, ExportPreviewDto, ExportResultDto,
+    HrZoneTimeDto, MergeResultDto, MergeRidesDto, RetentionPolicyDto, RetentionPreviewDto,
+    RetentionStateDto,
+};
 
 /// Header of the generated file. No timestamp: the output is deterministic so
 /// regeneration produces no diff.
@@ -81,6 +86,17 @@ pub fn typescript() -> String {
         HistoryRideDto::decl(&cfg),
         HistoryWorkoutDto::decl(&cfg),
         HistoryDto::decl(&cfg),
+        HeartRateZoneDto::decl(&cfg),
+        AthleteSettingsDto::decl(&cfg),
+        SaveMaxHrDto::decl(&cfg),
+        EstimateMaxHrDto::decl(&cfg),
+        DuplicateCandidateDto::decl(&cfg),
+        MergeRidesDto::decl(&cfg),
+        MergeResultDto::decl(&cfg),
+        RetentionPolicyDto::decl(&cfg),
+        RetentionPreviewDto::decl(&cfg),
+        RetentionStateDto::decl(&cfg),
+        DeleteRideResultDto::decl(&cfg),
     ];
     let mut out = String::from(HEADER);
     out.push('\n');

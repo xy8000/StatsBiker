@@ -1,0 +1,49 @@
+{
+  "ftpW": 225,
+  "ftpIsDefault": false,
+  "startScalePercent": 100,
+  "effectiveFtpW": 225,
+  "controlMode": "erg",
+  "audioCountdown": true,
+  "audioWorkoutEnd": true,
+  "audioNotice": true,
+  "maxHrBpm": 185,
+  "maxHrSource": "measured",
+  "hrZones": [
+    {
+      "index": 1,
+      "lowPercent": 50,
+      "highPercent": 60,
+      "lowBpm": 93,
+      "highBpm": 111
+    },
+    {
+      "index": 2,
+      "lowPercent": 60,
+      "highPercent": 70,
+      "lowBpm": 111,
+      "highBpm": 130
+    },
+    {
+      "index": 3,
+      "lowPercent": 70,
+      "highPercent": 80,
+      "lowBpm": 130,
+      "highBpm": 148
+    },
+    {
+      "index": 4,
+      "lowPercent": 80,
+      "highPercent": 90,
+      "lowBpm": 148,
+      "highBpm": 167
+    },
+    {
+      "index": 5,
+      "lowPercent": 90,
+      "highPercent": 100,
+      "lowBpm": 167,
+      "highBpm": 185
+    }
+  ]
+}

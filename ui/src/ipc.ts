@@ -28,9 +28,18 @@ export type {
 } from "./ipc.generated";
 
 export type {
+  AthleteSettingsDto,
+  EstimateMaxHrDto,
+  HeartRateZoneDto,
+  SaveMaxHrDto,
+} from "./ipc.generated";
+
+export type {
   BlockDto,
   CapabilitiesDto,
+  DeleteRideResultDto,
   DeviceLineDto,
+  DuplicateCandidateDto,
   ErrorDto,
   GraphPointDto,
   HistoryDto,
@@ -43,6 +52,8 @@ export type {
   LiveGraphDto,
   LiveReadoutDto,
   LiveSampleDto,
+  MergeResultDto,
+  MergeRidesDto,
   NoticeDto,
   OverviewBlockDto,
   PairedDto,
@@ -52,6 +63,9 @@ export type {
   ProfileBlockDto,
   ProfileRepeatDto,
   RepeatControlDto,
+  RetentionPolicyDto,
+  RetentionPreviewDto,
+  RetentionStateDto,
   RideGraphDto,
   SaveSettingsDto,
   SessionStateDto,
