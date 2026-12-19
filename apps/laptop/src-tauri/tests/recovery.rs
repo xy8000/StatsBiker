@@ -136,9 +136,9 @@ fn a_crashed_ride_is_offered_on_restart_and_resumed_on_the_same_ride_id() {
         "recovered to the last committed sample"
     );
     assert_eq!(
-        stored.plan.as_ref().map(|plan| plan.checksum()),
+        stored.plan.as_ref().map(|plan| plan.plan_checksum),
         stored.header.plan_checksum,
-        "the stored plan and the header's plan checksum agree"
+        "the stored plan snapshot and the header's plan checksum agree"
     );
     assert_eq!(stored.gaps.len(), 1, "one restart gap");
     let gap = &stored.gaps[0];
