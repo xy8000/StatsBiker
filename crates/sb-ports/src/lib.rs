@@ -25,6 +25,7 @@ pub mod history;
 pub mod library;
 pub mod planned;
 pub mod remembered;
+pub mod retention;
 pub mod ride_log;
 pub mod settings;
 pub mod trainer;
@@ -43,12 +44,18 @@ pub use history::{
 pub use library::{LibraryLoad, LibrarySourcePort};
 pub use planned::{PlannedEntry, PlannedEntryPort};
 pub use remembered::{RememberedDevice, RememberedDevicesPort};
+pub use retention::{
+    DELETION_REASON_ATHLETE, DELETION_REASON_RETENTION, DeletionReason, RetentionPort,
+    RetentionPreview, RetentionPreviewQuery, RideDeletion,
+};
 pub use ride_log::{
     Committed, DeviceRole, EndedBy, Finalised, InterventionKind, RIDE_RECORD_SCHEMA_VERSION,
     RideDevice, RideGap, RideHeader, RideIntervention, RideLogPort, RideRecord, StartModeSource,
 };
 pub use sb_domain::Plan;
-pub use settings::{AthleteSettings, AudioCategories, ControlMode, SettingsPatch, SettingsPort};
+pub use settings::{
+    AthleteSettings, AudioCategories, ControlMode, RetentionPolicy, SettingsPatch, SettingsPort,
+};
 pub use trainer::{
     Ack, Capabilities, DiscoveredTrainer, MissingCharacteristic, MissingCharacteristics,
     READ_ONLY_TRAINER_REASON, SampleTick, TrainerPort,

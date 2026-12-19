@@ -87,6 +87,12 @@ pub enum AppError {
     /// store (DATA-07, BE-41): the same ride named as primary and duplicate.
     #[error("cannot merge a ride: {reason}")]
     MergeRefused { reason: &'static str },
+
+    /// An explicit delete was refused by the use case before reaching the
+    /// store (DATA-09, BE-42): a ride is deleted only after the explicit
+    /// confirmation (Q29 = a, NFR-15).
+    #[error("cannot delete the ride: {reason}")]
+    DeleteRefused { reason: &'static str },
 }
 
 impl AppError {
@@ -109,7 +115,8 @@ impl AppError {
             | AppError::UnfinishedRide(_)
             | AppError::NoUnfinishedRide
             | AppError::RideNotFound(_)
-            | AppError::MergeRefused { .. } => false,
+            | AppError::MergeRefused { .. }
+            | AppError::DeleteRefused { .. } => false,
         }
     }
 }

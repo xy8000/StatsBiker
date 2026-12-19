@@ -148,8 +148,8 @@ fn the_planned_list_tables_are_typed_strict_columns_and_no_json_blob() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 17,
-        "migrations 1 to 17 are recorded in user_version"
+        version, 18,
+        "migrations 1 to 18 are recorded in user_version"
     );
 
     let columns = [
@@ -283,14 +283,29 @@ fn opening_a_migration_10_database_adds_the_planned_list() {
         // BE-27 follow-up, BE-39 and BE-41: none of migrations 11 to 17 has
         // run.
         raw.execute_batch(
-            "DROP TABLE ride_merges; \
+            "DROP TRIGGER IF EXISTS ride_headers_no_delete; \
+             DROP TRIGGER IF EXISTS ride_devices_no_delete; \
+             DROP TRIGGER IF EXISTS ride_device_roles_no_delete; \
+             DROP TRIGGER IF EXISTS ride_interventions_no_delete; \
+             DROP TRIGGER IF EXISTS ride_samples_no_delete; \
+             DROP TRIGGER IF EXISTS ride_gaps_no_delete; \
+             DROP TRIGGER IF EXISTS ride_connection_log_no_delete; \
+             DROP TRIGGER IF EXISTS ride_finalisations_no_delete; \
+             DROP TRIGGER IF EXISTS ride_plans_no_delete; \
+             DROP TRIGGER IF EXISTS ride_plan_blocks_no_delete; \
+             DROP TRIGGER IF EXISTS ride_hr_zone_times_no_delete; \
+             DROP TRIGGER IF EXISTS ride_merges_no_delete; \
+             DROP TRIGGER IF EXISTS ride_headers_not_deleted_insert; \
+             DROP TABLE ride_merges; \
+             DROP TABLE ride_deletions; \
              DROP TABLE last_ridden; DROP TABLE planned_entries; \
              DROP TABLE ride_plan_blocks; DROP TABLE ride_plans; \
              DROP TABLE ride_hr_zone_times; \
              DROP TRIGGER ride_headers_max_hr_pair_insert; \
              ALTER TABLE ride_headers DROP COLUMN max_hr_source; \
              DROP TABLE ride_finalisations; \
-             ALTER TABLE ride_headers DROP COLUMN plan_checksum;",
+             ALTER TABLE ride_headers DROP COLUMN plan_checksum; \
+             ALTER TABLE settings DROP COLUMN retention_policy;",
         )
         .unwrap();
         raw.pragma_update(None, "user_version", 10).unwrap();
@@ -310,5 +325,5 @@ fn opening_a_migration_10_database_adds_the_planned_list() {
         .unwrap()
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 17);
+    assert_eq!(version, 18);
 }

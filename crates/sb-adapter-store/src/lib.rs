@@ -48,6 +48,7 @@ mod duplicates;
 mod history;
 mod planned;
 mod remembered;
+mod retention;
 mod ride;
 mod settings;
 mod templates;

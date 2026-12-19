@@ -33,7 +33,11 @@
 //! `ride_hr_zone_times` table (BE-39, ANA-12, Q35 = b), backfilling the rows
 //! for finalised rides whose header carries a max HR; migration 17 adds the
 //! insert-only `ride_merges` table behind duplicate detection and merge
-//! (BE-41, DATA-07, Q36 = b). Each is a new numbered
+//! (BE-41, DATA-07, Q36 = b); migration 18 adds the `settings.retention_policy`
+//! setting, the insert-only `ride_deletions` tombstone table and replaces every
+//! ride table's `no_delete` trigger with the tombstone-conditioned form of
+//! ADR-0004 as amended ("immutable while it exists; deletion only through the
+//! explicit confirmed path", BE-42, DATA-09, Q30 = a). Each is a new numbered
 //! `migrations/NNNN_*.sql` file plus an entry in [`MIGRATIONS`]. A shipped
 //! migration is never edited.
 //!
@@ -153,7 +157,17 @@ const MIGRATIONS: &[Migration] = &[
         sql: include_str!("../migrations/0017_ride_merges.sql"),
         backfill: None,
     },
+    Migration {
+        version: 18,
+        sql: include_str!("../migrations/0018_retention_and_ride_deletions.sql"),
+        backfill: None,
+    },
 ];
+
+/// The schema version this build migrates to (the newest entry of
+/// [`MIGRATIONS`]) — stored on the open store so a read can tell whether a
+/// table a later migration created exists yet (BE-42: the tombstone guard).
+pub(crate) const CURRENT_SCHEMA_VERSION: u32 = 18;
 
 /// The local store's database handle.
 ///
@@ -163,6 +177,11 @@ const MIGRATIONS: &[Migration] = &[
 /// [`RideLogPort`](sb_ports::RideLogPort) (BE-03).
 pub struct SqliteStore {
     conn: Connection,
+    /// The schema version the open store runs at, set once `migrate` has
+    /// brought the database to [`CURRENT_SCHEMA_VERSION`]. `0` while the
+    /// migrations run, so a backfill that reads a ride (migration 15/16)
+    /// never queries a table a later migration has not created yet.
+    schema_version: u32,
 }
 
 impl SqliteStore {
@@ -185,8 +204,17 @@ impl SqliteStore {
             .map_err(db_error)?;
         conn.pragma_update(None, "foreign_keys", "ON")
             .map_err(db_error)?;
-        let store = Self { conn };
+        let store = Self {
+            conn,
+            schema_version: 0,
+        };
         store.migrate()?;
+        // `migrate` brings the file to the newest migration (or refuses a
+        // newer schema), so from here on the store runs at the current schema.
+        let store = Self {
+            schema_version: CURRENT_SCHEMA_VERSION,
+            ..store
+        };
         Ok(store)
     }
 
@@ -202,6 +230,14 @@ impl SqliteStore {
 
     pub(crate) fn conn_mut(&mut self) -> &mut Connection {
         &mut self.conn
+    }
+
+    /// Whether the open store runs at a schema that carries `ride_deletions`
+    /// (migration 18, BE-42). False only while the migrations still run — the
+    /// migration 15 and 16 backfills read ride records through this store
+    /// before migration 18 has created the tombstone table.
+    pub(crate) fn has_ride_deletions(&self) -> bool {
+        self.schema_version >= CURRENT_SCHEMA_VERSION
     }
 
     /// Apply every migration newer than `PRAGMA user_version`, each in its own

@@ -37,6 +37,7 @@ pub mod notices;
 pub mod pairing;
 pub mod planned;
 pub mod recovery;
+pub mod retention;
 pub mod session;
 pub mod settings;
 pub mod signals;
@@ -66,10 +67,14 @@ pub use notices::{NoticeView, notice_body, notice_title};
 pub use pairing::{Paired, pair};
 pub use planned::{PlannedRow, planned_from, preselect_workout, record_last_ridden};
 pub use recovery::{RecoveredRide, recover_unfinished_ride};
+pub use retention::{
+    delete_ride, delete_ride_with_reason, retention_cutoff_epoch_ms, retention_preview,
+};
 pub use sb_ports::{
-    Capabilities, DuplicateCandidate, DuplicateReason, HistoryRange, HistoryRide, HistorySort,
-    HistoryWorkout, MergedSources, MissingCharacteristic, MissingCharacteristics,
-    READ_ONLY_TRAINER_REASON, RideMerge, RideSyncState,
+    Capabilities, DeletionReason, DuplicateCandidate, DuplicateReason, HistoryRange, HistoryRide,
+    HistorySort, HistoryWorkout, MergedSources, MissingCharacteristic, MissingCharacteristics,
+    READ_ONLY_TRAINER_REASON, RetentionPolicy, RetentionPreview, RideDeletion, RideMerge,
+    RideSyncState,
 };
 pub use session::{RideCore, RideSession, TargetWriteOutcome};
 pub use settings::Settings;

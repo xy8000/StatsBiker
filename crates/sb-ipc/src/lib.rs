@@ -16,8 +16,9 @@ use ts_rs::TS;
 
 use sb_app::{
     Capabilities, DuplicateCandidate, HistoryListing, HistoryRide, HistoryWorkout, LibraryListing,
-    LiveReadout, PlannedRow, PreRideView, READ_ONLY_TRAINER_REASON, RepeatControl, RideDetail,
-    RideMerge, RideSignal, SessionSnapshot, WorkoutLibrary, WorkoutRow,
+    LiveReadout, PlannedRow, PreRideView, READ_ONLY_TRAINER_REASON, RepeatControl, RetentionPolicy,
+    RetentionPreview, RideDeletion, RideDetail, RideMerge, RideSignal, SessionSnapshot,
+    WorkoutLibrary, WorkoutRow,
 };
 use sb_domain::{
     Block, DeviceRole, Plan, RideDevice, RideSummary, Target, TargetSpec, TemplatePart, Watt,
@@ -2117,5 +2118,50 @@ pub fn merge_result_dto(merge: &RideMerge) -> MergeResultDto {
         primary_ride_id: merge.merged_into.as_str().to_owned(),
         duplicate_ride_id: merge.ride_id.as_str().to_owned(),
         merged_at_epoch_ms: i64::try_from(merge.merged_at_ms).unwrap_or(i64::MAX),
+    }
+}
+
+/// The retention policy setting as the RC-07 wire word (BE-42, DATA-09,
+/// Q29 = a): `keepForever`, `months12` or `months6` — the same literal the
+/// settings table stores and `RetentionPolicyDto` serialises.
+pub fn retention_policy_dto(policy: RetentionPolicy) -> RetentionPolicyDto {
+    match policy {
+        RetentionPolicy::KeepForever => RetentionPolicyDto::KeepForever,
+        RetentionPolicy::Months12 => RetentionPolicyDto::Months12,
+        RetentionPolicy::Months6 => RetentionPolicyDto::Months6,
+    }
+}
+
+/// The consequence preview of `retention_preview(policy)` as the RC-07 wire
+/// type (BE-42, DATA-09): the policy plus the **count only** — never bytes
+/// (§6.6, design gap 6).
+pub fn retention_preview_dto(preview: &RetentionPreview) -> RetentionPreviewDto {
+    RetentionPreviewDto {
+        policy: retention_policy_dto(preview.policy),
+        ride_count: preview.ride_count(),
+    }
+}
+
+/// The stored retention state as the RC-07 wire type (BE-42, DATA-09,
+/// Q29 = a): the durable policy word (`Settings::load().retention_policy`)
+/// and the preview computed for it, so UI-31 renders both from one answer.
+pub fn retention_state_dto(
+    policy: RetentionPolicy,
+    preview: &RetentionPreview,
+) -> RetentionStateDto {
+    RetentionStateDto {
+        policy: retention_policy_dto(policy),
+        preview: retention_preview_dto(preview),
+    }
+}
+
+/// The answer of the confirmed `delete_ride` as the RC-07 wire type (BE-42,
+/// DATA-09, Q29 = a, Q30 = a): the ride id and the tombstone's
+/// `deleted_at_epoch_ms`. It never carries an export file — the delete path
+/// offers no export, zip or file.
+pub fn delete_ride_result_dto(deletion: &RideDeletion) -> DeleteRideResultDto {
+    DeleteRideResultDto {
+        ride_id: deletion.ride_id.as_str().to_owned(),
+        deleted_at_epoch_ms: i64::try_from(deletion.deleted_at_ms).unwrap_or(i64::MAX),
     }
 }

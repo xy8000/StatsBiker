@@ -79,9 +79,12 @@ const SELECT_CONNECTION_ENTRY: &str =
     "SELECT at_ms, kind, fields FROM ride_connection_log WHERE ride_id = ?1 ORDER BY id";
 
 /// The unfinished ride (BE-27): the newest header without a finalisation row.
+/// A tombstoned ride (BE-42) is never offered.
 const SELECT_UNFINISHED_RIDE: &str = "SELECT h.ride_id FROM ride_headers h \
      LEFT JOIN ride_finalisations f ON f.ride_id = h.ride_id \
-     WHERE f.ride_id IS NULL ORDER BY h.started_at_ms DESC, h.ride_id DESC LIMIT 1";
+     WHERE f.ride_id IS NULL \
+     AND NOT EXISTS (SELECT 1 FROM ride_deletions d WHERE d.ride_id = h.ride_id) \
+     ORDER BY h.started_at_ms DESC, h.ride_id DESC LIMIT 1";
 
 const INSERT_FINALISATION: &str = "INSERT INTO ride_finalisations (ride_id, ended_at_ms, \
      duration_ms, work_kj, avg_power_w, finalised_seq, content_hash, finalised_at_ms) \
@@ -1455,12 +1458,21 @@ impl RideLogPort for SqliteStore {
     }
 
     fn read_record(&self, ride: &RideId) -> Result<Option<RideRecord>, PortError> {
+        // A tombstoned ride is not stored any more (BE-42, DATA-09): detail
+        // and export read the record through here and must not resurrect it.
+        if self.ride_is_deleted(ride)? {
+            return Ok(None);
+        }
         self.read_record_variant(ride, true)
     }
 
     fn finalisation(&self, ride: &RideId) -> Result<Option<Finalised>, PortError> {
         // The finalisation index row is the one source that tells a finalised
         // ride from an unfinished or unknown one (BE-35): no intervention scan.
+        // A tombstoned ride has none (BE-42, DATA-09).
+        if self.ride_is_deleted(ride)? {
+            return Ok(None);
+        }
         read_finalisation(self.conn(), ride)
     }
 
@@ -1468,8 +1480,9 @@ impl RideLogPort for SqliteStore {
         // A repeat finalise answers the stored row (BE-32, DATA-02): the first
         // call wrote the finalisation index row and the ride record is
         // immutable after it, so a second call neither recomputes the row nor
-        // inserts a second one.
-        if let Some(stored) = read_finalisation(self.conn(), ride)? {
+        // inserts a second one. A deleted ride has no row and no record
+        // (BE-42), so a finalise after a delete is refused as not stored.
+        if let Some(stored) = self.finalisation(ride)? {
             return Ok(stored);
         }
         let record = self

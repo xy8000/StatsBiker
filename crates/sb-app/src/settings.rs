@@ -19,11 +19,17 @@
 //!   with its source (ANA-12, BE-30, BE-39): a measured value as typed, or
 //!   `220 − age` behind the explicit estimate action, always stored as
 //!   `estimated`. There is no default; a fresh store has no max HR.
+//! * **[`Settings::set_retention_policy`]** stores the durable retention
+//!   policy word (DATA-09, Q29 = a, BE-42): `keepForever` on a fresh store,
+//!   `months12` or `months6`. A setting, not an action — it deletes nothing
+//!   (NFR-15).
 
 use sb_domain::{
     MaxHr, SCALE_MAX_N, SCALE_MIN_N, SourcePriority, Watt, clamp_scale_n, estimate_max_hr,
 };
-use sb_ports::{AthleteSettings, AudioCategories, ControlMode, SettingsPatch, SettingsPort};
+use sb_ports::{
+    AthleteSettings, AudioCategories, ControlMode, RetentionPolicy, SettingsPatch, SettingsPort,
+};
 
 use crate::error::AppError;
 
@@ -121,6 +127,22 @@ impl<'a> Settings<'a> {
     pub fn set_max_hr(&mut self, max_hr: MaxHr) -> Result<AthleteSettings, AppError> {
         self.apply(&SettingsPatch {
             max_hr: Some(max_hr),
+            ..SettingsPatch::default()
+        })
+    }
+
+    /// Store the durable retention policy (DATA-09, Q29 = a, BE-42) in one
+    /// port transaction (NFR-33); every other stored setting keeps its value.
+    /// A setting, not an action: `months12` or `months6` deletes nothing
+    /// (NFR-15) — the eligible rides are counted by
+    /// [`crate::retention_preview`] and only an explicit confirmed
+    /// [`crate::delete_ride`] removes a ride.
+    pub fn set_retention_policy(
+        &mut self,
+        policy: RetentionPolicy,
+    ) -> Result<AthleteSettings, AppError> {
+        self.apply(&SettingsPatch {
+            retention_policy: Some(policy),
             ..SettingsPatch::default()
         })
     }

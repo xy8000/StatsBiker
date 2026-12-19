@@ -8,7 +8,8 @@ use rusqlite::Connection;
 use sb_adapter_store::{DATABASE_FILE_NAME, SqliteStore};
 use sb_domain::{MaxHr, MaxHrSource, Watt};
 use sb_ports::{
-    AthleteSettings, AudioCategories, ControlMode, PortError, SettingsPatch, SettingsPort,
+    AthleteSettings, AudioCategories, ControlMode, PortError, RetentionPolicy, SettingsPatch,
+    SettingsPort,
 };
 use sb_testkit::settings_port_contract;
 
@@ -48,6 +49,7 @@ fn full_patch() -> SettingsPatch {
             notice: false,
         }),
         max_hr: None,
+        retention_policy: Some(RetentionPolicy::Months12),
     }
 }
 
@@ -100,6 +102,11 @@ fn a_write_is_committed_before_it_returns_and_survives_reopening() {
                 notice: false,
             }
         );
+        assert_eq!(
+            saved.retention_policy,
+            RetentionPolicy::Months12,
+            "BE-42: the retention policy is written and committed with the rest"
+        );
 
         // NFR-33: the write is durable when `save` returns — an independent
         // connection reads the committed row immediately, before any close.
@@ -134,7 +141,7 @@ fn the_migration_runner_is_idempotent_on_an_already_migrated_file() {
             .unwrap();
     }
 
-    // Opening twice more sees user_version = 17 and applies no migration again.
+    // Opening twice more sees user_version = 18 and applies no migration again.
     for _ in 0..2 {
         let store = SqliteStore::open(&path).unwrap();
         let settings = store.load().unwrap();
@@ -147,8 +154,8 @@ fn the_migration_runner_is_idempotent_on_an_already_migrated_file() {
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
     assert_eq!(
-        version, 17,
-        "migrations 1 to 17 are recorded in user_version"
+        version, 18,
+        "migrations 1 to 18 are recorded in user_version"
     );
     let rows: i64 = raw
         .query_row("SELECT COUNT(*) FROM settings", [], |row| row.get(0))
@@ -287,6 +294,7 @@ fn the_settings_table_has_typed_columns_and_no_json_blob() {
         ("audio_notice", "INTEGER"),
         ("max_hr_bpm", "INTEGER"),
         ("max_hr_source", "TEXT"),
+        ("retention_policy", "TEXT"),
     ];
     assert_eq!(
         columns,
@@ -311,7 +319,7 @@ fn the_settings_table_has_typed_columns_and_no_json_blob() {
     let version: i64 = raw
         .query_row("PRAGMA user_version", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 17);
+    assert_eq!(version, 18);
 }
 
 #[test]

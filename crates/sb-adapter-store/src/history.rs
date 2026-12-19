@@ -32,6 +32,7 @@ const SELECT_HISTORY_NEWEST: &str = "SELECT h.ride_id, h.started_at_ms, p.workou
      WHERE (?1 IS NULL OR f.ended_at_ms >= ?1) \
      AND (?2 IS NULL OR p.workout_id = ?2) \
      AND NOT EXISTS (SELECT 1 FROM ride_merges m WHERE m.ride_id = f.ride_id) \
+     AND NOT EXISTS (SELECT 1 FROM ride_deletions d WHERE d.ride_id = f.ride_id) \
      ORDER BY h.started_at_ms DESC, h.ride_id DESC";
 
 const SELECT_HISTORY_OLDEST: &str = "SELECT h.ride_id, h.started_at_ms, p.workout_id, \
@@ -43,12 +44,14 @@ const SELECT_HISTORY_OLDEST: &str = "SELECT h.ride_id, h.started_at_ms, p.workou
      WHERE (?1 IS NULL OR f.ended_at_ms >= ?1) \
      AND (?2 IS NULL OR p.workout_id = ?2) \
      AND NOT EXISTS (SELECT 1 FROM ride_merges m WHERE m.ride_id = f.ride_id) \
+     AND NOT EXISTS (SELECT 1 FROM ride_deletions d WHERE d.ride_id = f.ride_id) \
      ORDER BY h.started_at_ms ASC, h.ride_id ASC";
 
 const SELECT_WORKOUTS: &str = "SELECT DISTINCT p.workout_id, p.workout_name \
      FROM ride_finalisations f \
      JOIN ride_plans p ON p.ride_id = f.ride_id \
      WHERE NOT EXISTS (SELECT 1 FROM ride_merges m WHERE m.ride_id = f.ride_id) \
+     AND NOT EXISTS (SELECT 1 FROM ride_deletions d WHERE d.ride_id = f.ride_id) \
      ORDER BY p.workout_name ASC, p.workout_id ASC";
 
 /// The duplicates merged into one primary, in merge order (then ride id) —

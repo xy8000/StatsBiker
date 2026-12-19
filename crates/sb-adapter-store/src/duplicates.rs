@@ -28,12 +28,14 @@ use crate::db::{SqliteStore, db_error};
 
 /// Every finalised ride that is not already merged under a primary, with the
 /// evidence the detection rule compares: start from the header, content hash
-/// from the finalisation index, raw sample row count from `ride_samples`.
+/// from the finalisation index, raw sample row count from `ride_samples`. A
+/// tombstoned ride (BE-42) is never a candidate.
 const SELECT_DUPLICATE_EVIDENCE: &str = "SELECT f.ride_id, h.started_at_ms, f.content_hash, \
      (SELECT COUNT(*) FROM ride_samples s WHERE s.ride_id = f.ride_id) \
      FROM ride_finalisations f \
      JOIN ride_headers h ON h.ride_id = f.ride_id \
      WHERE NOT EXISTS (SELECT 1 FROM ride_merges m WHERE m.ride_id = f.ride_id) \
+     AND NOT EXISTS (SELECT 1 FROM ride_deletions d WHERE d.ride_id = f.ride_id) \
      ORDER BY f.ride_id ASC";
 
 /// The recorded device ids of one ride, sorted ascending — the device-id set
