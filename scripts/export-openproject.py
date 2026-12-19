@@ -22,17 +22,22 @@ the §3 capability map, and no version — the document versions features, not
 containers, so a capability row carries the file's ``–`` sentinel for "no release"
 just like a withdrawn feature.
 
-    python3 scripts/export-openproject.py
+    python3 scripts/export-openproject.py            # write the CSV
+    python3 scripts/export-openproject.py --check    # fail if the committed CSV is stale
+    python3 scripts/export-openproject.py --self-test
 
 Exit codes: 0 on success, 1 when the document does not parse as expected (a
 capability without a Definition or missing from the §3 capability map, a map name
 that disagrees with its heading, a closed capability that still carries feature
 rows, a feature row outside a capability, a design feature without a block or
-without an acceptance test, or a block with no table row).
+without an acceptance test, or a block with no table row), or when --check finds
+docs/openproject/work-packages.csv differs from the regenerated rows.
 """
 from __future__ import annotations
 
+import argparse
 import csv
+import io
 import re
 import sys
 from pathlib import Path
@@ -79,13 +84,97 @@ CAP_MILESTONE = "–"
 DESIGN_CRITICAL = ("v0.1", "v0.2")
 
 
+# A feature description can open with a dated note in bold — the migration note
+# ``**Moved from CAP-05 to CAP-02 (2026-12-07).**`` — before the actual title
+# clause. It records where the row came from; it is not the Subject. Only a bold
+# lead whose inner text ends in a parenthesised date and a full stop is a note:
+# ``**Withdrawn 2026-12-12: ...**``, ``**What must be designed.**`` and a purely
+# bold title are part of the Subject and must stay untouched.
+NOTE_RE = re.compile(r"^\*\*[^*]*\(\d{4}-\d{2}-\d{2}\)\.\*\*\s*")
+# A trailing reference such as ``(DATA-13)`` belongs to the description's
+# references, not to the title of a row whose migration note was skipped.
+REF_RE = re.compile(r"\s*\((?:[A-Z]{2,4}-\d{2}|§[0-9.]+|NFR-\d{2})\)$")
+
+
 def short(text: str, limit: int = 95) -> str:
     """First clause of a feature description, for the Subject line."""
-    cleaned = re.sub(r"\*\*|`", "", text)
+    note = NOTE_RE.match(text)
+    cleaned = re.sub(r"\*\*|`", "", text[note.end() :] if note else text)
     head = cleaned.split(" — ")[0].split(". ")[0].strip()
+    if note:
+        # The real title follows the migration note: it also stops at the first
+        # colon, drops a trailing reference tag, and is kept whole — the tracker's
+        # titles for ANA-10/11/12 are longer than the 95-character truncation.
+        head = head.split(": ")[0].strip()
+        return REF_RE.sub("", head).strip()
     if len(head) <= limit:
         return head
     return head[:limit].rsplit(" ", 1)[0] + "…"
+
+
+def render_csv(rows: list[dict[str, str]]) -> str:
+    buffer = io.StringIO(newline="")
+    writer = csv.DictWriter(buffer, fieldnames=list(rows[0].keys()))
+    writer.writeheader()
+    writer.writerows(rows)
+    return buffer.getvalue()
+
+
+def self_test() -> int:
+    """Pin the Subject derivation: migration notes are skipped, nothing else moves."""
+    cases = [
+        # The migration note is not the title; a trailing (DATA-13) is not either.
+        (
+            "**Moved from CAP-05 to CAP-04 (2026-12-07).** Compute every zone and "
+            "normalised-power figure from the values stored **in the ride** (DATA-13) — "
+            "its own FTP snapshot and scaling — so a later FTP change cannot rewrite history.",
+            "Compute every zone and normalised-power figure from the values stored in the ride",
+        ),
+        (
+            "**Moved from CAP-05 to CAP-02 (2026-12-07).** Use a **seven-zone model** "
+            "based on `% FTP` in every zone view — **Z1** active recovery, **Z2** endurance.",
+            "Use a seven-zone model based on % FTP in every zone view",
+        ),
+        # The title stops at the colon and stays whole beyond the 95-char limit.
+        (
+            "**Moved from CAP-05 to CAP-07 (2026-12-07).** Derive **heart-rate zones always "
+            "from the athlete's maximum heart rate**, never from FTP and never from a ride: "
+            "**five zones** at **50–60 / 60–70 / 70–80 / 80–90 / 90–100 % of max HR**.",
+            "Derive heart-rate zones always from the athlete's maximum heart rate, never "
+            "from FTP and never from a ride",
+        ),
+        # Bold leads that are not dated notes keep their current Subject.
+        (
+            "**Withdrawn 2026-12-12: the metric picker.** There is one ride layout.",
+            "Withdrawn 2026-12-12: the metric picker",
+        ),
+        (
+            "**What must be designed.** The device surfaces that decide what a peripheral is.",
+            "What must be designed",
+        ),
+        (
+            "**Ship a starter library** so the first run is not empty and the three-tap path works. "
+            "It fills the home screen.",
+            "Ship a starter library so the first run is not empty and the three-tap path works",
+        ),
+        # A colon in an ordinary description is part of the existing Subject.
+        (
+            "Run a **setup screen before any operating-system permission dialog**: it states "
+            "what the app is about to ask for and why it matters for a ride, then lists each permission.",
+            "Run a setup screen before any operating-system permission dialog: it states what the app is…",
+        ),
+        # Default truncation is unchanged for ordinary descriptions.
+        (
+            "Word " * 30 + "end.",
+            ("Word " * 30).strip()[:95].rsplit(" ", 1)[0] + "…",
+        ),
+    ]
+    for text, expected in cases:
+        got = short(text)
+        if got != expected:
+            raise AssertionError(f"short({text[:60]!r}) = {got!r}, expected {expected!r}")
+    print("export-openproject: self-test PASS")
+    return 0
 
 
 def design_blocks(source: str) -> dict[str, str]:
@@ -124,7 +213,15 @@ def design_titles(source: str) -> dict[str, str]:
     return titles
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
+    ap.add_argument("--check", action="store_true", help="do not write; fail if the CSV differs")
+    ap.add_argument("--self-test", action="store_true", help="run the built-in checks and exit")
+    args = ap.parse_args(argv)
+
+    if args.self_test:
+        return self_test()
+
     source = DOC.read_text(encoding="utf-8")
     caps: dict[str, str] = {}
     defs: dict[str, str] = {}
@@ -268,15 +365,31 @@ def main() -> int:
             }
         )
 
+    rendered = render_csv(rows)
+    relative = OUT.relative_to(ROOT)
+    if args.check:
+        if OUT.is_file():
+            with OUT.open("r", encoding="utf-8", newline="") as handle:
+                current = handle.read()
+        else:
+            current = ""
+        if current != rendered:
+            print(
+                f"STALE {relative}: does not match docs/requirements.md; "
+                "run python3 scripts/export-openproject.py",
+                file=sys.stderr,
+            )
+            return 1
+        print(f"OK {relative} matches docs/requirements.md")
+        return 0
+
     OUT.parent.mkdir(parents=True, exist_ok=True)
     with OUT.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(rows[0].keys()))
-        writer.writeheader()
-        writer.writerows(rows)
+        handle.write(rendered)
 
     print(
         f"{len(caps)} capabilities, {len(features)} features + {len(design_rows)} design features"
-        f" = {len(features) + len(design_rows)} feature rows -> {OUT.relative_to(ROOT)}"
+        f" = {len(features) + len(design_rows)} feature rows -> {relative}"
     )
     return 0
 
