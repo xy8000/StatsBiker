@@ -1623,6 +1623,12 @@ impl RideLogPort for SqliteStore {
         }))
     }
 
+    fn finalisation(&self, ride: &RideId) -> Result<Option<Finalised>, PortError> {
+        // The finalisation index row is the one source that tells a finalised
+        // ride from an unfinished or unknown one (BE-35): no intervention scan.
+        read_finalisation(self.conn(), ride)
+    }
+
     fn finalise(&mut self, ride: &RideId) -> Result<Finalised, PortError> {
         // A repeat finalise answers the stored row (BE-32, DATA-02): the first
         // call wrote the finalisation index row and the ride record is

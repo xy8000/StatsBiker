@@ -76,6 +76,12 @@ pub enum AppError {
     /// as a fresh start (BE-27).
     #[error("there is no unfinished ride")]
     NoUnfinishedRide,
+
+    /// A ride-detail read named a ride that is not stored or carries no
+    /// finalisation row (DATA-04, BE-35): an unknown and an unfinished ride
+    /// get the same non-retryable answer, never a half summary.
+    #[error("no finalised ride with id {0}")]
+    RideNotFound(String),
 }
 
 impl AppError {
@@ -96,7 +102,8 @@ impl AppError {
             | AppError::FreeRideHasNoPlan(_)
             | AppError::NotAFreeRide
             | AppError::UnfinishedRide(_)
-            | AppError::NoUnfinishedRide => false,
+            | AppError::NoUnfinishedRide
+            | AppError::RideNotFound(_) => false,
         }
     }
 }
