@@ -11,7 +11,7 @@
       "syncState": "localOnly",
       "freeRide": false,
       "hasPlan": true,
-      "mergedFrom": []
+      "mergedFrom": ["ride-0b0e"]
     },
     {
       "rideId": "ride-0b0e",

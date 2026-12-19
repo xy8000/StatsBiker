@@ -11,7 +11,11 @@
 //     `Clear filters`, which clears both controls;
 //   - the row's context action opens the action sheet, `Delete…` asks for the
 //     explicit confirmation with `export in the ride detail first`, Cancel
-//     deletes nothing and the confirmation removes the row.
+//     deletes nothing and the confirmation removes the row;
+//   - the wide L12 History table (UI-26) at 1440 px: the six columns, the
+//     merged row marker naming both sources, the sort chip toggle, the
+//     hidden-until-narrowed `Clear filters`, the selected row, `↑/↓` + Enter
+//     keyboard navigation and the row click opening the `detail` route.
 
 import { expect, test, type Page } from "@playwright/test";
 import { assertRouteAtSixWidths, collectLayoutViolations } from "./layout";
@@ -154,6 +158,105 @@ test("the row action sheet and the delete confirmation", async ({ page }) => {
   await page.locator("sb-dialog-danger sb-button-primary").click();
   await expect(page.locator("sb-dialog-danger")).toHaveCount(0);
   await expect(screen.locator(".sb-screen-history__row")).toHaveCount(1);
+
+  const violations = await collectLayoutViolations(page);
+  expect(violations).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+const WIDE = { width: 1440, height: 900 } as const;
+
+test("L12 History renders the wide table, merged row and filter row at 1440 px", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(WIDE);
+  await page.goto("/?route=history&fixture=default");
+
+  const screen = page.locator("sb-screen-history");
+  await expect(screen.locator(".sb-screen-history__wide-table")).toBeVisible();
+  await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("History");
+  await expect(page.locator("sb-laptop-shell .sb-screen-header__subtitle")).toHaveText(
+    "2 rides · local only"
+  );
+
+  // The filter row: range control, template chip, sort chip, hidden Clear.
+  await expect(screen.locator("sb-segmented-control")).toHaveAttribute("data-mode", "erg");
+  await expect(screen.locator(".sb-screen-history__chip-label")).toHaveText("ALL TEMPLATES");
+  await expect(screen.locator(".sb-screen-history__sort-chip")).toHaveText("SORT: NEWEST");
+  await expect(screen.locator(".sb-screen-history__clear")).toBeHidden();
+
+  // The six named columns and the 56 px rows.
+  await expect(
+    screen.locator(".sb-screen-history__wide-table thead th:not([aria-hidden])")
+  ).toHaveText(["DATE", "WORKOUT", "DURATION", "AVG W", "WORK", "SYNC"]);
+  const rows = screen.locator(".sb-screen-history__wide-row");
+  await expect(rows).toHaveCount(2);
+  const rowBox = await rows.first().boundingBox();
+  if (rowBox === null) throw new Error("wide history row has no box");
+  expect(Math.round(rowBox.height)).toBe(56);
+
+  // The first row is selected and carries the merged marker naming both
+  // sources (`merged from <primary> + <duplicate>`); no duplicate dialog.
+  const first = rows.first();
+  await expect(first).toHaveAttribute("data-selected", "true");
+  await expect(first.locator("td[data-column='date']")).toHaveText(/^\d{2} [A-Z][a-z]{2} \d{4}$/);
+  await expect(first.locator(".sb-screen-history__merged")).toContainText("merged from ride-7f3a + ride-0b0e");
+  await expect(screen.locator("sb-dialog-danger, sb-dialog-shell, dialog")).toHaveCount(0);
+
+  // The plan-less ride prints `—` and N.A. in its columns.
+  const second = rows.nth(1);
+  await expect(second.locator("td[data-column='workout']")).toHaveText("—");
+  await expect(second.locator("td[data-column='avgPower']")).toHaveText("N.A.");
+  await expect(second.locator("td[data-column='work']")).toHaveText("N.A.");
+
+  // Sort chip toggles newest ↔ oldest.
+  await screen.locator(".sb-screen-history__sort-chip").click();
+  await expect(screen.locator(".sb-screen-history__sort-chip")).toHaveText("SORT: OLDEST");
+  await expect(screen.locator(".sb-screen-history__sort-chip")).toHaveAttribute("data-sort", "oldest");
+
+  // The template chip narrows and brings up Clear filters; clearing resets
+  // both controls to All + every template.
+  await screen.locator(".sb-screen-history__chip").click();
+  await screen.locator(".sb-screen-history__template-option").nth(1).click();
+  await expect(screen.locator(".sb-screen-history__chip-label")).toHaveText("Sweet Spot 3 × 20");
+  await expect(screen.locator(".sb-screen-history__clear")).toBeVisible();
+  await expect(screen.locator("sb-segmented-control")).toHaveAttribute("data-mode", "erg");
+  await screen.locator(".sb-screen-history__clear").click();
+  await expect(screen.locator(".sb-screen-history__chip-label")).toHaveText("ALL TEMPLATES");
+  await expect(screen.locator(".sb-screen-history__clear")).toBeHidden();
+  await expect(screen.locator("sb-segmented-control")).toHaveAttribute("data-mode", "sim");
+
+  const violations = await collectLayoutViolations(page);
+  expect(violations).toEqual([]);
+  expect(errors).toEqual([]);
+
+  // The merged row opens the primary ride on the detail route.
+  await screen.locator(".sb-screen-history__wide-row").first().click();
+  await expect(page.locator("sb-app-shell")).toHaveAttribute("route", "detail");
+  await expect(page.locator("sb-screen-ride-detail")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("L12 History keyboard navigation moves the selected row and Enter opens it", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(WIDE);
+  await page.goto("/?route=history&fixture=default");
+  const screen = page.locator("sb-screen-history");
+  const rows = screen.locator(".sb-screen-history__wide-row");
+  await expect(rows).toHaveCount(2);
+
+  await rows.first().focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(rows.nth(1)).toHaveAttribute("data-selected", "true");
+  await expect(rows.first()).toHaveAttribute("data-selected", "false");
+  await page.keyboard.press("ArrowUp");
+  await expect(rows.first()).toHaveAttribute("data-selected", "true");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("sb-app-shell")).toHaveAttribute("route", "detail");
+  await expect(page.locator("sb-screen-ride-detail")).toBeVisible();
 
   const violations = await collectLayoutViolations(page);
   expect(violations).toEqual([]);

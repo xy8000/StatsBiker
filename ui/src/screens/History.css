@@ -42,16 +42,14 @@
   display: none;
 }
 
-/* Wide (≥ 1200 px) is L12 History — UI-26 fills it. Until then the route
- * keeps the empty body the UI-24 placeholder drew. */
+/* Wide (≥ 1200 px) is L12 History (UI-26): the laptop table inside the
+ * LaptopShell content slot. The filter strip and the six-column table sit in
+ * one 1152-wide column (responsive.md R2 cap); the geometry lives in the
+ * wide block at the end of this file. */
 .sb-screen-history[data-layout="wide"] {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-}
-
-.sb-screen-history__wide-placeholder {
-  flex: 1 1 auto;
 }
 
 /* The header sits on the screen inset like the body below it. */
@@ -518,4 +516,251 @@
   color: var(--color-status-danger);
   text-align: center;
   overflow-wrap: anywhere;
+}
+
+/* ---- wide L12 History composition (UI-26) --------------------------------
+ * The wide block of the history route inside the LaptopShell content slot:
+ * one 1152 column (responsive.md R2 cap for the wide class) with the filter
+ * strip, the six-column table (40 px header band, 56 px rows, 1 px dividers,
+ * the selected row in a square 1 px brand outline) and the empty / error
+ * states. The column plan is the frame's 160 / 360 / 160 / 140 / 124 / 30 /
+ * 150 / 28 over 1152, set inline on the colgroup from History.ts.
+ *
+ * The filter strip draws 40 px controls at analysis density; the NFR-63 floor
+ * is 44 px, so the range control, the two chips and the text action keep
+ * --density-target-min (the UI-25 call on the phone, recorded again here).
+ */
+
+.sb-screen-history__wide-layout {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  inline-size: 100%;
+  max-inline-size: 1152px;
+  margin-inline: auto;
+  min-inline-size: 0;
+  padding-block: var(--space-4) var(--space-5);
+}
+
+.sb-screen-history[data-layout="wide"] .sb-screen-history__filters {
+  align-items: center;
+  justify-content: flex-start;
+  padding-inline: var(--space-4);
+}
+
+.sb-screen-history[data-layout="wide"] .sb-screen-history__filters > .sb-screen-history__range {
+  flex: 0 0 176px;
+  min-block-size: var(--density-target-min);
+}
+
+.sb-screen-history[data-layout="wide"] .sb-screen-history__range .sb-segmented-control__option {
+  min-block-size: var(--density-target-min);
+}
+
+.sb-screen-history[data-layout="wide"] .sb-screen-history__chip,
+.sb-screen-history[data-layout="wide"] .sb-screen-history__sort-chip {
+  min-block-size: var(--density-target-min);
+}
+
+/* The sort chip (cmp / interval-chip anatomy, the frame's `SORT: NEWEST`):
+ * 13/600 text.secondary on bg.raised with the 1 px border.subtle outline,
+ * toggling newest ↔ oldest (Q33 = a). */
+.sb-screen-history__sort-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: var(--density-control-height);
+  padding-inline: var(--space-2);
+  background-color: var(--color-bg-raised);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  text-align: start;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.sb-screen-history__wide-filters > .sb-screen-history__clear {
+  margin-inline-start: auto;
+}
+
+.sb-screen-history__wide-content {
+  min-inline-size: 0;
+}
+
+.sb-screen-history__wide-table {
+  inline-size: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  margin: 0;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-screen-history__wide-table thead th {
+  block-size: 40px;
+  box-sizing: border-box;
+  padding: 0;
+  background-color: var(--color-bg-subtle);
+  border-block-end: 1px solid var(--color-border-subtle);
+  color: var(--color-text-secondary);
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  text-align: start;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sb-screen-history__wide-row {
+  block-size: 56px;
+  cursor: pointer;
+}
+
+.sb-screen-history__wide-cell {
+  block-size: 56px;
+  box-sizing: border-box;
+  padding: 0;
+  vertical-align: middle;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+  text-align: start;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sb-screen-history__wide-table th[data-column="duration"],
+.sb-screen-history__wide-table td[data-column="duration"],
+.sb-screen-history__wide-table th[data-column="avgPower"],
+.sb-screen-history__wide-table td[data-column="avgPower"],
+.sb-screen-history__wide-table th[data-column="work"],
+.sb-screen-history__wide-table td[data-column="work"] {
+  text-align: end;
+}
+
+.sb-screen-history__wide-row:hover td {
+  background-color: var(--color-bg-subtle);
+}
+
+/* 1 px border.subtle dividers between rows (an inset shadow keeps every row
+ * box at the drawn 56 px). */
+.sb-screen-history__wide-row:not(:last-child) td {
+  box-shadow: inset 0 -1px 0 var(--color-border-subtle);
+}
+
+/* The selected row: 1152 x 56, no fill, 1 px inner accent.brand stroke,
+ * square corners (laptop-screens.md L12). */
+.sb-screen-history__wide-row[data-selected="true"] td {
+  box-shadow:
+    inset 0 1px 0 var(--color-accent-brand),
+    inset 0 -1px 0 var(--color-accent-brand);
+}
+
+.sb-screen-history__wide-row[data-selected="true"] td:first-child {
+  box-shadow:
+    inset 0 1px 0 var(--color-accent-brand),
+    inset 0 -1px 0 var(--color-accent-brand),
+    inset 1px 0 0 var(--color-accent-brand);
+}
+
+.sb-screen-history__wide-row[data-selected="true"] td:last-child {
+  box-shadow:
+    inset 0 1px 0 var(--color-accent-brand),
+    inset 0 -1px 0 var(--color-accent-brand),
+    inset -1px 0 0 var(--color-accent-brand);
+}
+
+.sb-screen-history__wide-table td[data-column="workout"] {
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.4667;
+}
+
+.sb-screen-history__wide-workout {
+  display: block;
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The merged-row marker (`merged from r-2432 + r-2431`) on its own line under
+ * the workout name: caption type in text.secondary (DATA-07, Q36 = b). Two
+ * lines fit the 56 px row and both sources stay readable at 1200 px; a long
+ * id list ellipsises on its own line instead of cutting the workout name. */
+.sb-screen-history__merged {
+  display: block;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sb-screen-history__wide-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+/* 6 px sync dot (L12 sync-cell keeps the dot round at every width). */
+.sb-screen-history__wide-sync-dot {
+  flex: 0 0 auto;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-text-secondary);
+}
+
+.sb-screen-history__wide-row[data-sync="synced"] .sb-screen-history__wide-sync-dot {
+  background-color: var(--color-status-success);
+}
+
+.sb-screen-history__wide-row[data-sync="notSynced"] .sb-screen-history__wide-sync-dot {
+  background-color: var(--color-status-warning);
+}
+
+.sb-screen-history__wide-sync-word {
+  min-inline-size: 0;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The trailing chevron: 20 px glyph, 8 px right inset (28 px cell). */
+.sb-screen-history__wide-chevron {
+  padding-inline-end: 8px;
+  font-size: var(--type-body);
+  font-weight: 400;
+  line-height: 1;
+  text-align: end;
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-history[data-layout="wide"] .sb-screen-history__empty,
+.sb-screen-history[data-layout="wide"] .sb-screen-history__error {
+  padding-block-start: var(--space-4);
 }

@@ -82,9 +82,30 @@ describe("history screen stylesheet (UI-25)", () => {
     );
   });
 
-  it(`${PATH} keeps the empty wide body for L12 History (UI-26)`, () => {
+  it(`${PATH} draws the wide L12 History table (UI-26)`, () => {
     const css = stripComments(readCss(PATH));
     expect(css).toContain('.sb-screen-history[data-layout="wide"]');
-    expect(css).toContain(".sb-screen-history__wide-placeholder");
+    expect(css).not.toContain(".sb-screen-history__wide-placeholder");
+    // One 1152 column with the L12 table geometry.
+    expect(css).toContain("max-inline-size: 1152px");
+    expect(css).toContain(".sb-screen-history__wide-table");
+    expect(css).toContain("table-layout: fixed");
+    expect(css).toMatch(/\.sb-screen-history__wide-table thead th\s*\{[^}]*block-size: 40px/);
+    expect(css).toMatch(/\.sb-screen-history__wide-cell\s*\{[^}]*block-size: 56px/);
+    // The selected row's square 1 px brand outline.
+    expect(css).toContain('.sb-screen-history__wide-row[data-selected="true"]');
+    expect(css).toContain("var(--color-accent-brand)");
+    // The sort chip and the analysis-density controls reach the 44 px floor.
+    expect(css).toMatch(/\.sb-screen-history__sort-chip\s*\{[^}]*min-block-size: var\(--density-control-height\)/);
+    expect(css).toMatch(
+      /\[data-layout="wide"\] \.sb-screen-history__sort-chip\s*\{[^}]*min-block-size: var\(--density-target-min\)/
+    );
+    expect(css).toMatch(
+      /\[data-layout="wide"\] \.sb-screen-history__filters > \.sb-screen-history__range\s*\{[^}]*min-block-size: var\(--density-target-min\)/
+    );
+    // The merged marker and the wide sync dot.
+    expect(css).toContain(".sb-screen-history__merged");
+    expect(css).toContain("inline-size: 6px");
+    expect(css).toContain('.sb-screen-history__wide-row[data-sync="synced"] .sb-screen-history__wide-sync-dot');
   });
 });

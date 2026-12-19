@@ -57,9 +57,16 @@
 // The date lines are formatted here without a locale formatter (PLT-19,
 // NFR-57): the month names come from the string catalogue.
 //
-// Wide (≥ 1200 px) is L12 History — UI-26 fills it; this card keeps the empty
-// wide body the UI-24 placeholder drew so the route keeps booting inside the
-// LaptopShell.
+// Wide (≥ 1200 px) is L12 History (UI-26): the same route and DTO drawn as
+// the laptop table inside the LaptopShell — the filter row (range control,
+// template chip, `SORT: NEWEST` chip toggling newest↔oldest per Q33 = a and
+// the hidden-until-narrowed `Clear filters`), the six-column table
+// `DATE / WORKOUT / DURATION / AVG W / WORK / SYNC` (40 px header band, 56 px
+// rows, 1 px dividers, the selected row in a square 1 px brand outline), the
+// empty and error states, `↑/↓` + Enter keyboard navigation and the row
+// click/Enter opening `detail` with the ride id. A merged row names both
+// sources (`merged from <primary> + <duplicate>`) and opens the primary ride;
+// Q36 = b draws no duplicate dialog.
 
 import "./History.css";
 import { DialogDanger } from "../components/DialogDanger";
@@ -79,7 +86,7 @@ import {
   type HistoryWorkoutDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
-import { formatDuration, formatKj } from "../lib/format";
+import { formatDuration, formatKj, formatWatts } from "../lib/format";
 import { SbTabBar } from "../lib/tabBar";
 import type { ScreenContext } from "./screen";
 
@@ -98,12 +105,44 @@ const SETTINGS_ACTION = "settings";
 const RANGE_30D = "30d";
 const RANGE_ALL = "all";
 const SORT_NEWEST = "newest";
+const SORT_OLDEST = "oldest";
 /** The segment the range control starts on (the drawn 13 History state). */
 const DEFAULT_RANGE = RANGE_30D;
 /** How long a press on a row is held before the action sheet opens. */
 const LONG_PRESS_MS = 500;
 
 type RangeWord = typeof RANGE_30D | typeof RANGE_ALL;
+type SortWord = typeof SORT_NEWEST | typeof SORT_OLDEST;
+
+/** One column of the L12 table (L12 History): six named columns + spacer + chevron. */
+interface WideColumn {
+  readonly key: string;
+  /** The frame's column plan over the 1152 table (responsive.md L12). */
+  readonly plan: number;
+  /** Catalogue key of the header label; null on the spacer / chevron columns. */
+  readonly labelKey: StringKey | null;
+}
+
+/**
+ * The L12 History column plan over the 1152-wide table: DATE 160, WORKOUT
+ * 360, DURATION 160, AVG W 140, WORK 124, a 30 px spacer, SYNC 150 and the
+ * 28 px chevron cell (20 px glyph + 8 px trailing inset) — responsive.md
+ * `L12 History`, 1440 frame. The colgroup widths are set inline from this
+ * plan (percentages of the table), like the wide L04 zone table.
+ */
+const WIDE_COLUMNS: readonly WideColumn[] = [
+  { key: "date", plan: 160, labelKey: "screens.history.wide.columns.date" },
+  { key: "workout", plan: 360, labelKey: "screens.history.wide.columns.workout" },
+  { key: "duration", plan: 160, labelKey: "screens.history.wide.columns.duration" },
+  { key: "avgPower", plan: 140, labelKey: "screens.history.wide.columns.avgPower" },
+  { key: "work", plan: 124, labelKey: "screens.history.wide.columns.work" },
+  { key: "spacer", plan: 30, labelKey: null },
+  { key: "sync", plan: 150, labelKey: "screens.history.wide.columns.sync" },
+  { key: "chevron", plan: 28, labelKey: null }
+];
+
+/** The 1152 px table width the column plan is drawn against. */
+const WIDE_TABLE_PLAN_PX = 1152;
 
 /** The twelve month entries of the catalogue, in calendar order (0 = January). */
 const MONTHS: readonly {
@@ -163,6 +202,43 @@ export function formatHistoryWhen(epochMs: number): string {
   return `${date.getDate()} ${month} · ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
 }
 
+/** The L12 DATE column: `02 Dec 2026` (day with leading zero, short month, year). */
+export function formatHistoryWideDate(epochMs: number): string {
+  const date = dateOf(epochMs);
+  if (date === null) return "";
+  const month = t(monthEntry(date.getMonth()).short);
+  return `${pad2(date.getDate())} ${month} ${date.getFullYear()}`;
+}
+
+/**
+ * The merged-row marker of a history row (DATA-07, Q36 = b): `merged from
+ * <primary> + <duplicate>…` — both sources are named, the primary first. An
+ * unmerged row returns "" (no marker).
+ */
+export function formatHistoryMergedMarker(ride: HistoryRideDto): string {
+  const merged = Array.isArray(ride.mergedFrom) ? ride.mergedFrom : [];
+  if (merged.length === 0) return "";
+  return `${t("screens.history.wide.mergedFrom")} ${[ride.rideId, ...merged].join(" + ")}`;
+}
+
+/**
+ * The L12 header subtitle: `<n> rides · all synced` when every ride is synced
+ * (the drawn `6 rides · all synced`), `<n> rides · local only` when the read
+ * is all local (v0.2's state), otherwise the plain count.
+ */
+export function formatHistorySubtitle(dto: HistoryDto): string {
+  const count = Number.isFinite(dto.matchedCount) ? Math.max(0, Math.round(dto.matchedCount)) : 0;
+  const rides = `${count} ${t(count === 1 ? "screens.history.wide.rideOne" : "screens.history.wide.rideOther")}`;
+  const states = Array.isArray(dto.rides) ? dto.rides.map((ride) => ride.syncState) : [];
+  if (states.length > 0 && states.every((state) => state === "synced")) {
+    return `${rides} · ${t("screens.history.wide.allSynced")}`;
+  }
+  if (states.length > 0 && states.every((state) => state === "localOnly")) {
+    return `${rides} · ${t("screens.history.sync.localOnly")}`;
+  }
+  return rides;
+}
+
 /** The month header line: `DECEMBER 2026`. */
 export function formatHistoryMonth(epochMs: number): string {
   const date = dateOf(epochMs);
@@ -220,16 +296,37 @@ interface HistoryParts {
   deleteError: HTMLParagraphElement;
 }
 
+/** The wide L12 History elements (UI-26) inside the LaptopShell content slot. */
+interface WideParts {
+  layout: HTMLDivElement;
+  filters: HTMLDivElement;
+  range: SegmentedControl;
+  chip: HTMLButtonElement;
+  chipLabel: HTMLSpanElement;
+  templateMenu: HTMLDivElement;
+  sortChip: HTMLButtonElement;
+  clear: HTMLButtonElement;
+  content: HTMLDivElement;
+  empty: EmptyState;
+  errorView: EmptyState;
+}
+
 export class ScreenHistory extends SbElement {
   #dto: HistoryDto | null = null;
   #error: ErrorDto | null = null;
   #parts: HistoryParts | null = null;
+  #wideParts: WideParts | null = null;
 
   // Filter state: kept in the screen across responses (Q33 = a).
   #range: RangeWord = DEFAULT_RANGE;
   #workoutId: string | null = null;
+  #sort: SortWord = SORT_NEWEST;
   #workouts: HistoryWorkoutDto[] = [];
   #menuOpen = false;
+  #selectedRideId: string | null = null;
+
+  /** The wide shell header writer (mount passes ScreenContext.setHeader). */
+  public setHeader: ((title: string, subtitle: string) => void) | null = null;
 
   // Row action sheet and the destructive confirmation.
   #sheetRideId: string | null = null;
@@ -283,6 +380,21 @@ export class ScreenHistory extends SbElement {
     return this.#workoutId;
   }
 
+  /** The query's sort word (`newest` default; the laptop chip toggles it). */
+  get sort(): SortWord {
+    return this.#sort;
+  }
+
+  /** The ride id the laptop table highlights, or null with no rows. */
+  get selectedRideId(): string | null {
+    return this.#selectedRideId;
+  }
+
+  /** True when the wide (laptop) composition is in force. */
+  get wideMode(): boolean {
+    return this.getAttribute("data-layout") === "wide";
+  }
+
   /** True while the template listbox is open. */
   get menuOpen(): boolean {
     return this.#menuOpen;
@@ -309,7 +421,7 @@ export class ScreenHistory extends SbElement {
     const query: HistoryQueryDto = {
       range: this.#range,
       workoutId: this.#workoutId,
-      sort: SORT_NEWEST
+      sort: this.#sort
     };
     rideHistory(query).then(
       (dto) => {
@@ -335,9 +447,7 @@ export class ScreenHistory extends SbElement {
   protected render(): void {
     this.classList.add("sb-screen-history");
     if (this.getAttribute("data-layout") === "wide") {
-      // Wide (≥ 1200 px) is L12 History — UI-26 fills it; until then the route
-      // keeps the empty body the UI-24 placeholder drew.
-      this.renderWidePlaceholder();
+      this.renderWide();
       return;
     }
     const parts = this.ensureParts();
@@ -367,11 +477,300 @@ export class ScreenHistory extends SbElement {
     this.renderBody(parts, dto);
   }
 
-  private renderWidePlaceholder(): void {
-    if (this.querySelector(".sb-screen-history__wide-placeholder") !== null) return;
-    const body = document.createElement("div");
-    body.className = "sb-screen-history__wide-placeholder";
-    this.replaceChildren(body);
+  // ---- wide L12 History composition (UI-26) --------------------------------
+
+  private renderWide(): void {
+    const wide = this.ensureWideParts();
+    if (wide.layout.parentElement !== this) this.replaceChildren(wide.layout);
+
+    const dto = this.#dto;
+    this.setHeader?.(
+      t("screens.history.title"),
+      dto === null ? "" : formatHistorySubtitle(dto)
+    );
+
+    if (this.#error !== null) {
+      wide.filters.hidden = true;
+      wide.content.hidden = true;
+      wide.empty.hidden = true;
+      wide.errorView.hidden = false;
+      wide.errorView.applyProps({
+        title: t("app.error.title"),
+        body: `${t("app.error.body")} (${this.#error.message})`,
+        actionLabel: t("app.error.retry"),
+        actionName: HISTORY_ACTIONS.retry
+      });
+      return;
+    }
+
+    wide.errorView.hidden = true;
+    if (dto === null) {
+      wide.filters.hidden = true;
+      wide.content.hidden = true;
+      wide.empty.hidden = true;
+      return;
+    }
+
+    wide.filters.hidden = false;
+    this.renderWideControls(wide);
+
+    if (dto.rides.length === 0) {
+      wide.content.hidden = true;
+      wide.content.replaceChildren();
+      wide.empty.hidden = false;
+      this.renderEmptyInto(wide.empty);
+      return;
+    }
+
+    wide.empty.hidden = true;
+    wide.content.hidden = false;
+    this.#selectedRideId = this.resolveWideSelection(dto.rides);
+    wide.content.replaceChildren(this.buildWideTable(dto.rides));
+  }
+
+  private renderWideControls(wide: WideParts): void {
+    wide.range.mode = this.#range === RANGE_30D ? "erg" : "sim";
+    wide.chipLabel.textContent = this.chipLabel();
+    wide.chip.setAttribute("aria-expanded", this.#menuOpen ? "true" : "false");
+    this.renderTemplateMenuInto(wide.templateMenu);
+    wide.sortChip.textContent = t(
+      this.#sort === SORT_NEWEST
+        ? "screens.history.wide.sortNewest"
+        : "screens.history.wide.sortOldest"
+    );
+    wide.sortChip.setAttribute("data-sort", this.#sort);
+    wide.clear.hidden = !this.narrowed;
+  }
+
+  private ensureWideParts(): WideParts {
+    if (this.#wideParts !== null) return this.#wideParts;
+
+    const layout = document.createElement("div");
+    layout.className = "sb-screen-history__wide-layout";
+
+    const filters = document.createElement("div");
+    filters.className = "sb-screen-history__filters sb-screen-history__wide-filters";
+
+    const range = document.createElement("sb-segmented-control") as SegmentedControl;
+    range.classList.add("sb-screen-history__range");
+    range.applyProps({
+      mode: DEFAULT_RANGE === RANGE_30D ? "erg" : "sim",
+      ergLabel: t("screens.history.filters.range30d"),
+      simLabel: t("screens.history.filters.rangeAll"),
+      action: HISTORY_ACTIONS.range,
+      label: t("screens.history.filters.range")
+    });
+
+    const template = document.createElement("div");
+    template.className = "sb-screen-history__template";
+
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "sb-screen-history__chip";
+    chip.setAttribute("aria-haspopup", "listbox");
+    chip.setAttribute("aria-expanded", "false");
+    chip.setAttribute("aria-label", t("screens.history.filters.template"));
+
+    const chipLabel = document.createElement("span");
+    chipLabel.className = "sb-screen-history__chip-label";
+    chipLabel.textContent = t("screens.history.filters.allTemplates");
+
+    const caret = document.createElement("span");
+    caret.className = "sb-screen-history__chip-caret";
+    caret.setAttribute("aria-hidden", "true");
+    caret.textContent = t("screens.history.filters.caret");
+    chip.append(chipLabel, caret);
+
+    const templateMenu = document.createElement("div");
+    templateMenu.className = "sb-screen-history__template-menu";
+    templateMenu.setAttribute("role", "listbox");
+    templateMenu.setAttribute("aria-label", t("screens.history.filters.template"));
+    templateMenu.hidden = true;
+    template.append(chip, templateMenu);
+
+    const sortChip = document.createElement("button");
+    sortChip.type = "button";
+    sortChip.className = "sb-screen-history__sort-chip";
+    sortChip.setAttribute("data-sort", SORT_NEWEST);
+    sortChip.textContent = t("screens.history.wide.sortNewest");
+
+    const clear = document.createElement("button");
+    clear.type = "button";
+    clear.className = "sb-screen-history__clear";
+    clear.setAttribute("data-role", "clear");
+    clear.textContent = t("screens.history.clearFilters");
+    clear.hidden = true;
+
+    filters.append(range, template, sortChip, clear);
+
+    const content = document.createElement("div");
+    content.className = "sb-screen-history__wide-content";
+
+    const empty = document.createElement("sb-empty-state") as EmptyState;
+    empty.classList.add("sb-screen-history__empty");
+    empty.hidden = true;
+
+    const errorView = document.createElement("sb-empty-state") as EmptyState;
+    errorView.classList.add("sb-screen-history__error");
+    errorView.hidden = true;
+
+    layout.append(filters, content, empty, errorView);
+    this.#wideParts = { layout, filters, range, chip, chipLabel, templateMenu, sortChip, clear, content, empty, errorView };
+    return this.#wideParts;
+  }
+
+  /** The selected row in the current rows: keep it while it exists, else the first row. */
+  private resolveWideSelection(rides: readonly HistoryRideDto[]): string | null {
+    const current = this.#selectedRideId;
+    if (current !== null && rides.some((ride) => ride.rideId === current)) return current;
+    return rides[0]?.rideId ?? null;
+  }
+
+  /** Move the selected row (and keyboard focus when the arrows asked for it). */
+  private selectWideRide(rideId: string, moveFocus: boolean): void {
+    this.#selectedRideId = rideId;
+    const rows = this.querySelectorAll<HTMLTableRowElement>(".sb-screen-history__wide-row");
+    for (const row of rows) {
+      const selected = row.getAttribute("data-ride-id") === rideId;
+      row.setAttribute("data-selected", selected ? "true" : "false");
+      if (selected && moveFocus) row.focus();
+    }
+  }
+
+  private openWideRide(rideId: string): void {
+    this.selectWideRide(rideId, false);
+    this.emit("sb-action", {
+      name: HISTORY_ACTIONS.openRide,
+      route: "detail",
+      rideId
+    });
+  }
+
+  private toggleSort(): void {
+    this.#sort = this.#sort === SORT_NEWEST ? SORT_OLDEST : SORT_NEWEST;
+    this.#menuOpen = false;
+    this.reload();
+    this.requestRender();
+  }
+
+  private buildWideTable(rides: readonly HistoryRideDto[]): HTMLTableElement {
+    const table = document.createElement("table");
+    table.className = "sb-screen-history__wide-table";
+    table.setAttribute("aria-label", t("screens.history.wide.tableLabel"));
+
+    const colgroup = document.createElement("colgroup");
+    for (const column of WIDE_COLUMNS) {
+      const col = document.createElement("col");
+      col.className = `sb-screen-history__wide-col-${column.key}`;
+      col.style.setProperty("width", `${(column.plan / WIDE_TABLE_PLAN_PX) * 100}%`);
+      colgroup.append(col);
+    }
+    table.append(colgroup);
+
+    const head = document.createElement("thead");
+    const headRow = document.createElement("tr");
+    for (const column of WIDE_COLUMNS) {
+      const th = document.createElement("th");
+      th.scope = "col";
+      th.setAttribute("data-column", column.key);
+      if (column.labelKey === null) {
+        th.setAttribute("aria-hidden", "true");
+      } else {
+        th.textContent = t(column.labelKey);
+      }
+      headRow.append(th);
+    }
+    head.append(headRow);
+    table.append(head);
+
+    const body = document.createElement("tbody");
+    const selected = this.resolveWideSelection(rides);
+    this.#selectedRideId = selected;
+    for (const ride of rides) {
+      const row = document.createElement("tr");
+      row.className = "sb-screen-history__wide-row";
+      row.setAttribute("tabindex", "0");
+      row.setAttribute("data-ride-id", ride.rideId);
+      row.setAttribute("data-sync", ride.syncState);
+      row.setAttribute("data-selected", ride.rideId === selected ? "true" : "false");
+
+      row.append(this.createWideTextCell("date", formatHistoryWideDate(ride.startedAtEpochMs)));
+      row.append(this.createWideWorkoutCell(ride));
+      row.append(this.createWideTextCell("duration", formatDuration(ride.durationMs)));
+      row.append(this.createWideTextCell("avgPower", formatWatts(ride.avgPowerW)));
+      row.append(this.createWideTextCell("work", formatKj(ride.workKj)));
+
+      const spacer = document.createElement("td");
+      spacer.className = "sb-screen-history__wide-cell sb-screen-history__wide-spacer";
+      spacer.setAttribute("data-column", "spacer");
+      spacer.setAttribute("aria-hidden", "true");
+      row.append(spacer);
+
+      row.append(this.createWideSyncCell(ride));
+
+      const chevron = document.createElement("td");
+      chevron.className = "sb-screen-history__wide-cell sb-screen-history__wide-chevron";
+      chevron.setAttribute("data-column", "chevron");
+      chevron.setAttribute("aria-hidden", "true");
+      chevron.textContent = t("screens.history.chevron");
+      row.append(chevron);
+
+      body.append(row);
+    }
+    table.append(body);
+    return table;
+  }
+
+  private createWideTextCell(
+    column: "date" | "duration" | "avgPower" | "work",
+    text: string
+  ): HTMLTableCellElement {
+    const cell = document.createElement("td");
+    cell.className = "sb-screen-history__wide-cell";
+    cell.setAttribute("data-column", column);
+    cell.textContent = text;
+    return cell;
+  }
+
+  private createWideWorkoutCell(ride: HistoryRideDto): HTMLTableCellElement {
+    const cell = document.createElement("td");
+    cell.className = "sb-screen-history__wide-cell";
+    cell.setAttribute("data-column", "workout");
+
+    const name = document.createElement("span");
+    name.className = "sb-screen-history__wide-workout";
+    name.textContent = ride.workoutName ?? t("screens.history.noWorkout");
+    cell.append(name);
+
+    const marker = formatHistoryMergedMarker(ride);
+    if (marker !== "") {
+      const merged = document.createElement("span");
+      merged.className = "sb-screen-history__merged";
+      merged.textContent = marker;
+      cell.append(merged);
+    }
+    return cell;
+  }
+
+  private createWideSyncCell(ride: HistoryRideDto): HTMLTableCellElement {
+    const cell = document.createElement("td");
+    cell.className = "sb-screen-history__wide-cell";
+    cell.setAttribute("data-column", "sync");
+
+    const wrap = document.createElement("span");
+    wrap.className = "sb-screen-history__wide-sync";
+
+    const dot = document.createElement("span");
+    dot.className = "sb-screen-history__wide-sync-dot";
+    dot.setAttribute("aria-hidden", "true");
+
+    const word = document.createElement("span");
+    word.className = "sb-screen-history__wide-sync-word";
+    word.textContent = historySyncWord(ride.syncState);
+
+    wrap.append(dot, word);
+    cell.append(wrap);
+    return cell;
   }
 
   private renderBody(parts: HistoryParts, dto: HistoryDto): void {
@@ -381,13 +780,13 @@ export class ScreenHistory extends SbElement {
 
     parts.chipLabel.textContent = this.chipLabel();
     parts.chip.setAttribute("aria-expanded", this.#menuOpen ? "true" : "false");
-    this.renderTemplateMenu(parts);
+    this.renderTemplateMenuInto(parts.templateMenu);
 
     if (dto.rides.length === 0) {
       parts.list.hidden = true;
       parts.list.replaceChildren();
       parts.empty.hidden = false;
-      this.renderEmpty(parts);
+      this.renderEmptyInto(parts.empty);
       return;
     }
 
@@ -396,18 +795,18 @@ export class ScreenHistory extends SbElement {
     parts.list.replaceChildren(...this.buildList(dto.rides));
   }
 
-  private renderEmpty(parts: HistoryParts): void {
+  private renderEmptyInto(empty: EmptyState): void {
     // `No rides yet` is the unfiltered read with nothing in it (`All`, every
     // template); every other empty answer is a filter hiding the rides.
     if (this.#range === RANGE_ALL && this.#workoutId === null) {
-      parts.empty.applyProps({
+      empty.applyProps({
         title: t("screens.history.empty.noRides.title"),
         body: t("screens.history.empty.noRides.body"),
         actionLabel: ""
       });
       return;
     }
-    parts.empty.applyProps({
+    empty.applyProps({
       title: t("screens.history.empty.noMatch.title"),
       body: t("screens.history.empty.noMatch.body"),
       actionLabel: t("screens.history.clearFilters"),
@@ -415,17 +814,17 @@ export class ScreenHistory extends SbElement {
     });
   }
 
-  private renderTemplateMenu(parts: HistoryParts): void {
-    parts.templateMenu.hidden = !this.#menuOpen;
+  private renderTemplateMenuInto(menu: HTMLDivElement): void {
+    menu.hidden = !this.#menuOpen;
     if (!this.#menuOpen) {
-      parts.templateMenu.replaceChildren();
+      menu.replaceChildren();
       return;
     }
     const all = this.createTemplateOption(null, t("screens.history.filters.allTemplates"));
     const options = this.#workouts.map((workout) =>
       this.createTemplateOption(workout.workoutId, workout.workoutName)
     );
-    parts.templateMenu.replaceChildren(all, ...options);
+    menu.replaceChildren(all, ...options);
   }
 
   private createTemplateOption(workoutId: string | null, label: string): HTMLButtonElement {
@@ -853,8 +1252,20 @@ export class ScreenHistory extends SbElement {
       return;
     }
 
+    if (target.closest(".sb-screen-history__sort-chip") !== null) {
+      this.toggleSort();
+      return;
+    }
+
     if (target.closest(".sb-screen-history__clear") !== null) {
       this.clearFilters();
+      return;
+    }
+
+    const wideRow = target.closest(".sb-screen-history__wide-row");
+    if (wideRow !== null) {
+      const rideId = wideRow.getAttribute("data-ride-id");
+      if (rideId !== null && rideId !== "") this.openWideRide(rideId);
       return;
     }
 
@@ -905,7 +1316,48 @@ export class ScreenHistory extends SbElement {
     }, LONG_PRESS_MS);
   };
 
+  /** `↑` / `↓` + Enter over the L12 table (UI-26): move the selected row, open it. */
+  private handleWideNavigation(event: KeyboardEvent): boolean {
+    const key = event.key;
+    if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Enter") return false;
+    if (this.querySelector(".sb-screen-history__wide-table") === null) return false;
+
+    const target = event.target as Element | null;
+    if (
+      target !== null &&
+      target !== (this as unknown as Element) &&
+      typeof target.closest === "function" &&
+      target.closest(".sb-screen-history__wide-filters") !== null
+    ) {
+      return false;
+    }
+
+    const rides = this.#dto?.rides ?? [];
+    const ids = rides.map((ride) => ride.rideId);
+    if (ids.length === 0) return false;
+    const currentId = this.resolveWideSelection(rides);
+    const currentIndex = Math.max(0, ids.indexOf(currentId ?? ""));
+
+    if (key === "Enter") {
+      if (currentId === null) return false;
+      event.preventDefault();
+      this.openWideRide(currentId);
+      return true;
+    }
+
+    const nextIndex =
+      key === "ArrowDown"
+        ? Math.min(currentIndex + 1, ids.length - 1)
+        : Math.max(currentIndex - 1, 0);
+    const nextId = ids[nextIndex];
+    if (nextId === undefined) return false;
+    event.preventDefault();
+    this.selectWideRide(nextId, true);
+    return true;
+  }
+
   private readonly onKeyDown = (event: KeyboardEvent): void => {
+    if (this.wideMode && this.handleWideNavigation(event)) return;
     if (event.key !== "Escape") return;
     if (this.#menuOpen) {
       this.#menuOpen = false;
@@ -966,28 +1418,15 @@ if (!customElements.get("sb-screen-history")) {
 // ---- screen module (the shell's screen registry entry) ---------------------
 
 let active: ScreenHistory | null = null;
-let activeWide: HTMLElement | null = null;
 
-/** Render the wide (laptop) placeholder body — L12 History is UI-26. */
-function mountWide(root: HTMLElement, ctx: ScreenContext): void {
-  const screen = document.createElement("sb-screen-history");
-  screen.className = "sb-screen sb-screen-history";
-  screen.setAttribute("data-route", ctx.route);
-  screen.setAttribute("data-layout", "wide");
-  root.replaceChildren(screen);
-  activeWide = screen;
-}
-
-/** Render the phone history list into the shell's screen host and read it. */
+/** Render the phone or the laptop L12 History block and read it. */
 export function mount(root: HTMLElement, ctx: ScreenContext): void {
-  if (ctx.wide === true) {
-    mountWide(root, ctx);
-    return;
-  }
+  const wide = ctx.wide === true;
   const screen = document.createElement("sb-screen-history") as ScreenHistory;
   screen.className = "sb-screen sb-screen-history";
   screen.setAttribute("data-route", ctx.route);
-  screen.setAttribute("data-layout", "compact");
+  screen.setAttribute("data-layout", wide ? "wide" : "compact");
+  screen.setHeader = wide ? (ctx.setHeader ?? null) : null;
   active = screen;
   root.replaceChildren(screen);
   screen.reload();
@@ -1005,9 +1444,5 @@ export function unmount(): void {
     active.destroy();
     active.remove();
     active = null;
-  }
-  if (activeWide !== null) {
-    activeWide.remove();
-    activeWide = null;
   }
 }

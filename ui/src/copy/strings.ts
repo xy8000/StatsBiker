@@ -785,6 +785,26 @@ export const strings = {
         body: "export in the ride detail first",
         primary: "Delete",
         secondary: "Cancel"
+      },
+      // L12 History, the laptop table (UI-26): the six columns of the frame,
+      // the sort chip (Q33 = a), the merged-row marker (Q36 = b, DATA-07) and
+      // the header subtitle (`6 rides · all synced`).
+      wide: {
+        rideOne: "ride",
+        rideOther: "rides",
+        allSynced: "all synced",
+        tableLabel: "Rides",
+        columns: {
+          date: "DATE",
+          workout: "WORKOUT",
+          duration: "DURATION",
+          avgPower: "AVG W",
+          work: "WORK",
+          sync: "SYNC"
+        },
+        sortNewest: "SORT: NEWEST",
+        sortOldest: "SORT: OLDEST",
+        mergedFrom: "merged from"
       }
     },
     // L11 Ride details (UI-27): the screen title of the `detail` route.
