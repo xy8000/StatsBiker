@@ -191,12 +191,6 @@ pub struct WorkoutTemplate {
     pub description: String,
     pub starter: bool,
     pub slot_minutes: Option<u16>,
-    /// §8.2's optional per-template reference FTP (`ftp_ref` in the native
-    /// file). Carried so a §8.2-conformant file loads instead of being
-    /// refused as an unknown field; v0.1 resolves `% FTP` against the
-    /// athlete's effective FTP only (WKT-16, WKT-19) and consults this value
-    /// nowhere.
-    pub ftp_ref: Option<Watt>,
     pub parts: Vec<TemplatePart>,
 }
 
@@ -215,18 +209,10 @@ impl WorkoutTemplate {
             description: description.into(),
             starter,
             slot_minutes,
-            ftp_ref: None,
             parts,
         };
         template.validate()?;
         Ok(template)
-    }
-
-    /// The same template carrying §8.2's optional reference FTP. No v0.1
-    /// calculation reads it (see [`WorkoutTemplate::ftp_ref`]).
-    pub fn with_ftp_ref(mut self, ftp_ref: Option<Watt>) -> Self {
-        self.ftp_ref = ftp_ref;
-        self
     }
 
     /// Validate the §8.2 rules this model can carry: a non-empty name, at
@@ -692,22 +678,6 @@ mod tests {
         );
         work.cadence_rpm = None;
         assert!(work.validate().is_ok(), "no cadence target is always valid");
-    }
-
-    #[test]
-    fn a_reference_ftp_rides_along_without_changing_the_plan() {
-        let template = simple_template();
-        assert_eq!(
-            template.ftp_ref, None,
-            "a template has no ftp_ref by default"
-        );
-        let with_ref = template.clone().with_ftp_ref(Some(Watt::new(280).unwrap()));
-        assert_eq!(with_ref.ftp_ref.map(Watt::value), Some(280));
-        assert_eq!(
-            with_ref.default_plan().unwrap(),
-            template.default_plan().unwrap(),
-            "v0.1 resolves % FTP against the athlete's FTP, never the template's"
-        );
     }
 
     #[test]
