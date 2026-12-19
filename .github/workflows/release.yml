@@ -57,7 +57,9 @@ name: release
 #
 # ── Scope ───────────────────────────────────────────────────────────────────
 # Linux laptop (x86_64) first: a tarball with the `statsbiker` binary (built
-# with `--features shell,ble`), README, licences and a sha256 checksum.
+# with `--features shell,ble,custom-protocol`, so the window embeds ui/dist
+# instead of loading the Vite dev server), README, licences and a sha256
+# checksum.
 # Windows and Android follow.
 
 on:
@@ -199,7 +201,7 @@ jobs:
     needs: version
     if: ${{ !cancelled() && (needs.version.result == 'success' || needs.version.result == 'skipped') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
     outputs:
@@ -236,11 +238,14 @@ jobs:
       # Same system libraries as the `shell` job of architecture.yml (webkit2gtk
       # 4.1, gtk3), plus libdbus for the BLE adapter that the release build
       # carries (`--features shell,ble`).
+      # patchelf and libgirepository1.0-dev are used by Tauri's AppImage
+      # bundler (linuxdeploy + its embedded GTK plugin); the rest are the
+      # Tauri v2 libraries.
       - name: System libraries for Tauri v2 (webkit2gtk 4.1) and BlueZ (btleplug)
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-            librsvg2-dev libssl-dev libdbus-1-dev pkg-config
+            librsvg2-dev libssl-dev libdbus-1-dev pkg-config patchelf libgirepository1.0-dev
 
       - uses: actions/setup-node@v4
         with:
@@ -267,8 +272,13 @@ jobs:
           fi
           echo "ui/dist carries version ${VERSION}"
 
-      - name: Build the laptop app in release mode (shell + BLE trainer)
-        run: cargo build --release --locked -p sb-shell-laptop --features shell,ble
+      # `custom-protocol` is what makes this a release build of the window:
+      # without the tauri feature `tauri::is_dev()` is true, the binary loads
+      # build.devUrl (http://localhost:5173) instead of the embedded ui/dist
+      # and opens a white window. `cargo tauri build` enables it itself; the
+      # plain-cargo release path has to name it.
+      - name: Build the laptop app in release mode (shell + BLE trainer, embedded UI)
+        run: cargo build --release --locked -p sb-shell-laptop --features shell,ble,custom-protocol
 
       - name: Package the runnable artifact
         env:
@@ -302,6 +312,61 @@ jobs:
             exit 1
           fi
           (cd dist && sha256sum -c "${name}.tar.gz.sha256")
+
+      # Tauri's bundle.active stays false in tauri.conf.json (pinned by
+      # scripts/check-desktop-build.py); the bundling config is passed with
+      # --config, which the Tauri v2 CLI merges over tauri.conf.json at build
+      # time (RFC 7396 JSON Merge Patch). `cargo tauri build` also enables
+      # tauri/custom-protocol itself, so the AppImage embeds ui/dist, and its
+      # Linux bundler downloads linuxdeploy at bundle time (ubuntu-latest has
+      # network). Output: <productName>_<version>_amd64.AppImage directly in
+      # target/release/bundle/appimage/ (its tools/ subdir holds linuxdeploy).
+      - name: Build the Linux AppImage (Tauri v2 bundler)
+        run: |
+          set -euo pipefail
+          cargo install --locked tauri-cli --version '^2'
+          cd apps/laptop/src-tauri
+          cargo tauri build \
+            --bundles appimage \
+            --features shell,ble \
+            --config '{"bundle":{"active":true,"targets":["appimage"]}}'
+
+      - name: Package the AppImage and its checksum
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          name="statsbiker-${VERSION}-linux-x86_64"
+          bundle_dir="target/release/bundle/appimage"
+          mapfile -t built < <(find "$bundle_dir" -maxdepth 1 -type f -name '*.AppImage')
+          if [ "${#built[@]}" -ne 1 ]; then
+            echo "::error::expected one AppImage in ${bundle_dir}, found ${#built[@]}: ${built[*]:-none}"
+            find "$bundle_dir" -maxdepth 2 -ls || true
+            exit 1
+          fi
+          echo "bundled AppImage: ${built[0]}"
+          mkdir -p dist
+          install -m 0755 "${built[0]}" "dist/${name}.AppImage"
+          (cd dist && sha256sum "${name}.AppImage" > "${name}.AppImage.sha256")
+          ls -l dist
+
+      # The AppImage runtime needs FUSE to mount itself; the runner has none,
+      # so --appimage-extract-and-run unpacks the tiny runtime's squashfs
+      # image to a temp dir and runs AppRun from there. --version is answered
+      # before any webview/GTK window exists.
+      - name: Verify the AppImage starts and reports the release version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          name="statsbiker-${VERSION}-linux-x86_64"
+          reported="$(./dist/${name}.AppImage --appimage-extract-and-run --version)"
+          echo "AppImage reports: ${reported}"
+          if ! printf '%s\n' "$reported" | grep -qx "StatsBiker ${VERSION}"; then
+            echo "::error::the AppImage reports '${reported}', the tag names v${VERSION}"
+            exit 1
+          fi
+          (cd dist && sha256sum -c "${name}.AppImage.sha256")
 
       - name: Release notes from the commits since the previous tag
         env:
@@ -341,7 +406,7 @@ jobs:
           name: release-notes
           path: notes
 
-      - name: Publish vX.Y.Z with the tarball, its checksum and the notes
+      - name: Publish vX.Y.Z with the tarball, AppImage, their checksums and the notes
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.build.outputs.tag }}
@@ -349,6 +414,7 @@ jobs:
           body_path: notes/release-notes.md
           files: |
             dist/*.tar.gz
+            dist/*.AppImage
             dist/*.sha256
           fail_on_unmatched_files: true
           generate_release_notes: false

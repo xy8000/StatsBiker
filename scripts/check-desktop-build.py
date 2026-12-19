@@ -20,6 +20,12 @@ the Vite config, the workflows and the docs as text and fails when:
   5. `ui/dist` becomes tracked in git, or the README stops documenting the
      Tauri CLI build, the `sim` dev loop, the one bundle path and the manual
      cold-start check (`01 Home`).
+  6. the plain-cargo build in `release.yml` drops the `custom-protocol`
+     feature. Tauri treats a build without it as *dev* (`tauri::is_dev()` =
+     `!cfg!(feature = "custom-protocol")`): the binary loads `build.devUrl`
+     (http://localhost:5173) instead of the embedded `ui/dist` and opens a
+     white window (v0.1.0). `cargo tauri build` enables it itself; the
+     plain-cargo release path does not.
 
     python3 scripts/check-desktop-build.py
     python3 scripts/check-desktop-build.py --self-test
@@ -44,6 +50,7 @@ VITE = ROOT / "ui" / "vite.config.ts"
 UI_PKG = ROOT / "ui" / "package.json"
 ARCH = ROOT / ".github" / "workflows" / "architecture.yml"
 CI = ROOT / ".github" / "workflows" / "ci.yml"
+RELEASE = ROOT / ".github" / "workflows" / "release.yml"
 README = ROOT / "README.md"
 UI_README = ROOT / "ui" / "README.md"
 GITIGNORE = ROOT / ".gitignore"
@@ -52,6 +59,7 @@ APP_IDENTIFIER = "de.lpeters3.statsbiker"
 FRONTEND_DIST = "../../../ui/dist"
 DEV_URL = "http://localhost:5173"
 DEV_PORT = "5173"
+CUSTOM_PROTOCOL = "custom-protocol"
 UI_DIR_REL = "../../../ui"
 
 
@@ -236,6 +244,57 @@ def check_workflows(arch: str, ci: str, errors: list[str]) -> None:
             )
 
 
+def cargo_build_features(text: str) -> list[tuple[str, list[str]]]:
+    """Return (line, features) for every plain `cargo build … sb-shell-laptop` line."""
+    found: list[tuple[str, list[str]]] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not re.search(r"\bcargo build\b", stripped) or "sb-shell-laptop" not in stripped:
+            continue
+        match = re.search(r"--features\s+([A-Za-z0-9_,-]+)", stripped)
+        features = match.group(1).split(",") if match else []
+        found.append((stripped, features))
+    return found
+
+
+def check_release(release: str, readme: str, errors: list[str]) -> None:
+    build = job_block(release, "build")
+    if build is None:
+        errors.append("release.yml: build job not found")
+    else:
+        builds = cargo_build_features(build)
+        if not builds:
+            errors.append(
+                "release.yml: build job has no plain `cargo build … -p sb-shell-laptop` line"
+            )
+        for line, features in builds:
+            if "shell" not in features or "ble" not in features:
+                errors.append(
+                    f"release.yml: `{line}` must build the window and the BLE trainer "
+                    "(`--features shell,ble,…`)"
+                )
+            if CUSTOM_PROTOCOL not in features:
+                errors.append(
+                    f"release.yml: `{line}` is missing {CUSTOM_PROTOCOL} — without it "
+                    "tauri::is_dev() is true, the binary loads build.devUrl "
+                    "(http://localhost:5173) instead of the embedded ui/dist and opens a "
+                    "white window"
+                )
+
+    docs = cargo_build_features(readme)
+    if not docs:
+        errors.append(
+            "README.md: the plain-cargo release build next to `cargo tauri build` is no "
+            "longer documented"
+        )
+    for line, features in docs:
+        if CUSTOM_PROTOCOL not in features:
+            errors.append(
+                f"README.md: `{line}` must pass {CUSTOM_PROTOCOL} — tauri::is_dev() would "
+                "load devUrl instead of the embedded ui/dist"
+            )
+
+
 def check_docs(readme: str, ui_readme: str, errors: list[str]) -> None:
     for needle in (
         "cargo tauri build",
@@ -247,6 +306,8 @@ def check_docs(readme: str, ui_readme: str, errors: list[str]) -> None:
         "target/release/sb-shell-laptop",
         "bundle.active",
         "npm ci && npm run build",
+        "custom-protocol",
+        "tauri::is_dev()",
     ):
         if needle not in readme:
             errors.append(f"README.md: does not document {needle!r}")
@@ -274,6 +335,7 @@ def check_all(sources: dict[str, Any]) -> list[str]:
     check_config(sources["conf"], errors)
     check_ui_toolchain(sources["vite"], sources["ui_pkg"], errors)
     check_workflows(sources["arch"], sources["ci"], errors)
+    check_release(sources["release"], sources["readme"], errors)
     check_docs(sources["readme"], sources["ui_readme"], errors)
     check_git(sources["gitignore"], sources["tracked_ui_dist"], errors)
     return errors
@@ -336,9 +398,18 @@ def valid_sources() -> dict[str, Any]:
             "      - run: npm ci\n"
             "      - run: npm run build\n"
         ),
+        "release": (
+            "jobs:\n"
+            "  build:\n"
+            "    steps:\n"
+            "      - run: cargo build --release --locked -p sb-shell-laptop "
+            "--features shell,ble,custom-protocol\n"
+        ),
         "readme": (
             "cargo tauri build\ncargo tauri dev --features sim\nfrontendDist\nui/dist\n"
             "01 Home\nL01\ntarget/release/sb-shell-laptop\nbundle.active\nnpm ci && npm run build\n"
+            "custom-protocol\ntauri::is_dev()\n"
+            "cargo build --release -p sb-shell-laptop --features shell,ble,custom-protocol\n"
         ),
         "ui_readme": (
             "cargo tauri build\ncargo tauri dev\nlocalhost:5173\nstrictPort\n"
@@ -452,6 +523,27 @@ def self_test() -> list[str]:
         lambda s: s.__setitem__("readme", s["readme"].replace("L01\n", "")),
         "L01",
     )
+    plant(
+        "release build without custom-protocol",
+        lambda s: s.__setitem__(
+            "release", s["release"].replace("shell,ble,custom-protocol", "shell,ble")
+        ),
+        "missing custom-protocol",
+    )
+    plant(
+        "README plain-cargo build without custom-protocol",
+        lambda s: s.__setitem__(
+            "readme", s["readme"].replace("shell,ble,custom-protocol", "shell,ble")
+        ),
+        "must pass custom-protocol",
+    )
+    plant(
+        "release build without the BLE trainer",
+        lambda s: s.__setitem__(
+            "release", s["release"].replace("shell,ble,custom-protocol", "shell,sim")
+        ),
+        "BLE trainer",
+    )
     return failures
 
 
@@ -471,11 +563,11 @@ def main(argv: list[str]) -> int:
                 print(f"FAIL  check-desktop-build --self-test: {failure}")
             return 1
         print(
-            "PASS  check-desktop-build --self-test: 18 planted faults caught, clean fixture accepted"
+            "PASS  check-desktop-build --self-test: 21 planted faults caught, clean fixture accepted"
         )
         return 0
 
-    for path in (CONF, VITE, UI_PKG, ARCH, CI, README, UI_README, GITIGNORE):
+    for path in (CONF, VITE, UI_PKG, ARCH, CI, RELEASE, README, UI_README, GITIGNORE):
         if not path.is_file():
             print(f"FAIL  check-desktop-build: missing {path.relative_to(ROOT)}")
             return 1
@@ -508,6 +600,7 @@ def main(argv: list[str]) -> int:
             "ui_pkg": ui_pkg,
             "arch": ARCH.read_text(encoding="utf-8"),
             "ci": CI.read_text(encoding="utf-8"),
+            "release": RELEASE.read_text(encoding="utf-8"),
             "readme": README.read_text(encoding="utf-8"),
             "ui_readme": UI_README.read_text(encoding="utf-8"),
             "gitignore": GITIGNORE.read_text(encoding="utf-8"),
