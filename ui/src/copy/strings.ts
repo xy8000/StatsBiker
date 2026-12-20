@@ -128,8 +128,8 @@ export const strings = {
     // ride composite — WorkoutProfile (UI-08; drawn by the frames but not yet
     // a contract master, Q17 = a): the rendered SVG's accessible name and the
     // repeat bracket's count prefix. Axis figures come from the formatting
-    // helpers (formatPercent, formatDuration), so the catalogue holds no
-    // numeric copy.
+    // helpers (formatWatts, formatDuration), so the catalogue holds no numeric
+    // copy.
     workoutProfile: {
       label: "Workout profile",
       repeatPrefix: "×"

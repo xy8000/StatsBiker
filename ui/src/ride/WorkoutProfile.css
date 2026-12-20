@@ -7,12 +7,15 @@
  * opacity per style-guide §13 rule 5) and the cadence line in
  * var(--series-cadence). This stylesheet only sizes the host and gives the
  * SVG text classes their type step: axis ticks and segment labels are
- * type.caption 11/400 (full mode only), the repeat count is type.label 12/600.
- * The thumbnail scene carries no text element at all (WKT-03/§8.3: no axes,
- * no legends, nothing below the 12 px floor).
+ * type.caption 11/400 (full mode only), the repeat count is type.label 12/600,
+ * and the 100 % FTP tick label already on the watts axis is highlighted in
+ * text.primary semibold. The thumbnail scene carries no text element at all
+ * (WKT-03/§8.3: no axes, no legends, nothing below the 12 px floor).
  *
  * Fluid width (NFR-63): the SVG scales with its viewBox, never a typed page
- * width; no media query lives in this stylesheet.
+ * width; no media query lives in this stylesheet. The full scene's viewBox is
+ * the measured host width in CSS pixels (one user unit = one CSS px), so the
+ * text steps above are the pixel sizes the athlete sees at every panel width.
  */
 
 .sb-workout-profile {
@@ -39,6 +42,13 @@
   /* An SVG text box carries only its glyph line (no inherited body line
    * box): line-height 1 keeps its layout box the height of the text. */
   line-height: 1;
+}
+
+/* The athlete's current FTP tick (100 % FTP, data-ftp="true" on the watts
+ * axis): the one y figure worth a second look — text.primary semibold. */
+.sb-workout-profile__axis-label-watts[data-ftp="true"] {
+  fill: var(--color-text-primary);
+  font-weight: 600;
 }
 
 .sb-workout-profile__repeat-count {

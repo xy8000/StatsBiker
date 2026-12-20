@@ -2,6 +2,15 @@
 
 **Status:** accepted (implements §8.3, WKT-04) · **Recorded:** 2026-12-17
 
+**Amended 2026-12-20 (operator revision of §8.3):** the full profile now draws
+the watts axis **only** — the `% FTP` tick column beside it is removed
+(*"die Wattzahl nur links. Die Prozentzahlen sind eigentlich egal."*), and the
+100 % FTP tick (the athlete's `ftpW`) is highlighted on the watts axis. The
+decision below stands: the watts axis is required and `WorkoutProfileDto.ftpW`
+labels it. The zero-FTP edge case changes accordingly: a zero/non-finite
+`ftpW` omits the y labels altogether, because there is no `% FTP` axis left to
+fall back to.
+
 ## Context
 
 §8.3's preview table says the **full profile** "Must show … power axis in W and

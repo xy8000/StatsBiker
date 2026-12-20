@@ -3,9 +3,10 @@
 // the frames draw it but no Penpot master exists yet, so it lives under
 // ui/src/ride/, not ui/src/components/.
 //
-// ONE pure function `render(profile, mode) -> scene` turns the read contract's
-// WorkoutProfileDto into an SVG string (WKT-05: every preview is generated at
-// runtime from the parsed model; no per-template image is stored or referenced):
+// ONE pure function `render(profile, mode, width?) -> scene` turns the read
+// contract's WorkoutProfileDto into an SVG string (WKT-05: every preview is
+// generated at runtime from the parsed model; no per-template image is stored
+// or referenced):
 //   - width is proportional to each block's `durationS`, height to its
 //     `heightPermille` (the core already converted absolute targets to
 //     per-mille of FTP, RC-01 — the renderer does no domain arithmetic);
@@ -22,16 +23,27 @@
 //   - the repeat bracket covers `blocks[firstIndex .. firstIndex + blockCount]`
 //     exactly as RC-01's ProfileRepeatDto spans it — no arithmetic and no
 //     between-segment special case;
-//   - mode `full` adds the time axis (block-boundary ticks and the labels that
-//     fit without touching), the `% FTP` axis in 25 % steps up to a 25 %-raster
-//     ceiling (100 % is always a tick; from `heightPermille`) with the watts
-//     tick axis beside it (ADR-0008: `round(permille × ftpW / 1000)` from the
-//     DTO's `ftpW`, the base FTP the heights were computed against — the
-//     renderer computes no target watts), the repeat count and the segment
-//     labels; there are no vertical boundary rules (v0.1.6 report: the bars'
-//     height and zone carry the intervals, full-height rules are noise); a
-//     zero/non-finite `ftpW` omits the W labels and keeps `% FTP`.
-//     Mode `thumbnail` is geometry only — no
+//   - mode `full` draws at its REAL CSS width: the caller passes the measured
+//     host width and one SVG user unit is one CSS pixel, so the axis/segment
+//     labels stay on the 11 px caption step and the repeat count on the 12 px
+//     label step at every panel width (operator report 2026-12-20: the old
+//     358 x 240 viewBox was stretched to the detail panel and zoomed every
+//     label with it — "Du hast aber einfach den Graph gezoomt"). Extra width
+//     goes into the plot geometry, never into the typography;
+//   - mode `full` adds the time axis (0:00 and the total duration always
+//     print, interior block-boundary labels greedily while they stay apart;
+//     no short tick marks at the block boundaries since v0.1.7), the watts
+//     axis on the left only (`round(permille × ftpW / 1000)` from the DTO's
+//     `ftpW` — ADR-0008; the `% FTP` tick column is gone, operator report
+//     2026-12-20: "mach doch einfach die Wattzahl nur links"), with the
+//     100 % FTP tick marked as `data-ftp="true"` and highlighted in the
+//     stylesheet, one horizontal gridline per tick, a subtle vertical rule at
+//     every internal interval boundary behind the bars, the repeat count and
+//     the segment labels (single line where they fit, a single word too wide
+//     for its block may overhang anchored under it, otherwise the existing
+//     two-line wrap and `<title>` drop rule). A zero/non-finite `ftpW` omits
+//     the y labels (defensive — WKT-16 resolves 200 W).
+//   - mode `thumbnail` is geometry only — no
 //     text at all, so no axis, no legend and nothing below the 12 px floor of
 //     WKT-03/§8.3 (the repeat bracket keeps its shape as the grouping mark).
 //
@@ -46,7 +58,7 @@
 import "./WorkoutProfile.css";
 import { t } from "../copy/strings";
 import type { ProfileBlockDto, ProfileRepeatDto, WorkoutProfileDto } from "../ipc";
-import { formatDuration, formatPercent, formatWatts } from "../lib/format";
+import { formatDuration, formatWatts } from "../lib/format";
 import { SbElement } from "../lib/element";
 
 export type ProfileMode = "thumbnail" | "full";
@@ -108,43 +120,41 @@ const THUMBNAIL: Metrics = {
   bracketTickY: 7
 };
 
-// Full: the 358 x 240 phone profile panel (docs/penpot/master-gaps.md, the
-// 390 panel's profile). Left gutter 86 holds two tick columns — the watts
-// labels at the left, the `% FTP` labels against the axis (ADR-0008: §8.3
-// "power axis in W and % FTP") — the top band holds the repeat bracket and
-// its count, the bottom two rows hold the time-axis labels and the segment
-// labels.
-const FULL: Metrics = {
-  width: 358,
-  height: 240,
-  plotLeft: 86,
-  plotRight: 350,
-  plotTop: 28,
-  plotBottom: 190,
-  bracketY: 18,
-  bracketTickY: 25
-};
+// Full: the default 358 px phone profile panel (docs/penpot/master-gaps.md,
+// the 390 panel's profile) — also the fallback before the host has a measured
+// width. The width actually drawn is the measured host width (fullMetrics),
+// one user unit per CSS pixel. Left gutter 56 holds the single right-anchored
+// watts column (a 6-character "2500 W" at 7.2 px/char = 43.2 px plus the 6 px
+// axis offset stays inside); the top band holds the repeat bracket and its
+// count; the bottom two rows hold the time-axis labels and the segment labels.
+const FULL_DEFAULT_WIDTH = 358;
+const FULL_HEIGHT = 240;
+const FULL_GUTTER_LEFT = 56;
+const FULL_RIGHT_INSET = 8;
+const FULL_PLOT_TOP = 28;
+const FULL_PLOT_BOTTOM = 190;
+const FULL_BRACKET_Y = 18;
+const FULL_BRACKET_TICK_Y = 25;
+const FULL_MIN_WIDTH = 96;
 
 const FULL_COUNT_BASELINE_Y = 13;
 const FULL_TICK_LABEL_Y = 204;
 const FULL_SEGMENT_LABEL_Y = 220;
 
-// The two y-axis label columns of the left gutter: the watts labels sit 38 px
-// left of the `% FTP` labels (both right-anchored, so 0 W / 0 % line up at the
-// bottom and the numbers stay paired on every tick). 5.6 px/char puts a
-// 6-character watts label ("2500 W") at x >= 8 inside the 358 viewBox.
-const FULL_PERCENT_LABEL_OFFSET = 6;
-const FULL_WATTS_LABEL_OFFSET = 44;
+// The single y-axis label column sits 6 px left of the axis (right-anchored,
+// so every watts figure ends on the axis rule).
+const FULL_WATTS_LABEL_OFFSET = 6;
 
 // Geometry-only constants (chart drawing, not domain values): the cadence
-// line maps 40..140 rpm over the plot height; the % FTP axis steps by 25 %
-// (250 per-mille) and never caps below 100 %; a segment label is drawn only
-// when it fits its block AND leaves a gap to the previous printed one; time
-// labels are placed greedily with the same width estimate and gap. A pure
-// string renderer has no text metrics — the per-character estimate is the
-// documented stand-in, measured on the built SVG (11 px caption: the widest
-// sample "Warm-up" renders 49.93 user units for 7 characters = 7.13/char;
-// 7.2 covers it with margin).
+// line maps 40..140 rpm over the plot height; the axis steps by 25 % FTP
+// (250 per-mille) and never caps below 100 %; a segment label is drawn on one
+// line when it fits its block (a single word wider than the block may overhang
+// anchored under it while it keeps the gap), otherwise wrapped to at most two
+// lines inside its block, otherwise dropped to `<title>`; time labels are
+// placed greedily with the same width estimate and gap. A pure string renderer
+// has no text metrics — the per-character estimate is the documented stand-in,
+// measured on the built SVG (11 px caption: the widest sample "Warm-up" renders
+// 49.93 user units for 7 characters = 7.13/char; 7.2 covers it with margin).
 const CADENCE_MIN_RPM = 40;
 const CADENCE_SPAN_RPM = 100;
 const LABEL_CHAR_WIDTH = 7.2;
@@ -215,10 +225,29 @@ interface PlotGeometry {
   readonly plotHeight: number;
 }
 
+/** The full-mode frame for a measured host width (one user unit = one px). */
+function fullMetrics(width: number | undefined): Metrics {
+  const normalized =
+    width === undefined || !Number.isFinite(width) || width <= 0
+      ? FULL_DEFAULT_WIDTH
+      : Math.max(FULL_MIN_WIDTH, Math.floor(width));
+  const plotRight = normalized - FULL_RIGHT_INSET;
+  return {
+    width: normalized,
+    height: FULL_HEIGHT,
+    plotLeft: FULL_GUTTER_LEFT,
+    plotRight,
+    plotTop: FULL_PLOT_TOP,
+    plotBottom: FULL_PLOT_BOTTOM,
+    bracketY: FULL_BRACKET_Y,
+    bracketTickY: FULL_BRACKET_TICK_Y
+  };
+}
+
 function layout(profile: WorkoutProfileDto, metrics: Metrics): PlotGeometry {
   const source = Array.isArray(profile.blocks) ? profile.blocks : [];
-  const plotWidth = metrics.plotRight - metrics.plotLeft;
-  const plotHeight = metrics.plotBottom - metrics.plotTop;
+  const plotWidth = Math.max(0, metrics.plotRight - metrics.plotLeft);
+  const plotHeight = Math.max(0, metrics.plotBottom - metrics.plotTop);
 
   const durations = source.map((block) => {
     const value = Number(block.durationS);
@@ -363,7 +392,7 @@ function bracketMarkup(
   return parts.join("");
 }
 
-/** The % FTP ticks: every 25 % from 0 up to the 25 %-raster ceiling. */
+/** The y ticks in per-mille: every 25 % from 0 up to the 25 %-raster ceiling. */
 function yTicks(yMaxPermille: number): number[] {
   const ticks: number[] = [];
   for (let value = 0; value <= yMaxPermille; value += Y_TICK_STEP_PERMILLE) ticks.push(value);
@@ -387,9 +416,9 @@ function axisLabel(text: string, x: number, anchor: AxisLabel["anchor"]): AxisLa
 
 function gridlineMarkup(plot: PlotGeometry, metrics: Metrics): string {
   const parts: string[] = [];
-  // One horizontal gridline per % FTP tick above the baseline (the bottom
-  // tick is the baseline rule itself), each carrying its label (style-guide
-  // §10: a grid without labels is decoration). They sit behind the bars.
+  // One horizontal gridline per y tick above the baseline (the bottom tick is
+  // the baseline rule itself), each carrying its watts label (style-guide §10:
+  // a grid without labels is decoration). They sit behind the bars.
   for (const value of yTicks(plot.yMaxPermille)) {
     if (value <= 0) continue;
     const y = metrics.plotBottom - (plot.plotHeight * value) / plot.yMaxPermille;
@@ -401,11 +430,79 @@ function gridlineMarkup(plot: PlotGeometry, metrics: Metrics): string {
   return parts.join("");
 }
 
+function boundaryMarkup(plot: PlotGeometry, metrics: Metrics): string {
+  const parts: string[] = [];
+  // The internal interval boundaries are back (operator report 2026-12-20:
+  // "die Striche zu den einzelnen Intervallen, das waren gut"): one subtle,
+  // full-height rule at every block start except the plot's own left edge,
+  // drawn behind the bars so the zone fill stays on top.
+  for (let position = 1; position < plot.blocks.length; position += 1) {
+    const geometry = plot.blocks[position];
+    if (geometry === undefined) continue;
+    parts.push(
+      `<line class="sb-workout-profile__boundary" x1="${n(geometry.x)}" y1="${n(metrics.plotTop)}"` +
+        ` x2="${n(geometry.x)}" y2="${n(metrics.plotBottom)}"` +
+        ` stroke="var(--color-border-subtle)" stroke-width="1"/>`
+    );
+  }
+  return parts.join("");
+}
+
+interface SegmentLabelPlacement {
+  readonly lines: readonly string[];
+  readonly x: number;
+  readonly width: number;
+}
+
+/**
+ * Where one segment label goes, or null when it is dropped to `<title>`.
+ * One line whenever it fits its block (or a single word wider than its block
+ * that can overhang anchored under it while keeping the gap); otherwise the
+ * existing two-line wrap inside the block; otherwise nothing.
+ */
+function placeSegmentLabel(
+  label: string,
+  geometry: BlockGeometry,
+  metrics: Metrics,
+  previousRight: number
+): SegmentLabelPlacement | null {
+  const trimmed = label.trim();
+  if (trimmed === "") return null;
+  const maxBlock = geometry.width - 2;
+  if (maxBlock <= 0) return null;
+
+  let lines = wrapLabel(trimmed, maxBlock);
+  if (lines === null) {
+    // A single word wider than its block keeps one line when it can sit
+    // anchored under the block without touching the previous label (the
+    // operator's "Duration" and "Trapez" side by side on one line).
+    if (/\s/.test(trimmed)) return null;
+    lines = [trimmed];
+  }
+  const widest = Math.max(...lines.map((line) => textWidth(line)));
+  const centre = geometry.x + geometry.width / 2;
+
+  // Anchored under its block: the label's centre stays inside the block (so a
+  // single word wider than the block may overhang by at most half its width
+  // on either side), the box stays inside the plot, and the centre may shift
+  // right within the block to keep SEGMENT_LABEL_GAP to the previous printed
+  // label.
+  const low = Math.max(
+    geometry.x,
+    metrics.plotLeft + widest / 2,
+    previousRight + SEGMENT_LABEL_GAP + widest / 2
+  );
+  const high = Math.min(geometry.right, metrics.plotRight - widest / 2);
+  if (high < low) return null;
+  const x = Math.max(low, Math.min(high, centre));
+  return { lines, x, width: widest };
+}
+
 function axisMarkup(plot: PlotGeometry, metrics: Metrics, ftpW: number): string {
   const parts: string[] = [];
   const ticks = yTicks(plot.yMaxPermille);
 
-  // Axis rules: the left % FTP axis and the 0 % baseline.
+  // Axis rules: the left watts axis and the 0 W baseline.
   parts.push(
     `<line class="sb-workout-profile__axis" x1="${n(metrics.plotLeft)}" y1="${n(metrics.plotTop)}"` +
       ` x2="${n(metrics.plotLeft)}" y2="${n(metrics.plotBottom)}"` +
@@ -415,37 +512,32 @@ function axisMarkup(plot: PlotGeometry, metrics: Metrics, ftpW: number): string 
       ` stroke="var(--color-border-subtle)" stroke-width="1"/>`
   );
 
-  // % FTP tick labels (heightPermille / 10 is the DTO's own percentage) and,
-  // beside them, the watts tick labels of the same heights (ADR-0008):
-  // round(permille × ftpW / 1000). A zero or non-finite base FTP omits the W
-  // column defensively — never a "0 W" axis; the % FTP axis stays.
-  const watts = Number.isFinite(ftpW) && ftpW > 0;
-  for (const value of ticks) {
-    const y = metrics.plotBottom - (plot.plotHeight * value) / plot.yMaxPermille;
-    if (watts) {
+  // Watts tick labels only (operator report 2026-12-20: "die Wattzahl nur
+  // links. Die Prozentzahlen sind eigentlich egal."): the same tick heights
+  // labelled by round(permille × ftpW / 1000) (ADR-0008). The 100 % FTP tick
+  // — the athlete's current FTP — carries `data-ftp="true"` and is highlighted
+  // in `text.primary` semibold by the stylesheet. A zero or non-finite base
+  // FTP omits the labels defensively — never a "0 W" axis.
+  if (Number.isFinite(ftpW) && ftpW > 0) {
+    for (const value of ticks) {
+      const y = metrics.plotBottom - (plot.plotHeight * value) / plot.yMaxPermille;
+      const isFtp = value === Y_TICK_MIN_PERMILLE;
       parts.push(
-        `<text class="sb-workout-profile__axis-label-watts" x="${n(metrics.plotLeft - FULL_WATTS_LABEL_OFFSET)}"` +
-          ` y="${n(y + 4)}" text-anchor="end">${escapeXml(formatWatts((value * ftpW) / 1000))}</text>`
+        `<text class="sb-workout-profile__axis-label-watts"${isFtp ? ` data-ftp="true"` : ""}` +
+          ` x="${n(metrics.plotLeft - FULL_WATTS_LABEL_OFFSET)}" y="${n(y + 4)}"` +
+          ` text-anchor="end">${escapeXml(formatWatts((value * ftpW) / 1000))}</text>`
       );
     }
-    parts.push(
-      `<text class="sb-workout-profile__axis-label" x="${n(metrics.plotLeft - FULL_PERCENT_LABEL_OFFSET)}"` +
-        ` y="${n(y + 4)}" text-anchor="end">${escapeXml(formatPercent(value / 10))}</text>`
-    );
   }
 
-  // Time axis: every block boundary carries a short tick (the x axis marks
-  // every block boundary, not a round-number grid). Labels are placed with
+  // Time axis: no tick marks at the block boundaries (operator report
+  // 2026-12-20: the short white strokes at every workout change are noise);
+  // the baseline rule and the labels carry the axis. Labels are placed with
   // the measured width estimate: 0:00 (left-anchored) and the total duration
   // (right-anchored) always print; an interior boundary prints only when its
   // box stays inside the plot and keeps X_LABEL_GAP to the previous label and
   // to the total — anything else would touch or leave the plot, so it is
-  // dropped (the ticks and the segment labels carry the timeline).
-  const tick = (x: number): string =>
-    `<line class="sb-workout-profile__tick" x1="${n(x)}" y1="${n(metrics.plotBottom)}"` +
-    ` x2="${n(x)}" y2="${n(metrics.plotBottom + 6)}"` +
-    ` stroke="var(--color-text-secondary)" stroke-width="1"/>`;
-
+  // dropped (the segment labels carry the timeline).
   const firstLabel = axisLabel(formatDuration(0), metrics.plotLeft, "start");
   const interior: AxisLabel[] = [];
   let previousRight = firstLabel.right;
@@ -454,13 +546,11 @@ function axisMarkup(plot: PlotGeometry, metrics: Metrics, ftpW: number): string 
   let lastSeconds = 0;
   const blockCount = plot.blocks.length;
 
-  parts.push(tick(metrics.plotLeft));
   plot.blocks.forEach((geometry, position) => {
     const duration = Number(geometry.block.durationS);
     elapsedS += Number.isFinite(duration) && duration > 0 ? duration : 0;
     lastX = geometry.right;
     lastSeconds = elapsedS;
-    parts.push(tick(geometry.right));
     if (position === blockCount - 1) return;
     const label = axisLabel(formatDuration(elapsedS * 1000), geometry.right, "middle");
     if (label.left < metrics.plotLeft || label.right > metrics.plotRight) return;
@@ -488,31 +578,27 @@ function axisMarkup(plot: PlotGeometry, metrics: Metrics, ftpW: number): string 
     );
   }
 
-  // Segment labels: the DTO's own block label, centred under its block, wrapped
-  // into at most two lines when the measured width fits the block. A block
-  // too narrow for that keeps its label as the segment's <title> instead of
-  // printing a truncated one; a label that would touch the previous printed
-  // one is dropped the same way.
+  // Segment labels: the DTO's own block label, centred under its block —
+  // single line where it fits, a single word wider than its block may overhang
+  // anchored under it while it keeps the gap, otherwise wrapped into at most
+  // two lines inside the block. A label that still does not fit, or would
+  // touch the previous printed one, is dropped and stays the segment's
+  // `<title>`.
   let segmentRight = Number.NEGATIVE_INFINITY;
   plot.blocks.forEach((geometry) => {
     const label = geometry.block.label ?? "";
     if (label === "") return;
-    const lines = wrapLabel(label, geometry.width - 2);
-    if (lines === null) return;
-    const widest = Math.max(...lines.map((line) => textWidth(line)));
-    const minX = metrics.plotLeft + widest / 2;
-    const maxX = metrics.plotRight - widest / 2;
-    const x = Math.max(minX, Math.min(maxX, geometry.x + geometry.width / 2));
-    if (x - widest / 2 < segmentRight + SEGMENT_LABEL_GAP) return;
-    segmentRight = x + widest / 2;
-    const spans = lines
+    const placement = placeSegmentLabel(label, geometry, metrics, segmentRight);
+    if (placement === null) return;
+    segmentRight = placement.x + placement.width / 2;
+    const spans = placement.lines
       .map(
         (line, position) =>
-          `<tspan x="${n(x)}" dy="${position === 0 ? 0 : 12}">${escapeXml(line)}</tspan>`
+          `<tspan x="${n(placement.x)}" dy="${position === 0 ? 0 : 12}">${escapeXml(line)}</tspan>`
       )
       .join("");
     parts.push(
-      `<text class="sb-workout-profile__segment-label" x="${n(x)}"` +
+      `<text class="sb-workout-profile__segment-label" x="${n(placement.x)}"` +
         ` y="${n(FULL_SEGMENT_LABEL_Y)}" text-anchor="middle">${spans}</text>`
     );
   });
@@ -521,19 +607,29 @@ function axisMarkup(plot: PlotGeometry, metrics: Metrics, ftpW: number): string 
 }
 
 /**
- * Render a profile scene (WKT-05). Pure: same `profile` and `mode` -> the
- * identical SVG string.
+ * Render a profile scene (WKT-05). Pure: same `profile`, `mode` and width ->
+ * the identical SVG string. `width` is the measured host width in CSS pixels
+ * for `full` (ignored by `thumbnail` and by a missing/non-finite value, which
+ * fall back to the 358 px phone panel).
  */
-export function render(profile: WorkoutProfileDto, mode: ProfileMode): ProfileScene {
+export function render(
+  profile: WorkoutProfileDto,
+  mode: ProfileMode,
+  width?: number
+): ProfileScene {
   const full = mode === "full";
-  const metrics = full ? FULL : THUMBNAIL;
+  const metrics = full ? fullMetrics(width) : THUMBNAIL;
   const plot = layout(profile, metrics);
 
   const parts: string[] = [];
-  // Full mode draws the gridlines behind the bars (they are the "behind" part
-  // of the axis layer), then the bars, the cadence line over them, the repeat
-  // bracket and finally the axis rules, ticks and labels on top.
-  if (full) parts.push(gridlineMarkup(plot, metrics));
+  // Full mode draws the gridlines and interval boundary rules behind the bars
+  // (they are the "behind" part of the axis layer), then the bars, the cadence
+  // line over them, the repeat bracket and finally the axis rules and labels
+  // on top.
+  if (full) {
+    parts.push(gridlineMarkup(plot, metrics));
+    parts.push(boundaryMarkup(plot, metrics));
+  }
   for (const geometry of plot.blocks) {
     parts.push(segmentMarkup(geometry));
   }
@@ -558,6 +654,8 @@ export class WorkoutProfile extends SbElement {
 
   #profile: WorkoutProfileDto = { blocks: [], repeat: null, ftpW: 0 };
   #mode: ProfileMode = "thumbnail";
+  #resize: ResizeObserver | null = null;
+  #renderedWidth = 0;
 
   get profile(): WorkoutProfileDto {
     return this.#profile;
@@ -580,10 +678,44 @@ export class WorkoutProfile extends SbElement {
     this.requestRender();
   }
 
+  connectedCallback(): void {
+    super.connectedCallback();
+    this.observeWidth();
+  }
+
+  disconnectedCallback(): void {
+    if (this.#resize !== null) {
+      this.#resize.disconnect();
+      this.#resize = null;
+    }
+  }
+
+  /**
+   * The full profile is drawn at its real host width (one user unit = one CSS
+   * px), so a panel resize re-renders it with the new geometry — the labels
+   * keep their app font sizes instead of scaling.
+   */
+  private observeWidth(): void {
+    if (this.#resize !== null || typeof ResizeObserver === "undefined") return;
+    this.#resize = new ResizeObserver(() => {
+      const width = Math.floor(this.clientWidth);
+      if (width <= 0 || width === this.#renderedWidth) return;
+      if (this.#mode !== "full") {
+        this.#renderedWidth = width;
+        return;
+      }
+      this.requestRender();
+    });
+    this.#resize.observe(this);
+  }
+
   protected render(): void {
     this.classList.add("sb-workout-profile");
     this.setAttribute("data-mode", this.#mode);
-    this.innerHTML = render(this.#profile, this.#mode).svg;
+    const measured = Math.floor(this.clientWidth);
+    if (measured > 0) this.#renderedWidth = measured;
+    const width = this.#mode === "full" && measured > 0 ? measured : undefined;
+    this.innerHTML = render(this.#profile, this.#mode, width).svg;
   }
 }
 

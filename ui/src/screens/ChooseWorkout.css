@@ -104,8 +104,9 @@
 
 /* The in-place detail block under an opened row (DSN-04 detail family):
  * one surface step below the tile, separated by the 1 px border.subtle rule.
- * The full profile spans the card edge to edge (the design's 358 x 240 panel
- * at the content column); every other block sits on the 16 px content inset. */
+ * The full profile spans the card/panel edge to edge and draws itself at the
+ * measured host width (one SVG unit = one CSS px, 240 px tall); every other
+ * block sits on the 16 px content inset. */
 .sb-screen-choose-workout__detail {
   display: flex;
   flex-direction: column;
