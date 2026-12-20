@@ -13,7 +13,8 @@
 use ts_rs::{Config, TS};
 
 use crate::{
-    AthleteSettingsDto, EstimateMaxHrDto, HeartRateZoneDto, SaveAthleteNameDto, SaveMaxHrDto,
+    AthleteSettingsDto, EstimateMaxHrDto, HeartRateZoneDto, PowerBandDto, PowerZoneDto,
+    SaveAthleteNameDto, SaveMaxHrDto,
 };
 use crate::{
     BlockDto, CapabilitiesDto, DeviceLineDto, ErrorDto, GraphPointDto, HistoryDto, HistoryQueryDto,
@@ -94,6 +95,8 @@ pub fn typescript() -> String {
         HistoryWorkoutDto::decl(&cfg),
         HistoryDto::decl(&cfg),
         HeartRateZoneDto::decl(&cfg),
+        PowerZoneDto::decl(&cfg),
+        PowerBandDto::decl(&cfg),
         AthleteSettingsDto::decl(&cfg),
         SaveMaxHrDto::decl(&cfg),
         EstimateMaxHrDto::decl(&cfg),

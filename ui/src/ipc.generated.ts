@@ -771,6 +771,39 @@ lowBpm: number,
  */
 highBpm: number, };
 
+export type PowerZoneDto = { 
+/**
+ * The ANA-11 zone word `z1` … `z7` (the same word the ride screens use);
+ * UI-30 colours the row's chip from it.
+ */
+zone: string, 
+/**
+ * The zone display name of style guide §13 (`Active recovery` …).
+ */
+name: string, 
+/**
+ * The `% FTP` row: `< 56 %`, `56–75 %`, … `> 150 %`.
+ */
+percentRange: string, 
+/**
+ * The watt range at the stored FTP: `< 126 W`, `126–169 W`, …
+ */
+wattRange: string, };
+
+export type PowerBandDto = { 
+/**
+ * The band's name (`Sweet Spot`).
+ */
+name: string, 
+/**
+ * The `% FTP` range: `88–94 %`.
+ */
+percentRange: string, 
+/**
+ * The watt range at the stored FTP: `198–212 W` at 225 W.
+ */
+wattRange: string, };
+
 export type AthleteSettingsDto = { 
 /**
  * The base FTP in whole watts (WKT-16); UI-30's `FTP` row value.
@@ -818,6 +851,19 @@ maxHrSource: string | null,
  * time block.
  */
 hrZones: Array<HeartRateZoneDto>, 
+/**
+ * The seven fixed ANA-11 power zones in Z1 → Z7 order (operator request
+ * 2026-12-20): each with its zone word, display name, the `% FTP` range
+ * of style guide §13 and the watt range at the stored FTP, so UI-30
+ * prints the rows and does no zone or watt arithmetic (ADR-0006).
+ */
+powerZones: Array<PowerZoneDto>, 
+/**
+ * The Sweet Spot band of ANA-11 as a named band (88–94 % FTP with its
+ * watt range at the stored FTP) — never an eighth zone; UI-30 prints the
+ * hint under the seven power zones (operator request 2026-12-20).
+ */
+sweetSpot: PowerBandDto, 
 /**
  * The athlete's own display name (operator request 2026-12-20): trimmed,
  * at most `ATHLETE_NAME_MAX_CHARS` characters; the empty string means

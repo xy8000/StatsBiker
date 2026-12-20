@@ -29,6 +29,8 @@
 //! Nothing here reads a clock or a file, and the crate stays dependency-free
 //! beyond `thiserror` — this module adds no dependency at all.
 
+use crate::workout::Watt;
+
 /// The zone model stored with a ride (DATA-13): the model and its version
 /// string, so a later boundary change never rewrites history.
 pub const ZONE_MODEL: &str = "zone model Z1–Z7 v1";
@@ -39,6 +41,18 @@ pub const ZONE_MODEL: &str = "zone model Z1–Z7 v1";
 /// This is the one place the boundary numbers live; [`zone_of_permille`] and
 /// [`zone_of`] both read it.
 pub const ZONE_LOWER_BOUNDS_PERMILLE: [u32; 6] = [560, 760, 910, 1_060, 1_210, 1_510];
+
+/// The six continuous lower bounds of Z2 … Z7 in whole `% FTP`: the integer
+/// rows style guide §13 prints (56 / 76 / 91 / 106 / 121 / 151), derived from
+/// [`ZONE_LOWER_BOUNDS_PERMILLE`] — never a second table.
+const ZONE_LOWER_BOUNDS_PERCENT: [u8; 6] = [
+    (ZONE_LOWER_BOUNDS_PERMILLE[0] / 10) as u8,
+    (ZONE_LOWER_BOUNDS_PERMILLE[1] / 10) as u8,
+    (ZONE_LOWER_BOUNDS_PERMILLE[2] / 10) as u8,
+    (ZONE_LOWER_BOUNDS_PERMILLE[3] / 10) as u8,
+    (ZONE_LOWER_BOUNDS_PERMILLE[4] / 10) as u8,
+    (ZONE_LOWER_BOUNDS_PERMILLE[5] / 10) as u8,
+];
 
 /// The lower bound of the Sweet Spot band, `% FTP` (88 % FTP).
 pub const SWEET_SPOT_LOWER_PERCENT: f64 = permille_as_percent(SWEET_SPOT_LOWER_PERMILLE);
@@ -130,6 +144,99 @@ impl std::fmt::Display for Zone {
     /// Prints the zone word (`z4`), the same value [`Zone::word`] returns.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(self.word())
+    }
+}
+
+/// One fixed ANA-11 power zone ready to print: the zone word and name, the
+/// `% FTP` range of style guide §13 and the watt range at the athlete's FTP.
+///
+/// Built by [`power_zone_ranges`] so neither client does zone or watt
+/// arithmetic (ADR-0006): the lower bounds are the six of
+/// [`ZONE_LOWER_BOUNDS_PERMILLE`] and the watt thresholds use the half-up
+/// rounding of [`crate::Target::resolve`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PowerZoneRange {
+    /// The zone itself (`Z1` … `Z7`); [`Zone::word`] is the wire word.
+    pub zone: Zone,
+    /// The zone display name of style guide §13 (`Active recovery` …).
+    pub name: &'static str,
+    /// The `% FTP` row: `< 56 %`, `56–75 %`, … `> 150 %`.
+    pub percent_range: String,
+    /// The watt range at the FTP the range was built for: `< 126 W`,
+    /// `126–169 W`, … `> 338 W`.
+    pub watt_range: String,
+}
+
+/// The Sweet Spot band of ANA-11 ready to print: a named band of 88–94 % FTP
+/// that straddles Z3/Z4 — never an eighth zone — with its watt range at the
+/// athlete's FTP.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PowerBandRange {
+    /// The band's name (`Sweet Spot`).
+    pub name: &'static str,
+    /// The `% FTP` range: `88–94 %`.
+    pub percent_range: String,
+    /// The watt range at the FTP the range was built for: `198–212 W`.
+    pub watt_range: String,
+}
+
+/// The watts of a whole `% FTP` value at `ftp`, rounded half-up — the same
+/// rule as [`crate::Target::resolve`] (`percentage × FTP`, rounded half-up).
+fn watts_at_percent(ftp: Watt, percent: u8) -> u16 {
+    let watts = (u32::from(ftp.value()) * u32::from(percent) + 50) / 100;
+    u16::try_from(watts).unwrap_or(u16::MAX)
+}
+
+/// The seven ANA-11 power zones in Z1 → Z7 order with the `% FTP` rows of
+/// style guide §13 and their watt ranges at `ftp`.
+///
+/// The integer rows are the continuous lower bounds of
+/// [`ZONE_LOWER_BOUNDS_PERMILLE`]: Z1 lies below 56 %, Z2 spans 56–75 %,
+/// Z3 76–90 %, Z4 91–105 %, Z5 106–120 %, Z6 121–150 % and Z7 lies above
+/// 150 %. A later boundary change therefore changes this listing with the
+/// zone model itself.
+pub fn power_zone_ranges(ftp: Watt) -> [PowerZoneRange; 7] {
+    let edges = ZONE_LOWER_BOUNDS_PERCENT;
+    std::array::from_fn(|index| {
+        let zone = Zone::ALL[index];
+        let (percent_range, watt_range) = if index == 0 {
+            let high = edges[0];
+            let watts = watts_at_percent(ftp, high);
+            (format!("< {high} %"), format!("< {watts} W"))
+        } else if index == Zone::ALL.len() - 1 {
+            let edge = edges[edges.len() - 1];
+            let high = edge - 1;
+            let watts = watts_at_percent(ftp, high);
+            (format!("> {high} %"), format!("> {watts} W"))
+        } else {
+            let low = edges[index - 1];
+            let high = edges[index] - 1;
+            let low_w = watts_at_percent(ftp, low);
+            let high_w = watts_at_percent(ftp, high);
+            (format!("{low}–{high} %"), format!("{low_w}–{high_w} W"))
+        };
+        PowerZoneRange {
+            zone,
+            name: zone.name(),
+            percent_range,
+            watt_range,
+        }
+    })
+}
+
+/// The Sweet Spot band (88–94 % FTP, inclusive) with its watt range at `ftp`
+/// — the named band of §13 rule 1, never an eighth zone.
+pub fn sweet_spot_range(ftp: Watt) -> PowerBandRange {
+    let low = (SWEET_SPOT_LOWER_PERMILLE / 10) as u8;
+    let high = (SWEET_SPOT_UPPER_PERMILLE / 10) as u8;
+    PowerBandRange {
+        name: SWEET_SPOT_NAME,
+        percent_range: format!("{low}–{high} %"),
+        watt_range: format!(
+            "{}–{} W",
+            watts_at_percent(ftp, low),
+            watts_at_percent(ftp, high)
+        ),
     }
 }
 
@@ -324,5 +431,82 @@ mod tests {
     #[test]
     fn the_model_string_names_the_model_and_its_version() {
         assert_eq!(ZONE_MODEL, "zone model Z1–Z7 v1");
+    }
+
+    #[test]
+    fn the_power_zone_ranges_are_the_seven_style_guide_rows_at_ftp_225() {
+        let ftp = Watt::new(225).unwrap();
+        let ranges = power_zone_ranges(ftp);
+        let expected: &[(Zone, &str, &str, &str)] = &[
+            (Zone::Z1, "Active recovery", "< 56 %", "< 126 W"),
+            (Zone::Z2, "Endurance", "56–75 %", "126–169 W"),
+            (Zone::Z3, "Tempo", "76–90 %", "171–203 W"),
+            (Zone::Z4, "Threshold", "91–105 %", "205–236 W"),
+            (Zone::Z5, "VO₂max", "106–120 %", "239–270 W"),
+            (Zone::Z6, "Anaerobic", "121–150 %", "272–338 W"),
+            (Zone::Z7, "Neuromuscular", "> 150 %", "> 338 W"),
+        ];
+        for (index, &(zone, name, percent, watts)) in expected.iter().enumerate() {
+            assert_eq!(ranges[index].zone, zone);
+            assert_eq!(ranges[index].name, name);
+            assert_eq!(ranges[index].percent_range, percent);
+            assert_eq!(ranges[index].watt_range, watts);
+        }
+    }
+
+    #[test]
+    fn the_watt_ranges_follow_the_ftp_half_up() {
+        let ranges = power_zone_ranges(Watt::new(200).unwrap());
+        // 56 % of 200 = 112 W; 75 % = 150 W; 90 % = 180 W; 94 % of 200 = 188 W.
+        assert_eq!(ranges[0].watt_range, "< 112 W");
+        assert_eq!(ranges[1].watt_range, "112–150 W");
+        assert_eq!(ranges[2].watt_range, "152–180 W");
+        // 105 % of 200 is 210, 120 % = 240, 150 % = 300 W.
+        assert_eq!(ranges[5].watt_range, "242–300 W");
+        assert_eq!(ranges[6].watt_range, "> 300 W");
+
+        // Half-up: 94 % of 225 is 211.5 -> 212 W; 90 % of 225 is 202.5 -> 203 W.
+        let at_225 = power_zone_ranges(Watt::new(225).unwrap());
+        assert_eq!(at_225[2].watt_range, "171–203 W");
+        let sweet = sweet_spot_range(Watt::new(225).unwrap());
+        assert_eq!(sweet.name, SWEET_SPOT_NAME);
+        assert_eq!(sweet.percent_range, "88–94 %");
+        assert_eq!(sweet.watt_range, "198–212 W");
+        assert_eq!(
+            sweet_spot_range(Watt::new(200).unwrap()).watt_range,
+            "176–188 W"
+        );
+    }
+
+    #[test]
+    fn the_power_zone_rows_are_the_lower_bounds_and_never_a_sweet_spot_zone() {
+        let ranges = power_zone_ranges(Watt::new(225).unwrap());
+        assert_eq!(ranges.len(), 7);
+        // The six lower bounds of the continuous model are the stored edges;
+        // Z7 is shown as `> 150 %` because the top row of the §13 table is
+        // open above 150 % (its continuous bound is 151 %).
+        let bounds: Vec<&str> = ranges
+            .iter()
+            .skip(1)
+            .map(|range| range.percent_range.split(['–', ' ']).next().unwrap())
+            .collect();
+        assert_eq!(bounds, ["56", "76", "91", "106", "121", ">"]);
+        assert_eq!(ranges[6].percent_range, "> 150 %");
+        for (index, &bound) in ZONE_LOWER_BOUNDS_PERMILLE
+            .iter()
+            .take(ZONE_LOWER_BOUNDS_PERMILLE.len() - 1)
+            .enumerate()
+        {
+            let percent = (bound / 10).to_string();
+            assert!(
+                ranges[index + 1].percent_range.starts_with(&percent),
+                "zone {} carries the bound {percent} %",
+                index + 2
+            );
+        }
+        assert!(
+            ranges.iter().all(|range| range.name != SWEET_SPOT_NAME),
+            "Sweet Spot is a named band, not an eighth zone"
+        );
     }
 }

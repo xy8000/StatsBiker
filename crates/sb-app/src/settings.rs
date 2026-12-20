@@ -28,8 +28,8 @@
 //!   (NFR-15).
 
 use sb_domain::{
-    FtpScale, HrZoneBand, MaxHr, SourcePriority, Watt, clamp_scale_n, estimate_max_hr,
-    normalize_athlete_name,
+    FtpScale, HrZoneBand, MaxHr, PowerBandRange, PowerZoneRange, SourcePriority, Watt,
+    clamp_scale_n, estimate_max_hr, normalize_athlete_name, power_zone_ranges, sweet_spot_range,
 };
 use sb_ports::{
     AthleteSettings, AudioCategories, ControlMode, RetentionPolicy, SettingsPatch, SettingsPort,
@@ -38,13 +38,15 @@ use sb_ports::{
 use crate::error::AppError;
 
 /// The athlete-settings read model behind the `athlete_settings` command
-/// (BE-40, UI-30, ANA-12): the stored values with the derived values the
-/// screen prints — the effective FTP at the stored start scale, the max-HR
-/// source word and the five heart-rate bands derived from the stored max HR
-/// (empty when max HR is unset). Built here in the use case so the shell and
-/// the wire mapper do no domain arithmetic (ADR-0006). The three WKT-21 audio
-/// categories stay stored values of [`AudioCategories`] but are not part of
-/// this read model: no v0.2 screen reads them (operator decision 2026-12-19).
+/// (BE-40, UI-30, ANA-12, ANA-11): the stored values with the derived values
+/// the screen prints — the effective FTP at the stored start scale, the max-HR
+/// source word, the five heart-rate bands derived from the stored max HR
+/// (empty when max HR is unset) and the seven fixed power zones of ANA-11
+/// with their `% FTP` and watt ranges at the stored FTP plus the named Sweet
+/// Spot band. Built here in the use case so the shell and the wire mapper do
+/// no domain arithmetic (ADR-0006). The three WKT-21 audio categories stay
+/// stored values of [`AudioCategories`] but are not part of this read model:
+/// no v0.2 screen reads them (operator decision 2026-12-19).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AthleteSettingsView {
     pub ftp_w: u16,
@@ -55,6 +57,13 @@ pub struct AthleteSettingsView {
     pub max_hr_bpm: Option<u8>,
     pub max_hr_source: Option<&'static str>,
     pub hr_zones: Vec<HrZoneBand>,
+    /// The seven fixed ANA-11 power zones in Z1 → Z7 order with the `% FTP`
+    /// and watt ranges at `ftp_w` (operator request 2026-12-20: Settings shows
+    /// the power zones beside the heart-rate zones).
+    pub power_zones: Vec<PowerZoneRange>,
+    /// The Sweet Spot band (88–94 % FTP) as a named band with its watt range
+    /// at `ftp_w` — never an eighth zone (ANA-11).
+    pub sweet_spot: PowerBandRange,
     /// The athlete's own display name (operator request 2026-12-20): trimmed,
     /// at most `ATHLETE_NAME_MAX_CHARS` characters; the empty string means
     /// "no name" and the navigation rail shows no athlete line for it.
@@ -62,8 +71,10 @@ pub struct AthleteSettingsView {
 }
 
 /// Project one stored [`AthleteSettings`] record into the read model: the
-/// effective FTP is the base FTP at the stored start scale and the five bands
-/// are BE-30's `hr_zones` of the stored max HR (never a default band set).
+/// effective FTP is the base FTP at the stored start scale, the five bands
+/// are BE-30's `hr_zones` of the stored max HR (never a default band set) and
+/// the power zones and Sweet Spot band are the fixed ANA-11 ranges at the
+/// stored FTP.
 pub fn athlete_settings_view(settings: &AthleteSettings) -> AthleteSettingsView {
     let scale = FtpScale::starting_at(settings.ftp_w, settings.start_scale_n);
     AthleteSettingsView {
@@ -79,6 +90,8 @@ pub fn athlete_settings_view(settings: &AthleteSettings) -> AthleteSettingsView 
             .and_then(MaxHr::zones)
             .map(|bands| bands.to_vec())
             .unwrap_or_default(),
+        power_zones: power_zone_ranges(settings.ftp_w).to_vec(),
+        sweet_spot: sweet_spot_range(settings.ftp_w),
         athlete_name: settings.athlete_name.clone(),
     }
 }

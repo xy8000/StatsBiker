@@ -64,6 +64,8 @@ fn every_dto_is_present() {
         "HistoryWorkoutDto",
         "HistoryDto",
         "HeartRateZoneDto",
+        "PowerZoneDto",
+        "PowerBandDto",
         "AthleteSettingsDto",
         "SaveMaxHrDto",
         "EstimateMaxHrDto",

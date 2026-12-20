@@ -115,9 +115,10 @@ pub use summary::{
 };
 pub use workout::{FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Target, Watt};
 pub use zone::{
-    SWEET_SPOT_COLOUR_TOKEN, SWEET_SPOT_LABEL, SWEET_SPOT_LOWER_PERCENT, SWEET_SPOT_NAME,
-    SWEET_SPOT_UPPER_PERCENT, ZONE_LOWER_BOUNDS_PERMILLE, ZONE_MODEL, Zone, in_sweet_spot,
-    in_sweet_spot_permille, zone_of, zone_of_permille,
+    PowerBandRange, PowerZoneRange, SWEET_SPOT_COLOUR_TOKEN, SWEET_SPOT_LABEL,
+    SWEET_SPOT_LOWER_PERCENT, SWEET_SPOT_NAME, SWEET_SPOT_UPPER_PERCENT,
+    ZONE_LOWER_BOUNDS_PERMILLE, ZONE_MODEL, Zone, in_sweet_spot, in_sweet_spot_permille,
+    power_zone_ranges, sweet_spot_range, zone_of, zone_of_permille,
 };
 
 #[cfg(test)]

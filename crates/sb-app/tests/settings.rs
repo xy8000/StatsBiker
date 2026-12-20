@@ -270,6 +270,19 @@ fn the_athlete_settings_view_carries_effective_ftp_and_hr_zones() {
     assert_eq!(fresh.max_hr_source, None);
     assert!(fresh.hr_zones.is_empty(), "no max HR => no bands");
     assert_eq!(fresh.athlete_name, "", "a fresh store has no athlete name");
+    assert_eq!(
+        fresh.power_zones,
+        sb_domain::power_zone_ranges(Watt::new(200).unwrap()).to_vec(),
+        "the power zones are the fixed ANA-11 ranges at the 200 W default FTP"
+    );
+    assert_eq!(fresh.power_zones.len(), 7);
+    assert_eq!(fresh.power_zones[0].percent_range, "< 56 %");
+    assert_eq!(fresh.power_zones[0].watt_range, "< 112 W");
+    assert_eq!(
+        fresh.sweet_spot,
+        sb_domain::sweet_spot_range(Watt::new(200).unwrap())
+    );
+    assert_eq!(fresh.sweet_spot.percent_range, "88–94 %");
 
     settings.set_ftp(Watt::new(225).unwrap()).unwrap();
     // The stored start-scale column (legacy rows) still feeds the read
@@ -289,6 +302,13 @@ fn the_athlete_settings_view_carries_effective_ftp_and_hr_zones() {
         "the five bands are BE-30's hr_zones of the stored max HR"
     );
     assert_eq!(measured.hr_zones.len(), 5);
+    assert_eq!(
+        measured.power_zones,
+        sb_domain::power_zone_ranges(Watt::new(225).unwrap()).to_vec(),
+        "the power zones follow the stored FTP (225 W)"
+    );
+    assert_eq!(measured.power_zones[2].watt_range, "171–203 W");
+    assert_eq!(measured.sweet_spot.watt_range, "198–212 W");
 
     settings.set_max_hr_estimate_from_age(34).unwrap();
     let estimated = settings.athlete_settings().unwrap();
