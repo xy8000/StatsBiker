@@ -1,0 +1,32 @@
+{
+  "devices": [
+    {
+      "id": "ble:aa:bb:cc:dd:ee:ff",
+      "name": "Wahoo Kickr",
+      "kind": "trainer",
+      "controllable": true,
+      "paired": false
+    },
+    {
+      "id": "ble:11:22:33:44:55:66",
+      "name": "Wahoo TICKR",
+      "kind": "heartRate",
+      "controllable": false,
+      "paired": true
+    },
+    {
+      "id": "ble:22:33:44:55:66:77",
+      "name": "Assioma Duo",
+      "kind": "cyclingPower",
+      "controllable": false,
+      "paired": false
+    },
+    {
+      "id": "ble:33:44:55:66:77:88",
+      "name": "Wahoo Speed",
+      "kind": "speedCadence",
+      "controllable": false,
+      "paired": false
+    }
+  ]
+}

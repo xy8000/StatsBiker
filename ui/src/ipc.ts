@@ -11,7 +11,11 @@
 import type {
   AthleteSettingsDto,
   CapabilitiesDto,
+  ConnectionLogExportDto,
+  ConnectionLogPreviewDto,
   DeleteRideResultDto,
+  DeviceLineDto,
+  DevicesDto,
   DuplicateCandidateDto,
   ErrorDto,
   ExportFormatDto,
@@ -27,6 +31,7 @@ import type {
   RetentionPreviewDto,
   RetentionStateDto,
   SaveSettingsDto,
+  ScanResultDto,
   SessionStateDto,
   SummaryDto,
   WorkoutLibraryDto
@@ -51,8 +56,13 @@ export type {
 export type {
   BlockDto,
   CapabilitiesDto,
+  ConnectionLogExportDto,
+  ConnectionLogPreviewDto,
   DeleteRideResultDto,
   DeviceLineDto,
+  DeviceRowDto,
+  DevicesDto,
+  DiscoveredDeviceDto,
   DuplicateCandidateDto,
   ErrorDto,
   GraphPointDto,
@@ -68,6 +78,7 @@ export type {
   LiveSampleDto,
   MergeResultDto,
   MergeRidesDto,
+  MetricPriorityDto,
   NoticeDto,
   OverviewBlockDto,
   PairedDto,
@@ -77,11 +88,13 @@ export type {
   ProfileBlockDto,
   ProfileRepeatDto,
   RepeatControlDto,
+  ResolvedSourceDto,
   RetentionPolicyDto,
   RetentionPreviewDto,
   RetentionStateDto,
   RideGraphDto,
   SaveSettingsDto,
+  ScanResultDto,
   SessionStateDto,
   SignalDto,
   SummaryDto,
@@ -540,3 +553,117 @@ export const deleteRide = (rideId: string, confirmed: boolean) =>
  */
 export const deleteExpiredRides = (policy: RetentionPolicyDto, confirmed: boolean) =>
   invoke<DeleteRideResultDto[]>("delete_expired_rides", { policy, confirmed });
+
+// ---- v0.3 device surface (UI-32; RC-08, RC-09, BE-48 … BE-51) --------------
+//
+// The device, pairing and connection-log commands the BLE plan fixes (RC-08
+// command names `scan_devices { timeoutMs }`, `pair_device { deviceId }`,
+// `forget_device { deviceId }`, `devices_state {}`; RC-09
+// `connection_log_preview { format }`, `export_connection_log { rideId,
+// format, destinationPath }`) plus the two existing device commands whose
+// wrappers the Devices surface (UI-34) needs (`set_source_priority { metric,
+// order }`, `set_device_role { deviceId, role }`). The old silent
+// first-trainer pick is gone from the wire surface (D-BLE-4, BE-48): nothing
+// auto-picks a trainer any more — a manual scan lists, `pair_device` pairs
+// the one the operator picked. They answer:
+//   - `scan_devices`        → `ScanResultDto` (the list, connects nothing)
+//   - `pair_device`         → `DevicesDto` (the rebuilt device state)
+//   - `forget_device`       → `DevicesDto` (the rebuilt device state)
+//   - `devices_state`       → `DevicesDto` (probe, device rows, priorities,
+//                             resolved sources — one rebuilt read, A-BLE-5)
+//   - `set_device_role`     → `DeviceLineDto[]` (the rebuilt device lines)
+//   - `set_source_priority` → `SessionStateDto` (the running snapshot)
+//   - `connection_log_preview` → `ConnectionLogPreviewDto` (the newest
+//                             finalised ride carrying a log, null when none)
+//   - `export_connection_log`  → `ConnectionLogExportDto` (what was written;
+//                             the save dialog is `pick_export_destination`)
+
+/** The two connection-log export formats RC-09 fixes (`json | text`). */
+export type ConnectionLogFormat = "json" | "text";
+
+/**
+ * Scan for nearby devices without connecting any of them (BE-48, DEV-01,
+ * D-BLE-4; UI-33's manual scan and `Scan again`): lists every advertised
+ * peripheral with its kind and paired state; an empty list is the `nothing
+ * found` state, not an error. The Tauri command's parameter is `timeout_ms`,
+ * so the invoke payload is `{ timeoutMs }`.
+ */
+export const scanDevices = (timeoutMs: number) =>
+  invoke<ScanResultDto>("scan_devices", { timeoutMs });
+
+/**
+ * Pair the device the operator picked (BE-48, DEV-01, DEV-02, D-BLE-4): the
+ * core connects the named device, requests control only for a trainer with a
+ * Control Point and answers the rebuilt [`DevicesDto`]. An unknown id is a
+ * non-retryable `ErrorDto`. The Tauri command's parameter is `device_id`, so
+ * the invoke payload is `{ deviceId }`.
+ */
+export const pairDevice = (deviceId: string) =>
+  invoke<DevicesDto>("pair_device", { deviceId });
+
+/**
+ * Forget a paired device (BE-49, DEV-11; UI-34's Forget dialog confirm): the
+ * core disconnects it when connected, removes it from the registry and from
+ * every metric's source priority and drops the remembered row, answering the
+ * rebuilt [`DevicesDto`]. Payload `{ deviceId }`.
+ */
+export const forgetDevice = (deviceId: string) =>
+  invoke<DevicesDto>("forget_device", { deviceId });
+
+/**
+ * The devices read (BE-50, DEV-04, A-BLE-5; UI-34's L08 table and UI-35's
+ * Devices card): one rebuilt [`DevicesDto`] of the whole device surface — the
+ * runtime probe answer, one row per registry entry (kind, signal, role,
+ * state, capabilities), the four fixed priority rows and the four resolved
+ * source rows. Takes no arguments; the screen keeps no device state of its
+ * own and re-reads this after `setDeviceRole` / `setSourcePriority`.
+ */
+export const devicesState = () => invoke<DevicesDto>("devices_state");
+
+/**
+ * The connection-log export preview (RC-09, BE-51, A-BLE-6; UI-35's
+ * Connection log card): the format asked for, the newest finalised ride that
+ * carries a connection log (`rideId: null`, `entryCount: 0`,
+ * `suggestedFileName: null` when none) and the suggested file name the core
+ * computes — the UI builds no name. Payload `{ format }`.
+ */
+export const connectionLogPreview = (format: ConnectionLogFormat) =>
+  invoke<ConnectionLogPreviewDto>("connection_log_preview", { format });
+
+/**
+ * Write the stored connection log of `rideId` to the path the athlete chose
+ * in the save dialog (RC-09, BE-51, A-BLE-6; UI-35's Export JSON / Export
+ * text): atomic — a temp file beside the target, then a rename — and answers
+ * what was written (file name, size, entry count, full path as `place`). The
+ * save dialog is the existing `pick_export_destination`. Payload
+ * `{ rideId, format, destinationPath }`.
+ */
+export const exportConnectionLog = (
+  rideId: string,
+  format: ConnectionLogFormat,
+  destinationPath: string
+) =>
+  invoke<ConnectionLogExportDto>("export_connection_log", {
+    rideId,
+    format,
+    destinationPath
+  });
+
+/**
+ * Set one metric's source priority order, highest first (BE-16, DEV-04;
+ * UI-34's priority editing) and answer the running snapshot. The Tauri
+ * command's parameters are `metric` and `order`, so the invoke payload is
+ * `{ metric, order }`. The screen re-reads `devicesState()` afterwards
+ * (A-BLE-5).
+ */
+export const setSourcePriority = (metric: string, order: readonly string[]) =>
+  invoke<SessionStateDto>("set_source_priority", { metric, order });
+
+/**
+ * Assign a role to a registered device (BE-16, DEV-04; UI-34's Change role
+ * sheet) and answer the rebuilt device lines. The Tauri command's parameters
+ * are `device_id` and `role`, so the invoke payload is `{ deviceId, role }`.
+ * The screen re-reads `devicesState()` afterwards (A-BLE-5).
+ */
+export const setDeviceRole = (deviceId: string, role: string) =>
+  invoke<DeviceLineDto[]>("set_device_role", { deviceId, role });

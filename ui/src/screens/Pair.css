@@ -1,0 +1,61 @@
+/* <sb-screen-pair> — the Pair device route placeholder (UI-32, BLE plan order
+ * 10; UI-33 fills the capability state, the scan, the nearby list and the
+ * 3 + 1 entry).
+ *
+ * Layout only: every colour and spacing comes from the token layer; the phone
+ * header is the contract ScreenHeaderPhone and the wide header the
+ * LaptopShell's ScreenHeader. Compact/medium stacks the header over the
+ * screen's body on the grid inset; wide (≥ 1200 px) draws the body in the
+ * LaptopShell's content column (1152 px cap, responsive.md R2) and attaches
+ * no phone header.
+ *
+ * Fluid width (NFR-63): the inset is the base theme's grid margin, never a
+ * typed page width, and the breakpoints live only in theme/base.css.
+ *
+ * [hidden] is honoured explicitly: the author display rules below would
+ * otherwise override the user-agent default for the hidden attribute.
+ */
+
+.sb-screen-pair {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  inline-size: 100%;
+  min-inline-size: 0;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-pair [hidden] {
+  display: none;
+}
+
+/* The header sits on the screen inset like the body below it. */
+.sb-screen-pair__header {
+  padding-block-start: var(--space-4);
+  padding-inline: var(--grid-margin);
+}
+
+.sb-screen-pair__body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-block: var(--space-5) var(--space-6);
+  padding-inline: var(--grid-margin);
+  min-inline-size: 0;
+}
+
+/* Wide (≥ 1200 px): the LaptopShell is the chrome and its content slot is the
+ * scroll area, so the screen requests no second viewport height; the body
+ * fills the wide 1152 content column (responsive.md R2). */
+.sb-screen-pair[data-layout="wide"] {
+  min-block-size: 0;
+}
+
+.sb-screen-pair[data-layout="wide"] .sb-screen-pair__body {
+  inline-size: 100%;
+  max-inline-size: 1152px;
+  margin-inline: auto;
+  padding-block: var(--space-2) var(--space-5);
+  padding-inline: 0;
+}

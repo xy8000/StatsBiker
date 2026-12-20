@@ -83,6 +83,22 @@ const ROUTES: readonly RouteCase[] = [
     screen: "sb-screen-free-ride-start",
     header: "sb-screen-header-phone h1",
     title: "Free ride"
+  },
+  // The v0.3 pairing routes (UI-32 route scaffolding; UI-33/UI-34 fill the
+  // surfaces): both load at the six widths — inside the LaptopShell at
+  // ≥ 1200 px, as the compact phone screens below it — and the title is read
+  // at 390 px from the compact ScreenHeaderPhone.
+  {
+    route: "pair",
+    screen: "sb-screen-pair",
+    header: "sb-screen-header-phone h1",
+    title: "Add device"
+  },
+  {
+    route: "devices",
+    screen: "sb-screen-devices",
+    header: "sb-screen-header-phone h1",
+    title: "Devices"
   }
 ];
 

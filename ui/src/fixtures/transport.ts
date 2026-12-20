@@ -16,8 +16,10 @@
 import capabilitiesFixture from "../../tests/fixtures/capabilities.json";
 import athleteSettingsFixture from "../../tests/fixtures/athlete-settings.json";
 import chooseWorkoutFixture from "../../tests/fixtures/choose-workout.json";
+import connectionLogPreviewFixture from "../../tests/fixtures/connection-log-preview.json";
 import deleteExpiredRidesFixture from "../../tests/fixtures/delete-expired-rides.json";
 import deleteRideFixture from "../../tests/fixtures/delete-ride.json";
+import devicesStateFixture from "../../tests/fixtures/devices-state.json";
 import duplicateCandidatesFixture from "../../tests/fixtures/duplicate-candidates.json";
 import estimateMaxHrFixture from "../../tests/fixtures/estimate-max-hr.json";
 import exportPreviewFixture from "../../tests/fixtures/export-preview.json";
@@ -32,6 +34,7 @@ import rideDetailFixture from "../../tests/fixtures/ride-detail.json";
 import saveMaxHrFixture from "../../tests/fixtures/save-max-hr.json";
 import saveRetentionPolicyFixture from "../../tests/fixtures/save-retention-policy.json";
 import saveSettingsFixture from "../../tests/fixtures/save-settings.json";
+import scanResultFixture from "../../tests/fixtures/scan-result.json";
 import sessionStateFixture from "../../tests/fixtures/session-state.json";
 import sessionStateDenseFixture from "../../tests/fixtures/session-state-dense.json";
 import sessionStateFreeFixture from "../../tests/fixtures/session-state-free.json";
@@ -43,7 +46,7 @@ import sessionStateTonesFixture from "../../tests/fixtures/session-state-tones.j
 import setRepeatsFixture from "../../tests/fixtures/set-repeats.json";
 import summaryFixture from "../../tests/fixtures/summary.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
-import type { ErrorDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, Transport } from "../ipc";
+import type { DeviceLineDto, ErrorDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, Transport } from "../ipc";
 
 /** The fixture sets a `?fixture=` value may name. */
 export const FIXTURE_SETS = ["default", "notice", "standing", "paused", "resuming", "tones", "free", "dense", "no-device"] as const;
@@ -53,6 +56,26 @@ export type FixtureSetName = (typeof FIXTURE_SETS)[number];
 /** The path the fixture save dialog "returns" (Q32 = c: a chosen path). */
 const EXPORT_DESTINATION_FIXTURE =
   "/home/athlete/Downloads/2026-12-16_1800_sweet-spot-60.fit";
+
+/**
+ * The `set_device_role` answer (UI-32; BE-16): the device lines of the
+ * [`devicesStateFixture`] — the built-in answer shape the Devices surface
+ * (UI-34) re-reads with `devices_state` after a role change.
+ */
+const DEVICE_LINE_FIXTURE: DeviceLineDto[] = devicesStateFixture.devices.map((row) => row.line);
+
+/**
+ * The `export_connection_log` answer (UI-32; RC-09): the preview's log is
+ * written to the Downloads path the fixture save dialog returns. The fixture
+ * cannot advance state — the preview fixture is the one connection log.
+ */
+const CONNECTION_LOG_EXPORT_FIXTURE = {
+  format: connectionLogPreviewFixture.format,
+  fileName: connectionLogPreviewFixture.suggestedFileName,
+  byteCount: 2214,
+  entryCount: connectionLogPreviewFixture.entryCount,
+  place: `/home/athlete/Downloads/${connectionLogPreviewFixture.suggestedFileName}`
+};
 
 const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   capabilities: capabilitiesFixture,
@@ -85,7 +108,18 @@ const DEFAULT_TABLE: Readonly<Record<string, unknown>> = {
   retention_preview: retentionPreviewFixture,
   save_retention_policy: saveRetentionPolicyFixture,
   delete_ride: deleteRideFixture,
-  delete_expired_rides: deleteExpiredRidesFixture
+  delete_expired_rides: deleteExpiredRidesFixture,
+  // The v0.3 device surface (UI-32; RC-08, RC-09, BE-48 … BE-51): the
+  // devices read, the scan list, pair/forget (the static rebuilt DevicesDto
+  // — the harness does not advance state), the role change (the device lines
+  // of the devices read), the connection-log preview and the export answer.
+  devices_state: devicesStateFixture,
+  scan_devices: scanResultFixture,
+  pair_device: devicesStateFixture,
+  forget_device: devicesStateFixture,
+  set_device_role: DEVICE_LINE_FIXTURE,
+  connection_log_preview: connectionLogPreviewFixture,
+  export_connection_log: CONNECTION_LOG_EXPORT_FIXTURE
 };
 
 /**
@@ -107,6 +141,7 @@ function fixtureSet(session: unknown): Readonly<Record<string, unknown>> {
     next_block: session,
     step_scale: session,
     set_control_mode: session,
+    set_source_priority: session,
     notice_action: session,
     // The free ride (WKT-26, BE-22; operator decision 2026-12-20): the
     // command opens the free-ride session and answers its snapshot; the
