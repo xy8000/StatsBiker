@@ -38,14 +38,16 @@
 //     erwuenscht") — a recorded departure from LIVE-03's dashed plan trace;
 //     the plan's shape still reads through the zone fill, and the target
 //     numbers live in the stats column;
-//   - the current state is a playhead: a 2 px vertical line with a knob at the
+//   - the current state is a playhead: a bare 2 px vertical line at the
 //     current workout time inside uPlot's plot box (`.u-over`), drawn from the
 //     same clock the panel span line reads — the screen feeds the one
 //     `workoutClock(dto)` position, so the playhead and the overview cursor
-//     jump to the next block together at a skip (operator report 2026-12-19);
-//   - the x-range is the COMING 10 minutes ("now" at the left edge, the next
-//     ten minutes of the plan fill the plot — operator report 2026-12-20 on
-//     v0.1.5, see `liveGraphRange`) or the whole ride, switched by the
+//     jump to the next block together at a skip (operator report 2026-12-19).
+//     The knob at its top is gone (operator report 2026-12-20: "oben ein
+//     Bubble oder ein weißer Kreis … bitte restlos entfernen");
+//   - the x-range is the COMING 10 minutes with 30 s of the past for
+//     orientation ("now" sits 30 s inside the left edge — operator report
+//     2026-12-20, see `liveGraphRange`) or the whole ride, switched by the
 //     two-state window control in the chart's band (live-02-window.md: 216 px,
 //     top right): the options read `10 min` | `Full workout` (never a
 //     duration — "90 min" was the whole-ride option until v0.1.6 and read
@@ -103,7 +105,14 @@ import "./RideGraph.css";
 import { t } from "../copy/strings";
 import type { LiveSampleDto } from "../ipc";
 import { formatDuration } from "../lib/format";
-import { SbElement } from "../lib/element";
+import {
+  SbElement,
+  removeAttributeIfPresent,
+  setAttributeIfChanged,
+  setClassIfChanged,
+  setHiddenIfChanged,
+  setTextIfChanged
+} from "../lib/element";
 import {
   createPlot,
   cssToken,
@@ -122,6 +131,15 @@ export type GraphWindowMode = "10min" | "whole";
 
 /** LIVE-02's rolling window length: 10:00 = 600 s. */
 export const ROLLING_WINDOW_S = 600;
+
+/**
+ * The 10-minute window's look-back: 30 s of the past sit left of now for
+ * orientation (operator report 2026-12-20: bitte rendere noch 30 Sekunden der
+ * Vergangenheit, einfach nur der convenience halber). Now is drawn at the
+ * 30 s mark of the 600 s span (5 % from the left) and the next 9:30 of the
+ * plan fills the rest; at the workout start the window clamps to 0:00.
+ */
+export const TEN_MIN_LOOKBACK_S = 30;
 
 /** The plot height of the L03 graph inside the 428 px chart card. */
 export const RIDE_GRAPH_HEIGHT = 340;
@@ -359,13 +377,15 @@ export function liveGraphWindowOptions(totalMs: number | null | undefined): Live
 
 /**
  * The visible x-range of the plot in seconds (LIVE-02).
- *   - `10min`: the COMING 10 minutes — "now" sits at the left edge and the next
- *     ten minutes of the plan fill the plot to the right (operator report
- *     2026-12-20 on v0.1.5: "Die 10-Minuten-Ansicht folgt der Zeit nicht — sie
- *     zeigt die bereits absolvierten Minuten"). The span is min(10 min,
- *     workout) — derived from the current workout — and it is not clamped to
- *     the plan end, so the scale stays put through the last minutes of the
- *     ride instead of rescaling on every poll.
+ *   - `10min`: the 10-minute window around now with 30 s of the past for
+ *     orientation — now sits 30 s inside the left edge and the next 9:30 of
+ *     the plan fill the plot to the right (operator report 2026-12-20: bitte
+ *     rendere noch 30 Sekunden der Vergangenheit). The span is always
+ *     min(10 min, workout) wide and the left edge clamps at 0:00 at the
+ *     workout start (the window then stays at 0:00 … 10:00 for the first
+ *     30 s and slides on without a jump). It is not clamped to the plan end,
+ *     so the scale keeps its span through the last minutes of the ride
+ *     instead of rescaling on every poll.
  *   - `whole`: 0:00 to the plan's end (or now, if the ride ran past it).
  */
 export function liveGraphRange(time: {
@@ -376,7 +396,8 @@ export function liveGraphRange(time: {
   const totalS = Math.max(1, (finiteOrNull(time.totalMs) ?? 0) / 1000);
   const elapsedS = Math.max(0, (finiteOrNull(time.elapsedMs) ?? 0) / 1000);
   if (time.mode === "10min") {
-    return { minS: elapsedS, maxS: elapsedS + rollingWindowS(time.totalMs) };
+    const minS = Math.max(0, elapsedS - TEN_MIN_LOOKBACK_S);
+    return { minS, maxS: minS + rollingWindowS(time.totalMs) };
   }
   return { minS: 0, maxS: Math.max(totalS, elapsedS) };
 }
@@ -777,6 +798,24 @@ interface RideGraphParts {
   readonly plot: HTMLDivElement;
 }
 
+/** The aligned data columns of a plot, as plain numeric arrays for comparison. */
+export type PlottedColumns = ReadonlyArray<ReadonlyArray<number | null>>;
+
+/** True when two aligned data bodies carry the same numbers column for column. */
+export function samePlotData(left: PlottedColumns | null, right: PlotData): boolean {
+  const columns = right as unknown as PlottedColumns;
+  if (left === null || left.length !== columns.length) return false;
+  for (let column = 0; column < columns.length; column += 1) {
+    const previous = left[column] as ReadonlyArray<number | null>;
+    const next = columns[column] as ReadonlyArray<number | null>;
+    if (previous.length !== next.length) return false;
+    for (let row = 0; row < next.length; row += 1) {
+      if (previous[row] !== next[row]) return false;
+    }
+  }
+  return true;
+}
+
 export class RideGraph extends SbElement {
   static observedAttributes = ["mode", "rail-state", "variant"];
 
@@ -796,6 +835,10 @@ export class RideGraph extends SbElement {
   #plotHeight = RIDE_GRAPH_HEIGHT;
   #playhead: HTMLDivElement | null = null;
   #observedSize = "";
+  // The size and data the current plot was last given, so an unchanged poll
+  // tick neither reallocates the canvases nor redraws an identical frame.
+  #plotSize = "";
+  #plotData: PlottedColumns | null = null;
 
   constructor() {
     super();
@@ -907,39 +950,45 @@ export class RideGraph extends SbElement {
   }
 
   protected render(): void {
-    this.classList.add("sb-ride-graph");
+    if (!this.classList.contains("sb-ride-graph")) this.classList.add("sb-ride-graph");
     const detail = this.#variant === "detail";
-    this.setAttribute("data-variant", this.#variant);
+    setAttributeIfChanged(this, "data-variant", this.#variant);
     const parts = this.ensureParts();
 
     if (detail) {
-      this.removeAttribute("data-rail");
-      this.removeAttribute("data-mode");
-      this.removeAttribute("data-window");
+      removeAttributeIfPresent(this, "data-rail");
+      removeAttributeIfPresent(this, "data-mode");
+      removeAttributeIfPresent(this, "data-window");
     } else {
       // The selector's two windows are the rolling 10 minutes and the full
       // workout (`Full workout`, never a duration — operator report
       // 2026-12-20); a workout inside the rolling window has no switch at all.
       const windows = liveGraphWindowOptions(this.#totalMs);
       const mode: GraphWindowMode = windows.canWindow ? this.#mode : "whole";
-      this.setAttribute("data-rail", this.#railState);
-      this.setAttribute("data-mode", mode);
-      this.setAttribute("data-window", windows.canWindow ? "on" : "off");
+      setAttributeIfChanged(this, "data-rail", this.#railState);
+      setAttributeIfChanged(this, "data-mode", mode);
+      setAttributeIfChanged(this, "data-window", windows.canWindow ? "on" : "off");
 
-      parts.btn10.textContent = windows.rollingLabel;
-      parts.btnWhole.textContent = windows.wholeLabel;
-      parts.btn10.hidden = !windows.canWindow;
-      parts.btnWhole.hidden = !windows.canWindow;
-      parts.switchHost.hidden = !windows.canWindow;
+      // Write-on-change: the ride screen polls at 10 Hz, and rewriting the
+      // switch buttons' textContent/attributes on every poll replaced their
+      // text nodes ten times a second — a click whose press and release fell
+      // on two sides of a poll lost its target (operator report 2026-12-20:
+      // the switch answered only about every tenth press). A render pass now
+      // touches the DOM only when a value actually changed.
+      setTextIfChanged(parts.btn10, windows.rollingLabel);
+      setTextIfChanged(parts.btnWhole, windows.wholeLabel);
+      setHiddenIfChanged(parts.btn10, !windows.canWindow);
+      setHiddenIfChanged(parts.btnWhole, !windows.canWindow);
+      setHiddenIfChanged(parts.switchHost, !windows.canWindow);
 
       const tenActive = mode === "10min";
-      parts.btn10.setAttribute("aria-pressed", tenActive ? "true" : "false");
-      parts.btnWhole.setAttribute("aria-pressed", tenActive ? "false" : "true");
-      parts.btn10.classList.toggle("sb-ride-graph__window-button-active", tenActive);
-      parts.btnWhole.classList.toggle("sb-ride-graph__window-button-active", !tenActive);
+      setAttributeIfChanged(parts.btn10, "aria-pressed", tenActive ? "true" : "false");
+      setAttributeIfChanged(parts.btnWhole, "aria-pressed", tenActive ? "false" : "true");
+      setClassIfChanged(parts.btn10, "sb-ride-graph__window-button-active", tenActive);
+      setClassIfChanged(parts.btnWhole, "sb-ride-graph__window-button-active", !tenActive);
 
-      parts.switchHost.setAttribute("aria-label", t("screens.workout.wide.window"));
-      parts.rail.setAttribute("aria-label", t("screens.workout.wide.railLabel"));
+      setAttributeIfChanged(parts.switchHost, "aria-label", t("screens.workout.wide.window"));
+      setAttributeIfChanged(parts.rail, "aria-label", t("screens.workout.wide.railLabel"));
     }
 
     // The ride-details graph has no reserved notice rail and no window switch:
@@ -952,7 +1001,8 @@ export class RideGraph extends SbElement {
       else this.replaceChildren(parts.band, parts.plot);
     }
 
-    parts.plot.setAttribute(
+    setAttributeIfChanged(
+      parts.plot,
       "aria-label",
       detail ? t("screens.summary.graph.label") : t("screens.workout.wide.chartLabel")
     );
@@ -984,9 +1034,9 @@ export class RideGraph extends SbElement {
           height
         );
 
-    // The visible x-range moves with every poll (the 10-minute window starts at
-    // "now" and slides with it), so the scale reads the current range on each
-    // redraw instead of freezing the range of the creation call.
+    // The visible x-range moves with every poll (the 10-minute window slides
+    // with now), so the scale reads the current range on each redraw instead
+    // of freezing the range of the creation call.
     this.#range = scene.range;
     const options = scene.options;
     if (options.scales !== undefined && options.scales.x !== undefined) {
@@ -1003,46 +1053,76 @@ export class RideGraph extends SbElement {
       this.disposePlot();
       return;
     }
+    const plotWidth = options.width ?? width;
+    const sizeKey = `${plotWidth}x${this.#plotHeight}`;
     if (this.#plot === null || signature !== this.#signature) {
       this.disposePlot();
       this.#plot = createPlot(parts.plot, options, scene.data);
       this.#signature = signature;
+      this.#plotSize = sizeKey;
+      this.#plotData = scene.data as unknown as PlottedColumns;
       this.observeResize(parts.plot);
       this.syncPlayhead(scene.range);
       return;
     }
-    this.#plot.setSize(options.width ?? width, this.#plotHeight);
-    this.#plot.setData(scene.data);
+    // An unchanged poll tick writes nothing: setSize would reallocate the
+    // canvases and setData would redraw an identical frame ten times a second.
+    if (this.#plotSize !== sizeKey) {
+      this.#plot.setSize(plotWidth, this.#plotHeight);
+      this.#plotSize = sizeKey;
+    }
+    if (!samePlotData(this.#plotData, scene.data)) {
+      this.#plot.setData(scene.data);
+      this.#plotData = scene.data as unknown as PlottedColumns;
+    }
     this.syncPlayhead(scene.range);
   }
 
   /**
-   * The playhead of the live graph: a 2 px line with a knob at the current
-   * elapsed time, mounted inside uPlot's own plot box (`.u-over`, positioned
-   * absolutely over the plot area). Outside the visible range — or in a
-   * whole-ride variant — there is no marker and no DOM node.
+   * The playhead of the live graph: a bare 2 px line at the current elapsed
+   * time, mounted inside uPlot's own plot box (`.u-over`, positioned
+   * absolutely over the plot area) — no knob at its top (operator report
+   * 2026-12-20). The node is reused across polls and only its left edge moves.
+   * Outside the visible range — or in a whole-ride variant — there is no
+   * marker and no DOM node.
    */
   private syncPlayhead(range: GraphTimeRange): void {
     const plot = this.#parts?.plot ?? null;
     const percent = this.#variant === "live" ? playheadPercent(this.#elapsedMs, range) : null;
+    if (percent === null) {
+      this.#removePlayhead();
+      removeAttributeIfPresent(this, "data-playhead");
+      return;
+    }
+    const clamped = Math.min(100, Math.max(0, percent));
+    setAttributeIfChanged(this, "data-playhead", String(Math.round(clamped)));
+    const over = plot === null ? null : plot.querySelector<HTMLElement>(".u-over");
+    if (over === null) {
+      // The driver mounted no plot box (happy-dom's inert plot): no node.
+      this.#removePlayhead();
+      return;
+    }
+    const existing = over.querySelector<HTMLDivElement>(".sb-ride-graph__playhead");
+    let playhead = existing;
+    if (playhead === null) {
+      playhead = document.createElement("div");
+      playhead.className = "sb-ride-graph__playhead";
+      playhead.setAttribute("aria-hidden", "true");
+      over.append(playhead);
+    }
+    this.#playhead = playhead;
+    const left = `${clamped}%`;
+    if (playhead.style.getPropertyValue("left") !== left) {
+      playhead.style.setProperty("left", left);
+    }
+  }
+
+  /** Drop the mounted playhead marker, if any. */
+  #removePlayhead(): void {
     if (this.#playhead !== null) {
       this.#playhead.remove();
       this.#playhead = null;
     }
-    if (percent === null) {
-      this.removeAttribute("data-playhead");
-      return;
-    }
-    const clamped = Math.min(100, Math.max(0, percent));
-    this.setAttribute("data-playhead", String(Math.round(clamped)));
-    const over = plot === null ? null : plot.querySelector<HTMLElement>(".u-over");
-    if (over === null) return;
-    const playhead = document.createElement("div");
-    playhead.className = "sb-ride-graph__playhead";
-    playhead.setAttribute("aria-hidden", "true");
-    playhead.style.setProperty("left", `${clamped}%`);
-    over.append(playhead);
-    this.#playhead = playhead;
   }
 
   disconnectedCallback(): void {
@@ -1073,9 +1153,11 @@ export class RideGraph extends SbElement {
       this.#plot.destroy();
       this.#plot = null;
     }
-    this.#playhead = null;
+    this.#removePlayhead();
     this.#observedSize = "";
     this.#signature = null;
+    this.#plotSize = "";
+    this.#plotData = null;
   }
 
   private ensureParts(): RideGraphParts {

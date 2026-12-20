@@ -184,7 +184,7 @@ import { StatTarget } from "../components/StatTarget";
 import { StatTrio } from "../components/StatTrio";
 import { t } from "../copy/strings";
 import type { LiveReadoutDto, NoticeDto, SessionStateDto } from "../ipc";
-import { SbElement } from "../lib/element";
+import { SbElement, setAttributeIfChanged, setHiddenIfChanged } from "../lib/element";
 import {
   formatDeltaWatts,
   formatDuration,
@@ -592,6 +592,20 @@ export function workoutClock(dto: SessionStateDto | null): WorkoutClock {
 }
 
 /**
+ * True when the ride stands on its last block (`blockIndex + 1 >= blockCount`):
+ * there is no next block to skip to, so `Next` is disabled and the screen /
+ * shell never send `next_block` (operator report 2026-12-20: the core's
+ * `NoNextBlock` refusal crashed the app with "there is no next block"). A
+ * missing index or a zero count (a free ride) is not a last block.
+ */
+export function isLastBlock(dto: SessionStateDto | null | undefined): boolean {
+  const index = dto?.blockIndex;
+  const count = dto?.blockCount;
+  if (typeof index !== "number" || typeof count !== "number") return false;
+  return count > 0 && index + 1 >= count;
+}
+
+/**
  * The control mode in force on the ride (WKT-18): the DTO's `controlMode`
  * word (`erg` or `sim`) when the core carries one, falling back to `enforcing`
  * (ERG while the core enforces the target, SIM when it does not) for a DTO
@@ -930,8 +944,8 @@ export class ScreenWorkout extends SbElement {
     const resuming = dto?.inLeadIn === true;
     const paused = !resuming && dto?.paused === true;
 
-    this.setAttribute("data-ride", freeRide ? "free" : "plan");
-    this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
+    setAttributeIfChanged(this, "data-ride", freeRide ? "free" : "plan");
+    setAttributeIfChanged(this, "data-layout", this.#wide ? "wide" : "compact");
     this.syncLayout(parts, freeRide);
 
     // The top row: the ride header (LIVE-01, LIVE-04) and the ERG↔SIM switch
@@ -958,7 +972,7 @@ export class ScreenWorkout extends SbElement {
 
     // The notice badge in the gauge's free upper-right space (NTC-02).
     const notice = noticeSummary(live?.notices);
-    parts.badge.hidden = notice === null;
+    setHiddenIfChanged(parts.badge, notice === null);
     if (notice !== null) {
       parts.badge.applyProps({
         tone: notice.tone,
@@ -1005,7 +1019,7 @@ export class ScreenWorkout extends SbElement {
       announcement !== null &&
       this.#noticeDismissedKey !== occurrenceKey &&
       !pauseOverlay;
-    parts.noticeShell.hidden = !showNotice;
+    setHiddenIfChanged(parts.noticeShell, !showNotice);
     if (showNotice && announcement !== null) {
       parts.noticeDialog.applyProps({
         tone: noticeTone(announcement.severity),
@@ -1104,7 +1118,12 @@ export class ScreenWorkout extends SbElement {
     // the wide composition the same stepper element sits in the footer, the
     // target lives in the `StatTarget` cell.
     if (!freeRide) {
+      // The footer/band stepper shows no `SCALE` word (operator report
+      // 2026-12-20: "unten steht 'scale 100%' — scale streichen"): the value
+      // with its `%` speaks for itself, and without the label the stepper is
+      // the same 44 px box as Next/Pause and ERG/SIM on the footer line.
       parts.scale.applyProps({
+        label: "",
         value: dto?.scalePercent ?? 100,
         canDecrease: dto === null ? null : dto.canScaleDown,
         canIncrease: dto === null ? null : dto.canScaleUp,
@@ -1113,27 +1132,31 @@ export class ScreenWorkout extends SbElement {
       });
       const label = headerTargetLabel(dto);
       const targetW = targetReadoutW(dto);
-      parts.targetLabel.hidden = label === "";
+      setHiddenIfChanged(parts.targetLabel, label === "");
       parts.targetLabel.textContent = label;
-      parts.targetValue.hidden = targetW === null;
+      setHiddenIfChanged(parts.targetValue, targetW === null);
       parts.targetValue.textContent = targetW === null ? "" : formatWatts(targetW);
-      parts.target.hidden = label === "" && targetW === null;
+      setHiddenIfChanged(parts.target, label === "" && targetW === null);
     }
 
     // The action bar: Next | Pause on a planned ride (forward only — no
-    // Previous anywhere), Pause only on a free ride (the 07 frame).
+    // Previous anywhere), Pause only on a free ride (the 07 frame). On the
+    // last block there is nothing to skip to, so Next stays visible but is
+    // disabled (operator report 2026-12-20: skipping past the last block
+    // crashed the app with "there is no next block").
     parts.actions.applyProps({
       secondaryLabel: freeRide ? "" : t("common.next"),
       secondaryAction: WORKOUT_ACTIONS.next,
+      secondaryDisabled: !freeRide && isLastBlock(dto),
       primaryLabel: t("common.pause"),
       primaryAction: WORKOUT_ACTIONS.pause
     });
 
     // The DSN-14 paused / resuming card over the frozen screen.
     const overlay = paused || resuming;
-    parts.scrim.hidden = !overlay;
+    setHiddenIfChanged(parts.scrim, !overlay);
     if (overlay) this.renderPauseCard(parts, dto, live, resuming);
-    else parts.leadIn.hidden = true;
+    else setHiddenIfChanged(parts.leadIn, true);
 
     // The guarded mid-workout leave (UI-22, PLT-16): the DialogDanger over the
     // real screen. No command is sent while it stands, so the poll keeps
@@ -1342,21 +1365,21 @@ export class ScreenWorkout extends SbElement {
         cause: primary.body ?? "",
         action: WORKOUT_ACTIONS.reopen
       });
-      wide.railNotice.hidden = false;
-      wide.railCount.hidden = active.length <= 1;
+      setHiddenIfChanged(wide.railNotice, false);
+      setHiddenIfChanged(wide.railCount, active.length <= 1);
       wide.railCount.textContent =
         active.length > 1 ? `${active.length} ${t("screens.workout.wide.railOpen")}` : "";
-      wide.railPause.hidden = !actionable;
-      wide.railSim.hidden = !actionable;
+      setHiddenIfChanged(wide.railPause, !actionable);
+      setHiddenIfChanged(wide.railSim, !actionable);
       this.#railActionNoticeId = actionable ? primary.id : null;
     } else {
       const hasResolved = list.some((notice) => notice.state === RESOLVED_STATE);
       state = hasResolved ? "resolved" : "empty";
-      wide.railNotice.hidden = true;
-      wide.railCount.hidden = true;
+      setHiddenIfChanged(wide.railNotice, true);
+      setHiddenIfChanged(wide.railCount, true);
       wide.railCount.textContent = "";
-      wide.railPause.hidden = true;
-      wide.railSim.hidden = true;
+      setHiddenIfChanged(wide.railPause, true);
+      setHiddenIfChanged(wide.railSim, true);
       this.#railActionNoticeId = null;
     }
 
@@ -1394,7 +1417,7 @@ export class ScreenWorkout extends SbElement {
         : t("common.notAvailable");
     parts.pauseContext.textContent = pauseContext(dto);
 
-    parts.leadIn.hidden = !resuming;
+    setHiddenIfChanged(parts.leadIn, !resuming);
     const lit = leadInLit(resuming ? seconds : 0);
     parts.leadInSegments.forEach((segment, index) => {
       segment.setAttribute("data-lit", lit[index] === true ? "true" : "false");
@@ -1860,10 +1883,12 @@ export class ScreenWorkout extends SbElement {
       }
       case WORKOUT_ACTIONS.window: {
         // The live graph's window switch (LIVE-02): the screen owns the mode
-        // and the graph is a stateless view; the switch never navigates.
+        // and the graph is a stateless view; the switch never navigates. Every
+        // press is answered — no guard here swallows a request that matches
+        // the current window (operator report 2026-12-20: the click must
+        // switch every time, deterministically).
         const requested = (detail as { mode?: unknown }).mode;
         if (requested !== "10min" && requested !== "whole") break;
-        if (requested === this.#graphWindow) break;
         this.#graphWindow = requested;
         this.requestRender();
         this.emit("sb-action", { name: WORKOUT_ACTIONS.window, mode: requested });
@@ -1892,6 +1917,13 @@ export class ScreenWorkout extends SbElement {
         // closes the dialog for this occurrence only — the cooldown runs on.
         this.#noticeDismissedKey = this.#noticeKey;
         this.requestRender();
+        break;
+      case WORKOUT_ACTIONS.next:
+        // No next block on the last block (`blockIndex + 1 >= blockCount`): the
+        // bar's Next is disabled, and a stray action (a programmatic dispatch,
+        // a key pressed while the state flips) stops here instead of reaching
+        // the core's `NoNextBlock` refusal (operator report 2026-12-20).
+        if (isLastBlock(this.#dto)) event.stopPropagation();
         break;
       case WORKOUT_ACTIONS.pause:
       case WORKOUT_ACTIONS.sim: {
@@ -1988,6 +2020,18 @@ export function mount(root: HTMLElement, ctx: ScreenContext): void {
 export function update(dto: unknown): void {
   if (active === null) return;
   if (typeof dto === "object" && dto !== null) active.dto = dto as SessionStateDto;
+}
+
+/**
+ * Whether the mounted workout may advance to another block. The shell's
+ * `next` command guard: on the last block (or a free ride / no ride state)
+ * nothing is sent to the core, so its `NoNextBlock` refusal can never reach
+ * the shell's error state (operator report 2026-12-20).
+ */
+export function nextAvailable(): boolean {
+  if (active === null) return false;
+  const dto = active.dto;
+  return dto !== null && !isFreeRide(dto) && !isLastBlock(dto);
 }
 
 /**

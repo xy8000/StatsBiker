@@ -292,9 +292,11 @@ export const strings = {
       duration: "10:00"
     },
     // cmp / overview — the strip draws the block labels from the DTO; this is
-    // its accessible name.
+    // its accessible name and the numbered fallback word (`Block 3`) for a
+    // dense plan whose block labels do not fit their segments.
     overviewStrip: {
-      label: "Workout overview"
+      label: "Workout overview",
+      block: "Block"
     },
     // cmp / ride-topbar — the laptop ride's full-screen topbar (UI-20;
     // LIVE-02, WKT-29): the master's sample workout name, the exit glyph `×`

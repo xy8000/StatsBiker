@@ -93,3 +93,40 @@ export abstract class SbElement extends HTMLElement {
 export function toCamelCase(name: string): string {
   return name.replace(/-([a-z0-9])/g, (_match, char: string) => char.toUpperCase());
 }
+
+// ---- write-on-change DOM helpers -----------------------------------------
+//
+// The live ride screen polls at 10 Hz (POLL_INTERVAL_MS), so a graph re-render
+// runs up to ten times a second. Every unconditional `textContent = …` or
+// `setAttribute(…)` replaces a text node or queues a mutation even when the
+// value is the value already on screen: on the window switch that meant the
+// button's child text node was replaced 10 times a second, so a click whose
+// press and release fell on two sides of a poll could land on a target that
+// no longer existed (operator report 2026-12-20: the switch reacted only about
+// every tenth press). These helpers make a render pass write nothing when
+// nothing changed.
+
+/** Set `element.textContent` only when the rendered text differs. */
+export function setTextIfChanged(element: HTMLElement, text: string): void {
+  if (element.textContent !== text) element.textContent = text;
+}
+
+/** Set an attribute only when its current value differs. */
+export function setAttributeIfChanged(element: Element, name: string, value: string): void {
+  if (element.getAttribute(name) !== value) element.setAttribute(name, value);
+}
+
+/** Remove an attribute only when it is present. */
+export function removeAttributeIfPresent(element: Element, name: string): void {
+  if (element.hasAttribute(name)) element.removeAttribute(name);
+}
+
+/** Toggle the `hidden` property only when it differs. */
+export function setHiddenIfChanged(element: HTMLElement, hidden: boolean): void {
+  if (element.hidden !== hidden) element.hidden = hidden;
+}
+
+/** Add or remove one class only when its presence differs. */
+export function setClassIfChanged(element: Element, name: string, on: boolean): void {
+  if (element.classList.contains(name) !== on) element.classList.toggle(name, on);
+}

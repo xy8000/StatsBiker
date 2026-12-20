@@ -81,3 +81,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* A disabled slot stays visible but cannot be activated (the ride's Next at
+ * the last block — operator report 2026-12-20): muted label, default cursor;
+ * the native disabled button swallows pointer, Enter and Space activation. */
+.sb-bottom-bar__slot[disabled] {
+  cursor: default;
+  color: var(--color-text-disabled);
+}

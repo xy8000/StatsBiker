@@ -30,7 +30,12 @@
 
 import "./SegmentedControl.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import {
+  SbElement,
+  setAttributeIfChanged,
+  setClassIfChanged,
+  setTextIfChanged
+} from "../lib/element";
 
 /** The two control modes of the segmented switch (WKT-17: ERG or SIM only). */
 export type ControlMode = "erg" | "sim";
@@ -154,14 +159,17 @@ export class SegmentedControl extends SbElement {
   }
 
   protected render(): void {
-    this.classList.add("sb-segmented-control");
-    this.setAttribute("role", "group");
-    this.setAttribute("aria-label", this.displayLabel);
-    this.setAttribute("data-mode", this.#mode);
+    if (!this.classList.contains("sb-segmented-control")) this.classList.add("sb-segmented-control");
+    setAttributeIfChanged(this, "role", "group");
+    setAttributeIfChanged(this, "aria-label", this.displayLabel);
+    setAttributeIfChanged(this, "data-mode", this.#mode);
 
     const parts = this.ensureParts();
-    parts.ergLabel.textContent = this.displayErgLabel;
-    parts.simLabel.textContent = this.displaySimLabel;
+    // Write-on-change: the rider's 10 Hz poll re-renders the switch; rewriting
+    // the option labels or attributes on every tick replaced the text nodes
+    // under the pointer (the click could miss its target).
+    setTextIfChanged(parts.ergLabel, this.displayErgLabel);
+    setTextIfChanged(parts.simLabel, this.displaySimLabel);
 
     this.paintOption(parts.erg, "erg");
     this.paintOption(parts.sim, "sim");
@@ -169,8 +177,8 @@ export class SegmentedControl extends SbElement {
 
   private paintOption(option: HTMLButtonElement, mode: ControlMode): void {
     const active = mode === this.#mode;
-    option.classList.toggle("sb-segmented-control__option-active", active);
-    option.setAttribute("aria-pressed", active ? "true" : "false");
+    setClassIfChanged(option, "sb-segmented-control__option-active", active);
+    setAttributeIfChanged(option, "aria-pressed", active ? "true" : "false");
   }
 
   private ensureParts(): SegmentedParts {

@@ -34,6 +34,7 @@ import saveMaxHrFixture from "../../tests/fixtures/save-max-hr.json";
 import saveRetentionPolicyFixture from "../../tests/fixtures/save-retention-policy.json";
 import saveSettingsFixture from "../../tests/fixtures/save-settings.json";
 import sessionStateFixture from "../../tests/fixtures/session-state.json";
+import sessionStateDenseFixture from "../../tests/fixtures/session-state-dense.json";
 import sessionStateFreeFixture from "../../tests/fixtures/session-state-free.json";
 import sessionStateNoticeFixture from "../../tests/fixtures/session-state-notice.json";
 import sessionStatePausedFixture from "../../tests/fixtures/session-state-paused.json";
@@ -46,7 +47,7 @@ import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import type { ErrorDto, RetentionPolicyDto, SessionStateDto, Transport } from "../ipc";
 
 /** The fixture sets a `?fixture=` value may name. */
-export const FIXTURE_SETS = ["default", "notice", "standing", "paused", "resuming", "tones", "free"] as const;
+export const FIXTURE_SETS = ["default", "notice", "standing", "paused", "resuming", "tones", "free", "dense"] as const;
 
 export type FixtureSetName = (typeof FIXTURE_SETS)[number];
 
@@ -150,7 +151,12 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   tones: fixtureSet(sessionStateTonesFixture),
   // The free ride (WKT-26, BE-22): a session with no plan, SIM with manual
   // resistance — the `?route=workout&fixture=free` dev harness and e2e set.
-  free: fixtureSet(sessionStateFreeFixture)
+  free: fixtureSet(sessionStateFreeFixture),
+  // The dense plan (operator report 2026-12-20): 14 short blocks over 13:15
+  // with long block labels, on the last block (blockIndex 13 of 14) — the
+  // laptop overview strip's label fitting and the disabled Next at the last
+  // block are measured on this set (ui/e2e/live-fixes.spec.ts).
+  dense: fixtureSet(sessionStateDenseFixture)
 };
 
 export function isFixtureSetName(value: string): value is FixtureSetName {

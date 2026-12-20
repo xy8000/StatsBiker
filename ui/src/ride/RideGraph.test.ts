@@ -20,6 +20,7 @@ import {
   RIDE_GRAPH_FALLBACK_WIDTH,
   RIDE_GRAPH_HEIGHT,
   ROLLING_WINDOW_S,
+  TEN_MIN_LOOKBACK_S,
   RideGraph,
   ZONE_FILL_TOKENS,
   detailGraphScene,
@@ -32,6 +33,7 @@ import {
   planRuns,
   planSegments,
   rollingWindowS,
+  samePlotData,
   summaryGraphRange,
   timeAxisSplits,
   zoneFillColour,
@@ -178,14 +180,15 @@ describe("plan segments and runs", () => {
   });
 });
 
-describe("the graph window (LIVE-02, v0.1.6 forward window)", () => {
-  it("is the coming 10 minutes: now sits at the left edge, the next 10 min to the right", () => {
+describe("the graph window (LIVE-02, v0.1.6 forward window with 30 s look-back)", () => {
+  it("shows 30 s of the past and the next 9:30: now sits 5 % from the left edge", () => {
     expect(ROLLING_WINDOW_S).toBe(600);
-    // Operator report 2026-12-20 (v0.1.5): the 10-minute view showed the
-    // minutes already ridden. At 37:30 it reads 37:30 – 47:30.
+    expect(TEN_MIN_LOOKBACK_S).toBe(30);
+    // Operator report 2026-12-20: the coming-10-minute window keeps 30 s of
+    // the past for orientation. At 37:30 it reads 37:00 – 47:00 (now at 5 %).
     expect(liveGraphRange({ mode: "10min", elapsedMs: 2_250_000, totalMs: 3_000_000 })).toEqual({
-      minS: 2250,
-      maxS: 2850
+      minS: 2220,
+      maxS: 2820
     });
     // From the first metre the window is the full 10:00 ahead.
     expect(liveGraphRange({ mode: "10min", elapsedMs: 0, totalMs: 3_000_000 })).toEqual({
@@ -193,14 +196,31 @@ describe("the graph window (LIVE-02, v0.1.6 forward window)", () => {
       maxS: 600
     });
     expect(liveGraphRange({ mode: "10min", elapsedMs: 120_000, totalMs: 3_000_000 })).toEqual({
-      minS: 120,
-      maxS: 720
+      minS: 90,
+      maxS: 690
     });
     // Past the plan end the window keeps sliding (the last seconds of a ride
     // do not rescale the axis on every poll).
     expect(liveGraphRange({ mode: "10min", elapsedMs: 3_100_000, totalMs: 3_000_000 })).toEqual({
-      minS: 3100,
-      maxS: 3700
+      minS: 3070,
+      maxS: 3670
+    });
+  });
+
+  it("clamps the 10-minute window at the workout start to 0:00 without a jump", () => {
+    // Before 30 s the left edge stays at 0:00 and the span stays 10:00.
+    expect(liveGraphRange({ mode: "10min", elapsedMs: 10_000, totalMs: 3_000_000 })).toEqual({
+      minS: 0,
+      maxS: 600
+    });
+    expect(liveGraphRange({ mode: "10min", elapsedMs: 30_000, totalMs: 3_000_000 })).toEqual({
+      minS: 0,
+      maxS: 600
+    });
+    // One second later the window starts sliding: 1 s – 10:01, never a jump.
+    expect(liveGraphRange({ mode: "10min", elapsedMs: 31_000, totalMs: 3_000_000 })).toEqual({
+      minS: 1,
+      maxS: 601
     });
   });
 
@@ -295,20 +315,20 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
     expect(columns).toHaveLength(runs.length + 2);
   });
 
-  it("switches the visible x-range with the coming 10-minute window and the whole-ride mode", () => {
+  it("switches the visible x-range with the coming 10-minute window (30 s back) and the whole-ride mode", () => {
     const whole = liveGraphScene(input({ mode: "whole" }), RIDE_GRAPH_FALLBACK_WIDTH);
     const ten = liveGraphScene(input({ mode: "10min" }), RIDE_GRAPH_FALLBACK_WIDTH);
     expect(whole.options.scales?.x?.range).toEqual([0, 3000]);
-    expect(ten.options.scales?.x?.range).toEqual([2250, 2850]);
+    expect(ten.options.scales?.x?.range).toEqual([2220, 2820]);
     expect(whole.range).toEqual({ minS: 0, maxS: 3000 });
-    expect(ten.range).toEqual({ minS: 2250, maxS: 2850 });
+    expect(ten.range).toEqual({ minS: 2220, maxS: 2820 });
 
-    // The window starts at "now" (37:30): the samples behind it are dropped,
-    // the newest one sits on the left edge and the plan fills the 10:00 ahead.
+    // The window keeps 30 s behind now (37:00 on the 37:30 ride): the next
+    // 9:30 of the plan fills the rest and the newest sample sits 5 % in.
     const tenXs = ten.data[0] as number[];
-    expect(tenXs.every((value) => value >= 2250 && value <= 2850)).toBe(true);
-    expect(tenXs).toContain(2250);
-    expect(tenXs).toContain(2850);
+    expect(tenXs.every((value) => value >= 2220 && value <= 2820)).toBe(true);
+    expect(tenXs).toContain(2220);
+    expect(tenXs).toContain(2820);
     const wholeXs = whole.data[0] as number[];
     expect(wholeXs).toContain(2200);
     expect(tenXs).not.toContain(2200);
@@ -383,25 +403,25 @@ describe("liveGraphScene — the two axes (LIVE-02, LIVE-03, LIVE-10)", () => {
     // The window span is min(10 min, workout) — a 5-minute plan windows its own 5:00.
     expect(rollingWindowS(300_000)).toBe(300);
     expect(rollingWindowS(3_000_000)).toBe(600);
-    // The forward window starts at now and adds that span.
+    // The forward window keeps 30 s behind now and spans the whole window length.
     expect(liveGraphRange({ mode: "10min", elapsedMs: 200_000, totalMs: 300_000 })).toEqual({
-      minS: 200,
-      maxS: 500
+      minS: 170,
+      maxS: 470
     });
     expect(liveGraphRange({ mode: "10min", elapsedMs: 280_000, totalMs: 300_000 })).toEqual({
-      minS: 280,
-      maxS: 580
+      minS: 250,
+      maxS: 550
     });
   });
 
   it("places the playhead at the current elapsed time and hides it outside the range", () => {
     expect(playheadPercent(2_250_000, { minS: 0, maxS: 3000 })).toBe(75);
     expect(playheadPercent(600_000, { minS: 0, maxS: 3000 })).toBe(20);
-    // In the coming-10-minute window the playhead marks "now" at the left
-    // edge and the plan runs ahead of it.
-    expect(playheadPercent(2_250_000, { minS: 2250, maxS: 2850 })).toBe(0);
+    // In the 10-minute window with 30 s look-back now sits 5 % from the left
+    // edge (30 s into the 600 s span).
+    expect(playheadPercent(2_250_000, { minS: 2220, maxS: 2820 })).toBe(5);
     // Outside the visible range, or without a usable figure: no marker.
-    expect(playheadPercent(600_000, { minS: 2250, maxS: 2850 })).toBeNull();
+    expect(playheadPercent(600_000, { minS: 2220, maxS: 2820 })).toBeNull();
     expect(playheadPercent(null, { minS: 0, maxS: 3000 })).toBeNull();
     expect(playheadPercent(1_000, { minS: 5, maxS: 5 })).toBeNull();
   });
@@ -599,8 +619,9 @@ describe("<sb-ride-graph> element", () => {
     expect(plots[0]?.setData).toHaveBeenCalled();
     const range = plots[0]?.options.scales?.x?.range as (() => [number, number]) | [number, number];
     const resolved = typeof range === "function" ? range() : range;
-    // The coming 10 minutes: 37:30 – 47:30 on the 50:00 plan.
-    expect(resolved).toEqual([2250, 2850]);
+    // The 10-minute window with its 30 s look-back: 37:00 – 47:00 on the
+    // 37:30 / 50:00 ride.
+    expect(resolved).toEqual([2220, 2820]);
     expect(graph.getAttribute("data-mode")).toBe("10min");
 
     // Every press asks the screen for its window — the element keeps no veto,
@@ -645,11 +666,12 @@ describe("<sb-ride-graph> element", () => {
     expect(head()?.style.getPropertyValue("left")).toBe("80%");
     expect(graph.getAttribute("data-playhead")).toBe("80");
 
-    // In the coming-10-minute window it marks "now" at the left edge.
+    // In the coming-10-minute window it sits 30 s in from the left (37:00 –
+    // 47:00 on the 37:30 ride: 37:30 is 5 % of the 600 s span).
     graph.mode = "10min";
     await flush();
-    expect(head()?.style.getPropertyValue("left")).toBe("0%");
-    expect(graph.getAttribute("data-playhead")).toBe("0");
+    expect(head()?.style.getPropertyValue("left")).toBe("5%");
+    expect(graph.getAttribute("data-playhead")).toBe("5");
   });
 
   it("hides the window switch when the workout fits in the rolling window", async () => {
@@ -673,17 +695,17 @@ describe("<sb-ride-graph> element", () => {
     expect(resolved).toEqual([0, 480]);
   });
 
-  it("stands the playhead at the left edge in the coming-10-minute window, and never draws one on the detail graph", async () => {
+  it("stands the playhead 30 s into the 10-minute window, and never draws one on the detail graph", async () => {
     const graph = createGraph({ mode: "10min", elapsedMs: 600_000 });
     await flush();
-    // At 10:00 the window is 10:00 … 20:00 and the playhead stands at its
-    // left edge (now); the plan ahead of it fills the plot.
-    expect(graph.getAttribute("data-playhead")).toBe("0");
+    // At 10:00 the window is 9:30 … 19:30 (30 s look-back) and the playhead
+    // stands 5 % from the left edge; the plan ahead of it fills the plot.
+    expect(graph.getAttribute("data-playhead")).toBe("5");
     const range = plots[plots.length - 1]?.options.scales?.x?.range as
       | (() => [number, number])
       | [number, number];
     const resolved = typeof range === "function" ? range() : range;
-    expect(resolved).toEqual([600, 1200]);
+    expect(resolved).toEqual([570, 1170]);
 
     // The detail face has no playhead marker at all.
     const detail = document.createElement("sb-ride-graph") as RideGraph;
@@ -985,5 +1007,84 @@ describe("helper guards and element props", () => {
     } finally {
       scope.ResizeObserver = original;
     }
+  });
+
+  it("leaves the window switch's DOM untouched when an unchanged poll re-renders", async () => {
+    const graph = createGraph();
+    await flush();
+    const ten = graph.querySelector<HTMLButtonElement>('[data-mode="10min"]');
+    const whole = graph.querySelector<HTMLButtonElement>('[data-mode="whole"]');
+    const tenText = ten?.firstChild;
+    const wholeText = whole?.firstChild;
+    const mutations: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => mutations.push(...records));
+    observer.observe(graph, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true
+    });
+
+    // The poll delivers fresh array/prop instances of the same ride: the
+    // element re-renders, but nothing changed, so nothing is written (the 10 Hz
+    // DOM churn that swallowed clicks on the real desktop webview is gone).
+    graph.applyProps({
+      mode: "whole",
+      samples: input().samples,
+      plan: fixturePlan(),
+      elapsedMs: 2_250_000,
+      totalMs: 3_000_000
+    });
+    await flush();
+    observer.disconnect();
+
+    expect(mutations).toHaveLength(0);
+    expect(ten?.firstChild).toBe(tenText);
+    expect(whole?.firstChild).toBe(wholeText);
+    expect(plots[0]?.setData).not.toHaveBeenCalled();
+    expect(plots[0]?.setSize).not.toHaveBeenCalled();
+  });
+
+  it("reuses the playhead node across polls and drops it when the graph changes face", async () => {
+    const graph = createGraph();
+    await flush();
+    const first = graph.querySelector<HTMLElement>(".u-over .sb-ride-graph__playhead");
+    expect(first).not.toBeNull();
+
+    // The next poll moves the marker instead of replacing the node.
+    graph.elapsedMs = 2_400_000;
+    await flush();
+    const moved = graph.querySelector<HTMLElement>(".u-over .sb-ride-graph__playhead");
+    expect(moved).toBe(first);
+    expect(moved?.style.getPropertyValue("left")).toBe("80%");
+
+    // A render with no position (the detail face) removes the marker and the
+    // data-playhead attribute: nowhere does a stale node survive.
+    graph.variant = "detail";
+    await flush();
+    expect(graph.querySelector(".sb-ride-graph__playhead")).toBeNull();
+    expect(graph.hasAttribute("data-playhead")).toBe(false);
+  });
+
+  it("compares aligned plot data column for column", () => {
+    const columns: Array<Array<number | null>> = [
+      [0, 1, 2],
+      [10, 20, null],
+      [140, 141, 142]
+    ];
+    expect(samePlotData(columns, columns as unknown as PlotData)).toBe(true);
+    expect(samePlotData(null, columns as unknown as PlotData)).toBe(false);
+    expect(
+      samePlotData(columns, [[0, 1, 2], [10, 20, null]] as unknown as PlotData)
+    ).toBe(false);
+    expect(
+      samePlotData(columns, [[0, 1], [10, 20], [140, 141]] as unknown as PlotData)
+    ).toBe(false);
+    expect(
+      samePlotData(columns, [[0, 1, 2], [10, 20], [140, 141, 142]] as unknown as PlotData)
+    ).toBe(false);
+    expect(
+      samePlotData(columns, [[0, 1, 3], [10, 20, null], [140, 141, 142]] as unknown as PlotData)
+    ).toBe(false);
   });
 });

@@ -1,0 +1,405 @@
+{
+  "state": "running",
+  "workoutId": "starter-sweet-spot-3x10",
+  "name": "Sweet Spot 3 × 10",
+  "description": "Three ten-minute blocks at 90 % FTP.",
+  "plan": {
+    "workoutId": "starter-sweet-spot-3x10",
+    "name": "Sweet Spot 3 × 10",
+    "repeatCount": 3,
+    "blocks": [
+      {
+        "index": 0,
+        "label": "Warm-up",
+        "kind": "warmup",
+        "durationS": 60,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 66
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 1,
+        "label": "Sweet Spot 1",
+        "kind": "work",
+        "durationS": 60,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 90
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 2,
+        "label": "Recovery 1",
+        "kind": "recovery",
+        "durationS": 60,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 60
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 3,
+        "label": "Sweet Spot 2",
+        "kind": "work",
+        "durationS": 60,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 90
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 4,
+        "label": "Recovery 2",
+        "kind": "recovery",
+        "durationS": 60,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 60
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 5,
+        "label": "Sweet Spot 3",
+        "kind": "work",
+        "durationS": 60,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 90
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 6,
+        "label": "Recovery 3",
+        "kind": "recovery",
+        "durationS": 60,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 60
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 7,
+        "label": "Threshold 1",
+        "kind": "work",
+        "durationS": 60,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 100
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 8,
+        "label": "Recovery 4",
+        "kind": "recovery",
+        "durationS": 60,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 60
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 9,
+        "label": "Threshold 2",
+        "kind": "work",
+        "durationS": 60,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 100
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 10,
+        "label": "Recovery 5",
+        "kind": "recovery",
+        "durationS": 60,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 60
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 11,
+        "label": "Tempo 1",
+        "kind": "work",
+        "durationS": 60,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 85
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 12,
+        "label": "Tempo 2",
+        "kind": "work",
+        "durationS": 60,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 85
+          }
+        },
+        "cadenceRpm": null
+      },
+      {
+        "index": 13,
+        "label": "Cool-down",
+        "kind": "cooldown",
+        "durationS": 15,
+        "target": {
+          "kind": "power",
+          "value": {
+            "kind": "percentFtp",
+            "percent": 50
+          }
+        },
+        "cadenceRpm": null
+      }
+    ],
+    "totalDurationS": 3000,
+    "totalWorkKj": 518,
+    "checksum": "fnv1a64:0123456789abcdef"
+  },
+  "repeat": {
+    "count": 1,
+    "min": 1,
+    "max": 99
+  },
+  "rideId": "ride-01",
+  "elapsedMs": 790000,
+  "paused": false,
+  "inLeadIn": false,
+  "blockIndex": 13,
+  "blockCount": 14,
+  "targetW": 113,
+  "writtenTargetW": 203,
+  "setpoint": "applied",
+  "enforcing": true,
+  "controlMode": "erg",
+  "samples": 2250,
+  "ftpW": 225,
+  "startScalePercent": 100,
+  "scalePercent": 100,
+  "effectiveFtpW": 225,
+  "canScaleUp": true,
+  "canScaleDown": true,
+  "live": {
+    "powerW": 218,
+    "powerSource": "Wahoo Kickr V5:power",
+    "powerAgeMs": 120,
+    "powerStale": false,
+    "cadenceRpm": 87,
+    "cadenceSource": "Wahoo cadence:cadence",
+    "cadenceAgeMs": 140,
+    "cadenceStale": false,
+    "heartRateBpm": 142,
+    "heartRateSource": "Garmin HRM:hr",
+    "heartRateAgeMs": 300,
+    "heartRateStale": false,
+    "intervalAvg": {
+      "powerW": 180,
+      "heartRateBpm": 142,
+      "cadenceRpm": 88
+    },
+    "blockRemainingMs": 10000,
+    "workoutRemainingMs": 10000,
+    "targetZone": "z1",
+    "toleranceW": 10,
+    "overview": [
+      {
+        "label": "Warm-up",
+        "kind": "warmup",
+        "durationS": 60,
+        "zone": "z2",
+        "heightPermille": 660,
+        "targetW": 149
+      },
+      {
+        "label": "Sweet Spot 1",
+        "kind": "work",
+        "durationS": 60,
+        "zone": "z3",
+        "heightPermille": 900,
+        "targetW": 203
+      },
+      {
+        "label": "Recovery 1",
+        "kind": "recovery",
+        "durationS": 60,
+        "zone": "z2",
+        "heightPermille": 600,
+        "targetW": 135
+      },
+      {
+        "label": "Sweet Spot 2",
+        "kind": "work",
+        "durationS": 60,
+        "zone": "z3",
+        "heightPermille": 900,
+        "targetW": 203
+      },
+      {
+        "label": "Recovery 2",
+        "kind": "recovery",
+        "durationS": 60,
+        "zone": "z2",
+        "heightPermille": 600,
+        "targetW": 135
+      },
+      {
+        "label": "Sweet Spot 3",
+        "kind": "work",
+        "durationS": 60,
+        "zone": "z3",
+        "heightPermille": 900,
+        "targetW": 203
+      },
+      {
+        "label": "Recovery 3",
+        "kind": "recovery",
+        "durationS": 60,
+        "zone": "z2",
+        "heightPermille": 600,
+        "targetW": 135
+      },
+      {
+        "label": "Threshold 1",
+        "kind": "work",
+        "durationS": 60,
+        "zone": "z4",
+        "heightPermille": 1000,
+        "targetW": 225
+      },
+      {
+        "label": "Recovery 4",
+        "kind": "recovery",
+        "durationS": 60,
+        "zone": "z2",
+        "heightPermille": 600,
+        "targetW": 135
+      },
+      {
+        "label": "Threshold 2",
+        "kind": "work",
+        "durationS": 60,
+        "zone": "z4",
+        "heightPermille": 1000,
+        "targetW": 225
+      },
+      {
+        "label": "Recovery 5",
+        "kind": "recovery",
+        "durationS": 60,
+        "zone": "z2",
+        "heightPermille": 600,
+        "targetW": 135
+      },
+      {
+        "label": "Tempo 1",
+        "kind": "work",
+        "durationS": 60,
+        "zone": "z3",
+        "heightPermille": 850,
+        "targetW": 191
+      },
+      {
+        "label": "Tempo 2",
+        "kind": "work",
+        "durationS": 60,
+        "zone": "z3",
+        "heightPermille": 850,
+        "targetW": 191
+      },
+      {
+        "label": "Cool-down",
+        "kind": "cooldown",
+        "durationS": 15,
+        "zone": "z1",
+        "heightPermille": 500,
+        "targetW": 113
+      }
+    ],
+    "graph": {
+      "samples": [
+        {
+          "tMs": 0,
+          "powerW": 145,
+          "heartRateBpm": 118
+        },
+        {
+          "tMs": 300000,
+          "powerW": 198,
+          "heartRateBpm": 148
+        },
+        {
+          "tMs": 600000,
+          "powerW": 190,
+          "heartRateBpm": 150
+        },
+        {
+          "tMs": 780000,
+          "powerW": 140,
+          "heartRateBpm": 132
+        }
+      ]
+    },
+    "progressPermille": 994,
+    "freeRide": false,
+    "resistanceLevel": null,
+    "leadInRemainingMs": 0,
+    "ergRegulatesOn": "Wahoo Kickr V5:power",
+    "notices": [],
+    "signals": []
+  },
+  "devices": [],
+  "targetZone": null
+}

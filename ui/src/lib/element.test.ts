@@ -2,7 +2,15 @@
 // one-render-per-microtask batch, emit() and applyProps().
 
 import { describe, expect, it } from "vitest";
-import { SbElement, toCamelCase } from "./element";
+import {
+  SbElement,
+  removeAttributeIfPresent,
+  setAttributeIfChanged,
+  setClassIfChanged,
+  setHiddenIfChanged,
+  setTextIfChanged,
+  toCamelCase
+} from "./element";
 
 class TestCard extends SbElement {
   static observedAttributes = ["title", "disabled", "data-count"];
@@ -150,6 +158,57 @@ describe("SbElement render batching", () => {
     await flush();
     expect(el.renders).toBe(1);
     el.remove();
+  });
+});
+
+describe("write-on-change DOM helpers (the poll must not churn button DOM)", () => {
+  it("replaces a text node only when the text actually changes", () => {
+    const el = document.createElement("button");
+    setTextIfChanged(el, "10 min");
+    const first = el.firstChild;
+    expect(el.textContent).toBe("10 min");
+    setTextIfChanged(el, "10 min");
+    // Same text: the text node identity is kept (no click target churn).
+    expect(el.firstChild).toBe(first);
+    setTextIfChanged(el, "Full workout");
+    expect(el.textContent).toBe("Full workout");
+    expect(el.firstChild).not.toBe(first);
+  });
+
+  it("writes attributes, classes and hidden only when they differ", () => {
+    const el = document.createElement("div");
+    setAttributeIfChanged(el, "data-mode", "whole");
+    expect(el.getAttribute("data-mode")).toBe("whole");
+    const mutations: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => mutations.push(...records));
+    observer.observe(el, { attributes: true, attributeFilter: ["data-mode"] });
+    setAttributeIfChanged(el, "data-mode", "whole");
+    setHiddenIfChanged(el, false);
+    setClassIfChanged(el, "is-on", false);
+    expect(mutations).toHaveLength(0);
+    observer.disconnect();
+
+    setAttributeIfChanged(el, "data-mode", "10min");
+    expect(el.getAttribute("data-mode")).toBe("10min");
+
+    setHiddenIfChanged(el, true);
+    expect(el.hidden).toBe(true);
+    setHiddenIfChanged(el, false);
+    expect(el.hidden).toBe(false);
+
+    setClassIfChanged(el, "is-on", true);
+    expect(el.classList.contains("is-on")).toBe(true);
+    setClassIfChanged(el, "is-on", false);
+    expect(el.classList.contains("is-on")).toBe(false);
+  });
+
+  it("removes an attribute only when it is present", () => {
+    const el = document.createElement("div");
+    el.setAttribute("data-playhead", "75");
+    removeAttributeIfPresent(el, "data-playhead");
+    expect(el.hasAttribute("data-playhead")).toBe(false);
+    removeAttributeIfPresent(el, "data-playhead");
+    expect(el.hasAttribute("data-playhead")).toBe(false);
   });
 });
 
