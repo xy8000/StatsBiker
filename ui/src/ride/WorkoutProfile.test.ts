@@ -758,6 +758,8 @@ describe("<sb-workout-profile> element", () => {
 
     expect(element.classList.contains("sb-workout-profile")).toBe(true);
     expect(element.getAttribute("data-mode")).toBe("thumbnail");
+    expect(element.profile.blocks).toHaveLength(7);
+    expect(element.profile.ftpW).toBe(200);
     expect(element.querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 326 72");
     expect(element.querySelectorAll(".sb-workout-profile__block")).toHaveLength(7);
     expect(element.querySelectorAll("text")).toHaveLength(0);
@@ -853,6 +855,31 @@ describe("<sb-workout-profile> element", () => {
     for (const callback of callbacks) callback();
     await flush();
     expect(element.innerHTML).toBe(before);
+
+    // A resize while the element is in thumbnail mode does not re-render the
+    // text-free scene; the next switch to full picks up the new width.
+    element.mode = "thumbnail";
+    await flush();
+    width = 640;
+    for (const callback of callbacks) callback();
+    await flush();
+    expect(element.querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 326 72");
+    element.mode = "full";
+    await flush();
+    expect(element.querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 640 240");
+  });
+
+  it("falls back to an empty profile when assigned null", async () => {
+    const element = document.createElement("sb-workout-profile") as WorkoutProfile;
+    element.profile = fixtureProfile();
+    document.body.append(element);
+    await flush();
+    expect(element.querySelectorAll(".sb-workout-profile__block")).toHaveLength(7);
+
+    element.profile = null as unknown as WorkoutProfileDto;
+    await flush();
+    expect(element.profile).toEqual({ blocks: [], repeat: null, ftpW: 0 });
+    expect(element.querySelectorAll(".sb-workout-profile__block")).toHaveLength(0);
   });
 
   it("draws without a ResizeObserver where the runtime has none", async () => {

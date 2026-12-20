@@ -235,8 +235,8 @@ function fullMetrics(width: number | undefined): Metrics {
   return {
     width: normalized,
     height: FULL_HEIGHT,
-    plotLeft: Math.min(FULL_GUTTER_LEFT, Math.max(0, plotRight - 1)),
-    plotRight: Math.max(1, plotRight),
+    plotLeft: FULL_GUTTER_LEFT,
+    plotRight,
     plotTop: FULL_PLOT_TOP,
     plotBottom: FULL_PLOT_BOTTOM,
     bracketY: FULL_BRACKET_Y,
