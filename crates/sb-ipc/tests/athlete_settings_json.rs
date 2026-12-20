@@ -8,12 +8,15 @@
 //! code too, so the files are read with `include_str!`.
 
 use sb_ipc::{
-    AthleteSettingsDto, EstimateMaxHrDto, HeartRateZoneDto, SaveAthleteNameDto, SaveMaxHrDto,
+    AthleteSettingsDto, EstimateMaxHrDto, HeartRateZoneDto, PowerBandDto, PowerZoneDto,
+    SaveAthleteNameDto, SaveMaxHrDto,
 };
 
 const SETTINGS_GOLDEN: &str = include_str!("golden/athlete_settings_dto.json");
 const SETTINGS_UNSET_GOLDEN: &str = include_str!("golden/athlete_settings_unset_dto.json");
 const HR_ZONE_GOLDEN: &str = include_str!("golden/heart_rate_zone_dto.json");
+const POWER_ZONE_GOLDEN: &str = include_str!("golden/power_zone_dto.json");
+const POWER_BAND_GOLDEN: &str = include_str!("golden/power_band_dto.json");
 const SAVE_MAX_HR_GOLDEN: &str = include_str!("golden/save_max_hr_dto.json");
 const ESTIMATE_MAX_HR_GOLDEN: &str = include_str!("golden/estimate_max_hr_dto.json");
 const SAVE_ATHLETE_NAME_GOLDEN: &str = include_str!("golden/save_athlete_name_dto.json");
@@ -78,8 +81,126 @@ fn hr_zones_at_185() -> Vec<HeartRateZoneDto> {
     ]
 }
 
+/// The seven ANA-11 power zones at FTP 225 W: the style-guide §13 `% FTP`
+/// rows and the half-up watt ranges the core derives from the stored FTP.
+/// Z1 lies below 56 %, Z7 above 150 %; each zone carries its own word and
+/// name.
+fn power_zones_at_225() -> Vec<PowerZoneDto> {
+    vec![
+        PowerZoneDto {
+            zone: "z1",
+            name: "Active recovery",
+            percent_range: "< 56 %".to_string(),
+            watt_range: "< 126 W".to_string(),
+        },
+        PowerZoneDto {
+            zone: "z2",
+            name: "Endurance",
+            percent_range: "56–75 %".to_string(),
+            watt_range: "126–169 W".to_string(),
+        },
+        PowerZoneDto {
+            zone: "z3",
+            name: "Tempo",
+            percent_range: "76–90 %".to_string(),
+            watt_range: "171–203 W".to_string(),
+        },
+        PowerZoneDto {
+            zone: "z4",
+            name: "Threshold",
+            percent_range: "91–105 %".to_string(),
+            watt_range: "205–236 W".to_string(),
+        },
+        PowerZoneDto {
+            zone: "z5",
+            name: "VO₂max",
+            percent_range: "106–120 %".to_string(),
+            watt_range: "239–270 W".to_string(),
+        },
+        PowerZoneDto {
+            zone: "z6",
+            name: "Anaerobic",
+            percent_range: "121–150 %".to_string(),
+            watt_range: "272–338 W".to_string(),
+        },
+        PowerZoneDto {
+            zone: "z7",
+            name: "Neuromuscular",
+            percent_range: "> 150 %".to_string(),
+            watt_range: "> 338 W".to_string(),
+        },
+    ]
+}
+
+/// The named Sweet Spot band (88–94 % FTP) at FTP 225 W — a band, not an
+/// eighth zone (ANA-11).
+fn sweet_spot_at_225() -> PowerBandDto {
+    PowerBandDto {
+        name: "Sweet Spot",
+        percent_range: "88–94 %".to_string(),
+        watt_range: "198–212 W".to_string(),
+    }
+}
+
+/// The seven power zones at the fresh-store default FTP 200 W.
+fn power_zones_at_200() -> Vec<PowerZoneDto> {
+    vec![
+        PowerZoneDto {
+            zone: "z1",
+            name: "Active recovery",
+            percent_range: "< 56 %".to_string(),
+            watt_range: "< 112 W".to_string(),
+        },
+        PowerZoneDto {
+            zone: "z2",
+            name: "Endurance",
+            percent_range: "56–75 %".to_string(),
+            watt_range: "112–150 W".to_string(),
+        },
+        PowerZoneDto {
+            zone: "z3",
+            name: "Tempo",
+            percent_range: "76–90 %".to_string(),
+            watt_range: "152–180 W".to_string(),
+        },
+        PowerZoneDto {
+            zone: "z4",
+            name: "Threshold",
+            percent_range: "91–105 %".to_string(),
+            watt_range: "182–210 W".to_string(),
+        },
+        PowerZoneDto {
+            zone: "z5",
+            name: "VO₂max",
+            percent_range: "106–120 %".to_string(),
+            watt_range: "212–240 W".to_string(),
+        },
+        PowerZoneDto {
+            zone: "z6",
+            name: "Anaerobic",
+            percent_range: "121–150 %".to_string(),
+            watt_range: "242–300 W".to_string(),
+        },
+        PowerZoneDto {
+            zone: "z7",
+            name: "Neuromuscular",
+            percent_range: "> 150 %".to_string(),
+            watt_range: "> 300 W".to_string(),
+        },
+    ]
+}
+
+fn sweet_spot_at_200() -> PowerBandDto {
+    PowerBandDto {
+        name: "Sweet Spot",
+        percent_range: "88–94 %".to_string(),
+        watt_range: "176–188 W".to_string(),
+    }
+}
+
 /// UI-30's stored athlete: 225 W FTP with a measured max HR of 185 bpm, the
-/// five bands derived from it and the athlete's own display name.
+/// five bands derived from it, the seven power zones at 225 W, the Sweet Spot
+/// band and the athlete's own display name.
 fn settings_with_max_hr() -> AthleteSettingsDto {
     AthleteSettingsDto {
         ftp_w: 225,
@@ -90,13 +211,16 @@ fn settings_with_max_hr() -> AthleteSettingsDto {
         max_hr_bpm: Some(185),
         max_hr_source: Some("measured"),
         hr_zones: hr_zones_at_185(),
+        power_zones: power_zones_at_225(),
+        sweet_spot: sweet_spot_at_225(),
         athlete_name: "Ada Lovelace".to_string(),
     }
 }
 
 /// A fresh store: the FTP is still the 200 W default, there is **no** max
-/// HR — `null` value, `null` source and an empty zone list (ANA-12) — and no
-/// athlete name.
+/// HR — `null` value, `null` source and an empty zone list (ANA-12) — the
+/// power zones are derived from the 200 W default, and there is no athlete
+/// name.
 fn settings_fresh_store() -> AthleteSettingsDto {
     AthleteSettingsDto {
         ftp_w: 200,
@@ -107,6 +231,8 @@ fn settings_fresh_store() -> AthleteSettingsDto {
         max_hr_bpm: None,
         max_hr_source: None,
         hr_zones: Vec::new(),
+        power_zones: power_zones_at_200(),
+        sweet_spot: sweet_spot_at_200(),
         athlete_name: String::new(),
     }
 }
@@ -130,7 +256,9 @@ fn athlete_settings_dto_golden() {
             "hrZones",
             "maxHrBpm",
             "maxHrSource",
-            "startScalePercent"
+            "powerZones",
+            "startScalePercent",
+            "sweetSpot"
         ]
     );
 }
@@ -148,6 +276,11 @@ fn athlete_settings_dto_fresh_store_golden() {
     assert_eq!(json["athleteName"], "", "a fresh store has no athlete name");
     assert_eq!(json["ftpW"], 200);
     assert_eq!(json["ftpIsDefault"], true);
+    assert_eq!(
+        json["powerZones"].as_array().unwrap().len(),
+        7,
+        "the power zones need no athlete value beyond the default FTP"
+    );
 }
 
 #[test]
@@ -160,6 +293,91 @@ fn heart_rate_zone_dto_golden() {
         sorted_keys(&serde_json::to_value(hr_zones_at_185()[2].clone()).unwrap()),
         ["highBpm", "highPercent", "index", "lowBpm", "lowPercent"]
     );
+}
+
+#[test]
+fn power_zone_dto_golden() {
+    assert_golden(
+        serde_json::to_value(power_zones_at_225()[2].clone()).unwrap(),
+        POWER_ZONE_GOLDEN,
+    );
+    assert_eq!(
+        sorted_keys(&serde_json::to_value(power_zones_at_225()[2].clone()).unwrap()),
+        ["name", "percentRange", "wattRange", "zone"]
+    );
+}
+
+#[test]
+fn power_band_dto_golden() {
+    assert_golden(
+        serde_json::to_value(sweet_spot_at_225()).unwrap(),
+        POWER_BAND_GOLDEN,
+    );
+    assert_eq!(
+        sorted_keys(&serde_json::to_value(sweet_spot_at_225()).unwrap()),
+        ["name", "percentRange", "wattRange"]
+    );
+}
+
+/// The power zones are the seven fixed ANA-11 zones in Z1 → Z7 order with the
+/// style-guide §13 lower bounds; the Sweet Spot band is a named band beside
+/// them, never an eighth zone.
+#[test]
+fn power_zones_are_seven_zones_with_their_lower_bounds_and_sweet_spot_is_a_band() {
+    let json = serde_json::to_value(settings_with_max_hr()).unwrap();
+    let zones = json["powerZones"].as_array().unwrap();
+    assert_eq!(zones.len(), 7, "seven fixed zones, never eight");
+    let words: Vec<&str> = zones
+        .iter()
+        .map(|zone| zone["zone"].as_str().unwrap())
+        .collect();
+    assert_eq!(words, ["z1", "z2", "z3", "z4", "z5", "z6", "z7"]);
+    let names: Vec<&str> = zones
+        .iter()
+        .map(|zone| zone["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "Active recovery",
+            "Endurance",
+            "Tempo",
+            "Threshold",
+            "VO₂max",
+            "Anaerobic",
+            "Neuromuscular"
+        ]
+    );
+    let percents: Vec<&str> = zones
+        .iter()
+        .map(|zone| zone["percentRange"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        percents,
+        [
+            "< 56 %",
+            "56–75 %",
+            "76–90 %",
+            "91–105 %",
+            "106–120 %",
+            "121–150 %",
+            "> 150 %"
+        ],
+        "the six lower bounds 56/76/91/106/121/151 % FTP"
+    );
+    // Sweet Spot is the named band beside the zones, not a zone entry.
+    assert_eq!(json["sweetSpot"]["name"], "Sweet Spot");
+    assert_eq!(json["sweetSpot"]["percentRange"], "88–94 %");
+    assert_eq!(json["sweetSpot"]["wattRange"], "198–212 W");
+    assert!(
+        zones.iter().all(|zone| zone["name"] != "Sweet Spot"),
+        "Sweet Spot is marked as a named band, not as an eighth zone"
+    );
+    // The watt ranges follow the stored FTP (fresh store: the 200 W default).
+    let fresh = serde_json::to_value(settings_fresh_store()).unwrap();
+    assert_eq!(fresh["powerZones"][0]["wattRange"], "< 112 W");
+    assert_eq!(fresh["powerZones"][6]["wattRange"], "> 300 W");
+    assert_eq!(fresh["sweetSpot"]["wattRange"], "176–188 W");
 }
 
 #[test]
@@ -338,6 +556,8 @@ fn generated_ipc_types_cover_the_athlete_settings_contract() {
     for name in [
         "AthleteSettingsDto",
         "HeartRateZoneDto",
+        "PowerZoneDto",
+        "PowerBandDto",
         "SaveMaxHrDto",
         "EstimateMaxHrDto",
     ] {
@@ -357,6 +577,14 @@ fn generated_ipc_types_cover_the_athlete_settings_contract() {
     assert!(
         GENERATED_TS.contains("hrZones: Array<HeartRateZoneDto>"),
         "the generated type names the band type"
+    );
+    assert!(
+        GENERATED_TS.contains("powerZones: Array<PowerZoneDto>"),
+        "the generated type names the power-zone type"
+    );
+    assert!(
+        GENERATED_TS.contains("sweetSpot: PowerBandDto"),
+        "the generated type carries the named Sweet Spot band"
     );
     assert!(
         GENERATED_TS.contains("UI-30"),

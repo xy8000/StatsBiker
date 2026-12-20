@@ -72,6 +72,7 @@ import "./PreRideCheck.css";
 import { ButtonPrimary } from "../components/ButtonPrimary";
 import { DeviceRow, type DeviceTone } from "../components/DeviceRow";
 import { EmptyState } from "../components/EmptyState";
+import { FtpStepper } from "../lib/ftpStepper";
 import { PrefRow } from "../components/PrefRow";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { SectionLabel } from "../components/SectionLabel";
@@ -104,21 +105,10 @@ export const PRE_RIDE_ACTIONS = {
  * The four FTP step deltas of the wide check, left to right around the value
  * (operator report 2026-12-20: −5 / −1 / +1 / +5 beside the value, so the
  * athlete can move fast or fine; the bounds `ftpMinW`/`ftpMaxW` arrive on the
- * `PreRideDto`).
+ * `PreRideDto`). Re-exported from the shared stepper used by the Settings FTP
+ * dialog too (`ui/src/lib/ftpStepper.ts`).
  */
-export const FTP_STEPS = [-5, -1, 1, 5] as const;
-
-/** The visible glyph of one FTP step button: `−5`, `−1`, `+1`, `+5`. */
-export function ftpStepGlyph(delta: number): string {
-  const sign = delta < 0 ? t("components.stepper.glyphMinus") : t("components.stepper.glyphPlus");
-  return `${sign}${Math.abs(delta)}`;
-}
-
-/** The accessible name of one FTP step button: `Decrease FTP by 5 W`. */
-export function ftpStepLabel(delta: number): string {
-  const verb = t(delta < 0 ? "components.stepper.decrease" : "components.stepper.increase");
-  return `${verb} ${t("screens.preRideCheck.ftp")} by ${Math.abs(delta)} ${t("components.stepper.unit")}`;
-}
+export { FTP_STEPS, ftpStepGlyph, ftpStepLabel } from "../lib/ftpStepper";
 
 const MISSING_KEYS: Readonly<Record<string, StringKey>> = {
   control: "screens.preRideCheck.missing.control",
@@ -266,23 +256,12 @@ interface PreRideParts {
   errorView: EmptyState;
 }
 
-interface FtpStepButton {
-  readonly delta: number;
-  readonly button: HTMLButtonElement;
-}
-
 interface WideParts {
   layout: HTMLDivElement;
   grid: HTMLDivElement;
   check: HTMLElement;
   side: HTMLDivElement;
-  ftpControl: HTMLDivElement;
-  ftpLabel: HTMLParagraphElement;
-  ftpControls: HTMLDivElement;
-  ftpValueSlot: HTMLSpanElement;
-  ftpValue: HTMLSpanElement;
-  ftpUnit: HTMLSpanElement;
-  ftpButtons: FtpStepButton[];
+  ftpStepper: FtpStepper;
   saveError: HTMLParagraphElement;
   actions: HTMLDivElement;
 }
@@ -457,17 +436,17 @@ export class ScreenPreRideCheck extends SbElement {
   /** Fill the wide L02 FTP control and the shell header. */
   private renderWide(dto: PreRideDto): void {
     const wide = this.ensureWideParts();
-    const wattUnit = t("components.stepper.unit");
     const current = this.#pendingFtp ?? dto.ftpW;
 
-    wide.ftpLabel.textContent = ftpRowLabel(dto);
-    wide.ftpValue.textContent = String(current);
-    wide.ftpUnit.textContent = wattUnit;
-    for (const step of wide.ftpButtons) {
-      // Each button is disabled once its delta cannot move the value any more
-      // (the 150 W / 400 W bounds of the DTO — WKT-08: nothing emitted there).
-      step.button.disabled = clampValue(current + step.delta, dto.ftpMinW, dto.ftpMaxW) === current;
-    }
+    wide.ftpStepper.applyProps({
+      label: ftpRowLabel(dto),
+      value: String(current),
+      min: dto.ftpMinW,
+      max: dto.ftpMaxW,
+      editable: false,
+      decreaseName: PRE_RIDE_ACTIONS.ftpDecrease,
+      increaseName: PRE_RIDE_ACTIONS.ftpIncrease
+    });
 
     wide.saveError.hidden = this.#saveError === null;
     wide.saveError.textContent =
@@ -535,7 +514,7 @@ export class ScreenPreRideCheck extends SbElement {
     if (this.#appliedWide === this.#wide) return;
     if (this.#wide) {
       const wide = this.ensureWideParts();
-      wide.check.append(wide.ftpControl, wide.saveError, parts.mode);
+      wide.check.append(wide.ftpStepper, wide.saveError, parts.mode);
       wide.side.append(parts.plan, parts.devices);
       wide.actions.append(parts.footer);
       wide.grid.append(wide.check, wide.side);
@@ -653,45 +632,13 @@ export class ScreenPreRideCheck extends SbElement {
     const side = document.createElement("div");
     side.className = "sb-screen-pre-ride-check__wide-side";
 
-    const ftpControl = document.createElement("div");
-    ftpControl.className = "sb-screen-pre-ride-check__wide-ftp";
-
-    const ftpLabel = document.createElement("p");
-    ftpLabel.className = "sb-screen-pre-ride-check__ftp-label";
-
-    const ftpControls = document.createElement("div");
-    ftpControls.className = "sb-screen-pre-ride-check__ftp-controls";
-
-    const ftpValueSlot = document.createElement("span");
-    ftpValueSlot.className = "sb-screen-pre-ride-check__ftp-value-slot";
-
-    const ftpValue = document.createElement("span");
-    ftpValue.className = "sb-screen-pre-ride-check__ftp-value";
-
-    const ftpUnit = document.createElement("span");
-    ftpUnit.className = "sb-screen-pre-ride-check__ftp-unit";
-
-    ftpValueSlot.append(ftpValue, ftpUnit);
-
-    const ftpButtons: FtpStepButton[] = FTP_STEPS.map((delta) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "sb-screen-pre-ride-check__ftp-step";
-      button.setAttribute("data-ftp-delta", String(delta));
-      button.setAttribute("aria-label", ftpStepLabel(delta));
-      button.textContent = ftpStepGlyph(delta);
-      return { delta, button };
+    const ftpStepper = document.createElement("sb-ftp-stepper") as FtpStepper;
+    ftpStepper.applyProps({
+      label: t("screens.preRideCheck.ftp"),
+      editable: false,
+      decreaseName: PRE_RIDE_ACTIONS.ftpDecrease,
+      increaseName: PRE_RIDE_ACTIONS.ftpIncrease
     });
-    ftpControls.append(
-      ...ftpButtons.filter((step) => step.delta < 0).map((step) => step.button),
-      ftpValueSlot,
-      ...ftpButtons.filter((step) => step.delta > 0).map((step) => step.button)
-    );
-    ftpControls.addEventListener("click", this.onFtpStep);
-
-    // No bounds line under the control (operator decision 2026-12-20: the
-    // internal 150–400 W range is enforced but never displayed).
-    ftpControl.append(ftpLabel, ftpControls);
 
     const saveError = document.createElement("p");
     saveError.className = "sb-screen-pre-ride-check__save-error";
@@ -706,35 +653,12 @@ export class ScreenPreRideCheck extends SbElement {
       grid,
       check,
       side,
-      ftpControl,
-      ftpLabel,
-      ftpControls,
-      ftpValueSlot,
-      ftpValue,
-      ftpUnit,
-      ftpButtons,
+      ftpStepper,
       saveError,
       actions
     };
     return this.#wideParts;
   }
-
-  /**
-   * A press on one of the four FTP step buttons emits the screen's own
-   * `sb-action` (`ftpDecrease` / `ftpIncrease` with the button's `delta`), so
-   * the one `onAction` handler answers both directions. A disabled button
-   * emits nothing (the bounds of the DTO, WKT-08).
-   */
-  private readonly onFtpStep = (event: Event): void => {
-    const button = (event.target as Element).closest<HTMLButtonElement>(
-      "button[data-ftp-delta]"
-    );
-    if (button === null || button.disabled) return;
-    const delta = Number(button.getAttribute("data-ftp-delta"));
-    if (!Number.isFinite(delta)) return;
-    const name = delta < 0 ? PRE_RIDE_ACTIONS.ftpDecrease : PRE_RIDE_ACTIONS.ftpIncrease;
-    button.dispatchEvent(new CustomEvent("sb-action", { detail: { name, delta }, bubbles: true }));
-  };
 
   /**
    * Send one settings patch and re-render from the answer. The latest request

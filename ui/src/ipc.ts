@@ -44,6 +44,8 @@ export type {
   AthleteSettingsDto,
   EstimateMaxHrDto,
   HeartRateZoneDto,
+  PowerBandDto,
+  PowerZoneDto,
   SaveMaxHrDto,
 } from "./ipc.generated";
 

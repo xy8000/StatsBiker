@@ -1,0 +1,148 @@
+/* <sb-ftp-stepper> — the shared four-button FTP stepper (wide pre-ride check
+ * L02 and the Settings FTP dialog; operator report 2026-12-20).
+ *
+ * Full card width: the controls row is one flex line [−5][−1] · value slot ·
+ * [+1][+5] with the value slot centred in display mode and growing across the
+ * card in editable mode (the native number field + unit). The step buttons
+ * are the NFR-63 target floor (--density-target-min: 44 px at analysis
+ * density, 56 px at workout density), 44 × 44 minimum, transparent on the
+ * color.border.strong rim with the 18/600 glyph, dimmed to
+ * color.text.disabled at a bound. On a narrow card the row wraps cleanly:
+ * [−5][−1] + field on the first line, [+1][+5] right-aligned on the second.
+ *
+ * Layout only: every colour, type step, radius and spacing resolves from the
+ * token layer. [hidden] is honoured explicitly for the collapsed label and
+ * the inactive value mode.
+ */
+
+.sb-ftp-stepper {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  inline-size: 100%;
+  min-inline-size: 0;
+  color: var(--color-text-primary);
+}
+
+.sb-ftp-stepper [hidden] {
+  display: none;
+}
+
+.sb-ftp-stepper__label {
+  margin: 0;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-ftp-stepper__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.sb-ftp-stepper__group {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* When the row wraps, the plus pair keeps the right edge of the card. */
+.sb-ftp-stepper__group-plus {
+  margin-inline-start: auto;
+}
+
+/* 44 x 44 hit area (NFR-63 target floor; density-aware) with the
+ * color.border.strong rim and the 18/600 glyph of style-guide §16. */
+.sb-ftp-stepper__step {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--density-target-min);
+  block-size: var(--density-target-min);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--color-text-primary);
+  font-size: var(--type-title-section);
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--easing-standard),
+    border-color var(--motion-fast) var(--easing-standard);
+}
+
+.sb-ftp-stepper__step[disabled] {
+  color: var(--color-text-disabled);
+  cursor: default;
+}
+
+/* 86 px value slot of the display mode (44 + 8 + 86 + 8 + 44). */
+.sb-ftp-stepper__value-slot {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: var(--space-1);
+  inline-size: 86px;
+  min-inline-size: 0;
+  min-block-size: var(--density-target-min);
+  padding-block-start: var(--space-2);
+}
+
+.sb-ftp-stepper__value {
+  font-size: var(--type-metric-medium);
+  font-weight: 600;
+  /* type.metric.medium 32/600 line box 36 (style-guide §3). */
+  line-height: 1.125;
+  color: var(--color-text-primary);
+}
+
+/* The editable mode's number field: bg.raised, the 1 px border.raised
+ * outline, 15/600 in color.text.primary, at the NFR-63 target floor. */
+.sb-ftp-stepper__input {
+  flex: 1 1 auto;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--density-target-min);
+  box-sizing: border-box;
+  padding-inline: var(--space-3);
+  background-color: var(--color-bg-raised);
+  border: 1px solid var(--color-border-raised);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.4667;
+  text-align: start;
+}
+
+/* Editable mode: the field grows across the card's width between the two
+ * button pairs (operator requirement: the stepper spans the whole card). */
+.sb-ftp-stepper[editable] .sb-ftp-stepper__value-slot {
+  flex: 1 1 96px;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--space-2);
+  inline-size: auto;
+  padding-block-start: 0;
+}
+
+.sb-ftp-stepper__unit {
+  flex: 0 0 auto;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1;
+  color: var(--color-text-secondary);
+}

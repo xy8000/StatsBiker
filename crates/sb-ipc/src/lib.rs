@@ -21,9 +21,9 @@ use sb_app::{
     RideDetail, RideMerge, RideSignal, SessionSnapshot, WorkoutLibrary, WorkoutRow,
 };
 use sb_domain::{
-    Block, DeviceRole, ExportFormat, HrZoneBand, MaxHrSource, Plan, RideDevice, RideSummary,
-    Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate, Zone, hr_zones,
-    zone_of_permille,
+    Block, DeviceRole, ExportFormat, HrZoneBand, MaxHrSource, Plan, PowerBandRange, PowerZoneRange,
+    RideDevice, RideSummary, Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
+    Zone, hr_zones, zone_of_permille,
 };
 
 /// One row the live view plots (W2). Numeric fields are optional because a
@@ -1451,15 +1451,17 @@ pub fn export_result_dto(
 /// The athlete settings read behind the minimal `settings` route (UI-30,
 /// Q28 = a; PLT-17, ANA-12): the base FTP with its default flag, the stored
 /// start scale as a percentage, the effective FTP, the remembered control
-/// mode and — new with ANA-12 — the athlete's max HR, its source word and the
-/// five heart-rate bands derived from it.
+/// mode, the athlete's max HR with its source word and the five heart-rate
+/// bands derived from it, and — operator request 2026-12-20 — the seven fixed
+/// ANA-11 power zones with their `% FTP` and watt ranges at the stored FTP
+/// plus the named Sweet Spot band.
 ///
 /// The three WKT-21 audio categories (`audioCountdown`, `audioWorkoutEnd`,
 /// `audioNotice`) are **not** part of this contract (operator decision
 /// 2026-12-19): they stay the stored athlete values of `sb-ports`'s
 /// `AudioCategories`, but no v0.2 screen has a row for them (Q28 = a draws
-/// only the athlete and heart-rate-zone block), so they return with the v0.4
-/// settings screen that reads them.
+/// only the athlete and zone block), so they return with the v0.4 settings
+/// screen that reads them.
 ///
 /// Max HR is an athlete value like FTP with **no default** (ANA-12): a fresh
 /// store answers `maxHrBpm: null`, `maxHrSource: null` and an empty
@@ -1467,6 +1469,13 @@ pub fn export_result_dto(
 /// only once a max HR is stored. The bands are ANA-12's neutral HR bands
 /// (never the power-zone palette) and the same five bands UI-27's HR-zone
 /// time block uses (Q35 = b).
+///
+/// The power zones are the seven fixed ANA-11 zones in Z1 → Z7 order with the
+/// style-guide §13 `% FTP` rows and the watt ranges at the stored FTP; they
+/// need no athlete value beyond the always-present FTP. The Sweet Spot band
+/// is a **named band** (`sweetSpot`: 88–94 % FTP with its watt range), never
+/// an eighth zone (ANA-11). One listed zone per row keeps the UI free of zone
+/// and watt arithmetic (ADR-0006).
 ///
 /// RC-06 is the contract; the builder is [`athlete_settings_dto`] and the
 /// `athlete_settings`, `save_max_hr` and `estimate_max_hr` commands land in
@@ -1505,6 +1514,15 @@ pub struct AthleteSettingsDto {
     /// arithmetic (ADR-0006). The same band definition as UI-27's HR-zone
     /// time block.
     pub hr_zones: Vec<HeartRateZoneDto>,
+    /// The seven fixed ANA-11 power zones in Z1 → Z7 order (operator request
+    /// 2026-12-20): each with its zone word, display name, the `% FTP` range
+    /// of style guide §13 and the watt range at the stored FTP, so UI-30
+    /// prints the rows and does no zone or watt arithmetic (ADR-0006).
+    pub power_zones: Vec<PowerZoneDto>,
+    /// The Sweet Spot band of ANA-11 as a named band (88–94 % FTP with its
+    /// watt range at the stored FTP) — never an eighth zone; UI-30 prints the
+    /// hint under the seven power zones (operator request 2026-12-20).
+    pub sweet_spot: PowerBandDto,
     /// The athlete's own display name (operator request 2026-12-20): trimmed,
     /// at most `ATHLETE_NAME_MAX_CHARS` characters; the empty string means
     /// "no name" — there is no default and the navigation rail shows no
@@ -1534,6 +1552,42 @@ pub struct HeartRateZoneDto {
     pub low_bpm: u16,
     /// The band's upper edge in bpm; the top band ends at the stored max HR.
     pub high_bpm: u16,
+}
+
+/// One fixed power zone of [`AthleteSettingsDto`]'s `powerZones` (ANA-11,
+/// operator request 2026-12-20): the zone word (`z1` … `z7`), its display
+/// name, the `% FTP` range of style guide §13 and the watt range at the
+/// stored FTP. The ranges are formatted by the core (`< 56 %`, `56–75 %`,
+/// `< 126 W`, `126–169 W`, …) so the UI neither computes a boundary nor a
+/// watt figure (ADR-0006).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct PowerZoneDto {
+    /// The ANA-11 zone word `z1` … `z7` (the same word the ride screens use);
+    /// UI-30 colours the row's chip from it.
+    pub zone: &'static str,
+    /// The zone display name of style guide §13 (`Active recovery` …).
+    pub name: &'static str,
+    /// The `% FTP` row: `< 56 %`, `56–75 %`, … `> 150 %`.
+    pub percent_range: String,
+    /// The watt range at the stored FTP: `< 126 W`, `126–169 W`, …
+    pub watt_range: String,
+}
+
+/// The Sweet Spot band of [`AthleteSettingsDto`]'s `sweetSpot` (ANA-11): a
+/// **named band** of 88–94 % FTP that straddles Z3/Z4 — never an eighth zone.
+/// The core formats both ranges (ADR-0006).
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub struct PowerBandDto {
+    /// The band's name (`Sweet Spot`).
+    pub name: &'static str,
+    /// The `% FTP` range: `88–94 %`.
+    pub percent_range: String,
+    /// The watt range at the stored FTP: `198–212 W` at 225 W.
+    pub watt_range: String,
 }
 
 /// The request of `save_max_hr` (BE-40): the measured max HR the athlete
@@ -1590,6 +1644,8 @@ pub fn athlete_settings_dto(view: &AthleteSettingsView) -> AthleteSettingsDto {
         max_hr_bpm: view.max_hr_bpm,
         max_hr_source: view.max_hr_source,
         hr_zones: view.hr_zones.iter().map(heart_rate_zone_dto).collect(),
+        power_zones: view.power_zones.iter().map(power_zone_dto).collect(),
+        sweet_spot: power_band_dto(&view.sweet_spot),
         athlete_name: view.athlete_name.clone(),
     }
 }
@@ -1602,6 +1658,26 @@ fn heart_rate_zone_dto(band: &HrZoneBand) -> HeartRateZoneDto {
         high_percent: band.high_percent,
         low_bpm: band.low_bpm,
         high_bpm: band.high_bpm,
+    }
+}
+
+/// One power zone of [`AthleteSettingsDto::power_zones`] from the domain's
+/// pre-formatted range.
+fn power_zone_dto(range: &PowerZoneRange) -> PowerZoneDto {
+    PowerZoneDto {
+        zone: range.zone.word(),
+        name: range.name,
+        percent_range: range.percent_range.clone(),
+        watt_range: range.watt_range.clone(),
+    }
+}
+
+/// The Sweet Spot band of [`AthleteSettingsDto::sweet_spot`].
+fn power_band_dto(band: &PowerBandRange) -> PowerBandDto {
+    PowerBandDto {
+        name: band.name,
+        percent_range: band.percent_range.clone(),
+        watt_range: band.watt_range.clone(),
     }
 }
 

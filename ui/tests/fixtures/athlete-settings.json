@@ -7,5 +7,15 @@
   "maxHrBpm": null,
   "maxHrSource": null,
   "hrZones": [],
+  "powerZones": [
+    { "zone": "z1", "name": "Active recovery", "percentRange": "< 56 %", "wattRange": "< 112 W" },
+    { "zone": "z2", "name": "Endurance", "percentRange": "56–75 %", "wattRange": "112–150 W" },
+    { "zone": "z3", "name": "Tempo", "percentRange": "76–90 %", "wattRange": "152–180 W" },
+    { "zone": "z4", "name": "Threshold", "percentRange": "91–105 %", "wattRange": "182–210 W" },
+    { "zone": "z5", "name": "VO₂max", "percentRange": "106–120 %", "wattRange": "212–240 W" },
+    { "zone": "z6", "name": "Anaerobic", "percentRange": "121–150 %", "wattRange": "242–300 W" },
+    { "zone": "z7", "name": "Neuromuscular", "percentRange": "> 150 %", "wattRange": "> 300 W" }
+  ],
+  "sweetSpot": { "name": "Sweet Spot", "percentRange": "88–94 %", "wattRange": "176–188 W" },
   "athleteName": ""
 }

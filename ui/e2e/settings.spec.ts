@@ -1,25 +1,30 @@
-// v0.1.6 Settings — read-only cards of one height + dialogs (Athlete name,
-// FTP, Max HR, Retention) in the browser harness (PW-01, Q28 = a, Q35 = b,
-// ANA-12, DSN-08, DATA-09, NFR-63; athlete name: operator request 2026-12-20).
+// v0.1.6 Settings — read-only cards + dialogs (Athlete name, FTP, Max HR,
+// Retention) in the browser harness (PW-01, Q28 = a, Q35 = b, ANA-11, ANA-12,
+// DSN-08, DATA-09, NFR-63; athlete name, power zones and the shared FTP
+// stepper: operator report 2026-12-20).
 //
 // Runs over the BUILT ui/dist through the `?route=settings&fixture=default`
 // harness (the fixture store is a fresh one: `maxHrBpm: null`, no bands, no
-// athlete name):
-//   - compact at 390 px: the five read-only cards of one template — Athlete
+// athlete name, FTP 200 W):
+//   - compact at 390 px: the six read-only cards of one template — Athlete
 //     name (`Not set`, muted, `Edit`), FTP (`200 W`, `defaults to 200 W`,
-//     `Edit`), Max heart rate (`Not set`, muted, `Edit`), Heart-rate zones
-//     (`Set max heart rate first`, no band), Privacy & data
-//     (`Retention · Keep raw forever`, `Change…`); no Scale row and no
-//     control-mode row; the version line closes the screen;
+//     `Edit`), Max heart rate (`Not set`, muted, `Edit`), Power zones (seven
+//     ANA-11 rows + the Sweet Spot band line), Heart-rate zones (`Set max
+//     heart rate first`, no band), Privacy & data (`Retention · Keep raw
+//     forever`, `Change…`); no Scale row and no control-mode row; the
+//     version line closes the screen;
 //   - the Athlete-name dialog: text field (empty by default), Save through
 //     save_athlete_name re-rendering the card and the wide rail foot (the
 //     name line appears only while a name is set), Cancel / Escape close;
 //     the over-long inline validation keeps the dialog open;
-//   - wide at 1440 px: the cards share ONE height per row (grid-auto-rows: 1fr
-//     / align-items: stretch), FTP and Max HR sit side by side, the zones card
-//     spans the full 1152 column;
-//   - the FTP dialog: number field + −/+ stepper, inline validation, Save
-//     through save_settings re-rendering the card, Cancel / Escape close;
+//   - wide at 1440 px: each grid row carries its own height (grid-auto-rows:
+//     auto / align-items: stretch), FTP and Max HR sit side by side, the
+//     zones row pairs `Power zones` (left) with `Heart-rate zones` (right) at
+//     one shared height with their band lists stretched to fill it;
+//   - the FTP dialog: the shared four-button stepper (`<sb-ftp-stepper>`,
+//     −5 / −1 / +1 / +5 around the number field, full card width), inline
+//     validation, Save through save_settings re-rendering the card, Cancel /
+//     Escape close;
 //   - the Max-HR dialog: Measured (save_max_hr -> 185 bpm measured + five
 //     bands) and Estimate from age (estimate_max_hr -> 186 bpm estimated with
 //     the ±10–12 bpm note);
@@ -50,14 +55,14 @@ function dialogForm(page: Page, shellClass: string) {
   return page.locator(`sb-dialog-shell.${shellClass} sb-dialog-form`);
 }
 
-test("the compact Settings shows the five read-only cards: no inline edit, no Scale row", async ({
+test("the compact Settings shows the six read-only cards: no inline edit, no Scale row", async ({
   page
 }) => {
   await openSettings(page, 390);
 
   await expect(page.locator("sb-screen-header-phone h1")).toHaveText("Settings");
   const cards = page.locator("sb-settings-card");
-  await expect(cards).toHaveCount(5);
+  await expect(cards).toHaveCount(6);
 
   // No inline controls on the cards — the action button is the only control.
   await expect(page.locator("sb-settings-card input")).toHaveCount(0);
@@ -88,6 +93,59 @@ test("the compact Settings shows the five read-only cards: no inline edit, no Sc
   await expect(maxHr).toHaveAttribute("muted", "");
   await expect(maxHr.locator(".sb-settings-card__caption")).toBeHidden();
   await expect(maxHr.locator("sb-button-secondary")).toHaveAttribute("label", "Edit");
+
+  // 3. Power zones card: seven ANA-11 zones one under another plus the Sweet
+  //    Spot band line; display only, no action button (operator report
+  //    2026-12-20: power zones left of the heart-rate zones).
+  const power = page.locator(".sb-screen-settings__power-zones");
+  await expect(power.locator("sb-section-label")).toHaveText("Power zones");
+  await expect(power.locator(".sb-screen-settings__power-row")).toHaveCount(7);
+  await expect(power.locator(".sb-screen-settings__power-row").first()).toHaveAttribute(
+    "data-zone",
+    "z1"
+  );
+  await expect(power.locator(".sb-screen-settings__power-name")).toHaveText([
+    "Z1 Active recovery",
+    "Z2 Endurance",
+    "Z3 Tempo",
+    "Z4 Threshold",
+    "Z5 VO₂max",
+    "Z6 Anaerobic",
+    "Z7 Neuromuscular"
+  ]);
+  await expect(power.locator(".sb-screen-settings__power-pct")).toHaveText([
+    "< 56 %",
+    "56–75 %",
+    "76–90 %",
+    "91–105 %",
+    "106–120 %",
+    "121–150 %",
+    "> 150 %"
+  ]);
+  await expect(power.locator(".sb-screen-settings__power-watts")).toHaveText([
+    "< 112 W",
+    "112–150 W",
+    "152–180 W",
+    "182–210 W",
+    "212–240 W",
+    "242–300 W",
+    "> 300 W"
+  ]);
+  await expect(power.locator(".sb-screen-settings__sweet-spot")).toHaveText(
+    "Sweet Spot · 88–94 % · 176–188 W"
+  );
+  await expect(power.locator(".sb-settings-card__action")).toBeHidden();
+  // The power zones card comes before the heart-rate zones card in the DOM
+  // (left column on the wide screen, upper card on the phone).
+  const order = await page.evaluate(() => {
+    const regions = [...document.querySelectorAll("sb-settings-card")].map((card) =>
+      [...card.classList].find((name) => name.startsWith("sb-screen-settings__"))
+    );
+    return regions;
+  });
+  expect(order.indexOf("sb-screen-settings__power-zones")).toBeLessThan(
+    order.indexOf("sb-screen-settings__zones")
+  );
 
   const zones = page.locator(".sb-screen-settings__zones");
   await expect(zones.locator("sb-section-label")).toHaveText("Heart-rate zones");
@@ -266,7 +324,14 @@ test("the FTP dialog: stepper, inline validation, Save re-renders the card, Esca
   await expect(input).toHaveValue("200");
   await expect(input).toHaveAttribute("min", "150");
   await expect(input).toHaveAttribute("max", "400");
-  await expect(form.locator(".sb-screen-settings__unit")).toHaveText("W");
+  await expect(form.locator(".sb-ftp-stepper__unit")).toHaveText("W");
+  await expect(form.locator("sb-ftp-stepper .sb-ftp-stepper__step")).toHaveCount(4);
+  await expect(form.locator("sb-ftp-stepper .sb-ftp-stepper__step")).toHaveText([
+    "−5",
+    "−1",
+    "+1",
+    "+5"
+  ]);
   await expect(form.locator(".sb-screen-settings__hint")).toHaveText(
     "applies from the next segment boundary"
   );
@@ -279,9 +344,14 @@ test("the FTP dialog: stepper, inline validation, Save re-renders the card, Esca
     "Save"
   );
 
-  // The −/+ stepper moves in 5 W steps.
-  await form.locator('button[aria-label="Increase FTP"]').click();
+  // The four-button stepper moves in ±1 and ±5 W steps.
+  await form.locator('button[aria-label="Increase FTP by 5 W"]').click();
   await expect(input).toHaveValue("205");
+  await form.locator('button[aria-label="Increase FTP by 1 W"]').click();
+  await expect(input).toHaveValue("206");
+  await expect(
+    form.locator('button[aria-label="Increase FTP by 5 W"]')
+  ).toHaveAttribute("aria-label", "Increase FTP by 5 W");
 
   // Out-of-bounds text shows the inline message and sends nothing.
   await input.fill("999");
@@ -360,6 +430,11 @@ test("the Max-HR dialog: Measured renders 185 bpm measured with the five band ro
   ]);
   await expect(page.locator(".sb-hr-zone-row__range").first()).toHaveText("93–111 bpm");
   await expect(page.locator(".sb-screen-settings__zones-empty")).toBeHidden();
+  // The stored FTP (225 W in the fixture) drives the power-zone watt ranges.
+  await expect(page.locator(".sb-screen-settings__power-watts").first()).toHaveText("< 126 W");
+  await expect(page.locator(".sb-screen-settings__sweet-spot")).toHaveText(
+    "Sweet Spot · 88–94 % · 198–212 W"
+  );
 
   const violations = await collectLayoutViolations(page);
   expect(violations, formatViolations("Settings measured at 390", violations)).toEqual([]);
@@ -394,7 +469,7 @@ test("the Max-HR dialog: Estimate from age 34 renders 186 bpm estimated with the
   expect(violations, formatViolations("Settings estimated at 390", violations)).toEqual([]);
 });
 
-test("the wide Settings: the cards of one row share one height and the zones card spans both columns", async ({
+test("the wide Settings: the zones row pairs Power zones | Heart-rate zones of equal height, each row at its own height", async ({
   page
 }) => {
   await openSettings(page, 1440);
@@ -411,6 +486,7 @@ test("the wide Settings: the cards of one row share one height and the zones car
     return {
       ftp: pick(".sb-screen-settings__ftp"),
       maxHr: pick(".sb-screen-settings__max-hr"),
+      power: pick(".sb-screen-settings__power-zones"),
       zones: pick(".sb-screen-settings__zones"),
       privacy: pick(".sb-screen-settings__privacy"),
       grid: pick(".sb-screen-settings__sections")
@@ -421,36 +497,65 @@ test("the wide Settings: the cards of one row share one height and the zones car
   expect(Math.abs(boxes.ftp.top - boxes.maxHr.top)).toBeLessThanOrEqual(1);
   expect(Math.abs(boxes.ftp.height - boxes.maxHr.height)).toBeLessThanOrEqual(1);
   expect(boxes.maxHr.left).toBeGreaterThan(boxes.ftp.left);
-  // Every card of the wide grid shares the one row height (grid-auto-rows: 1fr).
-  expect(Math.abs(boxes.zones.height - boxes.ftp.height)).toBeLessThanOrEqual(1);
+  // The zones row: Power zones left, Heart-rate zones right, one shared
+  // height (operator report 2026-12-20), both half the 1152 column.
+  expect(Math.abs(boxes.power.top - boxes.zones.top)).toBeLessThanOrEqual(1);
+  expect(Math.abs(boxes.power.height - boxes.zones.height)).toBeLessThanOrEqual(1);
+  expect(boxes.zones.left).toBeGreaterThan(boxes.power.left);
+  expect(Math.abs(boxes.power.width - boxes.zones.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(boxes.power.width - boxes.ftp.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(boxes.power.left - boxes.ftp.left)).toBeLessThanOrEqual(1);
+  expect(Math.abs(boxes.zones.left - boxes.maxHr.left)).toBeLessThanOrEqual(1);
+  expect(Math.abs(boxes.power.width + boxes.zones.width + 16 - boxes.grid.width)).toBeLessThanOrEqual(
+    2
+  );
+  // No free space: the taller zones row does not pad the other rows, so the
+  // FTP | Max-HR row stays at its own (shorter) height.
+  expect(boxes.power.height).toBeGreaterThan(boxes.ftp.height + 40);
   expect(Math.abs(boxes.privacy.height - boxes.ftp.height)).toBeLessThanOrEqual(1);
-  // The zones card spans the full 1152 column.
-  expect(Math.abs(boxes.zones.width - boxes.grid.width)).toBeLessThanOrEqual(1);
-  expect(Math.abs(boxes.ftp.width - boxes.maxHr.width)).toBeLessThanOrEqual(1);
+  expect(boxes.privacy.top).toBeGreaterThanOrEqual(boxes.zones.top + boxes.zones.height);
 
-  // Saving 185 in the Max-HR dialog renders the five wide band columns.
+  // Saving 185 in the Max-HR dialog renders the five neutral HrZoneRow band
+  // rows (one under another on the wide composition too).
   await page.locator(".sb-screen-settings__max-hr sb-button-secondary").click();
   const form = dialogForm(page, "sb-screen-settings__max-hr-shell");
   await form.locator(".sb-screen-settings__measured input").fill("185");
   await form.locator(".sb-dialog-form__actions sb-button-primary").click();
-  await expect(page.locator("sb-hr-zone-row")).toHaveCount(0);
-  const bands = page.locator(".sb-screen-settings__band");
-  await expect(bands).toHaveCount(5);
-  await expect(page.locator(".sb-screen-settings__band-tag")).toHaveText([
-    "Z1",
-    "Z2",
-    "Z3",
-    "Z4",
-    "Z5"
-  ]);
-  await expect(page.locator(".sb-screen-settings__band-pct")).toHaveText([
+  await expect(page.locator("sb-hr-zone-row")).toHaveCount(5);
+  await expect(page.locator(".sb-hr-zone-row__name")).toHaveText(["Z1", "Z2", "Z3", "Z4", "Z5"]);
+  await expect(page.locator(".sb-hr-zone-row__pct")).toHaveText([
     "50–60 %",
     "60–70 %",
     "70–80 %",
     "80–90 %",
     "90–100 %"
   ]);
-  await expect(page.locator(".sb-screen-settings__band-bpm").first()).toHaveText("93–111 bpm");
+  await expect(page.locator(".sb-hr-zone-row__range").first()).toHaveText("93–111 bpm");
+  await expect(page.locator(".sb-screen-settings__band")).toHaveCount(0);
+  // The power zones stay the seven rows with the stored FTP's watt ranges.
+  await expect(page.locator(".sb-screen-settings__power-row")).toHaveCount(7);
+  await expect(page.locator(".sb-screen-settings__power-watts").first()).toHaveText("< 126 W");
+  // Both zone cards keep one height and the lists fill their cards (no free
+  // space under the shorter band list).
+  const filled = await page.evaluate(() => {
+    const pick = (selector: string): DOMRect => {
+      const element = document.querySelector(selector);
+      if (element === null) throw new Error(`missing ${selector}`);
+      return element.getBoundingClientRect();
+    };
+    return {
+      powerCard: pick(".sb-screen-settings__power-zones"),
+      powerLastRow: pick(".sb-screen-settings__power-row:last-child"),
+      sweetSpot: pick(".sb-screen-settings__sweet-spot"),
+      zonesCard: pick(".sb-screen-settings__zones"),
+      zonesLastRow: pick(".sb-screen-settings__zones-host li:last-child")
+    };
+  });
+  expect(Math.abs(filled.powerCard.height - filled.zonesCard.height)).toBeLessThanOrEqual(1);
+  expect(filled.sweetSpot.bottom).toBeLessThanOrEqual(filled.powerCard.bottom);
+  expect(filled.zonesCard.bottom - filled.zonesLastRow.bottom).toBeLessThanOrEqual(24);
+  expect(filled.powerCard.bottom - filled.sweetSpot.bottom).toBeLessThanOrEqual(24);
+  expect(filled.powerLastRow.top).toBeGreaterThan(filled.powerCard.top);
 
   const violations = await collectLayoutViolations(page);
   expect(violations, formatViolations("Settings wide at 1440", violations)).toEqual([]);
