@@ -558,12 +558,12 @@ identical SVG string (no clock, no random source, no DOM, no stored image).
 | Aspect | Rendered from | Rule |
 |---|---|---|
 | Block width | `durationS` | proportional to the profile's total seconds (the only arithmetic is chart geometry) |
-| Block height | `heightPermille` | relative to the profile's ceiling — 100 % FTP, raised to the next 50 % step when a target exceeds it |
-| Zone colour | `zone` | the block's contracted ANA-11 zone word (`z1` … `z7`) mapped onto `--zone-z1` … `--zone-z7`, fill at 40 % opacity with a 1.5 px stroke in the same colour (style-guide §13 rule 5); an unknown word falls back to `--color-border-strong` |
+| Block height | `heightPermille` | relative to the profile's ceiling — 100 % FTP, raised to the next 25 % step when a target exceeds it (v0.1.6) |
+| Zone colour | `zone` | the block's contracted ANA-11 zone word (`z1` … `z7`) mapped onto `--zone-z1` … `--zone-z7`, fill at 40 % opacity with no stroke (operator report 2026-12-19: no rim in a second colour); an unknown word falls back to `--color-border-strong` |
 | Cadence line | `cadenceRpm` where non-null | `--series-cadence`; a contiguous run is one polyline, a null cadence breaks it, a lone block is a dot (40–140 rpm mapped over the plot height) |
 | Repeat bracket | `repeat` | spans `blocks[firstIndex .. firstIndex + blockCount]` exactly as RC-01 defines it; the count (`×n` from the catalogue prefix) is drawn in `full` only |
 | `thumbnail` | geometry only | no text element at all — no axes, no legend, nothing below the 12 px floor; 326 × 72 viewBox |
-| `full` | axis layer + labels | 358 × 240 viewBox: `% FTP` axis labels (`formatPercent`), a tick at every block boundary with time labels (`formatDuration`, ≥ 40 px pitch), segment boundaries, segment labels wrapped to two lines where the estimated width fits (narrow blocks keep the label as the segment `<title>`), the repeat count |
+| `full` | axis layer + labels | 358 × 240 viewBox: the `% FTP` axis in 25 % steps up to the 25 %-raster ceiling with `100 %` always present and one horizontal gridline per tick, the watts column beside it (`round(permille × ftpW / 1000)`), a short tick at every block boundary, time labels (`formatDuration`) placed greedily with a 7.2 px/char width estimate and a 10 px gap (0:00 and the total always print; interior labels that would touch or leave the plot are dropped; no vertical segment-boundary rules since v0.1.6), segment labels wrapped to two lines where the measured width fits the block and printed only while they keep a 6 px gap to the previous one (narrow or crowded blocks keep the label as the segment `<title>`), the repeat count |
 
 The element takes `profile` (a `WorkoutProfileDto` property) and `mode`
 (`thumbnail` default, `full`; reflected to the `mode` attribute), owns its
@@ -577,10 +577,12 @@ and segment labels, `--type-label` 12/600 for the repeat count).
 height-to-zone table and no per-mille boundary logic.
 
 Tests: `src/ride/WorkoutProfile.test.ts` (purity, duration/target changes,
-thumbnail text-free, segment boundaries, bracket span + count, axis labels,
-cadence runs, zone colours from the DTO zone word, escaping, empty profile, the
-≤ 100 ms render-cost check and the element's DOM behaviour) and
-`ui/tests/workout-profile-css.test.ts` (stylesheet and SVG token contract).
+thumbnail text-free, no boundary rules, bracket span + count, 25 % axis ticks
+incl. 150 W / 200 W FTPs and heights over 100 %, greedy time-label placement,
+crowded segment labels, cadence runs, zone colours from the DTO zone word,
+escaping, empty profile, the ≤ 100 ms render-cost check and the element's DOM
+behaviour) and `ui/tests/workout-profile-css.test.ts` (stylesheet and SVG token
+contract).
 
 ## 02 Choose workout (UI-09)
 
@@ -1340,7 +1342,7 @@ screen's wide block, L01 Workouts, in the shell's content slot.
 |---|---|
 | `NavRail` (`<sb-nav-rail>`, `ui/src/components/NavRail.ts`) | five native-button items `Ride · Workouts · History · Devices · Settings` (icon + label), active = 3 px `accent.brand` leading bar alone + `aria-current="page"`; foot caption, device rows (dot + word), divider, athlete; emits `sb-action { name: "nav", item }`; `collapsed` adds `.sb-nav-rail-collapsed` (64 px icon rail, 240 px expanded) |
 | `LaptopShell` (`<sb-laptop-shell>`, `ui/src/components/LaptopShell.ts`) | nests the `NavRail` and the wide `ScreenHeader` (title, subtitle, menu slot) above its `contentSlot`; collapses the rail below 1440 px from the `(min-width: 1440px)` media query via the rail's class |
-| L01 block (`ui/src/screens/ChooseWorkout.ts`, `data-layout="wide"`) | the library DTO as one 1152 px column of groups (120 min reads `2 hours` as the frame draws it) with 56 px native-button rows (name + meta + description, thumbnail right; 72 px since v0.1.3), and the detail panel beside the list when a row is opened (640 + 488 at 1440) with the same `openWorkout` / repeat stepper / `Choose` actions as UI-09 |
+| L01 block (`ui/src/screens/ChooseWorkout.ts`, `data-layout="wide"`) | the library DTO as one full-width block of groups (120 min reads `2 hours` as the frame draws it) with 56 px native-button rows (name + meta + description, thumbnail right; 72 px since v0.1.3); with a row opened the list keeps its 640 px column and the detail panel takes the remaining width (`minmax(0, 640px) minmax(0, 1fr)`; 488 at 1440, 968 at 1920; the 1152 px R2 cap is gone since v0.1.6) with the same `openWorkout` / repeat stepper / `Choose` actions as UI-09; the shell's 24 px content inset is the only side margin |
 
 `ScreenContext.wide` selects the block and `ScreenContext.setHeader` lets the
 wide screen report its header copy (title `Workouts`, subtitle
@@ -2593,3 +2595,39 @@ prop + attribute reflection, disabled click guard), `src/lib/element.test.ts`
 each direction at 1280/1440 under the stopped clock with poll ticks between
 clicks, zero idle graph mutations, bare playhead, footer 44 px line, denser
 overview at 1200/1440, disabled Next).
+
+## Bugfix v0.1.6: Workouts-Laptopansicht — Vollbreite für die Preview, ruhigerer Profilgraph, FTP-Achse 25 %, Repeat-Bounds weg
+
+Operator report 2026-12-20 (voice message) against the wide L01 Workouts
+composition.
+
+| Item | Change |
+|---|---|
+| Full-width preview | The 1152 px R2 cap and the centred `margin-inline: auto` on `.sb-screen-choose-workout__wide-layout` are gone. The LaptopShell's 24 px content inset is the only side margin left, and with a row opened the grid is `minmax(0, 640px) minmax(0, 1fr)`: the list keeps its 640 px column and the whole extra width goes to the detail/preview panel (424 / 488 / 968 px at 1200 / 1440 / 1920). Compact/medium are unchanged. |
+| Quieter preview graph (x axis) | `WorkoutProfile`'s label width estimate is now the measured 7.2 user units per character (11 px caption, 7.13 measured on "Warm-up"; the old 5.6 estimate let labels touch). Time labels are placed greedily: 0:00 (left-anchored) and the total duration (right-anchored) always print; an interior boundary prints only when its estimated box stays inside the plot and keeps a 10-unit gap to the previous label and to the total — otherwise it is dropped (the short tick stays). Segment labels must fit their block with the same estimate and keep a 6-unit gap to the previous printed one; crowded/narrow blocks keep the label as the segment `<title>`. |
+| No vertical interval rules | The `__boundary` rules at every internal block boundary are gone — bar height and zone colour carry the intervals. Axis rules, horizontal gridlines (one per % FTP tick above the baseline) and the short boundary time ticks remain. |
+| 25 % FTP axis | The `% FTP` axis ticks every 25 % (250 per-mille) from 0 to the ceiling; the ceiling rounds up to the 25 % raster with a 100 % minimum, so 100 % is always a labelled tick. One horizontal gridline per tick, and the W column (`round(permille × ftpW / 1000)`) labels the same heights. |
+| Repeat bounds line | `ChooseWorkout` passes `bounds: ""` to the repeat `Stepper` (the contract component already hides its bounds line on `""`), so the `1 – 99` caption is gone. The contract `Stepper` itself is unchanged. |
+
+Recorded conflicts: style-guide §10 asks for a grid at every label (kept:
+horizontal gridlines at every 25 % tick) while the earlier WKT-04 renderer drew
+only the 50 % and 100 % lines and full-height boundary rules; the v0.1.6
+report overrides the boundary rules and asks for the 25 % ticks — the README's
+UI-08 table still notes the DTO carries no label-metrics API, so the
+per-character estimate is the documented stand-in (now measured on the built
+SVG). `ui/e2e/wide.spec.ts` sets the 1920 viewport height to 900 while the
+1920 preview is ~1050 px tall: the page scrolls vertically there (never
+horizontally — `scrollWidth <= innerWidth` in every width of the panel-growth
+test).
+
+Tests: `src/ride/WorkoutProfile.test.ts` (no boundary rules + tick count, 25 %
+ticks with 100 % always present, FTP 150 W / 200 W / 300 W and 225 W half-up
+watts, 125 % / 130 % ceiling raster, greedy dense-plan time labels within the
+plot, degenerate zero-duration block, crowded segment labels, `<title>`
+fallback), `src/screens/ChooseWorkout.test.ts` (repeat stepper bounds hidden
+and empty, value/unit unchanged), `tests/choose-workout-css.test.ts` (no 1152
+cap, no `margin-inline: auto`, `minmax(0, 640px) minmax(0, 1fr)`),
+`e2e/wide.spec.ts` (full-width content slot at 1200 / 1440 / 1920, panel grows
+with the viewport while the list stays 640 px, no horizontal scroll, full
+profile labels neither overlap nor leave the SVG frame at a 488 px and a
+1200 px panel, no boundary elements, 25 % axis labels, hidden repeat bounds).
