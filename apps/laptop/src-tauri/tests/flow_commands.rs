@@ -2317,6 +2317,127 @@ fn a_free_ride_with_no_device_records_with_no_resistance_stat() {
     assert!(summary.intervals.is_empty());
 }
 
+/// WKT-26 (operator decision 2026-12-20) / BE-22 over the simulator: a free
+/// ride switches SIM → ERG, sets its manual watt target through the shell
+/// command, keeps the target and resistance across the round trip, holds the
+/// 20 % pause step and finishes with the unchanged free-ride summary.
+#[test]
+fn a_free_ride_switches_to_erg_and_sets_a_manual_target_over_the_shell() {
+    let (dir, shell, clock) = world("free-ride-erg", SLOW_TICK);
+    shell.pair_trainer(50).expect("the simulator pairs");
+    let running = shell.start_free_ride().expect("the free ride starts");
+    assert_eq!(running.control_mode, "sim");
+    assert_eq!(running.target_w, None);
+    assert_eq!(running.free_target_min_w, 25);
+    assert_eq!(running.free_target_max_w, 1500);
+    assert_eq!(running.free_target_step_w, 5);
+    let free_ride_id = running.ride_id.clone().expect("ride id");
+
+    let sim = shell
+        .set_resistance(42)
+        .expect("the resistance is accepted");
+    assert_eq!(
+        sim.live.as_ref().and_then(|live| live.resistance_level),
+        Some(42)
+    );
+    assert_eq!(shell.pump(1).expect("first sample"), 1);
+    clock.advance_ms(1_000);
+    assert_eq!(shell.pump(1).expect("second sample"), 1);
+    let live = shell.session_state();
+    let readout = live.live.as_ref().expect("readout");
+    assert_eq!(
+        readout.graph.samples.len(),
+        2,
+        "the free ride draws its samples"
+    );
+    assert_eq!(live.target_w, None);
+
+    // SIM → ERG opens at the effective FTP default (200 W), written through
+    // the setpoint path; the resistance stat is only for SIM.
+    let erg = shell
+        .set_control_mode("erg")
+        .expect("the free ride enters ERG");
+    assert_eq!(erg.control_mode, "erg");
+    assert_eq!(erg.target_w, Some(200));
+    assert_eq!(erg.written_target_w, Some(200));
+    assert!(erg.enforcing);
+    assert_eq!(
+        erg.live.as_ref().and_then(|live| live.resistance_level),
+        None
+    );
+
+    // The manual target command validates in the core and updates the DTO.
+    let target = shell.set_free_target(250).expect("the target is accepted");
+    assert_eq!(target.target_w, Some(250));
+    assert_eq!(target.written_target_w, Some(250));
+    let refused = shell
+        .set_free_target(24)
+        .expect_err("24 W is below the domain floor");
+    assert!(!refused.retryable);
+    assert!(
+        refused.message.contains("free-ride target 24 W") && refused.message.contains("25..=1500"),
+        "{}",
+        refused.message
+    );
+
+    // Back to SIM: the target stays as the reference and the resistance
+    // returns; a target command is refused in SIM.
+    let sim = shell
+        .set_control_mode("sim")
+        .expect("the free ride returns to SIM");
+    assert_eq!(sim.target_w, Some(250));
+    assert_eq!(sim.written_target_w, None);
+    assert_eq!(
+        sim.live.as_ref().and_then(|live| live.resistance_level),
+        Some(42)
+    );
+    let refused = shell
+        .set_free_target(300)
+        .expect_err("SIM has no watt target");
+    assert!(!refused.retryable);
+    assert!(
+        refused.message.contains("free ride in ERG"),
+        "{}",
+        refused.message
+    );
+
+    // SIM → ERG again keeps the manual target; pause holds 20 % (50 W).
+    let erg = shell
+        .set_control_mode("erg")
+        .expect("the free ride enters ERG again");
+    assert_eq!(erg.target_w, Some(250));
+    assert_eq!(erg.written_target_w, Some(250));
+    let paused = shell.pause().expect("pause");
+    assert!(paused.paused);
+    assert_eq!(paused.target_w, Some(250));
+    assert_eq!(paused.written_target_w, Some(50), "20 % of 250 W");
+    let refused = shell
+        .set_free_target(300)
+        .expect_err("the paused hold owns the setpoint");
+    assert!(!refused.retryable);
+    assert!(refused.message.contains("paused"), "{}", refused.message);
+    let resumed = shell.resume().expect("resume");
+    assert!(resumed.in_lead_in);
+    assert_eq!(resumed.target_w, Some(250));
+    assert_eq!(resumed.written_target_w, Some(250));
+
+    // Recording and the free-ride summary are unchanged; the header keeps
+    // SIM as the start mode (WKT-17: a switch rewrites no start mode).
+    let summary = shell.finish_ride().expect("finish");
+    assert_eq!(summary.ride_id, free_ride_id);
+    assert!(summary.free_ride);
+    assert!(summary.zones.is_empty());
+    assert!(summary.intervals.is_empty());
+    let store = SqliteStore::open_in_data_dir(&dir.0).expect("the store reopens");
+    let record = store
+        .read_record(&RideId::new(free_ride_id).unwrap())
+        .expect("the record reads")
+        .expect("the free ride is stored");
+    assert!(record.header.free_ride);
+    assert_eq!(record.header.start_mode, ControlMode::Sim);
+    shell.shutdown();
+}
+
 // --- BE-26: a confirmed FTP edit persists at once and applies from the next
 // --- segment boundary (WKT-16, NFR-33) ---------------------------------------
 

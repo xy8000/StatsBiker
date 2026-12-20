@@ -48,6 +48,11 @@ pub enum DomainError {
     #[error("manual resistance {0} % is outside 0..=100 %")]
     ResistanceOutOfRange(u16),
 
+    /// A manual ERG target of a free ride is outside the domain's documented
+    /// `25..=1500 W` bounds (WKT-26, operator decision 2026-12-20).
+    #[error("free-ride target {0} W is outside 25..=1500 W")]
+    FreeTargetOutOfRange(u16),
+
     #[error("workout id is empty")]
     EmptyWorkoutId,
 

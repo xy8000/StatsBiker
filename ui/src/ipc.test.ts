@@ -22,6 +22,8 @@ import {
   rideHistory,
   saveMaxHr,
   saveRetentionPolicy,
+  setFreeTarget,
+  setResistance,
   setTransport,
   toErrorDto,
   type PairedDto
@@ -172,6 +174,24 @@ describe("v0.2 command wrappers (UI-24)", () => {
       { command: "retention_preview", args: { policy: "months12" } },
       { command: "save_retention_policy", args: { policy: "months6" } },
       { command: "delete_ride", args: { rideId: "ride-7f3a", confirmed: true } }
+    ]);
+  });
+});
+
+describe("free-ride command wrappers (WKT-26)", () => {
+  it("sends the manual SIM resistance and the manual ERG target with their payload shapes", async () => {
+    const calls: Array<{ command: string; args?: Record<string, unknown> | undefined }> = [];
+    setTransport(async (command, args) => {
+      calls.push({ command, args });
+      return null;
+    });
+
+    await setResistance(42);
+    await setFreeTarget(250);
+
+    expect(calls).toEqual([
+      { command: "set_resistance", args: { percent: 42 } },
+      { command: "set_free_target", args: { targetW: 250 } }
     ]);
   });
 });

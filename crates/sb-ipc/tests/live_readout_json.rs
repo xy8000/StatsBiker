@@ -311,7 +311,18 @@ fn free_ride_readout() -> LiveReadoutDto {
         tolerance_w: None,
         overview: Vec::new(),
         graph: LiveGraphDto {
-            samples: Vec::new(),
+            samples: vec![
+                LiveSampleDto {
+                    t_ms: 0,
+                    power_w: Some(196),
+                    heart_rate_bpm: None,
+                },
+                LiveSampleDto {
+                    t_ms: 60_000,
+                    power_w: Some(201),
+                    heart_rate_bpm: Some(142),
+                },
+            ],
         },
         progress_permille: 0,
         free_ride: true,
@@ -677,7 +688,6 @@ fn pre_ride_names_the_missing_metric_and_go_is_not_blocked() {
 }
 
 // --- the live readout: missing metrics, staleness, free ride ---------------
-
 #[test]
 fn a_missing_metric_is_null_in_value_source_and_age_and_never_stale() {
     let json = serde_json::to_value(live_readout()).unwrap();
@@ -710,7 +720,7 @@ fn a_stale_source_keeps_its_value_and_age_while_the_others_keep_updating() {
 }
 
 #[test]
-fn a_free_ride_has_no_plan_zone_or_remaining_time_and_shows_its_resistance() {
+fn a_free_ride_has_no_plan_zone_or_remaining_time_and_shows_its_resistance_and_graph() {
     let json = serde_json::to_value(free_ride_readout()).unwrap();
     assert_eq!(json["freeRide"], true);
     assert!(json["targetZone"].is_null());
@@ -722,11 +732,43 @@ fn a_free_ride_has_no_plan_zone_or_remaining_time_and_shows_its_resistance() {
     assert_eq!(json["resistanceLevel"], 42);
     assert_eq!(json["notices"], serde_json::json!([]));
     assert_eq!(json["signals"], serde_json::json!([]));
-    // A free ride has no plan and draws no graph (WKT-26): the series is empty.
-    assert_eq!(json["graph"]["samples"], serde_json::json!([]));
+    // Operator decision 2026-12-20: a free ride draws the watts actually
+    // ridden — the same live series as a planned ride, with no plan band.
+    let samples = json["graph"]["samples"].as_array().unwrap();
+    assert_eq!(samples.len(), 2);
+    assert_eq!(samples[0]["powerW"], 196);
+    assert!(samples[0]["heartRateBpm"].is_null());
+    assert_eq!(samples[1]["tMs"], 60_000);
+    assert_eq!(samples[1]["powerW"], 201);
+    assert_eq!(samples[1]["heartRateBpm"], 142);
     // A free ride still reports its metrics and their freshness.
     assert_eq!(json["powerW"], 196);
     assert_eq!(json["cadenceStale"], false);
+}
+
+#[test]
+fn session_state_carries_the_free_target_bounds_and_the_manual_target() {
+    let mut running = snapshot();
+    running.workout_id = None;
+    running.name = None;
+    running.description = None;
+    running.plan = None;
+    running.repeat = None;
+    running.total_work_kj = None;
+    running.block_index = None;
+    running.block_count = 0;
+    running.target_w = Some(Watt::saturating(250));
+    running.written_target_w = Some(Watt::saturating(250));
+    running.control_mode = ControlMode::Erg;
+    let json = serde_json::to_value(session_state(&running)).unwrap();
+    assert_eq!(json["targetW"], 250);
+    assert_eq!(json["writtenTargetW"], 250);
+    assert_eq!(json["controlMode"], "erg");
+    // WKT-26 (operator decision 2026-12-20): the core's domain bounds and
+    // stepper step travel on every snapshot so the UI computes none of them.
+    assert_eq!(json["freeTargetMinW"], 25);
+    assert_eq!(json["freeTargetMaxW"], 1500);
+    assert_eq!(json["freeTargetStepW"], 5);
 }
 
 #[test]

@@ -23,6 +23,7 @@ pub mod error;
 pub mod execution;
 pub mod export;
 pub mod fault;
+pub mod free_target;
 pub mod gap;
 pub mod hr_zone;
 pub mod mode;
@@ -65,6 +66,7 @@ pub use fault::{
     NO_RESPONSE_AFTER_MS, NO_RESPONSE_MAX_SHIFT_W, NO_RESPONSE_MIN_CHANGE_W, PowerSample,
     ResolutionBy, SETTLING_MS, WINDOW_MS, inside_band, outside_band,
 };
+pub use free_target::{FREE_TARGET_MAX_W, FREE_TARGET_MIN_W, FREE_TARGET_STEP_W, FreeTarget};
 pub use gap::{
     EXPECTED_SAMPLE_PERIOD_MS, GAP_AFTER_MS, GapCause, GapTracker, RideGap, restart_gaps,
 };

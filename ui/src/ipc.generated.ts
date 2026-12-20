@@ -383,7 +383,8 @@ targetZone: string | null,
  */
 toleranceW: number | null, overview: Array<OverviewBlockDto>, 
 /**
- * The graph's bounded series (LIVE-02, LIVE-10); empty on a free ride.
+ * The graph's bounded series (LIVE-02, LIVE-10): actual power and heart
+ * rate; a free ride draws the watts actually ridden with no plan band.
  */
 graph: LiveGraphDto, 
 /**
@@ -395,7 +396,8 @@ progressPermille: number,
  */
 freeRide: boolean, 
 /**
- * The manual SIM resistance in percent while one is in force.
+ * The manual SIM resistance in percent while SIM is in force; `null` in
+ * ERG (the free ride's watt target takes that place).
  */
 resistanceLevel: number | null, 
 /**
@@ -414,6 +416,9 @@ ergRegulatesOn: string | null, notices: Array<NoticeDto>, signals: Array<SignalD
 export type SessionStateDto = { state: string, workoutId: string | null, name: string | null, description: string | null, plan: PlanDto | null, repeat: RepeatControlDto | null, rideId: string | null, elapsedMs: number, paused: boolean, inLeadIn: boolean, blockIndex: number | null, blockCount: number, 
 /**
  * The current block's full target; while paused, the value resume writes.
+ * On a free ride (WKT-26, operator decision 2026-12-20) this is the
+ * manual ERG watt target while ERG is in force — and stays as the SIM
+ * reference after a switch back — `null` in the initial SIM ride.
  */
 targetW: number | null, 
 /**
@@ -421,10 +426,18 @@ targetW: number | null,
  */
 writtenTargetW: number | null, setpoint: string, enforcing: boolean, 
 /**
- * The control mode in force on the ride: `erg` or `sim` (WKT-18, §8.8);
- * in SIM the target is a reference and no setpoint is written.
+ * The control mode in force on the ride: `erg` or `sim` (WKT-18, §8.8); in
+ * SIM the target is a reference and no setpoint is written. A free ride
+ * switches between SIM (manual resistance) and ERG (manual watt target).
  */
 controlMode: string, samples: number, ftpW: number, startScalePercent: number, scalePercent: number, effectiveFtpW: number, canScaleUp: boolean, canScaleDown: boolean, 
+/**
+ * The free-ride target stepper's bounds and step in watts (WKT-26,
+ * operator decision 2026-12-20): the core's [`sb_domain::FreeTarget`]
+ * bounds, sent so the UI does no bound arithmetic of its own. Present for
+ * planned rides too — the values are the domain's fixed limits.
+ */
+freeTargetMinW: number, freeTargetMaxW: number, freeTargetStepW: number, 
 /**
  * The live readout while a session runs (LIVE-01, LIVE-06); `null`
  * before GO. BE-04's live read model fills it.

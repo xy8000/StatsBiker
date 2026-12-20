@@ -255,10 +255,12 @@ impl RideCore {
         Ok(())
     }
 
-    /// Start a free ride in SIM (WKT-26, BE-22): no plan and no target — one
-    /// release makes the trainer follow simulation with a manual resistance
-    /// instead of an ERG setpoint. The setpoint machine stays idle, so no
-    /// target exists and no `set_target` is ever made for this ride.
+    /// Start a free ride in SIM (WKT-26, BE-22; extended by the operator
+    /// decision 2026-12-20): no plan and no target at start — one release
+    /// makes the trainer follow simulation with a manual resistance instead of
+    /// an ERG setpoint. The setpoint machine stays idle, so no `set_target` is
+    /// made until the athlete switches the free ride to ERG and sets a manual
+    /// watt target.
     pub fn start_free_sim(&mut self, trainer: &mut dyn TrainerPort) -> Result<(), AppError> {
         trainer.release()?;
         self.retry_due = None;
@@ -320,11 +322,29 @@ impl RideCore {
         self.mode = ControlMode::Sim;
     }
 
+    /// SIM → ERG on a record-only free ride (WKT-26, operator decision
+    /// 2026-12-20; DEV-05 no device, DEV-01 read-only trainer): nothing can
+    /// carry a setpoint, so the switch is a pure mode change that writes
+    /// nothing to the port. The manual free-ride target lives on the host's
+    /// session state (the snapshot's `target_w`), the setpoint machine stays
+    /// `idle` and `enforcing` stays false — the same shape a record-only ERG
+    /// ride has for a planned workout. The clock and the record are untouched.
+    pub fn enter_erg_without_control(&mut self, _target: Watt) {
+        if self.mode == ControlMode::Erg {
+            return;
+        }
+        self.retry_due = None;
+        self.mode = ControlMode::Erg;
+    }
+
     /// SIM → ERG (WKT-18, §8.8): the target the plan calls for at this moment
     /// (resolved against the effective FTP in force, WKT-19) is written and
-    /// held; the machine re-enters `requested` with it. While paused the ERG
-    /// hold is the 20 % step-down and the full target returns on resume
-    /// (LIVE-12). Returns the value written and what the write did.
+    /// held; the machine re-enters `requested` with it. On a free ride the
+    /// target is its manual free-ride target instead (WKT-26, operator
+    /// decision 2026-12-20) — the caller passes the watt value; this method
+    /// does not care where it came from. While paused the ERG hold is the 20 %
+    /// step-down and the full target returns on resume (LIVE-12). Returns the
+    /// value written and what the write did.
     ///
     /// The switch itself is never retried as a mode change (§8.8): the ride
     /// is in ERG once this returns. A write that was not taken runs the

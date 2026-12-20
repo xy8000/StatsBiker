@@ -110,11 +110,13 @@ function fixtureSet(session: unknown): Readonly<Record<string, unknown>> {
     step_scale: session,
     set_control_mode: session,
     notice_action: session,
-    // The free ride (WKT-26, BE-22): the command opens the free-ride session
-    // and answers its snapshot; the resistance setter answers the same
-    // session shape (the harness does not advance state).
+    // The free ride (WKT-26, BE-22; operator decision 2026-12-20): the
+    // command opens the free-ride session and answers its snapshot; the
+    // resistance and ERG target setters answer the same session shape (the
+    // harness does not advance state).
     start_free_ride: sessionStateFreeFixture,
     set_resistance: sessionStateFreeFixture,
+    set_free_target: sessionStateFreeFixture,
     // The crash-recovery commands (DATA-01, BE-27): Resume continues the
     // set's session snapshot, Start fresh answers the finalised summary (the
     // harness does not advance state).

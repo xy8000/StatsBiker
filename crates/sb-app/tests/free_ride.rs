@@ -1,16 +1,27 @@
 //! BE-22 — free ride: a SIM session with manual resistance and no target
-//! (WKT-26, LIVE-11, WKT-23, DATA-01, DATA-02).
+//! (WKT-26, LIVE-11, WKT-23, DATA-01, DATA-02), extended by the operator
+//! decision 2026-12-20 to switch SIM ↔ ERG with a manual watt target.
 //!
 //! What these tests pin:
 //! * a free ride opens a ride in SIM with no plan and no target, records
 //!   samples through the same append path and finalises once;
-//! * `target_w` stays `None` and no setpoint is ever written — the executor
-//!   does nothing, ticks write nothing and pause/resume write nothing;
+//! * the live graph is the ride's own sample series (no plan band) and the
+//!   manual resistance stat is reported while SIM is in force;
+//! * SIM → ERG writes the manual free-ride target (the effective FTP default
+//!   on the first switch) through the setpoint machine / retry ladder, the
+//!   target is kept across ERG → SIM → ERG and the manual resistance is kept
+//!   for the way back;
+//! * `set_free_target` validates the domain bounds (`25..=1500 W`) in the
+//!   core, runs the §9.4 retry and the §9.7 diagnosis, and refuses SIM, a
+//!   planned ride and the paused hold;
+//! * the 20 % pause hold works like a planned workout's;
+//! * a record-only free ride (DEV-05 no device, DEV-01 read-only) switches to
+//!   ERG and shows the target with no port write;
 //! * the manual resistance setter goes through the trainer port
 //!   (`TrainerPort::set_resistance`), is bounded to 0…=100 % and updates the
 //!   live readout's `resistanceLevel`; a planned ride refuses it;
 //! * the live readout is the free-ride shape: `freeRide = true`, no zone, no
-//!   overview, no graph, no remaining times and no progress;
+//!   overview, no remaining times and no progress;
 //! * the summary of the stored free ride has `free_ride = true`, empty zones
 //!   and intervals and no Sweet Spot line;
 //! * a workout started after the free ride is a new ride with a new id, never
@@ -21,7 +32,7 @@ use sb_app::{
     WorkoutLibrary,
 };
 use sb_domain::{
-    ControlMode, DomainError, InterventionKind, ResistancePercent, Segment, SegmentKind,
+    ControlMode, DomainError, Fault, InterventionKind, ResistancePercent, Segment, SegmentKind,
     SetpointState, StartModeSource, Target, TargetSpec, TemplatePart, Watt, WorkoutId,
     WorkoutTemplate, summarize_ride,
 };
@@ -154,7 +165,7 @@ fn a_free_ride_opens_in_sim_with_no_target_records_and_finalises_once() {
     assert!(live.overview.is_empty(), "no plan, no overview");
     assert!(
         live.graph.is_empty(),
-        "WKT-26: no graph is drawn on a free ride"
+        "no sample yet, so the live graph series is empty"
     );
 
     // SIM entry is one release; the baseline resistance goes through the
@@ -208,6 +219,17 @@ fn a_free_ride_opens_in_sim_with_no_target_records_and_finalises_once() {
         live.interval_avg.power_w,
         Some(watts(200)),
         "the AVG column is the whole ride's mean"
+    );
+    assert_eq!(
+        live.graph.len(),
+        3,
+        "operator decision 2026-12-20: the free ride draws its ridden watts"
+    );
+    assert!(
+        live.graph
+            .iter()
+            .all(|sample| sample.power_w == Some(watts(200))),
+        "the series is the ride's own samples, no plan band"
     );
     assert!(trainer.writes.is_empty());
 
@@ -276,7 +298,7 @@ fn a_free_ride_opens_in_sim_with_no_target_records_and_finalises_once() {
 }
 
 #[test]
-fn a_free_ride_refuses_erg_scale_and_next_and_second_free_ride() {
+fn a_free_ride_refuses_scale_and_next_and_a_second_free_ride() {
     let mut host = host();
     let mut trainer = free_ride_trainer();
     let mut log = InMemoryLog::default();
@@ -290,16 +312,6 @@ fn a_free_ride_refuses_erg_scale_and_next_and_second_free_ride() {
     .unwrap();
     assert_eq!(same.control_mode, ControlMode::Sim);
     assert_eq!(trainer.releases, 1);
-
-    // There is no plan target to enforce: ERG is refused and SIM stays.
-    let err = with_ports(&mut trainer, &mut log, &clock, |ports| {
-        host.set_control_mode(ports, ControlMode::Erg)
-    })
-    .unwrap_err();
-    assert!(matches!(err, AppError::FreeRideHasNoPlan(_)), "got {err:?}");
-    let after = snapshot(&mut host, &mut trainer, &mut log, &clock);
-    assert_eq!(after.control_mode, ControlMode::Sim);
-    assert!(!after.enforcing);
 
     // No scale, no next block.
     let err = with_ports(&mut trainer, &mut log, &clock, |ports| {
@@ -417,6 +429,505 @@ fn the_resistance_setter_goes_through_the_port_and_a_planned_ride_refuses_it() {
         None,
         "a planned ride carries no resistance level"
     );
+}
+
+#[test]
+fn a_free_ride_switches_to_erg_sets_a_target_and_keeps_it_across_the_round_trip() {
+    let mut host = host();
+    let mut trainer = free_ride_trainer().with_samples(4);
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    let started = start_free_ride(&mut host, &mut trainer, &mut log, &clock);
+    let ride = started.ride_id.clone().expect("ride id");
+    let sim = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_resistance(ports, 42)
+    })
+    .unwrap();
+    assert_eq!(
+        sim.live.as_ref().and_then(|live| live.resistance_level),
+        Some(42)
+    );
+
+    // Two recorded samples build the live graph of the free ride.
+    for _ in 0..2 {
+        assert_eq!(
+            with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 1)).unwrap(),
+            1
+        );
+        clock.advance_ms(1_000);
+    }
+
+    // SIM → ERG: the first switch opens at the effective FTP (200 W), writes
+    // it through the setpoint path and shows no resistance stat in ERG.
+    let erg = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_control_mode(ports, ControlMode::Erg)
+    })
+    .unwrap();
+    assert_eq!(erg.control_mode, ControlMode::Erg);
+    assert_eq!(erg.target_w, Some(watts(200)));
+    assert_eq!(erg.written_target_w, Some(watts(200)));
+    assert!(erg.enforcing);
+    assert_eq!(erg.setpoint, SetpointState::Requested);
+    assert_eq!(trainer.writes, vec![watts(200)]);
+    assert_eq!(trainer.releases, 1, "ERG needs no release");
+    let live = erg.live.as_ref().expect("readout");
+    assert!(live.free_ride);
+    assert_eq!(
+        live.resistance_level, None,
+        "SIM resistance is not in force"
+    );
+    assert_eq!(live.graph.len(), 2, "the live graph keeps the ridden watts");
+    assert_eq!(
+        live.graph[0].power_w,
+        Some(watts(200)),
+        "the graph is the ride's actual power, no plan band"
+    );
+    assert_eq!(mode_switches(&log, &ride), vec![ControlMode::Erg]);
+
+    // The manual target goes through the same ERG setpoint path.
+    let target = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_free_target(ports, 250)
+    })
+    .unwrap();
+    assert_eq!(target.target_w, Some(watts(250)));
+    assert_eq!(target.written_target_w, Some(watts(250)));
+    assert_eq!(target.setpoint, SetpointState::Requested);
+    assert_eq!(trainer.writes, vec![watts(200), watts(250)]);
+    assert_eq!(
+        mode_switches(&log, &ride),
+        vec![ControlMode::Erg],
+        "a target change is no mode switch"
+    );
+    // A tick with no retry due writes nothing (the free-ride retry path is
+    // idle when no target is pending).
+    clock.advance_ms(500);
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    assert_eq!(trainer.writes, vec![watts(200), watts(250)]);
+
+    // The domain bounds (25…=1500 W) are the core's check: out-of-range
+    // values change nothing and never reach the trainer.
+    for bad in [0u16, 24, 1_501, u16::MAX] {
+        let err = with_ports(&mut trainer, &mut log, &clock, |ports| {
+            host.set_free_target(ports, bad)
+        })
+        .unwrap_err();
+        assert!(
+            matches!(err, AppError::Domain(DomainError::FreeTargetOutOfRange(v)) if v == bad),
+            "got {err:?}"
+        );
+    }
+    assert_eq!(trainer.writes, vec![watts(200), watts(250)]);
+    let still = snapshot(&mut host, &mut trainer, &mut log, &clock);
+    assert_eq!(still.target_w, Some(watts(250)));
+
+    // ERG → SIM: one release, the target stays as the reference, nothing is
+    // enforced and the manual resistance is back in force.
+    let sim = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_control_mode(ports, ControlMode::Sim)
+    })
+    .unwrap();
+    assert_eq!(sim.control_mode, ControlMode::Sim);
+    assert!(!sim.enforcing);
+    assert_eq!(sim.setpoint, SetpointState::Idle);
+    assert_eq!(sim.target_w, Some(watts(250)), "target kept as reference");
+    assert_eq!(sim.written_target_w, None);
+    assert_eq!(trainer.releases, 2);
+    assert_eq!(
+        sim.live.as_ref().and_then(|live| live.resistance_level),
+        Some(42),
+        "the manual resistance is kept for the way back"
+    );
+
+    // In SIM there is no watt target to set: refused before the port.
+    let err = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_free_target(ports, 300)
+    })
+    .unwrap_err();
+    assert_eq!(err, AppError::FreeTargetUnavailable);
+    assert_eq!(trainer.writes, vec![watts(200), watts(250)]);
+    assert_eq!(
+        mode_switches(&log, &ride),
+        vec![ControlMode::Erg, ControlMode::Sim]
+    );
+
+    // Returning to SIM keeps a changed resistance, and SIM → ERG again keeps
+    // the manual target instead of reopening at the FTP default.
+    let resistance = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_resistance(ports, 55)
+    })
+    .unwrap();
+    assert_eq!(
+        resistance
+            .live
+            .as_ref()
+            .and_then(|live| live.resistance_level),
+        Some(55)
+    );
+    let erg_again = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_control_mode(ports, ControlMode::Erg)
+    })
+    .unwrap();
+    assert_eq!(erg_again.control_mode, ControlMode::Erg);
+    assert_eq!(erg_again.target_w, Some(watts(250)));
+    assert_eq!(erg_again.written_target_w, Some(watts(250)));
+    assert!(erg_again.enforcing);
+    assert_eq!(trainer.releases, 2, "no second release on the way to ERG");
+    assert_eq!(trainer.writes, vec![watts(200), watts(250), watts(250)]);
+    assert_eq!(
+        mode_switches(&log, &ride),
+        vec![ControlMode::Erg, ControlMode::Sim, ControlMode::Erg]
+    );
+}
+
+#[test]
+fn a_free_ride_erg_pause_holds_twenty_percent_and_refuses_a_target_while_paused() {
+    let mut host = host();
+    let mut trainer = free_ride_trainer().with_samples(1);
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    start_free_ride(&mut host, &mut trainer, &mut log, &clock);
+    with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_control_mode(ports, ControlMode::Erg)
+    })
+    .unwrap();
+    assert_eq!(trainer.writes, vec![watts(200)]);
+
+    // Pause steps the manual target to 20 % (40 W) like a planned ride.
+    let paused = with_ports(&mut trainer, &mut log, &clock, |ports| host.pause(ports)).unwrap();
+    assert!(paused.paused);
+    assert_eq!(
+        paused.target_w,
+        Some(watts(200)),
+        "full target is restored on resume"
+    );
+    assert_eq!(paused.written_target_w, Some(watts(40)), "20 % of 200 W");
+    assert_eq!(paused.setpoint, SetpointState::Diverted);
+    assert!(!paused.enforcing);
+    assert_eq!(trainer.writes, vec![watts(200), watts(40)]);
+
+    // The paused hold owns the setpoint: a target change is refused.
+    let err = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_free_target(ports, 300)
+    })
+    .unwrap_err();
+    assert_eq!(err, AppError::Domain(DomainError::RidePaused));
+    assert_eq!(trainer.writes, vec![watts(200), watts(40)]);
+
+    // Resume restores the full target at once and runs the 5 s lead-in.
+    clock.advance_ms(1_000);
+    assert_eq!(
+        with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 1)).unwrap(),
+        1,
+        "recording continues while paused"
+    );
+    let resumed = with_ports(&mut trainer, &mut log, &clock, |ports| host.resume(ports)).unwrap();
+    assert!(!resumed.paused && resumed.in_lead_in);
+    assert_eq!(resumed.target_w, Some(watts(200)));
+    assert_eq!(resumed.written_target_w, Some(watts(200)));
+    assert_eq!(resumed.setpoint, SetpointState::Requested);
+    assert_eq!(trainer.writes, vec![watts(200), watts(40), watts(200)]);
+    // Through the resume lead-in the free-ride retry path writes nothing.
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    assert_eq!(trainer.writes, vec![watts(200), watts(40), watts(200)]);
+}
+
+#[test]
+fn a_free_ride_target_retry_waits_while_paused() {
+    let mut host = host();
+    let mut trainer = free_ride_trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    start_free_ride(&mut host, &mut trainer, &mut log, &clock);
+    with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_control_mode(ports, ControlMode::Erg)
+    })
+    .unwrap();
+    trainer.fail_next = Some(PortError::Timeout(2_000));
+    let retrying = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_free_target(ports, 300)
+    })
+    .unwrap();
+    assert_eq!(retrying.setpoint, SetpointState::Retrying);
+
+    clock.advance_ms(400);
+    let paused = with_ports(&mut trainer, &mut log, &clock, |ports| host.pause(ports)).unwrap();
+    assert!(paused.paused);
+    let writes_at_pause = trainer.writes.clone();
+    clock.advance_ms(600);
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    assert_eq!(
+        trainer.writes, writes_at_pause,
+        "the §9.4 retry waits while the ride is paused"
+    );
+}
+
+#[test]
+fn a_free_ride_target_refusal_uses_the_erg_retry_ladder_and_warns_when_permanent() {
+    let mut host = host();
+    let mut trainer = free_ride_trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    start_free_ride(&mut host, &mut trainer, &mut log, &clock);
+    with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_control_mode(ports, ControlMode::Erg)
+    })
+    .unwrap();
+    assert_eq!(trainer.writes, vec![watts(200)]);
+
+    // Transient refusal: the target stays pending on the §9.4 ladder and the
+    // previous written target stays displayed until the retry lands.
+    trainer.fail_next = Some(PortError::Timeout(2_000));
+    let retrying = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_free_target(ports, 300)
+    })
+    .unwrap();
+    assert_eq!(retrying.target_w, Some(watts(300)));
+    assert_eq!(retrying.written_target_w, Some(watts(200)));
+    assert_eq!(retrying.setpoint, SetpointState::Retrying);
+    assert!(retrying.enforcing);
+    assert_eq!(trainer.writes, vec![watts(200)]);
+
+    // 400 ms is before the 500 ms backoff; 100 ms later the tick writes the
+    // identical target through the free-ride retry path.
+    clock.advance_ms(400);
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    assert_eq!(trainer.writes, vec![watts(200)]);
+    clock.advance_ms(100);
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    assert_eq!(trainer.writes, vec![watts(200), watts(300)]);
+    let settled = snapshot(&mut host, &mut trainer, &mut log, &clock);
+    assert_eq!(settled.target_w, Some(watts(300)));
+    assert_eq!(settled.written_target_w, Some(watts(300)));
+    assert_eq!(settled.setpoint, SetpointState::Applied);
+    let attempts = host.setpoint_attempts();
+    assert_eq!(attempts.len(), 3, "switch, refused target, retry");
+    assert_eq!(attempts[2].write, 2);
+    assert!(host.notices().is_empty(), "a repaired refusal is no notice");
+
+    // Permanent refusal: the ride warns and raises the §9.7 notice; the
+    // previous written target stays in force and nothing retries.
+    trainer.fail_next = Some(PortError::Rejected {
+        code: 2,
+        permanent: true,
+    });
+    let warned = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_free_target(ports, 320)
+    })
+    .unwrap();
+    assert_eq!(warned.target_w, Some(watts(320)));
+    assert_eq!(warned.written_target_w, Some(watts(300)));
+    assert_eq!(warned.setpoint, SetpointState::Warned);
+    assert!(!warned.enforcing);
+    assert_eq!(host.notices().len(), 1);
+    assert_eq!(host.notices()[0].cause, Fault::InvalidParameter);
+    for _ in 0..5 {
+        clock.advance_ms(1_000);
+        with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    }
+    assert_eq!(
+        trainer.writes,
+        vec![watts(200), watts(300)],
+        "a permanent refusal never retries"
+    );
+}
+
+#[test]
+fn an_idle_or_sim_free_ride_and_a_planned_ride_refuse_the_free_target() {
+    let mut host = host();
+    let mut trainer = free_ride_trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    let err = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_free_target(ports, 200)
+    })
+    .unwrap_err();
+    assert!(
+        matches!(err, AppError::WrongSessionState { .. }),
+        "got {err:?}"
+    );
+
+    // Free ride in SIM: no ERG target to set.
+    start_free_ride(&mut host, &mut trainer, &mut log, &clock);
+    let err = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_free_target(ports, 200)
+    })
+    .unwrap_err();
+    assert_eq!(err, AppError::FreeTargetUnavailable);
+    assert!(trainer.writes.is_empty());
+
+    // Planned ride: its target is the plan's, not a manual free-ride target.
+    let mut planned_host = host_with_planned_ride();
+    let mut planned_log = InMemoryLog::default();
+    let planned_clock = ManualClock::new(EPOCH_MS);
+    with_ports(&mut trainer, &mut planned_log, &planned_clock, |ports| {
+        planned_host.go(ports)
+    })
+    .unwrap();
+    let writes_before = trainer.writes.len();
+    let err = with_ports(&mut trainer, &mut planned_log, &planned_clock, |ports| {
+        planned_host.set_free_target(ports, 240)
+    })
+    .unwrap_err();
+    assert_eq!(err, AppError::FreeTargetUnavailable);
+    assert_eq!(
+        trainer.writes.len(),
+        writes_before,
+        "a refused free target never reaches the port"
+    );
+}
+
+#[test]
+fn a_record_only_free_ride_switches_to_erg_and_shows_its_target_without_writing() {
+    // DEV-05 no device: the ERG free ride behaves like a record-only ERG —
+    // the target is visible and nothing is written to the port.
+    let mut host = host().with_no_device();
+    let mut trainer = free_ride_trainer().with_samples(2);
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    let started = start_free_ride(&mut host, &mut trainer, &mut log, &clock);
+    let ride = started.ride_id.clone().expect("ride id");
+    assert_eq!(started.control_mode, ControlMode::Sim);
+    assert_eq!(started.target_w, None);
+
+    let erg = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_control_mode(ports, ControlMode::Erg)
+    })
+    .unwrap();
+    assert_eq!(erg.control_mode, ControlMode::Erg);
+    assert_eq!(erg.target_w, Some(watts(200)), "the target is visible");
+    assert_eq!(erg.written_target_w, None, "nothing was written");
+    assert_eq!(erg.setpoint, SetpointState::Idle);
+    assert!(!erg.enforcing, "record-only ERG enforces nothing");
+    assert!(
+        erg.live.as_ref().is_some_and(|live| live.free_ride),
+        "still the free-ride readout"
+    );
+    assert!(trainer.writes.is_empty());
+    assert_eq!(trainer.releases, 0);
+    assert_eq!(mode_switches(&log, &ride), vec![ControlMode::Erg]);
+
+    let target = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_free_target(ports, 300)
+    })
+    .unwrap();
+    assert_eq!(target.target_w, Some(watts(300)));
+    assert_eq!(target.written_target_w, None);
+    assert!(trainer.writes.is_empty(), "a record-only ride never writes");
+
+    // Back to SIM and again to ERG: the target survives, still no write.
+    let sim = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_control_mode(ports, ControlMode::Sim)
+    })
+    .unwrap();
+    assert_eq!(sim.target_w, Some(watts(300)));
+    assert_eq!(
+        sim.live.as_ref().and_then(|live| live.resistance_level),
+        None
+    );
+    let erg_again = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_control_mode(ports, ControlMode::Erg)
+    })
+    .unwrap();
+    assert_eq!(erg_again.target_w, Some(watts(300)));
+    assert!(trainer.writes.is_empty());
+
+    // Pause and resume hold the target with no write either way.
+    let paused = with_ports(&mut trainer, &mut log, &clock, |ports| host.pause(ports)).unwrap();
+    assert_eq!(paused.target_w, Some(watts(300)));
+    assert_eq!(paused.written_target_w, None);
+    let resumed = with_ports(&mut trainer, &mut log, &clock, |ports| host.resume(ports)).unwrap();
+    assert_eq!(resumed.target_w, Some(watts(300)));
+    assert_eq!(resumed.written_target_w, None);
+
+    // Recording and the summary are unchanged by the mode switch and target.
+    for _ in 0..2 {
+        clock.advance_ms(1_000);
+        assert_eq!(
+            with_ports(&mut trainer, &mut log, &clock, |ports| host.pump(ports, 1)).unwrap(),
+            1
+        );
+    }
+    let live = snapshot(&mut host, &mut trainer, &mut log, &clock);
+    assert_eq!(live.samples, 2);
+    assert_eq!(
+        live.live.as_ref().map(|readout| readout.graph.len()),
+        Some(2)
+    );
+    let finalised = with_ports(&mut trainer, &mut log, &clock, |ports| host.finish(ports)).unwrap();
+    assert_eq!(finalised.ride, ride);
+    let record = log.read_record(&ride).unwrap().expect("stored record");
+    assert!(record.header.free_ride);
+    let summary = summarize_ride(&record, None, true);
+    assert!(summary.free_ride);
+    assert!(summary.zones.is_empty());
+    assert!(summary.intervals.is_empty());
+    assert!(!summary.graph.points.is_empty());
+    assert!(trainer.writes.is_empty());
+}
+
+#[test]
+fn the_record_only_erg_switch_is_idempotent() {
+    let trainer = free_ride_trainer();
+    let clock = ManualClock::new(EPOCH_MS);
+    let mut ride = sb_app::RideCore::open_with_mode(
+        &clock,
+        sb_domain::RideId::new("ride-record-only").unwrap(),
+        ControlMode::Sim,
+    );
+    ride.enter_erg_without_control(watts(200));
+    assert_eq!(ride.mode(), ControlMode::Erg);
+    ride.enter_erg_without_control(watts(200));
+    assert_eq!(
+        ride.mode(),
+        ControlMode::Erg,
+        "a repeated switch is a no-op"
+    );
+    assert!(trainer.writes.is_empty());
+}
+
+#[test]
+fn a_read_only_trainer_free_ride_switches_to_erg_record_only() {
+    let capabilities = Capabilities {
+        control: false,
+        simulation: false,
+        resistance: false,
+        power: true,
+        cadence: true,
+        missing: sb_ports::MissingCharacteristics::CONTROL_POINT,
+        ..Capabilities::default()
+    };
+    let mut host = host().with_trainer_capabilities(&capabilities);
+    let mut trainer = FakeTrainer::read_only().with_samples(1);
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    start_free_ride(&mut host, &mut trainer, &mut log, &clock);
+
+    let erg = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_control_mode(ports, ControlMode::Erg)
+    })
+    .unwrap();
+    assert_eq!(erg.control_mode, ControlMode::Erg);
+    assert_eq!(erg.target_w, Some(watts(200)));
+    assert_eq!(erg.written_target_w, None);
+    assert!(!erg.enforcing);
+    let target = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_free_target(ports, 275)
+    })
+    .unwrap();
+    assert_eq!(target.target_w, Some(watts(275)));
+    assert!(trainer.writes.is_empty());
+    assert!(trainer.resistance_writes.is_empty());
+}
+
+fn mode_switches(log: &InMemoryLog, ride: &sb_domain::RideId) -> Vec<ControlMode> {
+    log.interventions
+        .iter()
+        .filter(|(id, _)| id == ride)
+        .filter_map(|(_, row)| match row.kind {
+            InterventionKind::ModeSwitch { to } => Some(to),
+            _ => None,
+        })
+        .collect()
 }
 
 fn host_with_planned_ride() -> SessionHost {

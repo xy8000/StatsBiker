@@ -60,6 +60,7 @@ describe("fixture transport", () => {
       "go",
       "start_free_ride",
       "set_resistance",
+      "set_free_target",
       "pause",
       "resume",
       "next_block",

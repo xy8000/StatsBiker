@@ -150,6 +150,19 @@ pub fn set_resistance(
     state.0.set_resistance(percent)
 }
 
+/// Set the manual ERG watt target of a running free ride (WKT-26, operator
+/// decision 2026-12-20): the value is validated by the core against the
+/// domain's `25…=1500 W` bounds and written through the existing ERG setpoint
+/// path; the answer is the snapshot with `targetW` / `writtenTargetW`. The JS
+/// payload is `{ targetW }` (Tauri maps it to `target_w`).
+#[tauri::command]
+pub fn set_free_target(
+    state: State<'_, AppState>,
+    target_w: u16,
+) -> Result<SessionStateDto, ErrorDto> {
+    state.0.set_free_target(target_w)
+}
+
 #[tauri::command]
 pub fn finish_ride(state: State<'_, AppState>) -> Result<SummaryDto, ErrorDto> {
     state.0.finish_ride()

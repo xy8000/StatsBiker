@@ -246,6 +246,17 @@ export const setResistance = (percent: number) =>
   invoke<SessionStateDto>("set_resistance", { percent });
 
 /**
+ * Set the free ride's manual ERG watt target in whole watts (WKT-26, operator
+ * decision 2026-12-20): the core validates the value against the domain bounds
+ * (`freeTargetMinW`…`freeTargetMaxW`) and writes it through the existing ERG
+ * setpoint path; the answer is the snapshot with the new `targetW` and
+ * `writtenTargetW`. A free ride in SIM, a planned ride and the paused hold
+ * refuse it.
+ */
+export const setFreeTarget = (targetW: number) =>
+  invoke<SessionStateDto>("set_free_target", { targetW });
+
+/**
  * Pause the running ride (LIVE-12): the core steps the target to a hard
  * 20 % and freezes the clock; the answer is the paused snapshot.
  */

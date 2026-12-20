@@ -23,6 +23,9 @@
   "effectiveFtpW": 225,
   "canScaleUp": false,
   "canScaleDown": false,
+  "freeTargetMinW": 25,
+  "freeTargetMaxW": 1500,
+  "freeTargetStepW": 5,
   "live": {
     "powerW": 218,
     "powerSource": "Wahoo Kickr:power",
@@ -47,7 +50,23 @@
     "toleranceW": null,
     "overview": [],
     "graph": {
-      "samples": []
+      "samples": [
+        {
+          "tMs": 759000,
+          "powerW": 214,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": 760000,
+          "powerW": 218,
+          "heartRateBpm": 142
+        },
+        {
+          "tMs": 761000,
+          "powerW": 221,
+          "heartRateBpm": 142
+        }
+      ]
     },
     "progressPermille": 0,
     "freeRide": true,

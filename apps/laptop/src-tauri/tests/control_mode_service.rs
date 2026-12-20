@@ -152,6 +152,66 @@ fn a_read_only_trainer_switches_to_sim_without_a_release() {
 }
 
 #[test]
+fn a_free_ride_switches_to_erg_and_sets_its_manual_target_without_sim() {
+    // WKT-26, operator decision 2026-12-20: the free-ride ERG switch and
+    // manual target run through the shell's default build (FakeTrainer, no
+    // sim adapter), so the service command surface is exercised here too.
+    let (_dir, shell, _clock) = world("free-ride-erg", controllable_trainer());
+    shell.pair_trainer(50).expect("the fake trainer pairs");
+
+    let running = shell.start_free_ride().expect("the free ride starts");
+    assert_eq!(running.control_mode, "sim");
+    assert_eq!(running.target_w, None);
+    assert_eq!(running.free_target_min_w, 25);
+    assert_eq!(running.free_target_max_w, 1500);
+    assert_eq!(running.free_target_step_w, 5);
+
+    let erg = shell
+        .set_control_mode("erg")
+        .expect("the free ride switches to ERG");
+    assert_eq!(erg.control_mode, "erg");
+    assert_eq!(erg.target_w, Some(200));
+    assert_eq!(erg.written_target_w, Some(200));
+    assert!(erg.enforcing);
+
+    let target = shell
+        .set_free_target(250)
+        .expect("the manual target is accepted in ERG");
+    assert_eq!(target.target_w, Some(250));
+    assert_eq!(target.written_target_w, Some(250));
+
+    let refused = shell
+        .set_free_target(24)
+        .expect_err("24 W is below the core's floor");
+    assert!(!refused.retryable);
+    assert!(
+        refused.message.contains("free-ride target 24 W"),
+        "{}",
+        refused.message
+    );
+
+    let sim = shell
+        .set_control_mode("sim")
+        .expect("the free ride switches back to SIM");
+    assert_eq!(sim.control_mode, "sim");
+    assert_eq!(sim.target_w, Some(250), "target kept as the SIM reference");
+    assert_eq!(sim.written_target_w, None);
+    assert!(!sim.enforcing);
+
+    let refused = shell
+        .set_free_target(300)
+        .expect_err("SIM has no manual ERG target");
+    assert!(!refused.retryable);
+    assert!(
+        refused.message.contains("free ride in ERG"),
+        "{}",
+        refused.message
+    );
+    let _ = shell.finish_ride();
+    shell.shutdown();
+}
+
+#[test]
 fn a_controllable_trainer_without_simulation_refuses_sim() {
     // §8.8 rule 5 still bites where a control channel exists: a controllable
     // trainer that does not expose the simulation control refuses SIM and the

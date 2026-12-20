@@ -1196,6 +1196,19 @@ impl Shell {
         self.update_ride(|host, ports| host.set_resistance(ports, percent))
     }
 
+    /// `set_free_target` (WKT-26, operator decision 2026-12-20): the free
+    /// ride's manual ERG watt target in whole watts, validated by the core to
+    /// the domain's `25…=1500 W` bounds and written through the existing ERG
+    /// setpoint path (retry ladder and diagnosis included). Shown from the
+    /// next snapshot as `targetW` / `writtenTargetW`. Refused — changing
+    /// nothing — on a planned ride or a free ride in SIM, for a value outside
+    /// the bounds, while paused and with no target write on a record-only
+    /// ride: there the target is accepted and stays visible with no port
+    /// write.
+    pub fn set_free_target(&self, target_w: u16) -> Result<SessionStateDto, ErrorDto> {
+        self.update_ride(|host, ports| host.set_free_target(ports, target_w))
+    }
+
     /// One tick of the 1 Hz loop (the exact code the thread runs): advance
     /// the lead-in and record at most one sample.
     pub fn tick(&self) -> Result<SessionStateDto, ErrorDto> {
