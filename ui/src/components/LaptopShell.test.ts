@@ -302,4 +302,16 @@ describe("LaptopShell stylesheet", () => {
     expect(css).not.toContain("@media");
     expect(css).toContain(".sb-laptop-shell [hidden]");
   });
+
+  it("is exactly the window height and scrolls inside the content column", () => {
+    // Operator report 2026-12-20: a min-height alone let the shell grow with
+    // its content and pushed the rail foot below the window edge.
+    expect(css).toContain("block-size: 100dvh");
+    expect(css).not.toContain("min-block-size: 100dvh");
+    expect(css).toMatch(/\.sb-laptop-shell\s*\{[^}]*overflow:\s*hidden/);
+    expect(css).toMatch(/\.sb-laptop-shell__main\s*\{[^}]*min-block-size:\s*0/);
+    expect(css).toMatch(/\.sb-laptop-shell__header\s*\{[^}]*flex:\s*0 0 auto/);
+    expect(css).toMatch(/\.sb-laptop-shell__content\s*\{[^}]*min-block-size:\s*0/);
+    expect(css).toMatch(/\.sb-laptop-shell__content\s*\{[^}]*overflow-block:\s*auto/);
+  });
 });

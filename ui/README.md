@@ -3205,3 +3205,34 @@ draws `ELAPSED` over `37:30` on the Resuming frame as well (only the button
 row changes). The operator report asks for the big `5 … 1` figure there, so the
 resuming card now shows the count figure and moves the frozen time into the
 caption; the paused frame keeps the master's `ELAPSED` / `37:30` exactly.
+
+## Bugfix v0.1.8: LaptopShell ist fensterhoch — NavRail-Fuß bleibt im Fenster
+
+Operator report 2026-12-20 (voice message, 04:23, v0.1.8): *„Wenn ich in den
+Settings den Namen festgelegt habe, läuft auf der linken Seite [die] Bar unten
+raus, das heißt, die Höhe passt nicht mehr. Bitte achte darauf, dass das nicht
+passiert — generell, finde vielleicht sogar die Root Cause, warum das
+passieren konnte, und passe es dementsprechend an.“*
+
+Root Cause (gemessen, 1440 x 900, `?route=settings&fixture=default`, 40-Zeichen-
+Name): `.sb-laptop-shell { min-block-size: 100dvh }` und `.sb-nav-rail
+{ min-block-size: 100% }` setzten nur eine Mindesthöhe. Die Shell wuchs mit dem
+Inhalt (Settings-Karten höher als das Fenster, dazu die mehrzeilige
+Athleten-Namenszeile im Fuß), `.sb-nav-rail__foot { margin-block-start: auto }`
+pinnte den Fuß ans Dokumentende: Dokument/Rail 1199 px bei 900 px Fenster, Fuß
+1062…1187, Athletenzeile 1151…1187 — unter der Fensterkante.
+
+| Piece | Change |
+|---|---|
+| `ui/src/components/LaptopShell.css` | `.sb-laptop-shell { block-size: 100dvh; min-block-size: 0; overflow: hidden }`; `.sb-laptop-shell__main { min-block-size: 0 }`; `.sb-laptop-shell__header { flex: 0 0 auto }`; `.sb-laptop-shell__content { flex: 1 1 0; min-block-size: 0; overflow-block: auto }` — Header und Rail stehen fest, nur die Inhaltsspalte scrollt in sich. |
+| `ui/src/components/NavRail.css` | `.sb-nav-rail { block-size: 100%; min-block-size: 0; overflow-block: auto }` (statt `min-block-size: 100%`), `.sb-nav-rail__body { min-block-size: 0 }`, `.sb-nav-rail__foot { flex: 0 0 auto }` — der Fuß sitzt am Fensterrand, die Namenszeile bricht vollständig um und wird nie abgeschnitten; die Rail scrollt nur, falls Einträge + Fuß den Fensterplatz je übersteigen. |
+| `ui/src/screens/Summary.css`, `ui/src/screens/PreRideCheck.css` | `[data-layout="wide"] { min-block-size: 0 }`: in der LaptopShell-Inhaltsspalte (die jetzt der Scrollbereich ist) fordert der weite Screen keine zweite Fensterhöhe mehr an; die kompakte `min-block-size: 100dvh` bleibt. |
+| `ui/src/components/LaptopShell.test.ts`, `NavRail.test.ts`, `ui/tests/summary-screen-css.test.ts`, `ui/tests/pre-ride-check-css.test.ts` | Stylesheet-Vertrag gepinnt (Fensterhöhe, `overflow-block: auto`, Header fest, Fuß `flex: 0 0 auto`, Wide-Override). |
+| `ui/e2e/shell-height.spec.ts` | Neu: 40-Zeichen-Name bei 1440 x 900 und 1280 x 720 (`scrollHeight == innerHeight`, Rail-Höhe == Fensterhöhe, Fuß-Unterkante ≤ Fensterkante, alle fünf Rail-Einträge ohne Scrollen erreichbar, Namenszeile 2 Zeilen ungeklippt, Inhaltsspalte scrollt und letzter Block erreichbar); alle weiten Routen (home, choose, history, settings, rideStart, preRide, summary) scrollen in der Inhaltsspalte; kompakte Phone-Ansicht (390 x 844) scrollt weiter das Dokument. |
+
+Recorded conflicts: keine — die kompakte Phone-Ansicht bleibt unverändert
+(`.sb-app-shell { min-block-size: 100dvh }`). Bei 1280 px ist die Rail
+eingeklappt (64 px) und blendet die Namenszeile laut NavRail-Vertrag aus; die
+Shell ist dort genauso fensterhoch. Nebenbeobachtung (nicht Teil dieses Fixes,
+kein Fehler): im Browser-Harness (nicht in Playwright) nimmt die klassische
+Scrollbar der Inhaltsspalte 15 px Breite — die Spalten sind fluide.

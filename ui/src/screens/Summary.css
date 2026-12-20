@@ -352,6 +352,13 @@
  * where no token step exists (the FocusRing / RideGraph precedent).
  */
 
+/* Inside the LaptopShell the content column is the scroll area (LaptopShell
+ * width/height contract): the screen keeps its natural height there instead
+ * of asking for another full viewport. */
+.sb-screen-summary[data-layout="wide"] {
+  min-block-size: 0;
+}
+
 .sb-screen-summary__wide-layout {
   display: flex;
   flex-direction: column;
