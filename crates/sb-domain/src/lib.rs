@@ -43,7 +43,10 @@ pub mod zone;
 pub use connection_log::{CONNECTION_LOG_FORMAT_VERSION, ConnectionLogEntry, ConnectionLogEvent};
 pub use content_hash::content_hash;
 pub use date::{CalendarDate, months_before_epoch_ms};
-pub use device::{DeviceId, DeviceState, Metric, SourceId, SourcePriority, resolve_source};
+pub use device::{
+    DeviceId, DeviceState, Metric, SIGNAL_FAIR_MIN_DBM, SIGNAL_GOOD_MIN_DBM, SignalWord, SourceId,
+    SourcePriority, resolve_source, signal_word,
+};
 pub use error::DomainError;
 pub use execution::{
     BOUNDARY_WRITE_BOUND_MS, BlockCursor, CadenceWindow, ErgPolicy, RampPolicy, ResumedExecution,

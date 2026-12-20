@@ -1122,8 +1122,16 @@ impl SessionHost {
         let before = self.resolved_sources();
         let at_epoch_ms = ports.clock.epoch_millis() as i64;
         if self.devices.get(&device.id).is_none() {
-            self.devices
-                .register(device.id.clone(), device.name.clone(), device.role);
+            // No scan ran before the reconnect: the remembered role names the
+            // kind and the signal is unknown until a scan reports one (BE-46).
+            let kind = DeviceRegistry::kind_for_role(device.role);
+            self.devices.register(
+                device.id.clone(),
+                device.name.clone(),
+                device.role,
+                kind,
+                None,
+            );
         }
         match ports.trainer.connect(&device.id) {
             Ok(capabilities) => {

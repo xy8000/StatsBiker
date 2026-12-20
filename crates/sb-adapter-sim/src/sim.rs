@@ -26,6 +26,13 @@ pub const DEFAULT_CADENCE_RPM: u8 = 90;
 /// Deterministic heart rate in the default profile (bpm).
 pub const DEFAULT_HEART_RATE_BPM: u8 = 140;
 
+/// Deterministic RSSI values in dBm the simulator advertises (BE-46): fixed
+/// constants, not measurements, so a scan is reproducible on every machine.
+pub const TRAINER_RSSI_DBM: i8 = -58;
+pub const HEART_RATE_RSSI_DBM: i8 = -62;
+pub const CYCLING_POWER_RSSI_DBM: i8 = -66;
+pub const SPEED_CADENCE_RSSI_DBM: i8 = -70;
+
 /// Simulated time between two samples (ms): 1 Hz, like the real FTMS stream.
 pub const SAMPLE_INTERVAL_MS: i64 = 1_000;
 
@@ -77,6 +84,24 @@ impl SimSensorKind {
             Self::HeartRate { .. } => "Sim Heart Rate",
             Self::Power { .. } => "Sim Power",
             Self::SpeedCadence { .. } => "Sim Speed & Cadence",
+        }
+    }
+
+    /// The discovery vocabulary kind of this sensor (BE-46, A-BLE-3).
+    fn device_kind(self) -> sb_ports::DeviceKind {
+        match self {
+            Self::HeartRate { .. } => sb_ports::DeviceKind::HeartRate,
+            Self::Power { .. } => sb_ports::DeviceKind::CyclingPower,
+            Self::SpeedCadence { .. } => sb_ports::DeviceKind::SpeedCadence,
+        }
+    }
+
+    /// The deterministic RSSI this sensor advertises (BE-46).
+    fn rssi_dbm(self) -> i8 {
+        match self {
+            Self::HeartRate { .. } => HEART_RATE_RSSI_DBM,
+            Self::Power { .. } => CYCLING_POWER_RSSI_DBM,
+            Self::SpeedCadence { .. } => SPEED_CADENCE_RSSI_DBM,
         }
     }
 
@@ -395,18 +420,23 @@ impl Default for SimTrainer {
 impl TrainerPort for SimTrainer {
     fn scan(&mut self, _timeout: Duration) -> Result<Vec<DiscoveredTrainer>, PortError> {
         // Deterministic: no sleeping for the scan window, one advertised trainer
-        // followed by the configured sensors.
+        // followed by the configured sensors. The kind and the RSSI are fixed
+        // constants, not a measurement (BE-46).
         self.state = DeviceState::Idle;
         let mut found = vec![DiscoveredTrainer {
             id: self.id.clone(),
             name: self.name.clone(),
+            kind: sb_ports::DeviceKind::Trainer,
             controllable: self.capabilities.control,
+            rssi: Some(TRAINER_RSSI_DBM),
         }];
         for sensor in &self.sensors {
             found.push(DiscoveredTrainer {
                 id: sensor.id.clone(),
                 name: sensor.kind.name().into(),
+                kind: sensor.kind.device_kind(),
                 controllable: false,
+                rssi: Some(sensor.kind.rssi_dbm()),
             });
         }
         Ok(found)

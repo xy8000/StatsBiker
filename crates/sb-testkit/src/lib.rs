@@ -27,9 +27,9 @@ use sb_domain::{
 };
 use sb_domain::{DeviceId, DeviceState, ResistancePercent, SourceId, Watt};
 use sb_ports::{
-    Ack, Capabilities, ClockPort, Committed, DiscoveredTrainer, Finalised, MissingCharacteristic,
-    MissingCharacteristics, PortError, READ_ONLY_TRAINER_REASON, RideDeletion, RideLogPort,
-    RideMerge, SampleTick, TrainerPort,
+    Ack, Capabilities, ClockPort, Committed, DeviceKind, DiscoveredTrainer, Finalised,
+    MissingCharacteristic, MissingCharacteristics, PortError, READ_ONLY_TRAINER_REASON,
+    RideDeletion, RideLogPort, RideMerge, SampleTick, TrainerPort,
 };
 
 pub use duplicates::duplicates_port_contract;
@@ -87,6 +87,27 @@ pub struct FakeTrainer {
     pub poll_errors: VecDeque<PortError>,
 }
 
+/// The link signal the fake trainer and its sensors advertise (BE-46): a
+/// fixed reading so a use case sees a signal word, not `Unknown`.
+pub const FAKE_RSSI_DBM: i8 = -58;
+
+/// The discovery kind a fake peripheral advertises when only its capabilities
+/// are known: a trainer reports control (or a named missing characteristic),
+/// a strap heart rate, a meter power and a speed/cadence sensor the pair.
+pub fn kind_for_capabilities(capabilities: &Capabilities) -> DeviceKind {
+    if capabilities.control || !capabilities.missing.is_empty() {
+        DeviceKind::Trainer
+    } else if capabilities.heart_rate {
+        DeviceKind::HeartRate
+    } else if capabilities.power {
+        DeviceKind::CyclingPower
+    } else if capabilities.cadence || capabilities.speed {
+        DeviceKind::SpeedCadence
+    } else {
+        DeviceKind::Trainer
+    }
+}
+
 impl FakeTrainer {
     pub fn new(capabilities: Capabilities) -> Self {
         Self {
@@ -94,7 +115,9 @@ impl FakeTrainer {
             discoverable: vec![DiscoveredTrainer {
                 id: DeviceId::new("fake-kickr"),
                 name: "Fake Kickr".into(),
+                kind: DeviceKind::Trainer,
                 controllable: capabilities.control,
+                rssi: Some(FAKE_RSSI_DBM),
             }],
             state: Some(DeviceState::Idle),
             ..Default::default()
@@ -113,7 +136,9 @@ impl FakeTrainer {
         let device = DiscoveredTrainer {
             id: DeviceId::new(id),
             name: name.into(),
+            kind: kind_for_capabilities(&capabilities),
             controllable: false,
+            rssi: Some(FAKE_RSSI_DBM),
         };
         self.discoverable.push(device.clone());
         self.sensors.push((device, capabilities));

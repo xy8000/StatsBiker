@@ -425,6 +425,17 @@ impl PeripheralRole {
             },
         }
     }
+    /// The discovery vocabulary kind of this role (BE-46, A-BLE-3): the scan
+    /// list labels every peripheral from it.
+    pub fn kind(self) -> sb_ports::DeviceKind {
+        use sb_ports::DeviceKind;
+        match self {
+            Self::Trainer => DeviceKind::Trainer,
+            Self::HeartRate => DeviceKind::HeartRate,
+            Self::CyclingPower => DeviceKind::CyclingPower,
+            Self::SpeedCadence => DeviceKind::SpeedCadence,
+        }
+    }
 }
 
 /// Decide what a peripheral is from the characteristic UUIDs its service
@@ -450,6 +461,33 @@ pub fn role_from_characteristics(uuids: &[String]) -> Result<PeripheralRole, sb_
         return Ok(PeripheralRole::SpeedCadence);
     }
     Err(sb_ports::PortError::Unsupported("no supported service"))
+}
+
+/// Decide what a peripheral is from the service UUIDs a scan advertises
+/// (BE-46): each known service maps to the characteristic that identifies its
+/// role, and the same [`role_from_characteristics`] rule decides. A peripheral
+/// advertising none of the known services is `None` and is left out of the scan
+/// list — unknown services are refused, never guessed.
+pub fn role_from_services(services: &[String]) -> Option<PeripheralRole> {
+    let mut uuids = Vec::new();
+    for service in services {
+        let characteristic = match service.as_str() {
+            ftms::SERVICE => ftms::INDOOR_BIKE_DATA,
+            sensor::HEART_RATE_SERVICE => sensor::HEART_RATE_MEASUREMENT,
+            sensor::CYCLING_POWER_SERVICE => sensor::CYCLING_POWER_MEASUREMENT,
+            sensor::CSC_SERVICE => sensor::CSC_MEASUREMENT,
+            _ => continue,
+        };
+        uuids.push(characteristic.to_string());
+    }
+    role_from_characteristics(&uuids).ok()
+}
+
+/// Clamp a radio's `i16` RSSI reading into the port's `i8` range (BE-46,
+/// A-BLE-3): the platform reports dBm as `i16`, the contract carries `i8`.
+/// Out-of-range readings clamp to the bounds; `None` stays `None`.
+pub fn clamp_rssi(rssi: Option<i16>) -> Option<i8> {
+    rssi.map(|dbm| dbm.clamp(i16::from(i8::MIN), i16::from(i8::MAX)) as i8)
 }
 
 /// The FTMS capabilities decided from the characteristics service discovery
@@ -1053,5 +1091,64 @@ mod tests {
             role_from_characteristics(&uuids(&[])),
             Err(sb_ports::PortError::Unsupported("no supported service"))
         );
+    }
+
+    #[test]
+    fn scan_services_map_to_the_discovery_kind_and_unknown_services_are_refused() {
+        let services = |list: &[&str]| -> Vec<String> {
+            list.iter().map(|service| (*service).to_string()).collect()
+        };
+        let cases = [
+            (
+                ftms::SERVICE,
+                PeripheralRole::Trainer,
+                sb_ports::DeviceKind::Trainer,
+            ),
+            (
+                sensor::HEART_RATE_SERVICE,
+                PeripheralRole::HeartRate,
+                sb_ports::DeviceKind::HeartRate,
+            ),
+            (
+                sensor::CYCLING_POWER_SERVICE,
+                PeripheralRole::CyclingPower,
+                sb_ports::DeviceKind::CyclingPower,
+            ),
+            (
+                sensor::CSC_SERVICE,
+                PeripheralRole::SpeedCadence,
+                sb_ports::DeviceKind::SpeedCadence,
+            ),
+        ];
+        for (service, role, kind) in cases {
+            let found = role_from_services(&services(&[service]));
+            assert_eq!(found, Some(role), "service {service}");
+            assert_eq!(found.map(PeripheralRole::kind), Some(kind));
+            assert_eq!(
+                kind.word(),
+                sb_ports::DeviceKind::parse(kind.word()).unwrap().word()
+            );
+        }
+        // A device-information-only advertisement and an empty list are
+        // refused, not guessed.
+        assert_eq!(
+            role_from_services(&services(&["0000180a-0000-1000-8000-00805f9b34fb"])),
+            None
+        );
+        assert_eq!(role_from_services(&services(&[])), None);
+    }
+
+    #[test]
+    fn a_radios_i16_rssi_is_clamped_into_the_ports_i8_range() {
+        assert_eq!(clamp_rssi(None), None);
+        assert_eq!(clamp_rssi(Some(-58)), Some(-58));
+        assert_eq!(clamp_rssi(Some(0)), Some(0));
+        // Out-of-range readings clamp to the i8 bounds instead of wrapping.
+        assert_eq!(clamp_rssi(Some(127)), Some(127));
+        assert_eq!(clamp_rssi(Some(128)), Some(127));
+        assert_eq!(clamp_rssi(Some(1_000)), Some(127));
+        assert_eq!(clamp_rssi(Some(-128)), Some(-128));
+        assert_eq!(clamp_rssi(Some(-129)), Some(-128));
+        assert_eq!(clamp_rssi(Some(-30_000)), Some(-128));
     }
 }

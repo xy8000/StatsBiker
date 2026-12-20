@@ -20,7 +20,7 @@
 //! no device at all (DEV-05) — the registry is simply empty.
 
 use sb_domain::{DeviceId, DeviceRole, DeviceState, Metric, SourcePriority, resolve_source};
-use sb_ports::{Capabilities, DiscoveredTrainer};
+use sb_ports::{Capabilities, DeviceKind, DiscoveredTrainer};
 
 use crate::error::AppError;
 
@@ -44,6 +44,13 @@ pub struct DeviceEntry {
     pub state: DeviceState,
     /// What the device can do, read at connect (DEV-01, BE-14).
     pub capabilities: Capabilities,
+    /// What kind of peripheral the device is (BE-46, A-BLE-3): carried from
+    /// discovery, never derived here.
+    pub kind: DeviceKind,
+    /// The link signal the platform last reported, in dBm (BE-46): `None`
+    /// without a reading until a scan reports one. The entry carries the
+    /// reading only; the signal word comes from `sb_domain::signal_word`.
+    pub rssi: Option<i8>,
 }
 
 impl DeviceEntry {
@@ -170,14 +177,26 @@ pub struct DeviceTransition {
     pub at_epoch_ms: i64,
 }
 
+/// What a scan last advertised for one device: its name, its kind and its
+/// link signal (BE-46). Kept for devices that have no registry entry yet — a
+/// sensor's role is its metric, which only the connect answer carries — and
+/// refreshed on every rediscovery.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AdvertisedDevice {
+    id: DeviceId,
+    name: String,
+    kind: DeviceKind,
+    rssi: Option<i8>,
+}
+
 /// The registry itself: entries in the order they were registered, the last
-/// advertised name of every device discovery has seen, and the transition log.
+/// advertised discovery data of every device discovery has seen, and the
+/// transition log.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DeviceRegistry {
     entries: Vec<DeviceEntry>,
-    /// Names seen in a scan, kept for devices that have no entry yet: a
-    /// sensor's role is its metric, which only the connect answer carries.
-    advertised: Vec<(DeviceId, String)>,
+    /// Discovery data seen in a scan, kept for devices that have no entry yet.
+    advertised: Vec<AdvertisedDevice>,
     transitions: Vec<DeviceTransition>,
 }
 
@@ -220,8 +239,41 @@ impl DeviceRegistry {
     pub fn advertised_name(&self, id: &DeviceId) -> Option<&str> {
         self.advertised
             .iter()
-            .find(|(device, _)| device == id)
-            .map(|(_, name)| name.as_str())
+            .find(|device| &device.id == id)
+            .map(|device| device.name.as_str())
+    }
+
+    fn advertised_device(&self, id: &DeviceId) -> Option<&AdvertisedDevice> {
+        self.advertised.iter().find(|device| &device.id == id)
+    }
+
+    /// The discovery kind a device holds when only its capabilities are known
+    /// (a connect without a scan): a trainer reports control or a named
+    /// missing characteristic, a strap heart rate, a meter power and a speed
+    /// and cadence sensor the pair (BE-46).
+    pub fn kind_for_capabilities(capabilities: &Capabilities) -> DeviceKind {
+        if capabilities.control || !capabilities.missing.is_empty() {
+            DeviceKind::Trainer
+        } else if capabilities.heart_rate {
+            DeviceKind::HeartRate
+        } else if capabilities.power {
+            DeviceKind::CyclingPower
+        } else if capabilities.cadence || capabilities.speed {
+            DeviceKind::SpeedCadence
+        } else {
+            DeviceKind::Trainer
+        }
+    }
+
+    /// The discovery kind a remembered device holds before it answers: the
+    /// role it last held (BE-46). A connect refines it from the capabilities.
+    pub fn kind_for_role(role: DeviceRole) -> DeviceKind {
+        match role {
+            DeviceRole::Control => DeviceKind::Trainer,
+            DeviceRole::HeartRate => DeviceKind::HeartRate,
+            DeviceRole::Power => DeviceKind::CyclingPower,
+            DeviceRole::Cadence | DeviceRole::Speed => DeviceKind::SpeedCadence,
+        }
     }
 
     /// The default DEV-04 role a device's capabilities name: a controllable
@@ -331,12 +383,15 @@ impl DeviceRegistry {
 
     /// One entry in `Idle` for a device that became known. An existing id
     /// keeps its entry as it is; a `Closed` entry is terminal (DEV-05), so a
-    /// new connection starts a new lifecycle and replaces it.
+    /// new connection starts a new lifecycle and replaces it. `kind` and
+    /// `rssi` are the discovery vocabulary the scan reported (BE-46).
     pub fn register(
         &mut self,
         id: DeviceId,
         name: impl Into<String>,
         role: DeviceRole,
+        kind: DeviceKind,
+        rssi: Option<i8>,
     ) -> &DeviceEntry {
         let name = name.into();
         if let Some(index) = self.entries.iter().position(|entry| entry.id == id) {
@@ -352,6 +407,8 @@ impl DeviceRegistry {
             role,
             state: DeviceState::Idle,
             capabilities: Capabilities::default(),
+            kind,
+            rssi,
         });
         self.entries.last().expect("just pushed")
     }
@@ -400,12 +457,30 @@ impl DeviceRegistry {
             match self
                 .advertised
                 .iter_mut()
-                .find(|(id, _)| id == &candidate.id)
+                .find(|device| device.id == candidate.id)
             {
-                Some((_, name)) => *name = candidate.name.clone(),
-                None => self
-                    .advertised
-                    .push((candidate.id.clone(), candidate.name.clone())),
+                Some(device) => {
+                    device.name = candidate.name.clone();
+                    device.kind = candidate.kind;
+                    device.rssi = candidate.rssi;
+                }
+                None => self.advertised.push(AdvertisedDevice {
+                    id: candidate.id.clone(),
+                    name: candidate.name.clone(),
+                    kind: candidate.kind,
+                    rssi: candidate.rssi,
+                }),
+            }
+            // A rediscovered device carries the scan's fresh signal and kind
+            // (BE-46): the scan list's SIGNAL column must not freeze at the
+            // first reading.
+            if let Some(entry) = self
+                .entries
+                .iter_mut()
+                .find(|entry| entry.id == candidate.id)
+            {
+                entry.kind = candidate.kind;
+                entry.rssi = candidate.rssi;
             }
             if !candidate.controllable {
                 continue;
@@ -420,13 +495,20 @@ impl DeviceRegistry {
                     } else {
                         DeviceRole::Control
                     };
-                    self.register(candidate.id.clone(), candidate.name.clone(), role);
+                    self.register(
+                        candidate.id.clone(),
+                        candidate.name.clone(),
+                        role,
+                        candidate.kind,
+                        candidate.rssi,
+                    );
                     self.transition(&candidate.id, DeviceState::Scanning, at_epoch_ms)?;
                 }
                 Some(DeviceState::Idle) | Some(DeviceState::Lost) => {
                     self.transition(&candidate.id, DeviceState::Scanning, at_epoch_ms)?;
                 }
-                // Ready, Connecting or Closed: rediscovery changes nothing.
+                // Ready, Connecting or Closed: the state does not change on
+                // rediscovery (kind and signal were refreshed above).
                 Some(_) => {}
             }
         }
@@ -476,12 +558,17 @@ impl DeviceRegistry {
         capabilities: &Capabilities,
         at_epoch_ms: i64,
     ) -> Result<&DeviceEntry, AppError> {
+        let advertised = self.advertised_device(id).cloned();
         let state = self.get(id).map(|entry| entry.state);
         let was_scanning = state == Some(DeviceState::Scanning);
         match state {
             None | Some(DeviceState::Closed) => {
                 let role = self.role_for_connect(capabilities);
-                self.register(id.clone(), name, role);
+                let (kind, rssi) = match &advertised {
+                    Some(device) => (device.kind, device.rssi),
+                    None => (Self::kind_for_capabilities(capabilities), None),
+                };
+                self.register(id.clone(), name, role, kind, rssi);
                 self.transition(id, DeviceState::Connecting, at_epoch_ms)?;
             }
             Some(DeviceState::Idle) | Some(DeviceState::Scanning) => {
@@ -499,6 +586,12 @@ impl DeviceRegistry {
             .position(|entry| &entry.id == id)
             .expect("the entry exists after register/transition");
         self.entries[index].capabilities = *capabilities;
+        if advertised.is_none() {
+            // A connect with no scan before it (a remembered device or a
+            // direct add) answers the kind from the capabilities the device
+            // just reported (BE-46).
+            self.entries[index].kind = Self::kind_for_capabilities(capabilities);
+        }
         let is_trainer = capabilities.control || !capabilities.missing.is_empty();
         let another_holds_control = self.control_entry().is_some_and(|entry| &entry.id != id);
         if self.entries[index].role == DeviceRole::Control && (another_holds_control || !is_trainer)
@@ -528,7 +621,13 @@ mod tests {
     #[test]
     fn the_registry_walks_the_dev_state_machine_from_idle_to_closed() {
         let mut registry = DeviceRegistry::new();
-        registry.register(id("kickr"), "Wahoo Kickr", DeviceRole::Control);
+        registry.register(
+            id("kickr"),
+            "Wahoo Kickr",
+            DeviceRole::Control,
+            DeviceKind::Trainer,
+            Some(-58),
+        );
 
         // idle -> scanning -> connecting -> ready -> degraded -> reconnecting
         // -> lost -> closed, every step through the registry.
@@ -564,7 +663,13 @@ mod tests {
     #[test]
     fn an_illegal_transition_is_refused_and_changes_nothing() {
         let mut registry = DeviceRegistry::new();
-        registry.register(id("kickr"), "Wahoo Kickr", DeviceRole::Control);
+        registry.register(
+            id("kickr"),
+            "Wahoo Kickr",
+            DeviceRole::Control,
+            DeviceKind::Trainer,
+            Some(-58),
+        );
         assert_eq!(registry.get(&id("kickr")).unwrap().state, DeviceState::Idle);
 
         // Idle may not jump straight to Ready; Closed has no way out.
@@ -615,7 +720,13 @@ mod tests {
     #[test]
     fn metrics_are_the_capabilities_a_device_reported() {
         let mut registry = DeviceRegistry::new();
-        let entry = registry.register(id("strap"), "Garmin HR", DeviceRole::HeartRate);
+        let entry = registry.register(
+            id("strap"),
+            "Garmin HR",
+            DeviceRole::HeartRate,
+            DeviceKind::HeartRate,
+            Some(-64),
+        );
         assert!(entry.metrics().is_empty(), "no capabilities read yet");
         assert!(!entry.ready());
 
@@ -662,5 +773,139 @@ mod tests {
             ..Capabilities::default()
         };
         assert_eq!(DeviceRegistry::default_role(&trainer), DeviceRole::Control);
+    }
+
+    #[test]
+    fn discovery_puts_kind_and_signal_on_the_entry_and_refreshes_them() {
+        let mut registry = DeviceRegistry::new();
+        let trainer = DiscoveredTrainer {
+            id: id("kickr"),
+            name: "Wahoo Kickr".into(),
+            kind: DeviceKind::Trainer,
+            controllable: true,
+            rssi: Some(-59),
+        };
+        let strap = DiscoveredTrainer {
+            id: id("strap"),
+            name: "Garmin HR".into(),
+            kind: DeviceKind::HeartRate,
+            controllable: false,
+            rssi: Some(-63),
+        };
+        registry.discovered(&[trainer, strap], 0).unwrap();
+        let entry = registry.get(&id("kickr")).unwrap();
+        assert_eq!(entry.kind, DeviceKind::Trainer);
+        assert_eq!(entry.rssi, Some(-59));
+        // A sensor has no entry yet; its discovery data is kept and lands on
+        // the entry when the connect answer names its role (BE-46).
+        assert!(registry.get(&id("strap")).is_none());
+        assert_eq!(registry.advertised_name(&id("strap")), Some("Garmin HR"));
+
+        // A rediscovery refreshes the signal and kind on the existing entry.
+        let closer = DiscoveredTrainer {
+            id: id("kickr"),
+            name: "Wahoo Kickr".into(),
+            kind: DeviceKind::Trainer,
+            controllable: true,
+            rssi: Some(-120),
+        };
+        registry.discovered(&[closer], 1).unwrap();
+        let entry = registry.get(&id("kickr")).unwrap();
+        assert_eq!(entry.kind, DeviceKind::Trainer);
+        assert_eq!(entry.rssi, Some(-120));
+
+        let strap_caps = Capabilities {
+            heart_rate: true,
+            ..Capabilities::default()
+        };
+        let entry = registry
+            .connected(&id("strap"), "Garmin HR", &strap_caps, 2)
+            .unwrap();
+        assert_eq!(entry.role, DeviceRole::HeartRate);
+        assert_eq!(entry.kind, DeviceKind::HeartRate);
+        assert_eq!(entry.rssi, Some(-63));
+    }
+
+    #[test]
+    fn a_connect_without_a_scan_answers_the_kind_from_the_capabilities() {
+        let mut registry = DeviceRegistry::new();
+        let hr = registry
+            .connected(
+                &id("strap"),
+                "Garmin HR",
+                &Capabilities {
+                    heart_rate: true,
+                    ..Capabilities::default()
+                },
+                0,
+            )
+            .unwrap();
+        assert_eq!(hr.kind, DeviceKind::HeartRate);
+        assert_eq!(hr.rssi, None, "no scan reported a signal yet");
+
+        let power = registry
+            .connected(
+                &id("meter"),
+                "Assioma",
+                &Capabilities {
+                    power: true,
+                    ..Capabilities::default()
+                },
+                1,
+            )
+            .unwrap();
+        assert_eq!(power.kind, DeviceKind::CyclingPower);
+
+        let csc = registry
+            .connected(
+                &id("csc"),
+                "CSC",
+                &Capabilities {
+                    cadence: true,
+                    speed: true,
+                    ..Capabilities::default()
+                },
+                2,
+            )
+            .unwrap();
+        assert_eq!(csc.kind, DeviceKind::SpeedCadence);
+
+        let read_only_trainer = registry
+            .connected(
+                &id("kicker"),
+                "Kicker",
+                &Capabilities {
+                    power: true,
+                    missing: sb_ports::MissingCharacteristics::CONTROL_POINT,
+                    ..Capabilities::default()
+                },
+                3,
+            )
+            .unwrap();
+        assert_eq!(read_only_trainer.kind, DeviceKind::Trainer);
+    }
+
+    #[test]
+    fn every_device_role_names_its_discovery_kind() {
+        assert_eq!(
+            DeviceRegistry::kind_for_role(DeviceRole::Control),
+            DeviceKind::Trainer
+        );
+        assert_eq!(
+            DeviceRegistry::kind_for_role(DeviceRole::HeartRate),
+            DeviceKind::HeartRate
+        );
+        assert_eq!(
+            DeviceRegistry::kind_for_role(DeviceRole::Power),
+            DeviceKind::CyclingPower
+        );
+        assert_eq!(
+            DeviceRegistry::kind_for_role(DeviceRole::Cadence),
+            DeviceKind::SpeedCadence
+        );
+        assert_eq!(
+            DeviceRegistry::kind_for_role(DeviceRole::Speed),
+            DeviceKind::SpeedCadence
+        );
     }
 }

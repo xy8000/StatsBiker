@@ -17,17 +17,77 @@ use sb_domain::{DeviceId, DeviceState, Millis, ResistancePercent, SourceId, Watt
 
 use crate::error::PortError;
 
+/// What kind of peripheral discovery found (DEV-01, DEV-02; BE-46, A-BLE-3).
+///
+/// The wire words are the contract's lower-case literals: `trainer`,
+/// `heartRate`, `cyclingPower`, `speedCadence`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DeviceKind {
+    /// A trainer advertising FTMS (`0x1826`).
+    Trainer,
+    /// A heart rate strap (`0x180D`).
+    HeartRate,
+    /// A cycling power meter (`0x1818`).
+    CyclingPower,
+    /// A cycling speed and cadence sensor (`0x1816`).
+    SpeedCadence,
+}
+
+impl DeviceKind {
+    /// Every kind in the fixed order the contract words name.
+    pub const ALL: [DeviceKind; 4] = [
+        DeviceKind::Trainer,
+        DeviceKind::HeartRate,
+        DeviceKind::CyclingPower,
+        DeviceKind::SpeedCadence,
+    ];
+
+    /// The stable wire word (`trainer`, `heartRate`, `cyclingPower`,
+    /// `speedCadence`).
+    pub const fn word(self) -> &'static str {
+        match self {
+            DeviceKind::Trainer => "trainer",
+            DeviceKind::HeartRate => "heartRate",
+            DeviceKind::CyclingPower => "cyclingPower",
+            DeviceKind::SpeedCadence => "speedCadence",
+        }
+    }
+
+    /// Parse the wire word back; any other value is `None` (outside the
+    /// contract, refused before the use case runs).
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "trainer" => Some(DeviceKind::Trainer),
+            "heartRate" => Some(DeviceKind::HeartRate),
+            "cyclingPower" => Some(DeviceKind::CyclingPower),
+            "speedCadence" => Some(DeviceKind::SpeedCadence),
+            _ => None,
+        }
+    }
+}
+
 /// One device as discovery found it, before connection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DiscoveredTrainer {
     pub id: DeviceId,
     /// The name the platform advertises; display only (DEV-01).
     pub name: String,
+    /// What the peripheral is (BE-46): a trainer or one of the DEV-02
+    /// sensors. The scan list labels a row from this, never from its
+    /// capabilities (which are settled at connect).
+    pub kind: DeviceKind,
     /// `false` means the peripheral is read-only: it advertises FTMS without
     /// Control Point (DEV-01) or it is a sensor (heart rate, cycling power,
     /// speed and cadence — DEV-02). The adapter labels it rather than failing
-    /// the ride.
+    /// the ride. Note that a trainer advertises FTMS and its Control Point is
+    /// settled at connect: a real scan cannot know yet whether the device is
+    /// controllable, so `controllable` is `true` for every FTMS peripheral
+    /// until the connect answer names the missing characteristic.
     pub controllable: bool,
+    /// The link signal the platform last reported for this peripheral, in
+    /// dBm, `None` when it reported no reading (BE-46, A-BLE-3). The UI
+    /// renders a word through [`sb_domain::signal_word`], never a raw number.
+    pub rssi: Option<i8>,
 }
 
 /// One characteristic or Feature capability the device in hand lacks
@@ -273,3 +333,29 @@ pub trait TrainerPort {
 /// Marker for adapters that are transport-only and hold no domain state; the
 /// contract suite asserts this set of methods is the entire surface.
 pub const PORT_METHODS: usize = 9;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn device_kind_words_are_the_contract_literals_and_parse_back() {
+        let words: Vec<&str> = DeviceKind::ALL.iter().map(|kind| kind.word()).collect();
+        assert_eq!(
+            words,
+            vec!["trainer", "heartRate", "cyclingPower", "speedCadence"]
+        );
+        for kind in DeviceKind::ALL {
+            assert_eq!(DeviceKind::parse(kind.word()), Some(kind));
+        }
+    }
+
+    #[test]
+    fn an_unknown_device_kind_word_is_none_not_a_default() {
+        assert_eq!(DeviceKind::parse(""), None);
+        assert_eq!(DeviceKind::parse("Trainer"), None);
+        assert_eq!(DeviceKind::parse("heart_rate"), None);
+        assert_eq!(DeviceKind::parse("hr"), None);
+        assert_eq!(DeviceKind::parse("power"), None);
+    }
+}

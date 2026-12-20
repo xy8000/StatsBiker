@@ -406,18 +406,13 @@ async fn discover(radio: &dyn Radio, wait: Duration) -> Result<Vec<DiscoveredTra
     tokio::time::sleep(wait).await;
     let mut found = Vec::new();
     for peripheral in radio.peripherals().await? {
-        let speaks_ftms = peripheral
-            .services
-            .iter()
-            .any(|service| service == ftms::SERVICE);
-        let speaks_sensor = peripheral.services.iter().any(|service| {
-            service == sensor::HEART_RATE_SERVICE
-                || service == sensor::CYCLING_POWER_SERVICE
-                || service == sensor::CSC_SERVICE
-        });
-        if !speaks_ftms && !speaks_sensor {
+        // Only a trainer, a heart rate strap, a power meter or a speed and
+        // cadence sensor is a device this product knows; any other service is
+        // refused and left out of the list (DEV-01, DEV-02).
+        let Some(role) = crate::role_from_services(&peripheral.services) else {
             continue;
-        }
+        };
+        let speaks_ftms = role == crate::PeripheralRole::Trainer;
         // Only a trainer can be controlled. A real scan advertises services
         // only and Control Point is settled at connect (DEV-01); when the
         // radio already reports the characteristic set (the fake scripts it),
@@ -431,9 +426,11 @@ async fn discover(radio: &dyn Radio, wait: Duration) -> Result<Vec<DiscoveredTra
         found.push(DiscoveredTrainer {
             id: DeviceId::new(peripheral.id.clone()),
             name: peripheral.name.unwrap_or(peripheral.id),
+            kind: role.kind(),
             // Sensors are read-only peripherals whatever they advertise
             // (DEV-02).
             controllable,
+            rssi: crate::clamp_rssi(peripheral.rssi),
         });
     }
     Ok(found)

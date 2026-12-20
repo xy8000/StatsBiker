@@ -247,6 +247,8 @@ fn the_memory_use_case_remembers_the_role_and_orders_control_first() {
         role: DeviceRole::Speed,
         state: DeviceState::Ready,
         capabilities: cadence_speed_sensor(),
+        kind: sb_app::DeviceKind::SpeedCadence,
+        rssi: Some(-66),
     };
     {
         let mut memory = DeviceMemory::new(&mut store);
