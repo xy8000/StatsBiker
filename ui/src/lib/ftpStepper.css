@@ -1,14 +1,24 @@
 /* <sb-ftp-stepper> — the shared four-button FTP stepper (wide pre-ride check
- * L02 and the Settings FTP dialog; operator report 2026-12-20).
+ * L02 and the Settings FTP dialog; operator reports 2026-12-20).
  *
  * Full card width: the controls row is one flex line [−5][−1] · value slot ·
- * [+1][+5] with the value slot centred in display mode and growing across the
- * card in editable mode (the native number field + unit). The step buttons
- * are the NFR-63 target floor (--density-target-min: 44 px at analysis
- * density, 56 px at workout density), 44 × 44 minimum, transparent on the
- * color.border.strong rim with the 18/600 glyph, dimmed to
- * color.text.disabled at a bound. On a narrow card the row wraps cleanly:
+ * [+1][+5]. The two button pairs have the same width, so `space-between`
+ * puts the 86 px display value slot exactly in the middle between them
+ * (operator report 2026-12-20: the watt figure was glued to the −1 pair
+ * because the plus pair carried an auto margin on the single row too). In
+ * editable mode the value slot grows across the card between the pairs (the
+ * native number field + unit) and only that row wraps on a narrow card:
  * [−5][−1] + field on the first line, [+1][+5] right-aligned on the second.
+ *
+ * The four step buttons carry the ERG/SIM segmented-control label typography
+ * and cell look (operator report 2026-12-20: "die −5, −1, +1, +5 sind dick
+ * und fett, während die ERG-Labels nicht fett sind"): a filled
+ * color.bg.subtle cell with radius.md and no rim (the same departure from
+ * style-guide §16 the contract `Stepper` recorded on 2026-12-20), the glyph
+ * at --type-small 13/600 in color.text.secondary, accent.on-brand on
+ * accent.brand while pressed and dimmed to color.text.disabled at a bound.
+ * Each cell keeps the NFR-63 target floor (--density-target-min: 44 px at
+ * analysis density, 56 px at workout density).
  *
  * Layout only: every colour, type step, radius and spacing resolves from the
  * token layer. [hidden] is honoured explicitly for the collapsed label and
@@ -56,31 +66,45 @@
   gap: var(--space-2);
 }
 
-/* When the row wraps, the plus pair keeps the right edge of the card. */
-.sb-ftp-stepper__group-plus {
+/* Only the editable row wraps on a narrow card: there the plus pair keeps
+ * the right edge of its line. The display row must not carry this auto
+ * margin — it would pull the value slot over to the minus pair. */
+.sb-ftp-stepper[editable] .sb-ftp-stepper__group-plus {
   margin-inline-start: auto;
 }
 
-/* 44 x 44 hit area (NFR-63 target floor; density-aware) with the
- * color.border.strong rim and the 18/600 glyph of style-guide §16. */
+/* 44 x 44 hit area (NFR-63 target floor, the contract `Stepper`'s fixed 44 px
+ * cell — the same size at both densities so the phone FTP dialog keeps the
+ * field on one row between the pairs) drawn as a segmented-control cell:
+ * filled color.bg.subtle, radius.md, no rim, the ERG/SIM label typography
+ * (--type-small 13/600, color.text.secondary at rest, accent.brand fill with
+ * accent.on-brand while pressed). */
 .sb-ftp-stepper__step {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  inline-size: var(--density-target-min);
-  block-size: var(--density-target-min);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background-color: transparent;
-  color: var(--color-text-primary);
-  font-size: var(--type-title-section);
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-subtle);
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: var(--type-small);
   font-weight: 600;
-  line-height: 1;
+  line-height: var(--type-body-small-line-height);
   cursor: pointer;
   transition:
-    color var(--motion-fast) var(--easing-standard),
-    border-color var(--motion-fast) var(--easing-standard);
+    background-color var(--motion-fast) var(--easing-standard),
+    color var(--motion-fast) var(--easing-standard);
+}
+
+/* The segmented control's active look while the cell is held down. */
+.sb-ftp-stepper__step:active:not([disabled]) {
+  background-color: var(--color-accent-brand);
+  color: var(--color-accent-on-brand);
 }
 
 .sb-ftp-stepper__step[disabled] {
@@ -96,7 +120,7 @@
   gap: var(--space-1);
   inline-size: 86px;
   min-inline-size: 0;
-  min-block-size: var(--density-target-min);
+  min-block-size: 44px;
   padding-block-start: var(--space-2);
 }
 
@@ -109,12 +133,12 @@
 }
 
 /* The editable mode's number field: bg.raised, the 1 px border.raised
- * outline, 15/600 in color.text.primary, at the NFR-63 target floor. */
+ * outline, 15/600 in color.text.primary, 44 px high beside the 44 px cells. */
 .sb-ftp-stepper__input {
   flex: 1 1 auto;
   inline-size: 100%;
   min-inline-size: 0;
-  min-block-size: var(--density-target-min);
+  min-block-size: 44px;
   box-sizing: border-box;
   padding-inline: var(--space-3);
   background-color: var(--color-bg-raised);

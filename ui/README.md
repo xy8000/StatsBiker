@@ -3095,3 +3095,43 @@ caption rule, compact vs wide type steps), `ui/e2e/choose-workout-row.spec.ts`
 (390 / 600 compact and 1200 / 1440 wide: top edges within 4 px, stepper left
 of duration, right edge inside the column, no overflow, no caption, one repeat
 step `1:02:00` keeps the row, layout gate clean).
+
+## Bugfix v0.1.8: FTP-Stepper — ±Zellen in ERG/SIM-Schrift, Watt mittig zwischen den Buttons
+
+Operator report 2026-12-20 (voice message, v0.1.8) on the laptop pre-ride
+check (`L02 Ready to ride`):
+*„Jetzt bin ich auf der Ready-to-ride-… die −5, −1, +1, +5 sind dick und fett,
+während die ERG [Labels] nicht fett sind. Bitte passe das entsprechend an, so
+dass dort die gleiche Schriftart, in gleicher Größe und dementsprechend nicht
+fett …“* and *„[Zudem] ist Watt nicht in der Mitte … die Wattzahl steht nur
+linksbündig, die muss in die Mitte zwischen die Buttons, so wie vorher.“*
+
+| Piece | Change |
+|---|---|
+| `lib/ftpStepper.css` — controls row | The plus pair's `margin-inline-start: auto` is now scoped to `.sb-ftp-stepper[editable] .sb-ftp-stepper__group-plus` (it exists for the editable wrap on a narrow dialog card only). On the display row `justify-content: space-between` alone puts the 86 px value slot exactly between the two equal 96 px button pairs: at 1440 the slot↔pair gaps are 176.8 / 176.7 px (before: value 368…454, +1 at 808), at 1920 181 / 181 px, at 1200 158.6 / 158.6 px. |
+| `lib/ftpStepper.css` — step cells | The four −5 / −1 / +1 / +5 cells carry the ERG/SIM segmented-control label typography and cell look (the look the contract `Stepper` adopted on 2026-12-20): 44 × 44 (the contract `Stepper`'s fixed cell at both densities, NFR-63 floor), `--color-bg-subtle` fill, `--radius-md`, `border: 0` (no `color.border.strong` rim), glyph `--type-small` 13/600 (`font-family: inherit`, `--type-body-small-line-height`), `--color-text-secondary` at rest, `--color-accent-brand` fill with `--color-accent-on-brand` while pressed, `--color-text-disabled` at a bound (cell fill stays). The 18/600 `--type-title-section` glyph, the transparent fill and the `--radius-sm` rim are gone. Display value slot (86 px, metric-medium 32/600) and editable input (`bg.raised`, 44 px high) unchanged in typography. |
+| Both mounts | Wide pre-ride check and the Settings FTP dialog mount the one component, so both change together; at 390 px the phone dialog now keeps field + pairs on one row (96 + 8 + 96 + 8 + 96 = 304 of 309) with the field centred between the pairs, at 320 px it wraps as before (minus pair + field / plus pair right-aligned, no overflow). |
+| Docs | `docs/requirements.md` says nothing about the FTP step buttons' visual style — no amendment, `work-packages.csv` unchanged. Style-guide §16 still draws the generic stepper as transparent bordered cells with a `color.text.primary` glyph; the operator report overrides that for the FTP control exactly as the 2026-12-20 contract-`Stepper` departure did — recorded here and in the PR body, the guide is not edited. |
+
+Recorded deviations: style-guide §16 cell look (see above). At 320 px the
+editable dialog still wraps to two rows (minus pair + field on the first row,
+plus pair right-aligned on the second) — the display stepper is wide-only
+(the phone pre-ride check is the read-only `PrefRow`), so the value-centring
+acceptance applies to the wide pre-ride check and the wide Settings dialog
+(measured) and to the 390 px phone dialog (one row, equal gaps); the 320 px
+row shows the field visible without horizontal overflow. No DTO, copy or
+TS change — CSS plus tests only.
+
+Tests: `ui/tests/ftp-stepper-css.test.ts` (value-centring contract: plus auto
+margin only under `[editable]`, `space-between`; cell typography/colours:
+44 px, `border: 0`, `--radius-md`, `--color-bg-subtle`,
+`--color-text-secondary`, `--type-small`, 600, active accent pair,
+`[disabled]` text-disabled; no `--type-title-section` / `--color-border-strong`),
+`ui/e2e/ftp-stepper.spec.ts` (pre-ride 1440 + 1920: bounding-box assertion
+value-slot↔−1 gap = value-slot↔+1 gap ±1 px, number+unit centre on the button
+midpoint ±1 px, 44 × 44 cells, computed font family/size/weight/rest colour
+equal to the idle SIM option, pressed background/colour equal to the accent
+tokens, layout gate; Settings FTP dialog 1440 + 1920: same centring and cell
+style, bound state dims `−5`/`−1` to text.disabled while the fill stays;
+phone dialog 390 one row centred, 320 wrapped with the field visible and the
+layout gate clean).
