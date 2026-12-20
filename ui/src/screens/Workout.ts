@@ -1010,6 +1010,19 @@ export class ScreenWorkout extends SbElement {
     this.requestRender();
   }
 
+  /**
+   * The shell ran a `set_control_mode` request to its end and the core's
+   * answer is already applied (`dto`): the optimistic override is spent and
+   * the switch follows the DTO's mode again (operator report 2026-12-20,
+   * v0.1.8). Without this a request the shell could not run kept the override
+   * painted, and the active segment then swallowed every further tap.
+   */
+  confirmMode(): void {
+    if (this.#modeOverride === null) return;
+    this.#modeOverride = null;
+    this.requestRender();
+  }
+
   /** True while the guarded mid-workout leave dialog stands (UI-22, PLT-16). */
   get leaveOpen(): boolean {
     return this.#leaveOpen;
@@ -1092,26 +1105,28 @@ export class ScreenWorkout extends SbElement {
     // progress bar or the value rows (NFR-27). Attached only while it stands;
     // on the laptop the reserved rail carries it instead (NTC-02).
     const standing = this.#wide ? null : standingNotice(live?.notices);
-    if (standing !== null) {
-      parts.noticeRow.applyProps({
-        tone: noticeTone(standing.severity),
-        label: standing.title ?? "",
-        cause: standing.body ?? "",
-        action: WORKOUT_ACTIONS.reopen
-      });
-      if (parts.noticeRow.parentElement !== parts.gaugeRegion) {
-        parts.gaugeRegion.append(parts.noticeRow);
-      }
-    } else if (this.#modeHint !== null) {
-      // A refused mode switch (operator report 2026-12-20) sits in the same
-      // reserved status row as a standing notice while the core has none: the
-      // switch fell back to the DTO's mode and the row names the cause; a tap
-      // dismisses the local hint (never the core's condition).
+    if (this.#modeHint !== null) {
+      // A refused mode switch (operator report 2026-12-20, v0.1.8: "ich
+      // kriege überhaupt kein Feedback") takes the reserved status row while
+      // it stands — even when a core notice is standing — so a refusal is
+      // never invisible. The switch fell back to the DTO's mode and the row
+      // names the cause; a tap dismisses the local hint and the core's
+      // standing notice (still counted by the badge) returns.
       parts.noticeRow.applyProps({
         tone: this.#modeHint.tone,
         label: this.#modeHint.label,
         cause: this.#modeHint.cause,
         action: WORKOUT_ACTIONS.dismissModeHint
+      });
+      if (parts.noticeRow.parentElement !== parts.gaugeRegion) {
+        parts.gaugeRegion.append(parts.noticeRow);
+      }
+    } else if (standing !== null) {
+      parts.noticeRow.applyProps({
+        tone: noticeTone(standing.severity),
+        label: standing.title ?? "",
+        cause: standing.body ?? "",
+        action: WORKOUT_ACTIONS.reopen
       });
       if (parts.noticeRow.parentElement !== parts.gaugeRegion) {
         parts.gaugeRegion.append(parts.noticeRow);
@@ -1519,10 +1534,12 @@ export class ScreenWorkout extends SbElement {
     const active = list.filter(isActiveNotice);
     let state: RailState = "empty";
 
-    if (active.length === 0 && this.#modeHint !== null) {
-      // A refused mode switch (operator report 2026-12-20) takes the rail when
-      // the core has no open notice: no dialog on the laptop, no action slots,
-      // a tap dismisses the local hint.
+    if (this.#modeHint !== null) {
+      // A refused mode switch (operator report 2026-12-20, v0.1.8: "ich
+      // kriege überhaupt kein Feedback") takes the rail while it stands, even
+      // when the core has an open notice — never a silent refusal. No dialog
+      // on the laptop, no action slots; a tap dismisses the local hint and
+      // the core's notice (still counted by the badge) returns.
       state = "recoverable";
       wide.railNotice.applyProps({
         tone: this.#modeHint.tone,
@@ -2057,6 +2074,11 @@ export class ScreenWorkout extends SbElement {
       case WORKOUT_ACTIONS.mode: {
         const requested = (detail as { mode?: unknown }).mode;
         if (requested !== "erg" && requested !== "sim") break;
+        // One tap, one command: the switch is re-emitted below with the mode
+        // and its control-mode word, so the host's own event must not reach
+        // the shell as a second request (the shell answers both otherwise:
+        // the original is a plain `mode` detail).
+        event.stopPropagation();
         this.#modeOverride = requested;
         this.#modeHint = null;
         this.requestRender();
@@ -2278,6 +2300,17 @@ export function requestExit(): boolean {
 export function rejectMode(error: Partial<ErrorDto> | null | undefined): boolean {
   if (active === null) return false;
   active.rejectMode(error);
+  return true;
+}
+
+/**
+ * The shell finished a mode request whose answer is in the DTO: end the
+ * optimistic override so the switch follows the core's mode again. Returns
+ * false when no workout screen is mounted.
+ */
+export function confirmMode(): boolean {
+  if (active === null) return false;
+  active.confirmMode();
   return true;
 }
 

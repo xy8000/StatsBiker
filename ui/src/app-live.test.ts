@@ -55,6 +55,10 @@ interface LiveBackend {
   finished: SummaryDto | null;
   /** A mode switch `set_control_mode` refuses, by requested mode (the core's ErrorDto message). */
   refuseMode: Partial<Record<"erg" | "sim", string>>;
+  /** While set, the next command of this name waits until `ready()` is called. */
+  hold: { command: string; ready?: () => void } | null;
+  /** When true `set_control_mode` answers the snapshot unchanged (a silent no-op). */
+  ignoreMode: boolean;
 }
 
 /**
@@ -69,10 +73,14 @@ function liveBackend(): LiveBackend {
     session: structuredClone(sessionFixture) as unknown as SessionStateDto,
     finished: null,
     refuseMode: {},
+    hold: null,
+    ignoreMode: false,
     transport: undefined as unknown as Transport
   };
-  backend.transport = (command, args) => {
-    backend.calls.push({ command, args });
+  const answer = (
+    command: string,
+    args: Record<string, unknown> | undefined
+  ): Promise<unknown> => {
     switch (command) {
       case "capabilities":
         return Promise.resolve({ ble: false, ant: false, platform: "linux" } as CapabilitiesDto);
@@ -133,6 +141,7 @@ function liveBackend(): LiveBackend {
         if (refusal !== undefined) {
           return Promise.reject({ message: refusal, retryable: false });
         }
+        if (backend.ignoreMode) return Promise.resolve(structuredClone(backend.session));
         const freeRide = backend.session.live?.freeRide === true;
         const targetW =
           freeRide && mode === "erg" && backend.session.targetW === null
@@ -277,6 +286,19 @@ function liveBackend(): LiveBackend {
           retryable: false
         });
     }
+  };
+  backend.transport = (command, args) => {
+    backend.calls.push({ command, args });
+    const hold = backend.hold;
+    if (hold !== null && hold.command === command) {
+      backend.hold = null;
+      return new Promise<unknown>((resolve, reject) => {
+        hold.ready = () => {
+          Promise.resolve(answer(command, args)).then(resolve, reject);
+        };
+      });
+    }
+    return answer(command, args);
   };
   return backend;
 }
@@ -1081,5 +1103,106 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     expect(commands(backend.calls)).not.toContain("next_block");
     expect(shell.error).toBeNull();
     expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+  });
+
+  it("replays a SIM → ERG tap that lands while another command is in flight (v0.1.8 never-eaten)", async () => {
+    // Operator report 2026-12-20, v0.1.8: in the running free ride SIM → ERG
+    // did nothing and gave no feedback. A mode request that arrived while
+    // another command was in flight was dropped by `#commandBusy`, the
+    // optimistic override kept ERG painted while the core stayed in SIM, and
+    // the active segment then swallowed every further tap. The shell now keeps
+    // the requested mode and replays it as soon as the command has ended.
+    const backend = liveBackend();
+    backend.session = structuredClone(sessionFreeFixture) as unknown as SessionStateDto;
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+
+    const modeSwitch = (): Element | null =>
+      shell.querySelector("sb-screen-workout sb-segmented-control");
+    expect(modeSwitch()?.getAttribute("data-mode")).toBe("sim");
+
+    // A resistance write the trainer has not answered yet holds the slot.
+    const hold: { command: string; ready?: () => void } = { command: "set_resistance" };
+    backend.hold = hold;
+    click(shell.querySelector("sb-screen-workout .sb-stepper__button-plus"));
+    await flush();
+    expect(commands(backend.calls)).toContain("set_resistance");
+
+    // The athlete taps ERG while that write is still in flight.
+    click(modeSwitch()?.querySelector('[data-option="erg"]') ?? null);
+    await flush();
+    expect(commands(backend.calls)).not.toContain("set_control_mode");
+
+    // The write answers: the kept request runs and the core really switches.
+    hold.ready?.();
+    await flush();
+    await flush();
+    const modes = backend.calls.filter((call) => call.command === "set_control_mode");
+    expect(modes).toHaveLength(1);
+    expect(modes[0]?.args).toEqual({ mode: "erg" });
+    expect(backend.session.controlMode).toBe("erg");
+    expect(modeSwitch()?.getAttribute("data-mode")).toBe("erg");
+    const screen = shell.querySelector("sb-screen-workout") as
+      | (HTMLElement & { controlMode: string; modeHint: unknown })
+      | null;
+    expect(screen?.controlMode).toBe("erg");
+    expect(screen?.modeHint).toBeNull();
+    // The optimistic override ended with the answer: the ERG watt stepper is
+    // the free ride's manual target now.
+    expect(shell.querySelector("sb-screen-workout sb-stepper")?.getAttribute("unit")).toBe("W");
+
+    // A tap on the already active segment stays without a request.
+    click(modeSwitch()?.querySelector('[data-option="erg"]') ?? null);
+    await flush();
+    expect(backend.calls.filter((call) => call.command === "set_control_mode")).toHaveLength(1);
+  });
+
+  it("drops a kept mode request when the ride screen is gone before the command ends", async () => {
+    const backend = liveBackend();
+    backend.session = structuredClone(sessionFreeFixture) as unknown as SessionStateDto;
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+
+    const hold: { command: string; ready?: () => void } = { command: "set_resistance" };
+    backend.hold = hold;
+    click(shell.querySelector("sb-screen-workout .sb-stepper__button-plus"));
+    await flush();
+    click(shell.querySelector('sb-screen-workout sb-segmented-control [data-option="erg"]'));
+    await flush();
+    // Leaving the ride before the write answers leaves nothing to replay.
+    shell.navigate("home");
+    await flush();
+    hold.ready?.();
+    await flush();
+    await flush();
+
+    expect(commands(backend.calls)).not.toContain("set_control_mode");
+    expect(shell.querySelector("sb-screen-home")).not.toBeNull();
+  });
+
+  it("names a mode answer that keeps the old mode as a refusal instead of hiding it", async () => {
+    // Defensive: a `set_control_mode` answer whose control mode is not the one
+    // asked for must never leave the switch painting the request — the
+    // override ends and the reserved status row names the refusal.
+    const backend = liveBackend();
+    backend.ignoreMode = true;
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+
+    const modeSwitch = (): Element | null =>
+      shell.querySelector("sb-screen-workout sb-segmented-control");
+    expect(modeSwitch()?.getAttribute("data-mode")).toBe("erg");
+    click(modeSwitch()?.querySelector('[data-option="sim"]') ?? null);
+    await flush();
+    await flush();
+
+    expect(modeSwitch()?.getAttribute("data-mode")).toBe("erg");
+    const row = shell.querySelector("sb-screen-workout .sb-screen-workout__notice-row");
+    expect(row?.textContent).toContain(t("screens.workout.modeError.label"));
+    expect(row?.textContent).toContain(t("screens.workout.modeError.unknown"));
+    expect(shell.error).toBeNull();
   });
 });
