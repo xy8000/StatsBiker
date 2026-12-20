@@ -87,10 +87,13 @@
   overflow: hidden;
 }
 
-/* The pre-selected row (PLT-15 §8.6): the `Preselected` status word on the
- * tile plus the 3 px accent bar at the row's leading edge — a second mark
- * beside the word, never colour alone (style-guide §20 rule 3). */
-.sb-screen-choose-workout__row[data-preselected="true"] {
+/* Operator decision 2026-12-20: the DTO's pre-selected row carries no mark of
+ * its own — the `Preselected` status word on the tile is the only cue (PLT-15
+ * §8.6 amended in docs/requirements.md). A mark belongs to the row the athlete
+ * actually opens (`data-open="true"`), never to preference alone: in the
+ * compact list the detail opens inside the row's card, so the ListTile — the
+ * row's face — carries the 3 px accent bar while it is open. */
+.sb-screen-choose-workout__row[data-open="true"] sb-list-tile {
   box-shadow: inset 3px 0 0 var(--color-accent-brand);
 }
 
@@ -174,11 +177,16 @@
 }
 
 /* The estimate block (WKT-09, Q18 = a): duration and total work in kJ only —
- * no load column, no load figure. */
+ * no load column, no load figure. A filled card on the canvas step, inset on
+ * the 16 px content column like Choose and padded 12 px inside so its labels
+ * never sit flush on the card edge (v0.1.7 report: the box was full-bleed
+ * with 12 px and its labels drifted 4 px off the column in compact, and the
+ * wide panel cancelled its inline padding altogether). */
 .sb-screen-choose-workout__estimate {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  margin-inline: var(--space-4);
   padding: var(--space-3);
   background-color: var(--color-bg-canvas);
   border-radius: var(--radius-md);
@@ -309,14 +317,9 @@
   background-color: var(--color-bg-subtle);
 }
 
-/* The selected / pre-selected row carries the 1 px brand border and the 3 px
- * leading bar (laptop-screens.md L01); colour is never the only mark. */
-.sb-screen-choose-workout[data-layout="wide"]
-  .sb-screen-choose-workout__row[data-preselected="true"]
-  .sb-screen-choose-workout__wide-row {
-  box-shadow: inset 3px 0 0 var(--color-accent-brand);
-}
-
+/* The opened row is the only one that carries a mark (operator decision
+ * 2026-12-20): the 1 px brand rim and the 3 px leading bar on the row button
+ * (laptop-screens.md L01); the pre-selected row stays unmarked. */
 .sb-screen-choose-workout[data-layout="wide"]
   .sb-screen-choose-workout__row[data-open="true"]
   .sb-screen-choose-workout__wide-row {
@@ -402,6 +405,13 @@
 
 .sb-screen-choose-workout__wide-detail .sb-screen-choose-workout__detail-content > * {
   padding-inline: 0;
+}
+
+/* In the wide panel the estimate card spans the content column (no extra
+ * margin) and keeps its own 12 px inner padding. */
+.sb-screen-choose-workout__wide-detail .sb-screen-choose-workout__estimate {
+  margin-inline: 0;
+  padding: var(--space-3);
 }
 
 .sb-screen-choose-workout[data-layout="wide"]

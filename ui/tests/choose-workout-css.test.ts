@@ -39,10 +39,21 @@ describe("choose workout screen stylesheet", () => {
     expect(css).toMatch(/display\s*:\s*none/);
   });
 
-  it(`${PATH} marks the pre-selected row with the accent bar beside the word`, () => {
+  it(`${PATH} marks only the opened row with the accent bar, never the pre-selected one`, () => {
     const css = stripComments(readCss(PATH));
-    expect(css).toContain('.sb-screen-choose-workout__row[data-preselected="true"]');
-    expect(css).toContain("var(--color-accent-brand)");
+    // Operator decision 2026-12-20: preference alone sets no mark — the
+    // `Preselected` word on the tile is the only cue (PLT-15 §8.6 amended).
+    expect(css).not.toContain("data-preselected");
+    // Compact: the open row's ListTile carries the 3 px leading bar.
+    expect(css).toContain(
+      '.sb-screen-choose-workout__row[data-open="true"] sb-list-tile'
+    );
+    // Wide: the open row button carries the 1 px brand rim plus the bar.
+    expect(css).toContain(
+      '.sb-screen-choose-workout__row[data-open="true"]\n  .sb-screen-choose-workout__wide-row'
+    );
+    const openRule = css.slice(css.indexOf('[data-open="true"] sb-list-tile'));
+    expect(openRule.slice(0, openRule.indexOf("}"))).toContain("var(--color-accent-brand)");
   });
 
   it(`${PATH} draws the dialog scrim from the overlay token over the live library`, () => {
@@ -57,6 +68,16 @@ describe("choose workout screen stylesheet", () => {
     expect(css).toContain("var(--color-bg-canvas)");
     expect(css).toContain("var(--color-bg-surface)");
     expect(css).toContain("var(--color-border-subtle)");
+  });
+
+  it(`${PATH} insets the estimate card on the content column and keeps its inner padding`, () => {
+    const css = stripComments(readCss(PATH));
+    const rule = css.slice(css.indexOf(".sb-screen-choose-workout__estimate {"));
+    expect(rule.slice(0, rule.indexOf("}"))).toContain("margin-inline: var(--space-4)");
+    expect(rule.slice(0, rule.indexOf("}"))).toContain("padding: var(--space-3)");
+    // The wide panel keeps the card's 12 px inner padding instead of
+    // cancelling the inline padding with the `> *` rule (v0.1.7 report).
+    expect(css).toContain(".sb-screen-choose-workout__wide-detail .sb-screen-choose-workout__estimate {");
   });
 
   it(`${PATH} gives the wide L01 layout the full width with the 640 px list and a growing detail panel`, () => {

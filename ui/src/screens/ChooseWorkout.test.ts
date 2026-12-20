@@ -1,6 +1,8 @@
 // <sb-screen-choose-workout> DOM tests (UI-09): the library read, the four
 // slots in order with YOUR WORKOUTS above them, the empty-slot line, the
-// thumbnail rows and the pre-selection highlight, the in-place detail opened
+// thumbnail rows and the `Preselected` word (the pre-selected row carries no
+// highlight — operator decision 2026-12-20; only the row the athlete opens
+// does), the in-place detail opened
 // by a row tap, the repeat Stepper (bounded at 1 and 99, WKT-08) calling
 // set_repeats with the duration taken from the returned PreRideDto (WKT-10),
 // the estimates without a load figure (Q18 = a), the Choose route (PLT-15),
@@ -271,7 +273,7 @@ describe("choose screen read", () => {
     expect(own.closest("[data-group]")?.getAttribute("data-group")).toBe("your-workouts");
   });
 
-  it("highlights the pre-selected row with the marker and the attribute", async () => {
+  it("marks the pre-selected row with the status word only and leaves every row unopened", async () => {
     installTransport();
     const screen = await renderDto(libraryFixture());
 
@@ -279,8 +281,12 @@ describe("choose screen read", () => {
     expect(preselected.getAttribute("data-preselected")).toBe("true");
     expect(preselected.querySelector(".sb-list-tile__status")?.textContent).toBe("Preselected");
     expect(preselected.querySelector<HTMLElement>(".sb-list-tile__status")?.hidden).toBe(false);
+    // Operator decision 2026-12-20: the pre-selected row is not highlighted
+    // before the athlete opens it, and `data-open` is the only mark there is.
+    expect(preselected.getAttribute("data-open")).toBe("false");
 
     for (const row of rows(screen)) {
+      expect(row.getAttribute("data-open")).toBe("false");
       if (row === preselected) continue;
       expect(row.getAttribute("data-preselected")).toBe("false");
       expect(row.querySelector<HTMLElement>(".sb-list-tile__status")?.hidden).toBe(true);
@@ -745,6 +751,10 @@ describe("choose screen wide L01 composition (UI-18)", () => {
       true
     );
     expect(open?.closest(".sb-screen-choose-workout__row")).toBeNull();
+    // Only the tapped row carries the open mark; the pre-selected one does
+    // not get one by preference.
+    expect(rowOf(screen, "starter-sweet-spot-3x10").getAttribute("data-open")).toBe("true");
+    expect(rowOf(screen, "starter-sweet-spot-3x20").getAttribute("data-open")).toBe("false");
     expect(open?.querySelector("sb-workout-profile")?.getAttribute("data-mode")).toBe("full");
     expect(derivedDuration(screen)).toBe(formatDuration(3000 * 1000));
     expect(estimateValue(screen, "work")).toBe(formatKj(520));
@@ -787,10 +797,16 @@ describe("choose screen wide L01 composition (UI-18)", () => {
     click(rowButton);
     await flush();
     expect(detail(screen)).not.toBeNull();
+    expect(rowOf(screen, "starter-sweet-spot-3x10").getAttribute("data-open")).toBe("true");
 
     click(rowButton);
     await flush();
     expect(detail(screen)).toBeNull();
+    // A closed row keeps no mark — `data-open` is cleared, not left behind
+    // (operator decision 2026-12-20: highlight only while it is open).
+    for (const openRow of rows(screen)) {
+      expect(openRow.getAttribute("data-open")).toBe("false");
+    }
     expect(screen.querySelector(".sb-screen-choose-workout__wide-layout")?.getAttribute("data-detail")).toBe(
       "false"
     );

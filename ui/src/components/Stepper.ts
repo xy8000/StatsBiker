@@ -2,7 +2,11 @@
 // master 190 x 96, variant family State = at bound | default; overridable text
 // label 11/400, glyph-minus 18/600, value-slot/value 24/600,
 // value-slot/unit 13/400, glyph-plus 18/600, bounds 11/400; tokens
-// color.border.strong, color.text.primary, color.text.secondary).
+// color.bg.subtle, color.accent.brand, color.accent.on-brand,
+// color.text.primary, color.text.secondary, color.text.disabled — the − / +
+// cells draw in the SegmentedControl's look since the operator report
+// 2026-12-20, the departure from the master's color.border.strong outline is
+// recorded in the PR body).
 //
 // Light DOM, class `.sb-stepper` on the host. The master's regions in fixed
 // order (NFR-30): label, the one control group [− | value slot | +], bounds.
@@ -24,10 +28,10 @@
 // a native disabled <button> — no error text, nothing emitted (WKT-08); the
 // host carries `data-state="at bound"` for the master's variant.
 //
-// Type sizes: the master's value is 24/600 while style-guide §16 names
-// `type.metric.medium` (32/600) for the stepper value; the style guide is
-// binding, so the value resolves from --type-metric-medium and the conflict
-// is recorded in the PR body. The bound glyphs use the 18 px ramp step
+// The label is rendered as the panel's overline (11/400, upper-cased), the
+// value is 32/600 (style-guide §16; the master draws 24/600) and the cells are
+// filled color.bg.subtle blocks with radius.md — the SegmentedControl's look
+// (operator report 2026-12-20). The bound glyphs use the 18 px ramp step
 // (--type-title-section) as the contract draws them.
 
 import "./Stepper.css";

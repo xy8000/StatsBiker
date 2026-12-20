@@ -251,13 +251,36 @@ describe("Stepper stylesheet", () => {
     expect(css).toContain("inline-size: 86px");
   });
 
+  it("draws the cells in the segmented control's look (operator report 2026-12-20)", () => {
+    const button = css.slice(css.indexOf(".sb-stepper__button {"));
+    const rule = button.slice(0, button.indexOf("}"));
+    // A filled block on the subtle surface step with radius.md and no rim —
+    // the ERG/SIM control's look, not the old outlined 44 px square.
+    expect(rule).toContain("border: 0");
+    expect(rule).toContain("border-radius: var(--radius-md)");
+    expect(rule).toContain("background-color: var(--color-bg-subtle)");
+    expect(rule).not.toContain("--color-border-strong");
+    expect(rule).not.toContain("--radius-sm");
+    // The accent fill of the segmented control's active segment while held.
+    const active = css.slice(css.indexOf(":active:not([disabled])"));
+    expect(active.slice(0, active.indexOf("}"))).toContain("var(--color-accent-brand)");
+    expect(active.slice(0, active.indexOf("}"))).toContain("var(--color-accent-on-brand)");
+    // The bound stays unmistakable: the glyph dims to the disabled label
+    // colour on the same filled cell (no second fill, no error text).
+    const disabled = css.slice(css.indexOf(".sb-stepper__button[disabled] {"));
+    expect(disabled.slice(0, disabled.indexOf("}"))).toContain("var(--color-text-disabled)");
+    expect(disabled.slice(0, disabled.indexOf("}"))).toContain("cursor: default");
+  });
+
   it("resolves its colours and type steps from tokens", () => {
     for (const token of [
-      "--color-border-strong",
+      "--color-bg-subtle",
+      "--color-accent-brand",
+      "--color-accent-on-brand",
       "--color-text-primary",
       "--color-text-secondary",
       "--color-text-disabled",
-      "--radius-sm",
+      "--radius-md",
       "--type-metric-medium",
       "--type-title-section",
       "--type-caption",
@@ -267,5 +290,8 @@ describe("Stepper stylesheet", () => {
     }
     expect(css).not.toContain("@media");
     expect(css).toContain(".sb-stepper [hidden]");
+    // The label is the panel's overline, upper-cased like the DSN-04 REPEATS.
+    const label = css.slice(css.indexOf(".sb-stepper__label {"));
+    expect(label.slice(0, label.indexOf("}"))).toContain("text-transform: uppercase");
   });
 });
