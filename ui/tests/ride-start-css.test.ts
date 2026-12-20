@@ -38,9 +38,18 @@ describe("ride start screen stylesheet", () => {
     expect(css).toMatch(/display\s*:\s*none/);
   });
 
-  it(`${PATH} stretches both options full width in one column`, () => {
+  it(`${PATH} draws the two choices as cards with their one action`, () => {
     const css = stripComments(readCss(PATH));
-    expect(css).toContain(".sb-screen-ride-start__actions > *");
-    expect(css).toMatch(/inline-size\s*:\s*100%/);
+    expect(css).toContain(".sb-screen-ride-start__options");
+    expect(css).toContain(".sb-screen-ride-start__option");
+    expect(css).toContain(".sb-screen-ride-start__option-title");
+    expect(css).toContain(".sb-screen-ride-start__option-caption");
+    expect(css).toContain(".sb-screen-ride-start__option-action > *");
+    // The surface card geometry of the Settings cards.
+    expect(css).toMatch(/__option\s*\{[^}]*background-color:\s*var\(--color-bg-surface\)/);
+    expect(css).toMatch(/__option\s*\{[^}]*border-radius:\s*var\(--radius-md\)/);
+    // Wide: two equal columns in the wide content column.
+    expect(css).toContain("grid-template-columns: repeat(2, minmax(0, 1fr))");
+    expect(css).toContain("max-inline-size: 1152px");
   });
 });

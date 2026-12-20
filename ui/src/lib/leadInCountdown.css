@@ -1,0 +1,93 @@
+/* <sb-lead-in-countdown> — the one DSN-14 lead-in countdown of the app
+ * (v0.1.7 operator report 2026-12-20).
+ *
+ * Anatomy from the DSN-14 resuming card: an optional 12/600 uppercase caption
+ * (`ELAPSED` / `Starting in`), the large 44/600 figure, an optional 13/400
+ * context line and the five-segment lead-in track (4 px pills, lit in
+ * color.accent.brand). By default the host is a plain column so it sits
+ * directly in the paused dialog card; the `surface` attribute adds the
+ * DSN-14 surface card for a screen that mounts it on the canvas (the
+ * free-ride start step).
+ *
+ * [hidden] is honoured explicitly: the author display rules below would
+ * otherwise override the user-agent default for the hidden attribute.
+ */
+
+.sb-lead-in-countdown {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sb-lead-in-countdown[hidden] {
+  display: none;
+}
+
+.sb-lead-in-countdown [hidden] {
+  display: none;
+}
+
+/* Surface variant (free-ride start step): the countdown's own DSN-14 card. */
+.sb-lead-in-countdown[surface] {
+  gap: var(--space-2);
+  padding-block: var(--space-4);
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-md);
+  background-color: var(--color-bg-surface);
+}
+
+.sb-lead-in-countdown__caption {
+  margin: 0;
+  /* type.label 12/600/16 with +2 % tracking (style-guide §3, §20 rule 5). */
+  font-size: var(--type-label);
+  font-weight: 600;
+  line-height: 1.3334;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-lead-in-countdown__figure {
+  margin: 0;
+  /* type.metric.large 44/600/48 (DSN-14: the 44 px figure; style-guide §3
+   * fixes the line box at 48 so the glyph does not clip). */
+  font-size: var(--type-metric-large);
+  font-weight: 600;
+  line-height: 1.0909;
+  color: var(--color-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-lead-in-countdown__context {
+  margin: 0;
+  /* 13/400 context line (DSN-14 `Sweet Spot · interval 6 of 7`). */
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1.3846;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The five-segment lead-in track (DSN-14: 3 of 5 lit). The inline style set by
+ * the component carries the configured segment count; this 5-column track is
+ * the DSN-14 default and the master geometry. */
+.sb-lead-in-countdown__track {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-1);
+  margin-block-start: var(--space-2);
+}
+
+/* 4 px track pill (DSN-14 lead-in track; the drawn constant, FocusRing
+ * precedent — no space step is 4 px). */
+.sb-lead-in-countdown__segment {
+  block-size: 4px;
+  border-radius: var(--radius-full);
+  background-color: var(--color-bg-subtle);
+}
+
+.sb-lead-in-countdown__segment[data-lit="true"] {
+  background-color: var(--color-accent-brand);
+}

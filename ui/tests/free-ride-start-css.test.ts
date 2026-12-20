@@ -44,10 +44,10 @@ describe("free-ride start step stylesheet", () => {
     expect(css).toMatch(/inline-size\s*:\s*100%/);
   });
 
-  it(`${PATH} draws the five-segment countdown track in the accent token`, () => {
+  it(`${PATH} leaves the countdown to the shared <sb-lead-in-countdown>`, () => {
     const css = stripComments(readCss(PATH));
-    expect(css).toMatch(/grid-template-columns\s*:\s*repeat\(5,/);
-    expect(css).toContain('.sb-screen-free-ride-start__lead-in-segment[data-lit="true"]');
-    expect(css).toContain("var(--color-accent-brand)");
+    expect(css).not.toContain("lead-in");
+    expect(css).not.toContain("__countdown-figure");
+    expect(css).not.toContain("__countdown-caption");
   });
 });

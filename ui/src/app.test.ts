@@ -414,7 +414,11 @@ describe("app shell routes", () => {
     expect(shell.querySelector("sb-screen-workout")).toBeNull();
 
     // Choose workout opens the library the screen promised.
-    click(start?.querySelector(".sb-screen-ride-start__actions > sb-button-primary") ?? null);
+    click(
+      start?.querySelector(
+        ".sb-screen-ride-start [data-option='chooseWorkout'] sb-button-primary"
+      ) ?? null
+    );
     await flush();
     expect(shell.route).toBe("choose");
     expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
@@ -431,7 +435,11 @@ describe("app shell routes", () => {
     expect(shell.querySelector("sb-screen-ride-start")).not.toBeNull();
 
     // Free ride opens the step — it never calls `start_free_ride` itself.
-    click(shell.querySelector(".sb-screen-ride-start__actions > sb-button-secondary"));
+    click(
+      shell.querySelector(
+        ".sb-screen-ride-start [data-option='freeRide'] sb-button-secondary"
+      )
+    );
     await flush();
     expect(calls).not.toContain("start_free_ride");
     expect(shell.route).toBe("freeRideStart");
@@ -462,7 +470,11 @@ describe("app shell routes", () => {
     setTransport(transport);
     const shell = createShell({ route: "rideStart" });
     await flush();
-    click(shell.querySelector(".sb-screen-ride-start__actions > sb-button-secondary"));
+    click(
+      shell.querySelector(
+        ".sb-screen-ride-start [data-option='freeRide'] sb-button-secondary"
+      )
+    );
     await flush();
     click(shell.querySelector("sb-screen-free-ride-start sb-button-primary"));
     await flush();

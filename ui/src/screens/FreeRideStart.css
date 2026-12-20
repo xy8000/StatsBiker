@@ -1,11 +1,12 @@
 /* <sb-screen-free-ride-start> — the free-ride start step (v0.1.6 operator
  * report 2026-12-20: one `Start` and a visible 5 s countdown before the free
- * ride runs).
+ * ride runs; v0.1.7: the countdown is the shared DSN-14 component).
  *
  * Layout only: every colour, type step, radius and spacing comes from the
  * token layer; the button and the phone header are the contract components
- * (ButtonPrimary, ScreenHeaderPhone). The countdown reuses the DSN-14 resuming
- * card's anatomy — caption, metric figure, five-segment lead-in track.
+ * (ButtonPrimary, ScreenHeaderPhone) and the countdown is the one shared
+ * <sb-lead-in-countdown> (`ui/src/lib/leadInCountdown.css`), so this screen
+ * carries no countdown markup, no timer and no lead-in selector of its own.
  *
  * Fluid width (NFR-63): the inset is the base theme's grid margin, never a
  * typed page width, and the breakpoints live only in theme/base.css.
@@ -58,57 +59,6 @@
   font-weight: 400;
   line-height: 1.4667;
   color: var(--color-text-secondary);
-}
-
-/* ---- the 5 s countdown (DSN-14 resuming card anatomy) ------------------- */
-
-.sb-screen-free-ride-start__countdown {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding-block: var(--space-4);
-  padding-inline: var(--space-4);
-  border-radius: var(--radius-md);
-  background-color: var(--color-bg-surface);
-}
-
-.sb-screen-free-ride-start__countdown-caption {
-  margin: 0;
-  font-size: var(--type-label);
-  font-weight: 600;
-  line-height: 1.3333;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
-
-.sb-screen-free-ride-start__countdown-figure {
-  margin: 0;
-  /* type.metric.large 44/600/48 (DSN-14: the 44 px figure over the lead-in
-   * track; style-guide §3 fixes the line height at 48 so the glyph does not
-   * clip). */
-  font-size: var(--type-metric-large);
-  font-weight: 600;
-  line-height: 1.0909;
-  color: var(--color-text-primary);
-  font-variant-numeric: tabular-nums;
-}
-
-.sb-screen-free-ride-start__lead-in {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: var(--space-1);
-  margin-block-start: var(--space-2);
-}
-
-.sb-screen-free-ride-start__lead-in-segment {
-  block-size: 4px;
-  border-radius: var(--radius-full);
-  background-color: var(--color-bg-subtle);
-}
-
-.sb-screen-free-ride-start__lead-in-segment[data-lit="true"] {
-  background-color: var(--color-accent-brand);
 }
 
 /* ---- the one primary action ---------------------------------------------- */

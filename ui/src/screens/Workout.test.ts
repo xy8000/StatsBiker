@@ -38,9 +38,9 @@ import {
   SHORT_BEEP_HZ,
   tones
 } from "../lib/tone";
+import { LEAD_IN_SEGMENTS, leadInLit } from "../lib/leadInCountdown";
 import * as Workout from "./Workout";
 import {
-  LEAD_IN_SEGMENTS,
   NOTICE_COOLDOWN_MS,
   ScreenWorkout,
   WORKOUT_ACTIONS,
@@ -52,7 +52,6 @@ import {
   isActiveNotice,
   isFreeRide,
   isLastBlock,
-  leadInLit,
   liveToleranceW,
   metricLabel,
   modeOf,
@@ -252,15 +251,15 @@ function leaveDialogOf(screen: ScreenWorkout): HTMLElement {
 }
 
 function pauseValue(screen: ScreenWorkout): string {
-  return screen.querySelector(".sb-screen-workout__paused-value")?.textContent ?? "";
+  return screen.querySelector(".sb-lead-in-countdown__figure")?.textContent ?? "";
 }
 
 function pauseLine(screen: ScreenWorkout): string {
-  return screen.querySelector(".sb-screen-workout__paused-context")?.textContent ?? "";
+  return screen.querySelector(".sb-lead-in-countdown__context")?.textContent ?? "";
 }
 
 function leadInSegments(screen: ScreenWorkout): string[] {
-  return [...screen.querySelectorAll(".sb-screen-workout__lead-in-segment")].map(
+  return [...screen.querySelectorAll(".sb-lead-in-countdown__segment")].map(
     (segment) => segment.getAttribute("data-lit") ?? ""
   );
 }
@@ -826,7 +825,7 @@ describe("04 Workout screen — the DSN-14 paused state (LIVE-12)", () => {
     expect(card.querySelector<HTMLElement>(".sb-dialog-form__close")?.hidden).toBe(true);
     expect(card.querySelector<HTMLElement>(".sb-dialog-form__body")?.hidden).toBe(true);
 
-    expect(card.querySelector(".sb-screen-workout__paused-caption")?.textContent).toBe("ELAPSED");
+    expect(card.querySelector(".sb-lead-in-countdown__caption")?.textContent).toBe("ELAPSED");
     expect(pauseValue(screen)).toBe("37:30");
     expect(pauseLine(screen)).toBe("10 min at 90 % · interval 6 of 7");
 
@@ -837,7 +836,7 @@ describe("04 Workout screen — the DSN-14 paused state (LIVE-12)", () => {
     expect(primary?.hidden).toBe(false);
     expect(card.hasSecondary).toBe(true);
     // The paused card carries no countdown track: the lead-in is not running.
-    expect(screen.querySelector<HTMLElement>(".sb-screen-workout__lead-in")?.hidden).toBe(true);
+    expect(screen.querySelector<HTMLElement>(".sb-lead-in-countdown__track")?.hidden).toBe(true);
     expect(leadInSegments(screen)).toEqual(["false", "false", "false", "false", "false"]);
   });
 
@@ -1029,7 +1028,7 @@ describe("04 Workout screen — the DSN-14 resuming state (LIVE-12)", () => {
     expect(card.querySelector<HTMLElement>(".sb-dialog-form__close")?.hidden).toBe(true);
 
     // Three of five segments lit, the track visible.
-    expect(screen.querySelector<HTMLElement>(".sb-screen-workout__lead-in")?.hidden).toBe(false);
+    expect(screen.querySelector<HTMLElement>(".sb-lead-in-countdown__track")?.hidden).toBe(false);
     expect(leadInSegments(screen)).toEqual(["true", "true", "true", "false", "false"]);
 
     // No cancel control exists and the disabled slot emits nothing: the one
@@ -1068,7 +1067,7 @@ describe("04 Workout screen — the DSN-14 resuming state (LIVE-12)", () => {
     screen.dto = cleared;
     await flush();
     expect(scrim(screen).hidden).toBe(true);
-    expect(screen.querySelector<HTMLElement>(".sb-screen-workout__lead-in")?.hidden).toBe(true);
+    expect(screen.querySelector<HTMLElement>(".sb-lead-in-countdown__track")?.hidden).toBe(true);
   });
 });
 
@@ -2513,7 +2512,7 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     const screen = await renderWideScreen(pausedDto());
     expect(screen.querySelector(".sb-screen-workout__scrim")?.hasAttribute("hidden")).toBe(false);
     expect(screen.querySelector(".sb-dialog-form__title")?.textContent).toBe("Paused");
-    expect(screen.querySelector(".sb-screen-workout__paused-value")?.textContent).toBe("37:30");
+    expect(screen.querySelector(".sb-lead-in-countdown__figure")?.textContent).toBe("37:30");
     expect(screen.querySelector(".sb-screen-workout__dialog sb-button-secondary")?.textContent).toBe(
       "End workout"
     );

@@ -889,7 +889,7 @@ test("the metrics column and the chart keep their boxes across the rail states (
   if (card === null) throw new Error("the paused card has no box");
   expect(Math.round(card.width)).toBe(406);
   expect(Math.round(card.x + card.width / 2)).toBe(720);
-  await expect(page.locator(".sb-screen-workout__paused-value")).toHaveText("37:30");
+  await expect(page.locator(".sb-lead-in-countdown__figure")).toHaveText("37:30");
   await expect(page.locator(".sb-screen-workout__dialog sb-button-secondary")).toHaveText(
     "End workout"
   );
