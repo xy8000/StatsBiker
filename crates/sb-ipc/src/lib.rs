@@ -15,10 +15,11 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use sb_app::{
-    AthleteSettingsView, Capabilities, DuplicateCandidate, ExportPreview, HistoryListing,
-    HistoryRide, HistoryWorkout, LibraryListing, LiveReadout, PlannedRow, PreRideView,
-    READ_ONLY_TRAINER_REASON, RepeatControl, RetentionPolicy, RetentionPreview, RideDeletion,
-    RideDetail, RideMerge, RideSignal, SessionSnapshot, WorkoutLibrary, WorkoutRow,
+    AthleteSettingsView, Capabilities, ConnectionLogExportFormat, ConnectionLogPreview,
+    DuplicateCandidate, ExportPreview, HistoryListing, HistoryRide, HistoryWorkout, LibraryListing,
+    LiveReadout, PlannedRow, PreRideView, READ_ONLY_TRAINER_REASON, RepeatControl, RetentionPolicy,
+    RetentionPreview, RideDeletion, RideDetail, RideMerge, RideSignal, SessionSnapshot,
+    WorkoutLibrary, WorkoutRow,
 };
 use sb_domain::{
     Block, DeviceRole, ExportFormat, FREE_TARGET_MAX_W, FREE_TARGET_MIN_W, FREE_TARGET_STEP_W,
@@ -2669,4 +2670,37 @@ pub struct ConnectionLogExportDto {
     /// The full path actually written — the path the athlete chose in the
     /// OS save dialog; UI-35's written state names it.
     pub place: String,
+}
+
+/// The preview of `connection_log_preview` (RC-09, A-BLE-6, BE-51): the
+/// connection-log use case's preview — the requested format word, the newest
+/// finalised ride that carries a log (or `None`), its entry count and the
+/// core-built suggested file name — mapped to the contract the UI reads.
+pub fn connection_log_preview_dto(preview: &ConnectionLogPreview) -> ConnectionLogPreviewDto {
+    ConnectionLogPreviewDto {
+        format: preview.format.word(),
+        ride_id: preview.ride_id.clone(),
+        entry_count: u32::try_from(preview.entry_count).unwrap_or(u32::MAX),
+        suggested_file_name: preview.suggested_file_name.clone(),
+    }
+}
+
+/// The written-state [`ConnectionLogExportDto`] (RC-09, A-BLE-6, BE-51): what
+/// `export_connection_log` wrote — the format word, the file's name (the last
+/// component of `place`), its size in bytes, the exported entry count and the
+/// full path written.
+pub fn connection_log_export_dto(
+    format: ConnectionLogExportFormat,
+    file_name: &str,
+    byte_count: u64,
+    entry_count: u32,
+    place: &str,
+) -> ConnectionLogExportDto {
+    ConnectionLogExportDto {
+        format: format.word(),
+        file_name: file_name.to_owned(),
+        byte_count,
+        entry_count,
+        place: place.to_owned(),
+    }
 }

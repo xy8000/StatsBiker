@@ -24,6 +24,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod connection_log_export;
 pub mod detail;
 pub mod device_forgetting;
 pub mod device_pairing;
@@ -46,6 +47,11 @@ pub mod session;
 pub mod settings;
 pub mod signals;
 
+pub use connection_log_export::{
+    ConnectionLogExportFormat, ConnectionLogPreview, StoredConnectionLog, connection_log_preview,
+    connection_log_suggested_file_name, newest_logged_ride, no_connection_log_preview,
+    read_connection_log_for_export,
+};
 pub use detail::{RideDetail, ride_detail};
 pub use device_pairing::DiscoveredDevice;
 pub use devices::{

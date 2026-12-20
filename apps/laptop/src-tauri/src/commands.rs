@@ -11,11 +11,12 @@
 //! forwarders hold no behaviour of their own.
 
 use sb_ipc::{
-    AthleteSettingsDto, CapabilitiesDto, DeleteRideResultDto, DevicesDto, DuplicateCandidateDto,
-    ErrorDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
-    HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PreRideDto, RetentionPolicyDto,
-    RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto,
-    ScanResultDto, SessionStateDto, SummaryDto, WorkoutLibraryDto,
+    AthleteSettingsDto, CapabilitiesDto, ConnectionLogExportDto, ConnectionLogPreviewDto,
+    DeleteRideResultDto, DevicesDto, DuplicateCandidateDto, ErrorDto, EstimateMaxHrDto,
+    ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto, HistoryQueryDto, HomeDto,
+    MergeResultDto, MergeRidesDto, PreRideDto, RetentionPolicyDto, RetentionPreviewDto,
+    RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto,
+    SessionStateDto, SummaryDto, WorkoutLibraryDto,
 };
 use tauri::State;
 
@@ -260,6 +261,41 @@ pub fn export_ride(
     destination_path: String,
 ) -> Result<ExportResultDto, ErrorDto> {
     state.0.export_ride(&ride_id, format, &destination_path)
+}
+
+/// The connection-log export preview (RC-09, A-BLE-6, BE-51): the newest
+/// finalised ride that carries a connection log — its ride id, entry count and
+/// the save dialog's suggested file name for `format` (`json` or `text`). The
+/// JS payload is `{ format }`; the no-ride answer carries `rideId: null`,
+/// `entryCount: 0` and `suggestedFileName: null` — the frozen `No ride logged
+/// yet` state, not an error. An unknown format word answers a non-retryable
+/// `ErrorDto`.
+#[tauri::command]
+pub fn connection_log_preview(
+    state: State<'_, AppState>,
+    format: String,
+) -> Result<ConnectionLogPreviewDto, ErrorDto> {
+    state.0.connection_log_preview(&format)
+}
+
+/// Write the stored connection log of `ride_id` to the path the athlete chose
+/// in the save dialog (RC-09, A-BLE-6, BE-51). The JS payload is `{ rideId,
+/// format, destinationPath }` (Tauri maps them to the snake-case parameters);
+/// the save dialog is the existing `pick_export_destination`. The write is
+/// atomic — a temp file beside the target, then a rename — and answers with
+/// what was written (file name, size, entry count, full path as `place`); an
+/// unknown ride, an empty path and an unwritable directory are non-retryable
+/// `ErrorDto`s that leave no temp or partial file.
+#[tauri::command]
+pub fn export_connection_log(
+    state: State<'_, AppState>,
+    ride_id: String,
+    format: String,
+    destination_path: String,
+) -> Result<ConnectionLogExportDto, ErrorDto> {
+    state
+        .0
+        .export_connection_log_to(&ride_id, &format, &destination_path)
 }
 
 /// Open the native OS save dialog with `suggested_file_name` as its default
