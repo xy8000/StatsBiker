@@ -60,6 +60,7 @@ import {
 } from "./ipc";
 import { SbElement } from "./lib/element";
 import * as ChooseWorkout from "./screens/ChooseWorkout";
+import * as FreeRideStart from "./screens/FreeRideStart";
 import * as History from "./screens/History";
 import * as Home from "./screens/Home";
 import * as PreRideCheck from "./screens/PreRideCheck";
@@ -74,7 +75,9 @@ import * as Workout from "./screens/Workout";
  * fixed back edge (`null`): it is entered from Home's gear, the wide rail or
  * a later card's flow, so the shell resolves its back to the route settings
  * was entered from (`#settingsOrigin`, home when unknown) — "settings → back
- * where entered from".
+ * where entered from". `freeRideStart` works the same way (`#freeRideOrigin`,
+ * rideStart when unknown): the free-ride step is entered from the ride-start
+ * screen or Home's Free ride entry, and its back chevron returns there.
  */
 export const ROUTE_TABLE: readonly {
   readonly name: RouteName;
@@ -87,7 +90,8 @@ export const ROUTE_TABLE: readonly {
   { name: "summary", back: "home" },
   { name: "history", back: "home" },
   { name: "settings", back: null },
-  { name: "rideStart", back: "home" }
+  { name: "rideStart", back: "home" },
+  { name: "freeRideStart", back: null }
 ];
 
 export const ROUTES: readonly RouteName[] = ROUTE_TABLE.map((spec) => spec.name);
@@ -101,7 +105,8 @@ export const SCREENS: Record<RouteName, Screen> = {
   summary: Summary,
   history: History,
   settings: Settings,
-  rideStart: RideStart
+  rideStart: RideStart,
+  freeRideStart: FreeRideStart
 };
 
 /** The poll cadence on the workout route (NFR-09: ≤ 200 ms sample-to-screen). */
@@ -131,7 +136,8 @@ export const WIDE_ROUTES: readonly RouteName[] = [
   "summary",
   "history",
   "settings",
-  "rideStart"
+  "rideStart",
+  "freeRideStart"
 ];
 
 /**
@@ -158,7 +164,8 @@ const WIDE_NAV_BY_ROUTE: Partial<Record<RouteName, string>> = {
   summary: "history",
   history: "history",
   settings: "settings",
-  rideStart: "ride"
+  rideStart: "ride",
+  freeRideStart: "ride"
 };
 
 /**
@@ -174,15 +181,17 @@ const WIDE_TITLE_KEYS: Readonly<Record<RouteName, StringKey>> = {
   summary: "screens.summary.title",
   history: "screens.history.title",
   settings: "screens.settings.title",
-  rideStart: "screens.rideStart.title"
+  rideStart: "screens.rideStart.title",
+  freeRideStart: "screens.freeRideStart.title"
 };
 
 /**
- * The wide routes that show the ScreenHeader back chevron: L02 Ready to ride.
- * The summary route adds it only when it shows a stored ride opened from
- * History (the `#rideContext` below) — the live `Ride complete` has no back.
+ * The wide routes that show the ScreenHeader back chevron: L02 Ready to ride
+ * and the free-ride start step (a flow step, not a nav destination). The
+ * summary route adds it only when it shows a stored ride opened from History
+ * (the `#rideContext` below) — the live `Ride complete` has no back.
  */
-const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide"];
+const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide", "freeRideStart"];
 
 const SESSION_RUNNING = "running";
 const BACK_ACTION = "back";
@@ -267,6 +276,9 @@ export class SbAppShell extends SbElement {
   #commandBusy = false;
   // Settings' back edge is where it was entered from (UI-24).
   #settingsOrigin: RouteName | null = null;
+  // The free-ride step's back edge is where it was entered from (rideStart
+  // or Home; v0.1.6 free-ride start step).
+  #freeRideOrigin: RouteName | null = null;
   // True while this shell started a ride that has not finished yet (UI-24):
   // the Ride nav item / tab returns to that ride instead of starting a new
   // free ride.
@@ -296,6 +308,9 @@ export class SbAppShell extends SbElement {
     // it from history too, UI-30 from anywhere); leaving and re-entering
     // refreshes the origin.
     if (next === "settings" && isRoute(this.#route)) this.#settingsOrigin = this.#route;
+    // The free-ride start step remembers where it was opened from (rideStart
+    // or Home) so its back chevron returns there.
+    if (next === "freeRideStart" && isRoute(this.#route)) this.#freeRideOrigin = this.#route;
     // The opened ride belongs to the summary route: leaving that route drops
     // it so the live summary never inherits a ride id (UI-27, UI-28).
     if (this.#rideContext !== null && next !== this.#rideContext.route) {
@@ -380,6 +395,7 @@ export class SbAppShell extends SbElement {
     this.#error = null;
     this.#rideActive = false;
     this.#settingsOrigin = null;
+    this.#freeRideOrigin = null;
     this.#stopPoll();
     this.#unmountScreen();
     this.#restoreTransport();
@@ -447,6 +463,7 @@ export class SbAppShell extends SbElement {
    */
   private backTarget(): RouteName | null {
     if (this.#route === "settings") return this.#settingsOrigin ?? "home";
+    if (this.#route === "freeRideStart") return this.#freeRideOrigin ?? "rideStart";
     if (this.#route === "summary" && this.#rideContext?.route === "summary") return "history";
     return backRouteOf(this.#route);
   }
@@ -477,8 +494,9 @@ export class SbAppShell extends SbElement {
         // 04 Workout route; with no ride the ride-start screen opens (v0.1.6,
         // operator report 2026-12-20: the tap landed on the library the
         // athlete already saw) — `Choose workout` goes to the library, `Free
-        // ride` starts the free ride through the shell's command. Nothing
-        // starts here: a ride starts only from an explicit choice.
+        // ride` opens the free-ride start step (one `Start` and the 5 s
+        // countdown before `start_free_ride`). Nothing starts here: a ride
+        // starts only from an explicit choice.
         this.navigate(this.#rideActive ? "workout" : "rideStart");
         return;
       default:
@@ -994,9 +1012,19 @@ export class SbAppShell extends SbElement {
       return;
     }
     if (this.#error === null && name === Home.HOME_ACTIONS.freeRide) {
-      // Free ride (WKT-26, BE-22): `start_free_ride` opens the SIM session
-      // with no plan and the workout route renders its snapshot — the Home
-      // action's `route: "workout"` is not followed without the command.
+      // Free ride (WKT-26, BE-22; v0.1.6 operator report 2026-12-20): the tap
+      // opens the free-ride start step instead of starting at once — its
+      // `Start` and the visible 5 s countdown run before `start_free_ride`.
+      this.navigate("freeRideStart");
+      return;
+    }
+    if (
+      this.#error === null &&
+      name === FreeRideStart.FREE_RIDE_START_ACTIONS.launch
+    ) {
+      // The free-ride start step's countdown has fully elapsed (5 000 ms):
+      // `start_free_ride` opens the SIM session with no plan and the workout
+      // route renders its snapshot.
       void this.runStartFreeRide();
       return;
     }

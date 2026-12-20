@@ -1,0 +1,337 @@
+// <sb-screen-free-ride-start> DOM tests (v0.1.6 operator report 2026-12-20):
+// the step a Free ride tap opens — the mode line, the one `Start` primary, the
+// visible 5 s countdown (5 … 1 over the DSN-14 five-segment track), the
+// launch emitted exactly at t = 5 000 ms once, the aborted countdown on leave,
+// the compact/wide compositions and the module lifecycle.
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { t } from "../copy/strings";
+import {
+  FREE_RIDE_COUNTDOWN_SECONDS,
+  FREE_RIDE_COUNTDOWN_TICK_MS,
+  FREE_RIDE_START_ACTIONS,
+  ScreenFreeRideStart
+} from "./FreeRideStart";
+import * as FreeRideStart from "./FreeRideStart";
+import type { ScreenContext } from "./screen";
+
+const flush = async (turns = 20): Promise<void> => {
+  for (let i = 0; i < turns; i += 1) await Promise.resolve();
+};
+
+function click(element: Element | null | undefined): void {
+  if (element === null || element === undefined) throw new Error("click target missing");
+  element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+}
+
+interface Mounted {
+  root: HTMLElement;
+  screen: ScreenFreeRideStart;
+  /** Every sb-action the screen itself emitted on the host (the launch). */
+  own: Array<Record<string, unknown>>;
+}
+
+function mountFreeRideStart(wide = false): Mounted {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const ctx: ScreenContext = { route: "freeRideStart", navigate: vi.fn(), wide };
+  FreeRideStart.mount(root, ctx);
+  const screen = root.querySelector("sb-screen-free-ride-start") as ScreenFreeRideStart;
+  const own: Array<Record<string, unknown>> = [];
+  screen.addEventListener("sb-action", (event) => {
+    const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+    if (
+      event.target === screen &&
+      detail !== null &&
+      typeof detail === "object"
+    ) {
+      own.push({ ...detail, target: event.target });
+    }
+  });
+  return { root, screen, own };
+}
+
+const startButton = (screen: ScreenFreeRideStart): Element | null =>
+  screen.querySelector(".sb-screen-free-ride-start__actions > sb-button-primary");
+
+const figure = (screen: ScreenFreeRideStart): string | null | undefined =>
+  screen.querySelector(".sb-screen-free-ride-start__countdown-figure")?.textContent;
+
+const litSegments = (screen: ScreenFreeRideStart): string[] =>
+  [...screen.querySelectorAll(".sb-screen-free-ride-start__lead-in-segment")].map(
+    (segment) => segment.getAttribute("data-lit") ?? ""
+  );
+
+afterEach(() => {
+  FreeRideStart.unmount();
+  document.body.replaceChildren();
+  vi.useRealTimers();
+});
+
+describe("free-ride start step (v0.1.6)", () => {
+  it("mounts compact with the Free ride header, the mode line and one Start primary", async () => {
+    const { screen } = mountFreeRideStart();
+    await flush();
+
+    expect(screen.getAttribute("data-route")).toBe("freeRideStart");
+    expect(screen.getAttribute("data-layout")).toBe("compact");
+    expect(screen.getAttribute("data-state")).toBe("idle");
+    expect(screen.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
+      t("screens.freeRideStart.title")
+    );
+    // The step carries the back chevron (Rückweg) …
+    expect(
+      screen.querySelector("sb-screen-header-phone .sb-screen-header-phone__back")
+    ).not.toBeNull();
+    // … and no tab bar: it is a flow step, not a nav destination.
+    expect(screen.querySelector("sb-tab-bar")).toBeNull();
+
+    expect(screen.querySelector(".sb-screen-free-ride-start__mode")?.textContent).toBe(
+      `${t("screens.workout.freeRide")} · ${t("screens.workout.manualResistance")}`
+    );
+    expect(screen.querySelector(".sb-screen-free-ride-start__hint")?.textContent).toBe(
+      t("screens.freeRideStart.hint")
+    );
+
+    // Exactly one action, the primary `Start`.
+    const actions = screen.querySelector(".sb-screen-free-ride-start__actions");
+    expect([...(actions?.children ?? [])].map((node) => node.tagName.toLowerCase())).toEqual([
+      "sb-button-primary"
+    ]);
+    expect(startButton(screen)?.textContent?.trim()).toBe(t("screens.freeRideStart.start"));
+
+    // At rest the countdown is hidden, nothing is counting.
+    expect(
+      screen.querySelector<HTMLElement>(".sb-screen-free-ride-start__countdown")?.hidden
+    ).toBe(true);
+    expect(screen.state).toBe("idle");
+    expect(screen.seconds).toBe(FREE_RIDE_COUNTDOWN_SECONDS);
+  });
+
+  it("runs the visible 5 … 1 countdown and launches exactly at t = 5 000 ms, once", async () => {
+    vi.useFakeTimers();
+    const { screen, own } = mountFreeRideStart();
+    await flush();
+
+    click(startButton(screen));
+    await flush();
+    expect(screen.state).toBe("counting");
+    expect(screen.getAttribute("data-state")).toBe("counting");
+    expect(
+      screen.querySelector<HTMLElement>(".sb-screen-free-ride-start__countdown")?.hidden
+    ).toBe(false);
+    expect(
+      screen.querySelector<HTMLElement>(".sb-screen-free-ride-start__hint")?.hidden
+    ).toBe(true);
+    expect(startButton(screen)?.hasAttribute("disabled")).toBe(true);
+    expect(figure(screen)).toBe("5");
+    expect(litSegments(screen)).toEqual(["true", "true", "true", "true", "true"]);
+
+    // 5 stays the whole first second; nothing launches before the full 5 s.
+    await vi.advanceTimersByTimeAsync(999);
+    await flush();
+    expect(figure(screen)).toBe("5");
+    expect(own).toHaveLength(0);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await flush();
+    expect(figure(screen)).toBe("4");
+    expect(litSegments(screen)).toEqual(["true", "true", "true", "true", "false"]);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    await flush();
+    expect(figure(screen)).toBe("3");
+
+    await vi.advanceTimersByTimeAsync(1000);
+    await flush();
+    expect(figure(screen)).toBe("2");
+
+    await vi.advanceTimersByTimeAsync(1000);
+    await flush();
+    expect(figure(screen)).toBe("1");
+    expect(litSegments(screen)).toEqual(["true", "false", "false", "false", "false"]);
+
+    // 4 999 ms is still one millisecond short: no launch yet.
+    await vi.advanceTimersByTimeAsync(999);
+    await flush();
+    expect(own).toHaveLength(0);
+    expect(screen.state).toBe("counting");
+
+    await vi.advanceTimersByTimeAsync(1);
+    await flush();
+    expect(own).toEqual([
+      { name: FREE_RIDE_START_ACTIONS.launch, target: screen }
+    ]);
+    expect(screen.state).toBe("launching");
+    expect(screen.getAttribute("data-state")).toBe("launching");
+
+    // The timer is gone: later seconds launch nothing more.
+    await vi.advanceTimersByTimeAsync(10_000);
+    await flush();
+    expect(own).toHaveLength(1);
+  });
+
+  it("ignores a second Start action while the countdown runs", async () => {
+    vi.useFakeTimers();
+    const { screen, own } = mountFreeRideStart();
+    await flush();
+
+    click(startButton(screen));
+    await flush();
+    await vi.advanceTimersByTimeAsync(FREE_RIDE_COUNTDOWN_TICK_MS);
+    // A synthetic second start action (a disabled Start emits nothing itself).
+    startButton(screen)?.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: FREE_RIDE_START_ACTIONS.countdown },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(screen.state).toBe("counting");
+
+    await vi.advanceTimersByTimeAsync(5000);
+    await flush();
+    // One countdown, one launch — the second press did not restart the timer.
+    expect(own).toHaveLength(1);
+  });
+
+  it("cancels the countdown when the screen is left: no ride starts", async () => {
+    vi.useFakeTimers();
+    const { screen, own } = mountFreeRideStart();
+    await flush();
+
+    click(startButton(screen));
+    await flush();
+    await vi.advanceTimersByTimeAsync(2000);
+    await flush();
+    expect(figure(screen)).toBe("3");
+
+    // The back chevron emits the shell's `back` action; the screen ignores
+    // its own unknown action and the shell unmounts the step.
+    click(screen.querySelector("sb-screen-header-phone .sb-screen-header-phone__back"));
+    await flush();
+    expect(own).toHaveLength(0);
+
+    FreeRideStart.unmount();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await flush();
+    expect(own).toHaveLength(0);
+  });
+
+  it("resets an aborted countdown to idle when the element disconnects and is re-attached", async () => {
+    vi.useFakeTimers();
+    const { root, screen } = mountFreeRideStart();
+    await flush();
+
+    click(startButton(screen));
+    await flush();
+    expect(screen.state).toBe("counting");
+
+    screen.remove();
+    await flush();
+    expect(screen.state).toBe("idle");
+    expect(startButton(screen)?.hasAttribute("disabled")).toBe(false);
+
+    // A fresh start works again after the reconnect.
+    root.append(screen);
+    await flush();
+    click(startButton(screen));
+    await flush();
+    expect(screen.state).toBe("counting");
+  });
+
+  it("ignores its own re-emit, malformed details and unknown action names", async () => {
+    const { screen, own } = mountFreeRideStart();
+    await flush();
+
+    // An action whose target is the screen itself (a bubble-back of its own
+    // emit) must not start a countdown, even when it names the button action.
+    screen.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: FREE_RIDE_START_ACTIONS.countdown },
+        bubbles: true
+      })
+    );
+    own.length = 0;
+    const actions = screen.querySelector(".sb-screen-free-ride-start__actions");
+    actions?.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: FREE_RIDE_START_ACTIONS.launch },
+        bubbles: true
+      })
+    );
+    actions?.dispatchEvent(
+      new CustomEvent("sb-action", { detail: null, bubbles: true })
+    );
+    actions?.dispatchEvent(
+      new CustomEvent("sb-action", { detail: "not an object", bubbles: true })
+    );
+    actions?.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: "somethingElse" }, bubbles: true })
+    );
+    await flush();
+
+    expect(own).toHaveLength(0);
+    expect(screen.state).toBe("idle");
+    expect(
+      screen.querySelector<HTMLElement>(".sb-screen-free-ride-start__countdown")?.hidden
+    ).toBe(true);
+  });
+
+  it("draws the wide composition without the phone header and keeps the nodes across switches", async () => {
+    const { screen } = mountFreeRideStart(true);
+    await flush();
+
+    expect(screen.getAttribute("data-layout")).toBe("wide");
+    expect(screen.hasAttribute("wide")).toBe(true);
+    expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
+    expect(screen.querySelectorAll("sb-button-primary")).toHaveLength(1);
+
+    const primary = startButton(screen);
+    screen.wide = false;
+    await flush();
+    expect(screen.getAttribute("data-layout")).toBe("compact");
+    expect(screen.hasAttribute("wide")).toBe(false);
+    expect(screen.querySelector("sb-screen-header-phone")).not.toBeNull();
+    expect(startButton(screen)).toBe(primary);
+    // Setting the same value again is a no-op; a render on the current layout
+    // keeps the already-attached nodes in place.
+    screen.wide = false;
+    screen.applyProps({ wide: false });
+    await flush();
+    expect(startButton(screen)).toBe(primary);
+    screen.applyProps({ wide: true });
+    await flush();
+    screen.applyProps({ wide: true });
+    await flush();
+    expect(screen.getAttribute("data-layout")).toBe("wide");
+    expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
+    expect(startButton(screen)).toBe(primary);
+  });
+
+  it("keeps a fresh element compact and ignores a shell update without a DTO", async () => {
+    const screen = document.createElement("sb-screen-free-ride-start") as ScreenFreeRideStart;
+    document.body.append(screen);
+    await flush();
+    expect(screen.wide).toBe(false);
+    expect(screen.hasAttribute("wide")).toBe(false);
+
+    const { root, screen: mounted } = mountFreeRideStart();
+    await flush();
+    FreeRideStart.update({ ignored: true });
+    FreeRideStart.update(null);
+    expect(root.querySelector("sb-screen-free-ride-start")).toBe(mounted);
+
+    FreeRideStart.unmount();
+    expect(root.querySelector("sb-screen-free-ride-start")).toBeNull();
+    // A second unmount without an active screen is a no-op.
+    FreeRideStart.unmount();
+  });
+
+  it("leaves an already registered custom element definition alone on a re-evaluation", async () => {
+    vi.resetModules();
+    const again = await import("./FreeRideStart");
+    expect(again.FREE_RIDE_COUNTDOWN_SECONDS).toBe(FREE_RIDE_COUNTDOWN_SECONDS);
+    expect(customElements.get("sb-screen-free-ride-start")).toBe(ScreenFreeRideStart);
+  });
+});

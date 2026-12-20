@@ -282,7 +282,8 @@ afterEach(() => {
 });
 
 describe("live shell — the five routes on the BE-06 command surface (UI-22)", () => {
-  it("starts a free ride from Home through start_free_ride and renders its SIM session (WKT-26, BE-22)", async () => {
+  it("opens the free-ride step from Home and starts the SIM ride only after the 5 s countdown (WKT-26, BE-22)", async () => {
+    vi.useFakeTimers();
     const backend = liveBackend();
     setTransport(backend.transport);
     const shell = createShell();
@@ -296,10 +297,28 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     click(freeRide);
     await flush();
 
-    // The Home action calls `start_free_ride` first — never a bare route
-    // change — and the workout route mounts with the returned snapshot.
+    // The tap opens the free-ride start step: no command yet, no workout.
+    expect(shell.route).toBe("freeRideStart");
+    expect(commands(backend.calls)).not.toContain("start_free_ride");
+    expect(shell.querySelector("sb-screen-free-ride-start")).not.toBeNull();
+    expect(shell.querySelector("sb-screen-workout")).toBeNull();
+
+    click(shell.querySelector("sb-screen-free-ride-start sb-button-primary"));
+    await flush();
+    await vi.advanceTimersByTimeAsync(4999);
+    await flush();
+    expect(commands(backend.calls)).not.toContain("start_free_ride");
+    expect(shell.route).toBe("freeRideStart");
+
+    await vi.advanceTimersByTimeAsync(1);
+    await flush();
+    await flush();
+    await flush();
+
+    // The launch calls `start_free_ride` first — never a bare route change —
+    // and the workout route mounts with the returned snapshot.
     const calls = commands(backend.calls);
-    expect(calls).toContain("start_free_ride");
+    expect(calls.filter((command) => command === "start_free_ride")).toHaveLength(1);
     expect(calls.indexOf("start_free_ride")).toBeLessThan(calls.indexOf("session_state"));
     expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
     const screen = shell.querySelector("sb-screen-workout");

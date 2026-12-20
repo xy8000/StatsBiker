@@ -381,6 +381,17 @@ export const strings = {
       chooseWorkout: "Choose workout",
       freeRide: "Free ride"
     },
+    // The free-ride start step (v0.1.6 operator report 2026-12-20): a Free
+    // ride no longer starts on the click; it opens this step with one `Start`
+    // and a visible 5 s countdown (5 … 1) before `start_free_ride` runs. The
+    // mode line reuses the 04 Workout free-ride words (`Free ride · Manual
+    // resistance`), so the step names the same SIM/manual-resistance mode.
+    freeRideStart: {
+      title: "Free ride",
+      hint: "Starts after a 5 second countdown.",
+      start: "Start",
+      startingIn: "Starting in"
+    },
     home: {
       title: "Home",
       startWorkout: "Start workout",

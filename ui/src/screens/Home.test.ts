@@ -1,8 +1,8 @@
 // <sb-screen-home> DOM tests (UI-07): the home read from the fixture
 // transport, the planned-today entry and its preselect marker, the device
 // status lines and the §8.6 missing-device sentence, the unfinished-ride
-// banner, the three entry actions (Start workout → choose, Free ride →
-// workout + freeRide, planned entry → choose), the settings gear (→ settings,
+// banner, the three entry actions (Start workout → choose, Free ride → the
+// free-ride start step, planned entry → choose), the settings gear (→ settings,
 // UI-24), the phone tab bar (UI-24) and the read's error / retry path.
 //
 // The token lint scans this file too (it sits under ui/src), so it carries no
@@ -175,7 +175,7 @@ describe("home screen actions", () => {
     ]);
   });
 
-  it("emits route workout with freeRide true from Free ride", async () => {
+  it("emits route freeRideStart from Free ride — the step, never a start command", async () => {
     setTransport(createFixtureTransport("default"));
     const { root, routed } = mountHome();
     await flush();
@@ -186,8 +186,7 @@ describe("home screen actions", () => {
     expect(routed).toEqual([
       {
         name: HOME_ACTIONS.freeRide,
-        route: "workout",
-        freeRide: true,
+        route: "freeRideStart",
         target: root.querySelector("sb-screen-home")
       }
     ]);

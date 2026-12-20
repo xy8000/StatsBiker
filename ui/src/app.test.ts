@@ -58,7 +58,7 @@ afterEach(() => {
 });
 
 describe("app shell route table and registry", () => {
-  it("lists the eight routes with their back edges", () => {
+  it("lists the nine routes with their back edges", () => {
     expect(ROUTES).toEqual([
       "home",
       "choose",
@@ -67,7 +67,8 @@ describe("app shell route table and registry", () => {
       "summary",
       "history",
       "settings",
-      "rideStart"
+      "rideStart",
+      "freeRideStart"
     ]);
     expect(ROUTE_TABLE.map((spec) => spec.back)).toEqual([
       null,
@@ -77,7 +78,8 @@ describe("app shell route table and registry", () => {
       "home",
       "home",
       null,
-      "home"
+      "home",
+      null
     ]);
     expect(backRouteOf("preRide")).toBe("choose");
     expect(backRouteOf("summary")).toBe("home");
@@ -85,12 +87,15 @@ describe("app shell route table and registry", () => {
     // What was the separate `detail` route is the summary screen's stored-ride
     // mode now (v0.1.3: Ride complete = Ride details).
     expect(isRoute("detail")).toBe(false);
-    // settings resolves its back edge from where it was entered (UI-24).
+    // settings resolves its back edge from where it was entered (UI-24); the
+    // free-ride start step does the same (v0.1.6).
     expect(backRouteOf("settings")).toBeNull();
+    expect(backRouteOf("freeRideStart")).toBeNull();
     expect(backRouteOf("home")).toBeNull();
     // The ride-start screen (v0.1.6) is the Ride nav destination with no ride.
     expect(backRouteOf("rideStart")).toBe("home");
     expect(isRoute("rideStart")).toBe(true);
+    expect(isRoute("freeRideStart")).toBe(true);
     expect(isRoute("choose")).toBe(true);
     expect(isRoute("history")).toBe(true);
     expect(isRoute("settings")).toBe(true);
@@ -204,7 +209,8 @@ describe("app shell routes", () => {
       ["summary", "sb-screen-summary", t("screens.summary.title")],
       ["history", "sb-screen-history", t("screens.history.title")],
       ["settings", "sb-screen-settings", t("screens.settings.title")],
-      ["rideStart", "sb-screen-ride-start", t("screens.rideStart.title")]
+      ["rideStart", "sb-screen-ride-start", t("screens.rideStart.title")],
+      ["freeRideStart", "sb-screen-free-ride-start", t("screens.freeRideStart.title")]
     ] as const;
 
     for (const [route, tag, title] of expected) {
@@ -415,7 +421,8 @@ describe("app shell routes", () => {
     expect(calls).not.toContain("start_free_ride");
   });
 
-  it("starts a free ride from the ride-start screen when Free ride is chosen", async () => {
+  it("opens the free-ride start step from the ride-start screen and starts only after 5 s", async () => {
+    vi.useFakeTimers();
     const { calls, transport } = spyTransport();
     setTransport(transport);
     const shell = createShell({ route: "rideStart" });
@@ -423,13 +430,98 @@ describe("app shell routes", () => {
     expect(shell.route).toBe("rideStart");
     expect(shell.querySelector("sb-screen-ride-start")).not.toBeNull();
 
+    // Free ride opens the step — it never calls `start_free_ride` itself.
     click(shell.querySelector(".sb-screen-ride-start__actions > sb-button-secondary"));
     await flush();
+    expect(calls).not.toContain("start_free_ride");
+    expect(shell.route).toBe("freeRideStart");
+    expect(shell.querySelector("sb-screen-free-ride-start")).not.toBeNull();
+    expect(shell.querySelector("sb-screen-workout")).toBeNull();
+
+    // Start runs the visible countdown; 4 999 ms is still short of the launch.
+    click(shell.querySelector("sb-screen-free-ride-start sb-button-primary"));
     await flush();
-    expect(calls).toContain("start_free_ride");
+    await vi.advanceTimersByTimeAsync(4999);
+    await flush();
+    expect(calls).not.toContain("start_free_ride");
+    expect(shell.route).toBe("freeRideStart");
+
+    // At exactly 5 000 ms `start_free_ride` runs once and the workout opens.
+    await vi.advanceTimersByTimeAsync(1);
+    await flush();
+    await flush();
+    expect(calls.filter((command) => command === "start_free_ride")).toHaveLength(1);
     expect(shell.route).toBe("workout");
     expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
-    expect(shell.querySelector("sb-screen-ride-start")).toBeNull();
+    expect(shell.querySelector("sb-screen-free-ride-start")).toBeNull();
+  });
+
+  it("cancels a running free-ride countdown on back and returns to the ride-start screen", async () => {
+    vi.useFakeTimers();
+    const { calls, transport } = spyTransport();
+    setTransport(transport);
+    const shell = createShell({ route: "rideStart" });
+    await flush();
+    click(shell.querySelector(".sb-screen-ride-start__actions > sb-button-secondary"));
+    await flush();
+    click(shell.querySelector("sb-screen-free-ride-start sb-button-primary"));
+    await flush();
+    await vi.advanceTimersByTimeAsync(2000);
+    await flush();
+    expect(shell.querySelector("sb-screen-free-ride-start")?.getAttribute("data-state")).toBe(
+      "counting"
+    );
+
+    click(
+      shell.querySelector(
+        "sb-screen-free-ride-start sb-screen-header-phone .sb-screen-header-phone__back"
+      )
+    );
+    await flush();
+    expect(shell.route).toBe("rideStart");
+    expect(shell.querySelector("sb-screen-ride-start")).not.toBeNull();
+
+    // The aborted countdown never fires its launch.
+    await vi.advanceTimersByTimeAsync(10_000);
+    await flush();
+    expect(calls).not.toContain("start_free_ride");
+    expect(shell.route).toBe("rideStart");
+  });
+
+  it("opens the free-ride step from Home (back goes home) and falls back to rideStart on a direct boot", async () => {
+    const shell = createShell({ fixture: "default" });
+    await flush();
+    click(shell.querySelector("sb-screen-home .sb-screen-home__actions > sb-button-secondary"));
+    await flush();
+    expect(shell.route).toBe("freeRideStart");
+    expect(shell.querySelector("sb-screen-free-ride-start")).not.toBeNull();
+
+    click(
+      shell.querySelector(
+        "sb-screen-free-ride-start sb-screen-header-phone .sb-screen-header-phone__back"
+      )
+    );
+    await flush();
+    expect(shell.route).toBe("home");
+    shell.remove();
+    await flush();
+
+    // A direct `?route=freeRideStart` boot remembers Home as its origin (the
+    // shell's start route); once the shell is detached and re-attached the
+    // origin is dropped and back falls back to the ride-start screen.
+    const direct = createShell({ fixture: "default", route: "freeRideStart" });
+    await flush();
+    expect(direct.querySelector("sb-screen-free-ride-start")).not.toBeNull();
+    direct.remove();
+    await flush();
+    document.body.append(direct);
+    await flush();
+    expect(direct.route).toBe("freeRideStart");
+    expect(direct.querySelector("sb-screen-free-ride-start")).not.toBeNull();
+    direct.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "back" }, bubbles: true }));
+    await flush();
+    expect(direct.route).toBe("rideStart");
+    expect(direct.querySelector("sb-screen-ride-start")).not.toBeNull();
   });
 
   it("returns to the running ride from the Ride tab once a ride is active", async () => {
