@@ -1,0 +1,965 @@
+//! The radio seam (BE-45, D-BLE-2).
+//!
+//! `ble.rs`'s own logic — the worker thread and its runtime, one link per
+//! peripheral, capability classification, control writes, notification
+//! decoding, `SourceId(device, metric)` multiplexing and the `PortError`
+//! mapping — talks to this trait only. [`BtleplugRadio`] is the production
+//! implementation behind the `ble` feature; [`FakeRadio`] is the in-memory
+//! scripted transport the port-contract suite runs against, compiled only
+//! with the test-only `fake-radio` feature and never wired by the shell.
+//!
+//! The module is private to the crate: only [`crate::BleTrainer::with_radio`]
+//! exposes the seam to tests, and no crate above the adapter ever names it
+//! (PLT-18, NFR-56, R6).
+
+use std::future::Future;
+use std::pin::Pin;
+
+use sb_ports::PortError;
+
+/// A future a [`Radio`] call returns: the adapter owns the runtime; an
+/// implementation may complete immediately (`FakeRadio`) or over `btleplug`.
+pub type RadioFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, PortError>> + 'a>>;
+
+/// One peripheral the scan has seen, with the advertisement properties the
+/// adapter maps onto [`sb_ports::DiscoveredTrainer`] (PLT-18).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RadioPeripheral {
+    /// The platform address/id; becomes the `DeviceId`.
+    pub id: String,
+    /// GAP local name when the advertisement carries one.
+    pub name: Option<String>,
+    /// Advertised service UUIDs (canonical, lower case).
+    pub services: Vec<String>,
+    /// Characteristic UUIDs a radio already knows at scan time. `btleplug`'s
+    /// `PeripheralProperties` carries advertised services only (empty here),
+    /// so a real scan settles Control Point at connect; the fake scripts the
+    /// set, which is how the DEV-01 read-only trainer fixture is classified
+    /// at scan.
+    pub characteristics: Vec<String>,
+    /// Most recent RSSI reading in dBm, when the platform reports one.
+    pub rssi: Option<i16>,
+}
+
+/// What the radio reports back to the worker: a notification on a subscribed
+/// characteristic, or a link that went away (connected-state event).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RadioEvent {
+    Notification {
+        device: String,
+        characteristic: String,
+        value: Vec<u8>,
+    },
+    Disconnected {
+        device: String,
+    },
+}
+
+/// The adapter-private radio abstraction. It covers exactly what the adapter
+/// asks of the platform stack: adapters/probe, scanning and listed
+/// peripherals with properties, connect/disconnect, characteristic discovery,
+/// read, subscribe, write with response and connected-state events.
+pub trait Radio: Send + Sync {
+    /// How many Bluetooth adapters the platform reports (the runtime probe
+    /// and the "no adapter" refusal both read this).
+    fn adapters(&self) -> RadioFuture<'_, usize>;
+    /// Start / stop a scan on the first adapter.
+    fn start_scan(&self) -> RadioFuture<'_, ()>;
+    fn stop_scan(&self) -> RadioFuture<'_, ()>;
+    /// Every peripheral known to the adapter, with the advertisement
+    /// properties of the ones that carry them.
+    fn peripherals(&self) -> RadioFuture<'_, Vec<RadioPeripheral>>;
+    /// Open the link to a peripheral.
+    fn connect<'a>(&'a self, device: &'a str) -> RadioFuture<'a, ()>;
+    /// Close the link to a peripheral.
+    fn disconnect<'a>(&'a self, device: &'a str) -> RadioFuture<'a, ()>;
+    /// Discover and return the characteristic UUIDs of a connected peripheral.
+    fn discover_characteristics<'a>(&'a self, device: &'a str) -> RadioFuture<'a, Vec<String>>;
+    /// Read a characteristic value once.
+    fn read<'a>(&'a self, device: &'a str, characteristic: &'a str) -> RadioFuture<'a, Vec<u8>>;
+    /// Subscribe to a characteristic's notifications.
+    fn subscribe<'a>(&'a self, device: &'a str, characteristic: &'a str) -> RadioFuture<'a, ()>;
+    /// Write a characteristic with response.
+    fn write<'a>(
+        &'a self,
+        device: &'a str,
+        characteristic: &'a str,
+        value: &'a [u8],
+    ) -> RadioFuture<'a, ()>;
+    /// The next notification or link-loss event from any link.
+    fn next_event(&self) -> RadioFuture<'_, RadioEvent>;
+}
+
+/// Map a `btleplug` error at the edge, exactly as the adapter did before the
+/// seam (an adapter's native error never surfaces above it).
+#[cfg(feature = "ble")]
+fn bt_error(error: btleplug::Error) -> PortError {
+    PortError::Disconnected(format!("ble: {error}"))
+}
+
+#[cfg(feature = "ble")]
+pub(crate) mod btleplug_radio {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    use btleplug::api::{
+        Central, Characteristic, Manager as _, Peripheral as _, ScanFilter, WriteType,
+    };
+    use btleplug::platform::{Adapter, Manager, Peripheral};
+    use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+    use tokio_stream::StreamExt;
+
+    use super::{Radio, RadioEvent, RadioFuture, RadioPeripheral, bt_error};
+    use sb_ports::PortError;
+
+    /// The production radio: `btleplug` behind the adapter-private [`Radio`]
+    /// trait. One `Manager`/adapter is opened lazily and shared; every
+    /// subscribed peripheral gets one pump task that forwards its notification
+    /// stream into the worker's event channel, and the stream's end becomes a
+    /// [`RadioEvent::Disconnected`] (the connected-state event).
+    pub struct BtleplugRadio {
+        adapter: tokio::sync::Mutex<Option<Adapter>>,
+        peripherals: Mutex<HashMap<String, Peripheral>>,
+        events_tx: UnboundedSender<RadioEvent>,
+        events_rx: tokio::sync::Mutex<UnboundedReceiver<RadioEvent>>,
+        pumps: Mutex<HashMap<String, tokio::task::JoinHandle<()>>>,
+    }
+
+    impl BtleplugRadio {
+        pub fn new() -> Self {
+            let (events_tx, events_rx) = unbounded_channel();
+            Self {
+                adapter: tokio::sync::Mutex::new(None),
+                peripherals: Mutex::new(HashMap::new()),
+                events_tx,
+                events_rx: tokio::sync::Mutex::new(events_rx),
+                pumps: Mutex::new(HashMap::new()),
+            }
+        }
+
+        async fn central(&self) -> Result<Adapter, PortError> {
+            let mut guard = self.adapter.lock().await;
+            if let Some(adapter) = guard.as_ref() {
+                return Ok(adapter.clone());
+            }
+            let manager = Manager::new().await.map_err(bt_error)?;
+            let adapters = manager.adapters().await.map_err(bt_error)?;
+            let first = adapters
+                .into_iter()
+                .next()
+                .ok_or(PortError::Unavailable("no Bluetooth adapter"))?;
+            *guard = Some(first.clone());
+            Ok(first)
+        }
+
+        async fn refresh(&self) -> Result<Vec<RadioPeripheral>, PortError> {
+            let adapter = self.central().await?;
+            let found = adapter.peripherals().await.map_err(bt_error)?;
+            let mut listed = Vec::new();
+            let mut known = Vec::new();
+            for peripheral in found {
+                let address = peripheral.address().to_string();
+                known.push((address.clone(), peripheral.clone()));
+                let Some(props) = peripheral.properties().await.map_err(bt_error)? else {
+                    continue;
+                };
+                listed.push(RadioPeripheral {
+                    id: address,
+                    name: props.local_name,
+                    services: props.services.iter().map(|uuid| uuid.to_string()).collect(),
+                    characteristics: Vec::new(),
+                    rssi: props.rssi,
+                });
+            }
+            self.peripherals
+                .lock()
+                .expect("peripheral map")
+                .extend(known);
+            Ok(listed)
+        }
+
+        fn handle(
+            &self,
+            device: &str,
+            characteristic: &str,
+        ) -> Result<(Peripheral, Characteristic), PortError> {
+            let peripheral = self
+                .peripherals
+                .lock()
+                .expect("peripheral map")
+                .get(device)
+                .cloned()
+                .ok_or_else(|| PortError::NotFound(device.to_string()))?;
+            peripheral
+                .characteristics()
+                .into_iter()
+                .find(|found| found.uuid.to_string() == characteristic)
+                .map(|found| (peripheral, found))
+                .ok_or(PortError::Unsupported("characteristic not found"))
+        }
+    }
+
+    impl Radio for BtleplugRadio {
+        fn adapters(&self) -> RadioFuture<'_, usize> {
+            Box::pin(async move {
+                let manager = Manager::new().await.map_err(bt_error)?;
+                let adapters = manager.adapters().await.map_err(bt_error)?;
+                Ok(adapters.len())
+            })
+        }
+
+        fn start_scan(&self) -> RadioFuture<'_, ()> {
+            Box::pin(async move {
+                let adapter = self.central().await?;
+                adapter
+                    .start_scan(ScanFilter::default())
+                    .await
+                    .map_err(bt_error)
+            })
+        }
+
+        fn stop_scan(&self) -> RadioFuture<'_, ()> {
+            Box::pin(async move {
+                let adapter = self.central().await?;
+                adapter.stop_scan().await.map_err(bt_error)
+            })
+        }
+
+        fn peripherals(&self) -> RadioFuture<'_, Vec<RadioPeripheral>> {
+            Box::pin(self.refresh())
+        }
+
+        fn connect<'a>(&'a self, device: &'a str) -> RadioFuture<'a, ()> {
+            Box::pin(async move {
+                if !self
+                    .peripherals
+                    .lock()
+                    .expect("peripheral map")
+                    .contains_key(device)
+                {
+                    self.refresh().await?;
+                }
+                let peripheral = self
+                    .peripherals
+                    .lock()
+                    .expect("peripheral map")
+                    .get(device)
+                    .cloned()
+                    .ok_or_else(|| PortError::NotFound(device.to_string()))?;
+                peripheral.connect().await.map_err(bt_error)
+            })
+        }
+
+        fn disconnect<'a>(&'a self, device: &'a str) -> RadioFuture<'a, ()> {
+            Box::pin(async move {
+                if let Some(pump) = self.pumps.lock().expect("pumps").remove(device) {
+                    pump.abort();
+                }
+                let peripheral = self
+                    .peripherals
+                    .lock()
+                    .expect("peripheral map")
+                    .get(device)
+                    .cloned();
+                match peripheral {
+                    Some(peripheral) => peripheral.disconnect().await.map_err(bt_error),
+                    None => Ok(()),
+                }
+            })
+        }
+
+        fn discover_characteristics<'a>(&'a self, device: &'a str) -> RadioFuture<'a, Vec<String>> {
+            Box::pin(async move {
+                let peripheral = self
+                    .peripherals
+                    .lock()
+                    .expect("peripheral map")
+                    .get(device)
+                    .cloned()
+                    .ok_or_else(|| PortError::NotFound(device.to_string()))?;
+                peripheral.discover_services().await.map_err(bt_error)?;
+                Ok(peripheral
+                    .characteristics()
+                    .into_iter()
+                    .map(|characteristic| characteristic.uuid.to_string())
+                    .collect())
+            })
+        }
+
+        fn read<'a>(
+            &'a self,
+            device: &'a str,
+            characteristic: &'a str,
+        ) -> RadioFuture<'a, Vec<u8>> {
+            Box::pin(async move {
+                let (peripheral, characteristic) = self.handle(device, characteristic)?;
+                peripheral.read(&characteristic).await.map_err(bt_error)
+            })
+        }
+
+        fn subscribe<'a>(
+            &'a self,
+            device: &'a str,
+            characteristic: &'a str,
+        ) -> RadioFuture<'a, ()> {
+            Box::pin(async move {
+                let (peripheral, characteristic) = self.handle(device, characteristic)?;
+                peripheral
+                    .subscribe(&characteristic)
+                    .await
+                    .map_err(bt_error)?;
+                // One pump per peripheral: `btleplug`'s notification stream is
+                // per peripheral and carries every subscribed characteristic.
+                if self.pumps.lock().expect("pumps").contains_key(device) {
+                    return Ok(());
+                }
+                let notifications = peripheral.notifications().await.map_err(bt_error)?;
+                let sender = self.events_tx.clone();
+                let id = device.to_string();
+                let handle = tokio::spawn(async move {
+                    let mut stream = notifications;
+                    while let Some(note) = stream.next().await {
+                        if sender
+                            .send(RadioEvent::Notification {
+                                device: id.clone(),
+                                characteristic: note.uuid.to_string(),
+                                value: note.value,
+                            })
+                            .is_err()
+                        {
+                            return;
+                        }
+                    }
+                    let _ = sender.send(RadioEvent::Disconnected { device: id });
+                });
+                self.pumps
+                    .lock()
+                    .expect("pumps")
+                    .insert(device.to_string(), handle);
+                Ok(())
+            })
+        }
+
+        fn write<'a>(
+            &'a self,
+            device: &'a str,
+            characteristic: &'a str,
+            value: &'a [u8],
+        ) -> RadioFuture<'a, ()> {
+            Box::pin(async move {
+                let (peripheral, characteristic) = self.handle(device, characteristic)?;
+                peripheral
+                    .write(&characteristic, value, WriteType::WithResponse)
+                    .await
+                    .map_err(bt_error)
+            })
+        }
+
+        fn next_event(&self) -> RadioFuture<'_, RadioEvent> {
+            Box::pin(async move {
+                let mut rx = self.events_rx.lock().await;
+                rx.recv()
+                    .await
+                    .ok_or_else(|| PortError::Disconnected("ble event stream closed".into()))
+            })
+        }
+    }
+}
+
+#[cfg(feature = "ble")]
+pub(crate) use btleplug_radio::BtleplugRadio;
+
+#[cfg(feature = "fake-radio")]
+pub use fake::{
+    FakeBehavior, FakeCharacteristicScript, FakePeripheralScript, FakeRadio, FakeRadioHandle,
+    FakeWrite,
+};
+
+#[cfg(feature = "fake-radio")]
+mod fake {
+    use std::collections::{HashMap, HashSet, VecDeque};
+    use std::sync::{Arc, Mutex};
+
+    use super::{Radio, RadioEvent, RadioFuture, RadioPeripheral};
+    use crate::ftms;
+    use crate::sensor;
+    use sb_ports::PortError;
+
+    /// One characteristic of a scripted peripheral: its UUID and the value a
+    /// read returns (the FTMS Feature bytes, for example).
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct FakeCharacteristicScript {
+        pub uuid: String,
+        pub value: Vec<u8>,
+    }
+
+    /// What a scripted peripheral is and which notifications it produces.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum FakeBehavior {
+        /// An FTMS trainer. `control_point` decides DEV-01: without it the
+        /// trainer is read-only and refuses every control write.
+        Trainer {
+            feature: Vec<u8>,
+            control_point: bool,
+        },
+        HeartRate {
+            bpm: u8,
+        },
+        CyclingPower {
+            watts: u16,
+        },
+        SpeedCadence {
+            cadence_rpm: u8,
+            speed_kmh: u16,
+        },
+    }
+
+    /// One scripted advertisement: name, services, RSSI, characteristic set
+    /// and notification behaviour.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct FakePeripheralScript {
+        pub id: String,
+        pub name: String,
+        pub services: Vec<String>,
+        pub characteristics: Vec<FakeCharacteristicScript>,
+        pub rssi: Option<i16>,
+        pub behavior: FakeBehavior,
+    }
+
+    /// A write the fake recorded, in call order (BE-45 acceptance: recorded
+    /// writes).
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct FakeWrite {
+        pub device: String,
+        pub characteristic: String,
+        pub value: Vec<u8>,
+    }
+
+    #[derive(Debug, Clone)]
+    struct FakeLink {
+        connected: bool,
+        subscribed: HashSet<String>,
+        target_watts: u16,
+        connect_count: usize,
+        emitted: usize,
+        wheel_revs: u32,
+        wheel_time: u16,
+        crank_revs: u16,
+        crank_time: u16,
+    }
+
+    impl FakeLink {
+        fn new() -> Self {
+            Self {
+                connected: false,
+                subscribed: HashSet::new(),
+                target_watts: 0,
+                connect_count: 0,
+                emitted: 0,
+                wheel_revs: 0,
+                wheel_time: 0,
+                crank_revs: 0,
+                crank_time: 0,
+            }
+        }
+    }
+
+    struct FakeState {
+        devices: Vec<FakePeripheralScript>,
+        links: HashMap<String, FakeLink>,
+        writes: Vec<FakeWrite>,
+        events: VecDeque<RadioEvent>,
+        adapters: usize,
+    }
+
+    impl FakeState {
+        fn device(&self, id: &str) -> Option<&FakePeripheralScript> {
+            self.devices.iter().find(|device| device.id == id)
+        }
+    }
+
+    /// An in-memory radio: scripted advertisements, scripted characteristic
+    /// sets (including FTMS without Control Point), Feature value bytes,
+    /// recorded writes, injectable notifications and a simulated link loss.
+    pub struct FakeRadio {
+        state: Arc<Mutex<FakeState>>,
+    }
+
+    /// The test's handle to a running [`FakeRadio`]: inject notifications,
+    /// simulate a link loss, read the recorded writes and the connect count.
+    #[derive(Clone)]
+    pub struct FakeRadioHandle {
+        state: Arc<Mutex<FakeState>>,
+    }
+
+    impl FakeRadioHandle {
+        /// Simulate the link to `device` dropping: the adapter's next poll
+        /// sees the connected-state event and moves its state to lost.
+        pub fn lose_link(&self, device: &str) {
+            let mut state = self.state.lock().expect("fake radio");
+            if state.device(device).is_none() {
+                return;
+            }
+            if let Some(link) = state.links.get_mut(device) {
+                link.connected = false;
+                link.subscribed.clear();
+            }
+            state.events.retain(|event| match event {
+                RadioEvent::Notification { device: d, .. } => d != device,
+                RadioEvent::Disconnected { device: d } => d != device,
+            });
+            state.events.push_back(RadioEvent::Disconnected {
+                device: device.to_string(),
+            });
+        }
+
+        /// Inject one notification on a characteristic (recorded before any
+        /// scripted notification is produced).
+        pub fn notify(&self, device: &str, characteristic: &str, value: Vec<u8>) {
+            self.state
+                .lock()
+                .expect("fake radio")
+                .events
+                .push_back(RadioEvent::Notification {
+                    device: device.to_string(),
+                    characteristic: characteristic.to_string(),
+                    value,
+                });
+        }
+
+        /// Every write the radio was asked to perform, in call order.
+        pub fn writes(&self) -> Vec<FakeWrite> {
+            self.state.lock().expect("fake radio").writes.clone()
+        }
+
+        /// How many times `connect` succeeded for `device`.
+        pub fn connects(&self, device: &str) -> usize {
+            self.state
+                .lock()
+                .expect("fake radio")
+                .links
+                .get(device)
+                .map(|link| link.connect_count)
+                .unwrap_or(0)
+        }
+    }
+
+    fn feature_bytes(machine: u32, target: u32) -> Vec<u8> {
+        let mut bytes = machine.to_le_bytes().to_vec();
+        bytes.extend_from_slice(&target.to_le_bytes());
+        bytes
+    }
+
+    fn characteristic(uuid: &str, value: Vec<u8>) -> FakeCharacteristicScript {
+        FakeCharacteristicScript {
+            uuid: uuid.to_string(),
+            value,
+        }
+    }
+
+    /// The controllable FTMS trainer of the fixtures: Feature bits for
+    /// cadence, resistance level, heart rate and power measurement plus
+    /// resistance target, power target and simulation.
+    fn trainer_script(control_point: bool) -> FakePeripheralScript {
+        let mut characteristics = vec![
+            characteristic(ftms::FEATURE, feature_bytes(0x0000_4482, 0x0000_200C)),
+            characteristic(ftms::INDOOR_BIKE_DATA, Vec::new()),
+        ];
+        if control_point {
+            characteristics.push(characteristic(ftms::CONTROL_POINT, Vec::new()));
+        }
+        FakePeripheralScript {
+            id: if control_point {
+                "ble-fake-kickr".into()
+            } else {
+                "ble-fake-read-only".into()
+            },
+            name: if control_point {
+                "Fake Kickr".into()
+            } else {
+                "Fake Kickr (read-only)".into()
+            },
+            services: vec![ftms::SERVICE.to_string()],
+            characteristics,
+            rssi: Some(-58),
+            behavior: FakeBehavior::Trainer {
+                feature: feature_bytes(0x0000_4482, 0x0000_200C),
+                control_point,
+            },
+        }
+    }
+
+    impl FakeRadio {
+        /// A scripted radio over the given peripheral scripts.
+        pub fn scripted(devices: Vec<FakePeripheralScript>) -> Self {
+            Self {
+                state: Arc::new(Mutex::new(FakeState {
+                    devices,
+                    links: HashMap::new(),
+                    writes: Vec::new(),
+                    events: VecDeque::new(),
+                    adapters: 1,
+                })),
+            }
+        }
+
+        /// A scripted radio with no Bluetooth adapter at all (the
+        /// `Unavailable("no Bluetooth adapter")` path).
+        pub fn without_adapter() -> Self {
+            let radio = Self::scripted(Vec::new());
+            radio.state.lock().expect("fake radio").adapters = 0;
+            radio
+        }
+
+        /// The trainer fixture of `trainer_port_contract`: one controllable
+        /// FTMS trainer with Control Point.
+        pub fn trainer() -> Self {
+            Self::scripted(vec![trainer_script(true)])
+        }
+
+        /// The fixture of `sensor_port_contract`: the trainer plus a heart
+        /// rate strap, a cycling power meter and a speed and cadence sensor
+        /// (DEV-02).
+        pub fn with_sensors() -> Self {
+            Self::scripted(vec![
+                trainer_script(true),
+                FakePeripheralScript {
+                    id: "ble-fake-hr".into(),
+                    name: "Fake Heart Rate".into(),
+                    services: vec![sensor::HEART_RATE_SERVICE.to_string()],
+                    characteristics: vec![characteristic(
+                        sensor::HEART_RATE_MEASUREMENT,
+                        Vec::new(),
+                    )],
+                    rssi: Some(-61),
+                    behavior: FakeBehavior::HeartRate { bpm: 152 },
+                },
+                FakePeripheralScript {
+                    id: "ble-fake-power".into(),
+                    name: "Fake Power".into(),
+                    services: vec![sensor::CYCLING_POWER_SERVICE.to_string()],
+                    characteristics: vec![characteristic(
+                        sensor::CYCLING_POWER_MEASUREMENT,
+                        Vec::new(),
+                    )],
+                    rssi: Some(-63),
+                    behavior: FakeBehavior::CyclingPower { watts: 240 },
+                },
+                FakePeripheralScript {
+                    id: "ble-fake-csc".into(),
+                    name: "Fake Speed & Cadence".into(),
+                    services: vec![sensor::CSC_SERVICE.to_string()],
+                    characteristics: vec![characteristic(sensor::CSC_MEASUREMENT, Vec::new())],
+                    rssi: Some(-66),
+                    behavior: FakeBehavior::SpeedCadence {
+                        cadence_rpm: 90,
+                        speed_kmh: 34,
+                    },
+                },
+            ])
+        }
+
+        /// The fixture of `read_only_trainer_contract`: FTMS without Control
+        /// Point (DEV-01).
+        pub fn read_only_trainer() -> Self {
+            Self::scripted(vec![trainer_script(false)])
+        }
+
+        /// A handle for the test to inject events and read what was recorded.
+        pub fn handle(&self) -> FakeRadioHandle {
+            FakeRadioHandle {
+                state: Arc::clone(&self.state),
+            }
+        }
+    }
+
+    impl FakePeripheralScript {
+        fn measurement_characteristic(&self) -> Option<&str> {
+            match self.behavior {
+                FakeBehavior::Trainer { .. } => Some(ftms::INDOOR_BIKE_DATA),
+                FakeBehavior::HeartRate { .. } => Some(sensor::HEART_RATE_MEASUREMENT),
+                FakeBehavior::CyclingPower { .. } => Some(sensor::CYCLING_POWER_MEASUREMENT),
+                FakeBehavior::SpeedCadence { .. } => Some(sensor::CSC_MEASUREMENT),
+            }
+        }
+
+        fn has_characteristic(&self, uuid: &str) -> bool {
+            self.characteristics
+                .iter()
+                .any(|characteristic| characteristic.uuid == uuid)
+        }
+
+        /// One scripted notification payload, advancing the link's counters.
+        fn notification(&self, link: &mut FakeLink) -> Vec<u8> {
+            match self.behavior {
+                FakeBehavior::Trainer { .. } => indoor_bike_data(link.target_watts, 90),
+                FakeBehavior::HeartRate { bpm } => vec![0x00, bpm],
+                FakeBehavior::CyclingPower { watts } => {
+                    let mut value = vec![0x00, 0x00];
+                    value.extend_from_slice(&(watts as i16).to_le_bytes());
+                    value
+                }
+                FakeBehavior::SpeedCadence {
+                    cadence_rpm,
+                    speed_kmh,
+                } => {
+                    // One crank revolution per frame, event time in 1/1024 s
+                    // chosen so the derived value is the scripted one.
+                    let crank_step = ((1024u32 * 60) / u32::from(cadence_rpm.max(1))).max(1) as u16;
+                    let circumference = u32::from(sensor::DEFAULT_WHEEL_CIRCUMFERENCE_MM);
+                    let wheel_step = ((circumference * 1024 * 9)
+                        / (2500 * u32::from(speed_kmh.max(1))))
+                    .max(1) as u16;
+                    link.crank_revs = link.crank_revs.wrapping_add(1);
+                    link.crank_time = link.crank_time.wrapping_add(crank_step);
+                    link.wheel_revs = link.wheel_revs.wrapping_add(1);
+                    link.wheel_time = link.wheel_time.wrapping_add(wheel_step);
+                    let mut value = vec![0x03];
+                    value.extend_from_slice(&link.wheel_revs.to_le_bytes());
+                    value.extend_from_slice(&link.wheel_time.to_le_bytes());
+                    value.extend_from_slice(&link.crank_revs.to_le_bytes());
+                    value.extend_from_slice(&link.crank_time.to_le_bytes());
+                    value
+                }
+            }
+        }
+    }
+
+    /// One Indoor Bike Data notification: flags (cadence, power), speed
+    /// present because bit 0 is clear, cadence in 0.5 rpm units, power in W.
+    fn indoor_bike_data(power_w: u16, cadence_rpm: u8) -> Vec<u8> {
+        let flags: u16 = 0x0044;
+        let mut value = flags.to_le_bytes().to_vec();
+        value.extend_from_slice(&0u16.to_le_bytes());
+        value.extend_from_slice(&(u16::from(cadence_rpm) * 2).to_le_bytes());
+        value.extend_from_slice(&(power_w as i16).to_le_bytes());
+        value
+    }
+
+    fn next_scripted_event(state: &mut FakeState) -> Option<RadioEvent> {
+        if let Some(event) = state.events.pop_front() {
+            return Some(event);
+        }
+        // Deliver in rounds: every active link's count rises one at a time.
+        let mut best: Option<usize> = None;
+        for (index, device) in state.devices.iter().enumerate() {
+            let Some(link) = state.links.get(&device.id) else {
+                continue;
+            };
+            if !link.connected {
+                continue;
+            }
+            let Some(measurement) = device.measurement_characteristic() else {
+                continue;
+            };
+            if !link.subscribed.contains(measurement) {
+                continue;
+            }
+            let better = match best {
+                None => true,
+                Some(current) => {
+                    link.emitted
+                        < state
+                            .links
+                            .get(&state.devices[current].id)
+                            .map_or(usize::MAX, |l| l.emitted)
+                }
+            };
+            if better {
+                best = Some(index);
+            }
+        }
+        let index = best?;
+        let device = &state.devices[index];
+        let measurement = device.measurement_characteristic()?.to_string();
+        let id = device.id.clone();
+        let link = state.links.get_mut(&id)?;
+        link.emitted += 1;
+        let value = device.notification(link);
+        Some(RadioEvent::Notification {
+            device: id,
+            characteristic: measurement,
+            value,
+        })
+    }
+
+    fn ready<'a, T: Send + 'a>(value: Result<T, PortError>) -> RadioFuture<'a, T> {
+        Box::pin(std::future::ready(value))
+    }
+
+    impl Radio for FakeRadio {
+        fn adapters(&self) -> RadioFuture<'_, usize> {
+            ready(Ok(self.state.lock().expect("fake radio").adapters))
+        }
+
+        fn start_scan(&self) -> RadioFuture<'_, ()> {
+            ready(Ok(()))
+        }
+
+        fn stop_scan(&self) -> RadioFuture<'_, ()> {
+            ready(Ok(()))
+        }
+
+        fn peripherals(&self) -> RadioFuture<'_, Vec<RadioPeripheral>> {
+            let listed = self
+                .state
+                .lock()
+                .expect("fake radio")
+                .devices
+                .iter()
+                .map(|device| RadioPeripheral {
+                    id: device.id.clone(),
+                    name: Some(device.name.clone()),
+                    services: device.services.clone(),
+                    characteristics: device
+                        .characteristics
+                        .iter()
+                        .map(|characteristic| characteristic.uuid.clone())
+                        .collect(),
+                    rssi: device.rssi,
+                })
+                .collect();
+            ready(Ok(listed))
+        }
+
+        fn connect<'a>(&'a self, device: &'a str) -> RadioFuture<'a, ()> {
+            let mut state = self.state.lock().expect("fake radio");
+            if state.device(device).is_none() {
+                return ready(Err(PortError::NotFound(device.to_string())));
+            }
+            let previous = state
+                .links
+                .get(device)
+                .map(|link| link.connect_count)
+                .unwrap_or(0);
+            let mut link = FakeLink::new();
+            link.connected = true;
+            link.connect_count = previous + 1;
+            state.links.insert(device.to_string(), link);
+            ready(Ok(()))
+        }
+
+        fn disconnect<'a>(&'a self, device: &'a str) -> RadioFuture<'a, ()> {
+            let mut state = self.state.lock().expect("fake radio");
+            if let Some(link) = state.links.get_mut(device) {
+                link.connected = false;
+                link.subscribed.clear();
+            }
+            ready(Ok(()))
+        }
+
+        fn discover_characteristics<'a>(&'a self, device: &'a str) -> RadioFuture<'a, Vec<String>> {
+            let state = self.state.lock().expect("fake radio");
+            let Some(script) = state.device(device) else {
+                return ready(Err(PortError::NotFound(device.to_string())));
+            };
+            let connected = state
+                .links
+                .get(device)
+                .map(|link| link.connected)
+                .unwrap_or(false);
+            if !connected {
+                return ready(Err(PortError::Disconnected(format!(
+                    "{device} not connected"
+                ))));
+            }
+            ready(Ok(script
+                .characteristics
+                .iter()
+                .map(|characteristic| characteristic.uuid.clone())
+                .collect()))
+        }
+
+        fn read<'a>(
+            &'a self,
+            device: &'a str,
+            characteristic: &'a str,
+        ) -> RadioFuture<'a, Vec<u8>> {
+            let state = self.state.lock().expect("fake radio");
+            let Some(script) = state.device(device) else {
+                return ready(Err(PortError::NotFound(device.to_string())));
+            };
+            match script
+                .characteristics
+                .iter()
+                .find(|found| found.uuid == characteristic)
+            {
+                Some(found) => ready(Ok(found.value.clone())),
+                None => ready(Err(PortError::Unsupported("characteristic not found"))),
+            }
+        }
+
+        fn subscribe<'a>(
+            &'a self,
+            device: &'a str,
+            characteristic: &'a str,
+        ) -> RadioFuture<'a, ()> {
+            let mut state = self.state.lock().expect("fake radio");
+            let Some(script) = state.device(device) else {
+                return ready(Err(PortError::NotFound(device.to_string())));
+            };
+            if !script.has_characteristic(characteristic) {
+                return ready(Err(PortError::Unsupported("characteristic not found")));
+            }
+            let Some(link) = state.links.get_mut(device) else {
+                return ready(Err(PortError::Disconnected(format!(
+                    "{device} not connected"
+                ))));
+            };
+            if !link.connected {
+                return ready(Err(PortError::Disconnected(format!(
+                    "{device} not connected"
+                ))));
+            }
+            link.subscribed.insert(characteristic.to_string());
+            ready(Ok(()))
+        }
+
+        fn write<'a>(
+            &'a self,
+            device: &'a str,
+            characteristic: &'a str,
+            value: &'a [u8],
+        ) -> RadioFuture<'a, ()> {
+            let mut state = self.state.lock().expect("fake radio");
+            let Some(script) = state.device(device) else {
+                return ready(Err(PortError::NotFound(device.to_string())));
+            };
+            if !script.has_characteristic(characteristic) {
+                return ready(Err(PortError::Unsupported("characteristic not found")));
+            }
+            let connected = state
+                .links
+                .get(device)
+                .map(|link| link.connected)
+                .unwrap_or(false);
+            if !connected {
+                return ready(Err(PortError::Disconnected(format!(
+                    "{device} not connected"
+                ))));
+            }
+            state.writes.push(FakeWrite {
+                device: device.to_string(),
+                characteristic: characteristic.to_string(),
+                value: value.to_vec(),
+            });
+            if characteristic == ftms::CONTROL_POINT {
+                if let Some(link) = state.links.get_mut(device) {
+                    if value.first() == Some(&ftms::OP_SET_TARGET_POWER) && value.len() >= 3 {
+                        let watts = i16::from_le_bytes([value[1], value[2]]).max(0) as u16;
+                        link.target_watts = watts;
+                    }
+                }
+            }
+            ready(Ok(()))
+        }
+
+        fn next_event(&self) -> RadioFuture<'_, RadioEvent> {
+            let next = next_scripted_event(&mut self.state.lock().expect("fake radio"));
+            match next {
+                Some(event) => ready(Ok(event)),
+                None => Box::pin(std::future::pending()),
+            }
+        }
+    }
+}
