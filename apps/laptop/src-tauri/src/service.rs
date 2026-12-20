@@ -272,18 +272,14 @@ impl ShellInner {
             .collect()
     }
 
-    /// The shared devices read (BE-48, RC-08): the registry rows with kind and
+    /// The shared devices read (BE-48, BE-50, RC-08): the `sb-app`
+    /// [`sb_app::DevicesState`] use case — the registry rows with kind and
     /// signal word, the four fixed priority rows, the four resolved-source
-    /// rows and the host capability probe's answer read per call.
+    /// rows and the host capability probe's answer read per call — mapped onto
+    /// the wire by `sb-ipc`.
     fn devices_dto(&self) -> DevicesDto {
-        let resolved = self.host.resolved_sources();
-        devices_dto(
-            &self.runtime.probe.host_capabilities(),
-            std::env::consts::OS,
-            self.host.devices(),
-            self.host.source_priority(),
-            &resolved,
-        )
+        let state = self.host.devices_state(self.runtime.probe.as_ref());
+        devices_dto(&state, std::env::consts::OS)
     }
 
     fn pre_ride_dto(&self, view: &PreRideView) -> PreRideDto {
@@ -1062,6 +1058,19 @@ impl Shell {
         drop(inner);
         self.publish(snapshot);
         Ok(dto)
+    }
+
+    /// `devices_state` (BE-50, DEV-04, A-BLE-5, UI-34's `L08 Devices`): the
+    /// one rebuilt devices read — the host capability probe's answer read per
+    /// call, one row per registry entry (role, state, capability flags,
+    /// `missingCharacteristics`, `readOnlyReason`, kind and signal word), the
+    /// four stored priority rows in the fixed order power, cadence,
+    /// heartRate, speed and the four resolved-source rows (`deviceId: null`
+    /// where nothing ready supplies the metric). A pure read: nothing connects,
+    /// writes or moves, and a running ride is untouched.
+    pub fn devices_state(&self) -> DevicesDto {
+        let inner = self.lock();
+        inner.devices_dto()
     }
 
     /// `forget_device` (BE-49, DEV-11, DEV-04, DEV-05): forget the named
