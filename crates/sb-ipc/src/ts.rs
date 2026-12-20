@@ -22,6 +22,7 @@ use crate::{
     SummaryIntervalDto, SweetSpotDto, SyncStateDto, TargetDto, TargetValueDto, WorkoutLibraryDto,
     WorkoutProfileDto, WorkoutSummaryDto, ZoneShareDto,
 };
+use crate::{ConnectionLogExportDto, ConnectionLogPreviewDto};
 use crate::{
     DeleteRideResultDto, DuplicateCandidateDto, ExportFormatDto, ExportPreviewDto, ExportResultDto,
     HrZoneTimeDto, MergeResultDto, MergeRidesDto, RetentionPolicyDto, RetentionPreviewDto,
@@ -107,6 +108,8 @@ pub fn typescript() -> String {
         MetricPriorityDto::decl(&cfg),
         ResolvedSourceDto::decl(&cfg),
         DevicesDto::decl(&cfg),
+        ConnectionLogPreviewDto::decl(&cfg),
+        ConnectionLogExportDto::decl(&cfg),
     ];
     let mut out = String::from(HEADER);
     out.push('\n');
