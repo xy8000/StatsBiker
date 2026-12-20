@@ -1607,19 +1607,26 @@ export class ScreenWorkout extends SbElement {
       primaryDisabled: resuming
     });
 
-    // The frozen figure is the DTO's elapsedMs — the core freezes the clock
-    // on pause and through the lead-in; the screen owns no timer of its own
-    // and hands the shared <sb-lead-in-countdown> the DTO-driven values (the
-    // resuming state lights `seconds` of the five segments, the paused state
-    // hides the track with seconds = 0).
+    // The frozen time is the DTO's elapsedMs — the core freezes the clock on
+    // pause and through the lead-in; the screen owns no timer of its own and
+    // hands the shared <sb-lead-in-countdown> the DTO-driven values.
+    //
+    // Resuming (LIVE-12 lead-in, v0.1.8 operator report 2026-12-20: "mir
+    // fehlt nur die Zahl 5-4-3-2-1, so wie vorher"): the big 44/600 figure is
+    // the remaining seconds 5 … 1 from the core's `leadInRemainingMs` (one
+    // number per second, the same figure the free-ride start shows), the
+    // frozen ELAPSED time moves into the caption line (`ELAPSED 37:30`) and
+    // `seconds` of the five segments stay lit. Paused (no lead-in) keeps the
+    // frozen time as the big figure and hides the track (seconds = 0).
     const elapsedMs = dto?.elapsedMs;
-    const figure =
+    const elapsedFigure =
       typeof elapsedMs === "number" && Number.isFinite(elapsedMs)
         ? formatDuration(elapsedMs)
         : t("common.notAvailable");
+    const elapsedCaption = t("screens.workout.elapsed");
     parts.countdown.applyProps({
-      caption: t("screens.workout.elapsed"),
-      figure,
+      caption: resuming ? `${elapsedCaption} ${elapsedFigure}` : elapsedCaption,
+      figure: resuming ? String(seconds) : elapsedFigure,
       context: pauseContext(dto),
       seconds: resuming ? seconds : 0
     });

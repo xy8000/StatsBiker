@@ -94,7 +94,13 @@ test("the resuming card shows the disabled lead-in slot and the 3-of-5 track ins
   await openPausedFixture(page, RESUMING_FIXTURE);
 
   await expect(page.locator(".sb-dialog-form__title")).toHaveText("Paused");
-  await expect(page.locator(".sb-lead-in-countdown__figure")).toHaveText("37:30");
+  // The resuming card's big figure is the remaining lead-in seconds (the
+  // fixture sits at 3000 ms = 3); the frozen ELAPSED time moves to the caption.
+  await expect(page.locator(".sb-lead-in-countdown__caption")).toHaveText("ELAPSED 37:30");
+  await expect(page.locator(".sb-lead-in-countdown__figure")).toHaveText("3");
+  await expect(page.locator(".sb-lead-in-countdown__context")).toHaveText(
+    "10 min at 90 % · interval 6 of 7"
+  );
 
   const primary = page.locator(".sb-screen-workout__dialog sb-button-primary");
   await expect(primary).toHaveText("Resuming in 3");

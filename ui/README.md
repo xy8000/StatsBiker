@@ -894,7 +894,7 @@ NFR-63) and the contract component **`ScaleStepper`** (`cmp / scale-stepper`,
 | control band | `scalePercent`, `canScaleUp`, `canScaleDown`, `targetW`, `writtenTargetW`, `enforcing`, `paused` | the `ScaleStepper` (`− 100 % +` — no `SCALE` word since v0.1.6, operator report 2026-12-20) with the target readout beside it — `TARGET · ENFORCED IN ERG` / `TARGET · NOT ENFORCED` over `203 W` 24/600; while paused `TARGET · 20 % HOLD` over `writtenTargetW` (DSN-14). Detached on a free ride (WKT-29: no plan, no target, no scale) |
 | action bar | — | `<sb-bottom-bar-two-action>`: `Next` (secondary 132) \| `Pause` (primary 200) at the bottom edge (frame 0, 756 · 390 × 88). Forward only — **no `Previous` anywhere** (WKT-12, NFR-30). A free ride hides `Next` and carries `Pause` only (the `07` frame) |
 | paused (DSN-14) | `paused`, `elapsedMs`, `blockIndex`, `blockCount`, `plan.blocks` | a `DialogForm` over a full-frame scrim: title `Paused`, the frozen `ELAPSED` 44/600 figure from `elapsedMs` (the core freezes the clock; the screen owns no timer), the one 13/400 context line (`<block> · interval n of m`; `Free ride · Manual resistance` on a free ride), `End workout` (secondary, warning tone) and `Continue` (primary). Close hidden; `End workout` emits one routed `sb-action { name: "end", route: "summary" }` — one tap, no confirmation |
-| resuming (DSN-14) | `inLeadIn`, `live.leadInRemainingMs` | the same frozen card with the five-segment lead-in track (`n` of 5 lit, `Resuming in 5 … 1`) and ONE full-width disabled primary slot `Resuming in n` — no secondary, no close, **no cancel control**; the elapsed figure stays frozen for the whole lead-in (LIVE-12) |
+| resuming (DSN-14) | `inLeadIn`, `live.leadInRemainingMs` | the same card with the big 44/600 figure now the remaining lead-in seconds `5 … 1` from the core's `leadInRemainingMs` (one number per second, no UI timer — v0.1.8), the frozen `ELAPSED` time moved into the caption line (`ELAPSED 37:30`), the 13/400 context line, the five-segment lead-in track (`n` of 5 lit) and ONE full-width disabled primary slot `Resuming in n` — no secondary, no close, **no cancel control** (LIVE-12) |
 | free ride (WKT-26) | `live.freeRide`, `elapsedMs`, `live.resistanceLevel` | greyed gauge, no progress bar (detached), no control band, no overview; the two remaining-time rows become `ELAPSED` and `RESISTANCE` (manual SIM resistance, `N.A.` when null); header `Free ride` / `Manual resistance`; switch shows SIM; bar `Pause` only |
 
 **`ScaleStepper`** (`cmp / scale-stepper`, 190 × 56, `State = default | at min
@@ -3181,3 +3181,27 @@ benannt; aktives Segment ohne Request), `ui/src/screens/Workout.test.ts`
 stehende Notice und gibt zurück), `apps/laptop/src-tauri/tests/control_mode_service.rs`
 (geplanter ERG→SIM→ERG-Roundtrip und Free Ride SIM→ERG→SIM→ERG mit manuellem
 Ziel 250 W).
+
+## Bugfix v0.1.8: Pause → Continue — Countdown-Zahl 5-4-3-2-1 groß
+
+Operator report 2026-12-20 (voice message, 03:56, v0.1.8): *„Bei Pause und
+Continue ist mir noch aufgefallen, dass du da wieder einen anderen [Stil]
+verwendest für die Zeit für den Countdown, der ist aber ok — mir fehlt nur die
+Zahl 5-4-3-2-1, so wie vorher, das hat mir sehr gut gefallen.“*
+
+The resuming card (5 s lead-in after `Continue`) reuses the one shared
+`<sb-lead-in-countdown>` (DTO-driven mode, no UI timer) with three values
+changed in `renderPauseCard`:
+
+| Piece | Change |
+|---|---|
+| `ui/src/screens/Workout.ts` — `renderPauseCard` | Resuming: the big 44/600 figure is `String(resumeSeconds(live))` — the remaining seconds `5`, `4`, `3`, `2`, `1` from the core's `leadInRemainingMs`, the same figure the free-ride start shows. The frozen `ELAPSED` time stays visible in the caption line (`ELAPSED 37:30`). `seconds` keeps lighting `n` of the 5 track segments; the one disabled primary slot stays `Resuming in n`. Paused (no lead-in) is unchanged: caption `ELAPSED`, big frozen figure, no track, `Continue` / `End workout`. |
+| `ui/src/screens/Workout.test.ts` | Resuming asserts the figure 5 … 1 as the core's `leadInRemainingMs` moves, the caption `ELAPSED 37:30`, the lit segments and the disabled slot; fallbacks (missing live readout → 5, missing elapsed clock → `ELAPSED N.A.`); paused unchanged. |
+| `ui/e2e/workout-paused.spec.ts` | Resuming fixture (3000 ms): caption `ELAPSED 37:30`, figure `3`, context line, 3-of-5 track, `Resuming in 3` slot, six-width gate. |
+| `docs/requirements.md` + `docs/openproject/work-packages.csv` | Eighth-pass revision note; `LIVE-12` amended (resuming card shows the remaining seconds large, frozen time in the caption; paused card unchanged). Regenerated with `scripts/export-openproject.py`. |
+
+Recorded conflict: the frozen Penpot master `docs/penpot/dsn-14-paused.md`
+draws `ELAPSED` over `37:30` on the Resuming frame as well (only the button
+row changes). The operator report asks for the big `5 … 1` figure there, so the
+resuming card now shows the count figure and moves the frozen time into the
+caption; the paused frame keeps the master's `ELAPSED` / `37:30` exactly.
