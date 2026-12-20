@@ -70,6 +70,15 @@ pub fn forget_device(
     state.0.forget_device(&device_id)
 }
 
+/// The devices read (BE-50, DEV-04, A-BLE-5): one rebuilt [`DevicesDto`] of
+/// the whole device surface — probe answer, registry rows, the four fixed
+/// priority rows and the four resolved-source rows. Takes no arguments
+/// (`devices_state {}`); the screen keeps no device state of its own.
+#[tauri::command]
+pub fn devices_state(state: State<'_, AppState>) -> DevicesDto {
+    state.0.devices_state()
+}
+
 #[tauri::command]
 pub fn home_state(state: State<'_, AppState>) -> Result<HomeDto, ErrorDto> {
     state.0.home_state()

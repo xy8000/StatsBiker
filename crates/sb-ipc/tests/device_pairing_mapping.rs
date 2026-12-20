@@ -3,12 +3,13 @@
 //! builder (registry entries with kind and signal word, the four fixed
 //! priority rows, the four resolved-source rows and the probe answer).
 
-use sb_app::{Capabilities, DeviceKind, DeviceRegistry, HostCapabilities, ResolvedSources};
+use sb_app::{Capabilities, DeviceKind, DeviceRegistry, DevicesState, HostCapabilities};
 use sb_domain::{DeviceId, DeviceRole, SourcePriority};
 use sb_ipc::{
     CapabilitiesDto, DeviceRowDto, DevicesDto, DiscoveredDeviceDto, MetricPriorityDto,
     ResolvedSourceDto, ScanResultDto, devices_dto, discovered_device_dto, scan_result_dto,
 };
+use sb_testkit::FakeProbe;
 
 fn controllable() -> Capabilities {
     Capabilities {
@@ -123,18 +124,13 @@ fn devices_dto_builds_rows_priorities_resolved_and_the_probe_answer() {
             vec![DeviceId::new("ble:00:00:00:00:00:01")],
         )
         .expect("an unknown id stays listed");
-    let resolved = ResolvedSources::resolve(&registry, &priority);
+    let probe = FakeProbe::new(HostCapabilities {
+        ble: true,
+        ant: false,
+    });
+    let state = DevicesState::read(&probe, &registry, &priority);
 
-    let dto: DevicesDto = devices_dto(
-        &HostCapabilities {
-            ble: true,
-            ant: false,
-        },
-        "linux",
-        &registry,
-        &priority,
-        &resolved,
-    );
+    let dto: DevicesDto = devices_dto(&state, "linux");
 
     assert_eq!(
         dto.capabilities,
@@ -221,17 +217,12 @@ fn a_device_without_a_scan_reading_has_the_unknown_signal_word() {
         None,
     );
     let priority = SourcePriority::new();
-    let resolved = ResolvedSources::resolve(&registry, &priority);
-    let dto = devices_dto(
-        &HostCapabilities {
-            ble: false,
-            ant: false,
-        },
-        "macos",
-        &registry,
-        &priority,
-        &resolved,
-    );
+    let probe = FakeProbe::new(HostCapabilities {
+        ble: false,
+        ant: false,
+    });
+    let state = DevicesState::read(&probe, &registry, &priority);
+    let dto = devices_dto(&state, "macos");
     assert_eq!(dto.devices[0].signal, "unknown");
     assert_eq!(dto.devices[0].kind, "trainer");
     assert!(!dto.capabilities.ble);

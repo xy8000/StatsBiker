@@ -2564,27 +2564,23 @@ pub fn scan_result_dto(devices: &[sb_app::DiscoveredDevice]) -> ScanResultDto {
     }
 }
 
-/// The shared `DevicesDto` builder (BE-48, RC-08): one [`DeviceRowDto`] per
-/// registry entry with its kind word and signal word (`sb_domain::signal_word`,
-/// never a dBm number), the four priority rows in the fixed metric order
-/// `power`, `cadence`, `heartRate`, `speed`, the four resolved-source rows in
-/// the same order (`deviceId`/`deviceName` null where nothing ready supplies
-/// the metric) and the host capability probe's answer read per call.
-pub fn devices_dto(
-    host: &sb_app::HostCapabilities,
-    platform: &str,
-    registry: &sb_app::DeviceRegistry,
-    priority: &sb_domain::SourcePriority,
-    resolved: &sb_app::ResolvedSources,
-) -> DevicesDto {
+/// The shared `DevicesDto` mapper (BE-48, BE-50, RC-08): the `sb-app`
+/// [`sb_app::DevicesState`] read (one entry per registry entry with its kind
+/// word and signal word from `sb_domain::signal_word`, never a dBm number; the
+/// four priority rows in the fixed metric order `power`, `cadence`,
+/// `heartRate`, `speed`; the four resolved-source rows in the same order with
+/// `deviceId`/`deviceName` null where nothing ready supplies the metric; and
+/// the host capability probe's answer read per call) projected onto the wire.
+/// The platform word is the shell's `std::env::consts::OS`.
+pub fn devices_dto(state: &sb_app::DevicesState, platform: &str) -> DevicesDto {
     DevicesDto {
         capabilities: CapabilitiesDto {
-            ble: host.ble,
-            ant: host.ant,
+            ble: state.capabilities.ble,
+            ant: state.capabilities.ant,
             platform: platform.to_owned(),
         },
-        devices: registry
-            .entries()
+        devices: state
+            .devices
             .iter()
             .map(|entry| DeviceRowDto {
                 line: device_entry_line(entry),
@@ -2592,30 +2588,25 @@ pub fn devices_dto(
                 signal: sb_domain::signal_word(entry.rssi).word(),
             })
             .collect(),
-        priorities: sb_domain::Metric::ALL
+        priorities: state
+            .priorities
             .iter()
-            .map(|metric| MetricPriorityDto {
-                metric: metric.word(),
-                device_ids: priority
-                    .order(*metric)
+            .map(|row| MetricPriorityDto {
+                metric: row.metric.word(),
+                device_ids: row
+                    .device_ids
                     .iter()
                     .map(|id| id.as_str().to_owned())
                     .collect(),
             })
             .collect(),
-        resolved: sb_domain::Metric::ALL
+        resolved: state
+            .resolved
             .iter()
-            .map(|metric| {
-                let device_id = resolved.get(*metric).cloned();
-                let device_name = device_id
-                    .as_ref()
-                    .and_then(|id| registry.get(id))
-                    .map(|entry| entry.name.clone());
-                ResolvedSourceDto {
-                    metric: metric.word(),
-                    device_id: device_id.map(|id| id.as_str().to_owned()),
-                    device_name,
-                }
+            .map(|row| ResolvedSourceDto {
+                metric: row.metric.word(),
+                device_id: row.device_id.as_ref().map(|id| id.as_str().to_owned()),
+                device_name: row.device_name.clone(),
             })
             .collect(),
     }

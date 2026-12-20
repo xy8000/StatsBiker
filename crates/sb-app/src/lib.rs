@@ -28,6 +28,7 @@ pub mod detail;
 pub mod device_forgetting;
 pub mod device_pairing;
 pub mod devices;
+pub mod devices_state;
 pub mod duplicates;
 pub mod error;
 pub mod export;
@@ -50,6 +51,7 @@ pub use device_pairing::DiscoveredDevice;
 pub use devices::{
     DeviceEntry, DeviceRegistry, DeviceTransition, NO_DEVICE_REASON, ResolvedSources,
 };
+pub use devices_state::{DevicesState, MetricPriorityRow, ResolvedSourceRow};
 pub use duplicates::{duplicate_candidates, merge_rides};
 pub use error::AppError;
 pub use export::{
