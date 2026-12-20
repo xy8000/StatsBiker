@@ -72,6 +72,17 @@ impl RememberedDevicesPort for SqliteStore {
         tx.commit().map_err(db_error)?;
         Ok(())
     }
+
+    fn forget_device(&mut self, id: &DeviceId) -> Result<(), PortError> {
+        let tx = self.conn_mut().transaction().map_err(db_error)?;
+        tx.execute(
+            "DELETE FROM remembered_devices WHERE device_id = ?1",
+            params![id.as_str()],
+        )
+        .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
+        Ok(())
+    }
 }
 
 fn corrupt(column: &str, value: String) -> PortError {

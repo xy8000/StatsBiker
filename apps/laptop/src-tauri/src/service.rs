@@ -1064,6 +1064,46 @@ impl Shell {
         Ok(dto)
     }
 
+    /// `forget_device` (BE-49, DEV-11, DEV-04, DEV-05): forget the named
+    /// paired device — disconnect it through the port first when it is
+    /// connected, take it out of the registry through the `closed` path, strip
+    /// its id from every metric's source priority (saved through
+    /// `SettingsPort`), drop its remembered row — and answer the rebuilt
+    /// [`DevicesDto`]. Forgetting the paired control trainer clears the
+    /// shell's paired trainer too; a running ride keeps its id and its record.
+    /// An unknown id is a non-retryable `ErrorDto` and changes nothing.
+    pub fn forget_device(&self, device_id: &str) -> Result<DevicesDto, ErrorDto> {
+        let mut inner = self.lock();
+        let id = DeviceId::new(device_id);
+        {
+            let ShellInner { runtime, host, .. } = &mut *inner;
+            host.forget_device(
+                runtime.trainer.as_mut(),
+                &mut runtime.log,
+                runtime.clock.as_ref(),
+                &id,
+            )
+            .map_err(|error| to_error(&error))?;
+        }
+        if inner
+            .paired
+            .as_ref()
+            .is_some_and(|paired| paired.device == id)
+        {
+            inner.paired = None;
+        }
+        inner.source_priority = inner.host.source_priority().clone();
+        let dto = inner.devices_dto();
+        let snapshot = {
+            let ShellInner { runtime, host, .. } = &mut *inner;
+            let mut ports = session_ports(runtime);
+            session_state(&host.snapshot(&mut ports))
+        };
+        drop(inner);
+        self.publish(snapshot);
+        Ok(dto)
+    }
+
     /// `connect_device` (DEV-02, DEV-05, BE-15): connect one more device — a
     /// sensor discovery found — beside the trainer. A running ride stays open
     /// with its id and its clock; the device enters the registry (`connecting`

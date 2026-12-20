@@ -1038,6 +1038,13 @@ impl SessionHost {
         self
     }
 
+    /// Replace the host's in-memory per-metric source priority without
+    /// recording a switch: the forget use case (DEV-11, BE-49) has already
+    /// stored the stripped priority and records its own source change.
+    pub(crate) fn apply_source_priority(&mut self, priority: SourcePriority) {
+        self.settings.source_priority = priority;
+    }
+
     /// The resolved source of every metric right now (DEV-04, BE-16): the
     /// highest-priority ready device that measures each metric, else the
     /// first ready source in registration order.
@@ -1089,8 +1096,9 @@ impl SessionHost {
 
     /// See [`Self::record_source_changes`], over the log and clock ports
     /// directly so a use case that holds no [`SessionPorts`] bundle (the
-    /// device pairing of BE-48) records the same intervention.
-    fn record_source_changes_with(
+    /// device pairing of BE-48, the forget use case of BE-49) records the
+    /// same intervention.
+    pub(crate) fn record_source_changes_with(
         &mut self,
         log: &mut dyn RideLogPort,
         clock: &dyn ClockPort,
@@ -1480,8 +1488,9 @@ impl SessionHost {
     }
 
     /// See [`Self::sync_connection_log`], over the log and clock ports
-    /// directly (BE-48 pairing holds its own ports, no [`SessionPorts`]).
-    fn sync_connection_log_with(
+    /// directly (BE-48 pairing and BE-49 forget hold their own ports, no
+    /// [`SessionPorts`]).
+    pub(crate) fn sync_connection_log_with(
         &mut self,
         log: &mut dyn RideLogPort,
         clock: &dyn ClockPort,

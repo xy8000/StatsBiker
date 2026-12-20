@@ -114,6 +114,20 @@ impl DeviceEntry {
     pub fn ready(&self) -> bool {
         self.state == DeviceState::Ready
     }
+
+    /// Whether the device holds a live link right now (BE-49): `connecting`,
+    /// `ready`, `degraded` or `reconnecting`. A forgotten device in one of
+    /// these states is disconnected through the port first; `idle`, `scanning`,
+    /// `lost` and `closed` have no link to drop.
+    pub fn connected(&self) -> bool {
+        matches!(
+            self.state,
+            DeviceState::Connecting
+                | DeviceState::Ready
+                | DeviceState::Degraded
+                | DeviceState::Reconnecting
+        )
+    }
 }
 
 /// The resolved source of every metric (DEV-04, BE-16): the device each
@@ -441,6 +455,21 @@ impl DeviceRegistry {
             });
         }
         Ok(&self.entries[index])
+    }
+
+    /// Forget one registered device (DEV-11, BE-49): move it to `closed`
+    /// through the DEV-05 state machine (every state reaches `closed`; the
+    /// accepted move stays in the transition log for the connection log), then
+    /// take the entry out of the registry so the devices read no longer lists
+    /// it. An unknown id is [`AppError::UnknownDevice`] and changes nothing.
+    pub fn forget(&mut self, id: &DeviceId, at_epoch_ms: i64) -> Result<DeviceEntry, AppError> {
+        self.transition(id, DeviceState::Closed, at_epoch_ms)?;
+        let index = self
+            .entries
+            .iter()
+            .position(|entry| &entry.id == id)
+            .expect("the entry exists after transition");
+        Ok(self.entries.remove(index))
     }
 
     /// Keep what a scan advertised for one peripheral (BE-46, BE-48): the name,
@@ -925,5 +954,107 @@ mod tests {
             DeviceRegistry::kind_for_role(DeviceRole::Speed),
             DeviceKind::SpeedCadence
         );
+    }
+
+    #[test]
+    fn forgetting_a_device_closes_it_through_the_machine_and_removes_the_entry() {
+        let mut registry = DeviceRegistry::new();
+        registry
+            .connected(
+                &id("kickr"),
+                "Wahoo Kickr",
+                &Capabilities {
+                    control: true,
+                    ..Capabilities::default()
+                },
+                1,
+            )
+            .unwrap();
+        registry
+            .connected(
+                &id("strap"),
+                "Garmin HR",
+                &Capabilities {
+                    heart_rate: true,
+                    ..Capabilities::default()
+                },
+                2,
+            )
+            .unwrap();
+
+        let removed = registry
+            .forget(&id("kickr"), 3)
+            .expect("the trainer is forgotten");
+        assert_eq!(removed.id, id("kickr"));
+        assert_eq!(
+            removed.state,
+            DeviceState::Closed,
+            "taken out through closed"
+        );
+        assert!(
+            registry.get(&id("kickr")).is_none(),
+            "gone from the devices read"
+        );
+        assert!(
+            registry.get(&id("strap")).is_some(),
+            "the other device stays"
+        );
+        let last = registry.transitions().last().expect("the close was logged");
+        assert_eq!(last.device, id("kickr"));
+        assert_eq!(last.from, DeviceState::Ready);
+        assert_eq!(last.to, DeviceState::Closed);
+        assert_eq!(last.at_epoch_ms, 3);
+
+        assert_eq!(
+            registry.forget(&id("ghost"), 4),
+            Err(AppError::UnknownDevice(id("ghost")))
+        );
+    }
+
+    #[test]
+    fn a_device_holds_a_live_link_only_in_a_connected_state() {
+        let mut registry = DeviceRegistry::new();
+        let caps = Capabilities {
+            control: true,
+            ..Capabilities::default()
+        };
+        let entry = registry
+            .connected(&id("kickr"), "Wahoo Kickr", &caps, 1)
+            .unwrap();
+        assert!(entry.connected(), "ready is connected");
+        assert!(
+            !DeviceEntry {
+                state: DeviceState::Idle,
+                ..entry.clone()
+            }
+            .connected()
+        );
+        assert!(
+            !DeviceEntry {
+                state: DeviceState::Lost,
+                ..entry.clone()
+            }
+            .connected()
+        );
+        assert!(
+            !DeviceEntry {
+                state: DeviceState::Closed,
+                ..entry.clone()
+            }
+            .connected()
+        );
+        for state in [
+            DeviceState::Connecting,
+            DeviceState::Degraded,
+            DeviceState::Reconnecting,
+        ] {
+            assert!(
+                DeviceEntry {
+                    state,
+                    ..entry.clone()
+                }
+                .connected()
+            );
+        }
     }
 }

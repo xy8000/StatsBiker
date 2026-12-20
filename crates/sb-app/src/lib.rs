@@ -25,6 +25,7 @@
 #![forbid(unsafe_code)]
 
 pub mod detail;
+pub mod device_forgetting;
 pub mod device_pairing;
 pub mod devices;
 pub mod duplicates;

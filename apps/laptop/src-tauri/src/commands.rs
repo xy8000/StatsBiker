@@ -57,6 +57,19 @@ pub fn pair_device(state: State<'_, AppState>, device_id: String) -> Result<Devi
     state.0.pair_device(&device_id)
 }
 
+/// Forget a paired device (BE-49, DEV-11): disconnects it first when it is
+/// connected, removes it from the registry, from every metric's source
+/// priority and from the remembered store, and answers the rebuilt
+/// [`DevicesDto`]. The JS payload is `{ deviceId }` (Tauri maps it to
+/// `device_id`); an unknown id is a non-retryable `ErrorDto`.
+#[tauri::command]
+pub fn forget_device(
+    state: State<'_, AppState>,
+    device_id: String,
+) -> Result<DevicesDto, ErrorDto> {
+    state.0.forget_device(&device_id)
+}
+
 #[tauri::command]
 pub fn home_state(state: State<'_, AppState>) -> Result<HomeDto, ErrorDto> {
     state.0.home_state()

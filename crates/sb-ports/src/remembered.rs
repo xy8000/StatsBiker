@@ -49,4 +49,10 @@ pub trait RememberedDevicesPort {
     /// place and keeps its order position; a new id is appended. An empty
     /// device id or name is refused and changes nothing.
     fn remember_device(&mut self, device: &RememberedDevice) -> Result<(), PortError>;
+
+    /// Remove one remembered device in one transaction and return only after
+    /// commit (DEV-11, BE-49, NFR-33). The other rows keep their
+    /// first-remembered order. Forgetting an id the store does not hold is a
+    /// no-op (`Ok(())`), so a second forget of the same device changes nothing.
+    fn forget_device(&mut self, id: &DeviceId) -> Result<(), PortError>;
 }

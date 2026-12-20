@@ -324,6 +324,10 @@ pub struct InMemoryLog {
     /// use case takes one store port that is both the ride log and the
     /// remembered store, as the SQLite store is. Defaults to empty.
     pub remembered: crate::remembered::InMemoryRememberedDevices,
+    /// The settings store in the same double (BE-49): the forget use case
+    /// takes one store that is the ride log, the remembered store and the
+    /// settings port together, as the SQLite store is. Defaults to fresh.
+    pub settings: crate::settings::InMemorySettings,
 }
 
 impl InMemoryLog {
@@ -600,6 +604,35 @@ impl RememberedDevicesPort for InMemoryLog {
 
     fn remember_device(&mut self, device: &RememberedDevice) -> Result<(), PortError> {
         self.remembered.remember_device(device)
+    }
+
+    fn forget_device(&mut self, id: &DeviceId) -> Result<(), PortError> {
+        self.remembered.forget_device(id)
+    }
+}
+
+impl sb_ports::SettingsPort for InMemoryLog {
+    fn load(&self) -> Result<sb_ports::AthleteSettings, PortError> {
+        self.settings.load()
+    }
+
+    fn save(
+        &mut self,
+        patch: &sb_ports::SettingsPatch,
+    ) -> Result<sb_ports::AthleteSettings, PortError> {
+        self.settings.save(patch)
+    }
+
+    fn load_source_priority(&self) -> Result<sb_domain::SourcePriority, PortError> {
+        self.settings.load_source_priority()
+    }
+
+    fn save_metric_priority(
+        &mut self,
+        metric: Metric,
+        order: &[DeviceId],
+    ) -> Result<sb_domain::SourcePriority, PortError> {
+        self.settings.save_metric_priority(metric, order)
     }
 }
 
