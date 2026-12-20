@@ -1,0 +1,66 @@
+/* <sb-screen-ride-start> — the Ride start screen (v0.1.6).
+ *
+ * Layout only: every colour, type step, radius and spacing comes from the
+ * token layer; the buttons, the phone header and the tab bar are the contract
+ * components (ButtonPrimary, ButtonSecondary, ScreenHeaderPhone, the
+ * non-contract <sb-tab-bar> shared with Home and History).
+ *
+ * Fluid width (NFR-63): the inset is the base theme's grid margin, never a
+ * typed page width, and the breakpoints live only in theme/base.css.
+ *
+ * [hidden] is honoured explicitly: the author display rules below would
+ * otherwise override the user-agent default for the hidden attribute.
+ */
+
+.sb-screen-ride-start {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  inline-size: 100%;
+  min-inline-size: 0;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-ride-start [hidden] {
+  display: none;
+}
+
+/* The header sits on the screen inset like the body below it. */
+.sb-screen-ride-start__header {
+  padding-block-start: var(--space-4);
+  padding-inline: var(--grid-margin);
+}
+
+.sb-screen-ride-start__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-block: var(--space-4) var(--space-6);
+  padding-inline: var(--grid-margin);
+}
+
+/* The two options stack full-width, the primary first, like 01 Home's
+ * entries: Choose workout (358 x 56) over Free ride (358 x 56). */
+.sb-screen-ride-start__actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.sb-screen-ride-start__actions > * {
+  inline-size: 100%;
+}
+
+/* Wide (≥ 1200 px): the LaptopShell is the chrome and the two actions sit in
+ * one narrow centred column under its header. */
+.sb-screen-ride-start[data-layout="wide"] .sb-screen-ride-start__body {
+  max-inline-size: 480px;
+  margin-inline: auto;
+  padding-block-start: var(--space-6);
+}
+
+/* Analysis density shrinks the shared button to 40 px; the NFR-63 floor is
+ * 44 px on every width (the same override the wide screens carry). */
+.sb-screen-ride-start[data-layout="wide"] .sb-screen-ride-start__actions > * {
+  min-block-size: var(--density-target-min);
+}

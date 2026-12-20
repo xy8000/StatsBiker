@@ -63,6 +63,7 @@ import * as ChooseWorkout from "./screens/ChooseWorkout";
 import * as History from "./screens/History";
 import * as Home from "./screens/Home";
 import * as PreRideCheck from "./screens/PreRideCheck";
+import * as RideStart from "./screens/RideStart";
 import type { RouteName, Screen, ScreenContext } from "./screens/screen";
 import * as Settings from "./screens/Settings";
 import * as Summary from "./screens/Summary";
@@ -85,7 +86,8 @@ export const ROUTE_TABLE: readonly {
   { name: "workout", back: "preRide" },
   { name: "summary", back: "home" },
   { name: "history", back: "home" },
-  { name: "settings", back: null }
+  { name: "settings", back: null },
+  { name: "rideStart", back: "home" }
 ];
 
 export const ROUTES: readonly RouteName[] = ROUTE_TABLE.map((spec) => spec.name);
@@ -98,7 +100,8 @@ export const SCREENS: Record<RouteName, Screen> = {
   workout: Workout,
   summary: Summary,
   history: History,
-  settings: Settings
+  settings: Settings,
+  rideStart: RideStart
 };
 
 /** The poll cadence on the workout route (NFR-09: ≤ 200 ms sample-to-screen). */
@@ -127,7 +130,8 @@ export const WIDE_ROUTES: readonly RouteName[] = [
   "workout",
   "summary",
   "history",
-  "settings"
+  "settings",
+  "rideStart"
 ];
 
 /**
@@ -153,7 +157,8 @@ const WIDE_NAV_BY_ROUTE: Partial<Record<RouteName, string>> = {
   workout: "ride",
   summary: "history",
   history: "history",
-  settings: "settings"
+  settings: "settings",
+  rideStart: "ride"
 };
 
 /**
@@ -168,7 +173,8 @@ const WIDE_TITLE_KEYS: Readonly<Record<RouteName, StringKey>> = {
   workout: "screens.workouts.title",
   summary: "screens.summary.title",
   history: "screens.history.title",
-  settings: "screens.settings.title"
+  settings: "screens.settings.title",
+  rideStart: "screens.rideStart.title"
 };
 
 /**
@@ -448,9 +454,9 @@ export class SbAppShell extends SbElement {
   /**
    * Route one NavRail / phone-tab-bar item (`sb-action { name: "nav", item }`,
    * UI-24): workouts → choose, history → history, settings → settings,
-   * home → home, ride → the active ride or the workout chooser. A tap on Ride
-   * never starts a ride: the only start is the GO confirmation on 02 Ready to
-   * ride.
+   * home → home, ride → the active ride or the ride-start screen. A tap on
+   * Ride never starts a ride; the ride-start screen lets the athlete choose
+   * workout or free ride.
    */
   private handleNavItem(item: string): void {
     switch (item) {
@@ -468,10 +474,12 @@ export class SbAppShell extends SbElement {
         return;
       case "ride":
         // The Ride slot (phone bar and rail): an active ride returns to the
-        // 04 Workout route; with no ride the chooser opens (L01 Workouts) —
-        // nothing starts here (operator report 2026-12-19: the tap started a
-        // free ride at once). The ride starts only on GO at 02 Ready to ride.
-        this.navigate(this.#rideActive ? "workout" : "choose");
+        // 04 Workout route; with no ride the ride-start screen opens (v0.1.6,
+        // operator report 2026-12-20: the tap landed on the library the
+        // athlete already saw) — `Choose workout` goes to the library, `Free
+        // ride` starts the free ride through the shell's command. Nothing
+        // starts here: a ride starts only from an explicit choice.
+        this.navigate(this.#rideActive ? "workout" : "rideStart");
         return;
       default:
         // `devices` has no v0.2 surface; an unknown item is inert.
@@ -1058,7 +1066,8 @@ export class SbAppShell extends SbElement {
     // The wide NavRail and the phone tab bar both emit `{ name: "nav", item }`:
     // UI-24 routes every item that has a v0.2 surface (workouts → choose,
     // history → history, settings → settings, ride → the active ride or the
-    // chooser, home → home); `devices` has no surface yet and stays inert.
+    // ride-start screen, home → home); `devices` has no surface yet and stays
+    // inert.
     if (name === NAV_RAIL_ACTION && typeof item === "string") {
       this.handleNavItem(item);
       return;

@@ -61,7 +61,7 @@ afterEach(() => {
 });
 
 describe("wide shell composition (UI-18)", () => {
-  it("declares the seven routes as the wide routes at the 1200 px query", () => {
+  it("declares the eight routes as the wide routes at the 1200 px query", () => {
     expect(WIDE_MEDIA_QUERY).toBe("(min-width: 1200px)");
     expect([...WIDE_ROUTES]).toEqual([
       "home",
@@ -70,7 +70,8 @@ describe("wide shell composition (UI-18)", () => {
       "workout",
       "summary",
       "history",
-      "settings"
+      "settings",
+      "rideStart"
     ]);
     // L03 Ride is full bleed: no nav rail, no ScreenHeader (UI-20).
     expect([...WIDE_FULL_BLEED_ROUTES]).toEqual(["workout"]);
@@ -328,15 +329,26 @@ describe("wide shell composition (UI-18)", () => {
     ).toBe("page");
     expect(shell.querySelector("sb-laptop-shell sb-screen-header h1")?.textContent).toBe("Settings");
 
-    // The Ride item never starts a ride: with no ride active it opens the
-    // library (L01 Workouts); the ride starts only on the GO confirmation at
-    // L02 Ready to ride.
+    // The Ride item never starts a ride (v0.1.6): with no ride active it opens
+    // the ride-start screen inside the LaptopShell with Ride active in the
+    // rail; Choose workout leads on to the library.
     click(shell.querySelector("sb-nav-rail .sb-nav-rail__button[data-item='ride']"));
     await flush();
     await flush();
+    expect(shell.route).toBe("rideStart");
+    expect(shell.querySelector("sb-laptop-shell sb-screen-ride-start")).not.toBeNull();
+    expect(shell.querySelector("sb-laptop-shell sb-screen-header h1")?.textContent).toBe("Ride");
+    expect(
+      shell.querySelector(".sb-nav-rail__button[data-item='ride']")?.getAttribute("aria-current")
+    ).toBe("page");
+    expect(shell.querySelector("sb-screen-workout")).toBeNull();
+    expect(shell.querySelector("sb-screen-ride-start sb-tab-bar")).toBeNull();
+    expect(shell.querySelector("sb-screen-ride-start sb-screen-header-phone")).toBeNull();
+
+    click(shell.querySelector(".sb-screen-ride-start__actions > sb-button-primary"));
+    await flush();
     expect(shell.route).toBe("choose");
     expect(shell.querySelector("sb-laptop-shell sb-screen-choose-workout")).not.toBeNull();
-    expect(shell.querySelector("sb-screen-workout")).toBeNull();
   });
 
   it("hands the nav action of the phone bar items to the same routes and keeps the active slot", async () => {
