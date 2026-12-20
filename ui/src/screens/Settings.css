@@ -139,8 +139,11 @@
 }
 
 /* The extra-content region (the zones cards' band lists); empty it collapses.
- * It takes the remaining card height so the lists of the equal-height zone
- * cards fill their card (no free space under the shorter list). */
+ * It takes the remaining card height so the equal-height zone card pair shares
+ * one height, but its lists never grow: the spare height stays under the last
+ * row inside the card (operator report 2026-12-20: the Power and Heart-rate
+ * zone rows keep the same 44 px row pitch, the shorter five-band list is not
+ * pulled apart). */
 .sb-settings-card__slot {
   display: flex;
   flex: 1 1 auto;
@@ -176,9 +179,12 @@
   min-inline-size: 0;
 }
 
+/* The list keeps its natural 5 x 44 px height: the equal-height card's spare
+ * height falls below the list, never between the rows (operator report
+ * 2026-12-20: same row pitch as the seven Power zones rows). */
 .sb-screen-settings__zone-list {
   display: flex;
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   flex-direction: column;
   margin: 0;
   padding: 0;
@@ -188,7 +194,7 @@
 
 .sb-screen-settings__zone-item {
   display: flex;
-  flex: 1 1 0;
+  flex: 0 0 auto;
   min-inline-size: 0;
   min-block-size: 44px;
 }
@@ -209,14 +215,16 @@
 /* ---- power zones: the seven ANA-11 zones, one under another ---------------- */
 
 /* The seven rows share one grid (a subgrid per row) so the `% FTP` and watt
- * columns line up across all zones; the rows stretch to fill the card's
- * equal-height slot (1fr tracks) with no free space under the list. */
+ * columns line up across all zones; every row is a fixed 44 px track (never
+ * a 1fr share of the card height) so the Power rows and the five Heart-rate
+ * rows keep the same row pitch and spare card height stays below the list
+ * (operator report 2026-12-20). */
 .sb-screen-settings__power-list {
   display: grid;
   grid-template-columns: 4px minmax(0, 1fr) auto auto;
-  grid-auto-rows: minmax(44px, 1fr);
+  grid-auto-rows: 44px;
   column-gap: var(--space-3);
-  flex: 1 1 auto;
+  flex: 0 0 auto;
   margin: 0;
   padding: 0;
   list-style: none;
