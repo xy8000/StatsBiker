@@ -249,22 +249,23 @@ fn athlete_settings_round_trips_measured_and_estimate_over_a_temp_store() {
             "every refused write left the stored max HR untouched"
         );
 
-        // save_settings still patches FTP/start scale only and keeps max HR.
+        // save_settings patches the FTP only and keeps max HR; the start
+        // scale is not a setting (2026-12-20): the check stays at 100 %.
         shell
             .choose_workout("starter-sweet-spot-3x20")
             .expect("the Sweet Spot starter is in the library");
         let pre_ride = shell
-            .save_settings(&SaveSettingsDto {
-                ftp_w: Some(225),
-                start_scale_percent: Some(110),
-            })
-            .expect("save_settings writes FTP and start scale");
+            .save_settings(&SaveSettingsDto { ftp_w: Some(225) })
+            .expect("save_settings writes the FTP");
         assert_eq!(pre_ride.ftp_w, 225);
-        assert_eq!(pre_ride.start_scale_percent, 110);
-        assert_eq!(pre_ride.effective_ftp_w, 248, "225 W at 110 %");
+        assert_eq!(pre_ride.start_scale_percent, 100);
+        assert_eq!(
+            pre_ride.effective_ftp_w, 225,
+            "225 W at the always-100 % start scale"
+        );
         let after_patch = shell.athlete_settings().expect("settings read");
         assert_eq!(after_patch.ftp_w, 225);
-        assert_eq!(after_patch.effective_ftp_w, 248);
+        assert_eq!(after_patch.effective_ftp_w, 225);
         assert_eq!(
             (after_patch.max_hr_bpm, after_patch.max_hr_source),
             (Some(186), Some("estimated")),
@@ -337,10 +338,7 @@ fn ride_detail_fills_hr_zone_times_and_a_later_max_hr_change_leaves_it_untouched
         .choose_workout("starter-sweet-spot-3x20")
         .expect("choose a workout");
     shell
-        .save_settings(&SaveSettingsDto {
-            ftp_w: Some(250),
-            start_scale_percent: None,
-        })
+        .save_settings(&SaveSettingsDto { ftp_w: Some(250) })
         .expect("FTP changes");
     let after = shell
         .ride_detail(ride.as_str())

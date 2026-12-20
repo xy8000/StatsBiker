@@ -309,36 +309,16 @@ fn pre_ride_profile_follows_the_adjusted_plan_and_ftp() {
 
 #[test]
 fn save_settings_dto_is_a_partial_camel_case_patch() {
-    // `save_settings` takes only the values the stepper changed; a missing
-    // field leaves the stored value untouched (UI-19 follow-up).
+    // `save_settings` takes only the FTP the stepper changed; a missing field
+    // leaves the stored value untouched (UI-19 follow-up). The start scale is
+    // not a setting (operator rule 2026-12-20): a legacy `startScalePercent`
+    // field is ignored by the DTO.
     let ftp_only: SaveSettingsDto =
         serde_json::from_value(serde_json::json!({ "ftpW": 230 })).unwrap();
-    assert_eq!(
-        ftp_only,
-        SaveSettingsDto {
-            ftp_w: Some(230),
-            start_scale_percent: None,
-        }
-    );
+    assert_eq!(ftp_only, SaveSettingsDto { ftp_w: Some(230) });
 
-    let scale_only: SaveSettingsDto =
-        serde_json::from_value(serde_json::json!({ "startScalePercent": 105 })).unwrap();
-    assert_eq!(
-        scale_only,
-        SaveSettingsDto {
-            ftp_w: None,
-            start_scale_percent: Some(105),
-        }
-    );
-
-    let both: SaveSettingsDto =
+    let legacy: SaveSettingsDto =
         serde_json::from_value(serde_json::json!({ "ftpW": 250, "startScalePercent": 95 }))
             .unwrap();
-    assert_eq!(
-        both,
-        SaveSettingsDto {
-            ftp_w: Some(250),
-            start_scale_percent: Some(95),
-        }
-    );
+    assert_eq!(legacy, SaveSettingsDto { ftp_w: Some(250) });
 }

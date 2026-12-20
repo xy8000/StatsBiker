@@ -172,11 +172,12 @@ describe("fixture transport", () => {
     expect(preRide.ftpIsDefault).toBe(false);
 
     // The laptop L02 save answer (UI-19): the changed athlete values come
-    // back with the effective FTP the check re-renders.
+    // back with the effective FTP the check re-renders. Every new ride starts
+    // at 100 % (operator rule 2026-12-20).
     const saved = (await transport("save_settings", { patch: { ftpW: 230 } })) as PreRideDto;
     expect(saved.ftpW).toBe(230);
-    expect(saved.startScalePercent).toBe(105);
-    expect(saved.effectiveFtpW).toBe(242);
+    expect(saved.startScalePercent).toBe(100);
+    expect(saved.effectiveFtpW).toBe(230);
     expect(saved.ftpIsDefault).toBe(false);
     expect(saved.plan.blocks).toHaveLength(preRide.plan.blocks.length);
 

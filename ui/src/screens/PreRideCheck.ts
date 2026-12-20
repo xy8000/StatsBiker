@@ -9,9 +9,10 @@
 //     wording `Duration · from the repeat count`, the block count, the work in
 //     kJ (no load figure — Q18 = a) and, when the plan has a repeat group, its
 //     repeat count;
-//   - the read-only value rows (`PrefRow`): `FTP` — with the `defaults to
-//     200 W` label while `ftpIsDefault` (WKT-16) — and `SCALE`, the stored
-//     start scale with the effective FTP (WKT-19). There is NO `MAX HR` row in
+//   - the read-only value row (`PrefRow`): `FTP` — with the `defaults to
+//     200 W` label while `ftpIsDefault` (WKT-16). There is NO `SCALE` row
+//     (operator rule 2026-12-20: every new ride starts at 100 % of the base
+//     FTP, so the pre-ride check shows no start scale), NO `MAX HR` row in
 //     v0.1 (Q19 = a; it arrives with ANA-12 in v0.4) and no `−`/`+` control on
 //     this phone composition (PLT-15: the laptop L02 steppers are UI-19);
 //   - the control-mode block: the contract `SegmentedControl` (ERG | SIM) with
@@ -36,12 +37,14 @@
 //     (moved into the wide columns, never duplicated); the ScreenHeaderPhone is
 //     not attached — the LaptopShell header carries `Ready to ride` and the
 //     `2 sensors ready · ERG` subtitle, reported through `setHeader`;
-//   - the check column (640): the two value rows of the phone become the
-//     contract `Stepper` instances — FTP (bounds `ftpMinW`/`ftpMaxW` on the
-//     DTO, 5 W per step per style-guide §16, WKT-16) and
-//     SCALE (the stored start scale, bounded by `scaleMinPercent` /
-//     `scaleMaxPercent`, 1 % per step, WKT-19) — followed by the effective FTP
-//     line and the MODE block; no `MAX HR` row in v0.1 (Q19 = a);
+//   - the check column (640): the FTP control — four labelled step buttons
+//     (−5 / −1 / +1 / +5 W, native buttons with an `aria-label`, 44 px targets,
+//     disabled at the `ftpMinW` / `ftpMaxW` bounds, one `save_settings` per
+//     click) around the FTP value slot, replacing the contract `Stepper`
+//     (operator report 2026-12-20: ±5 W alone was too coarse) — followed by
+//     the effective FTP line and the MODE block; there is NO SCALE control
+//     (every new ride starts at 100 %, operator rule 2026-12-20) and no
+//     `MAX HR` row in v0.1 (Q19 = a);
 //   - the plan panel and the devices block sit beside the check (488); the
 //     plan summary stays read-only (WKT-07), the devices keep the DeviceRow
 //     lines and the §8.6 sentences;
@@ -71,7 +74,6 @@ import { PrefRow } from "../components/PrefRow";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { SectionLabel } from "../components/SectionLabel";
 import { SegmentedControl, normaliseMode, type ControlMode } from "../components/SegmentedControl";
-import { Stepper } from "../components/Stepper";
 import { t, type StringKey } from "../copy/strings";
 import {
   preRideCheck,
@@ -83,7 +85,7 @@ import {
   type SaveSettingsDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
-import { formatDuration, formatKj, formatPercent, formatWatts } from "../lib/format";
+import { formatDuration, formatKj, formatWatts } from "../lib/format";
 import type { ScreenContext } from "./screen";
 
 /** The sb-action names the pre-ride screen handles (and the shell may observe). */
@@ -93,19 +95,28 @@ export const PRE_RIDE_ACTIONS = {
   retry: "retry",
   ftpDecrease: "ftpDecrease",
   ftpIncrease: "ftpIncrease",
-  scaleDecrease: "scaleDecrease",
-  scaleIncrease: "scaleIncrease",
   cancel: "cancel"
 } as const;
 
 /**
- * The FTP stepper's step (the style-guide §16 FTP ±5 W step; the bounds
- * `ftpMinW`/`ftpMaxW` arrive on the `PreRideDto`, like the scale bounds).
+ * The four FTP step deltas of the wide check, left to right around the value
+ * (operator report 2026-12-20: −5 / −1 / +1 / +5 beside the value, so the
+ * athlete can move fast or fine; the bounds `ftpMinW`/`ftpMaxW` arrive on the
+ * `PreRideDto`).
  */
-export const FTP_STEP_W = 5;
+export const FTP_STEPS = [-5, -1, 1, 5] as const;
 
-/** One percent per step of the stored start scale (WKT-19: 1 % steps). */
-export const SCALE_STEP_PERCENT = 1;
+/** The visible glyph of one FTP step button: `−5`, `−1`, `+1`, `+5`. */
+export function ftpStepGlyph(delta: number): string {
+  const sign = delta < 0 ? t("components.stepper.glyphMinus") : t("components.stepper.glyphPlus");
+  return `${sign}${Math.abs(delta)}`;
+}
+
+/** The accessible name of one FTP step button: `Decrease FTP by 5 W`. */
+export function ftpStepLabel(delta: number): string {
+  const verb = t(delta < 0 ? "components.stepper.decrease" : "components.stepper.increase");
+  return `${verb} ${t("screens.preRideCheck.ftp")} by ${Math.abs(delta)} ${t("components.stepper.unit")}`;
+}
 
 const MISSING_KEYS: Readonly<Record<string, StringKey>> = {
   control: "screens.preRideCheck.missing.control",
@@ -176,14 +187,7 @@ export function ftpRowLabel(dto: Pick<PreRideDto, "ftpIsDefault" | "ftpW">): str
   return `${label} · ${t("screens.preRideCheck.defaultsTo")} ${formatWatts(dto.ftpW)}`;
 }
 
-/** The SCALE value row's value: the stored start scale and the effective FTP (WKT-19). */
-export function scaleRowValue(
-  dto: Pick<PreRideDto, "startScalePercent" | "effectiveFtpW">
-): string {
-  return `${formatPercent(dto.startScalePercent)} · ${t("screens.preRideCheck.effectiveFtp")} ${formatWatts(dto.effectiveFtpW)}`;
-}
-
-/** The bounds line of a wide stepper (`150 – 300 W`, `50 – 200 %`). */
+/** The bounds line of the wide FTP control (`150 – 300 W`). */
 export function rangeLine(min: number, max: number, unit: string): string {
   return `${min} – ${max} ${unit}`;
 }
@@ -260,7 +264,6 @@ interface PreRideParts {
   stats: HTMLUListElement;
   values: HTMLDivElement;
   ftpRow: PrefRow;
-  scaleRow: PrefRow;
   mode: HTMLElement;
   control: SegmentedControl;
   devices: HTMLElement;
@@ -271,13 +274,24 @@ interface PreRideParts {
   errorView: EmptyState;
 }
 
+interface FtpStepButton {
+  readonly delta: number;
+  readonly button: HTMLButtonElement;
+}
+
 interface WideParts {
   layout: HTMLDivElement;
   grid: HTMLDivElement;
   check: HTMLElement;
   side: HTMLDivElement;
-  ftpStepper: Stepper;
-  scaleStepper: Stepper;
+  ftpControl: HTMLDivElement;
+  ftpLabel: HTMLParagraphElement;
+  ftpControls: HTMLDivElement;
+  ftpValueSlot: HTMLSpanElement;
+  ftpValue: HTMLSpanElement;
+  ftpUnit: HTMLSpanElement;
+  ftpButtons: FtpStepButton[];
+  ftpBounds: HTMLParagraphElement;
   effective: HTMLParagraphElement;
   saveError: HTMLParagraphElement;
   actions: HTMLDivElement;
@@ -299,7 +313,6 @@ export class ScreenPreRideCheck extends SbElement {
   #appliedWide: boolean | null = null;
   #wideParts: WideParts | null = null;
   #pendingFtp: number | null = null;
-  #pendingScale: number | null = null;
   #saveToken = 0;
   #saveError: ErrorDto | null = null;
 
@@ -342,7 +355,6 @@ export class ScreenPreRideCheck extends SbElement {
     // A fresh read supersedes any pending edit and its in-flight save.
     this.#saveToken += 1;
     this.#pendingFtp = null;
-    this.#pendingScale = null;
     this.#saveError = null;
     this.requestRender();
   }
@@ -367,11 +379,6 @@ export class ScreenPreRideCheck extends SbElement {
     return this.#pendingFtp;
   }
 
-  /** The unconfirmed start-scale value shown while a save is in flight, or null. */
-  get pendingScale(): number | null {
-    return this.#pendingScale;
-  }
-
   /**
    * The control mode in force: the one-tap override of this visit, else the
    * mode the DTO carries (WKT-17: the mode a workout started in, carried
@@ -383,17 +390,15 @@ export class ScreenPreRideCheck extends SbElement {
   }
 
   /**
-   * Discard the pending edit of the wide steppers without writing anything to
-   * the store (WKT-16: only an explicit cancel before confirmation discards the
-   * edit; the stored value stays untouched). A save already in flight is
+   * Discard the pending edit of the wide FTP control without writing anything
+   * to the store (WKT-16: only an explicit cancel before confirmation discards
+   * the edit; the stored value stays untouched). A save already in flight is
    * ignored when it answers.
    */
   cancelEdits(): void {
-    const changed =
-      this.#pendingFtp !== null || this.#pendingScale !== null || this.#saveError !== null;
+    const changed = this.#pendingFtp !== null || this.#saveError !== null;
     this.#saveToken += 1;
     this.#pendingFtp = null;
-    this.#pendingScale = null;
     this.#saveError = null;
     if (changed) this.requestRender();
   }
@@ -445,10 +450,6 @@ export class ScreenPreRideCheck extends SbElement {
       label: ftpRowLabel(dto),
       value: formatWatts(dto.ftpW)
     });
-    parts.scaleRow.applyProps({
-      label: t("screens.preRideCheck.scale"),
-      value: scaleRowValue(dto)
-    });
 
     parts.control.applyProps({ mode: this.controlMode, action: PRE_RIDE_ACTIONS.mode });
 
@@ -463,35 +464,21 @@ export class ScreenPreRideCheck extends SbElement {
     if (this.#wide) this.renderWide(dto);
   }
 
-  /** Fill the wide L02 steppers, the effective FTP line and the shell header. */
+  /** Fill the wide L02 FTP control, the effective FTP line and the shell header. */
   private renderWide(dto: PreRideDto): void {
     const wide = this.ensureWideParts();
     const wattUnit = t("components.stepper.unit");
-    const percentUnit = t("screens.preRideCheck.percentUnit");
+    const current = this.#pendingFtp ?? dto.ftpW;
 
-    wide.ftpStepper.applyProps({
-      label: ftpRowLabel(dto),
-      value: this.#pendingFtp ?? dto.ftpW,
-      unit: wattUnit,
-      bounds: rangeLine(dto.ftpMinW, dto.ftpMaxW, wattUnit),
-      min: dto.ftpMinW,
-      max: dto.ftpMaxW,
-      step: FTP_STEP_W,
-      decreaseName: PRE_RIDE_ACTIONS.ftpDecrease,
-      increaseName: PRE_RIDE_ACTIONS.ftpIncrease
-    });
-
-    wide.scaleStepper.applyProps({
-      label: t("screens.preRideCheck.scale"),
-      value: this.#pendingScale ?? dto.startScalePercent,
-      unit: percentUnit,
-      bounds: rangeLine(dto.scaleMinPercent, dto.scaleMaxPercent, percentUnit),
-      min: dto.scaleMinPercent,
-      max: dto.scaleMaxPercent,
-      step: SCALE_STEP_PERCENT,
-      decreaseName: PRE_RIDE_ACTIONS.scaleDecrease,
-      increaseName: PRE_RIDE_ACTIONS.scaleIncrease
-    });
+    wide.ftpLabel.textContent = ftpRowLabel(dto);
+    wide.ftpValue.textContent = String(current);
+    wide.ftpUnit.textContent = wattUnit;
+    wide.ftpBounds.textContent = rangeLine(dto.ftpMinW, dto.ftpMaxW, wattUnit);
+    for (const step of wide.ftpButtons) {
+      // Each button is disabled once its delta cannot move the value any more
+      // (the 150 W / 300 W bounds of the DTO — WKT-08: nothing emitted there).
+      step.button.disabled = clampValue(current + step.delta, dto.ftpMinW, dto.ftpMaxW) === current;
+    }
 
     wide.effective.textContent = effectiveFtpLine(dto);
 
@@ -562,8 +549,7 @@ export class ScreenPreRideCheck extends SbElement {
     if (this.#wide) {
       const wide = this.ensureWideParts();
       wide.check.append(
-        wide.ftpStepper,
-        wide.scaleStepper,
+        wide.ftpControl,
         wide.effective,
         wide.saveError,
         parts.mode
@@ -607,10 +593,7 @@ export class ScreenPreRideCheck extends SbElement {
     const ftpRow = document.createElement("sb-pref-row") as PrefRow;
     ftpRow.classList.add("sb-screen-pre-ride-check__ftp");
 
-    const scaleRow = document.createElement("sb-pref-row") as PrefRow;
-    scaleRow.classList.add("sb-screen-pre-ride-check__scale");
-
-    values.append(ftpRow, scaleRow);
+    values.append(ftpRow);
 
     const mode = document.createElement("section");
     mode.className = "sb-screen-pre-ride-check__mode";
@@ -660,7 +643,6 @@ export class ScreenPreRideCheck extends SbElement {
       stats,
       values,
       ftpRow,
-      scaleRow,
       mode,
       control,
       devices,
@@ -689,11 +671,46 @@ export class ScreenPreRideCheck extends SbElement {
     const side = document.createElement("div");
     side.className = "sb-screen-pre-ride-check__wide-side";
 
-    const ftpStepper = document.createElement("sb-stepper") as Stepper;
-    ftpStepper.classList.add("sb-screen-pre-ride-check__wide-ftp");
+    const ftpControl = document.createElement("div");
+    ftpControl.className = "sb-screen-pre-ride-check__wide-ftp";
 
-    const scaleStepper = document.createElement("sb-stepper") as Stepper;
-    scaleStepper.classList.add("sb-screen-pre-ride-check__wide-scale");
+    const ftpLabel = document.createElement("p");
+    ftpLabel.className = "sb-screen-pre-ride-check__ftp-label";
+
+    const ftpControls = document.createElement("div");
+    ftpControls.className = "sb-screen-pre-ride-check__ftp-controls";
+
+    const ftpValueSlot = document.createElement("span");
+    ftpValueSlot.className = "sb-screen-pre-ride-check__ftp-value-slot";
+
+    const ftpValue = document.createElement("span");
+    ftpValue.className = "sb-screen-pre-ride-check__ftp-value";
+
+    const ftpUnit = document.createElement("span");
+    ftpUnit.className = "sb-screen-pre-ride-check__ftp-unit";
+
+    ftpValueSlot.append(ftpValue, ftpUnit);
+
+    const ftpButtons: FtpStepButton[] = FTP_STEPS.map((delta) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "sb-screen-pre-ride-check__ftp-step";
+      button.setAttribute("data-ftp-delta", String(delta));
+      button.setAttribute("aria-label", ftpStepLabel(delta));
+      button.textContent = ftpStepGlyph(delta);
+      return { delta, button };
+    });
+    ftpControls.append(
+      ...ftpButtons.filter((step) => step.delta < 0).map((step) => step.button),
+      ftpValueSlot,
+      ...ftpButtons.filter((step) => step.delta > 0).map((step) => step.button)
+    );
+    ftpControls.addEventListener("click", this.onFtpStep);
+
+    const ftpBounds = document.createElement("p");
+    ftpBounds.className = "sb-screen-pre-ride-check__ftp-bounds";
+
+    ftpControl.append(ftpLabel, ftpControls, ftpBounds);
 
     const effective = document.createElement("p");
     effective.className = "sb-screen-pre-ride-check__effective-ftp";
@@ -711,14 +728,37 @@ export class ScreenPreRideCheck extends SbElement {
       grid,
       check,
       side,
-      ftpStepper,
-      scaleStepper,
+      ftpControl,
+      ftpLabel,
+      ftpControls,
+      ftpValueSlot,
+      ftpValue,
+      ftpUnit,
+      ftpButtons,
+      ftpBounds,
       effective,
       saveError,
       actions
     };
     return this.#wideParts;
   }
+
+  /**
+   * A press on one of the four FTP step buttons emits the screen's own
+   * `sb-action` (`ftpDecrease` / `ftpIncrease` with the button's `delta`), so
+   * the one `onAction` handler answers both directions. A disabled button
+   * emits nothing (the bounds of the DTO, WKT-08).
+   */
+  private readonly onFtpStep = (event: Event): void => {
+    const button = (event.target as Element).closest<HTMLButtonElement>(
+      "button[data-ftp-delta]"
+    );
+    if (button === null || button.disabled) return;
+    const delta = Number(button.getAttribute("data-ftp-delta"));
+    if (!Number.isFinite(delta)) return;
+    const name = delta < 0 ? PRE_RIDE_ACTIONS.ftpDecrease : PRE_RIDE_ACTIONS.ftpIncrease;
+    button.dispatchEvent(new CustomEvent("sb-action", { detail: { name, delta }, bubbles: true }));
+  };
 
   /**
    * Send one settings patch and re-render from the answer. The latest request
@@ -732,7 +772,6 @@ export class ScreenPreRideCheck extends SbElement {
         this.#dto = dto;
         this.#error = null;
         this.#pendingFtp = null;
-        this.#pendingScale = null;
         this.#saveError = null;
         this.requestRender();
       },
@@ -740,7 +779,6 @@ export class ScreenPreRideCheck extends SbElement {
         if (token !== this.#saveToken) return;
         // The edit did not persist: fall back to the stored value on screen.
         this.#pendingFtp = null;
-        this.#pendingScale = null;
         this.#saveError = toErrorDto(error);
         this.requestRender();
       }
@@ -757,18 +795,6 @@ export class ScreenPreRideCheck extends SbElement {
     this.#saveError = null;
     this.requestRender();
     this.savePatch({ ftpW: next });
-  }
-
-  private changeScale(delta: number): void {
-    const dto = this.#dto;
-    if (dto === null || !this.#wide) return;
-    const current = this.#pendingScale ?? dto.startScalePercent;
-    const next = clampValue(current + delta, dto.scaleMinPercent, dto.scaleMaxPercent);
-    if (next === current) return;
-    this.#pendingScale = next;
-    this.#saveError = null;
-    this.requestRender();
-    this.savePatch({ startScalePercent: next });
   }
 
   private readonly onAction = (event: Event): void => {
@@ -792,21 +818,11 @@ export class ScreenPreRideCheck extends SbElement {
         break;
       }
       case PRE_RIDE_ACTIONS.ftpDecrease:
-        this.changeFtp(typeof delta === "number" && Number.isFinite(delta) ? delta : -FTP_STEP_W);
+      case PRE_RIDE_ACTIONS.ftpIncrease: {
+        if (typeof delta !== "number" || !Number.isFinite(delta)) break;
+        this.changeFtp(delta);
         break;
-      case PRE_RIDE_ACTIONS.ftpIncrease:
-        this.changeFtp(typeof delta === "number" && Number.isFinite(delta) ? delta : FTP_STEP_W);
-        break;
-      case PRE_RIDE_ACTIONS.scaleDecrease:
-        this.changeScale(
-          typeof delta === "number" && Number.isFinite(delta) ? delta : -SCALE_STEP_PERCENT
-        );
-        break;
-      case PRE_RIDE_ACTIONS.scaleIncrease:
-        this.changeScale(
-          typeof delta === "number" && Number.isFinite(delta) ? delta : SCALE_STEP_PERCENT
-        );
-        break;
+      }
       case PRE_RIDE_ACTIONS.cancel:
         this.cancelEdits();
         break;

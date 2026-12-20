@@ -2,7 +2,7 @@
  *
  * The compact/medium composition: the contract ScreenHeaderPhone (`Ready to
  * ride` + back), the plan summary (name, derived duration, blocks, work kJ,
- * repeat), the read-only FTP and SCALE rows (contract PrefRow), the ERG|SIM
+ * repeat), the read-only FTP row (contract PrefRow), the ERG|SIM
  * control-mode block (contract SegmentedControl, WKT-17), the devices block
  * (one contract DeviceRow per device + the §8.6 missing-metric lines) and the
  * bottom `GO` (contract ButtonPrimary, tap 3 -> route workout).
@@ -103,8 +103,9 @@
   overflow-wrap: anywhere;
 }
 
-/* The two read-only value rows (FTP, SCALE): PrefRow carries its own 1 px
- * divider; the space-4 gap keeps the 72 px row pitch of the 03 frame. */
+/* The read-only FTP value row: PrefRow carries its own 1 px divider; the
+ * space-4 gap keeps the 72 px row pitch of the 03 frame. There is no SCALE
+ * row (every new ride starts at 100 %, operator rule 2026-12-20). */
 .sb-screen-pre-ride-check__values {
   display: flex;
   flex-direction: column;
@@ -189,9 +190,9 @@
 /* ---- wide L02 Ready to ride composition (UI-19) -------------------------
  * The wide block of the preRide route (L02 Ready to ride, laptop-screens.md):
  * one 1152 column (the responsive.md R2 cap for the wide class) — the check
- * column 640 on the left (the two editable steppers, the effective FTP line,
- * the MODE control) and the plan panel + the devices block 488 beside it,
- * with the GO row under the grid. The LaptopShell header carries the title
+ * column 640 on the left (the four-button FTP control, the effective FTP
+ * line, the MODE control) and the plan panel + the devices block 488 beside
+ * it, with the GO row under the grid. The LaptopShell header carries the title
  * and subtitle; this screen draws only the columns and the action row.
  */
 .sb-screen-pre-ride-check__wide-layout {
@@ -228,17 +229,102 @@
   min-inline-size: 0;
 }
 
-/* The L02 stepper rows are 640 wide: the 190 px group spreads across the
- * column — − at the left edge, the value slot centred (277, 86 wide), + at
- * the right edge (responsive.md L02: setup-column 640, slot 277, + 596). */
-.sb-screen-pre-ride-check__wide-check > sb-stepper {
+/* The L02 FTP row is 640 wide: the four step buttons flank the value slot
+ * across the column — −5 / −1 at the left, the value slot centred (86 wide),
+ * +1 / +5 at the right edge (operator report 2026-12-20: ±1 and ±5 beside the
+ * value). The row is a non-contract composition of the screen: the same
+ * label / group / bounds anatomy and type ramps as the contract `Stepper`
+ * (label and bounds --type-caption, value --type-metric-medium 32/600, unit
+ * --type-small), with 44 x 44 step targets (NFR-63) that stay 44 px at the
+ * analysis density too. */
+.sb-screen-pre-ride-check__wide-ftp {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
   inline-size: 100%;
+  min-inline-size: 0;
+  color: var(--color-text-primary);
 }
 
-.sb-screen-pre-ride-check__wide-check .sb-stepper__controls {
+.sb-screen-pre-ride-check__ftp-label {
+  margin: 0;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-pre-ride-check__ftp-controls {
   display: flex;
   inline-size: 100%;
+  align-items: center;
   justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* 44 x 44 hit area (NFR-63 target floor); the glyph is --type-title-section
+ * 18/600, the same ramp step the contract stepper glyph uses. */
+.sb-screen-pre-ride-check__ftp-step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 44px;
+  block-size: 44px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--color-text-primary);
+  font-size: var(--type-title-section);
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    color var(--motion-fast) var(--easing-standard),
+    border-color var(--motion-fast) var(--easing-standard);
+}
+
+.sb-screen-pre-ride-check__ftp-step[disabled] {
+  color: var(--color-text-disabled);
+  cursor: default;
+}
+
+/* 86 px value slot of the 190 px stepper group (44 + 8 + 86 + 8 + 44). */
+.sb-screen-pre-ride-check__ftp-value-slot {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: var(--space-1);
+  inline-size: 86px;
+  min-block-size: 44px;
+  padding-block-start: var(--space-2);
+}
+
+.sb-screen-pre-ride-check__ftp-value {
+  font-size: var(--type-metric-medium);
+  font-weight: 600;
+  /* type.metric.medium 32/600 line box 36 (style-guide §3). */
+  line-height: 1.125;
+  color: var(--color-text-primary);
+}
+
+.sb-screen-pre-ride-check__ftp-unit {
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: 1;
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-pre-ride-check__ftp-bounds {
+  margin: 0;
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .sb-screen-pre-ride-check__effective-ftp {

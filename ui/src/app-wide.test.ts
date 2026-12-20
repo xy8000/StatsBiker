@@ -280,7 +280,11 @@ describe("wide shell composition (UI-18)", () => {
     expect(screen?.getAttribute("data-route")).toBe("preRide");
     expect(screen?.getAttribute("data-layout")).toBe("wide");
     expect(screen?.querySelector("sb-screen-header-phone")).toBeNull();
-    expect(screen?.querySelectorAll("sb-stepper")).toHaveLength(2);
+    // The wide check is the four-button FTP control (no contract Stepper) and
+    // has no SCALE control (every new ride starts at 100 %, 2026-12-20).
+    expect(screen?.querySelectorAll("sb-stepper")).toHaveLength(0);
+    expect(screen?.querySelectorAll(".sb-screen-pre-ride-check__ftp-step")).toHaveLength(4);
+    expect(screen?.textContent ?? "").not.toContain("SCALE");
 
     // Back returns to the library (preRide -> choose).
     click(back ?? null);
