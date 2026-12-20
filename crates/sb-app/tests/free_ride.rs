@@ -828,6 +828,26 @@ fn a_record_only_free_ride_switches_to_erg_and_shows_its_target_without_writing(
 }
 
 #[test]
+fn the_record_only_erg_switch_is_idempotent() {
+    let trainer = free_ride_trainer();
+    let clock = ManualClock::new(EPOCH_MS);
+    let mut ride = sb_app::RideCore::open_with_mode(
+        &clock,
+        sb_domain::RideId::new("ride-record-only").unwrap(),
+        ControlMode::Sim,
+    );
+    ride.enter_erg_without_control(watts(200));
+    assert_eq!(ride.mode(), ControlMode::Erg);
+    ride.enter_erg_without_control(watts(200));
+    assert_eq!(
+        ride.mode(),
+        ControlMode::Erg,
+        "a repeated switch is a no-op"
+    );
+    assert!(trainer.writes.is_empty());
+}
+
+#[test]
 fn a_read_only_trainer_free_ride_switches_to_erg_record_only() {
     let capabilities = Capabilities {
         control: false,
