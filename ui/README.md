@@ -2475,3 +2475,24 @@ without a stepper, the empty-screen → free-ride poll keeping the bar
 identity), `tests/wide-ride-css.test.ts` (the footer stepper's flex rule) and
 `e2e/wide.spec.ts` (L03 at 1440 px: hidden labels, footer order, both labels,
 the switch and the 0 %/75 % playhead).
+
+## Bugfix v0.1.6: Ride-Start-Screen hinter dem Ride-Nav-Eintrag
+
+Operator report 2026-12-20 (v0.1.5): the Ride item in the NavRail / phone tab
+bar landed on the library the athlete already saw; there was no entry between
+picking a workout and a free ride.
+
+| Item | Change |
+|---|---|
+| 1. New `rideStart` route | `RouteName` gains `rideStart` (back edge `home`), registered in `SCREENS`; wide route inside the LaptopShell with title `Ride`, rail item `ride` active, and compact ScreenHeaderPhone `Ride` plus the phone tab bar with the `ride` slot active. No phone header / tab bar in the wide block. |
+| 2. Ride nav item | `handleNavItem("ride")` with no active ride now opens `rideStart` instead of `choose`; an active ride still returns straight to the `workout` route and starts nothing. |
+| 3. Two options | `ui/src/screens/RideStart.ts/.css`: `Choose workout` (ButtonPrimary) emits `{ name: "chooseWorkout", route: "choose" }`; `Free ride` (ButtonSecondary) emits the same `{ name: "freeRide", route: "workout", freeRide: true }` action Home's entry uses, so the shell answers it with `start_free_ride` and seeds the workout route. Nothing starts on mount. |
+
+Tests: `src/screens/RideStart.test.ts` (both options and their action
+payloads, malformed/own-action guards, compact vs wide composition with the
+one set of action nodes), `tests/ride-start-css.test.ts`, `src/app.test.ts`
+(Ride tab opens `rideStart` without a start command, Choose workout → choose,
+Free ride → `start_free_ride` + workout, active ride still reopens workout),
+`src/app-wide.test.ts` (wide rail: `rideStart` in the LaptopShell, header
+`Ride`, rail active, Choose workout → library), `e2e/routes.spec.ts` and the
+six-width smoke case for `rideStart` in `e2e/smoke.spec.ts`.

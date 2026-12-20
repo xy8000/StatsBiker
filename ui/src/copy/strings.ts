@@ -371,6 +371,14 @@ export const strings = {
       unitMinutes: "min",
       slot120: "2 hours"
     },
+    // Ride start (v0.1.6): the entry behind the Ride nav item (rail and phone
+    // tab bar) when no ride is active. Two options: `Choose workout` opens the
+    // library (choose) and `Free ride` starts the free ride like Home does.
+    rideStart: {
+      title: "Ride",
+      chooseWorkout: "Choose workout",
+      freeRide: "Free ride"
+    },
     home: {
       title: "Home",
       startWorkout: "Start workout",

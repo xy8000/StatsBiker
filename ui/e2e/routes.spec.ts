@@ -69,15 +69,41 @@ test("the phone tab bar renders four slots and routes Home / Workouts / History"
   expect(errors).toEqual([]);
 });
 
-test("the Ride tab opens the workout library — no ride starts without GO", async ({ page }) => {
+test("the Ride tab opens the ride-start screen — no ride starts until an option is chosen", async ({ page }) => {
   const errors = watchErrors(page);
   await page.setViewportSize(PHONE);
   await page.goto("/?route=home&fixture=default");
   await expect(page.locator("sb-screen-home")).toBeVisible();
 
   await page.locator("sb-screen-home sb-tab-bar .sb-tab-bar__slot[data-item='ride']").click();
+  const start = page.locator("sb-screen-ride-start");
+  await expect(start).toBeVisible();
+  await expect(start.locator("sb-screen-header-phone h1")).toHaveText("Ride");
+  await expect(start.locator("sb-tab-bar .sb-tab-bar__slot[data-item='ride']")).toHaveAttribute(
+    "aria-current",
+    "page"
+  );
+  await expect(start.getByRole("button", { name: "Choose workout" })).toBeVisible();
+  await expect(start.getByRole("button", { name: "Free ride" })).toBeVisible();
+  expect(await page.locator("sb-screen-workout").count()).toBe(0);
+
+  await start.getByRole("button", { name: "Choose workout" }).click();
   await expect(page.locator("sb-screen-choose-workout")).toBeVisible();
   expect(await page.locator("sb-screen-workout").count()).toBe(0);
+
+  expect(errors).toEqual([]);
+});
+
+test("the ride-start screen's Free ride option starts the ride", async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=rideStart&fixture=default");
+  const start = page.locator("sb-screen-ride-start");
+  await expect(start).toBeVisible();
+
+  await start.getByRole("button", { name: "Free ride" }).click();
+  await expect(page.locator("sb-screen-workout")).toBeVisible();
+  expect(await page.locator("sb-screen-ride-start").count()).toBe(0);
 
   expect(errors).toEqual([]);
 });
@@ -143,14 +169,21 @@ test("the wide rail reaches History and Settings and opens the library from Ride
   await page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__back").click();
   await expect(page.locator("sb-laptop-shell sb-screen-history")).toBeVisible();
 
-  // The rail's Ride item never starts a ride: with none active it opens the
-  // library (L01 Workouts); the ride starts only on the GO confirmation at
-  // L02 Ready to ride.
+  // The rail's Ride item never starts a ride (v0.1.6): with none active it
+  // opens the ride-start screen in the LaptopShell with Ride active; its
+  // Choose workout option opens the library (L01 Workouts).
   await page.goto("/?route=home&fixture=default");
   await expect(page.locator("sb-laptop-shell sb-screen-choose-workout")).toBeVisible();
   await rail.locator(".sb-nav-rail__button[data-item='ride']").click();
-  await expect(page.locator("sb-laptop-shell sb-screen-choose-workout")).toBeVisible();
+  await expect(page.locator("sb-laptop-shell sb-screen-ride-start")).toBeVisible();
+  await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Ride");
+  await expect(rail.locator(".sb-nav-rail__button[data-item='ride']")).toHaveAttribute(
+    "aria-current",
+    "page"
+  );
   expect(await page.locator("sb-screen-workout").count()).toBe(0);
+  await page.locator("sb-screen-ride-start").getByRole("button", { name: "Choose workout" }).click();
+  await expect(page.locator("sb-laptop-shell sb-screen-choose-workout")).toBeVisible();
 
   expect(errors).toEqual([]);
 });

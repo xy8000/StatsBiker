@@ -14,7 +14,9 @@
  * preRide → workout → summary, then the v0.2 surfaces history and settings
  * (UI-24). `summary` also carries the stored ride opened from a History row
  * (`Ride details`, operator report 2026-12-19, v0.1.3: Ride complete = Ride
- * details) — there is no separate detail route.
+ * details) — there is no separate detail route. `rideStart` (v0.1.6) is the
+ * entry behind the Ride nav item when no ride is active: choose a workout or
+ * start a free ride.
  */
 export type RouteName =
   | "home"
@@ -23,7 +25,8 @@ export type RouteName =
   | "workout"
   | "summary"
   | "history"
-  | "settings";
+  | "settings"
+  | "rideStart";
 
 export interface ScreenContext {
   /** The route this screen is mounted for. */

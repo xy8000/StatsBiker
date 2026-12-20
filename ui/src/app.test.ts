@@ -58,7 +58,7 @@ afterEach(() => {
 });
 
 describe("app shell route table and registry", () => {
-  it("lists the seven routes with their back edges", () => {
+  it("lists the eight routes with their back edges", () => {
     expect(ROUTES).toEqual([
       "home",
       "choose",
@@ -66,7 +66,8 @@ describe("app shell route table and registry", () => {
       "workout",
       "summary",
       "history",
-      "settings"
+      "settings",
+      "rideStart"
     ]);
     expect(ROUTE_TABLE.map((spec) => spec.back)).toEqual([
       null,
@@ -75,7 +76,8 @@ describe("app shell route table and registry", () => {
       "preRide",
       "home",
       "home",
-      null
+      null,
+      "home"
     ]);
     expect(backRouteOf("preRide")).toBe("choose");
     expect(backRouteOf("summary")).toBe("home");
@@ -86,6 +88,9 @@ describe("app shell route table and registry", () => {
     // settings resolves its back edge from where it was entered (UI-24).
     expect(backRouteOf("settings")).toBeNull();
     expect(backRouteOf("home")).toBeNull();
+    // The ride-start screen (v0.1.6) is the Ride nav destination with no ride.
+    expect(backRouteOf("rideStart")).toBe("home");
+    expect(isRoute("rideStart")).toBe(true);
     expect(isRoute("choose")).toBe(true);
     expect(isRoute("history")).toBe(true);
     expect(isRoute("settings")).toBe(true);
@@ -198,7 +203,8 @@ describe("app shell routes", () => {
       ["workout", "sb-screen-workout", "10 min at 90 %"],
       ["summary", "sb-screen-summary", t("screens.summary.title")],
       ["history", "sb-screen-history", t("screens.history.title")],
-      ["settings", "sb-screen-settings", t("screens.settings.title")]
+      ["settings", "sb-screen-settings", t("screens.settings.title")],
+      ["rideStart", "sb-screen-ride-start", t("screens.rideStart.title")]
     ] as const;
 
     for (const [route, tag, title] of expected) {
@@ -379,7 +385,7 @@ describe("app shell routes", () => {
     expect(shell.querySelector("sb-screen-home sb-tab-bar")).not.toBeNull();
   });
 
-  it("opens the workout chooser from the Ride tab when no ride is active — no ride starts without GO", async () => {
+  it("opens the ride-start screen from the Ride tab when no ride is active — no ride starts yet", async () => {
     const { calls, transport } = spyTransport();
     setTransport(transport);
     const shell = createShell();
@@ -388,13 +394,42 @@ describe("app shell routes", () => {
 
     click(shell.querySelector("sb-tab-bar .sb-tab-bar__slot[data-item='ride']"));
     await flush();
-    // No start command runs: the Ride slot opens the library (L01 Workouts)
-    // and the ride starts only on the GO confirmation at 02 Ready to ride.
+    // No start command runs: the Ride slot opens the ride-start screen (v0.1.6)
+    // with the two options, and a ride starts only from an explicit choice.
     expect(calls).not.toContain("start_free_ride");
     expect(calls).not.toContain("go");
+    expect(shell.route).toBe("rideStart");
+    const start = shell.querySelector("sb-screen-ride-start");
+    expect(start).not.toBeNull();
+    expect(start?.querySelector("sb-tab-bar")?.getAttribute("active")).toBe("ride");
+    expect(start?.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
+      t("screens.rideStart.title")
+    );
+    expect(shell.querySelector("sb-screen-workout")).toBeNull();
+
+    // Choose workout opens the library the screen promised.
+    click(start?.querySelector(".sb-screen-ride-start__actions > sb-button-primary") ?? null);
+    await flush();
     expect(shell.route).toBe("choose");
     expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
-    expect(shell.querySelector("sb-screen-workout")).toBeNull();
+    expect(calls).not.toContain("start_free_ride");
+  });
+
+  it("starts a free ride from the ride-start screen when Free ride is chosen", async () => {
+    const { calls, transport } = spyTransport();
+    setTransport(transport);
+    const shell = createShell({ route: "rideStart" });
+    await flush();
+    expect(shell.route).toBe("rideStart");
+    expect(shell.querySelector("sb-screen-ride-start")).not.toBeNull();
+
+    click(shell.querySelector(".sb-screen-ride-start__actions > sb-button-secondary"));
+    await flush();
+    await flush();
+    expect(calls).toContain("start_free_ride");
+    expect(shell.route).toBe("workout");
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+    expect(shell.querySelector("sb-screen-ride-start")).toBeNull();
   });
 
   it("returns to the running ride from the Ride tab once a ride is active", async () => {
