@@ -1418,7 +1418,7 @@ force).
 
 | Piece | Contract / geometry |
 |---|---|
-| check column (`__wide-check`, 640) | a non-contract FTP control: four labelled native step buttons **−5 / −1 / +1 / +5 W** (`aria-label` `Decrease/Increase FTP by n W`, 44 px targets) flank the 86 px value slot, the label carries `· defaults to 200 W` while `ftpIsDefault` (WKT-16); each button is disabled once its delta cannot move the value (the `ftpMinW` / `ftpMaxW` bounds, WKT-08 — nothing emitted there). Neither a bounds line nor an `effective FTP` line is drawn (operator decision 2026-12-20: the internal 150–400 W range stays invisible; the effective-FTP line is dropped) — only the FTP control and the UI-10 `MODE` block; no contract `Stepper` is mounted, there is **no SCALE control** (operator rule 2026-12-20: every new ride starts at 100 %) and no `MAX HR` row (Q19 = a) |
+| check column (`__wide-check`, 640) | the shared four-button FTP stepper (`<sb-ftp-stepper>`, `ui/src/lib/ftpStepper.ts` — the same component the Settings FTP dialog mounts): four labelled native step buttons **−5 / −1 / +1 / +5 W** (`aria-label` `Decrease/Increase FTP by n W`, 44 px targets) around the 86 px value slot, the label carries `· defaults to 200 W` while `ftpIsDefault` (WKT-16); each button is disabled once its delta cannot move the value (the `ftpMinW` / `ftpMaxW` bounds, WKT-08 — nothing emitted there). Neither a bounds line nor an `effective FTP` line is drawn (operator decision 2026-12-20: the internal 150–400 W range stays invisible; the effective-FTP line is dropped) — only the FTP control and the UI-10 `MODE` block; no contract `Stepper` is mounted, there is **no SCALE control** (operator rule 2026-12-20: every new ride starts at 100 %) and no `MAX HR` row (Q19 = a) |
 | side column (`__wide-side`, 488) | the plan panel (plan name + summary cells, read-only WKT-07) and the devices block (`DeviceRow` lines + §8.6 missing-metric sentences) |
 | GO row | the UI-10 `GO` primary, 200 px at the right edge (44 px analysis target floor) |
 
@@ -2793,3 +2793,56 @@ FTP changes, one-line `Duration`/`Trapez`, wrap/drop, single-line labels at a
 `e2e/wide.spec.ts` (boundary/tick counts, watts-only labels, `data-ftp` tick,
 11 px / 12 px computed font sizes and 1:1 `getScreenCTM` scale at 1200 / 1440 /
 1920, no text overlaps or spill at 1440 / 2152).
+
+## Bugfix v0.1.7: Settings — Power zones | Heart-rate zones and the shared four-button FTP stepper
+
+Operator report 2026-12-20 (Settings: zones + FTP dialog). Three bullets, one
+component library:
+
+- *"Bitte lege nach rechts die Herzfrequenzzonen untereinander und nach links
+  die Wattzonen untereinander — gleiche Hoehe, genauso wie vorher, kein
+  Freiraum."*
+- *"Bei der Edit-Maske FTP in den Settings bitte noch die +-Werte +1 +5
+  ergaenzen, bitte nutze die gleiche Komponente wie beim Workout und passe auf,
+  dass sie ueber die gesamte Breite der Karte laeuft."*
+- *"hoer auf, Komponenten doppelt zu entwickeln."*
+
+| Piece | Change |
+|---|---|
+| Core power zones | `sb-domain/src/zone.rs`: `power_zone_ranges(ftp)` builds the seven fixed ANA-11 zones (Z1 Active recovery … Z7 Neuromuscular) with the style-guide §13 `% FTP` rows derived from `ZONE_LOWER_BOUNDS_PERMILLE` (lower bounds 56/76/91/106/121/151 %; `< 56 %`, `56–75 %`, … `> 150 %`) and the watt ranges at the athlete's FTP, half-up like `Target::resolve`; `sweet_spot_range(ftp)` is the named Sweet Spot band (88–94 %, never an eighth zone). `AthleteSettingsView` carries `power_zones` / `sweet_spot`; `AthleteSettingsDto` gains `powerZones` (`PowerZoneDto { zone, name, percentRange, wattRange }`) and `sweetSpot` (`PowerBandDto { name, percentRange, wattRange }`); goldens `athlete_settings_dto.json` / `athlete_settings_unset_dto.json` updated, new `power_zone_dto.json` / `power_band_dto.json`; `ipc.generated.ts` regenerated; the three athlete-settings fixtures carry the new fields. |
+| Settings zones row | `Settings.ts/.css`: two cards of one `sb-settings-card` template in the same grid row on the laptop — left `Power zones`, right `Heart-rate zones` (compact: stacked, same DOM order) — stretched to one height (`align-items: stretch`) with `grid-auto-rows: auto` so the taller zones row does not pad the other rows (no free space); both `<slot>`s and lists fill the card (`flex: 1 1 auto`, 44 px row floor) so the shorter HR list stretches under its 5 rows. Power rows: zone-coloured 4 × 14 chip (`--zone-z1` … `--zone-z7`), `Z1 Active recovery`, `% FTP` range and watt range in a shared subgrid so the columns line up, then the Sweet Spot band line `Sweet Spot · 88–94 % · 198–212 W` in `--zone-ss` with the dashed 8 px key (`data-band="ss"`). HR card: the same vertical `HrZoneRow` list on both compositions (the old five-column wide band grid is removed), neutral palette (Q35 = b). |
+| Shared FtpStepper | `ui/src/lib/ftpStepper.ts/.css` (`<sb-ftp-stepper>`, a non-contract shared module beside `tabBar` / `menu`; the component-coverage gate admits only Penpot contract codeNames under `ui/src/components/`, and the contract snapshot is frozen while Penpot is off). `FTP_STEPS = [-5, -1, 1, 5]`, `ftpStepGlyph`, `ftpStepLabel` (`Decrease/Increase FTP by n W`). Display mode = the wide pre-ride check's value slot (86 px, metric-medium 32/600, unit 13/400); `editable` mode = Settings' number field + unit growing across the full dialog card width. Buttons at `--density-target-min` (44 px analysis / 56 px phone), disabled when the clamped result equals the current value (WKT-08), one bubbling `sb-action { name, delta }`. One row `[−5][−1] · slot · [+1][+5]` with `flex-wrap: wrap`: on a narrow card `[+1][+5]` wraps right-aligned under the field. |
+| PreRideCheck | Mounts `<sb-ftp-stepper>` (display mode) in the wide L02 check column; its own `__wide-ftp` / `__ftp-step` markup and CSS are removed. `FTP_STEPS` / `ftpStepGlyph` / `ftpStepLabel` are re-exported from the shared module. |
+| Settings FTP dialog | Mounts the same `<sb-ftp-stepper editable>` (label hidden, `input` events bubble to the screen draft); the single `−/+ 5` buttons and their CSS/copy (`ftpDialog.aria/decrease/increase`) are removed; `focusInput()` keeps the number field as the dialog's first focus. Bounds stay 150–400 W, never printed; the inline invalid message still names the range. |
+| Strings | `components.ftpStepper.inputAria` (`FTP in watts`), `screens.settings.cards.powerZones.{label, join}` (`Power zones`, ` · `). |
+
+Recorded conflicts / decisions: style-guide §16 asks for a 190 px `−` / value /
+`+` FTP stepper with ±5 W only; the operator explicitly asked for the
+pre-ride four-button ±1 / ±5 stepper in the Settings FTP dialog as well (same
+component, full card width), so §16's FTP step sentence is superseded on both
+screens. `docs/requirements.md` WKT-16 already says the step buttons stop at
+the bounds and does not fix step sizes; ANA-11 ("Sweet Spot … always shown and
+labelled wherever zones appear") now holds in Settings too — no requirement row
+was overridden. `FtpStepper` lives under `ui/src/lib/` rather than
+`ui/src/components/` because `check-component-coverage.py` rejects any module
+in `components/` that is not a Penpot contract codeName, and the contract file
+(`docs/design-system/component-contract.json`) is generated from the frozen
+Penpot file (Penpot out of infrastructure 2026-12-20); adding a fake codeName
+or editing the generated contract would be worse than the `lib/` placement the
+other non-contract shared modules already use. The old wide five-band column
+layout of the HR zones card (UI-30) is superseded by the vertical list the
+operator asked for.
+
+Tests: `crates/sb-domain/src/zone.rs` (seven rows at 225 W, half-up watt
+ranges, lower bounds, Sweet Spot band), `crates/sb-app/tests/settings.rs`
+(view carries power zones + Sweet Spot at 200 / 225 W),
+`crates/sb-ipc/tests/athlete_settings_json.rs` + `athlete_settings_mapping.rs`
+(goldens, seven zones, band not a zone, TS decls),
+`ui/src/lib/ftpStepper.test.ts` (helpers, display/editable modes, attribute
+round-trip, bounds, actions, guards), `ui/src/screens/Settings.test.ts`
+(six cards, power rows/ranges/Sweet Spot, vertical HR list on wide, helpers,
+FTP dialog four-button stepper ±1/±5/bounds, null guards),
+`ui/src/screens/PreRideCheck.test.ts` (shared stepper in the wide check),
+`ui/tests/settings-css.test.ts` + `ui/tests/ftp-stepper-css.test.ts` +
+`ui/tests/pre-ride-check-css.test.ts`, `ui/src/app-wide.test.ts`,
+`ui/e2e/settings.spec.ts` + `ui/e2e/wide.spec.ts`.

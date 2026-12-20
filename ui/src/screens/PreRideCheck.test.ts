@@ -432,7 +432,7 @@ describe("pre-ride check value rows (WKT-16, WKT-19, Q19)", () => {
     const screen = await renderDto(fixtureDto());
 
     expect(screen.querySelectorAll("sb-stepper")).toHaveLength(0);
-    expect(screen.querySelectorAll(".sb-screen-pre-ride-check__ftp-step")).toHaveLength(0);
+    expect(screen.querySelectorAll("sb-ftp-stepper")).toHaveLength(0);
     expect(screen.querySelectorAll(".sb-screen-pre-ride-check__values button")).toHaveLength(0);
     expect(screen.querySelectorAll(".sb-screen-pre-ride-check__values input")).toHaveLength(0);
     const text = screen.textContent ?? "";
@@ -730,25 +730,25 @@ async function renderWide(
 }
 
 function wideFtp(screen: ScreenPreRideCheck): HTMLElement {
-  const control = screen.querySelector(".sb-screen-pre-ride-check__wide-ftp") as HTMLElement | null;
+  const control = screen.querySelector("sb-ftp-stepper") as HTMLElement | null;
   if (control === null) throw new Error("wide FTP control missing");
   return control;
 }
 
 function ftpSteps(screen: ScreenPreRideCheck): HTMLButtonElement[] {
-  return [...screen.querySelectorAll<HTMLButtonElement>(".sb-screen-pre-ride-check__ftp-step")];
+  return [...screen.querySelectorAll<HTMLButtonElement>(".sb-ftp-stepper__step")];
 }
 
 function ftpStep(screen: ScreenPreRideCheck, delta: number): HTMLButtonElement {
   const button = screen.querySelector<HTMLButtonElement>(
-    `.sb-screen-pre-ride-check__ftp-step[data-ftp-delta="${delta}"]`
+    `.sb-ftp-stepper__step[data-ftp-delta="${delta}"]`
   );
   if (button === null) throw new Error(`FTP step ${delta} button missing`);
   return button;
 }
 
 function ftpValue(screen: ScreenPreRideCheck): string {
-  return wideFtp(screen).querySelector(".sb-screen-pre-ride-check__ftp-value")?.textContent ?? "";
+  return wideFtp(screen).querySelector(".sb-ftp-stepper__value")?.textContent ?? "";
 }
 
 function ftpText(screen: ScreenPreRideCheck, className: string): string {
@@ -784,18 +784,16 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     ]);
     expect(buttons.every((button) => button.type === "button")).toBe(true);
     // The value slot sits between the − buttons and the + buttons.
-    const controls = wideFtp(screen).querySelector(".sb-screen-pre-ride-check__ftp-controls");
+    const controls = wideFtp(screen).querySelector(".sb-ftp-stepper__controls");
     expect([...(controls?.children ?? [])].map((child) => child.className)).toEqual([
-      "sb-screen-pre-ride-check__ftp-step",
-      "sb-screen-pre-ride-check__ftp-step",
-      "sb-screen-pre-ride-check__ftp-value-slot",
-      "sb-screen-pre-ride-check__ftp-step",
-      "sb-screen-pre-ride-check__ftp-step"
+      "sb-ftp-stepper__group",
+      "sb-ftp-stepper__value-slot",
+      "sb-ftp-stepper__group sb-ftp-stepper__group-plus"
     ]);
 
-    expect(ftpText(screen, "sb-screen-pre-ride-check__ftp-label")).toBe("FTP");
+    expect(ftpText(screen, "sb-ftp-stepper__label")).toBe("FTP");
     expect(ftpValue(screen)).toBe("225");
-    expect(ftpText(screen, "sb-screen-pre-ride-check__ftp-unit")).toBe("W");
+    expect(ftpText(screen, "sb-ftp-stepper__unit")).toBe("W");
     // Operator decision 2026-12-20: the internal 150–400 W bounds stay
     // invisible — no bounds line under the FTP control.
     expect(screen.querySelector(".sb-screen-pre-ride-check__ftp-bounds")).toBeNull();
@@ -887,7 +885,7 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     expect(screen.pendingFtp).toBeNull();
     expect(ftpValue(screen)).toBe("230");
     expect(screen.querySelector(".sb-screen-pre-ride-check__effective-ftp")).toBeNull();
-    expect(ftpText(screen, "sb-screen-pre-ride-check__ftp-label")).toBe("FTP");
+    expect(ftpText(screen, "sb-ftp-stepper__label")).toBe("FTP");
 
     // The default label follows the answer's ftpIsDefault (WKT-16).
     response = withDto({ ftpW: 200, effectiveFtpW: 200, ftpIsDefault: true });
@@ -897,7 +895,7 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     expect(calls).toHaveLength(2);
     expect(calls[1]?.args).toEqual({ patch: { ftpW: 225 } });
     expect(ftpValue(screen)).toBe("200");
-    expect(ftpText(screen, "sb-screen-pre-ride-check__ftp-label")).toBe(
+    expect(ftpText(screen, "sb-ftp-stepper__label")).toBe(
       "FTP · defaults to 200 W"
     );
   });
@@ -1011,11 +1009,11 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     const { screen } = await renderWide(fixtureDto(), transport);
 
     // A click on the value slot (not a step button) emits nothing.
-    click(wideFtp(screen).querySelector(".sb-screen-pre-ride-check__ftp-value-slot"));
+    click(wideFtp(screen).querySelector(".sb-ftp-stepper__value-slot"));
     // A button whose data delta is not a number emits nothing.
     const stray = document.createElement("button");
     stray.setAttribute("data-ftp-delta", "far");
-    wideFtp(screen).querySelector(".sb-screen-pre-ride-check__ftp-controls")?.append(stray);
+    wideFtp(screen).querySelector(".sb-ftp-stepper__controls")?.append(stray);
     click(stray);
     // An sb-action without a numeric delta is ignored.
     wideFtp(screen).dispatchEvent(

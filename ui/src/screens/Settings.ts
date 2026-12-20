@@ -14,9 +14,16 @@
 //   - Max heart rate card: `184 bpm` or `Not set` (no default, ANA-12), the
 //     caption `measured` / `estimated ±10–12 bpm`, one `Edit` action -> the
 //     Max-HR dialog. Same form and height as the FTP card;
-//   - Heart-rate zones card: full width, the five bands (Z1..Z5, bpm, % max
-//     HR) — compact as the contract HrZoneRow rows, wide as five neutral band
-//     columns — display only; without a max HR `Set max heart rate first`;
+//   - the zones row (operator report 2026-12-20): two cards of equal height
+//     side by side on the laptop — left `Power zones`, right `Heart-rate
+//     zones` (compact: stacked) — each with its bands one under another. The
+//     power card lists the seven fixed ANA-11 zones (`powerZones`: word, name,
+//     `% FTP` range and watt range at the stored FTP) and the named Sweet Spot
+//     band (`sweetSpot`) as an "of which" line in zone.ss with the dashed key
+//     — never an eighth zone; the power palette lives here only. The
+//     heart-rate card keeps the five neutral bands (Z1..Z5, bpm, % max HR) as
+//     contract HrZoneRow rows — display only; without a max HR `Set max heart
+//     rate first`;
 //   - Privacy & data card: `Retention · Keep raw forever` (or 12 / 6 months)
 //     with the caption `Nothing is deleted automatically.` and one `Change…`
 //     action -> the Retention dialog (the destructive `Delete old rides…`
@@ -24,16 +31,19 @@
 //
 // The Scale read-out line and the control-mode row of the v0.1.3 athlete
 // block are gone: the start scale is always 100 % and the cards carry only
-// the four values above.
+// the values above.
 //
 // Dialogs (DialogShell scrim + DialogForm card, the pattern of the existing
 // `Delete old rides?` confirmation with DialogDanger):
 //
-//   - FTP (`FTP`): number field + the −/+ stepper (5 W, clamped to the
-//     sb-domain bounds 150–400 W, not displayed), unit W, hint caption
-//     `applies from the next segment boundary`; Cancel / Save;
-//     an invalid entry shows the inline message and sends nothing; Save calls
-//     `save_settings { patch: { ftpW } }` and the answer re-renders the card.
+//   - FTP (`FTP`): the shared four-button FTP stepper (`<sb-ftp-stepper>`,
+//     `ui/src/lib/ftpStepper.ts` — the same component the wide pre-ride check
+//     mounts; operator report 2026-12-20) in its editable mode: the number
+//     field plus −5 / −1 / +1 / +5, full card width, clamped to the sb-domain
+//     bounds 150–400 W (not displayed), unit W, hint caption `applies from the
+//     next segment boundary`; Cancel / Save; an invalid entry shows the inline
+//     message and sends nothing; Save calls `save_settings { patch: { ftpW } }`
+//     and the answer re-renders the card and the power-zone watt ranges.
 //   - Max heart rate (`Max heart rate`): a SegmentedControl switches between
 //     `Measured` (bpm field + Save -> `save_max_hr { request: { bpm } }`) and
 //     `Estimate from age` (age field + `Estimate` -> `estimate_max_hr
@@ -63,16 +73,12 @@ import { DialogDanger } from "../components/DialogDanger";
 import { DialogForm } from "../components/DialogForm";
 import { DialogShell } from "../components/DialogShell";
 import { EmptyState } from "../components/EmptyState";
-import {
-  HrZoneRow,
-  hrBandBpmRange,
-  hrBandPercentRange,
-  hrBandTag
-} from "../components/HrZoneRow";
+import { HrZoneRow } from "../components/HrZoneRow";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { SegmentedControl } from "../components/SegmentedControl";
 import { SettingsCard } from "./SettingsCard";
 import { t } from "../copy/strings";
+import { FtpStepper } from "../lib/ftpStepper";
 import {
   athleteSettings,
   deleteExpiredRides,
@@ -87,12 +93,14 @@ import {
   type AthleteSettingsDto,
   type ErrorDto,
   type HeartRateZoneDto,
+  type PowerBandDto,
+  type PowerZoneDto,
   type RetentionPolicyDto,
   type RetentionPreviewDto,
   type RetentionStateDto
 } from "../ipc";
 import { SbElement } from "../lib/element";
-import { formatMetricValue, formatWatts } from "../lib/format";
+import { formatMetricValue, formatWatts, formatZoneLabel } from "../lib/format";
 import { APP_VERSION } from "../version.generated";
 import type { ScreenContext } from "./screen";
 
@@ -109,6 +117,9 @@ export const SETTINGS_ACTIONS = {
   athleteNameChanged: "athleteNameChanged",
   ftpSave: "ftpSave",
   ftpCancel: "ftpCancel",
+  // The shared FtpStepper's step actions (the Settings FTP dialog's draft).
+  ftpDecrease: "ftpDecrease",
+  ftpIncrease: "ftpIncrease",
   maxHrMode: "maxHrMode",
   maxHrEstimate: "maxHrEstimate",
   maxHrSave: "maxHrSave",
@@ -282,6 +293,25 @@ export function parseFtpW(value: string): number | null {
   return ftpW;
 }
 
+/** One power zone's row title: `Z1 Active recovery` (word + name from the DTO). */
+export function powerZoneName(zone: Pick<PowerZoneDto, "zone" | "name">): string {
+  const word = formatZoneLabel(zone.zone);
+  const name = typeof zone.name === "string" ? zone.name.trim() : "";
+  if (word === "") return name;
+  return name === "" ? word : `${word} ${name}`;
+}
+
+/** The Sweet Spot band line: `Sweet Spot · 88–94 % · 198–212 W`. */
+export function sweetSpotText(
+  band: Pick<PowerBandDto, "name" | "percentRange" | "wattRange">
+): string {
+  const join = t("screens.settings.cards.powerZones.join");
+  const parts = [band.name, band.percentRange, band.wattRange]
+    .map((part) => (typeof part === "string" ? part.trim() : ""))
+    .filter((part) => part !== "");
+  return parts.join(join);
+}
+
 /** Every focusable control the Tab trap cycles through inside an open dialog. */
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), input:not([disabled]), [role="radio"]:not([disabled]), [tabindex]:not([tabindex="-1"]), a[href], select, textarea';
@@ -294,6 +324,10 @@ interface SettingsParts {
   athleteCard: SettingsCard;
   ftpCard: SettingsCard;
   maxHrCard: SettingsCard;
+  powerZonesCard: SettingsCard;
+  powerList: HTMLUListElement;
+  sweetSpot: HTMLParagraphElement;
+  sweetSpotText: HTMLSpanElement;
   zonesCard: SettingsCard;
   privacyCard: SettingsCard;
   zonesHost: HTMLDivElement;
@@ -308,10 +342,7 @@ interface SettingsParts {
   // FTP dialog
   ftpShell: DialogShell;
   ftpForm: DialogForm;
-  ftpInput: HTMLInputElement;
-  ftpMinus: HTMLButtonElement;
-  ftpPlus: HTMLButtonElement;
-  ftpUnit: HTMLSpanElement;
+  ftpStepper: FtpStepper;
   ftpHint: HTMLParagraphElement;
   ftpError: HTMLParagraphElement;
   // Max-HR dialog
@@ -552,10 +583,9 @@ export class ScreenSettings extends SbElement {
   }
 
   private renderDto(parts: SettingsParts, dto: AthleteSettingsDto): void {
-    const wide = this.wideMode;
     parts.header.applyProps({ title: t("screens.settings.title"), back: true });
 
-    // ---- the five read-only cards of one template --------------------------
+    // ---- the read-only cards of one template -------------------------------
     parts.athleteCard.applyProps({
       label: t("screens.settings.cards.athleteName.label"),
       value: athleteNameValue(dto),
@@ -587,9 +617,12 @@ export class ScreenSettings extends SbElement {
       actionName: SETTINGS_ACTIONS.editMaxHr
     });
 
+    parts.powerZonesCard.applyProps({ label: t("screens.settings.cards.powerZones.label") });
+    this.renderPowerZones(parts, dto);
+
     parts.zonesCard.applyProps({ label: t("screens.settings.cards.zones.label") });
     const zones = Array.isArray(dto.hrZones) ? dto.hrZones : [];
-    this.renderZones(parts, zones, wide);
+    this.renderZones(parts, zones);
 
     this.renderRetentionCard(parts);
     this.renderDialogs(parts);
@@ -611,21 +644,71 @@ export class ScreenSettings extends SbElement {
     });
   }
 
-  private renderZones(
-    parts: SettingsParts,
-    zones: readonly HeartRateZoneDto[],
-    wide: boolean
-  ): void {
+  /**
+   * The Power zones card (operator report 2026-12-20): the seven fixed ANA-11
+   * zones one under another — zone-coloured chip, `Z1 Active recovery`, the
+   * `% FTP` range and the watt range from the DTO — and the named Sweet Spot
+   * band as its "of which" line in zone.ss with the dashed key. Every number
+   * arrives pre-formatted from the core; the screen prints it (ADR-0006).
+   */
+  private renderPowerZones(parts: SettingsParts, dto: AthleteSettingsDto): void {
+    const zones: readonly PowerZoneDto[] = Array.isArray(dto.powerZones) ? dto.powerZones : [];
+    const band = typeof dto.sweetSpot === "object" && dto.sweetSpot !== null ? dto.sweetSpot : null;
+
+    const signature = `${zones
+      .map((zone) => `${zone.zone}:${zone.name}:${zone.percentRange}:${zone.wattRange}`)
+      .join("|")}|${band === null ? "" : `${band.name}:${band.percentRange}:${band.wattRange}`}`;
+    if (parts.powerList.getAttribute("data-signature") !== signature) {
+      parts.powerList.setAttribute("data-signature", signature);
+      parts.powerList.replaceChildren(...zones.map((zone) => this.createPowerRow(zone)));
+    }
+
+    const text = band === null ? "" : sweetSpotText(band);
+    parts.sweetSpot.hidden = text === "";
+    parts.sweetSpotText.textContent = text;
+  }
+
+  private createPowerRow(zone: PowerZoneDto): HTMLLIElement {
+    const item = document.createElement("li");
+    item.className = "sb-screen-settings__power-row";
+    item.setAttribute("data-zone", zone.zone);
+
+    const chip = document.createElement("span");
+    chip.className = "sb-screen-settings__power-chip";
+    chip.setAttribute("aria-hidden", "true");
+
+    const name = document.createElement("span");
+    name.className = "sb-screen-settings__power-name";
+    name.textContent = powerZoneName(zone);
+
+    const percent = document.createElement("span");
+    percent.className = "sb-screen-settings__power-pct";
+    percent.textContent = zone.percentRange;
+
+    const watts = document.createElement("span");
+    watts.className = "sb-screen-settings__power-watts";
+    watts.textContent = zone.wattRange;
+
+    item.append(chip, name, percent, watts);
+    return item;
+  }
+
+  /**
+   * The Heart-rate zones card: the five neutral bands one under another on
+   * both compositions (contract HrZoneRow rows; Q35 = b — no zone colour).
+   * Without a max HR the card prints `Set max heart rate first`.
+   */
+  private renderZones(parts: SettingsParts, zones: readonly HeartRateZoneDto[]): void {
     parts.zonesEmpty.textContent =
       zones.length === 0 ? t("screens.settings.cards.zones.empty") : "";
     parts.zonesEmpty.hidden = zones.length > 0;
 
-    const signature = `${wide ? "wide" : "compact"}:${zones
+    const signature = zones
       .map(
         (zone) =>
           `${zone.index}:${zone.lowPercent}:${zone.highPercent}:${zone.lowBpm}:${zone.highBpm}`
       )
-      .join("|")}`;
+      .join("|");
     if (parts.zonesHost.getAttribute("data-signature") === signature) return;
     parts.zonesHost.setAttribute("data-signature", signature);
 
@@ -633,9 +716,7 @@ export class ScreenSettings extends SbElement {
       parts.zonesHost.replaceChildren();
       return;
     }
-    parts.zonesHost.replaceChildren(
-      wide ? this.createZoneBands(zones) : this.createZoneList(zones)
-    );
+    parts.zonesHost.replaceChildren(this.createZoneList(zones));
   }
 
   private createZoneList(zones: readonly HeartRateZoneDto[]): HTMLUListElement {
@@ -656,33 +737,6 @@ export class ScreenSettings extends SbElement {
       list.append(item);
     }
     return list;
-  }
-
-  /** Wide: the five bands side by side (the card spans both columns). */
-  private createZoneBands(zones: readonly HeartRateZoneDto[]): HTMLDivElement {
-    const bands = document.createElement("div");
-    bands.className = "sb-screen-settings__bands";
-    for (const zone of zones) {
-      const band = document.createElement("div");
-      band.className = "sb-screen-settings__band";
-      band.setAttribute("data-zone-index", String(zone.index));
-
-      const tag = document.createElement("span");
-      tag.className = "sb-screen-settings__band-tag";
-      tag.textContent = hrBandTag(zone.index);
-
-      const bpm = document.createElement("span");
-      bpm.className = "sb-screen-settings__band-bpm";
-      bpm.textContent = hrBandBpmRange(zone.lowBpm, zone.highBpm);
-
-      const percent = document.createElement("span");
-      percent.className = "sb-screen-settings__band-pct";
-      percent.textContent = hrBandPercentRange(zone.lowPercent, zone.highPercent);
-
-      band.append(tag, bpm, percent);
-      bands.append(band);
-    }
-    return bands;
   }
 
   // ---- dialogs --------------------------------------------------------------
@@ -734,17 +788,23 @@ export class ScreenSettings extends SbElement {
       secondaryLabel: t("common.cancel"),
       secondaryName: SETTINGS_ACTIONS.ftpCancel
     });
-    if (parts.ftpInput.value !== this.#ftpDraft) parts.ftpInput.value = this.#ftpDraft;
-    parts.ftpUnit.textContent = t("screens.settings.ftpDialog.unit");
+    parts.ftpStepper.applyProps({
+      value: this.#ftpDraft,
+      min: FTP_MIN_W,
+      max: FTP_MAX_W,
+      label: "",
+      editable: true,
+      decreaseName: SETTINGS_ACTIONS.ftpDecrease,
+      increaseName: SETTINGS_ACTIONS.ftpIncrease
+    });
     parts.ftpHint.textContent = t("screens.settings.ftpDialog.hint");
     this.syncFtpControls(parts);
     attach(this, parts.ftpShell);
   }
 
   private syncFtpControls(parts: SettingsParts): void {
-    const parsed = wholeNumber(this.#ftpDraft);
-    parts.ftpMinus.disabled = this.#ftpBusy || parsed === null || parsed <= FTP_MIN_W;
-    parts.ftpPlus.disabled = this.#ftpBusy || parsed === null || parsed >= FTP_MAX_W;
+    // The stepper derives its per-button disabled state from the draft and
+    // the bounds; the dialog only prints the inline message.
     parts.ftpError.hidden = this.#ftpError === null;
     parts.ftpError.textContent = this.#ftpError ?? "";
   }
@@ -984,7 +1044,7 @@ export class ScreenSettings extends SbElement {
       if (!this.isConnected) return;
       const parts = this.ensureParts();
       if (kind === "athleteName") parts.athleteInput.focus();
-      else if (kind === "ftp") parts.ftpInput.focus();
+      else if (kind === "ftp") parts.ftpStepper.focusInput();
       else if (kind === "maxHr") {
         if (this.#maxHrMode === "estimate") parts.ageInput.focus();
         else parts.bpmInput.focus();
@@ -1084,10 +1144,11 @@ export class ScreenSettings extends SbElement {
   // ---- FTP save -------------------------------------------------------------
 
   private stepFtp(delta: number): void {
-    if (this.#ftpBusy) return;
+    if (this.#ftpBusy || this.#openDialog !== "ftp") return;
     const current = wholeNumber(this.#ftpDraft);
     if (current === null) return;
     const next = Math.min(FTP_MAX_W, Math.max(FTP_MIN_W, current + delta));
+    if (next === current) return;
     this.#ftpDraft = String(next);
     this.#ftpError = null;
     this.requestRender();
@@ -1376,9 +1437,11 @@ export class ScreenSettings extends SbElement {
     parts.athleteError.textContent = "";
   };
 
-  private readonly onFtpInput = (): void => {
+  private readonly onFtpInput = (event: Event): void => {
+    const target = event.target as HTMLInputElement | null;
+    if (target === null || typeof target.value !== "string") return;
     const parts = this.ensureParts();
-    this.#ftpDraft = parts.ftpInput.value;
+    this.#ftpDraft = target.value;
     this.#ftpError = null;
     this.syncFtpControls(parts);
   };
@@ -1432,6 +1495,13 @@ export class ScreenSettings extends SbElement {
       case SETTINGS_ACTIONS.ftpCancel:
         this.closeDialog("ftp");
         break;
+      case SETTINGS_ACTIONS.ftpDecrease:
+      case SETTINGS_ACTIONS.ftpIncrease: {
+        const delta = (detail as { delta?: unknown }).delta;
+        if (typeof delta !== "number" || !Number.isFinite(delta)) break;
+        this.stepFtp(delta);
+        break;
+      }
       case SETTINGS_ACTIONS.maxHrMode: {
         const mode = (detail as { mode?: unknown }).mode === "sim" ? "estimate" : "measured";
         this.setMaxHrMode(mode);
@@ -1489,10 +1559,26 @@ export class ScreenSettings extends SbElement {
     ftpCard.classList.add("sb-screen-settings__ftp");
     const maxHrCard = document.createElement("sb-settings-card") as SettingsCard;
     maxHrCard.classList.add("sb-screen-settings__max-hr");
+    const powerZonesCard = document.createElement("sb-settings-card") as SettingsCard;
+    powerZonesCard.classList.add("sb-screen-settings__power-zones");
     const zonesCard = document.createElement("sb-settings-card") as SettingsCard;
     zonesCard.classList.add("sb-screen-settings__zones");
     const privacyCard = document.createElement("sb-settings-card") as SettingsCard;
     privacyCard.classList.add("sb-screen-settings__privacy");
+
+    const powerList = document.createElement("ul");
+    powerList.className = "sb-screen-settings__power-list";
+    const sweetSpot = document.createElement("p");
+    sweetSpot.className = "sb-screen-settings__sweet-spot";
+    sweetSpot.setAttribute("data-band", "ss");
+    sweetSpot.hidden = true;
+    const sweetSpotKey = document.createElement("span");
+    sweetSpotKey.className = "sb-screen-settings__sweet-spot-key";
+    sweetSpotKey.setAttribute("aria-hidden", "true");
+    const sweetSpotTextEl = document.createElement("span");
+    sweetSpotTextEl.className = "sb-screen-settings__sweet-spot-text";
+    sweetSpot.append(sweetSpotKey, sweetSpotTextEl);
+    powerZonesCard.bodySlot.append(powerList, sweetSpot);
 
     const zonesHost = document.createElement("div");
     zonesHost.className = "sb-screen-settings__zones-host";
@@ -1501,7 +1587,14 @@ export class ScreenSettings extends SbElement {
     zonesEmpty.hidden = true;
     zonesCard.bodySlot.append(zonesEmpty, zonesHost);
 
-    sections.append(athleteCard, ftpCard, maxHrCard, zonesCard, privacyCard);
+    sections.append(
+      athleteCard,
+      ftpCard,
+      maxHrCard,
+      powerZonesCard,
+      zonesCard,
+      privacyCard
+    );
 
     const footer = document.createElement("footer");
     footer.className = "sb-screen-settings__footer";
@@ -1566,38 +1659,12 @@ export class ScreenSettings extends SbElement {
 
     const ftpFields = document.createElement("div");
     ftpFields.className = "sb-screen-settings__fields";
-    const ftpRow = document.createElement("div");
-    ftpRow.className = "sb-screen-settings__stepper-row";
 
-    const ftpMinus = document.createElement("button");
-    ftpMinus.type = "button";
-    ftpMinus.className = "sb-screen-settings__step";
-    ftpMinus.textContent = "−";
-    ftpMinus.setAttribute("aria-label", t("screens.settings.ftpDialog.decrease"));
-    ftpMinus.addEventListener("click", () => this.stepFtp(-FTP_STEP_W));
-
-    const ftpInput = document.createElement("input");
-    ftpInput.className = "sb-screen-settings__input";
-    ftpInput.type = "number";
-    ftpInput.inputMode = "numeric";
-    ftpInput.min = String(FTP_MIN_W);
-    ftpInput.max = String(FTP_MAX_W);
-    ftpInput.step = "1";
-    ftpInput.autocomplete = "off";
-    ftpInput.setAttribute("aria-label", t("screens.settings.ftpDialog.aria"));
-    ftpInput.addEventListener("input", this.onFtpInput);
-
-    const ftpUnit = document.createElement("span");
-    ftpUnit.className = "sb-screen-settings__unit";
-
-    const ftpPlus = document.createElement("button");
-    ftpPlus.type = "button";
-    ftpPlus.className = "sb-screen-settings__step";
-    ftpPlus.textContent = "+";
-    ftpPlus.setAttribute("aria-label", t("screens.settings.ftpDialog.increase"));
-    ftpPlus.addEventListener("click", () => this.stepFtp(FTP_STEP_W));
-
-    ftpRow.append(ftpMinus, ftpInput, ftpUnit, ftpPlus);
+    // The shared stepper (ui/src/lib/ftpStepper.ts) in editable mode: the
+    // number field plus −5 / −1 / +1 / +5 across the full card width.
+    const ftpStepper = document.createElement("sb-ftp-stepper") as FtpStepper;
+    ftpStepper.editable = true;
+    ftpStepper.addEventListener("input", this.onFtpInput);
 
     const ftpHint = document.createElement("p");
     ftpHint.className = "sb-screen-settings__hint";
@@ -1607,7 +1674,7 @@ export class ScreenSettings extends SbElement {
     ftpError.setAttribute("role", "alert");
     ftpError.hidden = true;
 
-    ftpFields.append(ftpRow, ftpHint, ftpError);
+    ftpFields.append(ftpStepper, ftpHint, ftpError);
     ftpForm.bodySlot.append(ftpFields);
 
     // ---- Max-HR dialog --------------------------------------------------------
@@ -1773,6 +1840,10 @@ export class ScreenSettings extends SbElement {
       athleteCard,
       ftpCard,
       maxHrCard,
+      powerZonesCard,
+      powerList,
+      sweetSpot,
+      sweetSpotText: sweetSpotTextEl,
       zonesCard,
       privacyCard,
       zonesHost,
@@ -1785,10 +1856,7 @@ export class ScreenSettings extends SbElement {
       athleteError,
       ftpShell,
       ftpForm,
-      ftpInput,
-      ftpMinus,
-      ftpPlus,
-      ftpUnit,
+      ftpStepper,
       ftpHint,
       ftpError,
       maxHrShell,

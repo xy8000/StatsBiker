@@ -154,6 +154,14 @@ export const strings = {
       decrease: "Decrease",
       increase: "Increase"
     },
+    // The shared four-button FTP stepper (ui/src/lib/ftpStepper.ts; the wide
+    // pre-ride check and the Settings FTP dialog both mount it — operator
+    // report 2026-12-20). The step buttons take their verb, unit and glyph
+    // from components.stepper; `inputAria` is the accessible name of the
+    // editable number field in the Settings dialog.
+    ftpStepper: {
+      inputAria: "FTP in watts"
+    },
     // cmp / dialog — form — the master's sample texts: title, body line, the
     // close glyph, the accessible name of that close control and the two
     // action labels of the split row (secondary left, primary right).
@@ -990,6 +998,15 @@ export const strings = {
           label: "Heart-rate zones",
           empty: "Set max heart rate first"
         },
+        // The power-zone card beside the heart-rate zones (operator request
+        // 2026-12-20: "nach links die Wattzonen untereinander"). The seven
+        // ANA-11 rows and the Sweet Spot band come from the core
+        // (`powerZones` / `sweetSpot`); `join` separates the band line's
+        // name, percent range and watt range.
+        powerZones: {
+          label: "Power zones",
+          join: " · "
+        },
         privacy: {
           label: "Privacy & data",
           retention: "Retention",
@@ -1010,10 +1027,7 @@ export const strings = {
       },
       ftpDialog: {
         title: "FTP",
-        aria: "FTP in watts",
         unit: "W",
-        decrease: "Decrease FTP",
-        increase: "Increase FTP",
         // Operator decision 2026-12-20: the dialog hint names no range
         // figures — the internal 150–400 W bounds stay invisible; only an
         // invalid entry is answered with the range in the inline message.

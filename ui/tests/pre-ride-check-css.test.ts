@@ -58,14 +58,15 @@ describe("pre-ride check screen stylesheet", () => {
     expect(css).toContain(".sb-screen-pre-ride-check__wide-layout");
     expect(css).toContain("max-inline-size: 1152px");
     expect(css).toContain("grid-template-columns: minmax(0, 640fr) minmax(0, 488fr)");
-    // The four-button FTP control spreads across the check column (L02
-    // geometry) with 44 px step targets; no SCALE control exists.
-    expect(css).toContain(".sb-screen-pre-ride-check__wide-ftp");
-    expect(css).toContain(".sb-screen-pre-ride-check__ftp-controls");
-    expect(css).toContain("justify-content: space-between");
-    expect(css).toContain(".sb-screen-pre-ride-check__ftp-step");
-    expect(css).toContain("inline-size: 44px");
-    expect(css).toContain("block-size: 44px");
+    // The four-button FTP control is the shared <sb-ftp-stepper> component
+    // (ui/src/lib/ftpStepper.ts / ftpStepper.css), so its styles no longer
+    // live here; the wide check column still carries its inline save error.
+    expect(css).not.toContain("__wide-ftp");
+    expect(css).not.toContain("__ftp-step");
+    expect(css).not.toContain("__ftp-controls");
+    expect(css).not.toContain("__ftp-value-slot");
+    expect(css).not.toContain("__ftp-label");
+    expect(css).toContain(".sb-screen-pre-ride-check__save-error");
     expect(css).not.toContain("wide-scale");
     expect(css).not.toContain(".sb-stepper__");
     // The mode switch and GO meet the 44 px analysis target floor.

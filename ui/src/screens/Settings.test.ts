@@ -53,7 +53,9 @@ import {
   retentionDialogPrimary,
   retentionDialogTitle,
   retentionPolicyCaption,
-  retentionPolicyLabel
+  retentionPolicyLabel,
+  powerZoneName,
+  sweetSpotText
 } from "./Settings";
 import * as Settings from "./Settings";
 import { SettingsCard } from "./SettingsCard";
@@ -237,7 +239,7 @@ function text(root: ParentNode, selector: string): string | null {
 
 function card(
   screen: ScreenSettings,
-  region: "athlete-name" | "ftp" | "max-hr" | "zones" | "privacy"
+  region: "athlete-name" | "ftp" | "max-hr" | "power-zones" | "zones" | "privacy"
 ): SettingsCard {
   const element = screen.querySelector<SettingsCard>(`.sb-screen-settings__${region}`);
   if (element === null) throw new Error(`card missing: ${region}`);
@@ -315,6 +317,22 @@ describe("Settings formatting helpers", () => {
     expect(parseFtpW("200.5")).toBeNull();
     expect(parseFtpW("")).toBeNull();
     expect(parseFtpW("abc")).toBeNull();
+  });
+
+  it("labels the power-zone rows and the Sweet Spot band line", () => {
+    expect(powerZoneName({ zone: "z1", name: "Active recovery" })).toBe("Z1 Active recovery");
+    expect(powerZoneName({ zone: "z5", name: "VO₂max" })).toBe("Z5 VO₂max");
+    // An unknown word prints as-is; an empty name keeps the word alone.
+    expect(powerZoneName({ zone: "z9", name: "Sprint" })).toBe("z9 Sprint");
+    expect(powerZoneName({ zone: "z3", name: "  " })).toBe("Z3");
+    expect(powerZoneName({ zone: "", name: "Tempo" })).toBe("Tempo");
+    expect(
+      sweetSpotText({ name: "Sweet Spot", percentRange: "88–94 %", wattRange: "198–212 W" })
+    ).toBe("Sweet Spot · 88–94 % · 198–212 W");
+    expect(sweetSpotText({ name: "Sweet Spot", percentRange: "", wattRange: "198–212 W" })).toBe(
+      "Sweet Spot · 198–212 W"
+    );
+    expect(sweetSpotText({ name: "", percentRange: "", wattRange: "" })).toBe("");
   });
 
   it("labels the three retention policies, the consequence and the confirmation", () => {
@@ -455,7 +473,7 @@ describe("SettingsCard — the one card template", () => {
 });
 
 describe("Settings read-only cards (fresh store)", () => {
-  it("reads athlete_settings + retention_state once and renders the five cards", async () => {
+  it("reads athlete_settings + retention_state once and renders the six cards", async () => {
     const mounted = mountScreen();
     await flush();
     const screen = mounted.screen;
@@ -476,7 +494,7 @@ describe("Settings read-only cards (fresh store)", () => {
 
     // Every card is the same template: no role, no tabindex, not clickable.
     const cards = [...screen.querySelectorAll<SettingsCard>("sb-settings-card")];
-    expect(cards).toHaveLength(5);
+    expect(cards).toHaveLength(6);
     expect(
       cards.map((element) =>
         [...element.classList].find((name) => name.startsWith("sb-screen-settings__"))
@@ -485,6 +503,7 @@ describe("Settings read-only cards (fresh store)", () => {
       "sb-screen-settings__athlete-name",
       "sb-screen-settings__ftp",
       "sb-screen-settings__max-hr",
+      "sb-screen-settings__power-zones",
       "sb-screen-settings__zones",
       "sb-screen-settings__privacy"
     ]);
@@ -527,7 +546,65 @@ describe("Settings read-only cards (fresh store)", () => {
     expect(cardAction(maxHr).getAttribute("label")).toBe("Edit");
     expect(cardAction(maxHr).getAttribute("action")).toBe(SETTINGS_ACTIONS.editMaxHr);
 
-    // 3. Heart-rate zones card: display only, the hint without a max HR.
+    // 3. Power zones card: the seven ANA-11 zones one under another + Sweet
+    //    Spot band line, display only, no empty state (the FTP always exists).
+    const power = card(screen, "power-zones");
+    expect(text(power, "sb-section-label")).toBe("Power zones");
+    expect(power.querySelector<HTMLElement>(".sb-settings-card__action")?.hidden).toBe(true);
+    const powerRows = [...power.querySelectorAll<HTMLElement>(".sb-screen-settings__power-row")];
+    expect(powerRows.map((row) => row.getAttribute("data-zone"))).toEqual([
+      "z1",
+      "z2",
+      "z3",
+      "z4",
+      "z5",
+      "z6",
+      "z7"
+    ]);
+    expect(
+      powerRows.map((row) => row.querySelector(".sb-screen-settings__power-name")?.textContent)
+    ).toEqual([
+      "Z1 Active recovery",
+      "Z2 Endurance",
+      "Z3 Tempo",
+      "Z4 Threshold",
+      "Z5 VO₂max",
+      "Z6 Anaerobic",
+      "Z7 Neuromuscular"
+    ]);
+    expect(
+      powerRows.map((row) => row.querySelector(".sb-screen-settings__power-pct")?.textContent)
+    ).toEqual([
+      "< 56 %",
+      "56–75 %",
+      "76–90 %",
+      "91–105 %",
+      "106–120 %",
+      "121–150 %",
+      "> 150 %"
+    ]);
+    expect(
+      powerRows.map((row) => row.querySelector(".sb-screen-settings__power-watts")?.textContent)
+    ).toEqual([
+      "< 112 W",
+      "112–150 W",
+      "152–180 W",
+      "182–210 W",
+      "212–240 W",
+      "242–300 W",
+      "> 300 W"
+    ]);
+    expect(text(power, ".sb-screen-settings__sweet-spot")).toBe(
+      "Sweet Spot · 88–94 % · 176–188 W"
+    );
+    expect(power.querySelector<HTMLElement>(".sb-screen-settings__sweet-spot")?.hidden).toBe(false);
+    expect(power.querySelector(".sb-screen-settings__sweet-spot")?.getAttribute("data-band")).toBe(
+      "ss"
+    );
+    // The Sweet Spot band is a named band line, never an eighth zone row.
+    expect(powerRows).toHaveLength(7);
+
+    // 4. Heart-rate zones card: display only, the hint without a max HR.
     const zones = card(screen, "zones");
     expect(text(zones, "sb-section-label")).toBe("Heart-rate zones");
     expect(text(zones, ".sb-screen-settings__zones-empty")).toBe("Set max heart rate first");
@@ -538,7 +615,7 @@ describe("Settings read-only cards (fresh store)", () => {
     expect(zones.querySelector(".sb-screen-settings__bands")).toBeNull();
     expect(zones.querySelector<HTMLElement>(".sb-settings-card__action")?.hidden).toBe(true);
 
-    // 4. Privacy & data card: `Retention · Keep raw forever` + `Change…`.
+    // 5. Privacy & data card: `Retention · Keep raw forever` + `Change…`.
     const privacy = card(screen, "privacy");
     expect(text(privacy, "sb-section-label")).toBe("Privacy & data");
     expect(text(privacy, ".sb-settings-card__number")).toBe("Retention · Keep raw forever");
@@ -613,6 +690,24 @@ describe("Settings read-only cards (fresh store)", () => {
     expect(screen.querySelector<HTMLElement>(".sb-screen-settings__zones-empty")?.hidden).toBe(
       true
     );
+    // The power zones follow the stored FTP (225 W): the same seven rows,
+    // watt ranges derived from 225 W.
+    const powerRows = [...screen.querySelectorAll<HTMLElement>(".sb-screen-settings__power-row")];
+    expect(powerRows).toHaveLength(7);
+    expect(
+      powerRows.map((row) => row.querySelector(".sb-screen-settings__power-watts")?.textContent)
+    ).toEqual([
+      "< 126 W",
+      "126–169 W",
+      "171–203 W",
+      "205–236 W",
+      "239–270 W",
+      "272–338 W",
+      "> 338 W"
+    ]);
+    expect(text(screen, ".sb-screen-settings__sweet-spot")).toBe(
+      "Sweet Spot · 88–94 % · 198–212 W"
+    );
   });
 
   it("renders the stored estimated max HR caption and a null hrZones list safely", async () => {
@@ -629,7 +724,7 @@ describe("Settings read-only cards (fresh store)", () => {
     );
   });
 
-  it("shows one stored value on the wide composition with five band columns", async () => {
+  it("shows one stored value on the wide composition with both zone lists vertical", async () => {
     const mounted = mountScreen({ wide: true, store: measuredDto() });
     await flush();
     const screen = mounted.screen;
@@ -640,53 +735,68 @@ describe("Settings read-only cards (fresh store)", () => {
 
     expect(text(screen, ".sb-screen-settings__ftp .sb-settings-card__number")).toBe("225");
     expect(text(screen, ".sb-screen-settings__max-hr .sb-settings-card__number")).toBe("185");
-    // Wide: no contract rows, five neutral band columns.
-    expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(0);
-    const bands = [...screen.querySelectorAll<HTMLElement>(".sb-screen-settings__band")];
-    expect(bands).toHaveLength(5);
-    expect(bands.map((band) => band.getAttribute("data-zone-index"))).toEqual([
+    // Wide: the same neutral HrZoneRow band list as the phone (one under
+    // another, never the old five columns) and the seven power-zone rows.
+    const rows = [...screen.querySelectorAll("sb-hr-zone-row")];
+    expect(rows).toHaveLength(5);
+    expect(rows.map((row) => row.getAttribute("data-zone-index"))).toEqual([
       "1",
       "2",
       "3",
       "4",
       "5"
     ]);
-    expect(
-      bands.map((band) => band.querySelector(".sb-screen-settings__band-tag")?.textContent)
-    ).toEqual(["Z1", "Z2", "Z3", "Z4", "Z5"]);
-    expect(
-      bands.map((band) => band.querySelector(".sb-screen-settings__band-bpm")?.textContent)
-    ).toEqual([
-      "93–111 bpm",
-      "111–130 bpm",
-      "130–148 bpm",
-      "148–167 bpm",
-      "167–185 bpm"
+    expect(rows.map((row) => row.querySelector(".sb-hr-zone-row__pct")?.textContent)).toEqual([
+      "50–60 %",
+      "60–70 %",
+      "70–80 %",
+      "80–90 %",
+      "90–100 %"
     ]);
-    expect(
-      bands.map((band) => band.querySelector(".sb-screen-settings__band-pct")?.textContent)
-    ).toEqual(["50–60 %", "60–70 %", "70–80 %", "80–90 %", "90–100 %"]);
+    expect(rows[0]?.querySelector(".sb-hr-zone-row__range")?.textContent).toBe("93–111 bpm");
+    expect(screen.querySelector(".sb-screen-settings__band")).toBeNull();
+    expect(screen.querySelectorAll(".sb-screen-settings__power-row")).toHaveLength(7);
+    expect(text(screen, ".sb-screen-settings__sweet-spot")).toBe(
+      "Sweet Spot · 88–94 % · 198–212 W"
+    );
     expect(screen.querySelector<HTMLElement>(".sb-screen-settings__zones-empty")?.hidden).toBe(
       true
     );
   });
 
-  it("switches compositions when the layout changes", async () => {
+  it("keeps both zone lists on both compositions when the layout changes", async () => {
     const mounted = mountScreen({ store: measuredDto() });
     await flush();
     const screen = mounted.screen;
     expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
+    expect(screen.querySelectorAll(".sb-screen-settings__power-row")).toHaveLength(7);
 
     screen.setAttribute("data-layout", "wide");
     screen.dto = measuredDto();
     await flush();
-    expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(0);
-    expect(screen.querySelectorAll(".sb-screen-settings__band")).toHaveLength(5);
+    expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
+    expect(screen.querySelectorAll(".sb-screen-settings__power-row")).toHaveLength(7);
+    expect(screen.querySelector(".sb-screen-settings__band")).toBeNull();
 
     screen.setAttribute("data-layout", "compact");
     screen.dto = measuredDto();
     await flush();
     expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
+    expect(screen.querySelectorAll(".sb-screen-settings__power-row")).toHaveLength(7);
+  });
+
+  it("keeps a null powerZones list and null sweetSpot safe", async () => {
+    const store = measuredDto();
+    (store as unknown as { powerZones: unknown }).powerZones = null;
+    (store as unknown as { sweetSpot: unknown }).sweetSpot = null;
+    const mounted = mountScreen({ store });
+    await flush();
+    expect(mounted.screen.querySelectorAll(".sb-screen-settings__power-row")).toHaveLength(0);
+    expect(
+      mounted.screen.querySelector<HTMLElement>(".sb-screen-settings__sweet-spot")?.hidden
+    ).toBe(true);
+    // The HR zones card is unaffected.
+    expect(mounted.screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
   });
 
   it("keeps the privacy card hidden until the retention state arrives", async () => {
@@ -993,47 +1103,101 @@ describe("FTP dialog", () => {
     expect(input.getAttribute("aria-label")).toBe("FTP in watts");
     expect(document.activeElement).toBe(input);
 
-    const minus = dialog.querySelector<HTMLButtonElement>('button[aria-label="Decrease FTP"]');
-    const plus = dialog.querySelector<HTMLButtonElement>('button[aria-label="Increase FTP"]');
-    expect(minus?.textContent).toBe("−");
-    expect(plus?.textContent).toBe("+");
-    expect(text(dialog, ".sb-screen-settings__unit")).toBe("W");
+    // The shared four-button stepper (ui/src/lib/ftpStepper.ts) in editable
+    // mode: −5 / −1 / +1 / +5 around the number field.
+    const stepper = dialog.querySelector<HTMLElement>("sb-ftp-stepper");
+    expect(stepper).not.toBeNull();
+    expect(stepper?.hasAttribute("editable")).toBe(true);
+    const minus5 = dialog.querySelector<HTMLButtonElement>(
+      'button[aria-label="Decrease FTP by 5 W"]'
+    );
+    const minus1 = dialog.querySelector<HTMLButtonElement>(
+      'button[aria-label="Decrease FTP by 1 W"]'
+    );
+    const plus1 = dialog.querySelector<HTMLButtonElement>(
+      'button[aria-label="Increase FTP by 1 W"]'
+    );
+    const plus5 = dialog.querySelector<HTMLButtonElement>(
+      'button[aria-label="Increase FTP by 5 W"]'
+    );
+    [minus5, minus1, plus1, plus5].forEach((button) => expect(button).not.toBeNull());
+    expect([minus5, minus1, plus1, plus5].map((button) => button?.textContent)).toEqual([
+      "−5",
+      "−1",
+      "+1",
+      "+5"
+    ]);
+    expect(text(dialog, ".sb-ftp-stepper__unit")).toBe("W");
     // Operator decision 2026-12-20: the dialog hint names no range figures.
     expect(text(dialog, ".sb-screen-settings__hint")).toBe(
       "applies from the next segment boundary"
     );
     expect(text(dialog, ".sb-screen-settings__hint")).not.toContain("150");
     expect(text(dialog, ".sb-screen-settings__hint")).not.toContain("400");
-    expect(minus?.disabled).toBe(false);
-    expect(plus?.disabled).toBe(false);
+    for (const button of [minus5, minus1, plus1, plus5]) {
+      expect(button?.disabled).toBe(false);
+    }
 
-    // The stepper moves in 5 W steps and clamps at the internal 150–400 W bounds.
-    click(plus);
+    // The stepper moves in ±1 and ±5 W steps and clamps at 150–400 W.
+    click(plus5);
+    await flush();
+    expect(ftpInputOf(screen).value).toBe("205");
+    click(plus1);
+    await flush();
+    expect(ftpInputOf(screen).value).toBe("206");
+    click(minus1);
     await flush();
     expect(ftpInputOf(screen).value).toBe("205");
     setInput(ftpInputOf(screen), "399");
-    click(plus);
+    click(plus5);
     await flush();
     expect(ftpInputOf(screen).value).toBe("400");
     expect(
-      screen.querySelector<HTMLButtonElement>('button[aria-label="Increase FTP"]')?.disabled
+      screen.querySelector<HTMLButtonElement>('button[aria-label="Increase FTP by 5 W"]')
+        ?.disabled
+    ).toBe(true);
+    expect(
+      screen.querySelector<HTMLButtonElement>('button[aria-label="Increase FTP by 1 W"]')
+        ?.disabled
     ).toBe(true);
     setInput(ftpInputOf(screen), "150");
-    click(screen.querySelector<HTMLButtonElement>('button[aria-label="Decrease FTP"]'));
+    click(screen.querySelector<HTMLButtonElement>('button[aria-label="Decrease FTP by 5 W"]'));
     await flush();
     expect(ftpInputOf(screen).value).toBe("150");
     expect(
-      screen.querySelector<HTMLButtonElement>('button[aria-label="Decrease FTP"]')?.disabled
+      screen.querySelector<HTMLButtonElement>('button[aria-label="Decrease FTP by 5 W"]')
+        ?.disabled
     ).toBe(true);
-    // A non-numeric draft is refused by the stepper and disables both buttons.
+    expect(
+      screen.querySelector<HTMLButtonElement>('button[aria-label="Decrease FTP by 1 W"]')
+        ?.disabled
+    ).toBe(true);
+    // A near-bound draft lets a larger step clamp to the bound (the button
+    // only disables when the clamped result equals the current value).
+    setInput(ftpInputOf(screen), "154");
+    await flush();
+    expect(
+      screen.querySelector<HTMLButtonElement>('button[aria-label="Decrease FTP by 5 W"]')
+        ?.disabled
+    ).toBe(false);
+    expect(
+      screen.querySelector<HTMLButtonElement>('button[aria-label="Decrease FTP by 1 W"]')
+        ?.disabled
+    ).toBe(false);
+    // A non-numeric draft is refused by the stepper and disables all buttons.
     setInput(ftpInputOf(screen), "");
-    expect(
-      screen.querySelector<HTMLButtonElement>('button[aria-label="Increase FTP"]')?.disabled
-    ).toBe(true);
-    expect(
-      screen.querySelector<HTMLButtonElement>('button[aria-label="Decrease FTP"]')?.disabled
-    ).toBe(true);
-    click(screen.querySelector<HTMLButtonElement>('button[aria-label="Increase FTP"]'));
+    await flush();
+    for (const label of [
+      "Decrease FTP by 5 W",
+      "Decrease FTP by 1 W",
+      "Increase FTP by 1 W",
+      "Increase FTP by 5 W"
+    ]) {
+      expect(
+        screen.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)?.disabled
+      ).toBe(true);
+    }
+    click(screen.querySelector<HTMLButtonElement>('button[aria-label="Increase FTP by 1 W"]'));
     await flush();
     expect(ftpInputOf(screen).value).toBe("");
   });
@@ -1202,7 +1366,7 @@ describe("FTP dialog", () => {
     // While busy: the primary is disabled, a second action and a stepper press do nothing.
     expect(dialogButton(screen, "primary").hasAttribute("disabled")).toBe(true);
     emitAction(screen.querySelector("sb-dialog-form"), { name: SETTINGS_ACTIONS.ftpSave });
-    click(screen.querySelector('button[aria-label="Increase FTP"]'));
+    click(screen.querySelector('button[aria-label="Increase FTP by 5 W"]'));
     await flush();
     expect(calls.filter((name) => name === "save_settings")).toHaveLength(1);
     expect(ftpInputOf(screen).value).toBe("235");

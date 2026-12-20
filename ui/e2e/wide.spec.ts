@@ -397,7 +397,7 @@ async function openPreRide(page: Page, width: number): Promise<void> {
   await page.setViewportSize({ width, height: VIEWPORT_HEIGHT });
   await page.goto("/?route=preRide&fixture=default");
   await expect(page.locator("sb-laptop-shell sb-screen-pre-ride-check")).toBeVisible();
-  await expect(page.locator(".sb-screen-pre-ride-check__wide-ftp")).toBeVisible();
+  await expect(page.locator("sb-ftp-stepper")).toBeVisible();
 }
 
 test("preRide at 1440 px renders L02 Ready to ride with the four-button FTP control", async ({
@@ -423,8 +423,8 @@ test("preRide at 1440 px renders L02 Ready to ride with the four-button FTP cont
   // The FTP control: four labelled step buttons (−5 / −1 / +1 / +5) around the
   // value — no contract Stepper, no SCALE control (every new ride starts at
   // 100 %, operator rule 2026-12-20) and no MAX HR row in v0.1 (Q19 = a).
-  const ftp = page.locator(".sb-screen-pre-ride-check__wide-ftp");
-  const steps = page.locator(".sb-screen-pre-ride-check__ftp-step");
+  const ftp = page.locator("sb-screen-pre-ride-check sb-ftp-stepper");
+  const steps = page.locator("sb-ftp-stepper .sb-ftp-stepper__step");
   await expect(page.locator("sb-screen-pre-ride-check__wide-check sb-stepper")).toHaveCount(0);
   await expect(steps).toHaveCount(4);
   await expect(steps).toHaveText(["−5", "−1", "+1", "+5"]);
@@ -432,9 +432,9 @@ test("preRide at 1440 px renders L02 Ready to ride with the four-button FTP cont
   await expect(steps.nth(1)).toHaveAttribute("aria-label", "Decrease FTP by 1 W");
   await expect(steps.nth(2)).toHaveAttribute("aria-label", "Increase FTP by 1 W");
   await expect(steps.nth(3)).toHaveAttribute("aria-label", "Increase FTP by 5 W");
-  await expect(ftp.locator(".sb-screen-pre-ride-check__ftp-label")).toHaveText("FTP");
-  await expect(ftp.locator(".sb-screen-pre-ride-check__ftp-value")).toHaveText("225");
-  await expect(ftp.locator(".sb-screen-pre-ride-check__ftp-unit")).toHaveText("W");
+  await expect(ftp.locator(".sb-ftp-stepper__label")).toHaveText("FTP");
+  await expect(ftp.locator(".sb-ftp-stepper__value")).toHaveText("225");
+  await expect(ftp.locator(".sb-ftp-stepper__unit")).toHaveText("W");
   // Operator decision 2026-12-20: the internal 150–400 W bounds and the
   // effective-FTP line are not drawn on the wide check.
   await expect(page.locator(".sb-screen-pre-ride-check__ftp-bounds")).toHaveCount(0);
@@ -467,7 +467,7 @@ test("preRide at 1440 px renders L02 Ready to ride with the four-button FTP cont
   // (the fixture answers with FTP 230 W at the always-100 % start scale; the
   // effective-FTP line stays absent).
   await steps.nth(3).click();
-  await expect(ftp.locator(".sb-screen-pre-ride-check__ftp-value")).toHaveText("230");
+  await expect(ftp.locator(".sb-ftp-stepper__value")).toHaveText("230");
   await expect(page.locator(".sb-screen-pre-ride-check__effective-ftp")).toHaveCount(0);
 
   // The mode control is the same segmented switch as UI-10 and updates the

@@ -49,7 +49,10 @@
   padding-inline: var(--grid-margin);
 }
 
-/* One column on the phone; every row stretches its cards to one height. */
+/* One column on the phone; every row stretches its cards to one height. The
+ * zones row carries the Power zones and Heart-rate zones cards side by side
+ * on the laptop (operator report 2026-12-20), both stretched to the taller
+ * card so the pair shares one height with no free space inside the grid. */
 .sb-screen-settings__sections {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -58,15 +61,9 @@
   min-inline-size: 0;
 }
 
-/* The zones card spans the full raster on both compositions. */
-.sb-screen-settings__zones {
-  grid-column: 1 / -1;
-}
-
 /* The athlete-name card is the wide page's identity row: it spans the full
- * raster above the FTP | Max-HR pair, so the four remaining cards keep the
- * arrangement the 4-card Settings had (FTP | Max HR, the zones band list, the
- * privacy & data card). The compact order stays Athlete name, FTP, Max HR,
+ * raster above the FTP | Max-HR pair and the Power | Heart-rate zones row.
+ * The compact order stays Athlete name, FTP, Max HR, Power zones, Heart-rate
  * zones, Privacy & data (DOM order). */
 .sb-screen-settings[data-layout="wide"] .sb-screen-settings__athlete-name {
   grid-column: 1 / -1;
@@ -141,9 +138,12 @@
   overflow-wrap: anywhere;
 }
 
-/* The extra-content region (the zones card's band list); empty it collapses. */
+/* The extra-content region (the zones cards' band lists); empty it collapses.
+ * It takes the remaining card height so the lists of the equal-height zone
+ * cards fill their card (no free space under the shorter list). */
 .sb-settings-card__slot {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: var(--space-2);
   min-inline-size: 0;
@@ -167,10 +167,18 @@
   min-block-size: var(--density-target-min);
 }
 
-/* ---- heart-rate zones: compact list (contract HrZoneRow) ------------------- */
+/* ---- heart-rate zones: the five neutral bands, one under another ---------- */
+
+.sb-screen-settings__zones-host {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-inline-size: 0;
+}
 
 .sb-screen-settings__zone-list {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   margin: 0;
   padding: 0;
@@ -179,7 +187,14 @@
 }
 
 .sb-screen-settings__zone-item {
+  display: flex;
+  flex: 1 1 0;
   min-inline-size: 0;
+  min-block-size: 44px;
+}
+
+.sb-screen-settings__zone-item > sb-hr-zone-row {
+  flex: 1 1 auto;
 }
 
 .sb-screen-settings__zones-empty {
@@ -191,41 +206,113 @@
   overflow-wrap: anywhere;
 }
 
-/* ---- heart-rate zones: wide band columns (neutral palette only) ------------ */
+/* ---- power zones: the seven ANA-11 zones, one under another ---------------- */
 
-.sb-screen-settings__bands {
+/* The seven rows share one grid (a subgrid per row) so the `% FTP` and watt
+ * columns line up across all zones; the rows stretch to fill the card's
+ * equal-height slot (1fr tracks) with no free space under the list. */
+.sb-screen-settings__power-list {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: var(--space-3);
+  grid-template-columns: 4px minmax(0, 1fr) auto auto;
+  grid-auto-rows: minmax(44px, 1fr);
+  column-gap: var(--space-3);
+  flex: 1 1 auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   min-inline-size: 0;
 }
 
-.sb-screen-settings__band {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+.sb-screen-settings__power-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
   min-inline-size: 0;
-}
-
-.sb-screen-settings__band-tag {
-  font-size: var(--type-small);
-  font-weight: 600;
-  line-height: var(--type-body-small-line-height);
-  color: var(--color-text-primary);
-}
-
-.sb-screen-settings__band-bpm {
+  min-block-size: 44px;
   font-size: var(--type-small);
   font-weight: 400;
   line-height: var(--type-body-small-line-height);
   color: var(--color-text-primary);
 }
 
-.sb-screen-settings__band-pct {
-  font-size: var(--type-small);
-  font-weight: 400;
-  line-height: var(--type-body-small-line-height);
+/* 4 x 14 zone-colour chip at the row's left edge (the ZoneRow / HrZoneRow
+ * chip geometry); the seven power tokens are one explicit rule per zone
+ * (style-guide §13, ANA-11). HR rows never share this palette (ANA-12). */
+.sb-screen-settings__power-chip {
+  inline-size: 4px;
+  block-size: 14px;
+  border-radius: var(--radius-sm);
+  /* Fallback for an unknown zone word: the chip never turns invisible. */
+  background-color: var(--color-border-strong);
+}
+
+.sb-screen-settings__power-row[data-zone="z1"] .sb-screen-settings__power-chip {
+  background-color: var(--zone-z1);
+}
+
+.sb-screen-settings__power-row[data-zone="z2"] .sb-screen-settings__power-chip {
+  background-color: var(--zone-z2);
+}
+
+.sb-screen-settings__power-row[data-zone="z3"] .sb-screen-settings__power-chip {
+  background-color: var(--zone-z3);
+}
+
+.sb-screen-settings__power-row[data-zone="z4"] .sb-screen-settings__power-chip {
+  background-color: var(--zone-z4);
+}
+
+.sb-screen-settings__power-row[data-zone="z5"] .sb-screen-settings__power-chip {
+  background-color: var(--zone-z5);
+}
+
+.sb-screen-settings__power-row[data-zone="z6"] .sb-screen-settings__power-chip {
+  background-color: var(--zone-z6);
+}
+
+.sb-screen-settings__power-row[data-zone="z7"] .sb-screen-settings__power-chip {
+  background-color: var(--zone-z7);
+}
+
+.sb-screen-settings__power-name {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-settings__power-pct,
+.sb-screen-settings__power-watts {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sb-screen-settings__power-pct {
   color: var(--color-text-secondary);
+}
+
+/* The Sweet Spot "of which" band line under the seven zones (ANA-11,
+ * style-guide §13 rule 9): the named band in zone.ss with the dashed key of
+ * rule 1 — the words carry the meaning, the colour is never the only cue, and
+ * it is never an eighth zone row. */
+.sb-screen-settings__sweet-spot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding-block-start: var(--space-1);
+  font-size: var(--type-body-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--zone-ss);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-settings__sweet-spot-key {
+  flex: 0 0 auto;
+  inline-size: 8px;
+  block-size: 8px;
+  border: 1px dashed var(--zone-ss);
+  border-radius: var(--radius-sm);
 }
 
 /* ---- dialogs (DialogShell + DialogForm card) ------------------------------- */
@@ -290,31 +377,6 @@
  * the stepper row's number field). */
 .sb-screen-settings__athlete-name-shell .sb-screen-settings__input {
   max-inline-size: none;
-}
-
-/* The − / + stepper buttons around the FTP field: 44 x 44 at every density. */
-.sb-screen-settings__step {
-  display: inline-flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  inline-size: var(--density-target-min);
-  block-size: var(--density-target-min);
-  padding: 0;
-  background-color: var(--color-bg-raised);
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-primary);
-  font-family: inherit;
-  font-size: var(--type-title-section);
-  font-weight: 600;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.sb-screen-settings__step[disabled] {
-  color: var(--color-text-disabled);
-  cursor: default;
 }
 
 .sb-screen-settings__unit {
@@ -498,9 +560,12 @@
 
 /* ---- wide L07 composition (UI-30, UI-31) ----------------------------------
  * The laptop block inside the LaptopShell: one 1152 column (responsive.md R2
- * cap) with the cards in a two-column grid. `align-items: stretch` and
- * `grid-auto-rows: 1fr` give every row ONE height, so the FTP and the
- * Max-HR card (and the retention card) share the same card box. */
+ * cap) with the cards in a two-column grid. `align-items: stretch` makes the
+ * two cards of one row share that row's height (FTP | Max HR, Power zones |
+ * Heart-rate zones); `grid-auto-rows: auto` keeps every row at its own content
+ * height so the taller zones row never pads the other rows with free space
+ * (operator report 2026-12-20: "gleiche Hoehe, genauso wie vorher, kein
+ * Freiraum"). */
 .sb-screen-settings[data-layout="wide"] .sb-screen-settings__body {
   inline-size: 100%;
   max-inline-size: 1152px;
@@ -513,7 +578,7 @@
 .sb-screen-settings[data-layout="wide"] .sb-screen-settings__sections {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  grid-auto-rows: 1fr;
+  grid-auto-rows: auto;
   align-items: stretch;
   gap: var(--space-4);
 }

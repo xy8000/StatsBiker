@@ -1,12 +1,14 @@
 // Stylesheet contract for the Settings screen (UI-30, UI-31, v0.1.6 read-only
 // cards + dialogs): no colour literal, every var() resolves in the token set,
 // no width media query and no physical width property, no font-size literal —
-// plus the v0.1.6 geometry the card pins: one card template with one
-// min-height token and one padding, the wide two-column grid with
-// `align-items: stretch` / `grid-auto-rows: 1fr` (equal card heights), the
-// full-width zones card, the dialog controls at the 44 px floor, the
-// destructive status.danger emphasis and the neutral HR palette (no
-// power-zone colour).
+// plus the geometry the card pins: one card template with one min-height token
+// and one padding, the wide two-column grid with `align-items: stretch` and
+// `grid-auto-rows: auto` (each row at its own content height, the cards of a
+// row sharing one height), the Power zones | Heart-rate zones row of two
+// equal-height cards with vertical band lists, the dialog controls at the
+// 44 px floor, the destructive status.danger emphasis, the power-zone palette
+// on the power rows (z1..z7 + zone.ss for the Sweet Spot band) and the neutral
+// HR palette of the HrZoneRow component.
 //
 // Tests under ui/tests/ live outside src/, so the token lint does not scan
 // this file (fixtures rule of the plan §2.4).
@@ -63,22 +65,29 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6)", () => {
     expect(css).toContain(".sb-settings-card__action");
   });
 
-  it(`${PATH} stretches every card row to one height and caps the wide column at 1152`, () => {
+  it(`${PATH} stretches the cards of one row to one height, keeps rows at their own height and caps the wide column at 1152`, () => {
     expect(css).toMatch(
       /\.sb-screen-settings__sections\s*\{[^}]*display:\s*grid[^}]*align-items:\s*stretch/
     );
     expect(css).toMatch(
       /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__sections\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/
     );
+    // Each row keeps its own content height (operator report 2026-12-20: no
+    // free space in the other rows from the taller zones row).
     expect(css).toMatch(
+      /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__sections\s*\{[^}]*grid-auto-rows:\s*auto/
+    );
+    expect(css).not.toMatch(
       /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__sections\s*\{[^}]*grid-auto-rows:\s*1fr/
     );
     expect(css).toMatch(
       /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__sections\s*\{[^}]*align-items:\s*stretch/
     );
-    expect(css).toMatch(/\.sb-screen-settings__zones\s*\{[^}]*grid-column:\s*1 \/ -1/);
+    // The zones row is two half-width cards now, no longer one full-width card.
+    expect(css).not.toMatch(/\.sb-screen-settings__zones\s*\{[^}]*grid-column:\s*1 \/ -1/);
     // The athlete-name card is the wide identity row above the FTP | Max-HR
-    // pair (operator request 2026-12-20); compact stays one column.
+    // pair and the zones row (operator request 2026-12-20); compact stays one
+    // column.
     expect(css).toMatch(
       /\.sb-screen-settings\[data-layout="wide"\] \.sb-screen-settings__athlete-name\s*\{[^}]*grid-column:\s*1 \/ -1/
     );
@@ -90,12 +99,6 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6)", () => {
   it(`${PATH} keeps the card action and every dialog control at the NFR-63 floor`, () => {
     expect(css).toMatch(
       /\.sb-settings-card__action > sb-button-secondary\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
-    );
-    expect(css).toMatch(
-      /\.sb-screen-settings__step\s*\{[^}]*inline-size:\s*var\(--density-target-min\)/
-    );
-    expect(css).toMatch(
-      /\.sb-screen-settings__step\s*\{[^}]*block-size:\s*var\(--density-target-min\)/
     );
     expect(css).toMatch(
       /\.sb-screen-settings__input\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
@@ -114,15 +117,23 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6)", () => {
     expect(css).toContain(".sb-screen-settings__delete-error");
   });
 
-  it(`${PATH} lays the wide zones out as five neutral band columns`, () => {
-    expect(css).toMatch(
-      /\.sb-screen-settings__bands\s*\{[^}]*grid-template-columns:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/
-    );
-    expect(css).toContain(".sb-screen-settings__band-tag");
-    expect(css).toContain(".sb-screen-settings__band-bpm");
-    expect(css).toContain(".sb-screen-settings__band-pct");
-    expect(css).not.toContain("var(--zone-");
-    expect(css).not.toContain("--zone-");
+  it(`${PATH} lays both zone lists out vertically, power zones with their palette and HR neutral`, () => {
+    expect(css).toMatch(/\.sb-screen-settings__power-list\s*\{[^}]*display:\s*grid/);
+    expect(css).toMatch(/\.sb-screen-settings__power-row\s*\{[^}]*grid-template-columns:\s*subgrid/);
+    expect(css).toMatch(/\.sb-screen-settings__zone-list\s*\{[^}]*flex-direction:\s*column/);
+    // The old five-column wide band grid is gone.
+    expect(css).not.toContain(".sb-screen-settings__bands");
+    expect(css).not.toContain(".sb-screen-settings__band-tag");
+    // The power rows carry the seven zone tokens and the dashed Sweet Spot
+    // band line in zone.ss (style guide §13).
+    for (const zone of ["z1", "z2", "z3", "z4", "z5", "z6", "z7"]) {
+      expect(css).toContain(`background-color: var(--zone-${zone})`);
+    }
+    expect(css).toContain("color: var(--zone-ss)");
+    expect(css).toContain("border: 1px dashed var(--zone-ss)");
+    // The HR list uses the neutral HrZoneRow component (Q35 = b): its own
+    // stylesheet never names a zone token.
+    expect(readCss("src/components/HrZoneRow.css")).not.toContain("--zone-");
   });
 
   it(`${PATH} closes the screen with the version footer`, () => {
