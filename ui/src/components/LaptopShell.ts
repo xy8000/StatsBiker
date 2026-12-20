@@ -20,6 +20,9 @@
 //   activeNav  the active NavRail item id (default `history`, the master's
 //              visible active-bar; the shell sets `workouts` on L01).
 //   devices    rail-foot device lines, passed through to the NavRail.
+//   athlete    the athlete's own display name (operator request 2026-12-20),
+//              passed through to the NavRail; "" (the default) shows no name
+//              line and no divider.
 //   linkLabel    optional secondary wide header text action (L04 Summary's
 //                `Details ›`, UI-27), passed through to the ScreenHeader; ""
 //                leaves the slot unattached.
@@ -58,6 +61,7 @@ export class LaptopShell extends SbElement {
     "title",
     "subtitle",
     "active-nav",
+    "athlete",
     "back",
     "link-label",
     "link-name",
@@ -69,6 +73,7 @@ export class LaptopShell extends SbElement {
   #title = t("components.laptopShell.title");
   #subtitle = "";
   #activeNav = "history";
+  #athlete = "";
   #devices: string[] | null = null;
   #back = false;
   #linkLabel = "";
@@ -121,6 +126,18 @@ export class LaptopShell extends SbElement {
     if (next === this.#activeNav) return;
     this.#activeNav = next;
     this.reflectString("active-nav", next);
+    this.requestRender();
+  }
+
+  get athlete(): string {
+    return this.#athlete;
+  }
+
+  set athlete(value: string) {
+    const next = value ?? "";
+    if (next === this.#athlete) return;
+    this.#athlete = next;
+    this.reflectString("athlete", next);
     this.requestRender();
   }
 
@@ -193,7 +210,6 @@ export class LaptopShell extends SbElement {
   get devices(): readonly string[] | null {
     return this.#devices;
   }
-
   set devices(value: readonly string[] | null) {
     const next = value === null ? null : value.map((line) => String(line));
     const current = this.#devices;
@@ -237,7 +253,8 @@ export class LaptopShell extends SbElement {
     });
     parts.nav.applyProps({
       active: this.#activeNav,
-      collapsed: !this.#expanded
+      collapsed: !this.#expanded,
+      athlete: this.#athlete
     });
     if (this.#devices !== null) parts.nav.devices = this.#devices;
   }

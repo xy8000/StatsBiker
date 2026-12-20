@@ -2,8 +2,8 @@
 //! ANA-12, BE-39, BE-42).
 //!
 //! Reads and writes the single row of the typed `settings` table created by
-//! migration 1 and extended by migration 16 (the max HR pair) and migration 18
-//! (the retention policy). A write is one SQLite transaction and returns only
+//! migration 1 and extended by migration 16 (the max HR pair), migration 18
+//! (the retention policy) and migration 19 (the athlete name). A write is one SQLite transaction and returns only
 //! after commit (NFR-32, NFR-33); reading a value the domain cannot accept —
 //! an out-of-range FTP, an unknown mode word, a flag that is not 0/1, a corrupt
 //! max-HR source word, a half-set max-HR pair or an unknown retention policy
@@ -12,6 +12,7 @@
 use rusqlite::{OptionalExtension, params};
 use sb_domain::{
     DeviceId, MaxHr, MaxHrSource, Metric, SCALE_MAX_N, SCALE_MIN_N, SourcePriority, Watt,
+    normalize_athlete_name,
 };
 use sb_ports::{
     AthleteSettings, AudioCategories, ControlMode, PortError, RetentionPolicy, SettingsPatch,
@@ -22,7 +23,7 @@ use crate::db::{SqliteStore, db_error};
 
 const SELECT_SETTINGS: &str = "SELECT ftp_w, ftp_is_default, start_scale_n, control_mode, \
      audio_countdown, audio_workout_end, audio_notice, max_hr_bpm, max_hr_source, \
-     retention_policy FROM settings WHERE id = 1";
+     retention_policy, athlete_name FROM settings WHERE id = 1";
 
 const UPDATE_SETTINGS: &str = "UPDATE settings SET \
      ftp_w = COALESCE(?1, ftp_w), \
@@ -34,7 +35,8 @@ const UPDATE_SETTINGS: &str = "UPDATE settings SET \
      audio_notice = COALESCE(?6, audio_notice), \
      max_hr_bpm = COALESCE(?7, max_hr_bpm), \
      max_hr_source = COALESCE(?8, max_hr_source), \
-     retention_policy = COALESCE(?9, retention_policy) \
+     retention_policy = COALESCE(?9, retention_policy), \
+     athlete_name = COALESCE(?10, athlete_name) \
      WHERE id = 1";
 
 /// The raw row as SQLite returns it, before domain validation.
@@ -49,6 +51,7 @@ struct RawSettings {
     max_hr_bpm: Option<i64>,
     max_hr_source: Option<String>,
     retention_policy: String,
+    athlete_name: String,
 }
 
 impl RawSettings {
@@ -103,6 +106,13 @@ impl RawSettings {
                 ),
             )
         })?;
+        // A stored name is always the normalised form: leading/trailing
+        // whitespace, a control character or more than the maximum length is
+        // a corrupt row, never silently trimmed on read (PLT-09).
+        let athlete_name = normalize_athlete_name(&self.athlete_name)
+            .ok()
+            .filter(|name| name == &self.athlete_name)
+            .ok_or_else(|| corrupt("athlete_name", self.athlete_name.clone()))?;
         Ok(AthleteSettings {
             ftp_w,
             ftp_is_default,
@@ -111,6 +121,7 @@ impl RawSettings {
             audio_categories,
             max_hr,
             retention_policy,
+            athlete_name,
         })
     }
 }
@@ -131,6 +142,7 @@ impl SettingsPort for SqliteStore {
                     max_hr_bpm: row.get(7)?,
                     max_hr_source: row.get(8)?,
                     retention_policy: row.get(9)?,
+                    athlete_name: row.get(10)?,
                 })
             })
             .optional()
@@ -149,6 +161,19 @@ impl SettingsPort for SqliteStore {
                 )));
             }
         }
+        // The port takes the normalised name only: a value the domain would
+        // trim or refuse is rejected before the transaction, so a refusal
+        // changes nothing (the app normalises by way of `Settings::set_athlete_name`).
+        if let Some(name) = &patch.athlete_name {
+            match normalize_athlete_name(name) {
+                Ok(normalized) if normalized == *name => {}
+                _ => {
+                    return Err(PortError::Store(format!(
+                        "athlete name {name:?} is not a normalised name"
+                    )));
+                }
+            }
+        }
         let audio = patch.audio_categories;
         let tx = self.conn_mut().transaction().map_err(db_error)?;
         let changed = tx
@@ -164,6 +189,7 @@ impl SettingsPort for SqliteStore {
                     patch.max_hr.map(|hr| i64::from(hr.bpm())),
                     patch.max_hr.map(|hr| hr.source().word()),
                     patch.retention_policy.map(RetentionPolicy::word),
+                    patch.athlete_name.as_deref(),
                 ],
             )
             .map_err(db_error)?;

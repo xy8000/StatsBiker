@@ -45,10 +45,10 @@ use sb_ipc::{
     AthleteSettingsDto, DeleteRideResultDto, DeviceLineDto, DuplicateCandidateDto, ErrorDto,
     EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
     HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PairedDto, PreRideContext, PreRideDto,
-    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, SaveMaxHrDto, SaveSettingsDto,
-    SessionStateDto, SummaryDto, WorkoutLibraryDto, athlete_settings_dto, delete_ride_result_dto,
-    device_entry_line, duplicate_candidates_dto, export_preview_dto, export_result_dto,
-    history_dto, library_dto, merge_result_dto, planned_entry_dto, pre_ride_dto,
+    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto,
+    SaveSettingsDto, SessionStateDto, SummaryDto, WorkoutLibraryDto, athlete_settings_dto,
+    delete_ride_result_dto, device_entry_line, duplicate_candidates_dto, export_preview_dto,
+    export_result_dto, history_dto, library_dto, merge_result_dto, planned_entry_dto, pre_ride_dto,
     retention_preview_dto, retention_state_dto, ride_detail_dto, session_state, summary_dto,
 };
 use sb_ports::{
@@ -377,26 +377,26 @@ impl ShellInner {
         &mut self,
         ftp: Option<sb_domain::Watt>,
     ) -> Result<AthleteSettings, AppError> {
-        let mut stored = self.settings;
+        let mut stored = self.settings.clone();
         {
             let mut usecase = Settings::new(&mut self.runtime.log);
             if let Some(ftp) = ftp {
                 stored = usecase.set_ftp(ftp)?;
             }
         }
-        self.settings = stored;
+        self.settings = stored.clone();
         if self.host.state() != SessionState::Running {
             self.rebuild_host();
         }
         Ok(stored)
     }
 
-    /// Persist one max-HR write through the use case's BE-39 setters and
-    /// apply it to the host unless a ride is running: a running ride keeps
-    /// the header snapshot it wrote at Start (ANA-10), while the next ride
-    /// (and the pre-ride check) sees the new value. Answers the rebuilt
-    /// [`AthleteSettingsDto`] read model.
-    fn write_max_hr(
+    /// Persist one athlete-settings write through the use case (the max-HR
+    /// BE-39 setters, the athlete name) and apply it to the host unless a
+    /// ride is running: a running ride keeps the header snapshot it wrote at
+    /// Start (ANA-10), while the next ride (and the pre-ride check) sees the
+    /// new value. Answers the rebuilt [`AthleteSettingsDto`] read model.
+    fn write_athlete_settings(
         &mut self,
         write: impl FnOnce(&mut Settings<'_>) -> Result<AthleteSettings, AppError>,
     ) -> Result<AthleteSettingsDto, ErrorDto> {
@@ -807,7 +807,7 @@ impl Shell {
                 .set_retention_policy(policy)
                 .map_err(|error| to_error(&error))?
         };
-        inner.settings = stored;
+        inner.settings = stored.clone();
         let preview = sb_app::retention_preview(
             &inner.runtime.log,
             &*inner.runtime.clock,
@@ -1501,7 +1501,7 @@ impl Shell {
     /// replaced with source `measured`.
     pub fn save_max_hr(&self, request: &SaveMaxHrDto) -> Result<AthleteSettingsDto, ErrorDto> {
         let mut inner = self.lock();
-        inner.write_max_hr(|usecase| usecase.set_max_hr_measured(u16::from(request.bpm)))
+        inner.write_athlete_settings(|usecase| usecase.set_max_hr_measured(u16::from(request.bpm)))
     }
 
     /// `estimate_max_hr` (BE-40, RC-06, UI-30, ANA-12): derive max HR from
@@ -1514,7 +1514,21 @@ impl Shell {
         request: &EstimateMaxHrDto,
     ) -> Result<AthleteSettingsDto, ErrorDto> {
         let mut inner = self.lock();
-        inner.write_max_hr(|usecase| usecase.set_max_hr_estimate_from_age(request.age))
+        inner.write_athlete_settings(|usecase| usecase.set_max_hr_estimate_from_age(request.age))
+    }
+
+    /// `save_athlete_name` (operator request 2026-12-20): store the athlete's
+    /// own display name through the core's rule (trimmed, at most 40
+    /// characters, control characters refused) and answer with the rebuilt
+    /// [`AthleteSettingsDto`]. The empty name clears it — no default. An
+    /// over-long or control-character name is refused non-retryably before
+    /// anything is written.
+    pub fn save_athlete_name(
+        &self,
+        request: &SaveAthleteNameDto,
+    ) -> Result<AthleteSettingsDto, ErrorDto> {
+        let mut inner = self.lock();
+        inner.write_athlete_settings(|usecase| usecase.set_athlete_name(&request.name))
     }
 
     /// The operator's per-metric source priority in force (DEV-04, BE-16).

@@ -78,6 +78,7 @@ import {
   estimateMaxHr,
   retentionPreview,
   retentionState,
+  saveAthleteName,
   saveMaxHr,
   saveRetentionPolicy,
   saveSettings,
@@ -96,9 +97,15 @@ import type { ScreenContext } from "./screen";
 
 /** The sb-action names the settings screen handles (and the shell may observe). */
 export const SETTINGS_ACTIONS = {
+  editAthleteName: "editAthleteName",
   editFtp: "editFtp",
   editMaxHr: "editMaxHr",
   editRetention: "editRetention",
+  athleteNameSave: "athleteNameSave",
+  athleteNameCancel: "athleteNameCancel",
+  // Re-emitted to the shell after a successful save so the wide navigation
+  // rail can show (or drop) the athlete line without re-reading the store.
+  athleteNameChanged: "athleteNameChanged",
   ftpSave: "ftpSave",
   ftpCancel: "ftpCancel",
   maxHrMode: "maxHrMode",
@@ -113,8 +120,15 @@ export const SETTINGS_ACTIONS = {
   retry: "retry"
 } as const;
 
-/** The three dialogs the Settings screen can open. */
-export type SettingsDialog = "ftp" | "maxHr" | "retention";
+/** The four dialogs the Settings screen can open. */
+export type SettingsDialog = "athleteName" | "ftp" | "maxHr" | "retention";
+
+/**
+ * The longest athlete name the dialog accepts, in characters: sb-domain's
+ * `ATHLETE_NAME_MAX_CHARS` (the core refuses anything longer; the input's
+ * maxlength keeps typing inside the same limit).
+ */
+export const ATHLETE_NAME_MAX_CHARS = 40;
 
 /** The two modes of the Max-HR dialog (SegmentedControl segments). */
 export type MaxHrMode = "measured" | "estimate";
@@ -205,6 +219,30 @@ export function maxHrValue(dto: Pick<AthleteSettingsDto, "maxHrBpm">): string {
     : formatMetricValue(bpm);
 }
 
+/** The Athlete-name card value: the stored name, or `Not set` when it is empty. */
+export function athleteNameValue(dto: Pick<AthleteSettingsDto, "athleteName">): string {
+  const name = typeof dto.athleteName === "string" ? dto.athleteName.trim() : "";
+  return name === "" ? t("screens.settings.cards.athleteName.notSet") : name;
+}
+
+/** The Athlete-name card caption: where the name shows, else "". */
+export function athleteNameCaption(dto: Pick<AthleteSettingsDto, "athleteName">): string {
+  const name = typeof dto.athleteName === "string" ? dto.athleteName.trim() : "";
+  return name === "" ? "" : t("screens.settings.cards.athleteName.caption");
+}
+
+/**
+ * The typed athlete name as the dialog sends it: the raw value is passed to
+ * the core, which trims it; the UI only refuses what the input's maxlength
+ * already keeps out (more than 40 characters, a control character) so the
+ * inline message appears instead of a round trip.
+ */
+export function athleteNameValid(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (trimmed.length > ATHLETE_NAME_MAX_CHARS) return false;
+  return !/[\u0000-\u001f\u007f]/.test(trimmed);
+}
+
 /** The Max-HR card caption: `measured` / `estimated ±10–12 bpm`, else "". */
 export function maxHrCaption(
   dto: Pick<AthleteSettingsDto, "maxHrBpm" | "maxHrSource">
@@ -251,6 +289,7 @@ interface SettingsParts {
   body: HTMLDivElement;
   sections: HTMLDivElement;
   footer: HTMLElement;
+  athleteCard: SettingsCard;
   ftpCard: SettingsCard;
   maxHrCard: SettingsCard;
   zonesCard: SettingsCard;
@@ -258,6 +297,12 @@ interface SettingsParts {
   zonesHost: HTMLDivElement;
   zonesEmpty: HTMLParagraphElement;
   errorView: EmptyState;
+  // Athlete-name dialog
+  athleteShell: DialogShell;
+  athleteForm: DialogForm;
+  athleteInput: HTMLInputElement;
+  athleteHint: HTMLParagraphElement;
+  athleteError: HTMLParagraphElement;
   // FTP dialog
   ftpShell: DialogShell;
   ftpForm: DialogForm;
@@ -313,6 +358,12 @@ export class ScreenSettings extends SbElement {
   #parts: SettingsParts | null = null;
   #appliedWide: boolean | null = null;
   #openDialog: SettingsDialog | null = null;
+
+  // Athlete-name dialog state
+  #athleteDraft = "";
+  #athleteError: string | null = null;
+  #athleteBusy = false;
+  #athleteToken = 0;
 
   // FTP dialog state
   #ftpDraft = "";
@@ -370,6 +421,9 @@ export class ScreenSettings extends SbElement {
     // A fresh read supersedes every open dialog and its in-flight save.
     this.#openDialog = null;
     this.#deleteOpen = false;
+    this.#athleteToken += 1;
+    this.#athleteBusy = false;
+    this.#athleteError = null;
     this.#ftpToken += 1;
     this.#ftpBusy = false;
     this.#ftpError = null;
@@ -400,6 +454,11 @@ export class ScreenSettings extends SbElement {
   /** The dialog currently open, or null. */
   get openDialog(): SettingsDialog | null {
     return this.#openDialog;
+  }
+
+  /** The inline error of the Athlete-name dialog, or null. */
+  get athleteNameError(): string | null {
+    return this.#athleteError;
   }
 
   /** The inline error of the FTP dialog, or null. */
@@ -494,7 +553,17 @@ export class ScreenSettings extends SbElement {
     const wide = this.wideMode;
     parts.header.applyProps({ title: t("screens.settings.title"), back: true });
 
-    // ---- the four read-only cards of one template --------------------------
+    // ---- the five read-only cards of one template --------------------------
+    parts.athleteCard.applyProps({
+      label: t("screens.settings.cards.athleteName.label"),
+      value: athleteNameValue(dto),
+      unit: "",
+      caption: athleteNameCaption(dto),
+      muted: athleteNameValue(dto) === t("screens.settings.cards.athleteName.notSet"),
+      actionLabel: t("screens.settings.cards.athleteName.edit"),
+      actionName: SETTINGS_ACTIONS.editAthleteName
+    });
+
     parts.ftpCard.applyProps({
       label: t("screens.settings.cards.ftp.label"),
       value: formatMetricValue(dto.ftpW),
@@ -617,10 +686,35 @@ export class ScreenSettings extends SbElement {
   // ---- dialogs --------------------------------------------------------------
 
   private renderDialogs(parts: SettingsParts): void {
+    this.renderAthleteNameDialog(parts);
     this.renderFtpDialog(parts);
     this.renderMaxHrDialog(parts);
     this.renderRetentionDialog(parts);
     this.renderDeleteDialog(parts);
+  }
+
+  private renderAthleteNameDialog(parts: SettingsParts): void {
+    if (this.#openDialog !== "athleteName") {
+      detach(this, parts.athleteShell);
+      return;
+    }
+    parts.athleteForm.applyProps({
+      title: t("screens.settings.athleteNameDialog.title"),
+      body: "",
+      closable: false,
+      primaryLabel: t("common.save"),
+      primaryName: SETTINGS_ACTIONS.athleteNameSave,
+      primaryDisabled: this.#athleteBusy,
+      secondaryLabel: t("common.cancel"),
+      secondaryName: SETTINGS_ACTIONS.athleteNameCancel
+    });
+    if (parts.athleteInput.value !== this.#athleteDraft) {
+      parts.athleteInput.value = this.#athleteDraft;
+    }
+    parts.athleteHint.textContent = t("screens.settings.athleteNameDialog.hint");
+    parts.athleteError.hidden = this.#athleteError === null;
+    parts.athleteError.textContent = this.#athleteError ?? "";
+    attach(this, parts.athleteShell);
   }
 
   private renderFtpDialog(parts: SettingsParts): void {
@@ -792,6 +886,20 @@ export class ScreenSettings extends SbElement {
     this.focusDialog("ftp");
   }
 
+  private openAthleteNameDialog(): void {
+    const dto = this.#dto;
+    if (dto === null) return;
+    // Already open or a save is in flight: a second open request is a no-op.
+    if (this.#openDialog === "athleteName" || this.#athleteBusy) return;
+    this.#openDialog = "athleteName";
+    this.#athleteDraft = typeof dto.athleteName === "string" ? dto.athleteName : "";
+    this.#athleteError = null;
+    this.#athleteBusy = false;
+    this.#athleteToken += 1;
+    this.requestRender();
+    this.focusDialog("athleteName");
+  }
+
   private openMaxHrDialog(): void {
     const dto = this.#dto;
     if (dto === null) return;
@@ -827,7 +935,11 @@ export class ScreenSettings extends SbElement {
   private closeDialog(kind: SettingsDialog): void {
     if (this.#openDialog !== kind) return;
     this.#openDialog = null;
-    if (kind === "ftp") {
+    if (kind === "athleteName") {
+      this.#athleteError = null;
+      this.#athleteBusy = false;
+      this.#athleteToken += 1;
+    } else if (kind === "ftp") {
       this.#ftpError = null;
       this.#ftpBusy = false;
       this.#ftpToken += 1;
@@ -858,6 +970,7 @@ export class ScreenSettings extends SbElement {
 
   private topShell(parts: SettingsParts): DialogShell | null {
     if (this.#deleteOpen && this.#openDialog === "retention") return parts.deleteShell;
+    if (this.#openDialog === "athleteName") return parts.athleteShell;
     if (this.#openDialog === "ftp") return parts.ftpShell;
     if (this.#openDialog === "maxHr") return parts.maxHrShell;
     if (this.#openDialog === "retention") return parts.retentionShell;
@@ -868,7 +981,8 @@ export class ScreenSettings extends SbElement {
     queueMicrotask(() => {
       if (!this.isConnected) return;
       const parts = this.ensureParts();
-      if (kind === "ftp") parts.ftpInput.focus();
+      if (kind === "athleteName") parts.athleteInput.focus();
+      else if (kind === "ftp") parts.ftpInput.focus();
       else if (kind === "maxHr") {
         if (this.#maxHrMode === "estimate") parts.ageInput.focus();
         else parts.bpmInput.focus();
@@ -884,7 +998,13 @@ export class ScreenSettings extends SbElement {
   private restoreFocus(kind: SettingsDialog): void {
     const parts = this.ensureParts();
     const card =
-      kind === "ftp" ? parts.ftpCard : kind === "maxHr" ? parts.maxHrCard : parts.privacyCard;
+      kind === "athleteName"
+        ? parts.athleteCard
+        : kind === "ftp"
+          ? parts.ftpCard
+          : kind === "maxHr"
+            ? parts.maxHrCard
+            : parts.privacyCard;
     card.actionButton.focus();
   }
 
@@ -920,6 +1040,44 @@ export class ScreenSettings extends SbElement {
       first.focus();
     }
   };
+
+  // ---- Athlete-name save ------------------------------------------------------
+
+  private saveAthleteNameDialog(): void {
+    if (this.#athleteBusy) return;
+    const raw = this.#athleteDraft;
+    if (!athleteNameValid(raw)) {
+      this.#athleteError = t("screens.settings.athleteNameDialog.invalid");
+      this.requestRender();
+      return;
+    }
+    const token = ++this.#athleteToken;
+    this.#athleteBusy = true;
+    this.#athleteError = null;
+    this.requestRender();
+    saveAthleteName(raw).then(
+      (next) => {
+        if (token !== this.#athleteToken || !this.isConnected) return;
+        this.#athleteBusy = false;
+        this.#dto = next;
+        this.#openDialog = null;
+        this.requestRender();
+        this.restoreFocus("athleteName");
+        // Tell the shell so the wide navigation rail shows (or drops) the
+        // athlete line at once — the name is not re-read from the store.
+        this.emit("sb-action", {
+          name: SETTINGS_ACTIONS.athleteNameChanged,
+          athleteName: next.athleteName
+        });
+      },
+      (error: unknown) => {
+        if (token !== this.#athleteToken || !this.isConnected) return;
+        this.#athleteBusy = false;
+        this.#athleteError = `${t("screens.settings.athleteNameDialog.saveFailed")} (${toErrorDto(error).message})`;
+        this.requestRender();
+      }
+    );
+  }
 
   // ---- FTP save -------------------------------------------------------------
 
@@ -1208,6 +1366,14 @@ export class ScreenSettings extends SbElement {
     this.selectPolicy(policy);
   };
 
+  private readonly onAthleteNameInput = (): void => {
+    const parts = this.ensureParts();
+    this.#athleteDraft = parts.athleteInput.value;
+    this.#athleteError = null;
+    parts.athleteError.hidden = true;
+    parts.athleteError.textContent = "";
+  };
+
   private readonly onFtpInput = (): void => {
     const parts = this.ensureParts();
     this.#ftpDraft = parts.ftpInput.value;
@@ -1240,6 +1406,9 @@ export class ScreenSettings extends SbElement {
     const name = (detail as { name?: unknown }).name;
 
     switch (name) {
+      case SETTINGS_ACTIONS.editAthleteName:
+        this.openAthleteNameDialog();
+        break;
       case SETTINGS_ACTIONS.editFtp:
         this.openFtpDialog();
         break;
@@ -1248,6 +1417,12 @@ export class ScreenSettings extends SbElement {
         break;
       case SETTINGS_ACTIONS.editRetention:
         this.openRetentionDialog();
+        break;
+      case SETTINGS_ACTIONS.athleteNameSave:
+        this.saveAthleteNameDialog();
+        break;
+      case SETTINGS_ACTIONS.athleteNameCancel:
+        this.closeDialog("athleteName");
         break;
       case SETTINGS_ACTIONS.ftpSave:
         this.saveFtp();
@@ -1305,7 +1480,9 @@ export class ScreenSettings extends SbElement {
     const sections = document.createElement("div");
     sections.className = "sb-screen-settings__sections";
 
-    // ---- the four cards of one template --------------------------------------
+    // ---- the five cards of one template --------------------------------------
+    const athleteCard = document.createElement("sb-settings-card") as SettingsCard;
+    athleteCard.classList.add("sb-screen-settings__athlete-name");
     const ftpCard = document.createElement("sb-settings-card") as SettingsCard;
     ftpCard.classList.add("sb-screen-settings__ftp");
     const maxHrCard = document.createElement("sb-settings-card") as SettingsCard;
@@ -1322,7 +1499,7 @@ export class ScreenSettings extends SbElement {
     zonesEmpty.hidden = true;
     zonesCard.bodySlot.append(zonesEmpty, zonesHost);
 
-    sections.append(ftpCard, maxHrCard, zonesCard, privacyCard);
+    sections.append(athleteCard, ftpCard, maxHrCard, zonesCard, privacyCard);
 
     const footer = document.createElement("footer");
     footer.className = "sb-screen-settings__footer";
@@ -1339,6 +1516,43 @@ export class ScreenSettings extends SbElement {
     const errorView = document.createElement("sb-empty-state") as EmptyState;
     errorView.classList.add("sb-screen-settings__error");
     errorView.hidden = true;
+
+    // ---- Athlete-name dialog --------------------------------------------------
+    const athleteShell = document.createElement("sb-dialog-shell") as DialogShell;
+    athleteShell.classList.add(
+      "sb-screen-settings__dialog-shell",
+      "sb-screen-settings__athlete-name-shell"
+    );
+    athleteShell.dismissName = SETTINGS_ACTIONS.athleteNameCancel;
+    const athleteForm = document.createElement("sb-dialog-form") as DialogForm;
+    athleteForm.classList.add("sb-screen-settings__dialog-form");
+    athleteShell.cardSlot.append(athleteForm);
+
+    const athleteFields = document.createElement("div");
+    athleteFields.className = "sb-screen-settings__fields";
+    const athleteLabel = document.createElement("p");
+    athleteLabel.className = "sb-screen-settings__field-label";
+    athleteLabel.textContent = t("screens.settings.athleteNameDialog.fieldLabel");
+    const athleteRow = document.createElement("div");
+    athleteRow.className = "sb-screen-settings__stepper-row";
+    const athleteInput = document.createElement("input");
+    athleteInput.className = "sb-screen-settings__input";
+    athleteInput.type = "text";
+    athleteInput.maxLength = ATHLETE_NAME_MAX_CHARS;
+    athleteInput.autocomplete = "off";
+    athleteInput.setAttribute("aria-label", t("screens.settings.athleteNameDialog.aria"));
+    athleteInput.addEventListener("input", this.onAthleteNameInput);
+    athleteRow.append(athleteInput);
+
+    const athleteHint = document.createElement("p");
+    athleteHint.className = "sb-screen-settings__hint";
+    const athleteError = document.createElement("p");
+    athleteError.className = "sb-screen-settings__error-text";
+    athleteError.setAttribute("role", "alert");
+    athleteError.hidden = true;
+
+    athleteFields.append(athleteLabel, athleteRow, athleteHint, athleteError);
+    athleteForm.bodySlot.append(athleteFields);
 
     // ---- FTP dialog -----------------------------------------------------------
     const ftpShell = document.createElement("sb-dialog-shell") as DialogShell;
@@ -1554,6 +1768,7 @@ export class ScreenSettings extends SbElement {
       body,
       sections,
       footer,
+      athleteCard,
       ftpCard,
       maxHrCard,
       zonesCard,
@@ -1561,6 +1776,11 @@ export class ScreenSettings extends SbElement {
       zonesHost,
       zonesEmpty,
       errorView,
+      athleteShell,
+      athleteForm,
+      athleteInput,
+      athleteHint,
+      athleteError,
       ftpShell,
       ftpForm,
       ftpInput,

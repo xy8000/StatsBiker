@@ -6,6 +6,7 @@
   "controlMode": "erg",
   "maxHrBpm": 185,
   "maxHrSource": "measured",
+  "athleteName": "Ada Lovelace",
   "hrZones": [
     {
       "index": 1,

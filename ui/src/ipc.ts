@@ -373,7 +373,8 @@ export const startFresh = () => invoke<SummaryDto>("start_fresh");
 // The screens of UI-25 … UI-31 call these wrappers; every command name and
 // payload key below is the one the shell surface fixes (BE-35 `ride_history`,
 // `ride_detail`; BE-38 `export_preview`, `pick_export_destination`,
-// `export_ride`; BE-40 `athlete_settings`, `save_max_hr`, `estimate_max_hr`;
+// `export_ride`; BE-40 `athlete_settings`, `save_max_hr`, `estimate_max_hr`,
+// `save_athlete_name` (operator request 2026-12-20);
 // BE-41/BE-42 `duplicate_candidates`, `merge_rides`, `retention_state`,
 // `retention_preview`, `save_retention_policy`, `delete_ride`,
 // `delete_expired_rides`). `delete_expired_rides` is the confirmed bulk delete
@@ -454,6 +455,17 @@ export const saveMaxHr = (bpm: number) =>
  */
 export const estimateMaxHr = (age: number) =>
   invoke<AthleteSettingsDto>("estimate_max_hr", { request: { age } });
+
+/**
+ * Store the athlete's own display name (operator request 2026-12-20; UI-30's
+ * `Athlete name` dialog) and answer the rebuilt athlete settings. The core
+ * trims the name, refuses control characters and more than 40 characters; the
+ * empty string clears it — "no name", never a default. The Tauri command's
+ * parameter is `request` (the `SaveAthleteNameDto` shape), so the payload is
+ * `{ request: { name } }`.
+ */
+export const saveAthleteName = (name: string) =>
+  invoke<AthleteSettingsDto>("save_athlete_name", { request: { name } });
 
 /**
  * The duplicate candidate evidence (DATA-07, RC-07, Q36 = b, BE-41). No v0.2

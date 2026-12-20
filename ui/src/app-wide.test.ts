@@ -18,6 +18,7 @@ import {
 } from "./app";
 import { LaptopShell } from "./components/LaptopShell";
 import { NavRail } from "./components/NavRail";
+import { createFixtureTransport } from "./fixtures/transport";
 import { ScreenChooseWorkout } from "./screens/ChooseWorkout";
 import { setTransport } from "./ipc";
 
@@ -124,6 +125,75 @@ describe("wide shell composition (UI-18)", () => {
     expect(sweetSpot?.querySelector("sb-workout-profile")?.getAttribute("data-mode")).toBe("thumbnail");
 
     expect(document.documentElement.getAttribute("data-density")).toBe("analysis");
+  });
+
+  it("reads the athlete name at boot and shows it in the rail foot only while set", async () => {
+    setViewportWidth(1440);
+    const inner = createFixtureTransport("default");
+    setTransport(async (command, args) => {
+      if (command === "athlete_settings") {
+        const settings = (await inner(command, args)) as Record<string, unknown>;
+        return { ...settings, athleteName: "Ada Lovelace" };
+      }
+      return inner(command, args);
+    });
+    const shell = createShell();
+    await flush();
+
+    const nav = shell.querySelector("sb-nav-rail") as NavRail | null;
+    expect(nav).not.toBeNull();
+    expect(nav?.querySelector(".sb-nav-rail__athlete")?.textContent).toBe("Ada Lovelace");
+
+    // The Settings screen's save re-emit updates the rail at once.
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: "athleteNameChanged", athleteName: "Grace Hopper" },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(nav?.querySelector(".sb-nav-rail__athlete")?.textContent).toBe("Grace Hopper");
+
+    // The empty name removes the line and its divider.
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: "athleteNameChanged", athleteName: "" },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(nav?.querySelector(".sb-nav-rail__athlete")).toBeNull();
+    expect(nav?.querySelector(".sb-nav-rail__divider")).toBeNull();
+
+    // A malformed detail (non-string name) is treated as no name.
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: "athleteNameChanged", athleteName: 42 },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(nav?.querySelector(".sb-nav-rail__athlete")).toBeNull();
+  });
+
+  it("boots without a rail athlete line when athlete_settings cannot be read", async () => {
+    setViewportWidth(1440);
+    const inner = createFixtureTransport("default");
+    setTransport((command, args) => {
+      if (command === "athlete_settings") {
+        return Promise.reject({ message: "no settings store", retryable: false });
+      }
+      return inner(command, args);
+    });
+    const shell = createShell();
+    await flush();
+
+    // The failed name read never fails the boot: the wide library renders and
+    // the rail foot has no name line.
+    expect(shell.error).toBeNull();
+    expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
+    expect(shell.querySelector(".sb-nav-rail__athlete")).toBeNull();
+    expect(shell.querySelector(".sb-nav-rail__divider")).toBeNull();
   });
 
   it("serves the choose route through the same wide library block", async () => {

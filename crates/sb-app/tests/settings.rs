@@ -269,6 +269,7 @@ fn the_athlete_settings_view_carries_effective_ftp_and_hr_zones() {
     assert_eq!(fresh.max_hr_bpm, None);
     assert_eq!(fresh.max_hr_source, None);
     assert!(fresh.hr_zones.is_empty(), "no max HR => no bands");
+    assert_eq!(fresh.athlete_name, "", "a fresh store has no athlete name");
 
     settings.set_ftp(Watt::new(225).unwrap()).unwrap();
     // The stored start-scale column (legacy rows) still feeds the read
@@ -298,4 +299,53 @@ fn the_athlete_settings_view_carries_effective_ftp_and_hr_zones() {
         estimated.hr_zones,
         sb_domain::hr_zones(Some(186)).unwrap().to_vec()
     );
+}
+
+/// Operator request 2026-12-20: the athlete name use case trims the typed
+/// name, stores the empty name as "no name", and refuses a name the domain
+/// rule cannot accept without changing any stored value.
+#[test]
+fn set_athlete_name_trims_stores_clears_and_refuses_through_the_domain_rule() {
+    let mut port = InMemorySettings::new();
+    {
+        let mut settings = Settings::new(&mut port);
+        let saved = settings.set_athlete_name("  Ada Lovelace  ").unwrap();
+        assert_eq!(saved.athlete_name, "Ada Lovelace", "the name is trimmed");
+        assert_eq!(
+            settings.athlete_settings().unwrap().athlete_name,
+            "Ada Lovelace",
+            "the read model carries the stored name"
+        );
+        assert!(
+            saved.ftp_is_default,
+            "the name write is a partial write: FTP and its default flag stay"
+        );
+        assert_eq!(saved.ftp_w.value(), 200, "other settings keep their value");
+
+        // 40 characters are accepted, 41 are refused and change nothing.
+        let longest = "a".repeat(sb_domain::ATHLETE_NAME_MAX_CHARS);
+        assert_eq!(
+            settings.set_athlete_name(&longest).unwrap().athlete_name,
+            longest
+        );
+        let err = settings
+            .set_athlete_name(&"a".repeat(sb_domain::ATHLETE_NAME_MAX_CHARS + 1))
+            .expect_err("a name longer than the maximum is refused");
+        assert!(!err.to_string().is_empty());
+        assert_eq!(
+            settings.load().unwrap().athlete_name,
+            longest,
+            "a refused name leaves the stored name untouched"
+        );
+
+        // A control character is refused too.
+        assert!(settings.set_athlete_name("Ada\nLovelace").is_err());
+        assert_eq!(settings.load().unwrap().athlete_name, longest);
+    }
+    // The empty (or whitespace-only) name clears the setting: read it back
+    // through a fresh borrow of the double.
+    let mut again = Settings::new(&mut port);
+    let cleared = again.set_athlete_name("   ").unwrap();
+    assert_eq!(cleared.athlete_name, "");
+    assert_eq!(again.athlete_settings().unwrap().athlete_name, "");
 }

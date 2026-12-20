@@ -253,6 +253,7 @@ fn seeded_fixture(tag: &str) -> (TempDir, SqliteStore, TemplateFolder) {
             ftp_w: Some(watts(250)),
             max_hr: Some(sb_domain::MaxHr::new(185, sb_domain::MaxHrSource::Measured).unwrap()),
             retention_policy: Some(RetentionPolicy::Months12),
+            athlete_name: Some("Ada Lovelace".to_string()),
             ..SettingsPatch::default()
         })
         .unwrap();
@@ -472,6 +473,7 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
     assert_eq!(settings["max_hr_bpm"], json!(185));
     assert_eq!(settings["max_hr_source"], json!("measured"));
     assert_eq!(settings["retention_policy"], json!("months12"));
+    assert_eq!(settings["athlete_name"], json!("Ada Lovelace"));
     assert_eq!(settings["ftp_is_default"], json!(false));
     assert_eq!(settings["audio_notice"], json!(true));
 
@@ -597,8 +599,8 @@ fn the_dump_contains_every_table_and_every_column_and_parses_back() {
     );
     assert_eq!(
         column_map.get("settings").unwrap().len(),
-        11,
-        "the settings section names all eleven columns"
+        12,
+        "the settings section names all twelve columns"
     );
 }
 
@@ -681,6 +683,7 @@ fn an_empty_store_produces_a_valid_document() {
         "ride_merges": [],
         "rides": [],
         "settings": {
+            "athlete_name": "",
             "audio_countdown": true,
             "audio_notice": true,
             "audio_workout_end": true,

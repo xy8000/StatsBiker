@@ -29,7 +29,7 @@ impl InMemorySettings {
 
 impl SettingsPort for InMemorySettings {
     fn load(&self) -> Result<AthleteSettings, PortError> {
-        Ok(self.settings)
+        Ok(self.settings.clone())
     }
 
     fn save(&mut self, patch: &SettingsPatch) -> Result<AthleteSettings, PortError> {
@@ -39,6 +39,16 @@ impl SettingsPort for InMemorySettings {
                 return Err(PortError::Store(format!(
                     "start scale n0={n} is outside {SCALE_MIN_N}..={SCALE_MAX_N}"
                 )));
+            }
+        }
+        if let Some(name) = &patch.athlete_name {
+            match sb_domain::normalize_athlete_name(name) {
+                Ok(normalized) if normalized == *name => {}
+                _ => {
+                    return Err(PortError::Store(format!(
+                        "athlete name {name:?} is not a normalised name"
+                    )));
+                }
             }
         }
         if let Some(ftp_w) = patch.ftp_w {
@@ -61,7 +71,10 @@ impl SettingsPort for InMemorySettings {
         if let Some(policy) = patch.retention_policy {
             self.settings.retention_policy = policy;
         }
-        Ok(self.settings)
+        if let Some(name) = &patch.athlete_name {
+            self.settings.athlete_name = name.clone();
+        }
+        Ok(self.settings.clone())
     }
 
     fn load_source_priority(&self) -> Result<SourcePriority, PortError> {
@@ -123,6 +136,10 @@ pub fn settings_port_contract(mut fresh: impl FnMut() -> Box<dyn SettingsPort>) 
             RetentionPolicy::KeepForever,
             "NFR-15: a fresh store keeps the raw log forever"
         );
+        assert_eq!(
+            defaults.athlete_name, "",
+            "there is no default athlete name on a fresh store"
+        );
         assert_eq!(defaults, AthleteSettings::default());
     }
 
@@ -141,6 +158,7 @@ pub fn settings_port_contract(mut fresh: impl FnMut() -> Box<dyn SettingsPort>) 
             audio_categories: Some(audio),
             max_hr: None,
             retention_policy: Some(RetentionPolicy::Months12),
+            athlete_name: Some("Ada Lovelace".to_string()),
         };
         let saved = port.save(&patch).expect("save all fields");
         assert_eq!(saved.ftp_w.value(), 250);
@@ -152,6 +170,7 @@ pub fn settings_port_contract(mut fresh: impl FnMut() -> Box<dyn SettingsPort>) 
         assert_eq!(saved.control_mode, ControlMode::Sim);
         assert_eq!(saved.audio_categories, audio);
         assert_eq!(saved.retention_policy, RetentionPolicy::Months12);
+        assert_eq!(saved.athlete_name, "Ada Lovelace");
         assert_eq!(port.load().expect("reload after write"), saved);
     }
 
@@ -438,6 +457,68 @@ pub fn settings_port_contract(mut fresh: impl FnMut() -> Box<dyn SettingsPort>) 
             RetentionPolicy::Months6,
             "a patch that does not name the policy keeps the stored one"
         );
+    }
+
+    // 10. The athlete name (operator request 2026-12-20): stored trimmed, the
+    //     empty name clears it, an un-normalised or over-long name is refused
+    //     and changes nothing, and a patch that does not name it keeps it.
+    {
+        let mut port = fresh();
+        let before = port.load().expect("load before name write");
+        let saved = port
+            .save(&SettingsPatch {
+                athlete_name: Some("Ada Lovelace".to_string()),
+                ..SettingsPatch::default()
+            })
+            .expect("save athlete name");
+        assert_eq!(saved.athlete_name, "Ada Lovelace");
+        assert_eq!(
+            port.load().expect("reload after name write").athlete_name,
+            "Ada Lovelace",
+            "the name survives a reload"
+        );
+
+        let other = port
+            .save(&SettingsPatch {
+                ftp_w: Some(Watt::new(230).unwrap()),
+                ..SettingsPatch::default()
+            })
+            .expect("save another setting");
+        assert_eq!(
+            other.athlete_name, "Ada Lovelace",
+            "a patch that does not name the athlete keeps it"
+        );
+
+        let cleared = port
+            .save(&SettingsPatch {
+                athlete_name: Some(String::new()),
+                ..SettingsPatch::default()
+            })
+            .expect("clear athlete name");
+        assert_eq!(cleared.athlete_name, "", "the empty name means no name");
+
+        for unnormalised in [
+            " Ada Lovelace".to_string(),
+            "Ada\nLovelace".to_string(),
+            "x".repeat(41),
+        ] {
+            let err = port
+                .save(&SettingsPatch {
+                    athlete_name: Some(unnormalised),
+                    ..SettingsPatch::default()
+                })
+                .expect_err("a non-normalised athlete name is refused");
+            assert!(
+                matches!(err, PortError::Store(_)),
+                "expected a store error, got {err:?}"
+            );
+        }
+        assert_eq!(
+            port.load().expect("load after refused name"),
+            cleared,
+            "a refused name write changes nothing"
+        );
+        assert_eq!(before.athlete_name, "");
     }
 }
 

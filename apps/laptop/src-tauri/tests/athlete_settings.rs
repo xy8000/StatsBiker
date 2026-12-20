@@ -24,7 +24,7 @@ use sb_domain::{
     ControlMode, DeviceId, DeviceRole, EndedBy, InterventionKind, MaxHr, Metric, Millis,
     RideDevice, RideHeader, RideId, RideIntervention, Sample, SourceId, StartModeSource, Watt,
 };
-use sb_ipc::{EstimateMaxHrDto, SaveMaxHrDto, SaveSettingsDto};
+use sb_ipc::{EstimateMaxHrDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto};
 use sb_ports::RideLogPort;
 use sb_shell_laptop::{Runtime, Shell};
 use sb_testkit::ManualClock;
@@ -274,6 +274,82 @@ fn athlete_settings_round_trips_measured_and_estimate_over_a_temp_store() {
         );
         shell.shutdown();
     }
+}
+
+#[test]
+fn save_athlete_name_round_trips_clears_and_refuses_over_the_shell() {
+    let dir = DataDir::new("athlete-name");
+    {
+        let shell = Shell::from_runtime(
+            runtime_in(&dir, Arc::new(ManualClock::new(EPOCH_MS))),
+            SLOW_TICK,
+        )
+        .expect("the shell opens");
+
+        let fresh = shell.athlete_settings().expect("fresh settings read");
+        assert_eq!(fresh.athlete_name, "", "no default athlete name");
+
+        // Typed whitespace is trimmed by the core, not the caller.
+        let saved = shell
+            .save_athlete_name(&SaveAthleteNameDto {
+                name: "  Ada Lovelace  ".to_string(),
+            })
+            .expect("the athlete name saves");
+        assert_eq!(saved.athlete_name, "Ada Lovelace");
+        assert_eq!(saved.ftp_w, 200, "the other settings are untouched");
+
+        // An over-long name and a control character are refused non-retryably
+        // and change nothing.
+        let err = shell
+            .save_athlete_name(&SaveAthleteNameDto {
+                name: "a".repeat(41),
+            })
+            .expect_err("a 41-character name is refused");
+        assert!(!err.retryable);
+        let err = shell
+            .save_athlete_name(&SaveAthleteNameDto {
+                name: "Ada\nLovelace".to_string(),
+            })
+            .expect_err("a newline in the name is refused");
+        assert!(!err.retryable);
+        let unchanged = shell.athlete_settings().expect("settings read");
+        assert_eq!(unchanged.athlete_name, "Ada Lovelace");
+        shell.shutdown();
+    }
+
+    // The name survives a reopen; the empty name clears it for good.
+    {
+        let shell = Shell::from_runtime(
+            runtime_in(&dir, Arc::new(ManualClock::new(EPOCH_MS))),
+            SLOW_TICK,
+        )
+        .expect("the shell reopens");
+        let persisted = shell.athlete_settings().expect("settings after reopen");
+        assert_eq!(persisted.athlete_name, "Ada Lovelace");
+
+        let cleared = shell
+            .save_athlete_name(&SaveAthleteNameDto {
+                name: String::new(),
+            })
+            .expect("the empty name clears the setting");
+        assert_eq!(cleared.athlete_name, "", "no name — never a default");
+        shell.shutdown();
+    }
+
+    let shell = Shell::from_runtime(
+        runtime_in(&dir, Arc::new(ManualClock::new(EPOCH_MS))),
+        SLOW_TICK,
+    )
+    .expect("the shell reopens once more");
+    assert_eq!(
+        shell
+            .athlete_settings()
+            .expect("settings read")
+            .athlete_name,
+        "",
+        "the cleared name is stored, not a default re-applied"
+    );
+    shell.shutdown();
 }
 
 #[test]

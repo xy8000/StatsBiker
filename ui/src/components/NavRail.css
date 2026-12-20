@@ -8,7 +8,8 @@
  * hidden). The item height follows the NFR-63 44 px floor in analysis
  * density (--density-target-min) so the browser gate measures a valid target.
  * The foot holds the DEVICES caption and one device row per live peripheral
- * (status dot plus word).
+ * (status dot plus word); when the athlete's own display name is set the
+ * rail also draws a 1 px divider and the name line under it.
  *
  * The collapsed 64 px icon rail of the 1200…1439 band is the
  * `.sb-nav-rail-collapsed` class (responsive.md §3 R4) — never a JS width
@@ -119,8 +120,9 @@
   overflow-wrap: anywhere;
 }
 
-/* The foot sits at the bottom of the rail: caption and device rows (dot
- * plus word; laptop-screens.md: 192-wide block). */
+/* The foot sits at the bottom of the rail: caption, device rows (dot plus
+ * word) and, when set, the divider and athlete name (laptop-screens.md:
+ * 192-wide block). */
 .sb-nav-rail__foot {
   display: flex;
   flex-direction: column;
@@ -167,5 +169,23 @@
 
 .sb-nav-rail__device-label {
   min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The athlete line (operator request 2026-12-20) sits under a 1 px divider at
+ * the bottom of the foot; both are attached only while a name is set. */
+.sb-nav-rail__divider {
+  inline-size: 100%;
+  block-size: 1px;
+  margin: 0;
+  border: none;
+  background-color: var(--color-border-subtle);
+}
+
+.sb-nav-rail__athlete {
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
   overflow-wrap: anywhere;
 }

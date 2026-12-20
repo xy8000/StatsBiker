@@ -389,9 +389,14 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     const shell = createShell();
     await flush();
 
-    // Route 1: Home from `home_state`.
+    // Route 1: Home from `home_state`; the boot also reads `athlete_settings`
+    // for the wide rail's athlete line (a read that never fails the boot).
     expect(shell.querySelector("sb-screen-home")).not.toBeNull();
-    expect(commands(backend.calls)).toEqual(["capabilities", "home_state"]);
+    expect(commands(backend.calls)).toEqual([
+      "capabilities",
+      "athlete_settings",
+      "home_state"
+    ]);
 
     // Route 2: Choose workout from `workout_library`, `choose_workout`.
     click(shell.querySelector("sb-screen-home sb-button-primary"));
@@ -399,6 +404,7 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
     expect(commands(backend.calls)).toEqual([
       "capabilities",
+      "athlete_settings",
       "home_state",
       "workout_library"
     ]);

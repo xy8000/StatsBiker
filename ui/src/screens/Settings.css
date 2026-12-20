@@ -63,6 +63,15 @@
   grid-column: 1 / -1;
 }
 
+/* The athlete-name card is the wide page's identity row: it spans the full
+ * raster above the FTP | Max-HR pair, so the four remaining cards keep the
+ * arrangement the 4-card Settings had (FTP | Max HR, the zones band list, the
+ * privacy & data card). The compact order stays Athlete name, FTP, Max HR,
+ * zones, Privacy & data (DOM order). */
+.sb-screen-settings[data-layout="wide"] .sb-screen-settings__athlete-name {
+  grid-column: 1 / -1;
+}
+
 /* ---- the one card template (<sb-settings-card>) ---------------------------- */
 
 .sb-settings-card {
@@ -275,6 +284,12 @@
   font-weight: 600;
   line-height: 1.4667;
   text-align: start;
+}
+
+/* The athlete-name field fills the dialog's field column (the 180 px cap is
+ * the stepper row's number field). */
+.sb-screen-settings__athlete-name-shell .sb-screen-settings__input {
+  max-inline-size: none;
 }
 
 /* The − / + stepper buttons around the FTP field: 44 x 44 at every density. */

@@ -2682,3 +2682,45 @@ with back chevron, full-bleed L03 after launch, wide back aborts),
 the free SIM session), `tests/free-ride-start-css.test.ts` and
 `e2e/routes.spec.ts` + `e2e/smoke.spec.ts` (the `?route=rideStart` flow under
 the Playwright clock, the new route at the six widths).
+
+## Follow-up (v0.1.7+): Settings option for the athlete's own name (operator request 2026-12-20)
+
+The v0.1.6 fix removed the hard-coded "Xy8000" athlete line (and its divider)
+from the NavRail foot until a name option exists (PR #200). This card brings the
+option and the line back — only while a name is set; there is **no default**.
+
+| Piece | Change |
+|---|---|
+| Domain rule | `sb-domain/src/athlete_name.rs`: `ATHLETE_NAME_MAX_CHARS = 40` (characters, not bytes) and `normalize_athlete_name(raw) -> Result<String, DomainError>` — trims surrounding whitespace, the empty result means "no name", refuses control characters (`AthleteNameControlChar`) and more than 40 characters (`AthleteNameTooLong { length, max }`) loudly instead of cutting. |
+| Store | Migration `0019_athlete_name.sql`: `ALTER TABLE settings ADD COLUMN athlete_name TEXT NOT NULL DEFAULT '' CHECK (length(athlete_name) <= 40)`; `CURRENT_SCHEMA_VERSION = 19`. `SqliteStore` reads the column as the normalised name (a stored un-normalised row is a corrupt-row `PortError::Store`, PLT-09) and refuses an un-normalised patch before the transaction. `SettingsPatch.athlete_name: Option<String>` (`Some("")` clears, `None` keeps); `AthleteSettings` gains `athlete_name` (empty on a fresh store; `Copy` → `Clone`). `InMemorySettings` mirrors the check; the settings port contract pins defaults/save/keep/clear/refuse. |
+| Use case + DTO | `sb-app`: `Settings::set_athlete_name(raw)` goes through the domain rule and one partial write (FTP and its default flag untouched); `AthleteSettingsView.athlete_name`. `sb-ipc`: `AthleteSettingsDto.athleteName`, new `SaveAthleteNameDto { name }` (`ts.rs` decl order + `ipc.generated.ts`), goldens `athlete_settings_dto.json` / `athlete_settings_unset_dto.json` now carry the field and `save_athlete_name_dto.json` is new. Full-store dump (`full-store-export.md`) gains the twelfth settings column (`athlete_name`). |
+| Tauri command | `save_athlete_name(request: SaveAthleteNameDto)` forwarder in `commands.rs`, registered in `generate_handler!` (42 commands; `check-command-registry.py` PASS + self-test 6/6); `service.rs` reuses the max-HR write path (renamed `write_athlete_settings`), answers the rebuilt `AthleteSettingsDto`. `apps/laptop/src-tauri/tests/athlete_settings.rs` proves trim, refuse (41 chars, newline), persistence across a reopen and the clear. |
+| Settings card + dialog | `src/screens/Settings.ts`: fifth card `Athlete name` of the one `sb-settings-card` template — stored name or muted `Not set`, caption `shown in the navigation rail` only while a name is set, `Edit`; `DialogShell` + `DialogForm` with a text field (`maxlength` 40, aria-label), hint `up to 40 characters · leave empty to show no name`, inline validation message for an over-long/control-character value (no command), Cancel / Save → `save_athlete_name { request: { name } }`, stale-answer and busy guards like the FTP dialog. |
+| Wide layout | `Settings.css`: the wide two-column grid keeps FTP | Max HR side by side, the full-width zones card and the Privacy & data card; the new Athlete name card spans the full raster as the top identity row (`[data-layout="wide"] .sb-screen-settings__athlete-name { grid-column: 1 / -1 }`). |
+| NavRail foot | `NavRail`/`LaptopShell` carry an `athlete` prop again (attribute `athlete`), but as an opt-in: `""` attaches neither the 1 px divider nor the name line (the v0.1.6 state). While a name is set the foot draws `hr.sb-nav-rail__divider` + `span.sb-nav-rail__athlete` under the device rows (hidden when the rail is collapsed). `app.ts` reads `athlete_settings` at boot (a failing read never fails the boot) and updates the rail from the Settings screen's `athleteNameChanged` action. |
+| Strings | `screens.settings.cards.athleteName.*`, `screens.settings.athleteNameDialog.*` (label, `Not set`, `shown in the navigation rail`, dialog title/field label/aria/hint/invalid/saveFailed). |
+| Fixture harness | `createFixtureTransport` remembers the stored name (trimmed, like the core): `save_athlete_name` stores it and answers the settings, and every `athlete_settings` / `save_max_hr` / `estimate_max_hr` answer carries it — the `?route=settings&fixture=default` harness round-trips the name across navigation and reload. |
+
+Recorded conflicts / decisions: the L07 Settings frame drawn before v0.1.6 had an
+inline athlete block; the 2026-12-20 card keeps the read-only card + dialog
+pattern and adds a fifth card. The contract `docs/design-system/component-contract.json`
+still describes the Penpot rail-foot `athlete` master (Penpot is out of
+infrastructure); the component now renders the athlete line only when a name is
+set, with no master sample. `docs/planning/bluetooth-integration-plan.md`'s
+command count moves 41 → 42 in the same commit as the new command.
+
+Tests: `crates/sb-domain/src/athlete_name.rs` (trim/keep/empty/limit/control
+character), `crates/sb-adapter-store/tests/settings_sqlite.rs` (migration 19
+column, store round-trip, corrupt-row refuse, trigger/typed-column checks
+updated to 19), `crates/sb-app/tests/settings.rs` (set/trim/clear/refuse), `crates/sb-ports` contract
+via `sb-testkit` (item 10), `crates/sb-ipc/tests/athlete_settings_json.rs`
+(`athleteName` in both goldens, `SaveAthleteNameDto` golden + TS decl),
+`apps/laptop/src-tauri/tests/athlete_settings.rs` (shell round-trip/open/clear),
+`ui/src/screens/Settings.test.ts` (card + dialog open/save/cancel/validation/
+failure/stale/busy, helper copy), `ui/src/components/NavRail.test.ts` +
+`LaptopShell.test.ts` (athlete line only while set, collapsed hides it,
+no placeholder), `ui/src/app-wide.test.ts` (boot read, rail update from
+`athleteNameChanged`, failing boot read), `ui/src/fixtures/transport.test.ts`
+(stateful name) and `ui/e2e/settings.spec.ts` (five cards at 390, the
+Athlete-name dialog with inline validation/save/Cancel/Escape, the wide rail
+foot line + divider appearing and disappearing with the name).

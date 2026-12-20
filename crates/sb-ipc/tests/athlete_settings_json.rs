@@ -7,13 +7,16 @@
 //! dropped field fails the test. No `std::fs` here — arch rule R5 scans test
 //! code too, so the files are read with `include_str!`.
 
-use sb_ipc::{AthleteSettingsDto, EstimateMaxHrDto, HeartRateZoneDto, SaveMaxHrDto};
+use sb_ipc::{
+    AthleteSettingsDto, EstimateMaxHrDto, HeartRateZoneDto, SaveAthleteNameDto, SaveMaxHrDto,
+};
 
 const SETTINGS_GOLDEN: &str = include_str!("golden/athlete_settings_dto.json");
 const SETTINGS_UNSET_GOLDEN: &str = include_str!("golden/athlete_settings_unset_dto.json");
 const HR_ZONE_GOLDEN: &str = include_str!("golden/heart_rate_zone_dto.json");
 const SAVE_MAX_HR_GOLDEN: &str = include_str!("golden/save_max_hr_dto.json");
 const ESTIMATE_MAX_HR_GOLDEN: &str = include_str!("golden/estimate_max_hr_dto.json");
+const SAVE_ATHLETE_NAME_GOLDEN: &str = include_str!("golden/save_athlete_name_dto.json");
 const GENERATED_TS: &str = include_str!("../../../ui/src/ipc.generated.ts");
 
 fn assert_golden(actual: serde_json::Value, golden_str: &str) {
@@ -75,8 +78,8 @@ fn hr_zones_at_185() -> Vec<HeartRateZoneDto> {
     ]
 }
 
-/// UI-30's stored athlete: 225 W FTP with a measured max HR of 185 bpm and the
-/// five bands derived from it.
+/// UI-30's stored athlete: 225 W FTP with a measured max HR of 185 bpm, the
+/// five bands derived from it and the athlete's own display name.
 fn settings_with_max_hr() -> AthleteSettingsDto {
     AthleteSettingsDto {
         ftp_w: 225,
@@ -87,11 +90,13 @@ fn settings_with_max_hr() -> AthleteSettingsDto {
         max_hr_bpm: Some(185),
         max_hr_source: Some("measured"),
         hr_zones: hr_zones_at_185(),
+        athlete_name: "Ada Lovelace".to_string(),
     }
 }
 
-/// A fresh store: the FTP is still the 200 W default and there is **no** max
-/// HR — `null` value, `null` source and an empty zone list (ANA-12).
+/// A fresh store: the FTP is still the 200 W default, there is **no** max
+/// HR — `null` value, `null` source and an empty zone list (ANA-12) — and no
+/// athlete name.
 fn settings_fresh_store() -> AthleteSettingsDto {
     AthleteSettingsDto {
         ftp_w: 200,
@@ -102,6 +107,7 @@ fn settings_fresh_store() -> AthleteSettingsDto {
         max_hr_bpm: None,
         max_hr_source: None,
         hr_zones: Vec::new(),
+        athlete_name: String::new(),
     }
 }
 
@@ -116,6 +122,7 @@ fn athlete_settings_dto_golden() {
     assert_eq!(
         sorted_keys(&serde_json::to_value(settings_with_max_hr()).unwrap()),
         [
+            "athleteName",
             "controlMode",
             "effectiveFtpW",
             "ftpIsDefault",
@@ -138,6 +145,7 @@ fn athlete_settings_dto_fresh_store_golden() {
     assert!(json["maxHrBpm"].is_null(), "a fresh store has no max HR");
     assert!(json["maxHrSource"].is_null());
     assert_eq!(json["hrZones"], serde_json::json!([]));
+    assert_eq!(json["athleteName"], "", "a fresh store has no athlete name");
     assert_eq!(json["ftpW"], 200);
     assert_eq!(json["ftpIsDefault"], true);
 }
@@ -189,6 +197,47 @@ fn estimate_max_hr_dto_golden() {
     let parsed: EstimateMaxHrDto = serde_json::from_str(r#"{ "age": 34 }"#).unwrap();
     assert_eq!(parsed, request);
     assert_eq!(220 - u16::from(parsed.age), 186);
+}
+
+#[test]
+fn save_athlete_name_dto_golden() {
+    let request = SaveAthleteNameDto {
+        name: "Ada Lovelace".to_string(),
+    };
+    assert_golden(
+        serde_json::to_value(&request).unwrap(),
+        SAVE_ATHLETE_NAME_GOLDEN,
+    );
+    assert_eq!(
+        sorted_keys(&serde_json::to_value(&request).unwrap()),
+        ["name"]
+    );
+    // The shell deserializes the same payload the UI sends; the empty name is
+    // the "clear it" request, never an omitted field.
+    let parsed: SaveAthleteNameDto = serde_json::from_str(r#"{ "name": "" }"#).unwrap();
+    assert_eq!(parsed.name, "");
+    assert_eq!(
+        serde_json::to_value(&parsed).unwrap(),
+        serde_json::json!({ "name": "" })
+    );
+}
+
+/// The athlete name is part of the contract: the golden carries it and the
+/// generated TS names the field the UI reads.
+#[test]
+fn athlete_name_is_in_the_contract_and_the_generated_types() {
+    let set: serde_json::Value = serde_json::from_str(SETTINGS_GOLDEN).unwrap();
+    assert_eq!(set["athleteName"], "Ada Lovelace");
+    let fresh: serde_json::Value = serde_json::from_str(SETTINGS_UNSET_GOLDEN).unwrap();
+    assert_eq!(fresh["athleteName"], "");
+    assert!(
+        GENERATED_TS.contains("athleteName: string"),
+        "the generated type carries the athlete name"
+    );
+    assert!(
+        GENERATED_TS.contains("export type SaveAthleteNameDto = "),
+        "the save request type is generated"
+    );
 }
 
 // --- five bands when a max HR is stored, empty when it is not --------------

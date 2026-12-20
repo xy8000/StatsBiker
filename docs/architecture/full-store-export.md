@@ -34,7 +34,7 @@ An object with exactly these keys (keys appear in lexicographic order; the logic
 | Key | Type | Content |
 |---|---|---|
 | `format_version` | number | `1` — the version of this format (`FULL_STORE_FORMAT_VERSION`). |
-| `settings` | object | The single `settings` row, all eleven columns (§4.1). |
+| `settings` | object | The single `settings` row, all twelve columns (§4.1). |
 | `source_priority` | array | The per-metric device ordering (`source_priority`, §4.2), ordered `metric ASC, rank ASC`. |
 | `remembered_devices` | array | The remembered devices (`remembered_devices`, §4.3), ordered `position ASC`. |
 | `library_seed` | object \| null | The one-row `library_seed` marker (`{"id": 1}`) or `null` when the starter library was never seeded. |
@@ -45,7 +45,7 @@ An object with exactly these keys (keys appear in lexicographic order; the logic
 | `ride_deletions` | array | The insert-only deletion tombstones (`ride_deletions`, §6.2), ordered `deleted_at_ms ASC, ride_id ASC`. |
 | `templates` | array | The raw template files of `<data-dir>/workouts/` (§7), ordered `file_name ASC` (byte order). |
 
-Every stored table of migrations 1–18 maps onto exactly one place in this document:
+Every stored table of migrations 1–19 maps onto exactly one place in this document:
 
 | SQL table | Document location |
 |---|---|
@@ -90,6 +90,7 @@ The one row (`id = 1`) of the `settings` table, all columns:
 | `max_hr_bpm` | number \| null | `settings.max_hr_bpm` — athlete max HR, `null` when unset (BE-39) |
 | `max_hr_source` | string \| null | `settings.max_hr_source` — `measured` \| `estimated` \| `null`, set together with `max_hr_bpm` |
 | `retention_policy` | string | `settings.retention_policy` — `keepForever` \| `months12` \| `months6` (BE-42) |
+| `athlete_name` | string | `settings.athlete_name` — the athlete's own display name, trimmed and at most 40 characters; `""` means no name (migration 19) |
 
 A missing settings row is a loud `PortError::Store`, never an invented default (PLT-09).
 

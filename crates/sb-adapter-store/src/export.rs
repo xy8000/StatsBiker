@@ -159,7 +159,7 @@ fn export_settings(conn: &Connection) -> Result<Value, PortError> {
         conn,
         "SELECT id, ftp_w, ftp_is_default, start_scale_n, control_mode, \
                 audio_countdown, audio_workout_end, audio_notice, max_hr_bpm, \
-                max_hr_source, retention_policy FROM settings WHERE id = 1",
+                max_hr_source, retention_policy, athlete_name FROM settings WHERE id = 1",
         &[],
         &[
             col("id", Kind::Int),
@@ -173,6 +173,7 @@ fn export_settings(conn: &Connection) -> Result<Value, PortError> {
             col("max_hr_bpm", Kind::OptInt),
             col("max_hr_source", Kind::OptText),
             col("retention_policy", Kind::Text),
+            col("athlete_name", Kind::Text),
         ],
     )?;
     // The settings table always carries its one row (migration 1 inserts it

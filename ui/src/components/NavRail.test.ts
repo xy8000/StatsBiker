@@ -131,20 +131,78 @@ describe("NavRail structure", () => {
     expect(foot?.textContent).toBe("DevicesTrainer · KickrPower · AssiomaHeart rate · HRM");
   });
 
-  it("takes device rows from its props and ignores a stray athlete attribute", async () => {
-    const el = create({ ...navRailFixture, athlete: "A. Rider" });
+  it("takes device rows from its props and shows no athlete line without a name", async () => {
+    const el = create({ ...navRailFixture });
     await flush();
 
     expect([...el.querySelectorAll(".sb-nav-rail__device-label")].map((row) => row.textContent)).toEqual(
       navRailFixture.devices
     );
+    // No name set: neither the line nor its divider is attached (the foot is
+    // caption + device rows — there is no placeholder default).
     expect(el.querySelector(".sb-nav-rail__athlete")).toBeNull();
+    expect(el.querySelector(".sb-nav-rail__divider")).toBeNull();
     expect(el.getAttribute("athlete")).toBeNull();
-    expect(el.textContent).not.toContain("A. Rider");
+    expect(el.textContent).not.toContain("Xy8000");
 
     el.devices = [];
     await flush();
     expect(el.querySelectorAll(".sb-nav-rail__device")).toHaveLength(0);
+  });
+
+  it("shows the athlete name under a divider only while it is set", async () => {
+    const el = document.createElement("sb-nav-rail") as NavRail;
+    document.body.append(el);
+    await flush();
+    expect(el.querySelector(".sb-nav-rail__athlete")).toBeNull();
+
+    el.athlete = "A. Rider";
+    await flush();
+    const foot = el.querySelector(".sb-nav-rail__foot");
+    const athlete = el.querySelector<HTMLElement>(".sb-nav-rail__athlete");
+    expect(athlete?.textContent).toBe("A. Rider");
+    expect(el.querySelector(".sb-nav-rail__divider")).not.toBeNull();
+    expect(el.getAttribute("athlete")).toBe("A. Rider");
+    // Order inside the foot: caption, device rows, divider, athlete.
+    expect([...(foot?.children ?? [])].map((child) => child.className)).toEqual([
+      "sb-nav-rail__caption",
+      "sb-nav-rail__devices",
+      "sb-nav-rail__divider",
+      "sb-nav-rail__athlete"
+    ]);
+
+    // Re-rendering (other props changing) keeps exactly one athlete line.
+    el.active = "workouts";
+    await flush();
+    expect(el.querySelectorAll(".sb-nav-rail__athlete")).toHaveLength(1);
+
+    // Whitespace-only and empty names detach the line and the divider again.
+    el.athlete = "   ";
+    await flush();
+    expect(el.querySelector(".sb-nav-rail__athlete")).toBeNull();
+    expect(el.querySelector(".sb-nav-rail__divider")).toBeNull();
+    expect([...(foot?.children ?? [])].map((child) => child.className)).toEqual([
+      "sb-nav-rail__caption",
+      "sb-nav-rail__devices"
+    ]);
+
+    // Setting the same value again is a no-op (no re-render, no duplicate).
+    el.athlete = "";
+    await flush();
+    expect(el.athlete).toBe("");
+  });
+
+  it("hides the athlete line on the collapsed icon rail", async () => {
+    const el = create({ collapsed: true });
+    await flush();
+    el.athlete = "A. Rider";
+    await flush();
+    expect(el.querySelector(".sb-nav-rail__athlete")).toBeNull();
+    expect(el.querySelector(".sb-nav-rail__divider")).toBeNull();
+
+    el.collapsed = false;
+    await flush();
+    expect(el.querySelector(".sb-nav-rail__athlete")?.textContent).toBe("A. Rider");
   });
 });
 

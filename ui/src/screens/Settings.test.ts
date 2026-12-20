@@ -34,12 +34,16 @@ import {
   type Transport
 } from "../ipc";
 import {
+  ATHLETE_NAME_MAX_CHARS,
   FTP_MAX_W,
   FTP_MIN_W,
   FTP_STEP_W,
   RETENTION_POLICIES,
   SETTINGS_ACTIONS,
   ScreenSettings,
+  athleteNameCaption,
+  athleteNameValid,
+  athleteNameValue,
   ftpCaption,
   maxHrCaption,
   maxHrValue,
@@ -99,6 +103,11 @@ interface Mounted {
   screen: ScreenSettings;
   calls: Call[];
   headers: Array<{ title: string; subtitle: string }>;
+  pendingSaves: Array<{
+    promise: Promise<AthleteSettingsDto>;
+    resolve: (value: AthleteSettingsDto) => void;
+    reject: (error: unknown) => void;
+  }>;
 }
 
 /** Deferred answer helper for the stale-answer guards. */
@@ -121,6 +130,9 @@ function mountScreen(
     failSaveSettings?: boolean;
     failSaveMaxHr?: string;
     failEstimateMaxHr?: string;
+    failSaveAthleteName?: string;
+    /** Defer the save answer so the busy / stale-answer guards are testable. */
+    deferSaveAthleteName?: boolean;
     retention?: RetentionStateDto;
     pendingReads?: boolean;
   } = {}
@@ -132,6 +144,23 @@ function mountScreen(
   let store: AthleteSettingsDto =
     typeof options.store === "function" ? options.store() : (options.store ?? freshDto());
   const inner = createFixtureTransport("default");
+  const deferredSave = {
+    pending: [] as Array<{
+      promise: Promise<AthleteSettingsDto>;
+      resolve: (value: AthleteSettingsDto) => void;
+      reject: (error: unknown) => void;
+    }>,
+    answer(): Promise<AthleteSettingsDto> {
+      let resolve!: (value: AthleteSettingsDto) => void;
+      let reject!: (error: unknown) => void;
+      const promise = new Promise<AthleteSettingsDto>((res, rej) => {
+        resolve = res;
+        reject = rej;
+      });
+      this.pending.push({ promise, resolve, reject });
+      return promise;
+    }
+  };
   const retentionDto: RetentionStateDto = options.retention ?? {
     policy: "keepForever",
     preview: { policy: "keepForever", rideCount: 0 }
@@ -168,6 +197,17 @@ function mountScreen(
         return Promise.resolve(
           structuredClone(saveSettingsFixture) as unknown as PreRideDto
         );
+      case "save_athlete_name": {
+        if (options.failSaveAthleteName !== undefined) {
+          return Promise.reject({ message: options.failSaveAthleteName, retryable: false });
+        }
+        const request = (args as { request?: { name?: string } } | undefined)?.request;
+        const typed = typeof request?.name === "string" ? request.name : "";
+        store = { ...store, athleteName: typed.trim() };
+        const answer = structuredClone(store) as unknown as AthleteSettingsDto;
+        if (options.deferSaveAthleteName === true) return deferredSave.answer();
+        return Promise.resolve(answer);
+      }
       default:
         return inner(command, args);
     }
@@ -182,7 +222,7 @@ function mountScreen(
   };
   Settings.mount(root, ctx);
   const screen = root.querySelector("sb-screen-settings") as ScreenSettings;
-  return { root, screen, calls, headers };
+  return { root, screen, calls, headers, pendingSaves: deferredSave.pending };
 }
 
 function setInput(input: HTMLInputElement | null | undefined, value: string): void {
@@ -195,7 +235,10 @@ function text(root: ParentNode, selector: string): string | null {
   return root.querySelector(selector)?.textContent ?? null;
 }
 
-function card(screen: ScreenSettings, region: "ftp" | "max-hr" | "zones" | "privacy"): SettingsCard {
+function card(
+  screen: ScreenSettings,
+  region: "athlete-name" | "ftp" | "max-hr" | "zones" | "privacy"
+): SettingsCard {
   const element = screen.querySelector<SettingsCard>(`.sb-screen-settings__${region}`);
   if (element === null) throw new Error(`card missing: ${region}`);
   return element;
@@ -218,6 +261,14 @@ function shells(screen: ScreenSettings): HTMLElement[] {
 function ftpInputOf(screen: ScreenSettings): HTMLInputElement {
   const input = screen.querySelector<HTMLInputElement>("sb-dialog-form input");
   if (input === null) throw new Error("FTP input missing");
+  return input;
+}
+
+function athleteInputOf(screen: ScreenSettings): HTMLInputElement {
+  const input = screen.querySelector<HTMLInputElement>(
+    "sb-dialog-shell.sb-screen-settings__athlete-name-shell input"
+  );
+  if (input === null) throw new Error("athlete-name input missing");
   return input;
 }
 
@@ -285,6 +336,26 @@ describe("Settings formatting helpers", () => {
     expect(retentionDialogPrimary(1)).toBe("Delete 1 ride");
     expect(retentionDialogPrimary(30)).toBe("Delete 30 rides");
     expect(SETTINGS_ACTIONS.retry).toBe("retry");
+
+    // Athlete name card/helper copy (operator request 2026-12-20).
+    expect(athleteNameValue(freshDto())).toBe("Not set");
+    expect(athleteNameValue({ athleteName: "Ada Lovelace" })).toBe("Ada Lovelace");
+    expect(athleteNameValue({ athleteName: "  Ada Lovelace  " })).toBe("Ada Lovelace");
+    expect(athleteNameValue({ athleteName: "   " })).toBe("Not set");
+    // A malformed read (no string) falls back to the `Not set` state safely.
+    expect(athleteNameValue({ athleteName: null as unknown as string })).toBe("Not set");
+    expect(athleteNameCaption(freshDto())).toBe("");
+    expect(athleteNameCaption({ athleteName: "Ada Lovelace" })).toBe(
+      "shown in the navigation rail"
+    );
+    expect(athleteNameCaption({ athleteName: null as unknown as string })).toBe("");
+    expect(ATHLETE_NAME_MAX_CHARS).toBe(40);
+    expect(athleteNameValid("")).toBe(true);
+    expect(athleteNameValid("  Ada Lovelace  ")).toBe(true);
+    expect(athleteNameValid("a".repeat(ATHLETE_NAME_MAX_CHARS))).toBe(true);
+    expect(athleteNameValid("a".repeat(ATHLETE_NAME_MAX_CHARS + 1))).toBe(false);
+    expect(athleteNameValid("Ada\nLovelace")).toBe(false);
+    expect(athleteNameValid("Ada\tLovelace")).toBe(false);
   });
 });
 
@@ -383,7 +454,7 @@ describe("SettingsCard — the one card template", () => {
 });
 
 describe("Settings read-only cards (fresh store)", () => {
-  it("reads athlete_settings + retention_state once and renders the four cards", async () => {
+  it("reads athlete_settings + retention_state once and renders the five cards", async () => {
     const mounted = mountScreen();
     await flush();
     const screen = mounted.screen;
@@ -404,7 +475,18 @@ describe("Settings read-only cards (fresh store)", () => {
 
     // Every card is the same template: no role, no tabindex, not clickable.
     const cards = [...screen.querySelectorAll<SettingsCard>("sb-settings-card")];
-    expect(cards).toHaveLength(4);
+    expect(cards).toHaveLength(5);
+    expect(
+      cards.map((element) =>
+        [...element.classList].find((name) => name.startsWith("sb-screen-settings__"))
+      )
+    ).toEqual([
+      "sb-screen-settings__athlete-name",
+      "sb-screen-settings__ftp",
+      "sb-screen-settings__max-hr",
+      "sb-screen-settings__zones",
+      "sb-screen-settings__privacy"
+    ]);
     for (const element of cards) {
       expect(element.hasAttribute("role")).toBe(false);
       expect(element.hasAttribute("tabindex")).toBe(false);
@@ -416,7 +498,16 @@ describe("Settings read-only cards (fresh store)", () => {
     expect(screen.textContent ?? "").not.toContain("Scale");
     expect(screen.textContent ?? "").not.toContain("Control mode");
 
-    // 1. FTP card.
+    // 1. Athlete name card: no default — `Not set`, muted, no caption.
+    const athlete = card(screen, "athlete-name");
+    expect(text(athlete, "sb-section-label")).toBe("Athlete name");
+    expect(text(athlete, ".sb-settings-card__number")).toBe("Not set");
+    expect(athlete.querySelector<HTMLElement>(".sb-settings-card__caption")?.hidden).toBe(true);
+    expect(athlete.hasAttribute("muted")).toBe(true);
+    expect(cardAction(athlete).getAttribute("label")).toBe("Edit");
+    expect(cardAction(athlete).getAttribute("action")).toBe(SETTINGS_ACTIONS.editAthleteName);
+
+    // 2. FTP card.
     const ftp = card(screen, "ftp");
     expect(text(ftp, "sb-section-label")).toBe("FTP");
     expect(text(ftp, ".sb-settings-card__number")).toBe("200");
@@ -607,6 +698,270 @@ describe("Settings read-only cards (fresh store)", () => {
     // With the dto delivered but no retention state the privacy card stays hidden.
     expect(card(screen, "privacy").hidden).toBe(true);
     expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
+  });
+});
+
+describe("Athlete name dialog", () => {
+  it("shows the stored name on the card and opens the dialog with it, focused", async () => {
+    const store = freshDto();
+    store.athleteName = "Ada Lovelace";
+    const mounted = mountScreen({ store });
+    await flush();
+    const screen = mounted.screen;
+
+    const athleteCard = card(screen, "athlete-name");
+    expect(text(athleteCard, ".sb-settings-card__number")).toBe("Ada Lovelace");
+    expect(athleteCard.hasAttribute("muted")).toBe(false);
+    expect(text(athleteCard, ".sb-settings-card__caption")).toBe("shown in the navigation rail");
+
+    click(cardAction(athleteCard));
+    await flush();
+    expect(screen.openDialog).toBe("athleteName");
+    expect(shells(screen)).toHaveLength(1);
+    const dialog = form(screen);
+    expect(dialog.querySelector(".sb-dialog-form__title")?.textContent).toBe("Athlete name");
+    expect(dialog.querySelector<HTMLElement>(".sb-dialog-form__close")?.hidden).toBe(true);
+    expect(dialogButton(screen, "primary").getAttribute("label")).toBe("Save");
+    expect(dialogButton(screen, "secondary").getAttribute("label")).toBe("Cancel");
+
+    const input = athleteInputOf(screen);
+    expect(input.type).toBe("text");
+    expect(input.value).toBe("Ada Lovelace");
+    expect(input.maxLength).toBe(ATHLETE_NAME_MAX_CHARS);
+    expect(input.getAttribute("aria-label")).toBe("Athlete name");
+    expect(text(dialog, ".sb-screen-settings__hint")).toBe(
+      "up to 40 characters · leave empty to show no name"
+    );
+    expect(
+      dialog.querySelector<HTMLElement>(".sb-screen-settings__error-text")?.hidden
+    ).toBe(true);
+    expect(document.activeElement).toBe(input);
+    expect(mounted.calls.filter((call) => call.command === "save_athlete_name")).toHaveLength(0);
+  });
+
+  it("saves through save_athlete_name, re-renders the card and tells the shell the new name", async () => {
+    const mounted = mountScreen();
+    await flush();
+    const screen = mounted.screen;
+    const emitted: Array<Record<string, unknown>> = [];
+    screen.addEventListener("sb-action", (event) => {
+      // Only re-emits on the host itself belong to the screen; the card's
+      // action carries the action name only.
+      if (event.target === screen) {
+        emitted.push((event as CustomEvent).detail as Record<string, unknown>);
+      }
+    });
+
+    click(cardAction(card(screen, "athlete-name")));
+    await flush();
+    expect(athleteInputOf(screen).value).toBe("");
+    setInput(athleteInputOf(screen), "  Ada Lovelace  ");
+    click(dialogButton(screen, "primary"));
+    await flush();
+
+    const saves = mounted.calls.filter((call) => call.command === "save_athlete_name");
+    expect(saves).toHaveLength(1);
+    expect(saves[0]?.args).toEqual({ request: { name: "  Ada Lovelace  " } });
+    expect(screen.openDialog).toBeNull();
+    expect(shells(screen)).toHaveLength(0);
+
+    const athleteCard = card(screen, "athlete-name");
+    expect(text(athleteCard, ".sb-settings-card__number")).toBe("Ada Lovelace");
+    expect(athleteCard.hasAttribute("muted")).toBe(false);
+    expect(text(athleteCard, ".sb-settings-card__caption")).toBe("shown in the navigation rail");
+    expect(document.activeElement).toBe(cardAction(athleteCard));
+    expect(emitted).toEqual([
+      { name: SETTINGS_ACTIONS.athleteNameChanged, athleteName: "Ada Lovelace" }
+    ]);
+  });
+
+  it("clears the name when saved empty — `Not set` again and the shell told an empty name", async () => {
+    const store = freshDto();
+    store.athleteName = "Ada Lovelace";
+    const mounted = mountScreen({ store });
+    await flush();
+    const screen = mounted.screen;
+    const emitted: Array<Record<string, unknown>> = [];
+    screen.addEventListener("sb-action", (event) => {
+      if (event.target === screen) {
+        emitted.push((event as CustomEvent).detail as Record<string, unknown>);
+      }
+    });
+
+    click(cardAction(card(screen, "athlete-name")));
+    await flush();
+    setInput(athleteInputOf(screen), "");
+    click(dialogButton(screen, "primary"));
+    await flush();
+
+    const saves = mounted.calls.filter((call) => call.command === "save_athlete_name");
+    expect(saves[0]?.args).toEqual({ request: { name: "" } });
+    const athleteCard = card(screen, "athlete-name");
+    expect(text(athleteCard, ".sb-settings-card__number")).toBe("Not set");
+    expect(athleteCard.hasAttribute("muted")).toBe(true);
+    expect(athleteCard.querySelector<HTMLElement>(".sb-settings-card__caption")?.hidden).toBe(true);
+    expect(emitted).toEqual([
+      { name: SETTINGS_ACTIONS.athleteNameChanged, athleteName: "" }
+    ]);
+  });
+
+  it("refuses an over-long name or a line break inline and sends nothing", async () => {
+    const mounted = mountScreen();
+    await flush();
+    const screen = mounted.screen;
+    click(cardAction(card(screen, "athlete-name")));
+    await flush();
+
+    for (const invalid of ["a".repeat(ATHLETE_NAME_MAX_CHARS + 1), "Ada\tLovelace"]) {
+      setInput(athleteInputOf(screen), invalid);
+      click(dialogButton(screen, "primary"));
+      await flush();
+      expect(screen.openDialog).toBe("athleteName");
+      expect(screen.athleteNameError).toBe(t("screens.settings.athleteNameDialog.invalid"));
+      const error = form(screen).querySelector<HTMLElement>(".sb-screen-settings__error-text");
+      expect(error?.hidden).toBe(false);
+      expect(error?.textContent).toBe(t("screens.settings.athleteNameDialog.invalid"));
+    }
+    expect(mounted.calls.filter((call) => call.command === "save_athlete_name")).toHaveLength(0);
+
+    // Typing again clears the inline message and hides it.
+    setInput(athleteInputOf(screen), "Ada Lovelace");
+    const error = form(screen).querySelector<HTMLElement>(".sb-screen-settings__error-text");
+    expect(error?.hidden).toBe(true);
+    expect(screen.athleteNameError).toBeNull();
+  });
+
+  it("shows the core's message and keeps the dialog open when the save fails", async () => {
+    const mounted = mountScreen({ failSaveAthleteName: "name refused" });
+    await flush();
+    const screen = mounted.screen;
+    click(cardAction(card(screen, "athlete-name")));
+    await flush();
+    setInput(athleteInputOf(screen), "Ada Lovelace");
+    click(dialogButton(screen, "primary"));
+    await flush();
+
+    expect(screen.openDialog).toBe("athleteName");
+    expect(screen.athleteNameError).toBe("Could not save the name (name refused)");
+    expect(text(form(screen), ".sb-screen-settings__error-text")).toBe(
+      "Could not save the name (name refused)"
+    );
+    expect(text(card(screen, "athlete-name"), ".sb-settings-card__number")).toBe("Not set");
+  });
+
+  it("closes on Cancel, Escape and the scrim without saving; focus returns to the card", async () => {
+    const mounted = mountScreen();
+    await flush();
+    const screen = mounted.screen;
+
+    // Cancel button.
+    click(cardAction(card(screen, "athlete-name")));
+    await flush();
+    setInput(athleteInputOf(screen), "Ada Lovelace");
+    click(dialogButton(screen, "secondary"));
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    expect(shells(screen)).toHaveLength(0);
+    expect(text(card(screen, "athlete-name"), ".sb-settings-card__number")).toBe("Not set");
+    expect(document.activeElement).toBe(cardAction(card(screen, "athlete-name")));
+
+    // Escape from the field.
+    click(cardAction(card(screen, "athlete-name")));
+    await flush();
+    setInput(athleteInputOf(screen), "Ada Lovelace");
+    press(athleteInputOf(screen), "Escape");
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    expect(screen.athleteNameError).toBeNull();
+
+    // Scrim tap: DialogShell emits its dismiss name (the Cancel action).
+    click(cardAction(card(screen, "athlete-name")));
+    await flush();
+    emitAction(screen.querySelector("sb-dialog-shell"), {
+      name: SETTINGS_ACTIONS.athleteNameCancel
+    });
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    expect(mounted.calls.filter((call) => call.command === "save_athlete_name")).toHaveLength(0);
+
+    // A Cancel while no dialog is open is ignored.
+    emitAction(screen.querySelector(".sb-screen-settings__sections"), {
+      name: SETTINGS_ACTIONS.athleteNameCancel
+    });
+    await flush();
+    expect(screen.openDialog).toBeNull();
+  });
+
+  it("sends one command for a fast double press and drops a late answer after a fresh read", async () => {
+    const mounted = mountScreen({ deferSaveAthleteName: true });
+    await flush();
+    const screen = mounted.screen;
+
+    click(cardAction(card(screen, "athlete-name")));
+    await flush();
+    setInput(athleteInputOf(screen), "Ada Lovelace");
+    click(dialogButton(screen, "primary"));
+    click(dialogButton(screen, "primary"));
+    click(cardAction(card(screen, "athlete-name")));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "save_athlete_name")).toHaveLength(1);
+    expect(screen.openDialog).toBe("athleteName");
+
+    const first = mounted.pendingSaves[0];
+    const answered = freshDto();
+    answered.athleteName = "Ada Lovelace";
+    first?.resolve(answered);
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    expect(text(card(screen, "athlete-name"), ".sb-settings-card__number")).toBe("Ada Lovelace");
+
+    // A fresh read supersedes the open dialog: the late save answer is dropped.
+    click(cardAction(card(screen, "athlete-name")));
+    await flush();
+    setInput(athleteInputOf(screen), "Grace Hopper");
+    click(dialogButton(screen, "primary"));
+    await flush();
+    expect(mounted.pendingSaves).toHaveLength(2);
+    screen.dto = freshDto();
+    await flush();
+    const late = freshDto();
+    late.athleteName = "Grace Hopper";
+    mounted.pendingSaves[1]?.resolve(late);
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    expect(text(card(screen, "athlete-name"), ".sb-settings-card__number")).toBe("Not set");
+  });
+
+  it("ignores the card action before the read landed, and a failed stale answer", async () => {
+    const mounted = mountScreen({ pendingReads: true });
+    await flush();
+    const screen = mounted.screen;
+
+    // No dto yet: the open request is ignored (no dialog, no command).
+    const child = document.createElement("span");
+    screen.append(child);
+    emitAction(child, { name: SETTINGS_ACTIONS.editAthleteName });
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    expect(shells(screen)).toHaveLength(0);
+
+    // The failed save path of a deferred answer also drops a late rejection.
+    Settings.unmount();
+    document.body.replaceChildren();
+    const failing = mountScreen({ deferSaveAthleteName: true });
+    await flush();
+    const next = failing.screen;
+    click(cardAction(card(next, "athlete-name")));
+    await flush();
+    setInput(athleteInputOf(next), "Ada Lovelace");
+    click(dialogButton(next, "primary"));
+    await flush();
+    next.dto = freshDto();
+    await flush();
+    failing.pendingSaves[0]?.reject({ message: "late failure", retryable: false });
+    await flush();
+    expect(next.openDialog).toBeNull();
+    expect(next.athleteNameError).toBeNull();
   });
 });
 
