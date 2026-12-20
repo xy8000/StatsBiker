@@ -57,14 +57,14 @@ function dialogForm(page: Page, shellClass: string) {
   return page.locator(`sb-dialog-shell.${shellClass} sb-dialog-form`);
 }
 
-test("the compact Settings shows the six read-only cards: no inline edit, no Scale row", async ({
+test("the compact Settings shows the eight read-only cards: no inline edit, no Scale row", async ({
   page
 }) => {
   await openSettings(page, 390);
 
   await expect(page.locator("sb-screen-header-phone h1")).toHaveText("Settings");
   const cards = page.locator("sb-settings-card");
-  await expect(cards).toHaveCount(6);
+  await expect(cards).toHaveCount(8);
 
   // No inline controls on the cards — the action button is the only control.
   await expect(page.locator("sb-settings-card input")).toHaveCount(0);
@@ -168,18 +168,49 @@ test("the compact Settings shows the six read-only cards: no inline edit, no Sca
   await expect(privacy.locator("sb-button-secondary")).toHaveAttribute("label", "Change…");
   await expect(privacy.locator(".sb-screen-settings__delete-old")).toHaveCount(0);
 
+  // UI-35: the Devices card (devices_state: 2 paired · BLE available) and the
+  // Connection log card (connection_log_preview("json"): 14 entries) sit
+  // before Privacy & data, in the same read-only card template.
+  const devices = page.locator(".sb-screen-settings__devices");
+  await expect(devices.locator("sb-section-label")).toHaveText("Devices");
+  await expect(devices.locator(".sb-settings-card__number")).toHaveText(
+    "2 paired · BLE available"
+  );
+  await expect(devices.locator(".sb-settings-card__caption")).toHaveText(
+    "remembered devices reconnect at app start"
+  );
+  await expect(devices.locator("sb-button-secondary")).toHaveAttribute("label", "Pair device");
+
+  const connectionLog = page.locator(".sb-screen-settings__connection-log");
+  await expect(connectionLog.locator("sb-section-label")).toHaveText("Connection log");
+  await expect(connectionLog.locator(".sb-settings-card__number")).toHaveText(
+    "14 entries · last ride 2026-12-16"
+  );
+  await expect(connectionLog.locator(".sb-settings-card__caption")).toHaveText(
+    "written where you choose · nothing is uploaded"
+  );
+  await expect(connectionLog.locator("sb-button-secondary")).toHaveAttribute("label", "Export…");
+
+  // The DOM order keeps the existing cards in place: … Power zones,
+  // Heart-rate zones, Devices, Connection log, Privacy & data.
+  expect(order).toEqual([
+    "sb-screen-settings__athlete-name",
+    "sb-screen-settings__ftp",
+    "sb-screen-settings__max-hr",
+    "sb-screen-settings__power-zones",
+    "sb-screen-settings__zones",
+    "sb-screen-settings__devices",
+    "sb-screen-settings__connection-log",
+    "sb-screen-settings__privacy"
+  ]);
+
   // No dialog is attached while nothing is open.
   await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
 
-  // No v0.4 settings row exists on the v0.2 route (Q28 = a).
-  for (const word of [
-    "devices",
-    "signals",
-    "sync",
-    "backup",
-    "restore",
-    "permissions"
-  ]) {
+  // No v0.4 settings row exists on the v0.2 route (Q28 = a). The Devices
+  // card landed with UI-35 (BLE plan order 13); signals, sync, backup,
+  // restore and permissions stay v0.4.
+  for (const word of ["signals", "sync", "backup", "restore", "permissions"]) {
     expect(bodyText).not.toContain(word);
   }
 
@@ -490,6 +521,8 @@ test("the wide Settings: the zones row pairs Power zones | Heart-rate zones of e
       maxHr: pick(".sb-screen-settings__max-hr"),
       power: pick(".sb-screen-settings__power-zones"),
       zones: pick(".sb-screen-settings__zones"),
+      devices: pick(".sb-screen-settings__devices"),
+      connectionLog: pick(".sb-screen-settings__connection-log"),
       privacy: pick(".sb-screen-settings__privacy"),
       grid: pick(".sb-screen-settings__sections")
     };
@@ -514,8 +547,23 @@ test("the wide Settings: the zones row pairs Power zones | Heart-rate zones of e
   // No free space: the taller zones row does not pad the other rows, so the
   // FTP | Max-HR row stays at its own (shorter) height.
   expect(boxes.power.height).toBeGreaterThan(boxes.ftp.height + 40);
+  // UI-35: Devices | Connection log form the next half-width pair of equal
+  // height; Privacy & data closes the grid as the last card.
+  expect(Math.abs(boxes.devices.top - boxes.connectionLog.top)).toBeLessThanOrEqual(1);
+  expect(Math.abs(boxes.devices.height - boxes.connectionLog.height)).toBeLessThanOrEqual(1);
+  expect(boxes.connectionLog.left).toBeGreaterThan(boxes.devices.left);
+  expect(Math.abs(boxes.devices.width - boxes.ftp.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(boxes.devices.left - boxes.ftp.left)).toBeLessThanOrEqual(1);
+  expect(Math.abs(boxes.connectionLog.left - boxes.maxHr.left)).toBeLessThanOrEqual(1);
+  // Each row keeps its own height: the longer sentence values of the
+  // Devices | Connection log pair may wrap to a second line (never the FTP
+  // row), while the pair stays equal to each other.
+  expect(boxes.devices.height).toBeGreaterThanOrEqual(boxes.ftp.height);
+  expect(boxes.devices.top).toBeGreaterThanOrEqual(boxes.zones.top + boxes.zones.height);
   expect(Math.abs(boxes.privacy.height - boxes.ftp.height)).toBeLessThanOrEqual(1);
-  expect(boxes.privacy.top).toBeGreaterThanOrEqual(boxes.zones.top + boxes.zones.height);
+  expect(boxes.privacy.top).toBeGreaterThanOrEqual(
+    boxes.connectionLog.top + boxes.connectionLog.height
+  );
 
   // Saving 185 in the Max-HR dialog renders the five neutral HrZoneRow band
   // rows (one under another on the wide composition too).
@@ -812,4 +860,106 @@ test("the wide Settings carries the retention dialog and its confirmation at 144
     violations,
     formatViolations("Settings retention dialog wide at 1440", violations)
   ).toEqual([]);
+});
+
+// ---- UI-35: Devices card and Connection log export ---------------------------
+
+test("the Connection log export dialog: Export JSON through the save dialog, written state, Done at 390 px", async ({
+  page
+}) => {
+  await openSettings(page, 390);
+  await page.locator(".sb-screen-settings__connection-log sb-button-secondary").click();
+
+  const form = dialogForm(page, "sb-screen-settings__connection-log-shell");
+  await expect(form).toBeVisible();
+  await expect(form.locator(".sb-dialog-form__title")).toHaveText("Connection log");
+  await expect(form.locator(".sb-dialog-form__body")).toHaveText("14 entries · last ride 2026-12-16");
+
+  const options = form.locator(".sb-screen-settings__export-option");
+  await expect(options).toHaveCount(2);
+  await expect(form.locator('.sb-screen-settings__export-option[data-format="json"]')).toContainText(
+    "Export JSON"
+  );
+  await expect(form.locator('.sb-screen-settings__export-option[data-format="text"]')).toContainText(
+    "Export text"
+  );
+  // Choice state: the two option rows are the export actions, Cancel is the
+  // lone dialog footer action (no primary).
+  await expect(form.locator(".sb-dialog-form__actions sb-button-primary")).toBeHidden();
+  await expect(form.locator(".sb-dialog-form__actions sb-button-secondary")).toHaveAttribute(
+    "label",
+    "Cancel"
+  );
+  const openViolations = await collectLayoutViolations(page);
+  expect(
+    openViolations,
+    formatViolations("Settings connection log dialog at 390", openViolations)
+  ).toEqual([]);
+
+  await form.locator('.sb-screen-settings__export-option[data-format="json"]').click();
+  await expect(form.locator(".sb-screen-settings__export-result")).toBeVisible();
+  await expect(form.locator(".sb-screen-settings__export-file")).toHaveText(
+    "2026-12-16_1800_connection-log.json"
+  );
+  await expect(form.locator(".sb-screen-settings__export-result .sb-screen-settings__hint")).toHaveText(
+    "2 KB · 14 entries"
+  );
+  await expect(form.locator(".sb-screen-settings__export-place")).toHaveText(
+    "/home/athlete/Downloads/2026-12-16_1800_connection-log.json"
+  );
+  await expect(form.locator(".sb-screen-settings__export-options")).toBeHidden();
+  await expect(form.locator(".sb-dialog-form__actions sb-button-primary")).toHaveAttribute(
+    "label",
+    "Done"
+  );
+  await expect(form.locator(".sb-dialog-form__actions sb-button-secondary")).toBeHidden();
+  // No Share, no Show in folder, no progress percentage in the dialog.
+  const dialogText = (await form.innerText()).toLowerCase();
+  expect(dialogText).not.toContain("share");
+  expect(dialogText).not.toContain("show in folder");
+  expect(dialogText).not.toContain("%");
+  const writtenViolations = await collectLayoutViolations(page);
+  expect(
+    writtenViolations,
+    formatViolations("Settings connection log written at 390", writtenViolations)
+  ).toEqual([]);
+
+  await form.locator(".sb-dialog-form__actions sb-button-primary").click();
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
+  // Focus returns to the card's action button.
+  const focused = await page.evaluate(() => document.activeElement?.getAttribute("action"));
+  expect(focused).toBe("openConnectionLog");
+});
+
+test("the wide Settings carries the Connection log dialog at 1440 px", async ({ page }) => {
+  await openSettings(page, 1440);
+  await page.locator(".sb-screen-settings__connection-log sb-button-secondary").click();
+  const form = dialogForm(page, "sb-screen-settings__connection-log-shell");
+  await expect(form).toBeVisible();
+  await expect(form.locator(".sb-dialog-form__body")).toHaveText("14 entries · last ride 2026-12-16");
+  const violations = await collectLayoutViolations(page);
+  expect(
+    violations,
+    formatViolations("Settings connection log dialog wide at 1440", violations)
+  ).toEqual([]);
+});
+
+test("the Devices card opens the Pair device screen compact and the Devices screen wide (UI-35)", async ({
+  page
+}) => {
+  await openSettings(page, 390);
+  await page.locator(".sb-screen-settings__devices sb-button-secondary").click();
+  const pair = page.locator("sb-screen-pair");
+  await expect(pair).toBeVisible();
+  await expect(pair.locator("sb-screen-header-phone h1")).toHaveText("Add device");
+  // Pair remembers its origin: back returns to Settings.
+  await pair.locator("sb-screen-header-phone .sb-screen-header-phone__back").click();
+  await expect(page.locator(".sb-screen-settings__devices")).toBeVisible();
+
+  await openSettings(page, 1440);
+  const devicesAction = page.locator(".sb-screen-settings__devices sb-button-secondary");
+  await expect(devicesAction).toHaveAttribute("label", "Manage…");
+  await devicesAction.click();
+  await expect(page.locator("sb-laptop-shell sb-screen-devices")).toBeVisible();
+  await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Devices");
 });
