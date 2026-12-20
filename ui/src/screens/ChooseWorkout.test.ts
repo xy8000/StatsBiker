@@ -343,13 +343,54 @@ describe("choose screen detail", () => {
     expect(derivedDuration(screen)).toBe(formatDuration(3000 * 1000));
     expect(estimateValue(screen, "duration")).toBe(formatDuration(3000 * 1000));
     expect(estimateValue(screen, "work")).toBe(formatKj(520));
-    expect(
-      screen.querySelector(".sb-screen-choose-workout__derived-caption")?.textContent
-    ).toBe("from the repeat count");
+    // Operator decision 2026-12-20 (WKT-07 amended): the `from the repeat
+    // count` caption is gone — no text, no empty placeholder node.
+    expect(screen.querySelector(".sb-screen-choose-workout__derived-caption")).toBeNull();
+    expect(open?.textContent ?? "").not.toContain("from the repeat count");
     expect(
       open?.querySelector(".sb-screen-choose-workout__detail-content > sb-button-primary")
         ?.textContent
     ).toBe(t("screens.chooseWorkout.choose"));
+  });
+
+  it("sets the repeat stepper and the derived duration in one row — repeats left, duration right", async () => {
+    installTransport();
+    const screen = await renderDto(libraryFixture());
+    click(rowOf(screen, "starter-sweet-spot-3x10").querySelector("sb-list-tile"));
+    await flush();
+
+    const open = detail(screen);
+    const setup = open?.querySelector<HTMLElement>(".sb-screen-choose-workout__setup");
+    expect(setup).not.toBeNull();
+    expect([...(setup?.children ?? [])].map((child) => child.className)).toEqual([
+      "sb-screen-choose-workout__controls",
+      "sb-screen-choose-workout__derived"
+    ]);
+    // The two blocks live in the same row wrapper under the profile, before
+    // the estimate block and Choose; no caption node sits inside the derived
+    // block (label + value only).
+    expect(
+      [...(open?.querySelector(".sb-screen-choose-workout__detail-content")?.children ?? [])].map(
+        (child) =>
+          child.classList.contains("sb-screen-choose-workout__setup") ||
+          child.classList.contains("sb-screen-choose-workout__estimate")
+            ? child.className
+            : child.tagName.toLowerCase()
+      )
+    ).toEqual([
+      "sb-workout-profile",
+      "sb-screen-choose-workout__setup",
+      "sb-screen-choose-workout__estimate",
+      "sb-button-primary"
+    ]);
+    expect(
+      [...(open?.querySelectorAll(".sb-screen-choose-workout__derived > *") ?? [])].map(
+        (child) => child.className
+      )
+    ).toEqual([
+      "sb-screen-choose-workout__derived-label",
+      "sb-screen-choose-workout__derived-value"
+    ]);
   });
 
   it("shows the estimates with duration and work only — no load figure (Q18 = a)", async () => {

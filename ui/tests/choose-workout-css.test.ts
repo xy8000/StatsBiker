@@ -80,6 +80,36 @@ describe("choose workout screen stylesheet", () => {
     expect(css).toContain(".sb-screen-choose-workout__wide-detail .sb-screen-choose-workout__estimate {");
   });
 
+  it(`${PATH} sets the repeat stepper and the derived duration in one row with no caption`, () => {
+    const css = stripComments(readCss(PATH));
+    const setupRule = css.slice(css.indexOf(".sb-screen-choose-workout__setup {"));
+    const setupBlock = setupRule.slice(0, setupRule.indexOf("}"));
+    expect(setupBlock).toContain("display: flex");
+    expect(setupBlock).toContain("flex-wrap: wrap");
+    expect(setupBlock).toContain("align-items: flex-start");
+    expect(setupBlock).toContain("justify-content: space-between");
+    expect(setupBlock).toContain("min-inline-size: 0");
+    // The duration sits at the right edge with its text right-aligned; the
+    // caption node and rule are gone (operator decision 2026-12-20).
+    const derivedRule = css.slice(css.indexOf(".sb-screen-choose-workout__derived {"));
+    const derivedBlock = derivedRule.slice(0, derivedRule.indexOf("}"));
+    expect(derivedBlock).toContain("margin-inline-start: auto");
+    expect(derivedBlock).toContain("text-align: end");
+    expect(css).not.toContain("derived-caption");
+    // Compact (phone/tablet) uses the screen-title step so the figure stays
+    // beside the 190 px Stepper at 390 px; the wide panel uses the metric step.
+    const valueRule = css.slice(css.indexOf(".sb-screen-choose-workout__derived-value {"));
+    expect(valueRule.slice(0, valueRule.indexOf("}"))).toContain(
+      "font-size: var(--type-title-screen)"
+    );
+    expect(valueRule).toContain(
+      '.sb-screen-choose-workout[data-layout="wide"] .sb-screen-choose-workout__derived-value {'
+    );
+    expect(valueRule.slice(valueRule.indexOf('[data-layout="wide"]'))).toContain(
+      "font-size: var(--type-metric-medium)"
+    );
+  });
+
   it(`${PATH} gives the wide L01 layout the full width with the 640 px list and a growing detail panel`, () => {
     const css = stripComments(readCss(PATH));
     expect(css).toContain(".sb-screen-choose-workout__wide-layout {");

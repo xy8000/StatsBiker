@@ -488,13 +488,13 @@ export const strings = {
       blockOther: "blocks",
       repeatOne: "repeat",
       repeatOther: "repeats",
-      // The detail block: the repeat stepper, the derived duration with its
-      // `from the repeat count` caption (WKT-07) and the estimate block
-      // (duration and work kJ only — no load figure, Q18 = a; WKT-09).
+      // The detail block: the repeat stepper, the derived duration beside it
+      // (no caption since the operator decision 2026-12-20, WKT-07 amended)
+      // and the estimate block (duration and work kJ only — no load figure,
+      // Q18 = a; WKT-09).
       repeatsLabel: "Repeats",
       repeatUnit: "×",
       durationLabel: "Duration",
-      durationCaption: "from the repeat count",
       estimateLabel: "Estimate · no ride yet",
       estimateDuration: "Duration",
       estimateWork: "Work",

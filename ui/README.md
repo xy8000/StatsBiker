@@ -625,7 +625,7 @@ and `set-repeats.json` (`PreRideDto`, repeat 4, 1:02:00 / 653 kJ).
 | `YOUR WORKOUTS` | `dto.yourWorkouts` | always first (WKT-27); a one-line empty state when the list is empty |
 | Four slots | `dto.slots` matched against `SLOT_MINUTES` `[30, 60, 90, 120]` | the screen renders the four groups in that fixed order even when the DTO leaves one empty; an empty slot keeps its heading and the `Nothing for this slot` line (WKT-27) |
 | Row | `WorkoutSummaryDto` | a surface card with a contract `ListTile` (name, meta line = real duration · block count · repeat count, `Preselected` word on `preselectedId`) and `<sb-workout-profile mode="thumbnail">` (WKT-03/05, no stored image). **No highlight on the pre-selected row** — the word is its only cue (operator decision 2026-12-20, PLT-15 §8.6 amended: "wenn ich auf ein workout klicke soll es highlighten, sonst nicht"). The row the athlete opens (`data-open="true"`) is the one that is marked: in the wide L01 list with the 1 px brand rim + 3 px leading bar, in the compact list with the 3 px bar on its `ListTile` — cleared again when the row is closed |
-| Detail | `PreRideDto` from `chooseWorkout(id)` (`choose_workout`) | opened in place under the tapped row (tap again closes): full profile (`PreRideDto.profile`), the repeat `Stepper`, the derived duration with the `from the repeat count` caption (WKT-07 — no duration control), the estimate block (duration + work kJ only — **no load figure**, Q18 = a; WKT-09) and `Choose` (tap 2 → one routed `sb-action` `{ name: "choose", route: "preRide", workoutId }`) |
+| Detail | `PreRideDto` from `chooseWorkout(id)` (`choose_workout`) | opened in place under the tapped row (tap again closes): full profile (`PreRideDto.profile`), then one row with the repeat `Stepper` left and the derived duration right (label + figure only, no caption — WKT-07 amended 2026-12-20), the estimate block (duration + work kJ only — **no load figure**, Q18 = a; WKT-09) and `Choose` (tap 2 → one routed `sb-action` `{ name: "choose", route: "preRide", workoutId }`) |
 | Repeat stepper | `PreRideDto.repeat` (`count`, `min`, `max`) | one whole block per press (`step: 1`), disabled at `min` (1) and `max` (99) with no error text (WKT-08); every press calls `setRepeats(count + delta)` → `set_repeats` and the returned DTO re-renders the detail in one pass (WKT-10 asserted as `render()` called once per change). A template without a repeat group shows no stepper |
 | Library-error dialog | `WorkoutLibraryDto.failedCount` / `loadedCount` (the screen derives its `libraryError` from them) | `DialogForm` on a `var(--color-overlay-scrim)` scrim over the still-visible library, shown when `failedCount > 0`: title `Could not load N files`, body `N of M templates`, one `OK` (WKT-13) — no per-file reason, no close control |
 
@@ -3060,3 +3060,38 @@ at 11:00 still in the DOM; free scene draws the playhead at the ride time),
 `ui/e2e/free-ride.spec.ts` (wide SIM + ERG and phone: playhead box 2 px wide
 and visible, `data-playhead="100"`, ELAPSED `12:41` in the trio, bounds hidden
 and absent from the bar; layout gate at 1440/390 still clean).
+
+## Bugfix v0.1.8: Workout-Übersicht — Repeats und Dauer in einer Reihe, „from the repeat count“ weg
+
+Operator report 2026-12-20 (voice message, v0.1.8) on the workout overview
+(the `02 Choose workout` detail, phone and laptop):
+*„Nun sind wir auf der Workout-Section, bei dem Workout-Overview, und dort ist
+mir aufgefallen, dass Repeats und [Duration] immer noch in zwei Reihen stehen.
+Bitte [pack] sie in eine Reihe, so dass sie nebeneinander stehen, und bei
+[Duration] ‚from the repeat count‘ bitte auch, das ist klarer unnötiger Text —
+entfernen.“*
+
+| Piece | Change |
+|---|---|
+| `screens/ChooseWorkout.ts` | The detail's content is now `profile → setup → estimate → choose`; `__setup` is a row wrapper holding the hidden-able `__controls` (repeat `Stepper`) first and `__derived` (label + value) second. The caption node is gone (`__derived-caption` removed). |
+| `screens/ChooseWorkout.css` | `__setup` is a flex row (`align-items: flex-start`, `justify-content: space-between`, `flex-wrap: wrap` as the 320 px escape) so the two blocks share their top edge. `__derived` right-aligns (`margin-inline-start: auto`, `text-align: end`). Compact duration uses `--type-title-screen` (24/600, the estimate step) so `50:00` and a stepped `1:02:00` fit beside the 190 px `Stepper` at 390 px (190 + 16 + 103 = 309 of 326); the wide panel (`[data-layout="wide"]`) keeps `--type-metric-medium` (32/600) matching the stepper value. The `__derived-caption` rule is removed. |
+| `copy/strings.ts` | `screens.chooseWorkout.durationCaption` removed. The pre-ride plan-summary cell `Duration · from the repeat count` is a different screen and stays (out of scope; noted in the PR body). |
+| Docs | `docs/requirements.md`: seventh-pass revision note, `WKT-07` (one row, no caption), §8.4 item 2, DSN-04 detail wording; `docs/openproject/work-packages.csv` regenerated. |
+
+Recorded conflicts / deviations: the 320 px acceptance cannot hold with the
+contract `Stepper`'s fixed 190 px group at the 32 px metric step — the compact
+column is 241 px there and `190 + 8 + 76` needs 274 px — so the row wraps below
+~360 px (no overflow, derived stays right) while 390 / 600 / 768 / 1200 / 1440 /
+1920 measure on one line. The phone duration step drops from the metric step
+(32/600) to the screen-title step (24/600) for the same fit reason at 390 with
+a stepped duration; the laptop panel keeps 32/600. The compact profile is
+unchanged, the estimate block and `Choose` are unchanged.
+
+Tests: `ui/src/screens/ChooseWorkout.test.ts` (caption node null, detail text
+without the caption, `__setup` children order and detail-content child order,
+derived children label + value only), `ui/tests/choose-workout-css.test.ts`
+(setup flex row + align/space-between/wrap, derived right alignment, no
+caption rule, compact vs wide type steps), `ui/e2e/choose-workout-row.spec.ts`
+(390 / 600 compact and 1200 / 1440 wide: top edges within 4 px, stepper left
+of duration, right edge inside the column, no overflow, no caption, one repeat
+step `1:02:00` keeps the row, layout gate clean).
