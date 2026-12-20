@@ -182,6 +182,13 @@ export interface LiveGraphInput {
   readonly plan: readonly PlanSegment[];
   readonly elapsedMs: number;
   readonly totalMs: number;
+  /**
+   * True on a free ride (WKT-26, operator decision 2026-12-20): there is no
+   * plan, so the plot draws the watts actually ridden only — the rolling
+   * 10-minute window ends at the ride time (`freeRideRange`) instead of a
+   * plan span, and the screen passes an empty `plan`.
+   */
+  readonly freeRide?: boolean;
 }
 
 export interface GraphTimeRange {
@@ -376,6 +383,19 @@ export function liveGraphWindowOptions(totalMs: number | null | undefined): Live
 }
 
 /**
+ * The free ride's visible x-range: a rolling 10-minute window that ends at
+ * the current ride time (WKT-26, operator decision 2026-12-20). A free ride
+ * has no plan length, so the window starts as 0:00 … 10:00 and slides once
+ * the ride runs past it; the newest watt sample always sits at the right
+ * edge and the range only moves after the first ten minutes.
+ */
+export function freeRideRange(elapsedMs: number | null | undefined): GraphTimeRange {
+  const elapsedS = Math.max(0, (finiteOrNull(elapsedMs) ?? 0) / 1000);
+  const minS = Math.max(0, elapsedS - ROLLING_WINDOW_S);
+  return { minS, maxS: minS + ROLLING_WINDOW_S };
+}
+
+/**
  * The visible x-range of the plot in seconds (LIVE-02).
  *   - `10min`: the 10-minute window around now with 30 s of the past for
  *     orientation — now sits 30 s inside the left edge and the next 9:30 of
@@ -466,11 +486,14 @@ export function liveGraphScene(
 ): LiveGraphScene {
   const segments = input.plan.filter((segment) => segment.tEndMs > segment.tStartMs);
   const runs = planRuns(segments);
-  const range = liveGraphRange({
-    mode: input.mode,
-    elapsedMs: input.elapsedMs,
-    totalMs: input.totalMs
-  });
+  const range =
+    input.freeRide === true
+      ? freeRideRange(input.elapsedMs)
+      : liveGraphRange({
+          mode: input.mode,
+          elapsedMs: input.elapsedMs,
+          totalMs: input.totalMs
+        });
   const { minS, maxS } = range;
   const minMs = Math.round(minS * 1000);
   const maxMs = Math.round(maxS * 1000);
@@ -817,11 +840,13 @@ export function samePlotData(left: PlottedColumns | null, right: PlotData): bool
 }
 
 export class RideGraph extends SbElement {
-  static observedAttributes = ["mode", "rail-state", "variant"];
+  static observedAttributes = ["mode", "rail-state", "variant", "free"];
+  static override booleanAttributes = ["free"];
 
   #mode: GraphWindowMode = "whole";
   #railState: RailState = "empty";
   #variant: RideGraphVariant = "live";
+  #free = false;
   #appliedVariant: RideGraphVariant | null = null;
   #samples: readonly LiveSample[] = [];
   #plan: readonly PlanSegment[] = [];
@@ -860,6 +885,24 @@ export class RideGraph extends SbElement {
     if (next === this.#variant) return;
     this.#variant = next;
     this.reflectString("variant", next);
+    this.requestRender();
+  }
+
+  /**
+   * True on a free ride (WKT-26, operator decision 2026-12-20): the live
+   * graph draws the ridden watts only — no plan fill (the screen passes no
+   * plan), no window switch, no playhead and the rolling 10-minute window
+   * ends at the ride time (`freeRideRange`). The element stays stateless.
+   */
+  get free(): boolean {
+    return this.#free;
+  }
+
+  set free(value: boolean) {
+    const next = value === true;
+    if (next === this.#free) return;
+    this.#free = next;
+    this.reflectBoolean("free", next);
     this.requestRender();
   }
 
@@ -952,6 +995,7 @@ export class RideGraph extends SbElement {
   protected render(): void {
     if (!this.classList.contains("sb-ride-graph")) this.classList.add("sb-ride-graph");
     const detail = this.#variant === "detail";
+    const free = !detail && this.#free;
     setAttributeIfChanged(this, "data-variant", this.#variant);
     const parts = this.ensureParts();
 
@@ -963,11 +1007,14 @@ export class RideGraph extends SbElement {
       // The selector's two windows are the rolling 10 minutes and the full
       // workout (`Full workout`, never a duration — operator report
       // 2026-12-20); a workout inside the rolling window has no switch at all.
+      // A free ride has no plan length: its graph is always the rolling
+      // 10-minute window ending at the ride time, with no switch (WKT-26).
       const windows = liveGraphWindowOptions(this.#totalMs);
-      const mode: GraphWindowMode = windows.canWindow ? this.#mode : "whole";
+      const canWindow = !free && windows.canWindow;
+      const mode: GraphWindowMode = canWindow ? this.#mode : "whole";
       setAttributeIfChanged(this, "data-rail", this.#railState);
-      setAttributeIfChanged(this, "data-mode", mode);
-      setAttributeIfChanged(this, "data-window", windows.canWindow ? "on" : "off");
+      setAttributeIfChanged(this, "data-mode", free ? "free" : mode);
+      setAttributeIfChanged(this, "data-window", canWindow ? "on" : "off");
 
       // Write-on-change: the ride screen polls at 10 Hz, and rewriting the
       // switch buttons' textContent/attributes on every poll replaced their
@@ -977,9 +1024,9 @@ export class RideGraph extends SbElement {
       // touches the DOM only when a value actually changed.
       setTextIfChanged(parts.btn10, windows.rollingLabel);
       setTextIfChanged(parts.btnWhole, windows.wholeLabel);
-      setHiddenIfChanged(parts.btn10, !windows.canWindow);
-      setHiddenIfChanged(parts.btnWhole, !windows.canWindow);
-      setHiddenIfChanged(parts.switchHost, !windows.canWindow);
+      setHiddenIfChanged(parts.btn10, !canWindow);
+      setHiddenIfChanged(parts.btnWhole, !canWindow);
+      setHiddenIfChanged(parts.switchHost, !canWindow);
 
       const tenActive = mode === "10min";
       setAttributeIfChanged(parts.btn10, "aria-pressed", tenActive ? "true" : "false");
@@ -1019,14 +1066,16 @@ export class RideGraph extends SbElement {
     this.#plotHeight = height;
     this.#observedSize = `${width}x${parts.plot.clientHeight}`;
     const windows = liveGraphWindowOptions(this.#totalMs);
-    const mode: GraphWindowMode = detail || !windows.canWindow ? "whole" : this.#mode;
+    const canWindow = !free && windows.canWindow;
+    const mode: GraphWindowMode = detail || !canWindow ? "whole" : this.#mode;
     const scene = detail
       ? detailGraphScene({ samples: this.#samples, totalMs: this.#totalMs }, width)
       : liveGraphScene(
           {
             mode,
+            freeRide: free,
             samples: this.#samples,
-            plan: this.#plan,
+            plan: free ? [] : this.#plan,
             elapsedMs: this.#elapsedMs,
             totalMs: this.#totalMs
           },
@@ -1045,7 +1094,9 @@ export class RideGraph extends SbElement {
 
     const signature = detail
       ? `detail:${summarySeriesSignature(this.#samples)}`
-      : seriesSignature(this.#plan);
+      : free
+        ? "free"
+        : seriesSignature(this.#plan);
     // A whole-ride graph with no trace yet has nothing to draw: no plot exists
     // until the first sample arrives (the screen attaches the chart only when
     // the graph carries a trace at all).
@@ -1088,7 +1139,8 @@ export class RideGraph extends SbElement {
    */
   private syncPlayhead(range: GraphTimeRange): void {
     const plot = this.#parts?.plot ?? null;
-    const percent = this.#variant === "live" ? playheadPercent(this.#elapsedMs, range) : null;
+    const percent =
+      this.#variant === "live" && !this.#free ? playheadPercent(this.#elapsedMs, range) : null;
     if (percent === null) {
       this.#removePlayhead();
       removeAttributeIfPresent(this, "data-playhead");

@@ -326,6 +326,75 @@ describe("fixture transport", () => {
     expect(withControlMode(base, "erg").writtenTargetW).toBe(base.targetW);
   });
 
+  it("mirrors the free ride's SIM ↔ ERG switch, target and resistance in the free fixture set (WKT-26)", async () => {
+    const transport = createFixtureTransport("free");
+
+    // Starts in SIM with the manual resistance and the ridden watt trace.
+    const start = (await transport("session_state")) as SessionStateDto;
+    expect(start.controlMode).toBe("sim");
+    expect(start.enforcing).toBe(false);
+    expect(start.targetW).toBeNull();
+    expect(start.live?.resistanceLevel).toBe(42);
+    expect(start.live?.freeRide).toBe(true);
+    expect(start.plan).toBeNull();
+    expect(start.live?.graph.samples.length).toBeGreaterThan(1);
+    expect(start.live?.graph.samples.every((sample) => sample.powerW !== undefined)).toBe(true);
+
+    // set_resistance writes the SIM resistance; the poll agrees.
+    const resisted = (await transport("set_resistance", { percent: 55 })) as SessionStateDto;
+    expect(resisted.live?.resistanceLevel).toBe(55);
+    expect(((await transport("session_state")) as SessionStateDto).live?.resistanceLevel).toBe(55);
+
+    // First SIM → ERG opens at the effective FTP; the resistance is hidden.
+    const erg = (await transport("set_control_mode", { mode: "erg" })) as SessionStateDto;
+    expect(erg.controlMode).toBe("erg");
+    expect(erg.enforcing).toBe(true);
+    expect(erg.setpoint).toBe("applied");
+    expect(erg.targetW).toBe(225);
+    expect(erg.writtenTargetW).toBe(225);
+    expect(erg.live?.resistanceLevel).toBeNull();
+
+    // set_free_target sets the manual target; non-numeric values are ignored
+    // and a resistance write while ERG is ignored by the harness.
+    const targeted = (await transport("set_free_target", { targetW: 260 })) as SessionStateDto;
+    expect(targeted.targetW).toBe(260);
+    expect(targeted.writtenTargetW).toBe(260);
+    const stillErg = (await transport("set_resistance", { percent: 10 })) as SessionStateDto;
+    expect(stillErg.live?.resistanceLevel).toBeNull();
+    const badTarget = (await transport("set_free_target", { targetW: "hot" })) as SessionStateDto;
+    expect(badTarget.targetW).toBe(260);
+
+    // Back to SIM: the resistance returns, the target stays as the reference.
+    const sim = (await transport("set_control_mode", { mode: "sim" })) as SessionStateDto;
+    expect(sim.controlMode).toBe("sim");
+    expect(sim.enforcing).toBe(false);
+    expect(sim.writtenTargetW).toBeNull();
+    expect(sim.targetW).toBe(260);
+    expect(sim.live?.resistanceLevel).toBe(55);
+    const badResistance = (await transport("set_resistance", { percent: Number.NaN })) as SessionStateDto;
+    expect(badResistance.live?.resistanceLevel).toBe(55);
+
+    // SIM → ERG again keeps the manual target (never resets to the FTP).
+    const again = (await transport("set_control_mode", { mode: "erg" })) as SessionStateDto;
+    expect(again.targetW).toBe(260);
+    expect(again.live?.resistanceLevel).toBeNull();
+
+    // A fresh start resets the ride to its SIM baseline.
+    const restarted = (await transport("start_free_ride")) as SessionStateDto;
+    expect(restarted.controlMode).toBe("sim");
+    expect(restarted.targetW).toBeNull();
+    expect(restarted.live?.resistanceLevel).toBe(42);
+
+    // Commands the free set does not mirror still answer the static snapshot.
+    const echoed = (await transport("step_scale", { delta: 1 })) as SessionStateDto;
+    expect(echoed.controlMode).toBe("sim");
+
+    // The other sets keep their static echo.
+    const plain = createFixtureTransport("default");
+    const base = (await plain("session_state")) as SessionStateDto;
+    expect((await plain("set_control_mode", { mode: "sim" })) as SessionStateDto).toEqual(base);
+  });
+
   it("adds the tones fixture set (UI-17): one interval's countdown and boundary signals", async () => {
     const base = createFixtureTransport("default");
     const tonesSet = createFixtureTransport("tones");

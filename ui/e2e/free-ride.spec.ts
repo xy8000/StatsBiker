@@ -1,0 +1,182 @@
+// v0.1.7 free ride (WKT-26, LIVE-02, operator decision 2026-12-20): the wide
+// free ride draws the watts actually ridden in the normal chart composition
+// (ChartPanel + RideGraph, no plan fill, no overview strip, no playhead, no
+// window switch) and switches SIM ↔ ERG with the same shared controls as a
+// planned ride: the shared `<sb-stepper>` is the SIM resistance in percent,
+// and in ERG the manual watt target (bounds/step/value from the DTO) with the
+// target read-out in the target position. The compact/phone screen keeps the
+// greyed gauge (LIVE-01) and the same stepper in its band.
+//
+// Runs over the BUILT ui/dist through `?route=workout&fixture=free` — the
+// free fixture set mirrors the core's SIM ↔ ERG switch, target and resistance
+// so the poll agrees with every answer. The harness sits outside ui/src, so
+// the token lint does not scan it — it still carries no colour literal and no
+// custom-property reference.
+
+import { expect, test, type Page } from "@playwright/test";
+import { collectLayoutViolations, formatViolations } from "./layout";
+
+const WIDE = { width: 1440, height: 900 };
+const PHONE = { width: 390, height: 844 };
+
+async function openFreeRide(
+  page: Page,
+  viewport: { width: number; height: number }
+): Promise<string[]> {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.setViewportSize(viewport);
+  await page.goto("/?route=workout&fixture=free");
+  await expect(page.locator("sb-screen-workout")).toBeVisible();
+  await expect(page.locator("sb-screen-workout")).toHaveAttribute("data-ride", "free");
+  return errors;
+}
+
+test("wide: the free ride draws the ridden watts in the live graph, without plan strip, playhead or window switch", async ({
+  page
+}) => {
+  const errors = await openFreeRide(page, WIDE);
+  await expect(page.locator("sb-screen-workout")).toHaveAttribute("data-layout", "wide");
+
+  // The normal chart composition: ChartPanel(Wide) + RideGraph; no overview
+  // strip, no window switch, no playhead, no plan fill.
+  const graph = page.locator("sb-screen-workout sb-chart-panel sb-ride-graph");
+  await expect(graph).toBeVisible();
+  await expect(graph).toHaveAttribute("data-mode", "free");
+  await expect(graph).toHaveAttribute("data-window", "off");
+  await expect(page.locator("sb-screen-workout sb-overview-strip")).toHaveCount(0);
+  await expect(graph.locator(".sb-ride-graph__window")).toBeHidden();
+  await expect(graph.locator(".sb-ride-graph__playhead")).toHaveCount(0);
+  // The reserved notice rail band stays in the chart (NTC-02, NFR-27).
+  await expect(graph.locator(".sb-ride-graph__band")).toBeVisible();
+
+  // The plot is really drawn: the canvas fills a real box.
+  const canvas = graph.locator("canvas").first();
+  await expect(canvas).toBeVisible();
+  const box = await canvas.boundingBox();
+  expect(box?.width ?? 0).toBeGreaterThan(400);
+  expect(box?.height ?? 0).toBeGreaterThan(200);
+
+  // SIM: the third stat cell is the manual resistance; the footer carries the
+  // shared Stepper as the resistance control, and no scale stepper exists.
+  const trio = page.locator("sb-screen-workout .sb-screen-workout__wide-trio");
+  await expect(trio.locator('[data-cell="2"] .sb-stat-trio__label')).toHaveText("RESISTANCE");
+  await expect(trio.locator('[data-cell="2"] .sb-stat-trio__value')).toHaveText("42");
+  // No scale control on a free ride: the topbar's contract slot stays hidden
+  // and the footer's slot carries the free ride's stepper.
+  await expect(page.locator("sb-screen-workout .sb-ride-topbar__scale")).toBeHidden();
+  await expect(
+    page.locator("sb-screen-workout .sb-screen-workout__wide-bar sb-scale-stepper")
+  ).toHaveCount(0);
+  const stepper = page.locator("sb-screen-workout .sb-screen-workout__wide-bar sb-stepper");
+  await expect(stepper).toBeVisible();
+  await expect(stepper.locator(".sb-stepper__label")).toHaveText("RESISTANCE");
+  await expect(stepper.locator(".sb-stepper__value")).toHaveText("42");
+  await expect(stepper.locator(".sb-stepper__unit")).toHaveText("%");
+  await expect(stepper.locator(".sb-stepper__bounds")).toHaveText("0 – 100 %");
+
+  const violations = await collectLayoutViolations(page);
+  expect(violations, formatViolations("wide free ride at 1440", violations)).toEqual([]);
+
+  // The stepper writes the resistance through `set_resistance`; the fixture
+  // answers the new snapshot and the screen follows the DTO.
+  await stepper.locator(".sb-stepper__button-plus").click();
+  await expect(stepper.locator(".sb-stepper__value")).toHaveText("47");
+  await expect(trio.locator('[data-cell="2"] .sb-stat-trio__value')).toHaveText("47");
+
+  expect(errors).toEqual([]);
+});
+
+test("wide: switching the free ride to ERG shows the watt-target stepper and the target cell; the graph stays", async ({
+  page
+}) => {
+  const errors = await openFreeRide(page, WIDE);
+
+  const modeSwitch = page.locator("sb-screen-workout sb-segmented-control");
+  await expect(modeSwitch).toHaveAttribute("data-mode", "sim");
+  await modeSwitch.locator('[data-option="erg"]').click();
+  await expect(modeSwitch).toHaveAttribute("data-mode", "erg");
+
+  // The graph stays the plan-less live watt graph.
+  const graph = page.locator("sb-screen-workout sb-chart-panel sb-ride-graph");
+  await expect(graph).toHaveAttribute("data-mode", "free");
+  await expect(graph.locator(".sb-ride-graph__playhead")).toHaveCount(0);
+
+  // The manual target takes the planned target position; the third cell
+  // becomes the elapsed time (the core reports no resistance in ERG).
+  const target = page.locator("sb-screen-workout .sb-screen-workout__wide-target");
+  await expect(target.locator(".sb-stat-target__label")).toHaveText("TARGET · ENFORCED IN ERG");
+  await expect(target.locator(".sb-stat-target__value")).toHaveText("225 W");
+  await expect(target.locator(".sb-stat-target__zone")).toBeHidden();
+  const trio = page.locator("sb-screen-workout .sb-screen-workout__wide-trio");
+  await expect(trio.locator('[data-cell="2"] .sb-stat-trio__label')).toHaveText("ELAPSED");
+  await expect(trio.locator('[data-cell="2"] .sb-stat-trio__value')).toHaveText("12:41");
+
+  // The footer's shared Stepper is the watt target: bounds and step from the
+  // DTO (`25 – 1500 W`, 5 W), value from the DTO — the first SIM → ERG switch
+  // opened at the ride's effective FTP (225 W).
+  const stepper = page.locator("sb-screen-workout .sb-screen-workout__wide-bar sb-stepper");
+  await expect(stepper.locator(".sb-stepper__label")).toBeHidden();
+  await expect(stepper.locator(".sb-stepper__value")).toHaveText("225");
+  await expect(stepper.locator(".sb-stepper__unit")).toHaveText("W");
+  await expect(stepper.locator(".sb-stepper__bounds")).toHaveText("25 – 1500 W");
+
+  const violations = await collectLayoutViolations(page);
+  expect(violations, formatViolations("wide free ride ERG at 1440", violations)).toEqual([]);
+
+  await stepper.locator(".sb-stepper__button-plus").click();
+  await expect(stepper.locator(".sb-stepper__value")).toHaveText("230");
+  await expect(target.locator(".sb-stat-target__value")).toHaveText("230 W");
+
+  // Back to SIM: the resistance cell and resistance stepper return; the
+  // target is kept as a reference and leaves the stats column.
+  await modeSwitch.locator('[data-option="sim"]').click();
+  await expect(modeSwitch).toHaveAttribute("data-mode", "sim");
+  await expect(stepper.locator(".sb-stepper__label")).toHaveText("RESISTANCE");
+  await expect(stepper.locator(".sb-stepper__unit")).toHaveText("%");
+  await expect(stepper.locator(".sb-stepper__value")).toHaveText("42");
+  await expect(trio.locator('[data-cell="2"] .sb-stat-trio__label')).toHaveText("RESISTANCE");
+  await expect(page.locator("sb-screen-workout .sb-screen-workout__wide-target")).toHaveCount(0);
+
+  expect(errors).toEqual([]);
+});
+
+test("phone: the free ride keeps the greyed gauge and the same shared stepper in its band", async ({
+  page
+}) => {
+  const errors = await openFreeRide(page, PHONE);
+
+  await expect(page.locator("sb-screen-workout")).toHaveAttribute("data-layout", "compact");
+  await expect(page.locator("sb-screen-workout sb-gauge")).toHaveAttribute("greyed", "");
+  await expect(page.locator("sb-screen-workout sb-ride-graph")).toHaveCount(0);
+  await expect(page.locator("sb-screen-workout sb-scale-stepper")).toHaveCount(0);
+
+  const stepper = page.locator("sb-screen-workout sb-stepper");
+  await expect(stepper).toBeVisible();
+  await expect(stepper.locator(".sb-stepper__label")).toHaveText("RESISTANCE");
+  await expect(stepper.locator(".sb-stepper__value")).toHaveText("42");
+  await expect(stepper.locator(".sb-stepper__unit")).toHaveText("%");
+
+  const violations = await collectLayoutViolations(page);
+  expect(violations, formatViolations("phone free ride at 390", violations)).toEqual([]);
+
+  // ERG on the phone: the watt-target stepper with the target read-out beside
+  // it in the band; the layout still holds at 390 × 844.
+  await page.locator('sb-screen-workout sb-segmented-control [data-option="erg"]').click();
+  await expect(
+    page.locator("sb-screen-workout sb-segmented-control")
+  ).toHaveAttribute("data-mode", "erg");
+  await expect(stepper.locator(".sb-stepper__unit")).toHaveText("W");
+  await expect(stepper.locator(".sb-stepper__value")).toHaveText("225");
+  await expect(page.locator("sb-screen-workout .sb-screen-workout__target-value")).toHaveText(
+    "225 W"
+  );
+  await expect(page.locator("sb-screen-workout .sb-screen-workout__target-label")).toHaveText(
+    "TARGET · ENFORCED IN ERG"
+  );
+
+  const ergViolations = await collectLayoutViolations(page);
+  expect(ergViolations, formatViolations("phone free ride ERG at 390", ergViolations)).toEqual([]);
+
+  expect(errors).toEqual([]);
+});

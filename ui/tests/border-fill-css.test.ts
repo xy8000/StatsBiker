@@ -56,8 +56,7 @@ const BOXES: readonly BoxCase[] = [
     file: "src/screens/Summary.css",
     selector: /\.sb-screen-summary__wide-side\s+\.sb-screen-summary__stat\s*\{/,
     fill: "surface"
-  },
-  { file: "src/screens/Workout.css", selector: /\.sb-screen-workout__wide-free\s*\{/, fill: "surface" }
+  }
 ];
 
 function blockOf(css: string, selector: RegExp): string {

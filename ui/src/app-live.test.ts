@@ -23,6 +23,7 @@ import noticeFixture from "../tests/fixtures/session-state-notice.json";
 import summaryFixture from "../tests/fixtures/summary.json";
 import { POLL_INTERVAL_MS, SbAppShell } from "./app";
 import { t } from "./copy/strings";
+import { WORKOUT_ACTIONS } from "./screens/Workout";
 import {
   setTransport,
   type CapabilitiesDto,
@@ -123,18 +124,43 @@ function liveBackend(): LiveBackend {
         };
         return Promise.resolve(structuredClone(backend.session));
       }
+      case "set_free_target": {
+        const targetW =
+          typeof args?.targetW === "number" ? args.targetW : backend.session.targetW;
+        backend.session = {
+          ...backend.session,
+          targetW,
+          writtenTargetW:
+            backend.session.controlMode === "erg" ? targetW : backend.session.writtenTargetW
+        };
+        return Promise.resolve(structuredClone(backend.session));
+      }
       case "set_control_mode": {
         const mode = args?.mode === "sim" ? "sim" : "erg";
         const refusal = backend.refuseMode[mode];
         if (refusal !== undefined) {
           return Promise.reject({ message: refusal, retryable: false });
         }
+        const freeRide = backend.session.live?.freeRide === true;
+        const targetW =
+          freeRide && mode === "erg" && backend.session.targetW === null
+            ? backend.session.effectiveFtpW
+            : backend.session.targetW;
         backend.session = {
           ...backend.session,
           controlMode: mode,
           enforcing: mode === "erg",
           setpoint: mode === "erg" ? "requested" : "idle",
-          writtenTargetW: mode === "erg" ? backend.session.targetW : null
+          targetW,
+          writtenTargetW: mode === "erg" ? targetW : null,
+          live:
+            freeRide && backend.session.live !== null
+              ? {
+                  ...backend.session.live,
+                  resistanceLevel:
+                    mode === "sim" ? backend.session.live.resistanceLevel ?? 42 : null
+                }
+              : backend.session.live
         };
         return Promise.resolve(structuredClone(backend.session));
       }
@@ -340,6 +366,67 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     );
     expect(shell.querySelector("sb-screen-workout")?.textContent).toContain("42");
     expect(shell.querySelector("sb-screen-workout .sb-bottom-bar-two-action__slot-secondary")?.hasAttribute("hidden")).toBe(true);
+
+    // The free ride's shared stepper is the SIM resistance control and calls
+    // `set_resistance` with the DTO's resistanceLevel plus the stepper's step
+    // (WKT-26, operator decision 2026-12-20); the screen re-renders from the
+    // answer's DTO.
+    const stepper = shell.querySelector("sb-screen-workout sb-stepper");
+    expect(stepper).not.toBeNull();
+    click(stepper?.querySelector(".sb-stepper__button-plus") ?? null);
+    await flush();
+    await flush();
+    expect(
+      backend.calls.filter((call) => call.command === "set_resistance").at(-1)?.args
+    ).toEqual({ percent: 47 });
+    expect(shell.querySelector("sb-screen-workout .sb-stepper__value")?.textContent).toBe("47");
+
+    // SIM → ERG runs `set_control_mode`; the answer opens the free ride's
+    // manual target at the effective FTP (225 W): the band stepper becomes the
+    // watt target and its step calls `set_free_target` with the new watts.
+    const modeSwitch = shell.querySelector("sb-screen-workout sb-segmented-control");
+    click(modeSwitch?.querySelector('[data-option="erg"]') ?? null);
+    await flush();
+    await flush();
+    expect(
+      backend.calls.filter((call) => call.command === "set_control_mode").at(-1)?.args
+    ).toEqual({ mode: "erg" });
+    const targetStepper = shell.querySelector("sb-screen-workout sb-stepper");
+    expect(targetStepper?.getAttribute("unit")).toBe("W");
+    expect(shell.querySelector("sb-screen-workout .sb-stepper__value")?.textContent).toBe("225");
+    click(targetStepper?.querySelector(".sb-stepper__button-plus") ?? null);
+    await flush();
+    await flush();
+    expect(
+      backend.calls.filter((call) => call.command === "set_free_target").at(-1)?.args
+    ).toEqual({ targetW: 230 });
+    expect(shell.querySelector("sb-screen-workout .sb-stepper__value")?.textContent).toBe("230");
+    // The target readout in the band reads from the DTO's answer too.
+    expect(shell.querySelector("sb-screen-workout .sb-screen-workout__target-value")?.textContent).toBe(
+      "230 W"
+    );
+
+    // A malformed free-ride action (missing or non-numeric value) is dropped,
+    // never sent to the core.
+    const beforeMalformed = backend.calls.length;
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: WORKOUT_ACTIONS.freeTargetUp } })
+    );
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: WORKOUT_ACTIONS.freeTargetUp, targetW: Number.NaN }
+      })
+    );
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: WORKOUT_ACTIONS.resistanceUp } })
+    );
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: WORKOUT_ACTIONS.resistanceUp, percent: "hot" }
+      })
+    );
+    await flush();
+    expect(backend.calls.length).toBe(beforeMalformed);
   });
 
   it("resumes the ride a crash left unfinished from the home banner (DATA-01, BE-27)", async () => {

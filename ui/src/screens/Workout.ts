@@ -124,8 +124,18 @@
 //     scale control beside the mode switch (operator report 2026-12-20);
 //   - the wide paused state: the same DSN-14 card (DialogForm 406 wide,
 //     centred) over the frozen wide screen;
-//   - the free ride: no target, no current block, no chart (WKT-26: no graph
-//     during a ride), no scale stepper — an elapsed panel in the chart column.
+//   - the free ride (WKT-26, operator decision 2026-12-20): the chart column
+//     is the normal `ChartPanel` + `<sb-ride-graph>` composition showing the
+//     watts actually ridden — no plan band, no zones, no overview strip, no
+//     playhead, no window switch — and the compact/phone screen keeps the
+//     greyed gauge (LIVE-01; no second graph at that width). The mode switch
+//     still flips SIM ↔ ERG: in ERG the stats column carries the `StatTarget`
+//     cell (manual watt target) and the footer the shared `<sb-stepper>` watt
+//     target (bounds/step/value from the DTO) in the ScaleStepper's slot; in
+//     SIM that stepper is the manual resistance and the trio's third cell is
+//     `RESISTANCE` (in ERG it reads `ELAPSED`). The compact 04 puts the same
+//     stepper in its control band, with the target readout beside it in ERG.
+//     No scale control anywhere on a free ride (no plan).
 //
 // The live trace and the plan watts: the read DTO carries both. The wide
 // screen hands `live.graph.samples` (`LiveSampleDto[]`, bounded and already
@@ -182,6 +192,7 @@ import {
 import { StatPower } from "../components/StatPower";
 import { StatTarget } from "../components/StatTarget";
 import { StatTrio } from "../components/StatTrio";
+import { Stepper } from "../components/Stepper";
 import { t } from "../copy/strings";
 import type { ErrorDto, LiveReadoutDto, NoticeDto, SessionStateDto } from "../ipc";
 import { SbElement, setAttributeIfChanged, setHiddenIfChanged } from "../lib/element";
@@ -224,6 +235,14 @@ export const WORKOUT_ACTIONS = {
   scaleDown: "scaleDown",
   scaleUp: "scaleUp",
   mode: "mode",
+  // The free ride's manual controls (WKT-26, operator decision 2026-12-20):
+  // the ERG watt-target stepper (only while ERG is in force) and the SIM
+  // resistance stepper (only while SIM is in force). The shell maps the
+  // re-emitted `targetW` / `percent` to `set_free_target` / `set_resistance`.
+  freeTargetDown: "freeTargetDown",
+  freeTargetUp: "freeTargetUp",
+  resistanceDown: "resistanceDown",
+  resistanceUp: "resistanceUp",
   // The local hint of a refused mode switch (operator report 2026-12-20): a
   // tap on the reserved notice row dismisses it without asking the core.
   dismissModeHint: "dismissModeHint",
@@ -683,15 +702,49 @@ export function metricLabel(base: string, stale: boolean, ageMs: number | null):
 }
 
 /**
+ * The manual SIM resistance bounds and step of the free ride's resistance
+ * stepper (WKT-26, operator decision 2026-12-20): the percent bounds mirror
+ * `sb_domain::resistance` (0…=100 %); the step is the UI's stepper step. The
+ * DTO carries the resistance level only (no bounds fields), so they live
+ * here as layout constants; the ERG watt target takes its bounds and step
+ * from the DTO (`freeTargetMinW/MaxW/StepW`).
+ */
+export const RESISTANCE_MIN_PERCENT = 0;
+export const RESISTANCE_MAX_PERCENT = 100;
+export const RESISTANCE_STEP_PERCENT = 5;
+
+/** The free-ride subtitle line for a mode: `Manual resistance` (SIM) or `Manual target` (ERG). */
+export function freeRideSubtitle(mode: ControlMode): string {
+  return t(
+    mode === "erg" ? "screens.workout.manualTarget" : "screens.workout.manualResistance"
+  );
+}
+
+/** The bounds line of the free ride's ERG target stepper, from the DTO's own domain limits. */
+export function freeTargetBounds(
+  dto: Partial<Pick<SessionStateDto, "freeTargetMinW" | "freeTargetMaxW">> | null
+): string {
+  const min = dto?.freeTargetMinW;
+  const max = dto?.freeTargetMaxW;
+  if (!isFiniteNumber(min) || !isFiniteNumber(max)) return "";
+  return `${min} – ${max} W`;
+}
+
+/** The bounds line of the free ride's SIM resistance stepper (`0 – 100 %`). */
+export function resistanceBounds(): string {
+  return `${RESISTANCE_MIN_PERCENT} – ${RESISTANCE_MAX_PERCENT} %`;
+}
+
+/**
  * The DSN-14 paused card's one context line: `Sweet Spot · interval 6 of 7`
- * on a planned ride, `Free ride · Manual resistance` on a free ride (no
- * interval, no block).
+ * on a planned ride, `Free ride · Manual resistance` in SIM and
+ * `Free ride · Manual target` in ERG (no interval, no block).
  */
 export function pauseContext(dto: SessionStateDto | null): string {
   if (dto === null) return "";
   const freeRide = isFreeRide(dto);
   if (freeRide) {
-    return `${t("screens.workout.freeRide")} · ${t("screens.workout.manualResistance")}`;
+    return `${t("screens.workout.freeRide")} · ${freeRideSubtitle(modeOf(dto))}`;
   }
   const name = intervalName(dto);
   const index = dto.blockIndex;
@@ -750,6 +803,7 @@ interface WorkoutParts {
   workoutLeft: TimeRowParts;
   band: HTMLDivElement;
   scale: ScaleStepper;
+  freeStepper: Stepper;
   target: HTMLDivElement;
   targetLabel: HTMLParagraphElement;
   targetValue: HTMLParagraphElement;
@@ -776,9 +830,6 @@ interface WideParts {
   panel: ChartPanel;
   graph: RideGraph;
   overview: OverviewStrip;
-  freePanel: HTMLDivElement;
-  freePanelValue: HTMLParagraphElement;
-  freePanelNote: HTMLParagraphElement;
   bar: HTMLDivElement;
   railContent: HTMLDivElement;
   railNotice: Notice;
@@ -993,10 +1044,22 @@ export class ScreenWorkout extends SbElement {
     const freeRide = isFreeRide(dto);
     const resuming = dto?.inLeadIn === true;
     const paused = !resuming && dto?.paused === true;
+    // The free ride's manual control (WKT-26, operator decision 2026-12-20):
+    // ERG shows the watt-target stepper and the target readout, SIM shows the
+    // resistance stepper. Both values are the DTO's; nothing is derived here.
+    const mode = this.controlMode;
+    const resistance = live?.resistanceLevel ?? null;
+    const hasFreeTarget = freeRide && mode === "erg" && isFiniteNumber(dto?.targetW ?? null);
+    const hasResistance = freeRide && mode === "sim" && isFiniteNumber(resistance);
 
     setAttributeIfChanged(this, "data-ride", freeRide ? "free" : "plan");
     setAttributeIfChanged(this, "data-layout", this.#wide ? "wide" : "compact");
-    this.syncLayout(parts, freeRide);
+    setAttributeIfChanged(
+      this,
+      "data-free-stepper",
+      freeRide && (hasFreeTarget || hasResistance) ? "true" : "false"
+    );
+    this.syncLayout(parts, freeRide, mode, hasFreeTarget, hasResistance);
 
     // The top row: the ride header (LIVE-01, LIVE-04) and the ERG↔SIM switch
     // in its right-hand space (WKT-29, WKT-18).
@@ -1005,9 +1068,9 @@ export class ScreenWorkout extends SbElement {
       blockIndex:
         dto?.blockIndex === null || dto?.blockIndex === undefined ? null : dto.blockIndex + 1,
       blockCount: dto?.blockCount ?? null,
-      subtitle: freeRide ? t("screens.workout.manualResistance") : ""
+      subtitle: freeRide ? freeRideSubtitle(mode) : ""
     });
-    parts.mode.applyProps({ mode: this.controlMode, action: WORKOUT_ACTIONS.mode });
+    parts.mode.applyProps({ mode, action: WORKOUT_ACTIONS.mode });
 
     // The gauge (UI-11) — greyed on a free ride (WKT-26); the tolerance band
     // half width comes from the read contract (`live.toleranceW`, ERG-02),
@@ -1154,13 +1217,14 @@ export class ScreenWorkout extends SbElement {
           : t("common.notAvailable"),
         dto !== null ? t("screens.workout.unit.time") : ""
       );
-      const resistance = live?.resistanceLevel ?? null;
-      const hasResistance = typeof resistance === "number" && Number.isFinite(resistance);
+      const resistanceValue = live?.resistanceLevel ?? null;
+      const hasResistanceRow =
+        typeof resistanceValue === "number" && Number.isFinite(resistanceValue);
       this.renderSingle(
         parts.workoutLeft,
         t("screens.workout.metric.resistance"),
-        formatMetricValue(resistance),
-        hasResistance ? t("screens.workout.unit.resistance") : ""
+        formatMetricValue(resistanceValue),
+        hasResistanceRow ? t("screens.workout.unit.resistance") : ""
       );
     } else {
       this.renderSingle(
@@ -1177,10 +1241,13 @@ export class ScreenWorkout extends SbElement {
       );
     }
 
-    // The control band: the ScaleStepper and the target readout (WKT-29) — the
-    // band belongs to the compact 04 screen and is detached on a free ride; in
-    // the wide composition the same stepper element sits in the footer, the
-    // target lives in the `StatTarget` cell.
+    // The control band (compact 04): the ScaleStepper and the target readout on
+    // a planned ride (WKT-29). A free ride has no scale (no plan): the same
+    // band carries the shared `Stepper` — the manual ERG watt target with the
+    // target readout beside it (bounds, step and value from the DTO), or the
+    // manual SIM resistance in percent (WKT-26, operator decision 2026-12-20).
+    // In the wide composition the same two stepper elements sit in the footer
+    // and the target lives in the `StatTarget` cell.
     if (!freeRide) {
       // The footer/band stepper shows no `SCALE` word (operator report
       // 2026-12-20: "unten steht 'scale 100%' — scale streichen"): the value
@@ -1194,6 +1261,33 @@ export class ScreenWorkout extends SbElement {
         decreaseName: WORKOUT_ACTIONS.scaleDown,
         increaseName: WORKOUT_ACTIONS.scaleUp
       });
+    }
+    if (freeRide && hasFreeTarget && dto !== null && isFiniteNumber(dto.targetW)) {
+      parts.freeStepper.applyProps({
+        label: "",
+        value: dto.targetW,
+        unit: t("screens.workout.unit.power"),
+        bounds: freeTargetBounds(dto),
+        min: dto.freeTargetMinW,
+        max: dto.freeTargetMaxW,
+        step: dto.freeTargetStepW,
+        decreaseName: WORKOUT_ACTIONS.freeTargetDown,
+        increaseName: WORKOUT_ACTIONS.freeTargetUp
+      });
+    } else if (freeRide && hasResistance && isFiniteNumber(resistance)) {
+      parts.freeStepper.applyProps({
+        label: t("screens.workout.metric.resistance"),
+        value: resistance,
+        unit: t("screens.workout.unit.resistance"),
+        bounds: resistanceBounds(),
+        min: RESISTANCE_MIN_PERCENT,
+        max: RESISTANCE_MAX_PERCENT,
+        step: RESISTANCE_STEP_PERCENT,
+        decreaseName: WORKOUT_ACTIONS.resistanceDown,
+        increaseName: WORKOUT_ACTIONS.resistanceUp
+      });
+    }
+    if (!freeRide || hasFreeTarget) {
       const label = headerTargetLabel(dto);
       const targetW = targetReadoutW(dto);
       setHiddenIfChanged(parts.targetLabel, label === "");
@@ -1245,7 +1339,7 @@ export class ScreenWorkout extends SbElement {
     }
 
     // The wide L03 block (UI-20) renders from the same DTO pass.
-    if (this.#wide) this.renderWide(dto, live, freeRide);
+    if (this.#wide) this.renderWide(dto, live, freeRide, dto === null ? 0 : dto.elapsedMs);
   }
 
   // ---- wide L03 Ride (UI-20) ------------------------------------------------
@@ -1254,9 +1348,11 @@ export class ScreenWorkout extends SbElement {
   private renderWide(
     dto: SessionStateDto | null,
     live: LiveReadoutDto | null,
-    freeRide: boolean
+    freeRide: boolean,
+    elapsedMs: number
   ): void {
     const wide = this.ensureWideParts();
+    const mode = this.controlMode;
     const name =
       String(dto?.name ?? "").trim() ||
       headerBlockName(dto) ||
@@ -1290,9 +1386,11 @@ export class ScreenWorkout extends SbElement {
       stale: live?.powerStale === true
     });
 
-    // StatTarget: label with the zone word, value 32/600, zone chip. Detached
-    // on a free ride (no target, WKT-26).
-    if (!freeRide) {
+    // StatTarget: label with the zone word, value 32/600, zone chip. On a free
+    // ride it stands in the target position only in ERG (WKT-26, operator
+    // decision 2026-12-20): the manual watt target takes the slot; in SIM the
+    // free ride has no target (the resistance is the third stat cell below).
+    if (!freeRide || mode === "erg") {
       wide.target.applyProps({
         label: wideTargetLabel(dto, live),
         value: targetW === null ? "" : formatWatts(targetW),
@@ -1324,6 +1422,23 @@ export class ScreenWorkout extends SbElement {
     };
     if (freeRide) {
       const resistance = live?.resistanceLevel ?? null;
+      // The third cell is the manual resistance in SIM; in ERG the resistance
+      // is not in force (the core reports none) and the elapsed ride time
+      // takes the cell (WKT-26, operator decision 2026-12-20).
+      const third =
+        mode === "sim"
+          ? {
+              label: t("screens.workout.metric.resistance"),
+              value: formatMetricValue(resistance),
+              sub: isFiniteNumber(resistance) ? t("screens.workout.unit.resistance") : ""
+            }
+          : {
+              label: t("screens.workout.elapsed"),
+              value: isFiniteNumber(elapsedMs)
+                ? formatDuration(elapsedMs)
+                : t("common.notAvailable"),
+              sub: isFiniteNumber(elapsedMs) ? t("screens.workout.unit.time") : ""
+            };
       wide.trio.applyProps({
         cell0Label: heartRateCell.label,
         cell0Value: heartRateCell.value,
@@ -1331,9 +1446,9 @@ export class ScreenWorkout extends SbElement {
         cell1Label: cadenceCell.label,
         cell1Value: cadenceCell.value,
         cell1Sub: cadenceCell.sub,
-        cell2Label: t("screens.workout.metric.resistance"),
-        cell2Value: formatMetricValue(resistance),
-        cell2Sub: isFiniteNumber(resistance) ? t("screens.workout.unit.resistance") : ""
+        cell2Label: third.label,
+        cell2Value: third.value,
+        cell2Sub: third.sub
       });
     } else {
       const durationMs = blockDurationMs(dto, live);
@@ -1362,37 +1477,37 @@ export class ScreenWorkout extends SbElement {
       });
     }
 
-    // The chart column: ChartPanel(Wide) + RideGraph + OverviewStrip; on a
-    // free ride no chart at all (WKT-26) — the neutral elapsed panel instead.
-    if (freeRide) {
-      wide.freePanelValue.textContent =
-        dto !== null ? formatDuration(dto.elapsedMs) : t("common.notAvailable");
-      wide.freePanelNote.textContent = t("screens.workout.wide.freeRideNote");
-    } else {
-      const plan = planSegments(live?.overview ?? []);
-      // One clock for both components (operator report 2026-12-19): the graph
-      // playhead and the overview strip cursor read the same plan position —
-      // the ride-clock `elapsedMs` no longer drives the playhead, so a skip
-      // moves both markers to the next block together.
-      const clock = workoutClock(dto);
-      wide.graph.applyProps({
-        mode: this.#graphWindow,
-        samples: live?.graph?.samples ?? [],
-        plan,
-        elapsedMs: clock.elapsedMs,
-        totalMs: clock.totalMs
-      });
-      wide.panel.applyProps({
-        bp: "wide",
-        // The `LIVE RIDE GRAPH` overline and the duration line in the top right
-        // (`10 MIN · 27:30 – 37:30` / `WHOLE RIDE · 00:00 – 50:00`) are gone
-        // (operator report 2026-12-20): "" hides both in the contract panel;
-        // the `Power (W)` caption above the plot is gone since 2026-12-19 and
-        // the vertical axis titles of the plot stay.
-        label: "",
-        meta: "",
-        axisUnit: ""
-      });
+    // The chart column: ChartPanel(Wide) + RideGraph (+ the OverviewStrip on a
+    // planned ride — a free ride has no plan strip). A free ride draws the
+    // watts actually ridden in the same live graph: no plan band, no zones,
+    // no playhead and no window switch (WKT-26, LIVE-02; operator decision
+    // 2026-12-20).
+    const plan = freeRide ? [] : planSegments(live?.overview ?? []);
+    // One clock for both components (operator report 2026-12-19): the graph
+    // playhead and the overview strip cursor read the same plan position — the
+    // ride-clock `elapsedMs` no longer drives the playhead, so a skip moves
+    // both markers to the next block together.
+    const clock = workoutClock(dto);
+    wide.graph.applyProps({
+      mode: this.#graphWindow,
+      free: freeRide,
+      samples: live?.graph?.samples ?? [],
+      plan,
+      elapsedMs: freeRide ? (isFiniteNumber(elapsedMs) ? elapsedMs : 0) : clock.elapsedMs,
+      totalMs: freeRide ? 0 : clock.totalMs
+    });
+    wide.panel.applyProps({
+      bp: "wide",
+      // The `LIVE RIDE GRAPH` overline and the duration line in the top right
+      // (`10 MIN · 27:30 – 37:30` / `WHOLE RIDE · 00:00 – 50:00`) are gone
+      // (operator report 2026-12-20): "" hides both in the contract panel;
+      // the `Power (W)` caption above the plot is gone since 2026-12-19 and
+      // the vertical axis titles of the plot stay.
+      label: "",
+      meta: "",
+      axisUnit: ""
+    });
+    if (!freeRide) {
       wide.overview.blocks = (live?.overview ?? []).map((block) => ({
         label: block.label,
         zone: block.zone,
@@ -1511,25 +1626,48 @@ export class ScreenWorkout extends SbElement {
 
   /**
    * Plan rides mount the progress bar and the control band; a free ride drops
-   * both (WKT-26, WKT-29: no plan strip, no scale stepper, no zone bar) —
-   * attach/detach instead of `hidden`, so the free ride's DOM holds neither
-   * element. The bar's elements keep their identity across the two layouts.
+   * the progress bar (WKT-26, WKT-29: no plan strip, no scale stepper, no
+   * zone bar) and shows the shared stepper band only while its manual control
+   * has a DTO value (the ERG watt-target in ERG, the resistance in SIM) —
+   * attach/detach instead of `hidden`, so a ride without the control holds
+   * neither element. The bar's and steppers' elements keep their identity
+   * across the layouts.
    */
-  private syncLayout(parts: WorkoutParts, freeRide: boolean): void {
-    const key = `${this.#wide ? "wide" : "compact"}:${freeRide ? "free" : "plan"}`;
+  private syncLayout(
+    parts: WorkoutParts,
+    freeRide: boolean,
+    mode: ControlMode,
+    hasFreeTarget: boolean,
+    hasResistance: boolean
+  ): void {
+    const control = !freeRide
+      ? "plan"
+      : `${mode}:${hasFreeTarget ? "target" : ""}${hasResistance ? "resist" : ""}`;
+    const key = `${this.#wide ? "wide" : "compact"}:${freeRide ? "free" : "plan"}:${control}`;
     if (key === this.#layoutKey) return;
     this.#layoutKey = key;
+    const hasFreeStepper = freeRide && (hasFreeTarget || hasResistance);
     if (this.#wide) {
-      this.applyWideLayout(parts, freeRide);
+      this.applyWideLayout(parts, freeRide, hasFreeStepper);
       return;
     }
-    // Coming back from the wide footer the stepper returns to the band: the
-    // one element travels between the two slots (no second stepper).
-    ensureChildren(parts.band, [parts.scale, parts.target]);
+    // Coming back from the wide footer the steppers return to the band: the
+    // one element of each travels between the two slots (no second stepper).
+    // Planned: [scale, target]; free ERG: [freeStepper, target] (the readout
+    // stands beside the stepper only while a target exists); free SIM:
+    // [freeStepper].
+    const bandChildren: HTMLElement[] = !freeRide
+      ? [parts.scale, parts.target]
+      : hasFreeTarget
+        ? [parts.freeStepper, parts.target]
+        : hasResistance
+          ? [parts.freeStepper]
+          : [];
+    ensureChildren(parts.band, bandChildren);
     const children: HTMLElement[] = [parts.top, parts.gaugeRegion];
     if (!freeRide) children.push(parts.bar);
     children.push(parts.stats);
-    if (!freeRide) children.push(parts.band);
+    if (!freeRide || hasFreeStepper) children.push(parts.band);
     // The notice shell sits before the DSN-14 scrim, so the pause scrim stays
     // the screen's last layer; both are fixed overlays (z-index in Workout.css).
     // The guarded-leave shell (UI-22) is attached only while it stands.
@@ -1544,13 +1682,21 @@ export class ScreenWorkout extends SbElement {
    * scrim. The phone-only parts (ride header, gauge, badge, band, notice
    * dialog) are never attached; the reserved rail takes the place of the
    * notice dialog (NTC-02). The elements handed to the shared rail/panel slots
-   * are appended once — render() never clears them.
+   * are appended once — render() never clears them. On a free ride the stats
+   * column shows the target cell in ERG (else the resistance/elapsed cell of
+   * the trio), the chart is the plan-less live graph (no overview strip) and
+   * the footer carries the free ride's stepper (WKT-26).
    */
-  private applyWideLayout(parts: WorkoutParts, freeRide: boolean): void {
+  private applyWideLayout(
+    parts: WorkoutParts,
+    freeRide: boolean,
+    hasFreeStepper: boolean
+  ): void {
     const wide = this.ensureWideParts();
+    const mode = this.controlMode;
 
     const statsChildren: HTMLElement[] = [wide.power];
-    if (!freeRide) statsChildren.push(wide.target);
+    if (!freeRide || mode === "erg") statsChildren.push(wide.target);
     statsChildren.push(wide.trio);
     if (!freeRide) statsChildren.push(wide.current);
     ensureChildren(wide.stats, statsChildren);
@@ -1559,16 +1705,18 @@ export class ScreenWorkout extends SbElement {
     if (wide.railContent.parentElement !== wide.graph.railSlot) {
       wide.graph.railSlot.append(wide.railContent);
     }
-    ensureChildren(wide.chart, freeRide ? [wide.freePanel] : [wide.panel, wide.overview]);
+    ensureChildren(wide.chart, freeRide ? [wide.panel] : [wide.panel, wide.overview]);
 
     // The footer: Next | Pause at the left, the ScaleStepper beside the one
     // ERG|SIM switch at the right (operator report 2026-12-20: the scale
     // control moves out of the topbar into the footer). A free ride has no
-    // scale control (WKT-29).
-    ensureChildren(
-      wide.bar,
-      freeRide ? [parts.actions, parts.mode] : [parts.actions, parts.scale, parts.mode]
-    );
+    // scale control (WKT-29); its manual target or resistance stepper takes
+    // the same slot.
+    const barChildren: HTMLElement[] = [parts.actions];
+    if (!freeRide) barChildren.push(parts.scale);
+    else if (hasFreeStepper) barChildren.push(parts.freeStepper);
+    barChildren.push(parts.mode);
+    ensureChildren(wide.bar, barChildren);
     ensureChildren(wide.body, [wide.stats, wide.chart]);
     this.replaceChildren(wide.topbar, wide.body, wide.bar, parts.scrim);
   }
@@ -1610,14 +1758,6 @@ export class ScreenWorkout extends SbElement {
     const overview = document.createElement("sb-overview-strip") as OverviewStrip;
     overview.classList.add("sb-screen-workout__wide-overview");
 
-    const freePanel = document.createElement("div");
-    freePanel.className = "sb-screen-workout__wide-free";
-    const freePanelValue = document.createElement("p");
-    freePanelValue.className = "sb-screen-workout__wide-free-value";
-    const freePanelNote = document.createElement("p");
-    freePanelNote.className = "sb-screen-workout__wide-free-note";
-    freePanel.append(freePanelValue, freePanelNote);
-
     const bar = document.createElement("div");
     bar.className = "sb-screen-workout__wide-bar";
 
@@ -1658,9 +1798,6 @@ export class ScreenWorkout extends SbElement {
       panel,
       graph,
       overview,
-      freePanel,
-      freePanelValue,
-      freePanelNote,
       bar,
       railContent,
       railNotice,
@@ -1788,6 +1925,13 @@ export class ScreenWorkout extends SbElement {
     const scale = document.createElement("sb-scale-stepper") as ScaleStepper;
     scale.classList.add("sb-screen-workout__scale");
 
+    // The free ride's manual control (WKT-26): the shared contract Stepper —
+    // the ERG watt target or the SIM resistance, one element reconfigured by
+    // the mode (it travels between the band and the wide footer like the
+    // ScaleStepper, no second control).
+    const freeStepper = document.createElement("sb-stepper") as Stepper;
+    freeStepper.classList.add("sb-screen-workout__free-stepper");
+
     const target = document.createElement("div");
     target.className = "sb-screen-workout__target";
 
@@ -1868,6 +2012,7 @@ export class ScreenWorkout extends SbElement {
       workoutLeft,
       band,
       scale,
+      freeStepper,
       target,
       targetLabel,
       targetValue,
@@ -1946,6 +2091,33 @@ export class ScreenWorkout extends SbElement {
           this.requestRender();
         }
         break;
+      case WORKOUT_ACTIONS.freeTargetDown:
+      case WORKOUT_ACTIONS.freeTargetUp: {
+        // The free ride's manual ERG watt target (WKT-26, operator decision
+        // 2026-12-20): the Stepper emits `{ name, delta }`; the core command
+        // takes the absolute target, so the screen adds the delta to the
+        // DTO's current target and re-emits it for the shell's
+        // `set_free_target`. Nothing is clamped here — the stepper disables at
+        // the DTO's bounds (freeTargetMinW/MaxW) and the core validates.
+        const delta = (detail as { delta?: unknown }).delta;
+        const current = this.#dto?.targetW ?? null;
+        if (typeof delta !== "number" || !Number.isFinite(delta) || !isFiniteNumber(current)) break;
+        event.stopPropagation();
+        this.emit("sb-action", { name, targetW: current + delta });
+        break;
+      }
+      case WORKOUT_ACTIONS.resistanceDown:
+      case WORKOUT_ACTIONS.resistanceUp: {
+        // The free ride's manual SIM resistance (WKT-26): same step contract —
+        // the DTO's `live.resistanceLevel` plus the stepper's delta goes to
+        // the shell's `set_resistance`.
+        const delta = (detail as { delta?: unknown }).delta;
+        const current = this.#dto?.live?.resistanceLevel ?? null;
+        if (typeof delta !== "number" || !Number.isFinite(delta) || !isFiniteNumber(current)) break;
+        event.stopPropagation();
+        this.emit("sb-action", { name, percent: current + delta });
+        break;
+      }
       case WORKOUT_ACTIONS.window: {
         // The live graph's window switch (LIVE-02): the screen owns the mode
         // and the graph is a stateless view; the switch never navigates. Every

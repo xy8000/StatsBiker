@@ -233,7 +233,8 @@
   min-inline-size: 0;
 }
 
-.sb-screen-workout__scale {
+.sb-screen-workout__scale,
+.sb-screen-workout__free-stepper {
   flex: 0 0 auto;
 }
 
@@ -285,9 +286,11 @@
   flex: 0 0 auto;
 }
 
-/* Free ride: no control band — the bar itself takes the auto margin so it
- * stays at the bottom edge (WKT-26, the 07 frame). */
-.sb-screen-workout[data-ride="free"] .sb-screen-workout__actions {
+/* Free ride without a manual control (no DTO value for the SIM resistance or
+ * the ERG target): no control band — the bar itself takes the auto margin so
+ * it stays at the bottom edge (WKT-26, the 07 frame). With the shared
+ * stepper in the band, the band's own auto margin pins both. */
+.sb-screen-workout[data-ride="free"][data-free-stepper="false"] .sb-screen-workout__actions {
   margin-block-start: auto;
 }
 /* ---- the DSN-14 paused / resuming overlay -------------------------------- */
@@ -513,31 +516,9 @@
   min-block-size: var(--density-target-min);
 }
 
-/* ---- the free ride's neutral panel (WKT-26: no graph during a ride) ----- */
+/* ---- the free ride's manual control (WKT-26) ---------------------------- */
 
-.sb-screen-workout__wide-free {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-5);
-  background-color: var(--color-bg-surface);
-  border: 1px solid var(--color-border-surface);
-  border-radius: var(--radius-lg);
-}
-
-.sb-screen-workout__wide-free-value {
-  margin: 0;
-  font-size: var(--type-display-metric);
-  font-weight: 700;
-  line-height: 1.125;
-  color: var(--color-text-primary);
-  font-variant-numeric: tabular-nums;
-}
-
-.sb-screen-workout__wide-free-note {
-  margin: 0;
-  font-size: var(--type-body);
-  font-weight: 400;
-  line-height: 1.4667;
-  color: var(--color-text-secondary);
-}
+/* The free ride's manual target / resistance stepper is the contract
+ * `<sb-stepper>` (190 wide with its bounds line) in the band or the wide
+ * footer; it keeps its own width out of the flex shrink and takes no extra
+ * surface box — its look is the shared component's. */

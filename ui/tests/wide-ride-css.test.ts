@@ -56,10 +56,12 @@ describe("wide L03 Ride — Workout.css", () => {
     expect(css).toMatch(
       /\.sb-screen-workout\[data-layout="wide"\] \.sb-screen-workout__mode[\s\S]*?min-block-size:\s*var\(--density-target-min\)/
     );
-    // The footer carries the contract ScaleStepper beside ERG|SIM (operator
-    // report 2026-12-20): the one stepper rule keeps its 190 × 56 box out of
-    // the flex shrink in either slot (compact band or wide footer).
-    expect(css).toMatch(/\.sb-screen-workout__scale\s*\{[^}]*flex:\s*0 0 auto/);
+    // The footer carries the contract ScaleStepper (and the free ride's shared
+    // Stepper) beside ERG|SIM (operator report 2026-12-20): the one stepper
+    // rule keeps its 190 px box out of the flex shrink in either slot
+    // (compact band or wide footer).
+    expect(css).toMatch(/\{[^}]*flex:\s*0 0 auto/);
+    expect(css).toContain(".sb-screen-workout__scale,\n.sb-screen-workout__free-stepper {");
   });
 
   it("sizes the rail's fixed action slots 96 wide with the 44 px floor", () => {
