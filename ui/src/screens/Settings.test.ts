@@ -1,11 +1,18 @@
-// <sb-screen-settings> DOM tests (UI-30): the Settings route — the
-// `athlete_settings` read, the athlete block (FTP control, boundary caption,
-// scale / control-mode read-outs), the max-HR block (`not set` on a fresh
-// store, the typed measured value calling `save_max_hr`, `Estimate from age`
-// calling `estimate_max_hr` and its deviation note), the five heart-rate bands
-// in the neutral palette (contract HrZoneRow rows compact, the ZONE / % MAX HR /
-// BPM table wide), the wide FTP stepper writing through `save_settings`, the
-// error / retry path and the lifecycle — plus "no v0.4 settings row exists".
+// <sb-screen-settings> DOM tests (v0.1.6 read-only cards + dialogs):
+//   - the one card template (<sb-settings-card>) and the four cards (FTP, Max
+//     heart rate, Heart-rate zones, Privacy & data): values, units, captions,
+//     one action each, read-only (no inline edit, no click-to-edit), the Scale
+//     row removed;
+//   - the FTP dialog: open, stepper, validation inline, save through
+//     `save_settings`, Cancel / Escape / scrim close without saving, failure;
+//   - the Max-HR dialog: Measured (save_max_hr) and Estimate from age
+//     (estimate_max_hr -> 220 - age with the ±10-12 bpm note), Cancel;
+//   - the Retention dialog: radiogroup + retention_preview consequence, Apply
+//     through save_retention_policy, the nested DialogDanger delete confirmation
+//     (delete_expired_rides), Cancel / Escape;
+//   - focus trap (Tab / Shift+Tab) and focus restore to the card action;
+//   - the wide composition (five band columns), the error / retry path and the
+//     lifecycle.
 //
 // The token lint scans this file too (it sits under ui/src), so it carries no
 // colour literal and no custom-property reference.
@@ -29,22 +36,23 @@ import {
 import {
   FTP_MAX_W,
   FTP_MIN_W,
+  FTP_STEP_W,
   RETENTION_POLICIES,
   SETTINGS_ACTIONS,
   ScreenSettings,
-  controlModeWord,
-  ftpLabel,
-  maxHrSourceWord,
+  ftpCaption,
+  maxHrCaption,
   maxHrValue,
+  parseFtpW,
+  retentionCardValue,
   retentionConsequence,
   retentionDialogPrimary,
   retentionDialogTitle,
   retentionPolicyCaption,
-  retentionPolicyLabel,
-  parseFtpW,
-  scaleValue
+  retentionPolicyLabel
 } from "./Settings";
 import * as Settings from "./Settings";
+import { SettingsCard } from "./SettingsCard";
 import type { ScreenContext } from "./screen";
 import { APP_VERSION } from "../version.generated";
 
@@ -69,6 +77,18 @@ function click(element: Element | null | undefined): void {
   element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
 }
 
+function press(element: Element | null | undefined, key: string, shiftKey = false): void {
+  if (element === null || element === undefined) throw new Error("key target missing");
+  element.dispatchEvent(
+    new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true })
+  );
+}
+
+function emitAction(element: Element | null | undefined, detail: unknown): void {
+  if (element === null || element === undefined) throw new Error("action target missing");
+  element.dispatchEvent(new CustomEvent("sb-action", { bubbles: true, detail }));
+}
+
 interface Call {
   readonly command: string;
   readonly args: Record<string, unknown> | undefined;
@@ -81,11 +101,18 @@ interface Mounted {
   headers: Array<{ title: string; subtitle: string }>;
 }
 
-/**
- * Mount the screen over a transport whose state answers follow the store: a
- * successful `save_max_hr` / `estimate_max_hr` answers the rebuilt DTO and the
- * next `athlete_settings` read returns it.
- */
+/** Deferred answer helper for the stale-answer guards. */
+function deferred<T>(): {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+} {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+}
+
 function mountScreen(
   options: {
     wide?: boolean;
@@ -94,6 +121,8 @@ function mountScreen(
     failSaveSettings?: boolean;
     failSaveMaxHr?: string;
     failEstimateMaxHr?: string;
+    retention?: RetentionStateDto;
+    pendingReads?: boolean;
   } = {}
 ): Mounted {
   const root = document.createElement("div");
@@ -101,18 +130,25 @@ function mountScreen(
   const calls: Call[] = [];
   const headers: Array<{ title: string; subtitle: string }> = [];
   let store: AthleteSettingsDto =
-    typeof options.store === "function"
-      ? options.store()
-      : (options.store ?? freshDto());
-  let failRead = options.failRead === true;
+    typeof options.store === "function" ? options.store() : (options.store ?? freshDto());
   const inner = createFixtureTransport("default");
+  const retentionDto: RetentionStateDto = options.retention ?? {
+    policy: "keepForever",
+    preview: { policy: "keepForever", rideCount: 0 }
+  };
 
   const transport: Transport = (command, args) => {
     calls.push({ command, args });
     switch (command) {
       case "athlete_settings":
-        if (failRead) return Promise.reject({ message: "store locked", retryable: true });
+        if (options.pendingReads === true) return new Promise<AthleteSettingsDto>(() => {});
+        if (options.failRead === true) {
+          return Promise.reject({ message: "store locked", retryable: true });
+        }
         return Promise.resolve(structuredClone(store) as unknown as AthleteSettingsDto);
+      case "retention_state":
+        if (options.pendingReads === true) return new Promise<RetentionStateDto>(() => {});
+        return Promise.resolve(structuredClone(retentionDto) as unknown as RetentionStateDto);
       case "save_max_hr":
         if (options.failSaveMaxHr !== undefined) {
           return Promise.reject({ message: options.failSaveMaxHr, retryable: false });
@@ -146,22 +182,50 @@ function mountScreen(
   };
   Settings.mount(root, ctx);
   const screen = root.querySelector("sb-screen-settings") as ScreenSettings;
-  return {
-    root,
-    screen,
-    calls,
-    headers,
-    ...(failRead ? {} : {})
-  };
+  return { root, screen, calls, headers };
 }
 
-function setInput(input: HTMLInputElement, value: string): void {
+function setInput(input: HTMLInputElement | null | undefined, value: string): void {
+  if (input === null || input === undefined) throw new Error("input missing");
   input.value = value;
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-function text(screen: ScreenSettings, selector: string): string | null {
-  return screen.querySelector(selector)?.textContent ?? null;
+function text(root: ParentNode, selector: string): string | null {
+  return root.querySelector(selector)?.textContent ?? null;
+}
+
+function card(screen: ScreenSettings, region: "ftp" | "max-hr" | "zones" | "privacy"): SettingsCard {
+  const element = screen.querySelector<SettingsCard>(`.sb-screen-settings__${region}`);
+  if (element === null) throw new Error(`card missing: ${region}`);
+  return element;
+}
+
+function cardAction(region: SettingsCard): HTMLElement {
+  return region.actionButton;
+}
+
+function form(screen: ScreenSettings): HTMLElement {
+  const element = screen.querySelector<HTMLElement>("sb-dialog-form");
+  if (element === null) throw new Error("DialogForm missing");
+  return element;
+}
+
+function shells(screen: ScreenSettings): HTMLElement[] {
+  return [...screen.querySelectorAll<HTMLElement>("sb-dialog-shell")];
+}
+
+function ftpInputOf(screen: ScreenSettings): HTMLInputElement {
+  const input = screen.querySelector<HTMLInputElement>("sb-dialog-form input");
+  if (input === null) throw new Error("FTP input missing");
+  return input;
+}
+
+function dialogButton(screen: ScreenSettings, role: "primary" | "secondary"): HTMLElement {
+  const selector = role === "primary" ? "sb-button-primary" : "sb-button-secondary";
+  const element = form(screen).querySelector<HTMLElement>(`.sb-dialog-form__actions ${selector}`);
+  if (element === null) throw new Error(`${role} button missing`);
+  return element;
 }
 
 afterEach(() => {
@@ -171,26 +235,26 @@ afterEach(() => {
 });
 
 describe("Settings formatting helpers", () => {
-  it("labels the FTP, the scale read-out, the control mode and the max HR", () => {
-    const fresh = freshDto();
-    expect(ftpLabel(fresh)).toBe("FTP · defaults to 200 W");
-    expect(ftpLabel(measuredDto())).toBe("FTP");
-    expect(scaleValue({ startScalePercent: 105, effectiveFtpW: 242 })).toBe(
-      "105 % · effective FTP 242 W"
-    );
-    expect(controlModeWord("erg")).toBe("ERG");
-    expect(controlModeWord("sim")).toBe("SIM");
-    expect(controlModeWord("resistance")).toBe("resistance");
-    expect(maxHrValue(fresh)).toBe("not set");
-    expect(maxHrValue(measuredDto())).toBe("185 bpm");
-    expect(maxHrSourceWord(null)).toBe("");
-    expect(maxHrSourceWord("measured")).toBe("measured");
-    expect(maxHrSourceWord("estimated")).toBe("estimated");
-    // An unknown source word prints as-is (never a silent empty cell).
-    expect(maxHrSourceWord("derived")).toBe("derived");
+  it("labels the FTP caption, the max HR value/caption and the retention card", () => {
+    expect(ftpCaption(freshDto())).toBe("defaults to 200 W");
+    expect(ftpCaption(measuredDto())).toBe("applies from the next segment boundary");
+
+    expect(maxHrValue(freshDto())).toBe("Not set");
+    expect(maxHrValue(measuredDto())).toBe("185");
+    expect(maxHrCaption(freshDto())).toBe("");
+    expect(maxHrCaption(measuredDto())).toBe("measured");
+    expect(maxHrCaption(estimatedDto())).toBe("estimated ±10–12 bpm");
+    // An unknown source word prints as-is (never a silent empty caption).
+    expect(maxHrCaption({ maxHrBpm: 180, maxHrSource: "derived" })).toBe("derived");
+    expect(maxHrCaption({ maxHrBpm: 180, maxHrSource: null })).toBe("");
+
+    expect(retentionCardValue("keepForever")).toBe("Retention · Keep raw forever");
+    expect(retentionCardValue("months12")).toBe("Retention · 12 months");
+    expect(retentionCardValue("months6")).toBe("Retention · 6 months");
+
     expect(FTP_MIN_W).toBe(150);
     expect(FTP_MAX_W).toBe(300);
-    // The edit-in-place FTP entry: whole watts inside the sb-domain bounds.
+    expect(FTP_STEP_W).toBe(5);
     expect(parseFtpW("200")).toBe(200);
     expect(parseFtpW(" 150 ")).toBe(150);
     expect(parseFtpW("300")).toBe(300);
@@ -200,19 +264,135 @@ describe("Settings formatting helpers", () => {
     expect(parseFtpW("")).toBeNull();
     expect(parseFtpW("abc")).toBeNull();
   });
+
+  it("labels the three retention policies, the consequence and the confirmation", () => {
+    expect(RETENTION_POLICIES).toEqual(["keepForever", "months12", "months6"]);
+    expect(retentionPolicyLabel("keepForever")).toBe("Keep raw forever");
+    expect(retentionPolicyLabel("months12")).toBe("12 months");
+    expect(retentionPolicyLabel("months6")).toBe("6 months");
+    expect(retentionPolicyCaption("keepForever")).toBe("The default. Nothing is ever deleted.");
+    expect(retentionPolicyCaption("months12")).toBe("");
+    expect(retentionPolicyCaption("months6")).toBe("");
+    expect(retentionConsequence("keepForever", 0)).toBe("0 rides · nothing to delete");
+    expect(retentionConsequence("months12", 2)).toBe("2 rides older than 12 months");
+    expect(retentionConsequence("months12", 1)).toBe("1 ride older than 12 months");
+    expect(retentionConsequence("months6", 1)).toBe("1 ride older than 6 months");
+    expect(retentionConsequence("months6", -3)).toBe("0 rides older than 6 months");
+    expect(retentionConsequence("months12", Number.NaN)).toBe("0 rides older than 12 months");
+    expect(retentionDialogTitle(0)).toBe("Delete 0 rides?");
+    expect(retentionDialogTitle(1)).toBe("Delete 1 ride?");
+    expect(retentionDialogTitle(30)).toBe("Delete 30 rides?");
+    expect(retentionDialogPrimary(1)).toBe("Delete 1 ride");
+    expect(retentionDialogPrimary(30)).toBe("Delete 30 rides");
+    expect(SETTINGS_ACTIONS.retry).toBe("retry");
+  });
 });
 
-describe("Settings read (fresh store: max HR not set)", () => {
-  it("reads athlete_settings once and renders the athlete block with no max HR and no zone row", async () => {
+describe("SettingsCard — the one card template", () => {
+  it("renders a bare card with every slot hidden and fills it from props", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const element = document.createElement("sb-settings-card") as SettingsCard;
+    host.append(element);
+    await flush();
+    expect(element.classList.contains("sb-settings-card")).toBe(true);
+    expect(element.querySelector<HTMLElement>(".sb-settings-card__label")?.hidden).toBe(true);
+    expect(element.querySelector<HTMLElement>(".sb-settings-card__value")?.hidden).toBe(true);
+    expect(element.querySelector<HTMLElement>(".sb-settings-card__caption")?.hidden).toBe(true);
+    expect(element.querySelector<HTMLElement>(".sb-settings-card__action")?.hidden).toBe(true);
+
+    element.applyProps({
+      label: "FTP",
+      value: "200",
+      unit: "W",
+      caption: "defaults to 200 W",
+      actionLabel: "Edit",
+      actionName: "editFtp"
+    });
+    await flush();
+    expect(element.getAttribute("label")).toBe("FTP");
+    expect(element.querySelector(".sb-settings-card__label")?.textContent).toBe("FTP");
+    expect(text(element, ".sb-settings-card__number")).toBe("200");
+    expect(text(element, ".sb-settings-card__unit")).toBe("W");
+    expect(element.querySelector<HTMLElement>(".sb-settings-card__unit")?.hidden).toBe(false);
+    expect(text(element, ".sb-settings-card__caption")).toBe("defaults to 200 W");
+    const button = element.actionButton;
+    expect(button.getAttribute("label")).toBe("Edit");
+    expect(button.getAttribute("action")).toBe("editFtp");
+
+    // Re-applying the same values is a no-op; the card stays filled.
+    element.applyProps({ value: "200", unit: "W", caption: "defaults to 200 W" });
+    await flush();
+    expect(element.querySelector<HTMLElement>(".sb-settings-card__value")?.hidden).toBe(false);
+
+    // muted toggles the `Not set` state and reflects the attribute.
+    element.muted = true;
+    await flush();
+    expect(element.hasAttribute("muted")).toBe(true);
+    element.muted = true;
+    await flush();
+    expect(element.hasAttribute("muted")).toBe(true);
+    element.muted = false;
+    await flush();
+    expect(element.hasAttribute("muted")).toBe(false);
+
+    // Clearing the props hides them; an empty action name drops the attribute.
+    element.applyProps({
+      label: "",
+      value: "",
+      unit: "",
+      caption: "",
+      actionLabel: "",
+      actionName: ""
+    });
+    await flush();
+    expect(element.querySelector<HTMLElement>(".sb-settings-card__value")?.hidden).toBe(true);
+    expect(element.querySelector<HTMLElement>(".sb-settings-card__action")?.hidden).toBe(true);
+    expect(element.actionButton.hasAttribute("action")).toBe(false);
+
+    // Attributes written from outside flow through the property setters.
+    element.setAttribute("action-name", "openThing");
+    element.setAttribute("muted", "");
+    await flush();
+    expect(element.actionName).toBe("openThing");
+    expect(element.muted).toBe(true);
+
+    // The body slot survives a render (render never clears it).
+    const slot = element.bodySlot;
+    const child = document.createElement("span");
+    child.textContent = "bands";
+    slot.append(child);
+    element.applyProps({ value: "7" });
+    await flush();
+    expect(element.bodySlot.contains(child)).toBe(true);
+    expect(element.querySelector<HTMLElement>(".sb-settings-card__value")?.hidden).toBe(false);
+  });
+
+  it("emits its action button's sb-action", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const element = document.createElement("sb-settings-card") as SettingsCard;
+    host.append(element);
+    element.applyProps({ actionLabel: "Change…", actionName: "editRetention" });
+    await flush();
+    const seen: unknown[] = [];
+    host.addEventListener("sb-action", (event) => seen.push((event as CustomEvent).detail));
+    click(element.actionButton);
+    expect(seen).toEqual([{ name: "editRetention" }]);
+  });
+});
+
+describe("Settings read-only cards (fresh store)", () => {
+  it("reads athlete_settings + retention_state once and renders the four cards", async () => {
     const mounted = mountScreen();
     await flush();
+    const screen = mounted.screen;
 
     expect(mounted.calls.filter((call) => call.command === "athlete_settings")).toHaveLength(1);
-    const screen = mounted.screen;
+    expect(mounted.calls.filter((call) => call.command === "retention_state")).toHaveLength(1);
     expect(screen.getAttribute("data-route")).toBe("settings");
     expect(screen.getAttribute("data-layout")).toBe("compact");
 
-    // Compact header: title + back, no action slot.
     const header = screen.querySelector("sb-screen-header-phone");
     expect(header?.querySelector("h1")?.textContent).toBe(t("screens.settings.title"));
     expect(
@@ -222,129 +402,101 @@ describe("Settings read (fresh store: max HR not set)", () => {
       header?.querySelector<HTMLButtonElement>(".sb-screen-header-phone__action")?.hidden
     ).toBe(true);
 
-    // Athlete section: the edit-in-place FTP control, the caption, scale and mode.
-    expect(text(screen, ".sb-screen-settings__athlete sb-section-label")).toBe("Athlete");
-    const ftp = screen.querySelector(".sb-screen-settings__ftp");
-    expect(ftp?.querySelector(".sb-screen-settings__ftp-label")?.textContent).toBe(
-      "FTP · defaults to 200 W"
-    );
-    expect(ftp?.querySelector(".sb-screen-settings__ftp-value")?.textContent).toBe("200 W");
-    expect(ftp?.querySelector("sb-stepper")).toBeNull();
-    expect(ftp?.querySelector(".sb-screen-settings__ftp-bounds")?.textContent).toBe("150 – 300 W");
-    const ftpInput = ftp?.querySelector<HTMLInputElement>(".sb-screen-settings__ftp-input");
-    expect(ftpInput?.hidden).toBe(true);
-    expect(ftpInput?.getAttribute("type")).toBe("number");
-    expect(ftpInput?.getAttribute("aria-label")).toBe("FTP in watts");
-    expect(ftpInput?.getAttribute("min")).toBe("150");
-    expect(ftpInput?.getAttribute("max")).toBe("300");
-    expect(text(screen, ".sb-screen-settings__boundary")).toBe(
-      "Applies from the next segment boundary"
-    );
-    expect(
-      screen.querySelector(".sb-screen-settings__scale .sb-pref-row__value")?.textContent
-    ).toBe("100 % · effective FTP 200 W");
-    expect(
-      screen.querySelector(".sb-screen-settings__mode .sb-pref-row__label")?.textContent
-    ).toBe("Control mode");
-    expect(
-      screen.querySelector(".sb-screen-settings__mode .sb-pref-row__value")?.textContent
-    ).toBe("ERG");
+    // Every card is the same template: no role, no tabindex, not clickable.
+    const cards = [...screen.querySelectorAll<SettingsCard>("sb-settings-card")];
+    expect(cards).toHaveLength(4);
+    for (const element of cards) {
+      expect(element.hasAttribute("role")).toBe(false);
+      expect(element.hasAttribute("tabindex")).toBe(false);
+    }
+    expect(screen.querySelector("sb-settings-card input")).toBeNull();
+    expect(screen.querySelector("sb-settings-card sb-stepper")).toBeNull();
+    expect(screen.querySelector("sb-pref-row")).toBeNull();
+    expect(text(screen, "sb-screen-settings")).toBeNull();
+    expect(screen.textContent ?? "").not.toContain("Scale");
+    expect(screen.textContent ?? "").not.toContain("Control mode");
 
-    // Max HR: `not set`, no source word, no note; the inputs are usable.
-    expect(text(screen, ".sb-screen-settings__max-hr sb-section-label")).toBe("Max heart rate");
-    expect(text(screen, ".sb-screen-settings__maxhr-value")).toBe("not set");
-    expect(screen.querySelector(".sb-screen-settings__maxhr-value")?.getAttribute("data-state")).toBe(
-      "unset"
-    );
-    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__maxhr-unit")?.hidden).toBe(true);
-    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__maxhr-source")?.hidden).toBe(
-      true
-    );
-    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__maxhr-note")?.hidden).toBe(true);
-    const inputs = [...screen.querySelectorAll<HTMLInputElement>(".sb-screen-settings__input")];
-    expect(inputs).toHaveLength(2);
-    expect(inputs[0]?.value).toBe("");
-    expect(inputs[0]?.getAttribute("type")).toBe("number");
-    expect(inputs[0]?.getAttribute("aria-label")).toBe("Max heart rate in bpm");
-    expect(inputs[1]?.value).toBe("");
-    expect(inputs[1]?.getAttribute("aria-label")).toBe("Age in years");
-    // The two entry labels: the measured prompt and the age hint `220 − age`
-    // (the hint span must survive the label text render).
-    const entryLabels = [...screen.querySelectorAll<HTMLElement>(".sb-screen-settings__entry-label")];
-    expect(entryLabels.map((label) => label.textContent)).toEqual([
-      "Type a measured value",
-      "Age · 220 − age"
-    ]);
-    // Both entries carry an enabled action and a label.
-    const actions = [...screen.querySelectorAll<HTMLElement>(".sb-screen-settings__entry-action")];
-    expect(actions.map((action) => action.getAttribute("label"))).toEqual([
-      "Save",
-      "Estimate from age"
-    ]);
-    expect(actions.every((action) => !action.hasAttribute("disabled"))).toBe(true);
+    // 1. FTP card.
+    const ftp = card(screen, "ftp");
+    expect(text(ftp, "sb-section-label")).toBe("FTP");
+    expect(text(ftp, ".sb-settings-card__number")).toBe("200");
+    expect(text(ftp, ".sb-settings-card__unit")).toBe("W");
+    expect(text(ftp, ".sb-settings-card__caption")).toBe("defaults to 200 W");
+    expect(cardAction(ftp).getAttribute("label")).toBe("Edit");
+    expect(cardAction(ftp).getAttribute("action")).toBe(SETTINGS_ACTIONS.editFtp);
 
-    // Zones: the section label, no band row and the empty caption.
-    expect(text(screen, ".sb-screen-settings__zones sb-section-label")).toBe("Heart-rate zones");
-    expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(0);
-    expect(screen.querySelector(".sb-screen-settings__zone-table")).toBeNull();
-    expect(text(screen, ".sb-screen-settings__zones-empty")).toBe(
-      "Set a max heart rate to see the five heart-rate zones."
-    );
-    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__zones-empty")?.hidden).toBe(
+    // 2. Max heart rate card (no default: `Not set`, muted, no unit/caption).
+    const maxHr = card(screen, "max-hr");
+    expect(text(maxHr, "sb-section-label")).toBe("Max heart rate");
+    expect(text(maxHr, ".sb-settings-card__number")).toBe("Not set");
+    expect(maxHr.querySelector<HTMLElement>(".sb-settings-card__unit")?.hidden).toBe(true);
+    expect(maxHr.querySelector<HTMLElement>(".sb-settings-card__caption")?.hidden).toBe(true);
+    expect(maxHr.hasAttribute("muted")).toBe(true);
+    expect(cardAction(maxHr).getAttribute("label")).toBe("Edit");
+    expect(cardAction(maxHr).getAttribute("action")).toBe(SETTINGS_ACTIONS.editMaxHr);
+
+    // 3. Heart-rate zones card: display only, the hint without a max HR.
+    const zones = card(screen, "zones");
+    expect(text(zones, "sb-section-label")).toBe("Heart-rate zones");
+    expect(text(zones, ".sb-screen-settings__zones-empty")).toBe("Set max heart rate first");
+    expect(zones.querySelector<HTMLElement>(".sb-screen-settings__zones-empty")?.hidden).toBe(
       false
     );
+    expect(zones.querySelectorAll("sb-hr-zone-row")).toHaveLength(0);
+    expect(zones.querySelector(".sb-screen-settings__bands")).toBeNull();
+    expect(zones.querySelector<HTMLElement>(".sb-settings-card__action")?.hidden).toBe(true);
 
-    // No v0.4 settings row exists on the v0.2 route (Q28 = a): the v0.2
-    // privacy block carries the retention policy only (UI-31).
-    for (const word of ["Devices", "Signals", "Sync", "Backup", "Restore", "Permissions"]) {
-      expect(screen.textContent ?? "").not.toContain(word);
+    // 4. Privacy & data card: `Retention · Keep raw forever` + `Change…`.
+    const privacy = card(screen, "privacy");
+    expect(text(privacy, "sb-section-label")).toBe("Privacy & data");
+    expect(text(privacy, ".sb-settings-card__number")).toBe("Retention · Keep raw forever");
+    expect(text(privacy, ".sb-settings-card__caption")).toBe("Nothing is deleted automatically.");
+    expect(cardAction(privacy).getAttribute("label")).toBe("Change…");
+    expect(cardAction(privacy).getAttribute("action")).toBe(SETTINGS_ACTIONS.editRetention);
+    expect(privacy.querySelector(".sb-screen-settings__delete-old")).toBeNull();
+
+    // No dialog is attached while nothing is open.
+    expect(shells(screen)).toHaveLength(0);
+
+    // No v0.4 settings row exists on the v0.2 route (Q28 = a).
+    for (const word of ["devices", "signals", "sync", "backup", "restore", "permissions"]) {
+      expect((screen.textContent ?? "").toLowerCase()).not.toContain(word);
     }
 
-    // The four blocks are one card shape; the version line closes the screen.
-    expect(screen.querySelectorAll(".sb-screen-settings__card")).toHaveLength(4);
+    // The version line closes the screen.
     const footer = screen.querySelector<HTMLElement>(".sb-screen-settings__footer");
-    expect(footer).not.toBeNull();
     expect(footer?.tagName).toBe("FOOTER");
-    expect(footer?.querySelector(".sb-screen-settings__app-name")?.textContent).toBe("StatsBiker");
-    expect(footer?.querySelector(".sb-screen-settings__version")?.textContent).toBe(
-      `${t("app.footer.version")} ${APP_VERSION}`
-    );
     expect(footer?.textContent).toBe(`StatsBiker ${t("app.footer.version")} ${APP_VERSION}`);
-    const body = screen.querySelector(".sb-screen-settings__body");
-    expect(body?.lastElementChild).toBe(footer);
+    expect(screen.querySelector(".sb-screen-settings__body")?.lastElementChild).toBe(footer);
   });
-});
 
-describe("Settings max HR — typed measured value and age estimate", () => {
-  it("typing 185 and pressing Save calls save_max_hr { bpm: 185 } and renders 185 / measured with five bands", async () => {
-    const mounted = mountScreen();
+  it("renders the stored measured max HR with the five compact HrZoneRow bands", async () => {
+    const mounted = mountScreen({ store: measuredDto() });
     await flush();
     const screen = mounted.screen;
 
-    const measured = screen.querySelectorAll<HTMLInputElement>(".sb-screen-settings__input")[0];
-    if (measured === undefined) throw new Error("measured input missing");
-    setInput(measured, "185");
-    click(screen.querySelectorAll(".sb-screen-settings__entry-action")[0]);
-    await flush();
-
-    const save = mounted.calls.filter((call) => call.command === "save_max_hr");
-    expect(save).toHaveLength(1);
-    expect(save[0]?.args).toEqual({ request: { bpm: 185 } });
-
-    expect(text(screen, ".sb-screen-settings__maxhr-value")).toBe("185 bpm");
-    expect(screen.querySelector(".sb-screen-settings__maxhr-value")?.getAttribute("data-state")).toBe(
-      "set"
+    const ftp = card(screen, "ftp");
+    expect(text(ftp, ".sb-settings-card__number")).toBe("225");
+    expect(text(ftp, ".sb-settings-card__caption")).toBe(
+      "applies from the next segment boundary"
     );
-    expect(text(screen, ".sb-screen-settings__maxhr-source")).toBe("measured");
-    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__maxhr-source")?.hidden).toBe(
-      false
-    );
-    // A measured value is not an estimate: no deviation note.
-    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__maxhr-note")?.hidden).toBe(true);
+
+    const maxHr = card(screen, "max-hr");
+    expect(text(maxHr, ".sb-settings-card__number")).toBe("185");
+    expect(maxHr.querySelector<HTMLElement>(".sb-settings-card__unit")?.hidden).toBe(false);
+    expect(text(maxHr, ".sb-settings-card__unit")).toBe("bpm");
+    expect(text(maxHr, ".sb-settings-card__caption")).toBe("measured");
+    expect(maxHr.hasAttribute("muted")).toBe(false);
 
     const rows = [...screen.querySelectorAll("sb-hr-zone-row")];
     expect(rows).toHaveLength(5);
-    expect(rows.map((row) => row.getAttribute("data-zone-index"))).toEqual(["1", "2", "3", "4", "5"]);
+    expect(rows.map((row) => row.getAttribute("data-zone-index"))).toEqual([
+      "1",
+      "2",
+      "3",
+      "4",
+      "5"
+    ]);
     expect(rows.map((row) => row.querySelector(".sb-hr-zone-row__name")?.textContent)).toEqual([
       "Z1",
       "Z2",
@@ -369,480 +521,614 @@ describe("Settings max HR — typed measured value and age estimate", () => {
     expect(screen.querySelector<HTMLElement>(".sb-screen-settings__zones-empty")?.hidden).toBe(
       true
     );
-    // The measured input now holds the stored value.
-    expect(measured.value).toBe("185");
   });
 
-  it("entering age 34 and pressing Estimate from age calls estimate_max_hr { age: 34 } and shows estimated + the note", async () => {
-    const mounted = mountScreen();
+  it("renders the stored estimated max HR caption and a null hrZones list safely", async () => {
+    const store = estimatedDto();
+    (store as unknown as { hrZones: unknown }).hrZones = null;
+    const mounted = mountScreen({ store });
     await flush();
-    const screen = mounted.screen;
-
-    const inputs = screen.querySelectorAll<HTMLInputElement>(".sb-screen-settings__input");
-    const age = inputs[1];
-    if (age === undefined) throw new Error("age input missing");
-    setInput(age, "34");
-    click(screen.querySelectorAll(".sb-screen-settings__entry-action")[1]);
-    await flush();
-
-    const estimate = mounted.calls.filter((call) => call.command === "estimate_max_hr");
-    expect(estimate).toHaveLength(1);
-    expect(estimate[0]?.args).toEqual({ request: { age: 34 } });
-
-    expect(text(screen, ".sb-screen-settings__maxhr-value")).toBe("186 bpm");
-    expect(text(screen, ".sb-screen-settings__maxhr-source")).toBe("estimated");
-    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__maxhr-note")?.hidden).toBe(
-      false
+    expect(text(mounted.screen, ".sb-screen-settings__max-hr .sb-settings-card__caption")).toBe(
+      "estimated ±10–12 bpm"
     );
-    expect(text(screen, ".sb-screen-settings__maxhr-note")).toBe(
-      "±10–12 bpm typical — an estimate is stored as an estimate"
+    expect(mounted.screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(0);
+    expect(text(mounted.screen, ".sb-screen-settings__zones-empty")).toBe(
+      "Set max heart rate first"
     );
-    expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
-    // The age field is cleared; the measured field now carries the estimate.
-    expect(age.value).toBe("");
-    expect(inputs[0]?.value).toBe("186");
   });
 
-  it("submits the measured value on Enter in the field", async () => {
-    const mounted = mountScreen();
-    await flush();
-    const measured = mounted.screen.querySelectorAll<HTMLInputElement>(
-      ".sb-screen-settings__input"
-    )[0];
-    if (measured === undefined) throw new Error("measured input missing");
-    setInput(measured, "190");
-    measured.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })
-    );
-    await flush();
-
-    const save = mounted.calls.filter((call) => call.command === "save_max_hr");
-    expect(save).toHaveLength(1);
-    expect(save[0]?.args).toEqual({ request: { bpm: 190 } });
-  });
-
-  it("refuses an empty or non-numeric entry with an inline message and no command", async () => {
-    const mounted = mountScreen();
-    await flush();
-    const screen = mounted.screen;
-
-    click(screen.querySelectorAll(".sb-screen-settings__entry-action")[0]);
-    await flush();
-    expect(text(screen, ".sb-screen-settings__entry-error")).toBe(
-      t("screens.settings.athlete.maxHr.invalidBpm")
-    );
-    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__entry-error")?.hidden).toBe(
-      false
-    );
-    expect(mounted.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(0);
-
-    const inputs = screen.querySelectorAll<HTMLInputElement>(".sb-screen-settings__input");
-    const age = inputs[1];
-    if (age === undefined) throw new Error("age input missing");
-    setInput(age, "34.5");
-    click(screen.querySelectorAll(".sb-screen-settings__entry-action")[1]);
-    await flush();
-    expect(text(screen, ".sb-screen-settings__entry-error")).toBe(
-      t("screens.settings.athlete.maxHr.invalidAge")
-    );
-    expect(mounted.calls.filter((call) => call.command === "estimate_max_hr")).toHaveLength(0);
-  });
-
-  it("shows the core's message when save_max_hr refuses the value", async () => {
-    const mounted = mountScreen({ failSaveMaxHr: "max HR must be 1 to 255 bpm" });
-    await flush();
-    const screen = mounted.screen;
-    const measured = screen.querySelectorAll<HTMLInputElement>(".sb-screen-settings__input")[0];
-    if (measured === undefined) throw new Error("measured input missing");
-    setInput(measured, "999");
-    click(screen.querySelectorAll(".sb-screen-settings__entry-action")[0]);
-    await flush();
-
-    expect(text(screen, ".sb-screen-settings__entry-error")).toBe("max HR must be 1 to 255 bpm");
-    expect(screen.entryError).toBe("max HR must be 1 to 255 bpm");
-    // The stored state is untouched: still `not set` with no zone row.
-    expect(text(screen, ".sb-screen-settings__maxhr-value")).toBe("not set");
-    expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(0);
-  });
-
-  it("submits the age estimate on Enter in the age field", async () => {
-    const mounted = mountScreen();
-    await flush();
-    const inputs = mounted.screen.querySelectorAll<HTMLInputElement>(".sb-screen-settings__input");
-    const age = inputs[1];
-    if (age === undefined) throw new Error("age input missing");
-    setInput(age, "34");
-    age.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })
-    );
-    await flush();
-
-    const estimate = mounted.calls.filter((call) => call.command === "estimate_max_hr");
-    expect(estimate).toHaveLength(1);
-    expect(estimate[0]?.args).toEqual({ request: { age: 34 } });
-    expect(text(mounted.screen, ".sb-screen-settings__maxhr-value")).toBe("186 bpm");
-  });
-
-  it("shows the core's message when estimate_max_hr refuses the age", async () => {
-    const mounted = mountScreen({ failEstimateMaxHr: "age must be 10 to 100 years" });
-    await flush();
-    const screen = mounted.screen;
-    const age = screen.querySelectorAll<HTMLInputElement>(".sb-screen-settings__input")[1];
-    if (age === undefined) throw new Error("age input missing");
-    setInput(age, "3");
-    click(screen.querySelectorAll(".sb-screen-settings__entry-action")[1]);
-    await flush();
-
-    expect(text(screen, ".sb-screen-settings__entry-error")).toBe("age must be 10 to 100 years");
-    expect(text(screen, ".sb-screen-settings__maxhr-value")).toBe("not set");
-    expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(0);
-  });
-});
-
-describe("Settings wide L07 composition", () => {
-  it("renders the edit-in-place FTP on the wide block and reports the shell header", async () => {
+  it("shows one stored value on the wide composition with five band columns", async () => {
     const mounted = mountScreen({ wide: true, store: measuredDto() });
     await flush();
     const screen = mounted.screen;
 
     expect(screen.getAttribute("data-layout")).toBe("wide");
-    // The compact header is not attached on the wide composition.
     expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
     expect(mounted.headers).toContainEqual({ title: "Settings", subtitle: "" });
 
-    // One FTP control on both compositions: the compact stepper is gone too.
-    expect(screen.querySelector(".sb-screen-settings__ftp sb-stepper")).toBeNull();
-    const ftp = screen.querySelector(".sb-screen-settings__ftp");
-    expect(ftp?.querySelector(".sb-screen-settings__ftp-label")?.textContent).toBe("FTP");
-    expect(ftp?.querySelector(".sb-screen-settings__ftp-value")?.textContent).toBe("225 W");
-    expect(ftp?.querySelector(".sb-screen-settings__ftp-bounds")?.textContent).toBe("150 – 300 W");
-    expect(text(screen, ".sb-screen-settings__boundary")).toBe(
-      "Applies from the next segment boundary"
-    );
-
-    // The five bands are the L07 table (ZONE / % MAX HR / BPM), not the rows.
+    expect(text(screen, ".sb-screen-settings__ftp .sb-settings-card__number")).toBe("225");
+    expect(text(screen, ".sb-screen-settings__max-hr .sb-settings-card__number")).toBe("185");
+    // Wide: no contract rows, five neutral band columns.
     expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(0);
-    const table = screen.querySelector(".sb-screen-settings__zone-table");
-    expect(table).not.toBeNull();
-    expect(table?.querySelector("thead")?.textContent).toContain("Zone");
+    const bands = [...screen.querySelectorAll<HTMLElement>(".sb-screen-settings__band")];
+    expect(bands).toHaveLength(5);
+    expect(bands.map((band) => band.getAttribute("data-zone-index"))).toEqual([
+      "1",
+      "2",
+      "3",
+      "4",
+      "5"
+    ]);
     expect(
-      [...table?.querySelectorAll("thead th") ?? []].map((cell) => cell.getAttribute("data-column"))
-    ).toEqual(["zone", "percent", "bpm"]);
-    const rows = [...table?.querySelectorAll(".sb-screen-settings__zone-row") ?? []];
-    expect(rows).toHaveLength(5);
-    expect(
-      rows.map((row) => row.querySelector('th[data-column="zone"]')?.textContent)
+      bands.map((band) => band.querySelector(".sb-screen-settings__band-tag")?.textContent)
     ).toEqual(["Z1", "Z2", "Z3", "Z4", "Z5"]);
     expect(
-      rows.map((row) => row.querySelector('td[data-column="percent"]')?.textContent)
-    ).toEqual(["50–60 %", "60–70 %", "70–80 %", "80–90 %", "90–100 %"]);
+      bands.map((band) => band.querySelector(".sb-screen-settings__band-bpm")?.textContent)
+    ).toEqual([
+      "93–111 bpm",
+      "111–130 bpm",
+      "130–148 bpm",
+      "148–167 bpm",
+      "167–185 bpm"
+    ]);
     expect(
-      rows.map((row) => row.querySelector('td[data-column="bpm"]')?.textContent)
-    ).toEqual(["93–111 bpm", "111–130 bpm", "130–148 bpm", "148–167 bpm", "167–185 bpm"]);
+      bands.map((band) => band.querySelector(".sb-screen-settings__band-pct")?.textContent)
+    ).toEqual(["50–60 %", "60–70 %", "70–80 %", "80–90 %", "90–100 %"]);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__zones-empty")?.hidden).toBe(
+      true
+    );
   });
 
-  it("shows one stored value on both compositions", async () => {
-    const stored = estimatedDto();
-    const compact = mountScreen({ store: stored });
+  it("switches compositions when the layout changes", async () => {
+    const mounted = mountScreen({ store: measuredDto() });
     await flush();
-    expect(text(compact.screen, ".sb-screen-settings__maxhr-value")).toBe("186 bpm");
-    expect(text(compact.screen, ".sb-screen-settings__maxhr-source")).toBe("estimated");
-    expect(compact.screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
+    const screen = mounted.screen;
+    expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
 
-    const wide = mountScreen({ wide: true, store: stored });
+    screen.setAttribute("data-layout", "wide");
+    screen.dto = measuredDto();
     await flush();
-    expect(text(wide.screen, ".sb-screen-settings__maxhr-value")).toBe("186 bpm");
-    expect(text(wide.screen, ".sb-screen-settings__maxhr-source")).toBe("estimated");
-    expect(wide.screen.querySelectorAll(".sb-screen-settings__zone-row")).toHaveLength(5);
-    expect(wide.screen.querySelector(".sb-screen-settings__maxhr-note")?.textContent).toBe(
-      "±10–12 bpm typical — an estimate is stored as an estimate"
-    );
+    expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(0);
+    expect(screen.querySelectorAll(".sb-screen-settings__band")).toHaveLength(5);
+
+    screen.setAttribute("data-layout", "compact");
+    screen.dto = measuredDto();
+    await flush();
+    expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
+  });
+
+  it("keeps the privacy card hidden until the retention state arrives", async () => {
+    const mounted = mountScreen({ pendingReads: true });
+    await flush();
+    const screen = mounted.screen;
+    expect(screen.dto).toBeNull();
+    Settings.update(measuredDto());
+    await flush();
+    // With the dto delivered but no retention state the privacy card stays hidden.
+    expect(card(screen, "privacy").hidden).toBe(true);
+    expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
   });
 });
 
-describe("Settings FTP edit-in-place", () => {
-  function ftpValueButton(screen: ScreenSettings): HTMLButtonElement {
-    const button = screen.querySelector<HTMLButtonElement>(".sb-screen-settings__ftp-value");
-    if (button === null) throw new Error("FTP value button missing");
-    return button;
-  }
-
-  function ftpInputOf(screen: ScreenSettings): HTMLInputElement {
-    const input = screen.querySelector<HTMLInputElement>(".sb-screen-settings__ftp-input");
-    if (input === null) throw new Error("FTP input missing");
-    return input;
-  }
-
-  it("opens the editor on a click, saves a typed value on Enter and re-renders the answer", async () => {
-    const mounted = mountScreen({ store: freshDto() });
+describe("FTP dialog", () => {
+  it("opens from the card action with the number field, the −/+ stepper and the hint", async () => {
+    const mounted = mountScreen();
     await flush();
     const screen = mounted.screen;
 
-    expect(screen.ftpEditing).toBe(false);
-    click(ftpValueButton(screen));
+    click(cardAction(card(screen, "ftp")));
     await flush();
-    expect(screen.ftpEditing).toBe(true);
+    expect(screen.openDialog).toBe("ftp");
+    expect(shells(screen)).toHaveLength(1);
+    expect(screen.querySelector("sb-dialog-shell sb-dialog-form")).not.toBeNull();
+
+    const dialog = form(screen);
+    expect(dialog.querySelector(".sb-dialog-form__title")?.textContent).toBe("FTP");
+    expect(dialog.querySelector<HTMLElement>(".sb-dialog-form__body")?.hidden).toBe(true);
+    expect(dialog.querySelector<HTMLElement>(".sb-dialog-form__close")?.hidden).toBe(true);
+    expect(dialogButton(screen, "primary").getAttribute("label")).toBe("Save");
+    expect(dialogButton(screen, "secondary").getAttribute("label")).toBe("Cancel");
+
     const input = ftpInputOf(screen);
-    expect(input.hidden).toBe(false);
-    expect(ftpValueButton(screen).hidden).toBe(true);
     expect(input.value).toBe("200");
+    expect(input.getAttribute("type")).toBe("number");
+    expect(input.getAttribute("min")).toBe("150");
+    expect(input.getAttribute("max")).toBe("300");
+    expect(input.getAttribute("aria-label")).toBe("FTP in watts");
     expect(document.activeElement).toBe(input);
 
-    setInput(input, "235");
-    input.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })
+    const minus = dialog.querySelector<HTMLButtonElement>('button[aria-label="Decrease FTP"]');
+    const plus = dialog.querySelector<HTMLButtonElement>('button[aria-label="Increase FTP"]');
+    expect(minus?.textContent).toBe("−");
+    expect(plus?.textContent).toBe("+");
+    expect(text(dialog, ".sb-screen-settings__unit")).toBe("W");
+    expect(text(dialog, ".sb-screen-settings__hint")).toBe(
+      "150–300 W · applies from the next segment boundary"
     );
+    expect(minus?.disabled).toBe(false);
+    expect(plus?.disabled).toBe(false);
+
+    // The stepper moves in 5 W steps and clamps at the sb-domain bounds.
+    click(plus);
+    await flush();
+    expect(ftpInputOf(screen).value).toBe("205");
+    setInput(ftpInputOf(screen), "299");
+    click(plus);
+    await flush();
+    expect(ftpInputOf(screen).value).toBe("300");
+    expect(
+      screen.querySelector<HTMLButtonElement>('button[aria-label="Increase FTP"]')?.disabled
+    ).toBe(true);
+    setInput(ftpInputOf(screen), "150");
+    click(screen.querySelector<HTMLButtonElement>('button[aria-label="Decrease FTP"]'));
+    await flush();
+    expect(ftpInputOf(screen).value).toBe("150");
+    expect(
+      screen.querySelector<HTMLButtonElement>('button[aria-label="Decrease FTP"]')?.disabled
+    ).toBe(true);
+    // A non-numeric draft is refused by the stepper and disables both buttons.
+    setInput(ftpInputOf(screen), "");
+    expect(
+      screen.querySelector<HTMLButtonElement>('button[aria-label="Increase FTP"]')?.disabled
+    ).toBe(true);
+    expect(
+      screen.querySelector<HTMLButtonElement>('button[aria-label="Decrease FTP"]')?.disabled
+    ).toBe(true);
+    click(screen.querySelector<HTMLButtonElement>('button[aria-label="Increase FTP"]'));
+    await flush();
+    expect(ftpInputOf(screen).value).toBe("");
+  });
+
+  it("refuses an invalid entry inline and sends nothing", async () => {
+    const mounted = mountScreen();
+    await flush();
+    const screen = mounted.screen;
+    click(cardAction(card(screen, "ftp")));
+    await flush();
+
+    for (const invalid of ["", "149", "301", "200.5", "0"]) {
+      setInput(ftpInputOf(screen), invalid);
+      click(dialogButton(screen, "primary"));
+      await flush();
+      expect(screen.openDialog).toBe("ftp");
+      expect(screen.ftpError).toBe(t("screens.settings.ftpDialog.invalid"));
+      const error = form(screen).querySelector<HTMLElement>(".sb-screen-settings__error-text");
+      expect(error?.hidden).toBe(false);
+      expect(error?.textContent).toBe(t("screens.settings.ftpDialog.invalid"));
+    }
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
+
+    // Typing again clears the inline message and hides it.
+    setInput(ftpInputOf(screen), "235");
+    const error = form(screen).querySelector<HTMLElement>(".sb-screen-settings__error-text");
+    expect(error?.hidden).toBe(true);
+    expect(screen.ftpError).toBeNull();
+  });
+
+  it("saves through save_settings and the answer re-renders the FTP card", async () => {
+    const mounted = mountScreen();
+    await flush();
+    const screen = mounted.screen;
+    click(cardAction(card(screen, "ftp")));
+    await flush();
+    setInput(ftpInputOf(screen), "235");
+    click(dialogButton(screen, "primary"));
     await flush();
 
     const saves = mounted.calls.filter((call) => call.command === "save_settings");
     expect(saves).toHaveLength(1);
     expect(saves[0]?.args).toEqual({ patch: { ftpW: 235 } });
+    expect(screen.openDialog).toBeNull();
+    expect(shells(screen)).toHaveLength(0);
 
-    // The fixture answer: FTP 230 W, scale 105 %, effective 242 W, not default.
-    expect(screen.ftpEditing).toBe(false);
-    expect(screen.ftpEntryError).toBeNull();
-    expect(input.hidden).toBe(true);
-    expect(ftpValueButton(screen).hidden).toBe(false);
-    expect(ftpValueButton(screen).textContent).toBe("230 W");
-    expect(screen.querySelector(".sb-screen-settings__ftp-label")?.textContent).toBe("FTP");
-    expect(
-      screen.querySelector(".sb-screen-settings__scale .sb-pref-row__value")?.textContent
-    ).toBe("105 % · effective FTP 242 W");
-    expect(screen.pendingFtp).toBeNull();
-    expect(screen.saveError).toBeNull();
+    // The fixture answer: FTP 230 W, not default -> the boundary caption.
+    const ftp = card(screen, "ftp");
+    expect(text(ftp, ".sb-settings-card__number")).toBe("230");
+    expect(text(ftp, ".sb-settings-card__caption")).toBe(
+      "applies from the next segment boundary"
+    );
+    expect(document.activeElement).toBe(cardAction(ftp));
   });
 
-  it("works on the wide composition too and commits on blur", async () => {
-    const mounted = mountScreen({ wide: true, store: freshDto() });
+  it("shows the core's message and keeps the dialog open when save_settings fails", async () => {
+    const mounted = mountScreen({ failSaveSettings: true });
     await flush();
     const screen = mounted.screen;
-
-    click(ftpValueButton(screen));
+    click(cardAction(card(screen, "ftp")));
     await flush();
-    const input = ftpInputOf(screen);
-    expect(input.value).toBe("200");
-    setInput(input, "215");
-    input.dispatchEvent(new Event("blur"));
+    setInput(ftpInputOf(screen), "225");
+    click(dialogButton(screen, "primary"));
     await flush();
 
-    const saves = mounted.calls.filter((call) => call.command === "save_settings");
-    expect(saves).toHaveLength(1);
-    expect(saves[0]?.args).toEqual({ patch: { ftpW: 215 } });
-    expect(ftpValueButton(screen).textContent).toBe("230 W");
-  });
-
-  it("cancels on Escape without a command and keeps the stored value", async () => {
-    const mounted = mountScreen({ store: freshDto() });
-    await flush();
-    const screen = mounted.screen;
-
-    click(ftpValueButton(screen));
-    await flush();
-    const input = ftpInputOf(screen);
-    setInput(input, "250");
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    await flush();
-
-    expect(screen.ftpEditing).toBe(false);
-    expect(ftpValueButton(screen).hidden).toBe(false);
-    expect(ftpValueButton(screen).textContent).toBe("200 W");
-    expect(screen.ftpEntryError).toBeNull();
-    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
-    // A late blur after Escape must not commit the abandoned text.
-    input.dispatchEvent(new Event("blur"));
-    await flush();
-    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
-  });
-
-  it("refuses empty, non-whole and out-of-bounds entries with the inline message and sends nothing", async () => {
-    const mounted = mountScreen({ store: freshDto() });
-    await flush();
-    const screen = mounted.screen;
-    click(ftpValueButton(screen));
-    await flush();
-    const input = ftpInputOf(screen);
-
-    for (const invalid of ["", "149", "301", "200.5", "0"]) {
-      setInput(input, invalid);
-      input.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })
-      );
-      await flush();
-      expect(screen.ftpEditing).toBe(true);
-      expect(screen.ftpEntryError).toBe(t("screens.settings.athlete.ftpInvalid"));
-      const error = screen.querySelector<HTMLElement>(".sb-screen-settings__ftp-error");
-      expect(error?.hidden).toBe(false);
-      expect(error?.textContent).toBe(t("screens.settings.athlete.ftpInvalid"));
-    }
-    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
-
-    // Escape closes the editor and clears the message.
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    await flush();
-    expect(screen.ftpEditing).toBe(false);
-    expect(screen.ftpEntryError).toBeNull();
-    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__ftp-error")?.hidden).toBe(true);
-  });
-
-  it("closes without a command when the typed value equals the stored FTP", async () => {
-    const mounted = mountScreen({ store: freshDto() });
-    await flush();
-    const screen = mounted.screen;
-    click(ftpValueButton(screen));
-    await flush();
-    const input = ftpInputOf(screen);
-    setInput(input, "200");
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    await flush();
-    expect(screen.ftpEditing).toBe(false);
-    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
-    expect(ftpValueButton(screen).textContent).toBe("200 W");
-  });
-
-  it("falls back to the stored FTP and shows the core's message when save_settings fails", async () => {
-    const mounted = mountScreen({ store: freshDto(), failSaveSettings: true });
-    await flush();
-    const screen = mounted.screen;
-    click(ftpValueButton(screen));
-    await flush();
-    const input = ftpInputOf(screen);
-    setInput(input, "225");
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    await flush();
-
-    expect(ftpValueButton(screen).textContent).toBe("200 W");
-    expect(screen.pendingFtp).toBeNull();
-    expect(screen.saveError?.message).toBe("disk full");
-    expect(text(screen, ".sb-screen-settings__save-error")).toBe(
+    expect(screen.openDialog).toBe("ftp");
+    expect(screen.ftpError).toBe("Could not save the setting (disk full)");
+    expect(text(form(screen), ".sb-screen-settings__error-text")).toBe(
       "Could not save the setting (disk full)"
     );
-    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__save-error")?.hidden).toBe(
-      false
-    );
+    expect(text(card(screen, "ftp"), ".sb-settings-card__number")).toBe("200");
   });
 
-  it("ignores an FTP value click before the settings read has answered", async () => {
-    const mounted = mountScreen({ failRead: true });
+  it("closes on Cancel, Escape and the scrim without saving; focus returns to the card", async () => {
+    const mounted = mountScreen();
     await flush();
     const screen = mounted.screen;
 
-    expect(screen.dto).toBeNull();
-    const value = screen.querySelector<HTMLButtonElement>(".sb-screen-settings__ftp-value");
-    expect(value).not.toBeNull();
-    click(value);
+    // Cancel button.
+    click(cardAction(card(screen, "ftp")));
     await flush();
-    expect(screen.ftpEditing).toBe(false);
+    setInput(ftpInputOf(screen), "280");
+    click(dialogButton(screen, "secondary"));
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    expect(shells(screen)).toHaveLength(0);
+    expect(text(card(screen, "ftp"), ".sb-settings-card__number")).toBe("200");
+    expect(document.activeElement).toBe(cardAction(card(screen, "ftp")));
+
+    // Escape from the field.
+    click(cardAction(card(screen, "ftp")));
+    await flush();
+    setInput(ftpInputOf(screen), "280");
+    press(ftpInputOf(screen), "Escape");
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    expect(screen.ftpError).toBeNull();
     expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
-  });
 
-  it("ignores a non-commit key and a cancel while closed, and the focus callback when the editor closed first", async () => {
-    const mounted = mountScreen({ store: freshDto() });
+    // Scrim tap: DialogShell emits its dismiss name (the Cancel action).
+    click(cardAction(card(screen, "ftp")));
     await flush();
-    const screen = mounted.screen;
-    const input = ftpInputOf(screen);
-
-    // Escape while not editing is a no-op.
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    emitAction(screen.querySelector("sb-dialog-shell"), { name: SETTINGS_ACTIONS.ftpCancel });
     await flush();
-    expect(screen.ftpEditing).toBe(false);
-
-    // Click then Escape in the same tick: the queued focus callback finds the input hidden.
-    click(ftpValueButton(screen));
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    await flush();
-    expect(screen.ftpEditing).toBe(false);
-    expect(input.hidden).toBe(true);
-
-    // A key that is neither Enter nor Escape leaves the editor open.
-    click(ftpValueButton(screen));
-    await flush();
-    expect(screen.ftpEditing).toBe(true);
-    input.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
-    await flush();
-    expect(screen.ftpEditing).toBe(true);
+    expect(screen.openDialog).toBeNull();
     expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
-  });
-});
 
-describe("Settings read error and lifecycle", () => {
-  it("renders the error state with Retry and re-reads on the retry action", async () => {
-    const mounted = mountScreen({ failRead: true });
-    await flush();
-    const screen = mounted.screen;
-
-    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__body")?.hidden).toBe(true);
-    const errorView = screen.querySelector(".sb-screen-settings__error");
-    expect(errorView?.querySelector(".sb-empty-state__title")?.textContent).toBe(
-      t("app.error.title")
-    );
-    const retry = errorView?.querySelector<HTMLButtonElement>(".sb-empty-state__action");
-    expect(retry?.textContent).toBe(t("app.error.retry"));
-
-    // The retry calls the read again; the answer replaces the error state.
-    const reads = mounted.calls.filter((call) => call.command === "athlete_settings");
-    expect(reads).toHaveLength(1);
-    setTransport((command, args) => {
-      if (command === "athlete_settings") return Promise.resolve(freshDto());
-      return createFixtureTransport("default")(command, args);
+    // A Cancel while no dialog is open is ignored.
+    emitAction(screen.querySelector(".sb-screen-settings__sections"), {
+      name: SETTINGS_ACTIONS.ftpCancel
     });
-    click(retry);
     await flush();
-
-    expect(screen.error).toBeNull();
-    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__body")?.hidden).toBe(false);
-    expect(text(screen, ".sb-screen-settings__maxhr-value")).toBe("not set");
+    expect(screen.openDialog).toBeNull();
   });
 
-  it("accepts an AthleteSettingsDto through update() and ignores an answer after unmount()", async () => {
-    let answer: ((dto: AthleteSettingsDto) => void) | null = null;
-    setTransport((command) => {
-      if (command === "athlete_settings") {
-        return new Promise<AthleteSettingsDto>((resolve) => {
-          answer = resolve;
-        });
-      }
-      return createFixtureTransport("default")(command, undefined);
-    });
-
+  it("ignores a second Save and stepper presses while busy and drops a late answer after close", async () => {
     const root = document.createElement("div");
     document.body.append(root);
+    const calls: string[] = [];
+    const pending = deferred<PreRideDto>();
+    const inner = createFixtureTransport("default");
+    setTransport((command, args) => {
+      calls.push(command);
+      if (command === "save_settings") return pending.promise;
+      return inner(command, args);
+    });
     Settings.mount(root, { route: "settings", navigate: vi.fn() });
     const screen = root.querySelector("sb-screen-settings") as ScreenSettings;
     await flush();
-    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__body")?.hidden).toBe(true);
-
-    Settings.update(measuredDto());
+    click(cardAction(card(screen, "ftp")));
     await flush();
-    expect(text(screen, ".sb-screen-settings__maxhr-value")).toBe("185 bpm");
-    expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
-
-    Settings.unmount();
-    // A late answer is dropped: the detached element does not re-render.
-    (answer as unknown as (dto: AthleteSettingsDto) => void)?.(freshDto());
+    setInput(ftpInputOf(screen), "235");
+    click(dialogButton(screen, "primary"));
     await flush();
-    expect(screen.dto?.maxHrBpm).toBe(185);
+    expect(calls.filter((name) => name === "save_settings")).toHaveLength(1);
+
+    // While busy: the primary is disabled, a second action and a stepper press do nothing.
+    expect(dialogButton(screen, "primary").hasAttribute("disabled")).toBe(true);
+    emitAction(screen.querySelector("sb-dialog-form"), { name: SETTINGS_ACTIONS.ftpSave });
+    click(screen.querySelector('button[aria-label="Increase FTP"]'));
+    await flush();
+    expect(calls.filter((name) => name === "save_settings")).toHaveLength(1);
+    expect(ftpInputOf(screen).value).toBe("235");
+
+    // Close while the save is in flight: the late answer is dropped.
+    click(dialogButton(screen, "secondary"));
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    pending.resolve(structuredClone(saveSettingsFixture) as unknown as PreRideDto);
+    await flush();
+    expect(text(card(screen, "ftp"), ".sb-settings-card__number")).toBe("200");
   });
 
-  it("emits no routed sb-action of its own (back travels to the shell untouched)", async () => {
-    const mounted = mountScreen({ store: measuredDto() });
-    await flush();
-    const own: Array<Record<string, unknown>> = [];
-    mounted.root.addEventListener("sb-action", (event) => {
-      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
-      if (detail !== null && typeof detail === "object" && event.target === mounted.screen) {
-        own.push({ ...detail });
-      }
+  it("drops a late FTP answer after unmount", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const pending = deferred<PreRideDto>();
+    const inner = createFixtureTransport("default");
+    setTransport((command, args) => {
+      if (command === "save_settings") return pending.promise;
+      return inner(command, args);
     });
-    // The header's own back control emits on the header, which bubbles on to
-    // the shell; the screen never re-emits it under its own name.
-    click(mounted.screen.querySelector(".sb-screen-header-phone__back"));
+    Settings.mount(root, { route: "settings", navigate: vi.fn() });
+    const screen = root.querySelector("sb-screen-settings") as ScreenSettings;
     await flush();
-    expect(own).toEqual([]);
-    expect(SETTINGS_ACTIONS.retry).toBe("retry");
+    click(cardAction(card(screen, "ftp")));
+    await flush();
+    setInput(ftpInputOf(screen), "235");
+    click(dialogButton(screen, "primary"));
+    await flush();
+    Settings.unmount();
+    pending.resolve(structuredClone(saveSettingsFixture) as unknown as PreRideDto);
+    await flush();
+    expect(screen.dto?.ftpW).toBe(200);
   });
 });
 
-// ---- UI-31: the PRIVACY & DATA retention block ------------------------------
+describe("Max heart rate dialog", () => {
+  it("opens in Measured mode, validates and saves through save_max_hr", async () => {
+    const mounted = mountScreen();
+    await flush();
+    const screen = mounted.screen;
+    click(cardAction(card(screen, "max-hr")));
+    await flush();
+
+    expect(screen.openDialog).toBe("maxHr");
+    expect(screen.maxHrMode).toBe("measured");
+    const dialog = form(screen);
+    expect(dialog.querySelector(".sb-dialog-form__title")?.textContent).toBe("Max heart rate");
+    const mode = dialog.querySelector<HTMLElement>("sb-segmented-control");
+    expect(mode?.getAttribute("aria-label")).toBe("Max heart rate mode");
+    expect(
+      [...dialog.querySelectorAll(".sb-segmented-control__label")].map((node) => node.textContent)
+    ).toEqual(["Measured", "Estimate from age"]);
+    expect(mode?.getAttribute("data-mode")).toBe("erg");
+
+    const input = dialog.querySelector<HTMLInputElement>(".sb-screen-settings__measured input");
+    expect(input?.value).toBe("");
+    expect(input?.getAttribute("aria-label")).toBe("Max heart rate in bpm");
+    expect(document.activeElement).toBe(input);
+    expect(
+      dialog.querySelector<HTMLElement>(".sb-screen-settings__estimate")?.closest("[hidden]")
+    ).not.toBeNull();
+
+    // An empty entry shows the inline message and sends nothing.
+    click(dialogButton(screen, "primary"));
+    await flush();
+    expect(screen.maxHrError).toBe("Enter the max heart rate in whole bpm.");
+    expect(mounted.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(0);
+
+    setInput(input, "185");
+    expect(screen.maxHrError).toBeNull();
+    click(dialogButton(screen, "primary"));
+    await flush();
+
+    const saves = mounted.calls.filter((call) => call.command === "save_max_hr");
+    expect(saves.map((call) => call.args)).toEqual([{ request: { bpm: 185 } }]);
+    expect(screen.openDialog).toBeNull();
+    const maxHr = card(screen, "max-hr");
+    expect(text(maxHr, ".sb-settings-card__number")).toBe("185");
+    expect(text(maxHr, ".sb-settings-card__unit")).toBe("bpm");
+    expect(text(maxHr, ".sb-settings-card__caption")).toBe("measured");
+    expect(maxHr.hasAttribute("muted")).toBe(false);
+    expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
+    expect(document.activeElement).toBe(cardAction(maxHr));
+  });
+
+  it("shows the core's message and keeps the dialog open when save_max_hr fails", async () => {
+    const mounted = mountScreen({ failSaveMaxHr: "max HR must be 1 to 255 bpm" });
+    await flush();
+    const screen = mounted.screen;
+    click(cardAction(card(screen, "max-hr")));
+    await flush();
+    const input = screen.querySelector<HTMLInputElement>(".sb-screen-settings__measured input");
+    setInput(input, "999");
+    click(dialogButton(screen, "primary"));
+    await flush();
+    expect(screen.openDialog).toBe("maxHr");
+    expect(screen.maxHrError).toBe("max HR must be 1 to 255 bpm");
+    expect(text(card(screen, "max-hr"), ".sb-settings-card__number")).toBe("Not set");
+  });
+
+  it("switches to Estimate from age, estimates through estimate_max_hr and shows the ±10–12 note", async () => {
+    const mounted = mountScreen();
+    await flush();
+    const screen = mounted.screen;
+    click(cardAction(card(screen, "max-hr")));
+    await flush();
+    const dialog = form(screen);
+
+    // Segment switch: the idle `Estimate from age` segment emits the mode change.
+    const options = dialog.querySelectorAll<HTMLButtonElement>(".sb-segmented-control__option");
+    click(options[1]);
+    await flush();
+    expect(screen.maxHrMode).toBe("estimate");
+    expect(dialog.querySelector("sb-segmented-control")?.getAttribute("data-mode")).toBe("sim");
+    const ageInput = dialog.querySelector<HTMLInputElement>(".sb-screen-settings__estimate input");
+    expect(ageInput?.getAttribute("aria-label")).toBe("Age in years");
+    expect(text(dialog, ".sb-screen-settings__estimate .sb-screen-settings__field-label")).toBe(
+      "Age · 220 − age"
+    );
+    expect(text(dialog, ".sb-screen-settings__estimate .sb-screen-settings__hint")).toBe(
+      "±10–12 bpm typical — an estimate is stored as an estimate"
+    );
+    expect(dialog.querySelector<HTMLElement>(".sb-screen-settings__measured")?.hidden).toBe(true);
+
+    // Invalid age refused inline.
+    setInput(ageInput, "34.5");
+    click(dialogButton(screen, "primary"));
+    await flush();
+    expect(screen.maxHrError).toBe("Enter the age in whole years.");
+    expect(mounted.calls.filter((call) => call.command === "estimate_max_hr")).toHaveLength(0);
+
+    // `Estimate` calls estimate_max_hr and shows the result + hint, dialog stays open.
+    setInput(ageInput, "34");
+    expect(screen.maxHrError).toBeNull();
+    const estimateButton = dialog.querySelector<HTMLElement>(
+      ".sb-screen-settings__estimate sb-button-secondary"
+    );
+    expect(estimateButton?.getAttribute("label")).toBe("Estimate");
+    click(estimateButton);
+    await flush();
+    const estimates = mounted.calls.filter((call) => call.command === "estimate_max_hr");
+    expect(estimates.map((call) => call.args)).toEqual([{ request: { age: 34 } }]);
+    expect(screen.openDialog).toBe("maxHr");
+    const result = screen.querySelector<HTMLElement>(".sb-screen-settings__result");
+    expect(result?.hidden).toBe(false);
+    expect(result?.textContent).toBe("186 bpm · estimated ±10–12 bpm");
+    expect(text(card(screen, "max-hr"), ".sb-settings-card__number")).toBe("186");
+    expect(text(card(screen, "max-hr"), ".sb-settings-card__caption")).toBe(
+      "estimated ±10–12 bpm"
+    );
+
+    // Save persists the estimate (same command) and closes.
+    click(dialogButton(screen, "primary"));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "estimate_max_hr")).toHaveLength(2);
+    expect(screen.openDialog).toBeNull();
+    expect(document.activeElement).toBe(cardAction(card(screen, "max-hr")));
+  });
+
+  it("refuses an invalid Estimate action and closes Save in estimate mode", async () => {
+    const mounted = mountScreen();
+    await flush();
+    const screen = mounted.screen;
+    click(cardAction(card(screen, "max-hr")));
+    await flush();
+    const dialog = form(screen);
+    click(dialog.querySelectorAll(".sb-segmented-control__option")[1]);
+    await flush();
+    const ageInput = dialog.querySelector<HTMLInputElement>(".sb-screen-settings__estimate input");
+
+    // Estimate with an empty age: inline message, no call.
+    click(dialog.querySelector(".sb-screen-settings__estimate sb-button-secondary"));
+    await flush();
+    expect(screen.maxHrError).toBe("Enter the age in whole years.");
+    expect(mounted.calls.filter((call) => call.command === "estimate_max_hr")).toHaveLength(0);
+
+    // Save in estimate mode calls estimate_max_hr and closes.
+    setInput(ageInput, "34");
+    click(dialogButton(screen, "primary"));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "estimate_max_hr")).toHaveLength(1);
+    expect(screen.openDialog).toBeNull();
+    expect(text(card(screen, "max-hr"), ".sb-settings-card__number")).toBe("186");
+  });
+
+  it("shows the core's message when estimate_max_hr fails", async () => {
+    const mounted = mountScreen({ failEstimateMaxHr: "age must be 10 to 100 years" });
+    await flush();
+    const screen = mounted.screen;
+    click(cardAction(card(screen, "max-hr")));
+    await flush();
+    click(form(screen).querySelectorAll(".sb-segmented-control__option")[1]);
+    await flush();
+    setInput(
+      form(screen).querySelector<HTMLInputElement>(".sb-screen-settings__estimate input"),
+      "3"
+    );
+    click(dialogButton(screen, "primary"));
+    await flush();
+    expect(screen.openDialog).toBe("maxHr");
+    expect(screen.maxHrError).toBe("age must be 10 to 100 years");
+    expect(text(card(screen, "max-hr"), ".sb-settings-card__number")).toBe("Not set");
+    expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(0);
+  });
+
+  it("opens in Estimate mode when the stored value is an estimate and handles a null answer", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const inner = createFixtureTransport("default");
+    const nullAnswer = { ...estimatedDto(), maxHrBpm: null, hrZones: [] };
+    setTransport((command, args) => {
+      if (command === "athlete_settings") return Promise.resolve(estimatedDto());
+      if (command === "estimate_max_hr") return Promise.resolve(nullAnswer);
+      return inner(command, args);
+    });
+    Settings.mount(root, { route: "settings", navigate: vi.fn() });
+    const screen = root.querySelector("sb-screen-settings") as ScreenSettings;
+    await flush();
+    click(cardAction(card(screen, "max-hr")));
+    await flush();
+    expect(screen.maxHrMode).toBe("estimate");
+    // The estimate field is focused when the dialog opens in estimate mode.
+    expect(document.activeElement).toBe(
+      form(screen).querySelector(".sb-screen-settings__estimate input")
+    );
+    const ageInput = form(screen).querySelector<HTMLInputElement>(
+      ".sb-screen-settings__estimate input"
+    );
+    setInput(ageInput, "34");
+    click(form(screen).querySelector(".sb-screen-settings__estimate sb-button-secondary"));
+    await flush();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__result")?.hidden).toBe(true);
+    expect(screen.openDialog).toBe("maxHr");
+  });
+
+  it("closes on Cancel, Escape and scrim without saving, and ignores a same-mode switch", async () => {
+    const mounted = mountScreen();
+    await flush();
+    const screen = mounted.screen;
+
+    // A mode action while no dialog is open is ignored.
+    emitAction(screen.querySelector(".sb-screen-settings__sections"), {
+      name: SETTINGS_ACTIONS.maxHrMode,
+      mode: "sim"
+    });
+    await flush();
+    expect(screen.maxHrMode).toBe("measured");
+
+    click(cardAction(card(screen, "max-hr")));
+    await flush();
+    // A same-mode action (synthetic) leaves the mode unchanged.
+    emitAction(form(screen), { name: SETTINGS_ACTIONS.maxHrMode, mode: "erg" });
+    await flush();
+    expect(screen.maxHrMode).toBe("measured");
+
+    click(dialogButton(screen, "secondary"));
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    expect(document.activeElement).toBe(cardAction(card(screen, "max-hr")));
+
+    click(cardAction(card(screen, "max-hr")));
+    await flush();
+    press(form(screen).querySelector(".sb-screen-settings__measured input"), "Escape");
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    expect(mounted.calls.filter((call) => call.command === "save_max_hr")).toHaveLength(0);
+
+    click(cardAction(card(screen, "max-hr")));
+    await flush();
+    emitAction(screen.querySelector("sb-dialog-shell"), {
+      name: SETTINGS_ACTIONS.maxHrCancel
+    });
+    await flush();
+    expect(screen.openDialog).toBeNull();
+
+    // A cancel while no dialog is open is ignored.
+    emitAction(screen.querySelector(".sb-screen-settings__sections"), {
+      name: SETTINGS_ACTIONS.maxHrCancel
+    });
+    await flush();
+    expect(screen.openDialog).toBeNull();
+  });
+
+  it("drops a late save_max_hr answer that arrives after the dialog closed", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const pending = deferred<AthleteSettingsDto>();
+    const inner = createFixtureTransport("default");
+    setTransport((command, args) => {
+      if (command === "save_max_hr") return pending.promise;
+      return inner(command, args);
+    });
+    Settings.mount(root, { route: "settings", navigate: vi.fn() });
+    const screen = root.querySelector("sb-screen-settings") as ScreenSettings;
+    await flush();
+    click(cardAction(card(screen, "max-hr")));
+    await flush();
+    setInput(screen.querySelector<HTMLInputElement>(".sb-screen-settings__measured input"), "185");
+    click(dialogButton(screen, "primary"));
+    await flush();
+    // A second Save while busy is ignored.
+    emitAction(form(screen), { name: SETTINGS_ACTIONS.maxHrSave });
+    await flush();
+    click(dialogButton(screen, "secondary"));
+    await flush();
+    pending.resolve(measuredDto());
+    await flush();
+    expect(text(card(screen, "max-hr"), ".sb-settings-card__number")).toBe("Not set");
+  });
+});
+
+// ---- retention dialog + delete confirmation ---------------------------------
 
 interface RetentionHarness {
   root: HTMLElement;
@@ -854,17 +1140,10 @@ interface RetentionHarness {
   headers: Array<{ title: string; subtitle: string }>;
 }
 
-/**
- * Mount Settings over a transport whose retention state follows the store:
- * `retention_preview` counts the harness's eligible rides, `save_retention_policy`
- * stores the policy (so a re-mount reads it back) and `delete_expired_rides`
- * removes the policy's eligible rides from both lists.
- */
 function mountRetention(
   options: {
     wide?: boolean;
     policy?: RetentionPolicyDto;
-    rides?: string[];
     eligible?: Partial<Record<RetentionPolicyDto, string[]>>;
     failRead?: boolean;
     failRefresh?: string;
@@ -877,7 +1156,7 @@ function mountRetention(
     root: document.createElement("div"),
     screen: null as unknown as ScreenSettings,
     calls: [],
-    rides: [...(options.rides ?? ["ride-old-1", "ride-old-2", "ride-new-3"])],
+    rides: ["ride-old-1", "ride-old-2", "ride-new-3"],
     policy: options.policy ?? "keepForever",
     eligible: {
       keepForever: [],
@@ -891,28 +1170,33 @@ function mountRetention(
     policy,
     rideCount: state.eligible[policy].length
   });
-  const stateDto = (): RetentionStateDto => ({ policy: state.policy, preview: preview(state.policy) });
+  const stateDto = (): RetentionStateDto => ({
+    policy: state.policy,
+    preview: preview(state.policy)
+  });
   const inner = createFixtureTransport("default");
   let retentionReads = 0;
   const transport: Transport = (command, args) => {
     state.calls.push({ command, args });
     switch (command) {
       case "athlete_settings":
-        return Promise.resolve(structuredClone(freshDto()) as unknown as AthleteSettingsDto);
+        return Promise.resolve(structuredClone(measuredDto()) as unknown as AthleteSettingsDto);
       case "retention_state": {
         retentionReads += 1;
-        if (options.failRead === true) return Promise.reject({ message: "store locked", retryable: true });
+        if (options.failRead === true) {
+          return Promise.reject({ message: "store locked", retryable: true });
+        }
         if (options.failRefresh !== undefined && retentionReads >= 2) {
           return Promise.reject({ message: options.failRefresh, retryable: false });
         }
-        return Promise.resolve(structuredClone(stateDto()));
+        return Promise.resolve(structuredClone(stateDto()) as unknown as RetentionStateDto);
       }
       case "retention_preview": {
         if (options.failPreview !== undefined) {
           return Promise.reject({ message: options.failPreview, retryable: false });
         }
         const policy = (args?.policy ?? "keepForever") as RetentionPolicyDto;
-        return Promise.resolve(structuredClone(preview(policy)));
+        return Promise.resolve(structuredClone(preview(policy)) as unknown as RetentionPreviewDto);
       }
       case "save_retention_policy": {
         if (options.failSave !== undefined) {
@@ -920,7 +1204,7 @@ function mountRetention(
         }
         const policy = (args?.policy ?? "keepForever") as RetentionPolicyDto;
         state.policy = policy;
-        return Promise.resolve(structuredClone(stateDto()));
+        return Promise.resolve(structuredClone(stateDto()) as unknown as RetentionStateDto);
       }
       case "delete_expired_rides": {
         if (options.failDelete !== undefined) {
@@ -958,68 +1242,60 @@ function mountRetention(
   return state;
 }
 
-function policyRow(screen: ScreenSettings, policy: RetentionPolicyDto): HTMLButtonElement {
-  const row = screen.querySelector<HTMLButtonElement>(`.sb-screen-settings__policy-row[data-policy="${policy}"]`);
+function policyRow(policy: RetentionPolicyDto): HTMLButtonElement {
+  const row = document.querySelector<HTMLButtonElement>(
+    `.sb-screen-settings__policy-row[data-policy="${policy}"]`
+  );
   if (row === null) throw new Error(`policy row missing: ${policy}`);
   return row;
 }
 
-function dialogOf(screen: ScreenSettings): HTMLElement {
-  const card = screen.querySelector<HTMLElement>("sb-dialog-danger");
-  if (card === null) throw new Error("DialogDanger missing");
-  return card;
+function deleteDialogOf(screen: ScreenSettings): HTMLElement {
+  const cardElement = screen.querySelector<HTMLElement>("sb-dialog-danger");
+  if (cardElement === null) throw new Error("DialogDanger missing");
+  return cardElement;
 }
 
-describe("Settings retention formatting helpers (UI-31)", () => {
-  it("labels the three policies, the consequence, the dialog and the labels", () => {
-    expect(RETENTION_POLICIES).toEqual(["keepForever", "months12", "months6"]);
-    expect(retentionPolicyLabel("keepForever")).toBe("Keep raw forever");
-    expect(retentionPolicyLabel("months12")).toBe("12 months");
-    expect(retentionPolicyLabel("months6")).toBe("6 months");
-    expect(retentionPolicyCaption("keepForever")).toBe("The default. Nothing is ever deleted.");
-    expect(retentionPolicyCaption("months12")).toBe("");
-    expect(retentionPolicyCaption("months6")).toBe("");
-    expect(retentionConsequence("keepForever", 0)).toBe("0 rides · nothing to delete");
-    expect(retentionConsequence("months12", 2)).toBe("2 rides older than 12 months");
-    expect(retentionConsequence("months12", 1)).toBe("1 ride older than 12 months");
-    expect(retentionConsequence("months6", 1)).toBe("1 ride older than 6 months");
-    expect(retentionConsequence("months6", -3)).toBe("0 rides older than 6 months");
-    expect(retentionConsequence("months12", Number.NaN)).toBe("0 rides older than 12 months");
-    expect(retentionDialogTitle(0)).toBe("Delete 0 rides?");
-    expect(retentionDialogTitle(1)).toBe("Delete 1 ride?");
-    expect(retentionDialogTitle(30)).toBe("Delete 30 rides?");
-    expect(retentionDialogPrimary(1)).toBe("Delete 1 ride");
-    expect(retentionDialogPrimary(30)).toBe("Delete 30 rides");
-  });
-});
+async function openRetentionDialog(screen: ScreenSettings): Promise<void> {
+  click(cardAction(card(screen, "privacy")));
+  await flush();
+}
 
-describe("Settings retention block — policy, consequence and Apply (UI-31)", () => {
-  it("shows the fresh store: keepForever selected, 0 rides / nothing to delete and a disabled delete action", async () => {
+describe("Retention dialog", () => {
+  it("shows the stored policy, the consequence line and the disabled delete action", async () => {
     const mounted = mountRetention();
     await flush();
     const screen = mounted.screen;
+    await openRetentionDialog(screen);
 
-    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__privacy")?.hidden).toBe(false);
-    expect(text(screen, ".sb-screen-settings__privacy sb-section-label")).toBe("Privacy & data");
-    expect(text(screen, ".sb-screen-settings__retention-title")).toBe("Retention");
+    expect(screen.openDialog).toBe("retention");
+    expect(shells(screen)).toHaveLength(1);
+    const dialog = form(screen);
+    expect(dialog.querySelector(".sb-dialog-form__title")?.textContent).toBe("Retention");
+    expect(dialogButton(screen, "primary").getAttribute("label")).toBe("Apply");
+    expect(dialogButton(screen, "secondary").getAttribute("label")).toBe("Cancel");
 
-    const group = screen.querySelector(".sb-screen-settings__policy-group");
+    const group = dialog.querySelector(".sb-screen-settings__policy-group");
     expect(group?.getAttribute("role")).toBe("radiogroup");
     expect(group?.getAttribute("aria-label")).toBe("Retention policy");
-    const rows = [...screen.querySelectorAll<HTMLButtonElement>(".sb-screen-settings__policy-row")];
+    const rows = [...dialog.querySelectorAll<HTMLButtonElement>(".sb-screen-settings__policy-row")];
     expect(rows.map((row) => row.getAttribute("data-policy"))).toEqual([
       "keepForever",
       "months12",
       "months6"
     ]);
     expect(rows.map((row) => row.getAttribute("role"))).toEqual(["radio", "radio", "radio"]);
-    expect(rows.map((row) => row.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
-    expect(rows.map((row) => row.querySelector(".sb-screen-settings__policy-label")?.textContent)).toEqual([
-      "Keep raw forever",
-      "12 months",
-      "6 months"
+    expect(rows.map((row) => row.getAttribute("aria-checked"))).toEqual([
+      "true",
+      "false",
+      "false"
     ]);
-    const captions = [...screen.querySelectorAll<HTMLElement>(".sb-screen-settings__policy-caption")];
+    expect(
+      rows.map((row) => row.querySelector(".sb-screen-settings__policy-label")?.textContent)
+    ).toEqual(["Keep raw forever", "12 months", "6 months"]);
+    const captions = [
+      ...dialog.querySelectorAll<HTMLElement>(".sb-screen-settings__policy-caption")
+    ];
     expect(captions.map((caption) => caption.textContent)).toEqual([
       "The default. Nothing is ever deleted.",
       "",
@@ -1028,222 +1304,334 @@ describe("Settings retention block — policy, consequence and Apply (UI-31)", (
     expect(captions.map((caption) => caption.hidden)).toEqual([false, true, true]);
 
     expect(text(screen, ".sb-screen-settings__consequence")).toBe("0 rides · nothing to delete");
-    expect(screen.querySelector(".sb-screen-settings__consequence")?.getAttribute("data-count")).toBe("0");
-    expect(text(screen, ".sb-screen-settings__retention-rule")).toBe(
-      "Nothing is deleted automatically."
-    );
-
-    const apply = screen.querySelector("sb-button-primary");
-    expect(apply?.getAttribute("label")).toBe("Apply retention");
-    expect(apply?.hasAttribute("disabled")).toBe(false);
-    const del = screen.querySelector(".sb-screen-settings__delete-old");
+    expect(text(screen, ".sb-screen-settings__hint")).toBe("Nothing is deleted automatically.");
+    const del = dialog.querySelector<HTMLElement>(".sb-screen-settings__delete-old");
     expect(del?.getAttribute("label")).toBe("Delete old rides…");
-    expect(del?.hasAttribute("disabled")).toBe(true);
     expect(del?.getAttribute("aria-disabled")).toBe("true");
-
-    expect(mounted.calls.filter((call) => call.command === "retention_state")).toHaveLength(1);
+    expect(document.activeElement).toBe(policyRow("keepForever"));
   });
 
-  it("picking 12 months and 6 months re-queries the preview count; picking the stored policy restores it", async () => {
+  it("requeries the preview when a policy is picked and restores the stored preview", async () => {
     const mounted = mountRetention();
     await flush();
     const screen = mounted.screen;
+    await openRetentionDialog(screen);
 
-    click(policyRow(screen, "months12"));
+    // Clicking the already selected policy is a no-op.
+    click(policyRow("keepForever"));
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "retention_preview")).toHaveLength(0);
+
+    click(policyRow("months12"));
     await flush();
     expect(
       mounted.calls.filter((call) => call.command === "retention_preview").map((call) => call.args)
     ).toEqual([{ policy: "months12" }]);
-    expect(policyRow(screen, "months12").getAttribute("aria-checked")).toBe("true");
-    expect(policyRow(screen, "keepForever").getAttribute("aria-checked")).toBe("false");
+    expect(policyRow("months12").getAttribute("aria-checked")).toBe("true");
+    expect(policyRow("keepForever").getAttribute("aria-checked")).toBe("false");
     expect(text(screen, ".sb-screen-settings__consequence")).toBe("2 rides older than 12 months");
-    expect(screen.querySelector(".sb-screen-settings__delete-old")?.hasAttribute("disabled")).toBe(false);
-
-    click(policyRow(screen, "months6"));
-    await flush();
     expect(
-      mounted.calls.filter((call) => call.command === "retention_preview").map((call) => call.args)
-    ).toEqual([{ policy: "months12" }, { policy: "months6" }]);
+      screen
+        .querySelector<HTMLElement>(".sb-screen-settings__delete-old")
+        ?.getAttribute("aria-disabled")
+    ).not.toBe("true");
+
+    click(policyRow("months6"));
+    await flush();
     expect(text(screen, ".sb-screen-settings__consequence")).toBe("1 ride older than 6 months");
 
-    // Picking the stored keepForever again needs no new preview read.
-    click(policyRow(screen, "keepForever"));
+    // Back to the stored policy: the stored preview is reused, no new read.
+    click(policyRow("keepForever"));
     await flush();
     expect(mounted.calls.filter((call) => call.command === "retention_preview")).toHaveLength(2);
     expect(text(screen, ".sb-screen-settings__consequence")).toBe("0 rides · nothing to delete");
-    expect(screen.querySelector(".sb-screen-settings__delete-old")?.hasAttribute("disabled")).toBe(true);
-  });
-
-  it("Apply retention persists the policy and the stored value survives a re-open", async () => {
-    const first = mountRetention();
-    await flush();
-    click(policyRow(first.screen, "months12"));
-    await flush();
-    click(first.screen.querySelector("sb-button-primary"));
-    await flush();
-
-    const saves = first.calls.filter((call) => call.command === "save_retention_policy");
-    expect(saves).toHaveLength(1);
-    expect(saves[0]?.args).toEqual({ policy: "months12" });
-    expect(first.screen.selectedPolicy).toBe("months12");
-    expect(first.screen.retention?.policy).toBe("months12");
-
-    // Re-open: the same transport answers retention_state with months12.
-    Settings.unmount();
-    const second = mountRetention({ policy: first.policy });
-    await flush();
-    expect(policyRow(second.screen, "months12").getAttribute("aria-checked")).toBe("true");
-    expect(text(second.screen, ".sb-screen-settings__consequence")).toBe("2 rides older than 12 months");
-  });
-
-  it("shows a failed Apply inline and keeps the selected policy", async () => {
-    const mounted = mountRetention({ failSave: "disk full" });
-    await flush();
-    click(policyRow(mounted.screen, "months12"));
-    await flush();
-    click(mounted.screen.querySelector("sb-button-primary"));
-    await flush();
-
-    expect(mounted.screen.retentionError).toBe("Could not save the retention policy (disk full)");
-    expect(text(mounted.screen, ".sb-screen-settings__retention-error")).toBe(
-      "Could not save the retention policy (disk full)"
-    );
-    expect(policyRow(mounted.screen, "months12").getAttribute("aria-checked")).toBe("true");
-    expect(mounted.policy).toBe("keepForever");
   });
 
   it("shows a failed preview inline and keeps the delete action disabled", async () => {
     const mounted = mountRetention({ failPreview: "clock missing" });
     await flush();
-    click(policyRow(mounted.screen, "months12"));
-    await flush();
-
-    expect(mounted.screen.retentionError).toBe("Could not count the old rides (clock missing)");
-    expect(mounted.screen.preview).toBeNull();
-    expect(mounted.screen.querySelector(".sb-screen-settings__delete-old")?.hasAttribute("disabled")).toBe(
-      true
-    );
-  });
-
-  it("a failed read of the stored retention shows the screen error state", async () => {
-    const mounted = mountRetention({ failRead: true });
-    await flush();
-    expect(mounted.screen.error?.message).toBe("store locked");
-    expect(mounted.screen.querySelector<HTMLElement>(".sb-screen-settings__body")?.hidden).toBe(true);
-  });
-
-  it("renders the same retention block on the wide composition", async () => {
-    const mounted = mountRetention({ wide: true });
-    await flush();
     const screen = mounted.screen;
-    expect(screen.getAttribute("data-layout")).toBe("wide");
-    expect(text(screen, ".sb-screen-settings__privacy sb-section-label")).toBe("Privacy & data");
-    expect(text(screen, ".sb-screen-settings__consequence")).toBe("0 rides · nothing to delete");
-    click(policyRow(screen, "months12"));
+    await openRetentionDialog(screen);
+    click(policyRow("months12"));
     await flush();
-    expect(text(screen, ".sb-screen-settings__consequence")).toBe("2 rides older than 12 months");
-    expect(mounted.headers.at(-1)?.title).toBe("Settings");
-  });
-});
 
-describe("Settings delete-old-rides confirmation (UI-31)", () => {
-  it("opens DialogDanger with the count and the requirement line; no export or zip control exists", async () => {
+    expect(screen.retentionError).toBe("Could not count the old rides (clock missing)");
+    expect(text(screen, ".sb-screen-settings__error-text")).toBe(
+      "Could not count the old rides (clock missing)"
+    );
+    expect(screen.preview).toBeNull();
+    expect(
+      screen
+        .querySelector<HTMLElement>(".sb-screen-settings__delete-old")
+        ?.getAttribute("aria-disabled")
+    ).toBe("true");
+  });
+
+  it("drops a stale preview answer and ignores an answer for a policy no longer selected", async () => {
+    const root = document.createElement("div");
+    document.body.append(root);
+    const first = deferred<RetentionPreviewDto>();
+    const inner = createFixtureTransport("default");
+    setTransport((command, args) => {
+      if (command === "athlete_settings") return Promise.resolve(measuredDto());
+      if (command === "retention_state") {
+        return Promise.resolve({
+          policy: "keepForever",
+          preview: { policy: "keepForever", rideCount: 0 }
+        });
+      }
+      if (command === "retention_preview") {
+        if (args?.policy === "months12") return first.promise;
+        return Promise.resolve({ policy: "months6", rideCount: 1 });
+      }
+      return inner(command, args);
+    });
+    Settings.mount(root, { route: "settings", navigate: vi.fn() });
+    const screen = root.querySelector("sb-screen-settings") as ScreenSettings;
+    await flush();
+    await openRetentionDialog(screen);
+    click(policyRow("months12"));
+    await flush();
+    click(policyRow("months6"));
+    await flush();
+    expect(text(screen, ".sb-screen-settings__consequence")).toBe("1 ride older than 6 months");
+
+    // The late months12 answer is stale and dropped.
+    first.resolve({ policy: "months12", rideCount: 9 });
+    await flush();
+    expect(text(screen, ".sb-screen-settings__consequence")).toBe("1 ride older than 6 months");
+  });
+
+  it("Apply persists the policy, closes the dialog and re-renders the card", async () => {
     const mounted = mountRetention();
     await flush();
     const screen = mounted.screen;
-    click(policyRow(screen, "months12"));
+    await openRetentionDialog(screen);
+    click(policyRow("months12"));
+    await flush();
+    click(dialogButton(screen, "primary"));
+    await flush();
+
+    const saves = mounted.calls.filter((call) => call.command === "save_retention_policy");
+    expect(saves.map((call) => call.args)).toEqual([{ policy: "months12" }]);
+    expect(screen.openDialog).toBeNull();
+    expect(screen.selectedPolicy).toBe("months12");
+    expect(screen.retention?.policy).toBe("months12");
+    expect(text(card(screen, "privacy"), ".sb-settings-card__number")).toBe(
+      "Retention · 12 months"
+    );
+    expect(document.activeElement).toBe(cardAction(card(screen, "privacy")));
+
+    // An Apply action while no dialog is open is ignored.
+    emitAction(screen.querySelector(".sb-screen-settings__sections"), {
+      name: SETTINGS_ACTIONS.retentionApply
+    });
+    await flush();
+    expect(mounted.calls.filter((call) => call.command === "save_retention_policy")).toHaveLength(
+      1
+    );
+  });
+
+  it("shows a failed Apply inline, keeps the dialog open and keeps the selected policy", async () => {
+    const mounted = mountRetention({ failSave: "disk full" });
+    await flush();
+    const screen = mounted.screen;
+    await openRetentionDialog(screen);
+    click(policyRow("months12"));
+    await flush();
+    click(dialogButton(screen, "primary"));
+    await flush();
+
+    expect(screen.openDialog).toBe("retention");
+    expect(screen.retentionError).toBe("Could not save the retention policy (disk full)");
+    expect(text(screen, ".sb-screen-settings__error-text")).toBe(
+      "Could not save the retention policy (disk full)"
+    );
+    expect(policyRow("months12").getAttribute("aria-checked")).toBe("true");
+    expect(mounted.policy).toBe("keepForever");
+    expect(text(card(screen, "privacy"), ".sb-settings-card__number")).toBe(
+      "Retention · Keep raw forever"
+    );
+  });
+
+  it("Cancel and Escape close the dialog without saving and reset the selection", async () => {
+    const mounted = mountRetention();
+    await flush();
+    const screen = mounted.screen;
+
+    await openRetentionDialog(screen);
+    click(policyRow("months12"));
+    await flush();
+    click(dialogButton(screen, "secondary"));
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    expect(shells(screen)).toHaveLength(0);
+    expect(screen.selectedPolicy).toBe("keepForever");
+    expect(text(card(screen, "privacy"), ".sb-settings-card__number")).toBe(
+      "Retention · Keep raw forever"
+    );
+    expect(mounted.calls.filter((call) => call.command === "save_retention_policy")).toHaveLength(
+      0
+    );
+
+    await openRetentionDialog(screen);
+    press(policyRow("keepForever"), "Escape");
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    expect(mounted.calls.filter((call) => call.command === "save_retention_policy")).toHaveLength(
+      0
+    );
+    expect(document.activeElement).toBe(cardAction(card(screen, "privacy")));
+  });
+
+  it("scrim dismiss closes the retention dialog and a failed read shows the error state", async () => {
+    const mounted = mountRetention();
+    await flush();
+    const screen = mounted.screen;
+    await openRetentionDialog(screen);
+    emitAction(screen.querySelector("sb-dialog-shell"), {
+      name: SETTINGS_ACTIONS.retentionCancel
+    });
+    await flush();
+    expect(screen.openDialog).toBeNull();
+
+    // A cancel while no dialog is open is ignored.
+    emitAction(screen.querySelector(".sb-screen-settings__sections"), {
+      name: SETTINGS_ACTIONS.retentionCancel
+    });
+    await flush();
+    expect(screen.openDialog).toBeNull();
+
+    Settings.unmount();
+    const failed = mountRetention({ failRead: true });
+    await flush();
+    expect(failed.screen.error?.message).toBe("store locked");
+    expect(failed.screen.querySelector<HTMLElement>(".sb-screen-settings__body")?.hidden).toBe(
+      true
+    );
+  });
+});
+
+describe("Retention dialog — delete old rides confirmation", () => {
+  it("opens DialogDanger inside the retention dialog with the count and the requirement line", async () => {
+    const mounted = mountRetention();
+    await flush();
+    const screen = mounted.screen;
+    await openRetentionDialog(screen);
+    click(policyRow("months12"));
     await flush();
     click(screen.querySelector(".sb-screen-settings__delete-old"));
     await flush();
 
     expect(screen.deleteDialogOpen).toBe(true);
-    const dialog = dialogOf(screen);
+    expect(shells(screen)).toHaveLength(2);
+    const dialog = deleteDialogOf(screen);
     expect(dialog.querySelector(".sb-dialog-danger__title")?.textContent).toBe("Delete 2 rides?");
     expect(dialog.querySelector(".sb-dialog-danger__body")?.textContent).toBe(
       "export in the ride detail first"
     );
-    const secondary = dialog.querySelector("sb-button-secondary");
-    const primary = dialog.querySelector("sb-button-primary");
-    expect(secondary?.getAttribute("label")).toBe("Cancel");
-    expect(primary?.getAttribute("label")).toBe("Delete 2 rides");
-    // Only the two actions exist: nothing exports, zips or shows a folder.
+    expect(dialog.querySelector("sb-button-secondary")?.getAttribute("label")).toBe("Cancel");
+    expect(dialog.querySelector("sb-button-primary")?.getAttribute("label")).toBe("Delete 2 rides");
     const controls = [...dialog.querySelectorAll("sb-button-primary, sb-button-secondary, button")];
-    expect(controls.map((control) => control.getAttribute("label") ?? control.textContent)).toEqual([
-      "Cancel",
-      "Delete 2 rides"
-    ]);
+    expect(controls.map((control) => control.getAttribute("label") ?? control.textContent)).toEqual(
+      ["Cancel", "Delete 2 rides"]
+    );
     expect((dialog.textContent ?? "").toLowerCase()).not.toContain("zip");
-    expect((dialog.textContent ?? "").toLowerCase()).not.toContain("export,");
   });
 
-  it("Cancel closes the confirmation without calling delete_expired_rides", async () => {
+  it("Cancel and Escape close only the confirmation; focus returns to Delete old rides…", async () => {
     const mounted = mountRetention();
     await flush();
     const screen = mounted.screen;
-    click(policyRow(screen, "months12"));
+    await openRetentionDialog(screen);
+    click(policyRow("months12"));
     await flush();
     click(screen.querySelector(".sb-screen-settings__delete-old"));
     await flush();
-    click(dialogOf(screen).querySelector("sb-button-secondary"));
+    click(deleteDialogOf(screen).querySelector("sb-button-secondary"));
     await flush();
-
     expect(screen.deleteDialogOpen).toBe(false);
+    expect(screen.openDialog).toBe("retention");
     expect(screen.querySelector("sb-dialog-danger")).toBeNull();
     expect(mounted.calls.filter((call) => call.command === "delete_expired_rides")).toHaveLength(0);
+    expect(document.activeElement).toBe(screen.querySelector(".sb-screen-settings__delete-old"));
+
+    click(screen.querySelector(".sb-screen-settings__delete-old"));
+    await flush();
+    press(deleteDialogOf(screen), "Escape");
+    await flush();
+    expect(screen.deleteDialogOpen).toBe(false);
+    expect(screen.openDialog).toBe("retention");
     expect(mounted.calls.filter((call) => call.command === "delete_ride")).toHaveLength(0);
+
+    // A second cancel while the confirmation is closed is ignored.
+    emitAction(screen.querySelector(".sb-screen-settings__sections"), {
+      name: SETTINGS_ACTIONS.deleteCancel
+    });
+    await flush();
+    expect(screen.openDialog).toBe("retention");
   });
 
-  it("confirm deletes the store's eligible set for the selected policy and refreshes the count", async () => {
+  it("confirm deletes the store's eligible set, refreshes the state and keeps the dialog open", async () => {
     const mounted = mountRetention();
     await flush();
     const screen = mounted.screen;
-    click(policyRow(screen, "months12"));
+    await openRetentionDialog(screen);
+    click(policyRow("months12"));
     await flush();
     click(screen.querySelector(".sb-screen-settings__delete-old"));
     await flush();
-    click(dialogOf(screen).querySelector("sb-button-primary"));
+    // A second confirm action while busy is ignored.
+    emitAction(deleteDialogOf(screen), { name: SETTINGS_ACTIONS.deleteConfirm });
+    click(deleteDialogOf(screen).querySelector("sb-button-primary"));
     await flush();
 
     const bulk = mounted.calls.filter((call) => call.command === "delete_expired_rides");
     expect(bulk.map((call) => call.args)).toEqual([{ policy: "months12", confirmed: true }]);
-    // The UI names the policy only: no ride_history guess and no per-ride calls.
     expect(mounted.calls.filter((call) => call.command === "ride_history")).toHaveLength(0);
     expect(mounted.calls.filter((call) => call.command === "delete_ride")).toHaveLength(0);
     expect(screen.deleteDialogOpen).toBe(false);
     expect(screen.querySelector("sb-dialog-danger")).toBeNull();
-    // The eligible rides are gone from the store; the newer ride stays.
+    expect(screen.openDialog).toBe("retention");
     expect(mounted.rides).toEqual(["ride-new-3"]);
     expect(mounted.eligible.months12).toEqual([]);
-    // History re-read reflects the deletion, and the state was refreshed.
-    expect(mounted.calls.filter((call) => call.command === "retention_state").length).toBeGreaterThanOrEqual(2);
+    expect(
+      mounted.calls.filter((call) => call.command === "retention_state").length
+    ).toBeGreaterThanOrEqual(2);
     expect(screen.selectedPolicy).toBe("keepForever");
     expect(text(screen, ".sb-screen-settings__consequence")).toBe("0 rides · nothing to delete");
-    expect(screen.querySelector(".sb-screen-settings__delete-old")?.hasAttribute("disabled")).toBe(true);
+    expect(
+      screen
+        .querySelector<HTMLElement>(".sb-screen-settings__delete-old")
+        ?.getAttribute("aria-disabled")
+    ).toBe("true");
   });
 
   it("names a single old ride in the singular", async () => {
     const mounted = mountRetention();
     await flush();
     const screen = mounted.screen;
-    click(policyRow(screen, "months6"));
+    await openRetentionDialog(screen);
+    click(policyRow("months6"));
     await flush();
     expect(text(screen, ".sb-screen-settings__consequence")).toBe("1 ride older than 6 months");
     click(screen.querySelector(".sb-screen-settings__delete-old"));
     await flush();
-    const dialog = dialogOf(screen);
+    const dialog = deleteDialogOf(screen);
     expect(dialog.querySelector(".sb-dialog-danger__title")?.textContent).toBe("Delete 1 ride?");
     expect(dialog.querySelector("sb-button-primary")?.getAttribute("label")).toBe("Delete 1 ride");
   });
 
-  it("keeps the dialog open with the core message when delete_expired_rides refuses", async () => {
+  it("keeps the confirmation open with the core message when delete_expired_rides refuses", async () => {
     const mounted = mountRetention({ failDelete: "ride is busy" });
     await flush();
     const screen = mounted.screen;
-    click(policyRow(screen, "months12"));
+    await openRetentionDialog(screen);
+    click(policyRow("months12"));
     await flush();
     click(screen.querySelector(".sb-screen-settings__delete-old"));
     await flush();
-    click(dialogOf(screen).querySelector("sb-button-primary"));
+    click(deleteDialogOf(screen).querySelector("sb-button-primary"));
     await flush();
 
     expect(screen.deleteDialogOpen).toBe(true);
@@ -1258,37 +1646,233 @@ describe("Settings delete-old-rides confirmation (UI-31)", () => {
     const mounted = mountRetention({ failRefresh: "store busy" });
     await flush();
     const screen = mounted.screen;
-    click(policyRow(screen, "months12"));
+    await openRetentionDialog(screen);
+    click(policyRow("months12"));
     await flush();
     click(screen.querySelector(".sb-screen-settings__delete-old"));
     await flush();
-    click(dialogOf(screen).querySelector("sb-button-primary"));
+    click(deleteDialogOf(screen).querySelector("sb-button-primary"));
     await flush();
 
-    // The rides were deleted and the dialog closed; the failed re-read is inline.
     expect(mounted.rides).toEqual(["ride-new-3"]);
     expect(screen.deleteDialogOpen).toBe(false);
     expect(screen.querySelector("sb-dialog-danger")).toBeNull();
     expect(screen.retentionError).toBe("Could not count the old rides (store busy)");
-    expect(text(screen, ".sb-screen-settings__retention-error")).toBe(
+    expect(text(screen, ".sb-screen-settings__error-text")).toBe(
       "Could not count the old rides (store busy)"
     );
   });
 
-  it("dismissing the scrim closes the confirmation without deleting", async () => {
+  it("dismissing the scrim of the confirmation closes it without deleting", async () => {
     const mounted = mountRetention();
     await flush();
     const screen = mounted.screen;
-    click(policyRow(screen, "months12"));
+    await openRetentionDialog(screen);
+    click(policyRow("months12"));
     await flush();
     click(screen.querySelector(".sb-screen-settings__delete-old"));
     await flush();
-    const shell = screen.querySelector("sb-dialog-shell");
-    expect(shell).not.toBeNull();
-    shell?.dispatchEvent(new CustomEvent("sb-action", { bubbles: true, detail: { name: SETTINGS_ACTIONS.deleteCancel } }));
+    const deleteShell = screen.querySelector(".sb-screen-settings__delete-shell");
+    emitAction(deleteShell, { name: SETTINGS_ACTIONS.deleteCancel });
+    await flush();
+    expect(screen.deleteDialogOpen).toBe(false);
+    expect(screen.openDialog).toBe("retention");
+    expect(mounted.calls.filter((call) => call.command === "delete_expired_rides")).toHaveLength(0);
+  });
+
+  it("opens from the card with the stored 12-months policy on the wide composition", async () => {
+    const mounted = mountRetention({ wide: true, policy: "months12" });
+    await flush();
+    const screen = mounted.screen;
+    expect(screen.getAttribute("data-layout")).toBe("wide");
+    expect(text(card(screen, "privacy"), ".sb-settings-card__number")).toBe(
+      "Retention · 12 months"
+    );
+    await openRetentionDialog(screen);
+    expect(policyRow("months12").getAttribute("aria-checked")).toBe("true");
+    expect(text(screen, ".sb-screen-settings__consequence")).toBe("2 rides older than 12 months");
+    expect(mounted.headers.at(-1)?.title).toBe("Settings");
+  });
+});
+
+describe("Dialog focus trap and Esc", () => {
+  it("cycles Tab and Shift+Tab inside the open dialog and ignores other keys", async () => {
+    const mounted = mountScreen();
+    await flush();
+    const screen = mounted.screen;
+    click(cardAction(card(screen, "ftp")));
     await flush();
 
-    expect(screen.deleteDialogOpen).toBe(false);
-    expect(mounted.calls.filter((call) => call.command === "delete_expired_rides")).toHaveLength(0);
+    const dialog = form(screen);
+    const focusable = [
+      ...dialog.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+    ].filter((element) => element.closest("[hidden]") === null);
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (first === undefined || last === undefined) throw new Error("focusables missing");
+
+    // A non-Tab key is left alone.
+    press(first, "a");
+    expect(document.activeElement).toBe(ftpInputOf(screen));
+
+    // Tab from the last focusable wraps to the first.
+    last.focus();
+    press(last, "Tab");
+    expect(document.activeElement).toBe(first);
+
+    // Shift+Tab from the first wraps to the last.
+    first.focus();
+    press(first, "Tab", true);
+    expect(document.activeElement).toBe(last);
+
+    // Tab from outside the card jumps to the first control.
+    cardAction(card(screen, "ftp")).focus();
+    press(screen, "Tab");
+    expect(document.activeElement).toBe(first);
+
+    // Shift+Tab from outside the card jumps to the last control.
+    cardAction(card(screen, "ftp")).focus();
+    press(screen, "Tab", true);
+    expect(document.activeElement).toBe(last);
+
+    // A Tab in the middle of the trap is not prevented.
+    const middle = focusable[1];
+    if (middle === undefined) throw new Error("middle focusable missing");
+    middle.focus();
+    const event = new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true });
+    middle.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(document.activeElement).toBe(middle);
+
+    // Escape closes the open dialog (and with no dialog open is a no-op).
+    press(middle, "Escape");
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    press(screen, "Escape");
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
+  });
+});
+
+describe("Settings read error and lifecycle", () => {
+  it("renders the error state with Retry and re-reads on the retry action", async () => {
+    const mounted = mountScreen({ failRead: true });
+    await flush();
+    const screen = mounted.screen;
+
+    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__body")?.hidden).toBe(true);
+    const errorView = screen.querySelector(".sb-screen-settings__error");
+    expect(errorView?.querySelector(".sb-empty-state__title")?.textContent).toBe(
+      t("app.error.title")
+    );
+    const retry = errorView?.querySelector<HTMLButtonElement>(".sb-empty-state__action");
+    expect(retry?.textContent).toBe(t("app.error.retry"));
+
+    const reads = mounted.calls.filter((call) => call.command === "athlete_settings");
+    expect(reads).toHaveLength(1);
+    setTransport((command, args) => {
+      if (command === "athlete_settings") return Promise.resolve(freshDto());
+      return createFixtureTransport("default")(command, args);
+    });
+    click(retry);
+    await flush();
+
+    expect(screen.error).toBeNull();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__body")?.hidden).toBe(false);
+    expect(text(card(screen, "max-hr"), ".sb-settings-card__number")).toBe("Not set");
+  });
+
+  it("accepts a DTO through update() and drops an answer after unmount()", async () => {
+    let answer: ((dto: AthleteSettingsDto) => void) | null = null;
+    setTransport((command) => {
+      if (command === "athlete_settings") {
+        return new Promise<AthleteSettingsDto>((resolve) => {
+          answer = resolve;
+        });
+      }
+      return createFixtureTransport("default")(command, undefined);
+    });
+
+    const root = document.createElement("div");
+    document.body.append(root);
+    Settings.mount(root, { route: "settings", navigate: vi.fn() });
+    const screen = root.querySelector("sb-screen-settings") as ScreenSettings;
+    await flush();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-settings__body")?.hidden).toBe(true);
+
+    Settings.update(measuredDto());
+    await flush();
+    expect(text(card(screen, "max-hr"), ".sb-settings-card__number")).toBe("185");
+    expect(screen.querySelectorAll("sb-hr-zone-row")).toHaveLength(5);
+
+    // A fresh read through the dto setter closes any open dialog.
+    click(cardAction(card(screen, "ftp")));
+    await flush();
+    expect(screen.openDialog).toBe("ftp");
+    screen.dto = measuredDto();
+    await flush();
+    expect(screen.openDialog).toBeNull();
+    expect(shells(screen)).toHaveLength(0);
+
+    Settings.unmount();
+    (answer as unknown as (dto: AthleteSettingsDto) => void)?.(freshDto());
+    await flush();
+    expect(screen.dto?.maxHrBpm).toBe(185);
+
+    // update() with no active screen and with a non-object is a no-op.
+    Settings.update(measuredDto());
+    Settings.update(null);
+  });
+
+  it("ignores the open actions before the reads answered, and unknown / broken actions", async () => {
+    const mounted = mountScreen({ pendingReads: true });
+    await flush();
+    const screen = mounted.screen;
+    expect(screen.dto).toBeNull();
+    const inner = screen.querySelector(".sb-screen-settings__sections");
+
+    for (const name of [
+      SETTINGS_ACTIONS.editFtp,
+      SETTINGS_ACTIONS.editMaxHr,
+      SETTINGS_ACTIONS.editRetention
+    ]) {
+      emitAction(inner, { name });
+      await flush();
+      expect(screen.openDialog).toBeNull();
+    }
+    // Actions with no detail, a non-object detail or an unknown name are ignored.
+    inner?.dispatchEvent(new CustomEvent("sb-action", { bubbles: true }));
+    inner?.dispatchEvent(new CustomEvent("sb-action", { bubbles: true, detail: "nope" }));
+    emitAction(inner, { name: "unknownAction" });
+    await flush();
+    expect(screen.openDialog).toBeNull();
+  });
+
+  it("emits no routed sb-action of its own (back travels to the shell untouched)", async () => {
+    const mounted = mountScreen({ store: measuredDto() });
+    await flush();
+    const own: Array<Record<string, unknown>> = [];
+    mounted.root.addEventListener("sb-action", (event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (detail !== null && typeof detail === "object" && event.target === mounted.screen) {
+        own.push({ ...detail });
+      }
+    });
+    click(mounted.screen.querySelector(".sb-screen-header-phone__back"));
+    await flush();
+    expect(own).toEqual([]);
+  });
+
+  it("ignores clicks that are not on a retention policy row", async () => {
+    const mounted = mountRetention();
+    await flush();
+    const screen = mounted.screen;
+    await openRetentionDialog(screen);
+    click(form(screen));
+    await flush();
+    expect(screen.selectedPolicy).toBe("keepForever");
   });
 });

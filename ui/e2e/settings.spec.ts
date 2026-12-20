@@ -1,22 +1,27 @@
-// UI-30 — Settings (athlete block, max HR and heart-rate zones) in the
-// browser harness (PW-01, Q28 = a, Q35 = b, ANA-12, DSN-08, NFR-63).
+// v0.1.6 Settings — read-only cards of one height + dialogs (FTP, Max HR,
+// Retention) in the browser harness (PW-01, Q28 = a, Q35 = b, ANA-12, DSN-08,
+// DATA-09, NFR-63).
 //
 // Runs over the BUILT ui/dist through the `?route=settings&fixture=default`
 // harness (the fixture store is a fresh one: `maxHrBpm: null`, no bands):
-//   - compact at 390 px: the athlete block (the edit-in-place FTP value with
-//     the `defaults to 200 W` label, the boundary caption, the scale and
-//     control mode read-outs), `not set` max HR, no band row and the enabled
-//     `Estimate from age` action; no v0.4 settings row exists; the version
-//     line closes the screen;
-//   - typing 185 and pressing Save calls `save_max_hr` (the fixture answer)
-//     and re-renders `185 bpm · measured` with the five neutral band rows;
-//   - estimating from age 34 calls `estimate_max_hr` and shows `estimated`
-//     with the ±10–12 bpm note;
-//   - wide at 1200 / 1440 / 1920 px: the L07 block inside the LaptopShell —
-//     the same edit-in-place FTP value, the boundary caption and the five-row
-//     ZONE / % MAX HR / BPM table — and the same stored value on both
-//     compositions;
-//   - the three NFR-63 conditions hold at every checked width.
+//   - compact at 390 px: the four read-only cards of one template — FTP
+//     (`200 W`, `defaults to 200 W`, `Edit`), Max heart rate (`Not set`,
+//     muted, `Edit`), Heart-rate zones (`Set max heart rate first`, no band),
+//     Privacy & data (`Retention · Keep raw forever`, `Change…`); no Scale row
+//     and no control-mode row; the version line closes the screen;
+//   - wide at 1440 px: the cards share ONE height per row (grid-auto-rows: 1fr
+//     / align-items: stretch), FTP and Max HR sit side by side, the zones card
+//     spans the full 1152 column;
+//   - the FTP dialog: number field + −/+ stepper, inline validation, Save
+//     through save_settings re-rendering the card, Cancel / Escape close;
+//   - the Max-HR dialog: Measured (save_max_hr -> 185 bpm measured + five
+//     bands) and Estimate from age (estimate_max_hr -> 186 bpm estimated with
+//     the ±10–12 bpm note);
+//   - the Retention dialog: radiogroup + retention_preview consequence, the
+//     nested Delete old rides? DialogDanger confirmation, Apply persisting the
+//     policy across a re-open;
+//   - the three NFR-63 conditions hold at every checked width, with and
+//     without a dialog open.
 //
 // The six-width NFR-63 gate for this route also runs in e2e/smoke.spec.ts.
 // The harness sits outside ui/src, so the token lint does not scan it — it
@@ -32,54 +37,76 @@ const VIEWPORT_HEIGHT = 900;
 async function openSettings(page: Page, width: number): Promise<void> {
   await page.setViewportSize({ width, height: VIEWPORT_HEIGHT });
   await page.goto("/?route=settings&fixture=default");
-  await expect(page.locator(".sb-screen-settings__athlete")).toBeVisible();
+  await expect(page.locator(".sb-screen-settings__ftp")).toBeVisible();
 }
 
-async function saveMeasured(page: Page, bpm: string): Promise<void> {
-  const inputs = page.locator(".sb-screen-settings__input");
-  await inputs.first().fill(bpm);
-  await page.locator(".sb-screen-settings__entry-action").first().click();
+function dialogForm(page: Page, shellClass: string) {
+  return page.locator(`sb-dialog-shell.${shellClass} sb-dialog-form`);
 }
 
-test("the compact Settings shows the fresh store: no max HR, no band row, Estimate from age enabled", async ({
+test("the compact Settings shows the four read-only cards: no inline edit, no Scale row", async ({
   page
 }) => {
   await openSettings(page, 390);
 
   await expect(page.locator("sb-screen-header-phone h1")).toHaveText("Settings");
-  const athlete = page.locator(".sb-screen-settings__athlete");
-  await expect(athlete.locator("sb-section-label")).toHaveText("Athlete");
-  await expect(athlete.locator(".sb-screen-settings__ftp-label")).toHaveText(
-    "FTP · defaults to 200 W"
-  );
-  await expect(athlete.locator(".sb-screen-settings__ftp-value")).toHaveText("200 W");
-  await expect(athlete.locator(".sb-screen-settings__ftp-bounds")).toHaveText("150 – 300 W");
-  await expect(athlete.locator("sb-stepper")).toHaveCount(0);
-  await expect(page.locator(".sb-screen-settings__boundary")).toHaveText(
-    "Applies from the next segment boundary"
-  );
-  await expect(page.locator(".sb-screen-settings__scale .sb-pref-row__value")).toHaveText(
-    "100 % · effective FTP 200 W"
-  );
-  await expect(page.locator(".sb-screen-settings__mode .sb-pref-row__value")).toHaveText("ERG");
+  const cards = page.locator("sb-settings-card");
+  await expect(cards).toHaveCount(4);
 
-  await expect(page.locator(".sb-screen-settings__maxhr-value")).toHaveText("not set");
-  await expect(page.locator(".sb-screen-settings__maxhr-value")).toHaveAttribute(
-    "data-state",
-    "unset"
+  // No inline controls on the cards — the action button is the only control.
+  await expect(page.locator("sb-settings-card input")).toHaveCount(0);
+  await expect(page.locator("sb-settings-card sb-stepper")).toHaveCount(0);
+  await expect(page.locator("sb-pref-row")).toHaveCount(0);
+  const bodyText = (await page.locator("sb-screen-settings").innerText()).toLowerCase();
+  expect(bodyText).not.toContain("scale");
+  expect(bodyText).not.toContain("control mode");
+
+  const ftp = page.locator(".sb-screen-settings__ftp");
+  await expect(ftp.locator("sb-section-label")).toHaveText("FTP");
+  await expect(ftp.locator(".sb-settings-card__number")).toHaveText("200");
+  await expect(ftp.locator(".sb-settings-card__unit")).toHaveText("W");
+  await expect(ftp.locator(".sb-settings-card__caption")).toHaveText("defaults to 200 W");
+  await expect(ftp.locator("sb-button-secondary")).toHaveAttribute("label", "Edit");
+
+  const maxHr = page.locator(".sb-screen-settings__max-hr");
+  await expect(maxHr.locator("sb-section-label")).toHaveText("Max heart rate");
+  await expect(maxHr.locator(".sb-settings-card__number")).toHaveText("Not set");
+  await expect(maxHr).toHaveAttribute("muted", "");
+  await expect(maxHr.locator(".sb-settings-card__caption")).toBeHidden();
+  await expect(maxHr.locator("sb-button-secondary")).toHaveAttribute("label", "Edit");
+
+  const zones = page.locator(".sb-screen-settings__zones");
+  await expect(zones.locator("sb-section-label")).toHaveText("Heart-rate zones");
+  await expect(zones.locator(".sb-screen-settings__zones-empty")).toHaveText(
+    "Set max heart rate first"
   );
-  await expect(page.locator(".sb-screen-settings__zones-empty")).toBeVisible();
   await expect(page.locator("sb-hr-zone-row")).toHaveCount(0);
+  await expect(zones.locator(".sb-settings-card__action")).toBeHidden();
 
-  const actions = page.locator(".sb-screen-settings__entry-action");
-  await expect(actions).toHaveCount(2);
-  await expect(actions.nth(1)).toBeEnabled();
+  const privacy = page.locator(".sb-screen-settings__privacy");
+  await expect(privacy.locator("sb-section-label")).toHaveText("Privacy & data");
+  await expect(privacy.locator(".sb-settings-card__number")).toHaveText(
+    "Retention · Keep raw forever"
+  );
+  await expect(privacy.locator(".sb-settings-card__caption")).toHaveText(
+    "Nothing is deleted automatically."
+  );
+  await expect(privacy.locator("sb-button-secondary")).toHaveAttribute("label", "Change…");
+  await expect(privacy.locator(".sb-screen-settings__delete-old")).toHaveCount(0);
 
-  // No v0.4 settings row exists on the v0.2 route (Q28 = a): the retention
-  // block of UI-31 is the only privacy & data content.
-  const text = (await page.locator("sb-screen-settings").innerText()).toLowerCase();
-  for (const word of ["devices", "signals", "sync", "backup", "restore", "permissions"]) {
-    expect(text).not.toContain(word);
+  // No dialog is attached while nothing is open.
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
+
+  // No v0.4 settings row exists on the v0.2 route (Q28 = a).
+  for (const word of [
+    "devices",
+    "signals",
+    "sync",
+    "backup",
+    "restore",
+    "permissions"
+  ]) {
+    expect(bodyText).not.toContain(word);
   }
 
   // The version line closes the Settings screen (not a shell footer).
@@ -91,59 +118,104 @@ test("the compact Settings shows the fresh store: no max HR, no band row, Estima
   expect(violations, formatViolations("Settings compact at 390", violations)).toEqual([]);
 });
 
-test("the FTP value is clickable, accepts a typed wattage and saves through save_settings", async ({
+test("the FTP dialog: stepper, inline validation, Save re-renders the card, Escape closes", async ({
   page
 }) => {
   await openSettings(page, 390);
-  const value = page.locator(".sb-screen-settings__ftp-value");
-  const input = page.locator(".sb-screen-settings__ftp-input");
+  const ftp = page.locator(".sb-screen-settings__ftp");
+  await ftp.locator("sb-button-secondary").click();
 
-  await value.click();
-  await expect(input).toBeVisible();
+  const form = dialogForm(page, "sb-screen-settings__ftp-shell");
+  await expect(form).toBeVisible();
+  await expect(form.locator(".sb-dialog-form__title")).toHaveText("FTP");
+  await expect(form.locator(".sb-dialog-form__body")).toBeHidden();
+  await expect(form.locator(".sb-dialog-form__close")).toBeHidden();
+  const input = form.locator("input");
   await expect(input).toHaveValue("200");
-  await expect(value).toBeHidden();
+  await expect(input).toHaveAttribute("min", "150");
+  await expect(input).toHaveAttribute("max", "300");
+  await expect(form.locator(".sb-screen-settings__unit")).toHaveText("W");
+  await expect(form.locator(".sb-screen-settings__hint")).toHaveText(
+    "150–300 W · applies from the next segment boundary"
+  );
+  await expect(form.locator(".sb-dialog-form__actions sb-button-secondary")).toHaveAttribute(
+    "label",
+    "Cancel"
+  );
+  await expect(form.locator(".sb-dialog-form__actions sb-button-primary")).toHaveAttribute(
+    "label",
+    "Save"
+  );
+
+  // The −/+ stepper moves in 5 W steps.
+  await form.locator('button[aria-label="Increase FTP"]').click();
+  await expect(input).toHaveValue("205");
 
   // Out-of-bounds text shows the inline message and sends nothing.
   await input.fill("999");
-  await input.press("Enter");
-  await expect(page.locator(".sb-screen-settings__ftp-error")).toHaveText(
+  await form.locator(".sb-dialog-form__actions sb-button-primary").click();
+  await expect(form.locator(".sb-screen-settings__error-text")).toHaveText(
     "Enter a whole number from 150 to 300 W."
   );
-  await expect(input).toBeVisible();
+  await expect(form).toBeVisible();
 
-  // A valid whole watt goes through save_settings (fixture answer: 230 W).
+  const openViolations = await collectLayoutViolations(page);
+  expect(
+    openViolations,
+    formatViolations("Settings FTP dialog at 390", openViolations)
+  ).toEqual([]);
+
+  // A valid whole watt goes through save_settings (fixture answer: 230 W, not default).
   await input.fill("235");
-  await input.press("Enter");
-  await expect(value).toBeVisible();
-  await expect(value).toHaveText("230 W");
-  await expect(page.locator(".sb-screen-settings__scale .sb-pref-row__value")).toHaveText(
-    "105 % · effective FTP 242 W"
+  await form.locator(".sb-dialog-form__actions sb-button-primary").click();
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
+  await expect(ftp.locator(".sb-settings-card__number")).toHaveText("230");
+  await expect(ftp.locator(".sb-settings-card__caption")).toHaveText(
+    "applies from the next segment boundary"
   );
-  await expect(page.locator(".sb-screen-settings__ftp-error")).toBeHidden();
 
-  // Escape closes a fresh edit without changing the stored value.
-  await value.click();
-  await input.fill("280");
-  await input.press("Escape");
-  await expect(value).toHaveText("230 W");
+  // Escape closes a fresh dialog without changing the stored value.
+  await ftp.locator("sb-button-secondary").click();
+  await expect(form).toBeVisible();
+  await form.locator("input").fill("280");
+  await form.locator("input").press("Escape");
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
+  await expect(ftp.locator(".sb-settings-card__number")).toHaveText("230");
 
   const violations = await collectLayoutViolations(page);
-  expect(violations, formatViolations("Settings FTP edit at 390", violations)).toEqual([]);
+  expect(violations, formatViolations("Settings FTP after save at 390", violations)).toEqual([]);
 });
 
-test("typing 185 and pressing Save renders 185 bpm measured with the five band rows", async ({
+test("the Max-HR dialog: Measured renders 185 bpm measured with the five band rows", async ({
   page
 }) => {
   await openSettings(page, 390);
-  await saveMeasured(page, "185");
+  const maxHr = page.locator(".sb-screen-settings__max-hr");
+  await maxHr.locator("sb-button-secondary").click();
 
-  await expect(page.locator(".sb-screen-settings__maxhr-value")).toHaveText("185 bpm");
-  await expect(page.locator(".sb-screen-settings__maxhr-value")).toHaveAttribute(
-    "data-state",
-    "set"
-  );
-  await expect(page.locator(".sb-screen-settings__maxhr-source")).toHaveText("measured");
-  await expect(page.locator(".sb-screen-settings__maxhr-note")).toBeHidden();
+  const form = dialogForm(page, "sb-screen-settings__max-hr-shell");
+  await expect(form).toBeVisible();
+  await expect(form.locator(".sb-dialog-form__title")).toHaveText("Max heart rate");
+  await expect(form.locator(".sb-segmented-control__label")).toHaveText([
+    "Measured",
+    "Estimate from age"
+  ]);
+  await expect(form.locator("sb-segmented-control")).toHaveAttribute("data-mode", "erg");
+
+  const openViolations = await collectLayoutViolations(page);
+  expect(
+    openViolations,
+    formatViolations("Settings Max-HR dialog at 390", openViolations)
+  ).toEqual([]);
+
+  await form.locator(".sb-screen-settings__measured input").fill("185");
+  await form.locator(".sb-dialog-form__actions sb-button-primary").click();
+
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
+  await expect(maxHr.locator(".sb-settings-card__number")).toHaveText("185");
+  await expect(maxHr.locator(".sb-settings-card__unit")).toHaveText("bpm");
+  await expect(maxHr.locator(".sb-settings-card__caption")).toHaveText("measured");
+  await expect(maxHr).not.toHaveAttribute("muted", "");
 
   await expect(page.locator("sb-hr-zone-row")).toHaveCount(5);
   await expect(page.locator(".sb-hr-zone-row__name")).toHaveText(["Z1", "Z2", "Z3", "Z4", "Z5"]);
@@ -158,29 +230,39 @@ test("typing 185 and pressing Save renders 185 bpm measured with the five band r
   await expect(page.locator(".sb-screen-settings__zones-empty")).toBeHidden();
 
   const violations = await collectLayoutViolations(page);
-  expect(violations, formatViolations("Settings compact filled at 390", violations)).toEqual([]);
+  expect(violations, formatViolations("Settings measured at 390", violations)).toEqual([]);
 });
 
-test("Estimate from age 34 renders 186 bpm estimated with the deviation note", async ({ page }) => {
+test("the Max-HR dialog: Estimate from age 34 renders 186 bpm estimated with the ±10–12 bpm note", async ({
+  page
+}) => {
   await openSettings(page, 390);
+  const maxHr = page.locator(".sb-screen-settings__max-hr");
+  await maxHr.locator("sb-button-secondary").click();
+  const form = dialogForm(page, "sb-screen-settings__max-hr-shell");
+  await expect(form).toBeVisible();
 
-  const inputs = page.locator(".sb-screen-settings__input");
-  await inputs.nth(1).fill("34");
-  await page.locator(".sb-screen-settings__entry-action").nth(1).click();
-
-  await expect(page.locator(".sb-screen-settings__maxhr-value")).toHaveText("186 bpm");
-  await expect(page.locator(".sb-screen-settings__maxhr-source")).toHaveText("estimated");
-  await expect(page.locator(".sb-screen-settings__maxhr-note")).toHaveText(
-    "±10–12 bpm typical — an estimate is stored as an estimate"
+  await form.locator('.sb-segmented-control__option[data-option="sim"]').click();
+  await expect(form.locator("sb-segmented-control")).toHaveAttribute("data-mode", "sim");
+  const age = form.locator(".sb-screen-settings__estimate input");
+  await expect(age).toBeVisible();
+  await age.fill("34");
+  await form.locator(".sb-screen-settings__estimate sb-button-secondary").click();
+  await expect(form.locator(".sb-screen-settings__result")).toHaveText(
+    "186 bpm · estimated ±10–12 bpm"
   );
+  await form.locator(".sb-dialog-form__actions sb-button-primary").click();
+
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
+  await expect(maxHr.locator(".sb-settings-card__number")).toHaveText("186");
+  await expect(maxHr.locator(".sb-settings-card__caption")).toHaveText("estimated ±10–12 bpm");
   await expect(page.locator("sb-hr-zone-row")).toHaveCount(5);
-  await expect(inputs.nth(1)).toHaveValue("");
 
   const violations = await collectLayoutViolations(page);
   expect(violations, formatViolations("Settings estimated at 390", violations)).toEqual([]);
 });
 
-test("the wide L07 Settings carries the edit-in-place FTP and the five-row band table", async ({
+test("the wide Settings: the cards of one row share one height and the zones card spans both columns", async ({
   page
 }) => {
   await openSettings(page, 1440);
@@ -188,33 +270,55 @@ test("the wide L07 Settings carries the edit-in-place FTP and the five-row band 
   await expect(page.locator("sb-laptop-shell sb-screen-settings")).toBeVisible();
   await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Settings");
 
-  await expect(page.locator(".sb-screen-settings__ftp-label")).toHaveText(
-    "FTP · defaults to 200 W"
-  );
-  await expect(page.locator(".sb-screen-settings__ftp-value")).toHaveText("200 W");
-  await expect(page.locator(".sb-screen-settings__ftp sb-stepper")).toHaveCount(0);
-  await expect(page.locator(".sb-screen-settings__boundary")).toHaveText(
-    "Applies from the next segment boundary"
-  );
+  const boxes = await page.evaluate(() => {
+    const pick = (selector: string): DOMRect => {
+      const element = document.querySelector(selector);
+      if (element === null) throw new Error(`missing ${selector}`);
+      return element.getBoundingClientRect();
+    };
+    return {
+      ftp: pick(".sb-screen-settings__ftp"),
+      maxHr: pick(".sb-screen-settings__max-hr"),
+      zones: pick(".sb-screen-settings__zones"),
+      privacy: pick(".sb-screen-settings__privacy"),
+      grid: pick(".sb-screen-settings__sections")
+    };
+  });
 
-  await saveMeasured(page, "185");
+  // FTP and Max HR sit side by side in row 1 with the SAME height.
+  expect(Math.abs(boxes.ftp.top - boxes.maxHr.top)).toBeLessThanOrEqual(1);
+  expect(Math.abs(boxes.ftp.height - boxes.maxHr.height)).toBeLessThanOrEqual(1);
+  expect(boxes.maxHr.left).toBeGreaterThan(boxes.ftp.left);
+  // Every card of the wide grid shares the one row height (grid-auto-rows: 1fr).
+  expect(Math.abs(boxes.zones.height - boxes.ftp.height)).toBeLessThanOrEqual(1);
+  expect(Math.abs(boxes.privacy.height - boxes.ftp.height)).toBeLessThanOrEqual(1);
+  // The zones card spans the full 1152 column.
+  expect(Math.abs(boxes.zones.width - boxes.grid.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(boxes.ftp.width - boxes.maxHr.width)).toBeLessThanOrEqual(1);
 
-  await expect(page.locator(".sb-screen-settings__maxhr-value")).toHaveText("185 bpm");
+  // Saving 185 in the Max-HR dialog renders the five wide band columns.
+  await page.locator(".sb-screen-settings__max-hr sb-button-secondary").click();
+  const form = dialogForm(page, "sb-screen-settings__max-hr-shell");
+  await form.locator(".sb-screen-settings__measured input").fill("185");
+  await form.locator(".sb-dialog-form__actions sb-button-primary").click();
   await expect(page.locator("sb-hr-zone-row")).toHaveCount(0);
-  const table = page.locator(".sb-screen-settings__zone-table");
-  await expect(table).toBeVisible();
-  await expect(table.locator("thead th")).toHaveText(["Zone", "% max HR", "BPM"]);
-  const rows = table.locator(".sb-screen-settings__zone-row");
-  await expect(rows).toHaveCount(5);
-  await expect(rows.locator('th[data-column="zone"]')).toHaveText(["Z1", "Z2", "Z3", "Z4", "Z5"]);
-  await expect(rows.locator('td[data-column="percent"]')).toHaveText([
+  const bands = page.locator(".sb-screen-settings__band");
+  await expect(bands).toHaveCount(5);
+  await expect(page.locator(".sb-screen-settings__band-tag")).toHaveText([
+    "Z1",
+    "Z2",
+    "Z3",
+    "Z4",
+    "Z5"
+  ]);
+  await expect(page.locator(".sb-screen-settings__band-pct")).toHaveText([
     "50–60 %",
     "60–70 %",
     "70–80 %",
     "80–90 %",
     "90–100 %"
   ]);
-  await expect(rows.locator('td[data-column="bpm"]').first()).toHaveText("93–111 bpm");
+  await expect(page.locator(".sb-screen-settings__band-bpm").first()).toHaveText("93–111 bpm");
 
   const violations = await collectLayoutViolations(page);
   expect(violations, formatViolations("Settings wide at 1440", violations)).toEqual([]);
@@ -228,63 +332,71 @@ for (const width of WIDE_WIDTHS) {
   });
 }
 
-test("one stored value is shown on both compositions", async ({ page }) => {
-  await openSettings(page, 390);
-  await saveMeasured(page, "185");
-  await expect(page.locator(".sb-screen-settings__maxhr-value")).toHaveText("185 bpm");
-  await expect(page.locator(".sb-screen-settings__maxhr-source")).toHaveText("measured");
-  await expect(page.locator("sb-hr-zone-row")).toHaveCount(5);
+// ---- retention dialog and delete-old-rides confirmation ---------------------
 
-  await openSettings(page, 1440);
-  await saveMeasured(page, "185");
-  await expect(page.locator(".sb-screen-settings__maxhr-value")).toHaveText("185 bpm");
-  await expect(page.locator(".sb-screen-settings__maxhr-source")).toHaveText("measured");
-  await expect(page.locator(".sb-screen-settings__zone-row")).toHaveCount(5);
-});
-
-// ---- UI-31: retention policy and delete-old-rides confirmation --------------
-
-async function pickPolicy(page: Page, policy: "keepForever" | "months12" | "months6"): Promise<void> {
-  await page.locator(`.sb-screen-settings__policy-row[data-policy="${policy}"]`).click();
+async function openRetention(page: Page) {
+  await page.locator(".sb-screen-settings__privacy sb-button-secondary").click();
+  const form = dialogForm(page, "sb-screen-settings__retention-shell");
+  await expect(form).toBeVisible();
+  return form;
 }
 
-test("the compact retention block: fresh keepForever, 12 months preview and Apply persisting over a re-open", async ({
+test("the Retention dialog: policy preview, nested delete confirmation and Apply over a re-open", async ({
   page
 }) => {
   await openSettings(page, 390);
-  const privacy = page.locator(".sb-screen-settings__privacy");
-  await expect(privacy).toBeVisible();
-  await expect(privacy.locator("sb-section-label")).toHaveText("Privacy & data");
-  await expect(privacy.locator(".sb-screen-settings__retention-title")).toHaveText("Retention");
+  const form = await openRetention(page);
+  await expect(form.locator(".sb-dialog-form__title")).toHaveText("Retention");
+  await expect(form.locator(".sb-dialog-form__actions sb-button-secondary")).toHaveAttribute(
+    "label",
+    "Cancel"
+  );
+  await expect(form.locator(".sb-dialog-form__actions sb-button-primary")).toHaveAttribute(
+    "label",
+    "Apply"
+  );
 
-  const rows = page.locator(".sb-screen-settings__policy-row");
+  const rows = form.locator(".sb-screen-settings__policy-row");
   await expect(rows).toHaveCount(3);
   await expect(rows.locator(".sb-screen-settings__policy-label")).toHaveText([
     "Keep raw forever",
     "12 months",
     "6 months"
   ]);
-  await expect(page.locator('.sb-screen-settings__policy-row[data-policy="keepForever"]')).toHaveAttribute(
+  await expect(form.locator('.sb-screen-settings__policy-row[data-policy="keepForever"]')).toHaveAttribute(
     "aria-checked",
     "true"
   );
-  await expect(
-    page.locator('.sb-screen-settings__policy-row[data-policy="keepForever"] .sb-screen-settings__policy-caption')
-  ).toHaveText("The default. Nothing is ever deleted.");
-  await expect(page.locator(".sb-screen-settings__consequence")).toHaveText("0 rides · nothing to delete");
-  await expect(page.locator(".sb-screen-settings__retention-rule")).toHaveText(
-    "Nothing is deleted automatically."
+  await expect(form.locator(".sb-screen-settings__consequence")).toHaveText(
+    "0 rides · nothing to delete"
   );
-  await expect(page.locator(".sb-screen-settings__delete-old")).toHaveAttribute("aria-disabled", "true");
+  await expect(form.locator(".sb-screen-settings__delete-old")).toHaveAttribute(
+    "aria-disabled",
+    "true"
+  );
 
-  await pickPolicy(page, "months12");
-  await expect(page.locator(".sb-screen-settings__consequence")).toHaveText("2 rides older than 12 months");
-  await expect(page.locator(".sb-screen-settings__delete-old")).not.toHaveAttribute("aria-disabled", "true");
+  // Picking 12 months re-reads retention_preview.
+  await form.locator('.sb-screen-settings__policy-row[data-policy="months12"]').click();
+  await expect(form.locator(".sb-screen-settings__consequence")).toHaveText(
+    "2 rides older than 12 months"
+  );
+  await expect(form.locator(".sb-screen-settings__delete-old")).not.toHaveAttribute(
+    "aria-disabled",
+    "true"
+  );
 
-  await page.locator(".sb-screen-settings__retention-actions > sb-button-primary").click();
+  const openViolations = await collectLayoutViolations(page);
+  expect(
+    openViolations,
+    formatViolations("Settings retention dialog at 390", openViolations)
+  ).toEqual([]);
+
+  // Apply persists the policy and closes the dialog; the card re-renders.
+  await form.locator(".sb-dialog-form__actions sb-button-primary").click();
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
   await expect(
-    page.locator('.sb-screen-settings__policy-row[data-policy="months12"]')
-  ).toHaveAttribute("aria-checked", "true");
+    page.locator(".sb-screen-settings__privacy .sb-settings-card__number")
+  ).toHaveText("Retention · 12 months");
 
   // Back to Home and into Settings again: the harness kept the stored policy.
   await page.locator(".sb-screen-settings .sb-screen-header-phone__back").click();
@@ -292,63 +404,99 @@ test("the compact retention block: fresh keepForever, 12 months preview and Appl
   await page.locator("sb-screen-home .sb-screen-header-phone__action").click();
   await expect(page.locator(".sb-screen-settings__privacy")).toBeVisible();
   await expect(
-    page.locator('.sb-screen-settings__policy-row[data-policy="months12"]')
+    page.locator(".sb-screen-settings__privacy .sb-settings-card__number")
+  ).toHaveText("Retention · 12 months");
+
+  // Re-open: the stored policy is selected, the preview counts 2 old rides.
+  const again = await openRetention(page);
+  await expect(
+    again.locator('.sb-screen-settings__policy-row[data-policy="months12"]')
   ).toHaveAttribute("aria-checked", "true");
-  await expect(page.locator(".sb-screen-settings__consequence")).toHaveText("2 rides older than 12 months");
+  await expect(again.locator(".sb-screen-settings__consequence")).toHaveText(
+    "2 rides older than 12 months"
+  );
+
+  // Delete old rides… opens the DialogDanger confirmation on top.
+  await again.locator(".sb-screen-settings__delete-old").click();
+  const danger = page.locator("sb-dialog-danger");
+  await expect(danger).toBeVisible();
+  await expect(danger.locator(".sb-dialog-danger__title")).toHaveText("Delete 2 rides?");
+  await expect(danger.locator(".sb-dialog-danger__body")).toHaveText(
+    "export in the ride detail first"
+  );
+  await expect(danger.locator("sb-button-secondary")).toHaveAttribute("label", "Cancel");
+  await expect(danger.locator("sb-button-primary")).toHaveAttribute("label", "Delete 2 rides");
+  // Cancel changes nothing; the retention dialog is still there.
+  await danger.locator("sb-button-secondary").click();
+  await expect(danger).toHaveCount(0);
+  await expect(again).toBeVisible();
+
+  // Confirm deletes the counted rides: the confirmation closes, the retention
+  // dialog stays open (the fixture state cannot advance the count).
+  await again.locator(".sb-screen-settings__delete-old").click();
+  await expect(danger).toBeVisible();
+  await danger.locator("sb-button-primary").click();
+  await expect(danger).toHaveCount(0);
+  await expect(again).toBeVisible();
+  await expect(again.locator(".sb-dialog-form__actions sb-button-secondary")).toHaveAttribute(
+    "label",
+    "Cancel"
+  );
+  await again.locator(".sb-dialog-form__actions sb-button-secondary").click();
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
 
   const violations = await collectLayoutViolations(page);
-  expect(violations, formatViolations("Settings retention compact at 390", violations)).toEqual([]);
+  expect(violations, formatViolations("Settings retention at 390", violations)).toEqual([]);
 });
 
-test("the delete-old-rides confirmation names the count, carries the requirement line and deletes on confirm", async ({
+test("the Retention dialog closes on Cancel without saving and on the scrim", async ({ page }) => {
+  await openSettings(page, 390);
+  let form = await openRetention(page);
+  await form.locator('.sb-screen-settings__policy-row[data-policy="months12"]').click();
+  await expect(form.locator(".sb-screen-settings__consequence")).toHaveText(
+    "2 rides older than 12 months"
+  );
+  await form.locator(".sb-dialog-form__actions sb-button-secondary").click();
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
+  await expect(
+    page.locator(".sb-screen-settings__privacy .sb-settings-card__number")
+  ).toHaveText("Retention · Keep raw forever");
+
+  form = await openRetention(page);
+  await expect(form.locator('.sb-screen-settings__policy-row[data-policy="keepForever"]')).toHaveAttribute(
+    "aria-checked",
+    "true"
+  );
+  // Escape closes without saving.
+  await form.locator(".sb-screen-settings__policy-row").first().press("Escape");
+  await expect(page.locator("sb-dialog-shell")).toHaveCount(0);
+  await expect(
+    page.locator(".sb-screen-settings__privacy .sb-settings-card__number")
+  ).toHaveText("Retention · Keep raw forever");
+});
+
+test("the wide Settings carries the retention dialog and its confirmation at 1440 px", async ({
   page
 }) => {
-  await openSettings(page, 390);
-  await pickPolicy(page, "months12");
-  await page.locator(".sb-screen-settings__delete-old").click();
-
-  const dialog = page.locator("sb-dialog-danger");
-  await expect(dialog).toBeVisible();
-  await expect(dialog.locator(".sb-dialog-danger__title")).toHaveText("Delete 2 rides?");
-  await expect(dialog.locator(".sb-dialog-danger__body")).toHaveText("export in the ride detail first");
-  await expect(dialog.locator("sb-button-secondary")).toHaveAttribute("label", "Cancel");
-  await expect(dialog.locator("sb-button-primary")).toHaveAttribute("label", "Delete 2 rides");
-  // No export or zip control exists in the delete dialog (Q29 = a).
-  await expect(dialog.locator("sb-button-primary, sb-button-secondary, button")).toHaveCount(2);
-
-  // Cancel changes nothing.
-  await dialog.locator("sb-button-secondary").click();
-  await expect(page.locator("sb-dialog-danger")).toHaveCount(0);
-  await expect(page.locator(".sb-screen-settings__delete-old")).toBeVisible();
-
-  // Confirm deletes the counted rides through delete_expired_rides and closes
-  // the dialog; the refreshed stored state shows nothing left to delete.
-  await page.locator(".sb-screen-settings__delete-old").click();
-  await expect(page.locator("sb-dialog-danger")).toBeVisible();
-  await page.locator("sb-dialog-danger sb-button-primary").click();
-  await expect(page.locator("sb-dialog-danger")).toHaveCount(0);
-  await expect(page.locator(".sb-screen-settings__consequence")).toHaveText(
+  await openSettings(page, 1440);
+  const form = await openRetention(page);
+  await expect(form.locator(".sb-screen-settings__consequence")).toHaveText(
     "0 rides · nothing to delete"
   );
-});
-
-test("the wide Settings carries the retention block and its confirmation at 1440 px", async ({ page }) => {
-  await openSettings(page, 1440);
-  const privacy = page.locator(".sb-screen-settings__privacy");
-  await expect(privacy).toBeVisible();
-  await expect(privacy.locator("sb-section-label")).toHaveText("Privacy & data");
-  await expect(page.locator(".sb-screen-settings__consequence")).toHaveText("0 rides · nothing to delete");
-
-  await pickPolicy(page, "months12");
-  await expect(page.locator(".sb-screen-settings__consequence")).toHaveText("2 rides older than 12 months");
-  await page.locator(".sb-screen-settings__delete-old").click();
-  const dialog = page.locator("sb-dialog-danger");
-  await expect(dialog).toBeVisible();
-  await expect(dialog.locator(".sb-dialog-danger__title")).toHaveText("Delete 2 rides?");
-  await expect(dialog.locator(".sb-dialog-danger__body")).toHaveText("export in the ride detail first");
-  await dialog.locator("sb-button-secondary").click();
-  await expect(page.locator("sb-dialog-danger")).toHaveCount(0);
+  await form.locator('.sb-screen-settings__policy-row[data-policy="months12"]').click();
+  await expect(form.locator(".sb-screen-settings__consequence")).toHaveText(
+    "2 rides older than 12 months"
+  );
+  await form.locator(".sb-screen-settings__delete-old").click();
+  const danger = page.locator("sb-dialog-danger");
+  await expect(danger).toBeVisible();
+  await expect(danger.locator(".sb-dialog-danger__title")).toHaveText("Delete 2 rides?");
+  await danger.locator("sb-button-secondary").click();
+  await expect(danger).toHaveCount(0);
 
   const violations = await collectLayoutViolations(page);
-  expect(violations, formatViolations("Settings retention wide at 1440", violations)).toEqual([]);
+  expect(
+    violations,
+    formatViolations("Settings retention dialog wide at 1440", violations)
+  ).toEqual([]);
 });
