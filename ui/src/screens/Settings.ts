@@ -28,6 +28,21 @@
 //     with the caption `Nothing is deleted automatically.` and one `Change…`
 //     action -> the Retention dialog (the destructive `Delete old rides…`
 //     lives inside that dialog only).
+//   - Devices card (UI-35, BLE plan order 13, PLT-12 / DEV-05): value from
+//     `devices_state()` — `N paired · BLE available`, or the capability line
+//     `BLE not available on this device` — caption `remembered devices
+//     reconnect at app start`, one action: compact `Pair device` -> `pair`,
+//     wide `Manage…` -> the L08 `devices` screen.
+//   - Connection log card (UI-35, DEV-10 / PLT-10): value from
+//     `connection_log_preview("json")` — `<N> entries · last ride <date>` or
+//     `No ride logged yet` — caption `written where you choose · nothing is
+//     uploaded`, one `Export…` action -> the Connection log dialog: `Export
+//     JSON` / `Export text` -> `pick_export_destination(suggestedFileName)`
+//     then `export_connection_log(rideId, format, path)`; a cancelled save
+//     dialog (`null`) writes nothing and is not an error; success shows file
+//     name, size, entry count, full path and `Done`; failure shows the one-line
+//     reason with `Retry` / `Cancel`. No Share, no Show in folder, no progress
+//     percentage.
 //
 // The Scale read-out line and the control-mode row of the v0.1.3 athlete
 // block are gone: the start scale is always 100 % and the cards carry only
@@ -81,8 +96,12 @@ import { t } from "../copy/strings";
 import { FtpStepper } from "../lib/ftpStepper";
 import {
   athleteSettings,
+  connectionLogPreview,
   deleteExpiredRides,
+  devicesState,
   estimateMaxHr,
+  exportConnectionLog,
+  pickExportDestination,
   retentionPreview,
   retentionState,
   saveAthleteName,
@@ -91,6 +110,10 @@ import {
   saveSettings,
   toErrorDto,
   type AthleteSettingsDto,
+  type ConnectionLogExportDto,
+  type ConnectionLogFormat,
+  type ConnectionLogPreviewDto,
+  type DevicesDto,
   type ErrorDto,
   type HeartRateZoneDto,
   type PowerBandDto,
@@ -129,11 +152,33 @@ export const SETTINGS_ACTIONS = {
   deleteOld: "deleteOld",
   deleteConfirm: "deleteOldConfirm",
   deleteCancel: "deleteOldCancel",
-  retry: "retry"
+  retry: "retry",
+  // UI-35: the Devices card (routed to `pair` compact / `devices` wide) and
+  // the Connection log card's export dialog.
+  openDevices: "openDevices",
+  openConnectionLog: "openConnectionLog",
+  connDone: "connectionLogDone",
+  connRetry: "connectionLogRetry",
+  connCancel: "connectionLogCancel"
 } as const;
 
-/** The four dialogs the Settings screen can open. */
-export type SettingsDialog = "athleteName" | "ftp" | "maxHr" | "retention";
+/** The five dialogs the Settings screen can open. */
+export type SettingsDialog = "athleteName" | "ftp" | "maxHr" | "retention" | "connectionLog";
+
+/** The three states of the Connection log export dialog (UI-35). */
+export type ConnectionLogExportState = "choice" | "written" | "failed";
+
+/**
+ * The zero value of the written state: a fresh dialog carries the same shape
+ * as the answer, so render() never has to branch on a null result.
+ */
+const EMPTY_EXPORT_RESULT: ConnectionLogExportDto = {
+  format: "json",
+  fileName: "",
+  byteCount: 0,
+  entryCount: 0,
+  place: ""
+};
 
 /**
  * The longest athlete name the dialog accepts, in characters: sb-domain's
@@ -201,6 +246,87 @@ export function retentionDialogPrimary(rideCount: number): string {
   const count = Math.max(0, Math.trunc(rideCount));
   if (count === 1) return t("screens.settings.retentionDialog.delete.primary.one");
   return `${t("screens.settings.retentionDialog.delete.primary.manyPrefix")}${count}${t("screens.settings.retentionDialog.delete.primary.manySuffix")}`;
+}
+
+// ---- UI-35: Devices card and Connection log card ---------------------------
+
+/**
+ * The Devices card value (UI-35, PLT-12, DEV-05): `N paired · BLE available`
+ * while the runtime probe reports BLE, else the capability line
+ * `BLE not available on this device`. N is the registry row count of
+ * `devices_state()`; the UI derives nothing else from the DTO.
+ */
+export function devicesCardValue(dto: Pick<DevicesDto, "devices" | "capabilities">): string {
+  const capabilities = dto.capabilities as { ble?: unknown } | null | undefined;
+  const ble = capabilities !== null && capabilities !== undefined && capabilities.ble === true;
+  if (!ble) return t("screens.settings.cards.devices.bleUnavailable");
+  const devices = Array.isArray(dto.devices) ? dto.devices : [];
+  return `${devices.length} ${t("screens.settings.cards.devices.paired")}${t("screens.settings.cards.devices.join")}${t("screens.settings.cards.devices.bleAvailable")}`;
+}
+
+/** `14 entries` / `1 entry` — the count phrase of the Connection log card. */
+export function connectionLogEntries(count: number): string {
+  const safe = Number.isFinite(count) && count > 0 ? Math.trunc(count) : 0;
+  return `${safe} ${safe === 1 ? t("screens.settings.cards.connectionLog.entry.one") : t("screens.settings.cards.connectionLog.entry.other")}`;
+}
+
+/**
+ * The last ride's date stamp of a preview. `ConnectionLogPreviewDto` carries
+ * no date field (RC-09): the core computes the suggested file name from the
+ * ride's local start stamp (`YYYY-MM-DD_HHMM_connection-log.<ext>`, A-BLE-6),
+ * so the UI reads the date prefix of that name instead of formatting a date
+ * itself. A name without the stamp yields "" (the card then prints the count
+ * alone).
+ */
+export function connectionLogDate(preview: Pick<ConnectionLogPreviewDto, "suggestedFileName">): string {
+  const name = typeof preview.suggestedFileName === "string" ? preview.suggestedFileName : "";
+  const match = /^(\d{4}-\d{2}-\d{2})_/.exec(name);
+  return match === null ? "" : match[1]!.trim();
+}
+
+/**
+ * The Connection log card value: `<N> entries · last ride <date>` for a
+ * preview carrying a ride, `No ride logged yet` for the null-ride shape
+ * (DSN-09 item 6).
+ */
+export function connectionLogValue(preview: ConnectionLogPreviewDto): string {
+  if (preview.rideId === null) return t("screens.settings.cards.connectionLog.empty");
+  const entries = connectionLogEntries(preview.entryCount);
+  const date = connectionLogDate(preview);
+  if (date === "") return entries;
+  return `${entries}${t("screens.settings.cards.connectionLog.join")}${t("screens.settings.cards.connectionLog.lastRide")} ${date}`;
+}
+
+/**
+ * True when the preview carries the ride id and the core's suggested file
+ * name the export needs: `pick_export_destination(suggestedFileName)` comes
+ * first, `export_connection_log(rideId, format, path)` only with the chosen
+ * path. The null-ride shape and a missing name keep both export actions
+ * disabled.
+ */
+export function canExportConnectionLog(
+  preview: ConnectionLogPreviewDto | null
+): preview is ConnectionLogPreviewDto & { rideId: string; suggestedFileName: string } {
+  return (
+    preview !== null &&
+    typeof preview.rideId === "string" &&
+    preview.rideId !== "" &&
+    typeof preview.suggestedFileName === "string" &&
+    preview.suggestedFileName !== ""
+  );
+}
+
+/** Whole kilobytes (`2 KB`), the same rule as ExportFlow's file size line. */
+export function formatConnectionLogSize(byteCount: number): string {
+  const safe = Number.isFinite(byteCount) && byteCount > 0 ? byteCount : 0;
+  return `${Math.max(1, Math.round(safe / 1024))} ${t("screens.settings.connectionLogDialog.sizeUnit")}`;
+}
+
+/** The written state's meta line: `2 KB · 14 entries` (size and entry count). */
+export function connectionLogWrittenMeta(
+  result: Pick<ConnectionLogExportDto, "byteCount" | "entryCount">
+): string {
+  return `${formatConnectionLogSize(result.byteCount)}${t("screens.settings.cards.connectionLog.join")}${connectionLogEntries(result.entryCount)}`;
 }
 
 /**
@@ -330,6 +456,8 @@ interface SettingsParts {
   sweetSpotText: HTMLSpanElement;
   zonesCard: SettingsCard;
   privacyCard: SettingsCard;
+  devicesCard: SettingsCard;
+  connectionLogCard: SettingsCard;
   zonesHost: HTMLDivElement;
   zonesEmpty: HTMLParagraphElement;
   errorView: EmptyState;
@@ -375,6 +503,17 @@ interface SettingsParts {
   deleteShell: DialogShell;
   deleteDialog: DialogDanger;
   deleteError: HTMLParagraphElement;
+  // Connection log export dialog (UI-35)
+  connShell: DialogShell;
+  connForm: DialogForm;
+  exportOptions: HTMLDivElement;
+  exportJsonRow: HTMLButtonElement;
+  exportTextRow: HTMLButtonElement;
+  exportResult: HTMLDivElement;
+  exportFile: HTMLParagraphElement;
+  exportMeta: HTMLParagraphElement;
+  exportPlace: HTMLParagraphElement;
+  exportError: HTMLParagraphElement;
 }
 
 function attach(host: HTMLElement, node: HTMLElement): void {
@@ -430,6 +569,16 @@ export class ScreenSettings extends SbElement {
   #deleteBusy = false;
   #deleteToken = 0;
 
+  // UI-35: Devices card + Connection log card
+  #devices: DevicesDto | null = null;
+  #connectionLog: ConnectionLogPreviewDto | null = null;
+  #exportState: ConnectionLogExportState = "choice";
+  #exportFormat: ConnectionLogFormat = "json";
+  #exportResult: ConnectionLogExportDto = EMPTY_EXPORT_RESULT;
+  #exportError = "";
+  #exportBusy = false;
+  #exportToken = 0;
+
   /** Called when the error state's Retry action is pressed (set by mount). */
   retry: (() => void) | null = null;
 
@@ -463,7 +612,58 @@ export class ScreenSettings extends SbElement {
     this.#maxHrToken += 1;
     this.#maxHrBusy = false;
     this.#maxHrError = null;
+    // UI-35: a fresh read supersedes an open connection-log export too.
+    this.#exportToken += 1;
+    this.#exportBusy = false;
+    this.#exportError = "";
+    this.#exportResult = EMPTY_EXPORT_RESULT;
+    this.#exportState = "choice";
     this.requestRender();
+  }
+
+  /** The devices read (`devices_state()`) the Devices card renders, or null. */
+  get devices(): DevicesDto | null {
+    return this.#devices;
+  }
+
+  set devices(value: DevicesDto | null) {
+    this.#devices = value;
+    this.requestRender();
+  }
+
+  /** The connection-log preview (`connection_log_preview("json")`), or null. */
+  get connectionLog(): ConnectionLogPreviewDto | null {
+    return this.#connectionLog;
+  }
+
+  set connectionLog(value: ConnectionLogPreviewDto | null) {
+    this.#connectionLog = value;
+    this.requestRender();
+  }
+
+  /** The state of the Connection log export dialog. */
+  get exportState(): ConnectionLogExportState {
+    return this.#exportState;
+  }
+
+  /** The exported format of the last export run (`json` until one ran). */
+  get exportFormat(): ConnectionLogFormat {
+    return this.#exportFormat;
+  }
+
+  /** The written answer of the export dialog, or null outside the written state. */
+  get exportResult(): ConnectionLogExportDto | null {
+    return this.#exportState === "written" ? this.#exportResult : null;
+  }
+
+  /** The one-line reason of a failed export, or null. */
+  get exportError(): string | null {
+    return this.#exportError === "" ? null : this.#exportError;
+  }
+
+  /** True while the save dialog or the write is in flight. */
+  get exportBusy(): boolean {
+    return this.#exportBusy;
   }
 
   /** The stored retention state the privacy card and dialog render. */
@@ -624,8 +824,54 @@ export class ScreenSettings extends SbElement {
     const zones = Array.isArray(dto.hrZones) ? dto.hrZones : [];
     this.renderZones(parts, zones);
 
+    this.renderDevicesCard(parts);
+    this.renderConnectionLogCard(parts);
     this.renderRetentionCard(parts);
     this.renderDialogs(parts);
+  }
+
+  /**
+   * The Devices card (UI-35, PLT-12, DEV-05): value from `devices_state()`,
+   * action opens the pairing surface — compact `pair` (the only BLE surface at
+   * the phone widths, S1), wide `devices` (L08, UI-34).
+   */
+  private renderDevicesCard(parts: SettingsParts): void {
+    const devices = this.#devices;
+    parts.devicesCard.hidden = devices === null;
+    if (devices === null) return;
+    const capabilities = devices.capabilities as { ble?: unknown } | null | undefined;
+    const ble = capabilities !== null && capabilities !== undefined && capabilities.ble === true;
+    parts.devicesCard.applyProps({
+      label: t("screens.settings.cards.devices.label"),
+      value: devicesCardValue(devices),
+      unit: "",
+      caption: t("screens.settings.cards.devices.caption"),
+      muted: !ble,
+      actionLabel: this.wideMode
+        ? t("screens.settings.cards.devices.manage")
+        : t("screens.settings.cards.devices.pair"),
+      actionName: SETTINGS_ACTIONS.openDevices
+    });
+  }
+
+  /**
+   * The Connection log card (UI-35, DEV-10, PLT-10): value from
+   * `connection_log_preview("json")` — `<N> entries · last ride <date>` or
+   * `No ride logged yet`; the action opens the export dialog.
+   */
+  private renderConnectionLogCard(parts: SettingsParts): void {
+    const preview = this.#connectionLog;
+    parts.connectionLogCard.hidden = preview === null;
+    if (preview === null) return;
+    parts.connectionLogCard.applyProps({
+      label: t("screens.settings.cards.connectionLog.label"),
+      value: connectionLogValue(preview),
+      unit: "",
+      caption: t("screens.settings.cards.connectionLog.caption"),
+      muted: preview.rideId === null,
+      actionLabel: t("screens.settings.cards.connectionLog.action"),
+      actionName: SETTINGS_ACTIONS.openConnectionLog
+    });
   }
 
   /** The Privacy & data card: `Retention · <policy>` + `Change…`. */
@@ -747,6 +993,7 @@ export class ScreenSettings extends SbElement {
     this.renderMaxHrDialog(parts);
     this.renderRetentionDialog(parts);
     this.renderDeleteDialog(parts);
+    this.renderConnectionLogDialog(parts);
   }
 
   private renderAthleteNameDialog(parts: SettingsParts): void {
@@ -925,6 +1172,58 @@ export class ScreenSettings extends SbElement {
     attach(this, parts.deleteShell);
   }
 
+  /**
+   * The Connection log export dialog (UI-35): the choice state with the two
+   * export actions `Export JSON` / `Export text` (disabled while no ride is
+   * logged or while the save dialog / write is in flight), the written state
+   * (file name, size, entry count, full path and `Done`) and the failed state
+   * (the one-line reason with `Retry` / `Cancel`). No Share, no Show in
+   * folder, no progress percentage (Q32 = c).
+   */
+  private renderConnectionLogDialog(parts: SettingsParts): void {
+    if (this.#openDialog !== "connectionLog") {
+      detach(this, parts.connShell);
+      return;
+    }
+    const preview = this.#connectionLog;
+    const state = this.#exportState;
+    const choice = state === "choice";
+    const written = state === "written";
+    const failed = state === "failed";
+    const result = this.#exportResult;
+
+    parts.connForm.applyProps({
+      title: t("screens.settings.connectionLogDialog.title"),
+      body: choice
+        ? preview === null
+          ? t("screens.settings.cards.connectionLog.empty")
+          : connectionLogValue(preview)
+        : "",
+      closable: false,
+      primaryLabel: written
+        ? t("screens.settings.connectionLogDialog.done")
+        : failed
+          ? t("screens.settings.connectionLogDialog.retry")
+          : "",
+      primaryName: written ? SETTINGS_ACTIONS.connDone : SETTINGS_ACTIONS.connRetry,
+      primaryDisabled: this.#exportBusy,
+      secondaryLabel: choice || failed ? t("common.cancel") : "",
+      secondaryName: SETTINGS_ACTIONS.connCancel
+    });
+
+    const locked = this.#exportBusy || !canExportConnectionLog(preview);
+    parts.exportJsonRow.disabled = locked;
+    parts.exportTextRow.disabled = locked;
+    parts.exportOptions.hidden = !choice;
+    parts.exportResult.hidden = !written;
+    parts.exportFile.textContent = result.fileName;
+    parts.exportMeta.textContent = connectionLogWrittenMeta(result);
+    parts.exportPlace.textContent = result.place;
+    parts.exportError.hidden = !failed;
+    parts.exportError.textContent = this.#exportError;
+    attach(this, parts.connShell);
+  }
+
   /** Put the compact header or the wide L07 block under the host. */
   private applyLayout(parts: SettingsParts): void {
     const wide = this.wideMode;
@@ -993,9 +1292,82 @@ export class ScreenSettings extends SbElement {
     this.focusDialog("retention");
   }
 
+  /**
+   * The Devices card's action (UI-35): compact opens the Pair device surface
+   * (`pair`, the only BLE surface at phone widths — S1), wide opens the L08
+   * Devices screen (`devices`). The route travels in the sb-action detail;
+   * the shell owns the navigation (and remembers settings as the pair origin).
+   */
+  private openDevicesSurface(): void {
+    if (this.#dto === null || this.#devices === null) return;
+    const route = this.wideMode ? "devices" : "pair";
+    this.emit("sb-action", { name: SETTINGS_ACTIONS.openDevices, route });
+  }
+
+  /** The Connection log card's action: open the export dialog on the choice state. */
+  private openConnectionLogDialog(): void {
+    if (this.#dto === null || this.#connectionLog === null) return;
+    this.#openDialog = "connectionLog";
+    this.#exportState = "choice";
+    this.#exportFormat = "json";
+    this.#exportResult = EMPTY_EXPORT_RESULT;
+    this.#exportError = "";
+    this.#exportBusy = false;
+    this.#exportToken += 1;
+    this.requestRender();
+    this.focusDialog("connectionLog");
+  }
+
+  /**
+   * Run one connection-log export (UI-35, DEV-10, Q32 = c): the native save
+   * dialog opens with the preview's `suggestedFileName` first; only a returned
+   * path calls `export_connection_log(rideId, format, path)`. A cancelled save
+   * dialog (`null`) writes nothing, returns to the choice state and is not an
+   * error. There is no progress percentage and no Cancel while it runs.
+   */
+  private async runConnectionLogExport(format: ConnectionLogFormat): Promise<void> {
+    if (this.#openDialog !== "connectionLog" || this.#exportBusy) return;
+    const preview = this.#connectionLog;
+    if (!canExportConnectionLog(preview)) return;
+    const rideId = preview.rideId;
+    const suggested = preview.suggestedFileName;
+    const token = ++this.#exportToken;
+    this.#exportFormat = format;
+    this.#exportBusy = true;
+    this.#exportError = "";
+    this.#exportResult = EMPTY_EXPORT_RESULT;
+    this.#exportState = "choice";
+    this.requestRender();
+    try {
+      const path = await pickExportDestination(suggested);
+      if (token !== this.#exportToken || !this.isConnected) return;
+      if (path === null) {
+        this.#exportBusy = false;
+        this.#exportState = "choice";
+        this.requestRender();
+        return;
+      }
+      const result = await exportConnectionLog(rideId, format, path);
+      if (token !== this.#exportToken || !this.isConnected) return;
+      this.#exportBusy = false;
+      this.#exportResult = result;
+      this.#exportState = "written";
+      this.requestRender();
+    } catch (error: unknown) {
+      if (token !== this.#exportToken || !this.isConnected) return;
+      this.#exportBusy = false;
+      this.#exportResult = EMPTY_EXPORT_RESULT;
+      this.#exportError = toErrorDto(error).message;
+      this.#exportState = "failed";
+      this.requestRender();
+    }
+  }
+
   /** Close one dialog without saving; focus returns to its card's action button. */
   private closeDialog(kind: SettingsDialog): void {
     if (this.#openDialog !== kind) return;
+    // No Cancel while the synchronous write / save dialog is in flight.
+    if (kind === "connectionLog" && this.#exportBusy) return;
     this.#openDialog = null;
     if (kind === "athleteName") {
       this.#athleteError = null;
@@ -1011,6 +1383,12 @@ export class ScreenSettings extends SbElement {
       this.#maxHrToken += 1;
       this.#estimatedAge = null;
       this.#estimatedBpm = null;
+    } else if (kind === "connectionLog") {
+      this.#exportError = "";
+      this.#exportResult = EMPTY_EXPORT_RESULT;
+      this.#exportState = "choice";
+      this.#exportBusy = false;
+      this.#exportToken += 1;
     } else {
       this.#deleteOpen = false;
       this.#deleteError = null;
@@ -1035,6 +1413,7 @@ export class ScreenSettings extends SbElement {
     if (this.#openDialog === "athleteName") return parts.athleteShell;
     if (this.#openDialog === "ftp") return parts.ftpShell;
     if (this.#openDialog === "maxHr") return parts.maxHrShell;
+    if (this.#openDialog === "connectionLog") return parts.connShell;
     if (this.#openDialog === "retention") return parts.retentionShell;
     return null;
   }
@@ -1048,6 +1427,8 @@ export class ScreenSettings extends SbElement {
       else if (kind === "maxHr") {
         if (this.#maxHrMode === "estimate") parts.ageInput.focus();
         else parts.bpmInput.focus();
+      } else if (kind === "connectionLog") {
+        parts.exportJsonRow.focus();
       } else {
         const row =
           parts.policyRows.find((candidate) => candidate.getAttribute("aria-checked") === "true") ??
@@ -1066,7 +1447,9 @@ export class ScreenSettings extends SbElement {
           ? parts.ftpCard
           : kind === "maxHr"
             ? parts.maxHrCard
-            : parts.privacyCard;
+            : kind === "connectionLog"
+              ? parts.connectionLogCard
+              : parts.privacyCard;
     card.actionButton.focus();
   }
 
@@ -1418,15 +1801,22 @@ export class ScreenSettings extends SbElement {
 
   // ---- DOM events -------------------------------------------------------------
 
-  /** A policy row inside the retention dialog selects its policy. */
+  /** A retention policy row selects its policy; an export option runs its export. */
   private readonly onClick = (event: Event): void => {
     const target = event.target as Element | null;
     if (target === null || typeof target.closest !== "function") return;
     const row = target.closest<HTMLElement>(".sb-screen-settings__policy-row");
-    if (row === null) return;
-    const policy = row.getAttribute("data-policy");
-    if (policy !== "keepForever" && policy !== "months12" && policy !== "months6") return;
-    this.selectPolicy(policy);
+    if (row !== null) {
+      const policy = row.getAttribute("data-policy");
+      if (policy !== "keepForever" && policy !== "months12" && policy !== "months6") return;
+      this.selectPolicy(policy);
+      return;
+    }
+    const option = target.closest<HTMLElement>(".sb-screen-settings__export-option");
+    if (option === null) return;
+    const format = option.getAttribute("data-format");
+    if (format !== "json" && format !== "text") return;
+    void this.runConnectionLogExport(format);
   };
 
   private readonly onAthleteNameInput = (): void => {
@@ -1531,6 +1921,19 @@ export class ScreenSettings extends SbElement {
       case SETTINGS_ACTIONS.deleteCancel:
         this.cancelDeleteOld();
         break;
+      case SETTINGS_ACTIONS.openDevices:
+        this.openDevicesSurface();
+        break;
+      case SETTINGS_ACTIONS.openConnectionLog:
+        this.openConnectionLogDialog();
+        break;
+      case SETTINGS_ACTIONS.connDone:
+      case SETTINGS_ACTIONS.connCancel:
+        this.closeDialog("connectionLog");
+        break;
+      case SETTINGS_ACTIONS.connRetry:
+        void this.runConnectionLogExport(this.#exportFormat);
+        break;
       case SETTINGS_ACTIONS.retry:
         this.retry?.();
         break;
@@ -1565,6 +1968,12 @@ export class ScreenSettings extends SbElement {
     zonesCard.classList.add("sb-screen-settings__zones");
     const privacyCard = document.createElement("sb-settings-card") as SettingsCard;
     privacyCard.classList.add("sb-screen-settings__privacy");
+    const devicesCard = document.createElement("sb-settings-card") as SettingsCard;
+    devicesCard.classList.add("sb-screen-settings__devices");
+    devicesCard.hidden = true;
+    const connectionLogCard = document.createElement("sb-settings-card") as SettingsCard;
+    connectionLogCard.classList.add("sb-screen-settings__connection-log");
+    connectionLogCard.hidden = true;
 
     const powerList = document.createElement("ul");
     powerList.className = "sb-screen-settings__power-list";
@@ -1593,6 +2002,8 @@ export class ScreenSettings extends SbElement {
       maxHrCard,
       powerZonesCard,
       zonesCard,
+      devicesCard,
+      connectionLogCard,
       privacyCard
     );
 
@@ -1831,6 +2242,64 @@ export class ScreenSettings extends SbElement {
     deleteError.hidden = true;
     deleteShell.cardSlot.append(deleteDialog, deleteError);
 
+    // ---- Connection log export dialog (DialogShell + DialogForm) --------------
+    const connShell = document.createElement("sb-dialog-shell") as DialogShell;
+    connShell.classList.add(
+      "sb-screen-settings__dialog-shell",
+      "sb-screen-settings__connection-log-shell"
+    );
+    connShell.dismissName = SETTINGS_ACTIONS.connCancel;
+    const connForm = document.createElement("sb-dialog-form") as DialogForm;
+    connForm.classList.add("sb-screen-settings__dialog-form");
+    connShell.cardSlot.append(connForm);
+
+    const exportOptions = document.createElement("div");
+    exportOptions.className = "sb-screen-settings__export-options";
+
+    const exportJsonRow = document.createElement("button");
+    exportJsonRow.type = "button";
+    exportJsonRow.className = "sb-screen-settings__export-option";
+    exportJsonRow.setAttribute("data-format", "json");
+    const exportJsonLabel = document.createElement("span");
+    exportJsonLabel.className = "sb-screen-settings__export-option-label";
+    exportJsonLabel.textContent = t("screens.settings.connectionLogDialog.json");
+    const exportJsonCaption = document.createElement("span");
+    exportJsonCaption.className = "sb-screen-settings__export-option-caption";
+    exportJsonCaption.textContent = t("screens.settings.connectionLogDialog.jsonCaption");
+    exportJsonRow.append(exportJsonLabel, exportJsonCaption);
+
+    const exportTextRow = document.createElement("button");
+    exportTextRow.type = "button";
+    exportTextRow.className = "sb-screen-settings__export-option";
+    exportTextRow.setAttribute("data-format", "text");
+    const exportTextLabel = document.createElement("span");
+    exportTextLabel.className = "sb-screen-settings__export-option-label";
+    exportTextLabel.textContent = t("screens.settings.connectionLogDialog.text");
+    const exportTextCaption = document.createElement("span");
+    exportTextCaption.className = "sb-screen-settings__export-option-caption";
+    exportTextCaption.textContent = t("screens.settings.connectionLogDialog.textCaption");
+    exportTextRow.append(exportTextLabel, exportTextCaption);
+
+    exportOptions.append(exportJsonRow, exportTextRow);
+
+    const exportResult = document.createElement("div");
+    exportResult.className = "sb-screen-settings__export-result";
+    exportResult.hidden = true;
+    const exportFile = document.createElement("p");
+    exportFile.className = "sb-screen-settings__export-file";
+    const exportMeta = document.createElement("p");
+    exportMeta.className = "sb-screen-settings__hint";
+    const exportPlace = document.createElement("p");
+    exportPlace.className = "sb-screen-settings__export-place";
+    exportResult.append(exportFile, exportMeta, exportPlace);
+
+    const exportError = document.createElement("p");
+    exportError.className = "sb-screen-settings__error-text";
+    exportError.setAttribute("role", "alert");
+    exportError.hidden = true;
+
+    connForm.bodySlot.append(exportOptions, exportResult, exportError);
+
     this.replaceChildren(header, body, errorView);
     this.#parts = {
       header,
@@ -1846,6 +2315,8 @@ export class ScreenSettings extends SbElement {
       sweetSpotText: sweetSpotTextEl,
       zonesCard,
       privacyCard,
+      devicesCard,
+      connectionLogCard,
       zonesHost,
       zonesEmpty,
       errorView,
@@ -1885,7 +2356,17 @@ export class ScreenSettings extends SbElement {
       retentionError,
       deleteShell,
       deleteDialog,
-      deleteError
+      deleteError,
+      connShell,
+      connForm,
+      exportOptions,
+      exportJsonRow,
+      exportTextRow,
+      exportResult,
+      exportFile,
+      exportMeta,
+      exportPlace,
+      exportError
     };
     return this.#parts;
   }
@@ -1902,10 +2383,17 @@ let loadToken = 0;
 
 function load(screen: ScreenSettings): void {
   const token = ++loadToken;
-  Promise.all([athleteSettings(), retentionState()]).then(
-    ([dto, retention]) => {
+  Promise.all([
+    athleteSettings(),
+    retentionState(),
+    devicesState(),
+    connectionLogPreview("json")
+  ]).then(
+    ([dto, retention, devices, connectionLog]) => {
       if (token !== loadToken || active !== screen) return;
       screen.retention = retention;
+      screen.devices = devices;
+      screen.connectionLog = connectionLog;
       screen.dto = dto;
     },
     (error: unknown) => {

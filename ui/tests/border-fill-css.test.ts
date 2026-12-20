@@ -51,7 +51,13 @@ const BOXES: readonly BoxCase[] = [
     selector: /\.sb-screen-settings__input\s*\{/,
     fill: "raised"
   },
-  { file: "src/screens/Settings.css", selector: /\.sb-screen-settings__policy-row\s*\{/, fill: "surface" },
+  {
+    file: "src/screens/Settings.css",
+    // UI-35: the retention policy rows and the Connection log export options
+    // share one option-row box rule.
+    selector: /\.sb-screen-settings__policy-row,\s*\.sb-screen-settings__export-option\s*\{/,
+    fill: "surface"
+  },
   {
     file: "src/screens/Summary.css",
     selector: /\.sb-screen-summary__wide-side\s+\.sb-screen-summary__stat\s*\{/,

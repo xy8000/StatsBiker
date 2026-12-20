@@ -104,7 +104,7 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6)", () => {
       /\.sb-screen-settings__input\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
     );
     expect(css).toMatch(
-      /\.sb-screen-settings__policy-row\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
+      /\.sb-screen-settings__policy-row,\s*\.sb-screen-settings__export-option\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
     );
     expect(css).toContain('.sb-screen-settings__policy-row[data-selected="true"]');
     expect(css).toContain("border-color: var(--color-accent-brand)");
@@ -115,6 +115,26 @@ describe("settings screen stylesheet (UI-30, UI-31, v0.1.6)", () => {
       /\.sb-screen-settings__dialog-form sb-button-primary,\s*\.sb-screen-settings__dialog-form sb-button-secondary\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
     );
     expect(css).toContain(".sb-screen-settings__delete-error");
+    // UI-35: the Connection log export dialog option rows share the card's
+    // option-row box at the 44 px floor; the written state has its own file
+    // name and full-path styles (the path wraps anywhere, never clipped).
+    expect(css).toMatch(
+      /\.sb-screen-settings__policy-row,\s*\.sb-screen-settings__export-option\s*\{[^}]*border:\s*1px solid var\(--color-border-surface\)/
+    );
+    expect(css).toContain(".sb-screen-settings__export-options");
+    expect(css).toContain(".sb-screen-settings__export-option-label");
+    expect(css).toContain(".sb-screen-settings__export-option-caption");
+    expect(css).toMatch(
+      /\.sb-screen-settings__export-result\s*\{[^}]*display:\s*flex/
+    );
+    expect(css).toMatch(
+      /\.sb-screen-settings__export-place\s*\{[^}]*overflow-wrap:\s*anywhere/
+    );
+    // The two new sentence-value cards balance their line wrap (the date in
+    // `last ride 2026-12-16` is never broken after a hyphen on the laptop).
+    expect(css).toMatch(
+      /\.sb-screen-settings__devices \.sb-settings-card__value,\s*\.sb-screen-settings__connection-log \.sb-settings-card__value\s*\{[^}]*text-wrap:\s*balance/
+    );
   });
 
   it(`${PATH} lays both zone lists out vertically, power zones with their palette and HR neutral`, () => {

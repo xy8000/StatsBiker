@@ -1032,6 +1032,38 @@ export const strings = {
           retention: "Retention",
           join: " · ",
           action: "Change…"
+        },
+        // UI-35 (BLE plan order 13; S2 of the plan): the Devices card sits in
+        // the v0.1.6 read-only card template. `pair` / `manage` are the two
+        // layout action labels — compact opens the Pair device surface (the
+        // only BLE surface at phone widths, S1), wide opens the L08 Devices
+        // screen. `paired` / `bleAvailable` / `bleUnavailable` are the DTO
+        // words of `devices_state()` (PLT-12, DEV-05).
+        devices: {
+          label: "Devices",
+          paired: "paired",
+          join: " · ",
+          bleAvailable: "BLE available",
+          bleUnavailable: "BLE not available on this device",
+          caption: "remembered devices reconnect at app start",
+          pair: "Pair device",
+          manage: "Manage…"
+        },
+        // UI-35: the Connection log card reads `connection_log_preview("json")`
+        // — `<N> entries · last ride <date>` or `No ride logged yet` (DSN-09
+        // item 6). The caption is DSN-09 item 8 (`WHAT LEAVES`: nothing is
+        // uploaded).
+        connectionLog: {
+          label: "Connection log",
+          empty: "No ride logged yet",
+          entry: {
+            one: "entry",
+            other: "entries"
+          },
+          lastRide: "last ride",
+          join: " · ",
+          caption: "written where you choose · nothing is uploaded",
+          action: "Export…"
         }
       },
       athleteNameDialog: {
@@ -1111,6 +1143,21 @@ export const strings = {
         saveFailed: "Could not save the retention policy",
         previewFailed: "Could not count the old rides",
         deleteFailed: "Could not delete the old rides"
+      },
+      // UI-35 (BLE plan order 13, DEV-10 / PLT-10): the Connection log export
+      // dialog. The two export actions and their one-line captions follow
+      // DSN-09 item 3 (the export adds the raw payload and device ID; the text
+      // file is the same lines as the screen). No Share, no Show in folder and
+      // no progress percentage exist (Q32 = c).
+      connectionLogDialog: {
+        title: "Connection log",
+        json: "Export JSON",
+        jsonCaption: "every entry with its raw payload and device id",
+        text: "Export text",
+        textCaption: "the same lines as the screen, readable without tooling",
+        sizeUnit: "KB",
+        done: "Done",
+        retry: "Retry"
       }
     },
     // The Pair device route (UI-33, BLE plan order 11; the route scaffolding

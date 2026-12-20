@@ -3512,3 +3512,74 @@ is the 320 px surface card beside the table (`808 + 24 + 320 = 1152`) and
 uses the Choose-Workout detail-panel geometry (`bg.surface`,
 `border.surface`, `radius.md`).
 
+
+## Settings devices card and connection log (UI-35, BLE plan order 13)
+
+The Settings route gains the two BLE-plan cards of order 13 in the existing
+v0.1.6 read-only card template (`SettingsCard`, one `DialogShell` + `DialogForm`
+dialog like FTP / Max HR) — no new component under `ui/src/components/`, no
+new dialog type, no diagnostics screen (D-BLE-5).
+
+| Piece | Where | What it is |
+|---|---|---|
+| Settings reads | `src/screens/Settings.ts` (`load()`) | `Promise.all([athlete_settings, retention_state, devices_state, connection_log_preview("json")])` — one failing read (incl. `devices_state` or `connection_log_preview`) is the screen error state with `Retry`; both new cards stay hidden until their read arrives |
+| Devices card | `.sb-screen-settings__devices` (`SettingsCard`) | value from `devices_state()`: `N paired · BLE available` while the runtime probe reports BLE (`capabilities.ble`), else the muted capability line `BLE not available on this device` (PLT-12); caption `remembered devices reconnect at app start`; one action: compact `Pair device` → `pair` (S1: there is no compact Devices screen), wide `Manage…` → the L08 `devices` screen — the route travels in the emitted `sb-action { name: "openDevices", route }` |
+| Connection log card | `.sb-screen-settings__connection-log` (`SettingsCard`) | value from `connection_log_preview("json")`: `<N> entries · last ride <date>` or the muted `No ride logged yet` (null-ride shape, DSN-09 item 6); caption `written where you choose · nothing is uploaded` (DSN-09 item 8); one `Export…` action → the export dialog |
+| Connection log dialog | `DialogShell` + `DialogForm` (`.sb-screen-settings__connection-log-shell`, 406 px card) | choice state: body repeats the preview value, two option rows sharing the retention-policy row box — `Export JSON` (`every entry with its raw payload and device id`) and `Export text` (`the same lines as the screen, readable without tooling`, DSN-09 item 3), footer `Cancel` (row-single). Pressing an option calls `pick_export_destination(suggestedFileName)` FIRST and `export_connection_log(rideId, format, path)` only with a returned path; a cancelled save dialog (`null`) leaves the dialog open in the choice state, writes nothing and shows no error; while the save dialog/write is in flight both options are disabled and Cancel / Escape / scrim are ignored (no progress percentage, no cancel while writing) |
+| Written state | `.sb-screen-settings__export-result` | file name (13/600), `2 KB · 14 entries` meta (size · entry count), the full written path (`place`, wraps anywhere) and the one primary `Done` (row-single); Done / Escape / scrim close and focus returns to the card action. No Share and no Show in folder (Q32 = c) |
+| Failed state | `.sb-screen-settings__error-text` + footer `Retry` / `Cancel` | the core's one-line reason as the only error line; `Retry` re-opens the save dialog with the same format; `Cancel` closes without another write |
+| Null preview | both the card and the dialog | the card reads `No ride logged yet` (muted); the card action still opens the dialog, whose body repeats `No ride logged yet` and whose `Export JSON` / `Export text` options are disabled — nothing can be picked or written |
+| Strings | `src/copy/strings.ts` `screens.settings.cards.devices.*`, `screens.settings.cards.connectionLog.*`, `screens.settings.connectionLogDialog.*` | every label, caption and status word above |
+
+Recorded decisions / conflicts:
+
+- **S2 (plan §6) — placement after the v0.1.6 redesign:** the older `09
+  Settings` frame draws a `paired-devices-row` into `10 Pair device`; the
+  shipped Settings is the operator's v0.1.6 read-only card design, so both new
+  cards use the one `SettingsCard` template (label, value + unit, caption, one
+  action) and change only in a `DialogShell` + `DialogForm` dialog.
+- **Card order:** the existing cards keep their sequence and typography; the
+  Devices and Connection log cards sit as one half-width pair between
+  `Heart-rate zones` and `Privacy & data`, which stays the closing card before
+  the version footer. Wide grid (`grid-auto-rows: auto`): `Athlete name` (full
+  row), `FTP | Max heart rate`, `Power zones | Heart-rate zones`, `Devices |
+  Connection log`, `Privacy & data`. Both new cards keep the template floor
+  (`calc(--space-5 * 7)` = 168 px); the sentence values wrap to two lines at
+  the half-width laptop card, so that pair is 220 px to the FTP row's 184 px
+  (each grid row keeps its own height — the zones row precedent). Compact is
+  one column in the same DOM order.
+- **Action choice:** compact opens `pair` (S1: no compact Devices surface
+  exists); wide opens the L08 `devices` screen (UI-34). `pair` remembers
+  Settings as its origin (`#pairOrigin`), so back returns to Settings.
+- **Value wrapping:** `text-wrap: balance` on the two sentence-value cards
+  keeps the Connection log date `2026-12-16` whole at the laptop half-width
+  card instead of breaking it after the hyphen.
+- **`last ride <date>` source (recorded gap):** `ConnectionLogPreviewDto`
+  (RC-09) carries no ride date; the UI reads the date prefix of the core's
+  `suggestedFileName` (`YYYY-MM-DD_HHMM_connection-log.<ext>`, A-BLE-6) instead
+  of formatting a date itself. `follow-up:` the preview DTO should carry the
+  ride's local start stamp (or formatted date) so the card never parses a file
+  name.
+- **Disabled actions on the null preview:** acceptance says the actions are
+  disabled; the two export actions (`Export JSON` / `Export text`) are the
+  disabled controls inside the dialog, the card action stays reachable so the
+  state is visible (DSN-09 item 6).
+- **Rendered size line:** whole kilobytes by the ExportFlow rule
+  (`formatExportFileSize`), so `2214 bytes` reads `2 KB` — the same wording
+  as the ride export dialog.
+
+Tests: `src/screens/Settings.test.ts` (UI-35 describe: helper formatting incl.
+null/malformed DTOs, both cards from the fixture reads, capability + no-ride
+states, hidden-until-read + ignored/cleared actions, routed compact/wide
+Devices action, failed `devices_state` / `connection_log_preview` as screen
+error with Retry, dialog choice state + focus, Export JSON call order
+(`pick_export_destination` first) + written state, Export text format,
+cancelled save dialog, failed write + Retry/Cancel, failed save dialog,
+in-flight busy guards, stale answers after fresh read/unmount, Escape/scrim/
+Cancel close, unknown option word and preview turning null),
+`tests/settings-css.test.ts` + `tests/border-fill-css.test.ts` (shared option
+row box at the 44 px floor, export result/path styles, `text-wrap: balance`),
+`e2e/settings.spec.ts` (eight cards + DOM order at 390, Devices | Connection
+log pair geometry and Privacy closing row at 1440, the export dialog through
+`?route=settings&fixture=default` at 390 and 1440, Devices card → `pair` →
+back and → wide `devices`), `e2e/smoke.spec.ts` (settings at six widths).

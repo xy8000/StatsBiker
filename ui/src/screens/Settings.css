@@ -170,6 +170,15 @@
   min-block-size: var(--density-target-min);
 }
 
+/* The Devices and Connection log cards (UI-35) carry sentence values, not
+ * single metrics: at the half-width laptop card the Connection log value wraps
+ * to two lines — `text-wrap: balance` splits it at a word boundary instead of
+ * breaking the date `2026-12-16` after its hyphen. */
+.sb-screen-settings__devices .sb-settings-card__value,
+.sb-screen-settings__connection-log .sb-settings-card__value {
+  text-wrap: balance;
+}
+
 /* ---- heart-rate zones: the five neutral bands, one under another ---------- */
 
 .sb-screen-settings__zones-host {
@@ -444,7 +453,9 @@
 
 /* The three retention rows: the card's `opt` rows drawn as a radiogroup —
  * label 15/600, the keepForever caption 13/400 in color.text.secondary, the
- * 1 px border.subtle outline and the brand outline while selected. */
+ * 1 px border.subtle outline and the brand outline while selected. The
+ * Connection log dialog's two export choices (UI-35) reuse the same option-row
+ * box: label + one caption line, the 44 px floor, no selected state. */
 .sb-screen-settings__policy-group {
   display: flex;
   flex-direction: column;
@@ -452,7 +463,15 @@
   min-inline-size: 0;
 }
 
-.sb-screen-settings__policy-row {
+.sb-screen-settings__export-options {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-settings__policy-row,
+.sb-screen-settings__export-option {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -477,18 +496,49 @@
   background-color: var(--color-bg-raised);
 }
 
-.sb-screen-settings__policy-row:disabled {
+.sb-screen-settings__policy-row:disabled,
+.sb-screen-settings__export-option:disabled {
   cursor: default;
 }
 
-.sb-screen-settings__policy-label {
+.sb-screen-settings__policy-label,
+.sb-screen-settings__export-option-label {
   font-size: var(--type-body);
   font-weight: 600;
   line-height: 1.4667;
   overflow-wrap: anywhere;
 }
 
-.sb-screen-settings__policy-caption {
+.sb-screen-settings__policy-caption,
+.sb-screen-settings__export-option-caption {
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The written state of the Connection log dialog (UI-35): the file name at
+ * 13/600 in color.text.primary, the size · entries meta line is the shared
+ * `__hint` paragraph and the full path wraps anywhere (never clipped). */
+.sb-screen-settings__export-result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sb-screen-settings__export-file {
+  margin: 0;
+  font-size: var(--type-body-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-settings__export-place {
+  margin: 0;
   font-size: var(--type-small);
   font-weight: 400;
   line-height: var(--type-body-small-line-height);
