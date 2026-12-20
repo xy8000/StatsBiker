@@ -1,102 +1,1035 @@
-// <sb-screen-pair> DOM tests (UI-32, BLE plan order 10): the Pair device
-// route placeholder boots in both compositions — compact with the contract
-// ScreenHeaderPhone (`Add device`, back) over the screen body, wide with the
-// body only (the LaptopShell owns the header and the rail) — reflects the
-// `wide` attribute and drives the module lifecycle mount/update/unmount.
+// <sb-screen-pair> DOM tests (UI-33, BLE plan order 11): the capability state
+// rows from `capabilities()`, the scan and its scanning state, the mixed
+// nearby list, the trainer confirm sheet (pair_device only on confirm), the
+// direct sensor pair, the connected device, the nothing-found / failed /
+// capabilities-only states, `Scan again`, the pre-ride 3 + 1 return, the wide
+// composition and the module lifecycle.
+//
+// The token lint scans this file too (it sits under ui/src), so it carries no
+// colour literal and no custom-property reference.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import devicesStateFixture from "../../tests/fixtures/devices-state.json";
+import scanResultFixture from "../../tests/fixtures/scan-result.json";
 import { t } from "../copy/strings";
-import { ScreenPair } from "./Pair";
+import { createFixtureTransport } from "../fixtures/transport";
+import {
+  setTransport,
+  type CapabilitiesDto,
+  type DevicesDto,
+  type ScanResultDto,
+  type Transport
+} from "../ipc";
+import {
+  PAIR_ACTIONS,
+  PAIR_SCAN_TIMEOUT_MS,
+  ScreenPair,
+  deviceKindLabel,
+  pairingLabel
+} from "./Pair";
 import * as Pair from "./Pair";
-import type { ScreenContext } from "./screen";
+import type { RouteName, ScreenContext } from "./screen";
 
-const flush = async (turns = 20): Promise<void> => {
+const flush = async (turns = 30): Promise<void> => {
   for (let i = 0; i < turns; i += 1) await Promise.resolve();
 };
 
-function context(wide = false): ScreenContext {
-  return { route: "pair", navigate: vi.fn(), wide };
+interface Call {
+  readonly command: string;
+  readonly args: Record<string, unknown> | undefined;
 }
+
+interface Mounted {
+  root: HTMLElement;
+  screen: ScreenPair;
+  headers: Array<{ title: string; subtitle: string }>;
+  routed: Array<Record<string, unknown>>;
+  own: Array<Record<string, unknown>>;
+}
+
+function scanDto(): ScanResultDto {
+  return structuredClone(scanResultFixture) as ScanResultDto;
+}
+
+function devicesDto(): DevicesDto {
+  return structuredClone(devicesStateFixture) as DevicesDto;
+}
+
+function caps(overrides: Partial<CapabilitiesDto> = {}): CapabilitiesDto {
+  return { ble: true, ant: false, platform: "linux", ...overrides };
+}
+
+/** A `pair_device` answer carrying the paired device's ready device row. */
+function pairedAnswer(
+  id: string,
+  name: string,
+  kind: string,
+  role: string
+): DevicesDto {
+  const dto = devicesDto();
+  const base = dto.devices[0];
+  if (base === undefined) throw new Error("devices fixture is empty");
+  dto.devices = [
+    {
+      ...base,
+      line: { ...base.line, id, name, role, state: "ready", ready: true },
+      kind,
+      signal: "good"
+    }
+  ];
+  return dto;
+}
+
+/** A transport over the default fixture set with per-command overrides. */
+function transportWith(
+  handler: (
+    command: string,
+    args: Record<string, unknown> | undefined
+  ) => Promise<unknown> | undefined
+): { calls: Call[]; transport: Transport } {
+  const inner = createFixtureTransport("default");
+  const calls: Call[] = [];
+  const transport: Transport = (command, args) => {
+    calls.push({ command, args });
+    const answer = handler(command, args);
+    return answer === undefined ? inner(command, args) : answer;
+  };
+  return { calls, transport };
+}
+
+function deferred<T>(): {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (error: unknown) => void;
+} {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+interface MountOptions {
+  readonly wide?: boolean;
+  readonly origin?: RouteName | null;
+  readonly header?: boolean;
+}
+
+function mountScreen(options: MountOptions = {}): Mounted {
+  const root = document.createElement("div");
+  document.body.append(root);
+  const headers: Array<{ title: string; subtitle: string }> = [];
+  const routed: Array<Record<string, unknown>> = [];
+  const own: Array<Record<string, unknown>> = [];
+  const ctx: ScreenContext = {
+    route: "pair",
+    navigate: vi.fn(),
+    wide: options.wide === true,
+    ...(options.header === false
+      ? {}
+      : { setHeader: (title: string, subtitle: string) => headers.push({ title, subtitle }) }),
+    ...(options.origin === undefined || options.origin === null
+      ? {}
+      : { origin: options.origin })
+  };
+  Pair.mount(root, ctx);
+  const screen = root.querySelector("sb-screen-pair") as ScreenPair;
+  root.addEventListener("sb-action", (event) => {
+    const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+    if (detail === null || typeof detail !== "object") return;
+    if ("route" in detail) routed.push({ ...detail, target: event.target });
+    if (event.target === screen) own.push({ ...detail });
+  });
+  return { root, screen, headers, routed, own };
+}
+
+/** Mount with a recording transport and return both. */
+async function mountReady(
+  handler: (
+    command: string,
+    args: Record<string, unknown> | undefined
+  ) => Promise<unknown> | undefined,
+  options: MountOptions = {}
+): Promise<Mounted & { calls: Call[] }> {
+  const { calls, transport } = transportWith(handler);
+  setTransport(transport);
+  const mounted = mountScreen(options);
+  await flush();
+  return { ...mounted, calls };
+}
+
+function click(element: Element | null | undefined): void {
+  if (element === null || element === undefined) throw new Error("click target missing");
+  element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+}
+
+function action(element: Element | null | undefined, detail?: unknown): void {
+  if (element === null || element === undefined) throw new Error("action target missing");
+  const init: CustomEventInit = { bubbles: true, cancelable: true };
+  if (detail !== undefined) init.detail = detail;
+  element.dispatchEvent(new CustomEvent("sb-action", init));
+}
+
+function tile(screen: ScreenPair, id: string): HTMLElement {
+  const element = screen.querySelector<HTMLElement>(
+    `.sb-screen-pair__device[data-device-id="${id}"]`
+  );
+  if (element === null) throw new Error(`tile missing: ${id}`);
+  return element;
+}
+
+function clickTile(screen: ScreenPair, id: string): void {
+  click(tile(screen, id).querySelector("sb-list-tile"));
+}
+
+function primaryButton(screen: ScreenPair): HTMLButtonElement {
+  const button = screen.querySelector<HTMLButtonElement>(
+    "sb-bottom-bar-two-action .sb-bottom-bar__slot--primary"
+  );
+  if (button === null) throw new Error("bar primary missing");
+  return button;
+}
+
+function secondaryButton(screen: ScreenPair): HTMLButtonElement {
+  const button = screen.querySelector<HTMLButtonElement>(
+    "sb-bottom-bar-two-action .sb-bottom-bar__slot--secondary"
+  );
+  if (button === null) throw new Error("bar secondary missing");
+  return button;
+}
+
+function sheet(screen: ScreenPair): HTMLElement | null {
+  return screen.querySelector<HTMLElement>("sb-dialog-shell");
+}
+
+function confirmPrimary(screen: ScreenPair): HTMLElement {
+  const button = screen.querySelector<HTMLElement>("sb-dialog-form sb-button-primary");
+  if (button === null) throw new Error("sheet primary missing");
+  return button;
+}
+
+function confirmCancel(screen: ScreenPair): HTMLElement {
+  const button = screen.querySelector<HTMLElement>("sb-dialog-form sb-button-secondary");
+  if (button === null) throw new Error("sheet cancel missing");
+  return button;
+}
+
+const TRAINER = "ble:aa:bb:cc:dd:ee:ff";
+const TICKR = "ble:11:22:33:44:55:66";
+const POWER = "ble:22:33:44:55:66:77";
+const SPEED = "ble:33:44:55:66:77:88";
 
 afterEach(() => {
   Pair.unmount();
   document.body.replaceChildren();
+  setTransport(null);
 });
 
-describe("pair route placeholder (UI-32)", () => {
-  it("mounts compact with the Add device phone header, back control and an empty body", async () => {
-    const root = document.createElement("div");
-    document.body.append(root);
-    Pair.mount(root, context(false));
-    await flush();
-
-    const screen = root.querySelector("sb-screen-pair") as ScreenPair | null;
-    expect(screen).not.toBeNull();
-    expect(screen?.className).toContain("sb-screen");
-    expect(screen?.getAttribute("data-route")).toBe("pair");
-    expect(screen?.getAttribute("data-layout")).toBe("compact");
-    const header = screen?.querySelector("sb-screen-header-phone");
-    expect(header).not.toBeNull();
-    expect(header?.querySelector("h1")?.textContent).toBe(t("screens.pair.title"));
-    expect(
-      header?.querySelector<HTMLElement>(".sb-screen-header-phone__back")?.hidden
-    ).toBe(false);
-    // No control and no copy of its own until UI-33 fills the surface; the
-    // pair surface is a flow step, so it carries no phone tab bar.
-    const body = screen?.querySelector(".sb-screen-pair__body");
-    expect(body).not.toBeNull();
-    expect(body?.childElementCount).toBe(0);
-    expect(screen?.querySelector("sb-tab-bar")).toBeNull();
+describe("pair helpers", () => {
+  it("labels the four kind words and prints an unknown word as-is", () => {
+    expect(deviceKindLabel("trainer")).toBe(t("screens.pair.kind.trainer"));
+    expect(deviceKindLabel("heartRate")).toBe(t("screens.pair.kind.heartRate"));
+    expect(deviceKindLabel("cyclingPower")).toBe(t("screens.pair.kind.cyclingPower"));
+    expect(deviceKindLabel("speedCadence")).toBe(t("screens.pair.kind.speedCadence"));
+    expect(deviceKindLabel("somethingElse")).toBe("somethingElse");
   });
 
-  it("attaches only the body in the wide composition (the LaptopShell owns the chrome)", async () => {
-    const root = document.createElement("div");
-    document.body.append(root);
-    Pair.mount(root, context(true));
+  it("composes the pairing progress caption from the device list", () => {
+    expect(pairingLabel(scanDto().devices, POWER)).toBe(
+      `${t("screens.pair.pairing")} Assioma Duo`
+    );
+    expect(pairingLabel(scanDto().devices, "ble:gone")).toBe(t("screens.pair.pairing"));
+    expect(PAIR_SCAN_TIMEOUT_MS).toBe(12000);
+  });
+});
+
+describe("pair screen capability state and scan", () => {
+  it("reads capabilities() then scans with the 12 s timeout and renders the mixed list", async () => {
+    const mounted = await mountReady(() => undefined);
+    const { screen, calls, headers } = mounted;
+
+    expect(calls.map((call) => call.command)).toEqual(["capabilities", "scan_devices"]);
+    expect(calls[1]?.args).toEqual({ timeoutMs: PAIR_SCAN_TIMEOUT_MS });
+    expect(headers).toEqual([]);
+    expect(screen.phase).toBe("nearby");
+    expect(screen.capabilities?.ble).toBe(true);
+    expect(screen.devices).toHaveLength(4);
+    expect(screen.getAttribute("data-route")).toBe("pair");
+    expect(screen.getAttribute("data-layout")).toBe("compact");
+    expect(screen.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
+      t("screens.pair.title")
+    );
+    expect(screen.querySelector("sb-tab-bar")).toBeNull();
+
+    // Capability rows from capabilities() at mount.
+    const ble = screen.querySelector<HTMLElement>('[data-capability="ble"]');
+    const ant = screen.querySelector<HTMLElement>('[data-capability="ant"]');
+    expect(ble?.textContent).toContain(t("screens.pair.capability.ble"));
+    expect(ble?.textContent).toContain(t("screens.pair.capability.available"));
+    expect(ant?.textContent).toContain(t("screens.pair.capability.ant"));
+    expect(ant?.textContent).toContain(t("screens.pair.capability.notAvailable"));
+    expect(screen.querySelector(".sb-screen-pair__capabilities")?.hasAttribute("hidden")).toBe(
+      false
+    );
+
+    // The mixed nearby list: one tile per discovered device with its kind word.
+    const rows = [...screen.querySelectorAll<HTMLElement>(".sb-screen-pair__device")];
+    expect(rows.map((row) => row.getAttribute("data-kind"))).toEqual([
+      "trainer",
+      "heartRate",
+      "cyclingPower",
+      "speedCadence"
+    ]);
+    expect(rows.map((row) => row.getAttribute("data-paired"))).toEqual([
+      "false",
+      "true",
+      "false",
+      "false"
+    ]);
+    const metas = rows.map(
+      (row) => row.querySelector(".sb-list-tile__meta")?.textContent ?? ""
+    );
+    expect(metas).toEqual([
+      t("screens.pair.kind.trainer"),
+      t("screens.pair.kind.heartRate"),
+      t("screens.pair.kind.cyclingPower"),
+      t("screens.pair.kind.speedCadence")
+    ]);
+    // An already-paired device reads `Paired` and is not a button; the others
+    // carry the `Pair` link and are the tile button.
+    const pairedTile = tile(screen, TICKR).querySelector("sb-list-tile");
+    expect(pairedTile?.getAttribute("role")).toBeNull();
+    expect(pairedTile?.querySelector(".sb-list-tile__status")?.textContent).toBe(
+      t("screens.pair.paired")
+    );
+    const openTile = tile(screen, TRAINER).querySelector("sb-list-tile");
+    expect(openTile?.getAttribute("role")).toBe("button");
+    expect(openTile?.getAttribute("tabindex")).toBe("0");
+    expect(openTile?.querySelector(".sb-list-tile__status")?.textContent).toBe(
+      t("screens.pair.pair")
+    );
+
+    // The master's trainer note and the bottom bar.
+    expect(screen.querySelector(".sb-screen-pair__note")?.textContent).toBe(
+      t("screens.pair.trainerNote")
+    );
+    expect(screen.querySelector(".sb-screen-pair__note")?.hasAttribute("hidden")).toBe(false);
+    expect(primaryButton(screen).textContent).toBe(t("screens.pair.scanAgain"));
+    expect(primaryButton(screen).disabled).toBe(false);
+    expect(secondaryButton(screen).textContent).toBe(t("common.back"));
+    expect(secondaryButton(screen).disabled).toBe(false);
+    // The wide actions row stays hidden in compact.
+    expect(screen.querySelector(".sb-screen-pair__wide-actions")?.hasAttribute("hidden")).toBe(
+      true
+    );
+    // A render with the same device list reuses the rows (signature guard).
+    screen.wide = false;
+    await flush();
+    expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(4);
+  });
+
+  it("renders the scanning state with the progress line and tip card before the answer", async () => {
+    const pending = deferred<ScanResultDto>();
+    setTransport(
+      transportWith((command) =>
+        command === "scan_devices" ? pending.promise : undefined
+      ).transport
+    );
+    const { screen } = mountScreen();
     await flush();
 
-    const screen = root.querySelector("sb-screen-pair") as ScreenPair;
+    expect(screen.phase).toBe("scanning");
+    const progress = screen.querySelector<HTMLElement>(".sb-screen-pair__progress");
+    expect(progress?.hasAttribute("hidden")).toBe(false);
+    expect(progress?.getAttribute("data-mode")).toBe("scanning");
+    expect(progress?.getAttribute("role")).toBe("progressbar");
+    expect(screen.querySelector(".sb-screen-pair__progress-label")?.textContent).toBe(
+      t("screens.pair.scanning")
+    );
+    const hint = screen.querySelector<HTMLElement>(".sb-screen-pair__hint");
+    expect(hint?.hasAttribute("hidden")).toBe(false);
+    expect(hint?.textContent).toContain(t("screens.pair.hint.label"));
+    expect(hint?.textContent).toContain(t("screens.pair.hint.body"));
+    expect(primaryButton(screen).textContent).toBe(t("screens.pair.stopScan"));
+    expect(primaryButton(screen).disabled).toBe(false);
+    // The capability rows are already there while scanning.
+    expect(screen.querySelector(".sb-screen-pair__capabilities")?.hasAttribute("hidden")).toBe(
+      false
+    );
+
+    // Stop scan ends the pending scan and shows the nothing-found state.
+    click(primaryButton(screen));
+    await flush();
+    expect(screen.phase).toBe("nothing");
+    expect(progress?.hasAttribute("hidden")).toBe(true);
+    expect(hint?.hasAttribute("hidden")).toBe(true);
+    // A late scan answer after Stop scan is ignored (scan token).
+    pending.resolve(scanDto());
+    await flush();
+    expect(screen.phase).toBe("nothing");
+    expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(0);
+  });
+
+  it("disables the scan with ble: false, names the reason and never calls scan_devices", async () => {
+    const mounted = await mountReady((command) =>
+      command === "capabilities" ? Promise.resolve(caps({ ble: false, ant: true })) : undefined
+    );
+    const { screen, calls } = mounted;
+
+    expect(calls.map((call) => call.command)).toEqual(["capabilities"]);
+    expect(screen.phase).toBe("unavailable");
+    const ble = screen.querySelector<HTMLElement>('[data-capability="ble"]');
+    const ant = screen.querySelector<HTMLElement>('[data-capability="ant"]');
+    expect(ble?.textContent).toContain(t("screens.pair.capability.notAvailable"));
+    expect(ant?.textContent).toContain(t("screens.pair.capability.available"));
+
+    const empty = screen.querySelector<HTMLElement>(".sb-screen-pair__empty");
+    expect(empty?.hasAttribute("hidden")).toBe(false);
+    expect(empty?.querySelector(".sb-empty-state__title")?.textContent).toBe(
+      t("screens.pair.unavailable.title")
+    );
+    expect(empty?.querySelector(".sb-empty-state__body")?.textContent).toBe(
+      t("screens.pair.unavailable.body")
+    );
+    expect(primaryButton(screen).textContent).toBe(t("screens.pair.scanAgain"));
+    expect(primaryButton(screen).disabled).toBe(true);
+    // The disabled bar button cannot be activated, and the scan action is a
+    // no-op with ble: false — scan_devices is never called.
+    click(primaryButton(screen));
+    action(screen.querySelector(".sb-screen-pair__capabilities"), {
+      name: PAIR_ACTIONS.scan
+    });
+    await flush();
+    expect(calls.filter((call) => call.command === "scan_devices")).toHaveLength(0);
+    expect(screen.phase).toBe("unavailable");
+  });
+
+  it("renders the nothing-found empty state with the 60 s note and Scan again", async () => {
+    const mounted = await mountReady((command) =>
+      command === "scan_devices" ? Promise.resolve({ devices: [] }) : undefined
+    );
+    const { screen, calls } = mounted;
+    expect(screen.phase).toBe("nothing");
+    const empty = screen.querySelector<HTMLElement>(".sb-screen-pair__empty");
+    expect(empty?.hasAttribute("hidden")).toBe(false);
+    expect(empty?.querySelector(".sb-empty-state__title")?.textContent).toBe(
+      t("screens.pair.nothing.title")
+    );
+    expect(empty?.querySelector(".sb-empty-state__body")?.hasAttribute("hidden")).toBe(true);
+    expect(empty?.querySelector(".sb-empty-state__action")?.hasAttribute("hidden")).toBe(true);
+    expect(screen.querySelector(".sb-screen-pair__nearby")?.textContent).toContain(
+      t("screens.pair.nothing.label")
+    );
+    expect(screen.querySelector(".sb-screen-pair__device-list")?.hasAttribute("hidden")).toBe(
+      true
+    );
+    expect(screen.querySelector(".sb-screen-pair__note")?.textContent).toBe(
+      t("screens.pair.nothing.note")
+    );
+    expect(screen.querySelector(".sb-screen-pair__note")?.hasAttribute("hidden")).toBe(false);
+
+    // Scan again re-runs scan_devices(12000).
+    click(primaryButton(screen));
+    await flush();
+    expect(calls.filter((call) => call.command === "scan_devices")).toHaveLength(2);
+    expect(calls[2]?.args).toEqual({ timeoutMs: PAIR_SCAN_TIMEOUT_MS });
+  });
+
+  it("treats a scan answer without a device array as nothing found", async () => {
+    const mounted = await mountReady((command) =>
+      command === "scan_devices" ? Promise.resolve({}) : undefined
+    );
+    expect(mounted.screen.phase).toBe("nothing");
+  });
+
+  it("re-reads capabilities first when the capability read failed, then scans on Scan again", async () => {
+    let capabilitiesCalls = 0;
+    const mounted = await mountReady((command) => {
+      if (command !== "capabilities") return undefined;
+      capabilitiesCalls += 1;
+      if (capabilitiesCalls === 1) return Promise.reject(new Error("probe failed"));
+      return Promise.resolve(caps());
+    });
+    const { screen, calls } = mounted;
+
+    expect(screen.phase).toBe("failed");
+    expect(calls.map((call) => call.command)).toEqual(["capabilities"]);
+    const failed = screen.querySelector<HTMLElement>(".sb-screen-pair__failed");
+    expect(failed?.hasAttribute("hidden")).toBe(false);
+    expect(failed?.querySelector(".sb-empty-state__title")?.textContent).toBe(
+      t("screens.pair.failed.scan")
+    );
+    expect(failed?.querySelector(".sb-empty-state__body")?.textContent).toBe("probe failed");
+    expect(screen.error?.message).toBe("probe failed");
+    expect(screen.querySelector(".sb-screen-pair__capabilities")?.hasAttribute("hidden")).toBe(
+      true
+    );
+    // The scan was never tried and Scan again is enabled.
+    expect(calls.filter((call) => call.command === "scan_devices")).toHaveLength(0);
+    expect(primaryButton(screen).textContent).toBe(t("screens.pair.scanAgain"));
+    expect(primaryButton(screen).disabled).toBe(false);
+
+    click(primaryButton(screen));
+    await flush();
+    expect(calls.map((call) => call.command)).toEqual([
+      "capabilities",
+      "capabilities",
+      "scan_devices"
+    ]);
+    expect(screen.phase).toBe("nearby");
+    expect(screen.querySelector(".sb-screen-pair__failed")?.hasAttribute("hidden")).toBe(true);
+  });
+
+  it("renders a rejected scan with its reason and a working Scan again", async () => {
+    let scanCalls = 0;
+    const mounted = await mountReady((command) => {
+      if (command !== "scan_devices") return undefined;
+      scanCalls += 1;
+      if (scanCalls === 1) return Promise.reject(new Error("adapter busy"));
+      return Promise.resolve(scanDto());
+    });
+    const { screen, calls } = mounted;
+
+    expect(screen.phase).toBe("failed");
+    const failed = screen.querySelector<HTMLElement>(".sb-screen-pair__failed");
+    expect(failed?.querySelector(".sb-empty-state__title")?.textContent).toBe(
+      t("screens.pair.failed.scan")
+    );
+    expect(failed?.querySelector(".sb-empty-state__body")?.textContent).toBe("adapter busy");
+    // No dead rows: the failed view carries no option row, only the reason.
+    expect(screen.querySelectorAll("sb-list-tile")).toHaveLength(0);
+
+    click(primaryButton(screen));
+    await flush();
+    expect(calls.filter((call) => call.command === "scan_devices")).toHaveLength(2);
+    expect(calls[2]?.args).toEqual({ timeoutMs: PAIR_SCAN_TIMEOUT_MS });
+    expect(screen.phase).toBe("nearby");
+    expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(4);
+  });
+
+  it("stops a rescan back to the previous list", async () => {
+    let scanCalls = 0;
+    const secondScan = deferred<ScanResultDto>();
+    setTransport(
+      transportWith((command) => {
+        if (command !== "scan_devices") return undefined;
+        scanCalls += 1;
+        return scanCalls === 1 ? Promise.resolve(scanDto()) : secondScan.promise;
+      }).transport
+    );
+    const { screen } = mountScreen();
+    await flush();
+    expect(screen.phase).toBe("nearby");
+
+    // Scan again enters the scanning state with the previous list still known.
+    click(primaryButton(screen));
+    await flush();
+    expect(screen.phase).toBe("scanning");
+    expect(primaryButton(screen).textContent).toBe(t("screens.pair.stopScan"));
+    click(primaryButton(screen));
+    await flush();
+    expect(screen.phase).toBe("nearby");
+    expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(4);
+    // A late rejection of the stopped scan is ignored (scan token).
+    secondScan.reject(new Error("late failure"));
+    await flush();
+    expect(screen.phase).toBe("nearby");
+  });
+
+  it("ignores scan actions while loading and stop actions while not scanning", async () => {
+    const pendingCaps = deferred<CapabilitiesDto>();
+    setTransport(
+      transportWith((command) =>
+        command === "capabilities" ? pendingCaps.promise : undefined
+      ).transport
+    );
+    const { screen } = mountScreen();
+    await flush();
+    expect(screen.phase).toBe("loading");
+    action(screen.querySelector(".sb-screen-pair__capabilities"), {
+      name: PAIR_ACTIONS.scan
+    });
+    await flush();
+    expect(screen.phase).toBe("loading");
+    pendingCaps.resolve(caps());
+    await flush();
+    expect(screen.phase).toBe("nearby");
+
+    // Stop scan outside the scanning state is a no-op.
+    action(screen.querySelector(".sb-screen-pair__capabilities"), {
+      name: PAIR_ACTIONS.stop
+    });
+    await flush();
+    expect(screen.phase).toBe("nearby");
+  });
+
+  it("ignores late capability and scan answers after unmount", async () => {
+    const pendingCaps = deferred<CapabilitiesDto>();
+    setTransport(
+      transportWith((command) =>
+        command === "capabilities" ? pendingCaps.promise : undefined
+      ).transport
+    );
+    const first = mountScreen();
+    await flush();
+    Pair.unmount();
+    pendingCaps.reject(new Error("late failure"));
+    await flush();
+    expect(first.screen.phase).toBe("loading");
+
+    const pendingScan = deferred<ScanResultDto>();
+    setTransport(
+      transportWith((command) =>
+        command === "scan_devices" ? pendingScan.promise : undefined
+      ).transport
+    );
+    const second = mountScreen();
+    await flush();
+    expect(second.screen.phase).toBe("scanning");
+    Pair.unmount();
+    pendingScan.resolve(scanDto());
+    await flush();
+    expect(second.screen.phase).toBe("scanning");
+  });
+
+  it("ignores a capability answer overtaken by a new pair surface begin()", async () => {
+    const first = deferred<CapabilitiesDto>();
+    let capCalls = 0;
+    setTransport(
+      transportWith((command) => {
+        if (command !== "capabilities") return undefined;
+        capCalls += 1;
+        return capCalls === 1 ? first.promise : Promise.resolve(caps());
+      }).transport
+    );
+    const { screen } = mountScreen();
+    await flush();
+    // A second begin() (fresh mount of the route) supersedes the first read.
+    screen.begin(null);
+    await flush();
+    expect(screen.phase).toBe("nearby");
+    first.resolve(caps({ ble: false, ant: false }));
+    await flush();
+    expect(screen.phase).toBe("nearby");
+  });
+
+  it("ignores a rejected capability answer overtaken by a new begin()", async () => {
+    const first = deferred<CapabilitiesDto>();
+    let capCalls = 0;
+    setTransport(
+      transportWith((command) => {
+        if (command !== "capabilities") return undefined;
+        capCalls += 1;
+        return capCalls === 1 ? first.promise : Promise.resolve(caps());
+      }).transport
+    );
+    const { screen } = mountScreen();
+    await flush();
+    screen.begin(null);
+    await flush();
+    expect(screen.phase).toBe("nearby");
+    first.reject(new Error("late failure"));
+    await flush();
+    expect(screen.phase).toBe("nearby");
+  });
+});
+
+describe("pair screen nearby list and pairing", () => {
+  it("opens the confirm sheet for a trainer and calls pair_device only on confirm", async () => {
+    const { screen, calls } = await mountReady(() => undefined);
+
+    clickTile(screen, TRAINER);
+    await flush();
+    expect(screen.phase).toBe("nearby");
+    expect(screen.confirmDevice?.id).toBe(TRAINER);
+    let shell = sheet(screen);
+    expect(shell).not.toBeNull();
+    expect(shell?.querySelector(".sb-dialog-form__title")?.textContent).toBe(
+      t("screens.pair.confirm.title")
+    );
+    expect(shell?.querySelector(".sb-dialog-form__body")?.textContent).toBe(
+      `Wahoo Kickr · ${t("screens.pair.confirm.line")}`
+    );
+    expect(confirmPrimary(screen).textContent).toBe(t("screens.pair.confirm.primary"));
+    expect(confirmCancel(screen).textContent).toBe(t("screens.pair.confirm.cancel"));
+    // Nothing is sent while the sheet is only open.
+    expect(calls.filter((call) => call.command === "pair_device")).toHaveLength(0);
+
+    // Cancel closes without pairing.
+    click(confirmCancel(screen));
+    await flush();
+    expect(sheet(screen)).toBeNull();
+    expect(screen.confirmDevice).toBeNull();
+    expect(calls.filter((call) => call.command === "pair_device")).toHaveLength(0);
+
+    // A scrim tap cancels too.
+    clickTile(screen, TRAINER);
+    await flush();
+    shell = sheet(screen);
+    click(shell);
+    await flush();
+    expect(sheet(screen)).toBeNull();
+    expect(calls.filter((call) => call.command === "pair_device")).toHaveLength(0);
+
+    // Escape cancels; another key does not.
+    clickTile(screen, TRAINER);
+    await flush();
+    screen.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
+    await flush();
+    expect(sheet(screen)).not.toBeNull();
+    screen.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+    );
+    await flush();
+    expect(sheet(screen)).toBeNull();
+
+    // The close control cancels as well.
+    clickTile(screen, TRAINER);
+    await flush();
+    const close = screen.querySelector<HTMLButtonElement>(".sb-dialog-form__close");
+    expect(close).not.toBeNull();
+    click(close);
+    await flush();
+    expect(sheet(screen)).toBeNull();
+
+    // Confirm calls pair_device with the device id and shows the connected device.
+    clickTile(screen, TRAINER);
+    await flush();
+    click(confirmPrimary(screen));
+    await flush();
+    const pairCalls = calls.filter((call) => call.command === "pair_device");
+    expect(pairCalls).toHaveLength(1);
+    expect(pairCalls[0]?.args).toEqual({ deviceId: TRAINER });
+    expect(sheet(screen)).toBeNull();
+    expect(screen.phase).toBe("paired");
+    const connected = screen.querySelector<HTMLElement>(".sb-screen-pair__connected");
+    expect(connected?.hasAttribute("hidden")).toBe(false);
+    expect(connected?.textContent).toContain("Connected");
+    const row = connected?.querySelector(".sb-screen-pair__connected-row");
+    expect(row?.getAttribute("data-device-id")).toBe(TRAINER);
+    expect(row?.getAttribute("data-ready")).toBe("true");
+    expect(row?.querySelector(".sb-device-row__name")?.textContent).toBe("Wahoo Kickr");
+    expect(row?.querySelector(".sb-device-row__meta")?.textContent).toBe(
+      t("screens.pair.kind.trainer")
+    );
+    expect(row?.querySelector(".sb-device-row__state")?.textContent).toBe("Ready");
+    // The list is hidden now; the paired device is marked paired.
+    expect(screen.querySelector(".sb-screen-pair__nearby")?.hasAttribute("hidden")).toBe(true);
+    expect(tile(screen, TRAINER).getAttribute("data-paired")).toBe("true");
+    // A render with the same connected row reuses it (signature guard).
+    screen.wide = true;
+    await flush();
+    screen.wide = false;
+    await flush();
+    expect(screen.querySelectorAll(".sb-screen-pair__connected-row")).toHaveLength(1);
+  });
+
+  it("pairs a sensor directly without opening the sheet and shows its connected row", async () => {
+    const mounted = await mountReady((command) =>
+      command === "pair_device"
+        ? Promise.resolve(pairedAnswer(POWER, "Assioma Duo", "cyclingPower", "power"))
+        : undefined
+    );
+    const { screen, calls } = mounted;
+    clickTile(screen, POWER);
+    await flush();
+    expect(sheet(screen)).toBeNull();
+    expect(screen.confirmDevice).toBeNull();
+    const pairCalls = calls.filter((call) => call.command === "pair_device");
+    expect(pairCalls).toHaveLength(1);
+    expect(pairCalls[0]?.args).toEqual({ deviceId: POWER });
+    expect(screen.phase).toBe("paired");
+    const row = screen.querySelector(".sb-screen-pair__connected-row");
+    expect(row?.querySelector(".sb-device-row__name")?.textContent).toBe("Assioma Duo");
+    expect(row?.querySelector(".sb-device-row__meta")?.textContent).toBe(
+      t("screens.pair.kind.cyclingPower")
+    );
+    expect(row?.querySelector(".sb-device-row__state")?.textContent).toBe("Ready");
+  });
+
+  it("falls back to the nearby list marked Paired when the pair answer carries no row", async () => {
+    const mounted = await mountReady((command) =>
+      command === "pair_device" ? Promise.resolve({}) : undefined
+    );
+    const { screen } = mounted;
+    clickTile(screen, SPEED);
+    await flush();
+    expect(screen.phase).toBe("nearby");
+    expect(screen.connectedDevice).toBeNull();
+    expect(screen.querySelector(".sb-screen-pair__connected")?.hasAttribute("hidden")).toBe(true);
+    expect(tile(screen, SPEED).getAttribute("data-paired")).toBe("true");
+    expect(
+      tile(screen, SPEED)
+        .querySelector("sb-list-tile")
+        ?.querySelector(".sb-list-tile__status")
+        ?.textContent
+    ).toBe(t("screens.pair.paired"));
+  });
+
+  it("shows a not-ready connected device row with its state word", async () => {
+    const answer = pairedAnswer(POWER, "Assioma Duo", "cyclingPower", "power");
+    const base = answer.devices[0];
+    if (base === undefined) throw new Error("devices fixture is empty");
+    base.line.ready = false;
+    base.line.state = "degraded";
+    const mounted = await mountReady((command) =>
+      command === "pair_device" ? Promise.resolve(answer) : undefined
+    );
+    clickTile(mounted.screen, POWER);
+    await flush();
+    expect(mounted.screen.phase).toBe("paired");
+    const row = mounted.screen.querySelector(".sb-screen-pair__connected-row");
+    expect(row?.getAttribute("data-ready")).toBe("false");
+    expect(row?.querySelector(".sb-device-row__state")?.textContent).toBe("Degraded");
+  });
+
+  it("shows the pairing progress line while pair_device is in flight and blocks a second pair", async () => {
+    const pending = deferred<DevicesDto>();
+    const pendingScan = deferred<ScanResultDto>();
+    pendingScan.resolve(scanDto());
+    const { calls, transport } = transportWith((command) => {
+      if (command === "scan_devices") return pendingScan.promise;
+      if (command === "pair_device") return pending.promise;
+      return undefined;
+    });
+    setTransport(transport);
+    const { screen } = mountScreen();
+    await flush();
+    expect(screen.phase).toBe("nearby");
+
+    clickTile(screen, POWER);
+    await flush();
+    expect(screen.phase).toBe("nearby");
+    const progress = screen.querySelector<HTMLElement>(".sb-screen-pair__progress");
+    expect(progress?.hasAttribute("hidden")).toBe(false);
+    expect(progress?.getAttribute("data-mode")).toBe("pairing");
+    expect(screen.querySelector(".sb-screen-pair__progress-label")?.textContent).toBe(
+      `${t("screens.pair.pairing")} Assioma Duo`
+    );
+    expect(primaryButton(screen).disabled).toBe(true);
+
+    // A second tile press or a scan action while pairing is in flight is ignored.
+    clickTile(screen, SPEED);
+    action(screen.querySelector(".sb-screen-pair__capabilities"), {
+      name: PAIR_ACTIONS.scan
+    });
+    await flush();
+    expect(calls.filter((call) => call.command === "pair_device")).toHaveLength(1);
+    expect(calls.filter((call) => call.command === "scan_devices")).toHaveLength(1);
+
+    pending.resolve(pairedAnswer(POWER, "Assioma Duo", "cyclingPower", "power"));
+    await flush();
+    expect(screen.phase).toBe("paired");
+    expect(progress?.hasAttribute("hidden")).toBe(true);
+  });
+
+  it("renders a rejected pair with the reason and lets Scan again recover", async () => {
+    const mounted = await mountReady((command) =>
+      command === "pair_device"
+        ? Promise.reject(new Error("Control Point refused"))
+        : undefined
+    );
+    const { screen } = mounted;
+    clickTile(screen, POWER);
+    await flush();
+    expect(screen.phase).toBe("failed");
+    expect(screen.error?.message).toBe("Control Point refused");
+    const failed = screen.querySelector<HTMLElement>(".sb-screen-pair__failed");
+    expect(failed?.hasAttribute("hidden")).toBe(false);
+    expect(failed?.querySelector(".sb-empty-state__title")?.textContent).toBe(
+      t("screens.pair.failed.pair")
+    );
+    expect(failed?.querySelector(".sb-empty-state__body")?.textContent).toBe(
+      "Control Point refused"
+    );
+    expect(screen.querySelector(".sb-screen-pair__note")?.hasAttribute("hidden")).toBe(true);
+
+    click(primaryButton(screen));
+    await flush();
+    expect(screen.phase).toBe("nearby");
+  });
+
+  it("ignores paired tiles, missing rows, unknown id, unknown actions and empty details", async () => {
+    const { screen, calls } = await mountReady(() => undefined);
+
+    // A paired tile offers no action (the tile is inert).
+    clickTile(screen, TICKR);
+    await flush();
+    expect(sheet(screen)).toBeNull();
+    expect(calls.filter((call) => call.command === "pair_device")).toHaveLength(0);
+
+    // An action without a device row, an unknown device id and unknown names
+    // are all ignored.
+    const stray = document.createElement("span");
+    screen.append(stray);
+    action(stray, { name: PAIR_ACTIONS.device });
+    await flush();
+    expect(calls.filter((call) => call.command === "pair_device")).toHaveLength(0);
+
+    const fakeRow = document.createElement("div");
+    fakeRow.setAttribute("data-device-id", "ble:unknown");
+    const fakeChild = document.createElement("span");
+    fakeRow.append(fakeChild);
+    screen.append(fakeRow);
+    action(fakeChild, { name: PAIR_ACTIONS.device });
+    await flush();
+    expect(calls.filter((call) => call.command === "pair_device")).toHaveLength(0);
+
+    action(stray, { name: "somethingElse" });
+    action(stray, { name: PAIR_ACTIONS.confirm });
+    action(stray, { name: PAIR_ACTIONS.cancel });
+    action(stray);
+    stray.dispatchEvent(new CustomEvent("sb-action", { bubbles: true }));
+    await flush();
+    expect(screen.phase).toBe("nearby");
+    expect(screen.confirmDevice).toBeNull();
+    expect(calls.filter((call) => call.command === "pair_device")).toHaveLength(0);
+
+    // Escape outside an open sheet is ignored.
+    screen.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await flush();
+    expect(screen.confirmDevice).toBeNull();
+  });
+
+  it("ignores late pair answers after unmount and after a new begin()", async () => {
+    const pendingPair = deferred<DevicesDto>();
+    setTransport(
+      transportWith((command) =>
+        command === "pair_device" ? pendingPair.promise : undefined
+      ).transport
+    );
+    const first = mountScreen();
+    await flush();
+    clickTile(first.screen, POWER);
+    await flush();
+    expect(first.screen.phase).toBe("nearby");
+    // A new begin() supersedes the pending pair (generation).
+    first.screen.begin(null);
+    await flush();
+    expect(first.screen.phase).toBe("nearby");
+    pendingPair.resolve(devicesDto());
+    await flush();
+    expect(first.screen.phase).toBe("nearby");
+
+    const pendingAgain = deferred<DevicesDto>();
+    setTransport(
+      transportWith((command) =>
+        command === "pair_device" ? pendingAgain.promise : undefined
+      ).transport
+    );
+    const second = mountScreen();
+    await flush();
+    clickTile(second.screen, POWER);
+    await flush();
+    Pair.unmount();
+    pendingAgain.reject(new Error("late failure"));
+    await flush();
+    expect(second.screen.phase).toBe("nearby");
+  });
+});
+
+describe("pair screen wide composition and module", () => {
+  it("attaches only the body in the wide composition with the wide actions row", async () => {
+    const { screen, headers } = await mountReady(() => undefined, { wide: true });
+    expect(headers[headers.length - 1]).toEqual({
+      title: t("screens.pair.title"),
+      subtitle: ""
+    });
     expect(screen.getAttribute("data-layout")).toBe("wide");
+    expect(screen.getAttribute("wide")).toBe("");
     expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
+    expect(screen.querySelector("sb-bottom-bar-two-action")).toBeNull();
+    const actions = screen.querySelector<HTMLElement>(".sb-screen-pair__wide-actions");
+    expect(actions?.hasAttribute("hidden")).toBe(false);
+    const wideScan = screen.querySelector<HTMLElement>(".sb-screen-pair__wide-scan");
+    expect(wideScan?.textContent).toBe(t("screens.pair.scanAgain"));
+    expect(wideScan?.getAttribute("role")).toBe("button");
+    expect(screen.querySelectorAll(".sb-screen-pair__device")).toHaveLength(4);
+
+    // The confirm sheet opens over the wide body and closes again.
+    clickTile(screen, TRAINER);
+    await flush();
+    expect(sheet(screen)).not.toBeNull();
+    expect(screen.firstElementChild?.classList.contains("sb-screen-pair__body")).toBe(true);
+    click(confirmCancel(screen));
+    await flush();
+    expect(sheet(screen)).toBeNull();
     expect(screen.firstElementChild?.classList.contains("sb-screen-pair__body")).toBe(true);
   });
 
-  it("reflects the wide attribute and re-renders between the two compositions", async () => {
-    const screen = document.createElement("sb-screen-pair") as ScreenPair;
-    document.body.append(screen);
-    await flush();
-    expect(screen.wide).toBe(false);
-    expect(screen.getAttribute("data-layout")).toBe("compact");
+  it("switches between the compact and wide compositions, also with the sheet open", async () => {
+    const { screen } = await mountReady(() => undefined);
     expect(screen.querySelector("sb-screen-header-phone")).not.toBeNull();
+    expect(screen.querySelector("sb-bottom-bar-two-action")).not.toBeNull();
 
+    // Open the sheet in compact, then switch wide: the sheet stays attached.
+    clickTile(screen, TRAINER);
+    await flush();
     screen.wide = true;
     await flush();
     expect(screen.wide).toBe(true);
-    expect(screen.hasAttribute("wide")).toBe(true);
     expect(screen.getAttribute("data-layout")).toBe("wide");
     expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
+    expect(screen.querySelector("sb-bottom-bar-two-action")).toBeNull();
+    expect(sheet(screen)).not.toBeNull();
+    expect(screen.querySelector(".sb-screen-pair__wide-actions")?.hasAttribute("hidden")).toBe(
+      false
+    );
 
-    // Assigning the same value is a no-op; compact re-attaches the header.
+    // Assigning the same value is a no-op; back to compact re-attaches chrome.
     screen.wide = true;
     await flush();
     screen.wide = false;
     await flush();
     expect(screen.wide).toBe(false);
     expect(screen.hasAttribute("wide")).toBe(false);
-    expect(screen.getAttribute("data-layout")).toBe("compact");
+    expect(screen.querySelector("sb-screen-header-phone")).not.toBeNull();
+    expect(screen.querySelector("sb-bottom-bar-two-action")).not.toBeNull();
+    expect(sheet(screen)).not.toBeNull();
+    click(confirmCancel(screen));
+    await flush();
+    expect(sheet(screen)).toBeNull();
     expect(screen.querySelector("sb-screen-header-phone")).not.toBeNull();
   });
 
-  it("accepts the shell's update() DTO and unmounts idempotently", async () => {
-    const root = document.createElement("div");
-    document.body.append(root);
-    Pair.mount(root, context());
+  it("reports the routed return to preRide only when entered from the pre-ride check", async () => {
+    const pairAnswer = () => pairedAnswer(POWER, "Assioma Duo", "cyclingPower", "power");
+    const fromCheck = await mountReady(
+      (command) => (command === "pair_device" ? Promise.resolve(pairAnswer()) : undefined),
+      { origin: "preRide" }
+    );
+    clickTile(fromCheck.screen, POWER);
     await flush();
-    expect(() => Pair.update({ state: "running" })).not.toThrow();
+    expect(fromCheck.screen.phase).toBe("paired");
+    expect(fromCheck.routed).toEqual([
+      { name: PAIR_ACTIONS.paired, route: "preRide", target: fromCheck.screen }
+    ]);
+    Pair.unmount();
+    document.body.replaceChildren();
 
+    const elsewhere = await mountReady((command) =>
+      command === "pair_device" ? Promise.resolve(pairAnswer()) : undefined
+    );
+    clickTile(elsewhere.screen, POWER);
+    await flush();
+    expect(elsewhere.screen.phase).toBe("paired");
+    expect(elsewhere.routed).toEqual([]);
+  });
+
+  it("tolerates a missing setHeader in the wide composition", async () => {
+    const mounted = await mountReady(() => undefined, { wide: true, header: false });
+    expect(mounted.screen.phase).toBe("nearby");
+    expect(mounted.headers).toEqual([]);
+  });
+
+  it("mounts, accepts update() and unmounts idempotently", async () => {
+    const { root, screen } = await mountReady(() => undefined);
+    expect(() => Pair.update({ state: "running" })).not.toThrow();
+    expect(screen.phase).toBe("nearby");
     Pair.unmount();
     expect(root.querySelector("sb-screen-pair")).toBeNull();
-    // A second unmount without an active screen is a no-op.
     expect(() => Pair.unmount()).not.toThrow();
   });
 });

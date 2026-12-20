@@ -1,13 +1,17 @@
-/* <sb-screen-pair> — the Pair device route placeholder (UI-32, BLE plan order
- * 10; UI-33 fills the capability state, the scan, the nearby list and the
- * 3 + 1 entry).
+/* <sb-screen-pair> — the Pair device surface (UI-33, BLE plan order 11):
+ * the capability state rows, the scan progress line, the nearby list of
+ * ListTiles, the nothing-found / failed / connected states, the 60 s and
+ * trainer notes and the `Pair as control` confirm sheet.
  *
- * Layout only: every colour and spacing comes from the token layer; the phone
- * header is the contract ScreenHeaderPhone and the wide header the
- * LaptopShell's ScreenHeader. Compact/medium stacks the header over the
- * screen's body on the grid inset; wide (≥ 1200 px) draws the body in the
- * LaptopShell's content column (1152 px cap, responsive.md R2) and attaches
- * no phone header.
+ * Layout only: every colour, type step, radius and spacing comes from the
+ * token layer; the phone header is the contract ScreenHeaderPhone, the
+ * footer the contract BottomBarTwoAction, the sheet the contract DialogShell
+ * + DialogForm and the rows ListTile / DeviceRow / EmptyState / PrefRow.
+ *
+ * Compact/medium stacks the header over the body on the grid inset and the
+ * bottom bar at the foot; wide (≥ 1200 px) draws the body in the LaptopShell's
+ * content column (1152 px cap, responsive.md R2) with the primary action in
+ * its own actions row and attaches no phone header or bottom bar.
  *
  * Fluid width (NFR-63): the inset is the base theme's grid margin, never a
  * typed page width, and the breakpoints live only in theme/base.css.
@@ -45,6 +49,172 @@
   min-inline-size: 0;
 }
 
+/* ---- the capability state rows (PLT-12) --------------------------------- */
+
+.sb-screen-pair__capabilities {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding: var(--space-4);
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border-surface);
+  border-radius: var(--radius-md);
+}
+
+/* ---- the scanning / pairing progress line (DSN-01 · Pair — scanning) ---- */
+
+.sb-screen-pair__progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-pair__progress-label {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* 4 px track and the drawn 200 / 326 fill share of the scanning frame's
+ * `track-ble` / `fill-ble` (responsive.md §DSN-01 pairing); the height has no
+ * token step, so it is the master's drawn constant. */
+.sb-screen-pair__progress-track {
+  block-size: 4px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-border-subtle);
+  overflow: hidden;
+}
+
+.sb-screen-pair__progress-fill {
+  inline-size: 61%;
+  block-size: 100%;
+  background-color: var(--color-accent-brand);
+}
+
+/* ---- the `IF A SENSOR IS MISSING` tip card (copy pass §4) ---------------- */
+
+.sb-screen-pair__hint {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding: var(--space-4);
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border-surface);
+  border-radius: var(--radius-md);
+}
+
+.sb-screen-pair__hint-body {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* ---- the nearby list and the connected device ---------------------------- */
+
+.sb-screen-pair__nearby {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.sb-screen-pair__device-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-inline-size: 0;
+}
+
+.sb-screen-pair__device {
+  min-inline-size: 0;
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border-surface);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+/* The `Pair` link of an available device is the frame's accent text action;
+ * an already-paired device reads `Paired` in the neutral secondary tone. */
+.sb-screen-pair .sb-screen-pair__device .sb-list-tile__status {
+  color: var(--color-accent-brand);
+}
+
+.sb-screen-pair .sb-screen-pair__device[data-paired="true"] .sb-list-tile__status {
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-pair__connected {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  padding: var(--space-4);
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border-surface);
+  border-radius: var(--radius-md);
+}
+
+.sb-screen-pair__connected-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-inline-size: 0;
+}
+
+/* ---- the foot note (60 s rule / trainer note) ---------------------------- */
+
+.sb-screen-pair__note {
+  margin: 0;
+  margin-block-start: auto;
+  padding-block-start: var(--space-4);
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+}
+
+/* ---- the wide actions row (primary action of the laptop composition) ----- */
+
+.sb-screen-pair__wide-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+
+/* The 40 px analysis button reaches the NFR-63 44 px floor (the L02 GO rule);
+ * 200 px is the wide primary's drawn width. */
+.sb-screen-pair__wide-actions > sb-button-primary {
+  inline-size: 200px;
+  min-block-size: var(--density-target-min);
+}
+
+/* ---- the confirm sheet (DialogShell + DialogForm) ------------------------ */
+
+.sb-screen-pair__sheet {
+  max-inline-size: 406px;
+}
+
+/* The dialog actions meet the 44 px floor at analysis density too. */
+.sb-screen-pair__sheet sb-button-primary,
+.sb-screen-pair__sheet sb-button-secondary {
+  min-block-size: var(--density-target-min);
+}
+
 /* Wide (≥ 1200 px): the LaptopShell is the chrome and its content slot is the
  * scroll area, so the screen requests no second viewport height; the body
  * fills the wide 1152 content column (responsive.md R2). */
@@ -58,4 +228,9 @@
   margin-inline: auto;
   padding-block: var(--space-2) var(--space-5);
   padding-inline: 0;
+}
+
+/* Two tile columns on the laptop, the Settings grid rhythm. */
+.sb-screen-pair[data-layout="wide"] .sb-screen-pair__device-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }

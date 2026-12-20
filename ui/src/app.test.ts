@@ -18,7 +18,17 @@ import {
 } from "./app";
 import { t } from "./copy/strings";
 import { createFixtureTransport } from "./fixtures/transport";
-import { capabilities, setTransport, type SessionStateDto, type Transport } from "./ipc";
+import devicesStateFixture from "../tests/fixtures/devices-state.json";
+import preRideCheckFixture from "../tests/fixtures/pre-ride-check.json";
+import {
+  capabilities,
+  setTransport,
+  type DeviceLineDto,
+  type DevicesDto,
+  type PreRideDto,
+  type SessionStateDto,
+  type Transport
+} from "./ipc";
 import { APP_VERSION } from "./version.generated";
 
 const flush = async (turns = 20): Promise<void> => {
@@ -283,6 +293,97 @@ describe("app shell routes", () => {
       shell.remove();
       await flush();
     }
+  });
+
+  it("walks the 3 + 1 entry: pre-ride check → pair → back to the re-read check (UI-33)", async () => {
+    const inner = createFixtureTransport("default");
+    const preRide = structuredClone(preRideCheckFixture) as unknown as PreRideDto;
+    const hrLine: DeviceLineDto = {
+      id: "ble:hr",
+      name: "Garmin HRM",
+      role: "heartRate",
+      state: "ready",
+      control: false,
+      simulation: false,
+      resistance: false,
+      power: false,
+      cadence: false,
+      heartRate: true,
+      speed: false,
+      missingCharacteristics: [],
+      readOnlyReason: null,
+      ready: true
+    };
+    const calls: string[] = [];
+    let paired = false;
+    const transport: Transport = (command, args) => {
+      calls.push(command);
+      if (command === "pre_ride_check") {
+        const dto = structuredClone(preRide) as PreRideDto;
+        if (paired) {
+          dto.devices = [...dto.devices, hrLine];
+          dto.missingMetrics = [];
+        } else {
+          dto.missingMetrics = ["heartRate"];
+        }
+        return Promise.resolve(dto);
+      }
+      if (command === "scan_devices") {
+        return Promise.resolve({
+          devices: [
+            {
+              id: "ble:hr",
+              name: "Garmin HRM",
+              kind: "heartRate",
+              controllable: false,
+              paired: false
+            }
+          ]
+        });
+      }
+      if (command === "pair_device") {
+        paired = true;
+        const devices = structuredClone(devicesStateFixture) as unknown as DevicesDto;
+        devices.devices.push({ line: hrLine, kind: "heartRate", signal: "good" });
+        return Promise.resolve(devices);
+      }
+      return inner(command, args);
+    };
+    setTransport(transport);
+
+    const shell = createShell({ route: "preRide" });
+    await flush(40);
+    const line = shell.querySelector<HTMLButtonElement>(
+      ".sb-screen-pre-ride-check__missing-line"
+    );
+    expect(line?.getAttribute("data-metric")).toBe("heartRate");
+
+    click(line);
+    await flush(40);
+    expect(shell.route).toBe("pair");
+    const pair = shell.querySelector("sb-screen-pair");
+    expect(pair).not.toBeNull();
+    // The pair surface was entered from preRide (the shell passes the origin).
+    const tile = pair?.querySelector<HTMLElement>(
+      '.sb-screen-pair__device[data-device-id="ble:hr"]'
+    );
+    expect(tile).not.toBeNull();
+
+    // The heart-rate sensor pairs directly (no confirm sheet) and the shell
+    // returns to the pre-ride check, which re-reads pre_ride_check.
+    click(tile?.querySelector("sb-list-tile") ?? null);
+    await flush(60);
+    expect(shell.route).toBe("preRide");
+    expect(shell.querySelector("sb-screen-pre-ride-check")).not.toBeNull();
+    expect(shell.querySelectorAll(".sb-screen-pre-ride-check__missing-line")).toHaveLength(0);
+    expect(
+      shell.querySelector(".sb-screen-pre-ride-check__device-list")?.textContent
+    ).toContain("Garmin HRM");
+    expect(calls.filter((command) => command === "pre_ride_check")).toHaveLength(2);
+    expect(calls).toContain("scan_devices");
+    expect(calls).toContain("pair_device");
+    shell.remove();
+    await flush();
   });
 
   it("opens the settings route from the Home gear and returns to Home on back", async () => {

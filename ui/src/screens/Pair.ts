@@ -1,32 +1,162 @@
-// <sb-screen-pair> — the Pair device route (UI-32, BLE plan order 10; the
-// surface itself lands with UI-33).
+// <sb-screen-pair> — the Pair device route (UI-33, BLE plan order 11;
+// DEV-01, DEV-02, PLT-12, PLT-15, NFR-31; the route scaffolding landed with
+// UI-32).
 //
-// The route exists from UI-32 so every pairing entry point can navigate to
-// it — Settings' Devices card and the wide Devices `Add device` action
-// (UI-34/UI-35), the pre-ride check's 3 + 1 missing-metric line (UI-33) — and
-// so the back edge works: `pair` returns to the route it was entered from
-// (`#pairOrigin` in the shell, the settings rule), home on a direct boot.
+// The surface is built from the frozen record — `10 Pair device`,
+// `DSN-01 · Pair — scanning`, `Pair — nearby and role`, `Pair — nothing
+// found`, `Pair — failed`, `sheet / Pair as control — phone`, `DSN-01 · Add
+// device — laptop`, `sheet / Add device — laptop` and `sheet / Pair as
+// control — laptop` — with Penpot out of the infrastructure (2026-12-20), so
+// the written docs (`docs/penpot/dsn-01-pair-copy.md`,
+// `dsn-01-cap01-cap02-states.md`, `responsive.md` §DSN-01 pairing) and
+// `docs/style-guide.md` are the design input.
+//
+// States (all DTO-driven; the screen computes nothing — ADR-0006):
+//   - mount → `capabilities()` → `scan_devices(12000)` (the capability state
+//     rows of PLT-12 are read first; `ble: false` disables the scan, names the
+//     reason and never calls `scan_devices`);
+//   - `scanning` — the capability rows, the progress line and the
+//     `IF A SENSOR IS MISSING` tip card (dsn-01-pair-copy §4); Back /
+//     `Stop scan`;
+//   - `nearby` — one ListTile per `DiscoveredDeviceDto` (name, the kind word,
+//     `Pair`; an already-paired device reads `Paired` and offers no second
+//     pair) and the master's `Only one trainer can control at a time.` note.
+//     A controllable (trainer) tile opens the `Pair as control` confirm sheet
+//     (DialogShell + DialogForm) and `pair_device(id)` runs only on confirm;
+//     a sensor pairs directly;
+//   - `paired` — the connected device (DeviceRow) from the `pair_device`
+//     answer (`DevicesDto`), and — when the surface was entered from the
+//     pre-ride check (the §8.6 3 + 1 entry) — a routed return to `preRide`,
+//     whose mount re-reads `pre_ride_check`;
+//   - `nothing` — the contract EmptyState (`No devices found`, body hidden
+//     since the copy pass), the scan-finished label and the 60 s note at the
+//     foot (dsn-01-pair-copy §2); Back / `Scan again`;
+//   - `failed` — the reason (the ErrorDto message) with `Scan again`; a
+//     rejected scan or a rejected pair both land here, and the dead
+//     `Pair as power only ›` row of the drawn frame is not rendered (no
+//     command carries it — dsn-01-pair-copy §5's rule: no dead rows).
+//
+// `Scan again` re-runs `scan_devices(12000)`; when the capability read itself
+// failed it re-reads `capabilities()` first. Late answers are ignored via a
+// generation / scan token and `isConnected` (the Settings / ChooseWorkout
+// rule).
 //
 // Compact/medium: the contract ScreenHeaderPhone (`Add device`, back) over
-// the screen's own body — the shell the unfilled v0.2 routes carried in UI-24.
-// Wide (≥ 1200 px): the LaptopShell owns the header (`Add device`, back
-// chevron), the rail and the content column, so the screen attaches only its
-// body and no phone header (the RideStart rule). The body carries no text and
-// no control until UI-33 fills the capability state, the scan, the nearby
-// list and the 3 + 1 entry: the placeholder boots without a read or a command.
+// the body and the contract BottomBarTwoAction (`Back` | `Scan again` /
+// `Stop scan`). Wide (≥ 1200 px): the LaptopShell owns the header (`Add
+// device`, back chevron, rail `devices` active), so the screen attaches only
+// its body in the 1152 content column with the primary action in the wide
+// actions row. The confirm sheet is the contract DialogShell + DialogForm in
+// both compositions (the 406 px `Pair as control — laptop` card).
 //
-// `sb-action { name: "back" }` from the phone header bubbles to the shell,
-// which resolves the origin; the screen carries no back logic of its own.
+// Every colour, type step, radius and spacing resolves from the token layer;
+// no colour literal, no new token, no component added under components/.
 
 import "./Pair.css";
+import { BottomBarTwoAction } from "../components/BottomBarTwoAction";
+import { ButtonPrimary } from "../components/ButtonPrimary";
+import { DeviceRow } from "../components/DeviceRow";
+import { DialogForm } from "../components/DialogForm";
+import { DialogShell } from "../components/DialogShell";
+import { EmptyState } from "../components/EmptyState";
+import { ListTile } from "../components/ListTile";
+import { PrefRow } from "../components/PrefRow";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
-import { t } from "../copy/strings";
+import { SectionLabel } from "../components/SectionLabel";
+import { t, type StringKey } from "../copy/strings";
+import {
+  capabilities,
+  pairDevice,
+  scanDevices,
+  toErrorDto,
+  type CapabilitiesDto,
+  type DevicesDto,
+  type DeviceRowDto,
+  type DiscoveredDeviceDto,
+  type ErrorDto
+} from "../ipc";
 import { SbElement } from "../lib/element";
-import type { ScreenContext } from "./screen";
+import { deviceStateLabel, deviceTone } from "./PreRideCheck";
+import type { RouteName, ScreenContext } from "./screen";
+
+/** The sb-action names the pair screen handles (and the shell observes). */
+export const PAIR_ACTIONS = {
+  /** ListTile action of one nearby tile (resolved to the device id on the row). */
+  device: "pairDevice",
+  /** `Scan again` — re-runs `scan_devices(12000)`. */
+  scan: "scanAgain",
+  /** `Stop scan` of the scanning state — ignores the scan answer. */
+  stop: "stopScan",
+  /** The confirm sheet's primary: `pair_device(id)`. */
+  confirm: "confirmPair",
+  /** Cancel / close / scrim of the confirm sheet. */
+  cancel: "cancelPair",
+  /** The routed return after a successful pair from the pre-ride check. */
+  paired: "paired"
+} as const;
+
+/** The scan timeout the card and the frame label fix (`12 s`). */
+export const PAIR_SCAN_TIMEOUT_MS = 12000;
+
+const KIND_KEYS: Readonly<Record<string, StringKey>> = {
+  trainer: "screens.pair.kind.trainer",
+  heartRate: "screens.pair.kind.heartRate",
+  cyclingPower: "screens.pair.kind.cyclingPower",
+  speedCadence: "screens.pair.kind.speedCadence"
+};
+
+/** The catalogue label of a discovered kind word; an unknown word prints as-is. */
+export function deviceKindLabel(kind: string): string {
+  const key = KIND_KEYS[kind];
+  return key === undefined ? kind : t(key);
+}
+
+/** The progress caption while `pair_device(id)` is in flight. */
+export function pairingLabel(devices: readonly DiscoveredDeviceDto[], id: string): string {
+  const device = devices.find((candidate) => candidate.id === id);
+  return device === undefined
+    ? t("screens.pair.pairing")
+    : `${t("screens.pair.pairing")} ${device.name}`;
+}
+
+/** The phase the screen is in (tests / a11y hooks). */
+export type PairPhase =
+  | "loading"
+  | "scanning"
+  | "nearby"
+  | "nothing"
+  | "failed"
+  | "unavailable"
+  | "paired";
 
 interface PairParts {
-  readonly header: ScreenHeaderPhone;
-  readonly body: HTMLDivElement;
+  header: ScreenHeaderPhone;
+  body: HTMLDivElement;
+  capSection: HTMLElement;
+  bleRow: PrefRow;
+  antRow: PrefRow;
+  progress: HTMLDivElement;
+  progressLabel: HTMLParagraphElement;
+  hint: HTMLElement;
+  nearbySection: HTMLElement;
+  nearbyLabel: SectionLabel;
+  deviceList: HTMLUListElement;
+  connectedSection: HTMLElement;
+  connectedList: HTMLUListElement;
+  empty: EmptyState;
+  failed: EmptyState;
+  note: HTMLParagraphElement;
+  wideActions: HTMLDivElement;
+  wideScan: ButtonPrimary;
+  footer: BottomBarTwoAction;
+  sheetShell: DialogShell;
+  sheetForm: DialogForm;
+}
+
+/** The device id a tile action carries: the nearest `[data-device-id]` row. */
+function deviceIdFrom(event: Event): string | null {
+  const row = (event.target as Element).closest("[data-device-id]");
+  return row === null ? null : row.getAttribute("data-device-id");
 }
 
 export class ScreenPair extends SbElement {
@@ -34,7 +164,32 @@ export class ScreenPair extends SbElement {
   static override booleanAttributes = ["wide"];
 
   #wide = false;
+  #arrangement = "";
   #parts: PairParts | null = null;
+  #phase: PairPhase = "loading";
+  #capabilities: CapabilitiesDto | null = null;
+  #devices: DiscoveredDeviceDto[] = [];
+  #connected: DeviceRowDto | null = null;
+  #confirm: DiscoveredDeviceDto | null = null;
+  #pairingId: string | null = null;
+  #error: ErrorDto | null = null;
+  #failureMessage = "";
+  #failedFrom: "scan" | "pair" = "scan";
+  #origin: RouteName | null = null;
+  #generation = 0;
+  #scanToken = 0;
+
+  /**
+   * Report the wide LaptopShell header (title, subtitle) — set by mount from
+   * ScreenContext.setHeader; null in compact.
+   */
+  public setHeader: ((title: string, subtitle: string) => void) | null = null;
+
+  constructor() {
+    super();
+    this.addEventListener("sb-action", this.onAction);
+    this.addEventListener("keydown", this.onKeydown);
+  }
 
   /** True when the screen draws its wide composition (the LaptopShell route). */
   get wide(): boolean {
@@ -49,19 +204,434 @@ export class ScreenPair extends SbElement {
     this.requestRender();
   }
 
+  /** The phase currently rendered (tests / diagnostics). */
+  get phase(): PairPhase {
+    return this.#phase;
+  }
+
+  /** The capability state read at mount, or null before it answered. */
+  get capabilities(): CapabilitiesDto | null {
+    return this.#capabilities;
+  }
+
+  /** The discovered devices of the last scan answer. */
+  get devices(): readonly DiscoveredDeviceDto[] {
+    return this.#devices;
+  }
+
+  /** The connected device row after a successful pair, or null. */
+  get connectedDevice(): DeviceRowDto | null {
+    return this.#connected;
+  }
+
+  /** The device whose `Pair as control` confirm sheet is open, or null. */
+  get confirmDevice(): DiscoveredDeviceDto | null {
+    return this.#confirm;
+  }
+
+  /** The last failed command's ErrorDto, or null. */
+  get error(): ErrorDto | null {
+    return this.#error;
+  }
+
+  /**
+   * Start the surface: remember where the route was entered from (the shell's
+   * pair origin — `preRide` is the §8.6 3 + 1 entry), reset the state and read
+   * `capabilities()`; with `ble` the scan starts next, with `ble: false` the
+   * scan stays unused and the reason is named.
+   */
+  begin(origin: RouteName | null = null): void {
+    this.#origin = origin;
+    this.#generation += 1;
+    this.#scanToken += 1;
+    this.#devices = [];
+    this.#connected = null;
+    this.#confirm = null;
+    this.#pairingId = null;
+    this.#failedFrom = "scan";
+    this.loadCapabilities();
+  }
+
   protected render(): void {
     this.classList.add("sb-screen-pair");
     this.setAttribute("data-layout", this.#wide ? "wide" : "compact");
     const parts = this.ensureParts();
-    if (this.#wide) {
-      // The LaptopShell owns the header and the rail; the phone header is
-      // simply not attached in the wide composition.
-      if (this.firstElementChild !== parts.body) this.replaceChildren(parts.body);
+
+    parts.header.applyProps({ title: t("screens.pair.title"), back: true });
+    if (this.#wide) this.setHeader?.(t("screens.pair.title"), "");
+
+    this.renderCapabilities(parts);
+    this.renderProgress(parts);
+    this.renderNearby(parts);
+    this.renderConnected(parts);
+    this.renderStates(parts);
+    this.renderActions(parts);
+    this.renderSheet(parts);
+    this.compose(parts);
+  }
+
+  // ---- reads / commands -----------------------------------------------------
+
+  /** Read `capabilities()`; `ble` starts the scan, no `ble` names the reason. */
+  private loadCapabilities(): void {
+    this.#phase = "loading";
+    this.#capabilities = null;
+    this.#error = null;
+    this.#failureMessage = "";
+    this.#scanToken += 1;
+    this.requestRender();
+    const generation = this.#generation;
+    capabilities().then(
+      (caps) => {
+        if (generation !== this.#generation || !this.isConnected) return;
+        this.#capabilities = caps;
+        if (!caps.ble) {
+          this.#phase = "unavailable";
+          this.requestRender();
+          return;
+        }
+        this.startScan();
+      },
+      (error: unknown) => {
+        if (generation !== this.#generation || !this.isConnected) return;
+        this.#capabilities = null;
+        this.#failedFrom = "scan";
+        const failure = toErrorDto(error);
+        this.#error = failure;
+        this.#failureMessage = failure.message;
+        this.#phase = "failed";
+        this.requestRender();
+      }
+    );
+  }
+
+  /** Run one `scan_devices(12000)`; the scanning state renders before it answers. */
+  private startScan(): void {
+    const token = ++this.#scanToken;
+    this.#phase = "scanning";
+    this.#error = null;
+    this.#failureMessage = "";
+    this.requestRender();
+    scanDevices(PAIR_SCAN_TIMEOUT_MS).then(
+      (result) => {
+        if (token !== this.#scanToken || !this.isConnected) return;
+        this.#devices = Array.isArray(result.devices) ? result.devices : [];
+        this.#phase = this.#devices.length === 0 ? "nothing" : "nearby";
+        this.requestRender();
+      },
+      (error: unknown) => {
+        if (token !== this.#scanToken || !this.isConnected) return;
+        this.#devices = [];
+        this.#failedFrom = "scan";
+        const failure = toErrorDto(error);
+        this.#error = failure;
+        this.#failureMessage = failure.message;
+        this.#phase = "failed";
+        this.requestRender();
+      }
+    );
+  }
+
+  /** `Scan again`: scan devices again, or re-read the capability state first. */
+  private scanAgain(): void {
+    if (this.#pairingId !== null) return;
+    if (this.#phase === "loading" || this.#phase === "scanning") return;
+    const caps = this.#capabilities;
+    if (caps === null) {
+      // The capability read itself failed: re-read it before scanning.
+      this.loadCapabilities();
       return;
     }
-    if (this.firstElementChild !== parts.header) {
-      this.replaceChildren(parts.header, parts.body);
+    if (!caps.ble) return;
+    this.startScan();
+  }
+
+  /** `Stop scan`: drop the pending scan; the previous list (or nothing) shows. */
+  private stopScan(): void {
+    if (this.#phase !== "scanning") return;
+    this.#scanToken += 1;
+    this.#phase = this.#devices.length === 0 ? "nothing" : "nearby";
+    this.requestRender();
+  }
+
+  /** A tile press: a controllable device confirms first, a sensor pairs directly. */
+  private chooseDevice(id: string | null): void {
+    if (id === null || this.#pairingId !== null) return;
+    const device = this.#devices.find((candidate) => candidate.id === id);
+    if (device === undefined || device.paired) return;
+    if (device.controllable) {
+      this.#confirm = device;
+      this.requestRender();
+      return;
     }
+    this.pair(device.id);
+  }
+
+  /** Close the confirm sheet without pairing (nothing is sent). */
+  private closeConfirm(): void {
+    if (this.#confirm === null) return;
+    this.#confirm = null;
+    this.requestRender();
+  }
+
+  /** The sheet's primary: `pair_device(id)` runs only here. */
+  private confirmPair(): void {
+    const device = this.#confirm;
+    if (device === null) return;
+    this.#confirm = null;
+    this.requestRender();
+    this.pair(device.id);
+  }
+
+  /** Call `pair_device(id)` and render its `DevicesDto` answer. */
+  private pair(id: string): void {
+    const generation = this.#generation;
+    this.#pairingId = id;
+    this.#error = null;
+    this.#failureMessage = "";
+    this.requestRender();
+    pairDevice(id).then(
+      (dto) => {
+        if (generation !== this.#generation || !this.isConnected) return;
+        this.#pairingId = null;
+        this.applyPairAnswer(dto, id);
+      },
+      (error: unknown) => {
+        if (generation !== this.#generation || !this.isConnected) return;
+        this.#pairingId = null;
+        this.#failedFrom = "pair";
+        const failure = toErrorDto(error);
+        this.#error = failure;
+        this.#failureMessage = failure.message;
+        this.#phase = "failed";
+        this.requestRender();
+      }
+    );
+  }
+
+  /**
+   * Mark the paired device in the list and show the connected device row from
+   * the `pair_device` answer. Entered from the pre-ride check the screen
+   * returns to `preRide` (the §8.6 3 + 1 entry; the check re-reads on mount).
+   */
+  private applyPairAnswer(dto: DevicesDto, id: string): void {
+    this.#devices = this.#devices.map((device) =>
+      device.id === id ? { ...device, paired: true } : device
+    );
+    const rows = Array.isArray(dto.devices) ? dto.devices : [];
+    const row = rows.find((candidate) => candidate.line.id === id) ?? null;
+    this.#connected = row;
+    this.#phase = row === null ? "nearby" : "paired";
+    this.requestRender();
+    if (this.#origin === "preRide") {
+      this.emit("sb-action", { name: PAIR_ACTIONS.paired, route: "preRide" });
+    }
+  }
+
+  // ---- rendering ------------------------------------------------------------
+
+  private renderCapabilities(parts: PairParts): void {
+    const caps = this.#capabilities;
+    parts.capSection.hidden = caps === null;
+    if (caps === null) return;
+    parts.bleRow.applyProps({
+      label: t("screens.pair.capability.ble"),
+      value: caps.ble
+        ? t("screens.pair.capability.available")
+        : t("screens.pair.capability.notAvailable")
+    });
+    parts.antRow.applyProps({
+      label: t("screens.pair.capability.ant"),
+      value: caps.ant
+        ? t("screens.pair.capability.available")
+        : t("screens.pair.capability.notAvailable")
+    });
+  }
+
+  private renderProgress(parts: PairParts): void {
+    let text = "";
+    let mode = "scanning";
+    if (this.#phase === "scanning") {
+      text = t("screens.pair.scanning");
+    } else if (this.#pairingId !== null) {
+      mode = "pairing";
+      text = pairingLabel(this.#devices, this.#pairingId);
+    }
+    parts.progress.hidden = text === "";
+    parts.hint.hidden = this.#phase !== "scanning";
+    if (text === "") return;
+    parts.progress.setAttribute("data-mode", mode);
+    parts.progress.setAttribute("aria-label", text);
+    parts.progressLabel.textContent = text;
+  }
+
+  private renderNearby(parts: PairParts): void {
+    const showSection = this.#phase === "nearby" || this.#phase === "nothing";
+    parts.nearbySection.hidden = !showSection;
+    parts.nearbyLabel.applyProps({
+      label:
+        this.#phase === "nothing"
+          ? t("screens.pair.nothing.label")
+          : t("screens.pair.nearby")
+    });
+    parts.deviceList.hidden = this.#phase !== "nearby";
+    const signature = this.#devices
+      .map(
+        (device) =>
+          `${device.id}|${device.name}|${device.kind}|${device.paired ? 1 : 0}|${
+            device.controllable ? 1 : 0
+          }`
+      )
+      .join("\n");
+    if (parts.deviceList.getAttribute("data-signature") === signature) return;
+    parts.deviceList.setAttribute("data-signature", signature);
+    parts.deviceList.replaceChildren(
+      ...this.#devices.map((device) => this.createDeviceRow(device))
+    );
+  }
+
+  private createDeviceRow(device: DiscoveredDeviceDto): HTMLLIElement {
+    const item = document.createElement("li");
+    item.className = "sb-screen-pair__device";
+    item.setAttribute("data-device-id", device.id);
+    item.setAttribute("data-kind", device.kind);
+    item.setAttribute("data-paired", device.paired ? "true" : "false");
+
+    const tile = document.createElement("sb-list-tile") as ListTile;
+    tile.applyProps({
+      title: device.name,
+      meta: deviceKindLabel(device.kind),
+      status: device.paired ? t("screens.pair.paired") : t("screens.pair.pair"),
+      action: device.paired ? "" : PAIR_ACTIONS.device
+    });
+    item.append(tile);
+    return item;
+  }
+
+  private renderConnected(parts: PairParts): void {
+    const row = this.#phase === "paired" ? this.#connected : null;
+    parts.connectedSection.hidden = row === null;
+    const signature =
+      row === null
+        ? ""
+        : `${row.line.id}|${row.line.name}|${row.kind}|${row.line.state}|${
+            row.line.ready ? 1 : 0
+          }`;
+    if (parts.connectedList.getAttribute("data-signature") === signature) return;
+    parts.connectedList.setAttribute("data-signature", signature);
+    if (row === null) {
+      parts.connectedList.replaceChildren();
+      return;
+    }
+    parts.connectedList.replaceChildren(this.createConnectedRow(row));
+  }
+
+  private createConnectedRow(row: DeviceRowDto): HTMLLIElement {
+    const item = document.createElement("li");
+    item.className = "sb-screen-pair__connected-row";
+    item.setAttribute("data-device-id", row.line.id);
+    item.setAttribute("data-ready", row.line.ready ? "true" : "false");
+
+    const deviceRow = document.createElement("sb-device-row") as DeviceRow;
+    deviceRow.applyProps({
+      name: row.line.name,
+      meta: deviceKindLabel(row.kind),
+      state: deviceStateLabel(row.line.state),
+      tone: deviceTone(row.line)
+    });
+    item.append(deviceRow);
+    return item;
+  }
+
+  private renderStates(parts: PairParts): void {
+    const nothing = this.#phase === "nothing";
+    const unavailable = this.#phase === "unavailable";
+    const failed = this.#phase === "failed";
+
+    parts.empty.hidden = !nothing && !unavailable;
+    if (nothing) {
+      parts.empty.applyProps({
+        title: t("screens.pair.nothing.title"),
+        body: "",
+        actionLabel: ""
+      });
+    } else if (unavailable) {
+      parts.empty.applyProps({
+        title: t("screens.pair.unavailable.title"),
+        body: t("screens.pair.unavailable.body"),
+        actionLabel: ""
+      });
+    }
+
+    parts.failed.hidden = !failed;
+    if (failed) {
+      parts.failed.applyProps({
+        title:
+          this.#failedFrom === "pair"
+            ? t("screens.pair.failed.pair")
+            : t("screens.pair.failed.scan"),
+        body: this.#failureMessage,
+        actionLabel: ""
+      });
+    }
+
+    let note = "";
+    if (this.#phase === "nearby") note = t("screens.pair.trainerNote");
+    else if (nothing) note = t("screens.pair.nothing.note");
+    parts.note.hidden = note === "";
+    parts.note.textContent = note;
+  }
+
+  private renderActions(parts: PairParts): void {
+    const scanning = this.#phase === "scanning";
+    const busy = this.#pairingId !== null;
+    const scanDisabled =
+      !scanning && (busy || this.#phase === "loading" || this.#phase === "unavailable");
+    const label = scanning ? t("screens.pair.stopScan") : t("screens.pair.scanAgain");
+    const action = scanning ? PAIR_ACTIONS.stop : PAIR_ACTIONS.scan;
+
+    parts.footer.applyProps({
+      secondaryLabel: t("common.back"),
+      secondaryAction: "back",
+      primaryLabel: label,
+      primaryAction: action,
+      primaryDisabled: scanDisabled
+    });
+    parts.wideActions.hidden = !this.#wide;
+    parts.wideScan.applyProps({ label, action, disabled: scanDisabled });
+  }
+
+  private renderSheet(parts: PairParts): void {
+    const device = this.#confirm;
+    if (device === null) return;
+    parts.sheetShell.applyProps({ dismissName: PAIR_ACTIONS.cancel });
+    parts.sheetForm.applyProps({
+      title: t("screens.pair.confirm.title"),
+      body: `${device.name} · ${t("screens.pair.confirm.line")}`,
+      closable: true,
+      closeName: PAIR_ACTIONS.cancel,
+      primaryLabel: t("screens.pair.confirm.primary"),
+      primaryName: PAIR_ACTIONS.confirm,
+      secondaryLabel: t("screens.pair.confirm.cancel"),
+      secondaryName: PAIR_ACTIONS.cancel
+    });
+  }
+
+  /** Attach the compact composition or the wide body, plus the open sheet. */
+  private compose(parts: PairParts): void {
+    const sheet = this.#confirm !== null;
+    const arrangement = `${this.#wide ? "wide" : "compact"}:${sheet ? "sheet" : "plain"}`;
+    if (arrangement === this.#arrangement) return;
+    this.#arrangement = arrangement;
+    if (this.#wide) {
+      this.replaceChildren(...(sheet ? [parts.body, parts.sheetShell] : [parts.body]));
+      return;
+    }
+    if (sheet) {
+      this.replaceChildren(parts.header, parts.body, parts.footer, parts.sheetShell);
+      return;
+    }
+    this.replaceChildren(parts.header, parts.body, parts.footer);
   }
 
   private ensureParts(): PairParts {
@@ -74,9 +644,173 @@ export class ScreenPair extends SbElement {
     const body = document.createElement("div");
     body.className = "sb-screen-pair__body";
 
-    this.#parts = { header, body };
+    const capSection = document.createElement("section");
+    capSection.className = "sb-screen-pair__capabilities";
+    const capLabel = document.createElement("sb-section-label") as SectionLabel;
+    capLabel.applyProps({ label: t("screens.pair.sources") });
+    const bleRow = document.createElement("sb-pref-row") as PrefRow;
+    bleRow.classList.add("sb-screen-pair__capability");
+    bleRow.setAttribute("data-capability", "ble");
+    const antRow = document.createElement("sb-pref-row") as PrefRow;
+    antRow.classList.add("sb-screen-pair__capability");
+    antRow.setAttribute("data-capability", "ant");
+    capSection.append(capLabel, bleRow, antRow);
+
+    const progress = document.createElement("div");
+    progress.className = "sb-screen-pair__progress";
+    progress.setAttribute("role", "progressbar");
+    progress.setAttribute("aria-label", t("screens.pair.scanning"));
+    progress.hidden = true;
+    const progressLabel = document.createElement("p");
+    progressLabel.className = "sb-screen-pair__progress-label";
+    const progressTrack = document.createElement("div");
+    progressTrack.className = "sb-screen-pair__progress-track";
+    progressTrack.setAttribute("aria-hidden", "true");
+    const progressFill = document.createElement("div");
+    progressFill.className = "sb-screen-pair__progress-fill";
+    progressTrack.append(progressFill);
+    progress.append(progressLabel, progressTrack);
+
+    const hint = document.createElement("aside");
+    hint.className = "sb-screen-pair__hint";
+    hint.hidden = true;
+    const hintLabel = document.createElement("sb-section-label") as SectionLabel;
+    hintLabel.applyProps({ label: t("screens.pair.hint.label") });
+    const hintBody = document.createElement("p");
+    hintBody.className = "sb-screen-pair__hint-body";
+    hintBody.textContent = t("screens.pair.hint.body");
+    hint.append(hintLabel, hintBody);
+
+    const nearbySection = document.createElement("section");
+    nearbySection.className = "sb-screen-pair__nearby";
+    const nearbyLabel = document.createElement("sb-section-label") as SectionLabel;
+    nearbyLabel.applyProps({ label: t("screens.pair.nearby") });
+    const deviceList = document.createElement("ul");
+    deviceList.className = "sb-screen-pair__device-list";
+    nearbySection.append(nearbyLabel, deviceList);
+
+    const connectedSection = document.createElement("section");
+    connectedSection.className = "sb-screen-pair__connected";
+    connectedSection.hidden = true;
+    const connectedLabel = document.createElement("sb-section-label") as SectionLabel;
+    connectedLabel.applyProps({ label: t("screens.pair.connected") });
+    const connectedList = document.createElement("ul");
+    connectedList.className = "sb-screen-pair__connected-list";
+    connectedSection.append(connectedLabel, connectedList);
+
+    const empty = document.createElement("sb-empty-state") as EmptyState;
+    empty.classList.add("sb-screen-pair__empty");
+    empty.hidden = true;
+
+    const failed = document.createElement("sb-empty-state") as EmptyState;
+    failed.classList.add("sb-screen-pair__failed");
+    failed.hidden = true;
+
+    const note = document.createElement("p");
+    note.className = "sb-screen-pair__note";
+    note.hidden = true;
+
+    const wideActions = document.createElement("div");
+    wideActions.className = "sb-screen-pair__wide-actions";
+    wideActions.hidden = true;
+    const wideScan = document.createElement("sb-button-primary") as ButtonPrimary;
+    wideScan.classList.add("sb-screen-pair__wide-scan");
+    wideActions.append(wideScan);
+
+    body.append(
+      capSection,
+      progress,
+      hint,
+      nearbySection,
+      connectedSection,
+      empty,
+      failed,
+      note,
+      wideActions
+    );
+
+    const footer = document.createElement("sb-bottom-bar-two-action") as BottomBarTwoAction;
+    footer.classList.add("sb-screen-pair__footer");
+
+    const sheetShell = document.createElement("sb-dialog-shell") as DialogShell;
+    sheetShell.classList.add("sb-screen-pair__sheet-shell");
+    sheetShell.applyProps({ dismissName: PAIR_ACTIONS.cancel });
+    const sheetForm = document.createElement("sb-dialog-form") as DialogForm;
+    sheetForm.classList.add("sb-screen-pair__sheet");
+    sheetForm.applyProps({
+      closable: true,
+      closeName: PAIR_ACTIONS.cancel,
+      primaryLabel: t("screens.pair.confirm.primary"),
+      primaryName: PAIR_ACTIONS.confirm,
+      secondaryLabel: t("screens.pair.confirm.cancel"),
+      secondaryName: PAIR_ACTIONS.cancel
+    });
+    sheetShell.cardSlot.append(sheetForm);
+
+    this.#parts = {
+      header,
+      body,
+      capSection,
+      bleRow,
+      antRow,
+      progress,
+      progressLabel,
+      hint,
+      nearbySection,
+      nearbyLabel,
+      deviceList,
+      connectedSection,
+      connectedList,
+      empty,
+      failed,
+      note,
+      wideActions,
+      wideScan,
+      footer,
+      sheetShell,
+      sheetForm
+    };
     return this.#parts;
   }
+
+  // ---- actions --------------------------------------------------------------
+
+  private readonly onAction = (event: Event): void => {
+    // Our own re-emit (the routed preRide return) bubbles back to the host;
+    // ignore it so the screen never answers itself.
+    if (event.target === this) return;
+    const detail = (event as CustomEvent<unknown>).detail;
+    if (typeof detail !== "object" || detail === null) return;
+    const name = (detail as { name?: unknown }).name;
+
+    switch (name) {
+      case PAIR_ACTIONS.device:
+        this.chooseDevice(deviceIdFrom(event));
+        break;
+      case PAIR_ACTIONS.confirm:
+        this.confirmPair();
+        break;
+      case PAIR_ACTIONS.cancel:
+        this.closeConfirm();
+        break;
+      case PAIR_ACTIONS.scan:
+        this.scanAgain();
+        break;
+      case PAIR_ACTIONS.stop:
+        this.stopScan();
+        break;
+      default:
+        // `back` and unknown actions: the shell's route table answers back.
+        break;
+    }
+  };
+
+  private readonly onKeydown = (event: KeyboardEvent): void => {
+    if (event.key !== "Escape") return;
+    if (this.#confirm === null) return;
+    event.preventDefault();
+    this.closeConfirm();
+  };
 }
 
 if (!customElements.get("sb-screen-pair")) {
@@ -87,24 +821,27 @@ if (!customElements.get("sb-screen-pair")) {
 
 let active: ScreenPair | null = null;
 
-/** Render the pair route placeholder into the shell's screen host. */
+/** Render the pair surface into the shell's screen host and start its read. */
 export function mount(root: HTMLElement, ctx: ScreenContext): void {
   const screen = document.createElement("sb-screen-pair") as ScreenPair;
   screen.className = "sb-screen sb-screen-pair";
   screen.setAttribute("data-route", ctx.route);
+  screen.setHeader = ctx.setHeader ?? null;
   screen.wide = ctx.wide === true;
   active = screen;
   root.replaceChildren(screen);
+  screen.begin(ctx.origin ?? null);
 }
 
-/** The placeholder has no read of its own; the shell delivers nothing to it. */
+/** The pair surface is fully DTO-driven through its own reads; no poll DTO. */
 export function update(_dto: unknown): void {
-  // No DTO-backed state until UI-33 mounts the pair surface.
+  // No DTO-backed state beyond the screen's own wrapper answers.
 }
 
-/** Remove everything mount created. */
+/** Remove everything mount created; a late answer is ignored. */
 export function unmount(): void {
   if (active === null) return;
+  active.setHeader = null;
   active.remove();
   active = null;
 }

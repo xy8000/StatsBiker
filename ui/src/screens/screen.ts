@@ -79,6 +79,12 @@ export interface ScreenContext {
   readonly rideId?: string;
   /** The duplicate ride ids a merged row named (Q36 = b), when opened from it. */
   readonly mergedFrom?: readonly string[];
+  /**
+   * The route the shell opened this flow step from (UI-33: the Pair device
+   * surface's origin — `preRide` marks the §8.6 3 + 1 entry, whose successful
+   * pair returns to the check). Absent on a direct boot or another origin.
+   */
+  readonly origin?: RouteName;
 }
 
 export interface Screen {

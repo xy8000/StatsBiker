@@ -3344,3 +3344,85 @@ LaptopShell with back chevron and origin return, wide ↔ compact switch),
 `src/fixtures/transport.test.ts` (derived command order and the new fixture
 answers) and `e2e/routes.spec.ts` + `e2e/smoke.spec.ts` (wide rail Devices,
 wide pair with back, compact pair, six-width NFR-63 gate on both routes).
+
+## Pair device (UI-33, BLE plan order 11)
+
+The `pair` surface is filled from the frozen record (`10 Pair device`,
+`DSN-01 · Pair — scanning / nearby and role / nothing found / failed`,
+`sheet / Pair as control — phone`, `DSN-01 · Add device — laptop` and the two
+laptop sheets) with Penpot out of the infrastructure: the written docs
+`docs/penpot/dsn-01-pair-copy.md`, `dsn-01-cap01-cap02-states.md`,
+`responsive.md` §DSN-01 pairing and `docs/style-guide.md` are the design
+input. The screen computes nothing (ADR-0006) — every state is an answer of
+the UI-32 wrappers:
+
+| Piece | Where | What it is |
+|---|---|---|
+| Pair screen | `src/screens/Pair.ts` + `Pair.css` | `ScreenPair` (`sb-screen-pair`), phases `loading`, `scanning`, `nearby`, `nothing`, `failed`, `unavailable`, `paired`; module `mount`/`update`/`unmount` |
+| Capability state | `PrefRow` rows in a card | `BLE` / `ANT+` from `capabilities()` at mount — `Available` or `Not available on this device` (PLT-12); `ble: false` disables `Scan again`, shows the reason and never calls `scan_devices` |
+| Scan | `scanDevices(12000)` | scanning state (progress line + `If a sensor is missing` tip card, `Stop scan`) renders before the answer; `Scan again` re-runs the scan (re-reads `capabilities()` first when that read itself failed) |
+| Nearby list | one `ListTile` per `DiscoveredDeviceDto` | name, kind word (`Trainer` / `Heart rate` / `Power` / `Speed and cadence`), `Pair`; an already-paired device reads `Paired` and is inert; the master's `Only one trainer can control at a time.` note at the foot |
+| Trainer confirm | `DialogShell` + `DialogForm` (406 px card) | a controllable device opens `Pair as control` (`<name> · role Control`); Cancel / close / scrim / Escape close without sending; `pair_device(id)` runs only on confirm |
+| Sensor pair | direct | a non-controllable tile calls `pair_device(id)` at once |
+| Connected device | `DeviceRow` from the `pair_device` answer | name, kind word, state word + tone; when the answer carries no row for the id the tile is marked `Paired` in the nearby list |
+| Nothing found | `EmptyState` + note | `No devices found` (body hidden since the copy pass), `NEARBY · SCAN FINISHED · 12 S`, the 60 s note at the foot, `Scan again` |
+| Failed | `EmptyState` | `Scan failed` / `Pairing failed` + the `ErrorDto` message and `Scan again`; no dead option rows |
+| 3 + 1 entry | `PreRideCheck.ts` | missing-metric lines are native buttons (`min-block-size: var(--density-target-min)`); a tap emits a routed `openPair` action to `pair`; `ScreenContext.origin` (from the shell's `#pairOrigin`) marks the pre-ride entry and a successful pair emits a routed return to `preRide`, whose mount re-reads `pre_ride_check` |
+| Fixture sets | `src/fixtures/transport.ts` | `default` (nearby), `pair-empty` (nothing found), `pair-failed` (rejected scan, `PAIR_SCAN_ERROR`), `pair-no-ble` (`capabilities-no-ble.json`), `pair-scanning` (pending scan) + `scan-result-empty.json` |
+
+Recorded decisions / conflicts (frozen record vs. the DTOs and the v0.1.6
+style):
+
+- `DiscoveredDeviceDto` carries no signal word and no transport list, and
+  there is no `LinkScore` component — the tiles show name, kind and `Pair`
+  (the three-bar link score of `10 Pair device` waits for a DTO field
+  `follow-up:`).
+- The drawn `Pair as control` / `Add device` sheets collected ROLE
+  (`Control` / `Power` / `Second`) and TRANSPORT (`BLE` / `ANT+`);
+  `pair_device` carries only `deviceId` and the discovery DTO has no
+  transport list (DEV-13 one entry per peripheral), so the sheet confirms
+  the control role the core assigns (`<name> · role Control`, the laptop
+  sheet's line) — recorded as `follow-up:` for a role/transport command
+  payload.
+- `DSN-01 · Pair — failed` draws `PAIRING FAILED`, `WHAT YOU CAN DO` and a
+  `Pair as power only ›` row opening the role sheet. No command carries a
+  power-only pair and no DTO carries the "kept capabilities" sentence, so
+  the failed state is the `EmptyState` with the reason only — the dead row
+  is not rendered (dsn-01-pair-copy §5's rule).
+- The copy pass records the hint body / note at 12/400; the token set has
+  11/400 (caption) and 13/400 (`type.body.small`), so both use
+  `--type-small` (the 60 s note wraps to two lines at 390, unclipped).
+- `10 Pair device` footer is the contract `BottomBarTwoAction`
+  (`Back` | `Scan again` / `Stop scan`); wide `Add device` is the route
+  inside the LaptopShell with `Scan again` in the screen's own actions row
+  and a two-column tile grid (the Settings card rhythm), not the drawn
+  560 px modal over L08 — UI-32's route decision stands.
+- Wording gaps: `Scan failed` / `Pairing failed` / `Bluetooth not available`
+  titles and `Searching for devices` caption are composed from the catalogue
+  (the frozen frames draw no `ble: false` state; the label of the scanning
+  frame is not recorded) — `follow-up:` for a copy pass with Penpot.
+
+Tests: `src/screens/Pair.test.ts` (capability state, scan order/payload,
+scanning before the answer, `ble: false` never scanning, mixed kinds, inert
+paired tile, trainer sheet only confirming `pair_device`, cancel/scrim/
+Escape/close, sensor direct pair, connected row from the answer (ready and
+not-ready), nothing-found note, `Scan again` recovery for scan / capabilities
+/ pair failures, `Stop scan`, stale/unmounted answers, wide composition and
+`wide` switch with the sheet open, pre-ride routed return),
+`src/screens/PreRideCheck.test.ts` (missing line is a button, `openPair`
+routed action), `src/app.test.ts` (3 + 1 walk preRide → pair → preRide with
+the re-read check), `src/fixtures/transport.test.ts` (the four `pair-*`
+sets), `tests/device-routes-css.test.ts` + `tests/pre-ride-check-css.test.ts`
+(token/var contract, 44 px floor), `e2e/pair.spec.ts` (six-width NFR-63 gate
+for `default`, `pair-empty`, `pair-failed`, `pair-no-ble`, `pair-scanning`;
+nearby list + confirm sheet flow; sensor direct pair; nothing found / failed
+/ capabilities-only / scanning flows; wide Add-device + confirm sheet at
+1440).
+
+Visual review (built `dist/`, 390×844 and 1440×900): every Pair state sits in
+the same chrome as Home / Settings — one `ScreenHeaderPhone` / LaptopShell
+header, one `BottomBarTwoAction` / actions row, the same surface cards
+(`bg.surface`, `border.surface`, `radius.md`), the same `ListTile` /
+`DeviceRow` / `EmptyState` / `DialogForm` components; screenshots beside
+Home (390) and Settings (1440) were checked before the PR.
+

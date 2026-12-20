@@ -59,4 +59,33 @@ describe("device route placeholder stylesheets", () => {
       expect(css).toContain("max-inline-size: 1152px");
     });
   }
+
+  it("Pair.css carries the capability card, progress line, device grid and wide actions (UI-33)", () => {
+    const css = stripComments(readCss("src/screens/Pair.css"));
+    for (const selector of [
+      ".sb-screen-pair__capabilities",
+      ".sb-screen-pair__progress",
+      ".sb-screen-pair__progress-track",
+      ".sb-screen-pair__progress-fill",
+      ".sb-screen-pair__hint",
+      ".sb-screen-pair__nearby",
+      ".sb-screen-pair__device-list",
+      ".sb-screen-pair__device",
+      ".sb-screen-pair__connected",
+      ".sb-screen-pair__note",
+      ".sb-screen-pair__wide-actions",
+      ".sb-screen-pair__sheet"
+    ]) {
+      expect(css).toContain(selector);
+    }
+    // One tile column compact, two on the laptop (the Settings grid rhythm).
+    expect(css).toContain("grid-template-columns: minmax(0, 1fr)");
+    expect(css).toContain("grid-template-columns: repeat(2, minmax(0, 1fr))");
+    // The wide action and the sheet buttons reach the 44 px analysis floor.
+    expect(css).toContain("min-block-size: var(--density-target-min)");
+    // No radius, shadow or transition literal is written here.
+    expect(css).not.toMatch(/border-radius\s*:\s*\d/);
+    expect(css).not.toMatch(/box-shadow\s*:/);
+    expect(css).not.toMatch(/font-size\s*:\s*\d/);
+  });
 });

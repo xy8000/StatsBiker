@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   FIXTURE_SETS,
   NO_DEVICE_MODE_ERROR,
+  PAIR_SCAN_ERROR,
   createFixtureTransport,
   fixtureRetentionPolicy,
   isFixtureSetName,
@@ -33,7 +34,21 @@ afterEach(() => {
 
 describe("fixture transport", () => {
   it("names the available fixture sets", () => {
-    expect(FIXTURE_SETS).toEqual(["default", "notice", "standing", "paused", "resuming", "tones", "free", "dense", "no-device"]);
+    expect(FIXTURE_SETS).toEqual([
+      "default",
+      "notice",
+      "standing",
+      "paused",
+      "resuming",
+      "tones",
+      "free",
+      "dense",
+      "no-device",
+      "pair-empty",
+      "pair-failed",
+      "pair-no-ble",
+      "pair-scanning"
+    ]);
     expect(isFixtureSetName("default")).toBe(true);
     expect(isFixtureSetName("notice")).toBe(true);
     expect(isFixtureSetName("standing")).toBe(true);
@@ -43,6 +58,10 @@ describe("fixture transport", () => {
     expect(isFixtureSetName("free")).toBe(true);
     expect(isFixtureSetName("dense")).toBe(true);
     expect(isFixtureSetName("no-device")).toBe(true);
+    expect(isFixtureSetName("pair-empty")).toBe(true);
+    expect(isFixtureSetName("pair-failed")).toBe(true);
+    expect(isFixtureSetName("pair-no-ble")).toBe(true);
+    expect(isFixtureSetName("pair-scanning")).toBe(true);
     expect(isFixtureSetName("nope")).toBe(false);
   });
 
@@ -724,6 +743,37 @@ describe("fixture transport", () => {
       order: ["ble:11:22:33:44:55:66", "ble:aa:bb:cc:dd:ee:ff"]
     })) as SessionStateDto;
     expect(afterPriority).toEqual(session);
+  });
+
+  it("adds the Pair device state fixture sets (UI-33, BLE plan order 11)", async () => {
+    const empty = createFixtureTransport("pair-empty");
+    const emptyScan = (await empty("scan_devices", { timeoutMs: 12000 })) as ScanResultDto;
+    expect(emptyScan.devices).toEqual([]);
+    // The other answers stay the default set's.
+    const emptyCaps = (await empty("capabilities")) as CapabilitiesDto;
+    expect(emptyCaps).toEqual({ ble: true, ant: false, platform: "linux" });
+
+    const noBle = createFixtureTransport("pair-no-ble");
+    const caps = (await noBle("capabilities")) as CapabilitiesDto;
+    expect(caps.ble).toBe(false);
+    expect(caps.ant).toBe(false);
+    // The scan answer is still the default list (the screen never asks).
+    expect(((await noBle("scan_devices")) as ScanResultDto).devices).toHaveLength(4);
+
+    const failed = createFixtureTransport("pair-failed");
+    await expect(failed("scan_devices", { timeoutMs: 12000 })).rejects.toEqual(
+      PAIR_SCAN_ERROR
+    );
+    // The other commands still answer the default set.
+    expect(((await failed("devices_state")) as DevicesDto).devices).toHaveLength(2);
+
+    const scanning = createFixtureTransport("pair-scanning");
+    const pending = scanning("scan_devices", { timeoutMs: 12000 });
+    const race = await Promise.race([
+      pending.then(() => "resolved"),
+      Promise.resolve("pending")
+    ]);
+    expect(race).toBe("pending");
   });
 
   it("rejects a command without a fixture as a non-retryable ErrorDto", async () => {
