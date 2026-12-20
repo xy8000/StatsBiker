@@ -6,7 +6,7 @@
 // asserted by their name family only (the stylesheet/SVG token contract lives
 // in ui/tests/workout-profile-css.test.ts).
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import homeStateFixture from "../../tests/fixtures/home-state.json";
 import { t } from "../copy/strings";
 import type { ProfileBlockDto, WorkoutProfileDto } from "../ipc";
@@ -75,6 +75,21 @@ function textContents(svg: string, className: string): string[] {
   );
 }
 
+/** Full <text> elements of one class (attributes and inner markup). */
+function textElements(svg: string, className: string): string[] {
+  const pattern = new RegExp(`<text class="${className}"[^>]*>[\\s\\S]*?</text>`, "g");
+  return [...svg.matchAll(pattern)].map((match) => match[0]);
+}
+
+/** The watts tick label marked as the 100 % FTP tick, if any. */
+function ftpTickText(svg: string): string | null {
+  const match =
+    /<text class="sb-workout-profile__axis-label-watts" data-ftp="true"[^>]*>([^<]*)<\/text>/.exec(
+      svg
+    );
+  return match?.[1] ?? null;
+}
+
 /** Estimated boxes of the time-axis labels (baseline 204), parsed from the SVG. */
 function timeAxisLabels(svg: string): Array<{ text: string; left: number; right: number }> {
   const pattern =
@@ -97,6 +112,7 @@ function countOf(haystack: string, needle: string): number {
 
 afterEach(() => {
   document.body.replaceChildren();
+  vi.unstubAllGlobals();
 });
 
 describe("workout profile renderer — purity (WKT-05)", () => {
@@ -113,8 +129,42 @@ describe("workout profile renderer — purity (WKT-05)", () => {
     expect(fullA.mode).toBe("full");
     expect(thumbA.width).toBe(326);
     expect(thumbA.height).toBe(72);
+    // No measured width -> the 358 px phone panel.
     expect(fullA.width).toBe(358);
     expect(fullA.height).toBe(240);
+  });
+
+  it("draws the full profile at the measured CSS width, one user unit per pixel", () => {
+    const input = fixtureProfile();
+    for (const width of [392, 456, 640, 1168] as const) {
+      const scene = render(input, "full", width);
+      expect(scene.width).toBe(width);
+      expect(scene.height).toBe(240);
+      expect(scene.svg).toContain(`viewBox="0 0 ${width} 240"`);
+      // The plot grows with the panel: the last bar ends on the 8 px right inset.
+      const last = input.blocks.length - 1;
+      const right =
+        Number(rectAttribute(scene.svg, last, "x")) +
+        Number(rectAttribute(scene.svg, last, "width"));
+      expect(right).toBeCloseTo(width - 8, 2);
+    }
+  });
+
+  it("renders identically for a repeated width and is pure across widths", () => {
+    const input = fixtureProfile();
+    expect(render(input, "full", 640).svg).toBe(render(structuredClone(input), "full", 640).svg);
+    expect(render(input, "full", 640).svg).not.toBe(render(input, "full", 358).svg);
+    // The thumbnail ignores a width argument (fixed 326 x 72 pre-render).
+    expect(render(input, "thumbnail", 640)).toEqual(render(input, "thumbnail"));
+  });
+
+  it("falls back to the 358 px panel for a missing, zero or non-finite width", () => {
+    const input = fixtureProfile();
+    for (const width of [undefined, 0, -20, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const scene = render(input, "full", width);
+      expect(scene.width).toBe(358);
+      expect(scene.svg).toContain('viewBox="0 0 358 240"');
+    }
   });
 
   it("does not mutate the DTO it is given", () => {
@@ -127,6 +177,7 @@ describe("workout profile renderer — purity (WKT-05)", () => {
 
     expect(() => render(frozen, "thumbnail")).not.toThrow();
     expect(() => render(frozen, "full")).not.toThrow();
+    expect(() => render(frozen, "full", 640)).not.toThrow();
   });
 
   it("changes the output when one block's duration changes", () => {
@@ -185,10 +236,10 @@ describe("workout profile renderer — purity (WKT-05)", () => {
       );
     }
     const big = profile({ blocks });
-    render(big, "full"); // warm up the JIT
+    render(big, "full", 1168); // warm up the JIT
 
     const started = performance.now();
-    const scene = render(big, "full");
+    const scene = render(big, "full", 1168);
     const elapsed = performance.now() - started;
 
     expect(scene.svg.length).toBeGreaterThan(0);
@@ -232,18 +283,22 @@ describe("workout profile renderer — thumbnail (WKT-03, §8.3)", () => {
 });
 
 describe("workout profile renderer — full profile (WKT-04)", () => {
-  it("draws no vertical segment boundary rules; the short ticks alone mark the boundaries", () => {
+  it("draws a vertical rule at every internal interval boundary behind the bars and no x tick marks", () => {
     const fixture = fixtureProfile();
     const svg = render(fixture, "full").svg;
-    // v0.1.6 report: full-height rules at every interval start are noise — the
-    // bar height and zone colour carry the intervals.
-    expect(countOf(svg, "sb-workout-profile__boundary")).toBe(0);
-    // Every block boundary still carries its short time tick (blocks + 1).
-    expect(countOf(svg, "sb-workout-profile__tick")).toBe(fixture.blocks.length + 1);
+    // Operator report 2026-12-20: the interval rules are back; the short
+    // white ticks at every workout change on the x axis are gone.
+    expect(countOf(svg, "sb-workout-profile__boundary")).toBe(fixture.blocks.length - 1);
+    expect(countOf(svg, "sb-workout-profile__tick")).toBe(0);
+    expect(svg).not.toContain('class="sb-workout-profile__tick');
+    // The rules sit behind the bars (the first boundary precedes the first bar).
+    expect(svg.indexOf("sb-workout-profile__boundary")).toBeLessThan(
+      svg.indexOf('class="sb-workout-profile__block"')
+    );
 
     const single = render(profile({ blocks: [block({ index: 0 })] }), "full").svg;
     expect(countOf(single, "sb-workout-profile__boundary")).toBe(0);
-    expect(countOf(single, "sb-workout-profile__tick")).toBe(2);
+    expect(countOf(single, "sb-workout-profile__tick")).toBe(0);
   });
 
   it("carries the repeat bracket over exactly the DTO's span, with its count", () => {
@@ -267,25 +322,32 @@ describe("workout profile renderer — full profile (WKT-04)", () => {
     );
   });
 
-  it("carries the time axis, the % FTP axis in 25 % steps and the segment labels", () => {
+  it("carries the time axis, the watts axis and the segment labels", () => {
     const svg = render(fixtureProfile(), "full").svg;
 
-    const axisLabels = textContents(svg, "sb-workout-profile__axis-label");
-    expect(axisLabels).toContain("0 %");
-    expect(axisLabels).toContain("25 %");
-    expect(axisLabels).toContain("50 %");
-    expect(axisLabels).toContain("75 %");
-    expect(axisLabels).toContain("100 %");
-    // The 0:00 and the total-duration labels always print; the crowded
-    // interior boundaries are stripped instead of touching.
-    expect(axisLabels).toContain("00:00");
-    expect(axisLabels).toContain("50:00");
-    expect(axisLabels).not.toContain("10:00");
-    expect(axisLabels).not.toContain("44:00");
+    const timeLabels = textContents(svg, "sb-workout-profile__axis-label");
+    expect(timeLabels).toContain("00:00");
+    expect(timeLabels).toContain("50:00");
+    // Crowded interior boundaries are stripped instead of touching.
+    expect(timeLabels).not.toContain("10:00");
+    expect(timeLabels).not.toContain("44:00");
+    // Only time labels use the axis-label class now — no % FTP text anywhere.
+    for (const label of timeLabels) expect(label).not.toContain("%");
 
-    // One tick per block boundary (blocks + 1); gridlines are horizontal only.
-    expect(countOf(svg, "sb-workout-profile__tick")).toBe(8);
+    // Watts only on the left; no percentage column.
+    expect(textContents(svg, "sb-workout-profile__axis-label-watts")).toEqual([
+      "0 W",
+      "50 W",
+      "100 W",
+      "150 W",
+      "200 W"
+    ]);
+    expect(svg).not.toMatch(/<text[^>]*>[^<]*%[^<]*<\/text>/);
+
+    // Gridlines are horizontal only: one per tick above the baseline (4).
     expect(countOf(svg, "sb-workout-profile__gridline")).toBe(4);
+    expect(countOf(svg, "sb-workout-profile__boundary")).toBe(6);
+    expect(countOf(svg, "sb-workout-profile__tick")).toBe(0);
 
     // A label that fits (wrapped to two lines) prints; a narrow block keeps
     // its label as the segment <title>.
@@ -294,6 +356,26 @@ describe("workout profile renderer — full profile (WKT-04)", () => {
     expect(segmentLabels).toContain("10 min at 90 %");
     expect(segmentLabels).not.toContain("Cool-down");
     expect(svg).toContain("<title>Cool-down</title>");
+  });
+
+  it("marks the 100 % FTP tick on the watts axis and highlights only that one", () => {
+    const svg = render(fixtureProfile(), "full").svg;
+    expect(ftpTickText(svg)).toBe("200 W");
+    expect(countOf(svg, 'data-ftp="true"')).toBe(1);
+
+    // A changed FTP moves the highlight to the new 100 % value.
+    const raised = fixtureProfile();
+    raised.ftpW = 300;
+    const raisedSvg = render(raised, "full").svg;
+    expect(ftpTickText(raisedSvg)).toBe("300 W");
+    expect(countOf(raisedSvg, 'data-ftp="true"')).toBe(1);
+
+    // A raised ceiling keeps the 100 % tick marked at its own height.
+    const above = render(
+      profile({ ftpW: 225, blocks: [block({ index: 0, durationS: 600, heightPermille: 1300 })] }),
+      "full"
+    ).svg;
+    expect(ftpTickText(above)).toBe("225 W");
   });
 
   it("places time labels greedily so none touch or leave the plot", () => {
@@ -310,7 +392,7 @@ describe("workout profile renderer — full profile (WKT-04)", () => {
     expect(labels[0]?.text).toBe("00:00");
     expect(labels.at(-1)?.text).toBe("06:00");
     // Estimated boxes keep a gap to their neighbour and stay inside the plot
-    // (86 .. 350 user units).
+    // (56 .. 350 user units at the 358 px panel).
     for (let i = 1; i < labels.length; i += 1) {
       const previous = labels[i - 1];
       const current = labels[i];
@@ -318,7 +400,7 @@ describe("workout profile renderer — full profile (WKT-04)", () => {
       expect(current.left - previous.right).toBeGreaterThanOrEqual(10);
     }
     for (const label of labels) {
-      expect(label.left).toBeGreaterThanOrEqual(86);
+      expect(label.left).toBeGreaterThanOrEqual(56);
       expect(label.right).toBeLessThanOrEqual(350);
     }
   });
@@ -333,19 +415,22 @@ describe("workout profile renderer — full profile (WKT-04)", () => {
     expect(svg).not.toContain("NaN");
   });
 
-  it("raises the % FTP ceiling to the next 25 % step for a target above 100 %", () => {
+  it("raises the watts ceiling to the next 25 % step for a target above 100 %", () => {
     const onRaster = render(
       profile({ blocks: [block({ index: 0, durationS: 600, heightPermille: 1250 })] }),
       "full"
     ).svg;
     // 125 % is already a 25 % multiple: the ceiling stays at 125 %.
+    expect(textContents(onRaster, "sb-workout-profile__axis-label-watts")).toEqual([
+      "0 W",
+      "50 W",
+      "100 W",
+      "150 W",
+      "200 W",
+      "250 W"
+    ]);
+    expect(ftpTickText(onRaster)).toBe("200 W");
     expect(textContents(onRaster, "sb-workout-profile__axis-label")).toEqual([
-      "0 %",
-      "25 %",
-      "50 %",
-      "75 %",
-      "100 %",
-      "125 %",
       "00:00",
       "10:00"
     ]);
@@ -355,22 +440,21 @@ describe("workout profile renderer — full profile (WKT-04)", () => {
       "full"
     ).svg;
     // 130 % rounds up to a 150 % ceiling: ticks every 25 % up to 150 %.
-    expect(textContents(above, "sb-workout-profile__axis-label")).toEqual([
-      "0 %",
-      "25 %",
-      "50 %",
-      "75 %",
-      "100 %",
-      "125 %",
-      "150 %",
-      "00:00",
-      "10:00"
+    expect(textContents(above, "sb-workout-profile__axis-label-watts")).toEqual([
+      "0 W",
+      "50 W",
+      "100 W",
+      "150 W",
+      "200 W",
+      "250 W",
+      "300 W"
     ]);
+    expect(textContents(above, "sb-workout-profile__axis-label")).toEqual(["00:00", "10:00"]);
   });
 
-  it("labels the same tick heights in watts from the DTO's ftpW (ADR-0008)", () => {
+  it("labels the tick heights in watts only from the DTO's ftpW (ADR-0008)", () => {
     const svg = render(fixtureProfile(), "full").svg;
-    // Fixture ftpW is 200; ceiling 100 % → ticks every 250 per-mille.
+    // Fixture ftpW is 200; ceiling 100 % -> ticks every 250 per-mille.
     expect(textContents(svg, "sb-workout-profile__axis-label-watts")).toEqual([
       "0 W",
       "50 W",
@@ -378,21 +462,18 @@ describe("workout profile renderer — full profile (WKT-04)", () => {
       "150 W",
       "200 W"
     ]);
-    // Both axes are drawn: the % FTP labels are still there beside the W ones.
-    const percent = textContents(svg, "sb-workout-profile__axis-label");
-    expect(percent).toContain("0 %");
-    expect(percent).toContain("25 %");
-    expect(percent).toContain("50 %");
-    expect(percent).toContain("75 %");
-    expect(percent).toContain("100 %");
-
-    // The W labels sit left of the % FTP labels, both right-anchored on the axis.
-    const wattLabel = /<text class="sb-workout-profile__axis-label-watts" x="([^"]*)"/.exec(svg);
-    const percentLabel = /<text class="sb-workout-profile__axis-label" x="([^"]*)"/.exec(svg);
-    expect(Number(wattLabel?.[1])).toBeLessThan(Number(percentLabel?.[1]));
+    // The single watts column is right-anchored 6 px left of the 56 px axis.
+    for (const element of textElements(svg, "sb-workout-profile__axis-label-watts")) {
+      expect(element).toContain('x="50"');
+      expect(element).toContain('text-anchor="end"');
+    }
+    // No % FTP labels beside it any more.
+    expect(svg).not.toContain(">0 %<");
+    expect(svg).not.toContain(">100 %<");
+    expect(svg).not.toMatch(/<text class="sb-workout-profile__axis-label-watts"[^>]*>[^<]*%[^<]*<\/text>/);
   });
 
-  it("labels a 150 W FTP in 25 % steps with 100 % always present", () => {
+  it("labels a 150 W FTP in 25 % steps with 100 % always present and highlighted", () => {
     const svg = render(
       profile({ ftpW: 150, blocks: [block({ index: 0, durationS: 600, heightPermille: 800 })] }),
       "full"
@@ -404,18 +485,14 @@ describe("workout profile renderer — full profile (WKT-04)", () => {
       "113 W",
       "150 W"
     ]);
+    expect(ftpTickText(svg)).toBe("150 W");
     expect(textContents(svg, "sb-workout-profile__axis-label")).toEqual([
-      "0 %",
-      "25 %",
-      "50 %",
-      "75 %",
-      "100 %",
       "00:00",
       "10:00"
     ]);
   });
 
-  it("relabels watts for a changed FTP without moving the % FTP heights", () => {
+  it("relabels watts for a changed FTP without moving the heights", () => {
     const base = fixtureProfile();
     const raised = fixtureProfile();
     raised.ftpW = 300;
@@ -437,11 +514,13 @@ describe("workout profile renderer — full profile (WKT-04)", () => {
       "225 W",
       "300 W"
     ]);
-    // Heights and % FTP labels are unchanged: the FTP only relabels watts.
+    // Heights and the time labels are unchanged: the FTP only relabels watts.
     expect(textContents(after, "sb-workout-profile__axis-label")).toEqual(
       textContents(before, "sb-workout-profile__axis-label")
     );
     expect(rectAttribute(after, 1, "height")).toBe(rectAttribute(before, 1, "height"));
+    expect(ftpTickText(before)).toBe("200 W");
+    expect(ftpTickText(after)).toBe("300 W");
   });
 
   it("rounds watts half-up and scales with a raised ceiling", () => {
@@ -452,8 +531,8 @@ describe("workout profile renderer — full profile (WKT-04)", () => {
       }),
       "full"
     ).svg;
-    // Ceiling 1250 per-mille → ticks every 250: 56.25 → 56 W, 112.5 → 113 W,
-    // 168.75 → 169 W, 225 W, 281.25 → 281 W.
+    // Ceiling 1250 per-mille -> ticks every 250: 56.25 -> 56 W, 112.5 -> 113 W,
+    // 168.75 -> 169 W, 225 W, 281.25 -> 281 W.
     expect(textContents(svg, "sb-workout-profile__axis-label-watts")).toEqual([
       "0 W",
       "56 W",
@@ -462,11 +541,10 @@ describe("workout profile renderer — full profile (WKT-04)", () => {
       "225 W",
       "281 W"
     ]);
-    expect(textContents(svg, "sb-workout-profile__axis-label")).toContain("100 %");
-    expect(textContents(svg, "sb-workout-profile__axis-label")).toContain("125 %");
+    expect(ftpTickText(svg)).toBe("225 W");
   });
 
-  it("omits the W axis when ftpW is zero and keeps the % FTP axis", () => {
+  it("omits the y labels when ftpW is zero or non-finite and keeps the axis rules", () => {
     const svg = render(
       profile({ ftpW: 0, blocks: [block({ index: 0, heightPermille: 900 })] }),
       "full"
@@ -474,10 +552,10 @@ describe("workout profile renderer — full profile (WKT-04)", () => {
     expect(textContents(svg, "sb-workout-profile__axis-label-watts")).toEqual([]);
     expect(svg).not.toContain("0 W");
     expect(svg).not.toContain("W</text>");
-    const percent = textContents(svg, "sb-workout-profile__axis-label");
-    expect(percent).toContain("0 %");
-    expect(percent).toContain("50 %");
-    expect(percent).toContain("100 %");
+    expect(svg).not.toContain("data-ftp");
+    expect(textContents(svg, "sb-workout-profile__axis-label")).toEqual(["00:00", "10:00"]);
+    expect(countOf(svg, 'class="sb-workout-profile__axis"')).toBe(2);
+    expect(countOf(svg, "sb-workout-profile__gridline")).toBe(4);
 
     // A non-finite / missing ftpW is treated the same way.
     for (const ftpW of [Number.NaN, undefined as unknown as number]) {
@@ -486,6 +564,7 @@ describe("workout profile renderer — full profile (WKT-04)", () => {
         "full"
       ).svg;
       expect(textContents(defensive, "sb-workout-profile__axis-label-watts")).toEqual([]);
+      expect(defensive).not.toContain("data-ftp");
     }
   });
 
@@ -527,6 +606,60 @@ describe("workout profile renderer — full profile (WKT-04)", () => {
     ).svg;
     expect(countOf(svg, "sb-workout-profile__repeat-bracket")).toBe(0);
     expect(svg).not.toContain("NaN");
+  });
+});
+
+describe("workout profile renderer — segment labels on one line", () => {
+  it("puts two narrow single-word labels ('Duration', 'Trapez') side by side on one line", () => {
+    // Two 200 s blocks in a 172 px panel: 54 px bars, narrower than "Duration"
+    // (57.6 estimated), so the first label overhangs and the second one shifts
+    // inside its block to keep the 6 px gap — both stay on one line.
+    const svg = render(
+      profile({
+        blocks: [
+          block({ index: 0, label: "Duration", durationS: 200 }),
+          block({ index: 1, label: "Trapez", durationS: 200 })
+        ]
+      }),
+      "full",
+      172
+    ).svg;
+    const labels = textContents(svg, "sb-workout-profile__segment-label");
+    expect(labels).toEqual(["Duration", "Trapez"]);
+    const elements = textElements(svg, "sb-workout-profile__segment-label");
+    expect(elements).toHaveLength(2);
+    for (const element of elements) {
+      // One line: no second wrapped tspan (dy 12).
+      expect(element).not.toContain('dy="12"');
+      expect(countOf(element, "<tspan")).toBe(1);
+    }
+  });
+
+  it("wraps a multi-word label inside its block and drops what still does not fit", () => {
+    const svg = render(fixtureProfile(), "full").svg;
+    const wrapped = textElements(svg, "sb-workout-profile__segment-label").filter((element) =>
+      element.includes('dy="12"')
+    );
+    expect(wrapped.length).toBeGreaterThan(0);
+    // The narrow 10 % cool-down block keeps its label as <title>.
+    expect(textContents(svg, "sb-workout-profile__segment-label")).not.toContain("Cool-down");
+    expect(svg).toContain("<title>Cool-down</title>");
+  });
+
+  it("widens the labels' fit with the panel (single line at a 1200 px panel)", () => {
+    const svg = render(fixtureProfile(), "full", 1168).svg;
+    const elements = textElements(svg, "sb-workout-profile__segment-label");
+    // Every printed label sits on one line when the plot is 1104 px wide; the
+    // two 120 s blocks still keep their label as <title> (86.4 px of text in a
+    // 44 px bar).
+    expect(elements.every((element) => !element.includes('dy="12"'))).toBe(true);
+    expect(textContents(svg, "sb-workout-profile__segment-label")).toEqual([
+      "Warm-up",
+      "10 min at 90 %",
+      "10 min at 90 %",
+      "10 min at 90 %",
+      "Cool-down"
+    ]);
   });
 });
 
@@ -634,6 +767,7 @@ describe("<sb-workout-profile> element", () => {
 
     expect(element.getAttribute("data-mode")).toBe("full");
     expect(element.getAttribute("mode")).toBe("full");
+    // No layout in the test DOM (clientWidth 0) -> the 358 px panel fallback.
     expect(element.querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 358 240");
     expect(element.querySelectorAll(".sb-workout-profile__block")).toHaveLength(7);
     expect(element.querySelectorAll("text").length).toBeGreaterThan(0);
@@ -654,6 +788,81 @@ describe("<sb-workout-profile> element", () => {
     await flush();
     expect(element.querySelectorAll("text")).toHaveLength(0);
     expect(element.querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 326 72");
+  });
+
+  it("draws the full profile at the measured host width", async () => {
+    const element = document.createElement("sb-workout-profile") as WorkoutProfile;
+    Object.defineProperty(element, "clientWidth", { configurable: true, get: () => 640 });
+    element.mode = "full";
+    element.profile = fixtureProfile();
+    document.body.append(element);
+    await flush();
+
+    expect(element.querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 640 240");
+    // Wider plot: the last bar ends on the 632 px right inset.
+    const rects = element.querySelectorAll(".sb-workout-profile__block");
+    const last = rects[rects.length - 1] as SVGRectElement;
+    expect(Number(last.getAttribute("x")) + Number(last.getAttribute("width"))).toBeCloseTo(632, 2);
+
+    // The thumbnail stays the fixed 326 x 72 scene regardless of the host.
+    element.mode = "thumbnail";
+    await flush();
+    expect(element.querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 326 72");
+  });
+
+  it("re-renders the full profile when the ResizeObserver reports a new width", async () => {
+    const callbacks: Array<() => void> = [];
+    class StubResizeObserver {
+      private readonly callback: () => void;
+      constructor(callback: () => void) {
+        this.callback = callback;
+        callbacks.push(callback);
+      }
+      observe(): void {
+        // The browser fires the initial size right after observe.
+        this.callback();
+      }
+      disconnect(): void {
+        /* nothing to release in the stub */
+      }
+      unobserve(): void {
+        /* nothing to release in the stub */
+      }
+    }
+    vi.stubGlobal("ResizeObserver", StubResizeObserver);
+
+    let width = 488;
+    const element = document.createElement("sb-workout-profile") as WorkoutProfile;
+    Object.defineProperty(element, "clientWidth", { configurable: true, get: () => width });
+    element.mode = "full";
+    element.profile = fixtureProfile();
+    document.body.append(element);
+    await flush();
+
+    expect(callbacks.length).toBe(1);
+    expect(element.querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 488 240");
+
+    width = 1168;
+    for (const callback of callbacks) callback();
+    await flush();
+    expect(element.querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 1168 240");
+
+    // The same width again is a no-op (no needless re-render).
+    const before = element.innerHTML;
+    width = 1168;
+    for (const callback of callbacks) callback();
+    await flush();
+    expect(element.innerHTML).toBe(before);
+  });
+
+  it("draws without a ResizeObserver where the runtime has none", async () => {
+    vi.stubGlobal("ResizeObserver", undefined);
+    const element = document.createElement("sb-workout-profile") as WorkoutProfile;
+    element.mode = "full";
+    element.profile = fixtureProfile();
+    document.body.append(element);
+    await flush();
+    expect(element.querySelector("svg")?.getAttribute("viewBox")).toBe("0 0 358 240");
   });
 
   it("takes mode from the attribute when it is set before connection", async () => {

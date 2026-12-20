@@ -551,9 +551,13 @@ fixed page width, token font sizes and an explicit `[hidden]` rule).
 `src/ride/WorkoutProfile.ts` + `WorkoutProfile.css` implement `<sb-workout-profile>`
 (WKT-03, WKT-04, WKT-05; NFR-11) — a non-contract ride composite under
 `src/ride/` (Q17 = a: the frames draw it, there is no Penpot master yet). One
-pure function `render(profile: WorkoutProfileDto, mode: "thumbnail" | "full")`
+pure function `render(profile: WorkoutProfileDto, mode: "thumbnail" | "full", width?)`
 returns `{ mode, width, height, svg }`: the same input always yields the
 identical SVG string (no clock, no random source, no DOM, no stored image).
+`width` is the measured host width in CSS pixels for `full` (ignored by
+`thumbnail`); the scene is drawn at that width with one SVG user unit = one CSS
+pixel, so the labels keep their app font sizes at every panel width and the
+extra width goes into the plot geometry.
 
 | Aspect | Rendered from | Rule |
 |---|---|---|
@@ -563,26 +567,45 @@ identical SVG string (no clock, no random source, no DOM, no stored image).
 | Cadence line | `cadenceRpm` where non-null | `--series-cadence`; a contiguous run is one polyline, a null cadence breaks it, a lone block is a dot (40–140 rpm mapped over the plot height) |
 | Repeat bracket | `repeat` | spans `blocks[firstIndex .. firstIndex + blockCount]` exactly as RC-01 defines it; the count (`×n` from the catalogue prefix) is drawn in `full` only |
 | `thumbnail` | geometry only | no text element at all — no axes, no legend, nothing below the 12 px floor; 326 × 72 viewBox |
-| `full` | axis layer + labels | 358 × 240 viewBox: the `% FTP` axis in 25 % steps up to the 25 %-raster ceiling with `100 %` always present and one horizontal gridline per tick, the watts column beside it (`round(permille × ftpW / 1000)`), a short tick at every block boundary, time labels (`formatDuration`) placed greedily with a 7.2 px/char width estimate and a 10 px gap (0:00 and the total always print; interior labels that would touch or leave the plot are dropped; no vertical segment-boundary rules since v0.1.6), segment labels wrapped to two lines where the measured width fits the block and printed only while they keep a 6 px gap to the previous one (narrow or crowded blocks keep the label as the segment `<title>`), the repeat count |
+| `full` | axis layer + labels | `{width} × 240` viewBox at the measured host width (358 px fallback): the **watts** axis on the left only (`round(permille × ftpW / 1000)`, ADR-0008) in 25 % steps up to the 25 %-raster ceiling with `100 %` always present, the 100 % FTP tick marked `data-ftp="true"` and highlighted in `--color-text-primary` 600 (the `% FTP` label column is gone since v0.1.7), one horizontal gridline per tick, a subtle vertical rule at every internal interval boundary (`--color-border-subtle`) behind the bars, no short tick marks on the x axis (v0.1.7), time labels (`formatDuration`) placed greedily with a 7.2 px/char width estimate and a 10 px gap (0:00 and the total always print; interior labels that would touch or leave the plot are dropped), segment labels and the repeat count |
+
+**Segment label rule (v0.1.7):** a label is drawn on one line when it fits its
+block (`width − 2 px` with the 7.2 px/char estimate). A single-word label wider
+than its block still prints on one line anchored under its block — its box may
+overhang the block, but its centre stays inside the block, the box stays inside
+the plot and it keeps a 6 px gap to the previously printed label (this is what
+lets two short blocks labelled `Duration` and `Trapez` sit side by side on one
+line). A multi-word label that does not fit on one line falls back to the
+existing greedy wrap of at most two lines inside its block; anything that still
+does not fit, or would touch the previous printed label, is dropped and stays
+the segment's `<title>`. Time labels and the repeat bracket/count live on their
+own rows above/below and never share a row with the segment labels, so the
+three cannot crowd each other.
 
 The element takes `profile` (a `WorkoutProfileDto` property) and `mode`
 (`thumbnail` default, `full`; reflected to the `mode` attribute), owns its
-light DOM via `render()` and re-renders on either change. `render()` never
+light DOM via `render()` and re-renders on either change. In `full` mode it
+feeds its measured `clientWidth` into `render()` and observes itself with a
+`ResizeObserver` (when the runtime has one), re-rendering at the new width —
+without layout (tests) it falls back to the 358 px panel. `render()` never
 looks at the DOM, so the axes/labels are plain SVG text classes whose type
 steps live in `WorkoutProfile.css` (`--type-caption` 11/400 for full-only axis
-and segment labels, `--type-label` 12/600 for the repeat count).
+and segment labels, `--type-label` 12/600 for the repeat count, and
+`[data-ftp="true"]` on the watts label in `--color-text-primary` 600).
 
 **Zone word:** the renderer colours every block from the read contract's
 `ProfileBlockDto.zone` word (ANA-11, computed in sb-domain); it carries no
 height-to-zone table and no per-mille boundary logic.
 
-Tests: `src/ride/WorkoutProfile.test.ts` (purity, duration/target changes,
-thumbnail text-free, no boundary rules, bracket span + count, 25 % axis ticks
-incl. 150 W / 200 W FTPs and heights over 100 %, greedy time-label placement,
-crowded segment labels, cadence runs, zone colours from the DTO zone word,
-escaping, empty profile, the ≤ 100 ms render-cost check and the element's DOM
-behaviour) and `ui/tests/workout-profile-css.test.ts` (stylesheet and SVG token
-contract).
+Tests: `src/ride/WorkoutProfile.test.ts` (purity, measured-width geometry and
+fallback, duration/target changes, thumbnail text-free, boundary rules behind
+the bars and no x ticks, bracket span + count, watts-only y axis incl. 150 W /
+200 W / 225 W / 300 W FTPs and heights over 100 %, the `data-ftp` mark, greedy
+time-label placement, one-line `Duration`/`Trapez` and wrap/drop segment
+labels, cadence runs, zone colours from the DTO zone word, escaping, empty
+profile, the ≤ 100 ms render-cost check and the element's DOM behaviour with a
+`ResizeObserver` stub) and `ui/tests/workout-profile-css.test.ts` (stylesheet
+and SVG token contract, FTP highlight rule).
 
 ## 02 Choose workout (UI-09)
 
@@ -2735,3 +2758,36 @@ no placeholder), `ui/src/app-wide.test.ts` (boot read, rail update from
 (stateful name) and `ui/e2e/settings.spec.ts` (five cards at 390, the
 Athlete-name dialog with inline validation/save/Cancel/Escape, the wide rail
 foot line + divider appearing and disappearing with the name).
+
+## Bugfix v0.1.7: Workout-Profilgraph — normale Schriftgröße, nur Watt links, FTP-Marke, Intervall-Linien
+
+Operator report 2026-12-20 (voice message) against the v0.1.7 full profile in
+the workout detail (`ui/src/ride/WorkoutProfile.ts/.css`, used by
+`ChooseWorkout` on L01 and the compact detail).
+
+| Item | Change |
+|---|---|
+| Normal font size at every panel width | The full scene is no longer a 358 × 240 viewBox stretched into the detail panel (it grew every label 1.36×/1.79× at 488/640 px). `render(profile, mode, width?)` takes the measured host width and draws a `{width} × 240` viewBox with **1 user unit = 1 CSS px**; the `WorkoutProfile` element feeds its `clientWidth` in and re-renders on a `ResizeObserver` (falls back to 358 px without layout). Axis/segment labels stay `--type-caption` 11 px, the repeat count `--type-label` 12 px; the extra width goes into the plot geometry. `render` stays pure. |
+| Watts only on the y axis + FTP mark | The `% FTP` tick column and its labels are gone (one right-anchored watts column in a 56 px gutter, `round(permille × ftpW / 1000)`). The 100 % FTP tick — the athlete's current `ftpW` — carries `data-ftp="true"` and is highlighted with `--color-text-primary` semibold; no new colour token. A zero/non-finite `ftpW` omits the y labels (defensive). |
+| Interval rules back, x ticks gone | A 1 px `--color-border-subtle` vertical rule at every internal block boundary, drawn behind the bars; the short `--tick` strokes at every block change on the x axis are removed. The baseline rule and the 0:00 / total time labels stay. |
+| Segment labels and repeats | Segment labels prefer one line: fit its block -> one line; a single-word label wider than its block may overhang anchored under it (centre inside the block, box inside the plot, 6 px gap to the previous printed label) — so `Duration` and `Trapez` sit side by side on one line; otherwise the existing two-line wrap inside the block; otherwise dropped to the segment `<title>`. Time labels, the repeat bracket/count and segment labels keep their own rows and never share one. Full rule recorded under UI-08 above. |
+
+Recorded conflicts / decisions: operator decision overrides `docs/requirements.md`
+§8.3 ("power axis in W and % FTP") — the row and a 2026-12-20 revision note are
+amended in the same PR, and ADR-0008 gains a dated amendment (watts axis
+required stands; the `% FTP` fallback for a zero FTP is gone). Style-guide §10
+rule 3 asks for ticks/labels in `type.caption` `text.secondary`; the FTP tick
+uses `text.primary` 600 as the operator asked ("die FTP leicht highlighten")
+and the interval rules use `color.border.subtle` behind the bars (style-guide
+§10 says gridlines horizontal only — the operator explicitly asked for the
+interval strokes back). The compact/phone panel and the text-free thumbnail are
+unchanged (the 326 × 72 thumbnail keeps its own fixed scene).
+
+Tests: `src/ride/WorkoutProfile.test.ts` (width geometry and 358 px fallback,
+no x ticks + boundary rules behind bars, watts-only axis, `data-ftp` mark and
+FTP changes, one-line `Duration`/`Trapez`, wrap/drop, single-line labels at a
+1200 px panel, ResizeObserver re-render, no-ResizeObserver fallback),
+`tests/workout-profile-css.test.ts` (FTP highlight rule, tokens) and
+`e2e/wide.spec.ts` (boundary/tick counts, watts-only labels, `data-ftp` tick,
+11 px / 12 px computed font sizes and 1:1 `getScreenCTM` scale at 1200 / 1440 /
+1920, no text overlaps or spill at 1440 / 2152).

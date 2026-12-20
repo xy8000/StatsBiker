@@ -59,8 +59,18 @@ describe("workout profile stylesheet", () => {
     const css = stripComments(readCss(PATH));
     expect(css).toContain("var(--type-label)");
     expect(css).toContain("var(--type-caption)");
-    // The watts tick labels (ADR-0008) share the caption step with the % FTP ones.
+    // The watts tick labels (ADR-0008) are the only y-axis labels and share
+    // the caption step.
     expect(css).toContain(".sb-workout-profile__axis-label-watts");
+  });
+
+  it(`${PATH} highlights the 100 % FTP tick in text.primary semibold`, () => {
+    const css = stripComments(readCss(PATH));
+    const rule =
+      /\.sb-workout-profile__axis-label-watts\[data-ftp="true"\]\s*\{([^}]*)\}/.exec(css)?.[1] ??
+      "";
+    expect(rule).toContain("fill: var(--color-text-primary)");
+    expect(rule).toContain("font-weight: 600");
   });
 });
 

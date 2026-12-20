@@ -279,19 +279,29 @@ for (const width of [1440, 2152] as const) {
       width === 1440 ? 488 : 1200
     );
 
-    // No vertical segment boundary rules; the % FTP axis draws 25 % steps and
-    // always carries 100 %.
-    await expect(detail.locator(".sb-workout-profile__boundary")).toHaveCount(0);
-    const percentAndTime = await detail
-      .locator(".sb-workout-profile__axis-label")
+    // The interval boundary rules are back (one per internal boundary, behind
+    // the bars) and the short x-axis tick marks at every block change are gone.
+    const blockCount = await detail.locator(".sb-workout-profile__block").count();
+    await expect(detail.locator(".sb-workout-profile__boundary")).toHaveCount(blockCount - 1);
+    await expect(detail.locator(".sb-workout-profile__tick")).toHaveCount(0);
+
+    // Watts only on the y axis (no % FTP column): ftpW 225, ceiling 100 %.
+    const watts = await detail
+      .locator(".sb-workout-profile__axis-label-watts")
       .evaluateAll((nodes) => nodes.map((node) => (node.textContent ?? "").trim()));
-    expect(percentAndTime).toEqual(
-      expect.arrayContaining(["0 %", "25 %", "50 %", "75 %", "100 %"])
-    );
+    expect(watts).toEqual(["0 W", "56 W", "113 W", "169 W", "225 W"]);
+    const ftpTick = detail.locator('.sb-workout-profile__axis-label-watts[data-ftp="true"]');
+    await expect(ftpTick).toHaveCount(1);
+    await expect(ftpTick).toHaveText("225 W");
+    // No percentage text drawn as an axis label.
+    const axisTexts = await detail
+      .locator(".sb-workout-profile__axis-label, .sb-workout-profile__axis-label-watts")
+      .evaluateAll((nodes) => nodes.map((node) => (node.textContent ?? "").trim()));
+    expect(axisTexts.filter((text) => text.includes("%"))).toEqual([]);
     // 0:00 and the total duration always print; the crowded interior
     // boundaries are stripped instead of touching each other.
-    expect(percentAndTime).toContain("00:00");
-    expect(percentAndTime).toContain("50:00");
+    expect(axisTexts).toContain("00:00");
+    expect(axisTexts).toContain("50:00");
 
     const problems = await profileTextProblems(page);
     expect(problems.overlaps, "overlapping profile text").toEqual([]);
@@ -301,6 +311,82 @@ for (const width of [1440, 2152] as const) {
     const stepper = detail.locator("sb-stepper");
     await expect(stepper.locator(".sb-stepper__bounds")).toBeHidden();
     await expect(stepper).not.toContainText("1 – 99");
+  });
+}
+
+for (const width of WIDE_WIDTHS) {
+  test(`the full profile draws at the app font sizes (11 px / 12 px) and 1:1 scale at ${width} px`, async ({
+    page
+  }) => {
+    await openLibrary(page, width);
+    await page
+      .locator(
+        ".sb-screen-choose-workout__row[data-workout-id='starter-sweet-spot-3x10'] .sb-screen-choose-workout__wide-row"
+      )
+      .click();
+    const detail = page.locator(".sb-screen-choose-workout__wide-detail");
+    await expect(detail.locator("sb-workout-profile")).toHaveAttribute("data-mode", "full");
+
+    const measured = await page.evaluate(() => {
+      const host = document.querySelector<HTMLElement>(
+        ".sb-screen-choose-workout__wide-detail sb-workout-profile"
+      );
+      const svg = host?.querySelector("svg");
+      if (host === null || svg === null || svg === undefined) return null;
+      const matrix = (svg as SVGGraphicsElement).getScreenCTM();
+      const hostBox = host.getBoundingClientRect();
+      const svgBox = svg.getBoundingClientRect();
+      const viewBox = (svg.getAttribute("viewBox") ?? "").split(/\s+/).map(Number);
+      const fonts: Record<string, string[]> = {};
+      for (const cls of [
+        "sb-workout-profile__axis-label-watts",
+        "sb-workout-profile__axis-label",
+        "sb-workout-profile__segment-label",
+        "sb-workout-profile__repeat-count"
+      ]) {
+        fonts[cls] = [...svg.querySelectorAll(`.${cls}`)].map(
+          (node) => getComputedStyle(node).fontSize
+        );
+      }
+      return {
+        scaleX: matrix?.a ?? 0,
+        scaleY: matrix?.d ?? 0,
+        hostWidth: hostBox.width,
+        svgWidth: svgBox.width,
+        svgHeight: svgBox.height,
+        viewWidth: viewBox[2] ?? 0,
+        viewHeight: viewBox[3] ?? 0,
+        fonts
+      };
+    });
+    if (measured === null) throw new Error("no full profile SVG on the page");
+
+    // One SVG user unit is one CSS pixel: no zoomed graph, no scaled labels.
+    expect(measured.scaleX).toBeCloseTo(1, 2);
+    expect(measured.scaleY).toBeCloseTo(1, 2);
+    expect(Math.abs(measured.viewWidth - measured.hostWidth)).toBeLessThanOrEqual(1);
+    expect(Math.abs(measured.svgWidth - measured.hostWidth)).toBeLessThanOrEqual(1);
+    expect(Math.abs(measured.svgHeight - 240)).toBeLessThanOrEqual(1);
+    expect(measured.viewHeight).toBe(240);
+
+    // The app type steps, at every panel width: captions 11 px, repeat 12 px.
+    expect(measured.fonts["sb-workout-profile__axis-label-watts"]?.length).toBeGreaterThan(0);
+    for (const size of measured.fonts["sb-workout-profile__axis-label-watts"] ?? []) {
+      expect(size).toBe("11px");
+    }
+    expect(measured.fonts["sb-workout-profile__axis-label"]?.length).toBeGreaterThan(0);
+    for (const size of measured.fonts["sb-workout-profile__axis-label"] ?? []) {
+      expect(size).toBe("11px");
+    }
+    expect(measured.fonts["sb-workout-profile__segment-label"]?.length).toBeGreaterThan(0);
+    for (const size of measured.fonts["sb-workout-profile__segment-label"] ?? []) {
+      expect(size).toBe("11px");
+    }
+    expect(measured.fonts["sb-workout-profile__repeat-count"]).toEqual(["12px"]);
+
+    const problems = await profileTextProblems(page);
+    expect(problems.overlaps, "overlapping profile text").toEqual([]);
+    expect(problems.outside, "profile text outside the SVG frame").toEqual([]);
   });
 }
 
