@@ -52,12 +52,152 @@
     "graph": {
       "samples": [
         {
-          "tMs": 759000,
+          "tMs": 161000,
+          "powerW": 205,
+          "heartRateBpm": 131
+        },
+        {
+          "tMs": 181000,
+          "powerW": 212,
+          "heartRateBpm": 133
+        },
+        {
+          "tMs": 201000,
+          "powerW": 221,
+          "heartRateBpm": 135
+        },
+        {
+          "tMs": 221000,
+          "powerW": 232,
+          "heartRateBpm": 139
+        },
+        {
+          "tMs": 241000,
+          "powerW": 226,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": 261000,
+          "powerW": 218,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": 281000,
+          "powerW": 210,
+          "heartRateBpm": 137
+        },
+        {
+          "tMs": 301000,
+          "powerW": 205,
+          "heartRateBpm": 134
+        },
+        {
+          "tMs": 321000,
+          "powerW": 214,
+          "heartRateBpm": 133
+        },
+        {
+          "tMs": 341000,
+          "powerW": 228,
+          "heartRateBpm": 136
+        },
+        {
+          "tMs": 361000,
+          "powerW": 236,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": 381000,
+          "powerW": 230,
+          "heartRateBpm": 143
+        },
+        {
+          "tMs": 401000,
+          "powerW": 222,
+          "heartRateBpm": 144
+        },
+        {
+          "tMs": 421000,
+          "powerW": 216,
+          "heartRateBpm": 142
+        },
+        {
+          "tMs": 441000,
+          "powerW": 219,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": 461000,
+          "powerW": 227,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": 481000,
+          "powerW": 233,
+          "heartRateBpm": 144
+        },
+        {
+          "tMs": 501000,
+          "powerW": 229,
+          "heartRateBpm": 146
+        },
+        {
+          "tMs": 521000,
+          "powerW": 221,
+          "heartRateBpm": 145
+        },
+        {
+          "tMs": 541000,
+          "powerW": 214,
+          "heartRateBpm": 143
+        },
+        {
+          "tMs": 561000,
+          "powerW": 209,
+          "heartRateBpm": 140
+        },
+        {
+          "tMs": 581000,
+          "powerW": 213,
+          "heartRateBpm": 139
+        },
+        {
+          "tMs": 601000,
+          "powerW": 224,
+          "heartRateBpm": 141
+        },
+        {
+          "tMs": 621000,
+          "powerW": 233,
+          "heartRateBpm": 144
+        },
+        {
+          "tMs": 641000,
+          "powerW": 238,
+          "heartRateBpm": 147
+        },
+        {
+          "tMs": 661000,
+          "powerW": 231,
+          "heartRateBpm": 146
+        },
+        {
+          "tMs": 681000,
+          "powerW": 223,
+          "heartRateBpm": 144
+        },
+        {
+          "tMs": 701000,
+          "powerW": 218,
+          "heartRateBpm": 142
+        },
+        {
+          "tMs": 721000,
           "powerW": 214,
           "heartRateBpm": 141
         },
         {
-          "tMs": 760000,
+          "tMs": 741000,
           "powerW": 218,
           "heartRateBpm": 142
         },

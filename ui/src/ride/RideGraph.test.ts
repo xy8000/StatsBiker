@@ -24,6 +24,7 @@ import {
   RideGraph,
   ZONE_FILL_TOKENS,
   detailGraphScene,
+  freeRideRange,
   heartRateRange,
   liveGraphRange,
   liveGraphScene,
@@ -795,6 +796,102 @@ describe("<sb-ride-graph> element", () => {
     const destroy = plots[0]?.destroy;
     graph.remove();
     expect(destroy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("<sb-ride-graph> on a free ride (WKT-26, operator decision 2026-12-20)", () => {
+  function createGraph(props: Record<string, unknown> = {}): RideGraph {
+    const graph = document.createElement("sb-ride-graph") as RideGraph;
+    graph.applyProps({
+      mode: "whole",
+      free: true,
+      samples: samples([600, 700, 755, 761]),
+      plan: [],
+      elapsedMs: 761_000,
+      totalMs: 0,
+      ...props
+    });
+    document.body.appendChild(graph);
+    return graph;
+  }
+
+  it("rolls a 10-minute window that ends at the ride time (freeRideRange)", () => {
+    expect(freeRideRange(null)).toEqual({ minS: 0, maxS: ROLLING_WINDOW_S });
+    expect(freeRideRange(0)).toEqual({ minS: 0, maxS: ROLLING_WINDOW_S });
+    expect(freeRideRange(120_000)).toEqual({ minS: 0, maxS: ROLLING_WINDOW_S });
+    expect(freeRideRange(600_000)).toEqual({ minS: 0, maxS: ROLLING_WINDOW_S });
+    expect(freeRideRange(761_000)).toEqual({ minS: 161, maxS: 761 });
+  });
+
+  it("draws the ridden watts with no plan band, zones, playhead or window switch", async () => {
+    const graph = createGraph();
+    await flush();
+
+    expect(graph.free).toBe(true);
+    expect(graph.hasAttribute("free")).toBe(true);
+    expect(graph.getAttribute("data-mode")).toBe("free");
+    expect(graph.getAttribute("data-window")).toBe("off");
+    expect(graph.querySelector<HTMLElement>(".sb-ride-graph__window")?.hidden).toBe(true);
+    // The reserved rail band stays (NTC-02, NFR-27).
+    expect(graph.querySelector(".sb-ride-graph__band")).not.toBeNull();
+    expect(graph.querySelector(".sb-ride-graph__rail")).not.toBeNull();
+
+    // The scene: the rolling window [161, 761], power + heart rate only.
+    expect(plots).toHaveLength(1);
+    const scene = plots[0];
+    expect(scene?.options.series?.length).toBe(3);
+    expect(scene?.options.series?.[1]?.label).toBe("Power (W)");
+    expect(scene?.options.series?.[2]?.label).toBe("Heart rate (bpm)");
+    const range = scene?.options.scales?.x?.range as (() => [number, number]) | [number, number];
+    const resolved = typeof range === "function" ? range() : range;
+    expect(resolved).toEqual([161, 761]);
+
+    // No playhead line and no playhead attribute (a free ride has no plan
+    // position to mark).
+    expect(graph.querySelector(".sb-ride-graph__playhead")).toBeNull();
+    expect(graph.hasAttribute("data-playhead")).toBe(false);
+  });
+
+  it("ignores a plan handed in on top of free and appends samples without a rebuild", async () => {
+    const graph = createGraph({ plan: fixturePlan() });
+    await flush();
+    // A free ride never draws a plan fill, even if a plan is passed.
+    expect(plots[0]?.options.series?.length).toBe(3);
+    const first = plots[0];
+
+    graph.samples = samples([600, 700, 755, 760, 761]);
+    await flush();
+    expect(plots).toHaveLength(1);
+    expect(first?.setData).toHaveBeenCalledTimes(1);
+  });
+
+  it("switches back to the planned face when free is cleared, and reacts to the attribute", async () => {
+    const graph = createGraph();
+    await flush();
+    expect(graph.getAttribute("data-mode")).toBe("free");
+
+    // The planned ride carries a plan length (50:00): the window switch
+    // returns and the plot is rebuilt for the new series structure.
+    graph.applyProps({ free: false, totalMs: 3_000_000 });
+    await flush();
+    expect(graph.free).toBe(false);
+    expect(graph.hasAttribute("free")).toBe(false);
+    expect(graph.getAttribute("data-mode")).toBe("whole");
+    expect(graph.getAttribute("data-window")).toBe("on");
+    expect(plots).toHaveLength(2);
+
+    // The attribute form sets the same state (presence-means-true boolean);
+    // the series structure changes again, so a fresh plot is built.
+    graph.setAttribute("free", "");
+    await flush();
+    expect(graph.free).toBe(true);
+    expect(graph.getAttribute("data-mode")).toBe("free");
+    expect(plots).toHaveLength(3);
+
+    // Setting the same value again is a no-op (no extra render/plot).
+    graph.free = true;
+    await flush();
+    expect(plots).toHaveLength(3);
   });
 });
 

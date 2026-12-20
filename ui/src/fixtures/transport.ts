@@ -44,7 +44,7 @@ import sessionStateTonesFixture from "../../tests/fixtures/session-state-tones.j
 import setRepeatsFixture from "../../tests/fixtures/set-repeats.json";
 import summaryFixture from "../../tests/fixtures/summary.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
-import type { ErrorDto, GoControlMode, RetentionPolicyDto, SessionStateDto, Transport } from "../ipc";
+import type { ErrorDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, Transport } from "../ipc";
 
 /** The fixture sets a `?fixture=` value may name. */
 export const FIXTURE_SETS = ["default", "notice", "standing", "paused", "resuming", "tones", "free", "dense", "no-device"] as const;
@@ -288,6 +288,34 @@ export function createFixtureTransport(name: string): Transport {
   // showing it. The validation refusals stay in the core's tests — the
   // harness never refuses a name, it stores what was asked for.
   let athleteName = "";
+  // The free-ride set (WKT-26, operator decision 2026-12-20): the harness
+  // remembers the SIM ↔ ERG switch, the manual watt target and the SIM
+  // resistance so the `?route=workout&fixture=free` dev route and e2e drive
+  // the mode switch and both shared steppers (the poll agrees with every
+  // answer, the way the core's snapshot does). The first SIM → ERG switch
+  // opens at the ride's effective FTP and the resistance is hidden while ERG
+  // is in force — the core's rules, mirrored for the harness only.
+  const freeBase = name === "free" ? (table.session_state as SessionStateDto) : null;
+  // A free ride starts in SIM (WKT-26); the fixture's baseline resistance is
+  // what `start_free_ride` returns to.
+  let freeMode: GoControlMode = "sim";
+  let freeTargetW = freeBase?.targetW ?? null;
+  const freeBaseResistance = freeBase?.live?.resistanceLevel ?? null;
+  let freeResistance = freeBaseResistance;
+  const freeSnapshot = (): SessionStateDto => {
+    const snapshot = structuredClone(freeBase) as SessionStateDto;
+    snapshot.controlMode = freeMode;
+    snapshot.enforcing = freeMode === "erg";
+    snapshot.setpoint = freeMode === "erg" ? "applied" : "idle";
+    snapshot.targetW = freeTargetW;
+    snapshot.writtenTargetW = freeMode === "erg" ? freeTargetW : null;
+    // The free fixture always carries a live readout; the spread keeps it.
+    snapshot.live = {
+      ...(snapshot.live as LiveReadoutDto),
+      resistanceLevel: freeMode === "sim" ? freeResistance : null
+    };
+    return snapshot;
+  };
   // The no-device set's control mode: an accepted ERG → SIM switch is
   // remembered so the next poll agrees with the answer; SIM → ERG is refused
   // with DEV-05 (no control channel, nothing to enforce).
@@ -298,6 +326,32 @@ export function createFixtureTransport(name: string): Transport {
     return snapshot;
   };
   return (command, args) => {
+    if (name === "free" && freeBase !== null) {
+      if (command === "start_free_ride") {
+        freeMode = "sim";
+        freeTargetW = freeBase.targetW;
+        freeResistance = freeBaseResistance;
+        return Promise.resolve(freeSnapshot());
+      }
+      if (command === "set_control_mode") {
+        freeMode = args?.mode === "sim" ? "sim" : "erg";
+        if (freeMode === "erg" && freeTargetW === null) freeTargetW = freeBase.effectiveFtpW;
+        return Promise.resolve(freeSnapshot());
+      }
+      if (command === "set_free_target") {
+        if (freeMode === "erg" && typeof args?.targetW === "number" && Number.isFinite(args.targetW)) {
+          freeTargetW = Math.round(args.targetW);
+        }
+        return Promise.resolve(freeSnapshot());
+      }
+      if (command === "set_resistance") {
+        if (freeMode === "sim" && typeof args?.percent === "number" && Number.isFinite(args.percent)) {
+          freeResistance = Math.round(args.percent);
+        }
+        return Promise.resolve(freeSnapshot());
+      }
+      if (command === "session_state") return Promise.resolve(freeSnapshot());
+    }
     if (name === "no-device" && command === "session_state") {
       return Promise.resolve(withControlMode(table.session_state, noDeviceMode));
     }

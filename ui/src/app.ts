@@ -48,6 +48,8 @@ import {
   rideSummary,
   sessionState,
   setControlMode,
+  setFreeTarget,
+  setResistance,
   setTransport,
   startFreeRide,
   startFresh,
@@ -956,7 +958,14 @@ export class SbAppShell extends SbElement {
   /** The wrapper behind one workout-screen action name, or null if none. */
   private rideCommandFor(
     name: unknown,
-    detail: { delta?: unknown; mode?: unknown; controlMode?: unknown; noticeId?: unknown }
+    detail: {
+      delta?: unknown;
+      mode?: unknown;
+      controlMode?: unknown;
+      noticeId?: unknown;
+      targetW?: unknown;
+      percent?: unknown;
+    }
   ): { run: () => Promise<SessionStateDto>; mode: GoControlMode | null } | null {
     if (this.#mounted !== "workout") return null;
     const actions = Workout.WORKOUT_ACTIONS;
@@ -982,6 +991,23 @@ export class SbAppShell extends SbElement {
         return command(() => stepScale(scaleDelta(detail.delta, 1)));
       case actions.scaleDown:
         return command(() => stepScale(scaleDelta(detail.delta, -1)));
+      case actions.freeTargetDown:
+      case actions.freeTargetUp: {
+        // The free ride's manual ERG watt target (WKT-26, operator decision
+        // 2026-12-20): the screen already added the stepper's step to the
+        // DTO's current target and carried the absolute value in the detail;
+        // the core validates it against its own 25…1500 W bounds.
+        const targetW = wholeNumber(detail.targetW);
+        return targetW === null ? null : command(() => setFreeTarget(targetW));
+      }
+      case actions.resistanceDown:
+      case actions.resistanceUp: {
+        // The free ride's manual SIM resistance (WKT-26): the absolute
+        // percent the screen derived from the DTO's `resistanceLevel`; the
+        // core validates 0…=100 % and writes the trainer's resistance target.
+        const percent = wholeNumber(detail.percent);
+        return percent === null ? null : command(() => setResistance(percent));
+      }
       case actions.reopen: {
         // The standing-row tap (NTC-01): the screen re-emits `{ name:
         // "reopen", noticeId }`; the core reopens the announcement as a new
@@ -1032,6 +1058,8 @@ export class SbAppShell extends SbElement {
       mode,
       delta,
       noticeId,
+      targetW,
+      percent,
       rideId,
       mergedFrom,
       athleteName
@@ -1043,6 +1071,8 @@ export class SbAppShell extends SbElement {
       mode?: unknown;
       delta?: unknown;
       noticeId?: unknown;
+      targetW?: unknown;
+      percent?: unknown;
       rideId?: unknown;
       mergedFrom?: unknown;
       athleteName?: unknown;
@@ -1118,7 +1148,14 @@ export class SbAppShell extends SbElement {
         void this.runFinish();
         return;
       }
-      const command = this.rideCommandFor(name, { delta, mode, controlMode, noticeId });
+      const command = this.rideCommandFor(name, {
+        delta,
+        mode,
+        controlMode,
+        noticeId,
+        targetW,
+        percent
+      });
       if (command !== null) {
         if (command.mode !== null) void this.runModeCommand(command.run);
         else void this.runRideCommand(command.run);
@@ -1233,6 +1270,16 @@ function restoreAttribute(element: HTMLElement, name: string, value: string | nu
  */
 function scaleDelta(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+/**
+ * A whole-number command value carried in an action detail (the free ride's
+ * `targetW` in watts and `percent` of resistance, WKT-26): anything but a
+ * finite number is null (the command is not sent).
+ */
+function wholeNumber(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value)) return null;
+  return Math.round(value);
 }
 
 /**

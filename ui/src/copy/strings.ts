@@ -590,10 +590,12 @@ export const strings = {
       intervalOf: "interval",
       of: "of",
       // The WKT-26 free-ride variant: the header name when the DTO carries
-      // none, the manual-resistance sub line and the paused card's context
-      // (`Free ride · manual resistance`).
+      // none, the mode sub line (`Manual resistance` in SIM, `Manual target`
+      // in ERG — operator decision 2026-12-20) and the paused card's context
+      // (`Free ride · Manual resistance`).
       freeRide: "Free ride",
       manualResistance: "Manual resistance",
+      manualTarget: "Manual target",
       captions: {
         now: "NOW",
         avg: "AVG"
@@ -654,9 +656,8 @@ export const strings = {
       // title, the two options of the window switch (`10 min` | `Full
       // workout` — the whole-workout option names the view, never a duration;
       // operator report 2026-12-20), the reserved notice rail's accessible
-      // name and queue word, the current block's `of <duration>` sub line, the
-      // `FTP` suffix of its `90 % FTP` target line, and the free ride's
-      // no-plan note (WKT-26: no graph on a free ride).
+      // name and queue word, the current block's `of <duration>` sub line and
+      // the `FTP` suffix of its `90 % FTP` target line.
       wide: {
         powerLabel: "POWER · NOW",
         chartLabel: "Live ride graph",
@@ -667,8 +668,7 @@ export const strings = {
         railLabel: "Notices",
         railOpen: "open",
         blockOf: "of",
-        ftpSuffix: "FTP",
-        freeRideNote: "No plan"
+        ftpSuffix: "FTP"
       }
     },
     // 05 Summary (UI-15): the six statistics one under another (WKT-23), the

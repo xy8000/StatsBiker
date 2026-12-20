@@ -2930,3 +2930,56 @@ sites mount it), `ui/src/screens/Workout.test.ts`,
 `ui/e2e/ride-start.spec.ts` (390 / 1200 / 1440 cards, header copy, layout
 gate), `ui/e2e/routes.spec.ts`, `ui/e2e/workout-paused.spec.ts`,
 `ui/e2e/wide.spec.ts`.
+
+## Bugfix v0.1.7: Free Ride — Watt-Graph, ERG-Ziel, gleiche Bedienelemente (UI)
+
+Operator decision 2026-12-20 (v0.1.7): *"Es gibt kein geplantes Workout, aber
+zeichne doch einfach die Wattzahl, die gefahren wurde, in einem Graphen — nur
+ohne Workout."*, *"beim Freeride stand eigentlich immer bei SIM; schalte ich
+ihn auf ERG, kann ich dann Wattzahl einstellen … mit den gleichen Komponenten
+… und wichtig: auch hier muss der Graph einfach angezeigt werden"* and
+*"hoer auf, Komponenten doppelt zu entwickeln."*
+
+| Piece | Change |
+|---|---|
+| `ride/RideGraph.ts` | The live graph gained a `free` boolean prop (`<sb-ride-graph free>`): it draws the ridden watts only — the screen passes `plan: []` and the scene never draws a plan fill, zone band or target trace; `freeRideRange(elapsedMs)` is a rolling 10-minute window that ends at the ride time (0:00 … 10:00 until the ride passes ten minutes, then it slides; "now" sits at the right edge); the window switch is off (`data-window="off"`, `data-mode="free"`), the x-range follows `freeRideRange`, the playhead is never drawn (`syncPlayhead` skips the free face), and the reserved notice rail stays. The two axes (`Power (W)` / `Heart rate (bpm)`), grid and time labels are the unchanged live graph's. |
+| `screens/Workout.ts` — wide | The free ride's chart column is the normal composition `ChartPanel` (Wide) + `<sb-ride-graph>` (+ the reserved notice rail) — the "No plan" elapsed panel is gone; `OverviewStrip` stays off. Stats column: `StatPower` + `StatTrio` in SIM (third cell `RESISTANCE`, as before); in ERG the `StatTarget` cell stands in the planned target position (`TARGET · ENFORCED IN ERG`, no zone chip, `TARGET · 20 % HOLD` / `writtenTargetW` while paused) and the trio's third cell reads `ELAPSED` (the core reports no resistance in ERG). `CurrentBlock` stays off on a free ride. |
+| `screens/Workout.ts` — controls | The footer and the compact band reuse the shared contract `<sb-stepper>` (no new control component) as the free ride's one manual control, travelling between band and footer like the `ScaleStepper` (which stays hidden — no plan): in **SIM** it is the manual resistance (`RESISTANCE`, value from `live.resistanceLevel`, unit `%`, step 5, bounds `0 – 100 %` mirroring `sb_domain::resistance`); in **ERG** it is the manual watt target (label hidden, value from `dto.targetW`, unit `W`, bounds `"freeTargetMinW – freeTargetMaxW W"`, `min`/`max`/`step` straight from the DTO's `freeTargetMinW/MaxW/StepW`), and the compact band shows the target readout beside it (`headerTargetLabel` / `targetReadoutW` — the planned band's readout). The compact/phone screen keeps the greyed gauge and draws no graph (LIVE-01, LIVE-02). With no DTO value for the mode's control (e.g. a trainer without resistance), the stepper and its band are detached and the action bar takes the `auto` margin (`data-free-stepper="false"`). Mode switch stays the same `SegmentedControl` (header on the phone, footer on the laptop) and the header sub line follows the mode (`Manual resistance` / `Manual target`); the paused card's context reads `Free ride · Manual target` in ERG. |
+| `app.ts` | `rideCommandFor` maps the screen's `freeTargetUp`/`freeTargetDown` re-emit to `set_free_target { targetW }` and `resistanceUp`/`resistanceDown` to `set_resistance { percent }`. The screen adds the stepper's `delta` (the DTO's step) to the DTO's current value and re-emits the absolute value — the command signature takes an absolute value; the stepper disables the buttons at the DTO bounds and the core validates; the display always follows the DTO (command answer / poll). Non-whole values are dropped, never sent. |
+| Strings | `screens.workout.manualTarget` (`Manual target`); `screens.workout.wide.freeRideNote` removed with the panel. |
+| Fixture transport | The `free` set (`?route=workout&fixture=free`) mirrors the core: `set_control_mode` remembers SIM ↔ ERG (first SIM → ERG opens the target at `effectiveFtpW`, ERG hides `resistanceLevel`), `set_free_target` / `set_resistance` store the value while their mode is in force, `start_free_ride` resets to the SIM baseline, `session_state` answers the current snapshot. `tests/fixtures/session-state-free.json` now carries a 31-point ridden-watts trace for the graph. |
+
+Recorded decisions / deviations: no `docs/requirements.md` row is overridden by
+this UI slice — the parent card already amended `WKT-26`, `LIVE-02`, `LIVE-11`,
+`WKT-29` and §8.8 for the operator decision; the compact/phone free ride keeps
+the greyed gauge (LIVE-01) and draws no graph, as the card instructs and
+`LIVE-02` records ("the compact app keeps the greyed gauge"). The free ride's
+resistance stepper has no DTO bounds/step fields (only the ERG target got
+`freeTargetMinW/MaxW/StepW`), so `RESISTANCE_MIN/MAX_PERCENT` (0 / 100, matching
+`sb_domain::resistance`) and `RESISTANCE_STEP_PERCENT` (5) live as documented
+screen constants. The resistance stepper shows its `RESISTANCE` label (the
+planned `ScaleStepper` hides its label because the target readout names it; in
+SIM nothing else labels the control beside it, and the compact `RESISTANCE`
+stat row is a readout). On the compact screen in ERG the `RESISTANCE` stat row
+reads `N.A.` (the core reports no resistance in ERG) while the band stepper
+shows the watt target. No new component was added: the contract `<sb-stepper>`,
+`ChartPanel`, `RideGraph`, `SegmentedControl`, `StatTarget`, `StatTrio`,
+`StatPower` and the existing bar are reused.
+
+Tests: `ui/src/screens/Workout.test.ts` (compact SIM/ERG free ride: stepper
+props from the DTO and bounds/step mirror, target readout beside it, missing
+resistance hides the band, one stepper element across SIM ↔ ERG, step
+emissions with the absolute value and malformed actions dropped, 20 % hold
+while paused; wide free ride: `ChartPanel` + free `RideGraph` with no overview
+strip / playhead / window switch, SIM `RESISTANCE` third cell, ERG target cell
+plus `ELAPSED` third cell, missing resistance / NaN elapsed guards),
+`ui/src/ride/RideGraph.test.ts` (`freeRideRange`, free scene with no plan runs
+even when a plan is passed, no playhead/window switch, attribute form, switch
+back to the planned face), `ui/src/app-live.test.ts` (`set_resistance` /
+`set_free_target` wiring through the shell, malformed actions dropped),
+`ui/src/fixtures/transport.test.ts` (the stateful `free` set),
+`ui/tests/wide-ride-css.test.ts`, `ui/tests/border-fill-css.test.ts` and
+`ui/e2e/free-ride.spec.ts` (wide 1440 SIM and ERG over `?fixture=free`: graph
+drawn with a real canvas box, no plan strip/playhead/window switch,
+resistance and target steppers, target cell, layout gate; phone 390: greyed
+gauge, no graph, the same stepper in the band, ERG target readout).
