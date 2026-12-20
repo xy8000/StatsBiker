@@ -1,73 +1,436 @@
-// <sb-screen-devices> DOM tests (UI-32, BLE plan order 10): the Devices route
-// placeholder boots in both compositions — compact with the contract
-// ScreenHeaderPhone (`Devices`, back) over the screen body, wide with the
-// body only (the LaptopShell owns the header and the rail, marked `devices`)
-// — reflects the `wide` attribute and drives the module lifecycle
-// mount/update/unmount.
+// <sb-screen-devices> DOM tests (UI-34, BLE plan order 12): the L08 wide
+// table and the DEV-04 regulation line, the `DSN-01 · Devices — roles and
+// states` detail panel (FTMS characteristics, ERG state, recording line,
+// per-metric source priority), the Change role sheet, the Forget
+// confirmation, the empty / error states, stale-answer guards and the module
+// lifecycle.
+//
+// The token lint scans this file too (it sits under ui/src), so it carries no
+// colour literal and no custom-property reference.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import devicesEmptyFixture from "../../tests/fixtures/devices-empty.json";
+import devicesStateFixture from "../../tests/fixtures/devices-state.json";
 import { t } from "../copy/strings";
-import { ScreenDevices } from "./Devices";
+import { createFixtureTransport } from "../fixtures/transport";
+import { setTransport, type DeviceLineDto, type DeviceRowDto, type DevicesDto, type Transport } from "../ipc";
+import {
+  CHARACTERISTICS,
+  DEVICES_ACTIONS,
+  ScreenDevices,
+  characteristicVerdicts,
+  deviceMetrics,
+  isReadOnly,
+  priorityCellText,
+  priorityOrderText,
+  recordingText,
+  regulationText,
+  roleLabel,
+  roleOptions,
+  signalBarsLit,
+  signalWordLabel
+} from "./Devices";
 import * as Devices from "./Devices";
 import type { ScreenContext } from "./screen";
 
-const flush = async (turns = 20): Promise<void> => {
+const flush = async (turns = 40): Promise<void> => {
   for (let i = 0; i < turns; i += 1) await Promise.resolve();
 };
 
-function context(wide = false): ScreenContext {
-  return { route: "devices", navigate: vi.fn(), wide };
+function click(element: Element | null | undefined): void {
+  if (element === null || element === undefined) throw new Error("click target missing");
+  element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+}
+
+function press(element: Element | null | undefined, key: string): void {
+  if (element === null || element === undefined) throw new Error("key target missing");
+  element.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+}
+
+function emitFrom(target: Element | null, detail: unknown): void {
+  if (target === null) throw new Error("emit target missing");
+  target.dispatchEvent(new CustomEvent("sb-action", { detail, bubbles: true }));
+}
+
+function devicesDto(): DevicesDto {
+  return structuredClone(devicesStateFixture) as DevicesDto;
+}
+
+function emptyDto(): DevicesDto {
+  return structuredClone(devicesEmptyFixture) as DevicesDto;
+}
+
+function line(overrides: Partial<DeviceLineDto> = {}): DeviceLineDto {
+  return {
+    id: "ble:device",
+    name: "Test device",
+    role: "power",
+    state: "ready",
+    control: false,
+    simulation: false,
+    resistance: false,
+    power: true,
+    cadence: false,
+    heartRate: false,
+    speed: false,
+    missingCharacteristics: [],
+    readOnlyReason: null,
+    ready: true,
+    ...overrides
+  };
+}
+
+function row(overrides: Partial<DeviceLineDto> = {}, kind = "cyclingPower", signal = "good"): DeviceRowDto {
+  return { line: line(overrides), kind, signal };
+}
+
+function dtoWith(devices: DeviceRowDto[], base: DevicesDto = devicesDto()): DevicesDto {
+  const dto = base;
+  dto.devices = devices;
+  return dto;
+}
+
+/** A speed-and-cadence sensor with two role options beside the default pair. */
+function cscDto(): DevicesDto {
+  const dto = devicesDto();
+  dto.devices.push(
+    row(
+      {
+        id: "ble:csc",
+        name: "Wahoo cadence",
+        role: "cadence",
+        cadence: true,
+        speed: true,
+        power: false
+      },
+      "speedCadence",
+      "poor"
+    )
+  );
+  const cadence = dto.priorities.find((entry) => entry.metric === "cadence");
+  if (cadence !== undefined) cadence.deviceIds = ["ble:csc", "ble:aa:bb:cc:dd:ee:ff"];
+  const speed = dto.priorities.find((entry) => entry.metric === "speed");
+  if (speed !== undefined) speed.deviceIds = ["ble:csc"];
+  return dto;
+}
+
+interface Deferred<T> {
+  promise: Promise<T>;
+  resolve: (value: T) => void;
+  reject: (error: unknown) => void;
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+interface Call {
+  readonly command: string;
+  readonly args: Record<string, unknown> | undefined;
+}
+
+interface World {
+  readonly calls: Call[];
+  readonly reject: Record<string, string>;
+  readonly deferred: Record<string, Deferred<unknown>>;
+  state: DevicesDto;
+  readonly transport: Transport;
+}
+
+/** A stateful devices transport: the device commands update the world state. */
+function deviceWorld(initial: DevicesDto): World {
+  const state = structuredClone(initial) as DevicesDto;
+  const world: World = {
+    calls: [],
+    reject: {},
+    deferred: {},
+    state,
+    transport: (command, args) => {
+      world.calls.push({ command, args });
+      const held = world.deferred[command];
+      if (held !== undefined) {
+        delete world.deferred[command];
+        return held.promise;
+      }
+      const refusal = world.reject[command];
+      if (refusal !== undefined) {
+        delete world.reject[command];
+        return Promise.reject({ message: refusal, retryable: false });
+      }
+      if (command === "devices_state") return Promise.resolve(structuredClone(world.state));
+      if (command === "set_device_role") {
+        const deviceId = String(args?.deviceId ?? "");
+        const role = String(args?.role ?? "");
+        const entry = world.state.devices.find((candidate) => candidate.line.id === deviceId);
+        if (entry !== undefined) entry.line.role = role;
+        return Promise.resolve(world.state.devices.map((candidate) => structuredClone(candidate.line)));
+      }
+      if (command === "set_source_priority") {
+        const metric = String(args?.metric ?? "");
+        const order = Array.isArray(args?.order) ? (args.order as string[]) : [];
+        const priority = world.state.priorities.find((entry) => entry.metric === metric);
+        if (priority !== undefined) priority.deviceIds = [...order];
+        const picked = order.find((id) => world.state.devices.some((entry) => entry.line.id === id));
+        const resolved = world.state.resolved.find((entry) => entry.metric === metric);
+        if (resolved !== undefined) {
+          const pickedRow = world.state.devices.find((entry) => entry.line.id === picked);
+          resolved.deviceId = picked ?? null;
+          resolved.deviceName = pickedRow === undefined ? null : pickedRow.line.name;
+        }
+        return Promise.resolve({});
+      }
+      if (command === "forget_device") {
+        const deviceId = String(args?.deviceId ?? "");
+        world.state.devices = world.state.devices.filter((entry) => entry.line.id !== deviceId);
+        for (const entry of world.state.priorities) {
+          entry.deviceIds = entry.deviceIds.filter((id) => id !== deviceId);
+        }
+        for (const entry of world.state.resolved) {
+          if (entry.deviceId === deviceId) {
+            entry.deviceId = null;
+            entry.deviceName = null;
+          }
+        }
+        return Promise.resolve(structuredClone(world.state));
+      }
+      return createFixtureTransport("default")(command, args);
+    }
+  };
+  return world;
+}
+
+interface Mounted {
+  readonly root: HTMLElement;
+  readonly screen: ScreenDevices;
+  readonly headers: Array<{ title: string; subtitle: string }>;
+  readonly routed: Array<Record<string, unknown>>;
+}
+
+async function mountScreen(options: {
+  wide?: boolean;
+  fixture?: string;
+  world?: World;
+  settle?: number;
+} = {}): Promise<Mounted> {
+  setTransport(
+    options.world !== undefined
+      ? options.world.transport
+      : createFixtureTransport(options.fixture ?? "default")
+  );
+  const root = document.createElement("div");
+  document.body.append(root);
+  const headers: Array<{ title: string; subtitle: string }> = [];
+  const routed: Array<Record<string, unknown>> = [];
+  root.addEventListener("sb-action", (event) => {
+    const detail = (event as CustomEvent<unknown>).detail;
+    if (
+      typeof detail === "object" &&
+      detail !== null &&
+      typeof (detail as { route?: unknown }).route === "string"
+    ) {
+      routed.push(detail as Record<string, unknown>);
+    }
+  });
+  const context: ScreenContext = {
+    route: "devices",
+    navigate: vi.fn(),
+    wide: options.wide === true,
+    setHeader: (title: string, subtitle: string) => headers.push({ title, subtitle })
+  };
+  Devices.mount(root, context);
+  await flush(options.settle ?? 40);
+  const screen = root.querySelector("sb-screen-devices") as ScreenDevices;
+  return { root, screen, headers, routed };
 }
 
 afterEach(() => {
   Devices.unmount();
+  setTransport(null);
   document.body.replaceChildren();
 });
 
-describe("devices route placeholder (UI-32)", () => {
-  it("mounts compact with the Devices phone header, back control and an empty body", async () => {
-    const root = document.createElement("div");
-    document.body.append(root);
-    Devices.mount(root, context(false));
-    await flush();
-
-    const screen = root.querySelector("sb-screen-devices") as ScreenDevices | null;
-    expect(screen).not.toBeNull();
-    expect(screen?.className).toContain("sb-screen");
-    expect(screen?.getAttribute("data-route")).toBe("devices");
-    expect(screen?.getAttribute("data-layout")).toBe("compact");
-    const header = screen?.querySelector("sb-screen-header-phone");
-    expect(header).not.toBeNull();
-    expect(header?.querySelector("h1")?.textContent).toBe(t("screens.devices.title"));
-    expect(
-      header?.querySelector<HTMLElement>(".sb-screen-header-phone__back")?.hidden
-    ).toBe(false);
-    // No control and no copy of its own until UI-34 fills the L08 surface.
-    const body = screen?.querySelector(".sb-screen-devices__body");
-    expect(body).not.toBeNull();
-    expect(body?.childElementCount).toBe(0);
-    expect(screen?.querySelector("sb-tab-bar")).toBeNull();
+describe("Devices helpers (UI-34)", () => {
+  it("maps role, signal and label words with an as-is fallback", () => {
+    expect(roleLabel("control")).toBe("Control");
+    expect(roleLabel("heartRate")).toBe("Heart rate");
+    expect(roleLabel("weird")).toBe("weird");
+    expect(signalWordLabel("good")).toBe("Good");
+    expect(signalWordLabel("fair")).toBe("Fair");
+    expect(signalWordLabel("poor")).toBe("Poor");
+    expect(signalWordLabel("unknown")).toBe("Unknown");
+    expect(signalWordLabel("odd")).toBe("odd");
+    expect(signalBarsLit("good")).toBe(3);
+    expect(signalBarsLit("fair")).toBe(2);
+    expect(signalBarsLit("poor")).toBe(1);
+    expect(signalBarsLit("unknown")).toBe(0);
+    expect(signalBarsLit("odd")).toBe(0);
   });
 
-  it("attaches only the body in the wide composition (the LaptopShell owns the chrome)", async () => {
+  it("reports the six characteristic verdicts from missingCharacteristics", () => {
+    expect(CHARACTERISTICS).toHaveLength(6);
+    const readOnly = line({
+      missingCharacteristics: ["controlPoint", "simulation"],
+      readOnlyReason: "FTMS Control Point missing"
+    });
+    const verdicts = characteristicVerdicts(readOnly);
+    expect(verdicts.map((entry) => entry.word)).toEqual([
+      "feature",
+      "indoorBikeData",
+      "controlPoint",
+      "targetPower",
+      "targetResistance",
+      "simulation"
+    ]);
+    expect(verdicts.map((entry) => entry.verdict)).toEqual([
+      "present",
+      "present",
+      "missing",
+      "present",
+      "present",
+      "missing"
+    ]);
+    // A malformed DTO (missingCharacteristics not an array) reads all present.
+    const broken = { ...line(), missingCharacteristics: null as unknown as string[] };
+    expect(characteristicVerdicts(broken).every((entry) => entry.verdict === "present")).toBe(true);
+    expect(isReadOnly(readOnly)).toBe(true);
+    expect(isReadOnly(line())).toBe(false);
+  });
+
+  it("offers the roles a device can hold (the control role stays with the trainer)", () => {
+    expect(roleOptions(line({ role: "control", control: true }))).toEqual(["control"]);
+    expect(roleOptions(line({ role: "power", power: true, cadence: false }))).toEqual(["power"]);
+    expect(
+      roleOptions(line({ role: "cadence", power: false, cadence: true, speed: true }))
+    ).toEqual(["cadence", "speed"]);
+    // A role the flags do not report is kept in front of the metric options.
+    expect(roleOptions(line({ role: "heartRate", power: true, heartRate: false }))).toEqual([
+      "heartRate",
+      "power"
+    ]);
+  });
+
+  it("lists the editable metrics from capabilities and the priority lists", () => {
+    const dto = devicesDto();
+    const assioma = dto.devices[1] as DeviceRowDto;
+    expect(deviceMetrics(assioma.line, dto.priorities)).toEqual(["power"]);
+    const kickr = dto.devices[0] as DeviceRowDto;
+    expect(deviceMetrics(kickr.line, dto.priorities)).toEqual(["power", "cadence"]);
+    // A device whose flags are all false is listed only where a priority names it.
+    const ghost = line({ id: "ble:ghost", power: false });
+    const listed = [
+      { metric: "power", deviceIds: [] },
+      { metric: "heartRate", deviceIds: ["ble:ghost"] }
+    ];
+    expect(deviceMetrics(ghost, listed)).toEqual(["heartRate"]);
+    expect(deviceMetrics(ghost, [])).toEqual([]);
+  });
+
+  it("renders the priority cell word from role, read-only and rank", () => {
+    const dto = devicesDto();
+    const kickr = dto.devices[0] as DeviceRowDto;
+    const assioma = dto.devices[1] as DeviceRowDto;
+    expect(priorityCellText(kickr, dto)).toBe("CONTROL");
+    expect(priorityCellText(assioma, dto)).toBe("PRIORITY 1");
+    const readOnly = row({ role: "control", readOnlyReason: "FTMS Control Point missing" });
+    expect(priorityCellText(readOnly, dto)).toBe("READ-ONLY");
+    // Not named in the role's priority list -> no rank.
+    expect(priorityCellText(row({ id: "ble:x", role: "power" }), dto)).toBe("—");
+    // A role that is not a metric (unknown role word) has no priority row.
+    expect(priorityCellText(row({ id: "ble:y", role: "bogus", power: false }), dto)).toBe("—");
+    // A malformed DTO (priorities not an array) reads as no preference.
+    const broken = dtoWith([], dto);
+    (broken as { priorities: unknown }).priorities = null;
+    expect(priorityCellText(assioma, broken)).toBe("—");
+  });
+
+  it("assembles the ERG regulation line and hides it for half-filled states", () => {
+    expect(regulationText(devicesDto())).toBe(
+      "ERG regulates on Wahoo Kickr · Assioma Duo records only"
+    );
+    const noControl = devicesDto();
+    noControl.devices = noControl.devices.filter((entry) => entry.line.role !== "control");
+    expect(regulationText(noControl)).toBe("");
+    const unnamed = devicesDto();
+    const control = unnamed.devices[0];
+    if (control !== undefined) control.line.name = "";
+    expect(regulationText(unnamed)).toBe("");
+    const noPower = devicesDto();
+    const power = noPower.resolved.find((entry) => entry.metric === "power");
+    if (power !== undefined) power.deviceName = null;
+    expect(regulationText(noPower)).toBe("");
+    const noPowerRow = devicesDto();
+    noPowerRow.resolved = noPowerRow.resolved.filter((entry) => entry.metric !== "power");
+    expect(regulationText(noPowerRow)).toBe("");
+    const broken = devicesDto();
+    (broken as { devices: unknown }).devices = null;
+    (broken as { resolved: unknown }).resolved = null;
+    expect(regulationText(broken)).toBe("");
+  });
+
+  it("composes the RECORDING line and the priority order text", () => {
+    expect(recordingText(line({ power: true, cadence: true }))).toBe(
+      "Power + Cadence · still recorded"
+    );
+    expect(recordingText(line({ power: false, heartRate: true }))).toBe(
+      "Heart rate · still recorded"
+    );
+    expect(recordingText(line({ power: false }))).toBe("N.A.");
+    const dto = devicesDto();
+    expect(priorityOrderText(["ble:11:22:33:44:55:66", "ble:aa:bb:cc:dd:ee:ff"], dto.devices)).toBe(
+      "Assioma Duo · Wahoo Kickr"
+    );
+    expect(priorityOrderText(["ble:ghost", "ble:aa:bb:cc:dd:ee:ff"], dto.devices)).toBe(
+      "ble:ghost · Wahoo Kickr"
+    );
+    expect(priorityOrderText([], dto.devices)).toBe("—");
+  });
+});
+
+describe("Devices compact placeholder and module lifecycle (S1, UI-32/UI-34)", () => {
+  it("keeps the compact placeholder: phone header, empty body, no read", async () => {
+    const mounted = await mountScreen({ wide: false });
+    const screen = mounted.screen;
+    expect(screen.getAttribute("data-layout")).toBe("compact");
+    const header = screen.querySelector("sb-screen-header-phone");
+    expect(header?.querySelector("h1")?.textContent).toBe("Devices");
+    expect(screen.querySelector<HTMLElement>(".sb-screen-header-phone__back")?.hidden).toBe(false);
+    // The wide body children stay in the DOM but hidden: nothing renders.
+    const body = screen.querySelector<HTMLElement>(".sb-screen-devices__body");
+    expect(body?.childElementCount).toBeGreaterThan(0);
+    for (const child of [...(body?.children ?? [])]) {
+      expect((child as HTMLElement).hidden).toBe(true);
+    }
+    expect(screen.querySelector(".sb-screen-devices__layout")).not.toBeNull();
+    expect(mounted.routed).toEqual([]);
+    expect(() => Devices.update({ devices: [] })).not.toThrow();
+  });
+
+  it("mounts compact without a header writer and unmounts idempotently", async () => {
+    setTransport(createFixtureTransport("default"));
     const root = document.createElement("div");
     document.body.append(root);
-    Devices.mount(root, context(true));
+    const context: ScreenContext = { route: "devices", navigate: vi.fn() };
+    Devices.mount(root, context);
     await flush();
-
-    const screen = root.querySelector("sb-screen-devices") as ScreenDevices;
-    expect(screen.getAttribute("data-layout")).toBe("wide");
-    expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
-    expect(screen.firstElementChild?.classList.contains("sb-screen-devices__body")).toBe(true);
+    expect(root.querySelector("sb-screen-devices sb-screen-header-phone")).not.toBeNull();
+    Devices.unmount();
+    expect(root.querySelector("sb-screen-devices")).toBeNull();
+    expect(() => Devices.unmount()).not.toThrow();
   });
 
   it("reflects the wide attribute and re-renders between the two compositions", async () => {
+    setTransport(createFixtureTransport("default"));
     const screen = document.createElement("sb-screen-devices") as ScreenDevices;
     document.body.append(screen);
     await flush();
     expect(screen.wide).toBe(false);
     expect(screen.getAttribute("data-layout")).toBe("compact");
-    expect(screen.querySelector("sb-screen-header-phone")).not.toBeNull();
 
     screen.wide = true;
     await flush();
@@ -75,6 +438,7 @@ describe("devices route placeholder (UI-32)", () => {
     expect(screen.hasAttribute("wide")).toBe(true);
     expect(screen.getAttribute("data-layout")).toBe("wide");
     expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
+    expect(screen.querySelector(".sb-screen-devices__toolbar")).not.toBeNull();
 
     // Assigning the same value is a no-op; compact re-attaches the header.
     screen.wide = true;
@@ -86,17 +450,1101 @@ describe("devices route placeholder (UI-32)", () => {
     expect(screen.getAttribute("data-layout")).toBe("compact");
     expect(screen.querySelector("sb-screen-header-phone")).not.toBeNull();
   });
+});
 
-  it("accepts the shell's update() DTO and unmounts idempotently", async () => {
+describe("Devices wide table and regulation line (UI-34)", () => {
+  it("renders the wide L08 table from devices_state: five columns, two rows, tones, bars, priority", async () => {
+    const world = deviceWorld(devicesDto());
+    const mounted = await mountScreen({ wide: true, world });
+    const screen = mounted.screen;
+
+    expect(world.calls.filter((call) => call.command === "devices_state")).toHaveLength(1);
+    expect(mounted.headers.at(-1)).toEqual({ title: "Devices", subtitle: "" });
+    expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-devices__layout")?.hidden).toBe(false);
+
+    const add = screen.querySelector(".sb-screen-devices__add");
+    expect(add?.getAttribute("role")).toBe("button");
+    expect(add?.querySelector(".sb-button-primary__label")?.textContent).toBe("Add device");
+
+    const headers = [...screen.querySelectorAll(".sb-screen-devices__header-cell")].map(
+      (cell) => `${cell.getAttribute("data-column")}:${cell.textContent}`
+    );
+    expect(headers).toEqual([
+      "category:Category",
+      "device:Device",
+      "connection:Connection",
+      "signal:Signal",
+      "priority:Priority"
+    ]);
+
+    const rows = [...screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")];
+    expect(rows).toHaveLength(2);
+    const kickr = rows[0] as HTMLElement;
+    const assioma = rows[1] as HTMLElement;
+    expect(kickr.getAttribute("data-device-id")).toBe("ble:aa:bb:cc:dd:ee:ff");
+    expect(kickr.getAttribute("data-kind")).toBe("trainer");
+    expect(kickr.getAttribute("data-role")).toBe("control");
+    expect(kickr.getAttribute("data-state")).toBe("ready");
+    expect(kickr.getAttribute("data-readonly")).toBe("false");
+    expect(kickr.getAttribute("data-selected")).toBe("false");
+    expect(kickr.getAttribute("aria-selected")).toBe("false");
+    expect(kickr.getAttribute("role")).toBe("row");
+    expect(kickr.getAttribute("tabindex")).toBe("0");
+    expect(kickr.querySelector('[data-column="category"]')?.textContent).toBe("Trainer");
+    expect(kickr.querySelector(".sb-screen-devices__device-name")?.textContent).toBe("Wahoo Kickr");
+    expect(kickr.querySelector(".sb-screen-devices__device-meta")?.textContent).toBe("Control");
+    const connector = kickr.querySelector('.sb-screen-devices__connection-cell');
+    expect(connector?.getAttribute("data-tone")).toBe("success");
+    expect(connector?.querySelector(".sb-screen-devices__connection-word")?.textContent).toBe(
+      "Ready"
+    );
+    expect(connector?.querySelector(".sb-screen-devices__connection-meta")).toBeNull();
+    const signal = kickr.querySelector(".sb-screen-devices__signal");
+    expect(signal?.getAttribute("data-signal")).toBe("good");
+    expect(signal?.querySelector(".sb-screen-devices__signal-word")?.textContent).toBe("Good");
+    expect(
+      [...(signal?.querySelectorAll(".sb-screen-devices__signal-bar") ?? [])].map((bar) =>
+        bar.getAttribute("data-lit")
+      )
+    ).toEqual(["true", "true", "true"]);
+    expect(kickr.querySelector('[data-column="priority"]')?.textContent).toBe("CONTROL");
+
+    expect(assioma.querySelector('[data-column="category"]')?.textContent).toBe("Power");
+    expect(assioma.querySelector(".sb-screen-devices__device-meta")?.textContent).toBe("Power");
+    const assiomaSignal = assioma.querySelector(".sb-screen-devices__signal");
+    expect(assiomaSignal?.getAttribute("data-signal")).toBe("fair");
+    expect(assiomaSignal?.querySelector(".sb-screen-devices__signal-word")?.textContent).toBe("Fair");
+    expect(
+      [...(assiomaSignal?.querySelectorAll(".sb-screen-devices__signal-bar") ?? [])].map((bar) =>
+        bar.getAttribute("data-lit")
+      )
+    ).toEqual(["true", "true", "false"]);
+    expect(assioma.querySelector('[data-column="priority"]')?.textContent).toBe("PRIORITY 1");
+
+    const regulation = screen.querySelector<HTMLElement>(".sb-screen-devices__regulation");
+    expect(regulation?.hidden).toBe(false);
+    expect(regulation?.textContent).toBe(
+      "ERG regulates on Wahoo Kickr · Assioma Duo records only"
+    );
+    // No detail panel, no dialog until a row or action asks for one.
+    expect(screen.querySelector<HTMLElement>(".sb-screen-devices__panel")?.hidden).toBe(true);
+    expect(screen.querySelector(".sb-screen-devices__layout")?.getAttribute("data-detail")).toBe(
+      "false"
+    );
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-devices__action-error")?.hidden).toBe(
+      true
+    );
+  });
+
+  it("renders the read-only row, the signal words and the tone variants (devices-fault fixture)", async () => {
+    const mounted = await mountScreen({ wide: true, fixture: "devices-fault" });
+    const rows = [...mounted.screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")];
+    expect(rows).toHaveLength(4);
+
+    const kickr = rows[0] as HTMLElement;
+    expect(kickr.getAttribute("data-readonly")).toBe("true");
+    expect(kickr.querySelector(".sb-screen-devices__device-meta")?.textContent).toBe(
+      "Read-only · FTMS without Control Point"
+    );
+    expect(
+      kickr.querySelector(".sb-screen-devices__connection-cell")?.getAttribute("data-tone")
+    ).toBe("success");
+    expect(
+      kickr.querySelector(".sb-screen-devices__connection-meta")?.textContent
+    ).toBe("ERG disabled");
+    expect(kickr.querySelector('[data-column="priority"]')?.textContent).toBe("READ-ONLY");
+
+    // Heart rate strap: idle (warning tone), no signal reading (unknown, 0 bars).
+    const strap = rows[2] as HTMLElement;
+    expect(strap.querySelector(".sb-screen-devices__connection-word")?.textContent).toBe("Idle");
+    expect(
+      strap.querySelector(".sb-screen-devices__connection-cell")?.getAttribute("data-tone")
+    ).toBe("warning");
+    const strapSignal = strap.querySelector(".sb-screen-devices__signal");
+    expect(strapSignal?.getAttribute("data-signal")).toBe("unknown");
+    expect(strapSignal?.querySelector(".sb-screen-devices__signal-word")?.textContent).toBe(
+      "Unknown"
+    );
+    expect(
+      [...(strapSignal?.querySelectorAll(".sb-screen-devices__signal-bar") ?? [])].map((bar) =>
+        bar.getAttribute("data-lit")
+      )
+    ).toEqual(["false", "false", "false"]);
+
+    // Speed-and-cadence sensor: degraded (warning tone), poor signal (1 bar).
+    const csc = rows[3] as HTMLElement;
+    expect(csc.querySelector(".sb-screen-devices__connection-word")?.textContent).toBe("Degraded");
+    const cscSignal = csc.querySelector(".sb-screen-devices__signal");
+    expect(cscSignal?.getAttribute("data-signal")).toBe("poor");
+    expect(cscSignal?.querySelector(".sb-screen-devices__signal-word")?.textContent).toBe("Poor");
+    expect(
+      [...(cscSignal?.querySelectorAll(".sb-screen-devices__signal-bar") ?? [])].map((bar) =>
+        bar.getAttribute("data-lit")
+      )
+    ).toEqual(["true", "false", "false"]);
+    expect(mounted.screen.querySelector(".sb-screen-devices__regulation")?.textContent).toBe(
+      "ERG regulates on Wahoo Kickr · Assioma Duo records only"
+    );
+  });
+
+  it("maps a lost device to the danger tone and hides the regulation line without a control device", async () => {
+    const dto = devicesDto();
+    const kickr = dto.devices[0] as DeviceRowDto;
+    kickr.line.state = "lost";
+    kickr.line.ready = false;
+    kickr.line.role = "power";
+    const world = deviceWorld(dto);
+    const mounted = await mountScreen({ wide: true, world });
+    const rowEl = mounted.screen.querySelector<HTMLElement>(".sb-screen-devices__row");
+    expect(rowEl?.querySelector(".sb-screen-devices__connection-word")?.textContent).toBe("Lost");
+    expect(
+      rowEl?.querySelector(".sb-screen-devices__connection-cell")?.getAttribute("data-tone")
+    ).toBe("danger");
+    expect(mounted.screen.querySelector<HTMLElement>(".sb-screen-devices__regulation")?.hidden).toBe(
+      true
+    );
+  });
+
+  it("selects a row by click and keyboard and opens the DSN-01 detail panel", async () => {
+    const world = deviceWorld(devicesDto());
+    const mounted = await mountScreen({ wide: true, world });
+    const screen = mounted.screen;
+    const panel = screen.querySelector<HTMLElement>(".sb-screen-devices__panel");
+
+    // A click on the header cell selects nothing.
+    click(screen.querySelector(".sb-screen-devices__header-cell"));
+    expect(screen.selectedId).toBeNull();
+
+    const rows = [...screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")];
+    click(rows[0]?.querySelector(".sb-screen-devices__device-name") ?? null);
+    await flush();
+    expect(screen.selectedId).toBe("ble:aa:bb:cc:dd:ee:ff");
+    const selectedRow = screen.querySelector<HTMLElement>(".sb-screen-devices__row");
+    expect(selectedRow?.getAttribute("data-selected")).toBe("true");
+    expect(selectedRow?.getAttribute("aria-selected")).toBe("true");
+    expect(panel?.hidden).toBe(false);
+    expect(screen.querySelector(".sb-screen-devices__layout")?.getAttribute("data-detail")).toBe(
+      "true"
+    );
+    expect(panel?.querySelector(".sb-screen-devices__panel-title")?.textContent).toBe("Wahoo Kickr");
+    expect(panel?.querySelector(".sb-screen-devices__panel-meta")?.textContent).toBe(
+      "Trainer · Control"
+    );
+    expect(panel?.querySelector(".sb-screen-devices__characteristics sb-section-label")?.textContent).toBe(
+      t("screens.devices.panel.characteristics")
+    );
+    expect(panel?.querySelector(".sb-screen-devices__erg sb-section-label")?.textContent).toBe(
+      t("screens.devices.panel.erg")
+    );
+
+    // The six FTMS characteristics all read present on the healthy trainer.
+    const characteristics = [...(panel?.querySelectorAll<HTMLElement>(".sb-screen-devices__characteristic") ?? [])];
+    expect(characteristics).toHaveLength(6);
+    expect(characteristics.map((entry) => entry.getAttribute("data-verdict"))).toEqual([
+      "present",
+      "present",
+      "present",
+      "present",
+      "present",
+      "present"
+    ]);
+    expect(characteristics[0]?.querySelector(".sb-screen-devices__characteristic-name")?.textContent).toBe(
+      "Feature · 0x2ACC"
+    );
+    expect(
+      characteristics[0]?.querySelector(".sb-screen-devices__characteristic-verdict")?.textContent
+    ).toBe("present");
+
+    // ERG stays enabled on a controllable trainer, recording stays listed.
+    const erg = panel?.querySelector<HTMLElement>(".sb-screen-devices__erg");
+    expect(erg?.getAttribute("data-state")).toBe("enabled");
+    expect(erg?.querySelector(".sb-screen-devices__erg-state")?.textContent).toBe("Enabled");
+    expect(erg?.querySelector<HTMLElement>(".sb-screen-devices__erg-reason")?.hidden).toBe(true);
+    expect(erg?.querySelector(".sb-screen-devices__recording")?.textContent).toBe(
+      "Power + Cadence · still recorded"
+    );
+
+    // The source priority rows for the metrics the trainer measures.
+    const items = [...(panel?.querySelectorAll<HTMLElement>(".sb-screen-devices__priority-item") ?? [])];
+    expect(items.map((entry) => entry.getAttribute("data-metric"))).toEqual(["power", "cadence"]);
+    expect(items[0]?.querySelector(".sb-screen-devices__priority-order")?.textContent).toBe(
+      "Assioma Duo · Wahoo Kickr"
+    );
+    expect(items[0]?.querySelector("sb-button-secondary")?.hasAttribute("disabled")).toBe(false);
+    expect(items[1]?.querySelector(".sb-screen-devices__priority-order")?.textContent).toBe(
+      "Wahoo Kickr"
+    );
+    expect(items[1]?.querySelector("sb-button-secondary")?.hasAttribute("disabled")).toBe(true);
+
+    // The footer actions are the two secondary buttons of the master.
+    expect(panel?.querySelectorAll(".sb-screen-devices__panel-footer > sb-button-secondary")).toHaveLength(2);
+    expect(screen.querySelector(".sb-screen-devices__change-role")?.textContent).toBe("Change role");
+    expect(screen.querySelector(".sb-screen-devices__forget")?.textContent).toBe("Forget");
+    expect(screen.forgetDeviceId).toBeNull();
+
+    // Clicking the same row again is a no-op; a keyboard Enter on the other
+    // row switches the panel.
+    click(selectedRow);
+    await flush();
+    expect(screen.selectedId).toBe("ble:aa:bb:cc:dd:ee:ff");
+
+    const second = screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[1] as HTMLElement;
+    press(second, "x");
+    await flush();
+    expect(screen.selectedId).toBe("ble:aa:bb:cc:dd:ee:ff");
+    press(second, "Enter");
+    await flush();
+    expect(screen.selectedId).toBe("ble:11:22:33:44:55:66");
+    const assiomaPanel = screen.querySelector<HTMLElement>(".sb-screen-devices__panel");
+    expect(assiomaPanel?.querySelector(".sb-screen-devices__panel-title")?.textContent).toBe(
+      "Assioma Duo"
+    );
+    expect(assiomaPanel?.querySelector(".sb-screen-devices__panel-meta")?.textContent).toBe(
+      "Power · Power"
+    );
+    expect(assiomaPanel?.querySelector(".sb-screen-devices__erg")?.getAttribute("data-state")).toBe(
+      "unavailable"
+    );
+    expect(
+      assiomaPanel?.querySelector(".sb-screen-devices__erg-state")?.textContent
+    ).toBe("N.A.");
+    expect(assiomaPanel?.querySelector(".sb-screen-devices__recording")?.textContent).toBe(
+      "Power · still recorded"
+    );
+    const assiomaItems = [...(assiomaPanel?.querySelectorAll<HTMLElement>(".sb-screen-devices__priority-item") ?? [])];
+    expect(assiomaItems.map((entry) => entry.getAttribute("data-metric"))).toEqual(["power"]);
+    expect(assiomaItems[0]?.querySelector("sb-button-secondary")?.hasAttribute("disabled")).toBe(
+      true
+    );
+
+    // Space selects too; a keydown without a row is ignored.
+    const first = screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[0] as HTMLElement;
+    press(first, " ");
+    await flush();
+    expect(screen.selectedId).toBe("ble:aa:bb:cc:dd:ee:ff");
+    press(screen.querySelector(".sb-screen-devices__table"), "Enter");
+    await flush();
+    expect(screen.selectedId).toBe("ble:aa:bb:cc:dd:ee:ff");
+
+    // A ghost row id outside the DTO is ignored.
+    const ghost = document.createElement("div");
+    ghost.setAttribute("data-device-id", "ble:ghost");
+    screen.querySelector(".sb-screen-devices__table")?.append(ghost);
+    click(ghost);
+    await flush();
+    expect(screen.selectedId).toBe("ble:aa:bb:cc:dd:ee:ff");
+  });
+
+  it("shows the read-only verdicts and the disabled ERG state with its reason", async () => {
+    const mounted = await mountScreen({ wide: true, fixture: "devices-fault" });
+    const screen = mounted.screen;
+    click(screen.querySelector(".sb-screen-devices__row"));
+    await flush();
+    const panel = screen.querySelector<HTMLElement>(".sb-screen-devices__panel");
+    expect(panel?.querySelector(".sb-screen-devices__panel-title")?.textContent).toBe("Wahoo Kickr");
+    const verdicts = [...(panel?.querySelectorAll<HTMLElement>(".sb-screen-devices__characteristic") ?? [])];
+    expect(verdicts.map((entry) => entry.getAttribute("data-characteristic"))).toEqual([
+      "feature",
+      "indoorBikeData",
+      "controlPoint",
+      "targetPower",
+      "targetResistance",
+      "simulation"
+    ]);
+    expect(verdicts.map((entry) => entry.getAttribute("data-verdict"))).toEqual([
+      "present",
+      "present",
+      "missing",
+      "present",
+      "present",
+      "present"
+    ]);
+    const controlPoint = verdicts[2] as HTMLElement;
+    expect(
+      controlPoint.querySelector(".sb-screen-devices__characteristic-verdict")?.textContent
+    ).toBe("missing");
+    const erg = panel?.querySelector<HTMLElement>(".sb-screen-devices__erg");
+    expect(erg?.getAttribute("data-state")).toBe("disabled");
+    expect(erg?.querySelector(".sb-screen-devices__erg-state")?.textContent).toBe("Disabled");
+    const reason = erg?.querySelector<HTMLElement>(".sb-screen-devices__erg-reason");
+    expect(reason?.hidden).toBe(false);
+    expect(reason?.textContent).toBe("FTMS Control Point missing");
+    const body = erg?.querySelector<HTMLElement>(".sb-screen-devices__erg-body");
+    expect(body?.hidden).toBe(false);
+    expect(body?.textContent).toBe(
+      "Target writes cannot be accepted on this trainer. Recording is unaffected."
+    );
+    expect(erg?.querySelector(".sb-screen-devices__recording")?.textContent).toBe(
+      "Power + Cadence · still recorded"
+    );
+    // The heart-rate strap carries an empty priority list for its metric.
+    const rows = [...screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")];
+    press(rows[2], "Enter");
+    await flush();
+    const strapPanel = screen.querySelector<HTMLElement>(".sb-screen-devices__panel");
+    expect(strapPanel?.querySelector(".sb-screen-devices__panel-title")?.textContent).toBe(
+      "Garmin HRM"
+    );
+    expect(
+      strapPanel?.querySelector(".sb-screen-devices__priority-order")?.textContent
+    ).toBe("Garmin HRM");
+    // The speed-and-cadence sensor offers both metrics with its orders.
+    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[3], "Enter");
+    await flush();
+    const cscPanel = screen.querySelector<HTMLElement>(".sb-screen-devices__panel");
+    expect(
+      [...(cscPanel?.querySelectorAll<HTMLElement>(".sb-screen-devices__priority-item") ?? [])].map(
+        (entry) => entry.getAttribute("data-metric")
+      )
+    ).toEqual(["cadence", "speed"]);
+    expect(cscPanel?.querySelectorAll<HTMLElement>(".sb-screen-devices__priority-item")[0]
+      ?.querySelector<HTMLElement>("sb-button-secondary")
+      ?.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("shows an empty priority order and an empty priority section (edge DTO)", async () => {
+    const dto = devicesDto();
+    dto.devices = [
+      row({ id: "ble:bare", name: "Bare sensor", role: "speed", power: false, speed: true })
+    ];
+    dto.priorities = [{ metric: "speed", deviceIds: [] }];
+    dto.resolved = [];
+    const world = deviceWorld(dto);
+    const mounted = await mountScreen({ wide: true, world });
+    click(mounted.screen.querySelector(".sb-screen-devices__row"));
+    await flush();
+    const panel = mounted.screen.querySelector<HTMLElement>(".sb-screen-devices__panel");
+    const items = [...(panel?.querySelectorAll<HTMLElement>(".sb-screen-devices__priority-item") ?? [])];
+    expect(items.map((entry) => entry.getAttribute("data-metric"))).toEqual(["speed"]);
+    expect(items[0]?.querySelector(".sb-screen-devices__priority-order")?.textContent).toBe("—");
+    expect(items[0]?.querySelector("sb-button-secondary")?.hasAttribute("disabled")).toBe(false);
+    expect(mounted.screen.querySelector<HTMLElement>(".sb-screen-devices__regulation")?.hidden).toBe(
+      true
+    );
+
+    // A device with no metric flags and no priority entry has no priority rows.
+    const bare = devicesDto();
+    bare.devices = [row({ id: "ble:none", name: "Enigma", role: "power", power: false })];
+    bare.priorities = [];
+    bare.resolved = [];
+    const bareWorld = deviceWorld(bare);
+    const second = await mountScreen({ wide: true, world: bareWorld });
+    click(second.screen.querySelector(".sb-screen-devices__row"));
+    await flush();
+    expect(
+      second.screen.querySelectorAll(".sb-screen-devices__priority-item")
+    ).toHaveLength(0);
+    expect(second.screen.querySelector(".sb-screen-devices__recording")?.textContent).toBe("N.A.");
+  });
+
+  it("emits one routed Add device action that opens pair", async () => {
+    const mounted = await mountScreen({ wide: true });
+    click(mounted.screen.querySelector(".sb-screen-devices__add"));
+    await flush();
+    expect(mounted.routed).toEqual([{ name: "addDevice", route: "pair" }]);
+  });
+});
+
+describe("Devices source priority selection (UI-34)", () => {
+  it("moves the selected device to the front, calls set_source_priority and re-reads", async () => {
+    const world = deviceWorld(devicesDto());
+    const mounted = await mountScreen({ wide: true, world });
+    click(mounted.screen.querySelector(".sb-screen-devices__row"));
+    await flush();
+    const powerButton = mounted.screen.querySelector<HTMLElement>(
+      '.sb-screen-devices__priority-item[data-metric="power"] sb-button-secondary'
+    );
+    click(powerButton);
+    await flush();
+
+    const priorityCall = world.calls.find((call) => call.command === "set_source_priority");
+    expect(priorityCall?.args).toEqual({
+      metric: "power",
+      order: ["ble:aa:bb:cc:dd:ee:ff", "ble:11:22:33:44:55:66"]
+    });
+    expect(world.calls.filter((call) => call.command === "devices_state")).toHaveLength(2);
+    // The re-read resolves the power source to the trainer -> the sentence follows.
+    expect(mounted.screen.querySelector(".sb-screen-devices__regulation")?.textContent).toBe(
+      "ERG regulates on Wahoo Kickr · Wahoo Kickr records only"
+    );
+    expect(
+      mounted.screen.querySelector(
+        '.sb-screen-devices__priority-item[data-metric="power"] .sb-screen-devices__priority-order'
+      )?.textContent
+    ).toBe("Wahoo Kickr · Assioma Duo");
+
+    // A metric without a stored priority row sends just this device.
+    const bare = devicesDto();
+    bare.priorities = bare.priorities.filter((entry) => entry.metric !== "cadence");
+    const bareWorld = deviceWorld(bare);
+    const second = await mountScreen({ wide: true, world: bareWorld });
+    click(second.screen.querySelector(".sb-screen-devices__row"));
+    await flush();
+    click(
+      second.screen.querySelector(
+        '.sb-screen-devices__priority-item[data-metric="cadence"] sb-button-secondary'
+      )
+    );
+    await flush();
+    expect(bareWorld.calls.find((call) => call.command === "set_source_priority")?.args).toEqual({
+      metric: "cadence",
+      order: ["ble:aa:bb:cc:dd:ee:ff"]
+    });
+  });
+
+  it("guards a double press, reports a rejected priority and ignores stray actions", async () => {
+    const world = deviceWorld(devicesDto());
+    const mounted = await mountScreen({ wide: true, world });
+    const screen = mounted.screen;
+    const table = screen.querySelector(".sb-screen-devices__table");
+
+    // Stray setSourcePriority before any selection / answer are ignored.
+    emitFrom(table, { name: DEVICES_ACTIONS.setSource, metric: "power" });
+    emitFrom(table, { name: DEVICES_ACTIONS.setSource });
+    emitFrom(table, { name: DEVICES_ACTIONS.setSource });
+    await flush();
+
+    click(screen.querySelector(".sb-screen-devices__row"));
+    await flush();
+    const held = deferred<unknown>();
+    world.deferred.set_source_priority = held;
+    const powerButton = screen.querySelector<HTMLElement>(
+      '.sb-screen-devices__priority-item[data-metric="power"] sb-button-secondary'
+    );
+    click(powerButton);
+    await flush();
+    // While the command is in flight the control is disabled and a second
+    // press sends nothing.
+    expect(
+      screen
+        .querySelector<HTMLElement>(
+          '.sb-screen-devices__priority-item[data-metric="power"] sb-button-secondary'
+        )
+        ?.hasAttribute("disabled")
+    ).toBe(true);
+    click(
+      screen.querySelector(
+        '.sb-screen-devices__priority-item[data-metric="power"] sb-button-secondary'
+      )
+    );
+    await flush();
+    expect(world.calls.filter((call) => call.command === "set_source_priority")).toHaveLength(1);
+
+    // The rejection lands in the action error line and re-enables the control.
+    held.reject({ message: "priority refused", retryable: false });
+    await flush();
+    const actionError = screen.querySelector<HTMLElement>(".sb-screen-devices__action-error");
+    expect(actionError?.hidden).toBe(false);
+    expect(actionError?.textContent).toBe("priority refused");
+    expect(
+      screen
+        .querySelector<HTMLElement>(
+          '.sb-screen-devices__priority-item[data-metric="power"] sb-button-secondary'
+        )
+        ?.hasAttribute("disabled")
+    ).toBe(false);
+  });
+
+  it("drops a late priority answer after the screen unmounted", async () => {
+    const world = deviceWorld(devicesDto());
+    const mounted = await mountScreen({ wide: true, world });
+    click(mounted.screen.querySelector(".sb-screen-devices__row"));
+    await flush();
+    const held = deferred<unknown>();
+    world.deferred.set_source_priority = held;
+    click(
+      mounted.screen.querySelector(
+        '.sb-screen-devices__priority-item[data-metric="power"] sb-button-secondary'
+      )
+    );
+    await flush();
+    Devices.unmount();
+    held.resolve({});
+    await flush();
+    // No unhandled rejection and no further devices_state read.
+    expect(world.calls.filter((call) => call.command === "devices_state")).toHaveLength(1);
+  });
+});
+
+describe("Devices Change role sheet (UI-34)", () => {
+  it("opens the 406 px sheet with the device's role options and saves set_device_role", async () => {
+    const world = deviceWorld(cscDto());
+    const mounted = await mountScreen({ wide: true, world });
+    const screen = mounted.screen;
+    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[2], "Enter");
+    await flush();
+
+    click(screen.querySelector(".sb-screen-devices__change-role"));
+    await flush();
+    const shell = screen.querySelector<HTMLElement>("sb-dialog-shell");
+    expect(shell).not.toBeNull();
+    const form = shell?.querySelector("sb-dialog-form");
+    expect(form?.querySelector(".sb-dialog-form__title")?.textContent).toBe("Change role");
+    expect(form?.querySelector(".sb-dialog-form__body")?.textContent).toBe(
+      "Wahoo cadence · currently Cadence"
+    );
+    const group = shell?.querySelector(".sb-screen-devices__role-group");
+    expect(group?.getAttribute("role")).toBe("radiogroup");
+    expect(group?.getAttribute("aria-label")).toBe("Role");
+    const options = [...(shell?.querySelectorAll<HTMLElement>(".sb-screen-devices__role-option") ?? [])];
+    expect(options.map((option) => option.getAttribute("data-role"))).toEqual(["cadence", "speed"]);
+    expect(options[0]?.getAttribute("aria-checked")).toBe("true");
+    expect(options[1]?.getAttribute("aria-checked")).toBe("false");
+    // Save stays disabled while the draft equals the current role.
+    const save = shell?.querySelector<HTMLElement>("sb-dialog-form sb-button-primary");
+    expect(save?.hasAttribute("disabled")).toBe(true);
+    click(save);
+    await flush();
+    expect(world.calls.some((call) => call.command === "set_device_role")).toBe(false);
+
+    // Pick the other role; the same option again is a no-op; a click on the
+    // group itself is ignored; then save.
+    click(options[1]);
+    await flush();
+    const refreshed = [...screen.querySelectorAll<HTMLElement>(".sb-screen-devices__role-option")];
+    expect(refreshed.map((option) => option.getAttribute("aria-checked"))).toEqual([
+      "false",
+      "true"
+    ]);
+    click(refreshed[1]);
+    await flush();
+    click(screen.querySelector(".sb-screen-devices__role-group"));
+    await flush();
+    expect(
+      screen
+        .querySelector<HTMLElement>("sb-dialog-form sb-button-primary")
+        ?.hasAttribute("disabled")
+    ).toBe(false);
+
+    click(screen.querySelector("sb-dialog-form sb-button-primary"));
+    await flush();
+    expect(world.calls.find((call) => call.command === "set_device_role")?.args).toEqual({
+      deviceId: "ble:csc",
+      role: "speed"
+    });
+    expect(world.calls.filter((call) => call.command === "devices_state")).toHaveLength(2);
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+    const cscRow = screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[2] as HTMLElement;
+    expect(cscRow.getAttribute("data-role")).toBe("speed");
+    expect(cscRow.querySelector(".sb-screen-devices__device-meta")?.textContent).toBe("Speed");
+  });
+
+  it("guards a double save, keeps the sheet open on a refusal and shows the reason", async () => {
+    const world = deviceWorld(cscDto());
+    const mounted = await mountScreen({ wide: true, world });
+    const screen = mounted.screen;
+    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[2], "Enter");
+    await flush();
+    click(screen.querySelector(".sb-screen-devices__change-role"));
+    await flush();
+    click(screen.querySelector('.sb-screen-devices__role-option[data-role="speed"]'));
+    await flush();
+
+    const held = deferred<unknown>();
+    world.deferred.set_device_role = held;
+    click(screen.querySelector("sb-dialog-form sb-button-primary"));
+    await flush();
+    expect(
+      screen
+        .querySelector<HTMLElement>("sb-dialog-form sb-button-primary")
+        ?.hasAttribute("disabled")
+    ).toBe(true);
+    // Stray save while busy sends nothing; the guard drops it.
+    emitFrom(screen.querySelector(".sb-screen-devices__table"), {
+      name: DEVICES_ACTIONS.saveRole
+    });
+    await flush();
+    expect(world.calls.filter((call) => call.command === "set_device_role")).toHaveLength(1);
+
+    held.reject({ message: "role refused", retryable: false });
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).not.toBeNull();
+    const error = screen.querySelector<HTMLElement>(".sb-screen-devices__sheet-error");
+    expect(error?.hidden).toBe(false);
+    expect(error?.textContent).toBe("role refused");
+    expect(
+      screen
+        .querySelector<HTMLElement>("sb-dialog-form sb-button-primary")
+        ?.hasAttribute("disabled")
+    ).toBe(false);
+  });
+
+  it("closes the sheet on Cancel, the close glyph, the scrim and Escape without a command", async () => {
+    const world = deviceWorld(cscDto());
+    const mounted = await mountScreen({ wide: true, world });
+    const screen = mounted.screen;
+    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[2], "Enter");
+    await flush();
+
+    // Escape with no dialog is ignored.
+    press(screen, "Escape");
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+
+    click(screen.querySelector(".sb-screen-devices__change-role"));
+    await flush();
+    click(screen.querySelector("sb-dialog-form sb-button-secondary"));
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+
+    click(screen.querySelector(".sb-screen-devices__change-role"));
+    await flush();
+    click(screen.querySelector(".sb-dialog-form__close"));
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+
+    click(screen.querySelector(".sb-screen-devices__change-role"));
+    await flush();
+    click(screen.querySelector("sb-dialog-shell"));
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+
+    click(screen.querySelector(".sb-screen-devices__change-role"));
+    await flush();
+    press(screen, "Escape");
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+
+    // Stray cancelRole / saveRole once closed and a role option click on the
+    // detached group are ignored.
+    const table = screen.querySelector(".sb-screen-devices__table");
+    emitFrom(table, { name: DEVICES_ACTIONS.cancelRole });
+    emitFrom(table, { name: DEVICES_ACTIONS.saveRole });
+    await flush();
+    expect(world.calls.some((call) => call.command === "set_device_role")).toBe(false);
+  });
+
+  it("ignores a role option click on the closed group and the stale guard drops a late save", async () => {
+    const world = deviceWorld(cscDto());
+    const mounted = await mountScreen({ wide: true, world });
+    const screen = mounted.screen;
+    // changeRole with no selection is ignored.
+    emitFrom(screen.querySelector(".sb-screen-devices__table"), {
+      name: DEVICES_ACTIONS.changeRole
+    });
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+
+    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[2], "Enter");
+    await flush();
+    click(screen.querySelector(".sb-screen-devices__change-role"));
+    await flush();
+    const option = screen.querySelector<HTMLElement>(
+      '.sb-screen-devices__role-option[data-role="speed"]'
+    );
+    click(screen.querySelector("sb-dialog-form sb-button-secondary"));
+    await flush();
+    // The detached group still carries its options; clicking one is a no-op.
+    click(option);
+    await flush();
+    expect(screen.roleSheetId).toBeNull();
+
+    // begin() during an in-flight save makes the late answer stale.
+    click(screen.querySelector(".sb-screen-devices__change-role"));
+    await flush();
+    click(screen.querySelector('.sb-screen-devices__role-option[data-role="speed"]'));
+    await flush();
+    const held = deferred<unknown>();
+    world.deferred.set_device_role = held;
+    click(screen.querySelector("sb-dialog-form sb-button-primary"));
+    await flush();
+    screen.begin();
+    await flush();
+    held.resolve([]);
+    await flush();
+    expect(screen.querySelector(".sb-screen-devices__row")).not.toBeNull();
+  });
+
+  it("rejects saveRole with no open sheet and closes a vanished device's sheet on reload", async () => {
+    const world = deviceWorld(cscDto());
+    const mounted = await mountScreen({ wide: true, world });
+    const screen = mounted.screen;
+    emitFrom(screen.querySelector(".sb-screen-devices__table"), {
+      name: DEVICES_ACTIONS.saveRole
+    });
+    await flush();
+    expect(world.calls.some((call) => call.command === "set_device_role")).toBe(false);
+
+    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[2], "Enter");
+    await flush();
+    click(screen.querySelector(".sb-screen-devices__change-role"));
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).not.toBeNull();
+    // The device disappears from the next devices_state answer.
+    world.state.devices = world.state.devices.filter((entry) => entry.line.id !== "ble:csc");
+    click(screen.querySelector(".sb-screen-devices__table"));
+    await flush();
+    emitFrom(screen.querySelector(".sb-screen-devices__table"), {
+      name: DEVICES_ACTIONS.retry
+    });
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+    expect(screen.selectedId).toBeNull();
+    expect(screen.querySelectorAll(".sb-screen-devices__row")).toHaveLength(2);
+  });
+});
+
+describe("Devices Forget device confirmation (UI-34)", () => {
+  it("opens the DialogDanger, cancels without a command and forgets only on confirm", async () => {
+    const world = deviceWorld(devicesDto());
+    const mounted = await mountScreen({ wide: true, world });
+    const screen = mounted.screen;
+    click(screen.querySelector(".sb-screen-devices__row"));
+    await flush();
+
+    click(screen.querySelector(".sb-screen-devices__forget"));
+    await flush();
+    const shell = screen.querySelector("sb-dialog-shell");
+    expect(shell).not.toBeNull();
+    const dialog = shell?.querySelector("sb-dialog-danger");
+    expect(dialog?.querySelector(".sb-dialog-danger__title")?.textContent).toBe("Forget device?");
+    expect(dialog?.querySelector(".sb-dialog-danger__body")?.textContent).toBe(
+      "Wahoo Kickr is removed from this device and reconnects only after pairing again."
+    );
+    expect(
+      dialog?.querySelector("sb-button-secondary")?.textContent
+    ).toBe("Cancel");
+    expect(dialog?.querySelector("sb-button-primary")?.textContent).toBe("Forget device");
+
+    // Cancel closes the dialog and sends nothing.
+    click(dialog?.querySelector("sb-button-secondary"));
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+    expect(world.calls.some((call) => call.command === "forget_device")).toBe(false);
+
+    // Reopen; the scrim and Escape also cancel without sending.
+    click(screen.querySelector(".sb-screen-devices__forget"));
+    await flush();
+    click(screen.querySelector("sb-dialog-shell"));
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+    click(screen.querySelector(".sb-screen-devices__forget"));
+    await flush();
+    press(screen, "Escape");
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+    expect(world.calls.some((call) => call.command === "forget_device")).toBe(false);
+
+    // Confirm removes the device, clears the selection and re-reads.
+    click(screen.querySelector(".sb-screen-devices__forget"));
+    await flush();
+    click(screen.querySelector("sb-dialog-danger sb-button-primary"));
+    await flush();
+    expect(world.calls.find((call) => call.command === "forget_device")?.args).toEqual({
+      deviceId: "ble:aa:bb:cc:dd:ee:ff"
+    });
+    expect(world.calls.filter((call) => call.command === "devices_state")).toHaveLength(2);
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+    expect(screen.selectedId).toBeNull();
+    expect(screen.querySelectorAll(".sb-screen-devices__row")).toHaveLength(1);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-devices__panel")?.hidden).toBe(true);
+    // With the control trainer gone the regulation sentence is hidden.
+    expect(screen.querySelector<HTMLElement>(".sb-screen-devices__regulation")?.hidden).toBe(true);
+  });
+
+  it("guards a double confirm, reports a refusal and keeps another selected device", async () => {
+    const world = deviceWorld(devicesDto());
+    const mounted = await mountScreen({ wide: true, world });
+    const screen = mounted.screen;
+    click(screen.querySelector(".sb-screen-devices__row"));
+    await flush();
+    click(screen.querySelector(".sb-screen-devices__forget"));
+    await flush();
+
+    const held = deferred<unknown>();
+    world.deferred.forget_device = held;
+    click(screen.querySelector("sb-dialog-danger sb-button-primary"));
+    await flush();
+    // A second confirm while it is in flight sends nothing.
+    emitFrom(screen.querySelector(".sb-screen-devices__table"), {
+      name: DEVICES_ACTIONS.confirmForget
+    });
+    await flush();
+    expect(world.calls.filter((call) => call.command === "forget_device")).toHaveLength(1);
+    held.reject({ message: "forget refused", retryable: false });
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+    const actionError = screen.querySelector<HTMLElement>(".sb-screen-devices__action-error");
+    expect(actionError?.hidden).toBe(false);
+    expect(actionError?.textContent).toBe("forget refused");
+    expect(screen.selectedId).toBe("ble:aa:bb:cc:dd:ee:ff");
+
+    // Stray confirm/cancel/forget actions with nothing open are ignored.
+    const table = screen.querySelector(".sb-screen-devices__table");
+    emitFrom(table, { name: DEVICES_ACTIONS.confirmForget });
+    emitFrom(table, { name: DEVICES_ACTIONS.cancelForget });
+    emitFrom(table, { name: DEVICES_ACTIONS.forget });
+    await flush();
+    expect(world.calls.filter((call) => call.command === "forget_device")).toHaveLength(1);
+  });
+
+  it("keeps the selection when another row was picked behind the open dialog, and names an id for a vanished device", async () => {
+    const world = deviceWorld(devicesDto());
+    const mounted = await mountScreen({ wide: true, world });
+    const screen = mounted.screen;
+    click(screen.querySelector(".sb-screen-devices__row"));
+    await flush();
+    click(screen.querySelector(".sb-screen-devices__forget"));
+    await flush();
+    // The other row is selected while the dialog is still open.
+    click(screen.querySelectorAll(".sb-screen-devices__row")[1]);
+    await flush();
+    expect(screen.selectedId).toBe("ble:11:22:33:44:55:66");
+    click(screen.querySelector("sb-dialog-danger sb-button-primary"));
+    await flush();
+    expect(screen.selectedId).toBe("ble:11:22:33:44:55:66");
+    expect(screen.querySelectorAll(".sb-screen-devices__row")).toHaveLength(1);
+
+    // A device that vanishes from the reload keeps the dialog's id as name.
+    const secondWorld = deviceWorld(devicesDto());
+    const second = await mountScreen({ wide: true, world: secondWorld });
+    click(second.screen.querySelector(".sb-screen-devices__row"));
+    await flush();
+    click(second.screen.querySelector(".sb-screen-devices__forget"));
+    await flush();
+    secondWorld.state.devices = [];
+    emitFrom(second.screen.querySelector(".sb-screen-devices__table"), {
+      name: DEVICES_ACTIONS.retry
+    });
+    await flush();
+    expect(second.screen.querySelector(".sb-screen-devices__empty")?.hasAttribute("hidden")).toBe(
+      false
+    );
+    const body = second.screen.querySelector(".sb-dialog-danger__body");
+    expect(body?.textContent).toBe(
+      "ble:aa:bb:cc:dd:ee:ff is removed from this device and reconnects only after pairing again."
+    );
+    // Unmounting with the dialog open then confirming late drops the answer.
+    const held = deferred<unknown>();
+    secondWorld.deferred.forget_device = held;
+    click(second.screen.querySelector("sb-dialog-danger sb-button-primary"));
+    await flush();
+    Devices.unmount();
+    held.resolve({});
+    await flush();
+    expect(secondWorld.calls.filter((call) => call.command === "devices_state")).toHaveLength(2);
+  });
+});
+
+describe("Devices empty, error and stale states (UI-34)", () => {
+  it("renders the empty state when no device is paired", async () => {
+    const world = deviceWorld(emptyDto());
+    const mounted = await mountScreen({ wide: true, world });
+    const screen = mounted.screen;
+    const empty = screen.querySelector<HTMLElement>(".sb-screen-devices__empty");
+    expect(empty?.hidden).toBe(false);
+    expect(empty?.querySelector(".sb-empty-state__title")?.textContent).toBe("No devices yet");
+    expect(empty?.querySelector(".sb-empty-state__body")?.textContent).toBe(
+      "Paired devices appear here."
+    );
+    expect(screen.querySelector<HTMLElement>(".sb-screen-devices__layout")?.hidden).toBe(true);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-devices__regulation")?.hidden).toBe(true);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-devices__add")?.hasAttribute("disabled")).toBe(
+      false
+    );
+    expect(screen.dto?.devices).toEqual([]);
+    // Forget with no selected device opens nothing.
+    emitFrom(screen.querySelector(".sb-screen-devices__table"), {
+      name: DEVICES_ACTIONS.forget
+    });
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+  });
+
+  it("shows the error state with Retry and recovers on the next read", async () => {
+    const world = deviceWorld(devicesDto());
+    world.reject.devices_state = "bridge down";
+    const mounted = await mountScreen({ wide: true, world });
+    const screen = mounted.screen;
+    const errorView = screen.querySelector<HTMLElement>(".sb-screen-devices__error");
+    expect(errorView?.hidden).toBe(false);
+    expect(errorView?.querySelector(".sb-empty-state__title")?.textContent).toBe(
+      "Could not load the devices"
+    );
+    expect(errorView?.querySelector(".sb-empty-state__body")?.textContent).toBe("bridge down");
+    expect(errorView?.querySelector(".sb-empty-state__action")?.textContent).toBe("Retry");
+    expect(screen.errorMessage).toBe("bridge down");
+    expect(screen.querySelector<HTMLElement>(".sb-screen-devices__layout")?.hidden).toBe(true);
+
+    click(errorView?.querySelector(".sb-empty-state__action"));
+    await flush();
+    expect(world.calls.filter((call) => call.command === "devices_state")).toHaveLength(2);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-devices__error")?.hidden).toBe(true);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-devices__layout")?.hidden).toBe(false);
+    expect(screen.querySelectorAll(".sb-screen-devices__row")).toHaveLength(2);
+  });
+
+  it("shows the empty state for a malformed DTO whose devices field is not an array", async () => {
+    const dto = devicesDto();
+    (dto as { devices: unknown }).devices = null;
+    const world = deviceWorld(dto);
+    const mounted = await mountScreen({ wide: true, world });
+    expect(mounted.screen.querySelector<HTMLElement>(".sb-screen-devices__empty")?.hidden).toBe(
+      false
+    );
+  });
+
+  it("drops a stale load answer and a late rejected read after unmount", async () => {
+    const world = deviceWorld(devicesDto());
+    const first = deferred<unknown>();
+    world.deferred.devices_state = first;
+    const mounted = await mountScreen({ wide: true, world, settle: 10 });
+    expect(mounted.screen.querySelector<HTMLElement>(".sb-screen-devices__layout")?.hidden).toBe(
+      true
+    );
+    // A setSourcePriority press before the first answer has no DTO and is ignored.
+    const stray = document.createElement("span");
+    stray.setAttribute("data-metric", "power");
+    mounted.screen.querySelector(".sb-screen-devices__table")?.append(stray);
+    emitFrom(stray, { name: DEVICES_ACTIONS.setSource });
+    emitFrom(stray, "nope");
+    await flush();
+    expect(mounted.screen.querySelector<HTMLElement>(".sb-screen-devices__action-error")?.hidden).toBe(
+      true
+    );
+    // A second read supersedes the first; the first answer is dropped.
+    emitFrom(mounted.screen.querySelector(".sb-screen-devices__table"), {
+      name: DEVICES_ACTIONS.retry
+    });
+    await flush();
+    expect(world.calls.filter((call) => call.command === "devices_state")).toHaveLength(2);
+    first.resolve(devicesDto());
+    await flush();
+    expect(mounted.screen.dto).not.toBeNull();
+
+    // A pending read that rejects after the unmount is dropped.
+    Devices.unmount();
+    world.reject.devices_state = "late failure";
     const root = document.createElement("div");
     document.body.append(root);
-    Devices.mount(root, context());
-    await flush();
-    expect(() => Devices.update({ devices: [] })).not.toThrow();
-
+    Devices.mount(root, { route: "devices", navigate: vi.fn(), wide: true });
+    void flush(5);
     Devices.unmount();
-    expect(root.querySelector("sb-screen-devices")).toBeNull();
-    // A second unmount without an active screen is a no-op.
-    expect(() => Devices.unmount()).not.toThrow();
+    await flush();
+    expect(() => Devices.update({})).not.toThrow();
+  });
+
+  it("closes the role sheet when a reload drops it and ignores unknown actions", async () => {
+    const world = deviceWorld(cscDto());
+    const mounted = await mountScreen({ wide: true, world });
+    const screen = mounted.screen;
+    const table = screen.querySelector(".sb-screen-devices__table");
+    emitFrom(table, null);
+    emitFrom(table, { name: "somethingElse" });
+    await flush();
+    expect(screen.errorMessage).toBe("");
+
+    // The role sheet and the forget dialog can both be open (edge): the
+    // composition carries both dialogs.
+    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[2], "Enter");
+    await flush();
+    click(screen.querySelector(".sb-screen-devices__change-role"));
+    await flush();
+    emitFrom(screen.querySelector(".sb-screen-devices__change-role"), {
+      name: DEVICES_ACTIONS.forget
+    });
+    await flush();
+    expect(screen.querySelectorAll("sb-dialog-shell")).toHaveLength(2);
+  });
+
+  it("drops stale command rejections after begin() restarted the screen", async () => {
+    const world = deviceWorld(cscDto());
+    const mounted = await mountScreen({ wide: true, world });
+    const screen = mounted.screen;
+
+    // Change role: begin() while set_device_role is in flight, then reject.
+    press(screen.querySelectorAll<HTMLElement>(".sb-screen-devices__row")[2], "Enter");
+    await flush();
+    click(screen.querySelector(".sb-screen-devices__change-role"));
+    await flush();
+    click(screen.querySelector('.sb-screen-devices__role-option[data-role="speed"]'));
+    await flush();
+    const roleHeld = deferred<unknown>();
+    world.deferred.set_device_role = roleHeld;
+    click(screen.querySelector("sb-dialog-form sb-button-primary"));
+    await flush();
+    screen.begin();
+    await flush();
+    roleHeld.reject({ message: "late role refusal", retryable: false });
+    await flush();
+    expect(screen.querySelector("sb-dialog-shell")).toBeNull();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-devices__action-error")?.hidden).toBe(
+      true
+    );
+
+    // Priority: begin() while set_source_priority is in flight, then reject.
+    click(screen.querySelector(".sb-screen-devices__row"));
+    await flush();
+    const priorityHeld = deferred<unknown>();
+    world.deferred.set_source_priority = priorityHeld;
+    click(
+      screen.querySelector(
+        '.sb-screen-devices__priority-item[data-metric="power"] sb-button-secondary'
+      )
+    );
+    await flush();
+    screen.begin();
+    await flush();
+    priorityHeld.reject({ message: "late priority refusal", retryable: false });
+    await flush();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-devices__action-error")?.hidden).toBe(
+      true
+    );
+
+    // Forget: begin() while forget_device is in flight, then reject.
+    click(screen.querySelector(".sb-screen-devices__row"));
+    await flush();
+    click(screen.querySelector(".sb-screen-devices__forget"));
+    await flush();
+    const forgetHeld = deferred<unknown>();
+    world.deferred.forget_device = forgetHeld;
+    click(screen.querySelector("sb-dialog-danger sb-button-primary"));
+    await flush();
+    screen.begin();
+    await flush();
+    forgetHeld.reject({ message: "late forget refusal", retryable: false });
+    await flush();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-devices__action-error")?.hidden).toBe(
+      true
+    );
+    expect(screen.querySelectorAll(".sb-screen-devices__row").length).toBeGreaterThan(0);
+  });
+
+  it("handles a DTO whose priorities field is not an array in the panel and in setSource", async () => {
+    const dto = cscDto();
+    (dto as { priorities: unknown }).priorities = null;
+    const calls: Call[] = [];
+    const inner = createFixtureTransport("default");
+    const transport: Transport = (command, args) => {
+      calls.push({ command, args });
+      if (command === "devices_state") return Promise.resolve(structuredClone(dto));
+      if (command === "set_source_priority") return Promise.resolve({});
+      return inner(command, args);
+    };
+    setTransport(transport);
+    const root = document.createElement("div");
+    document.body.append(root);
+    Devices.mount(root, { route: "devices", navigate: vi.fn(), wide: true });
+    await flush();
+    const screen = root.querySelector("sb-screen-devices") as ScreenDevices;
+    click(screen.querySelector(".sb-screen-devices__row"));
+    await flush();
+    // The panel still lists the metrics from the capability flags.
+    const items = [...screen.querySelectorAll<HTMLElement>(".sb-screen-devices__priority-item")];
+    expect(items.map((entry) => entry.getAttribute("data-metric"))).toEqual(["power", "cadence"]);
+    expect(items[0]?.querySelector(".sb-screen-devices__priority-order")?.textContent).toBe("—");
+    // A stray setSourcePriority with a non-array priorities field sends the
+    // device alone for the metric.
+    const stray = document.createElement("span");
+    stray.setAttribute("data-metric", "power");
+    screen.querySelector(".sb-screen-devices__table")?.append(stray);
+    emitFrom(stray, { name: DEVICES_ACTIONS.setSource });
+    await flush();
+    expect(calls.find((call) => call.command === "set_source_priority")?.args).toEqual({
+      metric: "power",
+      order: ["ble:aa:bb:cc:dd:ee:ff"]
+    });
   });
 });

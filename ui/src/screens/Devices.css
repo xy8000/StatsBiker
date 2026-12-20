@@ -1,12 +1,23 @@
-/* <sb-screen-devices> — the Devices route placeholder (UI-32, BLE plan order
- * 10; UI-34 fills L08 Devices and `DSN-01 · Devices — roles and states`).
+/* <sb-screen-devices> — the wide L08 Devices surface (UI-34, BLE plan order
+ * 12; DEV-01, DEV-02, DEV-04, DEV-05, DEV-11) plus the UI-32 compact
+ * placeholder (S1: no compact Devices surface in the frozen record).
  *
- * Layout only: every colour and spacing comes from the token layer; the phone
- * header is the contract ScreenHeaderPhone and the wide header the
- * LaptopShell's ScreenHeader. Compact/medium stacks the header over the
- * screen's body on the grid inset; wide (≥ 1200 px) draws the body in the
- * LaptopShell's content column (1152 px cap, responsive.md R2) and attaches
- * no phone header.
+ * Layout only: every colour, type step, radius and spacing comes from the
+ * token layer; the phone header is the contract ScreenHeaderPhone and the
+ * wide header the LaptopShell's ScreenHeader. Compact/medium stacks the
+ * header over the screen's body on the grid inset; wide (≥ 1200 px) draws the
+ * body in the LaptopShell's content column (1152 px cap, responsive.md R2)
+ * and attaches no phone header.
+ *
+ * The table columns follow the measured `L08 Devices` capped-fill flex rule
+ * (responsive.md §`L08 Devices`): CATEGORY and DEVICE are `fill` capped at
+ * 260 / 300 px, CONNECTION is `fill`, SIGNAL stays 220 and PRIORITY 72 — at
+ * the 1152 table that redistributes to exactly 260 / 300 / 300 / 220 / 72,
+ * narrower tables shrink the three text columns together and wider ones give
+ * the extra space to CONNECTION alone.
+ *
+ * A row selects the device shown in the `DSN-01 · Devices — roles and
+ * states` detail panel beside the table (320 px): the two-column grid below.
  *
  * Fluid width (NFR-63): the inset is the base theme's grid margin, never a
  * typed page width, and the breakpoints live only in theme/base.css.
@@ -57,4 +68,501 @@
   margin-inline: auto;
   padding-block: var(--space-2) var(--space-5);
   padding-inline: 0;
+}
+
+/* ---- top row: the one primary action (`Add device`) --------------------- */
+
+.sb-screen-devices__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+
+/* The 160 px drawn button (L08 `btn-add-device`) reaches the 44 px analysis
+ * hit-target floor (NFR-63). */
+.sb-screen-devices__toolbar > .sb-screen-devices__add {
+  inline-size: 160px;
+  min-block-size: var(--density-target-min);
+}
+
+/* `ERG regulates on <control> · <power> records only`: one quiet summary
+ * line under the top row, 13/400 text.secondary. */
+.sb-screen-devices__regulation {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: var(--type-body-small-weight);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-devices__action-error {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-status-danger);
+  overflow-wrap: anywhere;
+}
+
+/* ---- table + detail panel layout (L08 at rest, DSN-01 with a row) -------- */
+
+.sb-screen-devices__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: var(--space-5);
+  align-items: stretch;
+  min-inline-size: 0;
+}
+
+/* DSN-01 composition: the table beside the 320 px detail panel. */
+.sb-screen-devices__layout[data-detail="true"] {
+  grid-template-columns: minmax(0, 1fr) 320px;
+}
+
+.sb-screen-devices__table {
+  min-inline-size: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-screen-devices__header-row,
+.sb-screen-devices__row {
+  display: flex;
+  align-items: stretch;
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
+/* Header band: 40 px on bg.subtle, caption 11/600 uppercase text.secondary
+ * (the L12 History table band). */
+.sb-screen-devices__header-row {
+  block-size: 40px;
+  background-color: var(--color-bg-subtle);
+  border-block-end: 1px solid var(--color-border-subtle);
+  color: var(--color-text-secondary);
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: 40px;
+  letter-spacing: 0.01em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.sb-screen-devices__header-cell {
+  min-inline-size: 0;
+  box-sizing: border-box;
+  padding-inline-end: var(--space-4);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The measured capped-fill column plan (responsive.md `L08 Devices`): header
+ * and rows share the same rule so every column edge lines up. */
+.sb-screen-devices__header-cell[data-column="category"],
+.sb-screen-devices__cell[data-column="category"] {
+  flex: 1 1 0;
+  max-inline-size: 260px;
+}
+
+.sb-screen-devices__header-cell[data-column="device"],
+.sb-screen-devices__cell[data-column="device"] {
+  flex: 1 1 0;
+  max-inline-size: 300px;
+}
+
+.sb-screen-devices__header-cell[data-column="connection"],
+.sb-screen-devices__cell[data-column="connection"] {
+  flex: 1 1 0;
+}
+
+.sb-screen-devices__header-cell[data-column="signal"],
+.sb-screen-devices__cell[data-column="signal"] {
+  flex: 0 0 220px;
+}
+
+.sb-screen-devices__header-cell[data-column="priority"],
+.sb-screen-devices__cell[data-column="priority"] {
+  flex: 0 0 72px;
+  padding-inline-end: 0;
+}
+
+.sb-screen-devices__row {
+  min-block-size: 56px;
+  cursor: pointer;
+  color: var(--color-text-primary);
+  font-size: var(--type-table);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+}
+
+.sb-screen-devices__cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-inline-size: 0;
+  box-sizing: border-box;
+  padding-inline-end: var(--space-4);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-devices__cell[data-column="category"] {
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-devices__cell[data-column="priority"] {
+  font-size: var(--type-caption);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+/* Pointer hover or keyboard focus is the only row fill (the L12 History rule:
+ * no row looks highlighted at rest); the selected row carries the 1 px
+ * accent outline of the open detail panel. */
+.sb-screen-devices__row:hover,
+.sb-screen-devices__row:focus-visible {
+  background-color: var(--color-bg-subtle);
+}
+
+/* 1 px border.subtle dividers between rows (an inset shadow keeps every row
+ * box at the drawn 56 px). */
+.sb-screen-devices__row:not(:last-child) .sb-screen-devices__cell {
+  box-shadow: inset 0 -1px 0 var(--color-border-subtle);
+}
+
+.sb-screen-devices__row[data-selected="true"] .sb-screen-devices__cell {
+  box-shadow:
+    inset 0 1px 0 var(--color-accent-brand),
+    inset 0 -1px 0 var(--color-accent-brand);
+}
+
+.sb-screen-devices__row[data-selected="true"] .sb-screen-devices__cell:first-child {
+  box-shadow:
+    inset 0 1px 0 var(--color-accent-brand),
+    inset 0 -1px 0 var(--color-accent-brand),
+    inset 1px 0 0 var(--color-accent-brand);
+}
+
+.sb-screen-devices__row[data-selected="true"] .sb-screen-devices__cell:last-child {
+  box-shadow:
+    inset 0 1px 0 var(--color-accent-brand),
+    inset 0 -1px 0 var(--color-accent-brand),
+    inset -1px 0 0 var(--color-accent-brand);
+}
+
+/* Device cell: name 15/600 over the role word (or the read-only label) 11/400. */
+.sb-screen-devices__device-name {
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.4667;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-devices__device-meta,
+.sb-screen-devices__connection-meta {
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* Connection cell: the 6 px tone dot beside the state word. */
+.sb-screen-devices__connection-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+}
+
+.sb-screen-devices__connection-dot {
+  flex: 0 0 auto;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: var(--radius-pill);
+  background-color: var(--color-text-secondary);
+}
+
+.sb-screen-devices__connection-cell[data-tone="success"] .sb-screen-devices__connection-dot {
+  background-color: var(--color-status-success);
+}
+
+.sb-screen-devices__connection-cell[data-tone="warning"] .sb-screen-devices__connection-dot {
+  background-color: var(--color-status-warning);
+}
+
+.sb-screen-devices__connection-cell[data-tone="danger"] .sb-screen-devices__connection-dot {
+  background-color: var(--color-status-danger);
+}
+
+/* Signal cell: three bars (4 / 8 / 12 px) plus the word, never a number. */
+.sb-screen-devices__signal {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-devices__signal-bars {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: flex-end;
+  gap: 2px;
+  block-size: 12px;
+}
+
+.sb-screen-devices__signal-bar {
+  inline-size: 3px;
+  background-color: var(--color-border-strong);
+}
+
+.sb-screen-devices__signal-bar:nth-child(1) {
+  block-size: 4px;
+}
+
+.sb-screen-devices__signal-bar:nth-child(2) {
+  block-size: 8px;
+}
+
+.sb-screen-devices__signal-bar:nth-child(3) {
+  block-size: 12px;
+}
+
+.sb-screen-devices__signal-bar[data-lit="true"] {
+  background-color: var(--color-status-success);
+}
+
+.sb-screen-devices__signal[data-signal="fair"] .sb-screen-devices__signal-bar[data-lit="true"] {
+  background-color: var(--color-status-warning);
+}
+
+.sb-screen-devices__signal[data-signal="poor"] .sb-screen-devices__signal-bar[data-lit="true"] {
+  background-color: var(--color-status-danger);
+}
+
+.sb-screen-devices__signal-word {
+  min-inline-size: 0;
+  font-size: var(--type-small);
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+}
+
+/* ---- the detail panel (`DSN-01 · Devices — roles and states`) ------------ */
+
+.sb-screen-devices__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-inline-size: 0;
+  padding-inline: var(--space-5);
+  border-inline-start: 1px solid var(--color-border-subtle);
+}
+
+.sb-screen-devices__panel-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sb-screen-devices__panel-title {
+  margin: 0;
+  font-size: var(--type-title-section);
+  font-weight: 600;
+  /* 24 px line box over the 18 px section-title step. */
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-devices__panel-meta {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-devices__characteristics,
+.sb-screen-devices__erg,
+.sb-screen-devices__priority-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-devices__characteristic-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-inline-size: 0;
+}
+
+.sb-screen-devices__characteristic {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-devices__characteristic-name {
+  min-inline-size: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-devices__characteristic-verdict {
+  flex: 0 0 auto;
+  font-size: var(--type-caption);
+  font-weight: 600;
+  line-height: 1.2728;
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-devices__characteristic[data-verdict="missing"] .sb-screen-devices__characteristic-verdict {
+  color: var(--color-status-danger);
+}
+
+.sb-screen-devices__erg-state {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+}
+
+.sb-screen-devices__erg[data-state="disabled"] .sb-screen-devices__erg-state {
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-devices__erg-reason,
+.sb-screen-devices__erg-body,
+.sb-screen-devices__recording {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-devices__priority-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-inline-size: 0;
+}
+
+.sb-screen-devices__priority-name {
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+}
+
+.sb-screen-devices__priority-order {
+  font-size: var(--type-caption);
+  font-weight: 400;
+  line-height: 1.2728;
+  letter-spacing: 0.01em;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-devices__panel .sb-screen-devices__set-source {
+  min-block-size: var(--density-target-min);
+}
+
+/* The two panel-footer actions (Change role | Forget) sit side by side on
+ * the bottom edge of the 320 px panel like the master's `panel-footer`. */
+.sb-screen-devices__panel-footer {
+  display: flex;
+  gap: var(--space-2);
+  margin-block-start: auto;
+  min-inline-size: 0;
+}
+
+.sb-screen-devices__panel-footer > sb-button-secondary {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  min-block-size: var(--density-target-min);
+}
+
+/* ---- the Change role sheet (DialogShell + DialogForm) -------------------- */
+
+.sb-screen-devices__role-sheet {
+  max-inline-size: 406px;
+}
+
+.sb-screen-devices__role-sheet sb-button-primary,
+.sb-screen-devices__role-sheet sb-button-secondary {
+  min-block-size: var(--density-target-min);
+}
+
+.sb-screen-devices__role-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-screen-devices__role-option {
+  display: flex;
+  align-items: center;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: var(--density-target-min);
+  box-sizing: border-box;
+  padding: var(--space-2) var(--space-3);
+  background-color: transparent;
+  border: 1px solid var(--color-border-surface);
+  border-radius: var(--radius-sm);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: var(--type-body);
+  font-weight: 600;
+  line-height: 1.4667;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sb-screen-devices__role-option[data-selected="true"] {
+  border-color: var(--color-accent-brand);
+  background-color: var(--color-bg-raised);
+}
+
+.sb-screen-devices__sheet-error {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-status-danger);
+  overflow-wrap: anywhere;
+}
+
+/* The Forget confirmation's two actions meet the 44 px analysis floor
+ * (DialogDanger styles its own buttons at 48 px; the scrim belongs to the
+ * DialogShell). */
+.sb-screen-devices__forget-shell .sb-dialog-shell__card {
+  max-inline-size: 406px;
+}
+
+.sb-screen-devices__empty,
+.sb-screen-devices__error {
+  padding-block-start: var(--space-4);
 }

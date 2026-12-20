@@ -1,0 +1,20 @@
+{
+  "capabilities": {
+    "ble": true,
+    "ant": false,
+    "platform": "linux"
+  },
+  "devices": [],
+  "priorities": [
+    { "metric": "power", "deviceIds": [] },
+    { "metric": "cadence", "deviceIds": [] },
+    { "metric": "heartRate", "deviceIds": [] },
+    { "metric": "speed", "deviceIds": [] }
+  ],
+  "resolved": [
+    { "metric": "power", "deviceId": null, "deviceName": null },
+    { "metric": "cadence", "deviceId": null, "deviceName": null },
+    { "metric": "heartRate", "deviceId": null, "deviceName": null },
+    { "metric": "speed", "deviceId": null, "deviceName": null }
+  ]
+}

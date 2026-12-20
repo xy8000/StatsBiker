@@ -47,7 +47,9 @@ describe("fixture transport", () => {
       "pair-empty",
       "pair-failed",
       "pair-no-ble",
-      "pair-scanning"
+      "pair-scanning",
+      "devices-empty",
+      "devices-fault"
     ]);
     expect(isFixtureSetName("default")).toBe(true);
     expect(isFixtureSetName("notice")).toBe(true);
@@ -62,6 +64,8 @@ describe("fixture transport", () => {
     expect(isFixtureSetName("pair-failed")).toBe(true);
     expect(isFixtureSetName("pair-no-ble")).toBe(true);
     expect(isFixtureSetName("pair-scanning")).toBe(true);
+    expect(isFixtureSetName("devices-empty")).toBe(true);
+    expect(isFixtureSetName("devices-fault")).toBe(true);
     expect(isFixtureSetName("nope")).toBe(false);
   });
 
@@ -774,6 +778,54 @@ describe("fixture transport", () => {
       Promise.resolve("pending")
     ]);
     expect(race).toBe("pending");
+  });
+
+  it("adds the Devices screen fixture sets (UI-34, BLE plan order 12)", async () => {
+    const empty = createFixtureTransport("devices-empty");
+    const emptyState = (await empty("devices_state")) as DevicesDto;
+    expect(emptyState.devices).toEqual([]);
+    expect(emptyState.priorities.map((row) => row.metric)).toEqual([
+      "power",
+      "cadence",
+      "heartRate",
+      "speed"
+    ]);
+    expect(emptyState.priorities.every((row) => row.deviceIds.length === 0)).toBe(true);
+    expect(
+      emptyState.resolved.every((row) => row.deviceId === null && row.deviceName === null)
+    ).toBe(true);
+    // The other commands still answer the default set's fixture.
+    expect(((await empty("capabilities")) as CapabilitiesDto).ble).toBe(true);
+    expect(((await empty("forget_device", { deviceId: "x" })) as DevicesDto).devices).toHaveLength(2);
+
+    const fault = createFixtureTransport("devices-fault");
+    const faultState = (await fault("devices_state")) as DevicesDto;
+    expect(faultState.devices).toHaveLength(4);
+    const trainer = faultState.devices[0];
+    expect(trainer?.line.name).toBe("Wahoo Kickr");
+    expect(trainer?.line.control).toBe(false);
+    expect(trainer?.line.missingCharacteristics).toEqual(["controlPoint"]);
+    expect(trainer?.line.readOnlyReason).toBe("FTMS Control Point missing");
+    expect(faultState.devices.map((row) => row.signal)).toEqual([
+      "good",
+      "fair",
+      "unknown",
+      "poor"
+    ]);
+    expect(faultState.devices.map((row) => row.kind)).toEqual([
+      "trainer",
+      "cyclingPower",
+      "heartRate",
+      "speedCadence"
+    ]);
+    expect(faultState.priorities.find((row) => row.metric === "power")?.deviceIds).toEqual([
+      "ble:11:22:33:44:55:66",
+      "ble:aa:bb:cc:dd:ee:ff"
+    ]);
+    expect(faultState.resolved.find((row) => row.metric === "power")?.deviceId).toBe(
+      "ble:11:22:33:44:55:66"
+    );
+    expect(((await fault("set_device_role", { deviceId: "x", role: "speed" })) as unknown[]).length).toBe(2);
   });
 
   it("rejects a command without a fixture as a non-retryable ErrorDto", async () => {
