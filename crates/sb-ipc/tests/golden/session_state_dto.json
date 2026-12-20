@@ -64,6 +64,9 @@
   "effectiveFtpW": 200,
   "canScaleUp": true,
   "canScaleDown": true,
+  "freeTargetMinW": 25,
+  "freeTargetMaxW": 1500,
+  "freeTargetStepW": 5,
   "live": {
     "blockRemainingMs": 480000,
     "cadenceAgeMs": 2400,

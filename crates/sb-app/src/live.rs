@@ -132,13 +132,16 @@ pub struct LiveReadout {
     /// with no target.
     pub tolerance_w: Option<Watt>,
     pub overview: Vec<OverviewBlock>,
-    /// The graph's bounded series (LIVE-02, LIVE-10); empty on a free ride.
+    /// The graph's bounded series (LIVE-02, LIVE-10): actual power and heart
+    /// rate; a free ride draws the watts actually ridden with no plan band
+    /// (WKT-26, operator decision 2026-12-20).
     pub graph: Vec<LiveSample>,
     /// Progress through the plan, 0 … 1000 per-mille.
     pub progress_permille: u32,
     /// A session with no plan (WKT-26; starts with BE-22).
     pub free_ride: bool,
-    /// Manual SIM resistance in percent while one is in force (BE-22).
+    /// Manual SIM resistance in percent while SIM is in force (BE-22); `None`
+    /// in ERG, where the free ride holds its manual watt target instead.
     pub resistance_level: Option<u8>,
     /// The 5 s resume lead-in still running, 0 when none is (LIVE-12).
     pub lead_in_remaining_ms: i64,

@@ -57,6 +57,12 @@ pub enum AppError {
     #[error("manual resistance is only available on a free ride")]
     NotAFreeRide,
 
+    /// The manual ERG watt target belongs to a free ride in ERG mode (WKT-26,
+    /// operator decision 2026-12-20): a planned ride takes its plan target and
+    /// a free ride in SIM sets its manual resistance instead.
+    #[error("the free-ride watt target is only available on a free ride in ERG")]
+    FreeTargetUnavailable,
+
     /// A DEV-04 role assignment was refused: the control role is already held
     /// by another device, the control device cannot give up control, or the
     /// device has no capability for the metric role (BE-16).
@@ -112,6 +118,7 @@ impl AppError {
             | AppError::RoleRefused { .. }
             | AppError::FreeRideHasNoPlan(_)
             | AppError::NotAFreeRide
+            | AppError::FreeTargetUnavailable
             | AppError::UnfinishedRide(_)
             | AppError::NoUnfinishedRide
             | AppError::RideNotFound(_)

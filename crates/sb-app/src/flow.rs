@@ -33,13 +33,13 @@
 use sb_domain::{
     Block, ConnectionLogEntry, ControlMode, DeviceId, DeviceRole, DeviceState, DomainError,
     EndedBy, ErgPolicy, FTP_DEFAULT_W, FTP_MAX_W, FTP_MIN_W, Fault, FaultClass, FaultContext,
-    FaultDetection, FaultEvent, FtpScale, InterventionKind, MaxHr, Metric, Millis, Notice,
-    NoticeAcknowledgedBy, NoticeAction, NoticeBook, NoticeLogEntry, NoticePhase, NoticeSeverity,
-    NoticeSpec, PauseEvent, Plan, RESISTANCE_DEFAULT_PERCENT, RESUME_LEAD_IN, ReconnectAttempt,
-    ReconnectLadder, ReconnectOutcome, ResistancePercent, RideDevice, RideGap, RideHeader, RideId,
-    RideIntervention, RidePlanSnapshot, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt,
-    SetpointState, SourcePriority, StartModeSource, Watt, WorkoutId, WorkoutTemplate,
-    advance_block, block_elapsed_ms, build_plan, momentary_target, notice_phase,
+    FaultDetection, FaultEvent, FreeTarget, FtpScale, InterventionKind, MaxHr, Metric, Millis,
+    Notice, NoticeAcknowledgedBy, NoticeAction, NoticeBook, NoticeLogEntry, NoticePhase,
+    NoticeSeverity, NoticeSpec, PauseEvent, Plan, RESISTANCE_DEFAULT_PERCENT, RESUME_LEAD_IN,
+    ReconnectAttempt, ReconnectLadder, ReconnectOutcome, ResistancePercent, RideDevice, RideGap,
+    RideHeader, RideId, RideIntervention, RidePlanSnapshot, SCALE_DEFAULT_N, SCALE_MAX_N,
+    SCALE_MIN_N, SetpointAttempt, SetpointState, SourcePriority, StartModeSource, Watt, WorkoutId,
+    WorkoutTemplate, advance_block, block_elapsed_ms, build_plan, momentary_target, notice_phase,
     reconnect_delay_ms, resume_execution,
 };
 use sb_ports::{
@@ -278,10 +278,11 @@ struct SelectedWorkout {
 /// The running workout, owned: the ride core, the plan and the cursor through
 /// it. No port, no borrow — the host holds this between calls.
 ///
-/// A **free ride** (WKT-26, BE-22) is the same running ride with `plan: None`
-/// and `free_ride = true`: no plan, no target, no zones, SIM with a manual
-/// resistance (`resistance_level`) — recording, the clock, pause and the
-/// connection log run exactly as in a planned workout.
+/// A **free ride** (WKT-26, BE-22; operator decision 2026-12-20) is the same
+/// running ride with `plan: None` and `free_ride = true`: no plan, no zones,
+/// SIM with a manual resistance (`resistance_level`) or ERG with a manual watt
+/// target (`free_target`) — recording, the clock, pause and the connection log
+/// run exactly as in a planned workout.
 struct RunningWorkout {
     ride: RideCore,
     /// The executed plan: `Some` on a planned ride, restored from the stored
@@ -329,9 +330,17 @@ struct RunningWorkout {
     start_mode: ControlMode,
     start_mode_source: StartModeSource,
     /// The manual SIM resistance in force on a free ride, percent (WKT-26,
-    /// BE-22): the live DTO's `resistanceLevel`, `None` while none was
-    /// accepted (a read-only trainer, no device, or before the baseline write).
+    /// BE-22; extended by the operator decision 2026-12-20 to a free ride that
+    /// switches between manual SIM resistance and a manual ERG watt target):
+    /// kept across a switch to ERG so returning to SIM shows the same
+    /// resistance; the live DTO reports it only while SIM is in force.
     resistance_level: Option<u8>,
+    /// The manual ERG watt target of a free ride (WKT-26, operator decision
+    /// 2026-12-20): `None` in SIM until the first switch to ERG adopts the
+    /// default ([`FreeTarget::default_for`]), then kept across ERG → SIM →
+    /// ERG so the target survives the round trip and stays the snapshot's
+    /// `target_w` reference in SIM. A planned ride never carries one.
+    free_target: Option<FreeTarget>,
     repeat: Option<RepeatControl>,
     /// The notice records of the ride (NTC-01, NTC-04): announcement, 8 s
     /// cooldown, standing state and the transition log.
@@ -430,11 +439,15 @@ impl RunningWorkout {
     /// cursor and the displayed target still advance but no setpoint is
     /// written (WKT-18).
     fn execute(&mut self, ports: &mut SessionPorts<'_>, policy: &ErgPolicy) {
-        // A free ride has no plan: no boundary, no target and therefore no
-        // setpoint write ever (WKT-26, BE-22). A resumed ride whose record
-        // already carries an `EndedBy` mark records on without re-executing
-        // the plan (BE-27 follow-up).
+        // A free ride has no plan: no block boundary and no plan target. Its
+        // manual ERG target (WKT-26, operator decision 2026-12-20) runs the
+        // same §9.4 retry ladder through the tick when a write was not taken
+        // (only with a control channel — a record-only ride never writes).
         let Some(plan) = self.plan.as_ref() else {
+            if self.free_ride && self.ride.mode() == ControlMode::Erg && self.ride.control_enabled()
+            {
+                self.retry_free_target(ports);
+            }
             return;
         };
         if self.execution_ended_at_ms.is_some() {
@@ -531,6 +544,30 @@ impl RunningWorkout {
         let intervention = RideIntervention::new(at, block_index, kind);
         log.append_intervention(self.ride.ride(), &intervention)?;
         Ok(())
+    }
+
+    /// Drive the §9.4 retry ladder of a free ride's manual ERG target: when
+    /// the backoff elapsed, re-write the identical pending target and, on an
+    /// acknowledged retry, keep `written_target_w` honest. Paused and through
+    /// the resume lead-in nothing is written — the ladder waits, like a planned
+    /// block's.
+    fn retry_free_target(&mut self, ports: &mut SessionPorts<'_>) {
+        if self.ride.is_paused() || self.ride.in_lead_in() {
+            return;
+        }
+        let now = self.ride.ride_time(ports.clock);
+        let Some(due) = self.ride.retry_due() else {
+            return;
+        };
+        if now < due {
+            return;
+        }
+        let pending = self.ride.pending_target();
+        if let Some(TargetWriteOutcome::Acknowledged) = self.ride.retry_if_due(ports.trainer, now) {
+            if let Some(target) = pending {
+                self.last_written = Some(target);
+            }
+        }
     }
 
     /// Keep the notice book in step with the ride at ride time `now` (BE-11,
@@ -673,9 +710,10 @@ impl RunningWorkout {
         let plan_now_ms = self.plan_time_ms(ride_time);
         let samples = self.ride.samples();
         let free_ride = self.is_free_ride();
-        // A free ride has no plan: no remaining times, no progress, no
-        // target zone, no overview and no graph (WKT-26: no graph is drawn
-        // during a ride; the traces belong to the finished ride's summary).
+        // A free ride has no plan: no remaining times, no progress and no
+        // target zone or overview. Operator decision 2026-12-20: it does draw
+        // the live graph of the watts actually ridden (WKT-26), so the series
+        // is filled from the ride's own samples like a planned ride's.
         let (block_remaining_ms, workout_remaining_ms, progress_permille) = match self.plan.as_ref()
         {
             Some(plan) => {
@@ -742,14 +780,18 @@ impl RunningWorkout {
                 Some(plan) => overview(plan, self.scale.base(), self.scale.effective_ftp()),
                 None => Vec::new(),
             },
-            graph: if free_ride {
-                Vec::new()
-            } else {
-                crate::live::live_graph(samples)
-            },
+            graph: crate::live::live_graph(samples),
             progress_permille,
             free_ride,
-            resistance_level: self.resistance_level,
+            // The manual SIM resistance is in force only while SIM governs the
+            // trainer (WKT-26): in ERG the free ride holds its manual watt
+            // target instead and the resistance stat is empty — switching
+            // back to SIM shows the same resistance value again.
+            resistance_level: if self.ride.mode() == ControlMode::Sim {
+                self.resistance_level
+            } else {
+                None
+            },
             lead_in_remaining_ms,
             erg_regulates_on,
             notices: self
@@ -1903,6 +1945,7 @@ impl SessionHost {
             start_mode: header.start_mode,
             start_mode_source: header.start_mode_source,
             resistance_level: None,
+            free_target: None,
             repeat,
             notice_book: NoticeBook::new(),
             fault_cursor: 0,
@@ -2153,6 +2196,7 @@ impl SessionHost {
                     start_mode,
                     start_mode_source,
                     resistance_level: None,
+                    free_target: None,
                     repeat,
                     notice_book: NoticeBook::new(),
                     fault_cursor: 0,
@@ -2185,19 +2229,21 @@ impl SessionHost {
         }
     }
 
-    /// Start a free ride (WKT-26, BE-22): a session with no plan from the
-    /// Home entry — SIM with manual resistance and no target.
+    /// Start a free ride (WKT-26, BE-22; operator decision 2026-12-20): a
+    /// session with no plan from the Home entry — SIM with manual resistance
+    /// and no target at start, switchable to ERG with a manual watt target.
     ///
     /// The ride opens in SIM with one release through the port and, when the
     /// trainer accepts resistance writes, the neutral baseline
     /// [`RESISTANCE_DEFAULT_PERCENT`] through the port's resistance command.
-    /// No setpoint is written, ever: the setpoint machine stays idle and the
-    /// snapshot's `target_w` is `None`. Recording, gaps, the connection log
-    /// and `finish` run exactly as in a workout; the immutable header carries
-    /// `free_ride = true` with start mode SIM (source `override` — the free
-    /// ride chose SIM, it is not a workout's mode memory). A read-only or
+    /// No setpoint is written at start: the setpoint machine stays idle and
+    /// the snapshot's `target_w` is `None` until the athlete switches to ERG
+    /// (WKT-26, operator decision 2026-12-20). Recording, gaps, the connection
+    /// log and `finish` run exactly as in a workout; the immutable header
+    /// carries `free_ride = true` with start mode SIM (source `override` — the
+    /// free ride chose SIM, it is not a workout's mode memory). A read-only or
     /// absent trainer starts a record-only free ride: no release, no
-    /// resistance, no target.
+    /// resistance, no target — and its ERG switch stays record-only too.
     ///
     /// The WKT-17 mode memory is what a *workout* started in: a free ride
     /// neither reads nor writes it. A workout started after the free ride was
@@ -2268,6 +2314,7 @@ impl SessionHost {
             start_mode: ControlMode::Sim,
             start_mode_source: StartModeSource::Override,
             resistance_level,
+            free_target: None,
             repeat: None,
             notice_book: NoticeBook::new(),
             fault_cursor: 0,
@@ -2322,6 +2369,61 @@ impl SessionHost {
         }
         running.ride.set_resistance(ports.trainer, level)?;
         running.resistance_level = Some(level.value());
+        let snapshot = self.snapshot(ports);
+        self.sync_connection_log(ports)?;
+        Ok(snapshot)
+    }
+
+    /// Set the manual ERG watt target of a running free ride (WKT-26,
+    /// operator decision 2026-12-20): the value is validated by the domain to
+    /// the documented [`FreeTarget`] bounds (`25..=1500 W`) and written
+    /// through the existing ERG setpoint path — the setpoint machine, the
+    /// §9.4 retry ladder and the §9.7 notice/diagnosis, exactly like a planned
+    /// block target. The target stays the snapshot's `target_w` (and
+    /// `written_target_w` once acknowledged) and is kept across a switch back
+    /// to SIM and to ERG again.
+    ///
+    /// Refused — changing nothing — before a ride, on a planned ride or a free
+    /// ride in SIM ([`AppError::FreeTargetUnavailable`]), for a value outside
+    /// the bounds ([`DomainError::FreeTargetOutOfRange`]) and while paused
+    /// ([`DomainError::RidePaused`], the 20 % hold and resume own the setpoint
+    /// while paused). On a record-only free ride (DEV-05 no device, DEV-01
+    /// read-only trainer) the target is accepted and shown with no port write,
+    /// like the ERG switch itself.
+    pub fn set_free_target(
+        &mut self,
+        ports: &mut SessionPorts<'_>,
+        target_w: u16,
+    ) -> Result<SessionSnapshot, AppError> {
+        let state = self.state;
+        let Some(running) = self.running.as_mut() else {
+            return Err(wrong_state(state, "set the free-ride target"));
+        };
+        if !running.is_free_ride() || running.ride.mode() != ControlMode::Erg {
+            return Err(AppError::FreeTargetUnavailable);
+        }
+        let target = FreeTarget::new(target_w)?;
+        if running.ride.is_paused() {
+            return Err(DomainError::RidePaused.into());
+        }
+        if running.ride.control_enabled() {
+            let at = running.ride.ride_time(ports.clock);
+            let outcome = running
+                .ride
+                .execute_target(ports.trainer, target.watts(), at);
+            running.free_target = Some(target);
+            // Only an acknowledged write reaches the trainer; a transient
+            // refusal stays pending on the §9.4 ladder (the tick re-writes the
+            // identical target) and a permanent one leaves the previous target
+            // in force with `written_target_w` unchanged (§9.2).
+            if matches!(outcome, TargetWriteOutcome::Acknowledged) {
+                running.last_written = Some(target.watts());
+            }
+        } else {
+            // Record-only free ride: no control channel, so the target is
+            // visible on the snapshot and nothing is written to the port.
+            running.free_target = Some(target);
+        }
         let snapshot = self.snapshot(ports);
         self.sync_connection_log(ports)?;
         Ok(snapshot)
@@ -2426,7 +2528,15 @@ impl SessionHost {
                     &resolved,
                     erg_regulates_on,
                 );
-                let target_w = running.momentary_target_at(ride_time);
+                let target_w = if running.is_free_ride() {
+                    // WKT-26, operator decision 2026-12-20: a free ride has
+                    // no plan target; its manual ERG target is the snapshot's
+                    // target while set, kept as the SIM reference after the
+                    // round trip. `None` until the first switch to ERG.
+                    running.free_target.map(FreeTarget::watts)
+                } else {
+                    running.momentary_target_at(ride_time)
+                };
                 // A plan in memory is what has blocks and a scale to step; a
                 // free ride and a pre-migration resumed continuation (BE-27)
                 // whose record carries no plan have none.
@@ -2762,6 +2872,19 @@ impl SessionHost {
     /// resets its elapsed position (§8.8 rule 1) — and holds it; while paused
     /// that write is the 20 % hold and the full target returns on resume.
     ///
+    /// A **free ride** (WKT-26, operator decision 2026-12-20) switches the same
+    /// way between SIM and ERG. It has no plan target: SIM → ERG writes the
+    /// manual free-ride target — the one last set with
+    /// [`Self::set_free_target`], or the ride's effective FTP clamped into the
+    /// [`FreeTarget`] bounds on the first switch — and holds it through the
+    /// same setpoint machine and retry ladder. The target is kept across
+    /// ERG → SIM → ERG and stays the snapshot's `target_w` reference in SIM;
+    /// the manual resistance is kept for the way back to SIM. With no control
+    /// channel (DEV-05 no device, DEV-01 read-only trainer) the free ride's
+    /// SIM → ERG is a record-only mode change: the target is visible
+    /// (`target_w`), nothing is written to the port and `enforcing` stays
+    /// false.
+    ///
     /// The switch itself is never retried as a mode change (§8.8): a SIM → ERG
     /// write that was not taken leaves the ride in ERG through the ordinary
     /// §9.4 retry ladder, which the next ticks drive (the refusal is in the
@@ -2778,8 +2901,9 @@ impl SessionHost {
     /// — no device connected (DEV-05) or a read-only trainer (DEV-01) — no
     /// setpoint is enforced and there is nothing to release, so ERG → SIM is
     /// a pure mode change that writes nothing to the port (an absent trainer
-    /// must not block the switch). A read-only (or absent) trainer cannot
-    /// enter ERG at all. No refusal changes the mode or records an
+    /// must not block the switch). A planned ride on a read-only (or absent)
+    /// trainer cannot enter ERG at all; a free ride can, record-only, with its
+    /// manual target visible. No refusal changes the mode or records an
     /// intervention.
     pub fn set_control_mode(
         &mut self,
@@ -2795,10 +2919,6 @@ impl SessionHost {
         if running.ride.mode() == mode {
             return Ok(self.snapshot(ports));
         }
-        if running.is_free_ride() {
-            // A free ride has no plan target: it stays in SIM (WKT-26).
-            return Err(AppError::FreeRideHasNoPlan("cannot switch to ERG"));
-        }
         if mode == ControlMode::Sim && control_channel && !simulation_supported {
             return Err(sb_ports::PortError::Unsupported(SIM_UNSUPPORTED_REASON).into());
         }
@@ -2809,20 +2929,43 @@ impl SessionHost {
                 running.last_written = None;
             }
             ControlMode::Erg => {
-                if let Some(reason) = running.ride.read_only_reason() {
-                    return Err(sb_ports::PortError::Unsupported(reason).into());
+                if running.is_free_ride() {
+                    // The free ride's manual target (WKT-26, operator decision
+                    // 2026-12-20): the one last set, or the effective FTP as
+                    // the first-switch default; kept across the round trip.
+                    let free = running
+                        .free_target
+                        .unwrap_or_else(|| FreeTarget::default_for(running.scale.effective_ftp()));
+                    running.free_target = Some(free);
+                    if control_channel {
+                        let (written, outcome) =
+                            running.ride.enter_erg(ports.trainer, free.watts(), at)?;
+                        running.last_written =
+                            matches!(outcome, TargetWriteOutcome::Acknowledged).then_some(written);
+                    } else {
+                        // Record-only ERG (DEV-05 no device, DEV-01 read-only):
+                        // the target is visible, nothing is written.
+                        running.ride.enter_erg_without_control(free.watts());
+                        running.last_written = None;
+                    }
+                    running.last_executed = Some(free.watts());
+                } else {
+                    if let Some(reason) = running.ride.read_only_reason() {
+                        return Err(sb_ports::PortError::Unsupported(reason).into());
+                    }
+                    let Some(target) = running.momentary_target_at(at) else {
+                        return Err(DomainError::EmptyTemplate.into());
+                    };
+                    let (written, outcome) = running.ride.enter_erg(ports.trainer, target, at)?;
+                    // Only an acknowledged write is written to the trainer; a
+                    // refused one stays pending on the §9.4 ladder.
+                    // `last_executed` moves to the target either way so the
+                    // next tick does not treat the switch as a fresh,
+                    // un-asked-for target change.
+                    running.last_written =
+                        matches!(outcome, TargetWriteOutcome::Acknowledged).then_some(written);
+                    running.last_executed = Some(target);
                 }
-                let Some(target) = running.momentary_target_at(at) else {
-                    return Err(DomainError::EmptyTemplate.into());
-                };
-                let (written, outcome) = running.ride.enter_erg(ports.trainer, target, at)?;
-                // Only an acknowledged write is written to the trainer; a
-                // refused one stays pending on the §9.4 ladder. `last_executed`
-                // moves to the target either way so the next tick does not
-                // treat the switch as a fresh, un-asked-for target change.
-                running.last_written =
-                    matches!(outcome, TargetWriteOutcome::Acknowledged).then_some(written);
-                running.last_executed = Some(target);
             }
         }
         let block_index = u32::try_from(running.block_index).unwrap_or(u32::MAX);
@@ -3304,7 +3447,8 @@ impl<'a> WorkoutFlow<'a> {
     }
 
     /// See [`SessionHost::start_free_ride`]: a free ride with no plan in SIM
-    /// with manual resistance (WKT-26, BE-22).
+    /// with manual resistance, switchable to ERG with a manual watt target
+    /// (WKT-26, operator decision 2026-12-20).
     pub fn start_free_ride(&mut self) -> Result<SessionSnapshot, AppError> {
         self.host.start_free_ride(&mut self.ports)
     }
@@ -3313,6 +3457,12 @@ impl<'a> WorkoutFlow<'a> {
     /// resistance in percent (WKT-26, BE-22).
     pub fn set_resistance(&mut self, percent: u8) -> Result<SessionSnapshot, AppError> {
         self.host.set_resistance(&mut self.ports, percent)
+    }
+
+    /// See [`SessionHost::set_free_target`]: the free ride's manual ERG watt
+    /// target (WKT-26, operator decision 2026-12-20).
+    pub fn set_free_target(&mut self, target_w: u16) -> Result<SessionSnapshot, AppError> {
+        self.host.set_free_target(&mut self.ports, target_w)
     }
 
     pub fn snapshot(&mut self) -> SessionSnapshot {

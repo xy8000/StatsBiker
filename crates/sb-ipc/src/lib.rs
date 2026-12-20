@@ -21,9 +21,9 @@ use sb_app::{
     RideDetail, RideMerge, RideSignal, SessionSnapshot, WorkoutLibrary, WorkoutRow,
 };
 use sb_domain::{
-    Block, DeviceRole, ExportFormat, HrZoneBand, MaxHrSource, Plan, PowerBandRange, PowerZoneRange,
-    RideDevice, RideSummary, Target, TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate,
-    Zone, hr_zones, zone_of_permille,
+    Block, DeviceRole, ExportFormat, FREE_TARGET_MAX_W, FREE_TARGET_MIN_W, FREE_TARGET_STEP_W,
+    HrZoneBand, MaxHrSource, Plan, PowerBandRange, PowerZoneRange, RideDevice, RideSummary, Target,
+    TargetSpec, TemplatePart, Watt, WorkoutId, WorkoutTemplate, Zone, hr_zones, zone_of_permille,
 };
 
 /// One row the live view plots (W2). Numeric fields are optional because a
@@ -585,8 +585,9 @@ pub struct LiveSampleDto {
 /// core decimates and windows it to the plan span, so the screen plots the
 /// DTO instead of buffering its own polls (a reload keeps the trace). A
 /// metric with no source is `null` at that sample and a gap stays a hole,
-/// never an interpolated value. A free ride has no plan and draws no graph
-/// (WKT-26), so its `samples` is empty.
+/// never an interpolated value. A free ride (WKT-26, operator decision
+/// 2026-12-20) draws the same series of the watts actually ridden, with no
+/// plan band; it is filled from its own samples like a planned ride's.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -703,8 +704,10 @@ impl From<&RideSignal> for SignalDto {
 /// rule the D1 fault decision and the LIVE-01 gauge share, `null` on a free
 /// ride or with no target); `progressPermille` runs 0…1000 through the
 /// plan (0 on a free ride); `resistanceLevel` is the manual SIM resistance in
-/// percent while one is in force (the free-ride `RESISTANCE 42 %` stat,
-/// WKT-26) and `null` otherwise; `leadInRemainingMs` counts the 5 s resume
+/// percent while SIM is in force (the free-ride `RESISTANCE 42 %` stat,
+/// WKT-26) and `null` otherwise — in ERG the free ride holds its manual watt
+/// target (`SessionStateDto.targetW`) instead and the resistance stat is
+/// empty; `leadInRemainingMs` counts the 5 s resume
 /// lead-in down to 0 (0 when no lead-in runs, LIVE-12); `blockRemainingMs` and
 /// `workoutRemainingMs` are the plan's remaining times on the domain clock (0
 /// on a free ride).
@@ -746,13 +749,15 @@ pub struct LiveReadoutDto {
     /// free ride or with no target.
     pub tolerance_w: Option<u16>,
     pub overview: Vec<OverviewBlockDto>,
-    /// The graph's bounded series (LIVE-02, LIVE-10); empty on a free ride.
+    /// The graph's bounded series (LIVE-02, LIVE-10): actual power and heart
+    /// rate; a free ride draws the watts actually ridden with no plan band.
     pub graph: LiveGraphDto,
     /// Progress through the plan, 0 … 1000 per-mille (0 on a free ride).
     pub progress_permille: u32,
     /// A session with no plan (WKT-26).
     pub free_ride: bool,
-    /// The manual SIM resistance in percent while one is in force.
+    /// The manual SIM resistance in percent while SIM is in force; `null` in
+    /// ERG (the free ride's watt target takes that place).
     pub resistance_level: Option<u8>,
     /// The 5 s resume lead-in still running, 0 when none is (LIVE-12).
     pub lead_in_remaining_ms: i64,
@@ -880,13 +885,17 @@ pub struct SessionStateDto {
     pub block_index: Option<usize>,
     pub block_count: usize,
     /// The current block's full target; while paused, the value resume writes.
+    /// On a free ride (WKT-26, operator decision 2026-12-20) this is the
+    /// manual ERG watt target while ERG is in force — and stays as the SIM
+    /// reference after a switch back — `null` in the initial SIM ride.
     pub target_w: Option<u16>,
     /// The value last written to the trainer (20 % of the target while paused).
     pub written_target_w: Option<u16>,
     pub setpoint: &'static str,
     pub enforcing: bool,
-    /// The control mode in force on the ride: `erg` or `sim` (WKT-18, §8.8);
-    /// in SIM the target is a reference and no setpoint is written.
+    /// The control mode in force on the ride: `erg` or `sim` (WKT-18, §8.8); in
+    /// SIM the target is a reference and no setpoint is written. A free ride
+    /// switches between SIM (manual resistance) and ERG (manual watt target).
     pub control_mode: &'static str,
     pub samples: usize,
     pub ftp_w: u16,
@@ -895,6 +904,13 @@ pub struct SessionStateDto {
     pub effective_ftp_w: u16,
     pub can_scale_up: bool,
     pub can_scale_down: bool,
+    /// The free-ride target stepper's bounds and step in watts (WKT-26,
+    /// operator decision 2026-12-20): the core's [`sb_domain::FreeTarget`]
+    /// bounds, sent so the UI does no bound arithmetic of its own. Present for
+    /// planned rides too — the values are the domain's fixed limits.
+    pub free_target_min_w: u16,
+    pub free_target_max_w: u16,
+    pub free_target_step_w: u16,
     /// The live readout while a session runs (LIVE-01, LIVE-06); `null`
     /// before GO. BE-04's live read model fills it.
     pub live: Option<LiveReadoutDto>,
@@ -1991,6 +2007,9 @@ pub fn session_state(snapshot: &SessionSnapshot) -> SessionStateDto {
         effective_ftp_w: snapshot.effective_ftp.value(),
         can_scale_up: snapshot.can_scale_up,
         can_scale_down: snapshot.can_scale_down,
+        free_target_min_w: FREE_TARGET_MIN_W,
+        free_target_max_w: FREE_TARGET_MAX_W,
+        free_target_step_w: FREE_TARGET_STEP_W,
         // The live read model of BE-04: `null` before GO, the readout while
         // the ride runs.
         live: snapshot.live.as_ref().map(live_readout_dto),

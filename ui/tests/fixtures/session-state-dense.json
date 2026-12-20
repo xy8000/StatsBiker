@@ -232,6 +232,9 @@
   "effectiveFtpW": 225,
   "canScaleUp": true,
   "canScaleDown": true,
+  "freeTargetMinW": 25,
+  "freeTargetMaxW": 1500,
+  "freeTargetStepW": 5,
   "live": {
     "powerW": 218,
     "powerSource": "Wahoo Kickr V5:power",
