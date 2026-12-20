@@ -31,7 +31,7 @@ afterEach(() => {
 
 describe("fixture transport", () => {
   it("names the available fixture sets", () => {
-    expect(FIXTURE_SETS).toEqual(["default", "notice", "standing", "paused", "resuming", "tones", "free"]);
+    expect(FIXTURE_SETS).toEqual(["default", "notice", "standing", "paused", "resuming", "tones", "free", "dense"]);
     expect(isFixtureSetName("default")).toBe(true);
     expect(isFixtureSetName("notice")).toBe(true);
     expect(isFixtureSetName("standing")).toBe(true);
@@ -39,6 +39,7 @@ describe("fixture transport", () => {
     expect(isFixtureSetName("resuming")).toBe(true);
     expect(isFixtureSetName("tones")).toBe(true);
     expect(isFixtureSetName("free")).toBe(true);
+    expect(isFixtureSetName("dense")).toBe(true);
     expect(isFixtureSetName("nope")).toBe(false);
   });
 

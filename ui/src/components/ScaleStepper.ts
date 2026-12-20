@@ -45,7 +45,12 @@
 
 import "./ScaleStepper.css";
 import { t } from "../copy/strings";
-import { SbElement } from "../lib/element";
+import {
+  SbElement,
+  setAttributeIfChanged,
+  setHiddenIfChanged,
+  setTextIfChanged
+} from "../lib/element";
 
 const DEFAULT_DECREASE_NAME = "decrease";
 const DEFAULT_INCREASE_NAME = "increase";
@@ -244,21 +249,23 @@ export class ScaleStepper extends SbElement {
   }
 
   protected render(): void {
-    this.classList.add("sb-scale-stepper");
-    this.setAttribute("data-state", this.stateWord);
+    if (!this.classList.contains("sb-scale-stepper")) this.classList.add("sb-scale-stepper");
+    setAttributeIfChanged(this, "data-state", this.stateWord);
     const parts = this.ensureParts();
 
-    parts.label.hidden = this.#label === "";
-    parts.label.textContent = this.#label === "" ? "" : this.#label;
+    // Write-on-change: the rider's 10 Hz poll re-renders the footer controls;
+    // the stepper's text nodes stay put unless a value really changed.
+    setHiddenIfChanged(parts.label, this.#label === "");
+    setTextIfChanged(parts.label, this.#label === "" ? "" : this.#label);
 
     parts.minus.disabled = !this.canDecrease;
     parts.plus.disabled = !this.canIncrease;
-    parts.minus.setAttribute("aria-label", this.controlName("decrease"));
-    parts.plus.setAttribute("aria-label", this.controlName("increase"));
+    setAttributeIfChanged(parts.minus, "aria-label", this.controlName("decrease"));
+    setAttributeIfChanged(parts.plus, "aria-label", this.controlName("increase"));
 
-    parts.value.textContent = String(this.#value);
-    parts.unit.hidden = this.#unit === "";
-    parts.unit.textContent = this.#unit === "" ? "" : this.#unit;
+    setTextIfChanged(parts.value, String(this.#value));
+    setHiddenIfChanged(parts.unit, this.#unit === "");
+    setTextIfChanged(parts.unit, this.#unit === "" ? "" : this.#unit);
   }
 
   private controlName(direction: "decrease" | "increase"): string {

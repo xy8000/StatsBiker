@@ -25,7 +25,7 @@
 
 import "./bottomBar.css";
 import { t, type StringKey } from "../copy/strings";
-import { SbElement } from "./element";
+import { SbElement, setHiddenIfChanged, setTextIfChanged } from "./element";
 
 /** Emphasis of a slot: the one brand fill, or an outlined secondary. */
 export type BarSlotRole = "primary" | "secondary";
@@ -56,6 +56,7 @@ export abstract class SbBottomBar extends SbElement {
 
   #labels = new Map<string, string>();
   #actions = new Map<string, string>();
+  #disabled = new Set<string>();
   #parts: BarSlotParts[] | null = null;
 
   /** The label rendered for a slot: the prop, or the catalogue sample. */
@@ -79,6 +80,23 @@ export abstract class SbBottomBar extends SbElement {
     return this.#actions.get(attr) ?? this.specFor(attr).action;
   }
 
+  /** Whether a slot is disabled (`<attr>-disabled`): the native button is
+   *  `disabled`, so it is still visible but cannot be activated (the ride's
+   *  `Next` at the last block — operator report 2026-12-20). */
+  protected disabledFor(attr: string): boolean {
+    return this.#disabled.has(attr);
+  }
+
+  protected setDisabled(attr: string, value: boolean): void {
+    this.specFor(attr);
+    const next = Boolean(value);
+    if (this.disabledFor(attr) === next) return;
+    if (next) this.#disabled.add(attr);
+    else this.#disabled.delete(attr);
+    this.reflectBoolean(`${attr}-disabled`, next);
+    this.requestRender();
+  }
+
   protected setAction(attr: string, value: string): void {
     const next = value ?? "";
     if (next === this.actionFor(attr)) return;
@@ -93,14 +111,20 @@ export abstract class SbBottomBar extends SbElement {
   }
 
   protected render(): void {
-    this.classList.add("sb-bottom-bar", this.baseClass);
+    if (!this.classList.contains("sb-bottom-bar")) this.classList.add("sb-bottom-bar");
+    if (!this.classList.contains(this.baseClass)) this.classList.add(this.baseClass);
     const parts = this.ensureParts();
     this.slotSpecs.forEach((spec, index) => {
       const part = parts[index];
       if (!part) return;
       const hidden = this.#labels.get(spec.attr) === "";
-      part.button.hidden = hidden;
-      part.label.textContent = hidden ? "" : this.labelFor(spec.attr);
+      // Write-on-change: the ride screen re-applies its props every 100 ms poll,
+      // and rewriting the slot labels each time replaced their text nodes under
+      // the pointer; only a real label change touches the DOM now.
+      setHiddenIfChanged(part.button, hidden);
+      setTextIfChanged(part.label, hidden ? "" : this.labelFor(spec.attr));
+      const disabled = this.#disabled.has(spec.attr);
+      if (part.button.disabled !== disabled) part.button.disabled = disabled;
     });
   }
 
@@ -112,6 +136,7 @@ export abstract class SbBottomBar extends SbElement {
       button.type = "button";
       button.className = `sb-bottom-bar__slot sb-bottom-bar__slot--${spec.role} ${this.baseClass}__${spec.slot}`;
       button.addEventListener("click", () => {
+        if (this.#disabled.has(spec.attr)) return;
         this.emit("sb-action", { name: this.actionFor(spec.attr) });
       });
 

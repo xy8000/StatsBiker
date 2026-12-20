@@ -41,9 +41,12 @@ export class BottomBarTwoAction extends SbBottomBar {
   static observedAttributes = [
     "secondary-label",
     "secondary-action",
+    "secondary-disabled",
     "primary-label",
-    "primary-action"
+    "primary-action",
+    "primary-disabled"
   ];
+  static override booleanAttributes = ["secondary-disabled", "primary-disabled"];
 
   readonly baseClass = "sb-bottom-bar-two-action";
   readonly slotSpecs = SLOTS;
@@ -78,6 +81,24 @@ export class BottomBarTwoAction extends SbBottomBar {
 
   set primaryAction(value: string) {
     this.setAction("primary", value);
+  }
+
+  /** Disables the secondary slot (visible, not activatable): Next at the last block. */
+  get secondaryDisabled(): boolean {
+    return this.disabledFor("secondary");
+  }
+
+  set secondaryDisabled(value: boolean) {
+    this.setDisabled("secondary", value);
+  }
+
+  /** Disables the primary slot (visible, not activatable). */
+  get primaryDisabled(): boolean {
+    return this.disabledFor("primary");
+  }
+
+  set primaryDisabled(value: boolean) {
+    this.setDisabled("primary", value);
   }
 }
 

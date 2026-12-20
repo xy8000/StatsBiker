@@ -51,10 +51,12 @@ import {
   headerTargetLabel,
   isActiveNotice,
   isFreeRide,
+  isLastBlock,
   leadInLit,
   liveToleranceW,
   metricLabel,
   modeOf,
+  nextAvailable,
   noticeCooldownMs,
   noticeCountdownSeconds,
   noticeOccurrenceKey,
@@ -553,9 +555,12 @@ describe("04 Workout screen — the control zone (UI-13)", () => {
     expect(scale.canIncrease).toBe(true);
     expect(scale.decreaseName).toBe(WORKOUT_ACTIONS.scaleDown);
     expect(scale.increaseName).toBe(WORKOUT_ACTIONS.scaleUp);
-    expect(scale.querySelector(".sb-scale-stepper__label")?.textContent).toBe(
-      t("components.scaleStepper.label")
-    );
+    // The footer/band stepper carries no SCALE word (operator report
+    // 2026-12-20): the label slot is hidden and empty in both layouts, so the
+    // stepper is the same 44 px box as the buttons around it.
+    const scaleLabel = scale.querySelector<HTMLElement>(".sb-scale-stepper__label");
+    expect(scaleLabel?.hidden).toBe(true);
+    expect(scaleLabel?.textContent).toBe("");
   });
 
   it("takes the stepper bounds from canScaleUp / canScaleDown", async () => {
@@ -626,6 +631,89 @@ describe("04 Workout screen — the control zone (UI-13)", () => {
     click(screen.querySelector(".sb-bottom-bar-two-action__slot-secondary"));
     click(screen.querySelector(".sb-bottom-bar-two-action__slot-primary"));
     expect(events).toEqual([{ name: WORKOUT_ACTIONS.next }, { name: WORKOUT_ACTIONS.pause }]);
+  });
+
+  it("disables Next on the last block (visible, not activatable) and re-enables it off the last block", async () => {
+    const screen = await renderDto(fixtureDto());
+    const bar = actionBar(screen);
+    const nextButton = (): HTMLButtonElement | null =>
+      actionBar(screen).querySelector<HTMLButtonElement>(
+        ".sb-bottom-bar-two-action__slot-secondary"
+      );
+    expect(nextButton()?.disabled).toBe(false);
+    expect(bar.secondaryDisabled).toBe(false);
+
+    // blockIndex 6 of 7 (blockCount 7) is the last block: Next stays visible
+    // with its label but is a disabled native button.
+    const last = fixtureDto();
+    last.blockIndex = (last.blockCount ?? 0) - 1;
+    screen.dto = last;
+    await flush();
+    expect(actionBar(screen).secondaryDisabled).toBe(true);
+    expect(actionBar(screen).hasAttribute("secondary-disabled")).toBe(true);
+    expect(nextButton()?.disabled).toBe(true);
+    expect(nextButton()?.hidden).toBe(false);
+    expect(nextButton()?.textContent).toBe("Next");
+
+    // Clicking it emits nothing; a stray `next` bubbling from the bar is
+    // stopped at the screen so the shell never calls `next_block`.
+    const parent = document.createElement("div");
+    document.body.append(parent);
+    parent.append(screen);
+    const bubbled: Array<Record<string, unknown>> = [];
+    parent.addEventListener("sb-action", (event) => {
+      bubbled.push({ ...(event as CustomEvent<Record<string, unknown>>).detail });
+    });
+    click(nextButton());
+    actionBar(screen).dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: WORKOUT_ACTIONS.next }, bubbles: true })
+    );
+    expect(bubbled).toEqual([]);
+
+    // Off the last block Next is enabled again and bubbles as before.
+    screen.dto = fixtureDto();
+    await flush();
+    expect(actionBar(screen).secondaryDisabled).toBe(false);
+    expect(actionBar(screen).hasAttribute("secondary-disabled")).toBe(false);
+    expect(nextButton()?.disabled).toBe(false);
+    click(nextButton());
+    expect(bubbled).toEqual([{ name: WORKOUT_ACTIONS.next }]);
+    parent.remove();
+  });
+
+  it("detects the last block from blockIndex and blockCount", () => {
+    const base = fixtureDto();
+    expect(isLastBlock({ ...base, blockIndex: 5, blockCount: 7 })).toBe(false);
+    expect(isLastBlock({ ...base, blockIndex: 6, blockCount: 7 })).toBe(true);
+    expect(isLastBlock({ ...base, blockIndex: 7, blockCount: 7 })).toBe(true);
+    // Free rides (blockCount 0), missing figures and a missing DTO are not a last block.
+    expect(isLastBlock({ ...base, blockIndex: 0, blockCount: 0 })).toBe(false);
+    expect(
+      isLastBlock({ ...base, blockIndex: null } as unknown as SessionStateDto)
+    ).toBe(false);
+    expect(
+      isLastBlock({ ...base, blockCount: null } as unknown as SessionStateDto)
+    ).toBe(false);
+    expect(isLastBlock(null)).toBe(false);
+  });
+
+  it("answers nextAvailable from the mounted ride's block position", async () => {
+    expect(nextAvailable()).toBe(false);
+    const root = document.createElement("div");
+    document.body.append(root);
+    Workout.mount(root, { route: "workout", navigate: vi.fn() });
+    expect(nextAvailable()).toBe(false);
+    Workout.update(fixtureDto());
+    await flush();
+    expect(nextAvailable()).toBe(true);
+    const last = fixtureDto();
+    last.blockIndex = (last.blockCount ?? 0) - 1;
+    Workout.update(last);
+    await flush();
+    expect(nextAvailable()).toBe(false);
+    Workout.unmount();
+    expect(nextAvailable()).toBe(false);
+    root.remove();
   });
 });
 
@@ -2117,9 +2205,9 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
 
     expect(screen.graphWindow).toBe("10min");
     expect(wideGraph(screen).mode).toBe("10min");
-    // The window starts at "now" (37:30 on the 50:00 plan): the playhead is
-    // at the left edge and the next ten minutes run to the right.
-    expect(playhead()).toBe("0");
+    // The window starts 30 s behind now (37:00 on the 37:30 / 50:00 ride): the
+    // playhead sits 5 % from the left edge and the next 9:30 run to the right.
+    expect(playhead()).toBe("5");
     expect(wideGraph(screen).querySelector('[data-mode="10min"]')?.getAttribute("aria-pressed")).toBe(
       "true"
     );
@@ -2131,6 +2219,28 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect(wideGraph(screen).mode).toBe("whole");
     expect(playhead()).toBe("75");
     expect(labels()).toEqual(["10 min", "Full workout"]);
+  });
+
+  it("answers every window press (even the active window) and ignores a bogus mode", async () => {
+    const screen = await renderWideScreen(fixtureDto());
+    const own = listenOwn(screen);
+    const graph = wideGraph(screen);
+
+    // The screen keeps no guard that drops a press matching its current mode:
+    // the click is answered every time (operator report 2026-12-20).
+    click(graph.querySelector('[data-mode="whole"]'));
+    await flush();
+    expect(own).toEqual([{ name: WORKOUT_ACTIONS.window, mode: "whole" }]);
+
+    graph.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: WORKOUT_ACTIONS.window, mode: "bogus" },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(own).toHaveLength(1);
+    expect(screen.graphWindow).toBe("whole");
   });
 
   it("puts the graph playhead and the overview cursor on the one workout clock, so a skip moves both together", async () => {
@@ -2316,7 +2426,33 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     const band = screen.querySelector(".sb-screen-workout__band");
     expect(band?.children[0]?.tagName.toLowerCase()).toBe("sb-scale-stepper");
     expect(band?.querySelector(".sb-scale-stepper__value")?.textContent).toBe("100");
+    // No SCALE word in either layout (operator report 2026-12-20).
+    expect(band?.querySelector<HTMLElement>(".sb-scale-stepper__label")?.hidden).toBe(true);
     expect(screen.querySelector(".sb-screen-workout__wide-bar")).toBeNull();
+  });
+
+  it("drops the SCALE label in the wide footer and disables Next there on the last block", async () => {
+    const last = fixtureDto();
+    last.blockIndex = (last.blockCount ?? 0) - 1;
+    const screen = await renderWideScreen(last);
+
+    const scale = screen.querySelector<ScaleStepper>(
+      ".sb-screen-workout__wide-bar sb-scale-stepper"
+    );
+    expect(scale).not.toBeNull();
+    const label = scale?.querySelector<HTMLElement>(".sb-scale-stepper__label");
+    expect(label?.hidden).toBe(true);
+    expect(label?.textContent).toBe("");
+    expect(scale?.querySelector(".sb-scale-stepper__value")?.textContent).toBe("100");
+
+    // The footer's Next is the disabled secondary slot, still visible.
+    const bar = screen.querySelector<BottomBarTwoAction>(
+      ".sb-screen-workout__wide-bar sb-bottom-bar-two-action"
+    );
+    const next = bar?.querySelector<HTMLButtonElement>(".sb-bottom-bar-two-action__slot-secondary");
+    expect(next?.disabled).toBe(true);
+    expect(next?.hidden).toBe(false);
+    expect(next?.textContent).toBe("Next");
   });
 
   it("mounts the wide flag from the screen context", async () => {

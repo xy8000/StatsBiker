@@ -202,6 +202,58 @@ describe("BottomBarTwoAction actions", () => {
       expect(document.activeElement).toBe(slot);
     }
   });
+
+  it("disables a slot as a visible, non-activatable native button (Next on the last block)", async () => {
+    const el = create(bottomBarTwoActionFixture);
+    await flush();
+    const { events } = listen(el);
+    const [secondary, primary] = slots(el);
+
+    el.secondaryDisabled = true;
+    await flush();
+    expect(el.secondaryDisabled).toBe(true);
+    expect(el.hasAttribute("secondary-disabled")).toBe(true);
+    expect(secondary?.disabled).toBe(true);
+    expect(secondary?.hidden).toBe(false);
+    // Same value is a no-op; a click on the disabled slot emits nothing
+    // (the guard also catches a synthetic click the native button would refuse).
+    el.secondaryDisabled = true;
+    secondary?.click();
+    secondary
+      ?.querySelector(".sb-bottom-bar__label")
+      ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(events).toEqual([]);
+
+    // The primary slot has its own disabled flag and survives a toggle.
+    el.primaryDisabled = true;
+    await flush();
+    expect(el.primaryDisabled).toBe(true);
+    expect(el.hasAttribute("primary-disabled")).toBe(true);
+    expect(primary?.disabled).toBe(true);
+    primary?.click();
+    expect(events).toEqual([]);
+
+    el.secondaryDisabled = false;
+    el.primaryDisabled = false;
+    await flush();
+    expect(el.primaryDisabled).toBe(false);
+    expect(el.hasAttribute("secondary-disabled")).toBe(false);
+    expect(el.hasAttribute("primary-disabled")).toBe(false);
+    expect(secondary?.disabled).toBe(false);
+    expect(primary?.disabled).toBe(false);
+    secondary?.click();
+    expect(events.map((event) => event.detail)).toEqual([{ name: "back" }]);
+
+    // The boolean attribute writes through to the property.
+    el.setAttribute("secondary-disabled", "");
+    await flush();
+    expect(el.secondaryDisabled).toBe(true);
+    expect(secondary?.disabled).toBe(true);
+    el.removeAttribute("secondary-disabled");
+    await flush();
+    expect(el.secondaryDisabled).toBe(false);
+    expect(secondary?.disabled).toBe(false);
+  });
 });
 
 describe("BottomBarTwoAction stylesheet", () => {
@@ -240,12 +292,14 @@ describe("BottomBarTwoAction stylesheet", () => {
       "--radius-md",
       "--space-4",
       "--motion-fast",
-      "--easing-standard"
+      "--easing-standard",
+      "--color-text-disabled"
     ]) {
       expect(barCss).toContain(`var(${token})`);
     }
     expect(barCss).toContain(".sb-bottom-bar [hidden]");
     expect(barCss).toContain("display: none;");
+    expect(barCss).toContain(".sb-bottom-bar__slot[disabled]");
     expect(unresolvedVars(allCss)).toEqual([]);
   });
 });

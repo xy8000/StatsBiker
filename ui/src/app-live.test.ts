@@ -775,4 +775,38 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3);
     expect(commands(backend.calls).filter((c) => c === "session_state").length).toBe(sessions);
   });
+
+  it("disables Next on the last block and never sends next_block (no NoNextBlock crash)", async () => {
+    const backend = liveBackend();
+    backend.session = {
+      ...backend.session,
+      blockIndex: (backend.session.blockCount ?? 1) - 1
+    };
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+    expect(backend.session.blockIndex).toBe((backend.session.blockCount ?? 1) - 1);
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+
+    const next = shell.querySelector<HTMLButtonElement>(
+      "sb-screen-workout .sb-bottom-bar-two-action__slot-secondary"
+    );
+    expect(next?.disabled).toBe(true);
+    expect(next?.hidden).toBe(false);
+    expect(next?.textContent).toBe("Next");
+
+    // A click on the disabled button sends nothing …
+    click(next);
+    await flush();
+    // … and even a stray `next` action that reaches the shell is refused
+    // before `next_block` (the core's NoNextBlock would have failed the shell).
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: "next" }, bubbles: true })
+    );
+    await flush();
+
+    expect(commands(backend.calls)).not.toContain("next_block");
+    expect(shell.error).toBeNull();
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+  });
 });

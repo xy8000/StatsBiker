@@ -912,7 +912,10 @@ export class SbAppShell extends SbElement {
       case actions.resume:
         return resume;
       case actions.next:
-        return nextBlock;
+        // Never send `next_block` when the ride stands on its last block: the
+        // core would refuse with `NoNextBlock` and the shell would drop into
+        // its error state (operator report 2026-12-20).
+        return Workout.nextAvailable() ? nextBlock : null;
       case actions.scaleUp:
         return () => stepScale(scaleDelta(detail.delta, 1));
       case actions.scaleDown:

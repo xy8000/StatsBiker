@@ -116,11 +116,15 @@ describe("wide L03 Ride — RideGraph.css (the reserved notice rail)", () => {
     expect(css).not.toMatch(/@media/);
   });
 
-  it("draws the live playhead with tokens and drops the rail reserve without a window switch", () => {
+  it("draws the live playhead as a bare line with tokens and drops the rail reserve without a window switch", () => {
     expect(css).toMatch(
       /\.sb-ride-graph__playhead\s*\{[^}]*background-color:\s*var\(--color-text-secondary\)/
     );
-    expect(css).toMatch(/\.sb-ride-graph__playhead::before\s*\{[^}]*border-radius:\s*var\(--radius-full\)/);
+    expect(css).toMatch(/\.sb-ride-graph__playhead\s*\{[^}]*inline-size:\s*2px/);
+    // The knob/dot at the playhead's top is gone for good (operator report
+    // 2026-12-20: remove the white circle at the timestamp completely).
+    expect(css).not.toMatch(/\.sb-ride-graph__playhead::before/);
+    expect(css).not.toMatch(/\.sb-ride-graph__playhead::after/);
     expect(css).toMatch(
       /\.sb-ride-graph\[data-window="off"\] \.sb-ride-graph__rail\s*\{[^}]*margin-inline-end:\s*0/
     );

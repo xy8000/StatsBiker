@@ -17,7 +17,12 @@
 
 import "./button.css";
 import { t, type StringKey } from "../copy/strings";
-import { SbElement } from "./element";
+import {
+  SbElement,
+  removeAttributeIfPresent,
+  setAttributeIfChanged,
+  setTextIfChanged
+} from "./element";
 
 export abstract class SbButton extends SbElement {
   static observedAttributes = ["label", "disabled", "action"];
@@ -83,11 +88,12 @@ export abstract class SbButton extends SbElement {
   }
 
   protected render(): void {
-    this.classList.add("sb-button", this.baseClass);
-    this.setAttribute("role", "button");
-    this.setAttribute("tabindex", this.#disabled ? "-1" : "0");
-    if (this.#disabled) this.setAttribute("aria-disabled", "true");
-    else this.removeAttribute("aria-disabled");
+    if (!this.classList.contains("sb-button")) this.classList.add("sb-button");
+    if (!this.classList.contains(this.baseClass)) this.classList.add(this.baseClass);
+    setAttributeIfChanged(this, "role", "button");
+    setAttributeIfChanged(this, "tabindex", this.#disabled ? "-1" : "0");
+    if (this.#disabled) setAttributeIfChanged(this, "aria-disabled", "true");
+    else removeAttributeIfPresent(this, "aria-disabled");
 
     const labelClass = `${this.baseClass}__label`;
     let label = this.querySelector<HTMLSpanElement>(`.${labelClass}`);
@@ -96,7 +102,9 @@ export abstract class SbButton extends SbElement {
       label.className = labelClass;
       this.replaceChildren(label);
     }
-    label.textContent = this.displayLabel;
+    // Write-on-change: the poll re-renders the controls every 100 ms; the label
+    // text node stays put unless the label really changed.
+    setTextIfChanged(label, this.displayLabel);
   }
 
   private readonly onClick = (): void => {

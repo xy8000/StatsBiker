@@ -578,12 +578,13 @@ test("workout at 1440 px renders L03 Ride full screen: topbar, stats column, cha
   expect(Math.round(statsBox.width)).toBe(360);
   expect(Math.round(chartBox.width)).toBe(984);
 
-  // The coming-10-minute window and the whole workout switch the visible
-  // range (LIVE-02; operator report 2026-12-20): "now" sits at the left edge
-  // (the playhead at 0 %) and the next ten minutes run to the right.
+  // The 10-minute window with the 30 s look-back and the whole workout switch
+  // the visible range (LIVE-02; operator reports 2026-12-20): the window
+  // starts 30 s behind now (37:00 on the 37:30 ride), so the playhead sits at
+  // 5 % and the next 9:30 run to the right.
   await page.locator('.sb-ride-graph__window-button[data-mode="10min"]').click();
   await expect(page.locator("sb-ride-graph")).toHaveAttribute("data-mode", "10min");
-  await expect(page.locator("sb-ride-graph")).toHaveAttribute("data-playhead", "0");
+  await expect(page.locator("sb-ride-graph")).toHaveAttribute("data-playhead", "5");
   await expect(
     page.locator('.sb-ride-graph__window-button[data-mode="10min"]')
   ).toHaveAttribute("aria-pressed", "true");
