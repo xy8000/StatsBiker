@@ -20,10 +20,11 @@
 //     control under 44 px) at every wide width;
 //   - the workout route renders L03 Ride full screen (UI-20): the RideTopbar,
 //     the 360 | 984 stats + chart columns, the ChartPanel(Wide) with the live
-//     RideGraph, the 56 px reserved notice rail (no dialog on the laptop,
-//     NTC-02), the window switch (derived from the current workout), the playhead,
-//     the full-height chart, the DSN-14 laptop paused card and the NFR-27 box
-//     stability across the rail states.
+//     RideGraph (no overline, no duration line), the 56 px reserved notice rail
+//     (no dialog on the laptop, NTC-02), the window switch (`10 min` | `Full
+//     workout`, the coming 10 minutes), the playhead, the scale stepper in the
+//     footer beside the mode switch, the full-height chart, the DSN-14 laptop
+//     paused card and the NFR-27 box stability across the rail states.
 //
 // The six-width route gate also runs in e2e/smoke.spec.ts. The harness sits
 // outside ui/src, so the token lint does not scan it — it still carries no
@@ -493,8 +494,14 @@ test("workout at 1440 px renders L03 Ride full screen: topbar, stats column, cha
   await expect(page.locator("sb-screen-workout sb-ride-topbar h1")).toHaveText(
     "Sweet Spot 3 × 10"
   );
+  // The scale control moved from the topbar into the footer (operator report
+  // 2026-12-20): the topbar's contract slot is hidden, the footer carries the
+  // stepper beside the ERG|SIM switch.
   await expect(
-    page.locator("sb-screen-workout sb-ride-topbar .sb-scale-stepper__value")
+    page.locator("sb-screen-workout sb-ride-topbar .sb-ride-topbar__scale")
+  ).toBeHidden();
+  await expect(
+    page.locator("sb-screen-workout .sb-screen-workout__wide-bar .sb-scale-stepper__value")
   ).toHaveText("100");
   await expect(page.locator("sb-screen-workout sb-ride-topbar .sb-ride-topbar__exit")).toBeVisible();
   // The phone 04 parts are gone, not duplicated.
@@ -520,9 +527,11 @@ test("workout at 1440 px renders L03 Ride full screen: topbar, stats column, cha
 
   // Chart panel (Wide) + the live graph with its two y-axes drawn on canvases.
   await expect(page.locator("sb-chart-panel")).toHaveAttribute("data-bp", "wide");
-  await expect(page.locator(".sb-chart-panel__label")).toHaveText("Live ride graph");
-  await expect(page.locator(".sb-chart-panel__meta")).toHaveText("WHOLE RIDE · 00:00 – 50:00");
-  // The `Power (W)` caption above the plot is gone (operator report 2026-12-19).
+  // The `LIVE RIDE GRAPH` overline and the duration line in the top right are
+  // gone (operator report 2026-12-20); so is the `Power (W)` caption above the
+  // plot (2026-12-19). The vertical axis titles stay on the plot itself.
+  await expect(page.locator(".sb-chart-panel__label")).toBeHidden();
+  await expect(page.locator(".sb-chart-panel__meta")).toBeHidden();
   await expect(page.locator(".sb-chart-panel__axis-unit")).toBeHidden();
   expect(await page.locator("sb-ride-graph canvas").count()).toBeGreaterThan(0);
   // The live graph fills the window height (only the upper half was used before).
@@ -533,8 +542,11 @@ test("workout at 1440 px renders L03 Ride full screen: topbar, stats column, cha
   // The playhead marks the current position (37:30 on the 50:00 plan = 75 %).
   await expect(page.locator("sb-ride-graph .sb-ride-graph__playhead")).toBeVisible();
   await expect(page.locator("sb-ride-graph")).toHaveAttribute("data-playhead", "75");
-  // The selector's windows follow the current workout (50:00).
-  await expect(page.locator(".sb-ride-graph__window-button")).toHaveText(["10 min", "50 min"]);
+  // The window switch reads `10 min` | `Full workout` — never a duration.
+  await expect(page.locator(".sb-ride-graph__window-button")).toHaveText([
+    "10 min",
+    "Full workout"
+  ]);
   // The reserved notice rail: 56 px high, present with no notice (NFR-27).
   await expect(page.locator(".sb-ride-graph__band")).toBeVisible();
   const railHeight = await page
@@ -542,11 +554,20 @@ test("workout at 1440 px renders L03 Ride full screen: topbar, stats column, cha
     .evaluate((element) => Math.round(element.getBoundingClientRect().height));
   expect(railHeight).toBe(56);
   await expect(page.locator("sb-ride-graph")).toHaveAttribute("data-rail", "empty");
-  // The mode switch appears once, in the bottom bar (style-guide §20 rule 2).
+  // The mode switch appears once, in the bottom bar (style-guide §20 rule 2),
+  // with the scale stepper directly beside it at the footer's right end.
   await expect(page.locator("sb-screen-workout sb-segmented-control")).toHaveCount(1);
   await expect(
     page.locator(".sb-screen-workout__wide-bar sb-segmented-control")
   ).toBeVisible();
+  const footerOrder = await page
+    .locator(".sb-screen-workout__wide-bar > *")
+    .evaluateAll((children) => children.map((child) => child.tagName.toLowerCase()));
+  expect(footerOrder).toEqual([
+    "sb-bottom-bar-two-action",
+    "sb-scale-stepper",
+    "sb-segmented-control"
+  ]);
 
   // The stats column (360) sits left of the chart column (984) on one row.
   const statsBox = await page.locator(".sb-screen-workout__wide-stats").boundingBox();
@@ -557,12 +578,18 @@ test("workout at 1440 px renders L03 Ride full screen: topbar, stats column, cha
   expect(Math.round(statsBox.width)).toBe(360);
   expect(Math.round(chartBox.width)).toBe(984);
 
-  // The 10-minute window and the whole ride switch the visible range (LIVE-02).
+  // The coming-10-minute window and the whole workout switch the visible
+  // range (LIVE-02; operator report 2026-12-20): "now" sits at the left edge
+  // (the playhead at 0 %) and the next ten minutes run to the right.
   await page.locator('.sb-ride-graph__window-button[data-mode="10min"]').click();
-  await expect(page.locator(".sb-chart-panel__meta")).toHaveText("10 MIN · 27:30 – 37:30");
   await expect(page.locator("sb-ride-graph")).toHaveAttribute("data-mode", "10min");
+  await expect(page.locator("sb-ride-graph")).toHaveAttribute("data-playhead", "0");
+  await expect(
+    page.locator('.sb-ride-graph__window-button[data-mode="10min"]')
+  ).toHaveAttribute("aria-pressed", "true");
   await page.locator('.sb-ride-graph__window-button[data-mode="whole"]').click();
-  await expect(page.locator(".sb-chart-panel__meta")).toHaveText("WHOLE RIDE · 00:00 – 50:00");
+  await expect(page.locator("sb-ride-graph")).toHaveAttribute("data-mode", "whole");
+  await expect(page.locator("sb-ride-graph")).toHaveAttribute("data-playhead", "75");
 
   const violations = await collectLayoutViolations(page);
   expect(violations, formatViolations("L03 ride at 1440", violations)).toEqual([]);

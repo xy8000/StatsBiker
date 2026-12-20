@@ -480,8 +480,12 @@
   min-block-size: 64px;
 }
 
-/* The bottom bar: the two-slot Next | Pause bar fills the strip and the one
- * ERG|SIM switch sits at its right end (style-guide §20 rule 2). */
+/* The bottom bar (the footer): the two-slot Next | Pause bar fills the strip;
+ * the ScaleStepper and the one ERG|SIM switch sit at its right end, scale
+ * control beside the mode switch (operator report 2026-12-20: the scale
+ * control moved out of the topbar into the footer). The stepper is the
+ * contract 190 × 56 box; the bar grows to hold its SCALE label — the chart
+ * column gives up the height (it is the flexible middle of the screen). */
 .sb-screen-workout__wide-bar {
   display: flex;
   flex: 0 0 auto;

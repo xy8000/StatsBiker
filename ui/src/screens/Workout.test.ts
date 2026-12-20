@@ -1924,11 +1924,22 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
     expect(screen.querySelector("sb-zone-progress-bar")).toBeNull();
 
-    // Topbar: name, exit glyph, nested scale stepper.
+    // Topbar: name and exit glyph. The contract's nested scale stepper is
+    // hidden — the scale control moved into the footer (operator report
+    // 2026-12-20).
     expect(screen.querySelector("sb-ride-topbar h1")?.textContent).toBe("Sweet Spot 3 × 10");
-    const stepper = screen.querySelector("sb-ride-topbar sb-scale-stepper");
-    expect(stepper?.querySelector(".sb-scale-stepper__value")?.textContent).toBe("100");
+    expect(screen.querySelector<HTMLElement>(".sb-ride-topbar__scale")?.hidden).toBe(true);
     expect(screen.querySelector("sb-ride-topbar .sb-ride-topbar__exit")).not.toBeNull();
+
+    // The footer: Next | Pause, then the ScaleStepper beside the ERG|SIM switch.
+    const footer = screen.querySelector(".sb-screen-workout__wide-bar");
+    expect([...(footer?.children ?? [])].map((child) => child.tagName.toLowerCase())).toEqual([
+      "sb-bottom-bar-two-action",
+      "sb-scale-stepper",
+      "sb-segmented-control"
+    ]);
+    expect(footer?.querySelector(".sb-scale-stepper__value")?.textContent).toBe("100");
+    expect(footer?.querySelector(".sb-scale-stepper__unit")?.textContent).toBe("%");
 
     // Stats column: the four contract cells from the fixture (218 W / 203 W).
     const power = screen.querySelector(".sb-screen-workout__wide-power");
@@ -1969,10 +1980,14 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     // Chart panel (Wide) wraps the live graph; the overview strip sits under it.
     const panel = screen.querySelector("sb-chart-panel");
     expect(panel?.getAttribute("data-bp")).toBe("wide");
-    expect(panel?.querySelector(".sb-chart-panel__label")?.textContent).toBe("Live ride graph");
-    expect(panel?.querySelector(".sb-chart-panel__meta")?.textContent).toBe(
-      "WHOLE RIDE · 00:00 – 50:00"
-    );
+    // The `LIVE RIDE GRAPH` overline and the duration line in the top right
+    // are gone (operator report 2026-12-20): both slots are hidden and empty.
+    const panelLabel = panel?.querySelector<HTMLElement>(".sb-chart-panel__label");
+    expect(panelLabel?.hidden).toBe(true);
+    expect(panelLabel?.textContent).toBe("");
+    const panelMeta = panel?.querySelector<HTMLElement>(".sb-chart-panel__meta");
+    expect(panelMeta?.hidden).toBe(true);
+    expect(panelMeta?.textContent).toBe("");
     // The `Power (W)` caption above the plot is gone (operator report 2026-12-19);
     // the vertical axis titles stay on the plot itself.
     const axisUnit = panel?.querySelector<HTMLElement>(".sb-chart-panel__axis-unit");
@@ -2078,28 +2093,44 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect(row?.querySelector(".sb-notice__cause")?.textContent).toBe("Power did not follow.");
   });
 
-  it("switches the chart between the 10-minute window and the whole ride", async () => {
+  it("switches the chart between the 10-minute window and the whole workout", async () => {
     const screen = await renderWideScreen(fixtureDto());
     const own = listenOwn(screen);
     const graph = wideGraph(screen);
     expect(graph.mode).toBe("whole");
-    const panelMeta = () => screen.querySelector(".sb-chart-panel__meta")?.textContent ?? "";
-    expect(panelMeta()).toBe("WHOLE RIDE · 00:00 – 50:00");
+    const playhead = () => wideGraph(screen).getAttribute("data-playhead");
+    expect(playhead()).toBe("75");
+
+    // The switch reads `10 min` | `Full workout` — the whole-workout option
+    // names the view, never the duration (operator report 2026-12-20).
+    const labels = () =>
+      [...wideGraph(screen).querySelectorAll(".sb-ride-graph__window-button")].map(
+        (button) => button.textContent
+      );
+    expect(labels()).toEqual(["10 min", "Full workout"]);
+    expect(wideGraph(screen).querySelector('[data-mode="whole"]')?.getAttribute("aria-pressed")).toBe(
+      "true"
+    );
 
     click(graph.querySelector('[data-mode="10min"]'));
     await flush();
 
     expect(screen.graphWindow).toBe("10min");
     expect(wideGraph(screen).mode).toBe("10min");
-    expect(panelMeta()).toBe("10 MIN · 27:30 – 37:30");
+    // The window starts at "now" (37:30 on the 50:00 plan): the playhead is
+    // at the left edge and the next ten minutes run to the right.
+    expect(playhead()).toBe("0");
+    expect(wideGraph(screen).querySelector('[data-mode="10min"]')?.getAttribute("aria-pressed")).toBe(
+      "true"
+    );
     expect(own).toEqual([{ name: WORKOUT_ACTIONS.window, mode: "10min" }]);
-    // The selector's options are derived from the current workout (50:00).
-    expect(wideGraph(screen).querySelector('[data-mode="whole"]')?.textContent).toBe("50 min");
 
     click(wideGraph(screen).querySelector('[data-mode="whole"]'));
     await flush();
     expect(screen.graphWindow).toBe("whole");
-    expect(panelMeta()).toBe("WHOLE RIDE · 00:00 – 50:00");
+    expect(wideGraph(screen).mode).toBe("whole");
+    expect(playhead()).toBe("75");
+    expect(labels()).toEqual(["10 min", "Full workout"]);
   });
 
   it("puts the graph playhead and the overview cursor on the one workout clock, so a skip moves both together", async () => {
@@ -2226,6 +2257,15 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect(screen.querySelector(".sb-screen-workout__wide-target")).toBeNull();
     expect(screen.querySelector(".sb-screen-workout__wide-current")).toBeNull();
     expect(screen.querySelector<HTMLElement>(".sb-ride-topbar__scale")?.hidden).toBe(true);
+    // No scale control in the footer on a free ride (the topbar's contract
+    // slot is hidden above) — the bar carries only the two slots beside the
+    // mode switch.
+    expect(screen.querySelector(".sb-screen-workout__wide-bar sb-scale-stepper")).toBeNull();
+    expect(
+      [...(screen.querySelector(".sb-screen-workout__wide-bar")?.children ?? [])].map((child) =>
+        child.tagName.toLowerCase()
+      )
+    ).toEqual(["sb-bottom-bar-two-action", "sb-segmented-control"]);
     expect(screen.querySelector(".sb-screen-workout__wide-free-value")?.textContent).toBe("12:41");
     expect(screen.querySelector(".sb-screen-workout__wide-free-note")?.textContent).toBe("No plan");
     const trio = screen.querySelector(".sb-screen-workout__wide-trio");
@@ -2251,8 +2291,9 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     // The raw exit action bubbles no further than the screen (the shell must
     // not receive it; stopPropagation keeps it there).
     expect(all.some((detail) => detail.name === WORKOUT_ACTIONS.exit)).toBe(true);
-    // The scale stepper still bubbles its own action with its delta.
-    click(screen.querySelector("sb-ride-topbar .sb-scale-stepper__button-plus"));
+    // The scale stepper still bubbles its own action with its delta — from
+    // its footer slot since v0.1.6.
+    click(screen.querySelector(".sb-screen-workout__wide-bar .sb-scale-stepper__button-plus"));
     await flush();
     expect(all.filter((detail) => detail.name !== WORKOUT_ACTIONS.exit)).toEqual([
       { name: WORKOUT_ACTIONS.scaleUp, delta: 1 }
@@ -2269,6 +2310,13 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     expect(screen.querySelector("sb-chart-panel")).toBeNull();
     expect(screen.querySelector("sb-gauge")).not.toBeNull();
     expect(screen.querySelector("sb-ride-header h1")?.textContent).toBe("10 min at 90 %");
+    // The one ScaleStepper travels back from the wide footer into the band
+    // (no second stepper, and the band holds it again).
+    expect(screen.querySelectorAll("sb-scale-stepper")).toHaveLength(1);
+    const band = screen.querySelector(".sb-screen-workout__band");
+    expect(band?.children[0]?.tagName.toLowerCase()).toBe("sb-scale-stepper");
+    expect(band?.querySelector(".sb-scale-stepper__value")?.textContent).toBe("100");
+    expect(screen.querySelector(".sb-screen-workout__wide-bar")).toBeNull();
   });
 
   it("mounts the wide flag from the screen context", async () => {
@@ -2335,18 +2383,21 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
   it("keeps the wide bar and the chart rail in place when the first poll turns the empty screen into a free ride", async () => {
     // The shell mounts the screen before the first poll answers (`dto` null):
     // that render already lays out the wide planned composition, so the poll's
-    // first free-ride DTO changes the stats and the chart but must reuse the
-    // identical bar children and leave the graph and its rail slot where they
-    // are (no rebuild, no second graph).
+    // first free-ride DTO changes the stats, the chart and the footer's scale
+    // control but must reuse the bar and leave the graph and its rail slot
+    // where they are (no rebuild, no second graph).
     const screen = document.createElement("sb-screen-workout") as ScreenWorkout;
     screen.wide = true;
     document.body.appendChild(screen);
     await flush();
     const bar = screen.querySelector(".sb-screen-workout__wide-bar");
-    const barChildren = [...(bar?.children ?? [])];
     const graph = screen.querySelector("sb-ride-graph");
     const rail = screen.querySelector(".sb-screen-workout__rail");
-    expect(barChildren).toHaveLength(2);
+    expect([...(bar?.children ?? [])].map((child) => child.tagName.toLowerCase())).toEqual([
+      "sb-bottom-bar-two-action",
+      "sb-scale-stepper",
+      "sb-segmented-control"
+    ]);
     expect(graph).not.toBeNull();
     expect(rail).not.toBeNull();
     expect(graph?.contains(rail)).toBe(true);
@@ -2355,7 +2406,12 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     await flush();
 
     expect(screen.querySelector(".sb-screen-workout__wide-bar")).toBe(bar);
-    expect([...(bar?.children ?? [])]).toEqual(barChildren);
+    // The one stepper element left the footer for the unattached compact band;
+    // the mode switch and the action bar keep their identities.
+    expect([...(bar?.children ?? [])].map((child) => child.tagName.toLowerCase())).toEqual([
+      "sb-bottom-bar-two-action",
+      "sb-segmented-control"
+    ]);
     // The one graph and its rail content stay attached to each other.
     expect(graph?.contains(rail)).toBe(true);
     expect(screen.querySelector("sb-chart-panel")).toBeNull();

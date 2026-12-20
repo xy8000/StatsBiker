@@ -43,13 +43,13 @@
 //     same clock the panel span line reads — the screen feeds the one
 //     `workoutClock(dto)` position, so the playhead and the overview cursor
 //     jump to the next block together at a skip (operator report 2026-12-19);
-//   - the x-range is the rolling window ending at the newest sample (LIVE-02
-//     "rolling window of at least 10 minutes") or the whole ride, switched by
-//     the two-state window control in the chart's band (live-02-window.md:
-//     `10 min` | whole ride, 216 px, top right). Both windows are derived from
-//     the current workout (2026-12-19): the rolling window is min(10 min,
-//     workout), the whole-ride option prints the workout's own length (`50
-//     min`) instead of a fixed word, and a workout no longer than the rolling
+//   - the x-range is the COMING 10 minutes ("now" at the left edge, the next
+//     ten minutes of the plan fill the plot — operator report 2026-12-20 on
+//     v0.1.5, see `liveGraphRange`) or the whole ride, switched by the
+//     two-state window control in the chart's band (live-02-window.md: 216 px,
+//     top right): the options read `10 min` | `Full workout` (never a
+//     duration — "90 min" was the whole-ride option until v0.1.6 and read
+//     like a second window length). A workout no longer than the rolling
 //     window carries one window only (no switch). The screen owns the mode;
 //     the element is stateless and emits one bubbling `sb-action { name:
 //     "window", mode }` (the SegmentedControl convention);
@@ -84,9 +84,12 @@
 //     96 x 32; the PW-01 / NFR-63 gate measures every control against the
 //     44 px floor, so both are drawn at min 44 px high (the UI-19 precedent).
 //   - live-02-window.md puts the window span line (`WHOLE RIDE · 0:00 –
-//     50:00`) inside the rail band; the contract ChartPanel carries the same
-//     line as its panel meta, so the span is the panel meta and the band is
-//     the notice rail alone.
+//     50:00`) inside the rail band; the contract ChartPanel carried the same
+//     line as its panel meta. Operator report 2026-12-20 on v0.1.5 removed the
+//     duration line entirely, and with it the chart panel's `LIVE RIDE GRAPH`
+//     overline: the screen passes an empty label and meta to ChartPanel, so
+//     the band is the notice rail alone (`chartLabel` stays as the plot's
+//     accessible name).
 //   - the plan's watts are the DTO's `overview[].targetW` (a ramp's target is
 //     the endpoint mean the core computed); `heightPermille` stays in the
 //     overview only for the `% FTP` label and the strip's height.
@@ -211,8 +214,8 @@ export const HR_AXIS_INCRS: readonly number[] = [1, 2, 5, 10, 20, 40, 60];
 
 /**
  * The six evenly spaced x splits of the visible range: `0:00 … 50:00` over the
- * whole ride, `27:30 … 37:30` in the 10-minute window (live-02-window.md) —
- * the master's rhythm, not uPlot's default split ladder.
+ * whole ride, `37:30 … 47:30` in the coming-10-minute window — the master's
+ * rhythm, not uPlot's default split ladder.
  */
 export function timeAxisSplits(scaleMin: number, scaleMax: number): number[] {
   const span = scaleMax - scaleMin;
@@ -328,13 +331,7 @@ export function rollingWindowS(totalMs: number | null | undefined): number {
   return Math.min(ROLLING_WINDOW_S, totalS);
 }
 
-/** A window length as the selector prints it: whole minutes as `N min`, else `m:ss`. */
-export function windowLabel(seconds: number): string {
-  const value = Math.max(1, Math.round(seconds));
-  return value % 60 === 0 ? `${value / 60} min` : formatDuration(value * 1000);
-}
-
-/** The two windows of the live graph's switch, derived from the current workout. */
+/** The two windows of the live graph's switch. */
 export interface LiveWindowOptions {
   readonly rollingLabel: string;
   readonly wholeLabel: string;
@@ -344,27 +341,31 @@ export interface LiveWindowOptions {
 
 /**
  * The selector's two labels and whether it exists at all, derived from the
- * current workout (operator report 2026-12-19: "Der Zeit-Selektor zeigt immer
- * '10 min' und folgt nicht dem aktuellen Workout"): the rolling window is
- * min(10 min, workout) and the whole-ride option carries the workout's own
- * length (`50 min`, `30 min`); a workout of 10 minutes or less has a single
- * window and no switch.
+ * current workout (operator report 2026-12-20 on v0.1.5: "Der Button fuer das
+ * ganze Workout muss den Text 'Full workout' tragen, NICHT die Dauer ('90 min'
+ * ist irritierend)"): the rolling option prints the 10-minute window, the
+ * other option is the word `Full workout` — never a duration, which read like
+ * a second window length. A workout of 10 minutes or less has a single window
+ * and no switch.
  */
 export function liveGraphWindowOptions(totalMs: number | null | undefined): LiveWindowOptions {
   const totalS = Math.max(1, Math.round((finiteOrNull(totalMs) ?? 0) / 1000));
   return {
-    rollingLabel: windowLabel(rollingWindowS(totalMs)),
-    wholeLabel: windowLabel(totalS),
+    rollingLabel: t("screens.workout.wide.window10"),
+    wholeLabel: t("screens.workout.wide.windowWhole"),
     canWindow: totalS > ROLLING_WINDOW_S
   };
 }
 
 /**
  * The visible x-range of the plot in seconds (LIVE-02).
- *   - `10min`: the rolling window ending at the newest sample — `27:30 – 37:30`
- *     on a ride at 37:30 (live-02-window.md); before the window is full the
- *     axis holds the fixed span from 0:00 so it never grows from empty. The
- *     span is min(10 min, workout) — derived from the current workout.
+ *   - `10min`: the COMING 10 minutes — "now" sits at the left edge and the next
+ *     ten minutes of the plan fill the plot to the right (operator report
+ *     2026-12-20 on v0.1.5: "Die 10-Minuten-Ansicht folgt der Zeit nicht — sie
+ *     zeigt die bereits absolvierten Minuten"). The span is min(10 min,
+ *     workout) — derived from the current workout — and it is not clamped to
+ *     the plan end, so the scale stays put through the last minutes of the
+ *     ride instead of rescaling on every poll.
  *   - `whole`: 0:00 to the plan's end (or now, if the ride ran past it).
  */
 export function liveGraphRange(time: {
@@ -375,11 +376,7 @@ export function liveGraphRange(time: {
   const totalS = Math.max(1, (finiteOrNull(time.totalMs) ?? 0) / 1000);
   const elapsedS = Math.max(0, (finiteOrNull(time.elapsedMs) ?? 0) / 1000);
   if (time.mode === "10min") {
-    const windowS = rollingWindowS(time.totalMs);
-    if (elapsedS >= windowS) {
-      return { minS: elapsedS - windowS, maxS: elapsedS };
-    }
-    return { minS: 0, maxS: windowS };
+    return { minS: elapsedS, maxS: elapsedS + rollingWindowS(time.totalMs) };
   }
   return { minS: 0, maxS: Math.max(totalS, elapsedS) };
 }
@@ -398,22 +395,6 @@ export function playheadPercent(
   const elapsedS = elapsed / 1000;
   if (elapsedS < range.minS || elapsedS > range.maxS) return null;
   return ((elapsedS - range.minS) / (range.maxS - range.minS)) * 100;
-}
-
-/** The window span line of the chart panel: `WHOLE RIDE · 0:00 – 50:00`. */
-export function liveGraphSpanText(time: {
-  readonly mode: GraphWindowMode;
-  readonly elapsedMs: number;
-  readonly totalMs: number;
-}): string {
-  const range = liveGraphRange(time);
-  const prefix =
-    time.mode === "10min" ? t("screens.workout.wide.span10") : t("screens.workout.wide.spanWhole");
-  return (
-    `${prefix}${t("screens.workout.wide.spanDot")}` +
-    `${formatDuration(range.minS * 1000)}${t("screens.workout.wide.spanDash")}` +
-    `${formatDuration(range.maxS * 1000)}`
-  );
 }
 
 /** The right axis: the observed heart-rate range of the visible samples. */
@@ -936,9 +917,9 @@ export class RideGraph extends SbElement {
       this.removeAttribute("data-mode");
       this.removeAttribute("data-window");
     } else {
-      // The selector's two windows come from the current workout: the whole-ride
-      // option prints its length and a workout inside the rolling window has no
-      // switch at all (2026-12-19).
+      // The selector's two windows are the rolling 10 minutes and the full
+      // workout (`Full workout`, never a duration — operator report
+      // 2026-12-20); a workout inside the rolling window has no switch at all.
       const windows = liveGraphWindowOptions(this.#totalMs);
       const mode: GraphWindowMode = windows.canWindow ? this.#mode : "whole";
       this.setAttribute("data-rail", this.#railState);
@@ -1003,9 +984,9 @@ export class RideGraph extends SbElement {
           height
         );
 
-    // The visible x-range moves with every sample (the 10-minute window ends at
-    // the newest sample), so the scale reads the current range on each redraw
-    // instead of freezing the range of the creation call.
+    // The visible x-range moves with every poll (the 10-minute window starts at
+    // "now" and slides with it), so the scale reads the current range on each
+    // redraw instead of freezing the range of the creation call.
     this.#range = scene.range;
     const options = scene.options;
     if (options.scales !== undefined && options.scales.x !== undefined) {
@@ -1139,7 +1120,13 @@ export class RideGraph extends SbElement {
     let requested: GraphWindowMode | null = null;
     if (parts.btn10.contains(target)) requested = "10min";
     else if (parts.btnWhole.contains(target)) requested = "whole";
-    if (requested === null || requested === this.#mode) return;
+    if (requested === null) return;
+    // The screen owns the mode (the element is stateless): every press asks
+    // for its window, even when the element's own copy already reads that
+    // mode — a duplicated guard here swallowed the press whenever the two
+    // copies drifted apart (the screen forces `whole` for a workout inside
+    // the rolling window), so the switch looked dead. The screen answers
+    // `window` and ignores a request that matches its current window.
     this.emit("sb-action", { name: RIDE_GRAPH_ACTION, mode: requested });
   };
 }
