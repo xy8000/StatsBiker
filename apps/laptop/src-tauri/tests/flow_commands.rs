@@ -724,6 +724,97 @@ fn sim_is_refused_when_the_trainer_has_no_simulation_control() {
 }
 
 #[test]
+fn the_mid_workout_switch_to_sim_works_without_a_trainer_or_control_channel() {
+    // Operator report 2026-12-20: an active ERG workout could not be switched
+    // to SIM without a trainer — "disconnected no trainer connected". With no
+    // device paired the ride records only, so there is nothing to release.
+    let (_dir, shell, _clock) = world("mode-no-trainer", SLOW_TICK);
+    assert!(
+        shell.home_state().expect("home reads").devices.is_empty(),
+        "harness check: no trainer is paired"
+    );
+    shell
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose");
+    let running = shell.go(None).expect("GO starts the record-only ride");
+    assert_eq!(running.state, "running");
+    assert_eq!(running.control_mode, "erg", "the carried start mode");
+    assert!(!running.enforcing, "no device: nothing is enforced");
+
+    // ERG → SIM succeeds and the snapshot is SIM with nothing enforced.
+    let sim = shell
+        .set_control_mode("sim")
+        .expect("the switch to SIM works with no trainer");
+    assert_eq!(sim.state, "running");
+    assert_eq!(sim.control_mode, "sim");
+    assert!(!sim.enforcing);
+    assert_eq!(sim.setpoint, "idle");
+    assert_eq!(sim.written_target_w, None);
+    assert_eq!(
+        sim.target_w, running.target_w,
+        "the target stays as reference"
+    );
+    assert_eq!(shell.session_state().control_mode, "sim");
+    assert_eq!(shell.session_state().state, "running");
+
+    // SIM → ERG without a control channel is still refused (§8.8 rule 5).
+    let refused = shell
+        .set_control_mode("erg")
+        .expect_err("no control channel, no ERG");
+    assert!(!refused.retryable);
+    assert!(
+        refused.message.contains("no device connected"),
+        "the refusal names the missing control channel: {}",
+        refused.message
+    );
+    assert_eq!(shell.session_state().control_mode, "sim");
+    let _ = shell.finish_ride();
+    shell.shutdown();
+}
+
+#[test]
+fn a_read_only_trainer_switches_to_sim_without_a_release_write() {
+    // DEV-01: a trainer without Control Point has no control channel, so the
+    // carried ERG ride enforces nothing and ERG → SIM needs no release.
+    let dir = DataDir::new("mode-read-only");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let runtime = runtime_with_trainer(&dir, Arc::clone(&clock), SimTrainer::read_only());
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+    let paired = shell
+        .pair_trainer(50)
+        .expect("the read-only simulator still pairs");
+    assert!(!paired.control);
+    shell
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose");
+    let running = shell.go(None).expect("GO starts the record-only ride");
+    assert_eq!(running.control_mode, "erg");
+    assert!(!running.enforcing);
+
+    let sim = shell
+        .set_control_mode("sim")
+        .expect("the switch to SIM works on a read-only trainer");
+    assert_eq!(sim.control_mode, "sim");
+    assert!(!sim.enforcing);
+    assert_eq!(sim.setpoint, "idle");
+    assert_eq!(sim.written_target_w, None);
+
+    // Back to ERG stays refused with the labelled DEV-01 reason.
+    let refused = shell
+        .set_control_mode("erg")
+        .expect_err("a read-only trainer cannot enter ERG");
+    assert!(!refused.retryable);
+    assert!(
+        refused.message.contains("Control Point"),
+        "the refusal names the missing characteristic: {}",
+        refused.message
+    );
+    assert_eq!(shell.session_state().control_mode, "sim");
+    let _ = shell.finish_ride();
+    shell.shutdown();
+}
+
+#[test]
 fn a_tick_clears_the_resume_lead_in() {
     let (_dir, shell, clock) = world("lead-in", SLOW_TICK);
     shell.pair_trainer(50).expect("the simulator pairs");
@@ -1856,6 +1947,46 @@ fn the_session_snapshot_dto_reflects_the_device_state_per_device() {
     assert_eq!(ticked.devices[0].state, "reconnecting");
     assert!(!ticked.devices[0].ready);
 
+    shell.shutdown();
+}
+
+/// WKT-18, DEV-07: the trainer link drops mid ERG ride and the adapter has
+/// lost the link — the switch to SIM still succeeds (nothing on a trainer
+/// holds a setpoint) and stays SIM while the reconnect ladder runs.
+#[test]
+fn the_switch_to_sim_works_while_the_trainer_link_is_lost() {
+    let dir = DataDir::new("mode-link-lost");
+    let clock = Arc::new(ManualClock::new(EPOCH_MS));
+    let trainer = SimTrainer::new().with_faults([Fault::Drop]);
+    let runtime = runtime_with_trainer(&dir, Arc::clone(&clock), trainer);
+    let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
+
+    shell.pair_trainer(50).expect("the simulator pairs");
+    shell
+        .choose_workout("starter-vo2max-30-15")
+        .expect("choose");
+    let running = shell.go(None).expect("GO starts the ERG ride");
+    assert_eq!(running.control_mode, "erg");
+    assert!(running.enforcing);
+
+    // The first poll hits the scripted drop: the link is lost and the device
+    // is reconnecting, the ride keeps its ERG mode and its clock.
+    clock.advance_ms(1_000);
+    let ticked = shell.tick().expect("the tick publishes the snapshot");
+    assert_eq!(ticked.state, "running");
+    assert_eq!(ticked.devices[0].state, "reconnecting");
+    assert_eq!(ticked.control_mode, "erg");
+
+    // ERG → SIM with the link gone: no trainer link to release, so the switch
+    // succeeds and nothing is enforced.
+    let sim = shell
+        .set_control_mode("sim")
+        .expect("the switch to SIM works while the link is lost");
+    assert_eq!(sim.control_mode, "sim");
+    assert!(!sim.enforcing);
+    assert_eq!(sim.setpoint, "idle");
+    assert_eq!(sim.written_target_w, None);
+    assert_eq!(shell.session_state().control_mode, "sim");
     shell.shutdown();
 }
 

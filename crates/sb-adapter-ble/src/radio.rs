@@ -470,6 +470,9 @@ mod fake {
         writes: Vec<FakeWrite>,
         events: VecDeque<RadioEvent>,
         adapters: usize,
+        /// The error the next radio write returns instead of succeeding
+        /// (`fail_next_write`): a write the device did not take.
+        write_error: Option<PortError>,
     }
 
     impl FakeState {
@@ -530,6 +533,12 @@ mod fake {
         /// Every write the radio was asked to perform, in call order.
         pub fn writes(&self) -> Vec<FakeWrite> {
             self.state.lock().expect("fake radio").writes.clone()
+        }
+
+        /// Script the next write (with response) to fail with `error` without
+        /// being recorded — a connected trainer that did not take the write.
+        pub fn fail_next_write(&self, error: PortError) {
+            self.state.lock().expect("fake radio").write_error = Some(error);
         }
 
         /// How many times `connect` succeeded for `device`.
@@ -599,6 +608,7 @@ mod fake {
                     writes: Vec::new(),
                     events: VecDeque::new(),
                     adapters: 1,
+                    write_error: None,
                 })),
             }
         }
@@ -937,6 +947,9 @@ mod fake {
                 return ready(Err(PortError::Disconnected(format!(
                     "{device} not connected"
                 ))));
+            }
+            if let Some(error) = state.write_error.take() {
+                return ready(Err(error));
             }
             state.writes.push(FakeWrite {
                 device: device.to_string(),

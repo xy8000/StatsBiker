@@ -323,6 +323,13 @@ impl SimTrainer {
         self.trainer_connected || self.sensors.iter().any(|sensor| sensor.connected)
     }
 
+    /// Whether a trainer link is actually there: a ready port with the
+    /// trainer connected. A dropped link (`Fault::Drop`, `PermissionLoss`)
+    /// leaves the port `Lost`, so the link counts as absent.
+    fn trainer_link_ready(&self) -> bool {
+        self.state == DeviceState::Ready && self.trainer_connected
+    }
+
     /// The labelled DEV-01 refusal of a control write on a read-only trainer.
     fn read_only_error(&self) -> PortError {
         PortError::Unsupported(
@@ -451,7 +458,15 @@ impl TrainerPort for SimTrainer {
     }
 
     fn release(&mut self) -> Result<(), PortError> {
-        self.require_trainer()?;
+        // Release is idempotent where there is nothing to release (WKT-18,
+        // DEV-08): with no trainer link — never connected, a sensor-only
+        // session, disconnected or a lost link — the call succeeds without a
+        // write, so the ERG → SIM switch works while the trainer is away.
+        // A linked trainer still answers: a read-only one refuses with its
+        // labelled reason (DEV-01).
+        if !self.trainer_link_ready() {
+            return Ok(());
+        }
         if !self.capabilities.control {
             return Err(self.read_only_error());
         }
@@ -965,5 +980,55 @@ mod tests {
             tick.source,
             SourceId::new(DeviceId::new("sim-hr"), Metric::HeartRate)
         );
+    }
+
+    #[test]
+    fn release_with_no_trainer_link_is_a_no_op_never_a_disconnected_error() {
+        // Never connected: nothing holds a setpoint to release (WKT-18).
+        let mut sim = SimTrainer::new();
+        sim.release().expect("release with no trainer is a no-op");
+        assert_eq!(sim.target(), None);
+
+        // Disconnected: the link is closed, so release still succeeds.
+        connected(&mut sim);
+        sim.set_target(watt(200)).unwrap();
+        sim.disconnect().unwrap();
+        sim.release().expect("release after disconnect is a no-op");
+
+        // A dropped link: the port is Lost and the trainer answers nothing,
+        // yet releasing what is already gone must not fail the mode switch.
+        let mut dropped = SimTrainer::new().with_faults([Fault::Drop]);
+        connected(&mut dropped);
+        dropped.set_target(watt(200)).unwrap();
+        assert!(matches!(
+            dropped.poll_sample(Duration::ZERO),
+            Err(PortError::Disconnected(_))
+        ));
+        assert_eq!(dropped.state(), DeviceState::Lost);
+        dropped
+            .release()
+            .expect("release on a lost link is a no-op");
+
+        // A sensor-only session holds no trainer link either.
+        let mut sensor_only =
+            SimTrainer::new().with_sensor("sim-hr", SimSensorKind::HeartRate { bpm: 150 });
+        sensor_only.scan(Duration::ZERO).unwrap();
+        sensor_only
+            .connect(&DeviceId::new("sim-hr"))
+            .expect("sensor connects");
+        sensor_only
+            .release()
+            .expect("release with only a sensor connected is a no-op");
+        assert!(matches!(
+            sensor_only.set_target(watt(200)),
+            Err(PortError::Disconnected(_))
+        ));
+
+        // A linked controllable trainer still takes the release write.
+        let mut linked = SimTrainer::new();
+        connected(&mut linked);
+        linked.set_target(watt(180)).unwrap();
+        linked.release().expect("the linked trainer releases");
+        assert_eq!(linked.target(), None);
     }
 }

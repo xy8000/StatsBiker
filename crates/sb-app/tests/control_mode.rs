@@ -14,13 +14,16 @@
 //!   follows — the switch itself is never retried as a mode change;
 //! * an ERG → SIM release that the trainer refuses leaves the ride in ERG and
 //!   records nothing;
+//! * ERG → SIM needs a control channel: with no device or a read-only trainer
+//!   there is nothing to release, so the switch sends no write and the ride
+//!   enters SIM (and the counter-direction still refuses ERG);
 //! * a trainer without simulation control refuses SIM with the reason and
 //!   stays in ERG, the notice `Sim` slot included; a read-only trainer cannot
 //!   enter ERG at all (§8.8 rule 5).
 
 use sb_app::{
-    AppError, SIM_UNSUPPORTED_REASON, SessionHost, SessionPorts, SessionSettings, SessionSnapshot,
-    WorkoutLibrary,
+    AppError, MissingCharacteristic, NO_DEVICE_REASON, SIM_UNSUPPORTED_REASON, SessionHost,
+    SessionPorts, SessionSettings, SessionSnapshot, WorkoutLibrary,
 };
 use sb_domain::{
     ControlMode, Fault, InterventionKind, PauseEvent, Segment, SegmentKind, SetpointState,
@@ -709,4 +712,102 @@ fn a_paused_sim_to_erg_refusal_writes_no_hold_and_resume_restores_the_full_targe
     let running = snapshot(&mut host, &mut trainer, &mut log, &clock);
     assert_eq!(running.control_mode, ControlMode::Erg);
     assert!(!running.paused);
+}
+
+#[test]
+fn an_erg_ride_without_a_device_switches_to_sim_with_no_release_write() {
+    // DEV-05: no device connected — GO opens a record-only ERG ride and the
+    // carried mode is ERG. Operator report 2026-12-20: the mid-workout switch
+    // to SIM failed with "no trainer connected".
+    let mut host = host_with(steady_template(), SessionSettings::default()).with_no_device();
+    let mut trainer = fake_trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    host.choose("test-control-steady").unwrap();
+    let running = with_ports(&mut trainer, &mut log, &clock, |ports| host.go(ports)).unwrap();
+    let ride = running.ride_id.clone().unwrap();
+    assert_eq!(running.control_mode, ControlMode::Erg);
+    assert!(!running.enforcing, "no device: the ride records only");
+    assert!(trainer.writes.is_empty(), "no setpoint reached a trainer");
+
+    // ERG → SIM with no control channel: nothing to release, the switch is a
+    // pure mode change and sends no write at all.
+    let sim = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Sim).unwrap();
+    assert_eq!(sim.control_mode, ControlMode::Sim);
+    assert!(!sim.enforcing);
+    assert_eq!(sim.setpoint, SetpointState::Idle);
+    assert_eq!(sim.written_target_w, None);
+    assert_eq!(
+        sim.target_w,
+        Some(watts(200)),
+        "the target stays the displayed reference"
+    );
+    assert_eq!(
+        trainer.releases, 0,
+        "there is no control channel to release"
+    );
+    assert!(trainer.writes.is_empty());
+    assert_eq!(mode_switches(&log, &ride), vec![ControlMode::Sim]);
+
+    // The counter-direction still refuses: without a control channel there is
+    // no ERG (§8.8 rule 5, DEV-05).
+    let refused = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg).unwrap_err();
+    assert_eq!(
+        refused,
+        AppError::Port(PortError::Unsupported(NO_DEVICE_REASON))
+    );
+    assert_eq!(
+        snapshot(&mut host, &mut trainer, &mut log, &clock).control_mode,
+        ControlMode::Sim,
+        "the refused counter-switch leaves the ride in SIM"
+    );
+}
+
+#[test]
+fn a_read_only_trainer_switches_from_erg_to_sim_without_a_release() {
+    // DEV-01: FTMS without Control Point is read-only. The carried ERG ride
+    // records only and holds no setpoint, so switching to SIM releases
+    // nothing and takes no control command (operator report 2026-12-20).
+    let read_only = FakeTrainer::read_only();
+    let mut host = host_with(steady_template(), SessionSettings::default())
+        .with_trainer_capabilities(&read_only.capabilities);
+    let mut trainer = read_only;
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    host.choose("test-control-steady").unwrap();
+    let running = with_ports(&mut trainer, &mut log, &clock, |ports| host.go(ports)).unwrap();
+    let ride = running.ride_id.clone().unwrap();
+    assert_eq!(
+        running.control_mode,
+        ControlMode::Erg,
+        "the ride started in the carried ERG"
+    );
+    assert!(!running.enforcing, "a read-only trainer enforces nothing");
+    assert_eq!(trainer.releases, 0);
+
+    let sim = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Sim).unwrap();
+    assert_eq!(sim.control_mode, ControlMode::Sim);
+    assert!(!sim.enforcing);
+    assert_eq!(sim.setpoint, SetpointState::Idle);
+    assert_eq!(sim.written_target_w, None);
+    assert_eq!(
+        trainer.releases, 0,
+        "a read-only trainer takes no control command"
+    );
+    assert!(trainer.writes.is_empty());
+    assert_eq!(mode_switches(&log, &ride), vec![ControlMode::Sim]);
+
+    // Back to ERG stays refused with the labelled DEV-01 reason.
+    let refused = switch(&mut host, &mut trainer, &mut log, &clock, ControlMode::Erg).unwrap_err();
+    assert_eq!(
+        refused,
+        AppError::Port(PortError::Unsupported(
+            MissingCharacteristic::ControlPoint.reason()
+        ))
+    );
+    assert_eq!(
+        snapshot(&mut host, &mut trainer, &mut log, &clock).control_mode,
+        ControlMode::Sim
+    );
+    assert_eq!(trainer.releases, 0, "the refused switch sent no write");
 }

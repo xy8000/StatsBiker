@@ -1378,15 +1378,18 @@ impl Shell {
         self.update_ride(|host, ports| host.set_control_mode(ports, requested))
     }
 
-    /// §8.8 rule 5: a trainer that does not expose the simulation control
-    /// refuses SIM. A shell with no paired trainer leaves the refusal to the
-    /// host's state check (`Idle` refuses the switch anyway).
+    /// §8.8 rule 5: a controllable trainer that does not expose the
+    /// simulation control refuses SIM. A shell with no paired trainer
+    /// (DEV-05) or a read-only one (DEV-01, no Control Point) has no control
+    /// channel at all: nothing is enforced and nothing is written on the
+    /// switch, so SIM is allowed and the use case performs the switch as a
+    /// pure mode change without a release write.
     fn supports_sim(&self) -> bool {
         let inner = self.lock();
         inner
             .paired
             .as_ref()
-            .is_none_or(|paired| paired.capabilities.simulation)
+            .is_none_or(|paired| !paired.capabilities.control || paired.capabilities.simulation)
     }
 
     /// `set_ftp` (WKT-16, NFR-33, BE-26): confirm a new base FTP at any point
