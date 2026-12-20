@@ -44,10 +44,10 @@ import sessionStateTonesFixture from "../../tests/fixtures/session-state-tones.j
 import setRepeatsFixture from "../../tests/fixtures/set-repeats.json";
 import summaryFixture from "../../tests/fixtures/summary.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
-import type { ErrorDto, RetentionPolicyDto, SessionStateDto, Transport } from "../ipc";
+import type { ErrorDto, GoControlMode, RetentionPolicyDto, SessionStateDto, Transport } from "../ipc";
 
 /** The fixture sets a `?fixture=` value may name. */
-export const FIXTURE_SETS = ["default", "notice", "standing", "paused", "resuming", "tones", "free", "dense"] as const;
+export const FIXTURE_SETS = ["default", "notice", "standing", "paused", "resuming", "tones", "free", "dense", "no-device"] as const;
 
 export type FixtureSetName = (typeof FIXTURE_SETS)[number];
 
@@ -156,7 +156,14 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   // with long block labels, on the last block (blockIndex 13 of 14) — the
   // laptop overview strip's label fitting and the disabled Next at the last
   // block are measured on this set (ui/e2e/live-fixes.spec.ts).
-  dense: fixtureSet(sessionStateDenseFixture)
+  dense: fixtureSet(sessionStateDenseFixture),
+  // The no-device set (operator report 2026-12-20, DEV-05): a planned workout
+  // with no trainer connected. ERG → SIM writes nothing and is allowed
+  // (release_to_sim_without_control), while SIM → ERG is refused with the
+  // core's DEV-05 "no device connected" — the direction that used to drop the
+  // shell into its error state. The harness remembers the accepted mode, so
+  // the poll agrees with the switch answer.
+  "no-device": fixtureSet(sessionStateFixture)
 };
 
 export function isFixtureSetName(value: string): value is FixtureSetName {
@@ -197,6 +204,30 @@ export function nextBlockAnswer(session: unknown): SessionStateDto {
 
 /** NTC-01: the announcement's cooldown, fixed at raise time. */
 const NOTICE_COOLDOWN_MS = 8000;
+
+/**
+ * The no-device set's DEV-05 refusal: with no trainer connected there is no
+ * control channel, so a switch back to ERG is refused with the core's own
+ * error text (the one the shell used to fail the app with).
+ */
+export const NO_DEVICE_MODE_ERROR: ErrorDto = {
+  message: "unsupported: no device connected",
+  retryable: false
+};
+
+/**
+ * The session snapshot with its control mode switched (the no-device set):
+ * ERG enforces the plan's target, SIM holds nothing — the same shape the core's
+ * `set_control_mode` answer carries.
+ */
+export function withControlMode(session: unknown, mode: GoControlMode): SessionStateDto {
+  const snapshot = structuredClone(session) as SessionStateDto;
+  snapshot.controlMode = mode;
+  snapshot.enforcing = mode === "erg";
+  snapshot.setpoint = mode === "erg" ? "applied" : "idle";
+  snapshot.writtenTargetW = mode === "erg" ? snapshot.targetW : null;
+  return snapshot;
+}
 
 /**
  * The `reopen_notice` fixture answer: the set's session snapshot with the
@@ -255,12 +286,25 @@ export function createFixtureTransport(name: string): Transport {
   // showing it. The validation refusals stay in the core's tests — the
   // harness never refuses a name, it stores what was asked for.
   let athleteName = "";
+  // The no-device set's control mode: an accepted ERG → SIM switch is
+  // remembered so the next poll agrees with the answer; SIM → ERG is refused
+  // with DEV-05 (no control channel, nothing to enforce).
+  let noDeviceMode: GoControlMode = "erg";
   const withAthleteName = (value: unknown): unknown => {
     const snapshot = structuredClone(value) as Record<string, unknown>;
     snapshot.athleteName = athleteName;
     return snapshot;
   };
   return (command, args) => {
+    if (name === "no-device" && command === "session_state") {
+      return Promise.resolve(withControlMode(table.session_state, noDeviceMode));
+    }
+    if (name === "no-device" && command === "set_control_mode") {
+      const asked: GoControlMode = args?.mode === "sim" ? "sim" : "erg";
+      if (asked === "erg") return Promise.reject({ ...NO_DEVICE_MODE_ERROR });
+      noDeviceMode = "sim";
+      return Promise.resolve(withControlMode(table.session_state, noDeviceMode));
+    }
     if (
       command === "athlete_settings" ||
       command === "save_max_hr" ||

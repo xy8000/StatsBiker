@@ -628,6 +628,19 @@ export const strings = {
         stay: "Keep riding",
         end: "End ride"
       },
+      // The refused mid-workout mode switch (operator report 2026-12-20): the
+      // switch falls back to the mode the DTO reports and names the cause in
+      // the reserved notice box (phone status row / laptop rail) instead of
+      // dropping the shell into its error state. `label` is the headline; the
+      // three named causes are the device refusals the core's DEV-05, DEV-01
+      // and §8.8 rule 5 raise; any other failure quotes the core's own reason.
+      modeError: {
+        label: "Mode not changed",
+        noDevice: "Trainer not connected",
+        readOnly: "Trainer is read-only",
+        simUnsupported: "Trainer does not support SIM",
+        unknown: "The switch was refused"
+      },
       // The wide L03 Ride composition (UI-20; LIVE-02, LIVE-03, NTC-02): the
       // laptop power cell label, the chart panel's accessible label (the
       // visible overline is gone since v0.1.6) and the vertical power-axis

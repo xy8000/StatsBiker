@@ -56,6 +56,7 @@ import {
   liveToleranceW,
   metricLabel,
   modeOf,
+  modeHintFor,
   nextAvailable,
   noticeCooldownMs,
   noticeCountdownSeconds,
@@ -536,6 +537,104 @@ describe("04 Workout screen — the control zone (UI-13)", () => {
     await flush();
     expect(screen.controlMode).toBe("erg");
     expect(mode.mode).toBe("erg");
+  });
+
+  it("falls back to the DTO's mode and names the cause when set_control_mode is refused (operator report 2026-12-20)", async () => {
+    const simDto: SessionStateDto = { ...fixtureDto(), controlMode: "sim", enforcing: false };
+    const screen = await renderDto(simDto);
+    const mode = screen.querySelector("sb-segmented-control") as SegmentedControl;
+    const own = listenOwn(screen);
+
+    // SIM → ERG without a trainer: the switch is optimistic until the core answers.
+    click(mode.querySelector('[data-option="erg"]'));
+    await flush();
+    expect(screen.controlMode).toBe("erg");
+    expect(own).toEqual([{ name: WORKOUT_ACTIONS.mode, mode: "erg", controlMode: "erg" }]);
+
+    // The answer is a refusal: the override falls back to the DTO's SIM and the
+    // cause sits in the reserved status row — never a navigation or a crash.
+    screen.rejectMode({ message: "unsupported: no device connected", retryable: false });
+    await flush();
+    expect(screen.controlMode).toBe("sim");
+    expect(mode.mode).toBe("sim");
+    expect(mode.getAttribute("mode")).toBe("sim");
+    expect(screen.modeHint).toEqual({
+      tone: "warning",
+      label: t("screens.workout.modeError.label"),
+      cause: t("screens.workout.modeError.noDevice")
+    });
+
+    const row = standingRowOf(screen);
+    expect(row).not.toBeNull();
+    expect(row?.parentElement).toBe(
+      screen.querySelector(".sb-screen-workout__gauge-region") as HTMLElement
+    );
+    expect(row?.tone).toBe("warning");
+    expect(row?.label).toBe(t("screens.workout.modeError.label"));
+    expect(row?.cause).toBe("Trainer not connected");
+    expect(row?.action).toBe(WORKOUT_ACTIONS.dismissModeHint);
+
+    // A tap on the hint dismisses it locally: no sb-action reaches the shell.
+    const ownBefore = own.length;
+    click(row?.querySelector("button") ?? null);
+    await flush();
+    expect(standingRowOf(screen)).toBeNull();
+    expect(screen.modeHint).toBeNull();
+    expect(own).toHaveLength(ownBefore);
+  });
+
+  it("keeps a real write fault an error hint (danger tone) and clears the hint on the next mode request", async () => {
+    const screen = await renderDto(fixtureDto());
+    const mode = screen.querySelector("sb-segmented-control") as SegmentedControl;
+
+    click(mode.querySelector('[data-option="sim"]'));
+    await flush();
+    screen.rejectMode({ message: "timed out after 2000 ms", retryable: true });
+    await flush();
+
+    expect(screen.controlMode).toBe("erg");
+    const row = standingRowOf(screen);
+    expect(row?.tone).toBe("danger");
+    expect(row?.label).toBe(t("screens.workout.modeError.label"));
+    expect(row?.cause).toBe("timed out after 2000 ms");
+
+    // The next attempt clears the old hint at once; a core mode change does too.
+    click(mode.querySelector('[data-option="sim"]'));
+    await flush();
+    expect(standingRowOf(screen)).toBeNull();
+    screen.rejectMode({ message: "timed out after 2000 ms", retryable: true });
+    await flush();
+    expect(standingRowOf(screen)).not.toBeNull();
+    screen.dto = { ...fixtureDto(), controlMode: "sim", enforcing: false };
+    await flush();
+    expect(standingRowOf(screen)).toBeNull();
+    expect(screen.modeHint).toBeNull();
+  });
+
+  it("keeps the standing core notice ahead of a refused-mode hint", async () => {
+    const stale = notice({
+      id: "n-stale",
+      title: "Stale · 18 s",
+      body: "last sample 18 s ago",
+      standing: true,
+      state: "acknowledged",
+      actionability: "recoverable",
+      actions: null,
+      raisedAtMs: 2_240_000,
+      clearsAtMs: 2_248_000
+    });
+    const screen = await renderDto(withNotices([stale], 2_250_000));
+    screen.rejectMode({ message: "unsupported: no device connected", retryable: false });
+    await flush();
+
+    const row = standingRowOf(screen);
+    expect(row?.label).toBe("Stale · 18 s");
+    expect(row?.action).toBe(WORKOUT_ACTIONS.reopen);
+
+    // When the core condition resolves the local hint comes back.
+    screen.dto = withNotices([{ ...stale, state: "resolved", standing: false }], 2_250_000);
+    await flush();
+    expect(standingRowOf(screen)?.label).toBe(t("screens.workout.modeError.label"));
   });
 
   it("shows the target readout beside the stepper and the ScaleStepper on the ride's scale", async () => {
@@ -1587,6 +1686,53 @@ describe("04 Workout screen — helpers", () => {
     expect(targetReadoutW(null)).toBeNull();
   });
 
+  it("maps a refused mode switch's ErrorDto to the hint's tone, headline and cause", () => {
+    const label = t("screens.workout.modeError.label");
+    expect(modeHintFor({ message: "unsupported: no device connected", retryable: false })).toEqual({
+      tone: "warning",
+      label,
+      cause: t("screens.workout.modeError.noDevice")
+    });
+    expect(modeHintFor({ message: "unsupported: trainer is read-only" })).toEqual({
+      tone: "warning",
+      label,
+      cause: t("screens.workout.modeError.readOnly")
+    });
+    // DEV-01 names the missing characteristic in the message.
+    expect(modeHintFor({ message: "unsupported: FTMS Control Point missing" })).toEqual({
+      tone: "warning",
+      label,
+      cause: t("screens.workout.modeError.readOnly")
+    });
+    expect(
+      modeHintFor({
+        message:
+          "unsupported: the trainer does not expose simulation control (SIM); staying in ERG"
+      })
+    ).toEqual({
+      tone: "warning",
+      label,
+      cause: t("screens.workout.modeError.simUnsupported")
+    });
+    // A real write fault with a connected trainer stays an error (danger tone)
+    // and quotes the core's own reason.
+    expect(modeHintFor({ message: "timed out after 2000 ms", retryable: true })).toEqual({
+      tone: "danger",
+      label,
+      cause: "timed out after 2000 ms"
+    });
+    expect(modeHintFor({ message: "" })).toEqual({
+      tone: "danger",
+      label,
+      cause: t("screens.workout.modeError.unknown")
+    });
+    expect(modeHintFor(null)).toEqual({
+      tone: "danger",
+      label,
+      cause: t("screens.workout.modeError.unknown")
+    });
+  });
+
   it("derives the mode from the DTO's controlMode word, falling back to enforcing", () => {
     expect(modeOf(fixtureDto())).toBe("erg");
     expect(modeOf({ ...fixtureDto(), controlMode: "sim", enforcing: false })).toBe("sim");
@@ -2179,6 +2325,38 @@ describe("04 Workout screen — wide L03 Ride (UI-20)", () => {
     const row = screen.querySelector(".sb-screen-workout__rail-notice");
     expect(row?.querySelector(".sb-notice__label")?.textContent).toBe("ERG target not taken");
     expect(row?.querySelector(".sb-notice__cause")?.textContent).toBe("Power did not follow.");
+  });
+
+  it("shows a refused mode switch in the reserved rail like a standing notice, with no dialog", async () => {
+    const screen = await renderWideScreen({ ...fixtureDto(), controlMode: "sim", enforcing: false });
+    const mode = screen.querySelector("sb-segmented-control") as SegmentedControl;
+
+    click(mode.querySelector('[data-option="erg"]'));
+    await flush();
+    expect(mode.mode).toBe("erg");
+    screen.rejectMode({ message: "unsupported: no device connected", retryable: false });
+    await flush();
+
+    // The optimistic switch fell back to SIM; the rail names the cause with no
+    // action slots and no dialog (NTC-02: no dialog on the laptop).
+    expect(mode.mode).toBe("sim");
+    const row = screen.querySelector<HTMLElement>(".sb-screen-workout__rail-notice");
+    expect(row?.hidden).toBe(false);
+    expect(row?.getAttribute("data-tone")).toBe("warning");
+    expect(row?.querySelector(".sb-notice__label")?.textContent).toBe(
+      t("screens.workout.modeError.label")
+    );
+    expect(row?.querySelector(".sb-notice__cause")?.textContent).toBe("Trainer not connected");
+    expect(wideGraph(screen).getAttribute("data-rail")).toBe("recoverable");
+    expect(screen.querySelector<HTMLElement>(".sb-screen-workout__rail-pause")?.hidden).toBe(true);
+    expect(screen.querySelector<HTMLElement>(".sb-screen-workout__rail-sim")?.hidden).toBe(true);
+    expect(screen.querySelector("sb-notice-dialog")).toBeNull();
+
+    // A tap on the rail row dismisses the local hint; the band stays empty.
+    click(row?.querySelector("button") ?? null);
+    await flush();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-workout__rail-notice")?.hidden).toBe(true);
+    expect(wideGraph(screen).getAttribute("data-rail")).toBe("empty");
   });
 
   it("switches the chart between the 10-minute window and the whole workout", async () => {
