@@ -99,6 +99,7 @@ describe("RideTopbar rendering", () => {
     const el = create({ name: "Sweet Spot 3 × 10", exitLabel: "Leave the ride" });
     await flush();
     expect(el.getAttribute("name")).toBe("Sweet Spot 3 × 10");
+    expect(el.exitLabel).toBe("Leave the ride");
     expect(el.querySelector(".sb-ride-topbar__exit")?.getAttribute("aria-label")).toBe("Leave the ride");
 
     el.name = "";
@@ -147,6 +148,7 @@ describe("RideTopbar rendering", () => {
     // An empty exit name falls back to the default `exit` action.
     el.exitName = "leaveRide";
     expect(el.getAttribute("exit-name")).toBe("leaveRide");
+    expect(el.exitName).toBe("leaveRide");
     el.exitName = "";
     await flush();
     expect(el.hasAttribute("exit-name")).toBe(false);

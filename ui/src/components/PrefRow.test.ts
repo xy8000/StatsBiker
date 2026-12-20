@@ -62,6 +62,14 @@ describe("PrefRow rendering", () => {
     );
   });
 
+  it("exposes the rendered strings through its display getters", async () => {
+    const el = create(prefRowFixture);
+    await flush();
+
+    expect(el.displayLabel).toBe(prefRowFixture.label);
+    expect(el.displayValue).toBe(prefRowFixture.value);
+  });
+
   it("reflects props into attributes and attributes back into props", async () => {
     const el = create(prefRowFixture);
     await flush();

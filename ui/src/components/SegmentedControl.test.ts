@@ -127,6 +127,8 @@ describe("SegmentedControl rendering", () => {
     expect(el.getAttribute("action")).toBe("mode");
     expect(option(el, "erg").textContent).toBe("Ergometer");
     expect(option(el, "sim").textContent).toBe("Simulator");
+    expect(el.ergLabel).toBe("Ergometer");
+    expect(el.simLabel).toBe("Simulator");
 
     el.setAttribute("mode", "erg");
     await flush();
