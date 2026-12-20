@@ -8,7 +8,7 @@
 // The viewport width is set through window.innerWidth (happy-dom's matchMedia
 // reads it) and a resize event; no clientWidth read happens in the shell.
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   WIDE_FULL_BLEED_ROUTES,
   WIDE_MEDIA_QUERY,
@@ -58,10 +58,11 @@ afterEach(() => {
   document.body.replaceChildren();
   setTransport(null);
   setViewportWidth(1024);
+  vi.useRealTimers();
 });
 
 describe("wide shell composition (UI-18)", () => {
-  it("declares the eight routes as the wide routes at the 1200 px query", () => {
+  it("declares the nine routes as the wide routes at the 1200 px query", () => {
     expect(WIDE_MEDIA_QUERY).toBe("(min-width: 1200px)");
     expect([...WIDE_ROUTES]).toEqual([
       "home",
@@ -71,7 +72,8 @@ describe("wide shell composition (UI-18)", () => {
       "summary",
       "history",
       "settings",
-      "rideStart"
+      "rideStart",
+      "freeRideStart"
     ]);
     // L03 Ride is full bleed: no nav rail, no ScreenHeader (UI-20).
     expect([...WIDE_FULL_BLEED_ROUTES]).toEqual(["workout"]);
@@ -353,6 +355,67 @@ describe("wide shell composition (UI-18)", () => {
     await flush();
     expect(shell.route).toBe("choose");
     expect(shell.querySelector("sb-laptop-shell sb-screen-choose-workout")).not.toBeNull();
+  });
+
+  it("shows the free-ride step inside the LaptopShell with a back chevron and launches the ride after 5 s", async () => {
+    vi.useFakeTimers();
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default", route: "rideStart" });
+    await flush();
+    expect(shell.querySelector("sb-laptop-shell sb-screen-ride-start")).not.toBeNull();
+
+    click(shell.querySelector(".sb-screen-ride-start__actions > sb-button-secondary"));
+    await flush();
+    await flush();
+    expect(shell.route).toBe("freeRideStart");
+    const step = shell.querySelector("sb-laptop-shell sb-screen-free-ride-start");
+    expect(step).not.toBeNull();
+    expect(step?.getAttribute("data-layout")).toBe("wide");
+    // The wide header is the LaptopShell's ScreenHeader (`Free ride`) with the
+    // back chevron, the Ride rail item stays active, and the phone header is
+    // not attached.
+    expect(shell.querySelector("sb-laptop-shell sb-screen-header h1")?.textContent).toBe("Free ride");
+    expect(
+      shell.querySelector("sb-laptop-shell sb-screen-header .sb-screen-header__back")
+    ).not.toBeNull();
+    expect(
+      shell.querySelector(".sb-nav-rail__button[data-item='ride']")?.getAttribute("aria-current")
+    ).toBe("page");
+    expect(shell.querySelector("sb-screen-free-ride-start sb-screen-header-phone")).toBeNull();
+    // Still no ride: the step waits for Start.
+    expect(shell.querySelector("sb-screen-workout")).toBeNull();
+
+    click(shell.querySelector("sb-screen-free-ride-start sb-button-primary"));
+    await flush();
+    await vi.advanceTimersByTimeAsync(5000);
+    await flush();
+    await flush();
+    await flush();
+    expect(shell.route).toBe("workout");
+    // L03 Ride is full bleed (UI-20): no LaptopShell around it.
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+    expect(shell.querySelector("sb-laptop-shell")).toBeNull();
+
+    // Leaving the step with the wide back chevron cancels a running countdown.
+    shell.remove();
+    await flush();
+    const again = createShell({ fixture: "default", route: "rideStart" });
+    await flush();
+    click(again.querySelector(".sb-screen-ride-start__actions > sb-button-secondary"));
+    await flush();
+    click(again.querySelector("sb-screen-free-ride-start sb-button-primary"));
+    await flush();
+    await vi.advanceTimersByTimeAsync(1000);
+    await flush();
+    const back = again.querySelector("sb-laptop-shell sb-screen-header .sb-screen-header__back");
+    expect(back).not.toBeNull();
+    back?.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    await flush();
+    expect(again.route).toBe("rideStart");
+    await vi.advanceTimersByTimeAsync(10_000);
+    await flush();
+    expect(again.route).toBe("rideStart");
+    expect(again.querySelector("sb-screen-workout")).toBeNull();
   });
 
   it("hands the nav action of the phone bar items to the same routes and keeps the active slot", async () => {

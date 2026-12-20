@@ -403,10 +403,12 @@ export class ScreenHome extends SbElement {
         this.emit("sb-action", { name: HOME_ACTIONS.start, route: "choose" });
         break;
       case HOME_ACTIONS.freeRide:
+        // Free ride opens the start step (v0.1.6 operator report 2026-12-20):
+        // the step's `Start` and its 5 s countdown run before `start_free_ride`
+        // — the shell never starts the ride from this tap.
         this.emit("sb-action", {
           name: HOME_ACTIONS.freeRide,
-          route: "workout",
-          freeRide: true
+          route: "freeRideStart"
         });
         break;
       case HOME_ACTIONS.openPlanned: {

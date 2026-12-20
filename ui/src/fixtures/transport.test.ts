@@ -317,6 +317,14 @@ describe("fixture transport", () => {
     expect(toned.plan?.blocks[1]?.label).toBe(plain.plan?.blocks[1]?.label);
   });
 
+  it("answers start_free_ride with the free-ride SIM session (the countdown launch)", async () => {
+    const transport = createFixtureTransport("default");
+    const session = (await transport("start_free_ride")) as SessionStateDto;
+    expect(session.state).toBe("running");
+    expect(session.live?.freeRide).toBe(true);
+    expect(session.plan).toBeNull();
+  });
+
   it("answers the BE-06 ride commands from the set (UI-22): snapshot for the ride, summary for finish", async () => {
     const transport = createFixtureTransport("default");
     const session = (await transport("session_state")) as SessionStateDto;

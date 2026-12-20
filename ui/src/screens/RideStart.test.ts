@@ -1,6 +1,7 @@
 // <sb-screen-ride-start> DOM tests (v0.1.6): the two options behind the Ride
-// nav item — `Choose workout` routes to the library, `Free ride` emits the
-// same action Home's entry does — the compact composition (phone header + tab
+// nav item — `Choose workout` routes to the library, `Free ride` opens the
+// free-ride start step (the same destination Home's entry reaches) — the
+// compact composition (phone header + tab
 // bar with the ride slot active), the wide composition (LaptopShell chrome,
 // no phone header / tab bar) and the module lifecycle.
 
@@ -96,7 +97,7 @@ describe("ride start screen (v0.1.6)", () => {
     });
   });
 
-  it("emits the free-ride action Home's entry uses", async () => {
+  it("emits the free-ride action Home's entry uses — the start step, not a start", async () => {
     const { screen, own } = mountRideStart();
     await flush();
 
@@ -106,8 +107,7 @@ describe("ride start screen (v0.1.6)", () => {
     expect(own).toHaveLength(1);
     expect(own[0]).toMatchObject({
       name: RIDE_START_ACTIONS.freeRide,
-      route: "workout",
-      freeRide: true,
+      route: "freeRideStart",
       target: screen
     });
   });

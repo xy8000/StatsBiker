@@ -16,7 +16,9 @@
  * (`Ride details`, operator report 2026-12-19, v0.1.3: Ride complete = Ride
  * details) — there is no separate detail route. `rideStart` (v0.1.6) is the
  * entry behind the Ride nav item when no ride is active: choose a workout or
- * start a free ride.
+ * start a free ride. `freeRideStart` (v0.1.6 operator report 2026-12-20) is
+ * the free-ride start step: one `Start` button and a visible 5 s countdown
+ * before `start_free_ride` runs.
  */
 export type RouteName =
   | "home"
@@ -26,7 +28,8 @@ export type RouteName =
   | "summary"
   | "history"
   | "settings"
-  | "rideStart";
+  | "rideStart"
+  | "freeRideStart";
 
 export interface ScreenContext {
   /** The route this screen is mounted for. */

@@ -2638,3 +2638,39 @@ cap, no `margin-inline: auto`, `minmax(0, 640px) minmax(0, 1fr)`),
 with the viewport while the list stays 640 px, no horizontal scroll, full
 profile labels neither overlap nor leave the SVG frame at a 488 px and a
 1200 px panel, no boundary elements, 25 % axis labels, hidden repeat bounds).
+
+## Bugfix v0.1.6: Free ride — Start-Button und 5-Sekunden-Countdown vor dem Start
+
+Operator report 2026-12-20 (voice message): a Free ride tap started the ride at
+once. The planned-workout GO flow stays instant.
+
+| Item | Change |
+|---|---|
+| Entry actions | `Home`'s Free ride entry and `RideStart`'s `Free ride` option both emit `route: "freeRideStart"`; the shell navigates to the new step instead of calling `start_free_ride`. `app.ts`'s `freeRide` action never starts a ride. |
+| Free-ride start step (`ui/src/screens/FreeRideStart.ts/.css`) | New route `freeRideStart` (`sb-screen-free-ride-start`): the mode line `Free ride · Manual resistance` (SIM/manual resistance, WKT-26 — the same words as the DSN-14 paused card), one primary `Start` action, and a hint line. Compact: the contract `ScreenHeaderPhone` `Free ride` with the back chevron, no tab bar (a flow step like 02 Choose workout); wide (≥ 1200 px): a `LaptopShell` route with the header/back chevron and the Ride rail item active, the body in a centred 480 px column. |
+| Countdown | `Start` runs a visible 5 s countdown in the screen: the DSN-14 resuming card's anatomy — `Starting in` caption, 44/600 figure counting 5, 4, 3, 2, 1 (metric-large, 1.0909 line box), five-segment lead-in track lighting the seconds left. `Start` is disabled while counting. |
+| Launch | The screen emits `{ name: "startFreeRide" }` on its host once, at exactly 5 000 ms (100 ms timer, `Date.now()` elapsed check — no 1 Hz tick overshoot, no 6th second). The shell answers it with `runStartFreeRide()`: `start_free_ride`, then the `workout` route with the snapshot. |
+| Abort | Leaving the step (back chevron compact or wide, unmount) kills the timer in `disconnectedCallback`; a partial countdown starts nothing. `back` returns to where the step was opened from (`#freeRideOrigin`: rideStart or Home; rideStart when no origin is known). |
+
+Recorded conflicts: the operator's "kurzer Startschritt" is a new route
+(`freeRideStart`) rather than a second step state inside `rideStart`, so both
+entries (Home and RideStart) reach the same screen and the wide shell carries
+its own header/back chevron. The free-ride step has no phone tab bar (flow step
+convention). The static fixture transport answers every poll with its planned
+`session_state`, so the browser harness proves the route/step flow but not the
+`data-ride="free"` word (covered by `app-live.test.ts` at the command
+boundary).
+
+Tests: `src/screens/FreeRideStart.test.ts` (compact/wide render, the 5 … 1
+countdown with segment lighting, launch exactly at 5 000 ms once, second-start
+guard, abort on leave/reconnect, own re-emit/malformed detail guards, module
+lifecycle), `src/app.test.ts` (nine routes, free-ride step from RideStart and
+Home, back origins and the no-origin fallback, no `start_free_ride` before
+5 000 ms, abort on back), `src/app-live.test.ts` (Home → step → countdown →
+`start_free_ride` → SIM session), `src/app-wide.test.ts` (LaptopShell step
+with back chevron, full-bleed L03 after launch, wide back aborts),
+`src/screens/RideStart.test.ts` / `src/screens/Home.test.ts` (route
+`freeRideStart`), `src/fixtures/transport.test.ts` (`start_free_ride` answers
+the free SIM session), `tests/free-ride-start-css.test.ts` and
+`e2e/routes.spec.ts` + `e2e/smoke.spec.ts` (the `?route=rideStart` flow under
+the Playwright clock, the new route at the six widths).

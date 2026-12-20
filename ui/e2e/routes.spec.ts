@@ -94,16 +94,48 @@ test("the Ride tab opens the ride-start screen — no ride starts until an optio
   expect(errors).toEqual([]);
 });
 
-test("the ride-start screen's Free ride option starts the ride", async ({ page }) => {
+test("the ride-start screen's Free ride option opens the free-ride step and starts after the 5 s countdown", async ({ page }) => {
   const errors = watchErrors(page);
+  await page.clock.install();
   await page.setViewportSize(PHONE);
   await page.goto("/?route=rideStart&fixture=default");
   const start = page.locator("sb-screen-ride-start");
   await expect(start).toBeVisible();
 
+  // Free ride no longer starts the ride: it opens the start step (v0.1.6
+  // operator report 2026-12-20) with the single primary `Start` action.
   await start.getByRole("button", { name: "Free ride" }).click();
+  const step = page.locator("sb-screen-free-ride-start");
+  await expect(step).toBeVisible();
+  await expect(step.locator("sb-screen-header-phone h1")).toHaveText("Free ride");
+  expect(await page.locator("sb-screen-workout").count()).toBe(0);
+  const startButton = step.getByRole("button", { name: "Start" });
+  await expect(startButton).toBeVisible();
+  const figure = step.locator(".sb-screen-free-ride-start__countdown-figure");
+  await expect(figure).toBeHidden();
+
+  // Start shows the visible 5, 4, 3, 2, 1 countdown.
+  await startButton.click();
+  await expect(figure).toBeVisible();
+  await expect(figure).toHaveText("5");
+  await expect(startButton).toHaveAttribute("aria-disabled", "true");
+  await page.clock.runFor(1000);
+  await expect(figure).toHaveText("4");
+  await page.clock.runFor(1000);
+  await expect(figure).toHaveText("3");
+  await page.clock.runFor(1000);
+  await expect(figure).toHaveText("2");
+  await page.clock.runFor(1000);
+  await expect(figure).toHaveText("1");
+  // 4 000 ms in: still the step, no ride yet.
+  expect(await page.locator("sb-screen-workout").count()).toBe(0);
+
+  // The fifth second launches `start_free_ride` and the workout route. (The
+  // fixture set answers every poll with its static `session_state`, so the
+  // screen's `data-ride` word is not asserted here — the route is.)
+  await page.clock.runFor(1000);
   await expect(page.locator("sb-screen-workout")).toBeVisible();
-  expect(await page.locator("sb-screen-ride-start").count()).toBe(0);
+  expect(await page.locator("sb-screen-free-ride-start").count()).toBe(0);
 
   expect(errors).toEqual([]);
 });

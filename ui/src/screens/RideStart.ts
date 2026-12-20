@@ -130,12 +130,12 @@ export class ScreenRideStart extends SbElement {
         this.emit("sb-action", { name: RIDE_START_ACTIONS.chooseWorkout, route: "choose" });
         break;
       case RIDE_START_ACTIONS.freeRide:
-        // Same action shape Home's Free ride entry emits: the shell answers it
-        // with `start_free_ride` and the workout route's running snapshot.
+        // Opens the free-ride start step (v0.1.6 operator report 2026-12-20),
+        // the same destination Home's Free ride entry reaches: one `Start`,
+        // then the visible 5 s countdown before the ride runs.
         this.emit("sb-action", {
           name: RIDE_START_ACTIONS.freeRide,
-          route: "workout",
-          freeRide: true
+          route: "freeRideStart"
         });
         break;
       default:

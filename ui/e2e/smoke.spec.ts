@@ -77,6 +77,12 @@ const ROUTES: readonly RouteCase[] = [
     screen: "sb-screen-ride-start",
     header: "sb-screen-header-phone h1",
     title: "Ride"
+  },
+  {
+    route: "freeRideStart",
+    screen: "sb-screen-free-ride-start",
+    header: "sb-screen-header-phone h1",
+    title: "Free ride"
   }
 ];
 
