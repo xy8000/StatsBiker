@@ -59,6 +59,13 @@ describe("pre-ride check screen stylesheet", () => {
     expect(css).toMatch(/\.sb-screen-pre-ride-check\[data-layout="wide"\]\s*\{[^}]*min-block-size:\s*0/);
   });
 
+  it(`${PATH} keeps the 3 + 1 missing-metric line at the 44 px target floor (UI-33)`, () => {
+    const css = stripComments(readCss(PATH));
+    expect(css).toMatch(
+      /\.sb-screen-pre-ride-check__missing-line\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
+    );
+  });
+
   it(`${PATH} carries the wide L02 columns (UI-19) without a width media query`, () => {
     const css = stripComments(readCss(PATH));
     // One 1152 column capped by the responsive R2 wide cap, 640 / 488 columns.

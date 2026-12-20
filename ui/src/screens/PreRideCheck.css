@@ -148,15 +148,26 @@
 }
 
 /* The §8.6 "3 + 1" sentence: a warning dot plus the word, never the dot alone
- * (style-guide §20 rule 3). */
+ * (style-guide §20 rule 3). A native button since UI-33 — the line opens the
+ * pair surface, so it meets the NFR-63 44 px target floor at 390. */
 .sb-screen-pre-ride-check__missing-line {
   display: flex;
   align-items: center;
   gap: var(--space-2);
+  inline-size: 100%;
+  min-block-size: var(--density-target-min);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  font-family: inherit;
+  text-align: start;
   font-size: var(--type-body-small);
   font-weight: var(--type-body-small-weight);
   line-height: var(--type-body-small-line-height);
   color: var(--color-text-secondary);
+  cursor: pointer;
   overflow-wrap: anywhere;
 }
 

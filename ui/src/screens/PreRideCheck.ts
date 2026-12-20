@@ -98,7 +98,12 @@ export const PRE_RIDE_ACTIONS = {
   retry: "retry",
   ftpDecrease: "ftpDecrease",
   ftpIncrease: "ftpIncrease",
-  cancel: "cancel"
+  cancel: "cancel",
+  // The §8.6 3 + 1 entry (UI-33): a missing-metric line opens the Pair device
+  // surface as a routed action; the shell remembers `preRide` as the pair
+  // origin and the pair surface returns here after a successful pair, where
+  // this screen re-reads `pre_ride_check` on mount.
+  openPair: "openPair"
 } as const;
 
 /**
@@ -297,6 +302,7 @@ export class ScreenPreRideCheck extends SbElement {
   constructor() {
     super();
     this.addEventListener("sb-action", this.onAction);
+    this.addEventListener("click", this.onClick);
   }
 
   /** True when the screen draws its wide L02 composition (UI-19). */
@@ -492,8 +498,12 @@ export class ScreenPreRideCheck extends SbElement {
     return item;
   }
 
-  private createMissingLine(metric: string): HTMLParagraphElement {
-    const line = document.createElement("p");
+  private createMissingLine(metric: string): HTMLButtonElement {
+    // The §8.6 3 + 1 entry: the line is a native button (tabbable, Enter /
+    // Space activate it, NFR-63 44 px floor) that opens the pair surface —
+    // `openPair` is re-emitted with the pair route on the screen host.
+    const line = document.createElement("button");
+    line.type = "button";
     line.className = "sb-screen-pre-ride-check__missing-line";
     line.setAttribute("data-metric", metric);
 
@@ -508,6 +518,17 @@ export class ScreenPreRideCheck extends SbElement {
     line.append(dot, text);
     return line;
   }
+
+  /** A missing-metric line tap opens the pair surface (one extra step, §8.6). */
+  private readonly onClick = (event: MouseEvent): void => {
+    const line = (event.target as Element).closest(".sb-screen-pre-ride-check__missing-line");
+    if (line === null) return;
+    this.emit("sb-action", {
+      name: PRE_RIDE_ACTIONS.openPair,
+      route: "pair",
+      metric: line.getAttribute("data-metric")
+    });
+  };
 
   /** Put the compact body or the wide L02 columns under the host. */
   private applyLayout(parts: PreRideParts): void {

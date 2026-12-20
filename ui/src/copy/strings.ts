@@ -1113,13 +1113,79 @@ export const strings = {
         deleteFailed: "Could not delete the old rides"
       }
     },
-    // The Pair device route (UI-32 route scaffolding, BLE plan order 10;
-    // UI-33 fills the surface: capability state, scan, nearby list and the
-    // 3 + 1 entry). The title is the frozen `10 Pair device` phone header and
-    // `DSN-01 · Add device — laptop` header word — the same in both
-    // compositions (compact ScreenHeaderPhone, wide ScreenHeader).
+    // The Pair device route (UI-33, BLE plan order 11; the route scaffolding
+    // landed with UI-32): the capability state, the scan, the nearby list and
+    // the 3 + 1 entry, from the frozen record (`10 Pair device`,
+    // `DSN-01 · Pair — scanning / nearby and role / nothing found / failed`,
+    // `DSN-01 · Add device — laptop` and the two `Pair as control` sheets).
+    // The title is the `10 Pair device` phone header and the laptop frame's
+    // header word — the same in both compositions.
     pair: {
-      title: "Add device"
+      title: "Add device",
+      // The capability state rows from `capabilities()` at mount (PLT-12;
+      // dsn-01-pair-copy §3: the pair surface names the transports per row
+      // and states `Not available on this device`, never "here").
+      sources: "Scan sources",
+      capability: {
+        ble: "BLE",
+        ant: "ANT+",
+        available: "Available",
+        notAvailable: "Not available on this device"
+      },
+      // The scanning state (DSN-01 · Pair — scanning): the progress caption
+      // and the tip card copy of dsn-01-pair-copy §4.
+      scanning: "Searching for devices",
+      hint: {
+        label: "If a sensor is missing",
+        body: "Turn the sensor on, then scan again."
+      },
+      nearby: "Nearby",
+      // The discovered kind words (`DiscoveredDeviceDto.kind`) as the tiles
+      // label them (`Trainer`, `Heart rate`, `Power`, `Speed and cadence`).
+      kind: {
+        trainer: "Trainer",
+        heartRate: "Heart rate",
+        cyclingPower: "Power",
+        speedCadence: "Speed and cadence"
+      },
+      pair: "Pair",
+      paired: "Paired",
+      pairing: "Pairing",
+      connected: "Connected",
+      // The nothing-found state (`DSN-01 · Pair — nothing found`): the label
+      // above the empty state (`NEARBY · SCAN FINISHED · 12 S` — the 12 s is
+      // the scan timeout `scan_devices(12000)`), the empty state's title
+      // (its body stays hidden since the copy pass) and the 60 s note at the
+      // foot (dsn-01-pair-copy §2).
+      nothing: {
+        label: "Nearby · scan finished · 12 s",
+        title: "No devices found",
+        note: "A found device disappears after 60 s unless its role is set."
+      },
+      // The master's note under the nearby list (CLU-17).
+      trainerNote: "Only one trainer can control at a time.",
+      // The failed state's empty-state title, by the command that failed.
+      failed: {
+        scan: "Scan failed",
+        pair: "Pairing failed"
+      },
+      // PLT-12 with `ble: false`: the reason the scan is disabled.
+      unavailable: {
+        title: "Bluetooth not available",
+        body: "Bluetooth LE is not available on this device, so nearby devices cannot be scanned."
+      },
+      scanAgain: "Scan again",
+      stopScan: "Stop scan",
+      // The confirm sheet a controllable device opens (`Pair as control`,
+      // phone and laptop). The frozen sheets drew ROLE / TRANSPORT pickers;
+      // `pair_device` carries only the device id, so the sheet confirms the
+      // control role the core assigns (recorded in the PR body).
+      confirm: {
+        title: "Pair as control",
+        line: "role Control",
+        primary: "Pair as control",
+        cancel: "Cancel"
+      }
     },
     // The Devices route (UI-32 route scaffolding; UI-34 fills L08 Devices and
     // `DSN-01 · Devices — roles and states`). The wide LaptopShell header and

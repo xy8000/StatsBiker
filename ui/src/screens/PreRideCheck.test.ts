@@ -321,7 +321,7 @@ describe("pre-ride check actions", () => {
 });
 
 describe("pre-ride check 3 + 1 rule", () => {
-  it("renders the missing-metric line from missingMetrics and keeps GO enabled", async () => {
+  it("renders the 3 + 1 missing-metric line from missingMetrics and keeps GO enabled", async () => {
     const dto = withDto({
       devices: [
         device({
@@ -345,6 +345,8 @@ describe("pre-ride check 3 + 1 rule", () => {
     expect(lines[0]?.getAttribute("data-metric")).toBe("heartRate");
     expect(lines[0]?.textContent).toBe("Heart rate not connected — 1 more step");
     expect(lines[0]?.textContent).toBe(t("screens.preRideCheck.missing.heartRate"));
+    // The line is the §8.6 3 + 1 entry: a native button (UI-33).
+    expect(lines[0]?.tagName).toBe("BUTTON");
     expect(
       screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__missing")?.hidden
     ).toBe(false);
@@ -392,6 +394,35 @@ describe("pre-ride check 3 + 1 rule", () => {
     await flush();
     const unknown = [...screen.querySelectorAll(".sb-screen-pre-ride-check__missing-line")];
     expect(unknown.map((line) => line.textContent)).toEqual(["speedSensor"]);
+  });
+
+  it("opens the pair surface from a missing-metric line as a routed action (UI-33)", async () => {
+    const dto = withDto({ devices: [], missingMetrics: ["heartRate", "power"] });
+    setTransport(() => Promise.resolve(structuredClone(dto)));
+    const { screen, routed } = mountScreen();
+    await flush();
+
+    const lines = [...screen.querySelectorAll<HTMLButtonElement>(".sb-screen-pre-ride-check__missing-line")];
+    expect(lines).toHaveLength(2);
+    for (const line of lines) {
+      expect(line.tagName).toBe("BUTTON");
+      expect(line.type).toBe("button");
+    }
+    click(lines[1]);
+    await flush();
+    expect(routed).toEqual([
+      {
+        name: PRE_RIDE_ACTIONS.openPair,
+        route: "pair",
+        metric: "power",
+        target: screen
+      }
+    ]);
+
+    // A click on a non-missing element (e.g. a card child) emits nothing.
+    click(screen.querySelector(".sb-screen-pre-ride-check__plan"));
+    await flush();
+    expect(routed).toHaveLength(1);
   });
 });
 

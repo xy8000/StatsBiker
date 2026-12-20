@@ -680,6 +680,11 @@ export class SbAppShell extends SbElement {
     // The laptop has no Home: its entry is L01 Workouts, the choose screen's
     // wide block (Q15 = a).
     const module = wide && route === "home" ? SCREENS.choose : SCREENS[route];
+    // The pair surface's origin (UI-33): the shell remembers where `pair` was
+    // entered from, and the screen returns there after a successful pair when
+    // it came from the pre-ride check (the §8.6 3 + 1 entry).
+    const pairOrigin =
+      route === "pair" && this.#pairOrigin !== null ? { origin: this.#pairOrigin } : {};
     const ctx: ScreenContext = wide
       ? {
           route,
@@ -689,6 +694,7 @@ export class SbAppShell extends SbElement {
           setHeaderAction: (label, actionName) =>
             this.#setWideHeaderAction(label, actionName),
           setHeaderLink: (label, actionName) => this.#setWideHeaderLink(label, actionName),
+          ...pairOrigin,
           ...(this.#rideContext === null
             ? {}
             : { rideId: this.#rideContext.rideId, mergedFrom: this.#rideContext.mergedFrom })
@@ -697,6 +703,7 @@ export class SbAppShell extends SbElement {
           route,
           navigate: (next) => this.navigate(next),
           wide: false,
+          ...pairOrigin,
           ...(this.#rideContext === null
             ? {}
             : { rideId: this.#rideContext.rideId, mergedFrom: this.#rideContext.mergedFrom })

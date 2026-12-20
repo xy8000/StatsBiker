@@ -14,6 +14,7 @@
 // the next poll.
 
 import capabilitiesFixture from "../../tests/fixtures/capabilities.json";
+import capabilitiesNoBleFixture from "../../tests/fixtures/capabilities-no-ble.json";
 import athleteSettingsFixture from "../../tests/fixtures/athlete-settings.json";
 import chooseWorkoutFixture from "../../tests/fixtures/choose-workout.json";
 import connectionLogPreviewFixture from "../../tests/fixtures/connection-log-preview.json";
@@ -35,6 +36,7 @@ import saveMaxHrFixture from "../../tests/fixtures/save-max-hr.json";
 import saveRetentionPolicyFixture from "../../tests/fixtures/save-retention-policy.json";
 import saveSettingsFixture from "../../tests/fixtures/save-settings.json";
 import scanResultFixture from "../../tests/fixtures/scan-result.json";
+import scanResultEmptyFixture from "../../tests/fixtures/scan-result-empty.json";
 import sessionStateFixture from "../../tests/fixtures/session-state.json";
 import sessionStateDenseFixture from "../../tests/fixtures/session-state-dense.json";
 import sessionStateFreeFixture from "../../tests/fixtures/session-state-free.json";
@@ -48,8 +50,29 @@ import summaryFixture from "../../tests/fixtures/summary.json";
 import workoutLibraryFixture from "../../tests/fixtures/workout-library.json";
 import type { DeviceLineDto, ErrorDto, GoControlMode, LiveReadoutDto, RetentionPolicyDto, SessionStateDto, Transport } from "../ipc";
 
-/** The fixture sets a `?fixture=` value may name. */
-export const FIXTURE_SETS = ["default", "notice", "standing", "paused", "resuming", "tones", "free", "dense", "no-device"] as const;
+/**
+ * The fixture sets a `?fixture=` value may name. The four `pair-*` sets
+ * (UI-33) make the Pair device states reachable through the harness:
+ * `pair-empty` answers an empty scan (nothing found), `pair-failed` rejects
+ * `scan_devices` (failed), `pair-no-ble` reports `ble: false`
+ * (capabilities-only state, never a scan) and `pair-scanning` keeps the scan
+ * pending (the scanning state with its progress line).
+ */
+export const FIXTURE_SETS = [
+  "default",
+  "notice",
+  "standing",
+  "paused",
+  "resuming",
+  "tones",
+  "free",
+  "dense",
+  "no-device",
+  "pair-empty",
+  "pair-failed",
+  "pair-no-ble",
+  "pair-scanning"
+] as const;
 
 export type FixtureSetName = (typeof FIXTURE_SETS)[number];
 
@@ -198,7 +221,16 @@ const FIXTURES: Record<FixtureSetName, Readonly<Record<string, unknown>>> = {
   // core's DEV-05 "no device connected" — the direction that used to drop the
   // shell into its error state. The harness remembers the accepted mode, so
   // the poll agrees with the switch answer.
-  "no-device": fixtureSet(sessionStateFixture)
+  "no-device": fixtureSet(sessionStateFixture),
+  // The Pair device states (UI-33, BLE plan order 11): one fixture set per
+  // state the harness must make reachable — the nothing-found scan list, the
+  // capabilities-only state (`ble: false`) and the two behaviour sets
+  // (`pair-failed` rejects `scan_devices`, `pair-scanning` never answers) that
+  // createFixtureTransport special-cases below with the default ride snapshot.
+  "pair-empty": { ...fixtureSet(sessionStateFixture), scan_devices: scanResultEmptyFixture },
+  "pair-failed": fixtureSet(sessionStateFixture),
+  "pair-no-ble": { ...fixtureSet(sessionStateFixture), capabilities: capabilitiesNoBleFixture },
+  "pair-scanning": fixtureSet(sessionStateFixture)
 };
 
 export function isFixtureSetName(value: string): value is FixtureSetName {
@@ -248,6 +280,16 @@ const NOTICE_COOLDOWN_MS = 8000;
 export const NO_DEVICE_MODE_ERROR: ErrorDto = {
   message: "unsupported: no device connected",
   retryable: false
+};
+
+/**
+ * The `pair-failed` set's rejected `scan_devices` (UI-33): the failed state's
+ * reason line prints this ErrorDto message; retryable, so `Scan again` is the
+ * offered action.
+ */
+export const PAIR_SCAN_ERROR: ErrorDto = {
+  message: "Bluetooth scan failed",
+  retryable: true
 };
 
 /**
@@ -359,6 +401,14 @@ export function createFixtureTransport(name: string): Transport {
     return snapshot;
   };
   return (command, args) => {
+    if (name === "pair-failed" && command === "scan_devices") {
+      return Promise.reject({ ...PAIR_SCAN_ERROR });
+    }
+    if (name === "pair-scanning" && command === "scan_devices") {
+      // The scanning state (UI-33): the scan never answers, so the progress
+      // line and `Stop scan` stay reachable through the harness.
+      return new Promise<unknown>(() => {});
+    }
     if (name === "free" && freeBase !== null) {
       if (command === "start_free_ride") {
         freeMode = "sim";
