@@ -15,6 +15,13 @@
  * `.sb-nav-rail-collapsed` class (responsive.md §3 R4) — never a JS width
  * read; the LaptopShell toggles the class from its media query.
  *
+ * The rail is exactly the height of the LaptopShell window box (`block-size:
+ * 100%`): the foot is pinned to the window's bottom edge through
+ * `margin-block-start: auto`, and the rail itself scrolls only if the items
+ * plus the foot ever exceeded that box (the 40-character athlete name wraps
+ * to 2–3 lines and keeps its full text — it is never clipped) (operator
+ * report 2026-12-20).
+ *
  * No width media query lives here (breakpoints live only in theme/base.css).
  * [hidden] is honoured explicitly for the collapsed labels and foot.
  */
@@ -23,7 +30,9 @@
   display: flex;
   flex: 0 0 auto;
   inline-size: 240px;
-  min-block-size: 100%;
+  block-size: 100%;
+  min-block-size: 0;
+  overflow-block: auto;
   padding: var(--space-3);
   background-color: var(--color-bg-surface);
   border-inline-end: 1px solid var(--color-border-subtle);
@@ -44,6 +53,7 @@
   flex: 1 1 auto;
   flex-direction: column;
   min-inline-size: 0;
+  min-block-size: 0;
 }
 
 .sb-nav-rail__items {
@@ -125,6 +135,7 @@
  * 192-wide block). */
 .sb-nav-rail__foot {
   display: flex;
+  flex: 0 0 auto;
   flex-direction: column;
   gap: var(--space-2);
   margin-block-start: auto;

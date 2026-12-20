@@ -49,6 +49,13 @@ describe("summary screen stylesheet", () => {
     expect(css).toContain("flex: 1 1 auto");
   });
 
+  it(`${SUMMARY_CSS} drops the viewport height in the wide LaptopShell content column`, () => {
+    // The content column is the scroll area inside the window-high shell
+    // (operator report 2026-12-20), so the wide screen keeps its natural height.
+    const css = stripComments(readCss(SUMMARY_CSS));
+    expect(css).toMatch(/\.sb-screen-summary\[data-layout="wide"\]\s*\{[^}]*min-block-size:\s*0/);
+  });
+
   it(`${SUMMARY_CSS} lays the six statistics one under another (WKT-23)`, () => {
     const css = stripComments(readCss(SUMMARY_CSS));
     expect(css).toContain(".sb-screen-summary__stats {");

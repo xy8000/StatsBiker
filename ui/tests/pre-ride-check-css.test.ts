@@ -52,6 +52,13 @@ describe("pre-ride check screen stylesheet", () => {
     expect(css).toContain("flex: 1 1 auto");
   });
 
+  it(`${PATH} drops the viewport height in the wide LaptopShell content column`, () => {
+    // The content column is the scroll area inside the window-high shell
+    // (operator report 2026-12-20), so the wide screen keeps its natural height.
+    const css = stripComments(readCss(PATH));
+    expect(css).toMatch(/\.sb-screen-pre-ride-check\[data-layout="wide"\]\s*\{[^}]*min-block-size:\s*0/);
+  });
+
   it(`${PATH} carries the wide L02 columns (UI-19) without a width media query`, () => {
     const css = stripComments(readCss(PATH));
     // One 1152 column capped by the responsive R2 wide cap, 640 / 488 columns.

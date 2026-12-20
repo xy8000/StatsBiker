@@ -314,8 +314,19 @@ describe("NavRail stylesheet", () => {
     expect(css).toContain("inline-size: 240px");
     expect(css).toContain("inline-size: 64px");
     expect(css).toContain(".sb-nav-rail.sb-nav-rail-collapsed");
-    expect(css).toContain(".sb-nav-rail__button[data-active=\"true\"]::before");
+    expect(css).toContain('.sb-nav-rail__button[data-active="true"]::before');
     expect(css).not.toContain("@media");
     expect(css).toContain(".sb-nav-rail [hidden]");
+  });
+
+  it("is exactly the shell height and keeps the foot inside the window", () => {
+    // Operator report 2026-12-20: `min-block-size: 100%` let the rail grow
+    // with the shell's content; the foot now pins to the window box.
+    expect(css).toContain("block-size: 100%");
+    expect(css).not.toContain("min-block-size: 100%");
+    expect(css).toMatch(/\.sb-nav-rail\s*\{[^}]*overflow-block:\s*auto/);
+    expect(css).toMatch(/\.sb-nav-rail__body\s*\{[^}]*min-block-size:\s*0/);
+    expect(css).toMatch(/\.sb-nav-rail__foot\s*\{[^}]*flex:\s*0 0 auto/);
+    expect(css).toMatch(/\.sb-nav-rail__foot\s*\{[^}]*margin-block-start:\s*auto/);
   });
 });

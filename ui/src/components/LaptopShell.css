@@ -11,6 +11,13 @@
  * class; no width media query lives here (breakpoints live only in
  * theme/base.css).
  *
+ * The shell is exactly the window height (`block-size: 100dvh`): the header
+ * and the rail stay in place and only the content column scrolls inside
+ * itself (`overflow-block: auto`). With a min-height alone the shell grew
+ * with its content, so on a tall screen the rail (and its foot, where the
+ * athlete name wraps onto 2–3 lines) was pushed below the window edge
+ * (operator report 2026-12-20).
+ *
  * [hidden] is honoured explicitly for the shell's hidden regions.
  */
 
@@ -19,7 +26,9 @@
   align-items: stretch;
   inline-size: 100%;
   min-inline-size: 0;
-  min-block-size: 100dvh;
+  block-size: 100dvh;
+  min-block-size: 0;
+  overflow: hidden;
   background-color: var(--color-bg-canvas);
   color: var(--color-text-primary);
 }
@@ -34,13 +43,22 @@
   flex-direction: column;
   gap: var(--space-4);
   min-inline-size: 0;
+  min-block-size: 0;
   padding-block-start: var(--space-5);
   padding-inline: var(--space-5);
 }
 
+/* The header stays put; the content column is the one scroll area of the
+ * wide shell (flex-basis 0 so its own content never sets its height). */
+.sb-laptop-shell__header {
+  flex: 0 0 auto;
+}
+
 .sb-laptop-shell__content {
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 1 0;
   flex-direction: column;
   min-inline-size: 0;
+  min-block-size: 0;
+  overflow-block: auto;
 }
