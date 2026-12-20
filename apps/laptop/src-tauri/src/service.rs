@@ -33,24 +33,26 @@ use std::time::{Duration, Instant};
 
 use sb_adapter_export::connection_log::ConnectionLogFormat;
 use sb_app::{
-    AppError, DeviceEntry, DeviceMemory, HistoryQuery, Paired, PreRideView, SessionHost,
-    SessionPorts, SessionSettings, SessionState, Settings, planned_from, preselect_workout,
-    reconnect_order, record_last_ridden,
+    AppError, ConnectionLogExportFormat, DeviceEntry, DeviceMemory, HistoryQuery, Paired,
+    PreRideView, SessionHost, SessionPorts, SessionSettings, SessionState, Settings, planned_from,
+    preselect_workout, reconnect_order, record_last_ridden,
 };
 use sb_domain::{
     CalendarDate, ControlMode, DeviceId, DeviceRole, ExportFormat, Metric, NoticeAction, RideId,
     SourcePriority, summarize_ride,
 };
 use sb_ipc::{
-    AthleteSettingsDto, DeleteRideResultDto, DeviceLineDto, DevicesDto, DuplicateCandidateDto,
-    ErrorDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
-    HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PairedDto, PreRideContext, PreRideDto,
-    RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto,
-    SaveSettingsDto, ScanResultDto, SessionStateDto, SummaryDto, WorkoutLibraryDto,
-    athlete_settings_dto, delete_ride_result_dto, device_entry_line, devices_dto,
-    duplicate_candidates_dto, export_preview_dto, export_result_dto, history_dto, library_dto,
-    merge_result_dto, planned_entry_dto, pre_ride_dto, retention_preview_dto, retention_state_dto,
-    ride_detail_dto, scan_result_dto, session_state, summary_dto,
+    AthleteSettingsDto, ConnectionLogExportDto, ConnectionLogPreviewDto, DeleteRideResultDto,
+    DeviceLineDto, DevicesDto, DuplicateCandidateDto, ErrorDto, EstimateMaxHrDto, ExportFormatDto,
+    ExportPreviewDto, ExportResultDto, HistoryDto, HistoryQueryDto, HomeDto, MergeResultDto,
+    MergeRidesDto, PairedDto, PreRideContext, PreRideDto, RetentionPolicyDto, RetentionPreviewDto,
+    RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto, SaveSettingsDto, ScanResultDto,
+    SessionStateDto, SummaryDto, WorkoutLibraryDto, athlete_settings_dto,
+    connection_log_export_dto, connection_log_preview_dto, delete_ride_result_dto,
+    device_entry_line, devices_dto, duplicate_candidates_dto, export_preview_dto,
+    export_result_dto, history_dto, library_dto, merge_result_dto, planned_entry_dto, pre_ride_dto,
+    retention_preview_dto, retention_state_dto, ride_detail_dto, scan_result_dto, session_state,
+    summary_dto,
 };
 use sb_ports::{
     AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RideLogPort,
@@ -600,6 +602,92 @@ impl Shell {
             &ride,
             &record.connection_log,
             format,
+        ))
+    }
+
+    /// `connection_log_preview` (RC-09, A-BLE-6, BE-51): the newest finalised
+    /// ride that carries a connection log — its ride id, entry count and the
+    /// save dialog's suggested file name for `format` (`json` or `text`). The
+    /// suggested name's date and wall-clock minute are the ride's local start
+    /// stamp, read here at the shell edge (`local_stamp`); the stem
+    /// `connection-log` and the format's extension (`json` / `txt`) are
+    /// computed by the core. No ride with a log answers the frozen no-ride
+    /// shape (`rideId: null`, `entryCount: 0`, `suggestedFileName: null`) — a
+    /// state, not an error. An unknown format word is refused non-retryable.
+    pub fn connection_log_preview(
+        &self,
+        format: &str,
+    ) -> Result<ConnectionLogPreviewDto, ErrorDto> {
+        let format = ConnectionLogExportFormat::parse(format).ok_or_else(|| {
+            message_error(format!(
+                "connection log format must be \"json\" or \"text\", got \"{format}\""
+            ))
+        })?;
+        let inner = self.lock();
+        let found = sb_app::newest_logged_ride(&inner.runtime.log, &inner.runtime.log)
+            .map_err(|error| to_error(&error))?;
+        let Some(stored) = found else {
+            return Ok(connection_log_preview_dto(
+                &sb_app::no_connection_log_preview(format),
+            ));
+        };
+        let started_local = local_stamp(stored.started_at_epoch_ms)
+            .ok_or_else(|| message_error("the ride's start time is outside the calendar range"))?;
+        Ok(connection_log_preview_dto(&sb_app::connection_log_preview(
+            &stored,
+            format,
+            started_local,
+        )))
+    }
+
+    /// `export_connection_log` (RC-09, A-BLE-6, BE-51): render the stored
+    /// connection log of the finalised ride `ride_id` in `format` (`json` or
+    /// `text`) and write it synchronously and atomically to exactly
+    /// `destination_path` — the path the athlete chose in the OS save dialog.
+    /// The write is the `export_ride` write: a temp file in the destination's
+    /// own directory, synced, then renamed over the target, so a failed write
+    /// leaves no temp or partial file and a previous export at that path stays
+    /// whole. Non-retryable refusals: an unknown format word, an unknown or
+    /// unfinished ride, an empty path and a destination whose directory cannot
+    /// be written. An export reads the stored record and never writes into the
+    /// store or mutates the ride. (`Shell::export_connection_log` returning
+    /// the rendered `String` stays for the tests that read it.)
+    pub fn export_connection_log_to(
+        &self,
+        ride_id: &str,
+        format: &str,
+        destination_path: &str,
+    ) -> Result<ConnectionLogExportDto, ErrorDto> {
+        let format = ConnectionLogExportFormat::parse(format).ok_or_else(|| {
+            message_error(format!(
+                "connection log format must be \"json\" or \"text\", got \"{format}\""
+            ))
+        })?;
+        if destination_path.trim().is_empty() {
+            return Err(message_error("the export destination path is empty"));
+        }
+        let inner = self.lock();
+        let stored = sb_app::read_connection_log_for_export(&inner.runtime.log, ride_id)
+            .map_err(|error| to_error(&error))?;
+        let adapter_format = match format {
+            ConnectionLogExportFormat::Json => ConnectionLogFormat::Json,
+            ConnectionLogExportFormat::Text => ConnectionLogFormat::Text,
+        };
+        let rendered = sb_adapter_export::connection_log::export_connection_log(
+            &stored.ride,
+            &stored.entries,
+            adapter_format,
+        );
+        let written =
+            sb_adapter_export::write_export_file(Path::new(destination_path), rendered.as_bytes())
+                .map_err(|error| to_error(&AppError::Port(error)))?;
+        let entry_count = u32::try_from(stored.entries.len()).unwrap_or(u32::MAX);
+        Ok(connection_log_export_dto(
+            format,
+            &written.file_name,
+            written.byte_count,
+            entry_count,
+            &written.place,
         ))
     }
 
