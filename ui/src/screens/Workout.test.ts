@@ -279,6 +279,10 @@ function pauseValue(screen: ScreenWorkout): string {
   return screen.querySelector(".sb-lead-in-countdown__figure")?.textContent ?? "";
 }
 
+function pauseCaption(screen: ScreenWorkout): string {
+  return screen.querySelector(".sb-lead-in-countdown__caption")?.textContent ?? "";
+}
+
 function pauseLine(screen: ScreenWorkout): string {
   return screen.querySelector(".sb-lead-in-countdown__context")?.textContent ?? "";
 }
@@ -1053,13 +1057,17 @@ describe("04 Workout screen — the guarded mid-workout leave (UI-22, PLT-16)", 
 });
 
 describe("04 Workout screen — the DSN-14 resuming state (LIVE-12)", () => {
-  it("draws the lead-in countdown with one disabled slot and no cancel control", async () => {
+  it("shows the remaining seconds large, the frozen elapsed time in the caption and one disabled slot", async () => {
     const screen = await renderDto(resumingDto(3000));
 
     expect(scrim(screen).hidden).toBe(false);
     const card = dialog(screen);
     expect(card.querySelector(".sb-dialog-form__title")?.textContent).toBe("Paused");
-    expect(pauseValue(screen)).toBe("37:30");
+    // The big 44/600 figure is the lead-in countdown (3 of 5 left); the
+    // frozen ELAPSED time stays visible in the caption line.
+    expect(pauseValue(screen)).toBe("3");
+    expect(pauseCaption(screen)).toBe("ELAPSED 37:30");
+    expect(pauseLine(screen)).toBe("10 min at 90 % · interval 6 of 7");
 
     const primary = card.querySelector<HTMLButtonElement & { disabled: boolean }>(
       "sb-button-primary"
@@ -1086,20 +1094,27 @@ describe("04 Workout screen — the DSN-14 resuming state (LIVE-12)", () => {
     expect(events).toEqual([]);
   });
 
-  it("keeps the elapsed figure frozen for the whole lead-in while the countdown runs", async () => {
+  it("counts the big figure down 5 … 1 from the core's leadInRemainingMs and keeps the frozen elapsed time in the caption", async () => {
     const screen = await renderDto(resumingDto(5000));
-    expect(pauseValue(screen)).toBe("37:30");
+    expect(pauseValue(screen)).toBe("5");
+    expect(pauseCaption(screen)).toBe("ELAPSED 37:30");
+    expect(pauseLine(screen)).toBe("10 min at 90 % · interval 6 of 7");
     expect(dialog(screen).querySelector("sb-button-primary")?.textContent).toBe("Resuming in 5");
     expect(leadInSegments(screen)).toEqual(["true", "true", "true", "true", "true"]);
 
+    // The lead-in clock is the core's (leadInRemainingMs), one number per
+    // second: 4, 3, 2, 1 — the screen runs no timer of its own.
     for (const [remaining, seconds] of [
       [4000, 4],
+      [3000, 3],
       [2000, 2],
       [100, 1]
     ] as const) {
       screen.dto = resumingDto(remaining);
       await flush();
-      expect(pauseValue(screen)).toBe("37:30");
+      expect(pauseValue(screen)).toBe(String(seconds));
+      expect(pauseCaption(screen)).toBe("ELAPSED 37:30");
+      expect(pauseLine(screen)).toBe("10 min at 90 % · interval 6 of 7");
       expect(dialog(screen).querySelector("sb-button-primary")?.textContent).toBe(
         `Resuming in ${seconds}`
       );
@@ -1112,6 +1127,21 @@ describe("04 Workout screen — the DSN-14 resuming state (LIVE-12)", () => {
     await flush();
     expect(scrim(screen).hidden).toBe(true);
     expect(screen.querySelector<HTMLElement>(".sb-lead-in-countdown__track")?.hidden).toBe(true);
+  });
+
+  it("falls back to the full five seconds when the live readout is missing and prints N.A. without an elapsed clock", async () => {
+    const missingLive = resumingDto(3000);
+    missingLive.live = null;
+    const screen = await renderDto(missingLive);
+    expect(pauseValue(screen)).toBe("5");
+    expect(pauseCaption(screen)).toBe("ELAPSED 37:30");
+
+    const missingClock = resumingDto(2000);
+    missingClock.elapsedMs = Number.NaN;
+    screen.dto = missingClock;
+    await flush();
+    expect(pauseValue(screen)).toBe("2");
+    expect(pauseCaption(screen)).toBe("ELAPSED N.A.");
   });
 });
 
