@@ -523,8 +523,21 @@ pub fn capabilities_from_characteristics(
 #[cfg(feature = "ble")]
 mod ble;
 
+/// The adapter-private radio seam (BE-45): the production `btleplug` radio and,
+/// under the test-only `fake-radio` feature, the in-memory scripted fake.
+#[cfg(feature = "ble")]
+mod radio;
+
 #[cfg(feature = "ble")]
 pub use ble::BleTrainer;
+
+/// Test-visible radio seam types only (`fake-radio` on top of `ble`); the
+/// shell wires `BleTrainer::new` and never names one of these.
+#[cfg(feature = "fake-radio")]
+pub use radio::{
+    FakeBehavior, FakeCharacteristicScript, FakePeripheralScript, FakeRadio, FakeRadioHandle,
+    FakeWrite, Radio, RadioEvent, RadioPeripheral,
+};
 
 /// A build with no radio. It implements the same port and says so on every
 /// call, so a desktop build without Bluetooth is a labelled capability rather

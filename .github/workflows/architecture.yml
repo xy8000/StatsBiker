@@ -96,6 +96,11 @@ jobs:
       - name: System libraries for btleplug (BlueZ over D-Bus)
         run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
       - run: cargo check -p sb-adapter-ble --features ble
+      # BE-45: the adapter's own logic runs the port-contract suite over the
+      # in-memory fake radio (`fake-radio` on top of `ble`), plus the parser
+      # unit tests on the plain `ble` build.
+      - run: cargo test -p sb-adapter-ble --features ble
+      - run: cargo test -p sb-adapter-ble --features ble,fake-radio
       # The other side of the shell's trainer choice: with `ble` selected the
       # composition root still compiles against the radio adapter, which became
       # an optional dependency when `sim` was added.
