@@ -22,8 +22,8 @@ use std::time::Duration;
 
 use sb_domain::{DeviceId, DeviceState, Metric, ResistancePercent, SourceId, Watt};
 use sb_ports::{
-    DiscoveredTrainer, MissingCharacteristic, MissingCharacteristics, PortError, SampleTick,
-    TrainerPort,
+    DeviceKind, DiscoveredTrainer, MissingCharacteristic, MissingCharacteristics, PortError,
+    SampleTick, TrainerPort,
 };
 
 /// Zero wait: the contract never blocks a test on a clock. The caller owns
@@ -51,6 +51,10 @@ fn discover(port: &mut dyn TrainerPort) -> Vec<DiscoveredTrainer> {
             !device.name.is_empty(),
             "every discovered peripheral carries a display name: {device:?}"
         );
+        assert!(
+            device.rssi.is_some(),
+            "every discovered peripheral carries a link signal value (BE-46): {device:?}"
+        );
     }
     found
 }
@@ -63,6 +67,11 @@ fn trainer_of(found: &[DiscoveredTrainer]) -> DeviceId {
         controllable.len(),
         1,
         "the fixture advertises exactly one controllable trainer: {found:?}"
+    );
+    assert_eq!(
+        controllable[0].kind,
+        DeviceKind::Trainer,
+        "the controllable peripheral is discovered as a trainer (BE-46): {found:?}"
     );
     controllable[0].id.clone()
 }
@@ -262,6 +271,11 @@ pub fn read_only_trainer_contract(mut fresh: impl FnMut() -> Box<dyn TrainerPort
         "the read-only fixture advertises exactly the trainer: {found:?}"
     );
     let trainer = &found[0];
+    assert_eq!(
+        trainer.kind,
+        DeviceKind::Trainer,
+        "the read-only trainer is still discovered as a trainer (BE-46)"
+    );
     assert!(
         !trainer.controllable,
         "a trainer without Control Point is discovered read-only (DEV-01)"
@@ -338,6 +352,20 @@ pub fn sensor_port_contract(mut fresh: impl FnMut() -> Box<dyn TrainerPort>) {
             assert!(
                 !sensor.controllable,
                 "a sensor is a read-only peripheral: {sensor:?}"
+            );
+            assert!(
+                sensor.kind != DeviceKind::Trainer,
+                "a sensor is never discovered as a trainer (BE-46): {sensor:?}"
+            );
+        }
+        for expected in [
+            DeviceKind::HeartRate,
+            DeviceKind::CyclingPower,
+            DeviceKind::SpeedCadence,
+        ] {
+            assert!(
+                sensors.iter().any(|sensor| sensor.kind == expected),
+                "the sensor fixture advertises a {expected:?} peripheral (BE-46): {sensors:?}"
             );
         }
     }

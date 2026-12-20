@@ -276,6 +276,52 @@ fn metric_slug(metric: Metric) -> &'static str {
     }
 }
 
+/// The link-signal word a scan list shows for a peripheral's RSSI reading
+/// (BE-46, A-BLE-3): the UI renders three bars plus this word, never a raw
+/// number (DEV-01).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SignalWord {
+    /// −60 dBm or stronger.
+    Good,
+    /// Between −74 and −61 dBm.
+    Fair,
+    /// −76 dBm or weaker.
+    Poor,
+    /// The platform reported no RSSI reading.
+    Unknown,
+}
+
+impl SignalWord {
+    /// The stable wire word (`good`, `fair`, `poor`, `unknown`).
+    pub const fn word(self) -> &'static str {
+        match self {
+            SignalWord::Good => "good",
+            SignalWord::Fair => "fair",
+            SignalWord::Poor => "poor",
+            SignalWord::Unknown => "unknown",
+        }
+    }
+}
+
+/// The Good/Fair edge in dBm (inclusive): A-BLE-3.
+pub const SIGNAL_GOOD_MIN_DBM: i8 = -60;
+
+/// The Fair/Poor edge in dBm (inclusive): A-BLE-3.
+pub const SIGNAL_FAIR_MIN_DBM: i8 = -75;
+
+/// Map a link's RSSI reading to its signal word (BE-46, A-BLE-3): Good at
+/// −60 dBm or stronger, Fair at −75 dBm or stronger, Poor below that, and
+/// Unknown when there is no reading. One pure mapping in the domain so the
+/// screen computes nothing (ADR-0006).
+pub fn signal_word(rssi: Option<i8>) -> SignalWord {
+    match rssi {
+        None => SignalWord::Unknown,
+        Some(dbm) if dbm >= SIGNAL_GOOD_MIN_DBM => SignalWord::Good,
+        Some(dbm) if dbm >= SIGNAL_FAIR_MIN_DBM => SignalWord::Fair,
+        Some(_) => SignalWord::Poor,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -367,5 +413,30 @@ mod tests {
         assert_eq!(Metric::parse("speed"), Some(Metric::Speed));
         assert_eq!(Metric::parse("spin"), None);
         assert_eq!(Metric::HeartRate.word(), "heartRate");
+    }
+
+    #[test]
+    fn signal_word_thresholds_hold_at_every_edge() {
+        use super::{SignalWord, signal_word};
+        // Good ≥ −60 dBm, Fair ≥ −75 dBm, Poor below, Unknown without a
+        // reading (A-BLE-3, BE-46).
+        assert_eq!(signal_word(None), SignalWord::Unknown);
+        assert_eq!(signal_word(Some(-59)), SignalWord::Good);
+        assert_eq!(signal_word(Some(-60)), SignalWord::Good);
+        assert_eq!(signal_word(Some(-61)), SignalWord::Fair);
+        assert_eq!(signal_word(Some(-75)), SignalWord::Fair);
+        assert_eq!(signal_word(Some(-76)), SignalWord::Poor);
+        // A strong and a very weak reading follow the same two thresholds.
+        assert_eq!(signal_word(Some(0)), SignalWord::Good);
+        assert_eq!(signal_word(Some(i8::MIN)), SignalWord::Poor);
+    }
+
+    #[test]
+    fn signal_word_words_are_the_contract_literals() {
+        use super::SignalWord;
+        assert_eq!(SignalWord::Good.word(), "good");
+        assert_eq!(SignalWord::Fair.word(), "fair");
+        assert_eq!(SignalWord::Poor.word(), "poor");
+        assert_eq!(SignalWord::Unknown.word(), "unknown");
     }
 }

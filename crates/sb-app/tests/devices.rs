@@ -258,7 +258,13 @@ fn a_ride_with_no_device_starts_and_records() {
 #[test]
 fn the_registry_refuses_what_the_dev_state_machine_forbids() {
     let mut registry = DeviceRegistry::new();
-    registry.register(DeviceId::new("kickr"), "Wahoo Kickr", DeviceRole::Control);
+    registry.register(
+        DeviceId::new("kickr"),
+        "Wahoo Kickr",
+        DeviceRole::Control,
+        sb_app::DeviceKind::Trainer,
+        Some(-58),
+    );
     assert_eq!(
         registry.get(&DeviceId::new("kickr")).unwrap().state,
         DeviceState::Idle

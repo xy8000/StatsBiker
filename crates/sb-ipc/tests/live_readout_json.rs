@@ -7,8 +7,8 @@
 //! code too, so the files are read with `include_str!`.
 
 use sb_app::{
-    Capabilities, DeviceEntry, IntervalAvg, LiveReadout, MetricReading, NoticeView, OverviewBlock,
-    PreRideView, RideSignal, SessionSnapshot, SessionState, SignalKind,
+    Capabilities, DeviceEntry, DeviceKind, IntervalAvg, LiveReadout, MetricReading, NoticeView,
+    OverviewBlock, PreRideView, RideSignal, SessionSnapshot, SessionState, SignalKind,
 };
 use sb_domain::{
     ControlMode, DeviceId, DeviceRole, DeviceState, Fault, FtpScale, Millis, NoticeBook,
@@ -101,6 +101,8 @@ fn trainer_entry() -> DeviceEntry {
             cadence: true,
             ..Capabilities::default()
         },
+        kind: DeviceKind::Trainer,
+        rssi: Some(-58),
     }
 }
 
@@ -1010,6 +1012,8 @@ fn session_state_reflects_the_state_per_device() {
                 heart_rate: true,
                 ..Capabilities::default()
             },
+            kind: DeviceKind::HeartRate,
+            rssi: Some(-64),
         },
     ];
     let dto = session_state(&running);
