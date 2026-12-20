@@ -18,7 +18,12 @@
  * entry behind the Ride nav item when no ride is active: choose a workout or
  * start a free ride. `freeRideStart` (v0.1.6 operator report 2026-12-20) is
  * the free-ride start step: one `Start` button and a visible 5 s countdown
- * before `start_free_ride` runs.
+ * before `start_free_ride` runs. `pair` (UI-32, BLE plan order 10) is the Pair
+ * device surface — a flow step entered from Settings, the wide Devices
+ * `Add device` action and the pre-ride check's 3 + 1 entry, returning to the
+ * route it was entered from (the settings rule); `devices` is the wide L08
+ * Devices surface behind the NavRail's `devices` item (A-BLE-9). Both are
+ * route placeholders in UI-32 and are filled by UI-33 / UI-34.
  */
 export type RouteName =
   | "home"
@@ -29,7 +34,9 @@ export type RouteName =
   | "history"
   | "settings"
   | "rideStart"
-  | "freeRideStart";
+  | "freeRideStart"
+  | "pair"
+  | "devices";
 
 export interface ScreenContext {
   /** The route this screen is mounted for. */

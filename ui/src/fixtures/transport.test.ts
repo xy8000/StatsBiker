@@ -15,7 +15,7 @@ import {
   nextBlockAnswer,
   withControlMode
 } from "./transport";
-import { capabilities, setTransport, type AthleteSettingsDto, type CapabilitiesDto, type DeleteRideResultDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type SessionStateDto, type SummaryDto, type WorkoutLibraryDto } from "../ipc";
+import { capabilities, setTransport, type AthleteSettingsDto, type CapabilitiesDto, type ConnectionLogExportDto, type ConnectionLogPreviewDto, type DeleteRideResultDto, type DeviceLineDto, type DevicesDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type ScanResultDto, type SessionStateDto, type SummaryDto, type WorkoutLibraryDto } from "../ipc";
 
 /** The Tauri command names ipc.ts wraps: every `invoke<Dto>("command"` call. */
 function wrappedCommands(): string[] {
@@ -87,7 +87,15 @@ describe("fixture transport", () => {
       "retention_preview",
       "save_retention_policy",
       "delete_ride",
-      "delete_expired_rides"
+      "delete_expired_rides",
+      "scan_devices",
+      "pair_device",
+      "forget_device",
+      "devices_state",
+      "connection_log_preview",
+      "export_connection_log",
+      "set_source_priority",
+      "set_device_role"
     ]);
 
     const transport = createFixtureTransport("default");
@@ -644,6 +652,78 @@ describe("fixture transport", () => {
     expect(fixtureRetentionPolicy("keepForever")).toBe("keepForever");
     expect(fixtureRetentionPolicy("forever")).toBe("keepForever");
     expect(fixtureRetentionPolicy(undefined)).toBe("keepForever");
+  });
+
+  it("adds the v0.3 device surface fixture answers (UI-32, RC-08, RC-09)", async () => {
+    const transport = createFixtureTransport("default");
+
+    const scan = (await transport("scan_devices", { timeoutMs: 12000 })) as ScanResultDto;
+    expect(scan.devices.map((device) => device.kind)).toEqual([
+      "trainer",
+      "heartRate",
+      "cyclingPower",
+      "speedCadence"
+    ]);
+    expect(scan.devices[0]?.id).toBe("ble:aa:bb:cc:dd:ee:ff");
+    expect(scan.devices[0]?.controllable).toBe(true);
+    expect(scan.devices[1]?.paired).toBe(true);
+
+    const state = (await transport("devices_state")) as DevicesDto;
+    expect(state.capabilities.ble).toBe(true);
+    expect(state.devices.map((row) => row.kind)).toEqual(["trainer", "cyclingPower"]);
+    expect(state.devices[0]?.signal).toBe("good");
+    expect(state.devices[0]?.line.role).toBe("control");
+    expect(state.priorities.map((row) => row.metric)).toEqual([
+      "power",
+      "cadence",
+      "heartRate",
+      "speed"
+    ]);
+    expect(state.priorities[0]?.deviceIds).toEqual([
+      "ble:11:22:33:44:55:66",
+      "ble:aa:bb:cc:dd:ee:ff"
+    ]);
+    expect(state.resolved.map((row) => row.metric)).toEqual([
+      "power",
+      "cadence",
+      "heartRate",
+      "speed"
+    ]);
+    expect(state.resolved[0]?.deviceName).toBe("Assioma Duo");
+    expect(state.resolved[2]?.deviceId).toBeNull();
+
+    // The pair and forget answers are the rebuilt devices read (the harness
+    // cannot advance state); the role change answers the devices' own lines.
+    expect((await transport("pair_device", { deviceId: "ble:aa:bb:cc:dd:ee:ff" })) as DevicesDto).toEqual(state);
+    expect((await transport("forget_device", { deviceId: "ble:11:22:33:44:55:66" })) as DevicesDto).toEqual(state);
+    const lines = (await transport("set_device_role", {
+      deviceId: "ble:aa:bb:cc:dd:ee:ff",
+      role: "power"
+    })) as DeviceLineDto[];
+    expect(lines.map((line) => line.name)).toEqual(["Wahoo Kickr", "Assioma Duo"]);
+
+    const preview = (await transport("connection_log_preview", { format: "json" })) as ConnectionLogPreviewDto;
+    expect(preview.rideId).toBe("ride-1792596000000");
+    expect(preview.entryCount).toBe(14);
+    expect(preview.suggestedFileName).toBe("2026-12-16_1800_connection-log.json");
+    const written = (await transport("export_connection_log", {
+      rideId: preview.rideId,
+      format: "json",
+      destinationPath: "/home/athlete/Downloads/2026-12-16_1800_connection-log.json"
+    })) as ConnectionLogExportDto;
+    expect(written.format).toBe("json");
+    expect(written.fileName).toBe(preview.suggestedFileName);
+    expect(written.entryCount).toBe(14);
+    expect(written.byteCount).toBeGreaterThan(0);
+    expect(written.place).toContain(written.fileName);
+
+    // The priority change answers the set's session snapshot.
+    const session = (await transport("session_state")) as SessionStateDto;
+    const afterPriority = (await transport("set_source_priority", {
+      metric: "power",
+      order: ["ble:11:22:33:44:55:66", "ble:aa:bb:cc:dd:ee:ff"]
+    })) as SessionStateDto;
+    expect(afterPriority).toEqual(session);
   });
 
   it("rejects a command without a fixture as a non-retryable ErrorDto", async () => {

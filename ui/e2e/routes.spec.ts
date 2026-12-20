@@ -219,3 +219,52 @@ test("the wide rail reaches History and Settings and opens the library from Ride
 
   expect(errors).toEqual([]);
 });
+
+test("the wide rail's Devices item opens the devices route and pair renders inside the LaptopShell (UI-32)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(WIDE);
+  await page.goto("/?route=home&fixture=default");
+  await expect(page.locator("sb-laptop-shell sb-screen-choose-workout")).toBeVisible();
+
+  const rail = page.locator("sb-laptop-shell sb-nav-rail");
+  await rail.locator(".sb-nav-rail__button[data-item='devices']").click();
+  await expect(page.locator("sb-laptop-shell sb-screen-devices")).toBeVisible();
+  await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Devices");
+  await expect(rail.locator(".sb-nav-rail__button[data-item='devices']")).toHaveAttribute(
+    "aria-current",
+    "page"
+  );
+
+  // The pair route at 1440 px: inside the LaptopShell with the wide ScreenHeader
+  // (`Add device`) and the back chevron; with no origin known the back falls
+  // back to home — the wide home is L01 Workouts.
+  await page.goto("/?route=pair&fixture=default");
+  const pair = page.locator("sb-laptop-shell sb-screen-pair");
+  await expect(pair).toBeVisible();
+  await expect(page.locator("sb-laptop-shell sb-screen-header h1")).toHaveText("Add device");
+  await expect(rail.locator(".sb-nav-rail__button[data-item='devices']")).toHaveAttribute(
+    "aria-current",
+    "page"
+  );
+  expect(await pair.locator("sb-screen-header-phone").count()).toBe(0);
+  await page.locator("sb-laptop-shell sb-screen-header .sb-screen-header__back").click();
+  await expect(page.locator("sb-laptop-shell sb-screen-choose-workout")).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
+test("the compact pair route shows the Add device header and back returns home (UI-32)", async ({
+  page
+}) => {
+  const errors = watchErrors(page);
+  await page.setViewportSize(PHONE);
+  await page.goto("/?route=pair&fixture=default");
+  const pair = page.locator("sb-screen-pair");
+  await expect(pair).toBeVisible();
+  await expect(pair.locator("sb-screen-header-phone h1")).toHaveText("Add device");
+  await pair.locator("sb-screen-header-phone .sb-screen-header-phone__back").click();
+  await expect(page.locator("sb-screen-home")).toBeVisible();
+  expect(errors).toEqual([]);
+});

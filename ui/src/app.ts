@@ -63,9 +63,11 @@ import {
 } from "./ipc";
 import { SbElement } from "./lib/element";
 import * as ChooseWorkout from "./screens/ChooseWorkout";
+import * as Devices from "./screens/Devices";
 import * as FreeRideStart from "./screens/FreeRideStart";
 import * as History from "./screens/History";
 import * as Home from "./screens/Home";
+import * as Pair from "./screens/Pair";
 import * as PreRideCheck from "./screens/PreRideCheck";
 import * as RideStart from "./screens/RideStart";
 import type { RouteName, Screen, ScreenContext } from "./screens/screen";
@@ -81,6 +83,12 @@ import * as Workout from "./screens/Workout";
  * where entered from". `freeRideStart` works the same way (`#freeRideOrigin`,
  * rideStart when unknown): the free-ride step is entered from the ride-start
  * screen or Home's Free ride entry, and its back chevron returns there.
+ * `pair` (UI-32, BLE plan order 10) is the third origin-remembering route
+ * (`#pairOrigin`, home when unknown): the Pair device surface is entered from
+ * Settings, from the wide Devices `Add device` action and from the pre-ride
+ * check's 3 + 1 line, and its back returns to that origin. `devices` is the
+ * wide L08 Devices route behind the rail's `devices` item; its back edge is
+ * home.
  */
 export const ROUTE_TABLE: readonly {
   readonly name: RouteName;
@@ -94,12 +102,14 @@ export const ROUTE_TABLE: readonly {
   { name: "history", back: "home" },
   { name: "settings", back: null },
   { name: "rideStart", back: "home" },
-  { name: "freeRideStart", back: null }
+  { name: "freeRideStart", back: null },
+  { name: "pair", back: null },
+  { name: "devices", back: "home" }
 ];
 
 export const ROUTES: readonly RouteName[] = ROUTE_TABLE.map((spec) => spec.name);
 
-/** The screen registry — one screen module per route (UI-07 … UI-24). */
+/** The screen registry — one screen module per route (UI-07 … UI-24, UI-32). */
 export const SCREENS: Record<RouteName, Screen> = {
   home: Home,
   choose: ChooseWorkout,
@@ -109,7 +119,9 @@ export const SCREENS: Record<RouteName, Screen> = {
   history: History,
   settings: Settings,
   rideStart: RideStart,
-  freeRideStart: FreeRideStart
+  freeRideStart: FreeRideStart,
+  pair: Pair,
+  devices: Devices
 };
 
 /** The poll cadence on the workout route (NFR-09: ≤ 200 ms sample-to-screen). */
@@ -129,7 +141,10 @@ export const WIDE_MEDIA_QUERY = "(min-width: 1200px)";
  * `settings` (L07, UI-30/UI-31) — inside the LaptopShell for now. The ride
  * details opened from a History row share the `summary` route (operator
  * report 2026-12-19, v0.1.3: Ride complete = Ride details) — there is no
- * separate `detail` route.
+ * separate `detail` route. UI-32 (BLE plan order 10) adds the pairing routes
+ * inside the LaptopShell: `devices` (L08, UI-34) and `pair`
+ * (`DSN-01 · Add device — laptop`, UI-33) — both are wide routes; `pair`
+ * is a flow step with the ScreenHeader back chevron (WIDE_BACK_ROUTES).
  */
 export const WIDE_ROUTES: readonly RouteName[] = [
   "home",
@@ -140,7 +155,9 @@ export const WIDE_ROUTES: readonly RouteName[] = [
   "history",
   "settings",
   "rideStart",
-  "freeRideStart"
+  "freeRideStart",
+  "pair",
+  "devices"
 ];
 
 /**
@@ -157,7 +174,10 @@ const WIDE_NAV_ITEM = "workouts";
 /**
  * The active nav item per wide route: L01 Workouts; L02 Ride; L03 Ride;
  * L04 Summary and the ride details it opens on `summary` → History (UI-24:
- * the opened ride keeps the History rail item); L12 History; L07 Settings.
+ * the opened ride keeps the History rail item); L12 History; L07 Settings;
+ * L08 Devices (UI-32). `pair` is the Add device flow and belongs to the
+ * Devices section of the rail (`DSN-01 · Add device — laptop`), so the
+ * devices item stays lit while the pair surface is open.
  */
 const WIDE_NAV_BY_ROUTE: Partial<Record<RouteName, string>> = {
   home: WIDE_NAV_ITEM,
@@ -168,7 +188,9 @@ const WIDE_NAV_BY_ROUTE: Partial<Record<RouteName, string>> = {
   history: "history",
   settings: "settings",
   rideStart: "ride",
-  freeRideStart: "ride"
+  freeRideStart: "ride",
+  pair: "devices",
+  devices: "devices"
 };
 
 /**
@@ -185,16 +207,19 @@ const WIDE_TITLE_KEYS: Readonly<Record<RouteName, StringKey>> = {
   history: "screens.history.title",
   settings: "screens.settings.title",
   rideStart: "screens.rideStart.title",
-  freeRideStart: "screens.freeRideStart.title"
+  freeRideStart: "screens.freeRideStart.title",
+  pair: "screens.pair.title",
+  devices: "screens.devices.title"
 };
 
 /**
- * The wide routes that show the ScreenHeader back chevron: L02 Ready to ride
- * and the free-ride start step (a flow step, not a nav destination). The
- * summary route adds it only when it shows a stored ride opened from History
- * (the `#rideContext` below) — the live `Ride complete` has no back.
+ * The wide routes that show the ScreenHeader back chevron: L02 Ready to ride,
+ * the free-ride start step and the Pair device surface (flow steps, not nav
+ * destinations). The summary route adds it only when it shows a stored ride
+ * opened from History (the `#rideContext` below) — the live `Ride complete`
+ * has no back.
  */
-const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide", "freeRideStart"];
+const WIDE_BACK_ROUTES: readonly RouteName[] = ["preRide", "freeRideStart", "pair"];
 
 const SESSION_RUNNING = "running";
 const BACK_ACTION = "back";
@@ -288,6 +313,10 @@ export class SbAppShell extends SbElement {
   // The free-ride step's back edge is where it was entered from (rideStart
   // or Home; v0.1.6 free-ride start step).
   #freeRideOrigin: RouteName | null = null;
+  // The Pair device surface's back edge is where it was entered from
+  // (Settings, the wide Devices `Add device` action, the pre-ride check;
+  // UI-32 — the settings rule, home when unknown).
+  #pairOrigin: RouteName | null = null;
   // True while this shell started a ride that has not finished yet (UI-24):
   // the Ride nav item / tab returns to that ride instead of starting a new
   // free ride.
@@ -324,6 +353,9 @@ export class SbAppShell extends SbElement {
     // The free-ride start step remembers where it was opened from (rideStart
     // or Home) so its back chevron returns there.
     if (next === "freeRideStart" && isRoute(this.#route)) this.#freeRideOrigin = this.#route;
+    // The Pair device surface remembers where it was opened from (Settings,
+    // Devices, the pre-ride check) so its back returns there (UI-32).
+    if (next === "pair" && isRoute(this.#route)) this.#pairOrigin = this.#route;
     // The opened ride belongs to the summary route: leaving that route drops
     // it so the live summary never inherits a ride id (UI-27, UI-28).
     if (this.#rideContext !== null && next !== this.#rideContext.route) {
@@ -409,6 +441,7 @@ export class SbAppShell extends SbElement {
     this.#rideActive = false;
     this.#settingsOrigin = null;
     this.#freeRideOrigin = null;
+    this.#pairOrigin = null;
     this.#stopPoll();
     this.#unmountScreen();
     this.#restoreTransport();
@@ -482,21 +515,24 @@ export class SbAppShell extends SbElement {
 
   /**
    * The back target for the current route (UI-24): the route table's static
-   * edge, except on `settings`, which returns to the route it was entered
-   * from — `home` when the shell was booted straight into settings (dev
-   * harness) and no origin is known — and on the `summary` route showing a
-   * stored ride, where the L11 back chevron walks back to History.
+   * edge, except on `settings`, `freeRideStart` and `pair`, which return to
+   * the route they were entered from — `home` when the shell was booted
+   * straight into them (dev harness) and no origin is known — and on the
+   * `summary` route showing a stored ride, where the L11 back chevron walks
+   * back to History.
    */
   private backTarget(): RouteName | null {
     if (this.#route === "settings") return this.#settingsOrigin ?? "home";
     if (this.#route === "freeRideStart") return this.#freeRideOrigin ?? "rideStart";
+    if (this.#route === "pair") return this.#pairOrigin ?? "home";
     if (this.#route === "summary" && this.#rideContext?.route === "summary") return "history";
     return backRouteOf(this.#route);
   }
 
   /**
    * Route one NavRail / phone-tab-bar item (`sb-action { name: "nav", item }`,
-   * UI-24): workouts → choose, history → history, settings → settings,
+   * UI-24): workouts → choose, history → history, devices → devices (UI-32:
+   * the rail's Devices item is no longer inert), settings → settings,
    * home → home, ride → the active ride or the ride-start screen. A tap on
    * Ride never starts a ride; the ride-start screen lets the athlete choose
    * workout or free ride.
@@ -512,6 +548,9 @@ export class SbAppShell extends SbElement {
       case "history":
         this.navigate("history");
         return;
+      case "devices":
+        this.navigate("devices");
+        return;
       case "settings":
         this.navigate("settings");
         return;
@@ -526,7 +565,7 @@ export class SbAppShell extends SbElement {
         this.navigate(this.#rideActive ? "workout" : "rideStart");
         return;
       default:
-        // `devices` has no v0.2 surface; an unknown item is inert.
+        // An unknown nav item is inert.
         return;
     }
   }
@@ -1231,10 +1270,9 @@ export class SbAppShell extends SbElement {
       return;
     }
     // The wide NavRail and the phone tab bar both emit `{ name: "nav", item }`:
-    // UI-24 routes every item that has a v0.2 surface (workouts → choose,
-    // history → history, settings → settings, ride → the active ride or the
-    // ride-start screen, home → home); `devices` has no surface yet and stays
-    // inert.
+    // UI-24 routes every item that has a surface (workouts → choose,
+    // history → history, devices → devices (UI-32), settings → settings,
+    // ride → the active ride or the ride-start screen, home → home).
     if (name === NAV_RAIL_ACTION && typeof item === "string") {
       this.handleNavItem(item);
       return;

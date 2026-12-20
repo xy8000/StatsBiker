@@ -8,12 +8,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   athleteSettings,
   capabilities,
+  connectionLogPreview,
   deleteRide,
+  devicesState,
   duplicateCandidates,
   estimateMaxHr,
+  exportConnectionLog,
   exportPreview,
   exportRide,
+  forgetDevice,
   mergeRides,
+  pairDevice,
   pickExportDestination,
   retentionPreview,
   retentionState,
@@ -21,9 +26,12 @@ import {
   rideHistory,
   saveMaxHr,
   saveRetentionPolicy,
+  scanDevices,
+  setDeviceRole,
   setFreeTarget,
   setRepeats,
   setResistance,
+  setSourcePriority,
   setTransport,
   toErrorDto,
   type PairedDto
@@ -193,6 +201,60 @@ describe("free-ride command wrappers (WKT-26)", () => {
       { command: "set_resistance", args: { percent: 42 } },
       { command: "set_free_target", args: { targetW: 250 } }
     ]);
+  });
+});
+
+describe("v0.3 device surface wrappers (UI-32, RC-08, RC-09)", () => {
+  it("sends the fixed command names and payload keys of the device surface", async () => {
+    const calls: Array<{ command: string; args?: Record<string, unknown> | undefined }> = [];
+    setTransport(async (command, args) => {
+      calls.push({ command, args });
+      return null;
+    });
+
+    await scanDevices(12000);
+    await pairDevice("ble:aa:bb:cc:dd:ee:ff");
+    await forgetDevice("ble:11:22:33:44:55:66");
+    await devicesState();
+    await connectionLogPreview("json");
+    await exportConnectionLog(
+      "ride-1792596000000",
+      "text",
+      "/home/athlete/Downloads/2026-12-16_1800_connection-log.txt"
+    );
+    await setSourcePriority("power", ["ble:11:22:33:44:55:66", "ble:aa:bb:cc:dd:ee:ff"]);
+    await setDeviceRole("ble:aa:bb:cc:dd:ee:ff", "control");
+
+    expect(calls).toEqual([
+      { command: "scan_devices", args: { timeoutMs: 12000 } },
+      { command: "pair_device", args: { deviceId: "ble:aa:bb:cc:dd:ee:ff" } },
+      { command: "forget_device", args: { deviceId: "ble:11:22:33:44:55:66" } },
+      { command: "devices_state", args: undefined },
+      { command: "connection_log_preview", args: { format: "json" } },
+      {
+        command: "export_connection_log",
+        args: {
+          rideId: "ride-1792596000000",
+          format: "text",
+          destinationPath: "/home/athlete/Downloads/2026-12-16_1800_connection-log.txt"
+        }
+      },
+      {
+        command: "set_source_priority",
+        args: { metric: "power", order: ["ble:11:22:33:44:55:66", "ble:aa:bb:cc:dd:ee:ff"] }
+      },
+      {
+        command: "set_device_role",
+        args: { deviceId: "ble:aa:bb:cc:dd:ee:ff", role: "control" }
+      }
+    ]);
+  });
+
+  it("keeps pairTrainer out of the wire surface (D-BLE-4, BE-48)", () => {
+    const source = readFileSync(resolve(process.cwd(), "src/ipc.ts"), "utf8");
+    // The silent first-trainer pick left the command surface with BE-48: no
+    // wrapper and no command name may name it again.
+    expect(source).not.toMatch(/pair_trainer|pairTrainer/);
   });
 });
 

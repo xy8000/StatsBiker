@@ -3267,3 +3267,80 @@ kein Freiraum“ bezog sich auf die Grid-Zeilen, nicht auf die Zeilen der Liste)
 Der alte Assert `zonesCard.bottom - zonesLastRow.bottom <= 24` (Listen füllen
 die Karte) war die Beschreibung des Fehlers und wurde durch die neuen
 Zeilenmaße ersetzt.
+
+## Device routes and the device IPC surface (UI-32, BLE plan order 10)
+
+The two pairing routes of the v0.3 BLE plan exist from UI-32 (DEV-01,
+DEV-02, DEV-05, PLT-12, PLT-19; `docs/planning/bluetooth-integration-plan.md`
+order 10), wired through the shell, the nav rail, the IPC layer and the
+fixture harness — with placeholder screens until UI-33 (Pair device) and
+UI-34 (L08 Devices) fill them:
+
+- `RouteName` (`src/screens/screen.ts`) gains `pair` and `devices`.
+  `ROUTE_TABLE` adds `pair` with no static back edge — the shell remembers
+  the origin like settings (`#pairOrigin`, home when booted straight into
+  `pair`) — and `devices → home`. `handleNavItem` gains `case "devices"`, so
+  the NavRail's Devices item opens the route instead of being inert.
+- Wide route map: `pair` and `devices` join `WIDE_ROUTES` (inside the
+  LaptopShell); `WIDE_NAV_BY_ROUTE` maps both to the `devices` rail item
+  (recorded decision: the Add device flow `DSN-01 · Add device — laptop`
+  belongs to the Devices section), `WIDE_TITLE_KEYS` gives the frame titles
+  (`screens.pair.title` = `Add device` — the `10 Pair device` phone header
+  and the laptop frame header — and `screens.devices.title` = `Devices`),
+  and `pair` joins `WIDE_BACK_ROUTES` (a flow step with the ScreenHeader back
+  chevron; `devices` is a rail destination without one).
+- `src/screens/Pair.ts` + `Pair.css` and `src/screens/Devices.ts` +
+  `Devices.css` are the placeholders: compact/medium the contract
+  `ScreenHeaderPhone` (title, back) over the screen's own body, wide only the
+  body (the LaptopShell owns header and rail; the wide body caps at the 1152
+  content column and requests no second viewport height). No copy, no read
+  and no control until UI-33/UI-34 fill them.
+- `src/ipc.ts` gains the device wrappers with the command names and payload
+  keys RC-08/RC-09 fix: `scanDevices(timeoutMs)` → `scan_devices
+  { timeoutMs }`, `pairDevice(deviceId)` → `pair_device { deviceId }`,
+  `forgetDevice(deviceId)` → `forget_device { deviceId }`, `devicesState()`
+  → `devices_state`, `connectionLogPreview(format)` →
+  `connection_log_preview { format }`, `exportConnectionLog(rideId, format,
+  destinationPath)` → `export_connection_log { rideId, format,
+  destinationPath }`, `setSourcePriority(metric, order)` →
+  `set_source_priority { metric, order }`, `setDeviceRole(deviceId, role)` →
+  `set_device_role { deviceId, role }`; `ConnectionLogFormat` is
+  `json | text`. The old silent first-trainer pick is gone from the wire
+  surface (D-BLE-4, BE-48) — `src/ipc.test.ts` guards that no wrapper or
+  command name revives it.
+- Fixtures: `ui/tests/fixtures/devices-state.json` (DevicesDto mirroring the
+  RC-08 golden: capabilities, Kickr control + Assioma power, four priority
+  rows, four resolved rows), `scan-result.json` (all four kinds: trainer,
+  heartRate, cyclingPower, speedCadence) and `connection-log-preview.json`
+  (RC-09 golden shape, 14 entries). `src/fixtures/transport.ts` answers
+  `devices_state`, `scan_devices`, `pair_device`/`forget_device` (the static
+  rebuilt DevicesDto — the harness does not advance state),
+  `set_device_role` (the device lines of the devices read),
+  `connection_log_preview`, `export_connection_log` (the preview log written
+  to the Downloads path the fixture dialog returns) and `set_source_priority`
+  (the set's session snapshot).
+
+Recorded decisions / conflicts: the card named only the three fixtures; the
+`set_device_role` and `export_connection_log` fixture answers are derived
+from the devices read and the preview fixture instead of adding two more JSON
+files. The Settings entry that navigates to `pair` (the Devices card) lands
+with UI-35 and the wide Devices `Add device` action with UI-34 — the DOM
+tests exercise both entry shapes through the generic routed `sb-action`. The
+frames draw no placeholder body state, so the placeholders follow the UI-24
+precedent (header + empty body, no invented copy). The plan's ordering rule
+names no new tokens and no component contract change — the token and
+component-coverage gates stay untouched.
+
+Tests: `src/screens/Pair.test.ts` and `src/screens/Devices.test.ts`
+(compact/wide compositions, `wide` reflection, module lifecycle),
+`tests/device-routes-css.test.ts` (token/var contract, no `@media`, no fixed
+page width, `[hidden]`, header inset, 1152 wide column), `src/app.test.ts`
+(eleven routes and back edges, nav `devices` → devices, Settings entry →
+pair → back to origin, devices → pair → back, direct-boot fallback to home,
+fixture boot of both placeholders), `src/app-wide.test.ts` (WIDE_ROUTES,
+rail Devices → devices with header and active item, pair inside the
+LaptopShell with back chevron and origin return, wide ↔ compact switch),
+`src/ipc.test.ts` (all eight payload shapes, no first-trainer pick),
+`src/fixtures/transport.test.ts` (derived command order and the new fixture
+answers) and `e2e/routes.spec.ts` + `e2e/smoke.spec.ts` (wide rail Devices,
+wide pair with back, compact pair, six-width NFR-63 gate on both routes).

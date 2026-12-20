@@ -58,7 +58,7 @@ afterEach(() => {
 });
 
 describe("app shell route table and registry", () => {
-  it("lists the nine routes with their back edges", () => {
+  it("lists the eleven routes with their back edges", () => {
     expect(ROUTES).toEqual([
       "home",
       "choose",
@@ -68,7 +68,9 @@ describe("app shell route table and registry", () => {
       "history",
       "settings",
       "rideStart",
-      "freeRideStart"
+      "freeRideStart",
+      "pair",
+      "devices"
     ]);
     expect(ROUTE_TABLE.map((spec) => spec.back)).toEqual([
       null,
@@ -79,7 +81,9 @@ describe("app shell route table and registry", () => {
       "home",
       null,
       "home",
-      null
+      null,
+      null,
+      "home"
     ]);
     expect(backRouteOf("preRide")).toBe("choose");
     expect(backRouteOf("summary")).toBe("home");
@@ -88,14 +92,19 @@ describe("app shell route table and registry", () => {
     // mode now (v0.1.3: Ride complete = Ride details).
     expect(isRoute("detail")).toBe(false);
     // settings resolves its back edge from where it was entered (UI-24); the
-    // free-ride start step does the same (v0.1.6).
+    // free-ride start step does the same (v0.1.6) and the Pair device surface
+    // carries its own origin (UI-32). The devices route's back edge is home.
     expect(backRouteOf("settings")).toBeNull();
     expect(backRouteOf("freeRideStart")).toBeNull();
+    expect(backRouteOf("pair")).toBeNull();
+    expect(backRouteOf("devices")).toBe("home");
     expect(backRouteOf("home")).toBeNull();
     // The ride-start screen (v0.1.6) is the Ride nav destination with no ride.
     expect(backRouteOf("rideStart")).toBe("home");
     expect(isRoute("rideStart")).toBe(true);
     expect(isRoute("freeRideStart")).toBe(true);
+    expect(isRoute("pair")).toBe(true);
+    expect(isRoute("devices")).toBe(true);
     expect(isRoute("choose")).toBe(true);
     expect(isRoute("history")).toBe(true);
     expect(isRoute("settings")).toBe(true);
@@ -210,7 +219,9 @@ describe("app shell routes", () => {
       ["history", "sb-screen-history", t("screens.history.title")],
       ["settings", "sb-screen-settings", t("screens.settings.title")],
       ["rideStart", "sb-screen-ride-start", t("screens.rideStart.title")],
-      ["freeRideStart", "sb-screen-free-ride-start", t("screens.freeRideStart.title")]
+      ["freeRideStart", "sb-screen-free-ride-start", t("screens.freeRideStart.title")],
+      ["pair", "sb-screen-pair", t("screens.pair.title")],
+      ["devices", "sb-screen-devices", t("screens.devices.title")]
     ] as const;
 
     for (const [route, tag, title] of expected) {
@@ -256,7 +267,25 @@ describe("app shell routes", () => {
     }
   });
 
-  it("opens settings from the Home gear and returns to Home on back", async () => {
+  it("boots the pair and devices routes on the fixture transport (UI-32)", async () => {
+    for (const [route, tag] of [
+      ["pair", "sb-screen-pair"],
+      ["devices", "sb-screen-devices"]
+    ] as const) {
+      const shell = createShell({ fixture: "default", route });
+      await flush();
+      expect(shell.error, route).toBeNull();
+      const screen = shell.querySelector(tag);
+      expect(screen, route).not.toBeNull();
+      expect(screen?.getAttribute("data-route")).toBe(route);
+      expect(screen?.getAttribute("data-layout")).toBe("compact");
+      expect(screen?.querySelector("sb-screen-header-phone h1")).not.toBeNull();
+      shell.remove();
+      await flush();
+    }
+  });
+
+  it("opens the settings route from the Home gear and returns to Home on back", async () => {
     const shell = createShell({ fixture: "default" });
     await flush();
 
@@ -566,7 +595,7 @@ describe("app shell routes", () => {
     expect(calls).not.toContain("start_free_ride");
   });
 
-  it("leaves the shell on its route for a nav item without a v0.2 surface (devices)", async () => {
+  it("routes the nav item devices to the devices route (UI-32)", async () => {
     const shell = createShell({ fixture: "default" });
     await flush();
     expect(shell.route).toBe("home");
@@ -575,8 +604,78 @@ describe("app shell routes", () => {
       new CustomEvent("sb-action", { detail: { name: "nav", item: "devices" }, bubbles: true })
     );
     await flush();
+    expect(shell.route).toBe("devices");
+    const screen = shell.querySelector("sb-screen-devices");
+    expect(screen).not.toBeNull();
+    expect(screen?.getAttribute("data-route")).toBe("devices");
+    expect(screen?.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
+      t("screens.devices.title")
+    );
+
+    // The devices route's back edge is home (compact back chevron).
+    click(shell.querySelector("sb-screen-devices sb-screen-header-phone .sb-screen-header-phone__back"));
+    await flush();
     expect(shell.route).toBe("home");
     expect(shell.querySelector("sb-screen-home")).not.toBeNull();
+  });
+
+  it("opens the Pair device surface from the Settings entry and returns to the origin (UI-32)", async () => {
+    const shell = createShell({ fixture: "default" });
+    await flush();
+
+    shell.navigate("settings");
+    await flush();
+    expect(shell.querySelector("sb-screen-settings")).not.toBeNull();
+
+    // The Settings Devices card's action (UI-35) navigates with a routed
+    // sb-action; the shell only needs the route in the detail.
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: "openPair", route: "pair" },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(shell.route).toBe("pair");
+    const pair = shell.querySelector("sb-screen-pair");
+    expect(pair).not.toBeNull();
+    expect(pair?.getAttribute("data-route")).toBe("pair");
+    expect(pair?.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
+      t("screens.pair.title")
+    );
+
+    // Back returns to the route pair was entered from — settings.
+    click(pair?.querySelector("sb-screen-header-phone .sb-screen-header-phone__back") ?? null);
+    await flush();
+    expect(shell.route).toBe("settings");
+    expect(shell.querySelector("sb-screen-settings")).not.toBeNull();
+
+    // From another origin (devices) back returns there, too.
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: "nav", item: "devices" }, bubbles: true })
+    );
+    await flush();
+    expect(shell.route).toBe("devices");
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: "addDevice", route: "pair" }, bubbles: true })
+    );
+    await flush();
+    expect(shell.route).toBe("pair");
+    shell.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "back" }, bubbles: true }));
+    await flush();
+    expect(shell.route).toBe("devices");
+    expect(shell.querySelector("sb-screen-devices")).not.toBeNull();
+
+    // A direct boot into pair has no origin: back falls back to home.
+    shell.remove();
+    await flush();
+    const direct = createShell({ fixture: "default", route: "pair" });
+    await flush();
+    expect(direct.querySelector("sb-screen-pair")).not.toBeNull();
+    direct.dispatchEvent(new CustomEvent("sb-action", { detail: { name: "back" }, bubbles: true }));
+    await flush();
+    expect(direct.route).toBe("home");
+    expect(direct.querySelector("sb-screen-home")).not.toBeNull();
   });
 });
 

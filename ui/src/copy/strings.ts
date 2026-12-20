@@ -1112,6 +1112,20 @@ export const strings = {
         previewFailed: "Could not count the old rides",
         deleteFailed: "Could not delete the old rides"
       }
+    },
+    // The Pair device route (UI-32 route scaffolding, BLE plan order 10;
+    // UI-33 fills the surface: capability state, scan, nearby list and the
+    // 3 + 1 entry). The title is the frozen `10 Pair device` phone header and
+    // `DSN-01 · Add device — laptop` header word — the same in both
+    // compositions (compact ScreenHeaderPhone, wide ScreenHeader).
+    pair: {
+      title: "Add device"
+    },
+    // The Devices route (UI-32 route scaffolding; UI-34 fills L08 Devices and
+    // `DSN-01 · Devices — roles and states`). The wide LaptopShell header and
+    // the compact ScreenHeaderPhone both read the frame's title.
+    devices: {
+      title: "Devices"
     }
   }
 } as const;

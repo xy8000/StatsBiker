@@ -63,7 +63,7 @@ afterEach(() => {
 });
 
 describe("wide shell composition (UI-18)", () => {
-  it("declares the nine routes as the wide routes at the 1200 px query", () => {
+  it("declares the eleven routes as the wide routes at the 1200 px query", () => {
     expect(WIDE_MEDIA_QUERY).toBe("(min-width: 1200px)");
     expect([...WIDE_ROUTES]).toEqual([
       "home",
@@ -74,7 +74,9 @@ describe("wide shell composition (UI-18)", () => {
       "history",
       "settings",
       "rideStart",
-      "freeRideStart"
+      "freeRideStart",
+      "pair",
+      "devices"
     ]);
     // L03 Ride is full bleed: no nav rail, no ScreenHeader (UI-20).
     expect([...WIDE_FULL_BLEED_ROUTES]).toEqual(["workout"]);
@@ -510,7 +512,6 @@ describe("wide shell composition (UI-18)", () => {
 
   it("renders the settings route wide with Settings active", async () => {
     setViewportWidth(1440);
-
     const settingsShell = createShell({ fixture: "default", route: "settings" });
     await flush();
     expect(settingsShell.getAttribute("data-layout")).toBe("wide");
@@ -689,5 +690,106 @@ describe("wide shell composition (UI-18)", () => {
     expect(compact?.querySelector(".sb-screen-summary__wide-grid")).toBeNull();
     expect(compact?.querySelector(".sb-screen-summary__plot")).not.toBeNull();
     expect(compact?.querySelector("sb-ride-graph")).toBeNull();
+  });
+
+  it("opens the devices route from the rail as the L08 placeholder with Devices active (UI-32)", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default" });
+    await flush();
+    expect(shell.querySelector("sb-screen-choose-workout")).not.toBeNull();
+
+    click(shell.querySelector(".sb-nav-rail__button[data-item='devices']"));
+    await flush();
+
+    expect(shell.route).toBe("devices");
+    expect(shell.getAttribute("data-layout")).toBe("wide");
+    expect(document.documentElement.getAttribute("data-density")).toBe("analysis");
+    const laptop = shell.querySelector("sb-laptop-shell");
+    expect(laptop).not.toBeNull();
+    expect(laptop?.querySelector("sb-screen-header h1")?.textContent).toBe("Devices");
+    expect(
+      laptop?.querySelector(".sb-nav-rail__button[data-item='devices']")?.getAttribute("aria-current")
+    ).toBe("page");
+    // The screen draws only its own body: the LaptopShell owns header and rail.
+    const screen = shell.querySelector("sb-screen-devices");
+    expect(screen).not.toBeNull();
+    expect(screen?.getAttribute("data-route")).toBe("devices");
+    expect(screen?.getAttribute("data-layout")).toBe("wide");
+    expect(screen?.querySelector("sb-screen-header-phone")).toBeNull();
+    expect(screen?.querySelector(".sb-screen-devices__body")).not.toBeNull();
+  });
+
+  it("renders the pair route inside the LaptopShell with the back chevron and returns to its origin (UI-32)", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default", route: "devices" });
+    await flush();
+    expect(shell.querySelector("sb-screen-devices")).not.toBeNull();
+
+    // `Add device` (UI-34) opens pair with a routed sb-action.
+    shell.dispatchEvent(
+      new CustomEvent("sb-action", { detail: { name: "addDevice", route: "pair" }, bubbles: true })
+    );
+    await flush();
+    await flush();
+
+    expect(shell.route).toBe("pair");
+    const laptop = shell.querySelector("sb-laptop-shell");
+    expect(laptop).not.toBeNull();
+    expect(laptop?.querySelector("sb-screen-header h1")?.textContent).toBe("Add device");
+    // pair is a flow step: the ScreenHeader carries the back chevron and the
+    // rail keeps the Devices item lit.
+    const back = laptop?.querySelector<HTMLButtonElement>(".sb-screen-header__back");
+    expect(back).not.toBeNull();
+    expect(back?.hidden).toBe(false);
+    expect(
+      laptop?.querySelector(".sb-nav-rail__button[data-item='devices']")?.getAttribute("aria-current")
+    ).toBe("page");
+    const screen = shell.querySelector("sb-screen-pair");
+    expect(screen).not.toBeNull();
+    expect(screen?.getAttribute("data-layout")).toBe("wide");
+    expect(screen?.querySelector("sb-screen-header-phone")).toBeNull();
+
+    // Back from the wide header returns to the origin it was entered from.
+    click(back ?? null);
+    await flush();
+    expect(shell.route).toBe("devices");
+    expect(shell.querySelector("sb-laptop-shell sb-screen-devices")).not.toBeNull();
+
+    // A direct boot into pair falls back to home — the wide home is L01.
+    const direct = createShell({ fixture: "default", route: "pair" });
+    await flush();
+    await flush();
+    expect(direct.querySelector("sb-laptop-shell sb-screen-pair")).not.toBeNull();
+    const directBack = direct.querySelector<HTMLButtonElement>(
+      "sb-laptop-shell .sb-screen-header__back"
+    );
+    click(directBack);
+    await flush();
+    expect(direct.route).toBe("home");
+    expect(direct.querySelector("sb-laptop-shell sb-screen-choose-workout")).not.toBeNull();
+  });
+
+  it("switches the pair route between the wide and the compact composition below 1200 px", async () => {
+    setViewportWidth(1440);
+    const shell = createShell({ fixture: "default", route: "pair" });
+    await flush();
+    expect(shell.querySelector("sb-laptop-shell sb-screen-pair")).not.toBeNull();
+    expect(shell.querySelector("sb-screen-pair")?.querySelector("sb-screen-header-phone")).toBeNull();
+
+    resize(1024);
+    await flush();
+    await flush();
+    expect(shell.getAttribute("data-layout")).toBeNull();
+    expect(shell.querySelector("sb-laptop-shell")).toBeNull();
+    expect(document.documentElement.getAttribute("data-density")).toBe("workout");
+    const compact = shell.querySelector("sb-screen-pair");
+    expect(compact?.getAttribute("data-layout")).toBe("compact");
+    expect(compact?.querySelector("sb-screen-header-phone h1")?.textContent).toBe("Add device");
+
+    resize(1440);
+    await flush();
+    await flush();
+    expect(shell.querySelector("sb-laptop-shell sb-screen-pair")).not.toBeNull();
+    expect(shell.querySelector("sb-screen-pair")?.querySelector("sb-screen-header-phone")).toBeNull();
   });
 });
