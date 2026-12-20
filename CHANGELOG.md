@@ -8,6 +8,32 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.7 — 2026-12-20
+
+### Features
+
+- **ble**: BE-46 — the discovery vocabulary: device kind and link signal (`25ef94e`)
+- **ble**: BE-45 — the radio seam: the adapter's own logic over a fake radio (`ef9ff74`)
+
+### Fixes
+
+- **nav**: „Xy8000“ aus dem NavRail-Fuß entfernen (`6763931`)
+- **ride**: ERG→SIM mitten im Workout ohne Trainer erlauben (WKT-18) (`c650041`)
+- **ride**: Resume-Lead-in endet exakt 5 s nach Continue, nicht bis zu 6 s (`7a8ff39`)
+- **freeride**: Start-Button und 5-Sekunden-Countdown vor dem Free-ride-Start (`4552021`)
+- **preride**: every new ride starts at 100 %, FTP steps ±1 W and ±5 W (`43c3b92`)
+- **ui**: v0.1.6 workouts — full-width preview, quieter profile graph, 25 % FTP axis, no repeat bounds (`b77e8ae`)
+- **ui**: v0.1.6 live ride — window switch, 30 s look-back, bare playhead, Next at the last block, footer, overview labels (`f83a7e7`)
+
+### Documentation
+
+- **planning**: Bluetooth integration plan — v0.3 cards, phases and stop points (`79881d6`)
+- **planning**: PO prioritisation for the Bluetooth integration (`1e08c86`)
+
+### Tests
+
+- **ride**: Lead-in-Tick im Default-Build testen (Coverage des Shell-Timings) (`4d2d68d`)
+- **ride**: Lead-in-Echtzeittest phasenstabil und mit Runner-Jitter-Schranke (`f748376`)
 ## v0.1.6 — 2026-12-20
 
 ### Fixes
