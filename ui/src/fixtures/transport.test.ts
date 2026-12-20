@@ -8,10 +8,12 @@ import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   FIXTURE_SETS,
+  NO_DEVICE_MODE_ERROR,
   createFixtureTransport,
   fixtureRetentionPolicy,
   isFixtureSetName,
-  nextBlockAnswer
+  nextBlockAnswer,
+  withControlMode
 } from "./transport";
 import { capabilities, setTransport, type AthleteSettingsDto, type CapabilitiesDto, type DeleteRideResultDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PairedDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type SessionStateDto, type SummaryDto, type WorkoutLibraryDto } from "../ipc";
 
@@ -31,7 +33,7 @@ afterEach(() => {
 
 describe("fixture transport", () => {
   it("names the available fixture sets", () => {
-    expect(FIXTURE_SETS).toEqual(["default", "notice", "standing", "paused", "resuming", "tones", "free", "dense"]);
+    expect(FIXTURE_SETS).toEqual(["default", "notice", "standing", "paused", "resuming", "tones", "free", "dense", "no-device"]);
     expect(isFixtureSetName("default")).toBe(true);
     expect(isFixtureSetName("notice")).toBe(true);
     expect(isFixtureSetName("standing")).toBe(true);
@@ -40,6 +42,7 @@ describe("fixture transport", () => {
     expect(isFixtureSetName("tones")).toBe(true);
     expect(isFixtureSetName("free")).toBe(true);
     expect(isFixtureSetName("dense")).toBe(true);
+    expect(isFixtureSetName("no-device")).toBe(true);
     expect(isFixtureSetName("nope")).toBe(false);
   });
 
@@ -285,6 +288,41 @@ describe("fixture transport", () => {
     expect(leadIn.elapsedMs).toBe(2_250_000);
     expect(leadIn.writtenTargetW).toBe(203);
     expect(leadIn.live?.leadInRemainingMs).toBe(3000);
+  });
+
+  it("adds the no-device fixture set (operator report 2026-12-20): ERG → SIM allowed, SIM → ERG refused with DEV-05", async () => {
+    const transport = createFixtureTransport("no-device");
+    const plain = createFixtureTransport("default");
+
+    // A planned workout in ERG with no trainer connected.
+    const start = (await transport("session_state")) as SessionStateDto;
+    expect(start.state).toBe("running");
+    expect(start.controlMode).toBe("erg");
+    expect(start.enforcing).toBe(true);
+    expect(start.writtenTargetW).toBe(start.targetW);
+
+    // ERG → SIM writes nothing and is allowed; the poll agrees afterwards.
+    const sim = (await transport("set_control_mode", { mode: "sim" })) as SessionStateDto;
+    expect(sim.controlMode).toBe("sim");
+    expect(sim.enforcing).toBe(false);
+    expect(sim.setpoint).toBe("idle");
+    expect(sim.writtenTargetW).toBeNull();
+    expect(((await transport("session_state")) as SessionStateDto).controlMode).toBe("sim");
+
+    // SIM → ERG has no control channel: the core's DEV-05 refusal.
+    await expect(transport("set_control_mode", { mode: "erg" })).rejects.toEqual(
+      NO_DEVICE_MODE_ERROR
+    );
+    expect(((await transport("session_state")) as SessionStateDto).controlMode).toBe("sim");
+
+    // The read is still the same ride; the other sets keep their static echo.
+    expect(sim.workoutId).toBe(start.workoutId);
+    const base = (await plain("session_state")) as SessionStateDto;
+    expect(((await plain("set_control_mode", { mode: "sim" })) as SessionStateDto)).toEqual(base);
+
+    // The helper keeps the two-mode snapshot shape.
+    expect(withControlMode(base, "sim").controlMode).toBe("sim");
+    expect(withControlMode(base, "erg").writtenTargetW).toBe(base.targetW);
   });
 
   it("adds the tones fixture set (UI-17): one interval's countdown and boundary signals", async () => {

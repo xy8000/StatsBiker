@@ -183,7 +183,7 @@ import { StatPower } from "../components/StatPower";
 import { StatTarget } from "../components/StatTarget";
 import { StatTrio } from "../components/StatTrio";
 import { t } from "../copy/strings";
-import type { LiveReadoutDto, NoticeDto, SessionStateDto } from "../ipc";
+import type { ErrorDto, LiveReadoutDto, NoticeDto, SessionStateDto } from "../ipc";
 import { SbElement, setAttributeIfChanged, setHiddenIfChanged } from "../lib/element";
 import {
   formatDeltaWatts,
@@ -220,6 +220,9 @@ export const WORKOUT_ACTIONS = {
   scaleDown: "scaleDown",
   scaleUp: "scaleUp",
   mode: "mode",
+  // The local hint of a refused mode switch (operator report 2026-12-20): a
+  // tap on the reserved notice row dismisses it without asking the core.
+  dismissModeHint: "dismissModeHint",
   exit: "exit",
   window: "window",
   // The guarded mid-workout leave (UI-22, PLT-16): `exit` opens the
@@ -620,6 +623,43 @@ export function modeOf(
 }
 
 /**
+ * The hint of a refused mode switch (operator report 2026-12-20): the notice
+ * row's tone, headline and cause, carried in the reserved notice box (phone
+ * status row / laptop rail) instead of the shell's error state. The core's
+ * device refusals keep their own words — DEV-05 "no device connected" (no
+ * trainer), DEV-01 (a read-only trainer whose missing characteristic the
+ * message names) and §8.8 rule 5 (a trainer without simulation control) — and
+ * any other failure (a real write fault with a connected trainer) quotes the
+ * core's message under the `danger` tone.
+ */
+export interface ModeHint {
+  readonly tone: NoticeTone;
+  readonly label: string;
+  readonly cause: string;
+}
+
+export function modeHintFor(error: Partial<ErrorDto> | null | undefined): ModeHint {
+  const raw = typeof error?.message === "string" ? error.message.trim() : "";
+  const message = raw.replace(/^unsupported:\s*/i, "").trim();
+  const lower = message.toLowerCase();
+  const label = t("screens.workout.modeError.label");
+  if (lower.includes("no device connected")) {
+    return { tone: "warning", label, cause: t("screens.workout.modeError.noDevice") };
+  }
+  if (lower.includes("simulation control")) {
+    return { tone: "warning", label, cause: t("screens.workout.modeError.simUnsupported") };
+  }
+  if (lower.includes("read-only") || (lower.includes("ftms") && lower.includes("missing"))) {
+    return { tone: "warning", label, cause: t("screens.workout.modeError.readOnly") };
+  }
+  return {
+    tone: "danger",
+    label,
+    cause: message !== "" ? message : t("screens.workout.modeError.unknown")
+  };
+}
+
+/**
  * The ERG-02 tolerance band half-width of the current target in whole watts,
  * `max(10 W, 5 % of target)` (ERG-02, §9.3, LIVE-01) — read straight from the
  * read contract (`LiveReadoutDto.toleranceW`), never computed here: the core
@@ -841,6 +881,10 @@ export class ScreenWorkout extends SbElement {
   #layoutKey = "";
   #coreMode: ControlMode | null = null;
   #modeOverride: ControlMode | null = null;
+  // The hint of the last refused mode switch (operator report 2026-12-20):
+  // the switch falls back to the DTO's mode and the cause sits in the reserved
+  // notice box until dismissed, the next mode request or a core mode change.
+  #modeHint: ModeHint | null = null;
   // The notice announcement on screen (UI-14): the occurrence key the last
   // render saw, and the occurrence the rider dismissed (scrim tap or an action
   // slot) — the same occurrence never reopens by itself, a fresh one does.
@@ -897,6 +941,7 @@ export class ScreenWorkout extends SbElement {
       if (core !== this.#coreMode) {
         this.#coreMode = core;
         this.#modeOverride = null;
+        this.#modeHint = null;
       }
     }
     this.#dto = value;
@@ -916,6 +961,23 @@ export class ScreenWorkout extends SbElement {
   /** The control mode in force on screen: the pending override, else the DTO's. */
   get controlMode(): ControlMode {
     return this.#modeOverride ?? modeOf(this.#dto);
+  }
+
+  /** The hint of the last refused mode switch, or null. */
+  get modeHint(): ModeHint | null {
+    return this.#modeHint;
+  }
+
+  /**
+   * A `set_control_mode` request was refused (operator report 2026-12-20):
+   * drop the optimistic switch so the control follows the DTO's mode again and
+   * name the cause in the reserved notice box. The shell never enters its
+   * error state for a mode switch, so the ride keeps polling and recording.
+   */
+  rejectMode(error: Partial<ErrorDto> | null | undefined): void {
+    this.#modeOverride = null;
+    this.#modeHint = modeHintFor(error);
+    this.requestRender();
   }
 
   /** True while the guarded mid-workout leave dialog stands (UI-22, PLT-16). */
@@ -988,9 +1050,7 @@ export class ScreenWorkout extends SbElement {
     // progress bar or the value rows (NFR-27). Attached only while it stands;
     // on the laptop the reserved rail carries it instead (NTC-02).
     const standing = this.#wide ? null : standingNotice(live?.notices);
-    if (standing === null) {
-      parts.noticeRow.remove();
-    } else {
+    if (standing !== null) {
       parts.noticeRow.applyProps({
         tone: noticeTone(standing.severity),
         label: standing.title ?? "",
@@ -1000,6 +1060,22 @@ export class ScreenWorkout extends SbElement {
       if (parts.noticeRow.parentElement !== parts.gaugeRegion) {
         parts.gaugeRegion.append(parts.noticeRow);
       }
+    } else if (this.#modeHint !== null) {
+      // A refused mode switch (operator report 2026-12-20) sits in the same
+      // reserved status row as a standing notice while the core has none: the
+      // switch fell back to the DTO's mode and the row names the cause; a tap
+      // dismisses the local hint (never the core's condition).
+      parts.noticeRow.applyProps({
+        tone: this.#modeHint.tone,
+        label: this.#modeHint.label,
+        cause: this.#modeHint.cause,
+        action: WORKOUT_ACTIONS.dismissModeHint
+      });
+      if (parts.noticeRow.parentElement !== parts.gaugeRegion) {
+        parts.gaugeRegion.append(parts.noticeRow);
+      }
+    } else {
+      parts.noticeRow.remove();
     }
 
     // The 8 s announcement on the dialog (NTC-02, NTC-04, UI-14). A fresh
@@ -1354,7 +1430,24 @@ export class ScreenWorkout extends SbElement {
     const active = list.filter(isActiveNotice);
     let state: RailState = "empty";
 
-    if (active.length > 0) {
+    if (active.length === 0 && this.#modeHint !== null) {
+      // A refused mode switch (operator report 2026-12-20) takes the rail when
+      // the core has no open notice: no dialog on the laptop, no action slots,
+      // a tap dismisses the local hint.
+      state = "recoverable";
+      wide.railNotice.applyProps({
+        tone: this.#modeHint.tone,
+        label: this.#modeHint.label,
+        cause: this.#modeHint.cause,
+        action: WORKOUT_ACTIONS.dismissModeHint
+      });
+      setHiddenIfChanged(wide.railNotice, false);
+      setHiddenIfChanged(wide.railCount, true);
+      wide.railCount.textContent = "";
+      setHiddenIfChanged(wide.railPause, true);
+      setHiddenIfChanged(wide.railSim, true);
+      this.#railActionNoticeId = null;
+    } else if (active.length > 0) {
       const primary = active.find((notice) => notice.standing === true) ?? active[0];
       const actionable = primary.actionability === "actionable";
       state =
@@ -1872,6 +1965,7 @@ export class ScreenWorkout extends SbElement {
         const requested = (detail as { mode?: unknown }).mode;
         if (requested !== "erg" && requested !== "sim") break;
         this.#modeOverride = requested;
+        this.#modeHint = null;
         this.requestRender();
         // WKT-18: the switch never navigates and never interrupts the clock.
         this.emit("sb-action", {
@@ -1881,6 +1975,15 @@ export class ScreenWorkout extends SbElement {
         });
         break;
       }
+      case WORKOUT_ACTIONS.dismissModeHint:
+        // A tap on the refused-mode-switch hint (operator report 2026-12-20):
+        // a local dismiss, nothing is sent to the core.
+        event.stopPropagation();
+        if (this.#modeHint !== null) {
+          this.#modeHint = null;
+          this.requestRender();
+        }
+        break;
       case WORKOUT_ACTIONS.window: {
         // The live graph's window switch (LIVE-02): the screen owns the mode
         // and the graph is a stateless view; the switch never navigates. Every
@@ -2043,6 +2146,18 @@ export function nextAvailable(): boolean {
 export function requestExit(): boolean {
   if (active === null) return false;
   active.requestExit();
+  return true;
+}
+
+/**
+ * A `set_control_mode` request was refused (operator report 2026-12-20): the
+ * shell hands the ErrorDto to the mounted screen instead of failing the app —
+ * the optimistic switch falls back to the DTO's mode and the cause shows in the
+ * reserved notice box. Returns false when no workout screen is mounted.
+ */
+export function rejectMode(error: Partial<ErrorDto> | null | undefined): boolean {
+  if (active === null) return false;
+  active.rejectMode(error);
   return true;
 }
 

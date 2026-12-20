@@ -873,6 +873,31 @@ export class SbAppShell extends SbElement {
   }
 
   /**
+   * Run one `set_control_mode` switch. A refusal is an ordinary answer, not a
+   * shell fault (operator report 2026-12-20: SIM → ERG without a trainer threw
+   * the whole app into its error state and "no device connected"): the ride
+   * screen stays mounted, the poll keeps running, the optimistic switch falls
+   * back to the DTO's mode and the screen names the cause in its reserved
+   * notice box. A real write fault on a connected trainer is still shown as an
+   * error there (danger tone) — never by unmounting the ride.
+   */
+  private async runModeCommand(run: () => Promise<SessionStateDto>): Promise<void> {
+    if (this.#commandBusy) return;
+    const token = this.#bootToken;
+    this.#commandBusy = true;
+    try {
+      const snapshot = await run();
+      if (token !== this.#bootToken || this.#mounted !== "workout") return;
+      SCREENS.workout.update(snapshot);
+    } catch (error: unknown) {
+      if (token !== this.#bootToken) return;
+      if (this.#mounted === "workout") Workout.rejectMode(toErrorDto(error));
+    } finally {
+      this.#commandBusy = false;
+    }
+  }
+
+  /**
    * End the ride (the paused card's `End workout`, LIVE-12, and the guarded
    * leave confirm, PLT-16): `finish_ride` finalises the stored ride once and
    * answers with its summary; the shell then routes to `summary` and seeds the
@@ -932,50 +957,51 @@ export class SbAppShell extends SbElement {
   private rideCommandFor(
     name: unknown,
     detail: { delta?: unknown; mode?: unknown; controlMode?: unknown; noticeId?: unknown }
-  ): (() => Promise<SessionStateDto>) | null {
+  ): { run: () => Promise<SessionStateDto>; mode: GoControlMode | null } | null {
     if (this.#mounted !== "workout") return null;
     const actions = Workout.WORKOUT_ACTIONS;
     const noticeId = noticeIdOf(detail);
+    const command = (run: () => Promise<SessionStateDto>) => ({ run, mode: null });
     switch (name) {
       case actions.pause: {
         // The plain Pause control keeps calling `pause`; a Pause tapped on a
         // notice slot (the dialog or the wide rail) acts on that notice and
         // goes through `notice_action`, which acknowledges the notice as the
         // athlete's and records the `Pause` intervention (ACT-02, §9.7).
-        if (noticeId === null) return pause;
-        return () => noticeAction(noticeId, "pause");
+        if (noticeId === null) return command(pause);
+        return command(() => noticeAction(noticeId, "pause"));
       }
       case actions.resume:
-        return resume;
+        return command(resume);
       case actions.next:
         // Never send `next_block` when the ride stands on its last block: the
         // core would refuse with `NoNextBlock` and the shell would drop into
         // its error state (operator report 2026-12-20).
-        return Workout.nextAvailable() ? nextBlock : null;
+        return Workout.nextAvailable() ? command(nextBlock) : null;
       case actions.scaleUp:
-        return () => stepScale(scaleDelta(detail.delta, 1));
+        return command(() => stepScale(scaleDelta(detail.delta, 1)));
       case actions.scaleDown:
-        return () => stepScale(scaleDelta(detail.delta, -1));
+        return command(() => stepScale(scaleDelta(detail.delta, -1)));
       case actions.reopen: {
         // The standing-row tap (NTC-01): the screen re-emits `{ name:
         // "reopen", noticeId }`; the core reopens the announcement as a new
         // occurrence and answers with the fresh `raisedAtMs`/`clearsAtMs`.
         if (noticeId === null) return null;
-        return () => reopenNotice(noticeId);
+        return command(() => reopenNotice(noticeId));
       }
       case actions.mode: {
         // The in-ride ERG↔SIM switch (WKT-18, §8.8): the SegmentedControl's
         // `mode` action carries the requested mode.
         const mode = controlModeOf(detail);
-        return mode === null ? null : () => setControlMode(mode);
+        return mode === null ? null : { run: () => setControlMode(mode), mode };
       }
       case actions.sim: {
         // The notice `Sim` slot (ACT-02): with the notice id from the screen
         // it is a notice action (acknowledges the notice, one release, one
         // `ModeSwitch` row); a bare `sim` without an id stays on the generic
         // ERG → SIM switch.
-        if (noticeId === null) return () => setControlMode("sim");
-        return () => noticeAction(noticeId, "sim");
+        if (noticeId === null) return { run: () => setControlMode("sim"), mode: "sim" };
+        return command(() => noticeAction(noticeId, "sim"));
       }
       default:
         return null;
@@ -1094,7 +1120,8 @@ export class SbAppShell extends SbElement {
       }
       const command = this.rideCommandFor(name, { delta, mode, controlMode, noticeId });
       if (command !== null) {
-        void this.runRideCommand(command);
+        if (command.mode !== null) void this.runModeCommand(command.run);
+        else void this.runRideCommand(command.run);
         return;
       }
     }

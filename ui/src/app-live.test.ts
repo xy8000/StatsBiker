@@ -52,6 +52,8 @@ interface LiveBackend {
   session: SessionStateDto;
   /** Set when `finish_ride` ran; `ride_summary` rejects before that. */
   finished: SummaryDto | null;
+  /** A mode switch `set_control_mode` refuses, by requested mode (the core's ErrorDto message). */
+  refuseMode: Partial<Record<"erg" | "sim", string>>;
 }
 
 /**
@@ -65,6 +67,7 @@ function liveBackend(): LiveBackend {
     home: structuredClone(homeFixture) as unknown as HomeDto,
     session: structuredClone(sessionFixture) as unknown as SessionStateDto,
     finished: null,
+    refuseMode: {},
     transport: undefined as unknown as Transport
   };
   backend.transport = (command, args) => {
@@ -122,6 +125,10 @@ function liveBackend(): LiveBackend {
       }
       case "set_control_mode": {
         const mode = args?.mode === "sim" ? "sim" : "erg";
+        const refusal = backend.refuseMode[mode];
+        if (refusal !== undefined) {
+          return Promise.reject({ message: refusal, retryable: false });
+        }
         backend.session = {
           ...backend.session,
           controlMode: mode,
@@ -565,6 +572,133 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     expect(shell.error).toBeNull();
     expect(shell.querySelector<HTMLElement>(".sb-app-shell__error")?.hidden).toBe(true);
     expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+  });
+
+  it("keeps the ride mounted when SIM → ERG is refused without a trainer (operator report 2026-12-20)", async () => {
+    // The operator's crash: ride in SIM, tap ERG with no trainer connected →
+    // the core refuses `set_control_mode` with DEV-05 "no device connected".
+    // The shell must stay on the ride, keep polling, flip the switch back to
+    // SIM and name the cause in the reserved notice row — never #fail.
+    vi.useFakeTimers();
+    const backend = liveBackend();
+    backend.session = {
+      ...backend.session,
+      controlMode: "sim",
+      enforcing: false,
+      setpoint: "idle",
+      writtenTargetW: null
+    };
+    backend.refuseMode = { erg: "unsupported: no device connected" };
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+
+    const modeSwitch = (): Element | null =>
+      shell.querySelector("sb-screen-workout sb-segmented-control");
+    expect(shell.route).toBe("workout");
+    expect(modeSwitch()?.getAttribute("data-mode")).toBe("sim");
+
+    click(modeSwitch()?.querySelector('[data-option="erg"]') ?? null);
+    await flush();
+    expect(backend.calls[backend.calls.length - 1]).toEqual({
+      command: "set_control_mode",
+      args: { mode: "erg" }
+    });
+
+    // No crash: the error state stays null and hidden, the route stays
+    // `workout` and the screen stays mounted.
+    expect(shell.error).toBeNull();
+    expect(shell.querySelector<HTMLElement>(".sb-app-shell__error")?.hidden).toBe(true);
+    expect(shell.route).toBe("workout");
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+
+    // The optimistic switch fell back to the DTO's mode, and the reserved
+    // notice row names the cause.
+    expect(modeSwitch()?.getAttribute("data-mode")).toBe("sim");
+    const hint = shell.querySelector("sb-screen-workout sb-notice");
+    expect(hint).not.toBeNull();
+    expect(hint?.getAttribute("data-tone")).toBe("warning");
+    expect(hint?.querySelector(".sb-notice__label")?.textContent).toBe(
+      t("screens.workout.modeError.label")
+    );
+    expect(hint?.querySelector(".sb-notice__cause")?.textContent).toBe(
+      t("screens.workout.modeError.noDevice")
+    );
+
+    // The poll keeps running after the refusal.
+    const pollsBefore = commands(backend.calls).filter((c) => c === "session_state").length;
+    await vi.advanceTimersByTimeAsync(200);
+    await flush();
+    expect(commands(backend.calls).filter((c) => c === "session_state").length).toBeGreaterThan(
+      pollsBefore
+    );
+    expect(shell.error).toBeNull();
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+  });
+
+  it("keeps the ride mounted when ERG → SIM is refused by a trainer without simulation control", async () => {
+    const backend = liveBackend();
+    backend.refuseMode = {
+      sim: "unsupported: the trainer does not expose simulation control (SIM); staying in ERG"
+    };
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+
+    const modeSwitch = (): Element | null =>
+      shell.querySelector("sb-screen-workout sb-segmented-control");
+    expect(modeSwitch()?.getAttribute("data-mode")).toBe("erg");
+
+    click(modeSwitch()?.querySelector('[data-option="sim"]') ?? null);
+    await flush();
+    expect(backend.calls[backend.calls.length - 1]).toEqual({
+      command: "set_control_mode",
+      args: { mode: "sim" }
+    });
+    expect(shell.error).toBeNull();
+    expect(shell.route).toBe("workout");
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+    // Stays in ERG; the rail/status row names the §8.8 rule 5 cause.
+    expect(modeSwitch()?.getAttribute("data-mode")).toBe("erg");
+    const hint = shell.querySelector("sb-screen-workout sb-notice");
+    expect(hint?.querySelector(".sb-notice__cause")?.textContent).toBe(
+      t("screens.workout.modeError.simUnsupported")
+    );
+
+    // The next switch that the trainer accepts clears the hint and follows
+    // the core's snapshot.
+    backend.refuseMode = {};
+    click(modeSwitch()?.querySelector('[data-option="sim"]') ?? null);
+    await flush();
+    expect(modeSwitch()?.getAttribute("data-mode")).toBe("sim");
+    expect(shell.querySelector("sb-screen-workout sb-notice")).toBeNull();
+    expect(shell.error).toBeNull();
+  });
+
+  it("keeps a real write fault on a connected trainer an error hint, still without a crash", async () => {
+    const backend = liveBackend();
+    backend.refuseMode = { sim: "timed out after 2000 ms" };
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+
+    const modeSwitch = (): Element | null =>
+      shell.querySelector("sb-screen-workout sb-segmented-control");
+    click(modeSwitch()?.querySelector('[data-option="sim"]') ?? null);
+    await flush();
+
+    // A genuine fault is still an error to the rider (danger tone, the core's
+    // reason), but the ride is not unmounted.
+    expect(shell.error).toBeNull();
+    expect(shell.route).toBe("workout");
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+    expect(modeSwitch()?.getAttribute("data-mode")).toBe("erg");
+    const hint = shell.querySelector("sb-screen-workout sb-notice");
+    expect(hint?.getAttribute("data-tone")).toBe("danger");
+    expect(hint?.querySelector(".sb-notice__label")?.textContent).toBe(
+      t("screens.workout.modeError.label")
+    );
+    expect(hint?.querySelector(".sb-notice__cause")?.textContent).toBe("timed out after 2000 ms");
   });
 
   it("routes the notice Sim slot to notice_action with the notice id (ACT-02, NTC-04)", async () => {

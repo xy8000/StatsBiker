@@ -2846,3 +2846,42 @@ FTP dialog four-button stepper ±1/±5/bounds, null guards),
 `ui/tests/settings-css.test.ts` + `ui/tests/ftp-stepper-css.test.ts` +
 `ui/tests/pre-ride-check-css.test.ts`, `ui/src/app-wide.test.ts`,
 `ui/e2e/settings.spec.ts` + `ui/e2e/wide.spec.ts`.
+
+## Bugfix v0.1.7: Moduswechsel SIM↔ERG — Ablehnung wird ein Hinweis, kein Absturz
+
+Operator report 2026-12-20 (v0.1.7): *"Ich kann zum SIM-Mode wechseln. Wenn
+ich dann allerdings wieder zum ERG zurueck gehe, crasht die App: 'no device
+connected'. Bitte achte darauf, dass ich von ERG aus wieder zu SIM zurueck
+laufen kann."*
+
+| Piece | Change |
+|---|---|
+| `app.ts` | `rideCommandFor` marks the `mode` / bare `sim` actions as mode switches; `runModeCommand` runs `set_control_mode` and on a rejection hands the ErrorDto to the mounted screen (`Workout.rejectMode`) instead of calling `#fail`. The shell error state is never entered for a mode switch: the ride screen stays mounted, the 100 ms poll keeps running, the route stays `workout`. Other ride commands (`pause`, `resume`, `next_block`, `step_scale`, `notice_reopen`, `notice_action`) keep their `#fail` path. |
+| `screens/Workout.ts` | `rejectMode(error)` drops the optimistic `#modeOverride` (the switch falls back to `modeOf(dto)`) and stores a local `#modeHint` from `modeHintFor(error)`: `warning` for the core's device refusals — DEV-05 `no device connected` → cause `Trainer not connected`, DEV-01 read-only / `FTMS … missing` → `Trainer is read-only`, §8.8 rule 5 without simulation control → `Trainer does not support SIM` — and `danger` for any other failure (a real write fault on a connected trainer), whose cause is the core's own message. Headline `Mode not changed`. The hint clears on the next mode request, on a core mode change (`dto` setter) and on a tap (`dismissModeHint` action, local, nothing sent to the core). |
+| Hint surface | The existing reserved notice box, never a new surface (style-guide §9): phone = the `sb-notice` standing row inside the gauge's free lower band (same slot as a standing core notice, which takes precedence while it is open); laptop = the reserved rail's `rail-notice` row with `railState = recoverable` and no action slots (NTC-02: no dialog on the laptop). A tap on the row dismisses the local hint; a core standing notice keeps its `reopen` action. |
+| Strings | `screens.workout.modeError.{label, noDevice, readOnly, simUnsupported, unknown}`. |
+| Fixture transport | New set `no-device` (`?route=workout&fixture=no-device`): a planned ERG ride with no trainer; `set_control_mode sim` answers the SIM snapshot and is remembered by the harness (so the poll agrees), `set_control_mode erg` rejects with `NO_DEVICE_MODE_ERROR` (`unsupported: no device connected`). `withControlMode(session, mode)` builds the mode snapshot. |
+| Backend | Unchanged: the core rule stands — ERG → SIM without a control channel is a pure mode change (`release_to_sim_without_control`), SIM → ERG without a trainer/control channel or on a read-only trainer is refused (DEV-05/DEV-01), a trainer without simulation control refuses SIM and stays in ERG. |
+
+Recorded decisions: no requirement row is overridden — the behaviour implements
+DEV-08 / WKT-18 and §8.8 rule 5 ("with the reason on screen") without the shell
+crash; `docs/requirements.md` is unchanged. The refused switch is a local
+hint, not a core notice record (no `NoticeDto` is invented, no ride-log row
+is written — the core records nothing for a refused switch either). Tone
+mapping: `warning` for the three device refusals, `danger` for a genuine write
+fault — the same `Notice` contract tones, no new colours. The hint does not
+auto-expire: the screen owns no clock of its own, so it stays until dismissed,
+the next switch attempt or a core mode change.
+
+Tests: `ui/src/app-live.test.ts` (refused SIM → ERG with DEV-05 and refused
+ERG → SIM without simulation control: `error` null, error view hidden, route
+`workout`, screen mounted, poll keeps running under fake timers, switch back
+on the DTO's mode, hint label/cause; a later accepted switch clears the hint;
+a real write fault shows the danger hint without a crash),
+`ui/src/screens/Workout.test.ts` (`modeHintFor` mapping; `rejectMode`
+fallback + status row + local dismiss; danger hint cleared on next request or
+core mode change; standing core notice precedence; wide rail hint + dismiss),
+`ui/src/fixtures/transport.test.ts` (the `no-device` set: ERG → SIM allowed and
+remembered, SIM → ERG rejected with DEV-05) and `ui/e2e/mode-switch.spec.ts`
+(phone 390 and laptop 1440 over `?fixture=no-device`: ERG → SIM works, SIM → ERG
+shows the hint without crash or dialog, tap dismisses, layout gate passes).
