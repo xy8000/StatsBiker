@@ -42,14 +42,15 @@ use sb_domain::{
     SourcePriority, summarize_ride,
 };
 use sb_ipc::{
-    AthleteSettingsDto, DeleteRideResultDto, DeviceLineDto, DuplicateCandidateDto, ErrorDto,
-    EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
+    AthleteSettingsDto, DeleteRideResultDto, DeviceLineDto, DevicesDto, DuplicateCandidateDto,
+    ErrorDto, EstimateMaxHrDto, ExportFormatDto, ExportPreviewDto, ExportResultDto, HistoryDto,
     HistoryQueryDto, HomeDto, MergeResultDto, MergeRidesDto, PairedDto, PreRideContext, PreRideDto,
     RetentionPolicyDto, RetentionPreviewDto, RetentionStateDto, SaveAthleteNameDto, SaveMaxHrDto,
-    SaveSettingsDto, SessionStateDto, SummaryDto, WorkoutLibraryDto, athlete_settings_dto,
-    delete_ride_result_dto, device_entry_line, duplicate_candidates_dto, export_preview_dto,
-    export_result_dto, history_dto, library_dto, merge_result_dto, planned_entry_dto, pre_ride_dto,
-    retention_preview_dto, retention_state_dto, ride_detail_dto, session_state, summary_dto,
+    SaveSettingsDto, ScanResultDto, SessionStateDto, SummaryDto, WorkoutLibraryDto,
+    athlete_settings_dto, delete_ride_result_dto, device_entry_line, devices_dto,
+    duplicate_candidates_dto, export_preview_dto, export_result_dto, history_dto, library_dto,
+    merge_result_dto, planned_entry_dto, pre_ride_dto, retention_preview_dto, retention_state_dto,
+    ride_detail_dto, scan_result_dto, session_state, summary_dto,
 };
 use sb_ports::{
     AthleteSettings, HistoryRange, HistorySort, HostCapabilities, PortError, RideLogPort,
@@ -269,6 +270,20 @@ impl ShellInner {
             .iter()
             .map(device_entry_line)
             .collect()
+    }
+
+    /// The shared devices read (BE-48, RC-08): the registry rows with kind and
+    /// signal word, the four fixed priority rows, the four resolved-source
+    /// rows and the host capability probe's answer read per call.
+    fn devices_dto(&self) -> DevicesDto {
+        let resolved = self.host.resolved_sources();
+        devices_dto(
+            &self.runtime.probe.host_capabilities(),
+            std::env::consts::OS,
+            self.host.devices(),
+            self.host.source_priority(),
+            &resolved,
+        )
     }
 
     fn pre_ride_dto(&self, view: &PreRideView) -> PreRideDto {
@@ -985,6 +1000,60 @@ impl Shell {
             inner.remember(&entry).map_err(|error| to_error(&error))?;
         }
         inner.paired = Some(paired);
+        let snapshot = {
+            let ShellInner { runtime, host, .. } = &mut *inner;
+            let mut ports = session_ports(runtime);
+            session_state(&host.snapshot(&mut ports))
+        };
+        drop(inner);
+        self.publish(snapshot);
+        Ok(dto)
+    }
+
+    /// `scan_devices` (BE-48, DEV-01, DEV-02): the manual scan the Pair surface
+    /// runs — every advertised peripheral with its kind and paired state. The
+    /// scan connects nothing and picks nothing automatically; a scan that finds
+    /// nothing answers an empty list, not an error (D-BLE-4).
+    pub fn scan_devices(&self, timeout_ms: u64) -> Result<ScanResultDto, ErrorDto> {
+        let mut inner = self.lock();
+        let ShellInner { runtime, host, .. } = &mut *inner;
+        let found = host
+            .scan_devices(
+                runtime.trainer.as_mut(),
+                &mut runtime.log,
+                Duration::from_millis(timeout_ms),
+            )
+            .map_err(|error| to_error(&error))?;
+        Ok(scan_result_dto(&found))
+    }
+
+    /// `pair_device` (BE-48, DEV-01, DEV-02, DEV-11): connect the named device
+    /// through the `add_device` path, request FTMS control only for a trainer
+    /// with a Control Point (never for a sensor), register its kind and signal
+    /// and remember it with the role it holds. Answers the rebuilt
+    /// [`DevicesDto`] (state, role, capabilities, `missingCharacteristics`,
+    /// priorities, resolved sources and the probe answer) and republishes the
+    /// session snapshot so a running ride's poll sees the new device.
+    pub fn pair_device(&self, device_id: &str) -> Result<DevicesDto, ErrorDto> {
+        let mut inner = self.lock();
+        let entry = {
+            let ShellInner { runtime, host, .. } = &mut *inner;
+            host.pair_device(
+                runtime.trainer.as_mut(),
+                &mut runtime.log,
+                runtime.clock.as_ref(),
+                &DeviceId::new(device_id),
+            )
+            .map_err(|error| to_error(&error))?
+        };
+        if entry.role == DeviceRole::Control {
+            inner.paired = Some(Paired {
+                device: entry.id.clone(),
+                capabilities: entry.capabilities,
+                control: entry.capabilities.control,
+            });
+        }
+        let dto = inner.devices_dto();
         let snapshot = {
             let ShellInner { runtime, host, .. } = &mut *inner;
             let mut ports = session_ports(runtime);

@@ -2541,6 +2541,86 @@ pub struct DevicesDto {
     pub resolved: Vec<ResolvedSourceDto>,
 }
 
+// --- Device pairing mappings (BE-48: DEV-01, DEV-02, DEV-05, DEV-11) -------
+
+/// Fill one [`DiscoveredDeviceDto`] from a scan's discovery record (BE-48).
+/// The words are the contract's own: `kind` is the discovery kind word, the
+/// flags are the scan's answer and the registry/remembered paired state.
+pub fn discovered_device_dto(device: &sb_app::DiscoveredDevice) -> DiscoveredDeviceDto {
+    DiscoveredDeviceDto {
+        id: device.id.as_str().to_owned(),
+        name: device.name.clone(),
+        kind: device.kind.word(),
+        controllable: device.controllable,
+        paired: device.paired,
+    }
+}
+
+/// The answer of `scan_devices { timeoutMs }` (BE-48, RC-08): the scan order
+/// kept; a scan that found nothing is an empty list, never an error.
+pub fn scan_result_dto(devices: &[sb_app::DiscoveredDevice]) -> ScanResultDto {
+    ScanResultDto {
+        devices: devices.iter().map(discovered_device_dto).collect(),
+    }
+}
+
+/// The shared `DevicesDto` builder (BE-48, RC-08): one [`DeviceRowDto`] per
+/// registry entry with its kind word and signal word (`sb_domain::signal_word`,
+/// never a dBm number), the four priority rows in the fixed metric order
+/// `power`, `cadence`, `heartRate`, `speed`, the four resolved-source rows in
+/// the same order (`deviceId`/`deviceName` null where nothing ready supplies
+/// the metric) and the host capability probe's answer read per call.
+pub fn devices_dto(
+    host: &sb_app::HostCapabilities,
+    platform: &str,
+    registry: &sb_app::DeviceRegistry,
+    priority: &sb_domain::SourcePriority,
+    resolved: &sb_app::ResolvedSources,
+) -> DevicesDto {
+    DevicesDto {
+        capabilities: CapabilitiesDto {
+            ble: host.ble,
+            ant: host.ant,
+            platform: platform.to_owned(),
+        },
+        devices: registry
+            .entries()
+            .iter()
+            .map(|entry| DeviceRowDto {
+                line: device_entry_line(entry),
+                kind: entry.kind.word(),
+                signal: sb_domain::signal_word(entry.rssi).word(),
+            })
+            .collect(),
+        priorities: sb_domain::Metric::ALL
+            .iter()
+            .map(|metric| MetricPriorityDto {
+                metric: metric.word(),
+                device_ids: priority
+                    .order(*metric)
+                    .iter()
+                    .map(|id| id.as_str().to_owned())
+                    .collect(),
+            })
+            .collect(),
+        resolved: sb_domain::Metric::ALL
+            .iter()
+            .map(|metric| {
+                let device_id = resolved.get(*metric).cloned();
+                let device_name = device_id
+                    .as_ref()
+                    .and_then(|id| registry.get(id))
+                    .map(|entry| entry.name.clone());
+                ResolvedSourceDto {
+                    metric: metric.word(),
+                    device_id: device_id.map(|id| id.as_str().to_owned()),
+                    device_name,
+                }
+            })
+            .collect(),
+    }
+}
+
 // --- Connection-log export contract (RC-09: DEV-10, PLT-10) -----------------
 
 /// The answer of `connection_log_preview { format }` (RC-09, A-BLE-6, UI-35's

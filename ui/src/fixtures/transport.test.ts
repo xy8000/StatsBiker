@@ -15,7 +15,7 @@ import {
   nextBlockAnswer,
   withControlMode
 } from "./transport";
-import { capabilities, setTransport, type AthleteSettingsDto, type CapabilitiesDto, type DeleteRideResultDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PairedDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type SessionStateDto, type SummaryDto, type WorkoutLibraryDto } from "../ipc";
+import { capabilities, setTransport, type AthleteSettingsDto, type CapabilitiesDto, type DeleteRideResultDto, type DuplicateCandidateDto, type ExportPreviewDto, type ExportResultDto, type HistoryDto, type HomeDto, type MergeResultDto, type PreRideDto, type RetentionPreviewDto, type RetentionStateDto, type SessionStateDto, type SummaryDto, type WorkoutLibraryDto } from "../ipc";
 
 /** The Tauri command names ipc.ts wraps: every `invoke<Dto>("command"` call. */
 function wrappedCommands(): string[] {
@@ -51,7 +51,6 @@ describe("fixture transport", () => {
     expect(commands).toEqual([
       "capabilities",
       "home_state",
-      "pair_trainer",
       "session_state",
       "workout_library",
       "choose_workout",
@@ -109,10 +108,6 @@ describe("fixture transport", () => {
     expect(home.preselectedId).toBe(home.plannedToday[0]?.workoutId);
     expect(home.devices.length).toBeGreaterThan(0);
     expect(home.devices.every((device) => device.ready)).toBe(true);
-
-    const paired = (await transport("pair_trainer", { timeoutMs: 1500 })) as PairedDto;
-    expect(paired.deviceId).not.toBe("");
-    expect(paired.control).toBe(true);
 
     const session = (await transport("session_state")) as SessionStateDto;
     expect(session.state).toBe("running");

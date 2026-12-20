@@ -1012,6 +1012,13 @@ impl SessionHost {
         &self.devices
     }
 
+    /// Mutable access to the registry for the device pairing use case (BE-48),
+    /// which records what a scan advertised and moves the named device through
+    /// the same DEV-05 machine.
+    pub(crate) fn devices_mut(&mut self) -> &mut DeviceRegistry {
+        &mut self.devices
+    }
+
     /// Carry a device registry into the host: a shell that rebuilds its host
     /// after a finish keeps the devices it paired (BE-15).
     pub fn with_devices(mut self, devices: DeviceRegistry) -> Self {
@@ -1077,6 +1084,18 @@ impl SessionHost {
         ports: &mut SessionPorts<'_>,
         before: &ResolvedSources,
     ) -> Result<(), AppError> {
+        self.record_source_changes_with(ports.log, ports.clock, before)
+    }
+
+    /// See [`Self::record_source_changes`], over the log and clock ports
+    /// directly so a use case that holds no [`SessionPorts`] bundle (the
+    /// device pairing of BE-48) records the same intervention.
+    fn record_source_changes_with(
+        &mut self,
+        log: &mut dyn RideLogPort,
+        clock: &dyn ClockPort,
+        before: &ResolvedSources,
+    ) -> Result<(), AppError> {
         if self.state != SessionState::Running {
             return Ok(());
         }
@@ -1088,9 +1107,9 @@ impl SessionHost {
             let from = before.get(metric);
             let to = after.get(metric);
             if from.is_some() && from != to {
-                let at = running.ride.ride_time(ports.clock);
+                let at = running.ride.ride_time(clock);
                 running.record_intervention(
-                    ports.log,
+                    log,
                     at,
                     InterventionKind::SourceSwitch {
                         metric,
@@ -1255,21 +1274,34 @@ impl SessionHost {
         ports: &mut SessionPorts<'_>,
         device_id: &DeviceId,
     ) -> Result<DeviceEntry, AppError> {
+        self.add_device_with(ports.trainer, ports.log, ports.clock, device_id)
+    }
+
+    /// See [`Self::add_device`], over the trainer, log and clock ports
+    /// directly: the device pairing use case (BE-48) connects the named device
+    /// through exactly this path without holding a [`SessionPorts`] bundle.
+    pub(crate) fn add_device_with(
+        &mut self,
+        trainer: &mut dyn TrainerPort,
+        log: &mut dyn RideLogPort,
+        clock: &dyn ClockPort,
+        device_id: &DeviceId,
+    ) -> Result<DeviceEntry, AppError> {
         let before = self.resolved_sources();
-        let at_epoch_ms = ports.clock.epoch_millis() as i64;
+        let at_epoch_ms = clock.epoch_millis() as i64;
         let name = self
             .devices
             .get(device_id)
             .map(|entry| entry.name.clone())
             .or_else(|| self.devices.advertised_name(device_id).map(str::to_owned))
             .unwrap_or_else(|| device_id.as_str().to_owned());
-        let result = match ports.trainer.connect(device_id) {
+        let result = match trainer.connect(device_id) {
             Ok(capabilities) => {
                 let entry = self
                     .devices
                     .connected(device_id, &name, &capabilities, at_epoch_ms)?
                     .clone();
-                self.record_source_changes(ports, &before)?;
+                self.record_source_changes_with(log, clock, &before)?;
                 Ok(entry)
             }
             Err(error) => {
@@ -1289,7 +1321,7 @@ impl SessionHost {
             }
         };
         if self.running.is_some() {
-            let synced = self.sync_connection_log(ports);
+            let synced = self.sync_connection_log_with(log, clock);
             if result.is_ok() {
                 synced?;
             }
@@ -1444,8 +1476,18 @@ impl SessionHost {
     /// Project the state machines' events into the connection log and write
     /// the new rows through the ride record (DEV-10, ERG-04, BE-20).
     fn sync_connection_log(&mut self, ports: &mut SessionPorts<'_>) -> Result<(), AppError> {
-        self.sync_connection_log_in_memory(ports.clock);
-        self.persist_connection_log(ports.log)
+        self.sync_connection_log_with(ports.log, ports.clock)
+    }
+
+    /// See [`Self::sync_connection_log`], over the log and clock ports
+    /// directly (BE-48 pairing holds its own ports, no [`SessionPorts`]).
+    fn sync_connection_log_with(
+        &mut self,
+        log: &mut dyn RideLogPort,
+        clock: &dyn ClockPort,
+    ) -> Result<(), AppError> {
+        self.sync_connection_log_in_memory(clock);
+        self.persist_connection_log(log)
     }
 
     /// The OS suspended the app and the BLE stack mid-ride (PLT-22, DEV-06):

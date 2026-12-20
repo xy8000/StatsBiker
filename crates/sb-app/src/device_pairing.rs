@@ -1,0 +1,126 @@
+//! The device pairing use case (BE-48, D-BLE-4): scan the nearby devices and
+//! pair the one the operator picked.
+//!
+//! Nothing here picks a device: `scan` lists every advertised peripheral and
+//! connects nothing; `pair` connects exactly the id the operator named. A
+//! manual scan therefore never auto-connects the first trainer (DEV-01,
+//! DEV-02, Q-BLE-4 = a), and a sensor is never asked for FTMS control: control
+//! is requested only for a trainer that reported a Control Point, never for a
+//! sensor or a read-only trainer.
+
+use std::time::Duration;
+
+use sb_domain::{DeviceId, DeviceState};
+use sb_ports::{
+    ClockPort, DeviceKind, DiscoveredTrainer, RememberedDevicesPort, RideLogPort, TrainerPort,
+};
+
+use crate::devices::DeviceEntry;
+use crate::error::AppError;
+use crate::flow::SessionHost;
+use crate::memory::DeviceMemory;
+
+/// One device a scan found (BE-48): its discovery data and whether it is
+/// already paired — in the device registry or in the remembered-devices set.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiscoveredDevice {
+    /// The device id `pair` takes — the operator's explicit pick.
+    pub id: DeviceId,
+    /// The advertised display name (DEV-01).
+    pub name: String,
+    /// What the peripheral is: trainer, heart rate, cycling power or speed and
+    /// cadence (BE-46).
+    pub kind: DeviceKind,
+    /// Whether the peripheral advertises FTMS control; a sensor is never
+    /// controllable.
+    pub controllable: bool,
+    /// Already in the device registry or remembered across restarts (BE-48):
+    /// the nearby list renders it as paired and offers no second pair.
+    pub paired: bool,
+}
+
+/// The `DiscoveredTrainer` records a scan answered: the pairing use case turns
+/// them into [`DiscoveredDevice`] with the paired state resolved.
+fn discovered_device(device: DiscoveredTrainer, paired: bool) -> DiscoveredDevice {
+    DiscoveredDevice {
+        id: device.id,
+        name: device.name,
+        kind: device.kind,
+        controllable: device.controllable,
+        paired,
+    }
+}
+
+impl SessionHost {
+    /// Scan for `timeout` and answer every advertised peripheral with its kind
+    /// and whether it is already paired (BE-48, DEV-01, DEV-02, DEV-11).
+    ///
+    /// The scan wraps `TrainerPort::scan` and connects nothing: no device entry
+    /// is created, no state moves and nothing is picked automatically
+    /// (D-BLE-4). A scan that finds nothing answers an empty list, never an
+    /// error. `paired` is resolved from the device registry and the
+    /// remembered-devices set the store holds.
+    pub fn scan_devices<S>(
+        &mut self,
+        trainer: &mut dyn TrainerPort,
+        store: &mut S,
+        timeout: Duration,
+    ) -> Result<Vec<DiscoveredDevice>, AppError>
+    where
+        S: RememberedDevicesPort,
+    {
+        let found = trainer.scan(timeout).map_err(AppError::Port)?;
+        let remembered = store.load_remembered_devices()?;
+        self.devices_mut().observe_discovery(&found);
+        Ok(found
+            .into_iter()
+            .map(|device| {
+                let paired = self.devices().get(&device.id).is_some()
+                    || remembered.iter().any(|row| row.id == device.id);
+                discovered_device(device, paired)
+            })
+            .collect())
+    }
+
+    /// Pair the device the operator named (BE-48, DEV-01, DEV-02, DEV-11).
+    ///
+    /// Connects **the named device** through the `add_device` path, requests
+    /// FTMS control only for a trainer with a Control Point (never for a
+    /// sensor and never for a read-only trainer), reads the capabilities the
+    /// connect answered with, registers the device with its kind and signal,
+    /// and remembers it with the role it holds. Nothing is picked
+    /// automatically; an unknown id is the port's error.
+    pub fn pair_device<S>(
+        &mut self,
+        trainer: &mut dyn TrainerPort,
+        store: &mut S,
+        clock: &dyn ClockPort,
+        device_id: &DeviceId,
+    ) -> Result<DeviceEntry, AppError>
+    where
+        S: RideLogPort + RememberedDevicesPort,
+    {
+        let at_epoch_ms = clock.epoch_millis() as i64;
+        let entry = self.add_device_with(trainer, store, clock, device_id)?;
+        if entry.kind == DeviceKind::Trainer && entry.capabilities.control {
+            if let Err(error) = trainer.request_control() {
+                // The link answered the connect but not the control request:
+                // the device is degraded, not paired ready.
+                let _ =
+                    self.devices_mut()
+                        .transition(device_id, DeviceState::Degraded, at_epoch_ms);
+                return Err(AppError::Port(error));
+            }
+        }
+        if entry.kind == DeviceKind::Trainer {
+            // A read-only trainer (no Control Point) still records: the host
+            // learns its capabilities so a ride starts without a setpoint
+            // write (DEV-01). A sensor never changes the trainer capability.
+            self.set_trainer_capabilities(&entry.capabilities);
+        }
+        // DEV-11: the device is remembered with the role it holds right now.
+        let mut memory = DeviceMemory::new(store);
+        memory.remember(&entry)?;
+        Ok(self.devices().get(device_id).cloned().unwrap_or(entry))
+    }
+}

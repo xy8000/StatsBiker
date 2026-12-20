@@ -14,7 +14,6 @@ import {
   exportPreview,
   exportRide,
   mergeRides,
-  pairTrainer,
   pickExportDestination,
   retentionPreview,
   retentionState,
@@ -23,6 +22,7 @@ import {
   saveMaxHr,
   saveRetentionPolicy,
   setFreeTarget,
+  setRepeats,
   setResistance,
   setTransport,
   toErrorDto,
@@ -63,8 +63,8 @@ describe("ipc transport seam", () => {
     await expect(capabilities()).resolves.toEqual(invokeResult);
     expect(invoke).toHaveBeenCalledWith("capabilities", undefined);
 
-    await expect(pairTrainer(1500)).resolves.toEqual(invokeResult);
-    expect(invoke).toHaveBeenCalledWith("pair_trainer", { timeoutMs: 1500 });
+    await expect(setRepeats(1500)).resolves.toEqual(invokeResult);
+    expect(invoke).toHaveBeenCalledWith("set_repeats", { count: 1500 });
   });
 
   it("routes an injected transport through the same invoke path", async () => {
@@ -74,8 +74,8 @@ describe("ipc transport seam", () => {
     const injected = vi.fn(async () => invokeResult);
     setTransport(injected);
 
-    await expect(pairTrainer(250)).resolves.toEqual(invokeResult);
-    expect(injected).toHaveBeenCalledWith("pair_trainer", { timeoutMs: 250 });
+    await expect(setRepeats(250)).resolves.toEqual(invokeResult);
+    expect(injected).toHaveBeenCalledWith("set_repeats", { count: 250 });
     expect(tauriInvoke).not.toHaveBeenCalled();
 
     setTransport(null);
@@ -260,7 +260,7 @@ describe("ipc.ts owns the Tauri global", () => {
       }
     });
     setTransport(async () => invokeResult);
-    await pairTrainer(10);
+    await setRepeats(10);
     await flush();
     expect(read).toBe(false);
   });

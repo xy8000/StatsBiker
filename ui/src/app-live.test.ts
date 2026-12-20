@@ -78,14 +78,6 @@ function liveBackend(): LiveBackend {
         return Promise.resolve({ ble: false, ant: false, platform: "linux" } as CapabilitiesDto);
       case "home_state":
         return Promise.resolve(structuredClone(backend.home));
-      case "pair_trainer":
-        return Promise.resolve({
-          deviceId: "sim-trainer",
-          control: true,
-          power: true,
-          cadence: true,
-          elapsedMs: 12
-        });
       case "workout_library":
         return Promise.resolve(structuredClone(libraryFixture) as unknown as WorkoutLibraryDto);
       case "choose_workout":

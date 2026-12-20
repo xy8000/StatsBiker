@@ -25,6 +25,7 @@
 #![forbid(unsafe_code)]
 
 pub mod detail;
+pub mod device_pairing;
 pub mod devices;
 pub mod duplicates;
 pub mod error;
@@ -44,6 +45,7 @@ pub mod settings;
 pub mod signals;
 
 pub use detail::{RideDetail, ride_detail};
+pub use device_pairing::DiscoveredDevice;
 pub use devices::{
     DeviceEntry, DeviceRegistry, DeviceTransition, NO_DEVICE_REASON, ResolvedSources,
 };
@@ -77,9 +79,9 @@ pub use retention::{
 };
 pub use sb_ports::{
     Capabilities, DeletionReason, DeviceKind, DuplicateCandidate, DuplicateReason, HistoryRange,
-    HistoryRide, HistorySort, HistoryWorkout, MergedSources, MissingCharacteristic,
-    MissingCharacteristics, READ_ONLY_TRAINER_REASON, RetentionPolicy, RetentionPreview,
-    RideDeletion, RideMerge, RideSyncState,
+    HistoryRide, HistorySort, HistoryWorkout, HostCapabilities, MergedSources,
+    MissingCharacteristic, MissingCharacteristics, READ_ONLY_TRAINER_REASON, RetentionPolicy,
+    RetentionPreview, RideDeletion, RideMerge, RideSyncState,
 };
 pub use session::{RideCore, RideSession, TargetWriteOutcome};
 pub use settings::{AthleteSettingsView, Settings, athlete_settings_view};

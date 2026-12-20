@@ -443,6 +443,51 @@ impl DeviceRegistry {
         Ok(&self.entries[index])
     }
 
+    /// Keep what a scan advertised for one peripheral (BE-46, BE-48): the name,
+    /// kind and link signal are remembered for a later connect and refreshed on
+    /// an entry the registry already holds. Creates no entry and moves no
+    /// state.
+    fn observe_candidate(&mut self, candidate: &DiscoveredTrainer) {
+        match self
+            .advertised
+            .iter_mut()
+            .find(|device| device.id == candidate.id)
+        {
+            Some(device) => {
+                device.name = candidate.name.clone();
+                device.kind = candidate.kind;
+                device.rssi = candidate.rssi;
+            }
+            None => self.advertised.push(AdvertisedDevice {
+                id: candidate.id.clone(),
+                name: candidate.name.clone(),
+                kind: candidate.kind,
+                rssi: candidate.rssi,
+            }),
+        }
+        // A rediscovered device carries the scan's fresh signal and kind
+        // (BE-46): the scan list's SIGNAL column must not freeze at the
+        // first reading.
+        if let Some(entry) = self
+            .entries
+            .iter_mut()
+            .find(|entry| entry.id == candidate.id)
+        {
+            entry.kind = candidate.kind;
+            entry.rssi = candidate.rssi;
+        }
+    }
+
+    /// A manual scan observed these devices (BE-48, D-BLE-4): their advertised
+    /// name, kind and link signal are remembered for the named pair call and
+    /// refreshed on known entries. The scan connects nothing, registers no
+    /// device and moves no state — nothing is picked automatically.
+    pub fn observe_discovery(&mut self, found: &[DiscoveredTrainer]) {
+        for candidate in found {
+            self.observe_candidate(candidate);
+        }
+    }
+
     /// A scan found these devices (PLT-15). Every device's advertised name is
     /// remembered; a controllable candidate gets one entry in `Scanning` (from
     /// `Idle`, or from `Lost` when it is rediscovered after a lost link). A
@@ -454,34 +499,7 @@ impl DeviceRegistry {
         at_epoch_ms: i64,
     ) -> Result<(), AppError> {
         for candidate in found {
-            match self
-                .advertised
-                .iter_mut()
-                .find(|device| device.id == candidate.id)
-            {
-                Some(device) => {
-                    device.name = candidate.name.clone();
-                    device.kind = candidate.kind;
-                    device.rssi = candidate.rssi;
-                }
-                None => self.advertised.push(AdvertisedDevice {
-                    id: candidate.id.clone(),
-                    name: candidate.name.clone(),
-                    kind: candidate.kind,
-                    rssi: candidate.rssi,
-                }),
-            }
-            // A rediscovered device carries the scan's fresh signal and kind
-            // (BE-46): the scan list's SIGNAL column must not freeze at the
-            // first reading.
-            if let Some(entry) = self
-                .entries
-                .iter_mut()
-                .find(|entry| entry.id == candidate.id)
-            {
-                entry.kind = candidate.kind;
-                entry.rssi = candidate.rssi;
-            }
+            self.observe_candidate(candidate);
             if !candidate.controllable {
                 continue;
             }
