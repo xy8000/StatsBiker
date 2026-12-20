@@ -344,6 +344,8 @@ export class ScreenHistory extends SbElement {
   constructor() {
     super();
     this.addEventListener("click", this.onClick);
+    this.addEventListener("focusin", this.onFocusIn);
+    this.addEventListener("focusout", this.onFocusOut);
     this.addEventListener("contextmenu", this.onContextMenu);
     this.addEventListener("pointerdown", this.onPointerDown);
     this.addEventListener("pointerup", this.cancelLongPress);
@@ -388,7 +390,11 @@ export class ScreenHistory extends SbElement {
     return this.#sort;
   }
 
-  /** The ride id the laptop table highlights, or null with no rows. */
+  /**
+   * The ride id of the laptop row that currently has keyboard focus, or null
+   * while no row is focused (nothing is highlighted on load — operator
+   * report 2026-12-20, v0.1.5).
+   */
   get selectedRideId(): string | null {
     return this.#selectedRideId;
   }
@@ -527,7 +533,10 @@ export class ScreenHistory extends SbElement {
 
     wide.empty.hidden = true;
     wide.content.hidden = false;
-    this.#selectedRideId = this.resolveWideSelection(dto.rides);
+    // A rebuilt table starts unhighlighted: the highlight belongs to the row
+    // the pointer hovers or the keyboard actually focuses (operator report
+    // 2026-12-20, v0.1.5).
+    this.#selectedRideId = null;
     wide.content.replaceChildren(this.buildWideTable(dto.rides));
   }
 
@@ -622,13 +631,6 @@ export class ScreenHistory extends SbElement {
     return this.#wideParts;
   }
 
-  /** The selected row in the current rows: keep it while it exists, else the first row. */
-  private resolveWideSelection(rides: readonly HistoryRideDto[]): string | null {
-    const current = this.#selectedRideId;
-    if (current !== null && rides.some((ride) => ride.rideId === current)) return current;
-    return rides[0]?.rideId ?? null;
-  }
-
   /** Move the selected row (and keyboard focus when the arrows asked for it). */
   private selectWideRide(rideId: string, moveFocus: boolean): void {
     this.#selectedRideId = rideId;
@@ -637,6 +639,33 @@ export class ScreenHistory extends SbElement {
       const selected = row.getAttribute("data-ride-id") === rideId;
       row.setAttribute("data-selected", selected ? "true" : "false");
       if (selected && moveFocus) row.focus();
+    }
+  }
+
+  /** A wide row that takes keyboard focus becomes the selected (highlighted) row. */
+  private readonly onFocusIn = (event: Event): void => {
+    const row = (event.target as Element).closest<HTMLTableRowElement>(
+      ".sb-screen-history__wide-row"
+    );
+    if (row === null) return;
+    const rideId = row.getAttribute("data-ride-id") as string;
+    if (rideId !== this.#selectedRideId) this.selectWideRide(rideId, false);
+  };
+
+  /** Leaving the row clears the highlight, so no row looks selected at rest. */
+  private readonly onFocusOut = (event: Event): void => {
+    const row = (event.target as Element).closest<HTMLTableRowElement>(
+      ".sb-screen-history__wide-row"
+    );
+    if (row === null) return;
+    this.clearWideSelection();
+  };
+
+  private clearWideSelection(): void {
+    if (this.#selectedRideId === null) return;
+    this.#selectedRideId = null;
+    for (const row of this.querySelectorAll<HTMLTableRowElement>(".sb-screen-history__wide-row")) {
+      row.setAttribute("data-selected", "false");
     }
   }
 
@@ -694,15 +723,13 @@ export class ScreenHistory extends SbElement {
     table.append(head);
 
     const body = document.createElement("tbody");
-    const selected = this.resolveWideSelection(rides);
-    this.#selectedRideId = selected;
     for (const ride of rides) {
       const row = document.createElement("tr");
       row.className = "sb-screen-history__wide-row";
       row.setAttribute("tabindex", "0");
       row.setAttribute("data-ride-id", ride.rideId);
       row.setAttribute("data-sync", ride.syncState);
-      row.setAttribute("data-selected", ride.rideId === selected ? "true" : "false");
+      row.setAttribute("data-selected", "false");
 
       row.append(this.createWideTextCell("date", formatHistoryWideDate(ride.startedAtEpochMs)));
       row.append(this.createWideWorkoutCell(ride));
@@ -1351,8 +1378,8 @@ export class ScreenHistory extends SbElement {
     const rides = this.#dto?.rides ?? [];
     const ids = rides.map((ride) => ride.rideId);
     if (ids.length === 0) return false;
-    const currentId = this.resolveWideSelection(rides);
-    const currentIndex = Math.max(0, ids.indexOf(currentId ?? ""));
+    // The focused row is the selection (focusin); ↑ / ↓ carry focus with it.
+    const currentId = this.#selectedRideId;
 
     if (key === "Enter") {
       if (currentId === null) return false;
@@ -1361,6 +1388,14 @@ export class ScreenHistory extends SbElement {
       return true;
     }
 
+    // An arrow press with no focused row starts at the first row.
+    if (currentId === null) {
+      event.preventDefault();
+      this.selectWideRide(ids[0] as string, true);
+      return true;
+    }
+
+    const currentIndex = ids.indexOf(currentId);
     const nextIndex =
       key === "ArrowDown"
         ? Math.min(currentIndex + 1, ids.length - 1)
