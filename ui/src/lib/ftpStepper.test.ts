@@ -155,6 +155,17 @@ describe("<sb-ftp-stepper>", () => {
       true,
       true
     ]);
+
+    // An overflowingly long digit string parses to a non-finite number and
+    // disables every step too (never NaN-dependent bounds).
+    stepper.value = "9".repeat(400);
+    await flush();
+    expect([-5, -1, 1, 5].map((delta) => stepButton(stepper, delta).disabled)).toEqual([
+      true,
+      true,
+      true,
+      true
+    ]);
   });
 
   it("switches to the editable number field and syncs the draft and bounds", async () => {

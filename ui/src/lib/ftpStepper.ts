@@ -294,8 +294,7 @@ export class FtpStepper extends SbElement {
   }
 
   private readonly onInput = (): void => {
-    const parts = this.#parts;
-    if (parts === null) return;
+    const parts = this.ensureParts();
     const next = parts.input.value;
     if (next === this.#value) return;
     this.#value = next;
@@ -304,9 +303,7 @@ export class FtpStepper extends SbElement {
   };
 
   private readonly onClick = (event: Event): void => {
-    const target = event.target as Element | null;
-    if (target === null || typeof target.closest !== "function") return;
-    const button = target.closest<HTMLButtonElement>("button[data-ftp-delta]");
+    const button = (event.target as Element).closest<HTMLButtonElement>("button[data-ftp-delta]");
     if (button === null || button.disabled) return;
     const delta = Number(button.getAttribute("data-ftp-delta"));
     if (!Number.isFinite(delta)) return;

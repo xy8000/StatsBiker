@@ -11,8 +11,8 @@
 //     through save_retention_policy, the nested DialogDanger delete confirmation
 //     (delete_expired_rides), Cancel / Escape;
 //   - focus trap (Tab / Shift+Tab) and focus restore to the card action;
-//   - the wide composition (five band columns), the error / retry path and the
-//     lifecycle.
+//   - the wide composition (Power zones | Heart-rate zones, the shared FTP
+//     stepper), the error / retry path and the lifecycle.
 //
 // The token lint scans this file too (it sits under ui/src), so it carries no
 // colour literal and no custom-property reference.
@@ -326,6 +326,8 @@ describe("Settings formatting helpers", () => {
     expect(powerZoneName({ zone: "z9", name: "Sprint" })).toBe("z9 Sprint");
     expect(powerZoneName({ zone: "z3", name: "  " })).toBe("Z3");
     expect(powerZoneName({ zone: "", name: "Tempo" })).toBe("Tempo");
+    // A malformed name falls back to the zone word alone.
+    expect(powerZoneName({ zone: "z1", name: null as unknown as string })).toBe("Z1");
     expect(
       sweetSpotText({ name: "Sweet Spot", percentRange: "88–94 %", wattRange: "198–212 W" })
     ).toBe("Sweet Spot · 88–94 % · 198–212 W");
@@ -333,6 +335,14 @@ describe("Settings formatting helpers", () => {
       "Sweet Spot · 198–212 W"
     );
     expect(sweetSpotText({ name: "", percentRange: "", wattRange: "" })).toBe("");
+    // A malformed band field is dropped, never printed as a word.
+    expect(
+      sweetSpotText({
+        name: "Sweet Spot",
+        percentRange: null as unknown as string,
+        wattRange: "198–212 W"
+      })
+    ).toBe("Sweet Spot · 198–212 W");
   });
 
   it("labels the three retention policies, the consequence and the confirmation", () => {
@@ -1200,6 +1210,29 @@ describe("FTP dialog", () => {
     click(screen.querySelector<HTMLButtonElement>('button[aria-label="Increase FTP by 1 W"]'));
     await flush();
     expect(ftpInputOf(screen).value).toBe("");
+  });
+
+  it("ignores a malformed stepper action and non-field input events", async () => {
+    const mounted = mountScreen();
+    await flush();
+    const screen = mounted.screen;
+    click(cardAction(card(screen, "ftp")));
+    await flush();
+
+    const stepper = screen.querySelector("sb-ftp-stepper");
+    if (stepper === null) throw new Error("ftp stepper missing");
+    // A step action without a finite numeric delta changes nothing.
+    emitAction(stepper, { name: SETTINGS_ACTIONS.ftpIncrease, delta: "5" });
+    emitAction(stepper, { name: SETTINGS_ACTIONS.ftpDecrease, delta: Number.NaN });
+    await flush();
+    expect(ftpInputOf(screen).value).toBe("200");
+
+    // An input event that does not come from a value-carrying field is ignored.
+    const controls = screen.querySelector(".sb-ftp-stepper__controls");
+    if (controls === null) throw new Error("ftp stepper controls missing");
+    controls.dispatchEvent(new Event("input", { bubbles: true }));
+    await flush();
+    expect(ftpInputOf(screen).value).toBe("200");
   });
 
   it("refuses an invalid entry inline and sends nothing", async () => {
