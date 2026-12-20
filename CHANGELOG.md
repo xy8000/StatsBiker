@@ -8,6 +8,14 @@ footer also name.
 
 <!-- Entries are prepended below this line by the release workflow. -->
 
+## v0.1.6 — 2026-12-20
+
+### Fixes
+
+- **ui**: History rows highlight only on hover or focus (v0.1.6) (`6580753`)
+- **ui**: Settings as read-only cards of one height with dialogs (v0.1.6) (`93b87d5`)
+- **ui**: ride-start screen behind the Ride nav item (v0.1.6) (`110e386`)
+- **ui**: live ride — `Full workout` switch, no chart labels, forward 10-minute window, footer scale (`1471c1d`)
 ## v0.1.5 — 2026-12-19
 
 ### Fixes
