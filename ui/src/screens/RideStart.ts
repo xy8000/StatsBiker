@@ -9,17 +9,20 @@
 // Nothing starts a ride on mount: the answers are a route and a command.
 //
 // Design (operator report 2026-12-20: "wo befinde ich mich auf der Ride-Seite,
-// … das sieht fuer mich ein bisschen unpassend aus"): the screen now follows
-// the other wide screens — the header carries the title `Ride` and the one
-// subtitle that says where the athlete is (`Choose a workout or ride freely.`)
-// in the LaptopShell header on the laptop and as the intro line under the
-// phone header on the compact screen — and the two options are two choice
-// cards in one grid (one column on the phone, two equal columns in the 1152
-// content column on the laptop). A card uses the Settings card geometry
-// (surface, 1 px border, 18/600 title, 13/400 caption, the contract button
-// pinned to the bottom) and is not interactive itself: the contract
-// ButtonPrimary / ButtonSecondary is the one control (the Settings screen's
-// rule). No new component: one screen-local option builder draws both cards.
+// … das sieht fuer mich ein bisschen unpassend aus"; v0.1.8 operator report
+// 2026-12-20: "ich wuerde allerdings an den Raendern gerne keinen Platz mehr
+// haben"): the screen now follows the other wide screens — the header carries
+// the title `Ride` and the one subtitle that says where the athlete is
+// (`Choose a workout or ride freely.`) in the LaptopShell header on the laptop
+// and as the intro line under the phone header on the compact screen — and the
+// two options are two choice cards in one grid (one column on the phone, two
+// equal columns running edge to edge from the rail to the window edge on the
+// laptop, no gutter and no content-column cap). A card uses the shared
+// `.sb-option-card` geometry (`lib/optionCard.css`: surface, 1 px border,
+// 18/600 title, 13/400 caption, the contract button pinned to the bottom) and
+// is not interactive itself: the contract ButtonPrimary / ButtonSecondary is
+// the one control (the Settings screen's rule). No new component: one
+// screen-local option builder draws both cards.
 //
 // Compact/medium: the contract ScreenHeaderPhone (`Ride`; the subtitle slot
 // stays hidden — it is a row beside the title) over the intro and the option
@@ -34,6 +37,7 @@
 // token layer; the buttons are the contract ButtonPrimary / ButtonSecondary.
 
 import "./RideStart.css";
+import "../lib/optionCard.css";
 import { ButtonPrimary } from "../components/ButtonPrimary";
 import { ButtonSecondary } from "../components/ButtonSecondary";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
@@ -180,19 +184,19 @@ export class ScreenRideStart extends SbElement {
 
   private createOption(option: RideStartOption): RideStartOptionParts {
     const root = document.createElement("section");
-    root.className = "sb-screen-ride-start__option";
+    root.className = "sb-option-card sb-screen-ride-start__option";
     root.setAttribute("data-option", option.id);
 
     const title = document.createElement("h2");
-    title.className = "sb-screen-ride-start__option-title";
+    title.className = "sb-option-card__title";
     title.textContent = option.title;
 
     const caption = document.createElement("p");
-    caption.className = "sb-screen-ride-start__option-caption";
+    caption.className = "sb-option-card__caption";
     caption.textContent = option.caption;
 
     const action = document.createElement("div");
-    action.className = "sb-screen-ride-start__option-action";
+    action.className = "sb-option-card__action";
 
     const button: ButtonPrimary | ButtonSecondary = option.primary
       ? (document.createElement("sb-button-primary") as ButtonPrimary)

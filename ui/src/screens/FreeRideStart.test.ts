@@ -106,6 +106,52 @@ describe("free-ride start step (v0.1.6)", () => {
     ).toBe(true);
     expect(screen.state).toBe("idle");
     expect(screen.seconds).toBe(FREE_RIDE_COUNTDOWN_SECONDS);
+
+    // Compact stays the direct column: no wide card, no second title (the
+    // phone header carries `Free ride`).
+    expect(screen.querySelector(".sb-screen-free-ride-start__card")).toBeNull();
+    expect(screen.querySelector(".sb-option-card")).toBeNull();
+    expect(screen.querySelector(".sb-screen-free-ride-start__body h2")).toBeNull();
+    const bodyChildren = [
+      ...(screen.querySelector(".sb-screen-free-ride-start__body")?.children ?? [])
+    ];
+    expect(
+      bodyChildren.map((node) => (node as HTMLElement).className.split(/\s+/)[0])
+    ).toEqual([
+      "sb-screen-free-ride-start__mode",
+      "sb-screen-free-ride-start__hint",
+      "sb-screen-free-ride-start__countdown",
+      "sb-screen-free-ride-start__actions"
+    ]);
+  });
+
+  it("restores the fixed compact order when the body children were reordered", async () => {
+    const { screen } = mountFreeRideStart();
+    await flush();
+    const body = screen.querySelector(".sb-screen-free-ride-start__body");
+    if (body === null) throw new Error("body missing");
+    const first = body.children[0];
+    if (first === undefined) throw new Error("body empty");
+    // Same child count, different order: one render pass puts them back.
+    body.append(first);
+    expect(
+      [...body.children].map((node) => (node as HTMLElement).className.split(/\s+/)[0])
+    ).toEqual([
+      "sb-screen-free-ride-start__hint",
+      "sb-screen-free-ride-start__countdown",
+      "sb-screen-free-ride-start__actions",
+      "sb-screen-free-ride-start__mode"
+    ]);
+    screen.applyProps({ wide: false });
+    await flush();
+    expect(
+      [...body.children].map((node) => (node as HTMLElement).className.split(/\s+/)[0])
+    ).toEqual([
+      "sb-screen-free-ride-start__mode",
+      "sb-screen-free-ride-start__hint",
+      "sb-screen-free-ride-start__countdown",
+      "sb-screen-free-ride-start__actions"
+    ]);
   });
 
   it("runs the visible 5 … 1 countdown and launches exactly at t = 5 000 ms, once", async () => {
@@ -249,6 +295,9 @@ describe("free-ride start step (v0.1.6)", () => {
     expect(countdown?.classList.contains("sb-screen-free-ride-start__countdown")).toBe(true);
     expect(countdown?.hasAttribute("self-running")).toBe(true);
     expect(countdown?.hasAttribute("surface")).toBe(true);
+    // v0.1.8: the free-ride step centres the countdown figure (the paused
+    // dialog card keeps its DSN-14 start alignment).
+    expect(countdown?.hasAttribute("centered")).toBe(true);
     expect(countdown?.getAttribute("caption")).toBe(t("screens.freeRideStart.startingIn"));
     expect(countdown?.getAttribute("seconds")).toBe(String(FREE_RIDE_COUNTDOWN_SECONDS));
     expect(countdown?.querySelectorAll(".sb-lead-in-countdown__segment")).toHaveLength(5);
@@ -312,7 +361,7 @@ describe("free-ride start step (v0.1.6)", () => {
     ).toBe(true);
   });
 
-  it("draws the wide composition without the phone header and keeps the nodes across switches", async () => {
+  it("draws the wide composition as the shared full-width choice card and keeps the nodes across switches", async () => {
     const { screen } = mountFreeRideStart(true);
     await flush();
 
@@ -321,6 +370,39 @@ describe("free-ride start step (v0.1.6)", () => {
     expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
     expect(screen.querySelectorAll("sb-button-primary")).toHaveLength(1);
 
+    // v0.1.8: the wide step is the shared `.sb-option-card` (same card look
+    // as the RideStart options), the body's only child, with the title `Free
+    // ride`, the mode line, the hint, the countdown and the one action.
+    const body = screen.querySelector(".sb-screen-free-ride-start__body");
+    const card = screen.querySelector(".sb-screen-free-ride-start__card");
+    expect(card).not.toBeNull();
+    expect(card?.classList.contains("sb-option-card")).toBe(true);
+    expect([...(body?.children ?? [])]).toEqual([card]);
+    expect(card?.querySelector("h2")?.className).toBe("sb-option-card__title");
+    expect(card?.querySelector("h2")?.textContent).toBe(t("screens.freeRideStart.title"));
+    const cardChildren = [...(card?.children ?? [])];
+    expect(
+      cardChildren.map(
+        (node) =>
+          node.tagName.toLowerCase() + "." + (node as HTMLElement).className.split(/\s+/)[0]
+      )
+    ).toEqual([
+      "h2.sb-option-card__title",
+      "p.sb-screen-free-ride-start__mode",
+      "p.sb-screen-free-ride-start__hint",
+      "sb-lead-in-countdown.sb-screen-free-ride-start__countdown",
+      "div.sb-screen-free-ride-start__actions"
+    ]);
+    expect(
+      card?.querySelector(".sb-screen-free-ride-start__mode")?.textContent
+    ).toBe(`${t("screens.workout.freeRide")} · ${t("screens.workout.manualResistance")}`);
+    expect(card?.querySelector(".sb-screen-free-ride-start__hint")?.textContent).toBe(
+      t("screens.freeRideStart.hint")
+    );
+    const countdown = card?.querySelector("sb-lead-in-countdown");
+    expect(countdown?.hasAttribute("centered")).toBe(true);
+    expect(startButton(screen)).toBe(card?.querySelector(".sb-screen-free-ride-start__actions > *"));
+
     const primary = startButton(screen);
     screen.wide = false;
     await flush();
@@ -328,6 +410,19 @@ describe("free-ride start step (v0.1.6)", () => {
     expect(screen.hasAttribute("wide")).toBe(false);
     expect(screen.querySelector("sb-screen-header-phone")).not.toBeNull();
     expect(startButton(screen)).toBe(primary);
+    // Compact carries the same nodes directly under the body again: no card,
+    // no second heading, the countdown stays the centred shared element.
+    expect(screen.querySelector(".sb-screen-free-ride-start__card")).toBeNull();
+    expect(screen.querySelector(".sb-option-card")).toBeNull();
+    expect(screen.querySelector(".sb-screen-free-ride-start__body h2")).toBeNull();
+    expect([...(body?.children ?? [])]).toEqual([
+      screen.querySelector(".sb-screen-free-ride-start__mode"),
+      screen.querySelector(".sb-screen-free-ride-start__hint"),
+      countdown,
+      screen.querySelector(".sb-screen-free-ride-start__actions")
+    ]);
+    expect(screen.querySelector("sb-lead-in-countdown")).toBe(countdown);
+
     // Setting the same value again is a no-op; a render on the current layout
     // keeps the already-attached nodes in place.
     screen.wide = false;
@@ -341,6 +436,8 @@ describe("free-ride start step (v0.1.6)", () => {
     expect(screen.getAttribute("data-layout")).toBe("wide");
     expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
     expect(startButton(screen)).toBe(primary);
+    expect([...(body?.children ?? [])]).toEqual([card]);
+    expect([...(card?.children ?? [])]).toHaveLength(5);
   });
 
   it("keeps a fresh element compact and ignores a shell update without a DTO", async () => {

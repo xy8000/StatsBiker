@@ -1,6 +1,8 @@
 /* <sb-screen-free-ride-start> — the free-ride start step (v0.1.6 operator
  * report 2026-12-20: one `Start` and a visible 5 s countdown before the free
- * ride runs; v0.1.7: the countdown is the shared DSN-14 component).
+ * ride runs; v0.1.7: the countdown is the shared DSN-14 component; v0.1.8:
+ * the wide step draws the same full-width choice card as RideStart and
+ * centres the countdown figure).
  *
  * Layout only: every colour, type step, radius and spacing comes from the
  * token layer; the button and the phone header are the contract components
@@ -73,12 +75,29 @@
   inline-size: 100%;
 }
 
-/* Wide (≥ 1200 px): the LaptopShell is the chrome and the body sits in one
- * narrow centred column under its header. */
+/* Wide (≥ 1200 px): the LaptopShell is the chrome and the step draws the same
+ * full-width choice card the RideStart screen draws (shared `.sb-option-card`
+ * — no card look of its own here). The negative inline margin cancels the
+ * 24 px inline inset of `.sb-laptop-shell__main` (`--space-5`, LaptopShell.css),
+ * so the card runs edge to edge from the rail to the window edge at every
+ * width (v0.1.8 operator report 2026-12-20: "Der ist zu klein" and "an den
+ * Raendern gerne keinen Platz mehr"). */
 .sb-screen-free-ride-start[data-layout="wide"] .sb-screen-free-ride-start__body {
-  max-inline-size: 480px;
-  margin-inline: auto;
-  padding-block-start: var(--space-6);
+  flex: 1 1 auto;
+  inline-size: auto;
+  align-self: stretch;
+  margin-inline: calc(var(--space-5) * -1);
+  padding-block: var(--space-2) var(--space-5);
+  padding-inline: 0;
+}
+
+/* The card's one action pinned to the card's bottom edge, like the RideStart
+ * option cards (`sb-option-card__action`). */
+.sb-screen-free-ride-start[data-layout="wide"]
+  .sb-screen-free-ride-start__card
+  .sb-screen-free-ride-start__actions {
+  margin-block-start: auto;
+  padding-block-start: var(--space-2);
 }
 
 /* Analysis density shrinks the shared button to 40 px; the NFR-63 floor is

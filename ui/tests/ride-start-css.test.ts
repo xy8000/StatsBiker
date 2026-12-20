@@ -38,18 +38,41 @@ describe("ride start screen stylesheet", () => {
     expect(css).toMatch(/display\s*:\s*none/);
   });
 
-  it(`${PATH} draws the two choices as cards with their one action`, () => {
+  it(`${PATH} draws the two choices as a two-column grid using the shared option card`, () => {
     const css = stripComments(readCss(PATH));
+    const shared = stripComments(readCss("src/lib/optionCard.css"));
     expect(css).toContain(".sb-screen-ride-start__options");
-    expect(css).toContain(".sb-screen-ride-start__option");
-    expect(css).toContain(".sb-screen-ride-start__option-title");
-    expect(css).toContain(".sb-screen-ride-start__option-caption");
-    expect(css).toContain(".sb-screen-ride-start__option-action > *");
-    // The surface card geometry of the Settings cards.
-    expect(css).toMatch(/__option\s*\{[^}]*background-color:\s*var\(--color-bg-surface\)/);
-    expect(css).toMatch(/__option\s*\{[^}]*border-radius:\s*var\(--radius-md\)/);
-    // Wide: two equal columns in the wide content column.
+    expect(css).toMatch(/__options\s*\{[^}]*gap:\s*var\(--space-4\)/);
+    // The card geometry lives in the one shared stylesheet (v0.1.8); this
+    // screen stylesheet only places the grid, never redefines the card look.
+    expect(shared).toContain(".sb-option-card");
+    expect(css).not.toMatch(/background-color\s*:\s*var\(--color-bg-surface\)/);
+    expect(css).not.toMatch(/border-radius\s*:/);
+    // Wide: two equal columns, and the wide buttons reach the 44 px floor.
     expect(css).toContain("grid-template-columns: repeat(2, minmax(0, 1fr))");
-    expect(css).toContain("max-inline-size: 1152px");
+    expect(css).toMatch(
+      /\[data-layout="wide"\]\s+\.sb-option-card__action\s*>\s*\*\s*\{[^}]*min-block-size:\s*var\(--density-target-min\)/
+    );
+    // The screens mount the shared card classes.
+    const rideStartTs = readCss("src/screens/RideStart.ts");
+    expect(rideStartTs).toContain("sb-option-card sb-screen-ride-start__option");
+    expect(rideStartTs).toContain("sb-option-card__title");
+    expect(rideStartTs).toContain("sb-option-card__caption");
+    expect(rideStartTs).toContain("sb-option-card__action");
+  });
+
+  it(`${PATH} runs the wide option grid edge to edge: no cap, no auto centring, the shell inset cancelled`, () => {
+    const css = stripComments(readCss(PATH));
+    const wide = /\[data-layout="wide"\]\s+\.sb-screen-ride-start__body\s*\{([^}]*)\}/.exec(css);
+    if (wide === null) throw new Error("no wide body rule");
+    const body = wide[1] ?? "";
+    // v0.1.8 operator report: no gutter between the rail and the window edge,
+    // also at 1920 — the 1152 content-column cap and the auto centring are gone.
+    expect(body).toMatch(/inline-size:\s*auto/);
+    expect(body).toMatch(/align-self:\s*stretch/);
+    expect(body).toMatch(/margin-inline:\s*calc\(var\(--space-5\) \* -1\)/);
+    expect(body).toMatch(/padding-inline:\s*0/);
+    expect(css).not.toContain("max-inline-size: 1152px");
+    expect(css).not.toMatch(/margin-inline:\s*auto/);
   });
 });

@@ -26,13 +26,21 @@
 // chevron) over the body, no tab bar (the step is inside the flow, like 02
 // Choose workout and 03 Pre-ride check). Wide (≥ 1200 px): a LaptopShell route
 // — the shell carries the header (with its back chevron) and the rail, and
-// the screen draws the body in one centred column.
+// the screen draws the same full-width choice card the RideStart screen draws
+// (v0.1.8 operator report 2026-12-20: "Wenn ich auf Freeride klicke, bekomme
+// ich noch mal den Startscreen. Der ist zu klein"): one shared
+// `.sb-option-card` (`lib/optionCard.css` — no own card look) running edge to
+// edge from the rail to the window edge, with the title `Free ride`, the mode
+// line, the hint, the countdown (centred figure) and the `Start` primary across
+// the card width. The countdown is the one shared `<sb-lead-in-countdown>` in
+// its `centered` opt-in (the paused dialog card keeps DSN-14 start alignment).
 //
 // Layout only: every colour, type step, radius and spacing comes from the
 // token layer; the button is the contract ButtonPrimary and the countdown is
 // the one shared <sb-lead-in-countdown>.
 
 import "./FreeRideStart.css";
+import "../lib/optionCard.css";
 import { ButtonPrimary } from "../components/ButtonPrimary";
 import { ScreenHeaderPhone } from "../components/ScreenHeaderPhone";
 import { t } from "../copy/strings";
@@ -64,11 +72,29 @@ type CountdownState = "idle" | "counting" | "launching";
 interface FreeRideStartParts {
   readonly header: ScreenHeaderPhone;
   readonly body: HTMLDivElement;
+  /** The one wide choice card (the shared `.sb-option-card`); compact never attaches it. */
+  readonly card: HTMLElement;
+  readonly title: HTMLHeadingElement;
   readonly mode: HTMLParagraphElement;
   readonly countdown: LeadInCountdown;
   readonly hint: HTMLParagraphElement;
   readonly actions: HTMLDivElement;
   readonly start: ButtonPrimary;
+}
+
+function ensureChildren(host: HTMLElement, children: readonly HTMLElement[]): void {
+  const current = host.children;
+  if (current.length === children.length) {
+    let same = true;
+    for (let index = 0; index < children.length; index += 1) {
+      if (current[index] !== children[index]) {
+        same = false;
+        break;
+      }
+    }
+    if (same) return;
+  }
+  host.replaceChildren(...children);
 }
 
 export class ScreenFreeRideStart extends SbElement {
@@ -127,10 +153,25 @@ export class ScreenFreeRideStart extends SbElement {
     const parts = this.ensureParts();
     if (this.#wide) {
       // Wide: the LaptopShell owns the header and the rail; the phone header
-      // is simply not attached.
+      // is simply not attached. The body carries the one full-width choice
+      // card (the shared `.sb-option-card`) with its title, the mode line, the
+      // hint, the countdown and the Start action in one fixed order.
+      ensureChildren(parts.card, [
+        parts.title,
+        parts.mode,
+        parts.hint,
+        parts.countdown,
+        parts.actions
+      ]);
+      ensureChildren(parts.body, [parts.card]);
       if (this.firstElementChild !== parts.body) this.replaceChildren(parts.body);
-    } else if (this.firstElementChild !== parts.header) {
-      this.replaceChildren(parts.header, parts.body);
+    } else {
+      // Compact: the body carries the same nodes directly (no card, no
+      // second title — the phone header carries `Free ride`).
+      ensureChildren(parts.body, [parts.mode, parts.hint, parts.countdown, parts.actions]);
+      if (this.firstElementChild !== parts.header) {
+        this.replaceChildren(parts.header, parts.body);
+      }
     }
     this.renderCountdown(parts);
   }
@@ -145,19 +186,32 @@ export class ScreenFreeRideStart extends SbElement {
     const body = document.createElement("div");
     body.className = "sb-screen-free-ride-start__body";
 
+    // The wide choice card (the shared RideStart card look) and its title;
+    // compact leaves both detached (the phone header carries the title).
+    const card = document.createElement("section");
+    card.className = "sb-option-card sb-screen-free-ride-start__card";
+
+    const title = document.createElement("h2");
+    title.className = "sb-option-card__title";
+    title.textContent = t("screens.freeRideStart.title");
+
     const mode = document.createElement("p");
     mode.className = "sb-screen-free-ride-start__mode";
     mode.textContent = `${t("screens.workout.freeRide")} · ${t("screens.workout.manualResistance")}`;
 
     // The one shared DSN-14 lead-in countdown (self-running), on its own
-    // surface card; hidden until Start is pressed.
+    // surface card; hidden until Start is pressed. `centered` opts the figure
+    // into the middle of the card (v0.1.8 operator report: "die Zahl bitte
+    // zentrieren, nicht linksbuendig"); the paused dialog card stays
+    // DSN-14 start-aligned.
     const countdown = document.createElement("sb-lead-in-countdown") as LeadInCountdown;
     countdown.classList.add("sb-screen-free-ride-start__countdown");
     countdown.applyProps({
       caption: t("screens.freeRideStart.startingIn"),
       seconds: FREE_RIDE_COUNTDOWN_SECONDS,
       selfRunning: true,
-      surface: true
+      surface: true,
+      centered: true
     });
     countdown.hidden = true;
 
@@ -177,7 +231,7 @@ export class ScreenFreeRideStart extends SbElement {
     actions.append(start);
     body.append(mode, hint, countdown, actions);
 
-    this.#parts = { header, body, mode, countdown, hint, actions, start };
+    this.#parts = { header, body, card, title, mode, countdown, hint, actions, start };
     return this.#parts;
   }
 

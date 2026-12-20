@@ -120,16 +120,19 @@ describe("ride start screen (v0.1.6, design pass v0.1.7)", () => {
       "chooseWorkout",
       "freeRide"
     ]);
+    // The card geometry is the shared `.sb-option-card` (lib/optionCard.css);
+    // the screen keeps its own `__option` hook on the card.
+    for (const card of cards) expect(card.classList.contains("sb-option-card")).toBe(true);
     for (const [index, id] of (["chooseWorkout", "freeRide"] as const).entries()) {
       const card = option(screen, id);
       expect(card.querySelector("h2")?.textContent).toBe(
         t(index === 0 ? "screens.rideStart.workoutTitle" : "screens.rideStart.freeRideTitle")
       );
-      expect(card.querySelector(".sb-screen-ride-start__option-caption")?.textContent).toBe(
+      expect(card.querySelector(".sb-option-card__caption")?.textContent).toBe(
         t(index === 0 ? "screens.rideStart.workoutCaption" : "screens.rideStart.freeRideCaption")
       );
     }
-    const buttons = [...screen.querySelectorAll(".sb-screen-ride-start__option-action > *")];
+    const buttons = [...screen.querySelectorAll(".sb-option-card__action > *")];
     expect(buttons.map((node) => node.tagName.toLowerCase())).toEqual([
       "sb-button-primary",
       "sb-button-secondary"
