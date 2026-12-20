@@ -194,6 +194,8 @@ jobs:
         run: cargo test -p sb-shell-laptop --features sim --test three_tap
       - name: End-to-end rehearsal (BE-44) — two rides -> restart -> history -> detail -> three exports -> delete
         run: cargo test -p sb-shell-laptop --features sim --test history_export
+      - name: BLE flow (BE-52) — remembered devices -> three taps -> scan/pair/priority/forget -> log export
+        run: cargo test -p sb-shell-laptop --features sim --test ble_flow
 
   # Operator 2026-12-19: 80 % line coverage is a merge gate enforced in this
   # workflow (PRs #128 Codecov and #129 SonarCloud coverage were closed).
