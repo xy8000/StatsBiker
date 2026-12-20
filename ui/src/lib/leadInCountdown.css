@@ -60,6 +60,14 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Opt-in centring (v0.1.8 operator report 2026-12-20: "die Zahl bitte
+ * zentrieren, nicht linksbuendig"): the readout's text — caption, figure and
+ * context — centres in its card. The default stays the DSN-14 start
+ * alignment of the paused dialog card. */
+.sb-lead-in-countdown[centered] {
+  text-align: center;
+}
+
 .sb-lead-in-countdown__context {
   margin: 0;
   /* 13/400 context line (DSN-14 `Sweet Spot · interval 6 of 7`). */

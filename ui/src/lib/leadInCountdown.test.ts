@@ -214,6 +214,38 @@ describe("<sb-lead-in-countdown> — controlled (DTO-driven) mode", () => {
     expect(countdown.figure).toBe("");
     expect(countdown.context).toBe("");
   });
+
+  it("toggles the opt-in centered flag and reflects the boolean attribute", async () => {
+    const { countdown } = mountCountdown();
+    countdown.applyProps({ caption: "Starting in", seconds: 5 });
+    await flush();
+    expect(countdown.centered).toBe(false);
+    expect(countdown.hasAttribute("centered")).toBe(false);
+
+    countdown.centered = true;
+    await flush();
+    expect(countdown.centered).toBe(true);
+    expect(countdown.hasAttribute("centered")).toBe(true);
+    // Setting an equal value again is a no-op; string spellings are accepted.
+    countdown.centered = true;
+    countdown.centered = "";
+    countdown.centered = "true";
+    await flush();
+    expect(countdown.centered).toBe(true);
+    expect(caption(countdown).textContent).toBe("Starting in");
+
+    // An attribute write bridges back to the property (boolean presence).
+    countdown.removeAttribute("centered");
+    await flush();
+    expect(countdown.centered).toBe(false);
+    countdown.setAttribute("centered", "");
+    await flush();
+    expect(countdown.centered).toBe(true);
+    countdown.centered = false;
+    await flush();
+    expect(countdown.centered).toBe(false);
+    expect(countdown.hasAttribute("centered")).toBe(false);
+  });
 });
 
 describe("<sb-lead-in-countdown> — self-running mode", () => {

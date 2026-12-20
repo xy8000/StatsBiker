@@ -1,0 +1,52 @@
+/* The shared choice card (v0.1.8 operator report 2026-12-20).
+ *
+ * The Settings card geometry both start screens draw — surface + 1 px
+ * border-surface outline, radius.md, calc(space-5 x 7) = 168 px floor,
+ * space-4 inset, 18/600 title, 13/400 caption and one action pinned to the
+ * card's bottom edge. Both the two RideStart option cards and the wide
+ * free-ride start card use these four classes; neither screen carries its own
+ * card look (the screen stylesheets only place and stretch the card).
+ *
+ * A shared module beside leadInCountdown / ftpStepper / tabBar: the
+ * component-coverage gate admits only Penpot contract codeNames under
+ * ui/src/components/, and the contract is frozen while Penpot is off.
+ */
+
+.sb-option-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  min-block-size: calc(var(--space-5) * 7);
+  padding: var(--space-4);
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border-surface);
+  border-radius: var(--radius-md);
+}
+
+/* type.title.section 18/600/24 (the Settings panel heading step). */
+.sb-option-card__title {
+  margin: 0;
+  font-size: var(--type-title-section);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-option-card__caption {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The one action of the card, pinned to the card's bottom edge. */
+.sb-option-card__action {
+  display: flex;
+  margin-block-start: auto;
+  padding-block-start: var(--space-2);
+  min-inline-size: 0;
+}

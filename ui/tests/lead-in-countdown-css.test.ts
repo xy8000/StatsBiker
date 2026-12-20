@@ -91,6 +91,29 @@ describe("shared lead-in countdown stylesheet", () => {
       /\.sb-lead-in-countdown\[surface\]\s*\{[^}]*border-radius:\s*var\(--radius-md\)/
     );
   });
+
+  it(`${COMPONENT_CSS} centres the readout only under the opt-in centered attribute`, () => {
+    const css = stripComments(readCss(COMPONENT_CSS));
+    // v0.1.8 operator report: "die Zahl bitte zentrieren, nicht linksbuendig".
+    expect(css).toMatch(/\.sb-lead-in-countdown\[centered\]\s*\{[^}]*text-align:\s*center/);
+    // The default (the paused dialog card) keeps the DSN-14 start alignment:
+    // the figure rule itself carries no text-align.
+    const figure = /\.sb-lead-in-countdown__figure\s*\{([^}]*)\}/.exec(css);
+    if (figure === null) throw new Error("no figure rule");
+    expect(figure[1] ?? "").not.toMatch(/text-align/);
+    expect(css.match(/text-align\s*:/g) ?? []).toHaveLength(1);
+  });
+
+  it("only the free-ride start step opts into the centred countdown", () => {
+    const files = sourceFiles("src");
+    const withCentered = files.filter((file) => {
+      if (!file.endsWith(".ts") || file === COMPONENT_TS) return false;
+      return readFileSync(resolve(process.cwd(), file), "utf8").includes("centered: true");
+    });
+    expect(withCentered).toEqual(["src/screens/FreeRideStart.ts"]);
+    const workoutTs = readFileSync(resolve(process.cwd(), "src/screens/Workout.ts"), "utf8");
+    expect(workoutTs).not.toContain("centered");
+  });
 });
 
 describe("one lead-in definition in the component library", () => {

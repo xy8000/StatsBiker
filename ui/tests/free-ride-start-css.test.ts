@@ -50,4 +50,41 @@ describe("free-ride start step stylesheet", () => {
     expect(css).not.toContain("__countdown-figure");
     expect(css).not.toContain("__countdown-caption");
   });
+
+  it(`${PATH} draws no card look of its own: the wide card is the shared .sb-option-card`, () => {
+    const css = stripComments(readCss(PATH));
+    // v0.1.8: the wide step mounts the same full-width card as RideStart —
+    // the geometry lives in lib/optionCard.css, this file never redefines it.
+    expect(css).not.toMatch(/background-color\s*:/);
+    expect(css).not.toMatch(/border-radius\s*:/);
+    expect(css).not.toMatch(/border\s*:/);
+    const freeRideTs = readCss("src/screens/FreeRideStart.ts");
+    expect(freeRideTs).toContain("sb-option-card sb-screen-free-ride-start__card");
+    expect(freeRideTs).toContain("sb-option-card__title");
+    expect(freeRideTs).toContain('import "../lib/optionCard.css"');
+  });
+
+  it(`${PATH} runs the wide body edge to edge instead of the narrow 480 px column`, () => {
+    const css = stripComments(readCss(PATH));
+    const wide = /\[data-layout="wide"\]\s+\.sb-screen-free-ride-start__body\s*\{([^}]*)\}/.exec(
+      css
+    );
+    if (wide === null) throw new Error("no wide body rule");
+    const body = wide[1] ?? "";
+    // v0.1.8 operator report: the free-ride start step was a narrow centred
+    // column ("Der ist zu klein"); it now fills the window like RideStart.
+    expect(css).not.toContain("max-inline-size: 480px");
+    expect(body).toMatch(/inline-size:\s*auto/);
+    expect(body).toMatch(/align-self:\s*stretch/);
+    expect(body).toMatch(/margin-inline:\s*calc\(var\(--space-5\) \* -1\)/);
+    expect(body).toMatch(/padding-inline:\s*0/);
+    expect(css).not.toMatch(/max-inline-size:\s*\d+px/);
+  });
+
+  it(`${PATH} pins the wide card's Start action to the card's bottom edge`, () => {
+    const css = stripComments(readCss(PATH));
+    expect(css).toMatch(
+      /\[data-layout="wide"\]\s+\.sb-screen-free-ride-start__card\s+\.sb-screen-free-ride-start__actions\s*\{[^}]*margin-block-start:\s*auto/
+    );
+  });
 });

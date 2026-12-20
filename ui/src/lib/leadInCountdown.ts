@@ -37,6 +37,9 @@
 //   surface      boolean: the host draws the surface card itself (the
 //                free-ride start step on the canvas); absent inside a dialog.
 //   self-running boolean: the component runs the countdown timer.
+//   centered     boolean: the readout's text is centred in its card (the
+//                free-ride start step, v0.1.8); absent leaves the DSN-14
+//                start alignment of the paused dialog card.
 
 import "./leadInCountdown.css";
 import {
@@ -95,9 +98,10 @@ export class LeadInCountdown extends SbElement {
     "seconds",
     "segments",
     "surface",
-    "self-running"
+    "self-running",
+    "centered"
   ];
-  static override booleanAttributes = ["surface", "self-running"];
+  static override booleanAttributes = ["surface", "self-running", "centered"];
 
   #caption = "";
   #figure = "";
@@ -106,6 +110,7 @@ export class LeadInCountdown extends SbElement {
   #segments = DEFAULT_SEGMENTS;
   #surface = false;
   #selfRunning = false;
+  #centered = false;
   #running = false;
   #startSeconds = DEFAULT_SEGMENTS;
   #startedAt = 0;
@@ -200,6 +205,19 @@ export class LeadInCountdown extends SbElement {
     this.#selfRunning = next;
     this.reflectBoolean("self-running", next);
     if (!next) this.stop();
+    this.requestRender();
+  }
+
+  /** True when the readout's text is centred in its card (free-ride step). */
+  get centered(): boolean {
+    return this.#centered;
+  }
+
+  set centered(value: boolean | string | null) {
+    const next = value === true || value === "" || value === "true";
+    if (next === this.#centered) return;
+    this.#centered = next;
+    this.reflectBoolean("centered", next);
     this.requestRender();
   }
 

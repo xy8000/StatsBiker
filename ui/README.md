@@ -2983,3 +2983,44 @@ back to the planned face), `ui/src/app-live.test.ts` (`set_resistance` /
 drawn with a real canvas box, no plan strip/playhead/window switch,
 resistance and target steppers, target cell, layout gate; phone 390: greyed
 gauge, no graph, the same stepper in the band, ERG target readout).
+
+## Bugfix v0.1.8: Ride-Start + Free-Ride-Start randlos, Countdown-Zahl zentriert
+
+Operator report 2026-12-20 (voice message, v0.1.8): *"ich wuerde allerdings an
+den Raendern gerne keinen Platz mehr haben"*, *"Wenn ich auf Freeride klicke,
+bekomme ich noch mal den Startscreen. Der ist zu klein"* and *"wenn ich das
+starte, geht der Countdown von fuenf runter, die Zahl bitte zentrieren, nicht
+linksbuendig"*.
+
+| Piece | Change |
+|---|---|
+| Shared `.sb-option-card` | New `ui/src/lib/optionCard.css` (non-contract shared module beside `leadInCountdown`): the Settings card geometry both start screens draw — surface, 1 px `border-surface`, `radius-md`, `calc(space-5 × 7)` floor, space-4 inset, 18/600 `.sb-option-card__title`, 13/400 `.sb-option-card__caption`, bottom-pinned `.sb-option-card__action`. RideStart's old private `__option-title/-caption/-action` rules moved here unchanged; neither screen carries its own card look. |
+| `screens/RideStart.ts/.css` | The cards keep `sb-option-card sb-screen-ride-start__option` (the screen hook for tests/e2e); the wide body drops the 1152 px cap and `margin-inline: auto` and instead cancels the LaptopShell main's 24 px inset (`margin-inline: calc(var(--space-5) * -1)`, `inline-size: auto; align-self: stretch`), so the two cards run rail edge → window edge with the 16 px `--space-4` gap at 1200, 1440 and 1920. |
+| `screens/FreeRideStart.ts/.css` | Wide: the narrow 480 px centred column is gone. The body fills the window the same way and draws ONE `.sb-option-card` (`sb-screen-free-ride-start__card`) with the title `Free ride`, the mode line `Free ride · Manual resistance`, the hint, the countdown and the `Start` primary across the card width (action pinned to the card bottom). Compact keeps the direct column under the phone header (no card, no second title). The same nodes travel between the two compositions (`ensureChildren`), one render pass per change. |
+| Shared `LeadInCountdown` | New opt-in boolean attribute `centered` (`ui/src/lib/leadInCountdown.ts/.css`): `.sb-lead-in-countdown[centered] { text-align: center }` centres the readout text (caption, figure, context) in its card. FreeRideStart passes `centered: true`; the 04 Workout paused/resuming dialog card sets nothing and keeps the DSN-14 start alignment. |
+
+Recorded decisions / deviations: no `docs/requirements.md` row is changed —
+the document carries no row for the two start screens' card width (checked
+LIVE-12, DSN-14, WKT-26, NFR-63), so there is nothing to bring in line.
+NFR-63's general wide grid margin (24 px; 96 px on a 1920 TV) conflicts with
+the operator's 0-gutter request for these two start screens only; the card
+explicitly asks for 0 px at 1920 as well, so the screens cancel the inset
+locally (LaptopShell itself and every other route keep their margins).
+`centered` centres the whole readout (caption + figure + context), not the
+figure alone: a centred figure under a left caption read as a layout slip, and
+the acceptance only pins the figure's centre to the card centre (±1 px), which
+holds either way.
+
+Tests: `ui/tests/option-card-css.test.ts` (new: token contract + the card
+geometry), `ui/tests/ride-start-css.test.ts` (two-column grid, shared card
+classes, edge-to-edge rule: no 1152 cap, no auto centring),
+`ui/tests/free-ride-start-css.test.ts` (no own card look, full-bleed body, no
+480 px cap, bottom-pinned action), `ui/tests/lead-in-countdown-css.test.ts`
+(`[centered]` rule, default start alignment, only FreeRideStart opts in),
+`ui/src/lib/leadInCountdown.test.ts` (`centered` toggle/reflection),
+`ui/src/screens/FreeRideStart.test.ts` (compact column without card/title, wide
+card order incl. title, node carry-over compact ↔ wide, reorder repair),
+`ui/src/screens/RideStart.test.ts` (shared card classes),
+`ui/e2e/ride-start.spec.ts` (edge-to-edge at 1200/1440/1920 measured against
+the rail and viewport, 16 px gap, FreeRideStart wide card + centred countdown
+figure measured over a text range).

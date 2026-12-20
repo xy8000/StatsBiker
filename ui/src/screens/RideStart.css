@@ -6,10 +6,12 @@
  * non-contract <sb-tab-bar> shared with Home and History).
  *
  * The two options are choice cards in one grid — one column on the phone, two
- * equal columns in the wide 1152 content column — built from the Settings card
- * geometry (surface, 1 px border, 18/600 title, 13/400 caption, one contract
- * button pinned to the bottom). The card itself is not interactive: the
- * button is the one control (the Settings screen's rule).
+ * equal columns edge to edge on the laptop (v0.1.8 operator report: no gutter
+ * at the sides) — drawn with the shared `.sb-option-card` geometry
+ * (`ui/src/lib/optionCard.css`: surface, 1 px border, 18/600 title, 13/400
+ * caption, one contract button pinned to the bottom; the same card the wide
+ * free-ride start step draws). The card itself is not interactive: the button
+ * is the one control (the Settings screen's rule).
  *
  * Fluid width (NFR-63): the inset is the base theme's grid margin, never a
  * typed page width, and the breakpoints live only in theme/base.css.
@@ -69,55 +71,18 @@
   min-inline-size: 0;
 }
 
-/* One choice card: the Settings card geometry (one shared card floor of
- * calc(space-5 x 7) = 168 px, surface + 1 px border-surface outline,
- * radius.md, space-4 inset). */
-.sb-screen-ride-start__option {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-inline-size: 0;
-  min-block-size: calc(var(--space-5) * 7);
-  padding: var(--space-4);
-  background-color: var(--color-bg-surface);
-  border: 1px solid var(--color-border-surface);
-  border-radius: var(--radius-md);
-}
+/* One choice card: the shared `.sb-option-card` geometry (lib/optionCard.css);
+ * `.sb-screen-ride-start__option` stays the screen's own hook on the card. */
 
-/* type.title.section 18/600/24 (the Settings panel heading step). */
-.sb-screen-ride-start__option-title {
-  margin: 0;
-  font-size: var(--type-title-section);
-  font-weight: 600;
-  line-height: 1.3334;
-  color: var(--color-text-primary);
-  overflow-wrap: anywhere;
-}
-
-.sb-screen-ride-start__option-caption {
-  margin: 0;
-  font-size: var(--type-small);
-  font-weight: 400;
-  line-height: var(--type-body-small-line-height);
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
-}
-
-/* The one action of the card, pinned to the card's bottom edge. */
-.sb-screen-ride-start__option-action {
-  display: flex;
-  margin-block-start: auto;
-  padding-block-start: var(--space-2);
-  min-inline-size: 0;
-}
-
-/* Wide (≥ 1200 px): the LaptopShell is the chrome and the option grid fills
- * the wide 1152 content column (responsive.md R2) with two equal cards, like
- * the Settings card grid. */
+/* Wide (≥ 1200 px): the LaptopShell is the chrome and the option grid runs
+ * edge to edge — the negative inline margin cancels the 24 px inline inset of
+ * `.sb-laptop-shell__main` (`--space-5`, LaptopShell.css), so the cards start
+ * at the rail edge and end at the window edge at every width (v0.1.8 operator
+ * report: no gutter at the sides). Zero cap, zero auto centring. */
 .sb-screen-ride-start[data-layout="wide"] .sb-screen-ride-start__body {
-  inline-size: 100%;
-  max-inline-size: 1152px;
-  margin-inline: auto;
+  inline-size: auto;
+  align-self: stretch;
+  margin-inline: calc(var(--space-5) * -1);
   padding-block: var(--space-2) var(--space-5);
   padding-inline: 0;
 }
@@ -132,6 +97,6 @@
 
 /* Analysis density shrinks the shared button to 40 px; the NFR-63 floor is
  * 44 px on every width (the same override the wide screens carry). */
-.sb-screen-ride-start[data-layout="wide"] .sb-screen-ride-start__option-action > * {
+.sb-screen-ride-start[data-layout="wide"] .sb-option-card__action > * {
   min-block-size: var(--density-target-min);
 }
