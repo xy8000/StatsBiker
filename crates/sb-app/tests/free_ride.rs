@@ -498,6 +498,11 @@ fn a_free_ride_switches_to_erg_sets_a_target_and_keeps_it_across_the_round_trip(
         vec![ControlMode::Erg],
         "a target change is no mode switch"
     );
+    // A tick with no retry due writes nothing (the free-ride retry path is
+    // idle when no target is pending).
+    clock.advance_ms(500);
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    assert_eq!(trainer.writes, vec![watts(200), watts(250)]);
 
     // The domain bounds (25…=1500 W) are the core's check: out-of-range
     // values change nothing and never reach the trainer.
@@ -621,6 +626,39 @@ fn a_free_ride_erg_pause_holds_twenty_percent_and_refuses_a_target_while_paused(
     assert_eq!(resumed.written_target_w, Some(watts(200)));
     assert_eq!(resumed.setpoint, SetpointState::Requested);
     assert_eq!(trainer.writes, vec![watts(200), watts(40), watts(200)]);
+    // Through the resume lead-in the free-ride retry path writes nothing.
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    assert_eq!(trainer.writes, vec![watts(200), watts(40), watts(200)]);
+}
+
+#[test]
+fn a_free_ride_target_retry_waits_while_paused() {
+    let mut host = host();
+    let mut trainer = free_ride_trainer();
+    let mut log = InMemoryLog::default();
+    let clock = ManualClock::new(EPOCH_MS);
+    start_free_ride(&mut host, &mut trainer, &mut log, &clock);
+    with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_control_mode(ports, ControlMode::Erg)
+    })
+    .unwrap();
+    trainer.fail_next = Some(PortError::Timeout(2_000));
+    let retrying = with_ports(&mut trainer, &mut log, &clock, |ports| {
+        host.set_free_target(ports, 300)
+    })
+    .unwrap();
+    assert_eq!(retrying.setpoint, SetpointState::Retrying);
+
+    clock.advance_ms(400);
+    let paused = with_ports(&mut trainer, &mut log, &clock, |ports| host.pause(ports)).unwrap();
+    assert!(paused.paused);
+    let writes_at_pause = trainer.writes.clone();
+    clock.advance_ms(600);
+    with_ports(&mut trainer, &mut log, &clock, |ports| host.tick(ports)).unwrap();
+    assert_eq!(
+        trainer.writes, writes_at_pause,
+        "the §9.4 retry waits while the ride is paused"
+    );
 }
 
 #[test]
