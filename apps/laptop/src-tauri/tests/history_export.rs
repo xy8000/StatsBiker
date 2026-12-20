@@ -51,7 +51,7 @@ use sb_ipc::{
 };
 use sb_ports::{
     Ack, Capabilities, ClockPort, DiscoveredTrainer, PortError, RetentionPort, RideLogPort,
-    SampleTick, TrainerPort,
+    SampleTick, SettingsPatch, SettingsPort, TrainerPort,
 };
 use sb_shell_laptop::{Runtime, Shell, local_stamp};
 use sb_testkit::ManualClock;
@@ -762,6 +762,19 @@ fn two_rides_restart_history_detail_three_exports_ana10_and_delete_over_sim() {
     let dir = TempDir::new("rehearsal");
     let export_dir = dir.exports();
 
+    // A legacy settings row from before the 2026-12-20 rule: the stored start
+    // offset is 110 % (n0 = 10). Every new ride still starts at 100 % of the
+    // base FTP — the stored column is never read for a new ride.
+    {
+        let mut store = SqliteStore::open_in_data_dir(dir.path()).expect("the store opens");
+        store
+            .save(&SettingsPatch {
+                start_scale_n: Some(10),
+                ..SettingsPatch::default()
+            })
+            .expect("the legacy start scale is stored");
+    }
+
     // --- Ride 1: a planned ride with a pause, a gap and a NextBlock --------
     let planned_id: RideId;
     {
@@ -773,18 +786,20 @@ fn two_rides_restart_history_detail_three_exports_ana10_and_delete_over_sim() {
         )
         .expect("the shell opens over a fresh store");
 
-        // The athlete's settings before the first ride: FTP 225 W at 110 %
-        // scale (effective 248 W) and a measured max HR of 185 bpm (ANA-12).
+        // The athlete's settings before the first ride: FTP 225 W and a
+        // measured max HR of 185 bpm (ANA-12). The legacy stored start scale
+        // of 110 % is ignored: a new ride starts at 100 % (effective 225 W).
         shell
             .choose_workout("starter-sweet-spot-3x20")
             .expect("the Sweet Spot starter is in the library");
         let pre_ride = shell
-            .save_settings(&SaveSettingsDto {
-                ftp_w: Some(225),
-                start_scale_percent: Some(110),
-            })
-            .expect("save_settings writes FTP and start scale");
-        assert_eq!(pre_ride.effective_ftp_w, 248, "225 W at 110 %");
+            .save_settings(&SaveSettingsDto { ftp_w: Some(225) })
+            .expect("save_settings writes the FTP");
+        assert_eq!(pre_ride.start_scale_percent, 100);
+        assert_eq!(
+            pre_ride.effective_ftp_w, 225,
+            "225 W at the always-100 % start scale"
+        );
         shell
             .save_max_hr(&SaveMaxHrDto { bpm: 185 })
             .expect("measured max HR 185 saves");
@@ -1031,8 +1046,11 @@ fn two_rides_restart_history_detail_three_exports_ana10_and_delete_over_sim() {
         planned_record_blocks(&dir, &planned_id)
     );
     assert_eq!(planned_detail.base_ftp_w, 225);
-    assert_eq!(planned_detail.start_scale_n, 10, "110 % start scale");
-    assert_eq!(planned_detail.effective_ftp_w, 248);
+    assert_eq!(
+        planned_detail.start_scale_n, 0,
+        "the legacy 110 % stored scale does not start a new ride"
+    );
+    assert_eq!(planned_detail.effective_ftp_w, 225);
     assert_eq!(planned_detail.max_hr_bpm, Some(185));
     assert_eq!(planned_detail.max_hr_source, Some("measured"));
     assert_eq!(planned_detail.hr_zone_times.len(), 5, "Q35 = b: five bands");
@@ -1055,7 +1073,7 @@ fn two_rides_restart_history_detail_three_exports_ana10_and_delete_over_sim() {
     assert_eq!(free_detail.sweet_spot, None);
     assert_eq!(free_detail.workout_name, None);
     assert_eq!(free_detail.base_ftp_w, 225);
-    assert_eq!(free_detail.effective_ftp_w, 248);
+    assert_eq!(free_detail.effective_ftp_w, 225);
     assert_eq!(free_detail.max_hr_bpm, Some(185));
     assert_eq!(free_detail.max_hr_source, Some("measured"));
     assert_eq!(free_detail.hr_zone_times.len(), 5);
@@ -1096,7 +1114,7 @@ fn two_rides_restart_history_detail_three_exports_ana10_and_delete_over_sim() {
             preview.interval_count,
             planned_record_blocks(&dir, &planned_id)
         );
-        assert_eq!(preview.ftp_w, 248);
+        assert_eq!(preview.ftp_w, 225);
         assert_eq!(preview.max_hr_bpm, Some(185));
     }
 
@@ -1110,11 +1128,8 @@ fn two_rides_restart_history_detail_three_exports_ana10_and_delete_over_sim() {
         .choose_workout("starter-sweet-spot-3x20")
         .expect("a workout is selected for the settings write");
     let changed = shell
-        .save_settings(&SaveSettingsDto {
-            ftp_w: Some(300),
-            start_scale_percent: Some(100),
-        })
-        .expect("FTP changes to 300 W at 100 %");
+        .save_settings(&SaveSettingsDto { ftp_w: Some(300) })
+        .expect("FTP changes to 300 W");
     assert_eq!(changed.effective_ftp_w, 300);
     let settings = shell
         .save_max_hr(&SaveMaxHrDto { bpm: 190 })

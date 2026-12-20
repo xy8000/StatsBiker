@@ -4,6 +4,6 @@
 import { t } from "../../src/copy/strings";
 
 export const prefRowFixture = {
-  label: t("screens.preRideCheck.scale"),
-  value: "100 % · effective FTP 225 W"
+  label: t("screens.preRideCheck.ftp"),
+  value: "225 W"
 };

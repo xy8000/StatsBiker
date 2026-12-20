@@ -10,11 +10,11 @@
 //!
 //! `choose` resolves the template into the session plan (the block queue) and
 //! shows the pre-ride check; `GO` mints the ride, opens the log and writes the
-//! first block's target at the stored start scale `n0` (`n = n0`, WKT-19).
+//! first block's target at 100 % of the base FTP (`n0 = 0`, operator rule
+//! 2026-12-20: the stored start scale is not read for a new ride, WKT-19).
 //! Once running the host delegates pause/resume/pump/finish to the ride core
 //! ([`RideCore`]) and owns the scale stepper (WKT-19, WKT-29) on top of it: a
-//! step changes only this ride's `d`, never the stored `n0`, and it is inert
-//! while paused (LIVE-12).
+//! step changes only this ride's `d` and it is inert while paused (LIVE-12).
 //!
 //! # The owned host and the borrowed flow
 //!
@@ -39,7 +39,7 @@ use sb_domain::{
     ReconnectLadder, ReconnectOutcome, ResistancePercent, RideDevice, RideGap, RideHeader, RideId,
     RideIntervention, RidePlanSnapshot, SCALE_DEFAULT_N, SCALE_MAX_N, SCALE_MIN_N, SetpointAttempt,
     SetpointState, SourcePriority, StartModeSource, Watt, WorkoutId, WorkoutTemplate,
-    advance_block, block_elapsed_ms, build_plan, clamp_scale_n, momentary_target, notice_phase,
+    advance_block, block_elapsed_ms, build_plan, momentary_target, notice_phase,
     reconnect_delay_ms, resume_execution,
 };
 use sb_ports::{
@@ -117,15 +117,17 @@ impl<'a> SessionPorts<'a> {
 }
 
 /// The athlete's pre-ride values (PLT-15, WKT-16, WKT-17, WKT-19). FTP
-/// defaults to 200 W when unset; the stored start scale defaults to 100 %
-/// (`n0 = 0`) and is bounded to 50–200 %; the control mode starts in ERG
-/// (mode memory arrives with BE-21). The per-metric source priority (DEV-04,
-/// BE-16) is the operator's stored ordering; an empty priority resolves every
-/// metric by registration order.
+/// defaults to 200 W when unset. **Every new ride starts at 100 % of the base
+/// FTP (`n0 = 0`)** — operator rule 2026-12-20: the stored start scale is not
+/// read for a new ride; a ride that should be harder is an FTP change, never
+/// a carried-over start offset (historical rides keep their own recorded
+/// `start_scale_n` in the store). The control mode starts in ERG (mode memory
+/// arrives with BE-21). The per-metric source priority (DEV-04, BE-16) is the
+/// operator's stored ordering; an empty priority resolves every metric by
+/// registration order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionSettings {
     pub ftp: Watt,
-    pub start_scale_n: i16,
     /// The mode the ride starts in (WKT-17); the ride header records it and
     /// its source.
     pub control_mode: ControlMode,
@@ -141,10 +143,9 @@ pub struct SessionSettings {
 }
 
 impl SessionSettings {
-    pub fn new(ftp: Watt, start_scale_n: i16) -> Self {
+    pub fn new(ftp: Watt) -> Self {
         Self {
             ftp,
-            start_scale_n: clamp_scale_n(start_scale_n),
             control_mode: ControlMode::Erg,
             audio_notice: true,
             source_priority: SourcePriority::new(),
@@ -179,18 +180,20 @@ impl SessionSettings {
         self
     }
 
+    /// The start scale of a new ride: always 100 % (`n0 = SCALE_DEFAULT_N`).
     pub fn start_scale_percent(&self) -> u16 {
-        (100 + self.start_scale_n) as u16
+        (100 + SCALE_DEFAULT_N) as u16
     }
 
+    /// The effective FTP a new ride starts at: the base FTP at 100 %.
     pub fn effective_ftp(&self) -> Watt {
-        FtpScale::starting_at(self.ftp, self.start_scale_n).effective_ftp()
+        FtpScale::starting_at(self.ftp, SCALE_DEFAULT_N).effective_ftp()
     }
 }
 
 impl Default for SessionSettings {
     fn default() -> Self {
-        Self::new(Watt::saturating(FTP_DEFAULT_W), SCALE_DEFAULT_N)
+        Self::new(Watt::saturating(FTP_DEFAULT_W))
     }
 }
 
@@ -1965,7 +1968,7 @@ impl SessionHost {
             .ok_or_else(|| AppError::WorkoutNotFound(workout_id.to_owned()))?;
         let plan = build_plan(&template, None)?;
         let preview_checksum = plan.checksum();
-        let scale = FtpScale::starting_at(self.settings.ftp, self.settings.start_scale_n);
+        let scale = FtpScale::starting_at(self.settings.ftp, SCALE_DEFAULT_N);
         let view = view_for(&template, &plan, &scale)?;
         self.selected = Some(SelectedWorkout {
             template,
@@ -2225,7 +2228,7 @@ impl SessionHost {
             ride.ride().clone(),
             ports.clock.epoch_millis(),
             self.settings.ftp,
-            self.settings.start_scale_n,
+            SCALE_DEFAULT_N,
             ControlMode::Sim,
             StartModeSource::Override,
         )
@@ -2235,7 +2238,7 @@ impl SessionHost {
         // A free ride writes no plan snapshot (BE-33, Q31 = a): the record
         // carries `plan: None` and the summary has no intervals.
         ride.open_record(ports.log, &header)?;
-        let scale = FtpScale::starting_at(self.settings.ftp, self.settings.start_scale_n);
+        let scale = FtpScale::starting_at(self.settings.ftp, SCALE_DEFAULT_N);
         let block_started_at_ms = ride.ride_time(ports.clock).as_millis();
         let audio_notice = self.settings.audio_notice;
         self.selected = None;
@@ -2325,7 +2328,7 @@ impl SessionHost {
     pub fn snapshot(&mut self, ports: &mut SessionPorts<'_>) -> SessionSnapshot {
         let snapshot = match self.state {
             SessionState::Idle => {
-                let scale = FtpScale::starting_at(self.settings.ftp, self.settings.start_scale_n);
+                let scale = FtpScale::starting_at(self.settings.ftp, SCALE_DEFAULT_N);
                 SessionSnapshot {
                     state: SessionState::Idle,
                     workout_id: None,

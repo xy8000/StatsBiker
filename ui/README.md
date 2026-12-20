@@ -659,7 +659,7 @@ metric).
 |---|---|---|
 | Header | `ScreenHeaderPhone` | "Ready to ride" + back (`back` → `choose`); **no action slot and no Settings link** (PLT-15) |
 | Plan summary | `dto.name`, `dto.plan`, `dto.repeat` | the workout name over four cells: `Duration · from the repeat count` (`formatDuration(totalDurationS)` — WKT-07, no duration control), `Blocks` (`plan.blocks.length`), `Work` (`formatKj(totalWorkKj)`, **no load figure** — Q18 = a) and `Repeats` (`repeat.count`, the cell is attached only when the plan has a repeat group) |
-| Value rows | `PrefRow` (`cmp / pref-row`) | `FTP` with the value `formatWatts(ftpW)` and — while `ftpIsDefault` — the label `FTP · defaults to 200 W` (WKT-16); `SCALE` with `formatPercent(startScalePercent) · effective FTP formatWatts(effectiveFtpW)` (WKT-19). **No `MAX HR` row** in v0.1 (Q19 = a — it arrives with ANA-12 in v0.4) and no `−`/`+` control (PLT-15: the phone composition is read-only; the L02 steppers are UI-19) |
+| Value rows | `PrefRow` (`cmp / pref-row`) | `FTP` with the value `formatWatts(ftpW)` and — while `ftpIsDefault` — the label `FTP · defaults to 200 W` (WKT-16). **No `SCALE` row** (operator rule 2026-12-20: every new ride starts at 100 % of the base FTP; the pre-start screen shows no start scale), **no `MAX HR` row** in v0.1 (Q19 = a — it arrives with ANA-12 in v0.4) and no `−`/`+` control (PLT-15: the phone composition is read-only; the L02 FTP control is UI-19) |
 | Control mode | `SegmentedControl` (`cmp / segmented`) | ERG \| SIM, the carried `controlMode` active (WKT-17); one tap on the idle segment overrides it. The component is stateless and emits `sb-action { name: "mode", mode }`; the screen keeps the override, re-renders the control and re-emits `sb-action { name: "mode", mode, controlMode }` **without a route** — the toggle never navigates |
 | Devices | `dto.devices` + `dto.missingMetrics` | one `DeviceRow` (`cmp / device-row`) per line: name, role label as the meta line, the DEV-05 state word, tone `success` when ready, `danger` for lost/closed, `warning` otherwise. Then one §8.6 sentence per missing metric (`Heart rate not connected — 1 more step`, same wording as 01 Home), in the DTO's order; the block is attached only when `missingMetrics` is non-empty |
 | `GO` (tap 3) | `ButtonPrimary` | one tap emits ONE routed `sb-action { name: "go", route: "workout", workoutId, controlMode }`; GO stays enabled with a missing metric (the `3 + 1` rule, §8.6). The footer pins GO to the bottom of a short viewport |
@@ -690,7 +690,7 @@ PrefRow: `label`/`value` over the 1 px divider; display-only (no role, no
 tabindex, no action).
 
 Tests: `src/screens/PreRideCheck.test.ts` (the pre-ride read, the plan
-summary, the FTP default label and SCALE value, the read-only composition —
+summary, the FTP default label and the absence of the SCALE row, the read-only composition —
 no stepper, no `MAX HR` text, no `−`/`+`, no Settings link — the mode toggle
 without navigation and its GO detail, one DeviceRow per device with tone, the
 §8.6 missing-metric lines with GO still enabled, the repeat cell optional,
@@ -1376,50 +1376,57 @@ force).
 
 | Piece | Contract / geometry |
 |---|---|
-| check column (`__wide-check`, 640) | the two value rows of the phone become the contract `Stepper` instances: **FTP** (bounded by `ftpMinW` / `ftpMaxW` = 150–300 W, 5 W per step, label carries `· defaults to 200 W` while `ftpIsDefault`, WKT-16) and **SCALE** (the stored start scale, 1 % per step, bounded by `scaleMinPercent` / `scaleMaxPercent` = 50–200 %, WKT-19); then the `effective FTP n W` line and the UI-10 `MODE` block; no `MAX HR` row (Q19 = a) |
+| check column (`__wide-check`, 640) | a non-contract FTP control: four labelled native step buttons **−5 / −1 / +1 / +5 W** (`aria-label` `Decrease/Increase FTP by n W`, 44 px targets) flank the 86 px value slot, the label carries `· defaults to 200 W` while `ftpIsDefault` (WKT-16) and the bounds line reads `ftpMinW – ftpMaxW` (150–300 W); each button is disabled once its delta cannot move the value (the bounds, WKT-08 — nothing emitted there). No contract `Stepper` is mounted and there is **no SCALE control** (operator rule 2026-12-20: every new ride starts at 100 %). Then the `effective FTP n W` line and the UI-10 `MODE` block; no `MAX HR` row (Q19 = a) |
 | side column (`__wide-side`, 488) | the plan panel (plan name + summary cells, read-only WKT-07) and the devices block (`DeviceRow` lines + §8.6 missing-metric sentences) |
 | GO row | the UI-10 `GO` primary, 200 px at the right edge (44 px analysis target floor) |
 
-The steppers write through `ipc.ts`'s `saveSettings(patch: SaveSettingsDto)` →
-`save_settings`: the generated `SaveSettingsDto` is a partial patch
-(`ftpW`: base FTP in whole watts; `startScalePercent`: stored start scale as an
-integer percentage, 100 = base FTP — the core stores it as `n0 = percent - 100`)
-and the answer is the rebuilt `PreRideDto`. A step emits the new value
-(`{ ftpW }` or `{ startScalePercent }`) immediately — the step is the WKT-16
-confirmation —
-and the screen re-renders `effectiveFtpW` / `ftpIsDefault` from the command's
-answer (no domain arithmetic in the UI, ADR-0006). The newest request wins
-(token-guarded); a refused save reverts to the stored value and shows the
-inline alert `Could not save the setting (…)`. An explicit cancel
+The control writes through `ipc.ts`'s `saveSettings(patch: SaveSettingsDto)` →
+`save_settings`: the generated `SaveSettingsDto` is a partial patch of the base
+FTP in whole watts (`{ ftpW }`) — since 2026-12-20 it carries **no start-scale
+field** (every new ride starts at 100 %; a legacy `startScalePercent` parses
+and is ignored). The answer is the rebuilt `PreRideDto`. A press emits one
+`sb-action { name: "ftpDecrease" | "ftpIncrease", delta }` and immediately
+sends `{ ftpW }` — one `save_settings` per click, the step is the WKT-16
+confirmation — and the screen re-renders `effectiveFtpW` / `ftpIsDefault` from
+the command's answer (no domain arithmetic in the UI, ADR-0006). The newest
+request wins (token-guarded); a refused save reverts to the stored value and
+shows the inline alert `Could not save the setting (…)`. An explicit cancel
 (`sb-action { name: "cancel" }` or `cancelEdits()`, also called by `unmount()`)
 discards the pending edit and ignores its late answer without another store
 write. The compact/medium composition stays read-only.
 
 Recorded conflicts (PR body): the L02 frame draws three steppers (`FTP`,
-`MAX HR`, `scale`); Q19 = a removes the `MAX HR` row in v0.1, so two land. The
-frame draws a devices table (Category · Device · Status) in the right column;
-the card asks for the **plan panel beside the check**, so the side column holds
-the plan panel and the devices block (DTO-backed `DeviceRow` lines, not the
-hand-drawn Category column). The frame's `Back` text action is the
-`ScreenHeader` back chevron (the shell owns the header on the laptop). PLT-15
-allows only GO, the mode control and the steppers to be pressable, so the
-WKT-16 cancel arrives as an `sb-action` / `cancelEdits()`, not as a button. The
-FTP stepper bounds come from the `cmp / stepper` master (`150 – 300 W`), carried
-on `PreRideDto` as `ftpMinW` / `ftpMaxW` (like the scale bounds); the
-`save_settings` contract is pinned in `sb-ipc` (`SaveSettingsDto` request →
-rebuilt `PreRideDto` answer). At analysis density the shared 40 px
-`SegmentedControl` track is stretched to the 44 px floor on the wide screen (as
-in UI-18).
+`MAX HR`, `scale`); Q19 = a removes the `MAX HR` row and the 2026-12-20
+operator rule removes the start-scale row/stepper, so the wide check holds the
+one FTP control — a screen-owned composition rather than the contract `Stepper`
+(operator report 2026-12-20: ±5 W alone was too coarse, so ±1 and ±5 sit beside
+the value; the contract `Stepper` stays untouched for the repeat count on
+Choose). The frame draws a devices table (Category · Device · Status) in the
+right column; the card asks for the **plan panel beside the check**, so the
+side column holds the plan panel and the devices block (DTO-backed `DeviceRow`
+lines, not the hand-drawn Category column). The frame's `Back` text action is
+the `ScreenHeader` back chevron (the shell owns the header on the laptop).
+PLT-15 allows only GO, the mode control and the steppers to be pressable, so
+the WKT-16 cancel arrives as an `sb-action` / `cancelEdits()`, not as a button.
+The FTP bounds come from the `cmp / stepper` master (`150 – 300 W`), carried
+on `PreRideDto` as `ftpMinW` / `ftpMaxW`; the `save_settings` contract is
+pinned in `sb-ipc` (`SaveSettingsDto` request → rebuilt `PreRideDto` answer).
+At analysis density the shared 40 px `SegmentedControl` track is stretched to
+the 44 px floor on the wide screen (as in UI-18); the step buttons are 44 px
+by their own CSS.
 
 Fixtures: `ui/tests/fixtures/save-settings.json` answers `save_settings` with
-FTP 230 W, start scale 105 % and effective FTP 242 W (the default fixture set).
+FTP 230 W, the always-100 % start scale and effective FTP 230 W (the default
+fixture set).
 
 Tests: the UI-19 groups in `src/screens/PreRideCheck.test.ts` (wide layout,
-save + response re-render, 50–200 % bounds, cancel, refused save, stale
-answer), `src/app-wide.test.ts` (L02 in the shell, header, rail, back),
+the four labelled buttons and their order, one save per click with each delta,
+150/300 W bounds, cancel, refused save, stale answer, guard branches),
+`src/app-wide.test.ts` (L02 in the shell, header, rail, back),
 `src/components/LaptopShell.test.ts` (back prop), `tests/pre-ride-check-css.test.ts`,
 `src/fixtures/transport.test.ts` and `e2e/wide.spec.ts` (L02 at 1200 / 1440 /
-1920 px, stepper → `save_settings` fixture, mode → header subtitle).
+1920 px, four buttons and no SCALE / 105, step → `save_settings` fixture,
+mode → header subtitle).
 
 ## Wide L03 Ride (UI-20)
 

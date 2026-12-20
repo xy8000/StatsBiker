@@ -484,10 +484,11 @@ export const strings = {
       }
     },
     // 03 Pre-ride check (UI-10): the plan summary (name, duration from the
-    // repeat count, blocks, work kJ, repeat), the read-only FTP and SCALE
-    // rows, the ERG/SIM control mode (WKT-17), one device line per device and
-    // the §8.6 "3 + 1" lines from `missingMetrics`. No MAX HR row in v0.1
-    // (Q19 = a).
+    // repeat count, blocks, work kJ, repeat), the read-only FTP row, the
+    // ERG/SIM control mode (WKT-17), one device line per device and
+    // the §8.6 "3 + 1" lines from `missingMetrics`. No SCALE row (every new
+    // ride starts at 100 %, operator rule 2026-12-20) and no MAX HR row in
+    // v0.1 (Q19 = a).
     preRideCheck: {
       title: "Ready to ride",
       go: "GO",
@@ -500,17 +501,16 @@ export const strings = {
         work: "Work",
         repeats: "Repeats"
       },
-      // The read-only value rows (PrefRow). The FTP value row names the 200 W
-      // default while the FTP is unset (WKT-16: "FTP · defaults to 200 W");
-      // SCALE shows the stored start scale and the effective FTP (WKT-19).
+      // The read-only value row (PrefRow). The FTP value row names the 200 W
+      // default while the FTP is unset (WKT-16: "FTP · defaults to 200 W").
       ftp: "FTP",
       defaultsTo: "defaults to",
-      scale: "Scale",
       effectiveFtp: "effective FTP",
-      // The wide L02 composition (UI-19): the percent unit of the SCALE
-      // stepper, the shell header subtitle (`2 sensors ready · ERG`) and the
-      // inline save-error line (`Could not save the setting (…)`).
-      percentUnit: "%",
+      // The wide L02 composition (UI-19): the shell header subtitle
+      // (`2 sensors ready · ERG`) and the inline save-error line
+      // (`Could not save the setting (…)`). The four FTP step buttons take
+      // their verb, unit and sign glyph from components.stepper
+      // (`Decrease`/`Increase`, `W`, `−`/`+`).
       sensorReadyOne: "sensor ready",
       sensorReadyOther: "sensors ready",
       saveFailed: "Could not save the setting",

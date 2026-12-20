@@ -7,9 +7,12 @@
 //! * **[`Settings::set_ftp`]** persists a confirmed FTP immediately and lets
 //!   the store clear `ftp_is_default` (WKT-16). When the value applies to the
 //!   running plan (next segment boundary, NFR-33) is the session host's job.
-//! * **[`Settings::set_start_scale_n`]** clamps to the 50–200 % range
-//!   (WKT-19); [`Settings::set_start_scale_percent`] converts the wire unit
-//!   (percent) to the stored additive offset `n0 = percent - 100`.
+//! * **[`Settings::set_start_scale_n`]** writes the legacy stored start-scale
+//!   column (clamped to the 50–200 % range, WKT-19). Since the operator rule
+//!   of 2026-12-20 the stored start offset is **not read for a new ride** —
+//!   every new ride starts at 100 % of the base FTP — so no command calls it;
+//!   the column and setter stay for the historical settings rows and the
+//!   store tests.
 //! * **[`Settings::set_control_mode`]** remembers the mode a workout starts
 //!   in (WKT-17).
 //! * **[`Settings::set_audio_categories`]** stores the three tone switches
@@ -25,8 +28,7 @@
 //!   (NFR-15).
 
 use sb_domain::{
-    FtpScale, HrZoneBand, MaxHr, SCALE_MAX_N, SCALE_MIN_N, SourcePriority, Watt, clamp_scale_n,
-    estimate_max_hr,
+    FtpScale, HrZoneBand, MaxHr, SourcePriority, Watt, clamp_scale_n, estimate_max_hr,
 };
 use sb_ports::{
     AthleteSettings, AudioCategories, ControlMode, RetentionPolicy, SettingsPatch, SettingsPort,
@@ -117,22 +119,14 @@ impl<'a> Settings<'a> {
         })
     }
 
-    /// Write the stored start scale offset `n0` (WKT-19); clamped to the
-    /// 50–200 % range.
+    /// Write the legacy stored start scale offset `n0` (WKT-19); clamped to
+    /// the 50–200 % range. Not read for a new ride since 2026-12-20 (every
+    /// new ride starts at 100 %); kept for the historical settings column.
     pub fn set_start_scale_n(&mut self, n0: i16) -> Result<AthleteSettings, AppError> {
         self.apply(&SettingsPatch {
             start_scale_n: Some(n0),
             ..SettingsPatch::default()
         })
-    }
-
-    /// Write the stored start scale in the IPC/wire unit of integer percent
-    /// (100 = base FTP): the use case converts to the additive offset
-    /// `n0 = percent - 100` and clamps to 50–200 % (WKT-19).
-    pub fn set_start_scale_percent(&mut self, percent: u16) -> Result<AthleteSettings, AppError> {
-        let offset = i32::from(percent) - 100;
-        let clamped = offset.clamp(i32::from(SCALE_MIN_N), i32::from(SCALE_MAX_N)) as i16;
-        self.set_start_scale_n(clamped)
     }
 
     /// Remember the mode a workout starts in (WKT-17).

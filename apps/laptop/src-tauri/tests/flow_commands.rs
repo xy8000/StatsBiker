@@ -879,45 +879,34 @@ fn pause_resume_next_and_scale_step_persist_as_interventions_and_move_the_summar
 }
 
 #[test]
-fn a_non_default_start_scale_steps_across_the_old_step_count_bound() {
-    // `d = n - n0` spans -150..=150 when the stored start scale is not zero:
-    // from 150 % (n0 = 50) down to the 50 % floor gives d = -100, from 50 %
-    // (n0 = -50) up to the 200 % ceiling gives d = 150. Both cross the old
-    // -50..=100 bound and must persist through SQLite without an error.
+fn the_scale_steps_to_the_50_and_200_percent_bounds_and_persists_each_step() {
+    // Every new ride starts at 100 % (n0 = 0, operator rule 2026-12-20):
+    // stepping reaches the 50 % floor with d = -50 and the 200 % ceiling with
+    // d = +100, and both extremes persist through SQLite in the intervention
+    // log while the header keeps the 100 % start.
     let cases = [
-        // tag, start %, delta, final %, d, effective FTP W, target W
-        (
-            "step-bound-down",
-            150u16,
-            -100i16,
-            50u16,
-            -100i16,
-            100u16,
-            55u16,
-        ),
-        ("step-bound-up", 50, 500, 200, 150, 400, 220),
+        // tag, delta, final %, d, effective FTP W, target W
+        ("step-bound-down", -50i16, 50u16, -50i16, 100u16, 55u16),
+        ("step-bound-up", 100, 200, 100, 400, 220),
     ];
-    for (tag, start_percent, delta, percent, step_d, effective_w, target_w) in cases {
+    for (tag, delta, percent, step_d, effective_w, target_w) in cases {
         let (dir, shell, _clock) = world(tag, SLOW_TICK);
         shell.pair_trainer(50).expect("the simulator pairs");
         shell
             .choose_workout("starter-over-under-3x12")
             .expect("choose");
-        let saved = shell
-            .save_settings(&SaveSettingsDto {
-                ftp_w: None,
-                start_scale_percent: Some(start_percent),
-            })
-            .expect("the stored start scale is written before GO");
-        assert_eq!(saved.start_scale_percent, start_percent);
+        assert_eq!(
+            shell
+                .pre_ride_check()
+                .expect("pre-ride check")
+                .start_scale_percent,
+            100,
+            "every new ride starts at 100 %"
+        );
 
-        let running = shell
-            .go(None)
-            .expect("GO starts from the stored start scale");
+        let running = shell.go(None).expect("GO starts the ride at 100 %");
         let ride_id = RideId::new(running.ride_id.expect("GO opens the ride")).unwrap();
-        let stepped = shell
-            .step_scale(delta)
-            .expect("stepping across the old bound is a valid step");
+        let stepped = shell.step_scale(delta).expect("the step reaches its bound");
         assert_eq!(stepped.scale_percent, percent);
         assert_eq!(stepped.effective_ftp_w, effective_w);
         assert_eq!(stepped.target_w, Some(target_w));
@@ -928,7 +917,10 @@ fn a_non_default_start_scale_steps_across_the_old_step_count_bound() {
             .read_record(&ride_id)
             .expect("the ride record reads back")
             .expect("the ride is stored");
-        assert_eq!(record.header.start_scale_n, start_percent as i16 - 100);
+        assert_eq!(
+            record.header.start_scale_n, 0,
+            "the ride header keeps the 100 % start scale"
+        );
         assert_eq!(
             record.header.step_count, 0,
             "the header is at the start offset"
@@ -941,7 +933,7 @@ fn a_non_default_start_scale_steps_across_the_old_step_count_bound() {
                 step_count: step_d,
                 effective_ftp_w: Watt::new(effective_w).unwrap(),
             },
-            "the extreme step count d = {step_d} survives SQLite"
+            "the step count d = {step_d} survives SQLite"
         );
         shell.shutdown();
     }
@@ -968,10 +960,7 @@ fn commands_in_the_wrong_state_return_non_retryable_english_errors() {
         (
             "save_settings",
             shell
-                .save_settings(&SaveSettingsDto {
-                    ftp_w: Some(250),
-                    start_scale_percent: None,
-                })
+                .save_settings(&SaveSettingsDto { ftp_w: Some(250) })
                 .unwrap_err(),
         ),
         ("pump", shell.pump(1).unwrap_err()),
@@ -1024,10 +1013,7 @@ fn save_settings_persists_and_reprices_a_selected_workout() {
     // Without a selected workout the patch is refused before anything is
     // written.
     let refused = shell
-        .save_settings(&SaveSettingsDto {
-            ftp_w: Some(250),
-            start_scale_percent: None,
-        })
+        .save_settings(&SaveSettingsDto { ftp_w: Some(250) })
         .unwrap_err();
     assert!(!refused.retryable);
     assert!(refused.message.contains("no workout is selected"));
@@ -1042,12 +1028,10 @@ fn save_settings_persists_and_reprices_a_selected_workout() {
     assert!(chosen.ftp_is_default);
     assert_eq!(chosen.control_mode, "erg");
 
-    // One field at a time: the answer is the rebuilt pre-ride check.
+    // The FTP write answers with the rebuilt pre-ride check; the start scale
+    // is not a setting (operator rule 2026-12-20) and stays at 100 %.
     let ftp_only = shell
-        .save_settings(&SaveSettingsDto {
-            ftp_w: Some(250),
-            start_scale_percent: None,
-        })
+        .save_settings(&SaveSettingsDto { ftp_w: Some(250) })
         .expect("the FTP write is valid");
     assert_eq!(ftp_only.workout_id, "starter-over-under-3x12");
     assert_eq!(ftp_only.plan.repeat_count, Some(3));
@@ -1056,46 +1040,14 @@ fn save_settings_persists_and_reprices_a_selected_workout() {
     assert_eq!(ftp_only.effective_ftp_w, 250);
     assert!(!ftp_only.ftp_is_default, "WKT-16: the default flag clears");
 
-    let both = shell
-        .save_settings(&SaveSettingsDto {
-            ftp_w: None,
-            start_scale_percent: Some(105),
-        })
-        .expect("the scale write is valid");
-    assert_eq!(both.workout_id, "starter-over-under-3x12");
-    assert_eq!(both.ftp_w, 250);
-    assert_eq!(both.start_scale_percent, 105);
-    assert_eq!(both.effective_ftp_w, 263, "250 W at 105 %");
-    assert!(!both.ftp_is_default);
-
-    // The stored start scale is clamped by the use case (WKT-19: 50–200 %).
-    let clamped = shell
-        .save_settings(&SaveSettingsDto {
-            ftp_w: None,
-            start_scale_percent: Some(900),
-        })
-        .expect("the scale is clamped, not refused");
-    assert_eq!(clamped.start_scale_percent, 200);
-    assert_eq!(clamped.effective_ftp_w, 500, "250 W at 200 %");
-    let restored = shell
-        .save_settings(&SaveSettingsDto {
-            ftp_w: None,
-            start_scale_percent: Some(105),
-        })
-        .expect("back to 105 %");
-    assert_eq!(restored.start_scale_percent, 105);
-
     // An empty patch is refused and changes nothing.
     let empty = shell
-        .save_settings(&SaveSettingsDto {
-            ftp_w: None,
-            start_scale_percent: None,
-        })
+        .save_settings(&SaveSettingsDto { ftp_w: None })
         .unwrap_err();
     assert!(!empty.retryable);
-    assert!(empty.message.contains("at least one"));
+    assert!(empty.message.contains("ftpW"));
     let unchanged = shell.pre_ride_check().expect("pre-ride check reads");
-    assert_eq!(unchanged.start_scale_percent, 105);
+    assert_eq!(unchanged.start_scale_percent, 100);
     assert_eq!(unchanged.ftp_w, 250);
 
     // The values survive a restart of the shell over the same data dir.
@@ -1106,8 +1058,8 @@ fn save_settings_persists_and_reprices_a_selected_workout() {
         .choose_workout("starter-over-under-3x12")
         .expect("choose after reopen");
     assert_eq!(again.ftp_w, 250);
-    assert_eq!(again.start_scale_percent, 105);
-    assert_eq!(again.effective_ftp_w, 263);
+    assert_eq!(again.start_scale_percent, 100);
+    assert_eq!(again.effective_ftp_w, 250);
     assert!(!again.ftp_is_default);
 }
 

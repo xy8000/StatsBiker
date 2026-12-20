@@ -48,24 +48,7 @@ fn the_start_scale_is_stored_as_the_offset_n0_and_clamped() {
         SCALE_MIN_N,
         "WKT-19: bounded at 50 %"
     );
-
-    // The wire unit is integer percent; the use case stores n0 = percent - 100.
-    assert_eq!(
-        settings.set_start_scale_percent(150).unwrap().start_scale_n,
-        50
-    );
-    assert_eq!(
-        settings.set_start_scale_percent(100).unwrap().start_scale_n,
-        0
-    );
-    assert_eq!(
-        settings.set_start_scale_percent(20).unwrap().start_scale_n,
-        SCALE_MIN_N
-    );
-    assert_eq!(
-        settings.set_start_scale_percent(900).unwrap().start_scale_n,
-        SCALE_MAX_N
-    );
+    assert_eq!(settings.set_start_scale_n(0).unwrap().start_scale_n, 0);
 }
 
 #[test]
@@ -288,7 +271,9 @@ fn the_athlete_settings_view_carries_effective_ftp_and_hr_zones() {
     assert!(fresh.hr_zones.is_empty(), "no max HR => no bands");
 
     settings.set_ftp(Watt::new(225).unwrap()).unwrap();
-    settings.set_start_scale_percent(110).unwrap();
+    // The stored start-scale column (legacy rows) still feeds the read
+    // model's derived effective FTP; no command writes it since 2026-12-20.
+    settings.set_start_scale_n(10).unwrap();
     settings.set_max_hr_measured(185).unwrap();
     let measured = settings.athlete_settings().unwrap();
     assert_eq!(measured.ftp_w, 225);

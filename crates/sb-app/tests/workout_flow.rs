@@ -316,7 +316,7 @@ fn go_records_the_start_settings_in_the_ride_header() {
     let mut trainer = trainer();
     let mut log = InMemoryLog::default();
     let clock = ManualClock::new(1_766_000_000_000);
-    let settings = SessionSettings::new(watts(250), 5).with_control_mode(ControlMode::Sim);
+    let settings = SessionSettings::new(watts(250)).with_control_mode(ControlMode::Sim);
     let mut flow = flow(
         &mut trainer,
         &mut log,
@@ -330,9 +330,16 @@ fn go_records_the_start_settings_in_the_ride_header() {
 
     let header = &log.headers[0];
     assert_eq!(header.base_ftp_w, watts(250), "WKT-16 base FTP");
-    assert_eq!(header.start_scale_n, 5, "WKT-19 stored start scale n0");
+    assert_eq!(
+        header.start_scale_n, 0,
+        "WKT-19: every new ride starts at 100 % (n0 = 0)"
+    );
     assert_eq!(header.step_count, 0, "no in-ride steps before GO");
-    assert_eq!(header.effective_ftp_w, watts(263), "250 W at 105 %");
+    assert_eq!(
+        header.effective_ftp_w,
+        watts(250),
+        "the base FTP at the 100 % start scale"
+    );
     assert_eq!(header.zone_model, ZONE_MODEL, "DATA-13 zone model");
     assert_eq!(header.start_mode, ControlMode::Sim, "WKT-17 start mode");
     assert_eq!(header.start_mode_source, StartModeSource::Carried);
@@ -493,13 +500,13 @@ fn repeat_stepper_rebuilds_the_plan_and_honours_the_bounds() {
 }
 
 #[test]
-fn start_uses_the_stored_start_scale_and_steps_change_future_targets_only() {
+fn start_is_always_at_100_percent_and_steps_change_future_targets_only() {
     let mut trainer = trainer();
     let mut log = InMemoryLog::default();
     let clock = ManualClock::new(0);
-    let settings = SessionSettings::new(watts(200), 5);
-    assert_eq!(settings.start_scale_percent(), 105);
-    assert_eq!(settings.effective_ftp(), watts(210));
+    let settings = SessionSettings::new(watts(200));
+    assert_eq!(settings.start_scale_percent(), 100);
+    assert_eq!(settings.effective_ftp(), watts(200));
 
     let mut flow = flow(
         &mut trainer,
@@ -509,42 +516,42 @@ fn start_uses_the_stored_start_scale_and_steps_change_future_targets_only() {
         settings,
     );
     let view = flow.choose("starter-sweet-spot-3x20").unwrap();
-    assert_eq!(view.start_scale_percent, 105);
-    assert_eq!(view.effective_ftp, watts(210));
+    assert_eq!(view.start_scale_percent, 100);
+    assert_eq!(view.effective_ftp, watts(200));
 
     let started = flow.go().unwrap();
-    // 60 % of 210 W = 126 W.
-    assert_eq!(started.written_target_w, Some(watts(126)));
-    assert_eq!(started.scale_percent, 105);
-    assert_eq!(started.start_scale_percent, 105);
+    // 60 % of 200 W = 120 W.
+    assert_eq!(started.written_target_w, Some(watts(120)));
+    assert_eq!(started.scale_percent, 100);
+    assert_eq!(started.start_scale_percent, 100);
 
-    // Step up ten percent: effective FTP 230 W, the running block follows now.
+    // Step up ten percent: effective FTP 220 W, the running block follows now.
     let stepped = flow.step_scale(10).unwrap();
-    assert_eq!(stepped.scale_percent, 115);
-    assert_eq!(stepped.effective_ftp, watts(230));
-    assert_eq!(stepped.start_scale_percent, 105, "d never writes n0 back");
-    assert_eq!(stepped.target_w, Some(watts(138)), "60 % of 230 W");
-    assert_eq!(stepped.written_target_w, Some(watts(138)));
+    assert_eq!(stepped.scale_percent, 110);
+    assert_eq!(stepped.effective_ftp, watts(220));
+    assert_eq!(stepped.start_scale_percent, 100, "d never writes n0 back");
+    assert_eq!(stepped.target_w, Some(watts(132)), "60 % of 220 W");
+    assert_eq!(stepped.written_target_w, Some(watts(132)));
 
     // The next block (90 % work) resolves against the same new scale.
     let next = flow.next_block().unwrap();
     assert_eq!(next.block_index, Some(1));
-    assert_eq!(next.target_w, Some(watts(207)), "90 % of 230 W");
-    assert_eq!(next.written_target_w, Some(watts(207)));
+    assert_eq!(next.target_w, Some(watts(198)), "90 % of 220 W");
+    assert_eq!(next.written_target_w, Some(watts(198)));
 
-    // Stepping back to 100 % changes future targets, not the stored start scale.
+    // Stepping back below 100 % changes future targets, not the start scale.
     let back = flow.step_scale(-15).unwrap();
-    assert_eq!(back.scale_percent, 100);
-    assert_eq!(back.effective_ftp, watts(200));
-    assert_eq!(back.start_scale_percent, 105);
-    assert_eq!(back.written_target_w, Some(watts(180)), "90 % of 200 W");
+    assert_eq!(back.scale_percent, 95);
+    assert_eq!(back.effective_ftp, watts(190));
+    assert_eq!(back.start_scale_percent, 100);
+    assert_eq!(back.written_target_w, Some(watts(171)), "90 % of 190 W");
     let next = flow.next_block().unwrap();
-    assert_eq!(next.written_target_w, Some(watts(120)), "60 % of 200 W");
-    assert_eq!(flow.settings().start_scale_n, 5);
+    assert_eq!(next.written_target_w, Some(watts(114)), "60 % of 190 W");
+    assert_eq!(flow.settings().start_scale_percent(), 100);
     drop(flow);
     assert_eq!(
         trainer.writes,
-        vec![watts(126), watts(138), watts(207), watts(180), watts(120)]
+        vec![watts(120), watts(132), watts(198), watts(171), watts(114)]
     );
 }
 

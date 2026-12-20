@@ -331,13 +331,13 @@ fn a_confirmed_edit_before_go_reprices_the_selection_and_the_header_carries_the_
 }
 
 #[test]
-fn a_selected_edit_keeps_the_stored_start_scale_and_rebases_on_it() {
-    // Base 250 W at the stored start scale 105 %: effective FTP 263 W, and an
-    // edit to 300 W re-prices on the same n0 (300 W at 105 % = 315 W).
+fn a_selected_edit_rebases_on_the_always_100_percent_start_scale() {
+    // Every new ride starts at 100 % (operator rule 2026-12-20): an edit to
+    // 300 W re-prices the selection at that base (300 W at 100 % = 300 W).
     let mut trainer = fake_trainer();
     let mut log = InMemoryLog::default();
     let clock = ManualClock::new(1_766_000_000_000);
-    let mut host = host_with(three_block_template(), SessionSettings::new(watts(250), 5));
+    let mut host = host_with(three_block_template(), SessionSettings::new(watts(250)));
     host.choose("test-ftp-boundary").unwrap();
     with_ports(&mut trainer, &mut log, &clock, |ports| {
         host.set_ftp(ports, watts(300))
@@ -345,8 +345,8 @@ fn a_selected_edit_keeps_the_stored_start_scale_and_rebases_on_it() {
     .unwrap();
     let view = host.pre_ride().expect("the selection is priced");
     assert_eq!(view.ftp, watts(300));
-    assert_eq!(view.start_scale_percent, 105);
-    assert_eq!(view.effective_ftp, watts(315));
+    assert_eq!(view.start_scale_percent, 100);
+    assert_eq!(view.effective_ftp, watts(300));
 }
 
 #[test]

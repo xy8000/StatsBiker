@@ -204,7 +204,10 @@ fn session_ports(runtime: &mut Runtime) -> SessionPorts<'_> {
 }
 
 fn session_settings(settings: &AthleteSettings, priority: &SourcePriority) -> SessionSettings {
-    SessionSettings::new(settings.ftp_w, settings.start_scale_n)
+    // Every new ride starts at 100 % of the base FTP (operator rule
+    // 2026-12-20): the stored `settings.start_scale_n` column is kept for the
+    // historical ride records and is never read for a new ride.
+    SessionSettings::new(settings.ftp_w)
         .with_control_mode(settings.control_mode)
         .with_audio_notice(settings.audio_categories.notice)
         .with_source_priority(priority.clone())
@@ -337,20 +340,18 @@ impl ShellInner {
     }
 
     /// Apply the validated settings write in one transaction per changed
-    /// field (NFR-33) and re-price a selected workout.
+    /// field (NFR-33) and re-price a selected workout. The start scale is no
+    /// longer a setting (operator rule 2026-12-20): a new ride always starts
+    /// at 100 %.
     fn apply_settings(
         &mut self,
         ftp: Option<sb_domain::Watt>,
-        start_scale_percent: Option<u16>,
     ) -> Result<AthleteSettings, AppError> {
         let mut stored = self.settings;
         {
             let mut usecase = Settings::new(&mut self.runtime.log);
             if let Some(ftp) = ftp {
                 stored = usecase.set_ftp(ftp)?;
-            }
-            if let Some(percent) = start_scale_percent {
-                stored = usecase.set_start_scale_percent(percent)?;
             }
         }
         self.settings = stored;
@@ -1393,20 +1394,20 @@ impl Shell {
         Ok(self.publish(snapshot))
     }
 
-    /// `save_settings` (UI-19, PLT-15, WKT-16, WKT-19): write the athlete
-    /// values the laptop L02 steppers edit, durably per field (NFR-33), and
+    /// `save_settings` (UI-19, PLT-15, WKT-16): write the athlete FTP the
+    /// laptop L02 check edits, durably (NFR-33), and
     /// answer with the rebuilt pre-ride check — the core recomputes
     /// `effectiveFtpW` and `ftpIsDefault` from the stored values. A patch with
     /// no value set, or one sent without a selected workout, is refused and
     /// changes nothing. The pre-ride stepper is the one edit surface of the
     /// screen; an FTP confirmed while a ride runs goes through [`Self::set_ftp`].
-    /// BE-40: the patch still names only FTP and start scale — the stored
-    /// max HR and its source are untouched by a `save_settings` write.
+    /// BE-40: the patch names only FTP — the stored
+    /// max HR and its source are untouched by a `save_settings` write. The
+    /// start scale is not a setting (operator rule 2026-12-20): every new ride
+    /// starts at 100 %, so the patch carries no scale field.
     pub fn save_settings(&self, patch: &SaveSettingsDto) -> Result<PreRideDto, ErrorDto> {
-        if patch.ftp_w.is_none() && patch.start_scale_percent.is_none() {
-            return Err(message_error(
-                "save_settings needs at least one of ftpW or startScalePercent",
-            ));
+        if patch.ftp_w.is_none() {
+            return Err(message_error("save_settings needs ftpW"));
         }
         let ftp = match patch.ftp_w {
             Some(value) => Some(
@@ -1420,7 +1421,7 @@ impl Shell {
             return Err(message_error("no workout is selected"));
         }
         inner
-            .apply_settings(ftp, patch.start_scale_percent)
+            .apply_settings(ftp)
             .map_err(|error| to_error(&error))?;
         let view = inner
             .host

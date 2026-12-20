@@ -1,9 +1,9 @@
 // <sb-screen-pre-ride-check> DOM tests (UI-10): the pre-ride read from the
-// fixture transport, the plan summary, the read-only FTP / SCALE rows (no
-// MAX HR row, no −/+ control), the ERG|SIM control-mode switch (carried mode,
-// one-tap override, no navigation), one DeviceRow per device, the §8.6
-// "3 + 1" missing-metric lines with GO still enabled, the one-tap GO route,
-// the helpers and the read's error / retry path.
+// fixture transport, the plan summary, the read-only FTP row (no SCALE row,
+// no MAX HR row, no −/+ control on the phone), the ERG|SIM control-mode
+// switch (carried mode, one-tap override, no navigation), one DeviceRow per
+// device, the §8.6 "3 + 1" missing-metric lines with GO still enabled, the
+// one-tap GO route, the helpers and the read's error / retry path.
 //
 // The token lint scans this file too (it sits under ui/src), so it carries no
 // colour literal and no custom-property reference.
@@ -14,19 +14,19 @@ import { t } from "../copy/strings";
 import { createFixtureTransport } from "../fixtures/transport";
 import { setTransport, type DeviceLineDto, type PreRideDto, type Transport } from "../ipc";
 import {
-  FTP_STEP_W,
+  FTP_STEPS,
   PRE_RIDE_ACTIONS,
-  SCALE_STEP_PERCENT,
   ScreenPreRideCheck,
   deviceRoleLabel,
   deviceStateLabel,
   deviceTone,
   effectiveFtpLine,
   ftpRowLabel,
+  ftpStepGlyph,
+  ftpStepLabel,
   missingMetricLabel,
   preRideSubtitle,
   rangeLine,
-  scaleRowValue,
   summaryCells
 } from "./PreRideCheck";
 import * as PreRideCheck from "./PreRideCheck";
@@ -164,15 +164,15 @@ describe("pre-ride check read", () => {
       t("screens.preRideCheck.plan.repeats")
     ]);
 
-    // The read-only value rows: FTP and SCALE.
+    // The read-only value row: FTP only — no SCALE row (every new ride starts
+    // at 100 %, operator rule 2026-12-20).
+    const rows = [...screen.querySelectorAll(".sb-screen-pre-ride-check__values sb-pref-row")];
+    expect(rows).toHaveLength(1);
     const ftp = screen.querySelector(".sb-screen-pre-ride-check__ftp");
     expect(ftp?.querySelector(".sb-pref-row__label")?.textContent).toBe("FTP");
     expect(ftp?.querySelector(".sb-pref-row__value")?.textContent).toBe("225 W");
-    const scale = screen.querySelector(".sb-screen-pre-ride-check__scale");
-    expect(scale?.querySelector(".sb-pref-row__label")?.textContent).toBe("Scale");
-    expect(scale?.querySelector(".sb-pref-row__value")?.textContent).toBe(
-      "100 % · effective FTP 225 W"
-    );
+    expect(screen.querySelector(".sb-screen-pre-ride-check__scale")).toBeNull();
+    expect(screen.textContent ?? "").not.toContain("Scale");
 
     // The control mode: the carried mode ERG is the active segment.
     const control = screen.querySelector("sb-segmented-control");
@@ -415,21 +415,26 @@ describe("pre-ride check value rows (WKT-16, WKT-19, Q19)", () => {
     expect(ftp?.querySelector(".sb-pref-row__value")?.textContent).toBe("200 W");
   });
 
-  it("shows the stored start scale and the effective FTP in the SCALE row", async () => {
+  it("shows no SCALE row even when the DTO still carries a start scale", async () => {
+    // The wire keeps `startScalePercent` for old fixtures, but the screen
+    // never draws a start scale: every new ride starts at 100 % (2026-12-20).
     const screen = await renderDto(
       withDto({ startScalePercent: 110, ftpW: 200, effectiveFtpW: 220 })
     );
-    const scale = screen.querySelector(".sb-screen-pre-ride-check__scale");
-    expect(scale?.querySelector(".sb-pref-row__label")?.textContent).toBe("Scale");
-    expect(scale?.querySelector(".sb-pref-row__value")?.textContent).toBe(
-      "110 % · effective FTP 220 W"
+    expect(screen.querySelector(".sb-screen-pre-ride-check__scale")).toBeNull();
+    expect(screen.querySelectorAll(".sb-screen-pre-ride-check__values sb-pref-row")).toHaveLength(
+      1
     );
+    const text = screen.textContent ?? "";
+    expect(text).not.toContain("Scale");
+    expect(text).not.toContain("110 %");
   });
 
   it("keeps the phone composition read-only: no −/+ control and no MAX HR row", async () => {
     const screen = await renderDto(fixtureDto());
 
     expect(screen.querySelectorAll("sb-stepper")).toHaveLength(0);
+    expect(screen.querySelectorAll(".sb-screen-pre-ride-check__ftp-step")).toHaveLength(0);
     expect(screen.querySelectorAll(".sb-screen-pre-ride-check__values button")).toHaveLength(0);
     expect(screen.querySelectorAll(".sb-screen-pre-ride-check__values input")).toHaveLength(0);
     const text = screen.textContent ?? "";
@@ -547,15 +552,15 @@ describe("pre-ride check summary helpers", () => {
     expect(screen.textContent).not.toContain(t("screens.preRideCheck.plan.repeats"));
   });
 
-  it("formats the FTP label and the SCALE value from the DTO", () => {
+  it("formats the FTP label and the four step-button glyphs and labels", () => {
     expect(ftpRowLabel({ ftpIsDefault: false, ftpW: 225 })).toBe("FTP");
     expect(ftpRowLabel({ ftpIsDefault: true, ftpW: 200 })).toBe("FTP · defaults to 200 W");
-    expect(scaleRowValue({ startScalePercent: 100, effectiveFtpW: 225 })).toBe(
-      "100 % · effective FTP 225 W"
-    );
-    expect(scaleRowValue({ startScalePercent: 150, effectiveFtpW: 337.5 })).toBe(
-      "150 % · effective FTP 338 W"
-    );
+    expect(FTP_STEPS).toEqual([-5, -1, 1, 5]);
+    expect(FTP_STEPS.map((delta) => ftpStepGlyph(delta))).toEqual(["−5", "−1", "+1", "+5"]);
+    expect(ftpStepLabel(-5)).toBe("Decrease FTP by 5 W");
+    expect(ftpStepLabel(-1)).toBe("Decrease FTP by 1 W");
+    expect(ftpStepLabel(1)).toBe("Increase FTP by 1 W");
+    expect(ftpStepLabel(5)).toBe("Increase FTP by 5 W");
   });
 
   it("maps a missing metric to the §8.6 sentence", () => {
@@ -687,32 +692,34 @@ async function renderWide(
   return { screen, headers, own };
 }
 
-function wideStepper(screen: ScreenPreRideCheck, which: "ftp" | "scale"): HTMLElement {
-  const stepper = screen.querySelector(
-    `.sb-screen-pre-ride-check__wide-${which}`
-  ) as HTMLElement | null;
-  if (stepper === null) throw new Error(`wide ${which} stepper missing`);
-  return stepper;
+function wideFtp(screen: ScreenPreRideCheck): HTMLElement {
+  const control = screen.querySelector(".sb-screen-pre-ride-check__wide-ftp") as HTMLElement | null;
+  if (control === null) throw new Error("wide FTP control missing");
+  return control;
 }
 
-function stepperValue(stepper: HTMLElement): string {
-  return stepper.querySelector(".sb-stepper__value")?.textContent ?? "";
+function ftpSteps(screen: ScreenPreRideCheck): HTMLButtonElement[] {
+  return [...screen.querySelectorAll<HTMLButtonElement>(".sb-screen-pre-ride-check__ftp-step")];
 }
 
-function stepperText(stepper: HTMLElement, className: string): string {
-  return stepper.querySelector(`.${className}`)?.textContent ?? "";
-}
-
-function stepperButton(stepper: HTMLElement, which: "minus" | "plus"): HTMLButtonElement {
-  const button = stepper.querySelector<HTMLButtonElement>(
-    `.sb-stepper__button-${which}`
+function ftpStep(screen: ScreenPreRideCheck, delta: number): HTMLButtonElement {
+  const button = screen.querySelector<HTMLButtonElement>(
+    `.sb-screen-pre-ride-check__ftp-step[data-ftp-delta="${delta}"]`
   );
-  if (button === null) throw new Error(`stepper ${which} button missing`);
+  if (button === null) throw new Error(`FTP step ${delta} button missing`);
   return button;
 }
 
+function ftpValue(screen: ScreenPreRideCheck): string {
+  return wideFtp(screen).querySelector(".sb-screen-pre-ride-check__ftp-value")?.textContent ?? "";
+}
+
+function ftpText(screen: ScreenPreRideCheck, className: string): string {
+  return wideFtp(screen).querySelector(`.${className}`)?.textContent ?? "";
+}
+
 describe("pre-ride check wide L02 composition (UI-19)", () => {
-  it("renders the two steppers in the check column with the plan panel and devices beside it", async () => {
+  it("renders the four-button FTP control in the check column with the plan panel and devices beside it", async () => {
     const { screen, headers } = await renderWide(fixtureDto());
 
     expect(screen.getAttribute("data-layout")).toBe("wide");
@@ -720,24 +727,48 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     const layout = screen.querySelector(".sb-screen-pre-ride-check__wide-layout");
     expect(layout).not.toBeNull();
 
-    const steppers = [...screen.querySelectorAll("sb-stepper")];
-    expect(steppers).toHaveLength(2);
-    expect(steppers[0]?.classList.contains("sb-screen-pre-ride-check__wide-ftp")).toBe(true);
-    expect(steppers[1]?.classList.contains("sb-screen-pre-ride-check__wide-scale")).toBe(true);
+    // The wide check is the screen's own FTP composition — no contract
+    // Stepper is mounted (the four −5 / −1 / +1 / +5 buttons flank the value).
+    expect(screen.querySelectorAll("sb-stepper")).toHaveLength(0);
+    const buttons = ftpSteps(screen);
+    expect(buttons).toHaveLength(4);
+    expect(buttons.map((button) => button.textContent)).toEqual(["−5", "−1", "+1", "+5"]);
+    expect(buttons.map((button) => button.getAttribute("data-ftp-delta"))).toEqual([
+      "-5",
+      "-1",
+      "1",
+      "5"
+    ]);
+    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
+      "Decrease FTP by 5 W",
+      "Decrease FTP by 1 W",
+      "Increase FTP by 1 W",
+      "Increase FTP by 5 W"
+    ]);
+    expect(buttons.every((button) => button.type === "button")).toBe(true);
+    // The value slot sits between the − buttons and the + buttons.
+    const controls = wideFtp(screen).querySelector(".sb-screen-pre-ride-check__ftp-controls");
+    expect([...(controls?.children ?? [])].map((child) => child.className)).toEqual([
+      "sb-screen-pre-ride-check__ftp-step",
+      "sb-screen-pre-ride-check__ftp-step",
+      "sb-screen-pre-ride-check__ftp-value-slot",
+      "sb-screen-pre-ride-check__ftp-step",
+      "sb-screen-pre-ride-check__ftp-step"
+    ]);
 
-    const ftp = wideStepper(screen, "ftp");
-    expect(stepperText(ftp, "sb-stepper__label")).toBe("FTP");
-    expect(stepperValue(ftp)).toBe("225");
-    expect(stepperText(ftp, "sb-stepper__unit")).toBe("W");
-    expect(stepperText(ftp, "sb-stepper__bounds")).toBe("150 – 300 W");
+    expect(ftpText(screen, "sb-screen-pre-ride-check__ftp-label")).toBe("FTP");
+    expect(ftpValue(screen)).toBe("225");
+    expect(ftpText(screen, "sb-screen-pre-ride-check__ftp-unit")).toBe("W");
+    expect(ftpText(screen, "sb-screen-pre-ride-check__ftp-bounds")).toBe("150 – 300 W");
 
-    const scale = wideStepper(screen, "scale");
-    expect(stepperText(scale, "sb-stepper__label")).toBe("Scale");
-    expect(stepperValue(scale)).toBe("100");
-    expect(stepperText(scale, "sb-stepper__unit")).toBe("%");
-    expect(stepperText(scale, "sb-stepper__bounds")).toBe("50 – 200 %");
+    // No SCALE anywhere: every new ride starts at 100 % (operator rule
+    // 2026-12-20), compact and wide alike.
+    const screenText = screen.textContent ?? "";
+    expect(screenText).not.toContain("Scale");
+    expect(screenText).not.toContain("SCALE");
+    expect(screenText).not.toContain("%");
 
-    // The effective FTP line and the MODE block sit under the steppers.
+    // The effective FTP line and the MODE block sit under the FTP control.
     const check = screen.querySelector(".sb-screen-pre-ride-check__wide-check");
     expect(check?.querySelector(".sb-screen-pre-ride-check__effective-ftp")?.textContent).toBe(
       "effective FTP 225 W"
@@ -806,26 +837,27 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     };
     const { screen } = await renderWide(fixtureDto(), transport);
 
-    click(stepperButton(wideStepper(screen, "ftp"), "plus"));
+    click(ftpStep(screen, 5));
     await flush();
 
     expect(calls).toEqual([{ command: "save_settings", args: { patch: { ftpW: 230 } } }]);
     expect(screen.dto?.ftpW).toBe(230);
     expect(screen.pendingFtp).toBeNull();
-    expect(stepperValue(wideStepper(screen, "ftp"))).toBe("230");
+    expect(ftpValue(screen)).toBe("230");
     expect(screen.querySelector(".sb-screen-pre-ride-check__effective-ftp")?.textContent).toBe(
       "effective FTP 230 W"
     );
-    expect(stepperText(wideStepper(screen, "ftp"), "sb-stepper__label")).toBe("FTP");
+    expect(ftpText(screen, "sb-screen-pre-ride-check__ftp-label")).toBe("FTP");
 
     // The default label follows the answer's ftpIsDefault (WKT-16).
     response = withDto({ ftpW: 200, effectiveFtpW: 200, ftpIsDefault: true });
-    click(stepperButton(wideStepper(screen, "ftp"), "minus"));
+    click(ftpStep(screen, -5));
     await flush();
 
     expect(calls).toHaveLength(2);
-    expect(stepperValue(wideStepper(screen, "ftp"))).toBe("200");
-    expect(stepperText(wideStepper(screen, "ftp"), "sb-stepper__label")).toBe(
+    expect(calls[1]?.args).toEqual({ patch: { ftpW: 225 } });
+    expect(ftpValue(screen)).toBe("200");
+    expect(ftpText(screen, "sb-screen-pre-ride-check__ftp-label")).toBe(
       "FTP · defaults to 200 W"
     );
     expect(screen.querySelector(".sb-screen-pre-ride-check__effective-ftp")?.textContent).toBe(
@@ -833,44 +865,165 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     );
   });
 
-  it("bounds the start-scale stepper at 50–200 % and disables the control at the bound", async () => {
+  it("gives each of the four buttons its own delta with exactly one save_settings per click", async () => {
     const calls: SaveCall[] = [];
     const transport: Transport = (command, args) => {
       calls.push({ command, args });
       if (command === "save_settings") {
+        const patch = (args as { patch?: { ftpW?: number } } | undefined)?.patch;
+        const value = patch?.ftpW ?? 225;
         return Promise.resolve(
-          withDto({ startScalePercent: 101, effectiveFtpW: 227 })
+          withDto({ ftpW: value, effectiveFtpW: value, ftpIsDefault: false })
         );
       }
       return createFixtureTransport("default")(command, args);
     };
+    const { screen } = await renderWide(fixtureDto(), transport);
 
-    const atMin = await renderWide(withDto({ startScalePercent: 50, effectiveFtpW: 113 }), transport);
-    expect(stepperButton(wideStepper(atMin.screen, "scale"), "minus").disabled).toBe(true);
-    expect(stepperButton(wideStepper(atMin.screen, "scale"), "plus").disabled).toBe(false);
-    expect(wideStepper(atMin.screen, "scale").getAttribute("data-state")).toBe("at bound");
-    // A press on the disabled bound emits nothing.
-    click(stepperButton(wideStepper(atMin.screen, "scale"), "minus"));
+    const steps: Array<readonly [number, number]> = [
+      [1, 226],
+      [5, 231],
+      [-1, 230],
+      [-5, 225]
+    ];
+    for (const [delta, expected] of steps) {
+      const before = calls.length;
+      click(ftpStep(screen, delta));
+      await flush();
+      expect(calls).toHaveLength(before + 1);
+      expect(ftpValue(screen)).toBe(String(expected));
+    }
+    expect(calls.map((call) => call.args)).toEqual([
+      { patch: { ftpW: 226 } },
+      { patch: { ftpW: 231 } },
+      { patch: { ftpW: 230 } },
+      { patch: { ftpW: 225 } }
+    ]);
+  });
+
+  it("disables the step buttons at the 150 W and 300 W bounds and emits nothing there", async () => {
+    const calls: SaveCall[] = [];
+    const transport: Transport = (command, args) => {
+      calls.push({ command, args });
+      if (command === "save_settings") {
+        const patch = (args as { patch?: { ftpW?: number } } | undefined)?.patch;
+        const value = patch?.ftpW ?? 150;
+        return Promise.resolve(withDto({ ftpW: value, effectiveFtpW: value, ftpIsDefault: false }));
+      }
+      return createFixtureTransport("default")(command, args);
+    };
+
+    const atMin = await renderWide(withDto({ ftpW: 150, effectiveFtpW: 150 }), transport);
+    expect(ftpSteps(atMin.screen).map((button) => button.disabled)).toEqual([
+      true,
+      true,
+      false,
+      false
+    ]);
+    // A press on a disabled button emits nothing (WKT-08).
+    click(ftpStep(atMin.screen, -5));
+    click(ftpStep(atMin.screen, -1));
+    await flush();
+    expect(calls).toEqual([]);
+    // A stray action that would clamp to the same value is dropped too.
+    atMin.screen
+      .querySelector(".sb-screen-pre-ride-check__wide-check")
+      ?.dispatchEvent(
+        new CustomEvent("sb-action", {
+          detail: { name: PRE_RIDE_ACTIONS.ftpDecrease, delta: -1 },
+          bubbles: true
+        })
+      );
     await flush();
     expect(calls).toEqual([]);
     atMin.screen.remove();
 
-    const atMax = await renderWide(withDto({ startScalePercent: 200, effectiveFtpW: 450 }), transport);
-    expect(stepperButton(wideStepper(atMax.screen, "scale"), "plus").disabled).toBe(true);
-    expect(stepperButton(wideStepper(atMax.screen, "scale"), "minus").disabled).toBe(false);
-    expect(stepperText(wideStepper(atMax.screen, "scale"), "sb-stepper__bounds")).toBe(
-      "50 – 200 %"
-    );
+    const atMax = await renderWide(withDto({ ftpW: 300, effectiveFtpW: 300 }), transport);
+    expect(ftpSteps(atMax.screen).map((button) => button.disabled)).toEqual([
+      false,
+      false,
+      true,
+      true
+    ]);
+    click(ftpStep(atMax.screen, 1));
+    click(ftpStep(atMax.screen, 5));
+    await flush();
+    expect(calls).toEqual([]);
     atMax.screen.remove();
 
-    const middle = await renderWide(withDto({ startScalePercent: 100, effectiveFtpW: 225 }), transport);
-    click(stepperButton(wideStepper(middle.screen, "scale"), "plus"));
+    // One watt below the ceiling the plus buttons still step, clamped to 300.
+    const nearMax = await renderWide(withDto({ ftpW: 299, effectiveFtpW: 299 }), transport);
+    expect(ftpSteps(nearMax.screen).map((button) => button.disabled)).toEqual([
+      false,
+      false,
+      false,
+      false
+    ]);
+    click(ftpStep(nearMax.screen, 5));
     await flush();
-    expect(calls).toEqual([{ command: "save_settings", args: { patch: { startScalePercent: 101 } } }]);
-    expect(stepperValue(wideStepper(middle.screen, "scale"))).toBe("101");
-    expect(
-      middle.screen.querySelector(".sb-screen-pre-ride-check__effective-ftp")?.textContent
-    ).toBe("effective FTP 227 W");
+    expect(calls).toEqual([{ command: "save_settings", args: { patch: { ftpW: 300 } } }]);
+    expect(ftpValue(nearMax.screen)).toBe("300");
+  });
+
+  it("ignores non-button clicks, non-numeric deltas, missing deltas and the compact host", async () => {
+    const calls: SaveCall[] = [];
+    const transport: Transport = (command, args) => {
+      calls.push({ command, args });
+      return createFixtureTransport("default")(command, args);
+    };
+    const { screen } = await renderWide(fixtureDto(), transport);
+
+    // A click on the value slot (not a step button) emits nothing.
+    click(wideFtp(screen).querySelector(".sb-screen-pre-ride-check__ftp-value-slot"));
+    // A button whose data delta is not a number emits nothing.
+    const stray = document.createElement("button");
+    stray.setAttribute("data-ftp-delta", "far");
+    wideFtp(screen).querySelector(".sb-screen-pre-ride-check__ftp-controls")?.append(stray);
+    click(stray);
+    // An sb-action without a numeric delta is ignored.
+    wideFtp(screen).dispatchEvent(
+      new CustomEvent("sb-action", {
+        detail: { name: PRE_RIDE_ACTIONS.ftpIncrease },
+        bubbles: true
+      })
+    );
+    await flush();
+    expect(calls).toEqual([]);
+    screen.remove();
+
+    // A GO action on a screen without a DTO emits nothing.
+    const bare = document.createElement("sb-screen-pre-ride-check") as ScreenPreRideCheck;
+    const bareOwn: Array<Record<string, unknown>> = [];
+    bare.addEventListener("sb-action", (event) => {
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (event.target === bare && detail !== null && typeof detail === "object") {
+        bareOwn.push({ ...detail });
+      }
+    });
+    document.body.append(bare);
+    await flush();
+    bare
+      .querySelector(".sb-screen-pre-ride-check__body")
+      ?.dispatchEvent(
+        new CustomEvent("sb-action", { detail: { name: PRE_RIDE_ACTIONS.go }, bubbles: true })
+      );
+    await flush();
+    expect(bareOwn).toEqual([]);
+    bare.remove();
+
+    // The compact screen draws no FTP control: an FTP action changes nothing.
+    setTransport(transport);
+    const compact = await renderDto(fixtureDto());
+    compact
+      .querySelector(".sb-screen-pre-ride-check__body")
+      ?.dispatchEvent(
+        new CustomEvent("sb-action", {
+          detail: { name: PRE_RIDE_ACTIONS.ftpIncrease, delta: 1 },
+          bubbles: true
+        })
+      );
+    await flush();
+    expect(calls).toEqual([]);
   });
 
   it("discards a pending edit on cancel and ignores its late answer without another store write", async () => {
@@ -887,11 +1040,11 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     };
     const { screen } = await renderWide(fixtureDto(), transport);
 
-    click(stepperButton(wideStepper(screen, "ftp"), "plus"));
+    click(ftpStep(screen, 5));
     await flush();
     expect(calls).toHaveLength(1);
     expect(screen.pendingFtp).toBe(230);
-    expect(stepperValue(wideStepper(screen, "ftp"))).toBe("230");
+    expect(ftpValue(screen)).toBe("230");
 
     // The explicit cancel arrives as an sb-action from the screen's own DOM.
     const check = screen.querySelector(".sb-screen-pre-ride-check__wide-check");
@@ -904,7 +1057,7 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     await flush();
 
     expect(screen.pendingFtp).toBeNull();
-    expect(stepperValue(wideStepper(screen, "ftp"))).toBe("225");
+    expect(ftpValue(screen)).toBe("225");
     expect(screen.dto?.ftpW).toBe(225);
     // The cancel itself emits nothing to the store (no revert write).
     expect(calls).toHaveLength(1);
@@ -913,8 +1066,38 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     deferred.resolve?.(withDto({ ftpW: 230, effectiveFtpW: 230, ftpIsDefault: false }));
     await flush();
     expect(screen.dto?.ftpW).toBe(225);
-    expect(stepperValue(wideStepper(screen, "ftp"))).toBe("225");
+    expect(ftpValue(screen)).toBe("225");
     expect(calls).toHaveLength(1);
+  });
+
+  it("ignores a late failed answer of a superseded save", async () => {
+    const calls: SaveCall[] = [];
+    const failures: Array<(error: unknown) => void> = [];
+    const transport: Transport = (command, args) => {
+      calls.push({ command, args });
+      if (command === "save_settings") {
+        return new Promise<PreRideDto>((_resolve, reject) => {
+          failures.push(reject);
+        });
+      }
+      return createFixtureTransport("default")(command, args);
+    };
+    const { screen } = await renderWide(fixtureDto(), transport);
+
+    const plus = ftpStep(screen, 5);
+    click(plus);
+    await flush();
+    click(plus);
+    await flush();
+    expect(calls).toHaveLength(2);
+
+    // The first save fails after the second one took over: its error is
+    // dropped and the pending value stays.
+    failures[0]?.({ message: "first save refused", retryable: true });
+    await flush();
+    expect(screen.saveError).toBeNull();
+    expect(screen.pendingFtp).toBe(235);
+    expect(ftpValue(screen)).toBe("235");
   });
 
   it("falls back to the stored value and shows the error when the save is refused", async () => {
@@ -924,11 +1107,11 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
         : createFixtureTransport("default")(command);
     const { screen } = await renderWide(fixtureDto(), transport);
 
-    click(stepperButton(wideStepper(screen, "ftp"), "plus"));
+    click(ftpStep(screen, 5));
     await flush();
 
     expect(screen.pendingFtp).toBeNull();
-    expect(stepperValue(wideStepper(screen, "ftp"))).toBe("225");
+    expect(ftpValue(screen)).toBe("225");
     expect(screen.saveError).toEqual({ message: "store is read-only", retryable: true });
     const line = screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__save-error");
     expect(line?.hidden).toBe(false);
@@ -950,7 +1133,7 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     };
     const { screen } = await renderWide(fixtureDto(), transport);
 
-    const plus = stepperButton(wideStepper(screen, "ftp"), "plus");
+    const plus = ftpStep(screen, 5);
     click(plus);
     await flush();
     click(plus);
@@ -964,20 +1147,20 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     // The older answer arrives first and is dropped; the newer one lands.
     resolvers[0]?.(withDto({ ftpW: 230, effectiveFtpW: 230, ftpIsDefault: false }));
     await flush();
-    expect(stepperValue(wideStepper(screen, "ftp"))).toBe("235");
+    expect(ftpValue(screen)).toBe("235");
     expect(screen.pendingFtp).toBe(235);
 
     resolvers[1]?.(withDto({ ftpW: 235, effectiveFtpW: 235, ftpIsDefault: false }));
     await flush();
     expect(screen.pendingFtp).toBeNull();
     expect(screen.dto?.ftpW).toBe(235);
-    expect(stepperValue(wideStepper(screen, "ftp"))).toBe("235");
+    expect(ftpValue(screen)).toBe("235");
     expect(screen.querySelector(".sb-screen-pre-ride-check__effective-ftp")?.textContent).toBe(
       "effective FTP 235 W"
     );
   });
 
-  it("bounds the FTP stepper from the DTO's ftpMinW/ftpMaxW and disables the control at the bound", async () => {
+  it("bounds the four step buttons from the DTO's ftpMinW/ftpMaxW and disables the control at the bound", async () => {
     const calls: SaveCall[] = [];
     const transport: Transport = (command, args) => {
       calls.push({ command, args });
@@ -991,26 +1174,29 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
       withDto({ ftpW: 280, ftpMinW: 160, ftpMaxW: 280, effectiveFtpW: 280 }),
       transport
     );
-    const ftp = wideStepper(atMax.screen, "ftp");
-    expect(stepperText(ftp, "sb-stepper__bounds")).toBe("160 – 280 W");
-    expect(stepperButton(ftp, "plus").disabled).toBe(true);
-    expect(stepperButton(ftp, "minus").disabled).toBe(false);
-    click(stepperButton(ftp, "plus"));
+    expect(ftpText(atMax.screen, "sb-screen-pre-ride-check__ftp-bounds")).toBe("160 – 280 W");
+    expect(ftpSteps(atMax.screen).map((button) => button.disabled)).toEqual([
+      false,
+      false,
+      true,
+      true
+    ]);
+    click(ftpStep(atMax.screen, 1));
+    click(ftpStep(atMax.screen, 5));
     await flush();
     expect(calls).toEqual([]);
 
-    click(stepperButton(ftp, "minus"));
+    click(ftpStep(atMax.screen, -5));
     await flush();
     expect(calls).toEqual([{ command: "save_settings", args: { patch: { ftpW: 275 } } }]);
-    expect(stepperValue(wideStepper(atMax.screen, "ftp"))).toBe("275");
+    expect(ftpValue(atMax.screen)).toBe("275");
   });
 
   it("exports the wide helpers with the fitted FTP bounds and the header copy", () => {
     const fixture = fixtureDto();
     expect(fixture.ftpMinW).toBe(150);
     expect(fixture.ftpMaxW).toBe(300);
-    expect(FTP_STEP_W).toBe(5);
-    expect(SCALE_STEP_PERCENT).toBe(1);
+    expect(FTP_STEPS).toEqual([-5, -1, 1, 5]);
     expect(rangeLine(fixture.ftpMinW, fixture.ftpMaxW, "W")).toBe("150 – 300 W");
     expect(rangeLine(50, 200, "%")).toBe("50 – 200 %");
     expect(effectiveFtpLine({ effectiveFtpW: 337.5 })).toBe("effective FTP 338 W");

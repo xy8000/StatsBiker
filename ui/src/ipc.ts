@@ -323,14 +323,14 @@ export const noticeAction = (noticeId: string, action: NoticeActionWord) =>
 export const finishRide = () => invoke<SummaryDto>("finish_ride");
 
 /**
- * Write the athlete values the laptop check edits (UI-19, PLT-15: the laptop
+ * Write the athlete FTP the laptop check edits (UI-19, PLT-15: the laptop
  * check is the one edit surface, one stored value behind both clients) and
- * get the rebuilt pre-ride DTO back. A partial patch of the FTP in watts and
- * the stored start scale in percent (at least one value set), typed as the
- * generated `SaveSettingsDto` of BE-06 (`{ ftpW?: number; startScalePercent?:
- * number }`). The core recomputes `effectiveFtpW` and `ftpIsDefault` from the
- * stored values, so the screen re-renders from this answer and computes
- * nothing itself (ADR-0006).
+ * get the rebuilt pre-ride DTO back. A partial patch of the FTP in watts,
+ * typed as the generated `SaveSettingsDto` of BE-06 (`{ ftpW?: number }`);
+ * there is no start-scale field (operator rule 2026-12-20: every new ride
+ * starts at 100 % of the base FTP). The core recomputes `effectiveFtpW` and
+ * `ftpIsDefault` from the stored values, so the screen re-renders from this
+ * answer and computes nothing itself (ADR-0006).
  *
  * The Tauri command's parameter is named `patch` (BE-06's `save_settings`
  * takes `patch: SaveSettingsDto`), so the invoke payload is `{ patch }`, not

@@ -13,9 +13,10 @@
 //     re-renders from the `set_repeats` fixture and `Choose` routes to preRide;
 //   - the preRide route renders L02 Ready to ride on the same chrome: the
 //     header `Ready to ride` + `2 sensors ready · ERG`, the check column with
-//     the FTP and SCALE steppers (no MAX HR row), the plan panel and devices
-//     beside it, and a step through the `save_settings` fixture re-rendering
-//     the effective FTP from the answer;
+//     the four-button FTP control (−5 / −1 / +1 / +5, no SCALE control, no
+//     MAX HR row), the plan panel and devices beside it, and a step through
+//     the `save_settings` fixture re-rendering the effective FTP from the
+//     answer;
 //   - the three NFR-63 conditions hold (no overflow, no clipped text, no
 //     control under 44 px) at every wide width;
 //   - the workout route renders L03 Ride full screen (UI-20): the RideTopbar,
@@ -312,7 +313,7 @@ async function openPreRide(page: Page, width: number): Promise<void> {
   await expect(page.locator(".sb-screen-pre-ride-check__wide-ftp")).toBeVisible();
 }
 
-test("preRide at 1440 px renders L02 Ready to ride with the two editable steppers", async ({
+test("preRide at 1440 px renders L02 Ready to ride with the four-button FTP control", async ({
   page
 }) => {
   await openPreRide(page, 1440);
@@ -332,17 +333,26 @@ test("preRide at 1440 px renders L02 Ready to ride with the two editable stepper
   await expect(page.locator("sb-screen-pre-ride-check sb-button-primary")).toBeVisible();
   await expect(page.locator("sb-screen-pre-ride-check sb-button-primary")).toHaveText("GO");
 
-  // The two steppers (FTP, SCALE) — no MAX HR row in v0.1 (Q19 = a).
+  // The FTP control: four labelled step buttons (−5 / −1 / +1 / +5) around the
+  // value — no contract Stepper, no SCALE control (every new ride starts at
+  // 100 %, operator rule 2026-12-20) and no MAX HR row in v0.1 (Q19 = a).
   const ftp = page.locator(".sb-screen-pre-ride-check__wide-ftp");
-  const scale = page.locator(".sb-screen-pre-ride-check__wide-scale");
-  await expect(page.locator(".sb-screen-pre-ride-check__wide-check sb-stepper")).toHaveCount(2);
-  await expect(ftp.locator(".sb-stepper__label")).toHaveText("FTP");
-  await expect(ftp.locator(".sb-stepper__value")).toHaveText("225");
-  await expect(ftp.locator(".sb-stepper__bounds")).toHaveText("150 – 300 W");
-  await expect(scale.locator(".sb-stepper__label")).toHaveText("Scale");
-  await expect(scale.locator(".sb-stepper__value")).toHaveText("100");
-  await expect(scale.locator(".sb-stepper__bounds")).toHaveText("50 – 200 %");
-  await expect(page.locator("sb-screen-pre-ride-check")).not.toContainText("MAX HR");
+  const steps = page.locator(".sb-screen-pre-ride-check__ftp-step");
+  await expect(page.locator("sb-screen-pre-ride-check__wide-check sb-stepper")).toHaveCount(0);
+  await expect(steps).toHaveCount(4);
+  await expect(steps).toHaveText(["−5", "−1", "+1", "+5"]);
+  await expect(steps.nth(0)).toHaveAttribute("aria-label", "Decrease FTP by 5 W");
+  await expect(steps.nth(1)).toHaveAttribute("aria-label", "Decrease FTP by 1 W");
+  await expect(steps.nth(2)).toHaveAttribute("aria-label", "Increase FTP by 1 W");
+  await expect(steps.nth(3)).toHaveAttribute("aria-label", "Increase FTP by 5 W");
+  await expect(ftp.locator(".sb-screen-pre-ride-check__ftp-label")).toHaveText("FTP");
+  await expect(ftp.locator(".sb-screen-pre-ride-check__ftp-value")).toHaveText("225");
+  await expect(ftp.locator(".sb-screen-pre-ride-check__ftp-unit")).toHaveText("W");
+  await expect(ftp.locator(".sb-screen-pre-ride-check__ftp-bounds")).toHaveText("150 – 300 W");
+  const screenText = (await page.locator("sb-screen-pre-ride-check").innerText()).toUpperCase();
+  expect(screenText).not.toContain("SCALE");
+  expect(screenText).not.toContain("105");
+  expect(screenText).not.toContain("MAX HR");
 
   // The plan panel and the devices block sit beside the check column.
   const checkBox = await page.locator(".sb-screen-pre-ride-check__wide-check").boundingBox();
@@ -361,12 +371,11 @@ test("preRide at 1440 px renders L02 Ready to ride with the two editable stepper
   expect(await boxWidth(page, ".sb-screen-pre-ride-check__wide-layout")).toBe(1152);
 
   // A step writes through save_settings and the answer drives the readouts
-  // (the fixture answers with FTP 230 W, scale 105 %, effective FTP 242 W).
-  await ftp.locator(".sb-stepper__button-plus").click();
-  await expect(ftp.locator(".sb-stepper__value")).toHaveText("230");
-  await expect(scale.locator(".sb-stepper__value")).toHaveText("105");
+  // (the fixture answers with FTP 230 W at the always-100 % start scale).
+  await steps.nth(3).click();
+  await expect(ftp.locator(".sb-screen-pre-ride-check__ftp-value")).toHaveText("230");
   await expect(page.locator(".sb-screen-pre-ride-check__effective-ftp")).toHaveText(
-    "effective FTP 242 W"
+    "effective FTP 230 W"
   );
 
   // The mode control is the same segmented switch as UI-10 and updates the

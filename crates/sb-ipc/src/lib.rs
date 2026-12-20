@@ -475,13 +475,17 @@ pub struct PlanDto {
 
 /// The pre-ride check after `Choose` (tap 2, PLT-15): the plan plus its
 /// render-ready profile (WKT-03, WKT-04, WKT-06, WKT-10 — rebuilt by
-/// `set_repeats` with the adjusted repeat span), the FTP, the stored start
-/// scale `n0` and the effective FTP at Start, the control mode carried into
+/// `set_repeats` with the adjusted repeat span), the FTP, the start scale
+/// `n0` and the effective FTP at Start, the control mode carried into
 /// the ride (WKT-17), one device line per device (DEV-05, DEV-11) and the
 /// metrics no ready device supplies (§8.6 "3 + 1"). It is also the answer of
 /// `save_settings` (the rebuilt check after the stored values changed). No
 /// `maxHrBpm` in v0.1 (Q19 = a — it arrives with ANA-12 in v0.4) and no load
 /// figure (Q18 = a).
+///
+/// Since the operator rule of 2026-12-20 every new ride starts at 100 % of
+/// the base FTP: `startScalePercent` is always `100` and `effectiveFtpW` the
+/// base FTP (kept on the wire so old clients and fixtures still parse).
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase")]
@@ -509,26 +513,22 @@ pub struct PreRideDto {
     pub ftp_is_default: bool,
 }
 
-/// The request patch of `save_settings` (UI-19, PLT-15, WKT-16, WKT-19): the
-/// two athlete values the laptop L02 check's steppers edit, a partial write
-/// with at least one field set. `ftpW` is the base FTP in whole watts, bounded
-/// by the rebuilt [`PreRideDto`]'s `ftpMinW`/`ftpMaxW` (150–300 W, WKT-16).
-/// `startScalePercent` is the stored start scale as an integer percentage
-/// (100 = base FTP, 50–200, WKT-19) — the core stores it as the additive
-/// offset `n0 = startScalePercent - 100` (the settings port's `start_scale_n`,
-/// BE-01); the wire unit is percent because the check shows percent and the UI
-/// computes no value (ADR-0006). The command answers with the rebuilt
-/// [`PreRideDto`]: the core recomputes `effectiveFtpW` and `ftpIsDefault` from
-/// the stored values.
+/// The request patch of `save_settings` (UI-19, PLT-15, WKT-16): the one
+/// athlete value the laptop L02 check edits, a partial write with at least
+/// one field set. `ftpW` is the base FTP in whole watts, bounded by the
+/// rebuilt [`PreRideDto`]'s `ftpMinW`/`ftpMaxW` (150–300 W, WKT-16).
+///
+/// There is **no start-scale field** (operator rule 2026-12-20): every new
+/// ride starts at 100 % of the base FTP, so a persisted start scale is not a
+/// setting the wire may write. The command answers with the rebuilt
+/// [`PreRideDto`]: the core recomputes `effectiveFtpW` and `ftpIsDefault`
+/// from the stored values.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(rename_all = "camelCase", optional_fields)]
 pub struct SaveSettingsDto {
     /// The base FTP in whole watts; omitted leaves the stored value untouched.
     pub ftp_w: Option<u16>,
-    /// The stored start scale in integer percent (100 = base FTP); omitted
-    /// leaves the stored value untouched.
-    pub start_scale_percent: Option<u16>,
 }
 
 // --- Live readout: metrics, plan progress, notices and signals (RC-02) -----
