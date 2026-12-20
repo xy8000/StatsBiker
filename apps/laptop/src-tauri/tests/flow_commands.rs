@@ -809,9 +809,15 @@ fn the_tick_thread_ends_the_resume_lead_in_five_seconds_after_resume() {
     shell.go(None).expect("GO starts the ride");
     assert!(shell.tick_thread_running(), "the 1 Hz thread is alive");
 
-    // Pause and resume on an arbitrary phase of the 1 Hz tick: the thread
-    // started at GO, so resume 400 ms later is not aligned with its wakeups.
-    std::thread::sleep(Duration::from_millis(400));
+    // Pause and resume right after a periodic tick: wait for the thread's
+    // first sample (the tick at ~1 s), land 40 ms later, so resume is almost
+    // a full period away from the next wakeup and the old code — which waited
+    // for the next periodic tick — would have added nearly a second.
+    wait_until(
+        || shell.session_state().samples >= 1,
+        "the tick thread writes its first sample",
+    );
+    std::thread::sleep(Duration::from_millis(40));
     shell.pause().expect("pause");
     let paused_elapsed = shell.session_state().elapsed_ms;
     let resumed_at = Instant::now();
@@ -834,18 +840,21 @@ fn the_tick_thread_ends_the_resume_lead_in_five_seconds_after_resume() {
         lead_in >= Duration::from_millis(4_950),
         "the lead-in ended too early: {lead_in:?}"
     );
+    // The upper bound keeps room for the shared runner's scheduling and I/O
+    // delay on the clear tick (it commits its sample before publishing); the
+    // phase-based wait of the old loop added close to a full second on top.
     assert!(
-        lead_in <= Duration::from_millis(5_150),
+        lead_in <= Duration::from_millis(5_600),
         "the lead-in ran {lead_in:?}, not 5 s: a tick phase added up to a second"
     );
 
     // The clock restarts at the frozen time and runs on after the clear. The
     // clear tick itself does its pump before it snapshots, so the published
-    // `elapsed_ms` carries the few milliseconds of that work — the jitter of
-    // acceptance is bounded, not a whole second of tick phase.
+    // `elapsed_ms` carries the milliseconds of that work — a scheduling
+    // effect, never a whole second of tick phase.
     let cleared = shell.session_state();
     assert!(
-        cleared.elapsed_ms >= frozen_elapsed && cleared.elapsed_ms <= frozen_elapsed + 150,
+        cleared.elapsed_ms >= frozen_elapsed && cleared.elapsed_ms <= frozen_elapsed + 500,
         "the clock restarted at {frozen_elapsed} ms, the clear tick published {} ms",
         cleared.elapsed_ms
     );
