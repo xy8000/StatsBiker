@@ -635,7 +635,11 @@ describe("04 Workout screen — the control zone (UI-13)", () => {
     expect(screen.modeHint).toBeNull();
   });
 
-  it("keeps the standing core notice ahead of a refused-mode hint", async () => {
+  it("shows a refused-mode hint ahead of a standing core notice and hands the row back when dismissed", async () => {
+    // Operator report 2026-12-20, v0.1.8: a refused mode switch is a direct
+    // answer to the athlete's tap and must never be invisible behind a core
+    // notice — it takes the reserved status row while it stands; the core's
+    // notice (still counted by the badge) returns when the hint is dismissed.
     const stale = notice({
       id: "n-stale",
       title: "Stale · 18 s",
@@ -652,13 +656,28 @@ describe("04 Workout screen — the control zone (UI-13)", () => {
     await flush();
 
     const row = standingRowOf(screen);
-    expect(row?.label).toBe("Stale · 18 s");
-    expect(row?.action).toBe(WORKOUT_ACTIONS.reopen);
+    expect(row?.label).toBe(t("screens.workout.modeError.label"));
+    expect(row?.cause).toBe("Trainer not connected");
+    expect(row?.action).toBe(WORKOUT_ACTIONS.dismissModeHint);
 
-    // When the core condition resolves the local hint comes back.
-    screen.dto = withNotices([{ ...stale, state: "resolved", standing: false }], 2_250_000);
+    // Dismissing the hint gives the row back to the standing core notice.
+    click(row?.querySelector("button") ?? null);
+    await flush();
+    const back = standingRowOf(screen);
+    expect(back?.label).toBe("Stale · 18 s");
+    expect(back?.action).toBe(WORKOUT_ACTIONS.reopen);
+
+    // A core mode change clears a hint too: the notice is back without a tap.
+    screen.rejectMode({ message: "unsupported: no device connected", retryable: false });
     await flush();
     expect(standingRowOf(screen)?.label).toBe(t("screens.workout.modeError.label"));
+    screen.dto = {
+      ...withNotices([stale], 2_250_000),
+      controlMode: "sim",
+      enforcing: false
+    };
+    await flush();
+    expect(standingRowOf(screen)?.label).toBe("Stale · 18 s");
   });
 
   it("shows the target readout beside the stepper and the ScaleStepper on the ride's scale", async () => {
@@ -3147,10 +3166,66 @@ describe("04 Workout screen — fallback arms", () => {
     expect(pauseValue(screen)).toBe(t("common.notAvailable"));
   });
 
-  it("answers module-level exit and mode-reject requests with false when no screen is mounted", () => {
+  it("answers module-level exit, mode-reject and mode-confirm requests with false when no screen is mounted", async () => {
     Workout.unmount();
     expect(Workout.requestExit()).toBe(false);
     expect(Workout.rejectMode(null)).toBe(false);
+    expect(Workout.confirmMode()).toBe(false);
+  });
+
+  it("ends the optimistic mode override with confirmMode and ignores the active segment (v0.1.8)", async () => {
+    // Operator report 2026-12-20, v0.1.8: a mode request the shell could not
+    // run kept the override painted and the active segment swallowed every
+    // further tap. confirmMode ends the override once the shell's answer is
+    // in; a click on the already active segment sends nothing at all.
+    const screen = await renderDto(fixtureDto());
+    const mode = screen.querySelector("sb-segmented-control") as SegmentedControl;
+    const own = listenOwn(screen);
+
+    // The active segment is inert: no request, no override, no hint.
+    click(mode.querySelector('[data-option="erg"]'));
+    await flush();
+    expect(own).toEqual([]);
+    expect(screen.controlMode).toBe("erg");
+    expect(screen.modeHint).toBeNull();
+
+    // An idle segment is optimistic until the shell's answer arrives …
+    click(mode.querySelector('[data-option="sim"]'));
+    await flush();
+    expect(screen.controlMode).toBe("sim");
+    expect(mode.mode).toBe("sim");
+    expect(own).toEqual([{ name: WORKOUT_ACTIONS.mode, mode: "sim", controlMode: "sim" }]);
+
+    // … and confirmMode ends the override: the switch follows the DTO again.
+    screen.confirmMode();
+    await flush();
+    expect(screen.controlMode).toBe("erg");
+    expect(mode.mode).toBe("erg");
+    expect(screen.modeHint).toBeNull();
+
+    // Without an override it is a no-op (no wrong mode, no hint).
+    screen.confirmMode();
+    await flush();
+    expect(screen.controlMode).toBe("erg");
+    expect(screen.modeHint).toBeNull();
+
+    // The module-level helper reaches the mounted screen and reports it.
+    const root = document.createElement("div");
+    document.body.append(root);
+    Workout.mount(root, { route: "workout", navigate: vi.fn() });
+    Workout.update(fixtureDto());
+    await flush();
+    const mounted = root.querySelector("sb-screen-workout") as ScreenWorkout;
+    click(
+      mounted.querySelector('sb-segmented-control [data-option="sim"]') ?? null
+    );
+    await flush();
+    expect(mounted.controlMode).toBe("sim");
+    expect(Workout.confirmMode()).toBe(true);
+    await flush();
+    expect(mounted.controlMode).toBe("erg");
+    Workout.unmount();
+    root.remove();
   });
 
   it("ignores malformed and guard-only actions, and opens the guarded leave only once", async () => {

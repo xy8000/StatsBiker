@@ -3135,3 +3135,49 @@ tokens, layout gate; Settings FTP dialog 1440 + 1920: same centring and cell
 style, bound state dims `−5`/`−1` to text.disabled while the fill stays;
 phone dialog 390 one row centred, 320 wrapped with the field visible and the
 layout gate clean).
+
+## Bugfix v0.1.8: Moduswechsel SIM → ERG im Ride — kein stiller Ausfall mehr
+
+Operator report 2026-12-20 (voice message, 03:00, v0.1.8) on the laptop ride:
+*„In der Haupt-View angekommen kann ich zu SIM wechseln und dann nicht mehr
+zurück zu ERG. Der Button führt zu keinem Fehler, aber ich kann nicht drücken,
+ich weiß nicht warum, ich kriege überhaupt kein Feedback.“*
+
+Ursache (Zustandsbeweis, kein Core-Fehler — der Rust-Roundtrip ist im
+Service-Test `a_planned_ride_round_trips_erg_sim_erg_through_the_shell` und im
+erweiterten `a_free_ride_switches_to_erg_and_sets_its_manual_target_without_sim`
+belegt):
+
+| Stelle | Was passierte |
+|---|---|
+| `ui/src/app.ts` `runModeCommand` | `if (this.#commandBusy) return;` — ein Modus-Tap, der während eines anderen Kommandos kam (im Free Ride der Resistenz-Stepper, `set_resistance`), wurde **still** verworfen: kein `set_control_mode`, kein Fehler, kein Hinweis. |
+| `ui/src/screens/Workout.ts` `#modeOverride` | Der Tap setzte den Override optimistisch auf ERG; gelöscht wurde er nur, wenn der Poll einen **anderen** Core-Modus meldete (`dto`-Setter). Blieb der Core in SIM (Modus änderte sich nie), blieb der Override für immer stehen. |
+| `SegmentedControl.onClick` | Das aktive Segment emittiert nichts — der Schalter malte ERG aktiv, also schluckte jeder weitere Klick auf ERG jede Eingabe. Ergebnis: Anzeige ERG, Core SIM, kein Feedback. |
+
+| Piece | Change |
+|---|---|
+| `app.ts` — `#pendingMode` / `#endCommand()` | Ein Modus-Tap während `#commandBusy` wird gemerkt (zuletzt gewünschter Modus gewinnt) und im `finally` **jedes** Ride-Kommandos nachgereicht, sobald der Ride-Screen noch gemountet ist; ein Tap = ein Kommando (der Screen stoppt die Propagation des Segmented-Control-Events, `Workout.ts` `mode`-Zweig). `boot()` leert den Slot. |
+| `app.ts` — Antwort maßgeblich | Nach `SCREENS.workout.update(snapshot)` beendet `Workout.confirmMode()` den Override; nennt die Antwort einen anderen Modus als angefragt, läuft `Workout.rejectMode({ message: "", retryable: false })` — der Hinweis „Mode not changed / The switch was refused“ statt eines stillen No-ops. |
+| `Workout.ts` — Hinweis sichtbar | Der Modus-Hinweis nimmt die reservierte Status-Zeile (phone) bzw. den Rail (laptop) **solange er steht**, auch wenn eine Core-Notice steht (v0.1.8: „ich kriege überhaupt kein Feedback“); Schließen per Tap gibt die Zeile an die Core-Notice zurück, ebenso ein Core-Moduswechsel. Die Notice bleibt im Badge gezählt. |
+| `Workout.ts` — `confirmMode()` | Neu (Klasse + Modul-Export, wie `rejectMode`): beendet den optimistischen Override nach der Shell-Antwort; ohne Override ein No-op. |
+
+Kein Segment-Klick auf das bereits aktive Segment erzeugt einen Request
+(`SegmentedControl` früh-return; Tests in `Workout.test.ts` und
+`app-live.test.ts`).
+
+Recorded conflicts: die Priorität „stehende Core-Notice vor Modus-Hinweis“
+(Test `keeps the standing core notice ahead of a refused-mode hint`, v0.1.7)
+ist umgedreht — der Hinweis gewinnt, solange er steht, und gibt die Zeile beim
+Schließen zurück. Die Kern-/Service-Pfade waren korrekt und bleiben
+unverändert (nur Tests dort). Keine `docs/requirements.md`-Änderung (die
+Anforderung „kein stiller Ausfall“ / WKT-18 deckt das Verhalten bereits),
+`work-packages.csv` unverändert.
+
+Tests: `ui/src/app-live.test.ts` (Modus-Tap während laufendem `set_resistance`
+wird nachgereicht und der Core schaltet wirklich; verworfener Tap, wenn der
+Ride-Screen vorher verlassen wird; Antwort mit altem Modus wird als Hinweis
+benannt; aktives Segment ohne Request), `ui/src/screens/Workout.test.ts`
+(aktives Segment inert, `confirmMode()` beendet den Override, Hinweis schlägt
+stehende Notice und gibt zurück), `apps/laptop/src-tauri/tests/control_mode_service.rs`
+(geplanter ERG→SIM→ERG-Roundtrip und Free Ride SIM→ERG→SIM→ERG mit manuellem
+Ziel 250 W).

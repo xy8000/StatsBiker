@@ -277,6 +277,12 @@ export class SbAppShell extends SbElement {
   // One command of the BE-06 surface in flight at a time (UI-22): a second
   // tap on the same control neither duplicates the command nor races it.
   #commandBusy = false;
+  // The control mode the athlete asked for while a command was in flight
+  // (operator report 2026-12-20, v0.1.8: "SIM … dann nicht mehr zurück zu
+  // ERG … überhaupt kein Feedback"): a mode is a desired state, so a tap is
+  // never dropped silently — the newest request is kept and replayed as soon
+  // as the command in flight has ended (see `#endCommand`).
+  #pendingMode: GoControlMode | null = null;
   // Settings' back edge is where it was entered from (UI-24).
   #settingsOrigin: RouteName | null = null;
   // The free-ride step's back edge is where it was entered from (rideStart
@@ -425,6 +431,7 @@ export class SbAppShell extends SbElement {
     this.#error = null;
     this.#booted = false;
     this.#athleteName = "";
+    this.#pendingMode = null;
 
     if (!isRoute(this.#route)) {
       const error: ErrorDto = { message: `unknown route: ${this.#route}`, retryable: false };
@@ -776,7 +783,7 @@ export class SbAppShell extends SbElement {
     } catch (error: unknown) {
       if (token === this.#bootToken) this.#fail(token, toErrorDto(error));
     } finally {
-      this.#commandBusy = false;
+      this.#endCommand();
     }
   }
 
@@ -802,7 +809,7 @@ export class SbAppShell extends SbElement {
     } catch (error: unknown) {
       if (token === this.#bootToken) this.#fail(token, toErrorDto(error));
     } finally {
-      this.#commandBusy = false;
+      this.#endCommand();
     }
   }
 
@@ -828,7 +835,7 @@ export class SbAppShell extends SbElement {
     } catch (error: unknown) {
       if (token === this.#bootToken) this.#fail(token, toErrorDto(error));
     } finally {
-      this.#commandBusy = false;
+      this.#endCommand();
     }
   }
 
@@ -849,7 +856,7 @@ export class SbAppShell extends SbElement {
     } catch (error: unknown) {
       if (token === this.#bootToken) this.#fail(token, toErrorDto(error));
     } finally {
-      this.#commandBusy = false;
+      this.#endCommand();
     }
   }
 
@@ -870,7 +877,7 @@ export class SbAppShell extends SbElement {
     } catch (error: unknown) {
       if (token === this.#bootToken) this.#fail(token, toErrorDto(error));
     } finally {
-      this.#commandBusy = false;
+      this.#endCommand();
     }
   }
 
@@ -882,21 +889,49 @@ export class SbAppShell extends SbElement {
    * back to the DTO's mode and the screen names the cause in its reserved
    * notice box. A real write fault on a connected trainer is still shown as an
    * error there (danger tone) — never by unmounting the ride.
+   *
+   * A tap that lands while another command is still in flight is never
+   * dropped (operator report 2026-12-20, v0.1.8): the requested mode is kept
+   * and replayed by `#endCommand` when that command has ended — a mode is a
+   * desired state, so the newest request wins and the switch can never be
+   * left painting a mode the core never entered.
    */
-  private async runModeCommand(run: () => Promise<SessionStateDto>): Promise<void> {
-    if (this.#commandBusy) return;
+  private async runModeCommand(run: () => Promise<SessionStateDto>, mode: GoControlMode): Promise<void> {
+    if (this.#commandBusy) {
+      this.#pendingMode = mode;
+      return;
+    }
     const token = this.#bootToken;
     this.#commandBusy = true;
     try {
       const snapshot = await run();
       if (token !== this.#bootToken || this.#mounted !== "workout") return;
+      // The core's answer is authoritative: the optimistic override ends with
+      // it. An answer naming another mode than asked is shown as a refusal,
+      // never hidden behind a switch that moved without the core.
+      const answered = Workout.modeOf(snapshot);
       SCREENS.workout.update(snapshot);
+      if (answered === mode) Workout.confirmMode();
+      else Workout.rejectMode({ message: "", retryable: false });
     } catch (error: unknown) {
       if (token !== this.#bootToken) return;
       if (this.#mounted === "workout") Workout.rejectMode(toErrorDto(error));
     } finally {
-      this.#commandBusy = false;
+      this.#endCommand();
     }
+  }
+
+  /**
+   * Release the one-command slot and replay the mode the athlete asked for
+   * while it was taken (`#pendingMode`). The replay only runs while the ride
+   * screen is mounted: a request whose ride is gone has nothing to answer.
+   */
+  #endCommand(): void {
+    this.#commandBusy = false;
+    const pending = this.#pendingMode;
+    this.#pendingMode = null;
+    if (pending === null || this.#mounted !== "workout") return;
+    void this.runModeCommand(() => setControlMode(pending), pending);
   }
 
   /**
@@ -922,7 +957,7 @@ export class SbAppShell extends SbElement {
     } catch (error: unknown) {
       if (token === this.#bootToken) this.#fail(token, toErrorDto(error));
     } finally {
-      this.#commandBusy = false;
+      this.#endCommand();
     }
   }
 
@@ -1157,7 +1192,7 @@ export class SbAppShell extends SbElement {
         percent
       });
       if (command !== null) {
-        if (command.mode !== null) void this.runModeCommand(command.run);
+        if (command.mode !== null) void this.runModeCommand(command.run, command.mode);
         else void this.runRideCommand(command.run);
         return;
       }

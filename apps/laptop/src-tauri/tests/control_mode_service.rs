@@ -207,6 +207,62 @@ fn a_free_ride_switches_to_erg_and_sets_its_manual_target_without_sim() {
         "{}",
         refused.message
     );
+
+    // SIM → ERG again (operator report 2026-12-20, v0.1.8: the switch back to
+    // ERG must work in the running free ride): the manual target survives the
+    // round trip and is written / enforced again.
+    let erg_again = shell
+        .set_control_mode("erg")
+        .expect("the free ride switches back to ERG");
+    assert_eq!(erg_again.control_mode, "erg");
+    assert_eq!(erg_again.target_w, Some(250), "the manual target is kept");
+    assert_eq!(erg_again.written_target_w, Some(250));
+    assert!(erg_again.enforcing, "ERG enforces the manual target again");
+    let _ = shell.finish_ride();
+    shell.shutdown();
+}
+
+#[test]
+fn a_planned_ride_round_trips_erg_sim_erg_through_the_shell() {
+    // WKT-18 / §8.8 — the round trip the operator reported stuck in v0.1.8
+    // ("SIM … dann nicht mehr zurück zu ERG"): GO in ERG, switch to SIM, switch
+    // back to ERG with the plan's target re-written and enforced.
+    let (_dir, shell, clock) = world("planned-round-trip", controllable_trainer());
+    assert!(
+        shell.pair_trainer(50).expect("the trainer pairs").control,
+        "a controllable trainer holds the control channel"
+    );
+    shell
+        .choose_workout("starter-sweet-spot-3x20")
+        .expect("choose");
+    let running = shell.go(None).expect("GO starts the ERG ride");
+    assert_eq!(running.control_mode, "erg");
+    assert!(running.enforcing);
+    let target = running.target_w.expect("the plan's first target");
+
+    clock.advance_ms(5_000);
+    let sim = shell
+        .set_control_mode("sim")
+        .expect("the ride switches to SIM");
+    assert_eq!(sim.control_mode, "sim");
+    assert!(!sim.enforcing, "SIM enforces nothing");
+    assert_eq!(sim.setpoint, "idle");
+    assert_eq!(sim.written_target_w, None);
+    assert_eq!(sim.target_w, Some(target), "the target stays the reference");
+
+    clock.advance_ms(3_000);
+    let erg = shell
+        .set_control_mode("erg")
+        .expect("the ride switches back to ERG");
+    assert_eq!(erg.control_mode, "erg");
+    assert!(erg.enforcing, "ERG enforces the plan's target again");
+    assert_eq!(erg.target_w, Some(target));
+    assert_eq!(erg.written_target_w, Some(target));
+    assert_eq!(
+        shell.session_state().control_mode,
+        "erg",
+        "the published snapshot follows the switch"
+    );
     let _ = shell.finish_ride();
     shell.shutdown();
 }
