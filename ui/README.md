@@ -2446,3 +2446,32 @@ block), `src/fixtures/transport.test.ts` (`next_block` advances the snapshot),
 `src/ride/WorkoutProfile.test.ts` (bar has no stroke), `tests/border-fill-css.test.ts`
 (border-as-fill contract for every box container), `tests/wide-ride-css.test.ts`
 (playhead token, two-theme zone fills) and `src/components/OverviewStrip.test.ts`.
+
+## Bugfix v0.1.6: live ride view switch, no chart labels, forward 10-minute window, footer scale
+
+Operator bug report 2026-12-20 (v0.1.5) against the wide L03 Ride.
+
+| Item | Change |
+|---|---|
+| 1. View switch: `10 min` / whole workout | The whole-workout option reads **`Full workout`** (new catalogue strings `screens.workout.wide.window10` / `windowWhole`), never the workout's duration (`90 min` read like a second window length). The `<sb-ride-graph>` click handler no longer compares the pressed option with its own `#mode` copy before emitting `sb-action { name: "window", mode }` — the screen owns the mode, and the duplicated guard could swallow a press whenever the element's copy had been forced (`whole` for a workout inside the rolling window), so the switch looked dead. |
+| 2. Two labels gone | The `LIVE RIDE GRAPH` overline and the duration line at the top right (`10 MIN · 27:30 – 37:30` / `WHOLE RIDE · 00:00 – 50:00`) are removed: the screen passes `label: ""` and `meta: ""` to the contract `ChartPanel` (both hidden), and `liveGraphSpanText` plus its four `span*` strings are gone. `chartLabel` stays as the plot's `aria-label`. |
+| 3. 10-minute view shows the coming minutes | `liveGraphRange("10min")` is now `{ minS: elapsedS, maxS: elapsedS + min(10 min, workout) }`: "now" sits at the left edge (the playhead at 0 %), the next ten minutes of the zone-filled plan run to the right. The window is not clamped at the plan end, so the last minutes of a ride keep a stable scale; the x axis falls back to the six even splits (`37:30 … 47:30`). |
+| 4. Scale control in the footer | The `ScaleStepper` (WKT-29) moved from the `RideTopbar`'s top-right slot into the wide bottom bar, directly beside the one ERG|SIM switch: footer order `sb-bottom-bar-two-action` → `sb-scale-stepper` → `sb-segmented-control`. The one stepper element travels between the compact band and the wide footer (`ensureChildren` on both layout paths), so no second stepper exists; a free ride keeps no scale control anywhere. `RideTopbar` keeps its contract slot and the screen passes `scaleHidden: true`. |
+
+**Recorded departures**: WKT-29 and the L03 master place the laptop scale
+control inside the `ride-topbar` (`1226, 4`) — the operator's v0.1.6 report
+moves it to the footer beside the mode switch, so the contract slot is hidden
+on this screen. The 10-minute window no longer ends at the newest sample
+(LIVE-02 / live-02-window.md's rolling window); the operator asked for the
+coming ten minutes instead. The ChartPanel overline and meta are hidden on the
+live chart (the contract component keeps both props).
+
+Tests: `src/ride/RideGraph.test.ts` (forward range at 0:00 / 2:00 / 37:30 /
+past the plan end, the `10 min` | `Full workout` options, the playhead at 0 %
+in the window, every switch press emitting its action), `src/screens/Workout.test.ts`
+(topbar scale hidden + footer order and value, hidden panel label/meta, the
+switch toggling both ways with the playhead 75 % → 0 % → 75 %, free ride
+without a stepper, the empty-screen → free-ride poll keeping the bar
+identity), `tests/wide-ride-css.test.ts` (the footer stepper's flex rule) and
+`e2e/wide.spec.ts` (L03 at 1440 px: hidden labels, footer order, both labels,
+the switch and the 0 %/75 % playhead).

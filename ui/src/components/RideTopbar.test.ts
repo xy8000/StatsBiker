@@ -104,6 +104,58 @@ describe("RideTopbar rendering", () => {
     el.name = "";
     await flush();
     expect(el.querySelector<HTMLElement>(".sb-ride-topbar__name")?.hidden).toBe(true);
+    // A null label and a null name read as the empty string, never "null".
+    el.name = null as unknown as string;
+    el.exitLabel = null as unknown as string;
+    await flush();
+    expect(el.querySelector(".sb-ride-topbar__exit")?.getAttribute("aria-label")).toBe("");
+  });
+
+  it("guards the scale props: unknown numbers, empty action names and the default exit action", async () => {
+    const el = create({ scale: "abc", scaleCanDecrease: false, scaleCanIncrease: true });
+    await flush();
+    // A non-numeric scale keeps the default; the bound flags reflect as words.
+    expect(el.scale).toBe(100);
+    expect(el.querySelector(".sb-scale-stepper__value")?.textContent).toBe("100");
+    expect(el.getAttribute("scale-can-decrease")).toBe("false");
+    expect(el.getAttribute("scale-can-increase")).toBe("true");
+    expect(el.querySelector<HTMLButtonElement>(".sb-scale-stepper__button-minus")?.disabled).toBe(
+      true
+    );
+    expect(el.querySelector<HTMLButtonElement>(".sb-scale-stepper__button-plus")?.disabled).toBe(
+      false
+    );
+
+    // null keeps the current value; a string number is accepted once.
+    el.scale = null as unknown as number;
+    el.scale = "90";
+    el.scale = 90;
+    await flush();
+    expect(el.scale).toBe(90);
+    expect(el.getAttribute("scale")).toBe("90");
+
+    // The two action names are optional: "" removes the reflected attribute.
+    el.scaleDecreaseName = "scaleDown";
+    el.scaleIncreaseName = "scaleUp";
+    expect(el.getAttribute("scale-decrease-name")).toBe("scaleDown");
+    expect(el.getAttribute("scale-increase-name")).toBe("scaleUp");
+    el.scaleDecreaseName = "";
+    el.scaleIncreaseName = "   ";
+    expect(el.hasAttribute("scale-decrease-name")).toBe(false);
+    expect(el.hasAttribute("scale-increase-name")).toBe(false);
+
+    // An empty exit name falls back to the default `exit` action.
+    el.exitName = "leaveRide";
+    expect(el.getAttribute("exit-name")).toBe("leaveRide");
+    el.exitName = "";
+    await flush();
+    expect(el.hasAttribute("exit-name")).toBe(false);
+    const actions: Array<Record<string, unknown>> = [];
+    el.addEventListener("sb-action", (event) => {
+      actions.push({ ...(event as CustomEvent<Record<string, unknown>>).detail });
+    });
+    click(el.querySelector(".sb-ride-topbar__exit"));
+    expect(actions).toEqual([{ name: "exit" }]);
   });
 });
 

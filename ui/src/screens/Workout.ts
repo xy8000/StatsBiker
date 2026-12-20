@@ -101,21 +101,27 @@
 // ScreenContext.wide — the same screen module, the same DTO and the same
 // actions, never a second screen logic):
 //   - the full-screen `RideTopbar` (no nav rail, no ScreenHeader — style-guide
-//     §19 / laptop-screens.md L03): exit glyph, workout name, nested
-//     ScaleStepper (hidden on a free ride, WKT-29);
+//     §19 / laptop-screens.md L03): exit glyph and workout name. The nested
+//     ScaleStepper the topbar's contract carries is hidden here — the v0.1.6
+//     operator report moved the scale control (WKT-29) out of the top right
+//     into the footer (recorded conflict with WKT-29's `ride-topbar` slot);
 //   - the stats column (360): contract `StatPower` (64/700 power, delta vs
 //     target · effective FTP), `StatTarget` (label `TARGET · Z3 · ENFORCED IN
 //     ERG` / `20 % HOLD`, 32/600 value, zone chip), `StatTrio` (HR · CADENCE ·
 //     INTERVAL LEFT — cadence as a number, LIVE-10), `CurrentBlock`;
 //   - the chart column (984): the contract `ChartPanel` (Wide) wrapping the
-//     live `<sb-ride-graph>` (LIVE-02 two axes, LIVE-03 zone-filled plan,
-//     10-minute rolling window | whole ride) with the **reserved notice rail**
+//     live `<sb-ride-graph>` (LIVE-02 two axes, LIVE-03 zone-filled plan, the
+//     coming 10 minutes | the full workout) with the **reserved notice rail**
 //     as the chart's 56 px top band filled with `Notice` rows — no dialog on
 //     the laptop (NTC-02), the band always present (NFR-27) — then the
-//     `OverviewStrip` under the chart;
-//   - the bottom bar: the one ERG|SIM SegmentedControl (style-guide §20 rule
-//     2: the mode switch appears exactly once — in the wide block it sits in
-//     the bar) beside the two-slot bar Next | Pause;
+//     `OverviewStrip` under the chart. The panel's overline (`LIVE RIDE GRAPH`)
+//     and its duration line (`10 MIN · 27:30 – 37:30`) are gone (operator
+//     report 2026-12-20): the screen passes an empty label and meta;
+//   - the bottom bar (the footer): the two-slot bar Next | Pause, the
+//     ScaleStepper (hidden on a free ride, WKT-29) and the one ERG|SIM
+//     SegmentedControl (style-guide §20 rule 2: the mode switch appears
+//     exactly once — in the wide block it sits in the bar) at the right end,
+//     scale control beside the mode switch (operator report 2026-12-20);
 //   - the wide paused state: the same DSN-14 card (DialogForm 406 wide,
 //     centred) over the frozen wide screen;
 //   - the free ride: no target, no current block, no chart (WKT-26: no graph
@@ -192,7 +198,6 @@ import { tones } from "../lib/tone";
 import { Gauge } from "../ride/Gauge";
 import {
   RideGraph,
-  liveGraphSpanText,
   planSegments,
   type GraphWindowMode,
   type PlanSegment,
@@ -1094,8 +1099,10 @@ export class ScreenWorkout extends SbElement {
       );
     }
 
-    // The control band: the ScaleStepper and the target readout (WKT-29) —
-    // detached on a free ride.
+    // The control band: the ScaleStepper and the target readout (WKT-29) — the
+    // band belongs to the compact 04 screen and is detached on a free ride; in
+    // the wide composition the same stepper element sits in the footer, the
+    // target lives in the `StatTarget` cell.
     if (!freeRide) {
       parts.scale.applyProps({
         value: dto?.scalePercent ?? 100,
@@ -1172,12 +1179,9 @@ export class ScreenWorkout extends SbElement {
       name,
       exitLabel: t("components.rideTopbar.exit"),
       exitName: WORKOUT_ACTIONS.exit,
-      scale: dto?.scalePercent ?? 100,
-      scaleCanDecrease: dto === null ? null : dto.canScaleDown,
-      scaleCanIncrease: dto === null ? null : dto.canScaleUp,
-      scaleDecreaseName: WORKOUT_ACTIONS.scaleDown,
-      scaleIncreaseName: WORKOUT_ACTIONS.scaleUp,
-      scaleHidden: freeRide
+      // The scale control lives in the footer since v0.1.6 (operator report
+      // 2026-12-20): the topbar keeps its contract slot, the screen hides it.
+      scaleHidden: true
     });
 
     // Stats column: StatPower (64/700 + the LIVE-03 delta line). The delta is
@@ -1293,14 +1297,13 @@ export class ScreenWorkout extends SbElement {
       });
       wide.panel.applyProps({
         bp: "wide",
-        label: t("screens.workout.wide.chartLabel"),
-        meta: liveGraphSpanText({
-          mode: this.#graphWindow,
-          elapsedMs: clock.elapsedMs,
-          totalMs: clock.totalMs
-        }),
-        // The `Power (W)` caption above the plot is gone (operator report
-        // 2026-12-19); the vertical axis titles of the plot stay.
+        // The `LIVE RIDE GRAPH` overline and the duration line in the top right
+        // (`10 MIN · 27:30 – 37:30` / `WHOLE RIDE · 00:00 – 50:00`) are gone
+        // (operator report 2026-12-20): "" hides both in the contract panel;
+        // the `Power (W)` caption above the plot is gone since 2026-12-19 and
+        // the vertical axis titles of the plot stay.
+        label: "",
+        meta: "",
         axisUnit: ""
       });
       wide.overview.blocks = (live?.overview ?? []).map((block) => ({
@@ -1414,6 +1417,9 @@ export class ScreenWorkout extends SbElement {
       this.applyWideLayout(parts, freeRide);
       return;
     }
+    // Coming back from the wide footer the stepper returns to the band: the
+    // one element travels between the two slots (no second stepper).
+    ensureChildren(parts.band, [parts.scale, parts.target]);
     const children: HTMLElement[] = [parts.top, parts.gaugeRegion];
     if (!freeRide) children.push(parts.bar);
     children.push(parts.stats);
@@ -1427,11 +1433,12 @@ export class ScreenWorkout extends SbElement {
 
   /**
    * The wide L03 Ride composition (UI-20): the full-screen topbar, the body
-   * grid (stats column 360 | chart column 984), the bottom bar (mode switch +
-   * Next | Pause) and the DSN-14 scrim. The phone-only parts (ride header,
-   * gauge, badge, band, notice dialog) are never attached; the reserved rail
-   * takes the place of the notice dialog (NTC-02). The elements handed to the
-   * shared rail/panel slots are appended once — render() never clears them.
+   * grid (stats column 360 | chart column 984), the bottom bar (Next | Pause,
+   * the ScaleStepper and the one mode switch at the right) and the DSN-14
+   * scrim. The phone-only parts (ride header, gauge, badge, band, notice
+   * dialog) are never attached; the reserved rail takes the place of the
+   * notice dialog (NTC-02). The elements handed to the shared rail/panel slots
+   * are appended once — render() never clears them.
    */
   private applyWideLayout(parts: WorkoutParts, freeRide: boolean): void {
     const wide = this.ensureWideParts();
@@ -1448,7 +1455,14 @@ export class ScreenWorkout extends SbElement {
     }
     ensureChildren(wide.chart, freeRide ? [wide.freePanel] : [wide.panel, wide.overview]);
 
-    ensureChildren(wide.bar, [parts.actions, parts.mode]);
+    // The footer: Next | Pause at the left, the ScaleStepper beside the one
+    // ERG|SIM switch at the right (operator report 2026-12-20: the scale
+    // control moves out of the topbar into the footer). A free ride has no
+    // scale control (WKT-29).
+    ensureChildren(
+      wide.bar,
+      freeRide ? [parts.actions, parts.mode] : [parts.actions, parts.scale, parts.mode]
+    );
     ensureChildren(wide.body, [wide.stats, wide.chart]);
     this.replaceChildren(wide.topbar, wide.body, wide.bar, parts.scrim);
   }
