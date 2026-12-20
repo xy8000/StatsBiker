@@ -383,10 +383,17 @@ export const strings = {
     // Ride start (v0.1.6): the entry behind the Ride nav item (rail and phone
     // tab bar) when no ride is active. Two options: `Choose workout` opens the
     // library (choose) and `Free ride` starts the free ride like Home does.
+    // v0.1.7 design pass (operator report 2026-12-20: "wo befinde ich mich")
+    // adds the subtitle and the two choice cards' title + caption copy.
     rideStart: {
       title: "Ride",
+      subtitle: "Choose a workout or ride freely.",
       chooseWorkout: "Choose workout",
-      freeRide: "Free ride"
+      freeRide: "Free ride",
+      workoutTitle: "Workout",
+      workoutCaption: "Pick a workout from your library; the pre-ride check comes next.",
+      freeRideTitle: "Free ride",
+      freeRideCaption: "Ride without a plan — SIM mode with manual resistance."
     },
     // The free-ride start step (v0.1.6 operator report 2026-12-20): a Free
     // ride no longer starts on the click; it opens this step with one `Start`

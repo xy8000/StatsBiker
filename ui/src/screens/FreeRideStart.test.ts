@@ -6,9 +6,9 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { t } from "../copy/strings";
+import { LEAD_IN_COMPLETE, LEAD_IN_TICK_MS } from "../lib/leadInCountdown";
 import {
   FREE_RIDE_COUNTDOWN_SECONDS,
-  FREE_RIDE_COUNTDOWN_TICK_MS,
   FREE_RIDE_START_ACTIONS,
   ScreenFreeRideStart
 } from "./FreeRideStart";
@@ -55,10 +55,10 @@ const startButton = (screen: ScreenFreeRideStart): Element | null =>
   screen.querySelector(".sb-screen-free-ride-start__actions > sb-button-primary");
 
 const figure = (screen: ScreenFreeRideStart): string | null | undefined =>
-  screen.querySelector(".sb-screen-free-ride-start__countdown-figure")?.textContent;
+  screen.querySelector(".sb-lead-in-countdown__figure")?.textContent;
 
 const litSegments = (screen: ScreenFreeRideStart): string[] =>
-  [...screen.querySelectorAll(".sb-screen-free-ride-start__lead-in-segment")].map(
+  [...screen.querySelectorAll(".sb-lead-in-countdown__segment")].map(
     (segment) => segment.getAttribute("data-lit") ?? ""
   );
 
@@ -178,7 +178,7 @@ describe("free-ride start step (v0.1.6)", () => {
 
     click(startButton(screen));
     await flush();
-    await vi.advanceTimersByTimeAsync(FREE_RIDE_COUNTDOWN_TICK_MS);
+    await vi.advanceTimersByTimeAsync(LEAD_IN_TICK_MS);
     // A synthetic second start action (a disabled Start emits nothing itself).
     startButton(screen)?.dispatchEvent(
       new CustomEvent("sb-action", {
@@ -238,6 +238,40 @@ describe("free-ride start step (v0.1.6)", () => {
     click(startButton(screen));
     await flush();
     expect(screen.state).toBe("counting");
+  });
+
+  it("mounts the shared <sb-lead-in-countdown> in self-running surface mode", async () => {
+    const { screen } = mountFreeRideStart();
+    await flush();
+
+    const countdown = screen.querySelector("sb-lead-in-countdown");
+    expect(countdown).not.toBeNull();
+    expect(countdown?.classList.contains("sb-screen-free-ride-start__countdown")).toBe(true);
+    expect(countdown?.hasAttribute("self-running")).toBe(true);
+    expect(countdown?.hasAttribute("surface")).toBe(true);
+    expect(countdown?.getAttribute("caption")).toBe(t("screens.freeRideStart.startingIn"));
+    expect(countdown?.getAttribute("seconds")).toBe(String(FREE_RIDE_COUNTDOWN_SECONDS));
+    expect(countdown?.querySelectorAll(".sb-lead-in-countdown__segment")).toHaveLength(5);
+  });
+
+  it("ignores a repeated completion event: one countdown, one launch", async () => {
+    vi.useFakeTimers();
+    const { screen, own } = mountFreeRideStart();
+    await flush();
+
+    click(startButton(screen));
+    await flush();
+    await vi.advanceTimersByTimeAsync(5000);
+    await flush();
+    expect(own).toHaveLength(1);
+
+    // A synthetic repeat of the completion event is ignored once launching.
+    screen
+      .querySelector("sb-lead-in-countdown")
+      ?.dispatchEvent(new CustomEvent(LEAD_IN_COMPLETE, { bubbles: true }));
+    await flush();
+    expect(own).toHaveLength(1);
+    expect(screen.state).toBe("launching");
   });
 
   it("ignores its own re-emit, malformed details and unknown action names", async () => {

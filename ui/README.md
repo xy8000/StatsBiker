@@ -2885,3 +2885,48 @@ core mode change; standing core notice precedence; wide rail hint + dismiss),
 remembered, SIM → ERG rejected with DEV-05) and `ui/e2e/mode-switch.spec.ts`
 (phone 390 and laptop 1440 over `?fixture=no-device`: ERG → SIM works, SIM → ERG
 shows the hint without crash or dialog, tap dismisses, layout gate passes).
+
+## Bugfix v0.1.7: Ride-Start design pass and the one shared 5 s lead-in countdown
+
+Operator report 2026-12-20 (v0.1.7): *"Wo befinde ich mich auf der Ride-Seite,
+und dann kann ich Workout oder Freeride waehlen — das sieht fuer mich ein
+bisschen unpassend aus."*, *"die normalen 5 Sekunden Countdown sollten hier
+einfach wieder verwendet werden"* and *"Hoer auf, Komponenten doppelt zu
+entwickeln."*
+
+| Piece | Change |
+|---|---|
+| Shared `LeadInCountdown` | `ui/src/lib/leadInCountdown.ts/.css` (`<sb-lead-in-countdown>`, a non-contract shared module beside `ftpStepper` / `tabBar` / `menu` — the component-coverage gate admits only Penpot contract codeNames under `ui/src/components/`, and the contract is frozen while Penpot is off). One DSN-14 anatomy: 12/600 uppercase caption, 44/600 figure (`line-height: 1.0909`, style-guide §3's 48 px box), optional 13/400 context line, five-segment track (4 px pills, `--color-accent-brand` lit). Two modes: **controlled** (`caption` / `figure` / `context` / `seconds`; `0` hides the track — the 04 Workout paused/resuming card, DTO-driven, no timer) and **self-running** (`self-running`; `start()` counts `seconds` 5 … 1 on a 100 ms interval, emits `sb-lead-in-complete` once at the exact ms mark, `stop()` / `disconnectedCallback` abort and reset). `segments` (default 5) and `surface` (the DSN-14 card surface for the free-ride step) are props; `leadInLit(seconds, segments?)` is the one segment helper. |
+| `screens/Workout.ts/.css` | The paused / resuming card's own caption / figure / context / lead-in markup and CSS are gone; the dialog body slot carries `<sb-lead-in-countdown>` (caption `ELAPSED`, the frozen figure, `pauseContext(dto)`, `seconds = resuming ? resumeSeconds(live) : 0`). `leadInLit` and `LEAD_IN_SEGMENTS` moved to the shared module; the `Resuming in n` disabled primary slot stays the dialog's own label. |
+| `screens/FreeRideStart.ts/.css` | The screen's private 100 ms timer, own markup and CSS classes are gone; it mounts `<sb-lead-in-countdown self-running surface>` with caption `Starting in` and `seconds = 5`, calls `start()` on the `Start` press and turns the single `sb-lead-in-complete` event into the one `startFreeRide` action. Leaving the step still aborts (the component's `disconnectedCallback`), a second press and a repeated completion are ignored; 5 s exact, launch exactly once at 5 000 ms. |
+| `screens/RideStart.ts/.css` | Design pass: the header carries the title `Ride` plus the one-line explanation `Choose a workout or ride freely.` — as the LaptopShell header subtitle on the laptop (`ScreenContext.setHeader`) and as the intro line under the phone header on compact (the phone header's subtitle slot is a row beside the title, so it stays hidden). The two bare stacked buttons become two **choice cards** in one grid (one column on the phone, two equal columns of the wide 1152 content column, `grid-auto-rows: auto` + `align-items: stretch`): Settings card geometry (surface, 1 px `border-surface`, `radius-md`, `calc(space-5 × 7)` floor, space-4 inset), 18/600 title, 13/400 caption, and the contract `ButtonPrimary` / `ButtonSecondary` pinned to the card's bottom as the only control (Settings' non-interactive-card rule). One screen-local `rideStartOptions()` / `createOption()` builder draws both cards; no new component. Wide buttons reach the 44 px analysis floor. |
+| Strings | `screens.rideStart.{subtitle, workoutTitle, workoutCaption, freeRideTitle, freeRideCaption}`. |
+
+Recorded decisions / deviations: no `docs/requirements.md` row is overridden
+(the ride-start layout and the countdown reuse implement the operator report;
+LIVE-12's 5 s lead-in and WKT-26 are untouched). The card body named
+`ui/src/components/` for the shared countdown; it lives in `ui/src/lib/`
+because `check-component-coverage.py` rejects any module in `components/`
+that is not a codeName of the frozen Penpot-generated contract — the same
+placement as `ftpStepper`, `tabBar` and `menu`. The card wording described the
+resuming card as caption `Resuming in` + big 5 … 1; in the DSN-14 master that
+text is the disabled primary slot and the body shows `ELAPSED` + the frozen
+time + the same five-segment track, so the shared component renders caption /
+figure / context / track and both call sites keep their own visible content.
+The caption line box follows style-guide §3 (16 px for 12/600; the old Workout
+copy used 14 px) — +2 px inside the dialog card, same 44/48 figure metrics.
+FreeRideStart keeps its 480 px wide column (not part of this report).
+
+Tests: `ui/src/lib/leadInCountdown.test.ts` (helpers, controlled props and
+track states, custom segments, guards, self-running 5 … 1 count, single
+completion at 5 000 ms, stop / disconnect reset, surface/self-running flags),
+`ui/tests/lead-in-countdown-css.test.ts` (token contract plus the
+de-duplication proof: no legacy lead-in / paused selectors in any screen file,
+only the component defines and creates the track and segments, both usage
+sites mount it), `ui/src/screens/Workout.test.ts`,
+`ui/src/screens/FreeRideStart.test.ts`, `ui/src/screens/RideStart.test.ts`,
+`ui/src/app.test.ts` + `app-wide.test.ts`, `ui/tests/ride-start-css.test.ts` /
+`free-ride-start-css.test.ts` / `workout-screen-css.test.ts`,
+`ui/e2e/ride-start.spec.ts` (390 / 1200 / 1440 cards, header copy, layout
+gate), `ui/e2e/routes.spec.ts`, `ui/e2e/workout-paused.spec.ts`,
+`ui/e2e/wide.spec.ts`.

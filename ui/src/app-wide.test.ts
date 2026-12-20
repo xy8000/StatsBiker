@@ -423,7 +423,7 @@ describe("wide shell composition (UI-18)", () => {
     expect(shell.querySelector("sb-screen-ride-start sb-tab-bar")).toBeNull();
     expect(shell.querySelector("sb-screen-ride-start sb-screen-header-phone")).toBeNull();
 
-    click(shell.querySelector(".sb-screen-ride-start__actions > sb-button-primary"));
+    click(shell.querySelector("sb-screen-ride-start [data-option='chooseWorkout'] sb-button-primary"));
     await flush();
     expect(shell.route).toBe("choose");
     expect(shell.querySelector("sb-laptop-shell sb-screen-choose-workout")).not.toBeNull();
@@ -436,7 +436,7 @@ describe("wide shell composition (UI-18)", () => {
     await flush();
     expect(shell.querySelector("sb-laptop-shell sb-screen-ride-start")).not.toBeNull();
 
-    click(shell.querySelector(".sb-screen-ride-start__actions > sb-button-secondary"));
+    click(shell.querySelector("sb-screen-ride-start [data-option='freeRide'] sb-button-secondary"));
     await flush();
     await flush();
     expect(shell.route).toBe("freeRideStart");
@@ -473,7 +473,7 @@ describe("wide shell composition (UI-18)", () => {
     await flush();
     const again = createShell({ fixture: "default", route: "rideStart" });
     await flush();
-    click(again.querySelector(".sb-screen-ride-start__actions > sb-button-secondary"));
+    click(again.querySelector("sb-screen-ride-start [data-option='freeRide'] sb-button-secondary"));
     await flush();
     click(again.querySelector("sb-screen-free-ride-start sb-button-primary"));
     await flush();

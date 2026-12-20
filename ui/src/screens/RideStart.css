@@ -1,9 +1,15 @@
-/* <sb-screen-ride-start> — the Ride start screen (v0.1.6).
+/* <sb-screen-ride-start> — the Ride start screen (v0.1.6, design pass v0.1.7).
  *
  * Layout only: every colour, type step, radius and spacing comes from the
  * token layer; the buttons, the phone header and the tab bar are the contract
  * components (ButtonPrimary, ButtonSecondary, ScreenHeaderPhone, the
  * non-contract <sb-tab-bar> shared with Home and History).
+ *
+ * The two options are choice cards in one grid — one column on the phone, two
+ * equal columns in the wide 1152 content column — built from the Settings card
+ * geometry (surface, 1 px border, 18/600 title, 13/400 caption, one contract
+ * button pinned to the bottom). The card itself is not interactive: the
+ * button is the one control (the Settings screen's rule).
  *
  * Fluid width (NFR-63): the inset is the base theme's grid margin, never a
  * typed page width, and the breakpoints live only in theme/base.css.
@@ -33,34 +39,99 @@
 
 .sb-screen-ride-start__body {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: var(--space-4);
   padding-block: var(--space-4) var(--space-6);
   padding-inline: var(--grid-margin);
+  min-inline-size: 0;
 }
 
-/* The two options stack full-width, the primary first, like 01 Home's
- * entries: Choose workout (358 x 56) over Free ride (358 x 56). */
-.sb-screen-ride-start__actions {
+/* The compact one-line explanation (`Choose a workout or ride freely.`,
+ * 15/400 body line — the FreeRideStart hint's step). The wide LaptopShell
+ * header subtitle carries the same sentence, so the wide body hides it. */
+.sb-screen-ride-start__intro {
+  margin: 0;
+  font-size: var(--type-body);
+  font-weight: 400;
+  line-height: 1.4667;
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The two options: one card per choice, stacked on the phone and stretched to
+ * one shared row height. */
+.sb-screen-ride-start__options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+
+/* One choice card: the Settings card geometry (one shared card floor of
+ * calc(space-5 x 7) = 168 px, surface + 1 px border-surface outline,
+ * radius.md, space-4 inset). */
+.sb-screen-ride-start__option {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
+  min-inline-size: 0;
+  min-block-size: calc(var(--space-5) * 7);
+  padding: var(--space-4);
+  background-color: var(--color-bg-surface);
+  border: 1px solid var(--color-border-surface);
+  border-radius: var(--radius-md);
 }
 
-.sb-screen-ride-start__actions > * {
-  inline-size: 100%;
+/* type.title.section 18/600/24 (the Settings panel heading step). */
+.sb-screen-ride-start__option-title {
+  margin: 0;
+  font-size: var(--type-title-section);
+  font-weight: 600;
+  line-height: 1.3334;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
 }
 
-/* Wide (≥ 1200 px): the LaptopShell is the chrome and the two actions sit in
- * one narrow centred column under its header. */
+.sb-screen-ride-start__option-caption {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The one action of the card, pinned to the card's bottom edge. */
+.sb-screen-ride-start__option-action {
+  display: flex;
+  margin-block-start: auto;
+  padding-block-start: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* Wide (≥ 1200 px): the LaptopShell is the chrome and the option grid fills
+ * the wide 1152 content column (responsive.md R2) with two equal cards, like
+ * the Settings card grid. */
 .sb-screen-ride-start[data-layout="wide"] .sb-screen-ride-start__body {
-  max-inline-size: 480px;
+  inline-size: 100%;
+  max-inline-size: 1152px;
   margin-inline: auto;
-  padding-block-start: var(--space-6);
+  padding-block: var(--space-2) var(--space-5);
+  padding-inline: 0;
+}
+
+.sb-screen-ride-start[data-layout="wide"] .sb-screen-ride-start__intro {
+  display: none;
+}
+
+.sb-screen-ride-start[data-layout="wide"] .sb-screen-ride-start__options {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 /* Analysis density shrinks the shared button to 40 px; the NFR-63 floor is
  * 44 px on every width (the same override the wide screens carry). */
-.sb-screen-ride-start[data-layout="wide"] .sb-screen-ride-start__actions > * {
+.sb-screen-ride-start[data-layout="wide"] .sb-screen-ride-start__option-action > * {
   min-block-size: var(--density-target-min);
 }

@@ -6,16 +6,20 @@
 // step draws the mode it will start (`Free ride · Manual resistance` — SIM
 // with manual resistance, WKT-26) and exactly ONE primary action, `Start`.
 //
-// Pressing `Start` runs a visible 5 s countdown in the screen itself (the
-// DSN-14 resuming card's five numbers 5 … 1 and five-segment lead-in track):
+// Pressing `Start` runs the shared DSN-14 lead-in countdown —
+// `<sb-lead-in-countdown>` in self-running mode (`ui/src/lib/leadInCountdown`),
+// the same component the 04 Workout paused/resuming card mounts:
 //   - the figure counts 5, 4, 3, 2, 1 in whole seconds, the track lights the
 //     seconds left;
-//   - `startFreeRide` is emitted on the host exactly once, when the full
-//     5 000 ms have elapsed (the shell then calls `start_free_ride` and routes
-//     `workout` with the snapshot) — no extra 1 Hz tick delay, no 6th second;
+//   - the component emits `sb-lead-in-complete` once, when the full 5 000 ms
+//     have elapsed; the screen turns that into the single `startFreeRide`
+//     action (the shell then calls `start_free_ride` and routes `workout`
+//     with the snapshot) — no extra 1 Hz tick delay, no 6th second;
 //   - leaving the screen during the countdown (back chevron, unmount) kills
-//     the timer, so the ride never starts;
-//   - a disabled `Start` ignores a second press: one countdown, one command.
+//     the timer (the countdown's disconnectedCallback), so the ride never
+//     starts;
+//   - a disabled `Start` ignores a second press and a repeated completion
+//     event: one countdown, one command.
 // The planned-workout GO flow is untouched: it still starts at once.
 //
 // Compact/medium: the contract ScreenHeaderPhone (`Free ride`, with the back
@@ -25,7 +29,8 @@
 // the screen draws the body in one centred column.
 //
 // Layout only: every colour, type step, radius and spacing comes from the
-// token layer; the button is the contract ButtonPrimary.
+// token layer; the button is the contract ButtonPrimary and the countdown is
+// the one shared <sb-lead-in-countdown>.
 
 import "./FreeRideStart.css";
 import { ButtonPrimary } from "../components/ButtonPrimary";
@@ -34,9 +39,12 @@ import { t } from "../copy/strings";
 import {
   SbElement,
   setAttributeIfChanged,
-  setHiddenIfChanged,
-  setTextIfChanged
+  setHiddenIfChanged
 } from "../lib/element";
+import {
+  LeadInCountdown,
+  LEAD_IN_COMPLETE
+} from "../lib/leadInCountdown";
 import type { ScreenContext } from "./screen";
 
 /** The sb-action names of the free-ride start step. */
@@ -51,22 +59,13 @@ export const FREE_RIDE_START_ACTIONS = {
 /** The countdown length in whole seconds (operator: 5 s, numbers 5 … 1). */
 export const FREE_RIDE_COUNTDOWN_SECONDS = 5;
 
-/** The countdown timer cadence: four looks a second keep the figure and the
- * launch close to the 5 000 ms mark without a 1 Hz overshoot. */
-export const FREE_RIDE_COUNTDOWN_TICK_MS = 100;
-
-const COUNTDOWN_MS = FREE_RIDE_COUNTDOWN_SECONDS * 1000;
-
 type CountdownState = "idle" | "counting" | "launching";
 
 interface FreeRideStartParts {
   readonly header: ScreenHeaderPhone;
   readonly body: HTMLDivElement;
   readonly mode: HTMLParagraphElement;
-  readonly countdown: HTMLDivElement;
-  readonly figure: HTMLParagraphElement;
-  readonly leadIn: HTMLDivElement;
-  readonly segments: readonly HTMLSpanElement[];
+  readonly countdown: LeadInCountdown;
   readonly hint: HTMLParagraphElement;
   readonly actions: HTMLDivElement;
   readonly start: ButtonPrimary;
@@ -79,13 +78,11 @@ export class ScreenFreeRideStart extends SbElement {
   #wide = false;
   #parts: FreeRideStartParts | null = null;
   #state: CountdownState = "idle";
-  #seconds = FREE_RIDE_COUNTDOWN_SECONDS;
-  #countdownStart = 0;
-  #timer: ReturnType<typeof setInterval> | null = null;
 
   constructor() {
     super();
     this.addEventListener("sb-action", this.onAction);
+    this.addEventListener(LEAD_IN_COMPLETE, this.onCountdownComplete);
   }
 
   /** True when the screen draws its wide composition (the LaptopShell route). */
@@ -106,18 +103,18 @@ export class ScreenFreeRideStart extends SbElement {
     return this.#state;
   }
 
-  /** The whole seconds the countdown figure currently shows. */
+  /** The whole seconds the shared countdown currently shows. */
   get seconds(): number {
-    return this.#seconds;
+    return this.ensureParts().countdown.seconds;
   }
 
   /**
-   * Leaving the screen kills the countdown: when the shell unmounts the step
-   * (back chevron, another route) nothing starts the ride.
+   * Leaving the screen kills the countdown: the countdown's own
+   * disconnectedCallback stops the timer, and the step returns to idle so a
+   * re-attached screen offers `Start` again — nothing starts the ride.
    */
   disconnectedCallback(): void {
-    this.stopTimer();
-    if (this.#state === "counting") {
+    if (this.#state !== "idle") {
       this.#state = "idle";
       this.requestRender();
     }
@@ -152,32 +149,17 @@ export class ScreenFreeRideStart extends SbElement {
     mode.className = "sb-screen-free-ride-start__mode";
     mode.textContent = `${t("screens.workout.freeRide")} · ${t("screens.workout.manualResistance")}`;
 
-    // The DSN-14 resuming card's countdown (5 … 1 over a five-segment track),
-    // hidden until Start is pressed.
-    const countdown = document.createElement("div");
-    countdown.className = "sb-screen-free-ride-start__countdown";
+    // The one shared DSN-14 lead-in countdown (self-running), on its own
+    // surface card; hidden until Start is pressed.
+    const countdown = document.createElement("sb-lead-in-countdown") as LeadInCountdown;
+    countdown.classList.add("sb-screen-free-ride-start__countdown");
+    countdown.applyProps({
+      caption: t("screens.freeRideStart.startingIn"),
+      seconds: FREE_RIDE_COUNTDOWN_SECONDS,
+      selfRunning: true,
+      surface: true
+    });
     countdown.hidden = true;
-
-    const caption = document.createElement("p");
-    caption.className = "sb-screen-free-ride-start__countdown-caption";
-    caption.textContent = t("screens.freeRideStart.startingIn");
-
-    const figure = document.createElement("p");
-    figure.className = "sb-screen-free-ride-start__countdown-figure";
-    figure.setAttribute("aria-live", "polite");
-    figure.textContent = String(FREE_RIDE_COUNTDOWN_SECONDS);
-
-    const leadIn = document.createElement("div");
-    leadIn.className = "sb-screen-free-ride-start__lead-in";
-    const segments: HTMLSpanElement[] = [];
-    for (let index = 0; index < FREE_RIDE_COUNTDOWN_SECONDS; index += 1) {
-      const segment = document.createElement("span");
-      segment.className = "sb-screen-free-ride-start__lead-in-segment";
-      segment.setAttribute("data-lit", "false");
-      segments.push(segment);
-    }
-    leadIn.append(...segments);
-    countdown.append(caption, figure, leadIn);
 
     const hint = document.createElement("p");
     hint.className = "sb-screen-free-ride-start__hint";
@@ -195,7 +177,7 @@ export class ScreenFreeRideStart extends SbElement {
     actions.append(start);
     body.append(mode, hint, countdown, actions);
 
-    this.#parts = { header, body, mode, countdown, figure, leadIn, segments, hint, actions, start };
+    this.#parts = { header, body, mode, countdown, hint, actions, start };
     return this.#parts;
   }
 
@@ -204,48 +186,26 @@ export class ScreenFreeRideStart extends SbElement {
     setHiddenIfChanged(parts.countdown, !counting);
     setHiddenIfChanged(parts.hint, counting);
     parts.start.disabled = counting;
-    if (!counting) return;
-    setTextIfChanged(parts.figure, String(this.#seconds));
-    parts.segments.forEach((segment, index) => {
-      setAttributeIfChanged(segment, "data-lit", index < this.#seconds ? "true" : "false");
-    });
   }
 
-  // ---- the 5 s countdown ---------------------------------------------------
+  // ---- the 5 s countdown (owned by <sb-lead-in-countdown>) -----------------
 
   private beginCountdown(): void {
     // One press, one countdown: a disabled Start cannot press again and a
-    // synthetic second action is ignored while the timer runs.
+    // synthetic second action is ignored while the countdown runs.
     if (this.#state !== "idle") return;
     this.#state = "counting";
-    this.#seconds = FREE_RIDE_COUNTDOWN_SECONDS;
-    this.#countdownStart = Date.now();
-    this.#timer = setInterval(() => this.tick(), FREE_RIDE_COUNTDOWN_TICK_MS);
     this.requestRender();
+    this.ensureParts().countdown.start();
   }
 
-  private tick(): void {
-    const elapsed = Date.now() - this.#countdownStart;
-    if (elapsed >= COUNTDOWN_MS) {
-      this.stopTimer();
-      this.#state = "launching";
-      this.requestRender();
-      this.emit("sb-action", { name: FREE_RIDE_START_ACTIONS.launch });
-      return;
-    }
-    const remaining = FREE_RIDE_COUNTDOWN_SECONDS - Math.floor(elapsed / 1000);
-    const seconds = Math.min(FREE_RIDE_COUNTDOWN_SECONDS, Math.max(1, remaining));
-    if (seconds !== this.#seconds) {
-      this.#seconds = seconds;
-      this.requestRender();
-    }
-  }
-
-  private stopTimer(): void {
-    if (this.#timer === null) return;
-    clearInterval(this.#timer);
-    this.#timer = null;
-  }
+  private readonly onCountdownComplete = (): void => {
+    // One countdown, one launch: a repeated completion is ignored.
+    if (this.#state !== "counting") return;
+    this.#state = "launching";
+    this.requestRender();
+    this.emit("sb-action", { name: FREE_RIDE_START_ACTIONS.launch });
+  };
 
   private readonly onAction = (event: Event): void => {
     // Our own launch re-emit bubbles back to the host; ignore it.

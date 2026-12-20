@@ -60,20 +60,20 @@ test("the paused card shows the frozen ELAPSED figure and passes the layout gate
   await openPausedFixture(page, PAUSED_FIXTURE);
 
   await expect(page.locator(".sb-dialog-form__title")).toHaveText("Paused");
-  await expect(page.locator(".sb-screen-workout__paused-caption")).toHaveText("ELAPSED");
-  await expect(page.locator(".sb-screen-workout__paused-value")).toHaveText("37:30");
-  await expect(page.locator(".sb-screen-workout__paused-context")).toHaveText(
+  await expect(page.locator(".sb-lead-in-countdown__caption")).toHaveText("ELAPSED");
+  await expect(page.locator(".sb-lead-in-countdown__figure")).toHaveText("37:30");
+  await expect(page.locator(".sb-lead-in-countdown__context")).toHaveText(
     "10 min at 90 % · interval 6 of 7"
   );
   await expect(page.locator(".sb-screen-workout__dialog sb-button-secondary")).toHaveText(
     "End workout"
   );
   await expect(page.locator(".sb-screen-workout__dialog sb-button-primary")).toHaveText("Continue");
-  await expect(page.locator(".sb-screen-workout__lead-in")).toBeHidden();
+  await expect(page.locator(".sb-lead-in-countdown__track")).toBeHidden();
 
   // The 44 px type step stays, but the glyph line metrics fit its box: the
   // line box follows the font (48 px, style-guide §3 type.metric.large).
-  const figure = await textBoxMetrics(page, ".sb-screen-workout__paused-value");
+  const figure = await textBoxMetrics(page, ".sb-lead-in-countdown__figure");
   expect(figure.boxHeight).toBeGreaterThanOrEqual(44);
   expect(figure.scrollHeight).toBeLessThanOrEqual(figure.clientHeight + 1);
 
@@ -94,7 +94,7 @@ test("the resuming card shows the disabled lead-in slot and the 3-of-5 track ins
   await openPausedFixture(page, RESUMING_FIXTURE);
 
   await expect(page.locator(".sb-dialog-form__title")).toHaveText("Paused");
-  await expect(page.locator(".sb-screen-workout__paused-value")).toHaveText("37:30");
+  await expect(page.locator(".sb-lead-in-countdown__figure")).toHaveText("37:30");
 
   const primary = page.locator(".sb-screen-workout__dialog sb-button-primary");
   await expect(primary).toHaveText("Resuming in 3");
@@ -111,11 +111,11 @@ test("the resuming card shows the disabled lead-in slot and the 3-of-5 track ins
 
   // The five-segment lead-in track: 3 of 5 lit, every segment drawn, all on
   // one row inside the card.
-  const track = page.locator(".sb-screen-workout__lead-in");
+  const track = page.locator(".sb-lead-in-countdown__track");
   await expect(track).toBeVisible();
-  const segments = page.locator(".sb-screen-workout__lead-in-segment");
+  const segments = page.locator(".sb-lead-in-countdown__segment");
   await expect(segments).toHaveCount(5);
-  await expect(page.locator('.sb-screen-workout__lead-in-segment[data-lit="true"]')).toHaveCount(3);
+  await expect(page.locator('.sb-lead-in-countdown__segment[data-lit="true"]')).toHaveCount(3);
   const segmentBoxes = await segments.evaluateAll((nodes) =>
     nodes.map((node) => {
       const rect = node.getBoundingClientRect();

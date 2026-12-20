@@ -186,6 +186,10 @@ import { t } from "../copy/strings";
 import type { ErrorDto, LiveReadoutDto, NoticeDto, SessionStateDto } from "../ipc";
 import { SbElement, setAttributeIfChanged, setHiddenIfChanged } from "../lib/element";
 import {
+  LeadInCountdown,
+  LEAD_IN_SEGMENTS
+} from "../lib/leadInCountdown";
+import {
   formatDeltaWatts,
   formatDuration,
   formatMetricValue,
@@ -231,9 +235,6 @@ export const WORKOUT_ACTIONS = {
   stay: "stay",
   leave: "leave"
 } as const;
-
-/** The five segments of the DSN-14 lead-in track. */
-export const LEAD_IN_SEGMENTS = 5;
 
 const NOTICE_TONES: readonly NoticeTone[] = ["danger", "info", "success", "warning"];
 const RESOLVED_STATE = "resolved";
@@ -704,23 +705,13 @@ export function pauseContext(dto: SessionStateDto | null): string {
  * The seconds left on the 5 s lead-in as the resuming card prints them
  * (`Resuming in 3`, LIVE-12): the DTO's `leadInRemainingMs` rounded up to
  * whole seconds, clamped to 1…5; a missing readout means the full 5 s.
+ * The lead-in track itself is the shared <sb-lead-in-countdown>.
  */
 export function resumeSeconds(live: LiveReadoutDto | null | undefined): number {
   const ms = live?.leadInRemainingMs;
   if (typeof ms !== "number" || !Number.isFinite(ms)) return LEAD_IN_SEGMENTS;
   if (ms <= 0) return 1;
   return Math.min(LEAD_IN_SEGMENTS, Math.max(1, Math.ceil(ms / 1000)));
-}
-
-/**
- * Which of the five lead-in track segments are lit (DSN-14: `Resuming in 3`
- * with 3 of 5 lit; Continue starts the run at 5).
- */
-export function leadInLit(seconds: number): boolean[] {
-  const lit = Math.min(LEAD_IN_SEGMENTS, Math.max(0, Math.trunc(seconds)));
-  const segments: boolean[] = [];
-  for (let i = 0; i < LEAD_IN_SEGMENTS; i += 1) segments.push(i < lit);
-  return segments;
 }
 
 interface FigureParts {
@@ -765,10 +756,7 @@ interface WorkoutParts {
   actions: BottomBarTwoAction;
   scrim: HTMLDivElement;
   dialog: DialogForm;
-  pauseValue: HTMLParagraphElement;
-  pauseContext: HTMLParagraphElement;
-  leadIn: HTMLDivElement;
-  leadInSegments: HTMLSpanElement[];
+  countdown: LeadInCountdown;
   noticeShell: DialogShell;
   noticeDialog: NoticeDialog;
   leaveShell: DialogShell;
@@ -1232,7 +1220,7 @@ export class ScreenWorkout extends SbElement {
     const overlay = paused || resuming;
     setHiddenIfChanged(parts.scrim, !overlay);
     if (overlay) this.renderPauseCard(parts, dto, live, resuming);
-    else setHiddenIfChanged(parts.leadIn, true);
+    else parts.countdown.seconds = 0;
 
     // The guarded mid-workout leave (UI-22, PLT-16): the DialogDanger over the
     // real screen. No command is sent while it stands, so the poll keeps
@@ -1502,18 +1490,20 @@ export class ScreenWorkout extends SbElement {
     });
 
     // The frozen figure is the DTO's elapsedMs — the core freezes the clock
-    // on pause and through the lead-in; the screen owns no timer of its own.
+    // on pause and through the lead-in; the screen owns no timer of its own
+    // and hands the shared <sb-lead-in-countdown> the DTO-driven values (the
+    // resuming state lights `seconds` of the five segments, the paused state
+    // hides the track with seconds = 0).
     const elapsedMs = dto?.elapsedMs;
-    parts.pauseValue.textContent =
+    const figure =
       typeof elapsedMs === "number" && Number.isFinite(elapsedMs)
         ? formatDuration(elapsedMs)
         : t("common.notAvailable");
-    parts.pauseContext.textContent = pauseContext(dto);
-
-    setHiddenIfChanged(parts.leadIn, !resuming);
-    const lit = leadInLit(resuming ? seconds : 0);
-    parts.leadInSegments.forEach((segment, index) => {
-      segment.setAttribute("data-lit", lit[index] === true ? "true" : "false");
+    parts.countdown.applyProps({
+      caption: t("screens.workout.elapsed"),
+      figure,
+      context: pauseContext(dto),
+      seconds: resuming ? seconds : 0
     });
   }
 
@@ -1817,8 +1807,8 @@ export class ScreenWorkout extends SbElement {
     actions.classList.add("sb-screen-workout__actions");
 
     // The DSN-14 overlay: a full-frame scrim with the dialog card centred on
-    // it. The card's body slot carries the frozen ELAPSED figure, the context
-    // line and the five-segment lead-in track.
+    // it. The card's body slot carries the shared <sb-lead-in-countdown> —
+    // the frozen ELAPSED figure, the context line and the five-segment track.
     const scrim = document.createElement("div");
     scrim.className = "sb-screen-workout__scrim";
     scrim.hidden = true;
@@ -1826,34 +1816,9 @@ export class ScreenWorkout extends SbElement {
     const dialog = document.createElement("sb-dialog-form") as DialogForm;
     dialog.classList.add("sb-screen-workout__dialog");
 
-    const pauseBlock = document.createElement("div");
-    pauseBlock.className = "sb-screen-workout__paused";
-
-    const pauseCaption = document.createElement("p");
-    pauseCaption.className = "sb-screen-workout__paused-caption";
-    pauseCaption.textContent = t("screens.workout.elapsed");
-
-    const pauseValue = document.createElement("p");
-    pauseValue.className = "sb-screen-workout__paused-value";
-
-    const pauseLine = document.createElement("p");
-    pauseLine.className = "sb-screen-workout__paused-context";
-
-    const leadIn = document.createElement("div");
-    leadIn.className = "sb-screen-workout__lead-in";
-    leadIn.hidden = true;
-
-    const leadInSegments: HTMLSpanElement[] = [];
-    for (let i = 0; i < LEAD_IN_SEGMENTS; i += 1) {
-      const segment = document.createElement("span");
-      segment.className = "sb-screen-workout__lead-in-segment";
-      segment.setAttribute("data-lit", "false");
-      leadInSegments.push(segment);
-    }
-    leadIn.append(...leadInSegments);
-
-    pauseBlock.append(pauseCaption, pauseValue, pauseLine, leadIn);
-    dialog.bodySlot.append(pauseBlock);
+    const countdown = document.createElement("sb-lead-in-countdown") as LeadInCountdown;
+    countdown.classList.add("sb-screen-workout__countdown");
+    dialog.bodySlot.append(countdown);
     scrim.append(dialog);
 
     // The phone standing status row (UI-14): the Notice row that replaces the
@@ -1909,10 +1874,7 @@ export class ScreenWorkout extends SbElement {
       actions,
       scrim,
       dialog,
-      pauseValue,
-      pauseContext: pauseLine,
-      leadIn,
-      leadInSegments,
+      countdown,
       noticeShell,
       noticeDialog,
       leaveShell,

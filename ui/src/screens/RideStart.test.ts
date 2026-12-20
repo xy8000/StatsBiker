@@ -1,13 +1,14 @@
-// <sb-screen-ride-start> DOM tests (v0.1.6): the two options behind the Ride
-// nav item — `Choose workout` routes to the library, `Free ride` opens the
-// free-ride start step (the same destination Home's entry reaches) — the
-// compact composition (phone header + tab
-// bar with the ride slot active), the wide composition (LaptopShell chrome,
-// no phone header / tab bar) and the module lifecycle.
+// <sb-screen-ride-start> DOM tests (v0.1.6; design pass v0.1.7): the two
+// choices behind the Ride nav item — `Choose workout` routes to the library,
+// `Free ride` opens the free-ride start step (the same destination Home's
+// entry reaches) — the compact composition (phone header with title +
+// subtitle, option cards, tab bar with the ride slot active), the wide
+// composition (LaptopShell chrome + reported header subtitle, no phone
+// header / tab bar), the option-builder contract and the module lifecycle.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { t } from "../copy/strings";
-import { RIDE_START_ACTIONS, ScreenRideStart } from "./RideStart";
+import { RIDE_START_ACTIONS, ScreenRideStart, rideStartOptions } from "./RideStart";
 import * as RideStart from "./RideStart";
 import type { ScreenContext } from "./screen";
 
@@ -25,12 +26,20 @@ interface Mounted {
   screen: ScreenRideStart;
   /** Every sb-action re-emitted on the screen host itself. */
   own: Array<Record<string, unknown>>;
+  /** The (title, subtitle) pairs reported through ScreenContext.setHeader. */
+  headers: Array<[string, string]>;
 }
 
 function mountRideStart(wide = false): Mounted {
   const root = document.createElement("div");
   document.body.append(root);
-  const ctx: ScreenContext = { route: "rideStart", navigate: vi.fn(), wide };
+  const headers: Array<[string, string]> = [];
+  const ctx: ScreenContext = {
+    route: "rideStart",
+    navigate: vi.fn(),
+    wide,
+    setHeader: (title, subtitle) => headers.push([title, subtitle])
+  };
   RideStart.mount(root, ctx);
   const screen = root.querySelector("sb-screen-ride-start") as ScreenRideStart;
   const own: Array<Record<string, unknown>> = [];
@@ -48,16 +57,44 @@ function mountRideStart(wide = false): Mounted {
       own.push({ ...detail, target: event.target });
     }
   });
-  return { root, screen, own };
+  return { root, screen, own, headers };
 }
+
+const option = (screen: ScreenRideStart, id: string): HTMLElement => {
+  const element = screen.querySelector<HTMLElement>(
+    `.sb-screen-ride-start__option[data-option="${id}"]`
+  );
+  if (element === null) throw new Error(`option ${id} missing`);
+  return element;
+};
 
 afterEach(() => {
   RideStart.unmount();
   document.body.replaceChildren();
 });
 
-describe("ride start screen (v0.1.6)", () => {
-  it("mounts compact with the Ride header, both options in order and the ride tab active", async () => {
+describe("ride start options helper", () => {
+  it("describes the two choices in order: planned workout first, free ride second", () => {
+    const options = rideStartOptions();
+    expect(options.map((entry) => entry.id)).toEqual(["chooseWorkout", "freeRide"]);
+    expect(options.map((entry) => entry.primary)).toEqual([true, false]);
+    expect(options[0]).toMatchObject({
+      title: t("screens.rideStart.workoutTitle"),
+      caption: t("screens.rideStart.workoutCaption"),
+      actionLabel: t("screens.rideStart.chooseWorkout"),
+      actionName: RIDE_START_ACTIONS.chooseWorkout
+    });
+    expect(options[1]).toMatchObject({
+      title: t("screens.rideStart.freeRideTitle"),
+      caption: t("screens.rideStart.freeRideCaption"),
+      actionLabel: t("screens.rideStart.freeRide"),
+      actionName: RIDE_START_ACTIONS.freeRide
+    });
+  });
+});
+
+describe("ride start screen (v0.1.6, design pass v0.1.7)", () => {
+  it("mounts compact with the Ride header + subtitle, two option cards and the ride tab active", async () => {
     const { screen } = mountRideStart();
     await flush();
 
@@ -66,9 +103,33 @@ describe("ride start screen (v0.1.6)", () => {
     expect(screen.querySelector("sb-screen-header-phone h1")?.textContent).toBe(
       t("screens.rideStart.title")
     );
+    // The phone header keeps the title alone (the contract's subtitle slot is
+    // a row beside the title); the explanation sits under it as body copy.
+    expect(
+      screen.querySelector<HTMLElement>("sb-screen-header-phone .sb-screen-header-phone__subtitle")
+        ?.hidden
+    ).toBe(true);
+    expect(screen.querySelector(".sb-screen-ride-start__intro")?.textContent).toBe(
+      t("screens.rideStart.subtitle")
+    );
 
-    const actions = screen.querySelector(".sb-screen-ride-start__actions");
-    const buttons = [...(actions?.children ?? [])];
+    // Two choice cards, each a heading, a caption and its one contract button.
+    const options = screen.querySelector(".sb-screen-ride-start__options");
+    const cards = [...(options?.children ?? [])];
+    expect(cards.map((node) => node.getAttribute("data-option"))).toEqual([
+      "chooseWorkout",
+      "freeRide"
+    ]);
+    for (const [index, id] of (["chooseWorkout", "freeRide"] as const).entries()) {
+      const card = option(screen, id);
+      expect(card.querySelector("h2")?.textContent).toBe(
+        t(index === 0 ? "screens.rideStart.workoutTitle" : "screens.rideStart.freeRideTitle")
+      );
+      expect(card.querySelector(".sb-screen-ride-start__option-caption")?.textContent).toBe(
+        t(index === 0 ? "screens.rideStart.workoutCaption" : "screens.rideStart.freeRideCaption")
+      );
+    }
+    const buttons = [...screen.querySelectorAll(".sb-screen-ride-start__option-action > *")];
     expect(buttons.map((node) => node.tagName.toLowerCase())).toEqual([
       "sb-button-primary",
       "sb-button-secondary"
@@ -86,7 +147,7 @@ describe("ride start screen (v0.1.6)", () => {
     const { screen, own } = mountRideStart();
     await flush();
 
-    click(screen.querySelector(".sb-screen-ride-start__actions > sb-button-primary"));
+    click(option(screen, "chooseWorkout").querySelector("sb-button-primary"));
     await flush();
 
     expect(own).toHaveLength(1);
@@ -101,7 +162,7 @@ describe("ride start screen (v0.1.6)", () => {
     const { screen, own } = mountRideStart();
     await flush();
 
-    click(screen.querySelector(".sb-screen-ride-start__actions > sb-button-secondary"));
+    click(option(screen, "freeRide").querySelector("sb-button-secondary"));
     await flush();
 
     expect(own).toHaveLength(1);
@@ -120,13 +181,12 @@ describe("ride start screen (v0.1.6)", () => {
     screen.dispatchEvent(
       new CustomEvent("sb-action", { detail: { name: RIDE_START_ACTIONS.chooseWorkout }, bubbles: true })
     );
-    screen.querySelector(".sb-screen-ride-start__actions")?.dispatchEvent(
-      new CustomEvent("sb-action", { detail: null, bubbles: true })
-    );
-    screen.querySelector(".sb-screen-ride-start__actions")?.dispatchEvent(
+    const host = option(screen, "chooseWorkout");
+    host.dispatchEvent(new CustomEvent("sb-action", { detail: null, bubbles: true }));
+    host.dispatchEvent(
       new CustomEvent("sb-action", { detail: "not an object", bubbles: true })
     );
-    screen.querySelector(".sb-screen-ride-start__actions")?.dispatchEvent(
+    host.dispatchEvent(
       new CustomEvent("sb-action", { detail: { name: "somethingElse" }, bubbles: true })
     );
     await flush();
@@ -134,18 +194,23 @@ describe("ride start screen (v0.1.6)", () => {
     expect(own).toHaveLength(0);
   });
 
-  it("draws the wide composition without the phone header or tab bar", async () => {
-    const { screen } = mountRideStart(true);
+  it("draws the wide composition with the shell header subtitle and no phone chrome", async () => {
+    const { screen, headers } = mountRideStart(true);
     await flush();
 
     expect(screen.getAttribute("data-layout")).toBe("wide");
     expect(screen.hasAttribute("wide")).toBe(true);
     expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
     expect(screen.querySelector("sb-tab-bar")).toBeNull();
+    expect(screen.querySelectorAll(".sb-screen-ride-start__option")).toHaveLength(2);
     expect(screen.querySelectorAll("sb-button-primary")).toHaveLength(1);
     expect(screen.querySelectorAll("sb-button-secondary")).toHaveLength(1);
+    // The LaptopShell header carries the same title + subtitle as the phone.
+    expect(headers).toEqual([
+      [t("screens.rideStart.title"), t("screens.rideStart.subtitle")]
+    ]);
 
-    // Switching back compact carries the same action nodes (one element, two
+    // Switching back compact carries the same option nodes (one element, two
     // layouts) and re-attaches the phone header and tab bar.
     const primary = screen.querySelector("sb-button-primary");
     screen.wide = false;
@@ -170,12 +235,17 @@ describe("ride start screen (v0.1.6)", () => {
     expect(screen.querySelector("sb-button-primary")).toBe(primary);
   });
 
-  it("keeps a fresh element compact and ignores a shell update without a DTO", async () => {
+  it("keeps a fresh element compact, works without a setHeader hook and ignores an update", async () => {
     const screen = document.createElement("sb-screen-ride-start") as ScreenRideStart;
     document.body.append(screen);
     await flush();
     expect(screen.wide).toBe(false);
     expect(screen.hasAttribute("wide")).toBe(false);
+    // A standalone element has no wide header hook; toggling wide is safe.
+    screen.wide = true;
+    await flush();
+    expect(screen.querySelector("sb-screen-header-phone")).toBeNull();
+    expect(screen.querySelector("sb-tab-bar")).toBeNull();
 
     const { root, screen: mounted } = mountRideStart();
     await flush();
@@ -185,5 +255,7 @@ describe("ride start screen (v0.1.6)", () => {
 
     RideStart.unmount();
     expect(root.querySelector("sb-screen-ride-start")).toBeNull();
+    // A second unmount without an active screen is a no-op.
+    RideStart.unmount();
   });
 });

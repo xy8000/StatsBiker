@@ -111,7 +111,7 @@ test("the ride-start screen's Free ride option opens the free-ride step and star
   expect(await page.locator("sb-screen-workout").count()).toBe(0);
   const startButton = step.getByRole("button", { name: "Start" });
   await expect(startButton).toBeVisible();
-  const figure = step.locator(".sb-screen-free-ride-start__countdown-figure");
+  const figure = step.locator(".sb-lead-in-countdown__figure");
   await expect(figure).toBeHidden();
 
   // Start shows the visible 5, 4, 3, 2, 1 countdown.
