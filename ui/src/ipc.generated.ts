@@ -941,3 +941,106 @@ rideId: string,
  * deletion and drop the row from their list.
  */
 deletedAtEpochMs: number, };
+
+export type DiscoveredDeviceDto = { 
+/**
+ * The device id the operator's `pair_device { deviceId }` and
+ * `forget_device { deviceId }` take (UI-33's nearby list row).
+ */
+id: string, 
+/**
+ * The advertised name the nearby list shows (UI-33).
+ */
+name: string, 
+/**
+ * The discovery kind word: `trainer`, `heartRate`, `cyclingPower` or
+ * `speedCadence`. UI-33 labels the row with it.
+ */
+kind: string, 
+/**
+ * Whether the device advertises control (FTMS); a sensor is never
+ * controllable (UI-33's `Pair as control` / sensor distinction).
+ */
+controllable: boolean, 
+/**
+ * Whether the device is already paired (registry or remembered); UI-33
+ * renders it as paired and offers no second pair (DEV-02, DEV-11).
+ */
+paired: boolean, };
+
+export type ScanResultDto = { 
+/**
+ * The discovered devices, one [`DiscoveredDeviceDto`] each (UI-33's
+ * nearby list; empty is its `nothing found` state).
+ */
+devices: Array<DiscoveredDeviceDto>, };
+
+export type DeviceRowDto = { 
+/**
+ * The device's line: id, name, role, state and the capability flags the
+ * row's role and state cells read (UI-34).
+ */
+line: DeviceLineDto, 
+/**
+ * The discovery kind word: `trainer`, `heartRate`, `cyclingPower` or
+ * `speedCadence` (UI-34's device-kind label).
+ */
+kind: string, 
+/**
+ * The link signal word from the device's RSSI: `good`, `fair`, `poor` or
+ * `unknown` without a reading (UI-34's SIGNAL column, three bars at
+ * most, never a dBm number).
+ */
+signal: string, };
+
+export type MetricPriorityDto = { 
+/**
+ * The metric word: `power`, `cadence`, `heartRate` or `speed`.
+ */
+metric: string, 
+/**
+ * The ordered device ids for this metric, highest priority first
+ * (UI-34 renders one priority row per id; empty means no preference).
+ */
+deviceIds: Array<string>, };
+
+export type ResolvedSourceDto = { 
+/**
+ * The metric word: `power`, `cadence`, `heartRate` or `speed`.
+ */
+metric: string, 
+/**
+ * The id of the device the resolver picked for this metric, or `null`
+ * when nothing ready supplies it (UI-34's resolved line and UI-33's
+ * 3 + 1 hint).
+ */
+deviceId: string | null, 
+/**
+ * The picked device's name as the registry knows it, or `null` together
+ * with `deviceId` (UI-34 prints the name, never an adapter handle).
+ */
+deviceName: string | null, };
+
+export type DevicesDto = { 
+/**
+ * What this client can do, read from the runtime probe per call (PLT-12)
+ * — UI-34's capability row and UI-33's capability statement.
+ */
+capabilities: CapabilitiesDto, 
+/**
+ * One [`DeviceRowDto`] per device in the registry (UI-34's table; empty
+ * on a fresh shell).
+ */
+devices: Array<DeviceRowDto>, 
+/**
+ * The four metric priority rows in the fixed order `power`, `cadence`,
+ * `heartRate`, `speed` (UI-34's priority sheet and resolved line).
+ */
+priorities: Array<MetricPriorityDto>, 
+/**
+ * The four resolved source rows in the fixed order `power`, `cadence`,
+ * `heartRate`, `speed`, `deviceId: null` / `deviceName: null` where
+ * nothing ready supplies the metric (UI-34's resolved row, UI-33's
+ * 3 + 1 hint).
+ */
+resolved: Array<ResolvedSourceDto>, };

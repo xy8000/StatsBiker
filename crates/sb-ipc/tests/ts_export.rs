@@ -74,6 +74,12 @@ fn every_dto_is_present() {
         "RetentionPreviewDto",
         "RetentionStateDto",
         "DeleteRideResultDto",
+        "DiscoveredDeviceDto",
+        "ScanResultDto",
+        "DeviceRowDto",
+        "MetricPriorityDto",
+        "ResolvedSourceDto",
+        "DevicesDto",
     ] {
         assert!(
             COMMITTED.contains(&format!("export type {name} = ")),

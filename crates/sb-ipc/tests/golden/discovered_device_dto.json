@@ -1,0 +1,7 @@
+{
+  "id": "ble:aa:bb:cc:dd:ee:ff",
+  "name": "Wahoo Kickr",
+  "kind": "trainer",
+  "controllable": true,
+  "paired": false
+}
