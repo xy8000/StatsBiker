@@ -270,6 +270,16 @@
   font-family: inherit;
   text-align: start;
   cursor: pointer;
+  transition: background-color var(--motion-fast) var(--easing-standard);
+}
+
+/* Only the pointer-hovered or keyboard-focused row is highlighted (style-guide
+ * §19: hover on rows is color.bg.subtle). No row carries a highlight at rest
+ * (operator report 2026-12-20, v0.1.5: a highlighted entry at load reads as a
+ * stuck hover/focus style). */
+.sb-screen-history__row:hover,
+.sb-screen-history__row:focus-visible {
+  background-color: var(--color-bg-subtle);
 }
 
 .sb-screen-history__when {
@@ -651,7 +661,12 @@
   text-align: end;
 }
 
-.sb-screen-history__wide-row:hover td {
+/* Pointer hover or keyboard focus is the only row fill: the table starts
+ * unhighlighted (operator report 2026-12-20, v0.1.5 — the first row's brand
+ * outline at load read as a stuck hover/focus style). The outline below stays
+ * for the row the arrow keys actually selected. */
+.sb-screen-history__wide-row:hover td,
+.sb-screen-history__wide-row:focus-visible td {
   background-color: var(--color-bg-subtle);
 }
 

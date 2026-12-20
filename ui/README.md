@@ -2529,3 +2529,32 @@ full-width zones card, 44 px floors, neutral palette), `tests/border-fill-css.te
 (new card/input box selectors) and `e2e/settings.spec.ts` (equal card heights
 measured at 1440 px, all three dialogs, NFR-63 at every width with and without a
 dialog).
+
+## Bugfix v0.1.6: History — no row highlighted at rest (hover/focus only)
+
+Operator report 2026-12-20 (v0.1.5): "In der History ist immer der erste Eintrag
+blau hinterlegt (sieht aus wie ein haengender Hover/Focus-Stil)." The L12 laptop
+table selected the first ride on every render (`resolveWideSelection` fell back
+to `rides[0]`), so its 1 px `accent.brand` outline looked like a stuck hover or
+focus state.
+
+| Piece | Change |
+|---|---|
+| No selection on load | `History.ts`: `renderWide` resets `#selectedRideId` before building the table; every row renders `data-selected="false"`. The old first-row fallback is gone. |
+| Focus is the selection | `focusin` on a wide row selects it (the brand outline follows the actually focused row); `focusout` clears it (`clearWideSelection`), so moving to a filter leaves no row highlighted. Rebuilt tables (sort/filter/range) start unhighlighted. |
+| Keyboard | ↑ / ↓ still move selection + focus (Enter opens the selected/focused row, opening nothing while no row is focused); an arrow with no focused row starts at the first row. |
+| Hover / focus classes | `History.css`: compact `.sb-screen-history__row:hover` / `:focus-visible` and wide `.sb-screen-history__wide-row:hover td` / `:focus-visible td` take `background-color: var(--color-bg-subtle)` (style-guide §19); no row rule highlights a position or a row at rest. Compact rows gained the pointer-hover fill and transition they were missing. |
+
+Recorded departures: the L12 frame draws `row-1` as the selected row; the
+operator overrides that — the outline now means focus, not list position. The
+compact row's `:focus-visible` fill sits beside the global 2 px focus ring
+(focus.md R1 forbids re-filling on focus; the operator asked for the focused
+entry to be the highlighted one).
+
+Tests: `src/screens/History.test.ts` (no row highlighted on load, focus selects
+and focusout clears, arrows move selection with focus, Enter opens the focused
+row, rebuilt table unhighlighted, compact rows carry no highlight marker),
+`tests/history-css.test.ts` (hover/focus-visible row rules, no positional
+highlight rule) and `e2e/history.spec.ts` (no `data-selected="true"` row at
+load; hovered row's cell fill changes and reverts at 1440 px and 390 px; the
+keyboard walk still moves the selected row and Enter opens it).

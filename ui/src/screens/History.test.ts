@@ -259,6 +259,13 @@ describe("history screen read", () => {
     expect(first?.querySelector(".sb-screen-history__chevron")?.textContent).toBe("›");
     expect(first?.getAttribute("data-sync")).toBe("localOnly");
 
+    // No row carries a highlight marker at rest: the hover/focus state lives
+    // in the :hover / :focus-visible rules of the stylesheet only.
+    for (const row of rows(screen)) {
+      expect(row.hasAttribute("data-selected")).toBe(false);
+      expect(row.className).toBe("sb-screen-history__row");
+    }
+
     // The plan-less ride (Q31 = a): `—` for the workout and `N.A.` for work.
     const planless = rows(screen)[2];
     expect(planless?.querySelector(".sb-screen-history__workout")?.textContent).toBe("—");
@@ -925,7 +932,91 @@ describe("L12 History wide table (UI-26)", () => {
     );
   });
 
-  it("renders every column from HistoryDto, N.A. for null avgPowerW / workKj, first row selected", async () => {
+  it("highlights only the focused row: none on load, the focused row on focus, cleared on focusout", async () => {
+    setTransport(historyTransport(historyDto()).transport);
+    const { root, actions } = mountHistory({ wide: true });
+    await flush();
+    const screen = root.querySelector("sb-screen-history") as ScreenHistory;
+
+    // Nothing selected at load; no row carries the highlight.
+    expect(screen.selectedRideId).toBeNull();
+    expect(wideRows(screen).map((row) => row.getAttribute("data-selected"))).toEqual([
+      "false",
+      "false",
+      "false"
+    ]);
+
+    const key = (target: Element, name: string): void => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }));
+    };
+
+    // Enter with no focused row opens nothing; an arrow starts the selection
+    // at the first row.
+    key(screen, "Enter");
+    await flush();
+    expect(actions).toHaveLength(0);
+    key(screen, "ArrowDown");
+    expect(screen.selectedRideId).toBe("ride-dec-02");
+    expect(wideRows(screen)[0]?.getAttribute("data-selected")).toBe("true");
+
+    // Focus is the selection: focusing row 2 highlights it.
+    const second = wideRows(screen)[1] as HTMLTableRowElement;
+    second.focus();
+    expect(screen.selectedRideId).toBe("ride-dec-01");
+    expect(wideRows(screen).map((row) => row.getAttribute("data-selected"))).toEqual([
+      "false",
+      "true",
+      "false"
+    ]);
+
+    // ↑ / ↓ move both the selection and the keyboard focus.
+    key(second, "ArrowDown");
+    expect(screen.selectedRideId).toBe("ride-nov-28");
+    expect(wideRows(screen)[2]?.getAttribute("data-selected")).toBe("true");
+    expect(wideRows(screen)[1]?.getAttribute("data-selected")).toBe("false");
+
+    // Enter opens the row that holds the focus.
+    key(wideRows(screen)[1] as HTMLTableRowElement, "Enter");
+    await flush();
+    expect(actions).toContainEqual({
+      name: HISTORY_ACTIONS.openRide,
+      route: "summary",
+      rideId: "ride-nov-28"
+    });
+
+    // Moving focus to a row carries the highlight along; leaving the table
+    // for a filter clears it, and focusing a non-row control selects nothing.
+    const first = wideRows(screen)[0] as HTMLTableRowElement;
+    first.focus();
+    expect(screen.selectedRideId).toBe("ride-dec-02");
+    const sortChip = screen.querySelector(".sb-screen-history__sort-chip") as HTMLButtonElement;
+    sortChip.focus();
+    expect(screen.selectedRideId).toBeNull();
+    expect(wideRows(screen).map((row) => row.getAttribute("data-selected"))).toEqual([
+      "false",
+      "false",
+      "false"
+    ]);
+
+    // A focusout from a row with no selection is a no-op.
+    first.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    expect(screen.selectedRideId).toBeNull();
+
+    // A rebuilt table (sort toggle) starts unhighlighted even when a row held
+    // the focus before.
+    first.focus();
+    expect(screen.selectedRideId).toBe("ride-dec-02");
+    click(sortChip);
+    await flush();
+    expect(screen.selectedRideId).toBeNull();
+    expect(wideRows(screen).map((row) => row.getAttribute("data-selected"))).toEqual([
+      "false",
+      "false",
+      "false"
+    ]);
+  });
+
+  it("renders every column from HistoryDto, N.A. for null avgPowerW / workKj, no row highlighted on load", async () => {
     setTransport(historyTransport(historyDto()).transport);
     const { root } = mountHistory({ wide: true });
     await flush();
@@ -937,7 +1028,15 @@ describe("L12 History wide table (UI-26)", () => {
       "ride-dec-01",
       "ride-nov-28"
     ]);
-    expect(rows.map((row) => row.getAttribute("data-selected"))).toEqual(["true", "false", "false"]);
+    // No row is highlighted until it is actually hovered or focused (operator
+    // report 2026-12-20, v0.1.5: the first row's selection at load read as a
+    // stuck hover/focus style).
+    expect(rows.map((row) => row.getAttribute("data-selected"))).toEqual([
+      "false",
+      "false",
+      "false"
+    ]);
+    expect(screen.selectedRideId).toBeNull();
     expect(rows.map((row) => row.getAttribute("data-sync"))).toEqual([
       "localOnly",
       "localOnly",

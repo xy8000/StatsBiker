@@ -17,7 +17,7 @@
 //     hidden-until-narrowed `Clear filters`, the selected row, `↑/↓` + Enter
 //     keyboard navigation and the row click opening the `detail` route.
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { assertRouteAtSixWidths, collectLayoutViolations } from "./layout";
 
 /** Collect every console error and uncaught page error from now on. */
@@ -69,6 +69,17 @@ test("13 History renders the fixture rides, the month line and the tab bar", asy
   const rowBox = await rows.first().boundingBox();
   if (rowBox === null) throw new Error("history row has no box");
   expect(Math.round(rowBox.height)).toBe(72);
+
+  // The list starts unhighlighted; only the hovered row takes the row fill.
+  const rowFill = (row: Locator): Promise<string> =>
+    row.evaluate((row) => getComputedStyle(row).backgroundColor);
+  const restFill = await rowFill(rows.first());
+  expect(await rowFill(rows.nth(1))).toBe(restFill);
+  await rows.nth(1).hover();
+  await expect.poll(async () => rowFill(rows.nth(1))).not.toBe(restFill);
+  expect(await rowFill(rows.first())).toBe(restFill);
+  await page.mouse.move(0, 0);
+  await expect.poll(async () => rowFill(rows.nth(1))).toBe(restFill);
 
   const bar = screen.locator("sb-tab-bar");
   await expect(bar).toBeVisible();
@@ -196,10 +207,12 @@ test("L12 History renders the wide table, merged row and filter row at 1440 px",
   if (rowBox === null) throw new Error("wide history row has no box");
   expect(Math.round(rowBox.height)).toBe(56);
 
-  // The first row is selected and carries the merged marker naming both
-  // sources (`merged from <primary> + <duplicate>`); no duplicate dialog.
+  // No row is highlighted at rest (operator report 2026-12-20, v0.1.5: the
+  // first row's selection read as a stuck hover/focus style); the first row
+  // carries the merged marker naming both sources; no duplicate dialog.
   const first = rows.first();
-  await expect(first).toHaveAttribute("data-selected", "true");
+  await expect(first).toHaveAttribute("data-selected", "false");
+  await expect(screen.locator('.sb-screen-history__wide-row[data-selected="true"]')).toHaveCount(0);
   await expect(first.locator("td[data-column='date']")).toHaveText(/^\d{2} [A-Z][a-z]{2} \d{4}$/);
   await expect(first.locator(".sb-screen-history__merged")).toContainText("merged from ride-7f3a + ride-0b0e");
   await expect(screen.locator("sb-dialog-danger, sb-dialog-shell, dialog")).toHaveCount(0);
@@ -209,6 +222,19 @@ test("L12 History renders the wide table, merged row and filter row at 1440 px",
   await expect(second.locator("td[data-column='workout']")).toHaveText("—");
   await expect(second.locator("td[data-column='avgPower']")).toHaveText("N.A.");
   await expect(second.locator("td[data-column='work']")).toHaveText("N.A.");
+
+  // Only the actually hovered row is filled: at rest both rows share the
+  // surface fill, the hovered row takes the row-hover fill and drops it again
+  // when the pointer leaves.
+  const cellFill = (row: Locator): Promise<string> =>
+    row.locator("td").first().evaluate((cell) => getComputedStyle(cell).backgroundColor);
+  const restFill = await cellFill(first);
+  expect(await cellFill(second)).toBe(restFill);
+  await second.hover();
+  await expect.poll(async () => cellFill(second)).not.toBe(restFill);
+  expect(await cellFill(first)).toBe(restFill);
+  await page.mouse.move(0, 0);
+  await expect.poll(async () => cellFill(second)).toBe(restFill);
 
   // Sort chip toggles newest ↔ oldest.
   await screen.locator(".sb-screen-history__sort-chip").click();

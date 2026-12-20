@@ -82,6 +82,24 @@ describe("history screen stylesheet (UI-25)", () => {
     );
   });
 
+  it(`${PATH} binds the row highlight to the hover/focus pseudo-classes, not to a row at rest`, () => {
+    const css = stripComments(readCss(PATH));
+    // The compact row takes the hover fill only while hovered or focused
+    // (style-guide §19: hover on rows is color.bg.subtle).
+    expect(css).toMatch(
+      /\.sb-screen-history__row:hover,\s*\.sb-screen-history__row:focus-visible\s*\{[^}]*background-color: var\(--color-bg-subtle\)/
+    );
+    // The wide row likewise: the pointer hover and the keyboard focus are the
+    // only row fill; the L12 selected outline stays for the row ↑ / ↓ picked.
+    expect(css).toMatch(
+      /\.sb-screen-history__wide-row:hover td,\s*\.sb-screen-history__wide-row:focus-visible td\s*\{[^}]*background-color: var\(--color-bg-subtle\)/
+    );
+    // No row rule highlights a position (`:first-child` / `:first-of-type`) or
+    // a row attribute at rest with a fill.
+    expect(css).not.toMatch(/:first-(?:child|of-type)[^{]*\{[^}]*background-color/);
+    expect(css).not.toMatch(/:nth-child\(1\)[^{]*\{[^}]*background-color/);
+  });
+
   it(`${PATH} draws the wide L12 History table (UI-26)`, () => {
     const css = stripComments(readCss(PATH));
     expect(css).toContain('.sb-screen-history[data-layout="wide"]');
