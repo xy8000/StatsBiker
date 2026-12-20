@@ -655,6 +655,45 @@ describe("pre-ride check screen-module lifecycle", () => {
       "Sweet Spot 3 × 10"
     );
   });
+
+  it("ignores malformed updates and actions, clears the DTO and guards empty lifecycle calls", async () => {
+    // No screen is active: update() and unmount() are no-ops.
+    PreRideCheck.unmount();
+    expect(() => PreRideCheck.update(fixtureDto())).not.toThrow();
+    expect(() => PreRideCheck.update(null)).not.toThrow();
+
+    setTransport(createFixtureTransport("default"));
+    const { screen, own } = mountScreen();
+    await flush();
+
+    // A non-object update leaves the DTO on screen untouched.
+    PreRideCheck.update("not a dto");
+    PreRideCheck.update(null);
+    await flush();
+    expect(screen.dto?.workoutId).toBe("starter-sweet-spot-3x10");
+
+    // A bare CustomEvent without detail reads `detail === null` (happy-dom)
+    // and is ignored; a mode action carrying an unknown mode is ignored too.
+    screen.dispatchEvent(new CustomEvent("sb-action", { bubbles: true }));
+    screen
+      .querySelector(".sb-screen-pre-ride-check__body")
+      ?.dispatchEvent(
+        new CustomEvent("sb-action", {
+          detail: { name: PRE_RIDE_ACTIONS.mode, mode: "ftp" },
+          bubbles: true
+        })
+      );
+    await flush();
+    expect(own).toEqual([]);
+    expect(screen.controlMode).toBe("erg");
+
+    // Clearing the DTO hides the compact body again (error stays null).
+    screen.dto = null;
+    await flush();
+    expect(screen.dto).toBeNull();
+    expect(screen.error).toBeNull();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__body")?.hidden).toBe(true);
+  });
 });
 
 // ---- UI-19: the wide L02 Ready to ride composition -------------------------
