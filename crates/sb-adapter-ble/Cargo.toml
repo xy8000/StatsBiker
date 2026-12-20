@@ -12,6 +12,10 @@ default = []
 # Off by default so `cargo test --workspace` needs no radio, no D-Bus and no
 # system Bluetooth headers. CI builds it with `--features ble` (PLT-18).
 ble = ["dep:btleplug", "dep:tokio", "dep:tokio-stream"]
+# Test-only radio seam (BE-45, D-BLE-2): the in-memory FakeRadio the
+# port-contract suite runs the adapter's own logic against. Never wired by the
+# shell; the release build uses `ble` only.
+fake-radio = ["ble"]
 
 [dependencies]
 sb-domain = { workspace = true }
@@ -23,3 +27,12 @@ tokio-stream = { version = "0.1", optional = true, features = ["time"] }
 
 [dev-dependencies]
 sb-testkit = { workspace = true }
+
+# The port-contract suite runs the adapter over the fake radio (BE-45).
+[[test]]
+name = "port_contract"
+required-features = ["fake-radio"]
+
+[[test]]
+name = "radio"
+required-features = ["fake-radio"]
