@@ -138,18 +138,40 @@
   min-inline-size: 0;
 }
 
+/* The setup row (operator decision 2026-12-20): the repeat stepper on the
+ * left and the derived duration of WKT-07 on the right, their top edges on
+ * one line. The duration is a value, never an input (there is no duration
+ * control), and it carries no caption any more — `from the repeat count` was
+ * removed as unnecessary text.
+ *
+ * The contract Stepper is 190 px wide (44 + 8 + 86 + 8 + 44). In the compact
+ * column the duration figure therefore uses the screen-title step (24/600,
+ * the estimate values' step) so `50:00` and a stepped `1:02:00` stay beside
+ * the stepper at 390 px (190 + 16 + 103 = 309 of 326 px); the wide detail
+ * panel (424 px at 1200) has room for the metric step (32/600) matching the
+ * stepper's own value. Below ~360 px the row wraps instead of overflowing
+ * (190 + 8 + 76 needs 274 px of the 241 px column at 320). */
+.sb-screen-choose-workout__setup {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3) var(--space-4);
+  min-inline-size: 0;
+}
+
 .sb-screen-choose-workout__controls {
   display: flex;
   min-inline-size: 0;
 }
 
-/* The derived duration of WKT-07: a value with the `from the repeat count`
- * caption, never an input (there is no duration control). */
 .sb-screen-choose-workout__derived {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  margin-inline-start: auto;
   min-inline-size: 0;
+  text-align: end;
 }
 
 .sb-screen-choose-workout__derived-label,
@@ -163,18 +185,16 @@
 }
 
 .sb-screen-choose-workout__derived-value {
-  font-size: var(--type-metric-medium);
+  font-size: var(--type-title-screen);
   font-weight: 600;
-  line-height: 1.125;
+  line-height: 1.3334;
   color: var(--color-text-primary);
+  white-space: nowrap;
 }
 
-.sb-screen-choose-workout__derived-caption {
-  font-size: var(--type-caption);
-  font-weight: 400;
-  line-height: 1.2728;
-  letter-spacing: 0.01em;
-  color: var(--color-text-secondary);
+.sb-screen-choose-workout[data-layout="wide"] .sb-screen-choose-workout__derived-value {
+  font-size: var(--type-metric-medium);
+  line-height: 1.125;
 }
 
 /* The estimate block (WKT-09, Q18 = a): duration and total work in kJ only —

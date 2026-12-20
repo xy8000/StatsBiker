@@ -24,9 +24,10 @@
 //     `repeat.min` / `repeat.max` — 1..99, a disabled control at the bound and
 //     no error text, WKT-06/08); every press calls `set_repeats` and the
 //     returned DTO re-renders the block in one pass (WKT-10);
-//   - the derived duration (`from the repeat count`, WKT-07 — there is no
-//     duration control) and the estimate block: duration and total work in kJ,
-//     no load figure (Q18 = a; WKT-09);
+//   - the derived duration beside that stepper in one row (repeats left,
+//     duration right, WKT-07 — no duration control, no caption since the
+//     operator decision 2026-12-20) and the estimate block: duration and total
+//     work in kJ, no load figure (Q18 = a; WKT-09);
 //   - `Choose` (tap 2) — ButtonPrimary — which emits ONE routed `sb-action`
 //     `{ name: "choose", route: "preRide", workoutId }` (PLT-15).
 // A template without a repeat group shows no stepper and its `repeat.count`
@@ -775,10 +776,14 @@ export class ScreenChooseWorkout extends SbElement {
     derivedLabel.textContent = t("screens.chooseWorkout.durationLabel");
     const derivedValue = document.createElement("span");
     derivedValue.className = "sb-screen-choose-workout__derived-value";
-    const derivedCaption = document.createElement("span");
-    derivedCaption.className = "sb-screen-choose-workout__derived-caption";
-    derivedCaption.textContent = t("screens.chooseWorkout.durationCaption");
-    derived.append(derivedLabel, derivedValue, derivedCaption);
+    derived.append(derivedLabel, derivedValue);
+
+    // Operator decision 2026-12-20: the repeat stepper (left) and the derived
+    // duration (right) share one row — the caption `from the repeat count` is
+    // gone (WKT-07 amended).
+    const setup = document.createElement("div");
+    setup.className = "sb-screen-choose-workout__setup";
+    setup.append(controls, derived);
 
     const estimate = document.createElement("div");
     estimate.className = "sb-screen-choose-workout__estimate";
@@ -816,7 +821,7 @@ export class ScreenChooseWorkout extends SbElement {
       action: CHOOSE_WORKOUT_ACTIONS.choose
     });
 
-    content.append(profile, controls, derived, estimate, choose);
+    content.append(profile, setup, estimate, choose);
 
     const errorView = document.createElement("sb-empty-state") as EmptyState;
     errorView.classList.add("sb-screen-choose-workout__detail-error");
