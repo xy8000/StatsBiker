@@ -348,7 +348,11 @@ async fn handle(command: Command, worker: &mut Worker, state: &Arc<Mutex<DeviceS
                 Ok(()) => Reply::Unit,
                 Err(e) => Reply::Err(e),
             },
-            None => Reply::Err(no_trainer()),
+            // No trainer link (never paired, sensor-only or a lost link):
+            // there is nothing holding a setpoint to release, so the call
+            // succeeds without a wire write — the ERG → SIM switch works
+            // with the trainer away (WKT-18, DEV-08).
+            None => Reply::Unit,
         },
         Command::SetResistance(percent) => match worker.trainer_link() {
             Some(link) => {

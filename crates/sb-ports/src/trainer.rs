@@ -240,7 +240,14 @@ pub trait TrainerPort {
     /// response timeout and maps the device's refusal code into `PortError`.
     fn set_target(&mut self, target: Watt) -> Result<Ack, PortError>;
 
-    /// Release the setpoint (Sim, pause-free exit). DEV-08.
+    /// Release the setpoint (Sim, pause-free exit). DEV-08, WKT-18.
+    ///
+    /// Release is idempotent where there is nothing to release: with no
+    /// trainer link (never connected, sensor-only, disconnected or a lost
+    /// link) the call succeeds without a wire write, so the ERG → SIM switch
+    /// works while the trainer is away. A linked trainer that is read-only
+    /// (DEV-01) refuses with its labelled reason, and a release write that
+    /// fails on a connected link returns the error.
     fn release(&mut self) -> Result<(), PortError>;
 
     /// Write the manual SIM resistance in percent (WKT-26, BE-22): the

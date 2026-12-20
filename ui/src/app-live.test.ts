@@ -526,6 +526,41 @@ describe("live shell — the five routes on the BE-06 command surface (UI-22)", 
     expect(shell.querySelector("sb-screen-summary")).toBeNull();
   });
 
+  it("applies a successful set_control_mode answer to the workout screen without the error state", async () => {
+    // Operator report 2026-12-20: switching ERG → SIM mid-workout must follow
+    // the shell's answer and never drop into the #fail error state.
+    const backend = liveBackend();
+    setTransport(backend.transport);
+    const shell = createShell({ route: "workout" });
+    await flush();
+
+    const modeSwitch = (): Element | null =>
+      shell.querySelector("sb-screen-workout sb-segmented-control");
+    expect(modeSwitch()?.getAttribute("data-mode")).toBe("erg");
+    expect(shell.error).toBeNull();
+    expect(shell.querySelector<HTMLElement>(".sb-app-shell__error")?.hidden).toBe(true);
+
+    // One click on SIM sends `set_control_mode` and applies the returned
+    // snapshot (SIM, nothing enforced) to the mounted screen.
+    click(modeSwitch()?.querySelector('[data-option="sim"]') ?? null);
+    await flush();
+    expect(backend.calls[backend.calls.length - 1]).toEqual({
+      command: "set_control_mode",
+      args: { mode: "sim" }
+    });
+    const screen = shell.querySelector("sb-screen-workout") as
+      | (HTMLElement & { dto: SessionStateDto | null })
+      | null;
+    expect(screen?.dto?.controlMode).toBe("sim");
+    expect(screen?.dto?.enforcing).toBe(false);
+    expect(screen?.dto?.setpoint).toBe("idle");
+    expect(modeSwitch()?.getAttribute("data-mode")).toBe("sim");
+    // No #fail: the shell stays in the ride, the error view stays hidden.
+    expect(shell.error).toBeNull();
+    expect(shell.querySelector<HTMLElement>(".sb-app-shell__error")?.hidden).toBe(true);
+    expect(shell.querySelector("sb-screen-workout")).not.toBeNull();
+  });
+
   it("routes the notice Sim slot to notice_action with the notice id (ACT-02, NTC-04)", async () => {
     const backend = liveBackend();
     backend.session = structuredClone(noticeFixture) as unknown as SessionStateDto;

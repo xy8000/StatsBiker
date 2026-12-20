@@ -284,19 +284,40 @@ impl RideCore {
         Ok(())
     }
 
-    /// ERG → SIM (WKT-18, DEV-08, §8.8): one explicit release, the setpoint
-    /// machine leaves `applied` for `idle`, the target is kept as the
-    /// displayed reference and no further setpoint is written. The clock and
-    /// the record are untouched.
+    /// ERG → SIM (WKT-18, DEV-08, §8.8) with a control channel in force: one
+    /// explicit release, the setpoint machine leaves `applied` for `idle`,
+    /// the target is kept as the displayed reference and no further setpoint
+    /// is written. The clock and the record are untouched. A failed release
+    /// write on the connected trainer is an error and leaves the ride in ERG.
     pub fn release_to_sim(&mut self, trainer: &mut dyn TrainerPort) -> Result<(), AppError> {
         if self.mode == ControlMode::Sim {
             return Ok(());
         }
         trainer.release()?;
+        self.enter_sim();
+        Ok(())
+    }
+
+    /// ERG → SIM with **no control channel** (WKT-18, DEV-08, §8.8; DEV-01
+    /// read-only trainer, DEV-05 no device): nothing on a trainer holds a
+    /// setpoint, so there is nothing to release — the switch writes nothing
+    /// to the port and is a pure mode change. The setpoint machine still
+    /// leaves for `idle`, the target stays the displayed reference and the
+    /// clock and the record are untouched. The caller decides this from the
+    /// control channel in force ([`crate::SessionHost::set_control_mode`]);
+    /// a connected control channel always goes through
+    /// [`Self::release_to_sim`] so a real write fault is never swallowed.
+    pub fn release_to_sim_without_control(&mut self) {
+        if self.mode == ControlMode::Sim {
+            return;
+        }
+        self.enter_sim();
+    }
+
+    fn enter_sim(&mut self) {
         self.setpoint.release_to_sim();
         self.retry_due = None;
         self.mode = ControlMode::Sim;
-        Ok(())
     }
 
     /// SIM → ERG (WKT-18, §8.8): the target the plan calls for at this moment

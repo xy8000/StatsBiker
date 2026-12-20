@@ -2764,10 +2764,15 @@ impl SessionHost {
     /// A no-op request (the mode already in force) writes nothing and records
     /// nothing.
     ///
-    /// §8.8 rule 5 is checked here, not assumed: a trainer without the
-    /// simulation control refuses SIM and stays in ERG; a read-only (or
-    /// absent) trainer cannot enter ERG at all. Neither refusal changes the
-    /// mode or records an intervention.
+    /// §8.8 rule 5 is checked here, not assumed, and it is a check about a
+    /// control channel: a *controllable* trainer without the simulation
+    /// control refuses SIM and stays in ERG. With no control channel in force
+    /// — no device connected (DEV-05) or a read-only trainer (DEV-01) — no
+    /// setpoint is enforced and there is nothing to release, so ERG → SIM is
+    /// a pure mode change that writes nothing to the port (an absent trainer
+    /// must not block the switch). A read-only (or absent) trainer cannot
+    /// enter ERG at all. No refusal changes the mode or records an
+    /// intervention.
     pub fn set_control_mode(
         &mut self,
         ports: &mut SessionPorts<'_>,
@@ -2775,6 +2780,7 @@ impl SessionHost {
     ) -> Result<SessionSnapshot, AppError> {
         let state = self.state;
         let simulation_supported = self.simulation_supported;
+        let control_channel = self.control_writes.accepts_writes();
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "switch the control mode"));
         };
@@ -2785,13 +2791,13 @@ impl SessionHost {
             // A free ride has no plan target: it stays in SIM (WKT-26).
             return Err(AppError::FreeRideHasNoPlan("cannot switch to ERG"));
         }
-        if mode == ControlMode::Sim && !simulation_supported {
+        if mode == ControlMode::Sim && control_channel && !simulation_supported {
             return Err(sb_ports::PortError::Unsupported(SIM_UNSUPPORTED_REASON).into());
         }
         let at = running.ride.ride_time(ports.clock);
         match mode {
             ControlMode::Sim => {
-                running.ride.release_to_sim(ports.trainer)?;
+                switch_to_sim(&mut running.ride, control_channel, ports.trainer)?;
                 running.last_written = None;
             }
             ControlMode::Erg => {
@@ -2999,10 +3005,12 @@ impl SessionHost {
     /// * `pause` applies the existing pause rule — the clock freezes and the
     ///   ERG target steps down to 20 % (LIVE-12); in SIM the clock freezes
     ///   with no setpoint write (WKT-18). It records one `Pause` intervention.
-    /// * `sim` sends one release, switches the ride to SIM, keeps the target
-    ///   on the snapshot as a reference, writes no further setpoint and
-    ///   records one `ModeSwitch { to: sim }` intervention (WKT-18, §8.8). A
-    ///   second `sim` tap is a no-op: no second release, no second row.
+    /// * `sim` sends one release where a control channel can carry it (with
+    ///   no device or a read-only trainer there is nothing to release, so it
+    ///   writes nothing), switches the ride to SIM, keeps the target on the
+    ///   snapshot as a reference, writes no further setpoint and records one
+    ///   `ModeSwitch { to: sim }` intervention (WKT-18, §8.8). A second `sim`
+    ///   tap is a no-op: no second release, no second row.
     ///
     /// Either action acknowledges the notice as the athlete's (§9.5) without
     /// closing it — the standing state stays until the condition clears or the
@@ -3018,6 +3026,7 @@ impl SessionHost {
     ) -> Result<SessionSnapshot, AppError> {
         let state = self.state;
         let simulation_supported = self.simulation_supported;
+        let control_channel = self.control_writes.accepts_writes();
         let Some(running) = self.running.as_mut() else {
             return Err(wrong_state(state, "act on a notice"));
         };
@@ -3034,9 +3043,10 @@ impl SessionHost {
         if !actionable {
             return Err(AppError::NoticeNotActionable(notice_id.to_owned()));
         }
-        if action == NoticeAction::Sim && !simulation_supported {
+        if action == NoticeAction::Sim && control_channel && !simulation_supported {
             // §8.8 rule 5: the notice's `Sim` slot makes the same switch and
-            // meets the same capability check.
+            // meets the same capability check — with a control channel.
+            // Without one there is nothing to release and nothing to refuse.
             return Err(sb_ports::PortError::Unsupported(SIM_UNSUPPORTED_REASON).into());
         }
 
@@ -3053,7 +3063,7 @@ impl SessionHost {
             }
             NoticeAction::Sim => {
                 if running.ride.mode() != ControlMode::Sim {
-                    running.ride.release_to_sim(ports.trainer)?;
+                    switch_to_sim(&mut running.ride, control_channel, ports.trainer)?;
                     // Nothing is enforced in SIM: the target stays the
                     // displayed reference, writtenTargetW is empty.
                     running.last_written = None;
@@ -3395,6 +3405,25 @@ fn record_reconnect_failure(running: &mut RunningWorkout, failure: ReconnectFail
         control_reacquired: failure.control_reacquired,
         target_reapplied: None,
     });
+}
+
+/// Leave ERG for SIM (WKT-18, DEV-08, §8.8): the one release goes out only
+/// when a control channel can carry it. With no control channel in force
+/// (DEV-01 read-only trainer, DEV-05 no device) nothing on a trainer holds a
+/// setpoint, so there is nothing to release and the switch is a pure mode
+/// change; a failed release write on a connected trainer still returns the
+/// error and leaves the ride in ERG.
+fn switch_to_sim(
+    ride: &mut RideCore,
+    control_channel: bool,
+    trainer: &mut dyn TrainerPort,
+) -> Result<(), AppError> {
+    if control_channel {
+        ride.release_to_sim(trainer)
+    } else {
+        ride.release_to_sim_without_control();
+        Ok(())
+    }
 }
 
 fn wrong_state(state: SessionState, action: &'static str) -> AppError {
