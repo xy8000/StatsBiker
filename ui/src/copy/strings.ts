@@ -936,69 +936,75 @@ export const strings = {
         cancel: "Cancel"
       }
     },
-    // Minimal v0.2 Settings (UI-30, UI-31, Q28 = a): the screen title of the
-    // `settings` route and the athlete block — the FTP / scale / control-mode
-    // read-outs, the boundary caption, max HR (no default: `not set` until
-    // entered) with the measured entry, the age estimate and its deviation
-    // note, and the five heart-rate bands (ANA-12, Q35 = b, DSN-08). No
-    // permissions, signals, sync, backup or restore row (v0.4).
+    // Minimal v0.2 Settings (UI-30, UI-31, Q28 = a; v0.1.6 read-only cards):
+    // the `settings` route renders four read-only cards built from one
+    // template (FTP, max heart rate, heart-rate zones, privacy & data) and
+    // opens a dialog for every change (FTP, max heart rate, retention). Max HR
+    // has no default (ANA-12) and the five heart-rate bands come from the core
+    // (Q35 = b, DSN-08). No permissions, signals, sync, backup or restore card
+    // exists here (v0.4).
     settings: {
       title: "Settings",
-      athlete: {
-        section: "Athlete",
-        ftp: "FTP",
-        // WKT-16: the FTP row names the 200 W default while ftpIsDefault.
-        defaultsTo: "defaults to",
-        // Edit-in-place: the value is a button, the typing input names its unit.
-        ftpEdit: "Edit FTP",
-        ftpAria: "FTP in watts",
-        ftpInvalid: "Enter a whole number from 150 to 300 W.",
-        scale: "Scale",
-        effectiveFtp: "effective FTP",
-        // WKT-17: the remembered control mode word of the athlete block.
-        controlMode: "Control mode",
-        modeErg: "ERG",
-        modeSim: "SIM",
-        // DSN-08 decision 4: the inline boundary caption under the FTP control.
-        boundary: "Applies from the next segment boundary",
-        saveFailed: "Could not save the setting",
+      cards: {
+        ftp: {
+          label: "FTP",
+          unit: "W",
+          // WKT-16: the FTP caption names the 200 W default while ftpIsDefault.
+          defaultsTo: "defaults to",
+          // DSN-08 decision 4: the caption of a non-default FTP.
+          boundary: "applies from the next segment boundary",
+          edit: "Edit"
+        },
         maxHr: {
           label: "Max heart rate",
-          notSet: "not set",
+          notSet: "Not set",
           unit: "bpm",
-          source: {
-            measured: "measured",
-            estimated: "estimated"
-          },
           // The ±10–12 bpm pair is sb-domain's MAX_HR_TYPICAL_DEVIATION (BE-30,
           // ANA-12); the DTO carries no numbers, so the copy states them.
-          estimateNote: "±10–12 bpm typical — an estimate is stored as an estimate",
-          measuredLabel: "Type a measured value",
-          measuredAria: "Max heart rate in bpm",
-          ageLabel: "Age",
-          ageHint: "220 − age",
-          ageAria: "Age in years",
-          estimate: "Estimate from age",
-          invalidBpm: "Enter the max heart rate in whole bpm.",
-          invalidAge: "Enter the age in whole years."
+          captionMeasured: "measured",
+          captionEstimated: "estimated ±10–12 bpm",
+          edit: "Edit"
         },
         zones: {
-          section: "Heart-rate zones",
-          empty: "Set a max heart rate to see the five heart-rate zones.",
-          columnZone: "Zone",
-          columnPercent: "% max HR",
-          columnBpm: "BPM"
+          label: "Heart-rate zones",
+          empty: "Set max heart rate first"
+        },
+        privacy: {
+          label: "Privacy & data",
+          retention: "Retention",
+          join: " · ",
+          action: "Change…"
         }
       },
-      // The PRIVACY & DATA retention block (UI-31, DATA-09, Q29 = a, Q30 = a,
-      // NFR-15): the three policy rows, the consequence line from
-      // `retention_preview` (a count only — never bytes), `Apply retention`
-      // and the explicit `Delete old rides…` confirmation. The delete dialog
-      // body is the 2026-12-12 requirement wording verbatim; no export, zip or
-      // automatic deletion anywhere in this block.
-      privacy: {
-        section: "Privacy & data",
-        retention: "Retention",
+      ftpDialog: {
+        title: "FTP",
+        aria: "FTP in watts",
+        unit: "W",
+        decrease: "Decrease FTP",
+        increase: "Increase FTP",
+        hint: "150–300 W · applies from the next segment boundary",
+        invalid: "Enter a whole number from 150 to 300 W.",
+        saveFailed: "Could not save the setting"
+      },
+      maxHrDialog: {
+        title: "Max heart rate",
+        modeLabel: "Max heart rate mode",
+        measured: "Measured",
+        estimateMode: "Estimate from age",
+        bpmLabel: "Max heart rate",
+        bpmAria: "Max heart rate in bpm",
+        unit: "bpm",
+        ageLabel: "Age",
+        ageAria: "Age in years",
+        ageHint: "220 − age",
+        estimate: "Estimate",
+        estimateNote: "±10–12 bpm typical — an estimate is stored as an estimate",
+        join: " · ",
+        invalidBpm: "Enter the max heart rate in whole bpm.",
+        invalidAge: "Enter the age in whole years."
+      },
+      retentionDialog: {
+        title: "Retention",
         policyGroup: "Retention policy",
         policy: {
           keepForever: "Keep raw forever",
@@ -1006,7 +1012,7 @@ export const strings = {
           months12: "12 months",
           months6: "6 months"
         },
-        // Singular/plural pair the screens compose the consequence and the
+        // Singular/plural pair the screen composes the consequence and the
         // confirmation copy from (no interpolated catalogue entries).
         ride: {
           one: "ride",
@@ -1017,7 +1023,7 @@ export const strings = {
         olderThan6: "older than 6 months",
         nothingToDelete: "nothing to delete",
         rule: "Nothing is deleted automatically.",
-        apply: "Apply retention",
+        apply: "Apply",
         deleteAction: "Delete old rides…",
         delete: {
           title: {

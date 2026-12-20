@@ -1,19 +1,17 @@
-/* <sb-screen-settings> — Settings (UI-30, UI-31, v0.1.3 redesign).
+/* <sb-screen-settings> — Settings (UI-30, UI-31, v0.1.3, v0.1.6 read-only redesign).
  *
- * The compact/medium composition and the wide L07 block inside the
- * LaptopShell: athlete, max heart rate, heart-rate zones and privacy & data
- * as four cards of one shape (`.sb-screen-settings__card`: bg.surface, 1 px
- * border.subtle, radius.md, space-4 padding, one SectionLabel each). The wide
- * composition lays the cards out in a two-column grid under the full 1152
- * column (each column ~568 px, the L07 560 px athlete column's width) instead
- * of leaving a 560 px strip beside an empty 592 px. No v0.4 settings row
- * (permissions, signals, sync, backup, restore) exists here.
+ * The screen renders four read-only cards built from ONE template
+ * (<sb-settings-card>: SectionLabel, large value + unit, one caption, one
+ * action button) inside a grid whose rows all carry the same height
+ * (`align-items: stretch` + `grid-auto-rows: 1fr` on the wide two-column
+ * composition, one shared min-block-size token and one shared inner padding on
+ * every card). No card is click-editable: the action button opens the dialog.
  *
  * Layout only: every colour, type step, radius and spacing comes from the
  * token layer. The neutral HR-band palette is the HrZoneRow component's
- * (color.text.primary / color.text.secondary) — no zone colour token appears
- * in this file (Q35 = b, ANA-12: power and HR zones never share a palette
- * meaning).
+ * (color.text.primary / color.text.secondary) and the wide band columns follow
+ * it — no zone colour token appears in this file (Q35 = b, ANA-12: power and HR
+ * zones never share a palette meaning).
  *
  * Fluid width (NFR-63): the inset is the base theme's grid margin, never a
  * typed page width, and the breakpoints live only in theme/base.css.
@@ -51,19 +49,30 @@
   padding-inline: var(--grid-margin);
 }
 
+/* One column on the phone; every row stretches its cards to one height. */
 .sb-screen-settings__sections {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
   gap: var(--space-4);
   min-inline-size: 0;
 }
 
-/* One card shape for all four settings blocks (components instead of copies:
- * the same surface, border, radius, padding and vertical rhythm on each). */
-.sb-screen-settings__card {
+/* The zones card spans the full raster on both compositions. */
+.sb-screen-settings__zones {
+  grid-column: 1 / -1;
+}
+
+/* ---- the one card template (<sb-settings-card>) ---------------------------- */
+
+.sb-settings-card {
   display: flex;
   flex-direction: column;
-  gap: var(--space-3);
+  gap: var(--space-2);
+  /* One shared card floor: calc(space-5 x 7) = 168 px, identical on all four
+   * cards, so a row of cards has one height even before the grid stretches it. */
+  min-block-size: calc(var(--space-5) * 7);
+  box-sizing: border-box;
   min-inline-size: 0;
   padding: var(--space-4);
   background-color: var(--color-bg-surface);
@@ -71,113 +80,22 @@
   border-radius: var(--radius-md);
 }
 
-/* ---- athlete block: edit-in-place FTP ------------------------------------- */
-
-.sb-screen-settings__ftp {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  min-inline-size: 0;
+.sb-settings-card [hidden] {
+  display: none;
 }
 
-.sb-screen-settings__ftp-label {
-  font-size: var(--type-small);
-  font-weight: 400;
-  line-height: var(--type-body-small-line-height);
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
-}
-
-.sb-screen-settings__ftp-control {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  min-inline-size: 0;
-}
-
-/* The value is a native button with the field's own box: the affordance is
- * the outlined field; a click swaps it for the numeric input (same box). */
-.sb-screen-settings__ftp-value {
+.sb-settings-card__label {
   flex: 0 0 auto;
-  min-inline-size: 96px;
-  min-block-size: var(--density-target-min);
-  padding-block: var(--space-2);
-  padding-inline: var(--space-3);
-  background-color: var(--color-bg-raised);
-  border: 1px solid var(--color-border-raised);
-  border-radius: var(--radius-sm);
-  color: var(--color-text-primary);
-  font-family: inherit;
-  font-size: var(--type-body);
-  font-weight: 600;
-  line-height: 1.4667;
-  font-variant-numeric: tabular-nums;
-  cursor: text;
 }
 
-.sb-screen-settings__ftp-value:hover {
-  border-color: var(--color-accent-brand);
-}
-
-.sb-screen-settings__ftp-bounds {
-  font-size: var(--type-caption);
-  font-weight: 400;
-  line-height: 1.2728;
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
-}
-
-/* `Applies from the next segment boundary` (DSN-08 decision 4): the inline
- * caption under the FTP control. */
-.sb-screen-settings__boundary {
-  margin: 0;
-  font-size: var(--type-small);
-  font-weight: 400;
-  line-height: var(--type-body-small-line-height);
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
-}
-
-/* ---- shared note / error text --------------------------------------------- */
-
-.sb-screen-settings__maxhr-source,
-.sb-screen-settings__maxhr-note,
-.sb-screen-settings__zones-empty,
-.sb-screen-settings__retention-rule {
-  margin: 0;
-  font-size: var(--type-small);
-  font-weight: 400;
-  line-height: var(--type-body-small-line-height);
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
-}
-
-.sb-screen-settings__maxhr-source {
-  color: var(--color-text-primary);
-}
-
-.sb-screen-settings__ftp-error,
-.sb-screen-settings__save-error,
-.sb-screen-settings__entry-error,
-.sb-screen-settings__retention-error {
-  margin: 0;
-  font-size: var(--type-small);
-  font-weight: 400;
-  line-height: var(--type-body-small-line-height);
-  color: var(--color-status-danger);
-  overflow-wrap: anywhere;
-}
-
-/* ---- max heart rate ------------------------------------------------------- */
-
-/* `185 bpm` at the metric-medium step; `not set` (no default max HR, ANA-12)
- * falls back to the body step in color.text.secondary. */
-.sb-screen-settings__maxhr-value {
+/* The large value + unit: value at the metric-medium step (32/600, 36 px line
+ * box per style-guide §3), unit at the small step 13/400. */
+.sb-settings-card__value {
   display: flex;
   align-items: baseline;
   gap: var(--space-1);
   margin: 0;
+  min-inline-size: 0;
   font-size: var(--type-metric-medium);
   font-weight: 600;
   /* type.metric.medium 32/600 line box 36 (style-guide §3). */
@@ -186,66 +104,165 @@
   overflow-wrap: anywhere;
 }
 
-.sb-screen-settings__maxhr-value[data-state="unset"] {
+.sb-settings-card[muted] .sb-settings-card__value {
   font-size: var(--type-body);
   font-weight: 400;
   line-height: 1.4667;
   color: var(--color-text-secondary);
 }
 
-.sb-screen-settings__maxhr-number {
+.sb-settings-card__number {
   min-inline-size: 0;
 }
 
-.sb-screen-settings__maxhr-unit {
+.sb-settings-card__unit {
   font-size: var(--type-small);
   font-weight: 400;
   line-height: 1;
   color: var(--color-text-secondary);
 }
 
-/* The two typed entries (`Type a measured value`, `Age · 220 − age`). */
-.sb-screen-settings__entry {
+.sb-settings-card__caption {
+  margin: 0;
+  min-inline-size: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* The extra-content region (the zones card's band list); empty it collapses. */
+.sb-settings-card__slot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.sb-settings-card__slot:empty {
+  display: none;
+}
+
+/* The one action style of every card, pinned to the card's bottom edge. */
+.sb-settings-card__action {
+  display: flex;
+  margin-block-start: auto;
+  padding-block-start: var(--space-2);
+  min-inline-size: 0;
+}
+
+/* The action reaches the NFR-63 floor at analysis density too (the shared
+ * button box follows --density-control-height, 40 px wide). */
+.sb-settings-card__action > sb-button-secondary {
+  min-block-size: var(--density-target-min);
+}
+
+/* ---- heart-rate zones: compact list (contract HrZoneRow) ------------------- */
+
+.sb-screen-settings__zone-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-inline-size: 0;
+}
+
+.sb-screen-settings__zone-item {
+  min-inline-size: 0;
+}
+
+.sb-screen-settings__zones-empty {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* ---- heart-rate zones: wide band columns (neutral palette only) ------------ */
+
+.sb-screen-settings__bands {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.sb-screen-settings__band {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
   min-inline-size: 0;
 }
 
-.sb-screen-settings__entry-label {
-  margin: 0;
-  font-size: var(--type-label);
+.sb-screen-settings__band-tag {
+  font-size: var(--type-small);
   font-weight: 600;
-  /* type.label 12/600 line box 16 (SectionLabel's step). */
-  line-height: 1.3334;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
 }
 
-.sb-screen-settings__entry-hint {
+.sb-screen-settings__band-bpm {
+  font-size: var(--type-small);
   font-weight: 400;
-  text-transform: none;
-  letter-spacing: normal;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
 }
 
-.sb-screen-settings__entry-row {
+.sb-screen-settings__band-pct {
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+}
+
+/* ---- dialogs (DialogShell + DialogForm card) ------------------------------- */
+
+.sb-screen-settings__dialog-form {
+  max-inline-size: 406px;
+}
+
+/* The delete confirmation sits over the retention dialog (both are fixed
+ * overlays in the same stacking context; the later one wins). */
+.sb-screen-settings__delete-shell {
+  z-index: 2;
+}
+
+.sb-screen-settings__fields {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+.sb-screen-settings__dialog-mode {
+  display: flex;
+  min-inline-size: 0;
+}
+
+/* The shared segmented control keeps its 176 px master width; inside the
+ * dialog it fills the card's field column. */
+.sb-screen-settings__dialog-mode > sb-segmented-control {
+  inline-size: 100%;
+  min-block-size: var(--density-target-min);
+}
+
+.sb-screen-settings__stepper-row {
+  display: flex;
   align-items: center;
   gap: var(--space-2);
   min-inline-size: 0;
 }
 
-/* The native number fields (max-HR entries and the FTP edit-in-place input):
- * bg.raised, the 1 px border.strong outline, 15/600 in color.text.primary, at
- * the NFR-63 target floor. */
-.sb-screen-settings__input,
-.sb-screen-settings__ftp-input {
+/* The native number field: bg.raised, the 1 px border.strong outline, 15/600
+ * in color.text.primary, at the NFR-63 target floor. */
+.sb-screen-settings__input {
   flex: 1 1 120px;
   inline-size: 100%;
-  max-inline-size: 160px;
+  max-inline-size: 180px;
   min-inline-size: 0;
   min-block-size: var(--density-target-min);
   padding-inline: var(--space-3);
@@ -260,109 +277,89 @@
   text-align: start;
 }
 
-.sb-screen-settings__entry-action {
+/* The − / + stepper buttons around the FTP field: 44 x 44 at every density. */
+.sb-screen-settings__step {
+  display: inline-flex;
   flex: 0 0 auto;
-}
-
-/* The entry actions reach the NFR-63 floor at analysis density too (the
- * shared button box follows --density-control-height, 40 px wide). */
-.sb-screen-settings__entry-row > .sb-screen-settings__entry-action {
-  min-block-size: var(--density-target-min);
-}
-
-/* ---- heart-rate zones (neutral bands only) -------------------------------- */
-
-.sb-screen-settings__zone-list {
-  display: flex;
-  flex-direction: column;
-  min-inline-size: 0;
-}
-
-.sb-screen-settings__zone-item {
-  min-inline-size: 0;
-}
-
-/* The L07 five-row table: 40 px header band on bg.subtle with the 1 px
- * border.subtle rule, 44 px rows, ZONE 13/600, % MAX HR in color.text.secondary,
- * BPM right-aligned 13/600. */
-.sb-screen-settings__zone-table {
-  inline-size: 100%;
-  table-layout: fixed;
-  border-collapse: collapse;
-  margin: 0;
+  align-items: center;
+  justify-content: center;
+  inline-size: var(--density-target-min);
+  block-size: var(--density-target-min);
+  padding: 0;
+  background-color: var(--color-bg-raised);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
   color: var(--color-text-primary);
-  font-variant-numeric: tabular-nums;
-}
-
-.sb-screen-settings__zone-table thead th {
-  block-size: 40px;
-  box-sizing: border-box;
-  padding: 0;
-  background-color: var(--color-bg-subtle);
-  border-block-end: 1px solid var(--color-border-subtle);
-  color: var(--color-text-secondary);
-  font-size: var(--type-caption);
+  font-family: inherit;
+  font-size: var(--type-title-section);
   font-weight: 600;
-  line-height: 1.2728;
-  letter-spacing: 0.01em;
-  text-align: start;
-  text-transform: uppercase;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1;
+  cursor: pointer;
 }
 
-.sb-screen-settings__zone-table thead th[data-column="bpm"] {
-  text-align: end;
+.sb-screen-settings__step[disabled] {
+  color: var(--color-text-disabled);
+  cursor: default;
 }
 
-.sb-screen-settings__zone-row th,
-.sb-screen-settings__zone-row td {
-  block-size: 44px;
-  box-sizing: border-box;
-  padding: 0;
-  vertical-align: middle;
+.sb-screen-settings__unit {
+  flex: 0 0 auto;
   font-size: var(--type-small);
   font-weight: 400;
   line-height: var(--type-body-small-line-height);
-  text-align: start;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.sb-screen-settings__zone-row:not(:last-child) th,
-.sb-screen-settings__zone-row:not(:last-child) td {
-  box-shadow: inset 0 -1px 0 var(--color-border-subtle);
-}
-
-.sb-screen-settings__zone-row th[data-column="zone"] {
-  font-weight: 600;
-}
-
-.sb-screen-settings__zone-row td[data-column="percent"] {
   color: var(--color-text-secondary);
 }
 
-.sb-screen-settings__zone-row td[data-column="bpm"] {
-  font-weight: 600;
-  text-align: end;
-}
-
-/* ---- privacy & data: retention (UI-31) ----------------------------------- */
-
-.sb-screen-settings__retention-title {
+.sb-screen-settings__field-label {
   margin: 0;
-  font-size: var(--type-body);
+  font-size: var(--type-small);
   font-weight: 600;
-  line-height: 1.4667;
+  line-height: var(--type-body-small-line-height);
   color: var(--color-text-primary);
   overflow-wrap: anywhere;
 }
 
-/* The three policy rows: the card's `opt` rows drawn as a radiogroup — label
- * 15/600, the keepForever caption 13/400 in color.text.secondary, the 1 px
- * border.subtle outline and the brand outline while selected. */
+.sb-screen-settings__field-hint {
+  font-weight: 400;
+  color: var(--color-text-secondary);
+}
+
+.sb-screen-settings__hint {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-settings__result {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 600;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.sb-screen-settings__error-text {
+  margin: 0;
+  font-size: var(--type-small);
+  font-weight: 400;
+  line-height: var(--type-body-small-line-height);
+  color: var(--color-status-danger);
+  overflow-wrap: anywhere;
+}
+
+/* The age entry: `Estimate` sits beside the age field at the NFR-63 floor. */
+.sb-screen-settings__stepper-row > .sb-screen-settings__estimate {
+  flex: 0 0 auto;
+  min-block-size: var(--density-target-min);
+}
+
+/* The three retention rows: the card's `opt` rows drawn as a radiogroup —
+ * label 15/600, the keepForever caption 13/400 in color.text.secondary, the
+ * 1 px border.subtle outline and the brand outline while selected. */
 .sb-screen-settings__policy-group {
   display: flex;
   flex-direction: column;
@@ -415,8 +412,7 @@
 }
 
 /* The consequence line: count only (`N rides older than 12 months`), 13/600
- * in color.text.primary; the rule `Nothing is deleted automatically.` sits
- * under it in color.text.secondary. */
+ * in color.text.primary. */
 .sb-screen-settings__consequence {
   margin: 0;
   font-size: var(--type-small);
@@ -434,21 +430,20 @@
   min-inline-size: 0;
 }
 
-/* The two retention actions reach the NFR-63 floor at analysis density too
- * (the shared button box follows --density-control-height, 40 px wide). */
-.sb-screen-settings__retention-actions > .sb-screen-settings__retention-action {
-  min-block-size: var(--density-target-min);
-}
-
-/* The destructive `Delete old rides…` carries status.danger, never the brand
- * accent (the drawn destructive emphasis of the retention screen). */
+/* Both the dialog actions and the destructive `Delete old rides…` reach the
+ * NFR-63 floor at analysis density too. */
 .sb-screen-settings__retention-actions > .sb-screen-settings__delete-old {
+  min-block-size: var(--density-target-min);
   color: var(--color-status-danger);
 }
 
-/* The refused / failed confirmation keeps the card open; the core's message
- * sits under the DialogDanger card (the History pattern). The overlay itself
- * is the contract DialogShell (DialogShell.css). */
+.sb-screen-settings__dialog-form sb-button-primary,
+.sb-screen-settings__dialog-form sb-button-secondary {
+  min-block-size: var(--density-target-min);
+}
+
+/* The refused / failed confirmation keeps the dialog open; the core's message
+ * sits under the DialogDanger card (the History pattern). */
 .sb-screen-settings__delete-error {
   margin: var(--space-2) 0 0;
   font-size: var(--type-small);
@@ -488,8 +483,9 @@
 
 /* ---- wide L07 composition (UI-30, UI-31) ----------------------------------
  * The laptop block inside the LaptopShell: one 1152 column (responsive.md R2
- * cap) with the four cards in a two-column grid (each ~568 px, the L07
- * athlete column's width) and the version line across the full column. */
+ * cap) with the cards in a two-column grid. `align-items: stretch` and
+ * `grid-auto-rows: 1fr` give every row ONE height, so the FTP and the
+ * Max-HR card (and the retention card) share the same card box. */
 .sb-screen-settings[data-layout="wide"] .sb-screen-settings__body {
   inline-size: 100%;
   max-inline-size: 1152px;
@@ -502,7 +498,8 @@
 .sb-screen-settings[data-layout="wide"] .sb-screen-settings__sections {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: start;
+  grid-auto-rows: 1fr;
+  align-items: stretch;
   gap: var(--space-4);
 }
 

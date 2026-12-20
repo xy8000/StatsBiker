@@ -2496,3 +2496,36 @@ Free ride → `start_free_ride` + workout, active ride still reopens workout),
 `src/app-wide.test.ts` (wide rail: `rideStart` in the LaptopShell, header
 `Ride`, rail active, Choose workout → library), `e2e/routes.spec.ts` and the
 six-width smoke case for `rideStart` in `e2e/smoke.spec.ts`.
+
+## v0.1.6 Settings — read-only cards of one height + dialogs (FTP, Max HR, Retention)
+
+Operator report 2026-12-20 (v0.1.5): "Die Kacheln sind nicht gleich hoch. Zudem
+ist die Einstellung nicht intuitiv. Vielleicht braucht es einen Dialog fuer die
+Anpassung. Und Settings visualisiert erstmal nur."
+
+| Piece | Change |
+|---|---|
+| One card template | `src/screens/SettingsCard.ts` (`<sb-settings-card>`, a screen-level composite — not a contract master): `SectionLabel`, large value + unit, one caption, an optional `bodySlot` and one action button (contract `ButtonSecondary`, labels `Edit` / `Change…`). Read-only: no role, no tabindex, no click handler; the action button is the only control. |
+| Equal heights | `Settings.css`: one `.sb-settings-card` box (bg.surface, border.surface, radius.md, `var(--space-4)` padding, shared `min-block-size: calc(var(--space-5) * 7)`); the sections grid is `align-items: stretch`, the wide two-column grid (under the 1152 column) adds `grid-auto-rows: 1fr`, so every row — FTP beside Max HR, the full-width zones card, Privacy & data — has the same height. Compact is one column. |
+| Four cards | (1) FTP: `200` + `W`, caption `defaults to 200 W` while ftpIsDefault / `applies from the next segment boundary` otherwise, `Edit`. (2) Max heart rate: `184` + `bpm` or muted `Not set`, caption `measured` / `estimated ±10–12 bpm`, `Edit`. (3) Heart-rate zones: full width (`grid-column: 1 / -1`), five neutral bands — compact `HrZoneRow` rows, wide five band columns — display only, `Set max heart rate first` without max HR. (4) Privacy & data: `Retention · Keep raw forever` (12 / 6 months), caption `Nothing is deleted automatically.`, `Change…`. The Scale read-out and the control-mode row are removed. |
+| FTP dialog | `DialogShell` + `DialogForm` (closable false): title `FTP`, number field + `−`/`+` stepper (5 W, clamped to 150–300 W), unit `W`, hint caption, Cancel / Save. Inline error on an invalid entry (no command); Save calls `save_settings { patch: { ftpW } }` and the rebuilt PreRide answer re-renders the FTP card. |
+| Max-HR dialog | Title `Max heart rate`; `SegmentedControl` switches `Measured` (bpm field + Save -> `save_max_hr { request: { bpm } }`) and `Estimate from age` (age field + `Estimate` -> `estimate_max_hr { request: { age } }`, the answer prints `186 bpm · estimated ±10–12 bpm` plus the typical-deviation note; Save persists and closes). A stored estimate opens in Estimate mode. |
+| Retention dialog | Title `Retention`: radiogroup Keep raw forever / 12 months / 6 months, consequence line from `retention_preview { policy }` (count only), rule line, `Delete old rides…` (disabled at 0 rides) and Cancel / `Apply` -> `save_retention_policy { policy }`. `Delete old rides…` opens the existing `DialogDanger` confirmation (`Delete N rides?`, `export in the ride detail first`, Cancel / `Delete N rides` -> `delete_expired_rides { policy, confirmed: true }`) above the retention dialog. |
+| Focus / Esc | Esc and Cancel close the topmost dialog without saving; Tab / Shift+Tab stay inside the open dialog (focus trap over its focusable controls); opening focuses the first field / selected policy row and closing returns focus to the card's action button. Scrim taps emit the dialog's Cancel. |
+
+**Recorded departures**: the wide zones card uses five band columns instead of
+the L07 five-row table so that all four wide rows can share one height under
+`grid-auto-rows: 1fr`; the 2026-12-20 card overrides the v0.1.3 athlete block
+(inline FTP edit, scale + control-mode read-outs). `estimate_max_hr` persists
+the derived max HR (the backend has no dry-run), so `Estimate` already stores the
+estimate and `Save` confirms/closes (or re-estimates a changed age).
+
+Tests: `src/screens/Settings.test.ts` (card template + read-only cards,
+FTP dialog open/stepper/validation/save/cancel/failure/stale answers, Max-HR
+Measured + Estimate modes, Retention dialog + nested delete confirmation,
+focus trap and focus restore, wide bands, error/retry, lifecycle),
+`tests/settings-css.test.ts` (card template, stretch/1fr equal heights,
+full-width zones card, 44 px floors, neutral palette), `tests/border-fill-css.test.ts`
+(new card/input box selectors) and `e2e/settings.spec.ts` (equal card heights
+measured at 1440 px, all three dialogs, NFR-63 at every width with and without a
+dialog).

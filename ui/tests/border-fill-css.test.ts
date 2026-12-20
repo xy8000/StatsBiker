@@ -45,11 +45,10 @@ const BOXES: readonly BoxCase[] = [
     selector: /\.sb-screen-pre-ride-check\[data-layout="wide"\]\s+\.sb-screen-pre-ride-check__devices\s*\{/,
     fill: "surface"
   },
-  { file: "src/screens/Settings.css", selector: /\.sb-screen-settings__card\s*\{/, fill: "surface" },
-  { file: "src/screens/Settings.css", selector: /\.sb-screen-settings__ftp-value\s*\{/, fill: "raised" },
+  { file: "src/screens/Settings.css", selector: /\.sb-settings-card\s*\{/, fill: "surface" },
   {
     file: "src/screens/Settings.css",
-    selector: /\.sb-screen-settings__input,\s*\.sb-screen-settings__ftp-input\s*\{/,
+    selector: /\.sb-screen-settings__input\s*\{/,
     fill: "raised"
   },
   { file: "src/screens/Settings.css", selector: /\.sb-screen-settings__policy-row\s*\{/, fill: "surface" },
