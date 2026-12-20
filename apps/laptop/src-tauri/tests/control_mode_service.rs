@@ -53,6 +53,7 @@ fn world(tag: &str, trainer: FakeTrainer) -> (DataDir, Shell, Arc<ManualClock>) 
         clock: Arc::clone(&clock) as Arc<dyn sb_ports::ClockPort + Send + Sync>,
         log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
         trainer: Box::new(trainer),
+        probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::starter(),
     };
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");

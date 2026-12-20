@@ -77,6 +77,7 @@ fn open_shell(dir: &DataDir, clock: Arc<ManualClock>) -> Shell {
             clock: clock_port,
             log,
             trainer,
+            probe: Box::new(sb_testkit::FakeProbe::default()),
             library,
         },
         SLOW_TICK,

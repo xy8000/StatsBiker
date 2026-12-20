@@ -29,3 +29,42 @@ pub use sim::{
     DEFAULT_NAME, Fault, HEART_RATE_RSSI_DBM, SAMPLE_INTERVAL_MS, SPEED_CADENCE_RSSI_DBM,
     SimSensorKind, SimTrainer, TRAINER_RSSI_DBM,
 };
+
+use sb_ports::{HostCapabilities, HostCapabilitiesPort};
+
+/// The simulator's host capability probe (BE-47, A-BLE-2): the simulator
+/// stands in for a radio-equipped client, so the pair and devices flows are
+/// exercisable over `sim` — BLE is available, ANT+ is not.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SimProbe;
+
+impl SimProbe {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl HostCapabilitiesPort for SimProbe {
+    fn host_capabilities(&self) -> HostCapabilities {
+        HostCapabilities {
+            ble: true,
+            ant: false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_simulator_stands_in_for_a_ble_client_without_ant() {
+        assert_eq!(
+            SimProbe::new().host_capabilities(),
+            HostCapabilities {
+                ble: true,
+                ant: false,
+            }
+        );
+    }
+}

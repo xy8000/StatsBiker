@@ -240,6 +240,7 @@ fn the_shell_snapshot_shows_reconnecting_then_ready_after_the_target_is_reapplie
         clock: clock_port,
         log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
         trainer: Box::new(trainer),
+        probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::starter(),
     };
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell starts");

@@ -23,7 +23,7 @@ use std::sync::Arc;
 
 use sb_adapter_store::{SqliteStore, TemplateFolder};
 use sb_app::{AppError, SessionSettings, WorkoutFlow, WorkoutLibrary};
-use sb_ports::{ClockPort, PortError, TrainerPort};
+use sb_ports::{ClockPort, HostCapabilitiesPort, PortError, TrainerPort};
 
 use crate::clock::SystemClock;
 
@@ -37,6 +37,10 @@ pub struct Runtime {
     pub clock: Arc<dyn ClockPort + Send + Sync>,
     pub log: SqliteStore,
     pub trainer: Box<dyn TrainerPort + Send>,
+    /// The host capability probe chosen beside the trainer (BE-47, PLT-12):
+    /// `BleProbe` under `ble`, `SimProbe` under `sim`, `NoProbe` otherwise.
+    /// The shell reads it per call; nothing is cached at boot.
+    pub probe: Box<dyn HostCapabilitiesPort + Send>,
     /// The workout library the three-tap flow lists and chooses from. It is
     /// owned here so the shell is the one composition root that decides where
     /// templates come from: the folder `<data-dir>/workouts/`, loaded at
@@ -75,10 +79,12 @@ pub fn wire(data_dir: impl AsRef<Path>) -> Result<Runtime, PortError> {
     // `<data-dir>/workouts/`; a stored workouts-folder setting is deferred.
     let source = TemplateFolder::open_in_data_dir(data_dir, &log)?;
     let library = WorkoutLibrary::load(&source).map_err(library_error)?;
+    let (trainer, probe) = select_adapter();
     Ok(Runtime {
         clock: Arc::new(SystemClock::new()),
         log,
-        trainer: select_trainer(),
+        trainer,
+        probe,
         library,
     })
 }
@@ -92,19 +98,29 @@ fn library_error(error: AppError) -> PortError {
     }
 }
 
-/// The one `cfg` in the product that chooses an implementation.
-fn select_trainer() -> Box<dyn TrainerPort + Send> {
+/// The one `cfg` in the product that chooses an implementation: the trainer
+/// and its host capability probe are chosen together, in one place.
+fn select_adapter() -> (
+    Box<dyn TrainerPort + Send>,
+    Box<dyn HostCapabilitiesPort + Send>,
+) {
     #[cfg(feature = "ble")]
     {
-        Box::new(sb_adapter_ble::BleTrainer::new())
+        (
+            Box::new(sb_adapter_ble::BleTrainer::new()),
+            Box::new(sb_adapter_ble::BleProbe::new()),
+        )
     }
     #[cfg(all(feature = "sim", not(feature = "ble")))]
     {
-        Box::new(sb_adapter_sim::SimTrainer::new())
+        (
+            Box::new(sb_adapter_sim::SimTrainer::new()),
+            Box::new(sb_adapter_sim::SimProbe::new()),
+        )
     }
     #[cfg(not(any(feature = "ble", feature = "sim")))]
     {
-        Box::new(NoTrainer)
+        (Box::new(NoTrainer), Box::new(NoProbe))
     }
 }
 
@@ -169,9 +185,25 @@ fn no_trainer() -> PortError {
     PortError::Unavailable("this build has no trainer adapter (features `ble` and `sim` are off)")
 }
 
+/// The capability probe of a build with neither `ble` nor `sim`: no radio
+/// stack is present, so every capability is `false` (PLT-12, BE-47).
+#[cfg(not(any(feature = "ble", feature = "sim")))]
+struct NoProbe;
+
+#[cfg(not(any(feature = "ble", feature = "sim")))]
+impl HostCapabilitiesPort for NoProbe {
+    fn host_capabilities(&self) -> sb_ports::HostCapabilities {
+        sb_ports::HostCapabilities {
+            ble: false,
+            ant: false,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sb_ports::HostCapabilities;
 
     fn temp_dir(tag: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("sb-wire-{tag}-{}", std::process::id()))
@@ -204,6 +236,40 @@ mod tests {
             assert!(matches!(err, PortError::Unavailable(_)));
         }
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A build with neither feature names no radio stack and answers
+    /// `ble: false` from its probe (BE-47, PLT-12).
+    #[cfg(not(any(feature = "ble", feature = "sim")))]
+    #[test]
+    fn a_build_with_neither_feature_answers_no_ble() {
+        let dir = temp_dir("no-probe");
+        let runtime = wire(&dir).expect("the store opens on an empty directory");
+        assert_eq!(
+            runtime.probe.host_capabilities(),
+            HostCapabilities {
+                ble: false,
+                ant: false,
+            }
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The `sim` build wires the simulator's probe: BLE available, ANT+ not
+    /// (BE-47, A-BLE-2).
+    #[cfg(all(feature = "sim", not(feature = "ble")))]
+    #[test]
+    fn the_sim_build_reports_ble_and_no_ant() {
+        let dir = temp_dir("sim-probe");
+        let runtime = wire(&dir).expect("the store opens on an empty directory");
+        assert_eq!(
+            runtime.probe.host_capabilities(),
+            HostCapabilities {
+                ble: true,
+                ant: false,
+            }
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -18,6 +18,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod capabilities;
 pub mod clock;
 pub mod duplicates;
 pub mod error;
@@ -31,6 +32,7 @@ pub mod settings;
 pub mod store_export;
 pub mod trainer;
 
+pub use capabilities::{HostCapabilities, HostCapabilitiesPort};
 pub use clock::ClockPort;
 pub use duplicates::{
     DUPLICATE_REASON_SAME_CONTENT_HASH, DUPLICATE_REASON_SAME_START_AND_DEVICES,

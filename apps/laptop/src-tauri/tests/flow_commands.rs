@@ -63,6 +63,7 @@ fn runtime_with_trainer(dir: &DataDir, clock: Arc<ManualClock>, trainer: SimTrai
         clock: clock_port,
         log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
         trainer: Box::new(trainer),
+        probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::starter(),
     }
 }
@@ -681,6 +682,7 @@ fn sim_is_refused_when_the_trainer_has_no_simulation_control() {
             cadence: true,
             ..Capabilities::default()
         })),
+        probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::starter(),
     };
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
@@ -890,6 +892,7 @@ fn the_tick_thread_ends_the_resume_lead_in_five_seconds_after_resume() {
         clock: Arc::new(SystemClock::new()),
         log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
         trainer: Box::new(SimTrainer::new()),
+        probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::starter(),
     };
     let shell = Shell::from_runtime(runtime, TICK_PERIOD).expect("the shell opens");
@@ -1299,6 +1302,7 @@ fn reopen_notice_restarts_the_announcement_and_refuses_an_unknown_id() {
         clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
         log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
         trainer: Box::new(SimTrainer::new().with_faults([Fault::Drop])),
+        probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::starter(),
     };
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
@@ -1397,6 +1401,7 @@ fn notice_action_acts_on_the_notice_over_the_simulator_and_refuses_unknown_ids()
         clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
         log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
         trainer: Box::new(SimTrainer::new().with_faults([Fault::Drop])),
+        probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::starter(),
     };
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
@@ -1504,6 +1509,7 @@ fn notice_action_sim_releases_once_acknowledges_and_persists_one_switch() {
         clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
         log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
         trainer: Box::new(SimTrainer::new().with_faults([Fault::Drop])),
+        probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::starter(),
     };
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
@@ -1625,6 +1631,7 @@ fn notice_action_on_a_recoverable_notice_is_refused_non_retryable() {
         clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
         log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
         trainer: Box::new(SharedTrainer(Arc::clone(&trainer))),
+        probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::new([template]).unwrap(),
     };
     let shell = Shell::from_runtime(runtime, SLOW_TICK).expect("the shell opens");
@@ -2350,6 +2357,7 @@ fn short_block_runtime(dir: &DataDir, clock: Arc<ManualClock>) -> Runtime {
         clock: Arc::clone(&clock) as Arc<dyn ClockPort + Send + Sync>,
         log: SqliteStore::open_in_data_dir(&dir.0).expect("the store opens in the temp dir"),
         trainer: Box::new(SimTrainer::new()),
+        probe: Box::new(sb_testkit::FakeProbe::default()),
         library: WorkoutLibrary::new([short_block_template()]).unwrap(),
     }
 }
