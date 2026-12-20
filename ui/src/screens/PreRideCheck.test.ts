@@ -20,13 +20,11 @@ import {
   deviceRoleLabel,
   deviceStateLabel,
   deviceTone,
-  effectiveFtpLine,
   ftpRowLabel,
   ftpStepGlyph,
   ftpStepLabel,
   missingMetricLabel,
   preRideSubtitle,
-  rangeLine,
   summaryCells
 } from "./PreRideCheck";
 import * as PreRideCheck from "./PreRideCheck";
@@ -657,6 +655,45 @@ describe("pre-ride check screen-module lifecycle", () => {
       "Sweet Spot 3 × 10"
     );
   });
+
+  it("ignores malformed updates and actions, clears the DTO and guards empty lifecycle calls", async () => {
+    // No screen is active: update() and unmount() are no-ops.
+    PreRideCheck.unmount();
+    expect(() => PreRideCheck.update(fixtureDto())).not.toThrow();
+    expect(() => PreRideCheck.update(null)).not.toThrow();
+
+    setTransport(createFixtureTransport("default"));
+    const { screen, own } = mountScreen();
+    await flush();
+
+    // A non-object update leaves the DTO on screen untouched.
+    PreRideCheck.update("not a dto");
+    PreRideCheck.update(null);
+    await flush();
+    expect(screen.dto?.workoutId).toBe("starter-sweet-spot-3x10");
+
+    // A bare CustomEvent without detail reads `detail === null` (happy-dom)
+    // and is ignored; a mode action carrying an unknown mode is ignored too.
+    screen.dispatchEvent(new CustomEvent("sb-action", { bubbles: true }));
+    screen
+      .querySelector(".sb-screen-pre-ride-check__body")
+      ?.dispatchEvent(
+        new CustomEvent("sb-action", {
+          detail: { name: PRE_RIDE_ACTIONS.mode, mode: "ftp" },
+          bubbles: true
+        })
+      );
+    await flush();
+    expect(own).toEqual([]);
+    expect(screen.controlMode).toBe("erg");
+
+    // Clearing the DTO hides the compact body again (error stays null).
+    screen.dto = null;
+    await flush();
+    expect(screen.dto).toBeNull();
+    expect(screen.error).toBeNull();
+    expect(screen.querySelector<HTMLElement>(".sb-screen-pre-ride-check__body")?.hidden).toBe(true);
+  });
 });
 
 // ---- UI-19: the wide L02 Ready to ride composition -------------------------
@@ -759,7 +796,12 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     expect(ftpText(screen, "sb-screen-pre-ride-check__ftp-label")).toBe("FTP");
     expect(ftpValue(screen)).toBe("225");
     expect(ftpText(screen, "sb-screen-pre-ride-check__ftp-unit")).toBe("W");
-    expect(ftpText(screen, "sb-screen-pre-ride-check__ftp-bounds")).toBe("150 – 300 W");
+    // Operator decision 2026-12-20: the internal 150–400 W bounds stay
+    // invisible — no bounds line under the FTP control.
+    expect(screen.querySelector(".sb-screen-pre-ride-check__ftp-bounds")).toBeNull();
+    expect(screen.textContent ?? "").not.toContain("150 – 400 W");
+    expect(screen.textContent ?? "").not.toContain("150 – 300 W");
+    expect(screen.textContent ?? "").not.toContain("400 W");
 
     // No SCALE anywhere: every new ride starts at 100 % (operator rule
     // 2026-12-20), compact and wide alike.
@@ -768,11 +810,11 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     expect(screenText).not.toContain("SCALE");
     expect(screenText).not.toContain("%");
 
-    // The effective FTP line and the MODE block sit under the FTP control.
+    // The effective-FTP line is gone too (operator decision 2026-12-20); the
+    // MODE block stays under the FTP control in the check column.
     const check = screen.querySelector(".sb-screen-pre-ride-check__wide-check");
-    expect(check?.querySelector(".sb-screen-pre-ride-check__effective-ftp")?.textContent).toBe(
-      "effective FTP 225 W"
-    );
+    expect(check?.querySelector(".sb-screen-pre-ride-check__effective-ftp")).toBeNull();
+    expect(screenText.toLowerCase()).not.toContain("effective ftp");
     expect(check?.querySelector(".sb-screen-pre-ride-check__mode sb-segmented-control")).not.toBeNull();
 
     // Plan panel and the devices block are beside the check (the side column).
@@ -844,9 +886,7 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     expect(screen.dto?.ftpW).toBe(230);
     expect(screen.pendingFtp).toBeNull();
     expect(ftpValue(screen)).toBe("230");
-    expect(screen.querySelector(".sb-screen-pre-ride-check__effective-ftp")?.textContent).toBe(
-      "effective FTP 230 W"
-    );
+    expect(screen.querySelector(".sb-screen-pre-ride-check__effective-ftp")).toBeNull();
     expect(ftpText(screen, "sb-screen-pre-ride-check__ftp-label")).toBe("FTP");
 
     // The default label follows the answer's ftpIsDefault (WKT-16).
@@ -859,9 +899,6 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     expect(ftpValue(screen)).toBe("200");
     expect(ftpText(screen, "sb-screen-pre-ride-check__ftp-label")).toBe(
       "FTP · defaults to 200 W"
-    );
-    expect(screen.querySelector(".sb-screen-pre-ride-check__effective-ftp")?.textContent).toBe(
-      "effective FTP 200 W"
     );
   });
 
@@ -901,7 +938,7 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     ]);
   });
 
-  it("disables the step buttons at the 150 W and 300 W bounds and emits nothing there", async () => {
+  it("disables the step buttons at the 150 W and 400 W bounds and emits nothing there", async () => {
     const calls: SaveCall[] = [];
     const transport: Transport = (command, args) => {
       calls.push({ command, args });
@@ -938,7 +975,7 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     expect(calls).toEqual([]);
     atMin.screen.remove();
 
-    const atMax = await renderWide(withDto({ ftpW: 300, effectiveFtpW: 300 }), transport);
+    const atMax = await renderWide(withDto({ ftpW: 400, effectiveFtpW: 400 }), transport);
     expect(ftpSteps(atMax.screen).map((button) => button.disabled)).toEqual([
       false,
       false,
@@ -951,8 +988,8 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     expect(calls).toEqual([]);
     atMax.screen.remove();
 
-    // One watt below the ceiling the plus buttons still step, clamped to 300.
-    const nearMax = await renderWide(withDto({ ftpW: 299, effectiveFtpW: 299 }), transport);
+    // One watt below the ceiling the plus buttons still step, clamped to 400.
+    const nearMax = await renderWide(withDto({ ftpW: 399, effectiveFtpW: 399 }), transport);
     expect(ftpSteps(nearMax.screen).map((button) => button.disabled)).toEqual([
       false,
       false,
@@ -961,8 +998,8 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     ]);
     click(ftpStep(nearMax.screen, 5));
     await flush();
-    expect(calls).toEqual([{ command: "save_settings", args: { patch: { ftpW: 300 } } }]);
-    expect(ftpValue(nearMax.screen)).toBe("300");
+    expect(calls).toEqual([{ command: "save_settings", args: { patch: { ftpW: 400 } } }]);
+    expect(ftpValue(nearMax.screen)).toBe("400");
   });
 
   it("ignores non-button clicks, non-numeric deltas, missing deltas and the compact host", async () => {
@@ -1155,9 +1192,6 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     expect(screen.pendingFtp).toBeNull();
     expect(screen.dto?.ftpW).toBe(235);
     expect(ftpValue(screen)).toBe("235");
-    expect(screen.querySelector(".sb-screen-pre-ride-check__effective-ftp")?.textContent).toBe(
-      "effective FTP 235 W"
-    );
   });
 
   it("bounds the four step buttons from the DTO's ftpMinW/ftpMaxW and disables the control at the bound", async () => {
@@ -1174,7 +1208,9 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
       withDto({ ftpW: 280, ftpMinW: 160, ftpMaxW: 280, effectiveFtpW: 280 }),
       transport
     );
-    expect(ftpText(atMax.screen, "sb-screen-pre-ride-check__ftp-bounds")).toBe("160 – 280 W");
+    // Even a DTO carrying other bounds draws no bounds line.
+    expect(atMax.screen.querySelector(".sb-screen-pre-ride-check__ftp-bounds")).toBeNull();
+    expect(atMax.screen.textContent ?? "").not.toContain("160 – 280 W");
     expect(ftpSteps(atMax.screen).map((button) => button.disabled)).toEqual([
       false,
       false,
@@ -1192,14 +1228,11 @@ describe("pre-ride check wide L02 composition (UI-19)", () => {
     expect(ftpValue(atMax.screen)).toBe("275");
   });
 
-  it("exports the wide helpers with the fitted FTP bounds and the header copy", () => {
+  it("exports the wide helpers with the internal 150–400 W bounds and the header copy", () => {
     const fixture = fixtureDto();
     expect(fixture.ftpMinW).toBe(150);
-    expect(fixture.ftpMaxW).toBe(300);
+    expect(fixture.ftpMaxW).toBe(400);
     expect(FTP_STEPS).toEqual([-5, -1, 1, 5]);
-    expect(rangeLine(fixture.ftpMinW, fixture.ftpMaxW, "W")).toBe("150 – 300 W");
-    expect(rangeLine(50, 200, "%")).toBe("50 – 200 %");
-    expect(effectiveFtpLine({ effectiveFtpW: 337.5 })).toBe("effective FTP 338 W");
     expect(
       preRideSubtitle({ devices: [device({ ready: true })] }, "erg")
     ).toBe("1 sensor ready · ERG");

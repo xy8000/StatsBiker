@@ -190,10 +190,11 @@
 /* ---- wide L02 Ready to ride composition (UI-19) -------------------------
  * The wide block of the preRide route (L02 Ready to ride, laptop-screens.md):
  * one 1152 column (the responsive.md R2 cap for the wide class) — the check
- * column 640 on the left (the four-button FTP control, the effective FTP
- * line, the MODE control) and the plan panel + the devices block 488 beside
- * it, with the GO row under the grid. The LaptopShell header carries the title
- * and subtitle; this screen draws only the columns and the action row.
+ * column 640 on the left (the four-button FTP control, the MODE control; no
+ * bounds line and no effective-FTP line since the 2026-12-20 operator
+ * decision) and the plan panel + the devices block 488 beside it, with the GO
+ * row under the grid. The LaptopShell header carries the title and subtitle;
+ * this screen draws only the columns and the action row.
  */
 .sb-screen-pre-ride-check__wide-layout {
   display: flex;
@@ -233,10 +234,10 @@
  * across the column — −5 / −1 at the left, the value slot centred (86 wide),
  * +1 / +5 at the right edge (operator report 2026-12-20: ±1 and ±5 beside the
  * value). The row is a non-contract composition of the screen: the same
- * label / group / bounds anatomy and type ramps as the contract `Stepper`
- * (label and bounds --type-caption, value --type-metric-medium 32/600, unit
- * --type-small), with 44 x 44 step targets (NFR-63) that stay 44 px at the
- * analysis density too. */
+ * label / group anatomy and type ramps as the contract `Stepper` (label
+ * --type-caption, value --type-metric-medium 32/600, unit --type-small), with
+ * 44 x 44 step targets (NFR-63) that stay 44 px at the analysis density too.
+ * The bounds line is not drawn (operator decision 2026-12-20). */
 .sb-screen-pre-ride-check__wide-ftp {
   display: flex;
   flex-direction: column;
@@ -315,25 +316,6 @@
   font-weight: 400;
   line-height: 1;
   color: var(--color-text-secondary);
-}
-
-.sb-screen-pre-ride-check__ftp-bounds {
-  margin: 0;
-  font-size: var(--type-caption);
-  font-weight: 400;
-  line-height: 1.2728;
-  letter-spacing: 0.01em;
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
-}
-
-.sb-screen-pre-ride-check__effective-ftp {
-  margin: 0;
-  font-size: var(--type-body-small);
-  font-weight: var(--type-body-small-weight);
-  line-height: var(--type-body-small-line-height);
-  color: var(--color-text-secondary);
-  overflow-wrap: anywhere;
 }
 
 .sb-screen-pre-ride-check__save-error {

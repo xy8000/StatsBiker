@@ -190,7 +190,7 @@
   },
   "ftpW": 225,
   "ftpMinW": 150,
-  "ftpMaxW": 300,
+  "ftpMaxW": 400,
   "startScalePercent": 100,
   "effectiveFtpW": 225,
   "scaleMinPercent": 50,

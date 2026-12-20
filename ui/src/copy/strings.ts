@@ -515,7 +515,6 @@ export const strings = {
       // default while the FTP is unset (WKT-16: "FTP · defaults to 200 W").
       ftp: "FTP",
       defaultsTo: "defaults to",
-      effectiveFtp: "effective FTP",
       // The wide L02 composition (UI-19): the shell header subtitle
       // (`2 sensors ready · ERG`) and the inline save-error line
       // (`Could not save the setting (…)`). The four FTP step buttons take
@@ -1015,8 +1014,11 @@ export const strings = {
         unit: "W",
         decrease: "Decrease FTP",
         increase: "Increase FTP",
-        hint: "150–300 W · applies from the next segment boundary",
-        invalid: "Enter a whole number from 150 to 300 W.",
+        // Operator decision 2026-12-20: the dialog hint names no range
+        // figures — the internal 150–400 W bounds stay invisible; only an
+        // invalid entry is answered with the range in the inline message.
+        hint: "applies from the next segment boundary",
+        invalid: "Enter a whole number from 150 to 400 W.",
         saveFailed: "Could not save the setting"
       },
       maxHrDialog: {

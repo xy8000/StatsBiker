@@ -85,7 +85,7 @@ fn pre_ride_dto_carries_the_plan_and_the_start_scale() {
         plan,
         ftp: scale.base(),
         ftp_min_w: 150,
-        ftp_max_w: 300,
+        ftp_max_w: 400,
         start_scale_percent: scale.start_percent(),
         effective_ftp: scale.effective_ftp(),
         total_work_kj,
@@ -106,9 +106,9 @@ fn pre_ride_dto_carries_the_plan_and_the_start_scale() {
     assert_eq!(json["startScalePercent"], 100);
     assert_eq!(json["effectiveFtpW"], 200);
     // UI-19 follow-up: the FTP stepper's bounds travel on the check, like the
-    // scale bounds (WKT-16, the cmp / stepper master range 150–300 W).
+    // FTP bounds (WKT-16, operator decision 2026-12-20: internal 150–400 W).
     assert_eq!(json["ftpMinW"], 150);
-    assert_eq!(json["ftpMaxW"], 300);
+    assert_eq!(json["ftpMaxW"], 400);
     assert_eq!(json["plan"]["totalDurationS"], 1800);
     assert_eq!(json["plan"]["blocks"][0]["target"]["kind"], "ramp");
     assert_eq!(
@@ -230,7 +230,7 @@ fn pre_ride_view_with(
         repeat: repeat_count.map(RepeatControl::new),
         ftp: scale.base(),
         ftp_min_w: 150,
-        ftp_max_w: 300,
+        ftp_max_w: 400,
         start_scale_percent: scale.start_percent(),
         effective_ftp: scale.effective_ftp(),
         total_work_kj,

@@ -30,7 +30,8 @@
 // `Delete old rides?` confirmation with DialogDanger):
 //
 //   - FTP (`FTP`): number field + the −/+ stepper (5 W, clamped to the
-//     sb-domain bounds 150–300 W), unit W, hint caption; Cancel / Save;
+//     sb-domain bounds 150–400 W, not displayed), unit W, hint caption
+//     `applies from the next segment boundary`; Cancel / Save;
 //     an invalid entry shows the inline message and sends nothing; Save calls
 //     `save_settings { patch: { ftpW } }` and the answer re-renders the card.
 //   - Max heart rate (`Max heart rate`): a SegmentedControl switches between
@@ -194,11 +195,12 @@ export function retentionDialogPrimary(rideCount: number): string {
 /**
  * The FTP bounds: RC-06's `AthleteSettingsDto` carries no `ftpMinW` /
  * `ftpMaxW` (the `PreRideDto` does); these are sb-domain's `FTP_MIN_W` /
- * `FTP_MAX_W` (BE-01). The 5 W step is the style-guide §16 FTP step shared
+ * `FTP_MAX_W` (BE-01; 150 / 400 W since the operator decision 2026-12-20, not
+ * displayed anywhere). The 5 W step is the style-guide §16 FTP step shared
  * with the L02 check.
  */
 export const FTP_MIN_W = 150;
-export const FTP_MAX_W = 300;
+export const FTP_MAX_W = 400;
 export const FTP_STEP_W = 5;
 
 /** The FTP card's caption: `defaults to 200 W` while ftpIsDefault, else the boundary line. */

@@ -304,13 +304,14 @@ describe("Settings formatting helpers", () => {
     expect(retentionCardValue("months6")).toBe("Retention · 6 months");
 
     expect(FTP_MIN_W).toBe(150);
-    expect(FTP_MAX_W).toBe(300);
+    expect(FTP_MAX_W).toBe(400);
     expect(FTP_STEP_W).toBe(5);
     expect(parseFtpW("200")).toBe(200);
     expect(parseFtpW(" 150 ")).toBe(150);
     expect(parseFtpW("300")).toBe(300);
+    expect(parseFtpW("400")).toBe(400);
     expect(parseFtpW("149")).toBeNull();
-    expect(parseFtpW("301")).toBeNull();
+    expect(parseFtpW("401")).toBeNull();
     expect(parseFtpW("200.5")).toBeNull();
     expect(parseFtpW("")).toBeNull();
     expect(parseFtpW("abc")).toBeNull();
@@ -988,7 +989,7 @@ describe("FTP dialog", () => {
     expect(input.value).toBe("200");
     expect(input.getAttribute("type")).toBe("number");
     expect(input.getAttribute("min")).toBe("150");
-    expect(input.getAttribute("max")).toBe("300");
+    expect(input.getAttribute("max")).toBe("400");
     expect(input.getAttribute("aria-label")).toBe("FTP in watts");
     expect(document.activeElement).toBe(input);
 
@@ -997,20 +998,23 @@ describe("FTP dialog", () => {
     expect(minus?.textContent).toBe("−");
     expect(plus?.textContent).toBe("+");
     expect(text(dialog, ".sb-screen-settings__unit")).toBe("W");
+    // Operator decision 2026-12-20: the dialog hint names no range figures.
     expect(text(dialog, ".sb-screen-settings__hint")).toBe(
-      "150–300 W · applies from the next segment boundary"
+      "applies from the next segment boundary"
     );
+    expect(text(dialog, ".sb-screen-settings__hint")).not.toContain("150");
+    expect(text(dialog, ".sb-screen-settings__hint")).not.toContain("400");
     expect(minus?.disabled).toBe(false);
     expect(plus?.disabled).toBe(false);
 
-    // The stepper moves in 5 W steps and clamps at the sb-domain bounds.
+    // The stepper moves in 5 W steps and clamps at the internal 150–400 W bounds.
     click(plus);
     await flush();
     expect(ftpInputOf(screen).value).toBe("205");
-    setInput(ftpInputOf(screen), "299");
+    setInput(ftpInputOf(screen), "399");
     click(plus);
     await flush();
-    expect(ftpInputOf(screen).value).toBe("300");
+    expect(ftpInputOf(screen).value).toBe("400");
     expect(
       screen.querySelector<HTMLButtonElement>('button[aria-label="Increase FTP"]')?.disabled
     ).toBe(true);
@@ -1041,7 +1045,7 @@ describe("FTP dialog", () => {
     click(cardAction(card(screen, "ftp")));
     await flush();
 
-    for (const invalid of ["", "149", "301", "200.5", "0"]) {
+    for (const invalid of ["", "149", "401", "200.5", "0"]) {
       setInput(ftpInputOf(screen), invalid);
       click(dialogButton(screen, "primary"));
       await flush();
@@ -1057,6 +1061,35 @@ describe("FTP dialog", () => {
     setInput(ftpInputOf(screen), "235");
     const error = form(screen).querySelector<HTMLElement>(".sb-screen-settings__error-text");
     expect(error?.hidden).toBe(true);
+    expect(screen.ftpError).toBeNull();
+  });
+
+  it("accepts 400 W and refuses 401 W (the internal upper bound)", async () => {
+    const mounted = mountScreen();
+    await flush();
+    const screen = mounted.screen;
+    click(cardAction(card(screen, "ftp")));
+    await flush();
+
+    // 401 W is over the internal 400 W ceiling: inline message, no command.
+    setInput(ftpInputOf(screen), "401");
+    click(dialogButton(screen, "primary"));
+    await flush();
+    expect(screen.openDialog).toBe("ftp");
+    expect(screen.ftpError).toBe(t("screens.settings.ftpDialog.invalid"));
+    expect(t("screens.settings.ftpDialog.invalid")).toBe(
+      "Enter a whole number from 150 to 400 W."
+    );
+    expect(mounted.calls.filter((call) => call.command === "save_settings")).toHaveLength(0);
+
+    // 400 W is the ceiling itself and saves through save_settings.
+    setInput(ftpInputOf(screen), "400");
+    click(dialogButton(screen, "primary"));
+    await flush();
+    const saves = mounted.calls.filter((call) => call.command === "save_settings");
+    expect(saves).toHaveLength(1);
+    expect(saves[0]?.args).toEqual({ patch: { ftpW: 400 } });
+    expect(screen.openDialog).toBeNull();
     expect(screen.ftpError).toBeNull();
   });
 

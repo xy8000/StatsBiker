@@ -265,10 +265,10 @@ test("the FTP dialog: stepper, inline validation, Save re-renders the card, Esca
   const input = form.locator("input");
   await expect(input).toHaveValue("200");
   await expect(input).toHaveAttribute("min", "150");
-  await expect(input).toHaveAttribute("max", "300");
+  await expect(input).toHaveAttribute("max", "400");
   await expect(form.locator(".sb-screen-settings__unit")).toHaveText("W");
   await expect(form.locator(".sb-screen-settings__hint")).toHaveText(
-    "150–300 W · applies from the next segment boundary"
+    "applies from the next segment boundary"
   );
   await expect(form.locator(".sb-dialog-form__actions sb-button-secondary")).toHaveAttribute(
     "label",
@@ -287,7 +287,7 @@ test("the FTP dialog: stepper, inline validation, Save re-renders the card, Esca
   await input.fill("999");
   await form.locator(".sb-dialog-form__actions sb-button-primary").click();
   await expect(form.locator(".sb-screen-settings__error-text")).toHaveText(
-    "Enter a whole number from 150 to 300 W."
+    "Enter a whole number from 150 to 400 W."
   );
   await expect(form).toBeVisible();
 

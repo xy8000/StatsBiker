@@ -1418,7 +1418,7 @@ force).
 
 | Piece | Contract / geometry |
 |---|---|
-| check column (`__wide-check`, 640) | a non-contract FTP control: four labelled native step buttons **−5 / −1 / +1 / +5 W** (`aria-label` `Decrease/Increase FTP by n W`, 44 px targets) flank the 86 px value slot, the label carries `· defaults to 200 W` while `ftpIsDefault` (WKT-16) and the bounds line reads `ftpMinW – ftpMaxW` (150–300 W); each button is disabled once its delta cannot move the value (the bounds, WKT-08 — nothing emitted there). No contract `Stepper` is mounted and there is **no SCALE control** (operator rule 2026-12-20: every new ride starts at 100 %). Then the `effective FTP n W` line and the UI-10 `MODE` block; no `MAX HR` row (Q19 = a) |
+| check column (`__wide-check`, 640) | a non-contract FTP control: four labelled native step buttons **−5 / −1 / +1 / +5 W** (`aria-label` `Decrease/Increase FTP by n W`, 44 px targets) flank the 86 px value slot, the label carries `· defaults to 200 W` while `ftpIsDefault` (WKT-16); each button is disabled once its delta cannot move the value (the `ftpMinW` / `ftpMaxW` bounds, WKT-08 — nothing emitted there). Neither a bounds line nor an `effective FTP` line is drawn (operator decision 2026-12-20: the internal 150–400 W range stays invisible; the effective-FTP line is dropped) — only the FTP control and the UI-10 `MODE` block; no contract `Stepper` is mounted, there is **no SCALE control** (operator rule 2026-12-20: every new ride starts at 100 %) and no `MAX HR` row (Q19 = a) |
 | side column (`__wide-side`, 488) | the plan panel (plan name + summary cells, read-only WKT-07) and the devices block (`DeviceRow` lines + §8.6 missing-metric sentences) |
 | GO row | the UI-10 `GO` primary, 200 px at the right edge (44 px analysis target floor) |
 
@@ -1450,8 +1450,10 @@ lines, not the hand-drawn Category column). The frame's `Back` text action is
 the `ScreenHeader` back chevron (the shell owns the header on the laptop).
 PLT-15 allows only GO, the mode control and the steppers to be pressable, so
 the WKT-16 cancel arrives as an `sb-action` / `cancelEdits()`, not as a button.
-The FTP bounds come from the `cmp / stepper` master (`150 – 300 W`), carried
-on `PreRideDto` as `ftpMinW` / `ftpMaxW`; the `save_settings` contract is
+The FTP bounds are 150 / 400 W (the operator decision 2026-12-20 raised the
+upper limit from 300 to 400 W, internal only — the earlier `cmp / stepper`
+master range `150 – 300 W` is superseded on the screens), carried on
+`PreRideDto` as `ftpMinW` / `ftpMaxW` and never displayed; the `save_settings` contract is
 pinned in `sb-ipc` (`SaveSettingsDto` request → rebuilt `PreRideDto` answer).
 At analysis density the shared 40 px `SegmentedControl` track is stretched to
 the 44 px floor on the wide screen (as in UI-18); the step buttons are 44 px
@@ -1463,7 +1465,7 @@ fixture set).
 
 Tests: the UI-19 groups in `src/screens/PreRideCheck.test.ts` (wide layout,
 the four labelled buttons and their order, one save per click with each delta,
-150/300 W bounds, cancel, refused save, stale answer, guard branches),
+150/400 W bounds, cancel, refused save, stale answer, guard branches),
 `src/app-wide.test.ts` (L02 in the shell, header, rail, back),
 `src/components/LaptopShell.test.ts` (back prop), `tests/pre-ride-check-css.test.ts`,
 `src/fixtures/transport.test.ts` and `e2e/wide.spec.ts` (L02 at 1200 / 1440 /
@@ -2224,7 +2226,7 @@ read `athlete_settings` once on mount and render the returned
 
 | Piece | What it is |
 |---|---|
-| FTP | `Athlete` SectionLabel, the FTP control (compact: read-only `PrefRow` with `FTP · defaults to 200 W` while `ftpIsDefault`; wide: the contract `Stepper`, 150…300 W in 5 W steps, each step one `save_settings { ftpW }` patch re-rendering the answer; a failed save falls back to the stored value), the inline boundary caption `Applies from the next segment boundary` under the control (DSN-08 decision 4), and the scale (`100 % · effective FTP 225 W`) / control-mode (`ERG` / `SIM`) read-outs |
+| FTP | `Athlete` SectionLabel, the FTP control (compact: read-only `PrefRow` with `FTP · defaults to 200 W` while `ftpIsDefault`; wide: the contract `Stepper`, 150…400 W in 5 W steps, each step one `save_settings { ftpW }` patch re-rendering the answer; a failed save falls back to the stored value), the inline boundary caption `Applies from the next segment boundary` under the control (DSN-08 decision 4), and the scale (`100 % · effective FTP 225 W`) / control-mode (`ERG` / `SIM`) read-outs |
 | Max heart rate | no default (ANA-12): `not set` while `maxHrBpm` is null and no band row exists; a typed value + `Save` (or Enter) calls `save_max_hr { bpm }`; `Age · 220 − age` + `Estimate from age` calls `estimate_max_hr { age }`; the answer re-renders `185 bpm · measured` or `186 bpm · estimated` with the `±10–12 bpm typical — an estimate is stored as an estimate` note; an invalid entry shows an inline message and sends no command |
 | Heart-rate zones | the `Heart-rate zones` SectionLabel and the five bands from `hrZones`: compact as the contract `HrZoneRow` rows (`cmp / hr-zone-row`, 358 × 44, neutral 4 × 14 chip, `Z1` … `Z5`, bpm range, `50–60 %` … `90–100 %`), wide as the L07 table (`Zone` / `% max HR` / `BPM`); an empty `hrZones` shows the `Set a max heart rate to see the five heart-rate zones.` caption instead |
 
@@ -2240,7 +2242,7 @@ read `athlete_settings` once on mount and render the returned
   of its own copies. Settings shows no per-ride times.
 - **`AthleteSettingsDto` carries no FTP bounds** (`ftpMinW` / `ftpMaxW` are on
   `PreRideDto`): the wide stepper uses sb-domain's `FTP_MIN_W` / `FTP_MAX_W`
-  (150 / 300) as local exports, recorded for a follow-up card.
+  (150 / 400) as local exports, recorded for a follow-up card.
 - **`AthleteSettingsDto` carries no audio-category fields** (operator decision
   2026-12-19): the three WKT-21 categories stay stored athlete values
   (`sb-ports::AudioCategories`), but Q28 = a draws no signals row on the v0.2
@@ -2335,7 +2337,7 @@ four cards of one shape, the FTP value is clickable and typed directly, and
 | Piece | What it is |
 |---|---|
 | Cards | `.sb-screen-settings__card` — bg.surface, 1 px border.subtle, radius.md, space-4 padding, space-3 gap — on all four sections (Athlete, Max heart rate, Heart-rate zones, Privacy & data); every section heading is the contract `SectionLabel` (the hand-built uppercase `MAX HEART RATE` paragraph is gone). Wide (≥ 1200 px) lays the cards out in a two-column grid inside the same 1152 column (each column ~568 px, the L07 athlete column's width) instead of a 560 px strip beside 592 px of empty space |
-| FTP edit-in-place | one control on both compositions: the label (`FTP` / `FTP · defaults to 200 W`), a native `<button class="sb-screen-settings__ftp-value">` with the field box (`200 W`), the bounds caption `150 – 300 W`, a `<input type="number" inputmode="numeric" class="sb-screen-settings__ftp-input">` and an inline `role="alert"` message. Clicking the value opens the editor with the value focused; Enter or blur commits, Escape cancels. A whole watt in `150 … 300` writes `save_settings { ftpW }` (one patch, the answer re-renders FTP / scale / effective FTP; a failed save falls back to the stored value). Empty, fractional and out-of-bounds text shows `Enter a whole number from 150 to 300 W.` and sends nothing (the max-HR entry rule). The compact read-only `PrefRow` and the wide `Stepper` are both gone |
+| FTP edit-in-place | one control on both compositions: the label (`FTP` / `FTP · defaults to 200 W`), a native `<button class="sb-screen-settings__ftp-value">` with the field box (`200 W`), the bounds caption `150 – 400 W`, a `<input type="number" inputmode="numeric" class="sb-screen-settings__ftp-input">` and an inline `role="alert"` message. Clicking the value opens the editor with the value focused; Enter or blur commits, Escape cancels. A whole watt in `150 … 400` writes `save_settings { ftpW }` (one patch, the answer re-renders FTP / scale / effective FTP; a failed save falls back to the stored value). Empty, fractional and out-of-bounds text shows `Enter a whole number from 150 to 400 W.` and sends nothing (the max-HR entry rule). The compact read-only `PrefRow` and the wide `Stepper` are both gone |
 | Version footer | `<footer class="sb-screen-settings__footer">` at the bottom of the settings body (`margin-block-start: auto`): `StatsBiker` 600 + `Version <APP_VERSION>` tabular, caption step, 1 px border.subtle rule. `APP_VERSION` stays `src/version.generated.ts` (one version source); the app shell no longer renders a footer on every route |
 | Shared text roles | captions (`__boundary`, `__maxhr-source`, `__maxhr-note`, `__zones-empty`, `__retention-rule`) and errors (`__ftp-error`, `__save-error`, `__entry-error`, `__retention-error`) use one rule each instead of per-section copies; the entry labels use the `--type-label` step (12/600 uppercase) like `SectionLabel` |
 
@@ -2346,7 +2348,7 @@ four cards of one shape, the FTP value is clickable and typed directly, and
   `Version 0.1.0` while the laptop L07 frame draws none). One version line,
   rendered only there; the error state carries no version.
 - **FTP typing accepts any whole watt in the sb-domain bounds** (`FTP_MIN_W` /
-  `FTP_MAX_W` 150 / 300 W), not only multiples of the 5 W stepper step; the
+  `FTP_MAX_W` 150 / 400 W), not only multiples of the 5 W stepper step; the
   bounds message is the card's validation copy like `invalidBpm` /
   `invalidAge`. `parseFtpW` is exported and unit-tested.
 - **The wide L07 560 px cap is superseded** by the two-column card grid; the
@@ -2354,7 +2356,7 @@ four cards of one shape, the FTP value is clickable and typed directly, and
   half of the 1152 column is no longer empty.
 - **Strings added** (`screens.settings.athlete`): `ftpEdit: "Edit FTP"` (value
   button accessible name), `ftpAria: "FTP in watts"` (input accessible name),
-  `ftpInvalid: "Enter a whole number from 150 to 300 W."`.
+  `ftpInvalid: "Enter a whole number from 150 to 400 W."`.
 
 Tests: `src/screens/Settings.test.ts` (`parseFtpW` bounds, the card count and
 version footer, edit-in-place open / Enter save / blur save on wide / Escape
@@ -2559,7 +2561,7 @@ Anpassung. Und Settings visualisiert erstmal nur."
 | One card template | `src/screens/SettingsCard.ts` (`<sb-settings-card>`, a screen-level composite — not a contract master): `SectionLabel`, large value + unit, one caption, an optional `bodySlot` and one action button (contract `ButtonSecondary`, labels `Edit` / `Change…`). Read-only: no role, no tabindex, no click handler; the action button is the only control. |
 | Equal heights | `Settings.css`: one `.sb-settings-card` box (bg.surface, border.surface, radius.md, `var(--space-4)` padding, shared `min-block-size: calc(var(--space-5) * 7)`); the sections grid is `align-items: stretch`, the wide two-column grid (under the 1152 column) adds `grid-auto-rows: 1fr`, so every row — FTP beside Max HR, the full-width zones card, Privacy & data — has the same height. Compact is one column. |
 | Four cards | (1) FTP: `200` + `W`, caption `defaults to 200 W` while ftpIsDefault / `applies from the next segment boundary` otherwise, `Edit`. (2) Max heart rate: `184` + `bpm` or muted `Not set`, caption `measured` / `estimated ±10–12 bpm`, `Edit`. (3) Heart-rate zones: full width (`grid-column: 1 / -1`), five neutral bands — compact `HrZoneRow` rows, wide five band columns — display only, `Set max heart rate first` without max HR. (4) Privacy & data: `Retention · Keep raw forever` (12 / 6 months), caption `Nothing is deleted automatically.`, `Change…`. The Scale read-out and the control-mode row are removed. |
-| FTP dialog | `DialogShell` + `DialogForm` (closable false): title `FTP`, number field + `−`/`+` stepper (5 W, clamped to 150–300 W), unit `W`, hint caption, Cancel / Save. Inline error on an invalid entry (no command); Save calls `save_settings { patch: { ftpW } }` and the rebuilt PreRide answer re-renders the FTP card. |
+| FTP dialog | `DialogShell` + `DialogForm` (closable false): title `FTP`, number field + `−`/`+` stepper (5 W, clamped to the internal 150–400 W bounds), unit `W`, hint caption `applies from the next segment boundary` (no range figures, operator decision 2026-12-20), Cancel / Save. Inline error on an invalid entry (no command; the message names 150 to 400 W); Save calls `save_settings { patch: { ftpW } }` and the rebuilt PreRide answer re-renders the FTP card. |
 | Max-HR dialog | Title `Max heart rate`; `SegmentedControl` switches `Measured` (bpm field + Save -> `save_max_hr { request: { bpm } }`) and `Estimate from age` (age field + `Estimate` -> `estimate_max_hr { request: { age } }`, the answer prints `186 bpm · estimated ±10–12 bpm` plus the typical-deviation note; Save persists and closes). A stored estimate opens in Estimate mode. |
 | Retention dialog | Title `Retention`: radiogroup Keep raw forever / 12 months / 6 months, consequence line from `retention_preview { policy }` (count only), rule line, `Delete old rides…` (disabled at 0 rides) and Cancel / `Apply` -> `save_retention_policy { policy }`. `Delete old rides…` opens the existing `DialogDanger` confirmation (`Delete N rides?`, `export in the ride detail first`, Cancel / `Delete N rides` -> `delete_expired_rides { policy, confirmed: true }`) above the retention dialog. |
 | Focus / Esc | Esc and Cancel close the topmost dialog without saving; Tab / Shift+Tab stay inside the open dialog (focus trap over its focusable controls); opening focuses the first field / selected policy row and closing returns focus to the card's action button. Scrim taps emit the dialog's Cancel. |
