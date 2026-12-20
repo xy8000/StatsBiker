@@ -7,7 +7,7 @@
 //   - the LaptopShell nests the contract NavRail (240 px, or the 64 px icon
 //     rail between 1200 and 1440 by class) and the wide ScreenHeader
 //     (`Workouts` + `5 sessions · 30 to 120 min`);
-//   - the library renders as one 1152 px L01 column of rows from the library
+//   - the library renders as one full-width L01 block of rows from the library
 //     DTO, and <html> carries data-density="analysis";
 //   - a row opens the detail panel beside the list, the repeat stepper
 //     re-renders from the `set_repeats` fixture and `Choose` routes to preRide;
@@ -55,6 +55,55 @@ async function boxWidth(page: Page, selector: string): Promise<number> {
   return Math.round(box.width);
 }
 
+const TEXT_OVERLAP_PX = 0.5;
+const TEXT_OUTSIDE_TOLERANCE_PX = 0.5;
+
+/**
+ * The rendered bounding boxes of every full-profile SVG text, measured in
+ * Chromium: pairwise overlaps and boxes outside the SVG viewport (clipped or
+ * spilled labels) are both failures.
+ */
+async function profileTextProblems(
+  page: Page
+): Promise<{ overlaps: string[]; outside: string[] }> {
+  const measured = await page.evaluate(() => {
+    const svg = document.querySelector("sb-workout-profile[data-mode='full'] svg");
+    if (svg === null) return null;
+    const frame = svg.getBoundingClientRect();
+    const texts = [...svg.querySelectorAll("text")].map((node) => {
+      const rect = node.getBoundingClientRect();
+      return {
+        text: (node.textContent ?? "").trim(),
+        x: rect.x,
+        y: rect.y,
+        right: rect.right,
+        bottom: rect.bottom
+      };
+    });
+    return { frame: { x: frame.x, y: frame.y, right: frame.right, bottom: frame.bottom }, texts };
+  });
+  if (measured === null) throw new Error("no full profile SVG on the page");
+
+  const overlaps: string[] = [];
+  measured.texts.forEach((a, index) => {
+    for (const b of measured.texts.slice(index + 1)) {
+      const x = Math.min(a.right, b.right) - Math.max(a.x, b.x);
+      const y = Math.min(a.bottom, b.bottom) - Math.max(a.y, b.y);
+      if (x > TEXT_OVERLAP_PX && y > TEXT_OVERLAP_PX) overlaps.push(`${a.text} <-> ${b.text}`);
+    }
+  });
+  const outside = measured.texts
+    .filter(
+      (box) =>
+        box.x < measured.frame.x - TEXT_OUTSIDE_TOLERANCE_PX ||
+        box.right > measured.frame.right + TEXT_OUTSIDE_TOLERANCE_PX ||
+        box.y < measured.frame.y - TEXT_OUTSIDE_TOLERANCE_PX ||
+        box.bottom > measured.frame.bottom + TEXT_OUTSIDE_TOLERANCE_PX
+    )
+    .map((box) => box.text);
+  return { overlaps, outside };
+}
+
 test("home at 1440 px boots into the LaptopShell with the rail, header and L01 rows", async ({
   page
 }) => {
@@ -69,6 +118,8 @@ test("home at 1440 px boots into the LaptopShell with the rail, header and L01 r
   );
 
   expect(await boxWidth(page, "sb-laptop-shell sb-nav-rail")).toBe(240);
+  // Full width of the content slot (1440 − 240 rail − 48 shell inset); the
+  // 1152 px cap is gone since the v0.1.6 report.
   expect(await boxWidth(page, ".sb-screen-choose-workout__wide-layout")).toBe(1152);
   expect(await page.locator(".sb-screen-choose-workout__wide-row").count()).toBe(5);
   await expect(
@@ -126,9 +177,10 @@ for (const width of WIDE_WIDTHS) {
         /sb-nav-rail-collapsed/
       );
     }
-    // One 1152 column capped by the available content width (24 margins).
+    // Full width of the content slot (viewport − rail − 48 shell inset): the
+    // 1152 px cap is gone, the shell's 24 px grid margin per side remains.
     expect(await boxWidth(page, ".sb-screen-choose-workout__wide-layout")).toBe(
-      Math.min(1152, width - navWidth - 48)
+      width - navWidth - 48
     );
 
     const violations = await collectLayoutViolations(page);
@@ -174,6 +226,82 @@ test("a row opens the detail panel beside the list and Choose routes to preRide"
   await detail.locator(".sb-screen-choose-workout__detail-content > sb-button-primary").click();
   await expect(page.locator("sb-screen-pre-ride-check")).toBeVisible();
 });
+
+test("the preview panel grows with the viewport (1200 / 1440 / 1920) while the list stays 640 px", async ({
+  page
+}) => {
+  const panelWidths: number[] = [];
+  for (const width of WIDE_WIDTHS) {
+    await openLibrary(page, width);
+    await page
+      .locator(
+        ".sb-screen-choose-workout__row[data-workout-id='starter-sweet-spot-3x10'] .sb-screen-choose-workout__wide-row"
+      )
+      .click();
+    await expect(page.locator(".sb-screen-choose-workout__wide-detail")).toBeVisible();
+    await expect(
+      page.locator(".sb-screen-choose-workout__wide-detail sb-workout-profile")
+    ).toHaveAttribute("data-mode", "full");
+
+    expect(await boxWidth(page, ".sb-screen-choose-workout__wide-list")).toBe(640);
+    panelWidths.push(await boxWidth(page, ".sb-screen-choose-workout__wide-detail"));
+
+    // Full width of the content slot: viewport − rail − 48 shell inset, split
+    // into the 640 px list + 24 px gutter + the preview panel.
+    const navWidth = await boxWidth(page, "sb-laptop-shell sb-nav-rail");
+    expect(panelWidths.at(-1)).toBe(width - navWidth - 48 - 640 - 24);
+
+    const scroll = await page.evaluate(() => ({
+      inner: window.innerWidth,
+      scrollWidth: document.documentElement.scrollWidth
+    }));
+    expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.inner);
+  }
+  expect(panelWidths[0]).toBeLessThan(panelWidths[1] ?? 0);
+  expect(panelWidths[1]).toBeLessThan(panelWidths[2] ?? 0);
+});
+
+for (const width of [1440, 2152] as const) {
+  test(`the full profile graph keeps its labels apart and inside the frame at ${width} px`, async ({
+    page
+  }) => {
+    await openLibrary(page, width);
+    await page
+      .locator(
+        ".sb-screen-choose-workout__row[data-workout-id='starter-sweet-spot-3x10'] .sb-screen-choose-workout__wide-row"
+      )
+      .click();
+    const detail = page.locator(".sb-screen-choose-workout__wide-detail");
+    await expect(detail.locator("sb-workout-profile")).toHaveAttribute("data-mode", "full");
+    // 1440 → the 488 px L01 panel; 2152 → a 1200 px wide panel.
+    expect(await boxWidth(page, ".sb-screen-choose-workout__wide-detail")).toBe(
+      width === 1440 ? 488 : 1200
+    );
+
+    // No vertical segment boundary rules; the % FTP axis draws 25 % steps and
+    // always carries 100 %.
+    await expect(detail.locator(".sb-workout-profile__boundary")).toHaveCount(0);
+    const percentAndTime = await detail
+      .locator(".sb-workout-profile__axis-label")
+      .evaluateAll((nodes) => nodes.map((node) => (node.textContent ?? "").trim()));
+    expect(percentAndTime).toEqual(
+      expect.arrayContaining(["0 %", "25 %", "50 %", "75 %", "100 %"])
+    );
+    // 0:00 and the total duration always print; the crowded interior
+    // boundaries are stripped instead of touching each other.
+    expect(percentAndTime).toContain("00:00");
+    expect(percentAndTime).toContain("50:00");
+
+    const problems = await profileTextProblems(page);
+    expect(problems.overlaps, "overlapping profile text").toEqual([]);
+    expect(problems.outside, "profile text outside the SVG frame").toEqual([]);
+
+    // The repeat stepper shows no bounds line (v0.1.6: no `1 – 99`).
+    const stepper = detail.locator("sb-stepper");
+    await expect(stepper.locator(".sb-stepper__bounds")).toBeHidden();
+    await expect(stepper).not.toContainText("1 – 99");
+  });
+}
 
 // ---- L02 Ready to ride (UI-19) ---------------------------------------------
 

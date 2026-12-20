@@ -529,7 +529,7 @@ export class ScreenChooseWorkout extends SbElement {
         min: control.min,
         max: control.max,
         step: 1,
-        bounds: `${control.min} – ${control.max}`,
+        bounds: "",
         decreaseName: CHOOSE_WORKOUT_ACTIONS.repeatDown,
         increaseName: CHOOSE_WORKOUT_ACTIONS.repeatUp
       });

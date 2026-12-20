@@ -75,6 +75,22 @@ function textContents(svg: string, className: string): string[] {
   );
 }
 
+/** Estimated boxes of the time-axis labels (baseline 204), parsed from the SVG. */
+function timeAxisLabels(svg: string): Array<{ text: string; left: number; right: number }> {
+  const pattern =
+    /<text class="sb-workout-profile__axis-label" x="([^"]*)" y="204" text-anchor="([^"]*)">([^<]*)<\/text>/g;
+  const labels: Array<{ text: string; left: number; right: number }> = [];
+  for (const match of svg.matchAll(pattern)) {
+    const x = Number(match[1]);
+    const anchor = match[2] ?? "start";
+    const text = match[3] ?? "";
+    const width = text.length * 7.2;
+    const left = anchor === "start" ? x : anchor === "end" ? x - width : x - width / 2;
+    labels.push({ text, left, right: left + width });
+  }
+  return labels;
+}
+
 function countOf(haystack: string, needle: string): number {
   return haystack.split(needle).length - 1;
 }
@@ -216,13 +232,18 @@ describe("workout profile renderer — thumbnail (WKT-03, §8.3)", () => {
 });
 
 describe("workout profile renderer — full profile (WKT-04)", () => {
-  it("draws a segment boundary at every internal block boundary", () => {
+  it("draws no vertical segment boundary rules; the short ticks alone mark the boundaries", () => {
     const fixture = fixtureProfile();
     const svg = render(fixture, "full").svg;
-    expect(countOf(svg, "sb-workout-profile__boundary")).toBe(fixture.blocks.length - 1);
+    // v0.1.6 report: full-height rules at every interval start are noise — the
+    // bar height and zone colour carry the intervals.
+    expect(countOf(svg, "sb-workout-profile__boundary")).toBe(0);
+    // Every block boundary still carries its short time tick (blocks + 1).
+    expect(countOf(svg, "sb-workout-profile__tick")).toBe(fixture.blocks.length + 1);
 
     const single = render(profile({ blocks: [block({ index: 0 })] }), "full").svg;
     expect(countOf(single, "sb-workout-profile__boundary")).toBe(0);
+    expect(countOf(single, "sb-workout-profile__tick")).toBe(2);
   });
 
   it("carries the repeat bracket over exactly the DTO's span, with its count", () => {
@@ -246,19 +267,25 @@ describe("workout profile renderer — full profile (WKT-04)", () => {
     );
   });
 
-  it("carries the time axis, the % FTP axis and the segment labels", () => {
+  it("carries the time axis, the % FTP axis in 25 % steps and the segment labels", () => {
     const svg = render(fixtureProfile(), "full").svg;
 
     const axisLabels = textContents(svg, "sb-workout-profile__axis-label");
     expect(axisLabels).toContain("0 %");
+    expect(axisLabels).toContain("25 %");
     expect(axisLabels).toContain("50 %");
+    expect(axisLabels).toContain("75 %");
     expect(axisLabels).toContain("100 %");
+    // The 0:00 and the total-duration labels always print; the crowded
+    // interior boundaries are stripped instead of touching.
     expect(axisLabels).toContain("00:00");
-    expect(axisLabels).toContain("10:00");
+    expect(axisLabels).toContain("50:00");
+    expect(axisLabels).not.toContain("10:00");
+    expect(axisLabels).not.toContain("44:00");
 
-    // One tick per block boundary (blocks + 1) plus the y-axis ticks' labels
-    // are separate elements; ticks count boundaries only.
+    // One tick per block boundary (blocks + 1); gridlines are horizontal only.
     expect(countOf(svg, "sb-workout-profile__tick")).toBe(8);
+    expect(countOf(svg, "sb-workout-profile__gridline")).toBe(4);
 
     // A label that fits (wrapped to two lines) prints; a narrow block keeps
     // its label as the segment <title>.
@@ -269,36 +296,123 @@ describe("workout profile renderer — full profile (WKT-04)", () => {
     expect(svg).toContain("<title>Cool-down</title>");
   });
 
-  it("raises the % FTP ceiling for a target above 100 %", () => {
+  it("places time labels greedily so none touch or leave the plot", () => {
+    // A dense plan of 12 short blocks: every boundary is a candidate, only
+    // the ones that fit are labelled.
+    const blocks: ProfileBlockDto[] = [];
+    for (let i = 0; i < 12; i += 1) {
+      blocks.push(block({ index: i, label: `Block ${i + 1}`, durationS: 30 }));
+    }
+    const svg = render(profile({ blocks }), "full").svg;
+    const labels = timeAxisLabels(svg);
+
+    expect(labels.length).toBeGreaterThanOrEqual(2);
+    expect(labels[0]?.text).toBe("00:00");
+    expect(labels.at(-1)?.text).toBe("06:00");
+    // Estimated boxes keep a gap to their neighbour and stay inside the plot
+    // (86 .. 350 user units).
+    for (let i = 1; i < labels.length; i += 1) {
+      const previous = labels[i - 1];
+      const current = labels[i];
+      if (previous === undefined || current === undefined) continue;
+      expect(current.left - previous.right).toBeGreaterThanOrEqual(10);
+    }
+    for (const label of labels) {
+      expect(label.left).toBeGreaterThanOrEqual(86);
+      expect(label.right).toBeLessThanOrEqual(350);
+    }
+  });
+
+  it("keeps one label for a degenerate single block without duration", () => {
     const svg = render(
-      profile({
-        blocks: [block({ index: 0, durationS: 600, heightPermille: 1250 })]
-      }),
+      profile({ blocks: [block({ index: 0, durationS: 0 })] }),
       "full"
     ).svg;
-    const axisLabels = textContents(svg, "sb-workout-profile__axis-label");
-    expect(axisLabels).toContain("150 %");
-    expect(axisLabels).toContain("75 %");
+    const labels = timeAxisLabels(svg);
+    expect(labels.map((label) => label.text)).toEqual(["00:00"]);
+    expect(svg).not.toContain("NaN");
+  });
+
+  it("raises the % FTP ceiling to the next 25 % step for a target above 100 %", () => {
+    const onRaster = render(
+      profile({ blocks: [block({ index: 0, durationS: 600, heightPermille: 1250 })] }),
+      "full"
+    ).svg;
+    // 125 % is already a 25 % multiple: the ceiling stays at 125 %.
+    expect(textContents(onRaster, "sb-workout-profile__axis-label")).toEqual([
+      "0 %",
+      "25 %",
+      "50 %",
+      "75 %",
+      "100 %",
+      "125 %",
+      "00:00",
+      "10:00"
+    ]);
+
+    const above = render(
+      profile({ blocks: [block({ index: 0, durationS: 600, heightPermille: 1300 })] }),
+      "full"
+    ).svg;
+    // 130 % rounds up to a 150 % ceiling: ticks every 25 % up to 150 %.
+    expect(textContents(above, "sb-workout-profile__axis-label")).toEqual([
+      "0 %",
+      "25 %",
+      "50 %",
+      "75 %",
+      "100 %",
+      "125 %",
+      "150 %",
+      "00:00",
+      "10:00"
+    ]);
   });
 
   it("labels the same tick heights in watts from the DTO's ftpW (ADR-0008)", () => {
     const svg = render(fixtureProfile(), "full").svg;
-    // Fixture ftpW is 200; ceiling 100 % → ticks 0 / 500 / 1000 per-mille.
+    // Fixture ftpW is 200; ceiling 100 % → ticks every 250 per-mille.
     expect(textContents(svg, "sb-workout-profile__axis-label-watts")).toEqual([
       "0 W",
+      "50 W",
       "100 W",
+      "150 W",
       "200 W"
     ]);
     // Both axes are drawn: the % FTP labels are still there beside the W ones.
     const percent = textContents(svg, "sb-workout-profile__axis-label");
     expect(percent).toContain("0 %");
+    expect(percent).toContain("25 %");
     expect(percent).toContain("50 %");
+    expect(percent).toContain("75 %");
     expect(percent).toContain("100 %");
 
     // The W labels sit left of the % FTP labels, both right-anchored on the axis.
     const wattLabel = /<text class="sb-workout-profile__axis-label-watts" x="([^"]*)"/.exec(svg);
     const percentLabel = /<text class="sb-workout-profile__axis-label" x="([^"]*)"/.exec(svg);
     expect(Number(wattLabel?.[1])).toBeLessThan(Number(percentLabel?.[1]));
+  });
+
+  it("labels a 150 W FTP in 25 % steps with 100 % always present", () => {
+    const svg = render(
+      profile({ ftpW: 150, blocks: [block({ index: 0, durationS: 600, heightPermille: 800 })] }),
+      "full"
+    ).svg;
+    expect(textContents(svg, "sb-workout-profile__axis-label-watts")).toEqual([
+      "0 W",
+      "38 W",
+      "75 W",
+      "113 W",
+      "150 W"
+    ]);
+    expect(textContents(svg, "sb-workout-profile__axis-label")).toEqual([
+      "0 %",
+      "25 %",
+      "50 %",
+      "75 %",
+      "100 %",
+      "00:00",
+      "10:00"
+    ]);
   });
 
   it("relabels watts for a changed FTP without moving the % FTP heights", () => {
@@ -311,12 +425,16 @@ describe("workout profile renderer — full profile (WKT-04)", () => {
 
     expect(textContents(before, "sb-workout-profile__axis-label-watts")).toEqual([
       "0 W",
+      "50 W",
       "100 W",
+      "150 W",
       "200 W"
     ]);
     expect(textContents(after, "sb-workout-profile__axis-label-watts")).toEqual([
       "0 W",
+      "75 W",
       "150 W",
+      "225 W",
       "300 W"
     ]);
     // Heights and % FTP labels are unchanged: the FTP only relabels watts.
@@ -334,13 +452,18 @@ describe("workout profile renderer — full profile (WKT-04)", () => {
       }),
       "full"
     ).svg;
-    // Ceiling 1500 per-mille → ticks 0 / 750 / 1500: 0 W, 168.75 → 169 W, 337.5 → 338 W.
+    // Ceiling 1250 per-mille → ticks every 250: 56.25 → 56 W, 112.5 → 113 W,
+    // 168.75 → 169 W, 225 W, 281.25 → 281 W.
     expect(textContents(svg, "sb-workout-profile__axis-label-watts")).toEqual([
       "0 W",
+      "56 W",
+      "113 W",
       "169 W",
-      "338 W"
+      "225 W",
+      "281 W"
     ]);
-    expect(textContents(svg, "sb-workout-profile__axis-label")).toContain("75 %");
+    expect(textContents(svg, "sb-workout-profile__axis-label")).toContain("100 %");
+    expect(textContents(svg, "sb-workout-profile__axis-label")).toContain("125 %");
   });
 
   it("omits the W axis when ftpW is zero and keeps the % FTP axis", () => {

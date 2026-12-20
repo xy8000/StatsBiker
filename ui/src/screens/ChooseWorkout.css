@@ -234,24 +234,25 @@
 
 /* ---- wide L01 Workouts composition (UI-18) -----------------------------
  * The wide block of the home/choose routes (L01 Workouts, laptop-screens.md):
- * one 1152 column (the responsive.md R2 cap for the wide class) of section
- * groups with 72 px rows, name + meta line over the description line and the
- * generated thumbnail at the right; the profile and detail panel sit BESIDE
- * the list (640 + 24 + 488 at 1440) once a row is opened. The LaptopShell
- * header carries the title and subtitle; this screen draws only the library.
+ * section groups with 72 px rows, name + meta line over the description line
+ * and the generated thumbnail at the right; the profile and detail panel sit
+ * BESIDE the list once a row is opened. The LaptopShell already insets the
+ * content slot by its 24 px grid margin, so that is the only side margin left:
+ * the earlier 1152 px R2 cap wasted ~384 px on each side at 1920 (v0.1.6
+ * report). The list keeps its 640 px column and the whole extra width goes to
+ * the detail panel. The LaptopShell header carries the title and subtitle;
+ * this screen draws only the library.
  */
 .sb-screen-choose-workout__wide-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   column-gap: var(--grid-gutter);
   inline-size: 100%;
-  max-inline-size: 1152px;
-  margin-inline: auto;
   min-inline-size: 0;
 }
 
 .sb-screen-choose-workout__wide-layout[data-detail="true"] {
-  grid-template-columns: minmax(0, 640fr) minmax(0, 488fr);
+  grid-template-columns: minmax(0, 640px) minmax(0, 1fr);
 }
 
 .sb-screen-choose-workout__wide-list {

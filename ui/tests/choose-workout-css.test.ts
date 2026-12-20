@@ -59,13 +59,15 @@ describe("choose workout screen stylesheet", () => {
     expect(css).toContain("var(--color-border-subtle)");
   });
 
-  it(`${PATH} lays the wide L01 library out as one 1152 column with the detail beside it`, () => {
+  it(`${PATH} gives the wide L01 layout the full width with the 640 px list and a growing detail panel`, () => {
     const css = stripComments(readCss(PATH));
     expect(css).toContain(".sb-screen-choose-workout__wide-layout {");
-    expect(css).toContain(".sb-screen-choose-workout__wide-layout[data-detail=\"true\"]");
-    expect(css).toContain("grid-template-columns: minmax(0, 640fr) minmax(0, 488fr)");
-    expect(css).toContain("max-inline-size: 1152px");
-    expect(css).toContain("margin-inline: auto");
+    expect(css).toContain('.sb-screen-choose-workout__wide-layout[data-detail="true"]');
+    // v0.1.6 report: the 1152 px cap left ~384 px empty at 1920 on each side.
+    // The list keeps its 640 px column; the whole extra width goes to detail.
+    expect(css).toContain("grid-template-columns: minmax(0, 640px) minmax(0, 1fr)");
+    expect(css).not.toContain("1152px");
+    expect(css).not.toContain("margin-inline: auto");
     // The row carries 72 px (v0.1.3: 56 px before) so the thumbnail can sit
     // at the profile's own 326 x 72 aspect instead of a 40 px strip.
     expect(css).toContain("min-block-size: 72px");

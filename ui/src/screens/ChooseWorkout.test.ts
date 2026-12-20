@@ -455,6 +455,23 @@ describe("choose screen detail", () => {
     expect(derivedDuration(screen)).toBe(formatDuration(3000 * 1000));
   });
 
+  it("hides the repeat stepper's bounds line (v0.1.6: no `1 – 99` under the repeats)", async () => {
+    installTransport({ choose: () => Promise.resolve(preRideFor(3)) });
+    const screen = await renderDto(libraryFixture());
+    click(rowOf(screen, "starter-sweet-spot-3x10").querySelector("sb-list-tile"));
+    await flush();
+
+    const stepper = detail(screen)?.querySelector("sb-stepper");
+    const bounds = stepper?.querySelector<HTMLElement>(".sb-stepper__bounds");
+    expect(bounds?.hidden).toBe(true);
+    expect(bounds?.textContent ?? "").toBe("");
+    expect(stepper?.getAttribute("bounds") ?? "").toBe("");
+    expect(detail(screen)?.textContent ?? "").not.toContain("1 – 99");
+    // The value and its unit are unchanged.
+    expect(stepper?.querySelector(".sb-stepper__value")?.textContent).toBe("3");
+    expect(stepper?.querySelector(".sb-stepper__unit")?.textContent).toBe("×");
+  });
+
   it("draws the profile on the PreRideDto instead of projecting the plan", async () => {
     const base = preRideFor(3);
     const fourBlocks = base.profile.blocks.slice(0, 4).map((block, index) => ({

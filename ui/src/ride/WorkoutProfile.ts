@@ -22,12 +22,15 @@
 //   - the repeat bracket covers `blocks[firstIndex .. firstIndex + blockCount]`
 //     exactly as RC-01's ProfileRepeatDto spans it — no arithmetic and no
 //     between-segment special case;
-//   - mode `full` adds the time axis (block-boundary ticks and labels), the
-//     `% FTP` axis (from `heightPermille`) with the watts tick axis beside it
-//     (ADR-0008: `round(permille × ftpW / 1000)` from the DTO's `ftpW`, the
-//     base FTP the heights were computed against — the renderer computes no
-//     target watts), the segment boundaries, the repeat count and the segment
-//     labels; a zero/non-finite `ftpW` omits the W labels and keeps `% FTP`.
+//   - mode `full` adds the time axis (block-boundary ticks and the labels that
+//     fit without touching), the `% FTP` axis in 25 % steps up to a 25 %-raster
+//     ceiling (100 % is always a tick; from `heightPermille`) with the watts
+//     tick axis beside it (ADR-0008: `round(permille × ftpW / 1000)` from the
+//     DTO's `ftpW`, the base FTP the heights were computed against — the
+//     renderer computes no target watts), the repeat count and the segment
+//     labels; there are no vertical boundary rules (v0.1.6 report: the bars'
+//     height and zone carry the intervals, full-height rules are noise); a
+//     zero/non-finite `ftpW` omits the W labels and keeps `% FTP`.
 //     Mode `thumbnail` is geometry only — no
 //     text at all, so no axis, no legend and nothing below the 12 px floor of
 //     WKT-03/§8.3 (the repeat bracket keeps its shape as the grouping mark).
@@ -134,14 +137,26 @@ const FULL_PERCENT_LABEL_OFFSET = 6;
 const FULL_WATTS_LABEL_OFFSET = 44;
 
 // Geometry-only constants (chart drawing, not domain values): the cadence
-// line maps 40..140 rpm over the plot height; a segment label is drawn when
-// its estimated 11 px width fits the block; time-axis labels keep >= 40 px
-// pitch so two never touch. A pure string renderer has no text metrics — the
-// per-character estimate is the documented stand-in.
+// line maps 40..140 rpm over the plot height; the % FTP axis steps by 25 %
+// (250 per-mille) and never caps below 100 %; a segment label is drawn only
+// when it fits its block AND leaves a gap to the previous printed one; time
+// labels are placed greedily with the same width estimate and gap. A pure
+// string renderer has no text metrics — the per-character estimate is the
+// documented stand-in, measured on the built SVG (11 px caption: the widest
+// sample "Warm-up" renders 49.93 user units for 7 characters = 7.13/char;
+// 7.2 covers it with margin).
 const CADENCE_MIN_RPM = 40;
 const CADENCE_SPAN_RPM = 100;
-const LABEL_CHAR_WIDTH = 5.6;
-const X_LABEL_MIN_PITCH = 40;
+const LABEL_CHAR_WIDTH = 7.2;
+const X_LABEL_GAP = 10;
+const SEGMENT_LABEL_GAP = 6;
+const Y_TICK_STEP_PERMILLE = 250;
+const Y_TICK_MIN_PERMILLE = 1000;
+
+/** Estimated rendered width of one label in SVG user units. */
+function textWidth(text: string): number {
+  return text.length * LABEL_CHAR_WIDTH;
+}
 
 /** Fixed two-decimal number text for the SVG string (stable across runs). */
 function n(value: number): string {
@@ -161,12 +176,12 @@ function wrapLabel(label: string, maxWidth: number): string[] | null {
   let current = "";
   for (const word of words) {
     const candidate = current === "" ? word : `${current} ${word}`;
-    if (candidate.length * LABEL_CHAR_WIDTH <= maxWidth) {
+    if (textWidth(candidate) <= maxWidth) {
       current = candidate;
       continue;
     }
     if (current !== "") lines.push(current);
-    if (word.length * LABEL_CHAR_WIDTH > maxWidth) return null;
+    if (textWidth(word) > maxWidth) return null;
     current = word;
   }
   if (current !== "") lines.push(current);
@@ -217,9 +232,9 @@ function layout(profile: WorkoutProfileDto, metrics: Metrics): PlotGeometry {
     if (Number.isFinite(value) && value > maxPermille) maxPermille = value;
   }
   // 100 % FTP is the reference ceiling; a target above it raises the ceiling
-  // to the next 50 %-step so the axis label stays a clean whole number.
-  const reference = Math.max(1000, maxPermille);
-  const yMaxPermille = reference > 1000 ? Math.ceil(reference / 500) * 500 : 1000;
+  // to the next 25 %-step so every tick is a whole 25 % multiple.
+  const reference = Math.max(Y_TICK_MIN_PERMILLE, maxPermille);
+  const yMaxPermille = Math.ceil(reference / Y_TICK_STEP_PERMILLE) * Y_TICK_STEP_PERMILLE;
 
   const blocks: BlockGeometry[] = [];
   let offset = 0;
@@ -348,12 +363,35 @@ function bracketMarkup(
   return parts.join("");
 }
 
+/** The % FTP ticks: every 25 % from 0 up to the 25 %-raster ceiling. */
+function yTicks(yMaxPermille: number): number[] {
+  const ticks: number[] = [];
+  for (let value = 0; value <= yMaxPermille; value += Y_TICK_STEP_PERMILLE) ticks.push(value);
+  return ticks;
+}
+
+interface AxisLabel {
+  readonly x: number;
+  readonly anchor: "start" | "middle" | "end";
+  readonly text: string;
+  readonly left: number;
+  readonly right: number;
+}
+
+/** One label box from its anchor point and estimated width. */
+function axisLabel(text: string, x: number, anchor: AxisLabel["anchor"]): AxisLabel {
+  const width = textWidth(text);
+  const left = anchor === "start" ? x : anchor === "end" ? x - width : x - width / 2;
+  return { x, anchor, text, left, right: left + width };
+}
+
 function gridlineMarkup(plot: PlotGeometry, metrics: Metrics): string {
   const parts: string[] = [];
-  // Mid and top tick of the % FTP axis (the bottom tick is the baseline
-  // itself), each carrying its number (style-guide §10: a grid without labels
-  // is decoration). They sit behind the bars.
-  for (const value of [plot.yMaxPermille / 2, plot.yMaxPermille]) {
+  // One horizontal gridline per % FTP tick above the baseline (the bottom
+  // tick is the baseline rule itself), each carrying its label (style-guide
+  // §10: a grid without labels is decoration). They sit behind the bars.
+  for (const value of yTicks(plot.yMaxPermille)) {
+    if (value <= 0) continue;
     const y = metrics.plotBottom - (plot.plotHeight * value) / plot.yMaxPermille;
     parts.push(
       `<line class="sb-workout-profile__gridline" x1="${n(metrics.plotLeft)}" y1="${n(y)}"` +
@@ -365,7 +403,7 @@ function gridlineMarkup(plot: PlotGeometry, metrics: Metrics): string {
 
 function axisMarkup(plot: PlotGeometry, metrics: Metrics, ftpW: number): string {
   const parts: string[] = [];
-  const ticks = [0, plot.yMaxPermille / 2, plot.yMaxPermille];
+  const ticks = yTicks(plot.yMaxPermille);
 
   // Axis rules: the left % FTP axis and the 0 % baseline.
   parts.push(
@@ -396,64 +434,77 @@ function axisMarkup(plot: PlotGeometry, metrics: Metrics, ftpW: number): string 
     );
   }
 
-  // Segment boundaries: one vertical rule at every internal block boundary.
-  for (let position = 0; position < plot.blocks.length - 1; position += 1) {
-    const block = plot.blocks[position];
-    if (block === undefined) continue;
-    parts.push(
-      `<line class="sb-workout-profile__boundary" x1="${n(block.right)}" y1="${n(metrics.plotTop)}"` +
-        ` x2="${n(block.right)}" y2="${n(metrics.plotBottom)}"` +
-        ` stroke="var(--color-border-subtle)" stroke-width="1"/>`
-    );
-  }
+  // Time axis: every block boundary carries a short tick (the x axis marks
+  // every block boundary, not a round-number grid). Labels are placed with
+  // the measured width estimate: 0:00 (left-anchored) and the total duration
+  // (right-anchored) always print; an interior boundary prints only when its
+  // box stays inside the plot and keeps X_LABEL_GAP to the previous label and
+  // to the total — anything else would touch or leave the plot, so it is
+  // dropped (the ticks and the segment labels carry the timeline).
+  const tick = (x: number): string =>
+    `<line class="sb-workout-profile__tick" x1="${n(x)}" y1="${n(metrics.plotBottom)}"` +
+    ` x2="${n(x)}" y2="${n(metrics.plotBottom + 6)}"` +
+    ` stroke="var(--color-text-secondary)" stroke-width="1"/>`;
 
-  // Time axis: every block boundary carries a tick (style-guide: the x axis
-  // marks every block boundary, not a round-number grid); a tick is labelled
-  // when it sits at least 40 px after the previous labelled one, the first
-  // boundary is left-anchored and the last right-anchored.
-  interface Boundary {
-    readonly x: number;
-    readonly seconds: number;
-  }
-  const boundaries: Boundary[] = [{ x: metrics.plotLeft, seconds: 0 }];
+  const firstLabel = axisLabel(formatDuration(0), metrics.plotLeft, "start");
+  const interior: AxisLabel[] = [];
+  let previousRight = firstLabel.right;
   let elapsedS = 0;
-  for (const geometry of plot.blocks) {
+  let lastX = metrics.plotLeft;
+  let lastSeconds = 0;
+  const blockCount = plot.blocks.length;
+
+  parts.push(tick(metrics.plotLeft));
+  plot.blocks.forEach((geometry, position) => {
     const duration = Number(geometry.block.durationS);
     elapsedS += Number.isFinite(duration) && duration > 0 ? duration : 0;
-    boundaries.push({ x: geometry.right, seconds: elapsedS });
-  }
-  let lastLabelX = Number.NEGATIVE_INFINITY;
-  boundaries.forEach((boundary, position) => {
-    const isLast = position === boundaries.length - 1;
-    parts.push(
-      `<line class="sb-workout-profile__tick" x1="${n(boundary.x)}" y1="${n(metrics.plotBottom)}"` +
-        ` x2="${n(boundary.x)}" y2="${n(metrics.plotBottom + 6)}"` +
-        ` stroke="var(--color-text-secondary)" stroke-width="1"/>`
-    );
-    if (position > 0 && boundary.x - lastLabelX < X_LABEL_MIN_PITCH) return;
-    lastLabelX = boundary.x;
-    const anchor = position === 0 ? "start" : isLast ? "end" : "middle";
-    const label = formatDuration(boundary.seconds * 1000);
-    parts.push(
-      `<text class="sb-workout-profile__axis-label" x="${n(boundary.x)}"` +
-        ` y="${n(FULL_TICK_LABEL_Y)}" text-anchor="${anchor}">${escapeXml(label)}</text>`
-    );
+    lastX = geometry.right;
+    lastSeconds = elapsedS;
+    parts.push(tick(geometry.right));
+    if (position === blockCount - 1) return;
+    const label = axisLabel(formatDuration(elapsedS * 1000), geometry.right, "middle");
+    if (label.left < metrics.plotLeft || label.right > metrics.plotRight) return;
+    if (label.left < previousRight + X_LABEL_GAP) return;
+    interior.push(label);
+    previousRight = label.right;
   });
 
+  const labels: AxisLabel[] = [firstLabel];
+  if (blockCount > 0) {
+    const lastLabel = axisLabel(formatDuration(lastSeconds * 1000), lastX, "end");
+    // The total duration yields to nothing: interior labels that would touch
+    // it are dropped again.
+    while (interior.length > 0 && interior[interior.length - 1]!.right + X_LABEL_GAP > lastLabel.left) {
+      interior.pop();
+    }
+    const previous = interior.length > 0 ? interior[interior.length - 1]! : firstLabel;
+    if (previous.right + X_LABEL_GAP <= lastLabel.left) interior.push(lastLabel);
+  }
+  labels.push(...interior);
+  for (const label of labels) {
+    parts.push(
+      `<text class="sb-workout-profile__axis-label" x="${n(label.x)}"` +
+        ` y="${n(FULL_TICK_LABEL_Y)}" text-anchor="${label.anchor}">${escapeXml(label.text)}</text>`
+    );
+  }
+
   // Segment labels: the DTO's own block label, centred under its block, wrapped
-  // into at most two lines when the 11 px estimate fits the block width. A
-  // block too narrow for even that keeps its label as the segment's <title>
-  // instead of printing a truncated one.
-  for (const geometry of plot.blocks) {
+  // into at most two lines when the measured width fits the block. A block
+  // too narrow for that keeps its label as the segment's <title> instead of
+  // printing a truncated one; a label that would touch the previous printed
+  // one is dropped the same way.
+  let segmentRight = Number.NEGATIVE_INFINITY;
+  plot.blocks.forEach((geometry) => {
     const label = geometry.block.label ?? "";
-    if (label === "") continue;
-    const lines = wrapLabel(label, geometry.width - 4);
-    if (lines === null) continue;
-    const widest = Math.max(...lines.map((line) => line.length)) * LABEL_CHAR_WIDTH;
-    if (widest > plot.plotWidth) continue;
+    if (label === "") return;
+    const lines = wrapLabel(label, geometry.width - 2);
+    if (lines === null) return;
+    const widest = Math.max(...lines.map((line) => textWidth(line)));
     const minX = metrics.plotLeft + widest / 2;
     const maxX = metrics.plotRight - widest / 2;
     const x = Math.max(minX, Math.min(maxX, geometry.x + geometry.width / 2));
+    if (x - widest / 2 < segmentRight + SEGMENT_LABEL_GAP) return;
+    segmentRight = x + widest / 2;
     const spans = lines
       .map(
         (line, position) =>
@@ -464,7 +515,7 @@ function axisMarkup(plot: PlotGeometry, metrics: Metrics, ftpW: number): string 
       `<text class="sb-workout-profile__segment-label" x="${n(x)}"` +
         ` y="${n(FULL_SEGMENT_LABEL_Y)}" text-anchor="middle">${spans}</text>`
     );
-  }
+  });
 
   return parts.join("");
 }
